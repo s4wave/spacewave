@@ -50,6 +50,7 @@ func (r *AptRepository) GetBlockRefCtor(id uint32) block.Ctor {
 
 // ApplySubBlock applies the index ref sub-block at field 6.
 func (r *AptRepository) ApplySubBlock(id uint32, next block.SubBlock) error {
+	// Only field 6 is a sub-block; decode it as an object ref.
 	if id != 6 {
 		return nil
 	}
@@ -71,16 +72,12 @@ func (r *AptRepository) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	if id != 6 {
 		return nil
 	}
-	return func(create bool) block.SubBlock {
-		if r.IndexRef == nil && create {
-			r.IndexRef = &bucket.ObjectRef{}
-		}
-		return r.IndexRef
-	}
+	return bucket.NewObjectRefSubBlockCtor(&r.IndexRef)
 }
 
 // ApplySubBlock applies the source ref sub-block at field 2.
 func (s *AptBuildSpec) ApplySubBlock(id uint32, next block.SubBlock) error {
+	// Only field 2 is a sub-block; decode it as an object ref.
 	if id != 2 {
 		return nil
 	}
@@ -102,12 +99,7 @@ func (s *AptBuildSpec) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	if id != 2 {
 		return nil
 	}
-	return func(create bool) block.SubBlock {
-		if s.SourceRef == nil && create {
-			s.SourceRef = &bucket.ObjectRef{}
-		}
-		return s.SourceRef
-	}
+	return bucket.NewObjectRefSubBlockCtor(&s.SourceRef)
 }
 
 // applyObjectRefSubBlock converts a sub-block change to an ObjectRef field.
