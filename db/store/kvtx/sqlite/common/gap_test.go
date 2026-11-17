@@ -26,6 +26,9 @@ const restartBound = 256 << 10
 // database file stays near 16 MiB however long they write.
 const restartKeys = 4096
 
+// restartCommitKey records the value ring's committed prefix in the same transaction.
+const restartCommitKey = "committed-through"
+
 // The gap tests' writers fail once the log passes restartWALCap, which only
 // a runaway log reaches, once they have written restartByteCap, or after
 // restartTimeCap, so a step that never comes cannot fill the disk.
@@ -85,6 +88,26 @@ func TestWALGapStopped(t *testing.T) {
 			checkCommitted(t, path, committed)
 		})
 	}
+
+	// A writer can advance beyond its reported prefix before the kill arrives.
+	t.Run("reported prefix", func(t *testing.T) {
+		// Write through the ring once, then overwrite its first reported key.
+		ctx := t.Context()
+		path := filepath.Join(t.TempDir(), "prefix.db")
+		db := openRestartStore(t, path)
+		for i := range restartKeys + 1 {
+			if err := writeRestartCommit(ctx, db, i); err != nil {
+				_ = db.Close()
+				t.Fatal(err)
+			}
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		// Validate the recovered prefix even when the parent observed less.
+		checkCommitted(t, path, restartKeys)
+	})
 
 	// Close the store at a pass.
 	t.Run("close pass", func(t *testing.T) {
@@ -333,22 +356,28 @@ func (h *holdTimer) checkTurn(t *testing.T, turn time.Duration) {
 // walRestartChild writes to the store at path until fillWALGap reaches step,
 // prints the commits made, and waits to be killed.
 func walRestartChild(t *testing.T, path, step string) {
-	// A gap deadline of 1 µs interrupts every gap.
+	// An expired gap deadline interrupts the checkpoint regardless of driver speed.
 	hold := 25 * time.Millisecond
 	if step == "gap false" {
-		hold = time.Microsecond
+		hold = 0
 	}
 	var committed atomic.Int64
+
+	// Stop the child at the checkpoint step the parent will kill it after.
 	common.SetCheckpointHook(func(at string) {
 		// Slow each copy for the hold, so the writer outruns the passes.
 		if at == "copy" && step == "hold" {
 			time.Sleep(100 * time.Millisecond)
 		}
+
+		// Report the committed prefix before the parent kills the child.
 		if at == step {
 			_, _ = os.Stdout.WriteString("committed " + strconv.FormatInt(committed.Load(), 10) + "\n")
 			select {}
 		}
 	}, hold)
+
+	// Write until the checkpoint stops the child or the safety cap ends it.
 	db := openRestartStore(t, path)
 	if err := writeUntilClosed(context.Background(), db, path, &committed); err != nil {
 		_, _ = os.Stdout.WriteString("capped: " + err.Error() + "\n")
@@ -390,25 +419,38 @@ func writeUntilClosed(stop context.Context, db store_kvtx_sqlite.Store, path str
 			}
 		}
 
-		// Commit the next key.
-		tx, err := db.NewTransaction(ctx, true)
-		if err != nil {
-			return nil
-		}
-		if err := tx.Set(ctx, restartKey(i), restartValue(i)); err != nil {
-			tx.Discard()
-			return nil
-		}
-		if err := tx.Commit(kvtx.WithOrderedCommitContext(ctx)); err != nil {
+		// Commit the value and its watermark before reporting the prefix.
+		if err := writeRestartCommit(ctx, db, i); err != nil {
 			return nil
 		}
 		committed.Store(int64(i + 1))
 	}
 }
 
-// checkCommitted reopens the store at path and checks that the last of the
-// first n commits to write each key reads back.
+// writeRestartCommit records commit i and its prefix in one transaction.
+func writeRestartCommit(ctx context.Context, db store_kvtx_sqlite.Store, i int) error {
+	// Retain the writer until both the value and its watermark are committed.
+	tx, err := db.NewTransaction(ctx, true)
+	if err != nil {
+		return err
+	}
+	defer tx.Discard()
+
+	// Record the value and the exact prefix it belongs to atomically.
+	if err := tx.Set(ctx, restartKey(i), restartValue(i)); err != nil {
+		return err
+	}
+	if err := tx.Set(ctx, []byte(restartCommitKey), []byte(strconv.Itoa(i+1))); err != nil {
+		return err
+	}
+	return tx.Commit(kvtx.WithOrderedCommitContext(ctx))
+}
+
+// checkCommitted reopens the store at path and checks every value at its
+// atomically recorded prefix, which must include the n commits the parent saw.
+// The writer may commit after reporting n and before the parent kills it.
 func checkCommitted(t *testing.T, path string, n int) {
+	// Open one snapshot of the recovered values and their commit watermark.
 	ctx := context.Background()
 	db := openRestartStore(t, path)
 	defer db.Close()
@@ -417,6 +459,25 @@ func checkCommitted(t *testing.T, path string, n int) {
 		t.Fatal(err)
 	}
 	defer tx.Discard()
+
+	// Check the observed prefix before validating the exact recovered prefix.
+	data, found, err := tx.Get(ctx, []byte(restartCommitKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	through := 0
+	if found {
+		through, err = strconv.Atoi(string(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if through < n {
+		t.Fatalf("recovered %d commits, want at least the observed %d", through, n)
+	}
+	n = through
+
+	// Verify the last committed value of each key in that same snapshot.
 	for k := range min(n, restartKeys) {
 		// The last commit to write key k.
 		i := k + (n-1-k)/restartKeys*restartKeys
