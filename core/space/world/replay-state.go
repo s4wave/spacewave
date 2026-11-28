@@ -33,8 +33,9 @@ func (a *Adapter) ObserveReplay(state *sobject.SOReplayState) {
 
 // gateWrite runs admit, which may be nil, under the hold of bcast that finds
 // replay caught up. While replay opens it waits for the state to move, until
-// ctx ends. In any wait it returns a *sobject.WriteWait, whose Wake closes on
-// the next change of the Adapter's state, without running admit.
+// ctx ends. In any wait it returns a *sobject.WriteWait, which carries that
+// wait and whose Wake closes on the next change of the Adapter's state, without
+// running admit.
 //
 // Invariant: a write is admitted only on a World that applied every operation
 // ordered before it that this device has seen. While replay opens or waits at
@@ -74,7 +75,7 @@ func (a *Adapter) gateWrite(ctx context.Context, admit func()) error {
 			case a.replayState.GetOpening() != nil:
 				held, waitCh = true, getWaitCh()
 			default:
-				wait = &sobject.WriteWait{Wake: getWaitCh()}
+				wait = &sobject.WriteWait{Wait: a.replayState.GetWaiting().CloneVT(), Wake: getWaitCh()}
 			}
 		})
 		if retired {

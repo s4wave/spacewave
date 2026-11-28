@@ -959,8 +959,8 @@ func removedOp() []byte {
 // one whose body its build cannot read. Another device orders an operation with
 // an unknown body, then a transaction that creates hidden-object beside an
 // unknown WorldOp field, then one that creates after-object. Replay waits for a
-// build that reads the first, with the World unchanged, and refuses a write. A
-// restart waits there again rather than adopt an outcome. The owner's skip of
+// build that reads the first, with the World unchanged, and refuses a write,
+// saying only a newer build ends the wait. A restart waits there again rather than adopt an outcome. The owner's skip of
 // it, which every replica reads, moves the wait to the second, whose body
 // replay must not apply without the field. Skipping that too applies
 // after-object, and only then can ImportRoots reference the payloads. An
@@ -1026,8 +1026,10 @@ func TestReplayWaitsAtUnreadableOp(t *testing.T) {
 		return err
 	}
 	checkBefore()
-	if err := create("waiting-write"); !errors.Is(err, sobject.ErrReplayWaits) {
-		t.Fatalf("write while replay waits at an unreadable body = %v, want the typed wait", err)
+	// The refusal says only a newer build ends the wait.
+	var wait *sobject.WriteWait
+	if err := create("waiting-write"); !errors.As(err, &wait) || wait.Wait.GetUpgrade() == nil || !strings.Contains(err.Error(), "newer build") {
+		t.Fatalf("write while replay waits at an unreadable body = %v, want the upgrade wait", err)
 	}
 	if err := importRoots(); !errors.Is(err, space_world.ErrUnreadableOp) {
 		t.Fatalf("import roots at an unreadable body = %v, want ErrUnreadableOp", err)
