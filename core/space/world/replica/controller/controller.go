@@ -30,6 +30,11 @@ const ControllerID = "sobject/replica"
 // when no change wakes it first.
 const retryDelay = time.Second
 
+// maxRecheckDelay bounds the wait between rechecks that keep finding holes.
+// Each recheck reads every block of the copy, so a copy with blocks no peer
+// holds would otherwise read the whole World again after every pass.
+const maxRecheckDelay = 10 * time.Minute
+
 // Controller runs one replica node. It serves its ReplicaState to the other
 // node, watches the other node's state, and takes the step NextStep picks.
 type Controller struct {

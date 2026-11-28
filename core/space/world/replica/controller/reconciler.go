@@ -31,6 +31,13 @@ type reconciler struct {
 	// recheckBase is the backfill outcome current when the recheck was asked
 	// for. Only a later outcome comes from the recheck.
 	recheckBase *space_world.BackfillState
+	// recheckDelay is the wait before the next recheck after one found holes.
+	// It starts at retryDelay, doubles up to maxRecheckDelay, and resets when a
+	// copy completes.
+	recheckDelay time.Duration
+	// recheckAt is when the next recheck may be asked for, or zero when no
+	// recheck waits. run wakes at it.
+	recheckAt time.Time
 	// step is the last step taken, logged when it changes.
 	step space_world_replica.ReplicaStep
 }
@@ -67,17 +74,22 @@ func (r *reconciler) run(ctx context.Context) error {
 		r.c.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
 			waitCh = getWaitCh()
 		})
-		var retry <-chan time.Time
+		var retry, recheck <-chan time.Time
 		if err := r.pass(ctx); err != nil && ctx.Err() == nil {
 			r.c.le.WithError(err).WithField("step", r.step.String()).Warn("replica step failed")
 			//gostyle:timer backoff
 			retry = time.After(retryDelay)
+		}
+		if !r.recheckAt.IsZero() {
+			//gostyle:timer deadline
+			recheck = time.After(time.Until(r.recheckAt))
 		}
 		select {
 		case <-ctx.Done():
 			return context.Cause(ctx)
 		case <-waitCh:
 		case <-retry:
+		case <-recheck:
 		}
 	}
 }
@@ -184,6 +196,7 @@ func (r *reconciler) releaseMount() {
 		r.mount = nil
 	}
 	r.rechecked, r.recheckBase = false, nil
+	r.recheckDelay, r.recheckAt = 0, time.Time{}
 }
 
 // freshBackfill returns the copy's outcome when it came from a recheck this
