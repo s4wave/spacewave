@@ -7,8 +7,10 @@ import (
 	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
 	world_parent "github.com/s4wave/spacewave/db/world/parent"
+	world_types "github.com/s4wave/spacewave/db/world/types"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
 	forge_allocation "github.com/s4wave/spacewave/forge/lib/git/allocation"
+	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	"github.com/s4wave/spacewave/net/peer"
 )
 
@@ -80,4 +82,28 @@ func CreateExecutionWithPass(
 		}
 	}
 	return ref, nil
+}
+
+// LookupExecutionPassPlacement returns the placement the Pass containing the
+// Execution requires of it: the Pass accepts results only from an Execution at
+// that placement. It returns nil for an Execution outside any Pass or in an
+// unplaced Pass, which any Worker may take over. It follows the Execution's
+// parent link, an indexed lookup, and reads one Pass body.
+func LookupExecutionPassPlacement(ctx context.Context, ws world.WorldState, execObjKey string) (*forge_worker.Placement, error) {
+	// Find the Pass that contains the Execution, if any.
+	passKey, err := world_parent.GetObjectParent(ctx, ws, execObjKey)
+	if err != nil || passKey == "" {
+		return nil, err
+	}
+	typeID, err := world_types.GetObjectType(ctx, ws, passKey)
+	if err != nil || typeID != PassTypeID {
+		return nil, err
+	}
+
+	// Read the placement the Pass assigned to its Executions.
+	pass, err := world.LookupObjectBody[Pass](ctx, ws, passKey)
+	if err != nil {
+		return nil, err
+	}
+	return pass.GetPlacement(), nil
 }

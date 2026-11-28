@@ -9,6 +9,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
+	forge_pass "github.com/s4wave/spacewave/forge/pass"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	identity_world "github.com/s4wave/spacewave/identity/world"
 	"github.com/s4wave/spacewave/net/peer"
@@ -103,9 +104,20 @@ func (t *TxReclaim) applyWorldOp(ctx context.Context, ws world.WorldState, sende
 		}
 	}
 
-	// Replace the Execution only if the observed claim is still expired.
+	// Keep a Pass's Execution at the Pass's placement. Another Worker on the
+	// same peer could otherwise take it over, and the Pass would refuse every
+	// result the Execution then produced.
 	objKey := t.GetExecutionObjectKey()
-	_, _, err := world.AccessWorldObject(ctx, ws, objKey, true, func(cursor *block.Cursor) error {
+	required, err := forge_pass.LookupExecutionPassPlacement(ctx, ws, objKey)
+	if err != nil {
+		return err
+	}
+	if required != nil && !required.EqualVT(t.GetPlacement()) {
+		return world.NewOpRefusedError(forge_pass.ErrExecutionMisplaced)
+	}
+
+	// Replace the Execution only if the observed claim is still expired.
+	_, _, err = world.AccessWorldObject(ctx, ws, objKey, true, func(cursor *block.Cursor) error {
 		// Decode the current claim and apply the fenced custody transfer.
 		root, err := forge_execution.UnmarshalExecution(ctx, cursor)
 		if err != nil {

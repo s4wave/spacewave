@@ -383,14 +383,17 @@ func (e *Pass) ApplyExecStates(
 		return errors.New("apply exec states: exec objects slice len must match keys slice")
 	}
 
-	// Build an exec state for each execution and validate it.
+	// Build an exec state for each execution and validate it. A placed Pass
+	// accepts results only from Executions at its placement; any other attempt
+	// keeps its lifecycle, so the Pass still drains and completes, but none of
+	// its outputs.
 	states := make([]*ExecState, len(execObjs))
 	for i, obj := range execObjs {
-		if placement := e.GetPlacement(); placement != nil && !placement.EqualVT(obj.GetPlacement()) {
-			return errors.Errorf("executions[%d]: placement does not match pass", i)
-		}
 		objKey := execObjKeys[i]
 		states[i] = newExecState(objKey, obj)
+		if placement := e.GetPlacement(); placement != nil && !placement.EqualVT(obj.GetPlacement()) {
+			states[i].refuseResult(ErrExecutionMisplaced)
+		}
 		if err := states[i].Validate(); err != nil {
 			return errors.Wrapf(err, "executions[%d]", i)
 		}

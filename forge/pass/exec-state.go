@@ -4,9 +4,25 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
+	forge_value "github.com/s4wave/spacewave/forge/value"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/util/confparse"
 )
+
+// ErrExecutionMisplaced is the failure a placed Pass records for an Execution
+// that ran away from the Pass's placement.
+var ErrExecutionMisplaced = errors.New("execution placement does not match pass")
+
+// refuseResult drops the outputs of an Execution whose result the Pass must not
+// accept, and records cause as the result once the Execution completes.
+func (s *ExecState) refuseResult(cause error) {
+	if s.ValueSet != nil {
+		s.ValueSet.Outputs = nil
+	}
+	if s.GetExecutionState() == forge_execution.State_ExecutionState_COMPLETE {
+		s.Result = forge_value.NewResultWithError(cause)
+	}
+}
 
 // newExecState creates a new ExecState from an Execution.
 func newExecState(objKey string, e *forge_execution.Execution) *ExecState {

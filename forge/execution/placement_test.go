@@ -1,12 +1,15 @@
 package forge_execution_test
 
 import (
+	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/s4wave/spacewave/db/world"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
+	execution_tx "github.com/s4wave/spacewave/forge/execution/tx"
 	forge_job "github.com/s4wave/spacewave/forge/job"
 	forge_pass "github.com/s4wave/spacewave/forge/pass"
 	pass_tx "github.com/s4wave/spacewave/forge/pass/tx"
@@ -20,7 +23,8 @@ import (
 )
 
 // TestExecutionPlacementWorkerToJob verifies placement maintains the sole Worker
-// edge and the reverse graph path through Execution, Pass, Task, and Job.
+// edge and the reverse graph path through Execution, Pass, Task, and Job, and
+// that a reclaim keeps a Pass's Execution at the Pass's placement.
 func TestExecutionPlacementWorkerToJob(t *testing.T) {
 	// Start the in-memory Forge World with its production operation lookup.
 	ctx := t.Context()
@@ -194,6 +198,44 @@ func TestExecutionPlacementWorkerToJob(t *testing.T) {
 				}
 			}
 		}
+	}
+
+	// Claim the placed Execution with a lease that has already lapsed.
+	object, err := world.MustGetObject(ctx, tb.WorldState, executionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	_, _, err = object.ApplyObjectOp(ctx, execution_tx.NewTxStart(peerID, now.Add(time.Millisecond), "first"), peerID)
+	world.ReleaseObjectState(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The other Worker on the same peer cannot take over the Pass's Execution,
+	// since the Pass would refuse its result; the Pass's own Worker can.
+	later := now.Add(time.Second)
+	for _, workerKey := range []string{workerKeys[1], workerKeys[0]} {
+		placement := &forge_worker.Placement{WorkerObjectKey: workerKey, PeerId: peerID.String()}
+		reclaim := execution_tx.NewTxReclaim(executionKey, peerID, workerKey, 1, later, later.Add(time.Hour), placement)
+		_, _, err := tb.WorldState.ApplyWorldOp(ctx, reclaim, peerID)
+		if workerKey == workerKeys[1] {
+			if !errors.Is(err, forge_pass.ErrExecutionMisplaced) {
+				t.Fatalf("misplacing reclaim error = %v, want %v", err, forge_pass.ErrExecutionMisplaced)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	execution, object, err := forge_execution.LookupExecution(ctx, tb.WorldState, executionKey)
+	world.ReleaseObjectState(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if execution.GetPlacement().GetWorkerObjectKey() != workerKeys[0] || execution.GetClaim().GetEpoch() != 2 {
+		t.Fatalf("reclaimed Execution placement = %v epoch %d", execution.GetPlacement(), execution.GetClaim().GetEpoch())
 	}
 }
 
