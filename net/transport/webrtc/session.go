@@ -40,6 +40,28 @@ const handshakeTimeout = 30 * time.Second
 // QUIC connection was still up.
 var errLinkClosedLocally = errors.New("link closed locally")
 
+// errLinkPathLost reports that a link's QUIC connection ended because its path
+// went quiet or was reset, by an idle timeout or a stateless reset, without
+// either peer closing it. Only the side that saw the timeout can tell: the
+// other side sees its data channel close, as when the remote peer closes the
+// link. So this side must dial again, or both sides wait for the other.
+var errLinkPathLost = errors.New("link lost its path")
+
+// linkCloseCause returns why a link closed, given the cause its QUIC
+// connection ended with, nil while the connection is still up.
+func linkCloseCause(connErr error) error {
+	var idle *quic.IdleTimeoutError
+	var reset *quic.StatelessResetError
+	switch {
+	case connErr == nil:
+		return errLinkClosedLocally
+	case errors.As(connErr, &idle), errors.As(connErr, &reset):
+		return pkgerrors.Wrap(errLinkPathLost, connErr.Error())
+	default:
+		return io.EOF
+	}
+}
+
 // sessionTracker wraps an ongoing connection with a peer.
 //
 // The tracker runs one PeerConnection session at a time. It learns that the
@@ -198,7 +220,8 @@ func (s *sessionTracker) opensSession(sig *WebRtcSignal) bool {
 // session spent the current presence epoch. A session the remote peer ends
 // spends its epoch, so the tracker waits for the remote peer to join again
 // instead of redialing a peer that does not want the link. A session the local
-// peer ends, or whose PeerConnection fails, leaves the epoch for the next dial.
+// peer ends, whose PeerConnection fails, or whose link lost its path leaves the
+// epoch for the next dial.
 // A session that could not be constructed leaves the epoch for a dial after a
 // pause.
 func (s *sessionTracker) execute(ctx context.Context) error {
@@ -409,8 +432,8 @@ func (s *sessionTracker) sendSignal(
 }
 
 // executeLink executes the quic link over a data channel of sess. It returns
-// errLinkClosedLocally when the local peer closed the link, and io.EOF when the
-// remote peer or the path closed it.
+// errLinkClosedLocally when the local peer closed the link, errLinkPathLost when
+// the path went quiet or was reset, and io.EOF when the remote peer closed it.
 func (s *sessionTracker) executeLink(
 	ctx context.Context,
 	sess *session,
@@ -519,10 +542,7 @@ func (s *sessionTracker) executeLink(
 		if wasClosed.Swap(true) {
 			return
 		}
-		cause := io.EOF
-		if conn.Context().Err() == nil {
-			cause = errLinkClosedLocally
-		}
+		cause := linkCloseCause(context.Cause(conn.Context()))
 
 		// Retire the published link and its tracker reference.
 		s.w.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
@@ -1254,15 +1274,16 @@ func (s *sessionTracker) runSession(
 			waitCh = getWaitCh()
 		})
 
-		// A failed PeerConnection lost its path, which a new session may
-		// regain. A link the local peer closed leaves the epoch for the next
-		// dial. Any other failure, such as the remote peer closing the link,
-		// spends the epoch.
+		// A failed PeerConnection or a link that lost its path may regain it
+		// in a new session. A link the local peer closed leaves the epoch for
+		// the next dial. Any other failure, such as the remote peer closing
+		// the link, spends the epoch.
 		if currConnState == webrtc.PeerConnectionStateFailed {
 			return true, nil, errors.New("webrtc connection failed")
 		}
 		if currFatalErr != nil {
-			return errors.Is(currFatalErr, errLinkClosedLocally), nil, currFatalErr
+			rearm := errors.Is(currFatalErr, errLinkClosedLocally) || errors.Is(currFatalErr, errLinkPathLost)
+			return rearm, nil, currFatalErr
 		}
 
 		// logger

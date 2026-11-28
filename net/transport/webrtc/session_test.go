@@ -2,9 +2,11 @@ package webrtc
 
 import (
 	"errors"
+	"io"
 	"testing"
 
 	pion_webrtc "github.com/pion/webrtc/v4"
+	"github.com/quic-go/quic-go"
 	"github.com/sirupsen/logrus"
 )
 
@@ -152,5 +154,27 @@ func TestRemoteICECandidateApplierPropagatesFailure(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Fatalf("AddICECandidate calls %d, want 2", calls)
+	}
+}
+
+// TestLinkCloseCauseRearmsAfterPathLoss checks that a QUIC idle timeout or
+// stateless reset leaves the presence epoch for the next dial. The peer that
+// saw the timeout is the only one that can tell: the other sees its data
+// channel close as if the link were closed on purpose, and spends the epoch.
+// If the timed-out side spent it too, neither would dial again.
+func TestLinkCloseCauseRearmsAfterPathLoss(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		connErr error
+		want    error
+	}{
+		{"connection up", nil, errLinkClosedLocally},
+		{"idle timeout", &quic.IdleTimeoutError{}, errLinkPathLost},
+		{"stateless reset", &quic.StatelessResetError{}, errLinkPathLost},
+		{"remote close", &quic.ApplicationError{Remote: true}, io.EOF},
+	} {
+		if got := linkCloseCause(tc.connErr); !errors.Is(got, tc.want) {
+			t.Errorf("%s: linkCloseCause = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
