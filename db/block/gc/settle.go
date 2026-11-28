@@ -502,9 +502,12 @@ func (c *Collector) settle(ctx context.Context, past func() bool, res *CollectRe
 	if err != nil {
 		return false, err
 	}
-	return false, c.update(ctx, func(rec *Records, _ block.StoreOps) error {
+	err = c.update(ctx, func(rec *Records, _ block.StoreOps) error {
 		return c.flip(ctx, rec, res, proof)
 	})
+
+	// A flip leaves the requeue and the sweep for the next pass.
+	return err == nil && res.Flipped, err
 }
 
 // flipProof is what a read snapshot found of the flip's conditions, which

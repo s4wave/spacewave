@@ -521,7 +521,7 @@ func (c *Collector) netStep(ctx context.Context, res *CollectResult, past func()
 // pass nets and frees again, and whether it stopped at past with work left.
 // The settle runs only once the free left no work for this pass, so ripe
 // blocks never wait behind a front scan or a sweep. A flip's parked blocks
-// requeue in the next pass, which the flip's result asks for at once.
+// requeue in the next pass, which the flip's More asks for at once.
 func (c *Collector) freeStep(ctx context.Context, res *CollectResult, past func() bool) (bool, bool, error) {
 	// Requeue the parked blocks once the generation flipped, resuming where
 	// the last requeue stopped, until one reaches the end.

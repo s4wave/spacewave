@@ -76,7 +76,8 @@ type CollectResult struct {
 	// PaceShift is the pace's share at the pass's end, as a power of two: a
 	// slice takes its base budgets shifted right by it.
 	PaceShift uint
-	// More reports that the pass stopped with work left.
+	// More reports that the pass stopped with work left, as after a flip,
+	// which leaves the sweep to the next pass.
 	More bool
 	// Duration is the time the pass took.
 	Duration time.Duration
