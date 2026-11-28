@@ -164,6 +164,15 @@ func sessionIndexFromInt(value int) (uint32, error) {
 	return uint32(value), nil //nolint:gosec // the positive MaxUint32 check bounds the URI session index.
 }
 
+// sessionIndexOr returns the session index the --session-index flag selects,
+// or fallback when the flag is unset (zero or negative).
+func sessionIndexOr(flag int, fallback uint32) (uint32, error) {
+	if flag <= 0 {
+		return fallback, nil
+	}
+	return sessionIndexFromInt(flag)
+}
+
 // daemonClientFlags returns common flags for daemon clients that do not select a session.
 func daemonClientFlags(statePath *string) []cli.Flag {
 	return []cli.Flag{

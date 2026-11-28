@@ -11,12 +11,12 @@ func TestParseGitRemoteURL(t *testing.T) {
 		url  string
 		want fsURI
 	}{
-		{"spacewave://space-1/cdn/git", fsURI{spaceID: "space-1", objectKey: "cdn/git"}},
-		{"space-1/repo", fsURI{spaceID: "space-1", objectKey: "repo"}},
+		{"spacewave://space-1/cdn/git", fsURI{sessionIdx: 1, spaceID: "space-1", objectKey: "cdn/git"}},
+		{"space-1/repo", fsURI{sessionIdx: 1, spaceID: "space-1", objectKey: "repo"}},
 		{"spacewave:///u/3/so/space-1/-/cdn/git", fsURI{sessionIdx: 3, spaceID: "space-1", objectKey: "cdn/git"}},
 		{"spacewave:///u/1/so/space-1/-/My%20Repo/%2D/x%2F", fsURI{sessionIdx: 1, spaceID: "space-1", objectKey: "My Repo/-/x/"}},
-		{"spacewave://space-1/My%20Repo", fsURI{spaceID: "space-1", objectKey: "My Repo"}},
-		{"spacewave://space-1/100%", fsURI{spaceID: "space-1", objectKey: "100%"}},
+		{"spacewave://space-1/My%20Repo", fsURI{sessionIdx: 1, spaceID: "space-1", objectKey: "My Repo"}},
+		{"spacewave://space-1/100%", fsURI{sessionIdx: 1, spaceID: "space-1", objectKey: "100%"}},
 	}
 	for _, tc := range cases {
 		got, err := parseGitRemoteURL(tc.url)

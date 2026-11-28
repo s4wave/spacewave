@@ -36,15 +36,11 @@ type canvasContext struct {
 // will auto-discover the canvas object in the space).
 func parseCanvasURI(arg, spaceFlag string, sessFlag int) (fsURI, error) {
 	if arg == "" {
-		result := fsURI{sessionIdx: 1, spaceID: spaceFlag}
-		if sessFlag > 0 {
-			var err error
-			result.sessionIdx, err = sessionIndexFromInt(sessFlag)
-			if err != nil {
-				return fsURI{}, err
-			}
+		sessIdx, err := sessionIndexOr(sessFlag, 1)
+		if err != nil {
+			return fsURI{}, err
 		}
-		return result, nil
+		return fsURI{sessionIdx: sessIdx, spaceID: spaceFlag}, nil
 	}
 	return parseFsURI(arg, spaceFlag, sessFlag)
 }

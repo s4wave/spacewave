@@ -128,19 +128,14 @@ func parseFsURI(arg string, spaceFlag string, sessFlag int) (fsURI, error) {
 		return fsURI{}, errors.Wrap(err, "parse URI")
 	}
 
-	// Copy the session and Space from the parsed URI.
-	result := fsURI{
-		sessionIdx: parsed.SessionIdx,
-		spaceID:    parsed.SpaceID,
+	// Take the session and Space from the URI unless flags override them.
+	sessIdx, err := sessionIndexOr(sessFlag, parsed.SessionIdx)
+	if err != nil {
+		return fsURI{}, err
 	}
-
-	// Override the session and Space when flags were given.
-	if sessFlag > 0 {
-		var err error
-		result.sessionIdx, err = sessionIndexFromInt(sessFlag)
-		if err != nil {
-			return fsURI{}, err
-		}
+	result := fsURI{
+		sessionIdx: sessIdx,
+		spaceID:    parsed.SpaceID,
 	}
 	if spaceFlag != "" {
 		result.spaceID = spaceFlag

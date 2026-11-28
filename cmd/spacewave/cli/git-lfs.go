@@ -88,11 +88,9 @@ func runGitLfsSetup(c *cli.Context, statePath, spaceID string, sessIdx int) erro
 	if err != nil {
 		return err
 	}
-	idx := uint32(1)
-	if sessIdx > 0 {
-		if idx, err = sessionIndexFromInt(sessIdx); err != nil {
-			return err
-		}
+	idx, err := sessionIndexOr(sessIdx, 1)
+	if err != nil {
+		return err
 	}
 
 	// Resolve the executable path and daemon flags.

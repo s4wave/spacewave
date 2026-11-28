@@ -3,7 +3,6 @@
 package spacewave_cli
 
 import (
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,11 +113,9 @@ func buildGitRemoteServeCommand() *cli.Command {
 			if err != nil {
 				return err
 			}
-			if sessIdx == 0 {
-				if uint64(uri.sessionIdx) > uint64(math.MaxInt) {
-					return errors.New("remote session index exceeds the platform int range")
-				}
-				sessIdx = int(uri.sessionIdx)
+			idx, err := sessionIndexOr(sessIdx, uri.sessionIdx)
+			if err != nil {
+				return err
 			}
 			gitDir, err := gitRemoteDir()
 			if err != nil {
@@ -126,7 +123,7 @@ func buildGitRemoteServeCommand() *cli.Command {
 			}
 
 			// Mount the Git engine and run the remote helper.
-			mount, cleanup, err := mountGitEngine(c, statePath, uri.spaceID, sessIdx)
+			mount, cleanup, err := mountGitEngine(c, statePath, uri.spaceID, idx)
 			if err != nil {
 				return err
 			}
@@ -163,12 +160,12 @@ func parseGitRemoteURL(url string) (fsURI, error) {
 	}
 
 	// Split a short address at the end of the Space ID, then decode each part
-	// as ParseSpacewaveURI does.
+	// and select the first session as ParseSpacewaveURI does.
 	space, objectKey, ok := strings.Cut(addr, "/")
 	if !ok || space == "" || objectKey == "" {
 		return fsURI{}, errors.Errorf("remote URL %q is not %s<space>/<object-key>", url, gitRemoteURLPrefix)
 	}
-	return fsURI{spaceID: s4wave_space.UnescapeURIPart(space), objectKey: s4wave_space.UnescapeURIPart(objectKey)}, nil
+	return fsURI{sessionIdx: 1, spaceID: s4wave_space.UnescapeURIPart(space), objectKey: s4wave_space.UnescapeURIPart(objectKey)}, nil
 }
 
 // gitRemoteDir returns the local repository's Git directory, which Git passes

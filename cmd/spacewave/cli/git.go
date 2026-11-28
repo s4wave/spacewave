@@ -43,15 +43,11 @@ func uint32GitFlag(c *cli.Context, name string) (uint32, error) {
 // parseGitURI parses the git URI, allowing it to be empty for positional key resolution.
 func parseGitURI(arg, spaceFlag string, sessFlag int) (fsURI, error) {
 	if arg == "" {
-		result := fsURI{sessionIdx: 1, spaceID: spaceFlag}
-		if sessFlag > 0 {
-			var err error
-			result.sessionIdx, err = sessionIndexFromInt(sessFlag)
-			if err != nil {
-				return fsURI{}, err
-			}
+		sessIdx, err := sessionIndexOr(sessFlag, 1)
+		if err != nil {
+			return fsURI{}, err
 		}
-		return result, nil
+		return fsURI{sessionIdx: sessIdx, spaceID: spaceFlag}, nil
 	}
 	return parseFsURI(arg, spaceFlag, sessFlag)
 }
@@ -86,7 +82,7 @@ type gitEngineMount struct {
 // accessing a typed object. spaceID may be a Space ID or name. An empty
 // spaceID selects the first Space. Used by standalone commands like clone and
 // the remote helper.
-func mountGitEngine(c *cli.Context, statePath, spaceID string, sessIdx int) (*gitEngineMount, func(), error) {
+func mountGitEngine(c *cli.Context, statePath, spaceID string, sessIdx uint32) (*gitEngineMount, func(), error) {
 	// Take the command context for the daemon connection.
 	ctx := c.Context
 
@@ -96,18 +92,8 @@ func mountGitEngine(c *cli.Context, statePath, spaceID string, sessIdx int) (*gi
 		return nil, nil, err
 	}
 
-	// Resolve the session index, defaulting to the first session.
-	idx := uint32(1)
-	if sessIdx > 0 {
-		idx, err = sessionIndexFromInt(sessIdx)
-		if err != nil {
-			client.close()
-			return nil, nil, err
-		}
-	}
-
-	// Mount that session on the daemon client.
-	sess, err := client.mountSession(ctx, idx)
+	// Mount the session on the daemon client.
+	sess, err := client.mountSession(ctx, sessIdx)
 	if err != nil {
 		client.close()
 		return nil, nil, err
@@ -963,8 +949,13 @@ func buildGitCloneCommand() *cli.Command {
 				return err
 			}
 
-			// Mount the World engine and release it when the command returns.
-			mount, cleanup, err := mountGitEngine(c, statePath, spaceID, sessIdx)
+			// Mount the World engine on the selected session, defaulting to
+			// the first, and release it when the command returns.
+			idx, err := sessionIndexOr(sessIdx, 1)
+			if err != nil {
+				return err
+			}
+			mount, cleanup, err := mountGitEngine(c, statePath, spaceID, idx)
 			if err != nil {
 				return err
 			}
