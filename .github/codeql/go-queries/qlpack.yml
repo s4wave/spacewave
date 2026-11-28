@@ -1,0 +1,5 @@
+name: s4wave/spacewave-go-queries
+version: 0.0.0
+library: false
+dependencies:
+  codeql/go-all: '*'

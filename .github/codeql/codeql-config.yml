@@ -1,0 +1,14 @@
+# CodeQL configuration for the Go analysis.
+#
+# go/clear-text-logging treats each write to a struct field named like a
+# password as a source. Generated UnmarshalVT methods write such fields, and
+# Block and framed-stream decoding call UnmarshalVT through an interface, so
+# the stock query taints every decoded message and reports ordinary error and
+# ref logging. The local query reports the same flows minus sources inside
+# generated .pb.go files, and replaces the stock one.
+name: spacewave-go
+queries:
+  - uses: ./.github/codeql/go-queries
+query-filters:
+  - exclude:
+      id: go/clear-text-logging
