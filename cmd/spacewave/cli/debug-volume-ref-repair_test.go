@@ -1185,24 +1185,15 @@ func TestDebugRefRepair(t *testing.T) {
 			}
 		}
 		checkDiscarded(true)
+
+		// One collect parks the span and its payload and flips; the flip
+		// reports More, so the same collect sweeps both and settles.
 		rep, err := collectVolume(ctx, le, path, &store_kvtx.Config{CollectorFrees: true, CollectorGraceDur: "1ns"}, 0, volumeLoadOpts{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if res := rep.res; res.Parked != 2 || !res.Flipped {
-			t.Fatalf("collector did not park just the span and payload and flip: %+v", res)
-		}
-		checkLive(3)
-		checkDiscarded(true)
-
-		// The flip reports More false, so the helper stops there. A new pass
-		// enters Sweeping and deletes the unverified span and its payload.
-		rep, err = collectVolume(ctx, le, path, &store_kvtx.Config{CollectorFrees: true, CollectorGraceDur: "1ns"}, 0, volumeLoadOpts{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if res := rep.res; res.Swept != 2 || !res.Settled {
-			t.Fatalf("collector did not sweep just the span and payload and settle: %+v", res)
+		if res := rep.res; res.Parked != 2 || !res.Flipped || res.Swept != 2 || !res.Settled {
+			t.Fatalf("collector did not park, flip, sweep just the span and payload and settle: %+v", res)
 		}
 		checkLive(3)
 		checkDiscarded(false)
