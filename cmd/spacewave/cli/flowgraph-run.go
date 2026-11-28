@@ -70,6 +70,15 @@ func (a *flowgraphRunArgs) Run(c *cli.Context) error {
 		return a.read(c, key)
 	}
 
+	return a.commit(c, key, func(ctx context.Context, tx world.WorldState, sender peer.ID) error {
+		return a.apply(ctx, tx, sender, key)
+	})
+}
+
+// commit applies a transaction that creates or resumes the run key, as the
+// initiating session's peer, then approves the run's process binding in that
+// session's Space runtime and prints key.
+func (a *flowgraphArgs) commit(c *cli.Context, key string, apply func(ctx context.Context, tx world.WorldState, sender peer.ID) error) error {
 	// Connect to the daemon before borrowing the initiating session.
 	client, err := connectDaemonFromContext(c.Context, c, a.statePath)
 	if err != nil {
@@ -114,7 +123,7 @@ func (a *flowgraphRunArgs) Run(c *cli.Context) error {
 		return err
 	}
 	err = world.ExecTransaction(c.Context, engine, true, func(ctx context.Context, tx world.WorldState) error {
-		return a.apply(ctx, tx, sender, key)
+		return apply(ctx, tx, sender)
 	})
 	if err != nil {
 		return err

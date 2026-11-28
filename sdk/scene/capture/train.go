@@ -22,7 +22,7 @@ const (
 )
 
 // TrainConfig returns the Docker config of the train Step: Brush, from the
-// image this package's Dockerfile builds, trains a splat from the poses
+// image train.Dockerfile builds, trains a splat from the poses
 // input for steps iterations on one whole graphics card and writes it to the
 // splat output.
 //

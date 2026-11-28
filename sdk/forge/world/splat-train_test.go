@@ -181,7 +181,7 @@ func (s *splatTrain) holdCardUntilKilled(t *testing.T, path string) {
 type splatTrain struct {
 	// poses is the COLMAP dataset directory the Step reads.
 	poses string
-	// image is the image sdk/scene/capture/Dockerfile builds.
+	// image is the image sdk/scene/capture/train.Dockerfile builds.
 	image string
 	// dockerPath is the Docker CLI.
 	dockerPath string

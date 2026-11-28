@@ -202,6 +202,7 @@ func newFlowgraphCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 			buildFlowgraphDisconnectCommand(),
 			buildFlowgraphHistoryCommand(),
 			buildFlowgraphRunCommand(),
+			buildFlowgraphSplatCommand(),
 		},
 	}
 }

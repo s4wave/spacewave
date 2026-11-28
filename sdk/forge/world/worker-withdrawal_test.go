@@ -4,6 +4,7 @@ package s4wave_forge_world
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	stderrors "errors"
 	"os"
@@ -153,7 +154,8 @@ type workerHarness struct {
 	workerKey crypto.PrivKey
 	// script is the Docker CLI the Jobs run.
 	script string
-	// memoryBytes is the capacity this fixture declares.
+	// milliCpu and memoryBytes are the capacity this fixture declares.
+	milliCpu    uint64
 	memoryBytes uint64
 	// cards are the graphics cards this fixture declares.
 	cards []*s4wave_device.GraphicsCard
@@ -170,7 +172,9 @@ func newWorkerHarness(t *testing.T) *workerHarness {
 
 // workerHarnessOptions selects real runtime and durable storage for external workloads.
 type workerHarnessOptions struct {
-	timeout     time.Duration
+	timeout time.Duration
+	// milliCpu is the declared CPU, 2000 when zero.
+	milliCpu    uint64
 	memoryBytes uint64
 	dockerPath  string
 	cards       []*s4wave_device.GraphicsCard
@@ -257,6 +261,7 @@ func newWorkerHarnessWithOptions(t *testing.T, options workerHarnessOptions) *wo
 		workerPeerID: workerPeer.GetPeerID(),
 		workerKey:    workerKey,
 		script:       script,
+		milliCpu:     cmp.Or(options.milliCpu, 2000),
 		memoryBytes:  options.memoryBytes,
 		cards:        options.cards,
 	}
@@ -265,7 +270,7 @@ func newWorkerHarnessWithOptions(t *testing.T, options workerHarnessOptions) *wo
 // declaration returns the Worker declaration the Device publishes.
 func (h *workerHarness) declaration() *s4wave_device.ForgeWorkerDeclaration {
 	return &s4wave_device.ForgeWorkerDeclaration{
-		WorkerObjectKey: harnessWorkerKey, MilliCpu: 2000, MemoryBytes: h.memoryBytes, Backends: []string{"docker"}, Cards: h.cards,
+		WorkerObjectKey: harnessWorkerKey, MilliCpu: h.milliCpu, MemoryBytes: h.memoryBytes, Backends: []string{"docker"}, Cards: h.cards,
 	}
 }
 
