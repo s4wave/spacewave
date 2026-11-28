@@ -72,6 +72,11 @@ func openDatabase(ctx context.Context, le *logrus.Entry, path string, opts s4db.
 		}
 	}
 	db, err := open()
+	if err == nil && !opts.ReadOnly {
+		if err := dropStaleClaim(path); err != nil {
+			return nil, errors.Join(err, db.Close())
+		}
+	}
 	if !errors.Is(err, s4db.ErrPreviousFormat) {
 		return db, err
 	}
@@ -444,6 +449,48 @@ func finishInstalled(path string) error {
 		return err
 	}
 	return completeInstall(filepath.Dir(path), marker, markerInfo)
+}
+
+// dropStaleClaim removes the claim of a conversion that installed its new
+// file at path, which now opened in the current format, but crashed before it
+// removed the claim. The claim is stale only when the source it names is no
+// longer at path or path.pre-rewrite and no path.converting exists, so no
+// conversion can still use it. A marker that is not a claim, or a claim that
+// may still be in use, is kept.
+func dropStaleClaim(path string) error {
+	// Read the claim.
+	marker := path + convertedMarkerSuffix
+	state, c, markerInfo, err := readClaim(marker)
+	if err != nil || state != claimHeld {
+		return err
+	}
+
+	// Keep a claim with a new file or a source that still exists.
+	if _, err := os.Lstat(path + convertingSuffix); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	for _, name := range []string{path, path + preRewriteSuffix} {
+		fi, err := os.Stat(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		id, err := fileIdentity(fi)
+		if errors.Is(err, ErrConvertUnsupported) {
+			return nil
+		}
+		if err != nil || id == c.src {
+			return err
+		}
+	}
+
+	// Remove the stale claim, checking it is still the marker read above.
+	if err := removeSame(marker, markerInfo); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(path))
 }
 
 // sameFile reports whether the paths a and b name the same file.

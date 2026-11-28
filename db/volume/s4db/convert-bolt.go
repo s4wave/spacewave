@@ -143,8 +143,8 @@ func convertBolt(ctx context.Context, le *logrus.Entry, path string) error {
 	}
 
 	// Replace the bolt file, drop the claim, and drop its lock files. A
-	// crash before the claim is gone leaves a marker beside an s4db file,
-	// which no later bolt conversion reads.
+	// crash before the claim is gone leaves it beside the s4db file, and the
+	// next open removes it.
 	if err := src.Close(); err != nil {
 		return err
 	}

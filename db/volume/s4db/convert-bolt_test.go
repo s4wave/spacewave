@@ -4,6 +4,7 @@ package volume_s4db_test
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -90,6 +91,54 @@ func TestConvertBolt(t *testing.T) {
 		}
 		if err := vol.Close(); err != nil {
 			t.Fatal(err)
+		}
+	})
+
+	t.Run("crash before the claim is removed", func(t *testing.T) {
+		// Fail the directory sync once the converted file replaced the bolt
+		// file, which stops the conversion with its claim in place.
+		path, id, refs := newBoltVolume(t)
+		bolt, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		restore := volume_s4db.SetSyncDir(func(dir string) error {
+			if cur, err := os.Stat(path); err == nil && !os.SameFile(cur, bolt) {
+				return errors.New("injected directory sync failure")
+			}
+			return volume_s4db.SyncDirectory(dir)
+		})
+		_, err = volume_s4db.NewVolume(ctx, le, &volume_s4db.Config{Path: path})
+		restore()
+		if err == nil {
+			t.Fatal("conversion succeeded despite the failed sync")
+		}
+		if _, err := os.Stat(path + ".converting.ok"); err != nil {
+			t.Fatalf("claim after the crash: %v", err)
+		}
+
+		// The next open removes the stale claim and reads every block.
+		vol, err := volume_s4db.NewVolume(ctx, le, &volume_s4db.Config{Path: path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := vol.GetPeerID(); got != id {
+			t.Fatalf("reopened volume peer %s, want %s", got, id)
+		}
+		for i, ref := range refs {
+			got, found, err := vol.GetBlock(ctx, ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !found || !bytes.Equal(got, writerBlock("bolt", i)) {
+				t.Fatalf("reopened block %d found %v", i, found)
+			}
+		}
+		if err := vol.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(path + ".converting.ok"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("stale claim kept after reopen: %v", err)
 		}
 	})
 }
