@@ -232,7 +232,7 @@ func (c *Config) buildBackoff(
 
 // manifestCopyConcurrencyDefault is the aggregate manifest copy allowance
 // used when the config leaves FetchConcurrency unset.
-const manifestCopyConcurrencyDefault = 2
+const manifestCopyConcurrencyDefault = 8
 
 // manifestCopyConcurrency returns the configured manifest copy concurrency.
 // Zero selects the finite default allowance.

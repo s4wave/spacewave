@@ -3,7 +3,6 @@ package session_lock
 import (
 	"bytes"
 	crypto_rand "crypto/rand"
-	"runtime"
 	"testing"
 
 	kvtest "github.com/s4wave/spacewave/db/kvtx/kvtest"
@@ -11,13 +10,6 @@ import (
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 	"github.com/s4wave/spacewave/net/crypto"
 )
-
-func skipGoScriptScryptCost(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS == "js" {
-		t.Skip("full-cost scrypt PIN lock test is too slow under GoScript")
-	}
-}
 
 func TestDeriveStorageKey(t *testing.T) {
 	// Generate a volume private key for storage-key derivation.
@@ -141,7 +133,6 @@ func TestAutoUnlockWrongKey(t *testing.T) {
 
 func TestPINLockRoundTrip(t *testing.T) {
 	// Require a runtime that can complete full-cost session PIN derivation.
-	skipGoScriptScryptCost(t)
 
 	// Prepare the session private key and PIN for the lock round trip.
 	plaintext := []byte("test session private key PEM data for PIN lock")
@@ -178,7 +169,6 @@ func TestPINLockRoundTrip(t *testing.T) {
 
 func TestPINLockWrongPIN(t *testing.T) {
 	// Require a runtime that can complete full-cost session PIN derivation.
-	skipGoScriptScryptCost(t)
 
 	// Prepare distinct PINs for the session unlock rejection check.
 	plaintext := []byte("test session private key PEM data")

@@ -162,17 +162,7 @@ func newTestTraceClient(t *testing.T, impl s4wave_trace.SRPCTraceServiceServer) 
 	return s4wave_trace.NewSRPCTraceServiceClient(client)
 }
 
-func skipTraceServiceStreamingOnJS(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS == "js" {
-		t.Skip("GoScript SRPC streaming trace/profile paths currently hang under the JS runtime")
-	}
-}
-
 func TestTraceServiceSinglePlugin(t *testing.T) {
-	// Require a runtime that supports streaming trace calls.
-	skipTraceServiceStreamingOnJS(t)
-
 	// Connect an RPC client to an isolated trace Service.
 	ctx := context.Background()
 	client := newTestTraceClient(t, NewService())
@@ -215,8 +205,7 @@ func TestTraceServiceSinglePlugin(t *testing.T) {
 }
 
 func TestTraceServiceReplaceActive(t *testing.T) {
-	// Require a runtime that supports streaming trace calls.
-	skipTraceServiceStreamingOnJS(t)
+	// Wait for the remaining streaming calls.
 
 	// Connect an RPC client to the trace replacement Service.
 	ctx := context.Background()
@@ -266,8 +255,7 @@ func TestTraceServiceReplaceActive(t *testing.T) {
 }
 
 func TestTraceServiceStopTraceOwnsStreamedBytes(t *testing.T) {
-	// Require a runtime that supports streaming trace calls.
-	skipTraceServiceStreamingOnJS(t)
+	// Wait for the remaining streaming calls.
 
 	// Bound the lifetime of the Service and its blocked trace stream.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -345,9 +333,16 @@ func TestTraceServiceStopTraceOwnsStreamedBytes(t *testing.T) {
 	}
 }
 
+func skipTraceServicePprofOnJS(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "js" {
+		t.Skip("runtime/pprof profiles are unsupported in GoScript")
+	}
+}
+
 func TestTraceServiceCaptureCPUProfile(t *testing.T) {
+	skipTraceServicePprofOnJS(t)
 	// Require a runtime that supports streaming profile calls.
-	skipTraceServiceStreamingOnJS(t)
 
 	// Connect an RPC client to an isolated profiling Service.
 	ctx := context.Background()
@@ -404,6 +399,7 @@ func TestTraceServiceRejectsBusyCPUProfile(t *testing.T) {
 }
 
 func TestTraceServiceCPUProfileCancelClearsBusy(t *testing.T) {
+	skipTraceServicePprofOnJS(t)
 	// Prepare a canceled context for the Service CPU capture.
 	service := NewService()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -434,8 +430,8 @@ func TestTraceServiceCPUProfileCancelClearsBusy(t *testing.T) {
 }
 
 func TestTraceServiceCaptureMemoryProfile(t *testing.T) {
+	skipTraceServicePprofOnJS(t)
 	// Require a runtime that supports streaming profile calls.
-	skipTraceServiceStreamingOnJS(t)
 
 	// Connect an RPC client to an isolated memory profiling Service.
 	ctx := context.Background()
@@ -469,8 +465,8 @@ func TestTraceServiceCaptureMemoryProfile(t *testing.T) {
 }
 
 func TestTraceServiceCaptureGoroutineProfile(t *testing.T) {
+	skipTraceServicePprofOnJS(t)
 	// Require a runtime that supports streaming profile calls.
-	skipTraceServiceStreamingOnJS(t)
 
 	// Request the text goroutine dump through the Service client.
 	ctx := context.Background()
@@ -504,6 +500,7 @@ func TestTraceServiceCaptureGoroutineProfile(t *testing.T) {
 }
 
 func TestTraceServiceReturnsStreamingErrors(t *testing.T) {
+	skipTraceServicePprofOnJS(t)
 	sendErr := errors.New("send memory profile chunk")
 	err := NewService().CaptureMemoryProfile(
 		&s4wave_trace.CaptureMemoryProfileRequest{Profile: "allocs"},

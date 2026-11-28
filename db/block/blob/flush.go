@@ -12,7 +12,7 @@ import (
 
 // maxChunkEncodeWindow bounds the chunks a chunkAppender encodes at once, and
 // with them the chunk copies it holds.
-const maxChunkEncodeWindow = 8
+const maxChunkEncodeWindow = 16
 
 // chunkAppender records chunks on a chunk index in chunk order with bounded
 // heap use. When the index is attached to a transaction with a backing store,

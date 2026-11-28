@@ -14,9 +14,6 @@ import (
 )
 
 func TestCopyCredentialPreservesPINAcrossTransactionRetry(t *testing.T) {
-	// Require a runtime that can complete full-cost session PIN derivation.
-	skipGoScriptScryptCost(t)
-
 	// Create source and destination stores with a new session private key.
 	ctx := t.Context()
 	source, destination := store_kvtx_inmem.NewStore(), store_kvtx_inmem.NewStore()

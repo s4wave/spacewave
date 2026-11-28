@@ -9,7 +9,7 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-const selfRejoinSweepConcurrency = 4
+const selfRejoinSweepConcurrency = 8
 
 // selfRejoinSweepState captures the meaningful sweep inputs so the routine only
 // reruns when bootstrap/mutation eligibility is met and one of the underlying
