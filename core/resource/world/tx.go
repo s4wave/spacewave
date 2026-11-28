@@ -91,7 +91,17 @@ func (r *TxResource) CommitTx(ctx context.Context, req *s4wave_world.CommitReque
 	if r.typedResource != nil {
 		r.typedResource.Close()
 	}
-	return s4wave_world.NewCommitResponse(req.GetKnownErrorCode(), r.tx.Commit(ctx))
+	err := r.tx.Commit(ctx)
+
+	// The wire refusal cannot carry Wait. Wait for a provisional base's decision
+	// before answering so the remote writer's retry does not meet the same base.
+	var provisional *world.ProvisionalBaseError
+	if errors.As(err, &provisional) {
+		if waitErr := provisional.Wait(ctx); waitErr != nil {
+			return nil, waitErr
+		}
+	}
+	return s4wave_world.NewCommitResponse(req.GetKnownErrorCode(), err)
 }
 
 // Discard discards the transaction without committing changes.

@@ -125,6 +125,79 @@ func TestTxResourceCommitRefusalRestoredByType(t *testing.T) {
 	}
 }
 
+// TestTxResourceProvisionalCommitWaits keeps a remote retry behind the base's
+// decision, and forwards a failed wait instead of a retryable refusal.
+func TestTxResourceProvisionalCommitWaits(t *testing.T) {
+	// Exercise both a decided base and a wait interrupted by cancellation.
+	for _, c := range []struct {
+		// name identifies the base decision outcome.
+		name string
+		// waitErr is the error returned while waiting for the base.
+		waitErr error
+	}{{"decided", nil}, {"cancelled", context.Canceled}} {
+		t.Run(c.name, func(t *testing.T) {
+			// Mount a real transaction with a gated provisional commit refusal.
+			ctx := t.Context()
+			tb := world_testbed.MustDefault(t, ctx)
+			tx, err := tb.Engine.NewTransaction(ctx, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			waiting, decided := make(chan struct{}), make(chan struct{})
+			provisional := &world.ProvisionalBaseError{Wait: func(waitCtx context.Context) error {
+				// Report the wait and hold the RPC until the base decides or cancels.
+				close(waiting)
+				select {
+				case <-decided:
+					return c.waitErr
+				case <-waitCtx.Done():
+					return waitCtx.Err()
+				}
+			}}
+			resource := NewMount(nil, nil, nil).NewTxResource(&failedCommitTx{Tx: tx, err: provisional}, nil)
+			defer resource.Release()
+			rpc := srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(resource.mux)))
+			client := s4wave_world.NewSRPCTxResourceServiceClient(rpc)
+
+			// Require the server to enter Wait before it answers the commit.
+			done := make(chan error, 1)
+			go func() { done <- s4wave_world.CommitRemote(ctx, client) }()
+			select {
+			case <-waiting:
+			case err := <-done:
+				t.Fatalf("commit answered before waiting for the base: %v", err)
+			case <-time.After(time.Second):
+				t.Fatal("commit did not wait for the base")
+			}
+
+			// Decide the base and preserve only a successful wait as superseded.
+			close(decided)
+			err = <-done
+			if c.waitErr != nil {
+				if err == nil || err.Error() != c.waitErr.Error() || world.IsSuperseded(err) {
+					t.Fatalf("commit = %v, want wait failure %v", err, c.waitErr)
+				}
+				return
+			}
+			if !world.IsSuperseded(err) {
+				t.Fatalf("commit = %v, want superseded after the base decides", err)
+			}
+
+			// Retry through SRPC with an unchanged transaction on the decided World.
+			next, err := tb.Engine.NewTransaction(ctx, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			retry := NewMount(nil, nil, nil).NewTxResource(next, nil)
+			defer retry.Release()
+			retryRPC := srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(retry.mux)))
+			if err := s4wave_world.CommitRemote(ctx, s4wave_world.NewSRPCTxResourceServiceClient(retryRPC)); err != nil {
+				t.Fatalf("retry after base decision: %v", err)
+			}
+		})
+	}
+}
+
 func TestTxResourceFailedCommitReleasesWriter(t *testing.T) {
 
 	// context ctx.
