@@ -144,7 +144,7 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	// Create a Scene from the Create Object palette.
 	click(page.GetByLabel("Create new object", playwright.PageGetByLabelOptions{Exact: new(true)}))
 	click(page.GetByRole("option").Filter(playwright.LocatorFilterOptions{HasText: "A 3D view of a room splat"}))
-	if err := page.WaitForURL("**/-/scene/**", playwright.PageWaitForURLOptions{Timeout: playwright.Float(60000)}); err != nil {
+	if err := page.WaitForURL("**/-/scene-*", playwright.PageWaitForURLOptions{Timeout: playwright.Float(60000)}); err != nil {
 		t.Fatalf("Scene route: %v (at %s)", err, page.URL())
 	}
 	sceneKey := page.URL()[strings.Index(page.URL(), "/-/")+3:]
