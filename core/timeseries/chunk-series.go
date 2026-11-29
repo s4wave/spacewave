@@ -1,4 +1,4 @@
-package promstorage
+package timeseries
 
 import (
 	"github.com/prometheus/prometheus/model/labels"

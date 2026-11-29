@@ -1,9 +1,7 @@
 syntax = "proto3";
-package s4wave.plugin.prom;
+package s4wave.timeseries;
 
-import "github.com/s4wave/spacewave/sdk/prom/prom.proto";
-
-option go_package = "github.com/s4wave/spacewave/plugin/prom/storage;promstorage";
+option go_package = "github.com/s4wave/spacewave/core/timeseries;timeseries";
 
 // ChunkEncoding identifies how a Chunk encodes its samples.
 enum ChunkEncoding {
@@ -13,7 +11,21 @@ enum ChunkEncoding {
   CHUNK_ENCODING_XOR = 1;
 }
 
-// SeriesPage appends series to a target's series table.
+// Label is one name and value of a series' label set.
+message Label {
+  // Name is the label name.
+  string name = 1;
+  // Value is the label value.
+  string value = 2;
+}
+
+// LabelSet is a series' labels, sorted by name.
+message LabelSet {
+  // Labels holds the labels in name order.
+  repeated Label labels = 1;
+}
+
+// SeriesPage appends series to an object's series table.
 // A commit writes a page only when its window introduced series.
 message SeriesPage {
   // FirstSeries is the series number of the first entry. Numbers are dense and
@@ -21,7 +33,7 @@ message SeriesPage {
   // FirstSeries + len(series) - 1.
   uint64 first_series = 1;
   // Series holds the label sets of the added series in series number order.
-  repeated s4wave.prom.LabelSet series = 2;
+  repeated LabelSet series = 2;
 }
 
 // Chunk is a run of one series' samples in one encoding.
@@ -38,14 +50,14 @@ message Chunk {
 
 // SeriesChunks holds one series' chunks within a segment.
 message SeriesChunks {
-  // Series is the series number in the target's series table.
+  // Series is the series number in the object's series table.
   uint64 series = 1;
   // Chunks are the series' chunks in ascending time order.
   repeated Chunk chunks = 2;
 }
 
 // Segment is the immutable samples one commit window collected.
-// Segments of one target do not overlap in time.
+// Segments of one object do not overlap in time.
 message Segment {
   // MinTime is the earliest sample timestamp in milliseconds, inclusive.
   int64 min_time = 1;

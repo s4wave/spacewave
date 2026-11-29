@@ -1,4 +1,4 @@
-package promstorage
+package timeseries
 
 import (
 	"context"
@@ -6,11 +6,10 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
-	s4wave_prom "github.com/s4wave/spacewave/sdk/prom"
 )
 
 // commitBatch is an open window encoded for one transaction: the keys and
-// values to set in the target's tree.
+// values to set in the object's tree.
 type commitBatch struct {
 	// entries are the key-value pairs to set: the series page, if the window
 	// introduced series, and the segment.
@@ -24,7 +23,7 @@ type commitBatch struct {
 	maintain bool
 	// samples is the number of samples in the segment.
 	samples int
-	// expect is the encoded status the target must hold for the batch to be
+	// expect is the encoded status the object must hold for the batch to be
 	// written, or nil when it must hold none.
 	expect []byte
 	// status is the encoded status the batch writes, or nil.
@@ -59,7 +58,7 @@ func newCommitBatch(w *Window, table *SeriesTable) (*commitBatch, error) {
 
 	// Encode the series the window introduced as a page, written first.
 	if added := table.LabelsFrom(w.FirstSeries()); len(added) != 0 {
-		page := &SeriesPage{FirstSeries: w.FirstSeries(), Series: make([]*s4wave_prom.LabelSet, 0, len(added))}
+		page := &SeriesPage{FirstSeries: w.FirstSeries(), Series: make([]*LabelSet, 0, len(added))}
 		for _, lset := range added {
 			page.Series = append(page.Series, NewLabelSet(lset))
 		}
@@ -74,16 +73,16 @@ func newCommitBatch(w *Window, table *SeriesTable) (*commitBatch, error) {
 }
 
 // CommitStores writes each store's open window as one segment, and moves
-// every target's root, in one World transaction. It writes nothing for a store
+// every object's root, in one World transaction. It writes nothing for a store
 // without samples, and returns zero stats when no store has any.
 //
 // A write holds only the window's samples and the key-value tree nodes on the
-// path to the new keys, so its size follows the window, not the target's
+// path to the new keys, so its size follows the window, not the object's
 // history. If the transaction fails, no store changes: the next commit retries
 // the same windows first. A store whose commit is still running makes
 // CommitStores return ErrCommitInProgress without writing. A store whose
-// target another writer has taken over writes nothing and stands down, as
-// Store.Lost reports. The others commit.
+// object another writer has taken over writes nothing and stands down, as
+// Store.WaitTick reports. The others commit.
 func CommitStores(ctx context.Context, eng world.Engine, stores ...*Store) (CommitStats, error) {
 	// Freeze each store's window. Release the ones already frozen on
 	// failure.
@@ -102,7 +101,7 @@ func CommitStores(ctx context.Context, eng world.Engine, stores ...*Store) (Comm
 		batch, err := s.freeze()
 		if err != nil {
 			release()
-			return stats, errors.Wrapf(err, "target %q", s.Key())
+			return stats, errors.Wrapf(err, "object %q", s.Key())
 		}
 		if batch != nil {
 			jobs = append(jobs, pending{store: s, batch: batch})

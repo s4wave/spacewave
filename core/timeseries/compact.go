@@ -1,4 +1,4 @@
-package promstorage
+package timeseries
 
 import (
 	"context"
@@ -9,12 +9,12 @@ import (
 	"github.com/s4wave/spacewave/db/kvtx"
 )
 
-// CompactSpan is the time bucket that compaction merges a target's segments
+// CompactSpan is the time bucket that compaction merges an object's segments
 // into, the length of a Prometheus block.
 const CompactSpan = 2 * time.Hour
 
-// compactBucket returns the number of the CompactSpan bucket holding t.
-func compactBucket(t int64) int64 {
+// CompactBucket returns the number of the CompactSpan bucket holding t.
+func CompactBucket(t int64) int64 {
 	span := CompactSpan.Milliseconds()
 	if t < 0 {
 		return (t+1)/span - 1
@@ -59,7 +59,7 @@ func maintain(ctx context.Context, kv kvtx.Tx, now int64, retention time.Duratio
 
 	// Drop the expired segments and merge each closed bucket's run.
 	expiry := now - retention.Milliseconds()
-	openBucket := compactBucket(now + 1)
+	openBucket := CompactBucket(now + 1)
 	var run []segmentRef
 	flush := func() error {
 		if len(run) > 1 {
@@ -77,11 +77,11 @@ func maintain(ctx context.Context, kv kvtx.Tx, now int64, retention time.Duratio
 			}
 			continue
 		}
-		bucket := compactBucket(ref.minTime)
+		bucket := CompactBucket(ref.minTime)
 		if bucket >= openBucket {
 			break
 		}
-		if len(run) != 0 && compactBucket(run[0].minTime) != bucket {
+		if len(run) != 0 && CompactBucket(run[0].minTime) != bucket {
 			if err := flush(); err != nil {
 				return err
 			}
@@ -134,12 +134,9 @@ func mergeSegments(ctx context.Context, kv kvtx.Tx, run []segmentRef) error {
 func appendSegment(w *Window, seg *Segment) error {
 	for _, sc := range seg.GetSeries() {
 		for _, c := range sc.GetChunks() {
-			if c.GetEncoding() != ChunkEncoding_CHUNK_ENCODING_XOR {
-				return errors.Wrapf(ErrUnknownEncoding, "encoding %v", c.GetEncoding())
-			}
-			chunk, err := chunkenc.FromData(chunkenc.EncXOR, c.GetData())
+			chunk, err := c.Decode()
 			if err != nil {
-				return errors.Wrap(err, "decode chunk")
+				return err
 			}
 			it := chunk.Iterator(nil)
 			for it.Next() == chunkenc.ValFloat {

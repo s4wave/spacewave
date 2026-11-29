@@ -13,6 +13,7 @@ import (
 	io_prometheus_client "github.com/aperturerobotics/go-prometheus-client-lite/client_model/go"
 	"github.com/aperturerobotics/go-prometheus-client-lite/prometheus"
 	"github.com/prometheus/prometheus/model/labels"
+	"github.com/s4wave/spacewave/core/timeseries"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	promstorage "github.com/s4wave/spacewave/plugin/prom/storage"
@@ -124,7 +125,7 @@ func TestScrapeRunThrough(t *testing.T) {
 	commit(store)
 	waitCtx, cancelWait := context.WithTimeout(ctx, time.Second)
 	defer cancelWait()
-	if err := store.WaitScrape(waitCtx, nil); !errors.Is(err, promstorage.ErrStoodDown) {
+	if err := store.WaitScrape(waitCtx, nil); !errors.Is(err, timeseries.ErrStoodDown) {
 		t.Fatalf("first Device did not stand down: %v", err)
 	}
 	if _, status = readTarget(ctx, t, eng, key); status.GetDevicePeerId() != "peer-b" {

@@ -57,7 +57,7 @@ func newScraper(le *logrus.Entry, store *promstorage.Store, cfg *s4wave_prom.Scr
 }
 
 // run scrapes now and then once per interval until ctx ends or the store is
-// stood down, in which case run returns ErrStoodDown.
+// stood down, in which case run returns timeseries.ErrStoodDown.
 func (s *scraper) run(ctx context.Context) error {
 	//gostyle:timer deadline
 	t := time.NewTicker(s.cfg.Interval())

@@ -6,6 +6,7 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/core/timeseries"
 	"github.com/s4wave/spacewave/db/world"
 	promstorage "github.com/s4wave/spacewave/plugin/prom/storage"
 	s4wave_plugin "github.com/s4wave/spacewave/sdk/plugin"
@@ -82,7 +83,7 @@ func (p *targetProcess) Execute(_ *s4wave_process.ExecuteRequest, stream s4wave_
 		if ctx.Err() != nil {
 			return nil
 		}
-		if errors.Is(err, promstorage.ErrStoodDown) {
+		if errors.Is(err, timeseries.ErrStoodDown) {
 			p.le.Info("another Device took over the target, standing by")
 			continue
 		}

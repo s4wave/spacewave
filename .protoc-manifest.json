@@ -2167,6 +2167,16 @@
             "core/terminal/remoteshell/remote-shell.proto"
           ]
         },
+        "github.com/s4wave/spacewave/core/timeseries": {
+          "hash": "7cc9abf77b9dd73c23cca50e1a465c6781ea61063476cb10132d61621836e842",
+          "generatedFiles": [
+            "core/timeseries/timeseries.pb.go",
+            "core/timeseries/timeseries.pb.ts"
+          ],
+          "protoFiles": [
+            "core/timeseries/timeseries.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/core/trace/service": {
           "hash": "08cc1227c38d118eaa335009abc0d940e509700ae6e1c4c29ad9f479c1766529",
           "generatedFiles": [
@@ -4275,16 +4285,6 @@
           ],
           "protoFiles": [
             "plugin/prom/config.proto"
-          ]
-        },
-        "github.com/s4wave/spacewave/plugin/prom/storage": {
-          "hash": "5d846721f427d65396f6d5d858821da94180aa9e059de6d56ed925f903036dff",
-          "generatedFiles": [
-            "plugin/prom/storage/prom.pb.go",
-            "plugin/prom/storage/prom.pb.ts"
-          ],
-          "protoFiles": [
-            "plugin/prom/storage/prom.proto"
           ]
         },
         "github.com/s4wave/spacewave/plugin/sql": {

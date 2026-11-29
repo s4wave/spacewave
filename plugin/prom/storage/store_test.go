@@ -15,6 +15,7 @@ import (
 	"github.com/prometheus/prometheus/storage"
 	"github.com/prometheus/prometheus/tsdb/chunkenc"
 	"github.com/prometheus/prometheus/tsdb/chunks"
+	"github.com/s4wave/spacewave/core/timeseries"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	s4wave_prom "github.com/s4wave/spacewave/sdk/prom"
@@ -119,7 +120,7 @@ func TestStoreStaleness(t *testing.T) {
 	key := f.keys[0]
 	f.appendSamples(key, testSeries[:1], 0, 10)
 	staleAt := testBaseTime + 10*testStep
-	if err := f.stores[key].AppendStale(mergeLabels(labels.EmptyLabels(), testSeries[0]), staleAt); err != nil {
+	if err := f.stores[key].AppendStale(timeseries.MergeLabels(labels.EmptyLabels(), testSeries[0]), staleAt); err != nil {
 		t.Fatal(err)
 	}
 	f.commit(ctx)
@@ -217,12 +218,17 @@ func TestStoreRollback(t *testing.T) {
 	if err != nil || len(vec) != 1 || vec[0].F != 5 {
 		t.Fatalf("other = %v, %v", vec, err)
 	}
-	reopened, err := OpenStore(ctx, f.eng, key)
+	var series uint64
+	err = f.queryable().forEachTarget(ctx, func(r *StoreReader) error {
+		table, err := r.ts.Table(ctx)
+		series = table.Len()
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reopened.table.Len() != 3 {
-		t.Fatalf("series table holds %d series, want 3", reopened.table.Len())
+	if series != 3 {
+		t.Fatalf("series table holds %d series, want 3", series)
 	}
 }
 
@@ -379,7 +385,7 @@ func TestStoreCompactionAndRetention(t *testing.T) {
 	type span struct{ minTime, maxTime int64 }
 	var spans []span
 	err = f.queryable().forEachTarget(ctx, func(r *StoreReader) error {
-		return r.ForEachSegment(ctx, math.MinInt64, math.MaxInt64, func(seg *Segment) error {
+		return r.ts.ForEachSegment(ctx, math.MinInt64, math.MaxInt64, func(seg *timeseries.Segment) error {
 			spans = append(spans, span{seg.GetMinTime(), seg.GetMaxTime()})
 			return nil
 		})
@@ -390,13 +396,13 @@ func TestStoreCompactionAndRetention(t *testing.T) {
 
 	// No kept segment ends a bucket before the retention, and each closed
 	// bucket has one segment.
-	open := compactBucket(end)
+	open := timeseries.CompactBucket(end)
 	perBucket := make(map[int64]int)
 	for _, s := range spans {
-		if s.maxTime < end-(retention+CompactSpan).Milliseconds() {
+		if s.maxTime < end-(retention+timeseries.CompactSpan).Milliseconds() {
 			t.Fatalf("segment %v outlived the retention", s)
 		}
-		perBucket[compactBucket(s.minTime)]++
+		perBucket[timeseries.CompactBucket(s.minTime)]++
 	}
 	for bucket, n := range perBucket {
 		if bucket < open && n != 1 {
@@ -563,13 +569,13 @@ func (f *fixture) appendSamples(key string, series []labels.Labels, from, to int
 			if err := st.Append(lset, ts, v); err != nil {
 				f.t.Fatal(err)
 			}
-			f.ref.add(mergeLabels(st.meta, lset), ts, v)
+			f.ref.add(timeseries.MergeLabels(st.meta, lset), ts, v)
 		}
 	}
 }
 
 // commit commits every store in one transaction.
-func (f *fixture) commit(ctx context.Context) CommitStats {
+func (f *fixture) commit(ctx context.Context) timeseries.CommitStats {
 	// Gather the stores in creation order.
 	f.t.Helper()
 	stores := make([]*Store, 0, len(f.keys))

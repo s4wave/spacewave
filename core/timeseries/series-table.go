@@ -1,11 +1,8 @@
-package promstorage
+package timeseries
 
-import (
-	"github.com/prometheus/prometheus/model/labels"
-	s4wave_prom "github.com/s4wave/spacewave/sdk/prom"
-)
+import "github.com/prometheus/prometheus/model/labels"
 
-// SeriesTable maps the label sets of a target's series to dense series
+// SeriesTable maps the label sets of an object's series to dense series
 // numbers. A number is the index of the label set in the table, is never
 // reused, and is what segments store in place of the labels.
 //
@@ -61,16 +58,16 @@ func (t *SeriesTable) Truncate(n uint64) {
 }
 
 // NewLabelSet converts a Prometheus label set to its stored form.
-func NewLabelSet(lset labels.Labels) *s4wave_prom.LabelSet {
-	out := &s4wave_prom.LabelSet{Labels: make([]*s4wave_prom.Label, 0, lset.Len())}
+func NewLabelSet(lset labels.Labels) *LabelSet {
+	out := &LabelSet{Labels: make([]*Label, 0, lset.Len())}
 	lset.Range(func(l labels.Label) {
-		out.Labels = append(out.Labels, &s4wave_prom.Label{Name: l.Name, Value: l.Value})
+		out.Labels = append(out.Labels, &Label{Name: l.Name, Value: l.Value})
 	})
 	return out
 }
 
 // ToLabels converts a stored label set to a Prometheus label set.
-func ToLabels(s *s4wave_prom.LabelSet) labels.Labels {
+func ToLabels(s *LabelSet) labels.Labels {
 	b := labels.NewScratchBuilder(len(s.GetLabels()))
 	for _, l := range s.GetLabels() {
 		b.Add(l.GetName(), l.GetValue())
@@ -79,12 +76,12 @@ func ToLabels(s *s4wave_prom.LabelSet) labels.Labels {
 	return b.Labels()
 }
 
-// mergeLabels returns the union of the target's labels and a series' labels.
-// The two sets share no names, which Store.Append enforces.
-func mergeLabels(target, series labels.Labels) labels.Labels {
+// MergeLabels returns the union of base, the labels every series of an
+// object carries, and a series' labels. The two sets share no names.
+func MergeLabels(base, series labels.Labels) labels.Labels {
 	// Collect both sets into one builder.
-	b := labels.NewScratchBuilder(target.Len() + series.Len())
-	target.Range(func(l labels.Label) { b.Add(l.Name, l.Value) })
+	b := labels.NewScratchBuilder(base.Len() + series.Len())
+	base.Range(func(l labels.Label) { b.Add(l.Name, l.Value) })
 	series.Range(func(l labels.Label) { b.Add(l.Name, l.Value) })
 
 	// Sort by name, as a label set requires.

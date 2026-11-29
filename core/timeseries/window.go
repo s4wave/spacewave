@@ -1,4 +1,4 @@
-package promstorage
+package timeseries
 
 import (
 	"maps"
@@ -59,7 +59,7 @@ type windowChunk struct {
 }
 
 // NewWindow constructs an empty window. firstSeries is the number the next
-// new series of the target's series table will get.
+// new series of the object's series table will get.
 func NewWindow(firstSeries uint64) *Window {
 	return &Window{firstSeries: firstSeries, series: make(map[uint64]*windowSeries)}
 }
