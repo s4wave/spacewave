@@ -283,7 +283,7 @@ function useOpenObjectType(
   }
   const knownType =
     worldObjectType ||
-    (lastType?.objectKey === objectKey ? lastType.typeId : undefined)
+    (lastType && lastType.objectKey === objectKey ? lastType.typeId : undefined)
 
   // Fall back to the quickstart handoff while the World has no type.
   const objectType = useMemo(() => {
