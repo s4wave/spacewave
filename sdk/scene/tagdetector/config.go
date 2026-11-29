@@ -13,8 +13,8 @@ import (
 // ConfigID identifies the detector controller configuration.
 const ConfigID = "spacewave/scene/tag-detector"
 
-// Validate requires the World, the node, the pose track's protocol, the
-// Device, and a camera with positive focal lengths.
+// Validate requires the World, the node, its Space, the pose track's
+// protocol, the Device, and a camera with positive focal lengths.
 func (c *Config) Validate() error {
 	// Require the World and the node whose frames the detector moves.
 	if c.GetEngineId() == "" {
@@ -25,6 +25,9 @@ func (c *Config) Validate() error {
 	}
 	if c.GetNodeId() == "" {
 		return errors.New("node id is empty")
+	}
+	if c.GetSpaceId() == "" {
+		return errors.New("space id is empty")
 	}
 
 	// Require the pose track and the peer serving it.

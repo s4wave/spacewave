@@ -14,6 +14,7 @@ import (
 	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/core/testpattern"
 	track_server "github.com/s4wave/spacewave/core/track/server"
+	"github.com/s4wave/spacewave/core/transport"
 )
 
 // version is the display controller version.
@@ -60,7 +61,7 @@ func (f *Factory) Construct(_ context.Context, config config.Config, opts contro
 	// serve runs source's track, applying each viewer's input to observe.
 	serve := func(ctx context.Context, source frametrack.Source, window int, observe func(*frametrack.Input)) error {
 		input := frametrack.ServeInput(le, frametrack.ObserveInput(observe))
-		return track_server.Serve(ctx, le, f.b, id, frametrack.TrackSource(source), window, input)
+		return track_server.Serve(ctx, le, f.b, transport.AuthorizeAccountSessionPeer, id, frametrack.TrackSource(source), window, input)
 	}
 
 	// Serve one source per controller execution. Only JPEG can repaint bars.

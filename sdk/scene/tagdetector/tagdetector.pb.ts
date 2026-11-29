@@ -49,6 +49,11 @@ export interface Config {
    * trading range for speed. Zero or one finds them at full resolution.
    */
   decimate?: number
+  /**
+   * SpaceId is the shared object ID of the Space holding the Flowgraph. Every
+   * Session that can read the Space may subscribe to the pose track.
+   */
+  spaceId?: string
 }
 
 export const Config: MessageType<Config> =
@@ -63,6 +68,7 @@ export const Config: MessageType<Config> =
       [6, 'input', 11, 0, PictureInput.codec],
       [7, 'camera', 11, 0, Camera.codec],
       [8, 'decimate', 2],
+      [9, 'space_id', 9],
     ],
   )
 

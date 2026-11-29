@@ -38,20 +38,48 @@ func mountListedHost(ctx context.Context, mount MountListedObject, ref *SharedOb
 // host rather than a copy of its participants. An object that fails to mount
 // admits nobody.
 func AuthorizeListedParticipant(ctx context.Context, list *SharedObjectList, mount MountListedObject, remote peer.ID) error {
-	id := remote.String()
 	for _, entry := range list.GetSharedObjects() {
-		host, release, err := mountListedHost(ctx, mount, entry.GetRef())
-		if err != nil || host == nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			continue
+		if err := authorizeReader(ctx, mount, entry.GetRef(), remote); err == nil || ctx.Err() != nil {
+			return err
 		}
-		state, err := host.GetHostState(ctx)
-		release()
-		if err == nil && CanReadState(state.GetConfig().GetParticipantRole(id)) {
-			return nil
+	}
+	return ErrNotListedParticipant
+}
+
+// AuthorizeListedReader admits remote when the listed object sharedObjectID
+// admits it with a role that reads state, as AuthorizeListedParticipant asks
+// of every listed object. An object the list lacks admits nobody.
+func AuthorizeListedReader(ctx context.Context, list *SharedObjectList, mount MountListedObject, sharedObjectID string, remote peer.ID) error {
+	for _, entry := range list.GetSharedObjects() {
+		if ref := entry.GetRef(); ref.GetProviderResourceRef().GetId() == sharedObjectID {
+			return authorizeReader(ctx, mount, ref, remote)
 		}
+	}
+	return ErrNotListedParticipant
+}
+
+// authorizeReader admits remote when the current config of the object ref
+// names gives it a role that reads state. It returns ctx's error when ctx
+// ends, and ErrNotListedParticipant for any other refusal.
+func authorizeReader(ctx context.Context, mount MountListedObject, ref *SharedObjectRef, remote peer.ID) error {
+	// Ask the object's host, not a copy of its participants.
+	host, release, err := mountListedHost(ctx, mount, ref)
+	if err != nil || host == nil {
+		return refusal(ctx)
+	}
+	state, err := host.GetHostState(ctx)
+	release()
+	if err != nil || !CanReadState(state.GetConfig().GetParticipantRole(remote.String())) {
+		return refusal(ctx)
+	}
+	return nil
+}
+
+// refusal returns ctx's error once ctx ends, so a cancelled check is not
+// mistaken for a refusal, and ErrNotListedParticipant otherwise.
+func refusal(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return ErrNotListedParticipant
 }

@@ -50,15 +50,40 @@ func ResolveSessionTransport(ctx context.Context, parent bus.Bus, id peer.ID, in
 	return resolved, ref.Release, nil
 }
 
-// AuthorizeAccountSessionPeer admits a Device stream through the Session
-// transport for the link's local peer. The transport's account authorizer
-// admits only active Sessions of that account. A missing transport refuses
-// the stream.
+// StreamAdmission admits a Device stream through the Session transport for
+// the link's local peer, as AuthorizeAccountSessionPeer and SpaceReaders do.
 //
 // Use and close the returned stream. The transport closes an admitted stream
 // if it later refuses the peer. On error the returned stream can carry the
 // protocol's refusal before the caller closes it.
+type StreamAdmission func(ctx context.Context, b bus.Bus, ms link.MountedStream) (stream.Stream, error)
+
+// AuthorizeAccountSessionPeer is the StreamAdmission whose transport's
+// account authorizer admits only active Sessions of that account. A missing
+// transport refuses the stream.
 func AuthorizeAccountSessionPeer(ctx context.Context, b bus.Bus, ms link.MountedStream) (stream.Stream, error) {
+	return admitSessionStream(ctx, b, ms, (*SessionTransport).AdmitStream)
+}
+
+// SpaceReaders returns the StreamAdmission that admits, besides the account's
+// Sessions, every Session the Space spaceID's current config lets read the
+// Space. A Session leaving the Space has its stream closed.
+func SpaceReaders(spaceID string) StreamAdmission {
+	return func(ctx context.Context, b bus.Bus, ms link.MountedStream) (stream.Stream, error) {
+		return admitSessionStream(ctx, b, ms, func(st *SessionTransport, ctx context.Context, ms link.MountedStream) (stream.Stream, error) {
+			return st.AdmitSpaceStream(ctx, ms, spaceID)
+		})
+	}
+}
+
+// admitSessionStream admits ms by admit on the Session transport that owns
+// the link's local end, refusing it when no such transport runs.
+func admitSessionStream(
+	ctx context.Context,
+	b bus.Bus,
+	ms link.MountedStream,
+	admit func(*SessionTransport, context.Context, link.MountedStream) (stream.Stream, error),
+) (stream.Stream, error) {
 	// Find the transport owning the local end of the link.
 	st, release, err := ResolveSessionTransport(ctx, b, ms.GetLink().GetLocalPeer(), nil)
 	if err != nil {
@@ -69,8 +94,8 @@ func AuthorizeAccountSessionPeer(ctx context.Context, b bus.Bus, ms link.Mounted
 		return ms.GetStream(), errors.New("no session transport for the local peer")
 	}
 
-	// Track the stream for revocation and apply the account's admission rule.
-	return st.AdmitStream(ctx, ms)
+	// Track the stream for revocation and apply the admission rule.
+	return admit(st, ctx, ms)
 }
 
 // ResolveSessionBus borrows the Session's transport bus while release is

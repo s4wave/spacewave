@@ -4894,7 +4894,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/scene/tagdetector": {
-          "hash": "af471bb3cbdb1ddf0d0f5566715af7168b55b0b5c96a39d0f6ca57e61249957d",
+          "hash": "0d42b371f8dfa0a626ddc96e6a9cd4e9200a8accad19155c5712b23ca3a91b93",
           "generatedFiles": [
             "sdk/scene/tagdetector/tagdetector.pb.go",
             "sdk/scene/tagdetector/tagdetector.pb.ts"

@@ -88,6 +88,7 @@ func NewConfigFromNode(node *s4wave_flowgraph.PlacedFlowgraphNode) (*Config, err
 		NodeId:       node.NodeID,
 		ProtocolId:   string(id),
 		LocalPeerId:  node.DevicePeerID,
+		SpaceId:      node.SpaceID,
 	}
 
 	// Subscribe to the one camera connected to the frames port.

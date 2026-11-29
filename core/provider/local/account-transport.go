@@ -242,7 +242,8 @@ func (a *ProviderAccount) startSessionTransportLocked(
 		transport.WithPeerAuthorizer(a.authorizeAccountSession),
 		transport.WithPeerAuthorizationWatch(a.watchAccountSessions),
 		transport.WithLinkAuthorizer(a.authorizeSpaceMember),
-		transport.WithLinkAuthorizationWatch(a.watchSpaceMembers),
+		transport.WithSpaceAuthorizer(a.authorizeSpaceReader),
+		transport.WithSpaceMemberWatch(a.watchSpaceMembers),
 		transport.WithDEXRequestAuthorizer(a.authorizeDEXRequest),
 		a.t.p.localNetwork,
 	)

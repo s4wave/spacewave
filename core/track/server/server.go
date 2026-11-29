@@ -30,6 +30,8 @@ type Server struct {
 	le *logrus.Entry
 	// b is the Session bus that owns the incoming links.
 	b bus.Bus
+	// admit decides which peers may subscribe.
+	admit transport.StreamAdmission
 	// track fans one source out to admitted viewers.
 	track *track.Track
 	// protocol identifies this track's control stream.
@@ -42,12 +44,15 @@ type Server struct {
 }
 
 // Serve runs the track and publishes its handler on the Device's Session bus.
-// It takes ownership of source. control holds each admitted viewer's control
-// stream; nil ends a subscription when its viewer sends any data or closes.
+// admit decides which peers may subscribe, such as
+// transport.AuthorizeAccountSessionPeer for the Device's own account. It takes
+// ownership of source. control holds each admitted viewer's control stream;
+// nil ends a subscription when its viewer sends any data or closes.
 func Serve(
 	ctx context.Context,
 	le *logrus.Entry,
 	b bus.Bus,
+	admit transport.StreamAdmission,
 	id protocol.ID,
 	source track.Source,
 	window int,
@@ -57,7 +62,7 @@ func Serve(
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	s := &Server{
-		ctx: ctx, le: le, b: b, track: track.NewTrack(source),
+		ctx: ctx, le: le, b: b, admit: admit, track: track.NewTrack(source),
 		protocol: id, window: window, control: control,
 	}
 
@@ -99,8 +104,8 @@ func (s *Server) serve(linkCtx context.Context, ms link.MountedStream) {
 	stopOnLinkEnd := context.AfterFunc(linkCtx, cancel)
 	defer stopOnLinkEnd()
 
-	// Refuse peers outside the Device's account before reading their requests.
-	control, err := transport.AuthorizeAccountSessionPeer(ctx, s.b, ms)
+	// Refuse peers the track does not admit before reading their requests.
+	control, err := s.admit(ctx, s.b, ms)
 	stopClose := context.AfterFunc(ctx, func() { _ = control.Close() })
 	defer func() {
 		if stopClose() {

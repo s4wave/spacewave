@@ -19,6 +19,7 @@ import (
 	"github.com/s4wave/spacewave/core/track"
 	track_client "github.com/s4wave/spacewave/core/track/client"
 	track_server "github.com/s4wave/spacewave/core/track/server"
+	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/protocol"
@@ -81,10 +82,11 @@ func (c *Controller) Execute(ctx context.Context) error {
 	poses := posetrack.NewSource(posetrack.KeyframeInterval)
 	defer poses.Close()
 
-	// Serve, watch and detect together.
+	// Serve the poses to every reader of the Space, watch and detect together.
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
-		return track_server.Serve(ctx, c.le, c.b, protocol.ID(c.conf.GetProtocolId()), poses, poseWindow, nil)
+		admit := transport.SpaceReaders(c.conf.GetSpaceId())
+		return track_server.Serve(ctx, c.le, c.b, admit, protocol.ID(c.conf.GetProtocolId()), poses, poseWindow, nil)
 	})
 	g.Go(func() error { return c.watchLayout(ctx, ws) })
 	if c.conf.GetInput() != nil {

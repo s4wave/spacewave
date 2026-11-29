@@ -58,6 +58,12 @@ func (a *ProviderAccount) authorizeSpaceMember(ctx context.Context, remotePeer p
 	return sobject.AuthorizeListedParticipant(ctx, a.soListCtr.GetValue(), a.MountSharedObject, remotePeer)
 }
 
+// authorizeSpaceReader admits to the streams of the listed Space spaceID a
+// peer its config lists as a participant who reads its state.
+func (a *ProviderAccount) authorizeSpaceReader(ctx context.Context, spaceID string, remotePeer peer.ID) error {
+	return sobject.AuthorizeListedReader(ctx, a.soListCtr.GetValue(), a.MountSharedObject, spaceID, remotePeer)
+}
+
 // watchSpaceMembers calls changed after each change of the listed Spaces or
 // of their configs, since a change may add or remove a member.
 func (a *ProviderAccount) watchSpaceMembers(ctx context.Context, changed func()) error {

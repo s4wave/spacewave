@@ -39,6 +39,9 @@ type Config struct {
 	// Decimate shrinks the picture by this factor before finding tag edges,
 	// trading range for speed. Zero or one finds them at full resolution.
 	Decimate float32 `protobuf:"fixed32,8,opt,name=decimate,proto3" json:"decimate,omitempty"`
+	// SpaceId is the shared object ID of the Space holding the Flowgraph. Every
+	// Session that can read the Space may subscribe to the pose track.
+	SpaceId string `protobuf:"bytes,9,opt,name=space_id,json=spaceId,proto3" json:"spaceId,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -101,6 +104,13 @@ func (x *Config) GetDecimate() float32 {
 		return x.Decimate
 	}
 	return 0
+}
+
+func (x *Config) GetSpaceId() string {
+	if x != nil {
+		return x.SpaceId
+	}
+	return ""
 }
 
 // PictureInput is a picture track another Device serves.
@@ -190,6 +200,7 @@ func (m *Config) CloneVT() *Config {
 	r.ProtocolId = m.ProtocolId
 	r.LocalPeerId = m.LocalPeerId
 	r.Decimate = m.Decimate
+	r.SpaceId = m.SpaceId
 	r.Input = protobuf_go_lite.CloneVTValue(m.Input)
 	r.Camera = protobuf_go_lite.CloneVTValue(m.Camera)
 	if len(m.unknownFields) > 0 {
@@ -266,6 +277,9 @@ func (this *Config) EqualVT(that *Config) bool {
 		return false
 	}
 	if this.Decimate != that.Decimate {
+		return false
+	}
+	if this.SpaceId != that.SpaceId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -379,6 +393,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("decimate")
 		s.WriteFloat32(x.Decimate)
 	}
+	if x.SpaceId != "" || s.HasField("spaceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("spaceId")
+		s.WriteString(x.SpaceId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -428,6 +447,9 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "decimate":
 			s.AddField("decimate")
 			x.Decimate = s.ReadFloat32()
+		case "space_id", "spaceId":
+			s.AddField("space_id")
+			x.SpaceId = s.ReadString()
 		}
 	})
 }
@@ -581,6 +603,11 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.SpaceId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SpaceId)
+		i--
+		dAtA[i] = 0x4a
 	}
 	if m.Decimate != 0 {
 		i = protobuf_go_lite.EncodeFixed32(dAtA, i, uint32(math.Float32bits(float32(m.Decimate))))
@@ -749,6 +776,7 @@ func (m *Config) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += protobuf_go_lite.SizeFixed32NonZero(1, m.Decimate)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SpaceId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -813,6 +841,10 @@ func (x *Config) MarshalProtoText() string {
 	if x.Decimate != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "decimate")
 		protobuf_go_lite.TextWriteFloat32(&sb, x.Decimate)
+	}
+	if x.SpaceId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "space_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SpaceId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -977,6 +1009,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 			}
 			v = uint32(_v32)
 			m.Decimate = float32(math.Float32frombits(v))
+		case 9:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SpaceId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SpaceId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

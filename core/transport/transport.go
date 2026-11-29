@@ -64,9 +64,12 @@ type SessionTransport struct {
 	// refuses, without the service authority authorizePeer grants. Nil adds
 	// none.
 	authorizeLink transport_controller.PeerAuthorizer
-	// watchLinks reports changes to the peers authorizeLink admits. Nil
-	// reports none.
-	watchLinks PeerAuthorizationWatch
+	// authorizeSpace admits to one Space's streams peers that authorizePeer
+	// refuses. Nil adds none.
+	authorizeSpace SpaceAuthorizer
+	// watchSpaceMembers reports changes to the Space members authorizeLink
+	// and authorizeSpace admit. Nil reports none.
+	watchSpaceMembers PeerAuthorizationWatch
 	// authorizeDEXRequest checks incoming block reads against the creator's authority.
 	authorizeDEXRequest dex_solicit.RequestAuthorizer
 	// streamsMtx guards streams.
@@ -620,7 +623,7 @@ func (t *SessionTransport) Execute(ctx context.Context) (err error) {
 
 	// Re-authorize gated links and streams whenever the admitted peers change.
 	watchErr := make(chan error, 2)
-	for _, watch := range []PeerAuthorizationWatch{t.watchPeers, t.watchLinks} {
+	for _, watch := range []PeerAuthorizationWatch{t.watchPeers, t.watchSpaceMembers} {
 		if watch != nil {
 			go func() {
 				watchErr <- watch(ctx, func() { t.Reauthorize(ctx) })

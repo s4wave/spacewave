@@ -13,6 +13,7 @@ import (
 	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/core/testpattern"
 	track_server "github.com/s4wave/spacewave/core/track/server"
+	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/net/protocol"
 )
 
@@ -62,9 +63,9 @@ func (f *Factory) Construct(_ context.Context, conf config.Config, opts controll
 				if err != nil {
 					return err
 				}
-				return track_server.Serve(ctx, le, f.b, id, frametrack.TrackSource(source), 1, nil)
+				return track_server.Serve(ctx, le, f.b, transport.AuthorizeAccountSessionPeer, id, frametrack.TrackSource(source), 1, nil)
 			}
-			return track_server.Serve(ctx, le, f.b, id, frametrack.TrackSource(testpattern.NewJPEGSource()), 1, nil)
+			return track_server.Serve(ctx, le, f.b, transport.AuthorizeAccountSessionPeer, id, frametrack.TrackSource(testpattern.NewJPEGSource()), 1, nil)
 		}
 
 		// Serve the device's negotiated compressed frames.
@@ -73,7 +74,7 @@ func (f *Factory) Construct(_ context.Context, conf config.Config, opts controll
 			return err
 		}
 		// Leave room for H.264 deltas behind a keyframe in flight.
-		return track_server.Serve(ctx, le, f.b, id, frametrack.TrackSource(source), 4, nil)
+		return track_server.Serve(ctx, le, f.b, transport.AuthorizeAccountSessionPeer, id, frametrack.TrackSource(source), 4, nil)
 	}, nil, nil), nil
 }
 

@@ -8,6 +8,7 @@ import (
 	"github.com/s4wave/spacewave/core/display/portal"
 	"github.com/s4wave/spacewave/core/frametrack"
 	track_server "github.com/s4wave/spacewave/core/track/server"
+	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/net/protocol"
 	"github.com/sirupsen/logrus"
 )
@@ -34,5 +35,5 @@ func servePlasma(ctx context.Context, le *logrus.Entry, b bus.Bus, id protocol.I
 
 	// Revocation or Session.Closed stops the track and all admitted control streams.
 	input := frametrack.ServeInput(le, func() frametrack.InputSink { return session.NewInput() })
-	return track_server.Serve(session.Context(), le, b, id, frametrack.TrackSource(source), 4, input)
+	return track_server.Serve(session.Context(), le, b, transport.AuthorizeAccountSessionPeer, id, frametrack.TrackSource(source), 4, input)
 }

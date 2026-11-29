@@ -27,6 +27,9 @@ message Config {
   // Decimate shrinks the picture by this factor before finding tag edges,
   // trading range for speed. Zero or one finds them at full resolution.
   float decimate = 8;
+  // SpaceId is the shared object ID of the Space holding the Flowgraph. Every
+  // Session that can read the Space may subscribe to the pose track.
+  string space_id = 9;
 }
 
 // PictureInput is a picture track another Device serves.
