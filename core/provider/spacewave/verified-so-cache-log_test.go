@@ -86,6 +86,32 @@ func TestVerifiedSOCacheLogWritesDeltas(t *testing.T) {
 	}
 	assertVerifiedCache(t, acc, "so-1", cache)
 
+	// A prepared delta whose logs are invalidated before it commits is
+	// stale and stores nothing; a fresh preparation stores the whole state.
+	next := withVerifiedOps(cache, 11, 12)
+	commit, err := w.prepare(ctx, next, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := acc.InvalidateVerifiedChain(ctx, "so-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := commit(ctx); !errors.Is(err, sobject.ErrPreparedStateStale) {
+		t.Fatalf("commit over invalidated logs = %v", err)
+	}
+	if n := countVerifiedKeys(t, store, verifiedSOLogKeyPrefix); n != 0 {
+		t.Fatalf("a stale commit left %d log keys", n)
+	}
+	commit, err = w.prepare(ctx, next, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cache = next
+	assertVerifiedCache(t, acc, "so-1", cache)
+
 	// A remount in the whole layout moves the states into the record and
 	// clears the logs.
 	verifiedStateLog = false
@@ -94,7 +120,7 @@ func TestVerifiedSOCacheLogWritesDeltas(t *testing.T) {
 		t.Fatal(err)
 	}
 	w = &verifiedSOCacheWriter{store: acc.objStore, soID: "so-1", written: written}
-	cache = withVerifiedOps(cache, 11, 12)
+	cache = withVerifiedOps(cache, 12, 13)
 	if err := w.write(ctx, cache, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +136,7 @@ func TestVerifiedSOCacheLogWritesDeltas(t *testing.T) {
 		t.Fatal(err)
 	}
 	w = &verifiedSOCacheWriter{store: acc.objStore, soID: "so-1", written: written}
-	cache = withVerifiedOps(cache, 12, 13)
+	cache = withVerifiedOps(cache, 13, 14)
 	if err := w.write(ctx, cache, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -303,7 +303,12 @@ func (w *verifiedSOCacheWriter) prepare(ctx context.Context, cache *api.Verified
 		return nil, err
 	}
 
-	// Encode the state logs and the config history entries.
+	// Encode the state logs over the heads they hold now, and the config
+	// history entries.
+	heads, err := readVerifiedSOLogHeads(ctx, read, w.soID)
+	if err != nil {
+		return nil, err
+	}
 	written, err := writeVerifiedSOStateLogs(ctx, writes, w.soID, cache, previous)
 	if err != nil {
 		return nil, err
@@ -323,8 +328,22 @@ func (w *verifiedSOCacheWriter) prepare(ctx context.Context, cache *api.Verified
 			return sobject.ErrPreparedStateStale
 		}
 
-		// Apply the delta in one transaction and record the new log state.
-		err := kvtx.RunTransaction(ctx, true, func(ctx context.Context) (kvtx.Tx, error) { return w.store.NewTransaction(ctx, true) }, func(ctx context.Context, tx kvtx.Tx) error { return writes.Apply(ctx, tx) })
+		// Apply the delta in one transaction, unless another write, such as
+		// InvalidateVerifiedChain, changed a log it encodes against, and
+		// record the new log state.
+		err := kvtx.RunTransaction(ctx, true,
+			func(ctx context.Context) (kvtx.Tx, error) { return w.store.NewTransaction(ctx, true) },
+			func(ctx context.Context, tx kvtx.Tx) error {
+				current, err := readVerifiedSOLogHeads(ctx, tx, w.soID)
+				if err != nil {
+					return err
+				}
+				if current != heads {
+					return sobject.ErrPreparedStateStale
+				}
+				return writes.Apply(ctx, tx)
+			},
+		)
 		if err != nil {
 			w.written = nil
 			return err
@@ -335,6 +354,27 @@ func (w *verifiedSOCacheWriter) prepare(ctx context.Context, cache *api.Verified
 		}
 		return nil
 	}, nil
+}
+
+// verifiedSOLogHeads is the stored head of the peer and cloud state logs,
+// empty for a log that holds none.
+type verifiedSOLogHeads struct {
+	peer, cloud string
+}
+
+// readVerifiedSOLogHeads returns the heads the state logs of soID hold in tx.
+func readVerifiedSOLogHeads(ctx context.Context, tx kvtx.TxOps, soID string) (verifiedSOLogHeads, error) {
+	// Read both log heads; a missing head reads as empty.
+	peerLog, cloudLog := verifiedSOStateLogs(soID)
+	peer, _, err := tx.Get(ctx, peerLog.HeadKey())
+	if err != nil {
+		return verifiedSOLogHeads{}, err
+	}
+	cloud, _, err := tx.Get(ctx, cloudLog.HeadKey())
+	if err != nil {
+		return verifiedSOLogHeads{}, err
+	}
+	return verifiedSOLogHeads{peer: string(peer), cloud: string(cloud)}, nil
 }
 
 // writeVerifiedSOHistoryEntry stores change under its hash unless it is already retained.
