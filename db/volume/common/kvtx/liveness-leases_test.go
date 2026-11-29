@@ -816,6 +816,120 @@ func testLivenessLeases(t *testing.T) {
 		requireStored(t, v, tr, true, "W", "Y")
 	})
 
+	for _, coalesce := range []bool{true, false} {
+		t.Run("writers coalesce renewals coalesce="+strconv.FormatBool(coalesce), func(t *testing.T) {
+			// A stage's puts find the process lease short and renew it. A
+			// writer renewal that a renewal before it covered writes
+			// nothing while coalescing, and writes again with the switch
+			// off. The ticker never runs here, so the writers' renewals
+			// alone keep the stage's roots: past every expiry a skipped
+			// renewal would have left, no root lapses and every block
+			// stays, and a lease released early is renewed, not skipped.
+			v, clk := newLivenessVolume(t, true)
+			v.coalesceRenewals = coalesce
+			ctx := t.Context()
+			stage, release, err := v.OpenStage(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			expiry := func() int64 {
+				t.Helper()
+				var expires int64
+				err := v.readRecords(ctx, func(rec *block_gc.Records) error {
+					var found bool
+					var err error
+					expires, found, err = rec.GetLease(ctx, v.processLeaseID())
+					if err == nil && !found {
+						t.Fatal("process lease not found")
+					}
+					return err
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return expires
+			}
+			tr := testTree{}
+			put := func(name string) {
+				t.Helper()
+				tr.add(t, name)
+				if _, err := v.PrepareStagedBlockBatch(ctx, stage, tr.entries(name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// lapsed collects as another process's collector does, without
+			// renewing this process's lease, and counts the roots it
+			// releases.
+			lapsed := func() int {
+				t.Helper()
+				n := 0
+				for range 100 {
+					res, err := v.collector.Collect(ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+					n += int(res.Lapsed)
+					if !res.More || res.Flipped {
+						return n
+					}
+				}
+				t.Fatal("collection never finished")
+				return n
+			}
+			put("T")
+
+			// Each round runs the lease short, so a put renews it, then asks
+			// for the renewal of a writer that found the lease short before
+			// the put, which the put's covered, so it writes nothing while
+			// coalescing. The rounds outlast the lease, so a renewal
+			// a put skipped would lapse the stage's roots under a collector
+			// that does not renew them.
+			names := []string{"U", "V", "W"}
+			for _, name := range names {
+				clk.Add(rootLease - leaseMargin + time.Second)
+				_, seen := v.processLease()
+				put(name)
+				renewed := expiry()
+				if want := clk.Now().Add(rootLease).UnixMilli(); renewed != want {
+					t.Fatalf("put %s renewed the short lease to %d, want %d", name, renewed, want)
+				}
+				clk.Add(time.Second)
+				if err := v.renewShort(ctx, seen); err != nil {
+					t.Fatal(err)
+				}
+				if got := expiry(); (got == renewed) != coalesce {
+					t.Fatalf("covered renewal left expiry %d, was %d, coalesce %v", got, renewed, coalesce)
+				}
+				if n := lapsed(); n != 0 {
+					t.Fatalf("pass after put %s released %d roots, want none", name, n)
+				}
+			}
+
+			// A collector whose clock runs ahead releases the lease while
+			// the last renewal's expiry still shows the margin. No renewal
+			// published since the next put looked, so the put renews: it
+			// starts a new lease and moves the stage's roots onto it.
+			old := v.processLeaseID()
+			err = v.withDirectAtomic(ctx, func(p *physicalTx) error {
+				return p.rec.ReleaseLease(ctx, old)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			put("X")
+			if v.processLeaseID() == old {
+				t.Fatal("the put kept the released lease")
+			}
+			if n := lapsed(); n != 0 {
+				t.Fatalf("pass after the new lease released %d roots, want none", n)
+			}
+			advanceRenewing(t, v, clk, block_gc.DefaultGrace+time.Second)
+			collectAll(t, v)
+			requireStored(t, v, tr, true, append(names, "T", "X")...)
+		})
+	}
+
 	for _, renew := range []bool{false, true} {
 		t.Run("stage stalled past the grace period renew="+strconv.FormatBool(renew), func(t *testing.T) {
 			// A stage holds T, and its process stalls past the

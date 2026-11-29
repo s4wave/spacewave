@@ -24,9 +24,18 @@ type processLease struct {
 	// mu guards the fields below.
 	mu sync.Mutex
 	// id is the lease of this process's reader pins and stage roots, empty
-	// before the first renewal. Only renewRoots sets it, under renew,
+	// before the first renewal. Only renewLocked sets it, under renew,
 	// moving every root this process holds onto it in the same transaction.
 	id string
+	// expires is the expiry of id in Unix milliseconds, as the renewal that
+	// published id last wrote it. Only renewLocked writes the lease's
+	// record, under renew, and it sets expires only after the commit. Only a
+	// collector that releases the lease moves the stored expiry earlier.
+	expires int64
+	// renewals counts the renewals that published id and expires, so a
+	// writer that found the lease short can tell whether one renewed it
+	// since.
+	renewals uint64
 	// fill is the lease of the roots of this process's cache fills, empty
 	// before the first fill. It is never renewed: a fill opens a new one
 	// once less than the hold duration is left of the lease.

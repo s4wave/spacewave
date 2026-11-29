@@ -37,6 +37,22 @@ import (
 //     before the first was published would leave the first's roots to lapse
 //     while this process still holds them, and the collector would release
 //     them under the live published lease, where no rehold rescues them.
+//  5. A writer that found the lease short skips its renewal when another
+//     renewal published a lease after the writer looked, and that lease, as
+//     the renewal wrote it, has at least leaseMargin left. The skip never lets
+//     a held root's lease lapse: it writes nothing only while the lease has
+//     leaseMargin left, so the ticker's renewals, which never skip, and any
+//     later writer's renewal still run before the expiry, exactly as they
+//     would after a written renewal. A writer whose lease is short with no
+//     renewal since, such as one a collector with a fast clock released,
+//     renews it as before. The writer checks the margin again in its own
+//     transaction, against the stored record, so a skip can only send it
+//     back with errLeaseShort, never onto a lease shorter than the margin.
+
+// coalesceRenewalsEnv names the environment variable that, set to "0", turns
+// off coalesced renewals, so every writer whose lease ran short renews it
+// again, as before invariant 5.
+const coalesceRenewalsEnv = "SPACEWAVE_LEASE_COALESCE"
 
 // rootLease is how long the process lease lives without renewal. The
 // collector releases every root of a lapsed lease, so a process that dies
@@ -125,7 +141,32 @@ func (v *Volume) renewRoots(ctx context.Context, start bool) (time.Time, error) 
 		return time.Time{}, err
 	}
 	defer unlock()
+	return v.renewLocked(ctx, start)
+}
 
+// renewShort renews the process lease for a writer that found it short, or
+// missing, at the renewal count seen, as renewRoots does with start set. It
+// writes nothing when a renewal published since seen left at least
+// leaseMargin, as invariant 5 describes, so writers whose leases ran short
+// together queue on renew and write one renewal between them.
+func (v *Volume) renewShort(ctx context.Context, seen uint64) error {
+	// Wait for any other renewal to publish its lease.
+	unlock, err := v.lease.renew.Lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	// Skip a renewal that one published since seen already covered.
+	if v.coalesceRenewals && v.leaseRenewedSince(seen) {
+		return nil
+	}
+	_, err = v.renewLocked(ctx, true)
+	return err
+}
+
+// renewLocked is renewRoots with renew held.
+func (v *Volume) renewLocked(ctx context.Context, start bool) (time.Time, error) {
 	// Collect the pins with readers and the open stages' roots.
 	pins, stageOf, err := v.heldRoots(ctx)
 	if err != nil {
@@ -177,7 +218,8 @@ func (v *Volume) renewRoots(ctx context.Context, start bool) (time.Time, error) 
 	// Use the lease from now on, and fail the stages that lost a root with
 	// its block.
 	v.lease.mu.Lock()
-	v.lease.id = id
+	v.lease.id, v.lease.expires = id, expires
+	v.lease.renewals++
 	v.lease.mu.Unlock()
 	for _, stage := range lost {
 		v.loseStage(stage)
@@ -187,9 +229,25 @@ func (v *Volume) renewRoots(ctx context.Context, start bool) (time.Time, error) 
 
 // processLeaseID returns the ID of the process lease, empty before the first.
 func (v *Volume) processLeaseID() string {
+	id, _ := v.processLease()
+	return id
+}
+
+// processLease returns the ID of the process lease and the count of renewals
+// that published a lease.
+func (v *Volume) processLease() (string, uint64) {
 	v.lease.mu.Lock()
 	defer v.lease.mu.Unlock()
-	return v.lease.id
+	return v.lease.id, v.lease.renewals
+}
+
+// leaseRenewedSince reports whether a renewal published a lease after the
+// renewal count seen, and that lease has at least leaseMargin left by the
+// expiry the renewal wrote.
+func (v *Volume) leaseRenewedSince(seen uint64) bool {
+	v.lease.mu.Lock()
+	defer v.lease.mu.Unlock()
+	return v.lease.renewals != seen && v.lease.expires-v.now().UnixMilli() >= leaseMargin.Milliseconds()
 }
 
 // withProcessLease runs fn in one direct atomic transaction with the ID of
@@ -199,9 +257,11 @@ func (v *Volume) processLeaseID() string {
 func (v *Volume) withProcessLease(ctx context.Context, fn func(p *physicalTx, lease string) error) error {
 	for renewed := false; ; renewed = true {
 		// Run fn under the lease when enough of it is left.
+		var seen uint64
 		err := v.withDirectAtomic(ctx, func(p *physicalTx) error {
 			// Refuse a missing lease or one with less than the margin left.
-			id := v.processLeaseID()
+			var id string
+			id, seen = v.processLease()
 			if id == "" {
 				return errLeaseShort
 			}
@@ -219,7 +279,7 @@ func (v *Volume) withProcessLease(ctx context.Context, fn func(p *physicalTx, le
 		}
 
 		// Renew or start the lease, then run fn again.
-		if _, err := v.renewRoots(ctx, true); err != nil {
+		if err := v.renewShort(ctx, seen); err != nil {
 			return err
 		}
 	}

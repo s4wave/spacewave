@@ -156,8 +156,8 @@ func (v *Volume) OpenStage(ctx context.Context) (string, func(), error) {
 	unlock()
 
 	// Start the process lease if this process has none yet.
-	if v.processLeaseID() == "" {
-		if _, err := v.renewRoots(ctx, true); err != nil {
+	if id, seen := v.processLease(); id == "" {
+		if err := v.renewShort(ctx, seen); err != nil {
 			v.releaseStage(stage)
 			return "", nil, err
 		}

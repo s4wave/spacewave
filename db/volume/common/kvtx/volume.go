@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"os"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -205,6 +206,10 @@ type Volume struct {
 	// stageSlice bounds the entries one transaction of a staged batch lands,
 	// as prepareStaged describes. Zero lands each batch in one transaction.
 	stageSlice int
+	// coalesceRenewals skips a writer's lease renewal that an earlier one
+	// covered, as renewShort describes. coalesceRenewalsEnv set to "0"
+	// clears it.
+	coalesceRenewals bool
 }
 
 // KvtxVolume is an interface for a volume with a kvtx store.
@@ -255,6 +260,7 @@ func NewVolume(
 	if !conf.GetStageOneTransaction() {
 		v.stageSlice = stageSliceEntries
 	}
+	v.coalesceRenewals = os.Getenv(coalesceRenewalsEnv) != "0"
 	if domain, ok := store.(BlockDomain); ok {
 		v.Store = store_kvtx.NewKVTxWithBlockStore(kvkey, store, domain.GetBlockStore(), conf)
 	}
