@@ -22,7 +22,8 @@ func (o *CreateSceneOp) Validate() error {
 	return o.GetTimestamp().Validate(false)
 }
 
-// ApplyWorldOp creates the empty Scene object and sets its type.
+// ApplyWorldOp creates the empty Scene object and its root frame, and sets
+// their types.
 func (o *CreateSceneOp) ApplyWorldOp(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -34,19 +35,27 @@ func (o *CreateSceneOp) ApplyWorldOp(
 		return false, err
 	}
 
-	// Create the Scene object with its block.
-	scene := &Scene{Name: o.GetName(), CreatedAt: o.GetTimestamp()}
-	createdObject, _, err := world.CreateWorldObject(ctx, ws, o.GetObjectKey(), func(bcs *block.Cursor) error {
-		bcs.SetBlock(scene, true)
+	// Create the root frame, then the Scene that names it.
+	rootKey := RootFrameKey(o.GetObjectKey())
+	root := &SpatialFrame{Transform: IdentityTransform(), CreatedAt: o.GetTimestamp()}
+	if err := createTypedObject(ctx, ws, rootKey, root, SpatialFrameTypeID); err != nil {
+		return false, err
+	}
+	scene := &Scene{Name: o.GetName(), CreatedAt: o.GetTimestamp(), RootFrame: rootKey}
+	return false, createTypedObject(ctx, ws, o.GetObjectKey(), scene, SceneTypeID)
+}
+
+// createTypedObject creates the object at key holding blk and sets its type.
+func createTypedObject(ctx context.Context, ws world.WorldState, key string, blk block.Block, typeID string) error {
+	createdObject, _, err := world.CreateWorldObject(ctx, ws, key, func(bcs *block.Cursor) error {
+		bcs.SetBlock(blk, true)
 		return nil
 	})
 	world.ReleaseObjectState(createdObject)
 	if err != nil {
-		return false, err
+		return err
 	}
-
-	// Assign the Scene object type to the new object.
-	return false, world_types.SetObjectType(ctx, ws, o.GetObjectKey(), SceneTypeID)
+	return world_types.SetObjectType(ctx, ws, key, typeID)
 }
 
 // Validate requires the Scene key and a valid layer.
@@ -107,8 +116,78 @@ func (o *PutSceneLayerOp) ApplyWorldOp(
 	return false, nil
 }
 
+// Validate requires the frame and parent keys, a valid transform and the
+// timestamp.
+func (o *PlaceSpatialFrameOp) Validate() error {
+	// Require the keys, none linking the frame to itself.
+	if len(o.GetFrameKey()) == 0 {
+		return errors.Wrap(world.ErrEmptyObjectKey, "spatial frame")
+	}
+	if len(o.GetParentKey()) == 0 {
+		return errors.Wrap(world.ErrEmptyObjectKey, "spatial frame parent")
+	}
+	if o.GetParentKey() == o.GetFrameKey() || o.GetObjectKey() == o.GetFrameKey() {
+		return errors.New("spatial frame cannot link to itself")
+	}
+
+	// Require a valid transform and timestamp.
+	if err := o.GetTransform().Validate(); err != nil {
+		return err
+	}
+	return o.GetTimestamp().Validate(false)
+}
+
+// ApplyWorldOp creates the frame under its parent and places the object in
+// it. The frame is new, so it cannot be an ancestor of its parent and the
+// tree gains no cycle. Each placement writes only its own object and quads,
+// so concurrent placements never conflict.
+func (o *PlaceSpatialFrameOp) ApplyWorldOp(
+	ctx context.Context,
+	le *logrus.Entry,
+	ws world.WorldState,
+	sender peer.ID,
+) (sysErr bool, err error) {
+	// Validate the request and require the parent frame and the object.
+	if err := o.Validate(); err != nil {
+		return false, err
+	}
+	if err := world_types.CheckObjectType(ctx, ws, o.GetParentKey(), SpatialFrameTypeID); err != nil {
+		return !world.IsOpRefusedError(err), err
+	}
+	if key := o.GetObjectKey(); key != "" {
+		objState, found, err := ws.GetObject(ctx, key)
+		world.ReleaseObjectState(objState)
+		if err != nil {
+			return true, err
+		}
+		if !found {
+			return false, world.NewOpRefusedError(errors.Errorf("object %q not found", key))
+		}
+	}
+
+	// Create the frame and link it to its parent and its object.
+	frame := &SpatialFrame{Transform: o.GetTransform().CloneVT(), CreatedAt: o.GetTimestamp()}
+	if err := createTypedObject(ctx, ws, o.GetFrameKey(), frame, SpatialFrameTypeID); err != nil {
+		return false, err
+	}
+	if err := ws.SetGraphQuad(ctx, world.NewGraphQuadWithKeys(
+		o.GetFrameKey(), PredSpatialParent.String(), o.GetParentKey(), "",
+	)); err != nil {
+		return true, err
+	}
+	if key := o.GetObjectKey(); key != "" {
+		if err := ws.SetGraphQuad(ctx, world.NewGraphQuadWithKeys(
+			key, PredSpatialFrame.String(), o.GetFrameKey(), "",
+		)); err != nil {
+			return true, err
+		}
+	}
+	return false, nil
+}
+
 // _ is a type assertion
 var (
 	_ world.Operation = (*CreateSceneOp)(nil)
 	_ world.Operation = (*PutSceneLayerOp)(nil)
+	_ world.Operation = (*PlaceSpatialFrameOp)(nil)
 )

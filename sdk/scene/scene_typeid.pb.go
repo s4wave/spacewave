@@ -15,6 +15,14 @@ func (*Scene) TypeID() string {
 	return SceneTypeID
 }
 
+// SpatialFrameTypeID is the type ID of SpatialFrame.
+const SpatialFrameTypeID = "spacewave/spatial-frame"
+
+// TypeID returns the type ID of SpatialFrame.
+func (*SpatialFrame) TypeID() string {
+	return SpatialFrameTypeID
+}
+
 // CreateSceneOpTypeID is the type ID of CreateSceneOp.
 const CreateSceneOpTypeID = "spacewave/scene/create"
 
@@ -31,9 +39,19 @@ func (*PutSceneLayerOp) TypeID() string {
 	return PutSceneLayerOpTypeID
 }
 
+// PlaceSpatialFrameOpTypeID is the type ID of PlaceSpatialFrameOp.
+const PlaceSpatialFrameOpTypeID = "spacewave/spatial-frame/place"
+
+// TypeID returns the type ID of PlaceSpatialFrameOp.
+func (*PlaceSpatialFrameOp) TypeID() string {
+	return PlaceSpatialFrameOpTypeID
+}
+
 // SceneTypes lists the typed messages of scene.proto.
 var SceneTypes = []typeid.Type{
 	{ID: SceneTypeID, New: func() any { return new(Scene) }},
+	{ID: SpatialFrameTypeID, New: func() any { return new(SpatialFrame) }},
 	{ID: CreateSceneOpTypeID, New: func() any { return new(CreateSceneOp) }},
 	{ID: PutSceneLayerOpTypeID, New: func() any { return new(PutSceneLayerOp) }},
+	{ID: PlaceSpatialFrameOpTypeID, New: func() any { return new(PlaceSpatialFrameOp) }},
 }

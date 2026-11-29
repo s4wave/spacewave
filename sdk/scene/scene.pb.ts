@@ -8,7 +8,9 @@ import { Timestamp } from '@aptre/protobuf-es-lite/google/protobuf/timestamp'
 
 /**
  * Scene is the world-block state of a 3D view of the Space: the layers it
- * draws, each loading and failing on its own.
+ * draws, each loading and failing on its own, and the root of the frame tree
+ * its placed objects hang from. The Scene never lists its placements, so two
+ * writers placing at once never rewrite one list.
  *
  * @generated from message s4wave.scene.Scene
  */
@@ -25,6 +27,11 @@ export interface Scene {
    * CreatedAt is when this Scene object was created.
    */
   createdAt?: Date
+  /**
+   * RootFrame is the SpatialFrame at the root of the Scene's frame tree. The
+   * splat layer draws in it. Set once, when the Scene is created.
+   */
+  rootFrame?: string
 }
 
 export const Scene: MessageType<Scene> =
@@ -32,7 +39,109 @@ export const Scene: MessageType<Scene> =
     [1, 'name', 9],
     [2, 'layers', 11, 1, SceneLayer.codec],
     [3, 'created_at', 11, 0, Timestamp.codec],
+    [4, 'root_frame', 9],
   ])
+
+/**
+ * SpatialFrame is the world-block state of one coordinate frame. Its
+ * transform places it in the frame its <spatial/parent> quad names; a frame
+ * without that quad is a root. An object is placed in a frame by a
+ * <spatial/frame> quad from the object to the frame.
+ *
+ * @generated from message s4wave.scene.SpatialFrame
+ */
+export interface SpatialFrame {
+  /**
+   * Transform places this frame in its parent.
+   */
+  transform?: Transform
+  /**
+   * CreatedAt is when this SpatialFrame object was created.
+   */
+  createdAt?: Date
+}
+
+export const SpatialFrame: MessageType<SpatialFrame> =
+  /* @__PURE__ */ createMessageType<SpatialFrame>(
+    's4wave.scene.SpatialFrame',
+    () => [
+      [1, 'transform', 11, 0, Transform.codec],
+      [2, 'created_at', 11, 0, Timestamp.codec],
+    ],
+  )
+
+/**
+ * Transform maps a child frame's coordinates into its parent's: scale, then
+ * rotate, then translate. Units are meters, in a right-handed frame with +Y
+ * up, as glTF uses.
+ *
+ * @generated from message s4wave.scene.Transform
+ */
+export interface Transform {
+  /**
+   * Position is the child's origin in the parent, in meters. Unset is the
+   * parent's origin.
+   */
+  position?: Vec3
+  /**
+   * Orientation is the child's rotation in the parent, a unit quaternion.
+   * Unset is no rotation.
+   */
+  orientation?: Quat
+  /**
+   * Scale is the child's uniform scale in the parent, above zero.
+   */
+  scale?: number
+}
+
+export const Transform: MessageType<Transform> =
+  /* @__PURE__ */ createMessageType<Transform>('s4wave.scene.Transform', () => [
+    [1, 'position', 11, 0, Vec3.codec],
+    [2, 'orientation', 11, 0, Quat.codec],
+    [3, 'scale', 1],
+  ])
+
+/**
+ * Vec3 is a 3D vector.
+ *
+ * @generated from message s4wave.scene.Vec3
+ */
+export interface Vec3 {
+  x?: number
+  y?: number
+  z?: number
+}
+
+export const Vec3: MessageType<Vec3> = /* @__PURE__ */ createMessageType<Vec3>(
+  's4wave.scene.Vec3',
+  () => [
+    [1, 'x', 1],
+    [2, 'y', 1],
+    [3, 'z', 1],
+  ],
+)
+
+/**
+ * Quat is a quaternion x i + y j + z k + w.
+ *
+ * @generated from message s4wave.scene.Quat
+ */
+export interface Quat {
+  x?: number
+  y?: number
+  z?: number
+  w?: number
+}
+
+export const Quat: MessageType<Quat> = /* @__PURE__ */ createMessageType<Quat>(
+  's4wave.scene.Quat',
+  () => [
+    [1, 'x', 1],
+    [2, 'y', 1],
+    [3, 'z', 1],
+    [4, 'w', 1],
+  ],
+)
 
 /**
  * SceneLayer is one layer of a Scene.
@@ -89,7 +198,8 @@ export const SplatLayer: MessageType<SplatLayer> =
   )
 
 /**
- * CreateSceneOp creates an empty Scene world object.
+ * CreateSceneOp creates an empty Scene world object and its root frame, at
+ * the Scene's key with "/root" appended.
  *
  * @generated from message s4wave.scene.CreateSceneOp
  */
@@ -141,5 +251,48 @@ export const PutSceneLayerOp: MessageType<PutSceneLayerOp> =
     () => [
       [1, 'object_key', 9],
       [2, 'layer', 11, 0, SceneLayer.codec],
+    ],
+  )
+
+/**
+ * PlaceSpatialFrameOp creates a SpatialFrame under a parent frame, with its
+ * <spatial/parent> quad, and places an object in it with a <spatial/frame>
+ * quad, in one World operation.
+ *
+ * @generated from message s4wave.scene.PlaceSpatialFrameOp
+ */
+export interface PlaceSpatialFrameOp {
+  /**
+   * FrameKey is the key to create the SpatialFrame at.
+   */
+  frameKey?: string
+  /**
+   * ParentKey is the SpatialFrame the new frame is placed in.
+   */
+  parentKey?: string
+  /**
+   * ObjectKey is the existing object placed in the new frame, or empty for a
+   * frame with nothing placed in it.
+   */
+  objectKey?: string
+  /**
+   * Transform places the new frame in its parent.
+   */
+  transform?: Transform
+  /**
+   * Timestamp is the creation timestamp.
+   */
+  timestamp?: Date
+}
+
+export const PlaceSpatialFrameOp: MessageType<PlaceSpatialFrameOp> =
+  /* @__PURE__ */ createMessageType<PlaceSpatialFrameOp>(
+    's4wave.scene.PlaceSpatialFrameOp',
+    () => [
+      [1, 'frame_key', 9],
+      [2, 'parent_key', 9],
+      [3, 'object_key', 9],
+      [4, 'transform', 11, 0, Transform.codec],
+      [5, 'timestamp', 11, 0, Timestamp.codec],
     ],
   )

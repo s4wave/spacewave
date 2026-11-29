@@ -112,11 +112,92 @@ function loading(splat: SplatRef, attempt: number): LayerState {
   return { kind: 'loading', splat, attempt, loaded: 0, total: 0 }
 }
 
+// Placement is one placing write: the new frame's key, the object placed in
+// it, and its position in the root frame, in meters.
+export interface Placement {
+  frameKey: string
+  objectKey: string
+  position: [number, number, number]
+}
+
+// PlaceState is the placing tool and its write, as SceneViewer.tla's mode
+// and save: idle, placing an object with the gizmo, the placement written and
+// shown until the frame watch shows it, or the write failed.
+export type PlaceState =
+  | { kind: 'idle' }
+  | { kind: 'placing'; objectKey: string }
+  | { kind: 'pending'; placement: Placement }
+  | { kind: 'failed'; placement: Placement; message: string }
+
+// PlaceEvent moves the placing tool between its states.
+export type PlaceEvent =
+  // place opens the gizmo for an object.
+  | { type: 'place'; objectKey: string }
+  // cancel closes the gizmo without writing.
+  | { type: 'cancel' }
+  // drop writes the placement where the gizmo is.
+  | { type: 'drop'; placement: Placement }
+  // frames reports the frames the watch holds; the pending one ends there.
+  | { type: 'frames'; keys: ReadonlySet<string> }
+  // rejected reports the World refused or lost the write.
+  | { type: 'rejected'; message: string }
+  // retrySave writes the failed placement again.
+  | { type: 'retrySave' }
+  // discard drops the failed placement.
+  | { type: 'discard' }
+  // demoted reports the write role was taken away, which closes the gizmo.
+  | { type: 'demoted' }
+
+export const initialPlace: PlaceState = { kind: 'idle' }
+
+// reducePlace applies one event to the placing tool.
+export function reducePlace(state: PlaceState, event: PlaceEvent): PlaceState {
+  switch (event.type) {
+    case 'place':
+      return state.kind === 'idle'
+        ? { kind: 'placing', objectKey: event.objectKey }
+        : state
+    case 'cancel':
+    case 'demoted':
+      return state.kind === 'placing' ? initialPlace : state
+    case 'drop':
+      return state.kind === 'placing'
+        ? { kind: 'pending', placement: event.placement }
+        : state
+    case 'frames':
+      return state.kind === 'pending' &&
+        event.keys.has(state.placement.frameKey)
+        ? initialPlace
+        : state
+    case 'rejected':
+      return state.kind === 'pending'
+        ? {
+            kind: 'failed',
+            placement: state.placement,
+            message: event.message,
+          }
+        : state
+    case 'retrySave':
+      return state.kind === 'failed'
+        ? { kind: 'pending', placement: state.placement }
+        : state
+    case 'discard':
+      return state.kind === 'failed' ? initialPlace : state
+  }
+}
+
 // SceneStatus is the Scene object: opening, ready, or deleted.
 export type SceneStatus = 'loading' | 'ready' | 'gone'
 
 // SceneButton is a press the viewer offers, as SceneViewer.tla names it.
-export type SceneButton = 'retry' | 'add'
+export type SceneButton =
+  | 'retry'
+  | 'add'
+  | 'place'
+  | 'drop'
+  | 'cancel'
+  | 'retrysave'
+  | 'discard'
 
 // SceneView is what the viewer shows: whether it draws, its presses, and the
 // line that says what the person waits for when nothing can be pressed.
@@ -132,6 +213,7 @@ export function sceneView(
   gl: boolean,
   scene: SceneStatus,
   layer: LayerState,
+  place: PlaceState,
   writer: boolean,
 ): SceneView {
   if (!gl) {
@@ -148,7 +230,30 @@ export function sceneView(
   if (writer && (layer.kind === 'none' || layer.kind === 'failed')) {
     buttons.push('add')
   }
-  return { drawing: true, buttons, hint: layerHint(layer) }
+  if (writer && layer.kind === 'shown' && place.kind === 'idle') {
+    buttons.push('place')
+  }
+  if (place.kind === 'placing') buttons.push('drop', 'cancel')
+  if (place.kind === 'failed') {
+    if (writer) buttons.push('retrysave')
+    buttons.push('discard')
+  }
+  return {
+    drawing: true,
+    buttons,
+    hint: layerHint(layer) || placeHint(place),
+  }
+}
+
+function placeHint(place: PlaceState): string {
+  switch (place.kind) {
+    case 'pending':
+      return 'Saving the placement'
+    case 'failed':
+      return `Could not save the placement: ${place.message}`
+    default:
+      return ''
+  }
 }
 
 function layerHint(layer: LayerState): string {

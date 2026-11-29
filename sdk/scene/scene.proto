@@ -7,7 +7,9 @@ import "github.com/aperturerobotics/common/typeid/typeid.proto";
 option go_package = "github.com/s4wave/spacewave/sdk/scene;s4wave_scene";
 
 // Scene is the world-block state of a 3D view of the Space: the layers it
-// draws, each loading and failing on its own.
+// draws, each loading and failing on its own, and the root of the frame tree
+// its placed objects hang from. The Scene never lists its placements, so two
+// writers placing at once never rewrite one list.
 message Scene {
   option (typeid.id) = "spacewave/scene";
 
@@ -17,6 +19,51 @@ message Scene {
   repeated SceneLayer layers = 2;
   // CreatedAt is when this Scene object was created.
   .google.protobuf.Timestamp created_at = 3;
+  // RootFrame is the SpatialFrame at the root of the Scene's frame tree. The
+  // splat layer draws in it. Set once, when the Scene is created.
+  string root_frame = 4;
+}
+
+// SpatialFrame is the world-block state of one coordinate frame. Its
+// transform places it in the frame its <spatial/parent> quad names; a frame
+// without that quad is a root. An object is placed in a frame by a
+// <spatial/frame> quad from the object to the frame.
+message SpatialFrame {
+  option (typeid.id) = "spacewave/spatial-frame";
+
+  // Transform places this frame in its parent.
+  Transform transform = 1;
+  // CreatedAt is when this SpatialFrame object was created.
+  .google.protobuf.Timestamp created_at = 2;
+}
+
+// Transform maps a child frame's coordinates into its parent's: scale, then
+// rotate, then translate. Units are meters, in a right-handed frame with +Y
+// up, as glTF uses.
+message Transform {
+  // Position is the child's origin in the parent, in meters. Unset is the
+  // parent's origin.
+  Vec3 position = 1;
+  // Orientation is the child's rotation in the parent, a unit quaternion.
+  // Unset is no rotation.
+  Quat orientation = 2;
+  // Scale is the child's uniform scale in the parent, above zero.
+  double scale = 3;
+}
+
+// Vec3 is a 3D vector.
+message Vec3 {
+  double x = 1;
+  double y = 2;
+  double z = 3;
+}
+
+// Quat is a quaternion x i + y j + z k + w.
+message Quat {
+  double x = 1;
+  double y = 2;
+  double z = 3;
+  double w = 4;
 }
 
 // SceneLayer is one layer of a Scene.
@@ -38,7 +85,8 @@ message SplatLayer {
   string path = 2;
 }
 
-// CreateSceneOp creates an empty Scene world object.
+// CreateSceneOp creates an empty Scene world object and its root frame, at
+// the Scene's key with "/root" appended.
 message CreateSceneOp {
   option (typeid.id) = "spacewave/scene/create";
 
@@ -59,4 +107,23 @@ message PutSceneLayerOp {
   string object_key = 1;
   // Layer is the layer to put.
   SceneLayer layer = 2;
+}
+
+// PlaceSpatialFrameOp creates a SpatialFrame under a parent frame, with its
+// <spatial/parent> quad, and places an object in it with a <spatial/frame>
+// quad, in one World operation.
+message PlaceSpatialFrameOp {
+  option (typeid.id) = "spacewave/spatial-frame/place";
+
+  // FrameKey is the key to create the SpatialFrame at.
+  string frame_key = 1;
+  // ParentKey is the SpatialFrame the new frame is placed in.
+  string parent_key = 2;
+  // ObjectKey is the existing object placed in the new frame, or empty for a
+  // frame with nothing placed in it.
+  string object_key = 3;
+  // Transform places the new frame in its parent.
+  Transform transform = 4;
+  // Timestamp is the creation timestamp.
+  .google.protobuf.Timestamp timestamp = 5;
 }

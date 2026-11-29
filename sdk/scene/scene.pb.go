@@ -7,6 +7,7 @@ package s4wave_scene
 import (
 	fmt "fmt"
 	io "io"
+	math "math"
 	slices "slices"
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
@@ -15,7 +16,9 @@ import (
 )
 
 // Scene is the world-block state of a 3D view of the Space: the layers it
-// draws, each loading and failing on its own.
+// draws, each loading and failing on its own, and the root of the frame tree
+// its placed objects hang from. The Scene never lists its placements, so two
+// writers placing at once never rewrite one list.
 type Scene struct {
 	unknownFields []byte
 	// Name is the display name for this Scene.
@@ -24,6 +27,9 @@ type Scene struct {
 	Layers []*SceneLayer `protobuf:"bytes,2,rep,name=layers,proto3" json:"layers,omitempty"`
 	// CreatedAt is when this Scene object was created.
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=created_at,json=createdAt,proto3" json:"createdAt,omitempty"`
+	// RootFrame is the SpatialFrame at the root of the Scene's frame tree. The
+	// splat layer draws in it. Set once, when the Scene is created.
+	RootFrame string `protobuf:"bytes,4,opt,name=root_frame,json=rootFrame,proto3" json:"rootFrame,omitempty"`
 }
 
 func (x *Scene) Reset() {
@@ -51,6 +57,165 @@ func (x *Scene) GetCreatedAt() *timestamppb.Timestamp {
 		return x.CreatedAt
 	}
 	return nil
+}
+
+func (x *Scene) GetRootFrame() string {
+	if x != nil {
+		return x.RootFrame
+	}
+	return ""
+}
+
+// SpatialFrame is the world-block state of one coordinate frame. Its
+// transform places it in the frame its <spatial/parent> quad names; a frame
+// without that quad is a root. An object is placed in a frame by a
+// <spatial/frame> quad from the object to the frame.
+type SpatialFrame struct {
+	unknownFields []byte
+	// Transform places this frame in its parent.
+	Transform *Transform `protobuf:"bytes,1,opt,name=transform,proto3" json:"transform,omitempty"`
+	// CreatedAt is when this SpatialFrame object was created.
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=created_at,json=createdAt,proto3" json:"createdAt,omitempty"`
+}
+
+func (x *SpatialFrame) Reset() {
+	*x = SpatialFrame{}
+}
+
+func (*SpatialFrame) ProtoMessage() {}
+
+func (x *SpatialFrame) GetTransform() *Transform {
+	if x != nil {
+		return x.Transform
+	}
+	return nil
+}
+
+func (x *SpatialFrame) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+// Transform maps a child frame's coordinates into its parent's: scale, then
+// rotate, then translate. Units are meters, in a right-handed frame with +Y
+// up, as glTF uses.
+type Transform struct {
+	unknownFields []byte
+	// Position is the child's origin in the parent, in meters. Unset is the
+	// parent's origin.
+	Position *Vec3 `protobuf:"bytes,1,opt,name=position,proto3" json:"position,omitempty"`
+	// Orientation is the child's rotation in the parent, a unit quaternion.
+	// Unset is no rotation.
+	Orientation *Quat `protobuf:"bytes,2,opt,name=orientation,proto3" json:"orientation,omitempty"`
+	// Scale is the child's uniform scale in the parent, above zero.
+	Scale float64 `protobuf:"fixed64,3,opt,name=scale,proto3" json:"scale,omitempty"`
+}
+
+func (x *Transform) Reset() {
+	*x = Transform{}
+}
+
+func (*Transform) ProtoMessage() {}
+
+func (x *Transform) GetPosition() *Vec3 {
+	if x != nil {
+		return x.Position
+	}
+	return nil
+}
+
+func (x *Transform) GetOrientation() *Quat {
+	if x != nil {
+		return x.Orientation
+	}
+	return nil
+}
+
+func (x *Transform) GetScale() float64 {
+	if x != nil {
+		return x.Scale
+	}
+	return 0
+}
+
+// Vec3 is a 3D vector.
+type Vec3 struct {
+	unknownFields []byte
+	X             float64 `protobuf:"fixed64,1,opt,name=x,proto3" json:"x,omitempty"`
+	Y             float64 `protobuf:"fixed64,2,opt,name=y,proto3" json:"y,omitempty"`
+	Z             float64 `protobuf:"fixed64,3,opt,name=z,proto3" json:"z,omitempty"`
+}
+
+func (x *Vec3) Reset() {
+	*x = Vec3{}
+}
+
+func (*Vec3) ProtoMessage() {}
+
+func (x *Vec3) GetX() float64 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *Vec3) GetY() float64 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+func (x *Vec3) GetZ() float64 {
+	if x != nil {
+		return x.Z
+	}
+	return 0
+}
+
+// Quat is a quaternion x i + y j + z k + w.
+type Quat struct {
+	unknownFields []byte
+	X             float64 `protobuf:"fixed64,1,opt,name=x,proto3" json:"x,omitempty"`
+	Y             float64 `protobuf:"fixed64,2,opt,name=y,proto3" json:"y,omitempty"`
+	Z             float64 `protobuf:"fixed64,3,opt,name=z,proto3" json:"z,omitempty"`
+	W             float64 `protobuf:"fixed64,4,opt,name=w,proto3" json:"w,omitempty"`
+}
+
+func (x *Quat) Reset() {
+	*x = Quat{}
+}
+
+func (*Quat) ProtoMessage() {}
+
+func (x *Quat) GetX() float64 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *Quat) GetY() float64 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+func (x *Quat) GetZ() float64 {
+	if x != nil {
+		return x.Z
+	}
+	return 0
+}
+
+func (x *Quat) GetW() float64 {
+	if x != nil {
+		return x.W
+	}
+	return 0
 }
 
 // SceneLayer is one layer of a Scene.
@@ -132,7 +297,8 @@ func (x *SplatLayer) GetPath() string {
 	return ""
 }
 
-// CreateSceneOp creates an empty Scene world object.
+// CreateSceneOp creates an empty Scene world object and its root frame, at
+// the Scene's key with "/root" appended.
 type CreateSceneOp struct {
 	unknownFields []byte
 	// ObjectKey is the key to create the Scene at.
@@ -200,12 +366,72 @@ func (x *PutSceneLayerOp) GetLayer() *SceneLayer {
 	return nil
 }
 
+// PlaceSpatialFrameOp creates a SpatialFrame under a parent frame, with its
+// <spatial/parent> quad, and places an object in it with a <spatial/frame>
+// quad, in one World operation.
+type PlaceSpatialFrameOp struct {
+	unknownFields []byte
+	// FrameKey is the key to create the SpatialFrame at.
+	FrameKey string `protobuf:"bytes,1,opt,name=frame_key,json=frameKey,proto3" json:"frameKey,omitempty"`
+	// ParentKey is the SpatialFrame the new frame is placed in.
+	ParentKey string `protobuf:"bytes,2,opt,name=parent_key,json=parentKey,proto3" json:"parentKey,omitempty"`
+	// ObjectKey is the existing object placed in the new frame, or empty for a
+	// frame with nothing placed in it.
+	ObjectKey string `protobuf:"bytes,3,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
+	// Transform places the new frame in its parent.
+	Transform *Transform `protobuf:"bytes,4,opt,name=transform,proto3" json:"transform,omitempty"`
+	// Timestamp is the creation timestamp.
+	Timestamp *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+}
+
+func (x *PlaceSpatialFrameOp) Reset() {
+	*x = PlaceSpatialFrameOp{}
+}
+
+func (*PlaceSpatialFrameOp) ProtoMessage() {}
+
+func (x *PlaceSpatialFrameOp) GetFrameKey() string {
+	if x != nil {
+		return x.FrameKey
+	}
+	return ""
+}
+
+func (x *PlaceSpatialFrameOp) GetParentKey() string {
+	if x != nil {
+		return x.ParentKey
+	}
+	return ""
+}
+
+func (x *PlaceSpatialFrameOp) GetObjectKey() string {
+	if x != nil {
+		return x.ObjectKey
+	}
+	return ""
+}
+
+func (x *PlaceSpatialFrameOp) GetTransform() *Transform {
+	if x != nil {
+		return x.Transform
+	}
+	return nil
+}
+
+func (x *PlaceSpatialFrameOp) GetTimestamp() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Timestamp
+	}
+	return nil
+}
+
 func (m *Scene) CloneVT() *Scene {
 	if m == nil {
 		return (*Scene)(nil)
 	}
 	r := new(Scene)
 	r.Name = m.Name
+	r.RootFrame = m.RootFrame
 	r.Layers = protobuf_go_lite.CloneVTSlice(m.Layers)
 	r.CreatedAt = protobuf_go_lite.CloneVTValue(m.CreatedAt)
 	if len(m.unknownFields) > 0 {
@@ -215,6 +441,78 @@ func (m *Scene) CloneVT() *Scene {
 }
 
 func (m *Scene) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SpatialFrame) CloneVT() *SpatialFrame {
+	if m == nil {
+		return (*SpatialFrame)(nil)
+	}
+	r := new(SpatialFrame)
+	r.Transform = protobuf_go_lite.CloneVTValue(m.Transform)
+	r.CreatedAt = protobuf_go_lite.CloneVTValue(m.CreatedAt)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SpatialFrame) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *Transform) CloneVT() *Transform {
+	if m == nil {
+		return (*Transform)(nil)
+	}
+	r := new(Transform)
+	r.Scale = m.Scale
+	r.Position = protobuf_go_lite.CloneVTValue(m.Position)
+	r.Orientation = protobuf_go_lite.CloneVTValue(m.Orientation)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *Transform) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *Vec3) CloneVT() *Vec3 {
+	if m == nil {
+		return (*Vec3)(nil)
+	}
+	r := new(Vec3)
+	r.X = m.X
+	r.Y = m.Y
+	r.Z = m.Z
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *Vec3) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *Quat) CloneVT() *Quat {
+	if m == nil {
+		return (*Quat)(nil)
+	}
+	r := new(Quat)
+	r.X = m.X
+	r.Y = m.Y
+	r.Z = m.Z
+	r.W = m.W
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *Quat) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -302,6 +600,26 @@ func (m *PutSceneLayerOp) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *PlaceSpatialFrameOp) CloneVT() *PlaceSpatialFrameOp {
+	if m == nil {
+		return (*PlaceSpatialFrameOp)(nil)
+	}
+	r := new(PlaceSpatialFrameOp)
+	r.FrameKey = m.FrameKey
+	r.ParentKey = m.ParentKey
+	r.ObjectKey = m.ObjectKey
+	r.Transform = protobuf_go_lite.CloneVTValue(m.Transform)
+	r.Timestamp = protobuf_go_lite.CloneVTValue(m.Timestamp)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PlaceSpatialFrameOp) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (this *Scene) EqualVT(that *Scene) bool {
 	if this == that {
 		return true
@@ -317,11 +635,118 @@ func (this *Scene) EqualVT(that *Scene) bool {
 	if !protobuf_go_lite.IsEqualVT(this.CreatedAt, that.CreatedAt) {
 		return false
 	}
+	if this.RootFrame != that.RootFrame {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *Scene) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*Scene)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SpatialFrame) EqualVT(that *SpatialFrame) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Transform, that.Transform) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.CreatedAt, that.CreatedAt) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SpatialFrame) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SpatialFrame)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *Transform) EqualVT(that *Transform) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Position, that.Position) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Orientation, that.Orientation) {
+		return false
+	}
+	if this.Scale != that.Scale {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *Transform) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*Transform)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *Vec3) EqualVT(that *Vec3) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.X != that.X {
+		return false
+	}
+	if this.Y != that.Y {
+		return false
+	}
+	if this.Z != that.Z {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *Vec3) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*Vec3)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *Quat) EqualVT(that *Quat) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.X != that.X {
+		return false
+	}
+	if this.Y != that.Y {
+		return false
+	}
+	if this.Z != that.Z {
+		return false
+	}
+	if this.W != that.W {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *Quat) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*Quat)
 	if !ok {
 		return false
 	}
@@ -447,6 +872,38 @@ func (this *PutSceneLayerOp) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *PlaceSpatialFrameOp) EqualVT(that *PlaceSpatialFrameOp) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.FrameKey != that.FrameKey {
+		return false
+	}
+	if this.ParentKey != that.ParentKey {
+		return false
+	}
+	if this.ObjectKey != that.ObjectKey {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Transform, that.Transform) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Timestamp, that.Timestamp) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PlaceSpatialFrameOp) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PlaceSpatialFrameOp)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 // MarshalProtoJSON marshals the Scene message to JSON.
 func (x *Scene) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -475,6 +932,11 @@ func (x *Scene) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("createdAt")
 		x.CreatedAt.MarshalProtoJSON(s.WithField("createdAt"))
+	}
+	if x.RootFrame != "" || s.HasField("rootFrame") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("rootFrame")
+		s.WriteString(x.RootFrame)
 	}
 	s.WriteObjectEnd()
 }
@@ -521,12 +983,263 @@ func (x *Scene) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.CreatedAt = &timestamppb.Timestamp{}
 			x.CreatedAt.UnmarshalProtoJSON(s.WithField("created_at", true))
+		case "root_frame", "rootFrame":
+			s.AddField("root_frame")
+			x.RootFrame = s.ReadString()
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the Scene from JSON.
 func (x *Scene) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SpatialFrame message to JSON.
+func (x *SpatialFrame) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Transform != nil || s.HasField("transform") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("transform")
+		x.Transform.MarshalProtoJSON(s.WithField("transform"))
+	}
+	if x.CreatedAt != nil || s.HasField("createdAt") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("createdAt")
+		x.CreatedAt.MarshalProtoJSON(s.WithField("createdAt"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SpatialFrame to JSON.
+func (x *SpatialFrame) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SpatialFrame message from JSON.
+func (x *SpatialFrame) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "transform":
+			if s.ReadNil() {
+				x.Transform = nil
+				return
+			}
+			x.Transform = &Transform{}
+			x.Transform.UnmarshalProtoJSON(s.WithField("transform", true))
+		case "created_at", "createdAt":
+			if s.ReadNil() {
+				x.CreatedAt = nil
+				return
+			}
+			x.CreatedAt = &timestamppb.Timestamp{}
+			x.CreatedAt.UnmarshalProtoJSON(s.WithField("created_at", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SpatialFrame from JSON.
+func (x *SpatialFrame) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the Transform message to JSON.
+func (x *Transform) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Position != nil || s.HasField("position") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("position")
+		x.Position.MarshalProtoJSON(s.WithField("position"))
+	}
+	if x.Orientation != nil || s.HasField("orientation") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("orientation")
+		x.Orientation.MarshalProtoJSON(s.WithField("orientation"))
+	}
+	if x.Scale != 0 || s.HasField("scale") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("scale")
+		s.WriteFloat64(x.Scale)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the Transform to JSON.
+func (x *Transform) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the Transform message from JSON.
+func (x *Transform) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "position":
+			if s.ReadNil() {
+				x.Position = nil
+				return
+			}
+			x.Position = &Vec3{}
+			x.Position.UnmarshalProtoJSON(s.WithField("position", true))
+		case "orientation":
+			if s.ReadNil() {
+				x.Orientation = nil
+				return
+			}
+			x.Orientation = &Quat{}
+			x.Orientation.UnmarshalProtoJSON(s.WithField("orientation", true))
+		case "scale":
+			s.AddField("scale")
+			x.Scale = s.ReadFloat64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the Transform from JSON.
+func (x *Transform) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the Vec3 message to JSON.
+func (x *Vec3) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.X != 0 || s.HasField("x") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("x")
+		s.WriteFloat64(x.X)
+	}
+	if x.Y != 0 || s.HasField("y") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("y")
+		s.WriteFloat64(x.Y)
+	}
+	if x.Z != 0 || s.HasField("z") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("z")
+		s.WriteFloat64(x.Z)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the Vec3 to JSON.
+func (x *Vec3) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the Vec3 message from JSON.
+func (x *Vec3) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "x":
+			s.AddField("x")
+			x.X = s.ReadFloat64()
+		case "y":
+			s.AddField("y")
+			x.Y = s.ReadFloat64()
+		case "z":
+			s.AddField("z")
+			x.Z = s.ReadFloat64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the Vec3 from JSON.
+func (x *Vec3) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the Quat message to JSON.
+func (x *Quat) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.X != 0 || s.HasField("x") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("x")
+		s.WriteFloat64(x.X)
+	}
+	if x.Y != 0 || s.HasField("y") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("y")
+		s.WriteFloat64(x.Y)
+	}
+	if x.Z != 0 || s.HasField("z") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("z")
+		s.WriteFloat64(x.Z)
+	}
+	if x.W != 0 || s.HasField("w") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("w")
+		s.WriteFloat64(x.W)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the Quat to JSON.
+func (x *Quat) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the Quat message from JSON.
+func (x *Quat) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "x":
+			s.AddField("x")
+			x.X = s.ReadFloat64()
+		case "y":
+			s.AddField("y")
+			x.Y = s.ReadFloat64()
+		case "z":
+			s.AddField("z")
+			x.Z = s.ReadFloat64()
+		case "w":
+			s.AddField("w")
+			x.W = s.ReadFloat64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the Quat from JSON.
+func (x *Quat) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -755,6 +1468,88 @@ func (x *PutSceneLayerOp) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the PlaceSpatialFrameOp message to JSON.
+func (x *PlaceSpatialFrameOp) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.FrameKey != "" || s.HasField("frameKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("frameKey")
+		s.WriteString(x.FrameKey)
+	}
+	if x.ParentKey != "" || s.HasField("parentKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("parentKey")
+		s.WriteString(x.ParentKey)
+	}
+	if x.ObjectKey != "" || s.HasField("objectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("objectKey")
+		s.WriteString(x.ObjectKey)
+	}
+	if x.Transform != nil || s.HasField("transform") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("transform")
+		x.Transform.MarshalProtoJSON(s.WithField("transform"))
+	}
+	if x.Timestamp != nil || s.HasField("timestamp") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("timestamp")
+		x.Timestamp.MarshalProtoJSON(s.WithField("timestamp"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PlaceSpatialFrameOp to JSON.
+func (x *PlaceSpatialFrameOp) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PlaceSpatialFrameOp message from JSON.
+func (x *PlaceSpatialFrameOp) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "frame_key", "frameKey":
+			s.AddField("frame_key")
+			x.FrameKey = s.ReadString()
+		case "parent_key", "parentKey":
+			s.AddField("parent_key")
+			x.ParentKey = s.ReadString()
+		case "object_key", "objectKey":
+			s.AddField("object_key")
+			x.ObjectKey = s.ReadString()
+		case "transform":
+			if s.ReadNil() {
+				x.Transform = nil
+				return
+			}
+			x.Transform = &Transform{}
+			x.Transform.UnmarshalProtoJSON(s.WithField("transform", true))
+		case "timestamp":
+			if s.ReadNil() {
+				x.Timestamp = nil
+				return
+			}
+			x.Timestamp = &timestamppb.Timestamp{}
+			x.Timestamp.UnmarshalProtoJSON(s.WithField("timestamp", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PlaceSpatialFrameOp from JSON.
+func (x *PlaceSpatialFrameOp) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *Scene) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -784,6 +1579,11 @@ func (m *Scene) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.RootFrame) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.RootFrame)
+		i--
+		dAtA[i] = 0x22
+	}
 	if m.CreatedAt != nil {
 		size, err := m.CreatedAt.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -810,6 +1610,214 @@ func (m *Scene) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Name)
 		i--
 		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpatialFrame) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SpatialFrame) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpatialFrame) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.CreatedAt != nil {
+		size, err := m.CreatedAt.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Transform != nil {
+		size, err := m.Transform.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *Transform) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *Transform) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *Transform) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Scale != 0 {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.Scale))))
+		i--
+		dAtA[i] = 0x19
+	}
+	if m.Orientation != nil {
+		size, err := m.Orientation.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Position != nil {
+		size, err := m.Position.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *Vec3) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *Vec3) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *Vec3) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Z != 0 {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.Z))))
+		i--
+		dAtA[i] = 0x19
+	}
+	if m.Y != 0 {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.Y))))
+		i--
+		dAtA[i] = 0x11
+	}
+	if m.X != 0 {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.X))))
+		i--
+		dAtA[i] = 0x9
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *Quat) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *Quat) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *Quat) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.W != 0 {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.W))))
+		i--
+		dAtA[i] = 0x21
+	}
+	if m.Z != 0 {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.Z))))
+		i--
+		dAtA[i] = 0x19
+	}
+	if m.Y != 0 {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.Y))))
+		i--
+		dAtA[i] = 0x11
+	}
+	if m.X != 0 {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.X))))
+		i--
+		dAtA[i] = 0x9
 	}
 	return len(dAtA) - i, nil
 }
@@ -1025,6 +2033,73 @@ func (m *PutSceneLayerOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *PlaceSpatialFrameOp) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PlaceSpatialFrameOp) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PlaceSpatialFrameOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Timestamp != nil {
+		size, err := m.Timestamp.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if m.Transform != nil {
+		size, err := m.Transform.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.ObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ObjectKey)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.ParentKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ParentKey)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.FrameKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.FrameKey)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *Scene) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -1040,6 +2115,71 @@ func (m *Scene) SizeVT() (n int) {
 		l = m.CreatedAt.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RootFrame)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SpatialFrame) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Transform != nil {
+		l = m.Transform.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	if m.CreatedAt != nil {
+		l = m.CreatedAt.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *Transform) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Position != nil {
+		l = m.Position.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	if m.Orientation != nil {
+		l = m.Orientation.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeFixed64NonZero(1, m.Scale)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *Vec3) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeFixed64NonZero(1, m.X)
+	n += protobuf_go_lite.SizeFixed64NonZero(1, m.Y)
+	n += protobuf_go_lite.SizeFixed64NonZero(1, m.Z)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *Quat) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeFixed64NonZero(1, m.X)
+	n += protobuf_go_lite.SizeFixed64NonZero(1, m.Y)
+	n += protobuf_go_lite.SizeFixed64NonZero(1, m.Z)
+	n += protobuf_go_lite.SizeFixed64NonZero(1, m.W)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1116,6 +2256,27 @@ func (m *PutSceneLayerOp) SizeVT() (n int) {
 	return n
 }
 
+func (m *PlaceSpatialFrameOp) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.FrameKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ParentKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ObjectKey)
+	if m.Transform != nil {
+		l = m.Transform.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	if m.Timestamp != nil {
+		l = m.Timestamp.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
 func (x *Scene) MarshalProtoText() string {
 	var sb protobuf_go_lite.TextBuilder
 	initialLen := protobuf_go_lite.TextStartMessage(&sb, "Scene")
@@ -1139,10 +2300,102 @@ func (x *Scene) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "created_at")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.CreatedAt)
 	}
+	if x.RootFrame != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "root_frame")
+		protobuf_go_lite.TextWriteString(&sb, x.RootFrame)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *Scene) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SpatialFrame) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SpatialFrame")
+	if x.Transform != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "transform")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Transform)
+	}
+	if x.CreatedAt != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "created_at")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.CreatedAt)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SpatialFrame) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *Transform) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "Transform")
+	if x.Position != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "position")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Position)
+	}
+	if x.Orientation != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "orientation")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Orientation)
+	}
+	if x.Scale != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "scale")
+		protobuf_go_lite.TextWriteFloat64(&sb, x.Scale)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *Transform) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *Vec3) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "Vec3")
+	if x.X != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "x")
+		protobuf_go_lite.TextWriteFloat64(&sb, x.X)
+	}
+	if x.Y != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "y")
+		protobuf_go_lite.TextWriteFloat64(&sb, x.Y)
+	}
+	if x.Z != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "z")
+		protobuf_go_lite.TextWriteFloat64(&sb, x.Z)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *Vec3) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *Quat) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "Quat")
+	if x.X != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "x")
+		protobuf_go_lite.TextWriteFloat64(&sb, x.X)
+	}
+	if x.Y != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "y")
+		protobuf_go_lite.TextWriteFloat64(&sb, x.Y)
+	}
+	if x.Z != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "z")
+		protobuf_go_lite.TextWriteFloat64(&sb, x.Z)
+	}
+	if x.W != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "w")
+		protobuf_go_lite.TextWriteFloat64(&sb, x.W)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *Quat) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -1227,6 +2480,36 @@ func (x *PutSceneLayerOp) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *PlaceSpatialFrameOp) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PlaceSpatialFrameOp")
+	if x.FrameKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "frame_key")
+		protobuf_go_lite.TextWriteString(&sb, x.FrameKey)
+	}
+	if x.ParentKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "parent_key")
+		protobuf_go_lite.TextWriteString(&sb, x.ParentKey)
+	}
+	if x.ObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.ObjectKey)
+	}
+	if x.Transform != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "transform")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Transform)
+	}
+	if x.Timestamp != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "timestamp")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Timestamp)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PlaceSpatialFrameOp) String() string {
+	return x.MarshalProtoText()
+}
+
 func (m *Scene) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -1285,6 +2568,344 @@ func (m *Scene) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RootFrame", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RootFrame = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SpatialFrame) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SpatialFrame: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SpatialFrame: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Transform", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Transform == nil {
+				m.Transform = &Transform{}
+			}
+			if err := m.Transform.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CreatedAt", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.CreatedAt == nil {
+				m.CreatedAt = &timestamppb.Timestamp{}
+			}
+			if err := m.CreatedAt.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *Transform) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: Transform: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: Transform: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Position", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Position == nil {
+				m.Position = &Vec3{}
+			}
+			if err := m.Position.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Orientation", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Orientation == nil {
+				m.Orientation = &Quat{}
+			}
+			if err := m.Orientation.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Scale", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			m.Scale = float64(math.Float64frombits(v))
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *Vec3) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: Vec3: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: Vec3: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field X", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			m.X = float64(math.Float64frombits(v))
+		case 2:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Y", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			m.Y = float64(math.Float64frombits(v))
+		case 3:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Z", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			m.Z = float64(math.Float64frombits(v))
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *Quat) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: Quat: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: Quat: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field X", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			m.X = float64(math.Float64frombits(v))
+		case 2:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Y", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			m.Y = float64(math.Float64frombits(v))
+		case 3:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Z", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			m.Z = float64(math.Float64frombits(v))
+		case 4:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field W", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			m.W = float64(math.Float64frombits(v))
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -1564,6 +3185,109 @@ func (m *PutSceneLayerOp) UnmarshalVT(dAtA []byte) error {
 				m.Layer = &SceneLayer{}
 			}
 			if err := m.Layer.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *PlaceSpatialFrameOp) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PlaceSpatialFrameOp: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PlaceSpatialFrameOp: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FrameKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.FrameKey = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ParentKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ParentKey = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ObjectKey = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Transform", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Transform == nil {
+				m.Transform = &Transform{}
+			}
+			if err := m.Transform.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Timestamp", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Timestamp == nil {
+				m.Timestamp = &timestamppb.Timestamp{}
+			}
+			if err := m.Timestamp.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex

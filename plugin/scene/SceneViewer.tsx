@@ -1,9 +1,18 @@
-import { useCallback, useEffect, useReducer, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useState } from 'react'
 import { LuBox } from 'react-icons/lu'
+import { Object3D } from 'three'
 
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { PutSceneLayerOp, Scene } from '@s4wave/sdk/scene/scene.pb.js'
-import { PutSceneLayerOpTypeID } from '@s4wave/sdk/scene/scene_typeid.pb.js'
+import {
+  PlaceSpatialFrameOp,
+  PutSceneLayerOp,
+  Scene,
+} from '@s4wave/sdk/scene/scene.pb.js'
+import {
+  PlaceSpatialFrameOpTypeID,
+  PutSceneLayerOpTypeID,
+} from '@s4wave/sdk/scene/scene_typeid.pb.js'
+import type { KeyedSet } from '@s4wave/sdk/world/entity-set.js'
 import type { ObjectQuery } from '@s4wave/sdk/sync/object-query.js'
 import { accessObjectRootWorldState } from '@s4wave/sdk/world/utils.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
@@ -14,17 +23,29 @@ import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
 import { useObjectQuery } from '@s4wave/web/sync/useObjectQuery.js'
 
+import { composeFrames, framePlaceKey, type PlacedFrame } from './frame-tree.js'
+import { PlacePicker } from './PlacePicker.js'
 import {
   initialLayer,
+  initialPlace,
   reduceLayer,
+  reducePlace,
   sceneView,
   type LayerState,
+  type Placement,
+  type PlaceEvent,
+  type SceneButton,
   type SceneStatus,
   type SceneView,
   type SplatRef,
 } from './scene-viewer-state.js'
-import { SplatCanvas, type CameraPose } from './SplatCanvas.js'
+import {
+  SplatCanvas,
+  type CameraPose,
+  type FrameMarker,
+} from './SplatCanvas.js'
 import { SplatPicker } from './SplatPicker.js'
+import { useSceneFrames } from './use-scene-frames.js'
 
 // SPLAT_LAYER_ID is the id of the Scene's one splat layer.
 const SPLAT_LAYER_ID = 'splat'
@@ -59,6 +80,107 @@ async function writeSplat(
     PutSceneLayerOp.toBinary(op),
     '',
   )
+}
+
+// writePlacement creates the placement's frame under the Scene's root. The
+// frame watch confirms it.
+async function writePlacement(
+  world: IWorldState,
+  root: string,
+  placement: Placement,
+): Promise<void> {
+  const [x, y, z] = placement.position
+  const op = PlaceSpatialFrameOp.create({
+    frameKey: placement.frameKey,
+    parentKey: root,
+    objectKey: placement.objectKey,
+    transform: { position: { x, y, z }, scale: 1 },
+    timestamp: new Date(),
+  })
+  await world.applyWorldOp(
+    PlaceSpatialFrameOpTypeID,
+    PlaceSpatialFrameOp.toBinary(op),
+    '',
+  )
+}
+
+// PlacedView is what the frame tree draws: a marker for each placed frame
+// that reaches the root, and how many placed frames do not.
+interface PlacedView {
+  markers: FrameMarker[]
+  unplaced: number
+}
+
+// placedView composes the frame tree into markers. The root itself holds the
+// splat, so it has no marker.
+function placedView(
+  set: KeyedSet<PlacedFrame> | null | undefined,
+  root: string,
+): PlacedView {
+  const view: PlacedView = { markers: [], unplaced: 0 }
+  if (!set) return view
+  for (const [frameKey, pose] of composeFrames(set, root)) {
+    if (frameKey === root || !set.rows.get(frameKey)?.objects.length) continue
+    if (pose) view.markers.push({ frameKey, matrix: pose })
+    else view.unplaced++
+  }
+  return view
+}
+
+// usePlacing runs the placing tool: it writes a dropped placement and keeps
+// it shown until the frame watch has it, closes the gizmo when the write
+// role goes, and writes a failed placement again on Retry.
+function usePlacing(
+  world: IWorldState | null,
+  sceneKey: string,
+  root: string,
+  frames: KeyedSet<PlacedFrame> | null | undefined,
+  writer: boolean,
+) {
+  const [place, dispatch] = useReducer(reducePlace, initialPlace)
+  useEffect(() => {
+    if (frames) dispatch({ type: 'frames', keys: new Set(frames.keys) })
+  }, [frames])
+  useEffect(() => {
+    if (!writer) dispatch({ type: 'demoted' })
+  }, [writer])
+
+  // gizmo is the handle the person moves; Drop reads where it is.
+  const gizmo = useMemo(() => new Object3D(), [])
+  const write = useCallback(
+    (placement: Placement) => {
+      if (!world) return
+      writePlacement(world, root, placement).catch((err: unknown) =>
+        dispatch({
+          type: 'rejected',
+          message: err instanceof Error ? err.message : String(err),
+        }),
+      )
+    },
+    [world, root],
+  )
+  const press = useCallback(
+    (event: PlaceEvent) => {
+      if (event.type === 'drop') write(event.placement)
+      if (event.type === 'retrySave' && place.kind === 'failed') {
+        write(place.placement)
+      }
+      dispatch(event)
+    },
+    [place, write],
+  )
+  const drop = useCallback(() => {
+    if (place.kind !== 'placing') return
+    press({
+      type: 'drop',
+      placement: {
+        frameKey: framePlaceKey(sceneKey, crypto.randomUUID()),
+        objectKey: place.objectKey,
+        position: gizmo.position.toArray() as Placement['position'],
+      },
+    })
+  }, [place, press, sceneKey, gizmo])
+  return { place, press, drop, gizmo }
 }
 
 // hasWebGL2 reports whether this browser can draw the splat.
@@ -135,6 +257,21 @@ export default function SceneViewer({
     scene.value,
   )
 
+  // The placed frames, and the tool that places more.
+  const root = scene.value?.rootFrame ?? ''
+  const frames = useSceneFrames(worldState, root)
+  const { place, press, drop, gizmo } = usePlacing(
+    world,
+    sceneKey,
+    root,
+    frames.value,
+    writer,
+  )
+  const placed = useMemo(
+    () => placedView(frames.value, root),
+    [frames.value, root],
+  )
+
   // The camera is per tab, so a reload keeps the view.
   const ns = useStateNamespace(['scene'])
   const [pose, setPose] = useStateAtom<CameraPose | null>(ns, 'camera', null)
@@ -149,7 +286,7 @@ export default function SceneViewer({
     )
   }
   const status = sceneStatus(scene)
-  const view = sceneView(gl, status, layer, writer)
+  const view = sceneView(gl, status, layer, place, writer)
   if (!view.drawing) {
     return gl && status === 'loading' ? (
       <ViewerStatus state="waiting" what="the Scene" rows={0} />
@@ -162,6 +299,8 @@ export default function SceneViewer({
     <div
       className="bg-background relative h-full min-h-0"
       data-layer={layer.kind}
+      data-place={place.kind}
+      data-placed={placed.markers.length}
     >
       {drawn && world ? (
         <SplatCanvas
@@ -171,13 +310,22 @@ export default function SceneViewer({
           pose={pose}
           onPose={setPose}
           onEvent={dispatch}
+          markers={placed.markers}
+          pending={place.kind === 'pending' ? place.placement : null}
+          gizmo={place.kind === 'placing' ? gizmo : null}
         />
       ) : null}
       <SceneOverlay
         view={view}
         worldState={worldState}
+        notes={placedNotes(placed.unplaced, frames.error?.message)}
+        onPress={(button) => {
+          if (button === 'retry') retry()
+          else if (button === 'drop') drop()
+          else press({ type: pressEvents[button] })
+        }}
         onPick={pick}
-        onRetry={retry}
+        onPlace={(objectKey) => press({ type: 'place', objectKey })}
       />
     </div>
   )
@@ -191,22 +339,70 @@ function layerDrawn(layer: LayerState): DrawnLayer | null {
   return layer.kind === 'loading' || layer.kind === 'shown' ? layer : null
 }
 
+// pressEvents are the placing events the tool's plain presses send.
+const pressEvents = {
+  cancel: 'cancel',
+  retrysave: 'retrySave',
+  discard: 'discard',
+} as const
+
+// buttonLabels are the words on each press.
+const buttonLabels: Record<SceneButton, string> = {
+  retry: 'Retry',
+  add: 'Choose splat',
+  place: 'Place',
+  drop: 'Drop here',
+  cancel: 'Cancel',
+  retrysave: 'Retry save',
+  discard: 'Discard',
+}
+
+// SceneMenu is a press that opens a picker instead of acting.
+type SceneMenu = Extract<SceneButton, 'add' | 'place'>
+
+// isMenu reports whether a press opens a picker.
+function isMenu(button: SceneButton): button is SceneMenu {
+  return button === 'add' || button === 'place'
+}
+
+// placedNotes are the lines about placed things the tree cannot show.
+function placedNotes(unplaced: number, frameError?: string): string[] {
+  const notes: string[] = []
+  if (frameError) notes.push(`Could not read the placed things: ${frameError}`)
+  if (unplaced === 1) notes.push('1 placed thing is not attached to this room')
+  else if (unplaced) {
+    notes.push(`${unplaced} placed things are not attached to this room`)
+  }
+  return notes
+}
+
 // SceneOverlay is the line under the canvas: what the person waits for, and
-// the presses the current state allows.
+// the presses the current state allows. A picker stays open only while its
+// press is allowed.
 function SceneOverlay({
   view,
   worldState,
+  notes,
+  onPress,
   onPick,
-  onRetry,
+  onPlace,
 }: {
   view: SceneView
   worldState: Resource<IWorldState>
+  notes: readonly string[]
+  onPress: (button: Exclude<SceneButton, SceneMenu>) => void
   onPick: (splat: SplatRef) => void
-  onRetry: () => void
+  onPlace: (objectKey: string) => void
 }) {
-  const [picking, setPicking] = useState(false)
-  const canAdd = view.buttons.includes('add')
-  if (!view.hint && view.buttons.length === 0) return null
+  const [menu, setMenu] = useState<SceneMenu | null>(null)
+  const open = menu && view.buttons.includes(menu) ? menu : null
+  if (!view.hint && view.buttons.length === 0 && notes.length === 0) {
+    return null
+  }
+  const press = (button: SceneButton) => {
+    if (!isMenu(button)) onPress(button)
+    else setMenu((was) => (was === button ? null : button))
+  }
   return (
     <>
       <div
@@ -216,31 +412,42 @@ function SceneOverlay({
         {view.hint ? (
           <span className="text-foreground-alt">{view.hint}</span>
         ) : null}
-        {view.buttons.includes('retry') ? (
-          <button type="button" className="underline" onClick={onRetry}>
-            Retry
-          </button>
-        ) : null}
-        {canAdd ? (
+        {notes.map((note) => (
+          <span key={note} className="text-foreground-alt">
+            {note}
+          </span>
+        ))}
+        {view.buttons.map((button) => (
           <button
+            key={button}
             type="button"
             className="underline"
-            aria-expanded={picking}
-            onClick={() => setPicking((open) => !open)}
+            aria-expanded={isMenu(button) ? open === button : undefined}
+            onClick={() => press(button)}
           >
-            Choose splat
+            {buttonLabels[button]}
           </button>
-        ) : null}
+        ))}
       </div>
-      {picking && canAdd ? (
+      {open ? (
         <div className="bg-background absolute inset-x-3 bottom-12 max-h-72 overflow-auto rounded border p-2">
-          <SplatPicker
-            worldState={worldState}
-            onPick={(splat) => {
-              setPicking(false)
-              onPick(splat)
-            }}
-          />
+          {open === 'add' ? (
+            <SplatPicker
+              worldState={worldState}
+              onPick={(splat) => {
+                setMenu(null)
+                onPick(splat)
+              }}
+            />
+          ) : (
+            <PlacePicker
+              worldState={worldState}
+              onPick={(objectKey) => {
+                setMenu(null)
+                onPlace(objectKey)
+              }}
+            />
+          )}
         </div>
       ) : null}
     </>
