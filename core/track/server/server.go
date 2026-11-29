@@ -1,5 +1,3 @@
-//go:build !js
-
 // Package track_server serves tracks on a Device Session.
 package track_server
 
