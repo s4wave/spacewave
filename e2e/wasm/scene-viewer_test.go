@@ -227,8 +227,19 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 		t.Fatalf("reload changed the view (distance %.4f)", d)
 	}
 
+	// A browser without WebGL 2 says so instead of drawing.
+	if err := page.AddInitScript(playwright.Script{Content: new(sceneNoWebGL)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := page.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	WaitForApp(t, page)
+	waitText("This browser cannot draw 3D")
+	capture("7-no-3d")
+
 	// Deleting the Scene shows the object viewer's not-found state. The
-	// reload closed the page's resource connection, so connect and mount the
+	// reloads closed the page's resource connection, so connect and mount the
 	// Space again.
 	mounted.Release()
 	if err := sess.ConnectResources(ctx); err != nil {
@@ -247,18 +258,7 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitText("is no longer available")
-	capture("7-deleted")
-
-	// A browser without WebGL 2 says so instead of drawing.
-	if err := page.AddInitScript(playwright.Script{Content: new(sceneNoWebGL)}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := page.Reload(); err != nil {
-		t.Fatal(err)
-	}
-	WaitForApp(t, page)
-	waitText("This browser cannot draw 3D")
-	capture("8-no-3d")
+	capture("8-deleted")
 }
 
 // sceneSessionPeer returns the peer that signs the Session's World writes.
