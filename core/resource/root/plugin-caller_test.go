@@ -488,7 +488,7 @@ var pluginCallerAllowed = map[string][]string{
 	},
 	s4wave_flowgraph.SRPCFlowgraphResourceServiceServiceID: {
 		"OpenNodePort", "GetFlowgraph", "UpdateFlowgraph", "WatchFlowgraph",
-		"ListFlowgraphChanges",
+		"ListFlowgraphChanges", "WatchNodeTrack",
 	},
 	flowgraph_registry.SRPCNodeTypeRegistryResourceServiceServiceID: {
 		"RegisterNodeType",
