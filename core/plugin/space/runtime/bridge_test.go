@@ -71,6 +71,7 @@ func testAppBridge(t *testing.T, plugins []string) {
 		world.NewLookupWorldEngine("engine"),
 		world.NewLookupWorldOp("operation", "engine"),
 		objecttype.NewLookupObjectTypeForEngine("test/type", "engine"),
+		sdk_registry.NewLookupObjectTypeMetadata("test/type", "engine"),
 		volume.NewLookupVolume("volume", ""),
 		volume.NewBuildObjectStoreAPI("store", "volume"),
 		volume.NewLookupVolume(bldr_plugin.PluginVolumeID, ""),
@@ -309,6 +310,16 @@ func TestBridgeScopedObjectTypeLifecycle(t *testing.T) {
 	first := waitBridgedObjectType(t, added)
 	if first.GetObjectTypeID() != "test/bridged-type" {
 		t.Fatalf("bridged type ID = %q", first.GetObjectTypeID())
+	}
+
+	// A process binding in the child reads the registration's metadata, which
+	// makes a node bound to an object of the type BOUND.
+	metadata, err := sdk_registry.ExLookupObjectTypeMetadata(objecttype.WithEngineID(ctx, "engine-a"), child, "test/bridged-type")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metadata == nil {
+		t.Fatal("child did not resolve the registered type's metadata")
 	}
 
 	// Withdrawing the handler retracts its exact child value while demand remains.

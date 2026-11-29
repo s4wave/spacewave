@@ -12,12 +12,14 @@ import (
 	"github.com/s4wave/spacewave/db/volume"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
+	s4wave_objecttype_registry "github.com/s4wave/spacewave/sdk/objecttype/registry"
 	"github.com/s4wave/spacewave/sdk/world/objecttype"
 )
 
 // bridgeFilter forwards generation lookups that conf's Space may resolve on the
 // parent: its app plugin loads, its own World engine and operations, its plugin
-// volumes, plugin host roots, and root object type registrations.
+// volumes, plugin host roots, and root object type registrations and their
+// metadata.
 func bridgeFilter(conf *plugin_space.Config, appPluginIDs []string) func(directive.Instance) (bool, error) {
 	// Collect the volumes the Space plugin scheduler and process bindings open.
 	volumeIDs := []string{bldr_plugin.PluginVolumeID}
@@ -56,7 +58,9 @@ func bridgeDirective(dir directive.Directive, engineID, sessionPeerID string, vo
 		return slices.Contains(volumeIDs, d.BuildObjectStoreAPIVolumeID())
 	case peer.SignWithPeer:
 		return sessionPeerID != "" && d.SignWithPeerID().String() == sessionPeerID
-	case objecttype.LookupObjectType, plugin_host_root.LookupRoot:
+	case objecttype.LookupObjectType, s4wave_objecttype_registry.LookupObjectTypeMetadata, plugin_host_root.LookupRoot:
+		// A process binding derives a bound node's state and ports from the
+		// metadata, so it resolves where the type does.
 		return true
 	case bldr_plugin.AdmitPluginRoot:
 		// The device's approvals live on the parent, keyed by the asking peer.
