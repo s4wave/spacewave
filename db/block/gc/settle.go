@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/kvtx"
 )
 
 // The settle of an old generation.
@@ -103,6 +104,47 @@ func (r *Records) Unmarked(ctx context.Context, key []byte) (bool, error) {
 	}
 	value, found, err := r.tx.Get(ctx, r.key(kindUnmarked, key))
 	return found && len(value) == 0, err
+}
+
+// unmarkedBatch reports, aligned with keys, whether each block is unmarked,
+// as Unmarked does for one, reading the run entries in one batch. It reads
+// nothing more than the generation outside Sweeping.
+//
+// With point set it calls Unmarked for each key.
+func (r *Records) unmarkedBatch(ctx context.Context, keys [][]byte, point bool) ([]bool, error) {
+	// Outside Sweeping nothing is unmarked.
+	unmarked := make([]bool, len(keys))
+	gen, err := r.generation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if gen != Generation_GENERATION_SWEEPING || len(keys) == 0 {
+		return unmarked, nil
+	}
+
+	// Read each run entry on its own when asked.
+	if point {
+		for i, key := range keys {
+			if unmarked[i], err = r.Unmarked(ctx, key); err != nil {
+				return nil, err
+			}
+		}
+		return unmarked, nil
+	}
+
+	// Read the run entries in one batch: an empty one is unmarked.
+	reads := make([][]byte, len(keys))
+	for i, key := range keys {
+		reads[i] = r.key(kindUnmarked, key)
+	}
+	values, found, err := kvtx.GetBatch(ctx, r.tx, reads)
+	if err != nil {
+		return nil, err
+	}
+	for i := range keys {
+		unmarked[i] = found[i] && len(values[i]) == 0
+	}
+	return unmarked, nil
 }
 
 // countKind returns the kind of the count record of the block at key:

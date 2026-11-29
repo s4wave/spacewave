@@ -261,6 +261,33 @@ func testLivenessSettleCopy(t *testing.T,
 		requireAudit(t, v, 0)
 	})
 
+	for _, point := range []bool{false, true} {
+		t.Run("content put of stored unverified blocks while Open point="+strconv.FormatBool(point), func(t *testing.T) {
+			// U's list lacks K, and A's is marked. A put of all three from
+			// content marks each list with the children its content names,
+			// whichever order the store answers their lists in, so U's list
+			// gains K, and the sweep keeps K.
+			if point {
+				t.Setenv(block_gc.LandPointReadsEnv, "on")
+			}
+			v, clk, store, tr := oldU(t, true)
+			if err := v.SetBucketRoots(t.Context(), "b", tr.entries("A", "K", "U"), []block.NamedRoot{{Name: "main", Ref: tr["U"].Ref}}); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"A", "K", "U"} {
+				if _, src, err := v.GetChildList(t.Context(), tr[name].Ref); err != nil || src != block.RefsAsserted {
+					t.Fatalf("%s's list after the content put = %v err %v, want asserted", name, src, err)
+				}
+			}
+			if got := listOf(t, v, tr["U"].Ref); len(got) != 1 || !got[0].EqualsRef(tr["K"].Ref) {
+				t.Fatalf("U's list after the content put = %v, want K", got)
+			}
+			settleAll(t, v, clk, store, tr)
+			requireReads(t, v, tr, "U", "K")
+			requireAudit(t, v, 0)
+		})
+	}
+
 	// requireReopened checks that the copied put of name moved the Volume
 	// back to Open with the block in the run and on the front, and that the
 	// Volume no longer assumes Settled.

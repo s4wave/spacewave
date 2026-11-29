@@ -808,6 +808,119 @@ func (r *Records) Hidden(ctx context.Context, ref *block.BlockRef) (bool, error)
 	return false, nil
 }
 
+// hiddenBatch reports, aligned with keys, whether each block key names a
+// block that reads absent, as Hidden describes for a block with a child list.
+// It reads what Hidden reads for every key, in one transaction and with no
+// write between the reads, so it answers exactly what one Hidden call per key
+// answers: while Sweeping, one batch of run entries; while Open, one batch of
+// count records, then one of the released and parked keys of the zero ones.
+// A batch reads its keys in key order and overlaps cold lookups, so the reads
+// of a large put under the writer take a few device waits, not one each.
+//
+// With point set it reads each key on its own, as Hidden does.
+func (r *Records) hiddenBatch(ctx context.Context, keys [][]byte, point bool) ([]bool, error) {
+	gen, err := r.generation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	switch gen {
+	case Generation_GENERATION_OPEN:
+		return r.parkedBatch(ctx, keys, point)
+	case Generation_GENERATION_SWEEPING:
+		return r.unmarkedBatch(ctx, keys, point)
+	}
+	return make([]bool, len(keys)), nil
+}
+
+// parkedBatch reports, aligned with keys, whether the free parked each block,
+// as parked does for one. Call it only while Open. It reads the count records
+// in one batch, then the released and parked keys of the zero ones in one
+// more, reading both where parkState stops at a released key.
+//
+// With point set it calls parked for each key.
+func (r *Records) parkedBatch(ctx context.Context, keys [][]byte, point bool) ([]bool, error) {
+	// Read each key on its own when asked.
+	parked := make([]bool, len(keys))
+	if point {
+		for i, key := range keys {
+			var err error
+			if parked[i], err = r.parked(ctx, key); err != nil {
+				return nil, err
+			}
+		}
+		return parked, nil
+	}
+
+	// Read the counts in one batch.
+	if len(keys) == 0 {
+		return parked, nil
+	}
+	counts := make([][]byte, len(keys))
+	for i, key := range keys {
+		counts[i] = r.key(kindCount, key)
+	}
+	values, found, err := kvtx.GetBatch(ctx, r.tx, counts)
+	if err != nil {
+		return nil, err
+	}
+
+	// Name the released and parked keys of each block at zero holders.
+	var marks [][]byte
+	var at []int
+	for i, key := range keys {
+		if !found[i] {
+			continue
+		}
+		holders, ripe, err := decodeHolders(values[i])
+		if err != nil {
+			return nil, err
+		}
+		if holders != 0 {
+			continue
+		}
+		marks = append(marks, r.releasedKey(ripe, key), r.parkedKey(ripe, key))
+		at = append(at, i)
+	}
+
+	// Read them in one batch: either key parks the block.
+	if len(marks) == 0 {
+		return parked, nil
+	}
+	exists, err := kvtx.ExistsBatch(ctx, r.tx, marks)
+	if err != nil {
+		return nil, err
+	}
+	for j, i := range at {
+		parked[i] = exists[2*j] || exists[2*j+1]
+	}
+	return parked, nil
+}
+
+// existsBatch reports, aligned with keys, whether the record of kind exists
+// for each block key, in one batch.
+//
+// With point set it reads each record on its own.
+func (r *Records) existsBatch(ctx context.Context, kind byte, keys [][]byte, point bool) ([]bool, error) {
+	// Read each record on its own when asked.
+	if point {
+		found := make([]bool, len(keys))
+		for i, key := range keys {
+			var err error
+			if found[i], err = r.tx.Exists(ctx, r.key(kind, key)); err != nil {
+				return nil, err
+			}
+		}
+		return found, nil
+	}
+
+	// Read them in one batch.
+	reads := make([][]byte, len(keys))
+	for i, key := range keys {
+		reads[i] = r.key(kind, key)
+	}
+	return kvtx.ExistsBatch(ctx, r.tx, reads)
+}
+
 // parked reports whether the free parked the block at key: its count is a
 // zero record whose ripe sequence names a parked or released key. Call it
 // only while Open, when its count is the kindCount record and every parked

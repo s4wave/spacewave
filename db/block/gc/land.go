@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"maps"
+	"os"
 	"slices"
 	"time"
 
@@ -674,15 +675,39 @@ const (
 	putParked
 )
 
+// LandPointReadsEnv is the name of the environment variable that, set to "on",
+// makes a Land classify its puts and read the lists of the stored blocks it
+// puts again with one read per block and record, as it did before
+// classifyPuts and storedLists batched them. It is the fallback while the
+// batched reads are new. Both read the same records in the same transaction
+// and reach the same result.
+const LandPointReadsEnv = "SPACEWAVE_GC_LAND_POINT_READS"
+
 // classifyPuts checks each put entry and fills an empty ref from its data, and
 // calls fn, in entry order, with the first entry of each block the entries put
 // and what the records hold for it, skipping nil entries and tombstones. It
 // reads the blocks' child lists in one batch, whether the Volume records any
-// hole once, at the first block without a child list, and a block's hole record
-// only when one does, so a put into a Volume without a hole, the usual case,
-// reads no hole record per block, then the counts of the blocks without a list
-// in one batch. Until the generation is Settled it reads whether each listed
-// block is hidden, as Records.Hidden describes.
+// hole once, when a block has no child list, and the hole records of the
+// blocks without a list in one batch only when it does, so a put into a Volume
+// without a hole, the usual case, reads no hole record per block, then the
+// counts of the blocks without a list in one batch. Until the generation is
+// Settled it reads whether each listed block is hidden, as Records.Hidden
+// describes, in batches, and while Sweeping whether each block without a list
+// is unmarked, in one batch. A Land holds the store's writer while it
+// classifies, so no read here waits on the device once per block.
+//
+// Invariants, kept by both the batched reads and the point reads
+// LandPointReadsEnv selects:
+//
+//  1. Every read is of the Land's own transaction and none follows a write
+//     of it, so a batch sees what one point read per block sees, buffered
+//     writes included, and the generation stays the one the Land read.
+//  2. A put of a block is putStored only when it has a child list and does
+//     not read hidden. A hidden block, which a sweep would delete or a park
+//     leaves out of the walk, is born again, so the put never keeps a block
+//     whose records let the collector free it.
+//  3. Each put gets the kind its own records give, aligned with its entry
+//     whatever order the store answers in.
 //
 // When holds is set, the same count batch reads the count of each block outside
 // the batch a born block or a refilled hole references or a root moves onto,
@@ -743,46 +768,80 @@ func classifyPuts(
 		}
 	}
 
-	// Sort each block by its list, then by whether it is a recorded hole or
-	// unmarked, leaving the rest to their counts. A block with no list reads
-	// its hole key only while the holes-clear mark is absent, so a put of
-	// new blocks reads one key for the batch, and no seek under the writer.
-	kinds := make([]putKind, len(puts))
-	counted := reads[:0]
-	var countedAt []int
-	var holesRead, holes bool
+	// Split the blocks by their lists.
+	var listedAt, unlistedAt []int
+	var listedKeys, unlistedKeys [][]byte
 	for i, key := range keys {
 		if listed[i] {
-			if kinds[i], err = listedPut(ctx, rec, puts[i].Ref); err != nil {
-				return err
-			}
+			listedAt, listedKeys = append(listedAt, i), append(listedKeys, key)
 			continue
 		}
-		if !holesRead {
-			if holes, err = rec.holesOpen(ctx); err != nil {
-				return err
-			}
-			holesRead = true
+		unlistedAt, unlistedKeys = append(unlistedAt, i), append(unlistedKeys, key)
+	}
+
+	// A listed block that reads hidden is born again, parked while Open and
+	// unmarked otherwise. Any other is stored already. Every read below runs
+	// in this transaction with no write between them, so each batch answers
+	// what one point read per block answers, and the generation the batches
+	// read cannot move under them.
+	point := os.Getenv(LandPointReadsEnv) == "on"
+	kinds := make([]putKind, len(puts))
+	hidden, err := rec.hiddenBatch(ctx, listedKeys, point)
+	if err != nil {
+		return err
+	}
+	gen, err := rec.generation(ctx)
+	if err != nil {
+		return err
+	}
+	for j, i := range listedAt {
+		switch {
+		case !hidden[j]:
+			kinds[i] = putStored
+		case gen == Generation_GENERATION_OPEN:
+			kinds[i] = putParked
+		default:
+			kinds[i] = putReborn
 		}
-		hole := false
-		if holes {
-			if hole, err = rec.tx.Exists(ctx, rec.key(kindHole, key)); err != nil {
-				return err
-			}
+	}
+
+	// A block with no list is a refill when it is a recorded hole, born
+	// again when unmarked, and left to its count otherwise. It reads its
+	// hole key only while the holes-clear mark is absent, so a put of new
+	// blocks reads one key for the batch, and no seek under the writer.
+	holes := false
+	if len(unlistedKeys) != 0 {
+		if holes, err = rec.holesOpen(ctx); err != nil {
+			return err
 		}
-		if hole {
-			kinds[i] = putRefill
-			continue
-		}
-		unmarked, err := rec.Unmarked(ctx, key)
+	}
+	if holes {
+		hole, err := rec.existsBatch(ctx, kindHole, unlistedKeys, point)
 		if err != nil {
 			return err
 		}
-		if unmarked {
+		at, rest := unlistedAt[:0], unlistedKeys[:0]
+		for j, i := range unlistedAt {
+			if hole[j] {
+				kinds[i] = putRefill
+				continue
+			}
+			at, rest = append(at, i), append(rest, unlistedKeys[j])
+		}
+		unlistedAt, unlistedKeys = at, rest
+	}
+	unmarked, err := rec.unmarkedBatch(ctx, unlistedKeys, point)
+	if err != nil {
+		return err
+	}
+	counted := reads[:0]
+	var countedAt []int
+	for j, i := range unlistedAt {
+		if unmarked[j] {
 			kinds[i] = putReborn
 			continue
 		}
-		counted = append(counted, rec.key(kindCount, key))
+		counted = append(counted, rec.key(kindCount, unlistedKeys[j]))
 		countedAt = append(countedAt, i)
 	}
 
@@ -945,24 +1004,6 @@ func unlistedPut(count []byte, found bool) (putKind, error) {
 	return putRepark, nil
 }
 
-// listedPut returns what a put of ref, a block with a child list, does: a
-// hidden block is born again, unmarked while Sweeping or parked while Open,
-// and any other is stored already.
-func listedPut(ctx context.Context, rec *Records, ref *block.BlockRef) (putKind, error) {
-	// A block that reads present is stored already.
-	hidden, err := rec.Hidden(ctx, ref)
-	if err != nil || !hidden {
-		return putStored, err
-	}
-
-	// A hidden one is parked while Open and unmarked otherwise.
-	gen, err := rec.generation(ctx)
-	if err == nil && gen == Generation_GENERATION_OPEN {
-		return putParked, nil
-	}
-	return putReborn, err
-}
-
 // refill writes back the child list of the recorded hole entry puts, from
 // its content, deletes its hole record and returns its children, whose
 // counts lack the hole's holder, as kindHole describes. While the
@@ -1008,9 +1049,13 @@ func adoptCounted(state *LivenessState, key []byte) bool {
 // content, through markStored, and in any generation it unions the refs of
 // those put from a copy, through unionCopied.
 func (l *lander) relistStored(ctx context.Context) error {
-	if l.gen == Generation_GENERATION_OPEN {
-		for _, entry := range l.stored {
-			if err := l.markStored(ctx, entry); err != nil {
+	if l.gen == Generation_GENERATION_OPEN && len(l.stored) != 0 {
+		lists, listed, err := l.storedLists(ctx)
+		if err != nil {
+			return err
+		}
+		for i, entry := range l.stored {
+			if err := l.markStored(ctx, entry, lists[i], listed[i]); err != nil {
 				return err
 			}
 		}
@@ -1023,14 +1068,31 @@ func (l *lander) relistStored(ctx context.Context) error {
 	return nil
 }
 
+// storedLists reads the unverified lists of the stored blocks the Land puts
+// again, aligned with l.stored, in one batch the store overlaps, or one at a
+// time while LandPointReadsEnv is "on". The lists read here are the ones
+// markStored would read when it reaches each entry: the entries name
+// distinct blocks, since classifyPuts sorts each block once, and markStored
+// writes no list but its own entry's.
+func (l *lander) storedLists(ctx context.Context) ([][]byte, []bool, error) {
+	reads := make([][]byte, len(l.stored))
+	for i, entry := range l.stored {
+		reads[i] = l.rec.key(kindChildren, BlockKey(entry.Ref))
+	}
+	if os.Getenv(LandPointReadsEnv) == "on" {
+		return kvtx.GetBatchFallback(ctx, l.rec.tx, reads)
+	}
+	return kvtx.GetBatch(ctx, l.rec.tx, reads)
+}
+
 // markStored marks the unverified list of the stored block entry puts
-// again, while the generation is Open, as Land describes.
-func (l *lander) markStored(ctx context.Context, entry *block.PutBatchEntry) error {
+// again, while the generation is Open, as Land describes. value and listed
+// are the block's list record as storedLists read it.
+func (l *lander) markStored(ctx context.Context, entry *block.PutBatchEntry, value []byte, listed bool) error {
 	// A marked list was written from content.
 	key := BlockKey(entry.Ref)
-	value, listed, err := l.rec.tx.Get(ctx, l.rec.key(kindChildren, key))
-	if err != nil || !listed || listMarked(value) {
-		return err
+	if !listed || listMarked(value) {
+		return nil
 	}
 
 	// Write the union, marked, and keep the front invariant. The gained

@@ -705,7 +705,7 @@ func livenessGeneration(t *testing.T, v *Volume) block_gc.Generation {
 
 // setGeneration sets the generation of v's old blocks, as an upgrade from
 // format 6 sets it Open.
-func setGeneration(t *testing.T, v *Volume, gen block_gc.Generation) {
+func setGeneration(t testing.TB, v *Volume, gen block_gc.Generation) {
 	t.Helper()
 	err := collectorStore{v: v}.Update(t.Context(), func(rec *block_gc.Records, _ block.StoreOps) error {
 		state, err := rec.GetState(t.Context())

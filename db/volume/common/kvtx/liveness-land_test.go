@@ -1,9 +1,13 @@
 package kvtx
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -655,6 +659,197 @@ func BenchmarkLandCommit(b *testing.B) {
 	}
 	b.StopTimer()
 	b.ReportMetric(float64(cs.Counts().Reads-start)/float64(b.N), "reads/op")
+}
+
+// BenchmarkLandRePut times one commit that puts again fanout stored leaves,
+// with the move of a root onto a new parent of them, while the generation is
+// Open, on an s4db file, and reports writer-wait-ms/op, the longest a write
+// transaction opened during the commit waited for the store's writer. Each
+// commit puts its own group of leaves among many groups, and filler keys
+// sorted among the records spread them over the run's blocks. The block
+// cache is off, and before each commit GNU dd drops the file's cached pages,
+// so the Land reads its records from the drive, as on a host whose cache is
+// cold. Run it on Linux, with TMPDIR on the drive to measure. The
+// sub-benchmarks classify the puts and read the stored lists with batched
+// reads and with the point reads block_gc.LandPointReadsEnv selects.
+func BenchmarkLandRePut(b *testing.B) {
+	const fanout, groups = 1000, 64
+	for _, point := range []bool{false, true} {
+		b.Run("point="+strconv.FormatBool(point), func(b *testing.B) {
+			if point {
+				b.Setenv(block_gc.LandPointReadsEnv, "on")
+			}
+
+			// Open the Volume over s4db, frees off.
+			ctx := b.Context()
+			path := filepath.Join(b.TempDir(), "bench.s4db")
+			open := func() (*s4db.DB, *Volume) {
+				db, err := s4db.Open(path, s4db.Options{CacheBytes: 1})
+				if err != nil {
+					b.Fatal(err)
+				}
+				v, err := NewVolume(ctx, "test/land-reput", store_kvkey.NewDefaultKVKey(), db, &store_kvtx.Config{}, false, false, nil, nil)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if v.adoptDone != nil {
+					<-v.adoptDone
+				}
+				return db, v
+			}
+			db, v := open()
+
+			// Store the groups of leaves under one root, and open the
+			// generation.
+			entry := func(data []byte, refs []*block.BlockRef) *block.PutBatchEntry {
+				ref, err := block.BuildBlockRef(data, nil)
+				if err != nil {
+					b.Fatal(err)
+				}
+				return &block.PutBatchEntry{Ref: ref, Data: data, Refs: refs, RefsKnown: true}
+			}
+			var leaves [groups][]*block.PutBatchEntry
+			var refs [groups][]*block.BlockRef
+			var all []*block.PutBatchEntry
+			var allRefs []*block.BlockRef
+			for g := range groups {
+				for i := range fanout {
+					e := entry([]byte("leaf "+strconv.Itoa(g)+"/"+strconv.Itoa(i)), nil)
+					leaves[g], refs[g] = append(leaves[g], e), append(refs[g], e.Ref)
+				}
+				all, allRefs = append(all, leaves[g]...), append(allRefs, refs[g]...)
+			}
+			base := entry([]byte("base"), allRefs)
+			if err := v.SetBucketRoots(ctx, "b", append(all, base), []block.NamedRoot{{Name: "base", Ref: base.Ref}}); err != nil {
+				b.Fatal(err)
+			}
+			setGeneration(b, v, block_gc.Generation_GENERATION_OPEN)
+
+			// Name the prefix of each record the Volume keeps for a leaf.
+			leafKey := block_gc.BlockKey(leaves[0][0].Ref)
+			var prefixes [][]byte
+			rtx, err := db.NewTransaction(ctx, false)
+			if err != nil {
+				b.Fatal(err)
+			}
+			err = rtx.ScanPrefixKeys(ctx, nil, func(key []byte) error {
+				if bytes.HasSuffix(key, leafKey) {
+					prefixes = append(prefixes, bytes.Clone(key[:len(key)-len(leafKey)]))
+				}
+				return nil
+			})
+			rtx.Discard()
+			if err != nil || len(prefixes) == 0 {
+				b.Fatalf("found %d record prefixes, want some: %v", len(prefixes), err)
+			}
+
+			// Push the records out of the memtable into a run with filler
+			// keys past its budget, which counts each entry's key bytes, and
+			// wait for the first flush, which carries the records since they
+			// were written first. The filler keys share the records'
+			// prefixes and sort among them, so each record lands in its own
+			// run block, as among a Volume's many records. The flush builds
+			// the run at background priority.
+			filler := []byte("filler")
+			for n := range 250 {
+				tx, err := db.NewTransaction(ctx, true)
+				if err != nil {
+					b.Fatal(err)
+				}
+				for i := range 1000 {
+					sum := sha256.Sum256([]byte(strconv.Itoa(n) + "/" + strconv.Itoa(i)))
+					key := append(bytes.Clone(prefixes[i%len(prefixes)]), bytes.Repeat(sum[:], 10)...)
+					if err := tx.Set(ctx, key, filler); err != nil {
+						b.Fatal(err)
+					}
+				}
+				if err := tx.Commit(ctx); err != nil {
+					b.Fatal(err)
+				}
+			}
+			for deadline := time.After(5 * time.Minute); ; {
+				stats, err := db.Stats(ctx)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if slices.ContainsFunc(stats.Runs, func(n int) bool { return n != 0 }) {
+					break
+				}
+				select {
+				case <-deadline:
+					b.Fatal("no run after five minutes, want the memtable flushed")
+				case <-time.After(100 * time.Millisecond):
+				}
+			}
+
+			// Open the file again, and drop its cached pages before each
+			// commit.
+			drop := func() {
+				out, err := exec.Command("dd", "if="+path, "iflag=nocache", "count=0").CombinedOutput()
+				if err != nil {
+					b.Fatalf("drop the cached pages: %v: %s", err, out)
+				}
+			}
+			if err := v.Close(); err != nil {
+				b.Fatal(err)
+			}
+			if err := db.Close(); err != nil {
+				b.Fatal(err)
+			}
+			db, v = open()
+			b.Cleanup(func() {
+				_ = v.Close()
+				_ = db.Close()
+			})
+
+			// Commit a new parent of the next group under main, putting
+			// the group again, each iteration.
+			if b.N > groups {
+				b.Fatalf("%d iterations, want at most %d", b.N, groups)
+			}
+			// probe opens write transactions until stop closes, one each
+			// millisecond, and returns the longest wait for the writer.
+			probe := func(stop <-chan struct{}) time.Duration {
+				var longest time.Duration
+				for {
+					select {
+					case <-stop:
+						return longest
+					case <-time.After(time.Millisecond):
+					}
+					start := time.Now()
+					tx, err := db.NewTransaction(ctx, true)
+					if err != nil {
+						b.Error(err)
+						return longest
+					}
+					longest = max(longest, time.Since(start))
+					tx.Discard()
+				}
+			}
+			var prev *block.BlockRef
+			var waits time.Duration
+			b.ResetTimer()
+			for i := range b.N {
+				b.StopTimer()
+				drop()
+				stop, waited := make(chan struct{}), make(chan time.Duration, 1)
+				go func() { waited <- probe(stop) }()
+				b.StartTimer()
+				p := entry([]byte("parent "+strconv.Itoa(i)), refs[i])
+				puts := append(slices.Clone(leaves[i]), p)
+				if err := v.SetBucketRoots(ctx, "b", puts, []block.NamedRoot{{Name: "main", Ref: p.Ref, Previous: prev}}); err != nil {
+					b.Fatal(err)
+				}
+				prev = p.Ref
+				b.StopTimer()
+				close(stop)
+				waits += <-waited
+				b.StartTimer()
+			}
+			b.ReportMetric(float64(waits.Microseconds())/1e3/float64(b.N), "writer-wait-ms/op")
+		})
+	}
 }
 
 // sliceStore is an in-memory store that counts the write transactions while

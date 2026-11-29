@@ -3,6 +3,7 @@ package block_gc
 import (
 	"bytes"
 	"context"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	block_store_kvtx "github.com/s4wave/spacewave/db/block/store/kvtx"
 	"github.com/s4wave/spacewave/db/kvtx"
+	"github.com/s4wave/spacewave/db/s4db"
 	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 )
@@ -863,6 +865,205 @@ func TestGenerationProofWriter(t *testing.T) {
 				t.Errorf("generation %v completion %x: got %v/%v, want %v/%v", generation, mark, got.GetGeneration(), got.GetAdoption(), wantGen, wantAdoption)
 			}
 			tx.Discard()
+		}
+	}
+}
+
+// TestClassifyPutsBatchedReads tries to make the batched classification of a
+// Land's puts keep a block the collector may free, or lose one it holds, on
+// s4db: in each generation it puts blocks in every state the records give,
+// many of each so the batches answer out of entry order, with part of each
+// state written in the Land's own transaction, where only buffered writes
+// decide it. The batched reads and the point reads LandPointReadsEnv selects
+// give every put the kind its records give.
+func TestClassifyPutsBatchedReads(t *testing.T) {
+	// state is one setup of a block's records: committed is written before
+	// the Land's transaction, and buffered in it.
+	type state struct {
+		name      string
+		committed func(rec *Records, ref *block.BlockRef, key []byte) error
+		buffered  func(rec *Records, ref *block.BlockRef, key []byte) error
+		want      putKind
+	}
+	ctx := t.Context()
+	list := func(rec *Records, ref *block.BlockRef, _ []byte) error {
+		return rec.PutChildren(ctx, ref, nil)
+	}
+	zero := func(rec *Records, ref *block.BlockRef, _ []byte) error {
+		return rec.SetHolders(ctx, ref, 0, 7)
+	}
+	park := func(released bool) func(rec *Records, ref *block.BlockRef, key []byte) error {
+		return func(rec *Records, ref *block.BlockRef, key []byte) error {
+			if err := rec.SetHolders(ctx, ref, 0, 7); err != nil {
+				return err
+			}
+			if released {
+				return rec.tx.Set(ctx, rec.releasedKey(7, key), nil)
+			}
+			return rec.tx.Set(ctx, rec.parkedKey(7, key), nil)
+		}
+	}
+	unpark := func(rec *Records, _ *block.BlockRef, key []byte) error {
+		return rec.tx.Delete(ctx, rec.parkedKey(7, key))
+	}
+	both := func(fns ...func(rec *Records, ref *block.BlockRef, key []byte) error) func(rec *Records, ref *block.BlockRef, key []byte) error {
+		return func(rec *Records, ref *block.BlockRef, key []byte) error {
+			for _, fn := range fns {
+				if err := fn(rec, ref, key); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}
+	held := func(rec *Records, ref *block.BlockRef, _ []byte) error {
+		return rec.SetHolders(ctx, ref, 3, 0)
+	}
+	hole := func(rec *Records, _ *block.BlockRef, key []byte) error {
+		return rec.tx.Set(ctx, rec.key(kindHole, key), nil)
+	}
+	run := func(value []byte) func(rec *Records, ref *block.BlockRef, key []byte) error {
+		return func(rec *Records, _ *block.BlockRef, key []byte) error {
+			return rec.tx.Set(ctx, rec.key(kindUnmarked, key), value)
+		}
+	}
+	unrun := func(rec *Records, _ *block.BlockRef, key []byte) error {
+		return rec.tx.Delete(ctx, rec.key(kindUnmarked, key))
+	}
+	byGen := map[Generation][]state{
+		Generation_GENERATION_OPEN: {
+			{name: "listed", committed: list, want: putStored},
+			{name: "listed held", committed: both(list, held), want: putStored},
+			{name: "listed at zero", committed: both(list, zero), want: putStored},
+			{name: "parked", committed: both(list, park(false)), want: putParked},
+			{name: "parked releasing", committed: both(list, park(true)), want: putParked},
+			{name: "parked in the Land", committed: list, buffered: park(false), want: putParked},
+			{name: "unparked in the Land", committed: both(list, park(false)), buffered: unpark, want: putStored},
+			{name: "listed in the Land", buffered: both(list, park(true)), want: putParked},
+			{name: "born", want: putBorn},
+			{name: "counted", committed: held, want: putCounted},
+			{name: "repark", committed: zero, want: putRepark},
+			{name: "hole", committed: hole, want: putRefill},
+			{name: "hole in the Land", buffered: hole, want: putRefill},
+			{name: "unmarked outside Sweeping", committed: both(list, run(nil)), want: putStored},
+		},
+		Generation_GENERATION_SWEEPING: {
+			{name: "listed", committed: list, want: putStored},
+			{name: "unmarked", committed: both(list, run(nil)), want: putReborn},
+			{name: "reborn", committed: both(list, run([]byte{1})), want: putStored},
+			{name: "unmarked in the Land", committed: list, buffered: run(nil), want: putReborn},
+			{name: "dropped from the run in the Land", committed: both(list, run(nil)), buffered: unrun, want: putStored},
+			{name: "unlisted unmarked", committed: run(nil), want: putReborn},
+			{name: "unlisted reborn", committed: run([]byte{1}), want: putBorn},
+			{name: "born", want: putBorn},
+			{name: "parked outside Open", committed: both(list, park(false)), want: putStored},
+		},
+		Generation_GENERATION_SETTLED: {
+			{name: "listed", committed: list, want: putStored},
+			{name: "unmarked", committed: both(list, run(nil)), want: putStored},
+			{name: "parked", committed: both(list, park(false)), want: putStored},
+			{name: "born", want: putBorn},
+		},
+	}
+	for gen, states := range byGen {
+		for _, point := range []bool{false, true} {
+			t.Run(gen.String()+" point="+strconv.FormatBool(point), func(t *testing.T) {
+				if point {
+					t.Setenv(LandPointReadsEnv, "on")
+				}
+
+				// Open an s4db store and write the committed records.
+				db, err := s4db.Open(filepath.Join(t.TempDir(), "classify.s4db"), s4db.Options{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = db.Close() })
+				const copies = 24
+				var entries []*block.PutBatchEntry
+				want := make(map[string]string)
+				names := make(map[string]putKind)
+				apply := func(write func(rec *Records, s state, ref *block.BlockRef, key []byte) error) {
+					tx, err := db.NewTransaction(ctx, true)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer tx.Discard()
+					rec := NewRecords(tx, []byte("l/"))
+					for _, s := range states {
+						for i := range copies {
+							data := []byte(s.name + " " + strconv.Itoa(i))
+							ref, err := block.BuildBlockRef(data, nil)
+							if err != nil {
+								t.Fatal(err)
+							}
+							if err := write(rec, s, ref, BlockKey(ref)); err != nil {
+								t.Fatal(err)
+							}
+						}
+					}
+					if err := tx.Commit(ctx); err != nil {
+						t.Fatal(err)
+					}
+				}
+				apply(func(rec *Records, s state, ref *block.BlockRef, key []byte) error {
+					if s.committed == nil {
+						return nil
+					}
+					return s.committed(rec, ref, key)
+				})
+
+				// In the Land's transaction, set the generation, write the
+				// buffered records and put every block.
+				tx, err := db.NewTransaction(ctx, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer tx.Discard()
+				rec := NewRecords(tx, []byte("l/"))
+				if gen != Generation_GENERATION_OPEN {
+					if err := tx.Set(ctx, rec.key(kindUnmarked, runComplete), flipMark); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := rec.SetState(ctx, &LivenessState{Generation: gen, GenerationVerifierRevision: ListVerifierRevision}); err != nil {
+					t.Fatal(err)
+				}
+				for _, s := range states {
+					for i := range copies {
+						data := []byte(s.name + " " + strconv.Itoa(i))
+						ref, err := block.BuildBlockRef(data, nil)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if s.buffered != nil {
+							if err := s.buffered(rec, ref, BlockKey(ref)); err != nil {
+								t.Fatal(err)
+							}
+						}
+						entries = append(entries, &block.PutBatchEntry{Ref: ref, Data: data})
+						want[string(BlockKey(ref))] = s.name
+						names[s.name] = s.want
+					}
+				}
+				rec = NewRecords(tx, []byte("l/"))
+
+				// Each put gets its state's kind.
+				var got int
+				err = classifyPuts(ctx, rec, nil, entries, nil, func(entry *block.PutBatchEntry, kind putKind) error {
+					name := want[string(BlockKey(entry.Ref))]
+					if kind != names[name] {
+						t.Errorf("%s put as %d, want %d", name, kind, names[name])
+					}
+					got++
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got != len(entries) {
+					t.Fatalf("classified %d puts, want %d", got, len(entries))
+				}
+			})
 		}
 	}
 }

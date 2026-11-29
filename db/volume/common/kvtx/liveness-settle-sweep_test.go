@@ -63,14 +63,15 @@ func testLivenessSettleSweep(t *testing.T,
 
 	t.Run("put of an unmarked block while Sweeping", func(t *testing.T) {
 		// U's list lacks K. After the flip a put of U under main alone
-		// is refused, since it holds the unmarked K. A put of both
-		// gives birth to each again, and the sweep keeps them.
+		// is refused, since it holds the unmarked K. A put of both, in
+		// one batch with the marked A, gives birth to each again and
+		// stores A already, and the sweep keeps them.
 		v, clk, store, tr := oldU(t, true)
 		collectUntil(t, v, clk, flipped)
 		if err := rootOnto(t, v, tr, "U", "U"); !errors.Is(err, block.ErrRefsUnknown) {
 			t.Fatalf("put of U alone err %v, want K refused as unmarked", err)
 		}
-		if err := rootOnto(t, v, tr, "U", "U", "K"); err != nil {
+		if err := rootOnto(t, v, tr, "U", "U", "K", "A"); err != nil {
 			t.Fatal(err)
 		}
 		for _, name := range []string{"U", "K"} {

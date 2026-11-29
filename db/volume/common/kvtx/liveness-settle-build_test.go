@@ -43,7 +43,10 @@ func testLivenessSettleBuild(t *testing.T,
 		// also holds, stays. Then either the flip and the sweep delete P
 		// and Q and give S no second down, or a writer roots main onto P
 		// and Q before the flip, and their rebirth gives S and Q back the
-		// ups the park took. The old park, kept selectable, parks P alone
+		// ups the park took, put in one batch with the stored L and S, so
+		// the Land classifies parked, released and live listed blocks
+		// together, with batched reads and with the point reads
+		// LandPointReadsEnv selects. The old park, kept selectable, parks P alone
 		// with its holds. Or a fill of X, which names P, unparks P with no
 		// up for S and owes a recount; until it runs nothing is freed or
 		// parked, since X's park would take P back to zero and P's second
@@ -55,13 +58,18 @@ func testLivenessSettleBuild(t *testing.T,
 			old    bool
 			reborn bool
 			owed   bool
+			point  bool
 		}{
 			{name: "swept"},
 			{name: "reborn before the flip", reborn: true},
+			{name: "reborn before the flip with point reads", reborn: true, point: true},
 			{name: "with the park keeping its holds", old: true},
 			{name: "unparked by a fill", owed: true},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				if tc.point {
+					t.Setenv(block_gc.LandPointReadsEnv, "on")
+				}
 				tr := testTree{}
 				tr.add(t, "S")
 				tr.add(t, "Q")
@@ -141,7 +149,7 @@ func testLivenessSettleBuild(t *testing.T,
 				// P's downs only when the sweep deletes it.
 				kept := []string{"A", "L", "S"}
 				if tc.reborn {
-					if err := rootOnto(t, v, tr, "P", "P", "Q"); err != nil {
+					if err := rootOnto(t, v, tr, "P", "P", "Q", "L", "S"); err != nil {
 						t.Fatal(err)
 					}
 					kept = []string{"P", "Q", "S"}
