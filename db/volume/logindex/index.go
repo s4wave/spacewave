@@ -404,11 +404,15 @@ func (i *Index) Sync(ctx context.Context) error {
 		return err
 	}
 
-	// An empty flushing write returns once every earlier write is durable.
+	// An empty flushing write returns once every earlier write is durable. A
+	// failed flush may have lost written data, so it stops the index. A
+	// cancelled wait writes nothing, so it stops only its caller.
 	if err := i.dev.Write(ctx, nil, true); err != nil {
-		i.mtx.Lock()
-		i.err = err
-		i.mtx.Unlock()
+		if ctxErr := ctx.Err(); ctxErr == nil || !errors.Is(err, ctxErr) {
+			i.mtx.Lock()
+			i.err = err
+			i.mtx.Unlock()
+		}
 		return err
 	}
 	i.mtx.Lock()

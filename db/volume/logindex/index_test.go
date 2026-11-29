@@ -332,6 +332,30 @@ func TestWaitDurable(t *testing.T) {
 	if d.flushes != 2 {
 		t.Fatalf("fresh boundary flushes = %d, want 2", d.flushes)
 	}
+
+	// A cancelled wait, such as a closing sync session's, fails only itself:
+	// later commits and waits still succeed.
+	receipted, receipt = kvtx.WithDurabilityReceipt(ctx)
+	for _, key := range []string{"c", "d"} {
+		tx, err := i.NewTransaction(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Set(ctx, []byte(key), []byte(key)); err != nil {
+			t.Fatal(err)
+		}
+		if err := kvtx.CommitOrdered(receipted, tx); err != nil {
+			t.Fatalf("commit %s after a cancelled durability wait: %v", key, err)
+		}
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		if err := receipt.Position().Wait(cancelled); !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled wait = %v", err)
+		}
+	}
+	if err := receipt.Position().Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // _ is a type assertion
