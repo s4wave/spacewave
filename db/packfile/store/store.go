@@ -271,7 +271,8 @@ func (s *PackfileStore) GetStoredBlock(ctx context.Context, ref *block.BlockRef)
 }
 
 // GetStoredBlockPack is GetStoredBlock that also returns the id of the pack
-// that served the block, "" on a miss.
+// that served the block, "" on a miss. With an error it returns the pack whose
+// read failed, or "" when the failure came from no pack's read.
 func (s *PackfileStore) GetStoredBlockPack(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, string, error) {
 	// Trace the block lookup across candidate pack readers.
 	ctx, task := trace.NewTask(ctx, "provider/spacewave/packfile/store/get-block")
@@ -297,7 +298,7 @@ func (s *PackfileStore) GetStoredBlockPack(ctx context.Context, ref *block.Block
 		trace.Log(ctx, "pack-id", eng.packID)
 		var err error
 		stored, err = eng.getBlock(ctx, key, ref)
-		if stored != nil {
+		if stored != nil || err != nil {
 			packID = eng.packID
 		}
 		return stored != nil, err
@@ -305,7 +306,7 @@ func (s *PackfileStore) GetStoredBlockPack(ctx context.Context, ref *block.Block
 	s.recordLookupStats(lookup)
 	if err != nil {
 		trace.Log(ctx, "result", "error")
-		return nil, "", err
+		return nil, packID, err
 	}
 
 	// Record whether the candidate packs supplied the requested block.
@@ -472,7 +473,8 @@ func (s *PackfileStore) StatBlock(ctx context.Context, ref *block.BlockRef) (*bl
 }
 
 // StatBlockPack is StatBlock that also returns the id of the pack holding the
-// block, "" when none does.
+// block, "" when none does. With an error it returns the pack whose read
+// failed, as GetStoredBlockPack does.
 func (s *PackfileStore) StatBlockPack(ctx context.Context, ref *block.BlockRef) (*block.BlockStat, string, error) {
 	// Resolve the block reference to its pack index key.
 	h := ref.GetHash()
@@ -488,14 +490,14 @@ func (s *PackfileStore) StatBlockPack(ctx context.Context, ref *block.BlockRef) 
 	err := s.probePacks(ctx, key, &lookup, func(eng *PackReader) (bool, error) {
 		var err error
 		stat, err = eng.statBlock(ctx, key, ref)
-		if stat != nil {
+		if stat != nil || err != nil {
 			packID = eng.packID
 		}
 		return stat != nil, err
 	})
 	s.recordLookupStats(lookup)
 	if err != nil {
-		return nil, "", err
+		return nil, packID, err
 	}
 	return stat, packID, nil
 }

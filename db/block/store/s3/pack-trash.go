@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/db/kvtx"
 )
 
 // trashDir holds, under the object prefix, the entries and packs a sweep moved
@@ -100,7 +99,9 @@ func (s *PackStore) BeginTrash(ctx context.Context, ids []string) error {
 // moved to the trash. keys are the block keys the packs hold, each with the
 // other packs a snapshot lists holding it: each h row that names a removed
 // pack, or a pack removed before, is pointed at the first of those the store
-// holds, registered before held, or deleted when it holds none. The rows are
+// holds, registered before held. A row with none keeps naming the removed
+// number, which reads as a miss that tests every filter, so a holder the
+// snapshot missed still serves the block. The rows are
 // repaired before the packs' own rows go, so a call killed between them is
 // finished by repeating it. A pack the table lacks counts as removed, so a
 // call naming only removed packs repairs the rows of its keys alone. A pack
@@ -113,9 +114,8 @@ func (s *PackStore) Remove(ctx context.Context, ids []string, keys []KeyHolders)
 // RepairRemoved repairs the h rows of keys as Remove does, after the same
 // checks, and leaves the packs ids trashing, so a removal holding more keys
 // than one call carries sends the first of them here and the last to Remove.
-// It deletes no row: a row with no other holder keeps naming the trashing
-// pack, so a read of its block still falls back to the pack and records a
-// miss, until Remove drops the pack and repairs the row.
+// A row with no other holder keeps naming the trashing pack, so a read of its
+// block still falls back to the pack and records a miss.
 func (s *PackStore) RepairRemoved(ctx context.Context, ids []string, keys []KeyHolders) error {
 	return s.remove(ctx, ids, keys, false)
 }
@@ -157,7 +157,7 @@ func (s *PackStore) remove(ctx context.Context, ids []string, keys []KeyHolders,
 		remove = append(remove, id)
 	}
 	if len(remove) == 0 {
-		return s.index.repairRows(ctx, nil, keys, drop)
+		return s.index.repairRows(ctx, nil, keys)
 	}
 
 	// Check each pack's entry and file are in the trash and out of the store.
@@ -168,7 +168,7 @@ func (s *PackStore) remove(ctx context.Context, ids []string, keys []KeyHolders,
 	}
 
 	// Repair the h rows, then drop the packs.
-	if err := s.index.repairRows(ctx, remove, keys, drop); err != nil {
+	if err := s.index.repairRows(ctx, remove, keys); err != nil {
 		return errors.Wrap(err, "repair the h rows of the removed packs")
 	}
 	if !drop {
@@ -290,13 +290,13 @@ func (s *PackStore) checkTrashed(ctx context.Context, id string) error {
 
 // repairRows points each h row of keys that names one of the packs ids, or a
 // pack removed before, at the first other holder of the key the table holds,
-// registered before held and none of ids, or deletes the row when there is
-// none and del is set. A number another pack shares, as an index written
-// before its table loaded gave out, is left on a row with no other holder,
-// since the row may be that pack's. It writes in transactions of
-// indexBatchKeys keys.
-func (x *packIndex) repairRows(ctx context.Context, ids []string, keys []KeyHolders, del bool) error {
-	// Read the removed packs' numbers, and the numbers another pack shares.
+// registered before held and none of ids. It deletes no row: a row with no
+// such holder keeps its number, which reads as a miss that tests every
+// filter, while a deleted row would read as a key no indexed pack holds and
+// hide it from a holder the caller's list missed. It writes in transactions
+// of indexBatchKeys keys.
+func (x *packIndex) repairRows(ctx context.Context, ids []string, keys []KeyHolders) error {
+	// Read the removed packs' numbers.
 	x.mtx.RLock()
 	gone := make(map[string]bool, len(ids))
 	removed := make(map[uint32]bool, len(ids))
@@ -305,17 +305,11 @@ func (x *packIndex) repairRows(ctx context.Context, ids []string, keys []KeyHold
 			gone[id], removed[row.num] = true, true
 		}
 	}
-	shared := make(map[uint32]bool)
-	for id, row := range x.rows {
-		if removed[row.num] && !gone[id] {
-			shared[row.num] = true
-		}
-	}
 	x.mtx.RUnlock()
 
 	// Repair a batch of keys in each transaction.
 	for batch := range slices.Chunk(keys, indexBatchKeys) {
-		if err := x.repairBatch(ctx, gone, removed, shared, batch, del); err != nil {
+		if err := x.repairBatch(ctx, gone, removed, batch); err != nil {
 			return err
 		}
 	}
@@ -324,7 +318,7 @@ func (x *packIndex) repairRows(ctx context.Context, ids []string, keys []KeyHold
 
 // repairBatch repairs the h rows of keys in one transaction, as repairRows
 // describes.
-func (x *packIndex) repairBatch(ctx context.Context, gone map[string]bool, removed, shared map[uint32]bool, keys []KeyHolders, del bool) error {
+func (x *packIndex) repairBatch(ctx context.Context, gone map[string]bool, removed map[uint32]bool, keys []KeyHolders) error {
 	// Open the transaction.
 	tx, err := x.store.NewTransaction(ctx, true)
 	if err != nil {
@@ -332,7 +326,7 @@ func (x *packIndex) repairBatch(ctx context.Context, gone map[string]bool, remov
 	}
 	defer tx.Discard()
 
-	// Repoint or delete each row that names a removed pack.
+	// Repoint each row that names a removed pack and has another holder.
 	for _, k := range keys {
 		rowKey := hashRowKey(k.Key)
 		value, found, err := tx.Get(ctx, rowKey)
@@ -343,9 +337,10 @@ func (x *packIndex) repairBatch(ctx context.Context, gone map[string]bool, remov
 		if !found || !ok || (!removed[row.num] && !x.removedNum(row.num)) {
 			continue
 		}
-		keep := shared[row.num] || !del
-		if err := x.repairRow(ctx, tx, rowKey, gone, keep, k.Others); err != nil {
-			return err
+		if to, ok := x.holderNum(gone, k.Others); ok {
+			if err := tx.Set(ctx, rowKey, hashValue{num: to}.marshal()); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit(ctx)
@@ -357,23 +352,6 @@ func (x *packIndex) removedNum(num uint32) bool {
 	x.mtx.RLock()
 	defer x.mtx.RUnlock()
 	return int(num) < len(x.ids) && x.ids[num] == ""
-}
-
-// repairRow points the h row at rowKey, which names a removed pack, at the
-// first holder of others the table holds and gone lacks, or deletes it unless
-// keep is set.
-func (x *packIndex) repairRow(ctx context.Context, tx kvtx.Tx, rowKey []byte, gone map[string]bool, keep bool, others []string) error {
-	// Choose the holder: a registered pack, else a held one.
-	to, found := x.holderNum(gone, others)
-	if found {
-		return tx.Set(ctx, rowKey, hashValue{num: to}.marshal())
-	}
-
-	// With none, delete the row unless it is kept.
-	if keep {
-		return nil
-	}
-	return tx.Delete(ctx, rowKey)
 }
 
 // holderNum returns the number of the first pack of others the table holds
