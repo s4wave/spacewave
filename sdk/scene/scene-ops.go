@@ -228,10 +228,79 @@ func (o *CreateSpatialTagOp) ApplyWorldOp(
 	return false, createTypedObject(ctx, ws, o.GetObjectKey(), o.tag(), SpatialTagTypeID)
 }
 
+// Validate requires the Scene, the layer, the node and, when pinning, a
+// finite position.
+func (o *PinGraphNodeOp) Validate() error {
+	// Require the Scene, layer and node keys; an unset position unpins.
+	if len(o.GetObjectKey()) == 0 {
+		return world.ErrEmptyObjectKey
+	}
+	if len(o.GetLayerId()) == 0 {
+		return errors.New("graph layer id is empty")
+	}
+	if len(o.GetNodeKey()) == 0 {
+		return errors.Wrap(world.ErrEmptyObjectKey, "graph node")
+	}
+	if o.GetPosition() == nil {
+		return nil
+	}
+	return o.GetPosition().Validate()
+}
+
+// ApplyWorldOp sets or clears the one pin in the Scene's block. Another
+// writer's concurrent change to the Scene reruns the pin against the new
+// block, so a concurrent pin of another node is kept.
+func (o *PinGraphNodeOp) ApplyWorldOp(
+	ctx context.Context,
+	le *logrus.Entry,
+	ws world.WorldState,
+	sender peer.ID,
+) (sysErr bool, err error) {
+	// Validate the pin and require the target to be a Scene.
+	if err := o.Validate(); err != nil {
+		return false, err
+	}
+	if err := world_types.CheckObjectType(ctx, ws, o.GetObjectKey(), SceneTypeID); err != nil {
+		return !world.IsOpRefusedError(err), err
+	}
+	objState, found, err := ws.GetObject(ctx, o.GetObjectKey())
+	defer world.ReleaseObjectState(objState)
+	if err != nil {
+		return true, err
+	}
+	if !found {
+		return false, world.NewOpRefusedError(errors.Errorf("scene %q not found", o.GetObjectKey()))
+	}
+
+	// Pin the node in the block the object holds when the write lands.
+	_, _, err = world.AccessObjectState(ctx, objState, true, func(bcs *block.Cursor) error {
+		// Read the Scene block, refusing a missing or unreadable one.
+		scene, unmarshalErr := UnmarshalScene(ctx, bcs)
+		if unmarshalErr != nil {
+			return world.RefuseDecodeError(unmarshalErr)
+		}
+		if scene == nil {
+			return world.NewOpRefusedError(errors.New("scene block missing on object"))
+		}
+
+		// Set or clear the pin and write the block back.
+		if pinErr := scene.PinGraphNode(o.GetLayerId(), o.GetNodeKey(), o.GetPosition().CloneVT()); pinErr != nil {
+			return world.NewOpRefusedError(pinErr)
+		}
+		bcs.SetBlock(scene, true)
+		return nil
+	})
+	if err != nil {
+		return !world.IsOpRefusedError(err), err
+	}
+	return false, nil
+}
+
 // _ is a type assertion
 var (
 	_ world.Operation = (*CreateSceneOp)(nil)
 	_ world.Operation = (*PutSceneLayerOp)(nil)
 	_ world.Operation = (*PlaceSpatialFrameOp)(nil)
 	_ world.Operation = (*CreateSpatialTagOp)(nil)
+	_ world.Operation = (*PinGraphNodeOp)(nil)
 )

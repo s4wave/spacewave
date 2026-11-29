@@ -268,6 +268,7 @@ export interface SceneLayer {
   body?:
     | { value?: undefined; case: undefined }
     | { value: SplatLayer; case: 'splat' }
+    | { value: GraphLayer; case: 'graph' }
 }
 
 export const SceneLayer: MessageType<SceneLayer> =
@@ -276,7 +277,57 @@ export const SceneLayer: MessageType<SceneLayer> =
     () => [
       [1, 'id', 9],
       [2, 'splat', 11, 0, SplatLayer.codec, 'body'],
+      [3, 'graph', 11, 0, GraphLayer.codec, 'body'],
     ],
+  )
+
+/**
+ * GraphLayer draws the members of its sources and the quads between them as
+ * a force-laid graph in the Scene's root frame. A pinned node stays where it
+ * was pinned; the layout places the rest around it.
+ *
+ * @generated from message s4wave.scene.GraphLayer
+ */
+export interface GraphLayer {
+  /**
+   * Sources select the members: the union of their objects.
+   */
+  sources?: GraphSource[]
+  /**
+   * Pins holds each pinned member's position in the root frame, in meters,
+   * by object key. Only PinGraphNodeOp writes it: a put of the layer keeps
+   * the stored pins, so a pin is never lost to a concurrent put.
+   */
+  pins?: { [key: string]: Vec3 }
+}
+
+export const GraphLayer: MessageType<GraphLayer> =
+  /* @__PURE__ */ createMessageType<GraphLayer>(
+    's4wave.scene.GraphLayer',
+    () => [
+      [1, 'sources', 11, 1, GraphSource.codec],
+      [2, 'pins', 11, 584, Vec3.codec],
+    ],
+  )
+
+/**
+ * GraphSource selects a set of World objects for a graph layer.
+ *
+ * @generated from message s4wave.scene.GraphSource
+ */
+export interface GraphSource {
+  /**
+   * @generated from oneof s4wave.scene.GraphSource.source
+   */
+  source?:
+    | { value?: undefined; case: undefined }
+    | { value: string; case: 'typeId' }
+}
+
+export const GraphSource: MessageType<GraphSource> =
+  /* @__PURE__ */ createMessageType<GraphSource>(
+    's4wave.scene.GraphSource',
+    () => [[1, 'type_id', 9, 0, 0, 'source']],
   )
 
 /**
@@ -442,5 +493,43 @@ export const CreateSpatialTagOp: MessageType<CreateSpatialTagOp> =
       [3, 'tag_id', 13],
       [4, 'size', 1],
       [5, 'timestamp', 11, 0, Timestamp.codec],
+    ],
+  )
+
+/**
+ * PinGraphNodeOp pins one member of a Scene's graph layer at a position, or
+ * unpins it when the position is unset. Another writer's concurrent change
+ * to the Scene reruns the pin against the new block, so two people pinning
+ * different nodes at once keep both pins.
+ *
+ * @generated from message s4wave.scene.PinGraphNodeOp
+ */
+export interface PinGraphNodeOp {
+  /**
+   * ObjectKey is the Scene object.
+   */
+  objectKey?: string
+  /**
+   * LayerId is the graph layer's id.
+   */
+  layerId?: string
+  /**
+   * NodeKey is the object key of the member to pin.
+   */
+  nodeKey?: string
+  /**
+   * Position is where to pin it in the root frame, or unset to unpin it.
+   */
+  position?: Vec3
+}
+
+export const PinGraphNodeOp: MessageType<PinGraphNodeOp> =
+  /* @__PURE__ */ createMessageType<PinGraphNodeOp>(
+    's4wave.scene.PinGraphNodeOp',
+    () => [
+      [1, 'object_key', 9],
+      [2, 'layer_id', 9],
+      [3, 'node_key', 9],
+      [4, 'position', 11, 0, Vec3.codec],
     ],
   )

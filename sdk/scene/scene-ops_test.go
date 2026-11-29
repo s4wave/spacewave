@@ -1,6 +1,7 @@
 package s4wave_scene
 
 import (
+	"math"
 	"testing"
 
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
@@ -8,6 +9,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	world_types "github.com/s4wave/spacewave/db/world/types"
+	"golang.org/x/sync/errgroup"
 )
 
 // TestPlaceSpatialFrame places an object and a new SpatialTag in a new
@@ -109,6 +111,101 @@ func TestPlaceSpatialFrame(t *testing.T) {
 		world.ReleaseObjectState(left)
 		if found {
 			t.Fatalf("%s: left frame/b behind", name)
+		}
+	}
+}
+
+// TestPinGraphNode pins two nodes of a graph layer at once and checks that
+// both pins are kept, that a put of the layer keeps them, that an unset
+// position unpins one, and that a pin of a layer that is not a graph or of a
+// position that is not finite is refused.
+func TestPinGraphNode(t *testing.T) {
+	// Start a World with the Scene operations and a Scene with a graph layer.
+	ctx := t.Context()
+	tb, err := world_testbed.Default(ctx, world_testbed.WithWorldVerbose(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+	opc := world.NewLookupOpController("test-scene-pins", tb.EngineID, world.NewSchema(SceneTypes).LookupOp)
+	if _, err := tb.Bus.AddController(ctx, opc, nil); err != nil {
+		t.Fatal(err)
+	}
+	ws := world.NewEngineWorldState(tb.Engine, true)
+	if _, _, err := ws.ApplyWorldOp(ctx, &CreateSceneOp{ObjectKey: "scene/a", Name: "Room", Timestamp: timestamppb.Now()}, ""); err != nil {
+		t.Fatal(err)
+	}
+	graph := func(typeID string) *SceneLayer {
+		return &SceneLayer{Id: "graph", Body: &SceneLayer_Graph{Graph: &GraphLayer{
+			Sources: []*GraphSource{{Source: &GraphSource_TypeId{TypeId: typeID}}},
+		}}}
+	}
+	put := func(layer *SceneLayer) {
+		t.Helper()
+		if _, _, err := ws.ApplyWorldOp(ctx, &PutSceneLayerOp{ObjectKey: "scene/a", Layer: layer}, ""); err != nil {
+			t.Fatalf("put layer: %v", err)
+		}
+	}
+	put(graph("flowgraph"))
+	put(&SceneLayer{Id: "splat", Body: &SceneLayer_Splat{Splat: &SplatLayer{ObjectKey: "fs/a", Path: "room.spz"}}})
+	pins := func() map[string]*Vec3 {
+		t.Helper()
+		obj, _, err := ws.GetObject(ctx, "scene/a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer world.ReleaseObjectState(obj)
+		var scene *Scene
+		_, _, err = world.AccessObjectState(ctx, obj, false, func(bcs *block.Cursor) error {
+			scene, err = UnmarshalScene(ctx, bcs)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return scene.GetLayers()[0].GetGraph().GetPins()
+	}
+
+	// Pin two nodes at once; the World serializes the writes and each reruns
+	// against the block the other wrote.
+	var eg errgroup.Group
+	for i, node := range []string{"fg/a", "fg/b"} {
+		eg.Go(func() error {
+			op := &PinGraphNodeOp{ObjectKey: "scene/a", LayerId: "graph", NodeKey: node, Position: &Vec3{X: float64(i + 1)}}
+			_, _, err := ws.ApplyWorldOp(ctx, op, "")
+			return err
+		})
+	}
+	if err := eg.Wait(); err != nil {
+		t.Fatalf("pin: %v", err)
+	}
+	if got := pins(); got["fg/a"].GetX() != 1 || got["fg/b"].GetX() != 2 {
+		t.Fatalf("pins after two pins = %v", got)
+	}
+
+	// A put of the layer with other sources keeps the pins.
+	put(graph("spacewave/device"))
+	if got := pins(); len(got) != 2 {
+		t.Fatalf("pins after put = %v", got)
+	}
+
+	// An unset position unpins one node.
+	if _, _, err := ws.ApplyWorldOp(ctx, &PinGraphNodeOp{ObjectKey: "scene/a", LayerId: "graph", NodeKey: "fg/a"}, ""); err != nil {
+		t.Fatalf("unpin: %v", err)
+	}
+	if got := pins(); len(got) != 1 || got["fg/b"] == nil {
+		t.Fatalf("pins after unpin = %v", got)
+	}
+
+	// Refuse a pin of a splat layer, of a missing layer, and of a position
+	// that is not finite.
+	for name, op := range map[string]*PinGraphNodeOp{
+		"splat layer":   {ObjectKey: "scene/a", LayerId: "splat", NodeKey: "fg/a", Position: &Vec3{}},
+		"missing layer": {ObjectKey: "scene/a", LayerId: "nothing", NodeKey: "fg/a", Position: &Vec3{}},
+		"not finite":    {ObjectKey: "scene/a", LayerId: "graph", NodeKey: "fg/a", Position: &Vec3{X: math.NaN()}},
+	} {
+		if _, _, err := ws.ApplyWorldOp(ctx, op, ""); err == nil {
+			t.Fatalf("%s: pinned", name)
 		}
 	}
 }

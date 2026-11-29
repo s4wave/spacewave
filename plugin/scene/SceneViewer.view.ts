@@ -8,6 +8,8 @@ type Viewer = {
   mode: string
   save: string
   picker: string
+  graph: string
+  pin: string
 }
 
 export const title = 'Opening a Scene and placing a spot'
@@ -21,12 +23,16 @@ export const state = (v: Viewer) => {
   if (v.picker === 'editing') return 'New tag: family, number, size'
   if (v.picker === 'saving') return 'Creating the tag'
   if (v.picker === 'failed') return 'Tag not created: Try again'
+  if (v.pin === 'pending') return 'Pinning the node'
+  if (v.pin === 'failed') return 'Pin not saved: Retry or Discard'
   if (v.save === 'pending') return 'Saving the spot'
   if (v.save === 'failed') return 'Not saved: Retry or Discard'
   if (v.layer === 'none')
     return v.role === 'writer' ? 'Empty: pick a splat' : 'Empty: no splat yet'
   if (v.layer === 'loading') return 'Loading the splat'
   if (v.layer === 'failed') return 'Splat failed: Retry'
+  if (v.graph === 'loading') return 'Laying out the graph'
+  if (v.graph === 'failed') return 'Graph failed: Retry'
   return 'Viewing: orbit the room'
 }
 
@@ -52,6 +58,15 @@ const steps: Record<string, string> = {
   RetrySave: 'you press Retry to save',
   Discard: 'you discard it',
   Demoted: 'your write role is removed',
+  AddGraph: 'you add a graph',
+  RetryGraph: 'you retry the graph',
+  GraphLoads: 'the graph lays out',
+  GraphFails: 'the graph read fails',
+  Drag: 'you drop a dragged node',
+  PinSaved: 'the World shows the pin',
+  PinRefused: 'the pin write fails',
+  RetryPin: 'you retry the pin',
+  DiscardPin: 'you discard the pin',
 }
 
 export const step = (action: string, from: Viewer, to: Viewer) =>
@@ -60,7 +75,10 @@ export const step = (action: string, from: Viewer, to: Viewer) =>
 export const group = (v: Viewer) =>
   v.gl === 'none' || v.scene === 'gone'
     ? 'stopped'
-    : v.mode === 'placing' || v.save !== 'idle' || v.picker !== 'closed'
+    : v.mode === 'placing' ||
+        v.save !== 'idle' ||
+        v.picker !== 'closed' ||
+        v.pin !== 'idle'
       ? 'editing'
       : 'viewing'
 

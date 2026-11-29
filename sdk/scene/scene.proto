@@ -117,6 +117,28 @@ message SceneLayer {
   oneof body {
     // Splat draws a Gaussian splat file.
     SplatLayer splat = 2;
+    // Graph draws World objects and the quads between them.
+    GraphLayer graph = 3;
+  }
+}
+
+// GraphLayer draws the members of its sources and the quads between them as
+// a force-laid graph in the Scene's root frame. A pinned node stays where it
+// was pinned; the layout places the rest around it.
+message GraphLayer {
+  // Sources select the members: the union of their objects.
+  repeated GraphSource sources = 1;
+  // Pins holds each pinned member's position in the root frame, in meters,
+  // by object key. Only PinGraphNodeOp writes it: a put of the layer keeps
+  // the stored pins, so a pin is never lost to a concurrent put.
+  map<string, Vec3> pins = 2;
+}
+
+// GraphSource selects a set of World objects for a graph layer.
+message GraphSource {
+  oneof source {
+    // TypeId selects the objects of one type.
+    string type_id = 1;
   }
 }
 
@@ -186,4 +208,21 @@ message CreateSpatialTagOp {
   double size = 4;
   // Timestamp is the creation timestamp.
   .google.protobuf.Timestamp timestamp = 5;
+}
+
+// PinGraphNodeOp pins one member of a Scene's graph layer at a position, or
+// unpins it when the position is unset. Another writer's concurrent change
+// to the Scene reruns the pin against the new block, so two people pinning
+// different nodes at once keep both pins.
+message PinGraphNodeOp {
+  option (typeid.id) = "spacewave/scene/pin-graph-node";
+
+  // ObjectKey is the Scene object.
+  string object_key = 1;
+  // LayerId is the graph layer's id.
+  string layer_id = 2;
+  // NodeKey is the object key of the member to pin.
+  string node_key = 3;
+  // Position is where to pin it in the root frame, or unset to unpin it.
+  Vec3 position = 4;
 }

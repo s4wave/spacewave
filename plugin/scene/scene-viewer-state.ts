@@ -186,6 +186,126 @@ export function reducePlace(state: PlaceState, event: PlaceEvent): PlaceState {
   }
 }
 
+// GraphStatus is the graph layer, as SceneViewer.tla's graph: none, the
+// added layer being written to the Scene, its members being read, shown, or
+// failed with the step Retry repeats.
+export type GraphStatus =
+  | { kind: 'none' }
+  | { kind: 'writing' }
+  | { kind: 'loading' }
+  | { kind: 'shown' }
+  | { kind: 'failed'; step: 'write' | 'read'; message: string }
+
+// GraphWrite is the write of an added graph layer: idle, writing the chosen
+// type ids until the watched Scene shows the layer, or failed.
+export type GraphWrite =
+  | { kind: 'idle' }
+  | { kind: 'writing'; typeIds: readonly string[] }
+  | { kind: 'failed'; typeIds: readonly string[]; message: string }
+
+// GraphWriteEvent moves the graph write: started, refused, or shown by the
+// watched Scene.
+export type GraphWriteEvent =
+  | { type: 'write'; typeIds: readonly string[] }
+  | { type: 'failed'; message: string }
+  | { type: 'shown' }
+
+// reduceGraphWrite applies one event to the graph write.
+export function reduceGraphWrite(
+  state: GraphWrite,
+  event: GraphWriteEvent,
+): GraphWrite {
+  switch (event.type) {
+    case 'write':
+      return { kind: 'writing', typeIds: event.typeIds }
+    case 'failed':
+      return state.kind === 'writing'
+        ? { kind: 'failed', typeIds: state.typeIds, message: event.message }
+        : state
+    case 'shown':
+      return state.kind === 'writing' ? { kind: 'idle' } : state
+  }
+}
+
+// graphStatus derives the graph layer from the watched Scene, the write and
+// the members' watch. A failed write shows until Retry, even once the layer
+// arrives from another writer.
+export function graphStatus(
+  hasLayer: boolean,
+  write: GraphWrite,
+  members: { error: Error | null; value: unknown },
+): GraphStatus {
+  if (write.kind === 'failed') {
+    return { kind: 'failed', step: 'write', message: write.message }
+  }
+  if (!hasLayer) return write.kind === 'writing' ? write : { kind: 'none' }
+  if (members.error) {
+    return { kind: 'failed', step: 'read', message: members.error.message }
+  }
+  return members.value ? { kind: 'shown' } : { kind: 'loading' }
+}
+
+// PinState is the pin write of a dragged node, as SceneViewer.tla's pin:
+// idle, written and held where it was dropped until the watched Scene shows
+// it, or failed and still held until Retry or Discard.
+export type PinState =
+  | { kind: 'idle' }
+  | { kind: 'pending'; node: string; at: readonly [number, number, number] }
+  | {
+      kind: 'failed'
+      node: string
+      at: readonly [number, number, number]
+      message: string
+    }
+
+// PinEvent moves the pin write.
+export type PinEvent =
+  // drop writes a dragged node's pin.
+  | { type: 'drop'; node: string; at: readonly [number, number, number] }
+  // pins reports the watched layer's pins; the pending pin ends there.
+  | {
+      type: 'pins'
+      pins: ReadonlyMap<string, readonly [number, number, number]>
+    }
+  // rejected reports the World refused or lost the write.
+  | { type: 'rejected'; message: string }
+  // retryPin writes the failed pin again.
+  | { type: 'retryPin' }
+  // discardPin drops the failed pin, returning the node to the layout.
+  | { type: 'discardPin' }
+
+export const initialPin: PinState = { kind: 'idle' }
+
+// reducePin applies one event to the pin write.
+export function reducePin(state: PinState, event: PinEvent): PinState {
+  switch (event.type) {
+    case 'drop':
+      return state.kind === 'idle'
+        ? { kind: 'pending', node: event.node, at: event.at }
+        : state
+    case 'pins': {
+      if (state.kind !== 'pending') return state
+      const at = event.pins.get(state.node)
+      return at &&
+        at[0] === state.at[0] &&
+        at[1] === state.at[1] &&
+        at[2] === state.at[2]
+        ? initialPin
+        : state
+    }
+    case 'rejected':
+      return state.kind === 'pending'
+        ? { ...state, kind: 'failed', message: event.message }
+        : state
+    case 'retryPin':
+      return state.kind === 'failed'
+        ? { kind: 'pending', node: state.node, at: state.at }
+        : state
+    case 'discardPin':
+      return state.kind === 'failed' ? initialPin : state
+  }
+}
+
 // SceneStatus is the Scene object: opening, ready, or deleted.
 export type SceneStatus = 'loading' | 'ready' | 'gone'
 
@@ -199,12 +319,18 @@ export type SceneButton =
   | 'cancel'
   | 'retrysave'
   | 'discard'
+  | 'addgraph'
+  | 'retrygraph'
+  | 'retrypin'
+  | 'discardpin'
 
-// SceneView is what the viewer shows: whether it draws, its presses, and the
-// line that says what the person waits for when nothing can be pressed.
+// SceneView is what the viewer shows: whether it draws, its presses, whether
+// a graph node can be dragged, and the line that says what the person waits
+// for when nothing can be pressed.
 export interface SceneView {
   drawing: boolean
   buttons: SceneButton[]
+  draggable: boolean
   hint: string
 }
 
@@ -216,16 +342,18 @@ export function sceneView(
   layer: LayerState,
   place: PlaceState,
   writer: boolean,
+  graph: GraphStatus,
+  pin: PinState,
 ): SceneView {
-  if (!gl) {
-    return { drawing: false, buttons: [], hint: 'This browser cannot draw 3D' }
-  }
-  if (scene === 'loading') {
-    return { drawing: false, buttons: [], hint: 'Opening the Scene' }
-  }
-  if (scene === 'gone') {
-    return { drawing: false, buttons: [], hint: 'This Scene was deleted' }
-  }
+  const stopped = (hint: string): SceneView => ({
+    drawing: false,
+    buttons: [],
+    draggable: false,
+    hint,
+  })
+  if (!gl) return stopped('This browser cannot draw 3D')
+  if (scene === 'loading') return stopped('Opening the Scene')
+  if (scene === 'gone') return stopped('This Scene was deleted')
   const buttons: SceneButton[] = []
   // open is the placed things' list, the keyboard's way to what a marker
   // click opens.
@@ -247,10 +375,48 @@ export function sceneView(
     if (writer) buttons.push('retrysave')
     buttons.push('discard')
   }
+  if (writer && graph.kind === 'none') buttons.push('addgraph')
+  if (graph.kind === 'failed') buttons.push('retrygraph')
+  if (pin.kind === 'failed') {
+    if (writer) buttons.push('retrypin')
+    buttons.push('discardpin')
+  }
   return {
     drawing: true,
     buttons,
-    hint: layerHint(layer) || placeHint(place),
+    draggable:
+      writer &&
+      graph.kind === 'shown' &&
+      place.kind !== 'placing' &&
+      pin.kind === 'idle',
+    hint:
+      layerHint(layer) || placeHint(place) || graphHint(graph) || pinHint(pin),
+  }
+}
+
+function graphHint(graph: GraphStatus): string {
+  switch (graph.kind) {
+    case 'writing':
+      return 'Saving the graph'
+    case 'loading':
+      return 'Reading the graph'
+    case 'failed':
+      return graph.step === 'write'
+        ? `Could not save the graph: ${graph.message}`
+        : `Could not read the graph: ${graph.message}`
+    default:
+      return ''
+  }
+}
+
+function pinHint(pin: PinState): string {
+  switch (pin.kind) {
+    case 'pending':
+      return 'Pinning the node'
+    case 'failed':
+      return `Could not pin the node: ${pin.message}`
+    default:
+      return ''
   }
 }
 

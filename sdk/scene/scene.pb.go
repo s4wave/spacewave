@@ -7,6 +7,7 @@ package s4wave_scene
 import (
 	fmt "fmt"
 	io "io"
+	maps "maps"
 	math "math"
 	slices "slices"
 	strconv "strconv"
@@ -337,6 +338,7 @@ type SceneLayer struct {
 	//
 	// Types that are assignable to Body:
 	//	*SceneLayer_Splat
+	//	*SceneLayer_Graph
 	Body isSceneLayer_Body `protobuf_oneof:"body"`
 }
 
@@ -367,6 +369,13 @@ func (x *SceneLayer) GetSplat() *SplatLayer {
 	return nil
 }
 
+func (x *SceneLayer) GetGraph() *GraphLayer {
+	if x, ok := x.GetBody().(*SceneLayer_Graph); ok {
+		return x.Graph
+	}
+	return nil
+}
+
 type isSceneLayer_Body interface {
 	isSceneLayer_Body()
 }
@@ -376,7 +385,86 @@ type SceneLayer_Splat struct {
 	Splat *SplatLayer `protobuf:"bytes,2,opt,name=splat,proto3,oneof"`
 }
 
+type SceneLayer_Graph struct {
+	// Graph draws World objects and the quads between them.
+	Graph *GraphLayer `protobuf:"bytes,3,opt,name=graph,proto3,oneof"`
+}
+
 func (*SceneLayer_Splat) isSceneLayer_Body() {}
+
+func (*SceneLayer_Graph) isSceneLayer_Body() {}
+
+// GraphLayer draws the members of its sources and the quads between them as
+// a force-laid graph in the Scene's root frame. A pinned node stays where it
+// was pinned; the layout places the rest around it.
+type GraphLayer struct {
+	unknownFields []byte
+	// Sources select the members: the union of their objects.
+	Sources []*GraphSource `protobuf:"bytes,1,rep,name=sources,proto3" json:"sources,omitempty"`
+	// Pins holds each pinned member's position in the root frame, in meters,
+	// by object key. Only PinGraphNodeOp writes it: a put of the layer keeps
+	// the stored pins, so a pin is never lost to a concurrent put.
+	Pins map[string]*Vec3 `protobuf:"bytes,2,rep,name=pins,proto3" json:"pins,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
+}
+
+func (x *GraphLayer) Reset() {
+	*x = GraphLayer{}
+}
+
+func (*GraphLayer) ProtoMessage() {}
+
+func (x *GraphLayer) GetSources() []*GraphSource {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
+}
+
+func (x *GraphLayer) GetPins() map[string]*Vec3 {
+	if x != nil {
+		return x.Pins
+	}
+	return nil
+}
+
+// GraphSource selects a set of World objects for a graph layer.
+type GraphSource struct {
+	unknownFields []byte
+	// Types that are assignable to Source:
+	//	*GraphSource_TypeId
+	Source isGraphSource_Source `protobuf_oneof:"source"`
+}
+
+func (x *GraphSource) Reset() {
+	*x = GraphSource{}
+}
+
+func (*GraphSource) ProtoMessage() {}
+
+func (m *GraphSource) GetSource() isGraphSource_Source {
+	if m != nil {
+		return m.Source
+	}
+	return nil
+}
+
+func (x *GraphSource) GetTypeId() string {
+	if x, ok := x.GetSource().(*GraphSource_TypeId); ok {
+		return x.TypeId
+	}
+	return ""
+}
+
+type isGraphSource_Source interface {
+	isGraphSource_Source()
+}
+
+type GraphSource_TypeId struct {
+	// TypeId selects the objects of one type.
+	TypeId string `protobuf:"bytes,1,opt,name=type_id,json=typeId,proto3,oneof"`
+}
+
+func (*GraphSource_TypeId) isGraphSource_Source() {}
 
 // SplatLayer draws a Gaussian splat GLB stored in a UnixFS object.
 type SplatLayer struct {
@@ -592,6 +680,82 @@ func (x *CreateSpatialTagOp) GetTimestamp() *timestamppb.Timestamp {
 	return nil
 }
 
+// PinGraphNodeOp pins one member of a Scene's graph layer at a position, or
+// unpins it when the position is unset. Another writer's concurrent change
+// to the Scene reruns the pin against the new block, so two people pinning
+// different nodes at once keep both pins.
+type PinGraphNodeOp struct {
+	unknownFields []byte
+	// ObjectKey is the Scene object.
+	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
+	// LayerId is the graph layer's id.
+	LayerId string `protobuf:"bytes,2,opt,name=layer_id,json=layerId,proto3" json:"layerId,omitempty"`
+	// NodeKey is the object key of the member to pin.
+	NodeKey string `protobuf:"bytes,3,opt,name=node_key,json=nodeKey,proto3" json:"nodeKey,omitempty"`
+	// Position is where to pin it in the root frame, or unset to unpin it.
+	Position *Vec3 `protobuf:"bytes,4,opt,name=position,proto3" json:"position,omitempty"`
+}
+
+func (x *PinGraphNodeOp) Reset() {
+	*x = PinGraphNodeOp{}
+}
+
+func (*PinGraphNodeOp) ProtoMessage() {}
+
+func (x *PinGraphNodeOp) GetObjectKey() string {
+	if x != nil {
+		return x.ObjectKey
+	}
+	return ""
+}
+
+func (x *PinGraphNodeOp) GetLayerId() string {
+	if x != nil {
+		return x.LayerId
+	}
+	return ""
+}
+
+func (x *PinGraphNodeOp) GetNodeKey() string {
+	if x != nil {
+		return x.NodeKey
+	}
+	return ""
+}
+
+func (x *PinGraphNodeOp) GetPosition() *Vec3 {
+	if x != nil {
+		return x.Position
+	}
+	return nil
+}
+
+type GraphLayer_PinsEntry struct {
+	unknownFields []byte
+	Key           string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Value         *Vec3  `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+}
+
+func (x *GraphLayer_PinsEntry) Reset() {
+	*x = GraphLayer_PinsEntry{}
+}
+
+func (*GraphLayer_PinsEntry) ProtoMessage() {}
+
+func (x *GraphLayer_PinsEntry) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *GraphLayer_PinsEntry) GetValue() *Vec3 {
+	if x != nil {
+		return x.Value
+	}
+	return nil
+}
+
 func (m *Scene) CloneVT() *Scene {
 	if m == nil {
 		return (*Scene)(nil)
@@ -734,6 +898,67 @@ func (m *SceneLayer_Splat) CloneOneofVT() isSceneLayer_Body {
 	return m.CloneVT()
 }
 
+func (m *SceneLayer_Graph) CloneVT() *SceneLayer_Graph {
+	if m == nil {
+		return (*SceneLayer_Graph)(nil)
+	}
+	r := new(SceneLayer_Graph)
+	r.Graph = protobuf_go_lite.CloneVTValue(m.Graph)
+	return r
+}
+
+func (m *SceneLayer_Graph) CloneOneofVT() isSceneLayer_Body {
+	return m.CloneVT()
+}
+
+func (m *GraphLayer) CloneVT() *GraphLayer {
+	if m == nil {
+		return (*GraphLayer)(nil)
+	}
+	r := new(GraphLayer)
+	r.Sources = protobuf_go_lite.CloneVTSlice(m.Sources)
+	r.Pins = protobuf_go_lite.CloneVTMap(m.Pins)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *GraphLayer) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *GraphSource) CloneVT() *GraphSource {
+	if m == nil {
+		return (*GraphSource)(nil)
+	}
+	r := new(GraphSource)
+	if m.Source != nil {
+		r.Source = m.Source.(interface{ CloneOneofVT() isGraphSource_Source }).CloneOneofVT()
+	}
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *GraphSource) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *GraphSource_TypeId) CloneVT() *GraphSource_TypeId {
+	if m == nil {
+		return (*GraphSource_TypeId)(nil)
+	}
+	r := new(GraphSource_TypeId)
+	r.TypeId = m.TypeId
+	return r
+}
+
+func (m *GraphSource_TypeId) CloneOneofVT() isGraphSource_Source {
+	return m.CloneVT()
+}
+
 func (m *SplatLayer) CloneVT() *SplatLayer {
 	if m == nil {
 		return (*SplatLayer)(nil)
@@ -823,6 +1048,25 @@ func (m *CreateSpatialTagOp) CloneVT() *CreateSpatialTagOp {
 }
 
 func (m *CreateSpatialTagOp) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *PinGraphNodeOp) CloneVT() *PinGraphNodeOp {
+	if m == nil {
+		return (*PinGraphNodeOp)(nil)
+	}
+	r := new(PinGraphNodeOp)
+	r.ObjectKey = m.ObjectKey
+	r.LayerId = m.LayerId
+	r.NodeKey = m.NodeKey
+	r.Position = protobuf_go_lite.CloneVTValue(m.Position)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PinGraphNodeOp) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -1035,6 +1279,92 @@ func (this *SceneLayer_Splat) EqualVT(thatIface isSceneLayer_Body) bool {
 	return true
 }
 
+func (this *SceneLayer_Graph) EqualVT(thatIface isSceneLayer_Body) bool {
+	that, ok := thatIface.(*SceneLayer_Graph)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Graph, that.Graph, func() *GraphLayer { return &GraphLayer{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *GraphLayer) EqualVT(that *GraphLayer) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Sources, that.Sources, func() *GraphSource { return &GraphSource{} }) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTMapImplicit(this.Pins, that.Pins, func() *Vec3 { return &Vec3{} }) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *GraphLayer) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*GraphLayer)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *GraphSource) EqualVT(that *GraphSource) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Source == nil && that.Source != nil {
+		return false
+	} else if this.Source != nil {
+		if that.Source == nil {
+			return false
+		}
+		if !this.Source.(interface {
+			EqualVT(isGraphSource_Source) bool
+		}).EqualVT(that.Source) {
+			return false
+		}
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *GraphSource) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*GraphSource)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *GraphSource_TypeId) EqualVT(thatIface isGraphSource_Source) bool {
+	that, ok := thatIface.(*GraphSource_TypeId)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if this.TypeId != that.TypeId {
+		return false
+	}
+	return true
+}
+
 func (this *SplatLayer) EqualVT(that *SplatLayer) bool {
 	if this == that {
 		return true
@@ -1165,6 +1495,35 @@ func (this *CreateSpatialTagOp) EqualVT(that *CreateSpatialTagOp) bool {
 
 func (this *CreateSpatialTagOp) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*CreateSpatialTagOp)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *PinGraphNodeOp) EqualVT(that *PinGraphNodeOp) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ObjectKey != that.ObjectKey {
+		return false
+	}
+	if this.LayerId != that.LayerId {
+		return false
+	}
+	if this.NodeKey != that.NodeKey {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Position, that.Position) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PinGraphNodeOp) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PinGraphNodeOp)
 	if !ok {
 		return false
 	}
@@ -1639,6 +1998,10 @@ func (x *SceneLayer) MarshalProtoJSON(s *json.MarshalState) {
 			s.WriteMoreIf(&wroteField)
 			s.WriteObjectField("splat")
 			ov.Splat.MarshalProtoJSON(s.WithField("splat"))
+		case *SceneLayer_Graph:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("graph")
+			ov.Graph.MarshalProtoJSON(s.WithField("graph"))
 		}
 	}
 	s.WriteObjectEnd()
@@ -1670,12 +2033,210 @@ func (x *SceneLayer) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			ov.Splat = &SplatLayer{}
 			ov.Splat.UnmarshalProtoJSON(s.WithField("splat", true))
+		case "graph":
+			ov := &SceneLayer_Graph{}
+			x.Body = ov
+			if s.ReadNil() {
+				ov.Graph = nil
+				return
+			}
+			ov.Graph = &GraphLayer{}
+			ov.Graph.UnmarshalProtoJSON(s.WithField("graph", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the SceneLayer from JSON.
 func (x *SceneLayer) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the GraphLayer_PinsEntry message to JSON.
+func (x *GraphLayer_PinsEntry) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Value != nil || s.HasField("value") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("value")
+		x.Value.MarshalProtoJSON(s.WithField("value"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the GraphLayer_PinsEntry to JSON.
+func (x *GraphLayer_PinsEntry) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the GraphLayer_PinsEntry message from JSON.
+func (x *GraphLayer_PinsEntry) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "value":
+			if s.ReadNil() {
+				x.Value = nil
+				return
+			}
+			x.Value = &Vec3{}
+			x.Value.UnmarshalProtoJSON(s.WithField("value", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the GraphLayer_PinsEntry from JSON.
+func (x *GraphLayer_PinsEntry) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the GraphLayer message to JSON.
+func (x *GraphLayer) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Sources) > 0 || s.HasField("sources") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sources")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Sources {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("sources"))
+		}
+		s.WriteArrayEnd()
+	}
+	if x.Pins != nil || s.HasField("pins") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pins")
+		s.WriteObjectStart()
+		var wroteElement bool
+		for _, k := range slices.Sorted(maps.Keys(x.Pins)) {
+			v := x.Pins[k]
+			s.WriteMoreIf(&wroteElement)
+			s.WriteObjectStringField(k)
+			v.MarshalProtoJSON(s.WithField("pins"))
+		}
+		s.WriteObjectEnd()
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the GraphLayer to JSON.
+func (x *GraphLayer) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the GraphLayer message from JSON.
+func (x *GraphLayer) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "sources":
+			s.AddField("sources")
+			if s.ReadNil() {
+				x.Sources = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Sources = append(x.Sources, nil)
+					return
+				}
+				v := &GraphSource{}
+				v.UnmarshalProtoJSON(s.WithField("sources", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Sources = append(x.Sources, v)
+			})
+		case "pins":
+			s.AddField("pins")
+			if s.ReadNil() {
+				x.Pins = nil
+				return
+			}
+			x.Pins = make(map[string]*Vec3)
+			s.ReadStringMap(func(key string) {
+				var v Vec3
+				v.UnmarshalProtoJSON(s)
+				x.Pins[key] = &v
+			})
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the GraphLayer from JSON.
+func (x *GraphLayer) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the GraphSource message to JSON.
+func (x *GraphSource) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Source != nil {
+		switch ov := x.Source.(type) {
+		case *GraphSource_TypeId:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("typeId")
+			s.WriteString(ov.TypeId)
+		}
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the GraphSource to JSON.
+func (x *GraphSource) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the GraphSource message from JSON.
+func (x *GraphSource) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "type_id", "typeId":
+			s.AddField("type_id")
+			ov := &GraphSource_TypeId{}
+			x.Source = ov
+			ov.TypeId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the GraphSource from JSON.
+func (x *GraphSource) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -2002,6 +2563,76 @@ func (x *CreateSpatialTagOp) UnmarshalProtoJSON(s *json.UnmarshalState) {
 
 // UnmarshalJSON unmarshals the CreateSpatialTagOp from JSON.
 func (x *CreateSpatialTagOp) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PinGraphNodeOp message to JSON.
+func (x *PinGraphNodeOp) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ObjectKey != "" || s.HasField("objectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("objectKey")
+		s.WriteString(x.ObjectKey)
+	}
+	if x.LayerId != "" || s.HasField("layerId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("layerId")
+		s.WriteString(x.LayerId)
+	}
+	if x.NodeKey != "" || s.HasField("nodeKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("nodeKey")
+		s.WriteString(x.NodeKey)
+	}
+	if x.Position != nil || s.HasField("position") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("position")
+		x.Position.MarshalProtoJSON(s.WithField("position"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PinGraphNodeOp to JSON.
+func (x *PinGraphNodeOp) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PinGraphNodeOp message from JSON.
+func (x *PinGraphNodeOp) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "object_key", "objectKey":
+			s.AddField("object_key")
+			x.ObjectKey = s.ReadString()
+		case "layer_id", "layerId":
+			s.AddField("layer_id")
+			x.LayerId = s.ReadString()
+		case "node_key", "nodeKey":
+			s.AddField("node_key")
+			x.NodeKey = s.ReadString()
+		case "position":
+			if s.ReadNil() {
+				x.Position = nil
+				return
+			}
+			x.Position = &Vec3{}
+			x.Position.UnmarshalProtoJSON(s.WithField("position", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PinGraphNodeOp from JSON.
+func (x *PinGraphNodeOp) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -2404,6 +3035,148 @@ func (m *SceneLayer_Splat) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *SceneLayer_Graph) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SceneLayer_Graph) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Graph != nil {
+		size, err := m.Graph.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x1a
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *GraphLayer) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *GraphLayer) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *GraphLayer) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Pins) > 0 {
+		for k := range m.Pins {
+			v := m.Pins[k]
+			baseI := i
+			size, err := v.MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x12
+			i = protobuf_go_lite.EncodeString(dAtA, i, k)
+			i--
+			dAtA[i] = 0xa
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(baseI-i))
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if len(m.Sources) > 0 {
+		for iNdEx := len(m.Sources) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Sources[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *GraphSource) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *GraphSource) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *GraphSource) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if vtmsg, ok := m.Source.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *GraphSource_TypeId) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *GraphSource_TypeId) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	i = protobuf_go_lite.EncodeString(dAtA, i, m.TypeId)
+	i--
+	dAtA[i] = 0xa
+	return len(dAtA) - i, nil
+}
+
 func (m *SplatLayer) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -2674,6 +3447,63 @@ func (m *CreateSpatialTagOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *PinGraphNodeOp) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PinGraphNodeOp) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PinGraphNodeOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Position != nil {
+		size, err := m.Position.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.NodeKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.NodeKey)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.LayerId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.LayerId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.ObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ObjectKey)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *Scene) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -2804,6 +3634,68 @@ func (m *SceneLayer_Splat) SizeVT() (n int) {
 	return n
 }
 
+func (m *SceneLayer_Graph) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Graph != nil {
+		l = m.Graph.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *GraphLayer) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	for _, e := range m.Sources {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	for k, v := range m.Pins {
+		_ = k
+		_ = v
+		l = 0
+		if v != nil {
+			l = v.SizeVT()
+		}
+		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeMessage(1, l)
+		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *GraphSource) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if vtmsg, ok := m.Source.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *GraphSource_TypeId) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringValue(1, m.TypeId)
+	return n
+}
+
 func (m *SplatLayer) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -2880,6 +3772,23 @@ func (m *CreateSpatialTagOp) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeFixed64NonZero(1, m.Size)
 	if m.Timestamp != nil {
 		l = m.Timestamp.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PinGraphNodeOp) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ObjectKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.LayerId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.NodeKey)
+	if m.Position != nil {
+		l = m.Position.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += len(m.unknownFields)
@@ -3053,11 +3962,88 @@ func (x *SceneLayer) MarshalProtoText() string {
 		} else {
 			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Splat)
 		}
+	case *SceneLayer_Graph:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "graph")
+		if body.Graph == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &GraphLayer{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Graph)
+		}
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *SceneLayer) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *GraphLayer_PinsEntry) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PinsEntry")
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Value != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Value)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *GraphLayer_PinsEntry) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *GraphLayer) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "GraphLayer")
+	if len(x.Sources) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "sources")
+		for i, v := range x.Sources {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &GraphSource{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.Pins) > 0 {
+		protobuf_go_lite.TextWriteMapStart(&sb, initialLen, "pins")
+		for _, k := range slices.Sorted(maps.Keys(x.Pins)) {
+			v := x.Pins[k]
+			protobuf_go_lite.TextWriteMapEntryPrefix(&sb)
+			protobuf_go_lite.TextWriteString(&sb, k)
+			protobuf_go_lite.TextWriteMapKeyValueSeparator(&sb)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &Vec3{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteMapEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *GraphLayer) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *GraphSource) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "GraphSource")
+	switch body := x.Source.(type) {
+	case *GraphSource_TypeId:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "type_id")
+		protobuf_go_lite.TextWriteString(&sb, body.TypeId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *GraphSource) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -3176,6 +4162,32 @@ func (x *CreateSpatialTagOp) MarshalProtoText() string {
 }
 
 func (x *CreateSpatialTagOp) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PinGraphNodeOp) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PinGraphNodeOp")
+	if x.ObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.ObjectKey)
+	}
+	if x.LayerId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "layer_id")
+		protobuf_go_lite.TextWriteString(&sb, x.LayerId)
+	}
+	if x.NodeKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "node_key")
+		protobuf_go_lite.TextWriteString(&sb, x.NodeKey)
+	}
+	if x.Position != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "position")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Position)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PinGraphNodeOp) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -3738,6 +4750,182 @@ func (m *SceneLayer) UnmarshalVT(dAtA []byte) error {
 				m.Body = &SceneLayer_Splat{Splat: v}
 			}
 			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Graph", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.Body.(*SceneLayer_Graph); ok {
+				if err := oneof.Graph.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &GraphLayer{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.Body = &SceneLayer_Graph{Graph: v}
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *GraphLayer) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: GraphLayer: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: GraphLayer: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Sources", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Sources = append(m.Sources, &GraphSource{})
+			if err := m.Sources[len(m.Sources)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Pins", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			iNdEx = msgStart
+			if m.Pins == nil {
+				m.Pins = make(map[string]*Vec3)
+			}
+			var mapkey string
+			var mapvalue *Vec3
+			for iNdEx < postIndex {
+				entryPreIndex := iNdEx
+				var wire uint64
+				wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				fieldNum := int32(wire >> 3)
+				if fieldNum == 1 {
+					mapkey, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+				} else if fieldNum == 2 {
+					msgStartmapvalue, postmsgIndexmapvalue, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+					mapvalue = &Vec3{}
+					if err := mapvalue.UnmarshalVT(dAtA[msgStartmapvalue:postmsgIndexmapvalue]); err != nil {
+						return err
+					}
+					iNdEx = postmsgIndexmapvalue
+				} else {
+					iNdEx = entryPreIndex
+					iNdEx, err = protobuf_go_lite.SkipWithin(dAtA, iNdEx, postIndex)
+					if err != nil {
+						return err
+					}
+				}
+			}
+			m.Pins[mapkey] = mapvalue
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *GraphSource) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: GraphSource: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: GraphSource: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TypeId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Source = &GraphSource_TypeId{TypeId: v}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -4147,6 +5335,94 @@ func (m *CreateSpatialTagOp) UnmarshalVT(dAtA []byte) error {
 				m.Timestamp = &timestamppb.Timestamp{}
 			}
 			if err := m.Timestamp.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *PinGraphNodeOp) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PinGraphNodeOp: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PinGraphNodeOp: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ObjectKey = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LayerId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.LayerId = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NodeKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.NodeKey = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Position", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Position == nil {
+				m.Position = &Vec3{}
+			}
+			if err := m.Position.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex

@@ -63,6 +63,14 @@ func (*CreateSpatialTagOp) TypeID() string {
 	return CreateSpatialTagOpTypeID
 }
 
+// PinGraphNodeOpTypeID is the type ID of PinGraphNodeOp.
+const PinGraphNodeOpTypeID = "spacewave/scene/pin-graph-node"
+
+// TypeID returns the type ID of PinGraphNodeOp.
+func (*PinGraphNodeOp) TypeID() string {
+	return PinGraphNodeOpTypeID
+}
+
 // SceneTypes lists the typed messages of scene.proto.
 var SceneTypes = []typeid.Type{
 	{ID: SceneTypeID, New: func() any { return new(Scene) }},
@@ -72,4 +80,5 @@ var SceneTypes = []typeid.Type{
 	{ID: PutSceneLayerOpTypeID, New: func() any { return new(PutSceneLayerOp) }},
 	{ID: PlaceSpatialFrameOpTypeID, New: func() any { return new(PlaceSpatialFrameOp) }},
 	{ID: CreateSpatialTagOpTypeID, New: func() any { return new(CreateSpatialTagOp) }},
+	{ID: PinGraphNodeOpTypeID, New: func() any { return new(PinGraphNodeOp) }},
 }

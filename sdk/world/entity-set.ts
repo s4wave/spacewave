@@ -383,7 +383,7 @@ export function entitySetKey(spec: EntitySetSpec): string {
 }
 
 // entitySetPattern is the pattern of the quads that join a member to spec.
-function entitySetPattern(spec: EntitySetSpec): ChangePattern {
+export function entitySetPattern(spec: EntitySetSpec): ChangePattern {
   if (spec.case === 'type') {
     return changePattern({
       predicate: TypePred,
@@ -397,7 +397,7 @@ function entitySetPattern(spec: EntitySetSpec): ChangePattern {
 }
 
 // matchesPattern reports whether quad matches pattern.
-function matchesPattern(
+export function matchesPattern(
   pattern: ChangePattern,
   quad: NonNullable<WorldChange['quads']>[number],
 ): boolean {
@@ -410,7 +410,7 @@ function matchesPattern(
 }
 
 // listEntitySet lists spec's members at tx's revision.
-async function listEntitySet(
+export async function listEntitySet(
   tx: KeyedSetReader,
   spec: EntitySetSpec,
   signal: AbortSignal,

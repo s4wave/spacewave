@@ -40,22 +40,28 @@ import {
   reduceLayer,
   reducePlace,
   sceneView,
+  type LayerEvent,
   type LayerState,
   type Placement,
   type PlaceEvent,
+  type PlaceState,
   type SceneButton,
   type SceneStatus,
   type SceneView,
   type SplatRef,
 } from './scene-viewer-state.js'
+import { GraphPicker } from './GraphPicker.js'
 import {
-  SplatCanvas,
+  SceneCanvas,
   type CameraPose,
   type FrameMarker,
   type MarkerShape,
   type PickedObject,
-} from './SplatCanvas.js'
+  type SplatProps,
+} from './SceneCanvas.js'
 import { SplatPicker } from './SplatPicker.js'
+import type { GraphProps } from './graph-view.js'
+import { useGraphLayer, type GraphLayerView } from './use-graph-layer.js'
 import { useSceneFrames } from './use-scene-frames.js'
 
 // SPLAT_LAYER_ID is the id of the Scene's one splat layer.
@@ -279,8 +285,9 @@ function useSplatLayer(
   return { layer, dispatch, pick, retry }
 }
 
-// SceneViewer shows a Scene: its splat layer drawn in 3D, orbited with the
-// pointer, with the camera kept per tab. SceneViewer.tla specifies its states.
+// SceneViewer shows a Scene: its splat layer and graph layer drawn in 3D,
+// orbited with the pointer, with the camera kept per tab. SceneViewer.tla
+// specifies its states.
 export default function SceneViewer({
   objectInfo,
   worldState,
@@ -307,6 +314,7 @@ export default function SceneViewer({
     frames.value,
     writer,
   )
+  const graph = useGraphLayer(worldState, sceneKey, scene.value)
   const openObject = useOpenObject()
   const placed = useMemo(
     () => placedView(frames.value, root),
@@ -317,43 +325,49 @@ export default function SceneViewer({
   const ns = useStateNamespace(['scene'])
   const [pose, setPose] = useStateAtom<CameraPose | null>(ns, 'camera', null)
 
-  if (gl && scene.error) {
-    return (
-      <ViewerStatus
-        state="failed"
-        message={`Could not read the Scene: ${scene.error.message}`}
-        retry={scene.retry}
-      />
-    )
-  }
   const status = sceneStatus(scene)
-  const view = sceneView(gl, status, layer, place, writer)
-  if (!view.drawing) {
-    return gl && status === 'loading' ? (
-      <ViewerStatus state="waiting" what="the Scene" rows={0} />
-    ) : (
-      <ViewerStatus state="empty" message={view.hint} icon={<LuBox />} />
-    )
+  const view = sceneView(
+    gl,
+    status,
+    layer,
+    place,
+    writer,
+    graph.status,
+    graph.pin,
+  )
+  const stopped = stoppedScreen(gl, scene, status, view)
+  if (stopped) return stopped
+  const splat = splatProps(layer, dispatch)
+  const graphLayer = graphProps(graph, view.draggable)
+  const presses: Record<ScenePress, () => void> = {
+    retry,
+    drop,
+    cancel: () => press({ type: 'cancel' }),
+    retrysave: () => press({ type: 'retrySave' }),
+    discard: () => press({ type: 'discard' }),
+    retrygraph: graph.retry,
+    retrypin: graph.retryPin,
+    discardpin: graph.discardPin,
   }
-  const drawn = layerDrawn(layer)
   return (
     <div
       className="bg-background relative h-full min-h-0"
       data-layer={layer.kind}
       data-place={place.kind}
       data-placed={placed.markers.length}
+      data-graph={graph.status.kind}
+      data-graph-nodes={graph.members?.keys.length}
+      data-pin={graph.pin.kind}
     >
-      {drawn && world ? (
-        <SplatCanvas
+      {(splat || graphLayer) && world ? (
+        <SceneCanvas
           world={world}
-          splat={drawn.splat}
-          attempt={drawn.attempt}
+          splat={splat}
+          graph={graphLayer}
           pose={pose}
           onPose={setPose}
-          onEvent={dispatch}
           markers={placed.markers}
-          pending={place.kind === 'pending' ? place.placement : null}
-          gizmo={place.kind === 'placing' ? gizmo : null}
+          {...placingProps(place, gizmo)}
           onOpen={openObject}
         />
       ) : null}
@@ -363,12 +377,9 @@ export default function SceneViewer({
         sceneKey={sceneKey}
         placed={placed}
         notes={placedNotes(placed.unplaced, frames.error?.message)}
-        onPress={(button) => {
-          if (button === 'retry') retry()
-          else if (button === 'drop') drop()
-          else press({ type: pressEvents[button] })
-        }}
+        onPress={(button) => presses[button]()}
         onPick={pick}
+        onGraph={graph.add}
         onPlace={(objectKey) => press({ type: 'place', objectKey })}
         onOpen={openObject}
       />
@@ -376,20 +387,66 @@ export default function SceneViewer({
   )
 }
 
-// DrawnLayer is a layer whose splat the canvas reads: loading or shown.
-type DrawnLayer = Extract<LayerState, { kind: 'loading' | 'shown' }>
-
-// layerDrawn returns the layer when the canvas should be reading or drawing.
-function layerDrawn(layer: LayerState): DrawnLayer | null {
-  return layer.kind === 'loading' || layer.kind === 'shown' ? layer : null
+// stoppedScreen is what shows in place of the canvas: the Scene's failed
+// read, the wait for it, or why nothing draws; or null while it draws.
+function stoppedScreen(
+  gl: boolean,
+  scene: Resource<Scene | null>,
+  status: SceneStatus,
+  view: SceneView,
+) {
+  if (gl && scene.error) {
+    return (
+      <ViewerStatus
+        state="failed"
+        message={`Could not read the Scene: ${scene.error.message}`}
+        retry={scene.retry}
+      />
+    )
+  }
+  if (view.drawing) return null
+  return gl && status === 'loading' ? (
+    <ViewerStatus state="waiting" what="the Scene" rows={0} />
+  ) : (
+    <ViewerStatus state="empty" message={view.hint} icon={<LuBox />} />
+  )
 }
 
-// pressEvents are the placing events the tool's plain presses send.
-const pressEvents = {
-  cancel: 'cancel',
-  retrysave: 'retrySave',
-  discard: 'discard',
-} as const
+// placingProps are what the placing tool shows on the canvas: the faint dot
+// of a placement being written, or the gizmo while placing.
+function placingProps(place: PlaceState, gizmo: Object3D) {
+  return {
+    pending: place.kind === 'pending' ? place.placement : null,
+    gizmo: place.kind === 'placing' ? gizmo : null,
+  }
+}
+
+// splatProps is the splat layer the canvas reads or draws, while loading or
+// shown.
+function splatProps(
+  layer: LayerState,
+  onEvent: (event: LayerEvent) => void,
+): SplatProps | null {
+  if (layer.kind !== 'loading' && layer.kind !== 'shown') return null
+  return { splat: layer.splat, attempt: layer.attempt, onEvent }
+}
+
+// graphProps is the graph layer the canvas reads or draws, while loading or
+// shown.
+function graphProps(
+  graph: GraphLayerView,
+  draggable: boolean,
+): GraphProps | null {
+  if (graph.status.kind !== 'loading' && graph.status.kind !== 'shown') {
+    return null
+  }
+  return {
+    set: graph.members,
+    fixed: graph.fixed,
+    draggable,
+    onDrop: graph.drop,
+  }
+}
 
 // buttonLabels are the words on each press.
 const buttonLabels: Record<SceneButton, string> = {
@@ -401,14 +458,26 @@ const buttonLabels: Record<SceneButton, string> = {
   cancel: 'Cancel',
   retrysave: 'Retry save',
   discard: 'Discard',
+  addgraph: 'Add graph',
+  retrygraph: 'Retry graph',
+  retrypin: 'Retry pin',
+  discardpin: 'Discard pin',
 }
 
 // SceneMenu is a press that opens a list instead of acting.
-type SceneMenu = Extract<SceneButton, 'open' | 'add' | 'place'>
+type SceneMenu = Extract<SceneButton, 'open' | 'add' | 'place' | 'addgraph'>
+
+// ScenePress is a press that acts.
+type ScenePress = Exclude<SceneButton, SceneMenu>
 
 // isMenu reports whether a press opens a list.
 function isMenu(button: SceneButton): button is SceneMenu {
-  return button === 'open' || button === 'add' || button === 'place'
+  return (
+    button === 'open' ||
+    button === 'add' ||
+    button === 'place' ||
+    button === 'addgraph'
+  )
 }
 
 // placedNotes are the lines about placed things the tree cannot show.
@@ -433,6 +502,7 @@ function SceneOverlay({
   notes,
   onPress,
   onPick,
+  onGraph,
   onPlace,
   onOpen,
 }: {
@@ -441,8 +511,9 @@ function SceneOverlay({
   sceneKey: string
   placed: PlacedView
   notes: readonly string[]
-  onPress: (button: Exclude<SceneButton, SceneMenu>) => void
+  onPress: (button: ScenePress) => void
   onPick: (splat: SplatRef) => void
+  onGraph: (typeIds: readonly string[]) => void
   onPlace: (objectKey: string) => void
   onOpen: (object: PickedObject) => void
 }) {
@@ -489,6 +560,13 @@ function SceneOverlay({
               onOpen={(object) => {
                 setMenu(null)
                 onOpen(object)
+              }}
+            />
+          ) : open === 'addgraph' ? (
+            <GraphPicker
+              onPick={(typeIds) => {
+                setMenu(null)
+                onGraph(typeIds)
               }}
             />
           ) : open === 'add' ? (

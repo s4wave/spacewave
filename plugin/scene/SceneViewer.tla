@@ -1,18 +1,21 @@
 ---- MODULE SceneViewer ----
 \* The Scene viewer as one person sees it. The Scene opens, its layers load
-\* (a splat, the placed objects, a graph; one layer stands for each, since
-\* each loads and fails on its own the same way), a person with the write
-\* role picks the splat an empty Scene shows, and places a SpatialFrame on
+\* (the splat and the placed objects; one layer stands for both, since each
+\* loads and fails on its own the same way), a person with the write role
+\* picks the splat an empty Scene shows, and places a SpatialFrame on
 \* the room: Place opens a picker of things not yet placed, or a form that
 \* makes a new tag to place. Clicking a marker, or its row in the placed
-\* things list, opens its object's viewer.
+\* things list, opens its object's viewer. A writer adds a graph layer of
+\* chosen World objects and the quads between them, and drags a node to pin
+\* it where it is dropped; the pin is one write, like a placement.
 \* Another writer may delete the Scene or take the person's write role away
 \* while the screen is open.
 EXTENDS Naturals
 
 People == {"me"}
 Buttons == {"orbit", "open", "retry", "add", "place", "pick", "newtag", "create",
-            "canceltag", "drop", "cancel", "retrysave", "discard"}
+            "canceltag", "drop", "cancel", "retrysave", "discard", "addgraph",
+            "retrygraph", "drag", "retrypin", "discardpin"}
 
 VARIABLES
   gl,     \* the browser can draw WebGL 2: ok or none
@@ -21,15 +24,18 @@ VARIABLES
   role,   \* the person's role in the Space: writer or reader
   mode,   \* the tool: orbit, or placing (picking a spot for a new frame)
   save,   \* the placement write: idle, pending, failed
-  picker  \* Place's picker: closed, list, or the new tag's form: editing,
+  picker, \* Place's picker: closed, list, or the new tag's form: editing,
           \* saving (the tag's write), failed
-vars == <<gl, scene, layer, role, mode, save, picker>>
+  graph,  \* the graph layer: none, loading, shown, failed
+  pin     \* a dragged node's pin write: idle, pending, failed
+vars == <<gl, scene, layer, role, mode, save, picker, graph, pin>>
 
 TypeOK ==
   /\ gl \in {"ok", "none"} /\ scene \in {"loading", "ready", "gone"}
   /\ layer \in {"none", "loading", "shown", "failed"} /\ role \in {"writer", "reader"}
   /\ mode \in {"orbit", "placing"} /\ save \in {"idle", "pending", "failed"}
   /\ picker \in {"closed", "list", "editing", "saving", "failed"}
+  /\ graph \in {"none", "loading", "shown", "failed"} /\ pin \in {"idle", "pending", "failed"}
 
 Drawing == gl = "ok" /\ scene = "ready"
 
@@ -46,12 +52,18 @@ Shown(p) ==
     \cup (IF mode = "placing" THEN {"drop", "cancel"} ELSE {})
     \cup (IF save = "failed" THEN {"discard"} \cup
            (IF role = "writer" THEN {"retrysave"} ELSE {}) ELSE {})
+    \cup (IF role = "writer" /\ graph = "none" THEN {"addgraph"} ELSE {})
+    \cup (IF graph = "failed" THEN {"retrygraph"} ELSE {})
+    \cup (IF role = "writer" /\ graph = "shown" /\ mode = "orbit" /\ pin = "idle" THEN {"drag"} ELSE {})
+    \cup (IF pin = "failed" THEN {"discardpin"} \cup
+           (IF role = "writer" THEN {"retrypin"} ELSE {}) ELSE {})
 
-\* The rule the World applies: only a writer's layer, tag or placement is
-\* stored. Orbit, opening an object, retrying a read, cancelling and
+\* The rule the World applies: only a writer's layer, tag, placement or pin
+\* is stored. Orbit, opening an object, retrying a read, cancelling and
 \* discarding change nothing stored.
 Allowed(p, b) ==
-  b \in {"add", "place", "pick", "newtag", "create", "drop", "retrysave"} => role = "writer"
+  b \in {"add", "place", "pick", "newtag", "create", "drop", "retrysave",
+         "addgraph", "drag", "retrypin"} => role = "writer"
 
 \* What the screen says when it has nothing to press.
 Hint(p) ==
@@ -66,74 +78,100 @@ Hint(p) ==
 Init ==
   /\ gl \in {"ok", "none"} /\ scene = "loading" /\ layer = "none"
   /\ role \in {"writer", "reader"} /\ mode = "orbit" /\ save = "idle"
-  /\ picker = "closed"
+  /\ picker = "closed" /\ graph = "none" /\ pin = "idle"
 
 Press(b) == b \in Shown("me")
 \* The Scene opens with or without a splat layer to load.
 SceneOpens == scene = "loading" /\ scene' = "ready" /\ layer' \in {"none", "loading"}
-  /\ UNCHANGED <<gl, role, mode, save, picker>>
+  /\ graph' \in {"none", "loading"} /\ UNCHANGED <<gl, role, mode, save, picker, pin>>
 \* Another writer deletes the Scene; the open tool closes with it.
 SceneDeleted == scene # "gone" /\ scene' = "gone" /\ mode' = "orbit"
-  /\ picker' = "closed" /\ UNCHANGED <<gl, layer, role, save>>
+  /\ picker' = "closed" /\ UNCHANGED <<gl, layer, role, save, graph, pin>>
 LayerLoads == scene = "ready" /\ layer = "loading" /\ layer' = "shown"
-  /\ UNCHANGED <<gl, scene, role, mode, save, picker>>
+  /\ UNCHANGED <<gl, scene, role, mode, save, picker, graph, pin>>
 LayerFails == scene = "ready" /\ layer = "loading" /\ layer' = "failed"
-  /\ UNCHANGED <<gl, scene, role, mode, save, picker>>
+  /\ UNCHANGED <<gl, scene, role, mode, save, picker, graph, pin>>
 \* Picking a splat writes the layer to the Scene and loads it at once; a
 \* failed write fails the layer the same way a failed read does, and Retry
 \* repeats whichever failed.
 Add == Press("add") /\ layer' = "loading"
-  /\ UNCHANGED <<gl, scene, role, mode, save, picker>>
+  /\ UNCHANGED <<gl, scene, role, mode, save, picker, graph, pin>>
 Retry == Press("retry") /\ layer' = "loading"
-  /\ UNCHANGED <<gl, scene, role, mode, save, picker>>
+  /\ UNCHANGED <<gl, scene, role, mode, save, picker, graph, pin>>
 \* Place opens the picker, or closes it with the form in it; a tag whose
 \* write was in flight is made but not placed, and the list offers it.
 Place == Press("place") /\ picker' = (IF picker = "closed" THEN "list" ELSE "closed")
-  /\ UNCHANGED <<gl, scene, layer, role, mode, save>>
+  /\ UNCHANGED <<gl, scene, layer, role, mode, save, graph, pin>>
 Pick == Press("pick") /\ picker' = "closed" /\ mode' = "placing"
-  /\ UNCHANGED <<gl, scene, layer, role, save>>
+  /\ UNCHANGED <<gl, scene, layer, role, save, graph, pin>>
 NewTag == Press("newtag") /\ picker' = "editing"
-  /\ UNCHANGED <<gl, scene, layer, role, mode, save>>
+  /\ UNCHANGED <<gl, scene, layer, role, mode, save, graph, pin>>
 \* Create writes the tag; once the World has it, the tool places it.
 Create == Press("create") /\ picker' = "saving"
-  /\ UNCHANGED <<gl, scene, layer, role, mode, save>>
+  /\ UNCHANGED <<gl, scene, layer, role, mode, save, graph, pin>>
 CancelTag == Press("canceltag") /\ picker' = "list"
-  /\ UNCHANGED <<gl, scene, layer, role, mode, save>>
+  /\ UNCHANGED <<gl, scene, layer, role, mode, save, graph, pin>>
 TagCreated == picker = "saving" /\ role = "writer" /\ picker' = "closed" /\ mode' = "placing"
-  /\ UNCHANGED <<gl, scene, layer, role, save>>
+  /\ UNCHANGED <<gl, scene, layer, role, save, graph, pin>>
 TagRefused == picker = "saving" /\ picker' = "failed"
-  /\ UNCHANGED <<gl, scene, layer, role, mode, save>>
+  /\ UNCHANGED <<gl, scene, layer, role, mode, save, graph, pin>>
 Cancel == Press("cancel") /\ mode' = "orbit"
-  /\ UNCHANGED <<gl, scene, layer, role, save, picker>>
+  /\ UNCHANGED <<gl, scene, layer, role, save, picker, graph, pin>>
 \* Dropping writes the frame; its marker shows at once and stays until the
 \* World watch shows the write or the write fails.
 Drop == Press("drop") /\ mode' = "orbit" /\ save' = "pending"
-  /\ UNCHANGED <<gl, scene, layer, role, picker>>
+  /\ UNCHANGED <<gl, scene, layer, role, picker, graph, pin>>
 Saved == save = "pending" /\ role = "writer" /\ save' = "idle"
-  /\ UNCHANGED <<gl, scene, layer, role, mode, picker>>
+  /\ UNCHANGED <<gl, scene, layer, role, mode, picker, graph, pin>>
 \* The write fails: the network, a deleted Scene, or a role taken away.
 Rejected == save = "pending" /\ save' = "failed"
-  /\ UNCHANGED <<gl, scene, layer, role, mode, picker>>
+  /\ UNCHANGED <<gl, scene, layer, role, mode, picker, graph, pin>>
 RetrySave == Press("retrysave") /\ save' = "pending"
-  /\ UNCHANGED <<gl, scene, layer, role, mode, picker>>
+  /\ UNCHANGED <<gl, scene, layer, role, mode, picker, graph, pin>>
 Discard == Press("discard") /\ save' = "idle"
-  /\ UNCHANGED <<gl, scene, layer, role, mode, picker>>
+  /\ UNCHANGED <<gl, scene, layer, role, mode, picker, graph, pin>>
 \* Another writer changes the person's role. Losing the write role closes the
 \* placing tool and the picker, since their writes could no longer succeed;
 \* a tag whose write was in flight is not placed.
 Demoted == role = "writer" /\ role' = "reader" /\ mode' = "orbit" /\ picker' = "closed"
-  /\ UNCHANGED <<gl, scene, layer, save>>
+  /\ UNCHANGED <<gl, scene, layer, save, graph, pin>>
 Promoted == role = "reader" /\ role' = "writer"
-  /\ UNCHANGED <<gl, scene, layer, mode, save, picker>>
+  /\ UNCHANGED <<gl, scene, layer, mode, save, picker, graph, pin>>
+
+\* Add graph writes a graph layer of the chosen sources and loads it; a
+\* failed write fails it as a failed read does.
+AddGraph == Press("addgraph") /\ graph' = "loading"
+  /\ UNCHANGED <<gl, scene, layer, role, mode, save, picker, pin>>
+RetryGraph == Press("retrygraph") /\ graph' = "loading"
+  /\ UNCHANGED <<gl, scene, layer, role, mode, save, picker, pin>>
+GraphLoads == scene = "ready" /\ graph = "loading" /\ graph' = "shown"
+  /\ UNCHANGED <<gl, scene, layer, role, mode, save, picker, pin>>
+GraphFails == scene = "ready" /\ graph = "loading" /\ graph' = "failed"
+  /\ UNCHANGED <<gl, scene, layer, role, mode, save, picker, pin>>
+\* Dropping a dragged node writes its pin; the node stays where it was
+\* dropped until the World watch shows the pin or the write fails.
+Drag == Press("drag") /\ pin' = "pending"
+  /\ UNCHANGED <<gl, scene, layer, role, mode, save, picker, graph>>
+PinSaved == pin = "pending" /\ role = "writer" /\ pin' = "idle"
+  /\ UNCHANGED <<gl, scene, layer, role, mode, save, picker, graph>>
+PinRefused == pin = "pending" /\ pin' = "failed"
+  /\ UNCHANGED <<gl, scene, layer, role, mode, save, picker, graph>>
+RetryPin == Press("retrypin") /\ pin' = "pending"
+  /\ UNCHANGED <<gl, scene, layer, role, mode, save, picker, graph>>
+\* Discard returns the node to the layout.
+DiscardPin == Press("discardpin") /\ pin' = "idle"
+  /\ UNCHANGED <<gl, scene, layer, role, mode, save, picker, graph>>
 
 Next ==
   \/ SceneOpens \/ SceneDeleted \/ LayerLoads \/ LayerFails \/ Retry \/ Add
   \/ Place \/ Pick \/ NewTag \/ Create \/ CancelTag \/ TagCreated \/ TagRefused
   \/ Cancel \/ Drop \/ Saved \/ Rejected \/ RetrySave \/ Discard
   \/ Demoted \/ Promoted
+  \/ AddGraph \/ RetryGraph \/ GraphLoads \/ GraphFails
+  \/ Drag \/ PinSaved \/ PinRefused \/ RetryPin \/ DiscardPin
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(SceneOpens) /\ WF_vars(Saved \/ Rejected)
-  /\ WF_vars(TagCreated \/ TagRefused)
+  /\ WF_vars(TagCreated \/ TagRefused) /\ WF_vars(PinSaved \/ PinRefused)
 
 S == INSTANCE Surface WITH Actions <- Buttons, Next <- Hint
 EveryShownActionWorks == S!EveryShownActionWorks
@@ -143,9 +181,14 @@ NobodyIsStuck == S!NobodyIsStuck
 NoGLShowsNothing == gl = "none" => Shown("me") = {}
 \* A failed layer always offers Retry while the Scene draws.
 FailedLayerHasRetry == Drawing /\ layer = "failed" => "retry" \in Shown("me")
+\* A failed graph always offers Retry, and a failed pin always offers Discard.
+FailedGraphHasRetry == Drawing /\ graph = "failed" => "retrygraph" \in Shown("me")
+FailedPinHasDiscard == Drawing /\ pin = "failed" => "discardpin" \in Shown("me")
 
 \* A placement in flight always ends saved or failed.
 SaveSettles == save = "pending" ~> save # "pending"
 \* A tag's write in flight always ends placing it, refused, or closed.
 TagSettles == picker = "saving" ~> picker # "saving"
+\* A pin in flight always ends saved or failed.
+PinSettles == pin = "pending" ~> pin # "pending"
 ====

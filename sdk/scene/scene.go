@@ -47,14 +47,43 @@ func (s *Scene) Validate() error {
 
 // PutLayer adds layer, or replaces the layer with the same id in place, so
 // the order of the other layers is kept.
+// A graph layer put over a graph layer keeps the stored pins, since only
+// PinGraphNodeOp writes them.
 func (s *Scene) PutLayer(layer *SceneLayer) {
 	for i, existing := range s.GetLayers() {
 		if existing.GetId() == layer.GetId() {
+			if graph := layer.GetGraph(); graph != nil && existing.GetGraph() != nil {
+				graph.Pins = existing.GetGraph().GetPins()
+			}
 			s.Layers[i] = layer
 			return
 		}
 	}
 	s.Layers = append(s.Layers, layer)
+}
+
+// PinGraphNode pins node in the graph layer with id at position, or unpins
+// it when position is nil.
+func (s *Scene) PinGraphNode(layerID, node string, position *Vec3) error {
+	for _, layer := range s.GetLayers() {
+		if layer.GetId() != layerID {
+			continue
+		}
+		graph := layer.GetGraph()
+		if graph == nil {
+			return errors.Errorf("scene layer %q is not a graph", layerID)
+		}
+		if position == nil {
+			delete(graph.Pins, node)
+			return nil
+		}
+		if graph.Pins == nil {
+			graph.Pins = make(map[string]*Vec3)
+		}
+		graph.Pins[node] = position
+		return nil
+	}
+	return errors.Errorf("scene layer %q not found", layerID)
 }
 
 // WorldTitle returns the name, which object browsers show for the object.
@@ -70,6 +99,8 @@ func (l *SceneLayer) Validate() error {
 	switch body := l.GetBody().(type) {
 	case *SceneLayer_Splat:
 		return body.Splat.Validate()
+	case *SceneLayer_Graph:
+		return body.Graph.Validate()
 	default:
 		return errors.Errorf("scene layer %q: no body", l.GetId())
 	}
@@ -82,6 +113,41 @@ func (l *SplatLayer) Validate() error {
 	}
 	if len(l.GetPath()) == 0 {
 		return errors.New("splat layer path is empty")
+	}
+	return nil
+}
+
+// Validate requires at least one source, each naming a type, and a finite
+// position for each pin.
+func (l *GraphLayer) Validate() error {
+	if len(l.GetSources()) == 0 {
+		return errors.New("graph layer has no sources")
+	}
+	for _, src := range l.GetSources() {
+		if len(src.GetTypeId()) == 0 {
+			return errors.New("graph source names no type")
+		}
+	}
+	for key, pos := range l.GetPins() {
+		if len(key) == 0 {
+			return errors.Wrap(world.ErrEmptyObjectKey, "graph pin")
+		}
+		if err := pos.Validate(); err != nil {
+			return errors.Wrapf(err, "graph pin %q", key)
+		}
+	}
+	return nil
+}
+
+// Validate requires a vector of finite numbers.
+func (v *Vec3) Validate() error {
+	if v == nil {
+		return errors.New("vector is empty")
+	}
+	for _, c := range []float64{v.GetX(), v.GetY(), v.GetZ()} {
+		if math.IsNaN(c) || math.IsInf(c, 0) {
+			return errors.New("vector has a number that is not finite")
+		}
 	}
 	return nil
 }

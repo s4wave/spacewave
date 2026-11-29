@@ -25,6 +25,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js'
 
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 
+import { useGraph, type GraphLayer, type GraphProps } from './graph-view.js'
 import type { LayerEvent, Placement, SplatRef } from './scene-viewer-state.js'
 import {
   readSplatFile,
@@ -39,21 +40,30 @@ export interface CameraPose {
   target: [number, number, number]
 }
 
-// SplatCanvasProps are the splat to draw and where to report its lifecycle.
-export interface SplatCanvasProps {
-  // world is the Space's World, which holds the splat file.
-  world: IWorldState
+// SplatProps are the splat to draw and where to report its lifecycle.
+export interface SplatProps {
   // splat names the file.
   splat: SplatRef
   // attempt numbers the read; a new attempt reads the file again.
   attempt: number
+  // onEvent reports progress, the splat drawn, or a failed read. It must be
+  // stable, such as a reducer dispatch, or each render reads the file again.
+  onEvent: (event: LayerEvent) => void
+}
+
+// SceneCanvasProps are the layers to draw, the placed things, and where to
+// report the camera and the presses.
+export interface SceneCanvasProps {
+  // world is the Space's World, which holds the splat file.
+  world: IWorldState
+  // splat is the splat layer being read or drawn, or null.
+  splat: SplatProps | null
+  // graph is the graph layer being read or drawn, or null.
+  graph: GraphProps | null
   // pose is the saved camera, or null to frame the splat once it loads.
   pose: CameraPose | null
   // onPose saves the camera after each orbit.
   onPose: (pose: CameraPose) => void
-  // onEvent reports progress, the splat drawn, or a failed read. It must be
-  // stable, such as a reducer dispatch, or each render reads the file again.
-  onEvent: (event: LayerEvent) => void
   // markers are the placed frames, each at its matrix in the root frame.
   markers: readonly FrameMarker[]
   // pending is the placement being written, shown until the watch has it.
@@ -61,8 +71,8 @@ export interface SplatCanvasProps {
   // gizmo is the handle the person moves while placing, or null. The
   // viewer reads its position on Drop.
   gizmo: Object3D | null
-  // onOpen opens the object of a clicked marker. Clicks pick nothing while
-  // the gizmo is shown.
+  // onOpen opens the object of a clicked marker or graph node. Clicks pick
+  // nothing while the gizmo is shown.
   onOpen: (object: PickedObject) => void
 }
 
@@ -89,10 +99,10 @@ export interface FrameMarker extends PickedObject {
   shape: MarkerShape
 }
 
-// SplatCanvas draws one splat on demand: it renders a frame only when the
-// camera moves, a tile loads or the splat sort finishes, so an idle Scene
-// draws nothing.
-export function SplatCanvas(props: SplatCanvasProps) {
+// SceneCanvas draws a Scene's layers and placed things on demand: it renders
+// a frame only when the camera moves, a tile loads, the splat sort finishes
+// or the graph layout ticks, so an idle Scene draws nothing.
+export function SceneCanvas(props: SceneCanvasProps) {
   return (
     <Canvas
       frameloop="demand"
@@ -101,7 +111,7 @@ export function SplatCanvas(props: SplatCanvasProps) {
       camera={{ fov: 50, near: 0.05, far: 2000, position: [0, 2, 8] }}
       aria-label="Scene"
     >
-      <SplatScene {...props} />
+      <SceneContent {...props} />
     </Canvas>
   )
 }
@@ -114,33 +124,80 @@ function turnToGLB(tiles: Tiles | null) {
 // NO_ARGS is the splat plugin's constructor arguments: its defaults.
 const NO_ARGS: [] = []
 
-function SplatScene({
+// SceneContent is the canvas's scene: the orbit, the markers, the gizmo
+// while placing, and the splat and graph layers that are set.
+function SceneContent({
   world,
   splat,
-  attempt,
+  graph,
   pose,
   onPose,
-  onEvent,
   markers,
   pending,
   gizmo,
   onOpen,
-}: SplatCanvasProps) {
+}: SceneCanvasProps) {
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
   const camera = useThree((s) => s.camera)
   const invalidate = useThree((s) => s.invalidate)
   const controls = useOrbit(camera, gl.domElement, invalidate, pose, onPose)
-  useMarkers(
+  const markerLayer = useMarkers(scene, invalidate, markers, pending)
+  const graphLayer = useGraph(
     scene,
     camera,
     gl.domElement,
     invalidate,
-    markers,
-    pending,
-    gizmo === null,
+    controls,
+    graph,
+    CLICK_SLOP,
     onOpen,
   )
+  useClickPick(
+    camera,
+    gl.domElement,
+    gizmo === null,
+    markerLayer,
+    graphLayer,
+    onOpen,
+  )
+
+  // The saved pose wins over framing, including one saved before this load.
+  const framed = useRef(pose !== null)
+  return (
+    <>
+      {gizmo ? (
+        <Gizmo handle={gizmo} orbit={controls} invalidate={invalidate} />
+      ) : null}
+      {splat ? (
+        <SplatTiles
+          world={world}
+          {...splat}
+          framed={framed}
+          controls={controls}
+        />
+      ) : null}
+    </>
+  )
+}
+
+// SplatTiles reads and draws the splat layer's file as a one-tile tileset.
+function SplatTiles({
+  world,
+  splat,
+  attempt,
+  onEvent,
+  framed,
+  controls,
+}: SplatProps & {
+  world: IWorldState
+  framed: { current: boolean }
+  controls: OrbitControls
+}) {
+  const gl = useThree((s) => s.gl)
+  const scene = useThree((s) => s.scene)
+  const camera = useThree((s) => s.camera)
+  const invalidate = useThree((s) => s.invalidate)
 
   // The splat renderer sorts off the frame and asks for a frame when done.
   const splats = useMemo(
@@ -169,34 +226,26 @@ function SplatScene({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [world, splat, attempt, onEvent],
   )
-
-  // The saved pose wins over framing, including one saved before this load.
-  const framed = useRef(pose !== null)
   return (
-    <>
-      {gizmo ? (
-        <Gizmo handle={gizmo} orbit={controls} invalidate={invalidate} />
-      ) : null}
-      <TilesRenderer
-        key={`${splat.objectKey}/${splat.path}/${attempt}`}
-        url={TILESET_URL}
-        ref={turnToGLB}
-        onLoadModel={(event: { scene: Object3D }) => {
-          if (!framed.current) {
-            framed.current = true
-            frameSplat(event.scene, camera, controls)
-          }
-          onEvent({ type: 'shown' })
-          invalidate()
-        }}
-        onLoadError={(event: { error: unknown }) =>
-          onEvent({ type: 'readFailed', message: errorMessage(event.error) })
+    <TilesRenderer
+      key={`${splat.objectKey}/${splat.path}/${attempt}`}
+      url={TILESET_URL}
+      ref={turnToGLB}
+      onLoadModel={(event: { scene: Object3D }) => {
+        if (!framed.current) {
+          framed.current = true
+          frameSplat(event.scene, camera, controls)
         }
-      >
-        <TilesPlugin plugin={UnixFSSplatPlugin} args={source} />
-        <TilesPlugin plugin={GaussianSplatPlugin} args={NO_ARGS} />
-      </TilesRenderer>
-    </>
+        onEvent({ type: 'shown' })
+        invalidate()
+      }}
+      onLoadError={(event: { error: unknown }) =>
+        onEvent({ type: 'readFailed', message: errorMessage(event.error) })
+      }
+    >
+      <TilesPlugin plugin={UnixFSSplatPlugin} args={source} />
+      <TilesPlugin plugin={GaussianSplatPlugin} args={NO_ARGS} />
+    </TilesRenderer>
   )
 }
 
@@ -297,13 +346,18 @@ class MarkerLayer {
     if (placement) this.ghost.position.fromArray(placement.position)
   }
 
-  // pick returns the object of the nearest marker ray hits, or null.
-  pick(ray: Raycaster): PickedObject | null {
+  // pick returns the object of the nearest marker ray hits and how far
+  // along the ray, or null.
+  pick(ray: Raycaster): (PickedObject & { distance: number }) | null {
     const meshes = [...this.drawn.values()].map((drawn) => drawn.mesh)
     const hit = ray.intersectObjects(meshes, false)[0]
     const drawn = hit ? this.drawn.get(hit.object.name) : undefined
-    return drawn
-      ? { objectKey: drawn.objectKey, objectType: drawn.objectType }
+    return drawn && hit
+      ? {
+          objectKey: drawn.objectKey,
+          objectType: drawn.objectType,
+          distance: hit.distance,
+        }
       : null
   }
 
@@ -328,18 +382,13 @@ class MarkerLayer {
 const CLICK_SLOP = 4
 
 // useMarkers keeps a MarkerLayer in the scene, matching markers and pending,
-// and draws a frame for each change. While pickable, a click on a marker
-// opens its object.
+// and draws a frame for each change.
 function useMarkers(
   scene: Object3D,
-  camera: Camera,
-  dom: HTMLElement,
   invalidate: () => void,
   markers: readonly FrameMarker[],
   pending: Placement | null,
-  pickable: boolean,
-  onOpen: (object: PickedObject) => void,
-) {
+): MarkerLayer {
   const layer = useMemo(() => new MarkerLayer(), [])
   useEffect(() => {
     scene.add(layer.group)
@@ -353,9 +402,20 @@ function useMarkers(
     layer.showPending(pending)
     invalidate()
   }, [layer, markers, pending, invalidate])
+  return layer
+}
 
-  // A press and release within CLICK_SLOP is a click; cast it into the
-  // markers through the camera.
+// useClickPick opens what a click lands on while pickable: the nearer of the
+// marker the ray through the click hits and the graph node drawn under it. A
+// press and release within CLICK_SLOP is a click.
+function useClickPick(
+  camera: Camera,
+  dom: HTMLElement,
+  pickable: boolean,
+  markers: MarkerLayer,
+  graph: GraphLayer | null,
+  onOpen: (object: PickedObject) => void,
+) {
   const open = useEffectEvent(onOpen)
   useEffect(() => {
     if (!pickable) return
@@ -367,8 +427,9 @@ function useMarkers(
     }
     const release = (event: PointerEvent) => {
       const at = new Vector2(event.clientX, event.clientY)
-      if (!down || down.distanceTo(at) > CLICK_SLOP) return
+      const from = down
       down = null
+      if (!from || from.distanceTo(at) > CLICK_SLOP) return
       const rect = dom.getBoundingClientRect()
       ray.setFromCamera(
         new Vector2(
@@ -377,8 +438,13 @@ function useMarkers(
         ),
         camera,
       )
-      const picked = layer.pick(ray)
-      if (picked) open(picked)
+      const marker = markers.pick(ray)
+      const node = graph?.pick(camera, dom, at) ?? null
+      const picked =
+        marker && (!node || marker.distance <= node.distance) ? marker : node
+      if (picked) {
+        open({ objectKey: picked.objectKey, objectType: picked.objectType })
+      }
     }
     dom.addEventListener('pointerdown', press)
     dom.addEventListener('pointerup', release)
@@ -386,7 +452,7 @@ function useMarkers(
       dom.removeEventListener('pointerdown', press)
       dom.removeEventListener('pointerup', release)
     }
-  }, [pickable, camera, dom, layer])
+  }, [pickable, camera, dom, markers, graph])
 }
 
 // Gizmo attaches a move gizmo to handle, starting at the point the camera

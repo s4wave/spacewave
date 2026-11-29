@@ -23,13 +23,23 @@
   },
   {
     "name": "a failed layer offers nothing",
-    "replace": [["(IF layer = \"failed\" THEN {\"retry\"} ELSE {})", "{}"]],
+    "replace": [
+      [
+        "(IF layer = \"failed\" THEN {\"retry\"} ELSE {})",
+        "{}"
+      ]
+    ],
     "expect": "FailedLayerHasRetry",
     "config": "SceneViewer.cfg"
   },
   {
     "name": "a browser without WebGL draws controls",
-    "replace": [["IF ~Drawing THEN {}", "IF scene # \"ready\" THEN {}"]],
+    "replace": [
+      [
+        "IF ~Drawing THEN {}",
+        "IF scene # \"ready\" THEN {}"
+      ]
+    ],
     "expect": "NoGLShowsNothing",
     "config": "SceneViewer.cfg"
   },
@@ -47,7 +57,10 @@
   {
     "name": "an empty Scene says nothing to a reader",
     "replace": [
-      ["  ELSE IF layer = \"none\" THEN \"This Scene has no splat yet\"\n", ""]
+      [
+        "  ELSE IF layer = \"none\" THEN \"This Scene has no splat yet\"\n",
+        ""
+      ]
     ],
     "expect": "NobodyIsStuck",
     "config": "SceneViewer.cfg"
@@ -56,8 +69,8 @@
     "name": "losing the write role leaves the picker open",
     "replace": [
       [
-        "role' = \"reader\" /\\ mode' = \"orbit\" /\\ picker' = \"closed\"\n  /\\ UNCHANGED <<gl, scene, layer, save>>",
-        "role' = \"reader\" /\\ mode' = \"orbit\"\n  /\\ UNCHANGED <<gl, scene, layer, save, picker>>"
+        "role' = \"reader\" /\\ mode' = \"orbit\" /\\ picker' = \"closed\"\n  /\\ UNCHANGED <<gl, scene, layer, save, graph, pin>>",
+        "role' = \"reader\" /\\ mode' = \"orbit\"\n  /\\ UNCHANGED <<gl, scene, layer, save, picker, graph, pin>>"
       ]
     ],
     "expect": "EveryShownActionWorks",
@@ -67,8 +80,8 @@
     "name": "a tag written after losing the write role opens placing",
     "replace": [
       [
-        "/\\ picker' = \"closed\"\n  /\\ UNCHANGED <<gl, scene, layer, save>>",
-        "/\\ picker' = (IF picker = \"saving\" THEN \"saving\" ELSE \"closed\")\n  /\\ UNCHANGED <<gl, scene, layer, save>>"
+        "/\\ picker' = \"closed\"\n  /\\ UNCHANGED <<gl, scene, layer, save, graph, pin>>",
+        "/\\ picker' = (IF picker = \"saving\" THEN \"saving\" ELSE \"closed\")\n  /\\ UNCHANGED <<gl, scene, layer, save, graph, pin>>"
       ],
       [
         "TagCreated == picker = \"saving\" /\\ role = \"writer\" /\\",
@@ -76,6 +89,61 @@
       ]
     ],
     "expect": "EveryShownActionWorks",
+    "config": "SceneViewer.cfg"
+  },
+  {
+    "name": "a reader sees Drag",
+    "replace": [
+      [
+        "IF role = \"writer\" /\\ graph = \"shown\" /\\ mode = \"orbit\" /\\ pin = \"idle\" THEN {\"drag\"}",
+        "IF graph = \"shown\" /\\ mode = \"orbit\" /\\ pin = \"idle\" THEN {\"drag\"}"
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
+    "config": "SceneViewer.cfg"
+  },
+  {
+    "name": "a reader sees Add graph",
+    "replace": [
+      [
+        "IF role = \"writer\" /\\ graph = \"none\" THEN {\"addgraph\"}",
+        "IF graph = \"none\" THEN {\"addgraph\"}"
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
+    "config": "SceneViewer.cfg"
+  },
+  {
+    "name": "a failed pin offers only Retry",
+    "replace": [
+      [
+        "IF pin = \"failed\" THEN {\"discardpin\"} \\cup",
+        "IF pin = \"failed\" THEN"
+      ]
+    ],
+    "expect": "FailedPinHasDiscard",
+    "config": "SceneViewer.cfg"
+  },
+  {
+    "name": "a failed graph offers nothing",
+    "replace": [
+      [
+        "(IF graph = \"failed\" THEN {\"retrygraph\"} ELSE {})",
+        "{}"
+      ]
+    ],
+    "expect": "FailedGraphHasRetry",
+    "config": "SceneViewer.cfg"
+  },
+  {
+    "name": "a pin in flight can wait forever",
+    "replace": [
+      [
+        " /\\ WF_vars(PinSaved \\/ PinRefused)",
+        ""
+      ]
+    ],
+    "expect": "PinSettles",
     "config": "SceneViewer.cfg"
   }
 ]
