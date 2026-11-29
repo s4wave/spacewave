@@ -1045,7 +1045,8 @@ func (s *Store[T]) walSize() int64 {
 //
 // A reader whose snapshot predates a pass limits how far it copies and keeps
 // the next writer from resetting the log. Holding writers back cannot shrink
-// that log, so fillWALGap does not: once a pass finds the log pinned, the
+// that log, so fillWALGap does not: once a pass stalls, the next holds no
+// writer and runs at the next commit, and once two passes in a row stall the
 // passes hold no writer and run once a CheckpointInterval until a pass copies
 // again. The log then grows without bound until the reader moves on. The
 // restart this replaced capped the log by stopping the writers until the
@@ -1170,10 +1171,10 @@ type checkpoint struct {
 	// header once before it copies and reports that header's count, so
 	// frames a writer appends during the pass are never in logged.
 	logged, copied int
-	// pinned reports that a reader kept the pass from copying any frame past
-	// where the last pass left the log.
-	pinned bool
-	// mark is the frame count the last pass left copied, which pinned
+	// stalled reports that a snapshot kept the pass from copying any frame
+	// past where the last pass left the log.
+	stalled bool
+	// mark is the frame count the last pass left copied, which stalled
 	// compares copied against.
 	mark int
 }
@@ -1191,14 +1192,18 @@ func (c checkpoint) caught() bool {
 // stops a passive pass short of that count only at a reader's snapshot, never
 // failing it for one. A reader that began after the last pass lets this one
 // copy up to its snapshot. Only a reader older than the last pass stops this
-// one where it began. So the pass is pinned when it ends short with no error
-// and copied no further than the last, which backfill keeps. A short reader
-// whose snapshot sits exactly at the last pass's mark also counts as a pin,
-// for that one pass: the passes then wait one CheckpointInterval holding no
-// writer, and the next copies past it. Such a snapshot began with the copy at
-// the log's end, which writers outrunning the passes never leave. After a
-// writer resets the log, the first pass compares against the mark of the old
-// log, which can misjudge the pin the same way.
+// one where it began. So the pass stalls when it ends short with no error and
+// copied no further than the last, which backfill keeps.
+//
+// One stall does not prove a reader pins the log. A transaction that begins
+// while a pass holds the read-mark locks may take a slot that still records
+// the last pass's mark, below its own snapshot, so a writer's BEGIN IMMEDIATE
+// alone stalls the pass beside it. A short reader whose snapshot sits exactly
+// at the last mark stalls one pass the same way. Either ends with its
+// transaction, before the next commit. pass therefore judges the log pinned
+// only after two stalls in a row. After a writer resets the log, the first
+// pass compares against the mark of the old log, which can judge a stall the
+// same way.
 func (s *Store[T]) passOnce(ctx context.Context, q rowQuerier) checkpoint {
 	// Run the pass. A busy or failed pass judges no pin.
 	var c checkpoint
@@ -1215,10 +1220,10 @@ func (s *Store[T]) passOnce(ctx context.Context, q rowQuerier) checkpoint {
 		return c
 	}
 
-	// Judge the pin against the last pass's mark, then keep this one's, and
-	// the time this pass took per frame it copied.
+	// Judge the stall against the last pass's mark, then keep this one's,
+	// and the time this pass took per frame it copied.
 	c.mark = s.backfill
-	c.pinned = c.copied < c.logged && c.copied == c.mark
+	c.stalled = c.copied < c.logged && c.copied == c.mark
 	s.backfill = c.copied
 	if n := c.copied - c.mark; n > 0 {
 		s.copyFrame = took / time.Duration(n)
@@ -1262,8 +1267,15 @@ const (
 	// holdAtOnce holds them from the start: the pass before fell behind
 	// and left the log at walHoldMultiple times its bound.
 	holdAtOnce
-	// holdNever never holds them: the pass before was pinned by a reader,
-	// and holding writers back cannot shrink a log a reader keeps.
+	// holdStalled holds none of them: the pass before stalled after one that
+	// did not, which a reader pinning the log or a writer's own snapshot
+	// causes. Holding writers back cannot shrink a log a reader keeps, and a
+	// writer's snapshot ends with its commit, so the pass runs at the next
+	// commit, as in holdOnFall, and a second stall shows the pin.
+	holdStalled
+	// holdNever never holds them: two passes in a row stalled, so a reader
+	// pins the log, and holding writers back cannot shrink a log a reader
+	// keeps.
 	holdNever
 )
 
@@ -1277,7 +1289,7 @@ const (
 // each releases it and queues for it again at foreground priority, behind
 // every writer then waiting, so each waiting writer commits once per slice and
 // waits behind at most one. The size check runs every walTurnHold, since the
-// log's size has no watch. A pass in holdNever holds nothing.
+// log's size has no watch. A pass in holdStalled or holdNever holds nothing.
 //
 // Once ctx is cancelled, pass starts no step and never queues for the turn
 // again, so Close waits only for the step running when it cancelled. A
@@ -1319,14 +1331,16 @@ func (s *Store[T]) pass(ctx context.Context, q rowQuerier, mode holdMode) (check
 			s.flow.caught()
 		}
 		switch {
-		case c.pinned:
+		case c.stalled && (mode == holdStalled || mode == holdNever):
 			return c, holdNever
+		case c.stalled:
+			return c, holdStalled
 		case (held || mode == holdAtOnce) && s.walSize() >= walHoldMultiple*s.walBound:
 			return c, holdAtOnce
 		}
 		return c, holdOnFall
 	}
-	if mode == holdNever {
+	if mode == holdStalled || mode == holdNever {
 		return next(<-done)
 	}
 
