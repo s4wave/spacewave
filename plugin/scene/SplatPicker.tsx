@@ -5,9 +5,11 @@ import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { useUnixFSRootHandle } from '@s4wave/web/hooks/useUnixFSHandle.js'
 
 import type { SplatRef } from './scene-viewer-state.js'
+import { splatChoices } from './splat-source.js'
 
-// SPLAT_EXTENSIONS are the file types the splat plugin reads.
-const SPLAT_EXTENSIONS = ['.glb']
+// SPLAT_EXTENSIONS are the file names the splat plugin reads: a splat GLB,
+// or the tileset a capture's tile Step writes.
+const SPLAT_EXTENSIONS = ['.glb', 'tileset.json']
 
 // SplatPickerProps are the World to list and where to report the pick.
 export interface SplatPickerProps {
@@ -71,7 +73,7 @@ function SplatFiles({
       for await (const resp of handle.watchFiles(SPLAT_EXTENSIONS, 0, signal)) {
         for (const path of resp.removed ?? []) paths.delete(path)
         for (const path of resp.added ?? []) paths.add(path)
-        yield [...paths].sort()
+        yield splatChoices(paths)
       }
     },
     [],

@@ -16,9 +16,9 @@ const (
 	NodePoses = "poses"
 	// NodeTrain trains the splat on a graphics card.
 	NodeTrain = "train"
-	// NodeConvert converts the splat to GLB.
-	NodeConvert = "convert"
-	// NodeSplat is the object sink the converted splat is stored in.
+	// NodeTile turns the splat into a tileset.
+	NodeTile = "tile"
+	// NodeSplat is the object sink the tiled splat is stored in.
 	NodeSplat = "splat"
 )
 
@@ -26,9 +26,9 @@ const (
 const sinkPort = "state"
 
 // Capture describes a capture Flowgraph, which turns a room video into a
-// splat in four Steps: frames, poses, train and convert. Each Step's output
+// splat in four Steps: frames, poses, train and tile. Each Step's output
 // becomes the next Step's input, and a run keeps every output, so a failed
-// Step runs again from the outputs before it. The convert Step's output is
+// Step runs again from the outputs before it. The tile Step's output is
 // committed to the splat object when the run routes it, once.
 type Capture struct {
 	// Images names each Step's image.
@@ -37,8 +37,8 @@ type Capture struct {
 	// the video as VideoFile.
 	VideoKey string
 	// SplatKey is the World object the run stores the splat in, a UnixFS
-	// directory with the splat as SceneFile. The run creates it, and refuses
-	// to write an existing object of another type.
+	// directory with the splat's tileset as SceneFile. The run creates it,
+	// and refuses to write an existing object of another type.
 	SplatKey string
 	// DeviceKey is the Device every Step is placed on. Its Forge Worker must
 	// offer a graphics card for the train Step.
@@ -76,12 +76,12 @@ func (c *Capture) Graph() (*s4wave_flowgraph.UpdateFlowgraphRequest, error) {
 	if err != nil {
 		return nil, err
 	}
-	convert, err := c.step(ConvertConfig(c.Images.Convert), OutputScene, InputSplat)
+	tile, err := c.step(TileConfig(c.Images.Tile), OutputScene, InputSplat)
 	if err != nil {
 		return nil, err
 	}
 
-	// Store the converted splat as a UnixFS directory object.
+	// Store the tiled splat as a UnixFS directory object.
 	splat := &s4wave_flowgraph.FlowgraphNode{
 		TypeId:     s4wave_flowgraph.ObjectSinkNodeTypeID,
 		ObjectKey:  c.SplatKey,
@@ -92,7 +92,7 @@ func (c *Capture) Graph() (*s4wave_flowgraph.UpdateFlowgraphRequest, error) {
 	// Place every Step on the Device, so the frames and poses stay on its
 	// disk on their way to the card.
 	placements := make(map[string]*s4wave_flowgraph.FlowgraphPlacements, 4)
-	for _, id := range []string{NodeFrames, NodePoses, NodeTrain, NodeConvert} {
+	for _, id := range []string{NodeFrames, NodePoses, NodeTrain, NodeTile} {
 		placements[id] = &s4wave_flowgraph.FlowgraphPlacements{Copies: []*s4wave_flowgraph.FlowgraphPlacement{{
 			Kind:      s4wave_flowgraph.FlowgraphPlacementKind_FLOWGRAPH_PLACEMENT_KIND_DEVICE,
 			ObjectKey: c.DeviceKey,
@@ -100,13 +100,13 @@ func (c *Capture) Graph() (*s4wave_flowgraph.UpdateFlowgraphRequest, error) {
 	}
 	return &s4wave_flowgraph.UpdateFlowgraphRequest{
 		SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{
-			NodeFrames: frames, NodePoses: poses, NodeTrain: train, NodeConvert: convert, NodeSplat: splat,
+			NodeFrames: frames, NodePoses: poses, NodeTrain: train, NodeTile: tile, NodeSplat: splat,
 		},
 		SetConnections: map[string]*s4wave_flowgraph.FlowgraphConnection{
-			NodeFrames:  connect(NodeFrames, OutputFrames, NodePoses, InputFrames),
-			NodePoses:   connect(NodePoses, InputPoses, NodeTrain, InputPoses),
-			NodeTrain:   connect(NodeTrain, OutputSplat, NodeConvert, InputSplat),
-			NodeConvert: connect(NodeConvert, OutputScene, NodeSplat, sinkPort),
+			NodeFrames: connect(NodeFrames, OutputFrames, NodePoses, InputFrames),
+			NodePoses:  connect(NodePoses, InputPoses, NodeTrain, InputPoses),
+			NodeTrain:  connect(NodeTrain, OutputSplat, NodeTile, InputSplat),
+			NodeTile:   connect(NodeTile, OutputScene, NodeSplat, sinkPort),
 		},
 		SetPlacements: placements,
 	}, nil

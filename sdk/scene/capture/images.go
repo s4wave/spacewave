@@ -9,14 +9,14 @@ type Images struct {
 	Poses string
 	// Train is built from train.Dockerfile.
 	Train string
-	// Convert is built from convert.Dockerfile.
-	Convert string
+	// Tile is built from tile.Dockerfile.
+	Tile string
 }
 
 // DefaultImages are the tags this package's Dockerfiles give their images.
 var DefaultImages = Images{
-	Frames:  "spacewave-scene-frames",
-	Poses:   "spacewave-scene-poses",
-	Train:   "spacewave-scene-train",
-	Convert: "spacewave-scene-convert",
+	Frames: "spacewave-scene-frames",
+	Poses:  "spacewave-scene-poses",
+	Train:  "spacewave-scene-train",
+	Tile:   "spacewave-scene-tile",
 }

@@ -13,6 +13,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/aperturerobotics/fastjson"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
@@ -33,11 +34,11 @@ const (
 // TestSplatCaptureFromVideo runs the whole capture Flowgraph on a Device
 // whose Worker offers this host's one graphics card: Make a splat stores the
 // video SPACEWAVE_SPLAT_VIDEO names from a Drive, and frames, poses, train and
-// convert turn it into a splat object. It
-// kills the train Step's container while it trains, as a crashed trainer
-// would, and requires the run to pause at train with no splat stored. The
-// resumed run must run train alone, from the poses it kept, and store a GLB
-// whose splat uses KHR_gaussian_splatting.
+// tile turn it into a splat object. It kills the train Step's container
+// while it trains, as a crashed trainer would, and requires the run to pause
+// at train with no splat stored. The resumed run must run train alone, from
+// the poses it kept, and store a tileset whose root tile is a GLB splat using
+// KHR_gaussian_splatting.
 //
 // The frames, poses and convert images are those their Dockerfiles in
 // sdk/scene/capture tag; SPACEWAVE_SPLAT_IMAGE names the train image.
@@ -132,7 +133,7 @@ func TestSplatCaptureFromVideo(t *testing.T) {
 	// alone.
 	want := map[string]uint32{
 		s4wave_scene_capture.NodeFrames: 1, s4wave_scene_capture.NodePoses: 1,
-		s4wave_scene_capture.NodeTrain: 1, s4wave_scene_capture.NodeConvert: 1,
+		s4wave_scene_capture.NodeTrain: 1, s4wave_scene_capture.NodeTile: 1,
 	}
 	for node, count := range want {
 		if got := run.GetVisits()[node].GetCount(); got != count {
@@ -141,16 +142,26 @@ func TestSplatCaptureFromVideo(t *testing.T) {
 	}
 	f.waitCards("the card released")
 
-	// The splat object is a UnixFS directory holding a splat GLB.
+	// The splat object is a UnixFS directory holding a tileset, whose root
+	// tile is a splat GLB beside it.
 	if typeID, err := world_types.GetObjectType(f.ctx, f.tb.WorldState, splatSceneKey); err != nil || typeID != unixfs_world.FSNodeTypeID {
 		t.Fatalf("splat object type %q err=%v, want %s", typeID, err, unixfs_world.FSNodeTypeID)
 	}
-	glb := f.readTreeFile(f.objectRoot(splatSceneKey), s4wave_scene_capture.SceneFile)
+	root := f.objectRoot(splatSceneKey)
+	tileset, err := fastjson.ParseBytes(f.readTreeFile(root, s4wave_scene_capture.SceneFile))
+	if err != nil {
+		t.Fatalf("read the tileset: %v", err)
+	}
+	uri := string(tileset.GetStringBytes("root", "content", "uri"))
+	if uri == "" {
+		t.Fatal("the tileset's root tile has no content")
+	}
+	glb := f.readTreeFile(root, uri)
 	gltf := glbJSON(t, glb)
 	if !strings.Contains(gltf, `"KHR_gaussian_splatting"`) {
 		t.Fatalf("splat GLB's glTF names no KHR_gaussian_splatting: %.400s", gltf)
 	}
-	t.Logf("stored a %d byte splat GLB", len(glb))
+	t.Logf("stored a tileset whose %d byte root tile is %s", len(glb), uri)
 }
 
 // runningContainer waits for the one running container of the train image.

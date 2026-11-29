@@ -40,7 +40,7 @@ import {
 import type { LayerEvent, Placement, SplatRef } from './scene-viewer-state.js'
 import {
   readSplatFile,
-  TILESET_URL,
+  splatURL,
   UnixFSSplatPlugin,
   type SplatSourceOptions,
 } from './splat-source.js'
@@ -225,7 +225,8 @@ function SceneContent({
   )
 }
 
-// SplatTiles reads and draws the splat layer's file as a one-tile tileset.
+// SplatTiles draws the splat layer: a tileset it streams tile by tile, or
+// one splat file as a one-tile tileset.
 function SplatTiles({
   world,
   splat,
@@ -256,16 +257,31 @@ function SplatTiles({
     }
   }, [scene, splats])
 
-  // Each attempt builds a new source, which reads the file again.
+  // Each attempt builds a new source, which reads the files again. Progress
+  // sums the bytes of every file read so far: the one splat file, or a
+  // tileset and the tiles in view.
   const source = useMemo<[SplatSourceOptions]>(
-    () => [
-      {
-        read: (signal: AbortSignal) =>
-          readSplatFile(world, splat, signal, (loaded, total) =>
-            onEvent({ type: 'progress', loaded, total }),
-          ),
-      },
-    ],
+    () => {
+      const sizes = new Map<string, [loaded: number, total: number]>()
+      const report = () => {
+        let loaded = 0
+        let total = 0
+        for (const [l, t] of sizes.values()) {
+          loaded += l
+          total += t
+        }
+        onEvent({ type: 'progress', loaded, total })
+      }
+      return [
+        {
+          read: (path: string, signal: AbortSignal) =>
+            readSplatFile(world, splat.objectKey, path, signal, (l, t) => {
+              sizes.set(path, [l, t])
+              report()
+            }),
+        },
+      ]
+    },
     // attempt asks for a fresh read of the same file.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [world, splat, attempt, onEvent],
@@ -273,7 +289,7 @@ function SplatTiles({
   return (
     <TilesRenderer
       key={`${splat.objectKey}/${splat.path}/${attempt}`}
-      url={TILESET_URL}
+      url={splatURL(splat.path)}
       ref={turnToGLB}
       onLoadModel={(event: { scene: Object3D }) => {
         if (!framed.current) {
