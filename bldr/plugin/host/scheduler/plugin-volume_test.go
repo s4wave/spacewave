@@ -370,10 +370,14 @@ func TestKeyedInstanceCannotForgeApproval(t *testing.T) {
 }
 
 // loadSpy stands in for the app's scheduler: it reports the binding key each
-// LoadPlugin directive on the host bus would run under.
+// LoadPlugin directive on the host bus would run under, once per directive
+// instance. The bus joins a load equivalent to a live directive to that
+// directive without resolving it again, so a caller that needs each load
+// reported waits on released, when set, for the last directive to end.
 type loadSpy struct {
-	sched *Controller
-	loads chan string
+	sched    *Controller
+	loads    chan string
+	released chan struct{}
 }
 
 func (s *loadSpy) GetControllerInfo() *controller.Info {
@@ -395,6 +399,9 @@ func (s *loadSpy) HandleDirective(_ context.Context, di directive.Instance) ([]d
 		case <-ctx.Done():
 		}
 		<-ctx.Done()
+		if s.released != nil {
+			s.released <- struct{}{}
+		}
 		return nil
 	}), nil)
 }
@@ -413,8 +420,10 @@ func (s *loadSpy) Close() error {
 }
 
 // loadThroughHost asks host to load pluginID at instanceKey and returns the
-// binding key the load reached the scheduler with, or false if refused.
-func loadThroughHost(ctx context.Context, host bldr_plugin.SRPCPluginHostClient, loads <-chan string, pluginID, instanceKey string) (string, bool) {
+// binding key the load reached the scheduler with, or false if refused. A load
+// that ran returns once its directive has ended, so the next load, even one
+// equivalent to it, resolves a fresh directive and reports its key.
+func loadThroughHost(ctx context.Context, host bldr_plugin.SRPCPluginHostClient, spy *loadSpy, pluginID, instanceKey string) (string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	strm, err := host.LoadPlugin(ctx, &bldr_plugin.LoadPluginRequest{PluginId: pluginID, InstanceKey: instanceKey})
@@ -427,7 +436,9 @@ func loadThroughHost(ctx context.Context, host bldr_plugin.SRPCPluginHostClient,
 		errCh <- err
 	}()
 	select {
-	case key := <-loads:
+	case key := <-spy.loads:
+		cancel()
+		<-spy.released
 		return key, true
 	case <-errCh:
 		return "", false
@@ -448,7 +459,7 @@ func TestKeyedCallerLoadStaysInScope(t *testing.T) {
 	}
 	defer tb.Release()
 	app := &Controller{conf: &Config{HostExportPluginIds: []string{"spacewave-core"}}}
-	spy := &loadSpy{sched: app, loads: make(chan string, 1)}
+	spy := &loadSpy{sched: app, loads: make(chan string, 1), released: make(chan struct{}, 1)}
 	rel, err := tb.Bus.AddController(ctx, spy, nil)
 	if err != nil {
 		t.Fatal(err.Error())
@@ -482,7 +493,7 @@ func TestKeyedCallerLoadStaysInScope(t *testing.T) {
 		{"empty key, host-export core", "spacewave-core", "", "", false},
 		{"own key, host-export core", "spacewave-core", "space-a", "", false},
 	} {
-		key, ran := loadThroughHost(ctx, host, spy.loads, tc.pluginID, tc.key)
+		key, ran := loadThroughHost(ctx, host, spy, tc.pluginID, tc.key)
 		if !ran {
 			t.Logf("%s: refused", tc.name)
 		} else {
