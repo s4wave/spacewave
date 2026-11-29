@@ -113,6 +113,11 @@ type DB struct {
 	// move, arms no flush, so waiting for the published state would wait for
 	// the next commit on a quiet file.
 	orderedSeq atomic.Uint64
+	// committedSeq is the newest commit this handle made, ordered or not.
+	// CaptureDurability waits for it: a plain commit whose flush failed with
+	// fail-stop off reads as stored, so a prefix must cover it, and it
+	// excludes background records for the reason orderedSeq does.
+	committedSeq atomic.Uint64
 	// flows counts the values this handle's commits wrote and freed outside
 	// the index, for each of Options.Families and then for the other keys.
 	flows []flowCount
@@ -717,9 +722,9 @@ func (db *DB) WaitDurable(ctx context.Context) error {
 	return db.flush.waitDurable(ctx, db.orderedSeq.Load())
 }
 
-// CaptureDurability returns the current fixed ordered commit prefix.
+// CaptureDurability returns the fixed prefix of every commit this handle made.
 func (db *DB) CaptureDurability() kvtx.DurabilityPosition {
-	position := db.orderedSeq.Load()
+	position := db.committedSeq.Load()
 	return kvtx.NewDurabilityPosition(func(ctx context.Context) error { return db.flush.waitDurable(ctx, position) })
 }
 

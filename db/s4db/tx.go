@@ -440,6 +440,7 @@ func (t *Tx) commit(ctx context.Context, ordered bool) error {
 
 	// Record the published seq, then make it durable unless ordered.
 	t.committed = seq
+	raiseSeq(&db.committedSeq, seq)
 	if ordered {
 		raiseSeq(&db.orderedSeq, seq)
 		db.flush.ordered()

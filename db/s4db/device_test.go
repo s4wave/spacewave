@@ -282,6 +282,14 @@ func TestDeviceFailedFlushStops(t *testing.T) {
 	if got, err := hasKey(db, "failed"); err != nil || !got {
 		t.Fatalf("with fail-stop off the failed commit found=%v err=%v", got, err)
 	}
+
+	// A prefix captured now covers the readable commit, so it is not
+	// reported durable before a flush holds it.
+	waitCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	if err := db.CaptureDurability().Wait(waitCtx); err == nil || waitCtx.Err() == nil {
+		t.Fatalf("captured prefix over the failed commit = %v", err)
+	}
 	mem.CrashAfter(0)
 	_ = db.Close()
 	mem.PowerLoss(r)
