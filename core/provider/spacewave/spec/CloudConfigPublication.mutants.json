@@ -1,0 +1,86 @@
+[
+  {
+    "name": "a lost reply drops the durable intent",
+    "replace": [
+      [
+        "intent' = [intent EXCEPT !.phase = \"Reconciling\"]\n    /\\ replies' = {r",
+        "intent' = NoIntent\n    /\\ replies' = {r"
+      ]
+    ],
+    "expect": "NothingForgotten"
+  },
+  {
+    "name": "a restart forgets the stored intent",
+    "replace": [
+      [
+        "/\\ intent' = IF intent.phase = \"Queued\"\n                 THEN [intent EXCEPT !.phase = \"Reconciling\"] ELSE intent",
+        "/\\ intent' = NoIntent"
+      ]
+    ],
+    "expect": "NothingForgotten"
+  },
+  {
+    "name": "a refused post installs the change",
+    "replace": [
+      [
+        "    /\\ IF r.ok\n",
+        "    /\\ IF TRUE\n"
+      ]
+    ],
+    "expect": "AuthorityAfterServer"
+  },
+  {
+    "name": "a stale reply settles the current change",
+    "replace": [
+      [
+        "/\\ r \\in replies /\\ open /\\ r.n = sending",
+        "/\\ r \\in replies /\\ open /\\ sending # 0"
+      ]
+    ],
+    "expect": "AuthorityAfterServer"
+  },
+  {
+    "name": "the post holds the local writer",
+    "replace": [
+      [
+        "    /\\ posts' = posts + 1 /\\ sending' = posts + 1\n",
+        "    /\\ posts' = posts + 1 /\\ sending' = posts + 1 /\\ writer' = \"pub\"\n"
+      ],
+      [
+        "    /\\ UNCHANGED <<cloud, local, intent, base, prereq, opBefore, pc, outcome,\n                   writer, cfgMu, replies,",
+        "    /\\ UNCHANGED <<cloud, local, intent, base, prereq, opBefore, pc, outcome,\n                   cfgMu, replies,"
+      ]
+    ],
+    "expect": "HTTPWithoutWriter"
+  },
+  {
+    "name": "an ended host installs a late commit",
+    "replace": [
+      [
+        "/\\ r \\in replies /\\ open /\\ r.n = sending",
+        "/\\ r \\in replies /\\ r.n = sending"
+      ]
+    ],
+    "expect": "OnlyOpenHostInstalls"
+  },
+  {
+    "name": "the post skips the lane fence",
+    "replace": [
+      [
+        "    /\\ prereq[intent.cand] => op = \"cloud\"\n",
+        ""
+      ]
+    ],
+    "expect": "FenceBeforeConfig"
+  },
+  {
+    "name": "a conflict is reported as success",
+    "replace": [
+      [
+        "IF intent.phase = \"Accepted\" THEN \"ok\" ELSE \"conflict\"",
+        "IF TRUE THEN \"ok\" ELSE \"conflict\""
+      ]
+    ],
+    "expect": "CallerOutcomeTrue"
+  }
+]
