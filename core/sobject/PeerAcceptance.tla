@@ -9,16 +9,20 @@ EXTENDS Naturals, TLC
    An import prepares at most MaxAttempts times. When concurrent local writes
    make every attempt stale it is Starved: it stores nothing, holds no writer,
    and the session retries the same candidate after a backoff. The request
-   deadline bounds those resumes, modelled as MaxResumes. *)
+   deadline bounds those resumes, modelled as MaxResumes. A durability wait
+   whose context ends, such as a closing session's head fence, flushes
+   nothing and leaves the store writable; only a failed flush, which may have
+   lost written data, stops the store's writes. *)
 CONSTANTS CandidateReadable, MaxAttempts, MaxResumes, MaxWrites
 VARIABLES phase, version, captured, writer, verifiedUnderWriter, live,
           cancelled, readable, persisted, visible, history, obligations,
           commitBase, accepted, position, durable, advertised, badSend, badCancel,
-          attempts, resumes
-vars == <<phase, version, captured, writer, verifiedUnderWriter, live,
+          attempts, resumes, stopCause
+core == <<phase, version, captured, writer, verifiedUnderWriter, live,
           cancelled, readable, persisted, visible, history, obligations,
           commitBase, accepted, position, durable, advertised, badSend, badCancel,
           attempts, resumes>>
+vars == <<core, stopCause>>
 Phases == {"Captured", "Preparing", "Prepared", "Committing", "Accepted",
            "Stale", "Starved", "Revoked", "OutcomeUnknown"}
 Init ==
@@ -28,7 +32,7 @@ Init ==
  /\ obligations = 0 /\ commitBase = 0 /\ accepted = FALSE
  /\ position = 0 /\ durable = 0 /\ advertised = FALSE
  /\ badSend = FALSE /\ badCancel = FALSE
- /\ attempts = 1 /\ resumes = 0
+ /\ attempts = 1 /\ resumes = 0 /\ stopCause = "none"
 Prepare ==
  /\ phase = "Captured" /\ phase' = "Preparing"
  /\ verifiedUnderWriter' = writer
@@ -43,7 +47,7 @@ Prepared ==
       commitBase, accepted, position, durable, advertised, badSend, badCancel,
       attempts, resumes>>
 Concurrent ==
- /\ ~writer /\ live /\ version < MaxWrites
+ /\ ~writer /\ live /\ version < MaxWrites /\ stopCause = "none"
  /\ version' = version + 1
  /\ persisted' = persisted + 1 /\ visible' = persisted + 1
  /\ history' = persisted + 1 /\ obligations' = persisted + 1
@@ -81,7 +85,7 @@ Commit ==
       position, durable, advertised, badSend, badCancel,
       attempts, resumes>>
 Accept ==
- /\ phase = "Committing"
+ /\ phase = "Committing" /\ stopCause = "none"
  /\ phase' = IF CandidateReadable THEN "Accepted" ELSE "Revoked"
  /\ writer' = FALSE /\ accepted' = TRUE
  /\ readable' = readable /\ CandidateReadable
@@ -106,7 +110,7 @@ Revoked ==
       commitBase, accepted, position, durable, advertised, badSend, badCancel,
       attempts, resumes>>
 Flush ==
- /\ durable < persisted /\ durable' = persisted
+ /\ durable < persisted /\ durable' = persisted /\ stopCause # "flush"
  /\ UNCHANGED <<phase, version, captured, writer, verifiedUnderWriter, live,
       cancelled, readable, persisted, visible, history, obligations,
       commitBase, accepted, position, advertised, badSend, badCancel,
@@ -138,6 +142,13 @@ Resume ==
  /\ UNCHANGED <<version, writer, verifiedUnderWriter, live, cancelled,
       readable, persisted, visible, history, obligations, commitBase,
       accepted, position, durable, advertised, badSend, badCancel>>
+WaitCancelled ==
+ /\ accepted /\ durable < position /\ stopCause = "none"
+ /\ stopCause' = stopCause
+ /\ UNCHANGED core
+FlushFails ==
+ /\ durable < persisted /\ stopCause = "none" /\ stopCause' = "flush"
+ /\ UNCHANGED core
 Page ==
  /\ advertised /\ live /\ readable
  /\ badSend' = (~readable \/ durable < position)
@@ -145,9 +156,11 @@ Page ==
       cancelled, readable, persisted, visible, history, obligations,
       commitBase, accepted, position, durable, advertised, badCancel,
       attempts, resumes>>
-Next == Prepare \/ Prepared \/ Concurrent \/ Revoke \/ Cancel \/ Close \/ Commit
-        \/ Accept \/ Unknown \/ Revoked \/ Flush \/ Send \/ Retry \/ Page
-        \/ Starve \/ Resume
+Next == (/\ \/ Prepare \/ Prepared \/ Concurrent \/ Revoke \/ Cancel \/ Close
+            \/ Commit \/ Accept \/ Unknown \/ Revoked \/ Flush \/ Send
+            \/ Retry \/ Page \/ Starve \/ Resume
+         /\ UNCHANGED stopCause)
+        \/ WaitCancelled \/ FlushFails
 TypeOK == phase \in Phases
 OutsideWriter == ~verifiedUnderWriter
 Fresh == accepted => captured = commitBase
@@ -159,6 +172,7 @@ UnknownRetires == phase = "OutcomeUnknown" => ~live
 BoundedAttempts == attempts <= MaxAttempts
 LocalNeverWaits == phase # "Committing" => ~writer
 StarvedStoresNothing == phase = "Starved" => ~accepted
+CancelKeepsWrites == stopCause # "cancel"
 PinnedIndependence ==
  (accepted /\ live /\ readable /\ durable >= position /\ ~advertised) => ENABLED Send
 Spec == Init /\ [][Next]_vars

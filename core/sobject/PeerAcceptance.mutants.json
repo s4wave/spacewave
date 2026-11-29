@@ -130,5 +130,16 @@
     ],
     "expect": "LocalNeverWaits",
     "config": "PeerAcceptance.cfg"
+  },
+  {
+    "name": "cancelled durability wait latches the store",
+    "replace": [
+      [
+        "/\\ stopCause' = stopCause",
+        "/\\ stopCause' = \"cancel\""
+      ]
+    ],
+    "expect": "CancelKeepsWrites",
+    "config": "PeerAcceptance.cfg"
   }
 ]
