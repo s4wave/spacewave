@@ -69,9 +69,8 @@ func (r *reconciler) join(ctx context.Context) error {
 }
 
 // backfill turns on the copy and asks once for a recheck that trusts no
-// earlier proof. A recheck that found holes is asked for again after a delay
-// that doubles up to maxRecheckDelay, since the holes may be blocks no peer
-// holds. The copies that follow the head fetch missing blocks in between.
+// earlier proof. The copies after it retry any holes on their own, pausing
+// while holes remain, so the recheck is not repeated.
 func (r *reconciler) backfill(ctx context.Context) error {
 	return r.mount.accessBackfill(ctx, func(be space_world.BackfillEngine) error {
 		// Turn the copy on.
@@ -81,24 +80,11 @@ func (r *reconciler) backfill(ctx context.Context) error {
 			}
 		}
 
-		// A complete copy ends the backoff. One with holes schedules the next
-		// recheck, and waits for it.
-		current := be.GetBackfillState().GetValue()
-		if fresh := r.freshBackfill(current); fresh.IsComplete() {
-			r.recheckDelay, r.recheckAt = 0, time.Time{}
-		} else if fresh != nil && r.recheckAt.IsZero() {
-			r.recheckDelay = min(max(2*r.recheckDelay, retryDelay), maxRecheckDelay)
-			r.recheckAt = time.Now().Add(r.recheckDelay)
-		}
-		if !r.recheckAt.IsZero() {
-			if time.Now().Before(r.recheckAt) {
-				return nil
-			}
-			r.rechecked, r.recheckAt = false, time.Time{}
-		}
+		// Ask for the recheck once.
 		if r.rechecked {
 			return nil
 		}
+		current := be.GetBackfillState().GetValue()
 		if err := be.RecheckBackfill(ctx); err != nil {
 			return err
 		}

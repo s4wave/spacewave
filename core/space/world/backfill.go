@@ -32,6 +32,21 @@ var backfillBackoff = &backoff.Backoff{
 	},
 }
 
+// backfillPaceMin and backfillPaceMax bound the pause after a copy that left
+// holes. The pause starts at backfillPaceMin and doubles to backfillPaceMax.
+const (
+	backfillPaceMin = time.Second
+	backfillPaceMax = 10 * time.Minute
+)
+
+// backfillIdleRatio is how many times its own duration the copy pauses after
+// leaving holes, at least. A copy with holes re-walks every ancestor of each
+// hole, since a subtree with a hole never gets a completion proof, so without
+// it a copy outlasting the pause would run back to back. The copy then runs
+// at most a tenth of the time while holes remain, and a pass slowed by
+// foreground writes pauses longer.
+const backfillIdleRatio = 9
+
 // BackfillEngine is a World engine whose device can keep a complete local copy
 // of the World. Without backfill the device reads blocks on demand.
 //
@@ -53,10 +68,10 @@ type BackfillEngine interface {
 	// The choice persists on this device.
 	SetBackfill(ctx context.Context, enabled bool) error
 	// SetBackfillFollowsHead chooses whether the copy follows the installed
-	// head instead of the checkpoint, copying again at each head. A
-	// successor proving its copy during a handover follows the head, since
-	// its proof must identify the owner's head. The choice lasts for this
-	// engine only.
+	// head instead of the checkpoint, copying again at each head, or once
+	// the pause after a copy that left holes ends. A successor proving its
+	// copy during a handover follows the head, since its proof must identify
+	// the owner's head. The choice lasts for this engine only.
 	SetBackfillFollowsHead(follow bool)
 	// RecheckBackfill restarts the copy so it reads every block of the
 	// covered roots again and fetches each one the store lacks. It returns
@@ -193,10 +208,17 @@ func (b *spaceBackfill) RecheckBackfill(context.Context) error {
 // head, and an operation above the checkpoint reads its blocks on demand
 // until then. While the copy follows the head, it copies the installed
 // head's World in place of the checkpoint's, at each head.
+//
+// A copy that left holes pauses the next one, changed or not, for the longer
+// of a delay doubling from backfillPaceMin to backfillPaceMax and
+// backfillIdleRatio times its own duration, then copies again to fetch the
+// holes. A recheck does not wait, and a complete copy ends the pause.
 func (b *spaceBackfill) execute(ctx context.Context, _ bool) error {
+	// Track the last copy's outcome and the pause it set.
 	var copied []*block.BlockRef
 	var copiedSeqno uint64
 	var published bool
+	var pause backfillPause
 	for {
 		// Capture the roots and the wait for their next change together.
 		var root *block.BlockRef
@@ -225,9 +247,11 @@ func (b *spaceBackfill) execute(ctx context.Context, _ bool) error {
 			}
 		})
 
-		// Copy and hold them when they changed, then publish the outcome.
+		// Copy and hold them when they changed or holes are due a retry,
+		// unless a copy that left holes pauses them, then publish the outcome.
 		changed := !published || seqno != copiedSeqno || !slices.EqualFunc(roots, copied, refEqual)
-		if ready && (recheck || changed) {
+		if ready && (recheck || pause.due(changed)) {
+			start := time.Now()
 			holes, err := b.copy(ctx, roots, recheck)
 			if err != nil {
 				return err
@@ -240,21 +264,74 @@ func (b *spaceBackfill) execute(ctx context.Context, _ bool) error {
 			}
 			copied, copiedSeqno, published = roots, seqno, true
 			b.state.SetValue(&BackfillState{Root: root, Holes: holes, Seqno: seqno})
+
+			// Pause after a copy that left holes, and end the pause after a
+			// complete one.
+			pause.next(holes, time.Since(start))
 		}
 
-		// Wait for the next change.
-		select {
-		case <-ctx.Done():
-			return context.Canceled
-		case <-waitCh:
+		// Wait for the next change or the end of the pause.
+		if err := pause.wait(ctx, waitCh); err != nil {
+			return err
 		}
 	}
+}
+
+// backfillPause is the pause after a copy that left holes. The zero value is
+// no pause: the next copy waits only for a change.
+type backfillPause struct {
+	// pace is the delay that doubles after each copy that left holes.
+	pace time.Duration
+	// until is when the pause ends, zero when no holes are due a retry.
+	until time.Time
+}
+
+// due reports whether a copy is due: once the pause ends while holes remain,
+// and otherwise when the roots changed.
+func (p *backfillPause) due(changed bool) bool {
+	if p.until.IsZero() {
+		return changed
+	}
+	return !time.Now().Before(p.until)
+}
+
+// next sets the pause after a copy that took dur and left holes, the longer of
+// the doubled pace and backfillIdleRatio times dur. A complete copy ends it.
+func (p *backfillPause) next(holes uint32, dur time.Duration) {
+	if holes == 0 {
+		*p = backfillPause{}
+		return
+	}
+	p.pace = min(max(2*p.pace, backfillPaceMin), backfillPaceMax)
+	p.until = time.Now().Add(max(p.pace, backfillIdleRatio*dur))
+}
+
+// wait waits for waitCh to close or for the pause to end, when one is set.
+func (p *backfillPause) wait(ctx context.Context, waitCh <-chan struct{}) error {
+	var retry <-chan time.Time
+	if !p.until.IsZero() {
+		//gostyle:timer deadline
+		t := time.NewTimer(time.Until(p.until))
+		defer t.Stop()
+		retry = t.C
+	}
+	select {
+	case <-ctx.Done():
+		return context.Canceled
+	case <-waitCh:
+	case <-retry:
+	}
+	return nil
 }
 
 // copy copies the graph of each root into the local store and holds them all
 // under the backfill root, and returns the number of blocks no reachable store
 // held. A copy skips each subtree its stage holds, which a completion proof
 // on the local store lets the stage hold. A recheck reads every block again.
+//
+// The copy is background work: its store writes queue behind waiting World
+// writes, and its remote reads yield to foreground reads, so a write meets at
+// most one of its writer turns. Only the root move runs in the foreground.
 //
 // Invariant: each copied block is held from before it is stored until a later
 // copy's root move takes the backfill root off it, first by the stage the copy
@@ -276,7 +353,7 @@ func (b *spaceBackfill) copy(ctx context.Context, roots []*block.BlockRef, reche
 			return nil
 		},
 	}
-	if err := b.a.copyAndHold(ctx, RootBackfill, roots, opts, recheck); err != nil {
+	if err := b.a.copyAndHold(block.WithBackground(ctx), RootBackfill, roots, opts, recheck); err != nil {
 		return 0, err
 	}
 	le := b.a.le.WithField("dur", time.Since(start).String()).WithField("holes", holes)

@@ -160,6 +160,9 @@ func (a *Adapter) holdFence(ctx context.Context, pass string, live []*block.Bloc
 // page the move took out of memory would be held by nothing once the copy moved
 // on. A live World's pages leave memory only under the replay base or a
 // history, whose trim keeps every live World.
+//
+// The root move runs in the foreground even when ctx marks the copy as
+// background work, since it holds the root mutex that World writes wait on.
 func (a *Adapter) copyAndHold(ctx context.Context, name string, roots []*block.BlockRef, opts block.GraphCopyOptions, recheck bool) error {
 	// Copy under a stage until the root holds the copied blocks. The copy
 	// stays within this Device's Volume, so a block only a linked file here
@@ -185,6 +188,7 @@ func (a *Adapter) copyAndHold(ctx context.Context, name string, roots []*block.B
 	if err != nil {
 		return err
 	}
+	ctx = block.WithReadClass(ctx, block.ReadInteractive)
 	release, err := a.lockRootMtx(ctx)
 	if err != nil {
 		return err
