@@ -37,7 +37,10 @@ func (h *cloudSOHost) retainPublication(ctx context.Context, state *sobject.SOSt
 		}
 	}
 
-	// Fence the local block store before recording the obligation.
+	// Fence the local block store before recording the obligation. The
+	// lane path then reads the upload queue's last sequence, which bounds
+	// every block the fenced write queued.
+	var fence uint64
 	if h.syncer != nil {
 		fenced, err := h.syncer.upper.Sync(ctx)
 		if err != nil {
@@ -46,6 +49,13 @@ func (h *cloudSOHost) retainPublication(ctx context.Context, state *sobject.SOSt
 		if !fenced {
 			return errors.New("local block store has no durability fence")
 		}
+		if h.syncer.publicationLanes() {
+			mark, err := h.syncer.uploadWatermark(ctx)
+			if err != nil {
+				return err
+			}
+			fence = mark.last
+		}
 	}
 	cache := h.buildVerifiedStateCache()
 	if cache == nil || h.persistVerifiedStateCache == nil {
@@ -53,16 +63,27 @@ func (h *cloudSOHost) retainPublication(ctx context.Context, state *sobject.SOSt
 	}
 
 	// Extend the pending publication with the added work or new checkpoint.
+	// The lane path records each as its own obligation and never lets the
+	// local checkpoint drop pending operations.
 	pending := cache.GetPendingPublication()
-	if pending == nil {
-		pending = &api.PendingSOPublication{FirstPendingUnixMilli: time.Now().UnixMilli()}
+	var next *sobject.SOCheckpoint
+	if checkpoint {
+		next = state.GetCheckpoint()
 	}
-	pending.Operations = append(pending.Operations, cloneVTSlice(added.GetOperations())...)
-	pending.Control = append(pending.Control, cloneVTSlice(added.GetControl())...)
-	if checkpoint && state.GetCheckpoint() != nil {
-		pending.Checkpoint = state.GetCheckpoint().CloneVT()
-		if err := dropCoveredOperations(h.soID, pending); err != nil {
-			return err
+	switch {
+	case h.syncer.publicationLanes():
+		pending = retainLanes(pending, added, next, fence)
+	default:
+		if pending == nil {
+			pending = &api.PendingSOPublication{FirstPendingUnixMilli: time.Now().UnixMilli()}
+		}
+		pending.Operations = append(pending.Operations, cloneVTSlice(added.GetOperations())...)
+		pending.Control = append(pending.Control, cloneVTSlice(added.GetControl())...)
+		if next != nil {
+			pending.Checkpoint = next.CloneVT()
+			if err := dropCoveredOperations(h.soID, pending); err != nil {
+				return err
+			}
 		}
 	}
 	cache.PeerState = state.Clone()
@@ -118,43 +139,12 @@ func (h *cloudSOHost) publishCheckpoint(ctx context.Context, sent *api.PendingSO
 		}
 	}
 
-	// Post signed operations in bounded batches. Pending operations are held
-	// in the order they were written, so each follows its author's previous
-	// operation.
-	var batch []*sobject.SOOperation
-	for _, operation := range sent.GetOperations() {
-		candidate := append(batch, operation)
-		if len(candidate) > 50 || (&api.PostOpsRequest{Operations: candidate}).SizeVT() > cloudOpsBodyLimit {
-			if err := h.client.PostOps(ctx, h.soID, batch); err != nil {
-				return err
-			}
-			batch = nil
-		}
-		batch = append(batch, operation)
+	// Post the signed operations, then the control messages.
+	if err := h.postOperations(ctx, sent.GetOperations()); err != nil {
+		return err
 	}
-	if len(batch) != 0 {
-		if err := h.client.PostOps(ctx, h.soID, batch); err != nil {
-			return err
-		}
-	}
-
-	// Post control messages in bounded batches. The cloud skips a message of
-	// a decision that closed meanwhile.
-	var control []*sobject.SOControlMessage
-	for _, msg := range sent.GetControl() {
-		candidate := append(control, msg)
-		if (&api.SOControlBatch{Control: candidate}).SizeVT() > cloudControlBodyLimit {
-			if err := h.client.PostControl(ctx, h.soID, control); err != nil {
-				return err
-			}
-			control = nil
-		}
-		control = append(control, msg)
-	}
-	if len(control) != 0 {
-		if err := h.client.PostControl(ctx, h.soID, control); err != nil {
-			return err
-		}
+	if err := h.postControl(ctx, sent.GetControl()); err != nil {
+		return err
 	}
 
 	// A lost acknowledgment leaves the same signed request available for retry.
@@ -199,6 +189,47 @@ func (h *cloudSOHost) publishCheckpoint(ctx context.Context, sent *api.PendingSO
 	return nil
 }
 
+// postOperations posts signed operations in bounded batches. Pending
+// operations are held in the order they were written, so each follows its
+// author's previous operation.
+func (h *cloudSOHost) postOperations(ctx context.Context, ops []*sobject.SOOperation) error {
+	var batch []*sobject.SOOperation
+	for _, operation := range ops {
+		candidate := append(batch, operation)
+		if len(candidate) > 50 || (&api.PostOpsRequest{Operations: candidate}).SizeVT() > cloudOpsBodyLimit {
+			if err := h.client.PostOps(ctx, h.soID, batch); err != nil {
+				return err
+			}
+			batch = nil
+		}
+		batch = append(batch, operation)
+	}
+	if len(batch) == 0 {
+		return nil
+	}
+	return h.client.PostOps(ctx, h.soID, batch)
+}
+
+// postControl posts control messages in bounded batches. The cloud skips a
+// message of a decision that closed meanwhile.
+func (h *cloudSOHost) postControl(ctx context.Context, msgs []*sobject.SOControlMessage) error {
+	var control []*sobject.SOControlMessage
+	for _, msg := range msgs {
+		candidate := append(control, msg)
+		if (&api.SOControlBatch{Control: candidate}).SizeVT() > cloudControlBodyLimit {
+			if err := h.client.PostControl(ctx, h.soID, control); err != nil {
+				return err
+			}
+			control = nil
+		}
+		control = append(control, msg)
+	}
+	if len(control) == 0 {
+		return nil
+	}
+	return h.client.PostControl(ctx, h.soID, control)
+}
+
 // deleteSent removes from pending each message that sent holds, comparing
 // their encodings in one pass over each slice. A message that does not encode
 // stays pending: equal encodings imply equal messages, so the comparison never
@@ -238,7 +269,7 @@ func (s *syncController) setPublication(h *cloudSOHost, pending *api.PendingSOPu
 			}
 			s.publications[h] = publicationDue{
 				first: time.UnixMilli(pending.GetFirstPendingUnixMilli()),
-				ops:   len(pending.GetOperations()) != 0,
+				ops:   len(pending.GetOperations()) != 0 || len(pending.GetLanes().GetBatches()) != 0,
 			}
 		}
 		if s.telemetry != nil {
@@ -261,6 +292,11 @@ func (s *syncController) flushCheckpoint(ctx context.Context, orderBlocks bool) 
 	// Hold the linked lane's pushes until the flush ends.
 	if s.linked != nil {
 		defer s.linked.startFlush()()
+	}
+
+	// The lane path posts each obligation on its own receipt.
+	if s.publicationLanes() {
+		return s.flushLanes(ctx, orderBlocks)
 	}
 
 	// Snapshot each host's pending publication before flushing blocks.
@@ -343,8 +379,20 @@ func (h *cloudSOHost) acceptCloudSnapshot(ctx context.Context, cloud *sobject.SO
 		}
 	}
 	next.MergeControlMessages(h.soID, other.GetControlMessages())
+
+	// The lane path supersedes only what the verified cloud checkpoint
+	// covers; the whole-queue path also drops what a newer local checkpoint
+	// covers.
 	pending := h.pendingPublication()
-	if pending != nil {
+	switch {
+	case pending.GetLanes() != nil:
+		if err := supersedeCovered(h.soID, pending.Lanes, cloud.GetCheckpoint()); err != nil {
+			return err
+		}
+		if lanesEmpty(pending.GetLanes()) {
+			pending = nil
+		}
+	case pending != nil:
 		if err := dropCoveredOperations(h.soID, &api.PendingSOPublication{Checkpoint: next.GetCheckpoint(), Operations: pending.GetOperations()}); err != nil {
 			return err
 		}

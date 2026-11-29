@@ -70,6 +70,12 @@ message SyncConfig {
   // DisableCompaction stops merging small cloud packs into one replacement
   // pack after the dirty queue drains.
   bool disable_compaction = 5;
+  // PublicationLanes publishes each SharedObject operation batch and
+  // checkpoint once its own blocks are in the cloud. False keeps the
+  // whole-queue fence, which publishes nothing until the queue drains and
+  // lets a local checkpoint drop the pending operations it covers. Switching
+  // converts stored pending work on the next mount without dropping any.
+  bool publication_lanes = 6;
 }
 
 // SyncMode is the sync mode for block stores.

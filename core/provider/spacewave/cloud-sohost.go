@@ -1637,7 +1637,7 @@ func (h *cloudSOHost) hydrateVerifiedStateCache(cache *api.VerifiedSOStateCache)
 
 	// Restore a valid snapshot even when its participant projection is reordered.
 	h.peerState = cache.GetPeerState().Clone()
-	h.pending = cache.GetPendingPublication().CloneVT()
+	h.pending = h.pendingForm(cache.GetPendingPublication().CloneVT())
 	h.cloudState = cache.GetCloudState().Clone()
 	h.lastSeqno = cache.GetCloudSequence()
 	if h.peerState != nil && sobject.EqualSOConfigs(h.peerState.GetConfig(), cache.GetCurrentConfig()) && h.peerState.Validate(h.soID) == nil {

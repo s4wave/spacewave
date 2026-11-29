@@ -5364,6 +5364,9 @@ func (x *VerifiedSOStateCache) GetCloudSequence() uint64 {
 }
 
 // PendingSOPublication survives process loss without moving its first deadline.
+// The whole-queue path keeps its work in the aggregate fields; the lane path
+// keeps it in Lanes. Loading converts one form to the other, so a stored
+// publication never holds both.
 type PendingSOPublication struct {
 	unknownFields []byte
 	// Checkpoint is the newest local checkpoint awaiting cloud acceptance.
@@ -5374,6 +5377,8 @@ type PendingSOPublication struct {
 	FirstPendingUnixMilli int64 `protobuf:"varint,3,opt,name=first_pending_unix_milli,json=firstPendingUnixMilli,proto3" json:"firstPendingUnixMilli,omitempty"`
 	// Control holds local control messages not yet acknowledged by the cloud.
 	Control []*sobject.SOControlMessage `protobuf:"bytes,4,rep,name=control,proto3" json:"control,omitempty"`
+	// Lanes holds the work as independent obligations.
+	Lanes *PublicationLanes `protobuf:"bytes,5,opt,name=lanes,proto3" json:"lanes,omitempty"`
 }
 
 func (x *PendingSOPublication) Reset() {
@@ -5408,6 +5413,183 @@ func (x *PendingSOPublication) GetControl() []*sobject.SOControlMessage {
 		return x.Control
 	}
 	return nil
+}
+
+func (x *PendingSOPublication) GetLanes() *PublicationLanes {
+	if x != nil {
+		return x.Lanes
+	}
+	return nil
+}
+
+// PublicationLanes holds the operation lane and the checkpoint lane. Each
+// obligation leaves its lane only by its own acknowledgment or as covered by
+// a checkpoint the cloud accepted.
+type PublicationLanes struct {
+	unknownFields []byte
+	// Batches is the operation lane: the operations and control messages of
+	// each accepted write, in acceptance order.
+	Batches []*PublicationBatch `protobuf:"bytes,1,rep,name=batches,proto3" json:"batches,omitempty"`
+	// Checkpoint is the checkpoint lane: the newest local checkpoint.
+	Checkpoint *PublicationCheckpoint `protobuf:"bytes,2,opt,name=checkpoint,proto3" json:"checkpoint,omitempty"`
+	// NextId is the identity the next obligation receives. Identities start at
+	// one and are never reused.
+	NextId uint64 `protobuf:"varint,3,opt,name=next_id,json=nextId,proto3" json:"nextId,omitempty"`
+	// AckedBatchId is the operation lane's acknowledged cursor: the highest
+	// batch identity the cloud acknowledged.
+	AckedBatchId uint64 `protobuf:"varint,4,opt,name=acked_batch_id,json=ackedBatchId,proto3" json:"ackedBatchId,omitempty"`
+	// AckedCheckpointId is the checkpoint lane's acknowledged cursor.
+	AckedCheckpointId uint64 `protobuf:"varint,5,opt,name=acked_checkpoint_id,json=ackedCheckpointId,proto3" json:"ackedCheckpointId,omitempty"`
+}
+
+func (x *PublicationLanes) Reset() {
+	*x = PublicationLanes{}
+}
+
+func (*PublicationLanes) ProtoMessage() {}
+
+func (x *PublicationLanes) GetBatches() []*PublicationBatch {
+	if x != nil {
+		return x.Batches
+	}
+	return nil
+}
+
+func (x *PublicationLanes) GetCheckpoint() *PublicationCheckpoint {
+	if x != nil {
+		return x.Checkpoint
+	}
+	return nil
+}
+
+func (x *PublicationLanes) GetNextId() uint64 {
+	if x != nil {
+		return x.NextId
+	}
+	return 0
+}
+
+func (x *PublicationLanes) GetAckedBatchId() uint64 {
+	if x != nil {
+		return x.AckedBatchId
+	}
+	return 0
+}
+
+func (x *PublicationLanes) GetAckedCheckpointId() uint64 {
+	if x != nil {
+		return x.AckedCheckpointId
+	}
+	return 0
+}
+
+// PublicationBatch is one operation-lane obligation.
+type PublicationBatch struct {
+	unknownFields []byte
+	// Id is the obligation identity.
+	Id uint64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Operations are the signed operations the write added.
+	Operations []*sobject.SOOperation `protobuf:"bytes,2,rep,name=operations,proto3" json:"operations,omitempty"`
+	// Control holds the control messages the write added.
+	Control []*sobject.SOControlMessage `protobuf:"bytes,3,rep,name=control,proto3" json:"control,omitempty"`
+	// Deps describes the blocks the work references. Unset means unknown,
+	// which waits until the publication pass derives it.
+	Deps *PublicationDeps `protobuf:"bytes,4,opt,name=deps,proto3" json:"deps,omitempty"`
+}
+
+func (x *PublicationBatch) Reset() {
+	*x = PublicationBatch{}
+}
+
+func (*PublicationBatch) ProtoMessage() {}
+
+func (x *PublicationBatch) GetId() uint64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *PublicationBatch) GetOperations() []*sobject.SOOperation {
+	if x != nil {
+		return x.Operations
+	}
+	return nil
+}
+
+func (x *PublicationBatch) GetControl() []*sobject.SOControlMessage {
+	if x != nil {
+		return x.Control
+	}
+	return nil
+}
+
+func (x *PublicationBatch) GetDeps() *PublicationDeps {
+	if x != nil {
+		return x.Deps
+	}
+	return nil
+}
+
+// PublicationCheckpoint is the checkpoint-lane obligation.
+type PublicationCheckpoint struct {
+	unknownFields []byte
+	// Id is the obligation identity.
+	Id uint64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Checkpoint is the signed local checkpoint.
+	Checkpoint *sobject.SOCheckpoint `protobuf:"bytes,2,opt,name=checkpoint,proto3" json:"checkpoint,omitempty"`
+	// Deps describes the blocks the checkpoint references. Unset means unknown.
+	Deps *PublicationDeps `protobuf:"bytes,3,opt,name=deps,proto3" json:"deps,omitempty"`
+}
+
+func (x *PublicationCheckpoint) Reset() {
+	*x = PublicationCheckpoint{}
+}
+
+func (*PublicationCheckpoint) ProtoMessage() {}
+
+func (x *PublicationCheckpoint) GetId() uint64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *PublicationCheckpoint) GetCheckpoint() *sobject.SOCheckpoint {
+	if x != nil {
+		return x.Checkpoint
+	}
+	return nil
+}
+
+func (x *PublicationCheckpoint) GetDeps() *PublicationDeps {
+	if x != nil {
+		return x.Deps
+	}
+	return nil
+}
+
+// PublicationDeps is the dependency descriptor of one obligation.
+type PublicationDeps struct {
+	unknownFields []byte
+	// UploadFence is the upload queue's last insertion sequence when the work
+	// was accepted. Every block the work references was either already in the
+	// cloud or queued at or below this sequence, so the work's bytes are in the
+	// cloud once the queue holds no insertion at or below it.
+	UploadFence uint64 `protobuf:"varint,1,opt,name=upload_fence,json=uploadFence,proto3" json:"uploadFence,omitempty"`
+}
+
+func (x *PublicationDeps) Reset() {
+	*x = PublicationDeps{}
+}
+
+func (*PublicationDeps) ProtoMessage() {}
+
+func (x *PublicationDeps) GetUploadFence() uint64 {
+	if x != nil {
+		return x.UploadFence
+	}
+	return 0
 }
 
 // TicketResponse is the response body for POST /session/ticket.
@@ -12382,6 +12564,7 @@ func (m *PendingSOPublication) CloneVT() *PendingSOPublication {
 	r.Checkpoint = protobuf_go_lite.CloneVTValue(m.Checkpoint)
 	r.Operations = protobuf_go_lite.CloneVTSlice(m.Operations)
 	r.Control = protobuf_go_lite.CloneVTSlice(m.Control)
+	r.Lanes = protobuf_go_lite.CloneVTValue(m.Lanes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -12389,6 +12572,79 @@ func (m *PendingSOPublication) CloneVT() *PendingSOPublication {
 }
 
 func (m *PendingSOPublication) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *PublicationLanes) CloneVT() *PublicationLanes {
+	if m == nil {
+		return (*PublicationLanes)(nil)
+	}
+	r := new(PublicationLanes)
+	r.NextId = m.NextId
+	r.AckedBatchId = m.AckedBatchId
+	r.AckedCheckpointId = m.AckedCheckpointId
+	r.Batches = protobuf_go_lite.CloneVTSlice(m.Batches)
+	r.Checkpoint = protobuf_go_lite.CloneVTValue(m.Checkpoint)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PublicationLanes) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *PublicationBatch) CloneVT() *PublicationBatch {
+	if m == nil {
+		return (*PublicationBatch)(nil)
+	}
+	r := new(PublicationBatch)
+	r.Id = m.Id
+	r.Operations = protobuf_go_lite.CloneVTSlice(m.Operations)
+	r.Control = protobuf_go_lite.CloneVTSlice(m.Control)
+	r.Deps = protobuf_go_lite.CloneVTValue(m.Deps)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PublicationBatch) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *PublicationCheckpoint) CloneVT() *PublicationCheckpoint {
+	if m == nil {
+		return (*PublicationCheckpoint)(nil)
+	}
+	r := new(PublicationCheckpoint)
+	r.Id = m.Id
+	r.Checkpoint = protobuf_go_lite.CloneVTValue(m.Checkpoint)
+	r.Deps = protobuf_go_lite.CloneVTValue(m.Deps)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PublicationCheckpoint) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *PublicationDeps) CloneVT() *PublicationDeps {
+	if m == nil {
+		return (*PublicationDeps)(nil)
+	}
+	r := new(PublicationDeps)
+	r.UploadFence = m.UploadFence
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PublicationDeps) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -18472,11 +18728,121 @@ func (this *PendingSOPublication) EqualVT(that *PendingSOPublication) bool {
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.Control, that.Control, func() *sobject.SOControlMessage { return &sobject.SOControlMessage{} }) {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.Lanes, that.Lanes) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *PendingSOPublication) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*PendingSOPublication)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *PublicationLanes) EqualVT(that *PublicationLanes) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Batches, that.Batches, func() *PublicationBatch { return &PublicationBatch{} }) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Checkpoint, that.Checkpoint) {
+		return false
+	}
+	if this.NextId != that.NextId {
+		return false
+	}
+	if this.AckedBatchId != that.AckedBatchId {
+		return false
+	}
+	if this.AckedCheckpointId != that.AckedCheckpointId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PublicationLanes) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PublicationLanes)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *PublicationBatch) EqualVT(that *PublicationBatch) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Id != that.Id {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Operations, that.Operations, func() *sobject.SOOperation { return &sobject.SOOperation{} }) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Control, that.Control, func() *sobject.SOControlMessage { return &sobject.SOControlMessage{} }) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Deps, that.Deps) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PublicationBatch) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PublicationBatch)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *PublicationCheckpoint) EqualVT(that *PublicationCheckpoint) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Id != that.Id {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Checkpoint, that.Checkpoint) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Deps, that.Deps) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PublicationCheckpoint) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PublicationCheckpoint)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *PublicationDeps) EqualVT(that *PublicationDeps) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.UploadFence != that.UploadFence {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PublicationDeps) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PublicationDeps)
 	if !ok {
 		return false
 	}
@@ -30202,6 +30568,11 @@ func (x *PendingSOPublication) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
+	if x.Lanes != nil || s.HasField("lanes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("lanes")
+		x.Lanes.MarshalProtoJSON(s.WithField("lanes"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -30265,12 +30636,338 @@ func (x *PendingSOPublication) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				}
 				x.Control = append(x.Control, v)
 			})
+		case "lanes":
+			if s.ReadNil() {
+				x.Lanes = nil
+				return
+			}
+			x.Lanes = &PublicationLanes{}
+			x.Lanes.UnmarshalProtoJSON(s.WithField("lanes", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the PendingSOPublication from JSON.
 func (x *PendingSOPublication) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PublicationLanes message to JSON.
+func (x *PublicationLanes) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Batches) > 0 || s.HasField("batches") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("batches")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Batches {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("batches"))
+		}
+		s.WriteArrayEnd()
+	}
+	if x.Checkpoint != nil || s.HasField("checkpoint") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("checkpoint")
+		x.Checkpoint.MarshalProtoJSON(s.WithField("checkpoint"))
+	}
+	if x.NextId != 0 || s.HasField("nextId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("nextId")
+		s.WriteUint64(x.NextId)
+	}
+	if x.AckedBatchId != 0 || s.HasField("ackedBatchId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("ackedBatchId")
+		s.WriteUint64(x.AckedBatchId)
+	}
+	if x.AckedCheckpointId != 0 || s.HasField("ackedCheckpointId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("ackedCheckpointId")
+		s.WriteUint64(x.AckedCheckpointId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PublicationLanes to JSON.
+func (x *PublicationLanes) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PublicationLanes message from JSON.
+func (x *PublicationLanes) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "batches":
+			s.AddField("batches")
+			if s.ReadNil() {
+				x.Batches = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Batches = append(x.Batches, nil)
+					return
+				}
+				v := &PublicationBatch{}
+				v.UnmarshalProtoJSON(s.WithField("batches", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Batches = append(x.Batches, v)
+			})
+		case "checkpoint":
+			if s.ReadNil() {
+				x.Checkpoint = nil
+				return
+			}
+			x.Checkpoint = &PublicationCheckpoint{}
+			x.Checkpoint.UnmarshalProtoJSON(s.WithField("checkpoint", true))
+		case "next_id", "nextId":
+			s.AddField("next_id")
+			x.NextId = s.ReadUint64()
+		case "acked_batch_id", "ackedBatchId":
+			s.AddField("acked_batch_id")
+			x.AckedBatchId = s.ReadUint64()
+		case "acked_checkpoint_id", "ackedCheckpointId":
+			s.AddField("acked_checkpoint_id")
+			x.AckedCheckpointId = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PublicationLanes from JSON.
+func (x *PublicationLanes) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PublicationBatch message to JSON.
+func (x *PublicationBatch) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Id != 0 || s.HasField("id") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("id")
+		s.WriteUint64(x.Id)
+	}
+	if len(x.Operations) > 0 || s.HasField("operations") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("operations")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Operations {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("operations"))
+		}
+		s.WriteArrayEnd()
+	}
+	if len(x.Control) > 0 || s.HasField("control") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("control")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Control {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("control"))
+		}
+		s.WriteArrayEnd()
+	}
+	if x.Deps != nil || s.HasField("deps") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("deps")
+		x.Deps.MarshalProtoJSON(s.WithField("deps"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PublicationBatch to JSON.
+func (x *PublicationBatch) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PublicationBatch message from JSON.
+func (x *PublicationBatch) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "id":
+			s.AddField("id")
+			x.Id = s.ReadUint64()
+		case "operations":
+			s.AddField("operations")
+			if s.ReadNil() {
+				x.Operations = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Operations = append(x.Operations, nil)
+					return
+				}
+				v := &sobject.SOOperation{}
+				v.UnmarshalProtoJSON(s.WithField("operations", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Operations = append(x.Operations, v)
+			})
+		case "control":
+			s.AddField("control")
+			if s.ReadNil() {
+				x.Control = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Control = append(x.Control, nil)
+					return
+				}
+				v := &sobject.SOControlMessage{}
+				v.UnmarshalProtoJSON(s.WithField("control", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Control = append(x.Control, v)
+			})
+		case "deps":
+			if s.ReadNil() {
+				x.Deps = nil
+				return
+			}
+			x.Deps = &PublicationDeps{}
+			x.Deps.UnmarshalProtoJSON(s.WithField("deps", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PublicationBatch from JSON.
+func (x *PublicationBatch) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PublicationCheckpoint message to JSON.
+func (x *PublicationCheckpoint) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Id != 0 || s.HasField("id") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("id")
+		s.WriteUint64(x.Id)
+	}
+	if x.Checkpoint != nil || s.HasField("checkpoint") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("checkpoint")
+		x.Checkpoint.MarshalProtoJSON(s.WithField("checkpoint"))
+	}
+	if x.Deps != nil || s.HasField("deps") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("deps")
+		x.Deps.MarshalProtoJSON(s.WithField("deps"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PublicationCheckpoint to JSON.
+func (x *PublicationCheckpoint) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PublicationCheckpoint message from JSON.
+func (x *PublicationCheckpoint) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "id":
+			s.AddField("id")
+			x.Id = s.ReadUint64()
+		case "checkpoint":
+			if s.ReadNil() {
+				x.Checkpoint = nil
+				return
+			}
+			x.Checkpoint = &sobject.SOCheckpoint{}
+			x.Checkpoint.UnmarshalProtoJSON(s.WithField("checkpoint", true))
+		case "deps":
+			if s.ReadNil() {
+				x.Deps = nil
+				return
+			}
+			x.Deps = &PublicationDeps{}
+			x.Deps.UnmarshalProtoJSON(s.WithField("deps", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PublicationCheckpoint from JSON.
+func (x *PublicationCheckpoint) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PublicationDeps message to JSON.
+func (x *PublicationDeps) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.UploadFence != 0 || s.HasField("uploadFence") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("uploadFence")
+		s.WriteUint64(x.UploadFence)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PublicationDeps to JSON.
+func (x *PublicationDeps) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PublicationDeps message from JSON.
+func (x *PublicationDeps) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "upload_fence", "uploadFence":
+			s.AddField("upload_fence")
+			x.UploadFence = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PublicationDeps from JSON.
+func (x *PublicationDeps) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -44234,6 +44931,16 @@ func (m *PendingSOPublication) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Lanes != nil {
+		size, err := m.Lanes.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x2a
+	}
 	if len(m.Control) > 0 {
 		for iNdEx := len(m.Control) - 1; iNdEx >= 0; iNdEx-- {
 			size, err := m.Control[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
@@ -44272,6 +44979,240 @@ func (m *PendingSOPublication) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
 		i--
 		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *PublicationLanes) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PublicationLanes) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PublicationLanes) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.AckedCheckpointId != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.AckedCheckpointId))
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.AckedBatchId != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.AckedBatchId))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.NextId != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.NextId))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Checkpoint != nil {
+		size, err := m.Checkpoint.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Batches) > 0 {
+		for iNdEx := len(m.Batches) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Batches[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *PublicationBatch) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PublicationBatch) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PublicationBatch) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Deps != nil {
+		size, err := m.Deps.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Control) > 0 {
+		for iNdEx := len(m.Control) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Control[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x1a
+		}
+	}
+	if len(m.Operations) > 0 {
+		for iNdEx := len(m.Operations) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Operations[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if m.Id != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Id))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *PublicationCheckpoint) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PublicationCheckpoint) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PublicationCheckpoint) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Deps != nil {
+		size, err := m.Deps.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.Checkpoint != nil {
+		size, err := m.Checkpoint.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Id != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Id))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *PublicationDeps) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PublicationDeps) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PublicationDeps) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.UploadFence != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.UploadFence))
+		i--
+		dAtA[i] = 0x8
 	}
 	return len(dAtA) - i, nil
 }
@@ -52695,6 +53636,84 @@ func (m *PendingSOPublication) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if m.Lanes != nil {
+		l = m.Lanes.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PublicationLanes) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	for _, e := range m.Batches {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	if m.Checkpoint != nil {
+		l = m.Checkpoint.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.NextId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.AckedBatchId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.AckedCheckpointId)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PublicationBatch) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Id)
+	for _, e := range m.Operations {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	for _, e := range m.Control {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	if m.Deps != nil {
+		l = m.Deps.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PublicationCheckpoint) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Id)
+	if m.Checkpoint != nil {
+		l = m.Checkpoint.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	if m.Deps != nil {
+		l = m.Deps.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PublicationDeps) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.UploadFence)
 	n += len(m.unknownFields)
 	return n
 }
@@ -57792,10 +58811,130 @@ func (x *PendingSOPublication) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
+	if x.Lanes != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "lanes")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Lanes)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *PendingSOPublication) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PublicationLanes) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PublicationLanes")
+	if len(x.Batches) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "batches")
+		for i, v := range x.Batches {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &PublicationBatch{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.Checkpoint != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "checkpoint")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Checkpoint)
+	}
+	if x.NextId != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "next_id")
+		protobuf_go_lite.TextWriteUint(&sb, x.NextId)
+	}
+	if x.AckedBatchId != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "acked_batch_id")
+		protobuf_go_lite.TextWriteUint(&sb, x.AckedBatchId)
+	}
+	if x.AckedCheckpointId != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "acked_checkpoint_id")
+		protobuf_go_lite.TextWriteUint(&sb, x.AckedCheckpointId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PublicationLanes) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PublicationBatch) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PublicationBatch")
+	if x.Id != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "id")
+		protobuf_go_lite.TextWriteUint(&sb, x.Id)
+	}
+	if len(x.Operations) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "operations")
+		for i, v := range x.Operations {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &sobject.SOOperation{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.Control) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "control")
+		for i, v := range x.Control {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &sobject.SOControlMessage{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.Deps != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "deps")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Deps)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PublicationBatch) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PublicationCheckpoint) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PublicationCheckpoint")
+	if x.Id != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "id")
+		protobuf_go_lite.TextWriteUint(&sb, x.Id)
+	}
+	if x.Checkpoint != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "checkpoint")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Checkpoint)
+	}
+	if x.Deps != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "deps")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Deps)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PublicationCheckpoint) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PublicationDeps) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PublicationDeps")
+	if x.UploadFence != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "upload_fence")
+		protobuf_go_lite.TextWriteUint(&sb, x.UploadFence)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PublicationDeps) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -70083,6 +71222,346 @@ func (m *PendingSOPublication) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Lanes", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Lanes == nil {
+				m.Lanes = &PublicationLanes{}
+			}
+			if err := m.Lanes.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *PublicationLanes) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PublicationLanes: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PublicationLanes: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Batches", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Batches = append(m.Batches, &PublicationBatch{})
+			if err := m.Batches[len(m.Batches)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Checkpoint", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Checkpoint == nil {
+				m.Checkpoint = &PublicationCheckpoint{}
+			}
+			if err := m.Checkpoint.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NextId", wireType)
+			}
+			m.NextId = 0
+			m.NextId, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AckedBatchId", wireType)
+			}
+			m.AckedBatchId = 0
+			m.AckedBatchId, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AckedCheckpointId", wireType)
+			}
+			m.AckedCheckpointId = 0
+			m.AckedCheckpointId, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *PublicationBatch) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PublicationBatch: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PublicationBatch: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Id", wireType)
+			}
+			m.Id = 0
+			m.Id, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Operations", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Operations = append(m.Operations, &sobject.SOOperation{})
+			if err := m.Operations[len(m.Operations)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Control", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Control = append(m.Control, &sobject.SOControlMessage{})
+			if err := m.Control[len(m.Control)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Deps", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Deps == nil {
+				m.Deps = &PublicationDeps{}
+			}
+			if err := m.Deps.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *PublicationCheckpoint) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PublicationCheckpoint: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PublicationCheckpoint: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Id", wireType)
+			}
+			m.Id = 0
+			m.Id, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Checkpoint", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Checkpoint == nil {
+				m.Checkpoint = &sobject.SOCheckpoint{}
+			}
+			if err := m.Checkpoint.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Deps", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Deps == nil {
+				m.Deps = &PublicationDeps{}
+			}
+			if err := m.Deps.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *PublicationDeps) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PublicationDeps: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PublicationDeps: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field UploadFence", wireType)
+			}
+			m.UploadFence = 0
+			m.UploadFence, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

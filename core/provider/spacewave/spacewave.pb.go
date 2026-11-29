@@ -260,6 +260,12 @@ type SyncConfig struct {
 	// DisableCompaction stops merging small cloud packs into one replacement
 	// pack after the dirty queue drains.
 	DisableCompaction bool `protobuf:"varint,5,opt,name=disable_compaction,json=disableCompaction,proto3" json:"disableCompaction,omitempty"`
+	// PublicationLanes publishes each SharedObject operation batch and
+	// checkpoint once its own blocks are in the cloud. False keeps the
+	// whole-queue fence, which publishes nothing until the queue drains and
+	// lets a local checkpoint drop the pending operations it covers. Switching
+	// converts stored pending work on the next mount without dropping any.
+	PublicationLanes bool `protobuf:"varint,6,opt,name=publication_lanes,json=publicationLanes,proto3" json:"publicationLanes,omitempty"`
 }
 
 func (x *SyncConfig) Reset() {
@@ -299,6 +305,13 @@ func (x *SyncConfig) GetSyncMode() SyncMode {
 func (x *SyncConfig) GetDisableCompaction() bool {
 	if x != nil {
 		return x.DisableCompaction
+	}
+	return false
+}
+
+func (x *SyncConfig) GetPublicationLanes() bool {
+	if x != nil {
+		return x.PublicationLanes
 	}
 	return false
 }
@@ -389,6 +402,7 @@ func (m *SyncConfig) CloneVT() *SyncConfig {
 	r.AutoSync = m.AutoSync
 	r.SyncMode = m.SyncMode
 	r.DisableCompaction = m.DisableCompaction
+	r.PublicationLanes = m.PublicationLanes
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -534,6 +548,9 @@ func (this *SyncConfig) EqualVT(that *SyncConfig) bool {
 		return false
 	}
 	if this.DisableCompaction != that.DisableCompaction {
+		return false
+	}
+	if this.PublicationLanes != that.PublicationLanes {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -888,6 +905,11 @@ func (x *SyncConfig) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("disableCompaction")
 		s.WriteBool(x.DisableCompaction)
 	}
+	if x.PublicationLanes || s.HasField("publicationLanes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("publicationLanes")
+		s.WriteBool(x.PublicationLanes)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -920,6 +942,9 @@ func (x *SyncConfig) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "disable_compaction", "disableCompaction":
 			s.AddField("disable_compaction")
 			x.DisableCompaction = s.ReadBool()
+		case "publication_lanes", "publicationLanes":
+			s.AddField("publication_lanes")
+			x.PublicationLanes = s.ReadBool()
 		}
 	})
 }
@@ -1171,6 +1196,11 @@ func (m *SyncConfig) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.PublicationLanes {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.PublicationLanes)
+		i--
+		dAtA[i] = 0x30
+	}
 	if m.DisableCompaction {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.DisableCompaction)
 		i--
@@ -1269,6 +1299,7 @@ func (m *SyncConfig) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.AutoSync)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.SyncMode)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.DisableCompaction)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.PublicationLanes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1403,6 +1434,10 @@ func (x *SyncConfig) MarshalProtoText() string {
 	if x.DisableCompaction != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "disable_compaction")
 		protobuf_go_lite.TextWriteBool(&sb, x.DisableCompaction)
+	}
+	if x.PublicationLanes != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "publication_lanes")
+		protobuf_go_lite.TextWriteBool(&sb, x.PublicationLanes)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1809,6 +1844,16 @@ func (m *SyncConfig) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.DisableCompaction = bool(v)
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PublicationLanes", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PublicationLanes = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

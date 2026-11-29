@@ -203,6 +203,14 @@ export interface SyncConfig {
    * pack after the dirty queue drains.
    */
   disableCompaction?: boolean
+  /**
+   * PublicationLanes publishes each SharedObject operation batch and
+   * checkpoint once its own blocks are in the cloud. False keeps the
+   * whole-queue fence, which publishes nothing until the queue drains and
+   * lets a local checkpoint drop the pending operations it covers. Switching
+   * converts stored pending work on the next mount without dropping any.
+   */
+  publicationLanes?: boolean
 }
 
 export const SyncConfig: MessageType<SyncConfig> =
@@ -214,5 +222,6 @@ export const SyncConfig: MessageType<SyncConfig> =
       [3, 'auto_sync', 8],
       [4, 'sync_mode', 14, 0, SyncMode_Enum],
       [5, 'disable_compaction', 8],
+      [6, 'publication_lanes', 8],
     ],
   )

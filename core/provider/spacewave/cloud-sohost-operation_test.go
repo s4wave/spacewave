@@ -366,6 +366,263 @@ func TestCloudPublicationHoldsPastCorruptBlock(t *testing.T) {
 	}
 }
 
+// newLanePublicationServer serves block pushes, operation posts and
+// checkpoints, counting each. onOps runs before each operation post answers.
+func newLanePublicationServer(t *testing.T, ops, checkpoints *atomic.Int32, onOps func()) *httptest.Server {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/sync/push"):
+		case strings.HasSuffix(r.URL.Path, "/ops"):
+			ops.Add(1)
+			if onOps != nil {
+				onOps()
+			}
+		case strings.HasSuffix(r.URL.Path, "/checkpoint"):
+			checkpoints.Add(1)
+		default:
+			t.Errorf("unexpected publication route: %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/protobuf")
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+// writeLocalCheckpoint adopts the owner's next checkpoint on host.
+func writeLocalCheckpoint(t *testing.T, host *cloudSOHost, key crypto.PrivKey) *sobject.SOCheckpoint {
+	t.Helper()
+	base := host.stateCtr.GetValue()
+	written := base.CloneVT()
+	checkpoint, err := written.BuildNextCheckpoint(testSharedObjectID, key, []byte("state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := written.AdoptCheckpoint(testSharedObjectID, checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.acceptLocalWrite(t.Context(), base, written); err != nil {
+		t.Fatal(err)
+	}
+	return checkpoint
+}
+
+// holdCorruptBlock queues a dirty block that the store reads as corrupt and
+// returns a function that writes it again intact.
+func holdCorruptBlock(t *testing.T, syncer *syncController) func() {
+	t.Helper()
+	inner := syncer.upper
+	body := []byte("corrupt block")
+	ref, _, err := inner.PutBlock(t.Context(), body, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marks := []block_store_writeback.Mark{{Hash: ref.GetHash(), Size: int64(len(body))}}
+	if err := syncer.MarkDirty(t.Context(), marks); err != nil {
+		t.Fatal(err)
+	}
+	syncer.upper = &corruptUpperStore{StoreOps: inner, bad: ref.GetHash()}
+	return func() {
+		syncer.upper = inner
+		if err := inner.RmBlock(t.Context(), ref); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := inner.PutBlock(t.Context(), body, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := syncer.MarkDirty(t.Context(), marks); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestCloudPublicationLanesMigrateAndRestart switches a store with pending
+// whole-queue work to the lane path and back across restarts. Each switch
+// keeps every operation and the checkpoint; a local checkpoint leaves the
+// operation lane alone; migrated work waits behind a held block with its
+// derived dependencies stored; and only the cloud's acknowledgment of the
+// checkpoint supersedes the operations it covers. An unmigrated restart
+// keeps the stored lanes and their fences, so only a stored aggregate
+// migrates.
+func TestCloudPublicationLanesMigrateAndRestart(t *testing.T) {
+	// Serve publication routes and build the store's syncer.
+	var ops, checkpoints atomic.Int32
+	server := newLanePublicationServer(t, &ops, &checkpoints, nil)
+	initial, key := newTestGenesisState(t)
+	peerID := mustPeerID(t, key)
+	client := newTestPublicationClient(server, key, peerID)
+	syncer := newDirtySyncExecuteTestController(t, client, nil)
+	account := &ProviderAccount{objStore: newSyncTestKvStore()}
+	persist := func(ctx context.Context, cache *api.VerifiedSOStateCache, changes []*sobject.SOConfigChange) error {
+		return account.writeVerifiedSOStateCache(ctx, testSharedObjectID, cache, changes)
+	}
+
+	// mount reopens the host from serialized storage with the switch set.
+	var host *cloudSOHost
+	mount := func(lanes bool) {
+		t.Helper()
+		syncer.conf = &SyncConfig{SizeThresholdBytes: 1, CheckpointIntervalSecs: 1, PublicationLanes: lanes}
+		cache, err := account.loadVerifiedSOStateCache(t.Context(), testSharedObjectID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if host != nil {
+			syncer.setPublication(host, nil)
+		}
+		host = &cloudSOHost{
+			le: logrus.New().WithField("test", t.Name()), client: client,
+			soID: testSharedObjectID, peerID: peerID, stateCtr: ccontainer.NewCContainer(initial),
+			verifiedConfig: initial.GetConfig(), lastConfigChainHash: initial.GetConfig().GetConfigChainHash(),
+			cloudState: initial.CloneVT(), persistVerifiedStateCache: persist, syncer: syncer,
+		}
+		host.hydrateVerifiedStateCache(cache)
+		syncer.setPublication(host, host.pending)
+	}
+
+	// Retain two operations on the whole-queue path.
+	mount(false)
+	for range 2 {
+		if err := writeLocalOperation(t, host, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := host.pending.GetFirstPendingUnixMilli()
+
+	// Switching moves both operations into one batch with unknown deps.
+	mount(true)
+	batches := host.pending.GetLanes().GetBatches()
+	if len(host.pending.GetOperations()) != 0 || len(batches) != 1 || len(batches[0].GetOperations()) != 2 ||
+		batches[0].GetDeps() != nil || host.pending.GetFirstPendingUnixMilli() != first {
+		t.Fatalf("migration = %v; want one batch of both operations with unknown deps", host.pending)
+	}
+
+	// A local checkpoint covering both leaves the operation lane alone.
+	checkpoint := writeLocalCheckpoint(t, host, key)
+	lanes := host.pending.GetLanes()
+	if len(lanes.GetBatches()) != 1 || len(lanes.GetBatches()[0].GetOperations()) != 2 ||
+		!lanes.GetCheckpoint().GetCheckpoint().EqualVT(checkpoint) || lanes.GetCheckpoint().GetDeps() == nil {
+		t.Fatalf("local checkpoint changed the operation lane: %v", lanes)
+	}
+
+	// A lagging cloud snapshot keeps the local checkpoint and supersedes
+	// nothing, since only the cloud's checkpoint may.
+	if err := host.verifyPulledState(initial); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.acceptCloudSnapshot(t.Context(), initial, 1); err != nil {
+		t.Fatal(err)
+	}
+	lanes = host.pending.GetLanes()
+	if len(lanes.GetBatches()) != 1 || len(lanes.GetBatches()[0].GetOperations()) != 2 || lanes.GetCheckpoint() == nil {
+		t.Fatalf("lagging cloud snapshot dropped pending work: %v", lanes)
+	}
+
+	// Switching back keeps both operations and the checkpoint, and a write
+	// on the whole-queue path stores the aggregate with a third operation.
+	mount(false)
+	if host.pending.GetLanes() != nil || len(host.pending.GetOperations()) != 2 || !host.pending.GetCheckpoint().EqualVT(checkpoint) {
+		t.Fatalf("rollback = %v; want both operations and the checkpoint", host.pending)
+	}
+	if err := writeLocalOperation(t, host, key); err != nil {
+		t.Fatal(err)
+	}
+
+	// Switching again migrates all three operations and the checkpoint with
+	// unknown deps.
+	mount(true)
+	lanes = host.pending.GetLanes()
+	if len(lanes.GetBatches()) != 1 || len(lanes.GetBatches()[0].GetOperations()) != 3 ||
+		!lanes.GetCheckpoint().GetCheckpoint().EqualVT(checkpoint) || lanes.GetCheckpoint().GetDeps() != nil {
+		t.Fatalf("second migration = %v; want three operations and the checkpoint", lanes)
+	}
+
+	// A held block keeps the migrated work waiting and posts nothing, while
+	// the pass stores the derived deps.
+	repair := holdCorruptBlock(t, syncer)
+	var held *heldError
+	if err := syncer.FlushNow(t.Context()); !errors.As(err, &held) {
+		t.Fatalf("flush = %v; want held", err)
+	}
+	if ops.Load() != 0 || checkpoints.Load() != 0 {
+		t.Fatalf("ops = %d, checkpoints = %d; want nothing posted past the held block", ops.Load(), checkpoints.Load())
+	}
+	mount(true)
+	lanes = host.pending.GetLanes()
+	if len(lanes.GetBatches()) != 1 || len(lanes.GetBatches()[0].GetOperations()) != 3 ||
+		lanes.GetBatches()[0].GetDeps() == nil || lanes.GetCheckpoint().GetDeps() == nil {
+		t.Fatalf("restart lost waiting work or its derived deps: %v", lanes)
+	}
+
+	// Once the block uploads, the checkpoint posts, its acknowledgment
+	// supersedes the two operations it covers, and the third posts.
+	repair()
+	if err := syncer.FlushNow(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if checkpoints.Load() != 1 || ops.Load() != 1 || host.pending != nil {
+		t.Fatalf("checkpoints = %d, ops = %d, pending = %v; want the checkpoint and one operation post", checkpoints.Load(), ops.Load(), host.pending)
+	}
+	cache, err := account.loadVerifiedSOStateCache(t.Context(), testSharedObjectID)
+	if err != nil || cache.GetPendingPublication() != nil {
+		t.Fatalf("acknowledgment was not durable: %v", err)
+	}
+}
+
+// TestCloudPublicationLanesAckScope tries to make an acknowledgment erase
+// work accepted while its request was in flight, and checks that an
+// operation posts past a held block queued after it.
+func TestCloudPublicationLanesAckScope(t *testing.T) {
+	// Accept a second operation while the first one's post is in flight.
+	var ops, checkpoints atomic.Int32
+	var host *cloudSOHost
+	initial, key := newTestGenesisState(t)
+	onOps := func() {
+		if ops.Load() == 1 {
+			if err := writeLocalOperation(t, host, key); err != nil {
+				t.Errorf("write during post: %v", err)
+			}
+		}
+	}
+	server := newLanePublicationServer(t, &ops, &checkpoints, onOps)
+	peerID := mustPeerID(t, key)
+	client := newTestPublicationClient(server, key, peerID)
+	syncer := newDirtySyncExecuteTestController(t, client, nil)
+	syncer.conf = &SyncConfig{SizeThresholdBytes: 1, CheckpointIntervalSecs: 1, PublicationLanes: true}
+	account := &ProviderAccount{objStore: newSyncTestKvStore()}
+	host = &cloudSOHost{
+		le: logrus.New().WithField("test", t.Name()), client: client,
+		soID: testSharedObjectID, peerID: peerID, stateCtr: ccontainer.NewCContainer(initial),
+		verifiedConfig: initial.GetConfig(), lastConfigChainHash: initial.GetConfig().GetConfigChainHash(),
+		cloudState: initial.CloneVT(), syncer: syncer,
+		persistVerifiedStateCache: func(ctx context.Context, cache *api.VerifiedSOStateCache, changes []*sobject.SOConfigChange) error {
+			return account.writeVerifiedSOStateCache(ctx, testSharedObjectID, cache, changes)
+		},
+	}
+
+	// Retain one operation, then queue a corrupt block after it.
+	if err := writeLocalOperation(t, host, key); err != nil {
+		t.Fatal(err)
+	}
+	sentID := host.pending.GetLanes().GetBatches()[0].GetId()
+	holdCorruptBlock(t, syncer)
+
+	// The first operation posts past the held block, and its acknowledgment
+	// removes only itself.
+	var held *heldError
+	if err := syncer.FlushNow(t.Context()); !errors.As(err, &held) {
+		t.Fatalf("flush = %v; want held", err)
+	}
+	lanes := host.pending.GetLanes()
+	if ops.Load() != 1 || len(lanes.GetBatches()) != 1 || lanes.GetBatches()[0].GetId() == sentID ||
+		len(lanes.GetBatches()[0].GetOperations()) != 1 || lanes.GetAckedBatchId() != sentID {
+		t.Fatalf("ops = %d, lanes = %v; want the first posted and the second pending", ops.Load(), lanes)
+	}
+	cache, err := account.loadVerifiedSOStateCache(t.Context(), testSharedObjectID)
+	if err != nil || len(cache.GetPendingPublication().GetLanes().GetBatches()) != 1 {
+		t.Fatalf("stored lanes = %v, %v; want the second operation pending", cache.GetPendingPublication(), err)
+	}
+}
+
 // TestCloudPublicationMissingBlockCannotPublish keeps checkpoint visibility
 // behind the complete dirty-block fence even when all state metadata is already
 // durable.

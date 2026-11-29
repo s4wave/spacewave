@@ -1500,6 +1500,9 @@ message VerifiedSOStateCache {
 }
 
 // PendingSOPublication survives process loss without moving its first deadline.
+// The whole-queue path keeps its work in the aggregate fields; the lane path
+// keeps it in Lanes. Loading converts one form to the other, so a stored
+// publication never holds both.
 message PendingSOPublication {
   // Checkpoint is the newest local checkpoint awaiting cloud acceptance.
   .sobject.SOCheckpoint checkpoint = 1;
@@ -1509,6 +1512,59 @@ message PendingSOPublication {
   int64 first_pending_unix_milli = 3;
   // Control holds local control messages not yet acknowledged by the cloud.
   repeated .sobject.SOControlMessage control = 4;
+  // Lanes holds the work as independent obligations.
+  PublicationLanes lanes = 5;
+}
+
+// PublicationLanes holds the operation lane and the checkpoint lane. Each
+// obligation leaves its lane only by its own acknowledgment or as covered by
+// a checkpoint the cloud accepted.
+message PublicationLanes {
+  // Batches is the operation lane: the operations and control messages of
+  // each accepted write, in acceptance order.
+  repeated PublicationBatch batches = 1;
+  // Checkpoint is the checkpoint lane: the newest local checkpoint.
+  PublicationCheckpoint checkpoint = 2;
+  // NextId is the identity the next obligation receives. Identities start at
+  // one and are never reused.
+  uint64 next_id = 3;
+  // AckedBatchId is the operation lane's acknowledged cursor: the highest
+  // batch identity the cloud acknowledged.
+  uint64 acked_batch_id = 4;
+  // AckedCheckpointId is the checkpoint lane's acknowledged cursor.
+  uint64 acked_checkpoint_id = 5;
+}
+
+// PublicationBatch is one operation-lane obligation.
+message PublicationBatch {
+  // Id is the obligation identity.
+  uint64 id = 1;
+  // Operations are the signed operations the write added.
+  repeated .sobject.SOOperation operations = 2;
+  // Control holds the control messages the write added.
+  repeated .sobject.SOControlMessage control = 3;
+  // Deps describes the blocks the work references. Unset means unknown,
+  // which waits until the publication pass derives it.
+  PublicationDeps deps = 4;
+}
+
+// PublicationCheckpoint is the checkpoint-lane obligation.
+message PublicationCheckpoint {
+  // Id is the obligation identity.
+  uint64 id = 1;
+  // Checkpoint is the signed local checkpoint.
+  .sobject.SOCheckpoint checkpoint = 2;
+  // Deps describes the blocks the checkpoint references. Unset means unknown.
+  PublicationDeps deps = 3;
+}
+
+// PublicationDeps is the dependency descriptor of one obligation.
+message PublicationDeps {
+  // UploadFence is the upload queue's last insertion sequence when the work
+  // was accepted. Every block the work references was either already in the
+  // cloud or queued at or below this sequence, so the work's bytes are in the
+  // cloud once the queue holds no insertion at or below it.
+  uint64 upload_fence = 1;
 }
 
 // TicketResponse is the response body for POST /session/ticket.

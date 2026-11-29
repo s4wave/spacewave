@@ -1,6 +1,32 @@
 {
   "version": 3,
   "runs": {
+    "04b8a5298d977f89b973813f759241796a17ab9aae13af917a747d6779e4709e": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=h1:PyfQFeourKBuI7y7aK3Ni+G0Eh9x4gjhlrfH/NjrN7A=,protobuf-go-lite=v0.19.1-0.20261028131920-f644656fc4a7,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/core/provider/spacewave": {
+          "hash": "f750b5aabc02d1cb645e701136da176ac4b3ca9bf9e3407307344533e27804fb",
+          "generatedFiles": [
+            "core/provider/spacewave/spacewave.pb.go",
+            "core/provider/spacewave/spacewave.pb.ts"
+          ],
+          "protoFiles": [
+            "core/provider/spacewave/spacewave.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/core/provider/spacewave/api": {
+          "hash": "78add552603393f153b4be48b834002acbb5f95748be5e1e380053997443c897",
+          "generatedFiles": [
+            "core/provider/spacewave/api/api.pb.go",
+            "core/provider/spacewave/api/api.pb.ts"
+          ],
+          "protoFiles": [
+            "core/provider/spacewave/api/api.proto"
+          ]
+        }
+      }
+    },
     "1550c71966ba8b5697da297e12d5b25e5e2c8d2e9dce51a662c5b914371b2018": {
       "protocFlagsHash": "288cd7ea466ca646a28b138e8bb617dc10d77541e4c489e3ff858dbbd8ccbfa0",
       "toolVersions": "protoc=embedded,generator=h1:PyfQFeourKBuI7y7aK3Ni+G0Eh9x4gjhlrfH/NjrN7A=,protobuf-go-lite=v0.19.1-0.20261028131920-f644656fc4a7,starpc=v0.52.3,protobuf-es-lite=1.2.6",

@@ -47,6 +47,38 @@ func readPendingUploadState(ctx context.Context, tx kvtx.Tx) (*PendingUploadStat
 	return state, iter.Err()
 }
 
+// uploadWatermark is the upload queue's positions at one read.
+type uploadWatermark struct {
+	// last is the highest insertion sequence assigned.
+	last uint64
+	// low is the lowest queued insertion sequence, or last+1 when the queue
+	// is empty. Every insertion below low has been uploaded.
+	low uint64
+}
+
+// readUploadWatermark reads the queue's last sequence and its lowest queued
+// insertion: one summary read and one ordered-index seek.
+func readUploadWatermark(ctx context.Context, tx kvtx.Tx) (uploadWatermark, error) {
+	// Read the last assigned position from the summary.
+	state, err := readPendingUploadState(ctx, tx)
+	if err != nil {
+		return uploadWatermark{}, err
+	}
+	mark := uploadWatermark{last: state.GetLastSequence(), low: state.GetLastSequence() + 1}
+
+	// Read the first queued position from the ordered index.
+	iter := tx.Iterate(ctx, []byte(pendingUploadOrderPrefix), true, false)
+	defer iter.Close()
+	if iter.Next() {
+		key := iter.Key()
+		if len(key) != len(pendingUploadOrderPrefix)+8 {
+			return uploadWatermark{}, errors.New("invalid pending upload sequence key")
+		}
+		mark.low = binary.BigEndian.Uint64(key[len(pendingUploadOrderPrefix):])
+	}
+	return mark, iter.Err()
+}
+
 // writePendingUploadState records the summary in the marker transaction.
 func writePendingUploadState(ctx context.Context, tx kvtx.Tx, state *PendingUploadState) error {
 	data, err := state.MarshalVT()

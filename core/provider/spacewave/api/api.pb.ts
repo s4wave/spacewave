@@ -4098,6 +4098,9 @@ export const VerifiedSOStateCache: MessageType<VerifiedSOStateCache> =
 
 /**
  * PendingSOPublication survives process loss without moving its first deadline.
+ * The whole-queue path keeps its work in the aggregate fields; the lane path
+ * keeps it in Lanes. Loading converts one form to the other, so a stored
+ * publication never holds both.
  *
  * @generated from message provider.spacewave.api.PendingSOPublication
  */
@@ -4118,6 +4121,10 @@ export interface PendingSOPublication {
    * Control holds local control messages not yet acknowledged by the cloud.
    */
   control?: SOControlMessage[]
+  /**
+   * Lanes holds the work as independent obligations.
+   */
+  lanes?: PublicationLanes
 }
 
 export const PendingSOPublication: MessageType<PendingSOPublication> =
@@ -4128,7 +4135,140 @@ export const PendingSOPublication: MessageType<PendingSOPublication> =
       [2, 'operations', 11, 1, SOOperation.codec],
       [3, 'first_pending_unix_milli', 3],
       [4, 'control', 11, 1, SOControlMessage.codec],
+      [5, 'lanes', 11, 0, PublicationLanes.codec],
     ],
+  )
+
+/**
+ * PublicationLanes holds the operation lane and the checkpoint lane. Each
+ * obligation leaves its lane only by its own acknowledgment or as covered by
+ * a checkpoint the cloud accepted.
+ *
+ * @generated from message provider.spacewave.api.PublicationLanes
+ */
+export interface PublicationLanes {
+  /**
+   * Batches is the operation lane: the operations and control messages of
+   * each accepted write, in acceptance order.
+   */
+  batches?: PublicationBatch[]
+  /**
+   * Checkpoint is the checkpoint lane: the newest local checkpoint.
+   */
+  checkpoint?: PublicationCheckpoint
+  /**
+   * NextId is the identity the next obligation receives. Identities start at
+   * one and are never reused.
+   */
+  nextId?: bigint
+  /**
+   * AckedBatchId is the operation lane's acknowledged cursor: the highest
+   * batch identity the cloud acknowledged.
+   */
+  ackedBatchId?: bigint
+  /**
+   * AckedCheckpointId is the checkpoint lane's acknowledged cursor.
+   */
+  ackedCheckpointId?: bigint
+}
+
+export const PublicationLanes: MessageType<PublicationLanes> =
+  /* @__PURE__ */ createMessageType<PublicationLanes>(
+    'provider.spacewave.api.PublicationLanes',
+    () => [
+      [1, 'batches', 11, 1, PublicationBatch.codec],
+      [2, 'checkpoint', 11, 0, PublicationCheckpoint.codec],
+      [3, 'next_id', 4],
+      [4, 'acked_batch_id', 4],
+      [5, 'acked_checkpoint_id', 4],
+    ],
+  )
+
+/**
+ * PublicationBatch is one operation-lane obligation.
+ *
+ * @generated from message provider.spacewave.api.PublicationBatch
+ */
+export interface PublicationBatch {
+  /**
+   * Id is the obligation identity.
+   */
+  id?: bigint
+  /**
+   * Operations are the signed operations the write added.
+   */
+  operations?: SOOperation[]
+  /**
+   * Control holds the control messages the write added.
+   */
+  control?: SOControlMessage[]
+  /**
+   * Deps describes the blocks the work references. Unset means unknown,
+   * which waits until the publication pass derives it.
+   */
+  deps?: PublicationDeps
+}
+
+export const PublicationBatch: MessageType<PublicationBatch> =
+  /* @__PURE__ */ createMessageType<PublicationBatch>(
+    'provider.spacewave.api.PublicationBatch',
+    () => [
+      [1, 'id', 4],
+      [2, 'operations', 11, 1, SOOperation.codec],
+      [3, 'control', 11, 1, SOControlMessage.codec],
+      [4, 'deps', 11, 0, PublicationDeps.codec],
+    ],
+  )
+
+/**
+ * PublicationCheckpoint is the checkpoint-lane obligation.
+ *
+ * @generated from message provider.spacewave.api.PublicationCheckpoint
+ */
+export interface PublicationCheckpoint {
+  /**
+   * Id is the obligation identity.
+   */
+  id?: bigint
+  /**
+   * Checkpoint is the signed local checkpoint.
+   */
+  checkpoint?: SOCheckpoint
+  /**
+   * Deps describes the blocks the checkpoint references. Unset means unknown.
+   */
+  deps?: PublicationDeps
+}
+
+export const PublicationCheckpoint: MessageType<PublicationCheckpoint> =
+  /* @__PURE__ */ createMessageType<PublicationCheckpoint>(
+    'provider.spacewave.api.PublicationCheckpoint',
+    () => [
+      [1, 'id', 4],
+      [2, 'checkpoint', 11, 0, SOCheckpoint.codec],
+      [3, 'deps', 11, 0, PublicationDeps.codec],
+    ],
+  )
+
+/**
+ * PublicationDeps is the dependency descriptor of one obligation.
+ *
+ * @generated from message provider.spacewave.api.PublicationDeps
+ */
+export interface PublicationDeps {
+  /**
+   * UploadFence is the upload queue's last insertion sequence when the work
+   * was accepted. Every block the work references was either already in the
+   * cloud or queued at or below this sequence, so the work's bytes are in the
+   * cloud once the queue holds no insertion at or below it.
+   */
+  uploadFence?: bigint
+}
+
+export const PublicationDeps: MessageType<PublicationDeps> =
+  /* @__PURE__ */ createMessageType<PublicationDeps>(
+    'provider.spacewave.api.PublicationDeps',
+    () => [[1, 'upload_fence', 4]],
   )
 
 /**
