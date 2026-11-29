@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"math/rand/v2"
 	"sync"
 	"time"
 
@@ -29,6 +30,14 @@ const catchupTimeout = 60 * time.Second
 // denialGrace bounds how long a failed write waits for frames the peer sent before closing.
 const denialGrace = 250 * time.Millisecond
 
+// starvedRetryBase and starvedRetryMax bound the jittered backoff before a
+// starved import is retried. The receive's catch-up deadline still bounds
+// the whole request, since the peer holds its pin only that long.
+const (
+	starvedRetryBase = 50 * time.Millisecond
+	starvedRetryMax  = 2 * time.Second
+)
+
 // syncReceive retains an untrusted suffix until its complete target snapshot arrives.
 type syncReceive struct {
 	// head pins the target and its revision for this request.
@@ -49,6 +58,13 @@ type syncReceive struct {
 	// held is the state whose records the request offered, pinned at head
 	// receipt, or nil when the request offered none.
 	held *sobject.SOState
+	// starved is the complete response whose import concurrent local writes
+	// starved. It is retained with the pin until retry fires, or nil.
+	starved *SOSyncSnapshot
+	// starvedRetries counts scheduled retries of starved and sets the backoff.
+	starvedRetries int
+	// retry fires when starved is due to be imported again.
+	retry *time.Timer
 }
 
 // newSyncReceive pins the request floor, offered state and original catch-up deadline.
@@ -69,6 +85,39 @@ func (r *syncReceive) acceptResponse(ctx context.Context, s *SOSync, snapshot *S
 	// Recheck obsolescence with the stream context after the bounded import.
 	recovered := !s.responseObsolete(ctx, r.head)
 	return syncAcknowledgment(r.head.GetRevision()), recovered, nil
+}
+
+// scheduleRetry retains a starved response and arms its jittered, capped
+// backoff. The peer's pin stays in place because no acknowledgment is sent.
+func (r *syncReceive) scheduleRetry(snapshot *SOSyncSnapshot) {
+	// Double the delay per retry up to the cap, then draw from its upper half.
+	delay := min(starvedRetryBase<<min(r.starvedRetries, 8), starvedRetryMax)
+	delay = delay/2 + rand.N(delay/2) //nolint:gosec // jitter spreads retries; it guards no secret.
+	r.starvedRetries++
+
+	// Retain the response and arm the retry.
+	r.starved = snapshot
+	if r.retry == nil {
+		r.retry = time.NewTimer(delay)
+	} else {
+		r.retry.Reset(delay)
+	}
+}
+
+// retryDue returns the channel that fires when a starved response is due,
+// or nil while none is retained. A nil receive has none.
+func (r *syncReceive) retryDue() <-chan time.Time {
+	if r == nil || r.starved == nil {
+		return nil
+	}
+	return r.retry.C
+}
+
+// takeStarved returns the retained starved response and clears it.
+func (r *syncReceive) takeStarved() *SOSyncSnapshot {
+	snapshot := r.starved
+	r.starved = nil
+	return snapshot
 }
 
 // acceptBranch starts a diverged suffix only before any branch or page arrived.
@@ -411,6 +460,12 @@ func (x *syncExchange) advance(
 			return x.terminal
 		}
 		x.inFlight = nil
+	case <-x.receiving.retryDue():
+		// Import the retained starved response again under the authority
+		// this iteration checked.
+		if err := x.acceptSnapshot(ctx, x.receiving.takeStarved()); err != nil {
+			return err
+		}
 	case received := <-incoming:
 		// Re-check authority and consume the received frame.
 		if received.err != nil {
@@ -557,20 +612,10 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 			x.control = x.receiving.recoveryRequired()
 		}
 	case *SOSyncMessage_Snapshot:
-		if x.receiving == nil || x.control != nil {
+		if x.receiving == nil || x.control != nil || x.receiving.starved != nil {
 			return errors.Wrap(sobject.ErrConfigHistoryUnavailable, "peer did not use requested snapshot protocol")
 		}
-		ack, recovered, err := x.receiving.acceptResponse(ctx, x.sync, body.Snapshot)
-		if err != nil {
-			return err
-		}
-
-		// Acknowledge the accepted snapshot and clear the pinned receive.
-		if recovered {
-			x.sync.observer.PeerRecovery(x.remoteID, false)
-		}
-		x.control = ack
-		x.receiving = nil
+		return x.acceptSnapshot(ctx, body.Snapshot)
 	case *SOSyncMessage_Ack:
 		if x.advertised == nil || body.Ack.GetRevision() != x.revision || x.response != nil {
 			return errors.New("invalid sync acknowledgment")
@@ -587,6 +632,32 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 	default:
 		return errors.New("unexpected authenticated sync message")
 	}
+	return nil
+}
+
+// acceptSnapshot imports the pinned response and queues its acknowledgment.
+// A starved import keeps the pin, the received suffix and the response, and
+// schedules a retry instead of ending the exchange.
+func (x *syncExchange) acceptSnapshot(ctx context.Context, snapshot *SOSyncSnapshot) error {
+	// Import the response; retain it for a later retry when starved.
+	ack, recovered, err := x.receiving.acceptResponse(ctx, x.sync, snapshot)
+	if errors.Is(err, sobject.ErrPeerImportStarved) {
+		x.receiving.scheduleRetry(snapshot)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	// Acknowledge the accepted snapshot and clear the pinned receive.
+	if x.receiving.retry != nil {
+		x.receiving.retry.Stop()
+	}
+	if recovered {
+		x.sync.observer.PeerRecovery(x.remoteID, false)
+	}
+	x.control = ack
+	x.receiving = nil
 	return nil
 }
 

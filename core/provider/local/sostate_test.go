@@ -479,3 +479,59 @@ func TestPeerPreparationWriterBudget(t *testing.T) {
 	}
 	t.Logf("C2 measurement: candidate_ops=%d attempts=%d preparation=%s writer_boundary=%s local_writer_wait_and_commit=%s total=%s", len(candidate.GetOps()), attempts, elapsed-held, held, local.elapsed, elapsed)
 }
+
+// TestPeerImportStarvedByLocalWrites commits a local operation during every
+// preparation, so each attempt goes stale. The import stops at the bound with
+// the retryable starvation error and stores nothing, and each local write
+// commits while preparation is still running.
+func TestPeerImportStarvedByLocalWrites(t *testing.T) {
+	// Mount a real state store and count the prepared commits.
+	ctx := t.Context()
+	store := store_kvtx_inmem.NewStore()
+	initial, _, owner := seedTestGenesisState(t, store)
+	watch, lock, funcs := NewObjectStoreSOStateFuncs(ctx, store, "", &SOStateRuns{Reload: func() {}}, stateLayout)
+	var attempts int
+	originalPrepare := funcs.PrepareCommit
+	funcs.PrepareCommit = func(ctx context.Context, id string, capture *sobject.SOStateCapture, next *sobject.SOState, changes []*sobject.SOConfigChange) (func(context.Context) error, error) {
+		attempts++
+		return originalPrepare(ctx, id, capture, next, changes)
+	}
+	host := sobject.NewSOHost(ctx, watch, lock, testSharedObjectID, funcs)
+	t.Cleanup(host.ClearContext)
+	pid, err := peer.IDFromPrivateKey(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Commit one local write inside each access check, failing instead of
+	// hanging if the write waited on the import.
+	var writes int
+	err = host.ImportPeerSnapshot(ctx, initial.Clone(), nil, pid, func(context.Context, *sobject.SOState) error {
+		done := make(chan error, 1)
+		go func() {
+			_, _, err := host.AddLocalOperation(ctx, logrus.NewEntry(logrus.New()), testStepFactorySet(), owner, nil)
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err != nil {
+				return err
+			}
+			writes++
+			return nil
+		case <-time.After(5 * time.Second):
+			t.Fatal("local write waited on the peer import")
+			return nil
+		}
+	})
+	if !errors.Is(err, sobject.ErrPeerImportStarved) {
+		t.Fatalf("import = %v", err)
+	}
+	if attempts != 3 || writes != 3 {
+		t.Fatalf("attempts=%d writes=%d, want 3 each", attempts, writes)
+	}
+	current, err := host.GetHostState(ctx)
+	if err != nil || len(current.GetOps()) != writes {
+		t.Fatalf("local writes lost or candidate stored: ops=%d err=%v", len(current.GetOps()), err)
+	}
+}

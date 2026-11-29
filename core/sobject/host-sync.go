@@ -24,6 +24,11 @@ var ErrParticipantRevoked = errors.New("shared object participant access revoked
 // ErrPreparedStateStale asks the host to prepare again against the accepted version.
 var ErrPreparedStateStale = errors.New("prepared shared object state is stale")
 
+// ErrPeerImportStarved reports that concurrent writes made every bounded
+// preparation attempt stale. The import stored nothing; the caller keeps the
+// candidate and retries it later instead of waiting on the writer.
+var ErrPeerImportStarved = errors.New("peer import preparation starved by concurrent writes")
+
 // SOHostSyncFuncs supplies provider persistence for authenticated peer import.
 // Configure these callbacks when constructing the host, before publishing it.
 type SOHostSyncFuncs struct {

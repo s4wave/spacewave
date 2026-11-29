@@ -108,5 +108,27 @@
     ],
     "expect": "PinnedIndependence",
     "config": "PeerAcceptance.cfg"
+  },
+  {
+    "name": "retry unbounded",
+    "replace": [
+      [
+        "/\\ phase = \"Stale\" /\\ attempts < MaxAttempts",
+        "/\\ phase = \"Stale\""
+      ]
+    ],
+    "expect": "BoundedAttempts",
+    "config": "PeerAcceptance.cfg"
+  },
+  {
+    "name": "starved import prepares under writer",
+    "replace": [
+      [
+        "/\\ phase' = \"Starved\" /\\ writer' = FALSE",
+        "/\\ phase' = \"Starved\" /\\ writer' = TRUE"
+      ]
+    ],
+    "expect": "LocalNeverWaits",
+    "config": "PeerAcceptance.cfg"
   }
 ]

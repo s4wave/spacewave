@@ -7,9 +7,17 @@ import (
 	"github.com/s4wave/spacewave/db/kvtx"
 )
 
+// maxPeerImportAttempts bounds the preparations one import makes before it
+// reports ErrPeerImportStarved. Each attempt verifies the whole candidate, so
+// the bound caps the work local writes can make an import repeat.
+const maxPeerImportAttempts = 3
+
 // preparePeerImport verifies and encodes against a retained version, then
-// conditionally commits. A stale result is discarded and prepared again. The
-// mutation lock below records a result in memory; it never owns a provider writer.
+// conditionally commits. A stale result is discarded and prepared again, at
+// most maxPeerImportAttempts times in all, then the import reports
+// ErrPeerImportStarved. It never prepares under the provider writer, so local
+// writes never wait on it. The mutation lock below records a result in
+// memory; it never owns a provider writer.
 func (s *SOHost) preparePeerImport(ctx context.Context, candidate *SOState, changes []*SOConfigChange, prepare func(SOStateLock) error) error {
 	// Bound untrusted work before capturing provider state.
 	if candidate.SizeVT() > MaxSyncStateSize || len(changes) > MaxConfigSuffixEntries {
@@ -24,7 +32,7 @@ func (s *SOHost) preparePeerImport(ctx context.Context, candidate *SOState, chan
 	}
 
 	// Retry only a comparison failure; a possibly committed write is never retried.
-	for {
+	for range maxPeerImportAttempts {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -41,6 +49,9 @@ func (s *SOHost) preparePeerImport(ctx context.Context, candidate *SOState, chan
 			return err
 		}
 	}
+
+	// Every attempt went stale; report starvation with nothing stored.
+	return ErrPeerImportStarved
 }
 
 // capturePeerState retains a provider's complete accepted version. Hosts whose
