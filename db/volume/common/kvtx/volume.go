@@ -1037,12 +1037,6 @@ func (v *Volume) Delete() error {
 	return nil
 }
 
-// _ is a type assertion
-var (
-	_ volume.Volume = (*Volume)(nil)
-	_ KvtxVolume    = (*Volume)(nil)
-)
-
 // CaptureDurability returns the backing store's fixed ordered commit prefix.
 func (v *Volume) CaptureDurability() kvtx.DurabilityPosition {
 	if v.ordered == nil {
@@ -1050,3 +1044,9 @@ func (v *Volume) CaptureDurability() kvtx.DurabilityPosition {
 	}
 	return v.ordered.CaptureDurability()
 }
+
+// _ is a type assertion
+var (
+	_ volume.Volume = (*Volume)(nil)
+	_ KvtxVolume    = (*Volume)(nil)
+)

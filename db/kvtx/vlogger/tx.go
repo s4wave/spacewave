@@ -250,13 +250,13 @@ func (t *Tx) Discard() {
 	}
 }
 
+// CommitOrdered logs the commit and forwards ordering and its context receipt.
+func (t *Tx) CommitOrdered(ctx context.Context) error {
+	return t.commit(ctx, true)
+}
+
 // _ is a type assertion
 var (
 	_ kvtx.Tx            = (*Tx)(nil)
 	_ kvtx.PrefetchTxOps = (*Tx)(nil)
 )
-
-// CommitOrdered logs the commit and forwards ordering and its context receipt.
-func (t *Tx) CommitOrdered(ctx context.Context) error {
-	return t.commit(ctx, true)
-}

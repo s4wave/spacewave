@@ -106,9 +106,6 @@ func (v *Volume) Delete() error {
 	return errors.Wrap(ErrRefused, "delete volume")
 }
 
-// _ is a type assertion
-var _ volume.Volume = (*Volume)(nil)
-
 // OrdersWrites forwards the underlying volume's write-ordering guarantee.
 func (v *Volume) OrdersWrites() bool { return volume.OrdersWrites(v.inner) }
 
@@ -119,3 +116,6 @@ func (v *Volume) WaitDurable(ctx context.Context) error { return volume.WaitDura
 func (v *Volume) CaptureDurability() kvtx.DurabilityPosition {
 	return volume.CaptureDurability(v.inner)
 }
+
+// _ is a type assertion
+var _ volume.Volume = (*Volume)(nil)

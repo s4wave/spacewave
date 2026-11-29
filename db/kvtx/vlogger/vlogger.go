@@ -60,12 +60,6 @@ func (l *VLoggerStore) ReadOnly() bool {
 	return ok && s.ReadOnly()
 }
 
-// _ is a type assertion
-var (
-	_ kvtx.WriterQueueStore = (*VLoggerStore)(nil)
-	_ kvtx.ReadOnlyStore    = (*VLoggerStore)(nil)
-)
-
 // Sync makes the wrapped store's ordered commits durable. Other stores complete
 // every commit durably and have no outstanding prefix.
 func (l *VLoggerStore) Sync(ctx context.Context) error {
@@ -87,3 +81,9 @@ func (l *VLoggerStore) CaptureDurability() kvtx.DurabilityPosition {
 	}
 	return kvtx.DurabilityPosition{}
 }
+
+// _ is a type assertion
+var (
+	_ kvtx.WriterQueueStore = (*VLoggerStore)(nil)
+	_ kvtx.ReadOnlyStore    = (*VLoggerStore)(nil)
+)

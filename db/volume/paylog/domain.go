@@ -63,14 +63,14 @@ func (d *Domain) WritersWaiting() bool {
 	return d.s.waiting.Load() != 0
 }
 
+// CaptureDurability returns the index prefix that includes this domain's writes.
+func (d *Domain) CaptureDurability() kvtx.DurabilityPosition {
+	return d.s.index.CaptureDurability()
+}
+
 // _ is a type assertion
 var (
 	_ kvtx.AtomicCommitStore  = (*Domain)(nil)
 	_ kvtx.OrderedCommitStore = (*Domain)(nil)
 	_ kvtx.WriterQueueStore   = (*Domain)(nil)
 )
-
-// CaptureDurability returns the index prefix that includes this domain's writes.
-func (d *Domain) CaptureDurability() kvtx.DurabilityPosition {
-	return d.s.index.CaptureDurability()
-}
