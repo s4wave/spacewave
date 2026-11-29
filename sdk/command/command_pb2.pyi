@@ -115,7 +115,7 @@ class KeybindingOverrideSet(_message.Message):
     def __init__(self, web_overrides: _Optional[_Iterable[_Union[KeybindingCommandOverride, _Mapping]]] = ..., tui_overrides: _Optional[_Iterable[_Union[KeybindingCommandOverride, _Mapping]]] = ..., web_settings: _Optional[_Union[KeybindingOverrideSettings, _Mapping]] = ..., tui_settings: _Optional[_Union[KeybindingOverrideSettings, _Mapping]] = ...) -> None: ...
 
 class Command(_message.Message):
-    __slots__ = ("command_id", "label", "menu_path", "menu_group", "menu_order", "icon", "description", "has_sub_items", "default_bindings", "search_aliases")
+    __slots__ = ("command_id", "label", "menu_path", "menu_group", "menu_order", "icon", "description", "has_sub_items", "default_bindings", "search_aliases", "sub_items_revision")
     COMMAND_ID_FIELD_NUMBER: _ClassVar[int]
     LABEL_FIELD_NUMBER: _ClassVar[int]
     MENU_PATH_FIELD_NUMBER: _ClassVar[int]
@@ -126,6 +126,7 @@ class Command(_message.Message):
     HAS_SUB_ITEMS_FIELD_NUMBER: _ClassVar[int]
     DEFAULT_BINDINGS_FIELD_NUMBER: _ClassVar[int]
     SEARCH_ALIASES_FIELD_NUMBER: _ClassVar[int]
+    SUB_ITEMS_REVISION_FIELD_NUMBER: _ClassVar[int]
     command_id: str
     label: str
     menu_path: str
@@ -136,4 +137,5 @@ class Command(_message.Message):
     has_sub_items: bool
     default_bindings: _containers.RepeatedCompositeFieldContainer[CommandBinding]
     search_aliases: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, command_id: _Optional[str] = ..., label: _Optional[str] = ..., menu_path: _Optional[str] = ..., menu_group: _Optional[int] = ..., menu_order: _Optional[int] = ..., icon: _Optional[str] = ..., description: _Optional[str] = ..., has_sub_items: _Optional[bool] = ..., default_bindings: _Optional[_Iterable[_Union[CommandBinding, _Mapping]]] = ..., search_aliases: _Optional[_Iterable[str]] = ...) -> None: ...
+    sub_items_revision: str
+    def __init__(self, command_id: _Optional[str] = ..., label: _Optional[str] = ..., menu_path: _Optional[str] = ..., menu_group: _Optional[int] = ..., menu_order: _Optional[int] = ..., icon: _Optional[str] = ..., description: _Optional[str] = ..., has_sub_items: _Optional[bool] = ..., default_bindings: _Optional[_Iterable[_Union[CommandBinding, _Mapping]]] = ..., search_aliases: _Optional[_Iterable[str]] = ..., sub_items_revision: _Optional[str] = ...) -> None: ...
