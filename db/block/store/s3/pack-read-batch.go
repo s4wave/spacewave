@@ -466,7 +466,8 @@ func comparePlace(id string, off int64, e batchExtent) int {
 }
 
 // locateExtents returns the extent of each ref whose h row holds one and
-// identifies a registered pack the table holds, reading every row in one snapshot. As with
+// identifies a pack the table holds, of a number no held pack holds, reading
+// every row in one snapshot. As with
 // locateExtent, a pack sharing its number with another may be the wrong one,
 // and the caller checks the bytes against the block's hash.
 func (x *packIndex) locateExtents(ctx context.Context, refs []*block.BlockRef) ([]batchExtent, error) {
@@ -493,7 +494,7 @@ func (x *packIndex) locateExtents(ctx context.Context, refs []*block.BlockRef) (
 		}
 		x.mtx.RLock()
 		var id string
-		if int(row.num) < len(x.ids) && !x.heldLocked(x.ids[row.num]) {
+		if int(row.num) < len(x.ids) && !x.heldNumLocked(row.num) {
 			id = x.ids[row.num]
 		}
 		x.mtx.RUnlock()

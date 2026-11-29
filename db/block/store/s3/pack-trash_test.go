@@ -82,8 +82,8 @@ func rowNum(t *testing.T, kv kvtx.Store, ref *block.BlockRef) (uint32, bool) {
 // TestTrashRemove trashes and removes a pack over each index volume: the moves
 // the states refuse, the removal that waits for the trash, the read that
 // finds a trashing pack in the trash and keeps it, and the h row repair that
-// points a shared key at a registered or a held holder and deletes the rows
-// no other pack holds, across a restart.
+// points a shared key at a registered or a held holder and leaves the rows no
+// other pack holds naming the removed number, across a restart.
 func TestTrashRemove(t *testing.T) {
 	eachIndexVolume(t, testTrashRemove)
 }
@@ -186,8 +186,9 @@ func testTrashRemove(t *testing.T, kind string) {
 
 	// A removal killed after its repair is finished by the next, and a
 	// repeat changes nothing. The row of the key the removal left out still
-	// names the dropped pack, until a call naming it with the key prunes it.
-	if err := s.index.repairRows(ctx, []string{packR}, keys[:3], true); err != nil {
+	// names the dropped pack, and so does it after a call naming the key,
+	// since no other pack holds it.
+	if err := s.index.repairRows(ctx, []string{packR}, keys[:3]); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -219,8 +220,8 @@ func testTrashRemove(t *testing.T, kind string) {
 			t.Fatalf("y's row names %d, %v; want pack h2's %d", num, ok, numH2)
 		}
 		for _, ref := range r[2:] {
-			if _, ok := rowNum(t, kv, ref); ok {
-				t.Fatal("a row remains for a key only the removed pack held")
+			if num, ok := rowNum(t, kv, ref); !ok || num != numR {
+				t.Fatalf("the row of a key only the removed pack held = %d, %v; want its number %d", num, ok, numR)
 			}
 		}
 		if _, ok := s.index.heldState(packR); ok {
@@ -372,32 +373,33 @@ func testTrashRemove(t *testing.T, kind string) {
 // TestRemoveKeepsLiveRows tries to make Remove drop an h row a live pack still
 // needs, over each index volume: a row that names a registered pack, a holder
 // list that names only packs gone or removed in the same call, a holder the
-// table lacks, and a number a live pack shares. Each row stays, and its block
-// still reads.
+// table lacks, a number a live pack shares, and a holder list that leaves out
+// an indexed pack that holds the key. No row is deleted, and every block a
+// live pack holds still reads, across a restart.
 func TestRemoveKeepsLiveRows(t *testing.T) {
 	eachIndexVolume(t, func(t *testing.T, kind string) {
 		ctx := t.Context()
 		_, client := newFakeBucket(t, nil)
 		kv := newIndexKV(t, kind)
 		s := openSweepStore(client, kv)
-		defer s.Close()
+		defer func() { s.Close() }()
 
 		// Write the two packs to remove, then a registered pack that takes
-		// a's row, and a pack whose number the test makes shared with r's.
+		// a's row, a pack whose number the test makes shared with r's, and
+		// a pack holding c, which q writes again later so c's row names q.
+		dup := putDatas(ctx, t, s, "c", "n0")
 		r := putDatas(ctx, t, s, "a", "r0", "r1")
-		q := putDatas(ctx, t, s, "b", "q0")
+		q := putDatas(ctx, t, s, "b", "q0", "c")
 		live := putDatas(ctx, t, s, "a")
 		shared := putDatas(ctx, t, s, "s0")
-		packR, packQ, packLive, packShared := packOf(t, s, r[1]), packOf(t, s, q[1]), packOf(t, s, live[0]), packOf(t, s, shared[0])
-		if packOf(t, s, r[0]) != packLive {
-			t.Fatal("a's row does not name the live pack")
+		packR, packQ, packLive, packShared, packDup := packOf(t, s, r[1]), packOf(t, s, q[1]), packOf(t, s, live[0]), packOf(t, s, shared[0]), packOf(t, s, dup[1])
+		if packOf(t, s, r[0]) != packLive || packOf(t, s, q[2]) != packQ || !s.index.Indexed(packDup) {
+			t.Fatal("a's row does not name the live pack, or c's row does not name q")
 		}
-		s.index.mtx.Lock()
-		numR, numLive := s.index.rows[packR].num, s.index.rows[packLive].num
-		row := s.index.rows[packShared]
-		row.num = numR
-		s.index.rows[packShared] = row
-		s.index.mtx.Unlock()
+		s.index.mtx.RLock()
+		numR, numQ, numLive := s.index.rows[packR].num, s.index.rows[packQ].num, s.index.rows[packLive].num
+		s.index.mtx.RUnlock()
+		shareNumber(t, s, kv, packShared, packR, packR, shared)
 
 		// Trash both packs.
 		if err := s.Quarantine(ctx, []string{packR, packQ}); err != nil {
@@ -410,14 +412,15 @@ func TestRemoveKeepsLiveRows(t *testing.T) {
 		trashMove(ctx, t, client, "p/", packQ)
 
 		// Remove them with holder lists that name no live holder: a's row
-		// names the live pack, so it stays; r0's number is shared, so its
-		// row stays; b's holders are the other removed pack and a ghost, so
-		// its row goes, as does q0's.
+		// names the live pack, so it stays; the rest keep the removed
+		// numbers, the shared one included, and c's row keeps q's number
+		// though its list leaves out the indexed pack that holds c.
 		keys := []KeyHolders{
 			{Key: hashKey(r[0])},
 			{Key: hashKey(r[1]), Others: []string{packQ, "ghost"}},
 			{Key: hashKey(q[0]), Others: []string{packR, "ghost"}},
 			{Key: hashKey(q[1])},
+			{Key: hashKey(q[2])},
 		}
 		if err := s.Remove(ctx, []string{packR, packQ}, keys); err != nil {
 			t.Fatal(err)
@@ -425,22 +428,128 @@ func TestRemoveKeepsLiveRows(t *testing.T) {
 		if num, ok := rowNum(t, kv, r[0]); !ok || num != numLive {
 			t.Fatalf("a's row = %d, %v; want the live pack's %d", num, ok, numLive)
 		}
-		if num, ok := rowNum(t, kv, r[1]); !ok || num != numR {
-			t.Fatalf("r0's row = %d, %v; want the shared number %d kept", num, ok, numR)
-		}
-		for _, ref := range q {
-			if _, ok := rowNum(t, kv, ref); ok {
-				t.Fatal("a row remains for a key only the removed packs held")
+		for i, ref := range []*block.BlockRef{r[1], shared[0], q[0], q[1], q[2]} {
+			want := []uint32{numR, numR, numQ, numQ, numQ}[i]
+			if num, ok := rowNum(t, kv, ref); !ok || num != want {
+				t.Fatalf("row %d = %d, %v; want the removed number %d kept", i, num, ok, want)
 			}
 		}
 
-		// The live pack's blocks still read, and so does the pack sharing
-		// the removed number.
-		if data, found, err := s.GetBlock(ctx, live[0]); err != nil || !found || string(data) != "a" {
-			t.Fatalf("read of a = %q, %v, %v", data, found, err)
+		// The live pack's blocks still read, as do the pack sharing the
+		// removed number and the duplicate holder the list left out, and a
+		// block only the removed packs held reads as missing.
+		check := func(s *PackStore) {
+			t.Helper()
+			for _, c := range []struct {
+				ref  *block.BlockRef
+				data string
+			}{{live[0], "a"}, {dup[0], "c"}, {dup[1], "n0"}} {
+				if data, found, err := s.GetBlock(ctx, c.ref); err != nil || !found || string(data) != c.data {
+					t.Fatalf("read of %s = %q, %v, %v", c.data, data, found, err)
+				}
+			}
+			if _, found, err := s.GetBlock(ctx, q[1]); err != nil || found {
+				t.Fatalf("read of a removed block = %v, %v", found, err)
+			}
 		}
+		check(s)
 		if data, found, err := s.GetBlock(ctx, shared[0]); err != nil || !found || string(data) != "s0" {
 			t.Fatalf("read of s0 = %q, %v, %v", data, found, err)
 		}
+		s.Close()
+		s = openSweepStore(client, kv)
+		check(s)
+	})
+}
+
+// TestTrashReadRecordsMiss tries to make a read of a block only a trashing
+// pack holds fail without a recorded miss, over each index volume: the
+// block's row names a removed number, or a number a registered pack shares
+// and the table maps to it, the first across a restart. Each read fails
+// naming the pack, and Remove then refuses it. A block a registered pack also holds, whose row names the
+// trashing pack, reads from the registered pack, across a restart.
+func TestTrashReadRecordsMiss(t *testing.T) {
+	eachIndexVolume(t, func(t *testing.T, kind string) {
+		for _, layout := range []string{"removed-number", "shared-number"} {
+			t.Run(layout, func(t *testing.T) {
+				ctx := t.Context()
+				_, client := newFakeBucket(t, nil)
+				kv := newIndexKV(t, kind)
+				s := openSweepStore(client, kv)
+				defer func() { s.Close() }()
+				v := putDatas(ctx, t, s, "v0")
+				sib := putDatas(ctx, t, s, "s0")
+				packV, packS := packOf(t, s, v[0]), packOf(t, s, sib[0])
+				if layout == "removed-number" {
+					setRow(t, kv, v[0], 9999)
+				} else {
+					shareNumber(t, s, kv, packS, packV, packS, sib)
+				}
+				if err := s.Quarantine(ctx, []string{packV}); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.BeginTrash(ctx, []string{packV}); err != nil {
+					t.Fatal(err)
+				}
+				trashMove(ctx, t, client, "p/", packV)
+
+				// A restart leaves the trashing pack unpublished until a
+				// read loads every entry. The shared number lives only in
+				// memory, so that layout reads without one.
+				if layout == "removed-number" {
+					s.Close()
+					s = openSweepStore(client, kv)
+				}
+
+				// The read fails and records the miss, so Remove refuses.
+				if _, _, err := s.GetBlock(ctx, v[0]); !errors.Is(err, ErrNotFound) {
+					t.Fatalf("read of a trashed block = %v, want not found", err)
+				}
+				hold, _, err := s.index.readHold(ctx, packV)
+				if err != nil || hold.event == 0 || !bytes.Equal(hold.key, hashKey(v[0])) {
+					t.Fatalf("miss record = %+v, %v", hold, err)
+				}
+				if err := s.Remove(ctx, []string{packV}, []KeyHolders{{Key: hashKey(v[0])}}); err == nil {
+					t.Fatal("removed a pack a read needed")
+				}
+				if data, found, err := s.GetBlock(ctx, sib[0]); err != nil || !found || string(data) != "s0" {
+					t.Fatalf("read of s0 = %q, %v, %v", data, found, err)
+				}
+			})
+		}
+
+		t.Run("indexed-duplicate", func(t *testing.T) {
+			ctx := t.Context()
+			_, client := newFakeBucket(t, nil)
+			kv := newIndexKV(t, kind)
+			s := openSweepStore(client, kv)
+			defer func() { s.Close() }()
+			n := putDatas(ctx, t, s, "y", "n1")
+			v := putDatas(ctx, t, s, "y", "v1")
+			packN, packV := packOf(t, s, n[1]), packOf(t, s, v[1])
+			if packOf(t, s, v[0]) != packV || !s.index.Indexed(packN) {
+				t.Fatal("y's row should name V, and N should be indexed")
+			}
+			if err := s.Quarantine(ctx, []string{packV}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.BeginTrash(ctx, []string{packV}); err != nil {
+				t.Fatal(err)
+			}
+			trashMove(ctx, t, client, "p/", packV)
+			check := func(s *PackStore) {
+				t.Helper()
+				if data, found, err := s.GetBlock(ctx, v[0]); err != nil || !found || string(data) != "y" {
+					t.Fatalf("read of y = %q, %v, %v", data, found, err)
+				}
+				if hold, _, err := s.index.readHold(ctx, packV); err != nil || hold.event != 0 {
+					t.Fatalf("the read of y recorded a miss on the trashing pack: %+v, %v", hold, err)
+				}
+			}
+			check(s)
+			s.Close()
+			s = openSweepStore(client, kv)
+			check(s)
+		})
 	})
 }

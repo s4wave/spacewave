@@ -517,13 +517,24 @@ func (s *PackStore) PutPackFile(ctx context.Context, id string, data []byte) (*p
 // HasPackfile reports whether the store holds pack id registered: its entry
 // listed and, with an index, every key indexed. A pack whose upload stopped
 // before its keys were indexed reports false, so its writer uploads it again.
+// A caller that hears true may drop its own copy, so a quarantined pack is
+// lifted before the answer, and a trashing one fails the call, which keeps
+// the caller's copy until the pack is restored.
 func (s *PackStore) HasPackfile(ctx context.Context, id string) (bool, error) {
 	// Load the entries, then check the index or the listing.
 	if err := s.loadEntries(ctx); err != nil {
 		return false, err
 	}
 	if s.index != nil {
-		return s.index.Indexed(id), nil
+		if !s.index.Indexed(id) {
+			return false, nil
+		}
+		if s.index.isHeld(id) {
+			if err := s.Lift(ctx, []string{id}); err != nil {
+				return false, errors.Wrap(err, "claim a held pack")
+			}
+		}
+		return true, nil
 	}
 	var listed bool
 	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {

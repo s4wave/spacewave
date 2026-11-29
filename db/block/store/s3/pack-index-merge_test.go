@@ -11,7 +11,8 @@ import (
 )
 
 // TestMergePackIndex merges an index into one that already lists a pack of it
-// unindexed and holds a pack of its own, then merges again.
+// unindexed and holds a pack of its own, then merges again. A pack the source
+// holds in the trashing state keeps its state.
 func TestMergePackIndex(t *testing.T) {
 	ctx := t.Context()
 	newIndex := func() *packIndex {
@@ -28,7 +29,8 @@ func TestMergePackIndex(t *testing.T) {
 		return &packfile.PackfileEntry{Id: id}
 	}
 
-	// The source indexed packs a, b and c, and lists d unindexed.
+	// The source indexed packs a, b and c, and lists d unindexed and
+	// trashing.
 	src := newIndex()
 	for _, id := range []string{"a", "b", "c"} {
 		if err := src.addWritten(ctx, entry(id), keysOf(id), nil); err != nil {
@@ -37,6 +39,9 @@ func TestMergePackIndex(t *testing.T) {
 	}
 	src.buffered = append(src.buffered, entry("d"))
 	if err := src.flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.writeHolds(ctx, []string{"d"}, []packHold{{state: PackTrashing, since: 1}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -82,6 +87,11 @@ func TestMergePackIndex(t *testing.T) {
 		if got.Indexed(id) != indexed {
 			t.Fatalf("pack %s indexed %v, want %v", id, got.Indexed(id), indexed)
 		}
+	}
+
+	// d keeps its trashing state.
+	if got.held["d"] != PackTrashing || len(got.held) != 1 {
+		t.Fatalf("held packs after the merge = %v, want d trashing", got.held)
 	}
 
 	// Every key locates in its own pack under the destination's numbers.

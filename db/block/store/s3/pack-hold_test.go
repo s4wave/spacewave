@@ -177,8 +177,9 @@ func TestQuarantineStatLifts(t *testing.T) {
 }
 
 // TestQuarantineMoves checks the moves the states refuse, the command's lift,
-// the miss a trashing pack records, the held packs Packs reports, and that a
-// remove forgets the pack's row.
+// the miss a trashing pack records, the held packs Packs reports, the answer
+// HasPackfile gives a writer for a held pack, and that a remove forgets the
+// pack's row.
 func TestQuarantineMoves(t *testing.T) {
 	eachIndexVolume(t, func(t *testing.T, kind string) {
 		ctx := t.Context()
@@ -202,6 +203,11 @@ func TestQuarantineMoves(t *testing.T) {
 		defer rewriting.Close()
 		if err := rewriting.Quarantine(ctx, []string{packA}); err == nil {
 			t.Fatal("quarantined on a store that rewrites its packs")
+		}
+		merging := NewPackStore(logrus.NewEntry(logrus.New()), client, "bucket", "p/", &PackStoreOptions{KeepPacks: true, MergeTailBytes: 1 << 20, Index: newIndexKV(t, "memory"), SoleWriter: true})
+		defer merging.Close()
+		if err := merging.Quarantine(ctx, []string{packA}); err == nil {
+			t.Fatal("quarantined on a store that merges its tails")
 		}
 
 		// The command's lift records no block.
@@ -262,6 +268,25 @@ func TestQuarantineMoves(t *testing.T) {
 			t.Fatalf("miss record = %+v, %v, %v", hold, ok, err)
 		}
 
+		// A writer asking whether the store holds a pack lifts a
+		// quarantined one before it hears yes, and hears an error for a
+		// trashing one, so it keeps its copy.
+		if err := s.Quarantine(ctx, []string{packA}); err != nil {
+			t.Fatal(err)
+		}
+		if has, err := s.HasPackfile(ctx, packA); err != nil || !has {
+			t.Fatalf("HasPackfile of a quarantined pack = %v, %v", has, err)
+		}
+		if got := heldStateOf(t, s, packA); got != PackRegistered {
+			t.Fatalf("HasPackfile left pack a %v, want registered", got)
+		}
+		if has, err := s.HasPackfile(ctx, packB); err == nil || has {
+			t.Fatalf("HasPackfile of a trashing pack = %v, %v; want an error", has, err)
+		}
+		if got := heldStateOf(t, s, packB); got != PackTrashing {
+			t.Fatalf("HasPackfile moved pack b to %v", got)
+		}
+
 		// A remove forgets the row and the state.
 		s.updateEntries(nil, []string{packB})
 		if n := rowCount(t, kv, indexHoldPrefix); n != 1 {
@@ -320,4 +345,80 @@ func TestQuarantineConcurrentReads(t *testing.T) {
 	for err := range errs {
 		t.Error(err)
 	}
+}
+
+// shareNumber gives pack s the number of pack v, as an index whose writes ran
+// before its table loaded did: s's rows and the h rows of sRefs name v's
+// number, which the table maps to owner. It changes only the in-memory table,
+// so the caller must not restart the store.
+func shareNumber(t *testing.T, st *PackStore, kv kvtx.Store, s, v, owner string, sRefs []*block.BlockRef) {
+	t.Helper()
+	st.index.mtx.Lock()
+	num := st.index.rows[v].num
+	old := st.index.rows[s]
+	st.index.ids[old.num] = ""
+	st.index.rows[s] = packRow{num: num, indexed: old.indexed}
+	st.index.ids[num] = owner
+	st.index.version.Add(1)
+	st.index.mtx.Unlock()
+	for _, ref := range sRefs {
+		setRow(t, kv, ref, num)
+	}
+}
+
+// TestQuarantineSharedNumber quarantines a pack whose number a registered
+// pack shares, over each index volume, once with the table mapping the
+// number to the held pack and once to the registered one. Either way the
+// registered pack's block still reads, the held pack's block neither locates
+// nor confirms, so no writer drops its copy on the word of a held pack, and
+// the lift places both again.
+func TestQuarantineSharedNumber(t *testing.T) {
+	eachIndexVolume(t, func(t *testing.T, kind string) {
+		for _, heldOwns := range []bool{true, false} {
+			t.Run(fmt.Sprintf("held-owner=%v", heldOwns), func(t *testing.T) {
+				ctx := t.Context()
+				_, client := newFakeBucket(t, nil)
+				kv := newIndexKV(t, kind)
+				s := openSweepStore(client, kv)
+				defer s.Close()
+				v := putDatas(ctx, t, s, "v0")
+				sib := putDatas(ctx, t, s, "s0")
+				packV, packS := packOf(t, s, v[0]), packOf(t, s, sib[0])
+				owner := packS
+				if heldOwns {
+					owner = packV
+				}
+				shareNumber(t, s, kv, packS, packV, owner, sib)
+				if err := s.Quarantine(ctx, []string{packV}); err != nil {
+					t.Fatal(err)
+				}
+
+				// The registered sibling's block reads, and the held pack's
+				// block neither locates nor confirms.
+				if data, found, err := s.GetBlock(ctx, sib[0]); err != nil || !found || string(data) != "s0" {
+					t.Fatalf("read of s0 = %q, %v, %v", data, found, err)
+				}
+				if heldStateOf(t, s, packV) != PackQuarantined {
+					t.Fatal("the read of a registered pack's block lifted the held pack")
+				}
+				if located, err := s.LocateBlocks(ctx, v); err != nil || located[0] {
+					t.Fatalf("locate of a held block = %v, %v", located, err)
+				}
+				if confirmed, err := s.ConfirmDurable(ctx, v); err != nil || confirmed[0] {
+					t.Fatalf("confirm of a held block = %v, %v", confirmed, err)
+				}
+
+				// The lift places the shared number again.
+				if err := s.Lift(ctx, []string{packV}); err != nil {
+					t.Fatal(err)
+				}
+				if located, err := s.LocateBlocks(ctx, sib); err != nil || !located[0] {
+					t.Fatalf("locate of s0 after the lift = %v, %v", located, err)
+				}
+				if data, found, err := s.GetBlock(ctx, v[0]); err != nil || !found || string(data) != "v0" {
+					t.Fatalf("read of v0 after the lift = %q, %v, %v", data, found, err)
+				}
+			})
+		}
+	})
 }

@@ -145,6 +145,11 @@ type packIndex struct {
 	// it lacks is registered. Changed with mtx held, and by the PackStore
 	// under its hold lock and bcast, so the manifests move with it.
 	held map[string]PackState
+	// heldNums counts the held packs of each pack number, kept with held. A
+	// number older builds gave to several packs is held while any of them
+	// is, so an h row of that number neither places nor confirms its key:
+	// the row may name the held pack whatever pack ids maps the number to.
+	heldNums map[uint32]int
 	// heldCount is len(held), read without mtx by the reads, which skip
 	// every held check while it is zero.
 	heldCount atomic.Int64
@@ -159,6 +164,7 @@ func newPackIndex(store kvtx.Store, readOnly bool) *packIndex {
 		pending:  make(map[string]*packfile.PackfileEntry),
 		work:     make(chan struct{}, 1),
 		held:     make(map[string]PackState),
+		heldNums: make(map[uint32]int),
 	}
 }
 
@@ -481,6 +487,7 @@ func (x *packIndex) forgetRow(id string, row packRow) {
 	if x.rows[id] != row {
 		return
 	}
+	x.setHeldLocked(id, PackRegistered)
 	delete(x.rows, id)
 	x.version.Add(1)
 	if int(row.num) < len(x.ids) && x.ids[row.num] == id {
@@ -880,12 +887,12 @@ func (x *packIndex) remove(ctx context.Context, ids []string) error {
 	// pack can reach.
 	x.mtx.Lock()
 	for _, id := range ids {
-		if row, ok := x.rows[id]; ok {
+		x.setHeldLocked(id, PackRegistered)
+		if row, ok := x.rows[id]; ok && x.ids[row.num] == id {
 			x.ids[row.num] = ""
 		}
 		delete(x.rows, id)
 		delete(x.pending, id)
-		x.setHeldLocked(id, PackRegistered)
 	}
 	x.forgetQueuedTailsLocked(ids)
 	next := uint32(len(x.ids)) //nolint:gosec // 2^32 packs cannot exist.
@@ -977,46 +984,60 @@ func (x *packIndex) cacheTail(ctx context.Context, packID string, tail []byte) {
 }
 
 // Locate returns the registered pack that holds a block key, as the locator
-// of the main manifest. A row that identifies a removed pack reports found
-// with an empty id: the block may sit in an older pack the row shadowed, so
-// the lookup must test every filter rather than end. A row that identifies a
-// held pack reports not found, as for a key in no indexed pack: the held
-// packs are in no filter list the lookup tests, and a block only they hold is
-// read by the fallback.
+// of the main manifest. A row that names a removed pack, or a number a held
+// pack holds, reports found with an empty id: the block may sit in a
+// registered pack the row shadowed or that shares the number, so the lookup
+// must test every filter rather than end. A block only held packs hold is read
+// by the fallback.
 func (x *packIndex) Locate(ctx context.Context, key []byte) (string, bool, error) {
-	id, found, err := x.locateAny(ctx, key)
-	if err != nil || !found || !x.isHeld(id) {
-		return id, found, err
+	// Read the key's row number.
+	num, found, err := x.rowNum(ctx, key)
+	if err != nil || !found {
+		return "", false, err
 	}
-	return "", false, nil
+
+	// Name its registered pack, or none for a removed or held number.
+	x.mtx.RLock()
+	defer x.mtx.RUnlock()
+	if int(num) >= len(x.ids) || x.heldNumLocked(num) {
+		return "", true, nil
+	}
+	return x.ids[num], true, nil
 }
 
-// locateAny returns the pack that holds a block key, held or not, as Locate
-// does otherwise.
+// locateAny returns the pack the h row of a block key names, held or not, and
+// "" with found set when the row names a removed pack.
 func (x *packIndex) locateAny(ctx context.Context, key []byte) (string, bool, error) {
-	// Read the key's h row.
-	tx, err := x.store.NewTransaction(ctx, false)
-	if err != nil {
+	// Read the key's row number.
+	num, found, err := x.rowNum(ctx, key)
+	if err != nil || !found {
 		return "", false, err
-	}
-	defer tx.Discard()
-	value, ok, err := tx.Get(ctx, hashRowKey(key))
-	if err != nil || !ok {
-		return "", false, err
-	}
-	row, ok := parseHashValue(value)
-	if !ok {
-		return "", false, nil
 	}
 
 	// Name its pack, or none when the pack was removed.
-	num := row.num
 	x.mtx.RLock()
 	defer x.mtx.RUnlock()
 	if int(num) >= len(x.ids) {
 		return "", true, nil
 	}
 	return x.ids[num], true, nil
+}
+
+// rowNum returns the pack number the h row of a block key names, and false
+// when the key has no valid row.
+func (x *packIndex) rowNum(ctx context.Context, key []byte) (uint32, bool, error) {
+	// Read and parse the row in one snapshot.
+	tx, err := x.store.NewTransaction(ctx, false)
+	if err != nil {
+		return 0, false, err
+	}
+	defer tx.Discard()
+	value, ok, err := tx.Get(ctx, hashRowKey(key))
+	if err != nil || !ok {
+		return 0, false, err
+	}
+	row, ok := parseHashValue(value)
+	return row.num, ok, nil
 }
 
 // locateExtent returns the pack and byte range of a block key when its h row
@@ -1039,10 +1060,11 @@ func (x *packIndex) locateExtent(ctx context.Context, key []byte) (id string, of
 		return "", 0, 0, false, nil
 	}
 
-	// Name its pack, which must still be in the table and not held.
+	// Name its pack, which must still be in the table, of a number no held
+	// pack holds.
 	x.mtx.RLock()
 	defer x.mtx.RUnlock()
-	if int(row.num) >= len(x.ids) || x.ids[row.num] == "" || x.heldLocked(x.ids[row.num]) {
+	if int(row.num) >= len(x.ids) || x.ids[row.num] == "" || x.heldNumLocked(row.num) {
 		return "", 0, 0, false, nil
 	}
 	return x.ids[row.num], int64(row.off), int(row.size), true, nil
@@ -1050,9 +1072,10 @@ func (x *packIndex) locateExtent(ctx context.Context, key []byte) (id string, of
 
 // locate reads the rows of keys in one snapshot, sets placed for each key that
 // has one, and returns the id of the pack each row identifies: "" for a key
-// with no row, a nil key, or a row identifying a removed pack. A row
-// identifying a held pack neither places its key nor names the pack, so no
-// lookup publishes it and no locate reports its blocks held.
+// with no row, a nil key, or a row identifying a removed pack. A row of a
+// number a held pack holds places its key as a removed pack's row does, so a
+// miss tests every pack, and names no pack, so no lookup publishes the held
+// pack and no locate reports its blocks held.
 func (x *packIndex) locate(ctx context.Context, keys [][]byte, placed []bool) ([]string, error) {
 	// Read every row in one snapshot.
 	tx, err := x.store.NewTransaction(ctx, false)
@@ -1077,15 +1100,10 @@ func (x *packIndex) locate(ctx context.Context, keys [][]byte, placed []bool) ([
 		}
 		num := row.num
 		x.mtx.RLock()
-		if int(num) < len(x.ids) {
+		if int(num) < len(x.ids) && !x.heldNumLocked(num) {
 			ids[i] = x.ids[num]
 		}
-		held := x.heldLocked(ids[i])
 		x.mtx.RUnlock()
-		if held {
-			ids[i] = ""
-			continue
-		}
 		placed[i] = true
 	}
 	return ids, nil
@@ -1121,8 +1139,9 @@ func (x *packIndex) locateAll(ctx context.Context, keys [][]byte) ([]bool, error
 // durability proof, since the tail that wrote the extent listed the block in a
 // held pack either way. A bare row, which records only a number, may come from
 // such a shared number without any tail behind it, so it proves nothing here,
-// and neither does a missing row. A row identifying a held pack proves
-// nothing either: the pack may leave the bucket once it is trashed.
+// and neither does a missing row. A row of a number a held pack holds proves
+// nothing either: the row may name the held pack, which may leave the bucket
+// once it is trashed, whichever pack the number maps to.
 func (x *packIndex) confirmAll(ctx context.Context, keys [][]byte) ([]bool, error) {
 	// Read every row in one snapshot.
 	tx, err := x.store.NewTransaction(ctx, false)
@@ -1146,7 +1165,7 @@ func (x *packIndex) confirmAll(ctx context.Context, keys [][]byte) ([]bool, erro
 			continue
 		}
 		x.mtx.RLock()
-		out[i] = int(row.num) < len(x.ids) && x.ids[row.num] != "" && !x.heldLocked(x.ids[row.num])
+		out[i] = int(row.num) < len(x.ids) && x.ids[row.num] != "" && !x.heldNumLocked(row.num)
 		x.mtx.RUnlock()
 	}
 	return out, nil

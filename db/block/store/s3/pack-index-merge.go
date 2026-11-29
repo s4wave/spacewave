@@ -38,8 +38,10 @@ type MergeProgress struct {
 // The h rows of those packs are copied with their numbers mapped, and each pack
 // is marked indexed only after all its rows are committed, so an interrupted
 // merge leaves its packs unindexed and a rerun, or the indexer of the pack
-// store, completes them. A pack dst has indexed is left as it is. t/ rows are a
-// cache and are not copied.
+// store, completes them. A pack dst has indexed is left as it is. A pack dst
+// lacks keeps its sweep state: its q/ row is copied with its e/ and p/ rows,
+// so a held pack stays out of the reads and a trashing one keeps its miss. t/
+// rows are a cache and are not copied.
 //
 // An h row identifies one pack that holds the block, so a row copied over
 // another row identifies a pack dst also holds. A key whose row src rewrote for
@@ -93,8 +95,9 @@ func (x *packIndex) merge(ctx context.Context, src ReadFunc, progress func(Merge
 	// Add the packs dst lacks, unindexed, numbering them in dst.
 	for batch := range slices.Chunk(added, mergeEntryBatch) {
 		var entries []*packfile.PackfileEntry
+		var holds map[string][]byte
 		err := src(ctx, func(tx kvtx.Tx) error {
-			entries = entries[:0]
+			entries, holds = entries[:0], make(map[string][]byte)
 			for _, id := range batch {
 				data, ok, err := tx.Get(ctx, []byte(indexEntryPrefix+id))
 				if err != nil {
@@ -105,6 +108,13 @@ func (x *packIndex) merge(ctx context.Context, src ReadFunc, progress func(Merge
 					continue
 				}
 				entries = append(entries, entry)
+				hold, ok, err := tx.Get(ctx, []byte(indexHoldPrefix+id))
+				if err != nil {
+					return err
+				}
+				if ok {
+					holds[id] = slices.Clone(hold)
+				}
 			}
 			return nil
 		})
@@ -120,6 +130,12 @@ func (x *packIndex) merge(ctx context.Context, src ReadFunc, progress func(Merge
 			if err := putPackRows(ctx, tx, entry, row); err != nil {
 				tx.Discard()
 				return p, err
+			}
+			if hold, ok := holds[entry.GetId()]; ok {
+				if err := tx.Set(ctx, []byte(indexHoldPrefix+entry.GetId()), hold); err != nil {
+					tx.Discard()
+					return p, err
+				}
 			}
 			if src := from[entry.GetId()]; src.indexed {
 				numbers[src.num] = row

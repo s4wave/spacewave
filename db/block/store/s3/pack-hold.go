@@ -24,7 +24,14 @@ import (
 //   - A pack with no q/ row, or a row naming PackRegistered, is registered.
 //     A held pack, quarantined or trashing, is in no read, locate, confirm or
 //     listing of the main manifest: only the fallback of a read that every
-//     registered pack misses reads it.
+//     registered pack misses reads it. An h row of a number any held pack
+//     holds places, confirms and extents nothing, whichever pack the number
+//     maps to, and sends the main lookup to every filter, so a registered
+//     pack sharing the number or shadowed by the row still serves its block.
+//   - A failed read of a trashing pack's file records a miss on that pack,
+//     whichever pack the key's row names.
+//   - Remove never deletes an h row: a row with no listed holder keeps the
+//     removed number, which reads as a miss that tests every filter.
 //   - Every state change takes holdMtx and commits the pack's q/ row before
 //     the manifests move, so a restart finds the state the readers last saw
 //     or the one about to replace it, never an older one.
@@ -164,8 +171,29 @@ func (x *packIndex) readHold(ctx context.Context, id string) (packHold, bool, er
 	return hold, err == nil, err
 }
 
-// setHeldLocked records the state of pack id in memory. Call with mtx held.
+// setHeldLocked records the state of pack id, which the table holds, in
+// memory with its number's count of held packs. Call with mtx held, and
+// before the table drops the pack's row.
 func (x *packIndex) setHeldLocked(id string, state PackState) {
+	// Only a pack the table holds can be held.
+	row, ok := x.rows[id]
+	if !ok {
+		return
+	}
+
+	// Count the pack on its number when it becomes held, and off when it
+	// stops.
+	_, was := x.held[id]
+	switch {
+	case state.held() && !was:
+		x.heldNums[row.num]++
+	case !state.held() && was:
+		if x.heldNums[row.num]--; x.heldNums[row.num] <= 0 {
+			delete(x.heldNums, row.num)
+		}
+	}
+
+	// Record the state by id.
 	if state.held() {
 		x.held[id] = state
 	} else {
@@ -174,14 +202,18 @@ func (x *packIndex) setHeldLocked(id string, state PackState) {
 	x.heldCount.Store(int64(len(x.held)))
 }
 
+// heldNumLocked reports whether a held pack holds number num. Call with mtx
+// held.
+func (x *packIndex) heldNumLocked(num uint32) bool {
+	return len(x.heldNums) != 0 && x.heldNums[num] > 0
+}
+
 // setHeld records state for each of packs ids the table holds.
 func (x *packIndex) setHeld(ids []string, state PackState) {
 	x.mtx.Lock()
 	defer x.mtx.Unlock()
 	for _, id := range ids {
-		if _, ok := x.rows[id]; ok {
-			x.setHeldLocked(id, state)
-		}
+		x.setHeldLocked(id, state)
 	}
 }
 
@@ -263,10 +295,12 @@ func (l heldLocator) Version() uint64 {
 var errNoSweep = errors.New("the pack sweep needs a store that keeps its packs and has a writable index")
 
 // sweepable reports errNoSweep unless the store can hold its packs: it has an
-// index it writes, and keeps its packs, so neither compaction nor reclaim
-// rewrites a pack the sweep holds.
+// index it writes, keeps its packs and merges no tails, so neither
+// compaction, reclaim nor a tail merge rewrites or deletes a pack the sweep
+// holds. A tail merge picks its pack outside holdMtx, so it could otherwise
+// delete a pack quarantined after the pick.
 func (s *PackStore) sweepable() error {
-	if s.index == nil || s.index.readOnly || !s.keepPacks {
+	if s.index == nil || s.index.readOnly || !s.keepPacks || s.mergeTailBytes != 0 {
 		return errNoSweep
 	}
 	return nil
@@ -385,7 +419,15 @@ func (s *PackStore) noteFallback(ctx context.Context, id string, ref *block.Bloc
 		return err
 	}
 	defer release()
-	state, _ := s.index.heldState(id)
+	state, known := s.index.heldState(id)
+	if !known {
+		// A Remove ran after the read found the block: the pack's objects
+		// sit in the trash until the purge, so leave the operator the
+		// evidence to restore it.
+		s.le.WithFields(logrus.Fields{"pack": id, "block": ref.MarshalString()}).
+			Error("a read needed a pack removed while it read")
+		return nil
+	}
 	if !state.held() {
 		return nil
 	}
@@ -461,16 +503,15 @@ func (s *PackStore) movedSince(moves uint64) bool {
 }
 
 // publishHeld publishes the held pack the index places ref in, reading its
-// entry from the index, and returns it, "" when the index places ref in no
-// held pack, and whether any pack is held.
-func (s *PackStore) publishHeld(ctx context.Context, ref *block.BlockRef) (string, bool, error) {
+// entry from the index, and reports whether any pack is held.
+func (s *PackStore) publishHeld(ctx context.Context, ref *block.BlockRef) (bool, error) {
 	// Find the held pack the key's row names.
 	if s.index == nil || s.index.heldCount.Load() == 0 || ref.GetHash() == nil {
-		return "", false, nil
+		return false, nil
 	}
 	id, err := s.index.heldPack(ctx, packfile.BlockKey(ref.GetHash()))
 	if err != nil || id == "" {
-		return "", true, err
+		return true, err
 	}
 
 	// Read and publish its entry unless it is published.
@@ -479,41 +520,43 @@ func (s *PackStore) publishHeld(ctx context.Context, ref *block.BlockRef) (strin
 		published = s.heldEntries[id] != nil
 	})
 	if published {
-		return id, true, nil
+		return true, nil
 	}
 	entries, err := s.index.readEntries(ctx, []string{id})
 	if err != nil {
-		return id, true, err
+		return true, err
 	}
 	s.updateEntries(entries, nil)
-	return id, true, nil
+	return true, nil
 }
 
-// trashedRead records the read of ref as a miss when err is a read that
-// found the file of placed, the trashing pack the index places ref in, gone
-// to the trash, and returns err naming the pack. The command then restores
-// the pack rather than remove it.
-func (s *PackStore) trashedRead(ctx context.Context, placed string, ref *block.BlockRef, err error) error {
+// trashedRead records the read of ref as a miss when err is a read of failed,
+// the held pack whose read failed, that found its file gone to the trash
+// while it is trashing, and returns err naming the pack. The command then
+// restores the pack rather than remove it. The pack is the one the held
+// lookup tried, whichever pack the key's row names, since a row of a removed
+// or shared number sends the lookup to every held filter.
+func (s *PackStore) trashedRead(ctx context.Context, failed string, ref *block.BlockRef, err error) error {
 	// Leave any other failure as it is.
-	if placed == "" || !errors.Is(err, ErrNotFound) {
+	if failed == "" || !errors.Is(err, ErrNotFound) {
 		return err
 	}
-	if state, _ := s.index.heldState(placed); state != PackTrashing {
+	if state, _ := s.index.heldState(failed); state != PackTrashing {
 		return err
 	}
 
 	// Record the miss, then fail the read.
-	if nerr := s.noteFallback(ctx, placed, ref); nerr != nil {
+	if nerr := s.noteFallback(ctx, failed, ref); nerr != nil {
 		return nerr
 	}
-	return errors.Wrapf(err, "pack %s is in the trash", placed)
+	return errors.Wrapf(err, "pack %s is in the trash", failed)
 }
 
 // readHeld reads a block every registered pack lacks from the held packs,
 // lifting the quarantined pack that serves it, or nil when none holds it.
 func (s *PackStore) readHeld(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
 	// Publish the held pack the index places the block in.
-	placed, holding, err := s.publishHeld(ctx, ref)
+	holding, err := s.publishHeld(ctx, ref)
 	if err != nil || !holding {
 		return nil, err
 	}
@@ -521,7 +564,7 @@ func (s *PackStore) readHeld(ctx context.Context, ref *block.BlockRef) (*block.S
 	// Read it, and record the read before returning the block.
 	stored, id, err := s.held.GetStoredBlockPack(ctx, ref)
 	if err != nil {
-		return nil, s.trashedRead(ctx, placed, ref, err)
+		return nil, s.trashedRead(ctx, id, ref, err)
 	}
 	if stored == nil {
 		return nil, nil
@@ -535,7 +578,7 @@ func (s *PackStore) readHeld(ctx context.Context, ref *block.BlockRef) (*block.S
 // statHeld is readHeld for StatBlock.
 func (s *PackStore) statHeld(ctx context.Context, ref *block.BlockRef) (*block.BlockStat, error) {
 	// Publish the held pack the index places the block in.
-	placed, holding, err := s.publishHeld(ctx, ref)
+	holding, err := s.publishHeld(ctx, ref)
 	if err != nil || !holding {
 		return nil, err
 	}
@@ -543,7 +586,7 @@ func (s *PackStore) statHeld(ctx context.Context, ref *block.BlockRef) (*block.B
 	// Stat it, and record the read before answering.
 	stat, id, err := s.held.StatBlockPack(ctx, ref)
 	if err != nil {
-		return nil, s.trashedRead(ctx, placed, ref, err)
+		return nil, s.trashedRead(ctx, id, ref, err)
 	}
 	if stat == nil {
 		return nil, nil
