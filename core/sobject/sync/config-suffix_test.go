@@ -78,6 +78,36 @@ func TestRefusedParticipantAdoptsConfigSuffix(t *testing.T) {
 			runSuffixStream(t, ctx, aheadPeer, stalePeer, !adopt)
 		})
 	}
+
+	// An adoption that local writes starve ends at the authentication
+	// deadline, not when the sync ends, so the refused stream returns.
+	t.Run("starved", func(t *testing.T) {
+		// Shorten authentication and starve every stale preparation.
+		timeout := authTimeout
+		t.Cleanup(func() { authTimeout = timeout })
+		authTimeout = 500 * time.Millisecond
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		const soID = "authentication-config-suffix-starved"
+		owner, stale, added := mustKeyPair(t), mustKeyPair(t), mustKeyPair(t)
+		staleState, staleGenesis := suffixGenesisState(t, soID, owner, stale)
+		staleHost := newStarvingHost(soID, staleState.CloneVT(), func(int64) bool { return true })
+		t.Cleanup(staleHost.host.ClearContext)
+		stalePeer := newSyncWithHost(t, soID, stale, staleHost.host)
+
+		// The ahead peer offers an owner-signed addition of its key.
+		aheadState := staleState.CloneVT()
+		addition := suffixAddReader(t, soID, aheadState, added, owner)
+		aheadHost, _ := newMemHostRetaining(soID, aheadState, []*sobject.SOConfigChange{staleGenesis, addition})
+		t.Cleanup(aheadHost.ClearContext)
+		aheadPeer := NewSOSync(gateLogger(), nil, nil, soID, mustPeerID(t, added), added, aheadHost, nopPeerObserver{})
+
+		// Both owners join within runSuffixStream's bound after a starved import.
+		runSuffixStream(t, ctx, aheadPeer, stalePeer, true)
+		if staleHost.prepares.Load() == 0 {
+			t.Fatal("the stale side never prepared the offered changes")
+		}
+	})
 }
 
 // suffixGenesisState builds a held genesis config with an owner and a reader

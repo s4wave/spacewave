@@ -48,6 +48,11 @@ const (
 	syncRenewMaxInterval = 30 * time.Second
 )
 
+// authTimeout bounds a stream's authentication: its stream I/O and the
+// context of the work it does, such as adopting a refused participant's
+// config changes. A variable so tests can shorten it.
+var authTimeout = 30 * time.Second
+
 // SnapshotAccessValidator verifies that the local object identity can decode
 // an inbound snapshot before it replaces durable state.
 type SnapshotAccessValidator func(context.Context, *sobject.SOState) error
@@ -483,16 +488,15 @@ func (s *SOSync) runStream(
 	stopClose := context.AfterFunc(ctx, func() { strm.Close() })
 	defer stopClose()
 
-	// Authentication has a short deadline and a smaller frame limit than
-	// object data.
-	deadline := time.Now().Add(30 * time.Second)
-	if contextDeadline, ok := ctx.Deadline(); ok && contextDeadline.Before(deadline) {
-		deadline = contextDeadline
-	}
+	// Authentication has a short deadline, over both its stream I/O and its
+	// context, and a smaller frame limit than object data.
+	authCtx, authCancel := context.WithTimeout(ctx, authTimeout)
+	defer authCancel()
+	deadline, _ := authCtx.Deadline()
 	if err := strm.SetDeadline(deadline); err != nil {
 		return err
 	}
-	remoteID, err := s.authenticate(ctx, stream_packet.NewSession(strm, authMessageSize), localTransport, remoteTransport)
+	remoteID, err := s.authenticate(authCtx, stream_packet.NewSession(strm, authMessageSize), localTransport, remoteTransport)
 	defer func() {
 		if remoteID != "" && errors.Is(rerr, sobject.ErrConfigHistoryUnavailable) {
 			s.observer.PeerRecovery(remoteID, true)
