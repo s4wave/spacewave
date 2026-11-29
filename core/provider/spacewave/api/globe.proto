@@ -1,0 +1,29 @@
+syntax = "proto3";
+package provider.spacewave.api;
+
+// GlobeSessionRequest opens a globe session for the signed-in account through
+// POST /api/globe/session. The cloud counts the session against the account's
+// daily globe allowance, which its plan includes, and makes the provider's
+// root tileset request.
+message GlobeSessionRequest {}
+
+// GlobeSessionResponse is an open globe session.
+//
+// The client loads root as the renderer's root tileset, with Google's origin
+// https://tile.googleapis.com as its base URL. It reads every tile the root
+// and its descendants name through GET /api/globe/tiles/<path> instead, with
+// the tile's session query parameter and ticket added as the ticket query
+// parameter. The cloud stores no tile, and forwards the provider's
+// Cache-Control unchanged.
+message GlobeSessionResponse {
+  // Root is the provider's root tileset JSON, as the provider answered it.
+  bytes root = 1;
+  // Ticket admits this session's tile reads until expires_at.
+  string ticket = 2;
+  // ExpiresAt is when the ticket and the provider's session end, in Unix
+  // milliseconds.
+  int64 expires_at = 3;
+  // SessionsLeft is how many more globe sessions the account may open today,
+  // a UTC day.
+  uint32 sessions_left = 4;
+}

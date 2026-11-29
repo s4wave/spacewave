@@ -1834,12 +1834,14 @@
           ]
         },
         "github.com/s4wave/spacewave/core/provider/spacewave/api": {
-          "hash": "d25e6a5f1d5ccf4d224d91e65c234591f7f68726063df65cb3566554632531b7",
+          "hash": "758e7e4db5b0d34099fd08846dcb59614e2211dbf1456f0cdd9dcc6354c8852e",
           "generatedFiles": [
             "core/provider/spacewave/api/api.pb.go",
             "core/provider/spacewave/api/api.pb.ts",
             "core/provider/spacewave/api/application.pb.go",
             "core/provider/spacewave/api/application.pb.ts",
+            "core/provider/spacewave/api/globe.pb.go",
+            "core/provider/spacewave/api/globe.pb.ts",
             "core/provider/spacewave/api/rbac-admin.pb.go",
             "core/provider/spacewave/api/rbac-admin.pb.ts",
             "core/provider/spacewave/api/runtime-flag.pb.go",
@@ -1850,6 +1852,7 @@
           "protoFiles": [
             "core/provider/spacewave/api/api.proto",
             "core/provider/spacewave/api/application.proto",
+            "core/provider/spacewave/api/globe.proto",
             "core/provider/spacewave/api/rbac-admin.proto",
             "core/provider/spacewave/api/runtime-flag.proto",
             "core/provider/spacewave/api/spacelink-nonce.proto"
