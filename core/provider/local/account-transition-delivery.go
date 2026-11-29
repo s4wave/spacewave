@@ -93,7 +93,9 @@ func (a *ProviderAccount) DeliverAccountTransition(ctx context.Context, checkpoi
 		}
 		return local.soHost.ReadConfigEntry(ctx, hash)
 	}
-	err = local.soHost.ImportPeerSnapshot(ctx, checkpoint.GetState(), suffix, local.GetPeerID(), func(ctx context.Context, state *sobject.SOState) error {
+
+	// Contention with local writes delays the delivery instead of failing it.
+	validate := func(ctx context.Context, state *sobject.SOState) error {
 		// Decode the imported settings snapshot.
 		snapshot := sobject.NewSOStateParticipantHandle(a.le, a.t.p.sfs, local.GetSharedObjectID(), state, local.GetPrivKey(), local.GetPeerID()).WithConfigHistory(readConfig)
 		settings, err := account_settings.ReadSnapshot(ctx, snapshot)
@@ -113,6 +115,9 @@ func (a *ProviderAccount) DeliverAccountTransition(ctx context.Context, checkpoi
 			return errors.New("signed account redirect does not authorize this destination peer")
 		}
 		return nil
+	}
+	err = sobject.RetryStarvedImport(ctx, func(ctx context.Context) error {
+		return local.soHost.ImportPeerSnapshot(ctx, checkpoint.GetState(), suffix, local.GetPeerID(), validate)
 	})
 	if err != nil {
 		return nil, err

@@ -2,6 +2,9 @@ package sobject
 
 import (
 	"context"
+	stderrors "errors"
+	"math/rand/v2"
+	"time"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/kvtx"
@@ -11,6 +14,47 @@ import (
 // reports ErrPeerImportStarved. Each attempt verifies the whole candidate, so
 // the bound caps the work local writes can make an import repeat.
 const maxPeerImportAttempts = 3
+
+// starvedRetryBase and starvedRetryMax bound the backoff between retries of
+// an import that returned ErrPeerImportStarved.
+const (
+	starvedRetryBase = 50 * time.Millisecond
+	starvedRetryMax  = 2 * time.Second
+)
+
+// StarvedRetryDelay returns the delay before retry n, counted from zero, of
+// an import that returned ErrPeerImportStarved. It doubles from 50ms up to a
+// 2s cap and is drawn from the upper half of that delay, so peers starved by
+// the same writes do not retry in step.
+func StarvedRetryDelay(n int) time.Duration {
+	delay := min(starvedRetryBase<<min(max(n, 0), 8), starvedRetryMax)
+	return delay/2 + rand.N(delay/2) //nolint:gosec // jitter spreads retries; it guards no secret.
+}
+
+// RetryStarvedImport runs importFn until it returns anything but
+// ErrPeerImportStarved, waiting StarvedRetryDelay between attempts, or until
+// ctx ends. A caller whose person waits on the import itself uses it, so
+// contention delays the import instead of failing it. The retries prepare
+// outside the provider writer, so local writes never wait on them. When ctx
+// ends during a backoff it returns ErrPeerImportStarved joined with the cause.
+func RetryStarvedImport(ctx context.Context, importFn func(context.Context) error) error {
+	for n := 0; ; n++ {
+		// Return any outcome other than starvation.
+		err := importFn(ctx)
+		if !errors.Is(err, ErrPeerImportStarved) {
+			return err
+		}
+
+		// Back off within the caller's context, then retry.
+		timer := time.NewTimer(StarvedRetryDelay(n))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return stderrors.Join(err, context.Cause(ctx))
+		case <-timer.C:
+		}
+	}
+}
 
 // preparePeerImport verifies and encodes against a retained version, then
 // conditionally commits. A stale result is discarded and prepared again, at

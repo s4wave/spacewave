@@ -129,7 +129,11 @@ func (a *ProviderAccount) LeaveSharedObject(ctx context.Context, sessionKey cryp
 	if !removed {
 		return errors.New("leave response does not prove participant removal")
 	}
-	err = local.soHost.ImportPeerSnapshot(ctx, &sobject.SOState{Config: current}, response.GetChanges(), local.GetPeerID(), nil)
+
+	// The person waits on the leave, so contention delays it instead of failing it.
+	err = sobject.RetryStarvedImport(ctx, func(ctx context.Context) error {
+		return local.soHost.ImportPeerSnapshot(ctx, &sobject.SOState{Config: current}, response.GetChanges(), local.GetPeerID(), nil)
+	})
 	if err != nil && !errors.Is(err, sobject.ErrParticipantRevoked) {
 		return err
 	}

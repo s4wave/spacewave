@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"math/rand/v2"
 	"sync"
 	"time"
 
@@ -29,14 +28,6 @@ const catchupTimeout = 60 * time.Second
 
 // denialGrace bounds how long a failed write waits for frames the peer sent before closing.
 const denialGrace = 250 * time.Millisecond
-
-// starvedRetryBase and starvedRetryMax bound the jittered backoff before a
-// starved import is retried. The receive's catch-up deadline still bounds
-// the whole request, since the peer holds its pin only that long.
-const (
-	starvedRetryBase = 50 * time.Millisecond
-	starvedRetryMax  = 2 * time.Second
-)
 
 // syncReceive retains an untrusted suffix until its complete target snapshot arrives.
 type syncReceive struct {
@@ -88,11 +79,12 @@ func (r *syncReceive) acceptResponse(ctx context.Context, s *SOSync, snapshot *S
 }
 
 // scheduleRetry retains a starved response and arms its jittered, capped
-// backoff. The peer's pin stays in place because no acknowledgment is sent.
+// backoff. The peer's pin stays in place because no acknowledgment is sent,
+// and the receive's catch-up deadline still bounds the whole request, since
+// the peer holds its pin only that long.
 func (r *syncReceive) scheduleRetry(snapshot *SOSyncSnapshot) {
-	// Double the delay per retry up to the cap, then draw from its upper half.
-	delay := min(starvedRetryBase<<min(r.starvedRetries, 8), starvedRetryMax)
-	delay = delay/2 + rand.N(delay/2) //nolint:gosec // jitter spreads retries; it guards no secret.
+	// Wait the shared starved-import backoff for this retry.
+	delay := sobject.StarvedRetryDelay(r.starvedRetries)
 	r.starvedRetries++
 
 	// Retain the response and arm the retry.
@@ -536,6 +528,15 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 		return nil
 	}
 
+	// A retained starved response completed the receive, so no later data
+	// frame may change what its retry imports.
+	if x.receiving != nil && x.receiving.starved != nil {
+		switch message.GetBody().(type) {
+		case *SOSyncMessage_Branch, *SOSyncMessage_HistoryPage, *SOSyncMessage_Snapshot:
+			return errors.Wrap(sobject.ErrConfigHistoryUnavailable, "peer sent data after its complete snapshot")
+		}
+	}
+
 	// Consume the frame by its body type.
 	switch body := message.GetBody().(type) {
 	case *SOSyncMessage_Head:
@@ -612,7 +613,7 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 			x.control = x.receiving.recoveryRequired()
 		}
 	case *SOSyncMessage_Snapshot:
-		if x.receiving == nil || x.control != nil || x.receiving.starved != nil {
+		if x.receiving == nil || x.control != nil {
 			return errors.Wrap(sobject.ErrConfigHistoryUnavailable, "peer did not use requested snapshot protocol")
 		}
 		return x.acceptSnapshot(ctx, body.Snapshot)

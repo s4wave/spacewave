@@ -9,9 +9,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/util/ccontainer"
+	"github.com/aperturerobotics/util/csync"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
@@ -580,4 +583,327 @@ type recoveryRecorder struct {
 // PeerRecovery records the decision.
 func (r recoveryRecorder) PeerRecovery(_ peer.ID, required bool) {
 	r.recovery <- required
+}
+
+// starvingHost is a memory host whose prepared commits go stale while starve
+// reports true for the 1-based preparation count. The commit itself mirrors
+// the lock adapter: it compares by content under the writer and writes.
+type starvingHost struct {
+	host     *sobject.SOHost
+	ctr      *ccontainer.CContainer[*sobject.SOState]
+	prepares atomic.Int64
+	commits  atomic.Int64
+	called   chan int64
+}
+
+func newStarvingHost(soID string, initial *sobject.SOState, starve func(int64) bool) *starvingHost {
+	h := &starvingHost{ctr: ccontainer.NewCContainerVT(initial), called: make(chan int64, 1024)}
+	watchFn := func(context.Context, string, func()) (ccontainer.Watchable[*sobject.SOState], func(), error) {
+		return h.ctr, func() {}, nil
+	}
+	var mutex csync.Mutex
+	lockFn := func(ctx context.Context, _ string) (sobject.SOStateLock, error) {
+		release, err := mutex.Lock(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return sobject.NewSOStateLock(h.ctr.GetValue(), func(_ context.Context, state *sobject.SOState, _ ...*sobject.SOConfigChange) error {
+			h.commits.Add(1)
+			h.ctr.SetValue(state)
+			return nil
+		}, release), nil
+	}
+	syncFuncs := &sobject.SOHostSyncFuncs{
+		PrepareCommit: func(_ context.Context, _ string, capture *sobject.SOStateCapture, next *sobject.SOState, changes []*sobject.SOConfigChange) (func(context.Context) error, error) {
+			n := h.prepares.Add(1)
+			h.called <- n
+			if starve(n) {
+				return nil, sobject.ErrPreparedStateStale
+			}
+			return func(ctx context.Context) error {
+				lock, err := lockFn(ctx, soID)
+				if err != nil {
+					return err
+				}
+				defer lock.Release()
+				if !lock.GetSOState().EqualVT(capture.State) {
+					return sobject.ErrPreparedStateStale
+				}
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				if next == nil {
+					return nil
+				}
+				return lock.WriteSOState(ctx, next, changes...)
+			}, nil
+		},
+	}
+	h.host = sobject.NewSOHost(context.Background(), watchFn, lockFn, soID, syncFuncs)
+	return h
+}
+
+// waitPrepares waits until the host has made at least n preparations.
+func (h *starvingHost) waitPrepares(t *testing.T, ctx context.Context, n int64) {
+	t.Helper()
+	for h.prepares.Load() < n {
+		select {
+		case <-h.called:
+		case <-ctx.Done():
+			t.Fatalf("prepares = %d, want %d", h.prepares.Load(), n)
+		}
+	}
+}
+
+// starvedExchange drives a raw remote through authentication and a pinned
+// newer-checkpoint snapshot against a receiver whose imports starve.
+type starvedExchange struct {
+	host      *starvingHost
+	initial   *sobject.SOState
+	candidate []byte
+	session   *stream_packet.Session
+	observed  *authenticationStream
+	done      chan error
+}
+
+func startStarvedExchange(t *testing.T, ctx context.Context, starve func(int64) bool) *starvedExchange {
+	t.Helper()
+	const soID = "starved-retry"
+	owner, reader := mustKeyPair(t), mustKeyPair(t)
+	initial := authenticationState(t, soID, owner, reader)
+	host := newStarvingHost(soID, initial.CloneVT(), starve)
+	t.Cleanup(host.host.ClearContext)
+	local := newSyncWithHost(t, soID, owner, host.host)
+	remote := newAuthenticationPeer(t, soID, reader, initial)
+
+	left, right := net.Pipe()
+	t.Cleanup(func() { left.Close(); right.Close() })
+	observed := &authenticationStream{Conn: left, messages: make(chan *SOSyncMessage, 256)}
+	done := make(chan error, 1)
+	go func() { done <- local.runStream(ctx, gateLogger(), observed, "transport-a", "transport-b") }()
+	if _, err := remote.authenticate(ctx, stream_packet.NewSession(right, 64*1024), "transport-b", "transport-a"); err != nil {
+		t.Fatal(err)
+	}
+	session := stream_packet.NewSession(right, maxMessageSize)
+	head := &SOSyncMessage{}
+	if err := session.RecvMsg(head); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.SendMsg(syncAcknowledgment(head.GetHead().GetRevision())); err != nil {
+		t.Fatal(err)
+	}
+
+	// Advertise a newer checkpoint under the same config, so the request needs
+	// no history pages and the snapshot completes it.
+	candidate := initial.CloneVT()
+	advanceSnapshotCheckpoint(t, soID, candidate, owner)
+	data, err := candidate.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(data)
+	if err := session.SendMsg(&SOSyncMessage{Body: &SOSyncMessage_Head{Head: &SOSyncHead{
+		Revision: 1, ConfigHash: candidate.Config.ConfigChainHash, ConfigSeqno: candidate.Config.ConfigChainSeqno,
+		StateHash: digest[:],
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	request := &SOSyncMessage{}
+	if err := session.RecvMsg(request); err != nil || request.GetHistoryRequest() == nil {
+		t.Fatalf("newer checkpoint was not requested: %v %v", request, err)
+	}
+	x := &starvedExchange{host: host, initial: initial, candidate: data, session: session, observed: observed, done: done}
+	x.sendSnapshot(t)
+	return x
+}
+
+func (x *starvedExchange) sendSnapshot(t *testing.T) {
+	t.Helper()
+	if err := x.session.SendMsg(&SOSyncMessage{Body: &SOSyncMessage_Snapshot{Snapshot: &SOSyncSnapshot{
+		SoState: x.candidate, Revision: 1, BaseHash: x.initial.Config.ConfigChainHash,
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ackRecorded reports whether the receiver has written an acknowledgment of
+// the remote revision 1 so far.
+func (x *starvedExchange) ackRecorded() bool {
+	for {
+		select {
+		case message := <-x.observed.messages:
+			if message.GetAck() != nil && message.GetAck().GetRevision() == 1 {
+				return true
+			}
+		default:
+			return false
+		}
+	}
+}
+
+// newSyncWithHost builds an SOSync over an existing host.
+func newSyncWithHost(t *testing.T, soID string, key crypto.PrivKey, host *sobject.SOHost) *SOSync {
+	t.Helper()
+	id, err := peer.IDFromPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewSOSync(gateLogger(), nil, nil, soID, id, key, host, nopPeerObserver{})
+}
+
+// TestSyncStarvedImportRetries checks the sync-level starved retry: no
+// acknowledgment while starved, a re-armed backoff after a second starvation,
+// and the acknowledgment only after the retried import commits.
+func TestSyncStarvedImportRetries(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	// Two whole starved imports (three attempts each), then success.
+	x := startStarvedExchange(t, ctx, func(n int64) bool { return n <= 6 })
+
+	// After the first starved import nothing was acknowledged or stored.
+	x.host.waitPrepares(t, ctx, 3)
+	if x.ackRecorded() || x.host.commits.Load() != 0 {
+		t.Fatal("starved import acknowledged or stored")
+	}
+	x.host.waitPrepares(t, ctx, 6)
+	if x.ackRecorded() || x.host.commits.Load() != 0 {
+		t.Fatal("second starved import acknowledged or stored")
+	}
+
+	// The retried import commits and then acknowledges.
+	for {
+		message := &SOSyncMessage{}
+		if err := x.session.RecvMsg(message); err != nil {
+			t.Fatal(err)
+		}
+		if ack := message.GetAck(); ack != nil && ack.GetRevision() == 1 {
+			break
+		}
+	}
+	if got := x.host.prepares.Load(); got != 7 {
+		t.Fatalf("prepares at acknowledgment = %d, want 7", got)
+	}
+	if x.host.commits.Load() != 1 {
+		t.Fatalf("commits = %d, want 1", x.host.commits.Load())
+	}
+	got, err := x.host.ctr.WaitValue(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &sobject.SOState{}
+	if err := want.UnmarshalVT(x.candidate); err != nil {
+		t.Fatal(err)
+	}
+	if !got.GetCheckpoint().EqualVT(want.GetCheckpoint()) {
+		t.Fatal("retried import did not store the candidate checkpoint")
+	}
+	cancel()
+	select {
+	case <-x.done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("exchange did not stop after cancellation")
+	}
+}
+
+// TestSyncStarvedRejectsDataFrames checks that a Snapshot, Branch or
+// HistoryPage frame while a starved response is retained ends the exchange
+// with nothing stored, so no frame changes what the retry imports.
+func TestSyncStarvedRejectsDataFrames(t *testing.T) {
+	frames := map[string]func(x *starvedExchange) *SOSyncMessage{
+		"snapshot": func(x *starvedExchange) *SOSyncMessage {
+			return &SOSyncMessage{Body: &SOSyncMessage_Snapshot{Snapshot: &SOSyncSnapshot{
+				SoState: x.candidate, Revision: 1, BaseHash: x.initial.Config.ConfigChainHash,
+			}}}
+		},
+		"branch": func(x *starvedExchange) *SOSyncMessage {
+			return &SOSyncMessage{Body: &SOSyncMessage_Branch{Branch: &SOSyncBranch{
+				Revision: 1, Cursor: x.initial.Config.ConfigChainHash,
+			}}}
+		},
+		"history page": func(*starvedExchange) *SOSyncMessage {
+			return &SOSyncMessage{Body: &SOSyncMessage_HistoryPage{HistoryPage: &SOSyncHistoryPage{Revision: 1}}}
+		},
+	}
+	for name, frame := range frames {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			x := startStarvedExchange(t, ctx, func(int64) bool { return true })
+
+			// Let one retry starve again so the backoff has been re-armed.
+			x.host.waitPrepares(t, ctx, 6)
+			if err := x.session.SendMsg(frame(x)); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-x.done:
+				if !errors.Is(err, sobject.ErrConfigHistoryUnavailable) {
+					t.Fatalf("%s while starved = %v", name, err)
+				}
+			case <-ctx.Done():
+				t.Fatalf("%s while starved was not rejected", name)
+			}
+			if x.host.commits.Load() != 0 || !x.host.ctr.GetValue().EqualVT(x.initial) {
+				t.Fatal("rejected exchange stored state")
+			}
+			if x.ackRecorded() {
+				t.Fatal("starved exchange acknowledged")
+			}
+		})
+	}
+}
+
+// TestSyncStarvedCloseDuringRetry checks that closing the session while a
+// retry is pending stops the exchange promptly and stores nothing, and that
+// the pending timer runs no import after the exchange returns.
+func TestSyncStarvedCloseDuringRetry(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	streamCtx, streamCancel := context.WithCancel(ctx)
+	x := startStarvedExchange(t, streamCtx, func(int64) bool { return true })
+	x.host.waitPrepares(t, ctx, 3)
+	streamCancel()
+	select {
+	case err := <-x.done:
+		if !errors.Is(err, context.Canceled) {
+			t.Logf("closed exchange result = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("exchange did not stop during a pending retry")
+	}
+	settled := x.host.prepares.Load()
+	time.Sleep(3 * time.Second)
+	if got := x.host.prepares.Load(); got != settled {
+		t.Fatalf("prepares after close = %d, want %d", got, settled)
+	}
+	if x.host.commits.Load() != 0 || !x.host.ctr.GetValue().EqualVT(x.initial) {
+		t.Fatal("closed exchange stored state")
+	}
+}
+
+// TestSyncStarvedDeadline checks that a response starved past the catch-up
+// budget ends the exchange with nothing stored and no acknowledgment.
+func TestSyncStarvedDeadline(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits the 60s catch-up budget")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), catchupTimeout+15*time.Second)
+	defer cancel()
+	x := startStarvedExchange(t, ctx, func(int64) bool { return true })
+	start := time.Now()
+	select {
+	case err := <-x.done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("starved deadline result = %v", err)
+		}
+		if elapsed := time.Since(start); elapsed > catchupTimeout+5*time.Second {
+			t.Fatalf("starved exchange ended after %v", elapsed)
+		}
+	case <-ctx.Done():
+		t.Fatal("starved exchange outlived its catch-up budget")
+	}
+	if x.host.commits.Load() != 0 || !x.host.ctr.GetValue().EqualVT(x.initial) || x.ackRecorded() {
+		t.Fatal("starved exchange stored or acknowledged")
+	}
+	t.Logf("preparations before deadline: %d", x.host.prepares.Load())
 }

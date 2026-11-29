@@ -182,8 +182,18 @@ func (s *SOSync) receiveConfigSuffix(ctx context.Context, sess *stream_packet.Se
 		return
 	}
 
-	// Adopt only changes that extend the held head under its own authority.
-	adopted, err := s.soHost.ImportPeerConfig(ctx, changes, s.localObjectPeerID, s.validateSnapshotAccess)
+	// Adopt only changes that extend the held head under its own authority,
+	// retrying a starved adoption until the authentication deadline.
+	var adopted int
+	err := sobject.RetryStarvedImport(ctx, func(ctx context.Context) error {
+		var err error
+		adopted, err = s.soHost.ImportPeerConfig(ctx, changes, s.localObjectPeerID, s.validateSnapshotAccess)
+		return err
+	})
+	if errors.Is(err, sobject.ErrPeerImportStarved) {
+		s.le.WithError(err).Warn("local writes starved config changes from a refused participant until the deadline; a later refused stream offers them again")
+		return
+	}
 	if err != nil {
 		s.le.WithError(err).Warn("refused config changes from a refused participant")
 		return

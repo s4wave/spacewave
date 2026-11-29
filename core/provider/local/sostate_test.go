@@ -503,10 +503,14 @@ func TestPeerImportStarvedByLocalWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Commit one local write inside each access check, failing instead of
-	// hanging if the write waited on the import.
+	// Commit one local write inside each access check until limit, failing
+	// instead of hanging if the write waited on the import.
 	var writes int
-	err = host.ImportPeerSnapshot(ctx, initial.Clone(), nil, pid, func(context.Context, *sobject.SOState) error {
+	limit := 3
+	validate := func(context.Context, *sobject.SOState) error {
+		if writes == limit {
+			return nil
+		}
 		done := make(chan error, 1)
 		go func() {
 			_, _, err := host.AddLocalOperation(ctx, logrus.NewEntry(logrus.New()), testStepFactorySet(), owner, nil)
@@ -523,7 +527,8 @@ func TestPeerImportStarvedByLocalWrites(t *testing.T) {
 			t.Fatal("local write waited on the peer import")
 			return nil
 		}
-	})
+	}
+	err = host.ImportPeerSnapshot(ctx, initial.Clone(), nil, pid, validate)
 	if !errors.Is(err, sobject.ErrPeerImportStarved) {
 		t.Fatalf("import = %v", err)
 	}
@@ -533,5 +538,21 @@ func TestPeerImportStarvedByLocalWrites(t *testing.T) {
 	current, err := host.GetHostState(ctx)
 	if err != nil || len(current.GetOps()) != writes {
 		t.Fatalf("local writes lost or candidate stored: ops=%d err=%v", len(current.GetOps()), err)
+	}
+
+	// A user-initiated import backs off through starvation and completes on
+	// the first attempt after the writes stop.
+	attempts, writes, limit = 0, 0, 4
+	if err := sobject.RetryStarvedImport(ctx, func(ctx context.Context) error {
+		return host.ImportPeerSnapshot(ctx, initial.Clone(), nil, pid, validate)
+	}); err != nil {
+		t.Fatalf("retried import = %v", err)
+	}
+	if attempts != 5 || writes != 4 {
+		t.Fatalf("retried attempts=%d writes=%d, want 5 and 4", attempts, writes)
+	}
+	current, err = host.GetHostState(ctx)
+	if err != nil || len(current.GetOps()) != 7 {
+		t.Fatalf("local writes lost: ops=%d err=%v", len(current.GetOps()), err)
 	}
 }
