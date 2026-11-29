@@ -86,9 +86,10 @@ type cloudSOHost struct {
 	position kvtx.DurabilityPosition
 	// lastPersistPosition is the fixed prefix of the most recent successful persist.
 	lastPersistPosition kvtx.DurabilityPosition
-	// acceptVersion changes whenever an acceptance boundary is released,
-	// including cloud acknowledgments that leave SOState unchanged. Written
-	// under both acceptMu and bcast; read under either.
+	// acceptVersion changes whenever a write releases acceptance, including
+	// cloud acknowledgments that leave SOState unchanged. A peer commit that
+	// writes nothing keeps it. Written under both acceptMu and bcast; read
+	// under either.
 	acceptVersion sobject.SOStateVersion
 	// readRetainedConfigChange returns a retained config change by hash, or nil.
 	readRetainedConfigChange func(context.Context, []byte) (*sobject.SOConfigChange, error)
@@ -246,7 +247,12 @@ func newCloudSOHost(
 	}
 	h.position, h.lastPersistPosition = hooks.loadedPosition, hooks.loadedPosition
 	h.acceptVersion = sobject.NewSOStateVersion()
-	h.soHost = sobject.NewSOHost(nil, watchFn, lockFn, soID, &sobject.SOHostSyncFuncs{Capture: h.capturePeerState, PrepareCommit: h.preparePeerCommit, History: h.readConfigHistory, Entry: h.readConfigEntry})
+	h.soHost = sobject.NewSOHost(nil, watchFn, lockFn, soID, &sobject.SOHostSyncFuncs{
+		Capture:       h.capturePeerState,
+		PrepareCommit: h.preparePeerCommit,
+		History:       h.readConfigHistory,
+		Entry:         h.readConfigEntry,
+	})
 	return h
 }
 

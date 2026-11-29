@@ -81,7 +81,13 @@ func (h *cloudSOHost) capturePeerState(ctx context.Context, _ string) (*sobject.
 
 // preparePeerCommit prepares an immutable cache delta, then compares the captured
 // acceptance version before committing state, lineage and obligations together.
-func (h *cloudSOHost) preparePeerCommit(ctx context.Context, _ string, capture *sobject.SOStateCapture, next *sobject.SOState, changes []*sobject.SOConfigChange) (func(context.Context) error, error) {
+func (h *cloudSOHost) preparePeerCommit(
+	ctx context.Context,
+	_ string,
+	capture *sobject.SOStateCapture,
+	next *sobject.SOState,
+	changes []*sobject.SOConfigChange,
+) (func(context.Context) error, error) {
 	// Pair provider obligations with the captured version under the broadcast
 	// lock; encoding, verification and storage reads hold neither lock.
 	var cache *api.VerifiedSOStateCache
@@ -121,8 +127,10 @@ func (h *cloudSOHost) preparePeerCommit(ctx context.Context, _ string, capture *
 
 	// Compare before persistence and publish only after the atomic write succeeds.
 	return func(ctx context.Context) error {
-		// Take acceptance and discard a result whose captured version was replaced.
-		release, err := h.lockAccept(ctx)
+		// Take acceptance and discard a result whose captured version was
+		// replaced. A stale, cancelled or no-op commit writes nothing, so it
+		// keeps the version and never makes a concurrent import stale.
+		release, err := h.lockAcceptKeepVersion(ctx)
 		if err != nil {
 			return err
 		}
@@ -139,7 +147,10 @@ func (h *cloudSOHost) preparePeerCommit(ctx context.Context, _ string, capture *
 			return nil
 		}
 
-		// Persist atomically; an uncertain outcome retires the mount.
+		// Persist atomically; an uncertain outcome retires the mount. Any
+		// persist attempt may change stored acceptance, so it replaces the
+		// version after publishing, before acceptance is released.
+		defer h.replaceAcceptVersion()
 		commitCtx, receipt := kvtx.WithDurabilityReceipt(ctx)
 		if err := persist(commitCtx); err != nil {
 			if errors.Is(err, sobject.ErrPreparedStateStale) {

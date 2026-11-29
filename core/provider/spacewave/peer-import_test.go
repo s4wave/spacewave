@@ -252,6 +252,27 @@ func TestCloudPeerImportCommitsWithoutPublication(t *testing.T) {
 		t.Fatalf("acknowledgment lost: %v", err)
 	}
 
+	// A no-op commit writes nothing, so it leaves a concurrent capture fresh.
+	first, err := reopened.capturePeerState(ctx, testSharedObjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Release()
+	second, err := reopened.capturePeerState(ctx, testSharedObjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Release()
+	for _, capture := range []*sobject.SOStateCapture{first, second} {
+		noop, err := reopened.preparePeerCommit(ctx, testSharedObjectID, capture, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := noop(ctx); err != nil {
+			t.Fatalf("no-op commit after another no-op = %v", err)
+		}
+	}
+
 	if requests.Load() != 0 {
 		t.Fatalf("peer import made %d HTTP requests", requests.Load())
 	}

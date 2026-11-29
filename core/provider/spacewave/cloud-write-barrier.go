@@ -65,8 +65,25 @@ var errHostClosed = fmt.Errorf("cloud shared object host closed: %w", sobject.Er
 var errConfigUnapplied = fmt.Errorf("cloud committed a config change after its host closed: %w", sobject.ErrStateWriteUnknown)
 
 // lockAccept takes acceptMu for a write of the host's accepted state. It
-// returns errHostClosed, holding nothing, once the host is closed.
+// returns errHostClosed, holding nothing, once the host is closed. Its
+// release replaces the acceptance version after the write publishes, so a
+// capture that overlapped the write compares stale.
 func (h *cloudSOHost) lockAccept(ctx context.Context) (func(), error) {
+	release, err := h.lockAcceptKeepVersion(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return func() {
+		h.replaceAcceptVersion()
+		release()
+	}, nil
+}
+
+// lockAcceptKeepVersion takes acceptMu as lockAccept does, but its release
+// keeps the acceptance version. A holder that may write calls
+// replaceAcceptVersion before it releases; one that only compares does not,
+// so it never makes a concurrent capture stale.
+func (h *cloudSOHost) lockAcceptKeepVersion(ctx context.Context) (func(), error) {
 	// Serialize with the host's other acceptance and persistence.
 	release, err := h.acceptMu.Lock(ctx)
 	if err != nil {
@@ -78,14 +95,14 @@ func (h *cloudSOHost) lockAccept(ctx context.Context) (func(), error) {
 		release()
 		return nil, errHostClosed
 	}
-	// Replace the version after the write publishes, so a capture that
-	// overlapped it compares stale.
-	return func() {
-		h.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-			h.acceptVersion = sobject.NewSOStateVersion()
-		})
-		release()
-	}, nil
+	return release, nil
+}
+
+// replaceAcceptVersion marks an acceptance boundary. The caller holds acceptMu.
+func (h *cloudSOHost) replaceAcceptVersion() {
+	h.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		h.acceptVersion = sobject.NewSOStateVersion()
+	})
 }
 
 // close waits for the write that holds acceptMu, then refuses every later
