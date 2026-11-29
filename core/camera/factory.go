@@ -13,6 +13,7 @@ import (
 	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/core/testpattern"
 	track_server "github.com/s4wave/spacewave/core/track/server"
+	"github.com/s4wave/spacewave/net/protocol"
 )
 
 // version is the camera controller version.
@@ -46,8 +47,9 @@ func (f *Factory) ConstructConfig() config.Config {
 
 // Construct creates the controller that serves one track while it executes.
 func (f *Factory) Construct(_ context.Context, conf config.Config, opts controller.ConstructOpts) (controller.Controller, error) {
-	// Bind the configured camera source to this Session bus.
-	device := conf.(*Config).GetDevice()
+	// Bind the configured camera source and protocol to this Session bus.
+	cfg := conf.(*Config)
+	device, id := cfg.GetDevice(), protocol.ID(cfg.GetProtocolId())
 	info := controller.NewInfo(ControllerID, version, "device camera controller")
 	le := opts.GetLogger().WithField("controller", ControllerID)
 
@@ -55,7 +57,7 @@ func (f *Factory) Construct(_ context.Context, conf config.Config, opts controll
 	return callback.NewCallbackController(info, func(ctx context.Context) error {
 		// With no device configured, serve the built-in JPEG pattern.
 		if device == "" {
-			return track_server.Serve(ctx, le, f.b, ControlProtocolID, frametrack.TrackSource(testpattern.NewJPEGSource()), 1, nil)
+			return track_server.Serve(ctx, le, f.b, id, frametrack.TrackSource(testpattern.NewJPEGSource()), 1, nil)
 		}
 
 		// Serve the device's negotiated compressed frames.
@@ -64,7 +66,7 @@ func (f *Factory) Construct(_ context.Context, conf config.Config, opts controll
 			return err
 		}
 		// Leave room for H.264 deltas behind a keyframe in flight.
-		return track_server.Serve(ctx, le, f.b, ControlProtocolID, frametrack.TrackSource(source), 4, nil)
+		return track_server.Serve(ctx, le, f.b, id, frametrack.TrackSource(source), 4, nil)
 	}, nil, nil), nil
 }
 

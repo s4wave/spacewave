@@ -6,7 +6,7 @@ import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 
 /**
- * Config selects the Device's camera source.
+ * Config selects the Device's camera source and the protocol of its track.
  *
  * @generated from message camera.Config
  */
@@ -15,9 +15,15 @@ export interface Config {
    * Device is the local V4L2 device path. An empty path selects the JPEG test pattern.
    */
   device?: string
+  /**
+   * ProtocolId is the control protocol of the camera's track, which viewers
+   * and connected nodes subscribe on.
+   */
+  protocolId?: string
 }
 
 export const Config: MessageType<Config> =
   /* @__PURE__ */ createMessageType<Config>('camera.Config', () => [
     [1, 'device', 9],
+    [2, 'protocol_id', 9],
   ])

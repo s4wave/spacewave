@@ -6,18 +6,16 @@ import (
 	"github.com/s4wave/spacewave/net/protocol"
 )
 
-// ControlProtocolID identifies the camera subscription stream.
-const ControlProtocolID = protocol.ID("alpha/camera/control/1")
-
 // ControllerID identifies the camera controller.
 const ControllerID = "spacewave/device/camera"
 
 // ConfigID identifies the camera controller configuration.
 const ConfigID = ControllerID
 
-// Validate accepts a device path or an empty path for the test pattern.
+// Validate requires the track's protocol and accepts a device path or an
+// empty path for the test pattern.
 func (c *Config) Validate() error {
-	return nil
+	return protocol.ID(c.GetProtocolId()).Validate()
 }
 
 // GetConfigID returns the camera controller's configuration ID.

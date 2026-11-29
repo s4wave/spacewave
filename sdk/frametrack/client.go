@@ -10,20 +10,12 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/core/track"
-	"github.com/s4wave/spacewave/core/transport"
+	track_client "github.com/s4wave/spacewave/core/track/client"
 	"github.com/s4wave/spacewave/db/world"
-	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/protocol"
 	"github.com/s4wave/spacewave/net/stream"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
-)
-
-var (
-	// errTrackEnded distinguishes a Device closing its track from a failed call.
-	errTrackEnded = errors.New("the Device ended the frame track")
-	// errSessionStopped reports that the viewer's Session transport stopped.
-	errSessionStopped = errors.New("the viewer's session transport stopped")
 )
 
 // Client resolves a frame track from its Device object and capability.
@@ -60,7 +52,7 @@ func (c *Client) Play(
 	recv func() (*frametrack.Input, error),
 	send func(*frametrack.FrameEvent) error,
 ) error {
-	// End the control stream and relay with the caller or the Session transport.
+	// A failed input forward ends the subscription with its cause.
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
@@ -69,92 +61,27 @@ func (c *Client) Play(
 	if err != nil {
 		return err
 	}
-	st, releaseSession, err := transport.ResolveSessionTransport(ctx, c.b, c.sessionPeer, func() {
-		cancel(errSessionStopped)
-	})
-	if err != nil {
-		return err
-	}
-	defer releaseSession()
-	if st == nil {
-		return errSessionStopped
-	}
-	sessionBus := st.GetChildBus()
-	if sessionBus == nil {
-		return errSessionStopped
-	}
-
-	// The control stream holds the link on which the Device sends its groups.
-	ms, releaseLink, err := link.OpenStreamWithPeerEx(ctx, sessionBus, protocolID, st.GetPeerID(), devicePeer, 0, stream.OpenOpts{})
-	if err != nil {
-		return err
-	}
-	defer releaseLink()
-	control := ms.GetStream()
-	stopClose := context.AfterFunc(ctx, func() {
-		// Closing the control stream releases any blocked input write or read.
-		_ = control.Close()
-	})
-	defer func() {
-		if stopClose() {
-			// The caller stopped reading while the control stream was still live.
-			_ = control.Close()
-		}
-	}()
-
-	// Register the bounded relay before requesting the first group.
-	relay, err := track.NewRelay(ctx, 4)
-	if err != nil {
-		return err
-	}
-	subscription, releaseSubscription, err := st.RegisterTrackSubscription(ctx, ms, relay.ReadGroup)
-	if err != nil {
-		return err
-	}
-	defer releaseSubscription()
-
-	// Wait for the Device to admit the subscription before reporting it open.
-	if err := track.WriteSubscription(control, subscription); err != nil {
-		return err
-	}
-	if err := track.ReadAccepted(control); err != nil {
-		return errors.Wrap(err, "the Device did not accept the frame subscription")
-	}
-
-	// The Device sends no further control data. Closure ends the track.
-	go func() {
-		var extra [1]byte
-		_, _ = control.Read(extra[:])
-		cancel(errTrackEnded)
-	}()
 
 	// Start the resource's input only after the control stream is accepted.
-	if err := send(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Opened{Opened: &track.Opened{}}}); err != nil {
-		return err
-	}
-	if recv != nil {
-		go forwardInput(ctx, control, recv, cancel)
+	opened := func(control stream.Stream) error {
+		if err := send(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Opened{Opened: &track.Opened{}}}); err != nil {
+			return err
+		}
+		if recv != nil {
+			go forwardInput(ctx, control, recv, cancel)
+		}
+		return nil
 	}
 
-	// Only this loop writes to the RPC. A blocked write holds one picture.
+	// Only the subscription's loop writes pictures to the RPC.
 	var pictures frametrack.Pictures
-	for {
-		// Let the relay cut any group whose pending frames fill its window.
-		packet, err := relay.ReadFrame(ctx)
-		if err != nil {
-			if errors.Is(err, errTrackEnded) {
-				return nil
-			}
-			return err
-		}
+	return track_client.Subscribe(ctx, c.b, c.sessionPeer, devicePeer, protocolID, 4, opened, func(packet *track.Packet) error {
 		picture := pictures.Packet(packet)
 		if picture == nil {
-			continue
+			return nil
 		}
-		if err := send(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Frame{Frame: picture}}); err != nil {
-			return err
-		}
-	}
+		return send(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Frame{Frame: picture}})
+	})
 }
 
 // resolveLink reads the peer and control protocol of the selected capability.

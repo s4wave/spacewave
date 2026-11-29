@@ -13,11 +13,14 @@ import (
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
 )
 
-// Config selects the Device's camera source.
+// Config selects the Device's camera source and the protocol of its track.
 type Config struct {
 	unknownFields []byte
 	// Device is the local V4L2 device path. An empty path selects the JPEG test pattern.
 	Device string `protobuf:"bytes,1,opt,name=device,proto3" json:"device,omitempty"`
+	// ProtocolId is the control protocol of the camera's track, which viewers
+	// and connected nodes subscribe on.
+	ProtocolId string `protobuf:"bytes,2,opt,name=protocol_id,json=protocolId,proto3" json:"protocolId,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -33,12 +36,20 @@ func (x *Config) GetDevice() string {
 	return ""
 }
 
+func (x *Config) GetProtocolId() string {
+	if x != nil {
+		return x.ProtocolId
+	}
+	return ""
+}
+
 func (m *Config) CloneVT() *Config {
 	if m == nil {
 		return (*Config)(nil)
 	}
 	r := new(Config)
 	r.Device = m.Device
+	r.ProtocolId = m.ProtocolId
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -56,6 +67,9 @@ func (this *Config) EqualVT(that *Config) bool {
 		return false
 	}
 	if this.Device != that.Device {
+		return false
+	}
+	if this.ProtocolId != that.ProtocolId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -82,6 +96,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("device")
 		s.WriteString(x.Device)
 	}
+	if x.ProtocolId != "" || s.HasField("protocolId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("protocolId")
+		s.WriteString(x.ProtocolId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -102,6 +121,9 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "device":
 			s.AddField("device")
 			x.Device = s.ReadString()
+		case "protocol_id", "protocolId":
+			s.AddField("protocol_id")
+			x.ProtocolId = s.ReadString()
 		}
 	})
 }
@@ -140,6 +162,11 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.ProtocolId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ProtocolId)
+		i--
+		dAtA[i] = 0x12
+	}
 	if len(m.Device) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Device)
 		i--
@@ -155,6 +182,7 @@ func (m *Config) SizeVT() (n int) {
 	var l int
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Device)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ProtocolId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -165,6 +193,10 @@ func (x *Config) MarshalProtoText() string {
 	if x.Device != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "device")
 		protobuf_go_lite.TextWriteString(&sb, x.Device)
+	}
+	if x.ProtocolId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "protocol_id")
+		protobuf_go_lite.TextWriteString(&sb, x.ProtocolId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -203,6 +235,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Device = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ProtocolId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ProtocolId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

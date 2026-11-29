@@ -6,12 +6,17 @@ import (
 	"github.com/aperturerobotics/controllerbus/config"
 	camera_service "github.com/s4wave/spacewave/core/camera"
 	"github.com/s4wave/spacewave/db/world"
+	"github.com/s4wave/spacewave/net/protocol"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 )
 
-// cameraDeviceParameter identifies the local capture device on a camera node.
-const cameraDeviceParameter = "device"
+const (
+	// cameraDeviceParameter identifies the local capture device on a camera node.
+	cameraDeviceParameter = "device"
+	// cameraFramesPort is the camera's picture track output.
+	cameraFramesPort = "frames"
+)
 
 // camera serves a camera track on the Device that runs the node.
 type camera struct{}
@@ -21,9 +26,13 @@ func (camera) GetDisplayName() string {
 	return "Camera"
 }
 
-// GetPorts returns no ports because viewers reach the camera through the Device.
+// GetPorts returns the picture track output a new camera declares.
 func (camera) GetPorts() []*s4wave_flowgraph.FlowgraphPort {
-	return nil
+	return []*s4wave_flowgraph.FlowgraphPort{{
+		Name:      cameraFramesPort,
+		Direction: s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT,
+		TypeId:    s4wave_flowgraph.PictureTrackPortTypeID,
+	}}
 }
 
 // GetConfigIDs returns the camera controller config ID.
@@ -31,25 +40,39 @@ func (camera) GetConfigIDs() []string {
 	return []string{camera_service.ConfigID}
 }
 
-// Compile starts the camera controller on the Device's Session.
+// Compile starts the camera controller on the Device's Session. Viewers and
+// connected nodes share its one track on the frames port's protocol.
 func (camera) Compile(_ context.Context, node *s4wave_flowgraph.PlacedFlowgraphNode) (map[string]config.Config, error) {
+	id, err := cameraProtocolID(node)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]config.Config{
-		"camera": &camera_service.Config{Device: node.Node.GetParameters()[cameraDeviceParameter]},
+		"camera": &camera_service.Config{Device: node.Node.GetParameters()[cameraDeviceParameter], ProtocolId: string(id)},
 	}, nil
 }
 
 // GetCapability publishes the protocol viewers use to subscribe to the camera.
 func (camera) GetCapability(_ context.Context, _ world.WorldState, node *s4wave_flowgraph.PlacedFlowgraphNode) (*s4wave_device.DeviceCapability, error) {
+	id, err := cameraProtocolID(node)
+	if err != nil {
+		return nil, err
+	}
 	return &s4wave_device.DeviceCapability{
 		Kind:  s4wave_device.DeviceCapabilityKindCamera,
 		Label: "Camera",
-		Link:  &s4wave_device.DeviceCapabilityLink{ProtocolId: string(camera_service.ControlProtocolID)},
+		Link:  &s4wave_device.DeviceCapabilityLink{ProtocolId: string(id)},
 		Policy: &s4wave_device.DeviceCapabilityPolicy{
 			LocalPolicyRef: node.CapabilityID(),
 			LocalState:     s4wave_device.DeviceCapabilityLocalState_DEVICE_CAPABILITY_LOCAL_STATE_ENABLED,
 			GrantState:     s4wave_device.DeviceCapabilityGrantState_DEVICE_CAPABILITY_GRANT_STATE_ALLOWED,
 		},
 	}, nil
+}
+
+// cameraProtocolID addresses the camera's track by its frames port.
+func cameraProtocolID(node *s4wave_flowgraph.PlacedFlowgraphNode) (protocol.ID, error) {
+	return s4wave_flowgraph.NodePortProtocolID(node.FlowgraphKey, node.NodeID, cameraFramesPort)
 }
 
 // _ is a type assertion.

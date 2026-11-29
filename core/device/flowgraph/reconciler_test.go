@@ -18,7 +18,10 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
+	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/aperturerobotics/controllerbus/controller"
+	"github.com/aperturerobotics/controllerbus/controller/callback"
+	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/s4wave/spacewave/core/camera"
@@ -28,6 +31,7 @@ import (
 	"github.com/s4wave/spacewave/core/frametrack"
 	terminal_remoteshell "github.com/s4wave/spacewave/core/terminal/remoteshell"
 	"github.com/s4wave/spacewave/core/track"
+	track_client "github.com/s4wave/spacewave/core/track/client"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
@@ -41,6 +45,7 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/protocol"
 	"github.com/s4wave/spacewave/net/stream"
+	stream_listening "github.com/s4wave/spacewave/net/stream/listening"
 	"github.com/s4wave/spacewave/net/transport/inproc"
 	s4wave_camera "github.com/s4wave/spacewave/sdk/camera"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
@@ -75,26 +80,7 @@ func TestReconciler(t *testing.T) {
 	engine := tb.Engine
 	selfKey, selfPeer := newSessionPeer(t)
 	otherPeer := newPeerID(t)
-	commit(t, ctx, engine, func(tx world.Tx) error {
-		for key, peerID := range map[string]string{testSelfKey: selfPeer, testOtherKey: otherPeer} {
-			obj, _, err := world.CreateWorldObject(ctx, tx, key, func(cursor *block.Cursor) error {
-				cursor.SetBlock(&s4wave_device.Device{
-					PeerId: peerID, Label: key,
-					SetupState: s4wave_device.DeviceSetupState_DEVICE_SETUP_STATE_DEVICE_SESSION_READY,
-				}, true)
-				return nil
-			})
-			world.ReleaseObjectState(obj)
-			if err != nil {
-				return err
-			}
-			if err := world_types.SetObjectType(ctx, tx, key, s4wave_device.DeviceTypeID); err != nil {
-				return err
-			}
-		}
-		_, _, err := tx.ApplyWorldOp(ctx, &s4wave_flowgraph.CreateFlowgraphOp{ObjectKey: testFlowgraphKey, Name: "main"}, "")
-		return err
-	})
+	seedFlowgraph(t, ctx, engine, map[string]string{testSelfKey: selfPeer, testOtherKey: otherPeer})
 
 	// Allow only the TCP Port.
 	stateRoot := t.TempDir()
@@ -431,7 +417,11 @@ func TestReconciler(t *testing.T) {
 	// Attach both viewers to the capabilities that their placed nodes publish.
 	cameraCap := capabilities[capabilityID("camera")]
 	controlProtocol := protocol.ID(cameraCap.GetLink().GetProtocolId())
-	if cameraCap.GetKind() != s4wave_device.DeviceCapabilityKindCamera || controlProtocol != camera.ControlProtocolID {
+	wantProtocol, err := s4wave_flowgraph.NodePortProtocolID(testFlowgraphKey, "camera", "frames")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cameraCap.GetKind() != s4wave_device.DeviceCapabilityKindCamera || controlProtocol != wantProtocol {
 		t.Fatalf("camera capability kind = %q, protocol = %q", cameraCap.GetKind(), controlProtocol)
 	}
 
@@ -585,6 +575,131 @@ func TestReconciler(t *testing.T) {
 	}
 	if n := holds.Load(); n != 0 {
 		t.Fatalf("reconciler holds the daemon %d times after it stops, want 0", n)
+	}
+}
+
+// TestTrackPort connects a camera on one Device to a probe node on another
+// through track ports. The probe's Device must subscribe to the camera's track
+// and receive its color bars, and removing the connection must end the
+// subscription.
+func TestTrackPort(t *testing.T) {
+	// Bound the test, since a missing change would wait forever.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	le := logrus.NewEntry(logrus.New())
+
+	// Seed the camera's Device, the probe's Device, and the Flowgraph.
+	tb := world_testbed.MustDefault(t, ctx)
+	cameraKey, cameraPeer := newSessionPeer(t)
+	probeKey, probePeer := newSessionPeer(t)
+	seedFlowgraph(t, ctx, tb.Engine, map[string]string{testSelfKey: cameraPeer, testOtherKey: probePeer})
+
+	// Allow the camera and the probe on both Devices.
+	stateRoot := t.TempDir()
+	if err := device_policy.WriteFile(stateRoot, &device_policy.DevicePolicy{
+		NodeTypeId: []string{s4wave_flowgraph.CameraNodeTypeID, trackProbeNodeTypeID},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	policy, err := device_policy.NewPolicyStore(stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Serve the core node types and the probe on the World's bus.
+	releaseTypes, err := tb.Bus.AddController(ctx, flowgraph_nodetype.NewController(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseTypes()
+	releaseProbe, err := tb.Bus.AddHandler(directive.NewFuncHandler(func(_ context.Context, di directive.Instance) ([]directive.Resolver, error) {
+		dir, ok := di.GetDirective().(s4wave_flowgraph.LookupFlowgraphNodeType)
+		if !ok || dir.LookupFlowgraphNodeTypeID() != trackProbeNodeTypeID {
+			return nil, nil
+		}
+		return directive.R(directive.NewValueResolver([]s4wave_flowgraph.LookupFlowgraphNodeTypeValue{trackProbe{}}), nil)
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseProbe()
+
+	// Run each Device's Session on one network, each admitting the other.
+	network := inproc.NewNetwork()
+	packets := make(chan *track.Packet, 8)
+	ended := make(chan error, 4)
+	runDeviceSession(t, ctx, le, tb.Bus, cameraKey, network, probePeer,
+		func(b bus.Bus) controller.Factory { return camera.NewFactory(b) })
+	runDeviceSession(t, ctx, le, tb.Bus, probeKey, network, cameraPeer,
+		func(b bus.Bus) controller.Factory { return &trackProbeFactory{b: b, packets: packets, ended: ended} })
+
+	// Run a Reconciler for each Device until the test ends.
+	runCtx, stop := context.WithCancel(ctx)
+	var reconcilers sync.WaitGroup
+	defer func() { stop(); reconcilers.Wait() }()
+	for key, peerID := range map[string]string{testSelfKey: cameraPeer, testOtherKey: probePeer} {
+		reconcilers.Go(func() {
+			hold := func() func() { return func() {} }
+			_ = NewReconciler(le, tb.Bus, tb.Engine, tb.EngineID, testSpaceID, policy, NewForgeWorkerWatch(), key, peerID, hold).Run(runCtx)
+		})
+	}
+
+	// Place the camera on one Device and the probe on the other, and connect
+	// the camera's frames to the probe.
+	commit(t, ctx, tb.Engine, func(tx world.Tx) error {
+		_, err := s4wave_flowgraph.UpdateFlowgraph(ctx, tx, testFlowgraphKey, &s4wave_flowgraph.UpdateFlowgraphRequest{
+			SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{
+				"camera": trackNode(s4wave_flowgraph.CameraNodeTypeID, s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT),
+				"probe":  trackNode(trackProbeNodeTypeID, s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT),
+			},
+			SetConnections: map[string]*s4wave_flowgraph.FlowgraphConnection{
+				"camera-probe": {OutputNode: "camera", OutputPort: "frames", InputNode: "probe", InputPort: "frames"},
+			},
+			SetPlacements: map[string]*s4wave_flowgraph.FlowgraphPlacements{
+				"camera": {Copies: []*s4wave_flowgraph.FlowgraphPlacement{devicePlacement(testSelfKey)}},
+				"probe":  {Copies: []*s4wave_flowgraph.FlowgraphPlacement{devicePlacement(testOtherKey)}},
+			},
+		})
+		return err
+	})
+
+	// The probe receives the camera's color bars in rising groups.
+	var pictures frametrack.Pictures
+	var sequence uint64
+	for range 2 {
+		var packet *track.Packet
+		select {
+		case packet = <-packets:
+		case err := <-ended:
+			t.Fatalf("probe subscription ended before two pictures: %v", err)
+		case <-ctx.Done():
+			t.Fatal("probe received no picture through the connection")
+		}
+		picture := pictures.Packet(packet)
+		if picture == nil {
+			t.Fatalf("probe received %v, want a picture", packet)
+		}
+		checkCameraPicture(t, picture.GetFormat(), picture.GetFrame())
+		if picture.GetGroupSequence() <= sequence {
+			t.Fatalf("probe group %d after sequence %d", picture.GetGroupSequence(), sequence)
+		}
+		sequence = picture.GetGroupSequence()
+	}
+
+	// Removing the connection stops the probe's subscription.
+	commit(t, ctx, tb.Engine, func(tx world.Tx) error {
+		_, err := s4wave_flowgraph.UpdateFlowgraph(ctx, tx, testFlowgraphKey, &s4wave_flowgraph.UpdateFlowgraphRequest{
+			RemoveConnectionIds: []string{"camera-probe"},
+		})
+		return err
+	})
+	select {
+	case err := <-ended:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("probe subscription ended with %v, want its controller stopped", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("probe subscription outlived its connection")
 	}
 }
 
@@ -949,6 +1064,32 @@ func newPeerID(t *testing.T) string {
 	return id
 }
 
+// seedFlowgraph creates a ready Device for each key and peer ID in devices,
+// and the empty fixture Flowgraph.
+func seedFlowgraph(t *testing.T, ctx context.Context, engine world.Engine, devices map[string]string) {
+	t.Helper()
+	commit(t, ctx, engine, func(tx world.Tx) error {
+		for key, peerID := range devices {
+			obj, _, err := world.CreateWorldObject(ctx, tx, key, func(cursor *block.Cursor) error {
+				cursor.SetBlock(&s4wave_device.Device{
+					PeerId: peerID, Label: key,
+					SetupState: s4wave_device.DeviceSetupState_DEVICE_SETUP_STATE_DEVICE_SESSION_READY,
+				}, true)
+				return nil
+			})
+			world.ReleaseObjectState(obj)
+			if err != nil {
+				return err
+			}
+			if err := world_types.SetObjectType(ctx, tx, key, s4wave_device.DeviceTypeID); err != nil {
+				return err
+			}
+		}
+		_, _, err := tx.ApplyWorldOp(ctx, &s4wave_flowgraph.CreateFlowgraphOp{ObjectKey: testFlowgraphKey, Name: "main"}, "")
+		return err
+	})
+}
+
 // commit applies fn in one committed write transaction.
 func commit(t *testing.T, ctx context.Context, engine world.Engine, fn func(tx world.Tx) error) {
 	// Report failures at the caller.
@@ -1133,4 +1274,162 @@ func waitCapabilities(
 			t.Fatalf("device capabilities never satisfied the check, last read %v: %v", capabilities, err)
 		}
 	}
+}
+
+// trackProbeNodeTypeID is the test node type that subscribes to a connected
+// picture track.
+const trackProbeNodeTypeID = "test/track-probe"
+
+// trackProbe is a node type whose frames input compiles to one subscription
+// per connection.
+type trackProbe struct{}
+
+// GetDisplayName returns the name shown for the node type.
+func (trackProbe) GetDisplayName() string { return "Track probe" }
+
+// GetPorts returns the probe's picture track input.
+func (trackProbe) GetPorts() []*s4wave_flowgraph.FlowgraphPort {
+	return trackNode(trackProbeNodeTypeID, s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT).GetPorts()
+}
+
+// GetConfigIDs returns the probe controller's config ID.
+func (trackProbe) GetConfigIDs() []string { return []string{trackProbeNodeTypeID} }
+
+// Compile subscribes the probe's Device to each connected track.
+func (trackProbe) Compile(_ context.Context, node *s4wave_flowgraph.PlacedFlowgraphNode) (map[string]config.Config, error) {
+	inputs, err := s4wave_flowgraph.TrackInputs(node, "frames")
+	if err != nil {
+		return nil, err
+	}
+	entries := make(map[string]config.Config, len(inputs))
+	for _, in := range inputs {
+		entries[in.ConnectionID] = &trackProbeConfig{Config: &stream_listening.Config{
+			LocalPeerId: node.DevicePeerID, RemotePeerId: in.RemotePeerID, ProtocolId: string(in.ProtocolID),
+		}}
+	}
+	return entries, nil
+}
+
+// trackProbeConfig names the subscribing peer, the serving peer and the
+// track's protocol. It reuses the fields of a listening config.
+type trackProbeConfig struct {
+	*stream_listening.Config
+}
+
+// GetConfigID returns the probe controller's config ID.
+func (c *trackProbeConfig) GetConfigID() string { return trackProbeNodeTypeID }
+
+// Validate accepts any probe config.
+func (c *trackProbeConfig) Validate() error { return nil }
+
+// EqualsConfig reports whether other subscribes to the same track.
+func (c *trackProbeConfig) EqualsConfig(other config.Config) bool {
+	o, ok := other.(*trackProbeConfig)
+	return ok && c.EqualVT(o.Config)
+}
+
+// trackProbeFactory runs a probe subscription on a Device Session's bus. Each
+// subscription sends its packets to packets and, once admitted, its result to
+// ended.
+type trackProbeFactory struct {
+	b       bus.Bus
+	packets chan<- *track.Packet
+	ended   chan<- error
+}
+
+// GetConfigID returns the probe controller's config ID.
+func (f *trackProbeFactory) GetConfigID() string { return trackProbeNodeTypeID }
+
+// GetControllerID returns the probe controller ID.
+func (f *trackProbeFactory) GetControllerID() string { return trackProbeNodeTypeID }
+
+// ConstructConfig constructs an empty probe config.
+func (f *trackProbeFactory) ConstructConfig() config.Config {
+	return &trackProbeConfig{Config: &stream_listening.Config{}}
+}
+
+// Construct builds the controller that holds one subscription while it runs.
+func (f *trackProbeFactory) Construct(_ context.Context, conf config.Config, _ controller.ConstructOpts) (controller.Controller, error) {
+	c := conf.(*trackProbeConfig)
+	local, err := peer.IDB58Decode(c.GetLocalPeerId())
+	if err != nil {
+		return nil, err
+	}
+	remote, err := peer.IDB58Decode(c.GetRemotePeerId())
+	if err != nil {
+		return nil, err
+	}
+	info := controller.NewInfo(trackProbeNodeTypeID, f.GetVersion(), "track probe")
+	return callback.NewCallbackController(info, func(ctx context.Context) error {
+		var opened bool
+		err := track_client.Subscribe(ctx, f.b, local, remote, protocol.ID(c.GetProtocolId()), 4,
+			func(stream.Stream) error {
+				opened = true
+				return nil
+			},
+			func(packet *track.Packet) error {
+				select {
+				case f.packets <- packet:
+					return nil
+				case <-ctx.Done():
+					return context.Cause(ctx)
+				}
+			})
+		if opened {
+			f.ended <- err
+		}
+		return err
+	}, nil, nil), nil
+}
+
+// GetVersion returns the probe controller version.
+func (f *trackProbeFactory) GetVersion() controller.Version {
+	return controller.MustParseVersion("0.0.1")
+}
+
+// trackNode returns a node with one picture track port named frames.
+func trackNode(typeID string, direction s4wave_flowgraph.FlowgraphPortDirection) *s4wave_flowgraph.FlowgraphNode {
+	return &s4wave_flowgraph.FlowgraphNode{
+		TypeId: typeID,
+		Ports:  []*s4wave_flowgraph.FlowgraphPort{{Name: "frames", Direction: direction, TypeId: s4wave_flowgraph.PictureTrackPortTypeID}},
+	}
+}
+
+// runDeviceSession runs a Device's Session transport on b until test cleanup.
+// It admits only the peer with ID admit and builds the given child factories.
+func runDeviceSession(
+	t *testing.T,
+	ctx context.Context,
+	le *logrus.Entry,
+	b bus.Bus,
+	key crypto.PrivKey,
+	network *inproc.Network,
+	admit string,
+	factories ...transport.ChildFactoryFunc,
+) *transport.SessionTransport {
+	t.Helper()
+	st, err := transport.NewSessionTransport(le, b, key, "", "",
+		transport.WithChildFactories(factories...),
+		transport.WithInprocNetwork(network),
+		transport.WithPeerAuthorizer(func(_ context.Context, id peer.ID) error {
+			if id.String() != admit {
+				return errors.New("fixture peer belongs to another account")
+			}
+			return nil
+		}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = st.Execute(ctx)
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+	if err := st.AwaitReady(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return st
 }
