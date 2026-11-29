@@ -261,7 +261,8 @@ const (
 	// has a fixed cost, an fsync on a durable store, that no smaller slice
 	// removes: on a store whose commit alone exceeds stageSliceTarget, halving
 	// past this floor would add commits without shortening a hold, and the
-	// batch would land one entry per commit.
+	// batch would land one entry per commit. slicePacer raises the floor of a
+	// batch whose holds show a larger fixed cost.
 	stageSliceMin = 16
 	// stageSliceTarget is how long one transaction of a staged batch aims to
 	// hold the store's writer, from its open to its commit. A slice that ran
@@ -340,27 +341,68 @@ func (v *Volume) prepareStaged(ctx context.Context, stage string, entries []*blo
 	}
 	cuts := stageCuts(entries)
 	existed := make([]bool, 0, len(entries))
-	n := v.stageSlice
+	pace := newSlicePacer(v.stageSlice)
 	for s := 0; s != len(entries); {
 		// Land the next slice, cut where no landed entry references a
 		// later one.
-		e := nextCut(cuts, s, min(s+n, len(entries)))
+		e := nextCut(cuts, s, min(s+pace.n, len(entries)))
 		got, hold, err := v.landStaged(ctx, stage, entries[s:e])
 		if err != nil {
 			return existed, err
 		}
 		existed = append(existed, got...)
+		pace.landed(e-s, hold)
 		s = e
-
-		// Pace the slice after it by its hold.
-		switch {
-		case hold > stageSliceTarget:
-			n = max(n/2, min(stageSliceMin, v.stageSlice))
-		case hold < stageSliceTarget/2:
-			n = min(n*2, v.stageSlice)
-		}
 	}
 	return existed, nil
+}
+
+// slicePacer sizes the slices of one staged batch by their holds of the
+// store's writer.
+//
+// A slice that held longer than stageSliceTarget halves the next one, and one
+// that held under half of it doubles the next, between floor and ceil. A hold
+// is a fixed cost per transaction, such as the lease check, the stage read and
+// the commit, plus a cost per entry, and only the second shrinks with the
+// slice. When a smaller slice than the last held for more than three quarters
+// of the last one's hold, the fixed cost is over twice the entries' own: so
+// the pacer raises floor to the last slice's size for the rest of the batch.
+// Smaller slices would add commits without shortening a hold, and each slice
+// waits its turn behind every queued writer, so on a loaded store a batch
+// paced down to the fewest entries would take one queue round per 16 entries.
+type slicePacer struct {
+	// n is the size of the next slice.
+	n int
+	// floor and ceil bound n.
+	floor, ceil int
+	// last and lastHold are the size and hold of the last slice landed.
+	last     int
+	lastHold time.Duration
+}
+
+// newSlicePacer returns a pacer whose first slice, and largest, is ceil
+// entries.
+func newSlicePacer(ceil int) *slicePacer {
+	return &slicePacer{n: ceil, floor: min(stageSliceMin, ceil), ceil: ceil}
+}
+
+// landed records that a slice of k entries held the writer for hold, and sizes
+// the next slice.
+func (p *slicePacer) landed(k int, hold time.Duration) {
+	// Stop halving where a smaller slice no longer shortens the hold.
+	if p.last != 0 && k < p.last && hold > p.lastHold*3/4 {
+		p.floor = min(max(p.floor, p.last), p.ceil)
+	}
+	p.last, p.lastHold = k, hold
+
+	// Halve after a long hold and double after a short one.
+	switch {
+	case hold > stageSliceTarget:
+		p.n = p.n / 2
+	case hold < stageSliceTarget/2:
+		p.n = p.n * 2
+	}
+	p.n = min(max(p.n, p.floor), p.ceil)
 }
 
 // stageCuts reports, for each i, whether entries may be cut after i: whether
