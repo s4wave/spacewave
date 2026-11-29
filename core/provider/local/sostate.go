@@ -54,18 +54,20 @@ func NewObjectStoreSOStateFuncs(rctx context.Context, objStore object.ObjectStor
 	syncFuncs *sobject.SOHostSyncFuncs,
 ) {
 	// Load one state per retained object without reading its complete history.
+	// captureDurability returns a prefix covering every completed commit.
 	reads := mountTransactions{ObjectStore: objStore, ctx: rctx}
+	captureDurability := func() kvtx.DurabilityPosition {
+		if syncFuncs.CaptureDurability != nil {
+			return syncFuncs.CaptureDurability()
+		}
+		return kvtx.DurabilityPosition{}
+	}
 	soRc := keyed.NewKeyedRefCount(
 		func(sharedObjectID string) (keyed.Routine, *soStateEntry) {
 			selected, _ := layout.layouts(sharedObjectID)
 			ent := newSOStateEntry(selected)
 			return func(ctx context.Context) error {
-				return ent.execute(ctx, reads, runs, sharedObjectID, func() kvtx.DurabilityPosition {
-					if syncFuncs.CaptureDurability != nil {
-						return syncFuncs.CaptureDurability()
-					}
-					return kvtx.DurabilityPosition{}
-				})
+				return ent.execute(ctx, reads, runs, sharedObjectID, captureDurability)
 			}, ent
 		},
 		keyed.WithExitCb(func(sharedObjectID string, _ keyed.Routine, ent *soStateEntry, err error) {
@@ -352,14 +354,19 @@ func NewObjectStoreSOStateFuncs(rctx context.Context, objStore object.ObjectStor
 				if hook := testHookStateCommitted.Load(); err == nil && hook != nil {
 					err = (*hook)(sharedObjectID)
 				}
+
+				// A settled commit recorded no receipt, so publish a prefix
+				// covering every completed commit instead.
+				position := receipt.Position()
 				if err != nil {
 					if err := settle(sharedObjectID, ent, token, ended, err); err != nil {
 						return err
 					}
+					position = captureDurability()
 				}
 
 				// Make the committed snapshot visible only after the write commits.
-				ent.commit(state, token, receipt.Position())
+				ent.commit(state, token, position)
 				return nil
 			},
 			func() {
@@ -406,7 +413,13 @@ func NewObjectStoreSOStateFuncs(rctx context.Context, objStore object.ObjectStor
 	}
 
 	// Encode history, read retention and state delta with no provider writer held.
-	syncFuncs.PrepareCommit = func(ctx context.Context, id string, capture *sobject.SOStateCapture, next *sobject.SOState, changes []*sobject.SOConfigChange) (func(context.Context) error, error) {
+	syncFuncs.PrepareCommit = func(
+		ctx context.Context,
+		id string,
+		capture *sobject.SOStateCapture,
+		next *sobject.SOState,
+		changes []*sobject.SOConfigChange,
+	) (func(context.Context) error, error) {
 		// Read the current token and version at one writer boundary.
 		ref, ent, _ := soRc.AddKeyRef(id)
 		defer ref.Release()

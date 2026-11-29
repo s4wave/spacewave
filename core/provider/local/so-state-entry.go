@@ -46,7 +46,13 @@ func newSOStateEntry(layout soStateLayout) *soStateEntry {
 
 // execute loads the committed state of sharedObjectID from objStore and holds
 // the entry until ctx ends.
-func (e *soStateEntry) execute(ctx context.Context, objStore object.ObjectStore, runs *SOStateRuns, sharedObjectID string, position func() kvtx.DurabilityPosition) error {
+func (e *soStateEntry) execute(
+	ctx context.Context,
+	objStore object.ObjectStore,
+	runs *SOStateRuns,
+	sharedObjectID string,
+	position func() kvtx.DurabilityPosition,
+) error {
 	// Load the stored state after the open writes of this object.
 	val, token, found, err := e.load(ctx, objStore, runs)
 	if err != nil {
