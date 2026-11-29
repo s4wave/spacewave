@@ -39,6 +39,19 @@ const sceneDrawHook = `(() => {
 	}
 })()`
 
+// sceneKeepFrame keeps each WebGL 2 drawing buffer after it is shown.
+// WebKit's page screenshot reads the canvas again after the browser has
+// presented and cleared its buffer, so a Scene that draws only on change
+// would capture blank once idle. Chromium captures the presented frame and
+// keeps the production context.
+const sceneKeepFrame = `(() => {
+	const get = HTMLCanvasElement.prototype.getContext
+	HTMLCanvasElement.prototype.getContext = function (kind, options, ...rest) {
+		if (kind === 'webgl2') options = { ...options, preserveDrawingBuffer: true }
+		return get.call(this, kind, options, ...rest)
+	}
+})()`
+
 // sceneNoWebGL makes the page a browser without WebGL 2.
 const sceneNoWebGL = `(() => {
 	const get = HTMLCanvasElement.prototype.getContext
@@ -91,11 +104,17 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	if err := h.SettleProjectManifest("spacewave-scene"); err != nil {
 		t.Fatal(err)
 	}
-	if err := page.AddInitScript(playwright.Script{Content: new(sceneDrawHook)}); err != nil {
-		t.Fatal(err)
+	hooks := []string{sceneDrawHook}
+	if resolveBrowserName("") == "webkit" {
+		hooks = append(hooks, sceneKeepFrame)
 	}
-	if _, err := page.Evaluate(sceneDrawHook); err != nil {
-		t.Fatal(err)
+	for _, hook := range hooks {
+		if err := page.AddInitScript(playwright.Script{Content: new(hook)}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := page.Evaluate(hook); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	click := func(locator playwright.Locator) {
