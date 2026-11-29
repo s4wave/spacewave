@@ -130,9 +130,14 @@ func (o *PlaceSpatialFrameOp) Validate() error {
 		return errors.New("spatial frame cannot link to itself")
 	}
 
-	// Require a valid transform and timestamp.
+	// Require a valid transform, live pose and timestamp.
 	if err := o.GetTransform().Validate(); err != nil {
 		return err
+	}
+	if live := o.GetLivePose(); live != nil {
+		if err := live.Validate(); err != nil {
+			return err
+		}
 	}
 	return o.GetTimestamp().Validate(false)
 }
@@ -175,7 +180,7 @@ func (o *PlaceSpatialFrameOp) ApplyWorldOp(
 	}
 
 	// Create the frame and link it to its parent and its object.
-	frame := &SpatialFrame{Transform: o.GetTransform().CloneVT(), CreatedAt: o.GetTimestamp()}
+	frame := &SpatialFrame{Transform: o.GetTransform().CloneVT(), CreatedAt: o.GetTimestamp(), LivePose: o.GetLivePose().CloneVT()}
 	if err := createTypedObject(ctx, ws, o.GetFrameKey(), frame, SpatialFrameTypeID); err != nil {
 		return false, err
 	}
@@ -187,6 +192,15 @@ func (o *PlaceSpatialFrameOp) ApplyWorldOp(
 	if key := o.GetObjectKey(); key != "" {
 		if err := ws.SetGraphQuad(ctx, world.NewGraphQuadWithKeys(
 			key, PredSpatialFrame.String(), o.GetFrameKey(), "",
+		)); err != nil {
+			return true, err
+		}
+	}
+
+	// Index a live frame under its Flowgraph for the node that moves it.
+	if live := o.GetLivePose(); live != nil {
+		if err := ws.SetGraphQuad(ctx, world.NewGraphQuadWithKeys(
+			o.GetFrameKey(), PredSpatialLive.String(), live.GetFlowgraphKey(), "",
 		)); err != nil {
 			return true, err
 		}

@@ -14,3 +14,7 @@ var PredSpatialFrame = quad.IRI("spatial/frame")
 func RootFrameKey(sceneKey string) string {
 	return sceneKey + "/root"
 }
+
+// PredSpatialLive links a SpatialFrame that a pose track moves to the
+// Flowgraph holding the node that serves the track, as its LivePose names.
+var PredSpatialLive = quad.IRI("spatial/live")

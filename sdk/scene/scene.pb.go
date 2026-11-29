@@ -128,6 +128,9 @@ type SpatialFrame struct {
 	Transform *Transform `protobuf:"bytes,1,opt,name=transform,proto3" json:"transform,omitempty"`
 	// CreatedAt is when this SpatialFrame object was created.
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=created_at,json=createdAt,proto3" json:"createdAt,omitempty"`
+	// LivePose names the Flowgraph node whose pose track moves this frame while
+	// it runs. Transform stays the frame's placement when no pose is live.
+	LivePose *LivePose `protobuf:"bytes,3,opt,name=live_pose,json=livePose,proto3" json:"livePose,omitempty"`
 }
 
 func (x *SpatialFrame) Reset() {
@@ -148,6 +151,54 @@ func (x *SpatialFrame) GetCreatedAt() *timestamppb.Timestamp {
 		return x.CreatedAt
 	}
 	return nil
+}
+
+func (x *SpatialFrame) GetLivePose() *LivePose {
+	if x != nil {
+		return x.LivePose
+	}
+	return nil
+}
+
+// LivePose names the output port of a Flowgraph node that serves a pose track,
+// such as an AprilTag detector, which carries the live pose of a frame. The
+// frame's <spatial/live> quad points at the Flowgraph, so the node finds the
+// frames it moves with one indexed lookup.
+type LivePose struct {
+	unknownFields []byte
+	// FlowgraphKey is the Flowgraph object holding the node.
+	FlowgraphKey string `protobuf:"bytes,1,opt,name=flowgraph_key,json=flowgraphKey,proto3" json:"flowgraphKey,omitempty"`
+	// NodeId is the node's graph-local ID.
+	NodeId string `protobuf:"bytes,2,opt,name=node_id,json=nodeId,proto3" json:"nodeId,omitempty"`
+	// Port is the node's pose track output port.
+	Port string `protobuf:"bytes,3,opt,name=port,proto3" json:"port,omitempty"`
+}
+
+func (x *LivePose) Reset() {
+	*x = LivePose{}
+}
+
+func (*LivePose) ProtoMessage() {}
+
+func (x *LivePose) GetFlowgraphKey() string {
+	if x != nil {
+		return x.FlowgraphKey
+	}
+	return ""
+}
+
+func (x *LivePose) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *LivePose) GetPort() string {
+	if x != nil {
+		return x.Port
+	}
+	return ""
 }
 
 // Transform maps a child frame's coordinates into its parent's: scale, then
@@ -580,6 +631,8 @@ type PlaceSpatialFrameOp struct {
 	Transform *Transform `protobuf:"bytes,4,opt,name=transform,proto3" json:"transform,omitempty"`
 	// Timestamp is the creation timestamp.
 	Timestamp *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+	// LivePose, when set, names the node whose pose track moves the new frame.
+	LivePose *LivePose `protobuf:"bytes,6,opt,name=live_pose,json=livePose,proto3" json:"livePose,omitempty"`
 }
 
 func (x *PlaceSpatialFrameOp) Reset() {
@@ -619,6 +672,13 @@ func (x *PlaceSpatialFrameOp) GetTransform() *Transform {
 func (x *PlaceSpatialFrameOp) GetTimestamp() *timestamppb.Timestamp {
 	if x != nil {
 		return x.Timestamp
+	}
+	return nil
+}
+
+func (x *PlaceSpatialFrameOp) GetLivePose() *LivePose {
+	if x != nil {
+		return x.LivePose
 	}
 	return nil
 }
@@ -782,6 +842,7 @@ func (m *SpatialFrame) CloneVT() *SpatialFrame {
 	r := new(SpatialFrame)
 	r.Transform = protobuf_go_lite.CloneVTValue(m.Transform)
 	r.CreatedAt = protobuf_go_lite.CloneVTValue(m.CreatedAt)
+	r.LivePose = protobuf_go_lite.CloneVTValue(m.LivePose)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -789,6 +850,24 @@ func (m *SpatialFrame) CloneVT() *SpatialFrame {
 }
 
 func (m *SpatialFrame) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *LivePose) CloneVT() *LivePose {
+	if m == nil {
+		return (*LivePose)(nil)
+	}
+	r := new(LivePose)
+	r.FlowgraphKey = m.FlowgraphKey
+	r.NodeId = m.NodeId
+	r.Port = m.Port
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *LivePose) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -1021,6 +1100,7 @@ func (m *PlaceSpatialFrameOp) CloneVT() *PlaceSpatialFrameOp {
 	r.ObjectKey = m.ObjectKey
 	r.Transform = protobuf_go_lite.CloneVTValue(m.Transform)
 	r.Timestamp = protobuf_go_lite.CloneVTValue(m.Timestamp)
+	r.LivePose = protobuf_go_lite.CloneVTValue(m.LivePose)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1111,11 +1191,40 @@ func (this *SpatialFrame) EqualVT(that *SpatialFrame) bool {
 	if !protobuf_go_lite.IsEqualVT(this.CreatedAt, that.CreatedAt) {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.LivePose, that.LivePose) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *SpatialFrame) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*SpatialFrame)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *LivePose) EqualVT(that *LivePose) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.FlowgraphKey != that.FlowgraphKey {
+		return false
+	}
+	if this.NodeId != that.NodeId {
+		return false
+	}
+	if this.Port != that.Port {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *LivePose) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*LivePose)
 	if !ok {
 		return false
 	}
@@ -1458,6 +1567,9 @@ func (this *PlaceSpatialFrameOp) EqualVT(that *PlaceSpatialFrameOp) bool {
 	if !protobuf_go_lite.IsEqualVT(this.Timestamp, that.Timestamp) {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.LivePose, that.LivePose) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -1679,6 +1791,11 @@ func (x *SpatialFrame) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("createdAt")
 		x.CreatedAt.MarshalProtoJSON(s.WithField("createdAt"))
 	}
+	if x.LivePose != nil || s.HasField("livePose") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("livePose")
+		x.LivePose.MarshalProtoJSON(s.WithField("livePose"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1710,12 +1827,77 @@ func (x *SpatialFrame) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.CreatedAt = &timestamppb.Timestamp{}
 			x.CreatedAt.UnmarshalProtoJSON(s.WithField("created_at", true))
+		case "live_pose", "livePose":
+			if s.ReadNil() {
+				x.LivePose = nil
+				return
+			}
+			x.LivePose = &LivePose{}
+			x.LivePose.UnmarshalProtoJSON(s.WithField("live_pose", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the SpatialFrame from JSON.
 func (x *SpatialFrame) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the LivePose message to JSON.
+func (x *LivePose) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.FlowgraphKey != "" || s.HasField("flowgraphKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("flowgraphKey")
+		s.WriteString(x.FlowgraphKey)
+	}
+	if x.NodeId != "" || s.HasField("nodeId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("nodeId")
+		s.WriteString(x.NodeId)
+	}
+	if x.Port != "" || s.HasField("port") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("port")
+		s.WriteString(x.Port)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the LivePose to JSON.
+func (x *LivePose) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the LivePose message from JSON.
+func (x *LivePose) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "flowgraph_key", "flowgraphKey":
+			s.AddField("flowgraph_key")
+			x.FlowgraphKey = s.ReadString()
+		case "node_id", "nodeId":
+			s.AddField("node_id")
+			x.NodeId = s.ReadString()
+		case "port":
+			s.AddField("port")
+			x.Port = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the LivePose from JSON.
+func (x *LivePose) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -2439,6 +2621,11 @@ func (x *PlaceSpatialFrameOp) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("timestamp")
 		x.Timestamp.MarshalProtoJSON(s.WithField("timestamp"))
 	}
+	if x.LivePose != nil || s.HasField("livePose") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("livePose")
+		x.LivePose.MarshalProtoJSON(s.WithField("livePose"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -2479,6 +2666,13 @@ func (x *PlaceSpatialFrameOp) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.Timestamp = &timestamppb.Timestamp{}
 			x.Timestamp.UnmarshalProtoJSON(s.WithField("timestamp", true))
+		case "live_pose", "livePose":
+			if s.ReadNil() {
+				x.LivePose = nil
+				return
+			}
+			x.LivePose = &LivePose{}
+			x.LivePose.UnmarshalProtoJSON(s.WithField("live_pose", true))
 		}
 	})
 }
@@ -2729,6 +2923,16 @@ func (m *SpatialFrame) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.LivePose != nil {
+		size, err := m.LivePose.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	}
 	if m.CreatedAt != nil {
 		size, err := m.CreatedAt.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -2746,6 +2950,53 @@ func (m *SpatialFrame) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		}
 		i -= size
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *LivePose) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *LivePose) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *LivePose) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Port) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Port)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.NodeId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.NodeId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.FlowgraphKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.FlowgraphKey)
 		i--
 		dAtA[i] = 0xa
 	}
@@ -3347,6 +3598,16 @@ func (m *PlaceSpatialFrameOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.LivePose != nil {
+		size, err := m.LivePose.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x32
+	}
 	if m.Timestamp != nil {
 		size, err := m.Timestamp.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -3538,6 +3799,23 @@ func (m *SpatialFrame) SizeVT() (n int) {
 		l = m.CreatedAt.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if m.LivePose != nil {
+		l = m.LivePose.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *LivePose) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.FlowgraphKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.NodeId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Port)
 	n += len(m.unknownFields)
 	return n
 }
@@ -3756,6 +4034,10 @@ func (m *PlaceSpatialFrameOp) SizeVT() (n int) {
 		l = m.Timestamp.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if m.LivePose != nil {
+		l = m.LivePose.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -3844,10 +4126,36 @@ func (x *SpatialFrame) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "created_at")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.CreatedAt)
 	}
+	if x.LivePose != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "live_pose")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.LivePose)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *SpatialFrame) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *LivePose) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "LivePose")
+	if x.FlowgraphKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "flowgraph_key")
+		protobuf_go_lite.TextWriteString(&sb, x.FlowgraphKey)
+	}
+	if x.NodeId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "node_id")
+		protobuf_go_lite.TextWriteString(&sb, x.NodeId)
+	}
+	if x.Port != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "port")
+		protobuf_go_lite.TextWriteString(&sb, x.Port)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *LivePose) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -4128,6 +4436,10 @@ func (x *PlaceSpatialFrameOp) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "timestamp")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Timestamp)
 	}
+	if x.LivePose != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "live_pose")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.LivePose)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -4332,6 +4644,94 @@ func (m *SpatialFrame) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LivePose", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.LivePose == nil {
+				m.LivePose = &LivePose{}
+			}
+			if err := m.LivePose.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *LivePose) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: LivePose: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: LivePose: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FlowgraphKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.FlowgraphKey = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NodeId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.NodeId = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Port", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Port = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -5235,6 +5635,21 @@ func (m *PlaceSpatialFrameOp) UnmarshalVT(dAtA []byte) error {
 				m.Timestamp = &timestamppb.Timestamp{}
 			}
 			if err := m.Timestamp.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LivePose", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.LivePose == nil {
+				m.LivePose = &LivePose{}
+			}
+			if err := m.LivePose.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex

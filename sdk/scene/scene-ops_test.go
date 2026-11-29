@@ -86,6 +86,49 @@ func TestPlaceSpatialFrame(t *testing.T) {
 		t.Fatalf("place tag: %v", err)
 	}
 
+	// Place a live frame under frame/a, turned a quarter about +Y and doubled.
+	// The live quad indexes it under its Flowgraph.
+	quarter := &Quat{Y: math.Sqrt2 / 2, W: math.Sqrt2 / 2}
+	live := &PlaceSpatialFrameOp{
+		FrameKey: "frame/live", ParentKey: "frame/a",
+		Transform: &Transform{Position: &Vec3{X: 1}, Orientation: quarter, Scale: 2},
+		Timestamp: now,
+		LivePose:  &LivePose{FlowgraphKey: "flowgraph/a", NodeId: "detector", Port: "poses"},
+	}
+	if _, _, err := ws.ApplyWorldOp(ctx, live, ""); err != nil {
+		t.Fatalf("place live frame: %v", err)
+	}
+	if frames, err := LiveFrames(ctx, ws, "flowgraph/a"); err != nil || len(frames) != 1 || frames[0] != "frame/live" {
+		t.Fatalf("live frames = %v, %v", frames, err)
+	}
+	if obj, found, err := FrameObject(ctx, ws, "frame/tag"); err != nil || !found || obj != "tag/a" {
+		t.Fatalf("frame/tag holds %q, %v, %v", obj, found, err)
+	}
+	if frame, err := ReadSpatialFrame(ctx, ws, "frame/live"); err != nil || frame.GetLivePose().GetNodeId() != "detector" {
+		t.Fatalf("live frame = %v, %v", frame, err)
+	}
+
+	// The live frame's point (0, 0, -1) turns to (-1, 0, 0), doubles, moves by
+	// (1, 0, 0) into frame/a, then by frame/a's (1.5, 0, -2) into the root.
+	rootKey, toRoot, err := ResolveFrame(ctx, ws, "frame/live")
+	if err != nil || rootKey != root {
+		t.Fatalf("resolve = %q, %v", rootKey, err)
+	}
+	near := func(name string, got, want *Vec3) {
+		t.Helper()
+		if math.Abs(got.GetX()-want.GetX())+math.Abs(got.GetY()-want.GetY())+math.Abs(got.GetZ()-want.GetZ()) > 1e-9 {
+			t.Fatalf("%s = %v, want %v", name, got, want)
+		}
+	}
+	near("live point in root", toRoot.Apply(&Vec3{Z: -1}), &Vec3{X: 0.5, Z: -2})
+	near("inverse", toRoot.Inverse().Apply(&Vec3{X: 0.5, Z: -2}), &Vec3{Z: -1})
+	near("compose with inverse", toRoot.Compose(toRoot.Inverse()).Apply(&Vec3{X: 3, Y: 4, Z: 5}), &Vec3{X: 3, Y: 4, Z: 5})
+
+	// A rotation matrix converts to the quaternion that rotates the same way.
+	q := QuatFromMatrix([9]float64{0, 0, 1, 0, 1, 0, -1, 0, 0})
+	near("matrix quaternion", q.Rotate(&Vec3{Z: -1}), quarter.Rotate(&Vec3{Z: -1}))
+	near("half turn", QuatFromMatrix([9]float64{-1, 0, 0, 0, 1, 0, 0, 0, -1}).Rotate(&Vec3{X: 1, Z: 2}), &Vec3{X: -1, Z: -2})
+
 	// Refuse a tag of no family or no size.
 	for name, op := range map[string]*CreateSpatialTagOp{
 		"no family": {ObjectKey: "tag/b", Size: 0.16, Timestamp: now},

@@ -105,6 +105,11 @@ export interface SpatialFrame {
    * CreatedAt is when this SpatialFrame object was created.
    */
   createdAt?: Date
+  /**
+   * LivePose names the Flowgraph node whose pose track moves this frame while
+   * it runs. Transform stays the frame's placement when no pose is live.
+   */
+  livePose?: LivePose
 }
 
 export const SpatialFrame: MessageType<SpatialFrame> =
@@ -113,8 +118,39 @@ export const SpatialFrame: MessageType<SpatialFrame> =
     () => [
       [1, 'transform', 11, 0, Transform.codec],
       [2, 'created_at', 11, 0, Timestamp.codec],
+      [3, 'live_pose', 11, 0, LivePose.codec],
     ],
   )
+
+/**
+ * LivePose names the output port of a Flowgraph node that serves a pose track,
+ * such as an AprilTag detector, which carries the live pose of a frame. The
+ * frame's <spatial/live> quad points at the Flowgraph, so the node finds the
+ * frames it moves with one indexed lookup.
+ *
+ * @generated from message s4wave.scene.LivePose
+ */
+export interface LivePose {
+  /**
+   * FlowgraphKey is the Flowgraph object holding the node.
+   */
+  flowgraphKey?: string
+  /**
+   * NodeId is the node's graph-local ID.
+   */
+  nodeId?: string
+  /**
+   * Port is the node's pose track output port.
+   */
+  port?: string
+}
+
+export const LivePose: MessageType<LivePose> =
+  /* @__PURE__ */ createMessageType<LivePose>('s4wave.scene.LivePose', () => [
+    [1, 'flowgraph_key', 9],
+    [2, 'node_id', 9],
+    [3, 'port', 9],
+  ])
 
 /**
  * Transform maps a child frame's coordinates into its parent's: scale, then
@@ -441,6 +477,10 @@ export interface PlaceSpatialFrameOp {
    * Timestamp is the creation timestamp.
    */
   timestamp?: Date
+  /**
+   * LivePose, when set, names the node whose pose track moves the new frame.
+   */
+  livePose?: LivePose
 }
 
 export const PlaceSpatialFrameOp: MessageType<PlaceSpatialFrameOp> =
@@ -452,6 +492,7 @@ export const PlaceSpatialFrameOp: MessageType<PlaceSpatialFrameOp> =
       [3, 'object_key', 9],
       [4, 'transform', 11, 0, Transform.codec],
       [5, 'timestamp', 11, 0, Timestamp.codec],
+      [6, 'live_pose', 11, 0, LivePose.codec],
     ],
   )
 

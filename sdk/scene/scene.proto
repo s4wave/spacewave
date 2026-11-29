@@ -36,6 +36,22 @@ message SpatialFrame {
   Transform transform = 1;
   // CreatedAt is when this SpatialFrame object was created.
   .google.protobuf.Timestamp created_at = 2;
+  // LivePose names the Flowgraph node whose pose track moves this frame while
+  // it runs. Transform stays the frame's placement when no pose is live.
+  LivePose live_pose = 3;
+}
+
+// LivePose names the output port of a Flowgraph node that serves a pose track,
+// such as an AprilTag detector, which carries the live pose of a frame. The
+// frame's <spatial/live> quad points at the Flowgraph, so the node finds the
+// frames it moves with one indexed lookup.
+message LivePose {
+  // FlowgraphKey is the Flowgraph object holding the node.
+  string flowgraph_key = 1;
+  // NodeId is the node's graph-local ID.
+  string node_id = 2;
+  // Port is the node's pose track output port.
+  string port = 3;
 }
 
 // Transform maps a child frame's coordinates into its parent's: scale, then
@@ -191,6 +207,8 @@ message PlaceSpatialFrameOp {
   Transform transform = 4;
   // Timestamp is the creation timestamp.
   .google.protobuf.Timestamp timestamp = 5;
+  // LivePose, when set, names the node whose pose track moves the new frame.
+  LivePose live_pose = 6;
 }
 
 // CreateSpatialTagOp creates a SpatialTag object, which a person then places
