@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -943,7 +944,48 @@ func TestTagDetector(t *testing.T) {
 			t.Fatalf("node track ended before both poses: %s", state.Ended.GetError())
 		}
 	}
+
+	// Measure each picture's latency from its capture to the receipt of its
+	// poses through the Flowgraph Resource, over three seconds of the
+	// pattern. Keyframes resend held poses, so only a newer capture counts.
+	var ages []time.Duration
+	var newest time.Time
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+		ev, err := strm.Recv()
+		if err != nil {
+			t.Fatalf("node track watch ended while measuring: %v", err)
+		}
+		if ended := ev.GetEnded(); ended != nil {
+			t.Fatalf("node track ended while measuring: %s", ended.GetError())
+		}
+		unit := ev.GetUnit()
+		if unit == nil {
+			continue
+		}
+		received := time.Now()
+		var poses posetrack.Poses
+		if err := poses.UnmarshalVT(unit.GetFrame().GetData()); err != nil {
+			t.Fatal(err)
+		}
+		for _, pose := range poses.GetPoses() {
+			if at := pose.GetCapturedAt().AsTime(); at.After(newest) {
+				newest = at
+				ages = append(ages, received.Sub(at))
+			}
+		}
+	}
 	_ = strm.Close()
+
+	// Hold the 95th percentile under the Scene's 200 ms live target.
+	if len(ages) < 10 {
+		t.Fatalf("measured %d pictures in three seconds, want at least 10", len(ages))
+	}
+	slices.Sort(ages)
+	p50, p95 := ages[len(ages)/2], ages[len(ages)*95/100]
+	t.Logf("capture to pose receipt over %d pictures: p50 %v, p95 %v, max %v", len(ages), p50, p95, ages[len(ages)-1])
+	if p95 > 200*time.Millisecond {
+		t.Fatalf("capture to pose receipt p95 %v, want under 200ms", p95)
+	}
 }
 
 // TestReconcilersPerSpace runs one Device's Reconcilers in 2 and in 20 Spaces
