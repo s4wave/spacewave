@@ -14,6 +14,9 @@ import (
 const (
 	// cameraDeviceParameter identifies the local capture device on a camera node.
 	cameraDeviceParameter = "device"
+	// cameraPatternParameter selects the test pattern of a camera with no
+	// device: "tags" for the AprilTag pattern, otherwise the color bars.
+	cameraPatternParameter = "pattern"
 	// cameraFramesPort is the camera's picture track output.
 	cameraFramesPort = "frames"
 )
@@ -43,12 +46,18 @@ func (camera) GetConfigIDs() []string {
 // Compile starts the camera controller on the Device's Session. Viewers and
 // connected nodes share its one track on the frames port's protocol.
 func (camera) Compile(_ context.Context, node *s4wave_flowgraph.PlacedFlowgraphNode) (map[string]config.Config, error) {
+	// Serve the track on the frames port, from the device or the pattern.
 	id, err := cameraProtocolID(node)
 	if err != nil {
 		return nil, err
 	}
+	params := node.Node.GetParameters()
+	pattern := camera_service.TestPattern_TEST_PATTERN_BARS
+	if params[cameraPatternParameter] == "tags" {
+		pattern = camera_service.TestPattern_TEST_PATTERN_TAGS
+	}
 	return map[string]config.Config{
-		"camera": &camera_service.Config{Device: node.Node.GetParameters()[cameraDeviceParameter], ProtocolId: string(id)},
+		"camera": &camera_service.Config{Device: params[cameraDeviceParameter], ProtocolId: string(id), Pattern: pattern},
 	}, nil
 }
 

@@ -1531,7 +1531,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/camera": {
-          "hash": "07f11345762e36728dcacfd3109f934edb38d9620e4542b6cac57568324ecfd0",
+          "hash": "20811775bb4f27c5fc878247224f70e24103ab298f66403f1ae6caf1c0b80b85",
           "generatedFiles": [
             "core/camera/camera.pb.go",
             "core/camera/camera.pb.ts"

@@ -8,10 +8,48 @@ import (
 	fmt "fmt"
 	io "io"
 	slices "slices"
+	strconv "strconv"
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
 )
+
+// TestPattern is the synthetic picture a camera with no device serves.
+type TestPattern int32
+
+const (
+	// TEST_PATTERN_BARS is moving color bars with a frame counter.
+	TestPattern_TEST_PATTERN_BARS TestPattern = 0
+	// TEST_PATTERN_TAGS is a still AprilTag and a tag circling beside it, seen
+	// through a known pinhole camera, for checking a tag detector.
+	TestPattern_TEST_PATTERN_TAGS TestPattern = 1
+)
+
+// Enum value maps for TestPattern.
+var (
+	TestPattern_name = map[int32]string{
+		0: "TEST_PATTERN_BARS",
+		1: "TEST_PATTERN_TAGS",
+	}
+	TestPattern_value = map[string]int32{
+		"TEST_PATTERN_BARS": 0,
+		"TEST_PATTERN_TAGS": 1,
+	}
+)
+
+func (x TestPattern) Enum() *TestPattern {
+	p := new(TestPattern)
+	*p = x
+	return p
+}
+
+func (x TestPattern) String() string {
+	name, valid := TestPattern_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
 
 // Config selects the Device's camera source and the protocol of its track.
 type Config struct {
@@ -21,6 +59,8 @@ type Config struct {
 	// ProtocolId is the control protocol of the camera's track, which viewers
 	// and connected nodes subscribe on.
 	ProtocolId string `protobuf:"bytes,2,opt,name=protocol_id,json=protocolId,proto3" json:"protocolId,omitempty"`
+	// Pattern selects the test pattern served when Device is empty.
+	Pattern TestPattern `protobuf:"varint,3,opt,name=pattern,proto3" json:"pattern,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -43,6 +83,13 @@ func (x *Config) GetProtocolId() string {
 	return ""
 }
 
+func (x *Config) GetPattern() TestPattern {
+	if x != nil {
+		return x.Pattern
+	}
+	return TestPattern_TEST_PATTERN_BARS
+}
+
 func (m *Config) CloneVT() *Config {
 	if m == nil {
 		return (*Config)(nil)
@@ -50,6 +97,7 @@ func (m *Config) CloneVT() *Config {
 	r := new(Config)
 	r.Device = m.Device
 	r.ProtocolId = m.ProtocolId
+	r.Pattern = m.Pattern
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -72,6 +120,9 @@ func (this *Config) EqualVT(that *Config) bool {
 	if this.ProtocolId != that.ProtocolId {
 		return false
 	}
+	if this.Pattern != that.Pattern {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -81,6 +132,46 @@ func (this *Config) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+// MarshalProtoJSON marshals the TestPattern to JSON.
+func (x TestPattern) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), TestPattern_name)
+}
+
+// MarshalText marshals the TestPattern to text.
+func (x TestPattern) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), TestPattern_name)), nil
+}
+
+// MarshalJSON marshals the TestPattern to JSON.
+func (x TestPattern) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the TestPattern from JSON.
+func (x *TestPattern) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(TestPattern_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read TestPattern enum: %v", err)
+		return
+	}
+	*x = TestPattern(v)
+}
+
+// UnmarshalText unmarshals the TestPattern from text.
+func (x *TestPattern) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), TestPattern_value)
+	if err != nil {
+		return err
+	}
+	*x = TestPattern(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the TestPattern from JSON.
+func (x *TestPattern) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
 // MarshalProtoJSON marshals the Config message to JSON.
@@ -100,6 +191,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("protocolId")
 		s.WriteString(x.ProtocolId)
+	}
+	if x.Pattern != 0 || s.HasField("pattern") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pattern")
+		x.Pattern.MarshalProtoJSON(s)
 	}
 	s.WriteObjectEnd()
 }
@@ -124,6 +220,9 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "protocol_id", "protocolId":
 			s.AddField("protocol_id")
 			x.ProtocolId = s.ReadString()
+		case "pattern":
+			s.AddField("pattern")
+			x.Pattern.UnmarshalProtoJSON(s)
 		}
 	})
 }
@@ -162,6 +261,11 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Pattern != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Pattern))
+		i--
+		dAtA[i] = 0x18
+	}
 	if len(m.ProtocolId) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.ProtocolId)
 		i--
@@ -183,8 +287,13 @@ func (m *Config) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Device)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ProtocolId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Pattern)
 	n += len(m.unknownFields)
 	return n
+}
+
+func (x TestPattern) MarshalProtoText() string {
+	return x.String()
 }
 
 func (x *Config) MarshalProtoText() string {
@@ -197,6 +306,10 @@ func (x *Config) MarshalProtoText() string {
 	if x.ProtocolId != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "protocol_id")
 		protobuf_go_lite.TextWriteString(&sb, x.ProtocolId)
+	}
+	if x.Pattern != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "pattern")
+		protobuf_go_lite.TextWriteStringer(&sb, TestPattern(x.Pattern))
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -245,6 +358,17 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ProtocolId = v
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Pattern", wireType)
+			}
+			m.Pattern = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Pattern = TestPattern(_v)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

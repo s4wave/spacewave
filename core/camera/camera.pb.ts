@@ -2,8 +2,35 @@
 // @generated from file github.com/s4wave/spacewave/core/camera/camera.proto (package camera, syntax proto3)
 /* eslint-disable */
 
+import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
+
+/**
+ * TestPattern is the synthetic picture a camera with no device serves.
+ *
+ * @generated from enum camera.TestPattern
+ */
+export enum TestPattern {
+  /**
+   * TEST_PATTERN_BARS is moving color bars with a frame counter.
+   */
+  BARS = 0,
+
+  /**
+   * TEST_PATTERN_TAGS is a still AprilTag and a tag circling beside it, seen
+   * through a known pinhole camera, for checking a tag detector.
+   */
+  TAGS = 1,
+}
+
+export const TestPattern_Enum = /* @__PURE__ */ createEnumType(
+  'camera.TestPattern',
+  [
+    [0, 'TEST_PATTERN_BARS'],
+    [1, 'TEST_PATTERN_TAGS'],
+  ],
+)
 
 /**
  * Config selects the Device's camera source and the protocol of its track.
@@ -20,10 +47,15 @@ export interface Config {
    * and connected nodes subscribe on.
    */
   protocolId?: string
+  /**
+   * Pattern selects the test pattern served when Device is empty.
+   */
+  pattern?: TestPattern
 }
 
 export const Config: MessageType<Config> =
   /* @__PURE__ */ createMessageType<Config>('camera.Config', () => [
     [1, 'device', 9],
     [2, 'protocol_id', 9],
+    [3, 'pattern', 14, 0, TestPattern_Enum],
   ])

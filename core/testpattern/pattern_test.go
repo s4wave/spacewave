@@ -5,7 +5,10 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"math"
 	"testing"
+
+	"github.com/s4wave/spacewave/core/apriltag"
 )
 
 // TestPatternDrawAndEncode checks that successive frames update the existing
@@ -78,6 +81,65 @@ func BenchmarkPatternDrawEncode(b *testing.B) {
 		p.Draw()
 		if _, err := p.Encode(); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+// TestTagSource reads one tag picture and checks that the detector finds the
+// anchor and the moving tag at the poses the pattern drew at its capture time.
+func TestTagSource(t *testing.T) {
+	// Read one picture of the pattern.
+	ctx := t.Context()
+	src, err := NewTagSource(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	_, frame, err := src.ReadFrame(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := jpeg.Decode(bytes.NewReader(frame.GetData()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gray, ok := img.(*image.Gray)
+	if !ok {
+		t.Fatalf("tag picture decodes to %T, want grayscale", img)
+	}
+
+	// Detect both tags, each at its own size, within 1 cm.
+	det, err := apriltag.NewDetector(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer det.Close(ctx)
+	captured := frame.GetCapturedAt().AsTime()
+	for id, want := range map[int]struct {
+		size float64
+		pose apriltag.Pose
+	}{
+		AnchorTagID: {AnchorTagSize, AnchorTagPose()},
+		MovingTagID: {MovingTagSize, MovingTagPose(captured)},
+	} {
+		found, err := det.Detect(ctx, gray.Pix, Width, Height, want.size, TagCamera)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var hit bool
+		for _, d := range found {
+			if d.ID != id {
+				continue
+			}
+			hit = true
+			for i, v := range d.Translation {
+				if math.Abs(v-want.pose.Translation[i]) > 0.01 {
+					t.Fatalf("tag %d at %v, want %v", id, d.Translation, want.pose.Translation)
+				}
+			}
+		}
+		if !hit {
+			t.Fatalf("tag %d not found among %d detections", id, len(found))
 		}
 	}
 }

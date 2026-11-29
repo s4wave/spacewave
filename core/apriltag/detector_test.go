@@ -38,13 +38,16 @@ func TestDetectRenderedTag(t *testing.T) {
 		{id: 7, yaw: 25, pitch: -15, t: [3]float64{0.12, -0.05, 1.1}},
 		{id: 586, yaw: -40, pitch: 10, t: [3]float64{-0.3, 0.08, 1.6}},
 	} {
-		// Render the tag at its pose.
+		// Render the tag at its pose over a clear picture.
 		cells, err := det.Render(ctx, c.id)
 		if err != nil {
 			t.Fatal(err)
 		}
+		for i := range picture {
+			picture[i] = 128
+		}
 		pose := Pose{Rotation: rotation(c.yaw, c.pitch), Translation: c.t}
-		RenderTag(picture, width, height, cam, cells, tagSize, pose, 128)
+		RenderTag(picture, width, height, cam, cells, tagSize, pose)
 
 		// Detect it, and time the detection.
 		start := time.Now()

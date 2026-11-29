@@ -4,6 +4,15 @@ package camera;
 
 option go_package = "github.com/s4wave/spacewave/core/camera;camera";
 
+// TestPattern is the synthetic picture a camera with no device serves.
+enum TestPattern {
+  // TEST_PATTERN_BARS is moving color bars with a frame counter.
+  TEST_PATTERN_BARS = 0;
+  // TEST_PATTERN_TAGS is a still AprilTag and a tag circling beside it, seen
+  // through a known pinhole camera, for checking a tag detector.
+  TEST_PATTERN_TAGS = 1;
+}
+
 // Config selects the Device's camera source and the protocol of its track.
 message Config {
   // Device is the local V4L2 device path. An empty path selects the JPEG test pattern.
@@ -11,4 +20,6 @@ message Config {
   // ProtocolId is the control protocol of the camera's track, which viewers
   // and connected nodes subscribe on.
   string protocol_id = 2;
+  // Pattern selects the test pattern served when Device is empty.
+  TestPattern pattern = 3;
 }

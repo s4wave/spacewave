@@ -49,14 +49,21 @@ func (f *Factory) ConstructConfig() config.Config {
 func (f *Factory) Construct(_ context.Context, conf config.Config, opts controller.ConstructOpts) (controller.Controller, error) {
 	// Bind the configured camera source and protocol to this Session bus.
 	cfg := conf.(*Config)
-	device, id := cfg.GetDevice(), protocol.ID(cfg.GetProtocolId())
+	device, pattern, id := cfg.GetDevice(), cfg.GetPattern(), protocol.ID(cfg.GetProtocolId())
 	info := controller.NewInfo(ControllerID, version, "device camera controller")
 	le := opts.GetLogger().WithField("controller", ControllerID)
 
 	// Open one view-only source for this controller execution.
 	return callback.NewCallbackController(info, func(ctx context.Context) error {
-		// With no device configured, serve the built-in JPEG pattern.
+		// With no device configured, serve the selected JPEG pattern.
 		if device == "" {
+			if pattern == TestPattern_TEST_PATTERN_TAGS {
+				source, err := testpattern.NewTagSource(ctx)
+				if err != nil {
+					return err
+				}
+				return track_server.Serve(ctx, le, f.b, id, frametrack.TrackSource(source), 1, nil)
+			}
 			return track_server.Serve(ctx, le, f.b, id, frametrack.TrackSource(testpattern.NewJPEGSource()), 1, nil)
 		}
 
