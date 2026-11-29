@@ -1,0 +1,57 @@
+[
+  {
+    "name": "the walk marks an obligation ready before its bytes upload",
+    "replace": [
+      [
+        "  /\\ st' = [st EXCEPT ![o] = IF Deps(o) \\subseteq Uploaded THEN \"ready\" ELSE \"waiting\"]\n",
+        "  /\\ st' = [st EXCEPT ![o] = \"ready\"]\n"
+      ]
+    ],
+    "expect": "BytesBeforeRefs",
+    "config": "CloudPublicationLanes.cfg"
+  },
+  {
+    "name": "an acknowledgment erases every pending operation",
+    "replace": [
+      [
+        "IF o \\in inflight /\\ st[o] = \"publishing\" THEN \"acked\"",
+        "IF st[o] \\in Pending THEN \"acked\""
+      ]
+    ],
+    "expect": "AckOnlySent",
+    "config": "CloudPublicationLanes.cfg"
+  },
+  {
+    "name": "a local checkpoint drops the operations it covers",
+    "replace": [
+      [
+        "  /\\ UNCHANGED <<st, known, blk, inflight, delivered, remoteOps, remoteRefs, ckSent, ckDelivered, remoteCover>>\n\n\\* CkResolve",
+        "  /\\ st' = [o \\in Ops |-> IF st[o] \\in Pending \\ {\"publishing\"} THEN \"superseded\" ELSE st[o]]\n  /\\ UNCHANGED <<known, blk, inflight, delivered, remoteOps, remoteRefs, ckSent, ckDelivered, remoteCover>>\n\n\\* CkResolve"
+      ]
+    ],
+    "expect": "LocalCheckpointKeepsOps",
+    "config": "CloudPublicationLanes.cfg"
+  },
+  {
+    "name": "an obligation with unknown roots starts its walk",
+    "replace": [
+      [
+        "  /\\ st[o] = \"retained\"\n  /\\ known[o]\n",
+        "  /\\ st[o] = \"retained\"\n"
+      ]
+    ],
+    "expect": "UnknownWaits",
+    "config": "CloudPublicationLanes.cfg"
+  },
+  {
+    "name": "a checkpoint covering unknown roots starts its walk",
+    "replace": [
+      [
+        "  /\\ \\A o \\in ck.cover : known[o]\n",
+        ""
+      ]
+    ],
+    "expect": "UnknownWaits",
+    "config": "CloudPublicationLanes.cfg"
+  }
+]
