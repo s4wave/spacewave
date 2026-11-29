@@ -63,6 +63,14 @@ func (*CreateSpatialTagOp) TypeID() string {
 	return CreateSpatialTagOpTypeID
 }
 
+// AnchorSpatialFrameOpTypeID is the type ID of AnchorSpatialFrameOp.
+const AnchorSpatialFrameOpTypeID = "spacewave/spatial-frame/anchor"
+
+// TypeID returns the type ID of AnchorSpatialFrameOp.
+func (*AnchorSpatialFrameOp) TypeID() string {
+	return AnchorSpatialFrameOpTypeID
+}
+
 // PinGraphNodeOpTypeID is the type ID of PinGraphNodeOp.
 const PinGraphNodeOpTypeID = "spacewave/scene/pin-graph-node"
 
@@ -80,5 +88,6 @@ var SceneTypes = []typeid.Type{
 	{ID: PutSceneLayerOpTypeID, New: func() any { return new(PutSceneLayerOp) }},
 	{ID: PlaceSpatialFrameOpTypeID, New: func() any { return new(PlaceSpatialFrameOp) }},
 	{ID: CreateSpatialTagOpTypeID, New: func() any { return new(CreateSpatialTagOp) }},
+	{ID: AnchorSpatialFrameOpTypeID, New: func() any { return new(AnchorSpatialFrameOp) }},
 	{ID: PinGraphNodeOpTypeID, New: func() any { return new(PinGraphNodeOp) }},
 }

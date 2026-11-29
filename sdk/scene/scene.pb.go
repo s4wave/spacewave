@@ -131,6 +131,9 @@ type SpatialFrame struct {
 	// LivePose names the Flowgraph node whose pose track moves this frame while
 	// it runs. Transform stays the frame's placement when no pose is live.
 	LivePose *LivePose `protobuf:"bytes,3,opt,name=live_pose,json=livePose,proto3" json:"livePose,omitempty"`
+	// Anchor places a root frame on the Earth. Only AnchorSpatialFrameOp sets
+	// it, and only on a frame with no parent.
+	Anchor *GeodeticAnchor `protobuf:"bytes,4,opt,name=anchor,proto3" json:"anchor,omitempty"`
 }
 
 func (x *SpatialFrame) Reset() {
@@ -158,6 +161,63 @@ func (x *SpatialFrame) GetLivePose() *LivePose {
 		return x.LivePose
 	}
 	return nil
+}
+
+func (x *SpatialFrame) GetAnchor() *GeodeticAnchor {
+	if x != nil {
+		return x.Anchor
+	}
+	return nil
+}
+
+// GeodeticAnchor places a root SpatialFrame on the WGS84 ellipsoid. The
+// frame's origin sits at the point, its +Y points up along the ellipsoid's
+// normal, and its -Z points along the heading.
+type GeodeticAnchor struct {
+	unknownFields []byte
+	// Latitude is the geodetic latitude in degrees, from -90 to 90.
+	Latitude float64 `protobuf:"fixed64,1,opt,name=latitude,proto3" json:"latitude,omitempty"`
+	// Longitude is the longitude in degrees, from -180 to 180.
+	Longitude float64 `protobuf:"fixed64,2,opt,name=longitude,proto3" json:"longitude,omitempty"`
+	// Height is the height above the ellipsoid in meters.
+	Height float64 `protobuf:"fixed64,3,opt,name=height,proto3" json:"height,omitempty"`
+	// Heading is the bearing of the frame's -Z axis in degrees clockwise from
+	// north, from 0 up to 360.
+	Heading float64 `protobuf:"fixed64,4,opt,name=heading,proto3" json:"heading,omitempty"`
+}
+
+func (x *GeodeticAnchor) Reset() {
+	*x = GeodeticAnchor{}
+}
+
+func (*GeodeticAnchor) ProtoMessage() {}
+
+func (x *GeodeticAnchor) GetLatitude() float64 {
+	if x != nil {
+		return x.Latitude
+	}
+	return 0
+}
+
+func (x *GeodeticAnchor) GetLongitude() float64 {
+	if x != nil {
+		return x.Longitude
+	}
+	return 0
+}
+
+func (x *GeodeticAnchor) GetHeight() float64 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+func (x *GeodeticAnchor) GetHeading() float64 {
+	if x != nil {
+		return x.Heading
+	}
+	return 0
 }
 
 // LivePose names the output port of a Flowgraph node that serves a pose track,
@@ -740,6 +800,36 @@ func (x *CreateSpatialTagOp) GetTimestamp() *timestamppb.Timestamp {
 	return nil
 }
 
+// AnchorSpatialFrameOp places a root SpatialFrame on the Earth, or clears
+// its anchor when the anchor is unset.
+type AnchorSpatialFrameOp struct {
+	unknownFields []byte
+	// FrameKey is the root SpatialFrame to anchor.
+	FrameKey string `protobuf:"bytes,1,opt,name=frame_key,json=frameKey,proto3" json:"frameKey,omitempty"`
+	// Anchor is where to place it, or unset to clear its anchor.
+	Anchor *GeodeticAnchor `protobuf:"bytes,2,opt,name=anchor,proto3" json:"anchor,omitempty"`
+}
+
+func (x *AnchorSpatialFrameOp) Reset() {
+	*x = AnchorSpatialFrameOp{}
+}
+
+func (*AnchorSpatialFrameOp) ProtoMessage() {}
+
+func (x *AnchorSpatialFrameOp) GetFrameKey() string {
+	if x != nil {
+		return x.FrameKey
+	}
+	return ""
+}
+
+func (x *AnchorSpatialFrameOp) GetAnchor() *GeodeticAnchor {
+	if x != nil {
+		return x.Anchor
+	}
+	return nil
+}
+
 // PinGraphNodeOp pins one member of a Scene's graph layer at a position, or
 // unpins it when the position is unset. Another writer's concurrent change
 // to the Scene reruns the pin against the new block, so two people pinning
@@ -843,6 +933,7 @@ func (m *SpatialFrame) CloneVT() *SpatialFrame {
 	r.Transform = protobuf_go_lite.CloneVTValue(m.Transform)
 	r.CreatedAt = protobuf_go_lite.CloneVTValue(m.CreatedAt)
 	r.LivePose = protobuf_go_lite.CloneVTValue(m.LivePose)
+	r.Anchor = protobuf_go_lite.CloneVTValue(m.Anchor)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -850,6 +941,25 @@ func (m *SpatialFrame) CloneVT() *SpatialFrame {
 }
 
 func (m *SpatialFrame) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *GeodeticAnchor) CloneVT() *GeodeticAnchor {
+	if m == nil {
+		return (*GeodeticAnchor)(nil)
+	}
+	r := new(GeodeticAnchor)
+	r.Latitude = m.Latitude
+	r.Longitude = m.Longitude
+	r.Height = m.Height
+	r.Heading = m.Heading
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *GeodeticAnchor) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -1131,6 +1241,23 @@ func (m *CreateSpatialTagOp) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *AnchorSpatialFrameOp) CloneVT() *AnchorSpatialFrameOp {
+	if m == nil {
+		return (*AnchorSpatialFrameOp)(nil)
+	}
+	r := new(AnchorSpatialFrameOp)
+	r.FrameKey = m.FrameKey
+	r.Anchor = protobuf_go_lite.CloneVTValue(m.Anchor)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *AnchorSpatialFrameOp) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *PinGraphNodeOp) CloneVT() *PinGraphNodeOp {
 	if m == nil {
 		return (*PinGraphNodeOp)(nil)
@@ -1194,11 +1321,43 @@ func (this *SpatialFrame) EqualVT(that *SpatialFrame) bool {
 	if !protobuf_go_lite.IsEqualVT(this.LivePose, that.LivePose) {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.Anchor, that.Anchor) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *SpatialFrame) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*SpatialFrame)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *GeodeticAnchor) EqualVT(that *GeodeticAnchor) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Latitude != that.Latitude {
+		return false
+	}
+	if this.Longitude != that.Longitude {
+		return false
+	}
+	if this.Height != that.Height {
+		return false
+	}
+	if this.Heading != that.Heading {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *GeodeticAnchor) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*GeodeticAnchor)
 	if !ok {
 		return false
 	}
@@ -1613,6 +1772,29 @@ func (this *CreateSpatialTagOp) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *AnchorSpatialFrameOp) EqualVT(that *AnchorSpatialFrameOp) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.FrameKey != that.FrameKey {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Anchor, that.Anchor) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *AnchorSpatialFrameOp) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*AnchorSpatialFrameOp)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 func (this *PinGraphNodeOp) EqualVT(that *PinGraphNodeOp) bool {
 	if this == that {
 		return true
@@ -1796,6 +1978,11 @@ func (x *SpatialFrame) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("livePose")
 		x.LivePose.MarshalProtoJSON(s.WithField("livePose"))
 	}
+	if x.Anchor != nil || s.HasField("anchor") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("anchor")
+		x.Anchor.MarshalProtoJSON(s.WithField("anchor"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1834,12 +2021,85 @@ func (x *SpatialFrame) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.LivePose = &LivePose{}
 			x.LivePose.UnmarshalProtoJSON(s.WithField("live_pose", true))
+		case "anchor":
+			if s.ReadNil() {
+				x.Anchor = nil
+				return
+			}
+			x.Anchor = &GeodeticAnchor{}
+			x.Anchor.UnmarshalProtoJSON(s.WithField("anchor", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the SpatialFrame from JSON.
 func (x *SpatialFrame) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the GeodeticAnchor message to JSON.
+func (x *GeodeticAnchor) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Latitude != 0 || s.HasField("latitude") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("latitude")
+		s.WriteFloat64(x.Latitude)
+	}
+	if x.Longitude != 0 || s.HasField("longitude") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("longitude")
+		s.WriteFloat64(x.Longitude)
+	}
+	if x.Height != 0 || s.HasField("height") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("height")
+		s.WriteFloat64(x.Height)
+	}
+	if x.Heading != 0 || s.HasField("heading") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("heading")
+		s.WriteFloat64(x.Heading)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the GeodeticAnchor to JSON.
+func (x *GeodeticAnchor) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the GeodeticAnchor message from JSON.
+func (x *GeodeticAnchor) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "latitude":
+			s.AddField("latitude")
+			x.Latitude = s.ReadFloat64()
+		case "longitude":
+			s.AddField("longitude")
+			x.Longitude = s.ReadFloat64()
+		case "height":
+			s.AddField("height")
+			x.Height = s.ReadFloat64()
+		case "heading":
+			s.AddField("heading")
+			x.Heading = s.ReadFloat64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the GeodeticAnchor from JSON.
+func (x *GeodeticAnchor) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -2760,6 +3020,60 @@ func (x *CreateSpatialTagOp) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the AnchorSpatialFrameOp message to JSON.
+func (x *AnchorSpatialFrameOp) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.FrameKey != "" || s.HasField("frameKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("frameKey")
+		s.WriteString(x.FrameKey)
+	}
+	if x.Anchor != nil || s.HasField("anchor") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("anchor")
+		x.Anchor.MarshalProtoJSON(s.WithField("anchor"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the AnchorSpatialFrameOp to JSON.
+func (x *AnchorSpatialFrameOp) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the AnchorSpatialFrameOp message from JSON.
+func (x *AnchorSpatialFrameOp) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "frame_key", "frameKey":
+			s.AddField("frame_key")
+			x.FrameKey = s.ReadString()
+		case "anchor":
+			if s.ReadNil() {
+				x.Anchor = nil
+				return
+			}
+			x.Anchor = &GeodeticAnchor{}
+			x.Anchor.UnmarshalProtoJSON(s.WithField("anchor", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the AnchorSpatialFrameOp from JSON.
+func (x *AnchorSpatialFrameOp) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the PinGraphNodeOp message to JSON.
 func (x *PinGraphNodeOp) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -2923,6 +3237,16 @@ func (m *SpatialFrame) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Anchor != nil {
+		size, err := m.Anchor.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	}
 	if m.LivePose != nil {
 		size, err := m.LivePose.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -2952,6 +3276,58 @@ func (m *SpatialFrame) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
 		i--
 		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *GeodeticAnchor) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *GeodeticAnchor) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *GeodeticAnchor) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Heading != 0 {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.Heading))))
+		i--
+		dAtA[i] = 0x21
+	}
+	if m.Height != 0 {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.Height))))
+		i--
+		dAtA[i] = 0x19
+	}
+	if m.Longitude != 0 {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.Longitude))))
+		i--
+		dAtA[i] = 0x11
+	}
+	if m.Latitude != 0 {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.Latitude))))
+		i--
+		dAtA[i] = 0x9
 	}
 	return len(dAtA) - i, nil
 }
@@ -3708,6 +4084,53 @@ func (m *CreateSpatialTagOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *AnchorSpatialFrameOp) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *AnchorSpatialFrameOp) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *AnchorSpatialFrameOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Anchor != nil {
+		size, err := m.Anchor.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.FrameKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.FrameKey)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *PinGraphNodeOp) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -3803,6 +4226,24 @@ func (m *SpatialFrame) SizeVT() (n int) {
 		l = m.LivePose.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if m.Anchor != nil {
+		l = m.Anchor.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *GeodeticAnchor) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeFixed64NonZero(1, m.Latitude)
+	n += protobuf_go_lite.SizeFixed64NonZero(1, m.Longitude)
+	n += protobuf_go_lite.SizeFixed64NonZero(1, m.Height)
+	n += protobuf_go_lite.SizeFixed64NonZero(1, m.Heading)
 	n += len(m.unknownFields)
 	return n
 }
@@ -4060,6 +4501,21 @@ func (m *CreateSpatialTagOp) SizeVT() (n int) {
 	return n
 }
 
+func (m *AnchorSpatialFrameOp) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.FrameKey)
+	if m.Anchor != nil {
+		l = m.Anchor.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *PinGraphNodeOp) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -4130,10 +4586,40 @@ func (x *SpatialFrame) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "live_pose")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.LivePose)
 	}
+	if x.Anchor != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "anchor")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Anchor)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *SpatialFrame) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *GeodeticAnchor) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "GeodeticAnchor")
+	if x.Latitude != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "latitude")
+		protobuf_go_lite.TextWriteFloat64(&sb, x.Latitude)
+	}
+	if x.Longitude != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "longitude")
+		protobuf_go_lite.TextWriteFloat64(&sb, x.Longitude)
+	}
+	if x.Height != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "height")
+		protobuf_go_lite.TextWriteFloat64(&sb, x.Height)
+	}
+	if x.Heading != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "heading")
+		protobuf_go_lite.TextWriteFloat64(&sb, x.Heading)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *GeodeticAnchor) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -4477,6 +4963,24 @@ func (x *CreateSpatialTagOp) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *AnchorSpatialFrameOp) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "AnchorSpatialFrameOp")
+	if x.FrameKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "frame_key")
+		protobuf_go_lite.TextWriteString(&sb, x.FrameKey)
+	}
+	if x.Anchor != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "anchor")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Anchor)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *AnchorSpatialFrameOp) String() string {
+	return x.MarshalProtoText()
+}
+
 func (x *PinGraphNodeOp) MarshalProtoText() string {
 	var sb protobuf_go_lite.TextBuilder
 	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PinGraphNodeOp")
@@ -4659,6 +5163,112 @@ func (m *SpatialFrame) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Anchor", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Anchor == nil {
+				m.Anchor = &GeodeticAnchor{}
+			}
+			if err := m.Anchor.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *GeodeticAnchor) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: GeodeticAnchor: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: GeodeticAnchor: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Latitude", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			m.Latitude = float64(math.Float64frombits(v))
+		case 2:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Longitude", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			m.Longitude = float64(math.Float64frombits(v))
+		case 3:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Height", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			m.Height = float64(math.Float64frombits(v))
+		case 4:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Heading", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			m.Heading = float64(math.Float64frombits(v))
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -5750,6 +6360,74 @@ func (m *CreateSpatialTagOp) UnmarshalVT(dAtA []byte) error {
 				m.Timestamp = &timestamppb.Timestamp{}
 			}
 			if err := m.Timestamp.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *AnchorSpatialFrameOp) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: AnchorSpatialFrameOp: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: AnchorSpatialFrameOp: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FrameKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.FrameKey = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Anchor", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Anchor == nil {
+				m.Anchor = &GeodeticAnchor{}
+			}
+			if err := m.Anchor.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex

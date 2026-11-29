@@ -160,6 +160,40 @@ func TestPlaceSpatialFrame(t *testing.T) {
 			t.Fatalf("%s: left frame/b behind", name)
 		}
 	}
+
+	// Anchor the root on the Earth, keeping its placed frames, then clear it.
+	anchor := &GeodeticAnchor{Latitude: 37.7749, Longitude: -122.4194, Height: 12.5, Heading: 270}
+	if _, _, err := ws.ApplyWorldOp(ctx, &AnchorSpatialFrameOp{FrameKey: root, Anchor: anchor}, ""); err != nil {
+		t.Fatalf("anchor: %v", err)
+	}
+	if frame, err := ReadSpatialFrame(ctx, ws, root); err != nil || !frame.GetAnchor().EqualVT(anchor) || frame.GetCreatedAt() == nil {
+		t.Fatalf("anchored root = %v, %v", frame, err)
+	}
+	if obj, found, err := FrameObject(ctx, ws, "frame/a"); err != nil || !found || obj != "scene/a" {
+		t.Fatalf("anchored root lost frame/a: %q, %v, %v", obj, found, err)
+	}
+
+	// Refuse a frame with a parent, an object that is not a frame, and an
+	// anchor off the Earth.
+	for name, op := range map[string]*AnchorSpatialFrameOp{
+		"has a parent":  {FrameKey: "frame/a", Anchor: anchor},
+		"not a frame":   {FrameKey: "scene/a", Anchor: anchor},
+		"latitude 91":   {FrameKey: root, Anchor: &GeodeticAnchor{Latitude: 91}},
+		"heading 360":   {FrameKey: root, Anchor: &GeodeticAnchor{Heading: 360}},
+		"height is NaN": {FrameKey: root, Anchor: &GeodeticAnchor{Height: math.NaN()}},
+	} {
+		if _, _, err := ws.ApplyWorldOp(ctx, op, ""); err == nil {
+			t.Fatalf("%s: anchored", name)
+		}
+	}
+
+	// Clearing the anchor leaves the root unanchored.
+	if _, _, err := ws.ApplyWorldOp(ctx, &AnchorSpatialFrameOp{FrameKey: root}, ""); err != nil {
+		t.Fatalf("clear anchor: %v", err)
+	}
+	if frame, err := ReadSpatialFrame(ctx, ws, root); err != nil || frame.GetAnchor() != nil {
+		t.Fatalf("cleared root = %v, %v", frame, err)
+	}
 }
 
 // TestPinGraphNode pins two nodes of a graph layer at once and checks that

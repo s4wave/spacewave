@@ -9,6 +9,7 @@ import {
   PutSceneLayerOp,
   PlaceSpatialFrameOp,
   CreateSpatialTagOp,
+  AnchorSpatialFrameOp,
   PinGraphNodeOp,
 } from './scene.pb.js'
 
@@ -33,6 +34,9 @@ export const PlaceSpatialFrameOpTypeID = 'spacewave/spatial-frame/place'
 // CreateSpatialTagOpTypeID is the type ID of CreateSpatialTagOp.
 export const CreateSpatialTagOpTypeID = 'spacewave/spatial-tag/create'
 
+// AnchorSpatialFrameOpTypeID is the type ID of AnchorSpatialFrameOp.
+export const AnchorSpatialFrameOpTypeID = 'spacewave/spatial-frame/anchor'
+
 // PinGraphNodeOpTypeID is the type ID of PinGraphNodeOp.
 export const PinGraphNodeOpTypeID = 'spacewave/scene/pin-graph-node'
 
@@ -45,5 +49,6 @@ export const SceneTypes = [
   { id: PutSceneLayerOpTypeID, message: PutSceneLayerOp },
   { id: PlaceSpatialFrameOpTypeID, message: PlaceSpatialFrameOp },
   { id: CreateSpatialTagOpTypeID, message: CreateSpatialTagOp },
+  { id: AnchorSpatialFrameOpTypeID, message: AnchorSpatialFrameOp },
   { id: PinGraphNodeOpTypeID, message: PinGraphNodeOp },
 ] as const

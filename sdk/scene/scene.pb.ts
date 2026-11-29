@@ -110,6 +110,11 @@ export interface SpatialFrame {
    * it runs. Transform stays the frame's placement when no pose is live.
    */
   livePose?: LivePose
+  /**
+   * Anchor places a root frame on the Earth. Only AnchorSpatialFrameOp sets
+   * it, and only on a frame with no parent.
+   */
+  anchor?: GeodeticAnchor
 }
 
 export const SpatialFrame: MessageType<SpatialFrame> =
@@ -119,6 +124,45 @@ export const SpatialFrame: MessageType<SpatialFrame> =
       [1, 'transform', 11, 0, Transform.codec],
       [2, 'created_at', 11, 0, Timestamp.codec],
       [3, 'live_pose', 11, 0, LivePose.codec],
+      [4, 'anchor', 11, 0, GeodeticAnchor.codec],
+    ],
+  )
+
+/**
+ * GeodeticAnchor places a root SpatialFrame on the WGS84 ellipsoid. The
+ * frame's origin sits at the point, its +Y points up along the ellipsoid's
+ * normal, and its -Z points along the heading.
+ *
+ * @generated from message s4wave.scene.GeodeticAnchor
+ */
+export interface GeodeticAnchor {
+  /**
+   * Latitude is the geodetic latitude in degrees, from -90 to 90.
+   */
+  latitude?: number
+  /**
+   * Longitude is the longitude in degrees, from -180 to 180.
+   */
+  longitude?: number
+  /**
+   * Height is the height above the ellipsoid in meters.
+   */
+  height?: number
+  /**
+   * Heading is the bearing of the frame's -Z axis in degrees clockwise from
+   * north, from 0 up to 360.
+   */
+  heading?: number
+}
+
+export const GeodeticAnchor: MessageType<GeodeticAnchor> =
+  /* @__PURE__ */ createMessageType<GeodeticAnchor>(
+    's4wave.scene.GeodeticAnchor',
+    () => [
+      [1, 'latitude', 1],
+      [2, 'longitude', 1],
+      [3, 'height', 1],
+      [4, 'heading', 1],
     ],
   )
 
@@ -534,6 +578,32 @@ export const CreateSpatialTagOp: MessageType<CreateSpatialTagOp> =
       [3, 'tag_id', 13],
       [4, 'size', 1],
       [5, 'timestamp', 11, 0, Timestamp.codec],
+    ],
+  )
+
+/**
+ * AnchorSpatialFrameOp places a root SpatialFrame on the Earth, or clears
+ * its anchor when the anchor is unset.
+ *
+ * @generated from message s4wave.scene.AnchorSpatialFrameOp
+ */
+export interface AnchorSpatialFrameOp {
+  /**
+   * FrameKey is the root SpatialFrame to anchor.
+   */
+  frameKey?: string
+  /**
+   * Anchor is where to place it, or unset to clear its anchor.
+   */
+  anchor?: GeodeticAnchor
+}
+
+export const AnchorSpatialFrameOp: MessageType<AnchorSpatialFrameOp> =
+  /* @__PURE__ */ createMessageType<AnchorSpatialFrameOp>(
+    's4wave.scene.AnchorSpatialFrameOp',
+    () => [
+      [1, 'frame_key', 9],
+      [2, 'anchor', 11, 0, GeodeticAnchor.codec],
     ],
   )
 

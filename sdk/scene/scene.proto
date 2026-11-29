@@ -39,6 +39,24 @@ message SpatialFrame {
   // LivePose names the Flowgraph node whose pose track moves this frame while
   // it runs. Transform stays the frame's placement when no pose is live.
   LivePose live_pose = 3;
+  // Anchor places a root frame on the Earth. Only AnchorSpatialFrameOp sets
+  // it, and only on a frame with no parent.
+  GeodeticAnchor anchor = 4;
+}
+
+// GeodeticAnchor places a root SpatialFrame on the WGS84 ellipsoid. The
+// frame's origin sits at the point, its +Y points up along the ellipsoid's
+// normal, and its -Z points along the heading.
+message GeodeticAnchor {
+  // Latitude is the geodetic latitude in degrees, from -90 to 90.
+  double latitude = 1;
+  // Longitude is the longitude in degrees, from -180 to 180.
+  double longitude = 2;
+  // Height is the height above the ellipsoid in meters.
+  double height = 3;
+  // Heading is the bearing of the frame's -Z axis in degrees clockwise from
+  // north, from 0 up to 360.
+  double heading = 4;
 }
 
 // LivePose names the output port of a Flowgraph node that serves a pose track,
@@ -226,6 +244,17 @@ message CreateSpatialTagOp {
   double size = 4;
   // Timestamp is the creation timestamp.
   .google.protobuf.Timestamp timestamp = 5;
+}
+
+// AnchorSpatialFrameOp places a root SpatialFrame on the Earth, or clears
+// its anchor when the anchor is unset.
+message AnchorSpatialFrameOp {
+  option (typeid.id) = "spacewave/spatial-frame/anchor";
+
+  // FrameKey is the root SpatialFrame to anchor.
+  string frame_key = 1;
+  // Anchor is where to place it, or unset to clear its anchor.
+  GeodeticAnchor anchor = 2;
 }
 
 // PinGraphNodeOp pins one member of a Scene's graph layer at a position, or

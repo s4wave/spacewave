@@ -197,6 +197,26 @@ func (t *Transform) Validate() error {
 	return nil
 }
 
+// Validate requires a point on the Earth: a latitude and longitude in range,
+// a finite height and a heading from 0 up to 360 degrees.
+func (a *GeodeticAnchor) Validate() error {
+	if a == nil {
+		return errors.New("geodetic anchor is empty")
+	}
+	if math.IsInf(a.GetHeight(), 0) || math.IsNaN(a.GetHeight()) {
+		return errors.New("geodetic anchor height is not finite")
+	}
+	switch {
+	case !(a.GetLatitude() >= -90 && a.GetLatitude() <= 90):
+		return errors.Errorf("latitude %v is outside -90 to 90", a.GetLatitude())
+	case !(a.GetLongitude() >= -180 && a.GetLongitude() <= 180):
+		return errors.Errorf("longitude %v is outside -180 to 180", a.GetLongitude())
+	case !(a.GetHeading() >= 0 && a.GetHeading() < 360):
+		return errors.Errorf("heading %v is outside 0 up to 360", a.GetHeading())
+	}
+	return nil
+}
+
 // IdentityTransform returns the transform that places a frame on its
 // parent's origin, unrotated and unscaled.
 func IdentityTransform() *Transform {

@@ -242,6 +242,73 @@ func (o *CreateSpatialTagOp) ApplyWorldOp(
 	return false, createTypedObject(ctx, ws, o.GetObjectKey(), o.tag(), SpatialTagTypeID)
 }
 
+// Validate requires the frame key and, when set, a valid anchor.
+func (o *AnchorSpatialFrameOp) Validate() error {
+	if len(o.GetFrameKey()) == 0 {
+		return errors.Wrap(world.ErrEmptyObjectKey, "spatial frame")
+	}
+	if o.GetAnchor() == nil {
+		return nil
+	}
+	return o.GetAnchor().Validate()
+}
+
+// ApplyWorldOp sets or clears the anchor of a root SpatialFrame, refusing a
+// frame with a parent, whose place comes from its parent instead.
+func (o *AnchorSpatialFrameOp) ApplyWorldOp(
+	ctx context.Context,
+	le *logrus.Entry,
+	ws world.WorldState,
+	sender peer.ID,
+) (sysErr bool, err error) {
+	// Validate the anchor and require a SpatialFrame.
+	if err := o.Validate(); err != nil {
+		return false, err
+	}
+	key := o.GetFrameKey()
+	if err := world_types.CheckObjectType(ctx, ws, key, SpatialFrameTypeID); err != nil {
+		return !world.IsOpRefusedError(err), err
+	}
+
+	// Refuse a frame with a parent and hold the frame's object.
+	_, hasParent, err := world.LookupGraphObjectKey(ctx, ws, key, PredSpatialParent.String())
+	if err != nil {
+		return true, err
+	}
+	if hasParent {
+		return false, world.NewOpRefusedError(errors.Errorf("spatial frame %q has a parent", key))
+	}
+	objState, found, err := ws.GetObject(ctx, key)
+	defer world.ReleaseObjectState(objState)
+	if err != nil {
+		return true, err
+	}
+	if !found {
+		return false, world.NewOpRefusedError(errors.Errorf("spatial frame %q not found", key))
+	}
+
+	// Set the anchor in the block the object holds when the write lands.
+	_, _, err = world.AccessObjectState(ctx, objState, true, func(bcs *block.Cursor) error {
+		// Read the frame block, refusing a missing or unreadable one.
+		frame, uerr := block.UnmarshalBlock[SpatialFrame](ctx, bcs)
+		if uerr != nil {
+			return world.RefuseDecodeError(uerr)
+		}
+		if frame == nil {
+			return world.NewOpRefusedError(errors.New("spatial frame block missing on object"))
+		}
+
+		// Set or clear the anchor and write the block back.
+		frame.Anchor = o.GetAnchor().CloneVT()
+		bcs.SetBlock(frame, true)
+		return nil
+	})
+	if err != nil {
+		return !world.IsOpRefusedError(err), err
+	}
+	return false, nil
+}
+
 // Validate requires the Scene, the layer, the node and, when pinning, a
 // finite position.
 func (o *PinGraphNodeOp) Validate() error {
@@ -317,4 +384,5 @@ var (
 	_ world.Operation = (*PlaceSpatialFrameOp)(nil)
 	_ world.Operation = (*CreateSpatialTagOp)(nil)
 	_ world.Operation = (*PinGraphNodeOp)(nil)
+	_ world.Operation = (*AnchorSpatialFrameOp)(nil)
 )
