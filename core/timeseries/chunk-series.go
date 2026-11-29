@@ -8,7 +8,7 @@ import (
 
 // newChunkSeries returns a series whose samples are those of chunks, which are
 // in time order and do not overlap.
-func newChunkSeries(lset labels.Labels, chunks []chunkenc.Chunk) storage.Series {
+func newChunkSeries(lset labels.Labels, chunks []Samples) storage.Series {
 	parts := make([]storage.Series, len(chunks))
 	for i, c := range chunks {
 		parts[i] = &storage.SeriesEntry{

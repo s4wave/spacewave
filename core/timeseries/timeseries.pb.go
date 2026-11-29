@@ -22,6 +22,12 @@ const (
 	ChunkEncoding_CHUNK_ENCODING_UNKNOWN ChunkEncoding = 0
 	// CHUNK_ENCODING_XOR is the Prometheus XOR float chunk of tsdb/chunkenc.
 	ChunkEncoding_CHUNK_ENCODING_XOR ChunkEncoding = 1
+	// CHUNK_ENCODING_FITTED stores the knots of a polyline within a series'
+	// tolerance of every sample, read by linear interpolation between knots.
+	// Data is the quantum as a little-endian float64, then per knot a uvarint
+	// time delta and a uvarint value word: low bit set for a gap knot, else the
+	// zigzag value delta in quanta shifted left by one.
+	ChunkEncoding_CHUNK_ENCODING_FITTED ChunkEncoding = 2
 )
 
 // Enum value maps for ChunkEncoding.
@@ -29,10 +35,12 @@ var (
 	ChunkEncoding_name = map[int32]string{
 		0: "CHUNK_ENCODING_UNKNOWN",
 		1: "CHUNK_ENCODING_XOR",
+		2: "CHUNK_ENCODING_FITTED",
 	}
 	ChunkEncoding_value = map[string]int32{
 		"CHUNK_ENCODING_UNKNOWN": 0,
 		"CHUNK_ENCODING_XOR":     1,
+		"CHUNK_ENCODING_FITTED":  2,
 	}
 )
 

@@ -1,6 +1,10 @@
 package timeseries
 
-import "time"
+import (
+	"time"
+
+	"github.com/prometheus/prometheus/model/labels"
+)
 
 // Config is how a store keeps an object's samples.
 type Config struct {
@@ -12,4 +16,7 @@ type Config struct {
 	// key holds a value this store did not write. It must not start with the
 	// store's key prefixes.
 	StatusKey []byte
+	// Encoding returns the encoding of the series lset, the labels Append
+	// receives. Nil keeps every series exactly in XOR chunks.
+	Encoding func(lset labels.Labels) Encoding
 }

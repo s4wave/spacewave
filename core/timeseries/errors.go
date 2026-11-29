@@ -14,4 +14,7 @@ var (
 	// ErrUnknownEncoding is returned when a stored chunk uses an encoding this
 	// version cannot read.
 	ErrUnknownEncoding = errors.New("timeseries: unknown chunk encoding")
+	// ErrValueRange is returned when a fitted series is appended a value too
+	// large for its quantum.
+	ErrValueRange = errors.New("timeseries: value out of the encoding's range")
 )

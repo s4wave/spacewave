@@ -105,7 +105,7 @@ func TestReaderDecodesStoredSegments(t *testing.T) {
 	for i := range int64(130) {
 		for s := range goldenSeries {
 			if ts, v, ok := goldenSample(s, i); ok {
-				if err := w.Append(uint64(s), ts, v); err != nil {
+				if err := w.Append(uint64(s), Encoding{}, ts, v); err != nil {
 					t.Fatal(err)
 				}
 			}

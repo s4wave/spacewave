@@ -134,14 +134,14 @@ func mergeSegments(ctx context.Context, kv kvtx.Tx, run []segmentRef) error {
 func appendSegment(w *Window, seg *Segment) error {
 	for _, sc := range seg.GetSeries() {
 		for _, c := range sc.GetChunks() {
-			chunk, err := c.Decode()
+			chunk, enc, err := c.Decode()
 			if err != nil {
 				return err
 			}
 			it := chunk.Iterator(nil)
 			for it.Next() == chunkenc.ValFloat {
 				t, v := it.At()
-				if err := w.Append(sc.GetSeries(), t, v); err != nil {
+				if err := w.Append(sc.GetSeries(), enc, t, v); err != nil {
 					return err
 				}
 			}

@@ -21,6 +21,15 @@ export enum ChunkEncoding {
    * CHUNK_ENCODING_XOR is the Prometheus XOR float chunk of tsdb/chunkenc.
    */
   XOR = 1,
+
+  /**
+   * CHUNK_ENCODING_FITTED stores the knots of a polyline within a series'
+   * tolerance of every sample, read by linear interpolation between knots.
+   * Data is the quantum as a little-endian float64, then per knot a uvarint
+   * time delta and a uvarint value word: low bit set for a gap knot, else the
+   * zigzag value delta in quanta shifted left by one.
+   */
+  FITTED = 2,
 }
 
 export const ChunkEncoding_Enum = /* @__PURE__ */ createEnumType(
@@ -28,6 +37,7 @@ export const ChunkEncoding_Enum = /* @__PURE__ */ createEnumType(
   [
     [0, 'CHUNK_ENCODING_UNKNOWN'],
     [1, 'CHUNK_ENCODING_XOR'],
+    [2, 'CHUNK_ENCODING_FITTED'],
   ],
 )
 

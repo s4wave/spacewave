@@ -2168,7 +2168,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/timeseries": {
-          "hash": "7cc9abf77b9dd73c23cca50e1a465c6781ea61063476cb10132d61621836e842",
+          "hash": "cc397b19347bcae60efb5bf708cdab1da690d69392d3a3b1f0c3b9abde07a78a",
           "generatedFiles": [
             "core/timeseries/timeseries.pb.go",
             "core/timeseries/timeseries.pb.ts"

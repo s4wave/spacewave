@@ -6,7 +6,6 @@ import (
 	"github.com/pkg/errors"
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/storage"
-	"github.com/prometheus/prometheus/tsdb/chunkenc"
 	"github.com/s4wave/spacewave/db/kvtx"
 )
 
@@ -109,7 +108,7 @@ func (r *Reader) Select(ctx context.Context, mint, maxt int64, matched map[uint6
 	}
 
 	// Collect the matched series' chunks that overlap the range.
-	chunks := make(map[uint64][]chunkenc.Chunk, len(matched))
+	chunks := make(map[uint64][]Samples, len(matched))
 	err := r.ForEachSegment(ctx, mint, maxt, func(seg *Segment) error {
 		for _, sc := range seg.GetSeries() {
 			if _, ok := matched[sc.GetSeries()]; !ok {
@@ -119,7 +118,7 @@ func (r *Reader) Select(ctx context.Context, mint, maxt int64, matched map[uint6
 				if c.GetMaxTime() < mint || c.GetMinTime() > maxt {
 					continue
 				}
-				chunk, err := c.Decode()
+				chunk, _, err := c.Decode()
 				if err != nil {
 					return err
 				}

@@ -145,7 +145,11 @@ func (s *Store) Append(lset labels.Labels, t int64, v float64) error {
 	if !ok {
 		num = s.table.Add(lset.Copy())
 	}
-	return s.open.Append(num, t, v)
+	var enc Encoding
+	if s.conf.Encoding != nil {
+		enc = s.conf.Encoding(lset)
+	}
+	return s.open.Append(num, enc, t, v)
 }
 
 // SetStatus records the encoded status to commit with the next window that
