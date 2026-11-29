@@ -1,0 +1,68 @@
+[
+  {
+    "name": "a reader sees Place",
+    "replace": [
+      [
+        "IF role = \"writer\" /\\ layer = \"shown\" /\\ mode = \"orbit\" /\\ save = \"idle\" THEN {\"place\"}",
+        "IF layer = \"shown\" /\\ mode = \"orbit\" /\\ save = \"idle\" THEN {\"place\"}"
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
+    "config": "SceneViewer.cfg"
+  },
+  {
+    "name": "losing the write role leaves the placing tool open",
+    "replace": [
+      [
+        "role' = \"reader\" /\\ mode' = \"orbit\"",
+        "role' = \"reader\" /\\ UNCHANGED mode"
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
+    "config": "SceneViewer.cfg"
+  },
+  {
+    "name": "a failed layer offers nothing",
+    "replace": [
+      [
+        "(IF layer = \"failed\" THEN {\"retry\"} ELSE {})",
+        "{}"
+      ]
+    ],
+    "expect": "FailedLayerHasRetry",
+    "config": "SceneViewer.cfg"
+  },
+  {
+    "name": "a browser without WebGL draws controls",
+    "replace": [
+      [
+        "IF ~Drawing THEN {}",
+        "IF scene # \"ready\" THEN {}"
+      ]
+    ],
+    "expect": "NoGLShowsNothing",
+    "config": "SceneViewer.cfg"
+  },
+  {
+    "name": "a reader sees Add",
+    "replace": [
+      [
+        "IF role = \"writer\" /\\ layer \\in {\"none\", \"failed\"} THEN {\"add\"}",
+        "IF layer \\in {\"none\", \"failed\"} THEN {\"add\"}"
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
+    "config": "SceneViewer.cfg"
+  },
+  {
+    "name": "an empty Scene says nothing to a reader",
+    "replace": [
+      [
+        "  ELSE IF layer = \"none\" THEN \"This Scene has no splat yet\"\n",
+        ""
+      ]
+    ],
+    "expect": "NobodyIsStuck",
+    "config": "SceneViewer.cfg"
+  }
+]

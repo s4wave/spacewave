@@ -15,6 +15,8 @@ import { ClusterCreateOp } from '@go/github.com/s4wave/spacewave/forge/cluster/c
 import { ForgeJobCreateOp } from '@s4wave/core/forge/job/job.pb.js'
 import { ForgeTaskCreateOp } from '@s4wave/core/forge/task/task.pb.js'
 import { CreateGitRepoWizardOp } from '@s4wave/core/git/git.pb.js'
+import { CreateSceneOp } from '@s4wave/sdk/scene/scene.pb.js'
+import { CreateSceneOpTypeID } from '@s4wave/sdk/scene/scene_typeid.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 
 const CANVAS_INIT_OP_ID = 'space/world/init-canvas'
@@ -133,6 +135,11 @@ const createOpBuilders = new Map<string, BuildCreateOpFn>([
         timestamp: new Date(),
       })
     },
+  ],
+  [
+    CreateSceneOpTypeID,
+    (objectKey, name) =>
+      CreateSceneOp.toBinary({ objectKey, name, timestamp: new Date() }),
   ],
 ])
 

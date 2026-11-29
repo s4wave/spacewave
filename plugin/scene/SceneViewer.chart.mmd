@@ -1,0 +1,61 @@
+---
+title: "Opening a Scene and placing a spot"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: viewing
+    lg1: editing
+    lg2: stopped
+  }
+  class lg0 teal
+  class lg1 orange
+  class lg2 purple
+  s0: No 3D: this browser cannot draw it
+  s1: Opening the Scene
+  s2: Loading the splat
+  s3: Deleted by someone else
+  s4: Empty: no splat yet
+  s5: Empty: pick a splat
+  s6: Splat failed: Retry
+  s7: Viewing: orbit the room
+  s8: Placing: tap a spot
+  s9: Saving the spot
+  s10: Not saved: Retry or Discard
+  [*] --> s0
+  [*] --> s1
+  s1 --> s2: it opens
+  s1 --> s3: someone deletes it
+  s1 --> s4: it opens
+  s1 --> s5: it opens
+  s2 --> s6: the read or write fails
+  s2 --> s3: someone deletes it
+  s2 --> s7: the splat loads
+  s4 --> s3: someone deletes it
+  s4 --> s5: you get the write role
+  s5 --> s2: you pick a splat
+  s5 --> s4: your write role is removed
+  s5 --> s3: someone deletes it
+  s6 --> s2: you press Retry or you pick a splat
+  s6 --> s3: someone deletes it
+  s7 --> s3: someone deletes it
+  s7 --> s8: you press Place
+  s8 --> s7: your write role is removed or you cancel
+  s8 --> s3: someone deletes it
+  s8 --> s9: you tap a spot
+  s9 --> s7: the World shows it
+  s9 --> s10: the write fails
+  s9 --> s3: someone deletes it
+  s10 --> s7: you discard it
+  s10 --> s9: you press Retry to save
+  s10 --> s3: someone deletes it
+  class s0 purple
+  class s1 teal
+  class s2 teal
+  class s3 purple
+  class s4 teal
+  class s5 teal
+  class s6 teal
+  class s7 teal
+  class s8 orange
+  class s9 orange
+  class s10 orange

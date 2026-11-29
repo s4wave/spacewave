@@ -66,6 +66,12 @@ export default defineViewerPlugin([
 List each `entry` as a frontend module in the manifest, so the build includes
 it.
 
+A second argument lists object wizards. Each one adds an entry to the Space's
+Create Object list while the plugin runs. Its `createOpId` names the World
+operation that creates the object, and `keyPrefix` and `defaultNamePattern`
+choose its key and name. The app builds that operation from the builder
+registered for `createOpId` in `app/space/create-op-builders.ts`.
+
 If the plugin's Quickstart creates a Space, return the required plugin IDs and
 the index path from the Quickstart. Spacewave saves them in the Space settings,
 so the Space loads the plugin and opens the right object.

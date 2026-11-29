@@ -4861,6 +4861,18 @@
             "sdk/root/root.proto"
           ]
         },
+        "github.com/s4wave/spacewave/sdk/scene": {
+          "hash": "f4b6b38299b382357e911a9ab2a1416b0afc13a62524818bd7d5482b69b84023",
+          "generatedFiles": [
+            "sdk/scene/scene.pb.go",
+            "sdk/scene/scene.pb.ts",
+            "sdk/scene/scene_typeid.pb.go",
+            "sdk/scene/scene_typeid.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/scene/scene.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/sdk/secret": {
           "hash": "2651fb4ff31dd7266402119f8d7d9e126783125acfae378cfd6ae7ee19f4a2d0",
           "generatedFiles": [

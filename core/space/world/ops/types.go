@@ -14,6 +14,7 @@ import (
 	s4wave_display "github.com/s4wave/spacewave/sdk/display"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 	s4wave_org "github.com/s4wave/spacewave/sdk/org"
+	s4wave_scene "github.com/s4wave/spacewave/sdk/scene"
 	s4wave_terminal "github.com/s4wave/spacewave/sdk/terminal"
 	s4wave_vm "github.com/s4wave/spacewave/sdk/vm"
 )
@@ -30,6 +31,7 @@ var Types = slices.Concat(
 	s4wave_org.OrgTypes,
 	s4wave_terminal.TerminalTypes,
 	s4wave_camera.CameraTypes,
+	s4wave_scene.SceneTypes,
 	s4wave_display.DisplayTypes,
 	s4wave_vm.V86Types,
 	forge_world.Types,

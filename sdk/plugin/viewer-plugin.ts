@@ -15,6 +15,8 @@ import { Hash } from '../../net/hash/hash.pb.js'
 import { base58Encode } from '../../net/peer/base58.js'
 import { ViewerSurface } from '../viewer/registry/registry.pb.js'
 import { ViewerRegistryResourceServiceClient } from '../viewer/registry/registry_srpc.pb.js'
+import type { ObjectWizard } from '../world/wizard/wizard.pb.js'
+import { ObjectWizardRegistryResourceServiceClient } from '../world/wizard/wizard_srpc.pb.js'
 import {
   activateRegistrations,
   createActivationHandler,
@@ -40,13 +42,21 @@ export interface PluginViewer {
 }
 
 /**
+ * PluginWizard declares one object wizard a plugin serves. The plugin ID is
+ * filled in from the running worker.
+ */
+export type PluginWizard = Omit<ObjectWizard, 'pluginId'>
+
+/**
  * defineViewerPlugin is the backend entrypoint of a plugin that only serves
- * viewers. It registers every viewer in one registration generation, which
- * the host shows together and hides when the worker stops. A historical
- * worker registers nothing.
+ * viewers and the wizards that create their objects. It registers every
+ * viewer and wizard in one registration generation, which the host shows
+ * together and hides when the worker stops. A historical worker registers
+ * nothing.
  */
 export function defineViewerPlugin(
   viewers: readonly PluginViewer[],
+  wizards: readonly PluginWizard[] = [],
 ): BackendEntrypointFunc {
   return (api, signal) => {
     const controller = new AbortController()
@@ -94,8 +104,22 @@ export function defineViewerPlugin(
 
       // Each registration lives as long as its retained Resource.
       const registry = new ViewerRegistryResourceServiceClient(scope.client)
-      await Promise.all(
-        viewers.map(async (viewer) => {
+      const wizardRegistry = new ObjectWizardRegistryResourceServiceClient(
+        scope.client,
+      )
+      const retain = (resourceId: number | undefined) => {
+        if (!resourceId) throw new Error('Registration returned no Resource')
+        refs.push(scope.createRef(resourceId))
+      }
+      await Promise.all([
+        ...wizards.map(async (wizard) => {
+          const { resourceId } = await wizardRegistry.RegisterWizard(
+            { wizard: { ...wizard, pluginId } },
+            lifetime,
+          )
+          retain(resourceId)
+        }),
+        ...viewers.map(async (viewer) => {
           const { resourceId } = await registry.RegisterViewer(
             {
               registration: {
@@ -115,12 +139,9 @@ export function defineViewerPlugin(
             },
             lifetime,
           )
-          if (!resourceId) {
-            throw new Error('Viewer registration returned no Resource')
-          }
-          refs.push(scope.createRef(resourceId))
+          retain(resourceId)
         }),
-      )
+      ])
 
       // An initial load publishes now. A replacement waits for the scheduler.
       if (!host.prepared) await activateRegistrations(scope, lifetime)

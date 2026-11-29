@@ -1,0 +1,62 @@
+syntax = "proto3";
+package s4wave.scene;
+
+import "google/protobuf/timestamp.proto";
+import "github.com/aperturerobotics/common/typeid/typeid.proto";
+
+option go_package = "github.com/s4wave/spacewave/sdk/scene;s4wave_scene";
+
+// Scene is the world-block state of a 3D view of the Space: the layers it
+// draws, each loading and failing on its own.
+message Scene {
+  option (typeid.id) = "spacewave/scene";
+
+  // Name is the display name for this Scene.
+  string name = 1;
+  // Layers are the layers the Scene draws, each with a unique id.
+  repeated SceneLayer layers = 2;
+  // CreatedAt is when this Scene object was created.
+  .google.protobuf.Timestamp created_at = 3;
+}
+
+// SceneLayer is one layer of a Scene.
+message SceneLayer {
+  // Id identifies the layer within its Scene.
+  string id = 1;
+  // Body is what the layer draws.
+  oneof body {
+    // Splat draws a Gaussian splat file.
+    SplatLayer splat = 2;
+  }
+}
+
+// SplatLayer draws a Gaussian splat GLB stored in a UnixFS object.
+message SplatLayer {
+  // ObjectKey is the UnixFS object that holds the splat file.
+  string object_key = 1;
+  // Path is the splat file's path within the UnixFS object.
+  string path = 2;
+}
+
+// CreateSceneOp creates an empty Scene world object.
+message CreateSceneOp {
+  option (typeid.id) = "spacewave/scene/create";
+
+  // ObjectKey is the key to create the Scene at.
+  string object_key = 1;
+  // Name is the Scene display name.
+  string name = 2;
+  // Timestamp is the creation timestamp.
+  .google.protobuf.Timestamp timestamp = 3;
+}
+
+// PutSceneLayerOp adds a layer to a Scene, or replaces the layer with the
+// same id.
+message PutSceneLayerOp {
+  option (typeid.id) = "spacewave/scene/put-layer";
+
+  // ObjectKey is the Scene object.
+  string object_key = 1;
+  // Layer is the layer to put.
+  SceneLayer layer = 2;
+}
