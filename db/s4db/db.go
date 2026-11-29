@@ -717,6 +717,12 @@ func (db *DB) WaitDurable(ctx context.Context) error {
 	return db.flush.waitDurable(ctx, db.orderedSeq.Load())
 }
 
+// CaptureDurability returns the current fixed ordered commit prefix.
+func (db *DB) CaptureDurability() kvtx.DurabilityPosition {
+	position := db.orderedSeq.Load()
+	return kvtx.NewDurabilityPosition(func(ctx context.Context) error { return db.flush.waitDurable(ctx, position) })
+}
+
 // Close flushes and closes the file. It leaves the memtable in the log for
 // the next open to replay, which is bounded by the flush budget.
 // Transactions should end first. Close refuses new write transactions and

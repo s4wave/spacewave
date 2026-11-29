@@ -58,6 +58,8 @@ const (
 // The index keeps its own files on the device, none named with segmentPrefix.
 type Index interface {
 	kvtx.Store
+	// CaptureDurability returns the fixed accepted index prefix.
+	CaptureDurability() kvtx.DurabilityPosition
 
 	// Sync makes every completed ordered commit durable. An index may hold an
 	// ordered commit's writes in memory, so a device flush alone may not.

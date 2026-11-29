@@ -69,3 +69,8 @@ var (
 	_ kvtx.OrderedCommitStore = (*Domain)(nil)
 	_ kvtx.WriterQueueStore   = (*Domain)(nil)
 )
+
+// CaptureDurability returns the index prefix that includes this domain's writes.
+func (d *Domain) CaptureDurability() kvtx.DurabilityPosition {
+	return d.s.index.CaptureDurability()
+}

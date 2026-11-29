@@ -65,3 +65,25 @@ var (
 	_ kvtx.WriterQueueStore = (*VLoggerStore)(nil)
 	_ kvtx.ReadOnlyStore    = (*VLoggerStore)(nil)
 )
+
+// Sync makes the wrapped store's ordered commits durable. Other stores complete
+// every commit durably and have no outstanding prefix.
+func (l *VLoggerStore) Sync(ctx context.Context) error {
+	if store, ok := l.Store.(kvtx.OrderedCommitStore); ok {
+		return store.Sync(ctx)
+	}
+	return nil
+}
+
+// WaitDurable waits for the wrapped store's current prefix without forcing it.
+func (l *VLoggerStore) WaitDurable(ctx context.Context) error {
+	return l.CaptureDurability().Wait(ctx)
+}
+
+// CaptureDurability preserves the backing store's exact fixed prefix.
+func (l *VLoggerStore) CaptureDurability() kvtx.DurabilityPosition {
+	if store, ok := l.Store.(kvtx.OrderedCommitStore); ok {
+		return store.CaptureDurability()
+	}
+	return kvtx.DurabilityPosition{}
+}

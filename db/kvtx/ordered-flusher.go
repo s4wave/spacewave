@@ -76,14 +76,15 @@ func (f *OrderedFlusher) Failed() error {
 
 // Ordered counts a completed ordered commit and arms the deadline flush
 // unless one is already armed.
-func (f *OrderedFlusher) Ordered() {
-	f.ordered.Add(1)
+func (f *OrderedFlusher) Ordered() uint64 {
+	position := f.ordered.Add(1)
 	f.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		if f.closed || f.timer != nil {
 			return
 		}
 		f.timer = time.AfterFunc(f.deadline, f.flushDeadline)
 	})
+	return position
 }
 
 // Count returns the number of ordered commits counted so far. A store whose
@@ -159,7 +160,17 @@ func (f *OrderedFlusher) Flushing(call func() error, storageErr func(error) bool
 // durable, without forcing a flush. It returns the deadline flush error if
 // that flush fails first.
 func (f *OrderedFlusher) WaitDurable(ctx context.Context) error {
-	target := f.ordered.Load()
+	return f.WaitDurableAt(ctx, f.ordered.Load())
+}
+
+// CaptureDurability returns the current fixed ordered commit prefix.
+func (f *OrderedFlusher) CaptureDurability() DurabilityPosition {
+	position := f.Count()
+	return NewDurabilityPosition(func(ctx context.Context) error { return f.WaitDurableAt(ctx, position) })
+}
+
+// WaitDurableAt waits only for target, never for later ordered commits.
+func (f *OrderedFlusher) WaitDurableAt(ctx context.Context, target uint64) error {
 	for {
 		var waitCh <-chan struct{}
 		var err error

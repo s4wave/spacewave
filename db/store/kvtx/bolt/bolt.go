@@ -316,3 +316,8 @@ func (s *Store) SupportsAtomicCommit() bool {
 
 // _ is a type assertion
 var _ kvtx.Store = (*Store)(nil)
+
+// CaptureDurability returns the backing store's fixed ordered commit prefix.
+func (s *Store) CaptureDurability() kvtx.DurabilityPosition {
+	return s.flusher.CaptureDurability()
+}

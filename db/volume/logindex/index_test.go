@@ -283,7 +283,8 @@ func TestWaitDurable(t *testing.T) {
 	}
 	defer i.Close()
 
-	// Commit two ordered transactions without a flush.
+	// Commit two ordered transactions without a flush and retain their exact receipts.
+	receipted, receipt := kvtx.WithDurabilityReceipt(ctx)
 	for _, key := range []string{"a", "b"} {
 		tx, err := i.NewTransaction(ctx, true)
 		if err != nil {
@@ -292,7 +293,7 @@ func TestWaitDurable(t *testing.T) {
 		if err := tx.Set(ctx, []byte(key), []byte(key)); err != nil {
 			t.Fatal(err)
 		}
-		if err := kvtx.CommitOrdered(ctx, tx); err != nil {
+		if err := kvtx.CommitOrdered(receipted, tx); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -301,11 +302,35 @@ func TestWaitDurable(t *testing.T) {
 	}
 
 	// Wait for durability with one flush.
-	if err := i.WaitDurable(ctx); err != nil {
+	if err := receipt.Position().Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if d.flushes != 1 {
 		t.Fatalf("flushed %d times, want 1", d.flushes)
+	}
+	// A later ordered account write must not enlarge the pinned obligation.
+	tx, err := i.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	if err := tx.Set(ctx, []byte("later"), []byte("pending")); err != nil {
+		t.Fatal(err)
+	}
+	if err := kvtx.CommitOrdered(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if err := receipt.Position().Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if d.flushes != 1 {
+		t.Fatalf("pinned receipt flushed later write: %d", d.flushes)
+	}
+	if err := i.WaitDurable(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if d.flushes != 2 {
+		t.Fatalf("fresh boundary flushes = %d, want 2", d.flushes)
 	}
 }
 

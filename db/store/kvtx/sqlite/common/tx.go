@@ -416,7 +416,7 @@ func (t *Tx) existsChunk(ctx context.Context, q sqliteQueryer, keys [][]byte, pr
 // waits for it, as walFlow describes.
 func (t *Tx) Commit(ctx context.Context) error {
 	// Commit to the WAL, then flush it unless ordering is enough.
-	seq, err := t.commit()
+	seq, err := t.commit(ctx)
 	if err != nil || !t.write {
 		return err
 	}
@@ -438,7 +438,7 @@ func (t *Tx) Commit(ctx context.Context) error {
 // store's deadline flush makes it durable. A commit that outran the
 // checkpointer then waits for it, as walFlow describes.
 func (t *Tx) CommitOrdered(ctx context.Context) error {
-	seq, err := t.commit()
+	seq, err := t.commit(ctx)
 	if err == nil && seq != 0 {
 		t.flow.wait(ctx, seq)
 	}
@@ -448,7 +448,7 @@ func (t *Tx) CommitOrdered(ctx context.Context) error {
 // commit commits the transaction to the WAL and ends its writer turn, and
 // returns the commit's place for walFlow.wait when it outran the
 // checkpointer, or zero.
-func (t *Tx) commit() (uint64, error) {
+func (t *Tx) commit(ctx context.Context) (uint64, error) {
 	// Let only the first Commit or Discard finish the transaction.
 	if !t.finalizeOnce.CompareAndSwap(false, true) {
 		return 0, kvtx.ErrDiscarded
@@ -474,15 +474,18 @@ func (t *Tx) commit() (uint64, error) {
 		clean = rerr == nil
 	}
 
-	// Measure the commit under the turn, end the turn, then count the commit
-	// for the flusher and the checkpointer.
+	// Measure the commit and count it for the flusher and the checkpointer
+	// under the turn, so no later commit takes an earlier flusher position,
+	// then end the turn.
 	outran := err == nil && t.flow.outran(t.conn)
-	t.endWrite(clean)
 	if err != nil {
+		t.endWrite(clean)
 		return 0, err
 	}
-	t.flusher.Ordered()
+	position := t.flusher.Ordered()
+	kvtx.RecordDurability(ctx, kvtx.NewDurabilityPosition(func(ctx context.Context) error { return t.flusher.WaitDurableAt(ctx, position) }))
 	seq := t.flow.committed()
+	t.endWrite(clean)
 	if !outran {
 		return 0, nil
 	}

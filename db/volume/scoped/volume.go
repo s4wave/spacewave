@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/db/volume"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
@@ -107,3 +108,14 @@ func (v *Volume) Delete() error {
 
 // _ is a type assertion
 var _ volume.Volume = (*Volume)(nil)
+
+// OrdersWrites forwards the underlying volume's write-ordering guarantee.
+func (v *Volume) OrdersWrites() bool { return volume.OrdersWrites(v.inner) }
+
+// WaitDurable waits for the underlying volume's current ordered prefix.
+func (v *Volume) WaitDurable(ctx context.Context) error { return volume.WaitDurable(ctx, v.inner) }
+
+// CaptureDurability forwards a fixed prefix without adding a durability owner.
+func (v *Volume) CaptureDurability() kvtx.DurabilityPosition {
+	return volume.CaptureDurability(v.inner)
+}

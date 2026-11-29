@@ -212,7 +212,12 @@ func (t *Tx) Exists(ctx context.Context, key []byte) (found bool, err error) {
 
 // Commit commits the transaction to storage. It returns an error when the
 // transaction fails or was discarded.
-func (t *Tx) Commit(ctx context.Context) (err error) {
+func (t *Tx) Commit(ctx context.Context) error {
+	return t.commit(ctx, false)
+}
+
+// commit logs completion once and forwards the requested durability contract.
+func (t *Tx) commit(ctx context.Context, ordered bool) (err error) {
 	// only log the first Commit or Discard call
 	var logFn func()
 	if t.discardOnce.CompareAndSwap(false, true) {
@@ -227,6 +232,9 @@ func (t *Tx) Commit(ctx context.Context) (err error) {
 	}
 	if logFn != nil {
 		defer logFn()
+	}
+	if ordered {
+		return kvtx.CommitOrdered(ctx, t.Tx)
 	}
 	return t.Tx.Commit(ctx)
 }
@@ -247,3 +255,8 @@ var (
 	_ kvtx.Tx            = (*Tx)(nil)
 	_ kvtx.PrefetchTxOps = (*Tx)(nil)
 )
+
+// CommitOrdered logs the commit and forwards ordering and its context receipt.
+func (t *Tx) CommitOrdered(ctx context.Context) error {
+	return t.commit(ctx, true)
+}

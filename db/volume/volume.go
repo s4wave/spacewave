@@ -29,6 +29,7 @@ import (
 	block_store "github.com/s4wave/spacewave/db/block/store"
 	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/coord"
+	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/db/object"
 	"github.com/s4wave/spacewave/db/store"
 	"github.com/s4wave/spacewave/net/peer"
@@ -114,6 +115,8 @@ type BucketReleaser interface {
 // earlier write is durable too. A writer whose block writes are followed by a
 // durable object store commit on the same volume needs no Sync between them.
 type WriteOrderer interface {
+	// CaptureDurability returns the fixed current ordered-write prefix.
+	CaptureDurability() kvtx.DurabilityPosition
 	// OrdersWrites reports whether the volume makes writes durable in order.
 	OrdersWrites() bool
 	// WaitDurable waits until every write completed before the call is
@@ -175,3 +178,12 @@ type ObjectStoreHandle interface {
 
 // _ asserts that LookupBlockStore matches Volume.
 var _ block_store.Store = Volume(nil)
+
+// CaptureDurability returns vol's fixed current ordered-write prefix. Volumes
+// without ordered commits finish each write durably and return a zero position.
+func CaptureDurability(vol Volume) kvtx.DurabilityPosition {
+	if orderer, ok := vol.(WriteOrderer); ok {
+		return orderer.CaptureDurability()
+	}
+	return kvtx.DurabilityPosition{}
+}

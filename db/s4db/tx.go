@@ -393,6 +393,7 @@ func (t *Tx) commit(ctx context.Context, ordered bool) error {
 			seq := t.st.seq
 			t.Discard()
 			if ordered {
+				kvtx.RecordDurability(ctx, kvtx.NewDurabilityPosition(func(ctx context.Context) error { return db.flush.waitDurable(ctx, seq) }))
 				return nil
 			}
 			return db.flush.syncThrough(durableWait(ctx), seq)
@@ -442,6 +443,7 @@ func (t *Tx) commit(ctx context.Context, ordered bool) error {
 	if ordered {
 		raiseSeq(&db.orderedSeq, seq)
 		db.flush.ordered()
+		kvtx.RecordDurability(ctx, kvtx.NewDurabilityPosition(func(ctx context.Context) error { return db.flush.waitDurable(ctx, seq) }))
 		return nil
 	}
 

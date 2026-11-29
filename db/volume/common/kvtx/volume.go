@@ -1042,3 +1042,11 @@ var (
 	_ volume.Volume = (*Volume)(nil)
 	_ KvtxVolume    = (*Volume)(nil)
 )
+
+// CaptureDurability returns the backing store's fixed ordered commit prefix.
+func (v *Volume) CaptureDurability() kvtx.DurabilityPosition {
+	if v.ordered == nil {
+		return kvtx.DurabilityPosition{}
+	}
+	return v.ordered.CaptureDurability()
+}

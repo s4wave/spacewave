@@ -1437,3 +1437,8 @@ var (
 	_ kvtx.AtomicCommitStore  = (*Store[SQLiteDriverConfig])(nil)
 	_ kvtx.WriterQueueStore   = (*Store[SQLiteDriverConfig])(nil)
 )
+
+// CaptureDurability returns the backing store's fixed ordered commit prefix.
+func (s *Store[T]) CaptureDurability() kvtx.DurabilityPosition {
+	return s.flusher.CaptureDurability()
+}

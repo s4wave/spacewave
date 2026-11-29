@@ -493,3 +493,8 @@ var (
 	_ kvtx.OrderedCommitTx    = (*seekGuardTx)(nil)
 	_ kvtx.Iterator           = (*seekGuardIterator)(nil)
 )
+
+// CaptureDurability forwards the fixed backing-store prefix.
+func (s *orderedSeekGuard) CaptureDurability() kvtx.DurabilityPosition {
+	return s.ordered.CaptureDurability()
+}

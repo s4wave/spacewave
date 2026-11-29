@@ -66,6 +66,8 @@ type Index struct {
 
 	// mtx guards the fields below.
 	mtx sync.Mutex
+	// durable is the highest log sequence covered by a device flush.
+	durable uint64
 	// seq is the sequence of the last committed record.
 	seq uint64
 	// log is the number of the log file taking records.
@@ -262,9 +264,15 @@ func (i *Index) commit(ctx context.Context, next memtable.Snapshot, ops []memtab
 		return err
 	}
 
-	// Advance the log and decide on a checkpoint.
+	// Advance the log and record this commit's durability position.
 	i.mtx.Lock()
 	i.seq = seq
+	if !ordered {
+		i.durable = max(i.durable, seq)
+	}
+	kvtx.RecordDurability(ctx, kvtx.NewDurabilityPosition(func(ctx context.Context) error { return i.waitDurableAt(ctx, seq) }))
+
+	// Decide on a checkpoint.
 	i.logSize += int64(len(rec))
 	start := !i.checkpointing && i.logSize > max(i.opts.CheckpointBytes, int64(i.man.checkpointLen/2)) //nolint:gosec
 	if start {
@@ -390,14 +398,23 @@ var _ kvtx.OrderedCommitStore = (*Index)(nil)
 func (i *Index) Sync(ctx context.Context) error {
 	// A failed log write may have torn the log, so nothing more is durable.
 	i.mtx.Lock()
-	err := i.err
+	err, position := i.err, i.seq
 	i.mtx.Unlock()
 	if err != nil {
 		return err
 	}
 
 	// An empty flushing write returns once every earlier write is durable.
-	return i.dev.Write(ctx, nil, true)
+	if err := i.dev.Write(ctx, nil, true); err != nil {
+		i.mtx.Lock()
+		i.err = err
+		i.mtx.Unlock()
+		return err
+	}
+	i.mtx.Lock()
+	i.durable = max(i.durable, position)
+	i.mtx.Unlock()
+	return nil
 }
 
 // WaitDurable makes every completed ordered commit durable. The index has no
@@ -413,4 +430,26 @@ func (i *Index) Close() error {
 	i.mtx.Lock()
 	defer i.mtx.Unlock()
 	return i.checkpointErr
+}
+
+// CaptureDurability returns the current log prefix. This device-backed owner
+// flushes on demand because it has no background flusher; an already durable
+// captured prefix never waits for or flushes later commits.
+func (i *Index) CaptureDurability() kvtx.DurabilityPosition {
+	i.mtx.Lock()
+	position := i.seq
+	i.mtx.Unlock()
+	return kvtx.NewDurabilityPosition(func(ctx context.Context) error { return i.waitDurableAt(ctx, position) })
+}
+
+// waitDurableAt flushes only when position has not already become durable.
+func (i *Index) waitDurableAt(ctx context.Context, position uint64) error {
+	// Return at once when an earlier flush covered the position.
+	i.mtx.Lock()
+	covered := i.durable >= position
+	i.mtx.Unlock()
+	if covered {
+		return nil
+	}
+	return i.Sync(ctx)
 }

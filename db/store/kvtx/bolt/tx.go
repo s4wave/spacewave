@@ -203,13 +203,18 @@ func (t *Tx) Commit(ctx context.Context) error {
 
 // CommitOrdered commits the transaction with write ordering only.
 func (t *Tx) CommitOrdered(ctx context.Context) error {
-	if err := t.commit(t.txn.CommitOrdered); err != nil {
-		return err
-	}
-	if t.store != nil {
-		t.store.flusher.Ordered()
-	}
-	return nil
+	// Assign the receipt before releasing this transaction's writer turn, so
+	// another commit cannot take an earlier position in the flusher's prefix.
+	return t.commit(func() error {
+		if err := t.txn.CommitOrdered(); err != nil {
+			return err
+		}
+		if t.store != nil {
+			position := t.store.flusher.Ordered()
+			kvtx.RecordDurability(ctx, kvtx.NewDurabilityPosition(func(ctx context.Context) error { return t.store.flusher.WaitDurableAt(ctx, position) }))
+		}
+		return nil
+	})
 }
 
 // commit finishes the transaction with commitFn unless it was discarded,

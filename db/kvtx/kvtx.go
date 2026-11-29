@@ -162,6 +162,8 @@ func (t orderedCommitTx) Commit(ctx context.Context) error {
 // OrderedCommitTx. WaitDurable waits for durability without forcing a flush.
 type OrderedCommitStore interface {
 	Store
+	// CaptureDurability returns the current process-local commit prefix.
+	CaptureDurability() DurabilityPosition
 	// Sync makes every completed ordered commit durable.
 	Sync(ctx context.Context) error
 	// WaitDurable waits until every completed ordered commit is durable.
