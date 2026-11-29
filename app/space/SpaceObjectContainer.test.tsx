@@ -153,24 +153,6 @@ describe('SpaceObjectContainer', () => {
     expect(h.viewerMounts).toBe(1)
   })
 
-  it('keeps the type of an object deleted while open, for its viewer', () => {
-    h.worldObjectType = 'spacewave/scene'
-    const { rerender } = render(<SpaceObjectContainer />)
-
-    // The deletion settles the type read with no object.
-    h.worldObjectType = ''
-    rerender(<SpaceObjectContainer />)
-    const props = h.objectViewer.mock.calls.at(-1)?.[0]
-    expect(props?.objectInfo?.info?.value?.objectType).toBe('spacewave/scene')
-    expect(h.viewerMounts).toBe(1)
-
-    // Another object opened at the same place has no type of its own yet.
-    h.spaceContext = { ...h.spaceContext, objectKey: 'repo/other' }
-    rerender(<SpaceObjectContainer />)
-    const other = h.objectViewer.mock.calls.at(-1)?.[0]
-    expect(other?.objectInfo?.info?.value?.objectType).toBeUndefined()
-  })
-
   it('passes the World object type to the viewer', () => {
     h.worldObjectType = 'git/repo'
 

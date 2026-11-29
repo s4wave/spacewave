@@ -76,7 +76,7 @@ Allowed(p, b) ==
 Hint(p) ==
   IF gl = "none" THEN "This browser cannot draw 3D"
   ELSE IF scene = "loading" THEN "Opening the Scene"
-  ELSE IF scene = "gone" THEN "This Scene was deleted"
+  ELSE IF scene = "gone" THEN "Object not found"
   ELSE IF layer = "loading" THEN "Loading the splat"
   ELSE IF layer = "none" THEN "This Scene has no splat yet"
   ELSE IF picker = "saving" THEN "Creating the tag"

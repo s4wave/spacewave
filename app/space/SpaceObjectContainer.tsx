@@ -1,5 +1,5 @@
 import { useAppEnvironment } from '@s4wave/web/sdk/app/environment.js'
-import { useMemo, useCallback, useState } from 'react'
+import { useMemo, useCallback } from 'react'
 import {
   useResource,
   useResourceValue,
@@ -130,6 +130,7 @@ function NestedWorldObjectViewer({
 /** SpaceObjectContainer displays an object within a space. */
 export function SpaceObjectContainer() {
   // Read the selected object and the Space it lives in.
+  const environment = useAppEnvironment()
   const {
     spaceId,
     objectKey,
@@ -175,13 +176,28 @@ export function SpaceObjectContainer() {
     [navigate, routerPath, objectKey, navigateToSubPath],
   )
 
-  // Read the object's type for its viewer.
-  const { metadata, objectType } = useOpenObjectType(
-    spaceWorldResource,
-    spaceId,
+  // Prefer the World's object type, falling back to the quickstart handoff.
+  const metadata = useObjectMetadata(spaceWorldResource, objectKey ?? '')
+  const worldObjectType = resourceContent(metadata)?.typeId
+  const objectType = useMemo(() => {
+    if (worldObjectType) {
+      return worldObjectType
+    }
+    return (
+      getQuickstartInitialObjectHandoff(
+        sessionIndex,
+        spaceId,
+        objectKey,
+        environment.instanceKey,
+      )?.objectType ?? ''
+    )
+  }, [
     objectKey,
     sessionIndex,
-  )
+    spaceId,
+    worldObjectType,
+    environment.instanceKey,
+  ])
 
   // Describe the selected object to the viewer.
   const objectInfo: ObjectInfo = useMemo(
@@ -258,52 +274,4 @@ export function SpaceObjectContainer() {
       </div>
     </div>
   )
-}
-
-// useOpenObjectType reads the open object's type: the World's type, then the
-// type last read for this key, so an object deleted while open keeps its
-// viewer, which shows the deletion, and then the quickstart handoff.
-function useOpenObjectType(
-  spaceWorldResource: Parameters<typeof useObjectMetadata>[0],
-  spaceId: string,
-  objectKey: string | undefined,
-  sessionIndex: number | null | undefined,
-) {
-  // Follow the World's type, remembering the last one read for this key.
-  const environment = useAppEnvironment()
-  const metadata = useObjectMetadata(spaceWorldResource, objectKey ?? '')
-  const worldObjectType = resourceContent(metadata)?.typeId
-  const [lastType, setLastType] = useState<LastObjectType | null>(null)
-  if (
-    worldObjectType &&
-    objectKey &&
-    (lastType?.objectKey !== objectKey || lastType.typeId !== worldObjectType)
-  ) {
-    setLastType({ objectKey, typeId: worldObjectType })
-  }
-  const knownType =
-    worldObjectType ||
-    (lastType && lastType.objectKey === objectKey ? lastType.typeId : undefined)
-
-  // Fall back to the quickstart handoff while the World has no type.
-  const objectType = useMemo(() => {
-    if (knownType) {
-      return knownType
-    }
-    return (
-      getQuickstartInitialObjectHandoff(
-        sessionIndex,
-        spaceId,
-        objectKey,
-        environment.instanceKey,
-      )?.objectType ?? ''
-    )
-  }, [objectKey, sessionIndex, spaceId, knownType, environment.instanceKey])
-  return { metadata, objectType }
-}
-
-// LastObjectType is the type last read for an object key.
-interface LastObjectType {
-  objectKey: string
-  typeId: string
 }

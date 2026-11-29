@@ -227,8 +227,9 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 		t.Fatalf("reload changed the view (distance %.4f)", d)
 	}
 
-	// Deleting the Scene shows that it was deleted. The reload closed the
-	// page's resource connection, so connect and mount the Space again.
+	// Deleting the Scene shows the object viewer's not-found state. The
+	// reload closed the page's resource connection, so connect and mount the
+	// Space again.
 	mounted.Release()
 	if err := sess.ConnectResources(ctx); err != nil {
 		t.Fatal(err)
@@ -245,7 +246,7 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	waitText("This Scene was deleted")
+	waitText("is no longer available")
 	capture("7-deleted")
 
 	// A browser without WebGL 2 says so instead of drawing.
