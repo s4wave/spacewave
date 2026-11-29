@@ -570,6 +570,47 @@ func testLivenessLand(t *testing.T) {
 		requireAudit(t, v, 0)
 	})
 
+	for _, reviver := range []string{"a root", "an unheld put"} {
+		t.Run("admit after "+reviver+" stored the tree again", func(t *testing.T) {
+			// P and L net to zero and queue with frees off. A Land then
+			// stores them again, as a publication storing a snapshot set
+			// a released attempt left at zero does, which takes them off
+			// the queue and logs their ups. Before a pass nets those ups,
+			// the admit names P only as a boundary child: P reads Held
+			// and the admit commits. The reviver then lets go, its root
+			// released or its put's down aged, and a collector that frees
+			// runs past every grace period: it must keep the whole tree,
+			// so the admit never named a block the collector frees.
+			v, clk, tr, admit := newAdmitVolume(t, false)
+			ctx := t.Context()
+			buildAndRelease(t, v, clk, tr)
+			if listed, held := admitRecords(t, v, tr, "P"); !listed || held {
+				t.Fatalf("released P listed=%v held=%v, want listed and not held", listed, held)
+			}
+			if reviver == "a root" {
+				roots := []block.NamedRoot{{Name: "other", Ref: tr["P"].Ref}}
+				if err := v.SetBucketRoots(ctx, "b", tr.entries("L", "P"), roots); err != nil {
+					t.Fatal(err)
+				}
+			} else if _, err := v.PutBlockBatch(ctx, tr.entries("L", "P")); err != nil {
+				t.Fatal(err)
+			}
+			if listed, held := admitRecords(t, v, tr, "P"); !listed || !held {
+				t.Fatalf("P stored again listed=%v held=%v, want both", listed, held)
+			}
+			if err := admit(); err != nil {
+				t.Fatalf("admit over P stored again = %v, want commit", err)
+			}
+			if reviver == "a root" {
+				roots := []block.NamedRoot{{Name: "other", Previous: tr["P"].Ref}}
+				if err := v.SetBucketRoots(ctx, "b", nil, roots); err != nil {
+					t.Fatal(err)
+				}
+			}
+			requireAdmitKept(t, v, clk, tr)
+		})
+	}
+
 	t.Run("admit evidenced by another holder's stage", func(t *testing.T) {
 		// After the writer's release nets to zero, another holder's stage
 		// puts the tree again while the writer's own stage holds nothing of

@@ -18,8 +18,8 @@ var ErrRootsUnheld = errors.New("store holds no named roots")
 
 // ErrRootNotHeld is returned by SetRoots for a root that requires its blocks
 // held when it would hold a stored block that nothing holds now: the block is
-// missing, stored without a child list, at zero holders, or held only by a
-// released stage. The collector may have freed what such a block references.
+// missing, stored without a child list, at zero holders on the free queue, or
+// held only by a released stage. The collector may have freed what such a block references.
 // The move is refused whole. A repeat of the write that stores the tree again
 // in its own batch commits. A write that references blocks it did not store in
 // that batch is refused again until they are stored.
