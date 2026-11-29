@@ -33,6 +33,7 @@ import (
 	s4wave_sshhost_world "github.com/s4wave/spacewave/sdk/sshhost/world"
 	s4wave_terminal "github.com/s4wave/spacewave/sdk/terminal"
 	s4wave_terminal_world "github.com/s4wave/spacewave/sdk/terminal/world"
+	s4wave_timeseries "github.com/s4wave/spacewave/sdk/timeseries"
 	s4wave_unixfs_world "github.com/s4wave/spacewave/sdk/unixfs/world"
 	s4wave_vm "github.com/s4wave/spacewave/sdk/vm"
 	s4wave_vm_world "github.com/s4wave/spacewave/sdk/vm/world"
@@ -50,7 +51,15 @@ func BuiltInRegistry() (*Registry, error) {
 		NewSchemaHandler(s4wave_git_world.GitWorktreeTypeID, ClassificationRewrite, true, false, false, true, false, inspectGitWorktree, rewriteGitWorktree),
 		NewSchemaHandler(s4wave_canvas_world.CanvasTypeID, ClassificationRewrite, true, false, true, true, false, inspectCanvas, rewriteCanvas),
 		NewSchemaHandler(s4wave_kv_world.KvStoreTypeID, ClassificationSpaceLocalOpaque, false, false, false, false, false, inspectKV, rewriteKV),
-		NewSchemaRefusalHandler(volume_world.ObjectTypeID, ClassificationNonMigratable, "Volume backing contains installation identity and requires an installation-aware migration"),
+		// A timeseries object holds the same key-value tree as a KV store.
+		NewSchemaHandler(
+			s4wave_timeseries.TypeID, ClassificationSpaceLocalOpaque,
+			false, false, false, false, false, inspectKV, rewriteKV,
+		),
+		NewSchemaRefusalHandler(
+			volume_world.ObjectTypeID, ClassificationNonMigratable,
+			"Volume backing contains installation identity and requires an installation-aware migration",
+		),
 		NewSchemaHandler(forge_cluster.ClusterTypeID, ClassificationRewrite, false, false, false, true, false, inspectForgeCluster, rewriteForgeCluster),
 		NewSchemaHandler(forge_job.JobTypeID, ClassificationRewrite, false, false, false, true, false, inspectForgeJob, rewriteForgeJob),
 		NewSchemaHandler(forge_task.TaskTypeID, ClassificationRewrite, true, false, false, true, true, inspectForgeTask, rewriteForgeTask),
