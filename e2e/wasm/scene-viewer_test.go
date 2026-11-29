@@ -91,7 +91,7 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	if err := h.SettleProjectManifest("spacewave-scene"); err != nil {
 		t.Fatal(err)
 	}
-	if err := page.AddInitScript(playwright.Script{Content: playwright.String(sceneDrawHook)}); err != nil {
+	if err := page.AddInitScript(playwright.Script{Content: new(sceneDrawHook)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := page.Evaluate(sceneDrawHook); err != nil {
@@ -106,7 +106,7 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 		}
 	}
 	button := func(name string) playwright.Locator {
-		return page.GetByRole("button", playwright.PageGetByRoleOptions{Name: name, Exact: playwright.Bool(true)})
+		return page.GetByRole("button", playwright.PageGetByRoleOptions{Name: name, Exact: new(true)})
 	}
 	waitText := func(text string) {
 		t.Helper()
@@ -117,7 +117,7 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	}
 	capture := func(name string) {
 		t.Helper()
-		if _, err := page.Screenshot(playwright.PageScreenshotOptions{Path: playwright.String(filepath.Join(evidence, name+".png"))}); err != nil {
+		if _, err := page.Screenshot(playwright.PageScreenshotOptions{Path: new(filepath.Join(evidence, name+".png"))}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -142,7 +142,7 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	click(page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Scenes"}))
 
 	// Create a Scene from the Create Object palette.
-	click(page.GetByLabel("Create new object", playwright.PageGetByLabelOptions{Exact: playwright.Bool(true)}))
+	click(page.GetByLabel("Create new object", playwright.PageGetByLabelOptions{Exact: new(true)}))
 	click(page.GetByRole("option").Filter(playwright.LocatorFilterOptions{HasText: "A 3D view of a room splat"}))
 	if err := page.WaitForURL("**/-/scene/**", playwright.PageWaitForURLOptions{Timeout: playwright.Float(60000)}); err != nil {
 		t.Fatalf("Scene route: %v (at %s)", err, page.URL())
@@ -241,7 +241,7 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	capture("7-deleted")
 
 	// A browser without WebGL 2 says so instead of drawing.
-	if err := page.AddInitScript(playwright.Script{Content: playwright.String(sceneNoWebGL)}); err != nil {
+	if err := page.AddInitScript(playwright.Script{Content: new(sceneNoWebGL)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := page.Reload(); err != nil {
