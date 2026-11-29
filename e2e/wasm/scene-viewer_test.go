@@ -140,6 +140,8 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	click(button("Plugins"))
 	click(button("Add plugin"))
 	click(page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Scenes"}))
+	// The Space menu stays open over the viewer until closed.
+	click(button("Close shared object menu"))
 
 	// Create a Scene from the Create Object palette.
 	click(page.GetByLabel("Create new object", playwright.PageGetByLabelOptions{Exact: new(true)}))
