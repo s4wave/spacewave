@@ -1,6 +1,7 @@
 package core_poserecorder
 
 import (
+	"context"
 	"math"
 
 	"github.com/pkg/errors"
@@ -80,6 +81,34 @@ func encoding(position, angle float64) func(labels.Labels) timeseries.Encoding {
 			return rot
 		}
 	}
+}
+
+// resume marks a gap just after the committed history in every frame it
+// names, and starts the clock there. The last writer's open window is lost,
+// so without the marker a reader would draw a line across the outage.
+func (r *recorder) resume(ctx context.Context, reader *timeseries.Reader) error {
+	// Find where the committed history ends; an empty object needs no marker.
+	floor, ok, err := reader.LastSegmentMaxTime(ctx)
+	if err != nil || !ok {
+		return err
+	}
+	table, err := reader.Table(ctx)
+	if err != nil {
+		return err
+	}
+
+	// Mark each frame once, at the first time the store accepts.
+	r.clock = floor + 1
+	for _, lset := range table.LabelsFrom(0) {
+		key := lset.Get(FrameLabel)
+		if _, seen := r.frames[key]; seen || key == "" {
+			continue
+		}
+		if err := r.mark(r.frame(key), r.clock); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // apply appends the poses one unit of the track changed.

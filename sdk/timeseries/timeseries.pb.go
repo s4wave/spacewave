@@ -11,6 +11,7 @@ import (
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
+	timeseries "github.com/s4wave/spacewave/core/timeseries"
 )
 
 // TimeSeriesMeta is how a timeseries object keeps its samples.
@@ -75,6 +76,117 @@ func (x *TimeSeriesStatus) GetLastCommitMs() int64 {
 	return 0
 }
 
+// WatchSegmentsRequest selects the series and the time a watch starts from.
+type WatchSegmentsRequest struct {
+	unknownFields []byte
+	// Match selects the series that have each of these labels. Empty selects
+	// every series.
+	Match []*timeseries.Label `protobuf:"bytes,1,rep,name=match,proto3" json:"match,omitempty"`
+	// MinTime is the earliest time to send, in Unix milliseconds.
+	MinTime int64 `protobuf:"varint,2,opt,name=min_time,json=minTime,proto3" json:"minTime,omitempty"`
+}
+
+func (x *WatchSegmentsRequest) Reset() {
+	*x = WatchSegmentsRequest{}
+}
+
+func (*WatchSegmentsRequest) ProtoMessage() {}
+
+func (x *WatchSegmentsRequest) GetMatch() []*timeseries.Label {
+	if x != nil {
+		return x.Match
+	}
+	return nil
+}
+
+func (x *WatchSegmentsRequest) GetMinTime() int64 {
+	if x != nil {
+		return x.MinTime
+	}
+	return 0
+}
+
+// WatchSegmentsResponse is the stored history a commit added. The first
+// response is sent at once, even when nothing is stored.
+type WatchSegmentsResponse struct {
+	unknownFields []byte
+	// Series names each selected series the segments below use that no
+	// earlier response named.
+	Series []*NamedSeries `protobuf:"bytes,1,rep,name=series,proto3" json:"series,omitempty"`
+	// Segments are the stored segments, in time order, each holding only the
+	// selected series.
+	Segments []*timeseries.Segment `protobuf:"bytes,2,rep,name=segments,proto3" json:"segments,omitempty"`
+	// Through is the latest time the stored history covers, in Unix
+	// milliseconds, or zero when nothing is stored. Samples after it are in
+	// the writer's open window, at most its commit window long.
+	Through int64 `protobuf:"varint,3,opt,name=through,proto3" json:"through,omitempty"`
+	// Status is the writer's report on its latest commit.
+	Status *TimeSeriesStatus `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
+}
+
+func (x *WatchSegmentsResponse) Reset() {
+	*x = WatchSegmentsResponse{}
+}
+
+func (*WatchSegmentsResponse) ProtoMessage() {}
+
+func (x *WatchSegmentsResponse) GetSeries() []*NamedSeries {
+	if x != nil {
+		return x.Series
+	}
+	return nil
+}
+
+func (x *WatchSegmentsResponse) GetSegments() []*timeseries.Segment {
+	if x != nil {
+		return x.Segments
+	}
+	return nil
+}
+
+func (x *WatchSegmentsResponse) GetThrough() int64 {
+	if x != nil {
+		return x.Through
+	}
+	return 0
+}
+
+func (x *WatchSegmentsResponse) GetStatus() *TimeSeriesStatus {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
+// NamedSeries is a series' number in the object and its labels.
+type NamedSeries struct {
+	unknownFields []byte
+	// Series is the number segments use for the series.
+	Series uint64 `protobuf:"varint,1,opt,name=series,proto3" json:"series,omitempty"`
+	// Labels are the series' labels.
+	Labels *timeseries.LabelSet `protobuf:"bytes,2,opt,name=labels,proto3" json:"labels,omitempty"`
+}
+
+func (x *NamedSeries) Reset() {
+	*x = NamedSeries{}
+}
+
+func (*NamedSeries) ProtoMessage() {}
+
+func (x *NamedSeries) GetSeries() uint64 {
+	if x != nil {
+		return x.Series
+	}
+	return 0
+}
+
+func (x *NamedSeries) GetLabels() *timeseries.LabelSet {
+	if x != nil {
+		return x.Labels
+	}
+	return nil
+}
+
 func (m *TimeSeriesMeta) CloneVT() *TimeSeriesMeta {
 	if m == nil {
 		return (*TimeSeriesMeta)(nil)
@@ -106,6 +218,59 @@ func (m *TimeSeriesStatus) CloneVT() *TimeSeriesStatus {
 }
 
 func (m *TimeSeriesStatus) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *WatchSegmentsRequest) CloneVT() *WatchSegmentsRequest {
+	if m == nil {
+		return (*WatchSegmentsRequest)(nil)
+	}
+	r := new(WatchSegmentsRequest)
+	r.MinTime = m.MinTime
+	r.Match = protobuf_go_lite.CloneVTSlice(m.Match)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *WatchSegmentsRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *WatchSegmentsResponse) CloneVT() *WatchSegmentsResponse {
+	if m == nil {
+		return (*WatchSegmentsResponse)(nil)
+	}
+	r := new(WatchSegmentsResponse)
+	r.Through = m.Through
+	r.Series = protobuf_go_lite.CloneVTSlice(m.Series)
+	r.Segments = protobuf_go_lite.CloneVTSlice(m.Segments)
+	r.Status = protobuf_go_lite.CloneVTValue(m.Status)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *WatchSegmentsResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *NamedSeries) CloneVT() *NamedSeries {
+	if m == nil {
+		return (*NamedSeries)(nil)
+	}
+	r := new(NamedSeries)
+	r.Series = m.Series
+	r.Labels = protobuf_go_lite.CloneVTValue(m.Labels)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *NamedSeries) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -149,6 +314,81 @@ func (this *TimeSeriesStatus) EqualVT(that *TimeSeriesStatus) bool {
 
 func (this *TimeSeriesStatus) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*TimeSeriesStatus)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *WatchSegmentsRequest) EqualVT(that *WatchSegmentsRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Match, that.Match, func() *timeseries.Label { return &timeseries.Label{} }) {
+		return false
+	}
+	if this.MinTime != that.MinTime {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *WatchSegmentsRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*WatchSegmentsRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *WatchSegmentsResponse) EqualVT(that *WatchSegmentsResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Series, that.Series, func() *NamedSeries { return &NamedSeries{} }) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Segments, that.Segments, func() *timeseries.Segment { return &timeseries.Segment{} }) {
+		return false
+	}
+	if this.Through != that.Through {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Status, that.Status) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *WatchSegmentsResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*WatchSegmentsResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *NamedSeries) EqualVT(that *NamedSeries) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Series != that.Series {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Labels, that.Labels) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *NamedSeries) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*NamedSeries)
 	if !ok {
 		return false
 	}
@@ -255,6 +495,243 @@ func (x *TimeSeriesStatus) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the WatchSegmentsRequest message to JSON.
+func (x *WatchSegmentsRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Match) > 0 || s.HasField("match") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("match")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Match {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("match"))
+		}
+		s.WriteArrayEnd()
+	}
+	if x.MinTime != 0 || s.HasField("minTime") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("minTime")
+		s.WriteInt64(x.MinTime)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WatchSegmentsRequest to JSON.
+func (x *WatchSegmentsRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WatchSegmentsRequest message from JSON.
+func (x *WatchSegmentsRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "match":
+			s.AddField("match")
+			if s.ReadNil() {
+				x.Match = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Match = append(x.Match, nil)
+					return
+				}
+				v := &timeseries.Label{}
+				v.UnmarshalProtoJSON(s.WithField("match", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Match = append(x.Match, v)
+			})
+		case "min_time", "minTime":
+			s.AddField("min_time")
+			x.MinTime = s.ReadInt64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the WatchSegmentsRequest from JSON.
+func (x *WatchSegmentsRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the WatchSegmentsResponse message to JSON.
+func (x *WatchSegmentsResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Series) > 0 || s.HasField("series") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("series")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Series {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("series"))
+		}
+		s.WriteArrayEnd()
+	}
+	if len(x.Segments) > 0 || s.HasField("segments") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("segments")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Segments {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("segments"))
+		}
+		s.WriteArrayEnd()
+	}
+	if x.Through != 0 || s.HasField("through") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("through")
+		s.WriteInt64(x.Through)
+	}
+	if x.Status != nil || s.HasField("status") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("status")
+		x.Status.MarshalProtoJSON(s.WithField("status"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WatchSegmentsResponse to JSON.
+func (x *WatchSegmentsResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WatchSegmentsResponse message from JSON.
+func (x *WatchSegmentsResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "series":
+			s.AddField("series")
+			if s.ReadNil() {
+				x.Series = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Series = append(x.Series, nil)
+					return
+				}
+				v := &NamedSeries{}
+				v.UnmarshalProtoJSON(s.WithField("series", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Series = append(x.Series, v)
+			})
+		case "segments":
+			s.AddField("segments")
+			if s.ReadNil() {
+				x.Segments = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Segments = append(x.Segments, nil)
+					return
+				}
+				v := &timeseries.Segment{}
+				v.UnmarshalProtoJSON(s.WithField("segments", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Segments = append(x.Segments, v)
+			})
+		case "through":
+			s.AddField("through")
+			x.Through = s.ReadInt64()
+		case "status":
+			if s.ReadNil() {
+				x.Status = nil
+				return
+			}
+			x.Status = &TimeSeriesStatus{}
+			x.Status.UnmarshalProtoJSON(s.WithField("status", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the WatchSegmentsResponse from JSON.
+func (x *WatchSegmentsResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the NamedSeries message to JSON.
+func (x *NamedSeries) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Series != 0 || s.HasField("series") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("series")
+		s.WriteUint64(x.Series)
+	}
+	if x.Labels != nil || s.HasField("labels") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("labels")
+		x.Labels.MarshalProtoJSON(s.WithField("labels"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the NamedSeries to JSON.
+func (x *NamedSeries) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the NamedSeries message from JSON.
+func (x *NamedSeries) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "series":
+			s.AddField("series")
+			x.Series = s.ReadUint64()
+		case "labels":
+			if s.ReadNil() {
+				x.Labels = nil
+				return
+			}
+			x.Labels = &timeseries.LabelSet{}
+			x.Labels.UnmarshalProtoJSON(s.WithField("labels", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the NamedSeries from JSON.
+func (x *NamedSeries) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *TimeSeriesMeta) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -339,6 +816,173 @@ func (m *TimeSeriesStatus) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *WatchSegmentsRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *WatchSegmentsRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WatchSegmentsRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.MinTime != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.MinTime))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.Match) > 0 {
+		for iNdEx := len(m.Match) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Match[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *WatchSegmentsResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *WatchSegmentsResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WatchSegmentsResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Status != nil {
+		size, err := m.Status.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	}
+	if m.Through != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Through))
+		i--
+		dAtA[i] = 0x18
+	}
+	if len(m.Segments) > 0 {
+		for iNdEx := len(m.Segments) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Segments[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if len(m.Series) > 0 {
+		for iNdEx := len(m.Series) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Series[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *NamedSeries) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *NamedSeries) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *NamedSeries) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Labels != nil {
+		size, err := m.Labels.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Series != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Series))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *TimeSeriesMeta) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -359,6 +1003,59 @@ func (m *TimeSeriesStatus) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DevicePeerId)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.CommitWindowMs)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.LastCommitMs)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *WatchSegmentsRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	for _, e := range m.Match {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.MinTime)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *WatchSegmentsResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	for _, e := range m.Series {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	for _, e := range m.Segments {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Through)
+	if m.Status != nil {
+		l = m.Status.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *NamedSeries) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Series)
+	if m.Labels != nil {
+		l = m.Labels.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -396,6 +1093,92 @@ func (x *TimeSeriesStatus) MarshalProtoText() string {
 }
 
 func (x *TimeSeriesStatus) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *WatchSegmentsRequest) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "WatchSegmentsRequest")
+	if len(x.Match) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "match")
+		for i, v := range x.Match {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &timeseries.Label{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.MinTime != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "min_time")
+		protobuf_go_lite.TextWriteInt(&sb, x.MinTime)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WatchSegmentsRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *WatchSegmentsResponse) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "WatchSegmentsResponse")
+	if len(x.Series) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "series")
+		for i, v := range x.Series {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &NamedSeries{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.Segments) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "segments")
+		for i, v := range x.Segments {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &timeseries.Segment{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.Through != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "through")
+		protobuf_go_lite.TextWriteInt(&sb, x.Through)
+	}
+	if x.Status != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "status")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Status)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WatchSegmentsResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *NamedSeries) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "NamedSeries")
+	if x.Series != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "series")
+		protobuf_go_lite.TextWriteUint(&sb, x.Series)
+	}
+	if x.Labels != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "labels")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Labels)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *NamedSeries) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -499,6 +1282,231 @@ func (m *TimeSeriesStatus) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *WatchSegmentsRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: WatchSegmentsRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: WatchSegmentsRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Match", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Match = append(m.Match, &timeseries.Label{})
+			if err := m.Match[len(m.Match)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MinTime", wireType)
+			}
+			m.MinTime = 0
+			m.MinTime, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *WatchSegmentsResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: WatchSegmentsResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: WatchSegmentsResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Series", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Series = append(m.Series, &NamedSeries{})
+			if err := m.Series[len(m.Series)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Segments", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Segments = append(m.Segments, &timeseries.Segment{})
+			if err := m.Segments[len(m.Segments)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Through", wireType)
+			}
+			m.Through = 0
+			m.Through, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Status", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Status == nil {
+				m.Status = &TimeSeriesStatus{}
+			}
+			if err := m.Status.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *NamedSeries) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: NamedSeries: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: NamedSeries: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Series", wireType)
+			}
+			m.Series = 0
+			m.Series, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Labels", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Labels == nil {
+				m.Labels = &timeseries.LabelSet{}
+			}
+			if err := m.Labels.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

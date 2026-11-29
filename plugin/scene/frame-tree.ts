@@ -227,12 +227,13 @@ function decodeFrame(body: Uint8Array | undefined): SpatialFrame | undefined {
 // frame, or null when a frame on its way to the root is not readable.
 export type FramePose = Matrix4 | null
 
-// LiveTransform returns a frame's live pose relative to its parent, or
-// undefined to use its stored transform.
+// LiveTransform returns a frame's live pose relative to its parent,
+// undefined to use its stored transform, or null when the frame has no pose
+// at the shown time, which leaves it and the frames below it unplaced.
 export type LiveTransform = (
   key: string,
   frame: SpatialFrame,
-) => Transform | undefined
+) => Transform | null | undefined
 
 // composeFrames maps each frame below root, or only those of keys and their
 // ancestors, to its matrix in root's coordinates, with live poses in place
@@ -256,8 +257,11 @@ export function composeFrames(
     if (row?.frame && key === root) result = new Matrix4()
     else if (row?.frame && row.parent && depth < set.keys.length) {
       const parent = pose(row.parent, depth + 1)
-      const local = live?.(key, row.frame) ?? row.frame.transform
-      result = parent ? parent.clone().multiply(localMatrix(local)) : null
+      const local = live?.(key, row.frame)
+      result =
+        parent && local !== null
+          ? parent.clone().multiply(localMatrix(local ?? row.frame.transform))
+          : null
     }
     poses.set(key, result)
     return result

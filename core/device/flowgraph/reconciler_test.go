@@ -42,7 +42,6 @@ import (
 	track_client "github.com/s4wave/spacewave/core/track/client"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/db/block"
-	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	world_types "github.com/s4wave/spacewave/db/world/types"
@@ -1066,74 +1065,70 @@ func checkPoseRecording(
 		}
 	}
 
-	// Wait for a commit past the last collected pose, then read the
-	// recording: its series table, segments and each series' knots.
+	// Watch the recording through its Resource until a commit passes the
+	// last collected pose, keeping each series' knots later than its
+	// latest, as a viewer does.
 	type series struct {
 		frame, component string
 		knots            [][2]float64
 		bytes            int
 	}
-	var recorded map[uint64]*series
+	recorded := make(map[uint64]*series)
 	var first, committed int64
 	var total int
-	for {
-		seqno, err := ws.GetSeqno(ctx)
-		if err != nil {
-			t.Fatal(err)
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
+	responses := make(chan *s4wave_timeseries.WatchSegmentsResponse)
+	watchErr := make(chan error, 1)
+	go func() {
+		strm := &segmentStream{ctx: watchCtx, out: responses}
+		watchErr <- s4wave_timeseries.NewResource(ws, nil, key).WatchSegments(&s4wave_timeseries.WatchSegmentsRequest{}, strm)
+	}()
+	for committed < last {
+		var resp *s4wave_timeseries.WatchSegmentsResponse
+		select {
+		case resp = <-responses:
+		case err := <-watchErr:
+			t.Fatalf("segment watch ended: %v", err)
+		case <-ctx.Done():
+			t.Fatalf("recorder never committed past %d", last)
 		}
-		recorded, first, committed, total = nil, 0, 0, 0
-		err = s4wave_timeseries.Access(ctx, ws, key, func(kv kvtx.Tx) error {
-			r := timeseries.NewReader(kv)
-			maxTime, has, err := r.LastSegmentMaxTime(ctx)
-			if err != nil || !has || maxTime < last {
-				return err
+		committed = resp.GetThrough()
+		for _, named := range resp.GetSeries() {
+			lset := timeseries.ToLabels(named.GetLabels())
+			recorded[named.GetSeries()] = &series{frame: lset.Get(core_poserecorder.FrameLabel), component: lset.Get(core_poserecorder.ComponentLabel)}
+		}
+		for _, seg := range resp.GetSegments() {
+			if first == 0 {
+				first = seg.GetMinTime()
 			}
-			committed = maxTime
-			table, err := r.Table(ctx)
-			if err != nil {
-				return err
-			}
-			recorded = make(map[uint64]*series, table.Len())
-			for num := range table.Len() {
-				lset := table.Labels(num)
-				recorded[num] = &series{frame: lset.Get(core_poserecorder.FrameLabel), component: lset.Get(core_poserecorder.ComponentLabel)}
-			}
-			return r.ForEachSegment(ctx, math.MinInt64, math.MaxInt64, func(seg *timeseries.Segment) error {
-				if first == 0 {
-					first = seg.GetMinTime()
+			total += seg.SizeVT()
+			for _, sc := range seg.GetSeries() {
+				s := recorded[sc.GetSeries()]
+				if s == nil {
+					t.Fatalf("segment names series %d before the watch named it", sc.GetSeries())
 				}
-				total += seg.SizeVT()
-				for _, sc := range seg.GetSeries() {
-					s := recorded[sc.GetSeries()]
-					for _, c := range sc.GetChunks() {
-						s.bytes += len(c.GetData())
-						smp, _, err := c.Decode()
-						if err != nil {
-							return err
-						}
-						it := smp.Iterator(nil)
-						for it.Next() == chunkenc.ValFloat {
-							kt, kv := it.At()
+				for _, c := range sc.GetChunks() {
+					s.bytes += len(c.GetData())
+					smp, _, err := c.Decode()
+					if err != nil {
+						t.Fatal(err)
+					}
+					it := smp.Iterator(nil)
+					for it.Next() == chunkenc.ValFloat {
+						kt, kv := it.At()
+						if n := len(s.knots); n == 0 || float64(kt) > s.knots[n-1][0] {
 							s.knots = append(s.knots, [2]float64{float64(kt), kv})
 						}
-						if err := it.Err(); err != nil {
-							return err
-						}
+					}
+					if err := it.Err(); err != nil {
+						t.Fatal(err)
 					}
 				}
-				return nil
-			})
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if recorded != nil {
-			break
-		}
-		if _, err := ws.WaitSeqno(ctx, seqno+1); err != nil {
-			t.Fatalf("recorder never committed past %d: %v", last, err)
+			}
 		}
 	}
+	stopWatch()
 
 	// Each frame the probe saw has seven series, and each reads back within
 	// its tolerance at every pose, by linear interpolation between knots.
@@ -1182,6 +1177,34 @@ func checkPoseRecording(
 		t.Logf("recorded %s: %d samples, %d chunk bytes, %.1f B/s", frame, len(seen[frame]), n, float64(n)/span)
 	}
 	t.Logf("recorded %.0f s: %d series, %d knots, %d segment bytes, %.1f B/s", span, len(recorded), knots, total, float64(total)/span)
+}
+
+// segmentStream is a WatchSegments stream that hands each response to out
+// until ctx ends.
+type segmentStream struct {
+	srpc.Stream
+	ctx context.Context
+	out chan<- *s4wave_timeseries.WatchSegmentsResponse
+}
+
+// Context returns the watch's context.
+func (s *segmentStream) Context() context.Context {
+	return s.ctx
+}
+
+// Send hands one response to the test.
+func (s *segmentStream) Send(resp *s4wave_timeseries.WatchSegmentsResponse) error {
+	select {
+	case s.out <- resp:
+		return nil
+	case <-s.ctx.Done():
+		return s.ctx.Err()
+	}
+}
+
+// SendAndClose hands one response to the test.
+func (s *segmentStream) SendAndClose(resp *s4wave_timeseries.WatchSegmentsResponse) error {
+	return s.Send(resp)
 }
 
 // TestReconcilersPerSpace runs one Device's Reconcilers in 2 and in 20 Spaces

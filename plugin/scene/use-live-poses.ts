@@ -11,7 +11,12 @@ import type { KeyedSet } from '@s4wave/sdk/world/entity-set.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 
 import type { PlacedFrame } from './frame-tree.js'
-import { LivePoses, parseTrackKey, trackKey } from './live-poses.js'
+import {
+  LivePoses,
+  findRecorder,
+  parseTrackKey,
+  trackKey,
+} from './live-poses.js'
 
 // useLivePoses follows the pose track of every frame below the Scene's root
 // that names one, one watch per track, and returns the store the canvas and
@@ -60,7 +65,8 @@ export function useLivePoses(
 
 // followTrack follows one pose track until signal ends. It watches the
 // track's Flowgraph and subscribes again whenever the node's placement
-// changes, since the server reads the placement once per watch. A watch that
+// changes, since the server reads the placement once per watch. Each
+// snapshot also names the recorder, if any, that stores the track. A watch that
 // fails ends the track with its reason until the placement or the Device
 // changes, so a refused track does not retry in a loop.
 async function followTrack(
@@ -88,6 +94,7 @@ async function followTrack(
     let first = true
     try {
       for await (const snapshot of graph.watch(signal)) {
+        poses.setRecorder(key, findRecorder(snapshot.state, live))
         const next = snapshot.placements?.[live.nodeId!]
         if (!first && FlowgraphPlacements.equals(placed, next)) continue
         first = false

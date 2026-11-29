@@ -1,6 +1,8 @@
 syntax = "proto3";
 package s4wave.timeseries;
 
+import "github.com/s4wave/spacewave/core/timeseries/timeseries.proto";
+
 option go_package = "github.com/s4wave/spacewave/sdk/timeseries;s4wave_timeseries";
 
 // TimeSeriesMeta is how a timeseries object keeps its samples.
@@ -21,4 +23,47 @@ message TimeSeriesStatus {
   uint32 commit_window_ms = 2;
   // LastCommitMs is when the latest commit was written, in Unix milliseconds.
   int64 last_commit_ms = 3;
+}
+
+// TimeSeriesResourceService reads one timeseries object.
+service TimeSeriesResourceService {
+  // WatchSegments sends the stored segments of the selected series that end
+  // at or after min_time, then each segment a later commit stores. A
+  // compaction may send a segment again with samples sent before, so a
+  // reader keeps, for each series, only samples later than its latest one.
+  rpc WatchSegments(WatchSegmentsRequest) returns (stream WatchSegmentsResponse);
+}
+
+// WatchSegmentsRequest selects the series and the time a watch starts from.
+message WatchSegmentsRequest {
+  // Match selects the series that have each of these labels. Empty selects
+  // every series.
+  repeated Label match = 1;
+  // MinTime is the earliest time to send, in Unix milliseconds.
+  int64 min_time = 2;
+}
+
+// WatchSegmentsResponse is the stored history a commit added. The first
+// response is sent at once, even when nothing is stored.
+message WatchSegmentsResponse {
+  // Series names each selected series the segments below use that no
+  // earlier response named.
+  repeated NamedSeries series = 1;
+  // Segments are the stored segments, in time order, each holding only the
+  // selected series.
+  repeated Segment segments = 2;
+  // Through is the latest time the stored history covers, in Unix
+  // milliseconds, or zero when nothing is stored. Samples after it are in
+  // the writer's open window, at most its commit window long.
+  int64 through = 3;
+  // Status is the writer's report on its latest commit.
+  TimeSeriesStatus status = 4;
+}
+
+// NamedSeries is a series' number in the object and its labels.
+message NamedSeries {
+  // Series is the number segments use for the series.
+  uint64 series = 1;
+  // Labels are the series' labels.
+  LabelSet labels = 2;
 }

@@ -5183,10 +5183,12 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/timeseries": {
-          "hash": "2fab74fa4842d529e9ddcf966201a42642f096c8093a0bb70d244537fa3c286e",
+          "hash": "b972baa2c9d00d4f68d7fcccb43b0e69ba914a137058e162f1c8d15f2a390c39",
           "generatedFiles": [
             "sdk/timeseries/timeseries.pb.go",
-            "sdk/timeseries/timeseries.pb.ts"
+            "sdk/timeseries/timeseries.pb.ts",
+            "sdk/timeseries/timeseries_srpc.pb.go",
+            "sdk/timeseries/timeseries_srpc.pb.ts"
           ],
           "protoFiles": [
             "sdk/timeseries/timeseries.proto"

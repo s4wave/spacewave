@@ -12,6 +12,8 @@ import (
 	s4wave_org "github.com/s4wave/spacewave/sdk/org"
 	s4wave_org_world "github.com/s4wave/spacewave/sdk/org/world"
 	s4wave_secret_world "github.com/s4wave/spacewave/sdk/secret/world"
+	s4wave_timeseries "github.com/s4wave/spacewave/sdk/timeseries"
+	s4wave_timeseries_world "github.com/s4wave/spacewave/sdk/timeseries/world"
 	"github.com/s4wave/spacewave/sdk/world/objecttype"
 	"github.com/sirupsen/logrus"
 )
@@ -20,6 +22,7 @@ var compiledObjectTypes = extendObjectTypes(commonObjectTypes, map[string]object
 	space_world.SpaceSettingsTypeID:  objecttype.NewObjectType(space_world.SpaceSettingsTypeID, spaceSettingsReadOnlyFactory),
 	s4wave_org.OrgStateTypeID:        s4wave_org_world.OrganizationType,
 	s4wave_secret_world.SecretTypeID: s4wave_secret_world.SecretType,
+	s4wave_timeseries.TypeID:         s4wave_timeseries_world.TimeSeriesType,
 })
 
 func spaceSettingsReadOnlyFactory(

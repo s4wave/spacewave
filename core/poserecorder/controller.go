@@ -74,7 +74,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 	c.engine.SetContext(ctx)
 	position, angle := c.conf.Tolerances()
 	conf := timeseries.Config{StatusKey: s4wave_timeseries.StatusKey(), Encoding: encoding(position, angle)}
-	store, err := c.openStore(ctx, conf)
+	store, rec, err := openStore(ctx, c.engine, c.conf.GetObjectKey(), conf)
 	if err != nil {
 		return err
 	}
@@ -83,18 +83,20 @@ func (c *Controller) Execute(ctx context.Context) error {
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return c.commit(ctx, store) })
 	if c.conf.GetInput() != nil {
-		g.Go(func() error { return c.record(ctx, newRecorder(store)) })
+		g.Go(func() error { return c.record(ctx, rec) })
 	}
 	return g.Wait()
 }
 
-// openStore resumes the writer of the object, or creates the object when it
-// does not exist yet.
-func (c *Controller) openStore(ctx context.Context, conf timeseries.Config) (*timeseries.Store, error) {
+// openStore resumes the writer of the object key, or creates it when it
+// does not exist yet, and returns the recorder that appends to it. A resumed
+// recorder has marked a gap after the committed history, since the samples
+// of the window open when the last writer stopped are lost.
+func openStore(ctx context.Context, eng world.Engine, key string, conf timeseries.Config) (*timeseries.Store, *recorder, error) {
 	// Read or create the object in one write transaction.
-	key := c.conf.GetObjectKey()
 	var store *timeseries.Store
-	err := world.ExecTransaction(ctx, c.engine, true, func(ctx context.Context, wtx world.WorldState) error {
+	var rec *recorder
+	err := world.ExecTransaction(ctx, eng, true, func(ctx context.Context, wtx world.WorldState) error {
 		// Create the object with the default retention when it is missing.
 		found, err := wtx.HasObject(ctx, key)
 		if err != nil {
@@ -103,6 +105,7 @@ func (c *Controller) openStore(ctx context.Context, conf timeseries.Config) (*ti
 		if !found {
 			conf.Retention = s4wave_timeseries.DefaultRetention
 			store = timeseries.NewStore(key, conf)
+			rec = newRecorder(store)
 			return s4wave_timeseries.Create(ctx, wtx, key, &s4wave_timeseries.TimeSeriesMeta{})
 		}
 
@@ -114,14 +117,19 @@ func (c *Controller) openStore(ctx context.Context, conf timeseries.Config) (*ti
 				return err
 			}
 			conf.Retention = meta.Retention()
-			store, err = timeseries.ResumeStore(ctx, timeseries.NewReader(kv), key, conf)
-			return err
+			reader := timeseries.NewReader(kv)
+			store, err = timeseries.ResumeStore(ctx, reader, key, conf)
+			if err != nil {
+				return err
+			}
+			rec = newRecorder(store)
+			return rec.resume(ctx, reader)
 		})
 	})
 	if err != nil {
-		return nil, errors.Wrapf(err, "open timeseries %q", key)
+		return nil, nil, errors.Wrapf(err, "open timeseries %q", key)
 	}
-	return store, nil
+	return store, rec, nil
 }
 
 // commit writes the store's window with a fresh status every CommitWindow. A

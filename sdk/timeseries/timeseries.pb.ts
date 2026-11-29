@@ -4,6 +4,11 @@
 
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
+import {
+  Label,
+  LabelSet,
+  Segment,
+} from '../../core/timeseries/timeseries.pb.js'
 
 /**
  * TimeSeriesMeta is how a timeseries object keeps its samples.
@@ -54,5 +59,96 @@ export const TimeSeriesStatus: MessageType<TimeSeriesStatus> =
       [1, 'device_peer_id', 9],
       [2, 'commit_window_ms', 13],
       [3, 'last_commit_ms', 3],
+    ],
+  )
+
+/**
+ * WatchSegmentsRequest selects the series and the time a watch starts from.
+ *
+ * @generated from message s4wave.timeseries.WatchSegmentsRequest
+ */
+export interface WatchSegmentsRequest {
+  /**
+   * Match selects the series that have each of these labels. Empty selects
+   * every series.
+   */
+  match?: Label[]
+  /**
+   * MinTime is the earliest time to send, in Unix milliseconds.
+   */
+  minTime?: bigint
+}
+
+export const WatchSegmentsRequest: MessageType<WatchSegmentsRequest> =
+  /* @__PURE__ */ createMessageType<WatchSegmentsRequest>(
+    's4wave.timeseries.WatchSegmentsRequest',
+    () => [
+      [1, 'match', 11, 1, Label.codec],
+      [2, 'min_time', 3],
+    ],
+  )
+
+/**
+ * WatchSegmentsResponse is the stored history a commit added. The first
+ * response is sent at once, even when nothing is stored.
+ *
+ * @generated from message s4wave.timeseries.WatchSegmentsResponse
+ */
+export interface WatchSegmentsResponse {
+  /**
+   * Series names each selected series the segments below use that no
+   * earlier response named.
+   */
+  series?: NamedSeries[]
+  /**
+   * Segments are the stored segments, in time order, each holding only the
+   * selected series.
+   */
+  segments?: Segment[]
+  /**
+   * Through is the latest time the stored history covers, in Unix
+   * milliseconds, or zero when nothing is stored. Samples after it are in
+   * the writer's open window, at most its commit window long.
+   */
+  through?: bigint
+  /**
+   * Status is the writer's report on its latest commit.
+   */
+  status?: TimeSeriesStatus
+}
+
+export const WatchSegmentsResponse: MessageType<WatchSegmentsResponse> =
+  /* @__PURE__ */ createMessageType<WatchSegmentsResponse>(
+    's4wave.timeseries.WatchSegmentsResponse',
+    () => [
+      [1, 'series', 11, 1, NamedSeries.codec],
+      [2, 'segments', 11, 1, Segment.codec],
+      [3, 'through', 3],
+      [4, 'status', 11, 0, TimeSeriesStatus.codec],
+    ],
+  )
+
+/**
+ * NamedSeries is a series' number in the object and its labels.
+ *
+ * @generated from message s4wave.timeseries.NamedSeries
+ */
+export interface NamedSeries {
+  /**
+   * Series is the number segments use for the series.
+   */
+  series?: bigint
+  /**
+   * Labels are the series' labels.
+   */
+  labels?: LabelSet
+}
+
+export const NamedSeries: MessageType<NamedSeries> =
+  /* @__PURE__ */ createMessageType<NamedSeries>(
+    's4wave.timeseries.NamedSeries',
+    () => [
+      [1, 'series', 4],
+      [2, 'labels', 11, 0, LabelSet.codec],
     ],
   )

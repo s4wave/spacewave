@@ -26,7 +26,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 
 import type { FramePose } from './frame-tree.js'
-import type { LiveState } from './live-poses.js'
+import type { FrameView } from './live-poses.js'
 
 import { useGraph, type GraphLayer, type GraphProps } from './graph-view.js'
 import type { LayerEvent, Placement, SplatRef } from './scene-viewer-state.js'
@@ -105,16 +105,20 @@ export interface FrameMarker extends PickedObject {
   // matrix is the frame's pose in the root frame.
   matrix: Matrix4
   shape: MarkerShape
-  // live is what a frame under a live frame shows; the marker dims unless
-  // it is live. Undefined for a frame no pose track moves.
-  live?: LiveState
+  // live is what a frame under a live frame shows: the marker dims while
+  // live poses are not live, draws as stored history, and hides in a gap.
+  // Undefined for a frame no pose track moves.
+  live?: FrameView
 }
 
-// LiveMatrices are the root-frame matrices of the frames live poses move.
+// LiveMatrices are the root-frame matrices of the frames pose tracks move.
 export interface LiveMatrices {
-  // subscribe calls onChange after a pose moves; it returns the unsubscribe.
+  // subscribe calls onChange after a pose or the shown time moves; it
+  // returns the unsubscribe.
   subscribe(onChange: () => void): () => void
-  // matrices composes the moved frames' matrices from the newest poses.
+  // matrices composes the moved frames' matrices at the shown time: the
+  // newest poses when live, the stored history when scrubbed, null for a
+  // frame with no pose then.
   matrices(): ReadonlyMap<string, FramePose>
 }
 
@@ -362,8 +366,12 @@ class MarkerLayer {
       drawn.objectType = marker.objectType
       drawn.frameKey = marker.frameKey
       drawn.shape = marker.shape
-      const dimmed = marker.live !== undefined && marker.live !== 'live'
+      const dimmed =
+        marker.live !== undefined &&
+        marker.live !== 'live' &&
+        marker.live !== 'history'
       drawn.mesh.material = (dimmed ? this.dimmed : this.materials)[kind]
+      drawn.mesh.visible = marker.live !== 'gap'
       this.place(drawn, marker.matrix)
     }
 
@@ -375,10 +383,13 @@ class MarkerLayer {
     }
   }
 
-  // move places the markers of the frames matrices holds, between syncs.
+  // move places the markers of the frames matrices holds, between syncs,
+  // and hides those it holds no pose for.
   move(matrices: ReadonlyMap<string, FramePose>) {
     for (const drawn of this.drawn.values()) {
       const matrix = matrices.get(drawn.frameKey)
+      if (matrix === undefined) continue
+      drawn.mesh.visible = matrix !== null
       if (matrix) this.place(drawn, matrix)
     }
   }
@@ -402,7 +413,9 @@ class MarkerLayer {
   // pick returns the object of the nearest marker ray hits and how far
   // along the ray, or null.
   pick(ray: Raycaster): (PickedObject & { distance: number }) | null {
-    const meshes = [...this.drawn.values()].map((drawn) => drawn.mesh)
+    const meshes = [...this.drawn.values()]
+      .map((drawn) => drawn.mesh)
+      .filter((mesh) => mesh.visible)
     const hit = ray.intersectObjects(meshes, false)[0]
     const drawn = hit ? this.drawn.get(hit.object.name) : undefined
     return drawn && hit

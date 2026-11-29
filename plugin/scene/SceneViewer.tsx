@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useReducer, useState } from 'react'
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { LuBox } from 'react-icons/lu'
 import { Object3D } from 'three'
 
@@ -34,7 +42,9 @@ import {
   type PlacedFrame,
   type PlacedObject,
 } from './frame-tree.js'
-import type { LivePoses, LiveState } from './live-poses.js'
+import type { FrameView, LivePoses } from './live-poses.js'
+import type { SceneHistory } from './pose-history.js'
+import { SceneClock } from './scene-clock.js'
 import { PlacePicker, tagLabel } from './PlacePicker.js'
 import {
   initialLayer,
@@ -63,9 +73,11 @@ import {
   type SplatProps,
 } from './SceneCanvas.js'
 import { SplatPicker } from './SplatPicker.js'
+import { TimeBar } from './TimeBar.js'
 import type { GraphProps } from './graph-view.js'
 import { useGraphLayer, type GraphLayerView } from './use-graph-layer.js'
 import { useLivePoses } from './use-live-poses.js'
+import { usePoseHistory } from './use-pose-history.js'
 import { useSceneFrames } from './use-scene-frames.js'
 
 // SPLAT_LAYER_ID is the id of the Scene's one splat layer.
@@ -149,6 +161,26 @@ function liveTransform(poses: LivePoses): LiveTransform {
     frame.livePose ? poses.transform(frame.livePose, key) : undefined
 }
 
+// Scrubbed is the stored history a scrubbed clock shows.
+interface Scrubbed {
+  clock: SceneClock
+  history: SceneHistory
+}
+
+// historyTransform reads each live frame's stored pose at the clock's time
+// from the recorder that stores its track, or null in a gap.
+function historyTransform(
+  poses: LivePoses,
+  { clock, history }: Scrubbed,
+): LiveTransform {
+  return (key, frame) => {
+    if (!frame.livePose) return undefined
+    const t = clock.time()
+    if (t === undefined) return poses.transform(frame.livePose, key)
+    return history.at(poses.recorder(frame.livePose), key, t) ?? null
+  }
+}
+
 // liveSource is the nearest frame from key up to the root that a pose track
 // moves, or undefined.
 function liveSource(
@@ -166,11 +198,13 @@ function liveSource(
 
 // placedView composes the frame tree into markers, each live frame at its
 // newest pose. The root itself holds the splat, so it has no marker. A
-// marker under a live frame shows that frame's LiveState.
+// marker under a live frame shows that frame's LiveState, or while scrubbed
+// its stored history at the shown time or a gap, moving as the clock does.
 function placedView(
   set: KeyedSet<PlacedFrame> | null | undefined,
   root: string,
   poses: LivePoses,
+  scrubbed: Scrubbed | null,
 ): PlacedView {
   const view: PlacedView = {
     markers: [],
@@ -207,11 +241,33 @@ function placedView(
       })
     }
   }
-  if (moved.size !== 0) {
+  if (moved.size === 0) return view
+  if (!scrubbed) {
     view.live = {
       subscribe: poses.subscribePoses,
       matrices: () => composeFrames(set, root, live, moved),
     }
+    return view
+  }
+
+  // A scrubbed marker shows what history stores at the shown time.
+  const past = historyTransform(poses, scrubbed)
+  const shown = composeFrames(set, root, past, moved)
+  for (const marker of view.markers) {
+    if (!marker.live) continue
+    marker.live = shown.get(marker.frameKey) ? 'history' : 'gap'
+    marker.liveMessage = undefined
+  }
+  view.live = {
+    subscribe: (onChange) => {
+      const ticks = scrubbed.clock.subscribeTicks(onChange)
+      const stored = scrubbed.history.subscribe(onChange)
+      return () => {
+        ticks()
+        stored()
+      }
+    },
+    matrices: () => composeFrames(set, root, past, moved),
   }
   return view
 }
@@ -368,9 +424,25 @@ export default function SceneViewer({
   const graph = useGraphLayer(worldState, sceneKey, scene.value)
   const openObject = useOpenObject()
   const live = useLivePoses(worldState, frames.value)
+
+  // The stored history of the recorded tracks, read once the person reaches
+  // for the time bar, and the clock that shows it.
+  const recorders = useMemo(() => live.poses.recorders(), [live])
+  const [wanted, setWanted] = useState(false)
+  const want = useCallback(() => setWanted(true), [])
+  const past = usePoseHistory(worldState, recorders, wanted)
+  const [clock] = useState(() => new SceneClock(() => past.history.through()))
+  useEffect(() => () => clock.dispose(), [clock])
+  const time = useSyncExternalStore(clock.subscribeState, clock.getState)
   const placed = useMemo(
-    () => placedView(frames.value, root, live.poses),
-    [frames.value, root, live],
+    () =>
+      placedView(
+        frames.value,
+        root,
+        live.poses,
+        time.kind === 'live' ? null : { clock, history: past.history },
+      ),
+    [frames.value, root, live, past, clock, time],
   )
 
   // The camera is per tab, so a reload keeps the view.
@@ -430,6 +502,16 @@ export default function SceneViewer({
         sceneKey={sceneKey}
         placed={placed}
         notes={placedNotes(placed.unplaced, frames.error?.message)}
+        timeBar={
+          recorders.length !== 0 ? (
+            <TimeBar
+              clock={clock}
+              state={time}
+              history={past.history}
+              onWant={want}
+            />
+          ) : null
+        }
         onPress={(button) => presses[button]()}
         onPick={pick}
         onGraph={graph.add}
@@ -544,15 +626,16 @@ function placedNotes(unplaced: number, frameError?: string): string[] {
   return notes
 }
 
-// SceneOverlay is the line under the canvas: what the person waits for, and
-// the presses the current state allows. A picker stays open only while its
-// press is allowed.
+// SceneOverlay is the line under the canvas: the time bar when a recorder
+// stores a track, what the person waits for, and the presses the current
+// state allows. A picker stays open only while its press is allowed.
 function SceneOverlay({
   view,
   worldState,
   sceneKey,
   placed,
   notes,
+  timeBar,
   onPress,
   onPick,
   onGraph,
@@ -564,6 +647,7 @@ function SceneOverlay({
   sceneKey: string
   placed: PlacedView
   notes: readonly string[]
+  timeBar: ReactNode
   onPress: (button: ScenePress) => void
   onPick: (splat: SplatRef) => void
   onGraph: (typeIds: readonly string[]) => void
@@ -572,19 +656,16 @@ function SceneOverlay({
 }) {
   const [menu, setMenu] = useState<SceneMenu | null>(null)
   const open = menu && view.buttons.includes(menu) ? menu : null
-  if (!view.hint && view.buttons.length === 0 && notes.length === 0) {
-    return null
-  }
+  const line = view.hint || view.buttons.length !== 0 || notes.length !== 0
+  if (!line && !timeBar) return null
   const press = (button: SceneButton) => {
     if (!isMenu(button)) onPress(button)
     else setMenu((was) => (was === button ? null : button))
   }
   return (
-    <>
-      <div
-        role="status"
-        className="absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-2 p-3 text-sm"
-      >
+    <div className="absolute inset-x-0 bottom-0 flex flex-col gap-1 p-3">
+      {timeBar}
+      <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
         {view.hint ? (
           <span className="text-foreground-alt">{view.hint}</span>
         ) : null}
@@ -606,44 +687,82 @@ function SceneOverlay({
         ))}
       </div>
       {open ? (
-        <div className="bg-background absolute inset-x-3 bottom-12 max-h-72 overflow-auto rounded border p-2">
-          {open === 'open' ? (
-            <PlacedList
-              markers={placed.markers}
-              onOpen={(object) => {
-                setMenu(null)
-                onOpen(object)
-              }}
-            />
-          ) : open === 'addgraph' ? (
-            <GraphPicker
-              onPick={(typeIds) => {
-                setMenu(null)
-                onGraph(typeIds)
-              }}
-            />
-          ) : open === 'add' ? (
-            <SplatPicker
-              worldState={worldState}
-              onPick={(splat) => {
-                setMenu(null)
-                onPick(splat)
-              }}
-            />
-          ) : (
-            <PlacePicker
-              worldState={worldState}
-              sceneKey={sceneKey}
-              placed={placed.objects}
-              onPick={(objectKey) => {
-                setMenu(null)
-                onPlace(objectKey)
-              }}
-            />
-          )}
-        </div>
+        <OverlayMenu
+          menu={open}
+          worldState={worldState}
+          sceneKey={sceneKey}
+          placed={placed}
+          onClose={() => setMenu(null)}
+          onPick={onPick}
+          onGraph={onGraph}
+          onPlace={onPlace}
+          onOpen={onOpen}
+        />
       ) : null}
-    </>
+    </div>
+  )
+}
+
+// OverlayMenu is the open menu over the overlay line: the placed things'
+// list or a picker, each closing when it is used.
+function OverlayMenu({
+  menu,
+  worldState,
+  sceneKey,
+  placed,
+  onClose,
+  onPick,
+  onGraph,
+  onPlace,
+  onOpen,
+}: {
+  menu: SceneMenu
+  worldState: Resource<IWorldState>
+  sceneKey: string
+  placed: PlacedView
+  onClose: () => void
+  onPick: (splat: SplatRef) => void
+  onGraph: (typeIds: readonly string[]) => void
+  onPlace: (objectKey: string) => void
+  onOpen: (object: PickedObject) => void
+}) {
+  return (
+    <div className="bg-background absolute inset-x-3 bottom-full max-h-72 overflow-auto rounded border p-2">
+      {menu === 'open' ? (
+        <PlacedList
+          markers={placed.markers}
+          onOpen={(object) => {
+            onClose()
+            onOpen(object)
+          }}
+        />
+      ) : menu === 'addgraph' ? (
+        <GraphPicker
+          onPick={(typeIds) => {
+            onClose()
+            onGraph(typeIds)
+          }}
+        />
+      ) : menu === 'add' ? (
+        <SplatPicker
+          worldState={worldState}
+          onPick={(splat) => {
+            onClose()
+            onPick(splat)
+          }}
+        />
+      ) : (
+        <PlacePicker
+          worldState={worldState}
+          sceneKey={sceneKey}
+          placed={placed.objects}
+          onPick={(objectKey) => {
+            onClose()
+            onPlace(objectKey)
+          }}
+        />
+      )}
+    </div>
   )
 }
 
@@ -654,13 +773,15 @@ const typeLabels: Record<string, string> = {
   [SpatialTagTypeID]: 'Tag',
 }
 
-// liveLabels name each LiveState in the placed things' list.
-const liveLabels: Record<LiveState, string> = {
+// liveLabels name each FrameView in the placed things' list.
+const liveLabels: Record<FrameView, string> = {
   connecting: 'Connecting',
   live: 'Live',
   stale: 'Not seen',
   ended: 'Stopped',
   offline: 'Offline',
+  history: 'Recorded',
+  gap: 'Not recorded',
 }
 
 // PlacedList lists the things placed in the room, each opening its viewer as

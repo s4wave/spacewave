@@ -1,5 +1,8 @@
 import { DeviceAvailabilityState } from '@s4wave/sdk/device/device.pb.js'
-import type { NodeTrackEvent } from '@s4wave/sdk/flowgraph/flowgraph.pb.js'
+import type {
+  Flowgraph,
+  NodeTrackEvent,
+} from '@s4wave/sdk/flowgraph/flowgraph.pb.js'
 import { Poses } from '@s4wave/sdk/scene/posetrack/posetrack.pb.js'
 import type { LivePose, Transform } from '@s4wave/sdk/scene/scene.pb.js'
 
@@ -24,6 +27,11 @@ export type TrackState =
 // connecting or ended from its track, then live for a pose under a second
 // old, or stale holding the last pose, or the stored placement before one.
 export type LiveState = 'connecting' | 'live' | 'stale' | 'ended' | 'offline'
+
+// FrameView is what a tracked frame shows, SceneEntity.tla's views: its
+// LiveState while the clock is live, and while scrubbed either its stored
+// history at the shown time or a gap where nothing was stored.
+export type FrameView = LiveState | 'history' | 'gap'
 
 // TrackEvent is a watched event, or the viewer starting or failing a watch.
 export type TrackEvent =
@@ -84,10 +92,34 @@ interface LiveFrame {
   freshUntil: number
 }
 
-// Track is one followed pose track and its frames' newest poses.
+// Track is one followed pose track, its frames' newest poses, and the
+// object key of the TimeSeries that records it, if a recorder does.
 interface Track {
   state: TrackState
   frames: Map<string, LiveFrame>
+  recorder?: string
+}
+
+// RECORDER_NODE_TYPE is the Flowgraph node type that stores a pose track.
+export const RECORDER_NODE_TYPE = 'pose-recorder'
+
+// findRecorder is the TimeSeries object key of a pose recorder node that
+// the graph connects to the track's port, or undefined when none does or
+// the recorder has no object yet.
+export function findRecorder(
+  graph: Flowgraph | undefined,
+  live: LivePose,
+): string | undefined {
+  for (const conn of Object.values(graph?.connections ?? {})) {
+    if (conn.outputNode !== live.nodeId || conn.outputPort !== live.port) {
+      continue
+    }
+    const node = graph?.nodes?.[conn.inputNode ?? '']
+    if (node?.typeId === RECORDER_NODE_TYPE && node.objectKey) {
+      return node.objectKey
+    }
+  }
+  return undefined
 }
 
 // LivePoses holds the live poses of a Scene's tracked frames outside React:
@@ -123,11 +155,7 @@ export class LivePoses {
 
   // dispatch applies one event to the track named by key.
   dispatch(key: string, ev: TrackEvent) {
-    let track = this.tracks.get(key)
-    if (!track) {
-      track = { state: initialTrack, frames: new Map() }
-      this.tracks.set(key, track)
-    }
+    const track = this.track(key)
     const next = reduceTrack(track.state, ev)
     let changed = next !== track.state
     track.state = next
@@ -142,6 +170,28 @@ export class LivePoses {
       for (const listener of this.poseListeners) listener()
     }
     if (changed) this.statesChanged()
+  }
+
+  // setRecorder records the TimeSeries that stores the track named by key.
+  setRecorder(key: string, objectKey: string | undefined) {
+    const track = this.track(key)
+    if (track.recorder === objectKey) return
+    track.recorder = objectKey
+    this.statesChanged()
+  }
+
+  // recorder is the TimeSeries object key that stores a live pose track.
+  recorder(live: LivePose): string | undefined {
+    return this.tracks.get(trackKey(live))?.recorder
+  }
+
+  // recorders are the distinct TimeSeries object keys of the tracks, sorted.
+  recorders(): string[] {
+    const keys = new Set<string>()
+    for (const track of this.tracks.values()) {
+      if (track.recorder) keys.add(track.recorder)
+    }
+    return [...keys].sort()
   }
 
   // drop forgets a track no frame names any more.
@@ -174,6 +224,16 @@ export class LivePoses {
   // dispose stops the stale timer.
   dispose() {
     clearTimeout(this.timer)
+  }
+
+  // track is the track named by key, created before its first event.
+  private track(key: string): Track {
+    let track = this.tracks.get(key)
+    if (!track) {
+      track = { state: initialTrack, frames: new Map() }
+      this.tracks.set(key, track)
+    }
+    return track
   }
 
   // apply moves the frames a unit names; a keyframe also forgets frames the

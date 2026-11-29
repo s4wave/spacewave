@@ -1,0 +1,170 @@
+package s4wave_timeseries
+
+import (
+	"context"
+	"math"
+
+	"github.com/aperturerobotics/starpc/srpc"
+	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	"github.com/s4wave/spacewave/core/timeseries"
+	"github.com/s4wave/spacewave/db/kvtx"
+	"github.com/s4wave/spacewave/db/world"
+)
+
+// Resource serves one timeseries object through a granted World state. It
+// holds no state between calls.
+type Resource struct {
+	// ws is the granted World state.
+	ws world.WorldState
+	// engine opens a fresh read for each watch step, or is nil to read ws.
+	engine world.Engine
+	// key is the object's key.
+	key string
+	// mux serves the Resource's services.
+	mux srpc.Mux
+}
+
+// NewResource constructs a Resource for the object at key.
+func NewResource(ws world.WorldState, engine world.Engine, key string) *Resource {
+	r := &Resource{ws: ws, engine: engine, key: key}
+	r.mux = resource_server.NewResourceMux(func(mux srpc.Mux) error {
+		return SRPCRegisterTimeSeriesResourceService(mux, r)
+	})
+	return r
+}
+
+// GetMux returns the Resource's invoker.
+func (r *Resource) GetMux() srpc.Mux {
+	return r.mux
+}
+
+// WatchSegments sends the selected series' stored segments from the
+// request's min time, then the segments each later commit stores. Each step
+// reads one World state, and the next waits for a change to the object.
+func (r *Resource) WatchSegments(req *WatchSegmentsRequest, strm SRPCTimeSeriesResourceService_WatchSegmentsStream) error {
+	ctx := strm.Context()
+	w := &segmentWatch{match: req.GetMatch(), after: req.GetMinTime() - 1, selected: make(map[uint64]bool)}
+	for first := true; ; first = false {
+		// Read what was stored since the last step, recording the read.
+		ws, release, err := r.readState(ctx)
+		if err != nil {
+			return err
+		}
+		seqno, err := ws.GetSeqno(ctx)
+		if err != nil {
+			release()
+			return err
+		}
+		reads := world.NewReadSet()
+		resp := &WatchSegmentsResponse{}
+		err = Access(ctx, reads.Track(ws), r.key, func(kv kvtx.Tx) error {
+			return w.read(ctx, kv, resp)
+		})
+		release()
+		if err != nil {
+			return err
+		}
+
+		// Send the first step and each that stored something.
+		if first || len(resp.GetSegments()) != 0 || len(resp.GetSeries()) != 0 {
+			if err := strm.Send(resp); err != nil {
+				return err
+			}
+		}
+		if _, err := reads.WaitChange(ctx, r.ws, seqno); err != nil {
+			return err
+		}
+	}
+}
+
+// readState opens a fresh read of the World, or returns the granted state
+// when it is a snapshot or there is no engine.
+func (r *Resource) readState(ctx context.Context) (world.WorldState, func(), error) {
+	if r.ws.GetReadOnly() || r.engine == nil {
+		return r.ws, func() {}, nil
+	}
+	read, err := r.engine.NewTransaction(ctx, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	return read, read.Discard, nil
+}
+
+// segmentWatch is one WatchSegments call's position: the series it selects
+// and the latest time it has sent.
+type segmentWatch struct {
+	// match are the labels a selected series has.
+	match []*timeseries.Label
+	// after is the latest time sent; segments ending after it are new.
+	after int64
+	// named is the number of series the table had at the last step.
+	named uint64
+	// selected holds the numbers of the selected series.
+	selected map[uint64]bool
+}
+
+// read fills resp with the series named and the segments stored since the
+// last step, and moves the watch past them.
+func (w *segmentWatch) read(ctx context.Context, kv kvtx.Tx, resp *WatchSegmentsResponse) error {
+	// Read the status and where the stored history ends.
+	reader := timeseries.NewReader(kv)
+	status, err := ReadStatus(ctx, kv)
+	if err != nil {
+		return err
+	}
+	resp.Status = status
+	through, ok, err := reader.LastSegmentMaxTime(ctx)
+	if err != nil || !ok {
+		return err
+	}
+	resp.Through = through
+
+	// Select the series added to the table since the last step.
+	table, err := reader.Table(ctx)
+	if err != nil {
+		return err
+	}
+	for num := w.named; num < table.Len(); num++ {
+		lset := table.Labels(num)
+		if w.selects(lset.Get) {
+			w.selected[num] = true
+			resp.Series = append(resp.Series, &NamedSeries{Series: num, Labels: timeseries.NewLabelSet(lset)})
+		}
+	}
+	w.named = table.Len()
+
+	// Send each segment ending after the last step, holding only the
+	// selected series.
+	err = reader.ForEachSegment(ctx, w.after+1, math.MaxInt64, func(seg *timeseries.Segment) error {
+		kept := seg.GetSeries()[:0]
+		for _, s := range seg.GetSeries() {
+			if w.selected[s.GetSeries()] {
+				kept = append(kept, s)
+			}
+		}
+		if len(kept) != 0 {
+			seg.Series = kept
+			resp.Segments = append(resp.Segments, seg)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	w.after = max(w.after, through)
+	return nil
+}
+
+// selects reports whether a series with the labels get reads has every
+// label the watch matches.
+func (w *segmentWatch) selects(get func(string) string) bool {
+	for _, l := range w.match {
+		if get(l.GetName()) != l.GetValue() {
+			return false
+		}
+	}
+	return true
+}
+
+// _ is a type assertion.
+var _ SRPCTimeSeriesResourceServiceServer = (*Resource)(nil)
