@@ -1388,6 +1388,11 @@ func (h *cloudSOHost) syncConfigChainResponse(
 		VerifiedConfigChainSeqno: entries[len(entries)-1].GetConfigSeqno(),
 		KeyEpochs:                cloneVTSlice(resp.GetKeyEpochs()),
 		PeerState:                h.peerState.Clone(),
+		// The record replaces the stored one whole, so carry the pending
+		// publication and the cloud-delta base this sync leaves alone.
+		PendingPublication: h.pending.CloneVT(),
+		CloudState:         h.cloudState.Clone(),
+		CloudSequence:      h.lastSeqno,
 	}
 	if latestConfig != nil {
 		cache.CurrentConfig = latestConfig.CloneVT()

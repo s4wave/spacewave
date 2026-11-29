@@ -1,6 +1,7 @@
 package provider_spacewave
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -1298,5 +1299,77 @@ func TestCloudConfigChangeRefusedWhileHeld(t *testing.T) {
 	relLock()
 	if err := syncer.FlushNow(ctx); !errors.As(err, &heldErr) {
 		t.Fatalf("flush after refusal = %v; want held, not blocked", err)
+	}
+}
+
+// newTestGenesisChain builds a genesis state with the genesis entry that
+// starts its config chain.
+func newTestGenesisChain(t *testing.T) (*sobject.SOState, *sobject.SOConfigChange, crypto.PrivKey) {
+	t.Helper()
+	owner, err := peer.NewPeer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := owner.GetPrivKey(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, genesis, err := sobject.BuildGenesisSOState(logrus.NewEntry(logrus.New()), testStepFactorySet(), testSharedObjectID, key, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state, genesis, key
+}
+
+// signInviteChange signs an invite change of the config state holds.
+func signInviteChange(t *testing.T, state *sobject.SOState, key crypto.PrivKey) *sobject.SOConfigChange {
+	t.Helper()
+	cfg := state.GetConfig()
+	entry, err := sobject.BuildSOConfigChange(testSharedObjectID, cfg, cfg, sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_INVITE, key, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return entry
+}
+
+// TestConfigChainSyncKeepsPendingPublication checks that verifying a newer
+// config chain keeps the stored pending publication and cloud-delta base: the
+// sync rewrites the whole cache record.
+func TestConfigChainSyncKeepsPendingPublication(t *testing.T) {
+	// Retain one operation for publication.
+	initial, genesis, key := newTestGenesisChain(t)
+	peerID := mustPeerID(t, key)
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	client := newTestPublicationClient(server, key, peerID)
+	syncer := newDirtySyncExecuteTestController(t, client, nil)
+	account := &ProviderAccount{objStore: newSyncTestKvStore()}
+	host := newLaneTestHost(t, client, syncer, account, initial, peerID)
+	host.lastSeqno = 7
+	if err := writeLocalOperation(t, host, key); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify a chain one invite change past the held head.
+	change := signInviteChange(t, initial, key)
+	head, err := sobject.HashSOConfigChange(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := &sobject.SOConfigChainResponse{ConfigChanges: []*sobject.SOConfigChange{genesis, change}, KeyEpochs: initial.GetKeyEpochs()}
+	if err := host.syncConfigChainResponse(t.Context(), resp, head); err != nil {
+		t.Fatal(err)
+	}
+
+	// The stored record still holds the operation and the cloud base.
+	cache, err := account.loadVerifiedSOStateCache(t.Context(), testSharedObjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cache.GetPendingPublication().GetLanes().GetBatches()) != 1 || cache.GetCloudState() == nil || cache.GetCloudSequence() != 7 {
+		t.Fatalf("stored cache = %v; want the pending operation and the cloud base kept", cache)
+	}
+	if !bytes.Equal(cache.GetVerifiedConfigChainHash(), head) {
+		t.Fatalf("stored head = %x; want %x", cache.GetVerifiedConfigChainHash(), head)
 	}
 }
