@@ -5,6 +5,8 @@ import "github.com/s4wave/spacewave/db/block/block.proto";
 import "github.com/s4wave/spacewave/forge/target/target.proto";
 import "github.com/aperturerobotics/common/typeid/typeid.proto";
 import "github.com/aperturerobotics/starpc/rpcstream/rpcstream.proto";
+import "github.com/s4wave/spacewave/core/track/track.proto";
+import "github.com/s4wave/spacewave/sdk/device/device.proto";
 
 option go_package = "github.com/s4wave/spacewave/sdk/flowgraph;s4wave_flowgraph";
 
@@ -235,6 +237,9 @@ service FlowgraphResourceService {
   // RpcStreamInit.component_id is "<node>/<port>". The host resolves the node's
   // Device placement and carries its SRPC calls after acknowledging the route. The destination Session admits the source peer by its own rule.
   rpc OpenNodePort(stream .rpcstream.RpcStreamPacket) returns (stream .rpcstream.RpcStreamPacket);
+  // WatchNodeTrack follows the track a node serves on a track output port,
+  // through this graph's granting Session, with its Device's reachability.
+  rpc WatchNodeTrack(WatchNodeTrackRequest) returns (stream NodeTrackEvent);
   // GetFlowgraph reads the current body and placement edges.
   rpc GetFlowgraph(GetFlowgraphRequest) returns (GetFlowgraphResponse);
   // UpdateFlowgraph applies one authored change atomically.
@@ -277,6 +282,50 @@ message UpdateFlowgraphRequest {
 message UpdateFlowgraphResponse {
   // Snapshot is the graph at this change's revision.
   FlowgraphSnapshot snapshot = 1;
+}
+
+// WatchNodeTrackRequest follows the track one node serves on a track output
+// port.
+message WatchNodeTrackRequest {
+  // NodeId is the graph-local ID of the node serving the track.
+  string node_id = 1;
+  // Port is the node's track output port, such as a pose track's poses.
+  string port = 2;
+}
+
+// NodeTrackEvent is the next event of a node's track as the granting Session
+// sees it.
+message NodeTrackEvent {
+  // State is the Device's reachability or the track's next event.
+  oneof state {
+    // Device reports the reachability of the node's Device, first and on each
+    // change. The track runs only while the Device is online.
+    .s4wave.device.DeviceAvailability device = 1;
+    // Opened reports that the Device admitted a new subscription. Units
+    // before it belong to an earlier subscription.
+    .s4wave.track.Opened opened = 2;
+    // Unit carries the subscription's next unit in group order.
+    NodeTrackUnit unit = 3;
+    // Ended reports that the subscription ended while the Device was online.
+    // The watch subscribes again on the Device's next change.
+    NodeTrackEnded ended = 4;
+  }
+}
+
+// NodeTrackUnit is one unit of a node's track, coded in the port's codec.
+message NodeTrackUnit {
+  // Format is the group's format on the group's opening keyframe. Other units
+  // leave it empty.
+  bytes format = 1;
+  // Frame is the unit.
+  .s4wave.track.Frame frame = 2;
+}
+
+// NodeTrackEnded reports why a node's track subscription ended.
+message NodeTrackEnded {
+  // Error is the reason the subscription failed, or empty when the Device
+  // ended the track.
+  string error = 1;
 }
 
 // WatchFlowgraphRequest watches the mounted graph.

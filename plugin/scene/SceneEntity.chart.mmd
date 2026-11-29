@@ -1,0 +1,53 @@
+---
+title: "A tracked object in a Scene: what the viewer shows"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: live
+    lg1: waiting
+    lg2: past
+  }
+  class lg0 teal
+  class lg1 orange
+  class lg2 purple
+  s0: Connecting: the stored spot
+  s1: Not seen: the dot holds still
+  s2: Looking back: the stored path
+  s3: Offline: last spot and its age
+  s4: Stopped: the last spot
+  s5: Live: the dot follows it
+  s6: Looking back: a gap, no dot
+  [*] --> s0
+  s0 --> s1: its computer answers
+  s0 --> s2: you drag back
+  s0 --> s3: its computer comes or goes
+  s1 --> s4: its feed stops
+  s1 --> s5: a position arrives
+  s1 --> s2: you drag back
+  s2 --> s0: you press Live
+  s2 --> s6: you scrub
+  s3 --> s2: you drag back
+  s1 --> s3: its computer comes or goes
+  s4 --> s0: its computer changes
+  s4 --> s2: you drag back
+  s5 --> s1: a second, no position
+  s5 --> s4: its feed stops
+  s5 --> s2: you drag back
+  s2 --> s1: you press Live
+  s6 --> s2: you scrub
+  s6 --> s0: you press Live
+  s4 --> s3: its computer comes or goes
+  s5 --> s3: its computer comes or goes
+  s3 --> s0: its computer comes or goes
+  s2 --> s3: you press Live
+  s2 --> s4: you press Live
+  s6 --> s1: you press Live
+  s6 --> s3: you press Live
+  s6 --> s4: you press Live
+  class s0 orange
+  class s1 orange
+  class s2 purple
+  class s3 orange
+  class s4 orange
+  class s5 teal
+  class s6 purple

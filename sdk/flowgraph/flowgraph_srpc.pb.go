@@ -19,6 +19,9 @@ type SRPCFlowgraphResourceServiceClient interface {
 	// RpcStreamInit.component_id is "<node>/<port>". The host resolves the node's
 	// Device placement and carries its SRPC calls after acknowledging the route. The destination Session admits the source peer by its own rule.
 	OpenNodePort(ctx context.Context) (SRPCFlowgraphResourceService_OpenNodePortClient, error)
+	// WatchNodeTrack follows the track a node serves on a track output port,
+	// through this graph's granting Session, with its Device's reachability.
+	WatchNodeTrack(ctx context.Context, in *WatchNodeTrackRequest) (SRPCFlowgraphResourceService_WatchNodeTrackClient, error)
 	// GetFlowgraph reads the current body and placement edges.
 	GetFlowgraph(ctx context.Context, in *GetFlowgraphRequest) (*GetFlowgraphResponse, error)
 	// UpdateFlowgraph applies one authored change atomically.
@@ -83,6 +86,39 @@ func (x *srpcFlowgraphResourceService_OpenNodePortClient) Recv() (*rpcstream.Rpc
 }
 
 func (x *srpcFlowgraphResourceService_OpenNodePortClient) RecvTo(m *rpcstream.RpcStreamPacket) error {
+	return x.MsgRecv(m)
+}
+
+func (c *srpcFlowgraphResourceServiceClient) WatchNodeTrack(ctx context.Context, in *WatchNodeTrackRequest) (SRPCFlowgraphResourceService_WatchNodeTrackClient, error) {
+	stream, err := c.cc.NewStream(ctx, c.serviceID, "WatchNodeTrack", in)
+	if err != nil {
+		return nil, err
+	}
+	strm := &srpcFlowgraphResourceService_WatchNodeTrackClient{stream}
+	// A failed half-close means the call ended; MsgRecv reports its outcome.
+	_ = strm.CloseSend()
+	return strm, nil
+}
+
+type SRPCFlowgraphResourceService_WatchNodeTrackClient interface {
+	srpc.Stream
+	Recv() (*NodeTrackEvent, error)
+	RecvTo(*NodeTrackEvent) error
+}
+
+type srpcFlowgraphResourceService_WatchNodeTrackClient struct {
+	srpc.Stream
+}
+
+func (x *srpcFlowgraphResourceService_WatchNodeTrackClient) Recv() (*NodeTrackEvent, error) {
+	m := new(NodeTrackEvent)
+	if err := x.MsgRecv(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (x *srpcFlowgraphResourceService_WatchNodeTrackClient) RecvTo(m *NodeTrackEvent) error {
 	return x.MsgRecv(m)
 }
 
@@ -151,6 +187,9 @@ type SRPCFlowgraphResourceServiceServer interface {
 	// RpcStreamInit.component_id is "<node>/<port>". The host resolves the node's
 	// Device placement and carries its SRPC calls after acknowledging the route. The destination Session admits the source peer by its own rule.
 	OpenNodePort(SRPCFlowgraphResourceService_OpenNodePortStream) error
+	// WatchNodeTrack follows the track a node serves on a track output port,
+	// through this graph's granting Session, with its Device's reachability.
+	WatchNodeTrack(*WatchNodeTrackRequest, SRPCFlowgraphResourceService_WatchNodeTrackStream) error
 	// GetFlowgraph reads the current body and placement edges.
 	GetFlowgraph(context.Context, *GetFlowgraphRequest) (*GetFlowgraphResponse, error)
 	// UpdateFlowgraph applies one authored change atomically.
@@ -188,6 +227,7 @@ func (d *SRPCFlowgraphResourceServiceHandler) GetServiceID() string { return d.s
 func (SRPCFlowgraphResourceServiceHandler) GetMethodIDs() []string {
 	return []string{
 		"OpenNodePort",
+		"WatchNodeTrack",
 		"GetFlowgraph",
 		"UpdateFlowgraph",
 		"WatchFlowgraph",
@@ -206,6 +246,8 @@ func (d *SRPCFlowgraphResourceServiceHandler) InvokeMethod(
 	switch methodID {
 	case "OpenNodePort":
 		return true, d.InvokeMethod_OpenNodePort(d.impl, strm)
+	case "WatchNodeTrack":
+		return true, d.InvokeMethod_WatchNodeTrack(d.impl, strm)
 	case "GetFlowgraph":
 		return true, d.InvokeMethod_GetFlowgraph(d.impl, strm)
 	case "UpdateFlowgraph":
@@ -222,6 +264,15 @@ func (d *SRPCFlowgraphResourceServiceHandler) InvokeMethod(
 func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_OpenNodePort(impl SRPCFlowgraphResourceServiceServer, strm srpc.Stream) error {
 	clientStrm := &srpcFlowgraphResourceService_OpenNodePortStream{strm}
 	return impl.OpenNodePort(clientStrm)
+}
+
+func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_WatchNodeTrack(impl SRPCFlowgraphResourceServiceServer, strm srpc.Stream) error {
+	req := new(WatchNodeTrackRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	serverStrm := &srpcFlowgraphResourceService_WatchNodeTrackStream{strm}
+	return impl.WatchNodeTrack(req, serverStrm)
 }
 
 func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_GetFlowgraph(impl SRPCFlowgraphResourceServiceServer, strm srpc.Stream) error {
@@ -304,6 +355,29 @@ func (x *srpcFlowgraphResourceService_OpenNodePortStream) Recv() (*rpcstream.Rpc
 
 func (x *srpcFlowgraphResourceService_OpenNodePortStream) RecvTo(m *rpcstream.RpcStreamPacket) error {
 	return x.MsgRecv(m)
+}
+
+type SRPCFlowgraphResourceService_WatchNodeTrackStream interface {
+	srpc.Stream
+	Send(*NodeTrackEvent) error
+	SendAndClose(*NodeTrackEvent) error
+}
+
+type srpcFlowgraphResourceService_WatchNodeTrackStream struct {
+	srpc.Stream
+}
+
+func (x *srpcFlowgraphResourceService_WatchNodeTrackStream) Send(m *NodeTrackEvent) error {
+	return x.MsgSend(m)
+}
+
+func (x *srpcFlowgraphResourceService_WatchNodeTrackStream) SendAndClose(m *NodeTrackEvent) error {
+	if m != nil {
+		if err := x.MsgSend(m); err != nil {
+			return err
+		}
+	}
+	return x.CloseSend()
 }
 
 type SRPCFlowgraphResourceService_GetFlowgraphStream interface {

@@ -23,7 +23,8 @@ import "embed"
 //go:embed core/space/space.pb.ts core/space/world/ops/init-canvas-demo.ts
 //go:embed core/space/world/ops/init-object-layout.ts core/space/world/ops/init-unixfs.ts
 //go:embed core/space/world/ops/ops.pb.ts core/space/world/ops/set-space-settings.ts
-//go:embed core/space/world/world.pb.ts core/space/world/world.ts db/block/blob/blob.pb.ts
+//go:embed core/space/world/world.pb.ts core/space/world/world.ts core/track/track.pb.ts
+//go:embed db/block/blob/blob.pb.ts
 //go:embed db/block/block.pb.ts db/block/quad/quad.pb.ts db/block/transform/transform.pb.ts
 //go:embed db/bucket/bucket.pb.ts db/git/block/git.pb.ts db/kvtx/block/iavl/iavl.pb.ts
 //go:embed db/kvtx/block/kvtx.pb.ts db/kvtx/block/okra/okra.pb.ts db/kvtx/rpc/kvtx.pb.ts

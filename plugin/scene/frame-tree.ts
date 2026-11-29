@@ -9,7 +9,11 @@ import type {
 import { iriToKey } from '@s4wave/sdk/world/graph-utils.js'
 import { TypePred, typeIDFromIRI } from '@s4wave/sdk/world/types/types.js'
 import { GraphEdgeBucketDirection } from '@s4wave/sdk/world/world.pb.js'
-import { SpatialFrame, SpatialTag } from '@s4wave/sdk/scene/scene.pb.js'
+import {
+  SpatialFrame,
+  SpatialTag,
+  type Transform,
+} from '@s4wave/sdk/scene/scene.pb.js'
 import { SpatialTagTypeID } from '@s4wave/sdk/scene/scene_typeid.pb.js'
 
 // SpatialParentPred links a SpatialFrame to its parent frame.
@@ -223,12 +227,23 @@ function decodeFrame(body: Uint8Array | undefined): SpatialFrame | undefined {
 // frame, or null when a frame on its way to the root is not readable.
 export type FramePose = Matrix4 | null
 
-// composeFrames maps each frame below root to its matrix in root's
-// coordinates. three.js matrices hold JavaScript numbers, so the composition
-// runs in 64-bit floats; only the renderer narrows them to 32 bits.
+// LiveTransform returns a frame's live pose relative to its parent, or
+// undefined to use its stored transform.
+export type LiveTransform = (
+  key: string,
+  frame: SpatialFrame,
+) => Transform | undefined
+
+// composeFrames maps each frame below root, or only those of keys and their
+// ancestors, to its matrix in root's coordinates, with live poses in place
+// of the stored transforms live returns. three.js matrices hold JavaScript
+// numbers, so the composition runs in 64-bit floats; only the renderer
+// narrows them to 32 bits.
 export function composeFrames(
   set: KeyedSet<PlacedFrame>,
   root: string,
+  live?: LiveTransform,
+  keys: Iterable<string> = set.keys,
 ): Map<string, FramePose> {
   const poses = new Map<string, FramePose>()
   const pose = (key: string, depth: number): FramePose => {
@@ -241,19 +256,19 @@ export function composeFrames(
     if (row?.frame && key === root) result = new Matrix4()
     else if (row?.frame && row.parent && depth < set.keys.length) {
       const parent = pose(row.parent, depth + 1)
-      result = parent ? parent.clone().multiply(localMatrix(row.frame)) : null
+      const local = live?.(key, row.frame) ?? row.frame.transform
+      result = parent ? parent.clone().multiply(localMatrix(local)) : null
     }
     poses.set(key, result)
     return result
   }
-  for (const key of set.keys) pose(key, 0)
+  for (const key of keys) pose(key, 0)
   return poses
 }
 
 // localMatrix is a frame's transform to its parent: scale, then rotate,
 // then translate.
-function localMatrix(frame: SpatialFrame): Matrix4 {
-  const t = frame.transform
+function localMatrix(t: Transform | undefined): Matrix4 {
   const p = t?.position
   const q = t?.orientation
   const s = t?.scale ?? 1

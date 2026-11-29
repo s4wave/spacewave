@@ -7,6 +7,7 @@ import {
   CreateFlowgraphOp,
   type FlowgraphSnapshot,
   type ListFlowgraphChangesResponse,
+  type NodeTrackEvent,
   type UpdateFlowgraphRequest,
 } from './flowgraph.pb.js'
 import { FlowgraphResourceServiceClient } from './flowgraph_srpc.pb.js'
@@ -50,6 +51,20 @@ export class FlowgraphHandle extends Resource {
         true,
       ),
     )
+  }
+
+  /**
+   * watchNodeTrack follows the track a placed node serves on a track output
+   * port, as the granting Session sees it: its Device's reachability, the
+   * track opening, each unit, and its end. Call it again after the node's
+   * placement changes.
+   */
+  watchNodeTrack(
+    nodeID: string,
+    port: string,
+    abortSignal?: AbortSignal,
+  ): AsyncIterable<NodeTrackEvent> {
+    return this.service.WatchNodeTrack({ nodeId: nodeID, port }, abortSignal)
   }
 
   /** get reads the graph and its placement edges at one observed revision. */

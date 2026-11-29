@@ -9,10 +9,12 @@ import {
   GetFlowgraphResponse,
   ListFlowgraphChangesRequest,
   ListFlowgraphChangesResponse,
+  NodeTrackEvent,
   UpdateFlowgraphRequest,
   UpdateFlowgraphResponse,
   WatchFlowgraphRequest,
   WatchFlowgraphResponse,
+  WatchNodeTrackRequest,
 } from './flowgraph.pb.js'
 import {
   buildDecodeMessageTransform,
@@ -42,6 +44,18 @@ export const FlowgraphResourceServiceDefinition = {
       I: RpcStreamPacket,
       O: RpcStreamPacket,
       kind: MethodKind.BiDiStreaming,
+    },
+    /**
+     * WatchNodeTrack follows the track a node serves on a track output port,
+     * through this graph's granting Session, with its Device's reachability.
+     *
+     * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WatchNodeTrack
+     */
+    WatchNodeTrack: {
+      name: 'WatchNodeTrack',
+      I: WatchNodeTrackRequest,
+      O: NodeTrackEvent,
+      kind: MethodKind.ServerStreaming,
     },
     /**
      * GetFlowgraph reads the current body and placement edges.
@@ -109,6 +123,17 @@ export interface FlowgraphResourceService {
   ): MessageStream<RpcStreamPacket>
 
   /**
+   * WatchNodeTrack follows the track a node serves on a track output port,
+   * through this graph's granting Session, with its Device's reachability.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WatchNodeTrack
+   */
+  WatchNodeTrack(
+    request: WatchNodeTrackRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<NodeTrackEvent>
+
+  /**
    * GetFlowgraph reads the current body and placement edges.
    *
    * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.GetFlowgraph
@@ -169,6 +194,18 @@ export interface FlowgraphResourceServiceHandler {
   ): MessageStream<RpcStreamPacket>
 
   /**
+   * WatchNodeTrack follows the track a node serves on a track output port,
+   * through this graph's granting Session, with its Device's reachability.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WatchNodeTrack
+   */
+  WatchNodeTrack(
+    request: WatchNodeTrackRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<NodeTrackEvent>
+
+  /**
    * GetFlowgraph reads the current body and placement edges.
    *
    * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.GetFlowgraph
@@ -223,6 +260,7 @@ export class FlowgraphResourceServiceClient implements FlowgraphResourceService 
     this.service = opts?.service || FlowgraphResourceServiceServiceName
     this.rpc = rpc
     this.OpenNodePort = this.OpenNodePort.bind(this)
+    this.WatchNodeTrack = this.WatchNodeTrack.bind(this)
     this.GetFlowgraph = this.GetFlowgraph.bind(this)
     this.UpdateFlowgraph = this.UpdateFlowgraph.bind(this)
     this.WatchFlowgraph = this.WatchFlowgraph.bind(this)
@@ -246,6 +284,26 @@ export class FlowgraphResourceServiceClient implements FlowgraphResourceService 
       abortSignal || undefined,
     )
     return buildDecodeMessageTransform(RpcStreamPacket)(result)
+  }
+
+  /**
+   * WatchNodeTrack follows the track a node serves on a track output port,
+   * through this graph's granting Session, with its Device's reachability.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WatchNodeTrack
+   */
+  WatchNodeTrack(
+    request: WatchNodeTrackRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<NodeTrackEvent> {
+    const requestMsg = WatchNodeTrackRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      FlowgraphResourceServiceDefinition.methods.WatchNodeTrack.name,
+      WatchNodeTrackRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(NodeTrackEvent)(result)
   }
 
   /**

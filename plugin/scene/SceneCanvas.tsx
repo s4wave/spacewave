@@ -25,6 +25,9 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js'
 
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 
+import type { FramePose } from './frame-tree.js'
+import type { LiveState } from './live-poses.js'
+
 import { useGraph, type GraphLayer, type GraphProps } from './graph-view.js'
 import type { LayerEvent, Placement, SplatRef } from './scene-viewer-state.js'
 import {
@@ -66,6 +69,9 @@ export interface SceneCanvasProps {
   onPose: (pose: CameraPose) => void
   // markers are the placed frames, each at its matrix in the root frame.
   markers: readonly FrameMarker[]
+  // live moves the markers of live frames between renders, or is null when
+  // no marker is under a live frame.
+  live: LiveMatrices | null
   // pending is the placement being written, shown until the watch has it.
   pending: Placement | null
   // gizmo is the handle the person moves while placing, or null. The
@@ -94,9 +100,22 @@ export interface PickedObject {
 export interface FrameMarker extends PickedObject {
   // id is unique per frame and object.
   id: string
+  // frameKey is the frame the object is placed in.
+  frameKey: string
   // matrix is the frame's pose in the root frame.
   matrix: Matrix4
   shape: MarkerShape
+  // live is what a frame under a live frame shows; the marker dims unless
+  // it is live. Undefined for a frame no pose track moves.
+  live?: LiveState
+}
+
+// LiveMatrices are the root-frame matrices of the frames live poses move.
+export interface LiveMatrices {
+  // subscribe calls onChange after a pose moves; it returns the unsubscribe.
+  subscribe(onChange: () => void): () => void
+  // matrices composes the moved frames' matrices from the newest poses.
+  matrices(): ReadonlyMap<string, FramePose>
 }
 
 // SceneCanvas draws a Scene's layers and placed things on demand: it renders
@@ -133,6 +152,7 @@ function SceneContent({
   pose,
   onPose,
   markers,
+  live,
   pending,
   gizmo,
   onOpen,
@@ -142,7 +162,7 @@ function SceneContent({
   const camera = useThree((s) => s.camera)
   const invalidate = useThree((s) => s.invalidate)
   const controls = useOrbit(camera, gl.domElement, invalidate, pose, onPose)
-  const markerLayer = useMarkers(scene, invalidate, markers, pending)
+  const markerLayer = useMarkers(scene, invalidate, markers, live, pending)
   const graphLayer = useGraph(
     scene,
     camera,
@@ -270,6 +290,8 @@ function frustumGeometry(): ConeGeometry {
 interface DrawnMarker extends PickedObject {
   mesh: Mesh
   kind: MarkerShape['kind']
+  frameKey: string
+  shape: MarkerShape
 }
 
 // MarkerLayer is the group of placed objects' markers, with a faint dot at
@@ -296,6 +318,13 @@ class MarkerLayer {
       depthTest: false,
     }),
   }
+  // dimmed are the materials of a live marker that is not live: stale,
+  // connecting, ended or offline, holding its last spot.
+  private readonly dimmed = {
+    dot: dim(this.materials.dot),
+    frustum: dim(this.materials.frustum),
+    square: dim(this.materials.square),
+  }
   private readonly saving = new MeshBasicMaterial({
     color: 0xf5a524,
     transparent: true,
@@ -319,17 +348,23 @@ class MarkerLayer {
         const mesh = this.mesh(kind, this.materials[kind])
         mesh.name = marker.id
         mesh.matrixAutoUpdate = false
-        drawn = { mesh, kind, objectKey: '', objectType: '' }
+        drawn = {
+          mesh,
+          kind,
+          objectKey: '',
+          objectType: '',
+          frameKey: '',
+          shape: marker.shape,
+        }
         this.drawn.set(marker.id, drawn)
       }
       drawn.objectKey = marker.objectKey
       drawn.objectType = marker.objectType
-      drawn.mesh.matrix.copy(marker.matrix)
-      if (marker.shape.kind === 'square') {
-        const edge = marker.shape.size
-        drawn.mesh.matrix.multiply(this.size.makeScale(edge, edge, 1))
-      }
-      drawn.mesh.matrixWorldNeedsUpdate = true
+      drawn.frameKey = marker.frameKey
+      drawn.shape = marker.shape
+      const dimmed = marker.live !== undefined && marker.live !== 'live'
+      drawn.mesh.material = (dimmed ? this.dimmed : this.materials)[kind]
+      this.place(drawn, marker.matrix)
     }
 
     // An object gone from the tree loses its marker.
@@ -338,6 +373,24 @@ class MarkerLayer {
       this.group.remove(drawn.mesh)
       this.drawn.delete(id)
     }
+  }
+
+  // move places the markers of the frames matrices holds, between syncs.
+  move(matrices: ReadonlyMap<string, FramePose>) {
+    for (const drawn of this.drawn.values()) {
+      const matrix = matrices.get(drawn.frameKey)
+      if (matrix) this.place(drawn, matrix)
+    }
+  }
+
+  // place sets a marker's mesh to its frame's matrix, scaled to its shape.
+  private place(drawn: DrawnMarker, matrix: Matrix4) {
+    drawn.mesh.matrix.copy(matrix)
+    if (drawn.shape.kind === 'square') {
+      const edge = drawn.shape.size
+      drawn.mesh.matrix.multiply(this.size.makeScale(edge, edge, 1))
+    }
+    drawn.mesh.matrixWorldNeedsUpdate = true
   }
 
   // showPending draws the faint dot at placement, or hides it for null.
@@ -365,6 +418,7 @@ class MarkerLayer {
   dispose() {
     for (const geometry of Object.values(this.geometries)) geometry.dispose()
     for (const material of Object.values(this.materials)) material.dispose()
+    for (const material of Object.values(this.dimmed)) material.dispose()
     this.saving.dispose()
   }
 
@@ -377,16 +431,26 @@ class MarkerLayer {
   }
 }
 
+// dim is a see-through copy of a marker material.
+function dim(material: MeshBasicMaterial): MeshBasicMaterial {
+  const copy = material.clone()
+  copy.transparent = true
+  copy.opacity = 0.35
+  return copy
+}
+
 // CLICK_SLOP is how far, in CSS pixels, a press may move and still be a
 // click rather than an orbit.
 const CLICK_SLOP = 4
 
 // useMarkers keeps a MarkerLayer in the scene, matching markers and pending,
-// and draws a frame for each change.
+// and draws a frame for each change. Live poses move their markers at most
+// once per display frame, however fast they arrive.
 function useMarkers(
   scene: Object3D,
   invalidate: () => void,
   markers: readonly FrameMarker[],
+  live: LiveMatrices | null,
   pending: Placement | null,
 ): MarkerLayer {
   const layer = useMemo(() => new MarkerLayer(), [])
@@ -399,9 +463,26 @@ function useMarkers(
   }, [scene, layer])
   useEffect(() => {
     layer.sync(markers)
+    if (live) layer.move(live.matrices())
     layer.showPending(pending)
     invalidate()
-  }, [layer, markers, pending, invalidate])
+  }, [layer, markers, live, pending, invalidate])
+  useEffect(() => {
+    if (!live) return
+    let frame = 0
+    const draw = () => {
+      frame = 0
+      layer.move(live.matrices())
+      invalidate()
+    }
+    const unsubscribe = live.subscribe(() => {
+      if (!frame) frame = requestAnimationFrame(draw)
+    })
+    return () => {
+      unsubscribe()
+      cancelAnimationFrame(frame)
+    }
+  }, [layer, live, invalidate])
   return layer
 }
 

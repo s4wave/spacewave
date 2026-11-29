@@ -70,57 +70,74 @@ func (r *FlowgraphResource) OpenNodePort(strm SRPCFlowgraphResourceService_OpenN
 	})
 }
 
-// nodePortPeer reads the target Device identity in one granted snapshot.
+// nodePortPeer reads the peer of the Device serving a node's stream port in
+// one granted snapshot.
 func (r *FlowgraphResource) nodePortPeer(ctx context.Context, nodeID, port string) (peer.ID, error) {
+	_, device, err := r.nodePortDevice(ctx, nodeID, port, "stream", func(p *FlowgraphPort) bool {
+		return p.GetTypeId() == "stream"
+	})
+	if err != nil {
+		return "", err
+	}
+	return peer.IDB58Decode(device.GetPeerId())
+}
+
+// nodePortDevice reads, in one granted snapshot, the key and body of the
+// Device a node is placed on. The node must have the named port and accepts
+// must admit it; a refusal names the port as a kind port.
+func (r *FlowgraphResource) nodePortDevice(
+	ctx context.Context,
+	nodeID, port, kind string,
+	accepts func(*FlowgraphPort) bool,
+) (string, *s4wave_device.Device, error) {
 	// Read this graph and only the target node's derived binding.
 	ws, release, err := r.readState(ctx)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer release()
 
 	// Decode the addressed graph and require the named node.
 	snapshot, err := ReadFlowgraph(ctx, ws, r.key)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	node := snapshot.GetState().GetNodes()[nodeID]
 	if node == nil {
-		return "", errors.New("Flowgraph node not found")
+		return "", nil, errors.New("Flowgraph node not found")
 	}
 
 	// Derive only this node's ports, including an object binding when present.
 	bindings, err := ReadBindings(ctx, ws, r.bus, r.engineID, &Flowgraph{Nodes: map[string]*FlowgraphNode{nodeID: node}})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if findNodePort(snapshot.GetState(), bindings, nodeID, port).GetTypeId() != "stream" {
-		return "", errors.New("Flowgraph stream port not found")
+	if found := findNodePort(snapshot.GetState(), bindings, nodeID, port); found == nil || !accepts(found) {
+		return "", nil, errors.Errorf("Flowgraph %s port not found", kind)
 	}
 
 	// Require a Device placement with its typed Device body in the same snapshot.
 	placement := snapshot.GetPlacements()[nodeID].First()
 	if placement.GetKind() != FlowgraphPlacementKind_FLOWGRAPH_PLACEMENT_KIND_DEVICE {
-		return "", errors.New("Flowgraph node is not placed on a Device")
+		return "", nil, errors.New("Flowgraph node is not placed on a Device")
 	}
-	if err := world_types.CheckObjectType(ctx, ws, placement.GetObjectKey(), s4wave_device.DeviceTypeID); err != nil {
-		return "", err
+	key := placement.GetObjectKey()
+	if err := world_types.CheckObjectType(ctx, ws, key, s4wave_device.DeviceTypeID); err != nil {
+		return "", nil, err
 	}
 
-	// Retain the Device only while reading its authenticated peer identity.
-	obj, found, err := ws.GetObject(ctx, placement.GetObjectKey())
+	// Retain the Device only while reading its body.
+	obj, found, err := ws.GetObject(ctx, key)
 	defer world.ReleaseObjectState(obj)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if !found {
-		return "", world.ErrObjectNotFound
+		return "", nil, world.ErrObjectNotFound
 	}
-
-	// Decode the Device peer from the same World snapshot.
 	device, err := s4wave_world.ReadWorldBlock[s4wave_device.Device](ctx, obj)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return peer.IDB58Decode(device.GetPeerId())
+	return key, device, nil
 }

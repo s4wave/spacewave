@@ -1,0 +1,79 @@
+[
+  {
+    "name": "a pose arriving while scrubbing moves the marker",
+    "replace": [
+      [
+        "/\\ Show(LiveView(known, track, TRUE))",
+        "/\\ view' = \"live\""
+      ]
+    ],
+    "expect": "ScrubShowsStore",
+    "config": "SceneEntity.cfg"
+  },
+  {
+    "name": "a stalled feed keeps showing live",
+    "replace": [
+      [
+        "/\\ Show(LiveView(known, track, FALSE))\n",
+        "/\\ UNCHANGED view\n"
+      ]
+    ],
+    "expect": "LiveIsFresh",
+    "config": "SceneEntity.cfg"
+  },
+  {
+    "name": "pressing Live shows live before any pose arrives",
+    "replace": [
+      [
+        "/\\ view' = LiveView(known, track, FALSE)\n",
+        "/\\ view' = \"live\"\n"
+      ]
+    ],
+    "expect": "LiveIsFresh",
+    "config": "SceneEntity.cfg"
+  },
+  {
+    "name": "a scrub into a gap shows the last stored pose",
+    "replace": [
+      [
+        "/\\ view' = (IF p = \"covered\" THEN \"history\" ELSE \"gap\")",
+        "/\\ view' = \"history\""
+      ]
+    ],
+    "expect": "HistoryIsStored",
+    "config": "SceneEntity.cfg"
+  },
+  {
+    "name": "an ended track keeps showing its last state",
+    "replace": [
+      [
+        "/\\ Show(LiveView(known, \"ended\", FALSE))",
+        "/\\ UNCHANGED view"
+      ]
+    ],
+    "expect": "LiveExplains",
+    "config": "SceneEntity.cfg"
+  },
+  {
+    "name": "a returning Device keeps its ended track",
+    "replace": [
+      [
+        "/\\ track' = \"connecting\" /\\ fresh' = FALSE\n",
+        "/\\ UNCHANGED track /\\ fresh' = FALSE\n"
+      ]
+    ],
+    "expect": "LiveExplains",
+    "config": "SceneEntity.cfg"
+  },
+  {
+    "name": "an opened track waits for the Device it already reached",
+    "replace": [
+      [
+        "Open == track = \"connecting\" /\\ known = \"up\" /\\ dev = \"up\"",
+        "Open == track = \"connecting\" /\\ known = \"up\" /\\ dev = \"up\" /\\ FALSE"
+      ]
+    ],
+    "expect": "LiveReturns",
+    "config": "SceneEntity.cfg"
+  }
+]

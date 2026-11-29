@@ -903,6 +903,47 @@ func TestTagDetector(t *testing.T) {
 	if failed {
 		t.Fatal("a pose is farther from where the pattern drew it than its bound")
 	}
+
+	// Watch the poses as the camera's Session would through the Flowgraph
+	// Resource: the detector's Device online, then the opened track, then
+	// units that move both live frames.
+	sessionPeer, err := peer.IDB58Decode(cameraPeer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resource := s4wave_flowgraph.NewFlowgraphResource(ws, tb.Engine, tb.Bus, tb.EngineID, testFlowgraphKey, sessionPeer)
+	client := s4wave_flowgraph.NewSRPCFlowgraphResourceServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(resource.GetMux()))))
+	strm, err := client.WatchNodeTrack(ctx, &s4wave_flowgraph.WatchNodeTrackRequest{NodeId: "detector", Port: s4wave_tagdetector.PosesPort})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var online, opened bool
+	var watched posetrack.View
+	for watched.Pose("frame/camera") == nil || watched.Pose("frame/moving") == nil {
+		ev, err := strm.Recv()
+		if err != nil {
+			t.Fatalf("node track watch ended before both poses: %v", err)
+		}
+		switch state := ev.GetState().(type) {
+		case *s4wave_flowgraph.NodeTrackEvent_Device:
+			online = state.Device.GetState() == s4wave_device.DeviceAvailabilityState_DEVICE_AVAILABILITY_STATE_ONLINE
+		case *s4wave_flowgraph.NodeTrackEvent_Opened:
+			if !online {
+				t.Fatal("node track opened before its Device was online")
+			}
+			opened = true
+		case *s4wave_flowgraph.NodeTrackEvent_Unit:
+			if !opened {
+				t.Fatal("node track sent a unit before it opened")
+			}
+			if _, err := watched.Apply(&track.Packet{Frame: state.Unit.GetFrame()}); err != nil {
+				t.Fatal(err)
+			}
+		case *s4wave_flowgraph.NodeTrackEvent_Ended:
+			t.Fatalf("node track ended before both poses: %s", state.Ended.GetError())
+		}
+	}
+	_ = strm.Close()
 }
 
 // TestReconcilersPerSpace runs one Device's Reconcilers in 2 and in 20 Spaces

@@ -6,6 +6,8 @@ import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 import { Target } from '../../forge/target/target.pb.js'
+import { DeviceAvailability } from '../device/device.pb.js'
+import { Frame, Opened } from '../../core/track/track.pb.js'
 import { BlockRef } from '../../db/block/block.pb.js'
 
 /**
@@ -720,6 +722,108 @@ export const UpdateFlowgraphResponse: MessageType<UpdateFlowgraphResponse> =
   /* @__PURE__ */ createMessageType<UpdateFlowgraphResponse>(
     's4wave.flowgraph.UpdateFlowgraphResponse',
     () => [[1, 'snapshot', 11, 0, FlowgraphSnapshot.codec]],
+  )
+
+/**
+ * WatchNodeTrackRequest follows the track one node serves on a track output
+ * port.
+ *
+ * @generated from message s4wave.flowgraph.WatchNodeTrackRequest
+ */
+export interface WatchNodeTrackRequest {
+  /**
+   * NodeId is the graph-local ID of the node serving the track.
+   */
+  nodeId?: string
+  /**
+   * Port is the node's track output port, such as a pose track's poses.
+   */
+  port?: string
+}
+
+export const WatchNodeTrackRequest: MessageType<WatchNodeTrackRequest> =
+  /* @__PURE__ */ createMessageType<WatchNodeTrackRequest>(
+    's4wave.flowgraph.WatchNodeTrackRequest',
+    () => [
+      [1, 'node_id', 9],
+      [2, 'port', 9],
+    ],
+  )
+
+/**
+ * NodeTrackEvent is the next event of a node's track as the granting Session
+ * sees it.
+ *
+ * @generated from message s4wave.flowgraph.NodeTrackEvent
+ */
+export interface NodeTrackEvent {
+  /**
+   * State is the Device's reachability or the track's next event.
+   *
+   * @generated from oneof s4wave.flowgraph.NodeTrackEvent.state
+   */
+  state?:
+    | { value?: undefined; case: undefined }
+    | { value: DeviceAvailability; case: 'device' }
+    | { value: Opened; case: 'opened' }
+    | { value: NodeTrackUnit; case: 'unit' }
+    | { value: NodeTrackEnded; case: 'ended' }
+}
+
+export const NodeTrackEvent: MessageType<NodeTrackEvent> =
+  /* @__PURE__ */ createMessageType<NodeTrackEvent>(
+    's4wave.flowgraph.NodeTrackEvent',
+    () => [
+      [1, 'device', 11, 0, DeviceAvailability.codec, 'state'],
+      [2, 'opened', 11, 0, Opened.codec, 'state'],
+      [3, 'unit', 11, 0, NodeTrackUnit.codec, 'state'],
+      [4, 'ended', 11, 0, NodeTrackEnded.codec, 'state'],
+    ],
+  )
+
+/**
+ * NodeTrackUnit is one unit of a node's track, coded in the port's codec.
+ *
+ * @generated from message s4wave.flowgraph.NodeTrackUnit
+ */
+export interface NodeTrackUnit {
+  /**
+   * Format is the group's format on the group's opening keyframe. Other units
+   * leave it empty.
+   */
+  format?: Uint8Array
+  /**
+   * Frame is the unit.
+   */
+  frame?: Frame
+}
+
+export const NodeTrackUnit: MessageType<NodeTrackUnit> =
+  /* @__PURE__ */ createMessageType<NodeTrackUnit>(
+    's4wave.flowgraph.NodeTrackUnit',
+    () => [
+      [1, 'format', 12],
+      [2, 'frame', 11, 0, Frame.codec],
+    ],
+  )
+
+/**
+ * NodeTrackEnded reports why a node's track subscription ended.
+ *
+ * @generated from message s4wave.flowgraph.NodeTrackEnded
+ */
+export interface NodeTrackEnded {
+  /**
+   * Error is the reason the subscription failed, or empty when the Device
+   * ended the track.
+   */
+  error?: string
+}
+
+export const NodeTrackEnded: MessageType<NodeTrackEnded> =
+  /* @__PURE__ */ createMessageType<NodeTrackEnded>(
+    's4wave.flowgraph.NodeTrackEnded',
+    () => [[1, 'error', 9]],
   )
 
 /**

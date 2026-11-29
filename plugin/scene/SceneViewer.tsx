@@ -30,9 +30,11 @@ import { useObjectQuery } from '@s4wave/web/sync/useObjectQuery.js'
 import {
   composeFrames,
   framePlaceKey,
+  type LiveTransform,
   type PlacedFrame,
   type PlacedObject,
 } from './frame-tree.js'
+import type { LivePoses, LiveState } from './live-poses.js'
 import { PlacePicker, tagLabel } from './PlacePicker.js'
 import {
   initialLayer,
@@ -55,6 +57,7 @@ import {
   SceneCanvas,
   type CameraPose,
   type FrameMarker,
+  type LiveMatrices,
   type MarkerShape,
   type PickedObject,
   type SplatProps,
@@ -62,6 +65,7 @@ import {
 import { SplatPicker } from './SplatPicker.js'
 import type { GraphProps } from './graph-view.js'
 import { useGraphLayer, type GraphLayerView } from './use-graph-layer.js'
+import { useLivePoses } from './use-live-poses.js'
 import { useSceneFrames } from './use-scene-frames.js'
 
 // SPLAT_LAYER_ID is the id of the Scene's one splat layer.
@@ -123,27 +127,61 @@ async function writePlacement(
 
 // PlacedView is what the frame tree draws: a marker for each object placed
 // in a frame that reaches the root, how many placed objects do not, and the
-// keys of all of them, which the picker leaves out.
+// keys of all of them, which the picker leaves out. live moves the markers
+// under live frames between renders, or is null when there are none.
 interface PlacedView {
   markers: LabelledMarker[]
   unplaced: number
   objects: Set<string>
+  live: LiveMatrices | null
 }
 
-// LabelledMarker is a marker with the name the placed things' list shows.
+// LabelledMarker is a marker with the name the placed things' list shows,
+// and why a live one is not live.
 interface LabelledMarker extends FrameMarker {
   label: string
+  liveMessage?: string
 }
 
-// placedView composes the frame tree into markers. The root itself holds the
-// splat, so it has no marker.
+// liveTransform reads each live frame's newest pose from poses.
+function liveTransform(poses: LivePoses): LiveTransform {
+  return (key, frame) =>
+    frame.livePose ? poses.transform(frame.livePose, key) : undefined
+}
+
+// liveSource is the nearest frame from key up to the root that a pose track
+// moves, or undefined.
+function liveSource(
+  set: KeyedSet<PlacedFrame>,
+  key: string,
+): { key: string; frame: PlacedFrame } | undefined {
+  for (let depth = 0; key && depth <= set.keys.length; depth++) {
+    const row = set.rows.get(key)
+    if (!row) return undefined
+    if (row.frame?.livePose) return { key, frame: row }
+    key = row.parent ?? ''
+  }
+  return undefined
+}
+
+// placedView composes the frame tree into markers, each live frame at its
+// newest pose. The root itself holds the splat, so it has no marker. A
+// marker under a live frame shows that frame's LiveState.
 function placedView(
   set: KeyedSet<PlacedFrame> | null | undefined,
   root: string,
+  poses: LivePoses,
 ): PlacedView {
-  const view: PlacedView = { markers: [], unplaced: 0, objects: new Set() }
+  const view: PlacedView = {
+    markers: [],
+    unplaced: 0,
+    objects: new Set(),
+    live: null,
+  }
   if (!set) return view
-  for (const [frameKey, pose] of composeFrames(set, root)) {
+  const live = liveTransform(poses)
+  const moved = new Set<string>()
+  for (const [frameKey, pose] of composeFrames(set, root, live)) {
     const objects = set.rows.get(frameKey)?.objects ?? []
     if (frameKey === root || objects.length === 0) continue
     for (const object of objects) view.objects.add(object.key)
@@ -151,15 +189,28 @@ function placedView(
       view.unplaced += objects.length
       continue
     }
+    const source = liveSource(set, frameKey)
+    const livePose = source?.frame.frame?.livePose
+    if (livePose) moved.add(frameKey)
     for (const object of objects) {
       view.markers.push({
         id: `${frameKey} ${object.key}`,
+        frameKey,
         objectKey: object.key,
         objectType: object.type,
         matrix: pose,
         shape: markerShape(object),
         label: object.tag ? tagLabel(object.tag) : object.key,
+        live:
+          livePose && source ? poses.state(livePose, source.key) : undefined,
+        liveMessage: livePose ? poses.message(livePose) : undefined,
       })
+    }
+  }
+  if (moved.size !== 0) {
+    view.live = {
+      subscribe: poses.subscribePoses,
+      matrices: () => composeFrames(set, root, live, moved),
     }
   }
   return view
@@ -316,9 +367,10 @@ export default function SceneViewer({
   )
   const graph = useGraphLayer(worldState, sceneKey, scene.value)
   const openObject = useOpenObject()
+  const live = useLivePoses(worldState, frames.value)
   const placed = useMemo(
-    () => placedView(frames.value, root),
-    [frames.value, root],
+    () => placedView(frames.value, root, live.poses),
+    [frames.value, root, live],
   )
 
   // The camera is per tab, so a reload keeps the view.
@@ -367,6 +419,7 @@ export default function SceneViewer({
           pose={pose}
           onPose={setPose}
           markers={placed.markers}
+          live={placed.live}
           {...placingProps(place, gizmo)}
           onOpen={openObject}
         />
@@ -601,8 +654,18 @@ const typeLabels: Record<string, string> = {
   [SpatialTagTypeID]: 'Tag',
 }
 
+// liveLabels name each LiveState in the placed things' list.
+const liveLabels: Record<LiveState, string> = {
+  connecting: 'Connecting',
+  live: 'Live',
+  stale: 'Not seen',
+  ended: 'Stopped',
+  offline: 'Offline',
+}
+
 // PlacedList lists the things placed in the room, each opening its viewer as
-// a click on its marker does.
+// a click on its marker does. A live thing shows its LiveState, and why its
+// track stopped.
 function PlacedList({
   markers,
   onOpen,
@@ -629,6 +692,11 @@ function PlacedList({
             <span className="flex justify-between gap-2">
               <span>{marker.label}</span>
               <span className="text-foreground-alt">
+                {marker.live ? (
+                  <span data-live={marker.live} title={marker.liveMessage}>
+                    {liveLabels[marker.live]}{' '}
+                  </span>
+                ) : null}
                 {typeLabels[marker.objectType] ?? ''}
               </span>
             </span>

@@ -13,8 +13,10 @@ import (
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
+	track "github.com/s4wave/spacewave/core/track"
 	block "github.com/s4wave/spacewave/db/block"
 	target "github.com/s4wave/spacewave/forge/target"
+	device "github.com/s4wave/spacewave/sdk/device"
 )
 
 // FlowgraphPortDirection selects the end of a directed connection.
@@ -915,6 +917,177 @@ func (x *UpdateFlowgraphResponse) GetSnapshot() *FlowgraphSnapshot {
 		return x.Snapshot
 	}
 	return nil
+}
+
+// WatchNodeTrackRequest follows the track one node serves on a track output
+// port.
+type WatchNodeTrackRequest struct {
+	unknownFields []byte
+	// NodeId is the graph-local ID of the node serving the track.
+	NodeId string `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"nodeId,omitempty"`
+	// Port is the node's track output port, such as a pose track's poses.
+	Port string `protobuf:"bytes,2,opt,name=port,proto3" json:"port,omitempty"`
+}
+
+func (x *WatchNodeTrackRequest) Reset() {
+	*x = WatchNodeTrackRequest{}
+}
+
+func (*WatchNodeTrackRequest) ProtoMessage() {}
+
+func (x *WatchNodeTrackRequest) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *WatchNodeTrackRequest) GetPort() string {
+	if x != nil {
+		return x.Port
+	}
+	return ""
+}
+
+// NodeTrackEvent is the next event of a node's track as the granting Session
+// sees it.
+type NodeTrackEvent struct {
+	unknownFields []byte
+	// State is the Device's reachability or the track's next event.
+	//
+	// Types that are assignable to State:
+	//	*NodeTrackEvent_Device
+	//	*NodeTrackEvent_Opened
+	//	*NodeTrackEvent_Unit
+	//	*NodeTrackEvent_Ended
+	State isNodeTrackEvent_State `protobuf_oneof:"state"`
+}
+
+func (x *NodeTrackEvent) Reset() {
+	*x = NodeTrackEvent{}
+}
+
+func (*NodeTrackEvent) ProtoMessage() {}
+
+func (m *NodeTrackEvent) GetState() isNodeTrackEvent_State {
+	if m != nil {
+		return m.State
+	}
+	return nil
+}
+
+func (x *NodeTrackEvent) GetDevice() *device.DeviceAvailability {
+	if x, ok := x.GetState().(*NodeTrackEvent_Device); ok {
+		return x.Device
+	}
+	return nil
+}
+
+func (x *NodeTrackEvent) GetOpened() *track.Opened {
+	if x, ok := x.GetState().(*NodeTrackEvent_Opened); ok {
+		return x.Opened
+	}
+	return nil
+}
+
+func (x *NodeTrackEvent) GetUnit() *NodeTrackUnit {
+	if x, ok := x.GetState().(*NodeTrackEvent_Unit); ok {
+		return x.Unit
+	}
+	return nil
+}
+
+func (x *NodeTrackEvent) GetEnded() *NodeTrackEnded {
+	if x, ok := x.GetState().(*NodeTrackEvent_Ended); ok {
+		return x.Ended
+	}
+	return nil
+}
+
+type isNodeTrackEvent_State interface {
+	isNodeTrackEvent_State()
+}
+
+type NodeTrackEvent_Device struct {
+	// Device reports the reachability of the node's Device, first and on each
+	// change. The track runs only while the Device is online.
+	Device *device.DeviceAvailability `protobuf:"bytes,1,opt,name=device,proto3,oneof"`
+}
+
+type NodeTrackEvent_Opened struct {
+	// Opened reports that the Device admitted a new subscription. Units
+	// before it belong to an earlier subscription.
+	Opened *track.Opened `protobuf:"bytes,2,opt,name=opened,proto3,oneof"`
+}
+
+type NodeTrackEvent_Unit struct {
+	// Unit carries the subscription's next unit in group order.
+	Unit *NodeTrackUnit `protobuf:"bytes,3,opt,name=unit,proto3,oneof"`
+}
+
+type NodeTrackEvent_Ended struct {
+	// Ended reports that the subscription ended while the Device was online.
+	// The watch subscribes again on the Device's next change.
+	Ended *NodeTrackEnded `protobuf:"bytes,4,opt,name=ended,proto3,oneof"`
+}
+
+func (*NodeTrackEvent_Device) isNodeTrackEvent_State() {}
+
+func (*NodeTrackEvent_Opened) isNodeTrackEvent_State() {}
+
+func (*NodeTrackEvent_Unit) isNodeTrackEvent_State() {}
+
+func (*NodeTrackEvent_Ended) isNodeTrackEvent_State() {}
+
+// NodeTrackUnit is one unit of a node's track, coded in the port's codec.
+type NodeTrackUnit struct {
+	unknownFields []byte
+	// Format is the group's format on the group's opening keyframe. Other units
+	// leave it empty.
+	Format []byte `protobuf:"bytes,1,opt,name=format,proto3" json:"format,omitempty"`
+	// Frame is the unit.
+	Frame *track.Frame `protobuf:"bytes,2,opt,name=frame,proto3" json:"frame,omitempty"`
+}
+
+func (x *NodeTrackUnit) Reset() {
+	*x = NodeTrackUnit{}
+}
+
+func (*NodeTrackUnit) ProtoMessage() {}
+
+func (x *NodeTrackUnit) GetFormat() []byte {
+	if x != nil {
+		return x.Format
+	}
+	return nil
+}
+
+func (x *NodeTrackUnit) GetFrame() *track.Frame {
+	if x != nil {
+		return x.Frame
+	}
+	return nil
+}
+
+// NodeTrackEnded reports why a node's track subscription ended.
+type NodeTrackEnded struct {
+	unknownFields []byte
+	// Error is the reason the subscription failed, or empty when the Device
+	// ended the track.
+	Error string `protobuf:"bytes,1,opt,name=error,proto3" json:"error,omitempty"`
+}
+
+func (x *NodeTrackEnded) Reset() {
+	*x = NodeTrackEnded{}
+}
+
+func (*NodeTrackEnded) ProtoMessage() {}
+
+func (x *NodeTrackEnded) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
 }
 
 // WatchFlowgraphRequest watches the mounted graph.
@@ -2200,6 +2373,126 @@ func (m *UpdateFlowgraphResponse) CloneMessageVT() protobuf_go_lite.CloneMessage
 	return m.CloneVT()
 }
 
+func (m *WatchNodeTrackRequest) CloneVT() *WatchNodeTrackRequest {
+	if m == nil {
+		return (*WatchNodeTrackRequest)(nil)
+	}
+	r := new(WatchNodeTrackRequest)
+	r.NodeId = m.NodeId
+	r.Port = m.Port
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *WatchNodeTrackRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *NodeTrackEvent) CloneVT() *NodeTrackEvent {
+	if m == nil {
+		return (*NodeTrackEvent)(nil)
+	}
+	r := new(NodeTrackEvent)
+	if m.State != nil {
+		r.State = m.State.(interface{ CloneOneofVT() isNodeTrackEvent_State }).CloneOneofVT()
+	}
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *NodeTrackEvent) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *NodeTrackEvent_Device) CloneVT() *NodeTrackEvent_Device {
+	if m == nil {
+		return (*NodeTrackEvent_Device)(nil)
+	}
+	r := new(NodeTrackEvent_Device)
+	r.Device = protobuf_go_lite.CloneVTValue(m.Device)
+	return r
+}
+
+func (m *NodeTrackEvent_Device) CloneOneofVT() isNodeTrackEvent_State {
+	return m.CloneVT()
+}
+
+func (m *NodeTrackEvent_Opened) CloneVT() *NodeTrackEvent_Opened {
+	if m == nil {
+		return (*NodeTrackEvent_Opened)(nil)
+	}
+	r := new(NodeTrackEvent_Opened)
+	r.Opened = protobuf_go_lite.CloneVTValue(m.Opened)
+	return r
+}
+
+func (m *NodeTrackEvent_Opened) CloneOneofVT() isNodeTrackEvent_State {
+	return m.CloneVT()
+}
+
+func (m *NodeTrackEvent_Unit) CloneVT() *NodeTrackEvent_Unit {
+	if m == nil {
+		return (*NodeTrackEvent_Unit)(nil)
+	}
+	r := new(NodeTrackEvent_Unit)
+	r.Unit = protobuf_go_lite.CloneVTValue(m.Unit)
+	return r
+}
+
+func (m *NodeTrackEvent_Unit) CloneOneofVT() isNodeTrackEvent_State {
+	return m.CloneVT()
+}
+
+func (m *NodeTrackEvent_Ended) CloneVT() *NodeTrackEvent_Ended {
+	if m == nil {
+		return (*NodeTrackEvent_Ended)(nil)
+	}
+	r := new(NodeTrackEvent_Ended)
+	r.Ended = protobuf_go_lite.CloneVTValue(m.Ended)
+	return r
+}
+
+func (m *NodeTrackEvent_Ended) CloneOneofVT() isNodeTrackEvent_State {
+	return m.CloneVT()
+}
+
+func (m *NodeTrackUnit) CloneVT() *NodeTrackUnit {
+	if m == nil {
+		return (*NodeTrackUnit)(nil)
+	}
+	r := new(NodeTrackUnit)
+	r.Format = protobuf_go_lite.CloneBytes(m.Format)
+	r.Frame = protobuf_go_lite.CloneVTValue(m.Frame)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *NodeTrackUnit) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *NodeTrackEnded) CloneVT() *NodeTrackEnded {
+	if m == nil {
+		return (*NodeTrackEnded)(nil)
+	}
+	r := new(NodeTrackEnded)
+	r.Error = m.Error
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *NodeTrackEnded) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *WatchFlowgraphRequest) CloneVT() *WatchFlowgraphRequest {
 	if m == nil {
 		return (*WatchFlowgraphRequest)(nil)
@@ -2937,6 +3230,169 @@ func (this *UpdateFlowgraphResponse) EqualVT(that *UpdateFlowgraphResponse) bool
 
 func (this *UpdateFlowgraphResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*UpdateFlowgraphResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *WatchNodeTrackRequest) EqualVT(that *WatchNodeTrackRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.NodeId != that.NodeId {
+		return false
+	}
+	if this.Port != that.Port {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *WatchNodeTrackRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*WatchNodeTrackRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *NodeTrackEvent) EqualVT(that *NodeTrackEvent) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.State == nil && that.State != nil {
+		return false
+	} else if this.State != nil {
+		if that.State == nil {
+			return false
+		}
+		if !this.State.(interface {
+			EqualVT(isNodeTrackEvent_State) bool
+		}).EqualVT(that.State) {
+			return false
+		}
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *NodeTrackEvent) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*NodeTrackEvent)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *NodeTrackEvent_Device) EqualVT(thatIface isNodeTrackEvent_State) bool {
+	that, ok := thatIface.(*NodeTrackEvent_Device)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Device, that.Device, func() *device.DeviceAvailability { return &device.DeviceAvailability{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *NodeTrackEvent_Opened) EqualVT(thatIface isNodeTrackEvent_State) bool {
+	that, ok := thatIface.(*NodeTrackEvent_Opened)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Opened, that.Opened, func() *track.Opened { return &track.Opened{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *NodeTrackEvent_Unit) EqualVT(thatIface isNodeTrackEvent_State) bool {
+	that, ok := thatIface.(*NodeTrackEvent_Unit)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Unit, that.Unit, func() *NodeTrackUnit { return &NodeTrackUnit{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *NodeTrackEvent_Ended) EqualVT(thatIface isNodeTrackEvent_State) bool {
+	that, ok := thatIface.(*NodeTrackEvent_Ended)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Ended, that.Ended, func() *NodeTrackEnded { return &NodeTrackEnded{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *NodeTrackUnit) EqualVT(that *NodeTrackUnit) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Format, that.Format) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Frame, that.Frame) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *NodeTrackUnit) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*NodeTrackUnit)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *NodeTrackEnded) EqualVT(that *NodeTrackEnded) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Error != that.Error {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *NodeTrackEnded) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*NodeTrackEnded)
 	if !ok {
 		return false
 	}
@@ -5377,6 +5833,242 @@ func (x *UpdateFlowgraphResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the WatchNodeTrackRequest message to JSON.
+func (x *WatchNodeTrackRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.NodeId != "" || s.HasField("nodeId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("nodeId")
+		s.WriteString(x.NodeId)
+	}
+	if x.Port != "" || s.HasField("port") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("port")
+		s.WriteString(x.Port)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WatchNodeTrackRequest to JSON.
+func (x *WatchNodeTrackRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WatchNodeTrackRequest message from JSON.
+func (x *WatchNodeTrackRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "node_id", "nodeId":
+			s.AddField("node_id")
+			x.NodeId = s.ReadString()
+		case "port":
+			s.AddField("port")
+			x.Port = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the WatchNodeTrackRequest from JSON.
+func (x *WatchNodeTrackRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the NodeTrackEvent message to JSON.
+func (x *NodeTrackEvent) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.State != nil {
+		switch ov := x.State.(type) {
+		case *NodeTrackEvent_Device:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("device")
+			ov.Device.MarshalProtoJSON(s.WithField("device"))
+		case *NodeTrackEvent_Opened:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("opened")
+			ov.Opened.MarshalProtoJSON(s.WithField("opened"))
+		case *NodeTrackEvent_Unit:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("unit")
+			ov.Unit.MarshalProtoJSON(s.WithField("unit"))
+		case *NodeTrackEvent_Ended:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("ended")
+			ov.Ended.MarshalProtoJSON(s.WithField("ended"))
+		}
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the NodeTrackEvent to JSON.
+func (x *NodeTrackEvent) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the NodeTrackEvent message from JSON.
+func (x *NodeTrackEvent) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "device":
+			ov := &NodeTrackEvent_Device{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.Device = nil
+				return
+			}
+			ov.Device = &device.DeviceAvailability{}
+			ov.Device.UnmarshalProtoJSON(s.WithField("device", true))
+		case "opened":
+			ov := &NodeTrackEvent_Opened{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.Opened = nil
+				return
+			}
+			ov.Opened = &track.Opened{}
+			ov.Opened.UnmarshalProtoJSON(s.WithField("opened", true))
+		case "unit":
+			ov := &NodeTrackEvent_Unit{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.Unit = nil
+				return
+			}
+			ov.Unit = &NodeTrackUnit{}
+			ov.Unit.UnmarshalProtoJSON(s.WithField("unit", true))
+		case "ended":
+			ov := &NodeTrackEvent_Ended{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.Ended = nil
+				return
+			}
+			ov.Ended = &NodeTrackEnded{}
+			ov.Ended.UnmarshalProtoJSON(s.WithField("ended", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the NodeTrackEvent from JSON.
+func (x *NodeTrackEvent) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the NodeTrackUnit message to JSON.
+func (x *NodeTrackUnit) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Format) > 0 || s.HasField("format") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("format")
+		s.WriteBytes(x.Format)
+	}
+	if x.Frame != nil || s.HasField("frame") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("frame")
+		x.Frame.MarshalProtoJSON(s.WithField("frame"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the NodeTrackUnit to JSON.
+func (x *NodeTrackUnit) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the NodeTrackUnit message from JSON.
+func (x *NodeTrackUnit) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "format":
+			s.AddField("format")
+			x.Format = s.ReadBytes()
+		case "frame":
+			if s.ReadNil() {
+				x.Frame = nil
+				return
+			}
+			x.Frame = &track.Frame{}
+			x.Frame.UnmarshalProtoJSON(s.WithField("frame", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the NodeTrackUnit from JSON.
+func (x *NodeTrackUnit) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the NodeTrackEnded message to JSON.
+func (x *NodeTrackEnded) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Error != "" || s.HasField("error") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("error")
+		s.WriteString(x.Error)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the NodeTrackEnded to JSON.
+func (x *NodeTrackEnded) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the NodeTrackEnded message from JSON.
+func (x *NodeTrackEnded) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "error":
+			s.AddField("error")
+			x.Error = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the NodeTrackEnded from JSON.
+func (x *NodeTrackEnded) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the WatchFlowgraphRequest message to JSON.
 func (x *WatchFlowgraphRequest) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -7596,6 +8288,269 @@ func (m *UpdateFlowgraphResponse) MarshalToSizedBufferVT(dAtA []byte) (int, erro
 	return len(dAtA) - i, nil
 }
 
+func (m *WatchNodeTrackRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *WatchNodeTrackRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WatchNodeTrackRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Port) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Port)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.NodeId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.NodeId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *NodeTrackEvent) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *NodeTrackEvent) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *NodeTrackEvent) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if vtmsg, ok := m.State.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *NodeTrackEvent_Device) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *NodeTrackEvent_Device) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Device != nil {
+		size, err := m.Device.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *NodeTrackEvent_Opened) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *NodeTrackEvent_Opened) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Opened != nil {
+		size, err := m.Opened.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x12
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *NodeTrackEvent_Unit) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *NodeTrackEvent_Unit) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Unit != nil {
+		size, err := m.Unit.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x1a
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *NodeTrackEvent_Ended) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *NodeTrackEvent_Ended) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Ended != nil {
+		size, err := m.Ended.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x22
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *NodeTrackUnit) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *NodeTrackUnit) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *NodeTrackUnit) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Frame != nil {
+		size, err := m.Frame.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Format) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Format)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *NodeTrackEnded) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *NodeTrackEnded) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *NodeTrackEnded) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Error) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Error)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *WatchFlowgraphRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -8740,6 +9695,117 @@ func (m *UpdateFlowgraphResponse) SizeVT() (n int) {
 	return n
 }
 
+func (m *WatchNodeTrackRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.NodeId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Port)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *NodeTrackEvent) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if vtmsg, ok := m.State.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *NodeTrackEvent_Device) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Device != nil {
+		l = m.Device.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *NodeTrackEvent_Opened) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Opened != nil {
+		l = m.Opened.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *NodeTrackEvent_Unit) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Unit != nil {
+		l = m.Unit.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *NodeTrackEvent_Ended) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Ended != nil {
+		l = m.Ended.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *NodeTrackUnit) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Format)
+	if m.Frame != nil {
+		l = m.Frame.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *NodeTrackEnded) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *WatchFlowgraphRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -9734,6 +10800,96 @@ func (x *UpdateFlowgraphResponse) MarshalProtoText() string {
 }
 
 func (x *UpdateFlowgraphResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *WatchNodeTrackRequest) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "WatchNodeTrackRequest")
+	if x.NodeId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "node_id")
+		protobuf_go_lite.TextWriteString(&sb, x.NodeId)
+	}
+	if x.Port != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "port")
+		protobuf_go_lite.TextWriteString(&sb, x.Port)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WatchNodeTrackRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *NodeTrackEvent) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "NodeTrackEvent")
+	switch body := x.State.(type) {
+	case *NodeTrackEvent_Device:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "device")
+		if body.Device == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &device.DeviceAvailability{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Device)
+		}
+	case *NodeTrackEvent_Opened:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "opened")
+		if body.Opened == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &track.Opened{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Opened)
+		}
+	case *NodeTrackEvent_Unit:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "unit")
+		if body.Unit == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &NodeTrackUnit{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Unit)
+		}
+	case *NodeTrackEvent_Ended:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "ended")
+		if body.Ended == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &NodeTrackEnded{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Ended)
+		}
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *NodeTrackEvent) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *NodeTrackUnit) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "NodeTrackUnit")
+	if len(x.Format) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "format")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Format)
+	}
+	if x.Frame != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "frame")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Frame)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *NodeTrackUnit) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *NodeTrackEnded) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "NodeTrackEnded")
+	if x.Error != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error")
+		protobuf_go_lite.TextWriteString(&sb, x.Error)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *NodeTrackEnded) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -11890,6 +13046,311 @@ func (m *UpdateFlowgraphResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *WatchNodeTrackRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: WatchNodeTrackRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: WatchNodeTrackRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NodeId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.NodeId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Port", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Port = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *NodeTrackEvent) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: NodeTrackEvent: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: NodeTrackEvent: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Device", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*NodeTrackEvent_Device); ok {
+				if err := oneof.Device.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &device.DeviceAvailability{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &NodeTrackEvent_Device{Device: v}
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Opened", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*NodeTrackEvent_Opened); ok {
+				if err := oneof.Opened.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &track.Opened{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &NodeTrackEvent_Opened{Opened: v}
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Unit", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*NodeTrackEvent_Unit); ok {
+				if err := oneof.Unit.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &NodeTrackUnit{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &NodeTrackEvent_Unit{Unit: v}
+			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Ended", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*NodeTrackEvent_Ended); ok {
+				if err := oneof.Ended.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &NodeTrackEnded{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &NodeTrackEvent_Ended{Ended: v}
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *NodeTrackUnit) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: NodeTrackUnit: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: NodeTrackUnit: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Format", wireType)
+			}
+			m.Format, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Format, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Frame", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Frame == nil {
+				m.Frame = &track.Frame{}
+			}
+			if err := m.Frame.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *NodeTrackEnded) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: NodeTrackEnded: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: NodeTrackEnded: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Error", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Error = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

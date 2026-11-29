@@ -1,0 +1,235 @@
+import { DeviceAvailabilityState } from '@s4wave/sdk/device/device.pb.js'
+import type { NodeTrackEvent } from '@s4wave/sdk/flowgraph/flowgraph.pb.js'
+import { Poses } from '@s4wave/sdk/scene/posetrack/posetrack.pb.js'
+import type { LivePose, Transform } from '@s4wave/sdk/scene/scene.pb.js'
+
+// FRESH_MS is how long a pose shows as live after it arrives. Poses carry
+// their source's capture time, but the source's clock is another Device's,
+// so freshness runs on this viewer's clock: a pose is fresh for a second
+// after one with a newer capture time arrives.
+export const FRESH_MS = 1000
+
+// TrackState is the viewer's subscription to one pose track, as
+// SceneEntity.tla's track and known variables name it: connecting until the
+// Device admits it, open while units arrive, ended when the Device stopped
+// serving it or the watch failed, and offline while the transport reports
+// the Device gone.
+export type TrackState =
+  | { kind: 'connecting' }
+  | { kind: 'open' }
+  | { kind: 'ended'; message: string }
+  | { kind: 'offline' }
+
+// LiveState is what a live frame shows, SceneEntity.tla's LiveView: offline,
+// connecting or ended from its track, then live for a pose under a second
+// old, or stale holding the last pose, or the stored placement before one.
+export type LiveState = 'connecting' | 'live' | 'stale' | 'ended' | 'offline'
+
+// TrackEvent is a watched event, or the viewer starting or failing a watch.
+export type TrackEvent =
+  | { kind: 'watch'; event: NodeTrackEvent }
+  | { kind: 'subscribe' }
+  | { kind: 'failed'; message: string }
+
+// initialTrack is a track before its first event.
+export const initialTrack: TrackState = { kind: 'connecting' }
+
+// reduceTrack moves a track by one event. A unit or Opened that the server
+// sent before it saw the Device go is ignored, so offline holds until the
+// Device returns; any online report after an end subscribes again, as the
+// server does.
+export function reduceTrack(state: TrackState, ev: TrackEvent): TrackState {
+  if (ev.kind === 'subscribe') return initialTrack
+  if (ev.kind === 'failed') return { kind: 'ended', message: ev.message }
+  const s = ev.event.state
+  switch (s?.case) {
+    case 'device': {
+      const st = s.value.state ?? DeviceAvailabilityState.UNKNOWN
+      if (st === DeviceAvailabilityState.OFFLINE) return { kind: 'offline' }
+      if (st === DeviceAvailabilityState.UNKNOWN) {
+        return { kind: 'ended', message: 'Its Device has no known peer.' }
+      }
+      return state.kind === 'offline' || state.kind === 'ended'
+        ? initialTrack
+        : state
+    }
+    case 'opened':
+      return state.kind === 'connecting' ? { kind: 'open' } : state
+    case 'ended':
+      if (state.kind === 'offline') return state
+      return {
+        kind: 'ended',
+        message: s.value.error || 'The track stopped.',
+      }
+    default:
+      return state
+  }
+}
+
+// trackKey names a pose track: the node port a LivePose points at.
+export function trackKey(live: LivePose): string {
+  return `${live.flowgraphKey ?? ''}\n${live.nodeId ?? ''}\n${live.port ?? ''}`
+}
+
+// parseTrackKey is the LivePose a trackKey names.
+export function parseTrackKey(key: string): LivePose {
+  const [flowgraphKey, nodeId, port] = key.split('\n')
+  return { flowgraphKey, nodeId, port }
+}
+
+// LiveFrame is a frame's newest live pose and when it stops being fresh.
+interface LiveFrame {
+  transform: Transform
+  capturedAt: number
+  freshUntil: number
+}
+
+// Track is one followed pose track and its frames' newest poses.
+interface Track {
+  state: TrackState
+  frames: Map<string, LiveFrame>
+}
+
+// LivePoses holds the live poses of a Scene's tracked frames outside React:
+// the canvas reads them on every unit, while React re-renders only when a
+// frame's LiveState changes. One timer, set for the earliest fresh pose's
+// deadline, marks poses stale.
+export class LivePoses {
+  private readonly tracks = new Map<string, Track>()
+  private readonly poseListeners = new Set<() => void>()
+  private readonly stateListeners = new Set<() => void>()
+  private statesVersion = 0
+  private timer: ReturnType<typeof setTimeout> | undefined
+  private timerAt = Infinity
+  private checkedAt = -Infinity
+
+  // now reads the viewer's clock in milliseconds.
+  constructor(private readonly now: () => number = () => performance.now()) {}
+
+  // subscribePoses calls onChange after a unit moves a frame.
+  readonly subscribePoses = (onChange: () => void) => {
+    this.poseListeners.add(onChange)
+    return () => this.poseListeners.delete(onChange)
+  }
+
+  // subscribeStates calls onChange after a frame's LiveState changes.
+  readonly subscribeStates = (onChange: () => void) => {
+    this.stateListeners.add(onChange)
+    return () => this.stateListeners.delete(onChange)
+  }
+
+  // getStatesVersion counts LiveState changes, for useSyncExternalStore.
+  readonly getStatesVersion = () => this.statesVersion
+
+  // dispatch applies one event to the track named by key.
+  dispatch(key: string, ev: TrackEvent) {
+    let track = this.tracks.get(key)
+    if (!track) {
+      track = { state: initialTrack, frames: new Map() }
+      this.tracks.set(key, track)
+    }
+    const next = reduceTrack(track.state, ev)
+    let changed = next !== track.state
+    track.state = next
+    if (
+      ev.kind === 'watch' &&
+      ev.event.state?.case === 'unit' &&
+      next.kind === 'open'
+    ) {
+      const frame = ev.event.state.value.frame
+      const poses = Poses.fromBinary(frame?.data ?? new Uint8Array())
+      changed = this.apply(track, poses, frame?.keyframe ?? false) || changed
+      for (const listener of this.poseListeners) listener()
+    }
+    if (changed) this.statesChanged()
+  }
+
+  // drop forgets a track no frame names any more.
+  drop(key: string) {
+    if (this.tracks.delete(key)) this.statesChanged()
+  }
+
+  // state is what a frame moved by live shows.
+  state(live: LivePose, frameKey: string): LiveState {
+    const track = this.tracks.get(trackKey(live))
+    const state = track?.state ?? initialTrack
+    if (state.kind !== 'open') return state.kind
+    const frame = track?.frames.get(frameKey)
+    return frame && frame.freshUntil > this.now() ? 'live' : 'stale'
+  }
+
+  // message is why a frame's track ended, or undefined.
+  message(live: LivePose): string | undefined {
+    const state = this.tracks.get(trackKey(live))?.state
+    return state?.kind === 'ended' ? state.message : undefined
+  }
+
+  // transform is a frame's newest live pose relative to its parent, kept
+  // through stale, offline and ended so the marker holds its last spot; or
+  // undefined before the first pose.
+  transform(live: LivePose, frameKey: string): Transform | undefined {
+    return this.tracks.get(trackKey(live))?.frames.get(frameKey)?.transform
+  }
+
+  // dispose stops the stale timer.
+  dispose() {
+    clearTimeout(this.timer)
+  }
+
+  // apply moves the frames a unit names; a keyframe also forgets frames the
+  // track no longer serves. It reports whether a frame turned fresh or left.
+  private apply(track: Track, poses: Poses, keyframe: boolean): boolean {
+    const now = this.now()
+    let turned = false
+    const frames = keyframe ? new Map<string, LiveFrame>() : track.frames
+    for (const pose of poses.poses ?? []) {
+      const key = pose.frameKey ?? ''
+      if (!key || !pose.transform) continue
+      const capturedAt = pose.capturedAt?.getTime() ?? 0
+      const prev = track.frames.get(key)
+      let freshUntil = prev?.freshUntil ?? 0
+      if (!prev || capturedAt > prev.capturedAt) {
+        if (freshUntil <= now) turned = true
+        freshUntil = now + FRESH_MS
+      }
+      frames.set(key, { transform: pose.transform, capturedAt, freshUntil })
+    }
+    if (frames.size < track.frames.size) turned = true
+    track.frames = frames
+    if (turned) this.schedule(now + FRESH_MS)
+    return turned
+  }
+
+  // schedule sets the stale timer for at unless it fires sooner.
+  private schedule(at: number) {
+    if (this.timerAt <= at) return
+    clearTimeout(this.timer)
+    this.timerAt = at
+    this.timer = setTimeout(() => this.expire(), at - this.now())
+  }
+
+  // expire marks the poses whose second passed since the last check stale,
+  // and sets the timer for the next fresh one.
+  private expire() {
+    this.timer = undefined
+    this.timerAt = Infinity
+    const now = this.now()
+    let next = Infinity
+    let expired = false
+    for (const track of this.tracks.values()) {
+      for (const { freshUntil } of track.frames.values()) {
+        if (freshUntil > now) next = Math.min(next, freshUntil)
+        else if (freshUntil > this.checkedAt) expired = true
+      }
+    }
+    this.checkedAt = now
+    if (expired) this.statesChanged()
+    if (next !== Infinity) this.schedule(next)
+  }
+
+  // statesChanged tells React a LiveState may have changed.
+  private statesChanged() {
+    this.statesVersion++
+    for (const listener of this.stateListeners) listener()
+  }
+}

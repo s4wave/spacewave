@@ -59,4 +59,25 @@ describe('composeFrames', () => {
     expect(poses.get('c1')).toBeNull()
     expect(poses.get('c2')).toBeNull()
   })
+
+  it('moves a live frame and its children, composing only the keys asked', () => {
+    const poses = composeFrames(
+      set({
+        root: { frame: frame(0), objects: [] },
+        cam: { frame: frame(1), parent: 'root', objects: [] },
+        lens: { frame: frame(0.5), parent: 'cam', objects: [] },
+        still: { frame: frame(3), parent: 'root', objects: [] },
+      }),
+      'root',
+      (key) =>
+        key === 'cam'
+          ? { position: { x: 4, y: 0, z: 0 }, scale: 1 }
+          : undefined,
+      ['lens'],
+    )
+    // The live pose moves cam and the lens it carries; still is not read.
+    expect(poses.get('cam')?.elements[12]).toBe(4)
+    expect(poses.get('lens')?.elements[12]).toBe(4.5)
+    expect(poses.has('still')).toBe(false)
+  })
 })
