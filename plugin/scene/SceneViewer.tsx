@@ -33,7 +33,10 @@ import { getObjectKey } from '@s4wave/web/object/object.js'
 import { useOpenObject } from '@s4wave/web/object/ObjectLink.js'
 import { ObjectViewerNotFoundState } from '@s4wave/web/object/ObjectViewerNotFoundState.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
+import {
+  useStateAtomValue,
+  useStateNamespace,
+} from '@s4wave/web/state/persist.js'
 import { useObjectQuery } from '@s4wave/web/sync/useObjectQuery.js'
 
 import {
@@ -342,10 +345,13 @@ function hasWebGL2(): boolean {
   return !!document.createElement('canvas').getContext('webgl2')
 }
 
-// sceneStatus is the Scene object's state: a value is ready, a finished read
-// with no value means the object was deleted.
-function sceneStatus(scene: Resource<Scene | null>): SceneStatus {
-  if (scene.value) return 'ready'
+// sceneStatus is the Scene object's state: a value is ready once the saved
+// camera is read, a finished read with no value means the object was deleted.
+function sceneStatus(
+  scene: Resource<Scene | null>,
+  cameraLoading: boolean,
+): SceneStatus {
+  if (scene.value) return cameraLoading ? 'loading' : 'ready'
   return scene.loading ? 'loading' : 'gone'
 }
 
@@ -446,12 +452,15 @@ export default function SceneViewer({
     [frames.value, root, live, past, clock, time],
   )
 
-  // The camera is per tab, so a reload keeps the view.
+  // The camera is per tab, so a reload keeps the view. The canvas reads it
+  // once, as it mounts, so the Scene opens only once the camera is read.
   const ns = useStateNamespace(['scene'])
-  const [pose, setPose] = useStateAtom<CameraPose | null>(ns, 'camera', null)
+  const camera = useStateAtomValue<CameraPose | null>(ns, 'camera', null)
+  const pose = camera.value
+  const setPose = camera.setValue
   const anchor = frames.value?.rows.get(root)?.frame?.anchor ?? null
 
-  const status = sceneStatus(scene)
+  const status = sceneStatus(scene, camera.loading)
   const view = sceneView(
     gl,
     status,

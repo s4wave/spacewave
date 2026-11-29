@@ -12,7 +12,10 @@ import superjson, { type SuperJSONResult } from 'superjson'
 import { useLatestRef } from '@aptre/bldr-react'
 import isDeepEqual from '@s4wave/web/util/isEqual.js'
 import type { StateAtomAccessor } from './useBackendStateAtom.js'
-import { useBackendStateAtom } from './useBackendStateAtom.js'
+import {
+  useBackendStateAtom,
+  useBackendStateAtomValue,
+} from './useBackendStateAtom.js'
 import {
   useStateAtomRegistryContext,
   type StateAtomScope,
@@ -343,11 +346,32 @@ export function useParentStateNamespace(): StateNamespace {
   )
 }
 
+// useStateAtom is a persisted state atom as a [value, setValue] pair.
 export function useStateAtom<T>(
   namespace: StateNamespace | null,
   key: string,
   defaultValue: T,
 ): [T, (update: T | ((prev: T) => T)) => void] {
+  const { value, setValue } = useStateAtomValue(namespace, key, defaultValue)
+  return [value, setValue]
+}
+
+// StateAtomValue is a persisted state atom's value and setter. loading is
+// true while a backend atom is still being read, when value is the default
+// and not yet the stored one; an in-memory atom never loads.
+export interface StateAtomValue<T> {
+  value: T
+  setValue: (update: T | ((prev: T) => T)) => void
+  loading: boolean
+}
+
+// useStateAtomValue is a persisted state atom with its loading state, for a
+// consumer that reads the stored value once, such as an initial camera.
+export function useStateAtomValue<T>(
+  namespace: StateNamespace | null,
+  key: string,
+  defaultValue: T,
+): StateAtomValue<T> {
   const context = useParentStateNamespace()
   const path = namespace?.namespace ?? context.namespace
   const accessor = namespace?.stateAtomAccessor ?? context.stateAtomAccessor
@@ -357,7 +381,7 @@ export function useStateAtom<T>(
   // useBackendStateAtom is always called (hooks must be unconditional) and uses
   // nullAccessor when inactive.
   const storeId = useMemo(() => [...path, key].join('/'), [path, key])
-  const backendResult = useBackendStateAtom<T>(
+  const backend = useBackendStateAtomValue<T>(
     accessor ?? nullAccessor,
     storeId,
     defaultValue,
@@ -398,8 +422,14 @@ export function useStateAtom<T>(
     hasAccessor ? null : getStateAtomScope(stateAtom),
   )
 
-  if (hasAccessor) return backendResult
-  return [memoryValue, setValue]
+  if (hasAccessor) {
+    return {
+      value: backend.value,
+      setValue: backend.setValue,
+      loading: backend.loading,
+    }
+  }
+  return { value: memoryValue, setValue, loading: false }
 }
 
 function getDeepValue<T>(
