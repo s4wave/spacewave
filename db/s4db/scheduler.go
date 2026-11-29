@@ -19,10 +19,25 @@ const memtableStall = 2
 // for a flush.
 const memtableCeiling = 8
 
-// scheduler runs this handle's background jobs: it watches the published
-// state for the flush trigger, runs the flusher, releases
-// what the jobs made pending, and marks a quiet file so its pending chunks
-// can be freed.
+// scheduler runs this handle's background jobs and owns their state: it
+// watches the published state for the flush trigger, runs the flush, merge
+// and clean steps, releases what the jobs made pending, and marks a quiet file
+// so its pending chunks can be freed. The jobs reach the idle thread, the
+// cleaner and the release step through the scheduler, never through the DB.
+//
+// Its lifecycle is running from startScheduler until stop cancels it, then
+// stopped once done closes. A read-only handle has none.
+//
+// Invariants:
+//   - Only the loop runs the flush, merge and clean steps, one at a time, in
+//     the order run gives. The release step, which they and the loop call, is
+//     serialized by mtx and alone touches the release pass state.
+//   - Every reservation a step takes is recorded or freed before the step
+//     returns (abandon). Past its build a step finishes its records even when
+//     stop cancelled it, so no reservation outlives a clean close.
+//   - Each step runs at most one writer slice at a time, so a foreground
+//     commit waits behind one slice at most: a release step or a move batch.
+//   - Nothing a clean step publishes refers into the cleaner's buffer.
 type scheduler struct {
 	// releaseCursor resumes bounded free batches without rescanning their prefix.
 	// mtx guards it with the other release state.
@@ -51,14 +66,13 @@ type scheduler struct {
 	mtx sync.Mutex
 }
 
-// startScheduler publishes db's scheduler before starting its background loop.
-func startScheduler(db *DB) {
+// startScheduler starts db's background loop and returns its scheduler.
+func startScheduler(db *DB) *scheduler {
 	// Start the loop with its own context, cancelled by stop.
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &scheduler{db: db, idle: newIdleThread(ctx), ctx: ctx, cancel: cancel, done: make(chan struct{})}
-	s.cleaner = &cleaner{db: db}
-	db.sched = s
+	s := &scheduler{db: db, idle: newIdleThread(ctx), cleaner: &cleaner{}, ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	go s.run()
+	return s
 }
 
 // stop ends the jobs and waits for the loop. A running flush finishes its
@@ -93,7 +107,7 @@ func (s *scheduler) run() {
 
 		// Flush when the memtable or the log since the last flush passed the
 		// budget. The writer-owner lock excludes another process's scheduler.
-		if st.flushDue(s.db.budget) && s.flush() {
+		if st.flushDue(s.db.budget) && s.flushStep(s.ctx) == nil {
 			quietAt = time.Now()
 			continue
 		}
@@ -102,7 +116,7 @@ func (s *scheduler) run() {
 		// at once when level 0 passed its stall. The gate goes first,
 		// since the pick compares runs.
 		if s.fg.wait() <= 0 || st.stalled() {
-			if _, ok := (&mergeJob{db: s.db}).pick(st.m); ok && s.merge() {
+			if _, ok := pickMerge(st.m); ok && s.mergeStep(s.ctx) == nil {
 				quietAt = time.Now()
 				continue
 			}
@@ -111,7 +125,7 @@ func (s *scheduler) run() {
 		// Clean when the slack passed its bound, in a quiet spell unless
 		// urgent.
 		if urgent, ok := s.cleaner.due(st.m); ok && (urgent || s.fg.wait() <= 0) {
-			if s.clean() {
+			if ran, err := s.cleanStep(s.ctx); ran && err == nil {
 				quietAt = time.Now()
 				continue
 			}
@@ -158,22 +172,6 @@ func (s *scheduler) run() {
 		case <-t.C:
 		}
 	}
-}
-
-// flush runs one flush. Only the scheduler's loop runs flush jobs.
-func (s *scheduler) flush() bool {
-	return (&flushJob{db: s.db}).run(s.ctx) == nil
-}
-
-// merge runs one merge. The scheduler runs jobs serially.
-func (s *scheduler) merge() bool {
-	return (&mergeJob{db: s.db}).run(s.ctx) == nil
-}
-
-// clean runs one cleaner step on the scheduler's single loop.
-func (s *scheduler) clean() bool {
-	ran, err := s.cleaner.step(s.ctx)
-	return ran && err == nil
 }
 
 // markStep flushes, appends a mark record carrying the mark that flush

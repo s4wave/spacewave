@@ -133,7 +133,7 @@ func TestRunBuilderRoundTrip(t *testing.T) {
 	}
 
 	// Read even keys back and miss odd ones.
-	rr, err := db.reader(meta)
+	rr, err := db.runs.reader(meta)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestRunBuilderRoundTrip(t *testing.T) {
 	}
 
 	// Scan forward and backward through the run layer.
-	it := &runIter{db: db, meta: meta}
+	it := &runIter{src: db.runs, meta: meta}
 	it.seek(nil, false)
 	count := 0
 	for it.valid() {

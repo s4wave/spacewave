@@ -6,20 +6,14 @@ import (
 	"github.com/pkg/errors"
 )
 
-// flushJob writes the memtable of a snapshot as one level 0 run, as the
-// design's Flush path describes: reserve, build off the lock, the flush
-// record under it, the manifest and superblock off it, then release.
-type flushJob struct {
-	// db is the database.
-	db *DB
-}
-
-// run flushes the memtable through the published state's seq. The caller
-// runs on the sole scheduler loop.
-func (j *flushJob) run(ctx context.Context) error {
+// flushStep writes the memtable through the published state's seq as one
+// level 0 run, as the design's Flush path describes: reserve, build off the
+// lock, the flush record under it, the manifest and superblock off it, then
+// release. Only the scheduler's loop runs it.
+func (s *scheduler) flushStep(ctx context.Context) error {
 	// Take the snapshot: the memtable through its seq is the input, and its
 	// log point is where the superblock replays the memtable from.
-	db := j.db
+	db := s.db
 	st, stripe := db.acquire()
 	defer db.release(st, stripe)
 	if !st.hasUnflushed() {
@@ -48,7 +42,7 @@ func (j *flushJob) run(ctx context.Context) error {
 	})
 	var meta runMeta
 	var buildErr error
-	if err := db.sched.idle.do(ctx, func() {
+	if err := s.idle.do(ctx, func() {
 		st.eachUnflushed(func(e *mentry) bool {
 			buildErr = rb.add(e.key, e.val)
 			return buildErr == nil
@@ -64,11 +58,11 @@ func (j *flushJob) run(ctx context.Context) error {
 	// so no reservation outlives a clean close.
 	ctx = context.WithoutCancel(ctx)
 	if buildErr != nil {
-		return j.abandon(ctx, reserved, buildErr)
+		return s.abandon(ctx, reserved, buildErr)
 	}
 	db.written.Add(rb.written)
 	if err := db.flush.syncThrough(ctx, db.cur.Load().seq); err != nil {
-		return j.abandon(ctx, reserved, err)
+		return s.abandon(ctx, reserved, err)
 	}
 
 	// Append the flush record under the lock and keep the derived state.
@@ -83,7 +77,7 @@ func (j *flushJob) run(ctx context.Context) error {
 		return err
 	})
 	if err != nil {
-		return j.abandon(ctx, reserved, err)
+		return s.abandon(ctx, reserved, err)
 	}
 
 	// Write the manifest and the superblock off the lock, then release what
@@ -94,12 +88,12 @@ func (j *flushJob) run(ctx context.Context) error {
 	if err := db.w.free(ctx, rb.unused()); err != nil {
 		return err
 	}
-	return db.sched.releaseStep(ctx)
+	return s.releaseStep(ctx)
 }
 
 // abandon frees a failed job's reservation and returns its error.
-func (j *flushJob) abandon(ctx context.Context, reserved []uint64, cause error) error {
-	_ = j.db.w.free(ctx, reserved)
+func (s *scheduler) abandon(ctx context.Context, reserved []uint64, cause error) error {
+	_ = s.db.w.free(ctx, reserved)
 	return cause
 }
 

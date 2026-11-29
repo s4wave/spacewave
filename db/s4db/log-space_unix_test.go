@@ -256,7 +256,7 @@ func TestLogReserve(t *testing.T) {
 
 	// Resume the real scheduler for the checkpoint stage. A stopped idle
 	// worker cannot execute a flush job.
-	startScheduler(db)
+	db.sched = startScheduler(db)
 	tx, err = db.NewTransaction(ctx, true)
 	if err != nil {
 		t.Fatal(err)
@@ -272,7 +272,7 @@ func TestLogReserve(t *testing.T) {
 	}
 
 	// Publish the checkpoint using the active background worker.
-	if err := (&flushJob{db: db}).run(ctx); err != nil {
+	if err := db.sched.flushStep(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {

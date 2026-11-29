@@ -119,7 +119,7 @@ func openScaled(t *testing.T, keys int) *scaled {
 
 	// Load every run's reader.
 	for _, m := range db.cur.Load().m.runs {
-		if _, err := db.reader(m); err != nil {
+		if _, err := db.runs.reader(m); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -321,14 +321,14 @@ func TestScaling(t *testing.T) {
 		tables[f] = &scaled{db: &DB{}, rc: &readCounter{}}
 		manifests[tables[f]] = scaleManifest(chunks)
 	}
-	sched := &scheduler{cleaner: &cleaner{}}
+	c := &cleaner{}
 	var sink int
 	checks := measure(t, tables, func(s *scaled, _ int) error {
 		m := manifests[s]
-		if _, ok := sched.cleaner.due(m); ok {
+		if _, ok := c.due(m); ok {
 			sink++
 		}
-		if _, ok := (&mergeJob{}).pick(m); ok {
+		if _, ok := pickMerge(m); ok {
 			sink++
 		}
 		if (&state{m: m}).hasPending() {

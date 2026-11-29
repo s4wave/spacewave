@@ -1,7 +1,6 @@
 package s4db
 
 import (
-	"context"
 	"math"
 )
 
@@ -16,13 +15,10 @@ const cleanUrgentDiv = 2
 // cleanBatch bounds the value bytes one cleaner commit moves.
 const cleanBatch = 256 << 10
 
-// cleaner evacuates value chunks whose live fraction fell, moving their live
-// entries into the cold chunk through move commits, and seals emptied chunks,
-// as the design's Clean path describes. It reads a victim on a snapshot off
-// the lock and takes the lock only for its records.
+// cleaner decides which value chunk the scheduler's clean step evacuates,
+// and holds the chunk buffer that step reads its victim into. It takes no
+// lock, and reads the file only in scan.
 type cleaner struct {
-	// db is the database.
-	db *DB
 	// stuck holds the chunks a scan found damaged, with the seq each held
 	// then, so the cleaner passes over them until a commit writes them again.
 	stuck map[uint64]uint64
@@ -138,120 +134,29 @@ func (c *cleaner) victim(m *manifest) (uint64, bool) {
 	return best, bestScore > 0
 }
 
-// step cleans one victim: scans it on a snapshot, commits its live entries
-// into the cold chunk in batches, and seals it once empty. It reports whether
-// it found a victim: slack in free chunks below a top chunk the cleaner cannot
-// move waits for a release step, and a scheduler that counted the empty step
-// as work would spin without reaching its quiet mark. The scheduler's sole
-// loop calls this step.
-func (c *cleaner) step(ctx context.Context) (bool, error) {
-	// Choose the victim on a snapshot.
-	db := c.db
-	st, stripe := db.acquire()
-	victim, ok := c.victim(st.m)
+// choose returns the victim of m, or reports none. With none, the cleaner
+// waits for the victim key to change and drops its buffer.
+func (c *cleaner) choose(m *manifest) (uint64, bool) {
+	victim, ok := c.victim(m)
 	if !ok {
-		c.missed = victimKeyOf(st.m)
+		c.missed = victimKeyOf(m)
 		c.buf = nil
-		db.release(st, stripe)
-		return false, nil
 	}
-	e := st.chunk(victim)
+	return victim, ok
+}
 
-	// A chunk with no live entry is sealed without a scan.
-	if e.live == 0 {
-		db.release(st, stripe)
-		return true, c.seal(ctx, victim)
-	}
-
-	// Take the chunk buffer, which the entries refer into until the next
-	// step overwrites it.
+// scan reads victim from s into the chunk buffer and parses its value
+// entries, which refer into the buffer until the next scan overwrites it. A
+// short read parses what it got.
+func (c *cleaner) scan(s storage, victim uint64) ([]valueEntry, error) {
 	if c.buf == nil {
 		c.buf = make([]byte, chunkSize)
 	}
-
-	// Read and parse the victim off the lock, on the idle thread. A context
-	// that ends before the thread takes the read fails the step.
-	var entries []valueEntry
-	var readErr error
-	if err := db.sched.idle.do(ctx, func() {
-		n, err := db.s.ReadAt(c.buf, fileOff(chunkStart(victim)))
-		if err != nil && n == 0 {
-			readErr = err
-			return
-		}
-		entries = parseValueEntries(c.buf[:n], chunkStart(victim))
-	}); err != nil {
-		readErr = err
-	}
-	if readErr != nil {
-		db.release(st, stripe)
-		return true, readErr
-	}
-
-	// Find the entries the snapshot still points at.
-	live, err := c.liveEntries(st, entries)
-	db.release(st, stripe)
-	if err != nil {
-		return true, err
-	}
-	if len(live) == 0 && e.live != 0 {
-		// The table says live bytes remain but no entry parses as live:
-		// the chunk holds part of a value larger than a chunk, is
-		// damaged, or is still being written. Pass over the chunk until
-		// a commit writes it again.
-		c.remember(victim, e.seq)
-		return true, nil
-	}
-
-	// Move the live entries in batches under the lock. A move applies only
-	// while the key still holds the reference read, which the commit checks
-	// on the state the lock made current.
-	for len(live) != 0 {
-		batch, rest := c.batch(live)
-		live = rest
-		if err := db.w.locked(ctx, func() error {
-			return db.w.commit(ctx, db.cur.Load(), batch, true)
-		}); err != nil {
-			return true, err
-		}
-		if db.WritersWaiting() {
-			return true, nil
-		}
-	}
-
-	// Seal the victim when its live count reached zero.
-	if db.cur.Load().chunk(victim).live == 0 {
-		return true, c.seal(ctx, victim)
-	}
-	return true, nil
-}
-
-// liveEntries returns, as move changes, the entries of a victim whose keys
-// still point at them in st.
-func (c *cleaner) liveEntries(st *state, entries []valueEntry) ([]tentry, error) {
-	// Check each entry's key against the snapshot around the block cache,
-	// with up to lookupInFlight reads in flight.
-	keys := make([][]byte, len(entries))
-	for i := range entries {
-		keys[i] = entries[i].key
-	}
-	live := make([]bool, len(entries))
-	err := c.db.lookupEach(st, keys, nil, false, func(i int, v value, found bool) error {
-		live[i] = found && v.isRef() && v.ref.off == entries[i].off
-		return nil
-	})
-	if err != nil {
+	n, err := s.ReadAt(c.buf, fileOff(chunkStart(victim)))
+	if err != nil && n == 0 {
 		return nil, err
 	}
-
-	// Keep the live entries, in the victim's order.
-	var out []tentry
-	for i, e := range entries {
-		if live[i] {
-			out = append(out, tentry{key: e.key, data: e.data, expect: e.off})
-		}
-	}
-	return out, nil
+	return parseValueEntries(c.buf[:n], chunkStart(victim)), nil
 }
 
 // batch splits off the first changes up to cleanBatch bytes.
@@ -262,23 +167,6 @@ func (c *cleaner) batch(live []tentry) (batch, rest []tentry) {
 		n++
 	}
 	return live[:n], live[n:]
-}
-
-// seal appends the sealed record for an emptied chunk, then runs the release
-// step.
-func (c *cleaner) seal(ctx context.Context, victim uint64) error {
-	db := c.db
-	err := db.w.locked(ctx, func() error {
-		if e := db.cur.Load().chunk(victim); e.kind != chunkValue || e.live != 0 {
-			return nil
-		}
-		_, err := db.w.appendRecord(ctx, &record{kind: kindSealed, chunks: []uint64{victim}})
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	return db.sched.releaseStep(ctx)
 }
 
 // remember marks a chunk stuck at its current seq.

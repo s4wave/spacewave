@@ -12,36 +12,47 @@ import (
 // runReader reads one run: its footer stays in memory, and its partitions and
 // blocks come from the block cache or the file.
 type runReader struct {
-	// db reads the file and holds the cache.
-	db *DB
+	// src reads the file and holds the cache.
+	src *runs
 	// meta describes the run.
 	meta runMeta
 	// footer is the run's decoded footer.
 	footer *runFooter
 }
 
-// runs caches the readers of the runs this handle has read, by run id. A
-// run's footer is read once per handle. Readers of runs a merge removed are
-// dropped when their chunks are freed.
+// runs is this handle's read side of the runs: it reads their blocks from the
+// file through the block cache, and caches the readers of the runs this handle
+// has read, by run id. A run's footer is read once per handle. Readers and
+// cached blocks of runs a merge removed are dropped when the merge publishes.
 type runs struct {
+	// s is the database file, the same handle the writer writes.
+	s storage
+	// cache holds run blocks, index partitions and filters.
+	cache *blockCache
 	// mtx guards readers.
 	mtx sync.Mutex
 	// readers maps each run id to its reader.
 	readers map[uint64]*runReader
 }
 
+// newRuns returns the read side of the runs in s, with a block cache of
+// cacheBytes.
+func newRuns(s storage, cacheBytes int64) *runs {
+	return &runs{s: s, cache: newBlockCache(cacheBytes), readers: make(map[uint64]*runReader)}
+}
+
 // reader returns the reader of run m, reading its footer the first time.
-func (db *DB) reader(m runMeta) (*runReader, error) {
+func (rs *runs) reader(m runMeta) (*runReader, error) {
 	// Serve a known reader.
-	db.runs.mtx.Lock()
-	r := db.runs.readers[m.id]
-	db.runs.mtx.Unlock()
+	rs.mtx.Lock()
+	r := rs.readers[m.id]
+	rs.mtx.Unlock()
 	if r != nil {
 		return r, nil
 	}
 
 	// Read and decode the footer.
-	b, err := db.readChecked(m.footer, nil)
+	b, err := rs.readChecked(m.footer, nil)
 	if err != nil {
 		return nil, errors.Wrapf(err, "run %d footer", m.id)
 	}
@@ -51,32 +62,31 @@ func (db *DB) reader(m runMeta) (*runReader, error) {
 	}
 
 	// Keep the reader, or the one another goroutine kept meanwhile.
-	r = &runReader{db: db, meta: m, footer: f}
-	db.runs.mtx.Lock()
-	if known := db.runs.readers[m.id]; known != nil {
+	r = &runReader{src: rs, meta: m, footer: f}
+	rs.mtx.Lock()
+	if known := rs.readers[m.id]; known != nil {
 		r = known
 	} else {
-		db.runs.readers[m.id] = r
+		rs.readers[m.id] = r
 	}
-	db.runs.mtx.Unlock()
+	rs.mtx.Unlock()
 	return r, nil
 }
 
-// forgetRuns drops the readers and cached blocks of the runs a merge
-// removed.
-func (db *DB) forgetRuns(ids []uint64) {
+// forget drops the readers and cached blocks of the runs a merge removed.
+func (rs *runs) forget(ids []uint64) {
 	for _, id := range ids {
-		db.runs.mtx.Lock()
-		delete(db.runs.readers, id)
-		db.runs.mtx.Unlock()
-		db.cache.drop(id)
+		rs.mtx.Lock()
+		delete(rs.readers, id)
+		rs.mtx.Unlock()
+		rs.cache.drop(id)
 	}
 }
 
 // readChecked reads the bytes at r into buf and checks them. With no buf the
 // read gets a buffer of its exact size. A reused buf too small is replaced by
 // one a quarter larger than r, so it settles at the largest block it holds.
-func (db *DB) readChecked(r ref, buf []byte) ([]byte, error) {
+func (rs *runs) readChecked(r ref, buf []byte) ([]byte, error) {
 	// Choose the buffer, then read and check.
 	var b []byte
 	switch n := int(r.n); {
@@ -87,7 +97,7 @@ func (db *DB) readChecked(r ref, buf []byte) ([]byte, error) {
 	default:
 		b = buf[:n]
 	}
-	if _, err := db.s.ReadAt(b, fileOff(r.off)); err != nil {
+	if _, err := rs.s.ReadAt(b, fileOff(r.off)); err != nil {
 		return nil, err
 	}
 	if checksum(b) != r.crc {
@@ -103,7 +113,7 @@ func (db *DB) readChecked(r ref, buf []byte) ([]byte, error) {
 func (rr *runReader) block(r ref, scratch *[]byte) ([]byte, error) {
 	// Serve the cache.
 	k := cacheKey{run: rr.meta.id, off: r.off}
-	if b := rr.db.cache.get(k); b != nil {
+	if b := rr.src.cache.get(k); b != nil {
 		return b, nil
 	}
 
@@ -112,12 +122,12 @@ func (rr *runReader) block(r ref, scratch *[]byte) ([]byte, error) {
 	if scratch != nil {
 		buf = *scratch
 	}
-	b, err := rr.db.readChecked(r, buf)
+	b, err := rr.src.readChecked(r, buf)
 	if err != nil {
 		return nil, err
 	}
 	if scratch == nil {
-		rr.db.cache.put(k, b)
+		rr.src.cache.put(k, b)
 	} else {
 		*scratch = b
 	}
@@ -234,7 +244,7 @@ func (db *DB) lookupRuns(st *state, key []byte, sc *getScratch) (value, bool, er
 			if bytes.Compare(key, m.smallest) < 0 || bytes.Compare(key, m.largest) > 0 {
 				continue
 			}
-			rr, err := db.reader(*m)
+			rr, err := db.runs.reader(*m)
 			if err != nil {
 				return value{}, false, err
 			}
@@ -289,7 +299,7 @@ func (db *DB) runLayers(st *state, prefix []byte) []layer {
 		if level == 0 {
 			for _, m := range lv {
 				if bytes.Compare(m.largest, prefix) >= 0 && (end == nil || bytes.Compare(m.smallest, end) < 0) {
-					layers = append(layers, &runIter{db: db, meta: m, cache: true})
+					layers = append(layers, &runIter{src: db.runs, meta: m, cache: true})
 				}
 			}
 			continue
@@ -302,7 +312,7 @@ func (db *DB) runLayers(st *state, prefix []byte) []layer {
 			hi = sort.Search(len(lv), func(i int) bool { return bytes.Compare(lv[i].smallest, end) >= 0 })
 		}
 		if lo < hi {
-			layers = append(layers, newLevelIter(db, lv[lo:hi]))
+			layers = append(layers, newLevelIter(db.runs, lv[lo:hi]))
 		}
 	}
 	return layers
@@ -314,8 +324,8 @@ func (db *DB) runLayers(st *state, prefix []byte) []layer {
 // few entries rather than every block it touches. In reverse the iterator
 // decodes each block whole, since stepping back needs the entries before.
 type runIter struct {
-	// db reads the run.
-	db *DB
+	// src reads the run.
+	src *runs
 	// meta describes the run.
 	meta runMeta
 	// cache reads through the block cache. Scans do. Background jobs do
@@ -355,7 +365,7 @@ func (it *runIter) open() bool {
 	if it.rr != nil || it.err != nil {
 		return it.err == nil
 	}
-	it.rr, it.err = it.db.reader(it.meta)
+	it.rr, it.err = it.src.reader(it.meta)
 	return it.err == nil
 }
 

@@ -10,8 +10,8 @@ import (
 // another through one run layer at a time, and a scan over many runs of a
 // level costs the merge one layer, not one per run.
 type levelIter struct {
-	// db reads the runs.
-	db *DB
+	// src reads the runs.
+	src *runs
 	// runs are the level's runs that may hold keys in range, in key order.
 	runs []runMeta
 	// i indexes the run cur reads.
@@ -23,8 +23,8 @@ type levelIter struct {
 }
 
 // newLevelIter returns a layer over runs, a level's runs in key order.
-func newLevelIter(db *DB, runs []runMeta) *levelIter {
-	return &levelIter{db: db, runs: runs}
+func newLevelIter(src *runs, runs []runMeta) *levelIter {
+	return &levelIter{src: src, runs: runs}
 }
 
 // valid reports whether the layer is on an entry.
@@ -110,7 +110,7 @@ func (l *levelIter) open() {
 		l.cur = nil
 		return
 	}
-	l.cur = &runIter{db: l.db, meta: l.runs[l.i], cache: true}
+	l.cur = &runIter{src: l.src, meta: l.runs[l.i], cache: true}
 }
 
 // _ is a type assertion

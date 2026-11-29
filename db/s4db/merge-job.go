@@ -6,14 +6,6 @@ import (
 	"sort"
 )
 
-// mergeJob combines runs level by level, as the design's Merge path
-// describes: pick, reserve, merge off the lock, the merge record under it, the
-// manifest and superblock off it, then release.
-type mergeJob struct {
-	// db is the database.
-	db *DB
-}
-
 // mergePick is one chosen merge: its inputs and the level its outputs take.
 type mergePick struct {
 	// inputs are the runs merged, newest first.
@@ -55,8 +47,8 @@ func (m *manifest) overlapping(level uint8, lo, hi []byte) []runMeta {
 	return runs[a:max(a, b)]
 }
 
-// pick chooses the next merge of m, or reports none. The level furthest over
-// its target merges, as in Pebble: level 0 scores its runs against
+// pickMerge chooses the next merge of m, or reports none. The level furthest
+// over its target merges, as in Pebble: level 0 scores its runs against
 // level0Trigger and merges whole into level 1, and each lower level scores its
 // bytes against its target and gives its run with the least overlap below.
 // Scoring level 0 against the others matters under a steady commit stream,
@@ -65,7 +57,7 @@ func (m *manifest) overlapping(level uint8, lo, hi []byte) []runMeta {
 // top chunk goes first when free chunks sit below it, so the end can fall.
 // Level 0 runs overlap and are read newest first, so one of them never moves
 // down alone: a level 0 run at the top takes the whole level with it.
-func (j *mergeJob) pick(m *manifest) (mergePick, bool) {
+func pickMerge(m *manifest) (mergePick, bool) {
 	// Prefer the run at the top of a file with free chunks below.
 	sizes := m.levelBytes()
 	top, hasTop := m.topRun()
@@ -156,13 +148,16 @@ func (m *manifest) topRun() (runMeta, bool) {
 	return runMeta{}, false
 }
 
-// run performs one merge. The sole scheduler loop calls it.
-func (j *mergeJob) run(ctx context.Context) error {
+// mergeStep performs one merge, combining runs level by level as the design's
+// Merge path describes: pick, reserve, merge off the lock, the merge record
+// under it, the manifest and superblock off it, then release. Only the
+// scheduler's loop runs it.
+func (s *scheduler) mergeStep(ctx context.Context) error {
 	// Choose the merge on a snapshot.
-	db := j.db
+	db := s.db
 	st, stripe := db.acquire()
 	defer db.release(st, stripe)
-	pick, ok := j.pick(st.m)
+	pick, ok := pickMerge(st.m)
 	if !ok {
 		return nil
 	}
@@ -193,8 +188,8 @@ func (j *mergeJob) run(ctx context.Context) error {
 	var outputs []runMeta
 	var unused []uint64
 	var mergeErr error
-	if err := db.sched.idle.do(ctx, func() {
-		outputs, unused, mergeErr = j.merge(pick, runChunks, more)
+	if err := s.idle.do(ctx, func() {
+		outputs, unused, mergeErr = s.mergeRuns(pick, runChunks, more)
 	}); err != nil {
 		mergeErr = err
 	}
@@ -203,10 +198,10 @@ func (j *mergeJob) run(ctx context.Context) error {
 	// so no reservation outlives a clean close.
 	ctx = context.WithoutCancel(ctx)
 	if mergeErr != nil {
-		return j.abandon(ctx, reserved, mergeErr)
+		return s.abandon(ctx, reserved, mergeErr)
 	}
 	if err := db.flush.syncThrough(ctx, db.cur.Load().seq); err != nil {
-		return j.abandon(ctx, reserved, err)
+		return s.abandon(ctx, reserved, err)
 	}
 
 	// Append the merge record under the lock and keep the derived manifest.
@@ -227,7 +222,7 @@ func (j *mergeJob) run(ctx context.Context) error {
 		return err
 	})
 	if err != nil {
-		return j.abandon(ctx, reserved, err)
+		return s.abandon(ctx, reserved, err)
 	}
 
 	// Write the manifest and superblock, forget the inputs, free the unused
@@ -235,21 +230,21 @@ func (j *mergeJob) run(ctx context.Context) error {
 	if err := db.publishManifest(next, mchunks); err != nil {
 		return err
 	}
-	db.forgetRuns(removed)
+	db.runs.forget(removed)
 	if err := db.w.free(ctx, unused); err != nil {
 		return err
 	}
-	return db.sched.releaseStep(ctx)
+	return s.releaseStep(ctx)
 }
 
-// merge reads the inputs through a merge of their layers, newest first, and
-// writes output runs of runTarget into chunks, taking more when they run
+// mergeRuns reads the inputs through a merge of their layers, newest first,
+// and writes output runs of runTarget into chunks, taking more when they run
 // out, returning the runs and the chunks left unused.
-func (j *mergeJob) merge(pick mergePick, chunks []uint64, more func() (uint64, error)) ([]runMeta, []uint64, error) {
+func (s *scheduler) mergeRuns(pick mergePick, chunks []uint64, more func() (uint64, error)) ([]runMeta, []uint64, error) {
 	// Open a layer per input, newest first.
 	layers := make([]layer, 0, len(pick.inputs))
 	for _, r := range pick.inputs {
-		layers = append(layers, &runIter{db: j.db, meta: r})
+		layers = append(layers, &runIter{src: s.db.runs, meta: r})
 	}
 	for _, l := range layers {
 		l.seek(nil, false)
@@ -283,7 +278,7 @@ func (j *mergeJob) merge(pick mergePick, chunks []uint64, more func() (uint64, e
 		// Drop a tombstone at the bottom. Write the rest.
 		if !ent.del || !pick.bottom {
 			if rb == nil {
-				rb = newRunBuilder(j.db.s, chunks, more)
+				rb = newRunBuilder(s.db.s, chunks, more)
 			}
 			if err := rb.add(key, ent.val); err != nil {
 				return nil, nil, err
@@ -295,7 +290,7 @@ func (j *mergeJob) merge(pick mergePick, chunks []uint64, more func() (uint64, e
 				}
 				outputs = append(outputs, meta)
 				chunks = rb.unused()
-				j.db.written.Add(rb.written)
+				s.db.written.Add(rb.written)
 				rb = nil
 			}
 		}
@@ -306,7 +301,7 @@ func (j *mergeJob) merge(pick mergePick, chunks []uint64, more func() (uint64, e
 				l.step(false)
 			}
 		}
-		if err := j.checkLayers(layers); err != nil {
+		if err := layerFailure(layers); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -319,23 +314,17 @@ func (j *mergeJob) merge(pick mergePick, chunks []uint64, more func() (uint64, e
 		}
 		outputs = append(outputs, meta)
 		chunks = rb.unused()
-		j.db.written.Add(rb.written)
+		s.db.written.Add(rb.written)
 	}
 	return outputs, chunks, nil
 }
 
-// checkLayers returns the first error a layer hit.
-func (j *mergeJob) checkLayers(layers []layer) error {
+// layerFailure returns the first error a layer hit.
+func layerFailure(layers []layer) error {
 	for _, l := range layers {
 		if err := l.failure(); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// abandon frees a failed job's reservation and returns its error.
-func (j *mergeJob) abandon(ctx context.Context, reserved []uint64, cause error) error {
-	_ = j.db.w.free(ctx, reserved)
-	return cause
 }

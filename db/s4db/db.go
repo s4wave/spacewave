@@ -65,10 +65,8 @@ type DB struct {
 	w *writer
 	// tailer runs the tail loop.
 	tailer *routine.RoutineContainer
-	// cache holds run blocks, index partitions and filters.
-	cache *blockCache
-	// runs holds the readers of the runs this handle has read.
-	runs runs
+	// runs reads the runs through the block cache.
+	runs *runs
 	// budget is the file's memtable budget, from its header.
 	budget int64
 	// super is the newest superblock this handle read at open or made
@@ -159,13 +157,12 @@ func openOwned(s storage, opts Options) (*DB, error) {
 		tailer: routine.NewRoutineContainer(),
 		leases: make(map[int64]struct{}),
 		flows:  make([]flowCount, len(opts.Families)+1),
-		cache:  newBlockCache(int64(opts.CacheBytes)),
-		runs:   runs{readers: make(map[uint64]*runReader)},
 	}
 	if !opts.ReadOnly && !kvtx.FailStopOff {
 		db.failStop = newFailStop(s, &db.bcast)
 		db.s = db.failStop
 	}
+	db.runs = newRuns(db.s, int64(opts.CacheBytes))
 	db.flush = newFlusher(db.s, &db.cur)
 	db.w = &writer{db: db}
 
@@ -184,7 +181,7 @@ func openOwned(s storage, opts Options) (*DB, error) {
 		db.tailer.SetContext(context.Background(), false)
 	}
 	if !opts.ReadOnly {
-		startScheduler(db)
+		db.sched = startScheduler(db)
 	}
 	return db, nil
 }
@@ -407,7 +404,7 @@ func (db *DB) tail(st *state, verify bool) (*state, bool, error) {
 	for _, r := range kept {
 		next.apply(r, db.budget)
 		if r.kind == kindMerge {
-			db.forgetRuns(r.removed)
+			db.runs.forget(r.removed)
 		}
 	}
 	return next, torn, nil

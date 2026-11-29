@@ -78,7 +78,7 @@ func waitSettled(t *testing.T, db *DB) Stats {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, due := (&mergeJob{db: db}).pick(db.cur.Load().m)
+		_, due := pickMerge(db.cur.Load().m)
 		if !due && s.Chunks.Reserved == 0 {
 			return s
 		}

@@ -89,14 +89,14 @@ func TestPick(t *testing.T) {
 	}
 	m.table.set(5, chunkEntry{kind: chunkRun, owner: 16})
 	m.table.set(7, chunkEntry{kind: chunkRun, owner: 32})
-	pick, ok := (&mergeJob{}).pick(m)
+	pick, ok := pickMerge(m)
 	if !ok || len(pick.inputs) != 2 || pick.level != 1 {
 		t.Fatalf("pick %+v ok %v, want both level 0 runs into level 1", pick, ok)
 	}
 
 	// The top run at level 1 goes down alone with what it overlaps.
 	m.runs[1].level = 1
-	pick, ok = (&mergeJob{}).pick(m)
+	pick, ok = pickMerge(m)
 	if !ok || len(pick.inputs) != 1 || pick.inputs[0].id != 32 || pick.level != 2 {
 		t.Fatalf("pick %+v ok %v, want run 32 into level 2", pick, ok)
 	}
@@ -108,14 +108,14 @@ func TestPick(t *testing.T) {
 		m.runs = append(m.runs, runMeta{id: uint64(16 * (i + 1)), level: 0, smallest: []byte("a"), largest: []byte("z")}) // #nosec G115 -- a small count.
 	}
 	m.runs = append(m.runs, runMeta{id: 1000, level: 1, chunks: make([]uint64, 3*runTarget*levelRatio/chunkSize), smallest: []byte("a"), largest: []byte("z")})
-	pick, ok = (&mergeJob{}).pick(m)
+	pick, ok = pickMerge(m)
 	if !ok || len(pick.inputs) != 1 || pick.inputs[0].id != 1000 || pick.level != 2 {
 		t.Fatalf("pick %+v ok %v, want the level 1 run into level 2", pick, ok)
 	}
 	for i := range 8 {
 		m.runs = append([]runMeta{{id: uint64(200 + 16*i), level: 0, smallest: []byte("a"), largest: []byte("z")}}, m.runs...) // #nosec G115 -- a small count.
 	}
-	pick, ok = (&mergeJob{}).pick(m)
+	pick, ok = pickMerge(m)
 	if !ok || len(pick.inputs) != 15 || pick.level != 1 {
 		t.Fatalf("pick %+v ok %v, want level 0 and level 1 into level 1", pick, ok)
 	}
