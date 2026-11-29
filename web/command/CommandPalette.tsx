@@ -635,6 +635,10 @@ function useCommandPaletteController() {
     }
   }, [])
 
+  // A new sub-items revision on the open command fetches its list again.
+  const subItemsRevision = subItemCommandId
+    ? findActiveCommand(commands, subItemCommandId)?.command?.subItemsRevision
+    : undefined
   useEffect(() => {
     if (!subItemCommandId) return
 
@@ -653,7 +657,7 @@ function useCommandPaletteController() {
     return () => {
       abort.abort()
     }
-  }, [subItemCommandId, subQuery, getSubItems])
+  }, [subItemCommandId, subQuery, subItemsRevision, getSubItems])
 
   const handleSelect = useCallback(
     (commandId: string) => {

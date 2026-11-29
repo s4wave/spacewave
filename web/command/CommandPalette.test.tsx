@@ -510,6 +510,22 @@ describe('CommandPalette', () => {
     expect(view.getByText('Blog').closest('button')?.textContent).toContain(
       'Exp',
     )
+
+    // A plugin registering a wizard while the list is open shows it.
+    mockGetSubItems.mockResolvedValue([
+      { id: 'canvas', label: 'Canvas' },
+      { id: 'scene', label: 'Scene' },
+    ])
+    mockCommands = [
+      {
+        ...mockCommands[0],
+        command: { ...mockCommands[0].command, subItemsRevision: 'scene' },
+      },
+    ]
+    view.rerender(<CommandPalette />)
+    await waitFor(() => {
+      expect(view.getByText('Scene')).toBeTruthy()
+    })
   })
 
   it('keeps the palette open when a sub-item completes a path query', async () => {

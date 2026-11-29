@@ -473,6 +473,9 @@ type Command struct {
 	DefaultBindings []*CommandBinding `protobuf:"bytes,10,rep,name=default_bindings,json=defaultBindings,proto3" json:"defaultBindings,omitempty"`
 	// SearchAliases adds discovery terms without creating alternate command IDs.
 	SearchAliases []string `protobuf:"bytes,11,rep,name=search_aliases,json=searchAliases,proto3" json:"searchAliases,omitempty"`
+	// SubItemsRevision changes whenever the command's sub-item list changes, so
+	// an open palette fetches the sub-items again.
+	SubItemsRevision string `protobuf:"bytes,12,opt,name=sub_items_revision,json=subItemsRevision,proto3" json:"subItemsRevision,omitempty"`
 }
 
 func (x *Command) Reset() {
@@ -549,6 +552,13 @@ func (x *Command) GetSearchAliases() []string {
 		return x.SearchAliases
 	}
 	return nil
+}
+
+func (x *Command) GetSubItemsRevision() string {
+	if x != nil {
+		return x.SubItemsRevision
+	}
+	return ""
 }
 
 func (m *KeyCombo) CloneVT() *KeyCombo {
@@ -719,6 +729,7 @@ func (m *Command) CloneVT() *Command {
 	r.Icon = m.Icon
 	r.Description = m.Description
 	r.HasSubItems = m.HasSubItems
+	r.SubItemsRevision = m.SubItemsRevision
 	r.DefaultBindings = protobuf_go_lite.CloneVTSlice(m.DefaultBindings)
 	r.SearchAliases = protobuf_go_lite.CloneSlice(m.SearchAliases)
 	if len(m.unknownFields) > 0 {
@@ -987,6 +998,9 @@ func (this *Command) EqualVT(that *Command) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualSlice(this.SearchAliases, that.SearchAliases) {
+		return false
+	}
+	if this.SubItemsRevision != that.SubItemsRevision {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1687,6 +1701,11 @@ func (x *Command) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("searchAliases")
 		s.WriteStringArray(x.SearchAliases)
 	}
+	if x.SubItemsRevision != "" || s.HasField("subItemsRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("subItemsRevision")
+		s.WriteString(x.SubItemsRevision)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1753,6 +1772,9 @@ func (x *Command) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				return
 			}
 			x.SearchAliases = s.ReadStringArray()
+		case "sub_items_revision", "subItemsRevision":
+			s.AddField("sub_items_revision")
+			x.SubItemsRevision = s.ReadString()
 		}
 	})
 }
@@ -2207,6 +2229,11 @@ func (m *Command) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.SubItemsRevision) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SubItemsRevision)
+		i--
+		dAtA[i] = 0x62
+	}
 	if len(m.SearchAliases) > 0 {
 		for iNdEx := len(m.SearchAliases) - 1; iNdEx >= 0; iNdEx-- {
 			i = protobuf_go_lite.EncodeString(dAtA, i, m.SearchAliases[iNdEx])
@@ -2428,6 +2455,7 @@ func (m *Command) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += protobuf_go_lite.SizeStringSlice(1, m.SearchAliases)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SubItemsRevision)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2692,6 +2720,10 @@ func (x *Command) MarshalProtoText() string {
 			protobuf_go_lite.TextWriteString(&sb, v)
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.SubItemsRevision != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "sub_items_revision")
+		protobuf_go_lite.TextWriteString(&sb, x.SubItemsRevision)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -3378,6 +3410,16 @@ func (m *Command) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.SearchAliases = append(m.SearchAliases, v)
+		case 12:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SubItemsRevision", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SubItemsRevision = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

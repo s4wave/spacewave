@@ -43,6 +43,9 @@ interface UseCommandOpts {
   // subItems provides the sub-item list callback for the palette.
   // subItems is only used when hasSubItems is true.
   subItems?: SubItemsCallback
+  // subItemsRevision changes whenever the sub-item list changes, so an open
+  // palette fetches the sub-items again.
+  subItemsRevision?: string
   // handler is called when the command is invoked.
   handler: (args: Record<string, string>) => void
   // active controls whether the command is active in the current UI tree.
@@ -149,6 +152,7 @@ export function useCommand(opts: UseCommandOpts): void {
               icon: opts.icon,
               description: opts.description,
               hasSubItems: opts.hasSubItems,
+              subItemsRevision: opts.subItemsRevision,
             },
             handlerResourceId: resourceId,
             surface: CommandSurface.WEB,
@@ -195,6 +199,7 @@ export function useCommand(opts: UseCommandOpts): void {
     opts.icon,
     opts.description,
     opts.hasSubItems,
+    opts.subItemsRevision,
     searchAliasesRef,
     defaultBindingsRef,
   ])

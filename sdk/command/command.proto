@@ -144,4 +144,7 @@ message Command {
   repeated CommandBinding default_bindings = 10;
   // SearchAliases adds discovery terms without creating alternate command IDs.
   repeated string search_aliases = 11;
+  // SubItemsRevision changes whenever the command's sub-item list changes, so
+  // an open palette fetches the sub-items again.
+  string sub_items_revision = 12;
 }

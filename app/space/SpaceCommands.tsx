@@ -110,6 +110,12 @@ export function SpaceCommands({
       ),
     [experimentalCreatorsEnabled, wizardState.value?.wizards],
   )
+  // A wizard registered or released while Create Object is open changes the
+  // revision, so the palette reads the list again.
+  const wizardsRevision = useMemo(
+    () => wizards.map((w) => w.typeId ?? '').join('\n'),
+    [wizards],
+  )
   // The watch may lag a route transition, so the palette reads a fresh list.
   const loadWizards = useCallback(
     async (signal?: AbortSignal) =>
@@ -271,6 +277,7 @@ export function SpaceCommands({
     active: isTabActive,
     hasSubItems: true,
     subItems: createObjectSubItems,
+    subItemsRevision: wizardsRevision,
     handler: handleCreateObject,
   })
 

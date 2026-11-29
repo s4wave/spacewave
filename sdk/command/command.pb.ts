@@ -382,6 +382,11 @@ export interface Command {
    * SearchAliases adds discovery terms without creating alternate command IDs.
    */
   searchAliases?: string[]
+  /**
+   * SubItemsRevision changes whenever the command's sub-item list changes, so
+   * an open palette fetches the sub-items again.
+   */
+  subItemsRevision?: string
 }
 
 export const Command: MessageType<Command> =
@@ -396,4 +401,5 @@ export const Command: MessageType<Command> =
     [9, 'has_sub_items', 8],
     [10, 'default_bindings', 11, 1, CommandBinding.codec],
     [11, 'search_aliases', 9, 1],
+    [12, 'sub_items_revision', 9],
   ])
