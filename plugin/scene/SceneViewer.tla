@@ -4,7 +4,8 @@
 \* each loads and fails on its own the same way), a person with the write
 \* role picks the splat an empty Scene shows, and places a SpatialFrame on
 \* the room: Place opens a picker of things not yet placed, or a form that
-\* makes a new tag to place. Clicking a marker opens its object's viewer.
+\* makes a new tag to place. Clicking a marker, or its row in the placed
+\* things list, opens its object's viewer.
 \* Another writer may delete the Scene or take the person's write role away
 \* while the screen is open.
 EXTENDS Naturals

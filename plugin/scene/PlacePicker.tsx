@@ -32,7 +32,7 @@ const tagFamilies: readonly [SpatialTagFamily, string][] = [
 ]
 
 // tagLabel is a tag's family and number, as printed under it.
-function tagLabel(tag: SpatialTag): string {
+export function tagLabel(tag: SpatialTag): string {
   const family = tagFamilies.find(([f]) => f === tag.family)?.[1] ?? 'tag'
   return `${family} #${tag.tagId ?? 0}`
 }

@@ -191,6 +191,7 @@ export type SceneStatus = 'loading' | 'ready' | 'gone'
 
 // SceneButton is a press the viewer offers, as SceneViewer.tla names it.
 export type SceneButton =
+  | 'open'
   | 'retry'
   | 'add'
   | 'place'
@@ -226,6 +227,14 @@ export function sceneView(
     return { drawing: false, buttons: [], hint: 'This Scene was deleted' }
   }
   const buttons: SceneButton[] = []
+  // open is the placed things' list, the keyboard's way to what a marker
+  // click opens.
+  if (
+    (layer.kind === 'loading' || layer.kind === 'shown') &&
+    place.kind !== 'placing'
+  ) {
+    buttons.push('open')
+  }
   if (layer.kind === 'failed') buttons.push('retry')
   if (writer && (layer.kind === 'none' || layer.kind === 'failed')) {
     buttons.push('add')

@@ -11,8 +11,10 @@ import {
 import {
   PlaceSpatialFrameOpTypeID,
   PutSceneLayerOpTypeID,
+  SpatialTagTypeID,
 } from '@s4wave/sdk/scene/scene_typeid.pb.js'
 import { CameraTypeID } from '@s4wave/sdk/camera/camera_typeid.pb.js'
+import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
 import type { KeyedSet } from '@s4wave/sdk/world/entity-set.js'
 import type { ObjectQuery } from '@s4wave/sdk/sync/object-query.js'
 import { accessObjectRootWorldState } from '@s4wave/sdk/world/utils.js'
@@ -31,7 +33,7 @@ import {
   type PlacedFrame,
   type PlacedObject,
 } from './frame-tree.js'
-import { PlacePicker } from './PlacePicker.js'
+import { PlacePicker, tagLabel } from './PlacePicker.js'
 import {
   initialLayer,
   initialPlace,
@@ -51,6 +53,7 @@ import {
   type CameraPose,
   type FrameMarker,
   type MarkerShape,
+  type PickedObject,
 } from './SplatCanvas.js'
 import { SplatPicker } from './SplatPicker.js'
 import { useSceneFrames } from './use-scene-frames.js'
@@ -116,9 +119,14 @@ async function writePlacement(
 // in a frame that reaches the root, how many placed objects do not, and the
 // keys of all of them, which the picker leaves out.
 interface PlacedView {
-  markers: FrameMarker[]
+  markers: LabelledMarker[]
   unplaced: number
   objects: Set<string>
+}
+
+// LabelledMarker is a marker with the name the placed things' list shows.
+interface LabelledMarker extends FrameMarker {
+  label: string
 }
 
 // placedView composes the frame tree into markers. The root itself holds the
@@ -144,6 +152,7 @@ function placedView(
         objectType: object.type,
         matrix: pose,
         shape: markerShape(object),
+        label: object.tag ? tagLabel(object.tag) : object.key,
       })
     }
   }
@@ -352,7 +361,7 @@ export default function SceneViewer({
         view={view}
         worldState={worldState}
         sceneKey={sceneKey}
-        placed={placed.objects}
+        placed={placed}
         notes={placedNotes(placed.unplaced, frames.error?.message)}
         onPress={(button) => {
           if (button === 'retry') retry()
@@ -361,6 +370,7 @@ export default function SceneViewer({
         }}
         onPick={pick}
         onPlace={(objectKey) => press({ type: 'place', objectKey })}
+        onOpen={openObject}
       />
     </div>
   )
@@ -383,6 +393,7 @@ const pressEvents = {
 
 // buttonLabels are the words on each press.
 const buttonLabels: Record<SceneButton, string> = {
+  open: 'Placed things',
   retry: 'Retry',
   add: 'Choose splat',
   place: 'Place',
@@ -392,12 +403,12 @@ const buttonLabels: Record<SceneButton, string> = {
   discard: 'Discard',
 }
 
-// SceneMenu is a press that opens a picker instead of acting.
-type SceneMenu = Extract<SceneButton, 'add' | 'place'>
+// SceneMenu is a press that opens a list instead of acting.
+type SceneMenu = Extract<SceneButton, 'open' | 'add' | 'place'>
 
-// isMenu reports whether a press opens a picker.
+// isMenu reports whether a press opens a list.
 function isMenu(button: SceneButton): button is SceneMenu {
-  return button === 'add' || button === 'place'
+  return button === 'open' || button === 'add' || button === 'place'
 }
 
 // placedNotes are the lines about placed things the tree cannot show.
@@ -423,15 +434,17 @@ function SceneOverlay({
   onPress,
   onPick,
   onPlace,
+  onOpen,
 }: {
   view: SceneView
   worldState: Resource<IWorldState>
   sceneKey: string
-  placed: ReadonlySet<string>
+  placed: PlacedView
   notes: readonly string[]
   onPress: (button: Exclude<SceneButton, SceneMenu>) => void
   onPick: (splat: SplatRef) => void
   onPlace: (objectKey: string) => void
+  onOpen: (object: PickedObject) => void
 }) {
   const [menu, setMenu] = useState<SceneMenu | null>(null)
   const open = menu && view.buttons.includes(menu) ? menu : null
@@ -470,7 +483,15 @@ function SceneOverlay({
       </div>
       {open ? (
         <div className="bg-background absolute inset-x-3 bottom-12 max-h-72 overflow-auto rounded border p-2">
-          {open === 'add' ? (
+          {open === 'open' ? (
+            <PlacedList
+              markers={placed.markers}
+              onOpen={(object) => {
+                setMenu(null)
+                onOpen(object)
+              }}
+            />
+          ) : open === 'add' ? (
             <SplatPicker
               worldState={worldState}
               onPick={(splat) => {
@@ -482,7 +503,7 @@ function SceneOverlay({
             <PlacePicker
               worldState={worldState}
               sceneKey={sceneKey}
-              placed={placed}
+              placed={placed.objects}
               onPick={(objectKey) => {
                 setMenu(null)
                 onPlace(objectKey)
@@ -492,5 +513,50 @@ function SceneOverlay({
         </div>
       ) : null}
     </>
+  )
+}
+
+// typeLabels name the kinds of placed things the list tells apart.
+const typeLabels: Record<string, string> = {
+  [CameraTypeID]: 'Camera',
+  [DeviceTypeID]: 'Device',
+  [SpatialTagTypeID]: 'Tag',
+}
+
+// PlacedList lists the things placed in the room, each opening its viewer as
+// a click on its marker does.
+function PlacedList({
+  markers,
+  onOpen,
+}: {
+  markers: readonly LabelledMarker[]
+  onOpen: (object: PickedObject) => void
+}) {
+  if (markers.length === 0) {
+    return (
+      <p className="text-foreground-alt text-sm">
+        Place puts things in this room.
+      </p>
+    )
+  }
+  return (
+    <ul aria-label="Placed things" className="flex flex-col gap-1 text-sm">
+      {markers.map((marker) => (
+        <li key={marker.id}>
+          <button
+            type="button"
+            className="hover:bg-background-secondary w-full rounded px-2 py-1 text-left"
+            onClick={() => onOpen(marker)}
+          >
+            <span className="flex justify-between gap-2">
+              <span>{marker.label}</span>
+              <span className="text-foreground-alt">
+                {typeLabels[marker.objectType] ?? ''}
+              </span>
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }
