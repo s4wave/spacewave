@@ -27,18 +27,22 @@ import (
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/broadcast"
+	"github.com/prometheus/prometheus/tsdb/chunkenc"
 	"github.com/s4wave/spacewave/core/camera"
 	"github.com/s4wave/spacewave/core/checkoutroot"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
 	"github.com/s4wave/spacewave/core/display"
 	"github.com/s4wave/spacewave/core/frametrack"
+	core_poserecorder "github.com/s4wave/spacewave/core/poserecorder"
 	core_tagdetector "github.com/s4wave/spacewave/core/tagdetector"
 	terminal_remoteshell "github.com/s4wave/spacewave/core/terminal/remoteshell"
 	"github.com/s4wave/spacewave/core/testpattern"
+	"github.com/s4wave/spacewave/core/timeseries"
 	"github.com/s4wave/spacewave/core/track"
 	track_client "github.com/s4wave/spacewave/core/track/client"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	world_types "github.com/s4wave/spacewave/db/world/types"
@@ -57,8 +61,10 @@ import (
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 	flowgraph_nodetype "github.com/s4wave/spacewave/sdk/flowgraph/nodetype"
 	s4wave_scene "github.com/s4wave/spacewave/sdk/scene"
+	s4wave_poserecorder "github.com/s4wave/spacewave/sdk/scene/poserecorder"
 	posetrack "github.com/s4wave/spacewave/sdk/scene/posetrack"
 	s4wave_tagdetector "github.com/s4wave/spacewave/sdk/scene/tagdetector"
+	s4wave_timeseries "github.com/s4wave/spacewave/sdk/timeseries"
 	"github.com/sirupsen/logrus"
 )
 
@@ -715,10 +721,20 @@ func TestTrackPort(t *testing.T) {
 // a detector on the other, connected by the camera's frames, with a Scene
 // that anchors tag 0 and moves tag 1 and the camera's frame by the detector's
 // poses. A probe on the camera's Device subscribes to the poses: the camera
-// frame and tag 1 must land where the pattern drew them, in the root.
+// frame and tag 1 must land where the pattern drew them, in the root. A pose
+// recorder on the camera's Device stores the poses for recordFor, which
+// POSE_RECORD_DURATION may lengthen, such as to an hour.
 func TestTagDetector(t *testing.T) {
 	// Bound the test, since a missing pose would wait forever.
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	recordFor := 25 * time.Second
+	if d := os.Getenv("POSE_RECORD_DURATION"); d != "" {
+		var err error
+		if recordFor, err = time.ParseDuration(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second+recordFor)
 	defer cancel()
 	le := logrus.NewEntry(logrus.New())
 
@@ -763,7 +779,7 @@ func TestTagDetector(t *testing.T) {
 	// Allow the camera, the detector and the probe on both Devices.
 	stateRoot := t.TempDir()
 	if err := device_policy.WriteFile(stateRoot, &device_policy.DevicePolicy{
-		NodeTypeId: []string{s4wave_flowgraph.CameraNodeTypeID, s4wave_tagdetector.NodeTypeID, trackProbeNodeTypeID},
+		NodeTypeId: []string{s4wave_flowgraph.CameraNodeTypeID, s4wave_tagdetector.NodeTypeID, s4wave_poserecorder.NodeTypeID, trackProbeNodeTypeID},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -790,12 +806,14 @@ func TestTagDetector(t *testing.T) {
 	}
 	defer releaseProbe()
 
-	// Run the camera and the probe on one Device, the detector on the other.
+	// Run the camera, the recorder and the probe on one Device, the detector
+	// on the other.
 	network := inproc.NewNetwork()
 	packets := make(chan *track.Packet, 8)
 	ended := make(chan error, 4)
 	runDeviceSession(t, ctx, le, tb.Bus, cameraKey, network, detectorPeer,
 		func(b bus.Bus) controller.Factory { return camera.NewFactory(b) },
+		func(b bus.Bus) controller.Factory { return core_poserecorder.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return &trackProbeFactory{b: b, packets: packets, ended: ended} })
 	runDeviceSession(t, ctx, le, tb.Bus, detectorKey, network, cameraPeer,
 		func(b bus.Bus) controller.Factory { return core_tagdetector.NewFactory(b) })
@@ -811,7 +829,8 @@ func TestTagDetector(t *testing.T) {
 		})
 	}
 
-	// Connect the tag camera to the detector, and the poses to the probe.
+	// Connect the tag camera to the detector, and the poses to the probe and
+	// the recorder.
 	cameraNode := trackNode(s4wave_flowgraph.CameraNodeTypeID, s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT)
 	cameraNode.Parameters = map[string]string{"pattern": "tags"}
 	tc := testpattern.TagCamera
@@ -830,17 +849,24 @@ func TestTagDetector(t *testing.T) {
 			Name: "frames", Direction: s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT, TypeId: s4wave_flowgraph.PoseTrackPortTypeID,
 		}},
 	}
+	recorderNode := &s4wave_flowgraph.FlowgraphNode{
+		TypeId:    s4wave_poserecorder.NodeTypeID,
+		Ports:     s4wave_poserecorder.NodeType{}.GetPorts(),
+		ObjectKey: "poses/room",
+	}
 	commit(t, ctx, tb.Engine, func(tx world.Tx) error {
 		_, err := s4wave_flowgraph.UpdateFlowgraph(ctx, tx, testFlowgraphKey, &s4wave_flowgraph.UpdateFlowgraphRequest{
-			SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{"camera": cameraNode, "detector": detectorNode, "probe": probeNode},
+			SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{"camera": cameraNode, "detector": detectorNode, "probe": probeNode, "recorder": recorderNode},
 			SetConnections: map[string]*s4wave_flowgraph.FlowgraphConnection{
-				"camera-detector": {OutputNode: "camera", OutputPort: "frames", InputNode: "detector", InputPort: s4wave_tagdetector.FramesPort},
-				"detector-probe":  {OutputNode: "detector", OutputPort: s4wave_tagdetector.PosesPort, InputNode: "probe", InputPort: "frames"},
+				"camera-detector":   {OutputNode: "camera", OutputPort: "frames", InputNode: "detector", InputPort: s4wave_tagdetector.FramesPort},
+				"detector-probe":    {OutputNode: "detector", OutputPort: s4wave_tagdetector.PosesPort, InputNode: "probe", InputPort: "frames"},
+				"detector-recorder": {OutputNode: "detector", OutputPort: s4wave_tagdetector.PosesPort, InputNode: "recorder", InputPort: s4wave_poserecorder.PosesPort},
 			},
 			SetPlacements: map[string]*s4wave_flowgraph.FlowgraphPlacements{
 				"camera":   {Copies: []*s4wave_flowgraph.FlowgraphPlacement{devicePlacement(testSelfKey)}},
 				"detector": {Copies: []*s4wave_flowgraph.FlowgraphPlacement{devicePlacement(testOtherKey)}},
 				"probe":    {Copies: []*s4wave_flowgraph.FlowgraphPlacement{devicePlacement(testSelfKey)}},
+				"recorder": {Copies: []*s4wave_flowgraph.FlowgraphPlacement{devicePlacement(testSelfKey)}},
 			},
 		})
 		return err
@@ -986,6 +1012,176 @@ func TestTagDetector(t *testing.T) {
 	if p95 > 200*time.Millisecond {
 		t.Fatalf("capture to pose receipt p95 %v, want under 200ms", p95)
 	}
+	checkPoseRecording(t, ctx, ws, "poses/room", packets, ended, started.Add(recordFor))
+}
+
+// checkPoseRecording collects the probe's poses until the deadline, waits for
+// the recorder to commit past the last of them, and checks that every
+// recorded series reads back within its tolerance at each pose the probe saw.
+// It logs the recording's stored bytes per second.
+func checkPoseRecording(
+	t *testing.T,
+	ctx context.Context,
+	ws world.WorldState,
+	key string,
+	packets <-chan *track.Packet,
+	ended <-chan error,
+	deadline time.Time,
+) {
+	t.Helper()
+
+	// Collect each newer pose of each frame until the deadline.
+	type sample struct {
+		t      int64
+		values [7]float64
+	}
+	seen := make(map[string][]sample)
+	var view posetrack.View
+	var last int64
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	for collecting := true; collecting; {
+		select {
+		case packet := <-packets:
+			poses, err := view.Apply(packet)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, pose := range poses {
+				at := pose.GetCapturedAt().AsTime().UnixMilli()
+				s := seen[pose.GetFrameKey()]
+				if len(s) != 0 && at <= s[len(s)-1].t {
+					continue
+				}
+				p, o := pose.GetTransform().GetPosition(), pose.GetTransform().GetOrientation()
+				seen[pose.GetFrameKey()] = append(s, sample{at, [7]float64{p.GetX(), p.GetY(), p.GetZ(), o.GetX(), o.GetY(), o.GetZ(), o.GetW()}})
+				last = max(last, at)
+			}
+		case err := <-ended:
+			t.Fatalf("probe subscription ended while recording: %v", err)
+		case <-timer.C:
+			collecting = false
+		case <-ctx.Done():
+			t.Fatal("recording outlived the test")
+		}
+	}
+
+	// Wait for a commit past the last collected pose, then read the
+	// recording: its series table, segments and each series' knots.
+	type series struct {
+		frame, component string
+		knots            [][2]float64
+		bytes            int
+	}
+	var recorded map[uint64]*series
+	var first, committed int64
+	var total int
+	for {
+		seqno, err := ws.GetSeqno(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		recorded, first, committed, total = nil, 0, 0, 0
+		err = s4wave_timeseries.Access(ctx, ws, key, func(kv kvtx.Tx) error {
+			r := timeseries.NewReader(kv)
+			maxTime, has, err := r.LastSegmentMaxTime(ctx)
+			if err != nil || !has || maxTime < last {
+				return err
+			}
+			committed = maxTime
+			table, err := r.Table(ctx)
+			if err != nil {
+				return err
+			}
+			recorded = make(map[uint64]*series, table.Len())
+			for num := range table.Len() {
+				lset := table.Labels(num)
+				recorded[num] = &series{frame: lset.Get(core_poserecorder.FrameLabel), component: lset.Get(core_poserecorder.ComponentLabel)}
+			}
+			return r.ForEachSegment(ctx, math.MinInt64, math.MaxInt64, func(seg *timeseries.Segment) error {
+				if first == 0 {
+					first = seg.GetMinTime()
+				}
+				total += seg.SizeVT()
+				for _, sc := range seg.GetSeries() {
+					s := recorded[sc.GetSeries()]
+					for _, c := range sc.GetChunks() {
+						s.bytes += len(c.GetData())
+						smp, _, err := c.Decode()
+						if err != nil {
+							return err
+						}
+						it := smp.Iterator(nil)
+						for it.Next() == chunkenc.ValFloat {
+							kt, kv := it.At()
+							s.knots = append(s.knots, [2]float64{float64(kt), kv})
+						}
+						if err := it.Err(); err != nil {
+							return err
+						}
+					}
+				}
+				return nil
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if recorded != nil {
+			break
+		}
+		if _, err := ws.WaitSeqno(ctx, seqno+1); err != nil {
+			t.Fatalf("recorder never committed past %d: %v", last, err)
+		}
+	}
+
+	// Each frame the probe saw has seven series, and each reads back within
+	// its tolerance at every pose, by linear interpolation between knots.
+	position, angle := (&s4wave_poserecorder.Config{}).Tolerances()
+	quat := angle * math.Pi / 180 / 4
+	if want := 7 * len(seen); len(recorded) != want {
+		t.Fatalf("recorded %d series, want %d for %d frames", len(recorded), want, len(seen))
+	}
+	frameBytes := make(map[string]int)
+	var knots int
+	for _, s := range recorded {
+		frameBytes[s.frame] += s.bytes
+		knots += len(s.knots)
+		i := slices.Index(core_poserecorder.Components[:], s.component)
+		bound := position
+		if i >= 3 {
+			bound = quat
+		}
+		k := 0
+		for _, smp := range seen[s.frame] {
+			if smp.t < first || smp.t > committed {
+				continue
+			}
+			for k+1 < len(s.knots) && s.knots[k+1][0] <= float64(smp.t) {
+				k++
+			}
+			a, got := s.knots[k], s.knots[k][1]
+			if a[0] != float64(smp.t) {
+				b := s.knots[k+1]
+				got = a[1] + (b[1]-a[1])*(float64(smp.t)-a[0])/(b[0]-a[0])
+			}
+			// The recorder may flip a quaternion's sign to keep it
+			// continuous, so a component matches either sign.
+			want := smp.values[i]
+			d := math.Abs(got - want)
+			if i >= 3 {
+				d = min(d, math.Abs(got+want))
+			}
+			if math.IsNaN(got) || d > bound*(1+1e-9) {
+				t.Fatalf("%s %s at %d: read %v, the probe saw %v", s.frame, s.component, smp.t, got, want)
+			}
+		}
+	}
+	span := float64(committed-first) / 1000
+	for frame, n := range frameBytes {
+		t.Logf("recorded %s: %d samples, %d chunk bytes, %.1f B/s", frame, len(seen[frame]), n, float64(n)/span)
+	}
+	t.Logf("recorded %.0f s: %d series, %d knots, %d segment bytes, %.1f B/s", span, len(recorded), knots, total, float64(total)/span)
 }
 
 // TestReconcilersPerSpace runs one Device's Reconcilers in 2 and in 20 Spaces

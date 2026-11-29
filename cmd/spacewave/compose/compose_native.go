@@ -17,6 +17,7 @@ import (
 	"github.com/s4wave/spacewave/core/checkoutroot"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
 	"github.com/s4wave/spacewave/core/display"
+	core_poserecorder "github.com/s4wave/spacewave/core/poserecorder"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
 	launcher "github.com/s4wave/spacewave/core/provider/spacewave/launcher/controller"
@@ -67,6 +68,7 @@ func composeNative(composition *compose.Composition) {
 		func(b bus.Bus) controller.Factory { return terminal_remoteshell.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return space_world_replica_controller.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return core_tagdetector.NewFactory(b) },
+		func(b bus.Bus) controller.Factory { return core_poserecorder.NewFactory(b) },
 	)}
 	composition.Factories = append(composition.Factories, func(b bus.Bus) []controller.Factory {
 		return []controller.Factory{

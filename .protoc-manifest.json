@@ -4883,6 +4883,16 @@
             "sdk/scene/scene.proto"
           ]
         },
+        "github.com/s4wave/spacewave/sdk/scene/poserecorder": {
+          "hash": "6cd3c06e261127d96aea0af81286eb8c42069378eb100f25e2db042afe259077",
+          "generatedFiles": [
+            "sdk/scene/poserecorder/poserecorder.pb.go",
+            "sdk/scene/poserecorder/poserecorder.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/scene/poserecorder/poserecorder.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/sdk/scene/posetrack": {
           "hash": "e9e790bc53422981af1031a9b296ef38c179a414a12f3974dbade9129ebe34c9",
           "generatedFiles": [
@@ -5170,6 +5180,16 @@
           ],
           "protoFiles": [
             "sdk/testbed/testbed.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/sdk/timeseries": {
+          "hash": "2fab74fa4842d529e9ddcf966201a42642f096c8093a0bb70d244537fa3c286e",
+          "generatedFiles": [
+            "sdk/timeseries/timeseries.pb.go",
+            "sdk/timeseries/timeseries.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/timeseries/timeseries.proto"
           ]
         },
         "github.com/s4wave/spacewave/sdk/trace": {

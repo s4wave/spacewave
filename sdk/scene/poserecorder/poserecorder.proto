@@ -1,0 +1,35 @@
+syntax = "proto3";
+package s4wave.scene.poserecorder;
+
+option go_package = "github.com/s4wave/spacewave/sdk/scene/poserecorder;s4wave_poserecorder";
+
+// Config runs one pose recorder node on the Device's Session: it subscribes
+// to the pose track connected to its poses input and appends each frame's
+// position and orientation to the timeseries object its node binds, one
+// commit window at a time.
+message Config {
+  // EngineId is the World engine holding the timeseries object.
+  string engine_id = 1;
+  // ObjectKey is the timeseries object the recorder writes. The recorder
+  // creates it when it does not exist.
+  string object_key = 2;
+  // LocalPeerId is the peer ID of the Device running the node.
+  string local_peer_id = 3;
+  // Input is the pose track connected to the poses input. Unset records
+  // nothing until a track is connected.
+  PoseInput input = 4;
+  // PositionTolerance is the most, in meters, a stored position coordinate
+  // may differ from the observed one. Zero keeps 1 mm.
+  double position_tolerance = 5;
+  // AngleTolerance is the most, in degrees, a stored orientation may turn
+  // away from the observed one. Zero keeps 0.1 degrees.
+  double angle_tolerance = 6;
+}
+
+// PoseInput is a pose track a Device serves.
+message PoseInput {
+  // RemotePeerId is the peer ID of the Device serving the track.
+  string remote_peer_id = 1;
+  // ProtocolId is the control protocol of the track.
+  string protocol_id = 2;
+}

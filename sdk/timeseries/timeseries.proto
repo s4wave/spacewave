@@ -1,0 +1,24 @@
+syntax = "proto3";
+package s4wave.timeseries;
+
+option go_package = "github.com/s4wave/spacewave/sdk/timeseries;s4wave_timeseries";
+
+// TimeSeriesMeta is how a timeseries object keeps its samples.
+message TimeSeriesMeta {
+  // RetentionMs is how long the object keeps samples, measured back from its
+  // latest sample. Expired samples are dropped every two hours, so they can
+  // outlive the retention period by that much. Zero keeps 15 days.
+  uint64 retention_ms = 1;
+}
+
+// TimeSeriesStatus is the writer's report on its latest commit. The writer
+// writes it in the same transaction as the commit's samples.
+message TimeSeriesStatus {
+  // DevicePeerId is the peer of the Device that writes the object.
+  string device_peer_id = 1;
+  // CommitWindowMs is how often that Device commits the object's samples, so
+  // the most a stop or a crash loses.
+  uint32 commit_window_ms = 2;
+  // LastCommitMs is when the latest commit was written, in Unix milliseconds.
+  int64 last_commit_ms = 3;
+}
