@@ -71,7 +71,7 @@ describe('UnixFSContextMenu', () => {
     expect(onNewFolder).toHaveBeenCalledOnce()
   })
 
-  it('offers Make a splat on a video file alone', () => {
+  it('offers Make a splat on a video or splat file alone', () => {
     const onMakeSplat = vi.fn()
     const menu = (name: string) => (
       <UnixFSContextMenu
@@ -88,6 +88,8 @@ describe('UnixFSContextMenu', () => {
 
     const { rerender } = render(menu('notes.txt'))
     expect(screen.queryByRole('button', { name: /make a splat/i })).toBeNull()
+    rerender(menu('room.spz'))
+    expect(screen.getByRole('button', { name: /make a splat/i })).toBeTruthy()
     rerender(menu('room.mp4'))
     fireEvent.click(screen.getByRole('button', { name: /make a splat/i }))
 

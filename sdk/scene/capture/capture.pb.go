@@ -13,22 +13,25 @@ import (
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
 )
 
-// MakeSplatOp is the Make a splat action on a video file: it stores the
-// video, creates the capture Flowgraph and starts its run, in one change.
-// Every key derives from the name: the video object scene/<name>/video, the
-// splat object scene/<name>/splat, the Flowgraph flowgraph/<name> and its
-// run flowgraph-run/<name>. None of them may exist.
+// MakeSplatOp is the Make a splat action on a video or splat file: it
+// stores the file, creates the capture Flowgraph and starts its run, in one
+// change. A video trains a splat on a graphics card; a splat file, by its
+// extension one of PLY, SPZ, splat, ksplat or SOG, is tiled alone. Every key
+// derives from the name: the source object scene/<name>/source, the splat
+// object scene/<name>/splat, the Flowgraph flowgraph/<name> and its run
+// flowgraph-run/<name>. None of them may exist.
 type MakeSplatOp struct {
 	unknownFields []byte
 	// Name names the splat and every object the action creates. It is one
 	// object key segment, with no slash.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// DriveKey is the UnixFS object, such as a Drive, holding the video.
+	// DriveKey is the UnixFS object, such as a Drive, holding the file.
 	DriveKey string `protobuf:"bytes,2,opt,name=drive_key,json=driveKey,proto3" json:"driveKey,omitempty"`
-	// Path is the video file's slash-separated path in DriveKey.
+	// Path is the file's slash-separated path in DriveKey. Its extension
+	// tells a splat file from a video.
 	Path string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
-	// DeviceKey is the Device every Step runs on. Its Forge Worker offers the
-	// graphics card the train Step reserves.
+	// DeviceKey is the Device every Step runs on. For a video, its Forge
+	// Worker offers the graphics card the train Step reserves.
 	DeviceKey string `protobuf:"bytes,4,opt,name=device_key,json=deviceKey,proto3" json:"deviceKey,omitempty"`
 	// ClusterKey is the Cluster that receives the run's Jobs. Empty selects
 	// the one Cluster linked to the Device's Forge Worker.

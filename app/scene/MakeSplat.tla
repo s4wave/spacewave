@@ -1,8 +1,11 @@
 ---- MODULE MakeSplat ----
-\* The Make a splat dialog a Drive opens on a video file. It lists the
-\* Space's Devices whose Forge Worker offers a graphics card, takes a name
-\* prefilled from the file name, and Start applies one world op that stores
-\* the video, creates the capture Flowgraph and starts its run. The op
+\* The Make a splat dialog a Drive or a Scene's splat picker opens on a
+\* video or splat file. It lists the Space's Devices that can run the file:
+\* a Forge Worker with a graphics card trains a video, and any Forge Worker
+\* tiles a splat file. The file's kind is fixed while the dialog is open, so
+\* the spec abstracts it into capable. It takes a name prefilled from the
+\* file name, and Start applies one world op that stores the file, creates
+\* the capture Flowgraph and starts its run. The op
 \* refuses a taken name or a Device whose Worker is in no Cluster; the
 \* dialog then shows the refusal and the person may change the choice and
 \* press Start again. Once the op applies, the dialog approves the run's
@@ -15,8 +18,8 @@ Buttons == {"retryDevices", "choose", "start", "retryApprove"}
 
 VARIABLES
   devices, \* the Device list: loading, failed or ready
-  capable, \* some listed Device offers a graphics card
-  chosen,  \* the person chose a Device that offers one
+  capable, \* some listed Device can run the file
+  chosen,  \* the person chose a Device that can run it
   named,   \* the name is one object key segment
   start    \* idle, applying, refused, approving, unapproved or started
 vars == <<devices, capable, chosen, named, start>>
@@ -30,7 +33,7 @@ Shown(p) ==
     \cup (IF Choosing /\ chosen /\ named THEN {"start"} ELSE {})
     \cup (IF start = "unapproved" THEN {"retryApprove"} ELSE {})
 
-\* The op runs only with a chosen card Device and a valid name; the approval
+\* The op runs only with a chosen capable Device and a valid name; the approval
 \* retries only on a run that exists.
 Allowed(p, b) ==
   \/ b = "retryDevices" /\ devices = "failed"
@@ -39,9 +42,9 @@ Allowed(p, b) ==
   \/ b = "retryApprove" /\ start = "unapproved"
 
 Hint(p) ==
-  CASE devices = "loading" -> "Looking for Devices with a graphics card"
-    [] devices = "ready" /\ ~capable -> "No Device here offers a graphics card; add one with a Forge Worker"
-    [] start = "applying" -> "Starting the capture"
+  CASE devices = "loading" -> "Looking for Devices that can run the file"
+    [] devices = "ready" /\ ~capable -> "No Device here can run the file; add one with a Forge Worker"
+    [] start = "applying" -> "Starting the run"
     [] start = "approving" -> "Approving the run"
     [] start = "started" -> "Opening the run"
     [] Editable /\ ~chosen -> "Choose a Device"
@@ -55,8 +58,8 @@ Init ==
   /\ named \in BOOLEAN
   /\ start = "idle"
 
-\* The list reads or fails, and a Device can gain or lose its card, until
-\* Start; from then on the dialog shows the start alone.
+\* The list reads or fails, and a Device can gain or lose its Worker or card,
+\* until Start; from then on the dialog shows the start alone.
 DevicesStep ==
   /\ Editable
   /\ devices \in {"loading", "ready"}
@@ -116,7 +119,7 @@ NobodyIsStuck == S!NobodyIsStuck
 \* refused as a taken name while the first run waits for approval.
 StartOnlyBeforeApply == \A p \in People :
   "start" \in Shown(p) => start \in {"idle", "refused"}
-\* A chosen Device always offers a card.
+\* A chosen Device can always run the file.
 ChosenIsCapable == chosen => capable /\ devices = "ready"
 TypeOK ==
   /\ devices \in {"loading", "failed", "ready"}

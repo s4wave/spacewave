@@ -8,6 +8,7 @@ import (
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	forge_cluster "github.com/s4wave/spacewave/forge/cluster"
+	forge_lib_docker "github.com/s4wave/spacewave/forge/lib/docker"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 )
@@ -75,22 +76,76 @@ func TestMakeSplatRefusals(t *testing.T) {
 		t.Fatalf("device cluster %q err=%v, want cluster/a", key, err)
 	}
 
-	// Refuse a name whose splat object exists, before writing the video.
+	// Refuse a name whose splat object exists, before writing the source.
 	obj, err := ws.CreateObject(ctx, op.Splat(DefaultImages).Capture.SplatKey, nil)
 	world.ReleaseObjectState(obj)
 	if err != nil {
 		t.Fatal(err)
 	}
 	refused("taken name")
-	video := op.Splat(DefaultImages).Capture.VideoKey
-	if obj, found, err := ws.GetObject(ctx, video); found || err != nil {
+	source := op.Splat(DefaultImages).Capture.SourceKey
+	if obj, found, err := ws.GetObject(ctx, source); found || err != nil {
 		world.ReleaseObjectState(obj)
-		t.Fatalf("taken name wrote %s: found=%v err=%v", video, found, err)
+		t.Fatalf("taken name wrote %s: found=%v err=%v", source, found, err)
 	}
 
 	// Refuse a name that is not one key segment.
 	op.Name = "a/b"
 	if err := op.Validate(); err == nil {
 		t.Fatal("validate accepted a name with a slash")
+	}
+}
+
+// TestMakeSplatChain checks the Steps each kind of file runs through: a video
+// trains on the card through four Steps from the source object, and a splat
+// file, whatever the case of its extension, runs only the tile Step, which
+// reads the source object and converts it first. Each Step is on the Device.
+func TestMakeSplatChain(t *testing.T) {
+	cases := []struct {
+		path, file string
+		nodes      []string
+	}{
+		{"clips/room.mp4", VideoFile, []string{NodeFrames, NodePoses, NodeTrain, NodeTile}},
+		{"room.SPZ", "source.spz", []string{NodeTile}},
+		{"scans/room.compressed.ply", "source.ply", []string{NodeTile}},
+	}
+	for _, c := range cases {
+		// Build the graph the op starts.
+		op := &MakeSplatOp{Name: "room", DriveKey: "drive/a", Path: c.path, DeviceKey: "device/a"}
+		capture := op.Splat(DefaultImages).Capture
+		if capture.SourceFile != c.file {
+			t.Fatalf("%s: source file %q, want %q", c.path, capture.SourceFile, c.file)
+		}
+		update, err := capture.Graph()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// The first Step reads the source object, and the tile Step's
+		// output goes to the splat object.
+		if len(update.GetSetNodes()) != len(c.nodes)+1 || len(update.GetSetPlacements()) != len(c.nodes) {
+			t.Fatalf("%s: %d nodes and %d placements, want the Steps %v and the sink", c.path, len(update.GetSetNodes()), len(update.GetSetPlacements()), c.nodes)
+		}
+		inputs := update.GetSetNodes()[c.nodes[0]].GetStep().GetTarget().GetInputs()
+		if len(inputs) != 1 || inputs[0].GetWorldObject().GetObjectKey() != "scene/room/source" {
+			t.Fatalf("%s: first Step %s reads %v, want scene/room/source", c.path, c.nodes[0], inputs)
+		}
+		if conn := update.GetSetConnections()[NodeTile]; conn.GetInputNode() != NodeSplat {
+			t.Fatalf("%s: tile output goes to %q, want the splat sink", c.path, conn.GetInputNode())
+		}
+		for _, id := range c.nodes {
+			if key := update.GetSetPlacements()[id].GetCopies()[0].GetObjectKey(); key != "device/a" {
+				t.Fatalf("%s: %s placed on %q", c.path, id, key)
+			}
+		}
+
+		// Only a splat file is converted before tiling.
+		conf := &forge_lib_docker.Config{}
+		if err := conf.UnmarshalJSON(update.GetSetNodes()[NodeTile].GetStep().GetTarget().GetExec().GetController().GetConfig()); err != nil {
+			t.Fatal(err)
+		}
+		if converts := conf.GetCommand()[0] == "sh"; converts != (c.file != VideoFile) {
+			t.Fatalf("%s: tile command %v", c.path, conf.GetCommand())
+		}
 	}
 }

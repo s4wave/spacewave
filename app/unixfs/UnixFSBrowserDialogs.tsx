@@ -32,7 +32,7 @@ interface UnixFSBrowserDialogsProps {
   moveDialogItems: UnixFSMoveItem[] | null
   onCancelMove: () => void
   onConfirmMove: (destinationPath: string) => Promise<void>
-  // makeSplat is the video the Make a splat dialog is open on.
+  // makeSplat is the video or splat file the Make a splat dialog is open on.
   makeSplat: { driveKey: string; path: string } | null
   onCloseMakeSplat: () => void
 }

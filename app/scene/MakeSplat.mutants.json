@@ -11,7 +11,7 @@
     "config": "MakeSplat.cfg"
   },
   {
-    "name": "A Device that loses its card stays chosen",
+    "name": "A chosen Device that can no longer run the file stays chosen",
     "replace": [
       [
         "/\\ chosen' = (chosen /\\ capable' /\\ devices' = \"ready\")",

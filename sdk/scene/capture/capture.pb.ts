@@ -6,11 +6,13 @@ import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 
 /**
- * MakeSplatOp is the Make a splat action on a video file: it stores the
- * video, creates the capture Flowgraph and starts its run, in one change.
- * Every key derives from the name: the video object scene/<name>/video, the
- * splat object scene/<name>/splat, the Flowgraph flowgraph/<name> and its
- * run flowgraph-run/<name>. None of them may exist.
+ * MakeSplatOp is the Make a splat action on a video or splat file: it
+ * stores the file, creates the capture Flowgraph and starts its run, in one
+ * change. A video trains a splat on a graphics card; a splat file, by its
+ * extension one of PLY, SPZ, splat, ksplat or SOG, is tiled alone. Every key
+ * derives from the name: the source object scene/<name>/source, the splat
+ * object scene/<name>/splat, the Flowgraph flowgraph/<name> and its run
+ * flowgraph-run/<name>. None of them may exist.
  *
  * @generated from message s4wave.scene.capture.MakeSplatOp
  */
@@ -21,16 +23,17 @@ export interface MakeSplatOp {
    */
   name?: string
   /**
-   * DriveKey is the UnixFS object, such as a Drive, holding the video.
+   * DriveKey is the UnixFS object, such as a Drive, holding the file.
    */
   driveKey?: string
   /**
-   * Path is the video file's slash-separated path in DriveKey.
+   * Path is the file's slash-separated path in DriveKey. Its extension
+   * tells a splat file from a video.
    */
   path?: string
   /**
-   * DeviceKey is the Device every Step runs on. Its Forge Worker offers the
-   * graphics card the train Step reserves.
+   * DeviceKey is the Device every Step runs on. For a video, its Forge
+   * Worker offers the graphics card the train Step reserves.
    */
   deviceKey?: string
   /**

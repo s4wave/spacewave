@@ -4,7 +4,7 @@ title: "Make a splat: Device, name and start"
 stateDiagram-v2
   s0: Looking for Devices
   s1: Could not list Devices, Retry shown
-  s2: No Device offers a graphics card
+  s2: No Device can run the file
   s3: Choosing
   s4: Ready to start
   s5: Starting
@@ -15,16 +15,16 @@ stateDiagram-v2
   s10: Approval failed, Retry shown
   [*] --> s0
   s0 --> s1: list fails
-  s0 --> s2: no card Device
-  s0 --> s3: a card Device listed
+  s0 --> s2: no capable Device
+  s0 --> s3: a capable Device listed
   s1 --> s0: presses Retry
   s2 --> s1: list fails
-  s2 --> s3: a card Device listed
+  s2 --> s3: a capable Device listed
   s3 --> s1: list fails
-  s3 --> s2: no card Device
+  s3 --> s2: no capable Device
   s3 --> s4: chooses a Device or edits the name
   s4 --> s1: list fails
-  s4 --> s2: no card Device
+  s4 --> s2: no capable Device
   s4 --> s3: edits the name
   s4 --> s5: presses Start
   s5 --> s6: op applies
@@ -33,11 +33,11 @@ stateDiagram-v2
   s6 --> s10: approval fails
   s7 --> s5: presses Start
   s7 --> s1: list fails
-  s7 --> s2: no card Device
+  s7 --> s2: no capable Device
   s7 --> s8: edits the name
-  s2 --> s8: a card Device listed
+  s2 --> s8: a capable Device listed
   s8 --> s7: edits the name or chooses a Device
   s8 --> s1: list fails
-  s8 --> s2: no card Device
+  s8 --> s2: no capable Device
   s10 --> s6: presses Retry
-  s0 --> s8: a card Device listed
+  s0 --> s8: a capable Device listed

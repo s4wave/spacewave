@@ -1,4 +1,4 @@
-// The Make a splat dialog on a Drive's video file, as drawn.
+// The Make a splat dialog on a video or splat file, as drawn.
 
 type Dialog = {
   devices: string
@@ -17,7 +17,7 @@ export const state = (v: Dialog) => {
   if (v.start === 'started') return 'Run opens'
   if (v.devices === 'loading') return 'Looking for Devices'
   if (v.devices === 'failed') return 'Could not list Devices, Retry shown'
-  if (!v.capable) return 'No Device offers a graphics card'
+  if (!v.capable) return 'No Device can run the file'
   const refused = v.start === 'refused' ? ', refusal shown' : ''
   if (!v.chosen || !v.named) return 'Choosing' + refused
   return 'Ready to start' + refused
@@ -35,7 +35,7 @@ export const step = (action: string, from: Dialog, to: Dialog) => {
   }
   if (action === 'DevicesStep') {
     if (to.devices === 'failed') return 'list fails'
-    return to.capable ? 'a card Device listed' : 'no card Device'
+    return to.capable ? 'a capable Device listed' : 'no capable Device'
   }
   if (action === 'Apply') {
     return to.start === 'refused' ? 'op refused' : 'op applies'

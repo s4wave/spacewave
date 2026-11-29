@@ -4527,7 +4527,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/command": {
-          "hash": "70d4c99f43d5768187d35a4e9c679fd35aadabcd018d9a801c384998108a29b4",
+          "hash": "803335e14a7fc5eddbac918f254c47ac7d71d6946e7343061d512cb65b1e9423",
           "generatedFiles": [
             "sdk/command/command.pb.go",
             "sdk/command/command.pb.ts"
@@ -4910,7 +4910,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/scene/capture": {
-          "hash": "d3c5ea8c66a2b78ce14efd16b51316bb642f2d2e22e360f9e4d49c5b56f132cb",
+          "hash": "f2aa0e2aa83066aa52e173cb03dbda8c2c4e0697afef77f66a02e58e0cd672d9",
           "generatedFiles": [
             "sdk/scene/capture/capture.pb.go",
             "sdk/scene/capture/capture.pb.ts",

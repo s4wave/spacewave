@@ -20,11 +20,8 @@ import {
 } from '@s4wave/web/ui/DropdownMenu.js'
 import { DropdownMenuGhostAnchor } from '@s4wave/web/ui/DropdownMenuGhostAnchor.js'
 import type { FileEntry } from '@s4wave/web/editors/file-browser/types.js'
-import {
-  getMimeType,
-  isVideoMimeType,
-} from '@s4wave/web/hooks/useUnixFSHandle.js'
 
+import { sourceKind } from '../scene/source-kind.js'
 import type { UnixFSMoveItem } from './move.js'
 
 export interface ContextMenuState {
@@ -44,7 +41,7 @@ export interface UnixFSContextMenuProps {
   onDelete?: (entries: FileEntry[]) => void
   onNewFolder?: () => void
   onUploadFiles?: () => void
-  // onMakeSplat starts the Make a splat action on a video file.
+  // onMakeSplat starts the Make a splat action on a video or splat file.
   onMakeSplat?: (entry: FileEntry) => void
 }
 
@@ -117,7 +114,7 @@ function EntryMenuItems({
   onMakeSplat,
 }: UnixFSContextMenuProps & { state: ContextMenuState; entry: FileEntry }) {
   const { actionEntries, moveItems } = state
-  const isVideo = !entry.isDir && isVideoMimeType(getMimeType(entry.name))
+  const splattable = !entry.isDir && sourceKind(entry.name) !== null
   return (
     <>
       <DropdownMenuItem onClick={() => onOpen?.([entry])}>
@@ -131,7 +128,7 @@ function EntryMenuItems({
           {actionEntries.length > 1 ? 'Download selected' : 'Download'}
         </DropdownMenuItem>
       )}
-      {onMakeSplat && isVideo && actionEntries.length <= 1 && (
+      {onMakeSplat && splattable && actionEntries.length <= 1 && (
         <DropdownMenuItem onClick={() => onMakeSplat(entry)}>
           <LuBox className="size-3.5" />
           Make a splat…

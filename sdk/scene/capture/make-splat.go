@@ -22,7 +22,7 @@ const (
 	DefaultTrainSteps = 30000
 )
 
-// Validate requires the name, the video and the Device.
+// Validate requires the name, the file and the Device.
 func (o *MakeSplatOp) Validate() error {
 	// Require a name that is one key segment, then the other keys.
 	if name := o.GetName(); name == "" || strings.Contains(name, "/") {
@@ -32,7 +32,7 @@ func (o *MakeSplatOp) Validate() error {
 		return errors.Wrap(world.ErrEmptyObjectKey, "drive")
 	}
 	if strings.Trim(o.GetPath(), "/") == "" {
-		return errors.New("video path is empty")
+		return errors.New("source path is empty")
 	}
 	if o.GetDeviceKey() == "" {
 		return errors.Wrap(world.ErrEmptyObjectKey, "device")
@@ -58,7 +58,8 @@ func (o *MakeSplatOp) Splat(images Images) *Splat {
 	return &Splat{
 		Capture: Capture{
 			Images:          images,
-			VideoKey:        "scene/" + name + "/video",
+			SourceKey:       "scene/" + name + "/source",
+			SourceFile:      SourceFile(o.GetPath()),
 			SplatKey:        "scene/" + name + "/splat",
 			DeviceKey:       o.GetDeviceKey(),
 			FramesPerSecond: fps,
@@ -72,7 +73,7 @@ func (o *MakeSplatOp) Splat(images Images) *Splat {
 	}
 }
 
-// ApplyWorldOp stores the video, creates the capture Flowgraph and starts its
+// ApplyWorldOp stores the file, creates the capture Flowgraph and starts its
 // run as sender, refusing a name whose objects exist.
 func (o *MakeSplatOp) ApplyWorldOp(
 	ctx context.Context,
@@ -85,7 +86,7 @@ func (o *MakeSplatOp) ApplyWorldOp(
 		return false, err
 	}
 	splat := o.Splat(DefaultImages)
-	for _, key := range []string{splat.Capture.VideoKey, splat.Capture.SplatKey, splat.FlowgraphKey, splat.RunKey} {
+	for _, key := range []string{splat.Capture.SourceKey, splat.Capture.SplatKey, splat.FlowgraphKey, splat.RunKey} {
 		obj, found, err := ws.GetObject(ctx, key)
 		world.ReleaseObjectState(obj)
 		if err != nil {

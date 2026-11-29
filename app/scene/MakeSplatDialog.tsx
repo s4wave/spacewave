@@ -23,10 +23,31 @@ import {
 } from '@s4wave/web/ui/dialog.js'
 import { Input } from '@s4wave/web/ui/input.js'
 
-import { watchCardDevices, type CardDevice } from './card-devices.js'
+import { sourceKind, type SourceKind } from './source-kind.js'
+import { watchWorkerDevices, type WorkerDevice } from './worker-devices.js'
 
 // noDevices is the read of a Space whose Devices are still being listed.
-const noDevices: Record<string, CardDevice> = {}
+const noDevices: Record<string, WorkerDevice> = {}
+
+// kindText is what the dialog says for each kind of file: what a Device
+// needs to run it, and what the run does.
+const kindText: Record<
+  SourceKind,
+  { needs: string; does: (file: string) => string; missing: string }
+> = {
+  video: {
+    needs: 'a graphics card',
+    does: (file) => `Trains a Gaussian splat from ${file}`,
+    missing:
+      'No Device in this Space offers a graphics card. Add a Device whose Forge Worker offers one, then open this again.',
+  },
+  splat: {
+    needs: 'a Forge Worker',
+    does: (file) => `Tiles ${file} so a Scene streams it`,
+    missing:
+      'No Device in this Space offers a Forge Worker. Add a Device with one, then open this again.',
+  },
+}
 
 // FlowgraphRunTypeID is the run's type, which its process binding names.
 const FlowgraphRunTypeID = 'flowgraph-run'
@@ -47,7 +68,7 @@ export type MakeSplatStart =
 /**
  * MakeSplatState holds the person's choice and the start. The Devices come
  * from their watch, not this state, so chosenDevice drops a choice whose
- * Device no longer offers a card.
+ * Device can no longer run the file.
  */
 export interface MakeSplatState {
   deviceKey: string
@@ -110,7 +131,7 @@ export function makeSplatReducer(
   }
 }
 
-/** splatName derives a name of one key segment from the video's file name. */
+/** splatName derives a name of one key segment from the file's name. */
 export function splatName(path: string): string {
   const base = getUnixFSBaseName(path).replace(/\.[^.]*$/, '')
   return base
@@ -124,25 +145,39 @@ export function validSplatName(name: string): boolean {
   return name !== '' && !name.includes('/')
 }
 
-/** chosenDevice returns the chosen key while its Device offers a card. */
+/**
+ * runsKind reports whether the Device can run the file: a video trains on a
+ * graphics card, and a splat file tiles on any Forge Worker.
+ */
+export function runsKind(
+  kind: SourceKind,
+  device: WorkerDevice | undefined,
+): boolean {
+  if (!device) return false
+  return kind === 'video' ? device.cards > 0 : device.worker
+}
+
+/** chosenDevice returns the chosen key while its Device can run the file. */
 export function chosenDevice(
   state: MakeSplatState,
-  devices: Record<string, CardDevice>,
+  kind: SourceKind,
+  devices: Record<string, WorkerDevice>,
 ): string {
-  return (devices[state.deviceKey]?.cards ?? 0) > 0 ? state.deviceKey : ''
+  return runsKind(kind, devices[state.deviceKey]) ? state.deviceKey : ''
 }
 
 export interface MakeSplatDialogProps {
-  // driveKey is the UnixFS object holding the video.
+  // driveKey is the UnixFS object holding the file.
   driveKey: string
-  // path is the video's path in driveKey.
+  // path is the video or splat file's path in driveKey.
   path: string
   onClose: () => void
 }
 
 /**
- * MakeSplatDialog starts the capture Flowgraph on a Drive's video file. It
- * offers the Space's Devices whose Forge Worker has a graphics card, applies
+ * MakeSplatDialog starts the capture Flowgraph on a Drive's video or splat
+ * file. It offers the Space's Devices that can run it, a Forge Worker with a
+ * graphics card for a video or any Forge Worker for a splat file, applies
  * the Make a splat op, approves the run for this Session and opens it.
  */
 export function MakeSplatDialog(props: MakeSplatDialogProps) {
@@ -168,6 +203,7 @@ function MakeSplatDialogContent({
   navigateToObjects: (keys: string[]) => void
 }) {
   const nameId = useId()
+  const kind: SourceKind = sourceKind(path) === 'splat' ? 'splat' : 'video'
   const world = useResourceValue(worldState)
   const contents = useResourceValue(SpaceContentsContext.useContext())
   const [state, dispatch] = useReducer(
@@ -180,21 +216,21 @@ function MakeSplatDialogContent({
     }),
   )
 
-  // List the Space's Devices, then watch each for its graphics cards.
+  // List the Space's Devices, then watch each for its Worker and cards.
   const deviceKeys = useWorldQuery(
     worldState,
     (world, signal) => world.listObjectsWithType(DeviceTypeID, signal),
     [],
   )
   const keys = deviceKeys.value
-  const cardDevices = useStreamingResource(
+  const workerDevices = useStreamingResource(
     worldState,
-    (world, signal) => watchCardDevices(world, keys ?? [], signal),
+    (world, signal) => watchWorkerDevices(world, keys ?? [], signal),
     [keys],
   )
-  const devices = cardDevices.value?.devices ?? noDevices
-  const cardKeys = (keys ?? []).filter((key) => (devices[key]?.cards ?? 0) > 0)
-  const deviceKey = chosenDevice(state, devices)
+  const devices = workerDevices.value?.devices ?? noDevices
+  const runKeys = (keys ?? []).filter((key) => runsKind(kind, devices[key]))
+  const deviceKey = chosenDevice(state, kind, devices)
   const { start } = state
   const canEdit = editable(start)
 
@@ -249,7 +285,7 @@ function MakeSplatDialogContent({
     [onClose],
   )
   const devicesReady =
-    !!keys && !!cardDevices.value && !cardDevices.value.reading
+    !!keys && !!workerDevices.value && !workerDevices.value.reading
   const canStart =
     canEdit && !!world && !!deviceKey && validSplatName(state.name)
 
@@ -259,16 +295,17 @@ function MakeSplatDialogContent({
         <DialogHeader>
           <DialogTitle>Make a splat</DialogTitle>
           <DialogDescription>
-            Trains a Gaussian splat from {getUnixFSBaseName(path)} on a Device
-            with a graphics card. The run continues on that Device after this
+            {kindText[kind].does(getUnixFSBaseName(path))} on a Device with{' '}
+            {kindText[kind].needs}. The run continues on that Device after this
             dialog closes.
           </DialogDescription>
         </DialogHeader>
         <MakeSplatBody
+          kind={kind}
           state={state}
           deviceKeys={deviceKeys}
           devicesReady={devicesReady}
-          cardKeys={cardKeys}
+          runKeys={runKeys}
           devices={devices}
           deviceKey={deviceKey}
           nameId={nameId}
@@ -297,20 +334,22 @@ function MakeSplatDialogContent({
 
 /** MakeSplatBody draws the Device list, the name and the start's progress. */
 function MakeSplatBody({
+  kind,
   state,
   deviceKeys,
   devicesReady,
-  cardKeys,
+  runKeys,
   devices,
   deviceKey,
   nameId,
   dispatch,
 }: {
+  kind: SourceKind
   state: MakeSplatState
   deviceKeys: Resource<string[]>
   devicesReady: boolean
-  cardKeys: string[]
-  devices: Record<string, CardDevice>
+  runKeys: string[]
+  devices: Record<string, WorkerDevice>
   deviceKey: string
   nameId: string
   dispatch: (action: MakeSplatAction) => void
@@ -318,7 +357,7 @@ function MakeSplatBody({
   // Show the start alone once Start was pressed.
   const { start } = state
   if (start.kind === 'applying') {
-    return <ViewerStatus state="waiting" what="Starting the capture" />
+    return <ViewerStatus state="waiting" what="Starting the run" />
   }
   if (start.kind === 'approving' || start.kind === 'started') {
     return <ViewerStatus state="waiting" what="Approving the run" />
@@ -342,27 +381,22 @@ function MakeSplatBody({
       />
     )
   }
-  if (cardKeys.length === 0) {
+  if (runKeys.length === 0) {
     if (!devicesReady) {
       return (
         <ViewerStatus
           state="waiting"
-          what="Looking for Devices with a graphics card"
+          what={`Looking for Devices with ${kindText[kind].needs}`}
         />
       )
     }
-    return (
-      <ViewerStatus
-        state="empty"
-        message="No Device in this Space offers a graphics card. Add a Device whose Forge Worker offers one, then open this again."
-      />
-    )
+    return <ViewerStatus state="empty" message={kindText[kind].missing} />
   }
   return (
     <div className="space-y-3">
       <fieldset className="space-y-1">
         <legend className="text-xs">Device</legend>
-        {cardKeys.map((key) => (
+        {runKeys.map((key) => (
           <label
             key={key}
             className="hover:bg-foreground/5 flex cursor-pointer items-center gap-2 rounded-md p-2 text-xs [@media(pointer:coarse)]:min-h-11"
@@ -375,11 +409,13 @@ function MakeSplatBody({
               onChange={() => dispatch({ type: 'choose', key })}
             />
             <span className="flex-1">{devices[key].label}</span>
-            <span className="text-foreground-alt">
-              {devices[key].cards === 1
-                ? '1 graphics card'
-                : `${devices[key].cards} graphics cards`}
-            </span>
+            {kind === 'video' && (
+              <span className="text-foreground-alt">
+                {devices[key].cards === 1
+                  ? '1 graphics card'
+                  : `${devices[key].cards} graphics cards`}
+              </span>
+            )}
           </label>
         ))}
         {!deviceKey && (

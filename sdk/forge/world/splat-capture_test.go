@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -23,12 +24,12 @@ import (
 	s4wave_scene_capture "github.com/s4wave/spacewave/sdk/scene/capture"
 )
 
-// Keys of the Drive holding the room video, the video object Make a splat
+// Keys of the Drive holding the room file, the source object Make a splat
 // stores, and the splat the capture Flowgraph stores.
 const (
-	splatDriveKey = "drive/clips"
-	splatVideoKey = "scene/video"
-	splatSceneKey = "scene/splat"
+	splatDriveKey  = "drive/clips"
+	splatSourceKey = "scene/source"
+	splatSceneKey  = "scene/splat"
 )
 
 // TestSplatCaptureFromVideo runs the whole capture Flowgraph on a Device
@@ -62,7 +63,8 @@ func TestSplatCaptureFromVideo(t *testing.T) {
 	splat := &s4wave_scene_capture.Splat{
 		Capture: s4wave_scene_capture.Capture{
 			Images:          images,
-			VideoKey:        splatVideoKey,
+			SourceKey:       splatSourceKey,
+			SourceFile:      s4wave_scene_capture.VideoFile,
 			SplatKey:        splatSceneKey,
 			DeviceKey:       splatDeviceKey,
 			FramesPerSecond: 4,
@@ -85,7 +87,7 @@ func TestSplatCaptureFromVideo(t *testing.T) {
 	f.attachRun(splatRunKey)
 
 	// The video object names the Drive file's own node: no bytes copied.
-	if video := f.readTreeFile(f.objectRoot(splatVideoKey), s4wave_scene_capture.VideoFile); !bytes.Equal(video, data) {
+	if video := f.readTreeFile(f.objectRoot(splatSourceKey), s4wave_scene_capture.VideoFile); !bytes.Equal(video, data) {
 		t.Fatalf("video object holds %d bytes, want the Drive file's %d", len(video), len(data))
 	}
 
@@ -142,12 +144,85 @@ func TestSplatCaptureFromVideo(t *testing.T) {
 	}
 	f.waitCards("the card released")
 
-	// The splat object is a UnixFS directory holding a tileset, whose root
-	// tile is a splat GLB beside it.
-	if typeID, err := world_types.GetObjectType(f.ctx, f.tb.WorldState, splatSceneKey); err != nil || typeID != unixfs_world.FSNodeTypeID {
+	f.requireTileset(splatSceneKey)
+}
+
+// TestSplatImportFromFile runs the capture Flowgraph on a splat file
+// SPACEWAVE_SPLAT_FILE names, such as an SPZ, on a Device whose Worker
+// offers no graphics card: Make a splat stores the file from a Drive, and
+// the tile Step alone converts it with SplatTransform and tiles it. The run
+// must complete with tile run once and store a tileset whose root tile is a
+// GLB splat using KHR_gaussian_splatting. The tile image is the one
+// sdk/scene/capture/tile.Dockerfile tags.
+func TestSplatImportFromFile(t *testing.T) {
+	file := os.Getenv("SPACEWAVE_SPLAT_FILE")
+	if file == "" {
+		t.Skip("set SPACEWAVE_SPLAT_FILE")
+	}
+	dockerPath, err := exec.LookPath("docker")
+	if err != nil {
+		t.Skip(err.Error())
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Store the file in a Drive, and make a splat of it on a Device with no
+	// card.
+	s := &splatTrain{dockerPath: dockerPath}
+	f := s.startWorker(t, workerHarnessOptions{milliCpu: 2000}, "splat-import")
+	f.storeWorkerDevice(splatDeviceKey)
+	name := "scans/room" + filepath.Ext(file)
+	f.storeTree(splatDriveKey, fstest.MapFS{name: {Data: data, Mode: 0o644}})
+	splat := &s4wave_scene_capture.Splat{
+		Capture: s4wave_scene_capture.Capture{
+			Images:     s4wave_scene_capture.DefaultImages,
+			SourceKey:  splatSourceKey,
+			SourceFile: s4wave_scene_capture.SourceFile(name),
+			SplatKey:   splatSceneKey,
+			DeviceKey:  splatDeviceKey,
+			Docker: func(conf *forge_lib_docker.Config) {
+				conf.DockerPath = s.dockerPath
+				conf.DockerEnv = map[string]string{"PATH": os.Getenv("PATH")}
+			},
+		},
+		DriveKey:     splatDriveKey,
+		Path:         name,
+		FlowgraphKey: splatGraphKey,
+		RunKey:       splatRunKey,
+		ClusterKey:   harnessClusterKey,
+	}
+	started := time.Now()
+	f.transact(func(ctx context.Context, ws world.WorldState) error {
+		return splat.Start(ctx, ws, f.sender)
+	})
+	f.attachRun(splatRunKey)
+
+	// The run completes after the tile Step alone.
+	var run *s4wave_flowgraph.FlowgraphRun
+	f.wait("the import run complete", func() bool {
+		run = f.readRun(splatRunKey)
+		if run.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED {
+			t.Fatalf("import run paused at %s: %s", run.GetPausedNode(), run.GetPauseReason())
+		}
+		return run.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_COMPLETE
+	})
+	t.Logf("import took %s", time.Since(started).Round(time.Second))
+	if visits := run.GetVisits(); len(visits) != 1 || visits[s4wave_scene_capture.NodeTile].GetCount() != 1 {
+		t.Fatalf("import ran %v, want tile once", visits)
+	}
+	f.requireTileset(splatSceneKey)
+}
+
+// requireTileset requires the object key to be a UnixFS directory holding a
+// tileset, whose root tile is a splat GLB beside it.
+func (f *flowgraphFixture) requireTileset(key string) {
+	t := f.t
+	if typeID, err := world_types.GetObjectType(f.ctx, f.tb.WorldState, key); err != nil || typeID != unixfs_world.FSNodeTypeID {
 		t.Fatalf("splat object type %q err=%v, want %s", typeID, err, unixfs_world.FSNodeTypeID)
 	}
-	root := f.objectRoot(splatSceneKey)
+	root := f.objectRoot(key)
 	tileset, err := fastjson.ParseBytes(f.readTreeFile(root, s4wave_scene_capture.SceneFile))
 	if err != nil {
 		t.Fatalf("read the tileset: %v", err)

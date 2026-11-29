@@ -7,6 +7,7 @@ import {
   type MakeSplatAction,
   type MakeSplatState,
 } from './MakeSplatDialog.js'
+import { sourceKind } from './source-kind.js'
 
 const initial: MakeSplatState = {
   deviceKey: '',
@@ -20,11 +21,15 @@ function run(...actions: MakeSplatAction[]): MakeSplatState {
 
 // The paths MakeSplat.tla checks, replayed against the dialog's reducer.
 describe('makeSplatReducer', () => {
-  it('unchooses a Device that loses its card', () => {
+  it('unchooses a Device that can no longer run the file', () => {
     const state = run({ type: 'choose', key: 'device/gpu' })
-    const gpu = (cards: number) => ({ 'device/gpu': { label: 'GPU', cards } })
-    expect(chosenDevice(state, gpu(1))).toBe('device/gpu')
-    expect(chosenDevice(state, gpu(0))).toBe('')
+    const gpu = (worker: boolean, cards: number) => ({
+      'device/gpu': { label: 'GPU', worker, cards },
+    })
+    expect(chosenDevice(state, 'video', gpu(true, 1))).toBe('device/gpu')
+    expect(chosenDevice(state, 'video', gpu(true, 0))).toBe('')
+    expect(chosenDevice(state, 'splat', gpu(true, 0))).toBe('device/gpu')
+    expect(chosenDevice(state, 'splat', gpu(false, 0))).toBe('')
   })
 
   it('lets a refused start change the name and start again', () => {
@@ -57,5 +62,15 @@ describe('makeSplatReducer', () => {
 describe('splatName', () => {
   it('derives one key segment from the file name', () => {
     expect(splatName('/videos/My Room.MOV')).toBe('my-room')
+    expect(splatName('/scans/Room.spz')).toBe('room')
+  })
+})
+
+describe('sourceKind', () => {
+  it('tells a splat file from a video', () => {
+    expect(sourceKind('room.MP4')).toBe('video')
+    expect(sourceKind('room.SPZ')).toBe('splat')
+    expect(sourceKind('room.compressed.ply')).toBe('splat')
+    expect(sourceKind('notes.txt')).toBeNull()
   })
 })

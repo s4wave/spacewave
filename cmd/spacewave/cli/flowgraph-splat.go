@@ -12,8 +12,8 @@ import (
 	s4wave_scene_capture "github.com/s4wave/spacewave/sdk/scene/capture"
 )
 
-// flowgraphSplatArgs makes a splat of a Drive video through a capture
-// Flowgraph run.
+// flowgraphSplatArgs makes a splat of a Drive video or splat file through
+// a capture Flowgraph run.
 type flowgraphSplatArgs struct {
 	flowgraphArgs
 	// op is the Make a splat action the flags describe.
@@ -27,8 +27,8 @@ type flowgraphSplatArgs struct {
 // BuildFlags returns the splat command's flags.
 func (a *flowgraphSplatArgs) BuildFlags() []cli.Flag {
 	return append(a.flowgraphArgs.BuildFlags(),
-		&cli.StringFlag{Name: "drive", Usage: "UnixFS object key holding the video", Required: true, Destination: &a.op.DriveKey},
-		&cli.StringFlag{Name: "path", Usage: "video file path in the Drive", Required: true, Destination: &a.op.Path},
+		&cli.StringFlag{Name: "drive", Usage: "UnixFS object key holding the file", Required: true, Destination: &a.op.DriveKey},
+		&cli.StringFlag{Name: "path", Usage: "video or splat file (.ply, .spz, .splat, .ksplat, .sog) in the Drive", Required: true, Destination: &a.op.Path},
 		&cli.StringFlag{Name: "device", Usage: "Device object key whose Worker runs every Step", Required: true, Destination: &a.op.DeviceKey},
 		&cli.StringFlag{Name: "cluster", Usage: "Cluster object key for the run (default: the Device Worker's one Cluster)", Destination: &a.op.ClusterKey},
 		&cli.UintFlag{Name: "fps", Usage: "frames taken from each second of video", Value: s4wave_scene_capture.DefaultFramesPerSecond, Destination: &a.fps},
@@ -37,7 +37,7 @@ func (a *flowgraphSplatArgs) BuildFlags() []cli.Flag {
 }
 
 // Run applies the Make a splat action under the name argument, which names
-// the video object scene/<name>/video, the Flowgraph flowgraph/<name>, its
+// the source object scene/<name>/source, the Flowgraph flowgraph/<name>, its
 // run flowgraph-run/<name>, and the splat object the run stores,
 // scene/<name>/splat.
 func (a *flowgraphSplatArgs) Run(c *cli.Context) error {
@@ -62,7 +62,7 @@ func buildFlowgraphSplatCommand() *cli.Command {
 	args := &flowgraphSplatArgs{}
 	return &cli.Command{
 		Name:      "splat",
-		Usage:     "make a splat of a Drive video: store it, create its capture Flowgraph and start the run",
+		Usage:     "make a splat of a Drive video or splat file: store it, create its capture Flowgraph and start the run",
 		ArgsUsage: "<name>",
 		Flags:     args.BuildFlags(),
 		Action:    args.Run,

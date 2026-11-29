@@ -18,15 +18,16 @@ import (
 	flowgraph_run "github.com/s4wave/spacewave/sdk/flowgraph/run"
 )
 
-// Splat is one Make a splat action: it turns a video file in a UnixFS object,
-// such as a Drive, into a splat object through a capture Flowgraph run.
+// Splat is one Make a splat action: it turns a video or splat file in a
+// UnixFS object, such as a Drive, into a splat object through a capture
+// Flowgraph run.
 type Splat struct {
-	// Capture is the capture Flowgraph. Its VideoKey is the video object the
-	// action creates.
+	// Capture is the capture Flowgraph. Its SourceKey is the source object
+	// the action creates.
 	Capture Capture
-	// DriveKey is the UnixFS object holding the video file.
+	// DriveKey is the UnixFS object holding the file.
 	DriveKey string
-	// Path is the video file's path in DriveKey.
+	// Path is the file's path in DriveKey.
 	Path string
 	// FlowgraphKey is the capture Flowgraph the action creates.
 	FlowgraphKey string
@@ -36,11 +37,11 @@ type Splat struct {
 	ClusterKey string
 }
 
-// Start creates the video object, the capture Flowgraph and its run, in ws,
+// Start creates the source object, the capture Flowgraph and its run, in ws,
 // as one change when ws is one transaction. None of the keys may exist.
 func (s *Splat) Start(ctx context.Context, ws world.WorldState, sender peer.ID) error {
-	// Store the video, then the Flowgraph that reads it.
-	if err := StoreVideo(ctx, ws, s.Capture.VideoKey, s.DriveKey, s.Path); err != nil {
+	// Store the source file, then the Flowgraph that reads it.
+	if err := StoreSource(ctx, ws, s.Capture.SourceKey, s.Capture.SourceFile, s.DriveKey, s.Path); err != nil {
 		return err
 	}
 	update, err := s.Capture.Graph()
@@ -55,22 +56,22 @@ func (s *Splat) Start(ctx context.Context, ws world.WorldState, sender peer.ID) 
 		return err
 	}
 
-	// Start the run, which decodes the video first.
+	// Start the run at the chain's first Step.
 	return flowgraph_run.StartRun(ctx, ws, sender, s.RunKey, s.FlowgraphKey, s.ClusterKey, nil)
 }
 
-// StoreVideo creates videoKey as the frames Step's video input: a UnixFS
-// directory whose one entry, VideoFile, is the file at path in the UnixFS
-// object driveKey. The entry refers to the file's own node, so no video bytes
-// are copied, and later changes to the Drive leave the video as it was.
-func StoreVideo(ctx context.Context, ws world.WorldState, videoKey, driveKey, path string) error {
+// StoreSource creates sourceKey as the first Step's input: a UnixFS
+// directory whose one entry, named file, is the file at path in the UnixFS
+// object driveKey. The entry refers to the file's own node, so no bytes are
+// copied, and later changes to the Drive leave the source as it was.
+func StoreSource(ctx context.Context, ws world.WorldState, sourceKey, file, driveKey, path string) error {
 	// Find the file's node in the Drive.
 	ref, err := lookupFileRef(ctx, ws, driveKey, path)
 	if err != nil {
 		return err
 	}
 
-	// Write the directory that names the node VideoFile.
+	// Write the directory that names the node file.
 	var root *block.BlockRef
 	err = ws.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
 		// Write the directory node as a new root block.
@@ -80,7 +81,7 @@ func StoreVideo(ctx context.Context, ws world.WorldState, videoKey, driveKey, pa
 			ModTime:     timestamppb.Now(),
 			Permissions: 0o755,
 			DirectoryEntry: []*unixfs_block.Dirent{{
-				Name: VideoFile, NodeRef: ref, NodeType: unixfs_block.NodeType_NodeType_FILE,
+				Name: file, NodeRef: ref, NodeType: unixfs_block.NodeType_NodeType_FILE,
 			}},
 		}, true)
 		var err error
@@ -91,13 +92,13 @@ func StoreVideo(ctx context.Context, ws world.WorldState, videoKey, driveKey, pa
 		return err
 	}
 
-	// Root the video object at the directory.
-	obj, err := ws.CreateObject(ctx, videoKey, &bucket.ObjectRef{RootRef: root})
+	// Root the source object at the directory.
+	obj, err := ws.CreateObject(ctx, sourceKey, &bucket.ObjectRef{RootRef: root})
 	world.ReleaseObjectState(obj)
 	if err != nil {
 		return err
 	}
-	return world_types.SetObjectType(ctx, ws, videoKey, unixfs_world.FSNodeTypeID)
+	return world_types.SetObjectType(ctx, ws, sourceKey, unixfs_world.FSNodeTypeID)
 }
 
 // lookupFileRef returns the node of the regular file at the slash-separated
