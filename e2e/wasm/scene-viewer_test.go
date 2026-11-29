@@ -82,7 +82,7 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 		t.Fatal(err)
 	}
 	mounted := sess.mountForgeSpace(ctx, t, scenario.sessionIndex, scenario.spaceID)
-	defer mounted.Release()
+	defer func() { mounted.Release() }()
 	sender := sceneSessionPeer(t, ctx, sess, scenario.sessionIndex)
 	seedSceneFiles(t, ctx, mounted.eng, sender, map[string][]byte{
 		"room.glb":   splat,
@@ -227,7 +227,13 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 		t.Fatalf("reload changed the view (distance %.4f)", d)
 	}
 
-	// Deleting the Scene shows that it was deleted.
+	// Deleting the Scene shows that it was deleted. The reload closed the
+	// page's resource connection, so connect and mount the Space again.
+	mounted.Release()
+	if err := sess.ConnectResources(ctx); err != nil {
+		t.Fatal(err)
+	}
+	mounted = sess.mountForgeSpace(ctx, t, scenario.sessionIndex, scenario.spaceID)
 	tx, err := mounted.eng.NewTransaction(ctx, true)
 	if err != nil {
 		t.Fatal(err)
