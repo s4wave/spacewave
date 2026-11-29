@@ -76,6 +76,11 @@ type spaceAdmission struct {
 	// head is the head once decided: for an accepted one, the reportable
 	// head, whose retained roots are held.
 	head world.Head
+	// ownRoot reports that replay applied the operation to exactly the
+	// candidate's root, so the candidate itself becomes a head. A rerun on a
+	// changed base installs another root, which a write built on the
+	// candidate never read.
+	ownRoot bool
 	// err is the queue's failure, or the refusal as an error.
 	err error
 	// settle is the unknown write of an earlier mount this admission settles,
@@ -129,6 +134,29 @@ func (s *spaceAdmission) WaitDecided(ctx context.Context) (world.Decision, error
 			return
 		}
 		decision, err = s.decision, s.err
+	})
+	return decision, err
+}
+
+// WaitBase waits until the candidate is decided, and reports Accepted only
+// when the candidate itself became a head. It never marks the admission
+// abandoned when ctx ends first: the admission's own committer still waits on
+// it and needs its accepted roots held live.
+func (s *spaceAdmission) WaitBase(ctx context.Context) (world.Decision, error) {
+	select {
+	case <-s.done:
+	case <-ctx.Done():
+	}
+
+	decision, err := world.Undecided, context.Cause(ctx)
+	s.a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		if s.state != admissionDecided {
+			return
+		}
+		decision, err = s.decision, nil
+		if decision == world.Accepted && !s.ownRoot {
+			decision = world.Superseded
+		}
 	})
 	return decision, err
 }

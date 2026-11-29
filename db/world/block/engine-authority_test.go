@@ -737,16 +737,18 @@ func TestEngineAuthorityRunThrough(t *testing.T) {
 	})
 
 	// A write that changes nothing on a provisional head reports success only
-	// once that head is accepted, without another attempt, and reruns when it
-	// is refused. The rollback switch restores legacy success at once.
+	// once that head itself is accepted, without another attempt, and reruns
+	// when it is refused or accepted only after a rebase. The rollback switch
+	// restores legacy success at once.
 	t.Run("provisional no-op", func(t *testing.T) {
-		for _, mode := range []string{"refused", "accepted", "off"} {
+		for _, mode := range []string{"refused", "accepted", "rebased", "off"} {
 			t.Run(mode, func(t *testing.T) {
 				// Seed a durable graph edge before opening the pipelined engine.
 				if mode == "off" {
 					t.Setenv(ProvisionalNoopGuardEnv, "off")
 				}
 				q := world.NewGraphQuadWithKeys("provisional-source-"+mode, "<next>", "provisional-target-"+mode, "")
+				q2 := world.NewGraphQuadWithKeys("provisional-source-"+mode, "<other>", "provisional-target-"+mode, "")
 				seed := fixtureWriter(t, f.engine)
 				fixtureObject(t, seed, "provisional-source-"+mode, "source")
 				fixtureObject(t, seed, "provisional-target-"+mode, "target")
@@ -772,13 +774,17 @@ func TestEngineAuthorityRunThrough(t *testing.T) {
 				go func() { done <- a.Commit(ctx) }()
 				pipe.waitAdmitted(t, 1)
 
-				// B records the same deletion on A's root, where the edge is absent.
+				// B records the same deletion on A's root, where the edge is
+				// absent, and deletes q2, which only a rebase could add.
 				b, err := newRecordedTx(ctx, fixtureWriter(t, engine))
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer b.Discard()
 				if err := b.DeleteGraphQuad(ctx, q); err != nil {
+					t.Fatal(err)
+				}
+				if err := b.DeleteGraphQuad(ctx, q2); err != nil {
 					t.Fatal(err)
 				}
 				bDone := make(chan error, 1)
@@ -830,6 +836,48 @@ func TestEngineAuthorityRunThrough(t *testing.T) {
 					pipe.mtx.Unlock()
 					if admitted != 1 {
 						t.Fatalf("admitted %d candidates, want only A's", admitted)
+					}
+					return
+				}
+
+				// An A accepted only after a rebase onto a remote write that
+				// added q2 is not the root B read: B reruns, and C, which
+				// reruns on its own, finds its deletion already applied.
+				if mode == "rebased" {
+					root := f.base.Clone()
+					defer root.Release()
+					root.SetRootRef(head.Root)
+					other, err := NewEngine(ctx, f.le, root, world_mock.LookupMockOp, nil, false)
+					if err != nil {
+						t.Fatal(err)
+					}
+					ow := fixtureWriter(t, other)
+					if err := ow.SetGraphQuad(ctx, q2); err != nil {
+						t.Fatal(err)
+					}
+					if err := ow.DeleteGraphQuad(ctx, q); err != nil {
+						t.Fatal(err)
+					}
+					rebased, err := ow.CommitBlockTransaction(ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+					seqno, err := other.GetSeqno(ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := other.Close(); err != nil {
+						t.Fatal(err)
+					}
+					pipe.decide(t, 1, rebased.GetRootRef(), seqno)
+					if err := <-done; err != nil {
+						t.Fatalf("A returned %v after a rebased acceptance", err)
+					}
+					if err := <-bDone; !world.IsSuperseded(err) {
+						t.Fatalf("B returned %v on a rebased base, want superseded", err)
+					}
+					if err := <-cDone; err != nil {
+						t.Fatalf("C returned %v on a rebased base, want success", err)
 					}
 					return
 				}

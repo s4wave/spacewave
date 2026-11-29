@@ -646,3 +646,34 @@ func TestSettleAdoptsOnlyWhatTheMountShows(t *testing.T) {
 		t.Fatalf("a second WaitSettled returned %v, want ErrNoSettle", err)
 	}
 }
+
+// TestWaitBaseKeepsCommitterLive checks that a later writer's WaitBase that
+// ends first leaves the admission's own committer in charge: once accepted,
+// the admission still holds its roots live.
+func TestWaitBaseKeepsCommitterLive(t *testing.T) {
+	root, err := block.BuildBlockRef([]byte("candidate"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &Adapter{}
+	adm := &spaceAdmission{a: a, done: make(chan struct{}), candidate: world.Candidate{Root: root}}
+	turn := &spaceTurn{a: a, after: adm}
+
+	// The later writer's wait ends first, as on its caller's cancel.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if decision, err := turn.WaitBase(ctx); decision != world.Undecided || !errors.Is(err, context.Canceled) {
+		t.Fatalf("WaitBase = %v, %v; want undecided, canceled", decision, err)
+	}
+
+	// The committer still waits, and replay accepts the admission.
+	a.decide([]*spaceAdmission{adm}, world.Accepted, "", nil)
+	if _, ok := a.accepted[adm]; !ok {
+		t.Fatalf("accepted admission not held live after another writer's WaitBase ended: abandoned=%v", adm.abandoned)
+	}
+
+	// Accepted without replay placing its own root, it is no base to report.
+	if decision, err := turn.WaitBase(t.Context()); decision != world.Superseded || err != nil {
+		t.Fatalf("WaitBase after acceptance without own root = %v, %v; want superseded", decision, err)
+	}
+}

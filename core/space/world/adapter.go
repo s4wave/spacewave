@@ -1394,9 +1394,10 @@ func (s *spaceAdmission) getCandidate() *world.Candidate {
 func (a *Adapter) place(adm *spaceAdmission, pos spacePosition, ranAgain bool) {
 	// Keep an applied operation for the install.
 	if pos.reason == "" {
+		own := refEqual(pos.state.GetHeadRef().GetRootRef(), adm.candidate.Root)
 		a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 			if adm.state == admissionQueued {
-				adm.state = admissionPlaced
+				adm.state, adm.ownRoot = admissionPlaced, own
 			}
 		})
 		return

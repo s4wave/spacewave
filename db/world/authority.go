@@ -22,8 +22,10 @@ type Turn interface {
 	// An Admission returned by Admit outlives it.
 	Release()
 	// WaitBase waits until the Authority decides the candidate Base holds and
-	// returns its decision, Accepted at once when Base is durable. Any other
-	// decision means Base will never be the head. It may be called after
+	// returns its decision, Accepted at once when Base is durable. Accepted
+	// means Base itself became a head: a candidate the Authority accepted only
+	// after rebasing it reports Superseded. Any other decision means Base will
+	// never be the head. It may be called after
 	// Release, and returns only ctx's error, with Undecided.
 	WaitBase(ctx context.Context) (Decision, error)
 }

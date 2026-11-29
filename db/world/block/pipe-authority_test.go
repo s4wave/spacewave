@@ -206,13 +206,18 @@ func (t *pipeTurn) Release() {
 	t.release()
 }
 
-// WaitBase waits until the test decides the admission base is the candidate of.
+// WaitBase waits until the test decides the admission base is the candidate
+// of, reporting Accepted only when that candidate itself became the head.
 func (t *pipeTurn) WaitBase(ctx context.Context) (world.Decision, error) {
 	if t.after == nil {
 		return world.Accepted, nil
 	}
 	select {
 	case <-t.after.decided:
+		// A candidate accepted only after a rebase never became a head.
+		if t.after.decision == world.Accepted && !t.after.head.Root.EqualsRef(t.after.candidate.Root) {
+			return world.Superseded, nil
+		}
 		return t.after.decision, nil
 	case <-ctx.Done():
 		return world.Undecided, context.Cause(ctx)
