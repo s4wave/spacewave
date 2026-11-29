@@ -1,0 +1,29 @@
+syntax = "proto3";
+package s4wave.scene.posetrack;
+
+import "google/protobuf/timestamp.proto";
+import "github.com/s4wave/spacewave/sdk/scene/scene.proto";
+
+option go_package = "github.com/s4wave/spacewave/sdk/scene/posetrack;s4wave_posetrack";
+
+// Poses is one unit of a pose track, carried as a track frame's data. A
+// keyframe carries the newest pose of every frame the track serves, and that
+// set replaces the frames a viewer holds. A later unit in the group carries the
+// newest pose of each frame that changed since the unit before it. Every pose
+// is absolute, never a difference, so a viewer that misses a unit shows an
+// older pose until the next one arrives. Pose groups carry an empty format.
+message Poses {
+  // Poses lists at most one pose for each frame, ordered by frame key.
+  repeated Pose poses = 1;
+}
+
+// Pose is a SpatialFrame's transform at the time a source observed it.
+message Pose {
+  // FrameKey is the World object key of the SpatialFrame the pose moves.
+  string frame_key = 1;
+  // Transform is the frame's pose relative to its parent frame.
+  .s4wave.scene.Transform transform = 2;
+  // CapturedAt is when the source observed the pose, such as the capture time
+  // of the picture a detector found it in.
+  .google.protobuf.Timestamp captured_at = 3;
+}

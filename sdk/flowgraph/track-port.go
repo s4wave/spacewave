@@ -9,6 +9,10 @@ import (
 // both name the same codec.
 const PictureTrackPortTypeID = "track/picture"
 
+// PoseTrackPortTypeID is the data contract of a port that carries a pose
+// track, the live poses of a set of SpatialFrames.
+const PoseTrackPortTypeID = "track/pose"
+
 // TrackInput is one connection that arrives at a node's track input port.
 type TrackInput struct {
 	// ConnectionID is the graph-local ID of the connection.
