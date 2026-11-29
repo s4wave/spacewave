@@ -8,7 +8,6 @@ import (
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/world"
-	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_scene_capture "github.com/s4wave/spacewave/sdk/scene/capture"
 )
@@ -17,18 +16,8 @@ import (
 // Flowgraph run.
 type flowgraphSplatArgs struct {
 	flowgraphArgs
-	// drive is the UnixFS object holding the video.
-	drive string
-	// path is the video's path in drive.
-	path string
-	// device places every Step; its Worker must offer a graphics card.
-	device string
-	// cluster receives the run's Jobs.
-	cluster string
-	// worker optionally restricts the Jobs to one Worker.
-	worker string
-	// workerPeer selects a Device peer linked to the placed Worker.
-	workerPeer string
+	// op is the Make a splat action the flags describe.
+	op s4wave_scene_capture.MakeSplatOp
 	// fps is how many frames to take from each second of video.
 	fps uint
 	// steps is the number of training steps.
@@ -38,57 +27,33 @@ type flowgraphSplatArgs struct {
 // BuildFlags returns the splat command's flags.
 func (a *flowgraphSplatArgs) BuildFlags() []cli.Flag {
 	return append(a.flowgraphArgs.BuildFlags(),
-		&cli.StringFlag{Name: "drive", Usage: "UnixFS object key holding the video", Required: true, Destination: &a.drive},
-		&cli.StringFlag{Name: "path", Usage: "video file path in the Drive", Required: true, Destination: &a.path},
-		&cli.StringFlag{Name: "device", Usage: "Device object key whose Worker runs every Step", Required: true, Destination: &a.device},
-		&cli.StringFlag{Name: "cluster", Usage: "Cluster object key for the run", Required: true, Destination: &a.cluster},
-		&cli.StringFlag{Name: "worker", Usage: "place the run on this Worker object key", Destination: &a.worker},
-		&cli.StringFlag{Name: "peer-id", Usage: "placed Worker peer (default: this session)", Destination: &a.workerPeer},
-		&cli.UintFlag{Name: "fps", Usage: "frames taken from each second of video", Value: 4, Destination: &a.fps},
-		&cli.UintFlag{Name: "steps", Usage: "training steps", Value: 30000, Destination: &a.steps},
+		&cli.StringFlag{Name: "drive", Usage: "UnixFS object key holding the video", Required: true, Destination: &a.op.DriveKey},
+		&cli.StringFlag{Name: "path", Usage: "video file path in the Drive", Required: true, Destination: &a.op.Path},
+		&cli.StringFlag{Name: "device", Usage: "Device object key whose Worker runs every Step", Required: true, Destination: &a.op.DeviceKey},
+		&cli.StringFlag{Name: "cluster", Usage: "Cluster object key for the run (default: the Device Worker's one Cluster)", Destination: &a.op.ClusterKey},
+		&cli.UintFlag{Name: "fps", Usage: "frames taken from each second of video", Value: s4wave_scene_capture.DefaultFramesPerSecond, Destination: &a.fps},
+		&cli.UintFlag{Name: "steps", Usage: "training steps", Value: s4wave_scene_capture.DefaultTrainSteps, Destination: &a.steps},
 	)
 }
 
-// Run stores the video object, the capture Flowgraph and its run under the
-// name argument: scene/<name>/video, flowgraph/<name>, flowgraph-run/<name>,
-// and the splat object the run stores, scene/<name>/splat.
+// Run applies the Make a splat action under the name argument, which names
+// the video object scene/<name>/video, the Flowgraph flowgraph/<name>, its
+// run flowgraph-run/<name>, and the splat object the run stores,
+// scene/<name>/splat.
 func (a *flowgraphSplatArgs) Run(c *cli.Context) error {
-	// Derive every key from the one name.
+	// Describe the action from the name and flags.
 	if c.NArg() != 1 {
 		return errors.New("one splat name is required")
 	}
-	name := c.Args().First()
-	if a.key == "" {
-		a.key = "flowgraph/" + name
-	}
-
-	// Describe the capture with this package's images.
-	splat := &s4wave_scene_capture.Splat{
-		Capture: s4wave_scene_capture.Capture{
-			Images:          s4wave_scene_capture.DefaultImages,
-			VideoKey:        "scene/" + name + "/video",
-			SplatKey:        "scene/" + name + "/splat",
-			DeviceKey:       a.device,
-			FramesPerSecond: uint32(min(a.fps, 1<<16)),   //nolint:gosec
-			TrainSteps:      uint32(min(a.steps, 1<<30)), //nolint:gosec
-		},
-		DriveKey:     a.drive,
-		Path:         a.path,
-		FlowgraphKey: a.key,
-		RunKey:       "flowgraph-run/" + name,
-		ClusterKey:   a.cluster,
-	}
+	a.op.Name = c.Args().First()
+	a.op.FramesPerSecond = uint32(min(a.fps, 1<<16)) //nolint:gosec
+	a.op.TrainSteps = uint32(min(a.steps, 1<<30))    //nolint:gosec
 
 	// Store and start it in one transaction as the session's peer.
-	return a.commit(c, splat.RunKey, func(ctx context.Context, tx world.WorldState, sender peer.ID) error {
-		if a.worker != "" {
-			pid := a.workerPeer
-			if pid == "" {
-				pid = sender.String()
-			}
-			splat.Placement = &forge_worker.Placement{WorkerObjectKey: a.worker, PeerId: pid}
-		}
-		return splat.Start(ctx, tx, sender)
+	runKey := a.op.Splat(s4wave_scene_capture.DefaultImages).RunKey
+	return a.commit(c, runKey, func(ctx context.Context, tx world.WorldState, sender peer.ID) error {
+		_, err := a.op.ApplyWorldOp(ctx, nil, tx, sender)
+		return err
 	})
 }
 

@@ -1,0 +1,32 @@
+[
+  {
+    "name": "A failed approval offers Start again",
+    "replace": [
+      [
+        "Editable == start \\in {\"idle\", \"refused\"}",
+        "Editable == start \\in {\"idle\", \"refused\", \"unapproved\"}"
+      ]
+    ],
+    "expect": "StartOnlyBeforeApply",
+    "config": "MakeSplat.cfg"
+  },
+  {
+    "name": "A Device that loses its card stays chosen",
+    "replace": [
+      [
+        "/\\ chosen' = (chosen /\\ capable' /\\ devices' = \"ready\")",
+        "/\\ UNCHANGED chosen"
+      ]
+    ],
+    "expect": "ChosenIsCapable",
+    "config": "MakeSplat.cfg"
+  },
+  {
+    "name": "Start shows before a Device is chosen",
+    "replace": [
+      ["(IF Choosing /\\ chosen /\\ named THEN", "(IF Choosing /\\ named THEN"]
+    ],
+    "expect": "EveryShownActionWorks",
+    "config": "MakeSplat.cfg"
+  }
+]

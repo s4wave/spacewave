@@ -13,7 +13,6 @@ import (
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
-	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 	flowgraph_run "github.com/s4wave/spacewave/sdk/flowgraph/run"
@@ -35,8 +34,6 @@ type Splat struct {
 	RunKey string
 	// ClusterKey is the Cluster that receives the run's Jobs.
 	ClusterKey string
-	// Placement optionally places the run's Jobs on one Worker.
-	Placement *forge_worker.Placement
 }
 
 // Start creates the video object, the capture Flowgraph and its run, in ws,
@@ -59,7 +56,7 @@ func (s *Splat) Start(ctx context.Context, ws world.WorldState, sender peer.ID) 
 	}
 
 	// Start the run, which decodes the video first.
-	return flowgraph_run.StartRun(ctx, ws, sender, s.RunKey, s.FlowgraphKey, s.ClusterKey, s.Placement)
+	return flowgraph_run.StartRun(ctx, ws, sender, s.RunKey, s.FlowgraphKey, s.ClusterKey, nil)
 }
 
 // StoreVideo creates videoKey as the frames Step's video input: a UnixFS

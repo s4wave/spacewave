@@ -13,6 +13,7 @@ import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import type { FSHandle } from '@s4wave/sdk/unixfs/handle.js'
 import {
   getUnixFSParentPath,
+  joinUnixFSDisplayPath,
   normalizeUnixFSLookupPath,
 } from '@s4wave/sdk/unixfs/path.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
@@ -454,6 +455,13 @@ function useUnixFSBrowserModel({
     : {}
   const worldActions = objectSpaceId
     ? {
+        onMakeSplat: (entry: FileEntry) =>
+          dispatch({
+            type: 'request-make-splat',
+            path: normalizeUnixFSLookupPath(
+              joinUnixFSDisplayPath(displayPath, entry.name),
+            ),
+          }),
         onDownload: transfer.handleDownload,
         getDragEnvelope,
         getDownloadDragTarget,
@@ -464,6 +472,7 @@ function useUnixFSBrowserModel({
     onClose: contextMenu.handleCloseContextMenu,
     onOpen: navigation.handleOpen,
     onDownload: worldActions.onDownload,
+    onMakeSplat: worldActions.onMakeSplat,
     onUploadFiles: uploadActions.onUploadFiles,
     ...mutationActions,
   }
@@ -539,6 +548,11 @@ function useUnixFSBrowserModel({
       moveDialogItems: state.moveDialogItems,
       onCancelMove: edits.handleCancelMove,
       onConfirmMove: edits.handleConfirmMove,
+      makeSplat:
+        state.makeSplatPath !== null
+          ? { driveKey: unixfsId, path: state.makeSplatPath }
+          : null,
+      onCloseMakeSplat: () => dispatch({ type: 'clear-make-splat' }),
     },
     loadingDiagnostics: worldState ? (
       <UnixFSLoadingDiagnostics stageLabel={loadingStageLabel} />

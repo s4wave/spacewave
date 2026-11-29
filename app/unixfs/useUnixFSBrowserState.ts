@@ -12,6 +12,8 @@ export interface UnixFSBrowserState {
   newFileName: string | null
   deleteTargets: FileEntry[] | null
   moveDialogItems: UnixFSMoveItem[] | null
+  // makeSplatPath is the video the Make a splat dialog is open on.
+  makeSplatPath: string | null
   renamingEntry: FileEntry | null
   isDragging: boolean
   folderDropEntryId: string | null
@@ -26,6 +28,8 @@ export type UnixFSBrowserAction =
   | { type: 'clear-delete' }
   | { type: 'request-move'; items: UnixFSMoveItem[] }
   | { type: 'clear-move' }
+  | { type: 'request-make-splat'; path: string }
+  | { type: 'clear-make-splat' }
   | { type: 'start-new-folder' }
   | { type: 'set-new-folder-name'; name: string }
   | { type: 'clear-new-folder' }
@@ -44,6 +48,7 @@ const initialUnixFSBrowserState: UnixFSBrowserState = {
   newFileName: null,
   deleteTargets: null,
   moveDialogItems: null,
+  makeSplatPath: null,
   renamingEntry: null,
   isDragging: false,
   folderDropEntryId: null,
@@ -74,6 +79,10 @@ function unixFSBrowserReducer(
       }
     case 'clear-move':
       return { ...state, moveDialogItems: null }
+    case 'request-make-splat':
+      return { ...state, contextMenu: null, makeSplatPath: action.path }
+    case 'clear-make-splat':
+      return { ...state, makeSplatPath: null }
     case 'start-new-folder':
       return {
         ...state,

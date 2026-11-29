@@ -15,6 +15,7 @@ import {
   UnixFSContextMenu,
   type ContextMenuState,
 } from './UnixFSContextMenu.js'
+import { MakeSplatDialog } from '../scene/MakeSplatDialog.js'
 import { UnixFSMoveDialog } from './UnixFSMoveDialog.js'
 import type { UnixFSMoveItem } from './move.js'
 
@@ -31,6 +32,9 @@ interface UnixFSBrowserDialogsProps {
   moveDialogItems: UnixFSMoveItem[] | null
   onCancelMove: () => void
   onConfirmMove: (destinationPath: string) => Promise<void>
+  // makeSplat is the video the Make a splat dialog is open on.
+  makeSplat: { driveKey: string; path: string } | null
+  onCloseMakeSplat: () => void
 }
 
 export function UnixFSBrowserDialogs({
@@ -44,6 +48,8 @@ export function UnixFSBrowserDialogs({
   moveDialogItems,
   onCancelMove,
   onConfirmMove,
+  makeSplat,
+  onCloseMakeSplat,
 }: UnixFSBrowserDialogsProps) {
   return (
     <>
@@ -101,6 +107,9 @@ export function UnixFSBrowserDialogs({
           }}
           onConfirm={onConfirmMove}
         />
+      ) : null}
+      {makeSplat ? (
+        <MakeSplatDialog {...makeSplat} onClose={onCloseMakeSplat} />
       ) : null}
     </>
   )

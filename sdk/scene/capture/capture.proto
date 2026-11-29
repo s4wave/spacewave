@@ -1,0 +1,35 @@
+syntax = "proto3";
+package s4wave.scene.capture;
+
+import "github.com/aperturerobotics/common/typeid/typeid.proto";
+
+option go_package = "github.com/s4wave/spacewave/sdk/scene/capture;s4wave_scene_capture";
+
+// MakeSplatOp is the Make a splat action on a video file: it stores the
+// video, creates the capture Flowgraph and starts its run, in one change.
+// Every key derives from the name: the video object scene/<name>/video, the
+// splat object scene/<name>/splat, the Flowgraph flowgraph/<name> and its
+// run flowgraph-run/<name>. None of them may exist.
+message MakeSplatOp {
+  option (typeid.id) = "spacewave/scene/splat/make";
+
+  // Name names the splat and every object the action creates. It is one
+  // object key segment, with no slash.
+  string name = 1;
+  // DriveKey is the UnixFS object, such as a Drive, holding the video.
+  string drive_key = 2;
+  // Path is the video file's slash-separated path in DriveKey.
+  string path = 3;
+  // DeviceKey is the Device every Step runs on. Its Forge Worker offers the
+  // graphics card the train Step reserves.
+  string device_key = 4;
+  // ClusterKey is the Cluster that receives the run's Jobs. Empty selects
+  // the one Cluster linked to the Device's Forge Worker.
+  string cluster_key = 5;
+  // FramesPerSecond is how many frames to take from each second of video.
+  // Zero takes DefaultFramesPerSecond.
+  uint32 frames_per_second = 6;
+  // TrainSteps is the number of training steps. Zero takes
+  // DefaultTrainSteps.
+  uint32 train_steps = 7;
+}

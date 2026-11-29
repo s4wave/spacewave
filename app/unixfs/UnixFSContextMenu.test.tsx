@@ -70,4 +70,30 @@ describe('UnixFSContextMenu', () => {
 
     expect(onNewFolder).toHaveBeenCalledOnce()
   })
+
+  it('offers Make a splat on a video file alone', () => {
+    const onMakeSplat = vi.fn()
+    const menu = (name: string) => (
+      <UnixFSContextMenu
+        state={{
+          position: { x: 4, y: 5 },
+          entry: { id: name, name },
+          actionEntries: [{ id: name, name }],
+          moveItems: [],
+        }}
+        onClose={vi.fn()}
+        onMakeSplat={onMakeSplat}
+      />
+    )
+
+    const { rerender } = render(menu('notes.txt'))
+    expect(screen.queryByRole('button', { name: /make a splat/i })).toBeNull()
+    rerender(menu('room.mp4'))
+    fireEvent.click(screen.getByRole('button', { name: /make a splat/i }))
+
+    expect(onMakeSplat).toHaveBeenCalledWith({
+      id: 'room.mp4',
+      name: 'room.mp4',
+    })
+  })
 })

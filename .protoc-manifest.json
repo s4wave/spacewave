@@ -4883,6 +4883,18 @@
             "sdk/scene/scene.proto"
           ]
         },
+        "github.com/s4wave/spacewave/sdk/scene/capture": {
+          "hash": "d3c5ea8c66a2b78ce14efd16b51316bb642f2d2e22e360f9e4d49c5b56f132cb",
+          "generatedFiles": [
+            "sdk/scene/capture/capture.pb.go",
+            "sdk/scene/capture/capture.pb.ts",
+            "sdk/scene/capture/capture_typeid.pb.go",
+            "sdk/scene/capture/capture_typeid.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/scene/capture/capture.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/sdk/scene/poserecorder": {
           "hash": "6cd3c06e261127d96aea0af81286eb8c42069378eb100f25e2db042afe259077",
           "generatedFiles": [
