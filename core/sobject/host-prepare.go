@@ -1,0 +1,127 @@
+package sobject
+
+import (
+	"context"
+
+	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/kvtx"
+)
+
+// preparePeerImport verifies and encodes against a retained version, then
+// conditionally commits. A stale result is discarded and prepared again. The
+// mutation lock below records a result in memory; it never owns a provider writer.
+func (s *SOHost) preparePeerImport(ctx context.Context, candidate *SOState, changes []*SOConfigChange, prepare func(SOStateLock) error) error {
+	// Bound untrusted work before capturing provider state.
+	if candidate.SizeVT() > MaxSyncStateSize || len(changes) > MaxConfigSuffixEntries {
+		return ErrConfigHistoryUnavailable
+	}
+	size := 0
+	for _, change := range changes {
+		size += change.SizeVT()
+		if size > MaxConfigSuffixBytes {
+			return ErrConfigHistoryUnavailable
+		}
+	}
+
+	// Retry only a comparison failure; a possibly committed write is never retried.
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		capture, err := s.capturePeerState(ctx)
+		if err != nil {
+			return err
+		}
+		prepared, err := s.prepareCapturedPeer(ctx, capture, prepare)
+		if err == nil {
+			err = prepared.Commit(ctx)
+		}
+		capture.Release()
+		if errors.Is(err, ErrStateWriteUnknown) || !errors.Is(err, ErrPreparedStateStale) {
+			return err
+		}
+	}
+}
+
+// capturePeerState retains a provider's complete accepted version. Hosts whose
+// writes are synchronous and whose only state is SOState use the lock adapter.
+func (s *SOHost) capturePeerState(ctx context.Context) (*SOStateCapture, error) {
+	// Prefer the provider's versioned capture.
+	if s.syncFuncs.Capture != nil {
+		return s.syncFuncs.Capture(ctx, s.sharedObjectID)
+	}
+
+	// Otherwise read the state once under the lock adapter.
+	lock, err := s.lockFn(ctx, s.sharedObjectID)
+	if err != nil {
+		return nil, err
+	}
+	state := lock.GetSOState()
+	lock.Release()
+	return &SOStateCapture{State: state, Release: func() {}}, nil
+}
+
+// prepareCapturedPeer records the verified result without provider mutation,
+// including a revocation that deliberately cannot decrypt the new epoch.
+func (s *SOHost) prepareCapturedPeer(ctx context.Context, capture *SOStateCapture, prepare func(SOStateLock) error) (*PreparedPeerSnapshot, error) {
+	// Record what the existing invitation-independent peer rules would commit.
+	var next *SOState
+	var changes []*SOConfigChange
+	lock := NewSOStateLock(capture.State, func(_ context.Context, state *SOState, lineage ...*SOConfigChange) error {
+		next, changes = state, lineage
+		return nil
+	}, nil)
+	result := prepare(lock)
+	if result != nil && !errors.Is(result, ErrParticipantRevoked) {
+		return nil, result
+	}
+
+	// Prepare provider mutations outside its writer. Even an unchanged result
+	// compares its version before reporting success or revocation.
+	var commit func(context.Context) error
+	var err error
+	if s.syncFuncs.PrepareCommit != nil {
+		commit, err = s.syncFuncs.PrepareCommit(ctx, s.sharedObjectID, capture, next, changes)
+	} else {
+		commit = func(ctx context.Context) error {
+			// Take the writer and compare the state by content.
+			lock, err := s.lockFn(ctx, s.sharedObjectID)
+			if err != nil {
+				return err
+			}
+			defer lock.Release()
+			if !lock.GetSOState().EqualVT(capture.State) {
+				return ErrPreparedStateStale
+			}
+
+			// Store nothing once cancelled; a no-op import stops at the comparison.
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if next == nil {
+				return nil
+			}
+			return lock.WriteSOState(ctx, next, changes...)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &PreparedPeerSnapshot{commit: commit, result: result}, nil
+}
+
+// GetSyncSnapshot returns accepted immutable state paired with the durability
+// position captured by its commit. A mounted provider retains only its current
+// pair; the sync exchange owns the pinned pair until acknowledgment.
+func (s *SOHost) GetSyncSnapshot(ctx context.Context) (*SOState, kvtx.DurabilityPosition, error) {
+	if s.syncFuncs.Capture != nil {
+		capture, err := s.syncFuncs.Capture(ctx, s.sharedObjectID)
+		if err != nil {
+			return nil, kvtx.DurabilityPosition{}, err
+		}
+		defer capture.Release()
+		return capture.State, capture.Durability, nil
+	}
+	state, err := s.GetHostState(ctx)
+	return state, kvtx.NewDurabilityPosition(s.WaitDurable), err
+}

@@ -6,57 +6,10 @@ import (
 	"slices"
 
 	"github.com/pkg/errors"
+	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/db/kvtx"
 )
-
-// peerImportLock serializes peer acceptance with cloud cache publications.
-// Persistence completes before either the watched state or trusted head
-// changes.
-func (h *cloudSOHost) peerImportLock(ctx context.Context, _ string) (sobject.SOStateLock, error) {
-	// Resolve initial authority before acquiring the publication boundary.
-	if err := h.ensureInitialState(ctx, SeedReasonColdSeed); err != nil {
-		return nil, err
-	}
-	release, err := h.lockAccept(ctx)
-	if err != nil {
-		return nil, err
-	}
-	initial := h.stateCtr.GetValue().Clone()
-	return sobject.NewSOStateLock(initial, func(ctx context.Context, next *sobject.SOState, changes ...*sobject.SOConfigChange) error {
-		// Peer imports require durable cache storage and never call PostRoot.
-		if h.persistVerifiedStateCache == nil {
-
-			return errors.New("peer import requires durable cloud cache")
-		}
-
-		// Build the verified cache and record the accepted configuration in it.
-		cache := h.buildVerifiedStateCache()
-		if cache == nil {
-			return sobject.ErrConfigHistoryUnavailable
-		}
-
-		// Record the accepted config and chain lineage, and retain the new changes.
-		cache.CurrentConfig = next.GetConfig().CloneVT()
-		cache.VerifiedConfigChainHash = bytes.Clone(next.GetConfig().GetConfigChainHash())
-		cache.VerifiedConfigChainSeqno = next.GetConfig().GetConfigChainSeqno()
-		cache.PeerState = next.Clone()
-		if err := h.persistVerifiedStateCache(ctx, cache, changes); err != nil {
-			return err
-		}
-
-		// Publish the committed cache fields and state under the broadcast lock.
-		h.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-			// Commit the accepted config and lineage into the host state.
-			h.verifiedConfig = cache.CurrentConfig
-			h.lastConfigChainHash = cache.VerifiedConfigChainHash
-			h.verifiedConfigChainSeqno = cache.VerifiedConfigChainSeqno
-			h.peerState = cache.PeerState
-			h.stateCtr.SetValue(next)
-			broadcast()
-		})
-		return nil
-	}, release), nil
-}
 
 // readConfigHistory resolves a bounded suffix from retained verified cloud
 // history. Retained entries are immutable and written with the state that
@@ -108,4 +61,113 @@ func (h *cloudSOHost) stateWithVerifiedConfig(state *sobject.SOState, config *so
 		})
 	}
 	return next
+}
+
+// capturePeerState retains accepted state, its durability position and its
+// acceptance version under the broadcast lock, never waiting for acceptMu. A
+// writer publishes before its release replaces the version, so a capture that
+// overlaps a write is always compared stale at commit.
+func (h *cloudSOHost) capturePeerState(ctx context.Context, _ string) (*sobject.SOStateCapture, error) {
+	// Resolve initial authority before capturing.
+	if err := h.ensureInitialState(ctx, SeedReasonColdSeed); err != nil {
+		return nil, err
+	}
+	capture := &sobject.SOStateCapture{Release: func() {}}
+	h.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		capture.State, capture.Version, capture.Durability = h.stateCtr.GetValue(), h.acceptVersion, h.position
+	})
+	return capture, nil
+}
+
+// preparePeerCommit prepares an immutable cache delta, then compares the captured
+// acceptance version before committing state, lineage and obligations together.
+func (h *cloudSOHost) preparePeerCommit(ctx context.Context, _ string, capture *sobject.SOStateCapture, next *sobject.SOState, changes []*sobject.SOConfigChange) (func(context.Context) error, error) {
+	// Pair provider obligations with the captured version under the broadcast
+	// lock; encoding, verification and storage reads hold neither lock.
+	var cache *api.VerifiedSOStateCache
+	var stale bool
+	h.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		stale = h.acceptVersion != capture.Version
+		if !stale {
+			cache = h.verifiedStateCacheLocked()
+		}
+	})
+	if stale {
+		return nil, sobject.ErrPreparedStateStale
+	}
+	cache = cloneVerifiedStateCache(cache)
+	var err error
+	if cache == nil || h.persistVerifiedStateCache == nil {
+		return nil, sobject.ErrConfigHistoryUnavailable
+	}
+
+	// Prepare the cache's state, lineage and storage delta before acceptance.
+	var persist func(context.Context) error
+	if next != nil {
+		cache.CurrentConfig = next.GetConfig().CloneVT()
+		cache.VerifiedConfigChainHash = bytes.Clone(next.GetConfig().GetConfigChainHash())
+		cache.VerifiedConfigChainSeqno = next.GetConfig().GetConfigChainSeqno()
+		cache.PeerState = next.Clone()
+		if h.prepareVerifiedStateCache != nil {
+			persist, err = h.prepareVerifiedStateCache(ctx, cache, changes)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			// Hosts supplied only a synchronous persistence callback retain its contract.
+			persist = func(ctx context.Context) error { return h.persistVerifiedStateCache(ctx, cache, changes) }
+		}
+	}
+
+	// Compare before persistence and publish only after the atomic write succeeds.
+	return func(ctx context.Context) error {
+		// Take acceptance and discard a result whose captured version was replaced.
+		release, err := h.lockAccept(ctx)
+		if err != nil {
+			return err
+		}
+		defer release()
+		if h.acceptVersion != capture.Version {
+			return sobject.ErrPreparedStateStale
+		}
+
+		// Store nothing once cancelled; a no-op import stops at the comparison.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if next == nil {
+			return nil
+		}
+
+		// Persist atomically; an uncertain outcome retires the mount.
+		commitCtx, receipt := kvtx.WithDurabilityReceipt(ctx)
+		if err := persist(commitCtx); err != nil {
+			if errors.Is(err, sobject.ErrPreparedStateStale) {
+				return err
+			}
+			return h.persistUnknown(err)
+		}
+		if h.prepareVerifiedStateCache != nil {
+			h.lastPersistPosition = receipt.Position()
+		}
+
+		// Publish the accepted state with its durability position.
+		h.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+			// Replace verified metadata and state, then wake watchers once.
+			h.verifiedConfig = cache.CurrentConfig
+			h.lastConfigChainHash = cache.VerifiedConfigChainHash
+			h.verifiedConfigChainSeqno = cache.VerifiedConfigChainSeqno
+			h.peerState = cache.PeerState
+			h.setAcceptedState(next)
+			broadcast()
+		})
+		return nil
+	}, nil
+}
+
+// setAcceptedState publishes state and its fixed durability prefix together.
+// The caller holds acceptance and the broadcast lock, or is initializing h.
+func (h *cloudSOHost) setAcceptedState(state *sobject.SOState) {
+	h.position = h.lastPersistPosition
+	h.stateCtr.SetValue(state)
 }

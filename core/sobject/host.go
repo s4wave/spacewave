@@ -223,8 +223,8 @@ func (s *SOHost) ReadConfigLineage(ctx context.Context, target []byte) ([]*SOCon
 }
 
 // ImportPeerSnapshot verifies a candidate against held authority and commits it
-// with its lineage. Access validation runs under the provider lock and must not
-// reacquire host state. A committed local removal returns ErrParticipantRevoked.
+// with its lineage. Verification and access validation run outside the provider
+// writer against a captured accepted version. A committed local removal returns ErrParticipantRevoked.
 func (s *SOHost) ImportPeerSnapshot(
 	ctx context.Context,
 	candidate *SOState,
@@ -232,26 +232,21 @@ func (s *SOHost) ImportPeerSnapshot(
 	localPeer peer.ID,
 	validateAccess func(context.Context, *SOState) error,
 ) error {
-	// Acquire the provider's import boundary for the bounded candidate.
-	lock, err := s.lockPeerImport(ctx, candidate, changes)
-	if err != nil {
-		return err
-	}
-	defer lock.Release()
-
-	// Authenticate the exact configuration using the checkpoint held by this lock.
-	previous := lock.GetSOState()
-	changes, err = unappliedConfigChanges(previous.GetConfig().GetConfigChainHash(), changes)
-	if err != nil {
-		return err
-	}
-	if err := s.checkMergeFloor(ctx, previous, changes); err != nil {
-		return err
-	}
-	if err := VerifyConfigChainSuffix(s.sharedObjectID, previous.GetConfig(), candidate.GetConfig(), changes); err != nil {
-		return errors.Wrap(err, "peer snapshot configuration authority")
-	}
-	return s.commitPeerSnapshot(ctx, lock, candidate, changes, localPeer, validateAccess)
+	return s.preparePeerImport(ctx, candidate, changes, func(lock SOStateLock) error {
+		// Authenticate the exact configuration using the checkpoint held by this lock.
+		previous := lock.GetSOState()
+		changes, err := unappliedConfigChanges(previous.GetConfig().GetConfigChainHash(), changes)
+		if err != nil {
+			return err
+		}
+		if err := s.checkMergeFloor(ctx, previous, changes); err != nil {
+			return err
+		}
+		if err := VerifyConfigChainSuffix(s.sharedObjectID, previous.GetConfig(), candidate.GetConfig(), changes); err != nil {
+			return errors.Wrap(err, "peer snapshot configuration authority")
+		}
+		return s.mergePeerSnapshot(ctx, lock, candidate, changes, localPeer, validateAccess)
+	})
 }
 
 // ImportPeerConfig adopts the changes that follow the held config head, each
@@ -267,71 +262,49 @@ func (s *SOHost) ImportPeerConfig(
 	localPeer peer.ID,
 	validateAccess func(context.Context, *SOState) error,
 ) (int, error) {
-	// Acquire the provider's import boundary for the bounded changes.
-	lock, err := s.lockPeerImport(ctx, &SOState{}, changes)
-	if err != nil {
-		return 0, err
-	}
-	defer lock.Release()
+	var adopted int
+	err := s.preparePeerImport(ctx, &SOState{}, changes, func(lock SOStateLock) error {
+		// Count from zero on each preparation attempt.
+		adopted = 0
 
-	// Keep only the changes after the held head, matched by hash before any
-	// signature is checked.
-	previous := lock.GetSOState()
-	head := previous.GetConfig().GetConfigChainHash()
-	changes, err = unappliedConfigChanges(head, changes)
-	if err != nil {
-		return 0, err
-	}
-	if len(head) == 0 || len(changes) == 0 || !bytes.Equal(changes[0].GetPreviousHash(), head) {
-		return 0, nil
-	}
-
-	// Authenticate each change against the config before it.
-	config := previous.GetConfig()
-	for i, change := range changes {
-		if !isPeerConfigChange(change.GetChangeType()) {
-			return 0, errors.Errorf("peer config change[%d]: unsupported change %s", i, change.GetChangeType())
-		}
-		config, err = VerifyConfigChange(s.sharedObjectID, config, change)
+		// Keep only the changes after the held head, matched by hash before any
+		// signature is checked.
+		previous := lock.GetSOState()
+		head := previous.GetConfig().GetConfigChainHash()
+		changes, err := unappliedConfigChanges(head, changes)
 		if err != nil {
-			return 0, errors.Wrapf(err, "peer config change[%d]", i)
+			return err
 		}
-	}
+		if len(head) == 0 || len(changes) == 0 || !bytes.Equal(changes[0].GetPreviousHash(), head) {
+			return nil
+		}
 
-	// Commit the config alone, as a snapshot that carries nothing else.
-	if err := s.commitPeerSnapshot(ctx, lock, &SOState{Config: config}, changes, localPeer, validateAccess); err != nil {
-		return 0, err
-	}
-	return len(changes), nil
+		// Authenticate each change against the config before it.
+		config := previous.GetConfig()
+		for i, change := range changes {
+			if !isPeerConfigChange(change.GetChangeType()) {
+				return errors.Errorf("peer config change[%d]: unsupported change %s", i, change.GetChangeType())
+			}
+			config, err = VerifyConfigChange(s.sharedObjectID, config, change)
+			if err != nil {
+				return errors.Wrapf(err, "peer config change[%d]", i)
+			}
+		}
+
+		// Commit the config alone, as a snapshot that carries nothing else.
+		if err := s.mergePeerSnapshot(ctx, lock, &SOState{Config: config}, changes, localPeer, validateAccess); err != nil {
+			return err
+		}
+		adopted = len(changes)
+		return nil
+	})
+	return adopted, err
 }
 
-// lockPeerImport bounds untrusted work, then acquires the provider's import
-// boundary, which never publishes remote roots.
-func (s *SOHost) lockPeerImport(ctx context.Context, candidate *SOState, changes []*SOConfigChange) (SOStateLock, error) {
-	// Bound untrusted work before acquiring the provider's write lock.
-	if candidate.SizeVT() > MaxSyncStateSize || len(changes) > MaxConfigSuffixEntries {
-		return nil, ErrConfigHistoryUnavailable
-	}
-	var historyBytes int
-	for _, change := range changes {
-		historyBytes += change.SizeVT()
-		if historyBytes > MaxConfigSuffixBytes {
-			return nil, ErrConfigHistoryUnavailable
-		}
-	}
-
-	// Acquire the lock.
-	lockFn := s.syncFuncs.Lock
-	if lockFn == nil {
-		lockFn = s.lockFn
-	}
-	return lockFn(ctx, s.sharedObjectID)
-}
-
-// commitPeerSnapshot merges a candidate and writes the merged state under lock.
-// The caller verified the candidate's config changes, the suffix from the held
-// config.
-func (s *SOHost) commitPeerSnapshot(
+// mergePeerSnapshot records the candidate merge against captured state.
+// lock is an in-memory preparation recorder, never a provider writer. The caller
+// authenticated the candidate configuration against this captured state.
+func (s *SOHost) mergePeerSnapshot(
 	ctx context.Context,
 	lock SOStateLock,
 	candidate *SOState,

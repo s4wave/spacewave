@@ -14,6 +14,7 @@ import (
 	"github.com/s4wave/spacewave/core/provider/spacewave/seedflight"
 	"github.com/s4wave/spacewave/core/sobject"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
+	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/sirupsen/logrus"
@@ -26,6 +27,10 @@ const maxWriteRetries = 3
 type cloudSOHostHooks struct {
 	// persistVerifiedStateCache retains accepted state and its configuration history.
 	persistVerifiedStateCache func(context.Context, *api.VerifiedSOStateCache, []*sobject.SOConfigChange) error
+	// prepareVerifiedStateCache prepares a version-bound atomic cache delta.
+	prepareVerifiedStateCache func(context.Context, *api.VerifiedSOStateCache, []*sobject.SOConfigChange) (func(context.Context) error, error)
+	// loadedPosition is the conservative prefix covering a cache loaded on mount.
+	loadedPosition kvtx.DurabilityPosition
 	// readRetainedConfigChange reads a retained configuration change by hash.
 	readRetainedConfigChange func(context.Context, []byte) (*sobject.SOConfigChange, error)
 	// refreshBlockManifest refreshes pack metadata before state publication.
@@ -75,6 +80,16 @@ type cloudSOHost struct {
 	// persistVerifiedStateCache stores verified SO config state for restart
 	// hydration and retains the newly accepted config changes with it.
 	persistVerifiedStateCache func(context.Context, *api.VerifiedSOStateCache, []*sobject.SOConfigChange) error
+	// prepareVerifiedStateCache encodes a conditional cache write outside acceptMu.
+	prepareVerifiedStateCache func(context.Context, *api.VerifiedSOStateCache, []*sobject.SOConfigChange) (func(context.Context) error, error)
+	// position is paired with the accepted watched state.
+	position kvtx.DurabilityPosition
+	// lastPersistPosition is the fixed prefix of the most recent successful persist.
+	lastPersistPosition kvtx.DurabilityPosition
+	// acceptVersion changes whenever an acceptance boundary is released,
+	// including cloud acknowledgments that leave SOState unchanged. Written
+	// under both acceptMu and bcast; read under either.
+	acceptVersion sobject.SOStateVersion
 	// readRetainedConfigChange returns a retained config change by hash, or nil.
 	readRetainedConfigChange func(context.Context, []byte) (*sobject.SOConfigChange, error)
 	// stateObserved projects accepted checkpoint mechanics without owning state.
@@ -161,6 +176,7 @@ func newCloudSOHost(
 		stateCtr:                  ccontainer.NewCContainer[*sobject.SOState](nil),
 		snapCtr:                   ccontainer.NewCContainer[sobject.SharedObjectStateSnapshot](nil),
 		persistVerifiedStateCache: hooks.persistVerifiedStateCache,
+		prepareVerifiedStateCache: hooks.prepareVerifiedStateCache,
 		readRetainedConfigChange:  hooks.readRetainedConfigChange,
 		refreshBlockManifest:      hooks.refreshBlockManifest,
 		blockManifestSequence:     hooks.blockManifestSequence,
@@ -216,7 +232,21 @@ func newCloudSOHost(
 	}
 
 	// Pass nil context. SetContext called in Execute.
-	h.soHost = sobject.NewSOHost(nil, watchFn, lockFn, soID, &sobject.SOHostSyncFuncs{Lock: h.peerImportLock, History: h.readConfigHistory, Entry: h.readConfigEntry})
+	// Observe the physical commit before any accepted state becomes visible.
+	persist := h.persistVerifiedStateCache
+	if persist != nil {
+		h.persistVerifiedStateCache = func(ctx context.Context, cache *api.VerifiedSOStateCache, changes []*sobject.SOConfigChange) error {
+			ctx, receipt := kvtx.WithDurabilityReceipt(ctx)
+			if err := persist(ctx, cache, changes); err != nil {
+				return err
+			}
+			h.lastPersistPosition = receipt.Position()
+			return nil
+		}
+	}
+	h.position, h.lastPersistPosition = hooks.loadedPosition, hooks.loadedPosition
+	h.acceptVersion = sobject.NewSOStateVersion()
+	h.soHost = sobject.NewSOHost(nil, watchFn, lockFn, soID, &sobject.SOHostSyncFuncs{Capture: h.capturePeerState, PrepareCommit: h.preparePeerCommit, History: h.readConfigHistory, Entry: h.readConfigEntry})
 	return h
 }
 
@@ -1040,7 +1070,7 @@ func (h *cloudSOHost) applyKeyEpoch(ctx context.Context, epoch *sobject.SOKeyEpo
 		h.keyEpochs = cache.KeyEpochs
 		h.peerState = cache.PeerState
 		if next != nil {
-			h.stateCtr.SetValue(next)
+			h.setAcceptedState(next)
 		}
 		broadcast()
 	})
@@ -1146,7 +1176,7 @@ func (h *cloudSOHost) applyConfigMutation(
 		h.keyEpochs = cache.KeyEpochs
 		h.peerState = cache.PeerState
 		if next != nil {
-			h.stateCtr.SetValue(next)
+			h.setAcceptedState(next)
 		}
 		broadcast()
 	})
@@ -1373,7 +1403,7 @@ func (h *cloudSOHost) syncConfigChainResponse(
 		h.genesisHash = cache.GenesisHash
 		h.peerState = cache.PeerState
 		if nextState != nil {
-			h.stateCtr.SetValue(nextState)
+			h.setAcceptedState(nextState)
 		}
 
 		// Record the verified chain head.
@@ -1533,35 +1563,38 @@ func (h *cloudSOHost) GetSOHost() *sobject.SOHost {
 	return h.soHost
 }
 
-// buildVerifiedStateCache snapshots the trusted SO config cache for persistence.
-func (h *cloudSOHost) buildVerifiedStateCache() *api.VerifiedSOStateCache {
+// captureVerifiedStateCache retains immutable accepted fields without cloning
+// their records. Every acceptance replaces these fields; callers clone before
+// mutation and outside the acceptance writer.
+func (h *cloudSOHost) captureVerifiedStateCache() *api.VerifiedSOStateCache {
 	var cache *api.VerifiedSOStateCache
 	h.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		// Snapshot only a host that has verified a config chain.
-		if len(h.lastConfigChainHash) == 0 {
-			return
-		}
-		cache = &api.VerifiedSOStateCache{
-			GenesisHash:              bytes.Clone(h.genesisHash),
-			VerifiedConfigChainHash:  bytes.Clone(h.lastConfigChainHash),
-			VerifiedConfigChainSeqno: h.verifiedConfigChainSeqno,
-			KeyEpochs:                cloneVTSlice(h.keyEpochs),
-			PeerState:                h.peerState.Clone(),
-			PendingPublication:       h.pending.CloneVT(),
-			CloudState:               h.cloudState.Clone(),
-			CloudSequence:            h.lastSeqno,
-		}
-		config := h.verifiedConfig
-		if config == nil {
-			if st := h.stateCtr.GetValue(); st != nil {
-				config = st.GetConfig()
-			}
-		}
-		if config != nil {
-			cache.CurrentConfig = config.CloneVT()
-		}
+		cache = h.verifiedStateCacheLocked()
 	})
 	return cache
+}
+
+// verifiedStateCacheLocked returns the accepted fields of a host that has
+// verified a config chain, or nil. The caller holds the broadcast lock.
+func (h *cloudSOHost) verifiedStateCacheLocked() *api.VerifiedSOStateCache {
+	if len(h.lastConfigChainHash) == 0 {
+		return nil
+	}
+	config := h.verifiedConfig
+	if config == nil {
+		config = h.stateCtr.GetValue().GetConfig()
+	}
+	return &api.VerifiedSOStateCache{
+		GenesisHash: h.genesisHash, VerifiedConfigChainHash: h.lastConfigChainHash,
+		VerifiedConfigChainSeqno: h.verifiedConfigChainSeqno, KeyEpochs: h.keyEpochs,
+		CurrentConfig: config, PeerState: h.peerState, PendingPublication: h.pending,
+		CloudState: h.cloudState, CloudSequence: h.lastSeqno,
+	}
+}
+
+// buildVerifiedStateCache copies accepted fields for mutation and persistence.
+func (h *cloudSOHost) buildVerifiedStateCache() *api.VerifiedSOStateCache {
+	return cloneVerifiedStateCache(h.captureVerifiedStateCache())
 }
 
 // shouldSyncVerifiedConfigChain returns true when the verified local chain is
@@ -1602,7 +1635,7 @@ func (h *cloudSOHost) hydrateVerifiedStateCache(cache *api.VerifiedSOStateCache)
 	h.cloudState = cache.GetCloudState().Clone()
 	h.lastSeqno = cache.GetCloudSequence()
 	if h.peerState != nil && sobject.EqualSOConfigs(h.peerState.GetConfig(), cache.GetCurrentConfig()) && h.peerState.Validate(h.soID) == nil {
-		h.stateCtr.SetValue(h.peerState.Clone())
+		h.setAcceptedState(h.peerState.Clone())
 		h.triggerPull()
 	}
 
@@ -1614,4 +1647,20 @@ func (h *cloudSOHost) hydrateVerifiedStateCache(cache *api.VerifiedSOStateCache)
 	if cache.GetCurrentConfig() != nil {
 		h.verifiedConfig = cache.GetCurrentConfig().CloneVT()
 	}
+}
+
+// cloneVerifiedStateCache copies mutable metadata and state slices, sharing
+// immutable signed state records just as SOState.Clone does.
+func cloneVerifiedStateCache(cache *api.VerifiedSOStateCache) *api.VerifiedSOStateCache {
+	// A missing cache copies to a missing cache.
+	if cache == nil {
+		return nil
+	}
+
+	// Copy the metadata, then share the signed records of both states.
+	metadata := *cache
+	metadata.PeerState, metadata.CloudState = nil, nil
+	next := metadata.CloneVT()
+	next.PeerState, next.CloudState = cache.PeerState.Clone(), cache.CloudState.Clone()
+	return next
 }

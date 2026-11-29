@@ -113,7 +113,7 @@ func (s *SOSync) authenticate(ctx context.Context, sess *stream_packet.Session, 
 		return remoteID, admissionErr
 	}
 	if !authorization.GetAccepted() {
-		s.sendConfigSuffix(ctx, sess, state)
+		s.sendConfigSuffix(ctx, sess, remoteID)
 		return "", ErrAccessDenied
 	}
 	return remoteID, nil
@@ -122,7 +122,18 @@ func (s *SOSync) authenticate(ctx context.Context, sess *stream_packet.Session, 
 // sendConfigSuffix sends the newest retained config changes, ending at the
 // held head, to an admitted participant that refused this side. It is best
 // effort: the stream ends with the refusal either way.
-func (s *SOSync) sendConfigSuffix(ctx context.Context, sess *stream_packet.Session, state *sobject.SOState) {
+func (s *SOSync) sendConfigSuffix(ctx context.Context, sess *stream_packet.Session, remoteID peer.ID) {
+	// Pin a committed config prefix before disclosing its retained lineage.
+	pinned, position, err := s.soHost.GetSyncSnapshot(ctx)
+	if err != nil || position.Wait(ctx) != nil {
+		return
+	}
+	state := pinned
+	current, err := s.soHost.GetHostState(ctx)
+	if err != nil || s.authorizeParticipants(current, remoteID) != nil {
+		return
+	}
+
 	// Walk back from the held head, newest first, while the frame has room.
 	var changes []*sobject.SOConfigChange
 	size := 0
@@ -144,6 +155,12 @@ func (s *SOSync) sendConfigSuffix(ctx context.Context, sess *stream_packet.Sessi
 		return
 	}
 	slices.Reverse(changes)
+
+	// Recheck current authority after history reads and before sending.
+	current, err = s.soHost.GetHostState(ctx)
+	if err != nil || s.authorizeParticipants(current, remoteID) != nil {
+		return
+	}
 
 	// The refusing side may be an older build that has already closed.
 	_ = sess.SendMsg(&SOSyncMessage{

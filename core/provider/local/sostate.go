@@ -60,7 +60,12 @@ func NewObjectStoreSOStateFuncs(rctx context.Context, objStore object.ObjectStor
 			selected, _ := layout.layouts(sharedObjectID)
 			ent := newSOStateEntry(selected)
 			return func(ctx context.Context) error {
-				return ent.execute(ctx, reads, runs, sharedObjectID)
+				return ent.execute(ctx, reads, runs, sharedObjectID, func() kvtx.DurabilityPosition {
+					if syncFuncs.CaptureDurability != nil {
+						return syncFuncs.CaptureDurability()
+					}
+					return kvtx.DurabilityPosition{}
+				})
 			}, ent
 		},
 		keyed.WithExitCb(func(sharedObjectID string, _ keyed.Routine, ent *soStateEntry, err error) {
@@ -198,7 +203,7 @@ func NewObjectStoreSOStateFuncs(rctx context.Context, objStore object.ObjectStor
 
 	// Hold the provider writer from the lock until the write commits, so each
 	// write builds on the state the one before it committed.
-	newLock := func(ctx context.Context, sharedObjectID string, checkpoint, peerImport bool) (sobject.SOStateLock, error) {
+	newLock := func(ctx context.Context, sharedObjectID string, checkpoint bool, prepared *preparedSOStateWrite) (sobject.SOStateLock, error) {
 		// Retain the loaded state entry until the write lock is released.
 		ref, ent, _ := soRc.AddKeyRef(sharedObjectID)
 		if err := awaitLoaded(ctx, ent); err != nil {
@@ -215,8 +220,18 @@ func NewObjectStoreSOStateFuncs(rctx context.Context, objStore object.ObjectStor
 			return nil, err
 		}
 
+		// Reject a result prepared against a version another writer replaced.
+		if prepared != nil && prepared.version != ent.version {
+			relLock()
+			ref.Release()
+			return nil, sobject.ErrPreparedStateStale
+		}
+
 		// Commit state and supplied configuration history before updating watchers.
-		initialState := ent.stateCtr.GetValue().Clone()
+		initialState := ent.stateCtr.GetValue()
+		if prepared == nil {
+			initialState = initialState.Clone()
+		}
 		return sobject.NewSOStateLock(
 			initialState,
 			func(ctx context.Context, state *sobject.SOState, changes ...*sobject.SOConfigChange) error {
@@ -224,7 +239,9 @@ func NewObjectStoreSOStateFuncs(rctx context.Context, objStore object.ObjectStor
 				// committed state, which no writer modifies.
 				ctx, task := trace.NewTask(ctx, "alpha/local-so/write-so-state")
 				defer task.End()
-				state = state.Clone()
+				if prepared == nil {
+					state = state.Clone()
+				}
 				committed := ent.stateCtr.GetValue()
 				var token []byte
 
@@ -241,6 +258,7 @@ func NewObjectStoreSOStateFuncs(rctx context.Context, objStore object.ObjectStor
 				// boundary. ended marks an attempt whose body finished, so
 				// only its commit can have failed.
 				var ended bool
+				ctx, receipt := kvtx.WithDurabilityReceipt(ctx)
 				err := kvtx.RunTransaction(ctx, true,
 					func(ctx context.Context) (kvtx.Tx, error) {
 						if relWrites != nil {
@@ -287,14 +305,22 @@ func NewObjectStoreSOStateFuncs(rctx context.Context, objStore object.ObjectStor
 							return ErrStateChanged
 						}
 
+						// Apply already encoded peer mutations after both version comparisons.
+						if prepared != nil {
+							if err := prepared.writes.Apply(ctx, tx); err != nil {
+								return err
+							}
+							token = prepared.token
+							ended = true
+							if hook := testHookStateCommit.Load(); hook != nil {
+								return (*hook)(sharedObjectID, initialState, state)
+							}
+							return nil
+						}
+
 						// Record the config history and the read checkpoint with the state.
 						if checkpoint {
 							if err := WriteSOConfigLineage(ctx, tx, sharedObjectID, state.GetConfig(), changes); err != nil {
-								return err
-							}
-						}
-						if peerImport {
-							if err := WriteSOConfigCheckpoint(ctx, tx, sharedObjectID, initialState.GetConfig(), false); err != nil {
 								return err
 							}
 						}
@@ -333,7 +359,7 @@ func NewObjectStoreSOStateFuncs(rctx context.Context, objStore object.ObjectStor
 				}
 
 				// Make the committed snapshot visible only after the write commits.
-				ent.commit(state, token)
+				ent.commit(state, token, receipt.Position())
 				return nil
 			},
 			func() {
@@ -343,16 +369,100 @@ func NewObjectStoreSOStateFuncs(rctx context.Context, objStore object.ObjectStor
 		), nil
 	}
 
-	// All three operations share the same retained state and serialization lock.
+	// Local writes and authenticated invitations share retained state and serialization.
 	lockFn = func(ctx context.Context, id string) (sobject.SOStateLock, error) {
-		return newLock(ctx, id, false, false)
+		return newLock(ctx, id, false, nil)
 	}
 	syncFuncs = NewSOHostSyncFuncs(reads)
-	syncFuncs.Lock = func(ctx context.Context, id string) (sobject.SOStateLock, error) {
-		return newLock(ctx, id, false, true)
-	}
 	syncFuncs.CheckpointLock = func(ctx context.Context, id string) (sobject.SOStateLock, error) {
-		return newLock(ctx, id, true, false)
+		return newLock(ctx, id, true, nil)
 	}
+
+	// Capture state and version together, retaining the entry while the host prepares.
+	syncFuncs.Capture = func(ctx context.Context, id string) (*sobject.SOStateCapture, error) {
+		// Retain the loaded entry for the capture's lifetime.
+		ref, ent, _ := soRc.AddKeyRef(id)
+		if err := awaitLoaded(ctx, ent); err != nil {
+			ref.Release()
+			return nil, err
+		}
+
+		// Read state, version and position at one writer boundary.
+		release, err := ent.writeMtx.Lock(ctx)
+		if err != nil {
+			ref.Release()
+			return nil, err
+		}
+		err = writeErr()
+		capture := &sobject.SOStateCapture{State: ent.stateCtr.GetValue(), Version: ent.version, Durability: ent.position, Release: ref.Release}
+		release()
+
+		// Refuse a capture of a store whose last write failed.
+		if err != nil {
+			ref.Release()
+			return nil, err
+		}
+		return capture, nil
+	}
+
+	// Encode history, read retention and state delta with no provider writer held.
+	syncFuncs.PrepareCommit = func(ctx context.Context, id string, capture *sobject.SOStateCapture, next *sobject.SOState, changes []*sobject.SOConfigChange) (func(context.Context) error, error) {
+		// Read the current token and version at one writer boundary.
+		ref, ent, _ := soRc.AddKeyRef(id)
+		defer ref.Release()
+		release, err := ent.writeMtx.Lock(ctx)
+		if err != nil {
+			return nil, err
+		}
+		token, version := ent.token, ent.version
+		release()
+
+		// Discard a preparation whose captured version was replaced.
+		if version != capture.Version {
+			return nil, sobject.ErrPreparedStateStale
+		}
+
+		// Encode the delta over a read snapshot.
+		prepared := &preparedSOStateWrite{version: version}
+		if next != nil {
+			read, err := reads.NewTransaction(ctx, false)
+			if err != nil {
+				return nil, err
+			}
+			defer read.Discard()
+			prepared.writes = kvtx.NewPreparedWrites(read)
+			if err := WriteSOConfigCheckpoint(ctx, prepared.writes, id, capture.State.GetConfig(), false); err != nil {
+				return nil, err
+			}
+			if err := WriteSOConfigHistory(ctx, prepared.writes, id, capture.State.GetConfig(), next.GetConfig(), changes); err != nil {
+				return nil, err
+			}
+			if err := writeReadCheckpoint(ctx, prepared.writes, id, localPeer, capture.State, next); err != nil {
+				return nil, err
+			}
+			prepared.token, err = ent.layout.write(ctx, prepared.writes, token, capture.State, next)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return func(ctx context.Context) error {
+			// Take the writer, which compares the prepared version.
+			lock, err := newLock(ctx, id, false, prepared)
+			if err != nil {
+				return err
+			}
+			defer lock.Release()
+
+			// Store nothing once cancelled; a no-op import stops at the comparison.
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if next == nil {
+				return nil
+			}
+			return lock.WriteSOState(ctx, next, changes...)
+		}, nil
+	}
+
 	return watchFn, lockFn, syncFuncs
 }

@@ -69,18 +69,28 @@ func TestCloudPublicationSurvivesRestart(t *testing.T) {
 		}
 		return account.writeVerifiedSOStateCache(ctx, testSharedObjectID, cache, changes)
 	}
-	host := &cloudSOHost{
-		le: logrus.New().WithField("test", t.Name()), client: client,
-		soID: testSharedObjectID, peerID: peerID, stateCtr: ccontainer.NewCContainer(initial),
-		verifiedConfig: initial.GetConfig(), lastConfigChainHash: initial.GetConfig().GetConfigChainHash(),
-		cloudState: initial.CloneVT(), persistVerifiedStateCache: persist, syncer: syncer,
+	mount := func() *cloudSOHost {
+		return &cloudSOHost{
+			le: logrus.New().WithField("test", t.Name()), client: client,
+			soID: testSharedObjectID, peerID: peerID, stateCtr: ccontainer.NewCContainer(initial),
+			verifiedConfig: initial.GetConfig(), lastConfigChainHash: initial.GetConfig().GetConfigChainHash(),
+			cloudState: initial.CloneVT(), persistVerifiedStateCache: persist, syncer: syncer,
+		}
 	}
+	host := mount()
 
-	// Failed persistence acknowledges nothing. Later operations stay local.
-	if err := writeLocalOperation(t, host, key); !errors.Is(err, persistErr) || len(host.stateCtr.GetValue().GetOps()) != 0 {
+	// Failed persistence acknowledges nothing and retires the mount, since the
+	// write's outcome is unknown.
+	if err := writeLocalOperation(t, host, key); !errors.Is(err, persistErr) || !errors.Is(err, sobject.ErrStateWriteUnknown) || len(host.stateCtr.GetValue().GetOps()) != 0 {
 		t.Fatalf("failed persistence acknowledged local work: %v", err)
 	}
+	if err := writeLocalOperation(t, host, key); !errors.Is(err, sobject.ErrMountReloading) {
+		t.Fatalf("retired mount accepted a write: %v", err)
+	}
+
+	// The next mount finds nothing stored, and later operations stay local.
 	failPersist = false
+	host = mount()
 	for range 2 {
 		if err := writeLocalOperation(t, host, key); err != nil {
 			t.Fatal(err)

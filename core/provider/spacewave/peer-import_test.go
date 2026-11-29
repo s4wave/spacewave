@@ -63,25 +63,31 @@ func TestCloudPeerImportCommitsWithoutPublication(t *testing.T) {
 	read := func(ctx context.Context, hash []byte) (*sobject.SOConfigChange, error) {
 		return account.readVerifiedSOHistoryEntry(ctx, testSharedObjectID, hash)
 	}
-	host := newCloudSOHost(
-		logrus.New().WithField("test", t.Name()),
-		client,
-		testSharedObjectID,
-		"",
-		nil,
-		priv,
-		pid,
-		nil,
-		cache,
-		cloudSOHostHooks{
-			persistVerifiedStateCache: persist,
-			readRetainedConfigChange:  read,
-		},
-		nil,
-	)
-	host.stateCtr.SetValue(initial)
-	host.soHost.SetContext(ctx)
-	t.Cleanup(host.soHost.ClearContext)
+	open := func(cache *api.VerifiedSOStateCache) *cloudSOHost {
+		host := newCloudSOHost(
+			logrus.New().WithField("test", t.Name()),
+			client,
+			testSharedObjectID,
+			"",
+			nil,
+			priv,
+			pid,
+			nil,
+			cache,
+			cloudSOHostHooks{
+				persistVerifiedStateCache: persist,
+				readRetainedConfigChange:  read,
+			},
+			nil,
+		)
+		if cache.GetPeerState() == nil {
+			host.stateCtr.SetValue(initial)
+		}
+		host.soHost.SetContext(ctx)
+		t.Cleanup(host.soHost.ClearContext)
+		return host
+	}
+	host := open(cache)
 
 	// Sign a newer checkpoint under an invite change.
 	change, err := sobject.BuildSOConfigChange(testSharedObjectID, initial.Config, initial.Config, sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_INVITE, priv, nil)
@@ -104,7 +110,14 @@ func TestCloudPeerImportCommitsWithoutPublication(t *testing.T) {
 		t.Fatalf("failed import changed accepted data: %v", err)
 	}
 
-	// Commit through the real account store.
+	// An uncertain persist retires the old mount even when the test's callback
+	// happened to store nothing. A replacement settles from the saved cache.
+	if err := host.soHost.ImportPeerSnapshot(ctx, candidate, []*sobject.SOConfigChange{change}, pid, nil); !errors.Is(err, sobject.ErrMountReloading) {
+		t.Fatalf("retired host import = %v", err)
+	}
+	host = open(saved)
+
+	// Commit through the replacement mount and the real account store.
 	failWrite.Store(false)
 	if err := host.soHost.ImportPeerSnapshot(ctx, candidate, []*sobject.SOConfigChange{change}, pid, nil); err != nil {
 		t.Fatal(err)
@@ -115,24 +128,8 @@ func TestCloudPeerImportCommitsWithoutPublication(t *testing.T) {
 	}
 
 	// Reopen without HTTP seeding.
-	reopened := newCloudSOHost(
-		logrus.New().WithField("test", t.Name()),
-		client,
-		testSharedObjectID,
-		"",
-		nil,
-		priv,
-		pid,
-		nil,
-		saved,
-		cloudSOHostHooks{
-			persistVerifiedStateCache: persist,
-			readRetainedConfigChange:  read,
-		},
-		nil,
-	)
-	reopened.soHost.SetContext(ctx)
-	t.Cleanup(reopened.soHost.ClearContext)
+	reopened := open(saved)
+
 	got, err := reopened.soHost.GetHostState(ctx)
 	if err != nil || !got.EqualVT(candidate) {
 		t.Fatalf("reopened peer state mismatch: %v", err)
@@ -212,6 +209,49 @@ func TestCloudPeerImportCommitsWithoutPublication(t *testing.T) {
 	if err != nil || !saved.GetPeerState().EqualVT(cloudNext) {
 		t.Fatalf("cloud progress did not update the durable peer snapshot: %v", err)
 	}
+	// Preparing a peer state must not resurrect a cloud obligation acknowledged
+	// without changing the accepted SOState.
+	release, err := reopened.lockAccept(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := reopened.buildVerifiedStateCache()
+	pending.PendingPublication = &api.PendingSOPublication{Checkpoint: cloudNext.GetCheckpoint()}
+	if err := persist(ctx, pending, nil); err != nil {
+		release()
+		t.Fatal(err)
+	}
+	reopened.pending = pending.PendingPublication
+	release()
+	captured, err := reopened.capturePeerState(ctx, testSharedObjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer captured.Release()
+	prepared, err := reopened.preparePeerCommit(ctx, testSharedObjectID, captured, cloudNext.Clone(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err = reopened.lockAccept(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acknowledged := reopened.buildVerifiedStateCache()
+	acknowledged.PendingPublication = nil
+	if err := persist(ctx, acknowledged, nil); err != nil {
+		release()
+		t.Fatal(err)
+	}
+	reopened.pending = nil
+	release()
+	if err := prepared(ctx); !errors.Is(err, sobject.ErrPreparedStateStale) {
+		t.Fatalf("acknowledged obligation overwritten: %v", err)
+	}
+	saved, err = account.loadVerifiedSOStateCache(ctx, testSharedObjectID)
+	if err != nil || saved.GetPendingPublication() != nil {
+		t.Fatalf("acknowledgment lost: %v", err)
+	}
+
 	if requests.Load() != 0 {
 		t.Fatalf("peer import made %d HTTP requests", requests.Load())
 	}

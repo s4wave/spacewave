@@ -1,0 +1,112 @@
+[
+  {
+    "name": "preparation holds writer",
+    "replace": [
+      [
+        "/\\ verifiedUnderWriter' = writer",
+        "/\\ verifiedUnderWriter' = TRUE"
+      ]
+    ],
+    "expect": "OutsideWriter",
+    "config": "PeerAcceptance.cfg"
+  },
+  {
+    "name": "stale acceptance",
+    "replace": [
+      [
+        "IF captured = version THEN \"Committing\" ELSE \"Stale\"",
+        "\"Committing\""
+      ]
+    ],
+    "expect": "Fresh",
+    "config": "PeerAcceptance.cfg"
+  },
+  {
+    "name": "history omitted",
+    "replace": [
+      [
+        "/\\ history' = persisted + 1 /\\ obligations' = persisted + 1\n /\\ visible'",
+        "/\\ history' = history /\\ obligations' = persisted + 1\n /\\ visible'"
+      ]
+    ],
+    "expect": "Atomic",
+    "config": "PeerAcceptance.cfg"
+  },
+  {
+    "name": "watch before persistence",
+    "replace": [
+      [
+        "/\\ visible' = persisted + 1 /\\ position'",
+        "/\\ visible' = persisted + 2 /\\ position'"
+      ]
+    ],
+    "expect": "PersistBeforeWatch",
+    "config": "PeerAcceptance.cfg"
+  },
+  {
+    "name": "pinned head hides revocation",
+    "replace": [
+      [
+        "/\\ accepted /\\ live /\\ readable /\\ durable >= position",
+        "/\\ accepted /\\ live /\\ durable >= position"
+      ]
+    ],
+    "expect": "CurrentAuthorityAndDurability",
+    "config": "PeerAcceptance.cfg"
+  },
+  {
+    "name": "advertise before durable",
+    "replace": [
+      [
+        "/\\ accepted /\\ live /\\ readable /\\ durable >= position /\\ ~advertised",
+        "/\\ accepted /\\ live /\\ readable /\\ ~advertised"
+      ]
+    ],
+    "expect": "CurrentAuthorityAndDurability",
+    "config": "PeerAcceptance.cfg"
+  },
+  {
+    "name": "cancelled preparation commits",
+    "replace": [
+      [
+        "/\\ phase = \"Prepared\" /\\ live /\\ ~cancelled",
+        "/\\ phase = \"Prepared\" /\\ live"
+      ]
+    ],
+    "expect": "CancelStoresNothing",
+    "config": "PeerAcceptance.cfg"
+  },
+  {
+    "name": "unknown mount writes again",
+    "replace": [
+      [
+        "/\\ writer' = FALSE /\\ live' = FALSE",
+        "/\\ writer' = FALSE /\\ live' = TRUE"
+      ]
+    ],
+    "expect": "UnknownRetires",
+    "config": "PeerAcceptance.cfg"
+  },
+  {
+    "name": "pinned page ignores current revocation",
+    "replace": [
+      [
+        "/\\ advertised /\\ live /\\ readable",
+        "/\\ advertised /\\ live"
+      ]
+    ],
+    "expect": "CurrentAuthorityAndDurability",
+    "config": "PeerAcceptance.cfg"
+  },
+  {
+    "name": "later writes enlarge pinned fence",
+    "replace": [
+      [
+        "/\\ accepted /\\ live /\\ readable /\\ durable >= position",
+        "/\\ accepted /\\ live /\\ readable /\\ durable >= persisted"
+      ]
+    ],
+    "expect": "PinnedIndependence",
+    "config": "PeerAcceptance.cfg"
+  }
+]

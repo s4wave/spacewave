@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/kvtx"
 )
 
 // MaxConfigSuffixEntries bounds one peer catch-up transaction.
@@ -20,12 +21,20 @@ var ErrConfigHistoryUnavailable = errors.New("shared object configuration histor
 // ErrParticipantRevoked reports a committed removal of local readable participation.
 var ErrParticipantRevoked = errors.New("shared object participant access revoked")
 
+// ErrPreparedStateStale asks the host to prepare again against the accepted version.
+var ErrPreparedStateStale = errors.New("prepared shared object state is stale")
+
 // SOHostSyncFuncs supplies provider persistence for authenticated peer import.
 // Configure these callbacks when constructing the host, before publishing it.
 type SOHostSyncFuncs struct {
-	// Lock imports accepted peer state without publishing a local root to a server.
-	// When nil, the host uses its ordinary local persistence lock.
-	Lock SOStateLockFunc
+	// CaptureDurability captures a conservative prefix for a state loaded on mount.
+	CaptureDurability func() kvtx.DurabilityPosition
+	// Capture retains an immutable accepted version without retaining the writer.
+	Capture func(context.Context, string) (*SOStateCapture, error)
+	// PrepareCommit encodes storage mutations outside the writer and returns a
+	// commit that compares the complete captured version under that writer.
+	PrepareCommit func(context.Context, string, *SOStateCapture, *SOState, []*SOConfigChange) (func(context.Context) error, error)
+
 	// CheckpointLock atomically installs an externally authenticated
 	// invitation checkpoint. The changes written with it are the verified
 	// lineage of the state's config, oldest first. The first change

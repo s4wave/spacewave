@@ -273,6 +273,70 @@ func (w *verifiedSOCacheWriter) write(ctx context.Context, cache *api.VerifiedSO
 	return err
 }
 
+// prepare encodes a cache mutation against the writer's last accepted state,
+// outside its mutex and the host's acceptance writer. The returned commit
+// compares that state before applying the delta in one transaction.
+func (w *verifiedSOCacheWriter) prepare(ctx context.Context, cache *api.VerifiedSOStateCache, changes []*sobject.SOConfigChange) (func(context.Context) error, error) {
+	// Capture the last written log state and read without retaining the writer.
+	w.mtx.Lock()
+	previous := w.written
+	w.mtx.Unlock()
+	read, err := w.store.NewTransaction(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	defer read.Discard()
+
+	// Encode the cache record, without states the log stores apart.
+	writes := kvtx.NewPreparedWrites(read)
+	record := cache
+	if verifiedStateLog {
+		rest := *cache
+		rest.PeerState, rest.CloudState = nil, nil
+		record = &rest
+	}
+	data, err := record.MarshalVT()
+	if err != nil {
+		return nil, err
+	}
+	if err := writes.Set(ctx, verifiedSOStateCacheKey(w.soID), data); err != nil {
+		return nil, err
+	}
+
+	// Encode the state logs and the config history entries.
+	written, err := writeVerifiedSOStateLogs(ctx, writes, w.soID, cache, previous)
+	if err != nil {
+		return nil, err
+	}
+	for _, change := range changes {
+		if err := writeVerifiedSOHistoryEntry(ctx, writes, w.soID, change); err != nil {
+			return nil, err
+		}
+	}
+
+	// Commit only while the encoded delta still follows the last accepted write.
+	return func(ctx context.Context) error {
+		// Take the writer and refuse a delta over a replaced log state.
+		w.mtx.Lock()
+		defer w.mtx.Unlock()
+		if w.written != previous {
+			return sobject.ErrPreparedStateStale
+		}
+
+		// Apply the delta in one transaction and record the new log state.
+		err := kvtx.RunTransaction(ctx, true, func(ctx context.Context) (kvtx.Tx, error) { return w.store.NewTransaction(ctx, true) }, func(ctx context.Context, tx kvtx.Tx) error { return writes.Apply(ctx, tx) })
+		if err != nil {
+			w.written = nil
+			return err
+		}
+		w.written = written
+		if w.onWritten != nil {
+			w.onWritten(w.soID)
+		}
+		return nil
+	}, nil
+}
+
 // writeVerifiedSOHistoryEntry stores change under its hash unless it is already retained.
 func writeVerifiedSOHistoryEntry(ctx context.Context, tx kvtx.Tx, soID string, change *sobject.SOConfigChange) error {
 	// Address the change by its hash and skip it when already retained.

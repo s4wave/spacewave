@@ -26,6 +26,10 @@ type soStateEntry struct {
 	// stateCtr, which the next write requires storage still to hold. It is
 	// set before stateProm completes, and then only under writeMtx.
 	token []byte
+	// position is the fixed durability prefix paired with stateCtr.
+	position kvtx.DurabilityPosition
+	// version identifies the complete accepted state of this entry.
+	version sobject.SOStateVersion
 	// writeMtx serializes the state writes while the entry is retained.
 	writeMtx csync.Mutex
 }
@@ -34,6 +38,7 @@ type soStateEntry struct {
 func newSOStateEntry(layout soStateLayout) *soStateEntry {
 	return &soStateEntry{
 		layout:    layout,
+		version:   sobject.NewSOStateVersion(),
 		stateProm: promise.NewPromiseContainer[*sobject.SOState](),
 		stateCtr:  ccontainer.NewCContainer[*sobject.SOState](nil),
 	}
@@ -41,7 +46,7 @@ func newSOStateEntry(layout soStateLayout) *soStateEntry {
 
 // execute loads the committed state of sharedObjectID from objStore and holds
 // the entry until ctx ends.
-func (e *soStateEntry) execute(ctx context.Context, objStore object.ObjectStore, runs *SOStateRuns, sharedObjectID string) error {
+func (e *soStateEntry) execute(ctx context.Context, objStore object.ObjectStore, runs *SOStateRuns, sharedObjectID string, position func() kvtx.DurabilityPosition) error {
 	// Load the stored state after the open writes of this object.
 	val, token, found, err := e.load(ctx, objStore, runs)
 	if err != nil {
@@ -58,6 +63,7 @@ func (e *soStateEntry) execute(ctx context.Context, objStore object.ObjectStore,
 
 	// Publish it to waiters and watches, and hold the entry.
 	e.token = token
+	e.position = position()
 	e.stateCtr.SetValue(val)
 	e.stateProm.SetResult(val, nil)
 	<-ctx.Done()
@@ -95,8 +101,11 @@ func (e *soStateEntry) load(ctx context.Context, objStore object.ObjectStore, ru
 }
 
 // commit publishes state, stored under token. The caller holds writeMtx.
-func (e *soStateEntry) commit(state *sobject.SOState, token []byte) {
+func (e *soStateEntry) commit(state *sobject.SOState, token []byte, position kvtx.DurabilityPosition) {
+	// Replace the version so every prepared result over the old state is stale.
 	e.token = token
+	e.version = sobject.NewSOStateVersion()
+	e.position = position
 	e.stateCtr.SetValue(state)
 	e.stateProm.SetResult(state, nil)
 }

@@ -686,6 +686,7 @@ func (t *sobjectTracker) executeSharedObjectTracker(rctx context.Context) (rerr 
 	// State writes share the account volume, which reports their durability.
 	watchFn, lockFn, syncFuncs := NewObjectStoreSOStateFuncs(ctx, objStore, localPeerID, &t.runs, stateLayout)
 	vol := t.a.vol
+	syncFuncs.CaptureDurability = func() kvtx.DurabilityPosition { return volume.CaptureDurability(vol) }
 	syncFuncs.WaitDurable = func(ctx context.Context) error {
 		return volume.WaitDurable(ctx, vol)
 	}

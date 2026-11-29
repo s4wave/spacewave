@@ -321,6 +321,8 @@ func (t *sobjectTracker) executeSharedObjectTracker(rctx context.Context) (rerr 
 		verifiedCache,
 		cloudSOHostHooks{
 			persistVerifiedStateCache: cacheWriter.write,
+			prepareVerifiedStateCache: cacheWriter.prepare,
+			loadedPosition:            volume.CaptureDurability(t.a.vol),
 			readRetainedConfigChange: func(ctx context.Context, hash []byte) (*sobject.SOConfigChange, error) {
 				return t.a.readVerifiedSOHistoryEntry(ctx, sharedObjectID, hash)
 			},

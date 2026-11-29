@@ -11,6 +11,7 @@ import (
 	"github.com/aperturerobotics/util/routine"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/net/peer"
 	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
 	"github.com/sirupsen/logrus"
@@ -241,7 +242,7 @@ func (s *SOSync) synchronize(ctx context.Context, le *logrus.Entry, sess *stream
 	defer release()
 	ctx, cancel := context.WithCancel(ctx)
 	incoming := make(chan syncIncoming, 1)
-	outbound := make(chan *SOSyncMessage)
+	outbound := make(chan syncOutgoing)
 	sent := make(chan error, 1)
 	changed := make(chan struct{}, 1)
 
@@ -320,6 +321,8 @@ type syncExchange struct {
 	remoteID peer.ID
 	// advertised pins the local checkpoint until its acknowledgment.
 	advertised *sobject.SOState
+	// durability is the pinned commit prefix, attached only to its first head.
+	durability kvtx.DurabilityPosition
 	// lastAdvertised suppresses repeated advertisement of an unchanged checkpoint.
 	lastAdvertised *sobject.SOState
 	// revision identifies the current local advertisement without reuse.
@@ -350,7 +353,7 @@ type syncExchange struct {
 func (x *syncExchange) advance(
 	ctx context.Context, le *logrus.Entry, sess *stream_packet.Session,
 	states ccontainer.Watchable[*sobject.SOState], incoming <-chan syncIncoming,
-	outbound chan<- *SOSyncMessage, sent <-chan error, changed <-chan struct{}, timer *time.Timer,
+	outbound chan<- syncOutgoing, sent <-chan error, changed <-chan struct{}, timer *time.Timer,
 ) error {
 	// Controls precede response pages. A new head waits for the previous
 	// acknowledgment.
@@ -358,6 +361,15 @@ func (x *syncExchange) advance(
 	if err := x.sync.authorizeParticipants(current, x.remoteID); err != nil {
 		_ = sendAccessDenied(sess)
 		return err
+	}
+
+	// Capture the accepted state and receipt together before pinning a new head.
+	if x.advertised == nil && x.outgoing == nil && x.inFlight == nil && x.control == nil && x.response == nil && current != x.lastAdvertised {
+		state, position, err := x.sync.soHost.GetSyncSnapshot(ctx)
+		if err != nil {
+			return err
+		}
+		current, x.durability = state, position
 	}
 	if err := x.prepareSend(current); err != nil {
 		return err
@@ -375,7 +387,7 @@ func (x *syncExchange) advance(
 	} else {
 		timer.Stop()
 	}
-	var send chan<- *SOSyncMessage
+	var send chan<- syncOutgoing
 	if x.outgoing != nil && x.inFlight == nil {
 		send = outbound
 	}
@@ -388,7 +400,7 @@ func (x *syncExchange) advance(
 		return context.DeadlineExceeded
 	case <-changed:
 		// The next iteration reads the latest authoritative state.
-	case send <- x.outgoing:
+	case send <- syncOutgoing{message: x.outgoing, durability: x.outgoingDurability()}:
 		x.inFlight, x.outgoing = x.outgoing, nil
 	case err := <-sent:
 		// Complete a sent frame or drain the peer's denial response.
@@ -579,7 +591,8 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 }
 
 // writeMessages serializes frames under freshly observed participant authority.
-// Each frame waits until the local state it carries is durable.
+// A head waits once for its pinned commit. Control frames and later pages
+// share that completed fence; current authority is checked again after waiting.
 // The caller owns state retention, outbound/result channels and transport closure.
 // Cancellation interrupts channel waits. Closing transport releases a blocked
 // write.
@@ -589,13 +602,13 @@ func (s *SOSync) writeMessages(
 	sess *stream_packet.Session,
 	remoteID peer.ID,
 	states ccontainer.Watchable[*sobject.SOState],
-	outbound <-chan *SOSyncMessage,
+	outbound <-chan syncOutgoing,
 	sent chan<- error,
 ) error {
 	for {
-		var message *SOSyncMessage
+		var outgoing syncOutgoing
 		select {
-		case message = <-outbound:
+		case outgoing = <-outbound:
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -603,9 +616,12 @@ func (s *SOSync) writeMessages(
 		// covers that state.
 		err := s.authorizeParticipants(states.GetValue(), remoteID)
 		if err == nil {
-			err = s.soHost.WaitDurable(ctx)
+			err = outgoing.durability.Wait(ctx)
 			if err == nil {
-				err = sess.SendMsg(message)
+				err = s.authorizeParticipants(states.GetValue(), remoteID)
+			}
+			if err == nil {
+				err = sess.SendMsg(outgoing.message)
 			}
 		} else {
 			_ = sendAccessDenied(sess)
@@ -782,4 +798,20 @@ func (s *SOSync) responseObsolete(ctx context.Context, head *SOSyncHead) bool {
 		return false
 	}
 	return current.GetConfig().GetConfigChainSeqno() > head.GetConfigSeqno()
+}
+
+// syncOutgoing pairs a wire frame with its process-local advertisement fence.
+type syncOutgoing struct {
+	// message is the only value serialized on the transport.
+	message *SOSyncMessage
+	// durability is nonzero only for the first advertisement of a pinned state.
+	durability kvtx.DurabilityPosition
+}
+
+// outgoingDurability returns the pinned fence only for its advertisement.
+func (x *syncExchange) outgoingDurability() kvtx.DurabilityPosition {
+	if x.outgoing.GetHead() != nil {
+		return x.durability
+	}
+	return kvtx.DurabilityPosition{}
 }

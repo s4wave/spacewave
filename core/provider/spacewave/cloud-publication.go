@@ -76,7 +76,7 @@ func (h *cloudSOHost) retainPublication(ctx context.Context, state *sobject.SOSt
 	h.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		h.peerState = cache.PeerState
 		h.pending = pending
-		h.stateCtr.SetValue(state)
+		h.setAcceptedState(state)
 		broadcast()
 	})
 	if h.syncer != nil {
@@ -375,7 +375,7 @@ func (h *cloudSOHost) acceptCloudSnapshot(ctx context.Context, cloud *sobject.SO
 		// Detect a config chain change for downstream reactions.
 		configHash := cloud.GetConfig().GetConfigChainHash()
 		configChanged = len(configHash) != 0 && !bytes.Equal(configHash, h.lastConfigChainHash)
-		h.stateCtr.SetValue(next)
+		h.setAcceptedState(next)
 		broadcast()
 	})
 	if configChanged {

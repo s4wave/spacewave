@@ -78,62 +78,58 @@ func (s *SOHost) MergePeerBranch(
 	if err != nil {
 		return err
 	}
-	lock, err := s.lockPeerImport(ctx, candidate, changes)
-	if err != nil {
-		return err
-	}
-	defer lock.Release()
-
-	// Read the held branch above the checkpoint floor.
-	previous := lock.GetSOState()
-	held := previous.GetConfig()
-	heldCursor, heldBranch, err := s.ReadConfigBranch(ctx, held.GetConfigChainHash(), s.CheckpointFloor(ctx, previous))
-	if err != nil {
-		return err
-	}
-
-	// Find the fork: the newest peer record on the held branch.
-	ours, theirs, fork, err := s.splitConfigBranches(ctx, heldCursor, heldBranch, cursor, changes)
-	if err != nil {
-		return err
-	}
-	if len(theirs) == 0 {
-		return nil
-	}
-	if len(ours) == 0 {
-		if err := VerifyConfigChainSuffix(s.sharedObjectID, held, candidate.GetConfig(), theirs); err != nil {
-			return errors.Wrap(err, "peer snapshot configuration authority")
+	return s.preparePeerImport(ctx, candidate, changes, func(lock SOStateLock) error {
+		// Read the held branch above the checkpoint floor.
+		previous := lock.GetSOState()
+		held := previous.GetConfig()
+		heldCursor, heldBranch, err := s.ReadConfigBranch(ctx, held.GetConfigChainHash(), s.CheckpointFloor(ctx, previous))
+		if err != nil {
+			return err
 		}
-		return s.commitPeerSnapshot(ctx, lock, candidate, theirs, localPeer, validateAccess)
-	}
 
-	// Leave the merge to an owner of the winning head when the local peer
-	// does not own that head.
-	target := candidate.GetConfig()
-	wins := MergeWins(target.GetConfigChainSeqno(), target.GetConfigChainHash(), held.GetConfigChainSeqno(), held.GetConfigChainHash())
-	if !wins || target.IsGroupControl() || !isOwnerPeer(target, localPeer.String()) {
-		return nil
-	}
+		// Find the fork: the newest peer record on the held branch.
+		ours, theirs, fork, err := s.splitConfigBranches(ctx, heldCursor, heldBranch, cursor, changes)
+		if err != nil {
+			return err
+		}
+		if len(theirs) == 0 {
+			return nil
+		}
+		if len(ours) == 0 {
+			if err := VerifyConfigChainSuffix(s.sharedObjectID, held, candidate.GetConfig(), theirs); err != nil {
+				return errors.Wrap(err, "peer snapshot configuration authority")
+			}
+			return s.mergePeerSnapshot(ctx, lock, candidate, theirs, localPeer, validateAccess)
+		}
 
-	// Authenticate the peer's branch from the fork.
-	forkConfig, err := appliedConfig(fork)
-	if err != nil {
-		return err
-	}
-	if err := VerifyConfigChainSuffix(s.sharedObjectID, forkConfig, target, theirs); err != nil {
-		return errors.Wrap(err, "peer branch configuration authority")
-	}
+		// Leave the merge to an owner of the winning head when the local peer
+		// does not own that head.
+		target := candidate.GetConfig()
+		wins := MergeWins(target.GetConfigChainSeqno(), target.GetConfigChainHash(), held.GetConfigChainSeqno(), held.GetConfigChainHash())
+		if !wins || target.IsGroupControl() || !isOwnerPeer(target, localPeer.String()) {
+			return nil
+		}
 
-	// Absorb the held branch in a merge on the peer's head and commit both.
-	merge, err := BuildSOConfigMerge(s.sharedObjectID, target, fork, ours, localKey)
-	if err != nil {
-		return err
-	}
-	merged := candidate.Clone()
-	if merged.Config, err = VerifyConfigChange(s.sharedObjectID, target, merge); err != nil {
-		return err
-	}
-	return s.commitPeerSnapshot(ctx, lock, merged, append(slices.Clone(theirs), merge), localPeer, validateAccess)
+		// Authenticate the peer's branch from the fork.
+		forkConfig, err := appliedConfig(fork)
+		if err != nil {
+			return err
+		}
+		if err := VerifyConfigChainSuffix(s.sharedObjectID, forkConfig, target, theirs); err != nil {
+			return errors.Wrap(err, "peer branch configuration authority")
+		}
+
+		// Absorb the held branch in a merge on the peer's head and commit both.
+		merge, err := BuildSOConfigMerge(s.sharedObjectID, target, fork, ours, localKey)
+		if err != nil {
+			return err
+		}
+		merged := candidate.Clone()
+		if merged.Config, err = VerifyConfigChange(s.sharedObjectID, target, merge); err != nil {
+			return err
+		}
+		return s.mergePeerSnapshot(ctx, lock, merged, append(slices.Clone(theirs), merge), localPeer, validateAccess)
+	})
 }
 
 // splitConfigBranches finds the fork, the newest record of the peer's branch

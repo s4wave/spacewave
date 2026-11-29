@@ -78,7 +78,14 @@ func (h *cloudSOHost) lockAccept(ctx context.Context) (func(), error) {
 		release()
 		return nil, errHostClosed
 	}
-	return release, nil
+	// Replace the version after the write publishes, so a capture that
+	// overlapped it compares stale.
+	return func() {
+		h.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+			h.acceptVersion = sobject.NewSOStateVersion()
+		})
+		release()
+	}, nil
 }
 
 // close waits for the write that holds acceptMu, then refuses every later
@@ -106,6 +113,7 @@ func (h *cloudSOHost) persistUnknown(err error) error {
 	}
 
 	// End the host so the next mount reads what the persist left.
+	h.closed = true
 	if h.ctxCancel != nil {
 		h.ctxCancel()
 	}
