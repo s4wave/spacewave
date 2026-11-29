@@ -54,6 +54,12 @@ export interface PendingUploadState {
    * Zero indicates an empty queue. Later writes never extend this deadline.
    */
   pendingSinceNanos?: bigint
+  /**
+   * Epoch identifies this queue. The first write of a summary draws it at
+   * random, so a queue rebuilt without its summary has a new epoch and a
+   * sequence read from the old queue is never compared with the new one's.
+   */
+  epoch?: bigint
 }
 
 export const PendingUploadState: MessageType<PendingUploadState> =
@@ -64,6 +70,7 @@ export const PendingUploadState: MessageType<PendingUploadState> =
       [2, 'size_bytes', 3],
       [3, 'last_sequence', 4],
       [4, 'pending_since_nanos', 3],
+      [5, 'epoch', 4],
     ],
   )
 

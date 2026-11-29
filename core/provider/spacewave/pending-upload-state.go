@@ -2,6 +2,7 @@ package provider_spacewave
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/binary"
 	"time"
 
@@ -49,6 +50,8 @@ func readPendingUploadState(ctx context.Context, tx kvtx.Tx) (*PendingUploadStat
 
 // uploadWatermark is the upload queue's positions at one read.
 type uploadWatermark struct {
+	// epoch identifies the queue the positions belong to.
+	epoch uint64
 	// last is the highest insertion sequence assigned.
 	last uint64
 	// low is the lowest queued insertion sequence, or last+1 when the queue
@@ -64,7 +67,7 @@ func readUploadWatermark(ctx context.Context, tx kvtx.Tx) (uploadWatermark, erro
 	if err != nil {
 		return uploadWatermark{}, err
 	}
-	mark := uploadWatermark{last: state.GetLastSequence(), low: state.GetLastSequence() + 1}
+	mark := uploadWatermark{epoch: state.GetEpoch(), last: state.GetLastSequence(), low: state.GetLastSequence() + 1}
 
 	// Read the first queued position from the ordered index.
 	iter := tx.Iterate(ctx, []byte(pendingUploadOrderPrefix), true, false)
@@ -79,8 +82,15 @@ func readUploadWatermark(ctx context.Context, tx kvtx.Tx) (uploadWatermark, erro
 	return mark, iter.Err()
 }
 
-// writePendingUploadState records the summary in the marker transaction.
+// writePendingUploadState records the summary in the marker transaction. A
+// summary without an epoch, new or written before epochs, draws one.
 func writePendingUploadState(ctx context.Context, tx kvtx.Tx, state *PendingUploadState) error {
+	// crypto/rand.Read never fails; it aborts the process instead.
+	var buf [8]byte
+	for state.GetEpoch() == 0 {
+		_, _ = rand.Read(buf[:])
+		state.Epoch = binary.LittleEndian.Uint64(buf[:])
+	}
 	data, err := state.MarshalVT()
 	if err != nil {
 		return err

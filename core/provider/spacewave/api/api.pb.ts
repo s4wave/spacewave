@@ -4156,20 +4156,6 @@ export interface PublicationLanes {
    * Checkpoint is the checkpoint lane: the newest local checkpoint.
    */
   checkpoint?: PublicationCheckpoint
-  /**
-   * NextId is the identity the next obligation receives. Identities start at
-   * one and are never reused.
-   */
-  nextId?: bigint
-  /**
-   * AckedBatchId is the operation lane's acknowledged cursor: the highest
-   * batch identity the cloud acknowledged.
-   */
-  ackedBatchId?: bigint
-  /**
-   * AckedCheckpointId is the checkpoint lane's acknowledged cursor.
-   */
-  ackedCheckpointId?: bigint
 }
 
 export const PublicationLanes: MessageType<PublicationLanes> =
@@ -4178,9 +4164,6 @@ export const PublicationLanes: MessageType<PublicationLanes> =
     () => [
       [1, 'batches', 11, 1, PublicationBatch.codec],
       [2, 'checkpoint', 11, 0, PublicationCheckpoint.codec],
-      [3, 'next_id', 4],
-      [4, 'acked_batch_id', 4],
-      [5, 'acked_checkpoint_id', 4],
     ],
   )
 
@@ -4191,7 +4174,8 @@ export const PublicationLanes: MessageType<PublicationLanes> =
  */
 export interface PublicationBatch {
   /**
-   * Id is the obligation identity.
+   * Id is the obligation identity. The mounted host assigns identities above
+   * every stored one and never reuses one while it stays mounted.
    */
   id?: bigint
   /**
@@ -4227,7 +4211,8 @@ export const PublicationBatch: MessageType<PublicationBatch> =
  */
 export interface PublicationCheckpoint {
   /**
-   * Id is the obligation identity.
+   * Id is the obligation identity. The mounted host assigns identities above
+   * every stored one and never reuses one while it stays mounted.
    */
   id?: bigint
   /**
@@ -4263,12 +4248,20 @@ export interface PublicationDeps {
    * cloud once the queue holds no insertion at or below it.
    */
   uploadFence?: bigint
+  /**
+   * UploadEpoch is the epoch of the queue UploadFence was read from. A fence
+   * from another epoch says nothing about the current queue.
+   */
+  uploadEpoch?: bigint
 }
 
 export const PublicationDeps: MessageType<PublicationDeps> =
   /* @__PURE__ */ createMessageType<PublicationDeps>(
     'provider.spacewave.api.PublicationDeps',
-    () => [[1, 'upload_fence', 4]],
+    () => [
+      [1, 'upload_fence', 4],
+      [2, 'upload_epoch', 4],
+    ],
   )
 
 /**

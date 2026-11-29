@@ -40,7 +40,7 @@ func (h *cloudSOHost) retainPublication(ctx context.Context, state *sobject.SOSt
 	// Fence the local block store before recording the obligation. The
 	// lane path then reads the upload queue's last sequence, which bounds
 	// every block the fenced write queued.
-	var fence uint64
+	var deps *api.PublicationDeps
 	if h.syncer != nil {
 		fenced, err := h.syncer.upper.Sync(ctx)
 		if err != nil {
@@ -54,7 +54,7 @@ func (h *cloudSOHost) retainPublication(ctx context.Context, state *sobject.SOSt
 			if err != nil {
 				return err
 			}
-			fence = mark.last
+			deps = mark.deps()
 		}
 	}
 	cache := h.buildVerifiedStateCache()
@@ -72,7 +72,7 @@ func (h *cloudSOHost) retainPublication(ctx context.Context, state *sobject.SOSt
 	}
 	switch {
 	case h.syncer.publicationLanes():
-		pending = retainLanes(pending, added, next, fence)
+		pending = retainLanes(pending, added, next, deps, h.nextLaneID)
 	default:
 		if pending == nil {
 			pending = &api.PendingSOPublication{FirstPendingUnixMilli: time.Now().UnixMilli()}

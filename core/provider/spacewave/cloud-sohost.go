@@ -107,6 +107,9 @@ type cloudSOHost struct {
 	peerState *sobject.SOState
 	// pending retains only work accepted locally for cloud publication.
 	pending *api.PendingSOPublication
+	// laneID is the highest obligation identity the host assigned or loaded.
+	// acceptMu guards it after hydration.
+	laneID uint64
 	// cloudState is the authenticated cloud-delta base, independent of live peers.
 	cloudState *sobject.SOState
 	// syncer owns this host's block sync and checkpoint lifetime.

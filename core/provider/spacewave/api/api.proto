@@ -1525,19 +1525,12 @@ message PublicationLanes {
   repeated PublicationBatch batches = 1;
   // Checkpoint is the checkpoint lane: the newest local checkpoint.
   PublicationCheckpoint checkpoint = 2;
-  // NextId is the identity the next obligation receives. Identities start at
-  // one and are never reused.
-  uint64 next_id = 3;
-  // AckedBatchId is the operation lane's acknowledged cursor: the highest
-  // batch identity the cloud acknowledged.
-  uint64 acked_batch_id = 4;
-  // AckedCheckpointId is the checkpoint lane's acknowledged cursor.
-  uint64 acked_checkpoint_id = 5;
 }
 
 // PublicationBatch is one operation-lane obligation.
 message PublicationBatch {
-  // Id is the obligation identity.
+  // Id is the obligation identity. The mounted host assigns identities above
+  // every stored one and never reuses one while it stays mounted.
   uint64 id = 1;
   // Operations are the signed operations the write added.
   repeated .sobject.SOOperation operations = 2;
@@ -1550,7 +1543,8 @@ message PublicationBatch {
 
 // PublicationCheckpoint is the checkpoint-lane obligation.
 message PublicationCheckpoint {
-  // Id is the obligation identity.
+  // Id is the obligation identity. The mounted host assigns identities above
+  // every stored one and never reuses one while it stays mounted.
   uint64 id = 1;
   // Checkpoint is the signed local checkpoint.
   .sobject.SOCheckpoint checkpoint = 2;
@@ -1565,6 +1559,9 @@ message PublicationDeps {
   // cloud or queued at or below this sequence, so the work's bytes are in the
   // cloud once the queue holds no insertion at or below it.
   uint64 upload_fence = 1;
+  // UploadEpoch is the epoch of the queue UploadFence was read from. A fence
+  // from another epoch says nothing about the current queue.
+  uint64 upload_epoch = 2;
 }
 
 // TicketResponse is the response body for POST /session/ticket.

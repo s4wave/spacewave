@@ -30,23 +30,35 @@ import (
 //
 // Invariants:
 //   - Bytes before references: an obligation is posted only when the upload
-//     queue holds no insertion at or below its fence. Every block the work
-//     references was in the cloud or queued at or below the fence when it was
-//     accepted, so its bytes are in the cloud before the cloud sees the
-//     reference. Linked-file chunks keep the linked lane's weaker contract.
+//     queue it was fenced against holds no insertion at or below its fence.
+//     Every block the work references was in the cloud or queued at or below
+//     the fence when it was accepted, so its bytes are in the cloud before
+//     the cloud sees the reference. A fence names its queue's epoch, and a
+//     fence from another epoch never makes work ready. Linked-file chunks
+//     keep the linked lane's weaker contract.
 //   - An acknowledgment removes only the obligations its request carried,
 //     matched by identity, so it never erases work accepted after the send.
 //   - A local checkpoint changes only the checkpoint lane. An operation is
 //     superseded only by a checkpoint the cloud acknowledged or a verified
 //     cloud snapshot's checkpoint.
 //   - Unknown dependencies wait: an obligation without Deps is never posted.
-//     The pass derives its fence from the queue's last sequence read before
-//     the pass, which bounds every block of work accepted before that read,
-//     and stores the fence before it posts anything.
+//     The pass derives its fence from the queue's last sequence read after it
+//     captured the lanes, which bounds every block of the captured work, and
+//     stores the fence before it posts anything. A stored fence from another
+//     queue epoch was read from a queue that no longer exists, as after the
+//     block store's sync state was reset, so the pass logs it and derives it
+//     again the same way instead of waiting on it forever. Re-deriving rests
+//     on the base path's assumption that every block missing from the cloud
+//     is in the current queue.
+//   - An obligation's identity is unique among the host's obligations for as
+//     long as the host stays mounted, so a pass in flight never matches an
+//     obligation accepted after its capture, even after its lane emptied.
 //
-// The operation lane is posted as its ready prefix, so each operation still
-// follows its author's previous operation. Fences grow in acceptance order,
-// so a ready batch is never behind a waiting one except behind held blocks.
+// Neither lane waits on the other: a checkpoint the cloud refuses leaves the
+// operation lane posting. The operation lane is posted as its ready prefix,
+// so each operation still follows its author's previous operation. Fences
+// grow in acceptance order, so a ready batch is never behind a waiting one
+// except behind held blocks.
 
 // obligationState is the stored-state part of an obligation's lifecycle that
 // a publication pass derives from its Deps and the upload watermark.
@@ -61,10 +73,23 @@ const (
 	obligationReady
 )
 
-// depsState returns the state of an obligation with deps under mark.
+// deps returns the dependency descriptor of work accepted before mark.
+func (mark uploadWatermark) deps() *api.PublicationDeps {
+	return &api.PublicationDeps{UploadFence: mark.last, UploadEpoch: mark.epoch}
+}
+
+// fenceCurrent reports whether deps bounds the work against the queue of
+// epoch. A fence of zero was read before its queue assigned any sequence, so
+// the work's bytes were in the cloud at acceptance under every epoch.
+func fenceCurrent(deps *api.PublicationDeps, epoch uint64) bool {
+	return deps != nil && (deps.GetUploadFence() == 0 || deps.GetUploadEpoch() == epoch)
+}
+
+// depsState returns the state of an obligation with deps under mark. A fence
+// from another queue epoch is as unknown as no fence.
 func depsState(deps *api.PublicationDeps, mark uploadWatermark) obligationState {
 	switch {
-	case deps == nil:
+	case !fenceCurrent(deps, mark.epoch):
 		return obligationRetained
 	case deps.GetUploadFence() >= mark.low:
 		return obligationWaitingForBytes
@@ -76,8 +101,9 @@ func depsState(deps *api.PublicationDeps, mark uploadWatermark) obligationState 
 // publicationToLanes converts a whole-queue publication into lanes. It keeps
 // every operation and control message in one batch, moves the checkpoint into
 // its own lane, and leaves both without Deps so they wait until a pass derives
-// them. It returns p unchanged when p holds no aggregate work.
-func publicationToLanes(p *api.PendingSOPublication) *api.PendingSOPublication {
+// them. next assigns each new obligation's identity. It returns p unchanged
+// when p holds no aggregate work.
+func publicationToLanes(p *api.PendingSOPublication, next func() uint64) *api.PendingSOPublication {
 	// Keep a publication with no aggregate work as it is.
 	if p == nil || (p.GetCheckpoint() == nil && len(p.GetOperations()) == 0 && len(p.GetControl()) == 0) {
 		return p
@@ -88,18 +114,15 @@ func publicationToLanes(p *api.PendingSOPublication) *api.PendingSOPublication {
 	if lanes == nil {
 		lanes = &api.PublicationLanes{}
 	}
-	lanes.NextId = max(lanes.GetNextId(), 1)
 	if len(p.GetOperations()) != 0 || len(p.GetControl()) != 0 {
 		lanes.Batches = append(lanes.Batches, &api.PublicationBatch{
-			Id:         lanes.NextId,
+			Id:         next(),
 			Operations: cloneVTSlice(p.GetOperations()),
 			Control:    cloneVTSlice(p.GetControl()),
 		})
-		lanes.NextId++
 	}
 	if p.GetCheckpoint() != nil && lanes.GetCheckpoint() == nil {
-		lanes.Checkpoint = &api.PublicationCheckpoint{Id: lanes.NextId, Checkpoint: p.GetCheckpoint().CloneVT()}
-		lanes.NextId++
+		lanes.Checkpoint = &api.PublicationCheckpoint{Id: next(), Checkpoint: p.GetCheckpoint().CloneVT()}
 	}
 	return &api.PendingSOPublication{FirstPendingUnixMilli: p.GetFirstPendingUnixMilli(), Lanes: lanes}
 }
@@ -134,6 +157,15 @@ func publicationFromLanes(p *api.PendingSOPublication) *api.PendingSOPublication
 	return out
 }
 
+// maxLaneID returns the highest obligation identity lanes hold.
+func maxLaneID(lanes *api.PublicationLanes) uint64 {
+	id := lanes.GetCheckpoint().GetId()
+	for _, batch := range lanes.GetBatches() {
+		id = max(id, batch.GetId())
+	}
+	return id
+}
+
 // lanesEmpty reports whether lanes hold no obligation.
 func lanesEmpty(lanes *api.PublicationLanes) bool {
 	return lanes.GetCheckpoint() == nil && len(lanes.GetBatches()) == 0
@@ -164,9 +196,15 @@ func supersedeCovered(sharedObjectID string, lanes *api.PublicationLanes, checkp
 }
 
 // retainLanes appends the work a local write added to the lanes of pending,
-// each obligation with fence as its Deps. A changed checkpoint replaces the
-// checkpoint lane and leaves the operation lane alone.
-func retainLanes(pending *api.PendingSOPublication, added *api.PendingSOPublication, checkpoint *sobject.SOCheckpoint, fence uint64) *api.PendingSOPublication {
+// each obligation with deps and an identity from next. A changed checkpoint
+// replaces the checkpoint lane and leaves the operation lane alone.
+func retainLanes(
+	pending *api.PendingSOPublication,
+	added *api.PendingSOPublication,
+	checkpoint *sobject.SOCheckpoint,
+	deps *api.PublicationDeps,
+	next func() uint64,
+) *api.PendingSOPublication {
 	// Start a publication whose first deadline is now.
 	if pending == nil {
 		pending = &api.PendingSOPublication{FirstPendingUnixMilli: time.Now().UnixMilli()}
@@ -175,25 +213,22 @@ func retainLanes(pending *api.PendingSOPublication, added *api.PendingSOPublicat
 		pending.Lanes = &api.PublicationLanes{}
 	}
 	lanes := pending.Lanes
-	lanes.NextId = max(lanes.GetNextId(), 1)
 
 	// Record each obligation with its identity and dependency fence.
 	if len(added.GetOperations()) != 0 || len(added.GetControl()) != 0 {
 		lanes.Batches = append(lanes.Batches, &api.PublicationBatch{
-			Id:         lanes.NextId,
+			Id:         next(),
 			Operations: cloneVTSlice(added.GetOperations()),
 			Control:    cloneVTSlice(added.GetControl()),
-			Deps:       &api.PublicationDeps{UploadFence: fence},
+			Deps:       deps.CloneVT(),
 		})
-		lanes.NextId++
 	}
 	if checkpoint != nil {
 		lanes.Checkpoint = &api.PublicationCheckpoint{
-			Id:         lanes.NextId,
+			Id:         next(),
 			Checkpoint: checkpoint.CloneVT(),
-			Deps:       &api.PublicationDeps{UploadFence: fence},
+			Deps:       deps.CloneVT(),
 		}
-		lanes.NextId++
 	}
 	if lanesEmpty(lanes) {
 		return nil
@@ -202,58 +237,120 @@ func retainLanes(pending *api.PendingSOPublication, added *api.PendingSOPublicat
 }
 
 // publishLanes posts the ready obligations of snap, the host's lanes captured
-// before the pass flushed blocks. derived is the upload queue's last sequence
-// read before snap, and mark is the watermark read after the flush. The
+// before the pass flushed blocks. derived is the upload watermark read after
+// snap, and mark is the watermark read after the flush. The
 // checkpoint goes first, so its acknowledgment can supersede the operations
-// it covers before they are posted. The caller holds flushMtx, so no other
-// pass posts this host's work meanwhile.
-func (h *cloudSOHost) publishLanes(ctx context.Context, snap *api.PendingSOPublication, derived uint64, mark uploadWatermark, sentAt time.Time) error {
+// it covers before they are posted, but its failure does not hold the
+// operation lane: the pass still posts the ready operations and then returns
+// the checkpoint's error. The caller holds flushMtx, so no other pass posts
+// this host's work meanwhile.
+func (h *cloudSOHost) publishLanes(ctx context.Context, snap *api.PendingSOPublication, derived, mark uploadWatermark, sentAt time.Time) error {
 	// A host without lanes has nothing to post.
 	lanes := snap.GetLanes()
 	if lanes == nil {
 		return nil
 	}
 
-	// Store derived Deps for Retained obligations before posting anything.
-	if hasUnknownDeps(lanes) {
-		err := h.updateLanes(ctx, time.Time{}, func(lanes *api.PublicationLanes) error {
-			deriveDeps(lanes, derived)
-			return nil
-		})
-		if err != nil {
-			return err
-		}
-		deriveDeps(lanes, derived)
+	// Store a fence for every captured obligation that lacks a usable one.
+	if err := h.resolveDeps(ctx, lanes, derived); err != nil {
+		return err
 	}
 
-	// Read the verified config that authorizes the checkpoint.
+	// Post each lane, the checkpoint first.
+	ckErr := h.publishCheckpointLane(ctx, lanes.GetCheckpoint(), mark, sentAt)
+	if err := h.publishOperationLane(ctx, mark, sentAt); err != nil {
+		return err
+	}
+	return ckErr
+}
+
+// resolveDeps stores derived as the Deps of each obligation of lanes whose
+// fence is unknown or from another queue epoch, before anything posts, and
+// updates lanes to match. derived was read after lanes was captured, so its
+// last sequence bounds every block the captured work queued. A fence from
+// another epoch was read from a queue that no longer exists; deriving it
+// again leaves the work waiting on everything the current queue holds, as
+// migrated work does. Only the captured obligations change, by identity: an
+// obligation accepted after the capture keeps its own fence.
+func (h *cloudSOHost) resolveDeps(ctx context.Context, lanes *api.PublicationLanes, derived uploadWatermark) error {
+	// Collect the captured obligations without a usable fence.
+	stale := make(map[uint64]struct{})
+	var reset int
+	visit := func(id uint64, deps *api.PublicationDeps) {
+		if !fenceCurrent(deps, derived.epoch) {
+			stale[id] = struct{}{}
+			if deps != nil {
+				reset++
+			}
+		}
+	}
+	if ck := lanes.GetCheckpoint(); ck != nil {
+		visit(ck.GetId(), ck.GetDeps())
+	}
+	for _, batch := range lanes.GetBatches() {
+		visit(batch.GetId(), batch.GetDeps())
+	}
+	if len(stale) == 0 {
+		return nil
+	}
+	if reset != 0 {
+		h.le.WithField("obligations", reset).WithField("upload-last-sequence", derived.last).
+			Warn("publication fence names a reset upload queue, deriving it from the current queue")
+	}
+
+	// Store the derived fence, then apply it to the captured lanes.
+	derive := func(lanes *api.PublicationLanes) error {
+		if ck := lanes.GetCheckpoint(); ck != nil {
+			if _, ok := stale[ck.GetId()]; ok {
+				ck.Deps = derived.deps()
+			}
+		}
+		for _, batch := range lanes.GetBatches() {
+			if _, ok := stale[batch.GetId()]; ok {
+				batch.Deps = derived.deps()
+			}
+		}
+		return nil
+	}
+	if err := h.updateLanes(ctx, time.Time{}, derive); err != nil {
+		return err
+	}
+	return derive(lanes)
+}
+
+// publishCheckpointLane posts ck, the captured checkpoint obligation, once it
+// is ready, then removes it if the lane still holds it and supersedes the
+// operations it covers.
+func (h *cloudSOHost) publishCheckpointLane(ctx context.Context, ck *api.PublicationCheckpoint, mark uploadWatermark, sentAt time.Time) error {
+	// Skip an absent or waiting checkpoint.
+	if ck == nil || depsState(ck.GetDeps(), mark) != obligationReady {
+		return nil
+	}
+
+	// Check the checkpoint against the verified config, then post it.
 	var config *sobject.SharedObjectConfig
 	h.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) { config = h.verifiedConfig.CloneVT() })
 	if config == nil {
 		return sobject.ErrConfigHistoryUnavailable
 	}
-
-	// Post a ready checkpoint and supersede what it covers.
-	if ck := lanes.GetCheckpoint(); ck != nil && depsState(ck.GetDeps(), mark) == obligationReady {
-		if _, err := ck.GetCheckpoint().ValidateAuthority(h.soID, config); err != nil {
-			return err
-		}
-		if err := h.client.PostCheckpoint(ctx, h.soID, ck.GetCheckpoint()); err != nil {
-			return err
-		}
-		err := h.updateLanes(ctx, sentAt, func(lanes *api.PublicationLanes) error {
-			if lanes.GetCheckpoint().GetId() == ck.GetId() {
-				lanes.Checkpoint = nil
-			}
-			lanes.AckedCheckpointId = max(lanes.GetAckedCheckpointId(), ck.GetId())
-			return supersedeCovered(h.soID, lanes, ck.GetCheckpoint())
-		})
-		if err != nil {
-			return err
-		}
+	if _, err := ck.GetCheckpoint().ValidateAuthority(h.soID, config); err != nil {
+		return err
 	}
+	if err := h.client.PostCheckpoint(ctx, h.soID, ck.GetCheckpoint()); err != nil {
+		return err
+	}
+	return h.updateLanes(ctx, sentAt, func(lanes *api.PublicationLanes) error {
+		if lanes.GetCheckpoint().GetId() == ck.GetId() {
+			lanes.Checkpoint = nil
+		}
+		return supersedeCovered(h.soID, lanes, ck.GetCheckpoint())
+	})
+}
 
-	// Select the ready prefix of the operation lane as it stands now.
+// publishOperationLane posts the ready prefix of the host's operation lane as
+// it stands now and removes exactly the posted batches by identity.
+func (h *cloudSOHost) publishOperationLane(ctx context.Context, mark uploadWatermark, sentAt time.Time) error {
+	// Select the ready prefix.
 	var sent []*api.PublicationBatch
 	for _, batch := range h.pendingPublication().GetLanes().GetBatches() {
 		if depsState(batch.GetDeps(), mark) != obligationReady {
@@ -279,7 +376,7 @@ func (h *cloudSOHost) publishLanes(ctx context.Context, snap *api.PendingSOPubli
 		return err
 	}
 
-	// Remove exactly the acknowledged batches by identity.
+	// Remove exactly the acknowledged batches.
 	ids := make(map[uint64]struct{}, len(sent))
 	for _, batch := range sent {
 		ids[batch.GetId()] = struct{}{}
@@ -289,30 +386,8 @@ func (h *cloudSOHost) publishLanes(ctx context.Context, snap *api.PendingSOPubli
 			_, ok := ids[batch.GetId()]
 			return ok
 		})
-		lanes.AckedBatchId = max(lanes.GetAckedBatchId(), sent[len(sent)-1].GetId())
 		return nil
 	})
-}
-
-// hasUnknownDeps reports whether lanes hold a Retained obligation.
-func hasUnknownDeps(lanes *api.PublicationLanes) bool {
-	if ck := lanes.GetCheckpoint(); ck != nil && ck.GetDeps() == nil {
-		return true
-	}
-	return slices.ContainsFunc(lanes.GetBatches(), func(batch *api.PublicationBatch) bool { return batch.GetDeps() == nil })
-}
-
-// deriveDeps gives each Retained obligation the fence derived. Only work
-// accepted before derived was read may lack Deps.
-func deriveDeps(lanes *api.PublicationLanes, derived uint64) {
-	if ck := lanes.GetCheckpoint(); ck != nil && ck.GetDeps() == nil {
-		ck.Deps = &api.PublicationDeps{UploadFence: derived}
-	}
-	for _, batch := range lanes.GetBatches() {
-		if batch.GetDeps() == nil {
-			batch.Deps = &api.PublicationDeps{UploadFence: derived}
-		}
-	}
 }
 
 // updateLanes applies fn to the durable lanes under acceptMu and persists
@@ -361,18 +436,17 @@ func (h *cloudSOHost) updateLanes(ctx context.Context, sentAt time.Time, fn func
 	return nil
 }
 
-// flushLanes runs one lane publication pass under flushMtx. It derives
-// unknown Deps from the queue read before the flush, flushes the queue
-// through the existing upload pipeline, and posts each host's obligations
-// whose bytes the watermark after the flush shows in the cloud. A held
-// corrupt block keeps only the obligations at or above it waiting, and the
-// pass returns the held state after posting the rest.
+// flushLanes runs one lane publication pass under flushMtx. It captures each
+// host's lanes, reads the queue's last sequence to derive missing fences,
+// flushes the queue through the existing upload pipeline, and posts each
+// host's obligations whose bytes the watermark after the flush shows in the
+// cloud. One host's failure does not hold another's: the pass posts every
+// host and returns the first failure. A held corrupt block keeps only the
+// obligations at or above it waiting, and the pass returns the held state
+// after posting the rest.
 func (s *syncController) flushLanes(ctx context.Context, orderBlocks bool) error {
-	// Read the queue's last sequence, then snapshot each host's lanes.
-	before, err := s.uploadWatermark(ctx)
-	if err != nil {
-		return err
-	}
+	// Snapshot each host's lanes, then read the queue's last sequence, which
+	// bounds every block of the captured work.
 	var hosts []*cloudSOHost
 	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		for host := range s.publications {
@@ -383,6 +457,10 @@ func (s *syncController) flushLanes(ctx context.Context, orderBlocks bool) error
 	pending := make([]*api.PendingSOPublication, len(hosts))
 	for i, host := range hosts {
 		pending[i] = host.pendingPublication()
+	}
+	derived, err := s.uploadWatermark(ctx)
+	if err != nil {
+		return err
 	}
 
 	// Upload the queued blocks and read which insertions remain.
@@ -397,10 +475,15 @@ func (s *syncController) flushLanes(ctx context.Context, orderBlocks bool) error
 
 	// Post each host's ready obligations. A closed host leaves its work
 	// pending in the cache, where the next mount publishes it again.
+	var failed error
 	for i, host := range hosts {
-		if err := host.publishLanes(ctx, pending[i], before.last, mark, sentAt); err != nil && !errors.Is(err, errHostClosed) {
-			return err
+		err := host.publishLanes(ctx, pending[i], derived, mark, sentAt)
+		if err != nil && !errors.Is(err, errHostClosed) && failed == nil {
+			failed = err
 		}
+	}
+	if failed != nil {
+		return failed
 	}
 	if held != 0 {
 		return s.held(held)
@@ -436,9 +519,18 @@ func (s *syncController) uploadWatermark(ctx context.Context) (uploadWatermark, 
 // reads. The conversion keeps every operation, control message and checkpoint,
 // and the stored form changes only with the next persist of the verified
 // state, which writes the whole converted publication in one transaction.
+// It raises the host's identity counter above every stored identity first.
 func (h *cloudSOHost) pendingForm(p *api.PendingSOPublication) *api.PendingSOPublication {
+	h.laneID = max(h.laneID, maxLaneID(p.GetLanes()))
 	if h.syncer.publicationLanes() {
-		return publicationToLanes(p)
+		return publicationToLanes(p, h.nextLaneID)
 	}
 	return publicationFromLanes(p)
+}
+
+// nextLaneID returns a new obligation identity. The caller holds acceptMu or
+// is hydrating the host.
+func (h *cloudSOHost) nextLaneID() uint64 {
+	h.laneID++
+	return h.laneID
 }

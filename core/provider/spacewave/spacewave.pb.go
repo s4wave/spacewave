@@ -62,6 +62,10 @@ type PendingUploadState struct {
 	// PendingSinceNanos is the first pending change's Unix time in nanoseconds.
 	// Zero indicates an empty queue. Later writes never extend this deadline.
 	PendingSinceNanos int64 `protobuf:"varint,4,opt,name=pending_since_nanos,json=pendingSinceNanos,proto3" json:"pendingSinceNanos,omitempty"`
+	// Epoch identifies this queue. The first write of a summary draws it at
+	// random, so a queue rebuilt without its summary has a new epoch and a
+	// sequence read from the old queue is never compared with the new one's.
+	Epoch uint64 `protobuf:"varint,5,opt,name=epoch,proto3" json:"epoch,omitempty"`
 }
 
 func (x *PendingUploadState) Reset() {
@@ -94,6 +98,13 @@ func (x *PendingUploadState) GetLastSequence() uint64 {
 func (x *PendingUploadState) GetPendingSinceNanos() int64 {
 	if x != nil {
 		return x.PendingSinceNanos
+	}
+	return 0
+}
+
+func (x *PendingUploadState) GetEpoch() uint64 {
+	if x != nil {
+		return x.Epoch
 	}
 	return 0
 }
@@ -325,6 +336,7 @@ func (m *PendingUploadState) CloneVT() *PendingUploadState {
 	r.SizeBytes = m.SizeBytes
 	r.LastSequence = m.LastSequence
 	r.PendingSinceNanos = m.PendingSinceNanos
+	r.Epoch = m.Epoch
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -429,6 +441,9 @@ func (this *PendingUploadState) EqualVT(that *PendingUploadState) bool {
 		return false
 	}
 	if this.PendingSinceNanos != that.PendingSinceNanos {
+		return false
+	}
+	if this.Epoch != that.Epoch {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -632,6 +647,11 @@ func (x *PendingUploadState) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("pendingSinceNanos")
 		s.WriteInt64(x.PendingSinceNanos)
 	}
+	if x.Epoch != 0 || s.HasField("epoch") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("epoch")
+		s.WriteUint64(x.Epoch)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -661,6 +681,9 @@ func (x *PendingUploadState) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "pending_since_nanos", "pendingSinceNanos":
 			s.AddField("pending_since_nanos")
 			x.PendingSinceNanos = s.ReadInt64()
+		case "epoch":
+			s.AddField("epoch")
+			x.Epoch = s.ReadUint64()
 		}
 	})
 }
@@ -983,6 +1006,11 @@ func (m *PendingUploadState) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Epoch != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Epoch))
+		i--
+		dAtA[i] = 0x28
+	}
 	if m.PendingSinceNanos != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.PendingSinceNanos))
 		i--
@@ -1239,6 +1267,7 @@ func (m *PendingUploadState) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.SizeBytes)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.LastSequence)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.PendingSinceNanos)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Epoch)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1326,6 +1355,10 @@ func (x *PendingUploadState) MarshalProtoText() string {
 	if x.PendingSinceNanos != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "pending_since_nanos")
 		protobuf_go_lite.TextWriteInt(&sb, x.PendingSinceNanos)
+	}
+	if x.Epoch != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "epoch")
+		protobuf_go_lite.TextWriteUint(&sb, x.Epoch)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1499,6 +1532,15 @@ func (m *PendingUploadState) UnmarshalVT(dAtA []byte) error {
 			}
 			m.PendingSinceNanos = 0
 			m.PendingSinceNanos, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Epoch", wireType)
+			}
+			m.Epoch = 0
+			m.Epoch, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}
