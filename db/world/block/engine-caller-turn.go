@@ -96,8 +96,8 @@ func (e *Engine) openCallerStage(ctx context.Context) (block.StoreOps, error) {
 func (t *callerTurn) Release() {}
 
 // WaitBase returns at once: the published head is durable.
-func (t *callerTurn) WaitBase(context.Context) error {
-	return nil
+func (t *callerTurn) WaitBase(context.Context) (world.Decision, error) {
+	return world.Accepted, nil
 }
 
 // _ is a type assertion

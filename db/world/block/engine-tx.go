@@ -149,6 +149,9 @@ func (e *EngineTx) CommitBlockTransaction(ctx context.Context) (*bucket.ObjectRe
 	retirement := e.engine.beginRetirementLocked(writer)
 	locked.Unlock()
 	e.engine.drainRetirement(ctx, retirement)
+	if errors.Is(err, errUnchangedOnProvisionalBase) {
+		return e.settleUnchanged(ctx, turn, nextRootRef)
+	}
 	if err != nil || adm == nil {
 		return nextRootRef, err
 	}
@@ -254,9 +257,14 @@ func (e *EngineTx) publishCallerHead(
 }
 
 // ProvisionalNoopGuardEnv set to "off" restores success for unchanged writes
-// built on provisional heads. With the guard on, those writes return a
-// world.ProvisionalBaseError, and retry once their base is decided.
+// built on provisional heads without waiting for the base's decision. With the
+// guard on, such a write succeeds once its base is accepted and returns
+// world.ErrSuperseded when the base is refused.
 const ProvisionalNoopGuardEnv = "SPACEWAVE_WORLD_PROVISIONAL_NOOP_GUARD"
+
+// errUnchangedOnProvisionalBase marks, between admit and the commit's end, a
+// write that changed nothing on a base the Authority had not decided.
+var errUnchangedOnProvisionalBase = errors.New("unchanged write on provisional World head")
 
 // admit seals the transaction's blocks under its new root and proposes them
 // to the Authority as the head after the base. It returns the root, the
@@ -275,16 +283,15 @@ func (e *EngineTx) admit(ctx context.Context, turn world.Turn) (*bucket.ObjectRe
 		return nil, nil, nil, nil, err
 	}
 
-	// An unchanged root is success only if the write did not depend on a
-	// provisional predecessor. That predecessor can still be refused. The
-	// unchanged candidate was never admitted, so the caller can retry it.
+	// An unchanged root holds only if its base holds. A provisional base can
+	// still be refused, so the commit settles it after leaving the writer.
 	base := e.baseHeadRef.GetRootRef()
 	if nroot.EqualVT(base) {
 		if e.engine.authority != nil {
 			// A zero turn base is an empty World, not a pending candidate.
 			turnBase := turn.Base()
 			if !turnBase.Durable && !turnBase.Root.GetEmpty() && os.Getenv(ProvisionalNoopGuardEnv) != "off" {
-				return nil, nil, nil, nil, &world.ProvisionalBaseError{Wait: turn.WaitBase}
+				return e.baseHeadRef.Clone(), nil, nil, nil, errUnchangedOnProvisionalBase
 			}
 		}
 		return e.baseHeadRef.Clone(), nil, nil, nil, nil
@@ -360,6 +367,38 @@ func WithDurabilityTimeout(ctx context.Context) (context.Context, context.Cancel
 		return context.WithTimeoutCause(ctx, budget, errDurabilityDeadline)
 	}
 	return context.WithCancel(ctx)
+}
+
+// settleUnchanged finishes a write that changed nothing on a base the
+// Authority had not decided. Such a write is a read of that base, so it holds
+// exactly when the base does: it returns the base once the Authority accepts
+// it, and world.ErrSuperseded, for a rerun on the new head, when the base is
+// refused. Replaying it before the decision would only meet another undecided
+// head while writers keep the World busy. The wait runs after the writer and
+// turn ended, so other writers proceed, and it shares a changed write's
+// durability budget. Nothing was written, so the end of ctx or of the budget
+// also permits a rerun.
+func (e *EngineTx) settleUnchanged(ctx context.Context, turn world.Turn, base *bucket.ObjectRef) (*bucket.ObjectRef, error) {
+	// Bound the wait by the caller, engine close and the durability budget.
+	waitCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stop := context.AfterFunc(e.engine.closing, func() { cancel(ErrEngineClosed) })
+	defer stop()
+	waitCtx, stopWait := WithDurabilityTimeout(waitCtx)
+	defer stopWait()
+
+	// Succeed on an accepted base and rerun after any other outcome.
+	decision, err := turn.WaitBase(waitCtx)
+	if ctx.Err() != nil {
+		return nil, context.Cause(ctx)
+	}
+	if err != nil {
+		return nil, errors.Wrapf(world.ErrSuperseded, "unchanged write on an undecided World base: %v", err)
+	}
+	if decision != world.Accepted {
+		return nil, errors.Wrapf(world.ErrSuperseded, "unchanged write on a World base that was %s", decision)
+	}
+	return base, nil
 }
 
 // waitDurable waits for the Authority's decision and record, and returns the

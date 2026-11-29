@@ -4,9 +4,11 @@
    the recorder can carry B's delete even when sealing returns the base root.
    A local or caller-owned base follows the durable no-op path. Changing
    commits and durability waiting beyond A's decision are outside this model:
-   neither uses the unchanged-root return. The edge stands for root data. *)
+   neither uses the unchanged-root return. The edge stands for root data.
+   B's unchanged write on a provisional base is a read of that base, so B
+   waits for A's decision: an accepted A proves B's finding, and a refused A
+   sends B back to run again. *)
 
-CONSTANT Guard
 VARIABLES phaseA, edge, baseB, resultB
 vars == <<phaseA, edge, baseB, resultB>>
 
@@ -31,7 +33,8 @@ OpenB == /\ baseB = "none"
 
 CommitB == /\ baseB # "none"
            /\ resultB = "waiting"
-           /\ resultB' = IF Guard /\ baseB = "provisional"
+           /\ (baseB = "durable" \/ phaseA # "pending")
+           /\ resultB' = IF baseB = "provisional" /\ phaseA = "refused"
                             THEN "superseded" ELSE "success"
            /\ UNCHANGED <<phaseA, edge, baseB>>
 
@@ -43,4 +46,5 @@ Next == AdmitA \/ DecideA \/ OpenB \/ CommitB \/ Done
 Spec == Init /\ [][Next]_vars
 
 NoFalseSuccess == (phaseA = "refused" /\ resultB = "success") => ~edge
+NoNeedlessRefusal == resultB = "superseded" => phaseA = "refused"
 =============================================================================

@@ -736,12 +736,16 @@ func TestEngineAuthorityRunThrough(t *testing.T) {
 		}
 	})
 
-	// A provisional deletion must not give a second writer false success.
+	// A write that changes nothing on a provisional head reports success only
+	// once that head is accepted, without another attempt, and reruns when it
+	// is refused. The rollback switch restores legacy success at once.
 	t.Run("provisional no-op", func(t *testing.T) {
-		for _, mode := range []string{"default", "off"} {
+		for _, mode := range []string{"refused", "accepted", "off"} {
 			t.Run(mode, func(t *testing.T) {
 				// Seed a durable graph edge before opening the pipelined engine.
-				t.Setenv(ProvisionalNoopGuardEnv, mode)
+				if mode == "off" {
+					t.Setenv(ProvisionalNoopGuardEnv, "off")
+				}
 				q := world.NewGraphQuadWithKeys("provisional-source-"+mode, "<next>", "provisional-target-"+mode, "")
 				seed := fixtureWriter(t, f.engine)
 				fixtureObject(t, seed, "provisional-source-"+mode, "source")
@@ -777,30 +781,66 @@ func TestEngineAuthorityRunThrough(t *testing.T) {
 				if err := b.DeleteGraphQuad(ctx, q); err != nil {
 					t.Fatal(err)
 				}
-				bErr := b.Commit(ctx)
+				bDone := make(chan error, 1)
+				go func() { bDone <- b.Commit(ctx) }()
 
-				// C runs the same deletion through ExecTransaction, which
-				// waits for A's decision instead of spending its retries on
-				// A's root, where each attempt would change nothing again.
-				var cDone chan error
-				if mode != "off" {
-					cDone = make(chan error, 1)
-					go func() {
-						cDone <- world.ExecTransaction(ctx, engine, true, func(ctx context.Context, ws world.WorldState) error {
-							return ws.DeleteGraphQuad(ctx, q)
-						})
-					}()
-					select {
-					case err := <-cDone:
-						t.Fatalf("C returned %v before A was decided, want a wait", err)
-					case <-time.After(50 * time.Millisecond):
+				// Only the rollback switch lets B succeed before A is decided.
+				if mode == "off" {
+					if err := <-bDone; err != nil {
+						t.Fatalf("B returned %v with the guard off, want legacy success", err)
 					}
+					pipe.refuse(t, 1)
+					if err := <-done; !world.IsSuperseded(err) {
+						t.Fatalf("A returned %v after refusal, want superseded", err)
+					}
+					return
+				}
+
+				// C runs the same deletion through ExecTransaction, and also
+				// waits for A's decision instead of spending its attempts.
+				cDone := make(chan error, 1)
+				go func() {
+					cDone <- world.ExecTransaction(ctx, engine, true, func(ctx context.Context, ws world.WorldState) error {
+						return ws.DeleteGraphQuad(ctx, q)
+					})
+				}()
+				select {
+				case err := <-bDone:
+					t.Fatalf("B returned %v before A was decided, want a wait", err)
+				case err := <-cDone:
+					t.Fatalf("C returned %v before A was decided, want a wait", err)
+				case <-time.After(50 * time.Millisecond):
+				}
+
+				// An accepted A proves B's and C's finding: both succeed, and
+				// neither admits a candidate of its own.
+				if mode == "accepted" {
+					pipe.decide(t, 1, nil, 0)
+					if err := <-done; err != nil {
+						t.Fatalf("A returned %v after acceptance", err)
+					}
+					if err := <-bDone; err != nil {
+						t.Fatalf("B returned %v on an accepted base, want success", err)
+					}
+					if err := <-cDone; err != nil {
+						t.Fatalf("C returned %v on an accepted base, want success", err)
+					}
+					pipe.mtx.Lock()
+					admitted := len(pipe.admitted)
+					pipe.mtx.Unlock()
+					if admitted != 1 {
+						t.Fatalf("admitted %d candidates, want only A's", admitted)
+					}
+					return
 				}
 
 				// Refuse A and verify the edge survived in a fresh read snapshot.
 				pipe.refuse(t, 1)
 				if err := <-done; !world.IsSuperseded(err) {
 					t.Fatalf("A returned %v after refusal, want superseded", err)
+				}
+				if err := <-bDone; !world.IsSuperseded(err) {
+					t.Fatalf("B returned %v although the durable edge remains, want superseded", err)
 				}
 				r, err := engine.NewTransaction(ctx, false)
 				if err != nil {
@@ -812,26 +852,15 @@ func TestEngineAuthorityRunThrough(t *testing.T) {
 					t.Fatalf("durable edge after refusal = %v, %v; want one edge", edges, err)
 				}
 
-				// Only the rollback switch lets B report success on that edge.
-				if mode == "off" {
-					if bErr != nil {
-						t.Fatalf("B returned %v with the guard off, want legacy success", bErr)
-					}
-				} else if !world.IsSuperseded(bErr) {
-					t.Fatalf("B returned %v although the durable edge remains, want superseded", bErr)
-				}
-
 				// C ran again on the decided head and deleted the edge.
-				if cDone != nil {
-					select {
-					case err := <-cDone:
-						t.Fatalf("C returned %v before its deletion was admitted", err)
-					case <-time.After(100 * time.Millisecond):
-					}
-					pipe.decide(t, 2, nil, 0)
-					if err := <-cDone; err != nil {
-						t.Fatalf("C returned %v after A was refused, want its deletion", err)
-					}
+				select {
+				case err := <-cDone:
+					t.Fatalf("C returned %v before its deletion was admitted", err)
+				case <-time.After(100 * time.Millisecond):
+				}
+				pipe.decide(t, 2, nil, 0)
+				if err := <-cDone; err != nil {
+					t.Fatalf("C returned %v after A was refused, want its deletion", err)
 				}
 			})
 		}

@@ -94,18 +94,20 @@ func (t *spaceTurn) Release() {
 }
 
 // WaitBase waits until replay decides the pending admission the base is the
-// candidate of. It returns at once when the base is the installed head.
-func (t *spaceTurn) WaitBase(ctx context.Context) error {
+// candidate of, and returns that decision. It returns Accepted at once when
+// the base is the installed head.
+func (t *spaceTurn) WaitBase(ctx context.Context) (world.Decision, error) {
 	if t.after == nil {
-		return nil
+		return world.Accepted, nil
 	}
 
-	// Any outcome decides the base, a failed queue's included. Only the end
-	// of ctx leaves it undecided.
-	if _, err := t.after.WaitDecided(ctx); err != nil && ctx.Err() != nil {
-		return context.Cause(ctx)
+	// Only the end of ctx leaves the base undecided. A failed queue never
+	// installs the base, so it reports Undecided with a nil error.
+	decision, err := t.after.WaitDecided(ctx)
+	if err != nil && ctx.Err() != nil {
+		return world.Undecided, context.Cause(ctx)
 	}
-	return nil
+	return decision, nil
 }
 
 // _ is a type assertion

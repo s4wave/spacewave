@@ -21,10 +21,11 @@ type Turn interface {
 	// Release ends the turn.
 	// An Admission returned by Admit outlives it.
 	Release()
-	// WaitBase waits until the Authority decides the candidate Base holds,
-	// and returns at once when Base is durable. It may be called after
-	// Release, and returns only ctx's error.
-	WaitBase(ctx context.Context) error
+	// WaitBase waits until the Authority decides the candidate Base holds and
+	// returns its decision, Accepted at once when Base is durable. Any other
+	// decision means Base will never be the head. It may be called after
+	// Release, and returns only ctx's error, with Undecided.
+	WaitBase(ctx context.Context) (Decision, error)
 }
 
 // Authority decides which candidate becomes a World's head and when a head is

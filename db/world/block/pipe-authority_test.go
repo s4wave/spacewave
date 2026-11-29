@@ -207,15 +207,15 @@ func (t *pipeTurn) Release() {
 }
 
 // WaitBase waits until the test decides the admission base is the candidate of.
-func (t *pipeTurn) WaitBase(ctx context.Context) error {
+func (t *pipeTurn) WaitBase(ctx context.Context) (world.Decision, error) {
 	if t.after == nil {
-		return nil
+		return world.Accepted, nil
 	}
 	select {
 	case <-t.after.decided:
-		return nil
+		return t.after.decision, nil
 	case <-ctx.Done():
-		return context.Cause(ctx)
+		return world.Undecided, context.Cause(ctx)
 	}
 }
 

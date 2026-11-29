@@ -235,9 +235,8 @@ func (c *WatchLoop) executeOnce(ctx context.Context, ws world.WorldState) (bool,
 		// A superseded write runs again after the next change to what the
 		// iteration read. Another writer that moved the head changed the
 		// seqno, so the wait returns at once. A no-op built on a
-		// provisional head waits until that head's refusal reverts what
-		// the handler read; its acceptance needs no rerun, since the
-		// handler found nothing to change.
+		// provisional head is superseded only after that head's refusal
+		// reverted what the handler read.
 		if c.le != nil {
 			c.le.WithError(err).Debug("handler write superseded, running again after the next change")
 		}

@@ -118,8 +118,8 @@ func (t *localTurn) published(ctx context.Context, head world.Head) {
 }
 
 // WaitBase returns at once: the base a lease reads is durable.
-func (t *localTurn) WaitBase(context.Context) error {
-	return nil
+func (t *localTurn) WaitBase(context.Context) (world.Decision, error) {
+	return world.Accepted, nil
 }
 
 // _ is a type assertion

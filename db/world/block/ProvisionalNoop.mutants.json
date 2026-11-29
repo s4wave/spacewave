@@ -1,7 +1,22 @@
 [
   {
-    "name": "legacy provisional no-op returns success",
-    "replace": [["IF Guard /\\ baseB =", "IF FALSE /\\ baseB ="]],
+    "name": "provisional no-op succeeds without waiting for its base",
+    "replace": [
+      [
+        "/\\ (baseB = \"durable\" \\/ phaseA # \"pending\")\n",
+        ""
+      ]
+    ],
     "expect": "NoFalseSuccess"
+  },
+  {
+    "name": "provisional no-op is superseded whatever its base's decision",
+    "replace": [
+      [
+        "IF baseB = \"provisional\" /\\ phaseA = \"refused\"",
+        "IF baseB = \"provisional\""
+      ]
+    ],
+    "expect": "NoNeedlessRefusal"
   }
 ]
