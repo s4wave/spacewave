@@ -6,13 +6,18 @@ import { GaussianSplatPlugin } from '3d-tiles-rendererjs-3dgs-plugin'
 import { GaussianSplatRenderer } from 'gaussian-splat-lite'
 import {
   Box3,
+  ConeGeometry,
+  DoubleSide,
   Group,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
+  PlaneGeometry,
+  Raycaster,
   SphereGeometry,
+  Vector2,
   Vector3,
   type Camera,
-  type Matrix4,
   type Object3D,
 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
@@ -56,12 +61,32 @@ export interface SplatCanvasProps {
   // gizmo is the handle the person moves while placing, or null. The
   // viewer reads its position on Drop.
   gizmo: Object3D | null
+  // onOpen opens the object of a clicked marker. Clicks pick nothing while
+  // the gizmo is shown.
+  onOpen: (object: PickedObject) => void
 }
 
-// FrameMarker is one placed frame the canvas draws.
-export interface FrameMarker {
-  frameKey: string
+// MarkerShape is how a placed object draws: a Camera as a frustum looking
+// down its frame's -Z axis, a SpatialTag as a square of its printed size in
+// its frame's XY plane, and anything else as a dot.
+export type MarkerShape =
+  | { kind: 'frustum' }
+  | { kind: 'square'; size: number }
+  | { kind: 'dot' }
+
+// PickedObject is the object a marker stands for, which a click opens.
+export interface PickedObject {
+  objectKey: string
+  objectType: string
+}
+
+// FrameMarker is one placed object the canvas draws at its frame.
+export interface FrameMarker extends PickedObject {
+  // id is unique per frame and object.
+  id: string
+  // matrix is the frame's pose in the root frame.
   matrix: Matrix4
+  shape: MarkerShape
 }
 
 // SplatCanvas draws one splat on demand: it renders a frame only when the
@@ -99,13 +124,23 @@ function SplatScene({
   markers,
   pending,
   gizmo,
+  onOpen,
 }: SplatCanvasProps) {
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
   const camera = useThree((s) => s.camera)
   const invalidate = useThree((s) => s.invalidate)
   const controls = useOrbit(camera, gl.domElement, invalidate, pose, onPose)
-  useMarkers(scene, invalidate, markers, pending)
+  useMarkers(
+    scene,
+    camera,
+    gl.domElement,
+    invalidate,
+    markers,
+    pending,
+    gizmo === null,
+    onOpen,
+  )
 
   // The splat renderer sorts off the frame and asks for a frame when done.
   const splats = useMemo(
@@ -168,46 +203,91 @@ function SplatScene({
 // MARKER_RADIUS is a placed frame's dot, in meters.
 const MARKER_RADIUS = 0.06
 
-// MarkerLayer is the group of dots for placed frames, with a faint dot at
-// the placement being written. It keeps one mesh per frame key, so a change
-// of the tree touches only the dots it moves, adds or removes.
+// FRUSTUM_DEPTH and FRUSTUM_RADIUS size a Camera's marker, in meters.
+const FRUSTUM_DEPTH = 0.2
+const FRUSTUM_RADIUS = 0.14
+
+// frustumGeometry is an open four-sided pyramid with its apex at the origin
+// and its square base FRUSTUM_DEPTH down -Z, edges along X and Y.
+function frustumGeometry(): ConeGeometry {
+  const geometry = new ConeGeometry(FRUSTUM_RADIUS, FRUSTUM_DEPTH, 4, 1, true)
+  geometry.rotateY(Math.PI / 4)
+  geometry.rotateX(Math.PI / 2)
+  geometry.translate(0, 0, -FRUSTUM_DEPTH / 2)
+  return geometry
+}
+
+// DrawnMarker is a marker's mesh and what it stands for.
+interface DrawnMarker extends PickedObject {
+  mesh: Mesh
+  kind: MarkerShape['kind']
+}
+
+// MarkerLayer is the group of placed objects' markers, with a faint dot at
+// the placement being written. It keeps one mesh per marker id, so a change
+// of the tree touches only the markers it moves, adds or removes. Markers
+// draw over the splat, which never hides them.
 class MarkerLayer {
   readonly group = new Group()
-  private readonly geometry = new SphereGeometry(MARKER_RADIUS, 16, 8)
-  private readonly placed = new MeshBasicMaterial({
-    color: 0xf5a524,
-    depthTest: false,
-  })
+  private readonly geometries = {
+    dot: new SphereGeometry(MARKER_RADIUS, 16, 8),
+    frustum: frustumGeometry(),
+    square: new PlaneGeometry(1, 1),
+  }
+  private readonly materials = {
+    dot: new MeshBasicMaterial({ color: 0xf5a524, depthTest: false }),
+    frustum: new MeshBasicMaterial({
+      color: 0x4aa3ff,
+      wireframe: true,
+      depthTest: false,
+    }),
+    square: new MeshBasicMaterial({
+      color: 0xffffff,
+      side: DoubleSide,
+      depthTest: false,
+    }),
+  }
   private readonly saving = new MeshBasicMaterial({
     color: 0xf5a524,
     transparent: true,
     opacity: 0.45,
     depthTest: false,
   })
-  private readonly ghost = this.dot(this.saving)
-  private readonly dots = new Map<string, Mesh>()
+  private readonly ghost = this.mesh('dot', this.saving)
+  private readonly drawn = new Map<string, DrawnMarker>()
+  private readonly size = new Matrix4()
 
-  // sync moves the dots to markers, adding and removing dots by frame key.
+  // sync moves the markers to markers, adding, replacing and removing
+  // meshes by id.
   sync(markers: readonly FrameMarker[]) {
     const seen = new Set<string>()
     for (const marker of markers) {
-      seen.add(marker.frameKey)
-      let mesh = this.dots.get(marker.frameKey)
-      if (!mesh) {
-        mesh = this.dot(this.placed)
-        mesh.name = marker.frameKey
+      seen.add(marker.id)
+      const { kind } = marker.shape
+      let drawn = this.drawn.get(marker.id)
+      if (drawn?.kind !== kind) {
+        if (drawn) this.group.remove(drawn.mesh)
+        const mesh = this.mesh(kind, this.materials[kind])
+        mesh.name = marker.id
         mesh.matrixAutoUpdate = false
-        this.dots.set(marker.frameKey, mesh)
+        drawn = { mesh, kind, objectKey: '', objectType: '' }
+        this.drawn.set(marker.id, drawn)
       }
-      mesh.matrix.copy(marker.matrix)
-      mesh.matrixWorldNeedsUpdate = true
+      drawn.objectKey = marker.objectKey
+      drawn.objectType = marker.objectType
+      drawn.mesh.matrix.copy(marker.matrix)
+      if (marker.shape.kind === 'square') {
+        const edge = marker.shape.size
+        drawn.mesh.matrix.multiply(this.size.makeScale(edge, edge, 1))
+      }
+      drawn.mesh.matrixWorldNeedsUpdate = true
     }
 
-    // A frame gone from the tree loses its dot.
-    for (const [key, mesh] of this.dots) {
-      if (seen.has(key)) continue
-      this.group.remove(mesh)
-      this.dots.delete(key)
+    // An object gone from the tree loses its marker.
+    for (const [id, drawn] of this.drawn) {
+      if (seen.has(id)) continue
+      this.group.remove(drawn.mesh)
+      this.drawn.delete(id)
     }
   }
 
@@ -217,29 +297,48 @@ class MarkerLayer {
     if (placement) this.ghost.position.fromArray(placement.position)
   }
 
+  // pick returns the object of the nearest marker ray hits, or null.
+  pick(ray: Raycaster): PickedObject | null {
+    const meshes = [...this.drawn.values()].map((drawn) => drawn.mesh)
+    const hit = ray.intersectObjects(meshes, false)[0]
+    const drawn = hit ? this.drawn.get(hit.object.name) : undefined
+    return drawn
+      ? { objectKey: drawn.objectKey, objectType: drawn.objectType }
+      : null
+  }
+
   // dispose frees the GPU buffers; three uploads them again if drawn.
   dispose() {
-    this.geometry.dispose()
-    this.placed.dispose()
+    for (const geometry of Object.values(this.geometries)) geometry.dispose()
+    for (const material of Object.values(this.materials)) material.dispose()
     this.saving.dispose()
   }
 
-  // dot adds a mesh drawn over the splat, which does not hide it.
-  private dot(material: MeshBasicMaterial): Mesh {
-    const mesh = new Mesh(this.geometry, material)
+  // mesh adds a mesh of shape kind, drawn after the splat.
+  private mesh(kind: MarkerShape['kind'], material: MeshBasicMaterial): Mesh {
+    const mesh = new Mesh(this.geometries[kind], material)
     mesh.renderOrder = 1
     this.group.add(mesh)
     return mesh
   }
 }
 
+// CLICK_SLOP is how far, in CSS pixels, a press may move and still be a
+// click rather than an orbit.
+const CLICK_SLOP = 4
+
 // useMarkers keeps a MarkerLayer in the scene, matching markers and pending,
-// and draws a frame for each change.
+// and draws a frame for each change. While pickable, a click on a marker
+// opens its object.
 function useMarkers(
   scene: Object3D,
+  camera: Camera,
+  dom: HTMLElement,
   invalidate: () => void,
   markers: readonly FrameMarker[],
   pending: Placement | null,
+  pickable: boolean,
+  onOpen: (object: PickedObject) => void,
 ) {
   const layer = useMemo(() => new MarkerLayer(), [])
   useEffect(() => {
@@ -254,6 +353,40 @@ function useMarkers(
     layer.showPending(pending)
     invalidate()
   }, [layer, markers, pending, invalidate])
+
+  // A press and release within CLICK_SLOP is a click; cast it into the
+  // markers through the camera.
+  const open = useEffectEvent(onOpen)
+  useEffect(() => {
+    if (!pickable) return
+    const ray = new Raycaster()
+    let down: Vector2 | null = null
+    const press = (event: PointerEvent) => {
+      down =
+        event.button === 0 ? new Vector2(event.clientX, event.clientY) : null
+    }
+    const release = (event: PointerEvent) => {
+      const at = new Vector2(event.clientX, event.clientY)
+      if (!down || down.distanceTo(at) > CLICK_SLOP) return
+      down = null
+      const rect = dom.getBoundingClientRect()
+      ray.setFromCamera(
+        new Vector2(
+          ((at.x - rect.left) / rect.width) * 2 - 1,
+          -((at.y - rect.top) / rect.height) * 2 + 1,
+        ),
+        camera,
+      )
+      const picked = layer.pick(ray)
+      if (picked) open(picked)
+    }
+    dom.addEventListener('pointerdown', press)
+    dom.addEventListener('pointerup', release)
+    return () => {
+      dom.removeEventListener('pointerdown', press)
+      dom.removeEventListener('pointerup', release)
+    }
+  }, [pickable, camera, dom, layer])
 }
 
 // Gizmo attaches a move gizmo to handle, starting at the point the camera

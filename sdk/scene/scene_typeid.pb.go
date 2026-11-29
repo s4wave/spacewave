@@ -23,6 +23,14 @@ func (*SpatialFrame) TypeID() string {
 	return SpatialFrameTypeID
 }
 
+// SpatialTagTypeID is the type ID of SpatialTag.
+const SpatialTagTypeID = "spacewave/spatial-tag"
+
+// TypeID returns the type ID of SpatialTag.
+func (*SpatialTag) TypeID() string {
+	return SpatialTagTypeID
+}
+
 // CreateSceneOpTypeID is the type ID of CreateSceneOp.
 const CreateSceneOpTypeID = "spacewave/scene/create"
 
@@ -47,11 +55,21 @@ func (*PlaceSpatialFrameOp) TypeID() string {
 	return PlaceSpatialFrameOpTypeID
 }
 
+// CreateSpatialTagOpTypeID is the type ID of CreateSpatialTagOp.
+const CreateSpatialTagOpTypeID = "spacewave/spatial-tag/create"
+
+// TypeID returns the type ID of CreateSpatialTagOp.
+func (*CreateSpatialTagOp) TypeID() string {
+	return CreateSpatialTagOpTypeID
+}
+
 // SceneTypes lists the typed messages of scene.proto.
 var SceneTypes = []typeid.Type{
 	{ID: SceneTypeID, New: func() any { return new(Scene) }},
 	{ID: SpatialFrameTypeID, New: func() any { return new(SpatialFrame) }},
+	{ID: SpatialTagTypeID, New: func() any { return new(SpatialTag) }},
 	{ID: CreateSceneOpTypeID, New: func() any { return new(CreateSceneOp) }},
 	{ID: PutSceneLayerOpTypeID, New: func() any { return new(PutSceneLayerOp) }},
 	{ID: PlaceSpatialFrameOpTypeID, New: func() any { return new(PlaceSpatialFrameOp) }},
+	{ID: CreateSpatialTagOpTypeID, New: func() any { return new(CreateSpatialTagOp) }},
 }

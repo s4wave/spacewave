@@ -3,6 +3,7 @@ package s4wave_scene
 import (
 	"context"
 	"math"
+	"strconv"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
@@ -136,11 +137,52 @@ func IdentityTransform() *Transform {
 	return &Transform{Scale: 1}
 }
 
+// NewSpatialTagBlock constructs a new SpatialTag block.
+func NewSpatialTagBlock() block.Block {
+	return &SpatialTag{}
+}
+
+// Validate requires a known family and a finite size above zero.
+func (t *SpatialTag) Validate() error {
+	if _, ok := SpatialTagFamily_name[int32(t.GetFamily())]; !ok || t.GetFamily() == SpatialTagFamily_SPATIAL_TAG_FAMILY_UNKNOWN {
+		return errors.Errorf("spatial tag family %v is not known", t.GetFamily())
+	}
+	if size := t.GetSize(); !(size > 0) || math.IsInf(size, 0) {
+		return errors.Errorf("spatial tag size %v is not a finite length above zero", size)
+	}
+	return nil
+}
+
+// WorldTitle returns the tag's family and number, as printed under it.
+func (t *SpatialTag) WorldTitle() string {
+	return t.GetFamily().Label() + " #" + strconv.FormatUint(uint64(t.GetTagId()), 10)
+}
+
+// Label returns the family's name as the AprilTag library spells it.
+func (f SpatialTagFamily) Label() string {
+	switch f {
+	case SpatialTagFamily_SPATIAL_TAG_FAMILY_TAG36H11:
+		return "tag36h11"
+	case SpatialTagFamily_SPATIAL_TAG_FAMILY_TAG25H9:
+		return "tag25h9"
+	case SpatialTagFamily_SPATIAL_TAG_FAMILY_TAG16H5:
+		return "tag16h5"
+	case SpatialTagFamily_SPATIAL_TAG_FAMILY_TAG_STANDARD41H12:
+		return "tagStandard41h12"
+	default:
+		return "tag"
+	}
+}
+
 // _ is a type assertion
 var (
 	_ block.Block = (*Scene)(nil)
 	_ block.Block = (*SpatialFrame)(nil)
+	_ block.Block = (*SpatialTag)(nil)
 )
 
 // _ is a type assertion
-var _ world.TitledBlock = (*Scene)(nil)
+var (
+	_ world.TitledBlock = (*Scene)(nil)
+	_ world.TitledBlock = (*SpatialTag)(nil)
+)

@@ -41,9 +41,34 @@ export interface ObjectLinkTarget {
   path?: string
 }
 
+// useOpenObject returns the function that opens an object's viewer: as a
+// tab beside the current one inside an object layout, and otherwise by
+// navigating the space container.
+export function useOpenObject(): (target: ObjectLinkTarget) => void {
+  const spaceContainer = SpaceContainerContext.useContextSafe()
+  const tabContext = useTabContext()
+  return useCallback(
+    (target: ObjectLinkTarget) => {
+      if (!target.objectKey) return
+      if (tabContext?.isObjectLayout) {
+        void tabContext
+          .addTab(
+            createObjectLinkAddTabRequest({
+              ...target,
+              currentTabId: tabContext.tabId,
+            }),
+          )
+          .catch((err) => console.warn('ObjectLink: failed to add tab:', err))
+        return
+      }
+      spaceContainer?.navigateToObjects([target.objectKey])
+    },
+    [spaceContainer, tabContext],
+  )
+}
+
 // useObjectLinkActions binds the open, copy, and open in new tab actions of an
-// object link. Opening adds a tab inside an object layout and otherwise
-// navigates the space container.
+// object link.
 function useObjectLinkActions({
   targetKey,
   objectType,
@@ -52,36 +77,20 @@ function useObjectLinkActions({
   path,
 }: ObjectLinkTarget & { targetKey: string }) {
   const spaceContainer = SpaceContainerContext.useContextSafe()
-  const tabContext = useTabContext()
+  const openObject = useOpenObject()
   const [copied, setCopied] = useState(false)
 
-  const open = useCallback(() => {
-    if (!targetKey) return
-    if (tabContext?.isObjectLayout) {
-      void tabContext
-        .addTab(
-          createObjectLinkAddTabRequest({
-            objectKey: targetKey,
-            objectType,
-            label,
-            componentID,
-            path,
-            currentTabId: tabContext.tabId,
-          }),
-        )
-        .catch((err) => console.warn('ObjectLink: failed to add tab:', err))
-      return
-    }
-    spaceContainer?.navigateToObjects([targetKey])
-  }, [
-    componentID,
-    label,
-    objectType,
-    path,
-    spaceContainer,
-    tabContext,
-    targetKey,
-  ])
+  const open = useCallback(
+    () =>
+      openObject({
+        objectKey: targetKey,
+        objectType,
+        label,
+        componentID,
+        path,
+      }),
+    [componentID, label, objectType, openObject, path, targetKey],
+  )
 
   const copy = useCallback(() => {
     if (!targetKey) return

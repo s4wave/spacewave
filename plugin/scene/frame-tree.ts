@@ -7,34 +7,45 @@ import type {
   KeyedSetSource,
 } from '@s4wave/sdk/world/entity-set.js'
 import { iriToKey } from '@s4wave/sdk/world/graph-utils.js'
+import { TypePred, typeIDFromIRI } from '@s4wave/sdk/world/types/types.js'
 import { GraphEdgeBucketDirection } from '@s4wave/sdk/world/world.pb.js'
-import { SpatialFrame } from '@s4wave/sdk/scene/scene.pb.js'
+import { SpatialFrame, SpatialTag } from '@s4wave/sdk/scene/scene.pb.js'
+import { SpatialTagTypeID } from '@s4wave/sdk/scene/scene_typeid.pb.js'
 
 // SpatialParentPred links a SpatialFrame to its parent frame.
 export const SpatialParentPred = '<spatial/parent>'
 // SpatialFramePred links a placed object to its SpatialFrame.
 export const SpatialFramePred = '<spatial/frame>'
 
+// PlacedObject is an object placed in a frame, with its type, and the tag's
+// body when it is a SpatialTag.
+export interface PlacedObject {
+  readonly key: string
+  readonly type: string
+  readonly tag?: SpatialTag
+}
+
 // PlacedFrame is one frame of a Scene's tree as one World revision holds it.
 // frame is undefined when the object is missing or is not a SpatialFrame.
 export interface PlacedFrame {
   readonly frame?: SpatialFrame
   readonly parent?: string
-  readonly objects: readonly string[]
+  readonly objects: readonly PlacedObject[]
 }
 
 // edgeLimit bounds the edges one listing reads per frame, as the entity set
 // bounds a link listing; a frame past it fails the watch with its reason.
 const edgeLimit = 100_000
 
-// listEdges lists, for each of keys, the keys at the other end of its pred
-// edges in direction.
+// listEdges lists, for each of keys, the far end of its pred edges in
+// direction, as end reads it from the quad: by default the object key.
 async function listEdges(
   tx: KeyedSetReader,
   keys: readonly string[],
   pred: string,
   direction: GraphEdgeBucketDirection,
   signal: AbortSignal,
+  end: (iri: string) => string = iriToKey,
 ): Promise<Map<string, string[]>> {
   const ends = new Map<string, string[]>()
   if (keys.length === 0) return ends
@@ -51,7 +62,7 @@ async function listEdges(
     const quads = (out ? bucket.outgoing : bucket.incoming) ?? []
     ends.set(
       keys[i],
-      quads.map((q) => iriToKey((out ? q.obj : q.subject) ?? '')),
+      quads.map((q) => end((out ? q.obj : q.subject) ?? '')),
     )
   }
   return ends
@@ -60,9 +71,12 @@ async function listEdges(
 // sceneFrameSource is the keyed set of the frames below root, each with its
 // body, its parent and the objects placed in it. One watch of it keeps a
 // Scene's whole tree current: listing walks the tree one level per call, and
-// a read takes two concurrent edge listings and the body pages for any number of
-// frames. Any parent link in the Space lists the tree again, since a frame
-// placed anywhere may join it.
+// a read of any number of frames takes three rounds of batched calls before
+// the frames' body pages: the parent and placement edges together, the
+// placed objects' types, then the placed tags' bodies. Any parent link in
+// the Space lists the tree again, since a frame placed anywhere may join it.
+// A placed object's type and a tag's body are read with its frame: no
+// operation changes either after the object is created.
 export function sceneFrameSource(root: string): KeyedSetSource<PlacedFrame> {
   const parentPattern = changePattern({ predicate: SpatialParentPred })
   const framePattern = changePattern({ predicate: SpatialFramePred })
@@ -109,7 +123,7 @@ export function sceneFrameSource(root: string): KeyedSetSource<PlacedFrame> {
     },
     read: async function* (tx, keys, signal) {
       if (keys.length === 0) return
-      const [parents, objects] = await Promise.all([
+      const [parents, placed] = await Promise.all([
         listEdges(
           tx,
           keys,
@@ -125,6 +139,7 @@ export function sceneFrameSource(root: string): KeyedSetSource<PlacedFrame> {
           signal,
         ),
       ])
+      const objects = await readPlaced(tx, placed, signal)
       for await (const page of tx.getObjectBodyPages([...keys], signal)) {
         yield {
           seqno: page.worldSeqno,
@@ -135,13 +150,60 @@ export function sceneFrameSource(root: string): KeyedSetSource<PlacedFrame> {
               {
                 frame: decodeFrame(body.exists ? body.body : undefined),
                 parent: parents.get(key)?.[0],
-                objects: objects.get(key) ?? [],
+                objects: (placed.get(key) ?? []).map(
+                  (object) => objects.get(object) ?? { key: object, type: '' },
+                ),
               },
             ] as const
           }),
         }
       }
     },
+  }
+}
+
+// readPlaced reads the type of each placed object, and the body of each
+// placed SpatialTag.
+async function readPlaced(
+  tx: KeyedSetReader,
+  placed: Map<string, string[]>,
+  signal: AbortSignal,
+): Promise<Map<string, PlacedObject>> {
+  const keys = [...new Set([...placed.values()].flat())]
+  const types = await listEdges(
+    tx,
+    keys,
+    TypePred,
+    GraphEdgeBucketDirection.OUT,
+    signal,
+    typeIDFromIRI,
+  )
+  const objects = new Map<string, PlacedObject>(
+    keys.map((key) => [key, { key, type: types.get(key)?.[0] ?? '' }]),
+  )
+
+  // Read the tags' bodies; a tag that does not decode draws as a thing.
+  const tags = keys.filter((key) => objects.get(key)?.type === SpatialTagTypeID)
+  if (tags.length === 0) return objects
+  for await (const page of tx.getObjectBodyPages(tags, signal)) {
+    for (const body of page.bodies ?? []) {
+      const key = body.objectKey ?? ''
+      const tag = decodeTag(body.exists ? body.body : undefined)
+      if (tag) objects.set(key, { key, type: SpatialTagTypeID, tag })
+    }
+  }
+  return objects
+}
+
+// decodeTag decodes a SpatialTag body with a size to draw, or returns
+// undefined.
+function decodeTag(body: Uint8Array | undefined): SpatialTag | undefined {
+  if (!body) return undefined
+  try {
+    const tag = SpatialTag.fromBinary(body)
+    return tag.size && tag.size > 0 ? tag : undefined
+  } catch {
+    return undefined
   }
 }
 

@@ -9,11 +9,61 @@ import (
 	io "io"
 	math "math"
 	slices "slices"
+	strconv "strconv"
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
 	timestamppb "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 )
+
+// SpatialTagFamily is the printed marker family a SpatialTag is from, as the
+// AprilTag 3 library names them.
+type SpatialTagFamily int32
+
+const (
+	// SPATIAL_TAG_FAMILY_UNKNOWN is unset.
+	SpatialTagFamily_SPATIAL_TAG_FAMILY_UNKNOWN SpatialTagFamily = 0
+	// SPATIAL_TAG_FAMILY_TAG36H11 is tag36h11, the family most robots print.
+	SpatialTagFamily_SPATIAL_TAG_FAMILY_TAG36H11 SpatialTagFamily = 1
+	// SPATIAL_TAG_FAMILY_TAG25H9 is tag25h9.
+	SpatialTagFamily_SPATIAL_TAG_FAMILY_TAG25H9 SpatialTagFamily = 2
+	// SPATIAL_TAG_FAMILY_TAG16H5 is tag16h5.
+	SpatialTagFamily_SPATIAL_TAG_FAMILY_TAG16H5 SpatialTagFamily = 3
+	// SPATIAL_TAG_FAMILY_TAG_STANDARD41H12 is tagStandard41h12.
+	SpatialTagFamily_SPATIAL_TAG_FAMILY_TAG_STANDARD41H12 SpatialTagFamily = 4
+)
+
+// Enum value maps for SpatialTagFamily.
+var (
+	SpatialTagFamily_name = map[int32]string{
+		0: "SPATIAL_TAG_FAMILY_UNKNOWN",
+		1: "SPATIAL_TAG_FAMILY_TAG36H11",
+		2: "SPATIAL_TAG_FAMILY_TAG25H9",
+		3: "SPATIAL_TAG_FAMILY_TAG16H5",
+		4: "SPATIAL_TAG_FAMILY_TAG_STANDARD41H12",
+	}
+	SpatialTagFamily_value = map[string]int32{
+		"SPATIAL_TAG_FAMILY_UNKNOWN":           0,
+		"SPATIAL_TAG_FAMILY_TAG36H11":          1,
+		"SPATIAL_TAG_FAMILY_TAG25H9":           2,
+		"SPATIAL_TAG_FAMILY_TAG16H5":           3,
+		"SPATIAL_TAG_FAMILY_TAG_STANDARD41H12": 4,
+	}
+)
+
+func (x SpatialTagFamily) Enum() *SpatialTagFamily {
+	p := new(SpatialTagFamily)
+	*p = x
+	return p
+}
+
+func (x SpatialTagFamily) String() string {
+	name, valid := SpatialTagFamily_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
 
 // Scene is the world-block state of a 3D view of the Space: the layers it
 // draws, each loading and failing on its own, and the root of the frame tree
@@ -69,7 +119,8 @@ func (x *Scene) GetRootFrame() string {
 // SpatialFrame is the world-block state of one coordinate frame. Its
 // transform places it in the frame its <spatial/parent> quad names; a frame
 // without that quad is a root. An object is placed in a frame by a
-// <spatial/frame> quad from the object to the frame.
+// <spatial/frame> quad from the object to the frame. Axes follow glTF: +Y is
+// up, and a Camera placed in a frame looks down its -Z with +Y up.
 type SpatialFrame struct {
 	unknownFields []byte
 	// Transform places this frame in its parent.
@@ -143,9 +194,12 @@ func (x *Transform) GetScale() float64 {
 // Vec3 is a 3D vector.
 type Vec3 struct {
 	unknownFields []byte
-	X             float64 `protobuf:"fixed64,1,opt,name=x,proto3" json:"x,omitempty"`
-	Y             float64 `protobuf:"fixed64,2,opt,name=y,proto3" json:"y,omitempty"`
-	Z             float64 `protobuf:"fixed64,3,opt,name=z,proto3" json:"z,omitempty"`
+	// X is the x component.
+	X float64 `protobuf:"fixed64,1,opt,name=x,proto3" json:"x,omitempty"`
+	// Y is the y component.
+	Y float64 `protobuf:"fixed64,2,opt,name=y,proto3" json:"y,omitempty"`
+	// Z is the z component.
+	Z float64 `protobuf:"fixed64,3,opt,name=z,proto3" json:"z,omitempty"`
 }
 
 func (x *Vec3) Reset() {
@@ -178,10 +232,14 @@ func (x *Vec3) GetZ() float64 {
 // Quat is a quaternion x i + y j + z k + w.
 type Quat struct {
 	unknownFields []byte
-	X             float64 `protobuf:"fixed64,1,opt,name=x,proto3" json:"x,omitempty"`
-	Y             float64 `protobuf:"fixed64,2,opt,name=y,proto3" json:"y,omitempty"`
-	Z             float64 `protobuf:"fixed64,3,opt,name=z,proto3" json:"z,omitempty"`
-	W             float64 `protobuf:"fixed64,4,opt,name=w,proto3" json:"w,omitempty"`
+	// X is the i component.
+	X float64 `protobuf:"fixed64,1,opt,name=x,proto3" json:"x,omitempty"`
+	// Y is the j component.
+	Y float64 `protobuf:"fixed64,2,opt,name=y,proto3" json:"y,omitempty"`
+	// Z is the k component.
+	Z float64 `protobuf:"fixed64,3,opt,name=z,proto3" json:"z,omitempty"`
+	// W is the real component.
+	W float64 `protobuf:"fixed64,4,opt,name=w,proto3" json:"w,omitempty"`
 }
 
 func (x *Quat) Reset() {
@@ -216,6 +274,58 @@ func (x *Quat) GetW() float64 {
 		return x.W
 	}
 	return 0
+}
+
+// SpatialTag is a printed marker in the world, such as an AprilTag on a wall.
+// A detector that sees it in a picture solves the camera's pose from the
+// tag's SpatialFrame, so the family, number and size must match the print.
+// The tag's square lies in its frame's XY plane, centered on the origin and
+// facing +Z.
+type SpatialTag struct {
+	unknownFields []byte
+	// Family is the marker family of the print.
+	Family SpatialTagFamily `protobuf:"varint,1,opt,name=family,proto3" json:"family,omitempty"`
+	// TagId is the tag's number within its family.
+	TagId uint32 `protobuf:"varint,2,opt,name=tag_id,json=tagId,proto3" json:"tagId,omitempty"`
+	// Size is the edge of the tag's outer black square in meters, the length
+	// the AprilTag detector measures. It must be greater than zero.
+	Size float64 `protobuf:"fixed64,3,opt,name=size,proto3" json:"size,omitempty"`
+	// CreatedAt is when this SpatialTag object was created.
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=created_at,json=createdAt,proto3" json:"createdAt,omitempty"`
+}
+
+func (x *SpatialTag) Reset() {
+	*x = SpatialTag{}
+}
+
+func (*SpatialTag) ProtoMessage() {}
+
+func (x *SpatialTag) GetFamily() SpatialTagFamily {
+	if x != nil {
+		return x.Family
+	}
+	return SpatialTagFamily_SPATIAL_TAG_FAMILY_UNKNOWN
+}
+
+func (x *SpatialTag) GetTagId() uint32 {
+	if x != nil {
+		return x.TagId
+	}
+	return 0
+}
+
+func (x *SpatialTag) GetSize() float64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *SpatialTag) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
 }
 
 // SceneLayer is one layer of a Scene.
@@ -425,6 +535,63 @@ func (x *PlaceSpatialFrameOp) GetTimestamp() *timestamppb.Timestamp {
 	return nil
 }
 
+// CreateSpatialTagOp creates a SpatialTag object, which a person then places
+// with PlaceSpatialFrameOp.
+type CreateSpatialTagOp struct {
+	unknownFields []byte
+	// ObjectKey is the key to create the SpatialTag at.
+	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
+	// Family is the marker family of the print.
+	Family SpatialTagFamily `protobuf:"varint,2,opt,name=family,proto3" json:"family,omitempty"`
+	// TagId is the tag's number within its family.
+	TagId uint32 `protobuf:"varint,3,opt,name=tag_id,json=tagId,proto3" json:"tagId,omitempty"`
+	// Size is the edge of the tag's outer black square in meters.
+	Size float64 `protobuf:"fixed64,4,opt,name=size,proto3" json:"size,omitempty"`
+	// Timestamp is the creation timestamp.
+	Timestamp *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+}
+
+func (x *CreateSpatialTagOp) Reset() {
+	*x = CreateSpatialTagOp{}
+}
+
+func (*CreateSpatialTagOp) ProtoMessage() {}
+
+func (x *CreateSpatialTagOp) GetObjectKey() string {
+	if x != nil {
+		return x.ObjectKey
+	}
+	return ""
+}
+
+func (x *CreateSpatialTagOp) GetFamily() SpatialTagFamily {
+	if x != nil {
+		return x.Family
+	}
+	return SpatialTagFamily_SPATIAL_TAG_FAMILY_UNKNOWN
+}
+
+func (x *CreateSpatialTagOp) GetTagId() uint32 {
+	if x != nil {
+		return x.TagId
+	}
+	return 0
+}
+
+func (x *CreateSpatialTagOp) GetSize() float64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *CreateSpatialTagOp) GetTimestamp() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Timestamp
+	}
+	return nil
+}
+
 func (m *Scene) CloneVT() *Scene {
 	if m == nil {
 		return (*Scene)(nil)
@@ -513,6 +680,25 @@ func (m *Quat) CloneVT() *Quat {
 }
 
 func (m *Quat) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SpatialTag) CloneVT() *SpatialTag {
+	if m == nil {
+		return (*SpatialTag)(nil)
+	}
+	r := new(SpatialTag)
+	r.Family = m.Family
+	r.TagId = m.TagId
+	r.Size = m.Size
+	r.CreatedAt = protobuf_go_lite.CloneVTValue(m.CreatedAt)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SpatialTag) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -617,6 +803,26 @@ func (m *PlaceSpatialFrameOp) CloneVT() *PlaceSpatialFrameOp {
 }
 
 func (m *PlaceSpatialFrameOp) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *CreateSpatialTagOp) CloneVT() *CreateSpatialTagOp {
+	if m == nil {
+		return (*CreateSpatialTagOp)(nil)
+	}
+	r := new(CreateSpatialTagOp)
+	r.ObjectKey = m.ObjectKey
+	r.Family = m.Family
+	r.TagId = m.TagId
+	r.Size = m.Size
+	r.Timestamp = protobuf_go_lite.CloneVTValue(m.Timestamp)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *CreateSpatialTagOp) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -747,6 +953,35 @@ func (this *Quat) EqualVT(that *Quat) bool {
 
 func (this *Quat) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*Quat)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SpatialTag) EqualVT(that *SpatialTag) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Family != that.Family {
+		return false
+	}
+	if this.TagId != that.TagId {
+		return false
+	}
+	if this.Size != that.Size {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.CreatedAt, that.CreatedAt) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SpatialTag) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SpatialTag)
 	if !ok {
 		return false
 	}
@@ -902,6 +1137,78 @@ func (this *PlaceSpatialFrameOp) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+func (this *CreateSpatialTagOp) EqualVT(that *CreateSpatialTagOp) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ObjectKey != that.ObjectKey {
+		return false
+	}
+	if this.Family != that.Family {
+		return false
+	}
+	if this.TagId != that.TagId {
+		return false
+	}
+	if this.Size != that.Size {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Timestamp, that.Timestamp) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *CreateSpatialTagOp) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*CreateSpatialTagOp)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+// MarshalProtoJSON marshals the SpatialTagFamily to JSON.
+func (x SpatialTagFamily) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), SpatialTagFamily_name)
+}
+
+// MarshalText marshals the SpatialTagFamily to text.
+func (x SpatialTagFamily) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), SpatialTagFamily_name)), nil
+}
+
+// MarshalJSON marshals the SpatialTagFamily to JSON.
+func (x SpatialTagFamily) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SpatialTagFamily from JSON.
+func (x *SpatialTagFamily) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(SpatialTagFamily_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read SpatialTagFamily enum: %v", err)
+		return
+	}
+	*x = SpatialTagFamily(v)
+}
+
+// UnmarshalText unmarshals the SpatialTagFamily from text.
+func (x *SpatialTagFamily) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), SpatialTagFamily_value)
+	if err != nil {
+		return err
+	}
+	*x = SpatialTagFamily(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the SpatialTagFamily from JSON.
+func (x *SpatialTagFamily) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
 // MarshalProtoJSON marshals the Scene message to JSON.
@@ -1243,6 +1550,76 @@ func (x *Quat) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the SpatialTag message to JSON.
+func (x *SpatialTag) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Family != 0 || s.HasField("family") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("family")
+		x.Family.MarshalProtoJSON(s)
+	}
+	if x.TagId != 0 || s.HasField("tagId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("tagId")
+		s.WriteUint32(x.TagId)
+	}
+	if x.Size != 0 || s.HasField("size") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("size")
+		s.WriteFloat64(x.Size)
+	}
+	if x.CreatedAt != nil || s.HasField("createdAt") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("createdAt")
+		x.CreatedAt.MarshalProtoJSON(s.WithField("createdAt"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SpatialTag to JSON.
+func (x *SpatialTag) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SpatialTag message from JSON.
+func (x *SpatialTag) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "family":
+			s.AddField("family")
+			x.Family.UnmarshalProtoJSON(s)
+		case "tag_id", "tagId":
+			s.AddField("tag_id")
+			x.TagId = s.ReadUint32()
+		case "size":
+			s.AddField("size")
+			x.Size = s.ReadFloat64()
+		case "created_at", "createdAt":
+			if s.ReadNil() {
+				x.CreatedAt = nil
+				return
+			}
+			x.CreatedAt = &timestamppb.Timestamp{}
+			x.CreatedAt.UnmarshalProtoJSON(s.WithField("created_at", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SpatialTag from JSON.
+func (x *SpatialTag) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the SceneLayer message to JSON.
 func (x *SceneLayer) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -1550,6 +1927,84 @@ func (x *PlaceSpatialFrameOp) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the CreateSpatialTagOp message to JSON.
+func (x *CreateSpatialTagOp) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ObjectKey != "" || s.HasField("objectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("objectKey")
+		s.WriteString(x.ObjectKey)
+	}
+	if x.Family != 0 || s.HasField("family") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("family")
+		x.Family.MarshalProtoJSON(s)
+	}
+	if x.TagId != 0 || s.HasField("tagId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("tagId")
+		s.WriteUint32(x.TagId)
+	}
+	if x.Size != 0 || s.HasField("size") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("size")
+		s.WriteFloat64(x.Size)
+	}
+	if x.Timestamp != nil || s.HasField("timestamp") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("timestamp")
+		x.Timestamp.MarshalProtoJSON(s.WithField("timestamp"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the CreateSpatialTagOp to JSON.
+func (x *CreateSpatialTagOp) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the CreateSpatialTagOp message from JSON.
+func (x *CreateSpatialTagOp) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "object_key", "objectKey":
+			s.AddField("object_key")
+			x.ObjectKey = s.ReadString()
+		case "family":
+			s.AddField("family")
+			x.Family.UnmarshalProtoJSON(s)
+		case "tag_id", "tagId":
+			s.AddField("tag_id")
+			x.TagId = s.ReadUint32()
+		case "size":
+			s.AddField("size")
+			x.Size = s.ReadFloat64()
+		case "timestamp":
+			if s.ReadNil() {
+				x.Timestamp = nil
+				return
+			}
+			x.Timestamp = &timestamppb.Timestamp{}
+			x.Timestamp.UnmarshalProtoJSON(s.WithField("timestamp", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the CreateSpatialTagOp from JSON.
+func (x *CreateSpatialTagOp) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *Scene) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -1818,6 +2273,63 @@ func (m *Quat) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.X))))
 		i--
 		dAtA[i] = 0x9
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpatialTag) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SpatialTag) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpatialTag) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.CreatedAt != nil {
+		size, err := m.CreatedAt.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	}
+	if m.Size != 0 {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.Size))))
+		i--
+		dAtA[i] = 0x19
+	}
+	if m.TagId != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TagId))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Family != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Family))
+		i--
+		dAtA[i] = 0x8
 	}
 	return len(dAtA) - i, nil
 }
@@ -2100,6 +2612,68 @@ func (m *PlaceSpatialFrameOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *CreateSpatialTagOp) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *CreateSpatialTagOp) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *CreateSpatialTagOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Timestamp != nil {
+		size, err := m.Timestamp.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if m.Size != 0 {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.Size))))
+		i--
+		dAtA[i] = 0x21
+	}
+	if m.TagId != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TagId))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Family != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Family))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.ObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ObjectKey)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *Scene) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -2180,6 +2754,23 @@ func (m *Quat) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeFixed64NonZero(1, m.Y)
 	n += protobuf_go_lite.SizeFixed64NonZero(1, m.Z)
 	n += protobuf_go_lite.SizeFixed64NonZero(1, m.W)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SpatialTag) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Family)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TagId)
+	n += protobuf_go_lite.SizeFixed64NonZero(1, m.Size)
+	if m.CreatedAt != nil {
+		l = m.CreatedAt.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -2275,6 +2866,28 @@ func (m *PlaceSpatialFrameOp) SizeVT() (n int) {
 	}
 	n += len(m.unknownFields)
 	return n
+}
+
+func (m *CreateSpatialTagOp) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ObjectKey)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Family)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TagId)
+	n += protobuf_go_lite.SizeFixed64NonZero(1, m.Size)
+	if m.Timestamp != nil {
+		l = m.Timestamp.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (x SpatialTagFamily) MarshalProtoText() string {
+	return x.String()
 }
 
 func (x *Scene) MarshalProtoText() string {
@@ -2399,6 +3012,32 @@ func (x *Quat) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *SpatialTag) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SpatialTag")
+	if x.Family != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "family")
+		protobuf_go_lite.TextWriteStringer(&sb, SpatialTagFamily(x.Family))
+	}
+	if x.TagId != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "tag_id")
+		protobuf_go_lite.TextWriteUint(&sb, x.TagId)
+	}
+	if x.Size != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "size")
+		protobuf_go_lite.TextWriteFloat64(&sb, x.Size)
+	}
+	if x.CreatedAt != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "created_at")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.CreatedAt)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SpatialTag) String() string {
+	return x.MarshalProtoText()
+}
+
 func (x *SceneLayer) MarshalProtoText() string {
 	var sb protobuf_go_lite.TextBuilder
 	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SceneLayer")
@@ -2507,6 +3146,36 @@ func (x *PlaceSpatialFrameOp) MarshalProtoText() string {
 }
 
 func (x *PlaceSpatialFrameOp) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *CreateSpatialTagOp) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "CreateSpatialTagOp")
+	if x.ObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.ObjectKey)
+	}
+	if x.Family != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "family")
+		protobuf_go_lite.TextWriteStringer(&sb, SpatialTagFamily(x.Family))
+	}
+	if x.TagId != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "tag_id")
+		protobuf_go_lite.TextWriteUint(&sb, x.TagId)
+	}
+	if x.Size != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "size")
+		protobuf_go_lite.TextWriteFloat64(&sb, x.Size)
+	}
+	if x.Timestamp != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "timestamp")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Timestamp)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *CreateSpatialTagOp) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -2929,6 +3598,96 @@ func (m *Quat) UnmarshalVT(dAtA []byte) error {
 	return nil
 }
 
+func (m *SpatialTag) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SpatialTag: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SpatialTag: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Family", wireType)
+			}
+			m.Family = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Family = SpatialTagFamily(_v)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TagId", wireType)
+			}
+			m.TagId = 0
+			m.TagId, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Size", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			m.Size = float64(math.Float64frombits(v))
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CreatedAt", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.CreatedAt == nil {
+				m.CreatedAt = &timestamppb.Timestamp{}
+			}
+			if err := m.CreatedAt.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
 func (m *SceneLayer) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -3276,6 +4035,106 @@ func (m *PlaceSpatialFrameOp) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Timestamp", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Timestamp == nil {
+				m.Timestamp = &timestamppb.Timestamp{}
+			}
+			if err := m.Timestamp.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *CreateSpatialTagOp) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: CreateSpatialTagOp: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: CreateSpatialTagOp: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ObjectKey = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Family", wireType)
+			}
+			m.Family = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Family = SpatialTagFamily(_v)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TagId", wireType)
+			}
+			m.TagId = 0
+			m.TagId, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Size", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			m.Size = float64(math.Float64frombits(v))
 		case 5:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field Timestamp", wireType)

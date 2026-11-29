@@ -138,7 +138,7 @@ func (o *PlaceSpatialFrameOp) Validate() error {
 }
 
 // ApplyWorldOp creates the frame under its parent and places the object in
-// it. The frame is new, so it cannot be an ancestor of its parent and the
+// it, refusing an object already placed in a frame. The frame is new, so it cannot be an ancestor of its parent and the
 // tree gains no cycle. Each placement writes only its own object and quads,
 // so concurrent placements never conflict.
 func (o *PlaceSpatialFrameOp) ApplyWorldOp(
@@ -163,6 +163,15 @@ func (o *PlaceSpatialFrameOp) ApplyWorldOp(
 		if !found {
 			return false, world.NewOpRefusedError(errors.Errorf("object %q not found", key))
 		}
+
+		// An object sits in one frame, so a detector reads one pose for it.
+		frames, err := ws.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys(key, PredSpatialFrame.String(), "", ""), 1)
+		if err != nil {
+			return true, err
+		}
+		if len(frames) != 0 {
+			return false, world.NewOpRefusedError(errors.Errorf("object %q is already placed", key))
+		}
 	}
 
 	// Create the frame and link it to its parent and its object.
@@ -185,9 +194,44 @@ func (o *PlaceSpatialFrameOp) ApplyWorldOp(
 	return false, nil
 }
 
+// Validate requires the object key, a valid tag and the timestamp.
+func (o *CreateSpatialTagOp) Validate() error {
+	if len(o.GetObjectKey()) == 0 {
+		return world.ErrEmptyObjectKey
+	}
+	if err := o.tag().Validate(); err != nil {
+		return err
+	}
+	return o.GetTimestamp().Validate(false)
+}
+
+// tag is the SpatialTag the operation creates.
+func (o *CreateSpatialTagOp) tag() *SpatialTag {
+	return &SpatialTag{
+		Family:    o.GetFamily(),
+		TagId:     o.GetTagId(),
+		Size:      o.GetSize(),
+		CreatedAt: o.GetTimestamp(),
+	}
+}
+
+// ApplyWorldOp creates the SpatialTag object and sets its type.
+func (o *CreateSpatialTagOp) ApplyWorldOp(
+	ctx context.Context,
+	le *logrus.Entry,
+	ws world.WorldState,
+	sender peer.ID,
+) (sysErr bool, err error) {
+	if err := o.Validate(); err != nil {
+		return false, err
+	}
+	return false, createTypedObject(ctx, ws, o.GetObjectKey(), o.tag(), SpatialTagTypeID)
+}
+
 // _ is a type assertion
 var (
 	_ world.Operation = (*CreateSceneOp)(nil)
 	_ world.Operation = (*PutSceneLayerOp)(nil)
 	_ world.Operation = (*PlaceSpatialFrameOp)(nil)
+	_ world.Operation = (*CreateSpatialTagOp)(nil)
 )

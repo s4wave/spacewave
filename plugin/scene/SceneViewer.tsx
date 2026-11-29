@@ -12,6 +12,7 @@ import {
   PlaceSpatialFrameOpTypeID,
   PutSceneLayerOpTypeID,
 } from '@s4wave/sdk/scene/scene_typeid.pb.js'
+import { CameraTypeID } from '@s4wave/sdk/camera/camera_typeid.pb.js'
 import type { KeyedSet } from '@s4wave/sdk/world/entity-set.js'
 import type { ObjectQuery } from '@s4wave/sdk/sync/object-query.js'
 import { accessObjectRootWorldState } from '@s4wave/sdk/world/utils.js'
@@ -19,11 +20,17 @@ import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
+import { useOpenObject } from '@s4wave/web/object/ObjectLink.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
 import { useObjectQuery } from '@s4wave/web/sync/useObjectQuery.js'
 
-import { composeFrames, framePlaceKey, type PlacedFrame } from './frame-tree.js'
+import {
+  composeFrames,
+  framePlaceKey,
+  type PlacedFrame,
+  type PlacedObject,
+} from './frame-tree.js'
 import { PlacePicker } from './PlacePicker.js'
 import {
   initialLayer,
@@ -43,6 +50,7 @@ import {
   SplatCanvas,
   type CameraPose,
   type FrameMarker,
+  type MarkerShape,
 } from './SplatCanvas.js'
 import { SplatPicker } from './SplatPicker.js'
 import { useSceneFrames } from './use-scene-frames.js'
@@ -104,11 +112,13 @@ async function writePlacement(
   )
 }
 
-// PlacedView is what the frame tree draws: a marker for each placed frame
-// that reaches the root, and how many placed frames do not.
+// PlacedView is what the frame tree draws: a marker for each object placed
+// in a frame that reaches the root, how many placed objects do not, and the
+// keys of all of them, which the picker leaves out.
 interface PlacedView {
   markers: FrameMarker[]
   unplaced: number
+  objects: Set<string>
 }
 
 // placedView composes the frame tree into markers. The root itself holds the
@@ -117,14 +127,35 @@ function placedView(
   set: KeyedSet<PlacedFrame> | null | undefined,
   root: string,
 ): PlacedView {
-  const view: PlacedView = { markers: [], unplaced: 0 }
+  const view: PlacedView = { markers: [], unplaced: 0, objects: new Set() }
   if (!set) return view
   for (const [frameKey, pose] of composeFrames(set, root)) {
-    if (frameKey === root || !set.rows.get(frameKey)?.objects.length) continue
-    if (pose) view.markers.push({ frameKey, matrix: pose })
-    else view.unplaced++
+    const objects = set.rows.get(frameKey)?.objects ?? []
+    if (frameKey === root || objects.length === 0) continue
+    for (const object of objects) view.objects.add(object.key)
+    if (!pose) {
+      view.unplaced += objects.length
+      continue
+    }
+    for (const object of objects) {
+      view.markers.push({
+        id: `${frameKey} ${object.key}`,
+        objectKey: object.key,
+        objectType: object.type,
+        matrix: pose,
+        shape: markerShape(object),
+      })
+    }
   }
   return view
+}
+
+// markerShape is how a placed object draws: a Camera as a frustum, a tag as
+// a square of its printed size, and a Device or anything else as a dot.
+function markerShape(object: PlacedObject): MarkerShape {
+  if (object.type === CameraTypeID) return { kind: 'frustum' }
+  if (object.tag?.size) return { kind: 'square', size: object.tag.size }
+  return { kind: 'dot' }
 }
 
 // usePlacing runs the placing tool: it writes a dropped placement and keeps
@@ -267,6 +298,7 @@ export default function SceneViewer({
     frames.value,
     writer,
   )
+  const openObject = useOpenObject()
   const placed = useMemo(
     () => placedView(frames.value, root),
     [frames.value, root],
@@ -313,11 +345,14 @@ export default function SceneViewer({
           markers={placed.markers}
           pending={place.kind === 'pending' ? place.placement : null}
           gizmo={place.kind === 'placing' ? gizmo : null}
+          onOpen={openObject}
         />
       ) : null}
       <SceneOverlay
         view={view}
         worldState={worldState}
+        sceneKey={sceneKey}
+        placed={placed.objects}
         notes={placedNotes(placed.unplaced, frames.error?.message)}
         onPress={(button) => {
           if (button === 'retry') retry()
@@ -382,6 +417,8 @@ function placedNotes(unplaced: number, frameError?: string): string[] {
 function SceneOverlay({
   view,
   worldState,
+  sceneKey,
+  placed,
   notes,
   onPress,
   onPick,
@@ -389,6 +426,8 @@ function SceneOverlay({
 }: {
   view: SceneView
   worldState: Resource<IWorldState>
+  sceneKey: string
+  placed: ReadonlySet<string>
   notes: readonly string[]
   onPress: (button: Exclude<SceneButton, SceneMenu>) => void
   onPick: (splat: SplatRef) => void
@@ -442,6 +481,8 @@ function SceneOverlay({
           ) : (
             <PlacePicker
               worldState={worldState}
+              sceneKey={sceneKey}
+              placed={placed}
               onPick={(objectKey) => {
                 setMenu(null)
                 onPlace(objectKey)

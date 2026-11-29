@@ -7,6 +7,7 @@ type Viewer = {
   role: string
   mode: string
   save: string
+  picker: string
 }
 
 export const title = 'Opening a Scene and placing a spot'
@@ -16,6 +17,10 @@ export const state = (v: Viewer) => {
   if (v.scene === 'loading') return 'Opening the Scene'
   if (v.scene === 'gone') return 'Deleted by someone else'
   if (v.mode === 'placing') return 'Placing: tap a spot'
+  if (v.picker === 'list') return 'Picking what to place'
+  if (v.picker === 'editing') return 'New tag: family, number, size'
+  if (v.picker === 'saving') return 'Creating the tag'
+  if (v.picker === 'failed') return 'Tag not created: Try again'
   if (v.save === 'pending') return 'Saving the spot'
   if (v.save === 'failed') return 'Not saved: Retry or Discard'
   if (v.layer === 'none')
@@ -34,6 +39,12 @@ const steps: Record<string, string> = {
   Add: 'you pick a splat',
   Promoted: 'you get the write role',
   Place: 'you press Place',
+  Pick: 'you pick a thing',
+  NewTag: 'you press New tag',
+  Create: 'you create the tag',
+  CancelTag: 'you cancel the tag',
+  TagCreated: 'the World has the tag',
+  TagRefused: 'the tag write fails',
   Cancel: 'you cancel',
   Drop: 'you tap a spot',
   Saved: 'the World shows it',
@@ -49,7 +60,7 @@ export const step = (action: string, from: Viewer, to: Viewer) =>
 export const group = (v: Viewer) =>
   v.gl === 'none' || v.scene === 'gone'
     ? 'stopped'
-    : v.mode === 'placing' || v.save !== 'idle'
+    : v.mode === 'placing' || v.save !== 'idle' || v.picker !== 'closed'
       ? 'editing'
       : 'viewing'
 

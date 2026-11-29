@@ -4862,7 +4862,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/scene": {
-          "hash": "8dc1659a058590a6fa550483fbbdfb46640587762ec694c93a7c8c38c4174314",
+          "hash": "edb1454617f3d42e4d84932218a5fa13bd978f691e8f194ea941533cf22009e7",
           "generatedFiles": [
             "sdk/scene/scene.pb.go",
             "sdk/scene/scene.pb.ts",

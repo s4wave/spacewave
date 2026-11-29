@@ -18,9 +18,13 @@ stateDiagram-v2
   s5: Empty: pick a splat
   s6: Splat failed: Retry
   s7: Viewing: orbit the room
-  s8: Placing: tap a spot
-  s9: Saving the spot
-  s10: Not saved: Retry or Discard
+  s8: Picking what to place
+  s9: New tag: family, number, size
+  s10: Placing: tap a spot
+  s11: Saving the spot
+  s12: Creating the tag
+  s13: Not saved: Retry or Discard
+  s14: Tag not created: Try again
   [*] --> s0
   [*] --> s1
   s1 --> s2: it opens
@@ -39,15 +43,31 @@ stateDiagram-v2
   s6 --> s3: someone deletes it
   s7 --> s3: someone deletes it
   s7 --> s8: you press Place
-  s8 --> s7: your write role is removed or you cancel
+  s8 --> s7: your write role is removed or you press Place
   s8 --> s3: someone deletes it
-  s8 --> s9: you tap a spot
-  s9 --> s7: the World shows it
-  s9 --> s10: the write fails
+  s8 --> s9: you press New tag
+  s8 --> s10: you pick a thing
+  s9 --> s7: your write role is removed or you press Place
   s9 --> s3: someone deletes it
-  s10 --> s7: you discard it
-  s10 --> s9: you press Retry to save
+  s9 --> s8: you cancel the tag
+  s9 --> s12: you create the tag
+  s10 --> s7: your write role is removed or you cancel
   s10 --> s3: someone deletes it
+  s10 --> s11: you tap a spot
+  s11 --> s7: the World shows it
+  s11 --> s13: the write fails
+  s11 --> s3: someone deletes it
+  s12 --> s7: your write role is removed or you press Place
+  s12 --> s3: someone deletes it
+  s12 --> s10: the World has the tag
+  s12 --> s14: the tag write fails
+  s13 --> s7: you discard it
+  s13 --> s11: you press Retry to save
+  s13 --> s3: someone deletes it
+  s14 --> s7: your write role is removed or you press Place
+  s14 --> s3: someone deletes it
+  s14 --> s8: you cancel the tag
+  s14 --> s12: you create the tag
   class s0 purple
   class s1 teal
   class s2 teal
@@ -59,3 +79,7 @@ stateDiagram-v2
   class s8 orange
   class s9 orange
   class s10 orange
+  class s11 orange
+  class s12 orange
+  class s13 orange
+  class s14 orange

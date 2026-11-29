@@ -27,7 +27,8 @@ message Scene {
 // SpatialFrame is the world-block state of one coordinate frame. Its
 // transform places it in the frame its <spatial/parent> quad names; a frame
 // without that quad is a root. An object is placed in a frame by a
-// <spatial/frame> quad from the object to the frame.
+// <spatial/frame> quad from the object to the frame. Axes follow glTF: +Y is
+// up, and a Camera placed in a frame looks down its -Z with +Y up.
 message SpatialFrame {
   option (typeid.id) = "spacewave/spatial-frame";
 
@@ -53,18 +54,60 @@ message Transform {
 
 // Vec3 is a 3D vector.
 message Vec3 {
+  // X is the x component.
   double x = 1;
+  // Y is the y component.
   double y = 2;
+  // Z is the z component.
   double z = 3;
 }
 
 // Quat is a quaternion x i + y j + z k + w.
 message Quat {
+  // X is the i component.
   double x = 1;
+  // Y is the j component.
   double y = 2;
+  // Z is the k component.
   double z = 3;
+  // W is the real component.
   double w = 4;
 }
+
+// SpatialTagFamily is the printed marker family a SpatialTag is from, as the
+// AprilTag 3 library names them.
+enum SpatialTagFamily {
+  // SPATIAL_TAG_FAMILY_UNKNOWN is unset.
+  SPATIAL_TAG_FAMILY_UNKNOWN = 0;
+  // SPATIAL_TAG_FAMILY_TAG36H11 is tag36h11, the family most robots print.
+  SPATIAL_TAG_FAMILY_TAG36H11 = 1;
+  // SPATIAL_TAG_FAMILY_TAG25H9 is tag25h9.
+  SPATIAL_TAG_FAMILY_TAG25H9 = 2;
+  // SPATIAL_TAG_FAMILY_TAG16H5 is tag16h5.
+  SPATIAL_TAG_FAMILY_TAG16H5 = 3;
+  // SPATIAL_TAG_FAMILY_TAG_STANDARD41H12 is tagStandard41h12.
+  SPATIAL_TAG_FAMILY_TAG_STANDARD41H12 = 4;
+}
+
+// SpatialTag is a printed marker in the world, such as an AprilTag on a wall.
+// A detector that sees it in a picture solves the camera's pose from the
+// tag's SpatialFrame, so the family, number and size must match the print.
+// The tag's square lies in its frame's XY plane, centered on the origin and
+// facing +Z.
+message SpatialTag {
+  option (typeid.id) = "spacewave/spatial-tag";
+
+  // Family is the marker family of the print.
+  SpatialTagFamily family = 1;
+  // TagId is the tag's number within its family.
+  uint32 tag_id = 2;
+  // Size is the edge of the tag's outer black square in meters, the length
+  // the AprilTag detector measures. It must be greater than zero.
+  double size = 3;
+  // CreatedAt is when this SpatialTag object was created.
+  .google.protobuf.Timestamp created_at = 4;
+}
+
 
 // SceneLayer is one layer of a Scene.
 message SceneLayer {
@@ -124,6 +167,23 @@ message PlaceSpatialFrameOp {
   string object_key = 3;
   // Transform places the new frame in its parent.
   Transform transform = 4;
+  // Timestamp is the creation timestamp.
+  .google.protobuf.Timestamp timestamp = 5;
+}
+
+// CreateSpatialTagOp creates a SpatialTag object, which a person then places
+// with PlaceSpatialFrameOp.
+message CreateSpatialTagOp {
+  option (typeid.id) = "spacewave/spatial-tag/create";
+
+  // ObjectKey is the key to create the SpatialTag at.
+  string object_key = 1;
+  // Family is the marker family of the print.
+  SpatialTagFamily family = 2;
+  // TagId is the tag's number within its family.
+  uint32 tag_id = 3;
+  // Size is the edge of the tag's outer black square in meters.
+  double size = 4;
   // Timestamp is the creation timestamp.
   .google.protobuf.Timestamp timestamp = 5;
 }

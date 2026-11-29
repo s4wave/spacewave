@@ -32,9 +32,17 @@ describe('composeFrames', () => {
       set({
         root: { frame: frame(100), objects: [] },
         a: { frame: frame(1, true), parent: 'root', objects: [] },
-        b: { frame: frame(2), parent: 'a', objects: ['cam'] },
+        b: {
+          frame: frame(2),
+          parent: 'a',
+          objects: [{ key: 'cam', type: '' }],
+        },
         lost: { parent: 'root', objects: [] },
-        below: { frame: frame(1), parent: 'lost', objects: ['dev'] },
+        below: {
+          frame: frame(1),
+          parent: 'lost',
+          objects: [{ key: 'dev', type: '' }],
+        },
         c1: { frame: frame(1), parent: 'c2', objects: [] },
         c2: { frame: frame(1), parent: 'c1', objects: [] },
       }),

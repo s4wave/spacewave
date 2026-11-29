@@ -2,9 +2,54 @@
 // @generated from file github.com/s4wave/spacewave/sdk/scene/scene.proto (package s4wave.scene, syntax proto3)
 /* eslint-disable */
 
+import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 import { Timestamp } from '@aptre/protobuf-es-lite/google/protobuf/timestamp'
+
+/**
+ * SpatialTagFamily is the printed marker family a SpatialTag is from, as the
+ * AprilTag 3 library names them.
+ *
+ * @generated from enum s4wave.scene.SpatialTagFamily
+ */
+export enum SpatialTagFamily {
+  /**
+   * SPATIAL_TAG_FAMILY_UNKNOWN is unset.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * SPATIAL_TAG_FAMILY_TAG36H11 is tag36h11, the family most robots print.
+   */
+  TAG36H11 = 1,
+
+  /**
+   * SPATIAL_TAG_FAMILY_TAG25H9 is tag25h9.
+   */
+  TAG25H9 = 2,
+
+  /**
+   * SPATIAL_TAG_FAMILY_TAG16H5 is tag16h5.
+   */
+  TAG16H5 = 3,
+
+  /**
+   * SPATIAL_TAG_FAMILY_TAG_STANDARD41H12 is tagStandard41h12.
+   */
+  TAG_STANDARD41H12 = 4,
+}
+
+export const SpatialTagFamily_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.scene.SpatialTagFamily',
+  [
+    [0, 'SPATIAL_TAG_FAMILY_UNKNOWN'],
+    [1, 'SPATIAL_TAG_FAMILY_TAG36H11'],
+    [2, 'SPATIAL_TAG_FAMILY_TAG25H9'],
+    [3, 'SPATIAL_TAG_FAMILY_TAG16H5'],
+    [4, 'SPATIAL_TAG_FAMILY_TAG_STANDARD41H12'],
+  ],
+)
 
 /**
  * Scene is the world-block state of a 3D view of the Space: the layers it
@@ -46,7 +91,8 @@ export const Scene: MessageType<Scene> =
  * SpatialFrame is the world-block state of one coordinate frame. Its
  * transform places it in the frame its <spatial/parent> quad names; a frame
  * without that quad is a root. An object is placed in a frame by a
- * <spatial/frame> quad from the object to the frame.
+ * <spatial/frame> quad from the object to the frame. Axes follow glTF: +Y is
+ * up, and a Camera placed in a frame looks down its -Z with +Y up.
  *
  * @generated from message s4wave.scene.SpatialFrame
  */
@@ -107,8 +153,17 @@ export const Transform: MessageType<Transform> =
  * @generated from message s4wave.scene.Vec3
  */
 export interface Vec3 {
+  /**
+   * X is the x component.
+   */
   x?: number
+  /**
+   * Y is the y component.
+   */
   y?: number
+  /**
+   * Z is the z component.
+   */
   z?: number
 }
 
@@ -127,9 +182,21 @@ export const Vec3: MessageType<Vec3> = /* @__PURE__ */ createMessageType<Vec3>(
  * @generated from message s4wave.scene.Quat
  */
 export interface Quat {
+  /**
+   * X is the i component.
+   */
   x?: number
+  /**
+   * Y is the j component.
+   */
   y?: number
+  /**
+   * Z is the k component.
+   */
   z?: number
+  /**
+   * W is the real component.
+   */
   w?: number
 }
 
@@ -142,6 +209,46 @@ export const Quat: MessageType<Quat> = /* @__PURE__ */ createMessageType<Quat>(
     [4, 'w', 1],
   ],
 )
+
+/**
+ * SpatialTag is a printed marker in the world, such as an AprilTag on a wall.
+ * A detector that sees it in a picture solves the camera's pose from the
+ * tag's SpatialFrame, so the family, number and size must match the print.
+ * The tag's square lies in its frame's XY plane, centered on the origin and
+ * facing +Z.
+ *
+ * @generated from message s4wave.scene.SpatialTag
+ */
+export interface SpatialTag {
+  /**
+   * Family is the marker family of the print.
+   */
+  family?: SpatialTagFamily
+  /**
+   * TagId is the tag's number within its family.
+   */
+  tagId?: number
+  /**
+   * Size is the edge of the tag's outer black square in meters, the length
+   * the AprilTag detector measures. It must be greater than zero.
+   */
+  size?: number
+  /**
+   * CreatedAt is when this SpatialTag object was created.
+   */
+  createdAt?: Date
+}
+
+export const SpatialTag: MessageType<SpatialTag> =
+  /* @__PURE__ */ createMessageType<SpatialTag>(
+    's4wave.scene.SpatialTag',
+    () => [
+      [1, 'family', 14, 0, SpatialTagFamily_Enum],
+      [2, 'tag_id', 13],
+      [3, 'size', 1],
+      [4, 'created_at', 11, 0, Timestamp.codec],
+    ],
+  )
 
 /**
  * SceneLayer is one layer of a Scene.
@@ -293,6 +400,47 @@ export const PlaceSpatialFrameOp: MessageType<PlaceSpatialFrameOp> =
       [2, 'parent_key', 9],
       [3, 'object_key', 9],
       [4, 'transform', 11, 0, Transform.codec],
+      [5, 'timestamp', 11, 0, Timestamp.codec],
+    ],
+  )
+
+/**
+ * CreateSpatialTagOp creates a SpatialTag object, which a person then places
+ * with PlaceSpatialFrameOp.
+ *
+ * @generated from message s4wave.scene.CreateSpatialTagOp
+ */
+export interface CreateSpatialTagOp {
+  /**
+   * ObjectKey is the key to create the SpatialTag at.
+   */
+  objectKey?: string
+  /**
+   * Family is the marker family of the print.
+   */
+  family?: SpatialTagFamily
+  /**
+   * TagId is the tag's number within its family.
+   */
+  tagId?: number
+  /**
+   * Size is the edge of the tag's outer black square in meters.
+   */
+  size?: number
+  /**
+   * Timestamp is the creation timestamp.
+   */
+  timestamp?: Date
+}
+
+export const CreateSpatialTagOp: MessageType<CreateSpatialTagOp> =
+  /* @__PURE__ */ createMessageType<CreateSpatialTagOp>(
+    's4wave.scene.CreateSpatialTagOp',
+    () => [
+      [1, 'object_key', 9],
+      [2, 'family', 14, 0, SpatialTagFamily_Enum],
+      [3, 'tag_id', 13],
+      [4, 'size', 1],
       [5, 'timestamp', 11, 0, Timestamp.codec],
     ],
   )

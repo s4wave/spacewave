@@ -23,23 +23,13 @@
   },
   {
     "name": "a failed layer offers nothing",
-    "replace": [
-      [
-        "(IF layer = \"failed\" THEN {\"retry\"} ELSE {})",
-        "{}"
-      ]
-    ],
+    "replace": [["(IF layer = \"failed\" THEN {\"retry\"} ELSE {})", "{}"]],
     "expect": "FailedLayerHasRetry",
     "config": "SceneViewer.cfg"
   },
   {
     "name": "a browser without WebGL draws controls",
-    "replace": [
-      [
-        "IF ~Drawing THEN {}",
-        "IF scene # \"ready\" THEN {}"
-      ]
-    ],
+    "replace": [["IF ~Drawing THEN {}", "IF scene # \"ready\" THEN {}"]],
     "expect": "NoGLShowsNothing",
     "config": "SceneViewer.cfg"
   },
@@ -57,12 +47,35 @@
   {
     "name": "an empty Scene says nothing to a reader",
     "replace": [
-      [
-        "  ELSE IF layer = \"none\" THEN \"This Scene has no splat yet\"\n",
-        ""
-      ]
+      ["  ELSE IF layer = \"none\" THEN \"This Scene has no splat yet\"\n", ""]
     ],
     "expect": "NobodyIsStuck",
+    "config": "SceneViewer.cfg"
+  },
+  {
+    "name": "losing the write role leaves the picker open",
+    "replace": [
+      [
+        "role' = \"reader\" /\\ mode' = \"orbit\" /\\ picker' = \"closed\"\n  /\\ UNCHANGED <<gl, scene, layer, save>>",
+        "role' = \"reader\" /\\ mode' = \"orbit\"\n  /\\ UNCHANGED <<gl, scene, layer, save, picker>>"
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
+    "config": "SceneViewer.cfg"
+  },
+  {
+    "name": "a tag written after losing the write role opens placing",
+    "replace": [
+      [
+        "/\\ picker' = \"closed\"\n  /\\ UNCHANGED <<gl, scene, layer, save>>",
+        "/\\ picker' = (IF picker = \"saving\" THEN \"saving\" ELSE \"closed\")\n  /\\ UNCHANGED <<gl, scene, layer, save>>"
+      ],
+      [
+        "TagCreated == picker = \"saving\" /\\ role = \"writer\" /\\",
+        "TagCreated == picker = \"saving\" /\\"
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
     "config": "SceneViewer.cfg"
   }
 ]

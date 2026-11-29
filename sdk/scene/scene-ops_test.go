@@ -10,9 +10,9 @@ import (
 	world_types "github.com/s4wave/spacewave/db/world/types"
 )
 
-// TestPlaceSpatialFrame places an object in a new Scene's root frame and
-// checks the frame, both quads, and the refusals that keep the tree a tree
-// of frames.
+// TestPlaceSpatialFrame places an object and a new SpatialTag in a new
+// Scene's root frame and checks the frame, both quads, and the refusals that
+// keep the tree a tree of frames.
 func TestPlaceSpatialFrame(t *testing.T) {
 	// Start a World with the Scene operations.
 	ctx := t.Context()
@@ -71,10 +71,35 @@ func TestPlaceSpatialFrame(t *testing.T) {
 		t.Fatalf("stored frame = %v, %v", stored, err)
 	}
 
-	// Refuse a parent that is not a frame, a missing object and a zero scale.
+	// Create a tag and place it, as a person places a printed tag.
+	tag := &CreateSpatialTagOp{ObjectKey: "tag/a", Family: SpatialTagFamily_SPATIAL_TAG_FAMILY_TAG36H11, TagId: 3, Size: 0.16, Timestamp: now}
+	if _, _, err := ws.ApplyWorldOp(ctx, tag, ""); err != nil {
+		t.Fatalf("create tag: %v", err)
+	}
+	if typ, err := world_types.GetObjectType(ctx, ws, "tag/a"); err != nil || typ != SpatialTagTypeID {
+		t.Fatalf("tag type = %q, %v", typ, err)
+	}
+	placeTag := &PlaceSpatialFrameOp{FrameKey: "frame/tag", ParentKey: root, ObjectKey: "tag/a", Transform: IdentityTransform(), Timestamp: now}
+	if _, _, err := ws.ApplyWorldOp(ctx, placeTag, ""); err != nil {
+		t.Fatalf("place tag: %v", err)
+	}
+
+	// Refuse a tag of no family or no size.
+	for name, op := range map[string]*CreateSpatialTagOp{
+		"no family": {ObjectKey: "tag/b", Size: 0.16, Timestamp: now},
+		"no size":   {ObjectKey: "tag/b", Family: SpatialTagFamily_SPATIAL_TAG_FAMILY_TAG36H11, Timestamp: now},
+	} {
+		if _, _, err := ws.ApplyWorldOp(ctx, op, ""); err == nil {
+			t.Fatalf("%s: created", name)
+		}
+	}
+
+	// Refuse a parent that is not a frame, a missing object, an object placed
+	// already and a zero scale.
 	for name, op := range map[string]*PlaceSpatialFrameOp{
 		"parent not a frame": {FrameKey: "frame/b", ParentKey: "scene/a", Transform: IdentityTransform(), Timestamp: now},
 		"missing object":     {FrameKey: "frame/b", ParentKey: root, ObjectKey: "nothing", Transform: IdentityTransform(), Timestamp: now},
+		"placed already":     {FrameKey: "frame/b", ParentKey: root, ObjectKey: "tag/a", Transform: IdentityTransform(), Timestamp: now},
 		"zero scale":         {FrameKey: "frame/b", ParentKey: root, Transform: &Transform{}, Timestamp: now},
 	} {
 		if _, _, err := ws.ApplyWorldOp(ctx, op, ""); err == nil {
