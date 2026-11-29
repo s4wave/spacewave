@@ -7,12 +7,13 @@ import (
 
 	"github.com/aperturerobotics/protobuf-go-lite/encoding/protowire"
 	"github.com/s4wave/spacewave/core/frametrack"
+	"github.com/s4wave/spacewave/core/track"
 	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
 )
 
 const (
-	// groupField identifies FramePacket.header in the helper's protobuf.
-	groupField protowire.Number = 1
+	// formatField identifies FramePacket.format in the helper's protobuf.
+	formatField protowire.Number = 1
 	// frameField identifies FramePacket.frame in the helper's protobuf.
 	frameField protowire.Number = 2
 	// dataField identifies Frame.data, which the helper writes last.
@@ -20,7 +21,7 @@ const (
 )
 
 // readPicture reads one packet into memory that stays owned by its frame.
-func readPicture(r io.Reader, prefix *[4]byte) (*frametrack.GroupHeader, *frametrack.Frame, error) {
+func readPicture(r io.Reader, prefix *[4]byte) (*frametrack.PictureFormat, *track.Frame, error) {
 	// Bound the immutable packet before allocating its payload.
 	if _, err := io.ReadFull(r, prefix[:]); err != nil {
 		return nil, nil, err
@@ -38,17 +39,17 @@ func readPicture(r io.Reader, prefix *[4]byte) (*frametrack.GroupHeader, *framet
 	return decodePicture(body)
 }
 
-// decodePicture reads the optional group header followed by the frame.
-func decodePicture(body []byte) (*frametrack.GroupHeader, *frametrack.Frame, error) {
+// decodePicture reads the keyframe's optional picture format followed by the frame.
+func decodePicture(body []byte) (*frametrack.PictureFormat, *track.Frame, error) {
 	// The helper emits the opening group's metadata before the frame.
-	var header *frametrack.GroupHeader
-	if len(body) > 0 && uint64(body[0]) == protowire.EncodeTag(groupField, protowire.BytesType) {
+	var format *frametrack.PictureFormat
+	if len(body) > 0 && uint64(body[0]) == protowire.EncodeTag(formatField, protowire.BytesType) {
 		value, n := protowire.ConsumeBytes(body[1:])
 		if n < 0 {
 			return nil, nil, protowire.ParseError(n)
 		}
-		header = new(frametrack.GroupHeader)
-		if err := header.UnmarshalVT(value); err != nil {
+		format = new(frametrack.PictureFormat)
+		if err := format.UnmarshalVT(value); err != nil {
 			return nil, nil, err
 		}
 		body = body[1+n:]
@@ -66,13 +67,13 @@ func decodePicture(body []byte) (*frametrack.GroupHeader, *frametrack.Frame, err
 		return nil, nil, errors.New("encoder packet has bytes after the frame")
 	}
 	frame, err := decodeFrame(value)
-	return header, frame, err
+	return format, frame, err
 }
 
 // decodeFrame uses the generated decoder for metadata and borrows the coded bytes.
-func decodeFrame(body []byte) (*frametrack.Frame, error) {
+func decodeFrame(body []byte) (*track.Frame, error) {
 	// Only the final Data field uses the owned packet instead of a copy.
-	frame := new(frametrack.Frame)
+	frame := new(track.Frame)
 	for tail := body; len(tail) > 0; {
 		number, typ, tagSize := protowire.ConsumeTag(tail)
 		if tagSize < 0 {

@@ -4,6 +4,7 @@ import (
 	"io"
 
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/core/track"
 	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
 )
 
@@ -11,7 +12,7 @@ import (
 func ReadInput(control io.ReadWriteCloser) (*Input, error) {
 	// Decode one bounded packet so a malformed event cannot reach the source.
 	input := new(Input)
-	if err := stream_packet.NewSession(control, maxControlMessageSize).RecvMsg(input); err != nil {
+	if err := stream_packet.NewSession(control, track.MaxControlMessageSize).RecvMsg(input); err != nil {
 		return nil, err
 	}
 	if err := input.Validate(); err != nil {
@@ -27,12 +28,12 @@ func WriteInput(control io.ReadWriteCloser, input *Input) error {
 	if err := input.Validate(); err != nil {
 		return err
 	}
-	if input.SizeVT() > maxControlMessageSize {
+	if input.SizeVT() > track.MaxControlMessageSize {
 		return errors.New("display input is too large")
 	}
 
 	// Use the same packet framing as the subscription.
-	return stream_packet.NewSession(control, maxControlMessageSize).SendMsg(input)
+	return stream_packet.NewSession(control, track.MaxControlMessageSize).SendMsg(input)
 }
 
 // Validate checks that the event addresses a point in the picture or a key.

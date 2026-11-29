@@ -18,8 +18,8 @@ import (
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/core/frametrack"
 	spacewave_launcher_gossip "github.com/s4wave/spacewave/core/provider/spacewave/launcher/gossip"
+	"github.com/s4wave/spacewave/core/track"
 	dex_solicit "github.com/s4wave/spacewave/db/dex/solicit"
 	bifrost_crypto "github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/link"
@@ -87,9 +87,9 @@ type SessionTransport struct {
 	bridgeFilter bus_bridge.FilterFn
 	// childFactories build the factories the creator adds to the child bus.
 	childFactories []ChildFactoryFunc
-	// frames routes frame groups from Devices to this Session's viewers. It
+	// tracks routes track groups from Devices to this Session's viewers. It
 	// outlives each Execute so registrations stay valid across restarts.
-	frames *frametrack.SubscriptionRegistry
+	tracks *track.SubscriptionRegistry
 	// cancel cancels the running Execute when the transport fails.
 	cancel context.CancelFunc
 	// phase is the lifecycle phase. bcast guards phase together with err and
@@ -190,7 +190,7 @@ func NewSessionTransport(
 		peerID:        pid,
 		signalingURL:  signalingURL,
 		signingEnvPfx: signingEnvPfx,
-		frames:        frametrack.NewSubscriptionRegistry(pid),
+		tracks:        track.NewSubscriptionRegistry(pid),
 		ready:         make(chan struct{}),
 	}
 	for _, opt := range opts {
@@ -211,10 +211,14 @@ func (t *SessionTransport) GetPrivKey() bifrost_crypto.PrivKey {
 	return t.sessionKey
 }
 
-// RegisterFrameSubscription admits frame groups for a viewer before its
+// RegisterTrackSubscription admits track groups for a viewer before its
 // subscription is sent on the Device's control stream. The caller releases it.
-func (t *SessionTransport) RegisterFrameSubscription(ctx context.Context, control link.MountedStream, readGroup func(context.Context, *frametrack.GroupReader)) (*frametrack.Subscription, func(), error) {
-	return t.frames.Register(ctx, control, readGroup)
+func (t *SessionTransport) RegisterTrackSubscription(
+	ctx context.Context,
+	control link.MountedStream,
+	readGroup func(context.Context, *track.GroupReader),
+) (*track.Subscription, func(), error) {
+	return t.tracks.Register(ctx, control, readGroup)
 }
 
 // GetChildBus returns the active session bus, or nil outside Execute.
@@ -520,11 +524,11 @@ func (t *SessionTransport) Execute(ctx context.Context) (err error) {
 	}
 
 	// Admit frame groups only for this Session's live viewer subscriptions.
-	releaseFrames, err := b.AddHandler(t.frames)
+	releaseTracks, err := b.AddHandler(t.tracks)
 	if err != nil {
 		return err
 	}
-	defer releaseFrames()
+	defer releaseTracks()
 
 	// Make transport and stream routing controllers available on the child bus.
 	t.setStartupStage("factories")

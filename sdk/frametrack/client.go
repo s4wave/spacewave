@@ -9,6 +9,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/frametrack"
+	"github.com/s4wave/spacewave/core/track"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/link"
@@ -102,21 +103,21 @@ func (c *Client) Play(
 	}()
 
 	// Register the bounded relay before requesting the first group.
-	relay, err := frametrack.NewRelay(ctx, 4)
+	relay, err := track.NewRelay(ctx, 4)
 	if err != nil {
 		return err
 	}
-	subscription, releaseSubscription, err := st.RegisterFrameSubscription(ctx, ms, relay.ReadGroup)
+	subscription, releaseSubscription, err := st.RegisterTrackSubscription(ctx, ms, relay.ReadGroup)
 	if err != nil {
 		return err
 	}
 	defer releaseSubscription()
 
 	// Wait for the Device to admit the subscription before reporting it open.
-	if err := frametrack.WriteSubscription(control, subscription); err != nil {
+	if err := track.WriteSubscription(control, subscription); err != nil {
 		return err
 	}
-	if err := frametrack.ReadAccepted(control); err != nil {
+	if err := track.ReadAccepted(control); err != nil {
 		return errors.Wrap(err, "the Device did not accept the frame subscription")
 	}
 
@@ -128,7 +129,7 @@ func (c *Client) Play(
 	}()
 
 	// Start the resource's input only after the control stream is accepted.
-	if err := send(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Opened{Opened: &frametrack.FrameTrackOpened{}}}); err != nil {
+	if err := send(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Opened{Opened: &track.Opened{}}}); err != nil {
 		return err
 	}
 	if recv != nil {
@@ -136,6 +137,7 @@ func (c *Client) Play(
 	}
 
 	// Only this loop writes to the RPC. A blocked write holds one picture.
+	var pictures frametrack.Pictures
 	for {
 		// Let the relay cut any group whose pending frames fill its window.
 		packet, err := relay.ReadFrame(ctx)
@@ -145,7 +147,11 @@ func (c *Client) Play(
 			}
 			return err
 		}
-		if err := send(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Frame{Frame: packet}}); err != nil {
+		picture := pictures.Packet(packet)
+		if picture == nil {
+			continue
+		}
+		if err := send(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Frame{Frame: picture}}); err != nil {
 			return err
 		}
 	}

@@ -1,4 +1,4 @@
-package frametrack
+package track
 
 import (
 	"net"
@@ -41,8 +41,7 @@ func readRelayGroup(t *testing.T, relay *Relay, sequence uint64, frames ...byte)
 		defer sender.Close()
 		stream := stream_packet.NewSession(sender, maxGroupMessageSize)
 		if err := stream.SendMsg(&GroupHeader{
-			SubscriptionId: "display", GroupSequence: sequence,
-			Width: 640, Height: 360, Codec: Codec_CODEC_H264_AVC, DecoderDescription: []byte{1, 2, 3},
+			SubscriptionId: "display", GroupSequence: sequence, Format: []byte{1, 2, 3},
 		}); err != nil {
 			return
 		}
@@ -71,7 +70,7 @@ func checkRelayFrame(t *testing.T, relay *Relay, sequence uint64, data byte, key
 	}
 
 	// Only the intended group's pictures may reach the viewer.
-	header, frame := packet.GetHeader(), packet.GetFrame()
+	header, frame := packet.Header, packet.Frame
 	if keyframe && (header.GetGroupSequence() != sequence || header.GetSubscriptionId() != "display") {
 		t.Fatalf("opening header = %v, want display group %d", header, sequence)
 	}

@@ -1,4 +1,4 @@
-package frametrack
+package track
 
 import (
 	"context"
@@ -203,7 +203,7 @@ func openTestIncomingGroup(t *testing.T, handler link.MountedStreamHandler, remo
 // testGroupHeader creates a valid header for the supplied subscription ID.
 func testGroupHeader(id string) *GroupHeader {
 	return &GroupHeader{
-		SubscriptionId: id, GroupSequence: 1, Codec: Codec_CODEC_JPEG, Width: 640, Height: 360,
+		SubscriptionId: id, GroupSequence: 1, Format: []byte{1},
 	}
 }
 

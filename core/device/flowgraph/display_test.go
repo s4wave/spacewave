@@ -13,6 +13,7 @@ import (
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/s4wave/spacewave/core/frametrack"
+	"github.com/s4wave/spacewave/core/track"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
@@ -88,7 +89,7 @@ func checkDisplayJPEG(
 
 	// A linked outsider cannot attach a subscription or move the pointer.
 	refused := openFrameControl(t, ctx, device, outsider, id).GetStream()
-	if frametrack.WriteSubscription(refused, &frametrack.Subscription{SubscriptionId: "display-outsider"}) == nil {
+	if track.WriteSubscription(refused, &track.Subscription{SubscriptionId: "display-outsider"}) == nil {
 		// Refusal can close the stream before the input reaches the Device.
 		_ = frametrack.WriteInput(refused, &frametrack.Input{
 			Event: &frametrack.Input_Pointer{Pointer: &frametrack.PointerInput{X: 0.75, Y: 0.25}},
@@ -104,8 +105,8 @@ func checkDisplayJPEG(
 			t.Fatal(err)
 		}
 		packet := response.GetFrame()
-		if packet.GetHeader().GetCodec() != frametrack.Codec_CODEC_JPEG {
-			t.Fatalf("display sent a non-JPEG packet: %v", packet.GetHeader())
+		if packet.GetFormat().GetCodec() != frametrack.Codec_CODEC_JPEG {
+			t.Fatalf("display sent a non-JPEG packet: %v", packet.GetFormat())
 		}
 		picture, err := jpeg.Decode(bytes.NewReader(packet.GetFrame().GetData()))
 		if err != nil {
@@ -140,21 +141,21 @@ func checkDisplayAVC(t *testing.T, frames s4wave_display.SRPCDisplayResourceServ
 			t.Fatal(err)
 		}
 		packet := response.GetFrame()
-		header, frame := packet.GetHeader(), packet.GetFrame()
+		format, frame := packet.GetFormat(), packet.GetFrame()
 
 		// The keyframe starts playback with the AVC description.
-		if n == 0 && (header.GetGroupSequence() == 0 ||
-			header.GetCodec() != frametrack.Codec_CODEC_H264_AVC || len(header.GetDecoderDescription()) < 7) {
-			t.Fatalf("AVC opening header = %v", header)
+		if n == 0 && (packet.GetGroupSequence() == 0 ||
+			format.GetCodec() != frametrack.Codec_CODEC_H264_AVC || len(format.GetDecoderDescription()) < 7) {
+			t.Fatalf("AVC opening packet = %v", packet)
 		}
 		if n == 0 && (privatePlasma || os.Getenv("SPACEWAVE_GST_TEST_HELPER") != "") &&
-			(header.GetWidth() != 1920 || header.GetHeight() != 1080) {
-			t.Fatalf("GPU AVC opening size = %dx%d", header.GetWidth(), header.GetHeight())
+			(format.GetWidth() != 1920 || format.GetHeight() != 1080) {
+			t.Fatalf("GPU AVC opening size = %dx%d", format.GetWidth(), format.GetHeight())
 		}
 
 		// The following access units depend on the opening keyframe.
-		if n != 0 && header != nil {
-			t.Fatalf("AVC delta repeated the group header: %v", header)
+		if n != 0 && (format != nil || packet.GetGroupSequence() != 0) {
+			t.Fatalf("AVC delta repeated the group format: %v", packet)
 		}
 		if frame.GetKeyframe() != (n == 0) || len(frame.GetData()) == 0 {
 			t.Fatalf("AVC picture %d has keyframe %v and %d bytes", n, frame.GetKeyframe(), len(frame.GetData()))

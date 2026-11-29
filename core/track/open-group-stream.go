@@ -1,4 +1,4 @@
-package frametrack
+package track
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 )
 
 // GroupProtocolID identifies the server-initiated reliable group streams.
-const GroupProtocolID = protocol.ID("alpha/frame-track/group/1")
+const GroupProtocolID = protocol.ID("alpha/track/group/1")
 
 // OpenGroupStream opens the next group's stream.
 // Closing the stream must interrupt any pending write.
@@ -53,7 +53,7 @@ func WriteStreamGroups(open OpenGroupStream) WriteGroup {
 		// Send the bounded header before sending any access units.
 		session := stream_packet.NewSession(strm, maxGroupMessageSize)
 		if header.SizeVT() > maxGroupMessageSize {
-			return errors.New("frame group header is too large")
+			return errors.New("track group header is too large")
 		}
 		if err := session.SendMsg(header); err != nil {
 			return err

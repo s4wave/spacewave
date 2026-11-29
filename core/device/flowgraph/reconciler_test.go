@@ -27,6 +27,7 @@ import (
 	"github.com/s4wave/spacewave/core/display"
 	"github.com/s4wave/spacewave/core/frametrack"
 	terminal_remoteshell "github.com/s4wave/spacewave/core/terminal/remoteshell"
+	"github.com/s4wave/spacewave/core/track"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
@@ -830,37 +831,34 @@ func checkCameraSubscription(
 	// Read two complete keyframes and check the counter assigned to each group.
 	var sequence uint64
 	var captured time.Time
-	var subscription string
 	for range 2 {
 		// Wait for the newest picture from the camera's shared track.
 		resp, err := frames.Recv()
 		if err != nil {
 			t.Fatal(err)
 		}
-		header, frame := resp.GetFrame().GetHeader(), resp.GetFrame().GetFrame()
-		if header == nil || frame == nil {
+		packet := resp.GetFrame()
+		format, frame := packet.GetFormat(), packet.GetFrame()
+		if format == nil || frame == nil {
 			t.Fatalf("camera frame track sent %v, want a picture", resp)
 		}
 
 		// Check that the Device sent the format and a complete JPEG together,
-		// in groups of one subscription with rising sequence and capture time.
-		checkCameraPicture(t, header, frame)
-		if subscription == "" {
-			subscription = header.GetSubscriptionId()
-		}
-		if header.GetSubscriptionId() != subscription || header.GetGroupSequence() <= sequence {
-			t.Fatalf("camera group = %v after sequence %d", header, sequence)
+		// in groups with rising sequence and capture time.
+		checkCameraPicture(t, format, frame)
+		if packet.GetGroupSequence() <= sequence {
+			t.Fatalf("camera group %d after sequence %d", packet.GetGroupSequence(), sequence)
 		}
 		if at := frame.GetCapturedAt().AsTime(); !at.After(captured) {
 			t.Fatalf("camera frame capture time %v did not advance after %v", at, captured)
 		}
-		sequence, captured = header.GetGroupSequence(), frame.GetCapturedAt().AsTime()
+		sequence, captured = packet.GetGroupSequence(), frame.GetCapturedAt().AsTime()
 	}
 
 	// A linked peer from another account gets EOF instead of a subscription.
 	refused := openFrameControl(t, ctx, devicePeer, outsider, controlProtocol).GetStream()
 	// Refusal can close the stream before the request reaches the Device.
-	_ = frametrack.WriteSubscription(refused, &frametrack.Subscription{SubscriptionId: "camera-outsider"})
+	_ = track.WriteSubscription(refused, &track.Subscription{SubscriptionId: "camera-outsider"})
 	checkFrameControlClosed(t, refused)
 	return frames
 }
@@ -918,12 +916,12 @@ func openFrameControl(
 	return ms
 }
 
-// checkCameraPicture checks a JPEG picture against its group header.
-func checkCameraPicture(t *testing.T, header *frametrack.GroupHeader, frame *frametrack.Frame) {
+// checkCameraPicture checks a JPEG picture against its group's format.
+func checkCameraPicture(t *testing.T, format *frametrack.PictureFormat, frame *track.Frame) {
 	// Check the wire metadata against the dimensions inside the JPEG.
 	t.Helper()
-	if header.GetCodec() != frametrack.Codec_CODEC_JPEG || header.GetWidth() != 640 || header.GetHeight() != 360 {
-		t.Fatalf("camera group format = %v", header)
+	if format.GetCodec() != frametrack.Codec_CODEC_JPEG || format.GetWidth() != 640 || format.GetHeight() != 360 {
+		t.Fatalf("camera group format = %v", format)
 	}
 	decoded, err := jpeg.Decode(bytes.NewReader(frame.GetData()))
 	if err != nil {

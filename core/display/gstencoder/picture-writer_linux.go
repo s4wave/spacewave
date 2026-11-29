@@ -8,6 +8,7 @@ import (
 
 	"github.com/aperturerobotics/protobuf-go-lite/encoding/protowire"
 	"github.com/s4wave/spacewave/core/frametrack"
+	"github.com/s4wave/spacewave/core/track"
 	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
 	"golang.org/x/sys/unix"
 )
@@ -26,7 +27,7 @@ func NewPictureWriter(fd int) *PictureWriter {
 }
 
 // WriteFrame writes one FramePacket without copying frame.Data into the prefix.
-func (w *PictureWriter) WriteFrame(header *frametrack.GroupHeader, frame *frametrack.Frame) error {
+func (w *PictureWriter) WriteFrame(format *frametrack.PictureFormat, frame *track.Frame) error {
 	// Compute the encoded length without inspecting the coded bytes.
 	metadata := *frame
 	metadata.Data = nil
@@ -38,10 +39,10 @@ func (w *PictureWriter) WriteFrame(header *frametrack.GroupHeader, frame *framet
 
 	// Bound the complete packet before growing the metadata buffer.
 	payloadSize := 1 + protowire.SizeBytes(frameSize)
-	var headerSize int
-	if header != nil {
-		headerSize = header.SizeVT()
-		payloadSize += 1 + protowire.SizeBytes(headerSize)
+	var formatSize int
+	if format != nil {
+		formatSize = format.SizeVT()
+		payloadSize += 1 + protowire.SizeBytes(formatSize)
 	}
 	if payloadSize > MaxPacketSize {
 		return stream_packet.ErrMessageTooLarge
@@ -50,11 +51,11 @@ func (w *PictureWriter) WriteFrame(header *frametrack.GroupHeader, frame *framet
 	// Encode the small prefix and leave the access unit in GStreamer memory.
 	w.prefix = append(w.prefix[:0], 0, 0, 0, 0)
 	binary.LittleEndian.PutUint32(w.prefix, uint32(payloadSize)) //nolint:gosec // MaxPacketSize bounds the length.
-	if header != nil {
-		w.prefix = appendSizedField(w.prefix, groupField, headerSize)
+	if format != nil {
+		w.prefix = appendSizedField(w.prefix, formatField, formatSize)
 		start := len(w.prefix)
-		w.prefix = slices.Grow(w.prefix, headerSize)[:start+headerSize]
-		if _, err := header.MarshalToSizedBufferVT(w.prefix[start:]); err != nil {
+		w.prefix = slices.Grow(w.prefix, formatSize)[:start+formatSize]
+		if _, err := format.MarshalToSizedBufferVT(w.prefix[start:]); err != nil {
 			return err
 		}
 	}

@@ -28,12 +28,12 @@ func TestH264SourceLoop(t *testing.T) {
 	var previous time.Time
 	for n := range 61 {
 		// Read through both parts of the clip and its first repeated picture.
-		header, frame, err := source.ReadFrame(t.Context())
+		format, frame, err := source.ReadFrame(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := n%30 == 0; frame.GetKeyframe() != want || (header != nil) != want {
-			t.Fatalf("frame %d keyframe = %v, header = %v, want keyframe = %v", n, frame.GetKeyframe(), header, want)
+		if want := n%30 == 0; frame.GetKeyframe() != want || (format != nil) != want {
+			t.Fatalf("frame %d keyframe = %v, format = %v, want keyframe = %v", n, frame.GetKeyframe(), format, want)
 		}
 		captured := frame.GetCapturedAt().AsTime()
 		if !captured.After(previous) {
@@ -42,12 +42,12 @@ func TestH264SourceLoop(t *testing.T) {
 		previous = captured
 
 		// Check the description on each independently decoded group.
-		if header != nil {
-			desc := header.GetDecoderDescription()
-			if header.GetCodec() != frametrack.Codec_CODEC_H264_AVC ||
-				header.GetWidth() != Width || header.GetHeight() != Height ||
+		if format != nil {
+			desc := format.GetDecoderDescription()
+			if format.GetCodec() != frametrack.Codec_CODEC_H264_AVC ||
+				format.GetWidth() != Width || format.GetHeight() != Height ||
 				len(desc) < 7 || desc[0] != 1 || desc[4]&3 != 3 || desc[5]&31 == 0 {
-				t.Fatalf("frame %d has invalid AVC configuration: %v", n, header)
+				t.Fatalf("frame %d has invalid AVC configuration: %v", n, format)
 			}
 		}
 

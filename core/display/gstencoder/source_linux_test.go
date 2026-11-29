@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/s4wave/spacewave/core/frametrack"
+	"github.com/s4wave/spacewave/core/track"
 	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
 )
 
@@ -31,11 +32,11 @@ func TestSourceGPU(t *testing.T) {
 	t.Cleanup(func() { _ = source.Close() })
 
 	// Read the opening AVC configuration and an actual IDR NAL unit.
-	header, frame, err := source.ReadFrame(t.Context())
+	format, frame, err := source.ReadFrame(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkIDR(t, header, frame)
+	checkIDR(t, format, frame)
 	first := time.Now()
 
 	// Request mid-GOP IDRs and require the very next picture to carry each one.
@@ -49,13 +50,13 @@ func TestSourceGPU(t *testing.T) {
 		}
 
 		// Verify each request through the same protobuf reader the track uses.
-		header, frame, err := source.ReadFrame(t.Context())
+		format, frame, err := source.ReadFrame(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
 		if request {
 			maxLatency = max(maxLatency, time.Since(requested))
-			checkIDR(t, header, frame)
+			checkIDR(t, format, frame)
 			continue
 		}
 		if frame.GetKeyframe() {
@@ -80,14 +81,14 @@ func TestSourceGPU(t *testing.T) {
 }
 
 // checkIDR checks the AVC description and scans the access unit for an IDR NAL.
-func checkIDR(t *testing.T, header *frametrack.GroupHeader, frame *frametrack.Frame) {
+func checkIDR(t *testing.T, format *frametrack.PictureFormat, frame *track.Frame) {
 	// Read the NAL length width from the hardware encoder's AVC description.
 	t.Helper()
-	config := header.GetDecoderDescription()
-	if header.GetWidth() != 1920 || header.GetHeight() != 1080 ||
-		header.GetCodec() != frametrack.Codec_CODEC_H264_AVC || len(config) < 7 || config[0] != 1 ||
+	config := format.GetDecoderDescription()
+	if format.GetWidth() != 1920 || format.GetHeight() != 1080 ||
+		format.GetCodec() != frametrack.Codec_CODEC_H264_AVC || len(config) < 7 || config[0] != 1 ||
 		!frame.GetKeyframe() {
-		t.Fatalf("expected a 1080p AVC keyframe with decoder configuration, got %v", header)
+		t.Fatalf("expected a 1080p AVC keyframe with decoder configuration, got %v", format)
 	}
 	if config[4]&3 != 3 {
 		t.Fatalf("expected four-byte NAL lengths, got %d", config[4]&3+1)
@@ -127,10 +128,10 @@ func checkPictureWire(t *testing.T) {
 	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
 	writer := NewPictureWriter(int(w.Fd()))
 	packet := &frametrack.FramePacket{
-		Header: &frametrack.GroupHeader{Codec: frametrack.Codec_CODEC_H264_AVC, DecoderDescription: []byte{1, 2}},
-		Frame:  &frametrack.Frame{Keyframe: true, Data: []byte{3, 4}},
+		Format: &frametrack.PictureFormat{Codec: frametrack.Codec_CODEC_H264_AVC, DecoderDescription: []byte{1, 2}},
+		Frame:  &track.Frame{Keyframe: true, Data: []byte{3, 4}},
 	}
-	if err := writer.WriteFrame(packet.Header, packet.Frame); err != nil {
+	if err := writer.WriteFrame(packet.Format, packet.Frame); err != nil {
 		t.Fatal(err)
 	}
 	_ = w.Close()
@@ -149,9 +150,9 @@ func checkPictureWire(t *testing.T) {
 	}
 
 	// Decoding leaves the immutable packet's access unit in its original buffer.
-	header, frame, err := decodePicture(encoded[4:])
-	if err != nil || !packet.Header.EqualVT(header) || !packet.Frame.EqualVT(frame) {
-		t.Fatalf("decoded packet = %v, %v, error %v", header, frame, err)
+	format, frame, err := decodePicture(encoded[4:])
+	if err != nil || !packet.Format.EqualVT(format) || !packet.Frame.EqualVT(frame) {
+		t.Fatalf("decoded packet = %v, %v, error %v", format, frame, err)
 	}
 	if &frame.Data[0] != &encoded[len(encoded)-len(frame.Data)] {
 		t.Fatal("decoded access unit did not borrow packet bytes")
@@ -172,8 +173,8 @@ func checkSourceQueuedDelta(t *testing.T) {
 		io.WriteCloser
 	}{WriteCloser: output}, MaxPacketSize)
 	if err := packets.SendMsgs(
-		&frametrack.FramePacket{Frame: &frametrack.Frame{Data: []byte{1}}},
-		&frametrack.FramePacket{Frame: &frametrack.Frame{Keyframe: true, Data: []byte{2}}},
+		&frametrack.FramePacket{Frame: &track.Frame{Data: []byte{1}}},
+		&frametrack.FramePacket{Frame: &track.Frame{Keyframe: true, Data: []byte{2}}},
 	); err != nil {
 		t.Fatal(err)
 	}

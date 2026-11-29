@@ -41,7 +41,7 @@ async function testPicture(step: number): Promise<FrameEvent> {
     state: {
       case: 'frame',
       value: {
-        header: { codec: Codec.JPEG },
+        format: { codec: Codec.JPEG },
         frame: {
           data: new Uint8Array(await blob.arrayBuffer()),
           keyframe: true,

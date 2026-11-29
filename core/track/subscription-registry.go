@@ -1,4 +1,4 @@
-package frametrack
+package track
 
 import (
 	"context"
@@ -65,7 +65,7 @@ func (r *SubscriptionRegistry) Register(
 	}
 	device := control.GetPeerID()
 	if device == "" || readGroup == nil {
-		return nil, nil, errors.New("frame subscription requires a Device peer and reader")
+		return nil, nil, errors.New("track subscription requires a Device peer and reader")
 	}
 	id := rand.Text()
 	subCtx, cancel := context.WithCancel(ctx)
@@ -118,13 +118,13 @@ func (r *SubscriptionRegistry) HandleDirective(_ context.Context, instance direc
 func (r *SubscriptionRegistry) HandleMountedStream(ctx context.Context, ms link.MountedStream) error {
 	// Reject unsolicited peers before reading their headers.
 	if ms.GetOpenOpts().Unreliable {
-		return errors.New("frame groups require a reliable stream")
+		return errors.New("track groups require a reliable stream")
 	}
 	r.mtx.Lock()
 	set := r.peers[ms.GetPeerID()]
 	r.mtx.Unlock()
 	if set == nil {
-		return errors.New("frame group peer has no live subscription")
+		return errors.New("track group peer has no live subscription")
 	}
 
 	// Read the header off the transport's stream dispatch path.

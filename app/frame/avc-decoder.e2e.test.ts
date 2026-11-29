@@ -22,13 +22,13 @@ async function readClipParts() {
 test('an AVC gap holds the last picture until the next keyframe decodes', async () => {
   // Use the same description and access units as the Device's source.
   const { description, key, delta } = await readClipParts()
-  const header = {
+  const format = {
     codec: Codec.H264_AVC,
     width: 640,
     height: 360,
     decoderDescription: description,
-    groupSequence: 1n,
   }
+  const group = (sequence: bigint) => ({ sequence, format })
   const pictures: number[] = []
   let nextPicture = Promise.withResolvers<number>()
   const decoder = new AvcDecoder(
@@ -42,24 +42,22 @@ test('an AVC gap holds the last picture until the next keyframe decodes', async 
 
   try {
     // Decode a real IDR before simulating the missing start of the next group.
-    decoder.push(header, { keyframe: true, data: key, capturedAt: new Date(1) })
+    decoder.push(group(1n), {
+      keyframe: true,
+      data: key,
+      capturedAt: new Date(1),
+    })
     expect(await nextPicture.promise).toBe(1)
 
     // Both a leading delta and a late frame from the old group must be dropped.
     nextPicture = Promise.withResolvers<number>()
-    decoder.push(
-      { ...header, groupSequence: 2n },
-      { data: delta, capturedAt: new Date(2) },
-    )
-    decoder.push(header, { data: delta, capturedAt: new Date(3) })
-    decoder.push(
-      { ...header, groupSequence: 3n },
-      {
-        keyframe: true,
-        data: key,
-        capturedAt: new Date(4),
-      },
-    )
+    decoder.push(group(2n), { data: delta, capturedAt: new Date(2) })
+    decoder.push(group(1n), { data: delta, capturedAt: new Date(3) })
+    decoder.push(group(3n), {
+      keyframe: true,
+      data: key,
+      capturedAt: new Date(4),
+    })
     expect(await nextPicture.promise).toBe(2)
     expect(pictures).toEqual([1000, 4000])
   } finally {

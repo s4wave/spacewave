@@ -171,7 +171,7 @@ func ioctl[T any](fd int, direction, number uintptr, arg *T) error {
 }
 
 // selectFormat selects the preferred compressed capture format at the device's current size.
-func selectFormat(fd int) (*frametrack.GroupHeader, error) {
+func selectFormat(fd int) (*frametrack.PictureFormat, error) {
 	// Check the opened node's capture capabilities.
 	var caps capabilities
 	if err := ioctl(fd, ioctlRead, vidiocQuerycap, &caps); err != nil {
@@ -205,7 +205,7 @@ func selectFormat(fd int) (*frametrack.GroupHeader, error) {
 	}
 
 	// Publish the size the driver actually negotiated.
-	return &frametrack.GroupHeader{
+	return &frametrack.PictureFormat{
 		Codec:  codec,
 		Width:  image.width,
 		Height: image.height,

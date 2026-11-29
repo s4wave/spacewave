@@ -33,12 +33,8 @@ async function jpegPicture(): Promise<FrameEvent> {
     state: {
       case: 'frame',
       value: {
-        header: {
-          codec: Codec.JPEG,
-          width: 160,
-          height: 90,
-          groupSequence: 1n,
-        },
+        format: { codec: Codec.JPEG, width: 160, height: 90 },
+        groupSequence: 1n,
         frame: {
           keyframe: true,
           data: new Uint8Array(await bitmap.arrayBuffer()),

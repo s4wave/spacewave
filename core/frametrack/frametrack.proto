@@ -1,17 +1,11 @@
 syntax = "proto3";
 package s4wave.frametrack;
 
-import "google/protobuf/timestamp.proto";
+import "github.com/s4wave/spacewave/core/track/track.proto";
 
 option go_package = "github.com/s4wave/spacewave/core/frametrack;frametrack";
 
-// Subscription is the viewer's first message on the track's control stream.
-message Subscription {
-  // SubscriptionId is the viewer-assigned identifier echoed by each group.
-  string subscription_id = 1;
-}
-
-// Codec identifies the encoding of every frame in a group.
+// Codec identifies the encoding of every picture in a group.
 enum Codec {
   // CODEC_UNKNOWN indicates that the encoding was omitted.
   CODEC_UNKNOWN = 0;
@@ -21,31 +15,18 @@ enum Codec {
   CODEC_H264_AVC = 2;
 }
 
-// GroupHeader is the first message on a reliable group stream.
-message GroupHeader {
-  // SubscriptionId identifies the control stream's subscription.
-  string subscription_id = 1;
-  // GroupSequence starts at one and increases with each group the sender opens.
-  uint64 group_sequence = 2;
-  // Codec identifies the encoding of the frames that follow.
-  Codec codec = 3;
-  // Width is the coded frame width in pixels.
-  uint32 width = 4;
-  // Height is the coded frame height in pixels.
-  uint32 height = 5;
+// PictureFormat is a picture group's format, carried as the track group
+// header's format.
+message PictureFormat {
+  // Codec identifies the encoding of the pictures that follow.
+  Codec codec = 1;
+  // Width is the coded picture width in pixels.
+  uint32 width = 2;
+  // Height is the coded picture height in pixels.
+  uint32 height = 3;
   // DecoderDescription is the AVCDecoderConfigurationRecord for H.264 AVC.
   // JPEG groups leave it empty.
-  bytes decoder_description = 6;
-}
-
-// Frame carries one coded picture in the group's decode order.
-message Frame {
-  // CapturedAt is the source's capture time for this picture.
-  .google.protobuf.Timestamp captured_at = 1;
-  // Keyframe marks an independently decodable picture given the group header.
-  bool keyframe = 2;
-  // Data is the coded picture in the group's codec.
-  bytes data = 3;
+  bytes decoder_description = 4;
 }
 
 // Input is one event sent on an admitted display's subscription stream.
@@ -86,20 +67,19 @@ message FrameEvent {
   // State reports the accepted subscription or the next coded picture.
   oneof state {
     // Opened reports that the Device accepted the subscription.
-    FrameTrackOpened opened = 1;
+    .s4wave.track.Opened opened = 1;
     // Frame carries one access unit in decode order.
     FramePacket frame = 2;
   }
 }
 
-// FrameTrackOpened acknowledges an admitted subscription on the control stream.
-message FrameTrackOpened {
-}
-
 // FramePacket carries one coded picture from the current group.
 message FramePacket {
-  // Header describes the group on its opening keyframe. Deltas omit it.
-  GroupHeader header = 1;
+  // Format describes the group on its opening keyframe. Deltas omit it.
+  PictureFormat format = 1;
   // Frame carries the picture in group decode order.
-  Frame frame = 2;
+  .s4wave.track.Frame frame = 2;
+  // GroupSequence identifies the group on its opening keyframe. Deltas leave
+  // it zero and belong to the last keyframe's group.
+  uint64 group_sequence = 3;
 }

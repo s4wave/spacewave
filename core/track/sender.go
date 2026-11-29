@@ -1,7 +1,9 @@
-// Package frametrack sends live pictures as independently decodable groups.
+// Package track sends a live stream of coded units as independently decodable
+// groups. It reads only a frame's keyframe flag and a group's identity; the codec
+// that composes it defines the group format and the units.
 // Each control or group packet begins with the protobuf payload's byte count
 // as a little-endian uint32.
-package frametrack
+package track
 
 import (
 	"cmp"
@@ -82,7 +84,7 @@ func NewSender(
 // Send queues a frame in capture order without waiting for stream I/O.
 // A keyframe supplies the group format in header. The sender assigns the
 // subscription ID and sequence. Deltas can pass a nil header.
-// The caller keeps the frame and the decoder description immutable after Send.
+// The caller keeps the frame and the format immutable after Send.
 // Call Send with frames from one source in capture order.
 // A true result means the sender queued the frame for writing.
 func (s *Sender) Send(header *GroupHeader, frame *Frame) bool {
@@ -111,12 +113,9 @@ func (s *Sender) Send(header *GroupHeader, frame *Frame) bool {
 			group.frames[0] = frame
 			s.sequence++
 			groupHeader = GroupHeader{
-				SubscriptionId:     subscriptionID,
-				GroupSequence:      s.sequence,
-				Codec:              header.GetCodec(),
-				Width:              header.GetWidth(),
-				Height:             header.GetHeight(),
-				DecoderDescription: header.GetDecoderDescription(),
+				SubscriptionId: subscriptionID,
+				GroupSequence:  s.sequence,
+				Format:         header.GetFormat(),
 			}
 			s.group = group
 			s.keyRequested = false

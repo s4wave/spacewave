@@ -12,6 +12,7 @@ import (
 
 	"github.com/aperturerobotics/util/promise"
 	"github.com/s4wave/spacewave/core/frametrack"
+	"github.com/s4wave/spacewave/core/track"
 	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
 )
 
@@ -112,7 +113,7 @@ func (s *Source) CanRequestKeyframe() bool {
 
 // ReadFrame reads one AVC access unit. Use a single reader per source.
 // Canceling its context stops the source.
-func (s *Source) ReadFrame(ctx context.Context) (*frametrack.GroupHeader, *frametrack.Frame, error) {
+func (s *Source) ReadFrame(ctx context.Context) (*frametrack.PictureFormat, *track.Frame, error) {
 	// Bind the track's lifetime once for all reads made with that context.
 	if cause := context.Cause(ctx); cause != nil {
 		s.stop(cause)
@@ -125,7 +126,7 @@ func (s *Source) ReadFrame(ctx context.Context) (*frametrack.GroupHeader, *frame
 	// Skip queued deltas when a viewer is waiting to start a new group.
 	for {
 		// Report deliberate shutdown or the encoder's terminal failure.
-		header, frame, err := readPicture(s.pictures, &s.prefix)
+		format, frame, err := readPicture(s.pictures, &s.prefix)
 		if ctx.Err() != nil {
 			cause := context.Cause(ctx)
 			s.stop(cause)
@@ -148,7 +149,7 @@ func (s *Source) ReadFrame(ctx context.Context) (*frametrack.GroupHeader, *frame
 		deliver := !s.waitingIDR
 		s.mtx.Unlock()
 		if deliver {
-			return header, frame, nil
+			return format, frame, nil
 		}
 	}
 }

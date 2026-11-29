@@ -1,4 +1,4 @@
-package frametrack
+package track
 
 import (
 	"io"
@@ -31,19 +31,9 @@ func NewGroupReader(strm io.ReadWriteCloser) (*GroupReader, error) {
 		return nil, err
 	}
 
-	// Require the identity and format the decoder needs for this group.
-	if header.GetSubscriptionId() == "" || header.GetGroupSequence() == 0 ||
-		header.GetWidth() == 0 || header.GetHeight() == 0 {
-		return nil, errors.New("frame group is missing its identity or size")
-	}
-	switch header.GetCodec() {
-	case Codec_CODEC_JPEG:
-	case Codec_CODEC_H264_AVC:
-		if len(header.GetDecoderDescription()) == 0 {
-			return nil, errors.New("H.264 frame group is missing its decoder description")
-		}
-	default:
-		return nil, errors.New("unsupported frame group codec")
+	// Require the identity the registry routes on. The codec checks the format.
+	if header.GetSubscriptionId() == "" || header.GetGroupSequence() == 0 {
+		return nil, errors.New("track group is missing its identity")
 	}
 
 	return &GroupReader{session: session, header: header}, nil
@@ -54,7 +44,7 @@ func (r *GroupReader) Header() *GroupHeader {
 	return r.header
 }
 
-// ReadFrame reads the next picture. The caller stops reading at the first error.
+// ReadFrame reads the next frame. The caller stops reading at the first error.
 func (r *GroupReader) ReadFrame() (*Frame, error) {
 	// Decode one complete frame.
 	frame := new(Frame)
@@ -62,8 +52,9 @@ func (r *GroupReader) ReadFrame() (*Frame, error) {
 		return nil, err
 	}
 
-	// Accept a keyframe at the start and deltas only within an H.264 group.
-	if frame.GetKeyframe() == r.started || (r.started && r.header.GetCodec() == Codec_CODEC_JPEG) {
+	// Accept a keyframe at the start and deltas after it. A codec whose units
+	// are all keyframes, such as JPEG, sends one frame per group.
+	if frame.GetKeyframe() == r.started {
 		return nil, errors.New("frame violates the group's keyframe order")
 	}
 	r.started = true

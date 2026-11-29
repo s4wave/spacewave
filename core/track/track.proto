@@ -1,0 +1,39 @@
+syntax = "proto3";
+package s4wave.track;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/s4wave/spacewave/core/track;track";
+
+// Subscription is the viewer's first message on the track's control stream.
+message Subscription {
+  // SubscriptionId is the viewer-assigned identifier echoed by each group.
+  string subscription_id = 1;
+}
+
+// Opened acknowledges an admitted subscription on the control stream.
+message Opened {
+}
+
+// GroupHeader is the first message on a reliable group stream.
+message GroupHeader {
+  // SubscriptionId identifies the control stream's subscription.
+  string subscription_id = 1;
+  // GroupSequence starts at one and increases with each group the sender opens.
+  uint64 group_sequence = 2;
+  // Format is the codec's description of the frames that follow, such as a
+  // picture's encoding and size. The track carries it without reading it; the
+  // codec that composes the track defines and checks it.
+  bytes format = 3;
+}
+
+// Frame carries one coded unit in the group's order.
+message Frame {
+  // CapturedAt is the source's capture time for this unit.
+  .google.protobuf.Timestamp captured_at = 1;
+  // Keyframe marks a unit that needs only the group's format to decode. A
+  // group opens with a keyframe and continues with units that are not.
+  bool keyframe = 2;
+  // Data is the coded unit in the group's format.
+  bytes data = 3;
+}

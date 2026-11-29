@@ -1,4 +1,4 @@
-package frametrack
+package track
 
 import (
 	"context"
@@ -48,10 +48,7 @@ func TestSenderRecoversFromFullQueue(t *testing.T) {
 		defer sender.Close()
 
 		// Read the header and hold the first frame inside its blocked write.
-		header := &GroupHeader{
-			Codec: Codec_CODEC_H264_AVC, Width: 640, Height: 360,
-			DecoderDescription: []byte{1, 2, 3},
-		}
+		header := &GroupHeader{Format: []byte{1, 2, 3}}
 		key := &Frame{CapturedAt: &timestamp.Timestamp{Seconds: 1}, Keyframe: true, Data: []byte{1}}
 		if !sender.Send(header, key) {
 			t.Fatal("sender rejected the initial keyframe")
@@ -126,7 +123,7 @@ func TestSenderRecoversFromFailedOpen(t *testing.T) {
 		defer sender.Close()
 
 		// A failed open discards the group and requests its replacement.
-		header := &GroupHeader{Codec: Codec_CODEC_JPEG, Width: 640, Height: 360}
+		header := &GroupHeader{Format: []byte{1}}
 		key := &Frame{Keyframe: true, Data: []byte{1}}
 		sender.Send(header, key)
 		synctest.Wait()

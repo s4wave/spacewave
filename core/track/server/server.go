@@ -1,7 +1,7 @@
 //go:build !js
 
-// Package frametrack_server serves frame tracks on a Device Session.
-package frametrack_server
+// Package track_server serves tracks on a Device Session.
+package track_server
 
 import (
 	"context"
@@ -10,14 +10,19 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/directive"
-	"github.com/s4wave/spacewave/core/frametrack"
+	"github.com/s4wave/spacewave/core/track"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/protocol"
 	"github.com/sirupsen/logrus"
 )
 
-// Server serves a shared frame track for one controller execution.
+// Control holds an admitted viewer's control stream after the subscription,
+// such as to read the viewer's input, and returns when the stream ends. It
+// writes nothing to the stream. The subscription lasts until it returns.
+type Control func(ctx context.Context, control io.ReadWriteCloser)
+
+// Server serves a shared track for one controller execution.
 type Server struct {
 	// ctx ends every control stream when the source stops.
 	ctx context.Context
@@ -26,32 +31,34 @@ type Server struct {
 	// b is the Session bus that owns the incoming links.
 	b bus.Bus
 	// track fans one source out to admitted viewers.
-	track *frametrack.Track
+	track *track.Track
 	// protocol identifies this track's control stream.
 	protocol protocol.ID
 	// window bounds each viewer's pending frames, including the active write.
 	window int
-	// input binds each admitted viewer. Nil makes the track view-only.
-	input func() Input
+	// control holds each admitted viewer's control stream. Nil makes the track
+	// view-only.
+	control Control
 }
 
 // Serve runs the track and publishes its handler on the Device's Session bus.
-// It takes ownership of source. Each admitted viewer gets its own input binding.
+// It takes ownership of source. control holds each admitted viewer's control
+// stream; nil ends a subscription when its viewer sends any data or closes.
 func Serve(
 	ctx context.Context,
 	le *logrus.Entry,
 	b bus.Bus,
 	id protocol.ID,
-	source frametrack.Source,
+	source track.Source,
 	window int,
-	input func() Input,
+	control Control,
 ) error {
 	// Bind the source and control streams to this controller execution.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	s := &Server{
-		ctx: ctx, le: le, b: b, track: frametrack.NewTrack(source),
-		protocol: id, window: window, input: input,
+		ctx: ctx, le: le, b: b, track: track.NewTrack(source),
+		protocol: id, window: window, control: control,
 	}
 
 	// Publish the handler while the track runs and withdraw it on return.
@@ -76,7 +83,7 @@ func (s *Server) HandleDirective(_ context.Context, di directive.Instance) ([]di
 func (s *Server) HandleMountedStream(ctx context.Context, ms link.MountedStream) error {
 	// The subscription and its ordered input share a reliable stream.
 	if ms.GetOpenOpts().Unreliable {
-		return errors.New("frame control requires a reliable stream")
+		return errors.New("track control requires a reliable stream")
 	}
 
 	// Leave mounted stream dispatch free to admit more viewers.
@@ -102,13 +109,13 @@ func (s *Server) serve(linkCtx context.Context, ms link.MountedStream) {
 	}()
 	if err != nil {
 		if ctx.Err() == nil {
-			s.le.WithError(err).WithField("remote-peer", ms.GetPeerID()).Warn("frame track peer refused")
+			s.le.WithError(err).WithField("remote-peer", ms.GetPeerID()).Warn("track peer refused")
 		}
 		return
 	}
 
 	// Decode the subscription and retain the link used for its group streams.
-	subscription, err := frametrack.ReadSubscription(control)
+	subscription, err := track.ReadSubscription(control)
 	if err != nil {
 		return
 	}
@@ -126,38 +133,17 @@ func (s *Server) serve(linkCtx context.Context, ms link.MountedStream) {
 	defer release()
 
 	// Confirm admission before input travels on this subscription.
-	if err := frametrack.WriteAccepted(control); err != nil {
+	if err := track.WriteAccepted(control); err != nil {
 		return
 	}
 
 	// View-only subscriptions end on extra data or EOF.
-	if s.input == nil {
+	if s.control == nil {
 		var extra [1]byte
 		_, _ = io.ReadFull(control, extra[:])
 		return
 	}
-
-	// Release this viewer's held input when its control stream ends.
-	sink := s.input()
-	defer func() {
-		if err := sink.Close(); err != nil && s.ctx.Err() == nil {
-			s.le.WithError(err).Warn("release display input")
-		}
-	}()
-
-	// Apply only complete input events from the live subscription.
-	for {
-		input, err := frametrack.ReadInput(control)
-		if err != nil || ctx.Err() != nil {
-			return
-		}
-		if err := sink.Send(ctx, input); err != nil {
-			if ctx.Err() == nil {
-				s.le.WithError(err).Warn("send display input")
-			}
-			return
-		}
-	}
+	s.control(ctx, control)
 }
 
 // _ is a type assertion.

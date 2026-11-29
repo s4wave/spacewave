@@ -1,11 +1,10 @@
 import {
   Codec,
   type FrameEvent,
-  type GroupHeader,
   type Input,
 } from '@s4wave/core/frametrack/frametrack.pb.js'
 
-import { AvcDecoder } from './avc-decoder.js'
+import { AvcDecoder, type PictureGroup } from './avc-decoder.js'
 
 // OpenFrameTrack yields the Device's opened event and pictures until canceled.
 export type OpenFrameTrack = (signal: AbortSignal) => AsyncIterable<FrameEvent>
@@ -161,7 +160,7 @@ export function playFrames(
   // Read the track until it ends or fails.
   void (async () => {
     let opened = false
-    let group: GroupHeader | undefined
+    let group: PictureGroup | undefined
     try {
       for await (const event of open(abort.signal)) {
         if (abort.signal.aborted) return
@@ -170,18 +169,18 @@ export function playFrames(
           report({ kind: 'opened' })
         }
         if (event.state?.case !== 'frame') continue
-        const { header, frame } = event.state.value
+        const { format, frame, groupSequence } = event.state.value
         if (!frame) {
           throw new Error('The Device sent an incomplete picture.')
         }
         if (frame.keyframe) {
-          group = header
+          group = format ? { sequence: groupSequence ?? 0n, format } : undefined
           if (!group) avc.close()
         }
         if (!group) continue
 
         // Forward the picture to the decoder selected by the keyframe.
-        codec = group.codec ?? Codec.UNKNOWN
+        codec = group.format.codec ?? Codec.UNKNOWN
         switch (codec) {
           case Codec.JPEG:
             avc.close()

@@ -1,7 +1,13 @@
-import type {
-  Frame,
-  GroupHeader,
-} from '@s4wave/core/frametrack/frametrack.pb.js'
+import type { PictureFormat } from '@s4wave/core/frametrack/frametrack.pb.js'
+import type { Frame } from '@s4wave/core/track/track.pb.js'
+
+/** PictureGroup is the group a keyframe opened: its sequence and format. */
+export interface PictureGroup {
+  /** sequence is the Device's group counter, rising with each new group. */
+  sequence: bigint
+  /** format describes every picture in the group. */
+  format: PictureFormat
+}
 
 // decodeWindow caps the frames waiting for the browser's decoder.
 const decodeWindow = 4
@@ -20,9 +26,9 @@ export class AvcDecoder {
   ) {}
 
   /** push accepts the next access unit, waiting for a keyframe after a gap. */
-  public push(header: GroupHeader, frame: Frame): void {
+  public push(group: PictureGroup, frame: Frame): void {
     // A group change ends the old prefix and its queued output.
-    const sequence = header.groupSequence ?? 0n
+    const sequence = group.sequence
     if (sequence < this.group) return
     if (sequence > this.group) {
       this.close()
@@ -31,7 +37,7 @@ export class AvcDecoder {
 
     // A decoder can start only at a keyframe with its parameter sets.
     const decoder =
-      this.decoder ?? (frame.keyframe ? this.open(header) : undefined)
+      this.decoder ?? (frame.keyframe ? this.open(group.format) : undefined)
     if (!decoder) return
 
     // A full queue cuts this group. Deltas after the cut need the lost frame.
@@ -66,12 +72,12 @@ export class AvcDecoder {
   }
 
   /** open configures WebCodecs for the access units in one group. */
-  private open(header: GroupHeader): VideoDecoder {
+  private open(format: PictureFormat): VideoDecoder {
     // The configuration record supplies both the codec ID and parameter sets.
     if (typeof VideoDecoder === 'undefined') {
       throw new Error('This browser cannot decode H.264 pictures.')
     }
-    const description = header.decoderDescription
+    const description = format.decoderDescription
     if (!description || description.byteLength < 7 || description[0] !== 1) {
       throw new Error('The Device sent an invalid H.264 decoder description.')
     }
@@ -96,8 +102,8 @@ export class AvcDecoder {
     // AVC access units use length-prefixed NAL units and a separate description.
     decoder.configure({
       codec: `avc1.${profile}`,
-      codedWidth: header.width,
-      codedHeight: header.height,
+      codedWidth: format.width,
+      codedHeight: format.height,
       description: description as BufferSource,
       optimizeForLatency: true,
     })

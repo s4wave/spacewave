@@ -7,6 +7,7 @@ import (
 
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/s4wave/spacewave/core/frametrack"
+	"github.com/s4wave/spacewave/core/track"
 )
 
 // barsClip holds the immutable, video-only FLV fixture.
@@ -20,8 +21,8 @@ const firstTag = 13
 // H264Source loops the embedded bars at 30 frames per second in decode order.
 // One caller reads frames in capture order.
 type H264Source struct {
-	// header holds the common AVC configuration for each keyframe.
-	header *frametrack.GroupHeader
+	// format holds the common AVC configuration for each keyframe.
+	format *frametrack.PictureFormat
 	// start is the first picture after the AVC configuration.
 	start int
 	// offset is the next video tag to read.
@@ -35,7 +36,7 @@ func NewH264Source() *H264Source {
 	// Read the AVC sequence header before the first coded picture.
 	_, description, start := readBarsTag(firstTag)
 	return &H264Source{
-		header: &frametrack.GroupHeader{
+		format: &frametrack.PictureFormat{
 			Codec:              frametrack.Codec_CODEC_H264_AVC,
 			Width:              Width,
 			Height:             Height,
@@ -54,7 +55,7 @@ func (s *H264Source) CanRequestKeyframe() bool {
 
 // ReadFrame waits for the next tick and returns the next immutable AVC access
 // unit.
-func (s *H264Source) ReadFrame(ctx context.Context) (*frametrack.GroupHeader, *frametrack.Frame, error) {
+func (s *H264Source) ReadFrame(ctx context.Context) (*frametrack.PictureFormat, *track.Frame, error) {
 	// Pace playback with the same clock as the JPEG test pattern.
 	captured, err := s.next(ctx)
 	if err != nil {
@@ -70,11 +71,11 @@ func (s *H264Source) ReadFrame(ctx context.Context) (*frametrack.GroupHeader, *f
 
 	// Carry the AVC description on the keyframes that open the groups.
 	keyframe := videoHeader>>4 == 1
-	var header *frametrack.GroupHeader
+	var format *frametrack.PictureFormat
 	if keyframe {
-		header = s.header
+		format = s.format
 	}
-	return header, &frametrack.Frame{
+	return format, &track.Frame{
 		CapturedAt: timestamp.New(captured),
 		Keyframe:   keyframe,
 		Data:       data,

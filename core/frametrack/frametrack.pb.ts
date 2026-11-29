@@ -5,10 +5,10 @@
 import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
-import { Timestamp } from '@aptre/protobuf-es-lite/google/protobuf/timestamp'
+import { Frame, Opened } from '../track/track.pb.js'
 
 /**
- * Codec identifies the encoding of every frame in a group.
+ * Codec identifies the encoding of every picture in a group.
  *
  * @generated from enum s4wave.frametrack.Codec
  */
@@ -39,47 +39,22 @@ export const Codec_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
- * Subscription is the viewer's first message on the track's control stream.
+ * PictureFormat is a picture group's format, carried as the track group
+ * header's format.
  *
- * @generated from message s4wave.frametrack.Subscription
+ * @generated from message s4wave.frametrack.PictureFormat
  */
-export interface Subscription {
+export interface PictureFormat {
   /**
-   * SubscriptionId is the viewer-assigned identifier echoed by each group.
-   */
-  subscriptionId?: string
-}
-
-export const Subscription: MessageType<Subscription> =
-  /* @__PURE__ */ createMessageType<Subscription>(
-    's4wave.frametrack.Subscription',
-    () => [[1, 'subscription_id', 9]],
-  )
-
-/**
- * GroupHeader is the first message on a reliable group stream.
- *
- * @generated from message s4wave.frametrack.GroupHeader
- */
-export interface GroupHeader {
-  /**
-   * SubscriptionId identifies the control stream's subscription.
-   */
-  subscriptionId?: string
-  /**
-   * GroupSequence starts at one and increases with each group the sender opens.
-   */
-  groupSequence?: bigint
-  /**
-   * Codec identifies the encoding of the frames that follow.
+   * Codec identifies the encoding of the pictures that follow.
    */
   codec?: Codec
   /**
-   * Width is the coded frame width in pixels.
+   * Width is the coded picture width in pixels.
    */
   width?: number
   /**
-   * Height is the coded frame height in pixels.
+   * Height is the coded picture height in pixels.
    */
   height?: number
   /**
@@ -89,45 +64,16 @@ export interface GroupHeader {
   decoderDescription?: Uint8Array
 }
 
-export const GroupHeader: MessageType<GroupHeader> =
-  /* @__PURE__ */ createMessageType<GroupHeader>(
-    's4wave.frametrack.GroupHeader',
+export const PictureFormat: MessageType<PictureFormat> =
+  /* @__PURE__ */ createMessageType<PictureFormat>(
+    's4wave.frametrack.PictureFormat',
     () => [
-      [1, 'subscription_id', 9],
-      [2, 'group_sequence', 4],
-      [3, 'codec', 14, 0, Codec_Enum],
-      [4, 'width', 13],
-      [5, 'height', 13],
-      [6, 'decoder_description', 12],
+      [1, 'codec', 14, 0, Codec_Enum],
+      [2, 'width', 13],
+      [3, 'height', 13],
+      [4, 'decoder_description', 12],
     ],
   )
-
-/**
- * Frame carries one coded picture in the group's decode order.
- *
- * @generated from message s4wave.frametrack.Frame
- */
-export interface Frame {
-  /**
-   * CapturedAt is the source's capture time for this picture.
-   */
-  capturedAt?: Date
-  /**
-   * Keyframe marks an independently decodable picture given the group header.
-   */
-  keyframe?: boolean
-  /**
-   * Data is the coded picture in the group's codec.
-   */
-  data?: Uint8Array
-}
-
-export const Frame: MessageType<Frame> =
-  /* @__PURE__ */ createMessageType<Frame>('s4wave.frametrack.Frame', () => [
-    [1, 'captured_at', 11, 0, Timestamp.codec],
-    [2, 'keyframe', 8],
-    [3, 'data', 12],
-  ])
 
 /**
  * Input is one event sent on an admitted display's subscription stream.
@@ -230,7 +176,7 @@ export interface FrameEvent {
    */
   state?:
     | { value?: undefined; case: undefined }
-    | { value: FrameTrackOpened; case: 'opened' }
+    | { value: Opened; case: 'opened' }
     | { value: FramePacket; case: 'frame' }
 }
 
@@ -238,22 +184,9 @@ export const FrameEvent: MessageType<FrameEvent> =
   /* @__PURE__ */ createMessageType<FrameEvent>(
     's4wave.frametrack.FrameEvent',
     () => [
-      [1, 'opened', 11, 0, FrameTrackOpened.codec, 'state'],
+      [1, 'opened', 11, 0, Opened.codec, 'state'],
       [2, 'frame', 11, 0, FramePacket.codec, 'state'],
     ],
-  )
-
-/**
- * FrameTrackOpened acknowledges an admitted subscription on the control stream.
- *
- * @generated from message s4wave.frametrack.FrameTrackOpened
- */
-export interface FrameTrackOpened {}
-
-export const FrameTrackOpened: MessageType<FrameTrackOpened> =
-  /* @__PURE__ */ createMessageType<FrameTrackOpened>(
-    's4wave.frametrack.FrameTrackOpened',
-    () => [],
   )
 
 /**
@@ -263,20 +196,26 @@ export const FrameTrackOpened: MessageType<FrameTrackOpened> =
  */
 export interface FramePacket {
   /**
-   * Header describes the group on its opening keyframe. Deltas omit it.
+   * Format describes the group on its opening keyframe. Deltas omit it.
    */
-  header?: GroupHeader
+  format?: PictureFormat
   /**
    * Frame carries the picture in group decode order.
    */
   frame?: Frame
+  /**
+   * GroupSequence identifies the group on its opening keyframe. Deltas leave
+   * it zero and belong to the last keyframe's group.
+   */
+  groupSequence?: bigint
 }
 
 export const FramePacket: MessageType<FramePacket> =
   /* @__PURE__ */ createMessageType<FramePacket>(
     's4wave.frametrack.FramePacket',
     () => [
-      [1, 'header', 11, 0, GroupHeader.codec],
+      [1, 'format', 11, 0, PictureFormat.codec],
       [2, 'frame', 11, 0, Frame.codec],
+      [3, 'group_sequence', 4],
     ],
   )

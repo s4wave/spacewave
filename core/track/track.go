@@ -1,4 +1,4 @@
-package frametrack
+package track
 
 import (
 	"context"
@@ -25,7 +25,7 @@ type Track struct {
 	stopped bool
 }
 
-// NewTrack takes ownership of a frame source. Run serves and closes it.
+// NewTrack takes ownership of a source. Run serves and closes it.
 func NewTrack(source Source) *Track {
 	// Expose keyframe requests only when the source can act on them.
 	track := &Track{source: source}
@@ -97,7 +97,7 @@ func (t *Track) Run(ctx context.Context) (err error) {
 	}()
 
 	for {
-		// Read a picture once, regardless of the number of viewers.
+		// Read a frame once, regardless of the number of viewers.
 		header, frame, err := t.source.ReadFrame(ctx)
 		if err == io.EOF {
 			return nil

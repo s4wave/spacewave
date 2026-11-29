@@ -1,4 +1,4 @@
-package frametrack
+package track
 
 import (
 	"context"
@@ -7,8 +7,8 @@ import (
 
 // Relay forwards the newest group's decodable prefix to one ordered consumer.
 type Relay struct {
-	// packets carries each accepted picture to the waiting consumer.
-	packets chan *FramePacket
+	// packets carries each accepted frame to the waiting consumer.
+	packets chan *Packet
 	// sender cuts a group whose consumer has fallen behind.
 	sender *Sender
 
@@ -21,11 +21,11 @@ type Relay struct {
 	last uint64
 }
 
-// NewRelay relays groups while ctx is live. window counts pending pictures and
+// NewRelay relays groups while ctx is live. window counts pending frames and
 // the active handoff to the consumer.
 func NewRelay(ctx context.Context, window int) (*Relay, error) {
-	// Hand each picture to the consumer without an additional queue or encode.
-	r := &Relay{packets: make(chan *FramePacket)}
+	// Hand each frame to the consumer without an additional queue or encode.
+	r := &Relay{packets: make(chan *Packet)}
 	sender, err := NewSender(ctx, "", window, r.writeGroup, nil)
 	if err != nil {
 		return nil, err
@@ -40,21 +40,21 @@ func (r *Relay) ReadGroup(_ context.Context, group *GroupReader) {
 	group.relayTo(r)
 }
 
-// ReadFrame takes the next picture or reports why ctx ended.
-// Only keyframes carry the group's decoding parameters.
+// ReadFrame takes the next frame or reports why ctx ended.
+// Only keyframes carry the group's header.
 // One consumer calls ReadFrame in delivery order.
-func (r *Relay) ReadFrame(ctx context.Context) (*FramePacket, error) {
+func (r *Relay) ReadFrame(ctx context.Context) (*Packet, error) {
 	for {
 		// Retiring a writer can race with its final handoff. Only the newest
-		// delivered group may contribute pictures from that point on.
+		// delivered group may contribute frames from that point on.
 		select {
 		case <-ctx.Done():
 			return nil, context.Cause(ctx)
 		case packet := <-r.packets:
-			sequence := packet.GetHeader().GetGroupSequence()
+			sequence := packet.Header.GetGroupSequence()
 			if sequence >= r.last {
 				r.last = sequence
-				if !packet.GetFrame().GetKeyframe() {
+				if !packet.Frame.GetKeyframe() {
 					packet.Header = nil
 				}
 				return packet, nil
@@ -69,13 +69,13 @@ func (r *Relay) writeGroup(ctx context.Context, header *GroupHeader, drain func(
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case r.packets <- &FramePacket{Header: header, Frame: frame}:
+		case r.packets <- &Packet{Header: header, Frame: frame}:
 			return nil
 		}
 	})
 }
 
-// enqueue admits a complete picture of the current or a newer group.
+// enqueue admits a complete frame of the current or a newer group.
 func (r *Relay) enqueue(header *GroupHeader, frame *Frame) bool {
 	// Hold the group ordering decision through the nonblocking queue append.
 	r.mtx.Lock()

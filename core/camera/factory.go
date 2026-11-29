@@ -10,8 +10,9 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/controller/callback"
 	"github.com/s4wave/spacewave/core/camera/v4l2"
-	frametrack_server "github.com/s4wave/spacewave/core/frametrack/server"
+	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/core/testpattern"
+	track_server "github.com/s4wave/spacewave/core/track/server"
 )
 
 // version is the camera controller version.
@@ -54,7 +55,7 @@ func (f *Factory) Construct(_ context.Context, conf config.Config, opts controll
 	return callback.NewCallbackController(info, func(ctx context.Context) error {
 		// With no device configured, serve the built-in JPEG pattern.
 		if device == "" {
-			return frametrack_server.Serve(ctx, le, f.b, ControlProtocolID, testpattern.NewJPEGSource(), 1, nil)
+			return track_server.Serve(ctx, le, f.b, ControlProtocolID, frametrack.TrackSource(testpattern.NewJPEGSource()), 1, nil)
 		}
 
 		// Serve the device's negotiated compressed frames.
@@ -63,7 +64,7 @@ func (f *Factory) Construct(_ context.Context, conf config.Config, opts controll
 			return err
 		}
 		// Leave room for H.264 deltas behind a keyframe in flight.
-		return frametrack_server.Serve(ctx, le, f.b, ControlProtocolID, source, 4, nil)
+		return track_server.Serve(ctx, le, f.b, ControlProtocolID, frametrack.TrackSource(source), 4, nil)
 	}, nil, nil), nil
 }
 

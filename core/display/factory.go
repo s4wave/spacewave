@@ -12,8 +12,8 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller/callback"
 	"github.com/s4wave/spacewave/core/display/gstencoder"
 	"github.com/s4wave/spacewave/core/frametrack"
-	frametrack_server "github.com/s4wave/spacewave/core/frametrack/server"
 	"github.com/s4wave/spacewave/core/testpattern"
+	track_server "github.com/s4wave/spacewave/core/track/server"
 )
 
 // version is the display controller version.
@@ -57,6 +57,12 @@ func (f *Factory) Construct(_ context.Context, config config.Config, opts contro
 	info := controller.NewInfo(ControllerID, version, "device display controller")
 	le := opts.GetLogger().WithField("controller", ControllerID)
 
+	// serve runs source's track, applying each viewer's input to observe.
+	serve := func(ctx context.Context, source frametrack.Source, window int, observe func(*frametrack.Input)) error {
+		input := frametrack.ServeInput(le, frametrack.ObserveInput(observe))
+		return track_server.Serve(ctx, le, f.b, id, frametrack.TrackSource(source), window, input)
+	}
+
 	// Serve one source per controller execution. Only JPEG can repaint bars.
 	return callback.NewCallbackController(info, func(ctx context.Context) error {
 		// Bind Plasma capture and its track to the same portal session.
@@ -70,24 +76,24 @@ func (f *Factory) Construct(_ context.Context, config config.Config, opts contro
 			if err != nil {
 				return err
 			}
-			return frametrack_server.Serve(ctx, le, f.b, id, source, 4, frametrack_server.ObserveInput(func(*frametrack.Input) {}))
+			return serve(ctx, source, 4, func(*frametrack.Input) {})
 		}
 
 		// The pre-encoded clip takes input without changing its pictures.
 		if codec == frametrack.Codec_CODEC_H264_AVC {
-			return frametrack_server.Serve(ctx, le, f.b, id, testpattern.NewH264Source(), 4, frametrack_server.ObserveInput(func(*frametrack.Input) {}))
+			return serve(ctx, testpattern.NewH264Source(), 4, func(*frametrack.Input) {})
 		}
 
 		// Draw the most recent pointer on the next JPEG from this source.
 		source := testpattern.NewJPEGSource()
-		return frametrack_server.Serve(ctx, le, f.b, id, source, 1, frametrack_server.ObserveInput(func(input *frametrack.Input) {
+		return serve(ctx, source, 1, func(input *frametrack.Input) {
 			if pointer := input.GetPointer(); pointer != nil {
 				source.SetPointer(image.Pt(
 					min(testpattern.Width-1, int(pointer.X*testpattern.Width)),
 					min(testpattern.Height-1, int(pointer.Y*testpattern.Height)),
 				))
 			}
-		}))
+		})
 	}, nil, nil), nil
 }
 

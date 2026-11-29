@@ -21,6 +21,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/display/gstencoder"
 	"github.com/s4wave/spacewave/core/frametrack"
+	"github.com/s4wave/spacewave/core/track"
 	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
 	"golang.org/x/sys/unix"
 )
@@ -105,7 +106,7 @@ func writePictures(pipeline *C.Pipeline, writer *gstencoder.PictureWriter) error
 	// Reuse both the cgo mapping and the protobuf metadata across frames.
 	picture := encoderPicture{}
 	picture.frame.CapturedAt = &picture.captured
-	picture.header.Codec = frametrack.Codec_CODEC_H264_AVC
+	picture.format.Codec = frametrack.Codec_CODEC_H264_AVC
 	var failure *C.GError
 
 	// Forward each completed sample before releasing its GStreamer reference.
@@ -132,10 +133,10 @@ func writePictures(pipeline *C.Pipeline, writer *gstencoder.PictureWriter) error
 type encoderPicture struct {
 	// mapped borrows one GStreamer sample during its synchronous write.
 	mapped C.Picture
-	// header carries the decoder configuration for a keyframe.
-	header frametrack.GroupHeader
+	// format carries the decoder configuration for a keyframe.
+	format frametrack.PictureFormat
 	// frame points into mapped for the duration of the write.
-	frame frametrack.Frame
+	frame track.Frame
 	// captured holds the timestamp referenced by frame.
 	captured timestamp.Timestamp
 }
@@ -149,7 +150,7 @@ func (p *encoderPicture) write(pipeline *C.Pipeline, sample *C.GstSample, writer
 	}
 	defer func() {
 		p.frame.Data = nil
-		p.header.DecoderDescription = nil
+		p.format.DecoderDescription = nil
 		C.unmap_picture(&p.mapped)
 	}()
 
@@ -164,10 +165,10 @@ func (p *encoderPicture) write(pipeline *C.Pipeline, sample *C.GstSample, writer
 	}
 
 	// A keyframe carries the decoder configuration until the pipe accepts it.
-	p.header.Width = uint32(p.mapped.width)
-	p.header.Height = uint32(p.mapped.height)
-	p.header.DecoderDescription = unsafe.Slice((*byte)(p.mapped.avcc.data), int(p.mapped.avcc.size))
-	return writer.WriteFrame(&p.header, &p.frame)
+	p.format.Width = uint32(p.mapped.width)
+	p.format.Height = uint32(p.mapped.height)
+	p.format.DecoderDescription = unsafe.Slice((*byte)(p.mapped.avcc.data), int(p.mapped.avcc.size))
+	return writer.WriteFrame(&p.format, &p.frame)
 }
 
 // gstError copies the pipeline's diagnostic and frees its C allocation.

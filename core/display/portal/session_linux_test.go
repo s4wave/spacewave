@@ -120,14 +120,14 @@ func checkPortalCapture(t *testing.T, helper string, stopped error, end func(*Se
 	t.Cleanup(func() { _ = source.Close() })
 
 	// Verify the picture reaches the same Source used by the Display track.
-	header, frame, err := source.ReadFrame(t.Context())
+	format, frame, err := source.ReadFrame(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if header.GetWidth() != 1920 || header.GetHeight() != 1080 ||
-		header.GetCodec() != frametrack.Codec_CODEC_H264_AVC ||
-		len(header.GetDecoderDescription()) == 0 || !frame.GetKeyframe() || len(frame.GetData()) == 0 {
-		t.Fatalf("expected 1920x1080 AVC IDR, got header %v and %d bytes", header, len(frame.GetData()))
+	if format.GetWidth() != 1920 || format.GetHeight() != 1080 ||
+		format.GetCodec() != frametrack.Codec_CODEC_H264_AVC ||
+		len(format.GetDecoderDescription()) == 0 || !frame.GetKeyframe() || len(frame.GetData()) == 0 {
+		t.Fatalf("expected 1920x1080 AVC IDR, got format %v and %d bytes", format, len(frame.GetData()))
 	}
 	t.Logf("Start to first picture: %s, node %d, %d bytes", time.Since(s.startedAt), nodeID, len(frame.GetData()))
 	if pidFile := os.Getenv("SPACEWAVE_TEST_PLASMA_HELPER_PID"); pidFile != "" {

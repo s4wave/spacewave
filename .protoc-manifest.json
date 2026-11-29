@@ -1705,7 +1705,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/frametrack": {
-          "hash": "5e7416ccfced136d2a7c3c689e8a053dabccdc25f2e7c79bedc985dd1cdfb626",
+          "hash": "b41bc36bf4c539cd7307b5d02f658c872119a73640cdba4f63997831389eac30",
           "generatedFiles": [
             "core/frametrack/frametrack.pb.go",
             "core/frametrack/frametrack.pb.ts"
@@ -2175,6 +2175,16 @@
           ],
           "protoFiles": [
             "core/trace/service/config.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/core/track": {
+          "hash": "851b0364121c36b5da79da9dcd857ee3e7ffad62b20b9e4e1025af514ab1941b",
+          "generatedFiles": [
+            "core/track/track.pb.go",
+            "core/track/track.pb.ts"
+          ],
+          "protoFiles": [
+            "core/track/track.proto"
           ]
         },
         "github.com/s4wave/spacewave/db/background": {

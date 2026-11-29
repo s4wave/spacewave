@@ -15,6 +15,7 @@ import (
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/frametrack"
+	"github.com/s4wave/spacewave/core/track"
 	"golang.org/x/sys/unix"
 )
 
@@ -29,8 +30,8 @@ type Source struct {
 	buffers [][]byte
 	// streaming records whether the driver owns the queued buffers.
 	streaming bool
-	// header holds the negotiated codec and dimensions.
-	header *frametrack.GroupHeader
+	// format holds the negotiated codec and dimensions.
+	format *frametrack.PictureFormat
 	// avc converts captured H.264 pictures and tracks their dependencies.
 	avc avcStream
 	// forceKeyframe reports whether the device accepted the control query.
@@ -74,17 +75,17 @@ func NewSource(path string) (_ frametrack.Source, err error) {
 // initialize negotiates compressed capture and discovers keyframe support.
 func (s *Source) initialize() error {
 	// Ask the driver for compressed capture at its current size.
-	header, err := selectFormat(s.fd)
+	format, err := selectFormat(s.fd)
 	if err != nil {
 		return err
 	}
-	s.header = header
+	s.format = format
 
 	// Start capture before querying the hardware keyframe control.
 	if err := s.start(); err != nil {
 		return err
 	}
-	s.forceKeyframe = s.header.Codec == frametrack.Codec_CODEC_H264_AVC && canForceKeyframe(s.fd)
+	s.forceKeyframe = s.format.Codec == frametrack.Codec_CODEC_H264_AVC && canForceKeyframe(s.fd)
 	return nil
 }
 
@@ -94,7 +95,7 @@ func (s *Source) CanRequestKeyframe() bool {
 }
 
 // ReadFrame waits for a decodable picture and returns bytes independent of the driver.
-func (s *Source) ReadFrame(ctx context.Context) (*frametrack.GroupHeader, *frametrack.Frame, error) {
+func (s *Source) ReadFrame(ctx context.Context) (*frametrack.PictureFormat, *track.Frame, error) {
 	// Keep the mapping live until this read has finished.
 	s.readMtx.Lock()
 	defer s.readMtx.Unlock()
@@ -145,12 +146,12 @@ func (s *Source) ReadFrame(ctx context.Context) (*frametrack.GroupHeader, *frame
 		}
 
 		// Take one completed buffer, then return it to the driver.
-		header, frame, err := s.dequeue()
+		format, frame, err := s.dequeue()
 		if err != nil {
 			return nil, nil, err
 		}
 		if frame != nil {
-			return header, frame, nil
+			return format, frame, nil
 		}
 	}
 }
@@ -238,7 +239,7 @@ func (s *Source) start() error {
 }
 
 // dequeue builds one frame before the driver may overwrite its mapping.
-func (s *Source) dequeue() (*frametrack.GroupHeader, *frametrack.Frame, error) {
+func (s *Source) dequeue() (*frametrack.PictureFormat, *track.Frame, error) {
 	// The driver can report readiness before a buffer is available.
 	buf := captureBuffer{typ: captureType, memory: mmapMemory}
 	err := ioctl(s.fd, ioctlReadWrite, vidiocDqbuf, &buf)
@@ -253,25 +254,25 @@ func (s *Source) dequeue() (*frametrack.GroupHeader, *frametrack.Frame, error) {
 	if int64(buf.index) >= int64(len(s.buffers)) || int64(buf.used) > int64(len(s.buffers[buf.index])) {
 		return nil, nil, errors.New("camera returned an invalid capture buffer")
 	}
-	header, frame := s.makeFrame(buf, s.buffers[buf.index][:buf.used])
+	format, frame := s.makeFrame(buf, s.buffers[buf.index][:buf.used])
 
 	// Allow the next capture to use this buffer after the frame owns its bytes.
 	buf = captureBuffer{index: buf.index, typ: captureType, memory: mmapMemory}
 	if err := ioctl(s.fd, ioctlReadWrite, vidiocQbuf, &buf); err != nil {
 		return nil, nil, errors.Wrap(err, "return camera buffer")
 	}
-	return header, frame, nil
+	return format, frame, nil
 }
 
 // makeFrame copies a complete JPEG or converts one H.264 access unit.
-func (s *Source) makeFrame(buf captureBuffer, data []byte) (*frametrack.GroupHeader, *frametrack.Frame) {
+func (s *Source) makeFrame(buf captureBuffer, data []byte) (*frametrack.PictureFormat, *track.Frame) {
 	// JPEG pictures can recover independently following a damaged buffer.
 	damaged := len(data) == 0 || buf.flags&bufferError != 0
-	if s.header.Codec == frametrack.Codec_CODEC_JPEG {
+	if s.format.Codec == frametrack.Codec_CODEC_JPEG {
 		if damaged {
 			return nil, nil
 		}
-		return s.header, &frametrack.Frame{
+		return s.format, &track.Frame{
 			CapturedAt: timestamp.New(time.Now()),
 			Keyframe:   true,
 			Data:       bytes.Clone(data),
@@ -283,18 +284,18 @@ func (s *Source) makeFrame(buf captureBuffer, data []byte) (*frametrack.GroupHea
 	if len(payload) == 0 {
 		return nil, nil
 	}
-	var header *frametrack.GroupHeader
+	var format *frametrack.PictureFormat
 	if description != nil {
-		header = &frametrack.GroupHeader{
-			Codec:              s.header.Codec,
-			Width:              s.header.Width,
-			Height:             s.header.Height,
+		format = &frametrack.PictureFormat{
+			Codec:              s.format.Codec,
+			Width:              s.format.Width,
+			Height:             s.format.Height,
 			DecoderDescription: description,
 		}
 	}
-	return header, &frametrack.Frame{
+	return format, &track.Frame{
 		CapturedAt: timestamp.New(time.Now()),
-		Keyframe:   header != nil,
+		Keyframe:   format != nil,
 		Data:       payload,
 	}
 }
