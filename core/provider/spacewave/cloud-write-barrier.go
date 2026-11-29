@@ -108,6 +108,13 @@ func (h *cloudSOHost) replaceAcceptVersion() {
 // close waits for the write that holds acceptMu, then refuses every later
 // write. The tracker run calls it before it returns.
 func (h *cloudSOHost) close() {
+	// Wake the waiters on a pending configuration change: the run that
+	// would decide it has ended.
+	h.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		h.configEnded = true
+		broadcast()
+	})
+
 	// Keep the old behavior when the barrier is off.
 	if cloudWriteBarrierOff {
 		return

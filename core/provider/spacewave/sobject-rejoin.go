@@ -46,8 +46,8 @@ func (t *sobjectTracker) tryRecoverMissingSharedObjectPeer(
 		return errors.Wrap(err, "initial state pull")
 	}
 
-	// Keep the enrollment retry loop inside the host's local write lock.
-	return so.host.withWriteLock(ctx, func() error {
+	// Keep the enrollment retry loop inside the config writer.
+	return so.host.withConfigWriter(ctx, func() error {
 		// Enroll against the latest config, retrying when another writer advances it.
 		for attempt := range maxWriteRetries {
 			// Read the latest authority and reuse an existing grant when possible.
@@ -111,7 +111,6 @@ func (t *sobjectTracker) tryRecoverMissingSharedObjectPeer(
 
 			// Build the signed participant change when the peer is absent.
 			var entry *sobject.SOConfigChange
-			var entryData []byte
 			recoveryCfg := currentCfg
 			if localParticipant == nil {
 				entry, err = sobject.BuildSelfEnrollPeerConfigChange(
@@ -124,10 +123,6 @@ func (t *sobjectTracker) tryRecoverMissingSharedObjectPeer(
 				)
 				if err != nil {
 					return errors.Wrap(err, "build self-enroll config change")
-				}
-				entryData, err = entry.MarshalVT()
-				if err != nil {
-					return errors.Wrap(err, "marshal self-enroll config change")
 				}
 				recoveryCfg, err = configWithConfigChangeHash(entry)
 				if err != nil {
@@ -174,16 +169,8 @@ func (t *sobjectTracker) tryRecoverMissingSharedObjectPeer(
 			}
 
 			// Publish the participant change with its grant and recovery envelopes.
-			if err := cli.PostConfigState(
-				ctx,
-				so.GetSharedObjectID(),
-				entryData,
-				nil,
-				epoch,
-				recoveryEnvelopes,
-			); err != nil {
-				var ce *cloudError
-				if !errors.As(err, &ce) || ce.StatusCode != 409 || attempt+1 == maxWriteRetries {
+			if err := so.host.commitConfigState(ctx, cli, entry, nil, epoch, recoveryEnvelopes); err != nil {
+				if !isConfigConflict(err) || attempt+1 == maxWriteRetries {
 					return err
 				}
 				// Exponential backoff: 100ms, 200ms, 400ms.
@@ -197,7 +184,7 @@ func (t *sobjectTracker) tryRecoverMissingSharedObjectPeer(
 				continue
 			}
 			t.persistOwnRecoveryEnvelope(ctx, so.GetSharedObjectID(), recoveryEnvelopes)
-			return so.host.applyConfigMutation(ctx, entry, nil, epoch)
+			return nil
 		}
 
 		// Report exhaustion of the existing conflict retry budget.

@@ -277,6 +277,12 @@ type SyncConfig struct {
 	// lets a local checkpoint drop the pending operations it covers. Switching
 	// converts stored pending work on the next mount without dropping any.
 	PublicationLanes bool `protobuf:"varint,6,opt,name=publication_lanes,json=publicationLanes,proto3" json:"publicationLanes,omitempty"`
+	// ConfigLane queues each signed configuration change as a durable intent
+	// and publishes it outside the local writer, so local operations keep
+	// running against the accepted config while the cloud decides. False posts
+	// each change under the local writer and waits there. A stored intent is
+	// published either way.
+	ConfigLane bool `protobuf:"varint,7,opt,name=config_lane,json=configLane,proto3" json:"configLane,omitempty"`
 }
 
 func (x *SyncConfig) Reset() {
@@ -323,6 +329,13 @@ func (x *SyncConfig) GetDisableCompaction() bool {
 func (x *SyncConfig) GetPublicationLanes() bool {
 	if x != nil {
 		return x.PublicationLanes
+	}
+	return false
+}
+
+func (x *SyncConfig) GetConfigLane() bool {
+	if x != nil {
+		return x.ConfigLane
 	}
 	return false
 }
@@ -415,6 +428,7 @@ func (m *SyncConfig) CloneVT() *SyncConfig {
 	r.SyncMode = m.SyncMode
 	r.DisableCompaction = m.DisableCompaction
 	r.PublicationLanes = m.PublicationLanes
+	r.ConfigLane = m.ConfigLane
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -566,6 +580,9 @@ func (this *SyncConfig) EqualVT(that *SyncConfig) bool {
 		return false
 	}
 	if this.PublicationLanes != that.PublicationLanes {
+		return false
+	}
+	if this.ConfigLane != that.ConfigLane {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -933,6 +950,11 @@ func (x *SyncConfig) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("publicationLanes")
 		s.WriteBool(x.PublicationLanes)
 	}
+	if x.ConfigLane || s.HasField("configLane") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("configLane")
+		s.WriteBool(x.ConfigLane)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -968,6 +990,9 @@ func (x *SyncConfig) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "publication_lanes", "publicationLanes":
 			s.AddField("publication_lanes")
 			x.PublicationLanes = s.ReadBool()
+		case "config_lane", "configLane":
+			s.AddField("config_lane")
+			x.ConfigLane = s.ReadBool()
 		}
 	})
 }
@@ -1224,6 +1249,11 @@ func (m *SyncConfig) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.ConfigLane {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.ConfigLane)
+		i--
+		dAtA[i] = 0x38
+	}
 	if m.PublicationLanes {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.PublicationLanes)
 		i--
@@ -1329,6 +1359,7 @@ func (m *SyncConfig) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.SyncMode)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.DisableCompaction)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.PublicationLanes)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.ConfigLane)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1471,6 +1502,10 @@ func (x *SyncConfig) MarshalProtoText() string {
 	if x.PublicationLanes != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "publication_lanes")
 		protobuf_go_lite.TextWriteBool(&sb, x.PublicationLanes)
+	}
+	if x.ConfigLane != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "config_lane")
+		protobuf_go_lite.TextWriteBool(&sb, x.ConfigLane)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1896,6 +1931,16 @@ func (m *SyncConfig) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.PublicationLanes = bool(v)
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ConfigLane", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ConfigLane = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -517,9 +517,9 @@ func (s *SOHost) ApplyConfigChange(ctx context.Context, entry *SOConfigChange, f
 		return err
 	}
 
-	// Commit the change and its associated state in one provider write.
-	return s.UpdateSOState(ctx, func(next *SOState) error {
-		// Verify the transition against the configuration held under the lock.
+	// Build the transition the provider writes under the lock.
+	apply := func(next *SOState) error {
+		// Verify it against the configuration held under the lock.
 		config, err := VerifyConfigChange(s.sharedObjectID, next.GetConfig(), entry)
 		if err != nil {
 			return err
@@ -532,7 +532,40 @@ func (s *SOHost) ApplyConfigChange(ctx context.Context, entry *SOConfigChange, f
 			return nil
 		}
 		return fn(next)
-	}, entry)
+	}
+
+	// Commit the change and its associated state in one provider write.
+	if s.syncFuncs.SubmitConfig == nil {
+		return s.UpdateSOState(ctx, apply, entry)
+	}
+
+	// Or queue it under the lock and wait for the provider's decision
+	// after releasing it.
+	wait, err := s.submitConfigChange(ctx, entry, apply)
+	if err != nil {
+		return err
+	}
+	return wait(ctx)
+}
+
+// submitConfigChange queues entry with the state apply derives under the
+// state lock, and returns the wait for the provider's decision. The lock is
+// released when it returns.
+func (s *SOHost) submitConfigChange(ctx context.Context, entry *SOConfigChange, apply func(*SOState) error) (func(context.Context) error, error) {
+	// Hold the provider lock through the provider's enqueue.
+	lk, err := s.lockFn(ctx, s.sharedObjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer lk.Release()
+
+	// Apply the change to an independent state and submit both.
+	base := lk.GetSOState()
+	next := base.Clone()
+	if err := apply(next); err != nil {
+		return nil, err
+	}
+	return s.syncFuncs.SubmitConfig(ctx, s.sharedObjectID, base, next, entry)
 }
 
 // retryConfigChange runs change, which reads the config and signs a change of

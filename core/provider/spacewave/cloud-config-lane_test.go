@@ -1,0 +1,375 @@
+package provider_spacewave
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/aperturerobotics/util/ccontainer"
+	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/net/crypto"
+	"github.com/s4wave/spacewave/net/peer"
+)
+
+// configLaneServer serves the config-state post and the config chain of one
+// object. Its chain is what the cloud has committed.
+type configLaneServer struct {
+	*httptest.Server
+	posts atomic.Int32
+
+	mu sync.Mutex
+	// status is the reply to a post, 200 when zero.
+	status int
+	// onPost runs before the reply to a post.
+	onPost func()
+	// chain is the committed config chain.
+	chain []*sobject.SOConfigChange
+	// epochs are the key epochs the chain response carries.
+	epochs []*sobject.SOKeyEpoch
+}
+
+// newConfigLaneServer serves chain and epochs.
+func newConfigLaneServer(t *testing.T, epochs []*sobject.SOKeyEpoch, chain ...*sobject.SOConfigChange) *configLaneServer {
+	s := &configLaneServer{chain: chain, epochs: epochs}
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		status, onPost := s.status, s.onPost
+		resp := &sobject.SOConfigChainResponse{ConfigChanges: s.chain, KeyEpochs: s.epochs}
+		s.mu.Unlock()
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/config-state"):
+			s.posts.Add(1)
+			if onPost != nil {
+				onPost()
+			}
+			if status != 0 {
+				w.WriteHeader(status)
+				return
+			}
+			w.Header().Set("Content-Type", "application/protobuf")
+			w.WriteHeader(http.StatusOK)
+		case strings.HasSuffix(r.URL.Path, "/config-chain"):
+			data, err := resp.MarshalVT()
+			if err != nil {
+				t.Error(err)
+			}
+			w.Header().Set("Content-Type", "application/protobuf")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(data)
+		default:
+			t.Errorf("unexpected route: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+// commit replaces the committed chain, as another writer or the post would.
+func (s *configLaneServer) commit(chain ...*sobject.SOConfigChange) {
+	s.mu.Lock()
+	s.chain = chain
+	s.mu.Unlock()
+}
+
+// reply sets the post reply and the action that runs before it.
+func (s *configLaneServer) reply(status int, onPost func()) {
+	s.mu.Lock()
+	s.status, s.onPost = status, onPost
+	s.mu.Unlock()
+}
+
+// configLaneFixture is one object whose verified state persists to account.
+type configLaneFixture struct {
+	initial *sobject.SOState
+	genesis *sobject.SOConfigChange
+	key     crypto.PrivKey
+	peerID  peer.ID
+	account *ProviderAccount
+	server  *configLaneServer
+}
+
+// newConfigLaneFixture builds an object whose cloud chain holds its genesis.
+func newConfigLaneFixture(t *testing.T) *configLaneFixture {
+	initial, genesis, key := newTestGenesisChain(t)
+	return &configLaneFixture{
+		initial: initial, genesis: genesis, key: key, peerID: mustPeerID(t, key),
+		account: &ProviderAccount{objStore: newSyncTestKvStore()},
+		server:  newConfigLaneServer(t, initial.GetKeyEpochs(), genesis),
+	}
+}
+
+// host builds a config-lane host on the fixture's store: the genesis state
+// when cache is nil, else the host a mount hydrates from cache.
+func (f *configLaneFixture) host(t *testing.T, cache *api.VerifiedSOStateCache) *cloudSOHost {
+	client := newTestPublicationClient(f.server.Server, f.key, f.peerID)
+	syncer := newDirtySyncExecuteTestController(t, client, nil)
+	initial := f.initial
+	if cache != nil {
+		initial = nil
+	}
+	h := newLaneTestHost(t, client, syncer, f.account, initial, f.peerID)
+	syncer.conf.ConfigLane = true
+	if cache == nil {
+		h.peerState = f.initial.Clone()
+		return h
+	}
+	h.stateCtr = ccontainer.NewCContainer[*sobject.SOState](nil)
+	h.hydrateVerifiedStateCache(cache)
+	return h
+}
+
+// stored returns the pending change the store holds.
+func (f *configLaneFixture) stored(t *testing.T) *api.PendingSOConfigPublication {
+	t.Helper()
+	cache, err := f.account.loadVerifiedSOStateCache(t.Context(), testSharedObjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cache.GetPendingConfig()
+}
+
+// remount hydrates a new host from the store, as the next mount does.
+func (f *configLaneFixture) remount(t *testing.T) *cloudSOHost {
+	t.Helper()
+	cache, err := f.account.loadVerifiedSOStateCache(t.Context(), testSharedObjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.host(t, cache)
+}
+
+// queueInvite queues an invite change of the genesis config on h.
+func queueInvite(t *testing.T, f *configLaneFixture, h *cloudSOHost) (*sobject.SOConfigChange, []byte) {
+	t.Helper()
+	change := signInviteChange(t, f.initial, f.key)
+	data, err := change.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	revision, err := h.queueConfig(t.Context(), change, &api.PostConfigStateRequest{ConfigChange: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return change, revision
+}
+
+// publishOnce drives the pending change of h until it is decided or the
+// host closed.
+func publishOnce(t *testing.T, h *cloudSOHost) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	h.publishPendingConfig(ctx)
+	if ctx.Err() != nil {
+		t.Fatal("publication did not finish")
+	}
+}
+
+// assertHead checks that h holds want as its accepted and verified config
+// head.
+func assertHead(t *testing.T, h *cloudSOHost, want []byte) {
+	t.Helper()
+	got := h.stateCtr.GetValue().GetConfig().GetConfigChainHash()
+	if !bytes.Equal(got, want) || !bytes.Equal(h.lastConfigChainHash, want) {
+		t.Fatalf("accepted head %x verified %x; want %x", got, h.lastConfigChainHash, want)
+	}
+}
+
+// TestConfigLaneRestartReconciles restarts a host with a stored queued
+// change. The remount loads it as reconciling, never posts a change the
+// verified chain already holds, posts one whose base is still the head only
+// after the lane work accepted before it reaches the cloud, and keeps the
+// pending publication throughout.
+func TestConfigLaneRestartReconciles(t *testing.T) {
+	for _, committed := range []bool{true, false} {
+		t.Run(map[bool]string{true: "committed", false: "uncommitted"}[committed], func(t *testing.T) {
+			// Queue a change behind one local operation, then end the host.
+			f := newConfigLaneFixture(t)
+			a := f.host(t, nil)
+			if err := writeLocalOperation(t, a, f.key); err != nil {
+				t.Fatal(err)
+			}
+			change, revision := queueInvite(t, f, a)
+			if p := f.stored(t); p.GetPhase() != api.PendingSOConfigPhase_PendingSOConfigPhase_QUEUED || p.GetPrerequisiteLane() != 1 {
+				t.Fatalf("stored change = %v; want queued behind lane 1", p)
+			}
+			a.close()
+			if err := a.awaitConfig(t.Context(), revision); !errors.Is(err, sobject.ErrStateWriteUnknown) {
+				t.Fatalf("await on the ended host = %v; want an unknown outcome", err)
+			}
+			if committed {
+				f.server.commit(f.genesis, change)
+			}
+
+			// The remount loads the change as reconciling, still a writer.
+			b := f.remount(t)
+			if b.pendingConfig.GetPhase() != api.PendingSOConfigPhase_PendingSOConfigPhase_RECONCILING || b.configDeparts {
+				t.Fatalf("hydrated change = %v departs %v; want reconciling", b.pendingConfig, b.configDeparts)
+			}
+			assertHead(t, b, f.initial.GetConfig().GetConfigChainHash())
+
+			if !committed {
+				// The post waits for the operation lane accepted before it.
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					publishOnce(t, b)
+				}()
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				if err := b.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
+					return b.pendingConfig.GetPhase() == api.PendingSOConfigPhase_PendingSOConfigPhase_QUEUED, nil
+				}); err != nil {
+					t.Fatalf("reconcile did not queue the change again: %v", err)
+				}
+				select {
+				case <-done:
+					t.Fatal("publication finished before its prerequisite")
+				case <-time.After(100 * time.Millisecond):
+				}
+				if n := f.server.posts.Load(); n != 0 {
+					t.Fatalf("posts before the prerequisite = %d; want 0", n)
+				}
+
+				// Retire the lane, as its acknowledgment does.
+				release, err := b.lockAccept(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				b.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+					b.pending = nil
+					broadcast()
+				})
+				release()
+				<-done
+			} else {
+				publishOnce(t, b)
+			}
+
+			// The change is accepted once, with nothing posted twice.
+			want := map[bool]int32{true: 0, false: 1}[committed]
+			if n := f.server.posts.Load(); n != want {
+				t.Fatalf("posts = %d; want %d", n, want)
+			}
+			if p := f.stored(t); p.GetPhase() != api.PendingSOConfigPhase_PendingSOConfigPhase_ACCEPTED || !bytes.Equal(p.GetRevision(), revision) {
+				t.Fatalf("stored change = %v; want accepted", p)
+			}
+			assertHead(t, b, revision)
+			if err := b.awaitConfig(t.Context(), revision); err != nil {
+				t.Fatalf("await accepted change: %v", err)
+			}
+			cache, err := f.account.loadVerifiedSOStateCache(t.Context(), testSharedObjectID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if committed && len(cache.GetPendingPublication().GetLanes().GetBatches()) != 1 {
+				t.Fatalf("stored lanes = %v; want the operation kept", cache.GetPendingPublication())
+			}
+		})
+	}
+}
+
+// TestConfigLaneNeverInventsAuthority tries to make a pending change grant
+// authority the cloud never accepted, or lose a change the cloud did
+// accept: a conflicting head, a lost reply, and a commit that lands after
+// the host closed.
+func TestConfigLaneNeverInventsAuthority(t *testing.T) {
+	t.Run("conflict", func(t *testing.T) {
+		// Another change of the same base wins while ours is refused.
+		f := newConfigLaneFixture(t)
+		h := f.host(t, nil)
+		change, revision := queueInvite(t, f, h)
+		other, err := sobject.BuildSOConfigChange(testSharedObjectID, f.initial.GetConfig(), f.initial.GetConfig(),
+			sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_INCREMENT_INVITE_USES, f.key, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		otherHash, err := sobject.HashSOConfigChange(other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.server.commit(f.genesis, other)
+		f.server.reply(http.StatusConflict, nil)
+		publishOnce(t, h)
+
+		// The winner is the head; ours is a conflict and grants nothing.
+		if p := f.stored(t); p.GetPhase() != api.PendingSOConfigPhase_PendingSOConfigPhase_CONFLICT {
+			t.Fatalf("stored change = %v; want a conflict", p)
+		}
+		assertHead(t, h, otherHash)
+		if err := h.awaitConfig(t.Context(), revision); !errors.Is(err, sobject.ErrConfigChainHeadMismatch) {
+			t.Fatalf("await = %v; want a head mismatch", err)
+		}
+
+		// The stale change cannot queue again on the moved head.
+		data, err := change.MarshalVT()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.queueConfig(t.Context(), change, &api.PostConfigStateRequest{ConfigChange: data}); !errors.Is(err, sobject.ErrConfigChainHeadMismatch) {
+			t.Fatalf("requeue = %v; want a head mismatch", err)
+		}
+		if n := f.server.posts.Load(); n != 1 {
+			t.Fatalf("posts = %d; want 1", n)
+		}
+	})
+
+	t.Run("lost reply", func(t *testing.T) {
+		// The cloud commits the post but the reply fails.
+		f := newConfigLaneFixture(t)
+		h := f.host(t, nil)
+		change, revision := queueInvite(t, f, h)
+		f.server.reply(http.StatusBadGateway, func() { f.server.commit(f.genesis, change) })
+		publishOnce(t, h)
+
+		// The chain settles it as accepted without a second post.
+		if n := f.server.posts.Load(); n != 1 {
+			t.Fatalf("posts = %d; want 1", n)
+		}
+		if p := f.stored(t); p.GetPhase() != api.PendingSOConfigPhase_PendingSOConfigPhase_ACCEPTED {
+			t.Fatalf("stored change = %v; want accepted", p)
+		}
+		assertHead(t, h, revision)
+	})
+
+	t.Run("commit after close", func(t *testing.T) {
+		// The host closes while its post is in flight, and the cloud commits.
+		f := newConfigLaneFixture(t)
+		h := f.host(t, nil)
+		change, revision := queueInvite(t, f, h)
+		f.server.reply(0, func() {
+			f.server.commit(f.genesis, change)
+			h.close()
+		})
+		publishOnce(t, h)
+
+		// The closed host installs nothing and keeps the change stored.
+		assertHead(t, h, f.initial.GetConfig().GetConfigChainHash())
+		if p := f.stored(t); p.GetPhase() != api.PendingSOConfigPhase_PendingSOConfigPhase_QUEUED || !bytes.Equal(p.GetRevision(), revision) {
+			t.Fatalf("stored change = %v; want it kept queued", p)
+		}
+		if err := h.awaitConfig(t.Context(), revision); !errors.Is(err, sobject.ErrStateWriteUnknown) {
+			t.Fatalf("await = %v; want an unknown outcome", err)
+		}
+
+		// The next mount settles it from the chain without posting again.
+		b := f.remount(t)
+		publishOnce(t, b)
+		if n := f.server.posts.Load(); n != 1 {
+			t.Fatalf("posts = %d; want 1", n)
+		}
+		if p := f.stored(t); p.GetPhase() != api.PendingSOConfigPhase_PendingSOConfigPhase_ACCEPTED {
+			t.Fatalf("stored change = %v; want accepted", p)
+		}
+		assertHead(t, b, revision)
+	})
+}

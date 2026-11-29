@@ -918,7 +918,7 @@ func (s *SharedObject) AddParticipant(
 	var grant *sobject.SOGrant
 	var outcome sobject.SOParticipantAddOutcome
 	var held sobject.SOParticipantRole
-	err := s.host.withWriteLock(ctx, func() error {
+	err := s.host.withConfigWriter(ctx, func() error {
 		var err error
 		grant, outcome, held, err = s.addParticipantLocked(ctx, targetPeerIDStr, targetPub, role, entityID, username)
 		return err
@@ -990,7 +990,6 @@ func (s *SharedObject) addParticipantLocked(
 
 		// Build a participant change only when its authority or identity needs updating.
 		var entry *sobject.SOConfigChange
-		var entryData []byte
 		if !participantExists || participantNeedsUpdate {
 			nextCfg := currentCfg.CloneVT()
 			nextParticipant := &sobject.SOParticipantConfig{
@@ -1021,10 +1020,6 @@ func (s *SharedObject) addParticipantLocked(
 			)
 			if err != nil {
 				return nil, 0, 0, errors.Wrap(err, "build config change")
-			}
-			entryData, err = entry.MarshalVT()
-			if err != nil {
-				return nil, 0, 0, errors.Wrap(err, "marshal config change")
 			}
 		}
 
@@ -1081,17 +1076,10 @@ func (s *SharedObject) addParticipantLocked(
 		}
 
 		// Publish the participant change or the missing grant, retrying conflicts.
-		if entryData != nil {
-			if err := cli.PostConfigState(
-				ctx,
-				s.GetSharedObjectID(),
-				entryData,
-				nil,
-				postedEpoch,
-				recoveryEnvelopes,
-			); err != nil {
-				var ce *cloudError
-				if !errors.As(err, &ce) || ce.StatusCode != 409 || attempt+1 == maxWriteRetries {
+		if entry != nil {
+			err := s.host.commitConfigState(ctx, cli, entry, nil, postedEpoch, recoveryEnvelopes)
+			if err != nil {
+				if !isConfigConflict(err) || attempt+1 == maxWriteRetries {
 					return nil, 0, 0, err
 				}
 				continue
@@ -1110,11 +1098,7 @@ func (s *SharedObject) addParticipantLocked(
 				continue
 			}
 		}
-		if entry != nil {
-			if err := s.host.applyConfigMutation(ctx, entry, nil, postedEpoch); err != nil {
-				return nil, 0, 0, err
-			}
-		} else if postedEpoch != nil {
+		if entry == nil && postedEpoch != nil {
 			s.host.applyKeyEpoch(ctx, postedEpoch)
 		}
 
@@ -1320,8 +1304,8 @@ func (s *SharedObject) applyInviteMutation(
 	updateFn func(invites []*sobject.SOInvite) ([]*sobject.SOInvite, error),
 ) error {
 	// Serialize with local writes and connect a write session.
-	return s.host.withWriteLock(ctx, func() error {
-		// Connect the write session while the host holds its write lock.
+	return s.host.withConfigWriter(ctx, func() error {
+		// Connect the write session while this writer holds the config.
 		cli, err := s.getReadyWriteSessionClient(ctx)
 		if err != nil {
 			return err
@@ -1354,10 +1338,6 @@ func (s *SharedObject) applyInviteMutation(
 			if err != nil {
 				return errors.Wrap(err, "build config change")
 			}
-			entryData, err := entry.MarshalVT()
-			if err != nil {
-				return errors.Wrap(err, "marshal config change")
-			}
 
 			// Seal recovery envelopes for the configuration the change publishes.
 			recoveryCfg, err := recoveryConfigSnapshot(currentCfg, entry)
@@ -1376,22 +1356,12 @@ func (s *SharedObject) applyInviteMutation(
 			}
 
 			// Publish the invite change and retry only a configuration conflict.
-			if err := cli.PostConfigState(
-				ctx,
-				s.GetSharedObjectID(),
-				entryData,
-				nextInvites,
-				nil,
-				recoveryEnvelopes,
-			); err != nil {
-				var ce *cloudError
-				if !errors.As(err, &ce) || ce.StatusCode != 409 || attempt+1 == maxWriteRetries {
+			err = s.host.commitConfigState(ctx, cli, entry, nextInvites, nil, recoveryEnvelopes)
+			if err != nil {
+				if !isConfigConflict(err) || attempt+1 == maxWriteRetries {
 					return err
 				}
 				continue
-			}
-			if err := s.host.applyConfigMutation(ctx, entry, nextInvites, nil); err != nil {
-				return err
 			}
 			return nil
 		}

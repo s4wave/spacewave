@@ -80,6 +80,12 @@ message SyncConfig {
   // lets a local checkpoint drop the pending operations it covers. Switching
   // converts stored pending work on the next mount without dropping any.
   bool publication_lanes = 6;
+  // ConfigLane queues each signed configuration change as a durable intent
+  // and publishes it outside the local writer, so local operations keep
+  // running against the accepted config while the cloud decides. False posts
+  // each change under the local writer and waits there. A stored intent is
+  // published either way.
+  bool config_lane = 7;
 }
 
 // SyncMode is the sync mode for block stores.

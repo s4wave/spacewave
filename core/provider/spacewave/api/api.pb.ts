@@ -289,6 +289,71 @@ export const AccountSObjectBindingState_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
+ * PendingSOConfigPhase is the state of a pending configuration change.
+ *
+ * @generated from enum provider.spacewave.api.PendingSOConfigPhase
+ */
+export enum PendingSOConfigPhase {
+  /**
+   * PendingSOConfigPhase_UNKNOWN is no pending change. A host neither posts
+   * nor waits on it.
+   */
+  PendingSOConfigPhase_UNKNOWN = 0,
+
+  /**
+   * PendingSOConfigPhase_QUEUED waits for its prerequisites, then posts the request.
+   */
+  PendingSOConfigPhase_QUEUED = 1,
+
+  /**
+   * PendingSOConfigPhase_RECONCILING may have reached the cloud. The host reads the config chain
+   * to learn whether it did before posting again.
+   */
+  PendingSOConfigPhase_RECONCILING = 2,
+
+  /**
+   * PendingSOConfigPhase_ACCEPTED is in the verified chain and in the accepted state.
+   */
+  PendingSOConfigPhase_ACCEPTED = 3,
+
+  /**
+   * PendingSOConfigPhase_CONFLICT lost to another change of its base. Its signed delta is never
+   * applied to another base: the caller signs a new change.
+   */
+  PendingSOConfigPhase_CONFLICT = 4,
+
+  /**
+   * PendingSOConfigPhase_REVOKED was refused because the signer lost the authority to post it.
+   */
+  PendingSOConfigPhase_REVOKED = 5,
+
+  /**
+   * PendingSOConfigPhase_OUTCOME_UNKNOWN may have reached the cloud, and the host can no longer
+   * read the config chain to learn whether it did. It is never posted again.
+   */
+  PendingSOConfigPhase_OUTCOME_UNKNOWN = 6,
+
+  /**
+   * PendingSOConfigPhase_REJECTED was refused by the cloud as invalid.
+   */
+  PendingSOConfigPhase_REJECTED = 7,
+}
+
+export const PendingSOConfigPhase_Enum = /* @__PURE__ */ createEnumType(
+  'provider.spacewave.api.PendingSOConfigPhase',
+  [
+    [0, 'PendingSOConfigPhase_UNKNOWN'],
+    [1, 'PendingSOConfigPhase_QUEUED'],
+    [2, 'PendingSOConfigPhase_RECONCILING'],
+    [3, 'PendingSOConfigPhase_ACCEPTED'],
+    [4, 'PendingSOConfigPhase_CONFLICT'],
+    [5, 'PendingSOConfigPhase_REVOKED'],
+    [6, 'PendingSOConfigPhase_OUTCOME_UNKNOWN'],
+    [7, 'PendingSOConfigPhase_REJECTED'],
+  ],
+)
+
+/**
  * RegisterAccountRequest is the request body for POST /account/register.
  *
  * @generated from message provider.spacewave.api.RegisterAccountRequest
@@ -4078,6 +4143,12 @@ export interface VerifiedSOStateCache {
    * CloudSequence is the changelog cursor belonging to CloudState.
    */
   cloudSequence?: bigint
+  /**
+   * PendingConfig is the object's one signed configuration change awaiting
+   * or holding the cloud's decision. It grants nothing: CurrentConfig and
+   * PeerState stay the accepted authority until the change is accepted.
+   */
+  pendingConfig?: PendingSOConfigPublication
 }
 
 export const VerifiedSOStateCache: MessageType<VerifiedSOStateCache> =
@@ -4093,6 +4164,55 @@ export const VerifiedSOStateCache: MessageType<VerifiedSOStateCache> =
       [8, 'pending_publication', 11, 0, PendingSOPublication.codec],
       [9, 'cloud_state', 11, 0, SOState.codec],
       [10, 'cloud_sequence', 4],
+      [11, 'pending_config', 11, 0, PendingSOConfigPublication.codec],
+    ],
+  )
+
+/**
+ * PendingSOConfigPublication is a signed configuration change queued for the
+ * cloud's config-state transaction, with the exact request that publishes it.
+ * The host posts Request unchanged until it learns the outcome, and settles a
+ * lost reply by finding Revision, or another change of BaseConfigHash, in the
+ * verified config chain. It keeps a decided change until a successor replaces
+ * it, so a waiter that outlived a restart can still read the decision.
+ *
+ * @generated from message provider.spacewave.api.PendingSOConfigPublication
+ */
+export interface PendingSOConfigPublication {
+  /**
+   * Revision is the hash of the signed configuration change.
+   */
+  revision?: Uint8Array
+  /**
+   * BaseConfigHash is the config chain head the change extends.
+   */
+  baseConfigHash?: Uint8Array
+  /**
+   * Request is the config-state request that publishes the change.
+   */
+  request?: PostConfigStateRequest
+  /**
+   * Phase is the publication state.
+   */
+  phase?: PendingSOConfigPhase
+  /**
+   * PrerequisiteLane is the highest publication-lane obligation accepted
+   * before the change. The change posts once no obligation at or below it
+   * remains, so the cloud checks the work under the authority it was
+   * written with. Zero means no lane work preceded it.
+   */
+  prerequisiteLane?: bigint
+}
+
+export const PendingSOConfigPublication: MessageType<PendingSOConfigPublication> =
+  /* @__PURE__ */ createMessageType<PendingSOConfigPublication>(
+    'provider.spacewave.api.PendingSOConfigPublication',
+    () => [
+      [1, 'revision', 12],
+      [2, 'base_config_hash', 12],
+      [3, 'request', 11, 0, PostConfigStateRequest.codec],
+      [4, 'phase', 14, 0, PendingSOConfigPhase_Enum],
+      [5, 'prerequisite_lane', 4],
     ],
   )
 

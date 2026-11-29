@@ -291,6 +291,70 @@ func (x AccountSObjectBindingState) String() string {
 	return strconv.Itoa(int(x))
 }
 
+// PendingSOConfigPhase is the state of a pending configuration change.
+type PendingSOConfigPhase int32
+
+const (
+	// PendingSOConfigPhase_UNKNOWN is no pending change. A host neither posts
+	// nor waits on it.
+	PendingSOConfigPhase_PendingSOConfigPhase_UNKNOWN PendingSOConfigPhase = 0
+	// PendingSOConfigPhase_QUEUED waits for its prerequisites, then posts the request.
+	PendingSOConfigPhase_PendingSOConfigPhase_QUEUED PendingSOConfigPhase = 1
+	// PendingSOConfigPhase_RECONCILING may have reached the cloud. The host reads the config chain
+	// to learn whether it did before posting again.
+	PendingSOConfigPhase_PendingSOConfigPhase_RECONCILING PendingSOConfigPhase = 2
+	// PendingSOConfigPhase_ACCEPTED is in the verified chain and in the accepted state.
+	PendingSOConfigPhase_PendingSOConfigPhase_ACCEPTED PendingSOConfigPhase = 3
+	// PendingSOConfigPhase_CONFLICT lost to another change of its base. Its signed delta is never
+	// applied to another base: the caller signs a new change.
+	PendingSOConfigPhase_PendingSOConfigPhase_CONFLICT PendingSOConfigPhase = 4
+	// PendingSOConfigPhase_REVOKED was refused because the signer lost the authority to post it.
+	PendingSOConfigPhase_PendingSOConfigPhase_REVOKED PendingSOConfigPhase = 5
+	// PendingSOConfigPhase_OUTCOME_UNKNOWN may have reached the cloud, and the host can no longer
+	// read the config chain to learn whether it did. It is never posted again.
+	PendingSOConfigPhase_PendingSOConfigPhase_OUTCOME_UNKNOWN PendingSOConfigPhase = 6
+	// PendingSOConfigPhase_REJECTED was refused by the cloud as invalid.
+	PendingSOConfigPhase_PendingSOConfigPhase_REJECTED PendingSOConfigPhase = 7
+)
+
+// Enum value maps for PendingSOConfigPhase.
+var (
+	PendingSOConfigPhase_name = map[int32]string{
+		0: "PendingSOConfigPhase_UNKNOWN",
+		1: "PendingSOConfigPhase_QUEUED",
+		2: "PendingSOConfigPhase_RECONCILING",
+		3: "PendingSOConfigPhase_ACCEPTED",
+		4: "PendingSOConfigPhase_CONFLICT",
+		5: "PendingSOConfigPhase_REVOKED",
+		6: "PendingSOConfigPhase_OUTCOME_UNKNOWN",
+		7: "PendingSOConfigPhase_REJECTED",
+	}
+	PendingSOConfigPhase_value = map[string]int32{
+		"PendingSOConfigPhase_UNKNOWN":         0,
+		"PendingSOConfigPhase_QUEUED":          1,
+		"PendingSOConfigPhase_RECONCILING":     2,
+		"PendingSOConfigPhase_ACCEPTED":        3,
+		"PendingSOConfigPhase_CONFLICT":        4,
+		"PendingSOConfigPhase_REVOKED":         5,
+		"PendingSOConfigPhase_OUTCOME_UNKNOWN": 6,
+		"PendingSOConfigPhase_REJECTED":        7,
+	}
+)
+
+func (x PendingSOConfigPhase) Enum() *PendingSOConfigPhase {
+	p := new(PendingSOConfigPhase)
+	*p = x
+	return p
+}
+
+func (x PendingSOConfigPhase) String() string {
+	name, valid := PendingSOConfigPhase_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
 // RegisterAccountRequest is the request body for POST /account/register.
 type RegisterAccountRequest struct {
 	unknownFields []byte
@@ -5292,6 +5356,10 @@ type VerifiedSOStateCache struct {
 	CloudState *sobject.SOState `protobuf:"bytes,9,opt,name=cloud_state,json=cloudState,proto3" json:"cloudState,omitempty"`
 	// CloudSequence is the changelog cursor belonging to CloudState.
 	CloudSequence uint64 `protobuf:"varint,10,opt,name=cloud_sequence,json=cloudSequence,proto3" json:"cloudSequence,omitempty"`
+	// PendingConfig is the object's one signed configuration change awaiting
+	// or holding the cloud's decision. It grants nothing: CurrentConfig and
+	// PeerState stay the accepted authority until the change is accepted.
+	PendingConfig *PendingSOConfigPublication `protobuf:"bytes,11,opt,name=pending_config,json=pendingConfig,proto3" json:"pendingConfig,omitempty"`
 }
 
 func (x *VerifiedSOStateCache) Reset() {
@@ -5359,6 +5427,77 @@ func (x *VerifiedSOStateCache) GetCloudState() *sobject.SOState {
 func (x *VerifiedSOStateCache) GetCloudSequence() uint64 {
 	if x != nil {
 		return x.CloudSequence
+	}
+	return 0
+}
+
+func (x *VerifiedSOStateCache) GetPendingConfig() *PendingSOConfigPublication {
+	if x != nil {
+		return x.PendingConfig
+	}
+	return nil
+}
+
+// PendingSOConfigPublication is a signed configuration change queued for the
+// cloud's config-state transaction, with the exact request that publishes it.
+// The host posts Request unchanged until it learns the outcome, and settles a
+// lost reply by finding Revision, or another change of BaseConfigHash, in the
+// verified config chain. It keeps a decided change until a successor replaces
+// it, so a waiter that outlived a restart can still read the decision.
+type PendingSOConfigPublication struct {
+	unknownFields []byte
+	// Revision is the hash of the signed configuration change.
+	Revision []byte `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	// BaseConfigHash is the config chain head the change extends.
+	BaseConfigHash []byte `protobuf:"bytes,2,opt,name=base_config_hash,json=baseConfigHash,proto3" json:"baseConfigHash,omitempty"`
+	// Request is the config-state request that publishes the change.
+	Request *PostConfigStateRequest `protobuf:"bytes,3,opt,name=request,proto3" json:"request,omitempty"`
+	// Phase is the publication state.
+	Phase PendingSOConfigPhase `protobuf:"varint,4,opt,name=phase,proto3" json:"phase,omitempty"`
+	// PrerequisiteLane is the highest publication-lane obligation accepted
+	// before the change. The change posts once no obligation at or below it
+	// remains, so the cloud checks the work under the authority it was
+	// written with. Zero means no lane work preceded it.
+	PrerequisiteLane uint64 `protobuf:"varint,5,opt,name=prerequisite_lane,json=prerequisiteLane,proto3" json:"prerequisiteLane,omitempty"`
+}
+
+func (x *PendingSOConfigPublication) Reset() {
+	*x = PendingSOConfigPublication{}
+}
+
+func (*PendingSOConfigPublication) ProtoMessage() {}
+
+func (x *PendingSOConfigPublication) GetRevision() []byte {
+	if x != nil {
+		return x.Revision
+	}
+	return nil
+}
+
+func (x *PendingSOConfigPublication) GetBaseConfigHash() []byte {
+	if x != nil {
+		return x.BaseConfigHash
+	}
+	return nil
+}
+
+func (x *PendingSOConfigPublication) GetRequest() *PostConfigStateRequest {
+	if x != nil {
+		return x.Request
+	}
+	return nil
+}
+
+func (x *PendingSOConfigPublication) GetPhase() PendingSOConfigPhase {
+	if x != nil {
+		return x.Phase
+	}
+	return PendingSOConfigPhase_PendingSOConfigPhase_UNKNOWN
+}
+
+func (x *PendingSOConfigPublication) GetPrerequisiteLane() uint64 {
+	if x != nil {
+		return x.PrerequisiteLane
 	}
 	return 0
 }
@@ -12528,6 +12667,7 @@ func (m *VerifiedSOStateCache) CloneVT() *VerifiedSOStateCache {
 	r.PeerState = protobuf_go_lite.CloneVTValue(m.PeerState)
 	r.PendingPublication = protobuf_go_lite.CloneVTValue(m.PendingPublication)
 	r.CloudState = protobuf_go_lite.CloneVTValue(m.CloudState)
+	r.PendingConfig = protobuf_go_lite.CloneVTValue(m.PendingConfig)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -12535,6 +12675,26 @@ func (m *VerifiedSOStateCache) CloneVT() *VerifiedSOStateCache {
 }
 
 func (m *VerifiedSOStateCache) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *PendingSOConfigPublication) CloneVT() *PendingSOConfigPublication {
+	if m == nil {
+		return (*PendingSOConfigPublication)(nil)
+	}
+	r := new(PendingSOConfigPublication)
+	r.Phase = m.Phase
+	r.PrerequisiteLane = m.PrerequisiteLane
+	r.Revision = protobuf_go_lite.CloneBytes(m.Revision)
+	r.BaseConfigHash = protobuf_go_lite.CloneBytes(m.BaseConfigHash)
+	r.Request = protobuf_go_lite.CloneVTValue(m.Request)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PendingSOConfigPublication) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -18680,11 +18840,46 @@ func (this *VerifiedSOStateCache) EqualVT(that *VerifiedSOStateCache) bool {
 	if this.CloudSequence != that.CloudSequence {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.PendingConfig, that.PendingConfig) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *VerifiedSOStateCache) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*VerifiedSOStateCache)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *PendingSOConfigPublication) EqualVT(that *PendingSOConfigPublication) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Revision, that.Revision) {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.BaseConfigHash, that.BaseConfigHash) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Request, that.Request) {
+		return false
+	}
+	if this.Phase != that.Phase {
+		return false
+	}
+	if this.PrerequisiteLane != that.PrerequisiteLane {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PendingSOConfigPublication) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PendingSOConfigPublication)
 	if !ok {
 		return false
 	}
@@ -22558,6 +22753,46 @@ func (x *AccountSObjectBindingState) UnmarshalText(b []byte) error {
 
 // UnmarshalJSON unmarshals the AccountSObjectBindingState from JSON.
 func (x *AccountSObjectBindingState) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PendingSOConfigPhase to JSON.
+func (x PendingSOConfigPhase) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), PendingSOConfigPhase_name)
+}
+
+// MarshalText marshals the PendingSOConfigPhase to text.
+func (x PendingSOConfigPhase) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), PendingSOConfigPhase_name)), nil
+}
+
+// MarshalJSON marshals the PendingSOConfigPhase to JSON.
+func (x PendingSOConfigPhase) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PendingSOConfigPhase from JSON.
+func (x *PendingSOConfigPhase) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(PendingSOConfigPhase_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read PendingSOConfigPhase enum: %v", err)
+		return
+	}
+	*x = PendingSOConfigPhase(v)
+}
+
+// UnmarshalText unmarshals the PendingSOConfigPhase from text.
+func (x *PendingSOConfigPhase) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), PendingSOConfigPhase_value)
+	if err != nil {
+		return err
+	}
+	*x = PendingSOConfigPhase(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the PendingSOConfigPhase from JSON.
+func (x *PendingSOConfigPhase) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -30419,6 +30654,11 @@ func (x *VerifiedSOStateCache) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("cloudSequence")
 		s.WriteUint64(x.CloudSequence)
 	}
+	if x.PendingConfig != nil || s.HasField("pendingConfig") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pendingConfig")
+		x.PendingConfig.MarshalProtoJSON(s.WithField("pendingConfig"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -30494,12 +30734,97 @@ func (x *VerifiedSOStateCache) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "cloud_sequence", "cloudSequence":
 			s.AddField("cloud_sequence")
 			x.CloudSequence = s.ReadUint64()
+		case "pending_config", "pendingConfig":
+			if s.ReadNil() {
+				x.PendingConfig = nil
+				return
+			}
+			x.PendingConfig = &PendingSOConfigPublication{}
+			x.PendingConfig.UnmarshalProtoJSON(s.WithField("pending_config", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the VerifiedSOStateCache from JSON.
 func (x *VerifiedSOStateCache) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PendingSOConfigPublication message to JSON.
+func (x *PendingSOConfigPublication) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Revision) > 0 || s.HasField("revision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("revision")
+		s.WriteBytes(x.Revision)
+	}
+	if len(x.BaseConfigHash) > 0 || s.HasField("baseConfigHash") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("baseConfigHash")
+		s.WriteBytes(x.BaseConfigHash)
+	}
+	if x.Request != nil || s.HasField("request") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("request")
+		x.Request.MarshalProtoJSON(s.WithField("request"))
+	}
+	if x.Phase != 0 || s.HasField("phase") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("phase")
+		x.Phase.MarshalProtoJSON(s)
+	}
+	if x.PrerequisiteLane != 0 || s.HasField("prerequisiteLane") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("prerequisiteLane")
+		s.WriteUint64(x.PrerequisiteLane)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PendingSOConfigPublication to JSON.
+func (x *PendingSOConfigPublication) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PendingSOConfigPublication message from JSON.
+func (x *PendingSOConfigPublication) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "revision":
+			s.AddField("revision")
+			x.Revision = s.ReadBytes()
+		case "base_config_hash", "baseConfigHash":
+			s.AddField("base_config_hash")
+			x.BaseConfigHash = s.ReadBytes()
+		case "request":
+			if s.ReadNil() {
+				x.Request = nil
+				return
+			}
+			x.Request = &PostConfigStateRequest{}
+			x.Request.UnmarshalProtoJSON(s.WithField("request", true))
+		case "phase":
+			s.AddField("phase")
+			x.Phase.UnmarshalProtoJSON(s)
+		case "prerequisite_lane", "prerequisiteLane":
+			s.AddField("prerequisite_lane")
+			x.PrerequisiteLane = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PendingSOConfigPublication from JSON.
+func (x *PendingSOConfigPublication) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -44786,6 +45111,16 @@ func (m *VerifiedSOStateCache) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.PendingConfig != nil {
+		size, err := m.PendingConfig.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x5a
+	}
 	if m.CloudSequence != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.CloudSequence))
 		i--
@@ -44855,6 +45190,68 @@ func (m *VerifiedSOStateCache) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	}
 	if len(m.GenesisHash) > 0 {
 		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.GenesisHash)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *PendingSOConfigPublication) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PendingSOConfigPublication) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PendingSOConfigPublication) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.PrerequisiteLane != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.PrerequisiteLane))
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.Phase != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Phase))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.Request != nil {
+		size, err := m.Request.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.BaseConfigHash) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.BaseConfigHash)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Revision) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Revision)
 		i--
 		dAtA[i] = 0xa
 	}
@@ -53562,6 +53959,28 @@ func (m *VerifiedSOStateCache) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.CloudSequence)
+	if m.PendingConfig != nil {
+		l = m.PendingConfig.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PendingSOConfigPublication) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Revision)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.BaseConfigHash)
+	if m.Request != nil {
+		l = m.Request.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Phase)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.PrerequisiteLane)
 	n += len(m.unknownFields)
 	return n
 }
@@ -55709,6 +56128,10 @@ func (x AccountAuthMethodKind) MarshalProtoText() string {
 }
 
 func (x AccountSObjectBindingState) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x PendingSOConfigPhase) MarshalProtoText() string {
 	return x.String()
 }
 
@@ -58716,10 +59139,44 @@ func (x *VerifiedSOStateCache) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "cloud_sequence")
 		protobuf_go_lite.TextWriteUint(&sb, x.CloudSequence)
 	}
+	if x.PendingConfig != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "pending_config")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.PendingConfig)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *VerifiedSOStateCache) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PendingSOConfigPublication) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PendingSOConfigPublication")
+	if len(x.Revision) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "revision")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Revision)
+	}
+	if len(x.BaseConfigHash) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "base_config_hash")
+		protobuf_go_lite.TextWriteBytes(&sb, x.BaseConfigHash)
+	}
+	if x.Request != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "request")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Request)
+	}
+	if x.Phase != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "phase")
+		protobuf_go_lite.TextWriteStringer(&sb, PendingSOConfigPhase(x.Phase))
+	}
+	if x.PrerequisiteLane != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "prerequisite_lane")
+		protobuf_go_lite.TextWriteUint(&sb, x.PrerequisiteLane)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PendingSOConfigPublication) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -71065,6 +71522,115 @@ func (m *VerifiedSOStateCache) UnmarshalVT(dAtA []byte) error {
 			}
 			m.CloudSequence = 0
 			m.CloudSequence, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 11:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PendingConfig", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.PendingConfig == nil {
+				m.PendingConfig = &PendingSOConfigPublication{}
+			}
+			if err := m.PendingConfig.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *PendingSOConfigPublication) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PendingSOConfigPublication: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PendingSOConfigPublication: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Revision", wireType)
+			}
+			m.Revision, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Revision, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BaseConfigHash", wireType)
+			}
+			m.BaseConfigHash, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.BaseConfigHash, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Request", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Request == nil {
+				m.Request = &PostConfigStateRequest{}
+			}
+			if err := m.Request.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Phase", wireType)
+			}
+			m.Phase = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Phase = PendingSOConfigPhase(_v)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PrerequisiteLane", wireType)
+			}
+			m.PrerequisiteLane = 0
+			m.PrerequisiteLane, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}

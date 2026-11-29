@@ -116,6 +116,23 @@ type cloudSOHost struct {
 	syncer *syncController
 	// writeMu serializes local writes to prevent self-nonce conflicts.
 	writeMu csync.Mutex
+	// configMu serializes configuration writers on the config lane, from
+	// signing through the cloud's decision, without holding writeMu.
+	configMu csync.Mutex
+	// pendingConfig is the object's pending configuration change, or nil.
+	// Set through setPendingConfigLocked under acceptMu and bcast after
+	// hydration; read under either.
+	pendingConfig *api.PendingSOConfigPublication
+	// configDeparts is set while an undecided pendingConfig removes the
+	// local peer's write access. acceptLocalWrite then refuses new
+	// operations, so none is accepted that the cloud would refuse once the
+	// change lands. Guarded like pendingConfig.
+	configDeparts bool
+	// configEnded is set once the host's run ended, so a waiter on a
+	// pending configuration change stops. Guarded by bcast.
+	configEnded bool
+	// configRoutine publishes and settles pendingConfig.
+	configRoutine *coalescedTriggerRoutine
 	// pullRoutine runs coalesced gap-recovery state pulls.
 	pullRoutine *coalescedTriggerRoutine
 	// stateBacklog holds the inline state the websocket delivered and the
@@ -192,6 +209,7 @@ func newCloudSOHost(
 	h.snapDeriver = newNamedRoutineContainer(le, "so-snapshot-deriver")
 	h.snapDeriver.SetRoutine(h.runSnapDeriver)
 	h.configChangedRoutine = newCoalescedTriggerRoutine(le, "so-config-chain-verifier", h.handleConfigChanged)
+	h.configRoutine = newCoalescedTriggerRoutine(le, "so-config-publish", h.publishPendingConfig)
 	h.hydrateVerifiedStateCache(verifiedCache)
 
 	// watchFn returns the stateCtr which is updated by pull-on-notify.
@@ -255,6 +273,7 @@ func newCloudSOHost(
 		PrepareCommit: h.preparePeerCommit,
 		History:       h.readConfigHistory,
 		Entry:         h.readConfigEntry,
+		SubmitConfig:  h.submitConfig,
 	})
 	return h
 }
@@ -360,6 +379,11 @@ func (h *cloudSOHost) execute(ctx context.Context, started func(context.Context)
 	defer h.snapDeriver.ClearContext()
 	h.configChangedRoutine.SetContext(ctx)
 	defer h.configChangedRoutine.ClearContext()
+
+	// Drive a pending configuration change loaded on hydrate.
+	h.configRoutine.SetContext(ctx)
+	defer h.configRoutine.ClearContext()
+	h.configRoutine.Trigger()
 	if started != nil {
 		started(ctx)
 	}
@@ -976,6 +1000,9 @@ func (h *cloudSOHost) acceptLocalWrite(ctx context.Context, base, written *sobje
 	if err != nil {
 		return err
 	}
+	if h.configDeparts && len(added.GetOperations()) != 0 {
+		return errLocalDeparting
+	}
 	if err := h.verifyStateAgainst(next, current); err != nil {
 		return err
 	}
@@ -1093,6 +1120,19 @@ func (h *cloudSOHost) applyConfigMutation(
 	nextInvites []*sobject.SOInvite,
 	epoch *sobject.SOKeyEpoch,
 ) error {
+	return h.acceptConfigMutation(ctx, entry, nextInvites, epoch, false)
+}
+
+// acceptConfigMutation is applyConfigMutation. With settle it also records
+// the pending configuration change of entry, if still held, as accepted in
+// the same cache write and publication.
+func (h *cloudSOHost) acceptConfigMutation(
+	ctx context.Context,
+	entry *sobject.SOConfigChange,
+	nextInvites []*sobject.SOInvite,
+	epoch *sobject.SOKeyEpoch,
+	settle bool,
+) error {
 	// Serialize with peer imports. Every caller posts the change to the cloud
 	// first, so a closed host has a change the cloud committed and the host
 	// cannot store: report it as written with an unknown outcome.
@@ -1119,11 +1159,11 @@ func (h *cloudSOHost) applyConfigMutation(
 		return err
 	}
 	if retained != nil {
-		return nil
+		return h.settleHeldConfig(ctx, settle, newHash)
 	}
 	if current := h.stateCtr.GetValue(); current != nil {
 		if bytes.Equal(current.GetConfig().GetConfigChainHash(), newHash) {
-			return nil
+			return h.settleHeldConfig(ctx, settle, newHash)
 		}
 		if _, err := sobject.VerifyConfigChange(h.soID, current.GetConfig(), entry); err != nil {
 			return err
@@ -1155,6 +1195,9 @@ func (h *cloudSOHost) applyConfigMutation(
 	if epoch != nil {
 		cache.KeyEpochs = mergeSOKeyEpochs(cache.KeyEpochs, epoch)
 	}
+	if settle {
+		cache.PendingConfig = settledConfig(h.pendingConfig, newHash, api.PendingSOConfigPhase_PendingSOConfigPhase_ACCEPTED)
+	}
 
 	// Carry the new invites and the epoch into the next state.
 	if next != nil {
@@ -1184,6 +1227,7 @@ func (h *cloudSOHost) applyConfigMutation(
 		h.verifiedConfigChainSeqno = cache.VerifiedConfigChainSeqno
 		h.keyEpochs = cache.KeyEpochs
 		h.peerState = cache.PeerState
+		h.setPendingConfigLocked(cache.PendingConfig)
 		if next != nil {
 			h.setAcceptedState(next)
 		}
@@ -1394,6 +1438,9 @@ func (h *cloudSOHost) syncConfigChainResponse(
 		CloudState:         h.cloudState.Clone(),
 		CloudSequence:      h.lastSeqno,
 	}
+	if cache.PendingConfig, err = settleConfigFromChain(h.pendingConfig, entries); err != nil {
+		return err
+	}
 	if latestConfig != nil {
 		cache.CurrentConfig = latestConfig.CloneVT()
 	}
@@ -1424,11 +1471,13 @@ func (h *cloudSOHost) syncConfigChainResponse(
 		h.lastConfigChainHash = bytes.Clone(newHash)
 		h.verifiedConfigChainSeqno = entries[len(entries)-1].GetConfigSeqno()
 
-		// Publish the epochs and latest configuration to waiters.
+		// Publish the epochs, latest configuration and the pending
+		// change's settlement to waiters.
 		h.keyEpochs = cloneVTSlice(resp.GetKeyEpochs())
 		if latestConfig != nil {
 			h.verifiedConfig = latestConfig.CloneVT()
 		}
+		h.setPendingConfigLocked(cache.PendingConfig)
 		broadcast()
 	})
 	release()
@@ -1602,7 +1651,7 @@ func (h *cloudSOHost) verifiedStateCacheLocked() *api.VerifiedSOStateCache {
 		GenesisHash: h.genesisHash, VerifiedConfigChainHash: h.lastConfigChainHash,
 		VerifiedConfigChainSeqno: h.verifiedConfigChainSeqno, KeyEpochs: h.keyEpochs,
 		CurrentConfig: config, PeerState: h.peerState, PendingPublication: h.pending,
-		CloudState: h.cloudState, CloudSequence: h.lastSeqno,
+		CloudState: h.cloudState, CloudSequence: h.lastSeqno, PendingConfig: h.pendingConfig,
 	}
 }
 
@@ -1648,6 +1697,7 @@ func (h *cloudSOHost) hydrateVerifiedStateCache(cache *api.VerifiedSOStateCache)
 	h.pending = h.pendingForm(cache.GetPendingPublication().CloneVT())
 	h.cloudState = cache.GetCloudState().Clone()
 	h.lastSeqno = cache.GetCloudSequence()
+	h.setPendingConfigLocked(hydratedConfig(cache.GetPendingConfig()))
 	if h.peerState != nil && sobject.EqualSOConfigs(h.peerState.GetConfig(), cache.GetCurrentConfig()) && h.peerState.Validate(h.soID) == nil {
 		h.setAcceptedState(h.peerState.Clone())
 		h.triggerPull()

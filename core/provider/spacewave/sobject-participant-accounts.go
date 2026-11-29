@@ -73,8 +73,8 @@ func (s *SharedObject) FillParticipantAccounts(
 	accounts map[string]string,
 ) error {
 	// Serialize writes to this object and take a write session.
-	return s.host.withWriteLock(ctx, func() error {
-		// Connect the write session while the host holds its write lock.
+	return s.host.withConfigWriter(ctx, func() error {
+		// Connect the write session while this writer holds the config.
 		cli, err := s.getReadyWriteSessionClient(ctx)
 		if err != nil {
 			return err
@@ -112,10 +112,6 @@ func (s *SharedObject) FillParticipantAccounts(
 			if err != nil {
 				return errors.Wrap(err, "build config change")
 			}
-			entryData, err := entry.MarshalVT()
-			if err != nil {
-				return errors.Wrap(err, "marshal config change")
-			}
 
 			// Seal recovery envelopes for the new config's entities.
 			epoch := currentEpochWithFallback(state, epochs)
@@ -138,17 +134,15 @@ func (s *SharedObject) FillParticipantAccounts(
 				return err
 			}
 
-			// Post the change, retrying a config conflict.
-			err = cli.PostConfigState(
-				ctx,
-				s.GetSharedObjectID(),
-				entryData,
-				nil,
-				nil,
-				recoveryEnvelopes,
-			)
-			var ce *cloudError
-			if errors.As(err, &ce) && ce.StatusCode == 409 && attempt+1 < maxWriteRetries {
+			// Post the change, retrying a config conflict. The config lane
+			// also accepts it locally; the direct post leaves that to the
+			// next chain sync.
+			if s.host.configLane() {
+				err = s.host.commitConfigState(ctx, cli, entry, nil, nil, recoveryEnvelopes)
+			} else {
+				err = postConfigEntry(ctx, cli, s.GetSharedObjectID(), entry, recoveryEnvelopes)
+			}
+			if isConfigConflict(err) && attempt+1 < maxWriteRetries {
 				continue
 			}
 			return err
@@ -193,4 +187,20 @@ func (s *SharedObject) buildFilledRecoveryEnvelopes(
 		delete(filled, entityID)
 		recoveryCfg = recoveryConfigWithoutEntity(recoveryCfg, entityID)
 	}
+}
+
+// postConfigEntry posts entry with its recovery envelopes and no state
+// changes, without accepting it locally.
+func postConfigEntry(
+	ctx context.Context,
+	cli *SessionClient,
+	soID string,
+	entry *sobject.SOConfigChange,
+	envelopes []*sobject.SOEntityRecoveryEnvelope,
+) error {
+	entryData, err := entry.MarshalVT()
+	if err != nil {
+		return errors.Wrap(err, "marshal config change")
+	}
+	return configPostError(cli.PostConfigState(ctx, soID, entryData, nil, nil, envelopes))
 }

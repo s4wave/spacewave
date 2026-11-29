@@ -436,12 +436,16 @@ func (c *SessionClient) PostConfigState(
 	keyEpoch *sobject.SOKeyEpoch,
 	recoveryEnvelopes []*sobject.SOEntityRecoveryEnvelope,
 ) error {
-	req := &api.PostConfigStateRequest{
+	return c.PostConfigStateRequest(ctx, soID, &api.PostConfigStateRequest{
 		ConfigChange:      configData,
 		Invites:           invites,
 		KeyEpoch:          keyEpoch,
 		RecoveryEnvelopes: recoveryEnvelopes,
-	}
+	})
+}
+
+// PostConfigStateRequest posts a built config-state request.
+func (c *SessionClient) PostConfigStateRequest(ctx context.Context, soID string, req *api.PostConfigStateRequest) error {
 	var resp api.PostConfigStateResponse
 	err := c.postMessage(ctx, path.Join("/api/sobject", soID, "config-state"), req, &resp, SeedReasonMutation)
 	return errors.Wrap(err, "post config state")

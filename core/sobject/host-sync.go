@@ -56,6 +56,15 @@ type SOHostSyncFuncs struct {
 	// completed before the call is durable. When nil, state writes are durable
 	// when they return.
 	WaitDurable func(context.Context) error
+	// SubmitConfig queues a signed configuration change for the provider's
+	// decision. ApplyConfigChange calls it holding the state lock, with the
+	// state read under the lock and that state after the change, and
+	// releases the lock before it calls the returned wait. wait returns once
+	// the provider accepted or refused the change: nil when the accepted
+	// state holds it, ErrConfigChainHeadMismatch when another change of its
+	// base won. When nil, ApplyConfigChange commits through WriteSOState
+	// under the lock.
+	SubmitConfig func(ctx context.Context, sharedObjectID string, base, next *SOState, entry *SOConfigChange) (wait func(context.Context) error, err error)
 }
 
 // ReadConfigSuffix follows retained hash-addressed entries from target to base.

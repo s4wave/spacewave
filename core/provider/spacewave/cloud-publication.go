@@ -3,7 +3,6 @@ package provider_spacewave
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"slices"
 	"time"
 
@@ -462,41 +461,12 @@ func (h *cloudSOHost) publishConfigChange(ctx context.Context, prev, next *sobje
 		}
 	}
 
-	// Carry a changed current key epoch and changed invites.
-	var epochs []*sobject.SOKeyEpoch
-	h.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) { epochs = cloneVTSlice(h.keyEpochs) })
-	current := currentEpochWithFallback(prev, epochs)
-	var epoch *sobject.SOKeyEpoch
-	if nextEpoch := next.CurrentKeyEpoch(); !nextEpoch.EqualVT(prev.CurrentKeyEpoch()) {
-		epoch = nextEpoch.CloneVT()
-	}
-	var invites []*sobject.SOInvite
-	if !slices.EqualFunc(prev.GetInvites(), next.GetInvites(), (*sobject.SOInvite).EqualVT) {
-		invites = cloneVTSlice(next.GetInvites())
-	}
-
-	// Recover the read key from the local grant.
-	grant := current.FindGrant(h.peerID.String())
-	if grant == nil {
-		return errors.New("local grant not found")
-	}
-	grantInner, err := grant.DecryptInnerData(h.privKey, h.soID)
-	if err != nil {
-		return errors.Wrap(err, "decrypt local grant")
-	}
-
-	// Seal the read key for each entity of the next configuration.
-	cfg, err := configWithConfigChangeHash(entry)
+	// Carry a changed current key epoch and changed invites, and seal the
+	// read key for each entity of the next configuration.
+	current, epoch, invites := h.configCarried(prev, next)
+	envelopes, err := h.configEnvelopes(ctx, current, epoch, entry)
 	if err != nil {
 		return err
-	}
-	keyEpoch := current.GetEpoch()
-	if epoch != nil {
-		keyEpoch = epoch.GetEpoch()
-	}
-	envelopes, err := buildSORecoveryEnvelopes(ctx, h.client, h.soID, cfg, keyEpoch, grantInner)
-	if err != nil {
-		return errors.Wrap(err, "build recovery envelopes")
 	}
 
 	// Commit the change, then accept it. A conflict means another writer,
@@ -507,11 +477,7 @@ func (h *cloudSOHost) publishConfigChange(ctx context.Context, prev, next *sobje
 		return err
 	}
 	if err := h.client.PostConfigState(ctx, h.soID, entryData, invites, epoch, envelopes); err != nil {
-		var ce *cloudError
-		if errors.As(err, &ce) && ce.StatusCode == 409 {
-			return fmt.Errorf("%w: %w", sobject.ErrConfigChainHeadMismatch, err)
-		}
-		return err
+		return configPostError(err)
 	}
 	return h.applyConfigMutation(ctx, entry, invites, epoch)
 }

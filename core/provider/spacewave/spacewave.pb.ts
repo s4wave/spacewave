@@ -218,6 +218,14 @@ export interface SyncConfig {
    * converts stored pending work on the next mount without dropping any.
    */
   publicationLanes?: boolean
+  /**
+   * ConfigLane queues each signed configuration change as a durable intent
+   * and publishes it outside the local writer, so local operations keep
+   * running against the accepted config while the cloud decides. False posts
+   * each change under the local writer and waits there. A stored intent is
+   * published either way.
+   */
+  configLane?: boolean
 }
 
 export const SyncConfig: MessageType<SyncConfig> =
@@ -230,5 +238,6 @@ export const SyncConfig: MessageType<SyncConfig> =
       [4, 'sync_mode', 14, 0, SyncMode_Enum],
       [5, 'disable_compaction', 8],
       [6, 'publication_lanes', 8],
+      [7, 'config_lane', 8],
     ],
   )
