@@ -15,7 +15,6 @@ import {
   type Camera,
   type Object3D,
 } from 'three'
-import type { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 
 import { CameraTypeID } from '@s4wave/sdk/camera/camera_typeid.pb.js'
 import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
@@ -26,6 +25,7 @@ import {
 } from '@s4wave/sdk/scene/scene_typeid.pb.js'
 import type { KeyedSet } from '@s4wave/sdk/world/entity-set.js'
 
+import type { SceneControls } from './scene-controls.js'
 import {
   GraphSlots,
   type LayoutRequest,
@@ -282,7 +282,7 @@ export function useGraph(
   camera: Camera,
   dom: HTMLElement,
   invalidate: () => void,
-  orbit: OrbitControls,
+  orbit: SceneControls,
   graph: GraphProps | null,
   slop: number,
   onOpen: (object: { objectKey: string; objectType: string }) => void,

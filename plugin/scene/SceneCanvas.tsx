@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef } from 'react'
-import { Canvas, useThree } from '@react-three/fiber'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { TilesPlugin, TilesRenderer } from '3d-tiles-renderer/r3f'
 import type { TilesRenderer as Tiles } from '3d-tiles-renderer/three'
 import { GaussianSplatPlugin } from '3d-tiles-rendererjs-3dgs-plugin'
@@ -20,15 +20,23 @@ import {
   type Camera,
   type Object3D,
 } from 'three'
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { TransformControls } from 'three/addons/controls/TransformControls.js'
 
+import type { GeodeticAnchor } from '@s4wave/sdk/scene/scene.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 
 import type { FramePose } from './frame-tree.js'
 import type { FrameView } from './live-poses.js'
 
 import { useGraph, type GraphLayer, type GraphProps } from './graph-view.js'
+import {
+  disposeGlobe,
+  globeControls,
+  globeGroup,
+  orbitControls,
+  placeGlobe,
+  type SceneControls,
+} from './scene-controls.js'
 import type { LayerEvent, Placement, SplatRef } from './scene-viewer-state.js'
 import {
   readSplatFile,
@@ -67,6 +75,9 @@ export interface SceneCanvasProps {
   pose: CameraPose | null
   // onPose saves the camera after each orbit.
   onPose: (pose: CameraPose) => void
+  // anchor is the root frame's place on the Earth, or null. An anchored
+  // Scene draws the globe around the room and zooms out to it.
+  anchor: GeodeticAnchor | null
   // markers are the placed frames, each at its matrix in the root frame.
   markers: readonly FrameMarker[]
   // live moves the markers of live frames between renders, or is null when
@@ -155,6 +166,7 @@ function SceneContent({
   graph,
   pose,
   onPose,
+  anchor,
   markers,
   live,
   pending,
@@ -165,7 +177,15 @@ function SceneContent({
   const scene = useThree((s) => s.scene)
   const camera = useThree((s) => s.camera)
   const invalidate = useThree((s) => s.invalidate)
-  const controls = useOrbit(camera, gl.domElement, invalidate, pose, onPose)
+  const controls = useControls(
+    camera,
+    gl.domElement,
+    scene,
+    invalidate,
+    pose,
+    onPose,
+    anchor,
+  )
   const markerLayer = useMarkers(scene, invalidate, markers, live, pending)
   const graphLayer = useGraph(
     scene,
@@ -216,7 +236,7 @@ function SplatTiles({
 }: SplatProps & {
   world: IWorldState
   framed: { current: boolean }
-  controls: OrbitControls
+  controls: SceneControls
 }) {
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
@@ -550,21 +570,21 @@ function useClickPick(
 }
 
 // Gizmo attaches a move gizmo to handle, starting at the point the camera
-// orbits. Orbiting pauses while the gizmo is dragged.
+// turns about. The camera holds still while the gizmo is dragged.
 function Gizmo({
   handle,
   orbit,
   invalidate,
 }: {
   handle: Object3D
-  orbit: OrbitControls
+  orbit: SceneControls
   invalidate: () => void
 }) {
   const scene = useThree((s) => s.scene)
   const camera = useThree((s) => s.camera)
   const dom = useThree((s) => s.gl.domElement)
   useEffect(() => {
-    handle.position.copy(orbit.target)
+    orbit.focus(handle.position)
     const gizmo = new TransformControls(camera, dom)
     const change = () => invalidate()
     const dragging = (event: { value: unknown }) => {
@@ -590,38 +610,73 @@ function Gizmo({
   return null
 }
 
-// useOrbit attaches orbit controls to the canvas. It restores the saved pose
-// once, draws a frame on each change, and saves the pose after each orbit.
-function useOrbit(
+// useControls attaches the Scene's camera controls to the canvas: an orbit,
+// or GlobeControls with the Earth placed around the room while the root
+// frame is anchored. It restores the saved pose once, draws a frame on each
+// change, and saves the pose after each gesture. Anchoring or clearing the
+// anchor swaps the controls and leaves the camera where it is.
+function useControls(
   camera: Camera,
   dom: HTMLElement,
+  scene: Object3D,
   invalidate: () => void,
   pose: CameraPose | null,
   onPose: (pose: CameraPose) => void,
-): OrbitControls {
-  const controls = useMemo(() => new OrbitControls(camera, dom), [camera, dom])
+  anchor: GeodeticAnchor | null,
+): SceneControls {
+  const anchored = anchor !== null
+  const globe = useMemo(() => (anchored ? globeGroup() : null), [anchored])
+  const controls = useMemo(
+    () =>
+      globe
+        ? globeControls(camera, dom, scene, globe)
+        : orbitControls(camera, dom),
+    [camera, dom, scene, globe],
+  )
+
+  // The Earth joins the scene while the root is anchored, and moves with
+  // each anchor the watch delivers.
+  useEffect(() => {
+    if (!globe) return
+    scene.add(globe)
+    return () => {
+      scene.remove(globe)
+      disposeGlobe(globe)
+    }
+  }, [scene, globe])
+  useEffect(() => {
+    if (!globe || !anchor) return
+    placeGlobe(globe, anchor)
+    invalidate()
+  }, [globe, anchor, invalidate])
+
   const initial = useRef(pose)
   const save = useEffectEvent(onPose)
   useEffect(() => {
     if (initial.current) {
-      camera.position.fromArray(initial.current.position)
-      controls.target.fromArray(initial.current.target)
+      controls.look(
+        new Vector3().fromArray(initial.current.position),
+        new Vector3().fromArray(initial.current.target),
+      )
+      initial.current = null
     }
-    controls.update()
-    const change = () => invalidate()
-    const end = () =>
+    const focus = new Vector3()
+    const unsubscribe = controls.subscribe(invalidate, () =>
       save({
         position: camera.position.toArray() as CameraPose['position'],
-        target: controls.target.toArray() as CameraPose['target'],
-      })
-    controls.addEventListener('change', change)
-    controls.addEventListener('end', end)
+        target: controls.focus(focus).toArray() as CameraPose['target'],
+      }),
+    )
+    invalidate()
     return () => {
-      controls.removeEventListener('change', change)
-      controls.removeEventListener('end', end)
+      unsubscribe()
       controls.dispose()
     }
   }, [camera, controls, invalidate])
+
+  // GlobeControls applies its input once per drawn frame, before the
+  // frame renders.
+  useFrame(() => controls.update(), -1)
   return controls
 }
 
@@ -632,7 +687,7 @@ interface BoundedObject extends Object3D {
 
 // frameSplat points the camera at the middle of the splat from far enough
 // back to see the room.
-function frameSplat(scene: Object3D, camera: Camera, controls: OrbitControls) {
+function frameSplat(scene: Object3D, camera: Camera, controls: SceneControls) {
   scene.updateWorldMatrix(true, true)
   const box = new Box3()
   const part = new Box3()
@@ -644,11 +699,12 @@ function frameSplat(scene: Object3D, camera: Camera, controls: OrbitControls) {
   if (box.isEmpty()) return
   const center = box.getCenter(new Vector3())
   const radius = box.getSize(new Vector3()).length() / 2
-  controls.target.copy(center)
-  camera.position
-    .copy(center)
-    .add(new Vector3(0, 0.35, 1).normalize().multiplyScalar(radius))
-  controls.update()
+  controls.look(
+    center
+      .clone()
+      .add(new Vector3(0, 0.35, 1).normalize().multiplyScalar(radius)),
+    center,
+  )
 }
 
 function errorMessage(err: unknown): string {

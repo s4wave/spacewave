@@ -448,6 +448,7 @@ export default function SceneViewer({
   // The camera is per tab, so a reload keeps the view.
   const ns = useStateNamespace(['scene'])
   const [pose, setPose] = useStateAtom<CameraPose | null>(ns, 'camera', null)
+  const anchor = frames.value?.rows.get(root)?.frame?.anchor ?? null
 
   const status = sceneStatus(scene)
   const view = sceneView(
@@ -483,13 +484,14 @@ export default function SceneViewer({
       data-graph-nodes={graph.members?.keys.length}
       data-pin={graph.pin.kind}
     >
-      {(splat || graphLayer) && world ? (
+      {(splat || graphLayer || anchor) && world ? (
         <SceneCanvas
           world={world}
           splat={splat}
           graph={graphLayer}
           pose={pose}
           onPose={setPose}
+          anchor={anchor}
           markers={placed.markers}
           live={placed.live}
           {...placingProps(place, gizmo)}

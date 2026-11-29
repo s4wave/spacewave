@@ -10,6 +10,7 @@ type Viewer = {
   picker: string
   graph: string
   pin: string
+  anchor: string
 }
 
 export const title = 'Opening a Scene and placing a spot'
@@ -33,7 +34,9 @@ export const state = (v: Viewer) => {
   if (v.layer === 'failed') return 'Splat failed: Retry'
   if (v.graph === 'loading') return 'Laying out the graph'
   if (v.graph === 'failed') return 'Graph failed: Retry'
-  return 'Viewing: orbit the room'
+  return v.anchor === 'set'
+    ? 'Viewing: zoom from the room to the globe'
+    : 'Viewing: orbit the room'
 }
 
 const steps: Record<string, string> = {
@@ -67,6 +70,8 @@ const steps: Record<string, string> = {
   PinRefused: 'the pin write fails',
   RetryPin: 'you retry the pin',
   DiscardPin: 'you discard the pin',
+  Anchored: 'someone places it on the Earth',
+  Unanchored: 'someone clears its place on the Earth',
 }
 
 export const step = (action: string, from: Viewer, to: Viewer) =>

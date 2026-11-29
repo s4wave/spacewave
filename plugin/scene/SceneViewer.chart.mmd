@@ -19,16 +19,17 @@ stateDiagram-v2
   s6: Splat failed: Retry
   s7: Laying out the graph
   s8: Viewing: orbit the room
-  s9: Graph failed: Retry
-  s10: Picking what to place
-  s11: Pinning the node
-  s12: New tag: family, number, size
-  s13: Placing: tap a spot
-  s14: Pin not saved: Retry or Discard
-  s15: Saving the spot
-  s16: Creating the tag
-  s17: Not saved: Retry or Discard
-  s18: Tag not created: Try again
+  s9: Viewing: zoom from the room to the globe
+  s10: Graph failed: Retry
+  s11: Picking what to place
+  s12: Pinning the node
+  s13: New tag: family, number, size
+  s14: Placing: tap a spot
+  s15: Pin not saved: Retry or Discard
+  s16: Saving the spot
+  s17: Creating the tag
+  s18: Not saved: Retry or Discard
+  s19: Tag not created: Try again
   [*] --> s0
   [*] --> s1
   s1 --> s2: it opens
@@ -45,92 +46,109 @@ stateDiagram-v2
   s4 --> s5: someone deletes it
   s2 --> s8: the splat loads
   s2 --> s9: the splat loads
+  s2 --> s10: the splat loads
   s6 --> s2: you press Retry or you pick a splat
   s6 --> s5: someone deletes it
-  s7 --> s9: the graph read fails
+  s7 --> s10: the graph read fails
   s7 --> s5: someone deletes it
   s7 --> s8: the graph lays out
-  s7 --> s10: you press Place
+  s7 --> s11: you press Place
+  s8 --> s9: someone places it on the Earth
   s8 --> s5: someone deletes it
   s8 --> s7: you add a graph
-  s8 --> s10: you press Place
-  s2 --> s11: you drop a dragged node
-  s4 --> s11: you drop a dragged node
-  s9 --> s7: you retry the graph
+  s8 --> s11: you press Place
+  s2 --> s12: you drop a dragged node
+  s4 --> s12: you drop a dragged node
+  s7 --> s9: the graph lays out
+  s9 --> s8: someone clears its place on the Earth
   s9 --> s5: someone deletes it
-  s9 --> s10: you press Place
-  s10 --> s7: your write role is removed or you press Place
+  s9 --> s7: you add a graph
+  s9 --> s11: you press Place
+  s10 --> s7: you retry the graph
   s10 --> s5: someone deletes it
-  s10 --> s12: you press New tag
-  s10 --> s13: you pick a thing
-  s10 --> s8: your write role is removed or you press Place
-  s6 --> s11: you drop a dragged node
-  s11 --> s2: the World shows the pin
-  s11 --> s14: the pin write fails
+  s10 --> s11: you press Place
+  s11 --> s7: your write role is removed or you press Place
   s11 --> s5: someone deletes it
-  s11 --> s4: the World shows the pin
-  s8 --> s11: you drop a dragged node
-  s10 --> s9: your write role is removed or you press Place
-  s12 --> s7: your write role is removed or you press Place
+  s11 --> s13: you press New tag
+  s11 --> s14: you pick a thing
+  s11 --> s8: your write role is removed or you press Place
+  s6 --> s12: you drop a dragged node
+  s12 --> s2: the World shows the pin
+  s12 --> s15: the pin write fails
   s12 --> s5: someone deletes it
-  s12 --> s10: you cancel the tag
-  s12 --> s16: you create the tag
-  s13 --> s7: your write role is removed or you cancel
+  s12 --> s4: the World shows the pin
+  s8 --> s12: you drop a dragged node
+  s11 --> s9: your write role is removed or you press Place
+  s9 --> s12: you drop a dragged node
+  s11 --> s10: your write role is removed or you press Place
+  s13 --> s7: your write role is removed or you press Place
   s13 --> s5: someone deletes it
-  s13 --> s15: you tap a spot
-  s12 --> s8: your write role is removed or you press Place
-  s13 --> s8: your write role is removed or you cancel
-  s11 --> s6: the World shows the pin
-  s14 --> s2: you discard the pin
-  s14 --> s11: you retry the pin
+  s13 --> s11: you cancel the tag
+  s13 --> s17: you create the tag
+  s14 --> s7: your write role is removed or you cancel
   s14 --> s5: someone deletes it
-  s14 --> s4: you discard the pin
-  s11 --> s8: the World shows the pin
-  s11 --> s10: you press Place
-  s12 --> s9: your write role is removed or you press Place
-  s13 --> s9: your write role is removed or you cancel
-  s15 --> s7: the World shows it
-  s15 --> s17: the write fails
+  s14 --> s16: you tap a spot
+  s13 --> s8: your write role is removed or you press Place
+  s14 --> s8: your write role is removed or you cancel
+  s12 --> s6: the World shows the pin
+  s15 --> s2: you discard the pin
+  s15 --> s12: you retry the pin
   s15 --> s5: someone deletes it
-  s16 --> s7: your write role is removed or you press Place
+  s15 --> s4: you discard the pin
+  s12 --> s8: the World shows the pin
+  s12 --> s11: you press Place
+  s13 --> s9: your write role is removed or you press Place
+  s14 --> s9: your write role is removed or you cancel
+  s12 --> s9: the World shows the pin
+  s13 --> s10: your write role is removed or you press Place
+  s14 --> s10: your write role is removed or you cancel
+  s16 --> s7: the World shows it
+  s16 --> s18: the write fails
   s16 --> s5: someone deletes it
-  s16 --> s13: the World has the tag
-  s16 --> s18: the tag write fails
-  s15 --> s8: the World shows it
-  s16 --> s8: your write role is removed or you press Place
-  s14 --> s6: you discard the pin
-  s14 --> s3: you discard the pin
-  s14 --> s8: you discard the pin
-  s14 --> s10: you press Place
-  s10 --> s11: you press Place or your write role is removed
-  s15 --> s9: the World shows it
-  s16 --> s9: your write role is removed or you press Place
-  s17 --> s7: you discard it
-  s17 --> s15: you press Retry to save
+  s17 --> s7: your write role is removed or you press Place
   s17 --> s5: someone deletes it
-  s18 --> s7: your write role is removed or you press Place
+  s17 --> s14: the World has the tag
+  s17 --> s19: the tag write fails
+  s16 --> s8: the World shows it
+  s17 --> s8: your write role is removed or you press Place
+  s15 --> s6: you discard the pin
+  s15 --> s3: you discard the pin
+  s15 --> s8: you discard the pin
+  s15 --> s11: you press Place
+  s11 --> s12: you press Place or your write role is removed
+  s16 --> s9: the World shows it
+  s17 --> s9: your write role is removed or you press Place
+  s15 --> s9: you discard the pin
+  s16 --> s10: the World shows it
+  s17 --> s10: your write role is removed or you press Place
+  s18 --> s7: you discard it
+  s18 --> s16: you press Retry to save
   s18 --> s5: someone deletes it
-  s18 --> s10: you cancel the tag
-  s18 --> s16: you create the tag
-  s17 --> s8: you discard it
-  s18 --> s8: your write role is removed or you press Place
-  s15 --> s11: you drop a dragged node
-  s12 --> s11: you press Place or your write role is removed
-  s10 --> s14: you press Place or your write role is removed
-  s13 --> s11: you cancel or your write role is removed or you tap a spot
-  s17 --> s9: you discard it
-  s18 --> s9: your write role is removed or you press Place
-  s17 --> s11: you drop a dragged node
-  s11 --> s15: the World shows the pin
-  s12 --> s14: you press Place or your write role is removed
-  s16 --> s11: you press Place or your write role is removed
-  s13 --> s14: you cancel or your write role is removed or you tap a spot
-  s14 --> s15: you discard the pin
-  s11 --> s17: the World shows the pin
-  s18 --> s11: you press Place or your write role is removed
-  s16 --> s14: you press Place or your write role is removed
-  s14 --> s17: you discard the pin
-  s18 --> s14: you press Place or your write role is removed
+  s19 --> s7: your write role is removed or you press Place
+  s19 --> s5: someone deletes it
+  s19 --> s11: you cancel the tag
+  s19 --> s17: you create the tag
+  s18 --> s8: you discard it
+  s19 --> s8: your write role is removed or you press Place
+  s16 --> s12: you drop a dragged node
+  s13 --> s12: you press Place or your write role is removed
+  s11 --> s15: you press Place or your write role is removed
+  s14 --> s12: you cancel or your write role is removed or you tap a spot
+  s18 --> s9: you discard it
+  s19 --> s9: your write role is removed or you press Place
+  s18 --> s10: you discard it
+  s19 --> s10: your write role is removed or you press Place
+  s18 --> s12: you drop a dragged node
+  s12 --> s16: the World shows the pin
+  s13 --> s15: you press Place or your write role is removed
+  s17 --> s12: you press Place or your write role is removed
+  s14 --> s15: you cancel or your write role is removed or you tap a spot
+  s15 --> s16: you discard the pin
+  s12 --> s18: the World shows the pin
+  s19 --> s12: you press Place or your write role is removed
+  s17 --> s15: you press Place or your write role is removed
+  s15 --> s18: you discard the pin
+  s19 --> s15: you press Place or your write role is removed
   class s0 purple
   class s1 teal
   class s2 teal
@@ -141,7 +159,7 @@ stateDiagram-v2
   class s7 teal
   class s8 teal
   class s9 teal
-  class s10 orange
+  class s10 teal
   class s11 orange
   class s12 orange
   class s13 orange
@@ -150,3 +168,4 @@ stateDiagram-v2
   class s16 orange
   class s17 orange
   class s18 orange
+  class s19 orange

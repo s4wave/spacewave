@@ -69,8 +69,8 @@
     "name": "losing the write role leaves the picker open",
     "replace": [
       [
-        "role' = \"reader\" /\\ mode' = \"orbit\" /\\ picker' = \"closed\"\n  /\\ UNCHANGED <<gl, scene, layer, save, graph, pin>>",
-        "role' = \"reader\" /\\ mode' = \"orbit\"\n  /\\ UNCHANGED <<gl, scene, layer, save, picker, graph, pin>>"
+        "role' = \"reader\" /\\ mode' = \"orbit\" /\\ picker' = \"closed\"\n  /\\ UNCHANGED <<gl, scene, layer, save, graph, pin, anchor>>",
+        "role' = \"reader\" /\\ mode' = \"orbit\"\n  /\\ UNCHANGED <<gl, scene, layer, save, picker, graph, pin, anchor>>"
       ]
     ],
     "expect": "EveryShownActionWorks",
@@ -80,8 +80,8 @@
     "name": "a tag written after losing the write role opens placing",
     "replace": [
       [
-        "/\\ picker' = \"closed\"\n  /\\ UNCHANGED <<gl, scene, layer, save, graph, pin>>",
-        "/\\ picker' = (IF picker = \"saving\" THEN \"saving\" ELSE \"closed\")\n  /\\ UNCHANGED <<gl, scene, layer, save, graph, pin>>"
+        "/\\ picker' = \"closed\"\n  /\\ UNCHANGED <<gl, scene, layer, save, graph, pin, anchor>>",
+        "/\\ picker' = (IF picker = \"saving\" THEN \"saving\" ELSE \"closed\")\n  /\\ UNCHANGED <<gl, scene, layer, save, graph, pin, anchor>>"
       ],
       [
         "TagCreated == picker = \"saving\" /\\ role = \"writer\" /\\",
@@ -144,6 +144,17 @@
       ]
     ],
     "expect": "PinSettles",
+    "config": "SceneViewer.cfg"
+  },
+  {
+    "name": "an unanchored Scene shows the globe",
+    "replace": [
+      [
+        "(IF anchor = \"set\" THEN {\"globe\"} ELSE {})",
+        "{\"globe\"}"
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
     "config": "SceneViewer.cfg"
   }
 ]
