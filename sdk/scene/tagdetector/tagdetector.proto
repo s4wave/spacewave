@@ -1,0 +1,50 @@
+syntax = "proto3";
+package s4wave.scene.tagdetector;
+
+option go_package = "github.com/s4wave/spacewave/sdk/scene/tagdetector;s4wave_tagdetector";
+
+// Config runs one AprilTag detector node on the Device's Session: it
+// subscribes to the picture track connected to its frames input, finds the
+// tag36h11 tags the Space places, and serves the poses of the frames its node
+// moves on the pose track of its poses output.
+message Config {
+  // EngineId is the World engine holding the Flowgraph and the Scene.
+  string engine_id = 1;
+  // FlowgraphKey is the Flowgraph object holding the node.
+  string flowgraph_key = 2;
+  // NodeId is the node's graph-local ID, which the LivePose of each frame
+  // the node moves names.
+  string node_id = 3;
+  // ProtocolId is the control protocol of the node's pose track.
+  string protocol_id = 4;
+  // LocalPeerId is the peer ID of the Device running the node.
+  string local_peer_id = 5;
+  // Input is the picture track connected to the frames input. Unset serves
+  // the pose track with no poses until a camera is connected.
+  PictureInput input = 6;
+  // Camera is the pinhole model of the camera that takes the pictures.
+  Camera camera = 7;
+  // Decimate shrinks the picture by this factor before finding tag edges,
+  // trading range for speed. Zero or one finds them at full resolution.
+  float decimate = 8;
+}
+
+// PictureInput is a picture track another Device serves.
+message PictureInput {
+  // RemotePeerId is the peer ID of the Device serving the track.
+  string remote_peer_id = 1;
+  // ProtocolId is the control protocol of the track.
+  string protocol_id = 2;
+}
+
+// Camera is a pinhole camera model in pixels, with no lens distortion.
+message Camera {
+  // Fx is the horizontal focal length.
+  double fx = 1;
+  // Fy is the vertical focal length.
+  double fy = 2;
+  // Cx is the horizontal principal point.
+  double cx = 3;
+  // Cy is the vertical principal point.
+  double cy = 4;
+}

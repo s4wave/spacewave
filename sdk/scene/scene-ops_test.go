@@ -110,9 +110,13 @@ func TestPlaceSpatialFrame(t *testing.T) {
 
 	// The live frame's point (0, 0, -1) turns to (-1, 0, 0), doubles, moves by
 	// (1, 0, 0) into frame/a, then by frame/a's (1.5, 0, -2) into the root.
-	rootKey, toRoot, err := ResolveFrame(ctx, ws, "frame/live")
-	if err != nil || rootKey != root {
-		t.Fatalf("resolve = %q, %v", rootKey, err)
+	resolved, err := ResolveFrame(ctx, ws, "frame/live")
+	if err != nil || resolved.Root != root || !resolved.Live {
+		t.Fatalf("resolve = %v, %v", resolved, err)
+	}
+	toRoot := resolved.ToRoot
+	if fixed, err := ResolveFrame(ctx, ws, "frame/tag"); err != nil || fixed.Live {
+		t.Fatalf("resolve tag frame = %v, %v", fixed, err)
 	}
 	near := func(name string, got, want *Vec3) {
 		t.Helper()

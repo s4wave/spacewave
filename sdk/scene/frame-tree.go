@@ -29,48 +29,73 @@ func (l *LivePose) Validate() error {
 
 // ReadSpatialFrame reads the SpatialFrame at key, refusing a missing object.
 func ReadSpatialFrame(ctx context.Context, ws world.WorldState, key string) (*SpatialFrame, error) {
-	// Hold the object while its root block is read.
-	obj, err := world.MustGetObject(ctx, ws, key)
-	if err != nil {
-		return nil, errors.Wrapf(err, "spatial frame %q", key)
-	}
-	defer world.ReleaseObjectState(obj)
-	var frame *SpatialFrame
-	_, _, err = world.AccessObjectState(ctx, obj, false, func(bcs *block.Cursor) error {
-		var uerr error
-		frame, uerr = block.UnmarshalBlock[SpatialFrame](ctx, bcs)
-		return uerr
-	})
-	if err == nil && frame == nil {
-		err = errors.New("block missing on object")
-	}
+	frame, err := readObjectBlock[SpatialFrame](ctx, ws, key)
 	return frame, errors.Wrapf(err, "spatial frame %q", key)
 }
 
-// ResolveFrame walks from the frame at key up its <spatial/parent> quads and
-// returns the root frame's key and the transform from key's frame into the
-// root. Each frame contributes its stored Transform, not a live pose.
-func ResolveFrame(ctx context.Context, ws world.WorldState, key string) (string, *Transform, error) {
-	toRoot := IdentityTransform()
+// ReadSpatialTag reads the SpatialTag at key, refusing a missing object.
+func ReadSpatialTag(ctx context.Context, ws world.WorldState, key string) (*SpatialTag, error) {
+	tag, err := readObjectBlock[SpatialTag](ctx, ws, key)
+	return tag, errors.Wrapf(err, "spatial tag %q", key)
+}
+
+// readObjectBlock reads the root block of the object at key as a T.
+func readObjectBlock[T any, PT block.Ptr[T]](ctx context.Context, ws world.WorldState, key string) (PT, error) {
+	// Hold the object while its root block is read.
+	obj, err := world.MustGetObject(ctx, ws, key)
+	if err != nil {
+		return nil, err
+	}
+	defer world.ReleaseObjectState(obj)
+	var out PT
+	_, _, err = world.AccessObjectState(ctx, obj, false, func(bcs *block.Cursor) error {
+		var uerr error
+		out, uerr = block.UnmarshalBlock[T, PT](ctx, bcs)
+		return uerr
+	})
+	if err == nil && out == nil {
+		err = errors.New("block missing on object")
+	}
+	return out, err
+}
+
+// ResolvedFrame is where a SpatialFrame sits in its tree.
+type ResolvedFrame struct {
+	// Root is the key of the frame at the top of the tree.
+	Root string
+	// ToRoot maps the frame into the root through each stored Transform.
+	ToRoot *Transform
+	// Live is set when the frame or a frame above it names a LivePose, so
+	// ToRoot holds a stored placement that a pose track overrides.
+	Live bool
+}
+
+// ResolveFrame walks from the frame at key up its <spatial/parent> quads to
+// the root of its tree. Each frame contributes its stored Transform, not a
+// live pose.
+func ResolveFrame(ctx context.Context, ws world.WorldState, key string) (*ResolvedFrame, error) {
+	out := &ResolvedFrame{ToRoot: IdentityTransform()}
 	for range maxFrameDepth {
 		// Prepend this frame's placement in its parent.
 		frame, err := ReadSpatialFrame(ctx, ws, key)
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
-		toRoot = frame.GetTransform().Compose(toRoot)
+		out.ToRoot = frame.GetTransform().Compose(out.ToRoot)
+		out.Live = out.Live || frame.GetLivePose() != nil
 
 		// Stop at the frame with no parent.
 		parent, found, err := world.LookupGraphObjectKey(ctx, ws, key, PredSpatialParent.String())
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		if !found {
-			return key, toRoot, nil
+			out.Root = key
+			return out, nil
 		}
 		key = parent
 	}
-	return "", nil, errors.Errorf("spatial frame %q is more than %d frames below its root", key, maxFrameDepth)
+	return nil, errors.Errorf("spatial frame %q is more than %d frames below its root", key, maxFrameDepth)
 }
 
 // PlacedFrame returns the SpatialFrame the object at key is placed in.

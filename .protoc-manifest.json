@@ -4893,6 +4893,16 @@
             "sdk/scene/posetrack/posetrack.proto"
           ]
         },
+        "github.com/s4wave/spacewave/sdk/scene/tagdetector": {
+          "hash": "af471bb3cbdb1ddf0d0f5566715af7168b55b0b5c96a39d0f6ca57e61249957d",
+          "generatedFiles": [
+            "sdk/scene/tagdetector/tagdetector.pb.go",
+            "sdk/scene/tagdetector/tagdetector.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/scene/tagdetector/tagdetector.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/sdk/secret": {
           "hash": "2651fb4ff31dd7266402119f8d7d9e126783125acfae378cfd6ae7ee19f4a2d0",
           "generatedFiles": [

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"image/jpeg"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -22,6 +23,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/controller/callback"
 	"github.com/aperturerobotics/controllerbus/directive"
+	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/s4wave/spacewave/core/camera"
@@ -29,7 +31,9 @@ import (
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
 	"github.com/s4wave/spacewave/core/display"
 	"github.com/s4wave/spacewave/core/frametrack"
+	core_tagdetector "github.com/s4wave/spacewave/core/tagdetector"
 	terminal_remoteshell "github.com/s4wave/spacewave/core/terminal/remoteshell"
+	"github.com/s4wave/spacewave/core/testpattern"
 	"github.com/s4wave/spacewave/core/track"
 	track_client "github.com/s4wave/spacewave/core/track/client"
 	"github.com/s4wave/spacewave/core/transport"
@@ -51,6 +55,9 @@ import (
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 	flowgraph_nodetype "github.com/s4wave/spacewave/sdk/flowgraph/nodetype"
+	s4wave_scene "github.com/s4wave/spacewave/sdk/scene"
+	posetrack "github.com/s4wave/spacewave/sdk/scene/posetrack"
+	s4wave_tagdetector "github.com/s4wave/spacewave/sdk/scene/tagdetector"
 	"github.com/sirupsen/logrus"
 )
 
@@ -700,6 +707,201 @@ func TestTrackPort(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("probe subscription outlived its connection")
+	}
+}
+
+// TestTagDetector places the AprilTag test pattern camera on one Device and
+// a detector on the other, connected by the camera's frames, with a Scene
+// that anchors tag 0 and moves tag 1 and the camera's frame by the detector's
+// poses. A probe on the camera's Device subscribes to the poses: the camera
+// frame and tag 1 must land where the pattern drew them, in the root.
+func TestTagDetector(t *testing.T) {
+	// Bound the test, since a missing pose would wait forever.
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	le := logrus.NewEntry(logrus.New())
+
+	// Seed the Devices and the Flowgraph, with the Scene operations.
+	tb := world_testbed.MustDefault(t, ctx)
+	cameraKey, cameraPeer := newSessionPeer(t)
+	detectorKey, detectorPeer := newSessionPeer(t)
+	seedFlowgraph(t, ctx, tb.Engine, map[string]string{testSelfKey: cameraPeer, testOtherKey: detectorPeer})
+	opc := world.NewLookupOpController("test-scene-ops", tb.EngineID, world.NewSchema(s4wave_scene.SceneTypes).LookupOp)
+	releaseOps, err := tb.Bus.AddController(ctx, opc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseOps()
+
+	// Anchor tag 0 in the root, turned 30 degrees about +Y, and give tag 1
+	// and the camera live frames the detector moves.
+	ws := world.NewEngineWorldState(tb.Engine, true)
+	now := timestamppb.Now()
+	root := s4wave_scene.RootFrameKey("scene/room")
+	half := math.Pi / 12
+	anchorAt := &s4wave_scene.Transform{
+		Position:    &s4wave_scene.Vec3{X: 1, Y: 0.5, Z: -2},
+		Orientation: &s4wave_scene.Quat{Y: math.Sin(half), W: math.Cos(half)},
+		Scale:       1,
+	}
+	live := &s4wave_scene.LivePose{FlowgraphKey: testFlowgraphKey, NodeId: "detector", Port: s4wave_tagdetector.PosesPort}
+	tag36 := s4wave_scene.SpatialTagFamily_SPATIAL_TAG_FAMILY_TAG36H11
+	for _, op := range []world.Operation{
+		&s4wave_scene.CreateSceneOp{ObjectKey: "scene/room", Name: "Room", Timestamp: now},
+		&s4wave_scene.CreateSpatialTagOp{ObjectKey: "tag/anchor", Family: tag36, TagId: testpattern.AnchorTagID, Size: testpattern.AnchorTagSize, Timestamp: now},
+		&s4wave_scene.CreateSpatialTagOp{ObjectKey: "tag/moving", Family: tag36, TagId: testpattern.MovingTagID, Size: testpattern.MovingTagSize, Timestamp: now},
+		&s4wave_scene.PlaceSpatialFrameOp{FrameKey: "frame/anchor", ParentKey: root, ObjectKey: "tag/anchor", Transform: anchorAt, Timestamp: now},
+		&s4wave_scene.PlaceSpatialFrameOp{FrameKey: "frame/moving", ParentKey: root, ObjectKey: "tag/moving", Transform: s4wave_scene.IdentityTransform(), Timestamp: now, LivePose: live},
+		&s4wave_scene.PlaceSpatialFrameOp{FrameKey: "frame/camera", ParentKey: root, Transform: s4wave_scene.IdentityTransform(), Timestamp: now, LivePose: live},
+	} {
+		if _, _, err := ws.ApplyWorldOp(ctx, op, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Allow the camera, the detector and the probe on both Devices.
+	stateRoot := t.TempDir()
+	if err := device_policy.WriteFile(stateRoot, &device_policy.DevicePolicy{
+		NodeTypeId: []string{s4wave_flowgraph.CameraNodeTypeID, s4wave_tagdetector.NodeTypeID, trackProbeNodeTypeID},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	policy, err := device_policy.NewPolicyStore(stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Serve the core node types and the probe on the World's bus.
+	releaseTypes, err := tb.Bus.AddController(ctx, flowgraph_nodetype.NewController(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseTypes()
+	releaseProbe, err := tb.Bus.AddHandler(directive.NewFuncHandler(func(_ context.Context, di directive.Instance) ([]directive.Resolver, error) {
+		dir, ok := di.GetDirective().(s4wave_flowgraph.LookupFlowgraphNodeType)
+		if !ok || dir.LookupFlowgraphNodeTypeID() != trackProbeNodeTypeID {
+			return nil, nil
+		}
+		return directive.R(directive.NewValueResolver([]s4wave_flowgraph.LookupFlowgraphNodeTypeValue{trackProbe{}}), nil)
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseProbe()
+
+	// Run the camera and the probe on one Device, the detector on the other.
+	network := inproc.NewNetwork()
+	packets := make(chan *track.Packet, 8)
+	ended := make(chan error, 4)
+	runDeviceSession(t, ctx, le, tb.Bus, cameraKey, network, detectorPeer,
+		func(b bus.Bus) controller.Factory { return camera.NewFactory(b) },
+		func(b bus.Bus) controller.Factory { return &trackProbeFactory{b: b, packets: packets, ended: ended} })
+	runDeviceSession(t, ctx, le, tb.Bus, detectorKey, network, cameraPeer,
+		func(b bus.Bus) controller.Factory { return core_tagdetector.NewFactory(b) })
+
+	// Run a Reconciler for each Device until the test ends.
+	runCtx, stop := context.WithCancel(ctx)
+	var reconcilers sync.WaitGroup
+	defer func() { stop(); reconcilers.Wait() }()
+	for key, peerID := range map[string]string{testSelfKey: cameraPeer, testOtherKey: detectorPeer} {
+		reconcilers.Go(func() {
+			hold := func() func() { return func() {} }
+			_ = NewReconciler(le, tb.Bus, tb.Engine, tb.EngineID, testSpaceID, policy, NewForgeWorkerWatch(), key, peerID, hold).Run(runCtx)
+		})
+	}
+
+	// Connect the tag camera to the detector, and the poses to the probe.
+	cameraNode := trackNode(s4wave_flowgraph.CameraNodeTypeID, s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT)
+	cameraNode.Parameters = map[string]string{"pattern": "tags"}
+	tc := testpattern.TagCamera
+	format := func(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }
+	detectorNode := &s4wave_flowgraph.FlowgraphNode{
+		TypeId: s4wave_tagdetector.NodeTypeID,
+		Ports:  s4wave_tagdetector.NodeType{}.GetPorts(),
+		Parameters: map[string]string{
+			s4wave_tagdetector.ParamFx: format(tc.Fx), s4wave_tagdetector.ParamFy: format(tc.Fy),
+			s4wave_tagdetector.ParamCx: format(tc.Cx), s4wave_tagdetector.ParamCy: format(tc.Cy),
+		},
+	}
+	probeNode := &s4wave_flowgraph.FlowgraphNode{
+		TypeId: trackProbeNodeTypeID,
+		Ports: []*s4wave_flowgraph.FlowgraphPort{{
+			Name: "frames", Direction: s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT, TypeId: s4wave_flowgraph.PoseTrackPortTypeID,
+		}},
+	}
+	commit(t, ctx, tb.Engine, func(tx world.Tx) error {
+		_, err := s4wave_flowgraph.UpdateFlowgraph(ctx, tx, testFlowgraphKey, &s4wave_flowgraph.UpdateFlowgraphRequest{
+			SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{"camera": cameraNode, "detector": detectorNode, "probe": probeNode},
+			SetConnections: map[string]*s4wave_flowgraph.FlowgraphConnection{
+				"camera-detector": {OutputNode: "camera", OutputPort: "frames", InputNode: "detector", InputPort: s4wave_tagdetector.FramesPort},
+				"detector-probe":  {OutputNode: "detector", OutputPort: s4wave_tagdetector.PosesPort, InputNode: "probe", InputPort: "frames"},
+			},
+			SetPlacements: map[string]*s4wave_flowgraph.FlowgraphPlacements{
+				"camera":   {Copies: []*s4wave_flowgraph.FlowgraphPlacement{devicePlacement(testSelfKey)}},
+				"detector": {Copies: []*s4wave_flowgraph.FlowgraphPlacement{devicePlacement(testOtherKey)}},
+				"probe":    {Copies: []*s4wave_flowgraph.FlowgraphPlacement{devicePlacement(testSelfKey)}},
+			},
+		})
+		return err
+	})
+
+	// Apply the poses until one picture has moved both frames.
+	var view posetrack.View
+	var cam, moving *posetrack.Pose
+	for cam == nil || moving == nil || !cam.GetCapturedAt().AsTime().Equal(moving.GetCapturedAt().AsTime()) {
+		select {
+		case packet := <-packets:
+			if _, err := view.Apply(packet); err != nil {
+				t.Fatal(err)
+			}
+		case err := <-ended:
+			t.Fatalf("pose subscription ended before both poses: %v", err)
+		case <-ctx.Done():
+			t.Fatalf("probe saw camera %v and tag %v, want both from one picture", cam, moving)
+		}
+		cam, moving = view.Pose("frame/camera"), view.Pose("frame/moving")
+	}
+
+	// The pattern draws tag 0 straight ahead of the camera at (-0.25, 0,
+	// -1.2) in its frame, so the camera sits back from the anchor by the
+	// reverse. It draws tag 1 at (0.2 + 0.08 cos a, -0.08 sin a, -1.2),
+	// turned by -a about the camera's axis, at the angle a of the picture's
+	// capture time.
+	wantCamera := anchorAt.Compose(&s4wave_scene.Transform{Position: &s4wave_scene.Vec3{X: 0.25, Z: 1.2}, Scale: 1})
+	drawn := testpattern.MovingTagPose(moving.GetCapturedAt().AsTime())
+	c, sn := drawn.Rotation[0], drawn.Rotation[3]
+	a := math.Atan2(sn, c)
+	wantMoving := wantCamera.Compose(&s4wave_scene.Transform{
+		Position:    &s4wave_scene.Vec3{X: 0.2 + 0.08*c, Y: -0.08 * sn, Z: -1.2},
+		Orientation: &s4wave_scene.Quat{Z: math.Sin(-a / 2), W: math.Cos(-a / 2)},
+		Scale:       1,
+	})
+
+	// Compare where each pose maps its origin and two axis points, which
+	// shows both its position and its rotation. Tag 1 seen from the camera
+	// holds to a centimeter. The camera's place in the root carries the
+	// anchor's rotation error, a few degrees for a tag seen face on, times
+	// the 1.2 m to the anchor, so it holds to 8 cm; a wrong axis or sign
+	// would put it meters off.
+	var failed bool
+	for _, check := range []struct {
+		name      string
+		got, want *s4wave_scene.Transform
+		bound     float64
+	}{
+		{"camera", cam.GetTransform(), wantCamera, 0.08},
+		{"tag 1", moving.GetTransform(), wantMoving, 0.08},
+		{"tag 1 from the camera", cam.GetTransform().Inverse().Compose(moving.GetTransform()), wantCamera.Inverse().Compose(wantMoving), 0.01},
+	} {
+		for _, p := range []*s4wave_scene.Vec3{{}, {X: 0.1}, {Y: 0.1}} {
+			g, w := check.got.Apply(p), check.want.Apply(p)
+			dist := math.Sqrt(math.Pow(g.GetX()-w.GetX(), 2) + math.Pow(g.GetY()-w.GetY(), 2) + math.Pow(g.GetZ()-w.GetZ(), 2))
+			t.Logf("%s maps %v to %v, want %v: off by %.4f m", check.name, p, g, w, dist)
+			failed = failed || dist > check.bound
+		}
+	}
+	if failed {
+		t.Fatal("a pose is farther from where the pattern drew it than its bound")
 	}
 }
 
