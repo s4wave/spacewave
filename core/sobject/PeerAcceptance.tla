@@ -172,7 +172,9 @@ UnknownRetires == phase = "OutcomeUnknown" => ~live
 BoundedAttempts == attempts <= MaxAttempts
 LocalNeverWaits == phase # "Committing" => ~writer
 StarvedStoresNothing == phase = "Starved" => ~accepted
-CancelKeepsWrites == stopCause # "cancel"
+\* Unless a flush failed, the store accepts the next local write.
+CancelKeepsWrites ==
+ (stopCause # "flush" /\ ~writer /\ live /\ version < MaxWrites) => ENABLED Concurrent
 PinnedIndependence ==
  (accepted /\ live /\ readable /\ durable >= position /\ ~advertised) => ENABLED Send
 Spec == Init /\ [][Next]_vars
