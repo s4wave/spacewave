@@ -6,35 +6,35 @@ import {
   useReducer,
   useState,
   useSyncExternalStore,
-} from "react";
-import { LuBox } from "react-icons/lu";
-import { Object3D } from "three";
+} from 'react'
+import { LuBox } from 'react-icons/lu'
+import { Object3D } from 'three'
 
-import type { Resource } from "@aptre/bldr-sdk/hooks/useResource.js";
+import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import {
   PlaceSpatialFrameOp,
   PutSceneLayerOp,
   Scene,
-} from "@s4wave/sdk/scene/scene.pb.js";
+} from '@s4wave/sdk/scene/scene.pb.js'
 import {
   PlaceSpatialFrameOpTypeID,
   PutSceneLayerOpTypeID,
   SpatialTagTypeID,
-} from "@s4wave/sdk/scene/scene_typeid.pb.js";
-import { CameraTypeID } from "@s4wave/sdk/camera/camera_typeid.pb.js";
-import { DeviceTypeID } from "@s4wave/sdk/device/device_typeid.pb.js";
-import type { KeyedSet } from "@s4wave/sdk/world/entity-set.js";
-import type { ObjectQuery } from "@s4wave/sdk/sync/object-query.js";
-import { accessObjectRootWorldState } from "@s4wave/sdk/world/utils.js";
-import type { IWorldState } from "@s4wave/sdk/world/world-state.js";
-import { SpaceContainerContext } from "@s4wave/web/contexts/SpaceContainerContext.js";
-import type { ObjectViewerComponentProps } from "@s4wave/web/object/object.js";
-import { getObjectKey } from "@s4wave/web/object/object.js";
-import { useOpenObject } from "@s4wave/web/object/ObjectLink.js";
-import { ObjectViewerNotFoundState } from "@s4wave/web/object/ObjectViewerNotFoundState.js";
-import { ViewerStatus } from "@s4wave/web/object/ViewerStatus.js";
-import { useStateAtom, useStateNamespace } from "@s4wave/web/state/persist.js";
-import { useObjectQuery } from "@s4wave/web/sync/useObjectQuery.js";
+} from '@s4wave/sdk/scene/scene_typeid.pb.js'
+import { CameraTypeID } from '@s4wave/sdk/camera/camera_typeid.pb.js'
+import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
+import type { KeyedSet } from '@s4wave/sdk/world/entity-set.js'
+import type { ObjectQuery } from '@s4wave/sdk/sync/object-query.js'
+import { accessObjectRootWorldState } from '@s4wave/sdk/world/utils.js'
+import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
+import { getObjectKey } from '@s4wave/web/object/object.js'
+import { useOpenObject } from '@s4wave/web/object/ObjectLink.js'
+import { ObjectViewerNotFoundState } from '@s4wave/web/object/ObjectViewerNotFoundState.js'
+import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
+import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
+import { useObjectQuery } from '@s4wave/web/sync/useObjectQuery.js'
 
 import {
   composeFrames,
@@ -42,11 +42,11 @@ import {
   type LiveTransform,
   type PlacedFrame,
   type PlacedObject,
-} from "./frame-tree.js";
-import type { FrameView, LivePoses } from "./live-poses.js";
-import type { SceneHistory } from "./pose-history.js";
-import { SceneClock } from "./scene-clock.js";
-import { PlacePicker, tagLabel } from "./PlacePicker.js";
+} from './frame-tree.js'
+import type { FrameView, LivePoses } from './live-poses.js'
+import type { SceneHistory } from './pose-history.js'
+import { SceneClock } from './scene-clock.js'
+import { PlacePicker, tagLabel } from './PlacePicker.js'
 import {
   initialLayer,
   initialPlace,
@@ -62,8 +62,8 @@ import {
   type SceneStatus,
   type SceneView,
   type SplatRef,
-} from "./scene-viewer-state.js";
-import { GraphPicker } from "./GraphPicker.js";
+} from './scene-viewer-state.js'
+import { GraphPicker } from './GraphPicker.js'
 import {
   SceneCanvas,
   type CameraPose,
@@ -72,31 +72,31 @@ import {
   type MarkerShape,
   type PickedObject,
   type SplatProps,
-} from "./SceneCanvas.js";
-import { SplatPicker } from "./SplatPicker.js";
-import { TimeBar } from "./TimeBar.js";
-import type { GraphProps } from "./graph-view.js";
-import { useGraphLayer, type GraphLayerView } from "./use-graph-layer.js";
-import { useLivePoses } from "./use-live-poses.js";
-import { usePoseHistory } from "./use-pose-history.js";
-import { useSceneFrames } from "./use-scene-frames.js";
+} from './SceneCanvas.js'
+import { SplatPicker } from './SplatPicker.js'
+import { TimeBar } from './TimeBar.js'
+import type { GraphProps } from './graph-view.js'
+import { useGraphLayer, type GraphLayerView } from './use-graph-layer.js'
+import { useLivePoses } from './use-live-poses.js'
+import { usePoseHistory } from './use-pose-history.js'
+import { useSceneFrames } from './use-scene-frames.js'
 
 // SPLAT_LAYER_ID is the id of the Scene's one splat layer.
-const SPLAT_LAYER_ID = "splat";
+const SPLAT_LAYER_ID = 'splat'
 
 // readScene decodes the Scene block at the object's root.
 const readScene: ObjectQuery<Scene | null> = async (object, signal) => {
-  using cursor = await accessObjectRootWorldState(object, signal);
-  const block = await cursor.getBlock({}, signal);
-  return block.found && block.data ? Scene.fromBinary(block.data) : null;
-};
+  using cursor = await accessObjectRootWorldState(object, signal)
+  const block = await cursor.getBlock({}, signal)
+  return block.found && block.data ? Scene.fromBinary(block.data) : null
+}
 
 // sceneSplat returns the splat the Scene's splat layer names.
 function sceneSplat(scene: Scene | null | undefined): SplatRef | null {
-  const layer = scene?.layers?.find((l) => l.id === SPLAT_LAYER_ID);
-  if (layer?.body?.case !== "splat") return null;
-  const { objectKey, path } = layer.body.value;
-  return objectKey && path ? { objectKey, path } : null;
+  const layer = scene?.layers?.find((l) => l.id === SPLAT_LAYER_ID)
+  if (layer?.body?.case !== 'splat') return null
+  const { objectKey, path } = layer.body.value
+  return objectKey && path ? { objectKey, path } : null
 }
 
 // writeSplat sets the Scene's splat layer. The watched Scene confirms it.
@@ -107,13 +107,13 @@ async function writeSplat(
 ): Promise<void> {
   const op = PutSceneLayerOp.create({
     objectKey: sceneKey,
-    layer: { id: SPLAT_LAYER_ID, body: { case: "splat", value: splat } },
-  });
+    layer: { id: SPLAT_LAYER_ID, body: { case: 'splat', value: splat } },
+  })
   await world.applyWorldOp(
     PutSceneLayerOpTypeID,
     PutSceneLayerOp.toBinary(op),
-    "",
-  );
+    '',
+  )
 }
 
 // writePlacement creates the placement's frame under the Scene's root. The
@@ -123,19 +123,19 @@ async function writePlacement(
   root: string,
   placement: Placement,
 ): Promise<void> {
-  const [x, y, z] = placement.position;
+  const [x, y, z] = placement.position
   const op = PlaceSpatialFrameOp.create({
     frameKey: placement.frameKey,
     parentKey: root,
     objectKey: placement.objectKey,
     transform: { position: { x, y, z }, scale: 1 },
     timestamp: new Date(),
-  });
+  })
   await world.applyWorldOp(
     PlaceSpatialFrameOpTypeID,
     PlaceSpatialFrameOp.toBinary(op),
-    "",
-  );
+    '',
+  )
 }
 
 // PlacedView is what the frame tree draws: a marker for each object placed
@@ -143,29 +143,29 @@ async function writePlacement(
 // keys of all of them, which the picker leaves out. live moves the markers
 // under live frames between renders, or is null when there are none.
 interface PlacedView {
-  markers: LabelledMarker[];
-  unplaced: number;
-  objects: Set<string>;
-  live: LiveMatrices | null;
+  markers: LabelledMarker[]
+  unplaced: number
+  objects: Set<string>
+  live: LiveMatrices | null
 }
 
 // LabelledMarker is a marker with the name the placed things' list shows,
 // and why a live one is not live.
 interface LabelledMarker extends FrameMarker {
-  label: string;
-  liveMessage?: string;
+  label: string
+  liveMessage?: string
 }
 
 // liveTransform reads each live frame's newest pose from poses.
 function liveTransform(poses: LivePoses): LiveTransform {
   return (key, frame) =>
-    frame.livePose ? poses.transform(frame.livePose, key) : undefined;
+    frame.livePose ? poses.transform(frame.livePose, key) : undefined
 }
 
 // Scrubbed is the stored history a scrubbed clock shows.
 interface Scrubbed {
-  clock: SceneClock;
-  history: SceneHistory;
+  clock: SceneClock
+  history: SceneHistory
 }
 
 // historyTransform reads each live frame's stored pose at the clock's time
@@ -175,11 +175,11 @@ function historyTransform(
   { clock, history }: Scrubbed,
 ): LiveTransform {
   return (key, frame) => {
-    if (!frame.livePose) return undefined;
-    const t = clock.time();
-    if (t === undefined) return poses.transform(frame.livePose, key);
-    return history.at(poses.recorder(frame.livePose), key, t) ?? null;
-  };
+    if (!frame.livePose) return undefined
+    const t = clock.time()
+    if (t === undefined) return poses.transform(frame.livePose, key)
+    return history.at(poses.recorder(frame.livePose), key, t) ?? null
+  }
 }
 
 // liveSource is the nearest frame from key up to the root that a pose track
@@ -189,12 +189,12 @@ function liveSource(
   key: string,
 ): { key: string; frame: PlacedFrame } | undefined {
   for (let depth = 0; key && depth <= set.keys.length; depth++) {
-    const row = set.rows.get(key);
-    if (!row) return undefined;
-    if (row.frame?.livePose) return { key, frame: row };
-    key = row.parent ?? "";
+    const row = set.rows.get(key)
+    if (!row) return undefined
+    if (row.frame?.livePose) return { key, frame: row }
+    key = row.parent ?? ''
   }
-  return undefined;
+  return undefined
 }
 
 // placedView composes the frame tree into markers, each live frame at its
@@ -212,21 +212,21 @@ function placedView(
     unplaced: 0,
     objects: new Set(),
     live: null,
-  };
-  if (!set) return view;
-  const live = liveTransform(poses);
-  const moved = new Set<string>();
+  }
+  if (!set) return view
+  const live = liveTransform(poses)
+  const moved = new Set<string>()
   for (const [frameKey, pose] of composeFrames(set, root, live)) {
-    const objects = set.rows.get(frameKey)?.objects ?? [];
-    if (frameKey === root || objects.length === 0) continue;
-    for (const object of objects) view.objects.add(object.key);
+    const objects = set.rows.get(frameKey)?.objects ?? []
+    if (frameKey === root || objects.length === 0) continue
+    for (const object of objects) view.objects.add(object.key)
     if (!pose) {
-      view.unplaced += objects.length;
-      continue;
+      view.unplaced += objects.length
+      continue
     }
-    const source = liveSource(set, frameKey);
-    const livePose = source?.frame.frame?.livePose;
-    if (livePose) moved.add(frameKey);
+    const source = liveSource(set, frameKey)
+    const livePose = source?.frame.frame?.livePose
+    if (livePose) moved.add(frameKey)
     for (const object of objects) {
       view.markers.push({
         id: `${frameKey} ${object.key}`,
@@ -239,46 +239,46 @@ function placedView(
         live:
           livePose && source ? poses.state(livePose, source.key) : undefined,
         liveMessage: livePose ? poses.message(livePose) : undefined,
-      });
+      })
     }
   }
-  if (moved.size === 0) return view;
+  if (moved.size === 0) return view
   if (!scrubbed) {
     view.live = {
       subscribe: poses.subscribePoses,
       matrices: () => composeFrames(set, root, live, moved),
-    };
-    return view;
+    }
+    return view
   }
 
   // A scrubbed marker shows what history stores at the shown time.
-  const past = historyTransform(poses, scrubbed);
-  const shown = composeFrames(set, root, past, moved);
+  const past = historyTransform(poses, scrubbed)
+  const shown = composeFrames(set, root, past, moved)
   for (const marker of view.markers) {
-    if (!marker.live) continue;
-    marker.live = shown.get(marker.frameKey) ? "history" : "gap";
-    marker.liveMessage = undefined;
+    if (!marker.live) continue
+    marker.live = shown.get(marker.frameKey) ? 'history' : 'gap'
+    marker.liveMessage = undefined
   }
   view.live = {
     subscribe: (onChange) => {
-      const ticks = scrubbed.clock.subscribeTicks(onChange);
-      const stored = scrubbed.history.subscribe(onChange);
+      const ticks = scrubbed.clock.subscribeTicks(onChange)
+      const stored = scrubbed.history.subscribe(onChange)
       return () => {
-        ticks();
-        stored();
-      };
+        ticks()
+        stored()
+      }
     },
     matrices: () => composeFrames(set, root, past, moved),
-  };
-  return view;
+  }
+  return view
 }
 
 // markerShape is how a placed object draws: a Camera as a frustum, a tag as
 // a square of its printed size, and a Device or anything else as a dot.
 function markerShape(object: PlacedObject): MarkerShape {
-  if (object.type === CameraTypeID) return { kind: "frustum" };
-  if (object.tag?.size) return { kind: "square", size: object.tag.size };
-  return { kind: "dot" };
+  if (object.type === CameraTypeID) return { kind: 'frustum' }
+  if (object.tag?.size) return { kind: 'square', size: object.tag.size }
+  return { kind: 'dot' }
 }
 
 // usePlacing runs the placing tool: it writes a dropped placement and keeps
@@ -291,62 +291,62 @@ function usePlacing(
   frames: KeyedSet<PlacedFrame> | null | undefined,
   writer: boolean,
 ) {
-  const [place, dispatch] = useReducer(reducePlace, initialPlace);
+  const [place, dispatch] = useReducer(reducePlace, initialPlace)
   useEffect(() => {
-    if (frames) dispatch({ type: "frames", keys: new Set(frames.keys) });
-  }, [frames]);
+    if (frames) dispatch({ type: 'frames', keys: new Set(frames.keys) })
+  }, [frames])
   useEffect(() => {
-    if (!writer) dispatch({ type: "demoted" });
-  }, [writer]);
+    if (!writer) dispatch({ type: 'demoted' })
+  }, [writer])
 
   // gizmo is the handle the person moves; Drop reads where it is.
-  const gizmo = useMemo(() => new Object3D(), []);
+  const gizmo = useMemo(() => new Object3D(), [])
   const write = useCallback(
     (placement: Placement) => {
-      if (!world) return;
+      if (!world) return
       writePlacement(world, root, placement).catch((err: unknown) =>
         dispatch({
-          type: "rejected",
+          type: 'rejected',
           message: err instanceof Error ? err.message : String(err),
         }),
-      );
+      )
     },
     [world, root],
-  );
+  )
   const press = useCallback(
     (event: PlaceEvent) => {
-      if (event.type === "drop") write(event.placement);
-      if (event.type === "retrySave" && place.kind === "failed") {
-        write(place.placement);
+      if (event.type === 'drop') write(event.placement)
+      if (event.type === 'retrySave' && place.kind === 'failed') {
+        write(place.placement)
       }
-      dispatch(event);
+      dispatch(event)
     },
     [place, write],
-  );
+  )
   const drop = useCallback(() => {
-    if (place.kind !== "placing") return;
+    if (place.kind !== 'placing') return
     press({
-      type: "drop",
+      type: 'drop',
       placement: {
         frameKey: framePlaceKey(sceneKey, crypto.randomUUID()),
         objectKey: place.objectKey,
-        position: gizmo.position.toArray() as Placement["position"],
+        position: gizmo.position.toArray() as Placement['position'],
       },
-    });
-  }, [place, press, sceneKey, gizmo]);
-  return { place, press, drop, gizmo };
+    })
+  }, [place, press, sceneKey, gizmo])
+  return { place, press, drop, gizmo }
 }
 
 // hasWebGL2 reports whether this browser can draw the splat.
 function hasWebGL2(): boolean {
-  return !!document.createElement("canvas").getContext("webgl2");
+  return !!document.createElement('canvas').getContext('webgl2')
 }
 
 // sceneStatus is the Scene object's state: a value is ready, a finished read
 // with no value means the object was deleted.
 function sceneStatus(scene: Resource<Scene | null>): SceneStatus {
-  if (scene.value) return "ready";
-  return scene.loading ? "loading" : "gone";
+  if (scene.value) return 'ready'
+  return scene.loading ? 'loading' : 'gone'
 }
 
 // useSplatLayer runs the splat layer: it follows the watched Scene, writes a
@@ -357,40 +357,40 @@ function useSplatLayer(
   sceneKey: string,
   scene: Scene | null | undefined,
 ) {
-  const [layer, dispatch] = useReducer(reduceLayer, initialLayer);
-  const watched = sceneSplat(scene);
-  const { objectKey = "", path = "" } = watched ?? {};
+  const [layer, dispatch] = useReducer(reduceLayer, initialLayer)
+  const watched = sceneSplat(scene)
+  const { objectKey = '', path = '' } = watched ?? {}
   useEffect(() => {
     dispatch({
-      type: "scene",
+      type: 'scene',
       splat: objectKey ? { objectKey, path } : null,
-    });
-  }, [objectKey, path]);
+    })
+  }, [objectKey, path])
 
   const write = useCallback(
     (splat: SplatRef) => {
-      if (!world) return;
+      if (!world) return
       writeSplat(world, sceneKey, splat).catch((err: unknown) =>
         dispatch({
-          type: "writeFailed",
+          type: 'writeFailed',
           message: err instanceof Error ? err.message : String(err),
         }),
-      );
+      )
     },
     [world, sceneKey],
-  );
+  )
   const pick = useCallback(
     (splat: SplatRef) => {
-      dispatch({ type: "pick", splat });
-      write(splat);
+      dispatch({ type: 'pick', splat })
+      write(splat)
     },
     [write],
-  );
+  )
   const retry = useCallback(() => {
-    if (layer.kind === "failed" && layer.step === "write") write(layer.splat);
-    dispatch({ type: "retry" });
-  }, [layer, write]);
-  return { layer, dispatch, pick, retry };
+    if (layer.kind === 'failed' && layer.step === 'write') write(layer.splat)
+    dispatch({ type: 'retry' })
+  }, [layer, write])
+  return { layer, dispatch, pick, retry }
 }
 
 // SceneViewer shows a Scene: its splat layer and graph layer drawn in 3D,
@@ -400,58 +400,58 @@ export default function SceneViewer({
   objectInfo,
   worldState,
 }: ObjectViewerComponentProps) {
-  const sceneKey = getObjectKey(objectInfo);
-  const scene = useObjectQuery(worldState, sceneKey, readScene);
+  const sceneKey = getObjectKey(objectInfo)
+  const scene = useObjectQuery(worldState, sceneKey, readScene)
   const writer =
-    SpaceContainerContext.useContextSafe()?.canDeleteObjects ?? false;
-  const [gl] = useState(hasWebGL2);
-  const world = worldState.value;
+    SpaceContainerContext.useContextSafe()?.canDeleteObjects ?? false
+  const [gl] = useState(hasWebGL2)
+  const world = worldState.value
   const { layer, dispatch, pick, retry } = useSplatLayer(
     world,
     sceneKey,
     scene.value,
-  );
+  )
 
   // The placed frames, and the tool that places more.
-  const root = scene.value?.rootFrame ?? "";
-  const frames = useSceneFrames(worldState, root);
+  const root = scene.value?.rootFrame ?? ''
+  const frames = useSceneFrames(worldState, root)
   const { place, press, drop, gizmo } = usePlacing(
     world,
     sceneKey,
     root,
     frames.value,
     writer,
-  );
-  const graph = useGraphLayer(worldState, sceneKey, scene.value);
-  const openObject = useOpenObject();
-  const live = useLivePoses(worldState, frames.value);
+  )
+  const graph = useGraphLayer(worldState, sceneKey, scene.value)
+  const openObject = useOpenObject()
+  const live = useLivePoses(worldState, frames.value)
 
   // The stored history of the recorded tracks, read once the person reaches
   // for the time bar, and the clock that shows it.
-  const recorders = useMemo(() => live.poses.recorders(), [live]);
-  const [wanted, setWanted] = useState(false);
-  const want = useCallback(() => setWanted(true), []);
-  const past = usePoseHistory(worldState, recorders, wanted);
-  const [clock] = useState(() => new SceneClock(() => past.history.through()));
-  useEffect(() => () => clock.dispose(), [clock]);
-  const time = useSyncExternalStore(clock.subscribeState, clock.getState);
+  const recorders = useMemo(() => live.poses.recorders(), [live])
+  const [wanted, setWanted] = useState(false)
+  const want = useCallback(() => setWanted(true), [])
+  const past = usePoseHistory(worldState, recorders, wanted)
+  const [clock] = useState(() => new SceneClock(() => past.history.through()))
+  useEffect(() => () => clock.dispose(), [clock])
+  const time = useSyncExternalStore(clock.subscribeState, clock.getState)
   const placed = useMemo(
     () =>
       placedView(
         frames.value,
         root,
         live.poses,
-        time.kind === "live" ? null : { clock, history: past.history },
+        time.kind === 'live' ? null : { clock, history: past.history },
       ),
     [frames.value, root, live, past, clock, time],
-  );
+  )
 
   // The camera is per tab, so a reload keeps the view.
-  const ns = useStateNamespace(["scene"]);
-  const [pose, setPose] = useStateAtom<CameraPose | null>(ns, "camera", null);
-  const anchor = frames.value?.rows.get(root)?.frame?.anchor ?? null;
+  const ns = useStateNamespace(['scene'])
+  const [pose, setPose] = useStateAtom<CameraPose | null>(ns, 'camera', null)
+  const anchor = frames.value?.rows.get(root)?.frame?.anchor ?? null
 
-  const status = sceneStatus(scene);
+  const status = sceneStatus(scene)
   const view = sceneView(
     gl,
     status,
@@ -460,21 +460,21 @@ export default function SceneViewer({
     writer,
     graph.status,
     graph.pin,
-  );
-  const stopped = stoppedScreen(gl, sceneKey, scene, status, view);
-  if (stopped) return stopped;
-  const splat = splatProps(layer, dispatch);
-  const graphLayer = graphProps(graph, view.draggable);
+  )
+  const stopped = stoppedScreen(gl, sceneKey, scene, status, view)
+  if (stopped) return stopped
+  const splat = splatProps(layer, dispatch)
+  const graphLayer = graphProps(graph, view.draggable)
   const presses: Record<ScenePress, () => void> = {
     retry,
     drop,
-    cancel: () => press({ type: "cancel" }),
-    retrysave: () => press({ type: "retrySave" }),
-    discard: () => press({ type: "discard" }),
+    cancel: () => press({ type: 'cancel' }),
+    retrysave: () => press({ type: 'retrySave' }),
+    discard: () => press({ type: 'discard' }),
     retrygraph: graph.retry,
     retrypin: graph.retryPin,
     discardpin: graph.discardPin,
-  };
+  }
   return (
     <div
       className="bg-background relative h-full min-h-0"
@@ -518,11 +518,11 @@ export default function SceneViewer({
         onPress={(button) => presses[button]()}
         onPick={pick}
         onGraph={graph.add}
-        onPlace={(objectKey) => press({ type: "place", objectKey })}
+        onPlace={(objectKey) => press({ type: 'place', objectKey })}
         onOpen={openObject}
       />
     </div>
-  );
+  )
 }
 
 // stoppedScreen is what shows in place of the canvas: the Scene's failed
@@ -537,8 +537,8 @@ function stoppedScreen(
   status: SceneStatus,
   view: SceneView,
 ) {
-  if (gl && status === "gone") {
-    return <ObjectViewerNotFoundState objectKey={sceneKey} />;
+  if (gl && status === 'gone') {
+    return <ObjectViewerNotFoundState objectKey={sceneKey} />
   }
   if (gl && scene.error) {
     return (
@@ -547,23 +547,23 @@ function stoppedScreen(
         message={`Could not read the Scene: ${scene.error.message}`}
         retry={scene.retry}
       />
-    );
+    )
   }
-  if (view.drawing) return null;
-  return gl && status === "loading" ? (
+  if (view.drawing) return null
+  return gl && status === 'loading' ? (
     <ViewerStatus state="waiting" what="the Scene" rows={0} />
   ) : (
     <ViewerStatus state="empty" message={view.hint} icon={<LuBox />} />
-  );
+  )
 }
 
 // placingProps are what the placing tool shows on the canvas: the faint dot
 // of a placement being written, or the gizmo while placing.
 function placingProps(place: PlaceState, gizmo: Object3D) {
   return {
-    pending: place.kind === "pending" ? place.placement : null,
-    gizmo: place.kind === "placing" ? gizmo : null,
-  };
+    pending: place.kind === 'pending' ? place.placement : null,
+    gizmo: place.kind === 'placing' ? gizmo : null,
+  }
 }
 
 // splatProps is the splat layer the canvas reads or draws, while loading or
@@ -572,8 +572,8 @@ function splatProps(
   layer: LayerState,
   onEvent: (event: LayerEvent) => void,
 ): SplatProps | null {
-  if (layer.kind !== "loading" && layer.kind !== "shown") return null;
-  return { splat: layer.splat, attempt: layer.attempt, onEvent };
+  if (layer.kind !== 'loading' && layer.kind !== 'shown') return null
+  return { splat: layer.splat, attempt: layer.attempt, onEvent }
 }
 
 // graphProps is the graph layer the canvas reads or draws, while loading or
@@ -582,58 +582,58 @@ function graphProps(
   graph: GraphLayerView,
   draggable: boolean,
 ): GraphProps | null {
-  if (graph.status.kind !== "loading" && graph.status.kind !== "shown") {
-    return null;
+  if (graph.status.kind !== 'loading' && graph.status.kind !== 'shown') {
+    return null
   }
   return {
     set: graph.members,
     fixed: graph.fixed,
     draggable,
     onDrop: graph.drop,
-  };
+  }
 }
 
 // buttonLabels are the words on each press.
 const buttonLabels: Record<SceneButton, string> = {
-  open: "Placed things",
-  retry: "Retry",
-  add: "Choose splat",
-  place: "Place",
-  drop: "Drop here",
-  cancel: "Cancel",
-  retrysave: "Retry save",
-  discard: "Discard",
-  addgraph: "Add graph",
-  retrygraph: "Retry graph",
-  retrypin: "Retry pin",
-  discardpin: "Discard pin",
-};
+  open: 'Placed things',
+  retry: 'Retry',
+  add: 'Choose splat',
+  place: 'Place',
+  drop: 'Drop here',
+  cancel: 'Cancel',
+  retrysave: 'Retry save',
+  discard: 'Discard',
+  addgraph: 'Add graph',
+  retrygraph: 'Retry graph',
+  retrypin: 'Retry pin',
+  discardpin: 'Discard pin',
+}
 
 // SceneMenu is a press that opens a list instead of acting.
-type SceneMenu = Extract<SceneButton, "open" | "add" | "place" | "addgraph">;
+type SceneMenu = Extract<SceneButton, 'open' | 'add' | 'place' | 'addgraph'>
 
 // ScenePress is a press that acts.
-type ScenePress = Exclude<SceneButton, SceneMenu>;
+type ScenePress = Exclude<SceneButton, SceneMenu>
 
 // isMenu reports whether a press opens a list.
 function isMenu(button: SceneButton): button is SceneMenu {
   return (
-    button === "open" ||
-    button === "add" ||
-    button === "place" ||
-    button === "addgraph"
-  );
+    button === 'open' ||
+    button === 'add' ||
+    button === 'place' ||
+    button === 'addgraph'
+  )
 }
 
 // placedNotes are the lines about placed things the tree cannot show.
 function placedNotes(unplaced: number, frameError?: string): string[] {
-  const notes: string[] = [];
-  if (frameError) notes.push(`Could not read the placed things: ${frameError}`);
-  if (unplaced === 1) notes.push("1 placed thing is not attached to this room");
+  const notes: string[] = []
+  if (frameError) notes.push(`Could not read the placed things: ${frameError}`)
+  if (unplaced === 1) notes.push('1 placed thing is not attached to this room')
   else if (unplaced) {
-    notes.push(`${unplaced} placed things are not attached to this room`);
+    notes.push(`${unplaced} placed things are not attached to this room`)
   }
-  return notes;
+  return notes
 }
 
 // SceneOverlay is the line under the canvas: the time bar when a recorder
@@ -652,26 +652,26 @@ function SceneOverlay({
   onPlace,
   onOpen,
 }: {
-  view: SceneView;
-  worldState: Resource<IWorldState>;
-  sceneKey: string;
-  placed: PlacedView;
-  notes: readonly string[];
-  timeBar: ReactNode;
-  onPress: (button: ScenePress) => void;
-  onPick: (splat: SplatRef) => void;
-  onGraph: (typeIds: readonly string[]) => void;
-  onPlace: (objectKey: string) => void;
-  onOpen: (object: PickedObject) => void;
+  view: SceneView
+  worldState: Resource<IWorldState>
+  sceneKey: string
+  placed: PlacedView
+  notes: readonly string[]
+  timeBar: ReactNode
+  onPress: (button: ScenePress) => void
+  onPick: (splat: SplatRef) => void
+  onGraph: (typeIds: readonly string[]) => void
+  onPlace: (objectKey: string) => void
+  onOpen: (object: PickedObject) => void
 }) {
-  const [menu, setMenu] = useState<SceneMenu | null>(null);
-  const open = menu && view.buttons.includes(menu) ? menu : null;
-  const line = view.hint || view.buttons.length !== 0 || notes.length !== 0;
-  if (!line && !timeBar) return null;
+  const [menu, setMenu] = useState<SceneMenu | null>(null)
+  const open = menu && view.buttons.includes(menu) ? menu : null
+  const line = view.hint || view.buttons.length !== 0 || notes.length !== 0
+  if (!line && !timeBar) return null
   const press = (button: SceneButton) => {
-    if (!isMenu(button)) onPress(button);
-    else setMenu((was) => (was === button ? null : button));
-  };
+    if (!isMenu(button)) onPress(button)
+    else setMenu((was) => (was === button ? null : button))
+  }
   return (
     <div className="absolute inset-x-0 bottom-0 flex flex-col gap-1 p-3">
       {timeBar}
@@ -710,7 +710,7 @@ function SceneOverlay({
         />
       ) : null}
     </div>
-  );
+  )
 }
 
 // OverlayMenu is the open menu over the overlay line: the placed things'
@@ -726,39 +726,39 @@ function OverlayMenu({
   onPlace,
   onOpen,
 }: {
-  menu: SceneMenu;
-  worldState: Resource<IWorldState>;
-  sceneKey: string;
-  placed: PlacedView;
-  onClose: () => void;
-  onPick: (splat: SplatRef) => void;
-  onGraph: (typeIds: readonly string[]) => void;
-  onPlace: (objectKey: string) => void;
-  onOpen: (object: PickedObject) => void;
+  menu: SceneMenu
+  worldState: Resource<IWorldState>
+  sceneKey: string
+  placed: PlacedView
+  onClose: () => void
+  onPick: (splat: SplatRef) => void
+  onGraph: (typeIds: readonly string[]) => void
+  onPlace: (objectKey: string) => void
+  onOpen: (object: PickedObject) => void
 }) {
   return (
     <div className="bg-background absolute inset-x-3 bottom-full max-h-72 overflow-auto rounded border p-2">
-      {menu === "open" ? (
+      {menu === 'open' ? (
         <PlacedList
           markers={placed.markers}
           onOpen={(object) => {
-            onClose();
-            onOpen(object);
+            onClose()
+            onOpen(object)
           }}
         />
-      ) : menu === "addgraph" ? (
+      ) : menu === 'addgraph' ? (
         <GraphPicker
           onPick={(typeIds) => {
-            onClose();
-            onGraph(typeIds);
+            onClose()
+            onGraph(typeIds)
           }}
         />
-      ) : menu === "add" ? (
+      ) : menu === 'add' ? (
         <SplatPicker
           worldState={worldState}
           onPick={(splat) => {
-            onClose();
-            onPick(splat);
+            onClose()
+            onPick(splat)
           }}
         />
       ) : (
@@ -767,32 +767,32 @@ function OverlayMenu({
           sceneKey={sceneKey}
           placed={placed.objects}
           onPick={(objectKey) => {
-            onClose();
-            onPlace(objectKey);
+            onClose()
+            onPlace(objectKey)
           }}
         />
       )}
     </div>
-  );
+  )
 }
 
 // typeLabels name the kinds of placed things the list tells apart.
 const typeLabels: Record<string, string> = {
-  [CameraTypeID]: "Camera",
-  [DeviceTypeID]: "Device",
-  [SpatialTagTypeID]: "Tag",
-};
+  [CameraTypeID]: 'Camera',
+  [DeviceTypeID]: 'Device',
+  [SpatialTagTypeID]: 'Tag',
+}
 
 // liveLabels name each FrameView in the placed things' list.
 const liveLabels: Record<FrameView, string> = {
-  connecting: "Connecting",
-  live: "Live",
-  stale: "Not seen",
-  ended: "Stopped",
-  offline: "Offline",
-  history: "Recorded",
-  gap: "Not recorded",
-};
+  connecting: 'Connecting',
+  live: 'Live',
+  stale: 'Not seen',
+  ended: 'Stopped',
+  offline: 'Offline',
+  history: 'Recorded',
+  gap: 'Not recorded',
+}
 
 // PlacedList lists the things placed in the room, each opening its viewer as
 // a click on its marker does. A live thing shows its LiveState, and why its
@@ -801,15 +801,15 @@ function PlacedList({
   markers,
   onOpen,
 }: {
-  markers: readonly LabelledMarker[];
-  onOpen: (object: PickedObject) => void;
+  markers: readonly LabelledMarker[]
+  onOpen: (object: PickedObject) => void
 }) {
   if (markers.length === 0) {
     return (
       <p className="text-foreground-alt text-sm">
         Place puts things in this room.
       </p>
-    );
+    )
   }
   return (
     <ul aria-label="Placed things" className="flex flex-col gap-1 text-sm">
@@ -825,15 +825,15 @@ function PlacedList({
               <span className="text-foreground-alt">
                 {marker.live ? (
                   <span data-live={marker.live} title={marker.liveMessage}>
-                    {liveLabels[marker.live]}{" "}
+                    {liveLabels[marker.live]}{' '}
                   </span>
                 ) : null}
-                {typeLabels[marker.objectType] ?? ""}
+                {typeLabels[marker.objectType] ?? ''}
               </span>
             </span>
           </button>
         </li>
       ))}
     </ul>
-  );
+  )
 }
