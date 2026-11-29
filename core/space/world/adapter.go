@@ -1261,7 +1261,7 @@ func (a *Adapter) holdAdmitted(ctx context.Context, adm *spaceAdmission, stored 
 	defer release()
 
 	// Kept pages, open stages and live-World holds protect these blocks.
-	// RequireHeld would refuse revived boundary blocks during their grace.
+	// RequireHeld would refuse their boundary blocks at zero on the free queue.
 	return a.addRoot(ctx, &a.pendingWorlds, adm.candidate.Root)
 }
 

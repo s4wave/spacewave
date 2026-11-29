@@ -1464,7 +1464,10 @@ func (l *lander) requireMoveHeld(ctx context.Context, move BucketRoots, held []*
 //
 //  1. It reads Records.Held, never GetHolders: GetHolders reports one holder
 //     for a block with no count record, missing ones included. Held refuses a
-//     missing block, one without a child list, and one at zero holders. A
+//     missing block, one without a child list, and one at zero holders on the
+//     free queue. A block an earlier Land held at zero reads Held from that
+//     Land's commit, since that Land took it off the queue and its up holds it
+//     until the netting counts it, as lander.dequeue describes. A
 //     stored block at zero still holds its children until it is freed, so a
 //     boundary child under it reads Held; once the collector frees the
 //     block, and then its children, none has a list and the move is
@@ -1494,8 +1497,8 @@ func (l *lander) requireMoveHeld(ctx context.Context, move BucketRoots, held []*
 //     refs prove nothing of its children, and its stored list may be one
 //     the settle has yet to check. The admit's batch holds only its
 //     HeldRoots block, encoded from content with RefsKnown. A boundary
-//     block may read at zero, since netting adds the holders a revival gives
-//     it only once its record is Grace old; an open stage then proves it, as
+//     block at zero on the free queue reads not Held; an open stage then
+//     proves it, as
 //     every stage put lands a block's children before the block, with its
 //     stage roots, so a block a stage root holds is stored whole. Any open
 //     stage of the process is proof, not only the writer's. staged reads the

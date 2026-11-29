@@ -1049,10 +1049,23 @@ func (r *Records) repark(ctx context.Context, state *LivenessState, key []byte) 
 	return children, !released, r.tx.Delete(ctx, r.key(kindUnmarked, key))
 }
 
-// Held reports whether ref is present with holders: its count record is not
-// a zero record. A root renewed onto a block that is not held would hold a
-// block the collector may free. A hidden block is not held: a Land refuses a
-// hold onto it.
+// Held reports whether ref is present and nothing may free it: its count
+// record is not a zero record, or it is a zero record off the free queue. A
+// root renewed onto a block that is not held would hold a block the collector
+// may free. A hidden block is not held: a Land refuses a hold onto it.
+//
+// Invariant: a present block at zero holders that is off the free queue at
+// its ripe sequence carries an up the netting has not counted. A Land that
+// holds a stored block at zero dequeues it in the same transaction that logs
+// its up, as lander.dequeue describes, and the collector frees only a queued
+// block. The netting queues it again only when its count returns to zero, at a
+// ripe sequence no free passes before every up logged ahead of it nets, so a
+// hold that reads it Held logs its own up in time. A parked or released block
+// is off the queue too, but reads hidden while Open, and every unmarked block
+// reads hidden while Sweeping. A zero record that damage left off the queue
+// is never freed either, so reading it Held keeps data.
+//
+// Cost: one count record read, and one queue key read for a block at zero.
 func (r *Records) Held(ctx context.Context, ref *block.BlockRef) (bool, error) {
 	// Answer absent for a block that is not present.
 	present, err := r.Present(ctx, ref)
@@ -1061,8 +1074,15 @@ func (r *Records) Held(ctx context.Context, ref *block.BlockRef) (bool, error) {
 	}
 
 	// Read whether its count holds it.
-	holders, _, err := r.GetHolders(ctx, ref)
-	return holders != 0, err
+	key := BlockKey(ref)
+	holders, ripe, err := r.holders(ctx, key)
+	if err != nil || holders != 0 {
+		return holders != 0, err
+	}
+
+	// At zero, read whether the collector may free it.
+	queued, err := r.tx.Exists(ctx, r.queueKey(ripe, key))
+	return !queued, err
 }
 
 // rootKey returns the key of the root named name in bucketID.
