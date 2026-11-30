@@ -95,8 +95,8 @@
         "  /\\ WF_vars(NetDowns)"
       ]
     ],
-    "expect": "EventuallyCollected",
-    "config": "Liveness.cfg"
+    "expect": "FreesProgress",
+    "config": "Liveness-frees.cfg"
   },
   {
     "name": "releases are not bound to age",
