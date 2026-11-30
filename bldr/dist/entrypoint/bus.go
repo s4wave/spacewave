@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller/configset"
@@ -291,6 +292,18 @@ func BuildDistBus(
 		return nil, err
 	}
 
+	// Start the node controller before any World engine opens. It alone
+	// resolves BuildBucketLookup, which every engine below waits on to build
+	// its cursor, and the embedded World is read to completion before the
+	// rest of the bus starts.
+	nodeDir := resolver.NewLoadControllerWithConfig(&node_controller.Config{})
+	_, _, nodeCtrlRef, err := bus.ExecOneOff(ctx, b, nodeDir, nil, nil)
+	if err != nil {
+		rel()
+		return nil, err
+	}
+	rels.add(nodeCtrlRef.Release)
+
 	// NewDistBucketConfig and the distribution compiler share the embedded
 	// manifest bucket schema.
 	distBundleBucketConf, err := bldr_dist.NewDistBucketConfig(projectID)
@@ -352,7 +365,7 @@ func BuildDistBus(
 		return nil, errors.Wrap(err, "start trusted manifest roots")
 	}
 	rels.add(relTrustedRoots)
-	if err := addEmbeddedTrustedRoots(ctx, b, distWorldEngineID, distBundleObjKey, trustedRoots); err != nil {
+	if err := addEmbeddedTrustedRoots(ctx, le, b, distWorldEngineID, distBundleObjKey, trustedRoots); err != nil {
 		rel()
 		return nil, errors.Wrap(err, "read embedded manifest roots")
 	}
@@ -366,15 +379,6 @@ func BuildDistBus(
 		}
 		rels.add(relAdmit)
 	}
-
-	// start the node controller.
-	dir := resolver.NewLoadControllerWithConfig(&node_controller.Config{})
-	_, _, nodeCtrlRef, err := bus.ExecOneOff(ctx, b, dir, nil, nil)
-	if err != nil {
-		rel()
-		return nil, err
-	}
-	rels.add(nodeCtrlRef.Release)
 
 	// Open the shared project World independently of this renderer's plugin set.
 	engConf, err := entrypoint_state.NewWorldConfig(projectID, vol.GetID())
@@ -671,14 +675,28 @@ func (d *DistBus) Release() {
 	d.rel()
 }
 
+// embeddedRootsSlowAfter is how long reading the embedded manifests may take
+// before startup warns that it is still waiting. The read normally takes well
+// under a second, since every block is in the binary's static store.
+const embeddedRootsSlowAfter = 10 * time.Second
+
 // addEmbeddedTrustedRoots reads the manifests the binary embeds, once, and adds
-// each (plugin ID, manifest root) pair to set.
+// each (plugin ID, manifest root) pair to set. Startup cannot continue until it
+// returns, so it warns once if the read takes longer than
+// embeddedRootsSlowAfter: release builds log only warnings and above.
 func addEmbeddedTrustedRoots(
 	ctx context.Context,
+	le *logrus.Entry,
 	b bus.Bus,
 	engineID, objKey string,
 	set *bldr_manifest_trust.Set,
 ) error {
+	// Warn while the read outlasts its expected time.
+	slow := time.AfterFunc(embeddedRootsSlowAfter, func() {
+		le.WithField("engine-id", engineID).Warn("startup still waiting for the embedded World to read its manifests")
+	})
+	defer slow.Stop()
+
 	// Read the embedded World. Its engine is rooted at the dist World root ref
 	// from the binary's dist metadata over the static block store, with lookup
 	// disabled, so no Space or World write can add a manifest to it.
