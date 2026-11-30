@@ -149,7 +149,7 @@ func (w *checkoutWatcher) resolve(ctx context.Context, _ func()) (struct{}, func
 
 	// The socket closed first, so read the outcome over HTTP, and reopen the
 	// socket after a backoff while the attempt is still pending.
-	status, err := w.readStatus(ctx)
+	status, err := w.readStatus(ctx, ticket)
 	if err != nil {
 		return struct{}{}, nil, errors.Wrapf(errCheckoutReconnect, "%v; read status: %v", wsErr, err)
 	}
@@ -160,10 +160,12 @@ func (w *checkoutWatcher) resolve(ctx context.Context, _ func()) (struct{}, func
 	return struct{}{}, nil, nil
 }
 
-// readStatus reads the checkout outcome over HTTP. A status that names no
-// checkout outcome means no attempt is pending any longer, so the checkout
-// ended unpaid and reads as expired.
-func (w *checkoutWatcher) readStatus(ctx context.Context) (string, error) {
+// readStatus reads the outcome of the checkout attempt the ticket names over
+// HTTP. A status that names no checkout outcome, such as a subscription
+// status a server answered before it read attempts by ticket, reads as
+// pending, so the watch keeps following the attempt instead of reporting a
+// checkout that may have completed as expired.
+func (w *checkoutWatcher) readStatus(ctx context.Context, ticket string) (string, error) {
 	// Require a ready session client before reading.
 	client := w.getClient()
 	if client == nil {
@@ -171,15 +173,15 @@ func (w *checkoutWatcher) readStatus(ctx context.Context) (string, error) {
 	}
 
 	// Read the status and map it onto the checkout outcomes.
-	resp, err := client.GetCheckoutStatus(ctx)
+	resp, err := client.GetCheckoutStatus(ctx, ticket)
 	if err != nil {
 		return "", err
 	}
 	switch status := resp.GetStatus(); status {
-	case "pending", "completed", "expired", "canceled":
+	case "completed", "expired", "canceled":
 		return status, nil
 	default:
-		return "expired", nil
+		return "pending", nil
 	}
 }
 

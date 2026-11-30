@@ -707,11 +707,11 @@ func (c *SessionClient) DeleteBillingAccount(ctx context.Context, baID string) e
 	return c.deleteMessage(ctx, "/api/billing/accounts/"+baID, &resp, SeedReasonMutation)
 }
 
-// GetCheckoutStatus reads the caller's checkout status, settling its latest
-// pending attempt with Stripe: completed, pending, expired, or the
-// subscription status when no attempt is pending.
-func (c *SessionClient) GetCheckoutStatus(ctx context.Context) (*api.CheckoutResponse, error) {
-	data, err := c.doGetBinary(ctx, "/api/billing/checkout", SeedReasonReconnect)
+// GetCheckoutStatus reads the status of the checkout attempt that the status
+// ticket names, settling it with Stripe while it is pending: pending,
+// completed, expired or canceled.
+func (c *SessionClient) GetCheckoutStatus(ctx context.Context, ticket string) (*api.CheckoutResponse, error) {
+	data, err := c.doGetBinary(ctx, "/api/billing/checkout?tk="+url.QueryEscape(ticket), SeedReasonReconnect)
 	var resp api.CheckoutResponse
 	if err := decodeResponse(&resp, data, err); err != nil {
 		return nil, err

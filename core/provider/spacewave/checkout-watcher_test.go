@@ -179,3 +179,34 @@ func TestCheckoutWatcherExpiredTicketReadsOutcome(t *testing.T) {
 		t.Fatalf("status = %q completed = %v, want expired", status, completed)
 	}
 }
+
+// TestCheckoutWatcherReadsAttemptByTicket checks that the status read names
+// the attempt by its ticket, and that a status naming no checkout outcome,
+// as a server that answers the payer's subscription status gives for a
+// completed checkout whose subscription is not active yet, keeps the watch
+// pending until the attempt's outcome arrives instead of reading expired.
+func TestCheckoutWatcherReadsAttemptByTicket(t *testing.T) {
+	// The socket is refused; the first read answers a subscription status.
+	var reads atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/billing/checkout" {
+			http.Error(w, "not pending", http.StatusConflict)
+			return
+		}
+		if tk := r.URL.Query().Get("tk"); tk != "ticket" {
+			t.Errorf("status read ticket = %q, want ticket", tk)
+		}
+		if reads.Add(1) == 1 {
+			writeCheckoutStatus(t, w, "past_due_readonly")
+			return
+		}
+		writeCheckoutStatus(t, w, "completed")
+	}))
+	defer srv.Close()
+
+	// The watch ends completed on the second read.
+	status, completed := watchCheckout(t, srv)
+	if status != "completed" || !completed || reads.Load() != 2 {
+		t.Fatalf("status = %q completed = %v reads = %d, want completed after 2 reads", status, completed, reads.Load())
+	}
+}
