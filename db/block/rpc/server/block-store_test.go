@@ -18,10 +18,13 @@ type testStore struct {
 	syncCount    int
 	// background records whether the last block read was background work.
 	background bool
+	// putBackground records whether the last put or batch was background work.
+	putBackground bool
 }
 
 func (s *testStore) PutBlock(ctx context.Context, data []byte, opts *block.PutOpts) (*block.BlockRef, bool, error) {
 	s.putCalls++
+	s.putBackground = block.IsBackground(ctx)
 	return s.NopStoreOps.PutBlock(ctx, data, opts)
 }
 
@@ -29,8 +32,9 @@ func (s *testStore) GetSupportedFeatures() block.StoreFeature {
 	return s.features
 }
 
-func (s *testStore) PutBlockBatch(_ context.Context, entries []*block.PutBatchEntry) ([]bool, error) {
+func (s *testStore) PutBlockBatch(ctx context.Context, entries []*block.PutBatchEntry) ([]bool, error) {
 	s.batchEntries = entries
+	s.putBackground = block.IsBackground(ctx)
 	return make([]bool, len(entries)), nil
 }
 
@@ -222,5 +226,45 @@ func TestBlockStorePutBlockRefusesWrongBytes(t *testing.T) {
 	}
 	if store.putCalls != 0 {
 		t.Fatalf("store took %d puts of refused bytes", store.putCalls)
+	}
+}
+
+// TestBlockStoreWritesRestoreBackground verifies a write marked background by
+// its caller reaches the store as background work, so a store that schedules
+// background writes queues it behind foreground commits.
+func TestBlockStoreWritesRestoreBackground(t *testing.T) {
+	store := &testStore{}
+	server := NewBlockStore(store)
+	data := []byte("block")
+	ref, err := block.BuildBlockRef(data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, background := range []bool{true, false} {
+		// Put a batch with the class on the request.
+		resp, err := server.PutBlockBatch(context.Background(), &block_rpc.PutBlockBatchRequest{
+			Entries:    []*block_rpc.PutBlockBatchEntry{{Ref: ref, Data: data}},
+			Background: background,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.GetError() != "" {
+			t.Fatal(resp.GetError())
+		}
+		if store.putBackground != background {
+			t.Fatalf("PutBlockBatch background %v reached the store as %v", background, store.putBackground)
+		}
+
+		// Put one block with the class on its options.
+		if _, err := server.PutBlock(context.Background(), &block_rpc.PutBlockRequest{
+			Data:    data,
+			PutOpts: &block.PutOpts{Background: background},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if store.putBackground != background {
+			t.Fatalf("PutBlock background %v reached the store as %v", background, store.putBackground)
+		}
 	}
 }

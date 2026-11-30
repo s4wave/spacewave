@@ -87,6 +87,18 @@ func (v *BlockStore) PutBlock(ctx context.Context, data []byte, opts *block.PutO
 	if v.readOnly {
 		return nil, false, block_store.ErrReadOnly
 	}
+
+	// A context does not cross the process boundary, so carry its
+	// background class on the options the serving store reads.
+	if block.IsBackground(ctx) && !opts.GetBackground() {
+		opts = opts.CloneVT()
+		if opts == nil {
+			opts = &block.PutOpts{}
+		}
+		opts.Background = true
+	}
+
+	// Send the put and return the serving store's result.
 	resp, err := v.client.PutBlock(ctx, &block_rpc.PutBlockRequest{
 		Data:    data,
 		PutOpts: opts,
@@ -114,8 +126,10 @@ func (v *BlockStore) PutBlockBatch(ctx context.Context, entries []*block.PutBatc
 
 	// Prepare the bounded request buffer and its submission closure.
 	// Leave room for the Resource envelope around encoded block messages.
+	// Every request carries the batch's background class.
 	const batchBytes = 4 << 20
-	req := &block_rpc.PutBlockBatchRequest{}
+	background := block.IsBackground(ctx)
+	req := &block_rpc.PutBlockBatchRequest{Background: background}
 	size := 0
 	existed := make([]bool, 0, len(entries))
 	flush := func() error {
@@ -141,7 +155,7 @@ func (v *BlockStore) PutBlockBatch(ctx context.Context, entries []*block.PutBatc
 
 		// Keep the committed results and clear the request before the next batch.
 		existed = append(existed, resp.GetExisted()...)
-		req = &block_rpc.PutBlockBatchRequest{}
+		req = &block_rpc.PutBlockBatchRequest{Background: background}
 		size = 0
 
 		return nil

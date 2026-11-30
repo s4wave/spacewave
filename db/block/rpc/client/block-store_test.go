@@ -23,6 +23,10 @@ type testBlockStoreClient struct {
 	existing map[string]bool
 	// shortExisted drops the last existence result from each response.
 	shortExisted bool
+	// putRequest is the last PutBlock request.
+	putRequest *block_rpc.PutBlockRequest
+	// batchRequests are the PutBlockBatch requests in order.
+	batchRequests []*block_rpc.PutBlockBatchRequest
 	// getRequest is the last GetBlock request.
 	getRequest *block_rpc.GetBlockRequest
 	// getResponse answers GetBlock when set.
@@ -49,9 +53,10 @@ func (c *testBlockStoreClient) GetSupportedFeatures(
 }
 
 func (c *testBlockStoreClient) PutBlock(
-	context.Context,
-	*block_rpc.PutBlockRequest,
+	_ context.Context,
+	req *block_rpc.PutBlockRequest,
 ) (*block_rpc.PutBlockResponse, error) {
+	c.putRequest = req
 	return &block_rpc.PutBlockResponse{}, nil
 }
 
@@ -61,6 +66,7 @@ func (c *testBlockStoreClient) PutBlockBatch(
 ) (*block_rpc.PutBlockBatchResponse, error) {
 	// Record the batch and run the test's hook.
 	c.batchEntries = req.GetEntries()
+	c.batchRequests = append(c.batchRequests, req)
 	if c.batchHook != nil {
 		if err := c.batchHook(ctx, req); err != nil {
 			return nil, err
@@ -324,6 +330,44 @@ func TestBlockStoreWritesKeepNotWrite(t *testing.T) {
 	for name, err := range map[string]error{"PutBlock": putErr, "PutBlockBatch": batchErr, "RmBlock": rmErr} {
 		if !errors.Is(err, tx.ErrNotWrite) || err.Error() != tx.ErrNotWrite.Error() {
 			t.Fatalf("%s: %v, want tx.ErrNotWrite", name, err)
+		}
+	}
+}
+
+// TestBlockStoreWritesSendBackground verifies every write request carries the
+// caller's background class, including each request of a split batch.
+func TestBlockStoreWritesSendBackground(t *testing.T) {
+	for _, background := range []bool{true, false} {
+		client := &testBlockStoreClient{}
+		store := NewBlockStore(client, 0, false)
+		ctx := context.Background()
+		if background {
+			ctx = block.WithBackground(ctx)
+		}
+
+		// A batch over the request limit splits, and each request carries the class.
+		data := make([]byte, 3<<20)
+		entries := []*block.PutBatchEntry{{Data: data}, {Data: data}}
+		if _, err := store.PutBlockBatch(ctx, entries); err != nil {
+			t.Fatal(err)
+		}
+		if len(client.batchRequests) != 2 {
+			t.Fatalf("batch sent as %d requests, want 2", len(client.batchRequests))
+		}
+		for i, req := range client.batchRequests {
+			if req.GetBackground() != background {
+				t.Fatalf("background %v sent as batch request %d %v", background, i, req.GetBackground())
+			}
+		}
+
+		// One put keeps the caller's options and adds the class.
+		opts := &block.PutOpts{Sync: true}
+		_, _, _ = store.PutBlock(ctx, []byte("block"), opts)
+		if got := client.putRequest.GetPutOpts().GetBackground(); got != background {
+			t.Fatalf("background %v sent as PutBlock %v", background, got)
+		}
+		if !client.putRequest.GetPutOpts().GetSync() || opts.GetBackground() {
+			t.Fatal("PutBlock lost the caller's options or changed them in place")
 		}
 	}
 }
