@@ -1,7 +1,9 @@
 package worker_controller_test
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/s4wave/spacewave/db/world"
@@ -11,6 +13,9 @@ import (
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_task "github.com/s4wave/spacewave/forge/task"
 	"github.com/s4wave/spacewave/forge/testbed"
+	forge_worker "github.com/s4wave/spacewave/forge/worker"
+	worker_controller "github.com/s4wave/spacewave/forge/worker/controller"
+	"github.com/s4wave/spacewave/identity"
 )
 
 // TestAutomaticExecutionWorkerToJob follows custody assigned by a real Worker,
@@ -51,5 +56,97 @@ func TestAutomaticExecutionWorkerToJob(t *testing.T) {
 	}
 	if len(path.ObjectKeys) != 1 || path.ObjectKeys[0] != jobKey {
 		t.Fatalf("Worker-to-Job path = %v, want %s", path, jobKey)
+	}
+}
+
+// TestTrackerBindsExecutionWithoutIdleWrites binds an unplaced Execution once,
+// then requires a tracker for the bound Execution to reconcile while another
+// writer holds the World, and a Worker deciding from a stale unplaced snapshot
+// to report no custody when another Worker bound the Execution first.
+func TestTrackerBindsExecutionWithoutIdleWrites(t *testing.T) {
+	// Link two eligible Workers to the Execution peer.
+	ctx := t.Context()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+	peerID := tb.Volume.GetPeerID()
+	publicKey, err := peerID.ExtractPublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	keypair, err := identity.NewKeypair(publicKey, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctrls := map[string]*worker_controller.Controller{}
+	for _, key := range []string{"worker/first", "worker/second"} {
+		if _, _, err := forge_worker.CreateWorker(ctx, tb.WorldState, key, "worker", []*identity.Keypair{keypair}, peerID); err != nil {
+			t.Fatal(err)
+		}
+		ctrls[key] = worker_controller.NewController(tb.Logger, tb.Bus, &worker_controller.Config{
+			EngineId:  tb.EngineID,
+			ObjectKey: key,
+		})
+	}
+	const execKey = "execution/tracked"
+	if _, err := forge_execution.CreateExecutionWithTarget(ctx, tb.WorldState, peerID, execKey,
+		peerID, forge_target.NewValueSet(), &forge_target.Target{Exec: &forge_target.Exec{Disable: true}}, nil, timestamp.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Snapshot the unplaced Execution before the first Worker binds it.
+	stale, err := tb.Engine.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stale.Discard)
+	processAt := func(ctx context.Context, worker string) string {
+		t.Helper()
+		snap, err := tb.Engine.NewTransaction(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer snap.Discard()
+		objType, err := ctrls[worker].ProcessObject(ctx, snap, execKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return objType
+	}
+	if objType := processAt(ctx, "worker/first"); objType != forge_execution.ExecutionTypeID {
+		t.Fatalf("first Worker binding object type = %q", objType)
+	}
+
+	// Hold the World writer: a bound Execution must reconcile from its snapshot.
+	held, err := tb.Engine.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	objType := processAt(waitCtx, "worker/first")
+	cancel()
+	held.Discard()
+	if objType != forge_execution.ExecutionTypeID {
+		t.Fatalf("bound Execution object type = %q", objType)
+	}
+
+	// The second Worker's stale snapshot shows no placement, but its write
+	// transaction reads the first Worker's custody and must not claim it.
+	objType, err = ctrls["worker/second"].ProcessObject(ctx, stale, execKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if objType != "" {
+		t.Fatalf("stale second Worker object type = %q", objType)
+	}
+	execution, object, err := forge_execution.LookupExecution(ctx, tb.WorldState, execKey)
+	world.ReleaseObjectState(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := execution.GetPlacement().GetWorkerObjectKey(); got != "worker/first" {
+		t.Fatalf("Execution placement = %q, want worker/first", got)
 	}
 }

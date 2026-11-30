@@ -205,28 +205,34 @@ func (t *objectTracker) processState(
 
 	// Bind automatic placement before an Execution controller can start its target.
 	if objType == forge_execution.ExecutionTypeID {
-		engine := world.NewBusEngine(ctx, t.c.bus, t.c.conf.GetEngineId())
-		placement := &forge_worker.Placement{
-			WorkerObjectKey: t.c.objKey,
-			PeerId:          t.c.peerID.String(),
-		}
-		var assigned bool
-		err = world.ExecTransaction(ctx, engine, true, func(ctx context.Context, tx world.WorldState) error {
-			var err error
-			assigned, err = forge_execution.BindExecutionWorker(ctx, tx, objKey, placement)
-			return err
-		})
+		execution, err := world.LookupObjectBody[forge_execution.Execution](ctx, ws, objKey)
 		if err != nil {
 			return false, err
+		}
+
+		// Decide from the watched snapshot. Only an unbound Execution opens a
+		// write transaction, which rechecks current custody: every tracker runs
+		// on each revision it read, and a write here takes the World writer.
+		// A stale snapshot runs again on the revision that changed it.
+		placement, assigned, unbound := forge_execution.ExecutionCustody(execution, &forge_worker.Placement{
+			WorkerObjectKey: t.c.objKey,
+			PeerId:          t.c.peerID.String(),
+		})
+		if unbound {
+			engine := world.NewBusEngine(ctx, t.c.bus, t.c.conf.GetEngineId())
+			err = world.ExecTransaction(ctx, engine, true, func(ctx context.Context, tx world.WorldState) error {
+				var err error
+				assigned, err = forge_execution.BindExecutionWorker(ctx, tx, objKey, placement)
+				return err
+			})
+			if err != nil {
+				return false, err
+			}
 		}
 		if !assigned {
 			// Observe an active foreign claim so this Worker can recover it after
 			// expiry. Pending placement remains exclusive to its selected Worker,
 			// and a Pass's Execution to the Pass's placement.
-			execution, err := world.LookupObjectBody[forge_execution.Execution](ctx, ws, objKey)
-			if err != nil {
-				return false, err
-			}
 			if execution.GetClaim() == nil || execution.IsComplete() {
 				t.pushObjType("")
 				return true, nil
@@ -234,9 +240,6 @@ func (t *objectTracker) processState(
 			required, err := forge_pass.LookupExecutionPassPlacement(ctx, ws, objKey)
 			if err != nil {
 				return false, err
-			}
-			if placement.GetPeerId() == "" {
-				placement.PeerId = execution.GetPeerId()
 			}
 			if required != nil && !required.EqualVT(placement) {
 				t.pushObjType("")

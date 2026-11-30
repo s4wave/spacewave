@@ -129,6 +129,23 @@ func CreateExecutionWithTarget(
 	return rootRef, nil
 }
 
+// ExecutionCustody resolves placement against an Execution body. An empty
+// placement peer selects the Execution peer for a Worker tracking all peers.
+// assigned reports that placement holds custody. unbound reports that the
+// Execution is unplaced and incomplete, so BindExecutionWorker would write.
+// It reads only its arguments, so a watcher can decide from a snapshot whether
+// a write transaction is needed at all.
+func ExecutionCustody(execution *Execution, placement *forge_worker.Placement) (resolved *forge_worker.Placement, assigned, unbound bool) {
+	resolved = placement.CloneVT()
+	if resolved.GetPeerId() == "" {
+		resolved.PeerId = execution.GetPeerId()
+	}
+	if current := execution.GetPlacement(); current != nil {
+		return resolved, current.EqualVT(resolved), false
+	}
+	return resolved, false, !execution.IsComplete()
+}
+
 // BindExecutionWorker records the Worker taking custody of an unplaced
 // Execution. It returns false when another Worker has custody or the Execution
 // is complete.
@@ -141,17 +158,9 @@ func BindExecutionWorker(ctx context.Context, ws world.WorldState, objKey string
 	if err != nil {
 		return false, err
 	}
-
-	// Resolve the Execution peer when the Worker tracks all its linked peers.
-	placement = placement.CloneVT()
-	if placement.GetPeerId() == "" {
-		placement.PeerId = execution.GetPeerId()
-	}
-	if current := execution.GetPlacement(); current != nil {
-		return current.EqualVT(placement), nil
-	}
-	if execution.IsComplete() {
-		return false, nil
+	placement, assigned, unbound := ExecutionCustody(execution, placement)
+	if !unbound {
+		return assigned, nil
 	}
 
 	// Require the selected Worker to carry the Execution's assigned peer.
