@@ -49,7 +49,7 @@ func (r *loopRuns) settle() int64 {
 
 // TestWorkerIgnoresUnrelatedWrites verifies that the Worker controller runs
 // again when its keypair's assignments change, and not for an unrelated
-// World write.
+// World write, and that deleting the Worker stops its trackers.
 func TestWorkerIgnoresUnrelatedWrites(t *testing.T) {
 	// A Worker with one keypair that 50 objects are linked to.
 	const nObjects, nWrites = 50, 100
@@ -159,5 +159,18 @@ func TestWorkerIgnoresUnrelatedWrites(t *testing.T) {
 	link("assigned/new")
 	if runs.settle() == after {
 		t.Fatal("a new assignment did not run the handler")
+	}
+	// Only Forge objects get trackers, so the Worker tracks itself.
+	if keys := c.objectTrackers.GetKeys(); len(keys) != 1 || keys[0] != "worker/1" {
+		t.Fatalf("tracking %v, want [worker/1]", keys)
+	}
+
+	// Deleting the Worker stops every tracker it assigned.
+	if _, err := ws.DeleteObject(ctx, "worker/1"); err != nil {
+		t.Fatal(err)
+	}
+	runs.settle()
+	if keys := c.objectTrackers.GetKeys(); len(keys) != 0 {
+		t.Fatalf("deleted Worker still tracks %d objects", len(keys))
 	}
 }

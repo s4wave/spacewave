@@ -22,10 +22,11 @@ func (c *Controller) ProcessState(
 	obj world.ObjectState, // may be nil if not found
 	rootRef *bucket.ObjectRef, rev uint64,
 ) (waitForChanges bool, err error) {
-	// Wait for the Worker object before reconciling its assignments.
+	// A missing Worker assigns nothing, so its trackers stop until it exists.
 	objKey := c.objKey
 	if obj == nil {
 		le.Debug("object does not exist, waiting")
+		c.syncTrackers(le, nil)
 		return true, nil
 	}
 
@@ -40,9 +41,10 @@ func (c *Controller) ProcessState(
 		return true, err
 	}
 
-	// Require valid Worker state before starting its trackers.
+	// An invalid Worker assigns nothing, so its trackers stop until it is valid.
 	if err := workerState.Validate(); err != nil {
 		le.WithError(err).Warn("object is invalid, waiting")
+		c.syncTrackers(le, nil)
 		return true, nil
 	}
 
@@ -84,6 +86,7 @@ func (c *Controller) ProcessState(
 				len(workerPeerIDs),
 				peerIDString,
 			)
+			c.syncTrackers(le, nil)
 			return true, nil
 		}
 
@@ -101,15 +104,22 @@ func (c *Controller) ProcessState(
 		return true, err
 	}
 
-	// Reconcile object trackers with the assignments, logging what changed.
+	// Run a tracker for each assigned object.
+	c.syncTrackers(le, assignedObjs)
+	return true, nil
+}
+
+// syncTrackers runs one object tracker per assigned object key, stopping the
+// trackers of keys no longer assigned, and logs what changed. A read error
+// does not call it, so a failed read keeps the current trackers.
+func (c *Controller) syncTrackers(le *logrus.Entry, assignedObjs []string) {
 	added, removed := c.objectTrackers.SyncKeys(assignedObjs, true)
 	le = le.WithField("assigned", len(assignedObjs))
 	if len(added) == 0 && len(removed) == 0 {
 		le.Debug("worker assignments unchanged")
-		return true, nil
+		return
 	}
 	le.Infof("worker assignments changed: added %v, removed %v", added, removed)
-	return true, nil
 }
 
 // _ is a type assertion
