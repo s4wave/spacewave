@@ -97,6 +97,10 @@ message PutBlockBatchEntry {
 message PutBlockBatchRequest {
   // Entries are the batch write entries.
   repeated PutBlockBatchEntry entries = 1;
+  // Background marks the whole batch as work no person waits for, as
+  // block.PutOpts.background does for one put: a store that schedules
+  // background writes queues it behind foreground writes.
+  bool background = 2;
 }
 
 // PutBlockBatchResponse is the response to putting blocks as a batch.

@@ -292,6 +292,10 @@ type PutBlockBatchRequest struct {
 	unknownFields []byte
 	// Entries are the batch write entries.
 	Entries []*PutBlockBatchEntry `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	// Background marks the whole batch as work no person waits for, as
+	// block.PutOpts.background does for one put: a store that schedules
+	// background writes queues it behind foreground writes.
+	Background bool `protobuf:"varint,2,opt,name=background,proto3" json:"background,omitempty"`
 }
 
 func (x *PutBlockBatchRequest) Reset() {
@@ -305,6 +309,13 @@ func (x *PutBlockBatchRequest) GetEntries() []*PutBlockBatchEntry {
 		return x.Entries
 	}
 	return nil
+}
+
+func (x *PutBlockBatchRequest) GetBackground() bool {
+	if x != nil {
+		return x.Background
+	}
+	return false
 }
 
 // PutBlockBatchResponse is the response to putting blocks as a batch.
@@ -830,6 +841,7 @@ func (m *PutBlockBatchRequest) CloneVT() *PutBlockBatchRequest {
 		return (*PutBlockBatchRequest)(nil)
 	}
 	r := new(PutBlockBatchRequest)
+	r.Background = m.Background
 	r.Entries = protobuf_go_lite.CloneVTSlice(m.Entries)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -1229,6 +1241,9 @@ func (this *PutBlockBatchRequest) EqualVT(that *PutBlockBatchRequest) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.Entries, that.Entries, func() *PutBlockBatchEntry { return &PutBlockBatchEntry{} }) {
+		return false
+	}
+	if this.Background != that.Background {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -2013,6 +2028,11 @@ func (x *PutBlockBatchRequest) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
+	if x.Background || s.HasField("background") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("background")
+		s.WriteBool(x.Background)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -2048,6 +2068,9 @@ func (x *PutBlockBatchRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				}
 				x.Entries = append(x.Entries, v)
 			})
+		case "background":
+			s.AddField("background")
+			x.Background = s.ReadBool()
 		}
 	})
 }
@@ -3129,6 +3152,11 @@ func (m *PutBlockBatchRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Background {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Background)
+		i--
+		dAtA[i] = 0x10
+	}
 	if len(m.Entries) > 0 {
 		for iNdEx := len(m.Entries) - 1; iNdEx >= 0; iNdEx-- {
 			size, err := m.Entries[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
@@ -3850,6 +3878,7 @@ func (m *PutBlockBatchRequest) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Background)
 	n += len(m.unknownFields)
 	return n
 }
@@ -4185,6 +4214,10 @@ func (x *PutBlockBatchRequest) MarshalProtoText() string {
 			}
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.Background != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "background")
+		protobuf_go_lite.TextWriteBool(&sb, x.Background)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -4940,6 +4973,16 @@ func (m *PutBlockBatchRequest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Background", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Background = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
