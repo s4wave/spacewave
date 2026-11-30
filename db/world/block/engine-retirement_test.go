@@ -605,3 +605,112 @@ func newFormatTestEngine(
 	})
 	return engine
 }
+
+// TestEngineWriterLeaseEndsStalledWrite proves a leased write that holds the
+// writer past its lease lets the next writer in and never applies, while a
+// leased write that commits in time and an unleased write keep their writer.
+func TestEngineWriterLeaseEndsStalledWrite(t *testing.T) {
+	t.Setenv(world.WriterLeaseEnv, "100ms")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	engine := newRetirementTestEngine(t, ctx, nil)
+	leased := world.WithWriterLease(ctx)
+	hasObject := func(key string) bool {
+		t.Helper()
+		reader, err := engine.NewTransaction(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Discard()
+		obj, found, err := reader.GetObject(ctx, key)
+		world.ReleaseObjectState(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	create := func(wtx world.Tx, key string) error {
+		obj, err := wtx.CreateObject(ctx, key, nil)
+		world.ReleaseObjectState(obj)
+		return err
+	}
+
+	// A leased write stalls after writing, holding the writer.
+	stalled, err := engine.NewTransaction(leased, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stalled.Discard()
+	if err := create(stalled, "lease/stalled"); err != nil {
+		t.Fatal(err)
+	}
+
+	// The next writer opens once the lease ends, and its commit applies.
+	nextCtx, nextCancel := context.WithTimeout(ctx, 3*time.Second)
+	defer nextCancel()
+	next, err := engine.NewTransaction(nextCtx, true)
+	if err != nil {
+		t.Fatalf("stalled leased write kept the writer: %v", err)
+	}
+	if err := create(next, "lease/next"); err != nil {
+		t.Fatal(err)
+	}
+	if err := next.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// The stalled write reports the expiry as a supersession, so its writer
+	// runs the change again, and nothing it wrote is ever visible.
+	if err := create(stalled, "lease/stalled-late"); !errors.Is(err, world.ErrWriterLeaseExpired) {
+		t.Fatalf("write after expiry = %v, want %v", err, world.ErrWriterLeaseExpired)
+	}
+	err = stalled.Commit(ctx)
+	if !errors.Is(err, world.ErrWriterLeaseExpired) || !world.IsSuperseded(err) {
+		t.Fatalf("commit after expiry = %v, want a superseded %v", err, world.ErrWriterLeaseExpired)
+	}
+	if hasObject("lease/stalled") || hasObject("lease/stalled-late") {
+		t.Fatal("expired write applied")
+	}
+	if !hasObject("lease/next") {
+		t.Fatal("next writer's commit did not apply")
+	}
+
+	// A leased write that commits within its lease applies, and its lease
+	// later ends nothing.
+	quick, err := engine.NewTransaction(leased, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := create(quick, "lease/quick"); err != nil {
+		t.Fatal(err)
+	}
+	if err := quick.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if !hasObject("lease/quick") {
+		t.Fatal("leased write that committed in time did not apply")
+	}
+
+	// An unleased write keeps the writer past the lease.
+	held, err := engine.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Discard()
+	waitCtx, waitCancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer waitCancel()
+	if other, err := engine.NewTransaction(waitCtx, true); err == nil {
+		other.Discard()
+		t.Fatal("unleased write lost the writer to its lease")
+	}
+	if err := create(held, "lease/held"); err != nil {
+		t.Fatal(err)
+	}
+	if err := held.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !hasObject("lease/held") {
+		t.Fatal("unleased write did not apply")
+	}
+}

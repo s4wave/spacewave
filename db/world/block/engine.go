@@ -928,6 +928,7 @@ func (e *Engine) NewBlockEngineTransaction(ctx context.Context, write bool) (*En
 	if err != nil {
 		return nil, err
 	}
+	acquired := time.Now()
 
 	// Start the write's budget for plugin calls at its first writer acquire.
 	budget := world.GetWriteBudget(ctx)
@@ -1020,6 +1021,11 @@ func (e *Engine) NewBlockEngineTransaction(ctx context.Context, write bool) (*En
 	engTx.baseHeadRef = baseHeadRef
 	engTx.privateBase = private
 	engTx.turn = turn
+	if lease := world.WriterLease(ctx); lease > 0 {
+		// The lease counts from the writer's acquire. Its expiry takes the
+		// Engine lock, so it sees the registered writer.
+		engTx.lease = time.AfterFunc(lease-time.Since(acquired), func() { engTx.expire(lease) })
+	}
 	e.writeTx = engTx
 	e.writeTxRel = relLock
 	locked.Unlock()

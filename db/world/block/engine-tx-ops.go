@@ -261,6 +261,10 @@ func (e *EngineTx) performOp(ctx context.Context, cb func(tx *Tx) error) error {
 			e.Discard()
 			return stderrors.Join(errors.Wrap(world.ErrSuperseded, "coordinated write snapshot"), err)
 		}
+		if errors.Is(err, tx.ErrDiscarded) && e.expired.Load() {
+			// The writer lease ended the write: report the supersession.
+			return world.ErrWriterLeaseExpired
+		}
 		return err
 	}
 

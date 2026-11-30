@@ -301,7 +301,12 @@ func (r *EngineResource) NewTransaction(ctx context.Context, req *s4wave_world.N
 
 	// Acquire the transaction and transfer its release to the Resource client.
 	// A write the World refuses before its turn opens returns as its code to
-	// a client that decodes it, and as the call's error otherwise.
+	// a client that decodes it, and as the call's error otherwise. A write
+	// holds the World writer across its client's round trips, so it is
+	// leased: the engine ends it if its client stalls before Commit.
+	if req.GetWrite() {
+		ctx = world.WithWriterLease(ctx)
+	}
 	wtx, err := r.engine.NewTransaction(ctx, req.GetWrite())
 	code, err := writeErrorCode(req.GetKnownErrorCode(), err)
 	if err != nil {

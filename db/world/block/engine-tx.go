@@ -58,6 +58,13 @@ type EngineTx struct {
 	// committing is set under the Engine lock once Commit owns the
 	// transaction, so Close leaves it, and its stage, to the commit.
 	committing bool
+	// lease ends a leased write that still holds the writer, or is nil for
+	// an unleased write. Set under the Engine lock before the write is
+	// returned, and stopped when the write detaches.
+	lease *time.Timer
+	// expired is set once the lease ended the write before Commit or
+	// Discard claimed it, so an operation on it reports the expiry.
+	expired atomic.Bool
 }
 
 // newEngineTx constructs a new EngineTx.
@@ -508,7 +515,36 @@ func (e *EngineTx) Discard() {
 		return
 	}
 
-	// Detach under the Engine lock, then drain after unlocking.
+	e.retireWrite()
+}
+
+// expire ends a leased write that still holds the writer when its lease
+// ends, so a remote holder that stalls cannot keep every other writer
+// waiting. It marks the write expired before it claims the transaction, so
+// a Commit that finds the transaction claimed reports the expiry. A Commit or
+// Discard that claimed the transaction first keeps it, and the mark clears.
+func (e *EngineTx) expire(lease time.Duration) {
+	// Leave a transaction a Commit or Discard already claimed.
+	if e.rel.Load() {
+		return
+	}
+
+	// Mark the expiry, then claim the transaction, clearing the mark when
+	// another path claimed it in between.
+	e.expired.Store(true)
+	if e.rel.Swap(true) {
+		e.expired.Store(false)
+		return
+	}
+
+	// Discard the write so the next writer acquires.
+	e.engine.le.WithField("lease", lease).Warn("World write held the writer past its lease; discarding it")
+	e.retireWrite()
+}
+
+// retireWrite detaches a claimed write transaction under the Engine lock,
+// then drains it after unlocking.
+func (e *EngineTx) retireWrite() {
 	locked := e.engine.bcast.Lock()
 	retirement := e.engine.beginRetirementLocked(e.detachLocked())
 	locked.Unlock()
@@ -516,11 +552,15 @@ func (e *EngineTx) Discard() {
 }
 
 // endedErr returns the error an operation on a transaction the engine or its
-// owner ended reports: errEngineRetired once the engine retired, and
-// tx.ErrDiscarded otherwise.
+// owner ended reports: errEngineRetired once the engine retired,
+// world.ErrWriterLeaseExpired once its lease ended it, and tx.ErrDiscarded
+// otherwise.
 func (e *EngineTx) endedErr() error {
 	if e.engine.retired.Load() {
 		return errEngineRetired
+	}
+	if e.expired.Load() {
+		return world.ErrWriterLeaseExpired
 	}
 	return tx.ErrDiscarded
 }
@@ -541,8 +581,12 @@ func (e *EngineTx) detachSnapshotLocked() engineRetirement {
 // detachLocked removes this write transaction from Engine.writeTx without
 // waiting for its transaction locks or Authority turn.
 func (e *EngineTx) detachLocked() engineRetirement {
-	// Mark the transaction discarded before removing its Engine registrations.
+	// Mark the transaction discarded and stop its lease before removing its
+	// Engine registrations.
 	e.rel.Store(true)
+	if e.lease != nil {
+		e.lease.Stop()
+	}
 	retirement := engineRetirement{
 		readTx:   e.readTx.Load(),
 		readHead: e.readHead.Swap(nil),

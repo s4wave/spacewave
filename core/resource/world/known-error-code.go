@@ -21,11 +21,13 @@ func undecodedRefusal(known, code s4wave_world.WorldErrorCode) error {
 
 // writeErrorCode returns the code a write's error stands for when a client
 // whose request declares known decodes the code, so the handler answers with
-// the code: DURABILITY_UNKNOWN when the World may hold the write, and
+// the code: DURABILITY_UNKNOWN when the World may hold the write,
 // REPLAY_WAITS when the World wrote nothing because its replay is not caught
-// up. Otherwise writeErrorCode returns err, which the resource RPC returns as
-// the call's error, so a client built before the code existed fails the call
-// instead of reading the refusal as success.
+// up, and SUPERSEDED when the transaction ended without writing, such as a
+// write whose writer lease expired, so the client runs its change again in a
+// fresh transaction. Otherwise writeErrorCode returns err, which the resource
+// RPC returns as the call's error, so a client built before the code existed
+// fails the call instead of reading the refusal as success.
 //
 // An unknown outcome matches first, whatever else the outcome's error wraps,
 // and a client that does not decode the outcome's code gets the bare
@@ -44,6 +46,12 @@ func writeErrorCode(known s4wave_world.WorldErrorCode, err error) (s4wave_world.
 	// Match a replay wait the client decodes.
 	code := s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_REPLAY_WAITS
 	if errors.Is(err, sobject.ErrReplayWaits) && s4wave_world.Decodes(known, code) {
+		return code, nil
+	}
+
+	// Match a transaction that ended without writing.
+	code = s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_SUPERSEDED
+	if world.IsSuperseded(err) && s4wave_world.Decodes(known, code) {
 		return code, nil
 	}
 	return 0, err
