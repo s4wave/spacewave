@@ -707,6 +707,18 @@ func (c *SessionClient) DeleteBillingAccount(ctx context.Context, baID string) e
 	return c.deleteMessage(ctx, "/api/billing/accounts/"+baID, &resp, SeedReasonMutation)
 }
 
+// GetCheckoutStatus reads the caller's checkout status, settling its latest
+// pending attempt with Stripe: completed, pending, expired, or the
+// subscription status when no attempt is pending.
+func (c *SessionClient) GetCheckoutStatus(ctx context.Context) (*api.CheckoutResponse, error) {
+	data, err := c.doGetBinary(ctx, "/api/billing/checkout", SeedReasonReconnect)
+	var resp api.CheckoutResponse
+	if err := decodeResponse(&resp, data, err); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
 // CancelCheckoutSession cancels pending checkout attempts and expires the
 // Stripe session. Returns 'completed' if the subscription activated during
 // the race window.

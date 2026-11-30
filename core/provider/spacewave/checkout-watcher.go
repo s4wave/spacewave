@@ -5,6 +5,7 @@ import (
 	"net/url"
 
 	websocket "github.com/aperturerobotics/go-websocket"
+	"github.com/aperturerobotics/util/backoff"
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/aperturerobotics/util/refcount"
 	"github.com/pkg/errors"
@@ -13,8 +14,23 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// checkoutWatcher manages a single checkout status WebSocket connection
-// shared across multiple WatchCheckoutStatus RPC subscribers via refcount.
+// errCheckoutReconnect marks a checkout watch whose socket closed while the
+// attempt is still pending, or whose outcome could not be read. The refcount
+// reopens the socket after a backoff.
+var errCheckoutReconnect = errors.New("checkout pending after disconnect")
+
+// checkoutTerminal reports whether a checkout status is an outcome, such as
+// completed, expired or canceled, after which the status no longer changes.
+func checkoutTerminal(status string) bool {
+	return status != "" && status != "pending"
+}
+
+// checkoutWatcher follows the outcome of the pending checkout over one status
+// WebSocket shared by every WatchCheckoutStatus subscriber through a
+// refcount. A socket that closes before it delivers an outcome, as after a
+// server's try-again-later close or with an expired ticket, is followed by an
+// HTTP status read, which settles the attempt with Stripe; a still pending
+// attempt reopens the socket with a backoff.
 type checkoutWatcher struct {
 	// le is the logger.
 	le *logrus.Entry
@@ -42,7 +58,10 @@ func newCheckoutWatcher(le *logrus.Entry, getClient func() *SessionClient, onCom
 		onCompleted: onCompleted,
 	}
 	//nolint:staticcheck // SetContext is called with the real context during setup.
-	w.rc = refcount.NewRefCount(nil, false, nil, nil, w.resolve)
+	w.rc = refcount.NewRefCountWithOptions(nil, false, nil, nil, w.resolve, &refcount.Options{
+		RetryBackoff: &backoff.Backoff{},
+		ShouldRetry:  func(err error) bool { return errors.Is(err, errCheckoutReconnect) },
+	})
 	return w
 }
 
@@ -99,9 +118,20 @@ func (w *checkoutWatcher) AddRef() *refcount.Ref[struct{}] {
 	return w.rc.AddRef(nil)
 }
 
-// resolve is the RefCount resolver that runs the checkout WS goroutine.
+// publish stores a checkout status for the subscribers and runs onCompleted
+// when the checkout completed.
+func (w *checkoutWatcher) publish(status string) {
+	w.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		w.status = status
+		broadcast()
+	})
+	if status == "completed" && w.onCompleted != nil {
+		w.onCompleted()
+	}
+}
+
+// resolve is the RefCount resolver that follows the checkout until its outcome.
 func (w *checkoutWatcher) resolve(ctx context.Context, _ func()) (struct{}, func(), error) {
-	// Read the checkout ticket and require one before dialing.
 	// Read the checkout ticket and require one before dialing.
 	var ticket string
 	w.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
@@ -111,9 +141,46 @@ func (w *checkoutWatcher) resolve(ctx context.Context, _ func()) (struct{}, func
 		return struct{}{}, nil, errors.New("no checkout ticket")
 	}
 
-	// Run the websocket goroutine until the checkout completes.
-	err := w.runWebSocket(ctx, ticket)
-	return struct{}{}, nil, err
+	// Follow the status socket until it delivers an outcome.
+	wsErr := w.runWebSocket(ctx, ticket)
+	if wsErr == nil || ctx.Err() != nil {
+		return struct{}{}, nil, wsErr
+	}
+
+	// The socket closed first, so read the outcome over HTTP, and reopen the
+	// socket after a backoff while the attempt is still pending.
+	status, err := w.readStatus(ctx)
+	if err != nil {
+		return struct{}{}, nil, errors.Wrapf(errCheckoutReconnect, "%v; read status: %v", wsErr, err)
+	}
+	if !checkoutTerminal(status) {
+		return struct{}{}, nil, errors.Wrapf(errCheckoutReconnect, "%v", wsErr)
+	}
+	w.publish(status)
+	return struct{}{}, nil, nil
+}
+
+// readStatus reads the checkout outcome over HTTP. A status that names no
+// checkout outcome means no attempt is pending any longer, so the checkout
+// ended unpaid and reads as expired.
+func (w *checkoutWatcher) readStatus(ctx context.Context) (string, error) {
+	// Require a ready session client before reading.
+	client := w.getClient()
+	if client == nil {
+		return "", errors.New("session client not ready")
+	}
+
+	// Read the status and map it onto the checkout outcomes.
+	resp, err := client.GetCheckoutStatus(ctx)
+	if err != nil {
+		return "", err
+	}
+	switch status := resp.GetStatus(); status {
+	case "pending", "completed", "expired", "canceled":
+		return status, nil
+	default:
+		return "expired", nil
+	}
 }
 
 // runWebSocket dials the checkout WS and reads status messages.
@@ -159,25 +226,12 @@ func (w *checkoutWatcher) runWebSocket(ctx context.Context, ticket string) error
 			w.le.Warn("checkout ws message missing status frame")
 			continue
 		}
-		// Publish terminal status updates and stop on completed or expired.
+		// Publish the outcome and stop.
 		msg := body.Status
-		if msg.GetType() == "checkout_status" && msg.GetStatus() != "" {
-			status := msg.GetStatus()
-			w.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-				w.status = status
-				broadcast()
-			})
-			if status == "completed" {
-				if w.onCompleted != nil {
-					w.onCompleted()
-				}
-				conn.Close(websocket.StatusNormalClosure, "received terminal status")
-				return nil
-			}
-			if status == "expired" {
-				conn.Close(websocket.StatusNormalClosure, "received terminal status")
-				return nil
-			}
+		if msg.GetType() == "checkout_status" && checkoutTerminal(msg.GetStatus()) {
+			w.publish(msg.GetStatus())
+			conn.Close(websocket.StatusNormalClosure, "received terminal status")
+			return nil
 		}
 	}
 }
@@ -206,8 +260,9 @@ func (a *ProviderAccount) CreateCheckoutSession(
 }
 
 // WatchCheckoutStatus calls fn with the current checkout status and again at
-// each change, keeping the shared checkout socket open meanwhile. It returns
-// nil after fn sees "completed" or "expired", or the first error from fn or ctx.
+// each change, keeping the shared checkout watch running meanwhile. It returns
+// nil after fn sees an outcome, such as "completed", "expired" or "canceled",
+// or the first error from fn or ctx.
 func (a *ProviderAccount) WatchCheckoutStatus(ctx context.Context, fn func(status string) error) error {
 	ref := a.checkoutWatcher.AddRef()
 	defer ref.Release()
@@ -217,7 +272,7 @@ func (a *ProviderAccount) WatchCheckoutStatus(ctx context.Context, fn func(statu
 		if err := fn(status); err != nil {
 			return err
 		}
-		if status == "completed" || status == "expired" {
+		if checkoutTerminal(status) {
 			return nil
 		}
 		select {

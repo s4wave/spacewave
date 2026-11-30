@@ -80,9 +80,13 @@ vi.mock('@s4wave/sdk/provider/spacewave/spacewave.pb.js', () => ({
 
 import { useNavigate } from '@s4wave/web/router/router.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
+import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 
 const mockUseNavigate = useNavigate as ReturnType<typeof vi.fn>
 const mockUseResourceValue = useResourceValue as ReturnType<typeof vi.fn>
+const mockUseStreamingResource = useStreamingResource as ReturnType<
+  typeof vi.fn
+>
 
 // flushAsync flushes pending microtasks from fire-and-forget async handlers.
 async function flushAsync() {
@@ -133,6 +137,13 @@ describe('PlanSelectionPage', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+    mockUseStreamingResource.mockReset()
+    mockUseStreamingResource.mockReturnValue({
+      value: null,
+      loading: false,
+      error: null,
+      retry: vi.fn(),
+    })
   })
 
   describe('Rendering', () => {
@@ -260,6 +271,32 @@ describe('PlanSelectionPage', () => {
       expect(mockCreateCheckoutSession).not.toHaveBeenCalled()
       await acceptMonthlyOffer()
 
+      expect(mockNavigate).not.toHaveBeenCalled()
+    })
+
+    it('offers a new checkout when the watched checkout expires', async () => {
+      mockCreateCheckoutSession.mockResolvedValue({
+        checkoutUrl: 'https://checkout.stripe.com/test',
+        status: 1, // PENDING
+      })
+      mockUseStreamingResource.mockReturnValue({
+        value: { status: 3 }, // EXPIRED
+        loading: false,
+        error: null,
+        retry: vi.fn(),
+      })
+
+      render(<PlanSelectionPage startCloud />)
+      await acceptMonthlyOffer()
+
+      expect(
+        screen.getByText(
+          'Checkout expired before it was paid. You can try again.',
+        ),
+      ).toBeDefined()
+      expect(
+        screen.getByRole('button', { name: 'Subscribe for $8/month' }),
+      ).toBeDefined()
       expect(mockNavigate).not.toHaveBeenCalled()
     })
 

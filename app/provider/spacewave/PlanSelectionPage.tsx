@@ -39,6 +39,17 @@ import { useCloudProviderConfig } from './useSpacewaveAuth.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 import { useSessionMetadata } from '@s4wave/app/hooks/useSessionMetadata.js'
 
+// checkoutEnded reports whether a watched checkout status ended the checkout
+// unpaid, so the flow offers a new checkout instead of waiting.
+export function checkoutEnded(
+  status: CheckoutStatus | undefined,
+): status is CheckoutStatus {
+  return (
+    status === CheckoutStatus.CheckoutStatus_EXPIRED ||
+    status === CheckoutStatus.CheckoutStatus_CANCELED
+  )
+}
+
 // CheckoutState is the reducer state for the checkout flow.
 export interface CheckoutState {
   cloudExpanded: boolean
@@ -57,6 +68,7 @@ export type CheckoutAction =
   | { type: 'show_retry' }
   | { type: 'popup_blocked' }
   | { type: 'cancel' }
+  | { type: 'checkout_ended'; status: CheckoutStatus }
   | { type: 'reset' }
 
 export function checkoutReducer(
@@ -95,6 +107,19 @@ export function checkoutReducer(
         showRetry: false,
         checkoutUrl: '',
         error: 'Checkout was not completed. You can try again.',
+      }
+    case 'checkout_ended':
+      return {
+        ...state,
+        cloudExpanded: true,
+        loading: false,
+        showRetry: false,
+        polling: false,
+        checkoutUrl: '',
+        error:
+          action.status === CheckoutStatus.CheckoutStatus_EXPIRED
+            ? 'Checkout expired before it was paid. You can try again.'
+            : 'Checkout was canceled. You can try again.',
       }
     case 'reset':
       return {
@@ -236,15 +261,21 @@ export function PlanSelectionPage({
     [state.polling],
   )
 
-  // Navigate back to the session root when checkout completes.
+  // Navigate back to the session root when checkout completes, and offer a
+  // new checkout when it ended unpaid.
   const checkoutStatus = checkoutStatusResource.value?.status
   useEffect(() => {
     if (checkoutStatus === CheckoutStatus.CheckoutStatus_COMPLETED) {
       navigate({
         path: path.replace(/\/plan(\/.*)?$/, ''),
       })
+      return
     }
-  }, [checkoutStatus, navigate, path])
+    if (state.polling && checkoutEnded(checkoutStatus)) {
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
+      dispatch({ type: 'checkout_ended', status: checkoutStatus })
+    }
+  }, [checkoutStatus, navigate, path, state.polling])
 
   // Cloud path: create or resume checkout in a single atomic call.
   const handleStartCloud = useCallback(

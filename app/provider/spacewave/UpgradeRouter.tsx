@@ -12,7 +12,7 @@ import { SpacewaveOnboardingContext } from '@s4wave/web/contexts/SpacewaveOnboar
 import { CheckoutStatus } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 import { CloudConfirmationPage } from './CloudConfirmationPage.js'
 import { getCheckoutResultBaseUrl } from './checkout-url.js'
-import { checkoutReducer } from './PlanSelectionPage.js'
+import { checkoutEnded, checkoutReducer } from './PlanSelectionPage.js'
 import type { CheckoutState } from './PlanSelectionPage.js'
 import { useCloudProviderConfig } from './useSpacewaveAuth.js'
 import { isAccountStatusLoaded } from './account-status.js'
@@ -69,15 +69,21 @@ export function UpgradeRouter() {
     [state.polling],
   )
 
-  // Navigate to setup when checkout completes.
+  // Navigate to setup when checkout completes, and offer a new checkout when
+  // it ended unpaid.
   const checkoutStatus = checkoutStatusResource.value?.status
   useEffect(() => {
     if (checkoutStatus === CheckoutStatus.CheckoutStatus_COMPLETED) {
       navigate({
         path: path.replace(/\/plan(\/.*)?$/, '/setup'),
       })
+      return
     }
-  }, [checkoutStatus, navigate, path])
+    if (state.polling && checkoutEnded(checkoutStatus)) {
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
+      dispatch({ type: 'checkout_ended', status: checkoutStatus })
+    }
+  }, [checkoutStatus, navigate, path, state.polling])
 
   // Create or resume a Stripe checkout session.
   // Retries on "released" errors (session resource still mounting after creation).
