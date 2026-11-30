@@ -226,6 +226,21 @@ const ownSpecJobs: SpecEntry[] = [
     timeout: 25,
   },
   {
+    // Settle-upgrade-g takes 240 s, Settle 110 s and the other five 183 s.
+    name: 'Settle',
+    configs:
+      'db/block/gc/Settle.cfg db/block/gc/Settle-upgrade*.cfg db/block/gc/Settle-rollback.cfg db/block/gc/Settle-off.cfg db/block/gc/Settle-one.cfg',
+    workers: 1,
+    timeout: 25,
+  },
+  {
+    // Settle-reopen-g takes 204 s and the other three 237 s.
+    name: 'Settle-reopen',
+    configs: 'db/block/gc/Settle-reopen-*.cfg db/block/gc/Settle-lost.cfg',
+    workers: 1,
+    timeout: 25,
+  },
+  {
     name: 'ReplaySkip-Stale',
     configs: 'core/space/world/ReplaySkip-Stale.cfg',
     workers: 1,
