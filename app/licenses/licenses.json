@@ -1617,7 +1617,7 @@
     },
     {
       "name": "github.com/s4wave/goscript",
-      "version": "v0.6.7-0.20261127193802-dcd86469ced0",
+      "version": "v0.6.7-0.20261130005707-3a517679f0cd",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/s4wave/goscript",
