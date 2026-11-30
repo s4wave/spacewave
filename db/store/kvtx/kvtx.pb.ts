@@ -125,6 +125,19 @@ export interface Config {
    * switch once the scan has run in production.
    */
   collectorKeepUnreferenced?: boolean
+  /**
+   * CollectorRecountOnRewrite makes the collector recount instead of logging
+   * ups, as it did before the rewrite logged them. With the switch off (the
+   * default setting), a write that gains a child in an adopted Volume's list
+   * logs the child's up, and the unpark of a released park logs the ups of
+   * the children its list names, up to one up page. With it on each of
+   * these records that the counts owe a recount, so the settle's flip
+   * returns the Volume to unadopted and an adoption counts every list
+   * again before the Volume frees anything. This switch goes back to that
+   * behavior without a build. Remove the switch once the incremental ups
+   * have run in production.
+   */
+  collectorRecountOnRewrite?: boolean
 }
 
 export const Config: MessageType<Config> =
@@ -136,4 +149,5 @@ export const Config: MessageType<Config> =
     [11, 'stage_one_transaction', 8],
     [12, 'refuse_format_upgrade', 8],
     [13, 'collector_keep_unreferenced', 8],
+    [14, 'collector_recount_on_rewrite', 8],
   ])

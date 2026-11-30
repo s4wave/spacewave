@@ -124,6 +124,17 @@ type Config struct {
 	// This switch goes back to that behavior without a build. Remove the
 	// switch once the scan has run in production.
 	CollectorKeepUnreferenced bool `protobuf:"varint,13,opt,name=collector_keep_unreferenced,json=collectorKeepUnreferenced,proto3" json:"collectorKeepUnreferenced,omitempty"`
+	// CollectorRecountOnRewrite makes the collector recount instead of logging
+	// ups, as it did before the rewrite logged them. With the switch off (the
+	// default setting), a write that gains a child in an adopted Volume's list
+	// logs the child's up, and the unpark of a released park logs the ups of
+	// the children its list names, up to one up page. With it on each of
+	// these records that the counts owe a recount, so the settle's flip
+	// returns the Volume to unadopted and an adoption counts every list
+	// again before the Volume frees anything. This switch goes back to that
+	// behavior without a build. Remove the switch once the incremental ups
+	// have run in production.
+	CollectorRecountOnRewrite bool `protobuf:"varint,14,opt,name=collector_recount_on_rewrite,json=collectorRecountOnRewrite,proto3" json:"collectorRecountOnRewrite,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -181,6 +192,13 @@ func (x *Config) GetCollectorKeepUnreferenced() bool {
 	return false
 }
 
+func (x *Config) GetCollectorRecountOnRewrite() bool {
+	if x != nil {
+		return x.CollectorRecountOnRewrite
+	}
+	return false
+}
+
 func (m *Config) CloneVT() *Config {
 	if m == nil {
 		return (*Config)(nil)
@@ -193,6 +211,7 @@ func (m *Config) CloneVT() *Config {
 	r.StageOneTransaction = m.StageOneTransaction
 	r.RefuseFormatUpgrade = m.RefuseFormatUpgrade
 	r.CollectorKeepUnreferenced = m.CollectorKeepUnreferenced
+	r.CollectorRecountOnRewrite = m.CollectorRecountOnRewrite
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -228,6 +247,9 @@ func (this *Config) EqualVT(that *Config) bool {
 		return false
 	}
 	if this.CollectorKeepUnreferenced != that.CollectorKeepUnreferenced {
+		return false
+	}
+	if this.CollectorRecountOnRewrite != that.CollectorRecountOnRewrite {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -324,6 +346,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("collectorKeepUnreferenced")
 		s.WriteBool(x.CollectorKeepUnreferenced)
 	}
+	if x.CollectorRecountOnRewrite || s.HasField("collectorRecountOnRewrite") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("collectorRecountOnRewrite")
+		s.WriteBool(x.CollectorRecountOnRewrite)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -362,6 +389,9 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "collector_keep_unreferenced", "collectorKeepUnreferenced":
 			s.AddField("collector_keep_unreferenced")
 			x.CollectorKeepUnreferenced = s.ReadBool()
+		case "collector_recount_on_rewrite", "collectorRecountOnRewrite":
+			s.AddField("collector_recount_on_rewrite")
+			x.CollectorRecountOnRewrite = s.ReadBool()
 		}
 	})
 }
@@ -399,6 +429,11 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.CollectorRecountOnRewrite {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.CollectorRecountOnRewrite)
+		i--
+		dAtA[i] = 0x70
 	}
 	if m.CollectorKeepUnreferenced {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.CollectorKeepUnreferenced)
@@ -451,6 +486,7 @@ func (m *Config) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.StageOneTransaction)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.RefuseFormatUpgrade)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.CollectorKeepUnreferenced)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.CollectorRecountOnRewrite)
 	n += len(m.unknownFields)
 	return n
 }
@@ -489,6 +525,10 @@ func (x *Config) MarshalProtoText() string {
 	if x.CollectorKeepUnreferenced != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "collector_keep_unreferenced")
 		protobuf_go_lite.TextWriteBool(&sb, x.CollectorKeepUnreferenced)
+	}
+	if x.CollectorRecountOnRewrite != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "collector_recount_on_rewrite")
+		protobuf_go_lite.TextWriteBool(&sb, x.CollectorRecountOnRewrite)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -589,6 +629,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.CollectorKeepUnreferenced = bool(v)
+		case 14:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CollectorRecountOnRewrite", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CollectorRecountOnRewrite = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
