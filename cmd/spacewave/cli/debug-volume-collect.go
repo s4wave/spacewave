@@ -35,6 +35,8 @@ type debugVolumeCollectArgs struct {
 	cacheBytes int64
 	// upgrade decides whether the open upgrades the volume's format.
 	upgrade *FormatUpgrade
+	// recount is the recount rollback, as rewriteRecount describes.
+	recount rewriteRecount
 }
 
 // BuildFlags returns the collect flags.
@@ -76,6 +78,7 @@ func (a *debugVolumeCollectArgs) BuildFlags() []cli.Flag {
 			Usage:       "bound the store's block cache to this many bytes, which a recount's random count lookups need; zero uses the store's default",
 			Destination: &a.cacheBytes,
 		},
+		a.recount.flag(),
 	}, a.upgrade.BuildFlags()...)
 }
 
@@ -104,9 +107,9 @@ func (a *debugVolumeCollectArgs) Run(c *cli.Context) error {
 	// run at its next commit, so a stopped run still prints its totals.
 	ctx, stop := signal.NotifyContext(c.Context, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	conf := a.upgrade.StoreConfig(&store_kvtx.Config{
+	conf := a.recount.storeConfig(a.upgrade.StoreConfig(&store_kvtx.Config{
 		CollectorFrees: a.frees, CollectorGraceDur: a.grace, CollectorKeepUnreferenced: a.keepUnreferenced,
-	})
+	}))
 	rep, err := collectVolume(ctx, logrus.NewEntry(logrus.New()), path, conf, a.cacheBytes, a.load)
 	err = stderrors.Join(err, stopProfile())
 

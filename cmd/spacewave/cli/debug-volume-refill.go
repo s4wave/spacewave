@@ -26,6 +26,8 @@ type debugVolumeRefillArgs struct {
 	lacksOut string
 	// upgrade decides whether a writing run may upgrade the target format.
 	upgrade *FormatUpgrade
+	// recount is the recount rollback, as rewriteRecount describes.
+	recount rewriteRecount
 }
 
 // BuildFlags returns the refill flags and the shared format upgrade flag.
@@ -35,6 +37,7 @@ func (a *debugVolumeRefillArgs) BuildFlags() []cli.Flag {
 		&cli.StringFlag{Name: "refs", Usage: "file of B58 block refs, one per line, optionally followed by a tab and notes", Required: true, Destination: &a.refs},
 		&cli.BoolFlag{Name: "dry-run", Usage: "classify the fills without writing to the target volume", Destination: &a.dryRun},
 		&cli.StringFlag{Name: "lacks-out", Usage: "write each missing, corrupt or dropped ref and its reason to this file", Destination: &a.lacksOut},
+		a.recount.flag(),
 	}, a.upgrade.BuildFlags()...)
 }
 
@@ -91,7 +94,7 @@ func (a *debugVolumeRefillArgs) refill(ctx context.Context, path string) (res re
 	logger.SetLevel(logrus.ErrorLevel)
 
 	// Take the stopped target's usual writer claim, or a read-only open for a preview.
-	vol, err := openStoppedVolumeStore(ctx, logrus.NewEntry(logger), path, a.dryRun, a.upgrade.StoreConfig(nil), 0)
+	vol, err := openStoppedVolumeStore(ctx, logrus.NewEntry(logger), path, a.dryRun, a.recount.storeConfig(a.upgrade.StoreConfig(nil)), 0)
 	if err != nil {
 		return res, err
 	}

@@ -30,6 +30,8 @@ type debugVolumeWriteOffArgs struct {
 	holesOut string
 	// upgrade decides whether the open upgrades the volume's format.
 	upgrade *FormatUpgrade
+	// recount is the recount rollback, as rewriteRecount describes.
+	recount rewriteRecount
 }
 
 // BuildFlags returns the write-off flags and the shared format upgrade flag.
@@ -45,6 +47,7 @@ func (a *debugVolumeWriteOffArgs) BuildFlags() []cli.Flag {
 			Usage:       "write each recorded hole's ref, a tab, and open or written-off to this file",
 			Destination: &a.holesOut,
 		},
+		a.recount.flag(),
 	}, a.upgrade.BuildFlags()...)
 }
 
@@ -107,7 +110,7 @@ func (a *debugVolumeWriteOffArgs) writeOff(ctx context.Context, le *logrus.Entry
 	defer func() { err = stderrors.Join(err, errors.Wrap(closeHoles(), "holes output")) }()
 
 	// Open the stopped volume with the writer claim.
-	vol, err := openStoppedVolumeStore(ctx, le, path, volumeWritable, a.upgrade.StoreConfig(nil), 0)
+	vol, err := openStoppedVolumeStore(ctx, le, path, volumeWritable, a.recount.storeConfig(a.upgrade.StoreConfig(nil)), 0)
 	if err != nil {
 		return res, err
 	}

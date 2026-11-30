@@ -66,6 +66,11 @@ func (v *Volume) openPhysical(ctx context.Context) (*physicalTx, error) {
 		return nil, err
 	}
 	p.rec = block_gc.NewRecords(recTx, livenessPrefix)
+
+	// Carry the Volume's collector switches onto the record view.
+	if v.recountOnRewrite {
+		p.rec.RecountOnRewrite()
+	}
 	p.settled = v.settled.load()
 	if settledWord(p.settled) {
 		p.rec.AssumeSettled()

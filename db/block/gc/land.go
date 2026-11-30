@@ -134,10 +134,10 @@ const (
 // lack a child and referencing one more only keeps a block longer, takes the
 // block off the run and the front, and pushes its unverified children. A
 // refilled hole does the same with the list it writes back. A list that gains a
-// child logs no holder for it, so on an adopted Volume Land records that the
-// counts owe a recount, which the flip reads. It refuses a hold onto a block
-// the free parked with an AbsentError, and a put of one gives birth to it
-// again, as Records.repark describes. While Sweeping, Land refuses a hold onto
+// child logs the child's up, as lander.logGained describes, unless the
+// rollback switch makes the counts owe a recount instead. It refuses a hold
+// onto a block the free parked with an AbsentError, and a put of one gives
+// birth to it again, as Records.repark describes. While Sweeping, Land refuses a hold onto
 // an unmarked block with an AbsentError, and a put of one gives birth to it
 // again, as Records.rebirth describes: its old list's children outside the run
 // lose the holder it gave them, through downs.
@@ -1041,21 +1041,13 @@ func (l *lander) markStored(ctx context.Context, entry *block.PutBatchEntry) err
 		return err
 	}
 
-	// A gained child lacks the holder the list now gives it. While
-	// adopting, the count reads the union where it has not passed the list,
-	// and the put logs the holder where it has. Otherwise the counts owe a
-	// recount.
-	switch {
-	case !gained || !l.logs:
-	case !l.adopting:
-		if err := l.rec.noteRewrite(ctx, l.state); err != nil {
-			return err
-		}
-	case adoptCounted(l.state, key):
-		l.up = appendGained(l.up, old, packed)
-	}
+	// A gained child lacks the holder the list now gives it, which the put
+	// logs, as logGained describes.
 	if gained {
 		if err := l.holdGained(ctx, old, packed); err != nil {
+			return err
+		}
+		if err := l.logGained(ctx, key, old, packed); err != nil {
 			return err
 		}
 	}
@@ -1089,12 +1081,30 @@ func (l *lander) unionCopied(ctx context.Context, entry *block.PutBatchEntry) er
 	}
 
 	// Count the gained children's holder as markStored does.
+	return l.logGained(ctx, key, bytes.Clone(old), union)
+}
+
+// logGained gives the children the stored block at key's list gains, from
+// the encoded list old to union, the holder the list now gives them, on a
+// Volume that keeps the logs: the put logs each one's up, except while an
+// adoption has not counted the list yet, since the count reads the union
+// then. Under RecountOnRewrite an adopted Volume's counts instead owe a
+// recount, as before the rewrite logged ups.
+//
+// The caller has passed the gained children through holdGained, which
+// refuses the Land over a hidden child and dequeues one at zero, so no
+// up waits on a hidden block, which the flip does not wait for, and the
+// free takes no child before its up nets. The block itself is stored and
+// not parked, as classifyPuts sorts a stored put, so its list holds: a
+// parked block's put takes the repark path instead.
+func (l *lander) logGained(ctx context.Context, key, old, union []byte) error {
 	switch {
 	case !l.logs:
-	case !l.adopting:
+	case l.adopting && !adoptCounted(l.state, key):
+	case !l.adopting && l.rec.recount:
 		return l.rec.noteRewrite(ctx, l.state)
-	case adoptCounted(l.state, key):
-		l.up = appendGained(l.up, bytes.Clone(old), union)
+	default:
+		l.up = appendGained(l.up, old, union)
 	}
 	return nil
 }
@@ -1107,7 +1117,8 @@ func (l *lander) unionCopied(ctx context.Context, entry *block.PutBatchEntry) er
 // without a list refuses the Land with block.ErrRefsUnknown, since no list
 // would hold its own children. A child the batch gives birth to is stored by
 // this Land with its list. It reads the gained children's lists in one batch,
-// and the bytes of those without a list in one more.
+// the listed ones' counts in one more, and the bytes of those without a list
+// in a third.
 func (l *lander) holdGained(ctx context.Context, old, union []byte) error {
 	// Gather the gained children the batch does not give birth to.
 	var refs []*block.BlockRef
@@ -1126,18 +1137,22 @@ func (l *lander) holdGained(ctx context.Context, old, union []byte) error {
 		return nil
 	}
 
-	// Pass each the settle's check, dequeue the listed ones, and require the
-	// unlisted ones absent.
+	// Pass each the settle's check, take the listed ones at zero off the
+	// queue, and require the unlisted ones absent. The batch's own count
+	// reads cover only its entries and their children, not a stored list's
+	// gains, so the gained children's counts are read here.
 	listed, err := l.holdOutside(ctx, refs, keys)
 	if err != nil || !l.logs {
 		return err
 	}
+	var held [][]byte
 	for i, ok := range listed {
 		if ok {
-			if err := l.dequeue(ctx, keys[i]); err != nil {
-				return err
-			}
+			held = append(held, keys[i])
 		}
+	}
+	if _, err := l.rec.dequeueZeros(ctx, held, false); err != nil {
+		return err
 	}
 	return l.requireListed(ctx, refs, listed)
 }

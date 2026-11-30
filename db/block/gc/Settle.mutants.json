@@ -125,7 +125,7 @@
     "replace": [
       [
         "        /\\ stored' = stored \\cup {b}\n        /\\ Verify({b})",
-        "        /\\ front' = front \\ {b}\n        /\\ UNCHANGED <<stored, verified, short, run, owed, gained>>"
+        "        /\\ front' = front \\ {b}\n        /\\ UNCHANGED <<stored, verified, short, run, owed, gained, ups>>"
       ]
     ],
     "expect": "ReachedShown",
@@ -278,11 +278,11 @@
     "name": "an unpark of a released block owes no recount",
     "replace": [
       [
-        "  /\\ owed' = (owed \\/ b \\in released)\n",
-        "  /\\ owed' = owed\n"
+        "  /\\ \\/ /\\ owed' = (owed \\/ b \\in released)\n",
+        "  /\\ \\/ /\\ owed' = owed\n"
       ]
     ],
-    "expect": "HeldPresent",
+    "expect": "SelfRetiring",
     "config": "Settle-upgrade.cfg"
   },
   {
@@ -305,7 +305,7 @@
       ]
     ],
     "expect": "ReachedShown",
-    "config": "Settle-upgrade.cfg"
+    "config": "Settle-rollback.cfg"
   },
   {
     "name": "the free parks while a recount is owed",
@@ -350,5 +350,38 @@
     ],
     "expect": "EventuallySettled",
     "config": "Settle-off.cfg"
+  },
+  {
+    "name": "a rewrite logs an up to a hidden child",
+    "replace": [
+      [
+        "          logged == Incremental /\\ \\A x \\in g : ~Hidden(x[2])\n",
+        "          logged == Incremental\n"
+      ]
+    ],
+    "expect": "UpsShown",
+    "config": "Settle-upgrade.cfg"
+  },
+  {
+    "name": "the free takes a block whose up is pending",
+    "replace": [
+      [
+        "  /\\ Count(b) = 0\n  /\\ ~UpPending(b)\n",
+        "  /\\ Count(b) = 0\n"
+      ]
+    ],
+    "expect": "UpsShown",
+    "config": "Settle-upgrade.cfg"
+  },
+  {
+    "name": "the revive does not push the released list's children",
+    "replace": [
+      [
+        "        /\\ front' = front \\cup Owed({b}) \\cup Owed(List(b))\n",
+        "        /\\ front' = front \\cup Owed({b})\n"
+      ]
+    ],
+    "expect": "LiveStored",
+    "config": "Settle-upgrade.cfg"
   }
 ]

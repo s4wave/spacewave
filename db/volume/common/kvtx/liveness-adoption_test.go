@@ -773,84 +773,89 @@ func testLivenessAdoption(t *testing.T) {
 		})
 	}
 
-	t.Run("old list a put rewrites", func(t *testing.T) {
-		// A format 6 store holds the root A and unreached blocks C ->
-		// F, whose list lacks F, G and H. The walk verifies A and F. A
-		// put of G, whose list is whole, writes nothing that calls for
-		// a recount. A put of C under a root rewrites C's list to
-		// reference F and records the recount. The flip then returns
-		// the Volume to unadopted, and once the recount runs, the
-		// settle deletes H, which no put revived, and keeps F under C.
-		ctx := t.Context()
-		keys := store_kvkey.NewDefaultKVKey()
-		store := newGuardedStore(t)
-		tr := testTree{}
-		tr.add(t, "A")
-		tr.add(t, "F")
-		tr.add(t, "G")
-		tr.add(t, "H")
-		c := tr.add(t, "C", "F")
-		writeLegacyStore(t, store, keys, tr, "A", true, "A", "F", "G", "H", "C")
-		tx, err := store.NewTransaction(ctx, true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		cut := slices.Concat(livenessPrefix, []byte{'c'}, block_gc.BlockKey(c))
-		if err := tx.Set(ctx, cut, block_gc.EncodeChildren(nil)); err != nil {
-			t.Fatal(err)
-		}
-		if err := tx.Commit(ctx); err != nil {
-			t.Fatal(err)
-		}
-		v, clk := openUnadoptedVolume(t, store)
-		if res, err := v.Adopt(ctx); err != nil || res.Queued != 4 {
-			t.Fatalf("adopt = %+v err %v, want C, F, G and H queued", res, err)
-		}
-		rb, err := v.OpenListRebuild(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, name := range []string{"A", "F"} {
-			if err := rb.Verify(ctx, tr[name].Ref, tr[name].Refs); err != nil {
+	for _, recount := range []bool{false, true} {
+		t.Run("old list a put rewrites recount="+strconv.FormatBool(recount), func(t *testing.T) {
+			// A format 6 store holds the root A and unreached blocks C ->
+			// F, whose list lacks F, G and H. The walk verifies A and F. A
+			// put of G, whose list is whole, writes nothing that calls for
+			// a recount. A put of C under a root rewrites C's list to
+			// reference F and logs F's up. Under the rollback switch the put
+			// records the recount instead, and the flip returns the Volume
+			// to unadopted. Either way the settle deletes H, which no put
+			// revived, and keeps F under C.
+			ctx := t.Context()
+			keys := store_kvkey.NewDefaultKVKey()
+			store := newGuardedStore(t)
+			tr := testTree{}
+			tr.add(t, "A")
+			tr.add(t, "F")
+			tr.add(t, "G")
+			tr.add(t, "H")
+			c := tr.add(t, "C", "F")
+			writeLegacyStore(t, store, keys, tr, "A", true, "A", "F", "G", "H", "C")
+			tx, err := store.NewTransaction(ctx, true)
+			if err != nil {
 				t.Fatal(err)
 			}
-		}
-		if _, err := rb.Finish(ctx); err != nil {
-			t.Fatal(err)
-		}
-		rewritten := slices.Concat(livenessPrefix, []byte{'Y'})
+			cut := slices.Concat(livenessPrefix, []byte{'c'}, block_gc.BlockKey(c))
+			if err := tx.Set(ctx, cut, block_gc.EncodeChildren(nil)); err != nil {
+				t.Fatal(err)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			v, clk := openUnadoptedVolume(t, store)
+			v.recountOnRewrite = recount
+			if res, err := v.Adopt(ctx); err != nil || res.Queued != 4 {
+				t.Fatalf("adopt = %+v err %v, want C, F, G and H queued", res, err)
+			}
+			rb, err := v.OpenListRebuild(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"A", "F"} {
+				if err := rb.Verify(ctx, tr[name].Ref, tr[name].Refs); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := rb.Finish(ctx); err != nil {
+				t.Fatal(err)
+			}
+			rewritten := slices.Concat(livenessPrefix, []byte{'Y'})
 
-		// G's list is whole: the put leaves no recount record.
-		g := tr["G"].Ref
-		if err := v.SetBucketRoots(ctx, "b", tr.entries("G"), []block.NamedRoot{{Name: "g", Ref: g}}); err != nil {
-			t.Fatal(err)
-		}
-		if a := livenessAdoption(t, v); a != block_gc.Adoption_ADOPTION_ADOPTED || countPrefix(t, store, rewritten) != 0 {
-			t.Fatalf("after the put of G the Volume is %v, want adopted and no recount", a)
-		}
+			// G's list is whole: the put leaves no recount record.
+			g := tr["G"].Ref
+			if err := v.SetBucketRoots(ctx, "b", tr.entries("G"), []block.NamedRoot{{Name: "g", Ref: g}}); err != nil {
+				t.Fatal(err)
+			}
+			if a := livenessAdoption(t, v); a != block_gc.Adoption_ADOPTION_ADOPTED || countPrefix(t, store, rewritten) != 0 {
+				t.Fatalf("after the put of G the Volume is %v, want adopted and no recount", a)
+			}
 
-		// C's list lacks F: the put rewrites it and records the recount.
-		if err := v.SetBucketRoots(ctx, "b", tr.entries("C"), []block.NamedRoot{{Name: "c", Ref: c}}); err != nil {
-			t.Fatal(err)
-		}
-		if a := livenessAdoption(t, v); a != block_gc.Adoption_ADOPTION_ADOPTED || countPrefix(t, store, rewritten) != 1 {
-			t.Fatalf("after the put of C the Volume is %v, want adopted and a recount recorded", a)
-		}
-		if found, err := v.GetBlockExists(ctx, tr["H"].Ref); err != nil || !found {
-			t.Fatalf("exists H while Open = %v err %v, want found", found, err)
-		}
-		if res := settleAll(t, v, clk, store, tr); !res.Unadopted {
-			t.Fatalf("settle = %+v, want the rewrite to unadopt the Volume", res)
-		}
-		clk.Add(block_gc.DefaultGrace + time.Second)
-		collectAll(t, v)
-		requireStored(t, v, tr, true, "A", "C", "F", "G")
-		requireStored(t, v, tr, false, "H")
-		if found, err := v.GetBlockExists(ctx, tr["H"].Ref); err != nil || found {
-			t.Fatalf("exists H after the settle = %v err %v, want absent", found, err)
-		}
-		requireAudit(t, v, 0)
-	})
+			// C's list lacks F: the put rewrites it, and logs F's up or
+			// records the recount.
+			if err := v.SetBucketRoots(ctx, "b", tr.entries("C"), []block.NamedRoot{{Name: "c", Ref: c}}); err != nil {
+				t.Fatal(err)
+			}
+			if a, owed := livenessAdoption(t, v), countPrefix(t, store, rewritten) != 0; a != block_gc.Adoption_ADOPTION_ADOPTED || owed != recount {
+				t.Fatalf("after the put of C the Volume is %v with a recount owed %v, want adopted and %v", a, owed, recount)
+			}
+			if found, err := v.GetBlockExists(ctx, tr["H"].Ref); err != nil || !found {
+				t.Fatalf("exists H while Open = %v err %v, want found", found, err)
+			}
+			if res := settleAll(t, v, clk, store, tr); res.Unadopted != recount {
+				t.Fatalf("settle = %+v, want the Volume unadopted %v", res, recount)
+			}
+			clk.Add(block_gc.DefaultGrace + time.Second)
+			collectAll(t, v)
+			requireStored(t, v, tr, true, "A", "C", "F", "G")
+			requireStored(t, v, tr, false, "H")
+			if found, err := v.GetBlockExists(ctx, tr["H"].Ref); err != nil || found {
+				t.Fatalf("exists H after the settle = %v err %v, want absent", found, err)
+			}
+			requireAudit(t, v, 0)
+		})
+	}
 
 	t.Run("rewriting put supersedes an overlapping adoption", func(t *testing.T) {
 		// The store of "old list a put rewrites", unadopted after the

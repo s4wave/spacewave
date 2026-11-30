@@ -65,9 +65,12 @@ func rebuildable(state *LivenessState) error {
 // and the sweep would free the child it lacks: it takes the union whatever else
 // it references, and MarkedRefused reports the disagreement. A child only a
 // wrong decoder references has no marked list, so it joins the front and holds
-// the flip. A list that gains a child logs no holder for it, so on a Volume
-// that keeps the logs the rewrite records that the counts owe a recount, which
-// the flip reads to return the Volume to unadopted first.
+// the flip. On an adopted Volume a list that gains a child logs the child's
+// up in the batch's transaction, as logUps describes, except for a released
+// park's list, which holds nothing until its unpark revives every child it
+// names. A batch that gains a parked child, and every rewriting batch under
+// RecountOnRewrite, records instead that the counts owe a recount, which the
+// flip reads to return the Volume to unadopted first.
 //
 // The walker reads through the Volume's full read chain, peers included,
 // and fills nothing, so a block the Volume lacks, as a peer's cache lacks
@@ -194,7 +197,7 @@ func (r *ListRebuild) flush(ctx context.Context) error {
 	if r.dryRun {
 		err := r.store.View(ctx, func(rec *Records) error {
 			res = r.res.samples()
-			_, err := r.apply(ctx, rec, &res, false)
+			_, _, err := r.apply(ctx, rec, &res, false)
 			return err
 		})
 		return r.added(ctx, res, err)
@@ -212,12 +215,13 @@ func (r *ListRebuild) flush(ctx context.Context) error {
 			return err
 		}
 
-		// Verify each block, then record a recount the counts owe.
-		rewrote, err := r.apply(ctx, rec, &res, true)
+		// Verify each block, then log the gained children's ups, or record
+		// a recount the counts owe.
+		rewrote, ups, err := r.apply(ctx, rec, &res, true)
 		if err != nil || !rewrote {
 			return err
 		}
-		return rec.noteRewrite(ctx, state)
+		return logRebuilt(ctx, rec, state, ups)
 	})
 	return r.added(ctx, res, err)
 }
@@ -233,23 +237,45 @@ func (r *ListRebuild) added(ctx context.Context, res ListRebuildResult, err erro
 	return context.Cause(ctx)
 }
 
+// logRebuilt gives the children a rebuild batch's lists gained, ups, the
+// holders the lists now give them: on an adopted Volume it logs their ups,
+// unless one is parked or RecountOnRewrite is set, when it records that the
+// counts owe a recount instead. An unadopted Volume counts nothing.
+func logRebuilt(ctx context.Context, rec *Records, state *LivenessState, ups [][]byte) error {
+	if state.GetAdoption() != Adoption_ADOPTION_ADOPTED || len(ups) == 0 {
+		return nil
+	}
+	if !rec.recount {
+		logged, err := rec.logUps(ctx, state, ups, true)
+		if err != nil {
+			return err
+		}
+		if logged {
+			return rec.SetState(ctx, state)
+		}
+	}
+	return rec.noteRewrite(ctx, state)
+}
+
 // apply verifies each pending block in rec, counting into res, writing the
 // lists when write is set and otherwise counting what it would write, and
-// reports whether a list gained a child.
-func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildResult, write bool) (bool, error) {
+// reports whether a list gained a child and, when writing, the children the
+// written lists gained, which lack the holder each list now gives them.
+func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildResult, write bool) (bool, [][]byte, error) {
 	var rewrote bool
+	var ups [][]byte
 	for _, p := range r.pending {
 		// Read the list, and compare a marked one with the refs.
 		key := BlockKey(p.entry.Ref)
 		value, listed, err := rec.tx.Get(ctx, rec.key(kindChildren, key))
 		if err != nil {
-			return false, err
+			return false, nil, err
 		}
 		marked := listed && listMarked(value)
 		var lacking bool
 		if marked {
 			if lacking, err = res.compareMarked(p, value); err != nil {
-				return false, err
+				return false, nil, err
 			}
 		}
 
@@ -258,10 +284,10 @@ func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildR
 			if write && marked {
 				children, err := DecodeChildren(value)
 				if err != nil {
-					return false, err
+					return false, nil, err
 				}
 				if err := rec.putCopied(ctx, p.entry.Ref, children); err != nil {
-					return false, err
+					return false, nil, err
 				}
 			}
 			continue
@@ -275,12 +301,12 @@ func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildR
 		// Write the list, or on a dry run judge it.
 		var verdict listVerdict
 		if write {
-			verdict, err = verifyOne(ctx, rec, p.entry, value, listed)
+			verdict, ups, err = verifyOne(ctx, rec, p.entry, value, listed, ups)
 		} else {
 			verdict, err = judgeList(value, listed, p.entry.Refs)
 		}
 		if err != nil {
-			return false, err
+			return false, nil, err
 		}
 		switch verdict {
 		case listRewritten:
@@ -294,7 +320,7 @@ func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildR
 			res.DroppedSample = sample(res.DroppedSample, p.entry.Ref)
 		}
 	}
-	return rewrote, nil
+	return rewrote, ups, nil
 }
 
 // judgeList returns what verifyOne would do with a list value, listed or
@@ -328,8 +354,10 @@ func judgeList(value []byte, listed bool, refs []*block.BlockRef) (listVerdict, 
 // Volume stores the bytes, and ends the block's hole record, since the list now
 // holds its children. The audit walk counts such a block as ListedAbsent, the
 // refill's input. A refused list is left as it was, unverified and on the
-// front.
-func verifyOne(ctx context.Context, rec *Records, entry *block.PutBatchEntry, value []byte, listed bool) (listVerdict, error) {
+// front. It appends to ups the children the written list gained, every
+// child of a missing one, unless the block is a released park, whose list
+// holds nothing until its unpark revives it.
+func verifyOne(ctx context.Context, rec *Records, entry *block.PutBatchEntry, value []byte, listed bool, ups [][]byte) (listVerdict, [][]byte, error) {
 	// Write a missing list from the refs, or merge a listed one.
 	key := BlockKey(entry.Ref)
 	var packed []byte
@@ -337,25 +365,36 @@ func verifyOne(ctx context.Context, rec *Records, entry *block.PutBatchEntry, va
 	if !listed {
 		packed = EncodeChildren(entry.Refs)
 		if err := rec.tx.Set(ctx, rec.key(kindChildren, key), markList(packed)); err != nil {
-			return listVerified, err
+			return listVerified, ups, err
 		}
 		if err := rec.tx.Delete(ctx, rec.key(kindHole, key)); err != nil {
-			return listVerified, err
+			return listVerified, ups, err
 		}
 	} else {
 		var gained, dropped bool
 		var err error
 		packed, gained, dropped, err = rec.mergeList(ctx, key, value, entry.Refs, !listMarked(value))
 		if err != nil || dropped {
-			return listDropped, err
+			return listDropped, ups, err
 		}
 		if !gained {
 			verdict = listVerified
 		}
 	}
 
+	// Gather the gained children a holding list gives a holder.
+	if verdict == listRewritten {
+		released, err := rec.releasedPark(ctx, key)
+		if err != nil {
+			return listVerified, ups, err
+		}
+		if !released {
+			ups = appendGained(ups, listKeys(value), packed)
+		}
+	}
+
 	// Keep the front invariant.
-	return verdict, rec.markedYoung(ctx, key, packed, nil)
+	return verdict, ups, rec.markedYoung(ctx, key, packed, nil)
 }
 
 // Finish writes the pending lists and reports the blocks the front still

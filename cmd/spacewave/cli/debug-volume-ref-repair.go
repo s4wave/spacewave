@@ -50,6 +50,8 @@ type debugRefRepairArgs struct {
 	scanVerify bool
 	// upgrade decides whether the open upgrades the volume's format.
 	upgrade *FormatUpgrade
+	// recount is the recount rollback, as rewriteRecount describes.
+	recount rewriteRecount
 }
 
 // BuildFlags returns the ref repair flags.
@@ -117,6 +119,7 @@ func (a *debugRefRepairArgs) BuildFlags() []cli.Flag {
 				"Requires --scan-untyped. Fill unknown blocks before verifying by scan",
 			Destination: &a.scanVerify,
 		},
+		a.recount.flag(),
 	}, a.upgrade.BuildFlags()...)
 }
 
@@ -132,7 +135,7 @@ func (a *debugRefRepairArgs) Run(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	res, err := repairVolumeRefs(c.Context, le, path, a.spaceID, a.dryRun, space_world_optypes.LookupBlockType, opts, a.upgrade.StoreConfig(nil))
+	res, err := repairVolumeRefs(c.Context, le, path, a.spaceID, a.dryRun, space_world_optypes.LookupBlockType, opts, a.recount.storeConfig(a.upgrade.StoreConfig(nil)))
 	if err != nil {
 		return err
 	}

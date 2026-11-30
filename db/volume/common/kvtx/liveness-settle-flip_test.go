@@ -176,10 +176,11 @@ func testLivenessSettleFlip(t *testing.T,
 
 	t.Run("pop on a count a rewrite made stale", func(t *testing.T) {
 		// A -> P -> C -> D, with P's list cut, so adoption counts C at zero.
-		// The walk decodes P, whose list gains C, which goes onto the front
-		// and owes a recount. No pass may pop C on its stale count: once the
-		// recount gives C P's holder, nothing would push C again, and the
-		// sweep would delete it under the live P.
+		// The walk decodes P, whose list gains C, which goes onto the front,
+		// leaves the free queue, and gets P's holder through a logged up. No
+		// pass may pop C on its stale count: once C has P's holder, nothing
+		// would push C again, and the sweep would delete it under the live
+		// P.
 		tr := testTree{}
 		tr.add(t, "D")
 		tr.add(t, "C", "D")
@@ -190,11 +191,54 @@ func testLivenessSettleFlip(t *testing.T,
 		if res := verify(t, v, tr, "P"); res.Rewritten != 1 || !has(t, store, front, tr["C"].Ref) {
 			t.Fatalf("decode of P = %+v, want its list rewritten and C on the front", res)
 		}
+		if owed := livenessRecords(t, store, 'Y'); len(owed) != 0 {
+			t.Fatal("the rewrite of P owes a recount, want C's up logged")
+		}
 		clk.Add(block_gc.DefaultGrace + time.Second)
 		if res := collectAll(t, v); res.Popped != 0 {
-			t.Fatalf("pass with a recount owed = %+v, want C kept on the front", res)
+			t.Fatalf("pass after the rewrite = %+v, want C kept on the front", res)
+		}
+		if n := holdersOf(t, v, tr["C"].Ref); n != 1 {
+			t.Fatalf("C has %d holders after its up netted, want P's", n)
 		}
 		requireKept(t, v, clk, store, tr, "D", "P's rewritten list and C")
+		requireStored(t, v, tr, true, "P", "C", "D")
+	})
+
+	t.Run("put of a stored list's gained child between the netting and the free", func(t *testing.T) {
+		// A -> P -> C -> D, with P's list cut, so adoption counts C at zero
+		// and queues it. Once a pass nets, and before it frees, a session
+		// puts P again from content, whose list gains C, so the Land logs
+		// C's up. The Land takes C off the queue with it: the free would
+		// otherwise park C before its up nets, which leaves C in the run
+		// for a flip that does not wait on the up log.
+		tr := testTree{}
+		tr.add(t, "D")
+		tr.add(t, "C", "D")
+		tr.add(t, "P", "C")
+		tr.add(t, "A", "P")
+		v, clk, store := oldStore(t, tr, "A", []string{"A", "P", "C", "D"}, "P")
+		verify(t, v, tr, "A")
+		clk.Add(block_gc.DefaultGrace + time.Second)
+		put := false
+		hook := func(p block_gc.Phase) func() {
+			if p == block_gc.PhaseSweep && !put {
+				put = true
+				if err := rootOnto(t, v, tr, "A", "P"); err != nil {
+					t.Error(err)
+				}
+			}
+			return func() {}
+		}
+		c := block_gc.NewCollector(collectorStore{v: v}, block_gc.CollectorOptions{Frees: true, Now: v.now, Phase: hook})
+		if res, err := c.Collect(t.Context()); err != nil || !put || res.Parked != 0 {
+			t.Fatalf("collect = %+v err %v put %v, want C kept off the run", res, err, put)
+		}
+		netAll(t, v)
+		if n := holdersOf(t, v, tr["C"].Ref); n != 1 {
+			t.Fatalf("C has %d holders after its up netted, want P's", n)
+		}
+		requireKept(t, v, clk, store, tr, "D", "P's put list and C")
 		requireStored(t, v, tr, true, "P", "C", "D")
 	})
 
@@ -409,9 +453,11 @@ func testLivenessSettleFlip(t *testing.T,
 	t.Run("readoption revives a parked block with its list", func(t *testing.T) {
 		// A -> C -> F -> G, with C's list cut, so the adoption counts F at
 		// zero. While Open the free parks F, which keeps its list and count,
-		// and its list still holds G. The walk verifies C, whose list gains F
-		// and owes a recount. The readoption counts F from C's rewritten list
-		// and G from F's parked list, so the settle keeps both.
+		// and its list still holds G. The walk verifies C, whose list gains
+		// the parked F, so the rewrite owes a recount instead of logging an
+		// up the flip would not wait for. The readoption counts F from C's
+		// rewritten list and G from F's parked list, so the settle keeps
+		// both.
 		tr := testTree{}
 		tr.add(t, "G")
 		tr.add(t, "F", "G")
@@ -436,6 +482,9 @@ func testLivenessSettleFlip(t *testing.T,
 		// Verify A and C, then settle through the readoption.
 		if res := verify(t, v, tr, "A", "C"); res.Rewritten != 1 {
 			t.Fatalf("decode of A and C = %+v, want C's list rewritten", res)
+		}
+		if owed := livenessRecords(t, store, 'Y'); len(owed) == 0 {
+			t.Fatal("the rewrite that gained the parked F owes no recount")
 		}
 		res := settleAll(t, v, clk, store, tr)
 		requireStored(t, v, tr, true, "A", "C", "F", "G")

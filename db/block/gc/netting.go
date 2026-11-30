@@ -310,11 +310,14 @@ func (n *netting) writeNode(ctx context.Context, nd *node, holders0, ripe0 uint6
 	}
 
 	// A block that leaves zero while Open leaves the park and the run the
-	// park put it in, as Records.unpark describes.
+	// park put it in, as Records.unpark describes. A revive's children count
+	// against the slice's moves, as a release's do.
 	if holders0 == 0 && holders != 0 && n.state.GetGeneration() == Generation_GENERATION_OPEN {
-		if err := n.rec.unpark(ctx, n.state, nd.key, ripe0); err != nil {
+		revived, err := n.rec.unpark(ctx, n.state, nd.key, ripe0, n.moves-n.moved)
+		if err != nil {
 			return err
 		}
+		n.moved += revived
 	}
 
 	// Write the count record when it changed.

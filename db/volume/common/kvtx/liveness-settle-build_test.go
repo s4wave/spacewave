@@ -44,22 +44,26 @@ func testLivenessSettleBuild(t *testing.T,
 		// and Q and give S no second down, or a writer roots main onto P
 		// and Q before the flip, and their rebirth gives S and Q back the
 		// ups the park took. The old park, kept selectable, parks P alone
-		// with its holds. Or a fill of X, which names P, unparks P with no
-		// up for S and owes a recount; until it runs nothing is freed or
-		// parked, since X's park would take P back to zero and P's second
-		// park would give S, which L still names, a second down. Each way
-		// the settle keeps what main reaches, and the audit finds every
-		// count exact.
+		// with its holds. Or a fill of X, which names P, unparks P and
+		// revives its list, logging the ups of S and Q, which unparks Q in
+		// turn. Under the rollback switch the unpark gives no up for S and
+		// owes a recount instead; until it runs nothing is freed or parked,
+		// since X's park would take P back to zero and P's second park
+		// would give S, which L still names, a second down. Each way the
+		// settle keeps what main reaches, and the audit finds every count
+		// exact.
 		for _, tc := range []struct {
-			name   string
-			old    bool
-			reborn bool
-			owed   bool
+			name    string
+			old     bool
+			reborn  bool
+			fill    bool
+			recount bool
 		}{
 			{name: "swept"},
 			{name: "reborn before the flip", reborn: true},
 			{name: "with the park keeping its holds", old: true},
-			{name: "unparked by a fill", owed: true},
+			{name: "unparked by a fill", fill: true},
+			{name: "unparked by a fill, recounting", fill: true, recount: true},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				tr := testTree{}
@@ -69,6 +73,7 @@ func testLivenessSettleBuild(t *testing.T,
 				tr.add(t, "L", "S")
 				tr.add(t, "A", "L")
 				v, clk, store := oldStore(t, tr, "A", []string{"A", "L", "P", "Q", "S"})
+				v.recountOnRewrite = tc.recount
 				if tc.old {
 					swapCollector(v, block_gc.NewCollector(collectorStore{v: v}, block_gc.CollectorOptions{Frees: true, Now: v.now, ParkKeepsHolds: true}))
 				}
@@ -118,20 +123,29 @@ func testLivenessSettleBuild(t *testing.T,
 					requireReads(t, v, tr, "S")
 				}
 
-				// A fill of X holds P again and owes the recount its
-				// released list's children lack. The passes free and park
-				// nothing until the flip's attempt unadopts, and S, which L
+				// A fill of X holds P again, which revives its released
+				// list: S gains P's holder again, beside L's and the
+				// refill's put hold, whose down waits out the grace period.
+				// Under the rollback switch the unpark owes the recount its
+				// released list's children lack, and the passes free and
+				// park nothing until the flip's attempt unadopts. S, which L
 				// names, reads throughout.
-				if tc.owed {
+				if tc.fill {
+					netAll(t, v)
+					before, _ := blockHolders(t, v, tr, "S")
 					tr.add(t, "X", "P")
 					fill(t, v, tr, "X")
 					netAll(t, v)
-					if owed := livenessRecords(t, store, 'Y'); len(owed) == 0 {
-						t.Fatal("the fill's unpark of the released P owes no recount")
+					if owed := len(livenessRecords(t, store, 'Y')) != 0; owed != tc.recount {
+						t.Fatalf("the fill's unpark of the released P left a recount owed %v, want %v", owed, tc.recount)
 					}
-					res := collectAll(t, v)
-					if !res.Unadopted {
-						t.Fatalf("collect with a recount owed = %+v, want the readoption", res)
+					if tc.recount {
+						res := collectAll(t, v)
+						if !res.Unadopted {
+							t.Fatalf("collect with a recount owed = %+v, want the readoption", res)
+						}
+					} else if holders, _ := blockHolders(t, v, tr, "S"); holders != before+1 {
+						t.Fatalf("S has %d holders after P's revive, want P's beside %d", holders, before)
 					}
 					requireReads(t, v, tr, "A", "L", "S")
 				}
@@ -153,7 +167,7 @@ func testLivenessSettleBuild(t *testing.T,
 				if !tc.reborn {
 					requireStored(t, v, tr, false, "P", "Q")
 				}
-				if tc.owed {
+				if tc.fill {
 					requireStored(t, v, tr, false, "X")
 				}
 				requireListsStored(t, v, tr)

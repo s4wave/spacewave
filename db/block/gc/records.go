@@ -415,6 +415,21 @@ type Records struct {
 	// addRaised reports that the transaction raised the add revision, so a
 	// later front or hole key it writes raises it no further.
 	addRaised bool
+	// recount reports that a list a write gains a child in, and a released
+	// park's unpark, owe a recount instead of logging the children's ups,
+	// as RecountOnRewrite describes.
+	recount bool
+}
+
+// RecountOnRewrite makes the transaction's list rewrites and released
+// unparks owe a recount, as the collector did before they logged their
+// children's ups: a rewrite of an adopted Volume's list that gains a child
+// records that the counts owe a recount, and so does the unpark of a
+// released park, so the flip returns the Volume to unadopted and an
+// adoption counts every list again. It is the rollback switch that
+// store_kvtx.Config.CollectorRecountOnRewrite sets.
+func (r *Records) RecountOnRewrite() {
+	r.recount = true
 }
 
 // AssumeSettled tells the records that the Volume's generation is
@@ -865,6 +880,17 @@ func (r *Records) parkedAt(ctx context.Context, key []byte, ripe uint64) (bool, 
 	return r.tx.Exists(ctx, r.parkedKey(ripe, key))
 }
 
+// releasedPark reports whether the block at key is a released park: its
+// count is at zero and its park gave its children their downs, so its list
+// holds nothing. It reads the count record, and at zero the released key.
+func (r *Records) releasedPark(ctx context.Context, key []byte) (bool, error) {
+	holders, ripe, err := r.holders(ctx, key)
+	if err != nil || holders != 0 {
+		return false, err
+	}
+	return r.tx.Exists(ctx, r.releasedKey(ripe, key))
+}
+
 // AnyParked reports whether the free parked any block that waits for the
 // flip. It seeks the parked and released prefixes, so it steps over every
 // deleted key at their start; its one caller reads it once as the Volume
@@ -901,10 +927,14 @@ func (r *Records) park(ctx context.Context, queued, parked, key []byte) error {
 // holder while Open, as an up gives it: its parked key goes, and so does its
 // run entry when its list is marked, which only the park wrote. An old block's
 // list stays unverified, so it stays in the run. A released park's list holds
-// again once its key goes, and its children lack those holders, so it records
-// under state that the counts owe a recount, which the flip runs before
-// anything is deleted, and until which nothing is freed or parked: a bounded
-// write in place of a cascade of ups. Land refuses a hold onto a parked block
+// again once its key goes, and its children lack those holders, so the
+// unpark revives it, as revive describes, giving each child its up, and
+// reports the children it revived, which the caller charges against its
+// budget of moves. A list longer than budget or one up page, and every
+// released park under RecountOnRewrite, instead records under state that the
+// counts owe a recount, which the flip runs before anything is deleted, and
+// until which nothing is freed or parked: a bounded write in place of a long
+// cascade. Land refuses a hold onto a parked block
 // except in a partial batch, as a cache fill puts, so such a fill's up or an
 // underflow reaches it: the free parks only up to the up cursor, so no up
 // logged before the park nets after it. A released park's children the walk
@@ -915,32 +945,49 @@ func (r *Records) park(ctx context.Context, queued, parked, key []byte) error {
 // key and the list record, and for a released park one list record per
 // child, with a hole read for an unlisted one and a front key written for
 // each child owed, all in the caller's transaction.
-func (r *Records) unpark(ctx context.Context, state *LivenessState, key []byte, ripe uint64) error {
-	// Delete the park's key, noting a recount for a released one.
+func (r *Records) unpark(ctx context.Context, state *LivenessState, key []byte, ripe uint64, budget int) (int, error) {
+	// Delete the park's keys, and read its list.
 	released, err := r.tx.Exists(ctx, r.releasedKey(ripe, key))
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if released {
 		if err := r.tx.Delete(ctx, r.releasedKey(ripe, key)); err != nil {
-			return err
-		}
-		if err := r.noteRewrite(ctx, state); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	if err := r.tx.Delete(ctx, r.parkedKey(ripe, key)); err != nil {
-		return err
+		return 0, err
+	}
+	list, listed, err := r.tx.Get(ctx, r.key(kindChildren, key))
+	if err != nil {
+		return 0, err
+	}
+
+	// Give a released list's children their holders again: revive a short
+	// one, and owe a recount for a long one, or for one without a list,
+	// which a repair deleted.
+	revived, ok := 0, false
+	if released {
+		if listed && !r.recount {
+			if revived, ok, err = r.revive(ctx, state, listKeys(list), min(budget, logPageKeys)); err != nil {
+				return 0, err
+			}
+		}
+		if !ok {
+			if err := r.noteRewrite(ctx, state); err != nil {
+				return 0, err
+			}
+		}
+	}
+	if !listed {
+		return revived, nil
 	}
 
 	// Leave the run when the list is marked.
-	list, listed, err := r.tx.Get(ctx, r.key(kindChildren, key))
-	if err != nil || !listed {
-		return err
-	}
 	if listMarked(list) {
 		if err := r.tx.Delete(ctx, r.key(kindUnmarked, key)); err != nil {
-			return err
+			return 0, err
 		}
 	}
 
@@ -948,9 +995,110 @@ func (r *Records) unpark(ctx context.Context, state *LivenessState, key []byte, 
 	// does: the list holds them again, and the walk or the reference scan
 	// may have popped one while the park left it unheld.
 	if !released {
-		return nil
+		return revived, nil
 	}
-	return r.pushChildren(ctx, listKeys(list), nil)
+	return revived, r.pushChildren(ctx, listKeys(list), nil)
+}
+
+// revive gives each child in the packed list children of a released park
+// that an up unparks its holder again, as logUps describes, a parked child
+// included, and reports how many it revived. It revives nothing, and
+// reports false, for a list longer than limit, which the caller recounts
+// instead, so a netting transaction stays bounded.
+//
+// Its caller is the netting, which reports its slice full once it appended
+// ups, so the pass nets them before it frees, pops or flips: the flip never
+// sees a parked child an un-netted up holds, and the child's up unparks it,
+// which revives a released child in turn.
+func (r *Records) revive(ctx context.Context, state *LivenessState, children []byte, limit int) (int, bool, error) {
+	var keys [][]byte
+	if err := eachKey(children, func(key []byte) error {
+		keys = append(keys, key)
+		return nil
+	}); err != nil || len(keys) > limit {
+		return 0, false, err
+	}
+	if _, err := r.logUps(ctx, state, keys, false); err != nil {
+		return 0, false, err
+	}
+	return len(keys), true, nil
+}
+
+// logUps appends the ups of the block keys keys, each gaining one holder, to
+// the up log while the generation is Open, advancing state, which the caller
+// writes, and takes each one at zero off the free queue first, as
+// dequeueZeros describes. With refuseParked set it writes nothing, and
+// reports false, when a key is parked, since the flip does not wait on the
+// up log: a parked block stays in the run, so the flip would unmark it while
+// the up's list holds it.
+func (r *Records) logUps(ctx context.Context, state *LivenessState, keys [][]byte, refuseParked bool) (bool, error) {
+	ok, err := r.dequeueZeros(ctx, keys, refuseParked)
+	if err != nil || !ok {
+		return false, err
+	}
+	return true, r.appendLogs(ctx, state, time.Time{}, keys, nil)
+}
+
+// dequeueZeros takes each of the block keys keys whose count reads zero off
+// the free queue, for a caller about to log each one's up. With
+// refuseParked set it deletes nothing, and reports false, when a key is
+// parked.
+//
+// Invariant: a block with an up logged and not netted is not queued, so the
+// free cannot take it before the up nets. A key queued at zero leaves the
+// queue here, and one a netting in the caller's transaction takes to zero
+// after this ripens at the up log's end, past these ups. A parked key has a
+// parked key in place of its queue entry.
+//
+// It reads one count record per key in one batch, and a parked and a
+// released key per key at zero, and deletes one queue key per key at zero.
+func (r *Records) dequeueZeros(ctx context.Context, keys [][]byte, refuseParked bool) (bool, error) {
+	// Read each key's count record.
+	if len(keys) == 0 {
+		return true, nil
+	}
+	reads := make([][]byte, len(keys))
+	for i, key := range keys {
+		reads[i] = r.key(kindCount, key)
+	}
+	values, found, err := kvtx.GetBatch(ctx, r.tx, reads)
+	if err != nil {
+		return false, err
+	}
+
+	// Find the keys at zero, refusing a parked one when asked.
+	type zero struct {
+		key  []byte
+		ripe uint64
+	}
+	var zeros []zero
+	for i, key := range keys {
+		if !found[i] {
+			continue
+		}
+		holders, ripe, err := decodeHolders(values[i])
+		if err != nil {
+			return false, err
+		}
+		if holders != 0 {
+			continue
+		}
+		if refuseParked {
+			parked, err := r.parkedAt(ctx, key, ripe)
+			if err != nil || parked {
+				return false, err
+			}
+		}
+		zeros = append(zeros, zero{key: key, ripe: ripe})
+	}
+
+	// Take each off the queue.
+	for _, z := range zeros {
+		if err := r.tx.Delete(ctx, r.queueKey(z.ripe, z.key)); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // unrunParked takes each parked block of kind, kindParked or kindReleased, that

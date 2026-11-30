@@ -35,6 +35,38 @@ type CollectorFrees struct {
 	// keepUnreferenced turns the named Volumes' reference scan off, as
 	// store_kvtx.Config.CollectorKeepUnreferenced describes.
 	keepUnreferenced bool
+	// recountOnRewrite makes the named Volumes recount where they would log
+	// ups, as store_kvtx.Config.CollectorRecountOnRewrite describes.
+	recountOnRewrite bool
+}
+
+// recountOnRewriteFlag names the rollback to recounting where a Volume would
+// log ups, on serve and on the commands that write a stopped Volume.
+const recountOnRewriteFlag = "collector-recount-on-rewrite"
+
+// rewriteRecount is the recount rollback of a command that writes a stopped
+// Volume, as serve's --collector-recount-on-rewrite is for the Volumes it
+// frees, so a Volume rolled back on serve writes by the same rule offline.
+type rewriteRecount struct {
+	// on is the operator's choice.
+	on bool
+}
+
+// flag returns the rollback flag.
+func (r *rewriteRecount) flag() cli.Flag {
+	return &cli.BoolFlag{
+		Name: recountOnRewriteFlag,
+		Usage: "recount the volume when a list gains a child or a released block regains a holder, the old behavior, " +
+			"instead of logging the children's holders, as serve's flag of the same name does",
+		Destination: &r.on,
+	}
+}
+
+// storeConfig sets the rollback on conf, a config FormatUpgrade.StoreConfig
+// returned, and returns it.
+func (r *rewriteRecount) storeConfig(conf *store_kvtx.Config) *store_kvtx.Config {
+	conf.CollectorRecountOnRewrite = r.on
+	return conf
 }
 
 // NewCollectorFrees constructs a CollectorFrees selecting no Volume.
@@ -62,6 +94,12 @@ func (f *CollectorFrees) BuildFlags() []cli.Flag {
 			Usage: "keep on the front of each --collector-frees volume the entries of absent blocks nothing references, the old behavior; " +
 				"such an entry holds the flip, so the volume frees nothing until the block is recorded as a hole or refilled",
 			Destination: &f.keepUnreferenced,
+		},
+		&cli.BoolFlag{
+			Name: recountOnRewriteFlag,
+			Usage: "recount each --collector-frees volume when a list gains a child or a released block regains a holder, the old behavior, " +
+				"instead of logging the children's holders; the recount holds every free until it finishes",
+			Destination: &f.recountOnRewrite,
 		},
 	}
 }
@@ -120,5 +158,6 @@ func (f *CollectorFrees) ConfigureVolume(id string, conf config.Config) {
 	}
 	storeConf.CollectorFrees = true
 	storeConf.CollectorKeepUnreferenced = f.keepUnreferenced
+	storeConf.CollectorRecountOnRewrite = f.recountOnRewrite
 	volumeConf.StoreConfig = storeConf
 }

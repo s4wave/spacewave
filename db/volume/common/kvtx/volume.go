@@ -113,6 +113,11 @@ type Volume struct {
 	directClosed bool
 	// fills groups concurrent cache fills into shared transactions.
 	fills fillQueue
+	// recountOnRewrite makes every physical transaction's list rewrites and
+	// released unparks owe a recount, as block_gc.Records.RecountOnRewrite
+	// describes, the rollback switch the store config's
+	// CollectorRecountOnRewrite sets.
+	recountOnRewrite bool
 	// fillHold is how long a fill's leased root holds the block it gives
 	// birth to, the collector's grace period. Zero uses the default grace
 	// period.
@@ -256,6 +261,8 @@ func NewVolume(
 		statsFn:   statsFn,
 		closeFn:   closeFn,
 		health:    healthState{phase: volume.VolumeGCPhase_VOLUME_GC_PHASE_IDLE, phaseStart: time.Now()},
+
+		recountOnRewrite: conf.GetCollectorRecountOnRewrite(),
 	}
 	if !conf.GetStageOneTransaction() {
 		v.stageSlice = stageSliceEntries

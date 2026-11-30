@@ -962,13 +962,17 @@ func (c *Collector) endLeases(
 // the paged release in progress, and once that finishes nets the up pages
 // from the up cursor, then, once none is left, the aged down pages, within
 // the slice's budget of keys, and writes what changed. It
-// reports whether the slice was full, so more work may remain.
+// reports whether the slice was full, so more work may remain: a slice
+// whose write logged ups, as the unpark of a released park does, is full.
 //
 // Cost: one up page read and delete per logPageKeys ups, one down page read
 // and delete per logPageKeys downs, one batched count record read of the
 // distinct blocks they reference, one list read per block that reaches zero,
 // and the count, queue and state writes that changed; a release page read per
-// releasePageChildren moved children.
+// releasePageChildren moved children; and per released park an up unparks,
+// one batched count record read of its children and one up page write, its
+// children counted against the moves the releases left, so a slice reads at
+// most sliceReleases moved or revived children.
 func (c *Collector) net(ctx context.Context, rec *Records, res *CollectResult) (bool, error) {
 	// Net only an adopted Volume.
 	state, err := rec.GetState(ctx)
@@ -995,7 +999,14 @@ func (c *Collector) net(ctx context.Context, rec *Records, res *CollectResult) (
 			return false, err
 		}
 	}
-	return full, n.write(ctx)
+
+	// Report the slice full when its write logged ups, as an unpark's
+	// revive does, so the pass nets them before it frees, pops or flips.
+	upSeq := state.GetUpSeq()
+	if err := n.write(ctx); err != nil {
+		return false, err
+	}
+	return full || state.GetUpSeq() != upSeq, nil
 }
 
 // netLogs adds the ups of the up pages from the up cursor, then the downs of
@@ -1346,8 +1357,9 @@ type freeing struct {
 	// moves is the slice's budget of moved children, and moved is the
 	// children its frees moved.
 	moves, moved int
-	// gave reports that a free took a child to zero or started a paged
-	// release, so the pass nets and frees again.
+	// gave reports that a free took a child to zero, started a paged
+	// release or logged a revive's ups, so the pass nets and frees again
+	// before it flips.
 	gave bool
 }
 
@@ -1363,8 +1375,9 @@ func (f *freeing) give(ctx context.Context, c *Collector, rec *Records, state *L
 	}
 
 	// Release the children, noting the queue length to tell whether a child
-	// reached zero.
-	queued := res.Queued
+	// reached zero, and the up log's end to tell whether an underflow's
+	// unpark revived a released list.
+	queued, upSeq := res.Queued, state.GetUpSeq()
 	if err := n.release(ctx, key, children); err != nil {
 		return err
 	}
@@ -1374,6 +1387,6 @@ func (f *freeing) give(ctx context.Context, c *Collector, rec *Records, state *L
 
 	// Count the moves and report whether the pass must net and free again.
 	f.moved += n.moved
-	f.gave = f.gave || res.Queued != queued || state.GetRelease() != nil
+	f.gave = f.gave || res.Queued != queued || state.GetRelease() != nil || state.GetUpSeq() != upSeq
 	return nil
 }

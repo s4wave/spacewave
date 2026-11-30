@@ -54,6 +54,8 @@ type debugPayloadRestoreArgs struct {
 	dryRun bool
 	// upgrade decides whether the open upgrades the volume's format.
 	upgrade *FormatUpgrade
+	// recount is the recount rollback, as rewriteRecount describes.
+	recount rewriteRecount
 }
 
 // BuildFlags returns the payload restore flags.
@@ -90,6 +92,7 @@ func (a *debugPayloadRestoreArgs) BuildFlags() []cli.Flag {
 			Usage:       "with --source-root, report the missing blocks without writing them",
 			Destination: &a.dryRun,
 		},
+		a.recount.flag(),
 	}, a.upgrade.BuildFlags()...)
 }
 
@@ -122,7 +125,7 @@ func (a *debugPayloadRestoreArgs) Run(c *cli.Context) error {
 	}
 
 	// Restore the payload and print what was written.
-	ref, total, restored, err := restorePayload(c.Context, le, path, a.spaceID, a.bucketID, data, want, a.upgrade.StoreConfig(nil))
+	ref, total, restored, err := restorePayload(c.Context, le, path, a.spaceID, a.bucketID, data, want, a.recount.storeConfig(a.upgrade.StoreConfig(nil)))
 	if err != nil {
 		return err
 	}
@@ -141,7 +144,7 @@ func (a *debugPayloadRestoreArgs) Run(c *cli.Context) error {
 func (a *debugPayloadRestoreArgs) runSourceRoot(ctx context.Context, le *logrus.Entry, path string) error {
 	// Walk the tree, then label the missing blocks by whether they were
 	// written.
-	res, err := restoreSourceTree(ctx, le, path, a.spaceID, a.bucketID, a.sourceRoot, a.dryRun, a.upgrade.StoreConfig(nil))
+	res, err := restoreSourceTree(ctx, le, path, a.spaceID, a.bucketID, a.sourceRoot, a.dryRun, a.recount.storeConfig(a.upgrade.StoreConfig(nil)))
 	if err != nil {
 		return err
 	}
