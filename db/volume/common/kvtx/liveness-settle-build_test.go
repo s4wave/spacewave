@@ -398,8 +398,8 @@ func testLivenessSettleBuild(t *testing.T,
 		}
 		verify(t, v, tr, "A")
 		clk.Add(block_gc.DefaultGrace + time.Second)
-		if res := collectAll(t, v); res.Flipped || countPrefix(t, store, front) != 1 || !has(t, store, front, h) {
-			t.Fatalf("collect with a hole = %+v, want no flip and only H on the front", res)
+		if res := collectAll(t, v); res.Flipped || res.FlipHold != block_gc.FlipHoldFront || countPrefix(t, store, front) != 1 || !has(t, store, front, h) {
+			t.Fatalf("collect with a hole = %+v, want the front holding the flip with only H on it", res)
 		}
 		if _, err := v.PutBlockBatch(t.Context(), tr.entries("H")); err != nil {
 			t.Fatal(err)

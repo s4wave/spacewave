@@ -124,3 +124,52 @@ func (r *passReport) log(le *logrus.Entry) {
 	}
 	le.Info("gc passes completed")
 }
+
+// gcHoldReportInterval is the longest a flip held for one reason goes
+// unreported.
+const gcHoldReportInterval = time.Hour
+
+// holdReport tracks what holds an Open generation's flip across passes, so a
+// Volume that cannot settle says why at Info instead of passing in silence.
+// It reports when the hold changes and once an interval while it lasts. A
+// flip ends the hold, and a pass that did not try the flip leaves it as it
+// was.
+type holdReport struct {
+	// hold is the last hold a pass that tried the flip reported.
+	hold block_gc.FlipHold
+	// since is when that hold began.
+	since time.Time
+	// logged is when the hold was last reported.
+	logged time.Time
+}
+
+// note takes the hold of res, a pass that ended at now, and reports whether
+// it is due in the log.
+func (h *holdReport) note(res *block_gc.CollectResult, now time.Time) bool {
+	// A flip ends the hold; a pass that did not try the flip keeps it.
+	if res.Flipped {
+		*h = holdReport{}
+		return false
+	}
+	if res.FlipHold == block_gc.FlipHoldNone {
+		return false
+	}
+
+	// Report a new hold at once, and the same hold once an interval.
+	if res.FlipHold != h.hold {
+		h.hold, h.since, h.logged = res.FlipHold, now, now
+		return true
+	}
+	if now.Sub(h.logged) < gcHoldReportInterval {
+		return false
+	}
+	h.logged = now
+	return true
+}
+
+// log writes the hold and how long it has lasted.
+func (h *holdReport) log(le *logrus.Entry, now time.Time) {
+	le.WithField("held-by", h.hold.String()).
+		WithField("held-for", now.Sub(h.since).Round(time.Second).String()).
+		Info("gc flip held")
+}

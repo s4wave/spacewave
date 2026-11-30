@@ -65,7 +65,10 @@ func (c *Controller) runGCSweep(ctx context.Context) error {
 	defer timer.Stop()
 	hw, _ := vol.(volume.HealthWatcher)
 	reserve := &reserveWatch{hw: hw}
+
+	// Sum the passes between reports, and track what holds the flip.
 	var report passReport
+	var hold holdReport
 	for {
 		// Pull the pass in when the volume entered the reserve.
 		entered, healthCh := reserve.entered()
@@ -95,11 +98,15 @@ func (c *Controller) runGCSweep(ctx context.Context) error {
 			continue
 		}
 
-		// Report the passes of a run together, and warn of underflows.
+		// Report the passes of a run together and what holds the flip, and warn
+		// of underflows.
 		now := time.Now()
 		report.add(&res, now)
 		if report.due(now) {
 			report.log(c.le)
+		}
+		if hold.note(&res, now) {
+			hold.log(c.le, now)
 		}
 		if res.Underflows != 0 {
 			c.le.WithField("underflows", res.Underflows).Warn("gc pass refused count changes below zero")

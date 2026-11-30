@@ -46,6 +46,9 @@ type CollectResult struct {
 	// because a list rewrite left the counts short, so an adoption recounts
 	// the lists before the flip.
 	Unadopted bool
+	// FlipHold names the check that held the flip, when the pass tried the
+	// flip of an Open generation and did not flip.
+	FlipHold FlipHold
 	// Swept counts the unmarked blocks the pass deleted.
 	Swept uint64
 	// Settled reports that the pass deleted the run and settled the

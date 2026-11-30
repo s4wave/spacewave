@@ -227,6 +227,7 @@ func collectAll(t *testing.T, v *Volume) block_gc.CollectResult {
 		total.Flipped = total.Flipped || res.Flipped
 		total.Unadopted = total.Unadopted || res.Unadopted
 		total.Settled = total.Settled || res.Settled
+		total.FlipHold = res.FlipHold
 		if res.Flipped && !res.More {
 			t.Fatal("the flip's pass reported no more work, so a caller collecting to the end skips the sweep")
 		}

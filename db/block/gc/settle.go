@@ -546,6 +546,9 @@ type flipProof struct {
 	// the flip relies on it while upTo and the adoption mark stand, as the
 	// adoption is the one writer outside the collector that queues a block.
 	ripe bool
+	// hold is the first condition the snapshot found failing, when read is
+	// not set and the generation is Open.
+	hold FlipHold
 }
 
 // readFlipProof reads the flip's conditions in a read snapshot, which holds
@@ -572,22 +575,30 @@ func (c *Collector) readFlipProof(ctx context.Context) (flipProof, error) {
 
 // proveFlip reads the flip's proof from rec, as readFlipProof describes.
 func (c *Collector) proveFlip(ctx context.Context, rec *Records) (flipProof, error) {
-	// Require every condition of the flip but the queue's.
+	// Require every condition of the flip but the queue's, naming the first
+	// that fails as the hold.
 	var proof flipProof
 	state, err := rec.GetState(ctx)
-	if err != nil || state.GetGeneration() != Generation_GENERATION_OPEN || !c.freeable(state) {
+	if err != nil || state.GetGeneration() != Generation_GENERATION_OPEN {
 		return proof, err
 	}
-	for _, check := range []func(context.Context) (bool, error){rec.recountOwed, rec.runIncomplete} {
-		if fails, err := check(ctx); err != nil || fails {
+	if proof.hold = c.unfreeable(state); proof.hold != FlipHoldNone {
+		return proof, nil
+	}
+	checks := []struct {
+		hold  FlipHold
+		check func(context.Context) (bool, error)
+	}{
+		{FlipHoldRecount, rec.recountOwed},
+		{FlipHoldRun, rec.runIncomplete},
+		{FlipHoldFront, func(ctx context.Context) (bool, error) { return rec.anyKey(ctx, rec.key(kindFront)) }},
+		{FlipHoldHoles, rec.holesHold},
+	}
+	for _, ch := range checks {
+		if fails, err := ch.check(ctx); err != nil || fails {
+			proof.hold = ch.hold
 			return proof, err
 		}
-	}
-	if fronted, err := rec.anyKey(ctx, rec.key(kindFront)); err != nil || fronted {
-		return proof, err
-	}
-	if holds, err := rec.holesHold(ctx); err != nil || holds {
-		return proof, err
 	}
 	if proof.rev, err = rec.addRev(ctx); err != nil {
 		return proof, err
@@ -1190,7 +1201,7 @@ func (c *Collector) flip(ctx context.Context, rec *Records, res *CollectResult, 
 	if err != nil || state.GetGeneration() != Generation_GENERATION_OPEN {
 		return err
 	}
-	if !c.freeable(state) {
+	if res.FlipHold = c.unfreeable(state); res.FlipHold != FlipHoldNone {
 		return nil
 	}
 
@@ -1207,19 +1218,26 @@ func (c *Collector) flip(ctx context.Context, rec *Records, res *CollectResult, 
 	}
 	if recount {
 		rec.unadopt(state)
-		res.Unadopted = true
+		res.FlipHold, res.Unadopted = FlipHoldRecount, true
 		return rec.SetState(ctx, state)
 	}
 
 	// Require the run complete, and the front and the holes as the
 	// snapshot found them: no front key, and no hole but a written-off one.
-	if !proof.read || proof.adoptAt != state.GetAdoptAtUnixMilli() {
+	if !proof.read {
+		res.FlipHold = proof.hold
+		return nil
+	}
+	if proof.adoptAt != state.GetAdoptAtUnixMilli() {
+		res.FlipHold = FlipHoldRaced
 		return nil
 	}
 	if incomplete, err := rec.runIncomplete(ctx); err != nil || incomplete {
+		res.FlipHold = FlipHoldRun
 		return err
 	}
 	if rev, err := rec.addRev(ctx); err != nil || rev != proof.rev {
+		res.FlipHold = FlipHoldRaced
 		return err
 	}
 
@@ -1236,10 +1254,12 @@ func (c *Collector) flip(ctx context.Context, rec *Records, res *CollectResult, 
 		return err
 	}
 	if popped != proof.popped || popped && min(mark, state.GetUpCursor()) != proof.upTo {
+		res.FlipHold = FlipHoldRaced
 		return nil
 	}
 	if proof.ripe {
 		c.forgetQueue()
+		res.FlipHold = FlipHoldRipe
 		return nil
 	}
 

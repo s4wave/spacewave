@@ -1211,8 +1211,7 @@ func (c *Collector) requeueSlice(ctx context.Context, rec *Records, res *Collect
 // it, so the wait gives a reader that saw it named before the mark the
 // Grace a down would have, as Adopt describes.
 func (c *Collector) freeable(state *LivenessState) bool {
-	graced := c.opts.Now().UnixMilli()-state.GetAdoptAtUnixMilli() >= c.opts.Grace.Milliseconds()
-	return state.GetAdoption() == Adoption_ADOPTION_ADOPTED && graced && state.GetRelease() == nil
+	return c.unfreeable(state) == FlipHoldNone
 }
 
 // freeBlock frees one block at zero, q, ripe at q.ripe: its bytes, child
