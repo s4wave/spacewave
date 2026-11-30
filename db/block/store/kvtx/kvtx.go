@@ -159,9 +159,10 @@ func (k *KVTxBlock) PutBlock(ctx context.Context, data []byte, opts *block.PutOp
 // PutBlockBatch writes all entries in one lower kvtx transaction, starting
 // another where the store reports the transaction full. Blocks are
 // independent, so a batch split across transactions is safe. Reports whether
-// each block was stored before the write, from the same Exists read the write
-// makes. The transactions read without the writer lock, as PutBlock's do. A
-// tombstone reads nothing, so it never conflicts.
+// each block was stored before the write, from the one existence read of the
+// batch that the transaction's writes follow. The transactions read without
+// the writer lock, as PutBlock's do. A tombstone reads nothing, so it never
+// conflicts.
 func (k *KVTxBlock) PutBlockBatch(ctx context.Context, entries []*block.PutBatchEntry) ([]bool, error) {
 	// Trace the batch.
 	ctx, task := trace.NewTask(ctx, "hydra/block-store/kvtx/put-block-batch")
@@ -196,21 +197,33 @@ func (k *KVTxBlock) PutBlockBatch(ctx context.Context, entries []*block.PutBatch
 				return tx, err
 			},
 			func(ctx context.Context, tx kvtx.Tx) error {
-				// Prefetch the stored state of every block the writes check.
-				if err := prefetchPutBlockBatchOps(ctx, tx, remaining); err != nil {
+				// Read whether every block the writes check is stored.
+				stored, err := readPutBlockBatchOps(ctx, tx, remaining)
+				if err != nil {
 					return err
 				}
 
-				// Write the ops until the transaction is full.
+				// Write the ops until the transaction is full. The read
+				// predates this attempt's writes, so a later op on a key an
+				// earlier op wrote answers from that write.
 				written, attempt = 0, attempt[:0]
-				for _, op := range remaining {
-					opExisted, err := applyPutBlockBatchOp(ctx, tx, op)
+				var wrote map[string]bool
+				for i, op := range remaining {
+					exists := stored[i]
+					if w, ok := wrote[string(op.key)]; ok {
+						exists = w
+					}
+					opExisted, err := applyPutBlockBatchOp(ctx, tx, op, exists)
 					if errors.Is(err, kvtx.ErrTxTooBig) && written != 0 {
 						return nil
 					}
 					if err != nil {
 						return err
 					}
+					if wrote == nil {
+						wrote = make(map[string]bool, len(remaining))
+					}
+					wrote[string(op.key)] = !op.tombstone
 					attempt = append(attempt, opExisted)
 					written++
 				}
@@ -544,29 +557,54 @@ type putBlockBatchOp struct {
 	tombstone bool
 }
 
-// applyPutBlockBatchOp writes one prepared op unless its block is stored.
-// Returns whether the block was stored before the write. A tombstone is false.
-func applyPutBlockBatchOp(ctx context.Context, tx kvtx.Tx, op putBlockBatchOp) (bool, error) {
+// applyPutBlockBatchOp writes one prepared op unless stored reports its block
+// is stored. Returns whether the block was stored before the write. A
+// tombstone is false.
+func applyPutBlockBatchOp(ctx context.Context, tx kvtx.Tx, op putBlockBatchOp, stored bool) (bool, error) {
 	if op.tombstone {
 		return false, tx.Delete(ctx, op.key)
 	}
-	exists, err := tx.Exists(ctx, op.key)
-	if err != nil || exists {
-		return exists, err
+	if stored {
+		return true, nil
 	}
 	return false, tx.Set(ctx, op.key, op.data)
 }
 
-// prefetchPutBlockBatchOps prefetches the keys of the ops that check whether
-// their block is stored.
-func prefetchPutBlockBatchOps(ctx context.Context, tx kvtx.Tx, ops []putBlockBatchOp) error {
+// readPutBlockBatchOps reports, aligned with ops, whether each put's block is
+// stored in tx, in one batch read. A store with ExistsBatch overlaps the
+// lookups, as s4db does, so the device reads of cold keys run together rather
+// than one after another inside the write transaction. A store with only
+// Prefetch loads the keys' index first and then reads each key. A tombstone
+// reads nothing and reports false.
+func readPutBlockBatchOps(ctx context.Context, tx kvtx.Tx, ops []putBlockBatchOp) ([]bool, error) {
+	// Collect the keys the puts check.
 	keys := make([][]byte, 0, len(ops))
 	for _, op := range ops {
 		if !op.tombstone {
 			keys = append(keys, op.key)
 		}
 	}
-	return kvtx.Prefetch(ctx, tx, keys)
+	stored := make([]bool, len(ops))
+	if len(keys) == 0 {
+		return stored, nil
+	}
+
+	// Read them together, then align the results with ops.
+	if err := kvtx.Prefetch(ctx, tx, keys); err != nil {
+		return nil, err
+	}
+	found, err := kvtx.ExistsBatch(ctx, tx, keys)
+	if err != nil {
+		return nil, err
+	}
+	j := 0
+	for i, op := range ops {
+		if !op.tombstone {
+			stored[i] = found[j]
+			j++
+		}
+	}
+	return stored, nil
 }
 
 // preparePutBlockBatchOp marshals one batch entry into its stored form.

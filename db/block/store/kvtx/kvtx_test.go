@@ -101,6 +101,7 @@ func TestPutBlockBatchUsesSingleWriteTransaction(t *testing.T) {
 	if got := store.sets.Load(); got != 2 {
 		t.Fatalf("batch set %d keys, want 2", got)
 	}
+	assertOneExistenceRead(t, store)
 	if data, found, err := blocks.GetBlock(ctx, firstRef); err != nil || !found || string(data) != string(firstData) {
 		t.Fatalf("first get data=%q found=%v err=%v", data, found, err)
 	}
@@ -130,6 +131,20 @@ func TestPutBlockBatchUsesSingleWriteTransaction(t *testing.T) {
 	}
 	if got := store.sets.Load(); got != 0 {
 		t.Fatalf("existing batch set %d keys, want 0", got)
+	}
+	assertOneExistenceRead(t, store)
+}
+
+// assertOneExistenceRead requires that a batch read the stored state of its
+// blocks in one batch read, so a store that overlaps lookups reads the cold
+// keys of a batch together rather than one by one under its writer.
+func assertOneExistenceRead(t *testing.T, store *countingStore) {
+	t.Helper()
+	if got := store.existsBatches.Load(); got != 1 {
+		t.Fatalf("batch made %d batch existence reads, want 1", got)
+	}
+	if got := store.exists.Load(); got != 0 {
+		t.Fatalf("batch made %d single-key existence reads, want 0", got)
 	}
 }
 
@@ -220,6 +235,22 @@ func TestPutBlockBatchExistenceTracksEarlierEntries(t *testing.T) {
 	}
 	if want := []bool{false, false, true}; !slices.Equal(existed, want) {
 		t.Fatalf("existed = %v, want %v", existed, want)
+	}
+
+	// A put after a tombstone of the same stored block in one batch stores
+	// it again, though the batch's read found it stored.
+	existed, err = blocks.PutBlockBatch(ctx, []*block.PutBatchEntry{
+		{Ref: freshRef, Tombstone: true},
+		{Ref: freshRef, Data: freshData},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []bool{false, false}; !slices.Equal(existed, want) {
+		t.Fatalf("delete then put existed = %v, want %v", existed, want)
+	}
+	if found, err := blocks.GetBlockExists(ctx, freshRef); err != nil || !found {
+		t.Fatalf("re-put ref found=%v err=%v, want present", found, err)
 	}
 }
 
@@ -411,6 +442,10 @@ type countingStore struct {
 	commits atomic.Uint64
 	sets    atomic.Uint64
 	deletes atomic.Uint64
+	// exists counts single-key existence reads.
+	exists atomic.Uint64
+	// existsBatches counts batch existence reads.
+	existsBatches atomic.Uint64
 }
 
 func (c *countingStore) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, error) {
@@ -423,7 +458,7 @@ func (c *countingStore) NewTransaction(ctx context.Context, write bool) (kvtx.Tx
 	if err != nil {
 		return nil, err
 	}
-	return &countingTx{Tx: tx, commits: &c.commits, sets: &c.sets, deletes: &c.deletes}, nil
+	return &countingTx{Tx: tx, store: c}, nil
 }
 
 func (c *countingStore) reset() {
@@ -433,28 +468,41 @@ func (c *countingStore) reset() {
 	c.commits.Store(0)
 	c.sets.Store(0)
 	c.deletes.Store(0)
+	c.exists.Store(0)
+	c.existsBatches.Store(0)
 }
 
+// countingTx counts a transaction's operations into its store. It serves
+// ExistsBatch, as a store that overlaps batch lookups does, by reading the
+// inner transaction's keys one at a time.
 type countingTx struct {
 	kvtx.Tx
-	commits *atomic.Uint64
-	sets    *atomic.Uint64
-	deletes *atomic.Uint64
+	store *countingStore
 }
 
 func (c *countingTx) Commit(ctx context.Context) error {
-	c.commits.Add(1)
+	c.store.commits.Add(1)
 	return c.Tx.Commit(ctx)
 }
 
 func (c *countingTx) Set(ctx context.Context, key, value []byte) error {
-	c.sets.Add(1)
+	c.store.sets.Add(1)
 	return c.Tx.Set(ctx, key, value)
 }
 
 func (c *countingTx) Delete(ctx context.Context, key []byte) error {
-	c.deletes.Add(1)
+	c.store.deletes.Add(1)
 	return c.Tx.Delete(ctx, key)
+}
+
+func (c *countingTx) Exists(ctx context.Context, key []byte) (bool, error) {
+	c.store.exists.Add(1)
+	return c.Tx.Exists(ctx, key)
+}
+
+func (c *countingTx) ExistsBatch(ctx context.Context, keys [][]byte) ([]bool, error) {
+	c.store.existsBatches.Add(1)
+	return kvtx.ExistsBatch(ctx, c.Tx, keys)
 }
 
 func newCountingStore() *countingStore {
