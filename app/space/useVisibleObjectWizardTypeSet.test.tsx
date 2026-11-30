@@ -2,9 +2,9 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
-  EXPERIMENTAL_CREATORS_STORAGE_KEY,
-  setExperimentalCreatorsEnabled,
-} from '../creator-visibility.js'
+  EXPERIMENTAL_FEATURES_STORAGE_KEY,
+  setExperimentalFeaturesEnabled,
+} from '../experimental-features.js'
 import { useVisibleObjectWizardTypeSet } from './useVisibleObjectWizardTypeSet.js'
 
 const h = vi.hoisted(() => ({
@@ -37,7 +37,7 @@ vi.mock('./useObjectWizards.js', () => ({
 afterEach(() => {
   cleanup()
   vi.unstubAllEnvs()
-  localStorage.removeItem(EXPERIMENTAL_CREATORS_STORAGE_KEY)
+  localStorage.removeItem(EXPERIMENTAL_FEATURES_STORAGE_KEY)
 })
 
 describe('useVisibleObjectWizardTypeSet', () => {
@@ -48,7 +48,7 @@ describe('useVisibleObjectWizardTypeSet', () => {
     expect(result.current.has('git/repo')).toBe(true)
     expect(result.current.has('forge/task')).toBe(false)
 
-    act(() => setExperimentalCreatorsEnabled(true))
+    act(() => setExperimentalFeaturesEnabled(true))
 
     expect(result.current.has('forge/task')).toBe(true)
   })

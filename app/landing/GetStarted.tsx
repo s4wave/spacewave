@@ -13,7 +13,7 @@ import {
   isQuickstartOptionPublic,
   type QuickstartOption,
 } from '../quickstart/options.js'
-import { useExperimentalCreatorsEnabled } from '../creator-visibility.js'
+import { useExperimentalFeaturesEnabled } from '../experimental-features.js'
 import {
   Command,
   CommandEmpty,
@@ -203,16 +203,16 @@ function StaticGetStarted({ className }: { className?: string }) {
 
 const GetStarted = ({ className, sessions }: GetStartedProps) => {
   const isStatic = useIsStaticMode()
-  const experimentalCreatorsEnabled = useExperimentalCreatorsEnabled()
+  const experimentalFeaturesEnabled = useExperimentalFeaturesEnabled()
   const inputRef = useRef<HTMLInputElement>(null)
   const itemsByCategory = useMemo(() => {
-    const items = getVisibleQuickstartOptions(experimentalCreatorsEnabled)
+    const items = getVisibleQuickstartOptions(experimentalFeaturesEnabled)
     const categories = [...new Set(items.map((item) => item.category))]
     return categories.map((category) => ({
       category,
       items: items.filter((item) => item.category === category),
     }))
-  }, [experimentalCreatorsEnabled])
+  }, [experimentalFeaturesEnabled])
 
   // Set up a global event listener for Shift+Tab from nav links back to the
   // command input.

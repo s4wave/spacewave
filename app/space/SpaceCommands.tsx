@@ -18,7 +18,7 @@ import { toast } from '@s4wave/web/ui/toaster.js'
 import type { SubItemsCallback } from '@s4wave/web/command/CommandContext.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import type { ObjectWizard } from '@s4wave/sdk/world/wizard/wizard.pb.js'
-import { useExperimentalCreatorsEnabled } from '../creator-visibility.js'
+import { useExperimentalFeaturesEnabled } from '../experimental-features.js'
 import { normalizeObjectWizards } from './object-wizards.js'
 import { useListObjectWizards, useObjectWizards } from './useObjectWizards.js'
 import { useSpaceCreatesContext, type CreatePlan } from './useSpaceCreates.js'
@@ -99,16 +99,16 @@ export function SpaceCommands({
   const isTabActive = useIsTabActive()
   const openCommand = useOpenCommand()
   const creates = useSpaceCreatesContext()
-  const experimentalCreatorsEnabled = useExperimentalCreatorsEnabled()
+  const experimentalFeaturesEnabled = useExperimentalFeaturesEnabled()
   const wizardState = useObjectWizards()
   const listWizards = useListObjectWizards()
   const wizards = useMemo(
     () =>
       normalizeObjectWizards(
         wizardState.value?.wizards ?? [],
-        experimentalCreatorsEnabled,
+        experimentalFeaturesEnabled,
       ),
-    [experimentalCreatorsEnabled, wizardState.value?.wizards],
+    [experimentalFeaturesEnabled, wizardState.value?.wizards],
   )
   // A wizard registered or released while Create Object is open changes the
   // revision, so the palette reads the list again.
@@ -121,9 +121,9 @@ export function SpaceCommands({
     async (signal?: AbortSignal) =>
       normalizeObjectWizards(
         await listWizards(signal),
-        experimentalCreatorsEnabled,
+        experimentalFeaturesEnabled,
       ),
-    [experimentalCreatorsEnabled, listWizards],
+    [experimentalFeaturesEnabled, listWizards],
   )
 
   const handleCloseSpace = useCallback(() => {

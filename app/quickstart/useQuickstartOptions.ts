@@ -9,7 +9,7 @@ import {
   WatchQuickstartsResponse,
 } from '@s4wave/sdk/quickstart/registry/registry.pb.js'
 
-import { useExperimentalCreatorsEnabled } from '../creator-visibility.js'
+import { useExperimentalFeaturesEnabled } from '../experimental-features.js'
 import {
   getVisibleQuickstartOptions,
   type QuickstartOption,
@@ -63,7 +63,7 @@ export function useQuickstartOptions(
   rootResource: Resource<Root>,
   instanceKey = '',
 ): QuickstartOption[] {
-  const experimentalCreatorsEnabled = useExperimentalCreatorsEnabled()
+  const experimentalFeaturesEnabled = useExperimentalFeaturesEnabled()
   const dynamicRegistrations = useDynamicRegistrations(
     rootResource.value,
     quickstartCreateStream,
@@ -74,16 +74,16 @@ export function useQuickstartOptions(
     passRegistration,
   )
   const staticOptions = useMemo(
-    () => getVisibleQuickstartOptions(experimentalCreatorsEnabled),
-    [experimentalCreatorsEnabled],
+    () => getVisibleQuickstartOptions(experimentalFeaturesEnabled),
+    [experimentalFeaturesEnabled],
   )
   return useMemo(
     () =>
       mergeQuickstartOptions(
         staticOptions,
         dynamicRegistrations,
-        experimentalCreatorsEnabled,
+        experimentalFeaturesEnabled,
       ),
-    [dynamicRegistrations, experimentalCreatorsEnabled, staticOptions],
+    [dynamicRegistrations, experimentalFeaturesEnabled, staticOptions],
   )
 }

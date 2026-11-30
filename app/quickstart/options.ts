@@ -16,7 +16,7 @@ import {
   LuPenLine,
   LuUser,
 } from 'react-icons/lu'
-import { isExperimentalCreatorVisible } from '../creator-visibility.js'
+import { isExperimentalCreatorVisible } from '../experimental-features.js'
 
 // QuickstartOption is a type that represents a quickstart option for an app
 // with preset space contents.
@@ -29,7 +29,7 @@ export interface QuickstartOption {
   icon: React.ComponentType<{ className?: string }>
   path?: string
   hidden?: boolean
-  // experimental marks options only shown when experimental creators are enabled.
+  // experimental marks options only shown when experimental features are enabled.
   experimental?: boolean
   // dynamic marks plugin-registered app-only Quickstarts.
   dynamic?: boolean
@@ -198,13 +198,13 @@ export const QUICKSTART_OPTIONS = [
 // the running app.
 export function isQuickstartOptionVisible(
   option: QuickstartOption,
-  experimentalCreatorsEnabled = !!import.meta.env?.DEV,
+  experimentalFeaturesEnabled = !!import.meta.env?.DEV,
 ): boolean {
   return (
     !(option.hidden ?? false) &&
     isExperimentalCreatorVisible(
       option.experimental,
-      experimentalCreatorsEnabled,
+      experimentalFeaturesEnabled,
     )
   )
 }
@@ -213,32 +213,32 @@ export function isQuickstartOptionVisible(
 // prerendered /quickstart/{id} page.
 export function isQuickstartOptionPublic(
   option: QuickstartOption,
-  experimentalCreatorsEnabled = !!import.meta.env?.DEV,
+  experimentalFeaturesEnabled = !!import.meta.env?.DEV,
 ): boolean {
   return (
     !(option.dynamic ?? false) &&
     !option.path &&
-    isQuickstartOptionVisible(option, experimentalCreatorsEnabled)
+    isQuickstartOptionVisible(option, experimentalFeaturesEnabled)
   )
 }
 
 // getVisibleQuickstartOptions returns the in-app quickstart inventory for the
-// current experimental creator visibility.
+// current experimental feature visibility.
 export function getVisibleQuickstartOptions(
-  experimentalCreatorsEnabled = !!import.meta.env?.DEV,
+  experimentalFeaturesEnabled = !!import.meta.env?.DEV,
 ): QuickstartOption[] {
   return QUICKSTART_OPTIONS.filter((option) =>
-    isQuickstartOptionVisible(option, experimentalCreatorsEnabled),
+    isQuickstartOptionVisible(option, experimentalFeaturesEnabled),
   )
 }
 
 // getPublicQuickstartOptions returns the public prerender quickstarts for the
 // build-mode public policy.
 export function getPublicQuickstartOptions(
-  experimentalCreatorsEnabled = !!import.meta.env?.DEV,
+  experimentalFeaturesEnabled = !!import.meta.env?.DEV,
 ): QuickstartOption[] {
   return QUICKSTART_OPTIONS.filter((option) =>
-    isQuickstartOptionPublic(option, experimentalCreatorsEnabled),
+    isQuickstartOptionPublic(option, experimentalFeaturesEnabled),
   )
 }
 

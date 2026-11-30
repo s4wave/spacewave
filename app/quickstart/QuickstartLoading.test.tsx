@@ -1,5 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+
+import { setExperimentalFeaturesEnabled } from '@s4wave/app/experimental-features.js'
 
 import { StaticProvider } from '@s4wave/app/prerender/StaticContext.js'
 import { browserStartupPhaseRail } from '@s4wave/app/loading/status/browser-startup-model.js'
@@ -11,7 +13,7 @@ function renderQuickstartLoading(path = '/quickstart/drive') {
   return render(
     <RouterProvider path={path} onNavigate={() => {}}>
       <StaticProvider>
-        <QuickstartLoading />
+        <QuickstartLoading isDev={false} />
       </StaticProvider>
     </RouterProvider>,
   )
@@ -20,6 +22,8 @@ function renderQuickstartLoading(path = '/quickstart/drive') {
 describe('QuickstartLoading', () => {
   afterEach(() => {
     globalThis.__swBootStatus = undefined
+    setExperimentalFeaturesEnabled(false)
+    vi.unstubAllGlobals()
     cleanup()
   })
 
@@ -67,5 +71,27 @@ describe('QuickstartLoading', () => {
     ).toBeTruthy()
     const backLink = screen.getByRole('link', { name: 'Back to home' })
     expect(backLink.getAttribute('href')).toBe('/')
+  })
+
+  it('offers experimental features for an experimental quickstart, then forwards to the app', () => {
+    const replace = vi.fn()
+    vi.stubGlobal('location', { ...window.location, replace })
+    renderQuickstartLoading('/quickstart/v86')
+
+    expect(
+      screen.getByRole('heading', { name: 'This quickstart is experimental' }),
+    ).toBeTruthy()
+    expect(replace).not.toHaveBeenCalled()
+
+    act(() => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Turn on experimental features' }),
+      )
+    })
+
+    expect(replace).toHaveBeenCalledWith('/#/quickstart/v86')
+    expect(
+      screen.getByRole('heading', { name: 'Preparing your workspace' }),
+    ).toBeTruthy()
   })
 })

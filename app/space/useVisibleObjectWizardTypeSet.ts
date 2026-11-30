@@ -1,13 +1,13 @@
 import { useMemo } from 'react'
 
-import { useExperimentalCreatorsEnabled } from '../creator-visibility.js'
+import { useExperimentalFeaturesEnabled } from '../experimental-features.js'
 import { normalizeObjectWizards } from './object-wizards.js'
 import { useObjectWizards } from './useObjectWizards.js'
 
 // useVisibleObjectWizardTypeSet returns the set of creatable object type IDs
 // visible for the current browser.
 export function useVisibleObjectWizardTypeSet(): Set<string> {
-  const experimentalCreatorsEnabled = useExperimentalCreatorsEnabled()
+  const experimentalFeaturesEnabled = useExperimentalFeaturesEnabled()
   const wizardState = useObjectWizards()
 
   return useMemo(
@@ -15,9 +15,9 @@ export function useVisibleObjectWizardTypeSet(): Set<string> {
       new Set(
         normalizeObjectWizards(
           wizardState.value?.wizards ?? [],
-          experimentalCreatorsEnabled,
+          experimentalFeaturesEnabled,
         ).map((wizard) => wizard.typeId ?? ''),
       ),
-    [experimentalCreatorsEnabled, wizardState.value?.wizards],
+    [experimentalFeaturesEnabled, wizardState.value?.wizards],
   )
 }

@@ -48,4 +48,9 @@ export const group = (v: Admission) =>
         ? 'idle'
         : 'busy'
 
-export const colors = { idle: 'teal', busy: 'blue', waiting: 'orange', refused: 'pink' }
+export const colors = {
+  idle: 'teal',
+  busy: 'blue',
+  waiting: 'orange',
+  refused: 'pink',
+}

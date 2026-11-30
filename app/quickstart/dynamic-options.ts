@@ -39,7 +39,7 @@ export function getDynamicQuickstartIcon(
 // dynamicQuickstartRegistrationToOption converts a registry entry into app metadata.
 export function dynamicQuickstartRegistrationToOption(
   reg: QuickstartRegistration,
-  experimentalCreatorsEnabled = !!import.meta.env?.DEV,
+  experimentalFeaturesEnabled = !!import.meta.env?.DEV,
 ): QuickstartOption | null {
   const id = reg.quickstartId ?? ''
   const name = reg.name ?? ''
@@ -61,7 +61,7 @@ export function dynamicQuickstartRegistrationToOption(
     spaceName: reg.spaceName || name,
     requiredPluginIds: reg.requiredPluginIds ?? [],
   }
-  if (!isQuickstartOptionVisible(option, experimentalCreatorsEnabled)) {
+  if (!isQuickstartOptionVisible(option, experimentalFeaturesEnabled)) {
     return null
   }
   return option
@@ -71,14 +71,14 @@ export function dynamicQuickstartRegistrationToOption(
 export function mergeQuickstartOptions(
   staticOptions: QuickstartOption[],
   dynamicRegistrations: QuickstartRegistration[],
-  experimentalCreatorsEnabled = !!import.meta.env?.DEV,
+  experimentalFeaturesEnabled = !!import.meta.env?.DEV,
 ): QuickstartOption[] {
   const seen = new Set(staticOptions.map((option) => option.id))
   const dynamicOptions: QuickstartOption[] = []
   for (const reg of dynamicRegistrations) {
     const option = dynamicQuickstartRegistrationToOption(
       reg,
-      experimentalCreatorsEnabled,
+      experimentalFeaturesEnabled,
     )
     if (!option || seen.has(option.id)) continue
     seen.add(option.id)

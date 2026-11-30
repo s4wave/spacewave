@@ -18,7 +18,10 @@ from a plugin, see [Build a Plugin](/docs/developers/plugins/build-a-plugin).
 
 Built-in Quickstarts are listed in `app/quickstart/options.ts`. The visible
 ones today are Space, Drive, Git, and Canvas. Notebook, Chat, KV, SQL, Docs,
-Blog, V86, Device, and Forge are marked experimental.
+Blog, V86, Device, and Forge are marked experimental. A release build shows
+experimental Quickstarts and creators only in a browser where
+`localStorage.experimentalFeatures` is `true`. Opening an experimental
+Quickstart's `/quickstart/{id}` page offers a button that turns it on.
 
 Plugin Quickstarts come from the Quickstart registry. Each one needs an ID, a
 name, a description, a category, and a plugin ID. It can also list required

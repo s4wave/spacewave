@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
-  EXPERIMENTAL_CREATORS_STORAGE_KEY,
-  areExperimentalCreatorsEnabled,
-  setExperimentalCreatorsEnabled,
-} from '../creator-visibility.js'
+  EXPERIMENTAL_FEATURES_STORAGE_KEY,
+  areExperimentalFeaturesEnabled,
+  setExperimentalFeaturesEnabled,
+} from '../experimental-features.js'
 import { getVisibleQuickstartOptions } from './options.js'
 import {
   dynamicQuickstartRegistrationToOption,
@@ -13,7 +13,7 @@ import {
 } from './dynamic-options.js'
 
 afterEach(() => {
-  localStorage.removeItem(EXPERIMENTAL_CREATORS_STORAGE_KEY)
+  localStorage.removeItem(EXPERIMENTAL_FEATURES_STORAGE_KEY)
 })
 
 describe('dynamic quickstart options', () => {
@@ -117,7 +117,7 @@ describe('dynamic quickstart options', () => {
   })
 
   it('uses release runtime visibility for experimental dynamic registrations', () => {
-    setExperimentalCreatorsEnabled(true)
+    setExperimentalFeaturesEnabled(true)
     const merged = mergeQuickstartOptions(
       getVisibleQuickstartOptions(false),
       [
@@ -130,7 +130,7 @@ describe('dynamic quickstart options', () => {
           experimental: true,
         },
       ],
-      areExperimentalCreatorsEnabled(false),
+      areExperimentalFeaturesEnabled(false),
     )
 
     expect(merged.map((option) => option.id)).toContain('experimental')

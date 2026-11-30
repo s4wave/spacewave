@@ -5,9 +5,9 @@ import type { QuickstartRegistration } from '@s4wave/sdk/quickstart/registry/reg
 import type { Root } from '@s4wave/sdk/root'
 
 import {
-  EXPERIMENTAL_CREATORS_STORAGE_KEY,
-  setExperimentalCreatorsEnabled,
-} from '../creator-visibility.js'
+  EXPERIMENTAL_FEATURES_STORAGE_KEY,
+  setExperimentalFeaturesEnabled,
+} from '../experimental-features.js'
 import {
   QuickstartOptionsProvider,
   useVisibleQuickstartOptions,
@@ -50,7 +50,7 @@ function renderProvider() {
 afterEach(() => {
   cleanup()
   vi.unstubAllEnvs()
-  localStorage.removeItem(EXPERIMENTAL_CREATORS_STORAGE_KEY)
+  localStorage.removeItem(EXPERIMENTAL_FEATURES_STORAGE_KEY)
   h.registrations = []
 })
 
@@ -92,7 +92,7 @@ describe('QuickstartOptionsProvider', () => {
 
     expect(screen.queryByText('device')).toBeNull()
 
-    act(() => setExperimentalCreatorsEnabled(true))
+    act(() => setExperimentalFeaturesEnabled(true))
 
     expect(screen.getByText('device')).toBeTruthy()
     expect(screen.getByText('experimental-dynamic')).toBeTruthy()

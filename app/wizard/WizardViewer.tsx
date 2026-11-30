@@ -8,7 +8,7 @@ import {
   buildForgeObjectKey,
   buildObjectKey,
 } from '../space/create-op-builders.js'
-import { useExperimentalCreatorsEnabled } from '../creator-visibility.js'
+import { useExperimentalFeaturesEnabled } from '../experimental-features.js'
 import { normalizeObjectWizards } from '../space/object-wizards.js'
 import { useObjectWizards } from '../space/useObjectWizards.js'
 
@@ -30,7 +30,7 @@ function validateTargetName(targetTypeId: string | undefined, name: string) {
 }
 
 export function WizardViewer(props: ObjectViewerComponentProps) {
-  const experimentalCreatorsEnabled = useExperimentalCreatorsEnabled()
+  const experimentalFeaturesEnabled = useExperimentalFeaturesEnabled()
   const wizards = useObjectWizards().value?.wizards
 
   // Pass undefined configTypeId: the generic viewer resolves it dynamically.
@@ -47,10 +47,10 @@ export function WizardViewer(props: ObjectViewerComponentProps) {
 
   const targetWizard = useMemo(
     () =>
-      normalizeObjectWizards(wizards ?? [], experimentalCreatorsEnabled).find(
+      normalizeObjectWizards(wizards ?? [], experimentalFeaturesEnabled).find(
         (w) => w.typeId === state?.targetTypeId,
       ),
-    [experimentalCreatorsEnabled, wizards, state?.targetTypeId],
+    [experimentalFeaturesEnabled, wizards, state?.targetTypeId],
   )
 
   const handleFinalize = useCallback(async () => {

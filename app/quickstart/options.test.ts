@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  EXPERIMENTAL_CREATORS_STORAGE_KEY,
-  areExperimentalCreatorsEnabled,
-  setExperimentalCreatorsEnabled,
-} from '../creator-visibility.js'
+  EXPERIMENTAL_FEATURES_STORAGE_KEY,
+  areExperimentalFeaturesEnabled,
+  setExperimentalFeaturesEnabled,
+} from '../experimental-features.js'
 import {
   getPublicQuickstartOptions,
   getQuickstartOption,
@@ -15,7 +15,7 @@ import {
 import { afterEach } from 'vitest'
 
 afterEach(() => {
-  localStorage.removeItem(EXPERIMENTAL_CREATORS_STORAGE_KEY)
+  localStorage.removeItem(EXPERIMENTAL_FEATURES_STORAGE_KEY)
 })
 
 describe('quickstart options', () => {
@@ -117,8 +117,8 @@ describe('quickstart options', () => {
   })
 
   it('lets release runtime visibility include experimental quickstarts without changing public release pages', () => {
-    setExperimentalCreatorsEnabled(true)
-    const runtimeEnabled = areExperimentalCreatorsEnabled(false)
+    setExperimentalFeaturesEnabled(true)
+    const runtimeEnabled = areExperimentalFeaturesEnabled(false)
 
     expect(runtimeEnabled).toBe(true)
     expect(

@@ -17,9 +17,9 @@ import {
 } from '@s4wave/web/test/world-query.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import {
-  EXPERIMENTAL_CREATORS_STORAGE_KEY,
-  setExperimentalCreatorsEnabled,
-} from '../creator-visibility.js'
+  EXPERIMENTAL_FEATURES_STORAGE_KEY,
+  setExperimentalFeaturesEnabled,
+} from '../experimental-features.js'
 import {
   AddDeviceDefaultName,
   AddDeviceWizardTargetKeyPrefix,
@@ -327,7 +327,7 @@ describe('SpaceCommands', () => {
   afterEach(() => {
     registeredCommands.length = 0
     vi.unstubAllEnvs()
-    localStorage.removeItem(EXPERIMENTAL_CREATORS_STORAGE_KEY)
+    localStorage.removeItem(EXPERIMENTAL_FEATURES_STORAGE_KEY)
     vi.clearAllMocks()
   })
 
@@ -1245,7 +1245,7 @@ describe('SpaceCommands', () => {
 
   it('shows experimental create-object subitems when the browser opts in', async () => {
     vi.stubEnv('DEV', false)
-    setExperimentalCreatorsEnabled(true)
+    setExperimentalFeaturesEnabled(true)
     h.wizards = [
       {
         typeId: 'forge/task',

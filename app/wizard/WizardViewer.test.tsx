@@ -11,9 +11,9 @@ import { SpaceContext } from '@s4wave/web/contexts/contexts.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
 import { keysWorld } from '@s4wave/web/test/world-query.js'
 import {
-  EXPERIMENTAL_CREATORS_STORAGE_KEY,
-  setExperimentalCreatorsEnabled,
-} from '../creator-visibility.js'
+  EXPERIMENTAL_FEATURES_STORAGE_KEY,
+  setExperimentalFeaturesEnabled,
+} from '../experimental-features.js'
 
 const mocks = vi.hoisted(() => ({
   navigateToObjects: vi.fn(),
@@ -196,7 +196,7 @@ describe('WizardViewer', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllEnvs()
-    localStorage.removeItem(EXPERIMENTAL_CREATORS_STORAGE_KEY)
+    localStorage.removeItem(EXPERIMENTAL_FEATURES_STORAGE_KEY)
   })
 
   it('keeps the wizard name local while editing and persists before create', async () => {
@@ -333,7 +333,7 @@ describe('WizardViewer', () => {
   it('finalizes an experimental target wizard after browser opt-in', async () => {
     vi.stubEnv('DEV', false)
     const user = userEvent.setup()
-    setExperimentalCreatorsEnabled(true)
+    setExperimentalFeaturesEnabled(true)
     currentWizards = [
       {
         typeId: 'canvas',

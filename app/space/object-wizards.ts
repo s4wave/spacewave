@@ -1,5 +1,5 @@
 import type { ObjectWizard } from '@s4wave/sdk/world/wizard/wizard.pb.js'
-import { isExperimentalCreatorVisible } from '../creator-visibility.js'
+import { isExperimentalCreatorVisible } from '../experimental-features.js'
 import { lookupCreateOpBuilder } from './create-op-builders.js'
 
 function getWizardScore(wizard: ObjectWizard): number {
@@ -21,14 +21,14 @@ function isWizardCreatable(wizard: ObjectWizard): boolean {
 }
 
 // isObjectWizardVisible returns true when the wizard should be shown for the
-// current experimental creator visibility.
+// current experimental feature visibility.
 export function isObjectWizardVisible(
   wizard: ObjectWizard,
-  experimentalCreatorsEnabled = !!import.meta.env?.DEV,
+  experimentalFeaturesEnabled = !!import.meta.env?.DEV,
 ): boolean {
   return isExperimentalCreatorVisible(
     wizard.experimental,
-    experimentalCreatorsEnabled,
+    experimentalFeaturesEnabled,
   )
 }
 
@@ -36,11 +36,11 @@ export function isObjectWizardVisible(
 // them by type ID so the drawer and command palette render stable lists.
 export function normalizeObjectWizards(
   wizards: ObjectWizard[],
-  experimentalCreatorsEnabled = !!import.meta.env?.DEV,
+  experimentalFeaturesEnabled = !!import.meta.env?.DEV,
 ): ObjectWizard[] {
   const deduped = new Map<string, ObjectWizard>()
   for (const wizard of wizards) {
-    if (!isObjectWizardVisible(wizard, experimentalCreatorsEnabled)) continue
+    if (!isObjectWizardVisible(wizard, experimentalFeaturesEnabled)) continue
     if (!isWizardCreatable(wizard)) continue
     const typeId = wizard.typeId ?? ''
     const existing = deduped.get(typeId)
