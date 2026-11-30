@@ -237,12 +237,21 @@ export interface PutBlockBatchRequest {
    * Entries are the batch write entries.
    */
   entries?: PutBlockBatchEntry[]
+  /**
+   * Background marks the whole batch as work no person waits for, as
+   * block.PutOpts.background does for one put: a store that schedules
+   * background writes queues it behind foreground writes.
+   */
+  background?: boolean
 }
 
 export const PutBlockBatchRequest: MessageType<PutBlockBatchRequest> =
   /* @__PURE__ */ createMessageType<PutBlockBatchRequest>(
     'block.rpc.PutBlockBatchRequest',
-    () => [[1, 'entries', 11, 1, PutBlockBatchEntry.codec]],
+    () => [
+      [1, 'entries', 11, 1, PutBlockBatchEntry.codec],
+      [2, 'background', 8],
+    ],
   )
 
 /**

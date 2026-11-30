@@ -56,6 +56,7 @@ func (s *BlockStore) PutBlock(
 		resp.Error = err.Error()
 		return resp, nil
 	}
+	ctx = block.WithPutOpts(ctx, req.GetPutOpts())
 	outRef, existed, err := s.store.PutBlock(ctx, req.GetData(), req.GetPutOpts())
 	if err != nil {
 		resp.Error, resp.Failure = err.Error(), writeFailure(err)
@@ -92,7 +93,11 @@ func (s *BlockStore) PutBlockBatch(
 		})
 	}
 
-	// Report the store's batch result through the service response.
+	// Restore the caller's background class so the store can schedule the
+	// batch behind foreground writes, then report the batch result.
+	if req.GetBackground() {
+		ctx = block.WithBackground(ctx)
+	}
 	existed, err := s.store.PutBlockBatch(ctx, entries)
 	if err != nil {
 		resp.Error, resp.Failure = err.Error(), writeFailure(err)
