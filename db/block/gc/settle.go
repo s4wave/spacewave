@@ -904,7 +904,8 @@ func (c *Collector) seedRootSlice(ctx context.Context, rec *Records, res *Collec
 		return from, false, err
 	}
 
-	// Push each root's block when the walk owes it a decode.
+	// Push each root's block when the walk owes it a decode. An attested
+	// root holds nothing, so the walk owes its block nothing.
 	err = page.each(func(key []byte) error {
 		// Skip a root deleted since the snapshot.
 		value, found, err := rec.tx.Get(ctx, rec.key(kindRoot, key))
@@ -915,7 +916,10 @@ func (c *Collector) seedRootSlice(ctx context.Context, rec *Records, res *Collec
 		if err := entry.UnmarshalVT(value); err != nil {
 			return err
 		}
-		pushed, err := rec.pushOwed(ctx, entry.GetRef())
+		if entry.GetHeld() == nil {
+			return nil
+		}
+		pushed, err := rec.pushOwed(ctx, entry.GetHeld())
 		if pushed {
 			res.Seeded++
 		}

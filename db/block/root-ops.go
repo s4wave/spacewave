@@ -58,7 +58,18 @@ type NamedRoot struct {
 	// store that frees nothing by liveness ignores it, since every block it
 	// stores stays stored, and a store may be configured to only observe it.
 	RequireHeld bool
+	// attested reports that the store layered below the one that holds the
+	// roots holds Ref, as StoreOverlay.SetRoots found, so the holding store
+	// may record the root without holding Ref when it lacks the block. Only
+	// StoreOverlay sets it; a wrapper that rebuilds a NamedRoot drops it, and
+	// the move is then refused as for any root onto a missing block.
+	attested bool
 }
+
+// Attested reports whether a store that lacks Ref may record the root as
+// attested: naming Ref and holding nothing, because a store layered below it
+// holds the block, as StoreOverlay.SetRoots describes.
+func (r NamedRoot) Attested() bool { return r.attested }
 
 // RootOps is the part of StoreOps that holds roots. A block is live while a
 // held root reaches it through child lists, and the store decides that alone.

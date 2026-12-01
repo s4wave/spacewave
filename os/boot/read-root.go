@@ -112,7 +112,7 @@ func readNamedRoot(ctx context.Context, records *block_gc.Records, bucket, name 
 	if err != nil || entry == nil {
 		return nil, err
 	}
-	ref, _, err := block_gc.ParseBlockKey(entry.GetRef())
+	ref, _, err := block_gc.ParseBlockKey(entry.TargetKey())
 	if err != nil {
 		return nil, err
 	}

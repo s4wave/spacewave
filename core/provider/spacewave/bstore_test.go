@@ -867,7 +867,7 @@ func TestCloudOverlayFallsThroughOnceAndRecordsCloudSource(t *testing.T) {
 	}
 
 	// Read through the Cloud overlay and verify that each store is tried once.
-	got, found, err := newCloudOverlay(ctx, nil, sourceLower, sourceUpper).GetBlock(ctx, ref)
+	got, found, err := block.NewWriteCacheOverlay(ctx, nil, sourceLower, sourceUpper, nil).GetBlock(ctx, ref)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -948,7 +948,7 @@ func TestNewCloudOverlayDoesNotDirtyLowerReads(t *testing.T) {
 		},
 	)
 
-	overlay := newCloudOverlay(ctx, nil, lower, dirtyUpper)
+	overlay := block.NewWriteCacheOverlay(ctx, nil, lower, dirtyUpper, nil)
 	got, found, err := overlay.GetBlock(ctx, ref)
 	if err != nil {
 		t.Fatalf("GetBlock returned error: %v", err)
@@ -973,7 +973,7 @@ func TestBlockStoreParts(t *testing.T) {
 	cloud := &sourceTrackingStore{ForwardRoots: block.ForwardRoots{StoreOps: block_mock.NewMockStore(0)}}
 	cache := block_store_writeback.NewMarkingStore(block_mock.NewMockStore(0), nil)
 	handle := &BlockStore{
-		store: block_store.NewStore("test", newCloudOverlay(ctx, le, cloud, cache)),
+		store: block_store.NewStore("test", block.NewWriteCacheOverlay(ctx, le, cloud, cache, nil)),
 	}
 
 	// Walk the handle, the id wrapper and the overlay.

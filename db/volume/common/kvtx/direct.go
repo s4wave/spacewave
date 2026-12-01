@@ -280,7 +280,7 @@ func (v *Volume) heldByStage(ctx context.Context, rec *block_gc.Records, ref *bl
 		if err != nil {
 			return false, err
 		}
-		if entry != nil && bytes.Equal(entry.GetRef(), key) {
+		if entry != nil && bytes.Equal(entry.GetHeld(), key) {
 			return true, nil
 		}
 	}

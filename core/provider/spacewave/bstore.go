@@ -404,7 +404,7 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 
 	// Build the handle over the overlay of the cache and the cloud.
 	localID := BlockStoreID(accountID, t.id)
-	overlay := newCloudOverlay(ctx, le, sourceLower, dirtyUpper)
+	overlay := block.NewWriteCacheOverlay(ctx, le, sourceLower, dirtyUpper, sc.uploadsSettled)
 	bstoreHandle := &BlockStore{
 		store:         block_store.NewStore(localID, overlay),
 		decodedBlocks: decodedBlocks,
@@ -510,11 +510,6 @@ func (t *bstoreTracker) getChildLists() packfile_order.ChildLists {
 		return lists
 	}
 	return nil
-}
-
-// newCloudOverlay builds the cloud block-store overlay.
-func newCloudOverlay(ctx context.Context, le *logrus.Entry, lower, upper block.StoreOps) block.StoreOps {
-	return block.NewOverlay(ctx, le, lower, upper, block.OverlayMode_UPPER_WRITE_CACHE, 0, nil)
 }
 
 // buildBucketConf builds the bucket config for the block store cache.

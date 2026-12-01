@@ -66,8 +66,12 @@ func Reachable(ctx context.Context, rec *Records, now time.Time, stored StoredFu
 	var held, lapsed []*block.BlockRef
 	leases := make(map[string]int64)
 	err := rec.ScanRoots(ctx, func(_, _ string, entry *RootEntry) error {
-		// Parse the block the root holds.
-		ref, _, err := ParseBlockKey(entry.GetRef())
+		// Parse the block the root holds. An attested root holds nothing
+		// here: seeding it would report its block absent, a hole.
+		if entry.GetHeld() == nil {
+			return nil
+		}
+		ref, _, err := ParseBlockKey(entry.GetHeld())
 		if err != nil {
 			return err
 		}

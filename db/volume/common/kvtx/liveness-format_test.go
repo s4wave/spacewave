@@ -297,7 +297,7 @@ func writeFormat9Owed(t *testing.T, store kvtx.Store, keys *store_kvkey.KVKey, t
 		}
 	}
 	for name, root := range map[string]string{"main": "A", "s": "S"} {
-		if err := rec.SetRoot(ctx, "b", name, &block_gc.RootEntry{Ref: block_gc.BlockKey(tr[root].Ref)}); err != nil {
+		if err := rec.SetRoot(ctx, "b", name, &block_gc.RootEntry{Target: &block_gc.RootEntry_Held{Held: block_gc.BlockKey(tr[root].Ref)}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -374,7 +374,7 @@ func writeFormat7Fill(t *testing.T, store kvtx.Store, keys *store_kvkey.KVKey, t
 			t.Fatal(err)
 		}
 	}
-	if err := rec.SetRoot(ctx, "b", "main", &block_gc.RootEntry{Ref: block_gc.BlockKey(root)}); err != nil {
+	if err := rec.SetRoot(ctx, "b", "main", &block_gc.RootEntry{Target: &block_gc.RootEntry_Held{Held: block_gc.BlockKey(root)}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Set(ctx, append([]byte{livenessPrefix[0], 'F'}, block_gc.BlockKey(root)...), nil); err != nil {

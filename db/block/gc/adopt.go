@@ -741,10 +741,11 @@ func (a *adoption) countRoots(ctx context.Context, rec *Records, _ block.StoreOp
 			if err := entry.UnmarshalVT(value); err != nil {
 				return nil, false, err
 			}
-			start = entry.GetRef()
+			start = entry.GetHeld()
 		}
 
-		// Count the holder of a name that held a block.
+		// Count the holder of a name that held a block. An attested name holds
+		// none.
 		if len(start) != 0 {
 			if _, rest, err := ParseBlockKey(start); err != nil || len(rest) != 0 {
 				return nil, false, errBadBlockKey

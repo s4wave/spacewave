@@ -123,7 +123,12 @@ func FindOutsideWorld(ctx context.Context, src kvtx.Store, keys *store_kvkey.KVK
 			if bucketID == worldStoreID {
 				return nil
 			}
-			ref, _, err := block_gc.ParseBlockKey(entry.GetRef())
+
+			// An attested root holds nothing the source stores.
+			if entry.GetHeld() == nil {
+				return nil
+			}
+			ref, _, err := block_gc.ParseBlockKey(entry.GetHeld())
 			if err != nil {
 				return err
 			}

@@ -179,6 +179,16 @@ func (l *linkedLane) reportPending() {
 	})
 }
 
+// settled reports whether the lane holds nothing to upload: an empty queue,
+// no flush running and no reconcile due, which may queue indexed refs.
+func (l *linkedLane) settled() bool {
+	var settled bool
+	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		settled = l.pending == 0 && l.flushing == 0 && !l.reconcile
+	})
+	return settled
+}
+
 // startFlush marks a flush running until the returned release, so the lane
 // pushes no pack meanwhile.
 func (l *linkedLane) startFlush() func() {

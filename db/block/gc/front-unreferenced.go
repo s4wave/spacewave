@@ -387,13 +387,16 @@ func (c *Collector) unrefRead(ctx context.Context, past func() bool, res *Collec
 	}
 }
 
-// readRoot notes the candidate the root entry value holds.
+// readRoot notes the candidate the root entry value holds. An attested root
+// holds no block and notes none.
 func (u *unrefScan) readRoot(value []byte) error {
 	entry := &RootEntry{}
 	if err := entry.UnmarshalVT(value); err != nil {
 		return err
 	}
-	u.hit(entry.GetRef())
+	if key := entry.GetHeld(); key != nil {
+		u.hit(key)
+	}
 	return nil
 }
 

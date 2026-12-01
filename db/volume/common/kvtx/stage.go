@@ -200,7 +200,7 @@ func (v *Volume) useStage(ctx context.Context, stage string) (*openStage, error)
 func listStageRoots(ctx context.Context, p *physicalTx, stage string) ([]block.NamedRoot, error) {
 	var releases []block.NamedRoot
 	err := p.rec.ListRoots(ctx, "", stage+"/", func(name string, entry *block_gc.RootEntry) error {
-		ref, _, err := block_gc.ParseBlockKey(entry.GetRef())
+		ref, _, err := block_gc.ParseBlockKey(entry.TargetKey())
 		if err != nil {
 			return err
 		}

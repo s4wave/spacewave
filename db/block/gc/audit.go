@@ -234,10 +234,12 @@ func (res *AuditResult) checkStored(
 // each of its children undercounted and raise a hole's count by a holder
 // nothing takes back.
 func tallyHolders(ctx context.Context, rec *Records, state *LivenessState) (map[string]uint64, error) {
-	// Count the roots.
+	// Count the roots that hold, leaving out the attested ones.
 	tally := make(map[string]uint64)
 	err := rec.ScanRoots(ctx, func(_, _ string, entry *RootEntry) error {
-		tally[string(entry.GetRef())]++
+		if key := entry.GetHeld(); key != nil {
+			tally[string(key)]++
+		}
 		return nil
 	})
 	if err != nil {

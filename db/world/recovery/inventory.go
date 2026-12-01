@@ -142,7 +142,7 @@ func (s *Scanner) inventory(ctx context.Context) error {
 				if err := root.UnmarshalVT(value); err != nil {
 					return err
 				}
-				ref, rest, err := block_gc.ParseBlockKey(root.GetRef())
+				ref, rest, err := block_gc.ParseBlockKey(root.TargetKey())
 				if err != nil || len(rest) != 0 {
 					return errors.New("invalid captured named root")
 				}

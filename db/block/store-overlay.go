@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"slices"
 	"time"
 
 	"github.com/s4wave/spacewave/net/hash"
@@ -26,6 +28,10 @@ type StoreOverlay struct {
 	writebackTimeout time.Duration
 	// writebackPutOpts carries options for writeback puts.
 	writebackPutOpts *PutOpts
+	// settled reports whether the backing store holds every block written
+	// to the held store, as NewWriteCacheOverlay describes. Nil never
+	// attests.
+	settled func(context.Context) (bool, error)
 }
 
 // NewOverlay constructs a new overlay store.
@@ -498,13 +504,129 @@ func (o *StoreOverlay) ListRoots(ctx context.Context, prefix string, fn func(Nam
 	return nil
 }
 
+// AttestedRootsOn reports the switch for attested roots: StoreOverlay.SetRoots
+// attests only when the environment variable SPACEWAVE_ATTESTED_ROOTS is on.
+// Off, the default, a move onto a block the held store lacks fails with
+// ErrNotFound, and a Volume releases the attested roots it stored when it
+// opens. It is read on each use, so changing it takes a restart.
+func AttestedRootsOn() bool { return os.Getenv("SPACEWAVE_ATTESTED_ROOTS") == "on" }
+
+// NewWriteCacheOverlay constructs an UPPER_WRITE_CACHE overlay of a local
+// upper store over a remote lower one, with the attest gate settled, which
+// SetRoots calls before it attests: it reports whether the lower store holds
+// every block the upper store was written, such as an upload queue with
+// nothing pending. A nil settled never attests.
+func NewWriteCacheOverlay(ctx context.Context, le *logrus.Entry, lower, upper StoreOps, settled func(context.Context) (bool, error)) *StoreOverlay {
+	o := NewOverlay(ctx, le, lower, upper, OverlayMode_UPPER_WRITE_CACHE, 0, nil)
+	o.settled = settled
+	return o
+}
+
 // SetRoots moves the roots on the held store. With none it stores the entries
 // and refuses a root that would hold a block.
+//
+// When the held store refuses a root onto a block it lacks with ErrNotFound,
+// attested roots are on and the attest gate reports every written block in
+// the backing store, SetRoots asks the backing store for each root's block,
+// marks the roots it holds attested, as NamedRoot.Attested describes, and
+// tries once more. A root on a block the backing store lacks stays unmarked,
+// so the held store refuses it again.
+//
+// Invariant: a root is attested only when the backing store holds its block,
+// and holds every block the held store was written. The held store's
+// collector then frees only copies that stay readable through the backing
+// store: a block the backing store holds was either written to the held
+// store and uploaded, or read from the backing store.
+//
+// Residual window: a writer that puts a block of an attested root's tree the
+// backing store lacks, between the gate and the Land, and moves its own
+// holder off before the upload, leaves that block held only by its pending
+// upload. It needs a backing store holding a root without one of its blocks.
+//
+// Cost: nothing more for a move that lands. A refused move pays the gate, for
+// the cloud store a queue summary read and one index seek, then one backing
+// existence batch, a round trip, and a second attempt.
 func (o *StoreOverlay) SetRoots(ctx context.Context, entries []*PutBatchEntry, roots []NamedRoot) error {
-	if h := o.held(); h != nil {
-		return h.SetRoots(ctx, entries, roots)
+	// Move the roots on the held store.
+	h := o.held()
+	if h == nil {
+		return SetRootsUnheld(ctx, o, entries, roots)
 	}
-	return SetRootsUnheld(ctx, o, entries, roots)
+	err := h.SetRoots(ctx, entries, roots)
+	if !errors.Is(err, ErrNotFound) || !AttestedRootsOn() || o.settled == nil {
+		return err
+	}
+
+	// Refuse to attest while a written block may be missing from the
+	// backing store.
+	settled, serr := o.settled(ctx)
+	if serr != nil {
+		return serr
+	}
+	if !settled {
+		return err
+	}
+
+	// Attest the roots on blocks the backing store holds, and try again.
+	attested, ok, aerr := o.attest(ctx, entries, roots)
+	if aerr != nil {
+		return aerr
+	}
+	if !ok {
+		return err
+	}
+	return h.SetRoots(ctx, entries, attested)
+}
+
+// attest returns a copy of roots with each root the held store may lack marked
+// attested when the backing store holds its block, and whether it marked any.
+// A root that releases its name, requires its blocks held, or holds a block
+// entries store is never marked.
+func (o *StoreOverlay) attest(ctx context.Context, entries []*PutBatchEntry, roots []NamedRoot) ([]NamedRoot, bool, error) {
+	// Gather the roots onto a block the call does not store.
+	stored := make(map[string]struct{}, len(entries))
+	for _, entry := range entries {
+		stored[entry.Ref.MarshalString()] = struct{}{}
+	}
+	var at []int
+	var refs []*BlockRef
+	for i, root := range roots {
+		if root.Ref.GetEmpty() || root.RequireHeld {
+			continue
+		}
+		if _, ok := stored[root.Ref.MarshalString()]; ok {
+			continue
+		}
+		at = append(at, i)
+		refs = append(refs, root.Ref)
+	}
+	if len(refs) == 0 {
+		return nil, false, nil
+	}
+
+	// Mark those whose block the backing store holds.
+	found, err := o.backing().GetBlockExistsBatch(ctx, refs)
+	if err != nil {
+		return nil, false, err
+	}
+	out := slices.Clone(roots)
+	var marked bool
+	for j, ok := range found {
+		if ok {
+			out[at[j]].attested = true
+			marked = true
+		}
+	}
+	return out, marked, nil
+}
+
+// backing returns the store below the held one: the store the overlay reads
+// through when the held store lacks a block.
+func (o *StoreOverlay) backing() StoreOps {
+	if o.writeStore() == &o.upper {
+		return o.lower
+	}
+	return o.upper
 }
 
 // PinRoot pins a root on the held store.
@@ -528,12 +650,8 @@ func (o *StoreOverlay) PinRoot(ctx context.Context, ref *BlockRef) (func(), erro
 		return release, err
 	}
 
-	// Accept a root the other store holds without a pin.
-	other := o.upper
-	if o.writeStore() == &o.upper {
-		other = o.lower
-	}
-	found, ferr := other.GetBlockExists(ctx, ref)
+	// Accept a root the backing store holds without a pin.
+	found, ferr := o.backing().GetBlockExists(ctx, ref)
 	if ferr != nil {
 		return nil, ferr
 	}

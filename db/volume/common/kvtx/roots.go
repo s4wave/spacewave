@@ -2,6 +2,7 @@ package kvtx
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/s4wave/spacewave/db/block"
@@ -105,7 +106,7 @@ func (v *Volume) GetBucketRoot(ctx context.Context, bucketID, name string) (*blo
 		if err != nil || entry == nil {
 			return err
 		}
-		ref, _, err = block_gc.ParseBlockKey(entry.GetRef())
+		ref, _, err = block_gc.ParseBlockKey(entry.TargetKey())
 		return err
 	})
 	return ref, err
@@ -118,7 +119,7 @@ func (v *Volume) ListBucketRoots(ctx context.Context, bucketID, prefix string, f
 	var roots []block.NamedRoot
 	err := v.readRecords(ctx, func(rec *block_gc.Records) error {
 		return rec.ListRoots(ctx, bucketID, prefix, func(name string, entry *block_gc.RootEntry) error {
-			ref, _, err := block_gc.ParseBlockKey(entry.GetRef())
+			ref, _, err := block_gc.ParseBlockKey(entry.TargetKey())
 			if err != nil {
 				return err
 			}
@@ -238,7 +239,11 @@ func (v *Volume) WalkBucket(ctx context.Context, bucketID string, fn func(*block
 		// Seed the walk with the bucket's roots.
 		var stack []*block.BlockRef
 		err := rec.ListRoots(ctx, bucketID, "", func(_ string, entry *block_gc.RootEntry) error {
-			ref, _, err := block_gc.ParseBlockKey(entry.GetRef())
+			// An attested root holds nothing the Volume could walk.
+			if entry.GetHeld() == nil {
+				return nil
+			}
+			ref, _, err := block_gc.ParseBlockKey(entry.GetHeld())
 			if err == nil {
 				stack = append(stack, ref)
 			}
@@ -300,6 +305,54 @@ func heldRoot(ctx context.Context, p *physicalTx, bucketID, name string) (*block
 	if err != nil || entry == nil {
 		return nil, err
 	}
-	ref, _, err := block_gc.ParseBlockKey(entry.GetRef())
+	ref, _, err := block_gc.ParseBlockKey(entry.TargetKey())
 	return ref, err
+}
+
+// releaseAttestedRoots releases every attested root while attested roots are
+// off (block.AttestedRootsOn), so a build without them, which refuses a Land
+// on an attested name, finds only held roots. An attested root holds
+// nothing, so a release changes no count and frees nothing: it frees the
+// name, and the store layered below keeps the block. Each release is a
+// compare-and-swap from the attested block, so a name a writer moved since
+// keeps its move.
+//
+// Cost: one scan of the root records per open with the switch off, and one
+// Land per attested root, of which there are none once the first open with
+// the switch off has released them.
+func (v *Volume) releaseAttestedRoots(ctx context.Context) error {
+	// Gather the attested roots in one snapshot.
+	if block.AttestedRootsOn() {
+		return nil
+	}
+	type attested struct {
+		bucketID string
+		root     block.NamedRoot
+	}
+	var roots []attested
+	err := v.readRecords(ctx, func(rec *block_gc.Records) error {
+		return rec.ScanRoots(ctx, func(bucketID, name string, entry *block_gc.RootEntry) error {
+			// Keep only attested entries, as a release from their block.
+			if entry.GetAttested() == nil {
+				return nil
+			}
+			ref, _, err := block_gc.ParseBlockKey(entry.GetAttested())
+			if err != nil {
+				return err
+			}
+			roots = append(roots, attested{bucketID: bucketID, root: block.NamedRoot{Name: name, Previous: ref}})
+			return nil
+		})
+	})
+	if err != nil {
+		return err
+	}
+
+	// Release each one from the block it names.
+	for _, a := range roots {
+		if err := v.SetBucketRoots(ctx, a.bucketID, nil, []block.NamedRoot{a.root}); err != nil && !errors.Is(err, block.ErrRootMoved) {
+			return err
+		}
+	}
+	return nil
 }

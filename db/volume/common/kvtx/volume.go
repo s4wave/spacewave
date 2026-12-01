@@ -315,6 +315,13 @@ func NewVolume(
 		if err := v.startLiveness(ctx, state, parked); err != nil {
 			return nil, err
 		}
+
+		// Release the attested roots while attested roots are off.
+		if !v.readOnly {
+			if err := v.releaseAttestedRoots(ctx); err != nil {
+				return nil, err
+			}
+		}
 	}
 	op.Handoff()
 	return v, nil

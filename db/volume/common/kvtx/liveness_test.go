@@ -675,7 +675,8 @@ func measureStageLookupWait(t *testing.T, children int) time.Duration {
 // reader pinning an old root during a swap and a reader whose lease lapses,
 // two writers moving one root, a root moved away and back within the grace
 // period, a release and a birth that share a child in different intervals,
-// and a Volume that predates adoption. It frees no live block in any.
+// a Volume that predates adoption, and a root attested on a block a held root
+// later shares. It frees no live block in any.
 func TestLivenessAdversarial(t *testing.T) {
 	testLivenessLeases(t)
 	testLivenessAudit(t)
@@ -683,6 +684,7 @@ func TestLivenessAdversarial(t *testing.T) {
 	testLivenessCollection(t)
 	testLivenessRelease(t)
 	testLivenessLand(t)
+	testLivenessAttested(t)
 	t.Run("frees off", func(t *testing.T) {
 		// With frees off the collector nets and frees nothing.
 		v, clk := newLivenessVolume(t, false)

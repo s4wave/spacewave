@@ -213,7 +213,7 @@ func TestPersistentRootReopen(t *testing.T) {
 	}
 
 	// Bypass publication only on this disposable fixture to simulate corruption.
-	setFixtureBootRoot(t, vol, imageBucket, builtImageRoot, &block_gc.RootEntry{Ref: block_gc.BlockKey(missing)})
+	setFixtureBootRoot(t, vol, imageBucket, builtImageRoot, &block_gc.RootEntry{Target: &block_gc.RootEntry_Held{Held: block_gc.BlockKey(missing)}})
 	if err := vol.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestPersistentRootReopen(t *testing.T) {
 	}
 
 	// Restore only the selected root before deleting payload data.
-	setFixtureBootRoot(t, vol, imageBucket, builtImageRoot, &block_gc.RootEntry{Ref: block_gc.BlockKey(built.Ref)})
+	setFixtureBootRoot(t, vol, imageBucket, builtImageRoot, &block_gc.RootEntry{Target: &block_gc.RootEntry_Held{Held: block_gc.BlockKey(built.Ref)}})
 
 	// Bypass graph retention only on disposable data to simulate a lost descendant.
 	if err := vol.Store.RmBlock(ctx, descendant); err != nil {

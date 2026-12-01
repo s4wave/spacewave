@@ -912,7 +912,7 @@ func releaseRoots(ctx context.Context, rec *Records, id string, roots []LeasedRo
 		}
 
 		// Release it from the block it holds.
-		ref, _, err := ParseBlockKey(entry.GetRef())
+		ref, _, err := ParseBlockKey(entry.TargetKey())
 		if err != nil {
 			return err
 		}

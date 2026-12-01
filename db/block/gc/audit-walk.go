@@ -609,7 +609,13 @@ func (w *walker) roots(ctx context.Context) error {
 			if err != nil {
 				return false, err
 			}
-			if _, rest, err := ParseBlockKey(entry.GetRef()); err != nil || len(rest) != 0 {
+
+			// An attested root holds nothing, so it gives no edge.
+			if entry.GetHeld() == nil {
+				after = bytes.Clone(key)
+				return true, nil
+			}
+			if _, rest, err := ParseBlockKey(entry.GetHeld()); err != nil || len(rest) != 0 {
 				return false, errBadBlockKey
 			}
 
@@ -618,7 +624,7 @@ func (w *walker) roots(ctx context.Context) error {
 			if err != nil {
 				return false, err
 			}
-			k := walkKey(walkEdge, entry.GetRef(), []byte{walkRootNamer}, key)
+			k := walkKey(walkEdge, entry.GetHeld(), []byte{walkRootNamer}, key)
 			recs = append(recs, walkRecord{key: k, value: millis(expires)})
 			after = bytes.Clone(key)
 			return true, nil
@@ -1390,7 +1396,7 @@ func edgeHolds(ctx context.Context, rec *Records, state *LivenessState, key, nam
 			return false, err
 		}
 		entry, err := rec.GetRoot(ctx, bucketID, name)
-		return entry != nil && bytes.Equal(entry.GetRef(), key), err
+		return entry != nil && bytes.Equal(entry.GetHeld(), key), err
 	case walkListNamer:
 		// Read the parent's list and whether it holds: a list a park while
 		// Open released gave its children their downs, as tallyHolders

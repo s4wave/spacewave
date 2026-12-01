@@ -388,7 +388,7 @@ func makeScaleCapture(t *testing.T, dir string, size, bodyBytes int) (*recovery.
 	// Record the current World's root, as the Volume's root table does.
 	rootKey := append([]byte{2, 'R'}, binary.AppendUvarint(nil, uint64(len("synthetic-scale")))...)
 	rootKey = append(rootKey, []byte("synthetic-scale/current")...)
-	rootValue, err := (&block_gc.RootEntry{Ref: block_gc.BlockKey(current.GetRootRef())}).MarshalVT()
+	rootValue, err := (&block_gc.RootEntry{Target: &block_gc.RootEntry_Held{Held: block_gc.BlockKey(current.GetRootRef())}}).MarshalVT()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -176,7 +176,7 @@ func TestCloudMigrationSpaceCopyHeldFails(t *testing.T) {
 	}
 	syncer.upper = &corruptUpperStore{StoreOps: syncer.upper, bad: root.GetHash()}
 	dirtyUpper := block_store_writeback.NewMarkingStore(syncer.upper, syncer.MarkDirty)
-	overlay := newCloudOverlay(t.Context(), syncer.le, newSyncTestBlockStore(), dirtyUpper)
+	overlay := block.NewWriteCacheOverlay(t.Context(), syncer.le, newSyncTestBlockStore(), dirtyUpper, nil)
 	destination := NewTestProviderAccount(t, server.URL)
 	dst := &BlockStore{store: block_store.NewStore("held-space", overlay), forceSync: syncer.FlushNowUnordered}
 	destination.bstores = keyed.NewKeyedRefCount(func(id string) (keyed.Routine, *bstoreTracker) {
@@ -223,7 +223,7 @@ func TestCloudMigrationSpaceCopyHeld(t *testing.T) {
 	client := newTestPublicationClient(server, key, pid)
 	syncer := newDirtySyncExecuteTestController(t, client, nil)
 	upper := &sourceTrackingStore{ForwardRoots: block.ForwardRoots{StoreOps: volume_controller.NewBucketStore(vol, &bucket.Config{Id: "cloud-cache", Rev: 1})}}
-	overlay := newCloudOverlay(ctx, syncer.le, newSyncTestBlockStore(), block_store_writeback.NewMarkingStore(upper, syncer.MarkDirty))
+	overlay := block.NewWriteCacheOverlay(ctx, syncer.le, newSyncTestBlockStore(), block_store_writeback.NewMarkingStore(upper, syncer.MarkDirty), nil)
 	src := newSyncTestBlockStore()
 	root, _, err := src.PutBlock(ctx, []byte("space root"), nil)
 	if err != nil {

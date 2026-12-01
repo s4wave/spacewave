@@ -108,8 +108,12 @@ func (r *Records) reach(ctx context.Context, into *RootReach) error {
 	// Read the named roots.
 	var heads []*block.BlockRef
 	err := r.ScanRoots(ctx, func(bucketID, name string, entry *RootEntry) error {
-		// Keep the root's name beside the block its walk starts at.
-		ref, _, err := ParseBlockKey(entry.GetRef())
+		// Keep the root's name beside the block its walk starts at. An
+		// attested root holds nothing to walk.
+		if entry.GetHeld() == nil {
+			return nil
+		}
+		ref, _, err := ParseBlockKey(entry.GetHeld())
 		if err != nil {
 			return err
 		}

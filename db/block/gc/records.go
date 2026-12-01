@@ -1265,6 +1265,21 @@ func ParseNamedKey(rest []byte) (string, string, error) {
 	return string(rest[size : size+int(n)]), string(rest[size+int(n):]), nil //nolint:gosec // n fits the key.
 }
 
+// heldRootEntry returns the entry of a root that holds the block at key.
+func heldRootEntry(key []byte, lease string) *RootEntry {
+	return &RootEntry{Target: &RootEntry_Held{Held: key}, Lease: lease}
+}
+
+// TargetKey returns the block key the entry names, held or attested. A name
+// lookup reads it; a reader of holders reads GetHeld, which is nil for an
+// attested entry, since an attested root holds nothing.
+func (e *RootEntry) TargetKey() []byte {
+	if key := e.GetHeld(); key != nil {
+		return key
+	}
+	return e.GetAttested()
+}
+
 // GetRoot returns the entry of the root named name in bucketID, or nil when
 // the name is free.
 func (r *Records) GetRoot(ctx context.Context, bucketID, name string) (*RootEntry, error) {

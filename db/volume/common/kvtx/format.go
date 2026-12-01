@@ -374,7 +374,7 @@ func carryLegacyRoots(ctx context.Context, store kvtx.Store) error {
 		defer wtx.Discard()
 		rec := block_gc.NewRecords(wtx, livenessPrefix)
 		for _, root := range roots {
-			if err := rec.SetRoot(ctx, root.bucketID, root.name, &block_gc.RootEntry{Ref: block_gc.BlockKey(root.ref)}); err != nil {
+			if err := rec.SetRoot(ctx, root.bucketID, root.name, &block_gc.RootEntry{Target: &block_gc.RootEntry_Held{Held: block_gc.BlockKey(root.ref)}}); err != nil {
 				return err
 			}
 		}

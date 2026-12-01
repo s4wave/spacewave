@@ -82,6 +82,32 @@ func readUploadWatermark(ctx context.Context, tx kvtx.Tx) (uploadWatermark, erro
 	return mark, iter.Err()
 }
 
+// uploadsSettled reports whether the cloud holds every block written to the
+// local cache: the upload queue and the linked lane hold nothing. It gates
+// attested roots (block.NewWriteCacheOverlay): a root attested on a
+// cloud block holds nothing locally, so a block of its tree only the cache
+// has would be lost to the collector. A cache fill is queued too, so the gate
+// stays closed until the queue drains. Cost: one summary read and one ordered
+// index seek, only for a root move the cache refused.
+func (s *syncController) uploadsSettled(ctx context.Context) (bool, error) {
+	// Refuse while the linked lane holds chunks.
+	if s.linked != nil && !s.linked.settled() {
+		return false, nil
+	}
+
+	// Read the queue's positions: it is empty when no insertion is queued.
+	tx, err := s.store.NewTransaction(ctx, false)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Discard()
+	mark, err := readUploadWatermark(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	return mark.low > mark.last, nil
+}
+
 // writePendingUploadState records the summary in the marker transaction. A
 // summary without an epoch, new or written before epochs, draws one.
 func writePendingUploadState(ctx context.Context, tx kvtx.Tx, state *PendingUploadState) error {

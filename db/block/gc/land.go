@@ -98,9 +98,14 @@ const (
 //
 // A root's Previous must match the block the name holds, or Land writes nothing
 // and returns block.ErrRootMoved. A root must reference a block the store holds
-// or the batch stores. A root that references a lease and a block moves only
-// while the lease is live at now, or Land writes nothing and returns
-// ErrLeaseLapsed, so no root joins a lease the collector may be releasing.
+// or the batch stores, unless the writer marked it attested
+// (block.NamedRoot.Attested): onto a block the store lacks, such a root is
+// recorded attested, holds nothing, and every reader of holders, marks and
+// fronts reads it as a free name, so it frees and walks nothing on its own
+// account. Moving a name off an attested block appends no down. A root that
+// references a lease and a block moves only while the lease is live at now, or
+// Land writes nothing and returns ErrLeaseLapsed, so no root joins a lease the
+// collector may be releasing.
 //
 // A tombstone evicts a block's bytes and its proof but keeps its child list
 // and count, so a cache that evicts a live block leaves a hole the collector
@@ -237,8 +242,9 @@ func Land(
 
 	// Check every root before writing anything.
 	held := make([][]*block.BlockRef, len(moves))
+	attested := make([][]bool, len(moves))
 	for i, move := range moves {
-		if held[i], err = l.checkRoots(ctx, move.BucketID, move.Roots); err != nil {
+		if held[i], attested[i], err = l.checkRoots(ctx, move.BucketID, move.Roots); err != nil {
 			return nil, err
 		}
 	}
@@ -280,7 +286,7 @@ func Land(
 	// Move the roots.
 	for i, move := range moves {
 		for j, root := range move.Roots {
-			if err := l.moveRoot(ctx, move.BucketID, root, held[i][j]); err != nil {
+			if err := l.moveRoot(ctx, move.BucketID, root, held[i][j], attested[i][j]); err != nil {
 				return nil, err
 			}
 		}
@@ -391,41 +397,45 @@ type lander struct {
 type stageHeld = func(ctx context.Context, ref *block.BlockRef) (bool, error)
 
 // checkRoots refuses a root named twice, or one whose Previous differs from
-// the block it holds, and returns the block each root holds.
-func (l *lander) checkRoots(ctx context.Context, bucketID string, roots []block.NamedRoot) ([]*block.BlockRef, error) {
+// the block it names, and returns the block each root names and whether it is
+// attested, holding nothing.
+func (l *lander) checkRoots(ctx context.Context, bucketID string, roots []block.NamedRoot) ([]*block.BlockRef, []bool, error) {
 	// A change that moves one root name twice is refused whole, before
 	// anything lands. The name set keeps the check linear in the roots.
 	held := make([]*block.BlockRef, len(roots))
+	attested := make([]bool, len(roots))
 	names := make(map[string]struct{}, len(roots))
 	for i, root := range roots {
 		// Refuse a name the change moves twice.
 		if _, ok := names[root.Name]; ok {
-			return nil, errors.Errorf("root %q moves twice in one change", root.Name)
+			return nil, nil, errors.Errorf("root %q moves twice in one change", root.Name)
 		}
 		names[root.Name] = struct{}{}
 
-		// Compare the held block with the writer's Previous.
+		// Compare the named block, held or attested, with the writer's
+		// Previous.
 		entry, err := l.rec.GetRoot(ctx, bucketID, root.Name)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if entry != nil {
-			if held[i], _, err = ParseBlockKey(entry.GetRef()); err != nil {
-				return nil, err
+			if held[i], _, err = ParseBlockKey(entry.TargetKey()); err != nil {
+				return nil, nil, err
 			}
+			attested[i] = entry.GetHeld() == nil
 		}
 		if !SameRef(held[i], root.Previous) {
-			return nil, block.RootMoved(root.Name)
+			return nil, nil, block.RootMoved(root.Name)
 		}
 
 		// Refuse a root onto a lease that is not live.
 		if root.Lease != "" && !root.Ref.GetEmpty() {
 			if err := l.checkLease(ctx, root.Lease); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	}
-	return held, nil
+	return held, attested, nil
 }
 
 // checkLease returns ErrLeaseLapsed unless the lease id is live at the Land's
@@ -1346,34 +1356,48 @@ func (l *lander) requireListed(ctx context.Context, refs []*block.BlockRef, list
 }
 
 // moveRoot moves one named root from held to root.Ref, counting the holder it
-// adds and the one it removes.
-func (l *lander) moveRoot(ctx context.Context, bucketID string, root block.NamedRoot, held *block.BlockRef) error {
+// adds and the one it removes. wasAttested reports that the name was attested
+// on held, so it held nothing there and moving off it removes no holder.
+func (l *lander) moveRoot(ctx context.Context, bucketID string, root block.NamedRoot, held *block.BlockRef, wasAttested bool) error {
 	// A root that keeps its block changes no holder and only moves its
-	// lease.
-	entry := &RootEntry{Ref: BlockKey(root.Ref), Lease: root.Lease}
+	// lease, keeping its kind.
+	entry := heldRootEntry(BlockKey(root.Ref), root.Lease)
 	if root.Ref.GetEmpty() {
 		entry.Lease = ""
 	}
 	if !root.Ref.GetEmpty() && SameRef(root.Ref, held) {
+		if wasAttested {
+			entry.Target = &RootEntry_Attested{Attested: BlockKey(root.Ref)}
+		}
 		return l.rec.SetRoot(ctx, bucketID, root.Name, entry)
 	}
 
-	// Note the block the name held when a running adoption began.
+	// Note the block the name held when a running adoption began, none for
+	// an attested name.
 	if l.adopting {
-		if err := l.rec.NoteAdoptRoot(ctx, bucketID, root.Name, held); err != nil {
+		noted := held
+		if wasAttested {
+			noted = nil
+		}
+		if err := l.rec.NoteAdoptRoot(ctx, bucketID, root.Name, noted); err != nil {
 			return err
 		}
 	}
 
-	// Count the holder the root adds to its new block.
+	// Count the holder the root adds to its new block, or attest it.
 	if !root.Ref.GetEmpty() {
-		if err := l.holdRoot(ctx, root); err != nil {
+		attest, err := l.holdRoot(ctx, root)
+		if err != nil {
 			return err
+		}
+		if attest {
+			entry.Target = &RootEntry_Attested{Attested: BlockKey(root.Ref)}
 		}
 	}
 
-	// Count the holder it takes from its old block.
-	if !held.GetEmpty() && l.logs {
+	// Count the holder it takes from its old block, which an attested name
+	// never gave.
+	if !held.GetEmpty() && !wasAttested && l.logs {
 		l.down = append(l.down, BlockKey(held))
 	}
 
@@ -1385,42 +1409,48 @@ func (l *lander) moveRoot(ctx context.Context, bucketID string, root block.Named
 }
 
 // holdRoot counts the holder a root adds to the block it moves onto, which
-// must be stored or born in the batch.
-func (l *lander) holdRoot(ctx context.Context, root block.NamedRoot) error {
+// must be stored or born in the batch, and returns false. A root the writer
+// marked attested onto a block the store lacks gains no holder instead, and
+// holdRoot returns true: the store layered below holds the block, as
+// block.NamedRoot.Attested describes, and the collector reads the name as
+// free.
+func (l *lander) holdRoot(ctx context.Context, root block.NamedRoot) (bool, error) {
 	// A block the batch stores takes the root as a batch holder.
 	if b, ok := l.born[string(BlockKey(root.Ref))]; ok {
 		b.holders++
-		return nil
+		return false, nil
 	}
 
 	// A stored block gains a holder.
 	listed, err := l.holdStored(ctx, root.Ref)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if listed {
 		if l.logs {
 			key := BlockKey(root.Ref)
 			l.up = append(l.up, key)
-			return l.dequeue(ctx, key)
+			return false, l.dequeue(ctx, key)
 		}
-		return nil
+		return false, nil
 	}
 
 	// A block stored without a child list may be referenced only while the
-	// Volume keeps no logs. A block the store lacks may never be
-	// referenced.
+	// Volume keeps no logs. A block the store lacks may be referenced only by
+	// an attested root.
 	found, err := l.blocks.GetBlockExists(ctx, root.Ref)
 	if err != nil {
-		return err
+		return false, err
 	}
 	switch {
+	case !found && root.Attested():
+		return true, nil
 	case !found:
-		return errors.Wrapf(block.NotFoundError(root.Ref), "named root %q", root.Name)
+		return false, errors.Wrapf(block.NotFoundError(root.Ref), "named root %q", root.Name)
 	case l.logs:
-		return errors.Wrapf(block.ErrRefsUnknown, "named root %q on %s", root.Name, root.Ref.MarshalString())
+		return false, errors.Wrapf(block.ErrRefsUnknown, "named root %q on %s", root.Name, root.Ref.MarshalString())
 	}
-	return nil
+	return false, nil
 }
 
 // requireMoveHeld requires held, as move.Mode says, the tree each root of

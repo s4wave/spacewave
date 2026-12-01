@@ -786,7 +786,7 @@ func testLivenessLeases(t *testing.T) {
 		err = v.readRecords(ctx, func(rec *block_gc.Records) error {
 			for _, root := range []block.NamedRoot{y, w} {
 				entry, err := rec.GetRoot(ctx, "", root.Name)
-				if err != nil || entry.GetLease() != id || !bytes.Equal(entry.GetRef(), block_gc.BlockKey(root.Ref)) {
+				if err != nil || entry.GetLease() != id || !bytes.Equal(entry.GetHeld(), block_gc.BlockKey(root.Ref)) {
 					t.Fatalf("root %s is %v err %v, want held under the new lease", root.Name, entry, err)
 				}
 			}

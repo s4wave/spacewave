@@ -255,13 +255,13 @@ func poisonDataFile(t *testing.T, le *logrus.Entry, path, poison string) {
 	}
 
 	// Corrupt only the held root in this independent disposable copy.
-	entry := &block_gc.RootEntry{Ref: []byte{0xff}}
+	entry := &block_gc.RootEntry{Target: &block_gc.RootEntry_Held{Held: []byte{0xff}}}
 	if poison == "root" {
 		missing, err := block.BuildBlockRef([]byte("absent data root"), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		entry.Ref = block_gc.BlockKey(missing)
+		entry.Target = &block_gc.RootEntry_Held{Held: block_gc.BlockKey(missing)}
 	}
 	if poison == "absent-head" {
 		entry = nil

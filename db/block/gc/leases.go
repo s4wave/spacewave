@@ -290,7 +290,8 @@ func (r *Records) CarryFormat10Leases(ctx context.Context, limit int) (bool, err
 		if entry == nil {
 			continue
 		}
-		carried := &RootEntry{Ref: entry.GetRef(), Lease: id}
+		carried := entry.CloneVT()
+		carried.Lease = id
 		if err := r.SetRoot(ctx, o.bucketID, o.name, carried); err != nil {
 			return false, err
 		}

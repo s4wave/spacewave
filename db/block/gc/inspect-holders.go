@@ -140,8 +140,9 @@ func (c *Collector) InspectHolders(
 
 		// Stream roots once against the retained targets from every level.
 		return rec.ScanRoots(ctx, func(bucketID, name string, entry *RootEntry) error {
-			ref := retained[string(entry.GetRef())]
-			if ref == nil {
+			key := entry.GetHeld()
+			ref := retained[string(key)]
+			if key == nil || ref == nil {
 				return nil
 			}
 			return visit(-1, nil, HolderRow{Ref: ref, Root: &FrontRoot{BucketID: bucketID, Name: name}})

@@ -246,7 +246,7 @@ func makeFixtureWithConflict(t *testing.T, conflict bool) *fixture {
 	insert([]byte("native/checkpoint"), checkpoint)
 	rootKey := append([]byte{2, 'R'}, binary.AppendUvarint(nil, uint64(len("synthetic-space")))...)
 	rootKey = append(rootKey, []byte("synthetic-space/current")...)
-	insert(rootKey, &block_gc.RootEntry{Ref: block_gc.BlockKey(current.GetRootRef())})
+	insert(rootKey, &block_gc.RootEntry{Target: &block_gc.RootEntry_Held{Held: block_gc.BlockKey(current.GetRootRef())}})
 	listKey := append([]byte{2, 'c'}, block_gc.BlockKey(liveBody.GetRootRef())...)
 	if _, err := db.Exec("INSERT INTO volume VALUES (?,?)", listKey, block_gc.EncodeChildren(nil)); err != nil {
 		t.Fatal(err)

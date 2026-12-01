@@ -386,7 +386,7 @@ func TestRecoveryEvidence(t *testing.T) {
 				if scenario == "root-bucket" {
 					ref = source.GetWorlds()[3].GetRef().GetRootRef()
 				}
-				data, err := (&block_gc.RootEntry{Ref: block_gc.BlockKey(ref)}).MarshalVT()
+				data, err := (&block_gc.RootEntry{Target: &block_gc.RootEntry_Held{Held: block_gc.BlockKey(ref)}}).MarshalVT()
 				if err != nil {
 					t.Fatal(err)
 				}

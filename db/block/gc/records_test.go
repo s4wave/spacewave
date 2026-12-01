@@ -644,7 +644,7 @@ func TestInspectHolders(t *testing.T) {
 		{"b", "head", grandparent, ""},
 		{"b", "unrelated", new(block.BlockRef), ""},
 	} {
-		if err := rec.SetRoot(ctx, root.bucket, root.name, &RootEntry{Ref: BlockKey(root.ref), Lease: root.lease}); err != nil {
+		if err := rec.SetRoot(ctx, root.bucket, root.name, &RootEntry{Target: &RootEntry_Held{Held: BlockKey(root.ref)}, Lease: root.lease}); err != nil {
 			t.Fatal(err)
 		}
 	}
