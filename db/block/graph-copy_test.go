@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -31,10 +32,13 @@ type graphTestStore struct {
 	puts []string
 	// found holds, for each entry of puts, whether the put found its block.
 	found []bool
+	// asserted holds, by ref, whether the last put of the block asserted its
+	// refs.
+	asserted map[string]bool
 }
 
 func newGraphTestStore() *graphTestStore {
-	return &graphTestStore{RefStore: block_mock.NewRefStore(newOverlayMemoryStore())}
+	return &graphTestStore{RefStore: block_mock.NewRefStore(newOverlayMemoryStore()), asserted: make(map[string]bool)}
 }
 
 func (s *graphTestStore) PutBlockBatch(ctx context.Context, entries []*block.PutBatchEntry) ([]bool, error) {
@@ -58,6 +62,7 @@ func (s *graphTestStore) PutBlock(ctx context.Context, data []byte, opts *block.
 	s.mu.Lock()
 	s.puts = append(s.puts, ref.MarshalString())
 	s.found = append(s.found, existed)
+	s.asserted[ref.MarshalString()] = opts.GetRefsKnown()
 	s.mu.Unlock()
 	return ref, existed, nil
 }
@@ -163,6 +168,74 @@ func TestCopyGraphRebuildsGraphInPostOrder(t *testing.T) {
 			index(left) > index(root) || index(right) > index(root) {
 			t.Fatalf("%s order %v is not post-order", name, order)
 		}
+	}
+}
+
+// listedGraphStore serves its store's refs as listed, as a peer's answer is.
+type listedGraphStore struct {
+	*graphTestStore
+}
+
+func (s listedGraphStore) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
+	stored, err := s.graphTestStore.GetStoredBlock(ctx, ref)
+	if stored != nil {
+		stored.RefsSource = block.RefsListed
+	}
+	return stored, err
+}
+
+func (s listedGraphStore) GetStoredBlockBatch(ctx context.Context, refs []*block.BlockRef, fn block.StoredBlockFunc) error {
+	return block.GetStoredBlockEach(ctx, s, refs, fn)
+}
+
+// TestCopyGraphVerifiesListedRefs copies a graph whose refs a source only
+// lists, with a child cut from one list. Verify proves that block's refs with
+// the cut child, so the copy reads and writes the child before its parent and
+// asserts the parent's refs. A block Verify does not prove keeps its listed
+// refs unasserted, as without Verify.
+func TestCopyGraphVerifiesListedRefs(t *testing.T) {
+	// Build a source graph whose parent lists only one of its two children.
+	ctx := t.Context()
+	src := newGraphTestStore()
+	cut := src.put(t, "cut")
+	kept := src.put(t, "kept")
+	parent := src.put(t, "parent", kept)
+	unproved := src.put(t, "unproved")
+	root := src.put(t, "root", parent, unproved)
+
+	// Copy it, proving the cut child under the parent and nothing under
+	// the unproved block.
+	dst := newGraphTestStore()
+	err := block.CopyGraph(ctx, listedGraphStore{src}, dst, root, &block.GraphCopyOptions{
+		Verify: func(_ context.Context, ref *block.BlockRef, _ []byte, listed []*block.BlockRef) ([]*block.BlockRef, bool, error) {
+			switch {
+			case ref.EqualsRef(parent):
+				return append(slices.Clone(listed), cut), true, nil
+			case ref.EqualsRef(unproved):
+				return nil, false, nil
+			}
+			return listed, true, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The cut child is written before the parent, which asserts both refs.
+	at := func(ref *block.BlockRef) int { return slices.Index(dst.puts, ref.MarshalString()) }
+	if at(cut) < 0 || at(cut) > at(parent) {
+		t.Fatalf("write order %v does not put the cut child before its parent", dst.puts)
+	}
+	if got, _ := dst.GetRefs(parent); len(got) != 2 || !dst.asserted[parent.MarshalString()] {
+		t.Fatalf("parent refs = %v, asserted %v; want 2 asserted", got, dst.asserted[parent.MarshalString()])
+	}
+
+	// The unproved block keeps its listed refs unasserted.
+	if dst.asserted[unproved.MarshalString()] {
+		t.Fatal("unproved block's refs were asserted")
+	}
+	if !dst.asserted[root.MarshalString()] || !dst.asserted[cut.MarshalString()] {
+		t.Fatal("proved blocks' refs were not asserted")
 	}
 }
 

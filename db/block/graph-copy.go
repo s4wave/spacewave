@@ -43,6 +43,15 @@ type GraphCopyOptions struct {
 	// the copy continues, and writes the hole's ancestors without completing
 	// them. Without Missing, the copy returns the read error.
 	Missing func(ctx context.Context, ref *BlockRef) error
+	// Verify proves the refs of a block whose source only listed them, such
+	// as a peer's answer, from the block's stored bytes. It returns the refs
+	// and true when it proved them: the copy then follows those refs and
+	// writes the block with them asserted, so a Volume that frees marks its
+	// list. Proved refs hold every listed ref, so the copy never follows
+	// fewer children than the list names. It returns false to write the
+	// listed refs unasserted, the copy's behavior without Verify. It may keep
+	// data only by copying it.
+	Verify func(ctx context.Context, ref *BlockRef, data []byte, listed []*BlockRef) ([]*BlockRef, bool, error)
 }
 
 // CopySource is implemented by a store whose reads fill a cache. A graph copy
@@ -55,8 +64,8 @@ type CopySource interface {
 
 // CopyGraph copies the block DAG under root from src to dst by following the
 // outgoing refs src reports, and writes each block with its refs, so dst
-// rebuilds the same ref graph. It never decodes a block. A src that is a
-// CopySource is read through its copy source.
+// rebuilds the same ref graph. It never decodes a block, though opts.Verify
+// may. A src that is a CopySource is read through its copy source.
 //
 // Each block is written only after every block under it, in post-order, the
 // order a tree write produces. A destination that stages new blocks under a
@@ -65,8 +74,8 @@ type CopySource interface {
 //
 // Returns ErrNotFound or ErrUnavailable for a block src cannot serve, unless
 // Missing accepts it, and ErrRefsUnknown for a block src holds without its
-// refs, each wrapped with the block ref. Known, Complete, Visited and Missing
-// run on the calling goroutine, one at a time.
+// refs, each wrapped with the block ref. Known, Complete, Visited, Missing and
+// Verify run on the calling goroutine, one at a time.
 func CopyGraph(ctx context.Context, src, dst StoreOps, root *BlockRef, opts *GraphCopyOptions) error {
 	// Skip an empty root and fill missing options.
 	if root.GetEmpty() {
@@ -185,11 +194,31 @@ func (c *graphCopy) run(ctx context.Context, root *BlockRef) error {
 			}
 			continue
 		}
-		res.node.source = res.stored.RefsSource
-		if err := c.expand(ctx, res.node, res.stored.Data, res.stored.Refs); err != nil {
+		refs, err := c.verify(ctx, res.node, res.stored)
+		if err != nil {
+			return err
+		}
+		if err := c.expand(ctx, res.node, res.stored.Data, refs); err != nil {
 			return err
 		}
 	}
+}
+
+// verify sets what the node's write asserts and returns the refs to follow:
+// the stored refs as read, or the refs Verify proved for a block its source
+// only listed.
+func (c *graphCopy) verify(ctx context.Context, node *graphCopyNode, stored *StoredBlock) ([]*BlockRef, error) {
+	// Follow the stored refs unless Verify proves a listed block's refs.
+	node.source = stored.RefsSource
+	if c.opts.Verify == nil || node.source.Asserted() {
+		return stored.Refs, nil
+	}
+	refs, ok, err := c.opts.Verify(ctx, node.ref, stored.Data, stored.Refs)
+	if err != nil || !ok {
+		return stored.Refs, err
+	}
+	node.source = RefsAsserted
+	return refs, nil
 }
 
 // expand holds a read block until its write, queues its children that are

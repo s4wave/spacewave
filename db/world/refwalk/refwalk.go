@@ -575,20 +575,16 @@ func (w *Walker) readUntyped(ctx context.Context, n Node) (Visit, error) {
 			data = slices.Clone(data)
 		}
 	}
-	if n.Xfrm != nil {
-		if data, rd.DecodeErr = n.Xfrm.DecodeBlock(data); rd.DecodeErr != nil {
-			return rd, nil
-		}
+	rd.ScanHits, rd.Opaque, rd.DecodeErr = ScanBlock(n.Xfrm, data)
+	if rd.DecodeErr != nil {
+		return rd, nil
 	}
 
-	// Scan them.
-	var ok bool
-	rd.ScanHits, ok = ScanHits(data)
+	// List the scanned refs.
 	rd.Refs = make([]*block.BlockRef, len(rd.ScanHits))
 	for i, hit := range rd.ScanHits {
 		rd.Refs[i] = hit.Ref
 	}
-	rd.Opaque = !ok
 	return rd, nil
 }
 

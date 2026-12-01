@@ -94,9 +94,9 @@ func NewStageCopy(store, staged StoreOps, recheck bool) *StageCopy {
 }
 
 // Copy copies the graph under root from src, skipping each subtree the stage
-// holds. opts sets the copy's Reads, Visited, Forget and Missing. Copy sets
-// its Known and Complete. Call Flush before the root that references root
-// lands.
+// holds. opts sets the copy's Reads, Visited, Forget, Missing and Verify.
+// Copy sets its Known and Complete. Call Flush before the root that
+// references root lands.
 func (c *StageCopy) Copy(ctx context.Context, src StoreOps, root *BlockRef, opts GraphCopyOptions) error {
 	// Copy straight into a store that holds no roots, skipping what it stores.
 	opts.Known, opts.Complete = nil, nil

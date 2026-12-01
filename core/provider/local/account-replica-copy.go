@@ -544,8 +544,11 @@ func (a *ProviderAccount) copyAccountWorld(
 	store := so.GetBlockStore()
 	src := &absentSource{StoreOps: store, absent: absent}
 
-	// Copy the World, then make its holes the known-absent set.
-	if err := copyWorldGraph(ctx, store, src, progress.GetHead().GetRootRef(), visited, missing, mode); err != nil {
+	// Copy the World, proving listed refs while sync verification is on,
+	// then make its holes the known-absent set.
+	head := progress.GetHead()
+	verify := a.worldRefsVerifier(store, head)
+	if err := copyWorldGraph(ctx, store, src, head.GetRootRef(), visited, missing, verify, mode); err != nil {
 		return err
 	}
 	absent.replace(gen, holes.refs)

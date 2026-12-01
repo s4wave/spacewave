@@ -32,6 +32,7 @@ import (
 	"github.com/s4wave/spacewave/core/daemon"
 	device_flowgraph "github.com/s4wave/spacewave/core/device/flowgraph"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
+	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	resource_listener "github.com/s4wave/spacewave/core/resource/listener"
 	listener_control "github.com/s4wave/spacewave/core/resource/listener/control"
 	yield_policy "github.com/s4wave/spacewave/core/resource/listener/yieldpolicy"
@@ -69,6 +70,7 @@ func newServeCommand(
 	var udpListen string
 	var udpPeers cli.StringSlice
 	var takeover bool
+	var syncVerifyRefs bool
 	idleTimeout := defaultDaemonIdleTimeout
 
 	// Keep the bootstrap grant the Device enrolls through, then build the command.
@@ -122,8 +124,15 @@ func newServeCommand(
 				Usage:       "enroll this Device in a Space through the bootstrap grant at this path, such as a Spacewave OS image's grant",
 				Destination: &deviceGrant,
 			},
+			&cli.BoolFlag{
+				Name: "sync-verify-refs",
+				Usage: "prove the refs of each block a peer serves to the account replica copy from its bytes, " +
+					"so a Volume that frees marks the copied lists and stays settled; off writes them unverified",
+				Destination: &syncVerifyRefs,
+			},
 		}, append(append(frees.BuildFlags(), upgrade.BuildFlags()...), serveColdPackFlags()...)...),
 		Action: func(c *cli.Context) (retErr error) {
+			provider_local.SetSyncVerifyRefs(syncVerifyRefs)
 			return runWithRuntimeTrace(runtimeTracePath, func() error {
 				return runServeCommand(
 					c,

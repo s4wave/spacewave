@@ -823,3 +823,90 @@ func TestLinkedAnswerPeersAdmitsOnlyWriters(t *testing.T) {
 		t.Fatal("want the live session admitted only through the account settings")
 	}
 }
+
+// cutListStore serves its inner store's blocks with listed refs, as a peer
+// does, and cuts the first child from the list of one block.
+type cutListStore struct {
+	block.StoreOps
+	// cut is the block whose list loses its first child.
+	cut *block.BlockRef
+}
+
+// GetStoredBlock reads the inner block and lists its refs, cutting one.
+func (s *cutListStore) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
+	stored, err := s.StoreOps.GetStoredBlock(ctx, ref)
+	if err != nil || stored == nil {
+		return stored, err
+	}
+	refs := stored.Refs
+	if ref.EqualVT(s.cut) && len(refs) != 0 {
+		refs = refs[1:]
+	}
+	return &block.StoredBlock{Data: stored.Data, Refs: refs, RefsSource: block.RefsListed}, nil
+}
+
+// GetStoredBlockBatch reads each block through GetStoredBlock.
+func (s *cutListStore) GetStoredBlockBatch(ctx context.Context, refs []*block.BlockRef, fn block.StoredBlockFunc) error {
+	return block.GetStoredBlockEach(ctx, s, refs, fn)
+}
+
+// TestAccountReplicaCopyVerifiesListedRefs copies a World whose source lists
+// its refs and cuts a held child from the head root's list. With sync
+// verification on, the copy proves the root's refs from its bytes under the
+// World's transform and records the cut child among them, so the child keeps
+// its parent's hold. With it off, the root keeps the listed refs.
+func TestAccountReplicaCopyVerifiesListedRefs(t *testing.T) {
+	for _, verify := range []bool{true, false} {
+		t.Run(fmt.Sprintf("verify=%v", verify), func(t *testing.T) {
+			// Mount a seeded source Space and an empty destination Space.
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			account, so, head, _, _ := mountSeededReplicaSource(ctx, t)
+			dstSO, _ := mountEmptyReplicaDestination(ctx, t)
+			prev := SetSyncVerifyRefs(verify)
+			t.Cleanup(func() { SetSyncVerifyRefs(prev) })
+
+			// Hold the root's first child, complete, in the destination.
+			source := so.GetBlockStore()
+			root, err := source.GetStoredBlock(ctx, head.GetRootRef())
+			if err != nil || len(root.Refs) == 0 {
+				t.Fatalf("head root children: %d, %v", len(root.GetRefs()), err)
+			}
+			cut := root.Refs[0]
+			local := dstSO.GetBlockStore()
+			if err := block.CopyGraph(ctx, source, local, cut, nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := local.Sync(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := block.MarkRootComplete(ctx, local, cut); err != nil {
+				t.Fatal(err)
+			}
+
+			// Copy from a source that cuts that child from the root's list.
+			listed := &cutListStore{StoreOps: source, cut: head.GetRootRef()}
+			destination := &replicaDestination{SharedObject: so, store: &BlockStore{
+				store: block_store.NewStore("destination", local), readStore: block_store.NewStore("source", listed),
+			}}
+			progress := &AccountReplicaCopyState{Head: head}
+			if err := account.copyAccountWorld(ctx, destination, progress, &knownAbsent{}, func() {}, linkedCopy{}); err != nil {
+				t.Fatal(err)
+			}
+
+			// The destination's root names the cut child only when verified.
+			got, err := local.GetStoredBlock(ctx, head.GetRootRef())
+			if err != nil || got == nil {
+				t.Fatalf("destination root: %v, %v", got, err)
+			}
+			named := slices.ContainsFunc(got.Refs, cut.EqualVT)
+			t.Logf("root refs %d source %v names cut %v", len(got.Refs), got.RefsSource, named)
+			if verify && (!named || !got.RefsSource.Asserted()) {
+				t.Fatalf("verified root: %d refs, source %v, names cut %v", len(got.Refs), got.RefsSource, named)
+			}
+			if !verify && named {
+				t.Fatal("unverified root names the child its list cut")
+			}
+		})
+	}
+}
