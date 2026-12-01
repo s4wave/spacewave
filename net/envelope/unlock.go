@@ -1,7 +1,6 @@
 package envelope
 
 import (
-	"bytes"
 	"encoding/hex"
 
 	"github.com/aperturerobotics/util/scrub"
@@ -9,6 +8,7 @@ import (
 	"github.com/cloudflare/circl/secretsharing"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
+	"github.com/s4wave/spacewave/net/util/blake3legacy"
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
@@ -31,8 +31,7 @@ func UnlockEnvelope(
 	}
 
 	// Verify context hash.
-	expected := hashContext(context)
-	if !bytes.Equal(env.GetContextHash(), expected) {
+	if !contextHashMatches(env.GetContextHash(), context) {
 		return nil, nil, ErrContextMismatch
 	}
 
@@ -68,7 +67,7 @@ func UnlockEnvelope(
 			if !ok {
 				continue
 			}
-			dec, err := peer.DecryptWithPrivKey(priv, encCtx, ciphertexts[ci])
+			dec, err := peer.DecryptStoredWithPrivKey(priv, encCtx, ciphertexts[ci])
 			if err != nil {
 				continue
 			}
@@ -133,26 +132,53 @@ func UnlockEnvelope(
 	}
 	defer scrub.Scrub(scalarBytes)
 
-	// Derive encryption key and decrypt payload.
-	encKey := deriveEncKeyFromScalar(scalarBytes, envelopeID, context)
-	defer scrub.Scrub(encKey[:])
-	aead, err := chacha20poly1305.NewX(encKey[:])
+	// Derive the encryption key and decrypt the payload.
+	payload, err := openPayload(scalarBytes, envelopeID, context, env.GetCiphertext())
 	if err != nil {
 		return nil, nil, err
-	}
-
-	// Authenticate and decrypt the envelope payload with its stored nonce.
-	ct := env.GetCiphertext()
-	if len(ct) < aead.NonceSize() {
-		return nil, nil, ErrDecryptionFailed
-	}
-	nonce := ct[:aead.NonceSize()]
-	payload, err := aead.Open(nil, nonce, ct[aead.NonceSize():], nil)
-	if err != nil {
-		return nil, nil, ErrDecryptionFailed
 	}
 
 	// Report successful envelope recovery with the decrypted payload.
 	result.Success = true
 	return payload, result, nil
+}
+
+// openPayload decrypts the envelope ciphertext with the key derived from the
+// recovered scalar. When that fails, it retries with the key GoScript v0.5.5
+// browser builds derived (see blake3legacy).
+func openPayload(scalarBytes []byte, envelopeID, context string, ct []byte) ([]byte, error) {
+	// Open with the BLAKE3 key first.
+	encKey := deriveEncKeyFromScalar(scalarBytes, envelopeID, context)
+	payload, err := openWithKey(encKey, ct)
+	scrub.Scrub(encKey[:])
+	if err == nil {
+		return payload, nil
+	}
+
+	// Retry with the legacy key.
+	var legacyKey [32]byte
+	defer scrub.Scrub(legacyKey[:])
+	if !blake3legacy.DeriveKey(buildKeyDerivationContext(envelopeID, context), scalarBytes, legacyKey[:]) {
+		return nil, ErrDecryptionFailed
+	}
+	return openWithKey(legacyKey, ct)
+}
+
+// openWithKey authenticates and decrypts ct, a nonce followed by an
+// XChaCha20-Poly1305 ciphertext, with key.
+func openWithKey(key [32]byte, ct []byte) ([]byte, error) {
+	// Split the stored nonce from the sealed payload and open it.
+	aead, err := chacha20poly1305.NewX(key[:])
+	if err != nil {
+		return nil, err
+	}
+	if len(ct) < aead.NonceSize() {
+		return nil, ErrDecryptionFailed
+	}
+	nonce := ct[:aead.NonceSize()]
+	payload, err := aead.Open(nil, nonce, ct[aead.NonceSize():], nil)
+	if err != nil {
+		return nil, ErrDecryptionFailed
+	}
+	return payload, nil
 }

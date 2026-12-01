@@ -3,6 +3,11 @@ package envelope
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"os"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/s4wave/spacewave/net/crypto"
@@ -302,4 +307,62 @@ func TestBuildAndUnlockEnvelope(t *testing.T) {
 			t.Fatal("payload mismatch with key 2")
 		}
 	})
+}
+
+// TestUnlockGoScriptV055Envelopes unlocks envelopes the 6c16305ba771 release
+// built in a GoScript v0.5.5 browser build: a context of at most 64 bytes,
+// whose hash was correct, and a longer one, whose hash was not. Both payload
+// keys and grant ciphertexts use the legacy derivation.
+func TestUnlockGoScriptV055Envelopes(t *testing.T) {
+	data, err := os.ReadFile("testdata/goscript-v055-envelopes.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	contexts := map[int]string{
+		25: "local session envelope v1",
+		88: "spacewave recovery envelope " + strings.Repeat("x", 60),
+	}
+	want := make([]byte, 77)
+	for i := range want {
+		want[i] = byte(i)*3 + 1
+	}
+	var priv crypto.PrivKey
+	var opened int
+	for line := range strings.Lines(string(data)) {
+		line = strings.TrimSuffix(line, "\n")
+		name, rest, _ := strings.Cut(line, " ")
+		switch name {
+		case "priv":
+			raw, err := hex.DecodeString(rest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if priv, err = crypto.UnmarshalEd25519PrivateKey(raw); err != nil {
+				t.Fatal(err)
+			}
+		case "env":
+			lenStr, envHex, _ := strings.Cut(rest, " ")
+			n, _ := strconv.Atoi(lenStr)
+			context := contexts[n]
+			raw, err := hex.DecodeString(envHex)
+			if err != nil {
+				t.Fatal(err)
+			}
+			env := &Envelope{}
+			if err := env.UnmarshalVT(raw); err != nil {
+				t.Fatal(err)
+			}
+			got, result, err := UnlockEnvelope(context, env, []crypto.PrivKey{priv})
+			if err != nil || !result.GetSuccess() || !bytes.Equal(got, want) {
+				t.Errorf("unlock with a %d-byte context: success %v, err %v", n, result.GetSuccess(), err)
+			}
+			if _, _, err := UnlockEnvelope(context+"!", env, []crypto.PrivKey{priv}); !errors.Is(err, ErrContextMismatch) {
+				t.Errorf("unlock under another context: %v", err)
+			}
+			opened++
+		}
+	}
+	if opened != 2 {
+		t.Fatalf("read %d envelopes, want 2", opened)
+	}
 }

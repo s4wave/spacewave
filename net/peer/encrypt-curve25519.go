@@ -1,6 +1,7 @@
 package peer
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/ecdh"
 	"crypto/ed25519"
@@ -10,6 +11,7 @@ import (
 	"github.com/klauspost/compress/s2"
 	b58 "github.com/mr-tron/base58/base58"
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/net/util/blake3legacy"
 	"github.com/s4wave/spacewave/net/util/extra25519"
 	"github.com/zeebo/blake3"
 	"golang.org/x/crypto/chacha20poly1305"
@@ -171,6 +173,64 @@ func DecryptWithEd25519(
 	context string,
 	ciphertext []byte,
 ) ([]byte, error) {
+	return decryptWithEd25519(tPrivKey, context, ciphertext, deriveKey)
+}
+
+// DecryptStoredWithEd25519 decrypts stored ciphertext as DecryptWithEd25519
+// does, and when that fails, retries with the BLAKE3 output of GoScript v0.5.5
+// browser builds, which encrypted with it (see blake3legacy). Use it only to
+// read stored data such as grants and envelopes, never live traffic.
+func DecryptStoredWithEd25519(
+	tPrivKey ed25519.PrivateKey,
+	context string,
+	ciphertext []byte,
+) ([]byte, error) {
+	// Open with BLAKE3 first, and fall back to the legacy derivation.
+	msg, err := decryptWithEd25519(tPrivKey, context, ciphertext, deriveKey)
+	if err == nil {
+		return msg, nil
+	}
+	if legacy, lerr := decryptWithEd25519(tPrivKey, context, ciphertext, deriveLegacyKey); lerr == nil {
+		return legacy, nil
+	}
+	return nil, err
+}
+
+// keyDeriver derives a 32-byte key from a context and the concatenation of
+// parts.
+type keyDeriver func(context string, parts ...[]byte) ([]byte, error)
+
+// deriveKey derives a key with BLAKE3.
+func deriveKey(context string, parts ...[]byte) ([]byte, error) {
+	// Hash each part in order under the context.
+	h := blake3.NewDeriveKey(context)
+	for _, part := range parts {
+		if _, err := h.Write(part); err != nil {
+			return nil, err
+		}
+	}
+	return h.Sum(nil), nil
+}
+
+// deriveLegacyKey derives a key as GoScript v0.5.5 browser builds did.
+func deriveLegacyKey(context string, parts ...[]byte) ([]byte, error) {
+	// The legacy derivation hashes the joined material in one call.
+	material := bytes.Join(parts, nil)
+	defer scrub.Scrub(material)
+	out := make([]byte, 32)
+	if !blake3legacy.DeriveKey(context, material, out) {
+		return nil, errors.New("input too long for a legacy derived key")
+	}
+	return out, nil
+}
+
+// decryptWithEd25519 implements DecryptWithEd25519 with derive.
+func decryptWithEd25519(
+	tPrivKey ed25519.PrivateKey,
+	context string,
+	ciphertext []byte,
+	derive keyDeriver,
+) ([]byte, error) {
 	// Require a complete Ed25519 destination key before opening the message.
 	if len(tPrivKey) != 64 {
 		return nil, errors.Errorf("unexpected ed25519 private key len: %d", len(tPrivKey))
@@ -187,16 +247,10 @@ func DecryptWithEd25519(
 
 	// build the seed for the aes256 key
 	// ciphertext[:4] is msgNonce[:4]
-	seedHasher := blake3.NewDeriveKey("bifrost/peer encrypt curve25519 prefix " + context)
-	_, err := seedHasher.Write(tPubKey)
+	aes256Seed, err := derive("bifrost/peer encrypt curve25519 prefix "+context, tPubKey, ciphertext[:4])
 	if err != nil {
 		return nil, err
 	}
-	_, err = seedHasher.Write(ciphertext[:4])
-	if err != nil {
-		return nil, err
-	}
-	aes256Seed := seedHasher.Sum(nil)
 
 	// msgPubKey is the 32-byte per-message ed25519 pub key
 	var msgPubKey [32]byte
@@ -240,12 +294,11 @@ func DecryptWithEd25519(
 	}
 
 	// generate the nonce
-	msgNonceHasher := blake3.NewDeriveKey("bifrost/peer encrypt curve25519 nonce " + context)
-	_, err = msgNonceHasher.Write(msgPubKey[:])
+	msgPubKeyHash, err := derive("bifrost/peer encrypt curve25519 nonce "+context, msgPubKey[:])
 	if err != nil {
+		scrub.Scrub(sharedSecret)
 		return nil, err
 	}
-	msgPubKeyHash := msgNonceHasher.Sum(nil)
 
 	// use the first 24 bytes of msg pubkey hash as 24-byte nonce
 	msgNonce := msgPubKeyHash[:chacha20poly1305.NonceSizeX]
@@ -276,16 +329,10 @@ func DecryptWithEd25519(
 
 	// verify message: re-generate ed25519 private key
 	// mix pub key into 32-byte seed: blake3(context + msgSrc + tPubKey)
-	seedHasher = blake3.NewDeriveKey("bifrost/peer encrypt curve25519 " + context)
-	_, err = seedHasher.Write(msgSrc)
+	msgSeed, err := derive("bifrost/peer encrypt curve25519 "+context, msgSrc, tPubKey[:])
 	if err != nil {
 		return nil, err
 	}
-	_, err = seedHasher.Write(tPubKey[:])
-	if err != nil {
-		return nil, err
-	}
-	msgSeed := seedHasher.Sum(nil)
 
 	// generate the message priv key (ed25519) from seed
 	msgEdPrivKey := ed25519.NewKeyFromSeed(msgSeed[:])

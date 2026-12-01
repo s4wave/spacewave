@@ -102,7 +102,7 @@ func (g *SOGrant) DecryptInnerData(privKey crypto.PrivKey, sharedObjectID string
 	if err != nil {
 		return nil, err
 	}
-	innerDataDec, err := peer.DecryptWithPrivKey(
+	innerDataDec, err := peer.DecryptStoredWithPrivKey(
 		privKey,
 		BuildSOGrantEncContext(sharedObjectID, signer.String(), g.GetPeerId()),
 		g.GetInnerData(),

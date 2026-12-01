@@ -1,9 +1,11 @@
 package envelope
 
 import (
+	"bytes"
 	"strconv"
 	"strings"
 
+	"github.com/s4wave/spacewave/net/util/blake3legacy"
 	"github.com/zeebo/blake3"
 )
 
@@ -65,4 +67,15 @@ func buildGrantEncContext(envelopeID, context string, grantIndex int) string {
 func hashContext(context string) []byte {
 	h := blake3.Sum256([]byte(context))
 	return h[:]
+}
+
+// contextHashMatches reports whether hash is the hash of context, either the
+// BLAKE3 hash or the one GoScript v0.5.5 browser builds stored (see
+// blake3legacy).
+func contextHashMatches(hash []byte, context string) bool {
+	if bytes.Equal(hash, hashContext(context)) {
+		return true
+	}
+	legacy, ok := blake3legacy.Sum256([]byte(context))
+	return ok && bytes.Equal(hash, legacy[:])
 }

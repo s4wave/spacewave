@@ -49,16 +49,31 @@ func (c *SessionCredential) Sign(payload []byte) ([]byte, error) {
 	return c.priv.Sign(payload)
 }
 
-// Decrypt decrypts with the live key while excluding revocation, so grants and
-// envelopes addressed to the Session open through the handle.
+// Decrypt decrypts with the live key while excluding revocation.
 func (c *SessionCredential) Decrypt(context string, ciphertext []byte) ([]byte, error) {
+	return c.decrypt(peer.DecryptWithPrivKey, context, ciphertext)
+}
+
+// DecryptStored decrypts stored data with the live key while excluding
+// revocation, so grants and envelopes addressed to the Session open through
+// the handle.
+func (c *SessionCredential) DecryptStored(context string, ciphertext []byte) ([]byte, error) {
+	return c.decrypt(peer.DecryptStoredWithPrivKey, context, ciphertext)
+}
+
+// decrypt runs a decrypt function with the live key while excluding revocation.
+func (c *SessionCredential) decrypt(
+	decrypt func(crypto.PrivKey, string, []byte) ([]byte, error),
+	context string,
+	ciphertext []byte,
+) ([]byte, error) {
 	// Fence this synchronous decryption against credential revocation.
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
 	if c.priv == nil || c.ctx.Err() != nil {
 		return nil, ErrSigningUnavailable
 	}
-	return peer.DecryptWithPrivKey(c.priv, context, ciphertext)
+	return decrypt(c.priv, context, ciphertext)
 }
 
 // Raw serializes a live key for local credential storage.

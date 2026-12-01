@@ -38,6 +38,9 @@ type Decrypter interface {
 	// Decrypt decrypts ciphertext as DecryptWithPrivKey does with the
 	// handle's key.
 	Decrypt(context string, ciphertext []byte) ([]byte, error)
+	// DecryptStored decrypts ciphertext as DecryptStoredWithPrivKey does with
+	// the handle's key.
+	DecryptStored(context string, ciphertext []byte) ([]byte, error)
 }
 
 // DecryptWithPrivKey decrypts with the given private key.
@@ -60,6 +63,33 @@ func DecryptWithPrivKey(privKey crypto.PrivKey, context string, ciphertext []byt
 	switch t := spKey.(type) {
 	case *ed25519.PrivateKey:
 		return DecryptWithEd25519(*t, context, ciphertext)
+	default:
+		return nil, errors.Errorf("unhandled private key type: %s", privKey.Type().String())
+	}
+}
+
+// DecryptStoredWithPrivKey decrypts stored ciphertext with the given private
+// key, also accepting ciphertext from GoScript v0.5.5 browser builds (see
+// DecryptStoredWithEd25519). Use it only to read stored data, never live
+// traffic.
+//
+// Supported types: Ed25519, and any key handle implementing Decrypter.
+func DecryptStoredWithPrivKey(privKey crypto.PrivKey, context string, ciphertext []byte) ([]byte, error) {
+	// Let a key handle decrypt with the key it holds.
+	if d, ok := privKey.(Decrypter); ok {
+		return d.DecryptStored(context, ciphertext)
+	}
+
+	// Convert the private key to its standard representation.
+	spKey, err := crypto.PrivKeyToStdKey(privKey)
+	if err != nil {
+		return nil, err
+	}
+
+	// Dispatch decryption to the implementation for the key type.
+	switch t := spKey.(type) {
+	case *ed25519.PrivateKey:
+		return DecryptStoredWithEd25519(*t, context, ciphertext)
 	default:
 		return nil, errors.Errorf("unhandled private key type: %s", privKey.Type().String())
 	}
