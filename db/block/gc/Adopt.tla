@@ -57,10 +57,14 @@
 \* or adopted Volume refuses both, but root "stg", a stage or a lease, may
 \* move onto "g" or "h". The count gives "w" a raw tally that the settle
 \* leaves raw, and AdoptEnd refuses while that tally holds a holder the
-\* counts do not prove unheld: Proof is the listed blocks at zero on the
-\* queue, with no born mark and no up since the mark, closed under the blocks
-\* whose settled count the proof's lists account for, and any count the
-\* lists exceed is a doubt that refuses. NoLiveIgnored checks, against the
+\* counts do not prove unheld. The proof reads only an ancestry A of the
+\* listless blocks, which a scan of the lists in snapshots before the last
+\* step finds, so A may miss blocks or hold extra ones and AdoptEnd takes
+\* any A that holds the listless blocks. Proof is the blocks of A that are
+\* listed at zero on the queue, with no born mark and no up since the mark,
+\* closed under the blocks of A whose settled count the proof's lists
+\* account for, and any count of A the lists exceed is a doubt that
+\* refuses. NoLiveIgnored checks, against the
 \* roots' reach, which the proof never reads, that an adoption ignored no
 \* hold from a block a root reached.
 \*
@@ -164,19 +168,21 @@ Owned == Adopting /\ cursor.run = owner
 Settled == {b \in listed \ bmark : b \notin raw /\ Count(upLog, b) = 0}
 \* Downs(Z, b) is the holders the lists of the blocks Z give b.
 Downs(Z, b) == Cardinality({p \in Z : b \in Kids(p)})
-\* Seeds is the settled blocks at zero on the queue.
-Seeds == {b \in Settled : H[b] = 0 /\ b \in queued}
-RECURSIVE Close(_)
-Close(Z) ==
-  LET N == {b \in Settled \ Z : Downs(Z, b) = H[b]} IN
-  IF N = {} THEN Z ELSE Close(Z \cup N)
-\* Proof is the blocks the counts prove unheld.
-Proof == Close(Seeds)
-\* Doubt is a settled count the proof's lists exceed.
-Doubt == \E b \in Settled : Downs(Proof, b) > H[b]
-\* Ignored is the raw tally of the listless blocks the proof accounts for.
-Ignored(x) ==
-  IF ~Doubt /\ Count(upLog, x) = 0 /\ Downs(Proof, x) = H[x] THEN H[x] ELSE 0
+\* Seeds is the settled blocks of the ancestry A at zero on the queue.
+Seeds(A) == {b \in Settled \cap A : H[b] = 0 /\ b \in queued}
+RECURSIVE Close(_, _)
+Close(Z, A) ==
+  LET N == {b \in (Settled \cap A) \ Z : Downs(Z, b) = H[b]} IN
+  IF N = {} THEN Z ELSE Close(Z \cup N, A)
+\* Proof is the blocks of A the counts prove unheld.
+Proof(A) == Close(Seeds(A), A)
+\* Doubt is a settled count of A the proof's lists exceed.
+Doubt(A) == \E b \in Settled \cap A : Downs(Proof(A), b) > H[b]
+\* Ignored is the raw tally of the listless block x the proof over A
+\* accounts for, compared per block.
+Ignored(x, A) ==
+  IF ~Doubt(A) /\ Count(upLog, x) = 0 /\ Downs(Proof(A), x) = H[x]
+  THEN H[x] ELSE 0
 \* Reach is the blocks the roots reach through child lists, which only
 \* NoLiveIgnored reads.
 RECURSIVE ReachFrom(_)
@@ -336,7 +342,9 @@ AdoptEnd ==
   /\ Owned
   /\ cursor.pass = "settle"
   /\ cursor.at = Len(Lists)
-  /\ \A x \in Listless : Ignored(x) = H[x]
+  /\ \E A \in SUBSET Blocks :
+       /\ Listless \subseteq A
+       /\ \A x \in Listless : Ignored(x, A) = H[x]
   /\ liveIgnored' = \E x \in Listless : H[x] # 0 /\ x \in Reach
   /\ adoption' = "adopted"
   /\ cursor' = NoCursor

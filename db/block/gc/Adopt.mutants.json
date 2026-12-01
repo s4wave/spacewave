@@ -179,8 +179,8 @@
     "name": "the proof starts from every settled listed block, so it ignores a hold from a held holder",
     "replace": [
       [
-        "Seeds == {b \\in Settled : H[b] = 0 /\\ b \\in queued}",
-        "Seeds == Settled"
+        "Seeds(A) == {b \\in Settled \\cap A : H[b] = 0 /\\ b \\in queued}",
+        "Seeds(A) == Settled \\cap A"
       ]
     ],
     "expect": "NoLiveIgnored",
@@ -192,6 +192,17 @@
       [
         "Settled == {b \\in listed \\ bmark : b \\notin raw /\\ Count(upLog, b) = 0}",
         "Settled == {b \\in listed \\ bmark : b \\notin raw}"
+      ]
+    ],
+    "expect": "NoLiveIgnored",
+    "config": "Adopt.cfg"
+  },
+  {
+    "name": "the proof releases ancestry blocks whose counts did not settle",
+    "replace": [
+      [
+        "  LET N == {b \\in (Settled \\cap A) \\ Z : Downs(Z, b) = H[b]} IN",
+        "  LET N == {b \\in A \\ Z : Downs(Z, b) = H[b]} IN"
       ]
     ],
     "expect": "NoLiveIgnored",

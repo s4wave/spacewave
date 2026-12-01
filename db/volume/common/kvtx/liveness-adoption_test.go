@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1436,7 +1437,9 @@ func testLivenessAdoption(t *testing.T) {
 		// or through a chain of such blocks, and keeps W at one holder
 		// more than its namers, so the collector frees H and never W.
 		// The strict switch refuses as adoption did before the rule, and
-		// a lease or a listed parent on H refuses too.
+		// a lease or a listed parent on H refuses too, naming H. The proof
+		// reads only W's ancestry, so a Volume with much unrelated garbage
+		// on the queue adopts too.
 		hold := func(names ...string) func(t *testing.T, v *Volume, tr testTree) {
 			return func(t *testing.T, v *Volume, tr testTree) {
 				roots := []block.NamedRoot{{Name: "keep", Ref: tr["R"].Ref}}
@@ -1449,6 +1452,9 @@ func testLivenessAdoption(t *testing.T) {
 			name string
 			// add builds the blocks above H.
 			add []string
+			// loose is how many unrelated blocks without children the
+			// Volume stores and nothing holds.
+			loose int
 			// hold stores the tree and holds its blocks.
 			hold func(t *testing.T, v *Volume, tr testTree)
 			// garbage names the blocks the collector frees once the
@@ -1492,6 +1498,24 @@ func testLivenessAdoption(t *testing.T) {
 					t.Fatal(err)
 				}
 			}, garbage: []string{"H"}},
+			{name: "released replay cursor beside unrelated garbage", loose: 1000, hold: func(t *testing.T, v *Volume, tr testTree) {
+				// The cloud's shape: the released replay cursor on a
+				// Volume whose queue holds many more garbage blocks than
+				// one proof may read.
+				ctx := t.Context()
+				hold("W", "R")(t, v, tr)
+				if err := v.SetBucketRoots(ctx, "b", tr.entries(looseNames(1000)...), nil); err != nil {
+					t.Fatal(err)
+				}
+				cursor := []block.NamedRoot{{Name: "replay-cursor", Ref: tr["H"].Ref}}
+				if err := v.SetBucketRoots(ctx, "b", tr.entries("H"), cursor); err != nil {
+					t.Fatal(err)
+				}
+				cursor = []block.NamedRoot{{Name: "replay-cursor", Previous: tr["H"].Ref}}
+				if err := v.SetBucketRoots(ctx, "b", nil, cursor); err != nil {
+					t.Fatal(err)
+				}
+			}, garbage: append([]string{"H"}, looseNames(1000)...)},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				// Store the tree, then drop W's child list.
@@ -1505,6 +1529,9 @@ func testLivenessAdoption(t *testing.T) {
 				tr.add(t, "R")
 				for _, name := range tc.add {
 					tr.add(t, name, "H")
+				}
+				for _, name := range looseNames(tc.loose) {
+					tr.add(t, name)
 				}
 				tc.hold(t, v, tr)
 				err := collectorStore{v: v}.Update(ctx, func(rec *block_gc.Records, _ block.StoreOps) error {
@@ -1525,6 +1552,9 @@ func testLivenessAdoption(t *testing.T) {
 					res, err := v.Adopt(ctx)
 					if !errors.Is(err, block_gc.ErrAdoptUnknown) || res.Unknown != 1 || res.Ignored != 0 {
 						t.Fatalf("adopt strict=%v = %+v err %v, want W's holder refused", strict, res, err)
+					}
+					if !strict && !strings.Contains(err.Error(), "held by block "+tr["H"].Ref.MarshalString()) {
+						t.Fatalf("adopt refused with %v, want H named", err)
 					}
 					if state := livenessState(t, v); state.GetAdoption() == block_gc.Adoption_ADOPTION_ADOPTED {
 						t.Fatalf("state %v after the refusal, want not adopted", state)
@@ -1549,4 +1579,13 @@ func testLivenessAdoption(t *testing.T) {
 			})
 		}
 	})
+}
+
+// looseNames returns the names of n unrelated blocks without children.
+func looseNames(n int) []string {
+	names := make([]string, n)
+	for i := range names {
+		names[i] = "unrelated " + strconv.Itoa(i)
+	}
+	return names
 }

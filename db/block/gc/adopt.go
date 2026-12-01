@@ -388,6 +388,15 @@ type adoption struct {
 	strict bool
 	// slices counts the slices the run handled.
 	slices uint64
+	// listless holds the key of each block stored without a child list
+	// whose holders the settle noted in this run, up to ancestryLimit.
+	listless map[string]struct{}
+	// listlessOver reports that the settle noted more listless blocks than
+	// listless holds, so the garbage proof refuses.
+	listlessOver bool
+	// ancestry is the listless blocks' ancestry the garbage proof reads,
+	// or nil until the settle's last slice asks for it.
+	ancestry *ancestry
 }
 
 // count runs the adoption's passes from the cursor: it counts every holder
@@ -418,10 +427,26 @@ func (a *adoption) count(ctx context.Context) error {
 	// releases them. The settle also notes each holder of a block stored
 	// without a child list, and the last slice refuses when there is one, or
 	// marks the Volume adopted.
+	err = a.settlePass(ctx)
+	if !errors.Is(err, errNeedAncestry) {
+		return err
+	}
+
+	// Find the ancestry of the listless blocks the settle noted outside the
+	// writer, then run the last slice again, which proves their holders
+	// unheld from it.
+	if err := a.findAncestry(ctx); err != nil {
+		return err
+	}
+	return a.settlePass(ctx)
+}
+
+// settlePass runs the settle pass from the cursor, as count describes.
+func (a *adoption) settlePass(ctx context.Context) error {
 	return a.pass(ctx, AdoptPhase_ADOPT_PHASE_SETTLE, a.settleLists, func(rec *Records, blocks block.StoreOps, state *LivenessState, cur *AdoptCursor) error {
 		// Refuse when a holder references a block stored without a
 		// child list, unless the counts prove every such holder unheld.
-		if err := a.refuseUnknown(ctx, rec, blocks, state, cur); err != nil {
+		if err := a.refuseUnknown(ctx, rec, blocks, cur); err != nil {
 			return err
 		}
 
@@ -645,7 +670,8 @@ func (a *adoption) unlisted(ctx context.Context, blocks block.StoreOps, cur *Ado
 		return err
 	}
 
-	// Note the holders of each stored block.
+	// Note the holders of each stored block, and the block for the garbage
+	// proof. A store may run the transaction again, which notes the same.
 	for i, ok := range found {
 		if !ok {
 			continue
@@ -656,364 +682,22 @@ func (a *adoption) unlisted(ctx context.Context, blocks block.StoreOps, cur *Ado
 		}
 		cur.Unknown += n
 		a.res.UnknownSample = sample(a.res.UnknownSample, refs[i])
+		a.noteListless(lacking[i].key)
 	}
 	return nil
 }
 
-// refuseUnknown refuses the adoption with ErrAdoptUnknown when the settle
-// noted a holder of a block stored without a child list that the counts do
-// not prove unheld, as AdoptStrictness describes, and otherwise notes in the
-// result how many holders it ignored. It runs in the settle's last
-// transaction, after every count record settled.
-func (a *adoption) refuseUnknown(ctx context.Context, rec *Records, blocks block.StoreOps, state *LivenessState, cur *AdoptCursor) error {
-	// Pass a Volume without such a holder.
-	unknown := cur.GetUnknown()
-	if unknown == 0 {
-		return nil
+// noteListless notes the block at key for the garbage proof, or that the
+// settle noted more than ancestryLimit.
+func (a *adoption) noteListless(key []byte) {
+	if a.listless == nil {
+		a.listless = make(map[string]struct{})
 	}
-
-	// Prove the holders unheld unless strict, and refuse unless the proof
-	// covers every one.
-	var ignored uint64
-	if !a.strict {
-		var err error
-		if ignored, err = garbageHolds(ctx, rec, blocks, state); err != nil {
-			return err
-		}
+	if _, ok := a.listless[string(key)]; ok || len(a.listless) < ancestryLimit {
+		a.listless[string(key)] = struct{}{}
+		return
 	}
-	a.res.Ignored = ignored
-	if ignored != unknown {
-		return errors.Wrapf(ErrAdoptUnknown, "%d holders, %d proven unheld, sample %v", unknown, ignored, a.res.UnknownSample)
-	}
-	return nil
-}
-
-// garbageBudget bounds the records one garbage proof reads in the settle's
-// last transaction: the up log's keys since the mark, the queue entries, the
-// child lists it releases, and four records of each block those lists name.
-// A proof that needs more keeps the refusal, so the transaction holds the
-// writer about as long as a few settle slices.
-const garbageBudget = 16 * sliceRecords
-
-// Invariant: adopt ignores a hold only from a block proven unheld by roots,
-// leases and listed parents; it never consults walk reach.
-//
-// garbageHolds returns how many holders of blocks stored without a child
-// list the adoption's own counts prove unheld. A listed block is unheld when
-// the settle left it at zero, so no root in any bucket, leased or not, and no
-// listed parent holds it, and Land logged no up for it since the mark: the
-// queue holds it. A listed block is also unheld once the lists of unheld
-// blocks give it as many downs as its settled count, so the proof releases
-// the queue's lists through such chains, in rounds, as the collector's frees
-// would, and writes nothing. The graph is content-addressed, so a chain ends.
-// A block stored without a child list keeps its count as a plain tally, and
-// its holders are proven unheld when its downs equal that tally.
-//
-// Any doubt counts every holder as live: a Sweeping generation, whose counts
-// two kinds of record hold; a block born or given an up since the mark, whose
-// holders the logs hold; more downs than a count holds; or a proof past
-// garbageBudget. The downs Land logged since the mark are left out, which
-// only keeps holders.
-func garbageHolds(ctx context.Context, rec *Records, blocks block.StoreOps, state *LivenessState) (uint64, error) {
-	// Doubt the counts while Sweeping.
-	gen, err := rec.generation(ctx)
-	if err != nil || gen == Generation_GENERATION_SWEEPING {
-		return 0, err
-	}
-
-	// Read the blocks with an up since the mark, and seed the proof with the
-	// queue's unheld blocks.
-	p := &garbageProof{
-		rec:    rec,
-		budget: garbageBudget,
-		upped:  make(map[string]struct{}),
-		info:   make(map[string]garbageBlock),
-		downs:  make(map[string]uint64),
-		pushed: make(map[string]struct{}),
-	}
-	frontier, ok, err := p.seed(ctx, state.GetUpCursor())
-	if err != nil || !ok {
-		return 0, err
-	}
-
-	// Release the lists of each round's unheld blocks, and take the blocks
-	// they leave unheld into the next round.
-	for len(frontier) != 0 {
-		if frontier, ok, err = p.round(ctx, frontier); err != nil || !ok {
-			return 0, err
-		}
-	}
-	return p.unlistedHolds(ctx, blocks)
-}
-
-// garbageProof is the state of one garbageHolds proof.
-type garbageProof struct {
-	// rec reads the records of the settle's last transaction.
-	rec *Records
-	// budget is the records the proof may still read.
-	budget int
-	// upped holds the key of each block Land logged an up for since the
-	// mark.
-	upped map[string]struct{}
-	// info holds the records the proof read of each block, by key.
-	info map[string]garbageBlock
-	// downs counts the holders the unheld blocks' lists give each block, by
-	// key, one per list entry.
-	downs map[string]uint64
-	// pushed holds the key of each listed block the proof found unheld.
-	pushed map[string]struct{}
-}
-
-// garbageBlock is the records a garbage proof read of one block.
-type garbageBlock struct {
-	// state is what the block's records say of its holders.
-	state garbageState
-	// count is the count record's value, valid when counted.
-	count []byte
-	// counted reports a count record.
-	counted bool
-}
-
-// garbageState is what a block's records say of its holders to a garbage
-// proof.
-type garbageState int
-
-// The zero state is garbageLogged, so a block the proof never read counts as
-// doubt.
-const (
-	// garbageLogged is a block born or given an up since the mark, whose
-	// holders the logs hold beside its count.
-	garbageLogged garbageState = iota
-	// garbageListed is a block with a child list, whose settled count holds
-	// its holders.
-	garbageListed
-	// garbageListless is a block with neither a child list nor a hole
-	// record, whose count is the plain tally of its holders.
-	garbageListless
-	// garbageHole is a block with a hole record, which the Volume does not
-	// store.
-	garbageHole
-)
-
-// spend takes n reads from the budget, reporting false, and taking none,
-// when the budget lacks them.
-func (p *garbageProof) spend(n int) bool {
-	if n > p.budget {
-		return false
-	}
-	p.budget -= n
-	return true
-}
-
-// seed reads the keys of the up log from seq from on, then returns the
-// queue's blocks that are listed, unborn and without an up, at a zero
-// count, or false when the budget runs out.
-func (p *garbageProof) seed(ctx context.Context, from uint64) ([][]byte, bool, error) {
-	// Read the ups.
-	ok := true
-	err := p.rec.scanUps(ctx, from, func(_ uint64, keys []byte) (bool, error) {
-		var n int
-		err := eachKey(keys, func(key []byte) error {
-			n++
-			p.upped[string(key)] = struct{}{}
-			return nil
-		})
-		ok = p.spend(n)
-		return ok, err
-	})
-	if err != nil || !ok {
-		return nil, false, err
-	}
-
-	// Read the queue.
-	var queued [][]byte
-	err = p.rec.scanQueue(ctx, nil, func(_ uint64, ref *block.BlockRef) (bool, error) {
-		ok = p.spend(1)
-		queued = append(queued, BlockKey(ref))
-		return ok, nil
-	})
-	if err != nil || !ok {
-		return nil, false, err
-	}
-	return p.unheld(ctx, queued)
-}
-
-// round releases the child lists of frontier, giving each child a down per
-// entry, and returns the listed children it leaves unheld, or false on
-// doubt or when the budget runs out.
-func (p *garbageProof) round(ctx context.Context, frontier [][]byte) ([][]byte, bool, error) {
-	// Read the lists in one batch.
-	if !p.spend(len(frontier)) {
-		return nil, false, nil
-	}
-	reads := make([][]byte, len(frontier))
-	for i, key := range frontier {
-		reads[i] = p.rec.key(kindChildren, key)
-	}
-	lists, found, err := kvtx.GetBatch(ctx, p.rec.tx, reads)
-	if err != nil {
-		return nil, false, err
-	}
-
-	// Give each child its down. Each frontier block is listed, as the proof
-	// read it, in the same transaction.
-	touched := make(map[string]struct{})
-	for i, value := range lists {
-		if !found[i] {
-			return nil, false, nil
-		}
-		err := eachKey(listKeys(value), func(key []byte) error {
-			p.downs[string(key)]++
-			touched[string(key)] = struct{}{}
-			return nil
-		})
-		if err != nil {
-			return nil, false, err
-		}
-	}
-
-	// Find the children left unheld.
-	keys := make([][]byte, 0, len(touched))
-	for _, key := range slices.Sorted(maps.Keys(touched)) {
-		keys = append(keys, []byte(key))
-	}
-	return p.unheld(ctx, keys)
-}
-
-// unheld reads the records of keys the proof has not read, and returns the
-// listed, unborn blocks without an up among them whose downs equal their
-// settled count, each once, or false on doubt or when the budget runs out.
-func (p *garbageProof) unheld(ctx context.Context, keys [][]byte) ([][]byte, bool, error) {
-	// Read the blocks' records.
-	if ok, err := p.read(ctx, keys); err != nil || !ok {
-		return nil, false, err
-	}
-
-	// Take each listed block whose downs reach its count.
-	var out [][]byte
-	for _, key := range keys {
-		b := p.info[string(key)]
-		if b.state != garbageListed {
-			continue
-		}
-		holders := uint64(1)
-		if b.counted {
-			var err error
-			if holders, _, err = decodeHolders(b.count); err != nil {
-				return nil, false, err
-			}
-		}
-		downs := p.downs[string(key)]
-		if downs > holders {
-			return nil, false, nil
-		}
-		if _, done := p.pushed[string(key)]; downs == holders && !done {
-			p.pushed[string(key)] = struct{}{}
-			out = append(out, key)
-		}
-	}
-	return out, true, nil
-}
-
-// read reads the count, list, birth and hole records of the keys the proof
-// has not read, four batches of reads, or reports false when the budget
-// lacks them.
-func (p *garbageProof) read(ctx context.Context, keys [][]byte) (bool, error) {
-	// Gather the keys not read yet.
-	var fresh [][]byte
-	for _, key := range keys {
-		if _, ok := p.info[string(key)]; !ok {
-			fresh = append(fresh, key)
-		}
-	}
-	if len(fresh) == 0 {
-		return true, nil
-	}
-	if !p.spend(4 * len(fresh)) {
-		return false, nil
-	}
-
-	// Read each kind in one batch.
-	var values [4][][]byte
-	var found [4][]bool
-	for i, kind := range []byte{kindCount, kindChildren, kindAdoptBorn, kindHole} {
-		reads := make([][]byte, len(fresh))
-		for j, key := range fresh {
-			reads[j] = p.rec.key(kind, key)
-		}
-		var err error
-		if values[i], found[i], err = kvtx.GetBatch(ctx, p.rec.tx, reads); err != nil {
-			return false, err
-		}
-	}
-
-	// Note each block's records and the state they give it.
-	for j, key := range fresh {
-		state := garbageListless
-		_, up := p.upped[string(key)]
-		switch {
-		case found[2][j] || up:
-			state = garbageLogged
-		case found[1][j]:
-			state = garbageListed
-		case found[3][j]:
-			state = garbageHole
-		}
-		p.info[string(key)] = garbageBlock{state: state, count: values[0][j], counted: found[0][j]}
-	}
-	return true, nil
-}
-
-// unlistedHolds returns the holders the proof's downs account for of the
-// blocks stored without a child list: a block's whole plain tally when its
-// downs equal it, and nothing for a block with holders beyond them. A block
-// born or given an up since the mark, or a hole, counts nothing, and so does
-// one the Volume does not store, whose holders the settle did not note. It
-// returns zero on doubt.
-func (p *garbageProof) unlistedHolds(ctx context.Context, blocks block.StoreOps) (uint64, error) {
-	// Gather the unlisted blocks with downs.
-	var keys []string
-	var refs []*block.BlockRef
-	for _, key := range slices.Sorted(maps.Keys(p.downs)) {
-		b := p.info[key]
-		if b.state != garbageListless {
-			continue
-		}
-		if !b.counted {
-			return 0, nil
-		}
-		ref, rest, err := ParseBlockKey([]byte(key))
-		if err != nil || len(rest) != 0 {
-			return 0, errBadBlockKey
-		}
-		keys, refs = append(keys, key), append(refs, ref)
-	}
-	if len(refs) == 0 || !p.spend(len(refs)) {
-		return 0, nil
-	}
-
-	// Sum the tallies of the stored ones the downs cover.
-	stored, err := blocks.GetBlockExistsBatch(ctx, refs)
-	if err != nil {
-		return 0, err
-	}
-	var ignored uint64
-	for i, key := range keys {
-		if !stored[i] {
-			continue
-		}
-		n, err := parseCount(p.info[key].count)
-		if err != nil {
-			return 0, err
-		}
-		switch downs := p.downs[key]; {
-		case downs > n:
-			return 0, nil
-		case downs == n:
-			ignored += n
-		}
-	}
-	return ignored, nil
+	a.listlessOver = true
 }
 
 // listSlice is one slice of the child list records the count reads, with
