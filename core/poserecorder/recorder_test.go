@@ -21,7 +21,8 @@ import (
 
 // TestResumeMarksGap checks that a recorder reopening an object marks a gap
 // just after the committed history, so a reader never joins the last pose
-// before an outage to the first pose after it.
+// before an outage to the first pose after it, and that a non-finite pose
+// records nothing.
 func TestResumeMarksGap(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -47,6 +48,13 @@ func TestResumeMarksGap(t *testing.T) {
 	}
 	if err := rec.apply([]*posetrack.Pose{pose(1000)}); err != nil {
 		t.Fatal(err)
+	}
+	// A pose with an Inf component is skipped, not refused, so the
+	// subscription survives it and no series takes part of it.
+	bad := pose(1050)
+	bad.Transform.Position = &s4wave_scene.Vec3{X: math.Inf(1)}
+	if err := rec.apply([]*posetrack.Pose{bad}); err != nil {
+		t.Fatalf("non-finite pose: %v", err)
 	}
 	if err := rec.apply([]*posetrack.Pose{pose(1100)}); err != nil {
 		t.Fatal(err)
