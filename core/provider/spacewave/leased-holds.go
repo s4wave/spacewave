@@ -12,11 +12,11 @@ import (
 // The Volume keeps every stage and pin under its own bucket, shared by every
 // Space, so only the Space's handles know which ones are the Space's.
 //
-// Invariant: from the moment OpenStage or PinRoot returns until its release
-// starts, the stage or pin is recorded here. A writer holds each block it
-// stored and references again without a put under a named root, a stage or a
-// pin, so a listing of all three names every block a later root of the
-// writer can land on without a new upload probe.
+// Invariant: a stage is recorded here from the moment OpenStage returns, and
+// a pin from before it takes effect, until its release starts. A writer holds
+// each block it stored and references again without a put under a named root,
+// a stage or a pin, so a listing of all three names every block a later root
+// of the writer can land on without a new upload probe.
 type leasedHolds struct {
 	// mtx guards the fields, and is held across a listing so no stage or pin
 	// opens or ends while it runs.
@@ -64,10 +64,13 @@ func (h *leasedHolds) addStage(stage block.StoreOps, release func()) func() {
 	}
 }
 
-// addPin records an open pin of ref and returns the release that ends the
-// record and then calls release.
-func (h *leasedHolds) addPin(ref *block.BlockRef, release func()) func() {
-	// Count the pin.
+// pin records a pin of ref, then calls take to pin it, and returns the
+// release that ends the record and then calls take's release. The record
+// comes first so no listing misses a pin that has taken effect; a listing
+// between the record and the pin only lists ref early. A failed take ends the
+// record and returns its error.
+func (h *leasedHolds) pin(ref *block.BlockRef, take func() (func(), error)) (func(), error) {
+	// Count the pin before it takes effect.
 	key := ref.MarshalString()
 	h.mtx.Lock()
 	pin := h.pins[key]
@@ -78,18 +81,30 @@ func (h *leasedHolds) addPin(ref *block.BlockRef, release func()) func() {
 	pin.n++
 	h.mtx.Unlock()
 
+	// Take it, uncounting it on failure.
+	release, err := take()
+	if err != nil {
+		h.unpin(key, pin)
+		return nil, err
+	}
+
 	// Uncount it before the pin releases its root.
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			h.mtx.Lock()
-			if pin.n--; pin.n == 0 {
-				delete(h.pins, key)
-			}
-			h.mtx.Unlock()
+			h.unpin(key, pin)
 			release()
 		})
+	}, nil
+}
+
+// unpin uncounts one pin of the root at key.
+func (h *leasedHolds) unpin(key string, pin *leasedPin) {
+	h.mtx.Lock()
+	if pin.n--; pin.n == 0 {
+		delete(h.pins, key)
 	}
+	h.mtx.Unlock()
 }
 
 // list calls fn with each pinned root and each block an open stage holds. It

@@ -1051,4 +1051,17 @@ func TestBlockStoreListsLeasedRoots(t *testing.T) {
 	if got := listed(); len(got) != 0 {
 		t.Fatalf("leased roots %v after every release", got)
 	}
+
+	// A pin is listed while it takes effect, and one that fails is not.
+	var during map[string]bool
+	_, err = store.holds.pin(base, func() (func(), error) {
+		during = listed()
+		return nil, errors.New("pin refused")
+	})
+	if err == nil || !during[base.MarshalString()] {
+		t.Fatalf("pin taking effect listed %v, err %v", during, err)
+	}
+	if got := listed(); len(got) != 0 {
+		t.Fatalf("leased roots %v after a failed pin", got)
+	}
 }

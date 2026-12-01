@@ -864,14 +864,14 @@ func (b *BlockStore) SetRoots(ctx context.Context, entries []*block.PutBatchEntr
 // only there can a local collector free it.
 func (b *BlockStore) HoldsRoots() bool { return block.HoldsRoots(b.store) }
 
-// PinRoot pins a root in the local cache bucket and records the pin for the
-// fence answer.
+// PinRoot pins a root in the local cache bucket, recording the pin for the
+// fence answer before it takes effect.
 func (b *BlockStore) PinRoot(ctx context.Context, ref *block.BlockRef) (func(), error) {
-	release, err := block.PinRoot(ctx, b.store, ref)
-	if err != nil || b.holds == nil || ref.GetEmpty() {
-		return release, err
+	take := func() (func(), error) { return block.PinRoot(ctx, b.store, ref) }
+	if b.holds == nil || ref.GetEmpty() {
+		return take()
 	}
-	return b.holds.addPin(ref, release), nil
+	return b.holds.pin(ref, take)
 }
 
 // OpenStage returns a handle whose writes a stage in the local cache bucket
