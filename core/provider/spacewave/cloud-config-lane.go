@@ -589,7 +589,7 @@ func (h *cloudSOHost) publishPendingConfig(ctx context.Context) {
 		}
 
 		// End with the run, or retry the failed step after a wait.
-		if ctx.Err() != nil || errors.Is(err, errHostClosed) || errors.Is(err, errConfigUnapplied) {
+		if ctx.Err() != nil || errors.Is(err, errHostClosed) || errors.Is(err, errConfigUnapplied) || errors.Is(err, sobject.ErrStateWriteUnknown) {
 			return
 		}
 		if err == nil {
@@ -647,7 +647,7 @@ func (h *cloudSOHost) postPendingConfig(ctx context.Context, held *api.PendingSO
 			}
 		}
 		err := h.acceptConfigMutation(ctx, entry, invites, req.GetKeyEpoch().CloneVT(), true)
-		if err == nil || errors.Is(err, errConfigUnapplied) {
+		if err == nil || errors.Is(err, errConfigUnapplied) || errors.Is(err, sobject.ErrStateWriteUnknown) {
 			return err
 		}
 		// The cloud holds the change but the held state refused it: the

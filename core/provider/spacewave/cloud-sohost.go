@@ -1231,10 +1231,11 @@ func (h *cloudSOHost) acceptConfigMutation(
 		}
 	}
 
-	// Persist the cache and the new entry before publishing them.
+	// Persist the cache and the new entry before publishing them. A failed
+	// persist may have stored them, so it ends the host.
 	if h.persistVerifiedStateCache != nil {
 		if err := h.persistVerifiedStateCache(ctx, cache, []*sobject.SOConfigChange{entry}); err != nil {
-			return err
+			return h.persistUnknown(err)
 		}
 	}
 

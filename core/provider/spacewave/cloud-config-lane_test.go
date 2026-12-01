@@ -682,3 +682,44 @@ func TestConfigLaneStuckChangeNamesPhase(t *testing.T) {
 		t.Fatalf("queue behind a stuck change = %v; want a deadline naming the reconciling phase", err)
 	}
 }
+
+// TestConfigLaneAcceptPersistFailureEnds fails the persist of a change the
+// cloud accepted. The host ends with the change still stored, and the next
+// mount settles it from the chain without posting it again.
+func TestConfigLaneAcceptPersistFailureEnds(t *testing.T) {
+	// Queue a change, then fail every persist of a config entry.
+	f := newConfigLaneFixture(t)
+	a := f.host(t, nil)
+	change, revision := queueInvite(t, f, a)
+	persist := a.persistVerifiedStateCache
+	a.persistVerifiedStateCache = func(ctx context.Context, cache *api.VerifiedSOStateCache, changes []*sobject.SOConfigChange) error {
+		if len(changes) != 0 {
+			return errors.New("disk full")
+		}
+		return persist(ctx, cache, changes)
+	}
+	f.server.reply(0, func() { f.server.commit(f.genesis, change) })
+
+	// The accepted change does not apply, so the host ends.
+	publishOnce(t, a)
+	if !a.closed {
+		t.Fatal("host survived a failed persist of an accepted change")
+	}
+	a.close()
+	if err := a.awaitConfig(t.Context(), revision); !errors.Is(err, sobject.ErrStateWriteUnknown) {
+		t.Fatalf("await = %v; want an unknown outcome", err)
+	}
+	if p := f.stored(t); p.GetPhase() != api.PendingSOConfigPhase_PendingSOConfigPhase_QUEUED {
+		t.Fatalf("stored change = %v; want still queued", p)
+	}
+
+	// The next mount accepts it from the chain.
+	b := f.remount(t)
+	publishOnce(t, b)
+	if p := b.heldConfig(); p.GetPhase() != api.PendingSOConfigPhase_PendingSOConfigPhase_ACCEPTED {
+		t.Fatalf("remounted change = %v; want accepted", p)
+	}
+	if n := f.server.posts.Load(); n != 1 {
+		t.Fatalf("posts = %d; want 1", n)
+	}
+}
