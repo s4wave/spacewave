@@ -19,6 +19,7 @@ export const state = (v: Viewer) => {
   if (v.gl === 'none') return 'No 3D: this browser cannot draw it'
   if (v.scene === 'loading') return 'Opening the Scene'
   if (v.scene === 'gone') return 'Deleted by someone else'
+  if (v.scene === 'failed') return 'Scene read failed: Retry'
   if (v.mode === 'placing') return 'Placing: tap a spot'
   if (v.picker === 'list') return 'Picking what to place'
   if (v.picker === 'editing') return 'New tag: family, number, size'
@@ -42,6 +43,8 @@ export const state = (v: Viewer) => {
 const steps: Record<string, string> = {
   SceneOpens: 'it opens',
   SceneDeleted: 'someone deletes it',
+  SceneFails: 'the read fails',
+  RetryScene: 'you press Retry',
   LayerLoads: 'the splat loads',
   LayerFails: 'the read or write fails',
   Retry: 'you press Retry',
@@ -78,7 +81,7 @@ export const step = (action: string, from: Viewer, to: Viewer) =>
   state(from) === state(to) ? null : (steps[action] ?? null)
 
 export const group = (v: Viewer) =>
-  v.gl === 'none' || v.scene === 'gone'
+  v.gl === 'none' || v.scene === 'gone' || v.scene === 'failed'
     ? 'stopped'
     : v.mode === 'placing' ||
         v.save !== 'idle' ||

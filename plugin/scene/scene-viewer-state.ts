@@ -306,8 +306,9 @@ export function reducePin(state: PinState, event: PinEvent): PinState {
   }
 }
 
-// SceneStatus is the Scene object: opening, ready, or deleted.
-export type SceneStatus = 'loading' | 'ready' | 'gone'
+// SceneStatus is the Scene object: opening, ready, deleted, or its read
+// failed. A failed read says nothing about whether the Scene exists.
+export type SceneStatus = 'loading' | 'ready' | 'gone' | 'failed'
 
 // SceneButton is a press the viewer offers, as SceneViewer.tla names it.
 export type SceneButton =
@@ -355,8 +356,9 @@ export function sceneView(
   })
   if (!gl) return stopped('This browser cannot draw 3D')
   if (scene === 'loading') return stopped('Opening the Scene')
-  // ObjectViewer's not-found state draws a deleted Scene.
-  if (scene === 'gone') return stopped('')
+  // ObjectViewer's not-found state draws a deleted Scene, and a failed read
+  // draws its own status with Retry.
+  if (scene === 'gone' || scene === 'failed') return stopped('')
   const buttons: SceneButton[] = []
   // open is the placed things' list, the keyboard's way to what a marker
   // click opens.

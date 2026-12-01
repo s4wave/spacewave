@@ -350,13 +350,15 @@ function hasWebGL2(): boolean {
 }
 
 // sceneStatus is the Scene object's state: a value is ready once the saved
-// camera is read, a finished read with no value means the object was deleted.
+// camera is read, a read that settled with no value means the object was
+// deleted, and a read that failed is failed.
 function sceneStatus(
   scene: Resource<Scene | null>,
   cameraLoading: boolean,
 ): SceneStatus {
   if (scene.value) return cameraLoading ? 'loading' : 'ready'
-  return scene.loading ? 'loading' : 'gone'
+  if (scene.loading) return 'loading'
+  return scene.error ? 'failed' : 'gone'
 }
 
 // useSplatLayer runs the splat layer: it follows the watched Scene, writes a
@@ -558,7 +560,7 @@ function stoppedScreen(
   if (gl && status === 'gone') {
     return <ObjectViewerNotFoundState objectKey={sceneKey} />
   }
-  if (gl && scene.error) {
+  if (gl && status === 'failed' && scene.error) {
     return (
       <ViewerStatus
         state="failed"

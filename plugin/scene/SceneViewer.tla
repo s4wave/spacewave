@@ -11,17 +11,20 @@
 \* A Scene whose root frame is anchored on the Earth lets the person zoom out
 \* from the room to the globe and back with the same controls, with no mode
 \* to switch. Another writer may delete the Scene, take the person's write
-\* role away, or anchor or unanchor the root while the screen is open.
+\* role away, or anchor or unanchor the root while the screen is open. A
+\* failed read of the Scene says nothing about whether it exists, so it is
+\* its own state with Retry, never the deleted one.
 EXTENDS Naturals
 
 People == {"me"}
 Buttons == {"orbit", "open", "retry", "add", "place", "pick", "newtag", "create",
             "canceltag", "drop", "cancel", "retrysave", "discard", "addgraph",
-            "retrygraph", "drag", "retrypin", "discardpin", "globe"}
+            "retrygraph", "drag", "retrypin", "discardpin", "globe", "retryscene"}
 
 VARIABLES
   gl,     \* the browser can draw WebGL 2: ok or none
-  scene,  \* the Scene object: loading, ready, gone (deleted by another writer)
+  scene,  \* the Scene object: loading, ready, gone (deleted by another writer),
+          \* failed (its read failed)
   layer,  \* a layer: none (the Scene has none yet), loading, shown, failed
   role,   \* the person's role in the Space: writer or reader
   mode,   \* the tool: orbit, or placing (picking a spot for a new frame)
@@ -34,7 +37,7 @@ VARIABLES
 vars == <<gl, scene, layer, role, mode, save, picker, graph, pin, anchor>>
 
 TypeOK ==
-  /\ gl \in {"ok", "none"} /\ scene \in {"loading", "ready", "gone"}
+  /\ gl \in {"ok", "none"} /\ scene \in {"loading", "ready", "gone", "failed"}
   /\ layer \in {"none", "loading", "shown", "failed"} /\ role \in {"writer", "reader"}
   /\ mode \in {"orbit", "placing"} /\ save \in {"idle", "pending", "failed"}
   /\ picker \in {"closed", "list", "editing", "saving", "failed"}
@@ -45,7 +48,7 @@ Drawing == gl = "ok" /\ scene = "ready"
 
 \* The buttons on screen, derived from the state alone.
 Shown(p) ==
-  IF ~Drawing THEN {}
+  IF ~Drawing THEN (IF gl = "ok" /\ scene = "failed" THEN {"retryscene"} ELSE {})
   ELSE (IF layer = "shown" THEN {"orbit"} ELSE {})
     \cup (IF layer \in {"loading", "shown"} /\ mode = "orbit" THEN {"open"} ELSE {})
     \cup (IF layer = "failed" THEN {"retry"} ELSE {})
@@ -77,6 +80,7 @@ Hint(p) ==
   IF gl = "none" THEN "This browser cannot draw 3D"
   ELSE IF scene = "loading" THEN "Opening the Scene"
   ELSE IF scene = "gone" THEN "Object not found"
+  ELSE IF scene = "failed" THEN "Could not read the Scene"
   ELSE IF layer = "loading" THEN "Loading the splat"
   ELSE IF layer = "none" THEN "This Scene has no splat yet"
   ELSE IF picker = "saving" THEN "Creating the tag"
@@ -92,9 +96,19 @@ Press(b) == b \in Shown("me")
 SceneOpens == scene = "loading" /\ scene' = "ready" /\ layer' \in {"none", "loading"}
   /\ graph' \in {"none", "loading"} /\ anchor' \in {"none", "set"}
   /\ UNCHANGED <<gl, role, mode, save, picker, pin>>
-\* Another writer deletes the Scene; the open tool closes with it.
-SceneDeleted == scene # "gone" /\ scene' = "gone" /\ mode' = "orbit"
+\* Another writer deletes the Scene; the open tool closes with it. Only a
+\* read that answers can show the deletion.
+SceneDeleted == scene \in {"loading", "ready"} /\ scene' = "gone" /\ mode' = "orbit"
   /\ picker' = "closed" /\ UNCHANGED <<gl, layer, role, save, graph, pin, anchor>>
+\* The Scene's read fails as it opens; the screen offers Retry, which reads it
+\* again. A read that fails after the Scene opened shows the same screen and
+\* keeps the open tools for the reopen; the spec leaves that path out, since
+\* the tools' states across a reopen take it past the chart's state budget,
+\* and FailedSceneHasRetry depends on the Scene's state alone.
+SceneFails == scene = "loading" /\ scene' = "failed"
+  /\ UNCHANGED <<gl, layer, role, mode, save, picker, graph, pin, anchor>>
+RetryScene == Press("retryscene") /\ scene' = "loading"
+  /\ UNCHANGED <<gl, layer, role, mode, save, picker, graph, pin, anchor>>
 LayerLoads == scene = "ready" /\ layer = "loading" /\ layer' = "shown"
   /\ UNCHANGED <<gl, scene, role, mode, save, picker, graph, pin, anchor>>
 LayerFails == scene = "ready" /\ layer = "loading" /\ layer' = "failed"
@@ -178,7 +192,7 @@ Unanchored == scene = "ready" /\ anchor' = "none"
   /\ UNCHANGED <<gl, scene, layer, role, mode, save, picker, graph, pin>>
 
 Next ==
-  \/ SceneOpens \/ SceneDeleted \/ LayerLoads \/ LayerFails \/ Retry \/ Add
+  \/ SceneOpens \/ SceneDeleted \/ SceneFails \/ RetryScene \/ LayerLoads \/ LayerFails \/ Retry \/ Add
   \/ Place \/ Pick \/ NewTag \/ Create \/ CancelTag \/ TagCreated \/ TagRefused
   \/ Cancel \/ Drop \/ Saved \/ Rejected \/ RetrySave \/ Discard
   \/ Demoted \/ Promoted
@@ -195,6 +209,8 @@ NobodyIsStuck == S!NobodyIsStuck
 
 \* A browser without WebGL shows the reason and no controls.
 NoGLShowsNothing == gl = "none" => Shown("me") = {}
+\* A failed read of the Scene always offers Retry.
+FailedSceneHasRetry == gl = "ok" /\ scene = "failed" => "retryscene" \in Shown("me")
 \* A failed layer always offers Retry while the Scene draws.
 FailedLayerHasRetry == Drawing /\ layer = "failed" => "retry" \in Shown("me")
 \* A failed graph always offers Retry, and a failed pin always offers Discard.

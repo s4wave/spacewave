@@ -33,11 +33,22 @@
     "config": "SceneViewer.cfg"
   },
   {
+    "name": "a failed Scene read offers nothing",
+    "replace": [
+      [
+        "(IF gl = \"ok\" /\\ scene = \"failed\" THEN {\"retryscene\"} ELSE {})",
+        "{}"
+      ]
+    ],
+    "expect": "FailedSceneHasRetry",
+    "config": "SceneViewer.cfg"
+  },
+  {
     "name": "a browser without WebGL draws controls",
     "replace": [
       [
-        "IF ~Drawing THEN {}",
-        "IF scene # \"ready\" THEN {}"
+        "IF ~Drawing THEN (",
+        "IF scene # \"ready\" THEN ("
       ]
     ],
     "expect": "NoGLShowsNothing",
