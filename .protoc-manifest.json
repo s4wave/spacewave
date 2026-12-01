@@ -2034,6 +2034,16 @@
             "core/sobject/invite/invite.proto"
           ]
         },
+        "github.com/s4wave/spacewave/core/sobject/stateindex": {
+          "hash": "798b73120c45fe0589d2bed4202b294ee2fe91daf056d5ff99c9a450412d57bc",
+          "generatedFiles": [
+            "core/sobject/stateindex/stateindex.pb.go",
+            "core/sobject/stateindex/stateindex.pb.ts"
+          ],
+          "protoFiles": [
+            "core/sobject/stateindex/stateindex.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/core/sobject/statestore": {
           "hash": "4db511b0a1f626e3a82b1809854a0df81aa84d86a9a0a65af7db81d3b41e53c9",
           "generatedFiles": [

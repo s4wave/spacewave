@@ -1,0 +1,40 @@
+syntax = "proto3";
+package sobject.stateindex;
+
+option go_package = "github.com/s4wave/spacewave/core/sobject/stateindex;sobject_stateindex";
+
+// Descriptor is the root of a SharedObject state's index. Its hash names the
+// state: two states holding the same records have the same descriptor.
+message Descriptor {
+  // ConfigRecord is the record hash of the SharedObjectConfig.
+  bytes config_record = 1;
+  // CheckpointRecord is the record hash of the SOCheckpoint, or empty before
+  // the first checkpoint.
+  bytes checkpoint_record = 2;
+  // KeyEpochs is the hash of the root node of the key epoch list.
+  bytes key_epochs = 3;
+  // Ops is the hash of the root node of the operation list.
+  bytes ops = 4;
+  // Sequence is the hash of the root node of the position list.
+  bytes sequence = 5;
+  // ControlMessages is the hash of the root node of the control message list.
+  bytes control_messages = 6;
+}
+
+// Node is one node of a list's index tree. Its entries are in strictly
+// increasing key order.
+message Node {
+  // Level is 0 for a leaf, whose entries name records, and one more than its
+  // children's level otherwise.
+  uint32 level = 1;
+  // Entries are the node's records or children.
+  repeated Entry entries = 2;
+}
+
+// Entry is one key of a Node.
+message Entry {
+  // Key is the record's sort key in its list, or a child's first key.
+  bytes key = 1;
+  // Hash is the record hash at level 0, or the child node's hash above it.
+  bytes hash = 2;
+}
