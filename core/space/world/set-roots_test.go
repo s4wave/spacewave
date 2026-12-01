@@ -435,6 +435,11 @@ func testSetRootDeferredBorrowed(t *testing.T, expectWrite string) {
 	defer engRef.Release()
 	adapter := adapterOf(ctx, t, eng)
 
+	// Let the quiet Space's first cursor save land. Its root move lands every
+	// queued move without the landing hook, so a save still running would
+	// land the first write's moves while the stage holds the payload.
+	adapter.WaitBackground()
+
 	// A payload only the stage holds.
 	store := f.space(t).GetBlockStore()
 	stage, release, err := block.OpenStage(ctx, store)

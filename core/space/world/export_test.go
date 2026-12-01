@@ -15,6 +15,12 @@ import (
 // behind the last position before the Adapter saves it again.
 const ReplayCursorOperations = replayCursorOperations
 
+// WaitBackground waits until every background store of the Adapter ended,
+// such as a quiet Space's first cursor save, which lands the queued root moves.
+func (a *Adapter) WaitBackground() {
+	a.waitBackground()
+}
+
 // ReadSavedCursor returns the replay cursor the Adapter of so saved, or nil.
 func ReadSavedCursor(ctx context.Context, so sobject.SharedObject) (*ReplayCursor, error) {
 	return readSavedCursor(ctx, so)
