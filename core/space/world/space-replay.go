@@ -370,9 +370,7 @@ func (r *spaceReplay) writeRoot(ctx context.Context, transformConf *block_transf
 
 	// Write the root to the kept pages.
 	btx, bcs := block.NewTransaction(r.store(), xfrm, nil, nil)
-	root := world_block.NewWorld(initOp.GetFormat(), initOp.GetLastChangeDisable())
-	root.GraphSettings = initOp.GetGraphSettings().CloneVT()
-	bcs.SetBlock(root, true)
+	bcs.SetBlock(initOp.NewRoot(), true)
 	rootRef, _, err := btx.Write(ctx, true)
 	return rootRef, err
 }

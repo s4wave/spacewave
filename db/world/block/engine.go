@@ -205,6 +205,9 @@ type engineOptions struct {
 	// recordOps makes write transactions record their World operations, so
 	// a commit's Candidate carries them as its Operation.
 	recordOps bool
+	// emptyRoot is the World a state on an empty root starts from, or nil
+	// for the zero World.
+	emptyRoot *World
 }
 
 // admittedHead is a candidate root an Authority admitted and its decoded World
@@ -251,6 +254,16 @@ func WithRecordedOperations() EngineOption {
 func WithReaderPinDelay(delay time.Duration) EngineOption {
 	return func(o *engineOptions) {
 		o.readerPinDelay = delay
+	}
+}
+
+// WithEmptyRoot makes a state on an empty root start from root instead of the
+// zero World, which has the kv format and a changelog. An Authority that seeds
+// its World's first root elsewhere, such as a Space's replay, passes the same
+// root, so a write on the empty World reaches the World the Authority does.
+func WithEmptyRoot(root *World) EngineOption {
+	return func(o *engineOptions) {
+		o.emptyRoot = root
 	}
 }
 
@@ -1713,8 +1726,11 @@ func (e *Engine) newWorldState(
 
 	// Build the transaction and seed the decoded root.
 	btx, bcs := root.BuildTransactionWithStore(nil, store)
-	if rootBlock != nil {
+	switch {
+	case rootBlock != nil:
 		bcs.SetBlock(rootBlock.CloneVT(), false)
+	case e.emptyRoot != nil && root.GetRef().GetRootRef().GetEmpty():
+		bcs.SetBlock(e.emptyRoot.CloneVT(), !readOnly)
 	}
 
 	// Build the state. A read-only state writes nothing, so its transaction

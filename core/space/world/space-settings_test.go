@@ -306,3 +306,30 @@ func TestLookupSpaceIndexObjectTypeReturnsEmptyWithoutDurableIndexMetadata(t *te
 		})
 	}
 }
+
+// TestSetSpaceSettingsOnSeededWorld checks that set-settings on a World seeded
+// with only its transform, a new cloud Space's first operation, reaches the
+// same World and seqno as a local write on the Space's engine and as replay.
+// It fails when the engine starts the empty World as the zero World, in the kv
+// format with a changelog, which batches the operation's changes into fewer
+// seqnos than replay's World without one counts.
+func TestSetSpaceSettingsOnSeededWorld(t *testing.T) {
+	// Resolve set-settings for both paths.
+	lookupOp := func(_ context.Context, opTypeID string) (world.Operation, error) {
+		if opTypeID == space_world_ops.SetSpaceSettingsOpTypeID {
+			return &space_world_ops.SetSpaceSettingsOp{}, nil
+		}
+		return nil, nil
+	}
+
+	// Run the same operation through replay and the engine.
+	op := space_world_ops.NewSetSpaceSettingsOp("", &space_world.SpaceSettings{IndexPath: "/files"}, true, time.Unix(1700000000, 0))
+	replayed, local := space_world.SeededWorldHeads(t, lookupOp, func(ctx context.Context, ws world.WorldState) error {
+		_, _, err := ws.ApplyWorldOp(ctx, op, "")
+		return err
+	})
+	if !replayed.Root.EqualsRef(local.Root) || replayed.Seqno != local.Seqno {
+		t.Fatalf("replay reaches %s at seqno %d, the engine %s at seqno %d",
+			replayed.Root.MarshalString(), replayed.Seqno, local.Root.MarshalString(), local.Seqno)
+	}
+}

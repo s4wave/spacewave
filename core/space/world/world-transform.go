@@ -46,6 +46,16 @@ func SpaceInitWorldOp() *InitWorldOp {
 	return &InitWorldOp{LastChangeDisable: true, Format: world_block.NewestWorldFormat}
 }
 
+// NewRoot returns the root of the empty World the operation describes: its
+// format, changelog setting and graph settings. Every path that starts a
+// Space's World, replay and a live engine alike, starts from this root, so
+// they reach the same World for the same operations.
+func (i *InitWorldOp) NewRoot() *world_block.World {
+	root := world_block.NewWorld(i.GetFormat(), i.GetLastChangeDisable())
+	root.GraphSettings = i.GetGraphSettings().CloneVT()
+	return root
+}
+
 // Validate checks the operation's transform, format and graph settings.
 func (i *InitWorldOp) Validate() error {
 	if err := i.GetTransformConf().Validate(); err != nil {

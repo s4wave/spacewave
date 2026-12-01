@@ -2,10 +2,13 @@ package space_world
 
 import (
 	"context"
+	"testing"
 	"time"
 
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
+	world_block "github.com/s4wave/spacewave/db/world/block"
 )
 
 // ReplayCursorOperations is how many positions the saved replay may fall
@@ -29,6 +32,60 @@ func WriteSavedCursor(ctx context.Context, so sobject.SharedObject, cursor *Repl
 		return err
 	}
 	return writeLocalState(ctx, so, ReplayCursorStoreID, replayCursorKey, data)
+}
+
+// SeededWorldHeads runs change on a World seeded with only its transform, as a
+// cloud Space is created, once as replay runs an operation and once as the
+// engine serve opens runs a local write, and returns both heads. lookupOp
+// resolves the operations change applies.
+func SeededWorldHeads(t *testing.T, lookupOp world.LookupOp, change func(context.Context, world.WorldState) error) (replayed, local world.Head) {
+	t.Helper()
+	ctx := t.Context()
+	r, start := newWorldReplay(t)
+	r.a.lookupOp = lookupOp
+	seeded := &InnerState{HeadRef: &bucket.ObjectRef{TransformConf: start.GetHeadRef().GetTransformConf()}}
+
+	// Replay the change.
+	next, reason, err := r.commitOn(ctx, seeded, "change failed", func(btx *world_block.EngineTx) (bool, error) {
+		err := change(ctx, btx)
+		return err == nil, err
+	})
+	if err != nil || reason != "" {
+		t.Fatal(reason, err)
+	}
+	seqno, err := r.seqno(ctx, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed = world.Head{Root: next.GetHeadRef().GetRootRef(), Seqno: seqno}
+
+	// Write the change on the engine serve opens at the seeded head.
+	cursor, err := r.a.newCursor(ctx, r.a.pages, seeded.GetHeadRef())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cursor.Release()
+	eng, err := world_block.NewEngine(ctx, r.a.le, cursor, lookupOp, nil, false, r.a.engineOptions()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+	tx, err := eng.NewBlockEngineTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := change(ctx, tx); err != nil {
+		tx.Discard()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	seqno, err = eng.GetSeqno(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return replayed, world.Head{Root: eng.GetRootRef().GetRootRef(), Seqno: seqno}
 }
 
 // SetAdmittedHook makes fn see each candidate an Adapter keeps until the

@@ -519,18 +519,12 @@ func (a *Adapter) serve(ctx context.Context) (*Engine, error) {
 		state = a.headState
 	})
 
-	// Choose the engine's options.
-	engineOpts := []world_block.EngineOption{world_block.WithRecordedOperations()}
-	if a.opts.ReaderPinDelay != nil {
-		engineOpts = append(engineOpts, world_block.WithReaderPinDelay(*a.opts.ReaderPinDelay))
-	}
-
 	// Open the engine there and publish it.
 	cursor, err := a.newCursor(ctx, a.pages, state.GetHeadRef())
 	if err != nil {
 		return nil, err
 	}
-	bengine, err := world_block.NewEngine(ctx, a.le, cursor, a.lookupOp, a, a.opts.Verbose, engineOpts...)
+	bengine, err := world_block.NewEngine(ctx, a.le, cursor, a.lookupOp, a, a.opts.Verbose, a.engineOptions()...)
 	if err != nil {
 		cursor.Release()
 		return nil, err
@@ -541,6 +535,20 @@ func (a *Adapter) serve(ctx context.Context) (*Engine, error) {
 		broadcast()
 	})
 	return engine, nil
+}
+
+// engineOptions returns the options of the engine serve opens. A seeded
+// World's first change starts from the root replay writes before it, so a
+// local candidate on the empty World is the World every replica replays.
+func (a *Adapter) engineOptions() []world_block.EngineOption {
+	opts := []world_block.EngineOption{
+		world_block.WithRecordedOperations(),
+		world_block.WithEmptyRoot(SpaceInitWorldOp().NewRoot()),
+	}
+	if a.opts.ReaderPinDelay != nil {
+		opts = append(opts, world_block.WithReaderPinDelay(*a.opts.ReaderPinDelay))
+	}
+	return opts
 }
 
 // reachedLocked reports whether the installed head is at or past target's
