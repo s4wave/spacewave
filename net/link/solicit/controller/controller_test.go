@@ -500,6 +500,22 @@ func TestLinkRemovalWaitsForDuplicateEstablishLinkValues(t *testing.T) {
 	})
 }
 
+// TestLoopbackLinkNotSolicited checks that a peer's link to itself, which a
+// subscribe to the peer's own service establishes, starts no solicitation: a
+// session paired with itself would answer nothing and stall every exchange
+// that asks it, such as a block fetch.
+func TestLoopbackLinkNotSolicited(t *testing.T) {
+	c := newTestSolicitController(t)
+	ls := newTestLinkState(peer.ID("a"), peer.ID("a"))
+	c.addLink(ls.ml)
+	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		if len(c.links) != 0 {
+			t.Fatal("loopback link was tracked for solicitation")
+		}
+	})
+	c.removeLink(ls.ml.GetLinkUUID())
+}
+
 func TestControlStreamLocalSnapshotRemoteHashesRefresh(t *testing.T) {
 	// Prepare the remote hash set and a tracked physical link.
 	c := newTestSolicitController(t)

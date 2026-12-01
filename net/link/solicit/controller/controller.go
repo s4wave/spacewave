@@ -496,8 +496,14 @@ func (c *Controller) handleEstablishLink(
 	return nil, nil
 }
 
-// addLink registers a new link for solicitation.
+// addLink registers a new link for solicitation. A loopback link pairs no two
+// peers, so it is not solicited on.
 func (c *Controller) addLink(ml link.MountedLink) {
+	// Skip a peer's link to itself.
+	if link.IsLoopback(ml) {
+		return
+	}
+
 	// Snapshot link identity and derive the canonical session state.
 	uuid := ml.GetLinkUUID()
 	localPeer := ml.GetLocalPeer()

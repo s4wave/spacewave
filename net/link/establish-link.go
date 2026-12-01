@@ -12,6 +12,8 @@ import (
 var holdOpenDur = time.Second * 10
 
 // EstablishLinkWithPeer is a directive to establish a link with a peer.
+// A directive whose target is the transport's own peer resolves to the
+// transport's loopback link (see IsLoopback).
 //
 // Value: Link
 type EstablishLinkWithPeer interface {
@@ -50,7 +52,7 @@ func (d *establishLinkWithPeer) EstablishLinkSourcePeerId() peer.ID {
 }
 
 // Validate validates the directive.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation to see if the values "look correct".
 func (d *establishLinkWithPeer) Validate() error {
 	if len(d.dest) == 0 {
 		return errors.Wrap(peer.ErrEmptyPeerID, "destination")

@@ -38,9 +38,15 @@ func (c *Controller) handleEstablishLink(ctx context.Context, di directive.Insta
 
 // HandleValueAdded is called when a value is added to the directive.
 func (e *establishLinkHandler) HandleValueAdded(inst directive.Instance, val directive.AttachedValue) {
+	// Require the added directive value to identify a mounted link.
 	vl, ok := val.GetValue().(link.MountedLink)
 	if !ok {
 		e.c.le.Warn("EstablishLink value was not a Link")
+		return
+	}
+
+	// A loopback link pairs no two peers, so pubsub opens no session on it.
+	if link.IsLoopback(vl) {
 		return
 	}
 	e.c.le.Debugf("got link with uuid %v", vl.GetLinkUUID())

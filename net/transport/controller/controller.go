@@ -99,6 +99,11 @@ type Controller struct {
 	// tpt is the transport.
 	// nil until resolved
 	tpt transport.Transport
+	// loopback is the transport's link to its own peer, whose streams the
+	// controller mounts as it mounts a remote peer's. Resolving
+	// EstablishLinkWithPeer to the local peer returns it.
+	// nil while tpt is nil
+	loopback *mountedLink
 	// links is the set of active links, keyed by link uuid.
 	links map[uint64]*registeredLink
 	// linksByPeerID is the set of links keyed by peer id.
@@ -219,11 +224,16 @@ func (c *Controller) Execute(ctx context.Context) error {
 	execCtx, execCtxCancel := context.WithCancel(ctx)
 	defer execCtxCancel()
 
-	// set handles
+	// Publish the running transport and its loopback link.
 	c.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
+		// Set the state the resolvers wait on, then wake them.
 		c.execCtx = execCtx
 		c.peerID = localPeerID
 		c.tpt = tpt
+		c.loopback = newMountedLink(c.le, c.verbose, link.NewLoopbackLink(execCtx, localPeerID, tpt.GetUUID(),
+			func(lnk link.Link, strm stream.Stream, opts stream.OpenOpts) {
+				c.HandleIncomingStream(execCtx, tpt, lnk, strm, opts)
+			}))
 		broadcast()
 	})
 
@@ -234,6 +244,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 			c.execCtx = nil
 			c.peerID = ""
 			c.tpt = nil
+			c.loopback = nil
 			for _, link := range c.links {
 				c.flushEstablishedLink(link, true)
 			}
@@ -265,6 +276,22 @@ func (c *Controller) GetTransport(ctx context.Context) (transport.Transport, err
 		return tpt != nil && c.peerID != "", nil
 	})
 	return tpt, err
+}
+
+// waitLoopback waits for the transport and returns its loopback link, with a
+// channel that closes when the transport stops and the link with it.
+func (c *Controller) waitLoopback(ctx context.Context) (*mountedLink, <-chan struct{}, error) {
+	var lb *mountedLink
+	var done <-chan struct{}
+	err := c.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
+		lb = c.loopback
+		if lb == nil {
+			return false, nil
+		}
+		done = c.execCtx.Done()
+		return true, nil
+	})
+	return lb, done, err
 }
 
 // HandleDirective asks if the handler can resolve the directive.

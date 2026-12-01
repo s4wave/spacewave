@@ -105,8 +105,17 @@ func (t *SessionTransport) AuthorizeSpacePeer(ctx context.Context, spaceID strin
 	return t.authorizeSpace(ctx, spaceID, remotePeer)
 }
 
-// authorizeStream applies the rule a stream was admitted under again.
+// authorizeStream applies the rule a stream was admitted under again. A
+// stream from this transport's own peer is admitted: it can only arrive on the
+// loopback link, since the link handshake proves the peer's key and the
+// transport refuses a dialed link to itself, so it comes from this process.
 func (t *SessionTransport) authorizeStream(ctx context.Context, key streamAdmission) error {
+	// The Session reads its own streams.
+	if key.remotePeer == t.peerID {
+		return nil
+	}
+
+	// Apply the account's rule, or the Space's.
 	if key.spaceID == "" {
 		return t.AuthorizePeer(ctx, key.remotePeer)
 	}

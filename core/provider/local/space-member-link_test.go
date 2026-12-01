@@ -28,7 +28,8 @@ import (
 // track, a peer no Space lists is refused, and a member whose participation
 // is removed loses its link and its subscription. A reader removed from the
 // track's Space while another Space keeps its link loses the subscription
-// alone.
+// alone. The serving Session subscribes to its own track without a network
+// link.
 func TestSpaceMemberLinkAdmission(t *testing.T) {
 	// Bound the test and start the owner, a member, a stranger, and a
 	// neighbor who reads another of the owner's Spaces.
@@ -139,6 +140,12 @@ func TestSpaceMemberLinkAdmission(t *testing.T) {
 	}()
 	member := watchTrack(ctx, memberTb.Bus, memberID, listener.GetPeerID(), trackID)
 	member.waitPacket(ctx, t, "Space reader of another account did not receive the track")
+
+	// The owner's own Session reaches the track on its loopback link, as a
+	// detector reaches a camera placed on the same Device.
+	self := watchTrack(ctx, ownerTb.Bus, listener.GetPeerID(), listener.GetPeerID(), trackID)
+	self.waitPacket(ctx, t, "the serving Session did not receive its own track")
+	self.stop()
 
 	// The neighbor links, but its Space does not admit it to the track.
 	waitLinked(ctx, t, listener, []peer.ID{neighborID}, func(linked map[peer.ID]struct{}) bool {

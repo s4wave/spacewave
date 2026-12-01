@@ -17,6 +17,8 @@ type establishLinkResolver struct {
 	bus bus.Bus
 	// waitTransport waits for the transport to become ready.
 	waitTransport func(context.Context) (transport.Transport, error)
+	// waitLoopback waits for the transport's link to its own peer.
+	waitLoopback func(context.Context) (*mountedLink, <-chan struct{}, error)
 	// acquireDialer holds an address dial request and supplies its options.
 	acquireDialer func(peer.ID, string, *dialer.DialerOpts) (*linkDialer, func())
 	// snapshotLinks copies a peer's links and subscribes to changes atomically.
@@ -53,6 +55,11 @@ func (o *establishLinkResolver) Resolve(ctx context.Context, handler directive.R
 		// The source peer id does not match the transport peer ID.
 		// Bail.
 		return nil
+	}
+
+	// The transport reaches its own peer on its loopback link.
+	if targetPeerID == tptSourcePeerID {
+		return o.resolveLoopback(ctx, handler)
 	}
 
 	// Determine if the transport can dial the peer at a specific address.
@@ -110,6 +117,28 @@ func (o *establishLinkResolver) Resolve(ctx context.Context, handler directive.R
 	}
 }
 
+// resolveLoopback offers the transport's loopback link while the transport
+// runs, and the next run's link after a restart, until ctx ends.
+func (o *establishLinkResolver) resolveLoopback(ctx context.Context, handler directive.ResolverHandler) error {
+	for {
+		lb, done, err := o.waitLoopback(ctx)
+		if err != nil {
+			return err
+		}
+		id, accepted := handler.AddValue(lb)
+		select {
+		case <-ctx.Done():
+		case <-done:
+		}
+		if accepted {
+			_, _ = handler.RemoveValue(id)
+		}
+		if ctx.Err() != nil {
+			return context.Canceled
+		}
+	}
+}
+
 // resolveEstablishLink returns a resolver for opening a stream.
 // Negotiates the protocol ID as well.
 func (c *Controller) resolveEstablishLink(
@@ -138,6 +167,7 @@ func (c *Controller) resolveEstablishLink(
 	return directive.Resolvers(&establishLinkResolver{
 		bus:           c.bus,
 		waitTransport: c.GetTransport,
+		waitLoopback:  c.waitLoopback,
 		acquireDialer: c.acquireLinkDialer,
 		snapshotLinks: c.snapshotPeerLinks,
 		dir:           dir,
