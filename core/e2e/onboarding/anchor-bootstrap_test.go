@@ -55,10 +55,6 @@ const anchorOfflineWait = 45 * time.Second
 func TestAnchorBootstrapPeerImport(t *testing.T) {
 	for _, bootstrap := range []bool{true, false} {
 		t.Run("anchor-bootstrap="+strconv.FormatBool(bootstrap), func(t *testing.T) {
-			if bootstrap {
-				t.Skip("an offline restart lists no Spaces, so peer sync never starts, " +
-					"and the replay does not fetch the offline write's blocks through the peer")
-			}
 			runAnchorBootstrap(t, bootstrap)
 		})
 	}
