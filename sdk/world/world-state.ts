@@ -13,6 +13,7 @@ import {
 } from './world_srpc.pb.js'
 import { throwCommitError, throwOperationError } from './errors.js'
 import { KNOWN_ERROR_CODE } from './known-error-code.js'
+import { takeWorldWriteFault } from './write-fault.js'
 import { throwTypedObjectError } from './typed-object-grant-retired-error.js'
 import { ObjectState, type IObjectState } from './object-state.js'
 import { ObjectIterator } from './object_iterator.js'
@@ -849,6 +850,8 @@ export class WorldStateResource extends Resource implements IWorldState {
     opSender: string,
     abortSignal?: AbortSignal,
   ): Promise<{ seqno: bigint; sysErr: boolean }> {
+    const fault = takeWorldWriteFault()
+    if (fault) throw fault
     const response = await this.service.ApplyWorldOp(
       { opTypeId, opData, opSender, knownErrorCode: KNOWN_ERROR_CODE },
       abortSignal,

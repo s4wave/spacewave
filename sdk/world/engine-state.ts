@@ -16,6 +16,7 @@ import { ObjectIterator } from './object_iterator.js'
 import { BucketLookupCursor } from '../bucket/lookup/lookup.js'
 import type { WorldStage } from './stage.js'
 import { throwBatchError } from './errors.js'
+import { takeWorldWriteFault } from './write-fault.js'
 import {
   WorldErrorCode,
   type ExecuteWorldBatchResponse,
@@ -190,6 +191,8 @@ export class EngineWorldState implements IWorldState {
     opSender: string,
     abortSignal?: AbortSignal,
   ): Promise<{ seqno: bigint; sysErr: boolean }> {
+    const fault = takeWorldWriteFault()
+    if (fault) throw fault
     // A system error throws, so an applied op never reports sysErr.
     const response = await applyMutation(
       this,

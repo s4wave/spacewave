@@ -122,8 +122,10 @@ func (p *scenePage) saved() {
 // writer and a reader from different local accounts open one Scene. The
 // writer places three tags and the reader's list shows each with no reload,
 // while the reader is never shown Place. The reader is then raised to
-// writer, and both place at once, keeping both placements. Last, the owner
-// removes the second writer while its gizmo is open, which closes the tool.
+// writer, and both place at once, keeping both placements. Before that, a
+// placement whose write the page fails offers Retry save and Discard, and
+// Retry save lands it. Last, the owner removes the second writer while its
+// gizmo is open, which closes the tool.
 //
 // SPACEWAVE_SCENE_SPLAT names the room splat GLB, as in
 // TestSceneOpensRoomSplat.
@@ -216,6 +218,20 @@ func TestScenePlacesThingsAcrossAccounts(t *testing.T) {
 		reader.visible(reader.placed(label), label+" on the reader", time.Minute)
 		t.Logf("%s reached the reader %s after Drop here", label, time.Since(placedAt).Round(time.Millisecond))
 	}
+	// A placement whose write fails offers Retry save and Discard, and
+	// Retry save lands it.
+	writer.newTag(4)
+	if _, err := writer.page.Evaluate(`() => { globalThis.__swWorldWriteFaults = 1 }`); err != nil {
+		t.Fatal(err)
+	}
+	writer.click(writer.button("Drop here"))
+	writer.visible(writer.button("Retry save"), "Retry save after a failed write", time.Minute)
+	writer.visible(writer.button("Discard"), "Discard after a failed write", time.Minute)
+	writer.click(writer.button("Retry save"))
+	writer.gone(writer.button("Retry save"), "Retry save", time.Minute)
+	writer.visible(writer.button("Place"), "Place after the retried save", time.Minute)
+	reader.visible(reader.placed("tag36h11 #4"), "the retried tag on the reader", time.Minute)
+
 	seen, err := reader.page.Evaluate(`() => globalThis.__placeSeen`)
 	if err != nil {
 		t.Fatal(err)
