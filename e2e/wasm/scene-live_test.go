@@ -403,14 +403,15 @@ type sceneNativeDevice struct {
 	statePath string
 	cmd       *exec.Cmd
 	endpoint  string
+	env       []string
 	done      chan struct{}
 	log       string
 }
 
 // startSceneNativeDevice builds the spacewave CLI with the provider harness,
-// starts its daemon with signaling at endpoint, and waits until it is ready.
-// Test cleanup stops it.
-func startSceneNativeDevice(t *testing.T, endpoint string) *sceneNativeDevice {
+// starts its daemon with signaling at endpoint and env added to its
+// environment, and waits until it is ready. Test cleanup stops it.
+func startSceneNativeDevice(t *testing.T, endpoint string, env ...string) *sceneNativeDevice {
 	t.Helper()
 	dir := t.TempDir()
 
@@ -427,6 +428,7 @@ func startSceneNativeDevice(t *testing.T, endpoint string) *sceneNativeDevice {
 		bin:       filepath.Join(dir, "spacewave"),
 		statePath: statePath,
 		endpoint:  endpoint,
+		env:       env,
 		log:       filepath.Join(dir, "serve.log"),
 	}
 	build := exec.Command("go", "build", "-tags", "native_provider_harness", "-o", d.bin, "./cmd/spacewave")
@@ -435,7 +437,32 @@ func startSceneNativeDevice(t *testing.T, endpoint string) *sceneNativeDevice {
 		t.Fatalf("build the native CLI: %v\n%s", err, out)
 	}
 
-	// Watch the state directory for the daemon's readiness marker.
+	// Stop the daemon at cleanup. A failed test shows the end of the
+	// daemon's log, after the daemon stopped, since the writer's side of a
+	// failure is only there.
+	t.Cleanup(d.stop)
+	t.Cleanup(func() {
+		if t.Failed() {
+			d.stop()
+			t.Logf("native daemon log tail:\n%s", d.tail())
+		}
+	})
+	d.start()
+	return d
+}
+
+// start starts the daemon on its state directory, appending to its log, and
+// waits for its readiness marker.
+func (d *sceneNativeDevice) start() {
+	t := d.t
+	t.Helper()
+
+	// Watch the state directory for the daemon's readiness marker, after
+	// removing a stopped run's marker.
+	readyPath := filepath.Join(d.statePath, daemon.SocketName) + ".ready"
+	if err := os.Remove(readyPath); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
 		t.Fatal(err)
@@ -446,7 +473,7 @@ func startSceneNativeDevice(t *testing.T, endpoint string) *sceneNativeDevice {
 	}
 
 	// Start the daemon with its output in the log.
-	logFile, err := os.Create(d.log)
+	logFile, err := os.OpenFile(d.log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,30 +483,22 @@ func startSceneNativeDevice(t *testing.T, endpoint string) *sceneNativeDevice {
 	if err := d.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	d.done = make(chan struct{})
-	go func() { _ = d.cmd.Wait(); close(d.done) }()
-	t.Cleanup(d.stop)
-	// A failed test shows the end of the daemon's log, after the daemon
-	// stopped, since the writer's side of a failure is only there.
-	t.Cleanup(func() {
-		if t.Failed() {
-			d.stop()
-			t.Logf("native daemon log tail:\n%s", d.tail())
-		}
-	})
+	done := make(chan struct{})
+	d.done = done
+	cmd := d.cmd
+	go func() { _ = cmd.Wait(); close(done) }()
 
 	// Wait for the readiness marker, or the daemon's exit.
-	readyPath := filepath.Join(d.statePath, daemon.SocketName) + ".ready"
 	timeout := time.After(2 * time.Minute)
 	for {
 		if ready, err := os.ReadFile(readyPath); err == nil && string(ready) == "ready\n" {
-			return d
+			return
 		}
 		select {
 		case <-watcher.Events:
 		case err := <-watcher.Errors:
 			t.Fatal(err)
-		case <-d.done:
+		case <-done:
 			t.Fatalf("the native daemon exited before ready; log:\n%s", d.tail())
 		case <-timeout:
 			t.Fatalf("the native daemon never became ready; log:\n%s", d.tail())
@@ -496,6 +515,7 @@ func (d *sceneNativeDevice) command(args ...string) *exec.Cmd {
 		"SPACEWAVE_STATE_PATH="+d.statePath,
 		"SPACEWAVE_NATIVE_PROVIDER_HARNESS_ENDPOINT="+d.endpoint,
 	)
+	cmd.Env = append(cmd.Env, d.env...)
 	return cmd
 }
 
@@ -509,9 +529,7 @@ func (d *sceneNativeDevice) run(args ...string) string {
 	return string(out)
 }
 
-// join redeems a writer invite from owner to the Space. A local join needs
-// the owner online over signaling, which can lag the daemon's start, so it
-// retries while the owner is unreachable.
+// join redeems a writer invite from owner to the Space.
 func (d *sceneNativeDevice) join(ctx context.Context, owner *s4wave_session.Session, spaceID string) {
 	d.t.Helper()
 	invite, err := owner.CreateSpaceInvite(ctx, &s4wave_session.CreateSpaceInviteRequest{
@@ -526,7 +544,14 @@ func (d *sceneNativeDevice) join(ctx context.Context, owner *s4wave_session.Sess
 	if err != nil {
 		d.t.Fatal(err)
 	}
-	token := "bearer:" + b58.Encode(data)
+	d.redeem("bearer:" + b58.Encode(data))
+}
+
+// redeem joins the Space of an invite token. A local join needs the owner
+// online over signaling, which can lag the daemon's start, so it retries
+// while the owner is unreachable.
+func (d *sceneNativeDevice) redeem(token string) {
+	d.t.Helper()
 
 	// Retry while the owner is not yet reachable.
 	deadline := time.Now().Add(3 * time.Minute)

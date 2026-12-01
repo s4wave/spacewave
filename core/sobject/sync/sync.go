@@ -723,15 +723,17 @@ func (o *peerStreams) runStream(proto protocol.ID, sms link_solicit.SolicitMount
 	// closes at once.
 	remote := ms.GetPeerID()
 	local := ms.GetLink().GetLocalPeer()
+	le := o.s.le.WithField("remote-peer", remote.String()).WithField("protocol", string(proto))
 	ctx, ok := o.arrive(remote, proto)
 	if !ok {
+		le.Debug("shared object stream closed beside a transfer stream")
 		ms.GetStream().Close()
 		return
 	}
+	le.Debug("shared object synchronization started")
 
 	// Mark the held authority before the stream reads any held state, so a
 	// held-state watch after it ends misses no change.
-	le := o.s.le.WithField("remote-peer", remote.String())
 	mark, err := o.s.readHeldMark(ctx)
 	if err != nil {
 		ms.GetStream().Close()
@@ -740,10 +742,13 @@ func (o *peerStreams) runStream(proto protocol.ID, sms link_solicit.SolicitMount
 	}
 
 	// Run the authenticated stream with remote-scoped diagnostics. A
-	// yielded stream ended by design, so it logs nothing.
+	// yielded stream ended by design, so it logs only the yield.
 	err = o.s.runStream(ctx, le, ms.GetStream(), proto, local, remote)
-	if ctx.Err() == nil {
+	switch {
+	case ctx.Err() == nil:
 		o.s.logStreamResult(le, remote, err)
+	case errors.Is(context.Cause(ctx), errYielded):
+		le.Debug("shared object synchronization yielded to a transfer stream")
 	}
 	o.end(remote, proto, local < remote, err, mark)
 }

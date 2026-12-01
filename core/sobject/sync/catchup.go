@@ -845,6 +845,10 @@ func (x *syncExchange) startTransfer(ctx context.Context, current *sobject.SOSta
 	x.receiving.deadline = deadline
 	x.receiving.fetch = fetch
 
+	// Note the transfer for diagnostics.
+	x.sync.le.WithField("remote-peer", x.remoteID.String()).WithField("revision", head.GetRevision()).
+		Debug("fetching shared object state in pieces")
+
 	// Request the history, or import a state already complete.
 	if x.receiving.fetched() {
 		return x.completeTransfer(ctx)
