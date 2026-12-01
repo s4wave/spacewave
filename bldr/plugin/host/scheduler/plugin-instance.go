@@ -44,6 +44,9 @@ type pluginInstance struct {
 	selectedManifest atomic.Pointer[installedManifests]
 	// assetsDemand counts the references that serve the plugin's files.
 	assetsDemand atomic.Int32
+	// assetsOnly mounts the pinned manifest's files on every platform instead
+	// of running it.
+	assetsOnly bool
 	// selections and selectionSequence track retained installation demands under pluginUpdateMtx.
 	selections        map[uint64]*installedManifests
 	selectionSequence uint64
@@ -177,6 +180,7 @@ func (c *Controller) newPluginInstance(key pluginReference) (keyed.Routine, *plu
 	// Construct the shared state and resolve the binding key.
 	tr := newPluginState(c, le, pluginID, instanceKey, key.manifestRoot)
 	tr.bindingKey = c.bindingKey(key.instanceKey)
+	tr.assetsOnly = key.assetsOnly
 	tr.executions = keyed.NewKeyedRefCountWithLogger(tr.newExecution, le)
 
 	// Build the retry backoff policies from the config.

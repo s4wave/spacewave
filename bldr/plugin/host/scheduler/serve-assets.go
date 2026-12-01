@@ -39,12 +39,20 @@ func (t *pluginInstance) reselectManifests() {
 
 // platformHosts maps each platform the binding selects manifests for to the
 // host allowed to run it. While a reference serves assets, a browser platform
-// without such a host maps to nil: its manifests are mounted, not run.
+// without such a host maps to nil: its manifests are mounted, not run. A
+// mount-only binding maps every platform to nil.
 func (t *pluginInstance) platformHosts(hosts *pluginHostSet) map[string]plugin_host.PluginHost {
 	// Without demand, only the allowed hosts select manifests.
 	platforms := hosts.toPluginPlatformIDsMap(t.c.conf, t.pluginID)
 	if t.assetsDemand.Load() == 0 {
 		return platforms
+	}
+
+	// A mount-only binding runs nothing on the hosts it knows.
+	if t.assetsOnly {
+		for platformID := range platforms {
+			platforms[platformID] = nil
+		}
 	}
 
 	// Serve the browser platforms no allowed host runs.

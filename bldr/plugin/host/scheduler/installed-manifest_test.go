@@ -176,6 +176,23 @@ func TestInstalledManifestServesAssets(t *testing.T) {
 	if serving() {
 		t.Fatal("served files after release")
 	}
+
+	// On a peer that runs the browser artifact, a pinned run uses the host
+	// while a pinned mount of the same root only serves the files.
+	jsHosts := &pluginHostSet{pluginHosts: []plugin_host.PluginHost{&testPluginHost{id: "js"}}}
+	c = NewController(le, nil, &Config{})
+	c.pluginHostsCtr = ccontainer.NewCContainer(jsHosts)
+	for _, assetsOnly := range []bool{false, true} {
+		_, pinned := c.newPluginInstance(pluginReference{pluginID: "app", manifestRoot: "root", assetsOnly: assetsOnly})
+		releasePinned := pinned.addManifestSelection("peer", newTestManifestRef("app", "js", 1, "app"))
+		releaseAssets := pinned.addAssetsDemand()
+		state := pinned.executePluginRoutine.GetState()
+		if state == nil || state.serveAssets != assetsOnly || (state.pluginHost == nil) != assetsOnly {
+			t.Fatalf("pinned reference mounting only %v selected %+v", assetsOnly, state)
+		}
+		releaseAssets()
+		releasePinned()
+	}
 }
 
 // TestInstalledManifestPrefersNative proves a peer with native and JavaScript

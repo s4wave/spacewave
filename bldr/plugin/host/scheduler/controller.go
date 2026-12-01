@@ -43,6 +43,7 @@ import (
 	web_view_server "github.com/s4wave/spacewave/bldr/web/view/server"
 	"github.com/s4wave/spacewave/db/tx"
 	"github.com/s4wave/spacewave/db/unixfs"
+	unixfs_access "github.com/s4wave/spacewave/db/unixfs/access"
 	unixfs_rpc "github.com/s4wave/spacewave/db/unixfs/rpc"
 	unixfs_rpc_server "github.com/s4wave/spacewave/db/unixfs/rpc/server"
 	"github.com/s4wave/spacewave/db/volume"
@@ -455,8 +456,21 @@ func (c *Controller) HandleDirective(
 		return directive.R(c.resolveLookupRpcService(ctx, d))
 	case bldr_plugin.LookupPluginScheduler:
 		return directive.R(directive.NewValueResolver([]bldr_plugin.LookupPluginSchedulerValue{c}), nil)
+	case unixfs_access.AccessUnixFS:
+		return directive.R(c.resolveAccessPluginFiles(d), nil)
 	}
 	return nil, nil
+}
+
+// resolveAccessPluginFiles mounts the files of a pinned artifact this
+// scheduler runs for as long as a reader accesses them, so they stay published
+// after the execution of their root ends.
+func (c *Controller) resolveAccessPluginFiles(dir unixfs_access.AccessUnixFS) directive.Resolver {
+	res := bldr_plugin_host.ResolveAccessPluginFiles(c, dir, c.bindingKey(""))
+	if res == nil || !c.conf.SchedulesPlugin(res.PluginID()) {
+		return nil
+	}
+	return res
 }
 
 // resolveLookupRpcService resolves a lookup of a plugin's or the host's
@@ -563,9 +577,12 @@ func (c *Controller) AddSelectedPluginReference(pluginID, instanceKey, peerID st
 
 // AddAssetsPluginReference retains a plugin whose files the caller serves to a
 // browser. While any such reference exists, the binding mounts the files of a
-// browser manifest when no host can run the plugin.
+// browser manifest when no host can run the plugin. An exact manifestRoot is
+// only mounted, never run, beside any execution of the same root.
 func (c *Controller) AddAssetsPluginReference(pluginID, instanceKey, manifestRoot string) (bldr_plugin.RunningPluginRef, func()) {
-	ref, plg, _ := c.pluginInstances.AddKeyRef(pluginReference{pluginID: pluginID, instanceKey: instanceKey, manifestRoot: manifestRoot})
+	ref, plg, _ := c.pluginInstances.AddKeyRef(pluginReference{
+		pluginID: pluginID, instanceKey: instanceKey, manifestRoot: manifestRoot, assetsOnly: manifestRoot != "",
+	})
 	releaseAssets := plg.addAssetsDemand()
 	plg.start.SetValue(true)
 	return plg, sync.OnceFunc(func() {

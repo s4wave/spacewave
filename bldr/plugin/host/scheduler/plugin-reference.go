@@ -10,6 +10,9 @@ type pluginReference struct {
 	// manifestRoot selects an exact manifest content hash. An empty
 	// manifestRoot follows updates.
 	manifestRoot string
+	// assetsOnly mounts the files of manifestRoot without running it, so a
+	// reader of those files never starts a second worker of the root.
+	assetsOnly bool
 }
 
 // String identifies this reference in scheduler diagnostics.
@@ -18,13 +21,20 @@ func (k pluginReference) String() string {
 	if k.manifestRoot != "" {
 		key += "@" + k.manifestRoot
 	}
+	if k.assetsOnly {
+		key += "#assets"
+	}
 	return key
 }
 
-// executionKey gives pinned versions independent host workers within the same binding.
+// executionKey gives pinned versions independent host workers within the same
+// binding, and a pinned mount its own worker beside a run of the same root.
 func (k pluginReference) executionKey() string {
 	if k.manifestRoot == "" {
 		return k.instanceKey
+	}
+	if k.assetsOnly {
+		return k.instanceKey + "/assets/" + k.manifestRoot
 	}
 	return k.instanceKey + "/manifest/" + k.manifestRoot
 }

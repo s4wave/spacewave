@@ -4,7 +4,6 @@ import (
 	"context"
 	"path"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -490,31 +489,23 @@ func (c *Controller) lookupWebPkgPaths(ctx context.Context, ids []string) ([]str
 
 // mountPluginAssets opens the assets filesystem of each pinned plugin artifact
 // concurrently and keeps it mounted and published until the returned release,
-// including after the execution that first published it ends.
+// including after the execution that first published it ends: the plugin
+// scheduler mounts a pinned artifact's files for as long as its access is
+// referenced, beside any execution of the same root.
 func (c *Controller) mountPluginAssets(ctx context.Context, artifactIDs []string) (func(), error) {
 	// Open every filesystem, keeping each release by index.
 	releases := make([]func(), len(artifactIDs))
 	var eg errgroup.Group
 	for i, artifactID := range artifactIDs {
 		eg.Go(func() error {
-			// Keep the artifact's files published.
-			releasePublished, err := c.retainPluginAssets(ctx, artifactID)
-			if err != nil {
-				return err
-			}
-
 			// Open the artifact's assets filesystem.
 			start := time.Now()
 			access := unixfs_access.NewAccessUnixFSViaBusFunc(c.bus, bldr_plugin.PluginAssetsFsId(artifactID), false)
 			files, releaseFiles, err := access(ctx, nil)
 			if err != nil {
-				releasePublished()
 				return err
 			}
-			releases[i] = func() {
-				releaseFiles()
-				releasePublished()
-			}
+			releases[i] = releaseFiles
 			c.logSlowAssetBinding("access-plugin-assets", artifactID, start)
 
 			// The filesystem client opens its event stream on first use, and
@@ -542,72 +533,6 @@ func (c *Controller) mountPluginAssets(ctx context.Context, artifactIDs []string
 		return nil, err
 	}
 	return release, nil
-}
-
-// retainPluginAssets keeps the files of the pinned artifactID published until
-// the returned release. A document keeps the URLs it bound for its lifetime,
-// so the files must outlive the execution that published them.
-//
-// While the execution of the artifact's manifest root publishes its files, the
-// retained AccessUnixFS reference costs nothing more. Once that execution ends,
-// as when a rebuild or update selects a new root, the exact manifest is
-// mounted again. A plugin bus resolves the access through the plugin host,
-// which pins the manifest itself, so its value is never released here.
-func (c *Controller) retainPluginAssets(ctx context.Context, artifactID string) (func(), error) {
-	// Select the exact manifest the artifact names.
-	pluginID, manifestRoot, err := bldr_plugin.ParsePluginArtifactID(artifactID, false)
-	if err != nil {
-		return nil, err
-	}
-
-	// Retain the files a current execution publishes, noting their release.
-	holdCtx, cancel := context.WithCancel(ctx)
-	lost := make(chan struct{})
-	markLost := sync.OnceFunc(func() { close(lost) })
-	_, filesRef, err := unixfs_access.ExAccessUnixFS(holdCtx, c.bus, bldr_plugin.PluginAssetsFsId(artifactID), true, markLost)
-	if err != nil {
-		cancel()
-		return nil, err
-	}
-	if filesRef == nil {
-		markLost()
-	}
-
-	// Pin the manifest off the bus, since the dispose callback runs on it.
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		c.pinPluginAssetsWhenLost(holdCtx, lost, pluginID, manifestRoot)
-	}()
-	return func() {
-		cancel()
-		<-done
-		if filesRef != nil {
-			filesRef.Release()
-		}
-	}, nil
-}
-
-// pinPluginAssetsWhenLost waits for lost to close and then mounts the files of
-// pluginID at manifestRoot until ctx ends.
-func (c *Controller) pinPluginAssetsWhenLost(ctx context.Context, lost <-chan struct{}, pluginID, manifestRoot string) {
-	// Wait for the published files to go.
-	select {
-	case <-ctx.Done():
-		return
-	case <-lost:
-	}
-
-	// Mount the exact manifest until the binding ends.
-	le := c.le.WithField("plugin-id", pluginID).WithField("manifest-root", manifestRoot)
-	le.Debug("pinning plugin assets after their execution ended")
-	_, pinRef, err := c.bus.AddDirective(ctx, bldr_plugin.NewLoadPluginAssetsAtManifest(pluginID, manifestRoot), nil)
-	if err != nil {
-		le.WithError(err).Warn("unable to pin plugin assets")
-		return
-	}
-	<-ctx.Done()
-	pinRef.Release()
 }
 
 // logSlowAssetBinding reports a binding step that held the document past

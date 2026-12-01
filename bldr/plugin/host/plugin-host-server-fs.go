@@ -112,7 +112,8 @@ func (t *pluginHostServerFsTracker) execute(rctx context.Context) (rerr error) {
 
 // retainPlugin retains the execution that serves the plugin files and returns
 // its release. A current execution publishes its files under the artifact ID
-// of its manifest root, so a request for that root retains those files instead
+// of its manifest root, and the scheduler mounts that root's files for as long
+// as they are accessed, so a request for that root retains those files instead
 // of starting a second execution of the same manifest. Otherwise it loads the
 // plugin at the manifest without waiting for startup: a worker needs these
 // files before it can connect and report capability-registration completion.
