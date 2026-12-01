@@ -780,3 +780,84 @@ func TestStepPlacedOnDevice(t *testing.T) {
 		t.Fatalf("task placement %v, want %v", task.GetPlacement(), want)
 	}
 }
+
+// TestCancelRun cancels a run before its Step's Task runs, and a run whose
+// Step's Task succeeded but was not yet routed. Either way the run is
+// CANCELLED with nothing waiting, the Step's output never reaches its object
+// sink or the next Step, and an unfinished Task completes as canceled, so a
+// Worker started afterwards does not run it.
+func TestCancelRun(t *testing.T) {
+	const sinkKey = "sink/state"
+	for _, succeeded := range []bool{false, true} {
+		// A Step feeds a sink and a next Step from one output.
+		e := newEnv(t)
+		e.createGraph(map[string]*s4wave_flowgraph.FlowgraphNode{
+			"a":    e.step(nil, [2]string{"yes", "no"}, true, nil),
+			"next": e.step([]string{"in"}, [2]string{"done", "other"}, true, nil),
+			"sink": {
+				TypeId:     s4wave_flowgraph.ObjectSinkNodeTypeID,
+				ObjectKey:  sinkKey,
+				Parameters: map[string]string{s4wave_flowgraph.ObjectSinkTypeParameter: "test/state"},
+				Ports:      []*s4wave_flowgraph.FlowgraphPort{port("state", s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT)},
+			},
+		}, map[string]*s4wave_flowgraph.FlowgraphConnection{
+			"next": connect("a", "yes", "next", "in"),
+			"sink": connect("a", "yes", "sink", "state"),
+		})
+		e.startRun()
+
+		// Activate a, and when it should succeed, stop the controller so the
+		// Worker finishes a's Task with nothing routing it.
+		stopController := e.startController()
+		e.waitFor("a activated", func() bool { return len(e.readRun().GetActivations()) == 1 })
+		taskKey := e.readRun().GetActivations()[0].GetTaskKey()
+		readTask := func() *forge_task.Task {
+			task, err := forge_task.LookupTaskBody(e.ctx, e.tb.WorldState, taskKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return task
+		}
+		if succeeded {
+			stopController()
+			e.startWorker()
+			e.waitFor("a's Task succeeded", func() bool { return readTask().IsComplete() })
+			if !readTask().GetResult().GetSuccess() {
+				t.Fatalf("a's Task result = %v, want success", readTask().GetResult())
+			}
+		}
+
+		// Cancel, then let the controller and a Worker act on the run.
+		e.exec(func(ctx context.Context, tx world.WorldState) error {
+			return flowgraph_run.CancelRun(ctx, tx, runKey)
+		})
+		if succeeded {
+			e.startController()
+		} else {
+			e.startWorker()
+		}
+		e.exec(func(ctx context.Context, tx world.WorldState) error {
+			return flowgraph_run.CancelRun(ctx, tx, runKey)
+		})
+
+		// The run is cancelled with a's output unrouted and nothing waiting.
+		run := e.waitRun(s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_CANCELLED)
+		if len(run.GetActivations()) != 1 || run.GetActivations()[0].GetOutput() != "" || len(run.GetArrivals()) != 0 {
+			t.Fatalf("cancelled run = %v", run)
+		}
+		if result := readTask().GetResult(); result.GetSuccess() != succeeded || result.GetCanceled() == succeeded {
+			t.Fatalf("a's Task result = %v, want success %v", result, succeeded)
+		}
+
+		// The Job completes with a's Task, and the sink was never written.
+		e.waitJob(forge_job.State_JobState_COMPLETE)
+		obj, found, err := e.tb.WorldState.GetObject(e.ctx, sinkKey)
+		world.ReleaseObjectState(obj)
+		if err != nil || found {
+			t.Fatalf("sink object after cancel: found=%v err=%v", found, err)
+		}
+		if len(e.readRun().GetActivations()) != 1 {
+			t.Fatal("the cancelled run started next")
+		}
+	}
+}

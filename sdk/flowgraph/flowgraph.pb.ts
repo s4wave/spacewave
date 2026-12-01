@@ -149,6 +149,13 @@ export enum FlowgraphRunState {
    * FLOWGRAPH_RUN_STATE_COMPLETE has no activation running or waiting.
    */
   COMPLETE = 3,
+
+  /**
+   * FLOWGRAPH_RUN_STATE_CANCELLED was ended by its owner. Its unrouted
+   * activations' Tasks completed as canceled, it routes no output, writes no
+   * object sink and starts no Step, and it never changes state again.
+   */
+  CANCELLED = 4,
 }
 
 export const FlowgraphRunState_Enum = /* @__PURE__ */ createEnumType(
@@ -158,6 +165,7 @@ export const FlowgraphRunState_Enum = /* @__PURE__ */ createEnumType(
     [1, 'FLOWGRAPH_RUN_STATE_RUNNING'],
     [2, 'FLOWGRAPH_RUN_STATE_PAUSED'],
     [3, 'FLOWGRAPH_RUN_STATE_COMPLETE'],
+    [4, 'FLOWGRAPH_RUN_STATE_CANCELLED'],
   ],
 )
 

@@ -12,6 +12,10 @@ import (
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	forge_cluster "github.com/s4wave/spacewave/forge/cluster"
 	forge_job "github.com/s4wave/spacewave/forge/job"
+	pass_tx "github.com/s4wave/spacewave/forge/pass/tx"
+	forge_task "github.com/s4wave/spacewave/forge/task"
+	task_tx "github.com/s4wave/spacewave/forge/task/tx"
+	forge_value "github.com/s4wave/spacewave/forge/value"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
@@ -195,6 +199,82 @@ func ResumeRun(ctx context.Context, ws world.WorldState, runKey string) error {
 		next.SetGraph(cursor, graph, snapshot.GetRevision())
 		return nil
 	})
+	return err
+}
+
+// CancelRun ends a running or paused run for its owner. Each activation not
+// yet routed is ended without routing its output, even when its Task has
+// already succeeded: the Task's unfinished Passes are asked to cancel and an
+// unfinished Task completes as canceled, which no Worker restarts. The run
+// drops its waiting inputs and becomes CANCELLED, after which it routes no
+// output, writes no object sink and starts no Step. Cancelling a cancelled run
+// does nothing. A complete run has nothing to cancel, and a standing run, which
+// its graph's event sources feed, is refused. Call it in a write transaction.
+func CancelRun(ctx context.Context, ws world.WorldState, runKey string) error {
+	// Read the run. Only a running or paused run cancels.
+	obj, run, _, err := readRun(ctx, ws, runKey)
+	defer world.ReleaseObjectState(obj)
+	if err != nil {
+		return err
+	}
+	switch {
+	case run.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_CANCELLED:
+		return nil
+	case run.GetStanding():
+		return errors.New("cannot cancel a standing run")
+	case run.GetState() != s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING &&
+		run.GetState() != s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED:
+		return errors.Errorf("cannot cancel a run in state %s", run.GetState())
+	}
+
+	// End each unrouted activation's Task.
+	next := run.CloneVT()
+	for _, activation := range next.GetActivations() {
+		if activation.GetDone() {
+			continue
+		}
+		if err := cancelTask(ctx, ws, activation.GetTaskKey()); err != nil {
+			return err
+		}
+		activation.Done = true
+	}
+
+	// Write the cancelled run with no waiting inputs.
+	next.State = s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_CANCELLED
+	next.Arrivals = nil
+	_, _, err = world.AccessObjectState(ctx, obj, true, func(cursor *block.Cursor) error {
+		cursor.SetBlock(next, true)
+		return nil
+	})
+	return err
+}
+
+// cancelTask asks each unfinished Pass of a Task to cancel, so its Executions
+// drain, and completes an unfinished Task as canceled. A complete Task keeps
+// its result.
+func cancelTask(ctx context.Context, ws world.WorldState, taskKey string) error {
+	// Leave a complete Task as it is.
+	task, err := forge_task.LookupTaskBody(ctx, ws, taskKey)
+	if err != nil || task.IsComplete() {
+		return err
+	}
+
+	// Cancel the Task's unfinished Passes, then complete the Task.
+	reason := errors.New("flowgraph run cancelled")
+	passes, _, passKeys, err := forge_task.CollectTaskPasses(ctx, ws, taskKey)
+	if err != nil {
+		return err
+	}
+	for i, pass := range passes {
+		if pass.IsComplete() {
+			continue
+		}
+		op := pass_tx.NewTxCancel(passKeys[i], forge_value.NewResultWithCanceled(reason))
+		if _, _, err := ws.ApplyWorldOp(ctx, op, ""); err != nil {
+			return err
+		}
+	}
+	_, _, err = ws.ApplyWorldOp(ctx, task_tx.NewTxComplete(taskKey, forge_value.NewResultWithCanceled(reason)), "")
 	return err
 }
 

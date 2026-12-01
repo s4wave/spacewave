@@ -44,7 +44,8 @@ func (a *flowgraphRunArgs) BuildFlags() []cli.Flag {
 	)
 }
 
-// Run creates, resumes, or reads a run through the granting daemon session.
+// Run creates, resumes, cancels or reads a run through the granting daemon
+// session.
 func (a *flowgraphRunArgs) Run(c *cli.Context) error {
 	// Require one run key before mounting the session.
 	if c.NArg() != 1 && (a.action != "start" || !a.standing || c.NArg() != 0) {
@@ -75,9 +76,9 @@ func (a *flowgraphRunArgs) Run(c *cli.Context) error {
 	})
 }
 
-// commit applies a transaction that creates or resumes the run key, as the
-// initiating session's peer, then approves the run's process binding in that
-// session's Space runtime and prints key.
+// commit applies a transaction that creates, resumes or cancels the run key,
+// as the initiating session's peer, then approves the run's process binding in
+// that session's Space runtime and prints key.
 func (a *flowgraphArgs) commit(c *cli.Context, key string, apply func(ctx context.Context, tx world.WorldState, sender peer.ID) error) error {
 	// Connect to the daemon before borrowing the initiating session.
 	client, err := connectDaemonFromContext(c.Context, c, a.statePath)
@@ -202,13 +203,14 @@ func (a *flowgraphRunArgs) writeTasks(ctx context.Context, ws world.WorldState, 
 // buildFlowgraphRunCommand builds commands for the durable run and its binding.
 func buildFlowgraphRunCommand() *cli.Command {
 	// Keep every command's mutable flag destinations independent.
-	group := &cli.Command{Name: "run", Usage: "start, read and resume Flowgraph runs"}
+	group := &cli.Command{Name: "run", Usage: "start, read, resume and cancel Flowgraph runs"}
 	for _, spec := range [][2]string{
 		{"start", "create a run and approve its local process binding"},
 		{"show", "show a run as protobuf JSON"},
 		{"tasks", "show the run's activation Tasks as protobuf JSON"},
 		{"watch", "watch run revisions until it pauses or completes"},
 		{"resume", "resume a paused run on the current graph revision"},
+		{"cancel", "end a run, cancelling its running Steps and writing none of their outputs"},
 	} {
 		args := &flowgraphRunArgs{action: spec[0]}
 		group.Subcommands = append(group.Subcommands, &cli.Command{
@@ -221,9 +223,12 @@ func buildFlowgraphRunCommand() *cli.Command {
 
 // apply changes the run in the granting session's World transaction.
 func (a *flowgraphRunArgs) apply(ctx context.Context, tx world.WorldState, sender peer.ID, key string) error {
-	// Resume a paused run without changing its placement.
-	if a.action == "resume" {
+	// Resume a paused run, or cancel a run, without changing its placement.
+	switch a.action {
+	case "resume":
 		return flowgraph_run.ResumeRun(ctx, tx, key)
+	case "cancel":
+		return flowgraph_run.CancelRun(ctx, tx, key)
 	}
 
 	// Resolve the optional Worker placement for a newly created run.

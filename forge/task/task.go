@@ -238,8 +238,13 @@ func (e *Task) Validate() error {
 	}
 
 	// Validate the Task target reference and value set for its current state.
+	// A Task takes its Target when it first starts, so only a pending Task, or
+	// one that ended unsuccessfully before it started, has none.
 	if e.GetTargetRef().GetEmpty() {
-		if ts := e.GetTaskState(); ts != State_TaskState_PENDING {
+		ts := e.GetTaskState()
+		unstarted := ts == State_TaskState_PENDING ||
+			(ts == State_TaskState_COMPLETE && !e.GetResult().GetSuccess())
+		if !unstarted {
 			return errors.Errorf("target_ref: cannot be empty in state: %s", ts.String())
 		}
 	} else {

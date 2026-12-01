@@ -45,6 +45,11 @@ func advance(ctx context.Context, ws world.WorldState, runKey string) ([]string,
 		return nil, err
 	}
 
+	// A cancelled run never changes: its outputs are not routed.
+	if previous.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_CANCELLED {
+		return nil, nil
+	}
+
 	// Route outcomes, then start Steps and settle the state.
 	r := &runner{runKey: runKey, ws: ws, graph: graph, run: previous.CloneVT()}
 	if err := r.route(ctx); err != nil {

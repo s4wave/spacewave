@@ -166,6 +166,10 @@ const (
 	FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED FlowgraphRunState = 2
 	// FLOWGRAPH_RUN_STATE_COMPLETE has no activation running or waiting.
 	FlowgraphRunState_FLOWGRAPH_RUN_STATE_COMPLETE FlowgraphRunState = 3
+	// FLOWGRAPH_RUN_STATE_CANCELLED was ended by its owner. Its unrouted
+	// activations' Tasks completed as canceled, it routes no output, writes no
+	// object sink and starts no Step, and it never changes state again.
+	FlowgraphRunState_FLOWGRAPH_RUN_STATE_CANCELLED FlowgraphRunState = 4
 )
 
 // Enum value maps for FlowgraphRunState.
@@ -175,12 +179,14 @@ var (
 		1: "FLOWGRAPH_RUN_STATE_RUNNING",
 		2: "FLOWGRAPH_RUN_STATE_PAUSED",
 		3: "FLOWGRAPH_RUN_STATE_COMPLETE",
+		4: "FLOWGRAPH_RUN_STATE_CANCELLED",
 	}
 	FlowgraphRunState_value = map[string]int32{
-		"FLOWGRAPH_RUN_STATE_UNKNOWN":  0,
-		"FLOWGRAPH_RUN_STATE_RUNNING":  1,
-		"FLOWGRAPH_RUN_STATE_PAUSED":   2,
-		"FLOWGRAPH_RUN_STATE_COMPLETE": 3,
+		"FLOWGRAPH_RUN_STATE_UNKNOWN":   0,
+		"FLOWGRAPH_RUN_STATE_RUNNING":   1,
+		"FLOWGRAPH_RUN_STATE_PAUSED":    2,
+		"FLOWGRAPH_RUN_STATE_COMPLETE":  3,
+		"FLOWGRAPH_RUN_STATE_CANCELLED": 4,
 	}
 )
 
