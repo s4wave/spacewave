@@ -656,6 +656,12 @@ func (o *StoreOverlay) backing() StoreOps {
 // the held store has, such as a local write not yet uploaded. A write-cache
 // overlay over a remote meets it when the remote accepts a reference only
 // after the bytes it reaches.
+//
+// It reads no attest gate. Accepting a root unpinned releases no hold, so it
+// leaves every block of the held store held exactly as a refusal would.
+// SetRoots needs the gate because an attested move drops the holds of the
+// root it leaves. Waiting on the gate would stop a reader of another
+// session's root for as long as this one's uploads stay pending.
 func (o *StoreOverlay) PinRoot(ctx context.Context, ref *BlockRef) (func(), error) {
 	// Pin on the held store, which refuses a root it lacks.
 	h := o.held()
