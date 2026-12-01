@@ -51,7 +51,7 @@ func (a *ProviderAccount) DeliverAccountTransition(ctx context.Context, checkpoi
 	}
 
 	// Reject a checkpoint whose history is too large to verify.
-	if checkpoint.SizeVT() > sobject.MaxStateBytes || len(checkpoint.GetConfigLineage()) > sobject.MaxConfigSuffixEntries {
+	if checkpoint.SizeVT() > sobject.MaxCheckpointBytes || len(checkpoint.GetConfigLineage()) > sobject.MaxConfigSuffixEntries {
 		return nil, sobject.ErrConfigHistoryUnavailable
 	}
 
