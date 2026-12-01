@@ -6,7 +6,8 @@ EXTENDS Naturals, FiniteSets
    target's index names, and verifies the complete candidate against its held
    authority. Only one atomic commit writes the missing records with the new
    root and exposes it. A disconnect keeps the staged records so the next
-   transfer resumes; a crash loses staging but never the accepted root.
+   transfer resumes; staging expires once no transfer runs for a while, and a
+   crash loses staging, but neither loses the accepted root.
 
    Roots are fixed: R0 is the receiver's initial accepted root; R1 extends it
    above its checkpoint; R2 is an old fork that diverged below the receiver's
@@ -149,6 +150,15 @@ Disconnect ==
   /\ UNCHANGED <<Fixed, staged, authorized, got, deliveredRevoked,
                  belowFloorCommitted>>
 
+\* Staging expires once no transfer has held the fetch slot for a while: the
+\* records an abandoned transfer staged are dropped, and the next transfer
+\* fetches them again. Only an idle receiver expires its staging.
+Expire ==
+  /\ phase = "Idle" /\ staged # {}
+  /\ staged' = {} /\ got' = {}
+  /\ UNCHANGED <<phase, target, base, Fixed, authorized, deliveredRevoked,
+                 belowFloorCommitted>>
+
 \* A restart loses memory: staging and the transfer. The durable root and its
 \* records survive, and watchers see the accepted root again.
 Crash ==
@@ -178,7 +188,7 @@ Next ==
   \/ \E r \in Recs : Deliver(r)
   \/ DeliverForged
   \/ Verify \/ Prepare \/ Commit \/ Acknowledge \/ Finish
-  \/ Disconnect \/ Crash \/ Revoke \/ Readmit
+  \/ Disconnect \/ Expire \/ Crash \/ Revoke \/ Readmit
 
 Spec == Init /\ [][Next]_vars
 
@@ -197,8 +207,8 @@ InterruptKeepsOld ==
 \* A record no index names is never staged.
 StagedGenuine == Forged \notin staged
 
-\* A disconnect keeps progress: every record fetched since the last crash is
-\* staged or durable, so a resumed transfer requests only what is missing.
+\* A disconnect keeps progress: every record fetched since the last crash or
+\* expiry is staged or durable, so a resumed transfer requests only what is missing.
 ResumeKeepsProgress == got \subseteq staged \cup disk
 
 \* The accepted root always passes the held authority.

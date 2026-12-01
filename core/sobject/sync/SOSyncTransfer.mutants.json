@@ -57,8 +57,8 @@
     "name": "a disconnect discards the staged records",
     "replace": [
       [
-        "  /\\ phase' = \"Idle\" /\\ target' = None /\\ base' = None\n  /\\ UNCHANGED <<Fixed, staged, authorized, got, deliveredRevoked,\n                 belowFloorCommitted>>\n\n\\* A restart",
-        "  /\\ phase' = \"Idle\" /\\ target' = None /\\ base' = None /\\ staged' = {}\n  /\\ UNCHANGED <<Fixed, authorized, got, deliveredRevoked,\n                 belowFloorCommitted>>\n\n\\* A restart"
+        "  /\\ phase' = \"Idle\" /\\ target' = None /\\ base' = None\n  /\\ UNCHANGED <<Fixed, staged, authorized, got, deliveredRevoked,\n                 belowFloorCommitted>>\n\n\\* Staging expires",
+        "  /\\ phase' = \"Idle\" /\\ target' = None /\\ base' = None /\\ staged' = {}\n  /\\ UNCHANGED <<Fixed, authorized, got, deliveredRevoked,\n                 belowFloorCommitted>>\n\n\\* Staging expires"
       ]
     ],
     "expect": "ResumeKeepsProgress"
@@ -122,5 +122,15 @@
       ]
     ],
     "expect": "RecoveryHolds"
+  },
+  {
+    "name": "expiry drops records the accepted root holds",
+    "replace": [
+      [
+        "  /\\ staged' = {} /\\ got' = {}\n  /\\ UNCHANGED <<phase, target, base, Fixed, authorized, deliveredRevoked,",
+        "  /\\ staged' = {} /\\ got' = {} /\\ disk' = {}\n  /\\ UNCHANGED <<phase, target, base, accepted, floor, visible, authorized, deliveredRevoked,"
+      ]
+    ],
+    "expect": "RootComplete"
   }
 ]
