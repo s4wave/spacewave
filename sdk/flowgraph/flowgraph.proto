@@ -376,6 +376,10 @@ enum FlowgraphRunState {
   FLOWGRAPH_RUN_STATE_PAUSED = 2;
   // FLOWGRAPH_RUN_STATE_COMPLETE has no activation running or waiting.
   FLOWGRAPH_RUN_STATE_COMPLETE = 3;
+  // FLOWGRAPH_RUN_STATE_CANCELLED was ended by its owner. Its unrouted
+  // activations' Tasks completed as canceled, it routes no output, writes no
+  // object sink and starts no Step, and it never changes state again.
+  FLOWGRAPH_RUN_STATE_CANCELLED = 4;
 }
 
 // FlowgraphRun is the state of one run of a Flowgraph's Steps on a Forge Job.

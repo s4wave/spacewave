@@ -54,8 +54,10 @@ func DeliverEvents(
 	}
 
 	// Require a live run and a node of its pinned graph.
-	if run.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_COMPLETE {
-		return DeliverEventsResult_DELIVER_EVENTS_RESULT_UNKNOWN, errors.New("cannot deliver events to a completed run")
+	switch run.GetState() {
+	case s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_COMPLETE,
+		s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_CANCELLED:
+		return DeliverEventsResult_DELIVER_EVENTS_RESULT_UNKNOWN, errors.Errorf("cannot deliver events to a %s run", run.GetState())
 	}
 	if _, ok := graph.GetNodes()[req.GetNodeId()]; !ok {
 		return DeliverEventsResult_DELIVER_EVENTS_RESULT_UNKNOWN, errors.Errorf("deliver events: node %q is not in the run's graph", req.GetNodeId())

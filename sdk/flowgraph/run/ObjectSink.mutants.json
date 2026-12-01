@@ -14,7 +14,7 @@
     "replace": [
       [
         "                ELSE Requeue(id)",
-        "                ELSE /\\ done' = [done EXCEPT ![id] = TRUE]\n                     /\\ UNCHANGED <<task, out, port, obj, written, paused>>"
+        "                ELSE /\\ done' = [done EXCEPT ![id] = TRUE]\n                     /\\ UNCHANGED <<task, out, port, obj, written, paused, cancelled>>"
       ]
     ],
     "expect": "RefusalPauses"
@@ -28,5 +28,25 @@
       ]
     ],
     "expect": "WriteWithRouting"
+  },
+  {
+    "name": "cancel leaves a finished activation unrouted",
+    "replace": [
+      [
+        "          /\\ done' = [id \\in Ids |-> done[id] \\/ task[id] # \"idle\"]\n",
+        "          /\\ done' = [id \\in Ids |-> done[id] \\/ task[id] = \"running\"]\n"
+      ]
+    ],
+    "expect": "CancelEnds"
+  },
+  {
+    "name": "cancel leaves a running Task running",
+    "replace": [
+      [
+        "          /\\ task' = [id \\in Ids |-> IF task[id] = \"running\" THEN \"canceled\" ELSE task[id]]\n",
+        "          /\\ UNCHANGED task\n"
+      ]
+    ],
+    "expect": "CancelEnds"
   }
 ]
