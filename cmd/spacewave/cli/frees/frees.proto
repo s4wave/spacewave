@@ -1,0 +1,28 @@
+syntax = "proto3";
+package spacewave.cli.frees;
+
+option go_package = "github.com/s4wave/spacewave/cmd/spacewave/cli/frees;cli_frees";
+
+// Intent is the operator's choice of the Volumes whose collector frees
+// unreachable blocks on this host.
+//
+// It lives in the serve's state root, beside the Volume files it names, and
+// only serve's collector frees flags edit it. Every serve start applies it,
+// so a start without the flags, such as a client's autostart, keeps the last
+// choice. A Volume it does not name keeps frees off.
+message Intent {
+  // Volume lists the Volumes that free, one entry per Volume, sorted by name.
+  repeated Volume volume = 1;
+}
+
+// Volume is one Volume that frees and the collector rollbacks it runs with.
+message Volume {
+  // Name is the Volume's file name in the state root without its extension.
+  string name = 1;
+  // KeepUnreferenced keeps the front entries of absent blocks nothing
+  // references, as store_kvtx.Config.CollectorKeepUnreferenced describes.
+  bool keep_unreferenced = 2;
+  // RecountOnRewrite recounts where the Volume would log ups, as
+  // store_kvtx.Config.CollectorRecountOnRewrite describes.
+  bool recount_on_rewrite = 3;
+}

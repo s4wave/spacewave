@@ -447,6 +447,22 @@
         }
       }
     },
+    "8a52a6200bcba06bfbd8e0ea84af152fb6dc6008cac24a79303385ab76db878d": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=h1:PyfQFeourKBuI7y7aK3Ni+G0Eh9x4gjhlrfH/NjrN7A=,protobuf-go-lite=v0.19.1-0.20261028131920-f644656fc4a7,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/cmd/spacewave/cli/frees": {
+          "hash": "4b0828d5a596cb7fc2bcf29107d3d5ace11984932477aaa85ffae470efea2729",
+          "generatedFiles": [
+            "cmd/spacewave/cli/frees/frees.pb.go",
+            "cmd/spacewave/cli/frees/frees.pb.ts"
+          ],
+          "protoFiles": [
+            "cmd/spacewave/cli/frees/frees.proto"
+          ]
+        }
+      }
+    },
     "a8530f224f6bbca60ebce2d624aedc14a487e8ef8780a402e8cf32775a3b7de1": {
       "protocFlagsHash": "288cd7ea466ca646a28b138e8bb617dc10d77541e4c489e3ff858dbbd8ccbfa0",
       "toolVersions": "protoc=embedded,generator=h1:PyfQFeourKBuI7y7aK3Ni+G0Eh9x4gjhlrfH/NjrN7A=,protobuf-go-lite=v0.19.1-0.20261028131920-f644656fc4a7,starpc=v0.52.3,protobuf-es-lite=1.2.6",
