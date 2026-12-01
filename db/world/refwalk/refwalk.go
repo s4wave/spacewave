@@ -23,6 +23,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
 	"github.com/s4wave/spacewave/db/block/byteslice"
+	"github.com/s4wave/spacewave/db/block/refscan"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	transform_all "github.com/s4wave/spacewave/db/block/transform/all"
 	"github.com/s4wave/spacewave/db/blocktype"
@@ -134,7 +135,7 @@ func (w *Walker) TypeRootsAs(bt blocktype.BlockType) {
 }
 
 // ScanUntyped makes the walk go on below a ref whose type it cannot name:
-// it reads that block and the blocks below it with ScanHits, each as a Node
+// it reads that block and the blocks below it with refscan.Hits, each as a Node
 // whose Untyped gives the reason, decoded with its holder's transform. It
 // also scans every block it decodes by type and reports in Visit.ScanMissed
 // the typed refs the scan did not find. This comparison measures the scan
@@ -551,9 +552,9 @@ func (w *Walker) read(ctx context.Context, n Node) (Visit, error) {
 	if err != nil || !w.scan {
 		return rd, err
 	}
-	rd.ScanMissed, rd.ScanExtra = scanCompare(rd.Refs, data)
+	rd.ScanMissed, rd.ScanExtra = refscan.Compare(rd.Refs, data)
 	if len(rd.ScanMissed) != 0 {
-		rd.ScanShape = ScanShape(data)
+		rd.ScanShape = refscan.Shape(data)
 	}
 	return rd, nil
 }
@@ -575,7 +576,7 @@ func (w *Walker) readUntyped(ctx context.Context, n Node) (Visit, error) {
 			data = slices.Clone(data)
 		}
 	}
-	rd.ScanHits, rd.Opaque, rd.DecodeErr = ScanBlock(n.Xfrm, data)
+	rd.ScanHits, rd.Opaque, rd.DecodeErr = refscan.Read(n.Xfrm, data)
 	if rd.DecodeErr != nil {
 		return rd, nil
 	}

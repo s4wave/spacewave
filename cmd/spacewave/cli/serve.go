@@ -32,12 +32,12 @@ import (
 	"github.com/s4wave/spacewave/core/daemon"
 	device_flowgraph "github.com/s4wave/spacewave/core/device/flowgraph"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
-	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	resource_listener "github.com/s4wave/spacewave/core/resource/listener"
 	listener_control "github.com/s4wave/spacewave/core/resource/listener/control"
 	yield_policy "github.com/s4wave/spacewave/core/resource/listener/yieldpolicy"
 	resource_root "github.com/s4wave/spacewave/core/resource/root"
 	trace_service "github.com/s4wave/spacewave/core/trace/service"
+	"github.com/s4wave/spacewave/db/block/refscan"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
 	os_system "github.com/s4wave/spacewave/os/system"
 	flowgraph_nodetype "github.com/s4wave/spacewave/sdk/flowgraph/nodetype"
@@ -126,13 +126,13 @@ func newServeCommand(
 			},
 			&cli.BoolFlag{
 				Name: "sync-verify-refs",
-				Usage: "prove the refs of each block a peer serves to the account replica copy from its bytes, " +
+				Usage: "prove from its bytes the refs of each copied block whose source only lists them, such as a peer's answer, " +
 					"so a Volume that frees marks the copied lists and stays settled; off writes them unverified",
 				Destination: &syncVerifyRefs,
 			},
 		}, append(append(frees.BuildFlags(), upgrade.BuildFlags()...), serveColdPackFlags()...)...),
 		Action: func(c *cli.Context) (retErr error) {
-			provider_local.SetSyncVerifyRefs(syncVerifyRefs)
+			refscan.SetCopyVerify(syncVerifyRefs)
 			return runWithRuntimeTrace(runtimeTracePath, func() error {
 				return runServeCommand(
 					c,

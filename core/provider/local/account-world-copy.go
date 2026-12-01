@@ -2,48 +2,33 @@ package provider_local
 
 import (
 	"context"
-	"sync/atomic"
 
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/refscan"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	"github.com/s4wave/spacewave/db/bucket"
 	dex_solicit "github.com/s4wave/spacewave/db/dex/solicit"
-	"github.com/s4wave/spacewave/db/world/refwalk"
 )
 
 // AccountWorldRoot is the named root that holds the account World copy: the
 // root space_world.PublishedGraph gives for the newest state copied whole.
 const AccountWorldRoot = "account-world"
 
-// syncVerifyRefs is the process-wide switch SetSyncVerifyRefs sets.
-var syncVerifyRefs atomic.Bool
-
-// SetSyncVerifyRefs sets whether the account replica copy proves the refs of
-// each block a peer serves from the block's bytes under the World's
-// transform (worldRefsVerifier). A proved block lands with its list marked, so
-// a Volume that frees stays Settled through a sync. Off, the copy writes a
-// peer's refs as listed, and each such block holds the collector's flip until
-// a verifier proves its list. A copy reads the switch when it starts. It
-// returns the previous value.
-func SetSyncVerifyRefs(verify bool) bool {
-	return syncVerifyRefs.Swap(verify)
-}
-
 // copyVerify is a graph copy's Verify, as block.GraphCopyOptions describes.
 type copyVerify = func(ctx context.Context, ref *block.BlockRef, data []byte, listed []*block.BlockRef) ([]*block.BlockRef, bool, error)
 
 // worldRefsVerifier returns the copy's Verify for the World under head while
-// SetSyncVerifyRefs is on, and nil while it is off or head's transform does not
+// refscan.CopyVerify is on, and nil while it is off or head's transform does not
 // build. It proves a block's refs under the World's transform, adding a
 // scanned hash only when store reports its block present
-// (refwalk.VerifyRefs). A block under another transform, such as an object
+// (refscan.Verify). A block under another transform, such as an object
 // root under its own, does not decode under the World's, and a World under a
 // transform config ref has no inline transform here, so their refs stay
 // listed.
 func (a *ProviderAccount) worldRefsVerifier(store block.StoreOps, head *bucket.ObjectRef) copyVerify {
-	if !syncVerifyRefs.Load() {
+	if !refscan.CopyVerify() {
 		return nil
 	}
 	xfrm, err := block_transform.NewTransformer(controller.ConstructOpts{Logger: a.le}, a.GetStepFactorySet(), head.GetTransformConf())
@@ -52,7 +37,7 @@ func (a *ProviderAccount) worldRefsVerifier(store block.StoreOps, head *bucket.O
 		return nil
 	}
 	return func(ctx context.Context, _ *block.BlockRef, data []byte, listed []*block.BlockRef) ([]*block.BlockRef, bool, error) {
-		return refwalk.VerifyRefs(ctx, xfrm, data, listed, store.GetBlockExistsBatch)
+		return refscan.Verify(ctx, xfrm, data, listed, store.GetBlockExistsBatch)
 	}
 }
 

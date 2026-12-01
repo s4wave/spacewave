@@ -1,6 +1,9 @@
 package refwalk
 
-import "github.com/s4wave/spacewave/db/block"
+import (
+	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/refscan"
+)
 
 // Visit is what reading one block found.
 type Visit struct {
@@ -26,12 +29,12 @@ type Visit struct {
 	// same bytes did not find, on a walk that scans.
 	ScanMissed []*block.BlockRef
 	// ScanExtra are the hashes that scan found outside Refs.
-	ScanExtra []ScanHit
+	ScanExtra []refscan.Hit
 	// ScanShape outlines the bytes of a block with a ScanMissed ref, as
-	// refwalk.ScanShape does.
+	// refscan.Shape does.
 	ScanShape string
 	// ScanHits are an untyped block's Refs with the field each was found in.
-	ScanHits []ScanHit
+	ScanHits []refscan.Hit
 	// Opaque reports an untyped block whose bytes are not a message, so the
 	// scan read no refs from it.
 	Opaque bool

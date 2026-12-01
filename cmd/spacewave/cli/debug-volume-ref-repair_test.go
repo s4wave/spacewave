@@ -25,6 +25,7 @@ import (
 	"github.com/s4wave/spacewave/db/block/blob"
 	"github.com/s4wave/spacewave/db/block/byteslice"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
+	"github.com/s4wave/spacewave/db/block/refscan"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	transform_blockenc "github.com/s4wave/spacewave/db/block/transform/blockenc"
 	"github.com/s4wave/spacewave/db/blocktype"
@@ -618,7 +619,7 @@ func TestDebugRefRepair(t *testing.T) {
 	}
 	defer stopped.Close()
 	opaqueData := []byte("raw bytes outside protobuf")
-	if _, ok := refwalk.ScanHits(opaqueData); ok {
+	if _, ok := refscan.Hits(opaqueData); ok {
 		t.Fatal("opaque fixture bytes parsed as a message")
 	}
 	copied := &block.PutOpts{Refs: []*block.BlockRef{extra}}

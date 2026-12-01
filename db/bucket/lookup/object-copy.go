@@ -8,6 +8,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/bldr/util/runtimeenv"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/refscan"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	"github.com/s4wave/spacewave/db/bucket"
 	trace "github.com/s4wave/spacewave/db/traceutil"
@@ -141,6 +142,9 @@ func copyObjectToBucket(
 	}
 	writeBkt := writeCursor.GetBucket()
 
+	// Prove listed refs from the bytes while copy verification is on.
+	verify := refscan.CopyVerify()
+
 	// seenMtx guards the set of block references claimed by copy workers.
 	var seenMtx sync.Mutex
 	seenBlocks := make(map[string]struct{})
@@ -248,14 +252,18 @@ func copyObjectToBucket(
 			// type the walk did not decode, names them; a block without a
 			// constructor takes the refs its source stored, or the copy fails
 			// rather than store a block that hides its children. Only decoded
-			// refs, or a source's asserted ones, are declared known: a
-			// listed list may lack a child.
+			// refs, a source's asserted ones, or listed ones verify proves
+			// from the bytes are declared known: a listed list may lack a
+			// child.
 			var refs []*block.BlockRef
 			source := block.RefsAsserted
 			if ent.Ctor != nil || ent.Blk != nil {
 				refs, err = block.ExtractBlockRefs(ent.Blk)
 			} else {
 				refs, source, err = ent.BlockRefs(ctx, readBkt)
+			}
+			if err == nil && verify && !source.Asserted() {
+				refs, source, err = verifyListed(ctx, readXfrm, ent.Data, refs, source, writeBkt)
 			}
 			if err != nil {
 				return false, err
@@ -334,4 +342,24 @@ func copyObjectToBucket(
 	}
 
 	return destinationRef, stats, nil
+}
+
+// verifyListed proves the listed refs of a block the copy writes from its
+// encoded bytes under xfrm, adding a scanned hash only when dst holds its
+// block, as refscan.Verify describes, and returns the refs and source to
+// write: the proved refs as asserted, or refs and source unchanged when the
+// bytes do not prove them.
+func verifyListed(
+	ctx context.Context,
+	xfrm block.Transformer,
+	data []byte,
+	refs []*block.BlockRef,
+	source block.RefsSource,
+	dst block.StoreOps,
+) ([]*block.BlockRef, block.RefsSource, error) {
+	proved, ok, err := refscan.Verify(ctx, xfrm, data, refs, dst.GetBlockExistsBatch)
+	if err != nil || !ok {
+		return refs, source, err
+	}
+	return proved, block.RefsAsserted, nil
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/s4wave/spacewave/core/sobject"
 	space_world "github.com/s4wave/spacewave/core/space/world"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/refscan"
 	block_store "github.com/s4wave/spacewave/db/block/store"
 	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/net/peer"
@@ -863,8 +864,8 @@ func TestAccountReplicaCopyVerifiesListedRefs(t *testing.T) {
 			defer cancel()
 			account, so, head, _, _ := mountSeededReplicaSource(ctx, t)
 			dstSO, _ := mountEmptyReplicaDestination(ctx, t)
-			prev := SetSyncVerifyRefs(verify)
-			t.Cleanup(func() { SetSyncVerifyRefs(prev) })
+			prev := refscan.SetCopyVerify(verify)
+			t.Cleanup(func() { refscan.SetCopyVerify(prev) })
 
 			// Hold the root's first child, complete, in the destination.
 			source := so.GetBlockStore()

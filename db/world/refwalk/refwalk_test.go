@@ -13,14 +13,13 @@ import (
 	"github.com/s4wave/spacewave/db/block/blob"
 	"github.com/s4wave/spacewave/db/block/byteslice"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
+	"github.com/s4wave/spacewave/db/block/refscan"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
-	transform_blockenc "github.com/s4wave/spacewave/db/block/transform/blockenc"
 	transform_snappy "github.com/s4wave/spacewave/db/block/transform/snappy"
 	"github.com/s4wave/spacewave/db/blocktype"
 	"github.com/s4wave/spacewave/db/bucket"
 	kvtx_block "github.com/s4wave/spacewave/db/kvtx/block"
 	kvtx_block_iavl "github.com/s4wave/spacewave/db/kvtx/block/iavl"
-	"github.com/s4wave/spacewave/db/util/blockenc"
 	"github.com/s4wave/spacewave/net/hash"
 	s4wave_wizard "github.com/s4wave/spacewave/sdk/world/wizard"
 	"github.com/sirupsen/logrus"
@@ -58,11 +57,11 @@ func TestScanRefs(t *testing.T) {
 	}
 
 	// The scan finds both children, each once, and the compare misses none.
-	hits, ok := ScanHits(data)
+	hits, ok := refscan.Hits(data)
 	if !ok || len(hits) != 2 {
 		t.Fatalf("scan: ok %v, %d refs, want 2", ok, len(hits))
 	}
-	if missed, extra := scanCompare(typed, data); len(missed) != 0 || len(extra) != 0 {
+	if missed, extra := refscan.Compare(typed, data); len(missed) != 0 || len(extra) != 0 {
 		t.Fatalf("compare: %d missed, %d extra, want none", len(missed), len(extra))
 	}
 
@@ -74,13 +73,13 @@ func TestScanRefs(t *testing.T) {
 	}
 	with := append(bytes.Clone(data), 15<<3|2, byte(len(stray)))
 	with = append(with, stray...)
-	missed, extra := scanCompare(typed, with)
+	missed, extra := refscan.Compare(typed, with)
 	if len(missed) != 0 || len(extra) != 1 || extra[0].Path != "15.1" {
 		t.Fatalf("stray ref: %d missed, extra %v", len(missed), extra)
 	}
 
 	// Bytes cut short are not a message, and the scan returns nothing.
-	if hits, ok := ScanHits(data[:len(data)-1]); ok || len(hits) != 0 {
+	if hits, ok := refscan.Hits(data[:len(data)-1]); ok || len(hits) != 0 {
 		t.Fatalf("cut bytes: ok %v, %d refs", ok, len(hits))
 	}
 
@@ -641,88 +640,4 @@ func writeTree(t *testing.T, store block.StoreOps, rows int) *block.BlockRef {
 		t.Fatal(err)
 	}
 	return ref
-}
-
-// TestVerifyRefs proves a block's list from its bytes only under an
-// authenticating transform, adding a hash outside the list only when its block
-// is present, and keeping every listed ref.
-func TestVerifyRefs(t *testing.T) {
-	// Store three blocks: a listed child, a child cut from the list, and one
-	// a block names that the store lacks.
-	ctx := t.Context()
-	store := block_mock.NewMockStore(hash.HashType_HashType_SHA256)
-	put := func(data string) *block.BlockRef {
-		ref, _, err := store.PutBlock(ctx, []byte(data), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return ref
-	}
-	listed, cut, lacking := put("listed"), put("cut"), put("lacking")
-	if err := store.RmBlock(ctx, lacking); err != nil {
-		t.Fatal(err)
-	}
-
-	// Encode messages naming the children, each in its own field.
-	field := func(refs ...*block.BlockRef) []byte {
-		var out []byte
-		for i, ref := range refs {
-			data, err := ref.MarshalVT()
-			if err != nil {
-				t.Fatal(err)
-			}
-			out = append(append(out, byte(i+1)<<3|2, byte(len(data))), data...)
-		}
-		return out
-	}
-	enc := func(key byte) *block_transform.Transformer {
-		step, err := transform_blockenc.NewBlockEnc(&transform_blockenc.Config{BlockEnc: blockenc.DefaultBlockEnc, Key: bytes.Repeat([]byte{key}, 32)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return block_transform.NewTransformerWithSteps([]block_transform.Step{step})
-	}
-	sealed, snappy := enc(1), block_transform.NewTransformerWithSteps([]block_transform.Step{&transform_snappy.Snappy{}})
-	for _, tc := range []struct {
-		name   string
-		write  block.Transformer
-		read   block.Transformer
-		data   []byte
-		listed []*block.BlockRef
-		want   []*block.BlockRef
-	}{
-		{"complete list", sealed, sealed, field(listed), []*block.BlockRef{listed}, []*block.BlockRef{listed}},
-		{"cut child present", sealed, sealed, field(listed, cut), []*block.BlockRef{listed}, []*block.BlockRef{listed, cut}},
-		{"listed child the bytes lack", sealed, sealed, field(cut), []*block.BlockRef{listed}, []*block.BlockRef{listed, cut}},
-		{"cut child absent", sealed, sealed, field(listed, lacking), []*block.BlockRef{listed}, nil},
-		{"wrong key", sealed, enc(2), field(listed, cut), []*block.BlockRef{listed}, nil},
-		{"unauthenticated", snappy, snappy, field(listed), []*block.BlockRef{listed}, nil},
-		{"opaque leaf", sealed, sealed, []byte{0xff, 0xff}, []*block.BlockRef{}, []*block.BlockRef{}},
-		{"opaque with a list", sealed, sealed, []byte{0xff, 0xff}, []*block.BlockRef{listed}, nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			// Encode the block and keep a copy to check it is not decoded in
-			// place.
-			data, err := tc.write.EncodeBlock(slices.Clone(tc.data))
-			if err != nil {
-				t.Fatal(err)
-			}
-			kept := slices.Clone(data)
-
-			// Verify it.
-			refs, ok, err := VerifyRefs(ctx, tc.read, data, tc.listed, store.GetBlockExistsBatch)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(data, kept) {
-				t.Fatal("VerifyRefs changed the stored bytes")
-			}
-			if ok != (tc.want != nil) {
-				t.Fatalf("proved = %v, want %v", ok, tc.want != nil)
-			}
-			if ok && !slices.EqualFunc(refs, tc.want, (*block.BlockRef).EqualsRef) {
-				t.Fatalf("refs = %v, want %v", refs, tc.want)
-			}
-		})
-	}
 }

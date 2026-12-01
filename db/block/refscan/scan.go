@@ -1,4 +1,6 @@
-package refwalk
+// Package refscan reads the block refs in a block's bytes without its type,
+// and proves a listed child list from them.
+package refscan
 
 import (
 	"bytes"
@@ -10,12 +12,12 @@ import (
 	"github.com/s4wave/spacewave/net/hash"
 )
 
-// scanDepth bounds how deep ScanHits reads nested messages, well past the
+// scanDepth bounds how deep Hits reads nested messages, well past the
 // nesting of any block type.
 const scanDepth = 32
 
-// ScanHit is one hash a scan found.
-type ScanHit struct {
+// Hit is one hash a scan found.
+type Hit struct {
 	// Ref is the hash as a block ref.
 	Ref *block.BlockRef
 	// Path is the field numbers from the message down to the field holding
@@ -23,7 +25,7 @@ type ScanHit struct {
 	Path string
 }
 
-// ScanHits reads data as a protobuf message of unknown type and returns
+// Hits reads data as a protobuf message of unknown type and returns
 // every hash it holds at any depth, each once, in the order the bytes hold
 // them, with the path of the first field holding it: each length-delimited
 // field whose bytes are exactly a hash.Hash of a known type with that type's
@@ -36,9 +38,9 @@ type ScanHit struct {
 // that is not a ref, or bytes that only read as a message. So it suits a
 // reader that must not miss a ref and can afford a stranger, and it does not
 // tell which type a child is.
-func ScanHits(data []byte) ([]ScanHit, bool) {
+func Hits(data []byte) ([]Hit, bool) {
 	// Keep each hash once.
-	var out []ScanHit
+	var out []Hit
 	seen := make(map[string]struct{})
 	ok := scanMessage(data, scanDepth, nil, func(typ hash.HashType, digest []byte, path []uint64) {
 		// Skip a hash already kept, and copy the digest out of data.
@@ -48,7 +50,7 @@ func ScanHits(data []byte) ([]ScanHit, bool) {
 		}
 		seen[key] = struct{}{}
 		ref := &block.BlockRef{Hash: &hash.Hash{HashType: typ, Hash: bytes.Clone(digest)}}
-		out = append(out, ScanHit{Ref: ref, Path: scanPath(path)})
+		out = append(out, Hit{Ref: ref, Path: scanPath(path)})
 	})
 	if !ok {
 		return nil, false
@@ -68,11 +70,11 @@ func scanPath(path []uint64) string {
 	return b.String()
 }
 
-// scanCompare scans data and returns the refs among refs the scan does not
+// Compare scans data and returns the refs among refs the scan does not
 // find, each once, and the hashes it finds that are not among refs.
-func scanCompare(refs []*block.BlockRef, data []byte) (missed []*block.BlockRef, extra []ScanHit) {
+func Compare(refs []*block.BlockRef, data []byte) (missed []*block.BlockRef, extra []Hit) {
 	// Index the scanned hashes.
-	scanned, _ := ScanHits(data)
+	scanned, _ := Hits(data)
 	seen := make(map[string]struct{}, len(scanned))
 	for _, hit := range scanned {
 		seen[refKey(hit.Ref)] = struct{}{}
@@ -111,14 +113,14 @@ func scanKey(typ hash.HashType, digest []byte) string {
 	return string(rune(typ)) + string(digest)
 }
 
-// scanShapeMax bounds the outline ScanShape returns.
+// scanShapeMax bounds the outline Shape returns.
 const scanShapeMax = 1200
 
-// ScanShape outlines data as the scan reads it, with no content: each field
+// Shape outlines data as the scan reads it, with no content: each field
 // as its number and wire type, a length-delimited field with its length, a
 // hash as H and its type, a nested message in braces, and "!" where the
 // bytes stop reading as a message. It says why a scan missed a ref.
-func ScanShape(data []byte) string {
+func Shape(data []byte) string {
 	var b strings.Builder
 	scanShape(&b, data, scanDepth)
 	return b.String()

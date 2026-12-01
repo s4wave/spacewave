@@ -11,7 +11,7 @@ import (
 	"github.com/s4wave/spacewave/db/world/refwalk"
 )
 
-// refRepairScan counts what a walk that scans found, as refwalk.ScanHits
+// refRepairScan counts what a walk that scans found, as refscan.Hits
 // reads refs from bytes without their type. Its first half measures the scan
 // against the types on the blocks the walk decodes. Its second half compares
 // the scan with the stored lists of the blocks the walk has no type for.

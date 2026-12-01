@@ -1,4 +1,4 @@
-package refwalk
+package refscan
 
 import (
 	"context"
@@ -7,27 +7,27 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 )
 
-// ScanBlock decodes data with xfrm, when set, and scans the result with
-// ScanHits. It returns the decode error, and opaque for decoded bytes that are
+// Read decodes data with xfrm, when set, and scans the result with
+// Hits. It returns the decode error, and opaque for decoded bytes that are
 // not a message, which hold no refs a scan can read. A transformer may decode
 // in place, so a caller that keeps data passes a copy.
-func ScanBlock(xfrm block.Transformer, data []byte) (hits []ScanHit, opaque bool, err error) {
+func Read(xfrm block.Transformer, data []byte) (hits []Hit, opaque bool, err error) {
 	if xfrm != nil {
 		if data, err = xfrm.DecodeBlock(data); err != nil {
 			return nil, false, err
 		}
 	}
-	hits, ok := ScanHits(data)
+	hits, ok := Hits(data)
 	return hits, !ok, nil
 }
 
-// VerifyRefs proves the child list of one block from its stored bytes, for a
+// Verify proves the child list of one block from its stored bytes, for a
 // writer that copies a block whose source only listed its refs, such as a
 // peer's answer, into a Volume that frees. It decodes a copy of data with
-// xfrm, scans it with ScanBlock, and returns listed plus each scanned hash
+// xfrm, scans it with Read, and returns listed plus each scanned hash
 // outside listed whose block held reports, in scan order, and true.
 //
-// A collector trusts a marked list to name every child, so VerifyRefs returns
+// A collector trusts a marked list to name every child, so Verify returns
 // false whenever the bytes cannot show that:
 //
 //   - xfrm does not authenticate, since bytes under another key or transform
@@ -47,11 +47,11 @@ func ScanBlock(xfrm block.Transformer, data []byte) (hits []ScanHit, opaque bool
 // never becomes a child the copy must fetch. held receives the hashes outside
 // listed as one batch, and is not called when there are none.
 //
-// The scan finds every ref a type encodes as a BlockRef, as ScanHits
+// The scan finds every ref a type encodes as a BlockRef, as Hits
 // describes. A type that encodes a ref any other way would hide that child
 // from the proof; debug ref-repair's scan reports such a miss as "typed refs
 // the scan missed".
-func VerifyRefs(
+func Verify(
 	ctx context.Context,
 	xfrm block.Transformer,
 	data []byte,
@@ -63,7 +63,7 @@ func VerifyRefs(
 	if !ok || !auth.Authenticates() {
 		return nil, false, nil
 	}
-	hits, opaque, err := ScanBlock(xfrm, slices.Clone(data))
+	hits, opaque, err := Read(xfrm, slices.Clone(data))
 	if err != nil || (opaque && len(listed) != 0) {
 		return nil, false, nil
 	}
