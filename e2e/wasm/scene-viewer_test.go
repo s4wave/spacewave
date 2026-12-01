@@ -66,8 +66,9 @@ const sceneNoWebGL = `(() => {
 
 // TestSceneOpensRoomSplat adds the Scenes plugin to a Space, creates a Scene,
 // points it at a room splat stored in the Space, orbits it and reloads. It
-// captures each SceneViewer.tla state, checks that an idle Scene draws no
-// frames, and logs frame time while orbiting.
+// captures each SceneViewer.tla state, checks that the Space's creator is
+// offered Rename and Place, checks that an idle Scene draws no frames, and
+// logs frame time while orbiting.
 //
 // With SPACEWAVE_SCENE_TILESET set, it then draws that splat tileset. It
 // anchors the root frame on the Earth, sees the ground refuse a session with
@@ -145,6 +146,14 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	button := func(name string) playwright.Locator {
 		return page.GetByRole("button", playwright.PageGetByRoleOptions{Name: name, Exact: new(true)})
 	}
+	// visible waits for a control the session's role allows.
+	visible := func(locator playwright.Locator, what string) {
+		t.Helper()
+		if err := locator.WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(60000)}); err != nil {
+			body, _ := page.Locator("body").InnerText()
+			t.Fatalf("%s never shown: %v\n%s", what, err, body)
+		}
+	}
 	waitText := func(text string) {
 		t.Helper()
 		if err := page.GetByText(text).First().WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(120000)}); err != nil {
@@ -177,6 +186,9 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	click(button("Plugins"))
 	click(button("Add plugin"))
 	click(page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Scenes"}))
+	// The Space's creator owns it, so its settings offer Rename.
+	click(button("Settings"))
+	visible(button("Rename"), "the creator's Rename")
 	// The Space menu stays open over the viewer until closed.
 	click(button("Close shared object menu"))
 
@@ -207,6 +219,8 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	waitSceneShown(t, page)
 	t.Logf("room splat shown %s after it was picked", time.Since(loadStart).Round(time.Millisecond))
 	waitSceneIdle(t, page)
+	// The creator writes to its own Space, so a shown room offers Place.
+	visible(button("Place"), "the creator's Place")
 	before := view("4-viewing")
 
 	// An idle Scene draws no frames.
@@ -257,6 +271,7 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	WaitForApp(t, page)
 	waitSceneShown(t, page)
 	waitSceneIdle(t, page)
+	visible(button("Place"), "the creator's Place after a reload")
 	reloaded := view("6-reloaded")
 	d := imageDistance(t, orbited, reloaded)
 	t.Logf("view distance after reload: %.4f, orbit moved it %.4f", d, imageDistance(t, before, orbited))
