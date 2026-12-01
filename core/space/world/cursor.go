@@ -28,11 +28,12 @@ const replayCursorOperations = sobject.MinCheckpointOperations + 32
 
 // maybeSaveCursor saves the replay cursor when it fell replayCursorOperations
 // behind the last position, when the kept pages near their bound, or when
-// the Space has no saved cursor and its World has a root. A save over
-// the bound also drops from memory the pages of every World but the last,
-// which replay computes again from the checkpoint if it needs them. The
-// driver goroutine calls it after each applied position and each installed
-// checkpoint.
+// the Space has no saved cursor and its World has a root. A first save that
+// fails leaves the Space without one, so the next position or install tries
+// again. A save over the bound also drops from memory the pages of every
+// World but the last, which replay computes again from the checkpoint if it
+// needs them. The driver goroutine calls it after each applied position and
+// each installed checkpoint.
 func (a *Adapter) maybeSaveCursor(ctx context.Context) error {
 	// Wait for enough positions or pages, or, with no saved cursor, for a
 	// World with a root. A transient replay saves nothing.
@@ -42,7 +43,7 @@ func (a *Adapter) maybeSaveCursor(ctx context.Context) error {
 		return nil
 	}
 	due := len(r.positions) != 0 && (full || len(r.positions)-r.saved >= replayCursorOperations)
-	if !due && !r.stored {
+	if !due && !r.stored.Load() {
 		head, _ := r.head()
 		due = namesWorld(head.GetHeadRef())
 	}
@@ -75,9 +76,9 @@ func (a *Adapter) maybeSaveCursor(ctx context.Context) error {
 // ends the earlier ones once the record lands: until then they hold the pages
 // of the World it saves. When one of them stored a page, the Worlds before the
 // saved one may reference a page only that epoch held, so the floor moves up
-// to the saved World as the save starts. One save runs at a time. A save due
-// while another runs waits for the next position. The driver goroutine calls
-// it.
+// to the saved World as the save starts. The Space has a stored cursor once
+// the record lands. One save runs at a time. A save due while another runs
+// waits for the next position. The driver goroutine calls it.
 func (a *Adapter) saveCursor(ctx context.Context) error {
 	// Skip while a save runs.
 	if !a.cursorSaving.CompareAndSwap(false, true) {
@@ -107,7 +108,7 @@ func (a *Adapter) saveCursor(ctx context.Context) error {
 		return nil
 	}
 	epochs, stored := r.stage.rotate()
-	r.saved, r.stored = len(r.positions), true
+	r.saved = len(r.positions)
 	if stored {
 		r.floor = max(r.floor, r.saved-1)
 	}
@@ -124,6 +125,7 @@ func (a *Adapter) saveCursor(ctx context.Context) error {
 		// End the saved epochs once the cursor root holds their World, or
 		// keep them for the next save, which retries.
 		if err == nil {
+			r.stored.Store(true)
 			endEpochs(epochs)
 		} else {
 			r.stage.keep(epochs)
@@ -193,7 +195,8 @@ func (a *Adapter) writeCursor(ctx context.Context, root *block.BlockRef, data []
 
 // loadCursor reads the saved cursor whose head World the replay cursor root
 // holds into the replay's restored positions. A cursor whose World the root
-// does not hold, or whose outcomes do not lead to its head, is ignored.
+// does not hold, or whose outcomes do not lead to its head, is ignored and
+// leaves the Space without a stored cursor, so the next save replaces it.
 // Loading preserves every position, World and payload hold.
 // Only an old-rule refused position loses its hash, so replay decides it again.
 // The stored cursor stays unchanged until an ordinary save of computed positions.
@@ -203,7 +206,6 @@ func (a *Adapter) loadCursor(ctx context.Context) error {
 	if cursor == nil {
 		return err
 	}
-	a.replay.stored = true
 
 	// Require the cursor root to hold its head.
 	head := cursor.GetHead()
@@ -238,6 +240,7 @@ func (a *Adapter) loadCursor(ctx context.Context) error {
 	}
 	a.replay.restored = positions
 	a.replay.restoredFrom = cursor.GetBase()
+	a.replay.stored.Store(true)
 	return nil
 }
 
@@ -276,11 +279,12 @@ func ReadReplayCursor(ctx context.Context, store kvtx.Store) (*ReplayCursor, err
 	return cursor, nil
 }
 
-// namesWorld reports whether ref names a stored World root and the transform
-// its blocks decode with, inline or by a config block.
+// namesWorld reports whether ref names a stored World root and, inline, the
+// transform its blocks decode with, the one the front prover reads. A Space
+// World carries its transform inline: the init and transform change
+// operations write it there, and commits keep it.
 func namesWorld(ref *bucket.ObjectRef) bool {
-	transform := !ref.GetTransformConf().GetEmpty() || !ref.GetTransformConfRef().GetEmpty()
-	return transform && !ref.GetRootRef().GetEmpty()
+	return !ref.GetTransformConf().GetEmpty() && !ref.GetRootRef().GetEmpty()
 }
 
 // World returns the World the cursor last replayed to, or its base when it

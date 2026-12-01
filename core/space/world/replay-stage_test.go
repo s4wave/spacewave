@@ -19,10 +19,15 @@ type localStateSpace struct {
 	sobject.SharedObject
 	// store is the local state of every store ID.
 	store kvtx.Store
+	// refuse, when set, fails every access with it.
+	refuse error
 }
 
-// AccessLocalStateStore returns the in-memory store.
+// AccessLocalStateStore returns the in-memory store, or fails with refuse.
 func (s *localStateSpace) AccessLocalStateStore(context.Context, string, func()) (kvtx.Store, func(), error) {
+	if s.refuse != nil {
+		return nil, nil, s.refuse
+	}
 	return s.store, func() {}, nil
 }
 

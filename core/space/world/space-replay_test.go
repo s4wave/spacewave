@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space/world/cursorcodec"
 	"github.com/s4wave/spacewave/db/block"
@@ -209,10 +210,12 @@ func TestCursorWaitsPastACheckpoint(t *testing.T) {
 
 // TestCursorSavedForQuietSpace checks that a Space with no saved cursor saves
 // one as soon as its installed World has a root and a transform, with no
-// position above the checkpoint, and saves no second one until the cadence
-// is due. A reader without the Space's keys, such as the collector's front
-// prover and the audit walk, finds the World transform only in the cursor,
-// so it fails when a quiet Space stores none.
+// position above the checkpoint, that a first save which fails is tried again
+// at the next call, and that no second one is saved until the cadence is due.
+// A reader without the Space's keys, such as the collector's front prover and
+// the audit walk, finds the World transform only in the cursor, so it fails
+// when a quiet Space stores none. It also checks that a cursor the next load
+// ignores leaves the Space without one, so the first save replaces it.
 func TestCursorSavedForQuietSpace(t *testing.T) {
 	f := newReplayFixture(t, 1<<20)
 	a, ctx := f.a, t.Context()
@@ -226,9 +229,22 @@ func TestCursorSavedForQuietSpace(t *testing.T) {
 		t.Fatalf("a World with no transform saved cursor %v, %v", cursor, err)
 	}
 
-	// The installed World saves a cursor naming its transform.
+	// A save whose record write fails in the background leaves the Space
+	// without a cursor.
 	conf := &block_transform.Config{Steps: []*block_transform.StepConfig{{Id: "test"}}}
 	a.replay.base = &InnerState{HeadRef: &bucket.ObjectRef{RootRef: f.put("base", 0), TransformConf: conf}}
+	so := a.so.(*localStateSpace)
+	so.refuse = errors.New("local state refused")
+	if err := a.maybeSaveCursor(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.waitBackground()
+	so.refuse = nil
+	if cursor, err := readSavedCursor(ctx, a.so); err != nil || cursor != nil || a.replay.stored.Load() {
+		t.Fatalf("a failed save left cursor %v, %v, stored %v", cursor, err, a.replay.stored.Load())
+	}
+
+	// The next call saves a cursor naming the transform.
 	if err := a.maybeSaveCursor(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -246,6 +262,25 @@ func TestCursorSavedForQuietSpace(t *testing.T) {
 	a.waitBackground()
 	if a.replay.saved != 0 {
 		t.Fatalf("the cursor saved again at %d positions", a.replay.saved)
+	}
+
+	// A load that ignores the cursor, here because the cursor root does not
+	// hold its World, leaves the Space without one.
+	held := a.cursorWorlds
+	a.cursorWorlds = rootSet{name: RootReplayCursor}
+	a.replay.stored.Store(false)
+	if err := a.loadCursor(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if a.replay.stored.Load() {
+		t.Fatal("an ignored cursor marked the Space as having one")
+	}
+	a.cursorWorlds = held
+	if err := a.loadCursor(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !a.replay.stored.Load() {
+		t.Fatal("an accepted cursor left the Space without one")
 	}
 }
 
