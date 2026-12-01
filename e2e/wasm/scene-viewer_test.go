@@ -434,20 +434,20 @@ func readSceneTileset(t *testing.T, dir, prefix string, files map[string][]byte)
 }
 
 // seedSceneFiles stores the files, named by slash paths, in a UnixFS object
-// named splats.
+// named splats. It writes through the engine's WorldState, as the app's UnixFS
+// resource does: each file's blob builds in a stage that holds no writer, and
+// each op commits in a short transaction of its own. A transaction held open
+// around every build would outlast the writer lease the host puts on a remote
+// client's write, and the engine would discard it.
 func seedSceneFiles(t *testing.T, ctx context.Context, engine world.Engine, sender peer.ID, files map[string][]byte) {
 	t.Helper()
-	tx, err := engine.NewTransaction(ctx, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Discard()
 	const key = "splats"
 	now := time.Now()
-	if _, _, err := unixfs_world.FsInit(ctx, tx, sender, key, unixfs_world.FSType_FSType_FS_NODE, nil, false, now); err != nil {
+	ws := world.NewEngineWorldState(engine, true)
+	if _, _, err := unixfs_world.FsInit(ctx, ws, sender, key, unixfs_world.FSType_FSType_FS_NODE, nil, false, now); err != nil {
 		t.Fatal(err)
 	}
-	object, err := world.MustGetObject(ctx, tx, key)
+	object, err := world.MustGetObject(ctx, ws, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,14 +474,11 @@ func seedSceneFiles(t *testing.T, ctx context.Context, engine world.Engine, send
 		}
 	}
 	for name, data := range files {
-		_, _, err := unixfs_world.FsMknodWithContent(ctx, tx, object, sender, unixfs_world.FSType_FSType_FS_NODE,
+		_, _, err := unixfs_world.FsMknodWithContent(ctx, ws, object, sender, unixfs_world.FSType_FSType_FS_NODE,
 			strings.Split(name, "/"), unixfs.NewFSCursorNodeType_File(), int64(len(data)), bytes.NewReader(data), 0o644, now)
 		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
 	}
 }
 
