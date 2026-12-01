@@ -378,6 +378,7 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 	sc := &syncController{
 		le:         le.WithField("component", "sync"),
 		store:      objStore,
+		queueID:    objStoreID,
 		client:     t.a.GetSessionClient,
 		resourceID: t.id,
 		mfst:       mfst,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -18,6 +19,10 @@ import (
 	"github.com/s4wave/spacewave/db/packfile"
 	packfile_store "github.com/s4wave/spacewave/db/packfile/store"
 	"github.com/s4wave/spacewave/db/packfile/writer"
+	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
+	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
+	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
+	volume_kvtx "github.com/s4wave/spacewave/db/volume/common/kvtx"
 	"github.com/sirupsen/logrus"
 )
 
@@ -340,5 +345,64 @@ func TestSessionPeerFillClosesAttestGate(t *testing.T) {
 	}
 	if found, err := syncer.upper.GetBlockExists(ctx, ref); err != nil || !found {
 		t.Fatalf("peer fill cached %v err %v, want cached", found, err)
+	}
+}
+
+// gateReadingVolume stores each block in a Volume, owned by the cache bucket,
+// then reads the attest gate before the write returns: a gate read between a
+// cache write and anything that follows it.
+type gateReadingVolume struct {
+	*volume_kvtx.Volume
+	// read reads the gate.
+	read func()
+}
+
+// PutBlock stores the block, then reads the gate.
+func (g gateReadingVolume) PutBlock(ctx context.Context, data []byte, opts *block.PutOpts) (*block.BlockRef, bool, error) {
+	ref, existed, err := g.PrepareOwnedBlock(ctx, "cache", data, opts)
+	g.read()
+	return ref, existed, err
+}
+
+// TestCacheWriteQueuesInItsTransaction checks that a cache write and a cache
+// fill are queued for upload in the Volume transaction that stores them, so
+// no read of the attest gate sees the block stored and unqueued.
+func TestCacheWriteQueuesInItsTransaction(t *testing.T) {
+	for _, opts := range []*block.PutOpts{{RefsKnown: true}, {RefsKnown: true, CacheFill: true}} {
+		// Open a Volume holding the cache's blocks and the upload queue.
+		ctx := t.Context()
+		vol, err := volume_kvtx.NewVolume(ctx, "test/cache", store_kvkey.NewDefaultKVKey(), store_kvtx_inmem.NewStore(), &store_kvtx.Config{}, false, false, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = vol.Close() })
+		queue, release, err := vol.AccessObjectStore(ctx, "test/queue", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(release)
+		syncer := &syncController{le: logrus.NewEntry(logrus.New()), store: queue, queueID: "test/queue"}
+
+		// Read the gate as the Volume's write returns.
+		var settled []bool
+		upper := gateReadingVolume{Volume: vol, read: func() {
+			ok, err := syncer.uploadsSettled(ctx)
+			if err != nil {
+				t.Error(err)
+			}
+			settled = append(settled, ok)
+		}}
+		syncer.upper = upper
+		writes, fills := syncer.markCache(upper)
+		store := writes
+		if opts.GetCacheFill() {
+			store = fills
+		}
+		if _, _, err := store.PutBlock(ctx, []byte("cached"), opts); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(settled, []bool{false}) {
+			t.Fatalf("cache fill %v: gate reads %v as the block is stored, want [false]", opts.GetCacheFill(), settled)
+		}
 	}
 }

@@ -52,6 +52,10 @@ type syncController struct {
 	le *logrus.Entry
 	// store holds the durable dirty queue.
 	store kvtx.Store
+	// queueID is the ID of store, an object store in the Volume that holds
+	// the cache, so a cache write queues its blocks in its own transaction.
+	// Empty queues each write after it.
+	queueID string
 	// client resolves the account's current session client for each request.
 	client func() (*SessionClient, error)
 	// resourceID is the cloud block store ID.
@@ -768,16 +772,52 @@ func (s *syncController) MarkDirty(ctx context.Context, marks []block_store_writ
 		s.publishDirtyState(state)
 	}
 
-	// Count the write for a held store's wait. A write of a held block's hash
-	// takes it out of the known set, so the next flush reads it again. The
-	// read finds sound bytes only when the block was removed before the
-	// write: a put of a hash the store holds keeps the stored bytes.
+	// Count the write for a held store's wait.
 	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		s.writes++
-		s.setHold(withoutMarks(s.hold.blocks, marks), s.hold.partial)
+		s.noteWrite(marks)
 		broadcast()
 	})
 	return nil
+}
+
+// projectMarked projects the summary a cache write's transaction committed
+// with its blocks (MarkBlocks). The Volume calls it after the commit, so it
+// takes no dirtyMtx and waits on nothing. A later transaction's summary may
+// land first, so it keeps the larger size and the earlier deadline: the
+// projection is never cleaner than the queue, and the next flush publishes
+// the durable summary.
+func (s *syncController) projectMarked(state *PendingUploadState, marks []block_store_writeback.Mark) {
+	// Merge the summary into the scheduler's projection.
+	var first time.Time
+	if state.GetPendingSinceNanos() != 0 {
+		first = time.Unix(0, state.GetPendingSinceNanos())
+	}
+	var size int64
+	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		// Keep the larger size and the earlier deadline, then wake waiters.
+		s.dirtySize = max(s.dirtySize, state.GetSizeBytes())
+		if !first.IsZero() && (s.dirtyPendingAt.IsZero() || first.Before(s.dirtyPendingAt)) {
+			s.dirtyPendingAt = first
+		}
+		size = s.dirtySize
+		s.noteWrite(marks)
+		broadcast()
+	})
+
+	// Show the merged size in the sync status.
+	s.telemetrySafeCall(func(t *synctelemetry.Store, id string) {
+		t.SetPending(id, size, int(state.GetCount())) //nolint:gosec // the count is bounded by stored queue records, far below MaxInt.
+	})
+}
+
+// noteWrite counts a write for a held store's wait. A write of a held block's
+// hash takes it out of the known set, so the next flush reads it again. The
+// read finds sound bytes only when the block was removed before the write: a
+// put of a hash the store holds keeps the stored bytes. The caller holds
+// bcast.
+func (s *syncController) noteWrite(marks []block_store_writeback.Mark) {
+	s.writes++
+	s.setHold(withoutMarks(s.hold.blocks, marks), s.hold.partial)
 }
 
 // updateDirtyState reads the durable summary and acknowledges acquired records.

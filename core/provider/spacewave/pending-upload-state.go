@@ -90,9 +90,40 @@ func readUploadWatermark(ctx context.Context, tx kvtx.Tx) (uploadWatermark, erro
 // cache settled only once the cloud holds all of them. A marked block the
 // cloud already holds is dropped at flush by one catalog probe, with no
 // upload.
+//
+// With a queueID, the Volume that stores a block queues it in the same
+// transaction (MarkBlocks), so no read of the queue sees the block stored and
+// unqueued. A write that reaches no such Volume, and every write without a
+// queueID, is queued after it by MarkDirty.
 func (s *syncController) markCache(upper block.StoreOps) (writes, fills *block_store_writeback.MarkingStore) {
 	writes = block_store_writeback.NewMarkingStore(upper, s.MarkDirty)
+	if s.queueID != "" {
+		writes = block_store_writeback.NewTxMarkingStore(upper, s, s.MarkDirty)
+	}
 	return writes, block_store_writeback.NewFillMarkingStore(writes)
+}
+
+// MarkerStoreID returns the ID of the object store that holds the upload
+// queue.
+func (s *syncController) MarkerStoreID() string {
+	return s.queueID
+}
+
+// MarkBlocks queues the blocks a cache write stores, in the Volume
+// transaction that stores them. It must not commit or discard tx. The
+// projection follows once the transaction committed.
+func (s *syncController) MarkBlocks(ctx context.Context, tx kvtx.Tx, blocks []kvtx.BlockMark) (func(), error) {
+	// Queue the blocks at one write time.
+	now := time.Now()
+	marks := make([]block_store_writeback.Mark, len(blocks))
+	for i, b := range blocks {
+		marks[i] = block_store_writeback.Mark{Hash: b.Hash, Size: b.Size, At: now}
+	}
+	state, err := markPendingUploads(ctx, tx, marks)
+	if err != nil {
+		return nil, errors.Wrap(err, "retain pending block")
+	}
+	return func() { s.projectMarked(state, marks) }, nil
 }
 
 // uploadsSettled reports whether the cloud holds every block written to the
