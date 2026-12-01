@@ -653,10 +653,14 @@ func (o *StoreOverlay) backing() StoreOps {
 // backing store holds it. The held store's collector frees only the held
 // store's copies, which stay readable through the backing store.
 //
-// Precondition: a root the backing store holds never references a block only
-// the held store has, such as a local write not yet uploaded. A write-cache
-// overlay over a remote meets it when the remote accepts a reference only
-// after the bytes it reaches.
+// Contract: a root reaches the backing-store fallback only as a published
+// head, such as another session's state read from the remote, and its writer
+// publishes a head only after every block the head reaches is in the backing
+// store's catalog. The caller keeps this contract. The backing store holding
+// the root does not imply that it holds the tree: an upload orders a root
+// before its children and catalogs each pack as it lands, so a root can be
+// cataloged while a child is still queued in the writer's cache. Accept a root
+// here only from a publication, never from the catalog alone.
 //
 // It reads no attest gate. Accepting a root unpinned releases no hold, so it
 // leaves every block of the held store held exactly as a refusal would.

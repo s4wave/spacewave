@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -792,6 +793,184 @@ func TestCloudPublicationMissingBlockCannotPublish(t *testing.T) {
 		t.Fatalf("missing dependency fence: %v", err)
 	}
 }
+
+// TestCloudPublicationWaitsForEveryPack flushes a tree larger than one pack,
+// which the flush orders root first, and pauses the cloud once it has
+// cataloged the first pack. On both publication paths nothing posts until
+// every pack is cataloged. While paused, the catalog holds the root but not
+// every child, and a write-cache overlay whose cache lacks the root accepts a
+// pin of it from the catalog. Only the publication order keeps such a root
+// from reaching that fallback as a head.
+func TestCloudPublicationWaitsForEveryPack(t *testing.T) {
+	for _, lanes := range []bool{false, true} {
+		name := "whole-queue"
+		if lanes {
+			name = "lanes"
+		}
+		t.Run(name, func(t *testing.T) { testPublicationWaitsForEveryPack(t, lanes) })
+	}
+}
+
+// testPublicationWaitsForEveryPack runs TestCloudPublicationWaitsForEveryPack
+// on the whole-queue or the lane publication path.
+func testPublicationWaitsForEveryPack(t *testing.T, lanes bool) {
+	// Catalog packs as the cloud does, hold the second push until released,
+	// and record how many packs the catalog held at each post.
+	push := newTestPushServer(t, "")
+	paused, release := make(chan struct{}), make(chan struct{})
+	var pushes atomic.Int32
+	var postsMtx sync.Mutex
+	var postedAt []int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/ops"), strings.HasSuffix(r.URL.Path, "/checkpoint"):
+			postsMtx.Lock()
+			postedAt = append(postedAt, len(push.committed()))
+			postsMtx.Unlock()
+			w.Header().Set("Content-Type", "application/protobuf")
+			w.WriteHeader(http.StatusOK)
+			return
+		case strings.HasSuffix(r.URL.Path, "/sync/push") && pushes.Add(1) == 2:
+			close(paused)
+			<-release
+		}
+		push.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	push.base = server.URL
+	var releaseOnce sync.Once
+	unpause := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unpause)
+
+	// Queue a tree whose children fill more than one pack, then accept an
+	// operation and a checkpoint, as a write that reaches the tree does.
+	initial, key := newTestGenesisState(t)
+	peerID := mustPeerID(t, key)
+	client := newTestPublicationClient(server, key, peerID)
+	syncer := newDirtySyncExecuteTestController(t, client, nil)
+	syncer.lower = push.lower(t)
+	account := &ProviderAccount{objStore: newSyncTestKvStore()}
+	host := newLaneTestHost(t, client, syncer, account, initial, peerID)
+	syncer.conf.PublicationLanes = lanes
+	root, children := queueTestTree(t, syncer, 3)
+	if err := writeLocalOperation(t, host, key); err != nil {
+		t.Fatal(err)
+	}
+	writeLocalCheckpoint(t, host, key)
+
+	// Flush until the cloud holds the second push.
+	flushed := make(chan error, 1)
+	go func() { flushed <- syncer.FlushNow(t.Context()) }()
+	select {
+	case <-paused:
+	case err := <-flushed:
+		t.Fatalf("flush ended before a second pack: %v", err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("flush never pushed a second pack")
+	}
+
+	// The catalog holds the root and lacks a child.
+	if found, err := syncer.lower.GetBlockExists(t.Context(), root); err != nil || !found {
+		t.Fatalf("root in the first pack: found = %v, err = %v", found, err)
+	}
+	missing := slices.IndexFunc(children, func(ref *block.BlockRef) bool {
+		found, err := syncer.lower.GetBlockExists(t.Context(), ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return !found
+	})
+	if missing < 0 {
+		t.Fatal("the first pack holds the whole tree; want a child in a later pack")
+	}
+
+	// An overlay over that catalog accepts the root all the same, and
+	// nothing has posted.
+	cache := &rootPinningTestStore{StoreOps: newSyncTestBlockStore()}
+	overlay := block.NewOverlay(t.Context(), nil, syncer.lower, cache, block.OverlayMode_UPPER_WRITE_CACHE, 0, nil)
+	if _, err := block.PinRoot(t.Context(), overlay, root); err != nil {
+		t.Fatalf("pin of the cataloged root = %v; want it accepted", err)
+	}
+	postsMtx.Lock()
+	early := len(postedAt)
+	postsMtx.Unlock()
+	if early != 0 {
+		t.Fatalf("%d posts before the last pack was cataloged; want none", early)
+	}
+
+	// Released, the flush catalogs the rest, then publishes everything.
+	unpause()
+	if err := <-flushed; err != nil {
+		t.Fatalf("flush: %v", err)
+	}
+	packs := len(push.committed())
+	postsMtx.Lock()
+	defer postsMtx.Unlock()
+	if len(postedAt) == 0 || host.pending != nil {
+		t.Fatalf("posts = %d, pending = %v; want the work published", len(postedAt), host.pending)
+	}
+	for _, at := range postedAt {
+		if at != packs {
+			t.Fatalf("posted with %d of %d packs cataloged", at, packs)
+		}
+	}
+}
+
+// queueTestTree stores a root and n chunk-sized children in the syncer's
+// cache, queues them for upload, and lists the children under the root in
+// the child lists the flush orders by.
+func queueTestTree(t *testing.T, syncer *syncController, n int) (*block.BlockRef, []*block.BlockRef) {
+	// Store and queue the children, then the root that lists them.
+	t.Helper()
+	var marks []block_store_writeback.Mark
+	put := func(data []byte) *block.BlockRef {
+		ref, _, err := syncer.upper.PutBlock(t.Context(), data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		marks = append(marks, block_store_writeback.Mark{Hash: ref.GetHash(), Size: int64(len(data))})
+		return ref
+	}
+	children := make([]*block.BlockRef, n)
+	for i := range children {
+		children[i] = put(bytes.Repeat([]byte{byte(0x80 + i)}, syncTestChunkBlockBytes))
+	}
+	root := put([]byte("tree root"))
+	if err := syncer.MarkDirty(t.Context(), marks); err != nil {
+		t.Fatal(err)
+	}
+	syncer.childLists = syncTestLists{root.MarshalString(): children}
+	return root, children
+}
+
+// rootPinningTestStore holds roots and refuses a pin on a block it lacks, as
+// a session's cache Volume does.
+type rootPinningTestStore struct {
+	block.StoreOps
+}
+
+// HoldsRoots reports that the store holds roots.
+func (s *rootPinningTestStore) HoldsRoots() bool { return true }
+
+// PinRoot pins a stored root and refuses a missing one.
+func (s *rootPinningTestStore) PinRoot(ctx context.Context, ref *block.BlockRef) (func(), error) {
+	found, err := s.GetBlockExists(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, block.NotFoundError(ref)
+	}
+	return func() {}, nil
+}
+
+// OpenStage returns the store itself.
+func (s *rootPinningTestStore) OpenStage(context.Context) (block.StoreOps, func(), error) {
+	return s, func() {}, nil
+}
+
+// ReleaseRoots releases nothing.
+func (s *rootPinningTestStore) ReleaseRoots(context.Context, []*block.BlockRef) error { return nil }
 
 // TestCloudPublicationConcurrentAcceptance preserves work accepted during a
 // publication.
