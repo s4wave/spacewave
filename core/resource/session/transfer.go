@@ -89,8 +89,8 @@ func (r *SessionResource) GetTransferInventory(
 	}
 	defer relSoList()
 
-	// Wait for the SharedObject list value.
-	soList, err := soListWatchable.WaitValue(ctx, nil)
+	// Wait for a SharedObject list the provider confirmed.
+	soList, err := sobject.WaitConfirmedSharedObjectList(ctx, soListWatchable)
 	if err != nil {
 		return nil, errors.Wrap(err, "wait for shared object list")
 	}

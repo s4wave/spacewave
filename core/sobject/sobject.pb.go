@@ -19,6 +19,51 @@ import (
 	peer "github.com/s4wave/spacewave/net/peer"
 )
 
+// SharedObjectListState says where a provider's list of shared objects came
+// from.
+type SharedObjectListState int32
+
+const (
+	// SharedObjectListState_UNKNOWN is a list whose provider keeps no other
+	// copy, such as a local provider's own list. It is confirmed.
+	SharedObjectListState_SharedObjectListState_UNKNOWN SharedObjectListState = 0
+	// SharedObjectListState_CONFIRMED is a list the provider's authority
+	// confirmed in this run, such as the cloud's list snapshot or event.
+	SharedObjectListState_SharedObjectListState_CONFIRMED SharedObjectListState = 1
+	// SharedObjectListState_CACHED is the last confirmed list, read from local
+	// storage at start before the authority answers. It may omit or keep shared
+	// objects the authority changed since.
+	SharedObjectListState_SharedObjectListState_CACHED SharedObjectListState = 2
+)
+
+// Enum value maps for SharedObjectListState.
+var (
+	SharedObjectListState_name = map[int32]string{
+		0: "SharedObjectListState_UNKNOWN",
+		1: "SharedObjectListState_CONFIRMED",
+		2: "SharedObjectListState_CACHED",
+	}
+	SharedObjectListState_value = map[string]int32{
+		"SharedObjectListState_UNKNOWN":   0,
+		"SharedObjectListState_CONFIRMED": 1,
+		"SharedObjectListState_CACHED":    2,
+	}
+)
+
+func (x SharedObjectListState) Enum() *SharedObjectListState {
+	p := new(SharedObjectListState)
+	*p = x
+	return p
+}
+
+func (x SharedObjectListState) String() string {
+	name, valid := SharedObjectListState_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
 // SharedObjectHealthStatus describes the lifecycle status of a SharedObject mount.
 type SharedObjectHealthStatus int32
 
@@ -623,6 +668,8 @@ type SharedObjectList struct {
 	unknownFields []byte
 	// SharedObjects is the list of shared objects.
 	SharedObjects []*SharedObjectListEntry `protobuf:"bytes,1,rep,name=shared_objects,json=sharedObjects,proto3" json:"sharedObjects,omitempty"`
+	// State says whether the list is confirmed or a cached copy.
+	State SharedObjectListState `protobuf:"varint,2,opt,name=state,proto3" json:"state,omitempty"`
 }
 
 func (x *SharedObjectList) Reset() {
@@ -636,6 +683,13 @@ func (x *SharedObjectList) GetSharedObjects() []*SharedObjectListEntry {
 		return x.SharedObjects
 	}
 	return nil
+}
+
+func (x *SharedObjectList) GetState() SharedObjectListState {
+	if x != nil {
+		return x.State
+	}
+	return SharedObjectListState_SharedObjectListState_UNKNOWN
 }
 
 // SharedObjectListEntry is an entry in the SharedObjectList.
@@ -3428,6 +3482,7 @@ func (m *SharedObjectList) CloneVT() *SharedObjectList {
 		return (*SharedObjectList)(nil)
 	}
 	r := new(SharedObjectList)
+	r.State = m.State
 	r.SharedObjects = protobuf_go_lite.CloneVTSlice(m.SharedObjects)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -4631,6 +4686,9 @@ func (this *SharedObjectList) EqualVT(that *SharedObjectList) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.SharedObjects, that.SharedObjects, func() *SharedObjectListEntry { return &SharedObjectListEntry{} }) {
+		return false
+	}
+	if this.State != that.State {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -6373,6 +6431,46 @@ func (this *SOJoinResponse) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+// MarshalProtoJSON marshals the SharedObjectListState to JSON.
+func (x SharedObjectListState) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), SharedObjectListState_name)
+}
+
+// MarshalText marshals the SharedObjectListState to text.
+func (x SharedObjectListState) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), SharedObjectListState_name)), nil
+}
+
+// MarshalJSON marshals the SharedObjectListState to JSON.
+func (x SharedObjectListState) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SharedObjectListState from JSON.
+func (x *SharedObjectListState) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(SharedObjectListState_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read SharedObjectListState enum: %v", err)
+		return
+	}
+	*x = SharedObjectListState(v)
+}
+
+// UnmarshalText unmarshals the SharedObjectListState from text.
+func (x *SharedObjectListState) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), SharedObjectListState_value)
+	if err != nil {
+		return err
+	}
+	*x = SharedObjectListState(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the SharedObjectListState from JSON.
+func (x *SharedObjectListState) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the SharedObjectHealthStatus to JSON.
 func (x SharedObjectHealthStatus) MarshalProtoJSON(s *json.MarshalState) {
 	s.WriteEnum(int32(x), SharedObjectHealthStatus_name)
@@ -6886,6 +6984,11 @@ func (x *SharedObjectList) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
+	if x.State != 0 || s.HasField("state") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("state")
+		x.State.MarshalProtoJSON(s)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -6921,6 +7024,9 @@ func (x *SharedObjectList) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				}
 				x.SharedObjects = append(x.SharedObjects, v)
 			})
+		case "state":
+			s.AddField("state")
+			x.State.UnmarshalProtoJSON(s)
 		}
 	})
 }
@@ -11387,6 +11493,11 @@ func (m *SharedObjectList) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.State != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.State))
+		i--
+		dAtA[i] = 0x10
+	}
 	if len(m.SharedObjects) > 0 {
 		for iNdEx := len(m.SharedObjects) - 1; iNdEx >= 0; iNdEx-- {
 			size, err := m.SharedObjects[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
@@ -14830,6 +14941,7 @@ func (m *SharedObjectList) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.State)
 	n += len(m.unknownFields)
 	return n
 }
@@ -15934,6 +16046,10 @@ func (m *SOJoinResponse) SizeVT() (n int) {
 	return n
 }
 
+func (x SharedObjectListState) MarshalProtoText() string {
+	return x.String()
+}
+
 func (x SharedObjectHealthStatus) MarshalProtoText() string {
 	return x.String()
 }
@@ -16010,6 +16126,10 @@ func (x *SharedObjectList) MarshalProtoText() string {
 			}
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.State != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "state")
+		protobuf_go_lite.TextWriteStringer(&sb, SharedObjectListState(x.State))
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -17798,6 +17918,17 @@ func (m *SharedObjectList) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field State", wireType)
+			}
+			m.State = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.State = SharedObjectListState(_v)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

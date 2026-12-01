@@ -13,6 +13,12 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 
 DESCRIPTOR: _descriptor.FileDescriptor
 
+class SharedObjectListState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    SharedObjectListState_UNKNOWN: _ClassVar[SharedObjectListState]
+    SharedObjectListState_CONFIRMED: _ClassVar[SharedObjectListState]
+    SharedObjectListState_CACHED: _ClassVar[SharedObjectListState]
+
 class SharedObjectHealthStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     SHARED_OBJECT_HEALTH_STATUS_UNKNOWN: _ClassVar[SharedObjectHealthStatus]
@@ -37,6 +43,7 @@ class SharedObjectHealthCommonReason(int, metaclass=_enum_type_wrapper.EnumTypeW
     SHARED_OBJECT_HEALTH_COMMON_REASON_TRANSFORM_CONFIG_DECODE_FAILED: _ClassVar[SharedObjectHealthCommonReason]
     SHARED_OBJECT_HEALTH_COMMON_REASON_BODY_CONFIG_DECODE_FAILED: _ClassVar[SharedObjectHealthCommonReason]
     SHARED_OBJECT_HEALTH_COMMON_REASON_RESOURCE_BLOCKED: _ClassVar[SharedObjectHealthCommonReason]
+    SHARED_OBJECT_HEALTH_COMMON_REASON_TRANSFORM_UNSUPPORTED: _ClassVar[SharedObjectHealthCommonReason]
 
 class SharedObjectHealthRemediationHint(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -46,6 +53,7 @@ class SharedObjectHealthRemediationHint(int, metaclass=_enum_type_wrapper.EnumTy
     SHARED_OBJECT_HEALTH_REMEDIATION_HINT_REQUEST_ACCESS: _ClassVar[SharedObjectHealthRemediationHint]
     SHARED_OBJECT_HEALTH_REMEDIATION_HINT_CONTACT_OWNER: _ClassVar[SharedObjectHealthRemediationHint]
     SHARED_OBJECT_HEALTH_REMEDIATION_HINT_REPAIR_SOURCE_DATA: _ClassVar[SharedObjectHealthRemediationHint]
+    SHARED_OBJECT_HEALTH_REMEDIATION_HINT_UPDATE_APP: _ClassVar[SharedObjectHealthRemediationHint]
 
 class SOParticipantRole(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -104,6 +112,9 @@ class SOControlMessageType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SO_CONTROL_MESSAGE_TYPE_PROPOSAL: _ClassVar[SOControlMessageType]
     SO_CONTROL_MESSAGE_TYPE_PREVOTE: _ClassVar[SOControlMessageType]
     SO_CONTROL_MESSAGE_TYPE_PRECOMMIT: _ClassVar[SOControlMessageType]
+SharedObjectListState_UNKNOWN: SharedObjectListState
+SharedObjectListState_CONFIRMED: SharedObjectListState
+SharedObjectListState_CACHED: SharedObjectListState
 SHARED_OBJECT_HEALTH_STATUS_UNKNOWN: SharedObjectHealthStatus
 SHARED_OBJECT_HEALTH_STATUS_LOADING: SharedObjectHealthStatus
 SHARED_OBJECT_HEALTH_STATUS_READY: SharedObjectHealthStatus
@@ -120,12 +131,14 @@ SHARED_OBJECT_HEALTH_COMMON_REASON_BLOCK_NOT_FOUND: SharedObjectHealthCommonReas
 SHARED_OBJECT_HEALTH_COMMON_REASON_TRANSFORM_CONFIG_DECODE_FAILED: SharedObjectHealthCommonReason
 SHARED_OBJECT_HEALTH_COMMON_REASON_BODY_CONFIG_DECODE_FAILED: SharedObjectHealthCommonReason
 SHARED_OBJECT_HEALTH_COMMON_REASON_RESOURCE_BLOCKED: SharedObjectHealthCommonReason
+SHARED_OBJECT_HEALTH_COMMON_REASON_TRANSFORM_UNSUPPORTED: SharedObjectHealthCommonReason
 SHARED_OBJECT_HEALTH_REMEDIATION_HINT_UNKNOWN: SharedObjectHealthRemediationHint
 SHARED_OBJECT_HEALTH_REMEDIATION_HINT_NONE: SharedObjectHealthRemediationHint
 SHARED_OBJECT_HEALTH_REMEDIATION_HINT_RETRY: SharedObjectHealthRemediationHint
 SHARED_OBJECT_HEALTH_REMEDIATION_HINT_REQUEST_ACCESS: SharedObjectHealthRemediationHint
 SHARED_OBJECT_HEALTH_REMEDIATION_HINT_CONTACT_OWNER: SharedObjectHealthRemediationHint
 SHARED_OBJECT_HEALTH_REMEDIATION_HINT_REPAIR_SOURCE_DATA: SharedObjectHealthRemediationHint
+SHARED_OBJECT_HEALTH_REMEDIATION_HINT_UPDATE_APP: SharedObjectHealthRemediationHint
 SOParticipantRole_UNKNOWN: SOParticipantRole
 SOParticipantRole_READER: SOParticipantRole
 SOParticipantRole_WRITER: SOParticipantRole
@@ -173,10 +186,12 @@ class SharedObjectRef(_message.Message):
     def __init__(self, provider_resource_ref: _Optional[_Union[_provider_pb2.ProviderResourceRef, _Mapping]] = ..., block_store_id: _Optional[str] = ...) -> None: ...
 
 class SharedObjectList(_message.Message):
-    __slots__ = ("shared_objects",)
+    __slots__ = ("shared_objects", "state")
     SHARED_OBJECTS_FIELD_NUMBER: _ClassVar[int]
+    STATE_FIELD_NUMBER: _ClassVar[int]
     shared_objects: _containers.RepeatedCompositeFieldContainer[SharedObjectListEntry]
-    def __init__(self, shared_objects: _Optional[_Iterable[_Union[SharedObjectListEntry, _Mapping]]] = ...) -> None: ...
+    state: SharedObjectListState
+    def __init__(self, shared_objects: _Optional[_Iterable[_Union[SharedObjectListEntry, _Mapping]]] = ..., state: _Optional[_Union[SharedObjectListState, str]] = ...) -> None: ...
 
 class SharedObjectListEntry(_message.Message):
     __slots__ = ("ref", "meta", "source", "updated_at", "udp_peer_addrs", "generation")

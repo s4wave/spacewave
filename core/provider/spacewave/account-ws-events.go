@@ -68,9 +68,17 @@ func (e accountWSEvents) soNotify(soID string, payload *api.SONotifyEventPayload
 	e.acc.handleAccountSONotify(e.ctx, soID, payload)
 }
 
-// soListUpdate publishes the new shared object list and refreshes
-// Self-Enrollment against it.
+// soListUpdate publishes the new shared object list, which the cloud
+// confirmed, and refreshes Self-Enrollment against it.
 func (e accountWSEvents) soListUpdate(list *sobject.SharedObjectList) {
+	// Mark a copy of the list confirmed.
+	list = list.CloneVT()
+	if list == nil {
+		list = &sobject.SharedObjectList{}
+	}
+	list.State = sobject.SharedObjectListState_SharedObjectListState_CONFIRMED
+
+	// Publish it and refresh what reads it.
 	e.acc.invalidateSharedObjectLookup()
 	e.acc.soListCtr.SetValue(list)
 	e.acc.selfEnrollmentRefresh.Trigger()

@@ -48,8 +48,8 @@ func (a *ProviderAccount) RefreshSelfEnrollmentSummary(ctx context.Context) (rer
 	}
 	list := a.soListCtr.GetValue()
 
-	// Load the shared object list when it is not yet available.
-	if list == nil {
+	// Load the shared object list when the cloud has not confirmed one yet.
+	if !list.IsConfirmed() {
 		if !a.hasSharedObjectListAccess() {
 			return a.setSelfEnrollmentSummary(&SelfEnrollmentSummary{loaded: true})
 		}
@@ -57,7 +57,7 @@ func (a *ProviderAccount) RefreshSelfEnrollmentSummary(ctx context.Context) (rer
 			return err
 		}
 		list = a.soListCtr.GetValue()
-		if list == nil {
+		if !list.IsConfirmed() {
 			return a.setSelfEnrollmentSummary(nil)
 		}
 	}

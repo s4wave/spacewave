@@ -33,7 +33,7 @@ func (a *ProviderAccount) syncSharedObjectListAccess(
 	// Clear the list when access is revoked and restart its resolution.
 	if !allowed {
 		a.invalidateSharedObjectLookup()
-		a.soListCtr.SetValue(&sobject.SharedObjectList{})
+		a.soListCtr.SetValue(&sobject.SharedObjectList{State: sobject.SharedObjectListState_SharedObjectListState_CONFIRMED})
 		a.selfEnrollmentRefresh.Trigger()
 	}
 	if invalidate != nil {
@@ -69,7 +69,7 @@ func (a *ProviderAccount) resolveSharedObjectList(
 
 	// Without list access no revisions arrive to reconcile metadata against.
 	if !a.hasSharedObjectListAccess() {
-		a.soListCtr.SetValue(&sobject.SharedObjectList{})
+		a.soListCtr.SetValue(&sobject.SharedObjectList{State: sobject.SharedObjectListState_SharedObjectListState_CONFIRMED})
 		a.selfEnrollmentRefresh.Trigger()
 		a.InvalidateSharedObjectMetadataCache()
 		return struct{}{}, nil, nil
@@ -88,7 +88,8 @@ func (a *ProviderAccount) setSharedObjectListInvalidator(invalidate func() bool)
 	})
 }
 
-// EnsureSharedObjectListLoaded resolves soListRc and waits for the current snapshot.
+// EnsureSharedObjectListLoaded resolves soListRc and waits for a snapshot the
+// cloud confirmed, passing over a cached list seeded at start.
 func (a *ProviderAccount) EnsureSharedObjectListLoaded(ctx context.Context) error {
 	// Hold a reference so the list resolves.
 	_, rel, err := a.soListRc.Resolve(ctx)
@@ -97,8 +98,8 @@ func (a *ProviderAccount) EnsureSharedObjectListLoaded(ctx context.Context) erro
 	}
 	defer rel()
 
-	// Wait for the resolved snapshot.
-	_, err = a.soListCtr.WaitValue(ctx, nil)
+	// Wait for a snapshot the cloud confirmed.
+	_, err = sobject.WaitConfirmedSharedObjectList(ctx, a.soListCtr)
 	return err
 }
 
@@ -129,7 +130,7 @@ func (c *createdSharedObjects) add(soID string, seq uint64) {
 	c.entries[soID] = seq
 }
 
-// merge returns snapshot with each created entry of cached that snapshot
+// merge returns snapshot, confirmed, with each created entry of cached that snapshot
 // omits and may predate: one created after the fetch that took snapshot read
 // since. It forgets every other entry, which the snapshot now decides. The
 // caller holds soListCtr's lock.
@@ -143,6 +144,7 @@ func (c *createdSharedObjects) merge(
 	if next == nil {
 		next = &sobject.SharedObjectList{}
 	}
+	next.State = sobject.SharedObjectListState_SharedObjectListState_CONFIRMED
 	seen := make(map[string]bool, len(next.GetSharedObjects()))
 	for _, entry := range next.GetSharedObjects() {
 		if soID := entry.GetRef().GetProviderResourceRef().GetId(); soID != "" {

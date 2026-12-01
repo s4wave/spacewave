@@ -80,7 +80,7 @@ func (t *SpacewaveTransferTarget) ReadSharedObject(ctx context.Context, le *logr
 	if err != nil {
 		return nil, err
 	}
-	list, err := ctr.WaitValue(ctx, nil)
+	list, err := sobject.WaitConfirmedSharedObjectList(ctx, ctr)
 	rel()
 	if err != nil {
 		return nil, err

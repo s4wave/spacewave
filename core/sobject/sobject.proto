@@ -16,10 +16,27 @@ message SharedObjectRef {
   string block_store_id = 2;
 }
 
+// SharedObjectListState says where a provider's list of shared objects came
+// from.
+enum SharedObjectListState {
+  // SharedObjectListState_UNKNOWN is a list whose provider keeps no other
+  // copy, such as a local provider's own list. It is confirmed.
+  SharedObjectListState_UNKNOWN = 0;
+  // SharedObjectListState_CONFIRMED is a list the provider's authority
+  // confirmed in this run, such as the cloud's list snapshot or event.
+  SharedObjectListState_CONFIRMED = 1;
+  // SharedObjectListState_CACHED is the last confirmed list, read from local
+  // storage at start before the authority answers. It may omit or keep shared
+  // objects the authority changed since.
+  SharedObjectListState_CACHED = 2;
+}
+
 // SharedObjectList is the list of objects in the provider account.
 message SharedObjectList {
   // SharedObjects is the list of shared objects.
   repeated SharedObjectListEntry shared_objects = 1;
+  // State says whether the list is confirmed or a cached copy.
+  SharedObjectListState state = 2;
 }
 
 // SharedObjectListEntry is an entry in the SharedObjectList.

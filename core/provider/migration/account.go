@@ -148,7 +148,7 @@ func Merge(ctx context.Context, source Account, mounted session.Session, destina
 		return nil, err
 	}
 	defer releaseList()
-	inventory, err := list.WaitValue(ctx, nil)
+	inventory, err := sobject.WaitConfirmedSharedObjectList(ctx, list)
 	if err != nil {
 		return nil, err
 	}

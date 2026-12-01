@@ -834,7 +834,7 @@ func (a *ProviderAccount) RefreshSharedObjectList(ctx context.Context) error {
 			return err
 		}
 		if !a.hasSharedObjectListAccess() {
-			a.soListCtr.SetValue(&sobject.SharedObjectList{})
+			a.soListCtr.SetValue(&sobject.SharedObjectList{State: sobject.SharedObjectListState_SharedObjectListState_CONFIRMED})
 			a.selfEnrollmentRefresh.Trigger()
 			return nil
 		}
@@ -890,12 +890,17 @@ func (a *ProviderAccount) fetchSharedObjectList(ctx context.Context) error {
 //
 // The cloud response omits provider_id since the server is not aware of the
 // client's configured provider identifier. Entries missing it are filled in
-// with providerID so ref.Validate() succeeds downstream.
+// with providerID so ref.Validate() succeeds downstream. The list is marked
+// confirmed, since the cloud sent it.
 func DecodeSharedObjectList(data []byte, providerID string) (*sobject.SharedObjectList, error) {
+	// Decode the list, confirmed.
 	list := &sobject.SharedObjectList{}
 	if err := list.UnmarshalVT(data); err != nil {
 		return nil, errors.Wrap(err, "unmarshal shared object list")
 	}
+	list.State = sobject.SharedObjectListState_SharedObjectListState_CONFIRMED
+
+	// Fill in the provider ID the cloud omits.
 	for _, entry := range list.GetSharedObjects() {
 		prr := entry.GetRef().GetProviderResourceRef()
 		if prr != nil && prr.GetProviderId() == "" {

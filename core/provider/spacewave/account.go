@@ -582,6 +582,18 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 	wsTrackerRef := acc.wsTracker.AddRef()
 	defer wsTrackerRef.Release()
 
+	// Seed the SharedObject list from the store and store each later list.
+	storedSOList := acc.seedSharedObjectList(ctx)
+	soListPersist := routine.NewRoutineContainerWithLogger(
+		le.WithField("component", "so-list-persist"),
+		routine.WithRetry(providerBackoff),
+	)
+	soListPersist.SetRoutine(func(ctx context.Context) error {
+		return acc.persistSharedObjectList(ctx, storedSOList)
+	})
+	soListPersist.SetContext(ctx, true)
+	defer soListPersist.ClearContext()
+
 	// Start the SharedObject list routine.
 	_ = acc.soListRc.SetContext(ctx)
 	defer acc.soListRc.ClearContext()

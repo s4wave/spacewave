@@ -11,6 +11,42 @@ import { Signature } from '../../net/peer/peer.pb.js'
 import { Config } from '../../db/block/transform/transform.pb.js'
 
 /**
+ * SharedObjectListState says where a provider's list of shared objects came
+ * from.
+ *
+ * @generated from enum sobject.SharedObjectListState
+ */
+export enum SharedObjectListState {
+  /**
+   * SharedObjectListState_UNKNOWN is a list whose provider keeps no other
+   * copy, such as a local provider's own list. It is confirmed.
+   */
+  SharedObjectListState_UNKNOWN = 0,
+
+  /**
+   * SharedObjectListState_CONFIRMED is a list the provider's authority
+   * confirmed in this run, such as the cloud's list snapshot or event.
+   */
+  SharedObjectListState_CONFIRMED = 1,
+
+  /**
+   * SharedObjectListState_CACHED is the last confirmed list, read from local
+   * storage at start before the authority answers. It may omit or keep shared
+   * objects the authority changed since.
+   */
+  SharedObjectListState_CACHED = 2,
+}
+
+export const SharedObjectListState_Enum = /* @__PURE__ */ createEnumType(
+  'sobject.SharedObjectListState',
+  [
+    [0, 'SharedObjectListState_UNKNOWN'],
+    [1, 'SharedObjectListState_CONFIRMED'],
+    [2, 'SharedObjectListState_CACHED'],
+  ],
+)
+
+/**
  * SharedObjectHealthStatus describes the lifecycle status of a SharedObject mount.
  *
  * @generated from enum sobject.SharedObjectHealthStatus
@@ -568,12 +604,19 @@ export interface SharedObjectList {
    * SharedObjects is the list of shared objects.
    */
   sharedObjects?: SharedObjectListEntry[]
+  /**
+   * State says whether the list is confirmed or a cached copy.
+   */
+  state?: SharedObjectListState
 }
 
 export const SharedObjectList: MessageType<SharedObjectList> =
   /* @__PURE__ */ createMessageType<SharedObjectList>(
     'sobject.SharedObjectList',
-    () => [[1, 'shared_objects', 11, 1, SharedObjectListEntry.codec]],
+    () => [
+      [1, 'shared_objects', 11, 1, SharedObjectListEntry.codec],
+      [2, 'state', 14, 0, SharedObjectListState_Enum],
+    ],
   )
 
 /**
