@@ -117,6 +117,7 @@ func TestCollectorFreesIntent(t *testing.T) {
 		set     func(*CollectorFrees)
 	}{
 		{name: "mistyped volume", on: []string{"mian"}},
+		{name: "mistyped off", off: []string{"mian"}},
 		{name: "path as volume", on: []string{"../main"}},
 		{name: "on and off", on: []string{"other"}, off: []string{"other"}},
 		{name: "rollback without a volume", set: func(f *CollectorFrees) { f.keepUnreferenced = true }},

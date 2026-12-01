@@ -129,10 +129,20 @@ func (f *CollectorFrees) BuildFlags() []cli.Flag {
 // --collector-frees and --collector-frees-off, a rollback flag without
 // --collector-frees, a --collector-frees name with no Volume file under root,
 // since a mistyped name would leave frees off while the operator believes
-// collection runs, and --trust-listed-refs while any Volume frees. A file
+// collection runs, a --collector-frees-off name that is neither in the intent
+// nor a Volume file, since it would leave the meant Volume freeing, and
+// --trust-listed-refs while any Volume frees. A file
 // that does not parse refuses the start rather than reading as frees off.
 func (f *CollectorFrees) Load(root string) error {
-	// Refuse contradictory flags and names that are not Volume files.
+	// Read the stored intent.
+	stored, err := cli_frees.ReadFile(root)
+	if err != nil {
+		return err
+	}
+
+	// Refuse contradictory flags and names that are not Volume files. An off
+	// name the intent lacks must still name a Volume file, so a mistyped off
+	// cannot leave the Volume the operator meant freeing.
 	on, off := f.volumes.Value(), f.off.Value()
 	if len(on) == 0 && (f.keepUnreferenced || f.recountOnRewrite) {
 		return errors.New("collector rollback flags apply to the volumes named by --collector-frees; name them")
@@ -148,6 +158,12 @@ func (f *CollectorFrees) Load(root string) error {
 		if _, ok := named[name]; ok {
 			return errors.Errorf("collector-frees %q: also named by --collector-frees-off", name)
 		}
+		if stored.Find(name) != nil {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(root, name+storage_native.VolumeExt)); err != nil {
+			return errors.Wrapf(err, "collector-frees-off %q", name)
+		}
 	}
 	for _, name := range on {
 		if err := cli_frees.ValidateName(name); err != nil {
@@ -159,10 +175,6 @@ func (f *CollectorFrees) Load(root string) error {
 	}
 
 	// Apply the flags to the stored intent.
-	stored, err := cli_frees.ReadFile(root)
-	if err != nil {
-		return err
-	}
 	intent := stored.CloneVT()
 	for _, name := range on {
 		intent.Put(&cli_frees.Volume{
