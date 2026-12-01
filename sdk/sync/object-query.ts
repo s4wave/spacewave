@@ -1,5 +1,6 @@
 import { ObjectRef } from '../../db/bucket/bucket.pb.js'
-import { Engine } from '../world/engine.js'
+import type { Engine } from '../world/engine.js'
+import { watchWorldQuery } from '../world/world-query.js'
 import type { IObjectState } from '../world/object-state.js'
 
 /** ObjectQuery reads a typed projection from one immutable object snapshot. */
@@ -15,11 +16,12 @@ export interface ObjectQuerySnapshot<T> {
 }
 
 /**
- * watchObjectQuery projects an existing World object without copying its storage.
- * Each run reads the object from one tracked read snapshot, which the server
- * replaces only after a commit that changes the object. Unchanged roots skip
- * the callback. The iterator independently retains the Engine and releases
- * every snapshot before yielding.
+ * watchObjectQuery projects an existing World object without copying its
+ * storage. It is a World query watch, so each run reads the object from one
+ * tracked read snapshot, which the server replaces only after a commit that
+ * changes the object, and a run on a superseded snapshot runs again on its
+ * replacement. A run whose object root is unchanged skips the callback and
+ * yields nothing.
  */
 export async function* watchObjectQuery<T>(
   owner: Engine,
@@ -27,13 +29,11 @@ export async function* watchObjectQuery<T>(
   query: ObjectQuery<T>,
   signal?: AbortSignal,
 ): AsyncIterable<ObjectQuerySnapshot<T>> {
-  using engine = new Engine(owner.resourceRef.createRef(owner.id))
+  // previous is the signature of the root the last yielded value projects.
   let previous: string | undefined
-  for await (const world of engine.watchWorldState(signal)) {
-    // Pin the value to the snapshot's revision, then release the snapshot.
-    let next: ObjectQuerySnapshot<T> | undefined
-    try {
-      const { seqno } = await world.getSeqno(signal)
+  const runs = watchWorldQuery(
+    owner,
+    async (world, signal): Promise<{ value: T | null } | null> => {
       using object = await world.getObject(objectKey, signal)
       const root = object ? (await object.getRootRef(signal)).rootRef : null
       const signature = !object
@@ -41,15 +41,14 @@ export async function* watchObjectQuery<T>(
         : root
           ? Array.from(ObjectRef.toBinary(root)).join(',')
           : 'empty'
-      if (signature !== previous) {
-        next = { seqno, value: object ? await query(object, signal) : null }
-        previous = signature
-      }
-    } finally {
-      world[Symbol.dispose]()
-    }
-
-    signal?.throwIfAborted()
-    if (next) yield next
+      if (signature === previous) return null
+      const value = object ? await query(object, signal) : null
+      previous = signature
+      return { value }
+    },
+    signal,
+  )
+  for await (const { seqno, value: run } of runs) {
+    if (run) yield { seqno, value: run.value }
   }
 }
