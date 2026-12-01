@@ -206,7 +206,15 @@ func (p *scenePage) placedLive(label, state string, timeout time.Duration) playw
 	p.t.Helper()
 	entry := p.page.GetByRole("list", playwright.PageGetByRoleOptions{Name: "Placed things"}).
 		GetByRole("listitem").Filter(playwright.LocatorFilterOptions{HasText: label})
-	p.visible(entry.Locator("[data-live='"+state+"']"), label+" "+state, timeout)
+	err := entry.Locator("[data-live='" + state + "']").WaitFor(playwright.LocatorWaitForOptions{Timeout: new(float64(timeout.Milliseconds()))})
+	if err != nil {
+		// Name the state the entry shows instead, with the reason its title
+		// holds for an ended track.
+		shown := entry.Locator("[data-live]")
+		got, _ := shown.GetAttribute("data-live", playwright.LocatorGetAttributeOptions{Timeout: new(1000.0)})
+		why, _ := shown.GetAttribute("title", playwright.LocatorGetAttributeOptions{Timeout: new(1000.0)})
+		p.fail("%s %s never shown (shows %q: %q): %v", label, state, got, why, err)
+	}
 	return entry
 }
 
