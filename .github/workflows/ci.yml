@@ -750,6 +750,12 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      # Delta test selection follows changed packages. A .proto edit in
+      # another package would not run this check, so the job that runs on
+      # every landing CI runs it.
+      - name: Check protobuf manifest hash
+        run: go test -timeout=120s -count=1 -run 'TestProtobufManifestHash|TestCheckRejectsStaleHash' ./protocmanifest
+
       - name: Build every Go package
         run: go build -p=2 -tags=purego ./...
 
