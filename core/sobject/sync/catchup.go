@@ -10,6 +10,7 @@ import (
 	"github.com/aperturerobotics/util/routine"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
+	sobject_stateindex "github.com/s4wave/spacewave/core/sobject/stateindex"
 	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/net/peer"
 	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
@@ -24,6 +25,12 @@ const maxConfigHashSize = 128
 
 // catchupTimeout bounds a pinned advertisement and its request through acknowledgment.
 const catchupTimeout = 60 * time.Second
+
+// stagingIdleTimeout is how long an object's staged pieces outlive the last
+// transfer that left its fetch slot without importing. It covers a quick
+// reconnect, and bounds how long an abandoned transfer pins up to
+// MaxStateBytes.
+const stagingIdleTimeout = 2 * time.Minute
 
 // denialGrace bounds how long a failed write waits for frames the peer sent before closing.
 const denialGrace = 250 * time.Millisecond
@@ -517,6 +524,7 @@ func (x *syncExchange) advance(
 	case acquire <- struct{}{}:
 		// Fetch the waiting head against the state held now.
 		x.fetching = true
+		x.sync.holdStaging()
 		if err := x.startTransfer(ctx, current); err != nil {
 			return err
 		}
@@ -908,12 +916,38 @@ func (x *syncExchange) release() {
 }
 
 // leaveSlot returns the fetch slot when this exchange holds it. A transfer
-// whose stream ends leaves the slot with its pieces still staged.
+// whose stream ends leaves the slot with its pieces still staged, until the
+// slot stays free for stagingIdle.
 func (x *syncExchange) leaveSlot() {
 	if x.fetching {
+		x.sync.expireStaging()
 		<-x.sync.fetchSlot
 		x.fetching = false
 	}
+}
+
+// holdStaging keeps the staged pieces while the caller holds the fetch slot.
+// An expiry already running may still drop them; a Walk keeps every piece it
+// read, so that costs only pieces it had not read yet.
+func (s *SOSync) holdStaging() {
+	if s.stagingExpiry != nil {
+		s.stagingExpiry.Stop()
+	}
+}
+
+// expireStaging drops every staged piece once stagingIdle passes unless a
+// transfer takes the fetch slot first. The caller holds the slot.
+func (s *SOSync) expireStaging() {
+	if s.stagingExpiry == nil {
+		s.stagingExpiry = time.AfterFunc(s.stagingIdle, s.dropStaging)
+		return
+	}
+	s.stagingExpiry.Reset(s.stagingIdle)
+}
+
+// dropStaging drops every staged piece.
+func (s *SOSync) dropStaging() {
+	s.staging.Retain(func(sobject_stateindex.Hash) bool { return false })
 }
 
 // writeMessages serializes frames under freshly observed participant authority.

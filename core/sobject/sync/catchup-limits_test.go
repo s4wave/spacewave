@@ -438,25 +438,7 @@ func TestTransferCarriesStateBeyondOneFrame(t *testing.T) {
 	// Cut a TransferProtocolID stream once the sender completed five pieces.
 	// The receiver keeps the pieces it staged.
 	remote := newReceiver(nopPeerObserver{})
-	cutCtx, cut := context.WithCancel(ctx)
-	first := transferRun(cutCtx, local, remote, transferFrames)
-	for completed := 0; completed < 5; {
-		select {
-		case message := <-first.sent:
-			if piece := message.GetPiece(); piece != nil && piece.GetOffset()+uint64(len(piece.GetData())) == piece.GetTotalSize() {
-				completed++
-			}
-		case err := <-first.receiverDone:
-			t.Fatalf("transfer ended before five pieces: %v", err)
-		case <-ctx.Done():
-			t.Fatal("transfer did not complete five pieces")
-		}
-	}
-	cut()
-	first.close()
-	if remote.staging.Room() == sobject.MaxStateBytes {
-		t.Fatal("cut transfer staged nothing")
-	}
+	first := cutTransfer(ctx, t, local, remote)
 	root := first.opened()[0]
 
 	// A new stream resumes without the pieces staged, and the import drops
@@ -486,6 +468,60 @@ func TestTransferCarriesStateBeyondOneFrame(t *testing.T) {
 	if room := remote.staging.Room(); room != sobject.MaxStateBytes {
 		t.Fatalf("staging holds %d bytes after the import", sobject.MaxStateBytes-room)
 	}
+}
+
+// TestAbandonedTransferStagingExpires cuts a TransferProtocolID stream
+// halfway, and checks that no other stream taking the fetch slot within
+// stagingIdle drops the pieces it staged.
+func TestAbandonedTransferStagingExpires(t *testing.T) {
+	// Stage part of a large state, then leave the fetch slot free.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	local, newReceiver, _ := largeTransferSender(ctx, t, "transfer-staging-expires")
+	remote := newReceiver(nopPeerObserver{})
+	remote.stagingIdle = 100 * time.Millisecond
+	cutTransfer(ctx, t, local, remote)
+
+	// The staged pieces expire.
+	deadline := time.After(10 * time.Second)
+	for remote.staging.Room() != sobject.MaxStateBytes {
+		select {
+		case <-deadline:
+			t.Fatalf("staging still holds %d bytes", sobject.MaxStateBytes-remote.staging.Room())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+// cutTransfer runs a TransferProtocolID stream from local to remote, cuts it
+// once the sender completed five pieces, and returns it closed. The receiver
+// keeps the pieces it staged.
+func cutTransfer(ctx context.Context, t *testing.T, local, remote *SOSync) *transfer {
+	t.Helper()
+
+	// Run the stream until five pieces completed.
+	cutCtx, cut := context.WithCancel(ctx)
+	run := transferRun(cutCtx, local, remote, transferFrames)
+	for completed := 0; completed < 5; {
+		select {
+		case message := <-run.sent:
+			if piece := message.GetPiece(); piece != nil && piece.GetOffset()+uint64(len(piece.GetData())) == piece.GetTotalSize() {
+				completed++
+			}
+		case err := <-run.receiverDone:
+			t.Fatalf("transfer ended before five pieces: %v", err)
+		case <-ctx.Done():
+			t.Fatal("transfer did not complete five pieces")
+		}
+	}
+
+	// Cut it, and check the receiver staged pieces.
+	cut()
+	run.close()
+	if remote.staging.Room() == sobject.MaxStateBytes {
+		t.Fatal("cut transfer staged nothing")
+	}
+	return run
 }
 
 // TestTransferFetchesOneStateAtATime opens a second TransferProtocolID stream

@@ -30,19 +30,30 @@ const ProtocolsEnv = "SPACEWAVE_SOSYNC_PROTOCOLS"
 // stream.
 var errYielded = errors.New("stream yielded to the transfer protocol")
 
-// syncProtocols are the protocols each SOSync offers, selected by
-// ProtocolsEnv. It is read once, here, at startup.
-var syncProtocols = selectProtocols(os.Getenv(ProtocolsEnv))
+// syncProtocolsValue is ProtocolsEnv as read once, here, at startup.
+var syncProtocolsValue = os.Getenv(ProtocolsEnv)
 
-// selectProtocols returns the protocols value selects.
-func selectProtocols(value string) []protocol.ID {
+// syncProtocols are the protocols each SOSync offers, selected by
+// syncProtocolsValue, and syncProtocolsKnown reports whether the value was
+// one ProtocolsEnv names.
+var syncProtocols, syncProtocolsKnown = selectProtocols(syncProtocolsValue)
+
+// logProtocols logs the selected protocols once per process.
+var logProtocols sync.Once
+
+// selectProtocols returns the protocols value selects, and whether value is
+// one ProtocolsEnv names rather than an unknown value that selects the
+// default.
+func selectProtocols(value string) ([]protocol.ID, bool) {
 	switch value {
 	case "2":
-		return []protocol.ID{SyncProtocolID}
+		return []protocol.ID{SyncProtocolID}, true
 	case "3":
-		return []protocol.ID{TransferProtocolID}
+		return []protocol.ID{TransferProtocolID}, true
+	case "", "2,3":
+		return []protocol.ID{SyncProtocolID, TransferProtocolID}, true
 	}
-	return []protocol.ID{SyncProtocolID, TransferProtocolID}
+	return []protocol.ID{SyncProtocolID, TransferProtocolID}, false
 }
 
 const (

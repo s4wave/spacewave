@@ -104,6 +104,14 @@ type SOSync struct {
 	// fetch into staging, so the pieces every stream holds stay within one
 	// state of MaxStateBytes. Holding it is one buffered value.
 	fetchSlot chan struct{}
+	// stagingIdle is how long staging keeps the pieces of a transfer that
+	// left the fetch slot without importing, so a stream that reconnects
+	// soon resumes. It is stagingIdleTimeout unless a test sets it before
+	// Execute.
+	stagingIdle time.Duration
+	// stagingExpiry drops every staged piece once the fetch slot stays free
+	// for stagingIdle. Only the slot holder arms or stops it.
+	stagingExpiry *time.Timer
 	// protocols are the protocols Execute offers, syncProtocols unless a
 	// test sets them before Execute.
 	protocols []protocol.ID
@@ -219,6 +227,7 @@ func NewSOSync(
 		observer:               observer,
 		staging:                sobject_stateindex.NewStaging(sobject.MaxStateBytes),
 		fetchSlot:              make(chan struct{}, 1),
+		stagingIdle:            stagingIdleTimeout,
 		protocols:              syncProtocols,
 	}
 }
@@ -228,6 +237,16 @@ func NewSOSync(
 // stream. A peer whose stream ends renews only its own offer, so the other
 // peers' streams keep running.
 func (s *SOSync) Execute(ctx context.Context) error {
+	// Name the selected protocols once, so a mistyped ProtocolsEnv shows.
+	logProtocols.Do(func() {
+		le := logrus.NewEntry(s.le.Logger).WithField("protocols", syncProtocols).WithField("env", syncProtocolsValue)
+		if !syncProtocolsKnown {
+			le.Warnf("unknown %s value; offering the default shared object sync protocols", ProtocolsEnv)
+			return
+		}
+		le.Info("offering shared object sync protocols")
+	})
+
 	// Give every stream and renewal the owner's cancellation boundary.
 	streamsCtx, cancel := context.WithCancel(ctx)
 	streams := newPeerStreams(streamsCtx, s)

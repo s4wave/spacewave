@@ -124,7 +124,10 @@ func (w *Walk) Done() bool {
 // Add accepts data as the wanted piece h names, stages it, and wants the
 // pieces it names in turn. It returns ErrMalformed for a piece that was not
 // wanted, does not match h or does not parse, and ErrStagingFull when the
-// Staging has no room; the walk is unchanged by either.
+// Staging has no room; the walk is unchanged by either. Once the piece is
+// accepted, Add reads the staged pieces it names as if each arrived again,
+// and an error reading one of those leaves the walk partly expanded, so the
+// caller must abandon it.
 func (w *Walk) Add(h Hash, data []byte) error {
 	// Check the piece against the hash that named it.
 	wt, ok := w.wants[h]
