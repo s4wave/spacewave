@@ -153,17 +153,7 @@ func TestSceneMakesSplat(t *testing.T) {
 	// Cancel: the run ends, the Task completes without a result, the
 	// container stops, and no splat object is written.
 	native.run("flowgraph", "run", "cancel", runKey)
-	run := readSplatRun(t, ctx, ws, runKey)
-	if run.GetState() != s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_CANCELLED {
-		t.Fatalf("run state after cancel is %s", run.GetState())
-	}
-	task, err := forge_task.LookupTaskBody(ctx, ws, stepTask)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !task.IsComplete() {
-		t.Fatalf("%s Task after cancel is %s", image, task.GetTaskState())
-	}
+	waitSplatCancelled(t, ctx, ws, runKey, stepTask, image, time.Minute)
 	waitSplatContainer(t, image, false, 2*time.Minute)
 	splatKey := "scene/capture/splat"
 	obj, found, err := ws.GetObject(ctx, splatKey)
@@ -262,6 +252,34 @@ func waitSplatStep(t *testing.T, ctx context.Context, ws world.WorldState, runKe
 			t.Fatalf("no Step ran a container in %s: run %s", timeout, run.GetState())
 		}
 		waitCtx, cancel := context.WithTimeout(ctx, min(2*time.Second, time.Until(deadline)))
+		_, _ = ws.WaitSeqno(waitCtx, seq+1)
+		cancel()
+	}
+}
+
+// waitSplatCancelled waits up to timeout for the run to read cancelled and
+// stepTask to read complete in ws. The cancel commits on the Device, so ws, a
+// replica, reads it only once the change syncs.
+func waitSplatCancelled(t *testing.T, ctx context.Context, ws world.WorldState, runKey, stepTask, image string, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		seq, err := ws.GetSeqno(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run := readSplatRun(t, ctx, ws, runKey)
+		task, err := forge_task.LookupTaskBody(ctx, ws, stepTask)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_CANCELLED && task.IsComplete() {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after cancel the run is %s and the %s Task is %s", run.GetState(), image, task.GetTaskState())
+		}
+		waitCtx, cancel := context.WithTimeout(ctx, time.Until(deadline))
 		_, _ = ws.WaitSeqno(waitCtx, seq+1)
 		cancel()
 	}
