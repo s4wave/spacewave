@@ -1098,7 +1098,7 @@
     },
     {
       "name": "github.com/go-git/go-billy/v6",
-      "version": "v6.0.0-beta.1.0.20261118131511-ef69bf247300",
+      "version": "v6.0.0-beta.1.0.20261201110919-ce75b4f92640",
       "spdx": "Apache-2.0",
       "source": "go",
       "repo": "https://github.com/go-git/go-billy",
@@ -1617,7 +1617,7 @@
     },
     {
       "name": "github.com/s4wave/goscript",
-      "version": "v0.6.7-0.20261201021310-1249b6a1ab0b",
+      "version": "v0.6.7-0.20261201131001-f623d866dfb7",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/s4wave/goscript",
