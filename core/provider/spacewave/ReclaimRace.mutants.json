@@ -7,18 +7,18 @@
         "/\\ fence = \"answered\""
       ]
     ],
-    "expect": "PublishedBlockHeld",
+    "expect": "RootedBlockHeld",
     "config": "ReclaimRace-nopush.cfg"
   },
   {
     "name": "the answer reports the pulled sequence, not the oldest held view",
     "replace": [
       [
-        "/\\ answerSeq' = Floor",
-        "/\\ answerSeq' = cursor"
+        "/\\ fence' = \"reading\" /\\ answerSeq' = Floor",
+        "/\\ fence' = \"reading\" /\\ answerSeq' = cursor"
       ]
     ],
-    "expect": "PublishedBlockHeld",
+    "expect": "RootedBlockHeld",
     "config": "ReclaimRace-nopush.cfg"
   },
   {
@@ -29,7 +29,7 @@
         "ViewHolds == "
       ]
     ],
-    "expect": "PublishedBlockHeld",
+    "expect": "RootedBlockHeld",
     "config": "ReclaimRace-nopush.cfg"
   },
   {
@@ -40,7 +40,40 @@
         "/\\ UNCHANGED inQ"
       ]
     ],
-    "expect": "PublishedBlockHeld",
+    "expect": "RootedBlockHeld",
+    "config": "ReclaimRace-nopush.cfg"
+  },
+  {
+    "name": "the answer lists only named roots",
+    "replace": [
+      [
+        "Listed == hold \\in {\"staged\", \"pinned\", \"rooted\"}",
+        "Listed == hold = \"rooted\""
+      ]
+    ],
+    "expect": "RootedBlockHeld",
+    "config": "ReclaimRace-nopush.cfg"
+  },
+  {
+    "name": "the answer leaves out pins",
+    "replace": [
+      [
+        "Listed == hold \\in {\"staged\", \"pinned\", \"rooted\"}",
+        "Listed == hold \\in {\"staged\", \"rooted\"}"
+      ]
+    ],
+    "expect": "RootedBlockHeld",
+    "config": "ReclaimRace-nopush.cfg"
+  },
+  {
+    "name": "the answer leaves out stages",
+    "replace": [
+      [
+        "Listed == hold \\in {\"staged\", \"pinned\", \"rooted\"}",
+        "Listed == hold \\in {\"pinned\", \"rooted\"}"
+      ]
+    ],
+    "expect": "RootedBlockHeld",
     "config": "ReclaimRace-nopush.cfg"
   }
 ]

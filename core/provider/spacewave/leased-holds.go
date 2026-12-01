@@ -1,0 +1,119 @@
+package provider_spacewave
+
+import (
+	"context"
+	"sync"
+
+	"github.com/s4wave/spacewave/db/block"
+)
+
+// leasedHolds records the stages and pins a Space's handles hold in the local
+// cache bucket, so a storage fence answer lists them beside the named roots.
+// The Volume keeps every stage and pin under its own bucket, shared by every
+// Space, so only the Space's handles know which ones are the Space's.
+//
+// Invariant: from the moment OpenStage or PinRoot returns until its release
+// starts, the stage or pin is recorded here. A writer holds each block it
+// stored and references again without a put under a named root, a stage or a
+// pin, so a listing of all three names every block a later root of the
+// writer can land on without a new upload probe.
+type leasedHolds struct {
+	// mtx guards the fields, and is held across a listing so no stage or pin
+	// opens or ends while it runs.
+	mtx sync.Mutex
+	// next numbers the recorded stages.
+	next uint64
+	// stages are the open stages by number.
+	stages map[uint64]block.StoreOps
+	// pins count the open pins of each root by its key.
+	pins map[string]*leasedPin
+}
+
+// leasedPin is one pinned root and its count of open pins.
+type leasedPin struct {
+	// ref is the pinned root.
+	ref *block.BlockRef
+	// n counts the open pins.
+	n int
+}
+
+// newLeasedHolds returns an empty record.
+func newLeasedHolds() *leasedHolds {
+	return &leasedHolds{stages: make(map[uint64]block.StoreOps), pins: make(map[string]*leasedPin)}
+}
+
+// addStage records an open stage and returns the release that ends the
+// record and then calls release.
+func (h *leasedHolds) addStage(stage block.StoreOps, release func()) func() {
+	// Record the stage.
+	h.mtx.Lock()
+	h.next++
+	id := h.next
+	h.stages[id] = stage
+	h.mtx.Unlock()
+
+	// End the record before the stage releases its blocks.
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			h.mtx.Lock()
+			delete(h.stages, id)
+			h.mtx.Unlock()
+			release()
+		})
+	}
+}
+
+// addPin records an open pin of ref and returns the release that ends the
+// record and then calls release.
+func (h *leasedHolds) addPin(ref *block.BlockRef, release func()) func() {
+	// Count the pin.
+	key := ref.MarshalString()
+	h.mtx.Lock()
+	pin := h.pins[key]
+	if pin == nil {
+		pin = &leasedPin{ref: ref}
+		h.pins[key] = pin
+	}
+	pin.n++
+	h.mtx.Unlock()
+
+	// Uncount it before the pin releases its root.
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			h.mtx.Lock()
+			if pin.n--; pin.n == 0 {
+				delete(h.pins, key)
+			}
+			h.mtx.Unlock()
+			release()
+		})
+	}
+}
+
+// list calls fn with each pinned root and each block an open stage holds. It
+// reads each stage's in-memory record under mtx. A stage whose holds cannot
+// be read returns its error, such as block.ErrHeldUnknown.
+func (h *leasedHolds) list(ctx context.Context, fn func(*block.BlockRef) error) error {
+	// List the pins and stages as of one moment.
+	h.mtx.Lock()
+	defer h.mtx.Unlock()
+	for _, pin := range h.pins {
+		if err := fn(pin.ref); err != nil {
+			return err
+		}
+	}
+	for _, stage := range h.stages {
+		roots, err := block.StageRoots(ctx, stage)
+		if err != nil {
+			return err
+		}
+		for _, ref := range roots {
+			if err := fn(ref); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

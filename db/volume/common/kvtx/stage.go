@@ -533,6 +533,25 @@ func stageMoves(names stageNames, held map[string]*block.BlockRef, lease string)
 	return roots
 }
 
+// StageRoots returns the blocks the open stage's committed transactions hold,
+// from its record, reading no storage. A released or lost stage returns none:
+// nothing written through it can land.
+func (v *Volume) StageRoots(ctx context.Context, stage string) ([]*block.BlockRef, error) {
+	// Find the open stage.
+	st, err := v.useStage(ctx, stage)
+	if errors.Is(err, block.ErrStageReleased) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	// Copy its roots under its lock.
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return slices.Collect(maps.Values(st.roots)), nil
+}
+
 // ReleaseStageRoots releases the open stage's roots on refs in one
 // transaction, once a parent written outside the stage holds them. The stage
 // stays open.

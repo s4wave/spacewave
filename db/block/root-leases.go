@@ -58,3 +58,28 @@ func ReleaseRoots(ctx context.Context, store StoreOps, refs []*BlockRef) error {
 	}
 	return store.(LeasedRoots).ReleaseRoots(ctx, refs)
 }
+
+// StageHolds is the part of a store OpenStage returned that reads which
+// blocks its stage holds.
+type StageHolds interface {
+	// StageRoots returns the blocks the stage holds now: the tops of the
+	// trees written or held through it that nothing written through it
+	// references. A released stage holds none.
+	StageRoots(context.Context) ([]*BlockRef, error)
+}
+
+// StageRoots returns the blocks the stage of a store OpenStage returned holds
+// now, such as for a reclaim fence answer that must list every holder of a
+// Space's blocks. A store that holds no roots holds nothing under a stage and
+// returns none. One that holds roots without StageHolds returns
+// ErrHeldUnknown.
+func StageRoots(ctx context.Context, stage StoreOps) ([]*BlockRef, error) {
+	if !HoldsRoots(stage) {
+		return nil, nil
+	}
+	s, ok := stage.(StageHolds)
+	if !ok {
+		return nil, ErrHeldUnknown
+	}
+	return s.StageRoots(ctx)
+}

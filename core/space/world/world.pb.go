@@ -654,7 +654,8 @@ type RootSetOp struct {
 	unknownFields []byte
 	// Fence is the hash of the FenceOp it answers.
 	Fence []byte `protobuf:"bytes,1,opt,name=fence,proto3" json:"fence,omitempty"`
-	// Roots are the blocks the device holds under its named roots.
+	// Roots are the blocks the device holds for the Space: under its named
+	// roots, its open stages and its pins.
 	Roots []*block.BlockRef `protobuf:"bytes,2,rep,name=roots,proto3" json:"roots,omitempty"`
 	// CatalogSequence is the storage catalog sequence every upload dedup probe
 	// of the device reads at or past, from the answer on. Zero means unknown,

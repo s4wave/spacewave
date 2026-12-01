@@ -126,6 +126,11 @@ func (s *SuppliedBlockStore) ProbeSequence() uint64 {
 	return 0
 }
 
+// ListLeasedRoots lists none: the supplied store uploads nothing.
+func (s *SuppliedBlockStore) ListLeasedRoots(context.Context, func(*block.BlockRef) error) error {
+	return nil
+}
+
 // Pointer returns the cached root pointer without triggering a
 // refresh. Returns nil if no pointer has been fetched yet.
 func (s *SuppliedBlockStore) Pointer() *cdn.CdnRootPointer {

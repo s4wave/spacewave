@@ -22,11 +22,14 @@ import (
 	block_store "github.com/s4wave/spacewave/db/block/store"
 	block_store_inmem "github.com/s4wave/spacewave/db/block/store/inmem"
 	block_store_writeback "github.com/s4wave/spacewave/db/block/store/writeback"
+	"github.com/s4wave/spacewave/db/bucket"
 	lookup_concurrent "github.com/s4wave/spacewave/db/bucket/lookup/concurrent"
 	"github.com/s4wave/spacewave/db/packfile"
 	packfile_store "github.com/s4wave/spacewave/db/packfile/store"
 	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
+	common_kvtx "github.com/s4wave/spacewave/db/volume/common/kvtx"
+	volume_controller "github.com/s4wave/spacewave/db/volume/controller"
 	"github.com/s4wave/spacewave/net/hash"
 	"github.com/sirupsen/logrus"
 )
@@ -988,5 +991,64 @@ func TestBlockStoreParts(t *testing.T) {
 	parts = parts[0].Store.(block.StoreParts).GetStoreParts()
 	if len(parts) != 2 || parts[0].Store != cloud || parts[1].Store != cache {
 		t.Fatalf("overlay parts = %v", parts)
+	}
+}
+
+// TestBlockStoreListsLeasedRoots checks that a storage fence answer can name
+// the blocks the Space's open stages and pins hold in the cache Volume, which
+// keeps them outside the Space's bucket. A root a writer lands on one of them
+// after its answer takes no new upload probe, so a pack reclaim pass that missed
+// them could retire the only cloud copy.
+func TestBlockStoreListsLeasedRoots(t *testing.T) {
+	// Open a Space's bucket on an in-memory Volume.
+	ctx := t.Context()
+	vol, err := common_kvtx.NewVolume(ctx, "test-volume", store_kvkey.NewDefaultKVKey(), store_kvtx_inmem.NewStore(), nil, false, false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vol.Close()
+	bkt := volume_controller.NewBucketStore(vol, &bucket.Config{Id: "space"})
+	store := &BlockStore{store: block_store.NewStore("space", bkt), holds: newLeasedHolds()}
+	listed := func() map[string]bool {
+		got := make(map[string]bool)
+		err := store.ListLeasedRoots(ctx, func(ref *block.BlockRef) error {
+			got[ref.MarshalString()] = true
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	// Pin an old block, as a write over a pinned base does.
+	base, _, err := store.PutBlock(ctx, []byte("pinned base"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unpin, err := store.PinRoot(ctx, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Stage a new block.
+	staged, endStage, err := store.OpenStage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	top, _, err := staged.PutBlock(ctx, []byte("staged top"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The listing names both, and neither once released.
+	got := listed()
+	if !got[base.MarshalString()] || !got[top.MarshalString()] {
+		t.Fatalf("leased roots %v miss the pinned base or the staged top", got)
+	}
+	unpin()
+	endStage()
+	if got := listed(); len(got) != 0 {
+		t.Fatalf("leased roots %v after every release", got)
 	}
 }

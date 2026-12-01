@@ -125,3 +125,8 @@ func (s *bucketStore) ReclaimStorage(context.Context, bstore.ReclaimFence) (time
 
 // ProbeSequence returns zero: the bucket keeps no pack catalog.
 func (s *bucketStore) ProbeSequence() uint64 { return 0 }
+
+// ListLeasedRoots lists none: the bucket keeps no pack catalog.
+func (s *bucketStore) ListLeasedRoots(context.Context, func(*block.BlockRef) error) error {
+	return nil
+}

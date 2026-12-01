@@ -278,10 +278,23 @@ func (a *Adapter) noteFenceOp(ctx context.Context, op *sobject.OrderedOperation)
 	}
 
 	// Answer with the catalog sequence the device's dedup probes reached,
-	// read before the listing, and every root the device holds in the
-	// Space's bucket.
-	seq := a.so.GetBlockStore().ProbeSequence()
+	// read before the listing, then every block the device holds for the
+	// Space: its open stages and pins first, then its named roots. A root
+	// lands before the stage or pin under it ends, so this order misses no
+	// block a later root lands on. Unknown stages answer sequence zero.
+	store := a.so.GetBlockStore()
+	seq := store.ProbeSequence()
 	var roots []*block.BlockRef
+	err = store.ListLeasedRoots(ctx, func(ref *block.BlockRef) error {
+		roots = append(roots, ref)
+		return nil
+	})
+	if errors.Is(err, block.ErrHeldUnknown) {
+		seq, err = 0, nil
+	}
+	if err != nil {
+		return err
+	}
 	err = a.pages.ListRoots(ctx, "", func(root block.NamedRoot) error {
 		roots = append(roots, root.Ref)
 		return nil

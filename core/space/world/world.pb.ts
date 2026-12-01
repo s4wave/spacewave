@@ -463,7 +463,8 @@ export interface RootSetOp {
    */
   fence?: Uint8Array
   /**
-   * Roots are the blocks the device holds under its named roots.
+   * Roots are the blocks the device holds for the Space: under its named
+   * roots, its open stages and its pins.
    */
   roots?: BlockRef[]
   /**

@@ -292,7 +292,10 @@ func (s *syncController) judgePacks(ctx context.Context, entries []*packfile.Pac
 //     there.
 //  3. A block a writer deduplicated against the pack before its answer is
 //     under the roots it answered with, so it is live, and the rescue
-//     uploads it unless a current pack holds it.
+//     uploads it unless a current pack holds it. The answer lists the
+//     writer's named roots, open stages and pins, and a writer holds each
+//     block it references again without a put under one of them, so a root
+//     that lands after the answer names only live or newly probed blocks.
 //  4. A zero probeSeq is unknown and retires nothing: a writer that has not
 //     pulled, or answered without a sequence, may still probe a view that
 //     counts the pack.

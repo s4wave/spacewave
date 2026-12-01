@@ -125,6 +125,11 @@ func (s *CdnBlockStore) ProbeSequence() uint64 {
 	return 0
 }
 
+// ListLeasedRoots lists none: the CDN block store is read-only.
+func (s *CdnBlockStore) ListLeasedRoots(context.Context, func(*block.BlockRef) error) error {
+	return nil
+}
+
 // BeginReadOperation returns the CDN block store as the scoped read handle.
 func (s *CdnBlockStore) BeginReadOperation(context.Context) (block.StoreOps, func(), error) {
 	return s, func() {}, nil

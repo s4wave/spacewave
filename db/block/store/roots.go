@@ -38,6 +38,11 @@ func (s *store) OpenStage(ctx context.Context) (block.StoreOps, func(), error) {
 	return &store{ops: ops, id: s.id}, release, nil
 }
 
+// StageRoots reads the blocks the underlying store's stage holds.
+func (s *store) StageRoots(ctx context.Context) ([]*block.BlockRef, error) {
+	return block.StageRoots(ctx, s.ops)
+}
+
 // ReleaseRoots forwards staging release to the underlying store.
 func (s *store) ReleaseRoots(ctx context.Context, refs []*block.BlockRef) error {
 	return block.ReleaseRoots(ctx, s.ops, refs)

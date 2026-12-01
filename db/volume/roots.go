@@ -38,6 +38,9 @@ type Roots interface {
 	PrepareStagedBlockBatch(ctx context.Context, stage string, entries []*block.PutBatchEntry) ([]bool, error)
 	// ReleaseStageRoots drops the stage's holds on refs.
 	ReleaseStageRoots(ctx context.Context, stage string, refs []*block.BlockRef) error
+	// StageRoots returns the blocks the open stage holds now. A released
+	// stage holds none.
+	StageRoots(ctx context.Context, stage string) ([]*block.BlockRef, error)
 }
 
 // RootProofs is the part of a Volume that keeps completion proofs: records

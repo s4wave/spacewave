@@ -75,6 +75,15 @@ func (b *bucketHandle) OpenStage(ctx context.Context) (block.StoreOps, func(), e
 	return staged, release, nil
 }
 
+// StageRoots returns the blocks the handle's volume stage holds now. A handle
+// without a stage holds nothing under one.
+func (b *bucketHandle) StageRoots(ctx context.Context) ([]*block.BlockRef, error) {
+	if b.stage == "" || !b.HoldsRoots() {
+		return nil, nil
+	}
+	return b.v.StageRoots(ctx, b.stage)
+}
+
 // ReleaseRoots releases the stage's roots on refs on a staged handle. A
 // bucket's own writes hold nothing, so it releases nothing.
 func (b *bucketHandle) ReleaseRoots(ctx context.Context, refs []*block.BlockRef) error {

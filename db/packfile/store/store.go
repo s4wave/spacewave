@@ -691,23 +691,26 @@ func (s *PackfileStore) Sync(_ context.Context) (bool, error) {
 }
 
 // UpdateManifest replaces a complete catalog, for startup and remote snapshots.
-// Incremental changes use ApplyManifestDelta instead.
-func (s *PackfileStore) UpdateManifest(entries []*packfile.PackfileEntry) {
-	s.updateManifest(entries, nil, true)
+// Incremental changes use ApplyManifestDelta instead. It returns false, and
+// publishes nothing, once the store is closed.
+func (s *PackfileStore) UpdateManifest(entries []*packfile.PackfileEntry) bool {
+	return s.updateManifest(entries, nil, true)
 }
 
 // ApplyManifestDelta publishes accepted entries and removes only named packs.
-func (s *PackfileStore) ApplyManifestDelta(entries []*packfile.PackfileEntry, removed []string) {
-	s.updateManifest(entries, removed, false)
+// It returns false, and publishes nothing, once the store is closed.
+func (s *PackfileStore) ApplyManifestDelta(entries []*packfile.PackfileEntry, removed []string) bool {
+	return s.updateManifest(entries, removed, false)
 }
 
-// updateManifest serializes publication and detaches affected readers atomically.
-func (s *PackfileStore) updateManifest(entries []*packfile.PackfileEntry, removed []string, replace bool) {
+// updateManifest serializes publication and detaches affected readers
+// atomically. It returns whether it published.
+func (s *PackfileStore) updateManifest(entries []*packfile.PackfileEntry, removed []string, replace bool) bool {
 	// Fence publication against shutdown and reader construction.
 	s.mtx.Lock()
 	if s.closed {
 		s.mtx.Unlock()
-		return
+		return false
 	}
 	var evicted []*PackReader
 	var dropped, added []*manifestEntry
@@ -805,6 +808,7 @@ func (s *PackfileStore) updateManifest(entries []*packfile.PackfileEntry, remove
 		engine.Close()
 	}
 	s.notifyStatsChanged()
+	return true
 }
 
 // notifyStatsChanged wakes observers after a committed store change.

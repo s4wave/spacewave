@@ -712,6 +712,14 @@ func (o *StoreOverlay) OpenStage(ctx context.Context) (StoreOps, func(), error) 
 	return &scoped, release, nil
 }
 
+// StageRoots reads the blocks the held store's stage holds.
+func (o *StoreOverlay) StageRoots(ctx context.Context) ([]*BlockRef, error) {
+	if h := o.held(); h != nil {
+		return StageRoots(ctx, h)
+	}
+	return nil, nil
+}
+
 // ReleaseRoots drops a stage's holds on the held store.
 func (o *StoreOverlay) ReleaseRoots(ctx context.Context, refs []*BlockRef) error {
 	if h := o.held(); h != nil {

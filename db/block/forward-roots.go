@@ -54,5 +54,13 @@ func (f ForwardRoots) HoldCompleteRoots(ctx context.Context, refs []*BlockRef) (
 	return HoldCompleteRoots(ctx, f.StoreOps, refs)
 }
 
+// StageRoots reads the blocks the wrapped store's stage holds.
+func (f ForwardRoots) StageRoots(ctx context.Context) ([]*BlockRef, error) {
+	return StageRoots(ctx, f.StoreOps)
+}
+
 // _ is a type assertion
-var _ RootProofs = ForwardRoots{}
+var (
+	_ RootProofs = ForwardRoots{}
+	_ StageHolds = ForwardRoots{}
+)

@@ -36,6 +36,13 @@ type BlockStore interface {
 	// carries it, so a reclaim pass retires a trash pack only once no writer
 	// may still deduplicate an upload against it.
 	ProbeSequence() uint64
+	// ListLeasedRoots calls fn with each block this Device's open stages and
+	// pins of the store hold outside its named roots. A writer may land a
+	// root on such a block without storing it again, so a fence answer lists
+	// them with the named roots. A store whose storage frees nothing it
+	// cannot read back lists none, and one that cannot read its holders
+	// returns block.ErrHeldUnknown.
+	ListLeasedRoots(ctx context.Context, fn func(*block.BlockRef) error) error
 }
 
 // ReclaimFence places every operation a writer started before the fence and

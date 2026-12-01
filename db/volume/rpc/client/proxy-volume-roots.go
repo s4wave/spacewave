@@ -184,6 +184,12 @@ func (v *ProxyVolume) ReleaseStageRoots(ctx context.Context, stage string, refs 
 	return err
 }
 
+// StageRoots reports block.ErrHeldUnknown: the stage's record lives in the
+// serving process, and the volume RPC does not carry it.
+func (v *ProxyVolume) StageRoots(ctx context.Context, stage string) ([]*block.BlockRef, error) {
+	return nil, block.ErrHeldUnknown
+}
+
 // HoldStageCompleteRoots makes the stage hold each proved root.
 func (v *ProxyVolume) HoldStageCompleteRoots(ctx context.Context, stage string, refs []*block.BlockRef) ([]bool, error) {
 	resp, err := v.client.HoldStageCompleteRoots(ctx, &volume_rpc.StageRefsRequest{Stage: stage, Refs: refs})

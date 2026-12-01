@@ -174,7 +174,8 @@ message FenceOp {
 message RootSetOp {
   // Fence is the hash of the FenceOp it answers.
   bytes fence = 1;
-  // Roots are the blocks the device holds under its named roots.
+  // Roots are the blocks the device holds for the Space: under its named
+  // roots, its open stages and its pins.
   repeated .block.BlockRef roots = 2;
   // CatalogSequence is the storage catalog sequence every upload dedup probe
   // of the device reads at or past, from the answer on. Zero means unknown,

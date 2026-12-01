@@ -332,7 +332,9 @@ func (l *linkedLane) pass(ctx context.Context) error {
 	}
 
 	// Read the queue a page at a time against a dedup view of the current
-	// packs, retaken after each push.
+	// packs, retaken after each push. The entries a view found held leave
+	// the queue before the view is released, so a fence answer's probe floor
+	// covers every dedup decision not yet applied.
 	view, release := l.s.probes.acquire(l.s.lower)
 	defer func() { release() }()
 	pack := &linkedPack{has: make(map[string]struct{})}
@@ -392,6 +394,10 @@ func (l *linkedLane) pass(ctx context.Context) error {
 				if err := l.push(ctx, pack); err != nil {
 					return err
 				}
+				if err := l.dequeue(ctx, done); err != nil {
+					return err
+				}
+				done = nil
 				release()
 				view, release = l.s.probes.acquire(l.s.lower)
 				pack = &linkedPack{has: make(map[string]struct{})}

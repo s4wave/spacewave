@@ -70,6 +70,8 @@ type BlockStore struct {
 	cloudStore block.StoreOps
 	// files serves the blocks of linked files.
 	files *block_store_filesegment.Store
+	// holds records the stages and pins every handle of the Space opened.
+	holds *leasedHolds
 }
 
 // GetID returns the inner store id.
@@ -120,6 +122,16 @@ func (b *BlockStore) ProbeSequence() uint64 {
 	return b.syncer.probeSequence()
 }
 
+// ListLeasedRoots calls fn with each root an open pin of the Space holds and
+// each block an open stage of the Space holds. A handle that records none
+// returns block.ErrHeldUnknown.
+func (b *BlockStore) ListLeasedRoots(ctx context.Context, fn func(*block.BlockRef) error) error {
+	if b.holds == nil {
+		return block.ErrHeldUnknown
+	}
+	return b.holds.list(ctx, fn)
+}
+
 // InvalidateDecodedBlockRef removes decoded-cache entries for ref.
 func (b *BlockStore) InvalidateDecodedBlockRef(ctx context.Context, ref *block.BlockRef) {
 	b.decodedBlocks.InvalidateRef(ctx, ref)
@@ -145,6 +157,7 @@ func (b *BlockStore) BeginReadOperation(ctx context.Context) (block.StoreOps, fu
 		syncer:        b.syncer,
 		retention:     b.retention,
 		files:         b.files,
+		holds:         b.holds,
 	}, release, nil
 }
 
@@ -427,6 +440,7 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 		retention: &blockPublicationRetention{
 			store: kvtx_prefixer.NewPrefixer(objStore, []byte("publication-retention/")),
 		},
+		holds: newLeasedHolds(),
 	}
 
 	// Build and register block store controller on the bus.
@@ -850,9 +864,14 @@ func (b *BlockStore) SetRoots(ctx context.Context, entries []*block.PutBatchEntr
 // only there can a local collector free it.
 func (b *BlockStore) HoldsRoots() bool { return block.HoldsRoots(b.store) }
 
-// PinRoot pins a root in the local cache bucket.
+// PinRoot pins a root in the local cache bucket and records the pin for the
+// fence answer.
 func (b *BlockStore) PinRoot(ctx context.Context, ref *block.BlockRef) (func(), error) {
-	return block.PinRoot(ctx, b.store, ref)
+	release, err := block.PinRoot(ctx, b.store, ref)
+	if err != nil || b.holds == nil || ref.GetEmpty() {
+		return release, err
+	}
+	return b.holds.addPin(ref, release), nil
 }
 
 // OpenStage returns a handle whose writes a stage in the local cache bucket
@@ -864,9 +883,13 @@ func (b *BlockStore) OpenStage(ctx context.Context) (block.StoreOps, func(), err
 		return nil, nil, err
 	}
 
-	// Swap the store for the staged one in a copy of the handle.
+	// Swap the store for the staged one in a copy of the handle, and record
+	// the stage for the fence answer.
 	scoped := *b
 	scoped.store = staged.(block_store.Store)
+	if b.holds != nil {
+		release = b.holds.addStage(staged, release)
+	}
 	return &scoped, release, nil
 }
 

@@ -110,6 +110,15 @@ func (v *Volume) ReleaseStageRoots(ctx context.Context, stage string, refs []*bl
 	return v.inner.ReleaseStageRoots(ctx, inner, refs)
 }
 
+// StageRoots returns the blocks the view's stage holds now.
+func (v *Volume) StageRoots(ctx context.Context, stage string) ([]*block.BlockRef, error) {
+	inner, err := v.innerStage(stage)
+	if err != nil {
+		return nil, err
+	}
+	return v.inner.StageRoots(ctx, inner)
+}
+
 // HoldStageCompleteRoots reports which roots have a completion proof and
 // makes the view's stage hold each of them.
 func (v *Volume) HoldStageCompleteRoots(ctx context.Context, stage string, refs []*block.BlockRef) ([]bool, error) {

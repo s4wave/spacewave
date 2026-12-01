@@ -123,6 +123,12 @@ func (b *BlockStore) ProbeSequence() uint64 {
 	return 0
 }
 
+// ListLeasedRoots returns block.ErrHeldUnknown: the store does not record
+// which stages and pins of its volume are the Space's.
+func (b *BlockStore) ListLeasedRoots(context.Context, func(*block.BlockRef) error) error {
+	return block.ErrHeldUnknown
+}
+
 // GetCopySource returns the store a graph copy reads from. A copy writes each
 // block itself, so it reads peers without the per-block cache fill.
 func (b *BlockStore) GetCopySource() block.StoreOps {

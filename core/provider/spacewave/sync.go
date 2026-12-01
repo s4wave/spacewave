@@ -246,8 +246,9 @@ func (s *syncController) applyManifestDelta(
 
 	// Publish the whole catalog the first time.
 	if !s.manifestPublished {
-		s.publishManifestLocked()
-		s.probes.advance(cursor)
+		if s.publishManifestLocked() {
+			s.probes.advance(cursor)
+		}
 		return nil
 	}
 
@@ -276,8 +277,9 @@ func (s *syncController) applyManifestDelta(
 		}
 		changed = append(changed, entry)
 	}
-	s.lower.ApplyManifestDelta(changed, removed)
-	s.probes.advance(cursor)
+	if s.lower.ApplyManifestDelta(changed, removed) {
+		s.probes.advance(cursor)
+	}
 	return nil
 }
 
@@ -289,10 +291,10 @@ func (s *syncController) publishManifest() {
 }
 
 // publishManifestLocked replaces the catalog after startup or a remote snapshot change.
-// The caller holds manifestMtx.
-func (s *syncController) publishManifestLocked() {
-	s.lower.UpdateManifest(s.mergedManifestEntries())
+// The caller holds manifestMtx. It returns whether the lower store published.
+func (s *syncController) publishManifestLocked() bool {
 	s.manifestPublished = true
+	return s.lower.UpdateManifest(s.mergedManifestEntries())
 }
 
 // mergedManifestEntries joins the remote entries with the local manifest,
