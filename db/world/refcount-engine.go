@@ -157,11 +157,27 @@ func (e *RefCountEngine) Sync(ctx context.Context) (bool, error) {
 }
 
 // SyncThrough fences durable storage through seqno via the engine.
+//
+// Like WaitSeqno, a fence an engine's retirement hands to a successor whose
+// head is below seqno does not wait for seqno on the replaced World: it fences
+// the successor through its own head and returns that durable seqno, below
+// seqno, so the caller reads the World again.
 func (e *RefCountEngine) SyncThrough(ctx context.Context, seqno uint64) (uint64, error) {
 	var durable uint64
-	err := e.access(ctx, func(ctx context.Context, val *Engine) error {
+	err := e.accessSuccessor(ctx, func(ctx context.Context, val *Engine, successor bool) error {
+		// Fence a replaced World's successor through its own head.
+		target := seqno
+		if successor {
+			head, err := (*val).GetSeqno(ctx)
+			if err != nil {
+				return err
+			}
+			target = min(target, head)
+		}
+
+		// Fence through the target.
 		var err error
-		durable, err = (*val).SyncThrough(ctx, seqno)
+		durable, err = (*val).SyncThrough(ctx, target)
 		return err
 	})
 	return durable, err

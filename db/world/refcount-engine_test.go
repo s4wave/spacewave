@@ -94,10 +94,10 @@ func (e *seqnoCountingEngine) GetSeqno(ctx context.Context) (uint64, error) {
 	return e.Engine.GetSeqno(ctx)
 }
 
-// TestRefCountEngineReplacedWorld checks that a wait parked past the head of
-// an engine that retires returns when its successor serves a lower World, and
-// that the change feed reports the replacement as an unknown change at the
-// successor's seqno before it continues there.
+// TestRefCountEngineReplacedWorld checks that a wait and a durability fence
+// parked past the head of an engine that retires return when its successor
+// serves a lower World, and that the change feed reports the replacement as an
+// unknown change at the successor's seqno before it continues there.
 func TestRefCountEngineReplacedWorld(t *testing.T) {
 	// Park a wait past the old head, then retire the old engine.
 	ctx := t.Context()
@@ -118,6 +118,24 @@ func TestRefCountEngineReplacedWorld(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("WaitSeqno hangs on the replaced World")
+	}
+
+	// A fence parked past the old head returns the successor's durable seqno.
+	retire = make(chan struct{})
+	engine = newReplacedRefCount(t, &replacedEngine{seqno: 5, retire: retire}, &replacedEngine{seqno: 2})
+	go func() {
+		var err error
+		seqno, err = engine.SyncThrough(ctx, 6)
+		waited <- err
+	}()
+	close(retire)
+	select {
+	case err := <-waited:
+		if err != nil || seqno != 2 {
+			t.Fatalf("SyncThrough across the replacement = %d, %v; want 2", seqno, err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("SyncThrough hangs on the replaced World")
 	}
 
 	// Watch the feed across the same replacement.
@@ -185,6 +203,11 @@ func (e *replacedEngine) WaitSeqno(ctx context.Context, value uint64) (uint64, e
 		return e.seqno, nil
 	}
 	return 0, e.park(ctx)
+}
+
+// SyncThrough returns the head as durable at or below it, and parks above it.
+func (e *replacedEngine) SyncThrough(ctx context.Context, seqno uint64) (uint64, error) {
+	return e.WaitSeqno(ctx, seqno)
 }
 
 // WatchIndexedChanges reports the head as an unknown change, then parks a
