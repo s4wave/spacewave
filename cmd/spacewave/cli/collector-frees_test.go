@@ -78,6 +78,9 @@ func TestCollectorFreesIntent(t *testing.T) {
 	if _, err := os.Stat(cli_frees.FilePath(root)); !os.IsNotExist(err) {
 		t.Fatalf("intent written by a start without flags: %v", err)
 	}
+	if err := f.Check(le, t.TempDir()); err == nil {
+		t.Fatal("bus root other than the empty intent's accepted")
+	}
 
 	// Name main with the recount rollback, then restart without flags.
 	if _, err := freesStart(t, root, []string{"main"}, nil, func(f *CollectorFrees) { f.recountOnRewrite = true }); err != nil {

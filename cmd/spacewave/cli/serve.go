@@ -53,6 +53,22 @@ func serveSocketPath(c *cli.Context, statePath string) string {
 	return effectiveSocketPath(c, filepath.Join(statePath, socketName))
 }
 
+// resolveServeStatePath resolves the state root serve owns and sets the
+// state-path flag to it, so the bus, which reads that flag, opens its Volumes
+// in the root whose lease, socket and frees intent serve uses. The resolver
+// prefers a project-local root holding a live socket; the bus alone would open
+// the flag's root.
+func resolveServeStatePath(c *cli.Context) (string, error) {
+	resolved, err := resolveStatePathFromContext(c, "")
+	if err != nil {
+		return "", err
+	}
+	if err := c.Set("state-path", resolved); err != nil {
+		return "", errors.Wrap(err, "open the bus in the resolved state path")
+	}
+	return resolved, nil
+}
+
 // newServeCommand builds the serve command that starts the daemon
 // with a resource service socket listener. Its flags set frees and the format
 // upgrade decision, which the bus's storage reads as each Volume opens.
@@ -176,8 +192,9 @@ func runServeCommand(
 	defer cancel()
 	stopOnSignal(ctx, cancel)
 
-	// Resolve the command target before any writable bus is requested.
-	resolved, err := resolveStatePathFromContext(c, "")
+	// Resolve the command target, and open the bus there, before any
+	// writable bus is requested.
+	resolved, err := resolveServeStatePath(c)
 	if err != nil {
 		return err
 	}

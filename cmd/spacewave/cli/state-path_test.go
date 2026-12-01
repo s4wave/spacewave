@@ -276,3 +276,45 @@ func chdir(t *testing.T, path string) {
 		_ = os.Chdir(old)
 	})
 }
+
+// TestServeStatePathOpensBusInResolvedRoot checks that serve opens its bus in
+// the root it resolved, here a project-local root found by its socket, so the
+// state lease, the frees intent and the Volumes share one root.
+func TestServeStatePathOpensBusInResolvedRoot(t *testing.T) {
+	// Clear the state-path environment and work in a project with a live
+	// project-local socket.
+	clearStatePathEnv(t)
+	chdir(t, t.TempDir())
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := filepath.Join(cwd, projectLocalStateDirName)
+	if err := os.MkdirAll(local, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(local, socketName), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Resolve as serve does, with the bus reading the root flag.
+	var busRoot, got string
+	app := cli.NewApp()
+	app.Name = "spacewave"
+	app.HideVersion = true
+	app.Flags = []cli.Flag{statePathFlag(&busRoot)}
+	app.Commands = []*cli.Command{{
+		Name: "serve",
+		Action: func(c *cli.Context) error {
+			var err error
+			got, err = resolveServeStatePath(c)
+			return err
+		},
+	}}
+	if err := app.RunContext(context.Background(), []string{"spacewave", "serve"}); err != nil {
+		t.Fatal(err)
+	}
+	if got != local || busRoot != local {
+		t.Fatalf("serve resolved %s and the bus opens %s, want both %s", got, busRoot, local)
+	}
+}

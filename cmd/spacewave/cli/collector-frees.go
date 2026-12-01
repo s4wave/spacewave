@@ -205,8 +205,8 @@ func (f *CollectorFrees) Load(root string) error {
 
 // Check logs the Volumes that free and sets --trust-listed-refs for the
 // process. busRoot is the state root the bus opens its Volumes in. Check
-// refuses a bus root other than the one Load read while the intent names a
-// Volume, since ConfigureVolume would then leave every frees Volume off.
+// refuses a bus root other than the one Load read, since the intent, and any
+// off this start wrote to it, would then miss the Volumes the bus opens.
 func (f *CollectorFrees) Check(le *logrus.Entry, busRoot string) error {
 	// Set trusting listed refs, which Load refused while any Volume frees.
 	if f.trustListed {
@@ -214,14 +214,17 @@ func (f *CollectorFrees) Check(le *logrus.Entry, busRoot string) error {
 		le.Warn("trusting listed refs as read from content; verify copied lists with debug ref-repair before turning frees on")
 	}
 
-	// Log the intent, and refuse applying it to Volumes in another root.
+	// Refuse a bus in another root even when the intent is empty, since an
+	// off this start recorded would then miss the Volumes the bus opens.
+	if filepath.Clean(busRoot) != f.root {
+		return errors.Errorf("collector-frees: the bus opens volumes in %q, not %q where the intent is", busRoot, f.root)
+	}
+
+	// Log the intent.
 	vols := f.intent.GetVolume()
 	if len(vols) == 0 {
 		le.Info("collector frees off on every volume")
 		return nil
-	}
-	if filepath.Clean(busRoot) != f.root {
-		return errors.Errorf("collector-frees: the bus opens volumes in %q, not %q where the intent is", busRoot, f.root)
 	}
 	names := make([]string, len(vols))
 	for i, vol := range vols {
