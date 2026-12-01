@@ -470,6 +470,7 @@ func validateIndexEntries(entries []*kvfile.IndexEntry, tailStart uint64, blockC
 // setIndexLocked publishes the index, or clears it when index is nil, and
 // charges its bytes to the budget.
 func (e *PackReader) setIndexLocked(index blockIndex) {
+	// Move the budget charge from the old index to the new one.
 	var cost int64
 	if index != nil {
 		cost = index.cost()
