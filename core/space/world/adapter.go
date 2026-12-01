@@ -424,20 +424,25 @@ func (a *Adapter) serve(ctx context.Context) (*Engine, error) {
 	// Serve reads at the opening order or a handler wait; writes still gate.
 	var queued bool
 	for {
-		var installed, reached, waiting bool
+		// Settled is replay installed at the opening order with no operation
+		// held: a replay wait, such as on a grant that does not open yet or a
+		// missing handler, holds an operation that may initialize or fill the
+		// World, so the World is not known to be empty until it applies.
+		var reached, waiting, settled bool
 		var state *InnerState
 		var waitCh <-chan struct{}
 		a.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-			installed, state, waitCh = a.installed, a.headState, getWaitCh()
+			state, waitCh = a.headState, getWaitCh()
 			reached = a.reachedLocked(target)
 			waiting = a.replayState.GetWaiting() != nil
+			settled = a.installed && reached && !waiting
 		})
 		if !state.GetHeadRef().GetEmpty() && (reached || waiting) {
 			break
 		}
 
 		// Initialize a World that replay of the opening order left empty.
-		if installed && reached && !queued {
+		if settled && !queued {
 			init, err := a.initOp(ctx)
 			if err != nil {
 				return nil, err

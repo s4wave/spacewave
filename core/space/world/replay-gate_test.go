@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/world"
+	"github.com/s4wave/spacewave/net/peer"
+	"github.com/sirupsen/logrus"
 )
 
 // replayHandlerWait is replay's state while it waits for a handler.
@@ -98,4 +101,95 @@ func TestHandlerWatchFollowsReplayState(t *testing.T) {
 	if a.handlerWait != nil || ctx.Err() == nil {
 		t.Fatal("the handler watch outlived the handler wait")
 	}
+}
+
+// ownedSnapshot is an empty SharedObject state that owner owns.
+type ownedSnapshot struct {
+	sobject.SharedObjectStateSnapshot
+	// owner is the owning peer ID.
+	owner string
+}
+
+// GetConfig returns a config with owner as its only participant.
+func (s *ownedSnapshot) GetConfig(context.Context) (*sobject.SharedObjectConfig, error) {
+	return &sobject.SharedObjectConfig{Participants: []*sobject.SOParticipantConfig{{
+		PeerId: s.owner,
+		Role:   sobject.SOParticipantRole_SOParticipantRole_OWNER,
+	}}}, nil
+}
+
+// GetCheckpoint returns the empty checkpoint.
+func (s *ownedSnapshot) GetCheckpoint(context.Context) (*sobject.SOCheckpointInner, error) {
+	return &sobject.SOCheckpointInner{}, nil
+}
+
+// GetOperationSet returns an empty operation set.
+func (s *ownedSnapshot) GetOperationSet(context.Context) (*sobject.SOOperationSet, error) {
+	return sobject.NewSOOperationSet("so", nil), nil
+}
+
+// GetOwnership returns owner's settled ownership.
+func (s *ownedSnapshot) GetOwnership(ctx context.Context) (*sobject.SOOwnership, error) {
+	cfg, err := s.GetConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return sobject.DeriveSOOwnership(cfg, nil)
+}
+
+// TestServeHoldsInitWhileReplayWaits runs serve as the owner of a World that
+// replay of the opening order left empty. While replay waits on an operation,
+// such as one whose grant does not open yet, serve queues no init, because
+// the held operation may initialize or fill the World. Once replay is caught
+// up and the World is still empty, serve queues the init.
+func TestServeHoldsInitWhileReplayWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Serve an empty World as its owner while replay waits to retry.
+		p, err := peer.NewPeer(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		retry := &sobject.SOReplayState{State: &sobject.SOReplayState_Waiting{Waiting: &sobject.SOReplayWait{
+			State: &sobject.SOReplayWait_Retry{Retry: &sobject.SOReplayWaitRetry{}},
+		}}}
+		a := &Adapter{
+			le:          logrus.NewEntry(logrus.New()),
+			so:          &advancedSpace{peerID: p.GetPeerID(), latest: &ownedSnapshot{owner: p.GetPeerID().String()}},
+			queue:       &opQueue{},
+			installed:   true,
+			headState:   &InnerState{},
+			replayState: retry,
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			_, err := a.serve(ctx)
+			done <- err
+		}()
+
+		// Nothing is queued while replay waits.
+		synctest.Wait()
+		if queued := a.queue.drain(); len(queued) != 0 {
+			t.Fatalf("serve queued %d operations while replay waits, want none", len(queued))
+		}
+
+		// Caught up on a still empty World, serve queues the init.
+		a.ObserveReplay(replayCaughtUp)
+		synctest.Wait()
+		queued := a.queue.drain()
+		if len(queued) != 1 {
+			t.Fatalf("serve queued %d operations once replay caught up, want the init", len(queued))
+		}
+		op := &WorldOp{}
+		if err := op.UnmarshalVT(queued[0].op); err != nil || op.GetInitWorld() == nil {
+			t.Fatalf("serve queued %v, %v, want the init", op, err)
+		}
+
+		// The World stays unserved until the init applies.
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatalf("serve = %v, want context.Canceled", err)
+		}
+	})
 }
