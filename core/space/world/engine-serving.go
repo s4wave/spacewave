@@ -94,14 +94,17 @@ func (a *Adapter) retire() {
 	})
 }
 
-// noteReplacementLocked records a World replacement when a checkpoint install
+// noteReplacementLocked notes a World replacement when a checkpoint install
 // leaves the replay head at seqno below the published head, as when the
 // checkpoint's World differs from the replay's and the install drops the
 // replay positions. Seqnos at and below the published head then name other
 // states, so nothing an engine keys by seqno, such as its durable seqno, its
-// change watch or a WaitSeqno waiter, can follow the head down. The serving
-// loop retires the engine and serves a new one instead. A replay check that
-// is on has already reported the divergence. The caller holds bcast.
+// change watch or a WaitSeqno waiter, can follow the head down. installHead
+// counts the replacement when it publishes the replay head, and the serving
+// loop then retires the engine and serves a new one. Counting it here instead
+// would let the loop build an engine at the old head with the new count, which
+// would never be replaced. A replay check that is on has already reported the
+// divergence. The caller holds bcast.
 func (a *Adapter) noteReplacementLocked(next *InnerState, seqno uint64) {
 	if a.head.Root.GetEmpty() || seqno >= a.head.Seqno {
 		return
@@ -112,5 +115,5 @@ func (a *Adapter) noteReplacementLocked(next *InnerState, seqno uint64) {
 		"checkpoint-seqno": seqno,
 		"checkpoint-root":  next.GetHeadRef().GetRootRef().MarshalString(),
 	}).Warn("checkpoint replaces the World below its head, serving it from a new engine")
-	a.worldGen++
+	a.replacing = true
 }

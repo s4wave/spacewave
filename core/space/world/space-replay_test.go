@@ -1,6 +1,7 @@
 package space_world
 
 import (
+	"bytes"
 	"context"
 	"strconv"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	volume_kvtxinmem "github.com/s4wave/spacewave/db/volume/kvtxinmem"
 	"github.com/s4wave/spacewave/db/world"
 	world_block "github.com/s4wave/spacewave/db/world/block"
+	"github.com/s4wave/spacewave/net/peer"
 	"github.com/sirupsen/logrus"
 )
 
@@ -328,8 +330,22 @@ func TestCursorSavedForQuietSpace(t *testing.T) {
 // TestCheckpointReplacingWorldServesNewEngine checks that a checkpoint install
 // that leaves the head below the published one retires the serving engine and
 // serves a new one at the lower head, and that a wait parked past the old head
-// through a RefCountEngine returns the new head's seqno instead of hanging.
+// through a RefCountEngine returns the new head's seqno instead of hanging. It
+// installs through Install, once with the head published at once and once with
+// an operation missing, so installHead publishes the head only after the
+// serving loop has had the chance to run between the two. An engine built in
+// that gap at the old head must not count as serving the new World.
 func TestCheckpointReplacingWorldServesNewEngine(t *testing.T) {
+	for _, missing := range []bool{false, true} {
+		t.Run("missing="+strconv.FormatBool(missing), func(t *testing.T) {
+			runCheckpointReplacingWorld(t, missing)
+		})
+	}
+}
+
+// runCheckpointReplacingWorld installs a checkpoint that lowers the served
+// head, with an operation above it missing when missing is set.
+func runCheckpointReplacingWorld(t *testing.T, missing bool) {
 	// Build a World of two commits and a lower one of one commit.
 	ctx := t.Context()
 	r, start := newWorldReplay(t)
@@ -347,10 +363,16 @@ func TestCheckpointReplacingWorldServesNewEngine(t *testing.T) {
 		t.Fatalf("lower World at seqno %d, higher at %d", lowSeqno, highSeqno)
 	}
 
-	// Install the higher World and serve it.
+	// Install the higher World and serve it. The replay is transient, so it
+	// holds no roots and saves no cursor.
+	p, err := peer.NewPeer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	a := r.a
 	a.replay, a.queue, a.installed = r, &opQueue{}, true
-	a.so = &servedSpace{SharedObject: a.so}
+	a.opened, a.missing, a.opts.transient = openedNow(), make(map[string]struct{}), true
+	a.so = &servedSpace{SharedObject: a.so, peerID: p.GetPeerID()}
 	r.base, r.baseSeqno = high, highSeqno
 	if err := a.installHead(ctx); err != nil {
 		t.Fatal(err)
@@ -383,8 +405,7 @@ func TestCheckpointReplacingWorldServesNewEngine(t *testing.T) {
 	}
 	release()
 
-	// Park a wait past the head, then install the lower World as a
-	// checkpoint that dropped the replay positions.
+	// Park a wait past the head.
 	waited := make(chan error, 1)
 	var waitedSeqno uint64
 	go func() {
@@ -392,13 +413,49 @@ func TestCheckpointReplacingWorldServesNewEngine(t *testing.T) {
 		waitedSeqno, err = engine.WaitSeqno(ctx, highSeqno+1)
 		waited <- err
 	}()
-	r.base, r.baseSeqno = low, lowSeqno
-	a.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		a.noteReplacementLocked(low, lowSeqno)
-		broadcast()
-	})
-	if err := a.installHead(ctx); err != nil {
+
+	// Install the lower World as a checkpoint whose World differs from the
+	// replay's. With an operation missing, its operation set still holds the
+	// operation above the checkpoint, so installHead waits for it.
+	data, err := low.MarshalVT()
+	if err != nil {
 		t.Fatal(err)
+	}
+	checkpoint := &sobject.SOCheckpointInner{Height: 1, StateData: data}
+	set := sobject.NewSOOperationSet("space", checkpoint)
+	var op *sobject.SOOperation
+	if missing {
+		priv, err := p.GetPrivKey(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		op, err = sobject.BuildSOOperation("space", priv, []byte("m"), &sobject.SOOperationLink{Nonce: 1, ConfigHash: bytes.Repeat([]byte{3}, 32)}, sobject.NewSOOperationLocalID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := set.Add(op); err != nil {
+			t.Fatal(err)
+		}
+		a.missing[string(op.Hash())] = struct{}{}
+	}
+	if kept, err := a.Install(ctx, &sobject.OrderEvent{Checkpoint: checkpoint, Set: set}, 0, nil); err != nil || kept {
+		t.Fatalf("Install of the lower World = kept %v, %v; want a replacement", kept, err)
+	}
+	a.waitBackground()
+
+	// Let the serving loop settle on the head Install left published, then
+	// publish the lower head as Apply does once the missing operation replays.
+	if missing {
+		err := a.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
+			return a.engine != nil && a.engineGen == a.worldGen, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		delete(a.missing, string(op.Hash()))
+		if err := a.installHead(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// The wait returns the lower World's seqno, and a new engine serves it.
@@ -410,11 +467,14 @@ func TestCheckpointReplacingWorldServesNewEngine(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("WaitSeqno hangs on the replaced World")
 	}
-	next, release, err := a.AcquireEngine(ctx)
+	var next *Engine
+	err = a.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
+		next = a.engine
+		return next != nil && a.engineGen == a.worldGen, nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	release()
 	if next == first {
 		t.Fatal("the replaced World is still served by its old engine")
 	}
@@ -422,12 +482,16 @@ func TestCheckpointReplacingWorldServesNewEngine(t *testing.T) {
 		t.Fatalf("new engine seqno = %d, %v; want %d", seqno, err, lowSeqno)
 	}
 
-	// A later install at or above the head replaces nothing.
+	// A later publication at the head replaces nothing.
+	if err := a.installHead(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var gen uint64
 	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		a.noteReplacementLocked(low, lowSeqno)
+		gen = a.worldGen
 	})
-	if a.worldGen != 1 {
-		t.Fatalf("World replacements = %d, want 1", a.worldGen)
+	if gen != 1 {
+		t.Fatalf("World replacements = %d, want 1", gen)
 	}
 }
 
@@ -435,7 +499,12 @@ func TestCheckpointReplacingWorldServesNewEngine(t *testing.T) {
 // has reached at height zero.
 type servedSpace struct {
 	sobject.SharedObject
+	// peerID is the device's peer ID.
+	peerID peer.ID
 }
+
+// GetPeerID returns the device's peer ID.
+func (s *servedSpace) GetPeerID() peer.ID { return s.peerID }
 
 // GetSharedObjectState returns the empty order.
 func (s *servedSpace) GetSharedObjectState(context.Context) (sobject.SharedObjectStateSnapshot, error) {

@@ -168,10 +168,18 @@ type Adapter struct {
 	handlerWait *handlerWait
 	// engine serves from publication until retirement.
 	engine *Engine
-	// worldGen counts World replacements: checkpoint installs that left the
-	// head below the published one. engineGen is the count engine was built
-	// at. The serving loop replaces an engine whose count is behind.
+	// worldGen counts World replacements: published heads that replaced the
+	// World below the last published head. installHead counts one in the
+	// critical section that publishes the head, so serve reads a head and the
+	// count of the World it belongs to together. engineGen is the count
+	// engine was built at. The serving loop replaces an engine whose count is
+	// behind.
 	worldGen, engineGen uint64
+	// replacing records a checkpoint install that left the replay head below
+	// the published head, until installHead publishes the replay head and
+	// counts the replacement. It covers a head that replay raises again
+	// before installHead runs, such as while an operation is missing.
+	replacing bool
 	// storing keeps background roots live by token until their stores return.
 	// Execute drains these holds before releasing the Space.
 	storing map[uint64][]*block.BlockRef
@@ -1615,6 +1623,11 @@ func (a *Adapter) installHead(ctx context.Context) error {
 		moved := a.headHeight != height || a.headPositions != positions
 		a.headHeight, a.headPositions = height, positions
 		changed := !state.EqualVT(a.headState) || a.head.Seqno != seqno
+		lowered := !a.head.Root.GetEmpty() && seqno < a.head.Seqno
+		if changed && (a.replacing || lowered) {
+			a.worldGen++
+		}
+		a.replacing = false
 		if changed {
 			a.head, a.headState = head, state
 			a.writer = a.writerHeadLocked()
