@@ -302,13 +302,37 @@ func (h *Harness) newBrowserPage(s *TestSession) (playwright.Page, error) {
 		s.h.le.WithField("browser", true).Error(msg)
 	})
 	page.On("response", func(resp playwright.Response) {
-		if resp.Status() >= 400 {
-			s.h.le.WithFields(logrus.Fields{
-				"url":     resp.URL(),
-				"status":  resp.Status(),
-				"browser": true,
-			}).Warn("HTTP error response")
+		// Log only failed responses.
+		if resp.Status() < 400 {
+			return
 		}
+
+		// Name the response and the runtime's classification of it.
+		fields := logrus.Fields{
+			"url":     resp.URL(),
+			"status":  resp.Status(),
+			"browser": true,
+		}
+		for key, value := range resp.Headers() {
+			if strings.HasPrefix(key, "x-bldr-") {
+				fields[key] = value
+			}
+		}
+
+		// A client error carries no further cause.
+		if resp.Status() < 500 {
+			s.h.le.WithFields(fields).Warn("HTTP error response")
+			return
+		}
+
+		// A server error names its cause in the body. Reading it waits on
+		// the driver, which delivers this event, so read it off the handler.
+		go func() {
+			if body, err := resp.Body(); err == nil {
+				fields["body"] = string(body[:min(len(body), 512)])
+			}
+			s.h.le.WithFields(fields).Warn("HTTP error response")
+		}()
 	})
 
 	return page, nil
