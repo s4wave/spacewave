@@ -244,6 +244,11 @@ func runServeCommand(
 		return err
 	}
 
+	// Apply the frees flags to the stored intent before any Volume opens.
+	if err := frees.Load(resolved); err != nil {
+		return err
+	}
+
 	// Register the cold configuration before the bus starts the local provider.
 	releaseColdPacks, err := configureServeColdPacks(c)
 	if err != nil {
@@ -270,7 +275,7 @@ func runServeCommand(
 	leaseOwned = false
 	setServeMemoryLimit(le)
 
-	// Log the Volumes that free, refusing a name no Volume file has.
+	// Log the Volumes that free, refusing an intent for another root.
 	if err := frees.Check(le, cliBus.GetStateRoot()); err != nil {
 		return err
 	}
