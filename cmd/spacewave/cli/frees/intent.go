@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/aperturerobotics/fastjson"
 	"github.com/pkg/errors"
 )
 
@@ -32,7 +33,12 @@ func ReadFile(stateRoot string) (*Intent, error) {
 		return nil, errors.Wrap(err, "read collector frees intent")
 	}
 
-	// Parse and validate it.
+	// Parse and validate it. The generated reader stops at the object's
+	// closing brace, so a file holding anything after it, such as the tail of
+	// a longer intent overwritten in place, is refused here.
+	if err := fastjson.ValidateBytes(data); err != nil {
+		return nil, errors.Wrapf(err, "parse collector frees intent %s", FilePath(stateRoot))
+	}
 	intent := &Intent{}
 	if err := intent.UnmarshalJSON(data); err != nil {
 		return nil, errors.Wrapf(err, "parse collector frees intent %s", FilePath(stateRoot))

@@ -154,7 +154,11 @@ func TestCollectorFreesIntent(t *testing.T) {
 
 	// A torn or hand-broken intent refuses the start instead of reading as
 	// frees off.
-	for _, data := range []string{`{"volume":[{"name":"main"`, `{"volume":[{"name":"b"},{"name":"a"}]}`} {
+	for _, data := range []string{
+		`{"volume":[{"name":"main"`,
+		`{"volume":[{"name":"b"},{"name":"a"}]}`,
+		`{"volume":[{"name":"main"}]} {"volume":[]}`,
+	} {
 		if err := os.WriteFile(cli_frees.FilePath(root), []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}
