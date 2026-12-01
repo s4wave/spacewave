@@ -547,7 +547,8 @@ func TestConfigLaneUnknownSelfRemovalDeparts(t *testing.T) {
 		t.Fatalf("await = %v; want an unknown outcome", err)
 	}
 
-	// The host and the next mount still refuse local operations.
+	// The host and the next mount still refuse local operations, and a
+	// later change, which would replace the removal's record.
 	if err := writeLocalOperation(t, h, f.key); !errors.Is(err, errLocalDeparting) {
 		t.Fatalf("local operation = %v; want it refused", err)
 	}
@@ -555,6 +556,17 @@ func TestConfigLaneUnknownSelfRemovalDeparts(t *testing.T) {
 	b := f.remount(t)
 	if err := writeLocalOperation(t, b, f.key); !errors.Is(err, errLocalDeparting) {
 		t.Fatalf("local operation after remount = %v; want it refused", err)
+	}
+	invite := signInviteChange(t, f.initial, f.key)
+	data, err = invite.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.queueConfig(t.Context(), invite, &api.PostConfigStateRequest{ConfigChange: data}); !errors.Is(err, errLocalDeparting) {
+		t.Fatalf("change after the removal = %v; want it refused", err)
+	}
+	if err := writeLocalOperation(t, b, f.key); !errors.Is(err, errLocalDeparting) {
+		t.Fatalf("local operation after a refused change = %v; want it refused", err)
 	}
 }
 

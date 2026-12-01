@@ -126,8 +126,9 @@ type cloudSOHost struct {
 	// configDeparts is set while a pendingConfig the cloud may hold, one
 	// undecided or of unknown outcome, removes the local peer's write
 	// access. acceptLocalWrite then refuses new operations, so none is
-	// accepted that the cloud would refuse once the change lands. Guarded
-	// like pendingConfig.
+	// accepted that the cloud would refuse once the change lands, and
+	// queueConfig refuses new changes, which would replace the record.
+	// Guarded like pendingConfig.
 	configDeparts bool
 	// configEnded is set once the host's run ended, so a waiter on a
 	// pending configuration change stops. Guarded by bcast.

@@ -86,8 +86,9 @@ var errConfigWriteGated = errors.New("configuration change refused: the account 
 // lane retries it after a wait.
 var errConfigUnsettled = errors.New("configuration change not yet in the verified chain")
 
-// errLocalDeparting refuses a local operation while a queued configuration
-// change removes the local peer's write access.
+// errLocalDeparting refuses a local operation or configuration change while
+// a pending configuration change the cloud may hold removes the local peer's
+// write access.
 var errLocalDeparting = errors.New("local peer is leaving the writers of the shared object")
 
 // configLane reports whether new configuration changes take the config lane.
@@ -485,6 +486,13 @@ func (h *cloudSOHost) queueConfig(ctx context.Context, entry *sobject.SOConfigCh
 			case <-ch:
 			}
 			continue
+		}
+
+		// A writer that may have left the object queues no further change:
+		// it would replace the record that keeps it from writing.
+		if h.configDeparts {
+			release()
+			return nil, errLocalDeparting
 		}
 
 		// Compare the base with the verified head, verifying the chain up to
