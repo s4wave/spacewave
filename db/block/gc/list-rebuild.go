@@ -52,9 +52,8 @@ func rebuildable(state *LivenessState) error {
 // Invariant: a short or uncertain list can only delay deletion.
 // After a walk finishes with an empty front, every list a root reaches through
 // the walker references every child the run decoded from its block's content.
-// An undecodable read revokes an earlier mark and returns the list to the front
-// and run without dropping any recorded child. Marks and the run's completion
-// proof from an earlier ListVerifierRevision are unverified too.
+// An undecodable read changes no list, as apply states. Marks and the run's
+// completion proof from an earlier ListVerifierRevision are unverified.
 //
 // Verify writes the union of the stored list and the refs, since a list may
 // lack a child and referencing one more only keeps a block longer. Refs that
@@ -143,8 +142,7 @@ func (r *ListRebuild) VerifyAs(ctx context.Context, ref *block.BlockRef, refs []
 
 // Undecodable records that the walker reached ref, as the type typ records, and
 // could not decode it, or not with certainty. The rebuild counts and samples a
-// marked list and revokes its mark, preserving its children. A dry run only
-// reports the disagreement.
+// marked list, and writes no list, as apply states.
 func (r *ListRebuild) Undecodable(ctx context.Context, ref *block.BlockRef, typ string) error {
 	return r.queue(ctx, pendingList{entry: &block.PutBatchEntry{Ref: ref}, typ: typ, undecodable: true})
 }
@@ -261,6 +259,12 @@ func logRebuilt(ctx context.Context, rec *Records, state *LivenessState, ups [][
 // lists when write is set and otherwise counting what it would write, and
 // reports whether a list gained a child and, when writing, the children the
 // written lists gained, which lack the holder each list now gives them.
+//
+// Invariant: an undecodable read changes no list. An uncertain read carries no
+// evidence about a block's refs, so a marked list, which its writer or a
+// decoding walk wrote from the block's content, keeps its mark and children,
+// and an unmarked list stays where it is, on the front and run while held,
+// with every child it records.
 func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildResult, write bool) (bool, [][]byte, error) {
 	var rewrote bool
 	var ups [][]byte
@@ -279,17 +283,8 @@ func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildR
 			}
 		}
 
-		// An uncertain read revokes the certificate, never its children.
+		// Leave the list of an uncertain read, which compareMarked counted.
 		if p.undecodable {
-			if write && marked {
-				children, err := DecodeChildren(value)
-				if err != nil {
-					return false, nil, err
-				}
-				if err := rec.putCopied(ctx, p.entry.Ref, children); err != nil {
-					return false, nil, err
-				}
-			}
 			continue
 		}
 

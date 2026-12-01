@@ -74,14 +74,25 @@
     "config": "ListVerifier.cfg"
   },
   {
-    "name": "undecodable leaves a current certificate marked",
+    "name": "an uncertain read revokes a current certificate",
     "replace": [
       [
-        "!.list = -1",
-        "!.list = s.list"
+        "s' = [s EXCEPT !.walked = TRUE, !.held = TRUE]",
+        "s' = [s EXCEPT !.list = -1, !.front = TRUE, !.run = TRUE, !.walked = TRUE, !.held = TRUE]"
       ]
     ],
-    "expect": "CurrentRevoked",
+    "expect": "MarkKept",
+    "config": "ListVerifier.cfg"
+  },
+  {
+    "name": "an uncertain read of an unmarked list is not owed",
+    "replace": [
+      [
+        "s' = [s EXCEPT !.list = -1, !.front = TRUE, !.run = TRUE,\n                        !.walked = TRUE]",
+        "s' = [s EXCEPT !.list = -1, !.walked = TRUE]"
+      ]
+    ],
+    "expect": "UncertainOwed",
     "config": "ListVerifier.cfg"
   },
   {

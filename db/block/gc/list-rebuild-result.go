@@ -45,7 +45,7 @@ type ListRebuildResult struct {
 	MarkedRefused uint64
 	// MarkedUndecodable counts the visits to a block with a marked list
 	// that the walker could not decode, or not with certainty, so that
-	// visit compared nothing. It is an upper bound on the lists left
+	// visit compared nothing and the list kept its mark. It is an upper bound on the lists left
 	// uncompared: a block the walk also reaches under a type that decodes,
 	// as a World root that an operation's payload references, is counted
 	// here and compared there.

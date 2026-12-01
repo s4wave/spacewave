@@ -2,8 +2,10 @@
 \* records.go GetState is the one generation-proof boundary for every caller.
 \* Earlier verifiers may leave Open, Sweeping or Settled, with any adoption
 \* state. A retained unknown-field parent's short list omits a stored child.
-\* A current mark is also reachable after an interrupted current walk; its
-\* pending front entry must survive until an undecodable read revokes it.
+\* A current mark is also reachable after an interrupted current walk, with
+\* its front entry still pending. An uncertain read carries no evidence about
+\* a block's refs, so it leaves a current mark as its writer wrote it and owes
+\* only an unmarked list. held records the mark the walk read, for MarkKept.
 \* Current settle and copied reopen preserve and invalidate the flip mark.
 \* Counts are abstracted by adoption. Settle.tla covers their individual moves.
 EXTENDS Integers
@@ -27,17 +29,20 @@ Init ==
        s = [list |-> list, visit |-> 1, complete |-> 1, run |-> gen = "sweeping",
             front |-> FALSE, seeded |-> FALSE, walked |-> FALSE,
             skipped |-> FALSE, gen |-> gen, revision |-> 1,
-            adoption |-> adoption, flip |-> 1, keep |-> FALSE, child |-> TRUE]
+            adoption |-> adoption, flip |-> 1, keep |-> FALSE, child |-> TRUE,
+            held |-> FALSE]
   \/ s = [list |-> Current, visit |-> 1, complete |-> 0, run |-> FALSE,
           front |-> TRUE, seeded |-> FALSE, walked |-> FALSE,
           skipped |-> FALSE, gen |-> "open", revision |-> Current,
-          adoption |-> "adopted", flip |-> 0, keep |-> FALSE, child |-> TRUE]
+          adoption |-> "adopted", flip |-> 0, keep |-> FALSE, child |-> TRUE,
+          held |-> FALSE]
 
   \/ \E gen \in {"sweeping", "settled"}:
        s = [list |-> Current, visit |-> 1, complete |-> Current, run |-> FALSE,
             front |-> FALSE, seeded |-> FALSE, walked |-> FALSE,
             skipped |-> FALSE, gen |-> gen, revision |-> Current,
-            adoption |-> "adopted", flip |-> Current, keep |-> TRUE, child |-> TRUE]
+            adoption |-> "adopted", flip |-> Current, keep |-> TRUE, child |-> TRUE,
+            held |-> FALSE]
 
 \* A state write persists GetState's normalized generation and starts recount.
 Recount ==
@@ -53,12 +58,17 @@ Seed ==
   /\ Generation = "open" /\ Complete /\ ~s.seeded
   /\ s' = [s EXCEPT !.front = @ \/ ~Marked, !.seeded = TRUE]
 
+\* An uncertain read of the block: a current mark stays, and an unmarked
+\* list keeps its children and is owed to the front and run.
 Walk ==
   /\ Generation = "open" /\ ~s.walked
-  /\ IF Finished
-       THEN s' = [s EXCEPT !.walked = TRUE, !.skipped = TRUE]
-       ELSE s' = [s EXCEPT !.list = -1, !.front = TRUE, !.run = TRUE,
-                            !.walked = TRUE]
+  /\ CASE Finished ->
+         s' = [s EXCEPT !.walked = TRUE, !.skipped = TRUE]
+    [] s.list = Current ->
+         s' = [s EXCEPT !.walked = TRUE, !.held = TRUE]
+    [] OTHER ->
+         s' = [s EXCEPT !.list = -1, !.front = TRUE, !.run = TRUE,
+                        !.walked = TRUE]
 
 Crash ==
   /\ s.seeded \/ s.walked
@@ -83,7 +93,7 @@ OlderFlip ==
   /\ s.gen = "open" /\ s.adoption = "adopted"
   /\ s' = [s EXCEPT !.gen = "sweeping", !.complete = 1,
                      !.flip = IF @ = Current THEN Current ELSE 1,
-                     !.list = 1, !.run = TRUE, !.keep = FALSE]
+                     !.list = 1, !.run = TRUE, !.keep = FALSE, !.held = FALSE]
 
 \* The old writer deletes the completion entry when its run settles.
 OlderFinish ==
@@ -100,14 +110,17 @@ Reopen ==
   /\ Generation = "settled"
   /\ s' = [s EXCEPT !.gen = "open", !.flip = 0, !.complete = Current,
                      !.list = 1, !.run = TRUE, !.front = TRUE,
-                     !.seeded = FALSE, !.walked = FALSE, !.keep = FALSE]
+                     !.seeded = FALSE, !.walked = FALSE, !.keep = FALSE,
+                     !.held = FALSE]
 
 Next == Settle \/ Reopen \/ OlderFlip \/ OlderFinish \/ Recount \/ BuildRun \/ Seed \/ Walk \/ Crash \/ Flip \/ Free
 Spec == Init /\ [][Next]_vars
 ChildSurvives == s.child
 VisitsCurrent == ~s.skipped
 RunIncludesStale == Complete /\ s.list # Current => s.run
-CurrentRevoked == s.walked /\ ~s.skipped => s.list # Current /\ s.front /\ s.run
+\* An uncertain read leaves a current mark, and owes an unmarked list.
+MarkKept == s.held => s.list = Current
+UncertainOwed == s.walked /\ ~s.skipped /\ ~s.held => s.list # Current /\ s.front /\ s.run
 \* keep records a current proof not superseded by recount, reopen or old flip.
 SettledProof == s.keep => s.flip = Current
 ====

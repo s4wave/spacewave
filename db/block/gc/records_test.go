@@ -711,8 +711,9 @@ func TestInspectHolders(t *testing.T) {
 }
 
 // TestListVerifierRevision checks that stale lists retain their children but
-// neither certify them nor complete the run, and an uncertain read revokes a
-// current certificate without dropping its recorded children.
+// neither certify them nor complete the run, and that an uncertain read
+// changes no list: a current certificate keeps its mark, and an unmarked list
+// keeps every child and its place on the front and run.
 func TestListVerifierRevision(t *testing.T) {
 	// Build a real child list and a transaction containing its certificates.
 	ctx := t.Context()
@@ -750,7 +751,9 @@ func TestListVerifierRevision(t *testing.T) {
 		}
 	}
 
-	// Revoke a current mark through the rebuild's real batch application.
+	// An uncertain read of a marked list, as of a payload root the walk
+	// cannot confirm as a blob, leaves the mark through the real batch
+	// application.
 	if err := rec.PutChildren(ctx, parent, []*block.BlockRef{child}); err != nil {
 		t.Fatal(err)
 	}
@@ -760,12 +763,42 @@ func TestListVerifierRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	children, source, err := rec.GetChildList(ctx, parent)
-	if err != nil || source != block.RefsListed || len(children) != 1 || !children[0].EqualsRef(child) {
-		t.Fatalf("uncertain list: %v, source %v, error %v", children, source, err)
+	if err != nil || source != block.RefsAsserted || len(children) != 1 || !children[0].EqualsRef(child) {
+		t.Fatalf("uncertain read of a marked list: %v, source %v, error %v", children, source, err)
+	}
+	if res.MarkedUndecodable != 1 {
+		t.Fatalf("marked undecodable = %d, want 1", res.MarkedUndecodable)
 	}
 	for _, kind := range []byte{kindFront, kindUnmarked} {
-		if found, err := tx.Exists(ctx, rec.key(kind, BlockKey(parent))); err != nil || !found {
-			t.Fatalf("revoked list missing from %c: found %v, error %v", kind, found, err)
+		if found, err := tx.Exists(ctx, rec.key(kind, BlockKey(parent))); err != nil || found {
+			t.Fatalf("kept mark's list entered %c: found %v, error %v", kind, found, err)
+		}
+	}
+
+	// Adversarial: an uncertain read of an unmarked list, carrying no refs,
+	// must drop no child and keep the list owed on the front and run.
+	other, err := block.BuildBlockRef([]byte("other child"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied, err := block.BuildBlockRef([]byte("copied parent"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rec.putCopied(ctx, copied, []*block.BlockRef{child, other}); err != nil {
+		t.Fatal(err)
+	}
+	rb = &ListRebuild{pending: []pendingList{{entry: &block.PutBatchEntry{Ref: copied}, undecodable: true}}}
+	if _, _, err := rb.apply(ctx, rec, &res, true); err != nil {
+		t.Fatal(err)
+	}
+	children, source, err = rec.GetChildList(ctx, copied)
+	if err != nil || source != block.RefsListed || len(children) != 2 {
+		t.Fatalf("uncertain read of an unmarked list: %v, source %v, error %v", children, source, err)
+	}
+	for _, kind := range []byte{kindFront, kindUnmarked} {
+		if found, err := tx.Exists(ctx, rec.key(kind, BlockKey(copied))); err != nil || !found {
+			t.Fatalf("unmarked list missing from %c: found %v, error %v", kind, found, err)
 		}
 	}
 }

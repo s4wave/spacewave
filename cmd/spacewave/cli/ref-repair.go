@@ -481,8 +481,9 @@ func (r *refRepair) visit(ctx context.Context, batch []refwalk.Visit) error {
 			r.unread[rd.Node.Ref.MarshalString()] = frontAbsent
 			continue
 		}
-		// Verify nothing for a payload root that is not certainly a blob,
-		// which stays on the front if held, so the flip reports the root.
+		// Verify nothing for a payload root that is not certainly a blob: a
+		// marked list keeps its mark, and an unmarked one stays on the front
+		// if held, so the flip reports the root.
 		if rd.Unsure {
 			r.res.notBlob++
 			r.unread[rd.Node.Ref.MarshalString()] = frontNotBlob
