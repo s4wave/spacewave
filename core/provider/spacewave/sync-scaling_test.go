@@ -130,7 +130,7 @@ func TestSyncDirtyPageAllocations(t *testing.T) {
 			t.Fatal(err)
 		}
 		scan := func() {
-			page, err := syncer.scanDirtyPage(ctx, syncDirtyPageLimit, uint64(total))
+			page, err := syncer.scanDirtyPage(ctx, syncDirtyPageLimit, uint64(total), syncDirtyPageLimit)
 			if err != nil || len(page) != syncDirtyPageLimit {
 				t.Fatalf("scan returned %d candidates: %v", len(page), err)
 			}

@@ -200,6 +200,19 @@ func (e *PackReader) withIndex(ctx context.Context, fn func()) error {
 	}
 }
 
+// findResident reports whether the reader's resident index holds key. It
+// loads nothing: a reader without a resident index reports false.
+func (e *PackReader) findResident(key []byte) bool {
+	var found bool
+	e.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		if e.indexLoaded {
+			e.indexRef.Store(true)
+			_, found = e.findBlockLocked(key)
+		}
+	})
+	return found
+}
+
 // dropIndex drops the index unless a use referenced it since the
 // ring's sweep chose it. A referenced index stays and the sweep passes it
 // again. The next use loads a dropped index again, from the index cache when

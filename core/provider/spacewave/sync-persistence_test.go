@@ -232,7 +232,7 @@ func (s *syncController) scanDirtyCandidates(ctx context.Context) ([]dirtyCandid
 	}
 	var candidates []dirtyCandidate
 	for after := uint64(0); after < state.GetLastSequence(); {
-		page, err := s.scanDirtyPage(ctx, after, state.GetLastSequence())
+		page, err := s.scanDirtyPage(ctx, after, state.GetLastSequence(), syncDirtyPageLimit)
 		if err != nil {
 			return nil, err
 		}

@@ -549,9 +549,10 @@ func NewWriteCacheOverlay(ctx context.Context, le *logrus.Entry, lower, upper St
 // gate the Land reads and the root is refused.
 //
 // Cost: nothing more for a move that lands. A refused move pays the gate, for
-// the cloud store a queue summary read and one index seek, then one backing
-// existence batch, a round trip, and a second attempt, whose Land reads the
-// gate once more in its transaction.
+// the cloud store a queue summary read and one index seek, and while blocks
+// are queued a local check of at most 64 of them against the catalog, then
+// one backing existence batch, a round trip, and a second attempt, whose Land
+// reads the gate once more in its transaction.
 func (o *StoreOverlay) SetRoots(ctx context.Context, entries []*PutBatchEntry, roots []NamedRoot) error {
 	// Move the roots on the held store.
 	h := o.held()

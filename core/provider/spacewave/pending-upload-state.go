@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"math"
 	"time"
 
 	"github.com/pkg/errors"
@@ -131,10 +132,80 @@ func (s *syncController) MarkBlocks(ctx context.Context, tx kvtx.Tx, blocks []kv
 // attested roots (block.NewWriteCacheOverlay): a root attested on a
 // cloud block holds nothing locally, so a block of its tree only the cache
 // has would be lost to the collector. A cache fill is queued too, so the gate
-// stays closed until the queue drains. Cost: one summary read and one ordered
-// index seek, only for a root move the cache refused.
+// stays closed until the queue drains.
+//
+// A closed gate first acknowledges the queued blocks the catalog already
+// holds (settleDuplicates), then reads the gate again. A root move writes its
+// entry blocks and queues them again, also when the cloud holds them, so
+// without that the queue the gate waits on would refill before every retry.
+// Cost: one summary read and one ordered index seek per root move the cache
+// refused, and settleDuplicates when the queue holds blocks.
 func (s *syncController) uploadsSettled(ctx context.Context) (bool, error) {
-	// Read the gate in a transaction of its own.
+	// Read the gate, and settle the duplicates when it is closed.
+	settled, err := s.readUploadsSettled(ctx)
+	if err != nil || settled {
+		return settled, err
+	}
+	if ok, err := s.settleDuplicates(ctx); err != nil || !ok {
+		return false, err
+	}
+	return s.readUploadsSettled(ctx)
+}
+
+// settleDuplicatesLimit bounds the queued blocks settleDuplicates reads. A
+// refused root move queues its own entries again, a few blocks; a longer queue
+// holds new blocks that wait on an upload anyway.
+const settleDuplicatesLimit = 64
+
+// settleDuplicates acknowledges the queued blocks a resident pack index of the
+// catalog holds, as a flush acknowledges the duplicates it finds, and reports
+// whether it acknowledged every queued block. It runs on the root move path,
+// under the caller's root locks, so it waits on no flush and no network: it
+// gives up while a flush runs (that flush drains the queue), when more than
+// settleDuplicatesLimit blocks are queued (they are new and need an upload),
+// and leaves queued each block no resident index holds. A block the catalog
+// lacks is therefore never acknowledged.
+//
+// Cost: one queue read of at most settleDuplicatesLimit+1 records, one filter
+// test per catalog pack and queued block, an index search per open matching
+// reader, and one queue write when any block is held. The write waits on
+// dirtyMtx, held only for one marking transaction.
+func (s *syncController) settleDuplicates(ctx context.Context) (bool, error) {
+	// Give up while a flush runs.
+	if !s.flushMtx.TryLock() {
+		return false, nil
+	}
+	defer s.flushMtx.Unlock()
+
+	// Read the queue, giving up when it holds more than the limit.
+	page, err := s.scanDirtyPage(ctx, 0, math.MaxUint64, settleDuplicatesLimit+1)
+	if err != nil || len(page) == 0 || len(page) > settleDuplicatesLimit {
+		return false, err
+	}
+
+	// Acknowledge the blocks a resident index holds.
+	refs := make([]*block.BlockRef, len(page))
+	for i, b := range page {
+		refs[i] = block.NewBlockRef(b.hash)
+	}
+	held := s.lower.SnapshotManifest().WithoutTrash().GetBlockExistsResident(refs)
+	var acked []dirtyCandidate
+	for i, b := range page {
+		if held[i] {
+			acked = append(acked, b)
+		}
+	}
+	if len(acked) == 0 {
+		return false, nil
+	}
+	if err := s.cleanupDirtyCandidates(ctx, acked); err != nil {
+		return false, err
+	}
+	return len(acked) == len(page), nil
+}
+
+// readUploadsSettled reads AttestSettled in a transaction of its own.
+func (s *syncController) readUploadsSettled(ctx context.Context) (bool, error) {
 	tx, err := s.store.NewTransaction(ctx, false)
 	if err != nil {
 		return false, err

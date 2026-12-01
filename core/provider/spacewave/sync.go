@@ -988,9 +988,10 @@ func (s *syncController) filterDuplicateDirtyBlocks(
 	return pack, deduped, nil
 }
 
-// scanDirtyPage acquires bounded metadata through a captured insertion cutoff.
-// Its iterator and transaction are released before callers read payloads or upload.
-func (s *syncController) scanDirtyPage(ctx context.Context, after, through uint64) ([]dirtyCandidate, error) {
+// scanDirtyPage acquires at most limit records of metadata through a captured
+// insertion cutoff. Its iterator and transaction are released before callers
+// read payloads or upload.
+func (s *syncController) scanDirtyPage(ctx context.Context, after, through uint64, limit int) ([]dirtyCandidate, error) {
 	// Read one page of queue records after the cursor.
 	if after >= through {
 		return nil, nil
@@ -1005,8 +1006,8 @@ func (s *syncController) scanDirtyPage(ctx context.Context, after, through uint6
 			if err := iter.Seek(pendingUploadOrderKey(after + 1)); err != nil {
 				return err
 			}
-			page := make([]dirtyCandidate, 0, syncDirtyPageLimit)
-			for iter.Valid() && len(page) < syncDirtyPageLimit {
+			page := make([]dirtyCandidate, 0, limit)
+			for iter.Valid() && len(page) < limit {
 				keyBytes := iter.Key()
 				if len(keyBytes) != len(pendingUploadOrderPrefix)+8 {
 					return errors.New("invalid pending upload sequence key")
@@ -1192,7 +1193,7 @@ func (s *syncController) prepareChunks(
 
 	// Batch duplicate checks after releasing each metadata transaction.
 	for after := uint64(0); after < through; {
-		page, err := s.scanDirtyPage(ctx, after, through)
+		page, err := s.scanDirtyPage(ctx, after, through, syncDirtyPageLimit)
 		if err != nil {
 			return 0, err
 		}

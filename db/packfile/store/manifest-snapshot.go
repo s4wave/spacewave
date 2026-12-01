@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/bloom"
 	"github.com/s4wave/spacewave/db/packfile"
 	"github.com/tidwall/btree"
 )
@@ -86,4 +87,31 @@ func (v *ManifestSnapshot) WithoutTrash() *ManifestSnapshot {
 // Paging a flush therefore never fetches indexes of packs it just uploaded.
 func (v *ManifestSnapshot) GetBlockExistsBatch(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
 	return v.store.getBlockExistsBatch(ctx, v, refs)
+}
+
+// GetBlockExistsResident reports for each ref whether a pack of the snapshot
+// holds it, answering only from pack indexes resident in memory. It opens no
+// reader and loads no index, so it never waits on the index cache or the
+// network: false means no resident index holds the block, not that the
+// catalog lacks it. Cost per ref: one filter test per pack, and one index
+// search per open reader whose filter matches.
+func (v *ManifestSnapshot) GetBlockExistsResident(refs []*block.BlockRef) []bool {
+	out := make([]bool, len(refs))
+	for i, ref := range refs {
+		// Skip references without a hash.
+		h := ref.GetHash()
+		if h == nil {
+			continue
+		}
+
+		// Search the resident index of each open reader the filter admits.
+		key := packfile.BlockKey(h)
+		for _, item := range v.filterCandidates(bloom.NewKey(key)) {
+			if eng := v.store.openEngine(item.entry.GetId()); eng != nil && eng.findResident(key) {
+				out[i] = true
+				break
+			}
+		}
+	}
+	return out
 }

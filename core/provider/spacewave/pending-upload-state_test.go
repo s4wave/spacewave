@@ -286,12 +286,16 @@ func readPersistedPending(t *testing.T, store kvtx.Store) *PendingUploadState {
 // fills from a peer joins the upload queue and closes the attest gate. A
 // root attested while the cache held an unqueued peer-served block the cloud
 // lacks would let the collector free the only copy of a block that root
-// reaches.
+// reaches. The gate acknowledges a queued block only once a resident index of
+// the catalog holds it, so the peer-served block the catalog lacks stays
+// queued.
 func TestSessionPeerFillClosesAttestGate(t *testing.T) {
-	// Wrap an empty cache as the block store tracker does.
+	// Wrap an empty cache as the block store tracker does, over a catalog of
+	// one block.
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	syncer := &syncController{le: logrus.NewEntry(logrus.New()), store: newSyncTestKvStore(), upper: newSyncTestBlockStore()}
+	lower := newSyncTestLowerPackfileStore(t, map[string][]byte{"held": []byte("catalog-held")})
+	syncer := &syncController{le: logrus.NewEntry(logrus.New()), store: newSyncTestKvStore(), upper: newSyncTestBlockStore(), lower: lower}
 	writes, fills := syncer.markCache(syncer.upper)
 	cloud := newSyncTestBlockStore()
 	store := &BlockStore{
@@ -345,6 +349,34 @@ func TestSessionPeerFillClosesAttestGate(t *testing.T) {
 	}
 	if found, err := syncer.upper.GetBlockExists(ctx, ref); err != nil || !found {
 		t.Fatalf("peer fill cached %v err %v, want cached", found, err)
+	}
+	if count := readPersistedPending(t, syncer.store).GetCount(); count != 1 {
+		t.Fatalf("peer fill queued %d blocks, want 1", count)
+	}
+
+	// Write a block the catalog holds: it stays queued while no index of the
+	// catalog is resident, since the gate loads none.
+	heldRef, _, err := store.store.PutBlock(ctx, []byte("catalog-held"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settled, err := syncer.uploadsSettled(ctx); err != nil || settled {
+		t.Fatalf("catalog-held write settled %v err %v, want closed", settled, err)
+	}
+	if count := readPersistedPending(t, syncer.store).GetCount(); count != 2 {
+		t.Fatalf("catalog-held write queued %d blocks, want 2", count)
+	}
+
+	// With the catalog's index resident the gate acknowledges the held
+	// block, and the peer-served block keeps it closed and stays queued.
+	if exists, err := lower.GetBlockExistsBatch(ctx, []*block.BlockRef{heldRef}); err != nil || !exists[0] {
+		t.Fatalf("catalog probe = %v/%v, want held", exists, err)
+	}
+	if settled, err := syncer.uploadsSettled(ctx); err != nil || settled {
+		t.Fatalf("resident catalog settled %v err %v, want closed on the peer-served block", settled, err)
+	}
+	if count := readPersistedPending(t, syncer.store).GetCount(); count != 1 {
+		t.Fatalf("resident catalog left %d blocks queued, want the peer-served block", count)
 	}
 }
 

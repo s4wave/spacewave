@@ -820,6 +820,14 @@ func (s *PackfileStore) notifyStatsChanged() {
 	}
 }
 
+// openEngine returns the open reader of packID, or nil when none is open. It
+// opens nothing.
+func (s *PackfileStore) openEngine(packID string) *PackReader {
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	return s.engines[packID]
+}
+
 // getOrOpenEngine acquires a reader for the requested immutable pack metadata.
 // Readers from an older snapshot are closed by the caller instead of being
 // reinserted into the current catalog's cache after removal or replacement.
