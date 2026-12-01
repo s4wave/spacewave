@@ -7,27 +7,30 @@
 \* and retires P only when P's trash mark is at or below every answer's
 \* catalog sequence. Otherwise the pass ends and a later pass tries again.
 \*
-\* Device B holds X under one holder at a time: none, a pin, one of two open
-\* stages, or a named root of the Space's bucket. B puts X under a stage,
+\* Device B holds X under one holder at a time: none, a kept block in its
+\* PendingStore's memory that references the stored X, a pin, one of two
+\* open stages, or a named root of the Space's bucket. B puts X under a stage,
 \* which marks it dirty; a dedup probe through a view of B's catalog clears
 \* the marker, uploading X unless the view holds X in P. Any other move
 \* between holders, such as a root landing on a staged X, a root moving on
-\* while a pin still holds X, a proof hold moving X from one stage to
-\* another, or a pin or stage ending after another holder took X, carries X
-\* without a put or a probe, as a write over a pinned base does. B takes a view at its pulled catalog sequence and
-\* may keep it while it pulls and while X is written, as a flush pass or the
-\* linked lane does (probe-views.go).
+\* while a pin or a kept tree still references X, a proof hold moving X from
+\* one stage to another, or a pin or stage ending after another holder took
+\* X, carries X without a put or a probe, as a write over a pinned base
+\* does. B takes a view at its pulled catalog sequence and may keep it while
+\* it pulls and while X is written, as a flush pass or the linked lane does
+\* (probe-views.go).
 \*
 \* B answers a fence in two steps: it reads the oldest sequence a view it
 \* holds or takes later reads, then lists its holders of the Space's blocks.
-\* The listing reads one holder at a time, the pins, the stages and the
-\* named roots in that order, so a move during it can carry X from a holder
-\* not yet read to one already read. A root move and a stage's release of
-\* roots count on B's release count before the old holder lets go. A pin or
-\* stage that ends does not count, but cannot end while the listing reads
-\* the pins and stages, which it does under one lock. The listing rereads the
-\* count at its end: if it changed, B lists again, and after MaxTries
-\* listings answers sequence zero, so the pass retires nothing.
+\* The listing reads one holder at a time, the pins, the stages, the kept
+\* blocks and the named roots in that order, so a move during it can carry X
+\* from a holder not yet read to one already read. A root move, a stage's
+\* release of roots, and a kept block's leaving memory count on B's release
+\* count before the old holder lets go. A pin or stage that ends does not
+\* count, but cannot end while the listing reads the pins and stages, which
+\* it does under one lock. The listing rereads the count at its end: if it
+\* changed, B lists again, and after MaxTries listings answers sequence zero,
+\* so the pass retires nothing.
 \*
 \* CatalogPush models the catalog_push sync flag: B applies a received state,
 \* and so the fence it answers, only once its pull cursor reaches the state's
@@ -45,17 +48,17 @@ vars == <<head, markSeq, retireSeq, inQ, cursor, hold, marker, uploaded,
           viewSeq, fence, fenceHead, answerX, answerSeq, listPos, moved,
           tries>>
 
-Holders == {"none", "pinned", "stageA", "stageB", "rooted"}
+Holders == {"none", "kept", "pinned", "stageA", "stageB", "rooted"}
 
 \* The order the listing reads the holders in.
-Order == <<"pinned", "stageA", "stageB", "rooted">>
+Order == <<"pinned", "stageA", "stageB", "kept", "rooted">>
 
 \* The listings a fence answer makes before it gives up on a quiet one.
 MaxTries == 2
 
 Init ==
   /\ head = 1 /\ markSeq = 0 /\ retireSeq = 0 /\ inQ = FALSE
-  /\ cursor = 1 /\ hold \in {"none", "pinned"} /\ marker = "none"
+  /\ cursor = 1 /\ hold \in {"none", "kept", "pinned"} /\ marker = "none"
   /\ uploaded = FALSE /\ viewSeq = 0
   /\ fence = "none" /\ fenceHead = 0 /\ answerX = FALSE /\ answerSeq = 0
   /\ listPos = 0 /\ moved = FALSE /\ tries = 0
@@ -67,9 +70,9 @@ ViewHolds == ~(markSeq # 0 /\ viewSeq >= markSeq)
 \* probeViews.floor: the oldest held view, else the pulled sequence.
 Floor == IF viewSeq # 0 THEN viewSeq ELSE cursor
 
-\* The holders the answer lists: the pins, the open stages and the named
-\* roots.
-Listed == {"pinned", "stageA", "stageB", "rooted"}
+\* The holders the answer lists: the kept blocks' stored frontier, the pins,
+\* the open stages and the named roots.
+Listed == {"kept", "pinned", "stageA", "stageB", "rooted"}
 
 \* The variables only the listing changes.
 listVars == <<answerX, listPos, moved, tries>>
@@ -188,12 +191,12 @@ Probe ==
 LeasedLocked == fence = "listing" /\ listPos \in 2..3
 
 \* X moves to another holder with no put and no probe, through a release
-\* that counts before the old holder lets go: a root moves or a stage releases roots, or
-\* a root lands on X.
+\* that counts before the old holder lets go: a root moves, a stage releases
+\* roots, or a kept block leaves memory, or a root lands on X.
 Move ==
   /\ hold # "none"
   /\ \E h \in Holders \ {"none", hold} :
-       /\ h = "rooted" \/ hold \in {"rooted", "stageA", "stageB"}
+       /\ h = "rooted" \/ hold \in {"rooted", "stageA", "stageB", "kept"}
        /\ hold' = h
   /\ moved' = (moved \/ fence = "listing")
   /\ UNCHANGED <<head, markSeq, retireSeq, inQ, cursor, marker, uploaded,

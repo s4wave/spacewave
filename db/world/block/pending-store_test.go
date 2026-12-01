@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -45,11 +46,12 @@ func (tr pendingTree) ref(name string) *block.BlockRef {
 // that a PendingStore stores only the trees a root moves onto or a stage puts:
 // a replaced unstaged tree never reaches the Volume, a root move stores its
 // tree in the move, a pin holds the tree it pins, a sweep forgets what no live
-// root reaches, a stage stores its tree at once and the move referencing it
-// stores nothing again, a tree that outgrows the bound is held under its
-// writer's stage until its root lands, and a flush holds the tree it stores
-// until the move that references it, after which a move stores a tree whose
-// flush ended again. Collection between every step frees no block a root, stage
+// root reaches, the kept trees list the stored blocks they reference, a
+// pinned tree stays kept after its root moves on, a stage stores its tree at
+// once and the move referencing it stores nothing again, a tree that outgrows
+// the bound is held under its writer's stage until its root lands, and a
+// flush holds the tree it stores until the move that references it, after
+// which a move stores a tree whose flush ended again. Collection between every step frees no block a root, stage
 // or pin reaches.
 func TestPendingStoreRunThrough(t *testing.T) {
 	f := newVolumeFixture(t)
@@ -132,6 +134,84 @@ func TestPendingStoreRunThrough(t *testing.T) {
 	ps.Sweep(nil, ps.SweepMark())
 	kept(false, "C3", "R3")
 	stored(true, "E")
+
+	// The kept trees list the stored blocks they reference. A pinned kept
+	// World stays kept after a move stores it, so after the root moves on it
+	// still reads from memory and lists its stored children.
+	frontier := func(want ...string) {
+		t.Helper()
+		var got []string
+		err := ps.ListStoredFrontier(func(ref *block.BlockRef) error {
+			got = append(got, ref.MarshalString())
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantRefs := make([]string, len(want))
+		for i, name := range want {
+			wantRefs[i] = tr.ref(name).MarshalString()
+		}
+		if !slices.Equal(got, wantRefs) {
+			t.Fatalf("stored frontier %v, want %v", got, want)
+		}
+	}
+	tr.add(t, "C4", "E")
+	tr.add(t, "R4", "C4")
+	put(ps, "C4", "R4")
+	frontier("E")
+	release, err = ps.PinRoot(ctx, tr.ref("R4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	moves := []block.NamedRoot{
+		{Name: "pending-frontier", Ref: tr.ref("R4")},
+		{Name: "pending-frontier", Previous: tr.ref("R4")},
+	}
+	for _, move := range moves {
+		if err := ps.SetRoots(ctx, nil, []block.NamedRoot{move}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, ok := ps.Unflushed(tr.ref("R4")); !ok {
+		t.Fatal("the pinned World left memory when its root landed")
+	}
+	frontier("C4")
+
+	// A removed held block leaves its references unknown, and counts as a
+	// forget.
+	forgets := ps.Forgets()
+	if err := ps.RmBlock(ctx, tr.ref("R4")); err != nil {
+		t.Fatal(err)
+	}
+	if err := ps.ListStoredFrontier(func(*block.BlockRef) error { return nil }); !errors.Is(err, block.ErrHeldUnknown) {
+		t.Fatalf("frontier with a removed held block: %v, want ErrHeldUnknown", err)
+	}
+	if ps.Forgets() == forgets {
+		t.Fatal("RmBlock did not count a forget")
+	}
+	release()
+	frontier()
+
+	// Kept blocks past the frontier budget, 1<<17 child refs, list nothing.
+	broad := &block.PutBatchEntry{Data: []byte("pending broad"), RefsKnown: true}
+	broad.Ref, err = block.BuildBlockRef(broad.Data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broad.Refs = slices.Repeat([]*block.BlockRef{tr.ref("E")}, 1<<17+1)
+	if _, err := ps.PutBlockBatch(ctx, []*block.PutBatchEntry{broad}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ps.ListStoredFrontier(func(*block.BlockRef) error { return nil }); !errors.Is(err, block.ErrHeldUnknown) {
+		t.Fatalf("frontier past the budget: %v, want ErrHeldUnknown", err)
+	}
+	forgets = ps.Forgets()
+	ps.Sweep(nil, ps.SweepMark())
+	if ps.Forgets() == forgets {
+		t.Fatal("a sweep that forgot a block did not count a forget")
+	}
+	frontier()
 
 	// With SetKeepStaged on, a writer's pages kept through its stage
 	// survive a sweep that took its mark and gathered its live roots before

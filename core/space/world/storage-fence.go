@@ -300,26 +300,27 @@ func (a *Adapter) noteFenceOp(ctx context.Context, op *sobject.OrderedOperation)
 
 // fenceListTries bounds the listings a fence answer makes while holders
 // release blocks under it. Each listing reads memory and one Volume range,
-// so a release lands during one only under a steady stream of root moves.
+// so a release lands during one only under a steady stream of root moves or
+// sweeps.
 const fenceListTries = 4
 
 // listHeld lists every block this device holds for the Space, and reports
-// whether the listing is complete. It reads the store's release count before
-// and after each listing: a block moves from a holder the listing has not
-// read to one it has only through a release, so an unchanged count proves
-// the listing missed nothing. After fenceListTries listings with a release
-// under each, it returns the last one as incomplete.
+// whether the listing is complete. It reads the release count before and
+// after each listing: a block moves from a holder the listing has not read
+// to one it has only through a release, so an unchanged count proves the
+// listing missed nothing. After fenceListTries listings with a release under
+// each, it returns the last one as incomplete.
 func (a *Adapter) listHeld(ctx context.Context, store bstore.BlockStore) ([]*block.BlockRef, bool, error) {
 	for try := 1; ; try++ {
 		// List, between two reads of the release count.
-		before := store.HoldReleases()
+		before := a.holdReleases(store)
 		roots, complete, err := a.listHeldOnce(ctx, store)
 		if err != nil {
 			return nil, false, err
 		}
 
 		// Keep a listing no release overlapped, or give up after the last.
-		if store.HoldReleases() == before {
+		if a.holdReleases(store) == before {
 			return roots, complete, nil
 		}
 		if try == fenceListTries {
@@ -328,10 +329,18 @@ func (a *Adapter) listHeld(ctx context.Context, store bstore.BlockStore) ([]*blo
 	}
 }
 
+// holdReleases returns the release count listHeld checks: the store's root
+// moves and releases plus the kept pages' forgets.
+func (a *Adapter) holdReleases(store bstore.BlockStore) uint64 {
+	return store.HoldReleases() + a.pages.Forgets()
+}
+
 // listHeldOnce lists the blocks the device's open stages and pins hold, then
-// its named roots, and reports whether it read every stage. A root lands
-// before the stage or pin under it ends, so this order misses no block moving
-// from a stage or pin to a root; the reverse moves count as releases.
+// the stored blocks the kept pages reference, then its named roots, and
+// reports whether it read every stage and the kept pages. A root lands before
+// the stage, pin or kept page under it ends, and a kept page takes a block
+// before the stage or pin that put it ends, so this order misses no block
+// moving forward; the reverse moves count as releases.
 func (a *Adapter) listHeldOnce(ctx context.Context, store bstore.BlockStore) ([]*block.BlockRef, bool, error) {
 	// List the stages and pins, noting stages that cannot be read.
 	var roots []*block.BlockRef
@@ -341,6 +350,15 @@ func (a *Adapter) listHeldOnce(ctx context.Context, store bstore.BlockStore) ([]
 	}
 	complete := true
 	err := store.ListLeasedRoots(ctx, add)
+	if errors.Is(err, block.ErrHeldUnknown) {
+		complete, err = false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+
+	// Then the kept pages' stored frontier.
+	err = a.pages.ListStoredFrontier(add)
 	if errors.Is(err, block.ErrHeldUnknown) {
 		complete, err = false, nil
 	}

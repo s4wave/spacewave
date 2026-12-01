@@ -47,7 +47,7 @@
     "name": "the answer lists only named roots",
     "replace": [
       [
-        "Listed == {\"pinned\", \"stageA\", \"stageB\", \"rooted\"}",
+        "Listed == {\"kept\", \"pinned\", \"stageA\", \"stageB\", \"rooted\"}",
         "Listed == {\"rooted\"}"
       ]
     ],
@@ -58,8 +58,8 @@
     "name": "the answer leaves out pins",
     "replace": [
       [
-        "Listed == {\"pinned\", \"stageA\", \"stageB\", \"rooted\"}",
-        "Listed == {\"stageA\", \"stageB\", \"rooted\"}"
+        "Listed == {\"kept\", \"pinned\", \"stageA\", \"stageB\", \"rooted\"}",
+        "Listed == {\"kept\", \"stageA\", \"stageB\", \"rooted\"}"
       ]
     ],
     "expect": "RootedBlockHeld",
@@ -69,8 +69,19 @@
     "name": "the answer leaves out stages",
     "replace": [
       [
-        "Listed == {\"pinned\", \"stageA\", \"stageB\", \"rooted\"}",
-        "Listed == {\"pinned\", \"rooted\"}"
+        "Listed == {\"kept\", \"pinned\", \"stageA\", \"stageB\", \"rooted\"}",
+        "Listed == {\"kept\", \"pinned\", \"rooted\"}"
+      ]
+    ],
+    "expect": "RootedBlockHeld",
+    "config": "ReclaimRace-nopush.cfg"
+  },
+  {
+    "name": "the answer leaves out the kept blocks' stored frontier",
+    "replace": [
+      [
+        "Listed == {\"kept\", \"pinned\", \"stageA\", \"stageB\", \"rooted\"}",
+        "Listed == {\"pinned\", \"stageA\", \"stageB\", \"rooted\"}"
       ]
     ],
     "expect": "RootedBlockHeld",
@@ -93,6 +104,17 @@
       [
         "LeasedLocked == fence = \"listing\" /\\ listPos \\in 2..3",
         "LeasedLocked == FALSE"
+      ]
+    ],
+    "expect": "RootedBlockHeld",
+    "config": "ReclaimRace-nopush.cfg"
+  },
+  {
+    "name": "the listing reads the kept blocks before the pins and stages",
+    "replace": [
+      [
+        "Order == <<\"pinned\", \"stageA\", \"stageB\", \"kept\", \"rooted\">>",
+        "Order == <<\"kept\", \"pinned\", \"stageA\", \"stageB\", \"rooted\">>"
       ]
     ],
     "expect": "RootedBlockHeld",

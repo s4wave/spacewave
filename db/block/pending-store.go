@@ -45,14 +45,21 @@ import (
 //     store while it is built, outside that turn, and the move that references
 //     it walks no kept block.
 //   - A kept block leaves memory only once the inner store holds it under a
-//     root moved in the same transaction, or when a sweep finds that no root
-//     it is given, no block an open stage or pin holds, and no block kept
-//     after the sweep's mark reaches it. The sweep checks the holds and marks
-//     again under the lock it drops with, and walks from those its first
-//     walk missed.
+//     root moved in the same transaction and no stage or pin holds it, when a
+//     sweep finds that no root it is given, no block an open stage or pin
+//     holds, and no block kept after the sweep's mark reaches it, or when
+//     RmBlock removes it. The sweep checks the holds and marks again under the
+//     lock it drops with, and walks from those its first walk missed.
 //   - A pin on a kept block holds its kept tree in memory, with no write, by
 //     holding the root's key alone, so a pin and its release cost the same
-//     at any tree size.
+//     at any tree size. The held block stays kept after a move stores it, so
+//     the pin still reads it, and ListStoredFrontier still lists what it
+//     references, after the root moves on.
+//   - Each kept block's children that are not kept were put to the inner
+//     store, so ListStoredFrontier lists only stored blocks. Forgets counts,
+//     before the block leaves, each forget that may end the only reference
+//     to a stored block other than a landing: the root a landing moves holds
+//     what the forgotten blocks referenced.
 //   - A flushed block is stored under its Flush's stage until the Flush is
 //     released, and no Flush releases while a SetRoots or Flush that left out
 //     a flushed block is open, so the move that references it references a
@@ -94,6 +101,9 @@ type PendingStore struct {
 	// keepStaged makes a stage OpenStage opened keep its puts while the bound
 	// allows, as an overflow stage does, instead of storing them at once.
 	keepStaged atomic.Bool
+	// forgets counts the sweeps that forgot a block and the RmBlock calls,
+	// each added before the blocks leave.
+	forgets atomic.Uint64
 }
 
 // NewPendingStore returns a PendingStore over inner that keeps at most
@@ -538,9 +548,15 @@ func (r pendingReads) StatBlock(ctx context.Context, ref *BlockRef) (*BlockStat,
 	return r.StoreOps.StatBlock(ctx, ref)
 }
 
-// RmBlock drops a kept block and removes it from the inner store.
+// RmBlock forgets a kept block, held or not, and removes it from the inner
+// store. A hold on it then leaves ListStoredFrontier unable to list what the
+// block referenced.
 func (s *PendingStore) RmBlock(ctx context.Context, ref *BlockRef) error {
-	s.drop([]pendingKey{pendingKeyOf(ref)})
+	// Count the forget before the block leaves memory, then remove it.
+	s.forgets.Add(1)
+	s.mtx.Lock()
+	s.forgetLocked(pendingKeyOf(ref))
+	s.mtx.Unlock()
 	return s.StoreOps.RmBlock(ctx, ref)
 }
 
@@ -626,16 +642,25 @@ func (s *PendingStore) reachLocked(roots []*BlockRef, seen map[pendingKey]struct
 	return out
 }
 
-// drop forgets the kept blocks with keys.
+// drop forgets the stored kept blocks with keys that no stage or pin holds.
+// A held one stays until its hold ends and a sweep finds it unreached.
 func (s *PendingStore) drop(keys []pendingKey) {
 	s.mtx.Lock()
 	defer s.mtx.Unlock()
 	for _, key := range keys {
-		if e := s.kept[key]; e != nil {
-			s.keptBytes -= len(e.Data)
-			delete(s.kept, key)
-			delete(s.keptAt, key)
+		if s.held[key] == 0 {
+			s.forgetLocked(key)
 		}
+	}
+}
+
+// forgetLocked forgets the kept block with key, if kept. The caller holds
+// mtx.
+func (s *PendingStore) forgetLocked(key pendingKey) {
+	if e := s.kept[key]; e != nil {
+		s.keptBytes -= len(e.Data)
+		delete(s.kept, key)
+		delete(s.keptAt, key)
 	}
 }
 
@@ -680,17 +705,20 @@ func (s *PendingStore) Sweep(live []*BlockRef, mark uint64) {
 		unreached = append(unreached, key)
 	}
 
-	// Drop the rest once the walk from those marks what they reach.
+	// Drop the rest once the walk from those marks what they reach,
+	// counting the forget first.
 	s.reachLocked(since, reached)
-	var forgot []*BlockRef
+	unreached = slices.DeleteFunc(unreached, func(key pendingKey) bool {
+		_, ok := reached[key]
+		return ok
+	})
+	if len(unreached) != 0 {
+		s.forgets.Add(1)
+	}
+	forgot := make([]*BlockRef, 0, len(unreached))
 	for _, key := range unreached {
-		if _, ok := reached[key]; !ok {
-			e := s.kept[key]
-			s.keptBytes -= len(e.Data)
-			delete(s.kept, key)
-			delete(s.keptAt, key)
-			forgot = append(forgot, e.Ref)
-		}
+		forgot = append(forgot, s.kept[key].Ref)
+		s.forgetLocked(key)
 	}
 	s.mtx.Unlock()
 

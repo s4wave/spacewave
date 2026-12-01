@@ -1109,10 +1109,12 @@ func (s *oneRootStore) ListRoots(_ context.Context, _ string, fn func(block.Name
 	return fn(block.NamedRoot{Name: "root", Ref: s.root})
 }
 
-// TestFenceListingRetriesReleases checks that a fence answer lists again when
-// a release lands under its listing, since the release may have moved a block
-// from a holder the listing had not read to one it had, and that it answers
-// incomplete, and so with sequence zero, once every listing it tried saw one.
+// TestFenceListingRetriesReleases checks that a fence answer lists the
+// stages, the stored blocks the kept pages reference and the named roots, that
+// it lists again when a release lands under its listing, since the release
+// may have moved a block from a holder the listing had not read to one it had,
+// and that it answers incomplete, and so with sequence zero, once every
+// listing it tried saw one.
 func TestFenceListingRetriesReleases(t *testing.T) {
 	// Hold a named root in the pages' store.
 	ctx := t.Context()
@@ -1127,6 +1129,20 @@ func TestFenceListingRetriesReleases(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Keep a page in memory that references a stored block.
+	stored, err := block.BuildBlockRef([]byte("stored child"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := &block.PutBatchEntry{Data: []byte("kept page"), Refs: []*block.BlockRef{stored}, RefsKnown: true}
+	if page.Ref, err = block.BuildBlockRef(page.Data, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.pages.PutBlockBatch(ctx, []*block.PutBatchEntry{page}); err != nil {
+		t.Fatal(err)
+	}
+	listed := []*block.BlockRef{held, stored, root}
+
 	// A listing no release overlaps is complete, up to the last try.
 	for moves, want := range []bool{true, true, true, true, false} {
 		hs := &releasingHolds{held: held, moves: moves}
@@ -1137,8 +1153,8 @@ func TestFenceListingRetriesReleases(t *testing.T) {
 		if complete != want || (moves < fenceListTries) != want {
 			t.Fatalf("%d releases: complete %v, want %v", moves, complete, want)
 		}
-		if !slices.ContainsFunc(roots, held.EqualsRef) || !slices.ContainsFunc(roots, root.EqualsRef) {
-			t.Fatalf("%d releases: listing %v lacks the stage or the root", moves, roots)
+		if !slices.EqualFunc(roots, listed, (*block.BlockRef).EqualsRef) {
+			t.Fatalf("%d releases: listing %v, want the stage, the kept page's child and the root", moves, roots)
 		}
 	}
 }
