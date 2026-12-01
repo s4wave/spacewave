@@ -7,8 +7,11 @@ import (
 	"context"
 	"image"
 	"image/png"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,6 +22,7 @@ import (
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
+	s4wave_scene "github.com/s4wave/spacewave/sdk/scene"
 )
 
 // sceneDrawHook counts WebGL draw calls and stamps each animation frame that
@@ -65,8 +69,15 @@ const sceneNoWebGL = `(() => {
 // captures each SceneViewer.tla state, checks that an idle Scene draws no
 // frames, and logs frame time while orbiting.
 //
-// SPACEWAVE_SCENE_SPLAT names a splat GLB with KHR_gaussian_splatting, and
-// SPACEWAVE_SCENE_EVIDENCE the directory for captures and measurements.
+// With SPACEWAVE_SCENE_TILESET set, it then draws that splat tileset. It
+// anchors the root frame on the Earth, sees the ground refuse a session with
+// no Spacewave Cloud account, and zooms out to the ellipsoid and back. Last,
+// it opens Make a splat on a Drive video in a Space with no graphics card.
+//
+// SPACEWAVE_SCENE_SPLAT names a splat GLB with KHR_gaussian_splatting,
+// SPACEWAVE_SCENE_TILESET a directory holding a splat tileset.json and its
+// tiles, and SPACEWAVE_SCENE_EVIDENCE the directory for captures and
+// measurements.
 func TestSceneOpensRoomSplat(t *testing.T) {
 	splatPath := os.Getenv("SPACEWAVE_SCENE_SPLAT")
 	if splatPath == "" {
@@ -97,10 +108,17 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	mounted := sess.mountForgeSpace(ctx, t, scenario.sessionIndex, scenario.spaceID)
 	defer func() { mounted.Release() }()
 	sender := sceneSessionPeer(t, ctx, sess, scenario.sessionIndex)
-	seedSceneFiles(t, ctx, mounted.eng, sender, map[string][]byte{
+	files := map[string][]byte{
 		"room.glb":   splat,
 		"broken.glb": []byte("not a glTF file"),
-	})
+		// Make a splat reads only a video's name before a Device runs it.
+		"capture.mp4": []byte("not a video"),
+	}
+	tileset := os.Getenv("SPACEWAVE_SCENE_TILESET")
+	if tileset != "" {
+		readSceneTileset(t, tileset, "playroom", files)
+	}
+	seedSceneFiles(t, ctx, mounted.eng, sender, files)
 	if err := h.SettleProjectManifest("spacewave-scene"); err != nil {
 		t.Fatal(err)
 	}
@@ -246,6 +264,82 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 		t.Fatalf("reload changed the view (distance %.4f)", d)
 	}
 
+	// The reloads closed the page's resource connection, so connect and
+	// mount the Space again for the writes below.
+	remount := func() {
+		t.Helper()
+		mounted.Release()
+		if err := sess.ConnectResources(ctx); err != nil {
+			t.Fatal(err)
+		}
+		mounted = sess.mountForgeSpace(ctx, t, scenario.sessionIndex, scenario.spaceID)
+	}
+	remount()
+
+	// A multi-level splat tileset draws the tiles in view.
+	if tileset != "" {
+		click(button("Choose splat"))
+		click(page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "splats/playroom/tileset.json"}))
+		waitSceneShown(t, page)
+		waitSceneIdle(t, page)
+		if d := imageDistance(t, reloaded, view("9-tileset")); d < 0.002 {
+			t.Fatalf("the tileset drew the same view as the room splat (distance %.4f)", d)
+		}
+	}
+
+	// Anchoring the root frame puts the room on the Earth. This session has
+	// no Spacewave Cloud account, so the ground says why it draws no globe.
+	tx, err := mounted.eng.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anchor := &s4wave_scene.AnchorSpatialFrameOp{
+		FrameKey: sceneKey + "/root",
+		Anchor:   &s4wave_scene.GeodeticAnchor{Latitude: 37.7749, Longitude: -122.4194, Height: 10, Heading: 30},
+	}
+	if _, _, err := tx.ApplyWorldOp(ctx, anchor, sender); err != nil {
+		tx.Discard()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := page.Locator("[data-ground='none']").WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(60000)}); err != nil {
+		body, _ := page.Locator("body").InnerText()
+		t.Fatalf("anchored Scene never refused the globe: %v\n%s", err, body)
+	}
+	waitSceneIdle(t, page)
+	anchored := view("10-anchored")
+
+	// Zoom out from the room to the whole ellipsoid, then back to the room.
+	zoom := func(deltaY float64, steps int) {
+		t.Helper()
+		if err := mouse.Move(cx, cy); err != nil {
+			t.Fatal(err)
+		}
+		for range steps {
+			if err := mouse.Wheel(0, deltaY); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := page.Evaluate(`() => new Promise((done) => requestAnimationFrame(() => done()))`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		waitSceneIdle(t, page)
+	}
+	zoom(1000, 60)
+	globe := view("11-globe")
+	if d := imageDistance(t, anchored, globe); d < 0.02 {
+		t.Fatalf("zooming out left the room in view (distance %.4f)", d)
+	}
+	zoom(-1000, 60)
+	room := view("12-room")
+	if d := imageDistance(t, globe, room); d < 0.02 {
+		t.Fatalf("zooming in left the globe in view (distance %.4f)", d)
+	}
+	t.Logf("anchored view distance: globe %.4f, back at the room %.4f",
+		imageDistance(t, anchored, globe), imageDistance(t, anchored, room))
+
 	// A browser without WebGL 2 says so instead of drawing.
 	if err := page.AddInitScript(playwright.Script{Content: new(sceneNoWebGL)}); err != nil {
 		t.Fatal(err)
@@ -257,15 +351,9 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	waitText("This browser cannot draw 3D")
 	capture("7-no-3d")
 
-	// Deleting the Scene shows the object viewer's not-found state. The
-	// reloads closed the page's resource connection, so connect and mount the
-	// Space again.
-	mounted.Release()
-	if err := sess.ConnectResources(ctx); err != nil {
-		t.Fatal(err)
-	}
-	mounted = sess.mountForgeSpace(ctx, t, scenario.sessionIndex, scenario.spaceID)
-	tx, err := mounted.eng.NewTransaction(ctx, true)
+	// Deleting the Scene shows the object viewer's not-found state.
+	remount()
+	tx, err = mounted.eng.NewTransaction(ctx, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,6 +366,14 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	}
 	waitText("is no longer available")
 	capture("8-deleted")
+
+	// Make a splat on a Drive video lists the Space's Devices with a
+	// graphics card; this Space has none, and the dialog says what to add.
+	NavigateHash(t, h, page, spaceHash+"splats")
+	openDriveEntryContextMenu(t, page, "capture.mp4")
+	clickDropdownMenuItem(t, page, "Make a splat")
+	waitText("No Device in this Space offers a graphics card")
+	capture("13-make-splat")
 }
 
 // sceneSessionPeer returns the peer that signs the Session's World writes.
@@ -299,7 +395,32 @@ func sceneSessionPeer(t *testing.T, ctx context.Context, sess *TestSession, idx 
 	return sender
 }
 
-// seedSceneFiles stores the files in a UnixFS object named splats.
+// readSceneTileset adds each file under dir to files, at its slash path
+// below prefix.
+func readSceneTileset(t *testing.T, dir, prefix string, files map[string][]byte) {
+	t.Helper()
+	err := filepath.WalkDir(dir, func(file string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, file)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		files[prefix+"/"+filepath.ToSlash(rel)] = data
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seedSceneFiles stores the files, named by slash paths, in a UnixFS object
+// named splats.
 func seedSceneFiles(t *testing.T, ctx context.Context, engine world.Engine, sender peer.ID, files map[string][]byte) {
 	t.Helper()
 	tx, err := engine.NewTransaction(ctx, true)
@@ -317,9 +438,30 @@ func seedSceneFiles(t *testing.T, ctx context.Context, engine world.Engine, send
 		t.Fatal(err)
 	}
 	defer world.ReleaseObjectState(object)
+
+	// Make each directory, parents before children.
+	var dirs []string
+	for name := range files {
+		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	slices.Sort(dirs)
+	dirs = slices.Compact(dirs)
+	if len(dirs) != 0 {
+		paths := make([][]string, len(dirs))
+		for i, dir := range dirs {
+			paths[i] = strings.Split(dir, "/")
+		}
+		_, _, err := unixfs_world.FsMknod(ctx, object, sender, unixfs_world.FSType_FSType_FS_NODE,
+			paths, unixfs.NewFSCursorNodeType_Dir(), 0o755, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	for name, data := range files {
 		_, _, err := unixfs_world.FsMknodWithContent(ctx, tx, object, sender, unixfs_world.FSType_FSType_FS_NODE,
-			[]string{name}, unixfs.NewFSCursorNodeType_File(), int64(len(data)), bytes.NewReader(data), 0o644, now)
+			strings.Split(name, "/"), unixfs.NewFSCursorNodeType_File(), int64(len(data)), bytes.NewReader(data), 0o644, now)
 		if err != nil {
 			t.Fatal(err)
 		}
