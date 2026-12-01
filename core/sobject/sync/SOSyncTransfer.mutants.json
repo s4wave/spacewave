@@ -17,7 +17,7 @@
     "name": "the commit writes the root without its records",
     "replace": [
       [
-        "/\\ disk' = (disk \\cup staged) \\cap Content[target]",
+        "/\\ disk' = (disk \\cup read) \\cap Content[target]",
         "/\\ disk' = disk \\cap Content[target]"
       ]
     ],
@@ -31,14 +31,14 @@
         "  /\\ phase = \"Receiving\"\n"
       ]
     ],
-    "expect": "RootComplete"
+    "expect": "WalkHoldsCandidate"
   },
   {
     "name": "a disconnect exposes the staged candidate",
     "replace": [
       [
-        "  /\\ phase \\in {\"Requesting\", \"Receiving\", \"Verified\", \"Prepared\"}\n  /\\ phase' = \"Idle\" /\\ target' = None /\\ base' = None\n  /\\ UNCHANGED <<Fixed,",
-        "  /\\ phase \\in {\"Requesting\", \"Receiving\", \"Verified\", \"Prepared\"}\n  /\\ phase' = \"Idle\" /\\ target' = None /\\ base' = None\n  /\\ accepted' = target /\\ visible' = target\n  /\\ UNCHANGED <<disk, floor,"
+        "  /\\ phase \\in {\"Requesting\", \"Receiving\", \"Verified\", \"Prepared\"}\n  /\\ phase' = \"Idle\" /\\ target' = None /\\ base' = None /\\ read' = {}\n  /\\ UNCHANGED <<Fixed,",
+        "  /\\ phase \\in {\"Requesting\", \"Receiving\", \"Verified\", \"Prepared\"}\n  /\\ phase' = \"Idle\" /\\ target' = None /\\ base' = None /\\ read' = {}\n  /\\ accepted' = target /\\ visible' = target\n  /\\ UNCHANGED <<disk, floor,"
       ]
     ],
     "expect": "RootComplete"
@@ -57,8 +57,8 @@
     "name": "a disconnect discards the staged records",
     "replace": [
       [
-        "  /\\ phase' = \"Idle\" /\\ target' = None /\\ base' = None\n  /\\ UNCHANGED <<Fixed, staged, authorized, got, deliveredRevoked,\n                 belowFloorCommitted>>\n\n\\* Staging expires",
-        "  /\\ phase' = \"Idle\" /\\ target' = None /\\ base' = None /\\ staged' = {}\n  /\\ UNCHANGED <<Fixed, authorized, got, deliveredRevoked,\n                 belowFloorCommitted>>\n\n\\* Staging expires"
+        "  /\\ phase' = \"Idle\" /\\ target' = None /\\ base' = None /\\ read' = {}\n  /\\ UNCHANGED <<Fixed, staged, authorized,",
+        "  /\\ phase' = \"Idle\" /\\ target' = None /\\ base' = None /\\ read' = {}\n  /\\ staged' = {}\n  /\\ UNCHANGED <<Fixed, authorized,"
       ]
     ],
     "expect": "ResumeKeepsProgress"
@@ -97,8 +97,12 @@
     "name": "a revoked sender keeps its transfer",
     "replace": [
       [
-        "  /\\ phase' = IF phase = \"RecoveryRequired\" THEN phase ELSE \"Idle\"\n  /\\ target' = IF phase = \"RecoveryRequired\" THEN target ELSE None\n  /\\ base' = IF phase = \"RecoveryRequired\" THEN base ELSE None\n  /\\ UNCHANGED <<Fixed, staged,",
-        "  /\\ UNCHANGED <<phase, target, base, Fixed, staged,"
+        "  /\\ base' = IF phase = \"RecoveryRequired\" THEN base ELSE None\n  /\\ read' = IF phase = \"RecoveryRequired\" THEN read ELSE {}\n  /\\ UNCHANGED <<Fixed, staged,",
+        "  /\\ UNCHANGED <<phase, target, base, read, Fixed, staged,"
+      ],
+      [
+        "  /\\ phase' = IF phase = \"RecoveryRequired\" THEN phase ELSE \"Idle\"\n  /\\ target' = IF phase = \"RecoveryRequired\" THEN target ELSE None\n",
+        ""
       ]
     ],
     "expect": "RevokeReleases"
@@ -108,7 +112,7 @@
     "replace": [
       [
         "  /\\ UNCHANGED <<Fixed, authorized, deliveredRevoked, belowFloorCommitted>>\n\nPrepare",
-        "  /\\ accepted' = target /\\ visible' = target /\\ floor' = floor\n  /\\ disk' = (disk \\cup staged) \\cap Content[target]\n  /\\ UNCHANGED <<authorized, deliveredRevoked, belowFloorCommitted>>\n\nPrepare"
+        "  /\\ accepted' = target /\\ visible' = target /\\ floor' = floor\n  /\\ disk' = (disk \\cup read) \\cap Content[target]\n  /\\ UNCHANGED <<authorized, deliveredRevoked, belowFloorCommitted>>\n\nPrepare"
       ]
     ],
     "expect": "InterruptKeepsOld"
@@ -127,8 +131,28 @@
     "name": "expiry drops records the accepted root holds",
     "replace": [
       [
-        "  /\\ staged' = {} /\\ got' = {}\n  /\\ UNCHANGED <<phase, target, base, Fixed, authorized, deliveredRevoked,",
-        "  /\\ staged' = {} /\\ got' = {} /\\ disk' = {}\n  /\\ UNCHANGED <<phase, target, base, accepted, floor, visible, authorized, deliveredRevoked,"
+        "  /\\ staged' = {} /\\ got' = {}\n  /\\ UNCHANGED <<phase, target, base, Fixed, read, authorized,",
+        "  /\\ staged' = {} /\\ got' = {} /\\ disk' = {}\n  /\\ UNCHANGED <<phase, target, base, accepted, floor, visible, read, authorized,"
+      ]
+    ],
+    "expect": "RootComplete"
+  },
+  {
+    "name": "expiry drops the pieces a Walk read",
+    "replace": [
+      [
+        "  /\\ staged' = {} /\\ got' = {}\n  /\\ UNCHANGED <<phase, target, base, Fixed, read, authorized,",
+        "  /\\ staged' = {} /\\ got' = {} /\\ read' = {}\n  /\\ UNCHANGED <<phase, target, base, Fixed, authorized,"
+      ]
+    ],
+    "expect": "WalkHoldsCandidate"
+  },
+  {
+    "name": "the commit writes the candidate from the shared staging",
+    "replace": [
+      [
+        "/\\ disk' = (disk \\cup read) \\cap Content[target]",
+        "/\\ disk' = (disk \\cup staged) \\cap Content[target]"
       ]
     ],
     "expect": "RootComplete"
