@@ -1,0 +1,57 @@
+[
+  {
+    "name": "a failed globe session offers no Reopen",
+    "replace": [
+      [
+        "    \\cup (IF ground \\in {\"failed\", \"expired\"} THEN {\"reopen\"} ELSE {})\n",
+        "\n"
+      ]
+    ],
+    "expect": "EndedHasReopen",
+    "config": "SceneGround.cfg"
+  },
+  {
+    "name": "clearing the anchor keeps the session",
+    "replace": [
+      [
+        "anchor' = \"none\" /\\ ground' = \"off\" /\\ drawn' = FALSE",
+        "anchor' = \"none\" /\\ UNCHANGED <<ground, drawn>>"
+      ]
+    ],
+    "expect": "OnlyAnchored",
+    "config": "SceneGround.cfg"
+  },
+  {
+    "name": "a refusal keeps the tiles drawn",
+    "replace": [
+      [
+        "ground' = \"none\" /\\ drawn' = FALSE",
+        "ground' = \"none\" /\\ UNCHANGED drawn"
+      ]
+    ],
+    "expect": "RefusedDrawsNothing",
+    "config": "SceneGround.cfg"
+  },
+  {
+    "name": "the session request may never answer",
+    "replace": [
+      [
+        " /\\ WF_vars(Opens \\/ Refused \\/ Limited \\/ Fails)",
+        ""
+      ]
+    ],
+    "expect": "Settles",
+    "config": "SceneGround.cfg"
+  },
+  {
+    "name": "a spent allowance says nothing",
+    "replace": [
+      [
+        "  ELSE IF ground = \"limit\" THEN \"No globe until the allowance returns\"\n",
+        ""
+      ]
+    ],
+    "expect": "GroundSaysWhy",
+    "config": "SceneGround.cfg"
+  }
+]

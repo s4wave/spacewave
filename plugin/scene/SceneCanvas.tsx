@@ -1,6 +1,10 @@
 import { useEffect, useEffectEvent, useMemo, useRef } from 'react'
-import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { TilesPlugin, TilesRenderer } from '3d-tiles-renderer/r3f'
+import { Canvas, createPortal, useFrame, useThree } from '@react-three/fiber'
+import {
+  TilesAttributionOverlay,
+  TilesPlugin,
+  TilesRenderer,
+} from '3d-tiles-renderer/r3f'
 import type { TilesRenderer as Tiles } from '3d-tiles-renderer/three'
 import { GaussianSplatPlugin } from '3d-tiles-rendererjs-3dgs-plugin'
 import { GaussianSplatRenderer } from 'gaussian-splat-lite'
@@ -28,6 +32,7 @@ import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import type { FramePose } from './frame-tree.js'
 import type { FrameView } from './live-poses.js'
 
+import { GLOBE_ROOT, GlobeTilesPlugin } from './globe-tiles.js'
 import { useGraph, type GraphLayer, type GraphProps } from './graph-view.js'
 import {
   disposeGlobe,
@@ -37,7 +42,12 @@ import {
   placeGlobe,
   type SceneControls,
 } from './scene-controls.js'
-import type { LayerEvent, Placement, SplatRef } from './scene-viewer-state.js'
+import type {
+  GlobeSession,
+  LayerEvent,
+  Placement,
+  SplatRef,
+} from './scene-viewer-state.js'
 import {
   readSplatFile,
   splatURL,
@@ -78,6 +88,9 @@ export interface SceneCanvasProps {
   // anchor is the root frame's place on the Earth, or null. An anchored
   // Scene draws the globe around the room and zooms out to it.
   anchor: GeodeticAnchor | null
+  // ground is the open globe session whose provider tiles draw the ground
+  // around an anchored Scene, or null for the bare ellipsoid.
+  ground: GlobeSession | null
   // markers are the placed frames, each at its matrix in the root frame.
   markers: readonly FrameMarker[]
   // live moves the markers of live frames between renders, or is null when
@@ -167,6 +180,7 @@ function SceneContent({
   pose,
   onPose,
   anchor,
+  ground,
   markers,
   live,
   pending,
@@ -177,7 +191,7 @@ function SceneContent({
   const scene = useThree((s) => s.scene)
   const camera = useThree((s) => s.camera)
   const invalidate = useThree((s) => s.invalidate)
-  const controls = useControls(
+  const [controls, globe] = useControls(
     camera,
     gl.domElement,
     scene,
@@ -221,6 +235,9 @@ function SceneContent({
           controls={controls}
         />
       ) : null}
+      {globe && ground
+        ? createPortal(<GroundTiles session={ground} />, globe)
+        : null}
     </>
   )
 }
@@ -305,6 +322,20 @@ function SplatTiles({
     >
       <TilesPlugin plugin={UnixFSSplatPlugin} args={source} />
       <TilesPlugin plugin={GaussianSplatPlugin} args={NO_ARGS} />
+    </TilesRenderer>
+  )
+}
+
+// GroundTiles draws the provider's ground through one globe session, in the
+// globe group's Earth-centered coordinates, with the provider's attributions
+// over the canvas. A new session is a new renderer, since its tile URLs carry
+// the session; the old one's tiles stay drawn until the new one replaces it.
+function GroundTiles({ session }: { session: GlobeSession }) {
+  const args = useMemo<[GlobeSession]>(() => [session], [session])
+  return (
+    <TilesRenderer key={session.ticket} url={GLOBE_ROOT}>
+      <TilesPlugin plugin={GlobeTilesPlugin} args={args} />
+      <TilesAttributionOverlay />
     </TilesRenderer>
   )
 }
@@ -630,7 +661,8 @@ function Gizmo({
 // or GlobeControls with the Earth placed around the room while the root
 // frame is anchored. It restores the saved pose once, draws a frame on each
 // change, and saves the pose after each gesture. Anchoring or clearing the
-// anchor swaps the controls and leaves the camera where it is.
+// anchor swaps the controls and leaves the camera where it is. It returns the
+// controls and the globe group, null while the root has no anchor.
 function useControls(
   camera: Camera,
   dom: HTMLElement,
@@ -639,7 +671,7 @@ function useControls(
   pose: CameraPose | null,
   onPose: (pose: CameraPose) => void,
   anchor: GeodeticAnchor | null,
-): SceneControls {
+): [SceneControls, Group | null] {
   const anchored = anchor !== null
   const globe = useMemo(() => (anchored ? globeGroup() : null), [anchored])
   const controls = useMemo(
@@ -693,7 +725,7 @@ function useControls(
   // GlobeControls applies its input once per drawn frame, before the
   // frame renders.
   useFrame(() => controls.update(), -1)
-  return controls
+  return [controls, globe]
 }
 
 // BoundedObject is a splat mesh, which knows the box of its Gaussian centers.

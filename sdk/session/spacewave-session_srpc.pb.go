@@ -177,6 +177,9 @@ type SRPCSpacewaveSessionResourceServiceClient interface {
 	// GetAdminJson reads one cloud administration route as the session's
 	// account. The cloud answers only accounts that hold the platform admin role.
 	GetAdminJson(ctx context.Context, in *GetAdminJsonRequest) (*GetAdminJsonResponse, error)
+	// StartGlobeSession opens a globe session for the account, counted against
+	// its daily globe allowance, or says why none opened.
+	StartGlobeSession(ctx context.Context, in *StartGlobeSessionRequest) (*StartGlobeSessionResponse, error)
 }
 
 type srpcSpacewaveSessionResourceServiceClient struct {
@@ -1052,6 +1055,15 @@ func (c *srpcSpacewaveSessionResourceServiceClient) GetAdminJson(ctx context.Con
 	return out, nil
 }
 
+func (c *srpcSpacewaveSessionResourceServiceClient) StartGlobeSession(ctx context.Context, in *StartGlobeSessionRequest) (*StartGlobeSessionResponse, error) {
+	out := new(StartGlobeSessionResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "StartGlobeSession", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 type SRPCSpacewaveSessionResourceServiceServer interface {
 	// WatchOnboardingStatus streams Onboarding Status, the Spacewave cloud session
 	// route-status projection used by root, plan, billing, and lifecycle routers.
@@ -1214,6 +1226,9 @@ type SRPCSpacewaveSessionResourceServiceServer interface {
 	// GetAdminJson reads one cloud administration route as the session's
 	// account. The cloud answers only accounts that hold the platform admin role.
 	GetAdminJson(context.Context, *GetAdminJsonRequest) (*GetAdminJsonResponse, error)
+	// StartGlobeSession opens a globe session for the account, counted against
+	// its daily globe allowance, or says why none opened.
+	StartGlobeSession(context.Context, *StartGlobeSessionRequest) (*StartGlobeSessionResponse, error)
 }
 
 const SRPCSpacewaveSessionResourceServiceServiceID = "s4wave.session.SpacewaveSessionResourceService"
@@ -1313,6 +1328,7 @@ func (SRPCSpacewaveSessionResourceServiceHandler) GetMethodIDs() []string {
 		"ApproveGuestSpaceLink",
 		"ResetSession",
 		"GetAdminJson",
+		"StartGlobeSession",
 	}
 }
 
@@ -1467,6 +1483,8 @@ func (d *SRPCSpacewaveSessionResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_ResetSession(d.impl, strm)
 	case "GetAdminJson":
 		return true, d.InvokeMethod_GetAdminJson(d.impl, strm)
+	case "StartGlobeSession":
+		return true, d.InvokeMethod_StartGlobeSession(d.impl, strm)
 	default:
 		return false, nil
 	}
@@ -2297,6 +2315,18 @@ func (SRPCSpacewaveSessionResourceServiceHandler) InvokeMethod_GetAdminJson(impl
 	return strm.MsgSend(out)
 }
 
+func (SRPCSpacewaveSessionResourceServiceHandler) InvokeMethod_StartGlobeSession(impl SRPCSpacewaveSessionResourceServiceServer, strm srpc.Stream) error {
+	req := new(StartGlobeSessionRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.StartGlobeSession(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
 type SRPCSpacewaveSessionResourceService_WatchOnboardingStatusStream interface {
 	srpc.Stream
 	Send(*s4wave_provider_spacewave.WatchOnboardingStatusResponse) error
@@ -2997,5 +3027,13 @@ type SRPCSpacewaveSessionResourceService_GetAdminJsonStream interface {
 }
 
 type srpcSpacewaveSessionResourceService_GetAdminJsonStream struct {
+	srpc.Stream
+}
+
+type SRPCSpacewaveSessionResourceService_StartGlobeSessionStream interface {
+	srpc.Stream
+}
+
+type srpcSpacewaveSessionResourceService_StartGlobeSessionStream struct {
 	srpc.Stream
 }

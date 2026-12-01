@@ -144,6 +144,8 @@ import {
   GetAdminJsonResponse,
   MountSharedObjectSelfEnrollmentRequest,
   MountSharedObjectSelfEnrollmentResponse,
+  StartGlobeSessionRequest,
+  StartGlobeSessionResponse,
 } from './spacewave-session.pb.js'
 import { SOInviteMessage } from '../../core/sobject/sobject.pb.js'
 import {
@@ -961,6 +963,18 @@ export const SpacewaveSessionResourceServiceDefinition = {
       O: GetAdminJsonResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * StartGlobeSession opens a globe session for the account, counted against
+     * its daily globe allowance, or says why none opened.
+     *
+     * @generated from rpc s4wave.session.SpacewaveSessionResourceService.StartGlobeSession
+     */
+    StartGlobeSession: {
+      name: 'StartGlobeSession',
+      I: StartGlobeSessionRequest,
+      O: StartGlobeSessionResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -1698,6 +1712,17 @@ export interface SpacewaveSessionResourceService {
     request: GetAdminJsonRequest,
     abortSignal?: AbortSignal,
   ): Promise<GetAdminJsonResponse>
+
+  /**
+   * StartGlobeSession opens a globe session for the account, counted against
+   * its daily globe allowance, or says why none opened.
+   *
+   * @generated from rpc s4wave.session.SpacewaveSessionResourceService.StartGlobeSession
+   */
+  StartGlobeSession(
+    request: StartGlobeSessionRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<StartGlobeSessionResponse>
 }
 
 /**
@@ -2505,6 +2530,18 @@ export interface SpacewaveSessionResourceServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<GetAdminJsonResponse>
+
+  /**
+   * StartGlobeSession opens a globe session for the account, counted against
+   * its daily globe allowance, or says why none opened.
+   *
+   * @generated from rpc s4wave.session.SpacewaveSessionResourceService.StartGlobeSession
+   */
+  StartGlobeSession(
+    request: StartGlobeSessionRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<StartGlobeSessionResponse>
 }
 
 export const SpacewaveSessionResourceServiceServiceName =
@@ -2592,6 +2629,7 @@ export class SpacewaveSessionResourceServiceClient implements SpacewaveSessionRe
     this.ApproveGuestSpaceLink = this.ApproveGuestSpaceLink.bind(this)
     this.ResetSession = this.ResetSession.bind(this)
     this.GetAdminJson = this.GetAdminJson.bind(this)
+    this.StartGlobeSession = this.StartGlobeSession.bind(this)
   }
   /**
    * WatchOnboardingStatus streams Onboarding Status, the Spacewave cloud session
@@ -4008,5 +4046,25 @@ export class SpacewaveSessionResourceServiceClient implements SpacewaveSessionRe
       abortSignal || undefined,
     )
     return GetAdminJsonResponse.fromBinary(result)
+  }
+
+  /**
+   * StartGlobeSession opens a globe session for the account, counted against
+   * its daily globe allowance, or says why none opened.
+   *
+   * @generated from rpc s4wave.session.SpacewaveSessionResourceService.StartGlobeSession
+   */
+  async StartGlobeSession(
+    request: StartGlobeSessionRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<StartGlobeSessionResponse> {
+    const requestMsg = StartGlobeSessionRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SpacewaveSessionResourceServiceDefinition.methods.StartGlobeSession.name,
+      StartGlobeSessionRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return StartGlobeSessionResponse.fromBinary(result)
   }
 }

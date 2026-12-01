@@ -1,0 +1,58 @@
+---
+title: "The globe around a Scene placed on the Earth"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: viewing
+    lg1: waiting
+    lg2: stopped
+  }
+  class lg0 teal
+  class lg1 orange
+  class lg2 purple
+  s0: No place on the Earth: no globe
+  s1: Opening the globe
+  s2: Globe failed: Reopen
+  s3: No globe until tomorrow
+  s4: No globe, and why
+  s5: The globe draws around the room
+  s6: Globe session ended: Reopen, tiles kept
+  s7: Opening the globe, tiles kept
+  s8: Globe failed: Reopen, tiles kept
+  s9: No globe until tomorrow, tiles kept
+  [*] --> s0
+  [*] --> s1
+  s0 --> s1: someone places it on the Earth
+  s1 --> s0: someone clears its place
+  s1 --> s2: the request fails
+  s1 --> s3: today's sessions are used
+  s1 --> s4: the cloud refuses
+  s1 --> s5: the cloud opens a session
+  s2 --> s0: someone clears its place
+  s2 --> s1: you press Reopen
+  s3 --> s0: someone clears its place
+  s3 --> s1: a new day begins
+  s4 --> s0: someone clears its place
+  s5 --> s0: someone clears its place
+  s5 --> s6: the session ends
+  s6 --> s0: someone clears its place
+  s6 --> s7: you press Reopen
+  s7 --> s0: someone clears its place
+  s7 --> s4: the cloud refuses
+  s7 --> s5: the cloud opens a session
+  s7 --> s8: the request fails
+  s7 --> s9: today's sessions are used
+  s8 --> s0: someone clears its place
+  s8 --> s7: you press Reopen
+  s9 --> s0: someone clears its place
+  s9 --> s7: a new day begins
+  class s0 purple
+  class s1 orange
+  class s2 orange
+  class s3 orange
+  class s4 orange
+  class s5 teal
+  class s6 orange
+  class s7 orange
+  class s8 orange
+  class s9 orange

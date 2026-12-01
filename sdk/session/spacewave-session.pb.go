@@ -8,10 +8,187 @@ import (
 	fmt "fmt"
 	io "io"
 	slices "slices"
+	strconv "strconv"
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
+	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 )
+
+// GlobeRefusal is why the cloud opened no globe session.
+type GlobeRefusal int32
+
+const (
+	// GLOBE_REFUSAL_UNAVAILABLE: the cloud has no globe provider configured.
+	GlobeRefusal_GLOBE_REFUSAL_UNAVAILABLE GlobeRefusal = 0
+	// GLOBE_REFUSAL_DISABLED: the globe is switched off.
+	GlobeRefusal_GLOBE_REFUSAL_DISABLED GlobeRefusal = 1
+	// GLOBE_REFUSAL_DENIED: the account does not include the globe.
+	GlobeRefusal_GLOBE_REFUSAL_DENIED GlobeRefusal = 2
+	// GLOBE_REFUSAL_ALLOWANCE: the account opened its sessions for today.
+	GlobeRefusal_GLOBE_REFUSAL_ALLOWANCE GlobeRefusal = 3
+	// GLOBE_REFUSAL_UPSTREAM: the provider failed, and the session was not
+	// counted unless the provider had answered.
+	GlobeRefusal_GLOBE_REFUSAL_UPSTREAM GlobeRefusal = 4
+)
+
+// Enum value maps for GlobeRefusal.
+var (
+	GlobeRefusal_name = map[int32]string{
+		0: "GLOBE_REFUSAL_UNAVAILABLE",
+		1: "GLOBE_REFUSAL_DISABLED",
+		2: "GLOBE_REFUSAL_DENIED",
+		3: "GLOBE_REFUSAL_ALLOWANCE",
+		4: "GLOBE_REFUSAL_UPSTREAM",
+	}
+	GlobeRefusal_value = map[string]int32{
+		"GLOBE_REFUSAL_UNAVAILABLE": 0,
+		"GLOBE_REFUSAL_DISABLED":    1,
+		"GLOBE_REFUSAL_DENIED":      2,
+		"GLOBE_REFUSAL_ALLOWANCE":   3,
+		"GLOBE_REFUSAL_UPSTREAM":    4,
+	}
+)
+
+func (x GlobeRefusal) Enum() *GlobeRefusal {
+	p := new(GlobeRefusal)
+	*p = x
+	return p
+}
+
+func (x GlobeRefusal) String() string {
+	name, valid := GlobeRefusal_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
+// StartGlobeSessionRequest is the request for StartGlobeSession.
+type StartGlobeSessionRequest struct {
+	unknownFields []byte
+}
+
+func (x *StartGlobeSessionRequest) Reset() {
+	*x = StartGlobeSessionRequest{}
+}
+
+func (*StartGlobeSessionRequest) ProtoMessage() {}
+
+// StartGlobeSessionResponse is an open globe session or the reason none opened.
+type StartGlobeSessionResponse struct {
+	unknownFields []byte
+	// Types that are assignable to State:
+	//	*StartGlobeSessionResponse_Opened
+	//	*StartGlobeSessionResponse_Refused
+	State isStartGlobeSessionResponse_State `protobuf_oneof:"state"`
+}
+
+func (x *StartGlobeSessionResponse) Reset() {
+	*x = StartGlobeSessionResponse{}
+}
+
+func (*StartGlobeSessionResponse) ProtoMessage() {}
+
+func (m *StartGlobeSessionResponse) GetState() isStartGlobeSessionResponse_State {
+	if m != nil {
+		return m.State
+	}
+	return nil
+}
+
+func (x *StartGlobeSessionResponse) GetOpened() *GlobeSessionOpened {
+	if x, ok := x.GetState().(*StartGlobeSessionResponse_Opened); ok {
+		return x.Opened
+	}
+	return nil
+}
+
+func (x *StartGlobeSessionResponse) GetRefused() *GlobeSessionRefused {
+	if x, ok := x.GetState().(*StartGlobeSessionResponse_Refused); ok {
+		return x.Refused
+	}
+	return nil
+}
+
+type isStartGlobeSessionResponse_State interface {
+	isStartGlobeSessionResponse_State()
+}
+
+type StartGlobeSessionResponse_Opened struct {
+	// Opened is the open session.
+	Opened *GlobeSessionOpened `protobuf:"bytes,1,opt,name=opened,proto3,oneof"`
+}
+
+type StartGlobeSessionResponse_Refused struct {
+	// Refused is why the cloud opened no session.
+	Refused *GlobeSessionRefused `protobuf:"bytes,2,opt,name=refused,proto3,oneof"`
+}
+
+func (*StartGlobeSessionResponse_Opened) isStartGlobeSessionResponse_State() {}
+
+func (*StartGlobeSessionResponse_Refused) isStartGlobeSessionResponse_State() {}
+
+// GlobeSessionOpened is an open globe session and where its tiles are read.
+type GlobeSessionOpened struct {
+	unknownFields []byte
+	// Session is the cloud's open session: the root tileset and the ticket.
+	Session *api.GlobeSessionResponse `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	// TilesUrl is the cloud's tile route. A tile at Google's path /v1/... is
+	// read from TilesUrl + "/v1/...", with the tile's session query parameter
+	// and the ticket as the ticket query parameter.
+	TilesUrl string `protobuf:"bytes,2,opt,name=tiles_url,json=tilesUrl,proto3" json:"tilesUrl,omitempty"`
+}
+
+func (x *GlobeSessionOpened) Reset() {
+	*x = GlobeSessionOpened{}
+}
+
+func (*GlobeSessionOpened) ProtoMessage() {}
+
+func (x *GlobeSessionOpened) GetSession() *api.GlobeSessionResponse {
+	if x != nil {
+		return x.Session
+	}
+	return nil
+}
+
+func (x *GlobeSessionOpened) GetTilesUrl() string {
+	if x != nil {
+		return x.TilesUrl
+	}
+	return ""
+}
+
+// GlobeSessionRefused is a globe session the cloud refused.
+type GlobeSessionRefused struct {
+	unknownFields []byte
+	// Reason is why the cloud refused it.
+	Reason GlobeRefusal `protobuf:"varint,1,opt,name=reason,proto3" json:"reason,omitempty"`
+	// RetryAtMs is when another session may open, in Unix milliseconds, for the
+	// allowance refusal; zero otherwise.
+	RetryAtMs int64 `protobuf:"varint,2,opt,name=retry_at_ms,json=retryAtMs,proto3" json:"retryAtMs,omitempty"`
+}
+
+func (x *GlobeSessionRefused) Reset() {
+	*x = GlobeSessionRefused{}
+}
+
+func (*GlobeSessionRefused) ProtoMessage() {}
+
+func (x *GlobeSessionRefused) GetReason() GlobeRefusal {
+	if x != nil {
+		return x.Reason
+	}
+	return GlobeRefusal_GLOBE_REFUSAL_UNAVAILABLE
+}
+
+func (x *GlobeSessionRefused) GetRetryAtMs() int64 {
+	if x != nil {
+		return x.RetryAtMs
+	}
+	return 0
+}
 
 // GetAdminJsonRequest is the request for GetAdminJson.
 type GetAdminJsonRequest struct {
@@ -85,6 +262,101 @@ func (x *MountSharedObjectSelfEnrollmentResponse) GetResourceId() uint32 {
 	return 0
 }
 
+func (m *StartGlobeSessionRequest) CloneVT() *StartGlobeSessionRequest {
+	if m == nil {
+		return (*StartGlobeSessionRequest)(nil)
+	}
+	r := new(StartGlobeSessionRequest)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *StartGlobeSessionRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *StartGlobeSessionResponse) CloneVT() *StartGlobeSessionResponse {
+	if m == nil {
+		return (*StartGlobeSessionResponse)(nil)
+	}
+	r := new(StartGlobeSessionResponse)
+	if m.State != nil {
+		r.State = m.State.(interface {
+			CloneOneofVT() isStartGlobeSessionResponse_State
+		}).CloneOneofVT()
+	}
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *StartGlobeSessionResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *StartGlobeSessionResponse_Opened) CloneVT() *StartGlobeSessionResponse_Opened {
+	if m == nil {
+		return (*StartGlobeSessionResponse_Opened)(nil)
+	}
+	r := new(StartGlobeSessionResponse_Opened)
+	r.Opened = protobuf_go_lite.CloneVTValue(m.Opened)
+	return r
+}
+
+func (m *StartGlobeSessionResponse_Opened) CloneOneofVT() isStartGlobeSessionResponse_State {
+	return m.CloneVT()
+}
+
+func (m *StartGlobeSessionResponse_Refused) CloneVT() *StartGlobeSessionResponse_Refused {
+	if m == nil {
+		return (*StartGlobeSessionResponse_Refused)(nil)
+	}
+	r := new(StartGlobeSessionResponse_Refused)
+	r.Refused = protobuf_go_lite.CloneVTValue(m.Refused)
+	return r
+}
+
+func (m *StartGlobeSessionResponse_Refused) CloneOneofVT() isStartGlobeSessionResponse_State {
+	return m.CloneVT()
+}
+
+func (m *GlobeSessionOpened) CloneVT() *GlobeSessionOpened {
+	if m == nil {
+		return (*GlobeSessionOpened)(nil)
+	}
+	r := new(GlobeSessionOpened)
+	r.TilesUrl = m.TilesUrl
+	r.Session = protobuf_go_lite.CloneVTValue(m.Session)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *GlobeSessionOpened) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *GlobeSessionRefused) CloneVT() *GlobeSessionRefused {
+	if m == nil {
+		return (*GlobeSessionRefused)(nil)
+	}
+	r := new(GlobeSessionRefused)
+	r.Reason = m.Reason
+	r.RetryAtMs = m.RetryAtMs
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *GlobeSessionRefused) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *GetAdminJsonRequest) CloneVT() *GetAdminJsonRequest {
 	if m == nil {
 		return (*GetAdminJsonRequest)(nil)
@@ -146,6 +418,132 @@ func (m *MountSharedObjectSelfEnrollmentResponse) CloneVT() *MountSharedObjectSe
 
 func (m *MountSharedObjectSelfEnrollmentResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
+}
+
+func (this *StartGlobeSessionRequest) EqualVT(that *StartGlobeSessionRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *StartGlobeSessionRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*StartGlobeSessionRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *StartGlobeSessionResponse) EqualVT(that *StartGlobeSessionResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.State == nil && that.State != nil {
+		return false
+	} else if this.State != nil {
+		if that.State == nil {
+			return false
+		}
+		if !this.State.(interface {
+			EqualVT(isStartGlobeSessionResponse_State) bool
+		}).EqualVT(that.State) {
+			return false
+		}
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *StartGlobeSessionResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*StartGlobeSessionResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *StartGlobeSessionResponse_Opened) EqualVT(thatIface isStartGlobeSessionResponse_State) bool {
+	that, ok := thatIface.(*StartGlobeSessionResponse_Opened)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Opened, that.Opened, func() *GlobeSessionOpened { return &GlobeSessionOpened{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *StartGlobeSessionResponse_Refused) EqualVT(thatIface isStartGlobeSessionResponse_State) bool {
+	that, ok := thatIface.(*StartGlobeSessionResponse_Refused)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Refused, that.Refused, func() *GlobeSessionRefused { return &GlobeSessionRefused{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *GlobeSessionOpened) EqualVT(that *GlobeSessionOpened) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Session, that.Session) {
+		return false
+	}
+	if this.TilesUrl != that.TilesUrl {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *GlobeSessionOpened) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*GlobeSessionOpened)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *GlobeSessionRefused) EqualVT(that *GlobeSessionRefused) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Reason != that.Reason {
+		return false
+	}
+	if this.RetryAtMs != that.RetryAtMs {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *GlobeSessionRefused) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*GlobeSessionRefused)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
 }
 
 func (this *GetAdminJsonRequest) EqualVT(that *GetAdminJsonRequest) bool {
@@ -223,6 +621,244 @@ func (this *MountSharedObjectSelfEnrollmentResponse) EqualMessageVT(thatMsg any)
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+// MarshalProtoJSON marshals the GlobeRefusal to JSON.
+func (x GlobeRefusal) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), GlobeRefusal_name)
+}
+
+// MarshalText marshals the GlobeRefusal to text.
+func (x GlobeRefusal) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), GlobeRefusal_name)), nil
+}
+
+// MarshalJSON marshals the GlobeRefusal to JSON.
+func (x GlobeRefusal) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the GlobeRefusal from JSON.
+func (x *GlobeRefusal) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(GlobeRefusal_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read GlobeRefusal enum: %v", err)
+		return
+	}
+	*x = GlobeRefusal(v)
+}
+
+// UnmarshalText unmarshals the GlobeRefusal from text.
+func (x *GlobeRefusal) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), GlobeRefusal_value)
+	if err != nil {
+		return err
+	}
+	*x = GlobeRefusal(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the GlobeRefusal from JSON.
+func (x *GlobeRefusal) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the StartGlobeSessionRequest message to JSON.
+func (x *StartGlobeSessionRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the StartGlobeSessionRequest to JSON.
+func (x *StartGlobeSessionRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the StartGlobeSessionRequest message from JSON.
+func (x *StartGlobeSessionRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the StartGlobeSessionRequest from JSON.
+func (x *StartGlobeSessionRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the StartGlobeSessionResponse message to JSON.
+func (x *StartGlobeSessionResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.State != nil {
+		switch ov := x.State.(type) {
+		case *StartGlobeSessionResponse_Opened:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("opened")
+			ov.Opened.MarshalProtoJSON(s.WithField("opened"))
+		case *StartGlobeSessionResponse_Refused:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("refused")
+			ov.Refused.MarshalProtoJSON(s.WithField("refused"))
+		}
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the StartGlobeSessionResponse to JSON.
+func (x *StartGlobeSessionResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the StartGlobeSessionResponse message from JSON.
+func (x *StartGlobeSessionResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "opened":
+			ov := &StartGlobeSessionResponse_Opened{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.Opened = nil
+				return
+			}
+			ov.Opened = &GlobeSessionOpened{}
+			ov.Opened.UnmarshalProtoJSON(s.WithField("opened", true))
+		case "refused":
+			ov := &StartGlobeSessionResponse_Refused{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.Refused = nil
+				return
+			}
+			ov.Refused = &GlobeSessionRefused{}
+			ov.Refused.UnmarshalProtoJSON(s.WithField("refused", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the StartGlobeSessionResponse from JSON.
+func (x *StartGlobeSessionResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the GlobeSessionOpened message to JSON.
+func (x *GlobeSessionOpened) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Session != nil || s.HasField("session") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("session")
+		x.Session.MarshalProtoJSON(s.WithField("session"))
+	}
+	if x.TilesUrl != "" || s.HasField("tilesUrl") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("tilesUrl")
+		s.WriteString(x.TilesUrl)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the GlobeSessionOpened to JSON.
+func (x *GlobeSessionOpened) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the GlobeSessionOpened message from JSON.
+func (x *GlobeSessionOpened) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "session":
+			if s.ReadNil() {
+				x.Session = nil
+				return
+			}
+			x.Session = &api.GlobeSessionResponse{}
+			x.Session.UnmarshalProtoJSON(s.WithField("session", true))
+		case "tiles_url", "tilesUrl":
+			s.AddField("tiles_url")
+			x.TilesUrl = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the GlobeSessionOpened from JSON.
+func (x *GlobeSessionOpened) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the GlobeSessionRefused message to JSON.
+func (x *GlobeSessionRefused) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Reason != 0 || s.HasField("reason") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("reason")
+		x.Reason.MarshalProtoJSON(s)
+	}
+	if x.RetryAtMs != 0 || s.HasField("retryAtMs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("retryAtMs")
+		s.WriteInt64(x.RetryAtMs)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the GlobeSessionRefused to JSON.
+func (x *GlobeSessionRefused) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the GlobeSessionRefused message from JSON.
+func (x *GlobeSessionRefused) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "reason":
+			s.AddField("reason")
+			x.Reason.UnmarshalProtoJSON(s)
+		case "retry_at_ms", "retryAtMs":
+			s.AddField("retry_at_ms")
+			x.RetryAtMs = s.ReadInt64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the GlobeSessionRefused from JSON.
+func (x *GlobeSessionRefused) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
 // MarshalProtoJSON marshals the GetAdminJsonRequest message to JSON.
@@ -381,6 +1017,216 @@ func (x *MountSharedObjectSelfEnrollmentResponse) UnmarshalJSON(b []byte) error 
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+func (m *StartGlobeSessionRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *StartGlobeSessionRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *StartGlobeSessionRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *StartGlobeSessionResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *StartGlobeSessionResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *StartGlobeSessionResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if vtmsg, ok := m.State.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *StartGlobeSessionResponse_Opened) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *StartGlobeSessionResponse_Opened) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Opened != nil {
+		size, err := m.Opened.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *StartGlobeSessionResponse_Refused) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *StartGlobeSessionResponse_Refused) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Refused != nil {
+		size, err := m.Refused.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x12
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *GlobeSessionOpened) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *GlobeSessionOpened) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *GlobeSessionOpened) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.TilesUrl) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.TilesUrl)
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Session != nil {
+		size, err := m.Session.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *GlobeSessionRefused) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *GlobeSessionRefused) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *GlobeSessionRefused) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.RetryAtMs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RetryAtMs))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Reason != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Reason))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *GetAdminJsonRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -524,6 +1370,86 @@ func (m *MountSharedObjectSelfEnrollmentResponse) MarshalToSizedBufferVT(dAtA []
 	return len(dAtA) - i, nil
 }
 
+func (m *StartGlobeSessionRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *StartGlobeSessionResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if vtmsg, ok := m.State.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *StartGlobeSessionResponse_Opened) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Opened != nil {
+		l = m.Opened.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *StartGlobeSessionResponse_Refused) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Refused != nil {
+		l = m.Refused.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *GlobeSessionOpened) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Session != nil {
+		l = m.Session.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.TilesUrl)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *GlobeSessionRefused) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Reason)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.RetryAtMs)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *GetAdminJsonRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -565,6 +1491,82 @@ func (m *MountSharedObjectSelfEnrollmentResponse) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.ResourceId)
 	n += len(m.unknownFields)
 	return n
+}
+
+func (x GlobeRefusal) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x *StartGlobeSessionRequest) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "StartGlobeSessionRequest")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *StartGlobeSessionRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *StartGlobeSessionResponse) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "StartGlobeSessionResponse")
+	switch body := x.State.(type) {
+	case *StartGlobeSessionResponse_Opened:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "opened")
+		if body.Opened == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &GlobeSessionOpened{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Opened)
+		}
+	case *StartGlobeSessionResponse_Refused:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "refused")
+		if body.Refused == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &GlobeSessionRefused{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Refused)
+		}
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *StartGlobeSessionResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *GlobeSessionOpened) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "GlobeSessionOpened")
+	if x.Session != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "session")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Session)
+	}
+	if x.TilesUrl != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "tiles_url")
+		protobuf_go_lite.TextWriteString(&sb, x.TilesUrl)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *GlobeSessionOpened) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *GlobeSessionRefused) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "GlobeSessionRefused")
+	if x.Reason != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "reason")
+		protobuf_go_lite.TextWriteStringer(&sb, GlobeRefusal(x.Reason))
+	}
+	if x.RetryAtMs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "retry_at_ms")
+		protobuf_go_lite.TextWriteInt(&sb, x.RetryAtMs)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *GlobeSessionRefused) String() string {
+	return x.MarshalProtoText()
 }
 
 func (x *GetAdminJsonRequest) MarshalProtoText() string {
@@ -617,6 +1619,263 @@ func (x *MountSharedObjectSelfEnrollmentResponse) MarshalProtoText() string {
 
 func (x *MountSharedObjectSelfEnrollmentResponse) String() string {
 	return x.MarshalProtoText()
+}
+
+func (m *StartGlobeSessionRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: StartGlobeSessionRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: StartGlobeSessionRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *StartGlobeSessionResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: StartGlobeSessionResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: StartGlobeSessionResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Opened", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*StartGlobeSessionResponse_Opened); ok {
+				if err := oneof.Opened.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &GlobeSessionOpened{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &StartGlobeSessionResponse_Opened{Opened: v}
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Refused", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*StartGlobeSessionResponse_Refused); ok {
+				if err := oneof.Refused.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &GlobeSessionRefused{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &StartGlobeSessionResponse_Refused{Refused: v}
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *GlobeSessionOpened) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: GlobeSessionOpened: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: GlobeSessionOpened: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Session", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Session == nil {
+				m.Session = &api.GlobeSessionResponse{}
+			}
+			if err := m.Session.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TilesUrl", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.TilesUrl = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *GlobeSessionRefused) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: GlobeSessionRefused: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: GlobeSessionRefused: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			m.Reason = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Reason = GlobeRefusal(_v)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RetryAtMs", wireType)
+			}
+			m.RetryAtMs = 0
+			m.RetryAtMs, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
 }
 
 func (m *GetAdminJsonRequest) UnmarshalVT(dAtA []byte) error {
