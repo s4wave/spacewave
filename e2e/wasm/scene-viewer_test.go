@@ -320,10 +320,11 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	waitSceneIdle(t, page)
 	anchored := view("10-anchored")
 
-	// Zoom out from the room to the whole ellipsoid, then back to the room.
-	zoom := func(deltaY float64, steps int) {
+	// Zoom out from the room to the whole ellipsoid, then back in at the
+	// room's pin, which returns to the room.
+	zoom := func(x, y, deltaY float64, steps int) {
 		t.Helper()
-		if err := mouse.Move(cx, cy); err != nil {
+		if err := mouse.Move(x, y); err != nil {
 			t.Fatal(err)
 		}
 		for range steps {
@@ -336,15 +337,19 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 		}
 		waitSceneIdle(t, page)
 	}
-	zoom(1000, 60)
+	zoom(cx, cy, 1000, 60)
 	globe := view("11-globe")
 	if d := imageDistance(t, anchored, globe); d < 0.02 {
 		t.Fatalf("zooming out left the room in view (distance %.4f)", d)
 	}
-	zoom(-1000, 60)
+	px, py, ok := findRoomPin(t, globe)
+	if !ok {
+		t.Fatal("the globe view shows no room pin")
+	}
+	zoom(box.X+px*box.Width, box.Y+py*box.Height, -1000, 60)
 	room := view("12-room")
 	if d := imageDistance(t, globe, room); d < 0.02 {
-		t.Fatalf("zooming in left the globe in view (distance %.4f)", d)
+		t.Fatalf("zooming back in did not return to the room (distance %.4f)", d)
 	}
 	t.Logf("anchored view distance: globe %.4f, back at the room %.4f",
 		imageDistance(t, anchored, globe), imageDistance(t, anchored, room))
@@ -566,6 +571,30 @@ func sceneFrameStats(t *testing.T, page playwright.Page, first int, browser stri
 		t.Fatal("orbit drew fewer than 3 frames")
 	}
 	return stats
+}
+
+// findRoomPin returns the center of the amber room pin in a PNG view, as
+// fractions of the view's width and height, so it holds at any device scale.
+func findRoomPin(t *testing.T, view []byte) (x, y float64, ok bool) {
+	t.Helper()
+	img, err := png.Decode(bytes.NewReader(view))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sx, sy, n float64
+	b := img.Bounds()
+	for py := b.Min.Y; py < b.Max.Y; py++ {
+		for px := b.Min.X; px < b.Max.X; px++ {
+			r, g, bl, _ := img.At(px, py).RGBA()
+			if r>>8 > 220 && g>>8 > 130 && g>>8 < 200 && bl>>8 < 90 {
+				sx, sy, n = sx+float64(px-b.Min.X), sy+float64(py-b.Min.Y), n+1
+			}
+		}
+	}
+	if n == 0 {
+		return 0, 0, false
+	}
+	return (sx/n + 0.5) / float64(b.Dx()), (sy/n + 0.5) / float64(b.Dy()), true
 }
 
 // imageDistance is the mean absolute difference of two PNG captures' RGB
