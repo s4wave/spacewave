@@ -1514,6 +1514,16 @@
             "cmd/spacewave-store-bench/storebench/bench.proto"
           ]
         },
+        "github.com/s4wave/spacewave/cmd/spacewave/cli/frees": {
+          "hash": "4b0828d5a596cb7fc2bcf29107d3d5ace11984932477aaa85ffae470efea2729",
+          "generatedFiles": [
+            "cmd/spacewave/cli/frees/frees.pb.go",
+            "cmd/spacewave/cli/frees/frees.pb.ts"
+          ],
+          "protoFiles": [
+            "cmd/spacewave/cli/frees/frees.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/core/account/settings": {
           "hash": "55e01dcf7b9325392b7e6865298b5e88b389d26dd22282534c2da085deb6647a",
           "generatedFiles": [
