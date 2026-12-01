@@ -24,6 +24,8 @@ type State struct {
 	joinRequests []*sobject.SOJoinRequest
 	// participantPresentation labels the participant rows.
 	participantPresentation *ParticipantPresentation
+	// health records which peers refused this participant's sync.
+	health *sobject.SharedObjectHealth
 	// err is the first bridge failure. The watch returns it.
 	err error
 }
@@ -56,6 +58,37 @@ func (s *State) SetSOState(next *sobject.SOState, departing []string) {
 		s.departing = departing
 		broadcast()
 	})
+}
+
+// SetHealth updates the shared object health snapshot and wakes watchers when
+// it changed. Health is immutable per snapshot, so identity compares it.
+func (s *State) SetHealth(health *sobject.SharedObjectHealth) {
+	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		if s.health == health {
+			return
+		}
+		s.health = health
+		broadcast()
+	})
+}
+
+// BridgeHealth forwards shared object health updates into the local broadcast
+// until ctx ends. The caller sets the current value first with SetHealth.
+func (s *State) BridgeHealth(
+	ctx context.Context,
+	ctr ccontainer.Watchable[*sobject.SharedObjectHealth],
+) {
+	current := ctr.GetValue()
+	s.SetHealth(current)
+	for {
+		next, err := ctr.WaitValueChange(ctx, current, nil)
+		if err != nil {
+			s.fail(ctx, err)
+			return
+		}
+		current = next
+		s.SetHealth(current)
+	}
 }
 
 // SetMailboxEntries updates mailbox entries and wakes watchers when they
@@ -170,9 +203,14 @@ func (s *State) RunWatchLoop(
 				bridgeErr = err
 			}
 
-			// Departing peers are absent from the projected audience.
+			// Departing peers are absent from the projected audience. An
+			// owner that refused this participant's sync has removed it under
+			// a config this device has not received, so it holds no role.
 			soState := withoutPeers(s.soState, s.departing)
 			viewerRole := ViewerRole(soState, peerID)
+			if sobject.AuthoritativeSyncDenied(cfg, s.health) {
+				viewerRole = sobject.SOParticipantRole_SOParticipantRole_UNKNOWN
+			}
 			canManage := sobject.IsOwner(viewerRole)
 
 			// Only owners see join requests.
@@ -229,12 +267,20 @@ func (s *State) RunWatchLoop(
 
 // withoutPeers returns state with the peers omitted from its participants.
 func withoutPeers(state *sobject.SOState, peers []string) *sobject.SOState {
+	// Without peers to omit, the state is its own view.
 	if len(peers) == 0 || state.GetConfig() == nil {
 		return state
 	}
+
+	// Copy the state without the omitted peers.
+	omit := make(map[string]struct{}, len(peers))
+	for _, id := range peers {
+		omit[id] = struct{}{}
+	}
 	view := state.CloneVT()
 	view.Config.Participants = slices.DeleteFunc(view.Config.Participants, func(p *sobject.SOParticipantConfig) bool {
-		return slices.Contains(peers, p.GetPeerId())
+		_, ok := omit[p.GetPeerId()]
+		return ok
 	})
 	return view
 }

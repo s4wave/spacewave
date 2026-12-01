@@ -309,6 +309,15 @@ func (r *SpaceResource) WatchSpaceSharingState(
 	if jrh, ok := inviteHost.(sobject.JoinRequestHost); ok {
 		go state.BridgeJoinRequests(bridgeCtx, jrh.GetJoinRequestsCtr())
 	}
+	if ha, ok := inviteHost.(sobject.SharedObjectHealthAccessor); ok {
+		healthCtr, relHealth, err := ha.AccessSharedObjectHealth(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer relHealth()
+		state.SetHealth(healthCtr.GetValue())
+		go state.BridgeHealth(bridgeCtx, healthCtr)
+	}
 
 	// Send each changed snapshot to the stream.
 	peerID := r.space.GetSharedObject().GetPeerID().String()

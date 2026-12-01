@@ -125,7 +125,8 @@ func (p *scenePage) saved() {
 // writer, and both place at once, keeping both placements. Before that, a
 // placement whose write the page fails offers Retry save and Discard, and
 // Retry save lands it. Last, the owner removes the second writer while its
-// gizmo is open, which closes the tool.
+// gizmo is open, which closes the tool, and a second invite offers it Place
+// again without a reload.
 //
 // SPACEWAVE_SCENE_SPLAT names the room splat GLB, as in
 // TestSceneOpensRoomSplat.
@@ -276,6 +277,10 @@ func TestScenePlacesThingsAcrossAccounts(t *testing.T) {
 	}
 	reader.gone(reader.button("Drop here"), "the removed writer's gizmo", time.Minute)
 	reader.gone(reader.button("Place"), "the removed writer's Place", time.Minute)
+
+	// Invited again, the removed writer is offered Place without a reload.
+	joinSpaceAs(ctx, t, ownerSDK, readerSDK, scenario.spaceID, sobject.SOParticipantRole_SOParticipantRole_WRITER)
+	reader.visible(reader.button("Place"), "the re-invited writer's Place", time.Minute)
 }
 
 // spaceParticipantPeers lists the Space's participant peer IDs.

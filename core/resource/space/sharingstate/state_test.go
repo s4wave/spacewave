@@ -581,3 +581,70 @@ func TestCoalescingEndToEnd(t *testing.T) {
 		}
 	}
 }
+
+// TestWatchStateOwnerDenialRevokesViewerRole checks that an owner's sync
+// refusal removes the viewer's role from a stale config, that a non-owner's
+// refusal does not, and that the role returns without a new watch when the
+// owner admits the viewer again or a re-join clears the denials.
+func TestWatchStateOwnerDenialRevokesViewerRole(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	// The viewer's held config still lists it as a writer.
+	writer := sobject.SOParticipantRole_SOParticipantRole_WRITER
+	state := NewState(&sobject.SOState{
+		Config: &sobject.SharedObjectConfig{
+			Participants: []*sobject.SOParticipantConfig{
+				{PeerId: "owner", Role: sobject.SOParticipantRole_SOParticipantRole_OWNER},
+				{PeerId: "member", Role: writer},
+				{PeerId: "viewer", Role: writer},
+			},
+		},
+	}, nil, nil, nil)
+
+	// Forward every emission's viewer role.
+	roles := make(chan sobject.SOParticipantRole, 8)
+	go func() {
+		_ = state.RunWatchLoop(ctx, "viewer", func(s *SharingState) error {
+			roles <- s.ViewerRole
+			return nil
+		})
+	}()
+	expect := func(step string, want sobject.SOParticipantRole) {
+		t.Helper()
+		select {
+		case got := <-roles:
+			if got != want {
+				t.Fatalf("%s: viewer role %v, want %v", step, got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: no emission", step)
+		}
+	}
+	expect("initial", writer)
+
+	// A member that has not yet received the viewer's admission refuses it,
+	// as during a join; only an owner's refusal revokes, so nothing changes.
+	health := (&sobject.SharedObjectHealth{}).WithSyncPeerAdmission("member", false)
+	state.SetHealth(health)
+	select {
+	case got := <-roles:
+		t.Fatalf("member refusal emitted viewer role %v", got)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// The owner refuses: the viewer was removed.
+	health = health.WithSyncPeerAdmission("owner", false)
+	state.SetHealth(health)
+	expect("owner refusal", sobject.SOParticipantRole_SOParticipantRole_UNKNOWN)
+
+	// The owner admits the viewer again.
+	state.SetHealth(health.WithSyncPeerAdmission("owner", true))
+	expect("owner admission", writer)
+
+	// A re-join installs the owner's state and forgets the denials.
+	state.SetHealth(health)
+	expect("refused again", sobject.SOParticipantRole_SOParticipantRole_UNKNOWN)
+	state.SetHealth(health.WithoutSyncDenials())
+	expect("re-joined", writer)
+}
