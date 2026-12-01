@@ -90,6 +90,10 @@ func (s *syncController) applyPushedPages(ctx context.Context) error {
 		s.reconcileLinked(entries, nil)
 		s.compactWaitPull.Store(false)
 		s.recordSyncTelemetryRemoteSequence(through)
+		s.le.WithField("entries", len(entries)).
+			WithField("replacement-events", len(events)).
+			WithField("through", through).
+			Debug("applied pushed catalog page")
 		cursor = through
 	}
 	return nil
