@@ -445,6 +445,14 @@ func startSceneNativeDevice(t *testing.T, endpoint string) *sceneNativeDevice {
 	d.done = make(chan struct{})
 	go func() { _ = d.cmd.Wait(); close(d.done) }()
 	t.Cleanup(d.stop)
+	// A failed test shows the end of the daemon's log, after the daemon
+	// stopped, since the writer's side of a failure is only there.
+	t.Cleanup(func() {
+		if t.Failed() {
+			d.stop()
+			t.Logf("native daemon log tail:\n%s", d.tail())
+		}
+	})
 
 	// Wait for the readiness marker, or the daemon's exit.
 	readyPath := filepath.Join(d.statePath, daemon.SocketName) + ".ready"
@@ -542,8 +550,8 @@ func (d *sceneNativeDevice) stop() {
 // tail returns the end of the daemon's log.
 func (d *sceneNativeDevice) tail() string {
 	data, _ := os.ReadFile(d.log)
-	if len(data) > 8192 {
-		data = data[len(data)-8192:]
+	if len(data) > 64<<10 {
+		data = data[len(data)-64<<10:]
 	}
 	return string(data)
 }
