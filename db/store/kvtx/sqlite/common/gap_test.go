@@ -324,10 +324,10 @@ func TestWALGapLargeCommits(t *testing.T) {
 // out of the copy and a fixed delay added to each pass. The actual pass also
 // copies through the page cache, so its measured duration supplies the copy
 // budget. With passes inside walFlowWaitMax the gap closes once writers stop
-// and the next writer resets the log. With passes beyond it every gap pass
-// ends at its deadline and the log may grow, but no small commit waits past
-// one gap hold and one slice, and no large commit's wait passes the copy of
-// its frames or walFlowWaitMax, whichever is longer.
+// and the next writer resets the log. With passes beyond it no gap pass can
+// finish within its deadline, so none holds the turn, and the log may grow,
+// but no small commit waits past one slice, and no large commit's wait passes
+// the copy of its frames or walFlowWaitMax, whichever is longer.
 func TestWALGapCopyRegimes(t *testing.T) {
 	for _, delay := range []time.Duration{100 * time.Millisecond, 400 * time.Millisecond} {
 		t.Run("copy "+delay.String(), func(t *testing.T) {
@@ -346,6 +346,9 @@ func TestWALGapCopyRegimes(t *testing.T) {
 			copyTime := time.Duration(r.holds.copyLongest.Load())
 			if copyTime < delay {
 				t.Fatalf("no complete checkpoint measured: longest %v, delay %v", copyTime, delay)
+			}
+			if gaps := r.holds.gapTries.Load(); gaps != 0 {
+				t.Errorf("%d gap passes held the turn though every pass took at least %v", gaps, delay)
 			}
 			if limit := 2*copyTime + common.FlowWaitMax + common.TurnHold + waitSlack; r.st.FlowWaitMax > limit {
 				t.Errorf("a large commit waited %v in the flow, want at most %v", r.st.FlowWaitMax, limit)
@@ -534,6 +537,8 @@ type holdTimer struct {
 	gaps chan struct{}
 	// holds counts passes that held the writer back.
 	holds atomic.Int32
+	// gapTries counts gap passes, completed or cut at their deadline.
+	gapTries atomic.Int32
 	// taken is when the checkpointer took its current writer turn.
 	taken atomic.Int64
 	// longest is the longest checkpointer hold of the writer turn.
@@ -552,7 +557,10 @@ func timeHolds(t *testing.T) *holdTimer {
 		switch step {
 		case "pass":
 			h.passes.Add(1)
+		case "gap false":
+			h.gapTries.Add(1)
 		case "gap true":
+			h.gapTries.Add(1)
 			h.gapPass.Store(h.passes.Load())
 			select {
 			case h.gaps <- struct{}{}:
@@ -560,7 +568,7 @@ func timeHolds(t *testing.T) *holdTimer {
 			}
 		case "copy":
 			h.copyTaken.Store(time.Now().UnixNano())
-		case "written back":
+		case "copied":
 			h.copyLongest.Store(max(h.copyLongest.Load(), time.Now().UnixNano()-h.copyTaken.Load()))
 		case "hold":
 			h.holds.Add(1)

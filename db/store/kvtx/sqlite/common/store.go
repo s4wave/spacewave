@@ -124,8 +124,11 @@ type Store[T SQLiteDriverConfig] struct {
 	// pass, which only the checkpointer moves and reads.
 	backfill int
 	// copyFrame is how long the last pass that copied frames took per frame,
-	// zero before one. Only the checkpointer moves and reads it.
-	copyFrame time.Duration
+	// zero before one. passCost bounds what a pass costs beside its frames:
+	// the shortest pass since the last gap pass cut at its deadline, which
+	// raised it to that gap's length, and zero before any pass. Only the
+	// checkpointer moves and reads them.
+	copyFrame, passCost time.Duration
 
 	// checkpointWake wakes the checkpointer after a commit.
 	checkpointWake chan struct{}
@@ -193,8 +196,8 @@ const walWriteBackBytes = 4 << 20
 const walBehindBytes = 1 << 20
 
 // checkpointHook, when set, is told each step of fillWALGap, each copy a pass
-// starts, and when the checkpointer takes and frees the writer turn, for tests
-// that stop, slow or time the store between them.
+// starts and ends, and when the checkpointer takes and frees the writer turn,
+// for tests that stop, slow or time the store between them.
 var checkpointHook func(step string)
 
 // copyDelay, set only by tests, lengthens each pass by that long before it
@@ -1078,11 +1081,19 @@ func (s *Store[T]) fillWALGap(ctx context.Context, mode holdMode) (holdMode, boo
 	// gap copies under the held turn within walGapHold, releases it, and
 	// reports whether it copied the whole log.
 	gap := func(release func()) bool {
-		// Copy within the deadline, then release the turn.
+		// Copy within the deadline.
 		tell("turn")
+		start := time.Now()
 		hold, cancel := context.WithTimeout(ctx, walGapHold)
 		c := s.passOnce(hold, q)
+		cut := hold.Err() != nil && ctx.Err() == nil
 		cancel()
+
+		// A pass cut at its deadline costs at least what it spent: no gap
+		// fits until a pass shows it costs less. Then release the turn.
+		if cut {
+			s.passCost = max(s.passCost, time.Since(start))
+		}
 		release()
 		tell("free")
 		tell("gap " + strconv.FormatBool(c.caught()))
@@ -1101,8 +1112,14 @@ func (s *Store[T]) fillWALGap(ctx context.Context, mode holdMode) (holdMode, boo
 		if ctx.Err() != nil {
 			return mode, true
 		}
+		// Count the frames added since the last caught-up pass: all of
+		// the log's once a writer reset it during the pass.
 		size := s.walSize()
 		behind := mode == holdAtOnce
+		added := c.logged - seen
+		if added < 0 {
+			added = c.logged
+		}
 		switch {
 		case size <= s.walBound:
 			// SQLite reset the log.
@@ -1112,9 +1129,9 @@ func (s *Store[T]) fillWALGap(ctx context.Context, mode holdMode) (holdMode, boo
 			// A reader keeps the log: pass again after an interval.
 			return mode, true
 
-		case c.caught() && (c.logged == seen || behind && seen >= 0 && s.gapFits(c.logged-seen)):
-			// Caught up with no new frame, or with the writers held back
-			// few enough to copy within walFlowWaitMax: close the gap in a
+		case c.caught() && (c.logged == seen || behind && seen >= 0) && s.gapFits(added):
+			// Caught up with no new frame, or with the writers held back,
+			// and few enough to copy within walFlowWaitMax: close the gap in a
 			// free turn, or queue for one once the log is far past its
 			// bound, in arrival order behind the writers then waiting: a
 			// lower priority would yield to every writer arriving after it,
@@ -1228,6 +1245,9 @@ func (s *Store[T]) passOnce(ctx context.Context, q rowQuerier) checkpoint {
 	if n := c.copied - c.mark; n > 0 {
 		s.copyFrame = took / time.Duration(n)
 	}
+	if s.passCost == 0 || took < s.passCost {
+		s.passCost = took
+	}
 	return c
 }
 
@@ -1247,15 +1267,19 @@ func waitCopyDelay(ctx context.Context) error {
 }
 
 // gapFits reports whether a pass under the turn would copy frames within
-// walFlowWaitMax at the copy rate the last pass measured, or, before one has,
-// whether they are at most walGapFrames. The rate includes each pass's fixed
-// cost, its flush, spread over its frames, so a small gap after a large pass
-// may take longer than estimated, so walGapHold then cuts the pass short.
+// walFlowWaitMax: passCost, a pass's cost beside its frames, plus the frames
+// at the copy rate the last pass measured, or, before one has, passCost with
+// at most walGapFrames frames. The rate spreads a pass's fixed cost, its
+// flushes, over its frames, so on its own it judges every small gap to fit,
+// and on a disk whose every pass outlasts walFlowWaitMax each gap would hold
+// the turn until walGapHold cut it, copying nothing. A gap cut at its deadline
+// raises passCost to its length, so no gap is tried again until a pass shows
+// the disk faster.
 func (s *Store[T]) gapFits(frames int) bool {
 	if s.copyFrame <= 0 {
-		return frames <= walGapFrames
+		return frames <= walGapFrames && s.passCost < walFlowWaitMax
 	}
-	return time.Duration(frames)*s.copyFrame <= walFlowWaitMax
+	return s.passCost+time.Duration(frames)*s.copyFrame < walFlowWaitMax
 }
 
 // holdMode is when a pass holds the writers back.
@@ -1288,8 +1312,10 @@ const (
 // until it ends: it holds the writer turn in slices of walTurnHold, and after
 // each releases it and queues for it again at foreground priority, behind
 // every writer then waiting, so each waiting writer commits once per slice and
-// waits behind at most one. The size check runs every walTurnHold, since the
-// log's size has no watch. A pass in holdStalled or holdNever holds nothing.
+// waits behind at most one. A queue for the turn ends when the pass does, so
+// its result, which ends the waits in walFlow, waits on no writer's hold. The
+// size check runs every walTurnHold, since the log's size has no watch. A
+// pass in holdStalled or holdNever holds nothing.
 //
 // Once ctx is cancelled, pass starts no step and never queues for the turn
 // again, so Close waits only for the step running when it cancelled. A
@@ -1302,11 +1328,16 @@ const (
 // SQLite's flush of the log before it copies, behind the writer's I/O.
 func (s *Store[T]) pass(ctx context.Context, q rowQuerier, mode holdMode) (checkpoint, holdMode) {
 	// Run the pass beside the check, copying every commit counted so far.
+	// turnCtx ends once the pass has sent its result, so a queue for the
+	// turn ends with the pass instead of waiting out a writer's hold.
 	s.flow.pass()
 	done := make(chan checkpoint, 1)
+	turnCtx, ended := context.WithCancel(ctx)
+	defer ended()
 	go func() {
-		// Write the log back, copy, and write the database file back,
-		// stopping before any step once cancelled.
+		// Write the log back and copy, stopping before any step once
+		// cancelled.
+		defer ended()
 		tell("copy")
 		over := s.walSize() > max(s.walBound, walWriteBackBytes)
 		if over && ctx.Err() == nil {
@@ -1316,10 +1347,13 @@ func (s *Store[T]) pass(ctx context.Context, q rowQuerier, mode holdMode) (check
 		if c.err == nil {
 			c = s.passOnce(ctx, q)
 		}
+
+		// Write the database file back, then send the result.
 		if over && ctx.Err() == nil {
 			s.writeBackDB()
 			tell("written back")
 		}
+		tell("copied")
 		done <- c
 	}()
 
@@ -1385,7 +1419,7 @@ func (s *Store[T]) pass(ctx context.Context, q rowQuerier, mode holdMode) (check
 			held = true
 			tell("hold")
 		}
-		release, err := s.writeMtx.Lock(ctx, writerForeground)
+		release, err := s.writeMtx.Lock(turnCtx, writerForeground)
 		if err != nil {
 			return next(<-done)
 		}
