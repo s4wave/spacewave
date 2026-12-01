@@ -34,10 +34,11 @@ type want struct {
 // a receiver lacks, and assembles the state once it has them. A piece the held
 // state's Index or the Staging has is not wanted, and a node the Index holds
 // stands for its whole subtree. Each piece Add accepts matches the hash that
-// named it and goes to the Staging. The assembled state is a candidate only:
-// its records are authentic for their hashes, but the caller verifies the
-// state against its held authority before committing it. A Walk is not safe
-// for concurrent use.
+// named it and goes to the Staging. The Walk also keeps every piece it read,
+// so another transfer that drops pieces from the shared Staging cannot break
+// it. The assembled state is a candidate only: its records are authentic for
+// their hashes, but the caller verifies the state against its held authority
+// before committing it. A Walk is not safe for concurrent use.
 type Walk struct {
 	// sharedObjectID is the object every hash binds.
 	sharedObjectID string
@@ -51,8 +52,13 @@ type Walk struct {
 	descriptor *Descriptor
 	// nodes holds the nodes read from staging or Add.
 	nodes map[Hash]*Node
+	// records holds the encoding of each record read from staging or Add.
+	records map[Hash][]byte
 	// wants holds every piece still lacking.
 	wants map[Hash]want
+	// queue holds the wanted pieces Next has not returned, in the order the
+	// walk found them.
+	queue []Hash
 }
 
 // NewWalk starts a walk of the state root names, a state of the object held
@@ -64,6 +70,7 @@ func NewWalk(root Hash, held *Index, staging *Staging) (*Walk, error) {
 		held:           held,
 		staging:        staging,
 		nodes:          make(map[Hash]*Node),
+		records:        make(map[Hash][]byte),
 		wants:          make(map[Hash]want),
 	}
 	if root == held.Root() {
@@ -81,6 +88,32 @@ func (w *Walk) Wants() []Hash {
 	}
 	slices.SortFunc(out, func(a, b Hash) int { return bytes.Compare(a[:], b[:]) })
 	return out
+}
+
+// Next returns a wanted piece it has not returned before, in the order the
+// walk found them, and false when it returned every piece wanted so far. A
+// fetch requests each piece Next returns once.
+func (w *Walk) Next() (Hash, bool) {
+	for len(w.queue) != 0 {
+		h := w.queue[0]
+		w.queue = w.queue[1:]
+		if _, ok := w.wants[h]; ok {
+			return h, true
+		}
+	}
+	return Hash{}, false
+}
+
+// Fetched reports whether the walk read the piece h names, from the Staging
+// or Add. A transfer that ends keeps or drops exactly these pieces.
+func (w *Walk) Fetched(h Hash) bool {
+	if _, ok := w.nodes[h]; ok {
+		return true
+	}
+	if _, ok := w.records[h]; ok {
+		return true
+	}
+	return h == w.root && w.descriptor != nil && w.root != w.held.Root()
 }
 
 // Done reports whether the walk lacks nothing.
@@ -116,6 +149,9 @@ func (w *Walk) Add(h Hash, data []byte) error {
 	}
 	if node != nil {
 		w.nodes[h] = node
+	}
+	if wt.kind == pieceRecord {
+		w.records[h] = data
 	}
 	return w.expand(h, wt)
 }
@@ -203,13 +239,17 @@ func (w *Walk) need(h Hash, wt want) error {
 		return nil
 	}
 
-	// Read a staged piece as if it arrived again.
+	// Read a staged piece as if it arrived again, and queue a piece the
+	// Staging lacks for Next.
 	w.wants[h] = wt
-	if data, ok := w.staging.Get(h); ok {
-		if err := w.Add(h, data); err != nil {
-			delete(w.wants, h)
-			return err
-		}
+	data, ok := w.staging.Get(h)
+	if !ok {
+		w.queue = append(w.queue, h)
+		return nil
+	}
+	if err := w.Add(h, data); err != nil {
+		delete(w.wants, h)
+		return err
 	}
 	return nil
 }
@@ -291,12 +331,12 @@ func (w *Walk) readTree(h Hash, level int, lo, hi []byte, leaf func([]byte, Hash
 	return nil
 }
 
-// record returns the held record h names, or nil and its staged encoding.
+// record returns the held record h names, or nil and its fetched encoding.
 func (w *Walk) record(h Hash) (Record, []byte, error) {
 	if record, ok := w.held.record(h); ok {
 		return record, nil, nil
 	}
-	data, ok := w.staging.Get(h)
+	data, ok := w.records[h]
 	if !ok {
 		return nil, nil, errors.Wrap(ErrMalformed, "tree names a missing record")
 	}

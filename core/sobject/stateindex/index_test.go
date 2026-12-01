@@ -358,3 +358,74 @@ func TestStagingLimit(t *testing.T) {
 		t.Fatalf("retain left %d bytes", staging.limit-staging.Room())
 	}
 }
+
+// TestRangeRefusesBrokenRanges assembles a piece from ranges, and checks that a
+// range that does not continue the piece, or changes its size, is refused
+// without changing the Range, and that an altered range yields bytes that do
+// not match the piece's hash.
+func TestRangeRefusesBrokenRanges(t *testing.T) {
+	// A piece of three ranges assembles to its bytes.
+	piece := bytes.Repeat([]byte("abcdefgh"), 4)
+	total := uint64(len(piece))
+	var r Range
+	for _, at := range []uint64{0, 12, 24} {
+		end := min(at+12, total)
+		done, err := r.Add(at, total, piece[at:end], total)
+		if err != nil || done != (end == total) {
+			t.Fatalf("range at %d: done %v, err %v", at, done, err)
+		}
+	}
+	if !bytes.Equal(r.Bytes(), piece) {
+		t.Fatal("assembled bytes differ from the piece")
+	}
+
+	// A piece over the limit, a gap, a duplicate, an overlap, a range past
+	// the piece, an empty range before the end and a changed size are each
+	// refused, and leave the Range where it was.
+	if _, err := (&Range{}).Add(0, total, piece[:12], total-1); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("oversized piece: %v", err)
+	}
+	var partial Range
+	if _, err := partial.Add(0, total, piece[:12], total); err != nil {
+		t.Fatal(err)
+	}
+	for name, add := range map[string]func() (bool, error){
+		"gap":       func() (bool, error) { return partial.Add(16, total, piece[16:20], total) },
+		"duplicate": func() (bool, error) { return partial.Add(0, total, piece[:12], total) },
+		"overlap":   func() (bool, error) { return partial.Add(8, total, piece[8:16], total) },
+		"past end":  func() (bool, error) { return partial.Add(12, total, bytes.Repeat([]byte("x"), 24), total) },
+		"empty":     func() (bool, error) { return partial.Add(12, total, nil, total) },
+		"resized":   func() (bool, error) { return partial.Add(12, total+1, piece[12:24], total+1) },
+	} {
+		if _, err := add(); !errors.Is(err, ErrMalformed) || partial.Next() != 12 || partial.Total() != total {
+			t.Fatalf("%s: err %v, next %d, total %d", name, err, partial.Next(), partial.Total())
+		}
+	}
+
+	// An altered range completes the Range, but the walk refuses the bytes
+	// as the piece its hash names.
+	src := mustBuild(t, testState(t, 4))
+	held := mustBuild(t, &sobject.SOState{Config: &sobject.SharedObjectConfig{}})
+	w, err := NewWalk(src.Root(), held, NewStaging(1<<20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, ok := w.Next()
+	if !ok {
+		t.Fatal("walk wants nothing")
+	}
+	data := slices.Clone(mustGet(t, src, h))
+	var altered Range
+	half := uint64(len(data) / 2)
+	if _, err := altered.Add(0, uint64(len(data)), data[:half], uint64(len(data))); err != nil {
+		t.Fatal(err)
+	}
+	tail := slices.Clone(data[half:])
+	tail[0] ^= 1
+	if done, err := altered.Add(half, uint64(len(data)), tail, 0); !done || err != nil {
+		t.Fatalf("altered range: done %v, err %v", done, err)
+	}
+	if err := w.Add(h, altered.Bytes()); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("altered piece: %v", err)
+	}
+}
