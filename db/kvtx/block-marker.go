@@ -45,5 +45,14 @@ type AttestGate interface {
 	// committed before the Land and none of the Land's own.
 	//
 	// It must not commit or discard tx.
+	//
+	// It reports false while a write other than the Land's own is between
+	// BeginWrite and its end: a write the store below stored without applying
+	// the marker is queued only after it, and must not attest in between.
 	AttestSettled(ctx context.Context, tx Tx) (bool, error)
+	// BeginWrite counts a write that carries the gate as in flight until the
+	// returned function is called. The writer calls it before the write
+	// reaches the store, and ends it after the write and any marking that
+	// follows it.
+	BeginWrite() (end func())
 }

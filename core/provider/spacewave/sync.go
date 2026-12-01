@@ -56,6 +56,8 @@ type syncController struct {
 	// the cache, so a cache write queues its blocks in its own transaction.
 	// Empty queues each write after it.
 	queueID string
+	// writing counts the cache writes between BeginWrite and its end.
+	writing atomic.Int64
 	// client resolves the account's current session client for each request.
 	client func() (*SessionClient, error)
 	// resourceID is the cloud block store ID.

@@ -72,6 +72,10 @@ func (g attestGate) AttestSettled(ctx context.Context, tx kvtx.Tx) (bool, error)
 	return !pending, err
 }
 
+// BeginWrite counts nothing: the stand-in queue records every write in its
+// transaction.
+func (attestGate) BeginWrite() func() { return func() {} }
+
 // newAttestOverlay returns a write-cache overlay with v as its cache over an
 // empty in-memory backing store, as a cloud Space layers its local cache, and
 // that backing store. Its writes to v carry an attestGate over *settled, which

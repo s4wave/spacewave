@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/s4wave/spacewave/db/block"
-	"github.com/s4wave/spacewave/db/kvtx"
 )
 
 // SetRoots moves the roots on the inner store and marks the blocks it wrote,
@@ -23,7 +22,8 @@ func (m *MarkingStore) SetRoots(ctx context.Context, entries []*block.PutBatchEn
 
 	// Mark in the storing transaction.
 	if m.marker != nil {
-		ctx, req := kvtx.WithBlockMarker(ctx, m.marker)
+		ctx, req, end := m.beginMarked(ctx)
+		defer end()
 		if err := m.StoreOps.SetRoots(ctx, entries, roots); err != nil {
 			return err
 		}

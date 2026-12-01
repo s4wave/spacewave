@@ -148,7 +148,23 @@ func (s *syncController) uploadsSettled(ctx context.Context) (bool, error) {
 // root, so no cache write commits between the read and the root. The linked
 // lane is read from memory: its chunks live in their files, which the cache's
 // collector never frees.
+//
+// It also refuses while a cache write other than the caller's is in flight. A
+// write that reaches no Volume transaction stores its block unqueued and is
+// queued by MarkDirty after it, so the queue alone would read settled in
+// between. Cost: one atomic load; a write in flight refuses an attest that
+// the queue it is about to fill would refuse a moment later.
 func (s *syncController) AttestSettled(ctx context.Context, tx kvtx.Tx) (bool, error) {
+	// Refuse while another cache write is in flight. The Land's own write
+	// carries this gate's request, and its count is its own.
+	writing := s.writing.Load()
+	if req := kvtx.GetBlockMarkRequest(ctx); req != nil && req.GetMarker() == kvtx.BlockMarker(s) {
+		writing--
+	}
+	if writing != 0 {
+		return false, nil
+	}
+
 	// Refuse while the linked lane holds chunks.
 	if s.linked != nil && !s.linked.settled() {
 		return false, nil
@@ -160,6 +176,12 @@ func (s *syncController) AttestSettled(ctx context.Context, tx kvtx.Tx) (bool, e
 		return false, err
 	}
 	return mark.low > mark.last, nil
+}
+
+// BeginWrite counts a cache write as in flight until end, for AttestSettled.
+func (s *syncController) BeginWrite() (end func()) {
+	s.writing.Add(1)
+	return func() { s.writing.Add(-1) }
 }
 
 // writePendingUploadState records the summary in the marker transaction. A

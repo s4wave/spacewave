@@ -100,7 +100,8 @@ func (m *MarkingStore) PutBlock(ctx context.Context, data []byte, opts *block.Pu
 
 	// Mark in the storing transaction.
 	if m.marker != nil {
-		ctx, req := kvtx.WithBlockMarker(ctx, m.marker)
+		ctx, req, end := m.beginMarked(ctx)
+		defer end()
 		ref, existed, err := m.StoreOps.PutBlock(ctx, data, opts)
 		if err == nil && !ref.GetEmpty() && !req.Applied() {
 			err = m.markUnapplied(ctx, []Mark{{Hash: ref.GetHash(), Size: int64(len(data)), At: time.Now()}})
@@ -132,7 +133,8 @@ func (m *MarkingStore) PutBlockBatch(ctx context.Context, entries []*block.PutBa
 
 	// Mark in the storing transaction.
 	if m.marker != nil {
-		ctx, req := kvtx.WithBlockMarker(ctx, m.marker)
+		ctx, req, end := m.beginMarked(ctx)
+		defer end()
 		existed, err := m.StoreOps.PutBlockBatch(ctx, entries)
 		if err != nil {
 			return nil, err
@@ -151,6 +153,19 @@ func (m *MarkingStore) PutBlockBatch(ctx context.Context, entries []*block.PutBa
 		return nil, err
 	}
 	return existed, m.markEntries(ctx, entries)
+}
+
+// beginMarked returns ctx carrying a request to mark the write with marker,
+// the request, and the function that ends the write. A marker that is a
+// kvtx.AttestGate counts the write as in flight until end, so no root attests
+// between a write the store below left unmarked and its marking after it.
+func (m *MarkingStore) beginMarked(ctx context.Context) (context.Context, *kvtx.BlockMarkRequest, func()) {
+	// Carry the marker, and count the write on a gate.
+	ctx, req := kvtx.WithBlockMarker(ctx, m.marker)
+	if gate, ok := m.marker.(kvtx.AttestGate); ok {
+		return ctx, req, gate.BeginWrite()
+	}
+	return ctx, req, func() {}
 }
 
 // markUnapplied marks blocks a transaction-marked write stored without

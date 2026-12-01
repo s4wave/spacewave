@@ -348,17 +348,17 @@ func TestSessionPeerFillClosesAttestGate(t *testing.T) {
 	}
 }
 
-// gateReadingVolume stores each block in a Volume, owned by the cache bucket,
-// then reads the attest gate before the write returns: a gate read between a
+// queueReadingVolume stores each block in a Volume, owned by the cache bucket,
+// then reads the upload queue before the write returns: a read between a
 // cache write and anything that follows it.
-type gateReadingVolume struct {
+type queueReadingVolume struct {
 	*volume_kvtx.Volume
-	// read reads the gate.
+	// read reads the queue.
 	read func()
 }
 
-// PutBlock stores the block, then reads the gate.
-func (g gateReadingVolume) PutBlock(ctx context.Context, data []byte, opts *block.PutOpts) (*block.BlockRef, bool, error) {
+// PutBlock stores the block, then reads the queue.
+func (g queueReadingVolume) PutBlock(ctx context.Context, data []byte, opts *block.PutOpts) (*block.BlockRef, bool, error) {
 	ref, existed, err := g.PrepareOwnedBlock(ctx, "cache", data, opts)
 	g.read()
 	return ref, existed, err
@@ -366,7 +366,8 @@ func (g gateReadingVolume) PutBlock(ctx context.Context, data []byte, opts *bloc
 
 // TestCacheWriteQueuesInItsTransaction checks that a cache write and a cache
 // fill are queued for upload in the Volume transaction that stores them, so
-// no read of the attest gate sees the block stored and unqueued.
+// no read of the queue sees the block stored and unqueued, and a crash cannot
+// keep one without the other.
 func TestCacheWriteQueuesInItsTransaction(t *testing.T) {
 	for _, opts := range []*block.PutOpts{{RefsKnown: true}, {RefsKnown: true, CacheFill: true}} {
 		// Open a Volume holding the cache's blocks and the upload queue.
@@ -383,14 +384,20 @@ func TestCacheWriteQueuesInItsTransaction(t *testing.T) {
 		t.Cleanup(release)
 		syncer := &syncController{le: logrus.NewEntry(logrus.New()), store: queue, queueID: "test/queue"}
 
-		// Read the gate as the Volume's write returns.
-		var settled []bool
-		upper := gateReadingVolume{Volume: vol, read: func() {
-			ok, err := syncer.uploadsSettled(ctx)
+		// Read the queue as the Volume's write returns.
+		var queued []bool
+		upper := queueReadingVolume{Volume: vol, read: func() {
+			tx, err := queue.NewTransaction(ctx, false)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer tx.Discard()
+			mark, err := readUploadWatermark(ctx, tx)
 			if err != nil {
 				t.Error(err)
 			}
-			settled = append(settled, ok)
+			queued = append(queued, mark.low <= mark.last)
 		}}
 		syncer.upper = upper
 		writes, fills := syncer.markCache(upper)
@@ -401,8 +408,72 @@ func TestCacheWriteQueuesInItsTransaction(t *testing.T) {
 		if _, _, err := store.PutBlock(ctx, []byte("cached"), opts); err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(settled, []bool{false}) {
-			t.Fatalf("cache fill %v: gate reads %v as the block is stored, want [false]", opts.GetCacheFill(), settled)
+		if !slices.Equal(queued, []bool{true}) {
+			t.Fatalf("cache fill %v: queue reads %v as the block is stored, want [true]", opts.GetCacheFill(), queued)
 		}
+	}
+}
+
+// gateReadingStore stores each block in a store that runs no Volume
+// transaction, so the write's marker stays unapplied, then reads the attest
+// gate before the write returns and MarkDirty queues the block.
+type gateReadingStore struct {
+	block.StoreOps
+	// read reads the gate.
+	read func()
+}
+
+// PutBlock stores the block, then reads the gate.
+func (g gateReadingStore) PutBlock(ctx context.Context, data []byte, opts *block.PutOpts) (*block.BlockRef, bool, error) {
+	ref, existed, err := g.StoreOps.PutBlock(ctx, data, opts)
+	g.read()
+	return ref, existed, err
+}
+
+// TestUnmarkedCacheWriteClosesAttestGate checks that a cache write the store
+// below stores without applying its marker keeps the attest gate closed until
+// MarkDirty has queued it, and that the Land's own write does not close the
+// gate on itself. A root attested in between would let the collector free the
+// only copy of the unqueued block.
+func TestUnmarkedCacheWriteClosesAttestGate(t *testing.T) {
+	// Read the gate as a write that reached no Volume transaction returns.
+	ctx := t.Context()
+	syncer := &syncController{le: logrus.NewEntry(logrus.New()), store: newSyncTestKvStore(), queueID: "test/queue"}
+	var settled []bool
+	upper := gateReadingStore{StoreOps: newSyncTestBlockStore(), read: func() {
+		ok, err := syncer.uploadsSettled(ctx)
+		if err != nil {
+			t.Error(err)
+		}
+		settled = append(settled, ok)
+	}}
+	syncer.upper = upper
+	writes, _ := syncer.markCache(upper)
+	if _, _, err := writes.PutBlock(ctx, []byte("unmarked"), &block.PutOpts{RefsKnown: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(settled, []bool{false}) {
+		t.Fatalf("gate reads %v as the unmarked block is stored, want [false]", settled)
+	}
+
+	// On an empty queue, a Land's own write leaves the gate settled, and any
+	// other write in flight closes it.
+	empty := &syncController{le: logrus.NewEntry(logrus.New()), store: newSyncTestKvStore(), queueID: "test/queue"}
+	tx, err := empty.store.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	end := empty.BeginWrite()
+	landCtx, _ := kvtx.WithBlockMarker(ctx, empty)
+	if ok, err := empty.AttestSettled(landCtx, tx); err != nil || !ok {
+		t.Fatalf("Land's own write: settled %v err %v, want settled", ok, err)
+	}
+	if ok, err := empty.AttestSettled(ctx, tx); err != nil || ok {
+		t.Fatalf("other write in flight: settled %v err %v, want closed", ok, err)
+	}
+	end()
+	if ok, err := empty.AttestSettled(ctx, tx); err != nil || !ok {
+		t.Fatalf("no write in flight: settled %v err %v, want settled", ok, err)
 	}
 }
