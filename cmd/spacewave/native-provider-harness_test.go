@@ -9,14 +9,13 @@ import (
 
 	aperture_cli "github.com/aperturerobotics/cli"
 	cli_entrypoint "github.com/s4wave/spacewave/bldr/cli/entrypoint"
+	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
 	"github.com/sirupsen/logrus"
 )
 
 func TestNativeProviderHarnessRequiresEndpointBeforeLookup(t *testing.T) {
-	original := nativeProviderHarnessEndpoint
-	nativeProviderHarnessEndpoint = ""
-	t.Cleanup(func() { nativeProviderHarnessEndpoint = original })
+	t.Setenv(nativeProviderHarnessEndpointEnvKey, "")
 	t.Setenv("SPACEWAVE_CLOUD_BASE_URL", "https://cloud.example.invalid")
 
 	lookupCalled := false
@@ -35,9 +34,7 @@ func TestNativeProviderHarnessRequiresEndpointBeforeLookup(t *testing.T) {
 
 func TestNativeProviderHarnessConfigSetLoopbackEndpoint(t *testing.T) {
 	const endpoint = "http://127.0.0.1:43127"
-	original := nativeProviderHarnessEndpoint
-	nativeProviderHarnessEndpoint = endpoint
-	t.Cleanup(func() { nativeProviderHarnessEndpoint = original })
+	t.Setenv(nativeProviderHarnessEndpointEnvKey, endpoint)
 
 	sets, err := nativeProviderHarnessConfigSet(context.Background(), nil, nil)
 	if err != nil {
@@ -58,6 +55,35 @@ func TestNativeProviderHarnessConfigSetLoopbackEndpoint(t *testing.T) {
 		conf.GetAccountEndpoint() != endpoint ||
 		conf.GetPublicBaseUrl() != endpoint {
 		t.Fatalf("provider endpoints = %q, %q, %q; want %q", conf.GetEndpoint(), conf.GetAccountEndpoint(), conf.GetPublicBaseUrl(), endpoint)
+	}
+
+	// The local provider keeps its compiled config and signals via the fixture.
+	localEntry := sets[0]["provider-local"]
+	if localEntry == nil {
+		t.Fatal("provider-local config missing")
+	}
+	localConf, ok := localEntry.GetConfig().(*provider_local.Config)
+	if !ok {
+		t.Fatalf("provider-local config has type %T", localEntry.GetConfig())
+	}
+	if got := localConf.GetSignalingUrl(); got != endpoint {
+		t.Fatalf("provider-local signalingUrl = %q, want %q", got, endpoint)
+	}
+	embedded, err := embeddedProviderLocalConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	embedded.SignalingUrl = endpoint
+	if !localConf.EqualVT(embedded) {
+		t.Fatalf("provider-local override changed more than the signaling URL: %v", localConf)
+	}
+}
+
+func TestNativeProviderHarnessConfigSetWithoutEndpoint(t *testing.T) {
+	t.Setenv(nativeProviderHarnessEndpointEnvKey, "")
+	sets, err := nativeProviderHarnessConfigSet(context.Background(), nil, nil)
+	if err != nil || len(sets) != 0 {
+		t.Fatalf("config sets without an endpoint = %v, %v; want none", sets, err)
 	}
 }
 
@@ -88,9 +114,7 @@ func TestNativeProviderHarnessEndpointShapes(t *testing.T) {
 
 func TestNativeProviderHarnessEndpointIsolation(t *testing.T) {
 	const endpoint = "http://127.0.0.1:43127"
-	original := nativeProviderHarnessEndpoint
-	nativeProviderHarnessEndpoint = endpoint
-	t.Cleanup(func() { nativeProviderHarnessEndpoint = original })
+	t.Setenv(nativeProviderHarnessEndpointEnvKey, endpoint)
 	for _, key := range nativeProviderHarnessEndpointEnv {
 		t.Setenv(key, "https://cloud.example.invalid")
 	}
