@@ -1,6 +1,7 @@
 package provider_spacewave
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -326,7 +327,7 @@ func TestCloudAnchorOnlyPeerImport(t *testing.T) {
 		return account.readVerifiedSOHistoryEntry(ctx, testSharedObjectID, hash)
 	}
 	open := func(cache *api.VerifiedSOStateCache, bootstrap bool) *cloudSOHost {
-		anchor := bootstrap && validateVerifiedAnchor(ctx, cache, read) == nil
+		anchor := bootstrap && validateVerifiedAnchor(ctx, testSharedObjectID, cache, read) == nil
 		if bootstrap && !anchor {
 			t.Fatal("persisted anchor does not validate")
 		}
@@ -388,6 +389,30 @@ func TestCloudAnchorOnlyPeerImport(t *testing.T) {
 	cancelSeed()
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("seed against a lagging cloud = %v, want the deadline", err)
+	}
+	anchorOnly(host, 1)
+
+	// A config change off the held head is refused, though the anchor holds
+	// no content to check it against.
+	_, pid3 := generateTestKeypair(t)
+	forked := initial.Config.CloneVT()
+	forked.Participants = append(forked.Participants, &sobject.SOParticipantConfig{PeerId: pid3.String(), Role: sobject.SOParticipantRole_SOParticipantRole_READER})
+	fork, err := sobject.BuildSOConfigChange(testSharedObjectID, initial.Config, forked, sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_PARTICIPANT, priv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.acceptConfigMutation(ctx, fork, nil, nil, false); err == nil {
+		t.Fatal("config change off the held anchor accepted")
+	}
+	if head := host.heldCtr.GetValue().GetState().GetConfig().GetConfigChainHash(); !bytes.Equal(head, anchored.GetVerifiedConfigChainHash()) {
+		t.Fatal("config change off the held anchor replaced it")
+	}
+
+	// A snapshot carrying the anchor alone, with no signed checkpoint, does
+	// not hydrate it: no signature backs its claim that the object is empty.
+	bare := host.heldCtr.GetValue().GetState().CloneVT()
+	if err := host.soHost.ImportPeerSnapshot(ctx, bare, nil, pid, nil); err == nil {
+		t.Fatal("unsigned empty snapshot hydrated the anchor")
 	}
 	anchorOnly(host, 1)
 

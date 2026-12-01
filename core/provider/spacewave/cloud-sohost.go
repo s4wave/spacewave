@@ -1225,7 +1225,7 @@ func (h *cloudSOHost) acceptConfigMutation(
 
 	// A completed server request may race a peer import or the config chain
 	// verifier. Either may already hold this entry and its successors.
-	// Never regress held authority.
+	// Never regress held authority, which an anchor holds without content.
 	retained, err := h.readConfigEntry(ctx, h.soID, newHash)
 	if err != nil {
 		return err
@@ -1233,7 +1233,7 @@ func (h *cloudSOHost) acceptConfigMutation(
 	if retained != nil {
 		return h.settleHeldConfig(ctx, settle, newHash)
 	}
-	if current := h.stateCtr.GetValue(); current != nil {
+	if current := h.heldCtr.GetValue().GetState(); current != nil {
 		if bytes.Equal(current.GetConfig().GetConfigChainHash(), newHash) {
 			return h.settleHeldConfig(ctx, settle, newHash)
 		}

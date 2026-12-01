@@ -401,15 +401,16 @@ func writeVerifiedSOHistoryEntry(ctx context.Context, tx kvtx.Tx, soID string, c
 	return nil
 }
 
-// validateVerifiedAnchor checks that cache holds a config anchor a peer import
-// may start from: a structurally valid current config whose head is the
-// verified head, a genesis hash, and a retained history entry at that head
-// whose hash matches. read returns the retained entry by hash, or nil when it
-// is absent. A record that fails any check is not trusted as an anchor: only a
+// validateVerifiedAnchor checks that cache holds a config anchor of soID a
+// peer import may start from: a structurally valid current config whose head
+// is the verified head, a genesis hash, and a retained history entry at that
+// head whose hash matches and whose config is the current config. read returns
+// the retained entry by hash, or nil when it is absent. A record that fails any check is not trusted as an anchor: only a
 // signed suffix verified from a checked anchor may grant authority, so an
 // inconsistent record must mount as if it were absent.
 func validateVerifiedAnchor(
 	ctx context.Context,
+	soID string,
 	cache *api.VerifiedSOStateCache,
 	read func(context.Context, []byte) (*sobject.SOConfigChange, error),
 ) error {
@@ -446,6 +447,12 @@ func validateVerifiedAnchor(
 	}
 	if !bytes.Equal(hash, head) {
 		return errors.New("retained head does not match its hash")
+	}
+
+	// The head entry authenticates the current config: the hash binds the
+	// entry, not the config beside it, so an edited config must not pass.
+	if _, err := sobject.VerifyConfigLineage(soID, config, []*sobject.SOConfigChange{entry}); err != nil {
+		return errors.Wrap(err, "current config is not the retained head's")
 	}
 	return nil
 }

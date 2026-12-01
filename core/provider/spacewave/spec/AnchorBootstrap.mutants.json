@@ -37,8 +37,8 @@
         "Admit ==\n  /\\ phase \\in {\"NoAnchor\", \"AnchorOnly\", \"Hydrated\"}"
       ],
       [
-        "PeerSnapshot(c, forged) ==\n  /\\ phase \\in {\"AnchorOnly\", \"Hydrated\"}",
-        "PeerSnapshot(c, forged) ==\n  /\\ phase \\in {\"NoAnchor\", \"AnchorOnly\", \"Hydrated\"}"
+        "PeerSnapshot(c, forged, signed) ==\n  /\\ phase \\in {\"AnchorOnly\", \"Hydrated\"}",
+        "PeerSnapshot(c, forged, signed) ==\n  /\\ phase \\in {\"NoAnchor\", \"AnchorOnly\", \"Hydrated\"}"
       ]
     ],
     "expect": "AuthorityGenuine"
@@ -67,8 +67,8 @@
     "name": "the cloud seed replaces a newer accepted config",
     "replace": [
       [
-        "/\\ c >= trusted\n  /\\ Commit(c, TRUE)",
-        "/\\ Commit(c, TRUE)"
+        "/\\ c >= trusted\n  /\\ Commit(c, TRUE, TRUE)",
+        "/\\ Commit(c, TRUE, TRUE)"
       ]
     ],
     "expect": "NoRollback"
@@ -82,5 +82,15 @@
       ]
     ],
     "expect": "RevokedHidesContent"
+  },
+  {
+    "name": "an unsigned snapshot hydrates a host without content",
+    "replace": [
+      [
+        "Hydrates(signed) == phase # \"Hydrated\" => signed",
+        "Hydrates(signed) == TRUE"
+      ]
+    ],
+    "expect": "NoSyntheticVisible"
   }
 ]

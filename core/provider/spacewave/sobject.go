@@ -314,7 +314,7 @@ func (t *sobjectTracker) executeSharedObjectTracker(rctx context.Context) (rerr 
 	// Trust the cache's config anchor without content only when it validates.
 	anchor := false
 	if verifiedCache != nil && cloudBlkStore.syncer.anchorBootstrap() {
-		if err := validateVerifiedAnchor(hostCtx, verifiedCache, readRetained); err != nil {
+		if err := validateVerifiedAnchor(hostCtx, sharedObjectID, verifiedCache, readRetained); err != nil {
 			le.WithError(err).Warn("verified SO cache holds no valid anchor")
 		} else {
 			anchor = true

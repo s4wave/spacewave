@@ -95,13 +95,14 @@ func TestValidateVerifiedAnchor(t *testing.T) {
 	}
 
 	// The written record is an anchor.
-	if err := validateVerifiedAnchor(ctx, cache, read); err != nil {
+	if err := validateVerifiedAnchor(ctx, testSharedObjectID, cache, read); err != nil {
 		t.Fatalf("valid anchor refused: %v", err)
 	}
 
 	// Each inconsistency refuses the record.
 	forged := genesis.CloneVT()
 	forged.ConfigSeqno = 9
+	_, pid2 := generateTestKeypair(t)
 	cases := []struct {
 		name   string
 		mutate func(*api.VerifiedSOStateCache)
@@ -111,6 +112,9 @@ func TestValidateVerifiedAnchor(t *testing.T) {
 		{name: "head mismatch", mutate: func(c *api.VerifiedSOStateCache) { c.VerifiedConfigChainHash = []byte("other head") }},
 		{name: "seqno mismatch", mutate: func(c *api.VerifiedSOStateCache) { c.VerifiedConfigChainSeqno = 3 }},
 		{name: "empty genesis", mutate: func(c *api.VerifiedSOStateCache) { c.GenesisHash = nil }},
+		{name: "edited config", mutate: func(c *api.VerifiedSOStateCache) {
+			c.CurrentConfig.Participants = append(c.CurrentConfig.Participants, &sobject.SOParticipantConfig{PeerId: pid2.String(), Role: sobject.SOParticipantRole_SOParticipantRole_OWNER})
+		}},
 		{name: "missing history entry", read: func(context.Context, []byte) (*sobject.SOConfigChange, error) { return nil, nil }},
 		{name: "retained entry with another hash", read: func(context.Context, []byte) (*sobject.SOConfigChange, error) { return forged, nil }},
 	}
@@ -123,7 +127,7 @@ func TestValidateVerifiedAnchor(t *testing.T) {
 		if tc.read != nil {
 			r = tc.read
 		}
-		if err := validateVerifiedAnchor(ctx, next, r); err == nil {
+		if err := validateVerifiedAnchor(ctx, testSharedObjectID, next, r); err == nil {
 			t.Fatalf("%s: inconsistent anchor accepted", tc.name)
 		}
 	}

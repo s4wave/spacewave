@@ -7,7 +7,9 @@ EXTENDS Naturals
    and import a candidate proven from the anchor, but nothing is published to
    replay watchers until content is accepted. Configs 1..MaxCfg are the
    genuine signed chain; a forged offer carries a config no suffix from a held
-   anchor proves. A config at or above RevokeAt removes the local reader.
+   anchor proves. A candidate without a signed checkpoint carries no
+   records: it claims the object was never written, which only the cloud
+   may vouch for. A config at or above RevokeAt removes the local reader.
    Receiving and verifying are folded into one import step, because the
    peer import's capture, prepare and commit make the commit atomic
    against the captured version. *)
@@ -70,15 +72,16 @@ Mount ==
   /\ UNCHANGED <<cache, forgedTrusted, rolledBack, advertisedEmpty>>
 
 \* Commit persists the record before publishing, so a crash after commit
-\* remounts the committed record.
-Commit(c, content) ==
+\* remounts the committed record. real is FALSE when the published content
+\* is the anchor alone.
+Commit(c, content, real) ==
   /\ rolledBack' = (rolledBack \/ c < trusted)
   /\ trusted' = c
   /\ IF ~Readable(c)
        THEN /\ phase' = "Revoked" /\ visible' = NoState
             /\ cache' = [rec |-> "anchor", cfg |-> c]
        ELSE IF content
-              THEN /\ phase' = "Hydrated" /\ visible' = [cfg |-> c, real |-> TRUE]
+              THEN /\ phase' = "Hydrated" /\ visible' = [cfg |-> c, real |-> real]
                    /\ cache' = [rec |-> "full", cfg |-> c]
               ELSE /\ phase' = phase
                    /\ visible' = IF phase = "Hydrated" THEN [cfg |-> c, real |-> TRUE] ELSE visible
@@ -89,7 +92,7 @@ Commit(c, content) ==
 CloudSeed(c) ==
   /\ phase \in {"NoAnchor", "AnchorOnly", "Hydrated"}
   /\ c >= trusted
-  /\ Commit(c, TRUE)
+  /\ Commit(c, TRUE, TRUE)
   /\ UNCHANGED <<admitted, forgedTrusted, corruptTrusted, advertisedEmpty>>
 
 \* SOSync admission reads authority, not content.
@@ -105,14 +108,20 @@ Admit ==
 \* any self-consistent genesis would verify, so import needs an anchor.
 Verified(forged) == trusted = None \/ ~forged
 
-\* ImportPeerSnapshot: a candidate with content, at or after the anchor.
-PeerSnapshot(c, forged) ==
+\* Only a candidate with signed records hydrates a host without content. A
+\* Hydrated host merges any candidate into the content it holds.
+Hydrates(signed) == phase # "Hydrated" => signed
+
+\* ImportPeerSnapshot: a candidate at or after the anchor; signed is FALSE
+\* when it carries no signed checkpoint.
+PeerSnapshot(c, forged, signed) ==
   /\ phase \in {"AnchorOnly", "Hydrated"}
   /\ admitted
   /\ c > trusted \/ (c = trusted /\ phase = "AnchorOnly")
   /\ Verified(forged)
+  /\ Hydrates(signed)
   /\ forgedTrusted' = (forgedTrusted \/ forged)
-  /\ Commit(c, TRUE)
+  /\ Commit(c, TRUE, signed \/ phase = "Hydrated")
   /\ UNCHANGED <<admitted, corruptTrusted, advertisedEmpty>>
 
 \* ImportPeerConfig: config changes alone advance the anchor.
@@ -122,7 +131,7 @@ PeerConfig(c, forged) ==
   /\ c > trusted
   /\ Verified(forged)
   /\ forgedTrusted' = (forgedTrusted \/ forged)
-  /\ Commit(c, FALSE)
+  /\ Commit(c, FALSE, TRUE)
   /\ UNCHANGED <<admitted, corruptTrusted, advertisedEmpty>>
 
 \* SOSync advertises its held state only with content.
@@ -149,7 +158,7 @@ Corrupt ==
 Next ==
   \/ Mount \/ Admit \/ Advertise \/ Crash \/ Corrupt
   \/ \E c \in Cfgs : CloudSeed(c)
-  \/ \E c \in Cfgs, f \in BOOLEAN : PeerSnapshot(c, f) \/ PeerConfig(c, f)
+  \/ \E c \in Cfgs, f, g \in BOOLEAN : PeerSnapshot(c, f, g) \/ PeerConfig(c, f)
 
 Spec == Init /\ [][Next]_vars
 

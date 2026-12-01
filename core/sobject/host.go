@@ -341,6 +341,9 @@ func (s *SOHost) ImportPeerConfig(
 // authenticated the candidate configuration against this captured state.
 // hydrate records the merge even when it equals the captured state, because
 // the captured state is authority alone and the merge is the first content.
+// That content must carry a signed checkpoint: a state without one claims the
+// object was never written, which no signature backs, so only the cloud may
+// make that claim.
 func (s *SOHost) mergePeerSnapshot(
 	ctx context.Context,
 	lock SOStateLock,
@@ -391,6 +394,11 @@ func (s *SOHost) mergePeerSnapshot(
 		if err := validateAccess(ctx, next); err != nil {
 			return errors.Wrap(err, "inaccessible peer snapshot")
 		}
+	}
+
+	// Hydrate only from signed content.
+	if hydrate && next.GetCheckpoint() == nil {
+		return errors.New("peer snapshot has no checkpoint to hydrate from")
 	}
 
 	// Avoid publishing unchanged snapshots back through watches or provider writes.
