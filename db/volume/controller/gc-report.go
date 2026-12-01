@@ -24,6 +24,20 @@ type passReport struct {
 	passes uint64
 	// since is when the first summed pass ended.
 	since time.Time
+	// proof sums the front proofs run between the passes.
+	proof block_gc.FrontProof
+}
+
+// addProof sums proof, a front proof run after a pass, into the report.
+func (r *passReport) addProof(proof *block_gc.FrontProof) {
+	// Sum the counts and the rebuild's tally.
+	p := &r.proof
+	p.Read += proof.Read
+	p.Absent += proof.Absent
+	p.Proved += proof.Proved
+	p.Unproved += proof.Unproved
+	p.Rebuild.Rewritten += proof.Rebuild.Rewritten
+	p.Rebuild.Dropped += proof.Rebuild.Dropped
 }
 
 // add sums res, a pass that ended at now, into the report.
@@ -77,7 +91,7 @@ func (r *passReport) due(now time.Time) bool {
 func (r *passReport) settling() bool {
 	s := &r.sum
 	return s.FrontScanned != 0 || s.Unmarked != 0 || s.Seeded != 0 || s.Popped != 0 ||
-		s.Parked != 0 || s.Swept != 0 || s.Flipped || s.Settled
+		s.Parked != 0 || s.Swept != 0 || s.Flipped || s.Settled || r.proof.Read != 0 || r.proof.Absent != 0
 }
 
 // log writes the summed passes that changed anything, at Info only when one
@@ -85,7 +99,7 @@ func (r *passReport) settling() bool {
 func (r *passReport) log(le *logrus.Entry) {
 	// Take the sum and empty the report, then skip passes that changed
 	// nothing.
-	s := r.sum
+	s, proof := r.sum, r.proof
 	settling, passes := r.settling(), r.passes
 	*r = passReport{}
 	if s.Netted == 0 && s.Freed == 0 && s.Lapsed == 0 && !settling {
@@ -121,6 +135,15 @@ func (r *passReport) log(le *logrus.Entry) {
 		WithField("settled", s.Settled)
 	if s.FrontDone {
 		le = le.WithField("front", s.Front)
+	}
+	if proof.Read != 0 || proof.Absent != 0 {
+		le = le.
+			WithField("front-proof-read", proof.Read).
+			WithField("front-proof-absent", proof.Absent).
+			WithField("front-proved", proof.Proved).
+			WithField("front-unproved", proof.Unproved).
+			WithField("front-proof-rewritten", proof.Rebuild.Rewritten).
+			WithField("front-proof-dropped", proof.Rebuild.Dropped)
 	}
 	le.Info("gc passes completed")
 }

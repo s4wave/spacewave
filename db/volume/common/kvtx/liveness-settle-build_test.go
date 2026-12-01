@@ -2,6 +2,7 @@ package kvtx
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"slices"
@@ -689,6 +690,110 @@ func testLivenessSettleBuild(t *testing.T,
 		requireStored(t, v, tr, true, "A")
 		requireStored(t, v, tr, false, "U", "K")
 		requireAudit(t, v, 0)
+	})
+
+	// prover registers on v a front prover that answers each block of tr with
+	// answer, given its true children, and counts the openings.
+	prover := func(v *Volume, tr testTree, answer func(name string, refs []*block.BlockRef) ([]*block.BlockRef, bool)) *int {
+		opened := new(int)
+		names := make(map[string]string, len(tr))
+		for name, e := range tr {
+			names[e.Ref.MarshalString()] = name
+		}
+		release := v.AddFrontProver(func(context.Context) (block_gc.ProveFunc, error) {
+			*opened++
+			return func(_ context.Context, ref *block.BlockRef, _ []byte, _ []*block.BlockRef) ([]*block.BlockRef, bool, error) {
+				name := names[ref.MarshalString()]
+				refs, ok := answer(name, tr[name].Refs)
+				return refs, ok, nil
+			}, nil
+		})
+		t.Cleanup(release)
+		return opened
+	}
+	// proveFront runs v.ProveFront and fails the test on an error.
+	proveFront := func(t *testing.T, v *Volume) block_gc.FrontProof {
+		t.Helper()
+		proof, err := v.ProveFront(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return proof
+	}
+
+	t.Run("front proof settles without a walk", func(t *testing.T) {
+		// A root moves onto the unreached U, whose unverified list holds the
+		// flip from the front. The front proof proves U's list from its
+		// bytes, which pushes the unverified K onto the front, and then K's.
+		// The front empties without a walk, the old generation flips and
+		// settles, and the sweep keeps U and K, which main reaches.
+		v, clk, store, tr := oldU(t, false)
+		if err := rootOnto(t, v, tr, "U"); err != nil {
+			t.Fatal(err)
+		}
+		opened := prover(v, tr, func(_ string, refs []*block.BlockRef) ([]*block.BlockRef, bool) { return refs, true })
+		var proved uint64
+		collectUntil(t, v, clk, func(res block_gc.CollectResult) bool {
+			if !res.Settled {
+				proved += proveFront(t, v).Proved
+			}
+			return res.Settled
+		})
+		if proved != 2 || *opened == 0 || countPrefix(t, store, front) != 0 {
+			t.Fatalf("front proof proved %d lists in %d passes, want U and K proved and the front empty", proved, *opened)
+		}
+		requireStored(t, v, tr, true, "A", "U", "K")
+		requireAudit(t, v, 0)
+	})
+
+	t.Run("front proof that cannot prove keeps the front", func(t *testing.T) {
+		// A prover that proves nothing, as for a block under another
+		// transform, leaves U on the front, so the flip waits and the walk
+		// settles it with K kept.
+		v, clk, store, tr := oldU(t, false)
+		if err := rootOnto(t, v, tr, "U"); err != nil {
+			t.Fatal(err)
+		}
+		prover(v, tr, func(string, []*block.BlockRef) ([]*block.BlockRef, bool) { return nil, false })
+		for range 3 {
+			clk.Add(block_gc.DefaultGrace + time.Second)
+			if res := collectAll(t, v); res.Flipped {
+				t.Fatalf("collect with U unproved = %+v, want no flip", res)
+			}
+			if proof := proveFront(t, v); proof.Proved != 0 || proof.Unproved != 1 {
+				t.Fatalf("front proof = %+v, want U read and unproved", proof)
+			}
+		}
+		if !has(t, store, front, tr["U"].Ref) {
+			t.Fatal("an unproved U left the front")
+		}
+		requireKept(t, v, clk, store, tr, "K", "U")
+	})
+
+	t.Run("front proof that drops a listed child is refused", func(t *testing.T) {
+		// A prover that answers U with no children, as a scan that misses a
+		// ref would, drops the K U's unverified list names. The rebuild
+		// refuses it, so U stays unverified on the front and K is kept.
+		v, clk, store, tr := oldU(t, false)
+		if err := rootOnto(t, v, tr, "U"); err != nil {
+			t.Fatal(err)
+		}
+		prover(v, tr, func(name string, refs []*block.BlockRef) ([]*block.BlockRef, bool) {
+			if name == "U" {
+				return nil, true
+			}
+			return refs, true
+		})
+		clk.Add(block_gc.DefaultGrace + time.Second)
+		collectAll(t, v)
+		if proof := proveFront(t, v); proof.Rebuild.Dropped != 1 || !has(t, store, front, tr["U"].Ref) {
+			t.Fatalf("front proof dropping K = %+v, want U refused and kept on the front", proof)
+		}
+		clk.Add(block_gc.DefaultGrace + time.Second)
+		if res := collectAll(t, v); res.Flipped {
+			t.Fatalf("collect after a refused proof = %+v, want no flip", res)
+		}
+		requireKept(t, v, clk, store, tr, "K", "U")
 	})
 
 	t.Run("front scan resumes across passes", func(t *testing.T) {

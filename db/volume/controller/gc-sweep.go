@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/s4wave/spacewave/db/block"
+	block_gc "github.com/s4wave/spacewave/db/block/gc"
+	"github.com/s4wave/spacewave/db/block/refscan"
 	"github.com/s4wave/spacewave/db/volume"
 )
 
@@ -108,6 +110,21 @@ func (c *Controller) runGCSweep(ctx context.Context) error {
 		if hold.note(&res, now) {
 			hold.log(c.le, now)
 		}
+
+		// Prove the front online while it holds the flip and the switch is on.
+		proving := false
+		if prover, ok := vol.(volume.FrontProver); ok && hold.hold == block_gc.FlipHoldFront && refscan.FrontProve() {
+			proof, err := prover.ProveFront(ctx)
+			switch {
+			case err != nil && ctx.Err() != nil:
+				return ctx.Err()
+			case err != nil:
+				c.le.WithError(err).Warn("gc front proof failed")
+			default:
+				report.addProof(&proof)
+				proving = proof.Proved != 0 || proof.Next != nil
+			}
+		}
 		if res.Underflows != 0 {
 			c.le.WithField("underflows", res.Underflows).Warn("gc pass refused count changes below zero")
 		}
@@ -121,8 +138,9 @@ func (c *Controller) runGCSweep(ctx context.Context) error {
 			}
 		}
 		// Run the next pass at once while work is left, as after a flip,
-		// so the sweep that writers of copied blocks wait on starts now.
-		if res.More {
+		// so the sweep that writers of copied blocks wait on starts now, and
+		// while the front proof proved a list or has front left to read.
+		if res.More || proving {
 			timer.Reset(0)
 		} else {
 			timer.Reset(interval)

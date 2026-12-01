@@ -113,6 +113,9 @@ type Volume struct {
 	directClosed bool
 	// fills groups concurrent cache fills into shared transactions.
 	fills fillQueue
+	// fronts holds the provers of the settle front, as ProveFront
+	// describes.
+	fronts frontProvers
 	// recountOnRewrite makes every physical transaction's list rewrites and
 	// released unparks owe a recount, as block_gc.Records.RecountOnRewrite
 	// describes, the rollback switch the store config's

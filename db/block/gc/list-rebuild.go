@@ -426,7 +426,17 @@ func (r *ListRebuild) Finish(ctx context.Context) (ListRebuildResult, error) {
 // the front in slices of sliceRecords entries and visits each slice once its
 // view ends, so it yields to writers on a live Volume and holds one slice.
 func (r *ListRebuild) EachFront(ctx context.Context, visit func(ref *block.BlockRef) error) error {
-	var from []byte
+	_, err := r.eachFront(ctx, nil, func(ref *block.BlockRef) (bool, error) {
+		return true, visit(ref)
+	})
+	return err
+}
+
+// eachFront calls visit with each block on the front from the block key from
+// on, in key order, as EachFront does, until visit returns false, which
+// declines that block. It returns the declined block's key, to resume at, or
+// nil once it visited the front's last block.
+func (r *ListRebuild) eachFront(ctx context.Context, from []byte, visit func(ref *block.BlockRef) (bool, error)) ([]byte, error) {
 	for {
 		// Read one slice of front keys.
 		var next []byte
@@ -443,21 +453,22 @@ func (r *ListRebuild) EachFront(ctx context.Context, visit func(ref *block.Block
 			})
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		// Visit the slice outside its view.
 		for _, key := range keys {
 			ref, _, err := ParseBlockKey(key)
 			if err != nil {
-				return err
+				return nil, err
 			}
-			if err := visit(ref); err != nil {
-				return err
+			more, err := visit(ref)
+			if err != nil || !more {
+				return key, err
 			}
 		}
 		if next == nil {
-			return nil
+			return nil, nil
 		}
 		from = next
 	}

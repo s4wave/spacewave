@@ -350,7 +350,7 @@ func (r *refRepair) walkSpace(ctx context.Context, sc spaceReplayCursor) error {
 	// Read the Space's roots from its bucket, releasing the legacy span
 	// when the run asked to.
 	sp := rootwalk.Space{
-		World: sc.world(),
+		World: sc.cursor.World(),
 		GetRoot: func(ctx context.Context, name string) (*block.BlockRef, error) {
 			return r.vol.GetBucketRoot(ctx, bucketID, name)
 		},

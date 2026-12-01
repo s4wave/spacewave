@@ -340,7 +340,7 @@ func TestCursorRefusalRulePreservesPositions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := writeLocalState(ctx, w.so, replayCursorStoreID, replayCursorKey, data); err != nil {
+			if err := writeLocalState(ctx, w.so, ReplayCursorStoreID, replayCursorKey, data); err != nil {
 				t.Fatal(err)
 			}
 			states, ok := cursor.states()
@@ -367,7 +367,7 @@ func TestCursorRefusalRulePreservesPositions(t *testing.T) {
 						t.Fatalf("load changed position %d beyond its old refused hash", i)
 					}
 				}
-				stored, found, err := readLocalState(ctx, w.so, replayCursorStoreID, replayCursorKey)
+				stored, found, err := readLocalState(ctx, w.so, ReplayCursorStoreID, replayCursorKey)
 				if err != nil || !found || !bytes.Equal(stored, data) {
 					t.Fatalf("load rewrote the saved cursor: found %v, error %v", found, err)
 				}
@@ -441,7 +441,7 @@ func TestCursorRerunSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeLocalState(ctx, w.so, replayCursorStoreID, replayCursorKey, data); err != nil {
+	if err := writeLocalState(ctx, w.so, ReplayCursorStoreID, replayCursorKey, data); err != nil {
 		t.Fatal(err)
 	}
 

@@ -632,6 +632,11 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 	t.accCtr.SetValue(acc)
 	defer t.accCtr.SetValue(nil)
 
+	// Offer the Volume's collector a prover of its settle front.
+	if fp, ok := vol.(volume.FrontProver); ok {
+		defer fp.AddFrontProver(acc.openFrontProver)()
+	}
+
 	// Hold the account until its lifetime ends.
 	<-ctx.Done()
 	return context.Canceled

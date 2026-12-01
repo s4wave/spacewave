@@ -100,6 +100,19 @@ type Collector interface {
 	KeepCollecting() (release func())
 }
 
+// FrontProver is implemented by a collecting volume that proves its settle
+// front online from its blocks' stored bytes, with provers its owner, such as
+// a provider account that holds its Spaces' keys, registers.
+type FrontProver interface {
+	// AddFrontProver registers open, which builds a prover for one pass over
+	// the front, and returns the func that releases it.
+	AddFrontProver(open func(ctx context.Context) (block_gc.ProveFunc, error)) (release func())
+	// ProveFront proves a bounded slice of the front with the registered
+	// provers, resuming where the last call stopped. FrontProof.Next is nil
+	// once a call reaches the front's end.
+	ProveFront(ctx context.Context) (block_gc.FrontProof, error)
+}
+
 // BucketReleaser is implemented by a volume that holds named roots by bucket.
 type BucketReleaser interface {
 	// ReleaseBucket releases every named root of the bucket, so the collector

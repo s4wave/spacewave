@@ -22,7 +22,6 @@ import (
 	block_store_inmem "github.com/s4wave/spacewave/db/block/store/inmem"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	transform_all "github.com/s4wave/spacewave/db/block/transform/all"
-	"github.com/s4wave/spacewave/db/bucket"
 	bucket_store "github.com/s4wave/spacewave/db/bucket/store"
 	"github.com/s4wave/spacewave/db/s4db"
 	kvkey "github.com/s4wave/spacewave/db/store/kvkey"
@@ -453,7 +452,7 @@ func readWorldTransform(ctx context.Context, db *s4db.DB, spaceID string) (*bloc
 	}
 
 	// Take the inline transform of the World the cursor holds.
-	xfrm := cursors[0].world().GetTransformConf()
+	xfrm := cursors[0].cursor.World().GetTransformConf()
 	if xfrm.GetEmpty() {
 		return nil, errors.New("replay cursor names no inline World transform")
 	}
@@ -466,16 +465,6 @@ type spaceReplayCursor struct {
 	spaceID string
 	// cursor is the decoded replay.
 	cursor *space_world.ReplayCursor
-}
-
-// world returns the World the cursor last replayed to, or its base when it
-// has replayed nothing.
-func (c spaceReplayCursor) world() *bucket.ObjectRef {
-	state := c.cursor.GetHead()
-	if state == nil {
-		state = c.cursor.GetBase()
-	}
-	return state.GetHeadRef()
 }
 
 // readReplayCursors reads the replay cursors the account object stores in db

@@ -68,6 +68,12 @@ func (s *SharedObject) GetBackingVolume() volume.Volume {
 	return s.tkr.a.vol
 }
 
+// localStatePrefix returns the account object store prefix of the local
+// state store storeID of the SharedObject id.
+func localStatePrefix(id, storeID string) []byte {
+	return []byte("so-local/" + id + "/" + storeID + "/")
+}
+
 // AccessLocalStateStore accesses kvtx operations for a local state store with
 // the given ID.
 func (s *SharedObject) AccessLocalStateStore(ctx context.Context, storeID string, released func()) (kvtx.Store, func(), error) {
@@ -75,7 +81,7 @@ func (s *SharedObject) AccessLocalStateStore(ctx context.Context, storeID string
 	if s.tkr.a.objStore == nil {
 		return nil, nil, errors.New("account object store not ready")
 	}
-	store := kvtx_prefixer.NewPrefixer(s.tkr.a.objStore, []byte("so-local/"+s.tkr.id+"/"+storeID+"/"))
+	store := kvtx_prefixer.NewPrefixer(s.tkr.a.objStore, localStatePrefix(s.tkr.id, storeID))
 
 	// Call released when ctx ends, unless the caller releases first.
 	if released == nil {

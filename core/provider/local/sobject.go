@@ -113,7 +113,7 @@ func (s *SharedObject) WaitDurable(ctx context.Context) error {
 // account's object store. Releasing the mount invalidates its local stores.
 func (s *SharedObject) AccessLocalStateStore(ctx context.Context, storeID string, released func()) (kvtx.Store, func(), error) {
 	// Prefix the account object store and release the caller's callback with the mount.
-	prefixedObjStore := object.NewPrefixer(s.objStore, s.localStatePrefix(storeID))
+	prefixedObjStore := object.NewPrefixer(s.objStore, localStatePrefix(s.tkr.id, storeID))
 	if released == nil {
 		return prefixedObjStore, func() {}, nil
 	}
@@ -178,10 +178,10 @@ func (m mountStore) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, er
 	return tx, nil
 }
 
-// localStatePrefix returns the object store prefix of the local state store
-// storeID.
-func (s *SharedObject) localStatePrefix(storeID string) []byte {
-	return []byte("so/" + s.tkr.id + "/ls/" + storeID + "/")
+// localStatePrefix returns the account object store prefix of the local
+// state store storeID of the SharedObject id.
+func localStatePrefix(id, storeID string) []byte {
+	return []byte("so/" + id + "/ls/" + storeID + "/")
 }
 
 // GetSharedObjectState returns a snapshot of the shared object state.

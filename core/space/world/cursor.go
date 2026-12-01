@@ -6,10 +6,13 @@ import (
 
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/bucket"
+	"github.com/s4wave/spacewave/db/kvtx"
 )
 
-// replayCursorStoreID is the local state store holding the saved replay.
-const replayCursorStoreID = "space-world-replay"
+// ReplayCursorStoreID is the local state store holding the saved replay, at
+// the key ReadReplayCursor reads.
+const ReplayCursorStoreID = "space-world-replay"
 
 // replayCursorKey is the key of the saved replay in its store.
 var replayCursorKey = []byte("cursor")
@@ -177,7 +180,7 @@ func (a *Adapter) writeCursor(ctx context.Context, root *block.BlockRef, data []
 	}
 
 	// Write the record.
-	return a.writeLocal(ctx, replayCursorStoreID, replayCursorKey, data)
+	return a.writeLocal(ctx, ReplayCursorStoreID, replayCursorKey, data)
 }
 
 // loadCursor reads the saved cursor whose head World the replay cursor root
@@ -232,16 +235,46 @@ func (a *Adapter) loadCursor(ctx context.Context) error {
 // readSavedCursor reads the replay cursor the Adapter of so saved, or nil
 // when none is saved.
 func readSavedCursor(ctx context.Context, so sobject.SharedObject) (*ReplayCursor, error) {
-	// Read and decode the record.
-	data, found, err := readLocalState(ctx, so, replayCursorStoreID, replayCursorKey)
+	store, release, err := so.AccessLocalStateStore(ctx, ReplayCursorStoreID, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return ReadReplayCursor(ctx, store)
+}
+
+// ReadReplayCursor reads the replay cursor an Adapter saved in store, its
+// SharedObject's local state store ReplayCursorStoreID, or nil when none is
+// saved. A reader that has no mounted SharedObject, such as its provider's
+// collector, opens the store from the provider's own layout.
+func ReadReplayCursor(ctx context.Context, store kvtx.Store) (*ReplayCursor, error) {
+	// Read a copy of the record, which outlives the transaction.
+	tx, err := store.NewTransaction(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Discard()
+	data, found, err := tx.Get(ctx, replayCursorKey)
 	if err != nil || !found {
 		return nil, err
 	}
+
+	// Decode the record.
 	cursor := &ReplayCursor{}
 	if err := cursor.UnmarshalVT(data); err != nil {
 		return nil, err
 	}
 	return cursor, nil
+}
+
+// World returns the World the cursor last replayed to, or its base when it
+// has replayed nothing.
+func (c *ReplayCursor) World() *bucket.ObjectRef {
+	state := c.GetHead()
+	if state == nil {
+		state = c.GetBase()
+	}
+	return state.GetHeadRef()
 }
 
 // states returns the World after each outcome of the cursor, and whether the

@@ -911,3 +911,74 @@ func TestAccountReplicaCopyVerifiesListedRefs(t *testing.T) {
 		})
 	}
 }
+
+// TestAccountFrontProverProvesWorld proves a Space's World root from its
+// stored bytes with the prover the account offers its Volume's collector,
+// which finds the World transform through the replay cursor the Space saved.
+// A proof keeps a child the list cut, since the bytes name it and the Volume
+// holds it, and bytes that do not authenticate under the transform prove
+// nothing.
+func TestAccountFrontProverProvesWorld(t *testing.T) {
+	// Mount a seeded Space and save its replay cursor at the World head.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	account, so, head, _, _ := mountSeededReplicaSource(ctx, t)
+	cursor := &space_world.ReplayCursor{Base: &space_world.InnerState{HeadRef: head}}
+	writeSoCursor(ctx, t, so, cursor)
+
+	// Open the prover and read the World root.
+	prove, err := account.openFrontProver(ctx)
+	if err != nil || prove == nil {
+		t.Fatalf("open front prover: %v, nil %v", err, prove == nil)
+	}
+	root, err := so.GetBlockStore().GetStoredBlock(ctx, head.GetRootRef())
+	if err != nil || root == nil || len(root.Refs) == 0 {
+		t.Fatalf("World root: %v, %v", root, err)
+	}
+
+	// Prove the root from its bytes with its first child cut from the list.
+	refs, ok, err := prove(ctx, head.GetRootRef(), root.Data, root.Refs[1:])
+	if err != nil || !ok {
+		t.Fatalf("prove World root: %v, %v", ok, err)
+	}
+	for _, child := range root.Refs {
+		if !slices.ContainsFunc(refs, child.EqualVT) {
+			t.Fatalf("proved refs %d lack the child %s", len(refs), child.MarshalString())
+		}
+	}
+
+	// Bytes altered after the transform prove nothing.
+	bad := slices.Clone(root.Data)
+	bad[len(bad)-1] ^= 0xff
+	if refs, ok, err := prove(ctx, head.GetRootRef(), bad, root.Refs); err != nil || ok {
+		t.Fatalf("prove altered bytes = %d refs, %v, %v, want no proof", len(refs), ok, err)
+	}
+}
+
+// savedCursorKey is the key of the replay cursor in its local state store.
+const savedCursorKey = "cursor"
+
+// writeSoCursor saves cursor as the replay cursor in so's local state.
+func writeSoCursor(ctx context.Context, t *testing.T, so sobject.SharedObject, cursor *space_world.ReplayCursor) {
+	t.Helper()
+	data, err := cursor.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, release, err := so.AccessLocalStateStore(ctx, space_world.ReplayCursorStoreID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	tx, err := store.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	if err := tx.Set(ctx, []byte(savedCursorKey), data); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+}

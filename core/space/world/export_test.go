@@ -19,7 +19,7 @@ func ReadSavedCursor(ctx context.Context, so sobject.SharedObject) (*ReplayCurso
 
 // DeleteSavedCursor deletes the replay cursor the Adapter of so saved.
 func DeleteSavedCursor(ctx context.Context, so sobject.SharedObject) error {
-	return writeLocalState(ctx, so, replayCursorStoreID, replayCursorKey, nil)
+	return writeLocalState(ctx, so, ReplayCursorStoreID, replayCursorKey, nil)
 }
 
 // WriteSavedCursor saves cursor as the replay cursor of the Adapter of so.
@@ -28,7 +28,7 @@ func WriteSavedCursor(ctx context.Context, so sobject.SharedObject, cursor *Repl
 	if err != nil {
 		return err
 	}
-	return writeLocalState(ctx, so, replayCursorStoreID, replayCursorKey, data)
+	return writeLocalState(ctx, so, ReplayCursorStoreID, replayCursorKey, data)
 }
 
 // SetAdmittedHook makes fn see each candidate an Adapter keeps until the

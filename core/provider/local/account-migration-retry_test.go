@@ -1159,32 +1159,16 @@ func (b heldRootBody) Root(ctx context.Context, n int) ([]byte, func(context.Con
 	return b.Body.Root(ctx, n)
 }
 
-// savedCursorStore and savedCursorKey locate the replay cursor the Space
-// world Adapter saves in a SharedObject's local state.
-const savedCursorStore, savedCursorKey = "space-world-replay", "cursor"
-
 // readSavedCursor returns the replay cursor the Adapter of so saved, or nil.
 func readSavedCursor(ctx context.Context, t *testing.T, so sobject.SharedObject) *space_world.ReplayCursor {
 	t.Helper()
-	store, release, err := so.AccessLocalStateStore(ctx, savedCursorStore, nil)
+	store, release, err := so.AccessLocalStateStore(ctx, space_world.ReplayCursorStoreID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
-	tx, err := store.NewTransaction(ctx, false)
+	cursor, err := space_world.ReadReplayCursor(ctx, store)
 	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Discard()
-	data, found, err := tx.Get(ctx, []byte(savedCursorKey))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !found {
-		return nil
-	}
-	cursor := &space_world.ReplayCursor{}
-	if err := cursor.UnmarshalVT(data); err != nil {
 		t.Fatal(err)
 	}
 	return cursor
@@ -1193,31 +1177,12 @@ func readSavedCursor(ctx context.Context, t *testing.T, so sobject.SharedObject)
 // writeSavedCursor replaces the replay cursor saved for the Space at ref.
 func writeSavedCursor(ctx context.Context, t *testing.T, account *ProviderAccount, ref *sobject.SharedObjectRef, cursor *space_world.ReplayCursor) {
 	t.Helper()
-	data, err := cursor.MarshalVT()
-	if err != nil {
-		t.Fatal(err)
-	}
 	so, releaseSO, err := account.MountSharedObject(ctx, ref, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer releaseSO()
-	store, release, err := so.AccessLocalStateStore(ctx, savedCursorStore, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer release()
-	tx, err := store.NewTransaction(ctx, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Discard()
-	if err := tx.Set(ctx, []byte(savedCursorKey), data); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
+	writeSoCursor(ctx, t, so, cursor)
 }
 
 // seededPayload is a payload an operation references and its bytes.
