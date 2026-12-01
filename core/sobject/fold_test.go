@@ -5,6 +5,8 @@ import (
 	"context"
 	"slices"
 	"testing"
+
+	"github.com/pkg/errors"
 )
 
 // appendOps is a processor that appends each operation's data to the state,
@@ -80,6 +82,17 @@ func TestFoldOutcomes(t *testing.T) {
 	}
 	if len(res.StateData) != 2 || !bytes.ContainsRune(res.StateData, 'a') || !bytes.ContainsRune(res.StateData, 'b') {
 		t.Fatalf("folded state %q; want a and b", res.StateData)
+	}
+
+	// A member whose own grant does not open refuses nothing: the fold stops
+	// with an error replay retries, rather than recording every operation as
+	// refused and folding an empty state.
+	broken := state.CloneVT()
+	grant := broken.CurrentKeyEpoch().FindGrant(peers[2].GetPeerID().String())
+	grant.InnerData[len(grant.InnerData)-1] ^= 1
+	_, err = Fold(t.Context(), testHandle(t, broken, keys[2]), appendOps)
+	if !errors.Is(err, ErrKeyEpochUnreadable) {
+		t.Fatalf("fold with an unopened grant: %v; want ErrKeyEpochUnreadable", err)
 	}
 }
 

@@ -89,6 +89,13 @@ type BodyDriver struct {
 	// storing reports that a checkpoint's store and signature run in the
 	// background, so a step signs no other.
 	storing bool
+	// checkpointBackoff is the delay before signing again after a checkpoint
+	// failed to store or adopt, zero after one that did not fail or a newly
+	// installed checkpoint.
+	checkpointBackoff time.Duration
+	// checkpointRetryAt is when the driver signs again after the last
+	// checkpoint failure.
+	checkpointRetryAt time.Time
 }
 
 // NewBodyDriver returns the driver of body on so. report receives what the
@@ -343,6 +350,12 @@ func (d *BodyDriver) checkpoint(ctx context.Context, ev *OrderEvent) error {
 		return err
 	}
 
+	// Wait out the backoff of a checkpoint that failed.
+	if time.Now().Before(d.checkpointRetryAt) {
+		d.checkpointAt = d.checkpointRetryAt
+		return nil
+	}
+
 	// Wait for enough stable operations, or for the first one to wait out
 	// the deadline, and for the body to apply them. Every member replays the
 	// operations above the checkpoint, so none waits on it.
@@ -405,21 +418,29 @@ func (d *BodyDriver) checkpointDue(c *BodyCheckpointer, ev *OrderEvent) bool {
 
 // storeCheckpoint stores the body's state for the checkpoint over prefix,
 // then signs and adopts it on the held state with refused, the operations of
-// prefix the body refused, and wakes the driver to step again. It runs beside
-// the driver's apply loop.
+// prefix the body refused, and wakes the driver to step again. A failure
+// backs off the next checkpoint, since the step it wakes would otherwise fail
+// the same way at once. It runs beside the driver's apply loop.
 func (d *BodyDriver) storeCheckpoint(ctx context.Context, c *BodyCheckpointer, store func(context.Context) error, prefix, refused [][]byte, data []byte, height uint64) {
 	// Store the state, then sign and adopt the checkpoint.
 	err := store(ctx)
 	if err == nil {
 		err = c.adoptHeld(ctx, d.le, d.so, prefix, refused, data, height)
 	}
-	if err != nil && !errors.Is(err, errCheckpointStale) && ctx.Err() == nil {
+	failed := err != nil && !errors.Is(err, errCheckpointStale) && ctx.Err() == nil
+	if failed {
 		d.le.WithError(err).Warn("checkpoint stopped before it was adopted")
 	}
 
-	// Let the next step checkpoint again.
+	// Let the next step checkpoint again, after the backoff of a failure.
 	d.mtx.Lock()
 	d.storing = false
+	if failed {
+		d.checkpointBackoff = min(max(2*d.checkpointBackoff, bodyRetryMin), bodyRetryMax)
+		d.checkpointRetryAt = time.Now().Add(d.checkpointBackoff)
+	} else {
+		d.checkpointBackoff, d.checkpointRetryAt = 0, time.Time{}
+	}
 	d.mtx.Unlock()
 	select {
 	case d.wake <- errBodyRetry:
@@ -557,6 +578,10 @@ func (d *BodyDriver) install(ctx context.Context, ev *OrderEvent) error {
 		d.positions = slices.Clone(positions[covered:])
 	}
 	d.installed = ev.Checkpoint
+
+	// A new checkpoint, which may serve another World, signs its successor
+	// without the old one's backoff.
+	d.checkpointBackoff, d.checkpointRetryAt = 0, time.Time{}
 	return nil
 }
 

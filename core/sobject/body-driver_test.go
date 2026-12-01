@@ -34,6 +34,8 @@ type testBody struct {
 	// storeGate holds each store Root returns until storeGate closes,
 	// when set.
 	storeGate chan struct{}
+	// storeErr fails each store Root returns, when set.
+	storeErr error
 }
 
 // stateAt returns the state after the first n operations.
@@ -49,10 +51,10 @@ func (b *testBody) Root(_ context.Context, n int) ([]byte, func(context.Context)
 	if n > len(b.states) {
 		return nil, nil, nil
 	}
-	gate := b.storeGate
+	gate, storeErr := b.storeGate, b.storeErr
 	return []byte(b.stateAt(n)), func(ctx context.Context) error {
 		if gate == nil {
-			return nil
+			return storeErr
 		}
 		select {
 		case <-gate:
@@ -410,14 +412,31 @@ func TestBodyDriverCheckpoints(t *testing.T) {
 		t.Fatalf("checkpointed below the threshold at height %d", h)
 	}
 
-	// At the threshold it takes the body's state there and stores it in the
+	// At the threshold a store that fails backs off: the step it wakes signs
+	// nothing and arms its wake for the backoff, rather than failing again
+	// at once.
+	body.storeErr = errTestBodyBlock
+	held = g.ctr.GetValue().Clone()
+	writeTestOp(t, held, keys[0], "y")
+	g.ctr.SetValue(held)
+	if err := d.Step(t.Context(), testHandle(t, g.ctr.GetValue(), keys[0])); err != nil {
+		t.Fatal(err)
+	}
+	<-d.wake
+	if err := d.Step(t.Context(), testHandle(t, g.ctr.GetValue(), keys[0])); err != nil {
+		t.Fatal(err)
+	}
+	if d.storing || d.checkpointRetryAt.Before(time.Now()) || !d.checkpointAt.Equal(d.checkpointRetryAt) {
+		t.Fatalf("storing %v retry at %v wake at %v after a failed store", d.storing, d.checkpointRetryAt, d.checkpointAt)
+	}
+	body.storeErr = nil
+	d.checkpointRetryAt = time.Time{}
+
+	// Past the backoff it takes the body's state there and stores it in the
 	// background: while the store runs the driver applies a later operation
 	// and signs nothing, and once the store returns it signs a checkpoint
 	// over every stable operation it took, carrying that state.
 	body.storeGate = make(chan struct{})
-	held = g.ctr.GetValue().Clone()
-	writeTestOp(t, held, keys[0], "y")
-	g.ctr.SetValue(held)
 	if err := d.Step(t.Context(), testHandle(t, g.ctr.GetValue(), keys[0])); err != nil {
 		t.Fatal(err)
 	}

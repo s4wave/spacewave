@@ -154,10 +154,11 @@ func PrepareReplayOp(ctx context.Context, snap SharedObjectStateSnapshot, inner 
 		return nil, nil, ReasonRemoved, nil
 	}
 
-	// Decode the operation data. A held key that fails is a rejection every
-	// holder agrees on.
+	// Decode the operation data. A key the local peer lacks or cannot open
+	// is an error replay retries. Data that fails under an opened key is a
+	// rejection every holder agrees on.
 	opData, err := snap.DecodeOperation(ctx, inner)
-	if errors.Is(err, ErrKeyEpochUnavailable) {
+	if errors.Is(err, ErrKeyEpochUnavailable) || errors.Is(err, ErrKeyEpochUnreadable) {
 		return nil, nil, "", err
 	}
 	if err != nil {

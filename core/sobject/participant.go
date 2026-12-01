@@ -346,7 +346,7 @@ func (s *SOStateParticipantHandle) epochTransformer(epoch uint64) (*block_transf
 			SharedObjectHealthCommonReason_SHARED_OBJECT_HEALTH_COMMON_REASON_TRANSFORM_CONFIG_DECODE_FAILED,
 			SharedObjectHealthRemediationHint_SHARED_OBJECT_HEALTH_REMEDIATION_HINT_REPAIR_SOURCE_DATA,
 			err.Error(),
-		), err)
+		), errors.Wrapf(ErrKeyEpochUnreadable, "epoch %d: %v", epoch, err))
 	}
 
 	// Build and cache its transformer.
@@ -367,7 +367,7 @@ func (s *SOStateParticipantHandle) epochTransformConf(epoch uint64) (*block_tran
 	}
 	inner, err := s.keyring.Inner(grant, s.privKey)
 	if err != nil {
-		return nil, errors.Wrap(err, "so grant: decode inner data")
+		return nil, errors.Wrapf(ErrKeyEpochUnreadable, "epoch %d: %v", epoch, err)
 	}
 	return inner.GetTransformConf(), nil
 }
