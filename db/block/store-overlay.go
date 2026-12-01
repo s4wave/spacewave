@@ -567,7 +567,7 @@ func (o *StoreOverlay) SetRoots(ctx context.Context, entries []*PutBatchEntry, r
 	// backing store.
 	settled, serr := o.settled(ctx)
 	if serr != nil {
-		return serr
+		return errors.Join(err, serr)
 	}
 	if !settled {
 		return err

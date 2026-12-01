@@ -154,6 +154,10 @@ type Volume struct {
 	obsoleteCancel context.CancelFunc
 	// obsoleteDone closes when the obsolete records sweep has stopped.
 	obsoleteDone chan struct{}
+	// releaseCancel stops the release of attested roots, nil without one.
+	releaseCancel context.CancelFunc
+	// releaseDone closes when the release of attested roots has stopped.
+	releaseDone chan struct{}
 	// adoptCancel stops the background adoption, nil without one.
 	adoptCancel context.CancelFunc
 	// adoptLogged is when the adoption in progress last logged, guarded by
@@ -319,11 +323,12 @@ func NewVolume(
 			return nil, err
 		}
 
-		// Release the attested roots while attested roots are off.
-		if !v.readOnly {
-			if err := v.releaseAttestedRoots(ctx); err != nil {
-				return nil, err
-			}
+		// Release the attested roots in the background while attested roots
+		// are off.
+		if !v.readOnly && !block.AttestedRootsOn() {
+			releaseCtx, cancelRelease := context.WithCancel(context.WithoutCancel(ctx))
+			v.releaseCancel, v.releaseDone = cancelRelease, make(chan struct{})
+			go v.runAttestedRelease(releaseCtx)
 		}
 	}
 	op.Handoff()
@@ -1006,6 +1011,10 @@ func (v *Volume) Close() error {
 	if v.obsoleteCancel != nil {
 		v.obsoleteCancel()
 		<-v.obsoleteDone
+	}
+	if v.releaseCancel != nil {
+		v.releaseCancel()
+		<-v.releaseDone
 	}
 	if v.adoptCancel != nil {
 		v.adoptCancel()

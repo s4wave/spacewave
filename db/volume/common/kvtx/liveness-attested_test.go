@@ -345,8 +345,9 @@ func testLivenessAttested(t *testing.T) {
 
 	t.Run("open with attested roots off releases them", func(t *testing.T) {
 		// A root attested with the switch on survives a reopen with it on.
-		// A reopen with it off releases the name and frees nothing, so a
-		// build without attested roots reads only held roots.
+		// A reopen with it off releases the name in the background and
+		// frees nothing, so a build without attested roots reads only held
+		// roots.
 		t.Setenv(attestedRootsEnv, "on")
 		store := newGuardedStore(t)
 		v1, _ := openLivenessVolume(t, store, true)
@@ -372,6 +373,7 @@ func testLivenessAttested(t *testing.T) {
 		// Reopen with the switch off.
 		t.Setenv(attestedRootsEnv, "")
 		v3, clk := openLivenessVolume(t, store, true)
+		<-v3.releaseDone
 		requireRoot(t, v3, "a", nil)
 		requireRoot(t, v3, "h", h)
 		clk.Add(block_gc.DefaultGrace + time.Second)

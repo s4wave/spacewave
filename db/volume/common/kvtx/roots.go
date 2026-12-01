@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/s4wave/spacewave/db/block"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
@@ -309,22 +310,68 @@ func heldRoot(ctx context.Context, p *physicalTx, bucketID, name string) (*block
 	return ref, err
 }
 
-// releaseAttestedRoots releases every attested root while attested roots are
-// off (block.AttestedRootsOn), so a build without them, which refuses a Land
-// on an attested name, finds only held roots. An attested root holds
-// nothing, so a release changes no count and frees nothing: it frees the
-// name, and the store layered below keeps the block. Each release is a
-// compare-and-swap from the attested block, so a name a writer moved since
-// keeps its move.
-//
-// Cost: one scan of the root records per open with the switch off, and one
-// Land per attested root, of which there are none once the first open with
-// the switch off has released them.
-func (v *Volume) releaseAttestedRoots(ctx context.Context) error {
-	// Gather the attested roots in one snapshot.
-	if block.AttestedRootsOn() {
-		return nil
+// attestedReleaseBackoff bounds the wait between attempts of a failed release
+// of the attested roots. The first retry waits a second, and each failure
+// doubles the wait up to this bound.
+const attestedReleaseBackoff = time.Minute
+
+// runAttestedRelease releases the attested roots as background work after a
+// writable open with attested roots off, retrying after a failure until a
+// release finishes or ctx ends. The open neither waits for it nor fails on
+// it: this build reads and moves an attested root whether or not it was
+// released, and the release matters only to a build without attested roots.
+// The log line "released the attested roots" marks the end, at info level
+// when it released any and at debug level otherwise.
+func (v *Volume) runAttestedRelease(ctx context.Context) {
+	// Release as background work, backing off after each failure.
+	defer close(v.releaseDone)
+	ctx = block.WithBackground(ctx)
+	wait := time.Second
+	for {
+		released, err := v.releaseAttestedRoots(ctx)
+		if err == nil {
+			if v.le != nil {
+				le := v.le.WithField("roots", released)
+				if released != 0 {
+					le.Info("released the attested roots")
+				} else {
+					le.Debug("released the attested roots")
+				}
+			}
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if v.le != nil {
+			v.le.WithError(err).Warn("releasing the attested roots failed; retrying")
+		}
+
+		// Wait before the next attempt.
+		timer := time.NewTimer(wait) //gostyle:timer deadline
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		wait = min(2*wait, attestedReleaseBackoff)
 	}
+}
+
+// releaseAttestedRoots releases every attested root and returns how many it
+// released, so a build without attested roots, which refuses a Land on an
+// attested name, finds only held roots. An attested root holds nothing, so a
+// release changes no count and frees nothing: it frees the name, and the
+// store layered below keeps the block. Each release is a compare-and-swap
+// from the attested block in a Land of its own, so a name a writer moved
+// since keeps its move and no Land holds the writer longer than one root.
+//
+// Cost: one scan of the root records per writable open with the switch off,
+// and one Land per attested root, of which there are none once a release has
+// finished.
+func (v *Volume) releaseAttestedRoots(ctx context.Context) (int, error) {
+	// Gather the attested roots in one snapshot.
 	type attested struct {
 		bucketID string
 		root     block.NamedRoot
@@ -345,14 +392,14 @@ func (v *Volume) releaseAttestedRoots(ctx context.Context) error {
 		})
 	})
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	// Release each one from the block it names.
 	for _, a := range roots {
 		if err := v.SetBucketRoots(ctx, a.bucketID, nil, []block.NamedRoot{a.root}); err != nil && !errors.Is(err, block.ErrRootMoved) {
-			return err
+			return 0, err
 		}
 	}
-	return nil
+	return len(roots), nil
 }
