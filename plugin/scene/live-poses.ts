@@ -134,6 +134,7 @@ export class LivePoses {
   private timer: ReturnType<typeof setTimeout> | undefined
   private timerAt = Infinity
   private checkedAt = -Infinity
+  private newest = 0
 
   // now reads the viewer's clock in milliseconds.
   constructor(private readonly now: () => number = () => performance.now()) {}
@@ -221,6 +222,12 @@ export class LivePoses {
     return this.tracks.get(trackKey(live))?.frames.get(frameKey)?.transform
   }
 
+  // newestCapture is the latest capture time of any pose applied, in
+  // milliseconds since the epoch on the source Device's clock, or 0.
+  newestCapture(): number {
+    return this.newest
+  }
+
   // dispose stops the stale timer.
   dispose() {
     clearTimeout(this.timer)
@@ -246,6 +253,7 @@ export class LivePoses {
       const key = pose.frameKey ?? ''
       if (!key || !pose.transform) continue
       const capturedAt = pose.capturedAt?.getTime() ?? 0
+      if (capturedAt > this.newest) this.newest = capturedAt
       const prev = track.frames.get(key)
       let freshUntil = prev?.freshUntil ?? 0
       if (!prev || capturedAt > prev.capturedAt) {

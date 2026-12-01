@@ -1,5 +1,11 @@
 import { useEffect, useEffectEvent, useMemo, useRef } from 'react'
-import { Canvas, createPortal, useFrame, useThree } from '@react-three/fiber'
+import {
+  addAfterEffect,
+  Canvas,
+  createPortal,
+  useFrame,
+  useThree,
+} from '@react-three/fiber'
 import {
   TilesAttributionOverlay,
   TilesPlugin,
@@ -31,6 +37,7 @@ import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 
 import type { FramePose } from './frame-tree.js'
 import type { FrameView } from './live-poses.js'
+import { sceneProbe, type ProbeMarker } from './scene-probe.js'
 
 import { GLOBE_ROOT, GlobeTilesPlugin } from './globe-tiles.js'
 import { useGraph, type GraphLayer, type GraphProps } from './graph-view.js'
@@ -144,6 +151,9 @@ export interface LiveMatrices {
   // newest poses when live, the stored history when scrubbed, null for a
   // frame with no pose then.
   matrices(): ReadonlyMap<string, FramePose>
+  // capturedAt is the newest shown pose's capture time in milliseconds since
+  // the epoch, or 0 when the shown poses are stored history.
+  capturedAt(): number
 }
 
 // SceneCanvas draws a Scene's layers and placed things on demand: it renders
@@ -201,6 +211,7 @@ function SceneContent({
     anchor,
   )
   const markerLayer = useMarkers(scene, invalidate, markers, live, pending)
+  useSceneProbe(camera, markerLayer, live)
   const graphLayer = useGraph(
     scene,
     camera,
@@ -405,6 +416,9 @@ class MarkerLayer {
   private readonly ghost = this.mesh('dot', this.saving)
   private readonly drawn = new Map<string, DrawnMarker>()
   private readonly size = new Matrix4()
+  // moves counts the calls to move, so a reader can tell a frame drawn after
+  // a live move from one drawn before it.
+  moves = 0
 
   // sync moves the markers to markers, adding, replacing and removing
   // meshes by id.
@@ -453,6 +467,7 @@ class MarkerLayer {
   // move places the markers of the frames matrices holds, between syncs,
   // and hides those it holds no pose for.
   move(matrices: ReadonlyMap<string, FramePose>) {
+    this.moves++
     for (const drawn of this.drawn.values()) {
       const matrix = matrices.get(drawn.frameKey)
       if (matrix === undefined) continue
@@ -469,6 +484,27 @@ class MarkerLayer {
       drawn.mesh.matrix.multiply(this.size.makeScale(edge, edge, 1))
     }
     drawn.mesh.matrixWorldNeedsUpdate = true
+  }
+
+  // probe reads each marker's drawn position for a browser test: in the
+  // world, and relative to camera as three's 64-bit model-view product
+  // gives it and as the GPU's 32-bit uniform holds it.
+  probe(camera: Camera): ProbeMarker[] {
+    const view = new Matrix4()
+    const out: ProbeMarker[] = []
+    for (const [id, drawn] of this.drawn) {
+      const world = drawn.mesh.matrixWorld.elements
+      view.multiplyMatrices(camera.matrixWorldInverse, drawn.mesh.matrixWorld)
+      const v = view.elements
+      out.push({
+        id,
+        frameKey: drawn.frameKey,
+        world: [world[12], world[13], world[14]],
+        view: [v[12], v[13], v[14]],
+        view32: [Math.fround(v[12]), Math.fround(v[13]), Math.fround(v[14])],
+      })
+    }
+    return out
   }
 
   // showPending draws the faint dot at placement, or hides it for null.
@@ -564,6 +600,36 @@ function useMarkers(
     }
   }, [layer, live, invalidate])
   return layer
+}
+
+// useSceneProbe fills a browser test's scene probe, when the page set one in
+// a development build: the drawn markers, and for each rendered frame that
+// moved a live marker, the time since the newest pose's capture.
+function useSceneProbe(
+  camera: Camera,
+  layer: MarkerLayer,
+  live: LiveMatrices | null,
+) {
+  useEffect(() => {
+    const probe = sceneProbe()
+    if (!probe) return
+    probe.markers = () => layer.probe(camera)
+    return () => {
+      delete probe.markers
+    }
+  }, [camera, layer])
+  useEffect(() => {
+    const probe = sceneProbe()
+    if (!probe || !live) return
+    let moves = layer.moves
+    return addAfterEffect(() => {
+      if (layer.moves === moves) return
+      moves = layer.moves
+      const capturedAt = live.capturedAt()
+      if (!capturedAt) return
+      ;(probe.captureToDrawn ??= []).push(Date.now() - capturedAt)
+    })
+  }, [layer, live])
 }
 
 // useClickPick opens what a click lands on while pickable: the nearer of the

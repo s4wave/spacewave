@@ -252,6 +252,7 @@ function placedView(
     view.live = {
       subscribe: poses.subscribePoses,
       matrices: () => composeFrames(set, root, live, moved),
+      capturedAt: () => poses.newestCapture(),
     }
     return view
   }
@@ -274,6 +275,7 @@ function placedView(
       }
     },
     matrices: () => composeFrames(set, root, past, moved),
+    capturedAt: () => 0,
   }
   return view
 }

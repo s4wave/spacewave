@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/png"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	playwright "github.com/mxschmitt/playwright-go"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
@@ -55,6 +57,11 @@ const sceneKeepFrame = `(() => {
 		return get.call(this, kind, options, ...rest)
 	}
 })()`
+
+// sceneProbeHook asks a development build's canvas to fill a probe the test
+// reads: the drawn markers, and the delay from a live pose's capture to the
+// frame that drew it (plugin/scene/scene-probe.ts).
+const sceneProbeHook = `globalThis.__swSceneProbe ??= {}`
 
 // sceneNoWebGL makes the page a browser without WebGL 2.
 const sceneNoWebGL = `(() => {
@@ -123,7 +130,7 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	if err := h.SettleProjectManifest("spacewave-scene"); err != nil {
 		t.Fatal(err)
 	}
-	hooks := []string{sceneDrawHook}
+	hooks := []string{sceneDrawHook, sceneProbeHook}
 	if resolveBrowserName("") == "webkit" {
 		hooks = append(hooks, sceneKeepFrame)
 	}
@@ -312,29 +319,32 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 		waitSceneIdle(t, page)
 	}
 
-	// Anchoring the root frame puts the room on the Earth. This session has
-	// no Spacewave Cloud account, so the ground says why it draws no globe.
-	tx, err := mounted.eng.NewTransaction(ctx, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	anchor := &s4wave_scene.AnchorSpatialFrameOp{
-		FrameKey: sceneKey + "/root",
-		Anchor:   &s4wave_scene.GeodeticAnchor{Latitude: 37.7749, Longitude: -122.4194, Height: 10, Heading: 30},
-	}
-	if _, _, err := tx.ApplyWorldOp(ctx, anchor, sender); err != nil {
-		tx.Discard()
-		t.Fatal(err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
+	// A tag placed a metre in front of the room's origin gives the zoom a
+	// marker to hold still. Anchoring the root frame then puts the room on
+	// the Earth. This session has no Spacewave Cloud account, so the ground
+	// says why it draws no globe.
+	now := timestamppb.Now()
+	applySceneOps(t, ctx, mounted.eng, sender,
+		&s4wave_scene.CreateSpatialTagOp{ObjectKey: "tag/still", Family: s4wave_scene.SpatialTagFamily_SPATIAL_TAG_FAMILY_TAG36H11, TagId: 5, Size: 0.1, Timestamp: now},
+		&s4wave_scene.PlaceSpatialFrameOp{
+			FrameKey:  "frame/still",
+			ParentKey: s4wave_scene.RootFrameKey(sceneKey),
+			ObjectKey: "tag/still",
+			Transform: &s4wave_scene.Transform{Position: &s4wave_scene.Vec3{X: 0.3, Y: 0.2, Z: -1}, Scale: 1},
+			Timestamp: now,
+		},
+		&s4wave_scene.AnchorSpatialFrameOp{
+			FrameKey: s4wave_scene.RootFrameKey(sceneKey),
+			Anchor:   &s4wave_scene.GeodeticAnchor{Latitude: 37.7749, Longitude: -122.4194, Height: 10, Heading: 30},
+		},
+	)
 	if err := page.Locator("[data-ground='none']").WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(60000)}); err != nil {
 		body, _ := page.Locator("body").InnerText()
 		t.Fatalf("anchored Scene never refused the globe: %v\n%s", err, body)
 	}
 	waitSceneIdle(t, page)
 	anchored := view("10-anchored")
+	still := waitSceneMarker(t, page, "frame/still")
 
 	// Zoom out from the room to the whole ellipsoid, then back in at the
 	// room's pin, which returns to the room.
@@ -370,6 +380,21 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	t.Logf("anchored view distance: globe %.4f, back at the room %.4f",
 		imageDistance(t, anchored, globe), imageDistance(t, anchored, room))
 
+	// Back at the room, the marker sits where it did before the round trip,
+	// and the GPU's 32-bit copy of its place before the camera differs from
+	// the 64-bit one by under a millimetre, so it does not shake.
+	returned := waitSceneMarker(t, page, "frame/still")
+	for _, m := range []sceneMarker{still, returned} {
+		if d := m.View.distance(m.View32); d > 1e-3 {
+			t.Fatalf("the marker's 32-bit view position is %.6f m off its 64-bit one: %+v", d, m)
+		}
+	}
+	if d := still.World.distance(returned.World); d > 1e-3 {
+		t.Fatalf("the round trip moved the marker %.6f m: %v to %v", d, still.World, returned.World)
+	}
+	t.Logf("marker after the round trip: moved %.3g m, 32-bit view error %.3g m",
+		still.World.distance(returned.World), returned.View.distance(returned.View32))
+
 	// A browser without WebGL 2 says so instead of drawing.
 	if err := page.AddInitScript(playwright.Script{Content: new(sceneNoWebGL)}); err != nil {
 		t.Fatal(err)
@@ -383,7 +408,7 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 
 	// Deleting the Scene shows the object viewer's not-found state.
 	remount()
-	tx, err = mounted.eng.NewTransaction(ctx, true)
+	tx, err := mounted.eng.NewTransaction(ctx, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,6 +429,73 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	clickDropdownMenuItem(t, page, "Make a splat")
 	waitText("No Device in this Space offers a graphics card")
 	capture("13-make-splat")
+}
+
+// applySceneOps applies ops as sender, each in a transaction of its own.
+func applySceneOps(t *testing.T, ctx context.Context, engine world.Engine, sender peer.ID, ops ...world.Operation) {
+	t.Helper()
+	for _, op := range ops {
+		tx, err := engine.NewTransaction(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := tx.ApplyWorldOp(ctx, op, sender); err != nil {
+			tx.Discard()
+			t.Fatalf("apply %s: %v", op.TypeID(), err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// sceneVec is a point in meters.
+type sceneVec [3]float64
+
+// distance returns the distance from v to w.
+func (v sceneVec) distance(w sceneVec) float64 {
+	return math.Sqrt((v[0]-w[0])*(v[0]-w[0]) + (v[1]-w[1])*(v[1]-w[1]) + (v[2]-w[2])*(v[2]-w[2]))
+}
+
+// sceneMarker is a drawn marker as the page's scene probe reads it: its
+// world position, and its position before the camera in 64-bit floats and
+// as the GPU holds it in 32 bits.
+type sceneMarker struct {
+	World, View, View32 sceneVec
+}
+
+// waitSceneMarker waits for the probe to report the marker of frameKey and
+// returns it.
+func waitSceneMarker(t *testing.T, page playwright.Page, frameKey string) sceneMarker {
+	t.Helper()
+	handle, err := page.WaitForFunction(`(key) => {
+		const m = globalThis.__swSceneProbe?.markers?.().find((m) => m.frameKey === key)
+		return m && [...m.world, ...m.view, ...m.view32]
+	}`, frameKey, playwright.PageWaitForFunctionOptions{Timeout: playwright.Float(60000)})
+	if err != nil {
+		body, _ := page.Locator("body").InnerText()
+		t.Fatalf("no marker for %s: %v\n%s", frameKey, err, body)
+	}
+	value, err := handle.JSONValue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, _ := value.([]any)
+	var v [9]float64
+	if len(list) != len(v) {
+		t.Fatalf("marker for %s reads %v, want 9 numbers", frameKey, value)
+	}
+	for i, n := range list {
+		switch n := n.(type) {
+		case float64:
+			v[i] = n
+		case int:
+			v[i] = float64(n)
+		default:
+			t.Fatalf("marker for %s reads %v, want numbers", frameKey, value)
+		}
+	}
+	return sceneMarker{World: sceneVec(v[0:3]), View: sceneVec(v[3:6]), View32: sceneVec(v[6:9])}
 }
 
 // sceneSessionPeer returns the peer that signs the Session's World writes.
