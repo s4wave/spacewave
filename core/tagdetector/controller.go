@@ -129,6 +129,12 @@ func (c *Controller) readLayout(ctx context.Context) (*world.ReadSet, uint64, er
 	if err != nil {
 		return nil, 0, err
 	}
+	c.le.WithFields(logrus.Fields{
+		"anchors": len(l.anchors),
+		"cameras": len(l.cameras),
+		"tags":    len(l.tags),
+		"seqno":   seqno,
+	}).Info("read the tag layout")
 	c.layout.Store(l)
 	return set, seqno, nil
 }
@@ -153,7 +159,7 @@ func (c *Controller) detect(ctx context.Context, poses *posetrack.Source) error 
 		return err
 	}
 	defer det.Close(context.WithoutCancel(ctx))
-	p := &pictureDetector{det: det, poses: poses, layout: &c.layout, cam: apriltag.Camera{
+	p := &pictureDetector{le: c.le, det: det, poses: poses, layout: &c.layout, cam: apriltag.Camera{
 		Fx: c.conf.GetCamera().GetFx(),
 		Fy: c.conf.GetCamera().GetFy(),
 		Cx: c.conf.GetCamera().GetCx(),
@@ -180,8 +186,56 @@ func (c *Controller) detect(ctx context.Context, poses *posetrack.Source) error 
 	}
 }
 
+// pictureOutcome is what became of one picture.
+type pictureOutcome int
+
+const (
+	// pictureNone is the outcome before the first picture.
+	pictureNone pictureOutcome = iota
+	// pictureNoLayout skips a picture before the first layout read.
+	pictureNoLayout
+	// pictureNotJPEG skips a picture in a codec the detector cannot read.
+	pictureNotJPEG
+	// pictureUndecodable skips a JPEG picture that did not decode.
+	pictureUndecodable
+	// pictureNoLuma skips a decoded picture with no luma plane.
+	pictureNoLuma
+	// pictureNoPose detected no placed tag that implies a pose.
+	pictureNoPose
+	// picturePosed published the poses the picture implies.
+	picturePosed
+)
+
+// String names the outcome for the log.
+func (o pictureOutcome) String() string {
+	switch o {
+	case pictureNoLayout:
+		return "skipping pictures until the layout is read"
+	case pictureNotJPEG:
+		return "skipping pictures that are not JPEG"
+	case pictureUndecodable:
+		return "skipping pictures that do not decode"
+	case pictureNoLuma:
+		return "skipping pictures with no luma plane"
+	case pictureNoPose:
+		return "seeing no placed tag that implies a pose"
+	case picturePosed:
+		return "publishing poses"
+	case pictureNone:
+		return "waiting for a picture"
+	default:
+		return "unknown picture outcome"
+	}
+}
+
 // pictureDetector turns the pictures of one subscription into poses.
 type pictureDetector struct {
+	// le logs each change of outcome.
+	le *logrus.Entry
+	// outcome is the latest picture's outcome.
+	outcome pictureOutcome
+	// count is the number of pictures in a row with outcome.
+	count int
 	// det finds the tags.
 	det *apriltag.Detector
 	// poses receives each picture's poses.
@@ -203,6 +257,20 @@ func (p *pictureDetector) reset() {
 	p.pictures, p.codec = frametrack.Pictures{}, frametrack.Codec(0)
 }
 
+// record counts a picture's outcome, and logs when it differs from the
+// previous picture's, with how many pictures in a row had the previous one.
+func (p *pictureDetector) record(outcome pictureOutcome) {
+	if outcome == p.outcome {
+		p.count++
+		return
+	}
+	p.le.WithFields(logrus.Fields{
+		"previous":          p.outcome.String(),
+		"previous-pictures": p.count,
+	}).Info(outcome.String())
+	p.outcome, p.count = outcome, 1
+}
+
 // handle detects the tags in one picture and publishes the poses they imply.
 // It skips a picture it cannot read, such as an H.264 one, since the next
 // picture may succeed; only a detector failure ends the subscription.
@@ -218,15 +286,22 @@ func (p *pictureDetector) handle(ctx context.Context, packet *track.Packet) erro
 
 	// Decode a JPEG picture once a layout says what to look for.
 	l := p.layout.Load()
-	if p.codec != frametrack.Codec_CODEC_JPEG || l == nil {
+	if l == nil {
+		p.record(pictureNoLayout)
+		return nil
+	}
+	if p.codec != frametrack.Codec_CODEC_JPEG {
+		p.record(pictureNotJPEG)
 		return nil
 	}
 	img, err := jpeg.Decode(bytes.NewReader(picture.GetFrame().GetData()))
 	if err != nil {
+		p.record(pictureUndecodable)
 		return nil
 	}
 	gray, w, h, ok := p.luma(img)
 	if !ok {
+		p.record(pictureNoLuma)
 		return nil
 	}
 
@@ -235,9 +310,13 @@ func (p *pictureDetector) handle(ctx context.Context, packet *track.Packet) erro
 	if err != nil {
 		return err
 	}
-	if poses := l.solve(detections, picture.GetFrame().GetCapturedAt()); len(poses) != 0 {
-		p.poses.Publish(poses...)
+	poses := l.solve(detections, picture.GetFrame().GetCapturedAt())
+	if len(poses) == 0 {
+		p.record(pictureNoPose)
+		return nil
 	}
+	p.record(picturePosed)
+	p.poses.Publish(poses...)
 	return nil
 }
 
