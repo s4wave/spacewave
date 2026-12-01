@@ -86,8 +86,8 @@ func TestSceneMakesSplat(t *testing.T) {
 	before := spaceParticipantPeers(ctx, t, ownerSDK, scenario.spaceID)
 	native.join(ctx, ownerSDK, scenario.spaceID)
 	devicePeer, deviceKey := joinedDevice(ctx, t, ownerSDK, mounted.eng, scenario.spaceID, before)
-	native.run("forge", "create-cluster", "--name", "Splat", splatWorkerCluster)
-	native.run("forge", "create-worker", "--name", "Splat worker", "--peer-id", devicePeer.String(),
+	native.run("forge", "create-cluster", "--name", "splat", splatWorkerCluster)
+	native.run("forge", "create-worker", "--name", "splat-worker", "--peer-id", devicePeer.String(),
 		"--cluster", splatWorkerCluster, splatWorkerKey)
 	native.run("device", "policy", "node-type", "add", s4wave_flowgraph.ForgeWorkerNodeTypeID)
 
