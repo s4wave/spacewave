@@ -10,7 +10,6 @@ set -e
 # line per ref on stdin: <local ref> <local sha> <remote ref> <remote sha>.
 unset GIT_DIR GIT_WORK_TREE
 
-remote=$1
 zero=0000000000000000000000000000000000000000
 stacks=
 failed=
@@ -22,14 +21,15 @@ while read -r _ local_sha remote_ref _; do
 		continue
 	fi
 
-	# Read the stack heads as the remote holds them now, once per push.
+	# Read the stack heads as origin holds them now, once per push. Stacks live
+	# on origin alone; a mirror such as the aperture Repo holds only master.
 	if [ -z "$stacks" ]; then
-		stacks=$(git ls-remote "$remote" 'refs/heads/*-stack' | cut -f1)
+		stacks=$(git ls-remote origin 'refs/heads/*-stack' | cut -f1)
 	fi
 	held=
 	for stack_sha in $stacks; do
 		git cat-file -e "$stack_sha^{commit}" 2>/dev/null ||
-			git fetch -q "$remote" "$stack_sha"
+			git fetch -q origin "$stack_sha"
 		if git merge-base --is-ancestor "$local_sha" "$stack_sha"; then
 			held=1
 			break
