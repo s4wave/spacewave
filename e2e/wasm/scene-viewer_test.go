@@ -276,8 +276,14 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	}
 	remount()
 
-	// A multi-level splat tileset draws the tiles in view.
+	// A multi-level splat tileset draws the tiles in view. A Scene showing a
+	// splat offers no other, so the tileset opens in a second Scene, and the
+	// steps below return to the first.
 	if tileset != "" {
+		NavigateHash(t, h, page, spaceHash)
+		click(page.GetByLabel("Create new object", playwright.PageGetByLabelOptions{Exact: new(true)}))
+		click(page.GetByRole("option").Filter(playwright.LocatorFilterOptions{HasText: "A 3D view of a room splat"}))
+		waitText("This Scene has no splat yet")
 		click(button("Choose splat"))
 		click(page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "splats/playroom/tileset.json"}))
 		waitSceneShown(t, page)
@@ -285,6 +291,9 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 		if d := imageDistance(t, reloaded, view("9-tileset")); d < 0.002 {
 			t.Fatalf("the tileset drew the same view as the room splat (distance %.4f)", d)
 		}
+		NavigateHash(t, h, page, spaceHash+sceneKey)
+		waitSceneShown(t, page)
+		waitSceneIdle(t, page)
 	}
 
 	// Anchoring the root frame puts the room on the Earth. This session has
