@@ -652,3 +652,33 @@ func TestConfigLaneOffWithoutWriteBarrier(t *testing.T) {
 		t.Fatalf("stored change = %v; want it kept queued", p)
 	}
 }
+
+// TestConfigLaneStuckChangeNamesPhase holds a loaded change whose chain
+// reads keep failing. A writer queued behind it gives up with its context and
+// names the phase it waited on.
+func TestConfigLaneStuckChangeNamesPhase(t *testing.T) {
+	// Load a stored change that cannot settle.
+	f := newConfigLaneFixture(t)
+	a := f.host(t, nil)
+	queueInvite(t, f, a)
+	a.close()
+	f.server.refuseChain(http.StatusInternalServerError)
+	b := f.remount(t)
+
+	// A second change waits for it until its context ends.
+	change, err := sobject.BuildSOConfigChange(testSharedObjectID, f.initial.GetConfig(), f.initial.GetConfig(),
+		sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_INCREMENT_INVITE_USES, f.key, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := change.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	_, err = b.queueConfig(ctx, change, &api.PostConfigStateRequest{ConfigChange: data})
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "RECONCILING") {
+		t.Fatalf("queue behind a stuck change = %v; want a deadline naming the reconciling phase", err)
+	}
+}

@@ -481,7 +481,7 @@ func (h *cloudSOHost) queueConfig(ctx context.Context, entry *sobject.SOConfigCh
 			h.configRoutine.Trigger()
 			select {
 			case <-ctx.Done():
-				return nil, ctx.Err()
+				return nil, errors.Wrapf(ctx.Err(), "wait for the pending configuration change %x in phase %s", held.GetRevision(), held.GetPhase())
 			case <-ch:
 			}
 			continue

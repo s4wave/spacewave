@@ -10,6 +10,12 @@ import (
 	"github.com/s4wave/spacewave/core/sobject"
 )
 
+// rejoinConfigTimeout bounds a rejoin's configuration write. A pending
+// change that never settles, such as one whose chain reads keep failing,
+// would otherwise hold the mount's readiness forever: the mount fails with
+// the phase it waited on instead, and retries.
+const rejoinConfigTimeout = time.Minute
+
 // tryRecoverMissingSharedObjectPeer repairs same-entity missing-peer access for
 // a cloud shared object before mount completes.
 func (t *sobjectTracker) tryRecoverMissingSharedObjectPeer(
@@ -46,7 +52,10 @@ func (t *sobjectTracker) tryRecoverMissingSharedObjectPeer(
 		return errors.Wrap(err, "initial state pull")
 	}
 
-	// Keep the enrollment retry loop inside the config writer.
+	// Keep the enrollment retry loop inside the config writer, for a bounded
+	// time.
+	ctx, cancel := context.WithTimeout(ctx, rejoinConfigTimeout)
+	defer cancel()
 	return so.host.withConfigWriter(ctx, func() error {
 		// Enroll against the latest config, retrying when another writer advances it.
 		for attempt := range maxWriteRetries {
