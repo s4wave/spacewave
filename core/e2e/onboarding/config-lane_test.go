@@ -33,6 +33,11 @@ import (
 // mount. It runs with config_lane on and off, and checks that each writer
 // posts its change once, the coordinator commits it, and the configuration
 // lists each new peer once.
+//
+// The lane changes no request the proxy can see: on and off, a change posts
+// the same config-state body to the same route, and the lane differs only in
+// which local lock it holds across the post. So the check cannot tell the
+// two apart; it shows that each writer settles once either way.
 func TestConfigLaneSettlesOnce(t *testing.T) {
 	for _, lane := range []bool{true, false} {
 		t.Run("config-lane="+strconv.FormatBool(lane), func(t *testing.T) {
