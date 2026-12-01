@@ -1,0 +1,360 @@
+package sobject_stateindex
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/s4wave/spacewave/core/sobject"
+)
+
+// testObjectID is the shared object every test state belongs to.
+const testObjectID = "stateindex-test"
+
+// testState returns a state with ops operations and a few records of every
+// other indexed list, each list in its index order. Records are unsigned: the
+// index names records and never verifies them.
+func testState(t *testing.T, ops int) *sobject.SOState {
+	// Name the config and checkpoint, with key epochs and control messages.
+	state := &sobject.SOState{
+		Config:     &sobject.SharedObjectConfig{ConfigChainSeqno: 7},
+		Checkpoint: &sobject.SOCheckpoint{Inner: []byte("checkpoint")},
+	}
+	for i := range 3 {
+		state.KeyEpochs = append(state.KeyEpochs, &sobject.SOKeyEpoch{Epoch: uint64(i)})
+		state.ControlMessages = append(state.ControlMessages, &sobject.SOControlMessage{Inner: []byte{'c', byte(i)}})
+	}
+	slices.SortFunc(state.ControlMessages, func(a, b *sobject.SOControlMessage) int { return bytes.Compare(a.Hash(), b.Hash()) })
+
+	// Place the operations, and a position for each of the first few.
+	for i := range ops {
+		state.Ops = append(state.Ops, testOp(i))
+	}
+	slices.SortFunc(state.Ops, func(a, b *sobject.SOOperation) int { return bytes.Compare(a.Hash(), b.Hash()) })
+	for i := range min(ops, 40) {
+		inner, err := (&sobject.SOSequenceInner{SharedObjectId: testObjectID, Height: uint64(i + 1)}).MarshalVT()
+		if err != nil {
+			t.Fatal(err)
+		}
+		state.Sequence = append(state.Sequence, &sobject.SOSequence{Inner: inner})
+	}
+	return state
+}
+
+// testOp returns the unsigned operation numbered i.
+func testOp(i int) *sobject.SOOperation {
+	return &sobject.SOOperation{Inner: binary.BigEndian.AppendUint64([]byte("op"), uint64(i))}
+}
+
+// mustBuild indexes state.
+func mustBuild(t *testing.T, state *sobject.SOState) *Index {
+	x, err := Build(testObjectID, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return x
+}
+
+// fetch completes w from src and returns how many pieces it fetched.
+func fetch(t *testing.T, w *Walk, src *Index) int {
+	n := 0
+	for !w.Done() {
+		for _, h := range w.Wants() {
+			data, ok, err := src.Get(h)
+			if err != nil || !ok {
+				t.Fatalf("source lacks wanted piece: %v", err)
+			}
+			if err := w.Add(h, data); err != nil {
+				t.Fatal(err)
+			}
+			n++
+		}
+	}
+	return n
+}
+
+// TestWalkRoundTrip checks that a receiver holding an unrelated state fetches
+// and assembles an indexed state exactly, and refuses pieces that do not match
+// their hash or a well-formed tree.
+func TestWalkRoundTrip(t *testing.T) {
+	// Fetch a multi-level state into an unrelated one and assemble it.
+	state := testState(t, 3000)
+	src := mustBuild(t, state)
+	held := mustBuild(t, &sobject.SOState{Config: &sobject.SharedObjectConfig{}})
+	w, err := NewWalk(src.Root(), held, NewStaging(64<<20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetch(t, w, src)
+	got, err := w.Assemble()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.EqualVT(state) {
+		t.Fatal("assembled state differs from the source")
+	}
+
+	// Refuse a piece altered in transit and a piece nobody asked for.
+	w, err = NewWalk(src.Root(), held, NewStaging(64<<20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _, _ := src.Get(src.Root())
+	if err := w.Add(src.Root(), append(slices.Clone(data), 0)); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("altered descriptor: got %v", err)
+	}
+	if err := w.Add(held.Root(), data); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("unrequested piece: got %v", err)
+	}
+	if len(w.Wants()) != 1 || w.Wants()[0] != src.Root() {
+		t.Fatal("refused pieces changed the walk")
+	}
+
+	// Refuse a node whose keys are out of order, though it matches its hash.
+	bad := testState(t, 3)
+	bad.Ops[0], bad.Ops[1] = bad.Ops[1], bad.Ops[0]
+	badSrc := mustBuild(t, bad)
+	w, err = NewWalk(badSrc.Root(), held, NewStaging(64<<20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Add(badSrc.Root(), mustGet(t, badSrc, badSrc.Root())); err != nil {
+		t.Fatal(err)
+	}
+	opsRoot := Hash(badSrc.Descriptor().GetOps())
+	if err := w.Add(opsRoot, mustGet(t, badSrc, opsRoot)); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("unordered node: got %v", err)
+	}
+
+	// Refuse at assembly a record whose leaf states another key.
+	rekeyed := mustBuild(t, &sobject.SOState{Config: &sobject.SharedObjectConfig{ConfigChainSeqno: 1}})
+	h, err := rekeyed.addRecord(testOp(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	setTree(t, rekeyed, ListOps, []*Entry{{Key: []byte("not the op hash"), Hash: h[:]}})
+	w, err = NewWalk(rekeyed.Root(), held, NewStaging(64<<20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetch(t, w, rekeyed)
+	if _, err := w.Assemble(); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("rekeyed record: got %v", err)
+	}
+
+	// Accept a control message whose encoding is a held operation's.
+	collide := testState(t, 3)
+	collide.ControlMessages = []*sobject.SOControlMessage{{Inner: collide.Ops[0].GetInner()}}
+	collide.Ops = collide.Ops[1:]
+	w, err = NewWalk(mustBuild(t, collide).Root(), mustBuild(t, testState(t, 3)), NewStaging(64<<20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetch(t, w, mustBuild(t, collide))
+	if got, err := w.Assemble(); err != nil || !got.EqualVT(collide) {
+		t.Fatalf("shared encoding across lists: %v", err)
+	}
+}
+
+// setTree replaces list's tree in x with one over entries, as a hostile sender
+// could.
+func setTree(t *testing.T, x *Index, list List, entries []*Entry) {
+	root, err := x.buildTree(entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setRoot(t, x, list, root)
+}
+
+// setRoot points list's tree in x at root and renames x by its new descriptor.
+func setRoot(t *testing.T, x *Index, list List, root Hash) {
+	list.setRoot(x.descriptor, root)
+	data, err := x.descriptor.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.root = DescriptorHash(x.sharedObjectID, data)
+	x.encoded[x.root] = data
+}
+
+// mustNode adds a node of level over entries to x, unchecked.
+func mustNode(t *testing.T, x *Index, level uint32, entries ...*Entry) Hash {
+	h, err := x.addNode(&Node{Level: level, Entries: entries})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+// TestWalkRefusesMalformedTrees checks that a receiver refuses each tree a
+// hostile sender can build whose pieces all match their hashes.
+func TestWalkRefusesMalformedTrees(t *testing.T) {
+	// Each case builds a hostile ops tree over records the sender holds.
+	entry := func(key string, h Hash) *Entry { return &Entry{Key: []byte(key), Hash: h[:]} }
+	cases := []struct {
+		name string
+		root func(x *Index, rec Hash) Hash
+	}{{
+		name: "oversized node",
+		root: func(x *Index, rec Hash) Hash {
+			entries := make([]*Entry, MaxNodeEntries+1)
+			for i := range entries {
+				entries[i] = &Entry{Key: binary.BigEndian.AppendUint32(nil, uint32(i+1)), Hash: rec[:]}
+			}
+			return mustNode(t, x, 0, entries...)
+		},
+	}, {
+		name: "child at the wrong level",
+		root: func(x *Index, rec Hash) Hash {
+			leaf := mustNode(t, x, 0, entry("a", rec))
+			mid := mustNode(t, x, 1, entry("a", leaf))
+			return mustNode(t, x, 1, entry("a", mid))
+		},
+	}, {
+		name: "child beyond its parent's range",
+		root: func(x *Index, rec Hash) Hash {
+			left := mustNode(t, x, 0, entry("a", rec), entry("c", rec))
+			right := mustNode(t, x, 0, entry("b", rec))
+			return mustNode(t, x, 1, entry("a", left), entry("b", right))
+		},
+	}, {
+		name: "child not starting at its parent's key",
+		root: func(x *Index, rec Hash) Hash {
+			return mustNode(t, x, 1, entry("a", mustNode(t, x, 0, entry("b", rec))))
+		},
+	}, {
+		name: "empty inner node",
+		root: func(x *Index, rec Hash) Hash { return mustNode(t, x, 1) },
+	}}
+
+	// Fetch what the walk accepts; the walk or the assembly must refuse.
+	held := mustBuild(t, &sobject.SOState{Config: &sobject.SharedObjectConfig{}})
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			x := mustBuild(t, &sobject.SOState{Config: &sobject.SharedObjectConfig{ConfigChainSeqno: 1}})
+			rec, err := x.addRecord(testOp(1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			setRoot(t, x, ListOps, tc.root(x, rec))
+			w, err := NewWalk(x.Root(), held, NewStaging(64<<20))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for err == nil && !w.Done() {
+				for _, h := range w.Wants() {
+					if err = w.Add(h, mustGet(t, x, h)); err != nil {
+						break
+					}
+				}
+			}
+			if err == nil {
+				_, err = w.Assemble()
+			}
+			if !errors.Is(err, ErrMalformed) {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+}
+
+// mustGet returns the encoding of the piece h names in x.
+func mustGet(t *testing.T, x *Index, h Hash) []byte {
+	data, ok, err := x.Get(h)
+	if err != nil || !ok {
+		t.Fatalf("index lacks piece: %v", err)
+	}
+	return data
+}
+
+// TestWalkFetchesOnlyDifference checks that a receiver one operation behind
+// fetches the new operation and only the nodes on its path, and nothing at all
+// when it holds the state.
+func TestWalkFetchesOnlyDifference(t *testing.T) {
+	// Hold 65536 operations; the source has one more.
+	held := testState(t, 65536)
+	heldIndex := mustBuild(t, held)
+	next := held.CloneVT()
+	next.Ops = append(next.Ops, testOp(65536))
+	slices.SortFunc(next.Ops, func(a, b *sobject.SOOperation) int { return bytes.Compare(a.Hash(), b.Hash()) })
+	src := mustBuild(t, next)
+
+	// Fetch the descriptor, the changed nodes and the one record.
+	w, err := NewWalk(src.Root(), heldIndex, NewStaging(64<<20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := fetch(t, w, src); n > 2+2*MaxLevel {
+		t.Fatalf("fetched %d pieces for one new operation", n)
+	}
+	got, err := w.Assemble()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.EqualVT(next) {
+		t.Fatal("assembled state differs from the source")
+	}
+
+	// A receiver holding the state wants nothing.
+	w, err = NewWalk(heldIndex.Root(), heldIndex, NewStaging(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !w.Done() {
+		t.Fatal("walk of the held state wants pieces")
+	}
+	if got, err = w.Assemble(); err != nil || !got.EqualVT(held) {
+		t.Fatalf("assembled held state differs: %v", err)
+	}
+}
+
+// TestStagingLimit checks that a full Staging refuses a piece without changing
+// the walk, that Retain frees room, and that a resumed walk reuses what was
+// staged.
+func TestStagingLimit(t *testing.T) {
+	// Stage until the limit refuses a piece.
+	src := mustBuild(t, testState(t, 3000))
+	held := mustBuild(t, &sobject.SOState{Config: &sobject.SharedObjectConfig{}})
+	staging := NewStaging(4096)
+	w, err := NewWalk(src.Root(), held, staging)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refused Hash
+	for refused == (Hash{}) {
+		for _, h := range w.Wants() {
+			if err := w.Add(h, mustGet(t, src, h)); errors.Is(err, ErrStagingFull) {
+				refused = h
+				break
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if !slices.Contains(w.Wants(), refused) || staging.Room() < 0 {
+		t.Fatal("refused piece left the walk or overfilled the staging")
+	}
+
+	// Resume with room: the new walk fetches only what was not staged.
+	staged := 4096 - staging.Room()
+	staging.limit = 64 << 20
+	resumed, err := NewWalk(src.Root(), held, staging)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(resumed.Wants(), refused) || len(resumed.Wants()) == 0 {
+		t.Fatal("resumed walk does not want the refused piece")
+	}
+	fetch(t, resumed, src)
+	if _, err := resumed.Assemble(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Retain frees what it drops.
+	staging.Retain(func(Hash) bool { return false })
+	if staging.Room() != staging.limit || staged == 0 {
+		t.Fatalf("retain left %d bytes", staging.limit-staging.Room())
+	}
+}
