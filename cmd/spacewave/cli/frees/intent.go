@@ -87,12 +87,7 @@ func WriteFile(stateRoot string, intent *Intent) error {
 	if err := os.Rename(tmpPath, FilePath(stateRoot)); err != nil {
 		return errors.Wrap(err, "replace collector frees intent")
 	}
-	dir, err := os.Open(stateRoot)
-	if err != nil {
-		return errors.Wrap(err, "open state root")
-	}
-	defer dir.Close()
-	if err := dir.Sync(); err != nil {
+	if err := syncDir(stateRoot); err != nil {
 		return errors.Wrap(err, "sync state root")
 	}
 	return nil
