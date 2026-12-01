@@ -5,17 +5,19 @@ import { SOParticipantRole } from '@s4wave/core/sobject/sobject.pb.js'
 import { canDeleteSpaceObject, canRenameSpace } from './permissions.js'
 
 describe('canRenameSpace', () => {
-  it('allows rename for local spaces', () => {
-    expect(canRenameSpace('local', false)).toBe(true)
-  })
+  it.each(['local', 'spacewave'])(
+    'allows rename with manage permission (%s)',
+    (provider) => {
+      expect(canRenameSpace(provider, true)).toBe(true)
+    },
+  )
 
-  it('allows rename for cloud spaces with manage permission', () => {
-    expect(canRenameSpace('spacewave', true)).toBe(true)
-  })
-
-  it('blocks rename for cloud viewers without manage permission', () => {
-    expect(canRenameSpace('spacewave', false)).toBe(false)
-  })
+  it.each(['local', 'spacewave'])(
+    'blocks rename without manage permission (%s)',
+    (provider) => {
+      expect(canRenameSpace(provider, false)).toBe(false)
+    },
+  )
 
   it('blocks rename for unsupported providers', () => {
     expect(canRenameSpace('other', true)).toBe(false)
@@ -23,23 +25,23 @@ describe('canRenameSpace', () => {
 })
 
 describe('canDeleteSpaceObject', () => {
-  it('allows object deletion in local spaces', () => {
-    expect(canDeleteSpaceObject('local', undefined)).toBe(true)
+  it.each([
+    ['local', SOParticipantRole.SOParticipantRole_WRITER],
+    ['local', SOParticipantRole.SOParticipantRole_OWNER],
+    ['spacewave', SOParticipantRole.SOParticipantRole_WRITER],
+    ['spacewave', SOParticipantRole.SOParticipantRole_OWNER],
+  ])('allows %s roles that can apply object mutations', (provider, role) => {
+    expect(canDeleteSpaceObject(provider, role)).toBe(true)
   })
 
   it.each([
-    SOParticipantRole.SOParticipantRole_WRITER,
-    SOParticipantRole.SOParticipantRole_OWNER,
-  ])('allows cloud roles that can apply object mutations', (role) => {
-    expect(canDeleteSpaceObject('spacewave', role)).toBe(true)
-  })
-
-  it.each([
-    undefined,
-    SOParticipantRole.SOParticipantRole_UNKNOWN,
-    SOParticipantRole.SOParticipantRole_READER,
-  ])('blocks cloud roles that cannot apply object mutations', (role) => {
-    expect(canDeleteSpaceObject('spacewave', role)).toBe(false)
+    ['local', undefined],
+    ['local', SOParticipantRole.SOParticipantRole_READER],
+    ['spacewave', undefined],
+    ['spacewave', SOParticipantRole.SOParticipantRole_UNKNOWN],
+    ['spacewave', SOParticipantRole.SOParticipantRole_READER],
+  ])('blocks %s roles that cannot apply object mutations', (provider, role) => {
+    expect(canDeleteSpaceObject(provider, role)).toBe(false)
   })
 
   it('blocks unsupported providers', () => {
