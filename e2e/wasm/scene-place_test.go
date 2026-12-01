@@ -135,7 +135,7 @@ func TestScenePlacesThingsAcrossAccounts(t *testing.T) {
 	// The writer's Space holds the room splat.
 	h := harness(t)
 	ctx := t.Context()
-	writerSess := h.NewRetainedStatePageSession(t)
+	writerSess := h.NewCleanPageSession(t)
 	scenario := CreateDriveScenario(t, h, writerSess)
 	if err := writerSess.ConnectResources(ctx); err != nil {
 		t.Fatal(err)

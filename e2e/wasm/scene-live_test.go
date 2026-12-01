@@ -57,7 +57,7 @@ func TestSceneFollowsLivePoses(t *testing.T) {
 	// The owner's Space holds the room splat.
 	h := harness(t)
 	ctx := t.Context()
-	ownerSess := h.NewRetainedStatePageSession(t)
+	ownerSess := h.NewCleanPageSession(t)
 	scenario := CreateDriveScenario(t, h, ownerSess)
 	if err := ownerSess.ConnectResources(ctx); err != nil {
 		t.Fatal(err)
@@ -94,8 +94,7 @@ func TestSceneFollowsLivePoses(t *testing.T) {
 	defer ownerSDK.Release()
 	before := spaceParticipantPeers(ctx, t, ownerSDK, scenario.spaceID)
 	native.join(ctx, ownerSDK, scenario.spaceID)
-	devicePeer := joinedPeer(ctx, t, ownerSDK, scenario.spaceID, before)
-	deviceKey := s4wave_device_world.EnrolledDeviceObjectKey(devicePeer)
+	_, deviceKey := joinedDevice(ctx, t, ownerSDK, mounted.eng, scenario.spaceID, before)
 	native.run("device", "policy", "node-type", "add",
 		s4wave_flowgraph.CameraNodeTypeID, s4wave_tagdetector.NodeTypeID, s4wave_poserecorder.NodeTypeID)
 
@@ -268,23 +267,56 @@ func pathSpread(path []sceneVec) float64 {
 	return spread
 }
 
-// joinedPeer returns the one participant of the Space not in before.
-func joinedPeer(ctx context.Context, t *testing.T, owner *s4wave_session.Session, spaceID string, before []string) peer.ID {
+// joinedDevice waits for the native Device that joined the Space to write
+// its Device object, and returns its peer and the object's key. A join adds
+// every peer of the joining account, while the daemon names its Device by
+// the session peer that serves the Space, so the Device is the one joined
+// peer whose Device object appears.
+func joinedDevice(ctx context.Context, t *testing.T, owner *s4wave_session.Session, engine world.Engine, spaceID string, before []string) (peer.ID, string) {
 	t.Helper()
-	var joined []string
+	var joined []peer.ID
 	for _, id := range spaceParticipantPeers(ctx, t, owner, spaceID) {
-		if !slices.Contains(before, id) {
-			joined = append(joined, id)
+		if slices.Contains(before, id) {
+			continue
 		}
+		pid, err := peer.IDB58Decode(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		joined = append(joined, pid)
 	}
-	if len(joined) != 1 {
-		t.Fatalf("the join added participants %v, want one", joined)
+	if len(joined) == 0 {
+		t.Fatal("the join added no participant peer")
 	}
-	id, err := peer.IDB58Decode(joined[0])
-	if err != nil {
-		t.Fatal(err)
+
+	ws := world.NewEngineWorldState(engine, false)
+	deadline := time.Now().Add(3 * time.Minute)
+	for {
+		// Take the revision, then look for each joined peer's Device, so a
+		// write after the look wakes the wait below.
+		seq, err := ws.GetSeqno(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range joined {
+			key := s4wave_device_world.EnrolledDeviceObjectKey(id)
+			ok, err := ws.HasObject(ctx, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok {
+				return id, key
+			}
+		}
+
+		// Look again after the next change, or fail at the deadline.
+		if time.Now().After(deadline) {
+			t.Fatalf("no Device object appeared for the joined peers %v", joined)
+		}
+		waitCtx, cancel := context.WithDeadline(ctx, deadline)
+		_, _ = ws.WaitSeqno(waitCtx, seq+1)
+		cancel()
 	}
-	return id
 }
 
 // seedLivePattern writes, as sender, the pattern's tags and frames into the

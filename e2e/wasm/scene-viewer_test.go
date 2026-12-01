@@ -101,7 +101,7 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	// A Space whose files hold the room splat and a file that is not one.
 	h := harness(t)
 	ctx := t.Context()
-	sess := h.NewRetainedStatePageSession(t)
+	sess := h.NewCleanPageSession(t)
 	page := sess.Page()
 	scenario := CreateDriveScenario(t, h, sess)
 	if err := sess.ConnectResources(ctx); err != nil {

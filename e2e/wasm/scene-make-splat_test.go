@@ -17,7 +17,6 @@ import (
 	forge_task "github.com/s4wave/spacewave/forge/task"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
-	s4wave_device_world "github.com/s4wave/spacewave/sdk/device/world"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 	s4wave_scene_capture "github.com/s4wave/spacewave/sdk/scene/capture"
 )
@@ -55,7 +54,7 @@ func TestSceneMakesSplat(t *testing.T) {
 	}
 	h := harness(t)
 	ctx := t.Context()
-	ownerSess := h.NewRetainedStatePageSession(t)
+	ownerSess := h.NewCleanPageSession(t)
 	scenario := CreateDriveScenario(t, h, ownerSess)
 	if err := ownerSess.ConnectResources(ctx); err != nil {
 		t.Fatal(err)
@@ -86,8 +85,7 @@ func TestSceneMakesSplat(t *testing.T) {
 	defer ownerSDK.Release()
 	before := spaceParticipantPeers(ctx, t, ownerSDK, scenario.spaceID)
 	native.join(ctx, ownerSDK, scenario.spaceID)
-	devicePeer := joinedPeer(ctx, t, ownerSDK, scenario.spaceID, before)
-	deviceKey := s4wave_device_world.EnrolledDeviceObjectKey(devicePeer)
+	devicePeer, deviceKey := joinedDevice(ctx, t, ownerSDK, mounted.eng, scenario.spaceID, before)
 	native.run("forge", "create-cluster", "--name", "Splat", splatWorkerCluster)
 	native.run("forge", "create-worker", "--name", "Splat worker", "--peer-id", devicePeer.String(),
 		"--cluster", splatWorkerCluster, splatWorkerKey)
