@@ -28,6 +28,11 @@ const (
 	splatWorkerKey       = "workers/splat"
 )
 
+// splatPlaceholder is an empty PLY splat file. Make a splat offers itself on a
+// file by its extension, and the dialog lists Devices by the file's kind, so
+// the test never reads its Gaussians.
+var splatPlaceholder = []byte("ply\nformat ascii 1.0\nelement vertex 0\nend_header\n")
+
 // TestSceneMakesSplat chooses Make a splat in the browser on a Space whose
 // native Device hosts a Forge Worker offering this host's graphics cards. A
 // splat file lists the Device, since tiling needs only a Worker. A video
@@ -41,9 +46,9 @@ const (
 // must hold under the tags DefaultImages lists. SPACEWAVE_SCENE_SPLAT
 // overrides the fixture room splat, as in TestSceneOpensRoomSplat.
 func TestSceneMakesSplat(t *testing.T) {
-	// The Space holds the room splat and a video: the one
-	// SPACEWAVE_SPLAT_VIDEO names, or a placeholder the dialog reads only the
-	// name of.
+	// The Space holds the room splat the Scene shows, a splat file for Make a
+	// splat to tile, and a video: the one SPACEWAVE_SPLAT_VIDEO names, or a
+	// placeholder the dialog reads only the name of.
 	video := []byte("not a video")
 	videoPath := os.Getenv("SPACEWAVE_SPLAT_VIDEO")
 	if videoPath != "" {
@@ -64,6 +69,7 @@ func TestSceneMakesSplat(t *testing.T) {
 	sender := sceneSessionPeer(t, ctx, ownerSess, scenario.sessionIndex)
 	seedSceneFiles(t, ctx, mounted.eng, sender, map[string][]byte{
 		"room.glb":    sceneRoomSplat(t),
+		"room.ply":    splatPlaceholder,
 		"capture.mp4": video,
 	})
 	if err := h.SettleProjectManifest("spacewave-scene"); err != nil {
@@ -99,7 +105,7 @@ func TestSceneMakesSplat(t *testing.T) {
 	// A splat file runs on any Forge Worker, so the dialog lists the Device.
 	files := "#/u/" + strconv.FormatUint(uint64(scenario.sessionIndex), 10) + "/so/" + scenario.spaceID + "/-/splats"
 	NavigateHash(t, h, owner.page, files)
-	openDriveEntryContextMenu(t, owner.page, "room.glb")
+	openDriveEntryContextMenu(t, owner.page, "room.ply")
 	clickDropdownMenuItem(t, owner.page, "Make a splat")
 	device := owner.page.GetByRole("radio")
 	owner.visible(device, "the Worker Device for a splat file", 3*time.Minute)
