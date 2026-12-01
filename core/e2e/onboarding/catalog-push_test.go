@@ -4,6 +4,7 @@ package onboarding_test
 
 import (
 	"context"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller/resolver"
 	"github.com/aperturerobotics/util/ulid"
 	auth_method_password "github.com/s4wave/spacewave/auth/method/password"
+	storage_native "github.com/s4wave/spacewave/bldr/storage/native"
 	core_provider "github.com/s4wave/spacewave/core/provider"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
 	"github.com/s4wave/spacewave/core/session"
@@ -22,6 +24,8 @@ import (
 	space_sobject "github.com/s4wave/spacewave/core/space/sobject"
 	space_world "github.com/s4wave/spacewave/core/space/world"
 	space_world_ops "github.com/s4wave/spacewave/core/space/world/ops"
+	db_testbed "github.com/s4wave/spacewave/db/testbed"
+	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/testbed"
@@ -181,21 +185,55 @@ type catalogStack struct {
 	provider *provider_spacewave.Provider
 	// counts counts the stack's debug lines.
 	counts *lineCounts
+	// endpoint is the cloud URL the stack's provider and logins use.
+	endpoint string
+	// rels releases the stack's references, in reverse order.
+	rels []func()
 }
 
 // newCatalogStack builds a client stack against the coordinator whose cloud
 // provider uses conf. Test cleanup releases it.
 func newCatalogStack(ctx context.Context, t *testing.T, conf *provider_spacewave.SyncConfig) *catalogStack {
 	t.Helper()
+	return newClientStack(ctx, t, conf, env.cloudURL, "", nil)
+}
+
+// newClientStack builds a client stack whose cloud provider uses conf and
+// reaches the coordinator at endpoint. An empty dir keeps the testbed Volume
+// and the storage its accounts mount in memory; otherwise both live in files
+// under dir, so a later stack on dir reopens them. prepare, when set, runs
+// before the stack's controllers load. Test cleanup releases the stack if
+// release has not.
+func newClientStack(
+	ctx context.Context,
+	t *testing.T,
+	conf *provider_spacewave.SyncConfig,
+	endpoint string,
+	dir string,
+	prepare func(*catalogStack),
+) *catalogStack {
+	t.Helper()
 
 	// Build the testbed and count its block store sync's debug lines.
-	tb, err := testbed.Default(ctx)
+	var tb *testbed.Testbed
+	var err error
+	if dir != "" {
+		vol := db_testbed.WithVolumeConfig(&volume_s4db.Config{Path: filepath.Join(dir, "testbed.s4wave")})
+		storages := testbed.WithStorages(storage_native.NewS4db(false, dir))
+		tb, err = testbed.WithTestbedOptions(ctx, []db_testbed.Option{vol}, []testbed.Option{storages})
+	} else {
+		tb, err = testbed.Default(ctx)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(tb.Release)
-	counts := &lineCounts{counts: make(map[string]int)}
-	tb.Logger.Logger.AddHook(counts)
+	s := &catalogStack{tb: tb, endpoint: endpoint, counts: &lineCounts{counts: make(map[string]int)}}
+	s.rels = append(s.rels, tb.Release)
+	t.Cleanup(s.release)
+	tb.Logger.Logger.AddHook(s.counts)
+	if prepare != nil {
+		prepare(s)
+	}
 
 	// Load the Session inventory, the cloud provider and the Space controllers.
 	tb.StaticResolver.AddFactory(session_controller.NewFactory(tb.Bus))
@@ -204,14 +242,14 @@ func newCatalogStack(ctx context.Context, t *testing.T, conf *provider_spacewave
 	tb.StaticResolver.AddFactory(space_sobject.NewFactory(tb.Bus))
 	for _, c := range []config.Config{
 		&session_controller.Config{VolumeId: tb.Volume.GetID()},
-		&provider_spacewave.Config{Endpoint: env.cloudURL, AccountEndpoint: env.accountOrigin, Sync: conf},
+		&provider_spacewave.Config{Endpoint: endpoint, AccountEndpoint: env.accountOrigin, Sync: conf},
 		&space_sobject.Config{},
 	} {
 		_, ref, err := tb.Bus.AddDirective(ctx, resolver.NewLoadControllerWithConfig(c), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(ref.Release)
+		s.rels = append(s.rels, ref.Release)
 	}
 
 	// Look up the provider and the Session inventory.
@@ -219,13 +257,23 @@ func newCatalogStack(ctx context.Context, t *testing.T, conf *provider_spacewave
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(provRef.Release)
+	s.rels = append(s.rels, provRef.Release)
 	sessions, sessionsRef, err := session.ExLookupSessionController(ctx, tb.Bus, "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(sessionsRef.Release)
-	return &catalogStack{tb: tb, sessions: sessions, provider: prov.(*provider_spacewave.Provider), counts: counts}
+	s.rels = append(s.rels, sessionsRef.Release)
+	s.sessions, s.provider = sessions, prov.(*provider_spacewave.Provider)
+	return s
+}
+
+// release releases the stack's references in reverse order, then its
+// testbed. Calls after the first do nothing.
+func (s *catalogStack) release() {
+	for i := len(s.rels) - 1; i >= 0; i-- {
+		s.rels[i]()
+	}
+	s.rels = nil
 }
 
 // login logs in to the account with its username and password, as a second
@@ -244,7 +292,7 @@ func (s *catalogStack) login(ctx context.Context, t *testing.T, username string,
 	}
 
 	// Log in through the entity client.
-	entityCli := provider_spacewave.NewEntityClientDirect(httpClient, env.cloudURL, provider_spacewave.DefaultSigningEnvPrefix, privKey, peerID)
+	entityCli := provider_spacewave.NewEntityClientDirect(httpClient, s.endpoint, provider_spacewave.DefaultSigningEnvPrefix, privKey, peerID)
 	entry, err := s.provider.LoginExistingAccount(ctx, entityCli, privKey, peerID, username, "", s.sessions)
 	if err != nil {
 		t.Fatal(err)
@@ -252,26 +300,26 @@ func (s *catalogStack) login(ctx context.Context, t *testing.T, username string,
 	return entry
 }
 
-// mount mounts the Session for the rest of the test.
+// mount mounts the Session until the stack is released.
 func (s *catalogStack) mount(ctx context.Context, t *testing.T, entry *session.SessionListEntry) session.Session {
 	t.Helper()
 	sess, ref, err := session.ExMountSession(ctx, s.tb.Bus, entry.GetSessionRef(), false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(ref.Release)
+	s.rels = append(s.rels, ref.Release)
 	return sess
 }
 
-// mountSpace mounts the Space ref names through the Session and returns its
-// World.
+// mountSpace mounts the Space ref names through the Session until the stack
+// is released, and returns its World.
 func (s *catalogStack) mountSpace(ctx context.Context, t *testing.T, sess session.Session, ref *sobject.SharedObjectRef) world.WorldState {
 	t.Helper()
 	mounted, release, err := space.ExMountSpaceSoBody(ctx, sess.GetBus(), ref, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(release.Release)
+	s.rels = append(s.rels, release.Release)
 	return world.NewEngineWorldState(mounted.GetSharedObjectBody().GetWorldEngine(), true)
 }
 
@@ -285,13 +333,13 @@ type lineCounts struct {
 
 // Levels returns the levels the hook sees.
 func (c *lineCounts) Levels() []logrus.Level {
-	return []logrus.Level{logrus.DebugLevel}
+	return []logrus.Level{logrus.WarnLevel, logrus.DebugLevel}
 }
 
 // Fire counts the entry when its message is counted.
 func (c *lineCounts) Fire(e *logrus.Entry) error {
 	switch e.Message {
-	case catalogPulledLine, catalogPushedPageLine, catalogPackLine:
+	case catalogPulledLine, catalogPushedPageLine, catalogPackLine, anchorHeldLine, anchorInvalidLine:
 		c.mtx.Lock()
 		c.counts[e.Message]++
 		c.mtx.Unlock()
