@@ -13,6 +13,7 @@ import (
 	"github.com/aperturerobotics/util/routine"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
+	sobject_stateindex "github.com/s4wave/spacewave/core/sobject/stateindex"
 	"github.com/s4wave/spacewave/net/crypto"
 	link_solicit "github.com/s4wave/spacewave/net/link/solicit"
 	"github.com/s4wave/spacewave/net/peer"
@@ -89,8 +90,16 @@ type SOSync struct {
 	observer PeerObserver
 	// failures remembers the last logged stream failure of each peer.
 	failures syncFailures
-	// digest memoizes the digest of the latest watched state for every stream.
-	digest stateDigest
+	// digest memoizes the sync digest of the latest watched state for every
+	// stream under SyncProtocolID.
+	digest stateMemo[[]byte]
+	// index memoizes the index of the latest watched state for every stream
+	// under TransferProtocolID.
+	index stateMemo[*sobject_stateindex.Index]
+	// staging holds the pieces fetched under TransferProtocolID and not yet
+	// imported, shared by every stream so a transfer resumes after its stream
+	// ends.
+	staging *sobject_stateindex.Staging
 }
 
 // PeerObserver receives the per-peer events of one SOSync.
@@ -200,11 +209,12 @@ func NewSOSync(
 		soHost:                 soHost,
 		validateSnapshotAccess: validateSnapshotAccess,
 		observer:               observer,
+		staging:                sobject_stateindex.NewStaging(sobject.MaxStateBytes),
 	}
 }
 
-// Execute runs the SO sync until ctx is canceled. It offers the protocol for
-// the object to every peer for its whole lifetime and runs each matched
+// Execute runs the SO sync until ctx is canceled. It offers the selected
+// protocols for the object to every peer for its whole lifetime and runs each matched
 // stream. A peer whose stream ends renews only its own offer, so the other
 // peers' streams keep running.
 func (s *SOSync) Execute(ctx context.Context) error {
@@ -227,30 +237,39 @@ func (s *SOSync) Execute(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// addSolicitation offers the protocol for the object and hands each matched
-// stream to streams. An empty remote makes the standing offer to every peer.
-// Otherwise the offer is a new incarnation scoped to remote, which pairs anew
-// with the remote's standing offer and so opens a new stream on a link where
-// the standing offers already paired.
+// addSolicitation offers each selected protocol for the object and hands each
+// matched stream to streams with the protocol it matched. An empty remote
+// makes the standing offers to every peer. Otherwise the offers are a new
+// incarnation scoped to remote, which pairs anew with the remote's standing
+// offers and so opens a new stream on a link where the standing offers
+// already paired.
 func (s *SOSync) addSolicitation(ctx context.Context, streams *peerStreams, remote peer.ID) (directive.Reference, error) {
-	// Select the standing or the renewed offer.
-	dir := link_solicit.NewSolicitProtocol(SyncProtocolID, []byte(s.soID), "", 0)
-	if remote != "" {
-		dir = link_solicit.NewUniqueSolicitProtocol(SyncProtocolID, []byte(s.soID), remote, 0)
-	}
+	refs := make(offers, 0, len(syncProtocols))
+	for _, proto := range syncProtocols {
+		// Select the standing or the renewed offer.
+		dir := link_solicit.NewSolicitProtocol(proto, []byte(s.soID), "", 0)
+		if remote != "" {
+			dir = link_solicit.NewUniqueSolicitProtocol(proto, []byte(s.soID), remote, 0)
+		}
 
-	// Run every stream the offer matches under the stream owner.
-	_, ref, err := s.b.AddDirective(
-		ctx,
-		dir,
-		directive.NewTypedCallbackHandler[link_solicit.SolicitMountedStream](
-			func(v directive.TypedAttachedValue[link_solicit.SolicitMountedStream]) {
-				streams.startStream(v.GetValue())
-			},
-			nil, nil, nil,
-		),
-	)
-	return ref, err
+		// Run every stream the offer matches under the stream owner.
+		_, ref, err := s.b.AddDirective(
+			ctx,
+			dir,
+			directive.NewTypedCallbackHandler[link_solicit.SolicitMountedStream](
+				func(v directive.TypedAttachedValue[link_solicit.SolicitMountedStream]) {
+					streams.startStream(proto, v.GetValue())
+				},
+				nil, nil, nil,
+			),
+		)
+		if err != nil {
+			refs.Release()
+			return nil, err
+		}
+		refs = append(refs, ref)
+	}
+	return refs, nil
 }
 
 // newSyncRetryBackoff constructs the capped delay before a peer renews its
@@ -478,6 +497,7 @@ func (s *SOSync) runStream(
 	ctx context.Context,
 	le *logrus.Entry,
 	strm stream.Stream,
+	proto protocol.ID,
 	localTransport peer.ID,
 	remoteTransport peer.ID,
 ) (rerr error) {
@@ -533,7 +553,7 @@ func (s *SOSync) runStream(
 		}
 	}()
 
-	return s.synchronize(ctx, le, sess, remoteID)
+	return s.synchronize(ctx, le, sess, remoteID, proto == TransferProtocolID)
 }
 
 // joinSyncWorkers removes each routine and waits for its body to return.
@@ -645,15 +665,15 @@ func newPeerStreams(ctx context.Context, s *SOSync) *peerStreams {
 // startStream runs a matched stream in its own goroutine, registered before it
 // starts so shutdown cannot miss it. A stream matched after the owner began
 // stopping is left unclaimed, and the solicit controller closes it.
-func (o *peerStreams) startStream(sms link_solicit.SolicitMountedStream) {
+func (o *peerStreams) startStream(proto protocol.ID, sms link_solicit.SolicitMountedStream) {
 	if o.addWorker() {
-		go o.runStream(sms)
+		go o.runStream(proto, sms)
 	}
 }
 
-// runStream claims a matched stream, runs it, and decides how the peer
-// continues once it ends.
-func (o *peerStreams) runStream(sms link_solicit.SolicitMountedStream) {
+// runStream claims a stream matched under proto, runs it, and decides how the
+// peer continues once it ends.
+func (o *peerStreams) runStream(proto protocol.ID, sms link_solicit.SolicitMountedStream) {
 	// Release the goroutine's registration however the stream ends.
 	defer o.workerDone()
 
@@ -683,7 +703,7 @@ func (o *peerStreams) runStream(sms link_solicit.SolicitMountedStream) {
 	}
 
 	// Run the authenticated stream with remote-scoped diagnostics.
-	err = o.s.runStream(o.ctx, le, ms.GetStream(), local, remote)
+	err = o.s.runStream(o.ctx, le, ms.GetStream(), proto, local, remote)
 	if o.ctx.Err() == nil {
 		o.s.logStreamResult(le, remote, err)
 	}

@@ -18,12 +18,18 @@ import (
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
+	"github.com/s4wave/spacewave/net/protocol"
 	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
 )
 
 // TestAuthenticatedCatchupPinsPagesAndContinues proves real paired streams catch
 // up across multiple history pages and then propagate configuration-only changes.
 func TestAuthenticatedCatchupPinsPagesAndContinues(t *testing.T) {
+	forEachSyncProtocol(t, testAuthenticatedCatchupPinsPagesAndContinues)
+}
+
+// testAuthenticatedCatchupPinsPagesAndContinues runs TestAuthenticatedCatchupPinsPagesAndContinues under proto.
+func testAuthenticatedCatchupPinsPagesAndContinues(t *testing.T, proto protocol.ID) {
 	// An owner and a reader start from the same authenticated state.
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -67,12 +73,12 @@ func TestAuthenticatedCatchupPinsPagesAndContinues(t *testing.T) {
 	// Both endpoints authenticate and negotiate simultaneously over an unbuffered stream.
 	left, right := net.Pipe()
 	t.Cleanup(func() { left.Close(); right.Close() })
-	observed := &authenticationStream{Conn: left, messages: make(chan *SOSyncMessage, 64)}
+	observed := &authenticationStream{Conn: left, messages: make(chan *SOSyncMessage, 1024)}
 	localDone, remoteDone := make(chan error, 1), make(chan error, 1)
 
 	// The receiver accepts the complete target state.
-	go func() { localDone <- local.runStream(ctx, gateLogger(), observed, "transport-a", "transport-b") }()
-	go func() { remoteDone <- remote.runStream(ctx, gateLogger(), right, "transport-b", "transport-a") }()
+	go func() { localDone <- local.runStream(ctx, gateLogger(), observed, proto, "transport-a", "transport-b") }()
+	go func() { remoteDone <- remote.runStream(ctx, gateLogger(), right, proto, "transport-b", "transport-a") }()
 	accepted, err := states.WaitValueWithValidator(ctx, func(state *sobject.SOState) (bool, error) {
 		return state.EqualVT(target), nil
 	}, remoteDone)
@@ -147,7 +153,7 @@ func TestAuthenticatedReaderCannotPromoteSnapshot(t *testing.T) {
 	left, right := net.Pipe()
 	t.Cleanup(func() { left.Close(); right.Close() })
 	done := make(chan error, 1)
-	go func() { done <- local.runStream(ctx, gateLogger(), left, "transport-a", "transport-b") }()
+	go func() { done <- local.runStream(ctx, gateLogger(), left, SyncProtocolID, "transport-a", "transport-b") }()
 	if _, err := remote.authenticate(ctx, stream_packet.NewSession(right, 64*1024), "transport-b", "transport-a"); err != nil {
 		t.Fatal(err)
 	}
@@ -203,6 +209,11 @@ func TestAuthenticatedReaderCannotPromoteSnapshot(t *testing.T) {
 
 // TestCatchupMissingHistoryRequiresRecovery preserves divergent local state.
 func TestCatchupMissingHistoryRequiresRecovery(t *testing.T) {
+	forEachSyncProtocol(t, testCatchupMissingHistoryRequiresRecovery)
+}
+
+// testCatchupMissingHistoryRequiresRecovery runs TestCatchupMissingHistoryRequiresRecovery under proto.
+func testCatchupMissingHistoryRequiresRecovery(t *testing.T, proto protocol.ID) {
 	// The owner and a reader start from the same authenticated state.
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -229,8 +240,8 @@ func TestCatchupMissingHistoryRequiresRecovery(t *testing.T) {
 	localDone, remoteDone := make(chan error, 1), make(chan error, 1)
 
 	// Both sides stop with recovery, and the receiver keeps its state.
-	go func() { localDone <- local.runStream(ctx, gateLogger(), left, "transport-a", "transport-b") }()
-	go func() { remoteDone <- remote.runStream(ctx, gateLogger(), right, "transport-b", "transport-a") }()
+	go func() { localDone <- local.runStream(ctx, gateLogger(), left, proto, "transport-a", "transport-b") }()
+	go func() { remoteDone <- remote.runStream(ctx, gateLogger(), right, proto, "transport-b", "transport-a") }()
 	for _, done := range []<-chan error{localDone, remoteDone} {
 		select {
 		case err := <-done:
@@ -272,7 +283,7 @@ func TestUnverifiableCatchupRequiresRecovery(t *testing.T) {
 			done := make(chan error, 1)
 
 			// An empty checkpoint fails admission at authentication.
-			go func() { done <- local.runStream(ctx, gateLogger(), left, "transport-a", "transport-b") }()
+			go func() { done <- local.runStream(ctx, gateLogger(), left, SyncProtocolID, "transport-a", "transport-b") }()
 			_, authErr := remote.authenticate(ctx, stream_packet.NewSession(right, 64*1024), "transport-b", "transport-a")
 			if mode == "empty checkpoint" && !errors.Is(authErr, sobject.ErrConfigHistoryUnavailable) {
 				t.Fatalf("empty checkpoint admission = %v", authErr)
@@ -326,14 +337,16 @@ func TestUnverifiableCatchupRequiresRecovery(t *testing.T) {
 // merges its branch onto the other head, and both keep every participant. The
 // large branches yield a merge record above 1 MiB, which syncs in one page.
 func TestConcurrentOwnerBranchesMerge(t *testing.T) {
-	t.Run("small", func(t *testing.T) { testConcurrentOwnerBranchesMerge(t, 1, 0) })
-	t.Run("large", func(t *testing.T) { testConcurrentOwnerBranchesMerge(t, 40, 2048) })
+	forEachSyncProtocol(t, func(t *testing.T, proto protocol.ID) {
+		t.Run("small", func(t *testing.T) { testConcurrentOwnerBranchesMerge(t, proto, 1, 0) })
+		t.Run("large", func(t *testing.T) { testConcurrentOwnerBranchesMerge(t, proto, 40, 2048) })
+	})
 }
 
 // testConcurrentOwnerBranchesMerge runs the merge with a losing branch of
 // count records and a winning branch of count+1. Each added reader carries an
 // entity ID of padding bytes, so the records grow.
-func testConcurrentOwnerBranchesMerge(t *testing.T, count, padding int) {
+func testConcurrentOwnerBranchesMerge(t *testing.T, proto protocol.ID, count, padding int) {
 	// Two owners start from one config.
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -407,8 +420,8 @@ func testConcurrentOwnerBranchesMerge(t *testing.T, count, padding int) {
 	left, right := net.Pipe()
 	t.Cleanup(func() { left.Close(); right.Close() })
 	done := make(chan error, 2)
-	go func() { done <- a.runStream(ctx, gateLogger(), left, "transport-a", "transport-b") }()
-	go func() { done <- b.runStream(ctx, gateLogger(), right, "transport-b", "transport-a") }()
+	go func() { done <- a.runStream(ctx, gateLogger(), left, proto, "transport-a", "transport-b") }()
+	go func() { done <- b.runStream(ctx, gateLogger(), right, proto, "transport-b", "transport-a") }()
 	var heads [2]*sobject.SharedObjectConfig
 	for i, s := range []*SOSync{a, b} {
 		// Wait for the merge to reach this owner.
@@ -497,8 +510,10 @@ func TestCatchupSendsOnlyMissingRecords(t *testing.T) {
 		defer right.Close()
 		observed := &authenticationStream{Conn: left, messages: make(chan *SOSyncMessage, 64)}
 		remoteDone := make(chan error, 1)
-		go func() { _ = local.runStream(ctx, gateLogger(), observed, "transport-a", "transport-b") }()
-		go func() { remoteDone <- remote.runStream(ctx, gateLogger(), right, "transport-b", "transport-a") }()
+		go func() { _ = local.runStream(ctx, gateLogger(), observed, SyncProtocolID, "transport-a", "transport-b") }()
+		go func() {
+			remoteDone <- remote.runStream(ctx, gateLogger(), right, SyncProtocolID, "transport-b", "transport-a")
+		}()
 		if _, err := states.WaitValueWithValidator(ctx, func(state *sobject.SOState) (bool, error) {
 			return state.EqualVT(target), nil
 		}, remoteDone); err != nil {
@@ -680,7 +695,9 @@ func startStarvedExchange(t *testing.T, ctx context.Context, starve func(int64) 
 	t.Cleanup(func() { left.Close(); right.Close() })
 	observed := &authenticationStream{Conn: left, messages: make(chan *SOSyncMessage, 256)}
 	done := make(chan error, 1)
-	go func() { done <- local.runStream(ctx, gateLogger(), observed, "transport-a", "transport-b") }()
+	go func() {
+		done <- local.runStream(ctx, gateLogger(), observed, SyncProtocolID, "transport-a", "transport-b")
+	}()
 	if _, err := remote.authenticate(ctx, stream_packet.NewSession(right, 64*1024), "transport-b", "transport-a"); err != nil {
 		t.Fatal(err)
 	}

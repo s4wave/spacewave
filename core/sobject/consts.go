@@ -28,7 +28,9 @@ const (
 	MaxConfigBytes = 10 * 1024 * 1024
 
 	// MaxStateBytes is the largest encoded state a peer import accepts as a
-	// candidate. It bounds the untrusted work of one import, not the frame
-	// that carries the state.
-	MaxStateBytes = 10 * 1024 * 1024
+	// candidate, and the most bytes the pieces of transfers in flight may
+	// stage. It bounds the untrusted work of one import, not the frame that
+	// carries the state: a snapshot still fits one frame, while a transfer
+	// fetches a state in pieces.
+	MaxStateBytes = 64 * 1024 * 1024
 )

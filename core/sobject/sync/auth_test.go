@@ -12,6 +12,7 @@ import (
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/hash"
 	"github.com/s4wave/spacewave/net/peer"
+	"github.com/s4wave/spacewave/net/protocol"
 	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
 )
 
@@ -29,7 +30,7 @@ func TestParticipantAuthenticationRequiresExplicitAdmission(t *testing.T) {
 	left, right := net.Pipe()
 	t.Cleanup(func() { left.Close(); right.Close() })
 	done := make(chan error, 1)
-	go func() { done <- local.runStream(ctx, gateLogger(), left, "transport-a", "transport-b") }()
+	go func() { done <- local.runStream(ctx, gateLogger(), left, SyncProtocolID, "transport-a", "transport-b") }()
 	remote := stream_packet.NewSession(right, 64*1024)
 
 	// Prove possession on the actual challenged transport before sending the wrong message.
@@ -213,8 +214,12 @@ func TestParticipantAuthenticationDeniesBeforeDisclosure(t *testing.T) {
 
 			// Make the done channel.
 			done := make(chan error, 2)
-			go func() { done <- local.runStream(ctx, gateLogger(), observed, "transport-a", "transport-b") }()
-			go func() { done <- remote.runStream(ctx, gateLogger(), right, "transport-b", "transport-a") }()
+			go func() {
+				done <- local.runStream(ctx, gateLogger(), observed, SyncProtocolID, "transport-a", "transport-b")
+			}()
+			go func() {
+				done <- remote.runStream(ctx, gateLogger(), right, SyncProtocolID, "transport-b", "transport-a")
+			}()
 			if !denied {
 				waitAuthenticationData(t, ctx, observed.messages)
 				cancel()
@@ -281,8 +286,12 @@ func TestParticipantRevocationNotifiesConnectedPeer(t *testing.T) {
 	t.Cleanup(func() { left.Close(); right.Close() })
 	observed := &authenticationStream{Conn: left, messages: make(chan *SOSyncMessage, 32)}
 	done := make(chan error, 2)
-	go func() { done <- local.runStream(ctx, gateLogger(), observed, "transport-a", "transport-b") }()
-	go func() { done <- remote.runStream(ctx, gateLogger(), right, "transport-b", "transport-a") }()
+	go func() {
+		done <- local.runStream(ctx, gateLogger(), observed, SyncProtocolID, "transport-a", "transport-b")
+	}()
+	go func() {
+		done <- remote.runStream(ctx, gateLogger(), right, SyncProtocolID, "transport-b", "transport-a")
+	}()
 
 	// Wait for the first data frame with waitAuthenticationData.
 	waitAuthenticationData(t, ctx, observed.messages)
@@ -331,6 +340,11 @@ func TestParticipantRevocationNotifiesConnectedPeer(t *testing.T) {
 // TestParticipantRevocationClosesBlockedSnapshot proves the authority watch can
 // stop a stream whose authorized initial send is blocked in the transport.
 func TestParticipantRevocationClosesBlockedSnapshot(t *testing.T) {
+	forEachSyncProtocol(t, testParticipantRevocationClosesBlockedSnapshot)
+}
+
+// testParticipantRevocationClosesBlockedSnapshot runs TestParticipantRevocationClosesBlockedSnapshot under proto.
+func testParticipantRevocationClosesBlockedSnapshot(t *testing.T, proto protocol.ID) {
 
 	// Create ctx and cancel with context.WithTimeout.
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -348,7 +362,7 @@ func TestParticipantRevocationClosesBlockedSnapshot(t *testing.T) {
 	// Create the observed stream.
 	observed := &authenticationStream{Conn: left, messages: make(chan *SOSyncMessage, 32)}
 	done := make(chan error, 1)
-	go func() { done <- local.runStream(ctx, gateLogger(), observed, "transport-a", "transport-b") }()
+	go func() { done <- local.runStream(ctx, gateLogger(), observed, proto, "transport-a", "transport-b") }()
 	if _, err := remote.authenticate(ctx, stream_packet.NewSession(right, 64*1024), "transport-b", "transport-a"); err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +414,9 @@ func TestParticipantAuthenticationRejectsPrematureData(t *testing.T) {
 			t.Cleanup(func() { left.Close(); right.Close() })
 			observed := &authenticationStream{Conn: left, messages: make(chan *SOSyncMessage, 32)}
 			done := make(chan error, 1)
-			go func() { done <- local.runStream(ctx, gateLogger(), observed, "transport-a", "transport-b") }()
+			go func() {
+				done <- local.runStream(ctx, gateLogger(), observed, SyncProtocolID, "transport-a", "transport-b")
+			}()
 
 			// Create remote with stream_packet.NewSession.
 			remote := stream_packet.NewSession(right, 64*1024)

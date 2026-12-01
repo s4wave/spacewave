@@ -175,7 +175,7 @@ func runAnchorExchange(t *testing.T, s *SOSync, ctx context.Context, candidate *
 	defer cancel()
 	localSess, remoteSess := pipeSessions(t)
 	done := make(chan error, 1)
-	go func() { done <- s.synchronize(ctx, gateLogger(), localSess, s.localObjectPeerID) }()
+	go func() { done <- s.synchronize(ctx, gateLogger(), localSess, s.localObjectPeerID, false) }()
 	defer remoteSess.Close()
 
 	// Advertise the candidate; the first frame back must request it.
@@ -308,7 +308,7 @@ func runSnapshotExchange(t *testing.T, s *SOSync, ctx context.Context, peerSnap 
 	defer cancel()
 	localSess, remoteSess := pipeSessions(t)
 	done := make(chan error, 1)
-	go func() { done <- s.synchronize(ctx, gateLogger(), localSess, s.localObjectPeerID) }()
+	go func() { done <- s.synchronize(ctx, gateLogger(), localSess, s.localObjectPeerID, false) }()
 	defer remoteSess.Close()
 
 	// Decline the local advertisement, then request adoption of the supplied candidate.

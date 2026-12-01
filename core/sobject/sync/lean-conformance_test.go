@@ -459,7 +459,7 @@ func leanSyncHandshake(t *testing.T, seed uint64, variant int, keys []crypto.Pri
 	var authErr error
 	deadlines := &leanSyncDeadlineStream{authenticationStream: observed, failAt: run.deadlineFailure}
 	if run.stream {
-		_ = sync.runStream(ctx, gateLogger(), deadlines, localTransport, remoteTransport)
+		_ = sync.runStream(ctx, gateLogger(), deadlines, SyncProtocolID, localTransport, remoteTransport)
 	} else {
 		remote, authErr = sync.authenticate(ctx, stream_packet.NewSession(observed, 64*1024), localTransport, remoteTransport)
 	}

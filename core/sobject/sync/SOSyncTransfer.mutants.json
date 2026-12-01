@@ -1,0 +1,126 @@
+[
+  {
+    "name": "a partly received candidate becomes visible",
+    "replace": [
+      [
+        "  /\\ got' = got \\cup {r}\n",
+        "  /\\ got' = got \\cup {r}\n  /\\ visible' = target\n"
+      ],
+      [
+        "  /\\ staged' = staged \\cup {r}\n  /\\ UNCHANGED <<phase, target, base, Fixed, authorized,",
+        "  /\\ staged' = staged \\cup {r}\n  /\\ UNCHANGED <<phase, target, base, accepted, disk, floor, authorized,"
+      ]
+    ],
+    "expect": "VisibleCommitted"
+  },
+  {
+    "name": "the commit writes the root without its records",
+    "replace": [
+      [
+        "/\\ disk' = (disk \\cup staged) \\cap Content[target]",
+        "/\\ disk' = disk \\cap Content[target]"
+      ]
+    ],
+    "expect": "RootComplete"
+  },
+  {
+    "name": "the commit runs before every record arrived",
+    "replace": [
+      [
+        "  /\\ phase = \"Receiving\" /\\ Complete\n",
+        "  /\\ phase = \"Receiving\"\n"
+      ]
+    ],
+    "expect": "RootComplete"
+  },
+  {
+    "name": "a disconnect exposes the staged candidate",
+    "replace": [
+      [
+        "  /\\ phase \\in {\"Requesting\", \"Receiving\", \"Verified\", \"Prepared\"}\n  /\\ phase' = \"Idle\" /\\ target' = None /\\ base' = None\n  /\\ UNCHANGED <<Fixed,",
+        "  /\\ phase \\in {\"Requesting\", \"Receiving\", \"Verified\", \"Prepared\"}\n  /\\ phase' = \"Idle\" /\\ target' = None /\\ base' = None\n  /\\ accepted' = target /\\ visible' = target\n  /\\ UNCHANGED <<disk, floor,"
+      ]
+    ],
+    "expect": "RootComplete"
+  },
+  {
+    "name": "a record the index does not name is staged",
+    "replace": [
+      [
+        "  /\\ staged' = staged\n",
+        "  /\\ staged' = staged \\cup {Forged}\n"
+      ]
+    ],
+    "expect": "StagedGenuine"
+  },
+  {
+    "name": "a disconnect discards the staged records",
+    "replace": [
+      [
+        "  /\\ phase' = \"Idle\" /\\ target' = None /\\ base' = None\n  /\\ UNCHANGED <<Fixed, staged, authorized, got, deliveredRevoked,\n                 belowFloorCommitted>>\n\n\\* A restart",
+        "  /\\ phase' = \"Idle\" /\\ target' = None /\\ base' = None /\\ staged' = {}\n  /\\ UNCHANGED <<Fixed, authorized, got, deliveredRevoked,\n                 belowFloorCommitted>>\n\n\\* A restart"
+      ]
+    ],
+    "expect": "ResumeKeepsProgress"
+  },
+  {
+    "name": "a candidate the held authority refuses commits",
+    "replace": [
+      [
+        "  /\\ IF ~Valid[target]\n",
+        "  /\\ IF FALSE\n"
+      ]
+    ],
+    "expect": "AcceptedValid"
+  },
+  {
+    "name": "paging merges a fork below the signed floor",
+    "replace": [
+      [
+        "IF Fork[target] < floor THEN \"RecoveryRequired\"",
+        "IF FALSE THEN \"RecoveryRequired\""
+      ]
+    ],
+    "expect": "BelowFloorNeverCommitted"
+  },
+  {
+    "name": "a fork in recovery is prepared and committed",
+    "replace": [
+      [
+        "Prepare ==\n  /\\ phase = \"Verified\"",
+        "Prepare ==\n  /\\ phase \\in {\"Verified\", \"RecoveryRequired\"}"
+      ]
+    ],
+    "expect": "BelowFloorNeverCommitted"
+  },
+  {
+    "name": "a revoked sender keeps its transfer",
+    "replace": [
+      [
+        "  /\\ phase' = IF phase = \"RecoveryRequired\" THEN phase ELSE \"Idle\"\n  /\\ target' = IF phase = \"RecoveryRequired\" THEN target ELSE None\n  /\\ base' = IF phase = \"RecoveryRequired\" THEN base ELSE None\n  /\\ UNCHANGED <<Fixed, staged,",
+        "  /\\ UNCHANGED <<phase, target, base, Fixed, staged,"
+      ]
+    ],
+    "expect": "RevokeReleases"
+  },
+  {
+    "name": "verification installs the candidate before the commit",
+    "replace": [
+      [
+        "  /\\ UNCHANGED <<Fixed, authorized, deliveredRevoked, belowFloorCommitted>>\n\nPrepare",
+        "  /\\ accepted' = target /\\ visible' = target /\\ floor' = floor\n  /\\ disk' = (disk \\cup staged) \\cap Content[target]\n  /\\ UNCHANGED <<authorized, deliveredRevoked, belowFloorCommitted>>\n\nPrepare"
+      ]
+    ],
+    "expect": "InterruptKeepsOld"
+  },
+  {
+    "name": "recovery lowers the floor to admit the fork",
+    "replace": [
+      [
+        "  /\\ UNCHANGED <<Fixed, authorized, deliveredRevoked, belowFloorCommitted>>\n\nPrepare",
+        "  /\\ floor' = IF phase' = \"RecoveryRequired\" THEN 0 ELSE floor\n  /\\ UNCHANGED <<accepted, disk, visible, authorized, deliveredRevoked,\n                 belowFloorCommitted>>\n\nPrepare"
+      ]
+    ],
+    "expect": "RecoveryHolds"
+  }
+]

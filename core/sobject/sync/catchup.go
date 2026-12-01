@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"sync"
 	"time"
 
 	"github.com/aperturerobotics/util/ccontainer"
@@ -49,9 +48,12 @@ type syncReceive struct {
 	// held is the state whose records the request offered, pinned at head
 	// receipt, or nil when the request offered none.
 	held *sobject.SOState
-	// starved is the complete response whose import concurrent local writes
+	// fetch fetches the advertised state's pieces under TransferProtocolID,
+	// and is nil under SyncProtocolID, whose snapshot carries the state.
+	fetch *pieceFetch
+	// starved is the complete candidate whose import concurrent local writes
 	// starved. It is retained with the pin until retry fires, or nil.
-	starved *SOSyncSnapshot
+	starved *sobject.SOState
 	// starvedRetries counts scheduled retries of starved and sets the backoff.
 	starvedRetries int
 	// retry fires when starved is due to be imported again.
@@ -63,11 +65,12 @@ func newSyncReceive(head *SOSyncHead, base []byte, held *sobject.SOState) *syncR
 	return &syncReceive{head: head, base: base, cursor: base, deadline: time.Now().Add(catchupTimeout), held: held}
 }
 
-// acceptResponse completes the pinned receive and prepares its acknowledgment.
-func (r *syncReceive) acceptResponse(ctx context.Context, s *SOSync, snapshot *SOSyncSnapshot) (*SOSyncMessage, bool, error) {
+// acceptResponse imports candidate, the state that completes the pinned
+// receive, and prepares its acknowledgment.
+func (r *syncReceive) acceptResponse(ctx context.Context, s *SOSync, candidate *sobject.SOState) (*SOSyncMessage, bool, error) {
 	// Include validation and host persistence in the original request budget.
 	requestCtx, requestCancel := context.WithDeadline(ctx, r.deadline)
-	err := r.importSnapshot(requestCtx, s, snapshot)
+	err := r.importCandidate(requestCtx, s, candidate)
 	requestCancel()
 	if err != nil {
 		return nil, false, err
@@ -78,17 +81,17 @@ func (r *syncReceive) acceptResponse(ctx context.Context, s *SOSync, snapshot *S
 	return syncAcknowledgment(r.head.GetRevision()), recovered, nil
 }
 
-// scheduleRetry retains a starved response and arms its jittered, capped
+// scheduleRetry retains a starved candidate and arms its jittered, capped
 // backoff. The peer's pin stays in place because no acknowledgment is sent,
 // and the receive's catch-up deadline still bounds the whole request, since
 // the peer holds its pin only that long.
-func (r *syncReceive) scheduleRetry(snapshot *SOSyncSnapshot) {
+func (r *syncReceive) scheduleRetry(candidate *sobject.SOState) {
 	// Wait the shared starved-import backoff for this retry.
 	delay := sobject.StarvedRetryDelay(r.starvedRetries)
 	r.starvedRetries++
 
-	// Retain the response and arm the retry.
-	r.starved = snapshot
+	// Retain the candidate and arm the retry.
+	r.starved = candidate
 	if r.retry == nil {
 		r.retry = time.NewTimer(delay)
 	} else {
@@ -96,7 +99,7 @@ func (r *syncReceive) scheduleRetry(snapshot *SOSyncSnapshot) {
 	}
 }
 
-// retryDue returns the channel that fires when a starved response is due,
+// retryDue returns the channel that fires when a starved candidate is due,
 // or nil while none is retained. A nil receive has none.
 func (r *syncReceive) retryDue() <-chan time.Time {
 	if r == nil || r.starved == nil {
@@ -105,11 +108,26 @@ func (r *syncReceive) retryDue() <-chan time.Time {
 	return r.retry.C
 }
 
-// takeStarved returns the retained starved response and clears it.
-func (r *syncReceive) takeStarved() *SOSyncSnapshot {
-	snapshot := r.starved
+// takeStarved returns the retained starved candidate and clears it.
+func (r *syncReceive) takeStarved() *sobject.SOState {
+	candidate := r.starved
 	r.starved = nil
-	return snapshot
+	return candidate
+}
+
+// fetched reports whether a transfer under TransferProtocolID has every
+// piece and the history reached the pinned head, so its candidate is
+// complete.
+func (r *syncReceive) fetched() bool {
+	return r.fetch != nil && r.fetch.done() && bytes.Equal(r.cursor, r.head.GetConfigHash())
+}
+
+// release drops the pieces the transfer fetched, once its candidate was
+// imported, declined or refused.
+func (r *syncReceive) release() {
+	if r.fetch != nil {
+		r.fetch.release()
+	}
 }
 
 // acceptBranch starts a diverged suffix only before any branch or page arrived.
@@ -175,41 +193,50 @@ func (r *syncReceive) appendPage(message *SOSyncMessage) error {
 	return nil
 }
 
-// importSnapshot verifies the pinned response through the host's atomic import boundary.
-func (r *syncReceive) importSnapshot(ctx context.Context, s *SOSync, snapshot *SOSyncSnapshot) error {
-	// Verify the snapshot completes the requested history and digest.
+// snapshotCandidate checks that a snapshot under SyncProtocolID completes
+// the pinned request, and returns the state it carries, with the held
+// records put back and checked against the advertised digest.
+func (r *syncReceive) snapshotCandidate(snapshot *SOSyncSnapshot) (*sobject.SOState, error) {
+	// Verify the snapshot completes the requested history.
 	if snapshot.GetRevision() != r.head.GetRevision() || !bytes.Equal(snapshot.GetBaseHash(), r.base) || !bytes.Equal(r.cursor, r.head.GetConfigHash()) {
-		return errors.New("snapshot does not complete requested history")
-	}
-
-	// Decline a response the local state already surpassed.
-	if s.responseObsolete(ctx, r.head) {
-		return nil
+		return nil, errors.New("snapshot does not complete requested history")
 	}
 
 	// Put back the held records and check the rebuilt state against the
 	// advertised digest, which covers its encoding.
 	state := &sobject.SOState{}
 	if err := state.UnmarshalVT(snapshot.GetSoState()); err != nil {
-		return err
+		return nil, err
 	}
 	if err := restoreRequestHeld(state, r.held, snapshot); err != nil {
-		return err
+		return nil, err
 	}
 	data, err := state.MarshalVT()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if digest := sha256.Sum256(data); !bytes.Equal(digest[:], r.head.GetStateHash()) {
-		return errors.New("snapshot differs from advertised content digest")
+		return nil, errors.New("snapshot differs from advertised content digest")
+	}
+	return state, nil
+}
+
+// importCandidate imports a candidate that completes the pinned request
+// through the host's atomic import boundary. A candidate is untrusted: its
+// content matches the advertised digest or descriptor, which grants no
+// authority, and the host verifies it from held authority.
+func (r *syncReceive) importCandidate(ctx context.Context, s *SOSync, state *sobject.SOState) error {
+	// Decline a response the local state already surpassed.
+	if s.responseObsolete(ctx, r.head) {
+		return nil
 	}
 
-	// Verify the snapshot matches the pinned advertisement, then import it or
-	// merge its diverged branch.
+	// Verify the candidate matches the pinned advertisement, then import it
+	// or merge its diverged branch.
 	if state.GetConfig().GetConfigChainSeqno() != r.head.GetConfigSeqno() || !bytes.Equal(state.GetConfig().GetConfigChainHash(), r.head.GetConfigHash()) {
 		return errors.New("snapshot differs from pinned advertisement")
 	}
-	err = s.importResponse(ctx, state, r.branch, r.changes)
+	err := s.importResponse(ctx, state, r.branch, r.changes)
 	if err != nil && s.responseObsolete(ctx, r.head) {
 		return nil
 	}
@@ -226,7 +253,9 @@ type syncResponse struct {
 	branch *SOSyncBranch
 	// changes contains the unsent suffix, in causal order.
 	changes []*sobject.SOConfigChange
-	// snapshot completes the response after all history pages.
+	// snapshot completes the response after all history pages under
+	// SyncProtocolID, and is nil under TransferProtocolID, whose receiver
+	// fetches the state's pieces instead.
 	snapshot *SOSyncSnapshot
 }
 
@@ -274,7 +303,7 @@ func (s *SOSync) drainDenial(ctx context.Context, incoming <-chan syncIncoming, 
 // updates. One reader and one writer make simultaneous catch-up safe on
 // unbuffered transports. Only this loop owns requests and cursors. Every
 // worker is joined before return.
-func (s *SOSync) synchronize(ctx context.Context, le *logrus.Entry, sess *stream_packet.Session, remoteID peer.ID) error {
+func (s *SOSync) synchronize(ctx context.Context, le *logrus.Entry, sess *stream_packet.Session, remoteID peer.ID, transfer bool) error {
 	// Retain the host's authority watch for the complete stream lifetime.
 	states, release, err := s.soHost.GetHeldCtr(ctx, nil)
 	if err != nil {
@@ -342,7 +371,7 @@ func (s *SOSync) synchronize(ctx context.Context, le *logrus.Entry, sess *stream
 	}()
 
 	// Keep at most one advertisement, response, incoming suffix and control frame.
-	x := &syncExchange{sync: s, remoteID: remoteID}
+	x := &syncExchange{sync: s, remoteID: remoteID, transfer: transfer}
 	timer := time.NewTimer(catchupTimeout)
 	timer.Stop()
 	defer timer.Stop()
@@ -360,6 +389,8 @@ type syncExchange struct {
 	sync *SOSync
 	// remoteID is the participant established by the stream's mutual authentication.
 	remoteID peer.ID
+	// transfer selects TransferProtocolID over SyncProtocolID.
+	transfer bool
 	// advertised pins the local checkpoint until its acknowledgment.
 	advertised *sobject.SOState
 	// durability is the pinned commit prefix, attached only to its first head.
@@ -378,6 +409,9 @@ type syncExchange struct {
 	receiving *syncReceive
 	// response retains the pinned local suffix while pages drain.
 	response *syncResponse
+	// serve serves the pieces of the pinned advertisement under
+	// TransferProtocolID, and is nil otherwise.
+	serve *pieceServe
 	// control precedes response data at the next available writer handoff.
 	control *SOSyncMessage
 	// outgoing is the frame prepared for the next writer handoff.
@@ -460,9 +494,9 @@ func (x *syncExchange) advance(
 		}
 		x.inFlight = nil
 	case <-x.receiving.retryDue():
-		// Import the retained starved response again under the authority
+		// Import the retained starved candidate again under the authority
 		// this iteration checked.
-		if err := x.acceptSnapshot(ctx, x.receiving.takeStarved()); err != nil {
+		if err := x.acceptCandidate(ctx, x.receiving.takeStarved()); err != nil {
 			return err
 		}
 	case received := <-incoming:
@@ -485,40 +519,98 @@ func (x *syncExchange) advance(
 	return nil
 }
 
-// prepareSend fills the next writer slot without replacing a queued or in-flight frame.
+// prepareSend fills the next writer slot without replacing a queued or
+// in-flight frame. Controls go first, then response pages, then the pieces
+// the peer requested, then this side's piece requests, then a new head.
 func (x *syncExchange) prepareSend(current *sobject.SOState) error {
+	// Keep a queued or in-flight frame, and send a control first.
+	if x.outgoing != nil || x.inFlight != nil {
+		return nil
+	}
+	if x.control != nil {
+		x.outgoing, x.control = x.control, nil
+		return nil
+	}
+
+	// Drain the response, which ends with the snapshot under SyncProtocolID
+	// and with its last page under TransferProtocolID.
 	var err error
-	if x.outgoing == nil && x.inFlight == nil {
-		switch {
-		case x.control != nil:
-			x.outgoing, x.control = x.control, nil
-		case x.response != nil:
-			x.outgoing, err = x.response.nextMessage()
-			if err != nil {
-				return err
-			}
-			if x.outgoing.GetSnapshot() != nil {
-				x.response = nil
-			}
-		case x.advertised == nil && current != nil && current != x.lastAdvertised && !current.EqualVT(x.lastAdvertised):
-			x.revision++
-			if x.revision == 0 {
-				return errors.New("sync revision exhausted")
-			}
-			digest, err := x.sync.digest.get(current)
-			if err != nil {
-				return err
-			}
-			x.advertised, x.lastAdvertised = current, current
-			x.advertisementDeadline = time.Now().Add(catchupTimeout)
-			x.requested = false
-			x.outgoing = &SOSyncMessage{Body: &SOSyncMessage_Head{Head: &SOSyncHead{
-				Revision: x.revision, ConfigHash: bytes.Clone(current.GetConfig().GetConfigChainHash()),
-				ConfigSeqno: current.GetConfig().GetConfigChainSeqno(), StateHash: digest,
-			}}}
+	if x.response != nil {
+		x.outgoing, err = x.response.nextMessage()
+		if err != nil {
+			return err
+		}
+		if x.outgoing == nil || x.outgoing.GetSnapshot() != nil || x.response.drained() {
+			x.response = nil
+		}
+		if x.outgoing != nil {
+			return nil
 		}
 	}
+
+	// Serve a requested piece, then request a lacking one.
+	if x.serve != nil {
+		if x.outgoing, err = x.serve.next(); x.outgoing != nil || err != nil {
+			return err
+		}
+	}
+	if x.receiving != nil && x.receiving.fetch != nil && x.receiving.starved == nil {
+		if x.outgoing = x.receiving.fetch.nextRequest(); x.outgoing != nil {
+			return nil
+		}
+	}
+
+	// Advertise a changed state once the previous head was acknowledged.
+	if x.advertised != nil || current == nil || current == x.lastAdvertised || current.EqualVT(x.lastAdvertised) {
+		return nil
+	}
+	return x.advertise(current)
+}
+
+// advertise pins current and queues its head. Under TransferProtocolID it
+// also pins current's index, which names the pieces the peer may request.
+func (x *syncExchange) advertise(current *sobject.SOState) error {
+	// Name the state by its digest or its index descriptor.
+	x.revision++
+	if x.revision == 0 {
+		return errors.New("sync revision exhausted")
+	}
+	stateHash, err := x.stateHash(current)
+	if err != nil {
+		return err
+	}
+	if x.transfer {
+		index, err := x.sync.index.get(current, x.sync.buildIndex)
+		if err != nil {
+			return err
+		}
+		x.serve = &pieceServe{revision: x.revision, index: index}
+	}
+
+	// Pin the state and queue its head.
+	x.advertised, x.lastAdvertised = current, current
+	x.advertisementDeadline = time.Now().Add(catchupTimeout)
+	x.requested = false
+	x.outgoing = &SOSyncMessage{Body: &SOSyncMessage_Head{Head: &SOSyncHead{
+		Revision: x.revision, ConfigHash: bytes.Clone(current.GetConfig().GetConfigChainHash()),
+		ConfigSeqno: current.GetConfig().GetConfigChainSeqno(), StateHash: stateHash,
+	}}}
 	return nil
+}
+
+// stateHash returns the hash a head names state by: the sync digest under
+// SyncProtocolID, and the index descriptor's hash under TransferProtocolID.
+func (x *syncExchange) stateHash(state *sobject.SOState) ([]byte, error) {
+	// Name the state by its digest under SyncProtocolID, else by its index.
+	if !x.transfer {
+		return x.sync.digest.get(state, syncStateHash)
+	}
+	index, err := x.sync.index.get(state, x.sync.buildIndex)
+	if err != nil {
+		return nil, err
+	}
+	root := index.Root()
+	return root[:], nil
 }
 
 // receive consumes one frame after the owner has checked current participant authority.
@@ -539,7 +631,7 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 	// frame may change what its retry imports.
 	if x.receiving != nil && x.receiving.starved != nil {
 		switch message.GetBody().(type) {
-		case *SOSyncMessage_Branch, *SOSyncMessage_HistoryPage, *SOSyncMessage_Snapshot:
+		case *SOSyncMessage_Branch, *SOSyncMessage_HistoryPage, *SOSyncMessage_Snapshot, *SOSyncMessage_Piece:
 			return errors.Wrap(sobject.ErrConfigHistoryUnavailable, "peer sent data after its complete snapshot")
 		}
 	}
@@ -557,7 +649,7 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 		}
 		x.remoteRevision = head.GetRevision()
 		x.sync.observer.PeerState(x.remoteID, bytes.Clone(head.GetStateHash()))
-		digest, err := x.sync.digest.get(current)
+		digest, err := x.stateHash(current)
 		if err != nil {
 			return err
 		}
@@ -574,10 +666,15 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 		}
 
 		// Pin the head and request the config history behind it. The floor
-		// bounds the branch a diverged peer sends instead. The request offers
-		// the records current holds, so the snapshot omits them.
+		// bounds the branch a diverged peer sends instead.
 		base := bytes.Clone(config.GetConfigChainHash())
 		request := &SOSyncHistoryRequest{Revision: head.GetRevision(), BaseHash: base, FloorSeqno: x.sync.soHost.CheckpointFloor(ctx, current)}
+		if x.transfer {
+			return x.startTransfer(ctx, current, head, base, request)
+		}
+
+		// The request offers the records current holds, so the snapshot
+		// omits them.
 		if err := offerHeld(current, request); err != nil {
 			return err
 		}
@@ -595,7 +692,7 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 		}
 		x.requested = true
 		requestCtx, requestCancel := context.WithDeadline(ctx, x.advertisementDeadline)
-		x.response, err = x.sync.prepareResponse(requestCtx, x.advertised, request)
+		x.response, err = x.sync.prepareResponse(requestCtx, x.advertised, request, !x.transfer)
 		requestCancel()
 		if err != nil {
 			x.terminal = sobject.ErrConfigHistoryUnavailable
@@ -608,6 +705,7 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 		if err := x.receiving.acceptBranch(body.Branch); err != nil {
 			return err
 		}
+		return x.completeTransfer(ctx)
 	case *SOSyncMessage_HistoryPage:
 		if x.receiving == nil {
 			return errors.New("unsolicited history page")
@@ -618,17 +716,36 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 			}
 			x.terminal = err
 			x.control = x.receiving.recoveryRequired()
+			return nil
 		}
+		return x.completeTransfer(ctx)
 	case *SOSyncMessage_Snapshot:
-		if x.receiving == nil || x.control != nil {
+		if x.receiving == nil || x.receiving.fetch != nil || x.control != nil {
 			return errors.Wrap(sobject.ErrConfigHistoryUnavailable, "peer did not use requested snapshot protocol")
 		}
-		return x.acceptSnapshot(ctx, body.Snapshot)
+		candidate, err := x.receiving.snapshotCandidate(body.Snapshot)
+		if err != nil {
+			return err
+		}
+		return x.acceptCandidate(ctx, candidate)
+	case *SOSyncMessage_PieceRequest:
+		if x.serve == nil || !x.requested {
+			return errors.New("unsolicited piece request")
+		}
+		return x.serve.request(body.PieceRequest)
+	case *SOSyncMessage_Piece:
+		if x.receiving == nil || x.receiving.fetch == nil {
+			return errors.New("unsolicited piece")
+		}
+		if err := x.receiving.fetch.receive(body.Piece); err != nil {
+			return err
+		}
+		return x.completeTransfer(ctx)
 	case *SOSyncMessage_Ack:
 		if x.advertised == nil || body.Ack.GetRevision() != x.revision || x.response != nil {
 			return errors.New("invalid sync acknowledgment")
 		}
-		x.advertised = nil
+		x.advertised, x.serve = nil, nil
 		x.advertisementDeadline = time.Time{}
 	case *SOSyncMessage_RecoveryRequired:
 		matchesRequest := x.receiving != nil && x.receiving.matchesRecovery(body.RecoveryRequired)
@@ -643,16 +760,57 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 	return nil
 }
 
-// acceptSnapshot imports the pinned response and queues its acknowledgment.
-// A starved import keeps the pin, the received suffix and the response, and
-// schedules a retry instead of ending the exchange.
-func (x *syncExchange) acceptSnapshot(ctx context.Context, snapshot *SOSyncSnapshot) error {
-	// Import the response; retain it for a later retry when starved.
-	ack, recovered, err := x.receiving.acceptResponse(ctx, x.sync, snapshot)
-	if errors.Is(err, sobject.ErrPeerImportStarved) {
-		x.receiving.scheduleRetry(snapshot)
+// startTransfer pins head under TransferProtocolID and starts fetching the
+// pieces of its state that current lacks. A state whose pieces are all held
+// or staged, with no history to fetch, imports at once without a request.
+func (x *syncExchange) startTransfer(ctx context.Context, current *sobject.SOState, head *SOSyncHead, base []byte, request *SOSyncHistoryRequest) error {
+	// Walk the advertised state against current's index.
+	held, err := x.sync.index.get(current, x.sync.buildIndex)
+	if err != nil {
+		return err
+	}
+	fetch, err := newPieceFetch(head.GetRevision(), head.GetStateHash(), held, x.sync.staging)
+	if err != nil {
+		return err
+	}
+	x.receiving = newSyncReceive(head, base, nil)
+	x.receiving.fetch = fetch
+
+	// Request the history, or import a state already complete.
+	if x.receiving.fetched() {
+		return x.completeTransfer(ctx)
+	}
+	x.control = &SOSyncMessage{Body: &SOSyncMessage_HistoryRequest{HistoryRequest: request}}
+	return nil
+}
+
+// completeTransfer imports the candidate of a transfer under
+// TransferProtocolID once it has every piece and the history reached the
+// pinned head, and does nothing before then.
+func (x *syncExchange) completeTransfer(ctx context.Context) error {
+	if !x.receiving.fetched() {
 		return nil
 	}
+	candidate, err := x.receiving.fetch.assemble()
+	if err != nil {
+		x.receiving.release()
+		return err
+	}
+	return x.acceptCandidate(ctx, candidate)
+}
+
+// acceptCandidate imports the candidate completing the pinned response and
+// queues its acknowledgment. A starved import keeps the pin, the received
+// suffix, the candidate and the fetched pieces, and schedules a retry instead
+// of ending the exchange. Any other result drops the fetched pieces.
+func (x *syncExchange) acceptCandidate(ctx context.Context, candidate *sobject.SOState) error {
+	// Import the candidate; retain it for a later retry when starved.
+	ack, recovered, err := x.receiving.acceptResponse(ctx, x.sync, candidate)
+	if errors.Is(err, sobject.ErrPeerImportStarved) {
+		x.receiving.scheduleRetry(candidate)
+		return nil
+	}
+	x.receiving.release()
 	if err != nil {
 		return err
 	}
@@ -725,7 +883,7 @@ func syncAcknowledgment(revision uint64) *SOSyncMessage {
 // state. When the held chain does not reach the requested base, the chains
 // diverged, and the response carries the held branch above the requested
 // floor so the requester can merge.
-func (s *SOSync) prepareResponse(ctx context.Context, state *sobject.SOState, request *SOSyncHistoryRequest) (*syncResponse, error) {
+func (s *SOSync) prepareResponse(ctx context.Context, state *sobject.SOState, request *SOSyncHistoryRequest, snapshot bool) (*syncResponse, error) {
 	// Read the config history suffix, or the branch, and enforce its size budget.
 	head := state.GetConfig().GetConfigChainHash()
 	cursor := bytes.Clone(request.GetBaseHash())
@@ -744,39 +902,48 @@ func (s *SOSync) prepareResponse(ctx context.Context, state *sobject.SOState, re
 		}
 	}
 
+	// Under TransferProtocolID the receiver fetches the state's pieces, so the
+	// response ends with its last page.
+	response := &syncResponse{revision: request.GetRevision(), cursor: cursor, branch: branch, changes: changes}
+	if !snapshot {
+		return response, nil
+	}
+
 	// Invitations are local capabilities. Peers do not import them. The
 	// records the receiver holds stay behind, referenced by index.
-	snapshot := &SOSyncSnapshot{Revision: request.GetRevision(), BaseHash: bytes.Clone(request.GetBaseHash())}
+	response.snapshot = &SOSyncSnapshot{Revision: request.GetRevision(), BaseHash: bytes.Clone(request.GetBaseHash())}
 	state = state.Clone()
 	state.Invites = nil
-	if err := omitRequestHeld(state, request, snapshot); err != nil {
+	if err := omitRequestHeld(state, request, response.snapshot); err != nil {
 		return nil, err
 	}
-	snapshot.SoState, err = state.MarshalVT()
+	response.snapshot.SoState, err = state.MarshalVT()
 	if err != nil {
 		return nil, err
 	}
 
 	// Reject a snapshot that exceeds the frame budget.
-	if size := (&SOSyncMessage{Body: &SOSyncMessage_Snapshot{Snapshot: snapshot}}).SizeVT(); size > maxMessageSize {
+	if size := (&SOSyncMessage{Body: &SOSyncMessage_Snapshot{Snapshot: response.snapshot}}).SizeVT(); size > maxMessageSize {
 		return nil, errors.Wrapf(sobject.ErrStateTooLarge, "%d bytes", size)
 	}
-
-	// Return the response with its page cursor.
-	return &syncResponse{revision: request.GetRevision(), cursor: cursor, branch: branch, changes: changes, snapshot: snapshot}, nil
+	return response, nil
 }
 
 // nextMessage emits the branch announcement, one causal page or the final
-// snapshot without exceeding a frame budget.
+// snapshot without exceeding a frame budget. It returns nil once a response
+// without a snapshot emitted its last page.
 func (r *syncResponse) nextMessage() (*SOSyncMessage, error) {
-	// Announce a diverged chain first, and finish with the snapshot once
-	// every page has been emitted.
+	// Announce a diverged chain first, and finish with the snapshot, if any,
+	// once every page has been emitted.
 	if r.branch != nil {
 		branch := r.branch
 		r.branch = nil
 		return &SOSyncMessage{Body: &SOSyncMessage_Branch{Branch: branch}}, nil
 	}
 	if len(r.changes) == 0 {
+		if r.snapshot == nil {
+			return nil, nil
+		}
 		return &SOSyncMessage{Body: &SOSyncMessage_Snapshot{Snapshot: r.snapshot}}, nil
 	}
 
@@ -804,43 +971,18 @@ func (r *syncResponse) nextMessage() (*SOSyncMessage, error) {
 	return message, nil
 }
 
+// drained reports whether a response without a snapshot emitted its last
+// message, so the acknowledgment may follow it at once.
+func (r *syncResponse) drained() bool {
+	return r.branch == nil && len(r.changes) == 0 && r.snapshot == nil
+}
+
 // importResponse imports a verified response candidate or merges its diverged branch.
 func (s *SOSync) importResponse(ctx context.Context, state *sobject.SOState, branch []byte, changes []*sobject.SOConfigChange) error {
 	if branch != nil {
 		return s.soHost.MergePeerBranch(ctx, state, branch, changes, s.localObjectKey, s.validateSnapshotAccess)
 	}
 	return s.soHost.ImportPeerSnapshot(ctx, state, changes, s.localObjectPeerID, s.validateSnapshotAccess)
-}
-
-// stateDigest memoizes the sync digest of the most recent state it hashed.
-// Watched states are immutable once published, so the pointer identifies the
-// value, and the streams of one host share each digest.
-type stateDigest struct {
-	// mtx guards state and sum, and holds concurrent callers for one hash.
-	mtx sync.Mutex
-	// state is the last state hashed.
-	state *sobject.SOState
-	// sum is the digest of state. Callers must not modify it.
-	sum []byte
-}
-
-// get returns the sync digest of state, hashing it only when it differs from
-// the last state hashed.
-func (d *stateDigest) get(state *sobject.SOState) ([]byte, error) {
-	// Reuse the digest of the same state.
-	d.mtx.Lock()
-	defer d.mtx.Unlock()
-	if state != nil && state == d.state {
-		return d.sum, nil
-	}
-
-	// Hash the new state and remember it.
-	sum, err := syncStateHash(state)
-	if err != nil {
-		return nil, err
-	}
-	d.state, d.sum = state, sum
-	return sum, nil
 }
 
 // StateHash returns the sync digest of state, the StateHash a peer advertises

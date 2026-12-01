@@ -7,12 +7,16 @@ import (
 	"encoding/binary"
 	"errors"
 	"net"
+	"path"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/s4wave/spacewave/core/sobject"
+	sobject_stateindex "github.com/s4wave/spacewave/core/sobject/stateindex"
 	"github.com/s4wave/spacewave/net/peer"
+	"github.com/s4wave/spacewave/net/protocol"
 	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
 )
 
@@ -51,7 +55,7 @@ func TestCatchupBudgetsRejectWithoutMutation(t *testing.T) {
 			// Register the pipe cleanup.
 			t.Cleanup(func() { left.Close(); right.Close() })
 			done := make(chan error, 1)
-			go func() { done <- local.runStream(ctx, gateLogger(), left, "transport-a", "transport-b") }()
+			go func() { done <- local.runStream(ctx, gateLogger(), left, SyncProtocolID, "transport-a", "transport-b") }()
 			if _, err := remote.authenticate(ctx, stream_packet.NewSession(right, 64*1024), "transport-b", "transport-a"); err != nil {
 				t.Fatal(err)
 			}
@@ -155,7 +159,7 @@ func TestCatchupRecoveryFencesTrailingSnapshot(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		streamErr = local.runStream(ctx, gateLogger(), observed, "transport-a", "transport-b")
+		streamErr = local.runStream(ctx, gateLogger(), observed, SyncProtocolID, "transport-a", "transport-b")
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -259,6 +263,11 @@ func TestCatchupRecoveryFencesTrailingSnapshot(t *testing.T) {
 // than one frame and checks that it still catches up from a peer that is ahead
 // in configuration and has trimmed to a newer checkpoint.
 func TestOversizedReceiverAdoptsTrimmedPeer(t *testing.T) {
+	forEachSyncProtocol(t, testOversizedReceiverAdoptsTrimmedPeer)
+}
+
+// testOversizedReceiverAdoptsTrimmedPeer runs TestOversizedReceiverAdoptsTrimmedPeer under proto.
+func testOversizedReceiverAdoptsTrimmedPeer(t *testing.T, proto protocol.ID) {
 	// Bound the test and create the keys.
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -312,8 +321,8 @@ func TestOversizedReceiverAdoptsTrimmedPeer(t *testing.T) {
 	left, right := net.Pipe()
 	t.Cleanup(func() { left.Close(); right.Close() })
 	localDone, remoteDone := make(chan error, 1), make(chan error, 1)
-	go func() { localDone <- local.runStream(ctx, gateLogger(), left, "transport-a", "transport-b") }()
-	go func() { remoteDone <- remote.runStream(ctx, gateLogger(), right, "transport-b", "transport-a") }()
+	go func() { localDone <- local.runStream(ctx, gateLogger(), left, proto, "transport-a", "transport-b") }()
+	go func() { remoteDone <- remote.runStream(ctx, gateLogger(), right, proto, "transport-b", "transport-a") }()
 	accepted, err := states.WaitValueWithValidator(ctx, func(state *sobject.SOState) (bool, error) {
 		return state.GetCheckpoint().EqualVT(target.GetCheckpoint()), nil
 	}, remoteDone)
@@ -356,8 +365,12 @@ func TestOversizedSnapshotEndsStreamAsTooLarge(t *testing.T) {
 	left, right := net.Pipe()
 	t.Cleanup(func() { left.Close(); right.Close() })
 	localDone, remoteDone := make(chan error, 1), make(chan error, 1)
-	go func() { localDone <- local.runStream(ctx, gateLogger(), left, "transport-a", "transport-b") }()
-	go func() { remoteDone <- remote.runStream(ctx, gateLogger(), right, "transport-b", "transport-a") }()
+	go func() {
+		localDone <- local.runStream(ctx, gateLogger(), left, SyncProtocolID, "transport-a", "transport-b")
+	}()
+	go func() {
+		remoteDone <- remote.runStream(ctx, gateLogger(), right, SyncProtocolID, "transport-b", "transport-a")
+	}()
 
 	// The sender ends the stream as too large.
 	select {
@@ -385,5 +398,240 @@ type requiredRecoveryRecorder struct {
 func (r requiredRecoveryRecorder) PeerRecovery(remoteID peer.ID, required bool) {
 	if required {
 		r.required <- remoteID
+	}
+}
+
+// syncProtocolIDs are the protocols the run-through tests cover.
+var syncProtocolIDs = []protocol.ID{SyncProtocolID, TransferProtocolID}
+
+// forEachSyncProtocol runs test as a subtest under each protocol.
+func forEachSyncProtocol(t *testing.T, test func(t *testing.T, proto protocol.ID)) {
+	for _, proto := range syncProtocolIDs {
+		t.Run(path.Base(string(proto)), func(t *testing.T) { test(t, proto) })
+	}
+}
+
+// TestTransferCarriesStateBeyondOneFrame syncs a 9 MiB checkpoint and 4 MiB of
+// operations behind a config change. SyncProtocolID refuses the state as too
+// large for one frame. TransferProtocolID fetches it in pieces, and resumes a
+// transfer cut halfway from the pieces the first stream staged.
+func TestTransferCarriesStateBeyondOneFrame(t *testing.T) {
+	// The sender changes the config and holds a state larger than one frame.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	const soID = "transfer-beyond-frame"
+	owner, reader := mustKeyPair(t), mustKeyPair(t)
+	initial := authenticationState(t, soID, owner, reader)
+	local := newAuthenticationPeer(t, soID, owner, initial)
+	change, err := sobject.BuildSOConfigChange(soID, initial.Config, initial.Config, sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_INVITE, owner, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := local.soHost.ApplyConfigChange(ctx, change, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := local.soHost.UpdateSOState(ctx, func(state *sobject.SOState) error {
+		checkpoint, err := state.BuildNextCheckpoint(soID, owner, bytes.Repeat([]byte("c"), 9<<20))
+		if err != nil {
+			return err
+		}
+		state.Checkpoint, state.Ops = checkpoint, nil
+		for range 8 {
+			writeSyncOp(t, soID, state, owner, strings.Repeat("o", 512<<10))
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	target, err := local.soHost.GetHostState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target.SizeVT() < 13<<20 {
+		t.Fatalf("state is %d bytes, want at least 13 MiB", target.SizeVT())
+	}
+
+	// SyncProtocolID cannot carry the state.
+	stale := newAuthenticationPeer(t, soID, reader, initial)
+	left, right := net.Pipe()
+	localDone := make(chan error, 1)
+	go func() {
+		localDone <- local.runStream(ctx, gateLogger(), left, SyncProtocolID, "transport-a", "transport-b")
+	}()
+	go func() { _ = stale.runStream(ctx, gateLogger(), right, SyncProtocolID, "transport-b", "transport-a") }()
+	if err := <-localDone; !errors.Is(err, sobject.ErrStateTooLarge) {
+		t.Fatalf("snapshot over one frame: %v", err)
+	}
+	left.Close()
+	right.Close()
+
+	// Cut a TransferProtocolID stream once the sender completed five pieces.
+	// The receiver keeps the pieces it staged.
+	remote := newAuthenticationPeer(t, soID, reader, initial)
+	cutCtx, cut := context.WithCancel(ctx)
+	first := transferRun(cutCtx, local, remote)
+	for completed := 0; completed < 5; {
+		select {
+		case message := <-first.sent:
+			if piece := message.GetPiece(); piece != nil && piece.GetOffset()+uint64(len(piece.GetData())) == piece.GetTotalSize() {
+				completed++
+			}
+		case err := <-first.receiverDone:
+			t.Fatalf("transfer ended before five pieces: %v", err)
+		case <-ctx.Done():
+			t.Fatal("transfer did not complete five pieces")
+		}
+	}
+	cut()
+	first.close()
+	if remote.staging.Room() == sobject.MaxStateBytes {
+		t.Fatal("cut transfer staged nothing")
+	}
+	root := first.opened()[0]
+
+	// A new stream resumes without the pieces staged, and the import drops
+	// them from the staging.
+	states, release, err := remote.soHost.GetSOStateCtr(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	second := transferRun(ctx, local, remote)
+	defer second.close()
+	accepted, err := states.WaitValueWithValidator(ctx, func(state *sobject.SOState) (bool, error) {
+		return state.GetCheckpoint().EqualVT(target.GetCheckpoint()), nil
+	}, second.receiverDone)
+	if err != nil {
+		t.Fatalf("transfer did not converge: %v", err)
+	}
+	if len(accepted.GetOps()) != 8 || accepted.GetConfig().GetConfigChainSeqno() != target.GetConfig().GetConfigChainSeqno() {
+		t.Fatalf("accepted %d ops at config seqno %d", len(accepted.GetOps()), accepted.GetConfig().GetConfigChainSeqno())
+	}
+	second.close()
+	<-second.receiverDone
+	opened := second.opened()
+	if slices.Contains(opened, root) || len(opened) == 0 {
+		t.Fatalf("resumed transfer opened %d pieces, root again: %v", len(opened), slices.Contains(opened, root))
+	}
+	if room := remote.staging.Room(); room != sobject.MaxStateBytes {
+		t.Fatalf("staging holds %d bytes after the import", sobject.MaxStateBytes-room)
+	}
+}
+
+// transfer is one TransferProtocolID stream between a sender and a receiver,
+// recording the frames each side writes.
+type transfer struct {
+	// left and right are the sender's and the receiver's ends of the pipe.
+	left, right net.Conn
+	// sent records the frames the sender writes.
+	sent chan *SOSyncMessage
+	// requested records the frames the receiver writes.
+	requested chan *SOSyncMessage
+	// receiverDone receives the receiver's stream result.
+	receiverDone chan error
+}
+
+// transferRun starts a TransferProtocolID stream from sender to receiver.
+func transferRun(ctx context.Context, sender, receiver *SOSync) *transfer {
+	// Record both directions of one pipe.
+	left, right := net.Pipe()
+	x := &transfer{
+		left: left, right: right,
+		sent:         make(chan *SOSyncMessage, 4096),
+		requested:    make(chan *SOSyncMessage, 4096),
+		receiverDone: make(chan error, 1),
+	}
+
+	// Run both ends.
+	go func() {
+		_ = sender.runStream(ctx, gateLogger(), &authenticationStream{Conn: left, messages: x.sent}, TransferProtocolID, "transport-a", "transport-b")
+	}()
+	go func() {
+		x.receiverDone <- receiver.runStream(ctx, gateLogger(), &authenticationStream{Conn: right, messages: x.requested}, TransferProtocolID, "transport-b", "transport-a")
+	}()
+	return x
+}
+
+// close ends the stream.
+func (x *transfer) close() {
+	x.left.Close()
+	x.right.Close()
+}
+
+// opened returns the pieces the receiver requested from their start, in
+// order, draining the recorded requests.
+func (x *transfer) opened() []sobject_stateindex.Hash {
+	var out []sobject_stateindex.Hash
+	for len(x.requested) != 0 {
+		if req := (<-x.requested).GetPieceRequest(); req != nil && req.GetOffset() == 0 {
+			out = append(out, sobject_stateindex.Hash(req.GetHash()))
+		}
+	}
+	return out
+}
+
+// TestTransferRefusesForgedPieces answers a receiver's requests with the
+// bytes of another piece and with a piece nobody requested, and asks a sender
+// for a piece outside its pinned state. Each ends the transfer, and nothing
+// forged is staged.
+func TestTransferRefusesForgedPieces(t *testing.T) {
+	// Index a sender's state and start fetching it from an empty receiver.
+	const soID = "transfer-forged-pieces"
+	owner, reader := mustKeyPair(t), mustKeyPair(t)
+	state := authenticationState(t, soID, owner, reader)
+	writeSyncOp(t, soID, state, owner, "forged")
+	src, err := sobject_stateindex.Build(soID, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := sobject_stateindex.Build(soID, authenticationState(t, soID, owner, reader))
+	if err != nil {
+		t.Fatal(err)
+	}
+	staging := sobject_stateindex.NewStaging(sobject.MaxStateBytes)
+	root := src.Root()
+	fetch, err := newPieceFetch(7, root[:], held, staging)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := fetch.nextRequest().GetPieceRequest()
+	if req == nil || sobject_stateindex.Hash(req.GetHash()) != root {
+		t.Fatal("fetch did not request the root first")
+	}
+
+	// The bytes of another piece under the root's hash are refused.
+	config, _, err := src.Get(sobject_stateindex.Hash(src.Descriptor().GetConfigRecord()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged := &SOSyncPiece{Revision: 7, Hash: root[:], TotalSize: uint64(len(config)), Data: config}
+	if err := fetch.receive(forged); !errors.Is(err, sobject_stateindex.ErrMalformed) {
+		t.Fatalf("piece with another piece's bytes: %v", err)
+	}
+
+	// A piece nobody requested, or for another revision, is refused.
+	other := sha256.Sum256([]byte("a piece outside the state"))
+	for _, piece := range []*SOSyncPiece{
+		{Revision: 7, Hash: other[:], TotalSize: uint64(len(config)), Data: config},
+		{Revision: 8, Hash: root[:], TotalSize: 1, Data: []byte{0}},
+	} {
+		if err := fetch.receive(piece); err == nil {
+			t.Fatal("unrequested piece was accepted")
+		}
+	}
+	if staging.Room() != sobject.MaxStateBytes {
+		t.Fatal("a forged piece was staged")
+	}
+
+	// A sender refuses a request outside its pinned state or revision.
+	serve := &pieceServe{revision: 7, index: src}
+	for _, req := range []*SOSyncPieceRequest{
+		{Revision: 7, Hash: other[:], Length: 1},
+		{Revision: 6, Hash: root[:], Length: 1},
+		{Revision: 7, Hash: root[:], Length: syncChunkBytes + 1},
+	} {
+		if err := serve.request(req); err == nil {
+			t.Fatal("sender accepted a request outside its pinned state")
+		}
 	}
 }

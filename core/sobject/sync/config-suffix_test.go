@@ -173,8 +173,12 @@ func runSuffixStream(t *testing.T, ctx context.Context, ahead, stale *SOSync, re
 
 	// Run both owners, and end an admitted stream once data flows.
 	done := make(chan error, 2)
-	go func() { done <- ahead.runStream(ctx, gateLogger(), observed, "transport-a", "transport-b") }()
-	go func() { done <- stale.runStream(ctx, gateLogger(), right, "transport-b", "transport-a") }()
+	go func() {
+		done <- ahead.runStream(ctx, gateLogger(), observed, SyncProtocolID, "transport-a", "transport-b")
+	}()
+	go func() {
+		done <- stale.runStream(ctx, gateLogger(), right, SyncProtocolID, "transport-b", "transport-a")
+	}()
 	if !refused {
 		waitAuthenticationData(t, ctx, observed.messages)
 		cancel()
