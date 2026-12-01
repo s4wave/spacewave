@@ -320,8 +320,8 @@ const attestedReleaseBackoff = time.Minute
 // release finishes or ctx ends. The open neither waits for it nor fails on
 // it: this build reads and moves an attested root whether or not it was
 // released, and the release matters only to a build without attested roots.
-// The log line "released the attested roots" marks the end, at info level
-// when it released any and at debug level otherwise.
+// The info log line "released the attested roots" marks the end, with the
+// count in its roots field, even when there were none to release.
 func (v *Volume) runAttestedRelease(ctx context.Context) {
 	// Release as background work, backing off after each failure.
 	defer close(v.releaseDone)
@@ -331,12 +331,7 @@ func (v *Volume) runAttestedRelease(ctx context.Context) {
 		released, err := v.releaseAttestedRoots(ctx)
 		if err == nil {
 			if v.le != nil {
-				le := v.le.WithField("roots", released)
-				if released != 0 {
-					le.Info("released the attested roots")
-				} else {
-					le.Debug("released the attested roots")
-				}
+				v.le.WithField("roots", released).Info("released the attested roots")
 			}
 			return
 		}
