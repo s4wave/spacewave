@@ -415,29 +415,40 @@ func (h *cloudSOHost) execute(ctx context.Context, started func(context.Context)
 }
 
 // anchorSeedBackoff spaces the cloud seed retries of a host holding a verified
-// anchor, from 250 ms up to 30 s.
+// anchor, from 250 ms up to 30 s. The jitter spreads the retries of objects
+// mounted together, so a recovering cloud sees no synchronized wave.
 var anchorSeedBackoff = &backoff.Backoff{
 	BackoffKind: backoff.BackoffKind_BackoffKind_EXPONENTIAL,
 	Exponential: &backoff.Exponential{
-		InitialInterval: 250,
-		MaxInterval:     30000,
+		InitialInterval:     250,
+		MaxInterval:         30000,
+		RandomizationFactor: 0.5,
 	},
 }
 
 // awaitInitialState waits for the first accepted state. A host holding
 // nothing seeds it from the cloud once, and a failure ends the run as before.
-// A host holding a verified anchor stays up while the cloud is unreachable:
-// it retries the seed with backoff until either the cloud or a peer import
-// accepts content, and fails only on a terminal mount error.
+// A host holding a verified anchor stays up while the cloud is unreachable
+// or serves a state it refuses: it retries the seed with backoff until either
+// the cloud or a peer import accepts content, and fails only on a terminal
+// mount error such as lost access.
 func (h *cloudSOHost) awaitInitialState(ctx context.Context) error {
 	var bo cbackoff.BackOff
 	for {
 		// Seed, or return the state a peer import already accepted.
 		err := h.ensureInitialState(ctx, SeedReasonColdSeed)
-		if err == nil || ctx.Err() != nil || isTerminalSharedObjectMountError(err) {
+		if err == nil || ctx.Err() != nil {
 			return err
 		}
+
+		// Only a held anchor outlasts a failed seed. A refused cloud state,
+		// such as one behind the anchor, is no worse than an unreachable
+		// cloud, since a peer may still supply content; other terminal
+		// errors still end the run.
 		if held := h.heldCtr.GetValue(); held == nil || held.Phase != sobject.SOHeldAnchorOnly {
+			return err
+		}
+		if isTerminalSharedObjectMountError(err) && !errors.Is(err, errSharedObjectInitialStateRejected) {
 			return err
 		}
 

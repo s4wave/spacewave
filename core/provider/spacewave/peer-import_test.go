@@ -381,6 +381,16 @@ func TestCloudAnchorOnlyPeerImport(t *testing.T) {
 		t.Fatalf("cloud state rolled the verified head back to %d", host.verifiedConfigChainSeqno)
 	}
 
+	// The lagging cloud does not end the run: the seed retries until the
+	// deadline, leaving the anchor open to peers.
+	seedCtx, cancelSeed := context.WithTimeout(ctx, time.Second)
+	err = host.awaitInitialState(seedCtx)
+	cancelSeed()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("seed against a lagging cloud = %v, want the deadline", err)
+	}
+	anchorOnly(host, 1)
+
 	// A peer snapshot proven from the anchor hydrates the host with no cloud request.
 	requests.Store(0)
 	stateBody.Store(nil)
