@@ -315,6 +315,9 @@ const (
 	PendingSOConfigPhase_PendingSOConfigPhase_OUTCOME_UNKNOWN PendingSOConfigPhase = 6
 	// PendingSOConfigPhase_REJECTED was refused by the cloud as invalid.
 	PendingSOConfigPhase_PendingSOConfigPhase_REJECTED PendingSOConfigPhase = 7
+	// PendingSOConfigPhase_GATED was refused because the account may not write,
+	// as when it is read-only or its subscription lapsed. Nothing committed.
+	PendingSOConfigPhase_PendingSOConfigPhase_GATED PendingSOConfigPhase = 8
 )
 
 // Enum value maps for PendingSOConfigPhase.
@@ -328,6 +331,7 @@ var (
 		5: "PendingSOConfigPhase_REVOKED",
 		6: "PendingSOConfigPhase_OUTCOME_UNKNOWN",
 		7: "PendingSOConfigPhase_REJECTED",
+		8: "PendingSOConfigPhase_GATED",
 	}
 	PendingSOConfigPhase_value = map[string]int32{
 		"PendingSOConfigPhase_UNKNOWN":         0,
@@ -338,6 +342,7 @@ var (
 		"PendingSOConfigPhase_REVOKED":         5,
 		"PendingSOConfigPhase_OUTCOME_UNKNOWN": 6,
 		"PendingSOConfigPhase_REJECTED":        7,
+		"PendingSOConfigPhase_GATED":           8,
 	}
 )
 
@@ -5459,6 +5464,11 @@ type PendingSOConfigPublication struct {
 	// remains, so the cloud checks the work under the authority it was
 	// written with. Zero means no lane work preceded it.
 	PrerequisiteLane uint64 `protobuf:"varint,5,opt,name=prerequisite_lane,json=prerequisiteLane,proto3" json:"prerequisiteLane,omitempty"`
+	// Sent reports that the request may have reached the cloud. The cloud
+	// refuses a repost of a change it already committed only by the head check
+	// or by an account gate, so a refusal of a sent change is decided by the
+	// verified config chain, never by the refusal alone.
+	Sent bool `protobuf:"varint,6,opt,name=sent,proto3" json:"sent,omitempty"`
 }
 
 func (x *PendingSOConfigPublication) Reset() {
@@ -5500,6 +5510,13 @@ func (x *PendingSOConfigPublication) GetPrerequisiteLane() uint64 {
 		return x.PrerequisiteLane
 	}
 	return 0
+}
+
+func (x *PendingSOConfigPublication) GetSent() bool {
+	if x != nil {
+		return x.Sent
+	}
+	return false
 }
 
 // PendingSOPublication survives process loss without moving its first deadline.
@@ -12685,6 +12702,7 @@ func (m *PendingSOConfigPublication) CloneVT() *PendingSOConfigPublication {
 	r := new(PendingSOConfigPublication)
 	r.Phase = m.Phase
 	r.PrerequisiteLane = m.PrerequisiteLane
+	r.Sent = m.Sent
 	r.Revision = protobuf_go_lite.CloneBytes(m.Revision)
 	r.BaseConfigHash = protobuf_go_lite.CloneBytes(m.BaseConfigHash)
 	r.Request = protobuf_go_lite.CloneVTValue(m.Request)
@@ -18873,6 +18891,9 @@ func (this *PendingSOConfigPublication) EqualVT(that *PendingSOConfigPublication
 		return false
 	}
 	if this.PrerequisiteLane != that.PrerequisiteLane {
+		return false
+	}
+	if this.Sent != that.Sent {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -30783,6 +30804,11 @@ func (x *PendingSOConfigPublication) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("prerequisiteLane")
 		s.WriteUint64(x.PrerequisiteLane)
 	}
+	if x.Sent || s.HasField("sent") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sent")
+		s.WriteBool(x.Sent)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -30819,6 +30845,9 @@ func (x *PendingSOConfigPublication) UnmarshalProtoJSON(s *json.UnmarshalState) 
 		case "prerequisite_lane", "prerequisiteLane":
 			s.AddField("prerequisite_lane")
 			x.PrerequisiteLane = s.ReadUint64()
+		case "sent":
+			s.AddField("sent")
+			x.Sent = s.ReadBool()
 		}
 	})
 }
@@ -45225,6 +45254,11 @@ func (m *PendingSOConfigPublication) MarshalToSizedBufferVT(dAtA []byte) (int, e
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Sent {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Sent)
+		i--
+		dAtA[i] = 0x30
+	}
 	if m.PrerequisiteLane != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.PrerequisiteLane))
 		i--
@@ -53981,6 +54015,7 @@ func (m *PendingSOConfigPublication) SizeVT() (n int) {
 	}
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Phase)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.PrerequisiteLane)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Sent)
 	n += len(m.unknownFields)
 	return n
 }
@@ -59172,6 +59207,10 @@ func (x *PendingSOConfigPublication) MarshalProtoText() string {
 	if x.PrerequisiteLane != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "prerequisite_lane")
 		protobuf_go_lite.TextWriteUint(&sb, x.PrerequisiteLane)
+	}
+	if x.Sent != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "sent")
+		protobuf_go_lite.TextWriteBool(&sb, x.Sent)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -71634,6 +71673,16 @@ func (m *PendingSOConfigPublication) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Sent", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Sent = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

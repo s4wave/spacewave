@@ -28,6 +28,8 @@ type configLaneServer struct {
 	mu sync.Mutex
 	// status is the reply to a post, 200 when zero.
 	status int
+	// code is the cloud error code a refused post carries.
+	code string
 	// onPost runs before the reply to a post.
 	onPost func()
 	// chain is the committed config chain.
@@ -41,7 +43,7 @@ func newConfigLaneServer(t *testing.T, epochs []*sobject.SOKeyEpoch, chain ...*s
 	s := &configLaneServer{chain: chain, epochs: epochs}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
-		status, onPost := s.status, s.onPost
+		status, code, onPost := s.status, s.code, s.onPost
 		resp := &sobject.SOConfigChainResponse{ConfigChanges: s.chain, KeyEpochs: s.epochs}
 		s.mu.Unlock()
 		switch {
@@ -52,6 +54,9 @@ func newConfigLaneServer(t *testing.T, epochs []*sobject.SOKeyEpoch, chain ...*s
 			}
 			if status != 0 {
 				w.WriteHeader(status)
+				if code != "" {
+					_, _ = w.Write([]byte(`{"code":"` + code + `"}`))
+				}
 				return
 			}
 			w.Header().Set("Content-Type", "application/protobuf")
@@ -82,8 +87,14 @@ func (s *configLaneServer) commit(chain ...*sobject.SOConfigChange) {
 
 // reply sets the post reply and the action that runs before it.
 func (s *configLaneServer) reply(status int, onPost func()) {
+	s.refuse(status, "", onPost)
+}
+
+// refuse sets the post reply to status with the cloud error code, and the
+// action that runs before it.
+func (s *configLaneServer) refuse(status int, code string, onPost func()) {
 	s.mu.Lock()
-	s.status, s.onPost = status, onPost
+	s.status, s.code, s.onPost = status, code, onPost
 	s.mu.Unlock()
 }
 
@@ -429,4 +440,59 @@ func TestConfigCommitNeverRepostsAccepted(t *testing.T) {
 		t.Fatalf("posts = %d; want 1", n)
 	}
 	assertHead(t, h, laterCfg.GetConfigChainHash())
+}
+
+// TestConfigLaneRefusalOfSentChange refuses the post of a change. A change
+// never sent is decided by the refusal, a gated account apart from a revoked
+// signer. A sent change, which the cloud may already hold, is decided by the
+// verified chain: a refused repost never reports a committed change refused.
+func TestConfigLaneRefusalOfSentChange(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		sent      bool
+		committed bool
+		code      string
+		want      api.PendingSOConfigPhase
+		wantErr   error
+	}{
+		{"unsent revoked", false, false, "rbac_denied", api.PendingSOConfigPhase_PendingSOConfigPhase_REVOKED, errConfigRevoked},
+		{"unsent gated", false, false, "account_read_only", api.PendingSOConfigPhase_PendingSOConfigPhase_GATED, errConfigWriteGated},
+		{"sent committed gated", true, true, "account_read_only", api.PendingSOConfigPhase_PendingSOConfigPhase_ACCEPTED, nil},
+		{"sent committed revoked", true, true, "rbac_denied", api.PendingSOConfigPhase_PendingSOConfigPhase_ACCEPTED, nil},
+		{"sent uncommitted revoked", true, false, "rbac_denied", api.PendingSOConfigPhase_PendingSOConfigPhase_REVOKED, errConfigRevoked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Queue a change, remounting to mark it sent.
+			f := newConfigLaneFixture(t)
+			h := f.host(t, nil)
+			change, revision := queueInvite(t, f, h)
+			if tc.sent {
+				h.close()
+				h = f.remount(t)
+			}
+
+			// The cloud refuses the post, after committing an earlier copy
+			// when the case says so.
+			f.server.refuse(http.StatusForbidden, tc.code, func() {
+				if tc.committed {
+					f.server.commit(f.genesis, change)
+				}
+			})
+			publishOnce(t, h)
+
+			// The refusal decides only what the chain does not.
+			if n := f.server.posts.Load(); n != 1 {
+				t.Fatalf("posts = %d; want 1", n)
+			}
+			if p := f.stored(t); p.GetPhase() != tc.want {
+				t.Fatalf("stored change = %v; want %v", p, tc.want)
+			}
+			if err := h.awaitConfig(t.Context(), revision); !errors.Is(err, tc.wantErr) || (tc.wantErr == nil && err != nil) {
+				t.Fatalf("await = %v; want %v", err, tc.wantErr)
+			}
+			if tc.committed {
+				assertHead(t, h, revision)
+			}
+		})
+	}
 }

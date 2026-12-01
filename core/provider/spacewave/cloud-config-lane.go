@@ -10,6 +10,7 @@ import (
 
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/clouderror"
 	"github.com/s4wave/spacewave/core/sobject"
 )
 
@@ -30,7 +31,14 @@ import (
 //	Conflict     another change of the base won; nothing was applied.
 //	Revoked      the signer lost the authority to post it.
 //	Rejected     the cloud refused it as invalid.
+//	Gated        the account may not write now, as when it is read-only.
 //	OutcomeUnknown  the chain can no longer be read; never posted again.
+//
+// A change that may have reached the cloud is marked sent. A refusal of a
+// change never sent decides it. The cloud refuses a repost of a committed
+// change too, by its account gates before the head check, so a refusal of a
+// sent change is decided by the verified chain, and by the refusal only when
+// the chain holds neither the change nor a rival of its base.
 //
 // Invariants:
 //
@@ -70,6 +78,10 @@ var errConfigRevoked = errors.New("configuration change refused: signer lacks au
 // as invalid.
 var errConfigRejected = errors.New("configuration change rejected by the cloud")
 
+// errConfigWriteGated is returned for a configuration change the cloud refused
+// because the account may not write now. Nothing committed.
+var errConfigWriteGated = errors.New("configuration change refused: the account may not write")
+
 // errConfigUnsettled reports a reconcile pass that learned nothing new. The
 // lane retries it after a wait.
 var errConfigUnsettled = errors.New("configuration change not yet in the verified chain")
@@ -96,23 +108,31 @@ func configUndecided(p *api.PendingSOConfigPublication) bool {
 
 // hydratedConfig returns the stored change as the loading host holds it. A
 // queued change may have been sent before the process ended, so it loads as
-// reconciling.
+// a sent change reconciling.
 func hydratedConfig(p *api.PendingSOConfigPublication) *api.PendingSOConfigPublication {
 	p = p.CloneVT()
 	if p.GetPhase() == api.PendingSOConfigPhase_PendingSOConfigPhase_QUEUED {
 		p.Phase = api.PendingSOConfigPhase_PendingSOConfigPhase_RECONCILING
+		p.Sent = true
 	}
 	return p
 }
 
 // settledConfig returns held moved to phase when it is the undecided change
-// revision, and held unchanged otherwise.
+// revision, and held unchanged otherwise. Every post that leaves a change
+// undecided moves it to reconciling, so a reconciling change is sent.
 func settledConfig(held *api.PendingSOConfigPublication, revision []byte, phase api.PendingSOConfigPhase) *api.PendingSOConfigPublication {
+	// Leave a decided change, or another revision, as held.
 	if !configUndecided(held) || !bytes.Equal(held.GetRevision(), revision) {
 		return held
 	}
+
+	// Move the change to phase, marking it sent when it reconciles.
 	next := held.CloneVT()
 	next.Phase = phase
+	if phase == api.PendingSOConfigPhase_PendingSOConfigPhase_RECONCILING {
+		next.Sent = true
+	}
 	return next
 }
 
@@ -160,6 +180,8 @@ func configOutcome(phase api.PendingSOConfigPhase) error {
 		return errConfigRevoked
 	case api.PendingSOConfigPhase_PendingSOConfigPhase_REJECTED:
 		return errConfigRejected
+	case api.PendingSOConfigPhase_PendingSOConfigPhase_GATED:
+		return errConfigWriteGated
 	default:
 		return errConfigOutcomeUnknown
 	}
@@ -578,6 +600,7 @@ func (h *cloudSOHost) postPendingConfig(ctx context.Context, held *api.PendingSO
 	req := held.GetRequest()
 	revision := held.GetRevision()
 	err := h.client.PostConfigStateRequest(ctx, h.soID, req)
+	refusal := configRefusal(err)
 
 	// Record what the reply decides.
 	switch {
@@ -601,10 +624,8 @@ func (h *cloudSOHost) postPendingConfig(ctx context.Context, held *api.PendingSO
 		// verified chain decides.
 		h.le.WithError(err).Warn("accepted configuration change did not apply, reconciling")
 		return h.settlePendingConfig(ctx, revision, api.PendingSOConfigPhase_PendingSOConfigPhase_RECONCILING)
-	case IsCloudErrorStatus(err, 403):
-		return h.settlePendingConfig(ctx, revision, api.PendingSOConfigPhase_PendingSOConfigPhase_REVOKED)
-	case configRequestInvalid(err):
-		return h.settlePendingConfig(ctx, revision, api.PendingSOConfigPhase_PendingSOConfigPhase_REJECTED)
+	case refusal != api.PendingSOConfigPhase_PendingSOConfigPhase_UNKNOWN:
+		return h.settleRefusedConfig(ctx, held, refusal)
 	case ctx.Err() != nil:
 		return ctx.Err()
 	default:
@@ -612,6 +633,64 @@ func (h *cloudSOHost) postPendingConfig(ctx context.Context, held *api.PendingSO
 		// have committed.
 		return h.settlePendingConfig(ctx, revision, api.PendingSOConfigPhase_PendingSOConfigPhase_RECONCILING)
 	}
+}
+
+// configRefusal returns the phase a refusal of a config-state post decides
+// for a change never sent before, or UNKNOWN when a later post may succeed.
+func configRefusal(err error) api.PendingSOConfigPhase {
+	switch {
+	case clouderror.IsWriteGated(err):
+		return api.PendingSOConfigPhase_PendingSOConfigPhase_GATED
+	case IsCloudErrorStatus(err, 403):
+		return api.PendingSOConfigPhase_PendingSOConfigPhase_REVOKED
+	case configRequestInvalid(err):
+		return api.PendingSOConfigPhase_PendingSOConfigPhase_REJECTED
+	default:
+		return api.PendingSOConfigPhase_PendingSOConfigPhase_UNKNOWN
+	}
+}
+
+// settleRefusedConfig settles held, whose post the cloud refused with the
+// phase refusal. A change never sent committed nothing, so the refusal
+// decides it. A sent change is decided by the verified chain: accepted when
+// the chain holds it, a conflict when it holds a rival of its base, and the
+// refusal only when it holds neither. It returns nil only after moving the
+// change to another phase.
+func (h *cloudSOHost) settleRefusedConfig(ctx context.Context, held *api.PendingSOConfigPublication, refusal api.PendingSOConfigPhase) error {
+	// Settle a change never sent by its refusal.
+	revision := held.GetRevision()
+	if !held.GetSent() {
+		return h.settlePendingConfig(ctx, revision, refusal)
+	}
+
+	// Read the chain. A peer that can no longer read it cannot learn the
+	// outcome.
+	resp, head, err := h.fetchConfigChain(ctx)
+	if IsCloudErrorStatus(err, 403) || IsCloudErrorStatus(err, 404) {
+		return h.settlePendingConfig(ctx, revision, api.PendingSOConfigPhase_PendingSOConfigPhase_OUTCOME_UNKNOWN)
+	}
+	if err != nil {
+		return err
+	}
+
+	// Settle by the refusal when the chain decides nothing.
+	settled, err := settleConfigFromChain(held, resp.GetConfigChanges())
+	if err != nil {
+		return err
+	}
+	if settled == held {
+		return h.settlePendingConfig(ctx, revision, refusal)
+	}
+
+	// Verify and accept the chain, which settles the change in the same
+	// write.
+	if err := h.syncConfigChainResponse(ctx, resp, head); err != nil && !errors.Is(err, sobject.ErrNotParticipant) {
+		return err
+	}
+	if h.heldConfig() == held {
+		return errConfigUnsettled
+	}
+	return nil
 }
 
 // configRequestInvalid reports whether err is a cloud refusal of the request

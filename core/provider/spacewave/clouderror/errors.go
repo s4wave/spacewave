@@ -224,6 +224,23 @@ func IsAccessGated(err error) bool {
 	return false
 }
 
+// IsWriteGated checks if a cloud error refuses a write because the account may
+// not write now, as when it is read-only or its subscription lapsed, rather
+// than because the caller lacks the authority to make it.
+func IsWriteGated(err error) bool {
+	var ce *Error
+	if !errors.As(err, &ce) || ce.StatusCode != http.StatusForbidden {
+		return false
+	}
+	switch ce.Code {
+	case "account_read_only",
+		"subscription_readonly",
+		"subscription_required":
+		return true
+	}
+	return false
+}
+
 // IsLimitReached checks if a cloud error refuses an upload because the
 // account reached its storage or spending limit. The upload waits until the
 // account state changes, as when the limit is raised, instead of retrying.

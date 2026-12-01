@@ -337,6 +337,12 @@ export enum PendingSOConfigPhase {
    * PendingSOConfigPhase_REJECTED was refused by the cloud as invalid.
    */
   PendingSOConfigPhase_REJECTED = 7,
+
+  /**
+   * PendingSOConfigPhase_GATED was refused because the account may not write,
+   * as when it is read-only or its subscription lapsed. Nothing committed.
+   */
+  PendingSOConfigPhase_GATED = 8,
 }
 
 export const PendingSOConfigPhase_Enum = /* @__PURE__ */ createEnumType(
@@ -350,6 +356,7 @@ export const PendingSOConfigPhase_Enum = /* @__PURE__ */ createEnumType(
     [5, 'PendingSOConfigPhase_REVOKED'],
     [6, 'PendingSOConfigPhase_OUTCOME_UNKNOWN'],
     [7, 'PendingSOConfigPhase_REJECTED'],
+    [8, 'PendingSOConfigPhase_GATED'],
   ],
 )
 
@@ -4202,6 +4209,13 @@ export interface PendingSOConfigPublication {
    * written with. Zero means no lane work preceded it.
    */
   prerequisiteLane?: bigint
+  /**
+   * Sent reports that the request may have reached the cloud. The cloud
+   * refuses a repost of a change it already committed only by the head check
+   * or by an account gate, so a refusal of a sent change is decided by the
+   * verified config chain, never by the refusal alone.
+   */
+  sent?: boolean
 }
 
 export const PendingSOConfigPublication: MessageType<PendingSOConfigPublication> =
@@ -4213,6 +4227,7 @@ export const PendingSOConfigPublication: MessageType<PendingSOConfigPublication>
       [3, 'request', 11, 0, PostConfigStateRequest.codec],
       [4, 'phase', 14, 0, PendingSOConfigPhase_Enum],
       [5, 'prerequisite_lane', 4],
+      [6, 'sent', 8],
     ],
   )
 
