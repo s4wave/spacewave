@@ -55,8 +55,8 @@ import (
 //     never settles another change: every settlement compares the revision.
 //   - A closed host stores nothing, so a commit the cloud makes after the
 //     close is settled by the next mount from the chain.
-//   - While an undecided change removes the local peer's write access, the
-//     host accepts no new local operation.
+//   - While an undecided change, or one whose outcome is unknown, removes the
+//     local peer's write access, the host accepts no new local operation.
 
 const (
 	// configRetryMin is the first wait after a failed lane step.
@@ -206,7 +206,15 @@ func (h *cloudSOHost) configLane() bool {
 // acceptMu and bcast, or is hydrating the host.
 func (h *cloudSOHost) setPendingConfigLocked(p *api.PendingSOConfigPublication) {
 	h.pendingConfig = p
-	h.configDeparts = configUndecided(p) && configRemovesWriter(p, h.peerID.String())
+	h.configDeparts = configMayDepart(p) && configRemovesWriter(p, h.peerID.String())
+}
+
+// configMayDepart reports whether the cloud may hold p without the local
+// host knowing: p is undecided, or its outcome is unknown. A config chain
+// the local peer can no longer read after it posted its own removal most
+// likely means the removal committed.
+func configMayDepart(p *api.PendingSOConfigPublication) bool {
+	return configUndecided(p) || p.GetPhase() == api.PendingSOConfigPhase_PendingSOConfigPhase_OUTCOME_UNKNOWN
 }
 
 // configRemovesWriter reports whether the change p carries leaves peerID

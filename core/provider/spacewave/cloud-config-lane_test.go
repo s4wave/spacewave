@@ -32,6 +32,8 @@ type configLaneServer struct {
 	code string
 	// onPost runs before the reply to a post.
 	onPost func()
+	// chainStatus is the reply to a chain read, 200 when zero.
+	chainStatus int
 	// chain is the committed config chain.
 	chain []*sobject.SOConfigChange
 	// epochs are the key epochs the chain response carries.
@@ -43,7 +45,7 @@ func newConfigLaneServer(t *testing.T, epochs []*sobject.SOKeyEpoch, chain ...*s
 	s := &configLaneServer{chain: chain, epochs: epochs}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
-		status, code, onPost := s.status, s.code, s.onPost
+		status, code, onPost, chainStatus := s.status, s.code, s.onPost, s.chainStatus
 		resp := &sobject.SOConfigChainResponse{ConfigChanges: s.chain, KeyEpochs: s.epochs}
 		s.mu.Unlock()
 		switch {
@@ -62,6 +64,10 @@ func newConfigLaneServer(t *testing.T, epochs []*sobject.SOKeyEpoch, chain ...*s
 			w.Header().Set("Content-Type", "application/protobuf")
 			w.WriteHeader(http.StatusOK)
 		case strings.HasSuffix(r.URL.Path, "/config-chain"):
+			if chainStatus != 0 {
+				w.WriteHeader(chainStatus)
+				return
+			}
 			data, err := resp.MarshalVT()
 			if err != nil {
 				t.Error(err)
@@ -95,6 +101,13 @@ func (s *configLaneServer) reply(status int, onPost func()) {
 func (s *configLaneServer) refuse(status int, code string, onPost func()) {
 	s.mu.Lock()
 	s.status, s.code, s.onPost = status, code, onPost
+	s.mu.Unlock()
+}
+
+// refuseChain sets the reply to a chain read, 200 when zero.
+func (s *configLaneServer) refuseChain(status int) {
+	s.mu.Lock()
+	s.chainStatus = status
 	s.mu.Unlock()
 }
 
@@ -494,5 +507,53 @@ func TestConfigLaneRefusalOfSentChange(t *testing.T) {
 				assertHead(t, h, revision)
 			}
 		})
+	}
+}
+
+// TestConfigLaneUnknownSelfRemovalDeparts queues the local peer's own
+// removal, loses the post's reply after the cloud commits it, and leaves the
+// chain unreadable, as it is for a removed peer. The outcome is unknown, and
+// the host must still refuse local operations the cloud would never take.
+func TestConfigLaneUnknownSelfRemovalDeparts(t *testing.T) {
+	// Queue a change that leaves the local peer without write access.
+	f := newConfigLaneFixture(t)
+	h := f.host(t, nil)
+	next := f.initial.GetConfig().CloneVT()
+	next.Participants = nil
+	removal, err := sobject.BuildSOConfigChange(testSharedObjectID, f.initial.GetConfig(), next,
+		sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_REMOVE_PARTICIPANT, f.key, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := removal.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	revision, err := h.queueConfig(t.Context(), removal, &api.PostConfigStateRequest{ConfigChange: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !h.configDeparts {
+		t.Fatal("queued self-removal does not depart")
+	}
+
+	// The cloud commits it, the reply is lost, and the chain is refused.
+	f.server.reply(http.StatusBadGateway, func() {
+		f.server.commit(f.genesis, removal)
+		f.server.refuseChain(http.StatusForbidden)
+	})
+	publishOnce(t, h)
+	if err := h.awaitConfig(t.Context(), revision); !errors.Is(err, sobject.ErrStateWriteUnknown) {
+		t.Fatalf("await = %v; want an unknown outcome", err)
+	}
+
+	// The host and the next mount still refuse local operations.
+	if err := writeLocalOperation(t, h, f.key); !errors.Is(err, errLocalDeparting) {
+		t.Fatalf("local operation = %v; want it refused", err)
+	}
+	h.close()
+	b := f.remount(t)
+	if err := writeLocalOperation(t, b, f.key); !errors.Is(err, errLocalDeparting) {
+		t.Fatalf("local operation after remount = %v; want it refused", err)
 	}
 }

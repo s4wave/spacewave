@@ -123,10 +123,11 @@ type cloudSOHost struct {
 	// Set through setPendingConfigLocked under acceptMu and bcast after
 	// hydration; read under either.
 	pendingConfig *api.PendingSOConfigPublication
-	// configDeparts is set while an undecided pendingConfig removes the
-	// local peer's write access. acceptLocalWrite then refuses new
-	// operations, so none is accepted that the cloud would refuse once the
-	// change lands. Guarded like pendingConfig.
+	// configDeparts is set while a pendingConfig the cloud may hold, one
+	// undecided or of unknown outcome, removes the local peer's write
+	// access. acceptLocalWrite then refuses new operations, so none is
+	// accepted that the cloud would refuse once the change lands. Guarded
+	// like pendingConfig.
 	configDeparts bool
 	// configEnded is set once the host's run ended, so a waiter on a
 	// pending configuration change stops. Guarded by bcast.
