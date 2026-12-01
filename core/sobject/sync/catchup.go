@@ -372,6 +372,7 @@ func (s *SOSync) synchronize(ctx context.Context, le *logrus.Entry, sess *stream
 
 	// Keep at most one advertisement, response, incoming suffix and control frame.
 	x := &syncExchange{sync: s, remoteID: remoteID, transfer: transfer}
+	defer x.leaveSlot()
 	timer := time.NewTimer(catchupTimeout)
 	timer.Stop()
 	defer timer.Stop()
@@ -407,6 +408,14 @@ type syncExchange struct {
 	requested bool
 	// receiving retains the untrusted remote suffix and its original deadline.
 	receiving *syncReceive
+	// waiting is the remote head this side pinned under TransferProtocolID
+	// and fetches once it holds its SOSync's fetch slot, or nil.
+	waiting *SOSyncHead
+	// waitDeadline is the catch-up deadline of waiting, which the transfer
+	// keeps once it starts.
+	waitDeadline time.Time
+	// fetching reports whether this exchange holds its SOSync's fetch slot.
+	fetching bool
 	// response retains the pinned local suffix while pages drain.
 	response *syncResponse
 	// serve serves the pieces of the pinned advertisement under
@@ -462,6 +471,11 @@ func (x *syncExchange) advance(
 	if x.receiving != nil {
 		deadline = x.receiving.limitDeadline(deadline)
 	}
+	if x.waiting != nil && (deadline.IsZero() || x.waitDeadline.Before(deadline)) {
+		deadline = x.waitDeadline
+	}
+
+	// Arm the timer for that deadline, or stop it when nothing is due.
 	var expired <-chan time.Time
 	if !deadline.IsZero() {
 		timer.Reset(time.Until(deadline))
@@ -469,9 +483,16 @@ func (x *syncExchange) advance(
 	} else {
 		timer.Stop()
 	}
+
+	// Enable a send only with no frame in flight, and the fetch slot only for
+	// a waiting head with no control frame pending.
 	var send chan<- syncOutgoing
 	if x.outgoing != nil && x.inFlight == nil {
 		send = outbound
+	}
+	var acquire chan<- struct{}
+	if x.waiting != nil && x.control == nil {
+		acquire = x.sync.fetchSlot
 	}
 
 	// Wait for the next exchange event and update the exchange state.
@@ -493,6 +514,12 @@ func (x *syncExchange) advance(
 			return x.terminal
 		}
 		x.inFlight = nil
+	case acquire <- struct{}{}:
+		// Fetch the waiting head against the state held now.
+		x.fetching = true
+		if err := x.startTransfer(ctx, current); err != nil {
+			return err
+		}
 	case <-x.receiving.retryDue():
 		// Import the retained starved candidate again under the authority
 		// this iteration checked.
@@ -636,6 +663,15 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 		}
 	}
 
+	// A head waiting for the fetch slot has no request out, so no data
+	// answers it yet.
+	if x.waiting != nil {
+		switch message.GetBody().(type) {
+		case *SOSyncMessage_Branch, *SOSyncMessage_HistoryPage, *SOSyncMessage_Piece:
+			return errors.New("sync data before its request")
+		}
+	}
+
 	// Consume the frame by its body type.
 	switch body := message.GetBody().(type) {
 	case *SOSyncMessage_Head:
@@ -644,37 +680,26 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 			return sobject.ErrConfigHistoryUnavailable
 		}
 		if head.GetRevision() <= x.remoteRevision || len(head.GetConfigHash()) > maxConfigHashSize ||
-			len(head.GetStateHash()) != sha256.Size || x.receiving != nil || x.control != nil {
+			len(head.GetStateHash()) != sha256.Size || x.receiving != nil || x.waiting != nil || x.control != nil {
 			return errors.New("invalid or overlapping sync head")
 		}
 		x.remoteRevision = head.GetRevision()
 		x.sync.observer.PeerState(x.remoteID, bytes.Clone(head.GetStateHash()))
-		digest, err := x.stateHash(current)
-		if err != nil {
+		if declined, err := x.decline(current, head); declined || err != nil {
 			return err
 		}
-		if bytes.Equal(head.GetStateHash(), digest) {
-			x.sync.observer.PeerRecovery(x.remoteID, false)
-		}
-		// Decline an equal state, or one behind the held config. A peer behind
-		// the config first catches up from this side, then advertises its merged
-		// state again.
-		config := current.GetConfig()
-		if bytes.Equal(head.GetStateHash(), digest) || head.GetConfigSeqno() < config.GetConfigChainSeqno() {
-			x.control = syncAcknowledgment(head.GetRevision())
+
+		// Under TransferProtocolID, pin the head until this side holds the
+		// fetch slot, which admits one transfer per object at a time.
+		if x.transfer {
+			x.waiting, x.waitDeadline = head, time.Now().Add(catchupTimeout)
 			return nil
 		}
 
-		// Pin the head and request the config history behind it. The floor
-		// bounds the branch a diverged peer sends instead.
-		base := bytes.Clone(config.GetConfigChainHash())
-		request := &SOSyncHistoryRequest{Revision: head.GetRevision(), BaseHash: base, FloorSeqno: x.sync.soHost.CheckpointFloor(ctx, current)}
-		if x.transfer {
-			return x.startTransfer(ctx, current, head, base, request)
-		}
-
-		// The request offers the records current holds, so the snapshot
-		// omits them.
+		// Pin the head and request the config history behind it. The
+		// request offers the records current holds, so the snapshot omits
+		// them.
+		base, request := x.historyRequest(ctx, current, head)
 		if err := offerHeld(current, request); err != nil {
 			return err
 		}
@@ -720,7 +745,7 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 		}
 		return x.completeTransfer(ctx)
 	case *SOSyncMessage_Snapshot:
-		if x.receiving == nil || x.receiving.fetch != nil || x.control != nil {
+		if x.receiving == nil || x.transfer || x.control != nil {
 			return errors.Wrap(sobject.ErrConfigHistoryUnavailable, "peer did not use requested snapshot protocol")
 		}
 		candidate, err := x.receiving.snapshotCandidate(body.Snapshot)
@@ -760,11 +785,54 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 	return nil
 }
 
-// startTransfer pins head under TransferProtocolID and starts fetching the
-// pieces of its state that current lacks. A state whose pieces are all held
-// or staged, with no history to fetch, imports at once without a request.
-func (x *syncExchange) startTransfer(ctx context.Context, current *sobject.SOState, head *SOSyncHead, base []byte, request *SOSyncHistoryRequest) error {
-	// Walk the advertised state against current's index.
+// decline acknowledges head without a request when current already holds its
+// state, or when head is behind the held config: a peer behind the config
+// first catches up from this side, then advertises its merged state again.
+// It reports whether it declined.
+func (x *syncExchange) decline(current *sobject.SOState, head *SOSyncHead) (bool, error) {
+	// Compare the advertised digest with the held state's.
+	digest, err := x.stateHash(current)
+	if err != nil {
+		return false, err
+	}
+	equal := bytes.Equal(head.GetStateHash(), digest)
+	if equal {
+		x.sync.observer.PeerRecovery(x.remoteID, false)
+	}
+
+	// Acknowledge an equal or older state.
+	if !equal && head.GetConfigSeqno() >= current.GetConfig().GetConfigChainSeqno() {
+		return false, nil
+	}
+	x.control = syncAcknowledgment(head.GetRevision())
+	return true, nil
+}
+
+// historyRequest requests the config history behind head from current's
+// config. The floor bounds the branch a diverged peer sends instead. It
+// returns the base the history extends.
+func (x *syncExchange) historyRequest(ctx context.Context, current *sobject.SOState, head *SOSyncHead) ([]byte, *SOSyncHistoryRequest) {
+	base := bytes.Clone(current.GetConfig().GetConfigChainHash())
+	return base, &SOSyncHistoryRequest{Revision: head.GetRevision(), BaseHash: base, FloorSeqno: x.sync.soHost.CheckpointFloor(ctx, current)}
+}
+
+// startTransfer starts fetching the waiting head under TransferProtocolID
+// once this side holds the fetch slot, against current, the state held now.
+// Another transfer may have committed the head's state while it waited, so it
+// declines again first. A state whose pieces are all held or staged, with no
+// history to fetch, imports at once without a request.
+func (x *syncExchange) startTransfer(ctx context.Context, current *sobject.SOState) error {
+	// Take the waiting head, and decline it if current caught up.
+	head, deadline := x.waiting, x.waitDeadline
+	x.waiting, x.waitDeadline = nil, time.Time{}
+	if declined, err := x.decline(current, head); declined || err != nil {
+		x.leaveSlot()
+		return err
+	}
+
+	// Walk the advertised state against current's index, within the head's
+	// original deadline.
+	base, request := x.historyRequest(ctx, current, head)
 	held, err := x.sync.index.get(current, x.sync.buildIndex)
 	if err != nil {
 		return err
@@ -774,6 +842,7 @@ func (x *syncExchange) startTransfer(ctx context.Context, current *sobject.SOSta
 		return err
 	}
 	x.receiving = newSyncReceive(head, base, nil)
+	x.receiving.deadline = deadline
 	x.receiving.fetch = fetch
 
 	// Request the history, or import a state already complete.
@@ -793,7 +862,7 @@ func (x *syncExchange) completeTransfer(ctx context.Context) error {
 	}
 	candidate, err := x.receiving.fetch.assemble()
 	if err != nil {
-		x.receiving.release()
+		x.release()
 		return err
 	}
 	return x.acceptCandidate(ctx, candidate)
@@ -810,7 +879,7 @@ func (x *syncExchange) acceptCandidate(ctx context.Context, candidate *sobject.S
 		x.receiving.scheduleRetry(candidate)
 		return nil
 	}
-	x.receiving.release()
+	x.release()
 	if err != nil {
 		return err
 	}
@@ -825,6 +894,22 @@ func (x *syncExchange) acceptCandidate(ctx context.Context, candidate *sobject.S
 	x.control = ack
 	x.receiving = nil
 	return nil
+}
+
+// release drops the pieces the receive fetched and leaves the fetch slot,
+// once its candidate was imported, declined or refused.
+func (x *syncExchange) release() {
+	x.receiving.release()
+	x.leaveSlot()
+}
+
+// leaveSlot returns the fetch slot when this exchange holds it. A transfer
+// whose stream ends leaves the slot with its pieces still staged.
+func (x *syncExchange) leaveSlot() {
+	if x.fetching {
+		<-x.sync.fetchSlot
+		x.fetching = false
+	}
 }
 
 // writeMessages serializes frames under freshly observed participant authority.

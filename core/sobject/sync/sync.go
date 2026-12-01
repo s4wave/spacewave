@@ -100,6 +100,13 @@ type SOSync struct {
 	// imported, shared by every stream so a transfer resumes after its stream
 	// ends.
 	staging *sobject_stateindex.Staging
+	// fetchSlot admits one transfer under TransferProtocolID at a time to
+	// fetch into staging, so the pieces every stream holds stay within one
+	// state of MaxStateBytes. Holding it is one buffered value.
+	fetchSlot chan struct{}
+	// protocols are the protocols Execute offers, syncProtocols unless a
+	// test sets them before Execute.
+	protocols []protocol.ID
 }
 
 // PeerObserver receives the per-peer events of one SOSync.
@@ -118,10 +125,11 @@ type PeerObserver interface {
 	// PeerConnection reports connected once a participant authenticates, then
 	// not connected with the error that ended the stream.
 	PeerConnection(remoteID peer.ID, connected bool, err error)
-	// PeerState reports the StateHash digest of each state the peer advertises
-	// as its own. A digest is the peer's claim, not authority: use it only to
-	// delay local work, never to admit anything. stateHash is owned by the
-	// observer.
+	// PeerState reports the digest of each state the peer advertises as its
+	// own: its StateHash under SyncProtocolID, its DescriptorHash under
+	// TransferProtocolID. A digest is the peer's claim, not authority: use it
+	// only to delay local work, never to admit anything. stateHash is owned by
+	// the observer.
 	PeerState(remoteID peer.ID, stateHash []byte)
 }
 
@@ -210,6 +218,8 @@ func NewSOSync(
 		validateSnapshotAccess: validateSnapshotAccess,
 		observer:               observer,
 		staging:                sobject_stateindex.NewStaging(sobject.MaxStateBytes),
+		fetchSlot:              make(chan struct{}, 1),
+		protocols:              syncProtocols,
 	}
 }
 
@@ -244,8 +254,8 @@ func (s *SOSync) Execute(ctx context.Context) error {
 // offers and so opens a new stream on a link where the standing offers
 // already paired.
 func (s *SOSync) addSolicitation(ctx context.Context, streams *peerStreams, remote peer.ID) (directive.Reference, error) {
-	refs := make(offers, 0, len(syncProtocols))
-	for _, proto := range syncProtocols {
+	refs := make(offers, 0, len(s.protocols))
+	for _, proto := range s.protocols {
 		// Select the standing or the renewed offer.
 		dir := link_solicit.NewSolicitProtocol(proto, []byte(s.soID), "", 0)
 		if remote != "" {
@@ -531,9 +541,15 @@ func (s *SOSync) runStream(
 		return err
 	}
 
-	// Report the authenticated stream until it ends.
+	// Report the authenticated stream until it ends. A stream that yielded
+	// to a TransferProtocolID stream reports no end, since its peer stays
+	// connected through that stream.
 	s.observer.PeerConnection(remoteID, true, nil)
-	defer func() { s.observer.PeerConnection(remoteID, false, rerr) }()
+	defer func() {
+		if !errors.Is(context.Cause(ctx), errYielded) {
+			s.observer.PeerConnection(remoteID, false, rerr)
+		}
+	}()
 	if err := strm.SetDeadline(time.Time{}); err != nil {
 		return err
 	}
@@ -621,6 +637,12 @@ func sendAccessDenied(sess *stream_packet.Session) error {
 // A renewal lasts only while a link to its peer exists. A new link pairs both
 // sides' standing offers and opens a stream without a renewal, so a peer whose
 // last link goes costs nothing until the peer returns.
+//
+// When both protocols are offered, a peer that offers both pairs twice. Its
+// SyncProtocolID streams yield to a TransferProtocolID stream: they end when
+// one arrives, and one that arrives while it runs closes unclaimed. A yielded
+// stream reports no disconnect, and its peer renews only once no stream of
+// either protocol runs, so the peer converges to one TransferProtocolID stream.
 type peerStreams struct {
 	// s runs each stream and supplies held authority for readmission.
 	s *SOSync
@@ -638,8 +660,17 @@ type peerStreams struct {
 
 // peerStream is the lifecycle of one transport peer.
 type peerStream struct {
-	// streams counts the running streams with the peer, one per link pair.
+	// streams counts the running streams with the peer, one per link pair and
+	// protocol.
 	streams int
+	// transfers counts the streams of streams that run TransferProtocolID.
+	transfers int
+	// syncCtx is the context of the peer's SyncProtocolID streams, and
+	// endSync ends them with errYielded. Both are set only while such a
+	// stream runs.
+	syncCtx context.Context
+	// endSync cancels syncCtx.
+	endSync context.CancelCauseFunc
 	// renewal reopens the peer's stream. The renewal is set only while
 	// streams is zero and a link to the peer exists.
 	renewal *peerRenewal
@@ -687,64 +718,106 @@ func (o *peerStreams) runStream(proto protocol.ID, sms link_solicit.SolicitMount
 		return
 	}
 
-	// Count the stream against its peer, ending any renewal for it.
+	// Count the stream against its peer, ending any renewal for it. A
+	// SyncProtocolID stream that arrives beside a TransferProtocolID stream
+	// closes at once.
 	remote := ms.GetPeerID()
 	local := ms.GetLink().GetLocalPeer()
-	o.arrive(remote)
+	ctx, ok := o.arrive(remote, proto)
+	if !ok {
+		ms.GetStream().Close()
+		return
+	}
 
 	// Mark the held authority before the stream reads any held state, so a
 	// held-state watch after it ends misses no change.
 	le := o.s.le.WithField("remote-peer", remote.String())
-	mark, err := o.s.readHeldMark(o.ctx)
+	mark, err := o.s.readHeldMark(ctx)
 	if err != nil {
 		ms.GetStream().Close()
-		o.end(remote, local < remote, err, mark)
+		o.end(remote, proto, local < remote, err, mark)
 		return
 	}
 
-	// Run the authenticated stream with remote-scoped diagnostics.
-	err = o.s.runStream(o.ctx, le, ms.GetStream(), proto, local, remote)
-	if o.ctx.Err() == nil {
+	// Run the authenticated stream with remote-scoped diagnostics. A
+	// yielded stream ended by design, so it logs nothing.
+	err = o.s.runStream(ctx, le, ms.GetStream(), proto, local, remote)
+	if ctx.Err() == nil {
 		o.s.logStreamResult(le, remote, err)
 	}
-	o.end(remote, local < remote, err, mark)
+	o.end(remote, proto, local < remote, err, mark)
 }
 
-// arrive counts a new stream with remote and removes the peer's renewal, which
-// a stream from any offer makes unnecessary. Releasing the renewed offer
-// refuses its other pairs. The accepted stream keeps running.
-func (o *peerStreams) arrive(remote peer.ID) {
-	// Take the renewal while counting the stream.
+// arrive counts a new stream with remote under proto, removes the peer's
+// renewal, which a stream from any offer makes unnecessary, and returns the
+// context the stream runs under. Releasing the renewed offer refuses its other
+// pairs. A TransferProtocolID stream ends the peer's SyncProtocolID streams,
+// and a SyncProtocolID stream that arrives beside one is not counted and
+// returns false.
+func (o *peerStreams) arrive(remote peer.ID, proto protocol.ID) (context.Context, bool) {
+	// Count the stream and take the renewal, and under TransferProtocolID
+	// the SyncProtocolID streams it replaces.
+	var ctx context.Context
 	var renewal *peerRenewal
+	var endSync context.CancelCauseFunc
 	o.bcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
+		// Choose the stream's context, or refuse a SyncProtocolID stream
+		// beside a TransferProtocolID stream.
 		p := o.peerLocked(remote)
+		switch {
+		case proto == TransferProtocolID:
+			p.transfers++
+			endSync, p.syncCtx, p.endSync = p.endSync, nil, nil
+			ctx = o.ctx
+		case p.transfers != 0:
+			return
+		case p.syncCtx == nil:
+			p.syncCtx, p.endSync = context.WithCancelCause(o.ctx)
+			fallthrough
+		default:
+			ctx = p.syncCtx
+		}
 		p.streams++
 		renewal, p.renewal = p.renewal, nil
 		bcast()
 	})
+	if ctx == nil {
+		return nil, false
+	}
 
-	// Stop the renewal and withdraw its offer.
+	// End the replaced streams, and stop the renewal and withdraw its offer.
+	if endSync != nil {
+		endSync(errYielded)
+	}
 	if renewal != nil {
 		renewal.stop()
 	}
+	return ctx, true
 }
 
-// end uncounts a stream with remote that returned err, and starts the peer's
-// renewal when the ended stream was its last stream and err leaves a next step.
-// lower reports whether the local transport peer ID sorts below remote's. mark
-// is the held authority the stream ran against.
-func (o *peerStreams) end(remote peer.ID, lower bool, err error, mark heldMark) {
+// end uncounts a stream with remote under proto that returned err, and starts
+// the peer's renewal when the ended stream was its last stream and err leaves
+// a next step. lower reports whether the local transport peer ID sorts below
+// remote's. mark is the held authority the stream ran against.
+func (o *peerStreams) end(remote peer.ID, proto protocol.ID, lower bool, err error, mark heldMark) {
 	// Classify the end by the event that lets the peer stream again.
 	step, ready := o.s.nextStep(err, mark)
 
 	// Uncount the stream, and register the renewal only for the last one.
 	var renewal *peerRenewal
+	var endSync context.CancelCauseFunc
 	var wait time.Duration
 	var rctx context.Context
 	o.bcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
-		// Uncount the stream. Renew only after the peer's last stream.
+		// Uncount the stream, and drop the SyncProtocolID context with the
+		// last stream that used it. Renew only after the peer's last stream.
 		p := o.peerLocked(remote)
 		p.streams--
+		if proto == TransferProtocolID {
+			p.transfers--
+		} else if p.streams == p.transfers {
+			endSync, p.syncCtx, p.endSync = p.endSync, nil, nil
+		}
 		bcast()
 		if step == stepPark || p.streams != 0 || o.stopping || o.ctx.Err() != nil {
 			return
@@ -765,6 +838,9 @@ func (o *peerStreams) end(remote peer.ID, lower bool, err error, mark heldMark) 
 		p.renewal = renewal
 		o.workers += 2
 	})
+	if endSync != nil {
+		endSync(nil)
+	}
 	if renewal == nil {
 		return
 	}

@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/aperturerobotics/controllerbus/bus"
 	bus_inmem "github.com/aperturerobotics/controllerbus/bus/inmem"
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/controller/callback"
@@ -45,39 +46,22 @@ func TestSOSyncExecuteRenewsOnlyFailedPeer(t *testing.T) {
 		running, runningRemote := newTrackedMountedStream("peer-b")
 		defer runningRemote.Close()
 
-		// Resolve the standing offer with both streams and report each renewal.
+		// Resolve the standing SyncProtocolID offer with both streams and
+		// report each renewal of it.
 		renewed := make(chan peer.ID, 4)
-		info := controller.NewInfo(
-			"test/so-sync-peer-retry",
-			controller.MustParseVersion("0.0.1"),
-			"SO sync peer retry test",
-		)
-		resolver := callback.NewCallbackController(
-			info,
-			nil,
-			func(_ context.Context, di directive.Instance) ([]directive.Resolver, error) {
-				dir, ok := di.GetDirective().(link_solicit.SolicitProtocol)
-				if !ok {
-					return nil, nil
-				}
-				if remote := dir.SolicitProtocolPeerID(); remote != "" {
-					renewed <- remote
-					return nil, nil
-				}
-				return []directive.Resolver{directive.NewValueResolver(
-					[]link_solicit.SolicitMountedStream{
-						link_solicit.NewSolicitMountedStream(failed),
-						link_solicit.NewSolicitMountedStream(running),
-					},
-				)}, nil
-			},
-			nil,
-		)
-		releaseResolver, err := b.AddController(ctx, resolver, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer releaseResolver()
+		defer addSolicitResolver(ctx, t, b, func(dir link_solicit.SolicitProtocol) []link_solicit.SolicitMountedStream {
+			if dir.SolicitProtocolID() != SyncProtocolID {
+				return nil
+			}
+			if remote := dir.SolicitProtocolPeerID(); remote != "" {
+				renewed <- remote
+				return nil
+			}
+			return []link_solicit.SolicitMountedStream{
+				link_solicit.NewSolicitMountedStream(failed),
+				link_solicit.NewSolicitMountedStream(running),
+			}
+		})()
 
 		// Run the production Execute loop with a participant key, so each
 		// stream reaches its transport.
@@ -149,18 +133,12 @@ func TestPeerStreamsEndRenewsWhileLinked(t *testing.T) {
 				}
 				syncer := NewSOSync(gateLogger(), nil, links, "test-object", "", nil, host, nopPeerObserver{})
 				streams := newPeerStreams(ctx, syncer)
-				streams.arrive("peer-a")
-				streams.end("peer-a", true, test.err, heldMark{})
+				streams.arrive("peer-a", SyncProtocolID)
+				streams.end("peer-a", SyncProtocolID, true, test.err, heldMark{})
 				synctest.Wait()
 
 				// Only a linked peer with a next step keeps a renewal.
-				renewing := func() bool {
-					var renewing bool
-					streams.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-						renewing = streams.peers["peer-a"].renewal != nil
-					})
-					return renewing
-				}
+				renewing := func() bool { return streams.renewing("peer-a") }
 				if got := renewing(); got != test.renew {
 					t.Fatalf("expected renewal %v, got %v", test.renew, got)
 				}
@@ -180,6 +158,157 @@ func TestPeerStreamsEndRenewsWhileLinked(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestPeerStreamsYieldToTransfer verifies that a TransferProtocolID stream
+// ends the peer's running SyncProtocolID stream, that a SyncProtocolID stream
+// arriving beside it is refused, and that the peer renews only once the
+// transfer stream ends too.
+func TestPeerStreamsYieldToTransfer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Run a SyncProtocolID stream with a linked peer.
+		ctx, cancel := context.WithCancel(t.Context())
+		host, _ := newMemHost("test-object", &sobject.SOState{})
+		syncer := NewSOSync(gateLogger(), nil, newTestLinks("peer-a"), "test-object", "", nil, host, nopPeerObserver{})
+		streams := newPeerStreams(ctx, syncer)
+		syncCtx, ok := streams.arrive("peer-a", SyncProtocolID)
+		if !ok {
+			t.Fatal("sync stream refused with no transfer stream")
+		}
+
+		// A transfer stream ends it, and a later sync stream is refused.
+		if _, ok := streams.arrive("peer-a", TransferProtocolID); !ok {
+			t.Fatal("transfer stream refused")
+		}
+		if !errors.Is(context.Cause(syncCtx), errYielded) {
+			t.Fatalf("sync stream not yielded: %v", context.Cause(syncCtx))
+		}
+		if _, ok := streams.arrive("peer-a", SyncProtocolID); ok {
+			t.Fatal("sync stream admitted beside a transfer stream")
+		}
+
+		// The yielded stream's end renews nothing while the transfer runs.
+		streams.end("peer-a", SyncProtocolID, true, errYielded, heldMark{})
+		synctest.Wait()
+		if streams.renewing("peer-a") {
+			t.Fatal("yielded stream renewed beside a transfer stream")
+		}
+
+		// The transfer stream's end renews the peer.
+		streams.end("peer-a", TransferProtocolID, true, errors.New("EOF"), heldMark{})
+		synctest.Wait()
+		if !streams.renewing("peer-a") {
+			t.Fatal("peer not renewed after its last stream")
+		}
+		streams.stop(cancel)
+	})
+}
+
+// TestSOSyncExecuteConvergesToTransfer pairs both offers with one peer. When
+// both protocols are offered, the SyncProtocolID stream closes and the
+// TransferProtocolID stream runs, with no renewal. When only SyncProtocolID
+// is offered, its stream runs.
+func TestSOSyncExecuteConvergesToTransfer(t *testing.T) {
+	tests := []struct {
+		name      string
+		protocols []protocol.ID
+		syncRuns  bool
+	}{
+		{name: "both protocols", protocols: []protocol.ID{SyncProtocolID, TransferProtocolID}},
+		{name: "sync protocol only", protocols: []protocol.ID{SyncProtocolID}, syncRuns: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Answer each protocol's standing offer with its own stream
+				// from one peer. Neither remote end reads, so each stream
+				// stays in authentication.
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				le := gateLogger()
+				b := bus_inmem.NewBus(directive_controller.NewController(ctx, le))
+				syncStream, syncRemote := newTrackedMountedStream("peer-c")
+				defer syncRemote.Close()
+				transferStream, transferRemote := newTrackedMountedStream("peer-c")
+				defer transferRemote.Close()
+				renewed := make(chan peer.ID, 4)
+				defer addSolicitResolver(ctx, t, b, func(dir link_solicit.SolicitProtocol) []link_solicit.SolicitMountedStream {
+					if remote := dir.SolicitProtocolPeerID(); remote != "" {
+						renewed <- remote
+						return nil
+					}
+					ms := syncStream
+					if dir.SolicitProtocolID() == TransferProtocolID {
+						ms = transferStream
+					}
+					return []link_solicit.SolicitMountedStream{link_solicit.NewSolicitMountedStream(ms)}
+				})()
+
+				// Run Execute with the selected protocols.
+				key := mustKeyPair(t)
+				localID, err := peer.IDFromPrivateKey(key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				host, _ := newMemHost("test-object", &sobject.SOState{})
+				syncer := NewSOSync(le, b, newTestLinks("peer-c"), "test-object", localID, key, host, nopPeerObserver{})
+				syncer.protocols = test.protocols
+				errCh := make(chan error, 1)
+				go func() { errCh <- syncer.Execute(ctx) }()
+				synctest.Wait()
+
+				// Only the expected stream runs, and nothing renews.
+				if syncStream.closed.Load() == test.syncRuns {
+					t.Fatalf("sync stream closed %v, want %v", syncStream.closed.Load(), !test.syncRuns)
+				}
+				if transferStream.closed.Load() {
+					t.Fatal("transfer stream closed")
+				}
+				if len(renewed) != 0 {
+					t.Fatalf("renewed %q with a stream running", <-renewed)
+				}
+				cancel()
+				if err := <-errCh; !errors.Is(err, context.Canceled) {
+					t.Fatalf("expected context cancellation, got %v", err)
+				}
+			})
+		})
+	}
+}
+
+// addSolicitResolver answers each SolicitProtocol directive on b with the
+// streams resolve returns, and returns the release of the resolver.
+func addSolicitResolver(ctx context.Context, t *testing.T, b bus.Bus, resolve func(link_solicit.SolicitProtocol) []link_solicit.SolicitMountedStream) func() {
+	resolver := callback.NewCallbackController(
+		controller.NewInfo("test/so-sync-solicit", controller.MustParseVersion("0.0.1"), "SO sync solicit test"),
+		nil,
+		func(_ context.Context, di directive.Instance) ([]directive.Resolver, error) {
+			dir, ok := di.GetDirective().(link_solicit.SolicitProtocol)
+			if !ok {
+				return nil, nil
+			}
+			streams := resolve(dir)
+			if len(streams) == 0 {
+				return nil, nil
+			}
+			return []directive.Resolver{directive.NewValueResolver(streams)}, nil
+		},
+		nil,
+	)
+	release, err := b.AddController(ctx, resolver, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return release
+}
+
+// renewing reports whether remote has a renewal.
+func (o *peerStreams) renewing(remote peer.ID) bool {
+	var renewing bool
+	o.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		renewing = o.peers[remote].renewal != nil
+	})
+	return renewing
 }
 
 // TestHeldWatchSeesChangeBeforeWatchStarts verifies that a config or checkpoint

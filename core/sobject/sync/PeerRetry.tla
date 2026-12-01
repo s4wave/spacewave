@@ -15,6 +15,9 @@ EXTENDS Naturals
    arriving from any offer cancels the peer's renewal. Stop fences arrivals
    and renewals, cancels every stream and renewal, and returns only once each
    has exited.
+   A peer offering both protocols pairs twice, and its sync stream yields to
+   the transfer stream without an end of its own, so "streaming" stands for
+   every stream the peer runs and an end is the last of them ending.
    The remote side and the transport are the environment: ArriveRemote is a
    remote renewal and has no fairness, nor do a link's loss and return, nor
    the held-state change. ArriveOwn is the stream our renewal pairs with and

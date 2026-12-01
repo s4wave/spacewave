@@ -18,12 +18,17 @@ import (
 // its held state lacks, so a state is not bounded by one frame.
 const TransferProtocolID = protocol.ID("alpha/so-sync/3")
 
-// ProtocolsEnv selects the protocols each SOSync offers: "2", the default,
-// offers SyncProtocolID; "2,3" offers both protocols; "3" offers only
+// ProtocolsEnv selects the protocols each SOSync offers: "2,3", the default,
+// offers both protocols; "2" offers only SyncProtocolID; "3" offers only
 // TransferProtocolID. Offers pair only on equal protocol IDs, so a peer that
-// offers only "3" does not sync with a peer that offers only "2". Any other
-// value selects the default.
+// offers only "3" does not sync with a peer that offers only "2", and two
+// peers that offer both converge to TransferProtocolID. Any other value
+// selects the default.
 const ProtocolsEnv = "SPACEWAVE_SOSYNC_PROTOCOLS"
+
+// errYielded ends a SyncProtocolID stream whose peer runs a TransferProtocolID
+// stream.
+var errYielded = errors.New("stream yielded to the transfer protocol")
 
 // syncProtocols are the protocols each SOSync offers, selected by
 // ProtocolsEnv. It is read once, here, at startup.
@@ -32,12 +37,12 @@ var syncProtocols = selectProtocols(os.Getenv(ProtocolsEnv))
 // selectProtocols returns the protocols value selects.
 func selectProtocols(value string) []protocol.ID {
 	switch value {
-	case "2,3":
-		return []protocol.ID{SyncProtocolID, TransferProtocolID}
+	case "2":
+		return []protocol.ID{SyncProtocolID}
 	case "3":
 		return []protocol.ID{TransferProtocolID}
 	}
-	return []protocol.ID{SyncProtocolID}
+	return []protocol.ID{SyncProtocolID, TransferProtocolID}
 }
 
 const (
@@ -93,13 +98,30 @@ func (m *stateMemo[T]) get(state *sobject.SOState, compute func(*sobject.SOState
 	return value, nil
 }
 
-// buildIndex indexes state for TransferProtocolID. Like the sync digest, it
-// requires a resolvable config history.
-func (s *SOSync) buildIndex(state *sobject.SOState) (*sobject_stateindex.Index, error) {
+// DescriptorHash returns the digest a peer advertises under
+// TransferProtocolID for state, a state of the shared object soID: the hash of
+// its index descriptor. StateHash is the digest for SyncProtocolID.
+func DescriptorHash(soID string, state *sobject.SOState) ([]byte, error) {
+	index, err := buildIndex(soID, state)
+	if err != nil {
+		return nil, err
+	}
+	root := index.Root()
+	return root[:], nil
+}
+
+// buildIndex indexes state, a state of soID, for TransferProtocolID. Like the
+// sync digest, it requires a resolvable config history.
+func buildIndex(soID string, state *sobject.SOState) (*sobject_stateindex.Index, error) {
 	if len(state.GetConfig().GetConfigChainHash()) == 0 {
 		return nil, sobject.ErrConfigHistoryUnavailable
 	}
-	return sobject_stateindex.Build(s.soID, state)
+	return sobject_stateindex.Build(soID, state)
+}
+
+// buildIndex indexes state for TransferProtocolID.
+func (s *SOSync) buildIndex(state *sobject.SOState) (*sobject_stateindex.Index, error) {
+	return buildIndex(s.soID, state)
 }
 
 // pieceFetch fetches the pieces of one advertised state that the receiver

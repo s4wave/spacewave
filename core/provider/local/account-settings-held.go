@@ -19,8 +19,9 @@ const settingsHeldTimeout = 30 * time.Second
 // waitAccountSettingsHeld waits until a remote sync peer advertises a settings
 // state that this account held at or after the call. Local states only grow
 // from that point, so the peer then holds every settings operation committed
-// before the call. The advertised digest is the peer's claim and only delays
-// the caller.
+// before the call. A peer advertises a StateHash or a DescriptorHash by the
+// protocol its stream runs, so each held state counts under both. The
+// advertised digest is the peer's claim and only delays the caller.
 func (a *ProviderAccount) waitAccountSettingsHeld(ctx context.Context) error {
 	// Mount the account settings object.
 	ref, err := a.GetAccountSettingsRef(ctx)
@@ -68,6 +69,7 @@ func (a *ProviderAccount) waitAccountSettingsHeld(ctx context.Context) error {
 
 	// Wait for a remote peer to advertise one of the local states seen here.
 	local := localSO.GetPeerID().String()
+	soID := localSO.GetSharedObjectID()
 	held := make(map[string]struct{})
 	tkr := localSO.tkr
 	for {
@@ -76,7 +78,12 @@ func (a *ProviderAccount) waitAccountSettingsHeld(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+			descriptor, err := sobject_sync.DescriptorHash(soID, current)
+			if err != nil {
+				return err
+			}
 			held[string(sum)] = struct{}{}
+			held[string(descriptor)] = struct{}{}
 		}
 		var found bool
 		var waitCh <-chan struct{}

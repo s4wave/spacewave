@@ -419,40 +419,10 @@ func TestTransferCarriesStateBeyondOneFrame(t *testing.T) {
 	// The sender changes the config and holds a state larger than one frame.
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	const soID = "transfer-beyond-frame"
-	owner, reader := mustKeyPair(t), mustKeyPair(t)
-	initial := authenticationState(t, soID, owner, reader)
-	local := newAuthenticationPeer(t, soID, owner, initial)
-	change, err := sobject.BuildSOConfigChange(soID, initial.Config, initial.Config, sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_INVITE, owner, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := local.soHost.ApplyConfigChange(ctx, change, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := local.soHost.UpdateSOState(ctx, func(state *sobject.SOState) error {
-		checkpoint, err := state.BuildNextCheckpoint(soID, owner, bytes.Repeat([]byte("c"), 9<<20))
-		if err != nil {
-			return err
-		}
-		state.Checkpoint, state.Ops = checkpoint, nil
-		for range 8 {
-			writeSyncOp(t, soID, state, owner, strings.Repeat("o", 512<<10))
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	target, err := local.soHost.GetHostState(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if target.SizeVT() < 13<<20 {
-		t.Fatalf("state is %d bytes, want at least 13 MiB", target.SizeVT())
-	}
+	local, newReceiver, target := largeTransferSender(ctx, t, "transfer-beyond-frame")
 
 	// SyncProtocolID cannot carry the state.
-	stale := newAuthenticationPeer(t, soID, reader, initial)
+	stale := newReceiver(nopPeerObserver{})
 	left, right := net.Pipe()
 	localDone := make(chan error, 1)
 	go func() {
@@ -467,9 +437,9 @@ func TestTransferCarriesStateBeyondOneFrame(t *testing.T) {
 
 	// Cut a TransferProtocolID stream once the sender completed five pieces.
 	// The receiver keeps the pieces it staged.
-	remote := newAuthenticationPeer(t, soID, reader, initial)
+	remote := newReceiver(nopPeerObserver{})
 	cutCtx, cut := context.WithCancel(ctx)
-	first := transferRun(cutCtx, local, remote)
+	first := transferRun(cutCtx, local, remote, transferFrames)
 	for completed := 0; completed < 5; {
 		select {
 		case message := <-first.sent:
@@ -496,7 +466,7 @@ func TestTransferCarriesStateBeyondOneFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	second := transferRun(ctx, local, remote)
+	second := transferRun(ctx, local, remote, transferFrames)
 	defer second.close()
 	accepted, err := states.WaitValueWithValidator(ctx, func(state *sobject.SOState) (bool, error) {
 		return state.GetCheckpoint().EqualVT(target.GetCheckpoint()), nil
@@ -518,6 +488,119 @@ func TestTransferCarriesStateBeyondOneFrame(t *testing.T) {
 	}
 }
 
+// TestTransferFetchesOneStateAtATime opens a second TransferProtocolID stream
+// to a receiver while its first stream is stalled fetching the same large
+// state. The second stream waits for the object's fetch slot, so the receiver
+// holds the pieces of one transfer at a time, and once the first commits it
+// acknowledges the state without requesting a piece.
+func TestTransferFetchesOneStateAtATime(t *testing.T) {
+	// Fetch a large state from a sender that stalls after the first complete
+	// piece, since its writes block until the test reads them.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	local, newReceiver, target := largeTransferSender(ctx, t, "transfer-one-at-a-time")
+	heads := make(chan struct{}, 2)
+	remote := newReceiver(WithPeerState(nopPeerObserver{}, func(peer.ID, []byte) { heads <- struct{}{} }))
+	first := transferRun(ctx, local, remote, 1)
+	defer first.close()
+	for started := false; !started; {
+		select {
+		case message := <-first.sent:
+			piece := message.GetPiece()
+			started = piece != nil && piece.GetOffset()+uint64(len(piece.GetData())) == piece.GetTotalSize()
+		case err := <-first.receiverDone:
+			t.Fatalf("transfer ended before its first piece: %v", err)
+		case <-ctx.Done():
+			t.Fatal("transfer completed no piece")
+		}
+	}
+
+	// Open a second stream with the same sender, and resume the first once
+	// the receiver has decided on the second stream's head.
+	second := transferRun(ctx, local, remote, transferFrames)
+	defer second.close()
+	for range 2 {
+		select {
+		case <-heads:
+		case <-ctx.Done():
+			t.Fatal("receiver did not see both heads")
+		}
+	}
+	go func() {
+		for {
+			select {
+			case <-first.sent:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	// The second stream requests nothing and acknowledges the state the
+	// first stream committed.
+	for acked := false; !acked; {
+		select {
+		case message := <-second.requested:
+			if message.GetPieceRequest() != nil || message.GetHistoryRequest() != nil {
+				t.Fatal("second stream fetched beside the first")
+			}
+			acked = message.GetAck() != nil
+		case err := <-second.receiverDone:
+			t.Fatalf("second stream ended: %v", err)
+		case <-ctx.Done():
+			t.Fatal("second stream did not acknowledge the state")
+		}
+	}
+	accepted, err := remote.soHost.GetHostState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !accepted.GetCheckpoint().EqualVT(target.GetCheckpoint()) {
+		t.Fatal("second stream acknowledged before the state committed")
+	}
+}
+
+// largeTransferSender returns a sender whose state, behind a config change,
+// holds a 9 MiB checkpoint and 4 MiB of operations, more than one frame, with
+// a constructor of receivers that hold the state before the change and report
+// to observer.
+func largeTransferSender(ctx context.Context, t *testing.T, soID string) (*SOSync, func(observer PeerObserver) *SOSync, *sobject.SOState) {
+	// Change the config.
+	owner, reader := mustKeyPair(t), mustKeyPair(t)
+	initial := authenticationState(t, soID, owner, reader)
+	local := newAuthenticationPeer(t, soID, owner, initial)
+	change, err := sobject.BuildSOConfigChange(soID, initial.Config, initial.Config, sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_INVITE, owner, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := local.soHost.ApplyConfigChange(ctx, change, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Write the checkpoint and operations.
+	if err := local.soHost.UpdateSOState(ctx, func(state *sobject.SOState) error {
+		checkpoint, err := state.BuildNextCheckpoint(soID, owner, bytes.Repeat([]byte("c"), 9<<20))
+		if err != nil {
+			return err
+		}
+		state.Checkpoint, state.Ops = checkpoint, nil
+		for range 8 {
+			writeSyncOp(t, soID, state, owner, strings.Repeat("o", 512<<10))
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	target, err := local.soHost.GetHostState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target.SizeVT() < 13<<20 {
+		t.Fatalf("state is %d bytes, want at least 13 MiB", target.SizeVT())
+	}
+	return local, func(observer PeerObserver) *SOSync { return newObservedPeer(t, soID, reader, initial, observer) }, target
+}
+
 // transfer is one TransferProtocolID stream between a sender and a receiver,
 // recording the frames each side writes.
 type transfer struct {
@@ -531,14 +614,19 @@ type transfer struct {
 	receiverDone chan error
 }
 
-// transferRun starts a TransferProtocolID stream from sender to receiver.
-func transferRun(ctx context.Context, sender, receiver *SOSync) *transfer {
+// transferFrames is enough recorded frames that a transfer never blocks on
+// its recording.
+const transferFrames = 4096
+
+// transferRun starts a TransferProtocolID stream from sender to receiver. The
+// sender's writes block once sentFrames frames are recorded and unread.
+func transferRun(ctx context.Context, sender, receiver *SOSync, sentFrames int) *transfer {
 	// Record both directions of one pipe.
 	left, right := net.Pipe()
 	x := &transfer{
 		left: left, right: right,
-		sent:         make(chan *SOSyncMessage, 4096),
-		requested:    make(chan *SOSyncMessage, 4096),
+		sent:         make(chan *SOSyncMessage, sentFrames),
+		requested:    make(chan *SOSyncMessage, transferFrames),
 		receiverDone: make(chan error, 1),
 	}
 
