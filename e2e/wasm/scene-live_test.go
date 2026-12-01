@@ -405,10 +405,19 @@ type sceneNativeDevice struct {
 func startSceneNativeDevice(t *testing.T, endpoint string) *sceneNativeDevice {
 	t.Helper()
 	dir := t.TempDir()
+
+	// The daemon's socket lives in its state directory, and a Unix socket
+	// path holds at most 107 bytes, so the state directory takes a short
+	// name instead of one under the test's own directory.
+	statePath, err := os.MkdirTemp("", "sw-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(statePath) })
 	d := &sceneNativeDevice{
 		t:         t,
 		bin:       filepath.Join(dir, "spacewave"),
-		statePath: filepath.Join(dir, "state"),
+		statePath: statePath,
 		endpoint:  endpoint,
 		log:       filepath.Join(dir, "serve.log"),
 	}
@@ -416,9 +425,6 @@ func startSceneNativeDevice(t *testing.T, endpoint string) *sceneNativeDevice {
 	build.Dir = reporoot.Must(t)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build the native CLI: %v\n%s", err, out)
-	}
-	if err := os.MkdirAll(d.statePath, 0o700); err != nil {
-		t.Fatal(err)
 	}
 
 	// Watch the state directory for the daemon's readiness marker.
