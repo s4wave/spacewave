@@ -122,6 +122,16 @@ func (b *BlockStore) ProbeSequence() uint64 {
 	return b.syncer.probeSequence()
 }
 
+// HoldReleases returns the count of named root moves and stage root releases
+// through the Space's handles, each counted before it takes effect, or zero
+// for a handle that records no holds.
+func (b *BlockStore) HoldReleases() uint64 {
+	if b.holds == nil {
+		return 0
+	}
+	return b.holds.releases.Load()
+}
+
 // ListLeasedRoots calls fn with each root an open pin of the Space holds and
 // each block an open stage of the Space holds. A handle that records none
 // returns block.ErrHeldUnknown.
@@ -854,8 +864,12 @@ func (b *BlockStore) ListRoots(ctx context.Context, prefix string, fn func(block
 	return b.store.ListRoots(ctx, prefix, fn)
 }
 
-// SetRoots moves the roots on the inner store.
+// SetRoots moves the roots on the inner store, counting the move for the
+// fence answer before it takes effect.
 func (b *BlockStore) SetRoots(ctx context.Context, entries []*block.PutBatchEntry, roots []block.NamedRoot) error {
+	if b.holds != nil {
+		b.holds.noteRelease()
+	}
 	return b.store.SetRoots(ctx, entries, roots)
 }
 
@@ -893,8 +907,12 @@ func (b *BlockStore) OpenStage(ctx context.Context) (block.StoreOps, func(), err
 	return &scoped, release, nil
 }
 
-// ReleaseRoots drops a stage's holds in the local cache bucket.
+// ReleaseRoots drops a stage's holds in the local cache bucket, counting the
+// release for the fence answer before it takes effect.
 func (b *BlockStore) ReleaseRoots(ctx context.Context, refs []*block.BlockRef) error {
+	if b.holds != nil && len(refs) != 0 {
+		b.holds.noteRelease()
+	}
 	return block.ReleaseRoots(ctx, b.store, refs)
 }
 

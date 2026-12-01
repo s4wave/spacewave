@@ -43,6 +43,13 @@ type BlockStore interface {
 	// cannot read back lists none, and one that cannot read its holders
 	// returns block.ErrHeldUnknown.
 	ListLeasedRoots(ctx context.Context, fn func(*block.BlockRef) error) error
+	// HoldReleases returns a count that rises before each named root move and
+	// each stage root release through this Device's handles of the store. A
+	// fence answer reads it before and after its listing: a block can move
+	// from a holder the listing has not read to one it has read only through
+	// such a release, so a listing the count did not change across missed no
+	// block. A store that lists no leased roots returns zero.
+	HoldReleases() uint64
 }
 
 // ReclaimFence places every operation a writer started before the fence and

@@ -130,6 +130,11 @@ func (s *CdnBlockStore) ListLeasedRoots(context.Context, func(*block.BlockRef) e
 	return nil
 }
 
+// HoldReleases returns zero: the CDN block store lists no leased roots.
+func (s *CdnBlockStore) HoldReleases() uint64 {
+	return 0
+}
+
 // BeginReadOperation returns the CDN block store as the scoped read handle.
 func (s *CdnBlockStore) BeginReadOperation(context.Context) (block.StoreOps, func(), error) {
 	return s, func() {}, nil

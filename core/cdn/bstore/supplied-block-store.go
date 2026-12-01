@@ -112,6 +112,11 @@ func (s *SuppliedBlockStore) ListLeasedRoots(context.Context, func(*block.BlockR
 	return nil
 }
 
+// HoldReleases returns zero: the supplied store lists no leased roots.
+func (s *SuppliedBlockStore) HoldReleases() uint64 {
+	return 0
+}
+
 // Pointer returns the cached root pointer without triggering a
 // refresh. Returns nil if no pointer has been fetched yet.
 func (s *SuppliedBlockStore) Pointer() *cdn.CdnRootPointer {

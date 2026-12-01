@@ -6,13 +6,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/s4wave/spacewave/core/bstore"
 	"github.com/s4wave/spacewave/db/block"
+	block_mock "github.com/s4wave/spacewave/db/block/mock"
 	block_store "github.com/s4wave/spacewave/db/block/store"
 	block_store_filesegment "github.com/s4wave/spacewave/db/block/store/filesegment"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
@@ -1065,4 +1068,77 @@ func hookRoots(a *Adapter, hook func(ctx context.Context, roots []block.NamedRoo
 		RootProofs:  inner.(block.RootProofs),
 		hook:        hook,
 	}, 64<<10)
+}
+
+// releasingHolds is a block store whose leased listing counts a release
+// under each of its first moves listings, as a root move or stage release
+// landing under a fence answer's listing does.
+type releasingHolds struct {
+	bstore.BlockStore
+	// held is the block the listing reports.
+	held *block.BlockRef
+	// moves counts the listings left that see a release.
+	moves int
+	// releases is the release count.
+	releases atomic.Uint64
+}
+
+// HoldReleases returns the release count.
+func (s *releasingHolds) HoldReleases() uint64 {
+	return s.releases.Load()
+}
+
+// ListLeasedRoots lists held, counting a release while moves remain.
+func (s *releasingHolds) ListLeasedRoots(_ context.Context, fn func(*block.BlockRef) error) error {
+	if s.moves > 0 {
+		s.moves--
+		s.releases.Add(1)
+	}
+	return fn(s.held)
+}
+
+// oneRootStore holds one named root.
+type oneRootStore struct {
+	block.StoreOps
+	// root is the named root.
+	root *block.BlockRef
+}
+
+// ListRoots lists the named root.
+func (s *oneRootStore) ListRoots(_ context.Context, _ string, fn func(block.NamedRoot) error) error {
+	return fn(block.NamedRoot{Name: "root", Ref: s.root})
+}
+
+// TestFenceListingRetriesReleases checks that a fence answer lists again when
+// a release lands under its listing, since the release may have moved a block
+// from a holder the listing had not read to one it had, and that it answers
+// incomplete, and so with sequence zero, once every listing it tried saw one.
+func TestFenceListingRetriesReleases(t *testing.T) {
+	// Hold a named root in the pages' store.
+	ctx := t.Context()
+	root, err := block.BuildBlockRef([]byte("named root"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner := &oneRootStore{StoreOps: block_mock.NewMockStore(0), root: root}
+	a := &Adapter{pages: block.NewPendingStore(inner, 1<<20)}
+	held, err := block.BuildBlockRef([]byte("staged block"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A listing no release overlaps is complete, up to the last try.
+	for moves, want := range []bool{true, true, true, true, false} {
+		hs := &releasingHolds{held: held, moves: moves}
+		roots, complete, err := a.listHeld(ctx, hs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if complete != want || (moves < fenceListTries) != want {
+			t.Fatalf("%d releases: complete %v, want %v", moves, complete, want)
+		}
+		if !slices.ContainsFunc(roots, held.EqualsRef) || !slices.ContainsFunc(roots, root.EqualsRef) {
+			t.Fatalf("%d releases: listing %v lacks the stage or the root", moves, roots)
+		}
+	}
 }

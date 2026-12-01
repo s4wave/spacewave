@@ -8,6 +8,7 @@ import (
 
 	"github.com/aperturerobotics/util/ulid"
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/core/bstore"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
@@ -279,34 +280,79 @@ func (a *Adapter) noteFenceOp(ctx context.Context, op *sobject.OrderedOperation)
 
 	// Answer with the catalog sequence the device's dedup probes reached,
 	// read before the listing, then every block the device holds for the
-	// Space: its open stages and pins first, then its named roots. A root
-	// lands before the stage or pin under it ends, so this order misses no
-	// block a later root lands on. Unknown stages answer sequence zero.
+	// Space. A listing that could not read every holder, or that holders kept
+	// changing under, answers sequence zero, so the pass retires nothing.
 	store := a.so.GetBlockStore()
 	seq := store.ProbeSequence()
-	var roots []*block.BlockRef
-	err = store.ListLeasedRoots(ctx, func(ref *block.BlockRef) error {
-		roots = append(roots, ref)
-		return nil
-	})
-	if errors.Is(err, block.ErrHeldUnknown) {
-		seq, err = 0, nil
-	}
+	roots, complete, err := a.listHeld(ctx, store)
 	if err != nil {
 		return err
 	}
-	err = a.pages.ListRoots(ctx, "", func(root block.NamedRoot) error {
-		roots = append(roots, root.Ref)
-		return nil
-	})
-	if err != nil {
-		return err
+	if !complete {
+		seq = 0
 	}
 
 	// Queue it after the operations this device started, bypassing the
 	// write gate as enqueue says.
 	_, err = a.enqueueOp(&WorldOp{Body: &WorldOp_RootSet{RootSet: &RootSetOp{Fence: op.Hash, Roots: dedupRefs(roots), CatalogSequence: seq}}})
 	return err
+}
+
+// fenceListTries bounds the listings a fence answer makes while holders
+// release blocks under it. Each listing reads memory and one Volume range,
+// so a release lands during one only under a steady stream of root moves.
+const fenceListTries = 4
+
+// listHeld lists every block this device holds for the Space, and reports
+// whether the listing is complete. It reads the store's release count before
+// and after each listing: a block moves from a holder the listing has not
+// read to one it has only through a release, so an unchanged count proves
+// the listing missed nothing. After fenceListTries listings with a release
+// under each, it returns the last one as incomplete.
+func (a *Adapter) listHeld(ctx context.Context, store bstore.BlockStore) ([]*block.BlockRef, bool, error) {
+	for try := 1; ; try++ {
+		// List, between two reads of the release count.
+		before := store.HoldReleases()
+		roots, complete, err := a.listHeldOnce(ctx, store)
+		if err != nil {
+			return nil, false, err
+		}
+
+		// Keep a listing no release overlapped, or give up after the last.
+		if store.HoldReleases() == before {
+			return roots, complete, nil
+		}
+		if try == fenceListTries {
+			return roots, false, nil
+		}
+	}
+}
+
+// listHeldOnce lists the blocks the device's open stages and pins hold, then
+// its named roots, and reports whether it read every stage. A root lands
+// before the stage or pin under it ends, so this order misses no block moving
+// from a stage or pin to a root; the reverse moves count as releases.
+func (a *Adapter) listHeldOnce(ctx context.Context, store bstore.BlockStore) ([]*block.BlockRef, bool, error) {
+	// List the stages and pins, noting stages that cannot be read.
+	var roots []*block.BlockRef
+	add := func(ref *block.BlockRef) error {
+		roots = append(roots, ref)
+		return nil
+	}
+	complete := true
+	err := store.ListLeasedRoots(ctx, add)
+	if errors.Is(err, block.ErrHeldUnknown) {
+		complete, err = false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+
+	// Then the named roots.
+	err = a.pages.ListRoots(ctx, "", func(root block.NamedRoot) error {
+		return add(root.Ref)
+	})
+	return roots, complete, err
 }
 
 // executeStorageReclaim asks the block store for a storage reclaim pass

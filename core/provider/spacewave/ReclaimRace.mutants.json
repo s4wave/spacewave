@@ -47,8 +47,8 @@
     "name": "the answer lists only named roots",
     "replace": [
       [
-        "Listed == hold \\in {\"staged\", \"pinned\", \"rooted\"}",
-        "Listed == hold = \"rooted\""
+        "Listed == {\"pinned\", \"stageA\", \"stageB\", \"rooted\"}",
+        "Listed == {\"rooted\"}"
       ]
     ],
     "expect": "RootedBlockHeld",
@@ -58,8 +58,8 @@
     "name": "the answer leaves out pins",
     "replace": [
       [
-        "Listed == hold \\in {\"staged\", \"pinned\", \"rooted\"}",
-        "Listed == hold \\in {\"staged\", \"rooted\"}"
+        "Listed == {\"pinned\", \"stageA\", \"stageB\", \"rooted\"}",
+        "Listed == {\"stageA\", \"stageB\", \"rooted\"}"
       ]
     ],
     "expect": "RootedBlockHeld",
@@ -69,8 +69,30 @@
     "name": "the answer leaves out stages",
     "replace": [
       [
-        "Listed == hold \\in {\"staged\", \"pinned\", \"rooted\"}",
-        "Listed == hold \\in {\"pinned\", \"rooted\"}"
+        "Listed == {\"pinned\", \"stageA\", \"stageB\", \"rooted\"}",
+        "Listed == {\"pinned\", \"rooted\"}"
+      ]
+    ],
+    "expect": "RootedBlockHeld",
+    "config": "ReclaimRace-nopush.cfg"
+  },
+  {
+    "name": "the listing skips the release count check",
+    "replace": [
+      [
+        "  /\\ \\/ /\\ ~moved\n        /\\ fence' = \"answered\"",
+        "  /\\ \\/ /\\ TRUE\n        /\\ fence' = \"answered\""
+      ]
+    ],
+    "expect": "RootedBlockHeld",
+    "config": "ReclaimRace-nopush.cfg"
+  },
+  {
+    "name": "the listing reads the pins and stages without the lock",
+    "replace": [
+      [
+        "LeasedLocked == fence = \"listing\" /\\ listPos \\in 2..3",
+        "LeasedLocked == FALSE"
       ]
     ],
     "expect": "RootedBlockHeld",

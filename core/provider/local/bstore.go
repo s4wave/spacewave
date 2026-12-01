@@ -129,6 +129,11 @@ func (b *BlockStore) ListLeasedRoots(context.Context, func(*block.BlockRef) erro
 	return block.ErrHeldUnknown
 }
 
+// HoldReleases returns zero: the store lists no leased roots.
+func (b *BlockStore) HoldReleases() uint64 {
+	return 0
+}
+
 // GetCopySource returns the store a graph copy reads from. A copy writes each
 // block itself, so it reads peers without the per-block cache fill.
 func (b *BlockStore) GetCopySource() block.StoreOps {

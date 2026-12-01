@@ -130,3 +130,6 @@ func (s *bucketStore) ProbeSequence() uint64 { return 0 }
 func (s *bucketStore) ListLeasedRoots(context.Context, func(*block.BlockRef) error) error {
 	return nil
 }
+
+// HoldReleases returns zero: the bucket lists no leased roots.
+func (s *bucketStore) HoldReleases() uint64 { return 0 }

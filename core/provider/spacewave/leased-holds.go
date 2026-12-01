@@ -3,6 +3,7 @@ package provider_spacewave
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 
 	"github.com/s4wave/spacewave/db/block"
 )
@@ -17,7 +18,18 @@ import (
 // each block it stored and references again without a put under a named root,
 // a stage or a pin, so a listing of all three names every block a later root
 // of the writer can land on without a new upload probe.
+//
+// The listing reads the pins and stages as of one moment, but each stage's
+// blocks and the named roots after it at later moments, so a block can move
+// during it from a holder not yet read to one already read. Such a move ends
+// in a named root move or a stage's release of roots, which count on releases
+// before the old holder lets go: a listing the count did not change across
+// missed no block.
 type leasedHolds struct {
+	// releases counts the named root moves and stage root releases through
+	// the Space's handles, each counted before it takes effect.
+	releases atomic.Uint64
+
 	// mtx guards the fields, and is held across a listing so no stage or pin
 	// opens or ends while it runs.
 	mtx sync.Mutex
@@ -105,6 +117,12 @@ func (h *leasedHolds) unpin(key string, pin *leasedPin) {
 		delete(h.pins, key)
 	}
 	h.mtx.Unlock()
+}
+
+// noteRelease counts a named root move or stage root release about to take
+// effect.
+func (h *leasedHolds) noteRelease() {
+	h.releases.Add(1)
 }
 
 // list calls fn with each pinned root and each block an open stage holds. It
