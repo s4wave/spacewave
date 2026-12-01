@@ -557,3 +557,29 @@ func TestConfigLaneUnknownSelfRemovalDeparts(t *testing.T) {
 		t.Fatalf("local operation after remount = %v; want it refused", err)
 	}
 }
+
+// TestConfigLaneHydrateKeepsPrerequisite stores a change queued behind local
+// work while publication lanes are off, then remounts with them on. The work
+// converts to new lanes, and the change must wait for all of them, since all
+// of it was accepted before the change.
+func TestConfigLaneHydrateKeepsPrerequisite(t *testing.T) {
+	// Queue a change behind one operation on the whole-queue path.
+	f := newConfigLaneFixture(t)
+	a := f.host(t, nil)
+	a.syncer.conf.PublicationLanes = false
+	if err := writeLocalOperation(t, a, f.key); err != nil {
+		t.Fatal(err)
+	}
+	queueInvite(t, f, a)
+	a.close()
+
+	// The remount converts the work to lanes the change waits for.
+	b := f.remount(t)
+	lanes := b.pending.GetLanes()
+	if lanesEmpty(lanes) {
+		t.Fatalf("remount holds no lanes: %v", b.pending)
+	}
+	if prereq := b.pendingConfig.GetPrerequisiteLane(); maxLaneID(lanes) > prereq {
+		t.Fatalf("change waits for lanes up to %d; the work reaches %d", prereq, maxLaneID(lanes))
+	}
+}

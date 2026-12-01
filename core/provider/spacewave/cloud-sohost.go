@@ -1713,10 +1713,24 @@ func (h *cloudSOHost) hydrateVerifiedStateCache(cache *api.VerifiedSOStateCache)
 
 	// Restore a valid snapshot even when its participant projection is reordered.
 	h.peerState = cache.GetPeerState().Clone()
-	h.pending = h.pendingForm(cache.GetPendingPublication().CloneVT())
 	h.cloudState = cache.GetCloudState().Clone()
 	h.lastSeqno = cache.GetCloudSequence()
+
+	// Restore the pending change, then the pending work in this run's form.
+	// Lane identities assigned from here stay above the change's
+	// prerequisite. A conversion that assigns new identities, as after
+	// publication lanes were off, makes the change wait for all of them,
+	// since all of it was accepted before the change. The raised prerequisite
+	// persists with the next cache write; until then a remount converts the
+	// same stored work and raises it again.
 	h.setPendingConfigLocked(hydratedConfig(cache.GetPendingConfig()))
+	stored := cache.GetPendingPublication().CloneVT()
+	h.laneID = max(h.laneID, h.pendingConfig.GetPrerequisiteLane(), maxLaneID(stored.GetLanes()))
+	assigned := h.laneID
+	h.pending = h.pendingForm(stored)
+	if h.laneID != assigned && configUndecided(h.pendingConfig) {
+		h.pendingConfig.PrerequisiteLane = h.laneID
+	}
 	if h.peerState != nil && sobject.EqualSOConfigs(h.peerState.GetConfig(), cache.GetCurrentConfig()) && h.peerState.Validate(h.soID) == nil {
 		h.setAcceptedState(h.peerState.Clone())
 		h.triggerPull()
