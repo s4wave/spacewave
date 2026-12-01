@@ -3,7 +3,6 @@ package provider_local
 import (
 	"context"
 	"encoding/hex"
-	"slices"
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
@@ -34,13 +33,14 @@ func (a *ProviderAccount) DeliverAccountTransition(ctx context.Context, checkpoi
 	}
 
 	// Accept a retained source redirect only for a peer the destination already authorized.
-	if checkpoint.GetEntry().GetRef().GetProviderResourceRef().GetId() != ref.GetProviderResourceRef().GetId() {
+	if sourceID := checkpoint.GetEntry().GetRef().GetProviderResourceRef().GetId(); sourceID != ref.GetProviderResourceRef().GetId() {
 		settings, err := a.readAccountSettings(ctx)
 		if err != nil {
 			return nil, err
 		}
+		remote := stream.GetPeerID().String()
 		for _, accepted := range settings.GetAcceptedMigrations() {
-			if accepted.GetDestination().EqualVT(ref.GetProviderResourceRef()) && accepted.GetSource().GetId() == checkpoint.GetEntry().GetRef().GetProviderResourceRef().GetId() && (slices.Contains(accepted.GetDestinationPeerIds(), stream.GetPeerID().String()) || slices.Contains(accepted.GetSessionPeerIds(), stream.GetPeerID().String())) {
+			if accepted.GetDestination().EqualVT(ref.GetProviderResourceRef()) && accepted.GetSource().GetId() == sourceID && accepted.AuthorizesPeer(remote) {
 				// This Session already attached to the
 				// destination. The retained source redirect
 				// no longer needs to be delivered to it.
@@ -78,9 +78,10 @@ func (a *ProviderAccount) DeliverAccountTransition(ctx context.Context, checkpoi
 	}
 
 	// Import the checkpoint, validating its signed redirect against the stream.
-	suffix, err := sobject.ReadConfigSuffix(ctx, current.GetConfig().GetConfigChainHash(), checkpoint.GetState().GetConfig().GetConfigChainHash(), func(_ context.Context, hash []byte) (*sobject.SOConfigChange, error) {
+	readEntry := func(_ context.Context, hash []byte) (*sobject.SOConfigChange, error) {
 		return entries[hex.EncodeToString(hash)], nil
-	})
+	}
+	suffix, err := sobject.ReadConfigSuffix(ctx, current.GetConfig().GetConfigChainHash(), checkpoint.GetState().GetConfig().GetConfigChainHash(), readEntry)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +98,8 @@ func (a *ProviderAccount) DeliverAccountTransition(ctx context.Context, checkpoi
 	// Contention with local writes delays the delivery instead of failing it.
 	validate := func(ctx context.Context, state *sobject.SOState) error {
 		// Decode the imported settings snapshot.
-		snapshot := sobject.NewSOStateParticipantHandle(a.le, a.t.p.sfs, local.GetSharedObjectID(), state, local.GetPrivKey(), local.GetPeerID()).WithConfigHistory(readConfig)
+		snapshot := sobject.NewSOStateParticipantHandle(a.le, a.t.p.sfs, local.GetSharedObjectID(), state, local.GetPrivKey(), local.GetPeerID())
+		snapshot = snapshot.WithConfigHistory(readConfig)
 		settings, err := account_settings.ReadSnapshot(ctx, snapshot)
 		if err != nil {
 			return err
@@ -111,7 +113,7 @@ func (a *ProviderAccount) DeliverAccountTransition(ctx context.Context, checkpoi
 		// A migrated Session can deliver it without sharing its old
 		// local storage key.
 		remote := stream.GetPeerID().String()
-		if !transition.GetSource().EqualVT(ref.GetProviderResourceRef()) || (!slices.Contains(transition.GetDestinationPeerIds(), remote) && !slices.Contains(transition.GetSessionPeerIds(), remote)) {
+		if !transition.GetSource().EqualVT(ref.GetProviderResourceRef()) || !transition.AuthorizesPeer(remote) {
 			return errors.New("signed account redirect does not authorize this destination peer")
 		}
 		return nil
@@ -137,7 +139,7 @@ func (a *ProviderAccount) deliverAccountTransitions(ctx context.Context, sts *tr
 	for {
 		links, wait := sts.GetLinkSnapshotsWithWait()
 		for _, transition := range settings.GetAcceptedMigrations() {
-			if !slices.Contains(transition.GetDestinationPeerIds(), sts.GetPeerID().String()) && !slices.Contains(transition.GetSessionPeerIds(), sts.GetPeerID().String()) {
+			if !transition.AuthorizesPeer(sts.GetPeerID().String()) {
 				continue
 			}
 

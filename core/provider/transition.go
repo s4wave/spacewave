@@ -1,6 +1,8 @@
 package provider
 
 import (
+	"slices"
+
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/net/peer"
 )
@@ -40,4 +42,10 @@ func (t *AccountTransition) Validate() error {
 		}
 	}
 	return nil
+}
+
+// AuthorizesPeer reports whether t lists peerID as a destination or Session
+// peer.
+func (t *AccountTransition) AuthorizesPeer(peerID string) bool {
+	return slices.Contains(t.GetDestinationPeerIds(), peerID) || slices.Contains(t.GetSessionPeerIds(), peerID)
 }

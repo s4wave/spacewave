@@ -155,7 +155,8 @@ func leaveSOParticipants(ctx context.Context, host *SOHost, owner crypto.PrivKey
 		if err := pinRemovedAuthors(host.GetSharedObjectID(), state, next, peers, nil); err != nil {
 			return nil, err
 		}
-		change, err := BuildSOConfigChange(host.GetSharedObjectID(), current, next, SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_REMOVE_PARTICIPANT, owner, &SORevocationInfo{LeaveRequestHash: requestHash[:]})
+		revocation := &SORevocationInfo{LeaveRequestHash: requestHash[:]}
+		change, err := BuildSOConfigChange(host.GetSharedObjectID(), current, next, SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_REMOVE_PARTICIPANT, owner, revocation)
 		if err != nil {
 			return nil, err
 		}
@@ -213,10 +214,12 @@ func leaveProofsRemainCurrent(peers []string, signed *SharedObjectConfig, change
 
 	// Require every signer to remain admitted through the whole chain.
 	for _, config := range configs {
+		admitted := make(map[string]struct{}, len(config.GetParticipants()))
+		for _, p := range config.GetParticipants() {
+			admitted[p.GetPeerId()] = struct{}{}
+		}
 		for _, peerID := range peers {
-			if !slices.ContainsFunc(config.GetParticipants(), func(p *SOParticipantConfig) bool {
-				return p.GetPeerId() == peerID
-			}) {
+			if _, ok := admitted[peerID]; !ok {
 				return false
 			}
 		}
