@@ -1277,7 +1277,7 @@ func TestCloudConfigChangeRefusedWhileHeld(t *testing.T) {
 		cloudSOHostHooks{},
 		syncer,
 	)
-	host.stateCtr.SetValue(initial)
+	acceptTestState(host, initial)
 
 	// Write a configuration change through the host's state lock.
 	err = host.soHost.UpdateSOState(t.Context(), func(*sobject.SOState) error { return nil }, &sobject.SOConfigChange{})

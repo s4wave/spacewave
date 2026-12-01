@@ -108,6 +108,132 @@ func newMemHostRetaining(
 	return sobject.NewSOHost(context.Background(), watchFn, lockFn, soID, syncFuncs), ctr
 }
 
+// newAnchorMemHost builds an SOHost that holds the config and key epochs of
+// anchor as authority without content, as the cloud host does after mounting
+// from a verified anchor. Its commit keeps the provider contract: content
+// hydrates the host and publishes it to the content watch, and a result
+// without content advances the held anchor alone. It takes no local writes.
+// It returns the host, its content watch and its authority watch.
+func newAnchorMemHost(soID string, anchor *sobject.SOState) (*sobject.SOHost, *ccontainer.CContainer[*sobject.SOState], *ccontainer.CContainer[*sobject.SOHeld]) {
+	// Hold the anchor, publish no content, and version each commit.
+	states := ccontainer.NewCContainer[*sobject.SOState](nil)
+	helds := ccontainer.NewCContainer(&sobject.SOHeld{State: anchor, Phase: sobject.SOHeldAnchorOnly})
+	var mtx sync.Mutex
+	version := sobject.NewSOStateVersion()
+	watchFn := func(_ context.Context, _ string, _ func()) (ccontainer.Watchable[*sobject.SOState], func(), error) {
+		return states, func() {}, nil
+	}
+	lockFn := func(context.Context, string) (sobject.SOStateLock, error) {
+		return nil, errors.New("anchor host takes no local writes")
+	}
+
+	// Capture the held authority and commit against its version.
+	syncFuncs := &sobject.SOHostSyncFuncs{
+		Held: helds,
+		Capture: func(context.Context, string) (*sobject.SOStateCapture, error) {
+			mtx.Lock()
+			defer mtx.Unlock()
+			held := helds.GetValue()
+			return &sobject.SOStateCapture{State: held.GetState(), Phase: held.Phase, Version: version, Release: func() {}}, nil
+		},
+		PrepareCommit: func(_ context.Context, _ string, capture *sobject.SOStateCapture, held *sobject.SOHeld, _ []*sobject.SOConfigChange) (func(context.Context) error, error) {
+			return func(context.Context) error {
+				mtx.Lock()
+				defer mtx.Unlock()
+				if capture.Version != version {
+					return sobject.ErrPreparedStateStale
+				}
+				if held == nil {
+					return nil
+				}
+				version = sobject.NewSOStateVersion()
+				if held.HasContent() {
+					states.SetValue(held.GetState())
+				}
+				helds.SetValue(held)
+				return nil
+			}, nil
+		},
+		History: func(context.Context, string, []byte, []byte) ([]*sobject.SOConfigChange, error) {
+			return nil, sobject.ErrConfigHistoryUnavailable
+		},
+		Entry: func(context.Context, string, []byte) (*sobject.SOConfigChange, error) {
+			return nil, nil
+		},
+	}
+	return sobject.NewSOHost(context.Background(), watchFn, lockFn, soID, syncFuncs), states, helds
+}
+
+// runAnchorExchange offers candidate, with the config changes that lead to it
+// from the receiver's anchor, to a receiver that holds authority without
+// content. The receiver must answer the offer with a history request and
+// never advertise first, since it holds no content to advertise.
+func runAnchorExchange(t *testing.T, s *SOSync, ctx context.Context, candidate *sobject.SOState, changes []*sobject.SOConfigChange) error {
+	// Start the receiver.
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	localSess, remoteSess := pipeSessions(t)
+	done := make(chan error, 1)
+	go func() { done <- s.synchronize(ctx, gateLogger(), localSess, s.localObjectPeerID) }()
+	defer remoteSess.Close()
+
+	// Advertise the candidate; the first frame back must request it.
+	data, err := candidate.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(data)
+	head := &SOSyncHead{Revision: 1, StateHash: digest[:], ConfigHash: candidate.GetConfig().GetConfigChainHash(), ConfigSeqno: candidate.GetConfig().GetConfigChainSeqno()}
+	if err := remoteSess.SendMsg(&SOSyncMessage{Body: &SOSyncMessage_Head{Head: head}}); err != nil {
+		return <-done
+	}
+	request := &SOSyncMessage{}
+	if err := remoteSess.RecvMsg(request); err != nil {
+		return <-done
+	}
+	if request.GetHead() != nil {
+		t.Fatal("authority without content was advertised")
+	}
+	if request.GetHistoryRequest() == nil {
+		t.Fatalf("candidate not requested: %v", request)
+	}
+
+	// Send the changes after the requested base, then the snapshot.
+	base := request.GetHistoryRequest().GetBaseHash()
+	if len(changes) != 0 {
+		page := &SOSyncHistoryPage{Revision: 1, Cursor: base, Changes: changes}
+		if err := remoteSess.SendMsg(&SOSyncMessage{Body: &SOSyncMessage_HistoryPage{HistoryPage: page}}); err != nil {
+			return <-done
+		}
+	}
+	snapshot := &SOSyncSnapshot{SoState: data, Revision: 1, BaseHash: base}
+	if err := remoteSess.SendMsg(&SOSyncMessage{Body: &SOSyncMessage_Snapshot{Snapshot: snapshot}}); err != nil {
+		return <-done
+	}
+
+	// The acknowledgment confirms the import; a hydrated receiver then
+	// advertises the content it holds.
+	ack := &SOSyncMessage{}
+	if err := remoteSess.RecvMsg(ack); err != nil {
+		return <-done
+	}
+	if ack.GetAck().GetRevision() != 1 {
+		t.Fatalf("unexpected snapshot acknowledgment: %v", ack)
+	}
+	advertised := &SOSyncMessage{}
+	if err := remoteSess.RecvMsg(advertised); err != nil {
+		return <-done
+	}
+	if advertised.GetHead() == nil || advertised.GetHead().GetConfigSeqno() != head.GetConfigSeqno() {
+		t.Fatalf("hydrated receiver did not advertise its content: %v", advertised)
+	}
+	cancel()
+	remoteSess.Close()
+	<-done
+	return nil
+}
+
 // mustKeyPair generates a real participant signing key.
 func mustKeyPair(t *testing.T) crypto.PrivKey {
 	t.Helper()
@@ -439,4 +565,48 @@ func writeSyncOp(t *testing.T, soID string, state *sobject.SOState, priv crypto.
 		t.Fatal(err)
 	}
 	return op
+}
+
+// TestAnchorOnlyAdmitsWithoutAdvertising runs a receiver that holds a verified
+// anchor without content. It admits the peer and receives a config-only
+// import without publishing anything or advertising, then hydrates from a
+// snapshot and only then advertises.
+func TestAnchorOnlyAdmitsWithoutAdvertising(t *testing.T) {
+	// The anchor holds the genesis config and the local grant.
+	const soID = "anchor-only-gate"
+	owner, local := mustKeyPair(t), mustKeyPair(t)
+	localID, err := peer.IDFromPrivateKey(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	genesis := gateState(t, soID, owner, localID.String(), sobject.SOParticipantRole_SOParticipantRole_WRITER)
+	genesis.KeyEpochs = []*sobject.SOKeyEpoch{{Grants: []*sobject.SOGrant{buildGrant(t, soID, owner, local.GetPublic())}}}
+	host, states, helds := newAnchorMemHost(soID, &sobject.SOState{Config: genesis.Config.CloneVT(), KeyEpochs: genesis.KeyEpochs})
+	t.Cleanup(host.ClearContext)
+
+	// A config-only import advances the anchor and publishes nothing.
+	change, err := sobject.BuildSOConfigChange(soID, genesis.Config, genesis.Config, sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_INVITE, owner, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if adopted, err := host.ImportPeerConfig(t.Context(), []*sobject.SOConfigChange{change}, localID, nil); err != nil || adopted != 1 {
+		t.Fatalf("config import adopted %d: %v", adopted, err)
+	}
+	held := helds.GetValue()
+	if states.GetValue() != nil || held.HasContent() || held.GetState().GetConfig().GetConfigChainSeqno() != 1 {
+		t.Fatal("config-only import published content or left the anchor behind")
+	}
+
+	// The exchange admits the peer and requests its candidate without
+	// advertising, then the snapshot hydrates the receiver, which advertises.
+	candidate := genesis.CloneVT()
+	candidate.Config = held.GetState().GetConfig().CloneVT()
+	advanceSnapshotCheckpoint(t, soID, candidate, owner)
+	syncer := NewSOSync(gateLogger(), nil, nil, soID, localID, local, host, nopPeerObserver{})
+	if err := runAnchorExchange(t, syncer, t.Context(), candidate, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !states.GetValue().EqualVT(candidate) || !helds.GetValue().HasContent() {
+		t.Fatal("snapshot did not hydrate the anchor")
+	}
 }

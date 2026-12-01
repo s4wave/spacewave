@@ -1,0 +1,86 @@
+[
+  {
+    "name": "hydration publishes a synthetic state for an anchor",
+    "replace": [
+      [
+        "/\\ trusted' = cache.cfg\n            /\\ visible' = NoState",
+        "/\\ trusted' = cache.cfg\n            /\\ visible' = [cfg |-> cache.cfg, real |-> FALSE]"
+      ]
+    ],
+    "expect": "NoSyntheticVisible"
+  },
+  {
+    "name": "an undecodable record yields an anchor",
+    "replace": [
+      [
+        "/\\ phase' = \"NoAnchor\" /\\ trusted' = None /\\ visible' = NoState",
+        "/\\ phase' = \"AnchorOnly\" /\\ trusted' = 1 /\\ visible' = NoState"
+      ]
+    ],
+    "expect": "CorruptNeverTrusted"
+  },
+  {
+    "name": "import skips the suffix proof",
+    "replace": [
+      [
+        "Verified(forged) == trusted = None \\/ ~forged",
+        "Verified(forged) == TRUE"
+      ]
+    ],
+    "expect": "AuthorityGenuine"
+  },
+  {
+    "name": "a peer bootstraps from an empty trusted head",
+    "replace": [
+      [
+        "Admit ==\n  /\\ phase \\in {\"AnchorOnly\", \"Hydrated\"}",
+        "Admit ==\n  /\\ phase \\in {\"NoAnchor\", \"AnchorOnly\", \"Hydrated\"}"
+      ],
+      [
+        "PeerSnapshot(c, forged) ==\n  /\\ phase \\in {\"AnchorOnly\", \"Hydrated\"}",
+        "PeerSnapshot(c, forged) ==\n  /\\ phase \\in {\"NoAnchor\", \"AnchorOnly\", \"Hydrated\"}"
+      ]
+    ],
+    "expect": "AuthorityGenuine"
+  },
+  {
+    "name": "a config-only import publishes a state",
+    "replace": [
+      [
+        "ELSE visible\n",
+        "ELSE [cfg |-> c, real |-> FALSE]\n"
+      ]
+    ],
+    "expect": "NoSyntheticVisible"
+  },
+  {
+    "name": "AnchorOnly advertises its held state",
+    "replace": [
+      [
+        "Advertise ==\n  /\\ phase = \"Hydrated\"",
+        "Advertise ==\n  /\\ phase \\in {\"AnchorOnly\", \"Hydrated\"}"
+      ]
+    ],
+    "expect": "AdvertiseOnlyContent"
+  },
+  {
+    "name": "the cloud seed replaces a newer accepted config",
+    "replace": [
+      [
+        "/\\ c >= trusted\n  /\\ Commit(c, TRUE)",
+        "/\\ Commit(c, TRUE)"
+      ]
+    ],
+    "expect": "NoRollback"
+  },
+  {
+    "name": "a removal keeps content visible",
+    "replace": [
+      [
+        "THEN /\\ phase' = \"Revoked\" /\\ visible' = NoState",
+        "THEN /\\ phase' = \"Revoked\" /\\ visible' = [cfg |-> c, real |-> TRUE]"
+      ]
+    ],
+    "expect": "RevokedHidesContent"
+  }
+]

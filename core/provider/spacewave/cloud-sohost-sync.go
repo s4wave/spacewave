@@ -63,18 +63,26 @@ func (h *cloudSOHost) stateWithVerifiedConfig(state *sobject.SOState, config *so
 	return next
 }
 
-// capturePeerState retains accepted state, its durability position and its
-// acceptance version under the broadcast lock, never waiting for acceptMu. A
-// writer publishes before its release replaces the version, so a capture that
-// overlaps a write is always compared stale at commit.
+// capturePeerState retains the held authority, its phase, its durability
+// position and its acceptance version under the broadcast lock, never waiting
+// for acceptMu. A writer publishes before its release replaces the version, so
+// a capture that overlaps a write is always compared stale at commit. A host
+// holding a verified anchor captures it without a cloud pull; a host holding
+// nothing resolves its initial state first.
 func (h *cloudSOHost) capturePeerState(ctx context.Context, _ string) (*sobject.SOStateCapture, error) {
 	// Resolve initial authority before capturing.
-	if err := h.ensureInitialState(ctx, SeedReasonColdSeed); err != nil {
-		return nil, err
+	if h.heldCtr.GetValue() == nil {
+		if err := h.ensureInitialState(ctx, SeedReasonColdSeed); err != nil {
+			return nil, err
+		}
 	}
 	capture := &sobject.SOStateCapture{Release: func() {}}
 	h.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		capture.State, capture.Version, capture.Durability = h.stateCtr.GetValue(), h.acceptVersion, h.position
+		held := h.heldCtr.GetValue()
+		capture.State, capture.Version, capture.Durability = held.GetState(), h.acceptVersion, h.position
+		if held != nil {
+			capture.Phase = held.Phase
+		}
 	})
 	return capture, nil
 }
@@ -88,8 +96,10 @@ func (h *cloudSOHost) preparePeerCommit(
 	held *sobject.SOHeld,
 	changes []*sobject.SOConfigChange,
 ) (func(context.Context) error, error) {
-	// Commit the result's state; nil commits nothing.
+	// Commit the result's state; nil commits nothing. A result without content
+	// advances only the anchor: the config, its head and the retained lineage.
 	next := held.GetState()
+	content := held.HasContent()
 
 	// Pair provider obligations with the captured version under the broadcast
 	// lock; encoding, verification and storage reads hold neither lock.
@@ -116,7 +126,9 @@ func (h *cloudSOHost) preparePeerCommit(
 		cache.CurrentConfig = next.GetConfig().CloneVT()
 		cache.VerifiedConfigChainHash = bytes.Clone(next.GetConfig().GetConfigChainHash())
 		cache.VerifiedConfigChainSeqno = next.GetConfig().GetConfigChainSeqno()
-		cache.PeerState = next.Clone()
+		if content {
+			cache.PeerState = next.Clone()
+		}
 		if h.prepareVerifiedStateCache != nil {
 			persist, err = h.prepareVerifiedStateCache(ctx, cache, changes)
 			if err != nil {
@@ -171,17 +183,46 @@ func (h *cloudSOHost) preparePeerCommit(
 			h.verifiedConfig = cache.CurrentConfig
 			h.lastConfigChainHash = cache.VerifiedConfigChainHash
 			h.verifiedConfigChainSeqno = cache.VerifiedConfigChainSeqno
-			h.peerState = cache.PeerState
-			h.setAcceptedState(next)
+			if content {
+				h.peerState = cache.PeerState
+				h.setAcceptedState(next)
+			} else {
+				h.heldCtr.SetValue(&sobject.SOHeld{State: next, Phase: sobject.SOHeldAnchorOnly})
+			}
 			broadcast()
 		})
 		return nil
 	}, nil
 }
 
-// setAcceptedState publishes state and its fixed durability prefix together.
-// The caller holds acceptance and the broadcast lock, or is initializing h.
+// setAcceptedState publishes state and its fixed durability prefix together,
+// and holds it as hydrated authority. The caller holds acceptance and the
+// broadcast lock, or is initializing h.
 func (h *cloudSOHost) setAcceptedState(state *sobject.SOState) {
 	h.position = h.lastPersistPosition
 	h.stateCtr.SetValue(state)
+	if held := h.heldCtr.GetValue(); held.GetState() != state || (state != nil && !held.HasContent()) {
+		held = nil
+		if state != nil {
+			held = &sobject.SOHeld{State: state}
+		}
+		h.heldCtr.SetValue(held)
+	}
+}
+
+// anchorState returns the authority a verified anchor grants without content:
+// the verified config and the key epochs, keeping grants only for readers.
+// The caller holds the broadcast lock or is initializing h.
+func (h *cloudSOHost) anchorState() *sobject.SOState {
+	return h.stateWithVerifiedConfig(&sobject.SOState{KeyEpochs: h.keyEpochs}, h.verifiedConfig)
+}
+
+// refreshAnchorLocked re-derives the held anchor from the verified fields
+// after a cloud acceptance advanced them while the host holds no content, so
+// peer admission never runs under a config the cloud has replaced. The caller
+// holds acceptance and the broadcast lock.
+func (h *cloudSOHost) refreshAnchorLocked() {
+	if held := h.heldCtr.GetValue(); held != nil && held.Phase == sobject.SOHeldAnchorOnly && h.stateCtr.GetValue() == nil {
+		h.heldCtr.SetValue(&sobject.SOHeld{State: h.anchorState(), Phase: sobject.SOHeldAnchorOnly})
+	}
 }

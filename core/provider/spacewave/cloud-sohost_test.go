@@ -518,3 +518,12 @@ func writeTestOperation(t *testing.T, state *sobject.SOState, priv crypto.PrivKe
 	}
 	return op
 }
+
+// acceptTestState publishes state as accepted content the way the host does,
+// keeping the held authority view equal to it.
+func acceptTestState(h *cloudSOHost, state *sobject.SOState) {
+	h.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		h.setAcceptedState(state)
+		broadcast()
+	})
+}

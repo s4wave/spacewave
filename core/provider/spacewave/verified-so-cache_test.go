@@ -10,6 +10,7 @@ import (
 
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/db/kvtx/hashmap"
 	"github.com/sirupsen/logrus"
 )
@@ -64,6 +65,119 @@ func TestVerifiedSOStateCacheRoundTrip(t *testing.T) {
 	retained, err := acc.readVerifiedSOHistoryEntry(context.Background(), "so-1", hash)
 	if err != nil || !retained.EqualVT(change) {
 		t.Fatalf("history entry = %v, %v", retained, err)
+	}
+}
+
+// TestValidateVerifiedAnchor checks that only a complete, self-consistent
+// cache record is trusted as an anchor without content, and that every
+// corrupt or inconsistent record mounts with nothing held.
+func TestValidateVerifiedAnchor(t *testing.T) {
+	// Persist a genesis anchor and its retained entry.
+	ctx := t.Context()
+	priv, pid := generateTestKeypair(t)
+	initial, genesis, err := sobject.BuildGenesisSOState(logrus.NewEntry(logrus.New()), testStepFactorySet(), testSharedObjectID, priv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := &api.VerifiedSOStateCache{
+		GenesisHash:              initial.Config.ConfigChainHash,
+		VerifiedConfigChainHash:  initial.Config.ConfigChainHash,
+		VerifiedConfigChainSeqno: initial.Config.ConfigChainSeqno,
+		CurrentConfig:            initial.Config,
+		KeyEpochs:                initial.KeyEpochs,
+	}
+	account := &ProviderAccount{objStore: hashmap.NewHashmapKvtx(hashmap.NewHashmap[[]byte]())}
+	if err := account.writeVerifiedSOStateCache(ctx, testSharedObjectID, cache, []*sobject.SOConfigChange{genesis}); err != nil {
+		t.Fatal(err)
+	}
+	read := func(ctx context.Context, hash []byte) (*sobject.SOConfigChange, error) {
+		return account.readVerifiedSOHistoryEntry(ctx, testSharedObjectID, hash)
+	}
+
+	// The written record is an anchor.
+	if err := validateVerifiedAnchor(ctx, cache, read); err != nil {
+		t.Fatalf("valid anchor refused: %v", err)
+	}
+
+	// Each inconsistency refuses the record.
+	forged := genesis.CloneVT()
+	forged.ConfigSeqno = 9
+	cases := []struct {
+		name   string
+		mutate func(*api.VerifiedSOStateCache)
+		read   func(context.Context, []byte) (*sobject.SOConfigChange, error)
+	}{
+		{name: "no current config", mutate: func(c *api.VerifiedSOStateCache) { c.CurrentConfig = nil }},
+		{name: "head mismatch", mutate: func(c *api.VerifiedSOStateCache) { c.VerifiedConfigChainHash = []byte("other head") }},
+		{name: "seqno mismatch", mutate: func(c *api.VerifiedSOStateCache) { c.VerifiedConfigChainSeqno = 3 }},
+		{name: "empty genesis", mutate: func(c *api.VerifiedSOStateCache) { c.GenesisHash = nil }},
+		{name: "missing history entry", read: func(context.Context, []byte) (*sobject.SOConfigChange, error) { return nil, nil }},
+		{name: "retained entry with another hash", read: func(context.Context, []byte) (*sobject.SOConfigChange, error) { return forged, nil }},
+	}
+	for _, tc := range cases {
+		next := cache.CloneVT()
+		if tc.mutate != nil {
+			tc.mutate(next)
+		}
+		r := read
+		if tc.read != nil {
+			r = tc.read
+		}
+		if err := validateVerifiedAnchor(ctx, next, r); err == nil {
+			t.Fatalf("%s: inconsistent anchor accepted", tc.name)
+		}
+	}
+
+	// An undecodable record does not load.
+	err = kvtx.RunTransaction(ctx, true,
+		func(ctx context.Context) (kvtx.Tx, error) { return account.objStore.NewTransaction(ctx, true) },
+		func(ctx context.Context, tx kvtx.Tx) error {
+			return tx.Set(ctx, verifiedSOStateCacheKey(testSharedObjectID), []byte{0xff, 0xff, 0xff})
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := account.loadVerifiedSOStateCache(ctx, testSharedObjectID); err == nil {
+		t.Fatal("undecodable cache record loaded")
+	}
+
+	// A valid record whose key epoch grant does not verify holds nothing.
+	tampered := cache.CloneVT()
+	tampered.KeyEpochs[0].Grants[0].InnerData[0] ^= 1
+	host := newCloudSOHost(
+		logrus.New().WithField("test", t.Name()),
+		NewSessionClient(http.DefaultClient, "http://example.invalid", DefaultSigningEnvPrefix, priv, pid.String()),
+		testSharedObjectID,
+		"",
+		nil,
+		priv,
+		pid,
+		nil,
+		tampered,
+		cloudSOHostHooks{readRetainedConfigChange: read, anchor: true},
+		nil,
+	)
+	if held := host.heldCtr.GetValue(); held != nil {
+		t.Fatalf("anchor with an invalid grant held: %+v", held)
+	}
+
+	// The untampered record holds its authority without content.
+	host = newCloudSOHost(
+		logrus.New().WithField("test", t.Name()),
+		NewSessionClient(http.DefaultClient, "http://example.invalid", DefaultSigningEnvPrefix, priv, pid.String()),
+		testSharedObjectID,
+		"",
+		nil,
+		priv,
+		pid,
+		nil,
+		cache,
+		cloudSOHostHooks{readRetainedConfigChange: read, anchor: true},
+		nil,
+	)
+	if held := host.heldCtr.GetValue(); held == nil || held.Phase != sobject.SOHeldAnchorOnly || host.stateCtr.GetValue() != nil {
+		t.Fatalf("valid anchor not held without content: %+v", held)
 	}
 }
 
@@ -530,7 +644,7 @@ func TestApplyConfigMutationPersistsVerifiedStateCache(t *testing.T) {
 	)
 
 	// Hold the owner at that head and sign a change.
-	host.stateCtr.SetValue(&sobject.SOState{
+	acceptTestState(host, &sobject.SOState{
 		Config: &sobject.SharedObjectConfig{
 			Participants: []*sobject.SOParticipantConfig{{
 				PeerId: pid.String(),

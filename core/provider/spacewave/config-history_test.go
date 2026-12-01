@@ -37,7 +37,7 @@ func TestCloudHostRejectsConfigChangesThroughStateWrite(t *testing.T) {
 	initial := &sobject.SOState{Config: &sobject.SharedObjectConfig{Participants: []*sobject.SOParticipantConfig{{
 		PeerId: pid.String(), Role: sobject.SOParticipantRole_SOParticipantRole_OWNER,
 	}}}}
-	host.stateCtr.SetValue(initial)
+	acceptTestState(host, initial)
 
 	// A valid signed transition still requires the cloud config-state operation.
 	entry, err := sobject.BuildSOConfigChange(testSharedObjectID, initial.GetConfig(), initial.GetConfig(), sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_GENESIS, priv, nil)

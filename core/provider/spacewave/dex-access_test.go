@@ -48,7 +48,7 @@ func TestCloudDEXRequestAuthorization(t *testing.T) {
 	go func() { revoked <- access.WaitRevoked(ctx) }()
 	state := host.stateCtr.GetValue().CloneVT()
 	state.Config.Participants = state.Config.Participants[:1]
-	host.stateCtr.SetValue(state)
+	acceptTestState(host, state)
 	select {
 	case err := <-revoked:
 		if err == nil {
@@ -134,7 +134,7 @@ func newCloudDEXAccessTestAccount(
 	host.soHost.SetContext(sourceCtx)
 
 	// Publish the current owner and requester roles through the real state watch.
-	host.stateCtr.SetValue(&sobject.SOState{
+	acceptTestState(host, &sobject.SOState{
 		Config: &sobject.SharedObjectConfig{
 			Participants: []*sobject.SOParticipantConfig{{
 				PeerId: owner.String(),

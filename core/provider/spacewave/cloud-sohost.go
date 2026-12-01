@@ -5,6 +5,8 @@ import (
 	"context"
 	"slices"
 
+	"github.com/aperturerobotics/util/backoff"
+	cbackoff "github.com/aperturerobotics/util/backoff/cbackoff"
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/aperturerobotics/util/csync"
@@ -35,6 +37,9 @@ type cloudSOHostHooks struct {
 	readRetainedConfigChange func(context.Context, []byte) (*sobject.SOConfigChange, error)
 	// stateObserved reports each accepted state to sync telemetry.
 	stateObserved func(*sobject.SOState)
+	// anchor reports that anchor bootstrap is on and the loaded cache passed
+	// validateVerifiedAnchor, so hydration may hold its config without content.
+	anchor bool
 }
 
 // cloudSOHost manages the shared object state via the wsTracker.
@@ -59,6 +64,12 @@ type cloudSOHost struct {
 	soHost *sobject.SOHost
 	// stateCtr contains the current shared object state.
 	stateCtr *ccontainer.CContainer[*sobject.SOState]
+	// heldCtr contains the authority the host holds: the accepted state in
+	// SOHeldHydrated, which setAcceptedState keeps equal to stateCtr, or the
+	// verified anchor's config and key epochs in SOHeldAnchorOnly while
+	// stateCtr is nil. Set under acceptance and the broadcast lock, or while
+	// initializing h. Its zero value holds nothing.
+	heldCtr ccontainer.CContainer[*sobject.SOHeld]
 	// snapCtr contains the derived SharedObjectStateSnapshot.
 	snapCtr *ccontainer.CContainer[sobject.SharedObjectStateSnapshot]
 	// lastSeqno tracks the last applied change_log sequence number.
@@ -160,6 +171,9 @@ type cloudSOHost struct {
 	// initialStateErr stores the last verification rejection seen while no
 	// accepted state snapshot had been cached yet.
 	initialStateErr error
+	// anchor lets hydration hold a cache's validated anchor without content.
+	// Read only while initializing h.
+	anchor bool
 }
 
 // newCloudSOHost constructs a new cloudSOHost.
@@ -193,6 +207,7 @@ func newCloudSOHost(
 		readRetainedConfigChange:  hooks.readRetainedConfigChange,
 		stateObserved:             hooks.stateObserved,
 		syncer:                    syncer,
+		anchor:                    hooks.anchor,
 	}
 	h.pullRoutine = newCoalescedTriggerRoutine(le, "so-state-pull", h.pullOnTrigger)
 	h.stateRoutine = newCoalescedTriggerRoutine(le, "so-inline-state", h.applyStateBacklog)
@@ -264,6 +279,7 @@ func newCloudSOHost(
 		History:       h.readConfigHistory,
 		Entry:         h.readConfigEntry,
 		SubmitConfig:  h.submitConfig,
+		Held:          &h.heldCtr,
 	})
 	return h
 }
@@ -380,7 +396,7 @@ func (h *cloudSOHost) execute(ctx context.Context, started func(context.Context)
 
 	// Reuse the rejoin seed or fetch the first observable state. Cache hydration
 	// queues its own background catch-up before these routines start.
-	if err := h.ensureInitialState(ctx, SeedReasonColdSeed); err != nil {
+	if err := h.awaitInitialState(ctx); err != nil {
 		if ctx.Err() != nil {
 			return context.Canceled
 		}
@@ -396,6 +412,48 @@ func (h *cloudSOHost) execute(ctx context.Context, started func(context.Context)
 	// Retain the registered callback until host cancellation.
 	<-ctx.Done()
 	return context.Canceled
+}
+
+// anchorSeedBackoff spaces the cloud seed retries of a host holding a verified
+// anchor, from 250 ms up to 30 s.
+var anchorSeedBackoff = &backoff.Backoff{
+	BackoffKind: backoff.BackoffKind_BackoffKind_EXPONENTIAL,
+	Exponential: &backoff.Exponential{
+		InitialInterval: 250,
+		MaxInterval:     30000,
+	},
+}
+
+// awaitInitialState waits for the first accepted state. A host holding
+// nothing seeds it from the cloud once, and a failure ends the run as before.
+// A host holding a verified anchor stays up while the cloud is unreachable:
+// it retries the seed with backoff until either the cloud or a peer import
+// accepts content, and fails only on a terminal mount error.
+func (h *cloudSOHost) awaitInitialState(ctx context.Context) error {
+	var bo cbackoff.BackOff
+	for {
+		// Seed, or return the state a peer import already accepted.
+		err := h.ensureInitialState(ctx, SeedReasonColdSeed)
+		if err == nil || ctx.Err() != nil || isTerminalSharedObjectMountError(err) {
+			return err
+		}
+		if held := h.heldCtr.GetValue(); held == nil || held.Phase != sobject.SOHeldAnchorOnly {
+			return err
+		}
+
+		// Wait out the backoff, ending early when a peer hydrates the host.
+		if bo == nil {
+			bo = anchorSeedBackoff.Construct()
+		}
+		delay := bo.NextBackOff()
+		h.le.WithError(err).WithField("retry-in", delay.String()).Warn("cloud seed failed, holding the verified anchor")
+		waitCtx, cancel := context.WithTimeout(ctx, delay)
+		_, _ = h.stateCtr.WaitValue(waitCtx, nil)
+		cancel()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 }
 
 // ensureInitialState populates stateCtr once before read/write/watch paths run.
@@ -1084,11 +1142,15 @@ func (h *cloudSOHost) applyKeyEpoch(ctx context.Context, epoch *sobject.SOKeyEpo
 
 	// Publish the durable epoch and the state holding it together.
 	h.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		// Adopt the epoch and the state holding it.
 		h.keyEpochs = cache.KeyEpochs
 		h.peerState = cache.PeerState
 		if next != nil {
 			h.setAcceptedState(next)
 		}
+
+		// Carry the epoch into a held anchor, then notify watchers.
+		h.refreshAnchorLocked()
 		broadcast()
 	})
 }
@@ -1221,16 +1283,19 @@ func (h *cloudSOHost) acceptConfigMutation(
 
 	// State, history and trusted metadata become visible together after persistence.
 	h.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		// Commit the verified fields, then notify watchers.
+		// Commit the verified fields.
 		h.verifiedConfig = cache.CurrentConfig
 		h.lastConfigChainHash = cache.VerifiedConfigChainHash
 		h.verifiedConfigChainSeqno = cache.VerifiedConfigChainSeqno
 		h.keyEpochs = cache.KeyEpochs
 		h.peerState = cache.PeerState
 		h.setPendingConfigLocked(cache.PendingConfig)
+
+		// Publish the state or the held anchor, then notify watchers.
 		if next != nil {
 			h.setAcceptedState(next)
 		}
+		h.refreshAnchorLocked()
 		broadcast()
 	})
 
@@ -1478,6 +1543,7 @@ func (h *cloudSOHost) syncConfigChainResponse(
 			h.verifiedConfig = latestConfig.CloneVT()
 		}
 		h.setPendingConfigLocked(cache.PendingConfig)
+		h.refreshAnchorLocked()
 		broadcast()
 	})
 	release()
@@ -1725,6 +1791,19 @@ func (h *cloudSOHost) hydrateVerifiedStateCache(cache *api.VerifiedSOStateCache)
 	if cache.GetCurrentConfig() != nil {
 		h.verifiedConfig = cache.GetCurrentConfig().CloneVT()
 	}
+
+	// Hold a validated anchor without content as authority alone, so peers can
+	// hydrate the host before the cloud answers. Its key epochs must verify
+	// under its config, or the record is not trusted and the host starts cold.
+	if !h.anchor || h.stateCtr.GetValue() != nil || h.verifiedConfig == nil {
+		return
+	}
+	anchor := h.anchorState()
+	if err := anchor.Validate(h.soID); err != nil {
+		h.le.WithError(err).Warn("verified anchor holds invalid key epochs, starting cold")
+		return
+	}
+	h.heldCtr.SetValue(&sobject.SOHeld{State: anchor, Phase: sobject.SOHeldAnchorOnly})
 }
 
 // cloneVerifiedStateCache copies mutable metadata and state slices, sharing

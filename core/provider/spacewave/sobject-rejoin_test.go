@@ -163,7 +163,7 @@ func TestTryRecoverMissingSharedObjectPeerRefreshesCachedEpochGrants(t *testing.
 		nil,
 	)
 	host.soHost.SetContext(context.Background())
-	host.stateCtr.SetValue(&sobject.SOState{
+	acceptTestState(host, &sobject.SOState{
 		Config: &sobject.SharedObjectConfig{
 			Participants: []*sobject.SOParticipantConfig{{
 				PeerId:   pid.String(),

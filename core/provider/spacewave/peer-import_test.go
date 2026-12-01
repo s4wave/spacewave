@@ -81,7 +81,7 @@ func TestCloudPeerImportCommitsWithoutPublication(t *testing.T) {
 			nil,
 		)
 		if cache.GetPeerState() == nil {
-			host.stateCtr.SetValue(initial)
+			acceptTestState(host, initial)
 		}
 		host.soHost.SetContext(ctx)
 		t.Cleanup(host.soHost.ClearContext)
@@ -275,6 +275,196 @@ func TestCloudPeerImportCommitsWithoutPublication(t *testing.T) {
 
 	if requests.Load() != 0 {
 		t.Fatalf("peer import made %d HTTP requests", requests.Load())
+	}
+}
+
+// TestCloudAnchorOnlyPeerImport proves a host mounted from a verified anchor
+// without content admits peer config and hydrates from a peer with the cloud
+// down, never rolls its authority or checkpoint back to the cloud, takes a
+// revocation on the anchor alone, and that without the anchor the cloud is
+// still required.
+func TestCloudAnchorOnlyPeerImport(t *testing.T) {
+	// Serve the configured state and chain, and fail every other request.
+	var requests atomic.Int32
+	var stateBody, chainBody atomic.Pointer[[]byte]
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		body := stateBody.Load()
+		if r.URL.Path == "/api/sobject/"+testSharedObjectID+"/config-chain" {
+			body = chainBody.Load()
+		}
+		if body == nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write(*body)
+	}))
+	t.Cleanup(server.Close)
+
+	// Persist a genesis anchor without content.
+	ctx := t.Context()
+	priv, pid := generateTestKeypair(t)
+	client := NewSessionClient(server.Client(), server.URL, DefaultSigningEnvPrefix, priv, pid.String())
+	initial, genesis, err := sobject.BuildGenesisSOState(logrus.NewEntry(logrus.New()), testStepFactorySet(), testSharedObjectID, priv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := &api.VerifiedSOStateCache{
+		GenesisHash: initial.Config.ConfigChainHash, VerifiedConfigChainHash: initial.Config.ConfigChainHash,
+		VerifiedConfigChainSeqno: initial.Config.ConfigChainSeqno, CurrentConfig: initial.Config, KeyEpochs: initial.KeyEpochs,
+	}
+	account := &ProviderAccount{objStore: hashmap.NewHashmapKvtx(hashmap.NewHashmap[[]byte]())}
+	if err := account.writeVerifiedSOStateCache(ctx, testSharedObjectID, cache, []*sobject.SOConfigChange{genesis}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Open hosts over the account store, trusting the anchor as the mount does.
+	persist := func(ctx context.Context, next *api.VerifiedSOStateCache, changes []*sobject.SOConfigChange) error {
+		return account.writeVerifiedSOStateCache(ctx, testSharedObjectID, next, changes)
+	}
+	read := func(ctx context.Context, hash []byte) (*sobject.SOConfigChange, error) {
+		return account.readVerifiedSOHistoryEntry(ctx, testSharedObjectID, hash)
+	}
+	open := func(cache *api.VerifiedSOStateCache, bootstrap bool) *cloudSOHost {
+		anchor := bootstrap && validateVerifiedAnchor(ctx, cache, read) == nil
+		if bootstrap && !anchor {
+			t.Fatal("persisted anchor does not validate")
+		}
+		host := newCloudSOHost(
+			logrus.New().WithField("test", t.Name()), client, testSharedObjectID, "", nil, priv, pid, nil, cache,
+			cloudSOHostHooks{persistVerifiedStateCache: persist, readRetainedConfigChange: read, anchor: anchor},
+			nil,
+		)
+		host.soHost.SetContext(ctx)
+		t.Cleanup(host.soHost.ClearContext)
+		return host
+	}
+	anchorOnly := func(host *cloudSOHost, seqno uint64) {
+		t.Helper()
+		held := host.heldCtr.GetValue()
+		if held == nil || held.Phase != sobject.SOHeldAnchorOnly || host.stateCtr.GetValue() != nil {
+			t.Fatalf("host does not hold the anchor alone: %+v", held)
+		}
+		if got := held.GetState().GetConfig().GetConfigChainSeqno(); got != seqno {
+			t.Fatalf("held anchor at seqno %d, want %d", got, seqno)
+		}
+	}
+	host := open(cache, true)
+	anchorOnly(host, 0)
+
+	// A peer's invite change advances the anchor without content.
+	invite, err := sobject.BuildSOConfigChange(testSharedObjectID, initial.Config, initial.Config, sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_INVITE, priv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if adopted, err := host.soHost.ImportPeerConfig(ctx, []*sobject.SOConfigChange{invite}, pid, nil); err != nil || adopted != 1 {
+		t.Fatalf("anchor config import = %d, %v", adopted, err)
+	}
+	anchorOnly(host, 1)
+	anchored, err := account.loadVerifiedSOStateCache(ctx, testSharedObjectID)
+	if err != nil || anchored.GetVerifiedConfigChainSeqno() != 1 || anchored.GetPeerState() != nil {
+		t.Fatalf("anchor advance not persisted alone: %v", err)
+	}
+
+	// A remount reads the advanced anchor.
+	host = open(anchored, true)
+	anchorOnly(host, 1)
+
+	// A cloud state behind the anchor is refused even with a valid chain.
+	stateBody.Store(new(mustMarshalVT(t, &api.SOStateMessage{Seqno: 1, Content: &api.SOStateMessage_Snapshot{Snapshot: initial}})))
+	chainBody.Store(new(mustMarshalVT(t, &sobject.SOConfigChainResponse{ConfigChanges: []*sobject.SOConfigChange{genesis}})))
+	if err := host.pullState(ctx, SeedReasonColdSeed); err != nil {
+		t.Fatal(err)
+	}
+	anchorOnly(host, 1)
+	if host.verifiedConfigChainSeqno != 1 {
+		t.Fatalf("cloud state rolled the verified head back to %d", host.verifiedConfigChainSeqno)
+	}
+
+	// A peer snapshot proven from the anchor hydrates the host with no cloud request.
+	requests.Store(0)
+	stateBody.Store(nil)
+	chainBody.Store(nil)
+	candidate := initial.CloneVT()
+	candidate.Config = host.heldCtr.GetValue().GetState().GetConfig().CloneVT()
+	late := advanceTestCheckpoint(t, candidate, priv, "delayed cloud checkpoint")
+	newer := advanceTestCheckpoint(t, late, priv, "peer checkpoint")
+	if err := host.soHost.ImportPeerSnapshot(ctx, newer, nil, pid, nil); err != nil {
+		t.Fatal(err)
+	}
+	if held := host.heldCtr.GetValue(); !held.HasContent() || !host.stateCtr.GetValue().EqualVT(newer) {
+		t.Fatal("peer snapshot did not hydrate the anchor")
+	}
+	if requests.Load() != 0 {
+		t.Fatalf("anchor hydration made %d HTTP requests", requests.Load())
+	}
+	saved, err := account.loadVerifiedSOStateCache(ctx, testSharedObjectID)
+	if err != nil || !saved.GetPeerState().EqualVT(newer) {
+		t.Fatalf("hydrated content not persisted: %v", err)
+	}
+
+	// An older cloud checkpoint arriving after the peer's does not roll it back.
+	stateBody.Store(new(mustMarshalVT(t, &api.SOStateMessage{Seqno: 2, Content: &api.SOStateMessage_Snapshot{Snapshot: late}})))
+	if err := host.pullState(ctx, SeedReasonColdSeed); err != nil {
+		t.Fatal(err)
+	}
+	if got := host.stateCtr.GetValue(); got.GetCheckpoint() == nil || !got.GetCheckpoint().EqualVT(newer.GetCheckpoint()) {
+		t.Fatal("older cloud checkpoint rolled back the peer checkpoint")
+	}
+	stateBody.Store(nil)
+	requests.Store(0)
+
+	// A second owner removes this peer; the anchor alone takes the revocation.
+	if err := account.writeVerifiedSOStateCache(ctx, testSharedObjectID, anchored, nil); err != nil {
+		t.Fatal(err)
+	}
+	revoked := open(anchored, true)
+	priv2, pid2 := generateTestKeypair(t)
+	config := anchored.GetCurrentConfig()
+	added := config.CloneVT()
+	added.Participants = append(added.Participants, &sobject.SOParticipantConfig{PeerId: pid2.String(), Role: sobject.SOParticipantRole_SOParticipantRole_OWNER})
+	add, err := sobject.BuildSOConfigChange(testSharedObjectID, config, added, sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_PARTICIPANT, priv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config, err = sobject.VerifyConfigChange(testSharedObjectID, config, add); err != nil {
+		t.Fatal(err)
+	}
+	removed := config.CloneVT()
+	removed.Participants = removed.Participants[1:]
+	remove, err := sobject.BuildSOConfigChange(testSharedObjectID, config, removed, sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_REMOVE_PARTICIPANT, priv2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := revoked.soHost.ImportPeerConfig(ctx, []*sobject.SOConfigChange{add, remove}, pid, nil); !errors.Is(err, sobject.ErrParticipantRevoked) {
+		t.Fatalf("anchor revocation = %v", err)
+	}
+	anchorOnly(revoked, 3)
+	saved, err = account.loadVerifiedSOStateCache(ctx, testSharedObjectID)
+	if err != nil || saved.GetVerifiedConfigChainSeqno() != 3 || saved.GetPeerState() != nil {
+		t.Fatalf("revocation not persisted on the anchor alone: %v", err)
+	}
+	for _, participant := range saved.GetCurrentConfig().GetParticipants() {
+		if participant.GetPeerId() == pid.String() {
+			t.Fatal("persisted config still holds the revoked peer")
+		}
+	}
+	if requests.Load() != 0 {
+		t.Fatalf("anchor revocation made %d HTTP requests", requests.Load())
+	}
+
+	// Without anchor bootstrap the host holds nothing and needs the cloud.
+	off := open(anchored, false)
+	if held := off.heldCtr.GetValue(); held != nil {
+		t.Fatalf("host without anchor bootstrap holds %+v", held)
+	}
+	offCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if _, err := off.soHost.ImportPeerConfig(offCtx, []*sobject.SOConfigChange{add}, pid, nil); err == nil {
+		t.Fatal("config import without anchor bootstrap succeeded with the cloud down")
+	}
+	if requests.Load() == 0 {
+		t.Fatal("config import without anchor bootstrap did not seed from the cloud")
 	}
 }
 

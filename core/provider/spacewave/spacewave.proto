@@ -92,6 +92,13 @@ message SyncConfig {
   // catalog_sequence. False treats bstore_nonce as a plain nonce that
   // triggers a pull, and ignores both the page and catalog_sequence.
   bool catalog_push = 8;
+  // AnchorBootstrap mounts a shared object from its verified state cache
+  // when the cache holds a valid config anchor but no accepted content. The
+  // host then holds the anchor's config and key epochs as authority, admits
+  // peers and imports a candidate proven from the anchor, and publishes
+  // content to watchers only once the cloud or a peer hydrates it. False
+  // waits for the cloud state before the mount is ready.
+  bool anchor_bootstrap = 9;
 }
 
 // SyncMode is the sync mode for block stores.

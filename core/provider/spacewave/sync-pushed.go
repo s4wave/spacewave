@@ -28,6 +28,12 @@ func (s *syncController) catalogPush() bool {
 	return s != nil && s.conf.GetCatalogPush()
 }
 
+// anchorBootstrap reports whether shared objects on this store may mount from
+// a verified config anchor before their content arrives.
+func (s *syncController) anchorBootstrap() bool {
+	return s != nil && s.conf.GetAnchorBootstrap()
+}
+
 // ReceiveBlockStoreNonce handles one bstore_nonce event. With catalog_push it
 // queues the event's page for the pull routine. Either way it triggers a pull
 // to the nonce, which the routine skips once an applied page reaches it.

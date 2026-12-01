@@ -1821,7 +1821,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/provider/spacewave": {
-          "hash": "988abe0f40d80fda92d4b2b4542dd5836ab08f770091ec9d3bd42cf9a798ced0",
+          "hash": "8e80c97b17f489aea0e9b6134cb7601ca23839351b7a890582ff00f6777a01bc",
           "generatedFiles": [
             "core/provider/spacewave/audit.pb.go",
             "core/provider/spacewave/audit.pb.ts",

@@ -401,6 +401,55 @@ func writeVerifiedSOHistoryEntry(ctx context.Context, tx kvtx.Tx, soID string, c
 	return nil
 }
 
+// validateVerifiedAnchor checks that cache holds a config anchor a peer import
+// may start from: a structurally valid current config whose head is the
+// verified head, a genesis hash, and a retained history entry at that head
+// whose hash matches. read returns the retained entry by hash, or nil when it
+// is absent. A record that fails any check is not trusted as an anchor: only a
+// signed suffix verified from a checked anchor may grant authority, so an
+// inconsistent record must mount as if it were absent.
+func validateVerifiedAnchor(
+	ctx context.Context,
+	cache *api.VerifiedSOStateCache,
+	read func(context.Context, []byte) (*sobject.SOConfigChange, error),
+) error {
+	// The current config is present, valid and at the verified head.
+	config := cache.GetCurrentConfig()
+	if config == nil {
+		return errors.New("no current config")
+	}
+	if err := config.Validate(); err != nil {
+		return errors.Wrap(err, "current config")
+	}
+	head := cache.GetVerifiedConfigChainHash()
+	if len(head) == 0 || !bytes.Equal(head, config.GetConfigChainHash()) {
+		return errors.New("verified head does not match the current config")
+	}
+	if cache.GetVerifiedConfigChainSeqno() != config.GetConfigChainSeqno() {
+		return errors.New("verified seqno does not match the current config")
+	}
+	if len(cache.GetGenesisHash()) == 0 {
+		return errors.New("no genesis hash")
+	}
+
+	// The retained entry at the head exists and hashes to it.
+	entry, err := read(ctx, head)
+	if err != nil {
+		return err
+	}
+	if entry == nil {
+		return errors.New("verified head is not retained")
+	}
+	hash, err := sobject.HashSOConfigChange(entry)
+	if err != nil {
+		return errors.Wrap(err, "hash retained head")
+	}
+	if !bytes.Equal(hash, head) {
+		return errors.New("retained head does not match its hash")
+	}
+	return nil
+}
+
 // readVerifiedSOHistoryEntry returns the retained config change of soID with
 // hash, or nil when it is not retained.
 func (a *ProviderAccount) readVerifiedSOHistoryEntry(

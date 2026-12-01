@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 )
 
@@ -162,5 +163,124 @@ func TestPeerSnapshotSameContentKeepsHeldProof(t *testing.T) {
 	}
 	if !state.GetValue().EqualVT(initial) {
 		t.Fatal("conflicting import modified held state")
+	}
+}
+
+// TestSnapshotExchangeFromAnchorRequiresSuffix drives the real packet exchange
+// into a receiver that holds a verified anchor without content. Only a
+// candidate whose config a signed suffix proves from the anchor hydrates it;
+// a forged suffix, a head with no suffix and a checkpoint outside the anchor's
+// authority leave it holding the anchor alone.
+func TestSnapshotExchangeFromAnchorRequiresSuffix(t *testing.T) {
+	// The anchor lists the owner, a reader and the local writer, with the
+	// local grant, and no checkpoint.
+	const soID = "snapshot-anchor-authority"
+	owner, reader, local := mustKeyPair(t), mustKeyPair(t), mustKeyPair(t)
+	localID, err := peer.IDFromPrivateKey(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	genesis := &sobject.SOState{Config: &sobject.SharedObjectConfig{Participants: []*sobject.SOParticipantConfig{
+		participantCfg(mustPeerIDStr(t, owner), sobject.SOParticipantRole_SOParticipantRole_OWNER),
+		participantCfg(mustPeerIDStr(t, reader), sobject.SOParticipantRole_SOParticipantRole_READER),
+		participantCfg(localID.String(), sobject.SOParticipantRole_SOParticipantRole_WRITER),
+	}}}
+	trustSnapshotConfig(t, soID, genesis, owner)
+	genesis.KeyEpochs = []*sobject.SOKeyEpoch{{Grants: []*sobject.SOGrant{buildGrant(t, soID, owner, local.GetPublic())}}}
+	anchor := &sobject.SOState{Config: genesis.Config.CloneVT(), KeyEpochs: genesis.KeyEpochs}
+
+	// invite advances candidate's config by an ADD_INVITE change signed by
+	// signer. A non-owner signer forges the suffix: it claims the owner role
+	// in the config its change carries.
+	invite := func(candidate *sobject.SOState, signer crypto.PrivKey) *sobject.SOConfigChange {
+		authority := candidate.Config.CloneVT()
+		for _, participant := range authority.Participants {
+			if participant.GetPeerId() == mustPeerIDStr(t, signer) {
+				participant.Role = sobject.SOParticipantRole_SOParticipantRole_OWNER
+			}
+		}
+		change, err := sobject.BuildSOConfigChange(soID, authority, authority, sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_INVITE, signer, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next, err := sobject.VerifyConfigChange(soID, authority, change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		candidate.Config = next
+		return change
+	}
+
+	for _, test := range []struct {
+		// name identifies the offer.
+		name string
+		// build returns the offered candidate and its suffix from the anchor.
+		build func() (*sobject.SOState, []*sobject.SOConfigChange)
+		// wantError identifies the refusal, or is empty when the offer hydrates.
+		wantError string
+	}{
+		{name: "owner suffix hydrates", build: func() (*sobject.SOState, []*sobject.SOConfigChange) {
+			candidate := genesis.CloneVT()
+			change := invite(candidate, owner)
+			advanceSnapshotCheckpoint(t, soID, candidate, owner)
+			return candidate, []*sobject.SOConfigChange{change}
+		}},
+		{name: "anchor head hydrates", build: func() (*sobject.SOState, []*sobject.SOConfigChange) {
+			candidate := genesis.CloneVT()
+			advanceSnapshotCheckpoint(t, soID, candidate, owner)
+			return candidate, nil
+		}},
+		{name: "forged suffix", build: func() (*sobject.SOState, []*sobject.SOConfigChange) {
+			candidate := genesis.CloneVT()
+			change := invite(candidate, reader)
+			advanceSnapshotCheckpoint(t, soID, candidate, owner)
+			return candidate, []*sobject.SOConfigChange{change}
+		}, wantError: "authority"},
+		{name: "head ahead without suffix", build: func() (*sobject.SOState, []*sobject.SOConfigChange) {
+			candidate := genesis.CloneVT()
+			_ = invite(candidate, owner)
+			advanceSnapshotCheckpoint(t, soID, candidate, owner)
+			return candidate, nil
+		}, wantError: "history"},
+		{name: "self promotion at the anchor head", build: func() (*sobject.SOState, []*sobject.SOConfigChange) {
+			candidate := genesis.CloneVT()
+			candidate.Config.Participants[1].Role = sobject.SOParticipantRole_SOParticipantRole_OWNER
+			advanceSnapshotCheckpoint(t, soID, candidate, reader)
+			return candidate, nil
+		}, wantError: "configuration authority"},
+		{name: "reader signed checkpoint", build: func() (*sobject.SOState, []*sobject.SOConfigChange) {
+			candidate := genesis.CloneVT()
+			advanceSnapshotCheckpoint(t, soID, candidate, reader)
+			return candidate, nil
+		}, wantError: "checkpoint"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Offer the candidate to a fresh anchor-only receiver.
+			candidate, changes := test.build()
+			host, states, helds := newAnchorMemHost(soID, anchor.CloneVT())
+			t.Cleanup(host.ClearContext)
+			before := helds.GetValue()
+			syncer := NewSOSync(gateLogger(), nil, nil, soID, localID, local, host, nopPeerObserver{})
+			err := runAnchorExchange(t, syncer, t.Context(), candidate, changes)
+
+			// An authorized candidate hydrates the receiver.
+			if test.wantError == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !states.GetValue().EqualVT(candidate) || !helds.GetValue().HasContent() {
+					t.Fatal("authorized candidate did not hydrate the anchor")
+				}
+				return
+			}
+
+			// A refused candidate leaves the anchor alone and publishes nothing.
+			if err == nil || !strings.Contains(err.Error(), test.wantError) {
+				t.Fatalf("error = %v, want %q", err, test.wantError)
+			}
+			if states.GetValue() != nil || helds.GetValue() != before {
+				t.Fatal("refused candidate changed the held anchor")
+			}
+		})
 	}
 }

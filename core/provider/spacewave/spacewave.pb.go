@@ -289,6 +289,13 @@ type SyncConfig struct {
 	// catalog_sequence. False treats bstore_nonce as a plain nonce that
 	// triggers a pull, and ignores both the page and catalog_sequence.
 	CatalogPush bool `protobuf:"varint,8,opt,name=catalog_push,json=catalogPush,proto3" json:"catalogPush,omitempty"`
+	// AnchorBootstrap mounts a shared object from its verified state cache
+	// when the cache holds a valid config anchor but no accepted content. The
+	// host then holds the anchor's config and key epochs as authority, admits
+	// peers and imports a candidate proven from the anchor, and publishes
+	// content to watchers only once the cloud or a peer hydrates it. False
+	// waits for the cloud state before the mount is ready.
+	AnchorBootstrap bool `protobuf:"varint,9,opt,name=anchor_bootstrap,json=anchorBootstrap,proto3" json:"anchorBootstrap,omitempty"`
 }
 
 func (x *SyncConfig) Reset() {
@@ -349,6 +356,13 @@ func (x *SyncConfig) GetConfigLane() bool {
 func (x *SyncConfig) GetCatalogPush() bool {
 	if x != nil {
 		return x.CatalogPush
+	}
+	return false
+}
+
+func (x *SyncConfig) GetAnchorBootstrap() bool {
+	if x != nil {
+		return x.AnchorBootstrap
 	}
 	return false
 }
@@ -443,6 +457,7 @@ func (m *SyncConfig) CloneVT() *SyncConfig {
 	r.PublicationLanes = m.PublicationLanes
 	r.ConfigLane = m.ConfigLane
 	r.CatalogPush = m.CatalogPush
+	r.AnchorBootstrap = m.AnchorBootstrap
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -600,6 +615,9 @@ func (this *SyncConfig) EqualVT(that *SyncConfig) bool {
 		return false
 	}
 	if this.CatalogPush != that.CatalogPush {
+		return false
+	}
+	if this.AnchorBootstrap != that.AnchorBootstrap {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -977,6 +995,11 @@ func (x *SyncConfig) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("catalogPush")
 		s.WriteBool(x.CatalogPush)
 	}
+	if x.AnchorBootstrap || s.HasField("anchorBootstrap") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("anchorBootstrap")
+		s.WriteBool(x.AnchorBootstrap)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1018,6 +1041,9 @@ func (x *SyncConfig) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "catalog_push", "catalogPush":
 			s.AddField("catalog_push")
 			x.CatalogPush = s.ReadBool()
+		case "anchor_bootstrap", "anchorBootstrap":
+			s.AddField("anchor_bootstrap")
+			x.AnchorBootstrap = s.ReadBool()
 		}
 	})
 }
@@ -1274,6 +1300,11 @@ func (m *SyncConfig) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.AnchorBootstrap {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.AnchorBootstrap)
+		i--
+		dAtA[i] = 0x48
+	}
 	if m.CatalogPush {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.CatalogPush)
 		i--
@@ -1391,6 +1422,7 @@ func (m *SyncConfig) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.PublicationLanes)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.ConfigLane)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.CatalogPush)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.AnchorBootstrap)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1541,6 +1573,10 @@ func (x *SyncConfig) MarshalProtoText() string {
 	if x.CatalogPush != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "catalog_push")
 		protobuf_go_lite.TextWriteBool(&sb, x.CatalogPush)
+	}
+	if x.AnchorBootstrap != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "anchor_bootstrap")
+		protobuf_go_lite.TextWriteBool(&sb, x.AnchorBootstrap)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1986,6 +2022,16 @@ func (m *SyncConfig) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.CatalogPush = bool(v)
+		case 9:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AnchorBootstrap", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.AnchorBootstrap = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -307,6 +307,19 @@ func (t *sobjectTracker) executeSharedObjectTracker(rctx context.Context) (rerr 
 		le.WithError(err).Warn("failed to load verified SO state cache")
 	}
 	cacheWriter := &verifiedSOCacheWriter{store: t.a.objStore, soID: sharedObjectID, onWritten: t.a.invalidateSelfEnrollmentEntry, written: written}
+	readRetained := func(ctx context.Context, hash []byte) (*sobject.SOConfigChange, error) {
+		return t.a.readVerifiedSOHistoryEntry(ctx, sharedObjectID, hash)
+	}
+
+	// Trust the cache's config anchor without content only when it validates.
+	anchor := false
+	if verifiedCache != nil && cloudBlkStore.syncer.anchorBootstrap() {
+		if err := validateVerifiedAnchor(hostCtx, verifiedCache, readRetained); err != nil {
+			le.WithError(err).Warn("verified SO cache holds no valid anchor")
+		} else {
+			anchor = true
+		}
+	}
 
 	// Create the host over the verified cache and its retained history.
 	host := newCloudSOHost(
@@ -323,9 +336,8 @@ func (t *sobjectTracker) executeSharedObjectTracker(rctx context.Context) (rerr 
 			persistVerifiedStateCache: cacheWriter.write,
 			prepareVerifiedStateCache: cacheWriter.prepare,
 			loadedPosition:            volume.CaptureDurability(t.a.vol),
-			readRetainedConfigChange: func(ctx context.Context, hash []byte) (*sobject.SOConfigChange, error) {
-				return t.a.readVerifiedSOHistoryEntry(ctx, sharedObjectID, hash)
-			},
+			readRetainedConfigChange:  readRetained,
+			anchor:                    anchor,
 			stateObserved: func(state *sobject.SOState) {
 				// Ignore states without a readable checkpoint.
 				checkpoint, err := state.GetCheckpointInner()

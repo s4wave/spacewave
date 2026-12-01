@@ -234,6 +234,15 @@ export interface SyncConfig {
    * triggers a pull, and ignores both the page and catalog_sequence.
    */
   catalogPush?: boolean
+  /**
+   * AnchorBootstrap mounts a shared object from its verified state cache
+   * when the cache holds a valid config anchor but no accepted content. The
+   * host then holds the anchor's config and key epochs as authority, admits
+   * peers and imports a candidate proven from the anchor, and publishes
+   * content to watchers only once the cloud or a peer hydrates it. False
+   * waits for the cloud state before the mount is ready.
+   */
+  anchorBootstrap?: boolean
 }
 
 export const SyncConfig: MessageType<SyncConfig> =
@@ -248,5 +257,6 @@ export const SyncConfig: MessageType<SyncConfig> =
       [6, 'publication_lanes', 8],
       [7, 'config_lane', 8],
       [8, 'catalog_push', 8],
+      [9, 'anchor_bootstrap', 8],
     ],
   )
