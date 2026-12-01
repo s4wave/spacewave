@@ -851,6 +851,11 @@ func (a *Adapter) Install(ctx context.Context, ev *sobject.OrderEvent, covered i
 			return false, err
 		}
 	}
+
+	// Save a first cursor for a Space that has none.
+	if err := a.maybeSaveCursor(ctx); err != nil {
+		return false, err
+	}
 	return kept, nil
 }
 

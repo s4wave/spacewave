@@ -9,6 +9,7 @@ import (
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space/world/cursorcodec"
 	"github.com/s4wave/spacewave/db/block"
+	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
@@ -203,6 +204,48 @@ func TestCursorWaitsPastACheckpoint(t *testing.T) {
 	a.waitBackground()
 	if want := len(a.replay.positions); a.replay.saved != want {
 		t.Fatalf("the cursor saved %d positions, want %d", a.replay.saved, want)
+	}
+}
+
+// TestCursorSavedForQuietSpace checks that a Space with no saved cursor saves
+// one as soon as its installed World has a root and a transform, with no
+// position above the checkpoint, and saves no second one until the cadence
+// is due. A reader without the Space's keys, such as the collector's front
+// prover and the audit walk, finds the World transform only in the cursor,
+// so it fails when a quiet Space stores none.
+func TestCursorSavedForQuietSpace(t *testing.T) {
+	f := newReplayFixture(t, 1<<20)
+	a, ctx := f.a, t.Context()
+
+	// A World without a transform saves nothing.
+	if err := a.maybeSaveCursor(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.waitBackground()
+	if cursor, err := readSavedCursor(ctx, a.so); err != nil || cursor != nil {
+		t.Fatalf("a World with no transform saved cursor %v, %v", cursor, err)
+	}
+
+	// The installed World saves a cursor naming its transform.
+	conf := &block_transform.Config{Steps: []*block_transform.StepConfig{{Id: "test"}}}
+	a.replay.base = &InnerState{HeadRef: &bucket.ObjectRef{RootRef: f.put("base", 0), TransformConf: conf}}
+	if err := a.maybeSaveCursor(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.waitBackground()
+	cursor, err := readSavedCursor(ctx, a.so)
+	if err != nil || !cursor.World().GetTransformConf().EqualVT(conf) {
+		t.Fatalf("quiet Space saved cursor %v, %v, want one naming its transform", cursor, err)
+	}
+
+	// The next position, below the cadence, saves nothing more.
+	f.apply("next", f.put("next", 0))
+	if err := a.maybeSaveCursor(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.waitBackground()
+	if a.replay.saved != 0 {
+		t.Fatalf("the cursor saved again at %d positions", a.replay.saved)
 	}
 }
 

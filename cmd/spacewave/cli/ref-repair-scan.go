@@ -146,7 +146,10 @@ func (s *refRepairScan) measureWeak(reach *block_gc.RootReach) {
 // scanFate describes what a walk whose scan verified would do with a front
 // entry: verify it from its type or from its scan, leave it for the cause
 // that kept it from reading, or never reach it. root is the first named root
-// whose stored lists reach the entry, when roots says the run looked.
+// whose stored lists reach the entry, when roots says the run looked. An
+// entry under a bucket the run did not walk has no transform source: the
+// walk reads a Space's World transform from its replay cursor, and that
+// Space has none.
 func (r *refRepair) scanFate(ref *block.BlockRef, root *block_gc.FrontRoot, roots bool) string {
 	// Prefer a read that worked to the cause of one that did not.
 	key := ref.MarshalString()
@@ -168,9 +171,18 @@ func (r *refRepair) scanFate(ref *block.BlockRef, root *block_gc.FrontRoot, root
 		return "not reached"
 	case root == nil:
 		return "not reached, and no named root reaches it"
+	case !r.walkedBucket(root.BucketID):
+		return "not reached, no transform source: no replay cursor names the World of " + root.BucketID + ", under root " + root.Name
 	default:
 		return "not reached, under root " + root.BucketID + " " + root.Name
 	}
+}
+
+// walkedBucket reports whether the run walked the Space of bucketID, or
+// walked only selected Spaces and so cannot tell.
+func (r *refRepair) walkedBucket(bucketID string) bool {
+	_, ok := r.walked[bucketID]
+	return ok || r.walked == nil
 }
 
 // refRepairScanShapes bounds the outlines a scan report keeps.

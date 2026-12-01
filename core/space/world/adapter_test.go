@@ -292,12 +292,18 @@ func (f *adapterFixture) start(t *testing.T) (*world.BusEngine, directive.Refere
 	return eng, ref
 }
 
-// remount releases ref, waits for the engine eng served to retire, then
-// starts the Space World engine again, so no read or write after the remount
-// reaches the released engine. Starting before the retire would let the bus
-// keep the same controller. The retire is prompt: the engine ends its open
-// transactions as superseded.
+// remount retires the engine eng served, then starts the Space World engine
+// again, so no read or write after the remount reaches the released engine.
+// Starting before the retire would let the bus keep the same controller.
 func (f *adapterFixture) remount(ctx context.Context, t *testing.T, eng world.Engine, ref directive.Reference) (*world.BusEngine, directive.Reference) {
+	t.Helper()
+	f.retire(ctx, t, eng, ref)
+	return f.start(t)
+}
+
+// retire releases ref and waits for the engine eng served to retire. The
+// retire is prompt: the engine ends its open transactions as superseded.
+func (f *adapterFixture) retire(ctx context.Context, t *testing.T, eng world.Engine, ref directive.Reference) {
 	t.Helper()
 	var served *space_world.Engine
 	if err := world.AccessEngine(ctx, eng, func(_ context.Context, eng world.Engine) error {
@@ -310,7 +316,6 @@ func (f *adapterFixture) remount(ctx context.Context, t *testing.T, eng world.En
 	if _, err := served.WaitSeqno(ctx, math.MaxUint64); !world.IsSuperseded(err) {
 		t.Fatalf("waiting for the released engine to retire: %v", err)
 	}
-	return f.start(t)
 }
 
 // space returns the Space's SharedObject.
@@ -860,15 +865,21 @@ func runSettleAfterRunEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// End the run with the mount up: the write ends unknown under its hash.
-	eng, engRef = f.remount(ctx, t, eng, engRef)
+	// End the run with the mount up: the write ends unknown under its hash,
+	// returning while the writer is still held. The local call writes nothing
+	// after it returns, so it cannot have stored the write.
+	f.retire(ctx, t, eng, engRef)
 	var unknown *world.DurabilityUnknownError
 	if err := <-done; !errors.As(err, &unknown) || !bytes.Equal(unknown.OpHash, hash) {
 		t.Fatalf("the write in flight at the run's end returned %v, want a durability unknown with its hash", err)
 	}
 
-	// The next adapter on the same mount answers by absence while the writer
-	// is still held, so the failed call cannot have stored the write.
+	// Release the writer before the next adapter starts: its replay pins the
+	// World root its saved cursor names, and the pin takes the writer.
+	release()
+	eng, engRef = f.start(t)
+
+	// The next adapter on the same mount answers by absence.
 	_, applied, err := served.WaitSettled(ctx, unknown.OpHash)
 	if err != nil {
 		t.Fatalf("settling the write the run's end left unknown: %v", err)
@@ -876,7 +887,6 @@ func runSettleAfterRunEnds(t *testing.T) {
 	if applied {
 		t.Fatal("the write settled as applied, but its state write never took the store's writer")
 	}
-	release()
 	if err := world.AccessEngine(ctx, eng, func(ctx context.Context, eng world.Engine) error {
 		return lacksObject(ctx, eng, "held")
 	}); err != nil {

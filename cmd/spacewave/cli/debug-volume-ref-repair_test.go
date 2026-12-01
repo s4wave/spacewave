@@ -148,6 +148,28 @@ func TestDebugRefRepair(t *testing.T) {
 		}
 	})
 
+	// Name a root in a bucket the full walk never reached as lacking a
+	// transform source, apart from one in a walked bucket.
+	t.Run("scan fate names a bucket without a transform source", func(t *testing.T) {
+		ref, err := block.BuildBlockRef([]byte("unwalked bucket fate"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		repair := newRefRepair(le, vol, nil, space_world_optypes.LookupBlockType)
+		repair.walked = map[string]struct{}{"walked": {}}
+		for _, tc := range []struct {
+			bucket, want string
+		}{
+			{"walked", "not reached, under root walked head"},
+			{"quiet", "not reached, no transform source: no replay cursor names the World of quiet, under root head"},
+		} {
+			root := &block_gc.FrontRoot{BucketID: tc.bucket, Name: "head"}
+			if got := repair.scanFate(ref, root, true); got != tc.want {
+				t.Fatalf("scan fate = %q, want %q", got, tc.want)
+			}
+		}
+	})
+
 	// Start a storage testbed whose blocks are copied into the volume
 	// untracked.
 	htb, err := hydra_testbed.NewTestbed(ctx, le)

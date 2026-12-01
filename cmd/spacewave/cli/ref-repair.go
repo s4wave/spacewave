@@ -181,6 +181,9 @@ type refRepair struct {
 	// unread records why the walk verified nothing for a block it reached,
 	// by the ref's string: frontAbsent, frontNotBlob or frontUndecodable.
 	unread map[string]string
+	// walked holds the IDs of the buckets whose Space the run walked, nil
+	// when the run walks only selected Spaces.
+	walked map[string]struct{}
 	// lacks receives absent refs as they are reached, nil to omit the listing.
 	lacks *bufio.Writer
 	// histogram counts the walked blocks by type and size, nil when the run
@@ -346,6 +349,9 @@ func (r *refRepair) walkSpace(ctx context.Context, sc spaceReplayCursor) error {
 		return err
 	}
 	r.res.spaces++
+	if r.walked != nil {
+		r.walked[bucketID] = struct{}{}
+	}
 
 	// Read the Space's roots from its bucket, releasing the legacy span
 	// when the run asked to.

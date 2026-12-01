@@ -69,6 +69,12 @@ type spaceReplay struct {
 	positions []spacePosition
 	// saved is how many positions the saved cursor records.
 	saved int
+	// stored is whether the Space has a saved cursor: one the adapter read
+	// at open, or a save this run started. A Space without one saves a
+	// cursor at its first installed World, so every Space whose World holds
+	// roots stores its World transform where a reader without the Space's
+	// keys finds it, such as the collector's front prover and the audit walk.
+	stored bool
 	// floor is how many leading positions may have Worlds whose pages left
 	// memory unstored, or lost the epoch that held them. Replay computes them
 	// again from base before it runs an operation on one of them.

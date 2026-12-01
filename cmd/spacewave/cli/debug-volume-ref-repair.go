@@ -396,6 +396,9 @@ func repairVolumeRefs(
 	rr.scanVerify = opts.scanVerify
 	rr.dropLegacySpans = opts.dropLegacySpans
 	rr.dryRun = dryRun
+	if spaceID == "" {
+		rr.walked = make(map[string]struct{})
+	}
 	defer rr.close()
 
 	// Enable the scan and byte measurements selected for this walk.

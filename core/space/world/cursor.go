@@ -27,24 +27,32 @@ var replayCursorKey = []byte("cursor")
 const replayCursorOperations = sobject.MinCheckpointOperations + 32
 
 // maybeSaveCursor saves the replay cursor when it fell replayCursorOperations
-// behind the last position, or when the kept pages near their bound. A save
-// over the bound also drops from memory the pages of every World but the
-// last, which replay computes again from the checkpoint if it needs them. The
-// driver goroutine calls it.
+// behind the last position, when the kept pages near their bound, or when
+// the Space has no saved cursor and its World has a root. A save over
+// the bound also drops from memory the pages of every World but the last,
+// which replay computes again from the checkpoint if it needs them. The
+// driver goroutine calls it after each applied position and each installed
+// checkpoint.
 func (a *Adapter) maybeSaveCursor(ctx context.Context) error {
-	// Wait for enough positions or pages. A transient replay saves nothing.
+	// Wait for enough positions or pages, or, with no saved cursor, for a
+	// World with a root. A transient replay saves nothing.
 	r := a.replay
 	full := a.pages.Full()
 	if a.opts.transient {
 		return nil
 	}
-	if len(r.positions) == 0 || (!full && len(r.positions)-r.saved < replayCursorOperations) {
+	due := len(r.positions) != 0 && (full || len(r.positions)-r.saved >= replayCursorOperations)
+	if !due && !r.stored {
+		head, _ := r.head()
+		due = namesWorld(head.GetHeadRef())
+	}
+	if !due {
 		return nil
 	}
 
 	// Wait while the last position is below the floor: its World left memory
 	// unstored, so the cursor root cannot hold it.
-	if len(r.positions) <= r.floor {
+	if len(r.positions) != 0 && len(r.positions) <= r.floor {
 		return nil
 	}
 	if err := a.saveCursor(ctx); err != nil {
@@ -52,7 +60,7 @@ func (a *Adapter) maybeSaveCursor(ctx context.Context) error {
 	}
 
 	// Drop the earlier Worlds' pages over the bound.
-	if full {
+	if full && len(r.positions) != 0 {
 		r.floor = len(r.positions) - 1
 		a.sweep()
 	}
@@ -99,7 +107,7 @@ func (a *Adapter) saveCursor(ctx context.Context) error {
 		return nil
 	}
 	epochs, stored := r.stage.rotate()
-	r.saved = len(r.positions)
+	r.saved, r.stored = len(r.positions), true
 	if stored {
 		r.floor = max(r.floor, r.saved-1)
 	}
@@ -195,6 +203,7 @@ func (a *Adapter) loadCursor(ctx context.Context) error {
 	if cursor == nil {
 		return err
 	}
+	a.replay.stored = true
 
 	// Require the cursor root to hold its head.
 	head := cursor.GetHead()
@@ -265,6 +274,13 @@ func ReadReplayCursor(ctx context.Context, store kvtx.Store) (*ReplayCursor, err
 		return nil, err
 	}
 	return cursor, nil
+}
+
+// namesWorld reports whether ref names a stored World root and the transform
+// its blocks decode with, inline or by a config block.
+func namesWorld(ref *bucket.ObjectRef) bool {
+	transform := !ref.GetTransformConf().GetEmpty() || !ref.GetTransformConfRef().GetEmpty()
+	return transform && !ref.GetRootRef().GetEmpty()
 }
 
 // World returns the World the cursor last replayed to, or its base when it
