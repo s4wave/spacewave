@@ -841,6 +841,7 @@ type SOStateMessage struct {
 	//	*SOStateMessage_Delta
 	//	*SOStateMessage_Error
 	//	*SOStateMessage_ConfigChanged
+	//	*SOStateMessage_Index
 	Content isSOStateMessage_Content `protobuf_oneof:"content"`
 	// ConfigChain carries the config-chain entries and key epochs that verify the
 	// snapshot's config_chain_hash. State responses include it so clients do not
@@ -901,6 +902,13 @@ func (x *SOStateMessage) GetConfigChanged() *sobject.SharedObjectConfig {
 	return nil
 }
 
+func (x *SOStateMessage) GetIndex() *SOStateIndex {
+	if x, ok := x.GetContent().(*SOStateMessage_Index); ok {
+		return x.Index
+	}
+	return nil
+}
+
 func (x *SOStateMessage) GetConfigChain() *sobject.SOConfigChainResponse {
 	if x != nil {
 		return x.ConfigChain
@@ -939,6 +947,14 @@ type SOStateMessage_ConfigChanged struct {
 	ConfigChanged *sobject.SharedObjectConfig `protobuf:"bytes,5,opt,name=config_changed,json=configChanged,proto3,oneof"`
 }
 
+type SOStateMessage_Index struct {
+	// Index names a state too large for one response by its descriptor hash.
+	// The server sends it only to a client that asked for a paged read and
+	// only in place of a snapshot. The client then fetches the state's pieces
+	// with SOStatePiecesRequest.
+	Index *SOStateIndex `protobuf:"bytes,8,opt,name=index,proto3,oneof"`
+}
+
 func (*SOStateMessage_Snapshot) isSOStateMessage_Content() {}
 
 func (*SOStateMessage_Delta) isSOStateMessage_Content() {}
@@ -946,6 +962,170 @@ func (*SOStateMessage_Delta) isSOStateMessage_Content() {}
 func (*SOStateMessage_Error) isSOStateMessage_Content() {}
 
 func (*SOStateMessage_ConfigChanged) isSOStateMessage_Content() {}
+
+func (*SOStateMessage_Index) isSOStateMessage_Content() {}
+
+// SOStateIndex names a Shared Object state by the hash of its state index
+// descriptor. The descriptor, its nodes and its records are the state's
+// pieces, each named by its hash. The index leaves out the state's invites,
+// so they travel here.
+type SOStateIndex struct {
+	unknownFields []byte
+	// Root is the descriptor hash.
+	Root []byte `protobuf:"bytes,1,opt,name=root,proto3" json:"root,omitempty"`
+	// Invites are the state's invites.
+	Invites []*sobject.SOInvite `protobuf:"bytes,2,rep,name=invites,proto3" json:"invites,omitempty"`
+}
+
+func (x *SOStateIndex) Reset() {
+	*x = SOStateIndex{}
+}
+
+func (*SOStateIndex) ProtoMessage() {}
+
+func (x *SOStateIndex) GetRoot() []byte {
+	if x != nil {
+		return x.Root
+	}
+	return nil
+}
+
+func (x *SOStateIndex) GetInvites() []*sobject.SOInvite {
+	if x != nil {
+		return x.Invites
+	}
+	return nil
+}
+
+// SOStatePiecesRequest asks for byte ranges of pieces of the state root names.
+// The server answers only while root names its current state.
+type SOStatePiecesRequest struct {
+	unknownFields []byte
+	// Root is the descriptor hash from SOStateIndex.
+	Root []byte `protobuf:"bytes,1,opt,name=root,proto3" json:"root,omitempty"`
+	// Ranges are the wanted pieces, each from an offset to its end.
+	Ranges []*SOStatePieceRange `protobuf:"bytes,2,rep,name=ranges,proto3" json:"ranges,omitempty"`
+}
+
+func (x *SOStatePiecesRequest) Reset() {
+	*x = SOStatePiecesRequest{}
+}
+
+func (*SOStatePiecesRequest) ProtoMessage() {}
+
+func (x *SOStatePiecesRequest) GetRoot() []byte {
+	if x != nil {
+		return x.Root
+	}
+	return nil
+}
+
+func (x *SOStatePiecesRequest) GetRanges() []*SOStatePieceRange {
+	if x != nil {
+		return x.Ranges
+	}
+	return nil
+}
+
+// SOStatePieceRange asks for one piece from offset.
+type SOStatePieceRange struct {
+	unknownFields []byte
+	// Hash names the piece.
+	Hash []byte `protobuf:"bytes,1,opt,name=hash,proto3" json:"hash,omitempty"`
+	// Offset is the first byte wanted.
+	Offset uint64 `protobuf:"varint,2,opt,name=offset,proto3" json:"offset,omitempty"`
+}
+
+func (x *SOStatePieceRange) Reset() {
+	*x = SOStatePieceRange{}
+}
+
+func (*SOStatePieceRange) ProtoMessage() {}
+
+func (x *SOStatePieceRange) GetHash() []byte {
+	if x != nil {
+		return x.Hash
+	}
+	return nil
+}
+
+func (x *SOStatePieceRange) GetOffset() uint64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+// SOStatePiecesResponse answers the requested ranges in request order until
+// the response reaches the server's size bound. The last piece may stop
+// before its end, and ranges past the bound are left out; the client asks
+// again from where each stopped.
+type SOStatePiecesResponse struct {
+	unknownFields []byte
+	// Pieces holds the answered ranges.
+	Pieces []*SOStatePiece `protobuf:"bytes,1,rep,name=pieces,proto3" json:"pieces,omitempty"`
+}
+
+func (x *SOStatePiecesResponse) Reset() {
+	*x = SOStatePiecesResponse{}
+}
+
+func (*SOStatePiecesResponse) ProtoMessage() {}
+
+func (x *SOStatePiecesResponse) GetPieces() []*SOStatePiece {
+	if x != nil {
+		return x.Pieces
+	}
+	return nil
+}
+
+// SOStatePiece carries the bytes of a piece from offset. The client checks
+// the whole piece against its hash once every range arrived.
+type SOStatePiece struct {
+	unknownFields []byte
+	// Hash names the piece.
+	Hash []byte `protobuf:"bytes,1,opt,name=hash,proto3" json:"hash,omitempty"`
+	// TotalSize is the length of the whole piece.
+	TotalSize uint64 `protobuf:"varint,2,opt,name=total_size,json=totalSize,proto3" json:"totalSize,omitempty"`
+	// Offset is the position of data in the piece.
+	Offset uint64 `protobuf:"varint,3,opt,name=offset,proto3" json:"offset,omitempty"`
+	// Data is the range's bytes.
+	Data []byte `protobuf:"bytes,4,opt,name=data,proto3" json:"data,omitempty"`
+}
+
+func (x *SOStatePiece) Reset() {
+	*x = SOStatePiece{}
+}
+
+func (*SOStatePiece) ProtoMessage() {}
+
+func (x *SOStatePiece) GetHash() []byte {
+	if x != nil {
+		return x.Hash
+	}
+	return nil
+}
+
+func (x *SOStatePiece) GetTotalSize() uint64 {
+	if x != nil {
+		return x.TotalSize
+	}
+	return 0
+}
+
+func (x *SOStatePiece) GetOffset() uint64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *SOStatePiece) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
 
 // SOStateError is a server-side error notification sent to subscribers.
 type SOStateError struct {
@@ -10556,6 +10736,105 @@ func (m *SOStateMessage_ConfigChanged) CloneOneofVT() isSOStateMessage_Content {
 	return m.CloneVT()
 }
 
+func (m *SOStateMessage_Index) CloneVT() *SOStateMessage_Index {
+	if m == nil {
+		return (*SOStateMessage_Index)(nil)
+	}
+	r := new(SOStateMessage_Index)
+	r.Index = protobuf_go_lite.CloneVTValue(m.Index)
+	return r
+}
+
+func (m *SOStateMessage_Index) CloneOneofVT() isSOStateMessage_Content {
+	return m.CloneVT()
+}
+
+func (m *SOStateIndex) CloneVT() *SOStateIndex {
+	if m == nil {
+		return (*SOStateIndex)(nil)
+	}
+	r := new(SOStateIndex)
+	r.Root = protobuf_go_lite.CloneBytes(m.Root)
+	r.Invites = protobuf_go_lite.CloneVTSlice(m.Invites)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SOStateIndex) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SOStatePiecesRequest) CloneVT() *SOStatePiecesRequest {
+	if m == nil {
+		return (*SOStatePiecesRequest)(nil)
+	}
+	r := new(SOStatePiecesRequest)
+	r.Root = protobuf_go_lite.CloneBytes(m.Root)
+	r.Ranges = protobuf_go_lite.CloneVTSlice(m.Ranges)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SOStatePiecesRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SOStatePieceRange) CloneVT() *SOStatePieceRange {
+	if m == nil {
+		return (*SOStatePieceRange)(nil)
+	}
+	r := new(SOStatePieceRange)
+	r.Offset = m.Offset
+	r.Hash = protobuf_go_lite.CloneBytes(m.Hash)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SOStatePieceRange) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SOStatePiecesResponse) CloneVT() *SOStatePiecesResponse {
+	if m == nil {
+		return (*SOStatePiecesResponse)(nil)
+	}
+	r := new(SOStatePiecesResponse)
+	r.Pieces = protobuf_go_lite.CloneVTSlice(m.Pieces)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SOStatePiecesResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SOStatePiece) CloneVT() *SOStatePiece {
+	if m == nil {
+		return (*SOStatePiece)(nil)
+	}
+	r := new(SOStatePiece)
+	r.TotalSize = m.TotalSize
+	r.Offset = m.Offset
+	r.Hash = protobuf_go_lite.CloneBytes(m.Hash)
+	r.Data = protobuf_go_lite.CloneBytes(m.Data)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SOStatePiece) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *SOStateError) CloneVT() *SOStateError {
 	if m == nil {
 		return (*SOStateError)(nil)
@@ -15795,6 +16074,141 @@ func (this *SOStateMessage_ConfigChanged) EqualVT(thatIface isSOStateMessage_Con
 		return false
 	}
 	return true
+}
+
+func (this *SOStateMessage_Index) EqualVT(thatIface isSOStateMessage_Content) bool {
+	that, ok := thatIface.(*SOStateMessage_Index)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Index, that.Index, func() *SOStateIndex { return &SOStateIndex{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *SOStateIndex) EqualVT(that *SOStateIndex) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Root, that.Root) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Invites, that.Invites, func() *sobject.SOInvite { return &sobject.SOInvite{} }) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SOStateIndex) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SOStateIndex)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SOStatePiecesRequest) EqualVT(that *SOStatePiecesRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Root, that.Root) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Ranges, that.Ranges, func() *SOStatePieceRange { return &SOStatePieceRange{} }) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SOStatePiecesRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SOStatePiecesRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SOStatePieceRange) EqualVT(that *SOStatePieceRange) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Hash, that.Hash) {
+		return false
+	}
+	if this.Offset != that.Offset {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SOStatePieceRange) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SOStatePieceRange)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SOStatePiecesResponse) EqualVT(that *SOStatePiecesResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Pieces, that.Pieces, func() *SOStatePiece { return &SOStatePiece{} }) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SOStatePiecesResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SOStatePiecesResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SOStatePiece) EqualVT(that *SOStatePiece) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Hash, that.Hash) {
+		return false
+	}
+	if this.TotalSize != that.TotalSize {
+		return false
+	}
+	if this.Offset != that.Offset {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Data, that.Data) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SOStatePiece) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SOStatePiece)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
 }
 
 func (this *SOStateError) EqualVT(that *SOStateError) bool {
@@ -23569,25 +23983,25 @@ func (x *SOStateMessage) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("seqno")
 		s.WriteUint64(x.Seqno)
 	}
-	if x.Content != nil {
-		switch ov := x.Content.(type) {
-		case *SOStateMessage_Snapshot:
-			s.WriteMoreIf(&wroteField)
-			s.WriteObjectField("snapshot")
-			ov.Snapshot.MarshalProtoJSON(s.WithField("snapshot"))
-		case *SOStateMessage_Delta:
-			s.WriteMoreIf(&wroteField)
-			s.WriteObjectField("delta")
-			ov.Delta.MarshalProtoJSON(s.WithField("delta"))
-		case *SOStateMessage_Error:
-			s.WriteMoreIf(&wroteField)
-			s.WriteObjectField("error")
-			ov.Error.MarshalProtoJSON(s.WithField("error"))
-		case *SOStateMessage_ConfigChanged:
-			s.WriteMoreIf(&wroteField)
-			s.WriteObjectField("configChanged")
-			ov.ConfigChanged.MarshalProtoJSON(s.WithField("configChanged"))
-		}
+	if ov, ok := x.Content.(*SOStateMessage_Snapshot); ok {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("snapshot")
+		ov.Snapshot.MarshalProtoJSON(s.WithField("snapshot"))
+	}
+	if ov, ok := x.Content.(*SOStateMessage_Delta); ok {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("delta")
+		ov.Delta.MarshalProtoJSON(s.WithField("delta"))
+	}
+	if ov, ok := x.Content.(*SOStateMessage_Error); ok {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("error")
+		ov.Error.MarshalProtoJSON(s.WithField("error"))
+	}
+	if ov, ok := x.Content.(*SOStateMessage_ConfigChanged); ok {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("configChanged")
+		ov.ConfigChanged.MarshalProtoJSON(s.WithField("configChanged"))
 	}
 	if x.ConfigChain != nil || s.HasField("configChain") {
 		s.WriteMoreIf(&wroteField)
@@ -23598,6 +24012,11 @@ func (x *SOStateMessage) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("catalogSequence")
 		s.WriteUint64(x.CatalogSequence)
+	}
+	if ov, ok := x.Content.(*SOStateMessage_Index); ok {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("index")
+		ov.Index.MarshalProtoJSON(s.WithField("index"))
 	}
 	s.WriteObjectEnd()
 }
@@ -23665,12 +24084,342 @@ func (x *SOStateMessage) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "catalog_sequence", "catalogSequence":
 			s.AddField("catalog_sequence")
 			x.CatalogSequence = s.ReadUint64()
+		case "index":
+			ov := &SOStateMessage_Index{}
+			x.Content = ov
+			if s.ReadNil() {
+				ov.Index = nil
+				return
+			}
+			ov.Index = &SOStateIndex{}
+			ov.Index.UnmarshalProtoJSON(s.WithField("index", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the SOStateMessage from JSON.
 func (x *SOStateMessage) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SOStateIndex message to JSON.
+func (x *SOStateIndex) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Root) > 0 || s.HasField("root") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("root")
+		s.WriteBytes(x.Root)
+	}
+	if len(x.Invites) > 0 || s.HasField("invites") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("invites")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Invites {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("invites"))
+		}
+		s.WriteArrayEnd()
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SOStateIndex to JSON.
+func (x *SOStateIndex) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SOStateIndex message from JSON.
+func (x *SOStateIndex) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "root":
+			s.AddField("root")
+			x.Root = s.ReadBytes()
+		case "invites":
+			s.AddField("invites")
+			if s.ReadNil() {
+				x.Invites = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Invites = append(x.Invites, nil)
+					return
+				}
+				v := &sobject.SOInvite{}
+				v.UnmarshalProtoJSON(s.WithField("invites", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Invites = append(x.Invites, v)
+			})
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SOStateIndex from JSON.
+func (x *SOStateIndex) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SOStatePiecesRequest message to JSON.
+func (x *SOStatePiecesRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Root) > 0 || s.HasField("root") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("root")
+		s.WriteBytes(x.Root)
+	}
+	if len(x.Ranges) > 0 || s.HasField("ranges") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("ranges")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Ranges {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("ranges"))
+		}
+		s.WriteArrayEnd()
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SOStatePiecesRequest to JSON.
+func (x *SOStatePiecesRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SOStatePiecesRequest message from JSON.
+func (x *SOStatePiecesRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "root":
+			s.AddField("root")
+			x.Root = s.ReadBytes()
+		case "ranges":
+			s.AddField("ranges")
+			if s.ReadNil() {
+				x.Ranges = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Ranges = append(x.Ranges, nil)
+					return
+				}
+				v := &SOStatePieceRange{}
+				v.UnmarshalProtoJSON(s.WithField("ranges", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Ranges = append(x.Ranges, v)
+			})
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SOStatePiecesRequest from JSON.
+func (x *SOStatePiecesRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SOStatePieceRange message to JSON.
+func (x *SOStatePieceRange) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Hash) > 0 || s.HasField("hash") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hash")
+		s.WriteBytes(x.Hash)
+	}
+	if x.Offset != 0 || s.HasField("offset") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("offset")
+		s.WriteUint64(x.Offset)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SOStatePieceRange to JSON.
+func (x *SOStatePieceRange) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SOStatePieceRange message from JSON.
+func (x *SOStatePieceRange) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "hash":
+			s.AddField("hash")
+			x.Hash = s.ReadBytes()
+		case "offset":
+			s.AddField("offset")
+			x.Offset = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SOStatePieceRange from JSON.
+func (x *SOStatePieceRange) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SOStatePiecesResponse message to JSON.
+func (x *SOStatePiecesResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Pieces) > 0 || s.HasField("pieces") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pieces")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Pieces {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("pieces"))
+		}
+		s.WriteArrayEnd()
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SOStatePiecesResponse to JSON.
+func (x *SOStatePiecesResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SOStatePiecesResponse message from JSON.
+func (x *SOStatePiecesResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "pieces":
+			s.AddField("pieces")
+			if s.ReadNil() {
+				x.Pieces = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Pieces = append(x.Pieces, nil)
+					return
+				}
+				v := &SOStatePiece{}
+				v.UnmarshalProtoJSON(s.WithField("pieces", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Pieces = append(x.Pieces, v)
+			})
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SOStatePiecesResponse from JSON.
+func (x *SOStatePiecesResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SOStatePiece message to JSON.
+func (x *SOStatePiece) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Hash) > 0 || s.HasField("hash") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hash")
+		s.WriteBytes(x.Hash)
+	}
+	if x.TotalSize != 0 || s.HasField("totalSize") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("totalSize")
+		s.WriteUint64(x.TotalSize)
+	}
+	if x.Offset != 0 || s.HasField("offset") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("offset")
+		s.WriteUint64(x.Offset)
+	}
+	if len(x.Data) > 0 || s.HasField("data") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("data")
+		s.WriteBytes(x.Data)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SOStatePiece to JSON.
+func (x *SOStatePiece) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SOStatePiece message from JSON.
+func (x *SOStatePiece) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "hash":
+			s.AddField("hash")
+			x.Hash = s.ReadBytes()
+		case "total_size", "totalSize":
+			s.AddField("total_size")
+			x.TotalSize = s.ReadUint64()
+		case "offset":
+			s.AddField("offset")
+			x.Offset = s.ReadUint64()
+		case "data":
+			s.AddField("data")
+			x.Data = s.ReadBytes()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SOStatePiece from JSON.
+func (x *SOStatePiece) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -39449,6 +40198,266 @@ func (m *SOStateMessage_ConfigChanged) MarshalToSizedBufferVT(dAtA []byte) (int,
 	return len(dAtA) - i, nil
 }
 
+func (m *SOStateMessage_Index) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOStateMessage_Index) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Index != nil {
+		size, err := m.Index.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x42
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x42
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOStateIndex) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SOStateIndex) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOStateIndex) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Invites) > 0 {
+		for iNdEx := len(m.Invites) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Invites[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if len(m.Root) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Root)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOStatePiecesRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SOStatePiecesRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOStatePiecesRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Ranges) > 0 {
+		for iNdEx := len(m.Ranges) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Ranges[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if len(m.Root) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Root)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOStatePieceRange) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SOStatePieceRange) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOStatePieceRange) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Offset != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Offset))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.Hash) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Hash)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOStatePiecesResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SOStatePiecesResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOStatePiecesResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Pieces) > 0 {
+		for iNdEx := len(m.Pieces) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Pieces[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOStatePiece) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SOStatePiece) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOStatePiece) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Data) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Data)
+		i--
+		dAtA[i] = 0x22
+	}
+	if m.Offset != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Offset))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.TotalSize != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TotalSize))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.Hash) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Hash)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *SOStateError) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -52317,6 +53326,91 @@ func (m *SOStateMessage_ConfigChanged) SizeVT() (n int) {
 	return n
 }
 
+func (m *SOStateMessage_Index) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Index != nil {
+		l = m.Index.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *SOStateIndex) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Root)
+	for _, e := range m.Invites {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SOStatePiecesRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Root)
+	for _, e := range m.Ranges {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SOStatePieceRange) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Hash)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Offset)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SOStatePiecesResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	for _, e := range m.Pieces {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SOStatePiece) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Hash)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TotalSize)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Offset)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Data)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *SOStateError) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -56551,6 +57645,13 @@ func (x *SOStateMessage) MarshalProtoText() string {
 		} else {
 			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.ConfigChanged)
 		}
+	case *SOStateMessage_Index:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "index")
+		if body.Index == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SOStateIndex{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Index)
+		}
 	}
 	if x.ConfigChain != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "config_chain")
@@ -56564,6 +57665,124 @@ func (x *SOStateMessage) MarshalProtoText() string {
 }
 
 func (x *SOStateMessage) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SOStateIndex) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SOStateIndex")
+	if len(x.Root) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "root")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Root)
+	}
+	if len(x.Invites) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "invites")
+		for i, v := range x.Invites {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &sobject.SOInvite{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SOStateIndex) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SOStatePiecesRequest) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SOStatePiecesRequest")
+	if len(x.Root) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "root")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Root)
+	}
+	if len(x.Ranges) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "ranges")
+		for i, v := range x.Ranges {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &SOStatePieceRange{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SOStatePiecesRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SOStatePieceRange) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SOStatePieceRange")
+	if len(x.Hash) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "hash")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Hash)
+	}
+	if x.Offset != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "offset")
+		protobuf_go_lite.TextWriteUint(&sb, x.Offset)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SOStatePieceRange) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SOStatePiecesResponse) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SOStatePiecesResponse")
+	if len(x.Pieces) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "pieces")
+		for i, v := range x.Pieces {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &SOStatePiece{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SOStatePiecesResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SOStatePiece) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SOStatePiece")
+	if len(x.Hash) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "hash")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Hash)
+	}
+	if x.TotalSize != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "total_size")
+		protobuf_go_lite.TextWriteUint(&sb, x.TotalSize)
+	}
+	if x.Offset != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "offset")
+		protobuf_go_lite.TextWriteUint(&sb, x.Offset)
+	}
+	if len(x.Data) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "data")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Data)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SOStatePiece) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -63168,6 +64387,347 @@ func (m *SOStateMessage) UnmarshalVT(dAtA []byte) error {
 			}
 			m.CatalogSequence = 0
 			m.CatalogSequence, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Index", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.Content.(*SOStateMessage_Index); ok {
+				if err := oneof.Index.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &SOStateIndex{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.Content = &SOStateMessage_Index{Index: v}
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SOStateIndex) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SOStateIndex: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SOStateIndex: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Root", wireType)
+			}
+			m.Root, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Root, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Invites", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Invites = append(m.Invites, &sobject.SOInvite{})
+			if err := m.Invites[len(m.Invites)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SOStatePiecesRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SOStatePiecesRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SOStatePiecesRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Root", wireType)
+			}
+			m.Root, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Root, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Ranges", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Ranges = append(m.Ranges, &SOStatePieceRange{})
+			if err := m.Ranges[len(m.Ranges)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SOStatePieceRange) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SOStatePieceRange: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SOStatePieceRange: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Hash", wireType)
+			}
+			m.Hash, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Hash, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Offset", wireType)
+			}
+			m.Offset = 0
+			m.Offset, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SOStatePiecesResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SOStatePiecesResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SOStatePiecesResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Pieces", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Pieces = append(m.Pieces, &SOStatePiece{})
+			if err := m.Pieces[len(m.Pieces)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SOStatePiece) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SOStatePiece: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SOStatePiece: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Hash", wireType)
+			}
+			m.Hash, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Hash, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TotalSize", wireType)
+			}
+			m.TotalSize = 0
+			m.TotalSize, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Offset", wireType)
+			}
+			m.Offset = 0
+			m.Offset, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Data", wireType)
+			}
+			m.Data, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Data, dAtA, iNdEx)
 			if err != nil {
 				return err
 			}

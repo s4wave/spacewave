@@ -149,6 +149,11 @@ message SOStateMessage {
     SOStateError error = 4;
     // ConfigChanged carries the new config after a participant role change.
     .sobject.SharedObjectConfig config_changed = 5;
+    // Index names a state too large for one response by its descriptor hash.
+    // The server sends it only to a client that asked for a paged read and
+    // only in place of a snapshot. The client then fetches the state's pieces
+    // with SOStatePiecesRequest.
+    SOStateIndex index = 8;
   }
   // ConfigChain carries the config-chain entries and key epochs that verify the
   // snapshot's config_chain_hash. State responses include it so clients do not
@@ -159,6 +164,56 @@ message SOStateMessage {
   // or below it, so a receiver shows the state once its manifest pull cursor
   // reaches this sequence. Zero means the sender did not stamp one.
   uint64 catalog_sequence = 7;
+}
+
+// SOStateIndex names a Shared Object state by the hash of its state index
+// descriptor. The descriptor, its nodes and its records are the state's
+// pieces, each named by its hash. The index leaves out the state's invites,
+// so they travel here.
+message SOStateIndex {
+  // Root is the descriptor hash.
+  bytes root = 1;
+  // Invites are the state's invites.
+  repeated .sobject.SOInvite invites = 2;
+}
+
+// SOStatePiecesRequest asks for byte ranges of pieces of the state root names.
+// The server answers only while root names its current state.
+message SOStatePiecesRequest {
+  // Root is the descriptor hash from SOStateIndex.
+  bytes root = 1;
+  // Ranges are the wanted pieces, each from an offset to its end.
+  repeated SOStatePieceRange ranges = 2;
+}
+
+// SOStatePieceRange asks for one piece from offset.
+message SOStatePieceRange {
+  // Hash names the piece.
+  bytes hash = 1;
+  // Offset is the first byte wanted.
+  uint64 offset = 2;
+}
+
+// SOStatePiecesResponse answers the requested ranges in request order until
+// the response reaches the server's size bound. The last piece may stop
+// before its end, and ranges past the bound are left out; the client asks
+// again from where each stopped.
+message SOStatePiecesResponse {
+  // Pieces holds the answered ranges.
+  repeated SOStatePiece pieces = 1;
+}
+
+// SOStatePiece carries the bytes of a piece from offset. The client checks
+// the whole piece against its hash once every range arrived.
+message SOStatePiece {
+  // Hash names the piece.
+  bytes hash = 1;
+  // TotalSize is the length of the whole piece.
+  uint64 total_size = 2;
+  // Offset is the position of data in the piece.
+  uint64 offset = 3;
+  // Data is the range's bytes.
+  bytes data = 4;
 }
 
 // SOStateError is a server-side error notification sent to subscribers.

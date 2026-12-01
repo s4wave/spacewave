@@ -745,6 +745,7 @@ export interface SOStateMessage {
     | { value: SOStateDelta; case: 'delta' }
     | { value: SOStateError; case: 'error' }
     | { value: SharedObjectConfig; case: 'configChanged' }
+    | { value: SOStateIndex; case: 'index' }
 }
 
 export const SOStateMessage: MessageType<SOStateMessage> =
@@ -758,6 +759,143 @@ export const SOStateMessage: MessageType<SOStateMessage> =
       [5, 'config_changed', 11, 0, SharedObjectConfig.codec, 'content'],
       [6, 'config_chain', 11, 0, SOConfigChainResponse.codec],
       [7, 'catalog_sequence', 4],
+      [8, 'index', 11, 0, SOStateIndex.codec, 'content'],
+    ],
+  )
+
+/**
+ * SOStateIndex names a Shared Object state by the hash of its state index
+ * descriptor. The descriptor, its nodes and its records are the state's
+ * pieces, each named by its hash. The index leaves out the state's invites,
+ * so they travel here.
+ *
+ * @generated from message provider.spacewave.api.SOStateIndex
+ */
+export interface SOStateIndex {
+  /**
+   * Root is the descriptor hash.
+   */
+  root?: Uint8Array
+  /**
+   * Invites are the state's invites.
+   */
+  invites?: SOInvite[]
+}
+
+export const SOStateIndex: MessageType<SOStateIndex> =
+  /* @__PURE__ */ createMessageType<SOStateIndex>(
+    'provider.spacewave.api.SOStateIndex',
+    () => [
+      [1, 'root', 12],
+      [2, 'invites', 11, 1, SOInvite.codec],
+    ],
+  )
+
+/**
+ * SOStatePiecesRequest asks for byte ranges of pieces of the state root names.
+ * The server answers only while root names its current state.
+ *
+ * @generated from message provider.spacewave.api.SOStatePiecesRequest
+ */
+export interface SOStatePiecesRequest {
+  /**
+   * Root is the descriptor hash from SOStateIndex.
+   */
+  root?: Uint8Array
+  /**
+   * Ranges are the wanted pieces, each from an offset to its end.
+   */
+  ranges?: SOStatePieceRange[]
+}
+
+export const SOStatePiecesRequest: MessageType<SOStatePiecesRequest> =
+  /* @__PURE__ */ createMessageType<SOStatePiecesRequest>(
+    'provider.spacewave.api.SOStatePiecesRequest',
+    () => [
+      [1, 'root', 12],
+      [2, 'ranges', 11, 1, SOStatePieceRange.codec],
+    ],
+  )
+
+/**
+ * SOStatePieceRange asks for one piece from offset.
+ *
+ * @generated from message provider.spacewave.api.SOStatePieceRange
+ */
+export interface SOStatePieceRange {
+  /**
+   * Hash names the piece.
+   */
+  hash?: Uint8Array
+  /**
+   * Offset is the first byte wanted.
+   */
+  offset?: bigint
+}
+
+export const SOStatePieceRange: MessageType<SOStatePieceRange> =
+  /* @__PURE__ */ createMessageType<SOStatePieceRange>(
+    'provider.spacewave.api.SOStatePieceRange',
+    () => [
+      [1, 'hash', 12],
+      [2, 'offset', 4],
+    ],
+  )
+
+/**
+ * SOStatePiecesResponse answers the requested ranges in request order until
+ * the response reaches the server's size bound. The last piece may stop
+ * before its end, and ranges past the bound are left out; the client asks
+ * again from where each stopped.
+ *
+ * @generated from message provider.spacewave.api.SOStatePiecesResponse
+ */
+export interface SOStatePiecesResponse {
+  /**
+   * Pieces holds the answered ranges.
+   */
+  pieces?: SOStatePiece[]
+}
+
+export const SOStatePiecesResponse: MessageType<SOStatePiecesResponse> =
+  /* @__PURE__ */ createMessageType<SOStatePiecesResponse>(
+    'provider.spacewave.api.SOStatePiecesResponse',
+    () => [[1, 'pieces', 11, 1, SOStatePiece.codec]],
+  )
+
+/**
+ * SOStatePiece carries the bytes of a piece from offset. The client checks
+ * the whole piece against its hash once every range arrived.
+ *
+ * @generated from message provider.spacewave.api.SOStatePiece
+ */
+export interface SOStatePiece {
+  /**
+   * Hash names the piece.
+   */
+  hash?: Uint8Array
+  /**
+   * TotalSize is the length of the whole piece.
+   */
+  totalSize?: bigint
+  /**
+   * Offset is the position of data in the piece.
+   */
+  offset?: bigint
+  /**
+   * Data is the range's bytes.
+   */
+  data?: Uint8Array
+}
+
+export const SOStatePiece: MessageType<SOStatePiece> =
+  /* @__PURE__ */ createMessageType<SOStatePiece>(
+    'provider.spacewave.api.SOStatePiece',
+    () => [
+      [1, 'hash', 12],
+      [2, 'total_size', 4],
+      [3, 'offset', 4],
+      [4, 'data', 12],
     ],
   )
 
