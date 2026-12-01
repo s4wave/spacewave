@@ -2055,7 +2055,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/sobject/sync": {
-          "hash": "b117f20fa6d15dc1b62464ccad4872dcb85979e1cbc0302cc2e460e2e881bd35",
+          "hash": "320e0e118df97dabd72b5ad466d421217f6490d3bd01097517db45b8f0b52005",
           "generatedFiles": [
             "core/sobject/sync/sync.pb.go",
             "core/sobject/sync/sync.pb.ts"

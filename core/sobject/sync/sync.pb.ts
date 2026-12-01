@@ -31,6 +31,8 @@ export interface SOSyncMessage {
     | { value: SOSyncRecoveryRequired; case: 'recoveryRequired' }
     | { value: SOSyncBranch; case: 'branch' }
     | { value: SOSyncConfigSuffix; case: 'configSuffix' }
+    | { value: SOSyncPieceRequest; case: 'pieceRequest' }
+    | { value: SOSyncPiece; case: 'piece' }
 }
 
 export const SOSyncMessage: MessageType<SOSyncMessage> =
@@ -48,6 +50,8 @@ export const SOSyncMessage: MessageType<SOSyncMessage> =
       [10, 'recovery_required', 11, 0, SOSyncRecoveryRequired.codec, 'body'],
       [11, 'branch', 11, 0, SOSyncBranch.codec, 'body'],
       [12, 'config_suffix', 11, 0, SOSyncConfigSuffix.codec, 'body'],
+      [13, 'piece_request', 11, 0, SOSyncPieceRequest.codec, 'body'],
+      [14, 'piece', 11, 0, SOSyncPiece.codec, 'body'],
     ],
   )
 
@@ -326,8 +330,10 @@ export interface SOSyncHead {
    */
   configSeqno?: bigint
   /**
-   * StateHash is SHA-256 of the serialized transferable snapshot. The hash
-   * grants no authority.
+   * StateHash names the advertised state without granting authority. Under
+   * alpha/so-sync/2 it is SHA-256 of the serialized transferable snapshot.
+   * Under alpha/so-sync/3 it is the hash of the state's index descriptor
+   * (sobject_stateindex.DescriptorHash).
    */
   stateHash?: Uint8Array
 }
@@ -364,7 +370,8 @@ export interface SOSyncHistoryRequest {
   floorSeqno?: bigint
   /**
    * Held identifies the records the receiver holds and the snapshot omits.
-   * Held is empty when the record hashes would not fit in one frame.
+   * Held is empty when the record hashes would not fit in one frame, and
+   * always under alpha/so-sync/3, where the receiver fetches pieces instead.
    */
   held?: SOSyncHeld
 }
@@ -478,4 +485,84 @@ export const SOSyncRecoveryRequired: MessageType<SOSyncRecoveryRequired> =
   /* @__PURE__ */ createMessageType<SOSyncRecoveryRequired>(
     'sobject.sync.SOSyncRecoveryRequired',
     () => [[1, 'revision', 4]],
+  )
+
+/**
+ * SOSyncPieceRequest asks for a byte range of one piece of the pinned
+ * advertised state under alpha/so-sync/3: its index descriptor, an index node
+ * or a record, named by its sobject_stateindex hash. The sender serves only
+ * pieces of the state it pinned for revision.
+ *
+ * @generated from message sobject.sync.SOSyncPieceRequest
+ */
+export interface SOSyncPieceRequest {
+  /**
+   * Revision identifies the peer's pinned advertisement.
+   */
+  revision?: bigint
+  /**
+   * Hash names the piece.
+   */
+  hash?: Uint8Array
+  /**
+   * Offset is the first byte requested.
+   */
+  offset?: bigint
+  /**
+   * Length is the most bytes requested.
+   */
+  length?: number
+}
+
+export const SOSyncPieceRequest: MessageType<SOSyncPieceRequest> =
+  /* @__PURE__ */ createMessageType<SOSyncPieceRequest>(
+    'sobject.sync.SOSyncPieceRequest',
+    () => [
+      [1, 'revision', 4],
+      [2, 'hash', 12],
+      [3, 'offset', 4],
+      [4, 'length', 13],
+    ],
+  )
+
+/**
+ * SOSyncPiece carries the bytes of a piece from offset, at most the requested
+ * length. The receiver checks the whole piece against its hash once every
+ * range arrived.
+ *
+ * @generated from message sobject.sync.SOSyncPiece
+ */
+export interface SOSyncPiece {
+  /**
+   * Revision identifies the pinned advertisement.
+   */
+  revision?: bigint
+  /**
+   * Hash names the piece.
+   */
+  hash?: Uint8Array
+  /**
+   * TotalSize is the length of the whole piece.
+   */
+  totalSize?: bigint
+  /**
+   * Offset is the position of data in the piece.
+   */
+  offset?: bigint
+  /**
+   * Data is the range's bytes.
+   */
+  data?: Uint8Array
+}
+
+export const SOSyncPiece: MessageType<SOSyncPiece> =
+  /* @__PURE__ */ createMessageType<SOSyncPiece>(
+    'sobject.sync.SOSyncPiece',
+    () => [
+      [1, 'revision', 4],
+      [2, 'hash', 12],
+      [3, 'total_size', 4],
+      [4, 'offset', 4],
+      [5, 'data', 12],
+    ],
   )

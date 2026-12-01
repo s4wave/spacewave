@@ -32,6 +32,8 @@ type SOSyncMessage struct {
 	//	*SOSyncMessage_RecoveryRequired
 	//	*SOSyncMessage_Branch
 	//	*SOSyncMessage_ConfigSuffix
+	//	*SOSyncMessage_PieceRequest
+	//	*SOSyncMessage_Piece
 	Body isSOSyncMessage_Body `protobuf_oneof:"body"`
 }
 
@@ -125,6 +127,20 @@ func (x *SOSyncMessage) GetConfigSuffix() *SOSyncConfigSuffix {
 	return nil
 }
 
+func (x *SOSyncMessage) GetPieceRequest() *SOSyncPieceRequest {
+	if x, ok := x.GetBody().(*SOSyncMessage_PieceRequest); ok {
+		return x.PieceRequest
+	}
+	return nil
+}
+
+func (x *SOSyncMessage) GetPiece() *SOSyncPiece {
+	if x, ok := x.GetBody().(*SOSyncMessage_Piece); ok {
+		return x.Piece
+	}
+	return nil
+}
+
 type isSOSyncMessage_Body interface {
 	isSOSyncMessage_Body()
 }
@@ -185,6 +201,17 @@ type SOSyncMessage_ConfigSuffix struct {
 	ConfigSuffix *SOSyncConfigSuffix `protobuf:"bytes,12,opt,name=config_suffix,json=configSuffix,proto3,oneof"`
 }
 
+type SOSyncMessage_PieceRequest struct {
+	// PieceRequest asks for a byte range of one piece of the advertised state,
+	// under alpha/so-sync/3.
+	PieceRequest *SOSyncPieceRequest `protobuf:"bytes,13,opt,name=piece_request,json=pieceRequest,proto3,oneof"`
+}
+
+type SOSyncMessage_Piece struct {
+	// Piece answers a PieceRequest.
+	Piece *SOSyncPiece `protobuf:"bytes,14,opt,name=piece,proto3,oneof"`
+}
+
 func (*SOSyncMessage_Snapshot) isSOSyncMessage_Body() {}
 
 func (*SOSyncMessage_Ack) isSOSyncMessage_Body() {}
@@ -206,6 +233,10 @@ func (*SOSyncMessage_RecoveryRequired) isSOSyncMessage_Body() {}
 func (*SOSyncMessage_Branch) isSOSyncMessage_Body() {}
 
 func (*SOSyncMessage_ConfigSuffix) isSOSyncMessage_Body() {}
+
+func (*SOSyncMessage_PieceRequest) isSOSyncMessage_Body() {}
+
+func (*SOSyncMessage_Piece) isSOSyncMessage_Body() {}
 
 // SOSyncSnapshot is the advertised SOState exchanged after mutual
 // authentication, less the records the request said the receiver holds. The
@@ -555,8 +586,10 @@ type SOSyncHead struct {
 	ConfigHash []byte `protobuf:"bytes,2,opt,name=config_hash,json=configHash,proto3" json:"configHash,omitempty"`
 	// ConfigSeqno is the configuration-chain sequence at ConfigHash.
 	ConfigSeqno uint64 `protobuf:"varint,3,opt,name=config_seqno,json=configSeqno,proto3" json:"configSeqno,omitempty"`
-	// StateHash is SHA-256 of the serialized transferable snapshot. The hash
-	// grants no authority.
+	// StateHash names the advertised state without granting authority. Under
+	// alpha/so-sync/2 it is SHA-256 of the serialized transferable snapshot.
+	// Under alpha/so-sync/3 it is the hash of the state's index descriptor
+	// (sobject_stateindex.DescriptorHash).
 	StateHash []byte `protobuf:"bytes,4,opt,name=state_hash,json=stateHash,proto3" json:"stateHash,omitempty"`
 }
 
@@ -605,7 +638,8 @@ type SOSyncHistoryRequest struct {
 	// sender that does not hold base_hash sends its branch above it instead.
 	FloorSeqno uint64 `protobuf:"varint,3,opt,name=floor_seqno,json=floorSeqno,proto3" json:"floorSeqno,omitempty"`
 	// Held identifies the records the receiver holds and the snapshot omits.
-	// Held is empty when the record hashes would not fit in one frame.
+	// Held is empty when the record hashes would not fit in one frame, and
+	// always under alpha/so-sync/3, where the receiver fetches pieces instead.
 	Held *SOSyncHeld `protobuf:"bytes,4,opt,name=held,proto3" json:"held,omitempty"`
 }
 
@@ -757,6 +791,114 @@ func (x *SOSyncRecoveryRequired) GetRevision() uint64 {
 		return x.Revision
 	}
 	return 0
+}
+
+// SOSyncPieceRequest asks for a byte range of one piece of the pinned
+// advertised state under alpha/so-sync/3: its index descriptor, an index node
+// or a record, named by its sobject_stateindex hash. The sender serves only
+// pieces of the state it pinned for revision.
+type SOSyncPieceRequest struct {
+	unknownFields []byte
+	// Revision identifies the peer's pinned advertisement.
+	Revision uint64 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	// Hash names the piece.
+	Hash []byte `protobuf:"bytes,2,opt,name=hash,proto3" json:"hash,omitempty"`
+	// Offset is the first byte requested.
+	Offset uint64 `protobuf:"varint,3,opt,name=offset,proto3" json:"offset,omitempty"`
+	// Length is the most bytes requested.
+	Length uint32 `protobuf:"varint,4,opt,name=length,proto3" json:"length,omitempty"`
+}
+
+func (x *SOSyncPieceRequest) Reset() {
+	*x = SOSyncPieceRequest{}
+}
+
+func (*SOSyncPieceRequest) ProtoMessage() {}
+
+func (x *SOSyncPieceRequest) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *SOSyncPieceRequest) GetHash() []byte {
+	if x != nil {
+		return x.Hash
+	}
+	return nil
+}
+
+func (x *SOSyncPieceRequest) GetOffset() uint64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *SOSyncPieceRequest) GetLength() uint32 {
+	if x != nil {
+		return x.Length
+	}
+	return 0
+}
+
+// SOSyncPiece carries the bytes of a piece from offset, at most the requested
+// length. The receiver checks the whole piece against its hash once every
+// range arrived.
+type SOSyncPiece struct {
+	unknownFields []byte
+	// Revision identifies the pinned advertisement.
+	Revision uint64 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	// Hash names the piece.
+	Hash []byte `protobuf:"bytes,2,opt,name=hash,proto3" json:"hash,omitempty"`
+	// TotalSize is the length of the whole piece.
+	TotalSize uint64 `protobuf:"varint,3,opt,name=total_size,json=totalSize,proto3" json:"totalSize,omitempty"`
+	// Offset is the position of data in the piece.
+	Offset uint64 `protobuf:"varint,4,opt,name=offset,proto3" json:"offset,omitempty"`
+	// Data is the range's bytes.
+	Data []byte `protobuf:"bytes,5,opt,name=data,proto3" json:"data,omitempty"`
+}
+
+func (x *SOSyncPiece) Reset() {
+	*x = SOSyncPiece{}
+}
+
+func (*SOSyncPiece) ProtoMessage() {}
+
+func (x *SOSyncPiece) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *SOSyncPiece) GetHash() []byte {
+	if x != nil {
+		return x.Hash
+	}
+	return nil
+}
+
+func (x *SOSyncPiece) GetTotalSize() uint64 {
+	if x != nil {
+		return x.TotalSize
+	}
+	return 0
+}
+
+func (x *SOSyncPiece) GetOffset() uint64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *SOSyncPiece) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
 }
 
 func (m *SOSyncMessage) CloneVT() *SOSyncMessage {
@@ -917,6 +1059,32 @@ func (m *SOSyncMessage_ConfigSuffix) CloneVT() *SOSyncMessage_ConfigSuffix {
 }
 
 func (m *SOSyncMessage_ConfigSuffix) CloneOneofVT() isSOSyncMessage_Body {
+	return m.CloneVT()
+}
+
+func (m *SOSyncMessage_PieceRequest) CloneVT() *SOSyncMessage_PieceRequest {
+	if m == nil {
+		return (*SOSyncMessage_PieceRequest)(nil)
+	}
+	r := new(SOSyncMessage_PieceRequest)
+	r.PieceRequest = protobuf_go_lite.CloneVTValue(m.PieceRequest)
+	return r
+}
+
+func (m *SOSyncMessage_PieceRequest) CloneOneofVT() isSOSyncMessage_Body {
+	return m.CloneVT()
+}
+
+func (m *SOSyncMessage_Piece) CloneVT() *SOSyncMessage_Piece {
+	if m == nil {
+		return (*SOSyncMessage_Piece)(nil)
+	}
+	r := new(SOSyncMessage_Piece)
+	r.Piece = protobuf_go_lite.CloneVTValue(m.Piece)
+	return r
+}
+
+func (m *SOSyncMessage_Piece) CloneOneofVT() isSOSyncMessage_Body {
 	return m.CloneVT()
 }
 
@@ -1172,6 +1340,45 @@ func (m *SOSyncRecoveryRequired) CloneMessageVT() protobuf_go_lite.CloneMessage 
 	return m.CloneVT()
 }
 
+func (m *SOSyncPieceRequest) CloneVT() *SOSyncPieceRequest {
+	if m == nil {
+		return (*SOSyncPieceRequest)(nil)
+	}
+	r := new(SOSyncPieceRequest)
+	r.Revision = m.Revision
+	r.Offset = m.Offset
+	r.Length = m.Length
+	r.Hash = protobuf_go_lite.CloneBytes(m.Hash)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SOSyncPieceRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SOSyncPiece) CloneVT() *SOSyncPiece {
+	if m == nil {
+		return (*SOSyncPiece)(nil)
+	}
+	r := new(SOSyncPiece)
+	r.Revision = m.Revision
+	r.TotalSize = m.TotalSize
+	r.Offset = m.Offset
+	r.Hash = protobuf_go_lite.CloneBytes(m.Hash)
+	r.Data = protobuf_go_lite.CloneBytes(m.Data)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SOSyncPiece) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (this *SOSyncMessage) EqualVT(that *SOSyncMessage) bool {
 	if this == that {
 		return true
@@ -1383,6 +1590,40 @@ func (this *SOSyncMessage_ConfigSuffix) EqualVT(thatIface isSOSyncMessage_Body) 
 		return false
 	}
 	if !protobuf_go_lite.EqualVTImplicit(this.ConfigSuffix, that.ConfigSuffix, func() *SOSyncConfigSuffix { return &SOSyncConfigSuffix{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *SOSyncMessage_PieceRequest) EqualVT(thatIface isSOSyncMessage_Body) bool {
+	that, ok := thatIface.(*SOSyncMessage_PieceRequest)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.PieceRequest, that.PieceRequest, func() *SOSyncPieceRequest { return &SOSyncPieceRequest{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *SOSyncMessage_Piece) EqualVT(thatIface isSOSyncMessage_Body) bool {
+	that, ok := thatIface.(*SOSyncMessage_Piece)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Piece, that.Piece, func() *SOSyncPiece { return &SOSyncPiece{} }) {
 		return false
 	}
 	return true
@@ -1752,6 +1993,67 @@ func (this *SOSyncRecoveryRequired) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *SOSyncPieceRequest) EqualVT(that *SOSyncPieceRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Revision != that.Revision {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Hash, that.Hash) {
+		return false
+	}
+	if this.Offset != that.Offset {
+		return false
+	}
+	if this.Length != that.Length {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SOSyncPieceRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SOSyncPieceRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SOSyncPiece) EqualVT(that *SOSyncPiece) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Revision != that.Revision {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Hash, that.Hash) {
+		return false
+	}
+	if this.TotalSize != that.TotalSize {
+		return false
+	}
+	if this.Offset != that.Offset {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Data, that.Data) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SOSyncPiece) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SOSyncPiece)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 // MarshalProtoJSON marshals the SOSyncMessage message to JSON.
 func (x *SOSyncMessage) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -1806,6 +2108,14 @@ func (x *SOSyncMessage) MarshalProtoJSON(s *json.MarshalState) {
 			s.WriteMoreIf(&wroteField)
 			s.WriteObjectField("configSuffix")
 			ov.ConfigSuffix.MarshalProtoJSON(s.WithField("configSuffix"))
+		case *SOSyncMessage_PieceRequest:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("pieceRequest")
+			ov.PieceRequest.MarshalProtoJSON(s.WithField("pieceRequest"))
+		case *SOSyncMessage_Piece:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("piece")
+			ov.Piece.MarshalProtoJSON(s.WithField("piece"))
 		}
 	}
 	s.WriteObjectEnd()
@@ -1924,6 +2234,24 @@ func (x *SOSyncMessage) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			ov.ConfigSuffix = &SOSyncConfigSuffix{}
 			ov.ConfigSuffix.UnmarshalProtoJSON(s.WithField("config_suffix", true))
+		case "piece_request", "pieceRequest":
+			ov := &SOSyncMessage_PieceRequest{}
+			x.Body = ov
+			if s.ReadNil() {
+				ov.PieceRequest = nil
+				return
+			}
+			ov.PieceRequest = &SOSyncPieceRequest{}
+			ov.PieceRequest.UnmarshalProtoJSON(s.WithField("piece_request", true))
+		case "piece":
+			ov := &SOSyncMessage_Piece{}
+			x.Body = ov
+			if s.ReadNil() {
+				ov.Piece = nil
+				return
+			}
+			ov.Piece = &SOSyncPiece{}
+			ov.Piece.UnmarshalProtoJSON(s.WithField("piece", true))
 		}
 	})
 }
@@ -2895,6 +3223,146 @@ func (x *SOSyncRecoveryRequired) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the SOSyncPieceRequest message to JSON.
+func (x *SOSyncPieceRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Revision != 0 || s.HasField("revision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("revision")
+		s.WriteUint64(x.Revision)
+	}
+	if len(x.Hash) > 0 || s.HasField("hash") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hash")
+		s.WriteBytes(x.Hash)
+	}
+	if x.Offset != 0 || s.HasField("offset") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("offset")
+		s.WriteUint64(x.Offset)
+	}
+	if x.Length != 0 || s.HasField("length") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("length")
+		s.WriteUint32(x.Length)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SOSyncPieceRequest to JSON.
+func (x *SOSyncPieceRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SOSyncPieceRequest message from JSON.
+func (x *SOSyncPieceRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "revision":
+			s.AddField("revision")
+			x.Revision = s.ReadUint64()
+		case "hash":
+			s.AddField("hash")
+			x.Hash = s.ReadBytes()
+		case "offset":
+			s.AddField("offset")
+			x.Offset = s.ReadUint64()
+		case "length":
+			s.AddField("length")
+			x.Length = s.ReadUint32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SOSyncPieceRequest from JSON.
+func (x *SOSyncPieceRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SOSyncPiece message to JSON.
+func (x *SOSyncPiece) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Revision != 0 || s.HasField("revision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("revision")
+		s.WriteUint64(x.Revision)
+	}
+	if len(x.Hash) > 0 || s.HasField("hash") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hash")
+		s.WriteBytes(x.Hash)
+	}
+	if x.TotalSize != 0 || s.HasField("totalSize") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("totalSize")
+		s.WriteUint64(x.TotalSize)
+	}
+	if x.Offset != 0 || s.HasField("offset") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("offset")
+		s.WriteUint64(x.Offset)
+	}
+	if len(x.Data) > 0 || s.HasField("data") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("data")
+		s.WriteBytes(x.Data)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SOSyncPiece to JSON.
+func (x *SOSyncPiece) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SOSyncPiece message from JSON.
+func (x *SOSyncPiece) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "revision":
+			s.AddField("revision")
+			x.Revision = s.ReadUint64()
+		case "hash":
+			s.AddField("hash")
+			x.Hash = s.ReadBytes()
+		case "total_size", "totalSize":
+			s.AddField("total_size")
+			x.TotalSize = s.ReadUint64()
+		case "offset":
+			s.AddField("offset")
+			x.Offset = s.ReadUint64()
+		case "data":
+			s.AddField("data")
+			x.Data = s.ReadBytes()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SOSyncPiece from JSON.
+func (x *SOSyncPiece) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *SOSyncMessage) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -3196,6 +3664,54 @@ func (m *SOSyncMessage_ConfigSuffix) MarshalToSizedBufferVT(dAtA []byte) (int, e
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
 		i--
 		dAtA[i] = 0x62
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOSyncMessage_PieceRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOSyncMessage_PieceRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.PieceRequest != nil {
+		size, err := m.PieceRequest.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x6a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x6a
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOSyncMessage_Piece) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOSyncMessage_Piece) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Piece != nil {
+		size, err := m.Piece.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x72
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x72
 	}
 	return len(dAtA) - i, nil
 }
@@ -3918,6 +4434,115 @@ func (m *SOSyncRecoveryRequired) MarshalToSizedBufferVT(dAtA []byte) (int, error
 	return len(dAtA) - i, nil
 }
 
+func (m *SOSyncPieceRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SOSyncPieceRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOSyncPieceRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Length != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Length))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.Offset != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Offset))
+		i--
+		dAtA[i] = 0x18
+	}
+	if len(m.Hash) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Hash)
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Revision != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Revision))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOSyncPiece) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SOSyncPiece) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOSyncPiece) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Data) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Data)
+		i--
+		dAtA[i] = 0x2a
+	}
+	if m.Offset != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Offset))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.TotalSize != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TotalSize))
+		i--
+		dAtA[i] = 0x18
+	}
+	if len(m.Hash) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Hash)
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Revision != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Revision))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *SOSyncMessage) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -4089,6 +4714,36 @@ func (m *SOSyncMessage_ConfigSuffix) SizeVT() (n int) {
 	_ = l
 	if m.ConfigSuffix != nil {
 		l = m.ConfigSuffix.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *SOSyncMessage_PieceRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.PieceRequest != nil {
+		l = m.PieceRequest.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *SOSyncMessage_Piece) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Piece != nil {
+		l = m.Piece.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	} else {
 		n += 2
@@ -4302,6 +4957,35 @@ func (m *SOSyncRecoveryRequired) SizeVT() (n int) {
 	return n
 }
 
+func (m *SOSyncPieceRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Revision)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Hash)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Offset)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Length)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SOSyncPiece) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Revision)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Hash)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TotalSize)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Offset)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Data)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (x *SOSyncMessage) MarshalProtoText() string {
 	var sb protobuf_go_lite.TextBuilder
 	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SOSyncMessage")
@@ -4382,6 +5066,20 @@ func (x *SOSyncMessage) MarshalProtoText() string {
 			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SOSyncConfigSuffix{})
 		} else {
 			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.ConfigSuffix)
+		}
+	case *SOSyncMessage_PieceRequest:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "piece_request")
+		if body.PieceRequest == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SOSyncPieceRequest{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.PieceRequest)
+		}
+	case *SOSyncMessage_Piece:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "piece")
+		if body.Piece == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SOSyncPiece{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Piece)
 		}
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
@@ -4763,6 +5461,62 @@ func (x *SOSyncRecoveryRequired) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *SOSyncPieceRequest) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SOSyncPieceRequest")
+	if x.Revision != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "revision")
+		protobuf_go_lite.TextWriteUint(&sb, x.Revision)
+	}
+	if len(x.Hash) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "hash")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Hash)
+	}
+	if x.Offset != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "offset")
+		protobuf_go_lite.TextWriteUint(&sb, x.Offset)
+	}
+	if x.Length != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "length")
+		protobuf_go_lite.TextWriteUint(&sb, x.Length)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SOSyncPieceRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SOSyncPiece) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SOSyncPiece")
+	if x.Revision != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "revision")
+		protobuf_go_lite.TextWriteUint(&sb, x.Revision)
+	}
+	if len(x.Hash) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "hash")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Hash)
+	}
+	if x.TotalSize != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "total_size")
+		protobuf_go_lite.TextWriteUint(&sb, x.TotalSize)
+	}
+	if x.Offset != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "offset")
+		protobuf_go_lite.TextWriteUint(&sb, x.Offset)
+	}
+	if len(x.Data) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "data")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Data)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SOSyncPiece) String() string {
+	return x.MarshalProtoText()
+}
+
 func (m *SOSyncMessage) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -5001,6 +5755,46 @@ func (m *SOSyncMessage) UnmarshalVT(dAtA []byte) error {
 					return err
 				}
 				m.Body = &SOSyncMessage_ConfigSuffix{ConfigSuffix: v}
+			}
+			iNdEx = postIndex
+		case 13:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PieceRequest", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.Body.(*SOSyncMessage_PieceRequest); ok {
+				if err := oneof.PieceRequest.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &SOSyncPieceRequest{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.Body = &SOSyncMessage_PieceRequest{PieceRequest: v}
+			}
+			iNdEx = postIndex
+		case 14:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Piece", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.Body.(*SOSyncMessage_Piece); ok {
+				if err := oneof.Piece.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &SOSyncPiece{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.Body = &SOSyncMessage_Piece{Piece: v}
 			}
 			iNdEx = postIndex
 		default:
@@ -6010,6 +6804,170 @@ func (m *SOSyncRecoveryRequired) UnmarshalVT(dAtA []byte) error {
 			}
 			m.Revision = 0
 			m.Revision, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SOSyncPieceRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SOSyncPieceRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SOSyncPieceRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Revision", wireType)
+			}
+			m.Revision = 0
+			m.Revision, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Hash", wireType)
+			}
+			m.Hash, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Hash, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Offset", wireType)
+			}
+			m.Offset = 0
+			m.Offset, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Length", wireType)
+			}
+			m.Length = 0
+			m.Length, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SOSyncPiece) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SOSyncPiece: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SOSyncPiece: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Revision", wireType)
+			}
+			m.Revision = 0
+			m.Revision, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Hash", wireType)
+			}
+			m.Hash, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Hash, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TotalSize", wireType)
+			}
+			m.TotalSize = 0
+			m.TotalSize, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Offset", wireType)
+			}
+			m.Offset = 0
+			m.Offset, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Data", wireType)
+			}
+			m.Data, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Data, dAtA, iNdEx)
 			if err != nil {
 				return err
 			}
