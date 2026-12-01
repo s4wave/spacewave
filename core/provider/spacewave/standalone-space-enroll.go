@@ -436,11 +436,11 @@ func (c *SessionClient) loadStandaloneConfigState(
 	spaceID string,
 ) (*sobject.SOState, *sobject.SharedObjectConfig, []*sobject.SOKeyEpoch, error) {
 	// Read and decode the current state.
-	stateData, err := c.GetSOState(ctx, spaceID, 0, SeedReasonReconnect)
+	msg, err := c.ReadSOState(ctx, spaceID, 0, SeedReasonReconnect)
 	if err != nil {
 		return nil, nil, nil, errors.Wrap(err, "get so state")
 	}
-	state, chain, err := decodeSOStateSnapshot(stateData)
+	state, chain, err := soStateSnapshot(msg)
 	if err != nil {
 		return nil, nil, nil, errors.Wrap(err, "decode so state")
 	}

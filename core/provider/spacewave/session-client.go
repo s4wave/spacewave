@@ -393,18 +393,13 @@ func (c *SessionClient) ListSharedObjects(ctx context.Context) ([]byte, error) {
 	return data, nil
 }
 
-// GetSOState retrieves the current state of a shared object.
-// If since > 0, the server may use it as a hint for incremental delivery.
-// reason tags the fan-out origin (cold-seed, gap-recovery, or reconnect).
+// GetSOState retrieves the current state of a shared object as one encoded
+// SOStateMessage, which fails past the response body limit for a large state.
+// ReadSOState reads a state of any size. If since > 0, the server may use it
+// as a hint for incremental delivery. reason tags the fan-out origin
+// (cold-seed, gap-recovery, or reconnect).
 func (c *SessionClient) GetSOState(ctx context.Context, soID string, since uint64, reason SeedReason) ([]byte, error) {
-	// Address the state, hinting the last seen sequence.
-	p := path.Join("/api/sobject", soID, "state")
-	if since > 0 {
-		p += "?since=" + strconv.FormatUint(since, 10)
-	}
-
-	// Fetch the encoded state.
-	data, err := c.doGet(ctx, p, reason)
+	data, err := c.doGet(ctx, soStatePath(soID, since, false), reason)
 	if err != nil {
 		return nil, errors.Wrap(err, "get so state")
 	}

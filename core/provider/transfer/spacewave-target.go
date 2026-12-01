@@ -7,7 +7,6 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/bstore"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
-	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/volume"
@@ -161,12 +160,8 @@ func (t *SpacewaveTransferTarget) replayHead(ctx context.Context, le *logrus.Ent
 	}
 
 	// Read the checkpoint state the cloud currently holds.
-	data, err := cli.GetSOState(ctx, soID, 0, provider_spacewave.SeedReasonColdSeed)
+	msg, err := cli.ReadSOState(ctx, soID, 0, provider_spacewave.SeedReasonColdSeed)
 	if err != nil {
-		return nil, errors.Wrap(err, "read the listed Space's state")
-	}
-	msg := &api.SOStateMessage{}
-	if err := msg.UnmarshalVT(data); err != nil {
 		return nil, errors.Wrap(err, "read the listed Space's state")
 	}
 	if msg.GetSnapshot().GetCheckpoint().SizeVT() == 0 {

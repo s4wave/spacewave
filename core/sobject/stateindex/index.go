@@ -86,6 +86,12 @@ func Build(sharedObjectID string, state *sobject.SOState) (*Index, error) {
 	return x, nil
 }
 
+// Empty returns the index of a receiver of sharedObjectID that holds no state,
+// so a Walk against it wants every piece. Its root names no state.
+func Empty(sharedObjectID string) *Index {
+	return &Index{sharedObjectID: sharedObjectID}
+}
+
 // Root returns the hash of the state's descriptor, which names the state.
 func (x *Index) Root() Hash {
 	return x.root

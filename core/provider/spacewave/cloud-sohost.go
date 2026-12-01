@@ -673,6 +673,12 @@ func decodeSOStateSnapshot(data []byte) (*sobject.SOState, *sobject.SOConfigChai
 	if err != nil {
 		return nil, nil, err
 	}
+	return soStateSnapshot(msg)
+}
+
+// soStateSnapshot returns the snapshot of a decoded SOStateMessage and the
+// config chain it embeds, refusing a delta.
+func soStateSnapshot(msg *api.SOStateMessage) (*sobject.SOState, *sobject.SOConfigChainResponse, error) {
 	if msg.GetSnapshot() == nil {
 		return nil, nil, errSOStateDeltaResponse
 	}
@@ -683,11 +689,7 @@ func decodeSOStateSnapshot(data []byte) (*sobject.SOState, *sobject.SOConfigChai
 // until the block store manifest covers it (awaitLocations).
 func (h *cloudSOHost) fetchSOState(ctx context.Context, since uint64, reason SeedReason) (*api.SOStateMessage, error) {
 	// Fetch and decode the state.
-	data, err := h.client.GetSOState(ctx, h.soID, since, reason)
-	if err != nil {
-		return nil, err
-	}
-	msg, err := decodeSOStateMessage(data)
+	msg, err := h.client.ReadSOState(ctx, h.soID, since, reason)
 	if err != nil {
 		return nil, err
 	}
@@ -706,10 +708,16 @@ func decodeSOStateMessage(data []byte) (*api.SOStateMessage, error) {
 	if err := msg.UnmarshalVT(data); err != nil {
 		return nil, errors.Wrap(err, "unmarshal SOStateMessage")
 	}
+	return msg, checkSOStateMessage(msg)
+}
+
+// checkSOStateMessage requires a state response to carry a snapshot or a
+// delta.
+func checkSOStateMessage(msg *api.SOStateMessage) error {
 	if msg.GetSnapshot() == nil && msg.GetDelta() == nil {
-		return nil, errors.New("missing snapshot or delta in SOStateMessage")
+		return errors.New("missing snapshot or delta in SOStateMessage")
 	}
-	return msg, nil
+	return nil
 }
 
 // syncEmbeddedConfigChain verifies a response's embedded chain through the shared fetch coordinator.

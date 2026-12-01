@@ -103,11 +103,11 @@ func (c *SessionClient) loadStandaloneInitState(
 	spaceID string,
 ) (*sobject.SOState, *sobject.SOConfigChainResponse, error) {
 	// Fetch and decode the cloud state snapshot.
-	stateData, err := c.GetSOState(ctx, spaceID, 0, SeedReasonColdSeed)
+	msg, err := c.ReadSOState(ctx, spaceID, 0, SeedReasonColdSeed)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "get so state")
 	}
-	state, chain, err := decodeSOStateSnapshot(stateData)
+	state, chain, err := soStateSnapshot(msg)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "decode so state")
 	}
