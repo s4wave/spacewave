@@ -60,6 +60,10 @@ var pluginCallerDenied = map[string]struct{}{
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "EnrollForHandoff"):                  {},
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "StartDesktopSSOLink"):               {},
 
+	// Billed cloud sessions: provider sessions the cloud opens on the
+	// company's key and counts against the account's daily allowance.
+	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "StartGlobeSession"): {},
+
 	// Membership: who belongs to a Space or an organization, who governs a
 	// Space, and how an organization is set up.
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "CreateSpaceInvite"):                                       {},
