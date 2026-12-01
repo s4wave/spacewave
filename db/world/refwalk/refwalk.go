@@ -658,8 +658,9 @@ func (w *Walker) children(ctx context.Context, blk any, n Node, values block.Cto
 		}
 	}
 
-	// Queue the refs of each inline sub-block. A World's object tree holds
-	// Objects. Its graph tree and change log hold no typed values.
+	// Queue the refs of each inline sub-block. A block that owns a tree, such
+	// as a World or a git store, declares its tree's value type, and a tree
+	// block passes its own down.
 	if holder, ok := blk.(block.BlockWithSubBlocks); ok {
 		subs := holder.GetSubBlocks()
 		for _, id := range slices.Sorted(maps.Keys(subs)) {
@@ -667,13 +668,7 @@ func (w *Walker) children(ctx context.Context, blk any, n Node, values block.Cto
 			if sub == nil || sub.IsNil() {
 				continue
 			}
-			subValues := values
-			if _, ok := blk.(*world_block.World); ok {
-				subValues = nil
-				if id == 1 {
-					subValues = world_block.NewObjectBlock
-				}
-			}
+			subValues := kvtx_block.SubTreeValues(blk, id, values)
 			subChildren, err := w.children(ctx, sub, n, subValues)
 			if err != nil {
 				return nil, err

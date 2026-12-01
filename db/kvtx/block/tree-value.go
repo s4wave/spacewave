@@ -36,6 +36,36 @@ func TreeValueCtor(blk any, id uint32, values block.Ctor) block.Ctor {
 	}
 }
 
+// TreeOwner is a block that holds kvtx trees in its sub-blocks and declares
+// the type of each tree's values. The owner is the one block that knows what
+// its trees hold: a tree node records only that a ref is a value, so a walker
+// takes the value type from the owner and passes it down the tree.
+//
+// Invariant: a declared type only changes how a value's bytes are read, never
+// which refs a walk follows past a value read correctly. A value decoded under
+// its declared type yields every ref the type records (its GetBlockRefs and
+// sub-blocks), and a walk keeps following those, so a real block ref inside a
+// typed value stays a child and keeps its block from being freed. Fields the
+// type holds as data, such as a SHA1 hash, stop reading as refs. Bytes that do
+// not decode exactly as the declared type are reported by the walk, never read
+// as having no refs.
+type TreeOwner interface {
+	// GetTreeValueCtor returns the constructor of the values of the tree at
+	// sub-block id, or nil when the tree's values are untyped or id holds no
+	// tree.
+	GetTreeValueCtor(id uint32) block.Ctor
+}
+
+// SubTreeValues returns the value constructor the walk passes to sub-block id
+// of blk: the one a TreeOwner declares, and otherwise values, so the
+// sub-blocks of a tree block keep the tree's value type.
+func SubTreeValues(blk any, id uint32, values block.Ctor) block.Ctor {
+	if owner, ok := blk.(TreeOwner); ok {
+		return owner.GetTreeValueCtor(id)
+	}
+	return values
+}
+
 // Verify the tree nodes implement TreeNode.
 var (
 	_ TreeNode = (*iavl.Node)(nil)

@@ -72,8 +72,18 @@ func (r *ModuleReferencesStore) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	return nil
 }
 
+// GetTreeValueCtor returns the type of the values of the tree at sub-block
+// id: the module reference tree holds Submodules.
+func (r *ModuleReferencesStore) GetTreeValueCtor(id uint32) block.Ctor {
+	if id == 1 {
+		return NewSubmoduleBlock
+	}
+	return nil
+}
+
 // _ is a type assertion
 var (
+	_ block_kvtx.TreeOwner     = (*ModuleReferencesStore)(nil)
 	_ block.Block              = (*ModuleReferencesStore)(nil)
 	_ block.BlockWithSubBlocks = (*ModuleReferencesStore)(nil)
 )

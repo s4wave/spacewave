@@ -137,8 +137,18 @@ func (w *World) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	}
 }
 
+// GetTreeValueCtor returns the type of the values of the tree at sub-block
+// id: the object tree holds Objects, and the graph tree holds no typed values.
+func (w *World) GetTreeValueCtor(id uint32) block.Ctor {
+	if id == 1 {
+		return NewObjectBlock
+	}
+	return nil
+}
+
 // _ is a type assertion
 var (
+	_ block_kvtx.TreeOwner        = (*World)(nil)
 	_ block.Block                 = (*World)(nil)
 	_ block.DecodedBlockCacheable = (*World)(nil)
 	_ block.BlockWithKind         = (*World)(nil)

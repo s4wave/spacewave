@@ -13,6 +13,11 @@ func NewSubmodule(name string, ref *block.BlockRef) *Submodule {
 	}
 }
 
+// NewSubmoduleBlock builds a new submodule block.
+func NewSubmoduleBlock() block.Block {
+	return &Submodule{}
+}
+
 // IsNil returns if the object is nil.
 func (r *Submodule) IsNil() bool {
 	return r == nil

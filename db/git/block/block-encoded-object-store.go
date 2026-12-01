@@ -121,8 +121,22 @@ func (r *EncodedObjectStore) getOrGenerateChunkerArgs() (*blob.ChunkerArgs, erro
 	return chunkerArgs, nil
 }
 
+// GetTreeValueCtor returns the type of the values of the tree at sub-block
+// id: the object tree holds EncodedObjects, and the packfile metadata tree
+// holds Packfiles.
+func (r *EncodedObjectStore) GetTreeValueCtor(id uint32) block.Ctor {
+	switch id {
+	case 1:
+		return NewEncodedObjectBlock
+	case 3:
+		return NewPackfileBlock
+	}
+	return nil
+}
+
 // _ is a type assertion
 var (
+	_ kvtx_block.TreeOwner     = (*EncodedObjectStore)(nil)
 	_ block.Block              = (*EncodedObjectStore)(nil)
 	_ block.BlockWithSubBlocks = (*EncodedObjectStore)(nil)
 )

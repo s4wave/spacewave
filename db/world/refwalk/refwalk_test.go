@@ -9,6 +9,9 @@ import (
 	"testing"
 
 	"github.com/aperturerobotics/util/prng"
+	"github.com/go-git/go-git/v6/plumbing"
+	"github.com/go-git/go-git/v6/plumbing/storer"
+	"github.com/go-git/go-git/v6/storage/memory"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
 	"github.com/s4wave/spacewave/db/block/byteslice"
@@ -18,6 +21,7 @@ import (
 	transform_snappy "github.com/s4wave/spacewave/db/block/transform/snappy"
 	"github.com/s4wave/spacewave/db/blocktype"
 	"github.com/s4wave/spacewave/db/bucket"
+	git_block "github.com/s4wave/spacewave/db/git/block"
 	kvtx_block "github.com/s4wave/spacewave/db/kvtx/block"
 	kvtx_block_iavl "github.com/s4wave/spacewave/db/kvtx/block/iavl"
 	"github.com/s4wave/spacewave/net/hash"
@@ -640,4 +644,108 @@ func writeTree(t *testing.T, store block.StoreOps, rows int) *block.BlockRef {
 		t.Fatal(err)
 	}
 	return ref
+}
+
+// TestWalkGitValues checks that the walk types the values of a git Repo's
+// trees by the store that owns each tree, so the SHA1 hashes git values carry
+// as data, an EncodedObject's data_hash and a Reference's hash, never read as
+// block refs. A walk that left the values untyped scanned them, and each SHA1
+// hash became a ref no Volume stores. It also checks the other side: a typed
+// value that holds a real block ref, a Submodule's repo_ref, still lists it,
+// and the walk goes on to type the submodule's Repo and its own values, so a
+// list written from the walk keeps that Repo from being freed.
+func TestWalkGitValues(t *testing.T) {
+	// Write a Repo with an object, a hash reference to it, and a submodule
+	// whose Repo holds an object of its own.
+	ctx := t.Context()
+	store := block_mock.NewMockStore(0)
+	tx, cursor := block.NewTransaction(store, nil, nil, nil)
+	cursor.SetBlock(git_block.NewRepo(), true)
+	repo, err := git_block.NewStore(ctx, nil, cursor, &memory.IndexStorage{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	putObject := func(s storer.EncodedObjectStorer, data string) plumbing.Hash {
+		t.Helper()
+		obj := s.NewEncodedObject()
+		obj.SetType(plumbing.BlobObject)
+		obj.SetSize(int64(len(data)))
+		wc, err := obj.Writer()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := wc.Write([]byte(data)); err != nil {
+			t.Fatal(err)
+		}
+		if err := wc.Close(); err != nil {
+			t.Fatal(err)
+		}
+		h, err := s.SetEncodedObject(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	head := putObject(repo, "parent object")
+	if err := repo.SetReference(plumbing.NewHashReference("refs/heads/main", head)); err != nil {
+		t.Fatal(err)
+	}
+	sub, err := repo.Module("vendor/sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	putObject(sub, "submodule object")
+	if err := repo.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	ref, _, err := tx.Write(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Walk the Repo, scanning whatever the walk cannot type.
+	w := NewWalker(logrus.NewEntry(logrus.New()), store, nil)
+	defer w.Close()
+	w.ScanUntyped()
+	types := make(map[string]int)
+	var subRepo *block.BlockRef
+	err = w.Walk(ctx, Node{Ref: ref, Ctor: git_block.NewRepoBlock}, func(_ context.Context, batch []Visit) error {
+		for _, rd := range batch {
+			for _, child := range rd.Refs {
+				if child.GetHash().GetHashType() == hash.HashType_HashType_SHA1 {
+					t.Errorf("block %s lists the SHA1 hash %s as a ref", rd.Node.Ref.MarshalString(), child.MarshalString())
+				}
+			}
+			if !rd.Found || rd.DecodeErr != nil || rd.Node.Untyped != "" {
+				t.Errorf("block %s: found %v, decode %v, untyped %q", rd.Node.Ref.MarshalString(), rd.Found, rd.DecodeErr, rd.Node.Untyped)
+				continue
+			}
+			name := w.typeName(rd.Node.Ctor)
+			types[name]++
+			if name == w.typeName(git_block.NewSubmoduleBlock) && len(rd.Refs) == 1 {
+				subRepo = rd.Refs[0]
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Each git value read under its type, and the submodule's Repo, named by
+	// its Submodule value, was walked as a Repo with its own object.
+	count := func(ctor block.Ctor) int { return types[w.typeName(ctor)] }
+	if count(git_block.NewEncodedObjectBlock) != 2 || count(git_block.NewReferenceBlock) != 1 || count(git_block.NewSubmoduleBlock) != 1 {
+		t.Fatalf("typed git values: %v", types)
+	}
+	if subRepo == nil || count(git_block.NewRepoBlock) != 2 {
+		t.Fatalf("submodule repo ref %v, Repo blocks walked %d, want 2", subRepo, count(git_block.NewRepoBlock))
+	}
+	if typed, _, err := w.Reached(ctx, subRepo); err != nil || !typed {
+		t.Fatalf("submodule repo not walked typed: typed %v, err %v", typed, err)
+	}
+	if len(w.Untyped()) != 0 {
+		t.Fatalf("untyped refs: %v", w.Untyped())
+	}
 }

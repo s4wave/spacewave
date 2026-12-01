@@ -86,6 +86,7 @@ const (
 // Kind reports what kind of block typ, a type the Typer gave, is, or empty
 // for no type.
 func (t *Typer) Kind(typ any) string {
+	// Name an Object's root by its role, and any other block by its type.
 	nt, ok := typ.(*nodeType)
 	if !ok || nt == nil {
 		return ""
@@ -190,6 +191,7 @@ func (t *Typer) RootType(ref *block.BlockRef) any {
 // Decode decodes a block by its type and returns its refs, typed where the
 // block declares its children's types.
 func (t *Typer) Decode(ctx context.Context, typ any, ref *block.BlockRef, data []byte) ([]packcopy.TypedRef, bool, error) {
+	// Decode only a type the Typer gave.
 	nt, ok := typ.(*nodeType)
 	if !ok {
 		return nil, false, nil
@@ -224,6 +226,9 @@ func (t *Typer) Decode(ctx context.Context, typ any, ref *block.BlockRef, data [
 	if err != nil {
 		return nil, false, err
 	}
+
+	// Return each recorded ref with the type its holder gives it, then any
+	// typed child the write did not record.
 	types := make(map[string]any, len(kids))
 	for _, kid := range kids {
 		types[kid.Ref.MarshalString()] = kid.Type
@@ -290,8 +295,9 @@ func (t *Typer) children(blk any, nt *nodeType, values block.Ctor) ([]packcopy.T
 		}
 	}
 
-	// Type the refs of each inline sub-block. A World's object tree holds
-	// Objects. The World's graph tree and change log hold no typed values.
+	// Type the refs of each inline sub-block. A block that owns a tree, such
+	// as a World or a git store, declares its tree's value type, and a tree
+	// block passes its own down.
 	if holder, ok := blk.(block.BlockWithSubBlocks); ok {
 		subs := holder.GetSubBlocks()
 		for _, id := range slices.Sorted(maps.Keys(subs)) {
@@ -299,13 +305,7 @@ func (t *Typer) children(blk any, nt *nodeType, values block.Ctor) ([]packcopy.T
 			if sub == nil || sub.IsNil() {
 				continue
 			}
-			subValues := values
-			if _, ok := blk.(*world_block.World); ok {
-				subValues = nil
-				if id == 1 {
-					subValues = world_block.NewObjectBlock
-				}
-			}
+			subValues := kvtx_block.SubTreeValues(blk, id, values)
 			kids, err := t.children(sub, nt, subValues)
 			if err != nil {
 				return nil, err
@@ -355,10 +355,13 @@ func (t *Typer) objectRoot(o *world_block.Object, nt *nodeType) ([]packcopy.Type
 
 // transformer returns the transformer for conf, built once per config.
 func (t *Typer) transformer(conf *block_transform.Config) (block.Transformer, error) {
+	// Key the cache by the config's bytes.
 	data, err := conf.MarshalVT()
 	if err != nil {
 		return nil, err
 	}
+
+	// Reuse a built transformer, or build and keep one.
 	t.mtx.Lock()
 	defer t.mtx.Unlock()
 	if xfrm, ok := t.xfrms[string(data)]; ok {
