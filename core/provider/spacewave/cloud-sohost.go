@@ -1112,15 +1112,33 @@ func (h *cloudSOHost) applyKeyEpoch(ctx context.Context, epoch *sobject.SOKeyEpo
 	})
 }
 
-// applyConfigMutation updates the cached state after a successful config-state
-// write.
+// applyConfigMutation accepts entry, with the invites and key epoch it
+// carries, after the cloud committed its config-state post.
+//
+// The cloud holds the change, so no error it returns matches
+// isConfigConflict, and no caller signs and posts the change again.
+// A held state that refuses the change, as after a cloud snapshot carried a
+// later change first, is settled from the verified config chain.
+// Returns sobject.ErrStateWriteUnknown when neither settles it.
 func (h *cloudSOHost) applyConfigMutation(
 	ctx context.Context,
 	entry *sobject.SOConfigChange,
 	nextInvites []*sobject.SOInvite,
 	epoch *sobject.SOKeyEpoch,
 ) error {
-	return h.acceptConfigMutation(ctx, entry, nextInvites, epoch, false)
+	// Apply the committed change to the held state.
+	err := h.acceptConfigMutation(ctx, entry, nextInvites, epoch, false)
+	if err == nil || errors.Is(err, sobject.ErrStateWriteUnknown) {
+		return err
+	}
+
+	// Accept it from the verified chain, or report it unknown without the
+	// refusal's conflict identity.
+	if h.acceptConfigFromChain(ctx, entry) == nil {
+		return nil
+	}
+	h.triggerConfigChanged()
+	return errors.Wrapf(sobject.ErrStateWriteUnknown, "cloud committed the config change, which did not apply (%v)", err)
 }
 
 // acceptConfigMutation is applyConfigMutation. With settle it also records

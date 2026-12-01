@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -189,6 +190,30 @@ func TestTryRecoverMissingSharedObjectPeerStaleEnvelopeRefetches(t *testing.T) {
 	}
 }
 
+// TestTryRecoverMissingSharedObjectPeerUnappliedCachesEnvelope ends the host
+// while the cloud commits the rejoin change, so the local apply has an
+// unknown outcome. The envelope the cloud now holds is still cached.
+func TestTryRecoverMissingSharedObjectPeerUnappliedCachesEnvelope(t *testing.T) {
+	// Rejoin while the host ends during the committed post.
+	sc := newRejoinScenario(t, rejoinOptions{})
+	sc.onConfigState = sc.host.close
+	if err := sc.try(t); !errors.Is(err, sobject.ErrStateWriteUnknown) {
+		t.Fatalf("rejoin = %v; want an unknown outcome", err)
+	}
+	sc.assertHit(t, "/config-state", 1)
+
+	// The cache holds the envelope the cloud committed.
+	posted := &api.PostConfigStateRequest{}
+	sc.decodePosted(t, "/config-state", posted)
+	cached, err := sc.acc.loadRecoveryEnvelopeCache(t.Context(), sc.soID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(posted.GetRecoveryEnvelopes()) != 1 || !cached.EqualVT(posted.GetRecoveryEnvelopes()[0]) {
+		t.Fatal("cached envelope is not the committed one")
+	}
+}
+
 // rejoinOptions selects the recovery case a rejoinScenario serves.
 type rejoinOptions struct {
 	// enrolled signs the recovering peer into the configuration without its
@@ -233,6 +258,8 @@ type rejoinScenario struct {
 	ref *sobject.SharedObjectRef
 	// pid is the new participant's public identity.
 	pid peer.ID
+	// onConfigState runs before the reply to a config-state post, when set.
+	onConfigState func()
 }
 
 // newRejoinScenario retains a signed recovery fixture and its HTTP service through the test.
@@ -303,7 +330,11 @@ func newRejoinScenario(t *testing.T, opts rejoinOptions) *rejoinScenario {
 		if len(body) != 0 {
 			sc.posted[r.URL.Path] = body
 		}
+		onConfigState := sc.onConfigState
 		sc.mu.Unlock()
+		if onConfigState != nil && strings.HasSuffix(r.URL.Path, "/config-state") {
+			onConfigState()
+		}
 		resp, ok := responses[r.URL.Path]
 		if !ok {
 			t.Errorf("unexpected path: %s", r.URL.Path)

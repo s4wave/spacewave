@@ -2,6 +2,7 @@ package provider_spacewave
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -280,10 +281,11 @@ func (h *cloudSOHost) withConfigWriter(ctx context.Context, fn func() error) err
 }
 
 // commitConfigState publishes a signed configuration change with the state it
-// carries and returns once the accepted state holds it. A lost base returns
-// an error isConfigConflict matches. On the config lane the caller holds
-// configMu through withConfigWriter; otherwise it posts through cli and
-// accepts the result.
+// carries and returns once the accepted state holds it.
+// Only a change the cloud did not commit returns an error isConfigConflict
+// matches.
+// On the config lane the caller holds configMu through withConfigWriter.
+// Otherwise it posts through cli and accepts the result.
 func (h *cloudSOHost) commitConfigState(
 	ctx context.Context,
 	cli *SessionClient,
@@ -697,26 +699,12 @@ func (h *cloudSOHost) reconcilePendingConfig(ctx context.Context, held *api.Pend
 
 	// Read the chain. A peer that can no longer read it cannot learn the
 	// outcome, and never posts the change again.
-	data, err := h.client.GetConfigChain(ctx, h.soID)
+	resp, head, err := h.fetchConfigChain(ctx)
 	if IsCloudErrorStatus(err, 403) || IsCloudErrorStatus(err, 404) {
 		return h.settlePendingConfig(ctx, revision, api.PendingSOConfigPhase_PendingSOConfigPhase_OUTCOME_UNKNOWN)
 	}
 	if err != nil {
 		return err
-	}
-
-	// Decode it and find its head.
-	resp := &sobject.SOConfigChainResponse{}
-	if err := resp.UnmarshalVT(data); err != nil {
-		return errors.Wrap(err, "parse config chain response")
-	}
-	entries := resp.GetConfigChanges()
-	if len(entries) == 0 {
-		return errConfigUnsettled
-	}
-	head, err := sobject.HashSOConfigChange(entries[len(entries)-1])
-	if err != nil {
-		return errors.Wrap(err, "hash config chain head")
 	}
 
 	// Verify and accept the chain, which settles the change in the same
@@ -732,4 +720,69 @@ func (h *cloudSOHost) reconcilePendingConfig(ctx context.Context, held *api.Pend
 		h.triggerPull()
 	}
 	return nil
+}
+
+// fetchConfigChain reads the cloud's config chain and the hash of its head.
+// An empty chain returns errConfigUnsettled.
+// A failed read returns the client's error unwrapped.
+func (h *cloudSOHost) fetchConfigChain(ctx context.Context) (*sobject.SOConfigChainResponse, []byte, error) {
+	// Read and decode the chain.
+	data, err := h.client.GetConfigChain(ctx, h.soID)
+	if err != nil {
+		return nil, nil, err
+	}
+	resp := &sobject.SOConfigChainResponse{}
+	if err := resp.UnmarshalVT(data); err != nil {
+		return nil, nil, errors.Wrap(err, "parse config chain response")
+	}
+
+	// Hash its head.
+	entries := resp.GetConfigChanges()
+	if len(entries) == 0 {
+		return nil, nil, errConfigUnsettled
+	}
+	head, err := sobject.HashSOConfigChange(entries[len(entries)-1])
+	if err != nil {
+		return nil, nil, errors.Wrap(err, "hash config chain head")
+	}
+	return resp, head, nil
+}
+
+// acceptConfigFromChain verifies and accepts the cloud's config chain when it
+// holds entry. It returns errConfigUnsettled when the chain lacks entry.
+func (h *cloudSOHost) acceptConfigFromChain(ctx context.Context, entry *sobject.SOConfigChange) error {
+	// Read the chain and find the change in it.
+	revision, err := sobject.HashSOConfigChange(entry)
+	if err != nil {
+		return errors.Wrap(err, "hash config change")
+	}
+	resp, head, err := h.fetchConfigChain(ctx)
+	if err != nil {
+		return err
+	}
+	held, err := configChainHolds(resp.GetConfigChanges(), revision)
+	if err != nil || !held {
+		return cmp.Or(err, errConfigUnsettled)
+	}
+
+	// Verify and accept it. A change that removed the local peer is still
+	// accepted.
+	if err := h.syncConfigChainResponse(ctx, resp, head); err != nil && !errors.Is(err, sobject.ErrNotParticipant) {
+		return err
+	}
+	return nil
+}
+
+// configChainHolds reports whether entries hold the change hashed revision.
+func configChainHolds(entries []*sobject.SOConfigChange, revision []byte) (bool, error) {
+	for _, entry := range entries {
+		hash, err := sobject.HashSOConfigChange(entry)
+		if err != nil {
+			return false, errors.Wrap(err, "hash config chain entry")
+		}
+		if bytes.Equal(hash, revision) {
+			return true, nil
+		}
+	}
+	return false, nil
 }

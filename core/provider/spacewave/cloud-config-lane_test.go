@@ -373,3 +373,60 @@ func TestConfigLaneNeverInventsAuthority(t *testing.T) {
 		assertHead(t, b, revision)
 	})
 }
+
+// TestConfigCommitNeverRepostsAccepted commits a change off the config lane
+// while a cloud snapshot moves the held head past it before the apply. The
+// caller retries only on a conflict, so the committed change must not read
+// as one: it is accepted from the cloud's chain and posted once.
+func TestConfigCommitNeverRepostsAccepted(t *testing.T) {
+	// Build the committed change and a later one on top of it.
+	f := newConfigLaneFixture(t)
+	h := f.host(t, nil)
+	h.syncer.conf.ConfigLane = false
+	change := signInviteChange(t, f.initial, f.key)
+	changeCfg, err := configWithConfigChangeHash(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later, err := sobject.BuildSOConfigChange(testSharedObjectID, changeCfg, changeCfg,
+		sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_INCREMENT_INVITE_USES, f.key, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	laterCfg, err := configWithConfigChangeHash(later)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The cloud commits both, and its snapshot reaches the host before the
+	// post's reply.
+	f.server.reply(0, func() {
+		f.server.commit(f.genesis, change, later)
+		release, err := h.lockAccept(t.Context())
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer release()
+		snapshot := f.initial.Clone()
+		snapshot.Config = laterCfg
+		if err := h.acceptCloudSnapshot(t.Context(), snapshot, 1); err != nil {
+			t.Error(err)
+		}
+	})
+
+	// Retry as the callers do, only on a conflict.
+	for range maxWriteRetries {
+		err = h.commitConfigState(t.Context(), h.client, change, nil, nil, nil)
+		if !isConfigConflict(err) {
+			break
+		}
+	}
+	if err != nil {
+		t.Fatalf("commit = %v; want accepted", err)
+	}
+	if n := f.server.posts.Load(); n != 1 {
+		t.Fatalf("posts = %d; want 1", n)
+	}
+	assertHead(t, h, laterCfg.GetConfigChainHash())
+}

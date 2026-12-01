@@ -168,8 +168,14 @@ func (t *sobjectTracker) tryRecoverMissingSharedObjectPeer(
 				return nil
 			}
 
-			// Publish the participant change with its grant and recovery envelopes.
-			if err := so.host.commitConfigState(ctx, cli, entry, nil, epoch, recoveryEnvelopes); err != nil {
+			// Publish the participant change with its grant and recovery
+			// envelopes. Cache the envelope whenever the cloud may hold the
+			// change, so the next mount need not fetch it again.
+			err = so.host.commitConfigState(ctx, cli, entry, nil, epoch, recoveryEnvelopes)
+			if err == nil || errors.Is(err, sobject.ErrStateWriteUnknown) {
+				t.persistOwnRecoveryEnvelope(ctx, so.GetSharedObjectID(), recoveryEnvelopes)
+			}
+			if err != nil {
 				if !isConfigConflict(err) || attempt+1 == maxWriteRetries {
 					return err
 				}
@@ -183,7 +189,6 @@ func (t *sobjectTracker) tryRecoverMissingSharedObjectPeer(
 				}
 				continue
 			}
-			t.persistOwnRecoveryEnvelope(ctx, so.GetSharedObjectID(), recoveryEnvelopes)
 			return nil
 		}
 
