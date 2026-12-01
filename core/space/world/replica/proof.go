@@ -2,7 +2,6 @@ package space_world_replica
 
 import (
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/hash"
 	"github.com/s4wave/spacewave/net/peer"
@@ -34,11 +33,14 @@ func SignReplicaProof(key crypto.PrivKey, proof *SOReplicaProof) (*SignedSORepli
 	return &SignedSOReplicaProof{Proof: data, Signature: sig}, nil
 }
 
+// maxSignedProofBytes bounds an encoded signed replica proof before parsing.
+const maxSignedProofBytes = 10 * 1024 * 1024
+
 // Verify returns the proof when it is for sharedObjectID and the stream peer,
 // the proof's peer and the signer all identify desiredOwner.
 func (s *SignedSOReplicaProof) Verify(sharedObjectID, desiredOwner, streamPeer string) (*SOReplicaProof, error) {
 	// Bound the work before parsing.
-	if len(s.GetProof()) == 0 || s.SizeVT() > sobject.MaxSyncStateSize {
+	if len(s.GetProof()) == 0 || s.SizeVT() > maxSignedProofBytes {
 		return nil, errors.New("replica proof is empty or too large")
 	}
 	if streamPeer != desiredOwner {

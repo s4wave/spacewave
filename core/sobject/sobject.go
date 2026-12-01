@@ -117,7 +117,7 @@ type InviteMutator interface {
 func (c *SharedObjectConfig) Validate() error {
 	// The participant list has no count of its own. The encoded config
 	// bounds it, and so bounds the voting weight sums and the work below.
-	if c.SizeVT() > MaxSyncStateSize {
+	if c.SizeVT() > MaxConfigBytes {
 		return ErrMaxCountExceeded
 	}
 

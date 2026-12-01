@@ -35,13 +35,17 @@ func BuildSOLeaveRequest(sharedObjectID string, configHash []byte, keys ...crypt
 	return request, nil
 }
 
+// maxLeaveRequestBytes bounds an encoded leave request, and with it the
+// signature work of verifying one.
+const maxLeaveRequestBytes = 10 * 1024 * 1024
+
 // Verify authenticates departing identities without conferring authority over another participant.
 func (r *SOLeaveRequest) Verify() ([]string, error) {
 	// Bound proof work before parsing keys or verifying signatures.
 	if r.GetSharedObjectId() == "" || len(r.GetSharedObjectId()) > 256 {
 		return nil, errors.New("leave requires a bounded shared object ID")
 	}
-	if len(r.GetConfigHash()) != 32 || len(r.GetSignatures()) == 0 || r.SizeVT() > MaxSyncStateSize {
+	if len(r.GetConfigHash()) != 32 || len(r.GetSignatures()) == 0 || r.SizeVT() > maxLeaveRequestBytes {
 		return nil, errors.New("leave requires a configuration hash and bounded identity proofs")
 	}
 	unsigned := r.CloneVT()

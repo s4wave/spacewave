@@ -26,9 +26,9 @@ func CarriedOutcomesOff() bool {
 // about ten thousand refusals, so they never crowd out the state data. A
 // signer over budget drops whole entries, the oldest by Height first. By
 // invariant 3 that costs only unknown outcomes.
-const carriedBudget = MaxSyncStateSize / 10
+const carriedBudget = MaxCheckpointBytes / 10
 
-// carriedReserve is the part of MaxSyncStateSize that carriedRoom leaves for
+// carriedReserve is the part of MaxCheckpointBytes that carriedRoom leaves for
 // what is added to a checkpoint body after its carried entries: the
 // signatures, and the growth of the enclosing length prefixes. A signature
 // takes about a hundred bytes for an ed25519 key and about a kilobyte for
@@ -38,14 +38,14 @@ const carriedReserve = 64 * 1024
 
 // carriedRoom returns the encoded size the carried entries of inner may take.
 // inner holds none yet. CoSign and Verify refuse a checkpoint larger than
-// MaxSyncStateSize, and the state data alone may take nearly all of it, so
+// MaxCheckpointBytes, and the state data alone may take nearly all of it, so
 // the entries get only what the rest of the signed checkpoint and
 // carriedReserve leave, and at most carriedBudget. They are the one part a
 // signer can drop safely, so they never stop a checkpoint. The result is
 // negative when nothing is left.
 func carriedRoom(inner *SOCheckpointInner) int {
 	rest := protobuf_go_lite.SizeMessage(1, inner.SizeVT())
-	return min(carriedBudget, MaxSyncStateSize-rest-carriedReserve)
+	return min(carriedBudget, MaxCheckpointBytes-rest-carriedReserve)
 }
 
 // carryOutcomes returns the carried outcomes of the checkpoint after prev that

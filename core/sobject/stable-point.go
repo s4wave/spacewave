@@ -26,9 +26,10 @@ const CheckpointDeadline = 2 * time.Second
 
 // RosterDropBytes is the encoded size of the operations above the checkpoint
 // at which the checkpointer drops the roster members that lag behind it. It is
-// a quarter of MaxSyncStateSize, which leaves room for the checkpoint and the
-// edits that arrive while the checkpoint is built.
-const RosterDropBytes = MaxSyncStateSize / 4
+// a retention policy, not a transfer limit: a lagging member holds the
+// operations above the checkpoint, and every replay applies them, so past
+// this size the checkpointer stops waiting for it.
+const RosterDropBytes = 2560 * 1024
 
 // Size returns the encoded size in bytes of the operations the set holds above
 // the checkpoint.

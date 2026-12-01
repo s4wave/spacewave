@@ -29,7 +29,7 @@ const (
 	// maxMessageSize is the max message size for SO sync messages. A snapshot
 	// carries one whole state, and a history page fills up to the same bound
 	// so a single large record, such as a merge, still fits.
-	maxMessageSize = sobject.MaxSyncStateSize
+	maxMessageSize = 10 * 1024 * 1024
 	// authMessageSize bounds each authentication frame, including the config
 	// changes offered to a participant that refused admission.
 	authMessageSize = 64 * 1024

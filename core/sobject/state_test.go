@@ -249,7 +249,7 @@ func TestValidateRejectsMalformedState(t *testing.T) {
 }
 
 // TestCheckpointSizeBound checks that every checkpoint a writer can build
-// loads: one at MaxSyncStateSize passes Verify, and a byte more of state data
+// loads: one at MaxCheckpointBytes passes Verify, and a byte more of state data
 // is refused when it is signed rather than when it is loaded.
 func TestCheckpointSizeBound(t *testing.T) {
 	// Measure the encoding around the state data near the limit.
@@ -259,19 +259,19 @@ func TestCheckpointSizeBound(t *testing.T) {
 	build := func(n int) (*SOCheckpoint, error) {
 		return BuildGenesisSOCheckpoint(owner, mockSharedObjectID, configHash, make([]byte, n))
 	}
-	probe, err := build(MaxSyncStateSize - 1024)
+	probe, err := build(MaxCheckpointBytes - 1024)
 	if err != nil {
 		t.Fatal(err)
 	}
-	largest := MaxSyncStateSize - 1024 + MaxSyncStateSize - probe.SizeVT()
+	largest := MaxCheckpointBytes - 1024 + MaxCheckpointBytes - probe.SizeVT()
 
 	// The largest checkpoint fills the limit exactly and loads.
 	cp, err := build(largest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cp.SizeVT() != MaxSyncStateSize {
-		t.Fatalf("largest checkpoint is %d bytes, want %d", cp.SizeVT(), MaxSyncStateSize)
+	if cp.SizeVT() != MaxCheckpointBytes {
+		t.Fatalf("largest checkpoint is %d bytes, want %d", cp.SizeVT(), MaxCheckpointBytes)
 	}
 	if _, _, err := cp.Verify(mockSharedObjectID); err != nil {
 		t.Fatal(err)

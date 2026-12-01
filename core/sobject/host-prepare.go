@@ -66,7 +66,7 @@ func RetryStarvedImport(ctx context.Context, importFn func(context.Context) erro
 // a host that held authority alone; a config-only result keeps its phase.
 func (s *SOHost) preparePeerImport(ctx context.Context, candidate *SOState, changes []*SOConfigChange, content bool, prepare func(SOStateLock, SOHeldPhase) error) error {
 	// Bound untrusted work before capturing provider state.
-	if candidate.SizeVT() > MaxSyncStateSize || len(changes) > MaxConfigSuffixEntries {
+	if candidate.SizeVT() > MaxStateBytes || len(changes) > MaxConfigSuffixEntries {
 		return ErrConfigHistoryUnavailable
 	}
 	size := 0

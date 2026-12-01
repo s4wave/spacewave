@@ -64,7 +64,7 @@ func (c *SOCheckpoint) CoSign(privKey crypto.PrivKey) error {
 
 	// Keep the signature only if the signed checkpoint still loads.
 	c.Signatures = append(c.Signatures, sig)
-	if c.SizeVT() > MaxSyncStateSize {
+	if c.SizeVT() > MaxCheckpointBytes {
 		c.Signatures = c.Signatures[:len(c.Signatures)-1]
 		return errors.Wrap(ErrMaxSizeExceeded, "signed checkpoint")
 	}
@@ -137,7 +137,7 @@ func (i *SOCheckpointInner) Validate() error {
 	if i.GetReplayVersion() != SOReplayVersion {
 		return errors.Errorf("unsupported checkpoint replay version %d", i.GetReplayVersion())
 	}
-	if len(i.GetStateData()) > MaxSyncStateSize {
+	if len(i.GetStateData()) > MaxCheckpointBytes {
 		return ErrMaxSizeExceeded
 	}
 
@@ -208,7 +208,7 @@ func (c *SOCheckpoint) Verify(sharedObjectID string) (*SOCheckpointInner, []stri
 
 	// No config is in hand here, so the encoded size bounds the signature
 	// work. VerifyCommit bounds the commit by the voters of its config.
-	if c.SizeVT() > MaxSyncStateSize {
+	if c.SizeVT() > MaxCheckpointBytes {
 		return nil, nil, ErrMaxCountExceeded
 	}
 	inner, err := c.UnmarshalInner()

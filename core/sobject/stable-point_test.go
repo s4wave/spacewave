@@ -358,7 +358,7 @@ func TestCarriedRoom(t *testing.T) {
 
 	// State data takes all but half of carriedBudget, so the next checkpoint
 	// keeps only the newest entries that fit and still signs and verifies.
-	stateData := make([]byte, MaxSyncStateSize-carriedBudget/2)
+	stateData := make([]byte, MaxCheckpointBytes-carriedBudget/2)
 	next, err := state.signStableCheckpoint(mockSharedObjectID, mustOperationSet(t, state), keys[0], nil, stateData, &SOCheckpointOutcomes{})
 	if err != nil {
 		t.Fatalf("sign the checkpoint over nearly full state data: %v", err)

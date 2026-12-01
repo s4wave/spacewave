@@ -16,12 +16,19 @@ const (
 	// MaxOperations is the maximum number of operations above the checkpoint.
 	MaxOperations = 65536
 
-	// MaxSyncStateSize is the largest encoded state, in bytes, that one sync
-	// frame carries. A peer can neither send nor import a larger state.
-	//
-	// It is also the one size limit of a checkpoint: Verify refuses a
-	// checkpoint whose encoding, signatures or commit included, exceeds it,
+	// MaxCheckpointBytes is the one size limit of a checkpoint: Verify refuses
+	// a checkpoint whose encoding, signatures or commit included, exceeds it,
 	// and CoSign refuses to sign one, so every checkpoint a writer builds also
-	// loads. Its state data, and a config, are bounded by the same number.
-	MaxSyncStateSize = 10 * 1024 * 1024 // 10 MB
+	// loads. It also bounds the checkpoint's state data.
+	MaxCheckpointBytes = 10 * 1024 * 1024
+
+	// MaxConfigBytes bounds an encoded SharedObjectConfig. The participant
+	// list has no count of its own, so this bounds it, and with it the voting
+	// weight sums and the work of verifying a config.
+	MaxConfigBytes = 10 * 1024 * 1024
+
+	// MaxStateBytes is the largest encoded state a peer import accepts as a
+	// candidate. It bounds the untrusted work of one import, not the frame
+	// that carries the state.
+	MaxStateBytes = 10 * 1024 * 1024
 )
