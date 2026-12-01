@@ -21,26 +21,31 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 )
 
-// resolveEntityPrivKey derives the entity private key from an EntityCredential.
-// For password credentials, uses the provider account ID as the username.
-// For PEM credentials, parses the raw PEM bytes.
-func resolveEntityPrivKey(providerAccountID string, cred *session.EntityCredential) (bifrost_crypto.PrivKey, error) {
+// resolveEntityPrivKeys derives the entity private keys an EntityCredential
+// may stand for. For password credentials it uses the provider account ID as
+// the username and returns every key auth_password.KeysWithUsernamePassword
+// yields; the envelope accepts only the one it was built for. For PEM
+// credentials it parses the raw PEM bytes.
+func resolveEntityPrivKeys(providerAccountID string, cred *session.EntityCredential) ([]bifrost_crypto.PrivKey, error) {
 	// Resolve the credential through its password or PEM representation.
 	password := cred.GetPassword()
 	pemPrivateKey := cred.GetPemPrivateKey()
 	if password != "" {
-		_, entityPriv, err := auth_password.BuildParametersWithUsernamePassword(providerAccountID, []byte(password))
-		if err != nil {
-			return nil, errors.Wrap(err, "derive entity key")
+		var keys []bifrost_crypto.PrivKey
+		for entityPriv, err := range auth_password.KeysWithUsernamePassword(providerAccountID, []byte(password)) {
+			if err != nil {
+				return nil, errors.Wrap(err, "derive entity key")
+			}
+			keys = append(keys, entityPriv)
 		}
-		return entityPriv, nil
+		return keys, nil
 	}
 	if len(pemPrivateKey) > 0 {
 		privKey, err := keypem.ParsePrivKeyPem(pemPrivateKey)
 		if err != nil {
 			return nil, errors.Wrap(err, "parse PEM private key")
 		}
-		return privKey, nil
+		return []bifrost_crypto.PrivKey{privKey}, nil
 	}
 	return nil, errors.New("password or pem_private_key is required")
 }
@@ -201,8 +206,13 @@ func (a *ProviderAccount) watchAndRewrapEnvelope(ctx context.Context) error {
 }
 
 // UnlockSessionFromEnvelope recovers the session private key from the
-// envelope using the provided entity private key.
-func UnlockSessionFromEnvelope(ctx context.Context, objStore object.ObjectStore, sessionID string, entityPrivKey bifrost_crypto.PrivKey) (bifrost_crypto.PrivKey, error) {
+// envelope using the provided entity private keys.
+func UnlockSessionFromEnvelope(
+	ctx context.Context,
+	objStore object.ObjectStore,
+	sessionID string,
+	entityPrivKeys []bifrost_crypto.PrivKey,
+) (bifrost_crypto.PrivKey, error) {
 	// Read the Session's stored recovery envelope.
 	envData, err := ReadEnvelope(ctx, objStore, sessionID)
 	if err != nil {
@@ -215,8 +225,8 @@ func UnlockSessionFromEnvelope(ctx context.Context, objStore object.ObjectStore,
 		return nil, errors.Wrap(err, "unmarshal envelope")
 	}
 
-	// Recover private-key bytes with the supplied entity key and scrub them.
-	payload, result, err := envelope.UnlockEnvelope(envelopeContext, env, []bifrost_crypto.PrivKey{entityPrivKey})
+	// Recover private-key bytes with the supplied entity keys and scrub them.
+	payload, result, err := envelope.UnlockEnvelope(envelopeContext, env, entityPrivKeys)
 	if err != nil {
 		return nil, errors.Wrap(err, "unlock envelope")
 	}

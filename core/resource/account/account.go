@@ -625,7 +625,7 @@ func applySessionPresentation(
 func (r *AccountResource) ResolveEntityKey(ctx context.Context, cred *session.EntityCredential) (bifrost_crypto.PrivKey, peer.ID, error) {
 	// Resolve local credentials directly or load the cloud account for verification.
 	if r.localAccount != nil {
-		return r.resolveLocalEntityKey(cred)
+		return r.resolveLocalEntityKey(ctx, cred)
 	}
 	if cred == nil {
 		return nil, "", errors.New("credential is required")
@@ -643,7 +643,9 @@ func (r *AccountResource) ResolveEntityKey(ctx context.Context, cred *session.En
 		if err != nil {
 			return nil, "", errors.Wrap(err, "fetch account info")
 		}
-		return derivePasswordEntityKey(info.EntityId, []byte(password))
+		return resolvePasswordEntityKey(info.EntityId, []byte(password), func() ([]*session.EntityKeypair, error) {
+			return info.GetKeypairs(), nil
+		})
 	}
 	if len(pemPrivateKey) > 0 {
 		return parsePemEntityKey(pemPrivateKey)
@@ -651,7 +653,7 @@ func (r *AccountResource) ResolveEntityKey(ctx context.Context, cred *session.En
 	return nil, "", errors.New("password or pem_private_key is required")
 }
 
-func (r *AccountResource) resolveLocalEntityKey(cred *session.EntityCredential) (bifrost_crypto.PrivKey, peer.ID, error) {
+func (r *AccountResource) resolveLocalEntityKey(ctx context.Context, cred *session.EntityCredential) (bifrost_crypto.PrivKey, peer.ID, error) {
 	// Resolve a local account credential without contacting the cloud.
 	if cred == nil {
 		return nil, "", errors.New("credential is required")
@@ -659,7 +661,9 @@ func (r *AccountResource) resolveLocalEntityKey(cred *session.EntityCredential) 
 	password := cred.GetPassword()
 	pemPrivateKey := cred.GetPemPrivateKey()
 	if password != "" {
-		return derivePasswordEntityKey(r.localAccount.GetAccountID(), []byte(password))
+		return resolvePasswordEntityKey(r.localAccount.GetAccountID(), []byte(password), func() ([]*session.EntityKeypair, error) {
+			return r.readLocalEntityKeypairs(ctx)
+		})
 	}
 	if len(pemPrivateKey) > 0 {
 		return parsePemEntityKey(pemPrivateKey)
@@ -667,6 +671,78 @@ func (r *AccountResource) resolveLocalEntityKey(cred *session.EntityCredential) 
 	return nil, "", errors.New("password or pem_private_key is required")
 }
 
+// readLocalEntityKeypairs reads the entity keypairs the local account settings
+// store.
+func (r *AccountResource) readLocalEntityKeypairs(ctx context.Context) ([]*session.EntityKeypair, error) {
+	// Mount the settings and read their current state.
+	_, relSO, stateCtr, relStateCtr, err := r.mountLocalAccountSettingsState(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer relSO()
+	defer relStateCtr()
+
+	// Decode the current settings.
+	snap, err := stateCtr.WaitValue(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := account_settings.ReadSnapshot(ctx, snap)
+	if err != nil {
+		return nil, err
+	}
+	return settings.GetEntityKeypairs(), nil
+}
+
+// resolvePasswordEntityKey derives the entity key for an existing account's
+// username and password. When Spacewave browser builds compiled by GoScript
+// v0.5.5 derived a different key for them, it returns whichever key the
+// account's stored keypairs list, so an account those builds created still
+// unlocks. keypairs is read only in that case. Without a match it returns the
+// current key.
+func resolvePasswordEntityKey(
+	username string,
+	password []byte,
+	keypairs func() ([]*session.EntityKeypair, error),
+) (bifrost_crypto.PrivKey, peer.ID, error) {
+	// Most credentials have one key.
+	if !auth_password.HasLegacyKey(username, password) {
+		return derivePasswordEntityKey(username, password)
+	}
+
+	// Index the peer IDs the account stores.
+	keypairList, err := keypairs()
+	if err != nil {
+		return nil, "", errors.Wrap(err, "read entity keypairs")
+	}
+	stored := make(map[string]struct{}, len(keypairList))
+	for _, kp := range keypairList {
+		stored[kp.GetPeerId()] = struct{}{}
+	}
+
+	// Return the first key the account stores, or the current key.
+	var currentPriv bifrost_crypto.PrivKey
+	var currentPeerID peer.ID
+	for entityPriv, err := range auth_password.KeysWithUsernamePassword(username, password) {
+		if err != nil {
+			return nil, "", errors.Wrap(err, "derive entity key")
+		}
+		entityPeerID, err := peer.IDFromPrivateKey(entityPriv)
+		if err != nil {
+			return nil, "", errors.Wrap(err, "derive entity peer ID")
+		}
+		if currentPriv == nil {
+			currentPriv, currentPeerID = entityPriv, entityPeerID
+		}
+		if _, ok := stored[entityPeerID.String()]; ok {
+			return entityPriv, entityPeerID, nil
+		}
+	}
+	return currentPriv, currentPeerID, nil
+}
+
+// derivePasswordEntityKey derives the current entity key for a username and
+// password.
 func derivePasswordEntityKey(username string, password []byte) (bifrost_crypto.PrivKey, peer.ID, error) {
 	// Derive the entity private key and peer ID from the password parameters.
 	_, entityPriv, err := auth_password.BuildParametersWithUsernamePassword(username, password)
@@ -1128,9 +1204,7 @@ func (r *AccountResource) changeLocalPassword(
 	if err != nil {
 		return nil, errors.Wrap(err, "resolve old entity key")
 	}
-	_, newPeerID, err := r.ResolveEntityKey(ctx, &session.EntityCredential{
-		Credential: &session.EntityCredential_Password{Password: newPassword},
-	})
+	_, newPeerID, err := derivePasswordEntityKey(r.localAccount.GetAccountID(), []byte(newPassword))
 	if err != nil {
 		return nil, errors.Wrap(err, "derive new entity key")
 	}

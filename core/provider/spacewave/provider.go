@@ -393,7 +393,10 @@ func (p *Provider) LoginOrCreateAccount(
 		// Account exists: try to register a session with the derived entity key.
 		// Registering a session verifies the password is correct for
 		// this username.
-		sessEntry, sessErr := p.LoginExistingAccount(ctx, entityCli, privKey, peerID, username, "", sessionCtrl)
+		sessEntry, sessErr := LoginWithPasswordKey(username, password, privKey, func(key crypto.PrivKey, keyPeerID peer.ID) (*session.SessionListEntry, error) {
+			keyCli := NewEntityClientDirect(p.httpCli, p.endpoint, p.signingEnvPfx, key, keyPeerID)
+			return p.LoginExistingAccount(ctx, keyCli, key, keyPeerID, username, "", sessionCtrl)
+		})
 		if sessErr != nil {
 			return nil, false, sessErr
 		}
@@ -407,6 +410,44 @@ func (p *Provider) LoginOrCreateAccount(
 		return nil, false, err
 	}
 	return sessEntry, true, nil
+}
+
+// LoginWithPasswordKey calls login with privKey, the current key for username
+// and password. When the cloud rejects it with ErrUnknownEntity and Spacewave
+// browser builds compiled by GoScript v0.5.5 derived a different key from the
+// same credentials, it calls login again with that key, so an account those
+// builds created still logs in. The cloud accepts only a key the account
+// stores. Never use it to create an account or add a keypair.
+func LoginWithPasswordKey[T any](
+	username string,
+	password []byte,
+	privKey crypto.PrivKey,
+	login func(privKey crypto.PrivKey, peerID peer.ID) (T, error),
+) (T, error) {
+	// Log in with the current key.
+	var zero T
+	peerID, err := peer.IDFromPrivateKey(privKey)
+	if err != nil {
+		return zero, errors.Wrap(err, "derive peer id")
+	}
+	res, err := login(privKey, peerID)
+	if !errors.Is(err, ErrUnknownEntity) {
+		return res, err
+	}
+
+	// Retry with the legacy key when the credentials have one.
+	legacyPriv, ok, lerr := auth_method_password.LegacyKeyWithUsernamePassword(username, password)
+	if lerr != nil {
+		return zero, errors.Wrap(lerr, "derive legacy entity keypair")
+	}
+	if !ok {
+		return res, err
+	}
+	legacyPeerID, lerr := peer.IDFromPrivateKey(legacyPriv)
+	if lerr != nil {
+		return zero, errors.Wrap(lerr, "derive legacy peer id")
+	}
+	return login(legacyPriv, legacyPeerID)
 }
 
 // LoginExistingAccount verifies the entity key is valid for the account and

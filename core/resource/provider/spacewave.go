@@ -136,12 +136,6 @@ func (s *SpacewaveProviderResource) LoginAccount(
 		return nil, errors.New("credential is required")
 	}
 
-	// Derive the entity identity used to sign the login request.
-	peerID, err := peer.IDFromPrivateKey(privKey)
-	if err != nil {
-		return nil, errors.Wrap(err, "derive peer id")
-	}
-
 	// Retain the Session controller while registering the account login.
 	sessionCtrl, sessionCtrlRef, err := session.ExLookupSessionController(ctx, s.b, "", false, nil)
 	if err != nil {
@@ -150,14 +144,18 @@ func (s *SpacewaveProviderResource) LoginAccount(
 	defer sessionCtrlRef.Release()
 
 	// Log in with the entity key and translate cloud credential failures.
-	entityCli := provider_spacewave.NewEntityClientDirect(
-		s.provider.GetHTTPClient(),
-		s.provider.GetEndpoint(),
-		s.provider.GetSigningEnvPrefix(),
-		privKey,
-		peerID,
-	)
-	listEntry, loginErr := s.provider.LoginExistingAccount(ctx, entityCli, privKey, peerID, entityID, turnstileToken, sessionCtrl)
+	password := []byte(req.GetPassword().GetPassword())
+	login := func(key crypto.PrivKey, peerID peer.ID) (*session.SessionListEntry, error) {
+		entityCli := provider_spacewave.NewEntityClientDirect(
+			s.provider.GetHTTPClient(),
+			s.provider.GetEndpoint(),
+			s.provider.GetSigningEnvPrefix(),
+			key,
+			peerID,
+		)
+		return s.provider.LoginExistingAccount(ctx, entityCli, key, peerID, entityID, turnstileToken, sessionCtrl)
+	}
+	listEntry, loginErr := provider_spacewave.LoginWithPasswordKey(entityID, password, privKey, login)
 	if loginErr != nil {
 		if errors.Is(loginErr, provider_spacewave.ErrUnknownEntity) {
 			return &s4wave_provider_spacewave.LoginAccountResponse{
@@ -1080,13 +1078,28 @@ func (s *SpacewaveProviderResource) ReauthenticateSession(ctx context.Context, r
 		return nil, errors.New("credential is required")
 	}
 
-	// Derive the entity signing identity for cloud verification.
-	entityPeerID, err := peer.IDFromPrivateKey(entityPriv)
-	if err != nil {
-		return nil, errors.Wrap(err, "derive entity peer id")
+	// Verify credentials with the cloud by registering a probe session, and
+	// keep the key the cloud accepted.
+	type acceptedKey struct {
+		priv   crypto.PrivKey
+		peerID peer.ID
 	}
-
-	// Verify credentials with the cloud by registering a probe session.
+	password := []byte(req.GetPassword().GetPassword())
+	accepted, err := provider_spacewave.LoginWithPasswordKey(entityID, password, entityPriv, func(key crypto.PrivKey, peerID peer.ID) (acceptedKey, error) {
+		entityCli := provider_spacewave.NewEntityClientDirect(
+			s.provider.GetHTTPClient(),
+			s.provider.GetEndpoint(),
+			s.provider.GetSigningEnvPrefix(),
+			key,
+			peerID,
+		)
+		_, err := entityCli.RegisterSessionDirectWithResponse(ctx, peerID.String(), "reauth-probe", entityID, turnstileToken)
+		return acceptedKey{priv: key, peerID: peerID}, err
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "verify credentials with cloud")
+	}
+	entityPriv, entityPeerID := accepted.priv, accepted.peerID
 	entityCli := provider_spacewave.NewEntityClientDirect(
 		s.provider.GetHTTPClient(),
 		s.provider.GetEndpoint(),
@@ -1094,10 +1107,6 @@ func (s *SpacewaveProviderResource) ReauthenticateSession(ctx context.Context, r
 		entityPriv,
 		entityPeerID,
 	)
-	_, err = entityCli.RegisterSessionDirectWithResponse(ctx, entityPeerID.String(), "reauth-probe", entityID, turnstileToken)
-	if err != nil {
-		return nil, errors.Wrap(err, "verify credentials with cloud")
-	}
 
 	// Store the entity key on the provider for the account tracker.
 	bootstrapRef := s.provider.RetainEntityKeyBootstrap(accountID, entityPriv, entityPeerID)

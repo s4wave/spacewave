@@ -1,10 +1,13 @@
 package auth_method_password
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
+	"github.com/s4wave/spacewave/net/util/blake3legacy"
+	"github.com/zeebo/blake3"
 )
 
 const testScryptN uint32 = 14
@@ -172,5 +175,56 @@ func TestValidateScryptBounds(t *testing.T) {
 		if _, err := method.Authenticate(params, []byte("pw")); err == nil {
 			t.Fatalf("invalid[%d]: expected authenticate error", i)
 		}
+	}
+}
+
+// TestKeysWithUsernamePasswordLegacy checks that a long password yields the
+// current key first and then the key GoScript v0.5.5 browser builds derived,
+// and that a short one yields only the current key.
+func TestKeysWithUsernamePasswordLegacy(t *testing.T) {
+	// collect derives every key the iterator yields.
+	collect := func(username string, password []byte) []crypto.PrivKey {
+		var keys []crypto.PrivKey
+		for key, err := range keysWithUsernamePassword(username, password, testScryptN, DefaultScryptR, DefaultScryptP) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			keys = append(keys, key)
+		}
+		return keys
+	}
+
+	// A short username and password yield only the current key.
+	if keys := collect("grace", []byte("hunter2")); len(keys) != 1 {
+		t.Fatalf("short password yielded %d keys", len(keys))
+	}
+
+	// A 100-byte password yields the current key, then the legacy key built
+	// from the password key measured under GoScript v0.5.5.
+	password := []byte(strings.Repeat("correct horse battery staple ", 4)[:100])
+	keys := collect("grace", password)
+	if len(keys) != 2 {
+		t.Fatalf("long password yielded %d keys", len(keys))
+	}
+	_, current, err := buildTestParametersWithUsernamePassword("grace", password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !keys[0].Equals(current) {
+		t.Fatal("first key is not the current key")
+	}
+	if keys[1].Equals(current) {
+		t.Fatal("legacy key equals the current key")
+	}
+	var passKey [32]byte
+	blake3legacy.DeriveKey(passphraseContext, password, passKey[:])
+	var salt [saltLen]byte
+	blake3.DeriveKey(saltContext, []byte("grace"), salt[:])
+	legacy, err := deriveKeyFromPassKey(&Parameters{Salt: salt[:], ScryptN: testScryptN}, passKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !keys[1].Equals(legacy) {
+		t.Fatal("second key is not the legacy key")
 	}
 }

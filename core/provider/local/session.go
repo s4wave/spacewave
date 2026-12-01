@@ -833,13 +833,13 @@ func (a *ProviderAccount) ResetPINSession(ctx context.Context, ref *session.Sess
 	objStore := objStoreHandle.GetObjectStore()
 
 	// Derive entity private key from credential.
-	entityPrivKey, err := resolveEntityPrivKey(providerAccountID, cred)
+	entityPrivKeys, err := resolveEntityPrivKeys(providerAccountID, cred)
 	if err != nil {
 		return err
 	}
 
 	// Recover session private key from envelope.
-	recoveredKey, err := UnlockSessionFromEnvelope(ctx, objStore, sessionID, entityPrivKey)
+	recoveredKey, err := UnlockSessionFromEnvelope(ctx, objStore, sessionID, entityPrivKeys)
 	if err != nil {
 		return errors.Wrap(err, "envelope recovery")
 	}
