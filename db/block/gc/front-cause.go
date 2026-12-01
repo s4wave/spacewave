@@ -41,7 +41,7 @@ func (c FrontCause) String() string {
 	case FrontPoppable:
 		return "poppable"
 	case FrontUnborn:
-		return "absent, one holder, no list or hole"
+		return "absent, no list or hole, one holder counted or implied"
 	default:
 		return "unknown"
 	}

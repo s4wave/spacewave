@@ -717,16 +717,26 @@ func (r *Records) GetHolders(ctx context.Context, ref *block.BlockRef) (holders,
 
 // holders returns GetHolders of the block at key.
 func (r *Records) holders(ctx context.Context, key []byte) (holders, ripe uint64, err error) {
+	holders, ripe, _, err = r.countRecord(ctx, key)
+	return holders, ripe, err
+}
+
+// countRecord returns holders as holders does, and whether the block has a
+// count record. Without one, holders is the implied one, which a born block
+// at one holder and a block the Volume never recorded share: only the
+// block's bytes, list and hole records tell the two apart.
+func (r *Records) countRecord(ctx context.Context, key []byte) (holders, ripe uint64, found bool, err error) {
 	// Read the record of the kind the block's state picks.
 	kind, err := r.countKind(ctx, key)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, false, err
 	}
 	value, found, err := r.tx.Get(ctx, r.key(kind, key))
 	if err != nil || !found {
-		return 1, 0, err
+		return 1, 0, false, err
 	}
-	return decodeHolders(value)
+	holders, ripe, err = decodeHolders(value)
+	return holders, ripe, true, err
 }
 
 // decodeHolders decodes a count record value as GetHolders returns it.

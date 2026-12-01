@@ -65,6 +65,9 @@ func (c *Collector) InspectHolders(
 			}
 			levels[0].Rows++
 			levels[0].States[row.Cause]++
+			if !row.Counted {
+				levels[0].Uncounted++
+			}
 		}
 
 		// Stream all matching lists, retaining only the first parents per target.
@@ -106,6 +109,9 @@ func (c *Collector) InspectHolders(
 						return false, err
 					}
 					counts.States[row.Cause]++
+					if !row.Counted {
+						counts.Uncounted++
+					}
 					target.total++
 					if len(target.parents) < holderParentLimit {
 						target.parents = append(target.parents, parent)

@@ -673,7 +673,7 @@ func TestInspectHolders(t *testing.T) {
 		// Check the structure and order of each parent level.
 		seen[level]++
 		if level == 1 {
-			want := HolderRow{Ref: row.Ref, Ripe: 5, Listed: true, Marked: true, Stored: true, Front: true, Cause: FrontZeroUnqueued}
+			want := HolderRow{Ref: row.Ref, Ripe: 5, Counted: true, Listed: true, Marked: true, Stored: true, Front: true, Cause: FrontZeroUnqueued}
 			if row != want || !named.EqualVT(child) {
 				t.Fatalf("parent row = %+v child %v", row, named)
 			}
@@ -683,7 +683,7 @@ func TestInspectHolders(t *testing.T) {
 			}
 			previous = key
 		}
-		if level == 2 && (!row.Ref.EqualVT(grandparent) || row.Holders != 1 || !row.Listed || !row.Marked || row.Stored || row.Front) {
+		if level == 2 && (!row.Ref.EqualVT(grandparent) || row.Holders != 1 || row.Counted || !row.Listed || !row.Marked || row.Stored || row.Front) {
 			t.Fatalf("grandparent row = %+v", row)
 		}
 		return nil
@@ -701,6 +701,11 @@ func TestInspectHolders(t *testing.T) {
 		t.Fatalf("seen %v levels %+v", seen, levels)
 	}
 	if levels[1].States[FrontZeroUnqueued] != 10 || levels[2].States[FrontHeldByHolders] != 8 {
+		t.Fatalf("states = %+v", levels)
+	}
+	// Count the rows whose one holder is implied: the never recorded child
+	// and the grandparent, which has a list but no count record.
+	if levels[0].Uncounted != 1 || levels[1].Uncounted != 0 || levels[2].Uncounted != 8 {
 		t.Fatalf("states = %+v", levels)
 	}
 }

@@ -14,6 +14,10 @@ type HolderRow struct {
 	Ref *block.BlockRef
 	// Holders is the netted count, including the implied holder of a missing count record.
 	Holders uint64
+	// Counted reports that a count record exists. Without one Holders is the
+	// implied 1, which a born block at one holder and a block the Volume
+	// never recorded share, so a report must not print it as a counted holder.
+	Counted bool
 	// Ripe is the sequence stored with a zero count, or zero for a held block.
 	Ripe uint64
 	// Listed reports that a child list record exists.
@@ -40,7 +44,7 @@ func readHolderRow(ctx context.Context, rec *Records, blocks block.StoreOps, cur
 	row := HolderRow{Ref: ref}
 	key := BlockKey(ref)
 	var err error
-	row.Holders, row.Ripe, err = rec.holders(ctx, key)
+	row.Holders, row.Ripe, row.Counted, err = rec.countRecord(ctx, key)
 	if err != nil {
 		return row, err
 	}

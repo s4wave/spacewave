@@ -84,9 +84,13 @@ func (a *debugVolumeHoldersArgs) inspect(ctx context.Context, path string, out i
 		if row.Front {
 			cause = row.Cause.String()
 		}
+		holders := strconv.FormatUint(row.Holders, 10)
+		if !row.Counted {
+			holders = noCountRecord
+		}
 		fields := []string{
 			strconv.Itoa(level), row.Ref.MarshalString(), childRef,
-			strconv.FormatUint(row.Holders, 10), strconv.FormatUint(row.Ripe, 10),
+			holders, strconv.FormatUint(row.Ripe, 10),
 			strconv.FormatBool(row.Listed), strconv.FormatBool(row.Marked), strconv.FormatBool(row.Stored),
 			strconv.FormatBool(row.Queued), strconv.FormatBool(row.Released), strconv.FormatBool(row.Parked), strconv.FormatBool(row.Front), cause,
 		}
@@ -115,6 +119,9 @@ func (a *debugVolumeHoldersArgs) inspect(ctx context.Context, path string, out i
 				parts = append(parts, strconv.FormatUint(count, 10)+" "+block_gc.FrontCause(cause).String())
 			}
 		}
+		if counts.Uncounted != 0 {
+			parts = append(parts, strconv.FormatUint(counts.Uncounted, 10)+" with "+noCountRecord)
+		}
 		parts = append(parts, strconv.Itoa(counts.Followed)+" distinct parents retained (first 8 per ref)")
 		if _, err := io.WriteString(out, "# level "+strconv.Itoa(level)+": "+strings.Join(parts, "; ")+"\n"); err != nil {
 			return err
@@ -123,6 +130,11 @@ func (a *debugVolumeHoldersArgs) inspect(ctx context.Context, path string, out i
 	_, err = io.WriteString(out, "# roots: "+strconv.FormatUint(roots, 10)+" rows\n")
 	return err
 }
+
+// noCountRecord is the holders column of a block with no count record. Its
+// one holder is implied, so a bare 1 would read as a counted holder of a
+// block the Volume may never have recorded.
+const noCountRecord = "no count record (implied 1)"
 
 // newDebugVolumeHoldersCommand returns the read-only holder-chain diagnostic.
 func newDebugVolumeHoldersCommand() *cli.Command {
