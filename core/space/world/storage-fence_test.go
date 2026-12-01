@@ -16,10 +16,11 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// rootSetOp encodes a device's answer to fence with roots.
-func rootSetOp(t *testing.T, fence []byte, roots ...*block.BlockRef) []byte {
+// rootSetOp encodes a device's answer to fence with its catalog sequence and
+// roots.
+func rootSetOp(t *testing.T, fence []byte, seq uint64, roots ...*block.BlockRef) []byte {
 	t.Helper()
-	op, err := (&space_world.WorldOp{Body: &space_world.WorldOp_RootSet{RootSet: &space_world.RootSetOp{Fence: fence, Roots: roots}}}).MarshalVT()
+	op, err := (&space_world.WorldOp{Body: &space_world.WorldOp_RootSet{RootSet: &space_world.RootSetOp{Fence: fence, Roots: roots, CatalogSequence: seq}}}).MarshalVT()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,6 +80,7 @@ func waitFence(ctx context.Context, t *testing.T, so sobject.SharedObject, skip 
 // including writers the trimming roster dropped. An answer to an earlier fence
 // does not count. A device that joins after the fence does not hold the pass.
 // A writer that never answers fails the pass, so the pass returns no roots.
+// An answer without a catalog sequence holds the pass's sequence at zero.
 func TestAdapterStorageFence(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
@@ -106,12 +108,13 @@ func TestAdapterStorageFence(t *testing.T) {
 	// Run a pass's fence.
 	type result struct {
 		live []*block.BlockRef
+		seq  uint64
 		err  error
 	}
 	done := make(chan result, 1)
 	go func() {
-		live, err := adapter.ReclaimFence(ctx, false)
-		done <- result{live, err}
+		live, seq, err := adapter.ReclaimFence(ctx, false)
+		done <- result{live, seq, err}
 	}()
 	fence := waitFence(ctx, t, so, nil)
 	pending := func(what string) {
@@ -126,18 +129,22 @@ func TestAdapterStorageFence(t *testing.T) {
 	// One writer's answer, a stale answer from the other, and a device that
 	// joined after the fence leave it waiting.
 	r1, r2 := testRef(t, "device one root"), testRef(t, "device two root")
-	d1.write(t, so, rootSetOp(t, fence, r1), false, false)
+	d1.write(t, so, rootSetOp(t, fence, 7, r1), false, false)
 	pending("with one writer unanswered")
-	d2.write(t, so, rootSetOp(t, testRef(t, "an earlier fence").GetHash().GetHash(), r2), false, false)
+	d2.write(t, so, rootSetOp(t, testRef(t, "an earlier fence").GetHash().GetHash(), 5, r2), false, false)
 	pending("with a stale answer")
 	addDevice(t, so)
 
 	// The other writer's answer completes the fence with every writer's
-	// roots and this device's own roots.
-	d2.write(t, so, rootSetOp(t, fence, r2), false, false)
+	// roots and this device's own roots. This device's store keeps no pack
+	// catalog, so its answer has no sequence and the pass's is zero.
+	d2.write(t, so, rootSetOp(t, fence, 5, r2), false, false)
 	r := <-done
 	if r.err != nil {
 		t.Fatal(r.err)
+	}
+	if r.seq != 0 {
+		t.Fatalf("catalog sequence %d with an unknown answer, want 0", r.seq)
 	}
 	base, err := so.GetBlockStore().GetRoot(ctx, space_world.RootReplayBase)
 	if err != nil {
@@ -153,11 +160,11 @@ func TestAdapterStorageFence(t *testing.T) {
 	short, cancelShort := context.WithTimeout(ctx, 2*time.Second)
 	defer cancelShort()
 	go func() {
-		live, err := adapter.ReclaimFence(short, false)
-		done <- result{live, err}
+		live, seq, err := adapter.ReclaimFence(short, false)
+		done <- result{live, seq, err}
 	}()
 	next := waitFence(ctx, t, so, fence)
-	d1.write(t, so, rootSetOp(t, next, r1), false, false)
+	d1.write(t, so, rootSetOp(t, next, 7, r1), false, false)
 	if r := <-done; r.err == nil || r.live != nil {
 		t.Fatalf("pass with an unanswered writer returned %v, %v; want an error and no roots", r.live, r.err)
 	}
@@ -265,7 +272,7 @@ func TestReplayWorldIgnoresFence(t *testing.T) {
 	}
 	d.write(t, so, fenceOp, false, false)
 	fence := waitFence(ctx, t, so, nil)
-	d.write(t, so, rootSetOp(t, fence, testRef(t, "device root")), false, false)
+	d.write(t, so, rootSetOp(t, fence, 0, testRef(t, "device root")), false, false)
 	if after := replay(waitOps(ctx, t, so, n+2)); !bytes.Equal(first, after) {
 		t.Fatal("a fence and its answer changed the encoded World")
 	}

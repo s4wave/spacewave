@@ -10,6 +10,7 @@ import (
 	"github.com/aperturerobotics/go-kvfile"
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/s4wave/spacewave/db/block"
+	block_store_writeback "github.com/s4wave/spacewave/db/block/store/writeback"
 	"github.com/s4wave/spacewave/db/packfile"
 	"github.com/s4wave/spacewave/db/packfile/writer"
 	"github.com/s4wave/spacewave/net/hash"
@@ -59,14 +60,15 @@ func addReclaimTestPack(t *testing.T, s *syncController, cloud *compactTestCloud
 		SizeBytes:          result.BytesWritten,
 		Sequence:           seq,
 	}
-	setReclaimTestEntries(t, s, entry)
+	setReclaimTestEntries(t, s, seq, entry)
 	return entry
 }
 
-// setReclaimTestEntries applies catalog entries as a pull would.
-func setReclaimTestEntries(t *testing.T, s *syncController, entries ...*packfile.PackfileEntry) {
+// setReclaimTestEntries applies catalog entries as a pull through cursor
+// would.
+func setReclaimTestEntries(t *testing.T, s *syncController, cursor uint64, entries ...*packfile.PackfileEntry) {
 	t.Helper()
-	if err := s.applyManifestDelta(t.Context(), entries, nil, 0); err != nil {
+	if err := s.applyManifestDelta(t.Context(), entries, nil, cursor); err != nil {
 		t.Fatal(err)
 	}
 	s.lower.UpdateManifest(s.mfst.GetEntries())
@@ -90,11 +92,12 @@ func TestSyncControllerReclaimTrashesAndRetires(t *testing.T) {
 	dead := addReclaimTestPack(t, s, cloud, "pack-dead", 2, deadB)
 	addReclaimTestPack(t, s, cloud, "pack-live", 3, root)
 
-	// Fence on the root, counting the passes that reach the fence.
+	// Fence on the root with this device's probe sequence, counting the
+	// passes that reach the fence.
 	var fences int
-	fence := func(context.Context, bool) ([]*block.BlockRef, error) {
+	fence := func(context.Context, bool) ([]*block.BlockRef, uint64, error) {
 		fences++
-		return []*block.BlockRef{root.ref}, nil
+		return []*block.BlockRef{root.ref}, s.probes.floor(), nil
 	}
 
 	// While the switch is off, a pass fences nothing and trashes nothing.
@@ -127,7 +130,7 @@ func TestSyncControllerReclaimTrashesAndRetires(t *testing.T) {
 	mixed, dead = mixed.CloneVT(), dead.CloneVT()
 	mixed.Sequence, mixed.TrashedAt = 4, trashedAt
 	dead.Sequence, dead.TrashedAt = 5, trashedAt
-	setReclaimTestEntries(t, s, mixed, dead)
+	setReclaimTestEntries(t, s, 5, mixed, dead)
 	if _, err := s.ReclaimStorage(ctx, fence); err != nil {
 		t.Fatal(err)
 	}
@@ -166,8 +169,8 @@ func TestSyncControllerReclaimMissingBlock(t *testing.T) {
 	s := newCompactTestController(t, cloud, nil)
 	addReclaimTestPack(t, s, cloud, "pack-dead", 1, newReclaimTestBlock(t, []byte("dead")))
 	missing := newReclaimTestBlock(t, []byte("missing"))
-	fence := func(context.Context, bool) ([]*block.BlockRef, error) {
-		return []*block.BlockRef{missing.ref}, nil
+	fence := func(context.Context, bool) ([]*block.BlockRef, uint64, error) {
+		return []*block.BlockRef{missing.ref}, 1, nil
 	}
 	SetPackReclaim(true)
 	t.Cleanup(func() { SetPackReclaim(false) })
@@ -175,6 +178,87 @@ func TestSyncControllerReclaimMissingBlock(t *testing.T) {
 	// The pass fails before judging any pack.
 	if _, err := s.ReclaimStorage(t.Context(), fence); err == nil || len(cloud.trash) != 0 {
 		t.Fatalf("missing block: err=%v trash=%v", err, cloud.trash)
+	}
+}
+
+// TestSyncControllerReclaimWaitsForStaleProbes verifies a pass retires no
+// trash pack that a writer's dedup view may still count. The writer answers
+// the fence from a catalog that predates the trash mark, then writes a block
+// again and deduplicates it against the trash pack, so the block is in no
+// upload and under no answered root. A later pass, once the writer pulled the
+// mark and holds the block under a root, rescues the block and retires the
+// pack.
+func TestSyncControllerReclaimWaitsForStaleProbes(t *testing.T) {
+	// Commit a pack holding a block to the writer.
+	ctx := t.Context()
+	cloud := &compactTestCloud{packs: make(map[string][]byte)}
+	w := newCompactTestController(t, cloud, nil)
+	r := newCompactTestController(t, cloud, nil)
+	reused := newReclaimTestBlock(t, []byte("reused"))
+	trashed := addReclaimTestPack(t, w, cloud, "pack-trash", 1, reused).CloneVT()
+
+	// Commit the pack's trash mark, past grace, to the reclaimer only.
+	trashed.Sequence = 2
+	trashed.TrashedAt = timestamppb.New(time.Now().Add(-packfile.TrashAge - time.Minute))
+	setReclaimTestEntries(t, r, 2, trashed)
+	SetPackReclaim(true)
+	t.Cleanup(func() { SetPackReclaim(false) })
+
+	// The first fence takes both answers, then the writer writes the block
+	// again and its flush deduplicates it against the stale view.
+	var roots []*block.BlockRef
+	fence := func(ctx context.Context, _ bool) ([]*block.BlockRef, uint64, error) {
+		seq := min(w.probes.floor(), r.probes.floor())
+		if roots == nil {
+			rewriteReclaimTestBlock(t, w, reused)
+		}
+		return roots, seq, nil
+	}
+	if _, err := r.ReclaimStorage(ctx, fence); err != nil {
+		t.Fatal(err)
+	}
+	if len(cloud.pushes) != 0 || readPersistedPending(t, w.store).GetCount() != 0 {
+		t.Fatalf("writer flush pushed %q and left %d queued, want a dedup", cloud.pushes, readPersistedPending(t, w.store).GetCount())
+	}
+	for _, req := range cloud.trash {
+		if len(req.GetRetirePackIds()) != 0 {
+			t.Fatalf("pass retired %v behind a writer's stale view", req.GetRetirePackIds())
+		}
+	}
+
+	// Once the writer pulled the mark and holds the block, a pass rescues it
+	// and retires the pack.
+	setReclaimTestEntries(t, w, 2, trashed)
+	roots = []*block.BlockRef{reused.ref}
+	if _, err := r.ReclaimStorage(ctx, fence); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(cloud.trash); n == 0 || !slices.Equal(cloud.trash[n-1].GetRetirePackIds(), []string{trashed.GetId()}) {
+		t.Fatalf("trash requests = %v, want the pack retired", cloud.trash)
+	}
+	if len(cloud.pushes) != 1 {
+		t.Fatalf("rescue pushes = %q, want one", cloud.pushes)
+	}
+}
+
+// rewriteReclaimTestBlock writes b to s again and flushes s.
+func rewriteReclaimTestBlock(t *testing.T, s *syncController, b reclaimTestBlock) {
+	// Store the block and queue it for upload.
+	t.Helper()
+	ctx := t.Context()
+	if _, _, err := s.upper.PutBlock(ctx, b.stored.GetData(), nil); err != nil {
+		t.Fatal(err)
+	}
+	marks := []block_store_writeback.Mark{{Hash: b.ref.GetHash(), Size: int64(len(b.stored.GetData()))}}
+	if err := s.MarkDirty(ctx, marks); err != nil {
+		t.Fatal(err)
+	}
+
+	// Flush the queue as the sync loop would.
+	s.flushMtx.Lock()
+	defer s.flushMtx.Unlock()
+	if _, err := s.flush(ctx, false); err != nil {
+		t.Fatal(err)
 	}
 }
 

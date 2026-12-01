@@ -1,0 +1,46 @@
+[
+  {
+    "name": "the retire skips the sequence check",
+    "replace": [
+      [
+        "/\\ fence = \"answered\" /\\ answerSeq # 0 /\\ markSeq <= answerSeq",
+        "/\\ fence = \"answered\""
+      ]
+    ],
+    "expect": "PublishedBlockHeld",
+    "config": "ReclaimRace-nopush.cfg"
+  },
+  {
+    "name": "the answer reports the pulled sequence, not the oldest held view",
+    "replace": [
+      [
+        "/\\ answerSeq' = Floor",
+        "/\\ answerSeq' = cursor"
+      ]
+    ],
+    "expect": "PublishedBlockHeld",
+    "config": "ReclaimRace-nopush.cfg"
+  },
+  {
+    "name": "the probe deduplicates against trash packs",
+    "replace": [
+      [
+        "ViewHolds == ~(markSeq # 0 /\\ viewSeq >= markSeq)\n             /\\ ",
+        "ViewHolds == "
+      ]
+    ],
+    "expect": "PublishedBlockHeld",
+    "config": "ReclaimRace-nopush.cfg"
+  },
+  {
+    "name": "retire skips the rescue",
+    "replace": [
+      [
+        "/\\ inQ' = (inQ \\/ (answerX /\\ ~uploaded))",
+        "/\\ UNCHANGED inQ"
+      ]
+    ],
+    "expect": "PublishedBlockHeld",
+    "config": "ReclaimRace-nopush.cfg"
+  }
+]

@@ -67,8 +67,9 @@ type reclaimPack struct {
 // A pack at least half dead moves to the trash, where it stays readable but
 // no longer counts for upload dedup, so a writer that references one of its
 // blocks again uploads the block. A later pass retires each trash pack older
-// than packfile.TrashAge, after rescuing the blocks it holds that are live
-// again and held by no other pack.
+// than packfile.TrashAge whose trash mark every writer's dedup probes read,
+// after rescuing the blocks it holds that are live again and held by no other
+// pack.
 func (s *syncController) ReclaimStorage(ctx context.Context, fence bstore.ReclaimFence) (time.Time, error) {
 	// Reclaim nothing while the switch is off, and nothing on a read-only
 	// replica of a public Space, which never writes the catalog.
@@ -92,7 +93,7 @@ func (s *syncController) ReclaimStorage(ctx context.Context, fence bstore.Reclai
 	}
 
 	// Place the fence and walk the live roots.
-	roots, err := fence(ctx, false)
+	roots, probeSeq, err := fence(ctx, false)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -107,7 +108,7 @@ func (s *syncController) ReclaimStorage(ctx context.Context, fence bstore.Reclai
 	if err != nil {
 		return time.Time{}, err
 	}
-	if err := s.sweepTrash(ctx, packs, live, now); err != nil {
+	if err := s.sweepTrash(ctx, packs, live, probeSeq, now); err != nil {
 		return time.Time{}, err
 	}
 	if err := s.markTrash(ctx, packs); err != nil {
@@ -274,11 +275,34 @@ func (s *syncController) judgePacks(ctx context.Context, entries []*packfile.Pac
 	return packs, errors.Wrap(eg.Wait(), "read pack indexes")
 }
 
-// sweepTrash retires the trash packs older than packfile.TrashAge. Before it
-// retires them, it uploads the live blocks they hold that no current pack
-// holds, as an ordinary flush would.
-func (s *syncController) sweepTrash(ctx context.Context, packs []*reclaimPack, live map[string]struct{}, now time.Time) error {
-	// Split the due trash from the packs that keep their blocks.
+// sweepTrash retires the trash packs older than packfile.TrashAge whose
+// trash mark is at or below probeSeq, the lowest catalog sequence the fence
+// answers carried. Before it retires them, it uploads the live blocks they
+// hold that no current pack holds, as an ordinary flush would.
+//
+// Invariants. A retired pack's blocks are gone for good, so sweepTrash
+// retires a pack only when no writer can lose a block to it:
+//
+//  1. A trash pack's catalog sequence is its trash mark: the cloud assigns
+//     a new sequence when it marks the pack.
+//  2. probeSeq is at most every writer's ProbeSequence at its answer, so
+//     every dedup view a writer probes from its answer on reads the catalog
+//     at or past probeSeq. Such a view leaves out every pack trashed at or
+//     below probeSeq, and the writer uploads the blocks it would have found
+//     there.
+//  3. A block a writer deduplicated against the pack before its answer is
+//     under the roots it answered with, so it is live, and the rescue
+//     uploads it unless a current pack holds it.
+//  4. A zero probeSeq is unknown and retires nothing: a writer that has not
+//     pulled, or answered without a sequence, may still probe a view that
+//     counts the pack.
+//  5. TrashAge is a grace period only. Safety rests on 2 and 3, never on how
+//     long a pack sat in the trash, on catalog_push, or on the catalog
+//     sequence a Shared Object state carries, which is zero when the host's
+//     catalog head read failed.
+func (s *syncController) sweepTrash(ctx context.Context, packs []*reclaimPack, live map[string]struct{}, probeSeq uint64, now time.Time) error {
+	// Split the due trash from the packs that keep their blocks. Trash a
+	// writer may still probe waits for a later pass.
 	held := make(map[string]struct{})
 	var due []*reclaimPack
 	for _, pack := range packs {
@@ -287,7 +311,7 @@ func (s *syncController) sweepTrash(ctx context.Context, packs []*reclaimPack, l
 			for _, key := range pack.keys {
 				held[key] = struct{}{}
 			}
-		case !now.Before(pack.entry.GetTrashedAt().AsTime().Add(packfile.TrashAge)):
+		case retireReady(pack.entry, probeSeq, now):
 			due = append(due, pack)
 		}
 	}
@@ -314,6 +338,13 @@ func (s *syncController) sweepTrash(ctx context.Context, packs []*reclaimPack, l
 	return nil
 }
 
+// retireReady reports whether trash entry is past its grace period and every
+// writer's dedup probes read its trash mark, as sweepTrash describes.
+func retireReady(entry *packfile.PackfileEntry, probeSeq uint64, now time.Time) bool {
+	return probeSeq != 0 && entry.GetSequence() <= probeSeq &&
+		!now.Before(entry.GetTrashedAt().AsTime().Add(packfile.TrashAge))
+}
+
 // rescueBlocks uploads the live blocks of group that held lacks and adds them
 // to held.
 func (s *syncController) rescueBlocks(ctx context.Context, group []*reclaimPack, live, held map[string]struct{}) error {
@@ -323,7 +354,8 @@ func (s *syncController) rescueBlocks(ctx context.Context, group []*reclaimPack,
 		if !slices.ContainsFunc(pack.keys, func(key string) bool { return isRescued(key, live, held) }) {
 			continue
 		}
-		blocks, err := s.lower.ReadPackBlocks(ctx, pack.entry.GetId(), int64(pack.entry.GetSizeBytes())) //nolint:gosec // pack sizes are bounded by writer.DefaultMaxPackBytes.
+		size := int64(pack.entry.GetSizeBytes()) //nolint:gosec // pack sizes are bounded by writer.DefaultMaxPackBytes.
+		blocks, err := s.lower.ReadPackBlocks(ctx, pack.entry.GetId(), size)
 		if err != nil {
 			return errors.Wrapf(err, "read trash pack %s", pack.entry.GetId())
 		}

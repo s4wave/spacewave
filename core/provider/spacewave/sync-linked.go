@@ -331,8 +331,10 @@ func (l *linkedLane) pass(ctx context.Context) error {
 		}
 	}
 
-	// Read the queue a page at a time against the current packs.
-	view := l.s.lower.SnapshotManifest().WithoutTrash()
+	// Read the queue a page at a time against a dedup view of the current
+	// packs, retaken after each push.
+	view, release := l.s.probes.acquire(l.s.lower)
+	defer func() { release() }()
 	pack := &linkedPack{has: make(map[string]struct{})}
 	var stale int
 	var after []byte
@@ -390,7 +392,8 @@ func (l *linkedLane) pass(ctx context.Context) error {
 				if err := l.push(ctx, pack); err != nil {
 					return err
 				}
-				view = l.s.lower.SnapshotManifest().WithoutTrash()
+				release()
+				view, release = l.s.probes.acquire(l.s.lower)
 				pack = &linkedPack{has: make(map[string]struct{})}
 			}
 			pack.blocks = append(pack.blocks, packfile_store.PackBlock{Hash: e.ref.GetHash(), Block: stored})
@@ -509,7 +512,9 @@ func (l *linkedLane) dequeue(ctx context.Context, keys [][]byte) error {
 // queueUnheld queues every indexed ref no current pack holds, a page of refs
 // at a time, each page in one write.
 func (l *linkedLane) queueUnheld(ctx context.Context) error {
-	view := l.s.lower.SnapshotManifest().WithoutTrash()
+	// Probe every page against one dedup view.
+	view, release := l.s.probes.acquire(l.s.lower)
+	defer release()
 	var after *block.BlockRef
 	for {
 		// Read the next page of indexed refs and probe the catalog.

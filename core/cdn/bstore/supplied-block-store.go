@@ -121,6 +121,11 @@ func (s *SuppliedBlockStore) ReclaimStorage(context.Context, bstore.ReclaimFence
 	return time.Time{}, nil
 }
 
+// ProbeSequence returns zero: the supplied store uploads nothing.
+func (s *SuppliedBlockStore) ProbeSequence() uint64 {
+	return 0
+}
+
 // Pointer returns the cached root pointer without triggering a
 // refresh. Returns nil if no pointer has been fetched yet.
 func (s *SuppliedBlockStore) Pointer() *cdn.CdnRootPointer {

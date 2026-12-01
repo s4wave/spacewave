@@ -30,14 +30,21 @@ type BlockStore interface {
 	// again, or zero when none will. Asking again at that time runs the last
 	// pass an idle store needs.
 	ReclaimStorage(ctx context.Context, fence ReclaimFence) (time.Time, error)
+	// ProbeSequence returns the storage catalog sequence that every upload
+	// dedup probe of this store reads at or past, from now on, or zero when
+	// the store has no catalog or has not read one. A writer's fence answer
+	// carries it, so a reclaim pass retires a trash pack only once no writer
+	// may still deduplicate an upload against it.
+	ProbeSequence() uint64
 }
 
 // ReclaimFence places every operation a writer started before the fence and
 // returns the live roots: every block a writer may still reference is under
-// one of them. With copyRoots set, it also copies the graph of each root into
-// the local store and holds it there until the pass ends, for a store that
-// judges liveness by local existence.
-type ReclaimFence func(ctx context.Context, copyRoots bool) ([]*block.BlockRef, error)
+// one of them. It also returns the lowest ProbeSequence the writers answered
+// with, zero when any answer lacked one. With copyRoots set, it also copies
+// the graph of each root into the local store and holds it there until the
+// pass ends, for a store that judges liveness by local existence.
+type ReclaimFence func(ctx context.Context, copyRoots bool) (roots []*block.BlockRef, probeSeq uint64, err error)
 
 // Validate validates the block store ref.
 func (r *BlockStoreRef) Validate() error {

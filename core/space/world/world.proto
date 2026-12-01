@@ -176,6 +176,10 @@ message RootSetOp {
   bytes fence = 1;
   // Roots are the blocks the device holds under its named roots.
   repeated .block.BlockRef roots = 2;
+  // CatalogSequence is the storage catalog sequence every upload dedup probe
+  // of the device reads at or past, from the answer on. Zero means unknown,
+  // and an answer with zero lets no reclaim pass retire a trash pack.
+  uint64 catalog_sequence = 3;
 }
 
 // InitWorldOp initializes an empty World.

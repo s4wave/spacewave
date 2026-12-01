@@ -120,6 +120,11 @@ func (s *CdnBlockStore) ReclaimStorage(context.Context, bstore.ReclaimFence) (ti
 	return time.Time{}, nil
 }
 
+// ProbeSequence returns zero: the CDN block store uploads nothing.
+func (s *CdnBlockStore) ProbeSequence() uint64 {
+	return 0
+}
+
 // BeginReadOperation returns the CDN block store as the scoped read handle.
 func (s *CdnBlockStore) BeginReadOperation(context.Context) (block.StoreOps, func(), error) {
 	return s, func() {}, nil

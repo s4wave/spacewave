@@ -2,6 +2,7 @@ package space_world
 
 import (
 	"context"
+	"math"
 	"slices"
 	"time"
 
@@ -39,12 +40,13 @@ type spaceFence struct {
 	// writers are the participants that could write when the fence was
 	// placed, each of which must answer.
 	writers []string
-	// answers are the roots each writer answered with, by peer ID.
-	answers map[string][]*block.BlockRef
+	// answers are the answers each writer gave, by peer ID.
+	answers map[string]*RootSetOp
 }
 
 // ReclaimFence places a fence and returns the union of every writer device's
-// held roots, for a storage reclaim pass over the Space's shared backend. With
+// held roots, for a storage reclaim pass over the Space's shared backend, and
+// the lowest catalog sequence the writers answered with. With
 // copyRoots, it also copies the graph of each root into the local store and
 // holds it under the pass's fence root until the pass ends, for a backend that
 // judges liveness by what the local store holds.
@@ -71,18 +73,23 @@ type spaceFence struct {
 //     switch and the Spacewave pack reclaim switch (SetPackReclaim) are both
 //     off by default, so the fence answers but no backend deletes by it until
 //     an operator turns them on.
-func (a *Adapter) ReclaimFence(ctx context.Context, copyRoots bool) ([]*block.BlockRef, error) {
+//  7. An answer carries the block store's ProbeSequence, read before the
+//     device lists its roots, so every upload dedup probe after the answer
+//     reads the catalog at or past it, and every probe before it finished
+//     before the listing. The returned sequence is the lowest answer, zero
+//     when any answer lacks one.
+func (a *Adapter) ReclaimFence(ctx context.Context, copyRoots bool) ([]*block.BlockRef, uint64, error) {
 	// Place the fence after this device's admitted operations, bypassing
 	// the write gate as enqueue says.
 	pass := ulid.NewULID()
 	adm, err := a.enqueueOp(&WorldOp{Body: &WorldOp_Fence{Fence: &FenceOp{Pass: pass}}})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	// Wait for the driver to apply it, and read its hash.
 	if _, err := adm.WaitDecided(ctx); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	var fence []byte
 	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
@@ -96,29 +103,31 @@ func (a *Adapter) ReclaimFence(ctx context.Context, copyRoots bool) ([]*block.Bl
 	}
 	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errFenceUnanswered)
 	defer cancel()
-	live, err := a.waitAnswers(ctx, fence)
+	live, seq, err := a.waitAnswers(ctx, fence)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if !copyRoots {
-		return live, nil
+		return live, seq, nil
 	}
 
 	// Copy and hold the live roots until the pass ends.
 	if err := a.holdFence(ctx, pass, live); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return live, nil
+	return live, seq, nil
 }
 
 // waitAnswers waits until every writer the fence records answered it and
-// returns the union of their roots.
-func (a *Adapter) waitAnswers(ctx context.Context, fence []byte) ([]*block.BlockRef, error) {
+// returns the union of their roots and the lowest catalog sequence among the
+// answers.
+func (a *Adapter) waitAnswers(ctx context.Context, fence []byte) ([]*block.BlockRef, uint64, error) {
 	// Collect the answers once every writer gave one.
 	var live []*block.BlockRef
+	var seq uint64
 	err := a.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
 		// Find the fence.
-		live = nil
+		live, seq = nil, math.MaxUint64
 		f := a.fences[string(fence)]
 		if f == nil {
 			return false, nil
@@ -126,18 +135,22 @@ func (a *Adapter) waitAnswers(ctx context.Context, fence []byte) ([]*block.Block
 
 		// Union each writer's answer, stopping at a missing one.
 		for _, writer := range f.writers {
-			roots, ok := f.answers[writer]
+			answer, ok := f.answers[writer]
 			if !ok {
 				return false, nil
 			}
-			live = append(live, roots...)
+			live = append(live, answer.GetRoots()...)
+			seq = min(seq, answer.GetCatalogSequence())
 		}
 		return true, nil
 	})
 	if err != nil {
-		return nil, context.Cause(ctx)
+		return nil, 0, context.Cause(ctx)
 	}
-	return dedupRefs(live), nil
+	if seq == math.MaxUint64 {
+		seq = 0
+	}
+	return dedupRefs(live), seq, nil
 }
 
 // holdFence copies the graph of each live root into the local store, skipping
@@ -233,7 +246,7 @@ func (a *Adapter) noteFence(ctx context.Context, op *sobject.OrderedOperation, p
 	case *WorldOp_RootSet:
 		a.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 			if f := a.fences[string(body.RootSet.GetFence())]; f != nil {
-				f.answers[op.Inner.GetPeerId()] = body.RootSet.GetRoots()
+				f.answers[op.Inner.GetPeerId()] = body.RootSet
 				broadcast()
 			}
 		})
@@ -256,7 +269,7 @@ func (a *Adapter) noteFenceOp(ctx context.Context, op *sobject.OrderedOperation)
 	var seen bool
 	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		if _, seen = a.fences[string(op.Hash)]; !seen {
-			a.fences[string(op.Hash)] = &spaceFence{writers: cfg.Writers(), answers: make(map[string][]*block.BlockRef)}
+			a.fences[string(op.Hash)] = &spaceFence{writers: cfg.Writers(), answers: make(map[string]*RootSetOp)}
 		}
 	})
 	self := a.so.GetPeerID().String()
@@ -264,7 +277,10 @@ func (a *Adapter) noteFenceOp(ctx context.Context, op *sobject.OrderedOperation)
 		return nil
 	}
 
-	// Answer with every root the device holds in the Space's bucket.
+	// Answer with the catalog sequence the device's dedup probes reached,
+	// read before the listing, and every root the device holds in the
+	// Space's bucket.
+	seq := a.so.GetBlockStore().ProbeSequence()
 	var roots []*block.BlockRef
 	err = a.pages.ListRoots(ctx, "", func(root block.NamedRoot) error {
 		roots = append(roots, root.Ref)
@@ -276,7 +292,7 @@ func (a *Adapter) noteFenceOp(ctx context.Context, op *sobject.OrderedOperation)
 
 	// Queue it after the operations this device started, bypassing the
 	// write gate as enqueue says.
-	_, err = a.enqueueOp(&WorldOp{Body: &WorldOp_RootSet{RootSet: &RootSetOp{Fence: op.Hash, Roots: dedupRefs(roots)}}})
+	_, err = a.enqueueOp(&WorldOp{Body: &WorldOp_RootSet{RootSet: &RootSetOp{Fence: op.Hash, Roots: dedupRefs(roots), CatalogSequence: seq}}})
 	return err
 }
 

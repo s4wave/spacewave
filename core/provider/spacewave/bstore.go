@@ -111,6 +111,15 @@ func (b *BlockStore) ReclaimStorage(ctx context.Context, fence bstore.ReclaimFen
 	return b.syncer.ReclaimStorage(ctx, fence)
 }
 
+// ProbeSequence returns the catalog sequence every upload dedup probe of the
+// sync controller reads at or past, or zero for a store that does not sync.
+func (b *BlockStore) ProbeSequence() uint64 {
+	if b.syncer == nil {
+		return 0
+	}
+	return b.syncer.probeSequence()
+}
+
 // InvalidateDecodedBlockRef removes decoded-cache entries for ref.
 func (b *BlockStore) InvalidateDecodedBlockRef(ctx context.Context, ref *block.BlockRef) {
 	b.decodedBlocks.InvalidateRef(ctx, ref)

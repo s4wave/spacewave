@@ -183,12 +183,17 @@ func (s *syncController) settleDuplicates(ctx context.Context) (bool, error) {
 		return false, err
 	}
 
-	// Acknowledge the blocks a resident index holds.
+	// Probe the queued blocks against a dedup view held until the queue
+	// drops the duplicates.
 	refs := make([]*block.BlockRef, len(page))
 	for i, b := range page {
 		refs[i] = block.NewBlockRef(b.hash)
 	}
-	held := s.lower.SnapshotManifest().WithoutTrash().GetBlockExistsResident(refs)
+	view, release := s.probes.acquire(s.lower)
+	defer release()
+	held := view.GetBlockExistsResident(refs)
+
+	// Acknowledge the blocks a resident index holds.
 	var acked []dirtyCandidate
 	for i, b := range page {
 		if held[i] {

@@ -122,3 +122,6 @@ func (s *bucketStore) GetFileSegments() *block_store_filesegment.Store { return 
 func (s *bucketStore) ReclaimStorage(context.Context, bstore.ReclaimFence) (time.Time, error) {
 	return time.Time{}, nil
 }
+
+// ProbeSequence returns zero: the bucket keeps no pack catalog.
+func (s *bucketStore) ProbeSequence() uint64 { return 0 }

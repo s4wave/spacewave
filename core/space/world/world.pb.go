@@ -656,6 +656,10 @@ type RootSetOp struct {
 	Fence []byte `protobuf:"bytes,1,opt,name=fence,proto3" json:"fence,omitempty"`
 	// Roots are the blocks the device holds under its named roots.
 	Roots []*block.BlockRef `protobuf:"bytes,2,rep,name=roots,proto3" json:"roots,omitempty"`
+	// CatalogSequence is the storage catalog sequence every upload dedup probe
+	// of the device reads at or past, from the answer on. Zero means unknown,
+	// and an answer with zero lets no reclaim pass retire a trash pack.
+	CatalogSequence uint64 `protobuf:"varint,3,opt,name=catalog_sequence,json=catalogSequence,proto3" json:"catalogSequence,omitempty"`
 }
 
 func (x *RootSetOp) Reset() {
@@ -676,6 +680,13 @@ func (x *RootSetOp) GetRoots() []*block.BlockRef {
 		return x.Roots
 	}
 	return nil
+}
+
+func (x *RootSetOp) GetCatalogSequence() uint64 {
+	if x != nil {
+		return x.CatalogSequence
+	}
+	return 0
 }
 
 // InitWorldOp initializes an empty World.
@@ -1953,6 +1964,7 @@ func (m *RootSetOp) CloneVT() *RootSetOp {
 		return (*RootSetOp)(nil)
 	}
 	r := new(RootSetOp)
+	r.CatalogSequence = m.CatalogSequence
 	r.Fence = protobuf_go_lite.CloneBytes(m.Fence)
 	r.Roots = protobuf_go_lite.CloneVTSlice(m.Roots)
 	if len(m.unknownFields) > 0 {
@@ -2874,6 +2886,9 @@ func (this *RootSetOp) EqualVT(that *RootSetOp) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.Roots, that.Roots, func() *block.BlockRef { return &block.BlockRef{} }) {
+		return false
+	}
+	if this.CatalogSequence != that.CatalogSequence {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -4564,6 +4579,11 @@ func (x *RootSetOp) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
+	if x.CatalogSequence != 0 || s.HasField("catalogSequence") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("catalogSequence")
+		s.WriteUint64(x.CatalogSequence)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -4602,6 +4622,9 @@ func (x *RootSetOp) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				}
 				x.Roots = append(x.Roots, v)
 			})
+		case "catalog_sequence", "catalogSequence":
+			s.AddField("catalog_sequence")
+			x.CatalogSequence = s.ReadUint64()
 		}
 	})
 }
@@ -6994,6 +7017,11 @@ func (m *RootSetOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.CatalogSequence != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.CatalogSequence))
+		i--
+		dAtA[i] = 0x18
+	}
 	if len(m.Roots) > 0 {
 		for iNdEx := len(m.Roots) - 1; iNdEx >= 0; iNdEx-- {
 			size, err := m.Roots[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
@@ -8673,6 +8701,7 @@ func (m *RootSetOp) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.CatalogSequence)
 	n += len(m.unknownFields)
 	return n
 }
@@ -9510,6 +9539,10 @@ func (x *RootSetOp) MarshalProtoText() string {
 			}
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.CatalogSequence != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "catalog_sequence")
+		protobuf_go_lite.TextWriteUint(&sb, x.CatalogSequence)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -11107,6 +11140,15 @@ func (m *RootSetOp) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CatalogSequence", wireType)
+			}
+			m.CatalogSequence = 0
+			m.CatalogSequence, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

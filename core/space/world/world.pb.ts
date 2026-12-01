@@ -466,12 +466,19 @@ export interface RootSetOp {
    * Roots are the blocks the device holds under its named roots.
    */
   roots?: BlockRef[]
+  /**
+   * CatalogSequence is the storage catalog sequence every upload dedup probe
+   * of the device reads at or past, from the answer on. Zero means unknown,
+   * and an answer with zero lets no reclaim pass retire a trash pack.
+   */
+  catalogSequence?: bigint
 }
 
 export const RootSetOp: MessageType<RootSetOp> =
   /* @__PURE__ */ createMessageType<RootSetOp>('space.world.RootSetOp', () => [
     [1, 'fence', 12],
     [2, 'roots', 11, 1, BlockRef.codec],
+    [3, 'catalog_sequence', 4],
   ])
 
 /**

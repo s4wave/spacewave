@@ -66,6 +66,9 @@ type syncController struct {
 	mfst *manifest.Manifest
 	// lower serves the packfiles in the manifest.
 	lower *packfile_store.PackfileStore
+	// probes tracks the catalog sequence of each upload dedup view of lower
+	// in use. Every dedup probe takes its view through probes.
+	probes probeViews
 	// remote lists remote packfile entries the manifest does not hold yet.
 	remote func() []*packfile.PackfileEntry
 	// upper holds the local blocks awaiting upload.
@@ -244,6 +247,7 @@ func (s *syncController) applyManifestDelta(
 	// Publish the whole catalog the first time.
 	if !s.manifestPublished {
 		s.publishManifestLocked()
+		s.probes.advance(cursor)
 		return nil
 	}
 
@@ -273,6 +277,7 @@ func (s *syncController) applyManifestDelta(
 		changed = append(changed, entry)
 	}
 	s.lower.ApplyManifestDelta(changed, removed)
+	s.probes.advance(cursor)
 	return nil
 }
 
@@ -1188,8 +1193,10 @@ func (s *syncController) prepareChunks(
 	}
 
 	// Hold catalog membership fixed while sharing resident indexes across
-	// pages. Trash packs do not count, since a reclaim pass retires them.
-	view := s.lower.SnapshotManifest().WithoutTrash()
+	// pages, until the pass dropped its duplicates. Trash packs do not count,
+	// since a reclaim pass retires them.
+	view, release := s.probes.acquire(s.lower)
+	defer release()
 
 	// Batch duplicate checks after releasing each metadata transaction.
 	for after := uint64(0); after < through; {

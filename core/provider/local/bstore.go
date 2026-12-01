@@ -111,10 +111,16 @@ func (b *BlockStore) ReclaimStorage(ctx context.Context, fence bstore.ReclaimFen
 	// Judge liveness by the reference graph once the fence copied the live
 	// roots.
 	copyRoots := func(ctx context.Context) error {
-		_, err := fence(ctx, true)
+		_, _, err := fence(ctx, true)
 		return err
 	}
 	return remote.store.Reclaim(ctx, copyRoots, b.placement.live)
+}
+
+// ProbeSequence returns zero: the bucket backend keeps no pack catalog, and
+// its reclaim judges liveness by the copied roots alone.
+func (b *BlockStore) ProbeSequence() uint64 {
+	return 0
 }
 
 // GetCopySource returns the store a graph copy reads from. A copy writes each
