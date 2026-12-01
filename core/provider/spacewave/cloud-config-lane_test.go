@@ -583,3 +583,45 @@ func TestConfigLaneHydrateKeepsPrerequisite(t *testing.T) {
 		t.Fatalf("change waits for lanes up to %d; the work reaches %d", prereq, maxLaneID(lanes))
 	}
 }
+
+// TestConfigLaneQueuesOnSnapshotHead moves the accepted head past the
+// verified one through a cloud snapshot, then queues a change signed on the
+// accepted head. The queue verifies the chain to that head instead of
+// refusing the change as stale.
+func TestConfigLaneQueuesOnSnapshotHead(t *testing.T) {
+	// The cloud commits a change, and its snapshot reaches the host first.
+	f := newConfigLaneFixture(t)
+	h := f.host(t, nil)
+	committed := signInviteChange(t, f.initial, f.key)
+	committedCfg, err := configWithConfigChangeHash(committed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.server.commit(f.genesis, committed)
+	release, err := h.lockAccept(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := f.initial.Clone()
+	snapshot.Config = committedCfg
+	err = h.acceptCloudSnapshot(t.Context(), snapshot, 1)
+	release()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A change signed on the accepted head queues.
+	change, err := sobject.BuildSOConfigChange(testSharedObjectID, committedCfg, committedCfg,
+		sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_INCREMENT_INVITE_USES, f.key, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := change.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.queueConfig(t.Context(), change, &api.PostConfigStateRequest{ConfigChange: data}); err != nil {
+		t.Fatalf("queue on the accepted head = %v", err)
+	}
+	assertHead(t, h, committedCfg.GetConfigChainHash())
+}

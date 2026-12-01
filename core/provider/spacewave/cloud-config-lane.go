@@ -444,12 +444,15 @@ func (h *cloudSOHost) publishConfig(ctx context.Context, entry *sobject.SOConfig
 
 // queueConfig stores entry as the pending change once no other change is
 // undecided, and returns its revision. It returns ErrConfigChainHeadMismatch,
-// storing nothing, when the accepted head is no longer the entry's base.
+// storing nothing, when the verified head is no longer the entry's base.
+// An entry signed on an accepted head the verified chain has not reached,
+// as after a cloud snapshot, waits for one chain sync first.
 func (h *cloudSOHost) queueConfig(ctx context.Context, entry *sobject.SOConfigChange, req *api.PostConfigStateRequest) ([]byte, error) {
 	revision, err := sobject.HashSOConfigChange(entry)
 	if err != nil {
 		return nil, errors.Wrap(err, "hash config change")
 	}
+	var synced bool
 	for {
 		release, err := h.lockAcceptKeepVersion(ctx)
 		if err != nil {
@@ -481,14 +484,23 @@ func (h *cloudSOHost) queueConfig(ctx context.Context, entry *sobject.SOConfigCh
 			continue
 		}
 
-		// Compare the base with the verified head, then store the change.
+		// Compare the base with the verified head, verifying the chain up to
+		// an accepted head ahead of it once.
+		stateHead := h.stateCtr.GetValue().GetConfig().GetConfigChainHash()
 		head := h.lastConfigChainHash
 		if len(head) == 0 {
-			head = h.stateCtr.GetValue().GetConfig().GetConfigChainHash()
+			head = stateHead
 		}
 		if !bytes.Equal(head, entry.GetPreviousHash()) {
 			release()
-			return nil, sobject.ErrConfigChainHeadMismatch
+			if synced || !bytes.Equal(stateHead, entry.GetPreviousHash()) {
+				return nil, sobject.ErrConfigChainHeadMismatch
+			}
+			if err := h.syncConfigChainSingleflight(ctx, stateHead); err != nil {
+				return nil, err
+			}
+			synced = true
+			continue
 		}
 		intent := &api.PendingSOConfigPublication{
 			Revision:         revision,
