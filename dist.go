@@ -15,6 +15,7 @@ import "embed"
 //go:embed core/pairing/pairing.pb.ts
 //go:embed core/forge/dashboard/dashboard.pb.ts core/forge/job/job.pb.ts core/forge/task/task.pb.ts
 //go:embed core/git/git.pb.ts core/provider/provider.pb.ts core/provider/spacewave/api/api.pb.ts
+//go:embed core/provider/spacewave/api/globe.pb.ts
 //go:embed core/provider/spacewave/cacheseed/cacheseed.pb.ts
 //go:embed core/provider/spacewave/cacheseed/cacheseed_srpc.pb.ts
 //go:embed core/provider/spacewave/launcher/launcher.pb.ts

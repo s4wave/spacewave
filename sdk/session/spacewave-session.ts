@@ -2,7 +2,10 @@ import { ClientResourceRef } from '@aptre/bldr-sdk/resource/client.js'
 import { Resource } from '@aptre/bldr-sdk/resource/resource.js'
 import { SpacewaveSessionResourceServiceClient } from './spacewave-session_srpc.pb.js'
 import { SharedObjectSelfEnrollment } from './shared-object-self-enrollment.js'
-import type { MountSharedObjectSelfEnrollmentResponse } from './spacewave-session.pb.js'
+import type {
+  MountSharedObjectSelfEnrollmentResponse,
+  StartGlobeSessionResponse,
+} from './spacewave-session.pb.js'
 import type {
   AcceptOrganizationTargetedInvitationResponse,
   AcceptSpaceTargetedInvitationResponse,
@@ -615,6 +618,14 @@ export class SpacewaveSession extends Resource {
   ): Promise<string> {
     const resp = await this.service.GetAdminJson({ path }, abortSignal)
     return resp.body ?? ''
+  }
+
+  // startGlobeSession opens a globe session for the account, counted against
+  // its daily globe allowance, or returns why none opened.
+  public async startGlobeSession(
+    abortSignal?: AbortSignal,
+  ): Promise<StartGlobeSessionResponse> {
+    return await this.service.StartGlobeSession({}, abortSignal)
   }
 
   // startDesktopSSOLink runs the native-owned desktop SessionDetails SSO-link

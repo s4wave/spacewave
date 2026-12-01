@@ -323,6 +323,7 @@ export type SceneButton =
   | 'retrygraph'
   | 'retrypin'
   | 'discardpin'
+  | 'reopen'
 
 // SceneView is what the viewer shows: whether it draws, its presses, whether
 // a graph node can be dragged, and the line that says what the person waits
@@ -344,6 +345,7 @@ export function sceneView(
   writer: boolean,
   graph: GraphStatus,
   pin: PinState,
+  ground: GroundState,
 ): SceneView {
   const stopped = (hint: string): SceneView => ({
     drawing: false,
@@ -382,6 +384,9 @@ export function sceneView(
     if (writer) buttons.push('retrypin')
     buttons.push('discardpin')
   }
+  if (ground.kind === 'failed' || ground.kind === 'expired') {
+    buttons.push('reopen')
+  }
   return {
     drawing: true,
     buttons,
@@ -391,8 +396,146 @@ export function sceneView(
       place.kind !== 'placing' &&
       pin.kind === 'idle',
     hint:
-      layerHint(layer) || placeHint(place) || graphHint(graph) || pinHint(pin),
+      layerHint(layer) ||
+      placeHint(place) ||
+      graphHint(graph) ||
+      pinHint(pin) ||
+      groundHint(ground),
   }
+}
+
+// GroundState is the provider's ground around an anchored root frame, as
+// SceneGround.tla's ground names it: off while the root has no place on the
+// Earth, then the session request, the drawn ground, a refusal that says why
+// there is none, a spent daily allowance that waits for retryAt, a failure,
+// or a session whose hours ended. session is the session whose tiles are
+// drawn: they stay drawn, and read no more tiles, while a new request waits,
+// the allowance waits, after a failure and after the session ends. A refusal
+// drops them, since the account may no longer read the globe. attempt numbers
+// the session requests.
+export type GroundState =
+  | { kind: 'off' }
+  | { kind: 'opening'; attempt: number; session: GlobeSession | null }
+  | { kind: 'shown'; attempt: number; session: GlobeSession }
+  | { kind: 'none'; attempt: number; reason: GroundRefusal }
+  | {
+      kind: 'limit'
+      attempt: number
+      session: GlobeSession | null
+      retryAt: number
+    }
+  | {
+      kind: 'failed'
+      attempt: number
+      session: GlobeSession | null
+      message: string
+    }
+  | { kind: 'expired'; attempt: number; session: GlobeSession }
+
+// GroundRefusal is why an account has no globe: no Spacewave Cloud account,
+// the globe switched off or not set up, or a plan without it.
+export type GroundRefusal = 'account' | 'disabled' | 'denied'
+
+// GlobeSession is an open globe session: the provider's root tileset, the
+// cloud's tile route and the ticket that admits reads until expiresAt, in
+// Unix milliseconds.
+export interface GlobeSession {
+  root: Uint8Array
+  tilesUrl: string
+  ticket: string
+  expiresAt: number
+}
+
+// GroundEvent moves the ground: the root anchored or cleared, the session
+// request's answer, the session's end, the allowance's return, or Reopen.
+// An answer carries the attempt it answers, so a late answer to a request
+// the anchor replaced changes nothing.
+export type GroundEvent =
+  | { type: 'anchored'; anchored: boolean }
+  | { type: 'opened'; attempt: number; session: GlobeSession }
+  | { type: 'refused'; attempt: number; reason: GroundRefusal }
+  | { type: 'limited'; attempt: number; retryAt: number }
+  | { type: 'failed'; attempt: number; message: string }
+  | { type: 'expired'; attempt: number }
+  | { type: 'limitEnds'; attempt: number }
+  | { type: 'reopen' }
+
+export const initialGround: GroundState = { kind: 'off' }
+
+// groundSession is the session whose tiles the ground draws, or null.
+export function groundSession(ground: GroundState): GlobeSession | null {
+  return 'session' in ground ? ground.session : null
+}
+
+// reduceGround moves the ground state on an event, as SceneGround.tla's
+// Anchored, Unanchored, Opens, Refused, Limited, Fails, Expires, LimitEnds
+// and Reopen do.
+export function reduceGround(
+  state: GroundState,
+  event: GroundEvent,
+): GroundState {
+  if (event.type === 'anchored') {
+    if (!event.anchored) return initialGround
+    return state.kind === 'off'
+      ? { kind: 'opening', attempt: 1, session: null }
+      : state
+  }
+  if (state.kind === 'off') return state
+  const { attempt } = state
+  const session = groundSession(state)
+  const reopen = (): GroundState => ({
+    kind: 'opening',
+    attempt: attempt + 1,
+    session,
+  })
+  switch (event.type) {
+    case 'reopen':
+      return state.kind === 'failed' || state.kind === 'expired'
+        ? reopen()
+        : state
+    case 'limitEnds':
+      return state.kind === 'limit' && event.attempt === attempt
+        ? reopen()
+        : state
+    case 'expired':
+      return state.kind === 'shown' && event.attempt === attempt
+        ? { kind: 'expired', attempt, session: state.session }
+        : state
+  }
+  if (state.kind !== 'opening' || event.attempt !== attempt) return state
+  switch (event.type) {
+    case 'opened':
+      return { kind: 'shown', attempt, session: event.session }
+    case 'refused':
+      return { kind: 'none', attempt, reason: event.reason }
+    case 'limited':
+      return { kind: 'limit', attempt, session, retryAt: event.retryAt }
+    case 'failed':
+      return { kind: 'failed', attempt, session, message: event.message }
+  }
+}
+
+function groundHint(ground: GroundState): string {
+  switch (ground.kind) {
+    case 'opening':
+      return 'Opening the globe'
+    case 'none':
+      return groundRefusals[ground.reason]
+    case 'limit':
+      return `No globe until ${new Date(ground.retryAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}: today's globe sessions are used`
+    case 'failed':
+      return `Could not open the globe: ${ground.message}`
+    case 'expired':
+      return 'The globe session ended'
+    default:
+      return ''
+  }
+}
+
+const groundRefusals: Record<GroundRefusal, string> = {
+  account: 'The globe needs a Spacewave Cloud account',
+  disabled: 'The globe is not available yet',
+  denied: 'Your plan does not include the globe',
 }
 
 function graphHint(graph: GraphStatus): string {

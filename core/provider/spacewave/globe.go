@@ -2,6 +2,7 @@ package provider_spacewave
 
 import (
 	"context"
+	"net/url"
 
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
@@ -27,4 +28,11 @@ func (c *SessionClient) StartGlobeSession(ctx context.Context) (*api.GlobeSessio
 		return nil, errors.Wrap(err, "unmarshal globe session")
 	}
 	return resp, nil
+}
+
+// GlobeTilesURL is the cloud's globe tile route, which a session's ticket
+// admits. A tile at the provider's path /v1/... is read at this URL plus that
+// path.
+func (c *SessionClient) GlobeTilesURL() (string, error) {
+	return url.JoinPath(c.baseURL, "/api/globe/tiles")
 }

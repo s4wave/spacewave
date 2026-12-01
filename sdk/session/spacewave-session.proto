@@ -1,6 +1,7 @@
 syntax = "proto3";
 package s4wave.session;
 
+import "github.com/s4wave/spacewave/core/provider/spacewave/api/globe.proto";
 import "github.com/s4wave/spacewave/core/sobject/sobject.proto";
 import "github.com/s4wave/spacewave/sdk/provider/spacewave/spacewave.proto";
 
@@ -174,6 +175,56 @@ service SpacewaveSessionResourceService {
   // GetAdminJson reads one cloud administration route as the session's
   // account. The cloud answers only accounts that hold the platform admin role.
   rpc GetAdminJson(GetAdminJsonRequest) returns (GetAdminJsonResponse);
+  // StartGlobeSession opens a globe session for the account, counted against
+  // its daily globe allowance, or says why none opened.
+  rpc StartGlobeSession(StartGlobeSessionRequest) returns (StartGlobeSessionResponse);
+}
+
+// StartGlobeSessionRequest is the request for StartGlobeSession.
+message StartGlobeSessionRequest {}
+
+// StartGlobeSessionResponse is an open globe session or the reason none opened.
+message StartGlobeSessionResponse {
+  oneof state {
+    // Opened is the open session.
+    GlobeSessionOpened opened = 1;
+    // Refused is why the cloud opened no session.
+    GlobeSessionRefused refused = 2;
+  }
+}
+
+// GlobeSessionOpened is an open globe session and where its tiles are read.
+message GlobeSessionOpened {
+  // Session is the cloud's open session: the root tileset and the ticket.
+  .provider.spacewave.api.GlobeSessionResponse session = 1;
+  // TilesUrl is the cloud's tile route. A tile at Google's path /v1/... is
+  // read from TilesUrl + "/v1/...", with the tile's session query parameter
+  // and the ticket as the ticket query parameter.
+  string tiles_url = 2;
+}
+
+// GlobeRefusal is why the cloud opened no globe session.
+enum GlobeRefusal {
+  // GLOBE_REFUSAL_UNAVAILABLE: the cloud has no globe provider configured.
+  GLOBE_REFUSAL_UNAVAILABLE = 0;
+  // GLOBE_REFUSAL_DISABLED: the globe is switched off.
+  GLOBE_REFUSAL_DISABLED = 1;
+  // GLOBE_REFUSAL_DENIED: the account does not include the globe.
+  GLOBE_REFUSAL_DENIED = 2;
+  // GLOBE_REFUSAL_ALLOWANCE: the account opened its sessions for today.
+  GLOBE_REFUSAL_ALLOWANCE = 3;
+  // GLOBE_REFUSAL_UPSTREAM: the provider failed, and the session was not
+  // counted unless the provider had answered.
+  GLOBE_REFUSAL_UPSTREAM = 4;
+}
+
+// GlobeSessionRefused is a globe session the cloud refused.
+message GlobeSessionRefused {
+  // Reason is why the cloud refused it.
+  GlobeRefusal reason = 1;
+  // RetryAtMs is when another session may open, in Unix milliseconds, for the
+  // allowance refusal; zero otherwise.
+  int64 retry_at_ms = 2;
 }
 
 // GetAdminJsonRequest is the request for GetAdminJson.

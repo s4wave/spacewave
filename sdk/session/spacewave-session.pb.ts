@@ -2,8 +2,144 @@
 // @generated from file github.com/s4wave/spacewave/sdk/session/spacewave-session.proto (package s4wave.session, syntax proto3)
 /* eslint-disable */
 
+import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
+import { GlobeSessionResponse } from '../../core/provider/spacewave/api/globe.pb.js'
+
+/**
+ * GlobeRefusal is why the cloud opened no globe session.
+ *
+ * @generated from enum s4wave.session.GlobeRefusal
+ */
+export enum GlobeRefusal {
+  /**
+   * GLOBE_REFUSAL_UNAVAILABLE: the cloud has no globe provider configured.
+   */
+  UNAVAILABLE = 0,
+
+  /**
+   * GLOBE_REFUSAL_DISABLED: the globe is switched off.
+   */
+  DISABLED = 1,
+
+  /**
+   * GLOBE_REFUSAL_DENIED: the account does not include the globe.
+   */
+  DENIED = 2,
+
+  /**
+   * GLOBE_REFUSAL_ALLOWANCE: the account opened its sessions for today.
+   */
+  ALLOWANCE = 3,
+
+  /**
+   * GLOBE_REFUSAL_UPSTREAM: the provider failed, and the session was not
+   * counted unless the provider had answered.
+   */
+  UPSTREAM = 4,
+}
+
+export const GlobeRefusal_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.session.GlobeRefusal',
+  [
+    [0, 'GLOBE_REFUSAL_UNAVAILABLE'],
+    [1, 'GLOBE_REFUSAL_DISABLED'],
+    [2, 'GLOBE_REFUSAL_DENIED'],
+    [3, 'GLOBE_REFUSAL_ALLOWANCE'],
+    [4, 'GLOBE_REFUSAL_UPSTREAM'],
+  ],
+)
+
+/**
+ * StartGlobeSessionRequest is the request for StartGlobeSession.
+ *
+ * @generated from message s4wave.session.StartGlobeSessionRequest
+ */
+export interface StartGlobeSessionRequest {}
+
+export const StartGlobeSessionRequest: MessageType<StartGlobeSessionRequest> =
+  /* @__PURE__ */ createMessageType<StartGlobeSessionRequest>(
+    's4wave.session.StartGlobeSessionRequest',
+    () => [],
+  )
+
+/**
+ * StartGlobeSessionResponse is an open globe session or the reason none opened.
+ *
+ * @generated from message s4wave.session.StartGlobeSessionResponse
+ */
+export interface StartGlobeSessionResponse {
+  /**
+   * @generated from oneof s4wave.session.StartGlobeSessionResponse.state
+   */
+  state?:
+    | { value?: undefined; case: undefined }
+    | { value: GlobeSessionOpened; case: 'opened' }
+    | { value: GlobeSessionRefused; case: 'refused' }
+}
+
+export const StartGlobeSessionResponse: MessageType<StartGlobeSessionResponse> =
+  /* @__PURE__ */ createMessageType<StartGlobeSessionResponse>(
+    's4wave.session.StartGlobeSessionResponse',
+    () => [
+      [1, 'opened', 11, 0, GlobeSessionOpened.codec, 'state'],
+      [2, 'refused', 11, 0, GlobeSessionRefused.codec, 'state'],
+    ],
+  )
+
+/**
+ * GlobeSessionOpened is an open globe session and where its tiles are read.
+ *
+ * @generated from message s4wave.session.GlobeSessionOpened
+ */
+export interface GlobeSessionOpened {
+  /**
+   * Session is the cloud's open session: the root tileset and the ticket.
+   */
+  session?: GlobeSessionResponse
+  /**
+   * TilesUrl is the cloud's tile route. A tile at Google's path /v1/... is
+   * read from TilesUrl + "/v1/...", with the tile's session query parameter
+   * and the ticket as the ticket query parameter.
+   */
+  tilesUrl?: string
+}
+
+export const GlobeSessionOpened: MessageType<GlobeSessionOpened> =
+  /* @__PURE__ */ createMessageType<GlobeSessionOpened>(
+    's4wave.session.GlobeSessionOpened',
+    () => [
+      [1, 'session', 11, 0, GlobeSessionResponse.codec],
+      [2, 'tiles_url', 9],
+    ],
+  )
+
+/**
+ * GlobeSessionRefused is a globe session the cloud refused.
+ *
+ * @generated from message s4wave.session.GlobeSessionRefused
+ */
+export interface GlobeSessionRefused {
+  /**
+   * Reason is why the cloud refused it.
+   */
+  reason?: GlobeRefusal
+  /**
+   * RetryAtMs is when another session may open, in Unix milliseconds, for the
+   * allowance refusal; zero otherwise.
+   */
+  retryAtMs?: bigint
+}
+
+export const GlobeSessionRefused: MessageType<GlobeSessionRefused> =
+  /* @__PURE__ */ createMessageType<GlobeSessionRefused>(
+    's4wave.session.GlobeSessionRefused',
+    () => [
+      [1, 'reason', 14, 0, GlobeRefusal_Enum],
+      [2, 'retry_at_ms', 3],
+    ],
+  )
 
 /**
  * GetAdminJsonRequest is the request for GetAdminJson.

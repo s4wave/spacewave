@@ -51,6 +51,7 @@ import type { SceneHistory } from './pose-history.js'
 import { SceneClock } from './scene-clock.js'
 import { PlacePicker, tagLabel } from './PlacePicker.js'
 import {
+  groundSession,
   initialLayer,
   initialPlace,
   reduceLayer,
@@ -79,6 +80,7 @@ import {
 import { SplatPicker } from './SplatPicker.js'
 import { TimeBar } from './TimeBar.js'
 import type { GraphProps } from './graph-view.js'
+import { useGlobeGround } from './use-globe-ground.js'
 import { useGraphLayer, type GraphLayerView } from './use-graph-layer.js'
 import { useLivePoses } from './use-live-poses.js'
 import { usePoseHistory } from './use-pose-history.js'
@@ -459,6 +461,7 @@ export default function SceneViewer({
   const pose = camera.value
   const setPose = camera.setValue
   const anchor = frames.value?.rows.get(root)?.frame?.anchor ?? null
+  const globe = useGlobeGround(anchor !== null)
 
   const status = sceneStatus(scene, camera.loading)
   const view = sceneView(
@@ -469,6 +472,7 @@ export default function SceneViewer({
     writer,
     graph.status,
     graph.pin,
+    globe.ground,
   )
   const stopped = stoppedScreen(gl, sceneKey, scene, status, view)
   if (stopped) return stopped
@@ -483,6 +487,7 @@ export default function SceneViewer({
     retrygraph: graph.retry,
     retrypin: graph.retryPin,
     discardpin: graph.discardPin,
+    reopen: globe.reopen,
   }
   return (
     <div
@@ -493,6 +498,7 @@ export default function SceneViewer({
       data-graph={graph.status.kind}
       data-graph-nodes={graph.members?.keys.length}
       data-pin={graph.pin.kind}
+      data-ground={globe.ground.kind}
     >
       {(splat || graphLayer || anchor) && world ? (
         <SceneCanvas
@@ -502,6 +508,7 @@ export default function SceneViewer({
           pose={pose}
           onPose={setPose}
           anchor={anchor}
+          ground={groundSession(globe.ground)}
           markers={placed.markers}
           live={placed.live}
           {...placingProps(place, gizmo)}
@@ -616,6 +623,7 @@ const buttonLabels: Record<SceneButton, string> = {
   retrygraph: 'Retry graph',
   retrypin: 'Retry pin',
   discardpin: 'Discard pin',
+  reopen: 'Reopen globe',
 }
 
 // SceneMenu is a press that opens a list instead of acting.
