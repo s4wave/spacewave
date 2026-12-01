@@ -319,11 +319,15 @@ func BuildDistBus(
 		return nil, err
 	}
 
-	// mount the manifest kvtx block world backed by read-only storage
+	// Mount the embedded World read-only over the binary's static blocks. It
+	// names no volume: the distribution bucket reads those blocks through the
+	// static fallback store and never writes them back, so the volume could
+	// neither pin nor collect them, and its engine reads through the lookup
+	// alone, which holds no roots.
 	distWorldEngineID := bldr_dist.DistWorldEngineID
 	embedEngineConf := world_block_engine.NewConfig(
 		distWorldEngineID,
-		vol.GetID(),
+		"",
 		distBundleBucketConf.GetId(),
 		"",
 		distBundleWorldRootRef,
