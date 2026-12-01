@@ -854,28 +854,35 @@ func (a *adoption) hold(ctx context.Context, rec *Records, h holds) error {
 	return nil
 }
 
-// adoptionKinds are the kinds of record an adoption writes or replaces, which
-// it clears before it counts the lists and after a failed run: the counts,
-// free queue and parked records, the up and down logs, its marks, release
-// pages, the record that a recount is due, and the counts the settle froze
-// at the flip.
-var adoptionKinds = []byte{
-	kindCount, kindQueue, kindParked, kindReleased, kindUpLog, kindDownLog,
-	kindAdoptBorn, kindAdoptRoot, kindReleasePage, kindRewritten, kindUnmarkedCount,
-}
+// parkKinds and adoptionKinds are the kinds of record an adoption writes or
+// replaces, which it clears before it counts the lists and after a failed
+// run. parkKinds are the parked records, which clearRun takes out of the run
+// as it deletes them. adoptionKinds are the rest: the counts, free queue, the
+// up and down logs, its marks, release pages, the record that a recount is
+// due, and the counts the settle froze at the flip.
+var (
+	parkKinds     = []byte{kindParked, kindReleased}
+	adoptionKinds = []byte{
+		kindCount, kindQueue, kindUpLog, kindDownLog,
+		kindAdoptBorn, kindAdoptRoot, kindReleasePage, kindRewritten, kindUnmarkedCount,
+	}
+)
 
 // claimedBy reports whether state is unadopted under run's claim.
 func claimedBy(state *LivenessState, run string) bool {
 	return state.GetAdoption() == Adoption_ADOPTION_UNADOPTED && state.GetAdoptionRun() == run
 }
 
-// clearRun takes each parked block out of the run, then deletes every
-// record of the adoptionKinds, stopping, deleting nothing more, once the
-// Volume leaves run's claim. Land writes none of them while the Volume is
-// unadopted, so the clear ends with none left. A parked block is in the run,
-// as Records.park describes, and the recount may find it held, so it leaves
-// the run with its parked record; if it is Dead again, the free parks it
-// again.
+// clearRun takes each parked block out of the run, deleting its parked
+// record in the same transaction, then deletes every record of the
+// adoptionKinds, stopping, deleting nothing more, once the Volume leaves
+// run's claim. Land writes none of them while the Volume is unadopted, so the
+// clear ends with none left. A parked block is in the run, as Records.park
+// describes, and the recount may find it held, so it leaves the run with its
+// parked record; if it is Dead again, the free parks it again. Taking a page
+// out of the run and deleting its records in one transaction reads each
+// parked page once, and leaves no parked record whose block a crash left out
+// of the run.
 //
 // The released keys go before the recount reads a list: the clear deletes
 // every kindReleased record with the counts, and only then does the count
@@ -901,20 +908,30 @@ func clearRun(ctx context.Context, store Store, run string) error {
 	if err != nil {
 		return err
 	}
-	for _, kind := range []byte{kindParked, kindReleased} {
+
+	// Take each page of parked blocks out of the run while Open, and delete
+	// the page with it, ending at the first page the claim no longer owns.
+	var refused bool
+	for _, kind := range parkKinds {
 		err := eachPage(ctx, store, kind, func(rec *Records, page *keyPage) (bool, error) {
 			state, err := rec.GetState(ctx)
-			if err != nil || !claimed(state) || state.GetGeneration() != Generation_GENERATION_OPEN {
+			if err != nil || !claimed(state) {
+				refused = err == nil
 				return true, err
 			}
-			return false, rec.unrunParked(ctx, kind, page)
+			if state.GetGeneration() == Generation_GENERATION_OPEN {
+				if err := rec.unrunParked(ctx, kind, page); err != nil {
+					return true, err
+				}
+			}
+			return false, rec.clearPage(ctx, kind, page)
 		})
-		if err != nil {
+		if err != nil || refused {
 			return err
 		}
 	}
 
-	// Clear the adoption's records.
+	// Clear the adoption's other records.
 	return clearKinds(ctx, store, claimed, adoptionKinds...)
 }
 
@@ -940,21 +957,25 @@ func clearKinds(ctx context.Context, store Store, keep func(*LivenessState) bool
 					return true, nil
 				}
 			}
-
-			// Delete this page, including any bare kind key at the end.
-			err := page.each(func(key []byte) error {
-				return rec.tx.Delete(ctx, rec.key(kind, key))
-			})
-			if err != nil || page.full {
-				return false, err
-			}
-			return false, rec.tx.Delete(ctx, rec.key(kind))
+			return false, rec.clearPage(ctx, kind, page)
 		})
 		if err != nil || refused {
 			return err
 		}
 	}
 	return nil
+}
+
+// clearPage deletes the records of kind that page names, and the kind's
+// empty key, a completion or mark record, once page is the kind's last.
+func (r *Records) clearPage(ctx context.Context, kind byte, page *keyPage) error {
+	err := page.each(func(key []byte) error {
+		return r.tx.Delete(ctx, r.key(kind, key))
+	})
+	if err != nil || page.full {
+		return err
+	}
+	return r.tx.Delete(ctx, r.key(kind))
 }
 
 // eachPage calls slice with each page of up to sliceRecords keys of kind,
