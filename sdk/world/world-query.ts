@@ -1,5 +1,5 @@
 import { Engine } from './engine.js'
-import type { IWorldState } from './world-state.js'
+import type { IWorldState, WorldStateResource } from './world-state.js'
 
 /**
  * WorldQuery reads one bounded answer from an immutable World snapshot. signal
@@ -57,10 +57,16 @@ async function* runWorldQuery<T>(
     using engine = new Engine(owner.resourceRef.createRef(owner.id))
     for await (const world of engine.watchWorldState(read)) {
       // Pin the result to the snapshot's revision, then release the snapshot.
+      // The server releases a snapshot only after sending the next one, so a
+      // run that failed because its snapshot was released runs again on the
+      // replacement the stream holds. Any other failure ends the watch.
       let snapshot: WorldQuerySnapshot<T>
       try {
         const { seqno } = await world.getSeqno(read)
         snapshot = { seqno, value: await query(world, read) }
+      } catch (err) {
+        if (read.aborted || !superseded(world)) throw err
+        continue
       } finally {
         world[Symbol.dispose]()
       }
@@ -71,4 +77,11 @@ async function* runWorldQuery<T>(
   } finally {
     own.abort()
   }
+}
+
+// superseded reports whether the server released world, a snapshot from
+// watchWorldState, which it does once the next snapshot is on the stream.
+function superseded(world: WorldStateResource): boolean {
+  const reason = world.resourceRef.releaseReason
+  return reason === 'server-released' || reason === 'route-refused'
 }

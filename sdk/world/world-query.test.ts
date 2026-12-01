@@ -11,7 +11,10 @@ import type { IWorldState } from './world-state.js'
 function fakeWorld() {
   let seqno = 1n
   let wake: (() => void) | undefined
-  const snapshots: Array<{ [Symbol.dispose]: ReturnType<typeof vi.fn> }> = []
+  const snapshots: Array<{
+    resourceRef: { releaseReason: string | null }
+    [Symbol.dispose]: ReturnType<typeof vi.fn>
+  }> = []
   const engine = {
     watchWorldState: vi.fn(async function* (signal?: AbortSignal) {
       for (let next = 1n; ; next++) {
@@ -27,6 +30,7 @@ function fakeWorld() {
         }
         const pinned = next
         const snapshot = {
+          resourceRef: { releaseReason: null as string | null },
           getSeqno: vi.fn(async () => ({ seqno: pinned })),
           [Symbol.dispose]: vi.fn(),
         }
@@ -107,6 +111,29 @@ describe('watchWorldQuery', () => {
     await expect(it.next()).rejects.toBe(failure)
     expect(world.snapshots[0][Symbol.dispose]).toHaveBeenCalledOnce()
     expect(world.engine[Symbol.dispose]).toHaveBeenCalledOnce()
+  })
+
+  it('runs again on the replacement of a released snapshot', async () => {
+    // The server sends the next snapshot, then releases the one the first
+    // run reads, so the run's call fails with the snapshot retired.
+    const world = fakeWorld()
+    const released = new Error('resource or client was released')
+    const query = vi.fn(async (ws: IWorldState) => {
+      if (query.mock.calls.length === 1) {
+        world.commit()
+        world.snapshots[0].resourceRef.releaseReason = 'route-refused'
+        throw released
+      }
+      return (await ws.getSeqno()).seqno
+    })
+    const it = watchWorldQuery(world.owner, query)[Symbol.asyncIterator]()
+
+    await expect(it.next()).resolves.toEqual({
+      done: false,
+      value: { seqno: 2n, value: 2n },
+    })
+    expect(world.snapshots[0][Symbol.dispose]).toHaveBeenCalledOnce()
+    expect(world.engine[Symbol.dispose]).not.toHaveBeenCalled()
   })
 
   it('shares one run among watches with the same key', async () => {
