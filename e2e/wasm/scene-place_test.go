@@ -60,7 +60,7 @@ func (p *scenePage) click(locator playwright.Locator) {
 // visible waits up to timeout for locator to show.
 func (p *scenePage) visible(locator playwright.Locator, what string, timeout time.Duration) {
 	p.t.Helper()
-	err := locator.WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(float64(timeout.Milliseconds()))})
+	err := locator.WaitFor(playwright.LocatorWaitForOptions{Timeout: new(float64(timeout.Milliseconds()))})
 	if err != nil {
 		p.fail("%s never shown: %v", what, err)
 	}
@@ -71,7 +71,7 @@ func (p *scenePage) gone(locator playwright.Locator, what string, timeout time.D
 	p.t.Helper()
 	err := locator.WaitFor(playwright.LocatorWaitForOptions{
 		State:   playwright.WaitForSelectorStateDetached,
-		Timeout: playwright.Float(float64(timeout.Milliseconds())),
+		Timeout: new(float64(timeout.Milliseconds())),
 	})
 	if err != nil {
 		p.fail("%s still shown: %v", what, err)
