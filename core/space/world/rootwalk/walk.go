@@ -12,10 +12,19 @@ import (
 )
 
 // Walk walks every block sp retains: the root blocks its named roots hold,
-// the base and head Worlds of its cursor with their retained roots, the World
-// and payloads of each outcome, and the published graph. It walks every World
-// before any payload, so a payload the Worlds reference as an object root is
-// walked under its object's type, as refwalk.Walker.PayloadNode describes.
+// the base and head Worlds of its cursor with their retained roots, and the
+// published graph. It walks every World before any payload, so a payload the
+// Worlds reference as an object root is walked under its object's type, as
+// refwalk.Walker.PayloadNode describes.
+//
+// Invariant: Walk starts only from Worlds and payloads a named root holds and
+// from the saved cursor's base and head, so a block it reports absent is one
+// a retained World or payload references. The cursor's outcomes are not
+// walked: the World after an outcome is stored
+// only when the cursor was saved at it, and the replay-cursor root then holds
+// it, so an outcome World below the last save may never have been stored; and
+// the replay-payloads root holds every outcome's payloads (invariant 3 of
+// space_world's payload hold).
 //
 // w decodes the Worlds and payloads and keeps the blocks visited across
 // walks, so walking several Spaces with one Walker visits a shared block
@@ -44,8 +53,7 @@ func (s *spaceWalk) walk(ctx context.Context) error {
 		return err
 	}
 
-	// Collect the cursor's Worlds with their retained roots, and the World and
-	// payloads of each outcome.
+	// Collect the cursor's Worlds with their retained roots.
 	for _, state := range []*space_world.InnerState{s.sp.Cursor.GetBase(), s.sp.Cursor.GetHead()} {
 		head := state.GetHeadRef()
 		if head == nil {
@@ -62,14 +70,6 @@ func (s *spaceWalk) walk(ctx context.Context) error {
 			}
 			worlds = append(worlds, node)
 		}
-	}
-	for _, outcome := range s.sp.Cursor.GetOutcomes() {
-		node, err := s.w.WorldNode(s.sp.World, outcome.GetWorld())
-		if err != nil {
-			return err
-		}
-		worlds = append(worlds, node)
-		payloads = append(payloads, outcome.GetPayloads()...)
 	}
 
 	// Walk each World.

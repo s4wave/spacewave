@@ -220,8 +220,14 @@ func TestDebugRefRepair(t *testing.T) {
 	state := &space_world.InnerState{HeadRef: base.RefWithInlineTransform(&bucket.ObjectRef{
 		RootRef: eng.GetRootRef().GetRootRef(),
 	})}
+	// Its outcome names a World the cursor was never saved at, which no store
+	// holds: the walk must not report it absent.
 	worldRoot := state.GetHeadRef().GetRootRef()
-	outcome := &space_world.ReplayCursorOutcome{World: worldRoot, Payloads: []*block.BlockRef{worldRoot}}
+	unsaved, err := block.BuildBlockRef([]byte("unsaved outcome world"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcome := &space_world.ReplayCursorOutcome{World: unsaved, Payloads: []*block.BlockRef{worldRoot}}
 	data, err := (&space_world.ReplayCursor{Base: state, Head: state, Outcomes: []*space_world.ReplayCursorOutcome{outcome}}).MarshalVT()
 	if err != nil {
 		t.Fatal(err)
@@ -303,6 +309,11 @@ func TestDebugRefRepair(t *testing.T) {
 	for _, data := range trackedData {
 		wantBytes -= uint64(len(data))
 	}
+
+	// Hold the World root as a payload too, as the payloads root holds an
+	// operation's payload roots, after the inventory, which skips its listed
+	// block.
+	heldWorld := holdPayloads(t, vol, nil, worldRoot)
 
 	// Release the fixture volume before running the offline command.
 	if err := vol.Close(); err != nil {
@@ -436,12 +447,13 @@ func TestDebugRefRepair(t *testing.T) {
 
 	// Applying writes every missing child list, those of the leaves the dry
 	// run only checks for presence too, and verifies every walked block's
-	// list, so the repair leaves no reached block on the settle's front.
+	// list, so the repair leaves no reached block on the settle's front. The
+	// payloads root's block was written with its list marked, which matches.
 	applied, err := repairVolumeRefs(ctx, le, path, "", false, space_world_optypes.LookupBlockType, refRepairOpts{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if applied.rebuild.Rewritten < dry.lacking || applied.rebuild.Verified != dry.blocks || applied.rebuild.Front != 0 {
+	if applied.rebuild.Rewritten < dry.lacking || applied.rebuild.Verified+applied.rebuild.MarkedMatched != dry.blocks || applied.rebuild.Front != 0 {
 		t.Fatalf("applied rebuild %+v, expected at least %d written of %d verified and an empty front", applied.rebuild, dry.lacking, dry.blocks)
 	}
 
@@ -479,11 +491,11 @@ func TestDebugRefRepair(t *testing.T) {
 		t.Fatalf("rebuild with a wrong root type: %+v", wrong.rebuild)
 	}
 
-	// The walk from the named roots finds the one root and reports the root
-	// as the cause of every front entry, since the root holds the refused
-	// World.
+	// The walk from the named roots finds the base and payloads roots and
+	// reports the base as the cause of every front entry, since it holds the
+	// refused World.
 	under := wrong.front[frontRest+frontRootOf+restoreTestBucket+" "+space_world.RootReplayBase]
-	if !wrong.rooted || wrong.roots != 1 || wrong.rootListed < under.count || len(wrong.front) != 1 ||
+	if !wrong.rooted || wrong.roots != 2 || wrong.rootListed < under.count || len(wrong.front) != 1 ||
 		under.count != wrong.rebuild.Front {
 		t.Fatalf("front of a rebuild with a wrong root type: %d roots reach %d listed blocks, front %+v", wrong.roots, wrong.rootListed, wrong.front)
 	}
@@ -543,7 +555,7 @@ func TestDebugRefRepair(t *testing.T) {
 	}
 	unrooted := dryRe
 	unrooted.rooted = false
-	if !dryRe.scan.on || dryRe.scan.typed == 0 || dryRe.scan.missedRefs != 0 || dryRe.roots != 1 || !looseRow(dryRe) || looseRow(unrooted) {
+	if !dryRe.scan.on || dryRe.scan.typed == 0 || dryRe.scan.missedRefs != 0 || dryRe.roots != 2 || !looseRow(dryRe) || looseRow(unrooted) {
 		t.Fatalf("dry run that scans: %+v, %d roots", dryRe.scan, dryRe.roots)
 	}
 	re := dryRe.rebuild
@@ -674,16 +686,9 @@ func TestDebugRefRepair(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Point the replay cursor at the payload so the walk reaches it by scan.
-	scanCursor, err := (&space_world.ReplayCursor{Base: state, Head: state, Outcomes: []*space_world.ReplayCursorOutcome{
-		{World: worldRoot, Payloads: []*block.BlockRef{parent}},
-	}}).MarshalVT()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := putKey(ctx, stopped, key, scanCursor); err != nil {
-		t.Fatal(err)
-	}
+	// Hold the payload under the replay-payloads root so the walk reaches it
+	// by scan.
+	heldPayloads := holdPayloads(t, stopped, heldWorld, parent)
 	if err := stopped.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -865,15 +870,7 @@ func TestDebugRefRepair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lacksCursor, err := (&space_world.ReplayCursor{Base: state, Head: state, Outcomes: []*space_world.ReplayCursorOutcome{
-		{World: worldRoot, Payloads: []*block.BlockRef{typedParent, parent, typedParent}},
-	}}).MarshalVT()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := putKey(ctx, restored, key, lacksCursor); err != nil {
-		t.Fatal(err)
-	}
+	lacksPayloads := holdPayloads(t, restored, heldPayloads, typedParent, parent, typedParent)
 	if err := restored.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -917,7 +914,7 @@ func TestDebugRefRepair(t *testing.T) {
 		t.Fatalf("failed run left files: %v, %v", entries, err)
 	}
 
-	// Restore the original replay cursor for the adoption and audit.
+	// Release the payloads root for the adoption and audit.
 	restored, err = openStoppedVolume(ctx, le, path, volumeWritable)
 	if err != nil {
 		t.Fatal(err)
@@ -928,7 +925,8 @@ func TestDebugRefRepair(t *testing.T) {
 	if err := restored.RmBlock(ctx, typedParent); err != nil {
 		t.Fatal(err)
 	}
-	if err := putKey(ctx, restored, key, data); err != nil {
+	released := []block.NamedRoot{{Name: space_world.RootReplayPayloads, Previous: lacksPayloads}}
+	if err := restored.SetBucketRoots(ctx, restoreTestBucket, nil, released); err != nil {
 		t.Fatal(err)
 	}
 	if err := restored.Close(); err != nil {
@@ -978,7 +976,8 @@ func TestDebugRefRepair(t *testing.T) {
 
 	// The audit reaches the whole World from the root, finds no count that
 	// would free a live block, and reports the orphan, which has no child
-	// list for the collector to free it by.
+	// list for the collector to free it by. The first dry run also walked the
+	// payloads root's block, released above.
 	audit, err := auditVolume(ctx, le, path)
 	if err != nil {
 		t.Fatal(err)
@@ -986,7 +985,7 @@ func TestDebugRefRepair(t *testing.T) {
 	var auditReport bytes.Buffer
 	writeFields(&auditReport, auditFields(path, audit))
 	t.Logf("audit table:\n%s", auditReport.String())
-	if audit.LiveQueued != 0 || audit.Undercount != 0 || uint64(len(audit.Mark.Live)) != dry.blocks {
+	if audit.LiveQueued != 0 || audit.Undercount != 0 || uint64(len(audit.Mark.Live)) != dry.blocks-1 {
 		t.Fatalf("audit after adoption reached %d of %d blocks: %+v", len(audit.Mark.Live), dry.blocks, audit)
 	}
 	if audit.Unlisted == 0 || !strings.Contains(auditReport.String(), orphan.MarshalString()) {
@@ -1461,6 +1460,32 @@ func lsChildren(t *testing.T, path string, ref *block.BlockRef) []*block.BlockRe
 		t.Fatal(err)
 	}
 	return children
+}
+
+// holdPayloads moves the test Space's replay-payloads root from prev onto a
+// HeldRoots block of payloads on vol, as the Space adapter holds the payloads
+// of the operations above its checkpoint, and returns that block.
+func holdPayloads(t *testing.T, vol *volume_s4db.Volume, prev *block.BlockRef, payloads ...*block.BlockRef) *block.BlockRef {
+	t.Helper()
+	msg := &space_world.HeldRoots{Roots: payloads}
+	data, err := msg.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := block.BuildBlockRef(data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs, err := block.ExtractBlockRefs(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := &block.PutBatchEntry{Ref: ref, Data: data, Refs: refs, RefsKnown: true}
+	root := block.NamedRoot{Name: space_world.RootReplayPayloads, Ref: ref, Previous: prev}
+	if err := vol.SetBucketRoots(t.Context(), restoreTestBucket, []*block.PutBatchEntry{entry}, []block.NamedRoot{root}); err != nil {
+		t.Fatal(err)
+	}
+	return ref
 }
 
 // putKey writes key and value straight to the volume's database.

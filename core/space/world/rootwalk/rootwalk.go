@@ -58,8 +58,8 @@ type Space struct {
 	// transform.
 	RootBlocks block.StoreOps
 	// Cursor is the Space's saved replay, nil when the walk has none. Walk
-	// also walks its base and head Worlds with their retained roots, and the
-	// World and payloads of each outcome.
+	// also walks its base and head Worlds with their retained roots, but not
+	// its outcomes, as Walk describes.
 	Cursor *space_world.ReplayCursor
 	// PublishedRoot names the root holding the Space's published graph, as
 	// space_world.PublishedGraph builds it, empty when the Space has none.

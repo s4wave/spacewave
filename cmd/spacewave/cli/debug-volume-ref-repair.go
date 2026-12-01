@@ -519,7 +519,7 @@ func newDebugRefRepairCommand(upgrade *FormatUpgrade) *cli.Command {
 		Name:      "ref-repair",
 		Usage:     "rebuild the child lists a stopped volume's Spaces reach",
 		ArgsUsage: "<volume-file>",
-		Description: "Walks the Worlds each Space's replay cursor retains, decoding each block by its type, " +
+		Description: "Walks the Worlds and payloads each Space's named roots hold, with its saved replay cursor's base and head, decoding each block by its type, " +
 			"and writes each block's child list from its decoded refs, marked as written from content, adding any child the stored list lacks. " +
 			"It reports the reached blocks it still owes: once none is owed, the collector settles the volume's old generation and may free older blocks. " +
 			"A block it cannot decode stays owed and is reported, and so does one whose decoded refs drop a child its unmarked stored list names. " +
