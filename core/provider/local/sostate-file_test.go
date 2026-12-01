@@ -43,7 +43,7 @@ func TestPeerPreparationWriterBudget(t *testing.T) {
 	var held time.Duration
 	var attempts int
 	originalPrepare := funcs.PrepareCommit
-	funcs.PrepareCommit = func(ctx context.Context, id string, capture *sobject.SOStateCapture, next *sobject.SOState, changes []*sobject.SOConfigChange) (func(context.Context) error, error) {
+	funcs.PrepareCommit = func(ctx context.Context, id string, capture *sobject.SOStateCapture, next *sobject.SOHeld, changes []*sobject.SOConfigChange) (func(context.Context) error, error) {
 		attempts++
 		commit, err := originalPrepare(ctx, id, capture, next, changes)
 		return func(ctx context.Context) error {

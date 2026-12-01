@@ -9,6 +9,8 @@ import (
 type SOStateCapture struct {
 	// State is immutable while retained; preparation clones before mutation.
 	State *SOState
+	// Phase says whether State is content or authority alone.
+	Phase SOHeldPhase
 	// Version includes history, provider obligations and the mount lifetime.
 	Version SOStateVersion
 	// Durability is the exact commit prefix of State, or the mount-load prefix.

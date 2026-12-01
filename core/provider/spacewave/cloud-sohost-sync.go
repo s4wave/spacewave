@@ -85,9 +85,12 @@ func (h *cloudSOHost) preparePeerCommit(
 	ctx context.Context,
 	_ string,
 	capture *sobject.SOStateCapture,
-	next *sobject.SOState,
+	held *sobject.SOHeld,
 	changes []*sobject.SOConfigChange,
 ) (func(context.Context) error, error) {
+	// Commit the result's state; nil commits nothing.
+	next := held.GetState()
+
 	// Pair provider obligations with the captured version under the broadcast
 	// lock; encoding, verification and storage reads hold neither lock.
 	var cache *api.VerifiedSOStateCache

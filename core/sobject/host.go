@@ -129,6 +129,41 @@ func (s *SOHost) GetHostState(ctx context.Context) (*SOState, error) {
 	return st.Clone(), nil
 }
 
+// GetHeldCtr watches the authority the host holds. Unlike GetSOStateCtr, its
+// value can be authority without content (SOHeldAnchorOnly), which peer
+// synchronization admits and imports against but never advertises.
+func (s *SOHost) GetHeldCtr(ctx context.Context, released func()) (ccontainer.Watchable[*SOHeld], func(), error) {
+	// Retain the host for the watch's lifetime.
+	states, rel, err := s.soRc.ResolveWithReleased(ctx, released)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// Prefer the provider's authority watch.
+	if s.syncFuncs.Held != nil {
+		return s.syncFuncs.Held, rel, nil
+	}
+	return &hydratedWatchable{states: states}, rel, nil
+}
+
+// GetHeldState returns the authority the host holds once it holds any. Its
+// state is a snapshot, as GetHostState returns.
+func (s *SOHost) GetHeldState(ctx context.Context) (*SOHeld, error) {
+	// Retain the watch until the snapshot has been copied.
+	helds, rel, err := s.GetHeldCtr(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer rel()
+
+	// Return an independent snapshot once authority is held.
+	held, err := helds.WaitValue(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &SOHeld{State: held.GetState().Clone(), Phase: held.Phase}, nil
+}
+
 // UpdateSOState locks the SO state, clones it, calls the provided function
 // to mutate the clone, then writes the updated state with changes, the config
 // changes it commits. fn may edit the state's fields and operation slice, but
@@ -232,7 +267,7 @@ func (s *SOHost) ImportPeerSnapshot(
 	localPeer peer.ID,
 	validateAccess func(context.Context, *SOState) error,
 ) error {
-	return s.preparePeerImport(ctx, candidate, changes, func(lock SOStateLock) error {
+	return s.preparePeerImport(ctx, candidate, changes, true, func(lock SOStateLock, phase SOHeldPhase) error {
 		// Authenticate the exact configuration using the checkpoint held by this lock.
 		previous := lock.GetSOState()
 		changes, err := unappliedConfigChanges(previous.GetConfig().GetConfigChainHash(), changes)
@@ -245,7 +280,7 @@ func (s *SOHost) ImportPeerSnapshot(
 		if err := VerifyConfigChainSuffix(s.sharedObjectID, previous.GetConfig(), candidate.GetConfig(), changes); err != nil {
 			return errors.Wrap(err, "peer snapshot configuration authority")
 		}
-		return s.mergePeerSnapshot(ctx, lock, candidate, changes, localPeer, validateAccess)
+		return s.mergePeerSnapshot(ctx, lock, candidate, changes, localPeer, validateAccess, phase == SOHeldAnchorOnly)
 	})
 }
 
@@ -263,7 +298,7 @@ func (s *SOHost) ImportPeerConfig(
 	validateAccess func(context.Context, *SOState) error,
 ) (int, error) {
 	var adopted int
-	err := s.preparePeerImport(ctx, &SOState{}, changes, func(lock SOStateLock) error {
+	err := s.preparePeerImport(ctx, &SOState{}, changes, false, func(lock SOStateLock, _ SOHeldPhase) error {
 		// Count from zero on each preparation attempt.
 		adopted = 0
 
@@ -292,7 +327,7 @@ func (s *SOHost) ImportPeerConfig(
 		}
 
 		// Commit the config alone, as a snapshot that carries nothing else.
-		if err := s.mergePeerSnapshot(ctx, lock, &SOState{Config: config}, changes, localPeer, validateAccess); err != nil {
+		if err := s.mergePeerSnapshot(ctx, lock, &SOState{Config: config}, changes, localPeer, validateAccess, false); err != nil {
 			return err
 		}
 		adopted = len(changes)
@@ -304,6 +339,8 @@ func (s *SOHost) ImportPeerConfig(
 // mergePeerSnapshot records the candidate merge against captured state.
 // lock is an in-memory preparation recorder, never a provider writer. The caller
 // authenticated the candidate configuration against this captured state.
+// hydrate records the merge even when it equals the captured state, because
+// the captured state is authority alone and the merge is the first content.
 func (s *SOHost) mergePeerSnapshot(
 	ctx context.Context,
 	lock SOStateLock,
@@ -311,6 +348,7 @@ func (s *SOHost) mergePeerSnapshot(
 	changes []*SOConfigChange,
 	localPeer peer.ID,
 	validateAccess func(context.Context, *SOState) error,
+	hydrate bool,
 ) error {
 	// Find whether the local peer can still read the candidate.
 	previous := lock.GetSOState()
@@ -356,7 +394,7 @@ func (s *SOHost) mergePeerSnapshot(
 	}
 
 	// Avoid publishing unchanged snapshots back through watches or provider writes.
-	if next.EqualVT(previous) {
+	if !hydrate && next.EqualVT(previous) {
 		return nil
 	}
 	return lock.WriteSOState(ctx, next, changes...)

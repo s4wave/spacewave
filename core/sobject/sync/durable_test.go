@@ -64,9 +64,14 @@ func testWriterDurability(t *testing.T, revoke bool) {
 	t.Cleanup(func() { left.Close(); right.Close() })
 	observed := &authenticationStream{Conn: left, messages: make(chan *SOSyncMessage, 1)}
 	outbound, sent := make(chan syncOutgoing), make(chan error, 1)
+	helds, releaseHelds, err := host.GetHeldCtr(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(releaseHelds)
 	done := make(chan error, 1)
 	go func() {
-		done <- local.writeMessages(ctx, stream_packet.NewSession(observed, maxMessageSize), remote, ctr, outbound, sent)
+		done <- local.writeMessages(ctx, stream_packet.NewSession(observed, maxMessageSize), remote, helds, outbound, sent)
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 

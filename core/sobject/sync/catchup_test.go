@@ -614,7 +614,7 @@ func newStarvingHost(soID string, initial *sobject.SOState, starve func(int64) b
 		}, release), nil
 	}
 	syncFuncs := &sobject.SOHostSyncFuncs{
-		PrepareCommit: func(_ context.Context, _ string, capture *sobject.SOStateCapture, next *sobject.SOState, changes []*sobject.SOConfigChange) (func(context.Context) error, error) {
+		PrepareCommit: func(_ context.Context, _ string, capture *sobject.SOStateCapture, next *sobject.SOHeld, changes []*sobject.SOConfigChange) (func(context.Context) error, error) {
 			n := h.prepares.Add(1)
 			h.called <- n
 			if starve(n) {
@@ -635,7 +635,7 @@ func newStarvingHost(soID string, initial *sobject.SOState, starve func(int64) b
 				if next == nil {
 					return nil
 				}
-				return lock.WriteSOState(ctx, next, changes...)
+				return lock.WriteSOState(ctx, next.GetState(), changes...)
 			}, nil
 		},
 	}

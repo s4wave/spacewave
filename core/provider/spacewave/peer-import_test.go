@@ -228,7 +228,7 @@ func TestCloudPeerImportCommitsWithoutPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer captured.Release()
-	prepared, err := reopened.preparePeerCommit(ctx, testSharedObjectID, captured, cloudNext.Clone(), nil)
+	prepared, err := reopened.preparePeerCommit(ctx, testSharedObjectID, captured, &sobject.SOHeld{State: cloudNext.Clone()}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

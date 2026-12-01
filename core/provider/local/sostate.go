@@ -417,9 +417,12 @@ func NewObjectStoreSOStateFuncs(rctx context.Context, objStore object.ObjectStor
 		ctx context.Context,
 		id string,
 		capture *sobject.SOStateCapture,
-		next *sobject.SOState,
+		held *sobject.SOHeld,
 		changes []*sobject.SOConfigChange,
 	) (func(context.Context) error, error) {
+		// This provider holds authority only with content.
+		next := held.GetState()
+
 		// Read the current token and version at one writer boundary.
 		ref, ent, _ := soRc.AddKeyRef(id)
 		defer ref.Release()

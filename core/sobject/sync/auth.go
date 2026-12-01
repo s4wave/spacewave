@@ -81,12 +81,13 @@ func (s *SOSync) authenticate(ctx context.Context, sess *stream_packet.Session, 
 		return "", err
 	}
 
-	// Both endpoints acknowledge admission before either endpoint discloses data.
-	state, err := s.soHost.GetHostState(ctx)
+	// Both endpoints acknowledge admission before either endpoint discloses
+	// data. Admission needs held authority, not content.
+	held, err := s.soHost.GetHeldState(ctx)
 	if err != nil {
 		return "", err
 	}
-	admissionErr := s.authorizeParticipants(state, remoteID)
+	admissionErr := s.authorizeParticipants(held.GetState(), remoteID)
 	accepted := admissionErr == nil
 	incoming, err = exchangeMessage(sess, sendFirst, &SOSyncMessage{
 		Body: &SOSyncMessage_Authorization{Authorization: &SOSyncAuthorization{Accepted: accepted}},
@@ -129,8 +130,8 @@ func (s *SOSync) sendConfigSuffix(ctx context.Context, sess *stream_packet.Sessi
 		return
 	}
 	state := pinned
-	current, err := s.soHost.GetHostState(ctx)
-	if err != nil || s.authorizeParticipants(current, remoteID) != nil {
+	current, err := s.soHost.GetHeldState(ctx)
+	if err != nil || s.authorizeParticipants(current.GetState(), remoteID) != nil {
 		return
 	}
 
@@ -157,8 +158,8 @@ func (s *SOSync) sendConfigSuffix(ctx context.Context, sess *stream_packet.Sessi
 	slices.Reverse(changes)
 
 	// Recheck current authority after history reads and before sending.
-	current, err = s.soHost.GetHostState(ctx)
-	if err != nil || s.authorizeParticipants(current, remoteID) != nil {
+	current, err = s.soHost.GetHeldState(ctx)
+	if err != nil || s.authorizeParticipants(current.GetState(), remoteID) != nil {
 		return
 	}
 

@@ -78,7 +78,13 @@ func (s *SOHost) MergePeerBranch(
 	if err != nil {
 		return err
 	}
-	return s.preparePeerImport(ctx, candidate, changes, func(lock SOStateLock) error {
+	return s.preparePeerImport(ctx, candidate, changes, true, func(lock SOStateLock, phase SOHeldPhase) error {
+		// Authority alone has no checkpoint to bound the fork, so a branch
+		// waits for content.
+		if phase == SOHeldAnchorOnly {
+			return errors.Wrap(ErrConfigHistoryUnavailable, "merge needs held content")
+		}
+
 		// Read the held branch above the checkpoint floor.
 		previous := lock.GetSOState()
 		held := previous.GetConfig()
@@ -99,7 +105,7 @@ func (s *SOHost) MergePeerBranch(
 			if err := VerifyConfigChainSuffix(s.sharedObjectID, held, candidate.GetConfig(), theirs); err != nil {
 				return errors.Wrap(err, "peer snapshot configuration authority")
 			}
-			return s.mergePeerSnapshot(ctx, lock, candidate, theirs, localPeer, validateAccess)
+			return s.mergePeerSnapshot(ctx, lock, candidate, theirs, localPeer, validateAccess, false)
 		}
 
 		// Leave the merge to an owner of the winning head when the local peer
@@ -128,7 +134,7 @@ func (s *SOHost) MergePeerBranch(
 		if merged.Config, err = VerifyConfigChange(s.sharedObjectID, target, merge); err != nil {
 			return err
 		}
-		return s.mergePeerSnapshot(ctx, lock, merged, append(slices.Clone(theirs), merge), localPeer, validateAccess)
+		return s.mergePeerSnapshot(ctx, lock, merged, append(slices.Clone(theirs), merge), localPeer, validateAccess, false)
 	})
 }
 

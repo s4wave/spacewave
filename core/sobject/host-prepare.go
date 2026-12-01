@@ -61,8 +61,10 @@ func RetryStarvedImport(ctx context.Context, importFn func(context.Context) erro
 // most maxPeerImportAttempts times in all, then the import reports
 // ErrPeerImportStarved. It never prepares under the provider writer, so local
 // writes never wait on it. The mutation lock below records a result in
-// memory; it never owns a provider writer.
-func (s *SOHost) preparePeerImport(ctx context.Context, candidate *SOState, changes []*SOConfigChange, prepare func(SOStateLock) error) error {
+// memory; it never owns a provider writer. prepare receives the captured
+// phase. content says whether a recorded result is content, which hydrates
+// a host that held authority alone; a config-only result keeps its phase.
+func (s *SOHost) preparePeerImport(ctx context.Context, candidate *SOState, changes []*SOConfigChange, content bool, prepare func(SOStateLock, SOHeldPhase) error) error {
 	// Bound untrusted work before capturing provider state.
 	if candidate.SizeVT() > MaxSyncStateSize || len(changes) > MaxConfigSuffixEntries {
 		return ErrConfigHistoryUnavailable
@@ -84,7 +86,7 @@ func (s *SOHost) preparePeerImport(ctx context.Context, candidate *SOState, chan
 		if err != nil {
 			return err
 		}
-		prepared, err := s.prepareCapturedPeer(ctx, capture, prepare)
+		prepared, err := s.prepareCapturedPeer(ctx, capture, content, prepare)
 		if err == nil {
 			err = prepared.Commit(ctx)
 		}
@@ -117,8 +119,14 @@ func (s *SOHost) capturePeerState(ctx context.Context) (*SOStateCapture, error) 
 }
 
 // prepareCapturedPeer records the verified result without provider mutation,
-// including a revocation that deliberately cannot decrypt the new epoch.
-func (s *SOHost) prepareCapturedPeer(ctx context.Context, capture *SOStateCapture, prepare func(SOStateLock) error) (*PreparedPeerSnapshot, error) {
+// including a revocation that deliberately cannot decrypt the new epoch. A
+// revocation is never content: it removes the local reader.
+func (s *SOHost) prepareCapturedPeer(
+	ctx context.Context,
+	capture *SOStateCapture,
+	content bool,
+	prepare func(SOStateLock, SOHeldPhase) error,
+) (*PreparedPeerSnapshot, error) {
 	// Record what the existing invitation-independent peer rules would commit.
 	var next *SOState
 	var changes []*SOConfigChange
@@ -126,9 +134,18 @@ func (s *SOHost) prepareCapturedPeer(ctx context.Context, capture *SOStateCaptur
 		next, changes = state, lineage
 		return nil
 	}, nil)
-	result := prepare(lock)
+	result := prepare(lock, capture.Phase)
 	if result != nil && !errors.Is(result, ErrParticipantRevoked) {
 		return nil, result
+	}
+
+	// Content hydrates; config alone or a revocation keeps the captured phase.
+	var held *SOHeld
+	if next != nil {
+		held = &SOHeld{State: next, Phase: capture.Phase}
+		if content && result == nil {
+			held.Phase = SOHeldHydrated
+		}
 	}
 
 	// Prepare provider mutations outside its writer. Even an unchanged result
@@ -136,7 +153,7 @@ func (s *SOHost) prepareCapturedPeer(ctx context.Context, capture *SOStateCaptur
 	var commit func(context.Context) error
 	var err error
 	if s.syncFuncs.PrepareCommit != nil {
-		commit, err = s.syncFuncs.PrepareCommit(ctx, s.sharedObjectID, capture, next, changes)
+		commit, err = s.syncFuncs.PrepareCommit(ctx, s.sharedObjectID, capture, held, changes)
 	} else {
 		commit = func(ctx context.Context) error {
 			// Take the writer and compare the state by content.

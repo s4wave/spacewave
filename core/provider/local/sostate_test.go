@@ -264,7 +264,7 @@ func TestPeerPreparationComparesVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer captured.Release()
-	commit, err := funcs.PrepareCommit(ctx, testSharedObjectID, captured, initial.Clone(), nil)
+	commit, err := funcs.PrepareCommit(ctx, testSharedObjectID, captured, &sobject.SOHeld{State: initial.Clone()}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +309,7 @@ func TestPeerPreparationComparesVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer captured2.Release()
-	commit2, err := funcs.PrepareCommit(ctx, testSharedObjectID, captured2, current.Clone(), nil)
+	commit2, err := funcs.PrepareCommit(ctx, testSharedObjectID, captured2, &sobject.SOHeld{State: current.Clone()}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +350,7 @@ func TestPeerPreparationComparesVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer capture3.Release()
-	commit3, err := funcs.PrepareCommit(ctx, testSharedObjectID, capture3, revoked.Clone(), nil)
+	commit3, err := funcs.PrepareCommit(ctx, testSharedObjectID, capture3, &sobject.SOHeld{State: revoked.Clone()}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +377,7 @@ func TestPeerImportStarvedByLocalWrites(t *testing.T) {
 	watch, lock, funcs := NewObjectStoreSOStateFuncs(ctx, store, "", &SOStateRuns{Reload: func() {}}, stateLayout)
 	var attempts int
 	originalPrepare := funcs.PrepareCommit
-	funcs.PrepareCommit = func(ctx context.Context, id string, capture *sobject.SOStateCapture, next *sobject.SOState, changes []*sobject.SOConfigChange) (func(context.Context) error, error) {
+	funcs.PrepareCommit = func(ctx context.Context, id string, capture *sobject.SOStateCapture, next *sobject.SOHeld, changes []*sobject.SOConfigChange) (func(context.Context) error, error) {
 		attempts++
 		return originalPrepare(ctx, id, capture, next, changes)
 	}

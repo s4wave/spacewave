@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/kvtx"
 )
@@ -38,7 +39,14 @@ type SOHostSyncFuncs struct {
 	Capture func(context.Context, string) (*SOStateCapture, error)
 	// PrepareCommit encodes storage mutations outside the writer and returns a
 	// commit that compares the complete captured version under that writer.
-	PrepareCommit func(context.Context, string, *SOStateCapture, *SOState, []*SOConfigChange) (func(context.Context) error, error)
+	// next is nil when the import changes nothing. Its phase says whether
+	// the result is content to publish or authority alone to persist.
+	PrepareCommit func(context.Context, string, *SOStateCapture, *SOHeld, []*SOConfigChange) (func(context.Context) error, error)
+	// Held is the provider's authority watch, set when the provider can hold
+	// authority without content (SOHeldAnchorOnly). Its hydrated value holds
+	// the same state as the content watch. When nil, the authority watch is
+	// the content watch.
+	Held ccontainer.Watchable[*SOHeld]
 
 	// CheckpointLock atomically installs an externally authenticated
 	// invitation checkpoint. The changes written with it are the verified

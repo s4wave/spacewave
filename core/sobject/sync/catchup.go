@@ -275,8 +275,8 @@ func (s *SOSync) drainDenial(ctx context.Context, incoming <-chan syncIncoming, 
 // unbuffered transports. Only this loop owns requests and cursors. Every
 // worker is joined before return.
 func (s *SOSync) synchronize(ctx context.Context, le *logrus.Entry, sess *stream_packet.Session, remoteID peer.ID) error {
-	// Retain the actual host watch for the complete stream lifetime.
-	states, release, err := s.soHost.GetSOStateCtr(ctx, nil)
+	// Retain the host's authority watch for the complete stream lifetime.
+	states, release, err := s.soHost.GetHeldCtr(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -318,7 +318,7 @@ func (s *SOSync) synchronize(ctx context.Context, le *logrus.Entry, sess *stream
 	// Coalesce state changes while a prior advertisement is pinned by its receiver.
 	watcher := routine.NewRoutineContainer()
 	watcher.SetRoutine(func(ctx context.Context) error {
-		var previous *sobject.SOState
+		var previous *sobject.SOHeld
 		for {
 			current, err := states.WaitValueChange(ctx, previous, nil)
 			if err != nil {
@@ -390,29 +390,36 @@ type syncExchange struct {
 
 // advance reads current authority, prepares output and handles one selected
 // channel event. Only synchronize calls advance in production. Its worker
-// channels retain the existing ownership.
+// channels retain the existing ownership. Authority without content admits,
+// requests and imports, but is never advertised.
 func (x *syncExchange) advance(
 	ctx context.Context, le *logrus.Entry, sess *stream_packet.Session,
-	states ccontainer.Watchable[*sobject.SOState], incoming <-chan syncIncoming,
+	states ccontainer.Watchable[*sobject.SOHeld], incoming <-chan syncIncoming,
 	outbound chan<- syncOutgoing, sent <-chan error, changed <-chan struct{}, timer *time.Timer,
 ) error {
 	// Controls precede response pages. A new head waits for the previous
 	// acknowledgment.
-	current := states.GetValue()
+	held := states.GetValue()
+	current := held.GetState()
 	if err := x.sync.authorizeParticipants(current, x.remoteID); err != nil {
 		_ = sendAccessDenied(sess)
 		return err
 	}
 
-	// Capture the accepted state and receipt together before pinning a new head.
-	if x.advertised == nil && x.outgoing == nil && x.inFlight == nil && x.control == nil && x.response == nil && current != x.lastAdvertised {
-		state, position, err := x.sync.soHost.GetSyncSnapshot(ctx)
-		if err != nil {
-			return err
+	// Capture the accepted state and receipt together before pinning a new
+	// head. Only content is advertised.
+	var advertise *sobject.SOState
+	if held.HasContent() {
+		advertise = current
+		if x.advertised == nil && x.outgoing == nil && x.inFlight == nil && x.control == nil && x.response == nil && current != x.lastAdvertised {
+			state, position, err := x.sync.soHost.GetSyncSnapshot(ctx)
+			if err != nil {
+				return err
+			}
+			advertise, x.durability = state, position
 		}
-		current, x.durability = state, position
 	}
-	if err := x.prepareSend(current); err != nil {
+	if err := x.prepareSend(advertise); err != nil {
 		return err
 	}
 
@@ -466,7 +473,7 @@ func (x *syncExchange) advance(
 			}
 			return received.err
 		}
-		current = states.GetValue()
+		current = states.GetValue().GetState()
 		if err := x.sync.authorizeParticipants(current, x.remoteID); err != nil {
 			_ = sendAccessDenied(sess)
 			return err
@@ -673,7 +680,7 @@ func (s *SOSync) writeMessages(
 	ctx context.Context,
 	sess *stream_packet.Session,
 	remoteID peer.ID,
-	states ccontainer.Watchable[*sobject.SOState],
+	states ccontainer.Watchable[*sobject.SOHeld],
 	outbound <-chan syncOutgoing,
 	sent chan<- error,
 ) error {
@@ -686,11 +693,11 @@ func (s *SOSync) writeMessages(
 		}
 		// The frame captured its state before this wait, so the wait
 		// covers that state.
-		err := s.authorizeParticipants(states.GetValue(), remoteID)
+		err := s.authorizeParticipants(states.GetValue().GetState(), remoteID)
 		if err == nil {
 			err = outgoing.durability.Wait(ctx)
 			if err == nil {
-				err = s.authorizeParticipants(states.GetValue(), remoteID)
+				err = s.authorizeParticipants(states.GetValue().GetState(), remoteID)
 			}
 			if err == nil {
 				err = sess.SendMsg(outgoing.message)
@@ -865,11 +872,11 @@ func syncStateHash(state *sobject.SOState) ([]byte, error) {
 // moved past it. A conflicting config at the same sequence still fails at the
 // host boundary.
 func (s *SOSync) responseObsolete(ctx context.Context, head *SOSyncHead) bool {
-	current, err := s.soHost.GetHostState(ctx)
+	current, err := s.soHost.GetHeldState(ctx)
 	if err != nil {
 		return false
 	}
-	return current.GetConfig().GetConfigChainSeqno() > head.GetConfigSeqno()
+	return current.GetState().GetConfig().GetConfigChainSeqno() > head.GetConfigSeqno()
 }
 
 // syncOutgoing pairs a wire frame with its process-local advertisement fence.

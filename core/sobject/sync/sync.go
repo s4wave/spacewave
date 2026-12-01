@@ -337,21 +337,21 @@ func (r *localRefusal) Unwrap() error {
 // returns nil. It returns the context error on cancellation. ready runs once
 // for each held state, starting with the current one.
 func (s *SOSync) waitHeld(ctx context.Context, ready func(*sobject.SOState) bool) error {
-	// Watch the same held state that admission and catch-up read.
-	states, release, err := s.soHost.GetSOStateCtr(ctx, nil)
+	// Watch the same held authority that admission and catch-up read.
+	states, release, err := s.soHost.GetHeldCtr(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer release()
 
 	// Start from the current state: the change may already be held.
-	var previous *sobject.SOState
+	var previous *sobject.SOHeld
 	for {
 		current, err := states.WaitValueChange(ctx, previous, nil)
 		if err != nil {
 			return err
 		}
-		if ready(current) {
+		if ready(current.GetState()) {
 			return nil
 		}
 		previous = current
@@ -423,16 +423,17 @@ type heldMark struct {
 // readHeldMark marks the current held state. A stream reads it before any
 // other held state, so every state the stream compares is at or after it.
 func (s *SOSync) readHeldMark(ctx context.Context) (heldMark, error) {
-	// Read the current held state through the host watch.
-	states, release, err := s.soHost.GetSOStateCtr(ctx, nil)
+	// Read the current held authority through the host watch.
+	states, release, err := s.soHost.GetHeldCtr(ctx, nil)
 	if err != nil {
 		return heldMark{}, err
 	}
 	defer release()
-	state, err := states.WaitValue(ctx, nil)
+	held, err := states.WaitValue(ctx, nil)
 	if err != nil {
 		return heldMark{}, err
 	}
+	state := held.GetState()
 
 	// Keep only the two fields that decide catch-up. Held states are
 	// immutable.
@@ -555,18 +556,18 @@ func (s *SOSync) watchAuthority(ctx context.Context, strm stream.Stream, sess *s
 		cancel(rerr)
 		strm.Close()
 	}()
-	states, release, err := s.soHost.GetSOStateCtr(ctx, nil)
+	states, release, err := s.soHost.GetHeldCtr(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer release()
-	var previous *sobject.SOState
+	var previous *sobject.SOHeld
 	for {
 		current, err := states.WaitValueChange(ctx, previous, nil)
 		if err != nil {
 			return err
 		}
-		if err := s.authorizeParticipants(current, remoteID); err != nil {
+		if err := s.authorizeParticipants(current.GetState(), remoteID); err != nil {
 			// A control frame exposes no state. A stalled transport
 			// still closes promptly.
 			if strm.SetWriteDeadline(time.Now().Add(250*time.Millisecond)) == nil {
