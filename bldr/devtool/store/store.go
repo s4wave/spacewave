@@ -13,6 +13,7 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/aperturerobotics/controllerbus/controller"
+	"github.com/aperturerobotics/util/fsutil"
 	"github.com/pkg/errors"
 	bldr_manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
 	"github.com/s4wave/spacewave/db/block"
@@ -99,7 +100,7 @@ func (v *copyVolume) GetStoredBlockBatch(ctx context.Context, refs []*block.Bloc
 // filesystem can make one.
 func copyFile(src, dst string) error {
 	// Clone the source, which shares its blocks in constant time.
-	if cloneFile(src, dst) == nil {
+	if fsutil.CloneFile(dst, src, 0o600) == nil {
 		return nil
 	}
 
