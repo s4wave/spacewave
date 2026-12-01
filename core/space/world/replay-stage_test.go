@@ -111,11 +111,7 @@ func (f *replayFixture) requireFound(what string, refs ...*block.BlockRef) {
 
 // save saves the cursor and waits for the save to land.
 func (f *replayFixture) save() {
-	f.t.Helper()
-	if err := f.a.saveCursor(f.t.Context()); err != nil {
-		f.t.Fatal(err)
-	}
-	f.a.waitBackground()
+	saveCursorLanded(f.t, f.a)
 }
 
 // TestReplayStageHoldsUnsavedWorlds checks, on a Volume that frees at once

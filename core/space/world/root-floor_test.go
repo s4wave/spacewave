@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync/atomic"
@@ -228,6 +229,22 @@ func (w *floorWorld) requireKeys(what string, state *InnerState, n int, extra ..
 	}
 }
 
+// saveCursorLanded saves the cursor and waits for the record to land. A save
+// that comes due while another runs is skipped, and a quiet Space starts its
+// first save in the background at its first rooted World, so it first waits
+// for any save already running.
+func saveCursorLanded(t *testing.T, a *Adapter) {
+	t.Helper()
+	a.waitBackground()
+	for a.cursorSaving.Load() {
+		runtime.Gosched()
+	}
+	if err := a.saveCursor(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	a.waitBackground()
+}
+
 // TestRootRecomputesThroughTheFloor checks that a checkpoint's Root below the
 // replay floor, after a full save swept the earlier Worlds' pages or after a
 // restart restored the positions from the saved cursor, leaves no position
@@ -285,9 +302,7 @@ func TestRootRecomputesThroughTheFloor(t *testing.T) {
 		for i, op := range ops {
 			w.apply(i, op)
 		}
-		if err := w.a.saveCursor(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+		saveCursorLanded(t, w.a)
 		w.open(1 << 20)
 		for i, op := range ops {
 			w.apply(i, op)
@@ -320,10 +335,7 @@ func TestCursorRefusalRulePreservesPositions(t *testing.T) {
 			if reason, err := w.a.Apply(ctx, 2, ops[2]); err != nil || reason == "" {
 				t.Fatalf("historical refusal = %q, %v", reason, err)
 			}
-			if err := w.a.saveCursor(ctx); err != nil {
-				t.Fatal(err)
-			}
-			w.a.waitBackground()
+			saveCursorLanded(t, w.a)
 
 			// Select the historical rule without changing any saved outcome.
 			cursor, err := readSavedCursor(ctx, w.so)
@@ -426,10 +438,7 @@ func TestCursorRerunSurvivesRestart(t *testing.T) {
 			t.Fatalf("historical position %d = %q, %v", i, reason, err)
 		}
 	}
-	if err := w.a.saveCursor(ctx); err != nil {
-		t.Fatal(err)
-	}
-	w.a.waitBackground()
+	saveCursorLanded(t, w.a)
 
 	// Store the historical rule while keeping the saved Worlds and payloads.
 	old, err := readSavedCursor(ctx, w.so)
@@ -528,10 +537,7 @@ func TestCursorRerunSurvivesRestart(t *testing.T) {
 	w.a.endHandlerWait()
 	for _, save := range []bool{false, true} {
 		if save {
-			if err := w.a.saveCursor(ctx); err != nil {
-				t.Fatal(err)
-			}
-			w.a.waitBackground()
+			saveCursorLanded(t, w.a)
 			current, err := readSavedCursor(ctx, w.so)
 			if err != nil || current.GetRefusalRule() != ReplayRefusalRule_REPLAY_REFUSAL_RULE_WAITS_FOR_UPGRADE {
 				t.Fatalf("current-rule save = %v, %v", current, err)
