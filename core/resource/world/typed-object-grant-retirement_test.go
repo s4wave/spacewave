@@ -10,6 +10,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/bldr/resource"
 	"github.com/s4wave/spacewave/db/world"
 	sdk_world "github.com/s4wave/spacewave/sdk/world"
 	"github.com/s4wave/spacewave/sdk/world/objecttype"
@@ -101,17 +102,28 @@ func TestTypedObjectGrantRetirementPrecedesReleaseDelivery(t *testing.T) {
 			waitTypedWatchEvent(t, gate.entered)
 			err = <-acquired
 			if name == "child-grant-retired" {
-				// A child's marker remains terminal even when the granting mount retires.
-				if err == nil || errors.Is(err, sdk_world.ErrTypedObjectGrantRetired) || err.Error() != sdk_world.ErrTypedObjectGrantRetired.Error() {
-					t.Fatalf("independent child retirement error = %v", err)
+				// A child failure that the release's teardown caused reports the
+				// release, never this mount's retirement, so the caller moves to
+				// the replacement snapshot and meets a terminal child failure
+				// there under a healthy mount.
+				if !resource.IsResourceReleased(err) || errors.Is(err, sdk_world.ErrTypedObjectGrantRetired) {
+					t.Fatalf("independent child retirement error = %v, want ERR_RESOURCE_RELEASED", err)
 				}
-			} else if !errors.Is(err, sdk_world.ErrTypedObjectGrantRetired) {
-				t.Fatalf("AccessTypedObject error = %v, want ErrTypedObjectGrantRetired", err)
-			}
 
-			// Require authoritative retirement even though local controls report live.
-			if _, err := grant.GetClient(); err != nil {
-				t.Fatalf("release notification escaped the gate: %v", err)
+				// The released reply retires the grant before the gated notice.
+				if !grant.ReleasedByServer() {
+					t.Fatalf("grant release reason = %v, want server released", grant.ReleaseReason())
+				}
+			} else {
+				// A typed retirement response leaves the grant to its release notice.
+				if !errors.Is(err, sdk_world.ErrTypedObjectGrantRetired) {
+					t.Fatalf("AccessTypedObject error = %v, want ErrTypedObjectGrantRetired", err)
+				}
+
+				// Require authoritative retirement even though local controls report live.
+				if _, err := grant.GetClient(); err != nil {
+					t.Fatalf("release notification escaped the gate: %v", err)
+				}
 			}
 			if err := <-cause; !errors.Is(err, sdk_world.ErrTypedObjectGrantRetired) {
 				t.Fatalf("factory context cause = %v, want ErrTypedObjectGrantRetired", err)
