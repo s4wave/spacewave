@@ -17,8 +17,7 @@ func (h *cloudSOHost) connected() {
 
 // soNotify records an so_notify payload for the state routine. It runs on the
 // Session websocket's read goroutine and returns in constant time. An inline
-// snapshot or delta goes to the backlog with its block store nonce. A
-// configuration notification carries no state, so soNotify pulls the state
+// snapshot or delta goes to the backlog. A configuration notification carries no state, so soNotify pulls the state
 // that holds the new configuration. Applying the state wakes the chain
 // verifier.
 func (h *cloudSOHost) soNotify(payload *api.SONotifyEventPayload) {
@@ -29,7 +28,7 @@ func (h *cloudSOHost) soNotify(payload *api.SONotifyEventPayload) {
 	msg := payload.GetStateMessage()
 	switch {
 	case msg.GetSnapshot() != nil || msg.GetDelta() != nil:
-		h.stateBacklog.push(msg, payload.GetBlockStoreNonce())
+		h.stateBacklog.push(msg)
 		h.stateRoutine.Trigger()
 		return
 	case msg.GetConfigChanged() != nil:
@@ -58,24 +57,10 @@ func (h *cloudSOHost) soNotify(payload *api.SONotifyEventPayload) {
 	}
 }
 
-// applyStateBacklog applies the inline state the backlog holds. It refreshes
-// the block manifest first, so no accepted state references a block the
-// manifest lacks, then pulls for a resync or applies the snapshot and the run.
+// applyStateBacklog applies the inline state the backlog holds: it pulls for
+// a resync, or applies the snapshot and the run.
 func (h *cloudSOHost) applyStateBacklog(ctx context.Context) {
-	// Refresh referenced blocks before accepting newer state. A failure keeps
-	// the state out and resyncs on the next event.
 	batch := h.stateBacklog.take()
-	if err := h.refreshBlockManifestForNonce(ctx, batch.nonce); err != nil {
-		if ctx.Err() != nil {
-			return
-		}
-		h.le.WithError(err).
-			WithField("blockstore-nonce", batch.nonce).
-			Warn("failed to refresh block manifest before inline state apply")
-		h.stateBacklog.markResync(SeedReasonGapRecovery)
-		h.triggerPull()
-		return
-	}
 
 	// A resync reads the cloud now, after the take, so it covers every message
 	// the backlog dropped. Joining an earlier in-flight pull would not. A

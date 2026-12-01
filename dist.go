@@ -92,6 +92,7 @@ import "embed"
 //go:embed sdk/sync/errors.ts sdk/sync/json.ts sdk/sync/operation.ts sdk/kv/world/store.ts
 //go:embed sdk/sync/client.ts sdk/sync/access.ts sdk/sync/wire.ts sdk/sync/sync.pb.ts sdk/sync/sync_srpc.pb.ts
 //go:embed db/block/file/file.pb.ts
+//go:embed db/packfile/packfile.pb.ts
 //go:embed db/unixfs/block/fstree.pb.ts
 //go:embed db/unixfs/errors/errors.pb.ts
 //go:embed db/unixfs/errors/errors.ts

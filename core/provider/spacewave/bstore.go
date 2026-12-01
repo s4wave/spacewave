@@ -61,10 +61,6 @@ type BlockStore struct {
 	syncer *syncController
 	// retention shares graph proofs and deletion exclusion across scoped handles.
 	retention *blockPublicationRetention
-	// refreshRemote pulls remote packfile metadata into the local read manifest.
-	refreshRemote func(ctx context.Context) error
-	// remoteSequence returns the local manifest's last-seen remote sequence.
-	remoteSequence func(ctx context.Context) (uint64, error)
 	// cacheStore is the account-owned local cache store used for non-dirty reads
 	// and writes.
 	cacheStore block.StoreOps
@@ -132,14 +128,12 @@ func (b *BlockStore) BeginReadOperation(ctx context.Context) (block.StoreOps, fu
 
 	// Share the cache, sync and retention state with the scope.
 	return &BlockStore{
-		store:          scopedStore,
-		decodedBlocks:  b.decodedBlocks,
-		forceSync:      b.forceSync,
-		syncer:         b.syncer,
-		retention:      b.retention,
-		refreshRemote:  b.refreshRemote,
-		remoteSequence: b.remoteSequence,
-		files:          b.files,
+		store:         scopedStore,
+		decodedBlocks: b.decodedBlocks,
+		forceSync:     b.forceSync,
+		syncer:        b.syncer,
+		retention:     b.retention,
+		files:         b.files,
 	}, release, nil
 }
 
@@ -245,24 +239,6 @@ func (b *BlockStore) ForceSync(ctx context.Context) error {
 	flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), forceSyncTimeout)
 	defer cancel()
 	return b.forceSync(flushCtx)
-}
-
-// RefreshRemote pulls remote packfile metadata into the local read manifest.
-func (b *BlockStore) RefreshRemote(ctx context.Context) error {
-	if b.refreshRemote == nil {
-		return nil
-	}
-	refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), forceSyncTimeout)
-	defer cancel()
-	return b.refreshRemote(refreshCtx)
-}
-
-// RemoteSequence returns the last-seen remote packfile sequence.
-func (b *BlockStore) RemoteSequence(ctx context.Context) (uint64, error) {
-	if b.remoteSequence == nil {
-		return 0, nil
-	}
-	return b.remoteSequence(ctx)
 }
 
 // NewBlockStoreRef builds a new BlockStoreRef for the cloud provider.
@@ -460,8 +436,6 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 	// Wire the sync controller into the handle.
 	bstoreHandle.syncer = sc
 	bstoreHandle.forceSync = sc.FlushNowUnordered
-	bstoreHandle.refreshRemote = sc.PullNow
-	bstoreHandle.remoteSequence = sc.LastPullSequence
 
 	// Pull when the websocket reports a new block store nonce.
 	if !sc.skipPull && t.a.wsTracker != nil {

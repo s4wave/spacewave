@@ -33,10 +33,6 @@ type cloudSOHostHooks struct {
 	loadedPosition kvtx.DurabilityPosition
 	// readRetainedConfigChange reads a retained configuration change by hash.
 	readRetainedConfigChange func(context.Context, []byte) (*sobject.SOConfigChange, error)
-	// refreshBlockManifest refreshes pack metadata before state publication.
-	refreshBlockManifest func(context.Context) error
-	// blockManifestSequence reads the backing manifest's pull cursor.
-	blockManifestSequence func(context.Context) (uint64, error)
 	// stateObserved reports each accepted state to sync telemetry.
 	stateObserved func(*sobject.SOState)
 }
@@ -161,12 +157,6 @@ type cloudSOHost struct {
 	// onPeerRevoked is called when a peer is removed from the config chain with
 	// RevocationInfo. Called with the revoked peer ID string.
 	onPeerRevoked func(peerIDStr string)
-	// refreshBlockManifest pulls remote packfile metadata before publishing
-	// remote SO state that may reference newly-pushed blocks.
-	refreshBlockManifest func(ctx context.Context) error
-	// blockManifestSequence returns the local pull cursor for the backing block
-	// store manifest.
-	blockManifestSequence func(ctx context.Context) (uint64, error)
 	// initialStateErr stores the last verification rejection seen while no
 	// accepted state snapshot had been cached yet.
 	initialStateErr error
@@ -201,8 +191,6 @@ func newCloudSOHost(
 		persistVerifiedStateCache: hooks.persistVerifiedStateCache,
 		prepareVerifiedStateCache: hooks.prepareVerifiedStateCache,
 		readRetainedConfigChange:  hooks.readRetainedConfigChange,
-		refreshBlockManifest:      hooks.refreshBlockManifest,
-		blockManifestSequence:     hooks.blockManifestSequence,
 		stateObserved:             hooks.stateObserved,
 		syncer:                    syncer,
 	}
@@ -802,26 +790,6 @@ func (h *cloudSOHost) triggerPull() {
 	if h.pullRoutine != nil {
 		h.pullRoutine.Trigger()
 	}
-}
-
-// refreshBlockManifestForNonce makes referenced blocks available before publishing newer state.
-func (h *cloudSOHost) refreshBlockManifestForNonce(ctx context.Context, nonce uint64) error {
-	// Skip absent notifications and already-pulled manifest versions.
-	if nonce == 0 || h.refreshBlockManifest == nil {
-		return nil
-	}
-	if h.blockManifestSequence != nil {
-		lastSeq, err := h.blockManifestSequence(ctx)
-		if err != nil {
-			return errors.Wrap(err, "read local block manifest sequence")
-		}
-		if nonce <= lastSeq {
-			return nil
-		}
-	}
-
-	// Fetch the required manifest through the backing store's existing refresh.
-	return h.refreshBlockManifest(ctx)
 }
 
 // handleStateDelta applies the snapshot or delta of an SOStateMessage, from

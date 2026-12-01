@@ -326,8 +326,6 @@ func (t *sobjectTracker) executeSharedObjectTracker(rctx context.Context) (rerr 
 			readRetainedConfigChange: func(ctx context.Context, hash []byte) (*sobject.SOConfigChange, error) {
 				return t.a.readVerifiedSOHistoryEntry(ctx, sharedObjectID, hash)
 			},
-			refreshBlockManifest:  cloudBlkStore.RefreshRemote,
-			blockManifestSequence: cloudBlkStore.RemoteSequence,
 			stateObserved: func(state *sobject.SOState) {
 				// Ignore states without a readable checkpoint.
 				checkpoint, err := state.GetCheckpointInner()

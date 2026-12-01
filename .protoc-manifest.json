@@ -1834,7 +1834,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/provider/spacewave/api": {
-          "hash": "3f67aa2b4ceda34325ebc14600d2e2e752de351e4a4a12d0c127820c327f2081",
+          "hash": "6e044dbd440d1fb621c3f739c2795f63b6d1ca78e8bc64b1ed826652e897fdc0",
           "generatedFiles": [
             "core/provider/spacewave/api/api.pb.go",
             "core/provider/spacewave/api/api.pb.ts",

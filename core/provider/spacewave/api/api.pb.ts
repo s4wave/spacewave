@@ -23,6 +23,7 @@ import {
   SOSequence,
   SOState,
 } from '../../../sobject/sobject.pb.js'
+import { PullResponse } from '../../../../db/packfile/packfile.pb.js'
 import { Timestamp } from '@aptre/protobuf-es-lite/google/protobuf/timestamp'
 import type {
   BillingInterval,
@@ -727,6 +728,13 @@ export interface SOStateMessage {
    */
   configChain?: SOConfigChainResponse
   /**
+   * CatalogSequence is the Shared Object's block store catalog head, read after
+   * the state commit. Every block the state references is located by a pack at
+   * or below it, so a receiver shows the state once its manifest pull cursor
+   * reaches this sequence. Zero means the sender did not stamp one.
+   */
+  catalogSequence?: bigint
+  /**
    * Content is the message payload.
    *
    * @generated from oneof provider.spacewave.api.SOStateMessage.content
@@ -749,6 +757,7 @@ export const SOStateMessage: MessageType<SOStateMessage> =
       [4, 'error', 11, 0, SOStateError.codec, 'content'],
       [5, 'config_changed', 11, 0, SharedObjectConfig.codec, 'content'],
       [6, 'config_chain', 11, 0, SOConfigChainResponse.codec],
+      [7, 'catalog_sequence', 4],
     ],
   )
 
@@ -1235,7 +1244,8 @@ export const PendingParticipantPayload: MessageType<PendingParticipantPayload> =
 /**
  * BlockStoreNonceEventPayload is the payload for bstore_nonce session events.
  * It tells a session that a block store it has previously pulled advanced past
- * the nonce last recorded by the Session DO.
+ * the nonce last recorded by the Session DO. When the catalog change since the
+ * session's observed cursor is small, the event carries it as one page.
  *
  * @generated from message provider.spacewave.api.BlockStoreNonceEventPayload
  */
@@ -1248,6 +1258,18 @@ export interface BlockStoreNonceEventPayload {
    * Nonce is the latest monotonic packfile sequence in the block store.
    */
   nonce?: bigint
+  /**
+   * Since is the catalog cursor the page continues from. A receiver applies
+   * the page only when its own pull cursor is at least Since and below the
+   * page's latest_sequence, trimming entries and events at or below its
+   * cursor.
+   */
+  since?: bigint
+  /**
+   * Page is the complete catalog change after Since through
+   * page.latest_sequence, or unset when the sender sent only the nonce.
+   */
+  page?: PullResponse
 }
 
 export const BlockStoreNonceEventPayload: MessageType<BlockStoreNonceEventPayload> =
@@ -1256,6 +1278,8 @@ export const BlockStoreNonceEventPayload: MessageType<BlockStoreNonceEventPayloa
     () => [
       [1, 'resource_id', 9],
       [2, 'nonce', 4],
+      [3, 'since', 4],
+      [4, 'page', 11, 0, PullResponse.codec],
     ],
   )
 
@@ -1349,12 +1373,6 @@ export interface SONotifyEventPayload {
    * notifications. It is unset for state/config/delete notifications.
    */
   metadata?: SpaceMetadataResponse
-  /**
-   * BlockStoreNonce is the latest block-store pull cursor known when this
-   * shared-object notification was emitted. Receivers refresh pack metadata
-   * only when this value is ahead of their local manifest cursor.
-   */
-  blockStoreNonce?: bigint
 }
 
 export const SONotifyEventPayload: MessageType<SONotifyEventPayload> =
@@ -1365,7 +1383,6 @@ export const SONotifyEventPayload: MessageType<SONotifyEventPayload> =
       [2, 'change_type', 9],
       [3, 'state_message', 11, 0, SOStateMessage.codec],
       [4, 'metadata', 11, 0, SpaceMetadataResponse.codec],
-      [5, 'block_store_nonce', 4],
     ],
   )
 

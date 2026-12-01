@@ -13,8 +13,6 @@ const soStateBacklogMaxBytes = 4 << 20
 // soStateBatch is the inline state one Space has received and not yet applied.
 // A resync batch holds no messages: its pull covers them.
 type soStateBatch struct {
-	// nonce is the highest block store nonce the received messages carried.
-	nonce uint64
 	// resync records, when set, why the batch pulls a fresh state in place
 	// of its messages.
 	resync SeedReason
@@ -40,14 +38,13 @@ type soStateBacklog struct {
 	runBytes int
 }
 
-// push records an inline snapshot or delta message and its block store nonce.
-func (b *soStateBacklog) push(msg *api.SOStateMessage, nonce uint64) {
+// push records an inline snapshot or delta message.
+func (b *soStateBacklog) push(msg *api.SOStateMessage) {
 	// Hold the backlog against the worker's take.
 	b.mtx.Lock()
 	defer b.mtx.Unlock()
 
-	// Raise the nonce, then drop the message when a resync will read it back.
-	b.held.nonce = max(b.held.nonce, nonce)
+	// Drop the message when a resync will read it back.
 	if b.held.resync != "" {
 		return
 	}
@@ -141,10 +138,9 @@ func (b *soStateBacklog) markResync(reason SeedReason) {
 	b.resyncLocked(reason)
 }
 
-// resyncLocked drops the held messages and keeps the nonce for the pull. The
-// caller holds mtx.
+// resyncLocked drops the held messages for the pull. The caller holds mtx.
 func (b *soStateBacklog) resyncLocked(reason SeedReason) {
-	b.held = soStateBatch{nonce: b.held.nonce, resync: reason}
+	b.held = soStateBatch{resync: reason}
 	b.runBytes = 0
 }
 

@@ -18,6 +18,7 @@ import (
 	session "github.com/s4wave/spacewave/core/session"
 	handoff "github.com/s4wave/spacewave/core/session/handoff"
 	sobject "github.com/s4wave/spacewave/core/sobject"
+	packfile "github.com/s4wave/spacewave/db/packfile"
 	spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 )
 
@@ -845,6 +846,11 @@ type SOStateMessage struct {
 	// snapshot's config_chain_hash. State responses include it so clients do not
 	// burst a separate /config-chain request after every cold state pull.
 	ConfigChain *sobject.SOConfigChainResponse `protobuf:"bytes,6,opt,name=config_chain,json=configChain,proto3" json:"configChain,omitempty"`
+	// CatalogSequence is the Shared Object's block store catalog head, read after
+	// the state commit. Every block the state references is located by a pack at
+	// or below it, so a receiver shows the state once its manifest pull cursor
+	// reaches this sequence. Zero means the sender did not stamp one.
+	CatalogSequence uint64 `protobuf:"varint,7,opt,name=catalog_sequence,json=catalogSequence,proto3" json:"catalogSequence,omitempty"`
 }
 
 func (x *SOStateMessage) Reset() {
@@ -900,6 +906,13 @@ func (x *SOStateMessage) GetConfigChain() *sobject.SOConfigChainResponse {
 		return x.ConfigChain
 	}
 	return nil
+}
+
+func (x *SOStateMessage) GetCatalogSequence() uint64 {
+	if x != nil {
+		return x.CatalogSequence
+	}
+	return 0
 }
 
 type isSOStateMessage_Content interface {
@@ -1586,13 +1599,22 @@ func (x *PendingParticipantPayload) GetAccountId() string {
 
 // BlockStoreNonceEventPayload is the payload for bstore_nonce session events.
 // It tells a session that a block store it has previously pulled advanced past
-// the nonce last recorded by the Session DO.
+// the nonce last recorded by the Session DO. When the catalog change since the
+// session's observed cursor is small, the event carries it as one page.
 type BlockStoreNonceEventPayload struct {
 	unknownFields []byte
 	// ResourceId is the block store resource id.
 	ResourceId string `protobuf:"bytes,1,opt,name=resource_id,json=resourceId,proto3" json:"resourceId,omitempty"`
 	// Nonce is the latest monotonic packfile sequence in the block store.
 	Nonce uint64 `protobuf:"varint,2,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	// Since is the catalog cursor the page continues from. A receiver applies
+	// the page only when its own pull cursor is at least Since and below the
+	// page's latest_sequence, trimming entries and events at or below its
+	// cursor.
+	Since uint64 `protobuf:"varint,3,opt,name=since,proto3" json:"since,omitempty"`
+	// Page is the complete catalog change after Since through
+	// page.latest_sequence, or unset when the sender sent only the nonce.
+	Page *packfile.PullResponse `protobuf:"bytes,4,opt,name=page,proto3" json:"page,omitempty"`
 }
 
 func (x *BlockStoreNonceEventPayload) Reset() {
@@ -1613,6 +1635,20 @@ func (x *BlockStoreNonceEventPayload) GetNonce() uint64 {
 		return x.Nonce
 	}
 	return 0
+}
+
+func (x *BlockStoreNonceEventPayload) GetSince() uint64 {
+	if x != nil {
+		return x.Since
+	}
+	return 0
+}
+
+func (x *BlockStoreNonceEventPayload) GetPage() *packfile.PullResponse {
+	if x != nil {
+		return x.Page
+	}
+	return nil
 }
 
 // MemberSessionChangedPayload is the payload for member_session_added and
@@ -1702,10 +1738,6 @@ type SONotifyEventPayload struct {
 	// Metadata carries the authoritative metadata snapshot for metadata-change
 	// notifications. It is unset for state/config/delete notifications.
 	Metadata *SpaceMetadataResponse `protobuf:"bytes,4,opt,name=metadata,proto3" json:"metadata,omitempty"`
-	// BlockStoreNonce is the latest block-store pull cursor known when this
-	// shared-object notification was emitted. Receivers refresh pack metadata
-	// only when this value is ahead of their local manifest cursor.
-	BlockStoreNonce uint64 `protobuf:"varint,5,opt,name=block_store_nonce,json=blockStoreNonce,proto3" json:"blockStoreNonce,omitempty"`
 }
 
 func (x *SONotifyEventPayload) Reset() {
@@ -1740,13 +1772,6 @@ func (x *SONotifyEventPayload) GetMetadata() *SpaceMetadataResponse {
 		return x.Metadata
 	}
 	return nil
-}
-
-func (x *SONotifyEventPayload) GetBlockStoreNonce() uint64 {
-	if x != nil {
-		return x.BlockStoreNonce
-	}
-	return 0
 }
 
 // MultiSigActionEnvelope is the typed, endpoint-bound payload that entity keys
@@ -10462,6 +10487,7 @@ func (m *SOStateMessage) CloneVT() *SOStateMessage {
 	}
 	r := new(SOStateMessage)
 	r.Seqno = m.Seqno
+	r.CatalogSequence = m.CatalogSequence
 	if m.Content != nil {
 		r.Content = m.Content.(interface {
 			CloneOneofVT() isSOStateMessage_Content
@@ -10976,6 +11002,8 @@ func (m *BlockStoreNonceEventPayload) CloneVT() *BlockStoreNonceEventPayload {
 	r := new(BlockStoreNonceEventPayload)
 	r.ResourceId = m.ResourceId
 	r.Nonce = m.Nonce
+	r.Since = m.Since
+	r.Page = protobuf_go_lite.CloneVTValue(m.Page)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -11027,7 +11055,6 @@ func (m *SONotifyEventPayload) CloneVT() *SONotifyEventPayload {
 	r := new(SONotifyEventPayload)
 	r.Seqno = m.Seqno
 	r.ChangeType = m.ChangeType
-	r.BlockStoreNonce = m.BlockStoreNonce
 	r.StateMessage = protobuf_go_lite.CloneVTValue(m.StateMessage)
 	r.Metadata = protobuf_go_lite.CloneVTValue(m.Metadata)
 	if len(m.unknownFields) > 0 {
@@ -15688,6 +15715,9 @@ func (this *SOStateMessage) EqualVT(that *SOStateMessage) bool {
 	if !protobuf_go_lite.IsEqualVT(this.ConfigChain, that.ConfigChain) {
 		return false
 	}
+	if this.CatalogSequence != that.CatalogSequence {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -16366,6 +16396,12 @@ func (this *BlockStoreNonceEventPayload) EqualVT(that *BlockStoreNonceEventPaylo
 	if this.Nonce != that.Nonce {
 		return false
 	}
+	if this.Since != that.Since {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Page, that.Page) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -16439,9 +16475,6 @@ func (this *SONotifyEventPayload) EqualVT(that *SONotifyEventPayload) bool {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.Metadata, that.Metadata) {
-		return false
-	}
-	if this.BlockStoreNonce != that.BlockStoreNonce {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -23561,6 +23594,11 @@ func (x *SOStateMessage) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("configChain")
 		x.ConfigChain.MarshalProtoJSON(s.WithField("configChain"))
 	}
+	if x.CatalogSequence != 0 || s.HasField("catalogSequence") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("catalogSequence")
+		s.WriteUint64(x.CatalogSequence)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -23624,6 +23662,9 @@ func (x *SOStateMessage) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.ConfigChain = &sobject.SOConfigChainResponse{}
 			x.ConfigChain.UnmarshalProtoJSON(s.WithField("config_chain", true))
+		case "catalog_sequence", "catalogSequence":
+			s.AddField("catalog_sequence")
+			x.CatalogSequence = s.ReadUint64()
 		}
 	})
 }
@@ -24742,6 +24783,16 @@ func (x *BlockStoreNonceEventPayload) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("nonce")
 		s.WriteUint64(x.Nonce)
 	}
+	if x.Since != 0 || s.HasField("since") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("since")
+		s.WriteUint64(x.Since)
+	}
+	if x.Page != nil || s.HasField("page") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("page")
+		x.Page.MarshalProtoJSON(s.WithField("page"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -24765,6 +24816,16 @@ func (x *BlockStoreNonceEventPayload) UnmarshalProtoJSON(s *json.UnmarshalState)
 		case "nonce":
 			s.AddField("nonce")
 			x.Nonce = s.ReadUint64()
+		case "since":
+			s.AddField("since")
+			x.Since = s.ReadUint64()
+		case "page":
+			if s.ReadNil() {
+				x.Page = nil
+				return
+			}
+			x.Page = &packfile.PullResponse{}
+			x.Page.UnmarshalProtoJSON(s.WithField("page", true))
 		}
 	})
 }
@@ -24906,11 +24967,6 @@ func (x *SONotifyEventPayload) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("metadata")
 		x.Metadata.MarshalProtoJSON(s.WithField("metadata"))
 	}
-	if x.BlockStoreNonce != 0 || s.HasField("blockStoreNonce") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("blockStoreNonce")
-		s.WriteUint64(x.BlockStoreNonce)
-	}
 	s.WriteObjectEnd()
 }
 
@@ -24948,9 +25004,6 @@ func (x *SONotifyEventPayload) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.Metadata = &SpaceMetadataResponse{}
 			x.Metadata.UnmarshalProtoJSON(s.WithField("metadata", true))
-		case "block_store_nonce", "blockStoreNonce":
-			s.AddField("block_store_nonce")
-			x.BlockStoreNonce = s.ReadUint64()
 		}
 	})
 }
@@ -39277,6 +39330,11 @@ func (m *SOStateMessage) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		}
 		i -= size
 	}
+	if m.CatalogSequence != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.CatalogSequence))
+		i--
+		dAtA[i] = 0x38
+	}
 	if m.ConfigChain != nil {
 		size, err := m.ConfigChain.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -40434,6 +40492,21 @@ func (m *BlockStoreNonceEventPayload) MarshalToSizedBufferVT(dAtA []byte) (int, 
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Page != nil {
+		size, err := m.Page.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	}
+	if m.Since != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Since))
+		i--
+		dAtA[i] = 0x18
+	}
 	if m.Nonce != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Nonce))
 		i--
@@ -40564,11 +40637,6 @@ func (m *SONotifyEventPayload) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
-	}
-	if m.BlockStoreNonce != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BlockStoreNonce))
-		i--
-		dAtA[i] = 0x28
 	}
 	if m.Metadata != nil {
 		size, err := m.Metadata.MarshalToSizedBufferVT(dAtA[:i])
@@ -52184,6 +52252,7 @@ func (m *SOStateMessage) SizeVT() (n int) {
 		l = m.ConfigChain.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.CatalogSequence)
 	n += len(m.unknownFields)
 	return n
 }
@@ -52629,6 +52698,11 @@ func (m *BlockStoreNonceEventPayload) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ResourceId)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Nonce)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Since)
+	if m.Page != nil {
+		l = m.Page.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -52676,7 +52750,6 @@ func (m *SONotifyEventPayload) SizeVT() (n int) {
 		l = m.Metadata.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.BlockStoreNonce)
 	n += len(m.unknownFields)
 	return n
 }
@@ -56483,6 +56556,10 @@ func (x *SOStateMessage) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "config_chain")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ConfigChain)
 	}
+	if x.CatalogSequence != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "catalog_sequence")
+		protobuf_go_lite.TextWriteUint(&sb, x.CatalogSequence)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -56902,6 +56979,14 @@ func (x *BlockStoreNonceEventPayload) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "nonce")
 		protobuf_go_lite.TextWriteUint(&sb, x.Nonce)
 	}
+	if x.Since != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "since")
+		protobuf_go_lite.TextWriteUint(&sb, x.Since)
+	}
+	if x.Page != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "page")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Page)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -56963,10 +57048,6 @@ func (x *SONotifyEventPayload) MarshalProtoText() string {
 	if x.Metadata != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "metadata")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Metadata)
-	}
-	if x.BlockStoreNonce != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "block_store_nonce")
-		protobuf_go_lite.TextWriteUint(&sb, x.BlockStoreNonce)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -63081,6 +63162,15 @@ func (m *SOStateMessage) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CatalogSequence", wireType)
+			}
+			m.CatalogSequence = 0
+			m.CatalogSequence, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -64431,6 +64521,30 @@ func (m *BlockStoreNonceEventPayload) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Since", wireType)
+			}
+			m.Since = 0
+			m.Since, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Page", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Page == nil {
+				m.Page = &packfile.PullResponse{}
+			}
+			if err := m.Page.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -64653,15 +64767,6 @@ func (m *SONotifyEventPayload) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
-		case 5:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field BlockStoreNonce", wireType)
-			}
-			m.BlockStoreNonce = 0
-			m.BlockStoreNonce, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
