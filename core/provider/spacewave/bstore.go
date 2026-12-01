@@ -437,9 +437,10 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 	bstoreHandle.syncer = sc
 	bstoreHandle.forceSync = sc.FlushNowUnordered
 
-	// Pull when the websocket reports a new block store nonce.
+	// Pull, or apply the pushed page, when the websocket reports a new block
+	// store nonce.
 	if !sc.skipPull && t.a.wsTracker != nil {
-		t.a.wsTracker.RegisterBlockStoreNonceCallback(t.id, sc.TriggerRemotePull)
+		t.a.wsTracker.RegisterBlockStoreNonceCallback(t.id, sc.ReceiveBlockStoreNonce)
 		defer t.a.wsTracker.UnregisterBlockStoreNonceCallback(t.id)
 	}
 

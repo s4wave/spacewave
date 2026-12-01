@@ -226,6 +226,14 @@ export interface SyncConfig {
    * published either way.
    */
   configLane?: boolean
+  /**
+   * CatalogPush applies the catalog page a bstore_nonce event carries as one
+   * more page of the pull, when it starts at or below the pull cursor, and
+   * makes a received state visible only once the cursor reaches its
+   * catalog_sequence. False treats bstore_nonce as a plain nonce that
+   * triggers a pull, and ignores both the page and catalog_sequence.
+   */
+  catalogPush?: boolean
 }
 
 export const SyncConfig: MessageType<SyncConfig> =
@@ -239,5 +247,6 @@ export const SyncConfig: MessageType<SyncConfig> =
       [5, 'disable_compaction', 8],
       [6, 'publication_lanes', 8],
       [7, 'config_lane', 8],
+      [8, 'catalog_push', 8],
     ],
   )

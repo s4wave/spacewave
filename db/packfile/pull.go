@@ -26,6 +26,27 @@ func (r *PullResponse) NextCursor() uint64 {
 	return next
 }
 
+// After returns the page's entries and replacement events above cursor, the
+// part of the page a reader whose pull cursor is cursor has not applied.
+func (r *PullResponse) After(cursor uint64) ([]*PackfileEntry, []*PackReplacementEvent) {
+	// Keep the entries above the cursor.
+	var entries []*PackfileEntry
+	for _, entry := range r.GetEntries() {
+		if entry.GetSequence() > cursor {
+			entries = append(entries, entry)
+		}
+	}
+
+	// Keep the replacement events above the cursor.
+	var events []*PackReplacementEvent
+	for _, event := range r.GetReplacementEvents() {
+		if event.GetSequence() > cursor {
+			events = append(events, event)
+		}
+	}
+	return entries, events
+}
+
 // PullCatalog reads every page of a block store catalog from the beginning and
 // returns the pages merged into one response. A restarted page discards the
 // pages read before it.

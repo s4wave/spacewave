@@ -17,9 +17,9 @@ func (h *cloudSOHost) connected() {
 
 // soNotify records an so_notify payload for the state routine. It runs on the
 // Session websocket's read goroutine and returns in constant time. An inline
-// snapshot or delta goes to the backlog. A configuration notification carries no state, so soNotify pulls the state
-// that holds the new configuration. Applying the state wakes the chain
-// verifier.
+// snapshot or delta goes to the backlog. A configuration notification carries
+// no state, so soNotify pulls the state that holds the new configuration.
+// Applying the state wakes the chain verifier.
 func (h *cloudSOHost) soNotify(payload *api.SONotifyEventPayload) {
 	// Hand inline state to the state routine.
 	if payload == nil {

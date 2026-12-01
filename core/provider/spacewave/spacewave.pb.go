@@ -283,6 +283,12 @@ type SyncConfig struct {
 	// each change under the local writer and waits there. A stored intent is
 	// published either way.
 	ConfigLane bool `protobuf:"varint,7,opt,name=config_lane,json=configLane,proto3" json:"configLane,omitempty"`
+	// CatalogPush applies the catalog page a bstore_nonce event carries as one
+	// more page of the pull, when it starts at or below the pull cursor, and
+	// makes a received state visible only once the cursor reaches its
+	// catalog_sequence. False treats bstore_nonce as a plain nonce that
+	// triggers a pull, and ignores both the page and catalog_sequence.
+	CatalogPush bool `protobuf:"varint,8,opt,name=catalog_push,json=catalogPush,proto3" json:"catalogPush,omitempty"`
 }
 
 func (x *SyncConfig) Reset() {
@@ -336,6 +342,13 @@ func (x *SyncConfig) GetPublicationLanes() bool {
 func (x *SyncConfig) GetConfigLane() bool {
 	if x != nil {
 		return x.ConfigLane
+	}
+	return false
+}
+
+func (x *SyncConfig) GetCatalogPush() bool {
+	if x != nil {
+		return x.CatalogPush
 	}
 	return false
 }
@@ -429,6 +442,7 @@ func (m *SyncConfig) CloneVT() *SyncConfig {
 	r.DisableCompaction = m.DisableCompaction
 	r.PublicationLanes = m.PublicationLanes
 	r.ConfigLane = m.ConfigLane
+	r.CatalogPush = m.CatalogPush
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -583,6 +597,9 @@ func (this *SyncConfig) EqualVT(that *SyncConfig) bool {
 		return false
 	}
 	if this.ConfigLane != that.ConfigLane {
+		return false
+	}
+	if this.CatalogPush != that.CatalogPush {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -955,6 +972,11 @@ func (x *SyncConfig) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("configLane")
 		s.WriteBool(x.ConfigLane)
 	}
+	if x.CatalogPush || s.HasField("catalogPush") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("catalogPush")
+		s.WriteBool(x.CatalogPush)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -993,6 +1015,9 @@ func (x *SyncConfig) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "config_lane", "configLane":
 			s.AddField("config_lane")
 			x.ConfigLane = s.ReadBool()
+		case "catalog_push", "catalogPush":
+			s.AddField("catalog_push")
+			x.CatalogPush = s.ReadBool()
 		}
 	})
 }
@@ -1249,6 +1274,11 @@ func (m *SyncConfig) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.CatalogPush {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.CatalogPush)
+		i--
+		dAtA[i] = 0x40
+	}
 	if m.ConfigLane {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.ConfigLane)
 		i--
@@ -1360,6 +1390,7 @@ func (m *SyncConfig) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.DisableCompaction)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.PublicationLanes)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.ConfigLane)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.CatalogPush)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1506,6 +1537,10 @@ func (x *SyncConfig) MarshalProtoText() string {
 	if x.ConfigLane != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "config_lane")
 		protobuf_go_lite.TextWriteBool(&sb, x.ConfigLane)
+	}
+	if x.CatalogPush != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "catalog_push")
+		protobuf_go_lite.TextWriteBool(&sb, x.CatalogPush)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1941,6 +1976,16 @@ func (m *SyncConfig) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ConfigLane = bool(v)
+		case 8:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CatalogPush", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CatalogPush = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

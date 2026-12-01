@@ -86,6 +86,12 @@ message SyncConfig {
   // each change under the local writer and waits there. A stored intent is
   // published either way.
   bool config_lane = 7;
+  // CatalogPush applies the catalog page a bstore_nonce event carries as one
+  // more page of the pull, when it starts at or below the pull cursor, and
+  // makes a received state visible only once the cursor reaches its
+  // catalog_sequence. False treats bstore_nonce as a plain nonce that
+  // triggers a pull, and ignores both the page and catalog_sequence.
+  bool catalog_push = 8;
 }
 
 // SyncMode is the sync mode for block stores.

@@ -94,8 +94,9 @@ type wsTracker struct {
 	events wsEvents
 	// soEvents maps so_id to the shared object's event receiver.
 	soEvents map[string]soEvents
-	// bstoreNonceCallbacks maps block-store resource ids to nonce callbacks.
-	bstoreNonceCallbacks map[string]func(uint64)
+	// bstoreNonceCallbacks maps block-store resource ids to bstore_nonce
+	// callbacks.
+	bstoreNonceCallbacks map[string]func(*api.BlockStoreNonceEventPayload)
 	// bcast guards the callback maps.
 	bcast broadcast.Broadcast
 	// dormant is true while the tracker is idling on an idleable cloud error.
@@ -119,7 +120,7 @@ func newWSTracker(
 		accountBcast:         accountBcast,
 		events:               events,
 		soEvents:             make(map[string]soEvents),
-		bstoreNonceCallbacks: make(map[string]func(uint64)),
+		bstoreNonceCallbacks: make(map[string]func(*api.BlockStoreNonceEventPayload)),
 	}
 	t.rc = refcount.NewRefCountWithOptions(
 		nil,
@@ -417,18 +418,19 @@ func (t *wsTracker) runWebSocket(ctx context.Context) (retErr error) {
 				t.events.soNotify(soID, payload)
 			}
 			if evt.GetType() == "bstore_nonce" {
-				resourceID, nonce, ok := parseBlockStoreNonceEventPayload(evt.GetPayload())
+				payload, ok := parseBlockStoreNonceEventPayload(evt.GetPayload())
+				resourceID := payload.GetResourceId()
 				if resourceID == "" {
 					resourceID = evt.GetSoId()
 				}
-				var nonceCb func(uint64)
+				var nonceCb func(*api.BlockStoreNonceEventPayload)
 				if ok && resourceID != "" {
 					t.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 						nonceCb = t.bstoreNonceCallbacks[resourceID]
 					})
 				}
 				if nonceCb != nil {
-					nonceCb(nonce)
+					nonceCb(payload)
 				}
 			}
 			if evt.GetType() == "invite_mailbox" {
@@ -511,7 +513,7 @@ func (t *wsTracker) snapshotSOEvents() []soEvents {
 }
 
 // RegisterBlockStoreNonceCallback registers a bstore_nonce callback for a resource id.
-func (t *wsTracker) RegisterBlockStoreNonceCallback(resourceID string, cb func(uint64)) {
+func (t *wsTracker) RegisterBlockStoreNonceCallback(resourceID string, cb func(*api.BlockStoreNonceEventPayload)) {
 	t.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		t.bstoreNonceCallbacks[resourceID] = cb
 	})
@@ -580,15 +582,15 @@ func parseSONotifyEventPayload(payload []byte) (*api.SONotifyEventPayload, bool)
 
 // parseBlockStoreNonceEventPayload decodes the proto-encoded
 // BlockStoreNonceEventPayload attached to bstore_nonce session events.
-func parseBlockStoreNonceEventPayload(payload []byte) (string, uint64, bool) {
+func parseBlockStoreNonceEventPayload(payload []byte) (*api.BlockStoreNonceEventPayload, bool) {
 	if len(payload) == 0 {
-		return "", 0, false
+		return nil, false
 	}
-	var p api.BlockStoreNonceEventPayload
+	p := &api.BlockStoreNonceEventPayload{}
 	if err := p.UnmarshalVT(payload); err != nil {
-		return "", 0, false
+		return nil, false
 	}
-	return p.GetResourceId(), p.GetNonce(), true
+	return p, true
 }
 
 // parseInviteMailboxEventPayload decodes the proto-encoded

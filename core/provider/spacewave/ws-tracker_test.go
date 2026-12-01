@@ -122,8 +122,8 @@ func TestWSTrackerDispatchesBlockStoreNonceEventByResourceID(t *testing.T) {
 		return cli
 	})
 	gotNonce := make(chan uint64, 1)
-	tracker.RegisterBlockStoreNonceCallback("space-1", func(nonce uint64) {
-		gotNonce <- nonce
+	tracker.RegisterBlockStoreNonceCallback("space-1", func(ev *api.BlockStoreNonceEventPayload) {
+		gotNonce <- ev.GetNonce()
 	})
 	t.Cleanup(func() { tracker.UnregisterBlockStoreNonceCallback("space-1") })
 

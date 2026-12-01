@@ -76,8 +76,18 @@ type syncController struct {
 	skipPull bool
 	// remotePullRoutine runs one coalesced pull per remote nonce trigger.
 	remotePullRoutine *coalescedTriggerRoutine
-	// remoteNonce is the highest block store sequence the cloud reported.
+	// remoteNonce is the highest block store sequence the cloud reported or a
+	// WaitPullSequence caller wants.
 	remoteNonce atomic.Uint64
+	// pullBcast fires when the pull cursor advances or a remote pull fails,
+	// and guards pushed and pullFail.
+	pullBcast broadcast.Broadcast
+	// pushed holds the catalog pages bstore_nonce events carried, in arrival
+	// order, until the pull routine applies or drops them.
+	pushed []pushedPage
+	// pullFail counts failed remote pulls; pullErr is the latest failure.
+	pullFail uint64
+	pullErr  error
 	// linked uploads the chunks of linked files, or is nil for a store that
 	// links none.
 	linked *linkedLane
@@ -218,6 +228,11 @@ func (s *syncController) applyManifestDelta(
 	defer s.manifestMtx.Unlock()
 	if err := s.mfst.ApplyDelta(ctx, entries, events, cursor); err != nil {
 		return err
+	}
+	if cursor != 0 {
+		s.pullBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+			broadcast()
+		})
 	}
 
 	// Publish the whole catalog the first time.
@@ -668,15 +683,27 @@ func (s *syncController) TriggerRemotePull(nonce uint64) {
 	s.remotePullRoutine.Trigger()
 }
 
-// pullRemoteOnTrigger pulls unless the last pull already reached the highest
-// reported nonce, as with an echo of this store's own push.
+// pullRemoteOnTrigger applies the pushed pages that continue the cursor, then
+// pulls unless the cursor already reached the highest reported nonce, as with
+// an echo of this store's own push. A failed pull wakes WaitPullSequence.
 func (s *syncController) pullRemoteOnTrigger(ctx context.Context) {
+	// Apply the pushed pages; a failure leaves the rest to the pull.
+	if err := s.applyPushedPages(ctx); err != nil && ctx.Err() == nil {
+		s.le.WithError(err).Warn("applying pushed catalog page failed")
+	}
+
+	// Pull what the pages left.
 	if last, err := s.LastPullSequence(ctx); err == nil && s.remoteNonce.Load() <= last {
 		return
 	}
 	if err := s.PullNow(ctx); err != nil && ctx.Err() == nil {
 		s.le.WithError(err).Warn("remote nonce pull failed")
 		s.recordSyncOwnerError(err)
+		s.pullBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+			s.pullFail++
+			s.pullErr = err
+			broadcast()
+		})
 	}
 }
 
@@ -1514,11 +1541,7 @@ func (s *syncController) pull(ctx context.Context) error {
 			return errors.Wrap(err, "applying pull delta")
 		}
 
-		// A pack marked as trash or dropped from a restarted listing no
-		// longer holds linked chunks for the lane.
-		if s.linked != nil && (len(dropped) != 0 || slices.ContainsFunc(page.GetEntries(), (*packfile.PackfileEntry).IsTrash)) {
-			s.linked.requestReconcile()
-		}
+		s.reconcileLinked(page.GetEntries(), dropped)
 		s.le.WithField("entries", len(page.GetEntries())).
 			WithField("replacement-events", len(events)).
 			WithField("restart", page.GetRestart()).
@@ -1528,6 +1551,15 @@ func (s *syncController) pull(ctx context.Context) error {
 			return nil
 		}
 		since = next
+	}
+}
+
+// reconcileLinked asks the linked lane to reconcile after a catalog change
+// that marked a pack as trash or dropped one, because such a pack no longer
+// holds linked chunks for the lane.
+func (s *syncController) reconcileLinked(entries []*packfile.PackfileEntry, dropped []string) {
+	if s.linked != nil && (len(dropped) != 0 || slices.ContainsFunc(entries, (*packfile.PackfileEntry).IsTrash)) {
+		s.linked.requestReconcile()
 	}
 }
 
