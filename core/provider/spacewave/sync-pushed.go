@@ -1,7 +1,9 @@
 package provider_spacewave
 
 import (
+	"cmp"
 	"context"
+	"slices"
 
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/db/packfile"
@@ -42,8 +44,9 @@ func (s *syncController) ReceiveBlockStoreNonce(ev *api.BlockStoreNonceEventPayl
 	s.TriggerRemotePull(ev.GetNonce())
 }
 
-// applyPushedPages applies, in arrival order, each queued pushed page that
-// continues the pull cursor: since <= cursor < through. It trims what the
+// applyPushedPages applies, in order of since, each queued pushed page that
+// continues the pull cursor: since <= cursor < through. Sorting lets two pages
+// sent concurrently and received out of order both apply. It trims what the
 // cursor already covers and moves the cursor to through in the same manifest
 // transaction, as one more page of the pull. It drops a stale page (cursor >=
 // through), which could otherwise restore a pack a later replacement removed,
@@ -58,6 +61,9 @@ func (s *syncController) applyPushedPages(ctx context.Context) error {
 	if len(pages) == 0 {
 		return nil
 	}
+	slices.SortStableFunc(pages, func(a, b pushedPage) int {
+		return cmp.Compare(a.since, b.since)
+	})
 
 	// Apply each that continues the cursor, serialized with the pull.
 	s.pullMtx.Lock()
@@ -84,17 +90,22 @@ func (s *syncController) applyPushedPages(ctx context.Context) error {
 }
 
 // WaitPullSequence waits until the pull cursor reaches seq. It raises the
-// wanted sequence first, so the pull routine pulls when no pushed page moves
-// the cursor there. It returns the error of a remote pull that fails while it
-// waits, and at once for a store that never pulls.
+// wanted sequence once, so the pull routine pulls when no pushed page moves
+// the cursor there; later wakeups come from pushed pages and pulls. It returns
+// the error of a remote pull that fails while it waits, and at once for a
+// store that never pulls.
 func (s *syncController) WaitPullSequence(ctx context.Context, seq uint64) error {
+	// A store that never pulls has nothing to wait for.
 	if s.skipPull || s.remotePullRoutine == nil {
 		return nil
 	}
+
+	// Note the failed pulls so far, then ask the routine for the sequence.
 	var fail uint64
 	s.pullBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		fail = s.pullFail
 	})
+	s.TriggerRemotePull(seq)
 	for {
 		// Read the cursor after taking the wait channel, so no advance is missed.
 		var ch <-chan struct{}
@@ -113,8 +124,7 @@ func (s *syncController) WaitPullSequence(ctx context.Context, seq uint64) error
 			return err
 		}
 
-		// Ask the routine for the sequence, then wait for a change.
-		s.TriggerRemotePull(seq)
+		// Wait for the cursor to advance or a pull to fail.
 		select {
 		case <-ctx.Done():
 			return context.Cause(ctx)

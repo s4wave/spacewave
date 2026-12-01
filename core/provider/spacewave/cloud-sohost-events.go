@@ -83,12 +83,17 @@ func (h *cloudSOHost) applyStateBacklog(ctx context.Context) {
 	}
 }
 
-// applyInlineState applies one held snapshot or delta, reporting whether it
-// applied. A config chain mismatch waits for the chain verifier, which the
-// failed verification already signaled. Any other failure pulls.
+// applyInlineState applies one held snapshot or delta once the block store
+// manifest covers it, reporting whether it applied. A config chain mismatch
+// waits for the chain verifier, which the failed verification already
+// signaled. Any other failure, including a failed wait for locations, pulls.
 func (h *cloudSOHost) applyInlineState(ctx context.Context, msg *api.SOStateMessage) bool {
-	// Apply the message under the host's acceptance lock.
-	err := h.handleStateDelta(ctx, msg)
+	// Wait for the state's block locations, then apply the message under the
+	// host's acceptance lock.
+	err := h.awaitLocations(ctx, msg)
+	if err == nil {
+		err = h.handleStateDelta(ctx, msg)
+	}
 	if err == nil {
 		return true
 	}
@@ -110,6 +115,19 @@ func (h *cloudSOHost) applyInlineState(ctx context.Context, msg *api.SOStateMess
 		Debug("inline state apply failed; falling back to pull")
 	h.triggerPull()
 	return false
+}
+
+// awaitLocations waits until this host's block store manifest covers msg's
+// catalog_sequence, so replay can locate every block the state references
+// once it is visible. It returns at once without catalog_push or a sync
+// controller, and for a zero sequence, which requires nothing. It runs
+// outside acceptMu; a failed manifest pull returns its error.
+func (h *cloudSOHost) awaitLocations(ctx context.Context, msg *api.SOStateMessage) error {
+	seq := msg.GetCatalogSequence()
+	if seq == 0 || !h.syncer.catalogPush() {
+		return nil
+	}
+	return errors.Wrap(h.syncer.WaitPullSequence(ctx, seq), "waiting for block locations")
 }
 
 // _ is a type assertion.

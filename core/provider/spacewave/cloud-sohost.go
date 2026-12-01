@@ -610,13 +610,24 @@ func decodeSOStateSnapshot(data []byte) (*sobject.SOState, *sobject.SOConfigChai
 	return msg.GetSnapshot(), msg.GetConfigChain(), nil
 }
 
-// fetchSOState pulls the state above since and decodes the response.
+// fetchSOState pulls the state above since, decodes the response, and waits
+// until the block store manifest covers it (awaitLocations).
 func (h *cloudSOHost) fetchSOState(ctx context.Context, since uint64, reason SeedReason) (*api.SOStateMessage, error) {
+	// Fetch and decode the state.
 	data, err := h.client.GetSOState(ctx, h.soID, since, reason)
 	if err != nil {
 		return nil, err
 	}
-	return decodeSOStateMessage(data)
+	msg, err := decodeSOStateMessage(data)
+	if err != nil {
+		return nil, err
+	}
+
+	// Wait for its block locations.
+	if err := h.awaitLocations(ctx, msg); err != nil {
+		return nil, err
+	}
+	return msg, nil
 }
 
 // decodeSOStateMessage decodes an SOStateMessage that carries a snapshot or
