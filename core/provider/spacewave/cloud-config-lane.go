@@ -91,8 +91,10 @@ var errConfigUnsettled = errors.New("configuration change not yet in the verifie
 var errLocalDeparting = errors.New("local peer is leaving the writers of the shared object")
 
 // configLane reports whether new configuration changes take the config lane.
+// The lane needs the write barrier, which keeps an ended host's late settles
+// out of the next mount's cache, so it is off while the barrier is.
 func (s *syncController) configLane() bool {
-	return s != nil && s.conf.GetConfigLane()
+	return s != nil && s.conf.GetConfigLane() && !cloudWriteBarrierOff
 }
 
 // configUndecided reports whether p is a change still awaiting its outcome.
@@ -203,10 +205,11 @@ func (h *cloudSOHost) configLane() bool {
 }
 
 // setPendingConfigLocked holds p as the pending change. The caller holds
-// acceptMu and bcast, or is hydrating the host.
+// acceptMu and bcast, or is hydrating the host. With the write barrier off no
+// held change is published, so none refuses local operations.
 func (h *cloudSOHost) setPendingConfigLocked(p *api.PendingSOConfigPublication) {
 	h.pendingConfig = p
-	h.configDeparts = configMayDepart(p) && configRemovesWriter(p, h.peerID.String())
+	h.configDeparts = !cloudWriteBarrierOff && configMayDepart(p) && configRemovesWriter(p, h.peerID.String())
 }
 
 // configMayDepart reports whether the cloud may hold p without the local
@@ -556,7 +559,14 @@ func (h *cloudSOHost) awaitConfig(ctx context.Context, revision []byte) error {
 // the host closed, or its context ended. Every post after the first and
 // every failed step waits a bounded, growing delay, so a cloud that keeps
 // failing the post is not posted to in a loop.
+//
+// With the write barrier off it does nothing: an ended host would keep
+// settling the change over the next mount's cache. A stored change waits for
+// a mount with the barrier.
 func (h *cloudSOHost) publishPendingConfig(ctx context.Context) {
+	if cloudWriteBarrierOff {
+		return
+	}
 	delay := configRetryMin
 	var posted bool
 	for {

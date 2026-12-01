@@ -625,3 +625,30 @@ func TestConfigLaneQueuesOnSnapshotHead(t *testing.T) {
 	}
 	assertHead(t, h, committedCfg.GetConfigChainHash())
 }
+
+// TestConfigLaneOffWithoutWriteBarrier turns the write barrier off with a
+// change stored. The config lane is off with it, so no host settles the
+// change over a later mount's cache: the stored change is neither posted nor
+// settled, and refuses no local operation, until a mount with the barrier.
+func TestConfigLaneOffWithoutWriteBarrier(t *testing.T) {
+	// Store a change behind the barrier, then turn the barrier off.
+	f := newConfigLaneFixture(t)
+	a := f.host(t, nil)
+	queueInvite(t, f, a)
+	a.close()
+	cloudWriteBarrierOff = true
+	t.Cleanup(func() { cloudWriteBarrierOff = false })
+
+	// The remount takes no lane and leaves the change stored.
+	b := f.remount(t)
+	if b.configLane() {
+		t.Fatal("config lane on without the write barrier")
+	}
+	publishOnce(t, b)
+	if n := f.server.posts.Load(); n != 0 {
+		t.Fatalf("posts = %d; want 0", n)
+	}
+	if p := f.stored(t); p.GetPhase() != api.PendingSOConfigPhase_PendingSOConfigPhase_QUEUED {
+		t.Fatalf("stored change = %v; want it kept queued", p)
+	}
+}
