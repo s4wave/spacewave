@@ -19,7 +19,11 @@ import { pushable } from 'it-pushable'
 import type { Pushable } from 'it-pushable'
 import { pipe } from 'it-pipe'
 import { ResourceFailureCode } from './resource.pb.js'
-import { openResourceRpcStream, ResourceFailureError } from './rpc-stream.js'
+import {
+  isResourceReleasedError,
+  openResourceRpcStream,
+  ResourceFailureError,
+} from './rpc-stream.js'
 import { ReferenceLifetime } from './reference-lifetime.js'
 import type { ResourceRpcStream } from './rpc-stream.js'
 
@@ -241,8 +245,17 @@ class OrderedSRPCClient extends SRPCClient {
     private readonly openRoute: (
       retain?: boolean,
     ) => Promise<ResourceRpcStream>,
+    private readonly onServerReleased: () => void,
   ) {
     super(() => openRoute())
+  }
+
+  // released retires the handle when a call reports that the server released
+  // the resource while it ran, before the error reaches the caller: the
+  // release notice travels on the control stream and may arrive later.
+  private released(error: unknown): unknown {
+    if (isResourceReleasedError(error)) this.onServerReleased()
+    return error
   }
 
   /** request abandons children when a unary result never reaches its caller. */
@@ -269,7 +282,7 @@ class OrderedSRPCClient extends SRPCClient {
       return result
     } catch (error) {
       route?.finish(true)
-      throw error
+      throw this.released(error)
     }
   }
 
@@ -282,7 +295,16 @@ class OrderedSRPCClient extends SRPCClient {
     this.assertGeneration()
     await this.resourceClient.waitForControls(abortSignal)
     this.assertGeneration()
-    return super.clientStreamingRequest(service, method, data, abortSignal)
+    try {
+      return await super.clientStreamingRequest(
+        service,
+        method,
+        data,
+        abortSignal,
+      )
+    } catch (error) {
+      throw this.released(error)
+    }
   }
 
   override serverStreamingRequest(
@@ -305,7 +327,7 @@ class OrderedSRPCClient extends SRPCClient {
         outgoing.push(value)
       }
       outgoing.end()
-    })().catch((error) => outgoing.end(error))
+    })().catch((error) => outgoing.end(this.released(error) as Error))
     return outgoing
   }
 
@@ -329,7 +351,7 @@ class OrderedSRPCClient extends SRPCClient {
         outgoing.push(value)
       }
       outgoing.end()
-    })().catch((error) => outgoing.end(error))
+    })().catch((error) => outgoing.end(this.released(error) as Error))
     return outgoing
   }
 }
@@ -338,7 +360,7 @@ function createResourceRef(
   id: number,
   client: Client,
   onRelease: (id: number, ref: InternalResourceRef) => void,
-  onRouteRefused: (id: number) => void,
+  onRetired: (id: number, reason: ResourceReleaseReason) => void,
   assertGeneration: () => void,
   generationSignal: AbortSignal,
 ): InternalResourceRef {
@@ -354,22 +376,27 @@ function createResourceRef(
   let srpcClient: SRPCClient | null = null
   const getSrpcClient = (): SRPCClient => {
     if (!srpcClient) {
-      srpcClient = new OrderedSRPCClient(client, assertGeneration, async (retain) => {
-        assertGeneration()
-        return withResourceClientInitTimeout(
-          openResourceRpcStream(
-            id,
-            client.service.ResourceRpc.bind(client.service),
-            retain,
-            generationSignal,
-          ),
-        ).catch((error) => {
-          if (isServerMissingResourceError(error)) {
-            onRouteRefused(id)
-          }
-          throw error
-        })
-      })
+      srpcClient = new OrderedSRPCClient(
+        client,
+        assertGeneration,
+        async (retain) => {
+          assertGeneration()
+          return withResourceClientInitTimeout(
+            openResourceRpcStream(
+              id,
+              client.service.ResourceRpc.bind(client.service),
+              retain,
+              generationSignal,
+            ),
+          ).catch((error) => {
+            if (isServerMissingResourceError(error)) {
+              onRetired(id, 'route-refused')
+            }
+            throw error
+          })
+        },
+        () => onRetired(id, 'server-released'),
+      )
     }
     return srpcClient
   }
@@ -672,7 +699,10 @@ export class Client {
     } while (state !== this.initState)
     const generation = this.resourceSession
     if (!generation || generation.closed) {
-      throw new ResourceClientError('Resource generation was replaced', 'CONNECTION_FAILED')
+      throw new ResourceClientError(
+        'Resource generation was replaced',
+        'CONNECTION_FAILED',
+      )
     }
     const controller = createAbortController(generation.controller.signal)
 
@@ -702,7 +732,10 @@ export class Client {
       outgoing.end()
       controller.abort()
       await Promise.resolve(incomingIt.return?.()).catch(() => {})
-      throw new ResourceClientError('Resource attach generation was replaced', 'ATTACH_SESSION_CLOSED')
+      throw new ResourceClientError(
+        'Resource attach generation was replaced',
+        'ATTACH_SESSION_CLOSED',
+      )
     }
     if (ackResult.done) {
       outgoing.end()
@@ -1160,7 +1193,10 @@ export class Client {
     // A reference must never leak past its generation, even through a cached client.
     const assertGeneration = () => {
       if (!session || session.closed || this.resourceSession !== session) {
-        throw new ResourceClientError('Resource generation was replaced', 'CONNECTION_FAILED')
+        throw new ResourceClientError(
+          'Resource generation was replaced',
+          'CONNECTION_FAILED',
+        )
       }
     }
     assertGeneration()
@@ -1176,8 +1212,8 @@ export class Client {
       id,
       this,
       this.releaseRef.bind(this),
-      (id) => {
-        if (this.resourceSession === session) this.retireResource(id, 'route-refused')
+      (id, reason) => {
+        if (this.resourceSession === session) this.retireResource(id, reason)
       },
       assertGeneration,
       session!.controller.signal,
@@ -1325,7 +1361,10 @@ export class Client {
   }
 
   // retireResource commits the first terminal cause to all current holders.
-  private retireResource(resourceId: number, reason: ResourceReleaseReason): void {
+  private retireResource(
+    resourceId: number,
+    reason: ResourceReleaseReason,
+  ): void {
     // Ignore a resource with no references.
     const refs = this.resources.get(resourceId)
     if (!refs) return

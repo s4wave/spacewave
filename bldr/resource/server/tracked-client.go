@@ -283,6 +283,15 @@ func (c *RemoteResourceClient) AddResourceValue(mux srpc.Invoker, value any, rel
 	return c.addResource(0, mux, value, releaseFn, nil)
 }
 
+// resourceReleased reports whether the resource or its generation was released.
+func (c *RemoteResourceClient) resourceReleased(resourceID uint32) bool {
+	var released bool
+	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		released = c.released || c.resources[resourceID] == nil
+	})
+	return released
+}
+
 // GetResourceValue returns an in-process resource value.
 func (c *RemoteResourceClient) GetResourceValue(resourceID uint32) (any, error) {
 	var value any

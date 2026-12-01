@@ -4,6 +4,7 @@ import {
   Server,
   StreamConn,
   combineUint8ArrayListTransform,
+  isAbortError,
 } from 'starpc'
 import type { Mux, LookupMethod, MessageStream } from 'starpc'
 import { pushable } from 'it-pushable'
@@ -23,7 +24,11 @@ import { RemoteResourceClient } from './tracked-client.js'
 import { withResourceCall } from './context.js'
 import { ResourceOffers } from './resource-offers.js'
 import { ResourceFailureCode } from '../resource.pb.js'
-import { handleResourceRpcStream, ResourceFailureError } from '../rpc-stream.js'
+import {
+  ERR_RESOURCE_RELEASED,
+  handleResourceRpcStream,
+  ResourceFailureError,
+} from '../rpc-stream.js'
 async function nextResourceClientControl(
   packetRx: AsyncIterator<ResourceClientRequest>,
   signal?: AbortSignal,
@@ -228,8 +233,16 @@ class ResourceServer implements ResourceServiceHandler {
                 resourceContext,
               )
             } catch (error) {
-              // Preserve the handler failure before the response sink can close successfully.
+              // Preserve the handler failure before the response sink can close
+              // successfully. A call that failed after its resource was
+              // released reports the release, so the client retires the handle
+              // at the reply instead of waiting for the release notice.
               offers.finish()
+              const released =
+                client.released || !client.resources.has(resourceID)
+              if (released && !isAbortError(error)) {
+                throw new Error(ERR_RESOURCE_RELEASED, { cause: error })
+              }
               throw error
             }
             if (sending) await outputDone.promise

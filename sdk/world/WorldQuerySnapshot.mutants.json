@@ -1,0 +1,62 @@
+[
+  {
+    "name": "a call starts on a discarded snapshot",
+    "replace": [
+      [
+        "  /\\ (IF snap \\in discarded\n        THEN phase' = \"reply\" /\\ reply' = Ended",
+        "  /\\ (IF FALSE\n        THEN phase' = \"reply\" /\\ reply' = Ended"
+      ]
+    ],
+    "expect": "NoUseAfterDiscard"
+  },
+  {
+    "name": "the call error drops the release reason",
+    "replace": [
+      [
+        "Ended == IF Fix = \"reason\" THEN \"superseded\" ELSE \"err\"",
+        "Ended == \"err\""
+      ]
+    ],
+    "expect": "NoSpuriousFailure"
+  },
+  {
+    "name": "the writer waits for a running read",
+    "replace": [
+      [
+        "Commit == head < MaxCommits /\\ head' = head + 1",
+        "Commit == head < MaxCommits /\\ phase # \"reading\" /\\ head' = head + 1"
+      ]
+    ],
+    "expect": "WriterNeverWaits"
+  },
+  {
+    "name": "the server skips releasing the superseded snapshot",
+    "replace": [
+      [
+        "  /\\ relPending' = cur /\\ cur' = head",
+        "  /\\ relPending' = None /\\ cur' = head"
+      ]
+    ],
+    "expect": "NoLeak"
+  },
+  {
+    "name": "a superseded failure ends the watch",
+    "replace": [
+      [
+        "Superseded == \\/ reply \\in {\"refused\", \"superseded\"}",
+        "Superseded == \\/ reply = \"refused\""
+      ]
+    ],
+    "expect": "NoSpuriousFailure"
+  },
+  {
+    "name": "the server publishes only the first snapshot",
+    "replace": [
+      [
+        "Publish == relPending = None /\\ (cur = None \\/ head > cur)",
+        "Publish == relPending = None /\\ cur = None"
+      ]
+    ],
+    "expect": "SettlesOnLatest"
+  }
+]

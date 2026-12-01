@@ -24,6 +24,17 @@ export class ResourceFailureError extends Error {
   }
 }
 
+/**
+ * ERR_RESOURCE_RELEASED fails a call whose resource the server released while
+ * the call ran. A handler error crosses an RPC as its text alone.
+ */
+export const ERR_RESOURCE_RELEASED = 'ERR_RESOURCE_RELEASED'
+
+/** isResourceReleasedError reports whether a call failed with ERR_RESOURCE_RELEASED. */
+export function isResourceReleasedError(error: unknown): boolean {
+  return error instanceof Error && error.message === ERR_RESOURCE_RELEASED
+}
+
 /** resourceFailure preserves known lifecycle codes without interpreting diagnostics. */
 export function resourceFailure(error: unknown): Message<ResourceFailure> {
   return error instanceof ResourceFailureError

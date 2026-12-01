@@ -2,6 +2,7 @@ package resource_server
 
 import (
 	"context"
+	"errors"
 	"runtime/pprof"
 
 	"github.com/aperturerobotics/starpc/srpc"
@@ -40,10 +41,19 @@ func (c *resourceServerClientInvoker) invokeMethod(serviceID, methodID string, s
 	defer resourceCtx.releaseUnpublished()
 	resource.OnResourceRpcAbandon(strm.Context(), resourceCtx.abandon)
 	childCtx := WithResourceClientContext(c.client.server.withOrigin(strm.Context()), resourceCtx)
-	return c.mux.InvokeMethod(serviceID, methodID, &resourceRPCStream{
+	handled, err := c.mux.InvokeMethod(serviceID, methodID, &resourceRPCStream{
 		Stream:   srpc.NewStreamWithContext(strm, childCtx),
 		resource: resourceCtx,
 	})
+
+	// A call that failed after the release reports the release, so the client
+	// retires its handle at the reply instead of waiting on the release notice,
+	// which travels on another stream. The release removes the resource before
+	// its teardown runs, so a failure the teardown caused always sees it gone.
+	if err != nil && !errors.Is(err, context.Canceled) && c.client.resourceReleased(c.parentResourceID) {
+		err = resource.ErrResourceReleased
+	}
+	return handled, err
 }
 
 // _ is a type assertion

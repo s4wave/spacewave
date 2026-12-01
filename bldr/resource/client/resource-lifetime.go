@@ -322,9 +322,14 @@ func (c *orderedResourceClient) NewStream(ctx context.Context, service, method s
 }
 
 // retireRefused releases every local reference when the route acknowledgement
-// reports that the server no longer holds the resource. Handler errors reach
-// the caller as diagnostic text and leave the references alive.
+// reports that the server no longer holds the resource, or a call reports that
+// the server released it while the call ran. Other handler errors reach the
+// caller as diagnostic text and leave the references alive.
 func (c *orderedResourceClient) retireRefused(err error) error {
+	if resource.IsResourceReleased(err) {
+		c.lifetime.retireResource(c.resourceID, ResourceServerReleased)
+		return err
+	}
 	if errors.Is(err, resource.ErrResourceNotFound) ||
 		errors.Is(err, resource.ErrInvalidResourceID) ||
 		errors.Is(err, resource.ErrResourceOrClientReleased) {

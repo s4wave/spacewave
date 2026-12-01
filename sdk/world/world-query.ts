@@ -59,7 +59,9 @@ async function* runWorldQuery<T>(
       // Pin the result to the snapshot's revision, then release the snapshot.
       // The server releases a snapshot only after sending the next one, so a
       // run that failed because its snapshot was released runs again on the
-      // replacement the stream holds. Any other failure ends the watch.
+      // replacement the stream holds. Any other failure ends the watch. A call
+      // the release overtook retires the snapshot as it fails, so the reason
+      // is set before the failure reaches this catch (WorldQuerySnapshot.tla).
       let snapshot: WorldQuerySnapshot<T>
       try {
         const { seqno } = await world.getSeqno(read)
@@ -80,7 +82,9 @@ async function* runWorldQuery<T>(
 }
 
 // superseded reports whether the server released world, a snapshot from
-// watchWorldState, which it does once the next snapshot is on the stream.
+// watchWorldState, which it does once the next snapshot is on the stream. The
+// release reaches the handle through a refused route, a call that failed with
+// ERR_RESOURCE_RELEASED, or the release notice, whichever comes first.
 function superseded(world: WorldStateResource): boolean {
   const reason = world.resourceRef.releaseReason
   return reason === 'server-released' || reason === 'route-refused'

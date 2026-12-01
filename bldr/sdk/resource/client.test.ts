@@ -9,7 +9,12 @@ import type {
   ResourceClientResponse,
 } from './resource.pb.js'
 import type { ResourceService } from './resource_srpc.pb.js'
-import { Client, ResourceClientError, type ClientResourceRef } from './client.js'
+import {
+  Client,
+  ResourceClientError,
+  type ClientResourceRef,
+} from './client.js'
+import { ERR_RESOURCE_RELEASED } from './rpc-stream.js'
 
 function setInitializedResourceSession(client: Client): void {
   Reflect.set(client, 'initState', { clientHandleId: 7, rootResourceId: 1 })
@@ -686,6 +691,50 @@ describe('ResourceClient', () => {
     },
   )
 
+  it('retires a ref server-released before a released call error reaches the caller', async () => {
+    const service = buildUnusedService()
+    service.ResourceRpc = async function* (request) {
+      const incoming = request[Symbol.asyncIterator]()
+      await readResourceRpcPacket(incoming)
+      yield { body: { case: 'ack' as const, value: {} } }
+      await readResourceRpcPacket(incoming)
+      yield {
+        body: {
+          case: 'data' as const,
+          value: Packet.toBinary({
+            body: {
+              case: 'callData',
+              value: { error: ERR_RESOURCE_RELEASED, complete: true },
+            },
+          }),
+        },
+      }
+    }
+
+    const client = new Client(service, new AbortController().signal)
+    setInitializedResourceSession(client)
+    const onResourceReleased = vi.fn()
+    client.onResourceReleased(onResourceReleased)
+    const ref = client.createResourceReference(51)
+
+    await expect(
+      ref.client
+        .request(
+          's4wave.space.SpaceResourceService',
+          'MountSpaceContents',
+          new Uint8Array(0),
+        )
+        .catch((error: unknown) => {
+          expect(ref.releaseReason).toBe('server-released')
+          throw error
+        }),
+    ).rejects.toThrow(ERR_RESOURCE_RELEASED)
+    expect(onResourceReleased).toHaveBeenCalledWith({
+      resourceId: 51,
+      reason: 'server-released',
+    })
+  })
+
   it('recognizes ResourceClientError from another bundle by its brand', () => {
     const foreign = Object.assign(new Error('closed'), {
       [Symbol.for('bldr.ResourceClientError')]: true,
@@ -752,7 +801,9 @@ describe('ResourceClient', () => {
         throw new Error('wrapper failed')
       }
     }
-    expect(() => first.createResource(12, BrokenResource)).toThrow('wrapper failed')
+    expect(() => first.createResource(12, BrokenResource)).toThrow(
+      'wrapper failed',
+    )
     await waitForCondition(() => controls.length === 5)
     expect(controls.slice(3).map((control) => control.body?.case)).toEqual([
       'adopt',

@@ -12,7 +12,17 @@ var (
 	// ErrInvalidClientID is returned when a client ID is invalid or out of bounds.
 	ErrInvalidClientID = &ResourceFailure{Code: ResourceFailureCode_RESOURCE_FAILURE_CODE_INVALID_CLIENT_ID, Message: "invalid client id"}
 	// ErrResourceOrClientReleased is returned when either the resource or client has been released.
-	ErrResourceOrClientReleased = &ResourceFailure{Code: ResourceFailureCode_RESOURCE_FAILURE_CODE_RESOURCE_OR_CLIENT_RELEASED, Message: "resource or client was released"}
+	ErrResourceOrClientReleased = &ResourceFailure{
+		Code:    ResourceFailureCode_RESOURCE_FAILURE_CODE_RESOURCE_OR_CLIENT_RELEASED,
+		Message: "resource or client was released",
+	}
+	// ErrResourceReleased fails a call whose resource the server released while
+	// the call ran, whatever error the call's own handler returned. A handler
+	// error crosses an RPC as its text, so the clients match the message.
+	ErrResourceReleased = &ResourceFailure{
+		Code:    ResourceFailureCode_RESOURCE_FAILURE_CODE_RESOURCE_OR_CLIENT_RELEASED,
+		Message: "ERR_RESOURCE_RELEASED",
+	}
 	// ErrNoResourceClientContext is returned if there was no ResourceClientContext.
 	ErrNoResourceClientContext = errors.New("no resource client context")
 )
@@ -37,4 +47,16 @@ func FailureFromError(err error) *ResourceFailure {
 		return &ResourceFailure{Code: failure.GetCode(), Message: err.Error()}
 	}
 	return &ResourceFailure{Message: err.Error()}
+}
+
+// IsResourceReleased reports whether err is ErrResourceReleased, in process or
+// as the text of a call error from a peer.
+func IsResourceReleased(err error) bool {
+	if err == nil {
+		return false
+	}
+	if failure, ok := errors.AsType[*ResourceFailure](err); ok && failure == ErrResourceReleased {
+		return true
+	}
+	return err.Error() == ErrResourceReleased.GetMessage()
 }
