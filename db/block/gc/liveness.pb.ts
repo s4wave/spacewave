@@ -116,27 +116,34 @@ export const AdoptPhase_Enum = /* @__PURE__ */ createEnumType(
 
 /**
  * RootEntry is one named root in a Volume's root table: the block the name
- * holds.
+ * references, and whether the name holds it.
  *
  * @generated from message block.gc.RootEntry
  */
 export interface RootEntry {
-  /**
-   * Ref is the block the name holds, as its hash type byte and digest.
-   */
-  ref?: Uint8Array
   /**
    * Lease is the ID of the lease that holds the root, empty for a root held
    * until a writer releases it. The collector releases every root of a lease
    * once the lease lapses, as block_gc's leases.go describes.
    */
   lease?: string
+  /**
+   * Target is the block the name references, as its hash type byte and
+   * digest, by kind.
+   *
+   * @generated from oneof block.gc.RootEntry.target
+   */
+  target?:
+    | { value?: undefined; case: undefined }
+    | { value: Uint8Array; case: 'held' }
+    | { value: Uint8Array; case: 'attested' }
 }
 
 export const RootEntry: MessageType<RootEntry> =
   /* @__PURE__ */ createMessageType<RootEntry>('block.gc.RootEntry', () => [
-    [1, 'ref', 12],
+    [1, 'held', 12, 0, 0, 'target'],
     [3, 'lease', 9],
+    [4, 'attested', 12, 0, 0, 'target'],
   ])
 
 /**

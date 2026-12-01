@@ -2,10 +2,20 @@ syntax = "proto3";
 package block.gc;
 
 // RootEntry is one named root in a Volume's root table: the block the name
-// holds.
+// references, and whether the name holds it.
 message RootEntry {
-  // Ref is the block the name holds, as its hash type byte and digest.
-  bytes ref = 1;
+  // Target is the block the name references, as its hash type byte and
+  // digest, by kind.
+  oneof target {
+    // Held is a block the Volume stores, which the name holds: it counts as
+    // one of the block's holders.
+    bytes held = 1;
+    // Attested is a block the Volume lacks, which the store layered below it
+    // holds, as block.NamedRoot's attested field describes. The name holds
+    // nothing: the collector reads it as a free name, and moving it off the
+    // block releases no holder.
+    bytes attested = 4;
+  }
   // Field 2 was the root's own expiry, which store format 10 kept. Format 11
   // keeps the expiry on the root's lease.
   reserved 2;

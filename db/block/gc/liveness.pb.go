@@ -150,11 +150,16 @@ func (x AdoptPhase) String() string {
 }
 
 // RootEntry is one named root in a Volume's root table: the block the name
-// holds.
+// references, and whether the name holds it.
 type RootEntry struct {
 	unknownFields []byte
-	// Ref is the block the name holds, as its hash type byte and digest.
-	Ref []byte `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
+	// Target is the block the name references, as its hash type byte and
+	// digest, by kind.
+	//
+	// Types that are assignable to Target:
+	//	*RootEntry_Held
+	//	*RootEntry_Attested
+	Target isRootEntry_Target `protobuf_oneof:"target"`
 	// Lease is the ID of the lease that holds the root, empty for a root held
 	// until a writer releases it. The collector releases every root of a lease
 	// once the lease lapses, as block_gc's leases.go describes.
@@ -167,9 +172,23 @@ func (x *RootEntry) Reset() {
 
 func (*RootEntry) ProtoMessage() {}
 
-func (x *RootEntry) GetRef() []byte {
-	if x != nil {
-		return x.Ref
+func (m *RootEntry) GetTarget() isRootEntry_Target {
+	if m != nil {
+		return m.Target
+	}
+	return nil
+}
+
+func (x *RootEntry) GetHeld() []byte {
+	if x, ok := x.GetTarget().(*RootEntry_Held); ok {
+		return x.Held
+	}
+	return nil
+}
+
+func (x *RootEntry) GetAttested() []byte {
+	if x, ok := x.GetTarget().(*RootEntry_Attested); ok {
+		return x.Attested
 	}
 	return nil
 }
@@ -180,6 +199,28 @@ func (x *RootEntry) GetLease() string {
 	}
 	return ""
 }
+
+type isRootEntry_Target interface {
+	isRootEntry_Target()
+}
+
+type RootEntry_Held struct {
+	// Held is a block the Volume stores, which the name holds: it counts as
+	// one of the block's holders.
+	Held []byte `protobuf:"bytes,1,opt,name=held,proto3,oneof"`
+}
+
+type RootEntry_Attested struct {
+	// Attested is a block the Volume lacks, which the store layered below it
+	// holds, as block.NamedRoot's attested field describes. The name holds
+	// nothing: the collector reads it as a free name, and moving it off the
+	// block releases no holder.
+	Attested []byte `protobuf:"bytes,4,opt,name=attested,proto3,oneof"`
+}
+
+func (*RootEntry_Held) isRootEntry_Target() {}
+
+func (*RootEntry_Attested) isRootEntry_Target() {}
 
 // LivenessState is the one record of a Volume's log positions and
 // adoption.
@@ -512,7 +553,9 @@ func (m *RootEntry) CloneVT() *RootEntry {
 	}
 	r := new(RootEntry)
 	r.Lease = m.Lease
-	r.Ref = protobuf_go_lite.CloneBytes(m.Ref)
+	if m.Target != nil {
+		r.Target = m.Target.(interface{ CloneOneofVT() isRootEntry_Target }).CloneOneofVT()
+	}
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -520,6 +563,32 @@ func (m *RootEntry) CloneVT() *RootEntry {
 }
 
 func (m *RootEntry) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *RootEntry_Held) CloneVT() *RootEntry_Held {
+	if m == nil {
+		return (*RootEntry_Held)(nil)
+	}
+	r := new(RootEntry_Held)
+	r.Held = protobuf_go_lite.CloneBytes(m.Held)
+	return r
+}
+
+func (m *RootEntry_Held) CloneOneofVT() isRootEntry_Target {
+	return m.CloneVT()
+}
+
+func (m *RootEntry_Attested) CloneVT() *RootEntry_Attested {
+	if m == nil {
+		return (*RootEntry_Attested)(nil)
+	}
+	r := new(RootEntry_Attested)
+	r.Attested = protobuf_go_lite.CloneBytes(m.Attested)
+	return r
+}
+
+func (m *RootEntry_Attested) CloneOneofVT() isRootEntry_Target {
 	return m.CloneVT()
 }
 
@@ -599,8 +668,15 @@ func (this *RootEntry) EqualVT(that *RootEntry) bool {
 	} else if this == nil || that == nil {
 		return false
 	}
-	if !protobuf_go_lite.EqualBytes(this.Ref, that.Ref) {
+	if this.Target == nil && that.Target != nil {
 		return false
+	} else if this.Target != nil {
+		if that.Target == nil {
+			return false
+		}
+		if !this.Target.(interface{ EqualVT(isRootEntry_Target) bool }).EqualVT(that.Target) {
+			return false
+		}
 	}
 	if this.Lease != that.Lease {
 		return false
@@ -614,6 +690,40 @@ func (this *RootEntry) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+func (this *RootEntry_Held) EqualVT(thatIface isRootEntry_Target) bool {
+	that, ok := thatIface.(*RootEntry_Held)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Held, that.Held) {
+		return false
+	}
+	return true
+}
+
+func (this *RootEntry_Attested) EqualVT(thatIface isRootEntry_Target) bool {
+	that, ok := thatIface.(*RootEntry_Attested)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Attested, that.Attested) {
+		return false
+	}
+	return true
 }
 
 func (this *LivenessState) EqualVT(that *LivenessState) bool {
@@ -870,15 +980,20 @@ func (x *RootEntry) MarshalProtoJSON(s *json.MarshalState) {
 	}
 	s.WriteObjectStart()
 	var wroteField bool
-	if len(x.Ref) > 0 || s.HasField("ref") {
+	if ov, ok := x.Target.(*RootEntry_Held); ok {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("ref")
-		s.WriteBytes(x.Ref)
+		s.WriteObjectField("held")
+		s.WriteBytes(ov.Held)
 	}
 	if x.Lease != "" || s.HasField("lease") {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("lease")
 		s.WriteString(x.Lease)
+	}
+	if ov, ok := x.Target.(*RootEntry_Attested); ok {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("attested")
+		s.WriteBytes(ov.Attested)
 	}
 	s.WriteObjectEnd()
 }
@@ -897,12 +1012,19 @@ func (x *RootEntry) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		switch key {
 		default:
 			s.Skip() // ignore unknown field
-		case "ref":
-			s.AddField("ref")
-			x.Ref = s.ReadBytes()
+		case "held":
+			s.AddField("held")
+			ov := &RootEntry_Held{}
+			x.Target = ov
+			ov.Held = s.ReadBytes()
 		case "lease":
 			s.AddField("lease")
 			x.Lease = s.ReadString()
+		case "attested":
+			s.AddField("attested")
+			ov := &RootEntry_Attested{}
+			x.Target = ov
+			ov.Attested = s.ReadBytes()
 		}
 	})
 }
@@ -1251,16 +1373,46 @@ func (m *RootEntry) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if vtmsg, ok := m.Target.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
 	if len(m.Lease) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Lease)
 		i--
 		dAtA[i] = 0x1a
 	}
-	if len(m.Ref) > 0 {
-		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Ref)
-		i--
-		dAtA[i] = 0xa
-	}
+	return len(dAtA) - i, nil
+}
+
+func (m *RootEntry_Held) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *RootEntry_Held) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Held)
+	i--
+	dAtA[i] = 0xa
+	return len(dAtA) - i, nil
+}
+
+func (m *RootEntry_Attested) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *RootEntry_Attested) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Attested)
+	i--
+	dAtA[i] = 0x22
 	return len(dAtA) - i, nil
 }
 
@@ -1519,9 +1671,31 @@ func (m *RootEntry) SizeVT() (n int) {
 	}
 	var l int
 	_ = l
-	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Ref)
+	if vtmsg, ok := m.Target.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Lease)
 	n += len(m.unknownFields)
+	return n
+}
+
+func (m *RootEntry_Held) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBytesValue(1, len(m.Held))
+	return n
+}
+
+func (m *RootEntry_Attested) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBytesValue(1, len(m.Attested))
 	return n
 }
 
@@ -1601,9 +1775,13 @@ func (x AdoptPhase) MarshalProtoText() string {
 func (x *RootEntry) MarshalProtoText() string {
 	var sb protobuf_go_lite.TextBuilder
 	initialLen := protobuf_go_lite.TextStartMessage(&sb, "RootEntry")
-	if len(x.Ref) != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "ref")
-		protobuf_go_lite.TextWriteBytes(&sb, x.Ref)
+	switch body := x.Target.(type) {
+	case *RootEntry_Held:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "held")
+		protobuf_go_lite.TextWriteBytes(&sb, body.Held)
+	case *RootEntry_Attested:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "attested")
+		protobuf_go_lite.TextWriteBytes(&sb, body.Attested)
 	}
 	if x.Lease != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "lease")
@@ -1768,12 +1946,14 @@ func (m *RootEntry) UnmarshalVT(dAtA []byte) error {
 		switch fieldNum {
 		case 1:
 			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Ref", wireType)
+				return fmt.Errorf("proto: wrong wireType = %d for field Held", wireType)
 			}
-			m.Ref, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Ref, dAtA, iNdEx)
+			var v []byte
+			v, iNdEx, err = protobuf_go_lite.DecodeBytes(dAtA, iNdEx, true)
 			if err != nil {
 				return err
 			}
+			m.Target = &RootEntry_Held{Held: v}
 		case 3:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field Lease", wireType)
@@ -1784,6 +1964,16 @@ func (m *RootEntry) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Lease = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Attested", wireType)
+			}
+			var v []byte
+			v, iNdEx, err = protobuf_go_lite.DecodeBytes(dAtA, iNdEx, true)
+			if err != nil {
+				return err
+			}
+			m.Target = &RootEntry_Attested{Attested: v}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
