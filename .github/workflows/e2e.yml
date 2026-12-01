@@ -158,9 +158,9 @@ jobs:
             timeout_minutes: 40
             job_timeout_minutes: 60
           - name: scene
-            run: '^(TestSceneOpensRoomSplat|TestScenePlacesThingsAcrossAccounts|TestSceneFollowsLivePoses)$'
-            timeout_minutes: 35
-            job_timeout_minutes: 55
+            run: '^(TestSceneOpensRoomSplat|TestScenePlacesThingsAcrossAccounts|TestSceneFollowsLivePoses|TestSceneMakesSplat)$'
+            timeout_minutes: 45
+            job_timeout_minutes: 65
     timeout-minutes: ${{ matrix.slice.job_timeout_minutes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
