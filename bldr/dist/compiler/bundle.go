@@ -5,7 +5,6 @@ package bldr_dist_compiler
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base32"
 	"hash"
 	"io"
 	"os"
@@ -338,15 +337,14 @@ func BuildDistBundle(
 	}
 	defer embeddedVolFile.Close()
 
-	// Hash browser assets while writing so their URL binds to their contents.
+	// Hash the embedded volume while writing. The directory name mixes in the
+	// staged pkgs tree after it is built, so the URL covers both.
 	var embeddedVolumeWrite io.Writer = embeddedVolFile
 	var embeddedVolumeHash hash.Hash
 	if isWebPlatform {
-		// On the web platform, add a hash to the filename to force a cache miss
-		// when the file changes.
 		embeddedVolumeHash = sha256.New()
 		// hash.Hash never returns an error from Write.
-		_, _ = embeddedVolumeHash.Write([]byte("bldr hash " + embeddedVolumeFilename + " Fri May  3 21:35:53 PDT 2024 embedded volume"))
+		_, _ = embeddedVolumeHash.Write([]byte(entrypointVolumeHashPrefix))
 		embeddedVolumeWrite = io.MultiWriter(embeddedVolFile, embeddedVolumeHash)
 	}
 
@@ -397,12 +395,38 @@ func BuildDistBundle(
 	// and the entrypoint file has a different name.
 	var outBinPath string
 	if isWebPlatform {
-		// Compute the hash for the path.
-		entrypointHash := strings.ToLower(base32.StdEncoding.EncodeToString(embeddedVolumeHash.Sum(nil))[:8])
+		// Stage shared modules under a placeholder, then name the directory
+		// from the volume and those bytes. The placeholder is substituted
+		// before anything is served, so the URL covers pkgs/ without the
+		// files embedding their own name.
+		stagingDir := filepath.Join(workingPath, "entrypoint-pkgs-stage")
+		if err := os.RemoveAll(stagingDir); err != nil {
+			return err
+		}
+		stagedMap, reactVersion, err := entrypoint_browser_bundle.StageEntrypointWebPkgs(
+			ctx, le, workingPath, distSrcPath, stagingDir, jsMinify, jsSourcemaps,
+		)
+		if err != nil {
+			return err
+		}
+		entrypointHash, err := finishEntrypointDirHash(embeddedVolumeHash, os.DirFS(stagingDir))
+		if err != nil {
+			return err
+		}
+		stagedMap, err = entrypoint_browser_bundle.BindEntrypointWebPkgs(stagingDir, entrypointHash, stagedMap)
+		if err != nil {
+			return err
+		}
 
-		// Output directory for the entrypoint with hash.
+		// Place the bound packages under the content-derived directory.
 		outEntryDir := filepath.Join(outputPath, "entrypoint", entrypointHash)
 		if err := os.MkdirAll(outEntryDir, 0o755); err != nil {
+			return err
+		}
+		if err := fsutil.CopyRecursive(outEntryDir, stagingDir, nil); err != nil {
+			return err
+		}
+		if err := os.RemoveAll(stagingDir); err != nil {
 			return err
 		}
 
@@ -462,6 +486,10 @@ func BuildDistBundle(
 			forceMessagePortWorkerComms, // forceMessagePortWorkerComms
 			trustedIceServers,           // browserIceServers
 			browserIceServersEndpoint,   // browserIceServersEndpoint
+			&entrypoint_browser_bundle.PreparedWebPkgs{
+				ImportMap:    stagedMap,
+				ReactVersion: reactVersion,
+			},
 		)
 		if err != nil {
 			return err

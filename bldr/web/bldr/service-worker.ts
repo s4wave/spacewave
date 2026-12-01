@@ -548,8 +548,10 @@ async function stageBrowserRelease(
     }
     if (await cache.match(request)) continue
 
-    // Generation paths are immutable, so the HTTP cache may answer: a release
-    // the page is loading is staged without downloading it a second time.
+    // Generation paths are immutable. The entrypoint directory name covers
+    // the bytes served under it, including pkgs/, so a changed module is a
+    // different URL. The HTTP cache may answer: a release the page is loading
+    // is staged without downloading it a second time.
     let response: Response
     try {
       response = await fetch(new Request(request.url, { priority: 'low' }))

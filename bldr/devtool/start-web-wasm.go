@@ -252,6 +252,7 @@ func (d *DevtoolBus) executeWebWasm(
 		false,
 		nil,
 		"",
+		nil,
 	)
 	if err != nil {
 		return err

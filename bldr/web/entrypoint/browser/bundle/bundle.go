@@ -1211,6 +1211,8 @@ func BuildRendererBundle(
 // stateDir is the directory where bun will be downloaded if not found in PATH.
 // webStartupSrcPath is the path to the startup js module to load for the react app entrypoint (can be empty).
 // entrypointHash, if set, builds into /entrypoint/{entrypointHash}/...
+// prepared, when set, is a web package tree already written under that
+// directory. The bundle uses its import map and does not build packages again.
 func BuildBrowserBundle(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -1230,6 +1232,7 @@ func BuildBrowserBundle(
 	forceMessagePortWorkerComms bool,
 	browserIceServers []BrowserIceServer,
 	browserIceServersEndpoint string,
+	prepared *PreparedWebPkgs,
 ) (*BrowserBundleResult, error) {
 	// Create the build directory and stop early on a cancelled context.
 	if err := os.MkdirAll(buildDir, 0o755); err != nil {
@@ -1291,39 +1294,45 @@ func BuildBrowserBundle(
 	// place the OPFS worker beside sw.mjs/shw.mjs at the build root
 	runtimeOpfsWorkerPath := filepath.Join(filepath.Dir(runtimeShwPath), opfsWorkerFilename)
 
-	// Parse the native platform the web packages are built for.
-	bldrNativePlatform, err := bldr_platform.ParseNativePlatform("desktop/linux/amd64")
-	if err != nil {
-		return nil, err
-	}
-
-	// Prefix the web package paths with the entrypoint hash directory.
-	pkgsPathPrefix := "/entrypoint"
-	if entrypointHash != "" {
-		pkgsPathPrefix += "/" + entrypointHash
-	}
-
 	// Point the entrypoint directory at the hashed output tree.
 	entrypointDir := filepath.Join(buildDir, "entrypoint")
 	if entrypointHash != "" {
 		entrypointDir = filepath.Join(entrypointDir, entrypointHash)
 	}
 
-	// Build the web packages and collect their import map entries.
+	// Use a staged package tree, or build one into the entrypoint directory.
 	// A production build also carries Development React beside its packages,
 	// for the device setting to copy into the service worker's cache. Nothing
 	// loads it until that setting is on. A development build already runs it.
-	var reactDevDir, reactVersion string
-	if !devMode {
-		reactDevDir = filepath.Join(entrypointDir, ReactDevDir)
-		reactVersion, err = readReactVersion(buildPkgsDir)
+	var webPkgImportMap web_entrypoint_index.ImportMap
+	var reactVersion string
+	if prepared != nil {
+		webPkgImportMap = prepared.ImportMap
+		reactVersion = prepared.ReactVersion
+	} else {
+		bldrNativePlatform, err := bldr_platform.ParseNativePlatform("desktop/linux/amd64")
 		if err != nil {
 			return nil, err
 		}
-	}
-	webPkgImportMap, err := BuildWebPkgsBundle(ctx, le, stateDir, bldrNativePlatform, bldrDistRoot, entrypointDir, pkgsPathPrefix, reactDevDir, minify, sourcemaps, devMode)
-	if err != nil {
-		return nil, err
+		pkgsPathPrefix := "/entrypoint"
+		if entrypointHash != "" {
+			pkgsPathPrefix += "/" + entrypointHash
+		}
+		var reactDevDir string
+		if !devMode {
+			reactDevDir = filepath.Join(entrypointDir, ReactDevDir)
+			reactVersion, err = readReactVersion(buildPkgsDir)
+			if err != nil {
+				return nil, err
+			}
+		}
+		webPkgImportMap, err = BuildWebPkgsBundle(
+			ctx, le, stateDir, bldrNativePlatform, bldrDistRoot, entrypointDir,
+			pkgsPathPrefix, reactDevDir, minify, sourcemaps, devMode,
+		)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// Build the renderer bundle and measure the cached phase.
@@ -1459,7 +1468,14 @@ func buildReactDevPkgs(ctx context.Context, le *logrus.Entry, buildDir, stateDir
 		return errors.Wrap(err, "build development react")
 	}
 
+	return writeReactDevFileList(reactDevDir)
+}
+
+// writeReactDevFileList writes ReactDevFilesName beside pkgs/, mapping each
+// path below pkgs/ to the hex SHA-256 of its bytes.
+func writeReactDevFileList(reactDevDir string) error {
 	// Open the build's pkgs/ tree as a root, so the walk stays inside it.
+	pkgsDir := filepath.Join(reactDevDir, "pkgs")
 	root, err := os.OpenRoot(pkgsDir)
 	if err != nil {
 		return err
