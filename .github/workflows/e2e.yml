@@ -158,7 +158,7 @@ jobs:
             timeout_minutes: 40
             job_timeout_minutes: 60
           - name: scene
-            run: '^(TestSceneOpensRoomSplat|TestScenePlacesThingsAcrossAccounts|TestSceneFollowsLivePoses|TestSceneMakesSplat)$'
+            run: '^(TestSceneOpensRoomSplat|TestScenePlacesThingsAcrossAccounts|TestSceneFollowsLivePoses|TestSceneMakesSplat|TestNativeSOSyncProtocols)$'
             timeout_minutes: 45
             job_timeout_minutes: 65
     timeout-minutes: ${{ matrix.slice.job_timeout_minutes }}
