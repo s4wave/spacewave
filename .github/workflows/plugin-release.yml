@@ -59,13 +59,14 @@ jobs:
         shell: bash
         run: echo "SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)" >> "${GITHUB_ENV}"
 
-      # Production ships only a commit whose full CI passed: the pull request
-      # into release, or an hourly run on master. skip_ci_gate is the escape
-      # hatch for an urgent fix.
+      # Production ships only a commit whose TestBrowserFormatUpgrade passed
+      # at that revision in chromium and webkit. Full CI is required too,
+      # unless skip_ci_gate is set; that escape does not skip the upgrade test.
       - name: Check full CI
-        if: ${{ inputs.environment == 'production' && !inputs.skip_ci_gate }}
+        if: ${{ inputs.environment == 'production' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          SKIP_CI_GATE: ${{ inputs.skip_ci_gate }}
         run: scripts/release/ci-gate.sh "${GITHUB_SHA}"
 
       - id: vars
