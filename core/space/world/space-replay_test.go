@@ -215,7 +215,9 @@ func TestCursorWaitsPastACheckpoint(t *testing.T) {
 // A reader without the Space's keys, such as the collector's front prover and
 // the audit walk, finds the World transform only in the cursor, so it fails
 // when a quiet Space stores none. It also checks that a cursor the next load
-// ignores leaves the Space without one, so the first save replaces it.
+// ignores leaves the Space without one, so the first save replaces it, and
+// that no save writes, and no load accepts, a cursor whose World no store
+// holds.
 func TestCursorSavedForQuietSpace(t *testing.T) {
 	f := newReplayFixture(t, 1<<20)
 	a, ctx := f.a, t.Context()
@@ -229,9 +231,21 @@ func TestCursorSavedForQuietSpace(t *testing.T) {
 		t.Fatalf("a World with no transform saved cursor %v, %v", cursor, err)
 	}
 
+	// A save over a base World no store holds fails in the background and
+	// leaves the Space without a cursor.
+	conf := &block_transform.Config{Steps: []*block_transform.StepConfig{{Id: "test"}}}
+	lost := f.entry("lost", 0).Ref
+	a.replay.base = &InnerState{HeadRef: &bucket.ObjectRef{RootRef: lost, TransformConf: conf}}
+	if err := a.maybeSaveCursor(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.waitBackground()
+	if cursor, err := readSavedCursor(ctx, a.so); err != nil || cursor != nil || a.replay.stored.Load() {
+		t.Fatalf("a save over a lost World left cursor %v, %v, stored %v", cursor, err, a.replay.stored.Load())
+	}
+
 	// A save whose record write fails in the background leaves the Space
 	// without a cursor.
-	conf := &block_transform.Config{Steps: []*block_transform.StepConfig{{Id: "test"}}}
 	a.replay.base = &InnerState{HeadRef: &bucket.ObjectRef{RootRef: f.put("base", 0), TransformConf: conf}}
 	so := a.so.(*localStateSpace)
 	so.refuse = errors.New("local state refused")
@@ -276,6 +290,33 @@ func TestCursorSavedForQuietSpace(t *testing.T) {
 		t.Fatal("an ignored cursor marked the Space as having one")
 	}
 	a.cursorWorlds = held
+
+	// A load ignores a saved cursor whose World the cursor root holds but no
+	// store holds, so replay starts from the checkpoint.
+	lostState := &InnerState{HeadRef: &bucket.ObjectRef{RootRef: lost, TransformConf: conf}}
+	lostData, err := (&ReplayCursor{Base: lostState, Head: lostState}).MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, found, err := a.readLocal(ctx, ReplayCursorStoreID, replayCursorKey)
+	if err != nil || !found {
+		t.Fatalf("reading the saved cursor: %v, found %v", err, found)
+	}
+	if err := a.writeLocal(ctx, ReplayCursorStoreID, replayCursorKey, lostData); err != nil {
+		t.Fatal(err)
+	}
+	a.cursorWorlds = rootSet{name: RootReplayCursor}
+	a.cursorWorlds.set([]*block.BlockRef{lost}, 1)
+	if err := a.loadCursor(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if a.replay.stored.Load() {
+		t.Fatal("a cursor naming a lost World marked the Space as having one")
+	}
+	a.cursorWorlds = held
+	if err := a.writeLocal(ctx, ReplayCursorStoreID, replayCursorKey, saved); err != nil {
+		t.Fatal(err)
+	}
 	if err := a.loadCursor(ctx); err != nil {
 		t.Fatal(err)
 	}

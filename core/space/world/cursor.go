@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
@@ -175,13 +176,22 @@ func (a *Adapter) encodeCursor() (*block.BlockRef, []byte, error) {
 }
 
 // writeCursor adds root to the replay cursor root, then writes data as the
-// saved cursor.
+// saved cursor. It fails, saving nothing, when no source serves root or no
+// store holds it, as the flush reports, so a cursor never names a lost World.
 func (a *Adapter) writeCursor(ctx context.Context, root *block.BlockRef, data []byte) error {
 	// Hold the head World beside the earlier cursor Worlds.
 	a.cursors.CountStoredPages(ctx, a.pages, root)
-	release, err := a.lockRoots(ctx, root)
+	release, unavailable, absent, err := a.lockRootsServed(ctx, []*block.BlockRef{root})
 	if err != nil {
 		return err
+	}
+	if len(unavailable) != 0 {
+		release()
+		return unavailableRootErr(unavailable)
+	}
+	if len(absent) != 0 {
+		release()
+		return errors.Wrap(block.ErrNotFound, "replay cursor World "+root.MarshalString())
 	}
 	err = a.addRoot(ctx, &a.cursorWorlds, root)
 	release()
@@ -195,8 +205,9 @@ func (a *Adapter) writeCursor(ctx context.Context, root *block.BlockRef, data []
 
 // loadCursor reads the saved cursor whose head World the replay cursor root
 // holds into the replay's restored positions. A cursor whose World the root
-// does not hold, or whose outcomes do not lead to its head, is ignored and
-// leaves the Space without a stored cursor, so the next save replaces it.
+// does not hold or no store holds, or whose outcomes do not lead to its head,
+// is ignored and leaves the Space without a stored cursor, so the next save
+// replaces it. Checking the World costs one existence read per load.
 // Loading preserves every position, World and payload hold.
 // Only an old-rule refused position loses its hash, so replay decides it again.
 // The stored cursor stays unchanged until an ordinary save of computed positions.
@@ -207,10 +218,22 @@ func (a *Adapter) loadCursor(ctx context.Context) error {
 		return err
 	}
 
-	// Require the cursor root to hold its head.
+	// Require the cursor root to hold its head, and a store to hold its
+	// World, so replay starts from a World that exists.
 	head := cursor.GetHead()
-	if !a.cursorWorlds.holds(head.GetHeadRef().GetRootRef()) {
+	world := head.GetHeadRef().GetRootRef()
+	if !a.cursorWorlds.holds(world) {
 		return nil
+	}
+	if !world.GetEmpty() {
+		exists, err := a.pages.GetBlockExists(ctx, world)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			a.le.Warn("saved replay names a World no store holds, replaying from the checkpoint")
+			return nil
+		}
 	}
 
 	// Restore the World after each outcome.
