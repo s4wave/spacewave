@@ -32,11 +32,24 @@ func EncryptToPubKey(pubKey crypto.PubKey, context string, msgSrc []byte) ([]byt
 	}
 }
 
+// Decrypter is a private key handle that decrypts with a key it does not hand
+// out, such as a key it can revoke. DecryptWithPrivKey delegates to it.
+type Decrypter interface {
+	// Decrypt decrypts ciphertext as DecryptWithPrivKey does with the
+	// handle's key.
+	Decrypt(context string, ciphertext []byte) ([]byte, error)
+}
+
 // DecryptWithPrivKey decrypts with the given private key.
 //
-// Supported types: Ed25519
+// Supported types: Ed25519, and any key handle implementing Decrypter.
 // Context must be same as when encrypting.
 func DecryptWithPrivKey(privKey crypto.PrivKey, context string, ciphertext []byte) ([]byte, error) {
+	// Let a key handle decrypt with the key it holds.
+	if d, ok := privKey.(Decrypter); ok {
+		return d.Decrypt(context, ciphertext)
+	}
+
 	// Convert the private key to its standard representation.
 	spKey, err := crypto.PrivKeyToStdKey(privKey)
 	if err != nil {

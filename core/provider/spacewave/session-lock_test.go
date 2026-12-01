@@ -10,6 +10,7 @@ import (
 	"github.com/pkg/errors"
 	session_lock "github.com/s4wave/spacewave/core/session/lock"
 	"github.com/s4wave/spacewave/net/crypto"
+	"github.com/s4wave/spacewave/net/peer"
 )
 
 // TestLockSessionInvalidatesFutureMountsAndDropsOwnedSigner verifies lock revokes retained clients and releases the Session.
@@ -259,6 +260,29 @@ func TestLockSessionDropsPinnedTrackerSoNextMountGetsFreshTracker(t *testing.T) 
 	}
 	if nextTkr == tkr {
 		t.Fatal("expected next mount to receive a different tracker instance")
+	}
+}
+
+// TestSessionCredentialDecryptsUntilRevoked verifies a grant addressed to the
+// Session opens through its credential, and that revocation fences decryption.
+func TestSessionCredentialDecryptsUntilRevoked(t *testing.T) {
+	// Encrypt to the Session's key and open it through the credential.
+	priv, _ := generateTestKeypair(t)
+	credential := newSessionCredential(t.Context(), priv)
+	const encContext = "spacewave session credential test"
+	ciphertext, err := peer.EncryptToPubKey(priv.GetPublic(), encContext, []byte("grant"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := peer.DecryptWithPrivKey(credential, encContext, ciphertext)
+	if err != nil || string(plain) != "grant" {
+		t.Fatalf("decrypt through credential = %q, %v", plain, err)
+	}
+
+	// A revoked credential refuses to decrypt.
+	credential.revoke()
+	if _, err := peer.DecryptWithPrivKey(credential, encContext, ciphertext); !errors.Is(err, ErrSigningUnavailable) {
+		t.Fatalf("decrypt after revoke = %v, want ErrSigningUnavailable", err)
 	}
 }
 

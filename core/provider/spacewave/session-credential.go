@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/s4wave/spacewave/net/crypto"
+	"github.com/s4wave/spacewave/net/peer"
 )
 
 // SessionCredential is one unlocked Session generation's revocable key handle.
@@ -48,6 +49,18 @@ func (c *SessionCredential) Sign(payload []byte) ([]byte, error) {
 	return c.priv.Sign(payload)
 }
 
+// Decrypt decrypts with the live key while excluding revocation, so grants and
+// envelopes addressed to the Session open through the handle.
+func (c *SessionCredential) Decrypt(context string, ciphertext []byte) ([]byte, error) {
+	// Fence this synchronous decryption against credential revocation.
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	if c.priv == nil || c.ctx.Err() != nil {
+		return nil, ErrSigningUnavailable
+	}
+	return peer.DecryptWithPrivKey(c.priv, context, ciphertext)
+}
+
 // Raw serializes a live key for local credential storage.
 func (c *SessionCredential) Raw() ([]byte, error) {
 	// Exclude revocation while copying the local credential.
@@ -87,4 +100,8 @@ func (c *SessionCredential) revoke() {
 	c.mtx.Unlock()
 }
 
-var _ crypto.PrivKey = (*SessionCredential)(nil)
+// _ is a type assertion
+var (
+	_ crypto.PrivKey = (*SessionCredential)(nil)
+	_ peer.Decrypter = (*SessionCredential)(nil)
+)
