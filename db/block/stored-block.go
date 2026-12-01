@@ -20,6 +20,10 @@ type StoredBlock struct {
 	// Device (see dex_solicit.WithLinkedAnswers). The read path never sets
 	// it, and a read-through fill never writes a Linked block.
 	Linked bool
+	// Peer is set by a read that a peer served. A store layered below this
+	// Device's cache may lack the block, so a cache that keeps it must queue
+	// it for upload.
+	Peer bool
 }
 
 // GetBlockWithoutRefs implements GetStoredBlock for a store that keeps block

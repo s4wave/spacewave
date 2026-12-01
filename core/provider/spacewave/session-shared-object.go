@@ -147,9 +147,12 @@ func (s *SharedObject) newSessionBlockStore(
 func (b *BlockStore) newSessionBlockStore(
 	direct block_store.StoreSource,
 ) (bstore.BlockStore, error) {
-	if b == nil || b.cacheStore == nil || b.cloudStore == nil {
+	// Refuse a handle without its read owners.
+	if b == nil || b.cacheStore == nil || b.peerFills == nil || b.cloudStore == nil {
 		return nil, errors.New("account block store read owners are unavailable")
 	}
+
+	// Read past the cache from the peers, then Cloud.
 	remote := block_store.NewStoreReadThrough(func() block.StoreOps {
 		dex := direct()
 		if dex == nil {
@@ -159,11 +162,20 @@ func (b *BlockStore) newSessionBlockStore(
 	}, func() block.StoreOps {
 		return b.cloudStore
 	}, nil)
+
+	// Fill the cache from either lane. A block a peer served joins the upload
+	// queue with its fill, since the cloud may lack it.
+	fill := func(ctx context.Context, primary block.StoreOps, ref *block.BlockRef, stored *block.StoredBlock) error {
+		if stored.Peer {
+			primary = b.peerFills
+		}
+		return block_store.CacheFill(ctx, primary, ref, stored)
+	}
 	readStore := block_store.NewStoreReadThrough(func() block.StoreOps {
 		return b.cacheStore
 	}, func() block.StoreOps {
 		return remote
-	}, block_store.CacheFill)
+	}, fill)
 	return &sessionBlockStore{
 		BlockStore: b,
 		readStore:  block_store.NewStore(b.GetID(), readStore),
@@ -181,6 +193,9 @@ func (b *BlockStore) newSessionBlockStore(
 // A Cloud miss returns the DEX error rather than a miss, because no peer
 // answered for the block. With a peer session, peers are asked first and a
 // miss they confirm falls through to Cloud as before.
+// A block a peer served is marked StoredBlock.Peer, so the Session's cache
+// fill queues it for upload and the attest gate stays closed until the cloud
+// holds it.
 type sessionDirectStore struct {
 	block.StoreOps
 	cloud block.StoreOps
@@ -213,10 +228,16 @@ func (s *sessionDirectStore) GetBlock(ctx context.Context, ref *block.BlockRef) 
 // GetStoredBlock asks the peers without waiting for one, then Cloud when no
 // peer could answer.
 func (s *sessionDirectStore) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
-	// Ask the connected peers. With none, the read reports ErrUnavailable.
+	// Ask the connected peers, marking a block one served. With none, the
+	// read reports ErrUnavailable.
 	dexCtx, skipped := block.WithoutPeerWait(ctx)
 	stored, err := s.StoreOps.GetStoredBlock(dexCtx, ref)
 	if !errors.Is(err, block.ErrUnavailable) || ctx.Err() != nil {
+		if err == nil && stored != nil {
+			served := *stored
+			served.Peer = true
+			return &served, nil
+		}
 		return stored, err
 	}
 

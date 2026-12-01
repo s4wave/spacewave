@@ -199,6 +199,7 @@ func newProductionSessionStore(
 	accountStore := &BlockStore{
 		store:      block_store.NewStore(id, cache),
 		cacheStore: cacheOwner,
+		peerFills:  cacheOwner,
 		cloudStore: cloudOwner,
 	}
 	store, err := accountStore.newSessionBlockStore(func() block.StoreOps {
@@ -513,6 +514,7 @@ func TestSessionFacadeMountDisabledThenEnablesDirectRoute(t *testing.T) {
 	baseStore := &BlockStore{
 		store:      block_store.NewStore("store", cache),
 		cacheStore: cacheOwner,
+		peerFills:  cacheOwner,
 		cloudStore: cloudOwner,
 	}
 	base := &SharedObject{blkStore: baseStore}

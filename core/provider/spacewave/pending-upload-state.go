@@ -85,9 +85,9 @@ func readUploadWatermark(ctx context.Context, tx kvtx.Tx) (uploadWatermark, erro
 
 // markCache wraps the local cache with the upload queue's markers. writes
 // marks every write, for the overlay; fills marks only cache fills, for the
-// Session read path, whose fills from a peer may hold blocks the cloud lacks.
-// Every block either one stores joins the queue, so uploadsSettled reports
-// the cache settled only once the cloud holds all of them. A marked block the
+// Session fills of blocks a peer served, which the cloud may lack. Every
+// block either one stores joins the queue, so uploadsSettled reports the
+// cache settled only once the cloud holds all of them. A marked block the
 // cloud already holds is dropped at flush by one catalog probe, with no
 // upload.
 func (s *syncController) markCache(upper block.StoreOps) (writes, fills *block_store_writeback.MarkingStore) {

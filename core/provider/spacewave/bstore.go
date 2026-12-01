@@ -63,6 +63,9 @@ type BlockStore struct {
 	// cacheStore is the account-owned local cache store used for non-dirty reads
 	// and writes.
 	cacheStore block.StoreOps
+	// peerFills fills cacheStore and queues each fill for upload. A Session
+	// fills a block a peer served through it, since the cloud may lack it.
+	peerFills block.StoreOps
 	// cloudStore is the account-owned Cloud read store.
 	cloudStore block.StoreOps
 	// files serves the blocks of linked files.
@@ -407,7 +410,8 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 	bstoreHandle := &BlockStore{
 		store:         block_store.NewStore(localID, overlay),
 		decodedBlocks: decodedBlocks,
-		cacheStore:    fillUpper,
+		cacheStore:    filedUpper,
+		peerFills:     fillUpper,
 		cloudStore:    sourceLower,
 		files:         files,
 		retention: &blockPublicationRetention{

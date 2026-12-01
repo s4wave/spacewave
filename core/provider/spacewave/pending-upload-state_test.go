@@ -291,11 +291,32 @@ func TestSessionPeerFillClosesAttestGate(t *testing.T) {
 	cloud := newSyncTestBlockStore()
 	store := &BlockStore{
 		store:      block_store.NewStore("test", block.NewWriteCacheOverlay(ctx, nil, cloud, writes, syncer.uploadsSettled)),
-		cacheStore: fills,
+		cacheStore: syncer.upper,
+		peerFills:  fills,
 		cloudStore: cloud,
 	}
 	if settled, err := syncer.uploadsSettled(ctx); err != nil || !settled {
 		t.Fatalf("empty cache settled %v err %v, want settled", settled, err)
+	}
+
+	// Serve a block only the cloud holds with no peer: the fill leaves the
+	// gate open.
+	cloudRef, _, err := cloud.PutBlock(ctx, []byte("cloud-served"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cloudOnly, err := store.newSessionBlockStore(func() block.StoreOps { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, found, err := cloudOnly.GetBlock(ctx, cloudRef); err != nil || !found || string(data) != "cloud-served" {
+		t.Fatalf("cloud read = %q/%v/%v", data, found, err)
+	}
+	if found, err := syncer.upper.GetBlockExists(ctx, cloudRef); err != nil || !found {
+		t.Fatalf("cloud fill cached %v err %v, want cached", found, err)
+	}
+	if settled, err := syncer.uploadsSettled(ctx); err != nil || !settled {
+		t.Fatalf("cloud fill settled %v err %v, want settled", settled, err)
 	}
 
 	// Serve a block only a peer holds through a Session.
@@ -312,22 +333,10 @@ func TestSessionPeerFillClosesAttestGate(t *testing.T) {
 		t.Fatalf("peer read = %q/%v/%v", data, found, err)
 	}
 
-	// The background fill marks the block, which closes the gate.
-	for {
-		var wait <-chan struct{}
-		syncer.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) { wait = getWaitCh() })
-		settled, err := syncer.uploadsSettled(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !settled {
-			break
-		}
-		select {
-		case <-wait:
-		case <-ctx.Done():
-			t.Fatal("peer fill left the attest gate open")
-		}
+	// The fill marks the block before the read returns, which closes the
+	// gate.
+	if settled, err := syncer.uploadsSettled(ctx); err != nil || settled {
+		t.Fatalf("peer fill settled %v err %v, want the attest gate closed", settled, err)
 	}
 	if found, err := syncer.upper.GetBlockExists(ctx, ref); err != nil || !found {
 		t.Fatalf("peer fill cached %v err %v, want cached", found, err)
