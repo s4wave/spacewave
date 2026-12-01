@@ -179,7 +179,7 @@ func placeSplatWorker(t *testing.T, ctx context.Context, engine world.Engine, se
 	t.Helper()
 	applySceneOps(t, ctx, engine, sender,
 		&s4wave_flowgraph.CreateFlowgraphOp{ObjectKey: splatWorkerFlowgraph, Name: "Splat worker"})
-	_, err := s4wave_flowgraph.UpdateFlowgraph(ctx, world.NewEngineWorldState(engine, true), splatWorkerFlowgraph, &s4wave_flowgraph.UpdateFlowgraphRequest{
+	updateSceneFlowgraph(t, ctx, engine, splatWorkerFlowgraph, &s4wave_flowgraph.UpdateFlowgraphRequest{
 		SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{"worker": {
 			TypeId: s4wave_flowgraph.ForgeWorkerNodeTypeID,
 			Parameters: map[string]string{
@@ -195,9 +195,6 @@ func placeSplatWorker(t *testing.T, ctx context.Context, engine world.Engine, se
 			ObjectKey: deviceKey,
 		}}}},
 	})
-	if err != nil {
-		t.Fatalf("place the Forge Worker: %v", err)
-	}
 }
 
 // readSplatRun reads the run at key.

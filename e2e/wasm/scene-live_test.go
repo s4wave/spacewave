@@ -382,7 +382,7 @@ func seedLivePattern(t *testing.T, ctx context.Context, engine world.Engine, sen
 			ObjectKey: deviceKey,
 		}}}
 	}
-	_, err := s4wave_flowgraph.UpdateFlowgraph(ctx, world.NewEngineWorldState(engine, true), sceneLiveFlowgraph, &s4wave_flowgraph.UpdateFlowgraphRequest{
+	updateSceneFlowgraph(t, ctx, engine, sceneLiveFlowgraph, &s4wave_flowgraph.UpdateFlowgraphRequest{
 		SetNodes: nodes,
 		SetConnections: map[string]*s4wave_flowgraph.FlowgraphConnection{
 			"camera-detector":   {OutputNode: "camera", OutputPort: "frames", InputNode: "detector", InputPort: s4wave_tagdetector.FramesPort},
@@ -390,10 +390,26 @@ func seedLivePattern(t *testing.T, ctx context.Context, engine world.Engine, sen
 		},
 		SetPlacements: placements,
 	})
-	if err != nil {
-		t.Fatalf("place the pattern Flowgraph: %v", err)
-	}
 	return anchorAt
+}
+
+// updateSceneFlowgraph applies one Flowgraph edit in one transaction, as the
+// Flowgraph Resource does. A World state that commits each write on its own
+// would publish the edit's placement edges before the node body they place,
+// and a watch opened in between would find the node missing.
+func updateSceneFlowgraph(t *testing.T, ctx context.Context, engine world.Engine, key string, request *s4wave_flowgraph.UpdateFlowgraphRequest) {
+	t.Helper()
+	tx, err := engine.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	if _, err := s4wave_flowgraph.UpdateFlowgraph(ctx, tx, key, request); err != nil {
+		t.Fatalf("update %s: %v", key, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // sceneNativeDevice is a native spacewave daemon in a test's state directory.

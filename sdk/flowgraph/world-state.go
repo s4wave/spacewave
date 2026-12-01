@@ -73,8 +73,10 @@ func ReadFlowgraphRun(ctx context.Context, ws world.WorldState, key string) (*Fl
 
 // UpdateFlowgraph changes the body and placement graph in the caller's
 // transaction. The caller commits on success or discards the transaction on
-// error. UpdateFlowgraph has no object type registry, so a bound node offers
-// its authored ports only.
+// error. ws must be one transaction: the edit writes placement edges before the
+// body, so a World state that commits each write on its own publishes a
+// placement before the node it places. UpdateFlowgraph has no object type
+// registry, so a bound node offers its authored ports only.
 func UpdateFlowgraph(ctx context.Context, ws world.WorldState, key string, request *UpdateFlowgraphRequest) (*FlowgraphSnapshot, error) {
 	return UpdateBoundFlowgraph(ctx, ws, nil, "", key, request)
 }
