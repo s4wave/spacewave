@@ -19,6 +19,9 @@ type headWatch struct {
 // roots are held. A slow fn skips the heads it fell behind on, and the adapter
 // decides candidates without waiting for fn: their committers publish their
 // heads from the Admission. The head fn runs with stays live until it returns.
+// A watch never reports a head below the last one it reported: such a head
+// replaced the World (see noteReplacementLocked), and a new engine, with a
+// watch of its own, serves it.
 func (a *Adapter) WatchHead(_ context.Context, fn func(world.Head)) (func(), error) {
 	// Register, so gatherLive sees the head each report runs with.
 	w := &headWatch{}
@@ -45,7 +48,7 @@ func (a *Adapter) WatchHead(_ context.Context, fn func(world.Head)) (func(), err
 			var head world.Head
 			a.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
 				wake, head = getWaitCh(), a.reportable
-				if head.Root.GetEmpty() || (head.Root.EqualsRef(last.Root) && head.Seqno == last.Seqno) {
+				if head.Root.GetEmpty() || head.Seqno < last.Seqno || (head.Root.EqualsRef(last.Root) && head.Seqno == last.Seqno) {
 					head = world.Head{}
 				}
 				w.reporting = head

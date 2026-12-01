@@ -168,6 +168,10 @@ type Adapter struct {
 	handlerWait *handlerWait
 	// engine serves from publication until retirement.
 	engine *Engine
+	// worldGen counts World replacements: checkpoint installs that left the
+	// head below the published one. engineGen is the count engine was built
+	// at. The serving loop replaces an engine whose count is behind.
+	worldGen, engineGen uint64
 	// storing keeps background roots live by token until their stores return.
 	// Execute drains these holds before releasing the Space.
 	storing map[uint64][]*block.BlockRef
@@ -311,23 +315,7 @@ func (a *Adapter) Execute(ctx context.Context) error {
 	g.Go(func() error { return a.executeRetainedRetry(ctx) })
 
 	// Serve the engine once the World is initialized.
-	g.Go(func() error {
-		// Build and publish the engine.
-		engine, err := a.serve(ctx)
-		if err != nil {
-			return err
-		}
-
-		// Retire the engine and supersede its open transactions when the run ends.
-		<-ctx.Done()
-		a.endAdmissions()
-		a.retire()
-		err = engine.retire()
-		a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-			a.readers = nil
-		})
-		return err
-	})
+	g.Go(func() error { return a.serveEngines(ctx) })
 	err = g.Wait()
 	return err
 }
@@ -420,50 +408,6 @@ func (a *Adapter) endAdmissions() {
 	}
 }
 
-// AcquireEngine holds the serving engine open until release. Release after
-// WaitEngineReplaced and write through another reference: a write on a reloading
-// adapter waits for all holds, including the caller's own hold.
-func (a *Adapter) AcquireEngine(ctx context.Context) (*Engine, func(), error) {
-	// Hold the engine once one serves.
-	var engine *Engine
-	err := a.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
-		if engine = a.engine; engine != nil {
-			a.holders++
-		}
-		return engine != nil, nil
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return engine, a.releaseEngine, nil
-}
-
-// releaseEngine drops one AcquireEngine hold.
-func (a *Adapter) releaseEngine() {
-	a.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		a.holders--
-		broadcast()
-	})
-}
-
-// WaitEngineReplaced waits until engine no longer serves.
-func (a *Adapter) WaitEngineReplaced(ctx context.Context, engine *Engine) error {
-	return a.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
-		return a.engine != engine, nil
-	})
-}
-
-// retire stops serving the engine and waits for every hold on it.
-func (a *Adapter) retire() {
-	_ = a.bcast.Wait(context.Background(), func(broadcast func(), _ func() <-chan struct{}) (bool, error) {
-		if a.engine != nil {
-			a.engine = nil
-			broadcast()
-		}
-		return a.holders == 0, nil
-	})
-}
-
 // serve initializes an empty World as an owner and publishes its engine after
 // replay reaches the opening order or waits for a missing handler.
 func (a *Adapter) serve(ctx context.Context) (*Engine, error) {
@@ -513,10 +457,11 @@ func (a *Adapter) serve(ctx context.Context) (*Engine, error) {
 		}
 	}
 
-	// Build the engine at the installed head.
+	// Build the engine at the installed head, noting the World it serves.
 	var state *InnerState
+	var gen uint64
 	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		state = a.headState
+		state, gen = a.headState, a.worldGen
 	})
 
 	// Open the engine there and publish it.
@@ -531,7 +476,7 @@ func (a *Adapter) serve(ctx context.Context) (*Engine, error) {
 	}
 	engine := &Engine{Engine: bengine, spaceBackfill: a.backfill, a: a, cursor: cursor}
 	a.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		a.engine, a.readers = engine, engine
+		a.engine, a.readers, a.engineGen = engine, engine, gen
 		broadcast()
 	})
 	return engine, nil
@@ -884,10 +829,13 @@ func (a *Adapter) Install(ctx context.Context, ev *sobject.OrderEvent, covered i
 		return false, err
 	}
 
-	// Reconcile checkpoint coverage before dropping unreachable buffered pages.
+	// Reconcile checkpoint coverage before dropping unreachable buffered pages,
+	// and note a World the checkpoint replaced.
+	next, nextSeqno := r.head()
 	var refused, unknown []*spaceAdmission
 	a.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		a.installed, a.checkpoint, a.checkpointSeqno = true, base, seqno
+		a.noteReplacementLocked(next, nextSeqno)
 		refused, unknown = a.installCoverLocked(checkpoint, inCheckpoint, r.positions, a.so.GetPeerID().String(), held.Get)
 		broadcast()
 	})

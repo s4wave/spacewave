@@ -205,3 +205,141 @@ func TestCursorWaitsPastACheckpoint(t *testing.T) {
 		t.Fatalf("the cursor saved %d positions, want %d", a.replay.saved, want)
 	}
 }
+
+// TestCheckpointReplacingWorldServesNewEngine checks that a checkpoint install
+// that leaves the head below the published one retires the serving engine and
+// serves a new one at the lower head, and that a wait parked past the old head
+// through a RefCountEngine returns the new head's seqno instead of hanging.
+func TestCheckpointReplacingWorldServesNewEngine(t *testing.T) {
+	// Build a World of two commits and a lower one of one commit.
+	ctx := t.Context()
+	r, start := newWorldReplay(t)
+	low := createOn(ctx, t, r, start, "low")
+	high := createOn(ctx, t, r, createOn(ctx, t, r, start, "a"), "b")
+	lowSeqno, err := r.seqno(ctx, low)
+	if err != nil {
+		t.Fatal(err)
+	}
+	highSeqno, err := r.seqno(ctx, high)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lowSeqno >= highSeqno {
+		t.Fatalf("lower World at seqno %d, higher at %d", lowSeqno, highSeqno)
+	}
+
+	// Install the higher World and serve it.
+	a := r.a
+	a.replay, a.queue, a.installed = r, &opQueue{}, true
+	a.so = &servedSpace{SharedObject: a.so}
+	r.base, r.baseSeqno = high, highSeqno
+	if err := a.installHead(ctx); err != nil {
+		t.Fatal(err)
+	}
+	runCtx, stop := context.WithCancel(ctx)
+	served := make(chan error, 1)
+	go func() { served <- a.serveEngines(runCtx) }()
+	t.Cleanup(func() {
+		stop()
+		if err := <-served; err != nil {
+			t.Errorf("serving ended with %v", err)
+		}
+	})
+	engine := world.NewRefCountEngine(ctx, true, func(ctx context.Context, _ func()) (*world.Engine, func(), error) {
+		eng, release, err := a.AcquireEngine(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		release()
+		var we world.Engine = eng
+		return &we, func() {}, nil
+	})
+	t.Cleanup(engine.ClearContext)
+	if seqno, err := engine.GetSeqno(ctx); err != nil || seqno != highSeqno {
+		t.Fatalf("served seqno = %d, %v; want %d", seqno, err, highSeqno)
+	}
+	first, release, err := a.AcquireEngine(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+
+	// Park a wait past the head, then install the lower World as a
+	// checkpoint that dropped the replay positions.
+	waited := make(chan error, 1)
+	var waitedSeqno uint64
+	go func() {
+		var err error
+		waitedSeqno, err = engine.WaitSeqno(ctx, highSeqno+1)
+		waited <- err
+	}()
+	r.base, r.baseSeqno = low, lowSeqno
+	a.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		a.noteReplacementLocked(low, lowSeqno)
+		broadcast()
+	})
+	if err := a.installHead(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// The wait returns the lower World's seqno, and a new engine serves it.
+	select {
+	case err := <-waited:
+		if err != nil || waitedSeqno != lowSeqno {
+			t.Fatalf("WaitSeqno across the replacement = %d, %v; want %d", waitedSeqno, err, lowSeqno)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("WaitSeqno hangs on the replaced World")
+	}
+	next, release, err := a.AcquireEngine(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if next == first {
+		t.Fatal("the replaced World is still served by its old engine")
+	}
+	if seqno, err := next.GetSeqno(ctx); err != nil || seqno != lowSeqno {
+		t.Fatalf("new engine seqno = %d, %v; want %d", seqno, err, lowSeqno)
+	}
+
+	// A later install at or above the head replaces nothing.
+	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		a.noteReplacementLocked(low, lowSeqno)
+	})
+	if a.worldGen != 1 {
+		t.Fatalf("World replacements = %d, want 1", a.worldGen)
+	}
+}
+
+// servedSpace is a SharedObject whose state is an empty order, which replay
+// has reached at height zero.
+type servedSpace struct {
+	sobject.SharedObject
+}
+
+// GetSharedObjectState returns the empty order.
+func (s *servedSpace) GetSharedObjectState(context.Context) (sobject.SharedObjectStateSnapshot, error) {
+	return servedSnapshot{}, nil
+}
+
+// servedSnapshot is an empty order: a default config and a checkpoint at
+// height zero with no operations above it.
+type servedSnapshot struct {
+	sobject.SharedObjectStateSnapshot
+}
+
+// GetConfig returns an empty config.
+func (servedSnapshot) GetConfig(context.Context) (*sobject.SharedObjectConfig, error) {
+	return &sobject.SharedObjectConfig{}, nil
+}
+
+// GetCheckpoint returns the checkpoint at height zero.
+func (servedSnapshot) GetCheckpoint(context.Context) (*sobject.SOCheckpointInner, error) {
+	return &sobject.SOCheckpointInner{}, nil
+}
+
+// GetOperationSet returns no operations.
+func (servedSnapshot) GetOperationSet(context.Context) (*sobject.SOOperationSet, error) {
+	return sobject.NewSOOperationSet("space", &sobject.SOCheckpointInner{}), nil
+}

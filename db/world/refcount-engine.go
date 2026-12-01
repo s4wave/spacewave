@@ -96,11 +96,23 @@ func (e *RefCountEngine) NewTransaction(ctx context.Context, write bool) (Tx, er
 // engine retired, so a call made across a remount reaches the engine that
 // serves the World.
 func (e *RefCountEngine) access(ctx context.Context, cb func(ctx context.Context, val *Engine) error) error {
+	return e.accessSuccessor(ctx, func(ctx context.Context, val *Engine, _ bool) error {
+		return cb(ctx, val)
+	})
+}
+
+// accessSuccessor is access, telling cb whether it runs on the successor of an
+// engine that retired during an earlier run of cb.
+func (e *RefCountEngine) accessSuccessor(ctx context.Context, cb func(ctx context.Context, val *Engine, successor bool) error) error {
+	successor := false
 	for tries := 0; ; tries++ {
-		err := e.rc.Access(ctx, cb)
+		err := e.rc.Access(ctx, func(ctx context.Context, val *Engine) error {
+			return cb(ctx, val, successor)
+		})
 		if !e.retired(err, tries) {
 			return err
 		}
+		successor = true
 	}
 }
 
@@ -235,32 +247,69 @@ func (e *RefCountEngine) GetSeqno(ctx context.Context) (uint64, error) {
 	return seqno, err
 }
 
-// WaitSeqno waits for the seqno of the world state to be >= value.
-// Returns nil when the condition is reached.
-// If value == 0, this might return immediately unconditionally.
+// WaitSeqno waits for the seqno of the world state to be >= value and returns
+// it. If value == 0, this might return immediately unconditionally.
+//
+// An engine that retires during the wait hands it to its successor. A
+// successor below value serves a World that replaced the old one, such as the
+// World a checkpoint installed over a diverged replay, so seqnos at and below
+// the old head may name other states. The wait then returns the successor's
+// seqno, below value, instead of waiting for value on the replaced World, and
+// the caller reads the World again. This is the one place a replacement is
+// visible: one engine's seqno never moves backward.
 func (e *RefCountEngine) WaitSeqno(ctx context.Context, value uint64) (uint64, error) {
 	var seqno uint64
-	err := e.access(ctx, func(ctx context.Context, val *Engine) error {
+	err := e.accessSuccessor(ctx, func(ctx context.Context, val *Engine, successor bool) error {
+		// Return a replaced World's seqno instead of waiting past it.
 		var err error
+		if successor {
+			if seqno, err = (*val).GetSeqno(ctx); err != nil || seqno < value {
+				return err
+			}
+		}
+
+		// Wait on the engine.
 		seqno, err = (*val).WaitSeqno(ctx, value)
 		return err
 	})
 	return seqno, err
 }
 
-// WaitObjectRev waits until the object at key reaches rev.
+// WaitObjectRev waits until the object at key reaches rev. Like WaitSeqno, a
+// wait an engine's retirement hands to a successor whose object is below rev
+// returns that revision: the successor serves a World that replaced the old one.
 func (e *RefCountEngine) WaitObjectRev(ctx context.Context, key string, rev uint64, ignoreNotFound bool) (uint64, error) {
 	var objRev uint64
-	err := e.access(ctx, func(ctx context.Context, val *Engine) error {
+	err := e.accessSuccessor(ctx, func(ctx context.Context, val *Engine, successor bool) error {
+		// Return a replaced World's object revision instead of waiting past it.
 		var err error
+		if successor {
+			var found bool
+			if objRev, found, err = readObjectRev(ctx, *val, key); err != nil || (found && objRev < rev) {
+				return err
+			}
+		}
+
+		// Wait on the engine.
 		objRev, err = (*val).WaitObjectRev(ctx, key, rev, ignoreNotFound)
 		return err
 	})
 	return objRev, err
 }
 
+// readObjectRev reads the revision of the object at key on engine.
+func readObjectRev(ctx context.Context, engine Engine, key string) (uint64, bool, error) {
+	tx, err := engine.NewTransaction(ctx, false)
+	if err != nil {
+		return 0, false, err
+	}
+	defer tx.Discard()
+	return GetObjectRev(ctx, tx, key)
+}
+
 // WatchChanges forwards the change feed of the current engine. A restart on a
-// newly resolved engine continues after the last reported seqno.
+// newly resolved engine continues after the last reported seqno, as
+// WatchIndexedChanges describes.
 func (e *RefCountEngine) WatchChanges(
 	ctx context.Context,
 	afterSeqno uint64,
@@ -272,14 +321,31 @@ func (e *RefCountEngine) WatchChanges(
 
 // WatchIndexedChanges forwards the indexed change feed of the current engine.
 // A restart on a newly resolved engine continues after the last reported
-// seqno.
+// seqno. A successor below that seqno serves a World that replaced the old one
+// (see WaitSeqno): the feed first reports an Unknown change at the successor's
+// seqno, so the consumer reads the World again, and continues after it.
 func (e *RefCountEngine) WatchIndexedChanges(
 	ctx context.Context,
 	afterSeqno uint64,
 	interest *ChangeInterest,
 	cb func(seqno uint64, changes *ChangeSet) error,
 ) error {
-	return e.access(ctx, func(ctx context.Context, val *Engine) error {
+	return e.accessSuccessor(ctx, func(ctx context.Context, val *Engine, successor bool) error {
+		// Report a replaced World as an unknown change at its seqno.
+		if successor {
+			seqno, err := (*val).GetSeqno(ctx)
+			if err != nil {
+				return err
+			}
+			if seqno < afterSeqno {
+				if err := cb(seqno, NewUnknownChangeSet()); err != nil {
+					return err
+				}
+				afterSeqno = seqno
+			}
+		}
+
+		// Forward the engine's feed after the last reported seqno.
 		return WatchInterestedChanges(ctx, *val, afterSeqno, interest, func(seqno uint64, changes *ChangeSet) error {
 			if err := cb(seqno, changes); err != nil {
 				return err
