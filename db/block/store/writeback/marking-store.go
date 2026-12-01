@@ -32,8 +32,10 @@ var errUnmarkedWrite = errors.New("store did not mark the written blocks")
 // to mark in its transactions, such as an RPC proxy whose transactions run in
 // another process. NewTxMarkingStore then marks its writes after them.
 type MarkingStore struct {
-	// store owns the block writes.
-	store block.StoreOps
+	// ForwardRoots holds the store that owns the block writes and holds the
+	// roots. Retiring a local root lets the collector sweep superseded
+	// blocks. A marker whose block was swept is dropped without upload.
+	block.ForwardRoots
 	// mark records every written block after its write, when marker is nil
 	// or no transaction applied the marker.
 	mark MarkFunc
@@ -46,14 +48,14 @@ type MarkingStore struct {
 
 // NewMarkingStore wraps store, calling mark after each successful write.
 func NewMarkingStore(store block.StoreOps, mark MarkFunc) *MarkingStore {
-	return &MarkingStore{store: store, mark: mark}
+	return &MarkingStore{ForwardRoots: block.ForwardRoots{StoreOps: store}, mark: mark}
 }
 
 // NewTxMarkingStore wraps store, which marks every written block with marker
 // in the transaction that stores it. A write no transaction marked is marked
 // by calling mark after it, or fails when mark is nil.
 func NewTxMarkingStore(store block.StoreOps, marker kvtx.BlockMarker, mark MarkFunc) *MarkingStore {
-	return &MarkingStore{store: store, marker: marker, mark: mark}
+	return &MarkingStore{ForwardRoots: block.ForwardRoots{StoreOps: store}, marker: marker, mark: mark}
 }
 
 // NewFillMarkingStore wraps a packed store that diverts, marking only its
@@ -62,44 +64,44 @@ func NewTxMarkingStore(store block.StoreOps, marker kvtx.BlockMarker, mark MarkF
 // in the local store as a full value, and one read from a peer the backend
 // lacks uploads and stays resident only through its marker.
 func NewFillMarkingStore(m *MarkingStore) *MarkingStore {
-	return &MarkingStore{store: m.store, mark: m.mark, marker: m.marker, fillsOnly: true}
+	return &MarkingStore{ForwardRoots: block.ForwardRoots{StoreOps: m.StoreOps}, mark: m.mark, marker: m.marker, fillsOnly: true}
 }
 
 // GetStoreParts returns the wrapped store.
 func (m *MarkingStore) GetStoreParts() []block.StorePart {
-	return []block.StorePart{{Label: "inner", Store: m.store}}
+	return []block.StorePart{{Label: "inner", Store: m.StoreOps}}
 }
 
 // GetHashType returns the inner store hash type.
 func (m *MarkingStore) GetHashType() hash.HashType {
-	return m.store.GetHashType()
+	return m.StoreOps.GetHashType()
 }
 
 // GetSupportedFeatures returns the inner store native feature bitset.
 func (m *MarkingStore) GetSupportedFeatures() block.StoreFeature {
-	return m.store.GetSupportedFeatures()
+	return m.StoreOps.GetSupportedFeatures()
 }
 
 // BeginReadOperation opens a read scope on the inner store.
 func (m *MarkingStore) BeginReadOperation(ctx context.Context) (block.StoreOps, func(), error) {
-	store, release, err := m.store.BeginReadOperation(ctx)
+	store, release, err := m.StoreOps.BeginReadOperation(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	return &MarkingStore{store: store, mark: m.mark, marker: m.marker, fillsOnly: m.fillsOnly}, release, nil
+	return &MarkingStore{ForwardRoots: block.ForwardRoots{StoreOps: store}, mark: m.mark, marker: m.marker, fillsOnly: m.fillsOnly}, release, nil
 }
 
 // PutBlock stores a block and marks it, even when it already existed.
 func (m *MarkingStore) PutBlock(ctx context.Context, data []byte, opts *block.PutOpts) (*block.BlockRef, bool, error) {
 	// Store a diverted value unmarked.
 	if m.fillsOnly && !opts.GetCacheFill() {
-		return m.store.PutBlock(ctx, data, opts)
+		return m.StoreOps.PutBlock(ctx, data, opts)
 	}
 
 	// Mark in the storing transaction.
 	if m.marker != nil {
 		ctx, req := kvtx.WithBlockMarker(ctx, m.marker)
-		ref, existed, err := m.store.PutBlock(ctx, data, opts)
+		ref, existed, err := m.StoreOps.PutBlock(ctx, data, opts)
 		if err == nil && !ref.GetEmpty() && !req.Applied() {
 			err = m.markUnapplied(ctx, []Mark{{Hash: ref.GetHash(), Size: int64(len(data)), At: time.Now()}})
 		}
@@ -107,7 +109,7 @@ func (m *MarkingStore) PutBlock(ctx context.Context, data []byte, opts *block.Pu
 	}
 
 	// Store the block, then mark it when the write landed.
-	ref, existed, err := m.store.PutBlock(ctx, data, opts)
+	ref, existed, err := m.StoreOps.PutBlock(ctx, data, opts)
 	if err == nil && !ref.GetEmpty() {
 		err = m.mark(ctx, []Mark{{Hash: ref.GetHash(), Size: int64(len(data)), At: time.Now()}})
 	}
@@ -120,7 +122,7 @@ func (m *MarkingStore) PutBlockBatch(ctx context.Context, entries []*block.PutBa
 	// flag, so every fill comes by PutBlock. A block batched anyway diverts
 	// and uploads in its pack.
 	if m.fillsOnly {
-		existed, err := m.store.PutBlockBatch(ctx, entries)
+		existed, err := m.StoreOps.PutBlockBatch(ctx, entries)
 		if err != nil {
 			return nil, err
 		}
@@ -131,7 +133,7 @@ func (m *MarkingStore) PutBlockBatch(ctx context.Context, entries []*block.PutBa
 	// Mark in the storing transaction.
 	if m.marker != nil {
 		ctx, req := kvtx.WithBlockMarker(ctx, m.marker)
-		existed, err := m.store.PutBlockBatch(ctx, entries)
+		existed, err := m.StoreOps.PutBlockBatch(ctx, entries)
 		if err != nil {
 			return nil, err
 		}
@@ -144,7 +146,7 @@ func (m *MarkingStore) PutBlockBatch(ctx context.Context, entries []*block.PutBa
 
 	// Store the batch, then mark it. A failed marker returns an error.
 	// Repeating the batch repairs the markers.
-	existed, err := m.store.PutBlockBatch(ctx, entries)
+	existed, err := m.StoreOps.PutBlockBatch(ctx, entries)
 	if err != nil {
 		return nil, err
 	}
@@ -204,27 +206,27 @@ func (m *MarkingStore) markEntries(ctx context.Context, entries []*block.PutBatc
 
 // GetBlock gets a block by reference.
 func (m *MarkingStore) GetBlock(ctx context.Context, ref *block.BlockRef) ([]byte, bool, error) {
-	return m.store.GetBlock(ctx, ref)
+	return m.StoreOps.GetBlock(ctx, ref)
 }
 
 // GetStoredBlock forwards to the inner store.
 func (m *MarkingStore) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
-	return m.store.GetStoredBlock(ctx, ref)
+	return m.StoreOps.GetStoredBlock(ctx, ref)
 }
 
 // GetBlockExists checks if a block exists.
 func (m *MarkingStore) GetBlockExists(ctx context.Context, ref *block.BlockRef) (bool, error) {
-	return m.store.GetBlockExists(ctx, ref)
+	return m.StoreOps.GetBlockExists(ctx, ref)
 }
 
 // GetBlockExistsBatch forwards batched existence probes to the inner store.
 func (m *MarkingStore) GetBlockExistsBatch(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
-	return m.store.GetBlockExistsBatch(ctx, refs)
+	return m.StoreOps.GetBlockExistsBatch(ctx, refs)
 }
 
 // RmBlock removes a block.
 func (m *MarkingStore) RmBlock(ctx context.Context, ref *block.BlockRef) error {
-	if err := m.store.RmBlock(ctx, ref); err != nil {
+	if err := m.StoreOps.RmBlock(ctx, ref); err != nil {
 		return err
 	}
 	m.invalidate(ctx, ref)
@@ -233,17 +235,17 @@ func (m *MarkingStore) RmBlock(ctx context.Context, ref *block.BlockRef) error {
 
 // StatBlock returns block metadata.
 func (m *MarkingStore) StatBlock(ctx context.Context, ref *block.BlockRef) (*block.BlockStat, error) {
-	return m.store.StatBlock(ctx, ref)
+	return m.StoreOps.StatBlock(ctx, ref)
 }
 
 // Sync forwards the durability barrier to the inner store.
 func (m *MarkingStore) Sync(ctx context.Context) (bool, error) {
-	return m.store.Sync(ctx)
+	return m.StoreOps.Sync(ctx)
 }
 
 // invalidate drops decoded values for a removed block when the store caches them.
 func (m *MarkingStore) invalidate(ctx context.Context, ref *block.BlockRef) {
-	if invalidator, ok := m.store.(decodedBlockRefInvalidator); ok {
+	if invalidator, ok := m.StoreOps.(decodedBlockRefInvalidator); ok {
 		invalidator.InvalidateDecodedBlockRef(ctx, ref)
 	}
 }

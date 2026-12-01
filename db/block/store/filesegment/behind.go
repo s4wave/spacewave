@@ -10,13 +10,19 @@ import (
 // to primary, and a read that primary misses, or fails, reads the files. A
 // file is its block's copy, so a file hit fills nothing into primary.
 func (s *Store) Behind(primary block.StoreOps) block.StoreOps {
-	return &behind{StoreOps: primary, files: s}
+	return s.behind(primary)
+}
+
+// behind returns primary with the files behind it.
+func (s *Store) behind(primary block.StoreOps) *behind {
+	return &behind{ForwardRoots: block.ForwardRoots{StoreOps: primary}, files: s}
 }
 
 // behind reads a store, then the linked files.
 type behind struct {
-	// StoreOps is the primary store, which takes every write.
-	block.StoreOps
+	// ForwardRoots holds the primary store, which takes every write and
+	// holds the roots.
+	block.ForwardRoots
 	// files serves the linked files.
 	files *Store
 }
@@ -27,7 +33,16 @@ func (b *behind) BeginReadOperation(ctx context.Context) (block.StoreOps, func()
 	if err != nil {
 		return nil, nil, err
 	}
-	return &behind{StoreOps: primary, files: b.files}, release, nil
+	return b.files.behind(primary), release, nil
+}
+
+// OpenStage opens a stage on the primary store, still read behind the files.
+func (b *behind) OpenStage(ctx context.Context) (block.StoreOps, func(), error) {
+	staged, release, err := block.OpenStage(ctx, b.StoreOps)
+	if err != nil {
+		return nil, nil, err
+	}
+	return b.files.behind(staged), release, nil
 }
 
 // GetBlock reads primary, then the files.
@@ -161,4 +176,8 @@ func (b *behind) StatBlock(ctx context.Context, ref *block.BlockRef) (*block.Blo
 }
 
 // _ is a type assertion
-var _ block.StoreOps = (*behind)(nil)
+var (
+	_ block.StoreOps    = (*behind)(nil)
+	_ block.LeasedRoots = (*behind)(nil)
+	_ block.RootProofs  = (*behind)(nil)
+)

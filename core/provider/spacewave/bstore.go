@@ -358,17 +358,17 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 	// supplied by demand-driven DEX. The lower wrapper observes the single
 	// Cloud fallback.
 	sourceUpper := &sourceTrackingStore{
-		StoreOps:   upper,
-		telemetry:  &t.a.syncTelemetry,
-		bstoreID:   t.id,
-		source:     SyncTelemetryBlockSourceDirect,
-		upperCache: true,
+		ForwardRoots: block.ForwardRoots{StoreOps: upper},
+		telemetry:    &t.a.syncTelemetry,
+		bstoreID:     t.id,
+		source:       SyncTelemetryBlockSourceDirect,
+		upperCache:   true,
 	}
 	sourceLower := &sourceTrackingStore{
-		StoreOps:  lower,
-		telemetry: &t.a.syncTelemetry,
-		bstoreID:  t.id,
-		source:    SyncTelemetryBlockSourceCloud,
+		ForwardRoots: block.ForwardRoots{StoreOps: lower},
+		telemetry:    &t.a.syncTelemetry,
+		bstoreID:     t.id,
+		source:       SyncTelemetryBlockSourceCloud,
 	}
 
 	// Resolve the account signer separately for each sync request.
@@ -533,7 +533,8 @@ func (t *bstoreTracker) buildBucketConf() (*bucket.Config, error) {
 
 // sourceTrackingStore records the source that satisfied completed block reads.
 type sourceTrackingStore struct {
-	block.StoreOps
+	// ForwardRoots holds the observed store, which holds the roots.
+	block.ForwardRoots
 	// telemetry receives source observations for bstoreID.
 	telemetry *synctelemetry.Store
 	// bstoreID identifies the block store whose read source is recorded.
@@ -567,14 +568,6 @@ func (s *sourceTrackingStore) with(ops block.StoreOps) *sourceTrackingStore {
 	return &scoped
 }
 
-// HoldsRoots reports whether the observed store holds roots.
-func (s *sourceTrackingStore) HoldsRoots() bool { return block.HoldsRoots(s.StoreOps) }
-
-// PinRoot pins a root on the observed store.
-func (s *sourceTrackingStore) PinRoot(ctx context.Context, ref *block.BlockRef) (func(), error) {
-	return block.PinRoot(ctx, s.StoreOps, ref)
-}
-
 // OpenStage opens a stage on the observed store and observes its reads.
 func (s *sourceTrackingStore) OpenStage(ctx context.Context) (block.StoreOps, func(), error) {
 	staged, release, err := block.OpenStage(ctx, s.StoreOps)
@@ -582,31 +575,6 @@ func (s *sourceTrackingStore) OpenStage(ctx context.Context) (block.StoreOps, fu
 		return nil, nil, err
 	}
 	return s.with(staged), release, nil
-}
-
-// ReleaseRoots drops a stage's holds on the observed store.
-func (s *sourceTrackingStore) ReleaseRoots(ctx context.Context, refs []*block.BlockRef) error {
-	return block.ReleaseRoots(ctx, s.StoreOps, refs)
-}
-
-// MarkRootsComplete records completion proofs in the observed store.
-func (s *sourceTrackingStore) MarkRootsComplete(ctx context.Context, roots []*block.BlockRef) error {
-	return block.MarkRootsComplete(ctx, s.StoreOps, roots)
-}
-
-// RootsComplete reads completion proofs from the observed store.
-func (s *sourceTrackingStore) RootsComplete(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
-	return block.RootsComplete(ctx, s.StoreOps, refs)
-}
-
-// HeldRoots reads which blocks the observed store holds.
-func (s *sourceTrackingStore) HeldRoots(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
-	return block.HeldRoots(ctx, s.StoreOps, refs)
-}
-
-// HoldCompleteRoots holds proved roots under the observed store's stage.
-func (s *sourceTrackingStore) HoldCompleteRoots(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
-	return block.HoldCompleteRoots(ctx, s.StoreOps, refs)
 }
 
 // GetBlock records the cache, direct, or Cloud source of a successful read.
@@ -927,4 +895,6 @@ var (
 	_ block.StoreParts          = (*BlockStore)(nil)
 	_ block.LeasedRoots         = (*BlockStore)(nil)
 	_ block.RootProofs          = (*BlockStore)(nil)
+	_ block.LeasedRoots         = (*sourceTrackingStore)(nil)
+	_ block.RootProofs          = (*sourceTrackingStore)(nil)
 )

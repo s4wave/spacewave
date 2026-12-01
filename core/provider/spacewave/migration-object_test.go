@@ -222,7 +222,7 @@ func TestCloudMigrationSpaceCopyHeld(t *testing.T) {
 	key, pid := generateTestKeypair(t)
 	client := newTestPublicationClient(server, key, pid)
 	syncer := newDirtySyncExecuteTestController(t, client, nil)
-	upper := &sourceTrackingStore{StoreOps: volume_controller.NewBucketStore(vol, &bucket.Config{Id: "cloud-cache", Rev: 1})}
+	upper := &sourceTrackingStore{ForwardRoots: block.ForwardRoots{StoreOps: volume_controller.NewBucketStore(vol, &bucket.Config{Id: "cloud-cache", Rev: 1})}}
 	overlay := newCloudOverlay(ctx, syncer.le, newSyncTestBlockStore(), block_store_writeback.NewMarkingStore(upper, syncer.MarkDirty))
 	src := newSyncTestBlockStore()
 	root, _, err := src.PutBlock(ctx, []byte("space root"), nil)

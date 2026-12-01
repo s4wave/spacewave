@@ -853,17 +853,17 @@ func TestCloudOverlayFallsThroughOnceAndRecordsCloudSource(t *testing.T) {
 	}
 	upper := newWrapperForwardTestStore("upper", hash.HashType_HashType_SHA256)
 	sourceUpper := &sourceTrackingStore{
-		StoreOps:   upper,
-		telemetry:  &acc.syncTelemetry,
-		bstoreID:   "block-store",
-		source:     SyncTelemetryBlockSourceDirect,
-		upperCache: true,
+		ForwardRoots: block.ForwardRoots{StoreOps: upper},
+		telemetry:    &acc.syncTelemetry,
+		bstoreID:     "block-store",
+		source:       SyncTelemetryBlockSourceDirect,
+		upperCache:   true,
 	}
 	sourceLower := &sourceTrackingStore{
-		StoreOps:  lower,
-		telemetry: &acc.syncTelemetry,
-		bstoreID:  "block-store",
-		source:    SyncTelemetryBlockSourceCloud,
+		ForwardRoots: block.ForwardRoots{StoreOps: lower},
+		telemetry:    &acc.syncTelemetry,
+		bstoreID:     "block-store",
+		source:       SyncTelemetryBlockSourceCloud,
 	}
 
 	// Read through the Cloud overlay and verify that each store is tried once.
@@ -903,11 +903,11 @@ func TestCloudOverlayRecordsDirectDemandSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	sourceUpper := &sourceTrackingStore{
-		StoreOps:   &networkLookupTestStore{StoreOps: network},
-		telemetry:  &acc.syncTelemetry,
-		bstoreID:   "block-store",
-		source:     SyncTelemetryBlockSourceDirect,
-		upperCache: true,
+		ForwardRoots: block.ForwardRoots{StoreOps: &networkLookupTestStore{StoreOps: network}},
+		telemetry:    &acc.syncTelemetry,
+		bstoreID:     "block-store",
+		source:       SyncTelemetryBlockSourceDirect,
+		upperCache:   true,
 	}
 
 	// Read the block through the direct demand wrapper.
@@ -970,7 +970,7 @@ func TestBlockStoreParts(t *testing.T) {
 	// Build a handle over the cloud overlay.
 	ctx := t.Context()
 	le := logrus.NewEntry(logrus.New())
-	cloud := &sourceTrackingStore{StoreOps: block_mock.NewMockStore(0)}
+	cloud := &sourceTrackingStore{ForwardRoots: block.ForwardRoots{StoreOps: block_mock.NewMockStore(0)}}
 	cache := block_store_writeback.NewMarkingStore(block_mock.NewMockStore(0), nil)
 	handle := &BlockStore{
 		store: block_store.NewStore("test", newCloudOverlay(ctx, le, cloud, cache)),
