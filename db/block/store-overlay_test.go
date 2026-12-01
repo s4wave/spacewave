@@ -2,6 +2,7 @@ package block_test
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -364,5 +365,79 @@ func TestStoreOverlayReadbackCopiesData(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for writeback to upper")
+	}
+}
+
+// pinningTestStore holds roots and refuses a pin on a block it lacks, as a
+// Volume does.
+type pinningTestStore struct {
+	block.StoreOps
+
+	// pins counts the pins taken.
+	pins int
+}
+
+// HoldsRoots reports that the store holds roots.
+func (s *pinningTestStore) HoldsRoots() bool { return true }
+
+// PinRoot pins a stored root and refuses a missing one.
+func (s *pinningTestStore) PinRoot(ctx context.Context, ref *block.BlockRef) (func(), error) {
+	found, err := s.GetBlockExists(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, block.NotFoundError(ref)
+	}
+	s.pins++
+	return func() {}, nil
+}
+
+// OpenStage returns the store itself.
+func (s *pinningTestStore) OpenStage(context.Context) (block.StoreOps, func(), error) {
+	return s, func() {}, nil
+}
+
+// ReleaseRoots releases nothing.
+func (s *pinningTestStore) ReleaseRoots(context.Context, []*block.BlockRef) error { return nil }
+
+// TestStoreOverlayPinsRootsTheWriteStoreHolds checks that a write-cache
+// overlay pins a root its cache holds, takes no pin on a root only its
+// backing store holds, and refuses a root neither holds.
+func TestStoreOverlayPinsRootsTheWriteStoreHolds(t *testing.T) {
+	// Seed one block in each store.
+	ctx := context.Background()
+	lower := newOverlayMemoryStore()
+	upper := &pinningTestStore{StoreOps: newOverlayMemoryStore()}
+	lowerRef, _, err := lower.PutBlock(ctx, []byte("backing"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upperRef, _, err := upper.PutBlock(ctx, []byte("cached"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlay := block.NewOverlay(ctx, nil, lower, upper, block.OverlayMode_UPPER_WRITE_CACHE, 0, nil)
+
+	// The cache pins its own root.
+	if _, err := block.PinRoot(ctx, overlay, upperRef); err != nil {
+		t.Fatal(err)
+	}
+	if upper.pins != 1 {
+		t.Fatalf("cached root pins = %d, want 1", upper.pins)
+	}
+
+	// A root only the backing store holds is accepted without a pin.
+	if _, err := block.PinRoot(ctx, overlay, lowerRef); err != nil {
+		t.Fatal(err)
+	}
+	if upper.pins != 1 {
+		t.Fatalf("backing root pins = %d, want 1", upper.pins)
+	}
+
+	// A root neither store holds is refused.
+	missing := mustBuildBlockRef(t, []byte("missing"))
+	if _, err := block.PinRoot(ctx, overlay, missing); !errors.Is(err, block.ErrNotFound) {
+		t.Fatalf("missing root pin error = %v, want ErrNotFound", err)
 	}
 }

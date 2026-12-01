@@ -3,6 +3,7 @@ package block
 import (
 	"bytes"
 	"context"
+	"errors"
 	"time"
 
 	"github.com/s4wave/spacewave/net/hash"
@@ -507,9 +508,37 @@ func (o *StoreOverlay) SetRoots(ctx context.Context, entries []*PutBatchEntry, r
 }
 
 // PinRoot pins a root on the held store.
+//
+// Invariant: a root the held store lacks is accepted unpinned only when the
+// backing store holds it. The held store's collector frees only the held
+// store's copies, which stay readable through the backing store.
+//
+// Precondition: a root the backing store holds never references a block only
+// the held store has, such as a local write not yet uploaded. A write-cache
+// overlay over a remote meets it when the remote accepts a reference only
+// after the bytes it reaches.
 func (o *StoreOverlay) PinRoot(ctx context.Context, ref *BlockRef) (func(), error) {
-	if h := o.held(); h != nil {
-		return PinRoot(ctx, h, ref)
+	// Pin on the held store, which refuses a root it lacks.
+	h := o.held()
+	if h == nil {
+		return func() {}, nil
+	}
+	release, err := PinRoot(ctx, h, ref)
+	if !errors.Is(err, ErrNotFound) {
+		return release, err
+	}
+
+	// Accept a root the other store holds without a pin.
+	other := o.upper
+	if o.writeStore() == &o.upper {
+		other = o.lower
+	}
+	found, ferr := other.GetBlockExists(ctx, ref)
+	if ferr != nil {
+		return nil, ferr
+	}
+	if !found {
+		return nil, err
 	}
 	return func() {}, nil
 }
