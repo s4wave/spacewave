@@ -44,9 +44,9 @@ func TestNoCloudPairingDirect(t *testing.T) {
 	t.Cleanup(cancel)
 
 	// Mount a fresh local session on each side.
-	sdkA := mountFreshLocalSession(ctx, t, sessA)
+	sdkA, _ := mountFreshLocalSession(ctx, t, sessA)
 	defer sdkA.Release()
-	sdkB := mountFreshLocalSession(ctx, t, sessB)
+	sdkB, _ := mountFreshLocalSession(ctx, t, sessB)
 	defer sdkB.Release()
 
 	// Watch pairing status on both sessions.
@@ -99,9 +99,9 @@ func TestNoCloudPairingDirect(t *testing.T) {
 }
 
 // mountFreshLocalSession creates a brand-new local provider account on the
-// session and mounts the resulting session resource. The returned SDK Session
-// must be released by the caller.
-func mountFreshLocalSession(ctx context.Context, t *testing.T, sess *TestSession) *s4wave_session.Session {
+// session and mounts the resulting session resource. It returns the SDK
+// Session, which the caller must release, and the account's session index.
+func mountFreshLocalSession(ctx context.Context, t *testing.T, sess *TestSession) (*s4wave_session.Session, uint32) {
 	// Report failures at the caller.
 	t.Helper()
 
@@ -140,7 +140,7 @@ func mountFreshLocalSession(ctx context.Context, t *testing.T, sess *TestSession
 	if err != nil {
 		t.Fatalf("MountSessionByIdx %d: %v", idx, err)
 	}
-	return sdk
+	return sdk, idx
 }
 
 // expectInitialPairingStatus consumes and validates the watch's initial snapshot.

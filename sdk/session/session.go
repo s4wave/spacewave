@@ -80,6 +80,16 @@ func (s *Session) LeaveSpace(ctx context.Context, sharedObjectID, successorPeerI
 	})
 }
 
+// ListSpaceParticipants lists the participant peers of the Space with their
+// roles.
+func (s *Session) ListSpaceParticipants(ctx context.Context, sharedObjectID string) ([]*sobject.SOParticipantConfig, error) {
+	resp, err := s.service.ListSpaceParticipants(ctx, &ListSpaceParticipantsRequest{SpaceId: sharedObjectID})
+	if err != nil {
+		return nil, err
+	}
+	return resp.GetParticipants(), nil
+}
+
 // RemoveSpaceParticipants removes the participant peers from the Space in one
 // configuration change.
 func (s *Session) RemoveSpaceParticipants(ctx context.Context, sharedObjectID string, peerIDs []string) (*RemoveSpaceParticipantsResponse, error) {

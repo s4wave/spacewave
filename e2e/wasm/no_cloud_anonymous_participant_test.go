@@ -40,9 +40,9 @@ func TestNoCloudAnonymousParticipantSync(t *testing.T) {
 	t.Cleanup(cancel)
 
 	// Mount the SDK session for each browser session.
-	sdkA := mountFreshLocalSession(ctx, t, sessA)
+	sdkA, _ := mountFreshLocalSession(ctx, t, sessA)
 	defer sdkA.Release()
-	sdkB := mountFreshLocalSession(ctx, t, sessB)
+	sdkB, _ := mountFreshLocalSession(ctx, t, sessB)
 	defer sdkB.Release()
 
 	// Open pairing status watches on both sides.
