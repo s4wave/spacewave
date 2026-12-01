@@ -16,6 +16,7 @@ import (
 	"github.com/s4wave/spacewave/db/block/blob"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
 	block_store "github.com/s4wave/spacewave/db/block/store"
+	block_store_testing "github.com/s4wave/spacewave/db/block/store/test"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	transform_blockenc "github.com/s4wave/spacewave/db/block/transform/blockenc"
 	kvtx_kvtest "github.com/s4wave/spacewave/db/kvtx/kvtest"
@@ -56,6 +57,13 @@ func writeRandom(t testing.TB, path string, n int, seed uint64) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+// TestBehindForwardsRoots checks that a store read behind linked files holds
+// roots, pins and stages on its primary store, so a World written through it
+// can move its named roots.
+func TestBehindForwardsRoots(t *testing.T) {
+	block_store_testing.RequireStageHold(t, NewStore(newIndex()).Behind)
 }
 
 // TestAddressMatchesBuildBlob checks that addressing a file yields the chunk
