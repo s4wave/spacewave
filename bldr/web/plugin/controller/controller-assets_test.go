@@ -68,9 +68,40 @@ func (f *pinnedFiles) Close() error {
 	return nil
 }
 
+// loadRecorder records the LoadPlugin directives added to the bus.
+type loadRecorder struct {
+	// loads receives each LoadPlugin directive.
+	loads chan bldr_plugin.LoadPlugin
+}
+
+// GetControllerInfo returns information about the controller.
+func (r *loadRecorder) GetControllerInfo() *controller.Info {
+	return controller.NewInfo("test/load-recorder", Version, "load recorder")
+}
+
+// Execute waits for the context to end.
+func (r *loadRecorder) Execute(ctx context.Context) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// HandleDirective records LoadPlugin and resolves nothing.
+func (r *loadRecorder) HandleDirective(ctx context.Context, inst directive.Instance) ([]directive.Resolver, error) {
+	if load, ok := inst.GetDirective().(bldr_plugin.LoadPlugin); ok {
+		r.loads <- load
+	}
+	return nil, nil
+}
+
+// Close releases the controller.
+func (r *loadRecorder) Close() error {
+	return nil
+}
+
 // TestBindHandlerAssetsHoldsPinnedFiles checks that the plugin files selected
 // by handler URLs stay open until release, once per manifest, while unpinned
-// URLs open nothing.
+// URLs open nothing, and that the exact manifest is mounted again once the
+// execution that published its files ends.
 func TestBindHandlerAssetsHoldsPinnedFiles(t *testing.T) {
 	// Run a real bus.
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -93,7 +124,12 @@ func TestBindHandlerAssetsHoldsPinnedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer releaseFiles()
+	loads := &loadRecorder{loads: make(chan bldr_plugin.LoadPlugin, 4)}
+	releaseLoads, err := b.AddController(ctx, loads, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseLoads()
 
 	// Publish the pinned entry, its package prefix, and its stylesheet, with
 	// an unpinned package that must not be requested.
@@ -118,6 +154,24 @@ func TestBindHandlerAssetsHoldsPinnedFiles(t *testing.T) {
 	}
 	if held := files.held.Load(); held != 1 {
 		t.Fatalf("held %d pinned filesystems, want 1", held)
+	}
+
+	// While the execution publishes the files, nothing else is loaded.
+	select {
+	case load := <-loads.loads:
+		t.Fatalf("loaded %s while its files were published", load.LoadPluginID())
+	default:
+	}
+
+	// Ending that execution mounts the exact manifest's files.
+	releaseFiles()
+	select {
+	case load := <-loads.loads:
+		if load.LoadPluginID() != "spacewave-app" || load.LoadPluginManifestRoot() != root.MarshalString() || !load.LoadPluginServeAssets() {
+			t.Fatalf("loaded %s at %q serving assets %v, want the pinned assets", load.LoadPluginID(), load.LoadPluginManifestRoot(), load.LoadPluginServeAssets())
+		}
+	case <-ctx.Done():
+		t.Fatal("the files were not pinned after their execution ended")
 	}
 
 	// Releasing the binding closes the handle.
