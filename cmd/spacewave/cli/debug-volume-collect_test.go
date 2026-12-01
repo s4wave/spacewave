@@ -331,8 +331,9 @@ func TestDebugVolumeHolders(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Confirm the parent's structural flags and the child relationship in its TSV row.
-	want := strings.Join([]string{"1", parent.MarshalString(), child.MarshalString(), "1", "0",
+	// Confirm the parent's structural flags and the child relationship in its
+	// TSV row. The parent was born at one holder, so it has no count record.
+	want := strings.Join([]string{"1", parent.MarshalString(), child.MarshalString(), noCountRecord, "0",
 		"true", "true", "true", "false", "false", "false", "false", "", "", ""}, "\t") + "\n"
 	if !strings.Contains(output.String(), want) {
 		t.Fatalf("parent row missing: %q", output.String())
