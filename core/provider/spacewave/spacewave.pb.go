@@ -8,47 +8,10 @@ import (
 	fmt "fmt"
 	io "io"
 	slices "slices"
-	strconv "strconv"
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
 )
-
-// SyncMode is the sync mode for block stores.
-type SyncMode int32
-
-const (
-	// SyncMode_CACHE only fetches blocks on demand.
-	SyncMode_SyncMode_CACHE SyncMode = 0
-	// SyncMode_MIRROR downloads all blocks from new packfiles.
-	SyncMode_SyncMode_MIRROR SyncMode = 1
-)
-
-// Enum value maps for SyncMode.
-var (
-	SyncMode_name = map[int32]string{
-		0: "SyncMode_CACHE",
-		1: "SyncMode_MIRROR",
-	}
-	SyncMode_value = map[string]int32{
-		"SyncMode_CACHE":  0,
-		"SyncMode_MIRROR": 1,
-	}
-)
-
-func (x SyncMode) Enum() *SyncMode {
-	p := new(SyncMode)
-	*p = x
-	return p
-}
-
-func (x SyncMode) String() string {
-	name, valid := SyncMode_name[int32(x)]
-	if valid {
-		return name
-	}
-	return strconv.Itoa(int(x))
-}
 
 // PendingUploadState accounts for the durable upload queue in one transaction.
 type PendingUploadState struct {
@@ -263,11 +226,6 @@ type SyncConfig struct {
 	// SizeThresholdBytes is the dirty size threshold in bytes before flushing.
 	// Zero uses 48 MiB.
 	SizeThresholdBytes uint32 `protobuf:"varint,2,opt,name=size_threshold_bytes,json=sizeThresholdBytes,proto3" json:"sizeThresholdBytes,omitempty"`
-	// AutoSync enables automatic sync on block writes.
-	// Default: true.
-	AutoSync bool `protobuf:"varint,3,opt,name=auto_sync,json=autoSync,proto3" json:"autoSync,omitempty"`
-	// SyncMode is the sync mode.
-	SyncMode SyncMode `protobuf:"varint,4,opt,name=sync_mode,json=syncMode,proto3" json:"syncMode,omitempty"`
 	// DisableCompaction stops merging small cloud packs into one replacement
 	// pack after the dirty queue drains.
 	DisableCompaction bool `protobuf:"varint,5,opt,name=disable_compaction,json=disableCompaction,proto3" json:"disableCompaction,omitempty"`
@@ -316,20 +274,6 @@ func (x *SyncConfig) GetSizeThresholdBytes() uint32 {
 		return x.SizeThresholdBytes
 	}
 	return 0
-}
-
-func (x *SyncConfig) GetAutoSync() bool {
-	if x != nil {
-		return x.AutoSync
-	}
-	return false
-}
-
-func (x *SyncConfig) GetSyncMode() SyncMode {
-	if x != nil {
-		return x.SyncMode
-	}
-	return SyncMode_SyncMode_CACHE
 }
 
 func (x *SyncConfig) GetDisableCompaction() bool {
@@ -451,8 +395,6 @@ func (m *SyncConfig) CloneVT() *SyncConfig {
 	r := new(SyncConfig)
 	r.CheckpointIntervalSecs = m.CheckpointIntervalSecs
 	r.SizeThresholdBytes = m.SizeThresholdBytes
-	r.AutoSync = m.AutoSync
-	r.SyncMode = m.SyncMode
 	r.DisableCompaction = m.DisableCompaction
 	r.PublicationLanes = m.PublicationLanes
 	r.ConfigLane = m.ConfigLane
@@ -599,12 +541,6 @@ func (this *SyncConfig) EqualVT(that *SyncConfig) bool {
 	if this.SizeThresholdBytes != that.SizeThresholdBytes {
 		return false
 	}
-	if this.AutoSync != that.AutoSync {
-		return false
-	}
-	if this.SyncMode != that.SyncMode {
-		return false
-	}
 	if this.DisableCompaction != that.DisableCompaction {
 		return false
 	}
@@ -629,46 +565,6 @@ func (this *SyncConfig) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
-}
-
-// MarshalProtoJSON marshals the SyncMode to JSON.
-func (x SyncMode) MarshalProtoJSON(s *json.MarshalState) {
-	s.WriteEnum(int32(x), SyncMode_name)
-}
-
-// MarshalText marshals the SyncMode to text.
-func (x SyncMode) MarshalText() ([]byte, error) {
-	return []byte(json.GetEnumString(int32(x), SyncMode_name)), nil
-}
-
-// MarshalJSON marshals the SyncMode to JSON.
-func (x SyncMode) MarshalJSON() ([]byte, error) {
-	return json.DefaultMarshalerConfig.Marshal(x)
-}
-
-// UnmarshalProtoJSON unmarshals the SyncMode from JSON.
-func (x *SyncMode) UnmarshalProtoJSON(s *json.UnmarshalState) {
-	v := s.ReadEnum(SyncMode_value)
-	if err := s.Err(); err != nil {
-		s.SetErrorf("could not read SyncMode enum: %v", err)
-		return
-	}
-	*x = SyncMode(v)
-}
-
-// UnmarshalText unmarshals the SyncMode from text.
-func (x *SyncMode) UnmarshalText(b []byte) error {
-	i, err := json.ParseEnumString(string(b), SyncMode_value)
-	if err != nil {
-		return err
-	}
-	*x = SyncMode(i)
-	return nil
-}
-
-// UnmarshalJSON unmarshals the SyncMode from JSON.
-func (x *SyncMode) UnmarshalJSON(b []byte) error {
-	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
 // MarshalProtoJSON marshals the PendingUploadState message to JSON.
@@ -965,16 +861,6 @@ func (x *SyncConfig) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("sizeThresholdBytes")
 		s.WriteUint32(x.SizeThresholdBytes)
 	}
-	if x.AutoSync || s.HasField("autoSync") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("autoSync")
-		s.WriteBool(x.AutoSync)
-	}
-	if x.SyncMode != 0 || s.HasField("syncMode") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("syncMode")
-		x.SyncMode.MarshalProtoJSON(s)
-	}
 	if x.DisableCompaction || s.HasField("disableCompaction") {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("disableCompaction")
@@ -1023,12 +909,6 @@ func (x *SyncConfig) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "size_threshold_bytes", "sizeThresholdBytes":
 			s.AddField("size_threshold_bytes")
 			x.SizeThresholdBytes = s.ReadUint32()
-		case "auto_sync", "autoSync":
-			s.AddField("auto_sync")
-			x.AutoSync = s.ReadBool()
-		case "sync_mode", "syncMode":
-			s.AddField("sync_mode")
-			x.SyncMode.UnmarshalProtoJSON(s)
 		case "disable_compaction", "disableCompaction":
 			s.AddField("disable_compaction")
 			x.DisableCompaction = s.ReadBool()
@@ -1325,16 +1205,6 @@ func (m *SyncConfig) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i--
 		dAtA[i] = 0x28
 	}
-	if m.SyncMode != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.SyncMode))
-		i--
-		dAtA[i] = 0x20
-	}
-	if m.AutoSync {
-		i = protobuf_go_lite.EncodeBool(dAtA, i, m.AutoSync)
-		i--
-		dAtA[i] = 0x18
-	}
 	if m.SizeThresholdBytes != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.SizeThresholdBytes))
 		i--
@@ -1416,8 +1286,6 @@ func (m *SyncConfig) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.CheckpointIntervalSecs)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.SizeThresholdBytes)
-	n += protobuf_go_lite.SizeBoolNonZero(1, m.AutoSync)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.SyncMode)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.DisableCompaction)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.PublicationLanes)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.ConfigLane)
@@ -1425,10 +1293,6 @@ func (m *SyncConfig) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.AnchorBootstrap)
 	n += len(m.unknownFields)
 	return n
-}
-
-func (x SyncMode) MarshalProtoText() string {
-	return x.String()
 }
 
 func (x *PendingUploadState) MarshalProtoText() string {
@@ -1549,14 +1413,6 @@ func (x *SyncConfig) MarshalProtoText() string {
 	if x.SizeThresholdBytes != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "size_threshold_bytes")
 		protobuf_go_lite.TextWriteUint(&sb, x.SizeThresholdBytes)
-	}
-	if x.AutoSync != false {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "auto_sync")
-		protobuf_go_lite.TextWriteBool(&sb, x.AutoSync)
-	}
-	if x.SyncMode != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "sync_mode")
-		protobuf_go_lite.TextWriteStringer(&sb, SyncMode(x.SyncMode))
 	}
 	if x.DisableCompaction != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "disable_compaction")
@@ -1958,27 +1814,6 @@ func (m *SyncConfig) UnmarshalVT(dAtA []byte) error {
 			}
 			m.SizeThresholdBytes = 0
 			m.SizeThresholdBytes, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-		case 3:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field AutoSync", wireType)
-			}
-			var v bool
-			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-			m.AutoSync = bool(v)
-		case 4:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field SyncMode", wireType)
-			}
-			m.SyncMode = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.SyncMode = SyncMode(_v)
 			if err != nil {
 				return err
 			}

@@ -66,11 +66,6 @@ message SyncConfig {
   // SizeThresholdBytes is the dirty size threshold in bytes before flushing.
   // Zero uses 48 MiB.
   uint32 size_threshold_bytes = 2;
-  // AutoSync enables automatic sync on block writes.
-  // Default: true.
-  bool auto_sync = 3;
-  // SyncMode is the sync mode.
-  SyncMode sync_mode = 4;
   // DisableCompaction stops merging small cloud packs into one replacement
   // pack after the dirty queue drains.
   bool disable_compaction = 5;
@@ -99,12 +94,4 @@ message SyncConfig {
   // content to watchers only once the cloud or a peer hydrates it. False
   // waits for the cloud state before the mount is ready.
   bool anchor_bootstrap = 9;
-}
-
-// SyncMode is the sync mode for block stores.
-enum SyncMode {
-  // SyncMode_CACHE only fetches blocks on demand.
-  SyncMode_CACHE = 0;
-  // SyncMode_MIRROR downloads all blocks from new packfiles.
-  SyncMode_MIRROR = 1;
 }

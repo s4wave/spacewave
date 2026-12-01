@@ -2,34 +2,8 @@
 // @generated from file github.com/s4wave/spacewave/core/provider/spacewave/spacewave.proto (package provider.spacewave, syntax proto3)
 /* eslint-disable */
 
-import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
-
-/**
- * SyncMode is the sync mode for block stores.
- *
- * @generated from enum provider.spacewave.SyncMode
- */
-export enum SyncMode {
-  /**
-   * SyncMode_CACHE only fetches blocks on demand.
-   */
-  SyncMode_CACHE = 0,
-
-  /**
-   * SyncMode_MIRROR downloads all blocks from new packfiles.
-   */
-  SyncMode_MIRROR = 1,
-}
-
-export const SyncMode_Enum = /* @__PURE__ */ createEnumType(
-  'provider.spacewave.SyncMode',
-  [
-    [0, 'SyncMode_CACHE'],
-    [1, 'SyncMode_MIRROR'],
-  ],
-)
 
 /**
  * PendingUploadState accounts for the durable upload queue in one transaction.
@@ -197,15 +171,6 @@ export interface SyncConfig {
    */
   sizeThresholdBytes?: number
   /**
-   * AutoSync enables automatic sync on block writes.
-   * Default: true.
-   */
-  autoSync?: boolean
-  /**
-   * SyncMode is the sync mode.
-   */
-  syncMode?: SyncMode
-  /**
    * DisableCompaction stops merging small cloud packs into one replacement
    * pack after the dirty queue drains.
    */
@@ -251,8 +216,6 @@ export const SyncConfig: MessageType<SyncConfig> =
     () => [
       [1, 'checkpoint_interval_secs', 13],
       [2, 'size_threshold_bytes', 13],
-      [3, 'auto_sync', 8],
-      [4, 'sync_mode', 14, 0, SyncMode_Enum],
       [5, 'disable_compaction', 8],
       [6, 'publication_lanes', 8],
       [7, 'config_lane', 8],
