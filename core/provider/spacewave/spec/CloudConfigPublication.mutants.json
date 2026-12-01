@@ -3,8 +3,8 @@
     "name": "a lost reply drops the durable intent",
     "replace": [
       [
-        "intent' = [intent EXCEPT !.phase = \"Reconciling\"]\n    /\\ replies' = {r",
-        "intent' = NoIntent\n    /\\ replies' = {r"
+        "    /\\ intent' = [intent EXCEPT !.phase = \"Reconciling\", !.sent = TRUE]\n    /\\ replies' = {r",
+        "    /\\ intent' = NoIntent\n    /\\ replies' = {r"
       ]
     ],
     "expect": "NothingForgotten"
@@ -13,28 +13,28 @@
     "name": "a restart forgets the stored intent",
     "replace": [
       [
-        "/\\ intent' = IF intent.phase = \"Queued\"\n                 THEN [intent EXCEPT !.phase = \"Reconciling\"] ELSE intent",
-        "/\\ intent' = NoIntent"
+        "    /\\ intent' = IF intent.phase = \"Queued\"\n                 THEN [intent EXCEPT !.phase = \"Reconciling\", !.sent = TRUE]\n                 ELSE intent",
+        "    /\\ intent' = NoIntent"
       ]
     ],
     "expect": "NothingForgotten"
   },
   {
-    "name": "a refused post installs the change",
+    "name": "a refusal settles the change accepted",
     "replace": [
       [
-        "    /\\ IF r.ok\n",
-        "    /\\ IF TRUE\n"
+        "       THEN /\\ intent' = [intent EXCEPT !.phase = r.res]",
+        "       THEN /\\ intent' = [intent EXCEPT !.phase = \"Accepted\"]"
       ]
     ],
-    "expect": "AuthorityAfterServer"
+    "expect": "CallerOutcomeTrue"
   },
   {
     "name": "a stale reply settles the current change",
     "replace": [
       [
-        "/\\ r \\in replies /\\ open /\\ r.n = sending",
-        "/\\ r \\in replies /\\ open /\\ sending # 0"
+        "/\\ r \\in replies /\\ r.res = \"ok\" /\\ Admits /\\ r.n = sending",
+        "/\\ r \\in replies /\\ r.res = \"ok\" /\\ Admits /\\ sending # 0"
       ]
     ],
     "expect": "AuthorityAfterServer"
@@ -47,8 +47,8 @@
         "    /\\ posts' = posts + 1 /\\ sending' = posts + 1 /\\ writer' = \"pub\"\n"
       ],
       [
-        "    /\\ UNCHANGED <<cloud, local, intent, base, prereq, opBefore, pc, outcome,\n                   writer, cfgMu, replies,",
-        "    /\\ UNCHANGED <<cloud, local, intent, base, prereq, opBefore, pc, outcome,\n                   cfgMu, replies,"
+        "    /\\ UNCHANGED <<chain, lanes, base, prereq, pc, outcome, writer, cfgMu,\n                   replies,",
+        "    /\\ UNCHANGED <<chain, lanes, base, prereq, pc, outcome, cfgMu,\n                   replies,"
       ]
     ],
     "expect": "HTTPWithoutWriter"
@@ -57,8 +57,8 @@
     "name": "an ended host installs a late commit",
     "replace": [
       [
-        "/\\ r \\in replies /\\ open /\\ r.n = sending",
-        "/\\ r \\in replies /\\ r.n = sending"
+        "/\\ r \\in replies /\\ r.res = \"ok\" /\\ Admits /\\ r.n = sending",
+        "/\\ r \\in replies /\\ r.res = \"ok\" /\\ r.n = sending"
       ]
     ],
     "expect": "OnlyOpenHostInstalls"
@@ -67,7 +67,7 @@
     "name": "the post skips the lane fence",
     "replace": [
       [
-        "    /\\ prereq[intent.cand] => op = \"cloud\"\n",
+        "    /\\ ~(op = \"lane\" /\\ opLane <= prereqLane)\n",
         ""
       ]
     ],
@@ -77,10 +77,100 @@
     "name": "a conflict is reported as success",
     "replace": [
       [
-        "IF intent.phase = \"Accepted\" THEN \"ok\" ELSE \"conflict\"",
-        "IF TRUE THEN \"ok\" ELSE \"conflict\""
+        "      [] p = \"Conflict\" -> \"conflict\"",
+        "      [] p = \"Conflict\" -> \"ok\""
       ]
     ],
     "expect": "CallerOutcomeTrue"
+  },
+  {
+    "name": "an accepted change the head moved past reads as a conflict",
+    "replace": [
+      [
+        "Unapplied == [intent EXCEPT !.phase = \"Reconciling\", !.sent = TRUE]",
+        "Unapplied == [intent EXCEPT !.phase = \"Conflict\"]"
+      ]
+    ],
+    "expect": "CallerOutcomeTrue"
+  },
+  {
+    "name": "a refusal of a resent change decides it",
+    "replace": [
+      [
+        "    /\\ IF ~intent.sent\n",
+        "    /\\ IF TRUE\n"
+      ]
+    ],
+    "expect": "NothingForgotten"
+  },
+  {
+    "name": "an unknown self-removal lets local operations in",
+    "replace": [
+      [
+        "MayDepart == Undecided \\cup {\"OutcomeUnknown\"}",
+        "MayDepart == Undecided"
+      ]
+    ],
+    "expect": "NoStrandedOperation"
+  },
+  {
+    "name": "a departing writer queues another change",
+    "replace": [
+      [
+        "       /\\ IF Departs\n",
+        "       /\\ IF FALSE\n"
+      ]
+    ],
+    "expect": "NoStrandedOperation"
+  },
+  {
+    "name": "a renumbered lane keeps the old prerequisite",
+    "replace": [
+      [
+        "          /\\ prereqLane' = IF lane1 # lane0 /\\ intent'.phase \\in Undecided\n                           THEN lane1 ELSE prereqLane",
+        "          /\\ prereqLane' = prereqLane"
+      ]
+    ],
+    "expect": "FenceBeforeConfig"
+  },
+  {
+    "name": "a change signed on a snapshot head is stale",
+    "replace": [
+      [
+        "LET synced == base[c] # Last(local) /\\ base[c] = head /\\ ChainReadable",
+        "LET synced == FALSE"
+      ]
+    ],
+    "expect": "NoFalseStale"
+  },
+  {
+    "name": "the lane runs with the barrier off",
+    "replace": [
+      [
+        "LaneOn == ~barrierOff",
+        "LaneOn == TRUE"
+      ]
+    ],
+    "expect": "OnlyOpenHostInstalls"
+  },
+  {
+    "name": "a deadline after queuing reports failure",
+    "replace": [
+      [
+        "IF pc[c] = \"held\" THEN \"failed\" ELSE \"unknown\"]",
+        "\"failed\"]"
+      ]
+    ],
+    "expect": "CallerOutcomeTrue"
+  },
+  {
+    "name": "a failed persist keeps the host",
+    "replace": [
+      [
+        "    /\\ open' = FALSE /\\ unknownWrite' = TRUE\n    /\\ UNCHANGED intent\n",
+        "    /\\ open' = open /\\ unknownWrite' = TRUE\n    /\\ intent' = [intent EXCEPT !.phase = \"Reconciling\", !.sent = TRUE]\n"
+      ]
+    ],
+    "expect": "UnknownWriteEndsHost"
   }
 ]
