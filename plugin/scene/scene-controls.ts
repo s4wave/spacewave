@@ -1,10 +1,15 @@
 import { GlobeControls, WGS84_ELLIPSOID } from '3d-tiles-renderer/three'
 import {
+  DataTexture,
   Group,
+  MathUtils,
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
   SphereGeometry,
+  Sprite,
+  SpriteMaterial,
+  Vector2,
   Vector3,
   type Camera,
   type Object3D,
@@ -76,12 +81,62 @@ const ROOM_NEAR = 0.05
 // terrain's.
 const ROOM_REACH = 0.1
 
-// RoomGlobeControls is GlobeControls at a room's scale. The base class
-// holds the near plane at 1 m or more by the surface, sized for terrain,
-// which would cut through a room; this one lowers it to a thousandth of the
-// camera's height above the ellipsoid, down to ROOM_NEAR.
+// ROOM_PICK is how near the pointer must pass to the room, in pixels, for
+// a zoom from afar to head for it: a fingertip, since the room is far
+// smaller than a pixel when the whole Earth is in view.
+const ROOM_PICK = 24
+
+// ROOM_FAR is the camera's distance from the room, in meters, beyond which
+// a zoom aimed at the room heads for it and the room's pin shows. Nearer,
+// the room is in plain view and a zoom goes where the pointer is.
+const ROOM_FAR = 1000
+
+// GlobeZoom is the zoom state of GlobeControls that RoomGlobeControls
+// steers. 3d-tiles-renderer 0.5.4 keeps it untyped: EnvironmentControls
+// derives zoomDirection from the pointer, re-derives zoomPoint every frame
+// through _updateZoomPoint, and moves the camera along zoomDirection by a
+// share of its distance to zoomPoint. pointerTracker holds the pointer's
+// latest position on the element.
+interface GlobeZoom {
+  pointerTracker: { getLatestPoint(target: Vector2): Vector2 | null }
+  zoomDelta: number
+  zoomPoint: Vector3
+  zoomDirection: Vector3
+  zoomPointSet: boolean
+  zoomDirectionSet: boolean
+  _zoomPointWasSet: boolean
+  _updateZoom(): void
+  _updateZoomPoint(): boolean
+}
+
+const globeZoom = GlobeControls.prototype as unknown as GlobeZoom
+
+// RoomGlobeControls is GlobeControls at a room's scale, around a room at
+// the scene's origin.
+//
+// The base class holds the near plane at 1 m or more by the surface, sized
+// for terrain, which would cut through a room; this one lowers it to a
+// thousandth of the camera's height above the ellipsoid, down to ROOM_NEAR.
+//
+// The base class zooms toward the surface under the pointer along the
+// pointer's first ray. From the whole Earth one pixel spans kilometres, so
+// zooming back in where the room was lands kilometres away. A zoom in from
+// beyond ROOM_FAR whose ray passes within ROOM_PICK pixels of the room
+// heads for the room itself instead, and keeps heading there while the
+// pointer stays put. The base class turns the camera as it nears the ground, which moves
+// the room off the pointer, so the aim holds by the pointer's position
+// rather than by where the room draws.
+// So zooming out from the room and back in at its pin returns to it, even
+// though the splat takes no raycast and the ellipsoid lies below the room.
 class RoomGlobeControls extends GlobeControls {
   private readonly local = new Vector3()
+  private readonly toRoom = new Vector3()
+  private readonly pointer = new Vector2()
+  // aimedAt is where the pointer was when a zoom took aim at the room, or
+  // null while no zoom heads for the room.
+  private aimedAt: Vector2 | null = null
+  // zoomingIn is whether this frame's zoom moves in.
+  private zoomingIn = false
 
   override adjustCamera(camera: Camera) {
     super.adjustCamera(camera)
@@ -91,12 +146,126 @@ class RoomGlobeControls extends GlobeControls {
     camera.near = Math.min(camera.near, Math.max(ROOM_NEAR, height / 1000))
     camera.updateProjectionMatrix()
   }
+
+  // _updateZoom notes whether this frame zooms in, since the base class
+  // clears zoomDelta before it asks _updateZoomPoint where to go.
+  _updateZoom() {
+    const zoom = this as unknown as GlobeZoom
+    this.zoomingIn = zoom.zoomDelta > 0
+    globeZoom._updateZoom.call(this)
+  }
+
+  // _updateZoomPoint aims a zoom in at the room; see the class.
+  _updateZoomPoint(): boolean {
+    const zoom = this as unknown as GlobeZoom
+    if (!this.zoomingIn || !zoom.zoomDirectionSet || !this.aimsAtRoom(zoom)) {
+      return globeZoom._updateZoomPoint.call(this)
+    }
+    zoom.zoomPoint.set(0, 0, 0)
+    zoom.zoomDirection.copy(this.toRoom)
+    zoom.zoomPointSet = true
+    zoom._zoomPointWasSet = true
+    return true
+  }
+
+  // aimsAtRoom reports whether the zoom heads for the room: the pointer has
+  // stayed where a zoom took aim at the room, or the zoom's ray passes
+  // within ROOM_PICK pixels of the room seen from afar. It leaves the
+  // direction to the room in toRoom.
+  private aimsAtRoom(zoom: GlobeZoom): boolean {
+    const camera = this.camera
+    const pointer = zoom.pointerTracker.getLatestPoint(this.pointer)
+    if (!(camera instanceof PerspectiveCamera) || !pointer) {
+      this.aimedAt = null
+      return false
+    }
+    this.toRoom.copy(camera.position).negate().normalize()
+    if (this.aimedAt?.equals(pointer)) return true
+    const pick = ROOM_PICK * pixelAngle(camera, this.domElement)
+    const aimed =
+      roomFar(camera) && zoom.zoomDirection.angleTo(this.toRoom) <= pick
+    this.aimedAt = aimed ? (this.aimedAt ?? new Vector2()).copy(pointer) : null
+    return aimed
+  }
+}
+
+// roomFar reports whether camera sees the room from beyond ROOM_FAR, on the
+// room's side of the Earth: the root frame is Y-up, and +Y is the
+// ellipsoid's normal at the anchor, so the room is above the camera's
+// horizon while the camera is above the room's.
+function roomFar(camera: Camera): boolean {
+  return camera.position.y > 0 && camera.position.length() > ROOM_FAR
+}
+
+// pixelAngle is the angle one pixel of dom spans through camera, in
+// radians, at the middle of the view.
+function pixelAngle(camera: PerspectiveCamera, dom: HTMLElement): number {
+  const height = dom.clientHeight || 1
+  return (
+    (2 * Math.tan(MathUtils.degToRad(camera.fov) / 2)) / camera.zoom / height
+  )
+}
+
+// ROOM_PIN is the room pin's diameter, in pixels.
+const ROOM_PIN = 12
+
+// ROOM_PIN_COLOR is the room pin's color, amber against the blue ellipsoid.
+const ROOM_PIN_COLOR = 0xffa630
+
+// roomPin is the dot that marks the room while the camera is far from it,
+// a sprite at the root frame's origin that keeps ROOM_PIN pixels across at
+// any distance. It takes no raycast: a zoom aimed at it heads for the room
+// through RoomGlobeControls.
+function roomPin(): Sprite {
+  const size = 32
+  const disc = new Uint8Array(size * size * 4)
+  const r = size / 2
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const d = Math.hypot(x + 0.5 - r, y + 0.5 - r)
+      const i = (y * size + x) * 4
+      disc.fill(255, i, i + 3)
+      disc[i + 3] = Math.round(255 * MathUtils.clamp(r - d, 0, 1))
+    }
+  }
+  const map = new DataTexture(disc, size, size)
+  map.needsUpdate = true
+  const pin = new Sprite(
+    new SpriteMaterial({
+      map,
+      color: ROOM_PIN_COLOR,
+      sizeAttenuation: false,
+      depthTest: false,
+      transparent: true,
+    }),
+  )
+  pin.name = 'room-pin'
+  pin.renderOrder = 1
+  pin.visible = false
+  pin.raycast = () => {}
+  return pin
+}
+
+// showRoomPin shows pin while camera sees the room from afar, sized to
+// ROOM_PIN pixels of dom.
+function showRoomPin(pin: Sprite, camera: Camera, dom: HTMLElement) {
+  pin.visible = camera instanceof PerspectiveCamera && roomFar(camera)
+  if (!pin.visible) return
+  const size = ROOM_PIN * pixelAngle(camera as PerspectiveCamera, dom)
+  pin.scale.set(size, size, 1)
+}
+
+// disposeRoomPin frees the pin's texture and material.
+function disposeRoomPin(pin: Sprite) {
+  pin.material.map?.dispose()
+  pin.material.dispose()
 }
 
 // globeControls drives camera over the Earth around an anchored root frame,
 // raycasting scene for the surface the pointer grabs, with the pointer on
 // dom. globe is the group that holds the Earth in the root frame's
-// coordinates; placeGlobe moves it to an anchor.
+// coordinates; placeGlobe moves it to an anchor. From afar a pin marks the
+// room, and a zoom aimed at the pin returns to the room.
 export function globeControls(
   camera: Camera,
   dom: HTMLElement,
@@ -107,6 +276,8 @@ export function globeControls(
   controls.setEllipsoid(WGS84_ELLIPSOID, globe)
   controls.minDistance = ROOM_REACH
   controls.cameraRadius = ROOM_REACH
+  const pin = roomPin()
+  scene.add(pin)
   return {
     get enabled() {
       return controls.enabled
@@ -124,7 +295,10 @@ export function globeControls(
       controls.getPivotPoint(target)
       return target
     },
-    update: () => controls.update(),
+    update() {
+      controls.update()
+      showRoomPin(pin, camera, dom)
+    },
     subscribe(onChange, onEnd) {
       controls.addEventListener('change', onChange)
       controls.addEventListener('start', onChange)
@@ -135,7 +309,11 @@ export function globeControls(
         controls.removeEventListener('end', onEnd)
       }
     },
-    dispose: () => controls.dispose(),
+    dispose() {
+      controls.dispose()
+      scene.remove(pin)
+      disposeRoomPin(pin)
+    },
   }
 }
 
