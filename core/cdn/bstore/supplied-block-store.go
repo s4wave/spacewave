@@ -15,25 +15,6 @@ import (
 	block_hash "github.com/s4wave/spacewave/net/hash"
 )
 
-// SuppliedOptions configure a SuppliedBlockStore.
-type SuppliedOptions struct {
-	// CdnBaseURL is the public CDN origin (e.g. https://cdn.spacewave.app).
-	CdnBaseURL string
-	// RootPointerBaseURL optionally serves root.packedmsg from another origin.
-	// Empty reads the pointer from CdnBaseURL.
-	RootPointerBaseURL string
-	// SpaceID is the CDN Space ULID.
-	SpaceID string
-	// HttpClient overrides the default http.Client for root pointer fetches.
-	HttpClient *http.Client
-	// PointerTTL is the age at which a read re-fetches the root pointer. Zero
-	// falls back to DefaultPointerTTL. Negative disables the re-fetch.
-	PointerTTL time.Duration
-	// Store serves every block read. Another owner holds the CDN transport,
-	// pack readers, and durable writeback behind it.
-	Store block_store.Store
-}
-
 // SuppliedBlockStore reads a CDN Space through a block store supplied by
 // another owner while fetching the root pointer itself.
 //
