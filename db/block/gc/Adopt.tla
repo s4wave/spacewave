@@ -50,6 +50,20 @@
 \* after a count, whose refill leaves the children one holder high until a
 \* recount, and a rebirth, which needs the Sweeping generation, are left out.
 \*
+\* "w" is a block the store holds without a child list, which only "h"
+\* names, and "g" names "h": a chain no root holds at first, as a released
+\* replay cursor leaves the World an older engine stored without a list.
+\* Land never gives birth to a block naming "w" or roots "w", as an adopting
+\* or adopted Volume refuses both, but root "stg", a stage or a lease, may
+\* move onto "g" or "h". The count gives "w" a raw tally that the settle
+\* leaves raw, and AdoptEnd refuses while that tally holds a holder the
+\* counts do not prove unheld: Proof is the listed blocks at zero on the
+\* queue, with no born mark and no up since the mark, closed under the blocks
+\* whose settled count the proof's lists account for, and any count the
+\* lists exceed is a doubt that refuses. NoLiveIgnored checks, against the
+\* roots' reach, which the proof never reads, that an adoption ignored no
+\* hold from a block a root reached.
+\*
 \* At adoption the counts are those Liveness.tla starts from: CountsExact and
 \* HoldUntilFree hold, and every block at zero is queued. Frees and the down
 \* log's netting wait for adoption, and the up log nets only once adopted, so
@@ -71,15 +85,21 @@ None == "none"
 Unset == "unset"
 \* NoCursor is the absent cursor; no run is numbered 0.
 NoCursor == [run |-> 0, pass |-> "none", at |-> 0]
-Blocks == {"a", "b", "c", "d", "e"}
+\* Old is the blocks Land may store or lose; "g", "h" and "w" stay as Init
+\* stores them.
+Old == {"a", "b", "c", "d", "e"}
+Blocks == Old \cup {"g", "h", "w"}
+\* Listless is the blocks stored without a child list.
+Listless == {"w"}
 RootNames == {"main", "stg"}
 
 \* Stale is a count per block that matches no state: an orphan, one too many,
 \* and two missing.
-Stale == [a |-> 0, b |-> 1, c |-> 2, d |-> 0, e |-> 0]
+Stale == [a |-> 0, b |-> 1, c |-> 2, d |-> 0, e |-> 0, g |-> 0, h |-> 1, w |-> 0]
 
 \* "e" is a block not yet stored, which a Land may give birth to.
-Kids(b) == [a |-> {"b", "c"}, b |-> {"c"}, c |-> {"d"}, d |-> {}, e |-> {"c"}][b]
+Kids(b) == [a |-> {"b", "c"}, b |-> {"c"}, c |-> {"d"}, d |-> {}, e |-> {"c"},
+            g |-> {"h"}, h |-> {"w"}, w |-> {}][b]
 
 VARIABLES
   adoption,  \* "unadopted", "adopting" or "adopted"
@@ -101,9 +121,11 @@ VARIABLES
   txns,      \* Land transactions so far
   fails,     \* runs failed so far
   lost,      \* blocks the store lost with their lists that no audit recorded
-  audited    \* holes AuditHole recorded: a ghost naming whose tally stays raw
+  audited,   \* holes AuditHole recorded: a ghost naming whose tally stays raw
+  liveIgnored \* ghost: an adoption ignored a hold from a block a root reached
 vars == <<adoption, owner, runs, listed, holes, H, raw, queued, roots, upLog,
-          downLog, cleared, bmark, amark, cursor, cleanup, txns, fails, lost, audited>>
+          downLog, cleared, bmark, amark, cursor, cleanup, txns, fails, lost, audited,
+          liveIgnored>>
 
 RECURSIVE SeqOf(_)
 SeqOf(S) ==
@@ -116,8 +138,9 @@ SeqOf(S) ==
 Scan == <<[k |-> "root", n |-> "main"], [k |-> "root", n |-> "stg"],
           [k |-> "list", p |-> "a"], [k |-> "list", p |-> "b"],
           [k |-> "list", p |-> "c"], [k |-> "list", p |-> "d"],
+          [k |-> "list", p |-> "g"], [k |-> "list", p |-> "h"],
           [k |-> "list", p |-> "e"]>>
-Lists == <<"a", "b", "c", "d", "e">>
+Lists == <<"a", "b", "c", "d", "g", "h", "e">>
 ListAt(p) == CHOOSE i \in 1..Len(Scan) : Scan[i].k = "list" /\ Scan[i].p = p
 
 Count(s, b) == Cardinality({i \in 1..Len(s) : s[i] = b})
@@ -136,11 +159,37 @@ Counted(p) ==
 \* Owned is whether the cursor names the run holding the Volume.
 Owned == Adopting /\ cursor.run = owner
 
+\* Settled is the listed blocks whose settled count holds their holders, as
+\* the proof reads them: no born mark, no up since the mark, and not raw.
+Settled == {b \in listed \ bmark : b \notin raw /\ Count(upLog, b) = 0}
+\* Downs(Z, b) is the holders the lists of the blocks Z give b.
+Downs(Z, b) == Cardinality({p \in Z : b \in Kids(p)})
+\* Seeds is the settled blocks at zero on the queue.
+Seeds == {b \in Settled : H[b] = 0 /\ b \in queued}
+RECURSIVE Close(_)
+Close(Z) ==
+  LET N == {b \in Settled \ Z : Downs(Z, b) = H[b]} IN
+  IF N = {} THEN Z ELSE Close(Z \cup N)
+\* Proof is the blocks the counts prove unheld.
+Proof == Close(Seeds)
+\* Doubt is a settled count the proof's lists exceed.
+Doubt == \E b \in Settled : Downs(Proof, b) > H[b]
+\* Ignored is the raw tally of the listless blocks the proof accounts for.
+Ignored(x) ==
+  IF ~Doubt /\ Count(upLog, x) = 0 /\ Downs(Proof, x) = H[x] THEN H[x] ELSE 0
+\* Reach is the blocks the roots reach through child lists, which only
+\* NoLiveIgnored reads.
+RECURSIVE ReachFrom(_)
+ReachFrom(S) ==
+  LET N == UNION {Kids(p) : p \in S \cap listed} \ S IN
+  IF N = {} THEN S ELSE ReachFrom(S \cup N)
+Reach == ReachFrom({roots[n] : n \in RootNames} \ {None})
+
 Init ==
   /\ adoption = "unadopted"
   /\ owner = 0
   /\ runs = 0
-  /\ listed = {"a", "c", "d"}
+  /\ listed = {"a", "c", "d", "g", "h"}
   /\ holes = {"b"}
   /\ H = Stale
   /\ raw = {}
@@ -157,12 +206,13 @@ Init ==
   /\ fails = 0
   /\ lost = {}
   /\ audited = {}
+  /\ liveIgnored = FALSE
 
 \* Land stores batch and moves root n to t in one transaction; it keeps
 \* counts only from the mark on, and marks only while adopting. A hole in
 \* the batch is refilled.
 Land ==
-  \E n \in RootNames, t \in Blocks \cup {None}, batch \in SUBSET (Blocks \ lost) :
+  \E n \in RootNames, t \in (Blocks \ Listless) \cup {None}, batch \in SUBSET (Old \ lost) :
     LET born == batch \ (listed \cup holes)
         refill == batch \cap holes
         move == t # roots[n]
@@ -280,10 +330,14 @@ AdoptSettle ==
   /\ cursor' = [cursor EXCEPT !.at = @ + 1]
   /\ UNCHANGED <<adoption, owner, runs, listed, H, roots, upLog, downLog, cleared, bmark, amark, cleanup, txns, fails, lost, audited>>
 
+\* The last settle step refuses while a listless block's tally holds a
+\* holder the proof does not account for, and otherwise adopts.
 AdoptEnd ==
   /\ Owned
   /\ cursor.pass = "settle"
   /\ cursor.at = Len(Lists)
+  /\ \A x \in Listless : Ignored(x) = H[x]
+  /\ liveIgnored' = \E x \in Listless : H[x] # 0 /\ x \in Reach
   /\ adoption' = "adopted"
   /\ cursor' = NoCursor
   /\ cleanup' = cleanup \cup {owner}
@@ -341,7 +395,7 @@ AdoptFail ==
 \* The store loses a listed block with its list before the first run, while
 \* the Volume keeps no counts, so every recount misses it.
 Lose ==
-  \E p \in listed :
+  \E p \in listed \cap Old :
     /\ runs = 0
     /\ lost = {}
     /\ listed' = listed \ {p}
@@ -378,9 +432,11 @@ NetUps ==
   /\ UNCHANGED <<adoption, owner, runs, listed, holes, raw, roots, downLog, cleared, bmark, amark, cursor, cleanup, txns, fails, lost, audited>>
 
 Next ==
-  \/ Land \/ Claim \/ AdoptClear \/ AdoptMark \/ AdoptCount \/ AdoptCountEnd
-  \/ AdoptSettle \/ AdoptEnd \/ AdoptCleanup \/ AdoptTakeover \/ OldClaim
-  \/ AdoptFail \/ Reset \/ NetUps \/ Lose \/ AuditHole
+  \/ /\ \/ Land \/ Claim \/ AdoptClear \/ AdoptMark \/ AdoptCount \/ AdoptCountEnd
+        \/ AdoptSettle \/ AdoptCleanup \/ AdoptTakeover \/ OldClaim
+        \/ AdoptFail \/ Reset \/ NetUps \/ Lose \/ AuditHole
+     /\ UNCHANGED liveIgnored
+  \/ AdoptEnd
 
 Spec == Init /\ [][Next]_vars
 
@@ -404,6 +460,15 @@ HoldUntilFree ==
 ZeroQueued ==
   adoption = "adopted" =>
     \A b \in listed : Read(b) = 0 /\ Count(upLog, b) = 0 => b \in queued
+
+\* No adoption ignored a hold from a block a root reached.
+NoLiveIgnored == ~liveIgnored
+
+\* TallyBound bounds each tally by the holders a block can have, each root
+\* name and each list that names it, which no count of the correct spec
+\* passes. It keeps a mutant that counts a record again finite.
+TallyBound ==
+  \A b \in Blocks : H[b] <= Cardinality(RootNames) + Cardinality({p \in Blocks : b \in Kids(p)})
 
 \* The cursor exists exactly while the Volume is adopting.
 CursorLife == (cursor # NoCursor) = Adopting

@@ -138,6 +138,18 @@ export interface Config {
    * have run in production.
    */
   collectorRecountOnRewrite?: boolean
+  /**
+   * AdoptStrictListless makes an adoption refuse every holder of a block
+   * stored without a child list, as adoption did before it ignored the
+   * holders proven unheld. With the switch off (the default setting), an
+   * adoption ignores a hold from a listed block that its own counts prove
+   * unheld by roots, leases and listed parents, directly or through a chain
+   * of such blocks, and keeps the listless block it held at one holder more
+   * than its namers, so the collector never frees it. This switch goes back
+   * to the strict refusal without a build. Remove the switch once the rule
+   * has run in production.
+   */
+  adoptStrictListless?: boolean
 }
 
 export const Config: MessageType<Config> =
@@ -150,4 +162,5 @@ export const Config: MessageType<Config> =
     [12, 'refuse_format_upgrade', 8],
     [13, 'collector_keep_unreferenced', 8],
     [14, 'collector_recount_on_rewrite', 8],
+    [15, 'adopt_strict_listless', 8],
   ])

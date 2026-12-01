@@ -55,6 +55,13 @@ func (s collectorStore) Update(ctx context.Context, fn func(rec *block_gc.Record
 // adoptLogInterval is the longest an adoption in progress goes unreported.
 const adoptLogInterval = time.Minute
 
+// AdoptStrictListless reports whether the Volume's adoptions refuse every
+// holder of a block stored without a child list, as the store config's
+// AdoptStrictListless sets.
+func (s collectorStore) AdoptStrictListless() bool {
+	return s.v.adoptStrictListless
+}
+
 // AdoptProgress logs an adoption in progress once an interval, so a Volume
 // that adopts for hours shows its pass and how far it has come. One adoption
 // runs at a time, under adoptMu, which guards adoptLogged.

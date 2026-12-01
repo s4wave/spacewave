@@ -944,9 +944,10 @@ func TestDebugRefRepair(t *testing.T) {
 	}
 	checkRefRepairLacks(t, emptyOpts.lacksOut, false, empty, nil, nil)
 
-	// Adoption refuses while a stored child list references a block stored
-	// without a child list: the raw block only a parent's list references.
-	refused, err := adoptVolume(ctx, le, path, nil)
+	// The strict adoption refuses while a stored child list references a block
+	// stored without a child list: the raw block only a parent's list
+	// references, though no root holds that parent.
+	refused, err := adoptVolume(ctx, le, path, &store_kvtx.Config{AdoptStrictListless: true})
 	if !errors.Is(err, block_gc.ErrAdoptUnknown) || !slices.ContainsFunc(refused.UnknownSample, listed.EqualVT) {
 		t.Fatalf("adopt with a listless child: %+v, %v", refused, err)
 	}

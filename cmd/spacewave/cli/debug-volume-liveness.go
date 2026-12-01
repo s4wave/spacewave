@@ -132,6 +132,7 @@ func adoptFields(path string, res block_gc.AdoptResult) [][2]string {
 		{"Blocks with a count record", strconv.FormatUint(res.Counted, 10)},
 		{"Blocks queued to free", strconv.FormatUint(res.Queued, 10)},
 		{"Holders naming a listless block", strconv.FormatUint(res.Unknown, 10)},
+		{"Holders proven unheld", strconv.FormatUint(res.Ignored, 10)},
 	}
 
 	// List a sample of the listless blocks.

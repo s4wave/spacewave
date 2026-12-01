@@ -121,6 +121,11 @@ type Volume struct {
 	// describes, the rollback switch the store config's
 	// CollectorRecountOnRewrite sets.
 	recountOnRewrite bool
+	// adoptStrictListless makes the Volume's adoptions refuse every holder of a
+	// block stored without a child list, as block_gc.AdoptStrictness
+	// describes, the rollback switch the store config's AdoptStrictListless
+	// sets.
+	adoptStrictListless bool
 	// fillHold is how long a fill's leased root holds the block it gives
 	// birth to, the collector's grace period. Zero uses the default grace
 	// period.
@@ -269,7 +274,8 @@ func NewVolume(
 		closeFn:   closeFn,
 		health:    healthState{phase: volume.VolumeGCPhase_VOLUME_GC_PHASE_IDLE, phaseStart: time.Now()},
 
-		recountOnRewrite: conf.GetCollectorRecountOnRewrite(),
+		recountOnRewrite:    conf.GetCollectorRecountOnRewrite(),
+		adoptStrictListless: conf.GetAdoptStrictListless(),
 	}
 	if !conf.GetStageOneTransaction() {
 		v.stageSlice = stageSliceEntries

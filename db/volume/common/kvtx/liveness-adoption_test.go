@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/util/ulid"
 	"github.com/s4wave/spacewave/db/block"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
 	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
@@ -1425,6 +1426,127 @@ func testLivenessAdoption(t *testing.T) {
 		collectAll(t, vc)
 		if got, want := adoptedRecords(t, store), adoptedRecords(t, clean); !maps.Equal(got, want) {
 			t.Fatalf("adoption over a refilled hole differs from a clean one: %q", recordsDiff(got, want))
+		}
+	})
+
+	t.Run("listless block held by unheld blocks", func(t *testing.T) {
+		// W is stored without a child list, and H, a listed block,
+		// references it. The adoption ignores H's hold when its counts
+		// prove H unheld by roots, leases and listed parents, directly
+		// or through a chain of such blocks, and keeps W at one holder
+		// more than its namers, so the collector frees H and never W.
+		// The strict switch refuses as adoption did before the rule, and
+		// a lease or a listed parent on H refuses too.
+		hold := func(names ...string) func(t *testing.T, v *Volume, tr testTree) {
+			return func(t *testing.T, v *Volume, tr testTree) {
+				roots := []block.NamedRoot{{Name: "keep", Ref: tr["R"].Ref}}
+				if err := v.SetBucketRoots(t.Context(), "b", tr.entries(names...), roots); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		for _, tc := range []struct {
+			name string
+			// add builds the blocks above H.
+			add []string
+			// hold stores the tree and holds its blocks.
+			hold func(t *testing.T, v *Volume, tr testTree)
+			// garbage names the blocks the collector frees once the
+			// Volume is adopted, or none when the adoption refuses.
+			garbage []string
+		}{
+			{name: "garbage holder", hold: hold("W", "H", "R"), garbage: []string{"H"}},
+			{name: "holder under a lease", hold: func(t *testing.T, v *Volume, tr testTree) {
+				hold("W", "H", "R")(t, v, tr)
+				lease := ulid.NewULID()
+				err := v.withDirectAtomic(t.Context(), func(p *physicalTx) error {
+					if err := p.rec.StartLease(t.Context(), lease, v.now().Add(time.Hour).UnixMilli()); err != nil {
+						return err
+					}
+					_, err := v.land(t.Context(), p, "", nil, []block.NamedRoot{{Name: "pin", Ref: tr["H"].Ref, Lease: lease}})
+					return err
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}},
+			{name: "holder under a listed parent", add: []string{"P"}, hold: func(t *testing.T, v *Volume, tr testTree) {
+				roots := []block.NamedRoot{{Name: "keep", Ref: tr["R"].Ref}, {Name: "main", Ref: tr["P"].Ref}}
+				if err := v.SetBucketRoots(t.Context(), "b", tr.entries("W", "H", "P", "R"), roots); err != nil {
+					t.Fatal(err)
+				}
+			}},
+			{name: "garbage chain", add: []string{"G"}, hold: hold("W", "H", "G", "R"), garbage: []string{"G", "H"}},
+			{name: "released replay cursor", hold: func(t *testing.T, v *Volume, tr testTree) {
+				// A quiet Space saves its first replay cursor, a block
+				// with a child list holding the World the previous
+				// engine stored without one, and a trim releases it.
+				ctx := t.Context()
+				hold("W", "R")(t, v, tr)
+				cursor := []block.NamedRoot{{Name: "replay-cursor", Ref: tr["H"].Ref}}
+				if err := v.SetBucketRoots(ctx, "b", tr.entries("H"), cursor); err != nil {
+					t.Fatal(err)
+				}
+				cursor = []block.NamedRoot{{Name: "replay-cursor", Previous: tr["H"].Ref}}
+				if err := v.SetBucketRoots(ctx, "b", nil, cursor); err != nil {
+					t.Fatal(err)
+				}
+			}, garbage: []string{"H"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				// Store the tree, then drop W's child list.
+				ctx := t.Context()
+				store := newGuardedStore(t)
+				setUnadopted(t, store)
+				v, clk := openUnadoptedVolume(t, store)
+				tr := testTree{}
+				w := tr.add(t, "W")
+				tr.add(t, "H", "W")
+				tr.add(t, "R")
+				for _, name := range tc.add {
+					tr.add(t, name, "H")
+				}
+				tc.hold(t, v, tr)
+				err := collectorStore{v: v}.Update(ctx, func(rec *block_gc.Records, _ block.StoreOps) error {
+					return rec.DeleteChildren(ctx, w)
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				// The strict switch refuses, and so does the rule while
+				// anything holds H.
+				all := slices.Collect(maps.Keys(tr))
+				for _, strict := range []bool{true, false} {
+					if !strict && len(tc.garbage) != 0 {
+						break
+					}
+					v.adoptStrictListless = strict
+					res, err := v.Adopt(ctx)
+					if !errors.Is(err, block_gc.ErrAdoptUnknown) || res.Unknown != 1 || res.Ignored != 0 {
+						t.Fatalf("adopt strict=%v = %+v err %v, want W's holder refused", strict, res, err)
+					}
+					if state := livenessState(t, v); state.GetAdoption() == block_gc.Adoption_ADOPTION_ADOPTED {
+						t.Fatalf("state %v after the refusal, want not adopted", state)
+					}
+					requireStored(t, v, tr, true, all...)
+				}
+				if len(tc.garbage) == 0 {
+					return
+				}
+
+				// The rule ignores H's hold, and the collector frees the
+				// garbage and keeps W.
+				v.adoptStrictListless = false
+				res, err := v.Adopt(ctx)
+				if err != nil || res.Unknown != 1 || res.Ignored != 1 {
+					t.Fatalf("adopt = %+v err %v, want W's one holder ignored", res, err)
+				}
+				clk.Add(block_gc.DefaultGrace + time.Second)
+				collectAll(t, v)
+				requireStored(t, v, tr, false, tc.garbage...)
+				requireStored(t, v, tr, true, "W", "R")
+			})
 		}
 	})
 }

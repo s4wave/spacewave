@@ -174,5 +174,27 @@
         "        lacks(q) == IF Adopting THEN Counted(q) ELSE q \\notin audited\n"
       ]
     ]
+  },
+  {
+    "name": "the proof starts from every settled listed block, so it ignores a hold from a held holder",
+    "replace": [
+      [
+        "Seeds == {b \\in Settled : H[b] = 0 /\\ b \\in queued}",
+        "Seeds == Settled"
+      ]
+    ],
+    "expect": "NoLiveIgnored",
+    "config": "Adopt.cfg"
+  },
+  {
+    "name": "the proof reads counts an up since the mark has not settled",
+    "replace": [
+      [
+        "Settled == {b \\in listed \\ bmark : b \\notin raw /\\ Count(upLog, b) = 0}",
+        "Settled == {b \\in listed \\ bmark : b \\notin raw}"
+      ]
+    ],
+    "expect": "NoLiveIgnored",
+    "config": "Adopt.cfg"
   }
 ]
