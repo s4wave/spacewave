@@ -150,7 +150,8 @@ func (r *recorder) end() error {
 }
 
 // appendPose appends one pose's seven samples, unless the frame already has
-// a sample as late. A keyframe repeats the poses of frames that did not move.
+// a sample as late or the pose is not finite. A keyframe repeats the poses of
+// frames that did not move.
 func (r *recorder) appendPose(pose *posetrack.Pose) error {
 	// Skip a pose no later than the frame's latest sample.
 	f := r.frame(pose.GetFrameKey())
@@ -168,6 +169,16 @@ func (r *recorder) appendPose(pose *posetrack.Pose) error {
 		q = [4]float64{-q[0], -q[1], -q[2], -q[3]}
 	}
 	values := [7]float64{p.GetX(), p.GetY(), p.GetZ(), q[0], q[1], q[2], q[3]}
+
+	// Skip a pose with a non-finite component, as a degenerate tag estimate
+	// gives: the store refuses Inf, reads NaN as a gap, and refusing it after
+	// some series took their sample would split the pose across series. The
+	// frame keeps its latest pose until a finite one arrives.
+	for _, v := range values {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return nil
+		}
+	}
 	if err := r.appendAll(f, t, values); err != nil {
 		return err
 	}
