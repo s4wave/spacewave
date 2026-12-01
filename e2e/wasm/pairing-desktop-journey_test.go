@@ -100,7 +100,8 @@ func TestPairingBrowserDesktopJourney(t *testing.T) {
 
 // waitPairingPageCopy checks the actual SDK stream exposed by either runtime.
 // Account transitions can replace a mounted resource, so the watch remounts
-// within one deadline. Session totals must equal their peer breakdown.
+// within one deadline. The Session's peer observation carries the local copies,
+// and its totals must equal their per-peer breakdown.
 func waitPairingPageCopy(t *testing.T, page playwright.Page, accountID string, ids ...string) uint32 {
 	// Mark the copy helper as a test helper.
 	t.Helper()
@@ -129,22 +130,23 @@ func waitPairingPageCopy(t *testing.T, page playwright.Page, accountID string, i
 				if (!session) throw new Error('paired Session did not mount')
 				for await (const state of session.watchSyncStatus({}, signal)) {
 					latest = state
-					const uploaded = (state.peers ?? []).reduce(
+					const peer = state.peer ?? {}
+					const uploaded = (peer.peers ?? []).reduce(
 						(sum, peer) => sum + BigInt(peer.uploadedBytes ?? 0),
 						0n,
 					)
-					const downloaded = (state.peers ?? []).reduce(
+					const downloaded = (peer.peers ?? []).reduce(
 						(sum, peer) => sum + BigInt(peer.downloadedBytes ?? 0),
 						0n,
 					)
 					const totalsMatch =
-						uploaded === BigInt(state.peerUploadBytes ?? 0) &&
-						downloaded === BigInt(state.peerDownloadBytes ?? 0)
+						uploaded === BigInt(peer.peerUploadBytes ?? 0) &&
+						downloaded === BigInt(peer.peerDownloadBytes ?? 0)
 					if (!totalsMatch) {
 						invariantError = new Error('peer byte totals differ from Session totals')
 						throw invariantError
 					}
-					const copied = ids.every((id) => state.localCopies?.some(
+					const copied = ids.every((id) => peer.localCopies?.some(
 						(copy) => copy.sharedObjectId === id && copy.complete,
 					))
 					if (copied) return entry.sessionIndex
