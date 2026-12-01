@@ -49,17 +49,10 @@ const sceneLiveFlowgraph = "flowgraph/live"
 // offering the detector. Last, with the daemon stopped, it scrubs, plays and
 // leaves the stored history after a reload.
 //
-// SPACEWAVE_SCENE_SPLAT names the room splat GLB, as in
+// SPACEWAVE_SCENE_SPLAT overrides the fixture room splat, as in
 // TestSceneOpensRoomSplat.
 func TestSceneFollowsLivePoses(t *testing.T) {
-	splatPath := os.Getenv("SPACEWAVE_SCENE_SPLAT")
-	if splatPath == "" {
-		t.Skip("set SPACEWAVE_SCENE_SPLAT to a splat GLB to run the Scene check")
-	}
-	splat, err := os.ReadFile(splatPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	splat := sceneRoomSplat(t)
 
 	// The owner's Space holds the room splat.
 	h := harness(t)

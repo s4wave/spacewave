@@ -4,7 +4,6 @@ package wasm
 
 import (
 	"context"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -128,17 +127,10 @@ func (p *scenePage) saved() {
 // gizmo is open, which closes the tool, and a second invite offers it Place
 // again without a reload.
 //
-// SPACEWAVE_SCENE_SPLAT names the room splat GLB, as in
+// SPACEWAVE_SCENE_SPLAT overrides the fixture room splat, as in
 // TestSceneOpensRoomSplat.
 func TestScenePlacesThingsAcrossAccounts(t *testing.T) {
-	splatPath := os.Getenv("SPACEWAVE_SCENE_SPLAT")
-	if splatPath == "" {
-		t.Skip("set SPACEWAVE_SCENE_SPLAT to a splat GLB to run the Scene check")
-	}
-	splat, err := os.ReadFile(splatPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	splat := sceneRoomSplat(t)
 
 	// The writer's Space holds the room splat.
 	h := harness(t)

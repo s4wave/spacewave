@@ -82,19 +82,13 @@ const sceneNoWebGL = `(() => {
 // no Spacewave Cloud account, and zooms out to the ellipsoid and back. Last,
 // it opens Make a splat on a Drive video in a Space with no graphics card.
 //
-// SPACEWAVE_SCENE_SPLAT names a splat GLB with KHR_gaussian_splatting,
+// SPACEWAVE_SCENE_SPLAT names a splat GLB with KHR_gaussian_splatting to
+// draw in place of the fixture room (see sceneRoomSplat),
 // SPACEWAVE_SCENE_TILESET a directory holding a splat tileset.json and its
 // tiles, and SPACEWAVE_SCENE_EVIDENCE the directory for captures and
 // measurements.
 func TestSceneOpensRoomSplat(t *testing.T) {
-	splatPath := os.Getenv("SPACEWAVE_SCENE_SPLAT")
-	if splatPath == "" {
-		t.Skip("set SPACEWAVE_SCENE_SPLAT to a splat GLB to run the Scene check")
-	}
-	splat, err := os.ReadFile(splatPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	splat := sceneRoomSplat(t)
 	evidence := os.Getenv("SPACEWAVE_SCENE_EVIDENCE")
 	if evidence == "" {
 		evidence = t.TempDir()
