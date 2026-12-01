@@ -440,4 +440,11 @@ func TestStoreOverlayPinsRootsTheWriteStoreHolds(t *testing.T) {
 	if _, err := block.PinRoot(ctx, overlay, missing); !errors.Is(err, block.ErrNotFound) {
 		t.Fatalf("missing root pin error = %v, want ErrNotFound", err)
 	}
+
+	// An overlay that reads only the held store refuses a root only the
+	// other store holds, since no read through it would find the block.
+	only := block.NewOverlay(ctx, nil, lower, upper, block.OverlayMode_UPPER_ONLY, 0, nil)
+	if _, err := block.PinRoot(ctx, only, lowerRef); !errors.Is(err, block.ErrNotFound) {
+		t.Fatalf("unread backing root pin error = %v, want ErrNotFound", err)
+	}
 }

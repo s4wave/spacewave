@@ -605,7 +605,11 @@ func (o *StoreOverlay) attest(ctx context.Context, entries []*PutBatchEntry, roo
 	}
 
 	// Mark those whose block the backing store holds.
-	found, err := o.backing().GetBlockExistsBatch(ctx, refs)
+	b := o.backing()
+	if b == nil {
+		return nil, false, nil
+	}
+	found, err := b.GetBlockExistsBatch(ctx, refs)
 	if err != nil {
 		return nil, false, err
 	}
@@ -621,8 +625,15 @@ func (o *StoreOverlay) attest(ctx context.Context, entries []*PutBatchEntry, roo
 }
 
 // backing returns the store below the held one: the store the overlay reads
-// through when the held store lacks a block.
+// through when the held store lacks a block. It returns nil when the mode
+// reads one store, since no block there is readable through the overlay.
 func (o *StoreOverlay) backing() StoreOps {
+	// A mode that reads one store has nothing behind the held one.
+	if _, second, _ := o.readRoute(); second == nil {
+		return nil
+	}
+
+	// The backing store is the one the mode reads but does not write.
 	if o.writeStore() == &o.upper {
 		return o.lower
 	}
@@ -651,7 +662,11 @@ func (o *StoreOverlay) PinRoot(ctx context.Context, ref *BlockRef) (func(), erro
 	}
 
 	// Accept a root the backing store holds without a pin.
-	found, ferr := o.backing().GetBlockExists(ctx, ref)
+	b := o.backing()
+	if b == nil {
+		return nil, err
+	}
+	found, ferr := b.GetBlockExists(ctx, ref)
 	if ferr != nil {
 		return nil, ferr
 	}
