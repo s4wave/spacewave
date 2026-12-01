@@ -22,7 +22,7 @@ import (
 // configLaneServer serves the config-state post and the config chain of one
 // object. Its chain is what the cloud has committed.
 type configLaneServer struct {
-	*httptest.Server
+	srv   *httptest.Server
 	posts atomic.Int32
 
 	mu sync.Mutex
@@ -43,7 +43,7 @@ type configLaneServer struct {
 // newConfigLaneServer serves chain and epochs.
 func newConfigLaneServer(t *testing.T, epochs []*sobject.SOKeyEpoch, chain ...*sobject.SOConfigChange) *configLaneServer {
 	s := &configLaneServer{chain: chain, epochs: epochs}
-	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		status, code, onPost, chainStatus := s.status, s.code, s.onPost, s.chainStatus
 		resp := &sobject.SOConfigChainResponse{ConfigChanges: s.chain, KeyEpochs: s.epochs}
@@ -80,7 +80,7 @@ func newConfigLaneServer(t *testing.T, epochs []*sobject.SOKeyEpoch, chain ...*s
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
-	t.Cleanup(s.Close)
+	t.Cleanup(s.srv.Close)
 	return s
 }
 
@@ -134,7 +134,7 @@ func newConfigLaneFixture(t *testing.T) *configLaneFixture {
 // host builds a config-lane host on the fixture's store: the genesis state
 // when cache is nil, else the host a mount hydrates from cache.
 func (f *configLaneFixture) host(t *testing.T, cache *api.VerifiedSOStateCache) *cloudSOHost {
-	client := newTestPublicationClient(f.server.Server, f.key, f.peerID)
+	client := newTestPublicationClient(f.server.srv, f.key, f.peerID)
 	syncer := newDirtySyncExecuteTestController(t, client, nil)
 	initial := f.initial
 	if cache != nil {
