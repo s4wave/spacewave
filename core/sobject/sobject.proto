@@ -115,6 +115,9 @@ enum SharedObjectHealthCommonReason {
 
   // SHARED_OBJECT_HEALTH_COMMON_REASON_RESOURCE_BLOCKED indicates the provider blocked access, such as for a DMCA takedown, until a manual retry.
   SHARED_OBJECT_HEALTH_COMMON_REASON_RESOURCE_BLOCKED = 7;
+
+  // SHARED_OBJECT_HEALTH_COMMON_REASON_TRANSFORM_UNSUPPORTED indicates this build cannot construct a transform step the key epoch uses.
+  SHARED_OBJECT_HEALTH_COMMON_REASON_TRANSFORM_UNSUPPORTED = 8;
 }
 
 // SharedObjectHealthRemediationHint suggests a next step for the caller or UI.
@@ -136,6 +139,9 @@ enum SharedObjectHealthRemediationHint {
 
   // SHARED_OBJECT_HEALTH_REMEDIATION_HINT_REPAIR_SOURCE_DATA indicates the backing SharedObject or body data must be repaired.
   SHARED_OBJECT_HEALTH_REMEDIATION_HINT_REPAIR_SOURCE_DATA = 5;
+
+  // SHARED_OBJECT_HEALTH_REMEDIATION_HINT_UPDATE_APP indicates a newer build of the app may succeed.
+  SHARED_OBJECT_HEALTH_REMEDIATION_HINT_UPDATE_APP = 6;
 }
 
 // SharedObjectHealth describes the current lifecycle and failure state of a SharedObject.

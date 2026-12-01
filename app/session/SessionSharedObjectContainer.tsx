@@ -188,6 +188,17 @@ function getHealthSummary(health: SharedObjectHealth): {
     }
   }
   if (
+    health.commonReason === SharedObjectHealthCommonReason.TRANSFORM_UNSUPPORTED
+  ) {
+    return {
+      badge: 'Closed',
+      title: 'Update needed',
+      description:
+        'This shared object uses a transform this version cannot read.',
+      hint: 'Update the app to open it.',
+    }
+  }
+  if (
     health.commonReason ===
     SharedObjectHealthCommonReason.BODY_CONFIG_DECODE_FAILED
   ) {

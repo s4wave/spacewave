@@ -129,6 +129,11 @@ export enum SharedObjectHealthCommonReason {
    * SHARED_OBJECT_HEALTH_COMMON_REASON_RESOURCE_BLOCKED indicates the provider blocked access, such as for a DMCA takedown, until a manual retry.
    */
   RESOURCE_BLOCKED = 7,
+
+  /**
+   * SHARED_OBJECT_HEALTH_COMMON_REASON_TRANSFORM_UNSUPPORTED indicates this build cannot construct a transform step the key epoch uses.
+   */
+  TRANSFORM_UNSUPPORTED = 8,
 }
 
 export const SharedObjectHealthCommonReason_Enum =
@@ -141,6 +146,7 @@ export const SharedObjectHealthCommonReason_Enum =
     [5, 'SHARED_OBJECT_HEALTH_COMMON_REASON_TRANSFORM_CONFIG_DECODE_FAILED'],
     [6, 'SHARED_OBJECT_HEALTH_COMMON_REASON_BODY_CONFIG_DECODE_FAILED'],
     [7, 'SHARED_OBJECT_HEALTH_COMMON_REASON_RESOURCE_BLOCKED'],
+    [8, 'SHARED_OBJECT_HEALTH_COMMON_REASON_TRANSFORM_UNSUPPORTED'],
   ])
 
 /**
@@ -178,6 +184,11 @@ export enum SharedObjectHealthRemediationHint {
    * SHARED_OBJECT_HEALTH_REMEDIATION_HINT_REPAIR_SOURCE_DATA indicates the backing SharedObject or body data must be repaired.
    */
   REPAIR_SOURCE_DATA = 5,
+
+  /**
+   * SHARED_OBJECT_HEALTH_REMEDIATION_HINT_UPDATE_APP indicates a newer build of the app may succeed.
+   */
+  UPDATE_APP = 6,
 }
 
 export const SharedObjectHealthRemediationHint_Enum =
@@ -188,6 +199,7 @@ export const SharedObjectHealthRemediationHint_Enum =
     [3, 'SHARED_OBJECT_HEALTH_REMEDIATION_HINT_REQUEST_ACCESS'],
     [4, 'SHARED_OBJECT_HEALTH_REMEDIATION_HINT_CONTACT_OWNER'],
     [5, 'SHARED_OBJECT_HEALTH_REMEDIATION_HINT_REPAIR_SOURCE_DATA'],
+    [6, 'SHARED_OBJECT_HEALTH_REMEDIATION_HINT_UPDATE_APP'],
   ])
 
 /**

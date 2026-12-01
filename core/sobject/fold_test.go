@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/pkg/errors"
+	block_transform "github.com/s4wave/spacewave/db/block/transform"
+	"github.com/sirupsen/logrus"
 )
 
 // appendOps is a processor that appends each operation's data to the state,
@@ -93,6 +95,19 @@ func TestFoldOutcomes(t *testing.T) {
 	_, err = Fold(t.Context(), testHandle(t, broken, keys[2]), appendOps)
 	if !errors.Is(err, ErrKeyEpochUnreadable) {
 		t.Fatalf("fold with an unopened grant: %v; want ErrKeyEpochUnreadable", err)
+	}
+
+	// A build that lacks the epoch's transform step holds the same way, since
+	// a later build reads what this one cannot.
+	peerID := peers[2].GetPeerID()
+	lacking := NewSOStateParticipantHandle(logrus.New().WithField("test", t.Name()), block_transform.NewStepFactorySet(), mockSharedObjectID, state, keys[2], peerID)
+	_, err = Fold(t.Context(), lacking, appendOps)
+	if !errors.Is(err, ErrKeyEpochUnreadable) {
+		t.Fatalf("fold without the epoch's transform step: %v; want ErrKeyEpochUnreadable", err)
+	}
+	if health, ok := GetSharedObjectHealthFromError(err); !ok ||
+		health.GetCommonReason() != SharedObjectHealthCommonReason_SHARED_OBJECT_HEALTH_COMMON_REASON_TRANSFORM_UNSUPPORTED {
+		t.Fatalf("health of a missing transform step = %v; want TRANSFORM_UNSUPPORTED", health)
 	}
 }
 

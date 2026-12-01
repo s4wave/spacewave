@@ -54,8 +54,9 @@ var (
 	ErrKeyEpochUnavailable = errors.New("no grant for the key epoch")
 
 	// ErrKeyEpochUnreadable is returned if the local peer's grant for a key
-	// epoch does not open. Other holders open their own grants, so replay
-	// holds and retries instead of refusing what the epoch encrypted.
+	// epoch does not open, or names a transform this build cannot construct.
+	// Other holders, a later grant or a later build can read the epoch, so
+	// replay holds and retries instead of refusing what the epoch encrypted.
 	ErrKeyEpochUnreadable = errors.New("grant for the key epoch does not open")
 
 	// ErrNotParticipant is returned if the peer is not a participant in the shared object.

@@ -126,6 +126,13 @@ function summariseClosed(health: SharedObjectHealth): HealthSummary {
         title: 'Transform configuration invalid',
         detail: 'The transform configuration could not be decoded.',
       }
+    case SharedObjectHealthCommonReason.TRANSFORM_UNSUPPORTED:
+      return {
+        state: 'error',
+        title: 'Update needed',
+        detail:
+          'This shared object uses a transform this version cannot read. Update the app to open it.',
+      }
     case SharedObjectHealthCommonReason.BODY_CONFIG_DECODE_FAILED:
       return {
         state: 'error',

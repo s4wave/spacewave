@@ -349,10 +349,17 @@ func (s *SOStateParticipantHandle) epochTransformer(epoch uint64) (*block_transf
 		), errors.Wrapf(ErrKeyEpochUnreadable, "epoch %d: %v", epoch, err))
 	}
 
-	// Build and cache its transformer.
+	// Build and cache its transformer. A step this build cannot construct,
+	// such as one a newer build added, holds replay like a grant that does
+	// not open, since a later build or grant can read the epoch.
 	xfrm, err := block_transform.NewTransformer(controller.ConstructOpts{Logger: s.le}, s.sfs, conf)
 	if err != nil {
-		return nil, err
+		return nil, NewSharedObjectHealthError(NewSharedObjectClosedHealth(
+			SharedObjectHealthLayer_SHARED_OBJECT_HEALTH_LAYER_BODY,
+			SharedObjectHealthCommonReason_SHARED_OBJECT_HEALTH_COMMON_REASON_TRANSFORM_UNSUPPORTED,
+			SharedObjectHealthRemediationHint_SHARED_OBJECT_HEALTH_REMEDIATION_HINT_UPDATE_APP,
+			err.Error(),
+		), errors.Wrapf(ErrKeyEpochUnreadable, "epoch %d: %v", epoch, err))
 	}
 	s.transformers[epoch] = xfrm
 	return xfrm, nil
