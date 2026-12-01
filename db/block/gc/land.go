@@ -25,6 +25,12 @@ type BucketRoots struct {
 	// transaction, for the moves that require their blocks held. Nil reports
 	// that none does.
 	StageHeld func(ctx context.Context, ref *block.BlockRef) (bool, error)
+	// AttestSettled reports whether a root the writer marked attested may
+	// land attested on a block the store lacks, read in the Land's
+	// transaction before the Land writes anything, so no write commits
+	// between the read and the root. Land reads it only for a move with an
+	// attested root. Nil refuses such a root as a root onto a missing block.
+	AttestSettled func(ctx context.Context) (bool, error)
 	// Observed receives, in HeldObserve, the count of blocks not held by
 	// reason when any is nonzero, or no counts and the error when the check
 	// failed or was cancelled, before the Land's transaction commits, so it
@@ -249,6 +255,14 @@ func Land(
 		}
 	}
 
+	// Read each move's attest gate before writing anything.
+	attestable := make([]bool, len(moves))
+	for i, move := range moves {
+		if attestable[i], err = readAttestGate(ctx, move); err != nil {
+			return nil, err
+		}
+	}
+
 	// Record the blocks the roots move onto, whose counts the puts' count
 	// batch reads, then store the entries and find the blocks they give
 	// birth to.
@@ -286,7 +300,7 @@ func Land(
 	// Move the roots.
 	for i, move := range moves {
 		for j, root := range move.Roots {
-			if err := l.moveRoot(ctx, move.BucketID, root, held[i][j], attested[i][j]); err != nil {
+			if err := l.moveRoot(ctx, move.BucketID, root, held[i][j], attested[i][j], attestable[i]); err != nil {
 				return nil, err
 			}
 		}
@@ -1355,10 +1369,21 @@ func (l *lander) requireListed(ctx context.Context, refs []*block.BlockRef, list
 	return nil
 }
 
+// readAttestGate reports whether move may land a root attested, reading its
+// gate only when one of its roots asks to be.
+func readAttestGate(ctx context.Context, move BucketRoots) (bool, error) {
+	// Skip the read for a move that attests nothing.
+	if move.AttestSettled == nil || !slices.ContainsFunc(move.Roots, block.NamedRoot.Attested) {
+		return false, nil
+	}
+	return move.AttestSettled(ctx)
+}
+
 // moveRoot moves one named root from held to root.Ref, counting the holder it
 // adds and the one it removes. wasAttested reports that the name was attested
 // on held, so it held nothing there and moving off it removes no holder.
-func (l *lander) moveRoot(ctx context.Context, bucketID string, root block.NamedRoot, held *block.BlockRef, wasAttested bool) error {
+// attestable reports that the move's attest gate was settled.
+func (l *lander) moveRoot(ctx context.Context, bucketID string, root block.NamedRoot, held *block.BlockRef, wasAttested, attestable bool) error {
 	// A root that keeps its block changes no holder and only moves its
 	// lease, keeping its kind.
 	entry := heldRootEntry(BlockKey(root.Ref), root.Lease)
@@ -1386,7 +1411,7 @@ func (l *lander) moveRoot(ctx context.Context, bucketID string, root block.Named
 
 	// Count the holder the root adds to its new block, or attest it.
 	if !root.Ref.GetEmpty() {
-		attest, err := l.holdRoot(ctx, root)
+		attest, err := l.holdRoot(ctx, root, attestable)
 		if err != nil {
 			return err
 		}
@@ -1413,8 +1438,9 @@ func (l *lander) moveRoot(ctx context.Context, bucketID string, root block.Named
 // marked attested onto a block the store lacks gains no holder instead, and
 // holdRoot returns true: the store layered below holds the block, as
 // block.NamedRoot.Attested describes, and the collector reads the name as
-// free.
-func (l *lander) holdRoot(ctx context.Context, root block.NamedRoot) (bool, error) {
+// free. It does so only when attestable reports the move's attest gate
+// settled, and refuses the root as missing otherwise.
+func (l *lander) holdRoot(ctx context.Context, root block.NamedRoot, attestable bool) (bool, error) {
 	// A block the batch stores takes the root as a batch holder.
 	if b, ok := l.born[string(BlockKey(root.Ref))]; ok {
 		b.holders++
@@ -1443,7 +1469,7 @@ func (l *lander) holdRoot(ctx context.Context, root block.NamedRoot) (bool, erro
 		return false, err
 	}
 	switch {
-	case !found && root.Attested():
+	case !found && root.Attested() && attestable:
 		return true, nil
 	case !found:
 		return false, errors.Wrapf(block.NotFoundError(root.Ref), "named root %q", root.Name)

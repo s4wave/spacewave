@@ -9,6 +9,8 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
 	block_store_inmem "github.com/s4wave/spacewave/db/block/store/inmem"
+	block_store_writeback "github.com/s4wave/spacewave/db/block/store/writeback"
+	"github.com/s4wave/spacewave/db/kvtx"
 	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 	"github.com/s4wave/spacewave/net/hash"
@@ -39,15 +41,80 @@ func (r rootedVolume) OpenStage(context.Context) (block.StoreOps, func(), error)
 // ReleaseRoots releases nothing, since the Volume's own writes hold nothing.
 func (r rootedVolume) ReleaseRoots(context.Context, []*block.BlockRef) error { return nil }
 
+// attestQueueID is the ID of the object store that holds attestGate's queue.
+const attestQueueID = "test/attest-queue"
+
+// attestPendingKey is the key a marked write sets in attestGate's queue.
+var attestPendingKey = []byte("pending")
+
+// attestGate stands in for an upload queue: a marked write records a pending
+// upload in the write's transaction, and the gate is settled while *settled
+// holds and no upload is pending.
+type attestGate struct {
+	// settled reports that the uploads the queue does not record settled.
+	settled *bool
+}
+
+// MarkerStoreID returns the queue's object store.
+func (attestGate) MarkerStoreID() string { return attestQueueID }
+
+// MarkBlocks records a pending upload.
+func (attestGate) MarkBlocks(ctx context.Context, tx kvtx.Tx, _ []kvtx.BlockMark) (func(), error) {
+	return nil, tx.Set(ctx, attestPendingKey, []byte{1})
+}
+
+// AttestSettled reports *settled and no pending upload.
+func (g attestGate) AttestSettled(ctx context.Context, tx kvtx.Tx) (bool, error) {
+	if !*g.settled {
+		return false, nil
+	}
+	_, pending, err := tx.Get(ctx, attestPendingKey)
+	return !pending, err
+}
+
 // newAttestOverlay returns a write-cache overlay with v as its cache over an
 // empty in-memory backing store, as a cloud Space layers its local cache, and
-// that backing store. Its attest gate reports *settled, standing in for an
-// empty upload queue.
+// that backing store. Its writes to v carry an attestGate over *settled, which
+// the overlay also reads before it attests.
 func newAttestOverlay(t *testing.T, v *Volume, settled *bool) (*block.StoreOverlay, block.StoreOps) {
 	t.Helper()
-	backing := block_store_inmem.NewInmemBlock(store_kvkey.NewDefaultKVKey(), store_kvtx_inmem.NewStore(), hash.HashType_HashType_BLAKE3)
-	overlay := block.NewWriteCacheOverlay(t.Context(), nil, backing, rootedVolume{v}, func(context.Context) (bool, error) { return *settled, nil })
+	overlay, backing, _ := newGatedOverlay(t, v, settled, func(context.Context) (bool, error) { return *settled, nil })
 	return overlay, backing
+}
+
+// newGatedOverlay returns newAttestOverlay's overlay with read as the
+// overlay's gate read, its backing store, and its upper store over v.
+func newGatedOverlay(t *testing.T, v *Volume, settled *bool, read func(context.Context) (bool, error)) (*block.StoreOverlay, block.StoreOps, block.StoreOps) {
+	t.Helper()
+	backing := block_store_inmem.NewInmemBlock(store_kvkey.NewDefaultKVKey(), store_kvtx_inmem.NewStore(), hash.HashType_HashType_BLAKE3)
+	unmarked := func(context.Context, []block_store_writeback.Mark) error {
+		return errors.New("write reached no Volume transaction")
+	}
+	upper := block_store_writeback.NewTxMarkingStore(rootedVolume{v}, attestGate{settled: settled}, unmarked)
+	return block.NewWriteCacheOverlay(t.Context(), nil, backing, upper, read), backing, upper
+}
+
+// drainAttestQueue clears the pending upload of v's attestGate queue, as an
+// upload that empties the queue does.
+func drainAttestQueue(t *testing.T, v *Volume) {
+	t.Helper()
+	ctx := t.Context()
+	queue, release, err := v.AccessObjectStore(ctx, attestQueueID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	tx, err := queue.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	if err := tx.Delete(ctx, attestPendingKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // putBacking stores the named blocks of tr in the backing store only.
@@ -142,6 +209,44 @@ func testLivenessAttested(t *testing.T) {
 		collectAll(t, v)
 		requireStored(t, v, tr, true, "L")
 		requireAudit(t, v, 0)
+	})
+
+	t.Run("write committed before the Land closes the gate", func(t *testing.T) {
+		// The overlay reads the gate settled, then a cache write commits
+		// before the Land. The Land reads the gate in its transaction,
+		// finds the write queued and refuses the attest. Once the upload
+		// drains the queue, the move lands attested.
+		t.Setenv(attestedRootsEnv, "on")
+		v, _ := newLivenessVolume(t, true)
+		ctx := t.Context()
+		tr := testTree{}
+		w, y := tr.add(t, "W"), tr.add(t, "Y")
+		settled, interleave := true, true
+		var upper block.StoreOps
+		read := func(ctx context.Context) (bool, error) {
+			if interleave {
+				interleave = false
+				if err := upper.SetRoots(ctx, tr.entries("Y"), []block.NamedRoot{{Name: "y", Ref: y}}); err != nil {
+					return false, err
+				}
+			}
+			return settled, nil
+		}
+		overlay, backing, gated := newGatedOverlay(t, v, &settled, read)
+		upper = gated
+		putBacking(t, backing, tr, "W")
+		if err := overlay.SetRoots(ctx, nil, []block.NamedRoot{{Name: "replay-base", Ref: w}}); !errors.Is(err, block.ErrNotFound) {
+			t.Fatalf("move after a write committed past the gate read returned %v, want ErrNotFound", err)
+		}
+		requireRoot(t, v, "replay-base", nil)
+		requireRoot(t, v, "y", y)
+
+		// With the upload drained the move lands attested.
+		drainAttestQueue(t, v)
+		if err := overlay.SetRoots(ctx, nil, []block.NamedRoot{{Name: "replay-base", Ref: w}}); err != nil {
+			t.Fatal(err)
+		}
+		requireRoot(t, v, "replay-base", w)
 	})
 
 	t.Run("attest of a block the backing store lacks", func(t *testing.T) {

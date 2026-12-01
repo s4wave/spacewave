@@ -210,11 +210,12 @@ func (v *Volume) land(ctx context.Context, p *physicalTx, bucketID string, entri
 		return v.heldByStage(ctx, p.rec, ref)
 	}
 	return v.landMoves(ctx, p, entries, block_gc.BucketRoots{
-		BucketID:  bucketID,
-		Roots:     roots,
-		Mode:      v.heldMode,
-		StageHeld: stageHeld,
-		Observed:  v.observeNotHeld,
+		BucketID:      bucketID,
+		Roots:         roots,
+		Mode:          v.heldMode,
+		StageHeld:     stageHeld,
+		AttestSettled: p.blocks.marks.attestSettled,
+		Observed:      v.observeNotHeld,
 	})
 }
 

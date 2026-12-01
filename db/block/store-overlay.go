@@ -31,6 +31,10 @@ type StoreOverlay struct {
 	// settled reports whether the backing store holds every block written
 	// to the held store, as NewWriteCacheOverlay describes. Nil never
 	// attests.
+	//
+	// It is read before the Land, so it only spares a refused move the
+	// backing store's existence read while uploads are pending. The held
+	// store decides inside the Land's transaction (kvtx.AttestGate).
 	settled func(context.Context) (bool, error)
 }
 
@@ -515,7 +519,10 @@ func AttestedRootsOn() bool { return os.Getenv("SPACEWAVE_ATTESTED_ROOTS") == "o
 // upper store over a remote lower one, with the attest gate settled, which
 // SetRoots calls before it attests: it reports whether the lower store holds
 // every block the upper store was written, such as an upload queue with
-// nothing pending. A nil settled never attests.
+// nothing pending. A nil settled never attests. The upper store's own gate,
+// read in the transaction that lands the root, decides: a root lands attested
+// only through an upper store whose writes carry a kvtx.AttestGate that
+// reports the uploads settled.
 func NewWriteCacheOverlay(ctx context.Context, le *logrus.Entry, lower, upper StoreOps, settled func(context.Context) (bool, error)) *StoreOverlay {
 	o := NewOverlay(ctx, le, lower, upper, OverlayMode_UPPER_WRITE_CACHE, 0, nil)
 	o.settled = settled
@@ -533,19 +540,18 @@ func NewWriteCacheOverlay(ctx context.Context, le *logrus.Entry, lower, upper St
 // so the held store refuses it again.
 //
 // Invariant: a root is attested only when the backing store holds its block,
-// and holds every block the held store was written. The held store's
-// collector then frees only copies that stay readable through the backing
-// store: a block the backing store holds was either written to the held
-// store and uploaded, or read from the backing store.
-//
-// Residual window: a writer that puts a block of an attested root's tree the
-// backing store lacks, between the gate and the Land, and moves its own
-// holder off before the upload, leaves that block held only by its pending
-// upload. It needs a backing store holding a root without one of its blocks.
+// and holds every block the held store was written before the Land. The held
+// store's collector then frees only copies that stay readable through the
+// backing store: a block the backing store holds was either written to the
+// held store and uploaded, or read from the backing store. The held store
+// reads its gate inside the Land's transaction, before the Land writes, so a
+// write that commits between this call's gate read and the Land closes the
+// gate the Land reads and the root is refused.
 //
 // Cost: nothing more for a move that lands. A refused move pays the gate, for
 // the cloud store a queue summary read and one index seek, then one backing
-// existence batch, a round trip, and a second attempt.
+// existence batch, a round trip, and a second attempt, whose Land reads the
+// gate once more in its transaction.
 func (o *StoreOverlay) SetRoots(ctx context.Context, entries []*PutBatchEntry, roots []NamedRoot) error {
 	// Move the roots on the held store.
 	h := o.held()

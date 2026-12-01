@@ -134,17 +134,27 @@ func (s *syncController) MarkBlocks(ctx context.Context, tx kvtx.Tx, blocks []kv
 // stays closed until the queue drains. Cost: one summary read and one ordered
 // index seek, only for a root move the cache refused.
 func (s *syncController) uploadsSettled(ctx context.Context) (bool, error) {
+	// Read the gate in a transaction of its own.
+	tx, err := s.store.NewTransaction(ctx, false)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Discard()
+	return s.AttestSettled(ctx, tx)
+}
+
+// AttestSettled reports uploadsSettled from tx, a view of the queue's object
+// store. The Volume calls it inside the transaction that lands an attested
+// root, so no cache write commits between the read and the root. The linked
+// lane is read from memory: its chunks live in their files, which the cache's
+// collector never frees.
+func (s *syncController) AttestSettled(ctx context.Context, tx kvtx.Tx) (bool, error) {
 	// Refuse while the linked lane holds chunks.
 	if s.linked != nil && !s.linked.settled() {
 		return false, nil
 	}
 
 	// Read the queue's positions: it is empty when no insertion is queued.
-	tx, err := s.store.NewTransaction(ctx, false)
-	if err != nil {
-		return false, err
-	}
-	defer tx.Discard()
 	mark, err := readUploadWatermark(ctx, tx)
 	if err != nil {
 		return false, err
@@ -255,3 +265,7 @@ func acknowledgePendingUploads(ctx context.Context, tx kvtx.Tx, blocks []dirtyCa
 func pendingUploadOrderKey(sequence uint64) []byte {
 	return binary.BigEndian.AppendUint64([]byte(pendingUploadOrderPrefix), sequence)
 }
+
+// _ is a type assertion: the Volume finds the gate by this interface, so a
+// mismatch would only refuse every attest.
+var _ kvtx.AttestGate = (*syncController)(nil)

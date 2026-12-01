@@ -58,6 +58,29 @@ func (m *txMarks) mark(ctx context.Context, blocks []kvtx.BlockMark) error {
 	return nil
 }
 
+// attestSettled reports whether the marker of ctx's write is an attest gate
+// that reports the store below settled, read in the transaction. A write
+// without one attests nothing. It is BucketRoots.AttestSettled.
+func (m *txMarks) attestSettled(ctx context.Context) (bool, error) {
+	// Find the write's gate.
+	req := kvtx.GetBlockMarkRequest(ctx)
+	if req == nil {
+		return false, nil
+	}
+	gate, ok := req.GetMarker().(kvtx.AttestGate)
+	if !ok {
+		return false, nil
+	}
+
+	// Read it from the marker store inside the physical transaction.
+	vtx, err := m.store.NewTransaction(ctx, false)
+	if err != nil {
+		return false, err
+	}
+	defer vtx.Discard()
+	return gate.AttestSettled(ctx, kvtx_prefixer.NewTx(vtx, m.kvKey.GetObjectStorePrefixByID(gate.MarkerStoreID())))
+}
+
 // committed calls the markers' commit callbacks. Call it once the transaction
 // committed. A discarded transaction drops them.
 func (m *txMarks) committed() {

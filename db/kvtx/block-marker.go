@@ -31,3 +31,19 @@ type BlockMarker interface {
 	// none. A discarded transaction never calls it.
 	MarkBlocks(ctx context.Context, tx Tx, blocks []BlockMark) (func(), error)
 }
+
+// AttestGate is a BlockMarker whose records also tell whether the store
+// layered below the Volume holds every block the Volume was written. A write
+// that carries one may land a named root attested on a block the Volume lacks
+// (block.NamedRoot.Attested) only when AttestSettled reports true inside the
+// transaction that lands the root.
+type AttestGate interface {
+	BlockMarker
+	// AttestSettled reports whether the store below holds every block the
+	// marker store records, read from tx, a view of the marker store inside
+	// the landing transaction before it writes anything. It sees every write
+	// committed before the Land and none of the Land's own.
+	//
+	// It must not commit or discard tx.
+	AttestSettled(ctx context.Context, tx Tx) (bool, error)
+}
