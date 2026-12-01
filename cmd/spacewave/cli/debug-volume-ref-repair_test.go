@@ -1189,7 +1189,7 @@ func TestDebugRefRepair(t *testing.T) {
 
 		// One collect parks the span and its payload and flips; the flip
 		// reports More, so the same collect sweeps both and settles.
-		rep, err := collectVolume(ctx, le, path, &store_kvtx.Config{CollectorFrees: true, CollectorGraceDur: "1ns"}, 0, volumeLoadOpts{})
+		rep, err := collectVolume(ctx, le, path, &store_kvtx.Config{CollectorFrees: true, CollectorGraceDur: "1ns"}, collectOpts{})
 		if err != nil {
 			t.Fatal(err)
 		}

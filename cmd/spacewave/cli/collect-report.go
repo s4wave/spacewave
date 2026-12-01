@@ -41,6 +41,10 @@ type collectReport struct {
 	status *block_gc.SettleStatus
 	// load is the writer run beside the passes, nil without one.
 	load *volumeLoad
+	// online reports whether front proofs ran between the passes.
+	online bool
+	// proof sums the front proofs.
+	proof block_gc.FrontProof
 	// le logs the passes' progress, nil for none.
 	le *logrus.Entry
 	// logged is when the last progress line was written.
@@ -124,6 +128,7 @@ func (r *collectReport) progress() {
 		"store-time":    r.res.StoreTime.Round(time.Millisecond).String(),
 		"scan-time":     r.res.ScanTime.Round(time.Millisecond).String(),
 		"pace-shift":    r.res.PaceShift,
+		"front-proved":  r.proof.Proved,
 	}).Info("collecting the volume")
 }
 
@@ -175,6 +180,19 @@ func (r *collectReport) fields() [][2]string {
 		{"Queue scan time", res.ScanTime.String()},
 		{"Pace shift at the end", strconv.FormatUint(uint64(res.PaceShift), 10)},
 		{"Duration", res.Duration.String()},
+	}
+
+	// Add the front proofs' counts.
+	if r.online {
+		p := r.proof
+		fields = append(fields,
+			[2]string{"Front proof blocks read", strconv.FormatUint(p.Read, 10)},
+			[2]string{"Front proof blocks absent", strconv.FormatUint(p.Absent, 10)},
+			[2]string{"Front lists proved", strconv.FormatUint(p.Proved, 10)},
+			[2]string{"Front lists unproved", strconv.FormatUint(p.Unproved, 10)},
+			[2]string{"Front proof lists rewritten", strconv.FormatUint(p.Rebuild.Rewritten, 10)},
+			[2]string{"Front proofs refused for a dropped child", strconv.FormatUint(p.Rebuild.Dropped, 10)},
+		)
 	}
 
 	// Add the state the passes left, and what the flip waits on.

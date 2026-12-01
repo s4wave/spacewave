@@ -30,14 +30,7 @@ type passReport struct {
 
 // addProof sums proof, a front proof run after a pass, into the report.
 func (r *passReport) addProof(proof *block_gc.FrontProof) {
-	// Sum the counts and the rebuild's tally.
-	p := &r.proof
-	p.Read += proof.Read
-	p.Absent += proof.Absent
-	p.Proved += proof.Proved
-	p.Unproved += proof.Unproved
-	p.Rebuild.Rewritten += proof.Rebuild.Rewritten
-	p.Rebuild.Dropped += proof.Rebuild.Dropped
+	r.proof.Add(proof)
 }
 
 // add sums res, a pass that ended at now, into the report.

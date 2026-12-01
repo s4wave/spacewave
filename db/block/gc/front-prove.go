@@ -101,3 +101,16 @@ func (r *ListRebuild) ProveFront(
 	res.Rebuild, err = r.Flush(ctx)
 	return res, err
 }
+
+// Add sums o, a later call's proof, into p: its counts and the rebuild's
+// rewritten and dropped lists. Next becomes o's, where the calls resume.
+func (p *FrontProof) Add(o *FrontProof) {
+	// Sum the counts, and resume where o stopped.
+	p.Read += o.Read
+	p.Absent += o.Absent
+	p.Proved += o.Proved
+	p.Unproved += o.Unproved
+	p.Rebuild.Rewritten += o.Rebuild.Rewritten
+	p.Rebuild.Dropped += o.Rebuild.Dropped
+	p.Next = o.Next
+}

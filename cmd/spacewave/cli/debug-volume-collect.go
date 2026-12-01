@@ -12,7 +12,10 @@ import (
 
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
+	space_world "github.com/s4wave/spacewave/core/space/world"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
+	block_transform "github.com/s4wave/spacewave/db/block/transform"
+	transform_all "github.com/s4wave/spacewave/db/block/transform/all"
 	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
 	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
 	"github.com/sirupsen/logrus"
@@ -37,6 +40,21 @@ type debugVolumeCollectArgs struct {
 	upgrade *FormatUpgrade
 	// recount is the recount rollback, as rewriteRecount describes.
 	recount rewriteRecount
+	// online proves the settle front from stored bytes between passes.
+	online bool
+}
+
+// collectOpts sets how collectVolume opens and drives the Volume.
+type collectOpts struct {
+	// cacheBytes bounds the store's block cache, zero for its default.
+	cacheBytes int64
+	// load is the writer run beside the passes.
+	load volumeLoadOpts
+	// online proves, after each pass whose flip the settle front holds, the
+	// lists of the front's blocks from their stored bytes under the World
+	// transforms the Volume's replay cursors name, as the serve's
+	// --collector-verify-online does.
+	online bool
 }
 
 // BuildFlags returns the collect flags.
@@ -78,6 +96,11 @@ func (a *debugVolumeCollectArgs) BuildFlags() []cli.Flag {
 			Usage:       "bound the store's block cache to this many bytes, which a recount's random count lookups need; zero uses the store's default",
 			Destination: &a.cacheBytes,
 		},
+		&cli.BoolFlag{
+			Name:        "verify-online",
+			Usage:       "after each pass the settle front holds, prove its lists from stored bytes, as serve --collector-verify-online does",
+			Destination: &a.online,
+		},
 		a.recount.flag(),
 	}, a.upgrade.BuildFlags()...)
 }
@@ -110,7 +133,7 @@ func (a *debugVolumeCollectArgs) Run(c *cli.Context) error {
 	conf := a.recount.storeConfig(a.upgrade.StoreConfig(&store_kvtx.Config{
 		CollectorFrees: a.frees, CollectorGraceDur: a.grace, CollectorKeepUnreferenced: a.keepUnreferenced,
 	}))
-	rep, err := collectVolume(ctx, logrus.NewEntry(logrus.New()), path, conf, a.cacheBytes, a.load)
+	rep, err := collectVolume(ctx, logrus.NewEntry(logrus.New()), path, conf, collectOpts{cacheBytes: a.cacheBytes, load: a.load, online: a.online})
 	err = stderrors.Join(err, stopProfile())
 
 	// Print the totals, including those a failed or stopped pass left.
@@ -121,16 +144,23 @@ func (a *debugVolumeCollectArgs) Run(c *cli.Context) error {
 // collectVolume runs collection passes on the stopped volume at path until
 // one leaves no work or, when load has a window, beside a writer until the
 // window ends, and reports what they did and what the settle's flip checks
-// found after them. cacheBytes bounds the store's block cache, zero for its
-// default.
-func collectVolume(ctx context.Context, le *logrus.Entry, path string, conf *store_kvtx.Config, cacheBytes int64, load volumeLoadOpts) (*collectReport, error) {
+// found after them, as opts sets.
+func collectVolume(ctx context.Context, le *logrus.Entry, path string, conf *store_kvtx.Config, opts collectOpts) (*collectReport, error) {
 	// Open the stopped volume with the collector's configuration.
 	rep := newCollectReport(path, conf)
-	vol, err := openStoppedVolumeStore(ctx, le, path, volumeWritable, conf, cacheBytes)
+	vol, err := openStoppedVolumeStore(ctx, le, path, volumeWritable, conf, opts.cacheBytes)
 	if err != nil {
 		return rep, err
 	}
 	defer vol.Close()
+
+	// Register the front's prover.
+	if opts.online {
+		rep.online = true
+		defer vol.AddFrontProver(func(ctx context.Context) (block_gc.ProveFunc, error) {
+			return openVolumeFrontProver(ctx, le, vol)
+		})()
+	}
 
 	// Turning frees on returned the Volume to unadopted for a recount,
 	// which the background adoption would run later. Count the Volume now,
@@ -148,8 +178,8 @@ func collectVolume(ctx context.Context, le *logrus.Entry, path string, conf *sto
 
 	// Collect, under the writer when it has a window, then read what the
 	// flip's checks find.
-	if load.window > 0 {
-		err = rep.collectUnderLoad(ctx, vol, load)
+	if opts.load.window > 0 {
+		err = rep.collectUnderLoad(ctx, vol, opts.load)
 	} else {
 		err = rep.collectToEnd(ctx, vol)
 	}
@@ -180,11 +210,37 @@ func adoptLogged(ctx context.Context, le *logrus.Entry, vol *volume_s4db.Volume)
 	return nil
 }
 
-// pass runs one collection pass on vol, adds its accounting and logs the
-// totals so far.
+// openVolumeFrontProver builds the prover of vol's settle front from the World
+// transforms the replay cursors stored in vol name, as
+// space_world.NewFrontProver describes.
+func openVolumeFrontProver(ctx context.Context, le *logrus.Entry, vol *volume_s4db.Volume) (block_gc.ProveFunc, error) {
+	// Read the World transforms the saved cursors name.
+	cursors, err := readReplayCursors(ctx, volume_s4db.GetDB(vol), "")
+	if err != nil {
+		return nil, err
+	}
+	confs := make([]*block_transform.Config, len(cursors))
+	for i, c := range cursors {
+		confs[i] = c.cursor.World().GetTransformConf()
+	}
+	return space_world.NewFrontProver(le, transform_all.BuildFactorySet(), confs, vol.GetBlockExistsBatch)
+}
+
+// pass runs one collection pass on vol and, when the report proves online and
+// the settle front held the flip, one front proof, adds their accounting and
+// logs the totals so far. A proof that proved a list or left front to read
+// reports more work, as the serve's collection loop runs its next pass at once.
 func (r *collectReport) pass(ctx context.Context, vol *volume_s4db.Volume) (block_gc.CollectResult, error) {
+	// Collect.
 	res, err := vol.Collect(ctx)
 	r.add(res)
+	if err == nil && r.online && res.FlipHold == block_gc.FlipHoldFront {
+		// Prove a slice of the front.
+		var proof block_gc.FrontProof
+		proof, err = vol.ProveFront(ctx)
+		r.proof.Add(&proof)
+		res.More = res.More || proof.Proved != 0 || proof.Next != nil
+	}
 	r.progress()
 	return res, err
 }
