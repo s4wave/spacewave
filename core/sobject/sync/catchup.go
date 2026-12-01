@@ -522,10 +522,13 @@ func (x *syncExchange) advance(
 		}
 		x.inFlight = nil
 	case acquire <- struct{}{}:
-		// Fetch the waiting head against the state held now.
+		// Fetch the waiting head against the state held now. The slot frees
+		// only after the previous holder's import commits, and select may
+		// pick this case before changed, so current read above can predate
+		// that commit: read it again.
 		x.fetching = true
 		x.sync.holdStaging()
-		if err := x.startTransfer(ctx, current); err != nil {
+		if err := x.startTransfer(ctx, states.GetValue().GetState()); err != nil {
 			return err
 		}
 	case <-x.receiving.retryDue():
