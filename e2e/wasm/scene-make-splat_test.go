@@ -38,7 +38,7 @@ var splatPlaceholder = []byte("ply\nformat ascii 1.0\nelement vertex 0\nend_head
 // splat file lists the Device, since tiling needs only a Worker. A video
 // lists it only with a card: on a host without one, the dialog says no
 // Device offers a card. With a card and SPACEWAVE_SPLAT_VIDEO, the person
-// picks the Device and starts the run, the frames Step's container runs,
+// picks the Device and starts the run, a Step's container runs,
 // and cancelling the run through the CLI stops it and leaves the splat
 // object unwritten.
 //
@@ -146,11 +146,9 @@ func TestSceneMakesSplat(t *testing.T) {
 		owner.fail("run route: %v (at %s)", err, owner.page.URL())
 	}
 
-	// Progress: the frames Step's Task runs in a container on the Device.
+	// Progress: a Step's Task runs in a container on the Device.
 	ws := world.NewEngineWorldState(mounted.eng, false)
-	framesTask := waitSplatStep(t, ctx, ws, runKey, s4wave_scene_capture.NodeFrames, 5*time.Minute)
-	frames := s4wave_scene_capture.DefaultImages.Frames
-	waitSplatContainer(t, frames, true, 5*time.Minute)
+	stepTask, image := waitSplatStep(t, ctx, ws, runKey, s4wave_scene_capture.DefaultImages, 5*time.Minute)
 
 	// Cancel: the run ends, the Task completes without a result, the
 	// container stops, and no splat object is written.
@@ -159,14 +157,14 @@ func TestSceneMakesSplat(t *testing.T) {
 	if run.GetState() != s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_CANCELLED {
 		t.Fatalf("run state after cancel is %s", run.GetState())
 	}
-	task, err := forge_task.LookupTaskBody(ctx, ws, framesTask)
+	task, err := forge_task.LookupTaskBody(ctx, ws, stepTask)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !task.IsComplete() {
-		t.Fatalf("frames Task after cancel is %s", task.GetTaskState())
+		t.Fatalf("%s Task after cancel is %s", image, task.GetTaskState())
 	}
-	waitSplatContainer(t, frames, false, 2*time.Minute)
+	waitSplatContainer(t, image, false, 2*time.Minute)
 	splatKey := "scene/capture/splat"
 	obj, found, err := ws.GetObject(ctx, splatKey)
 	world.ReleaseObjectState(obj)
@@ -222,15 +220,23 @@ func readSplatRun(t *testing.T, ctx context.Context, ws world.WorldState, key st
 	return run
 }
 
-// waitSplatStep waits up to timeout for the run's activation of node to have
-// a running Task, and returns the Task's key. A paused run fails the test
-// with its reason.
-func waitSplatStep(t *testing.T, ctx context.Context, ws world.WorldState, runKey, node string, timeout time.Duration) string {
+// waitSplatStep waits up to timeout for a Step of the run to have a running
+// Task whose container runs on the Device, and returns the Task's key and the
+// container's image. It follows whichever Step runs, because a short Step,
+// such as frames on a short video, can start and end between two reads. A
+// paused run fails the test with its reason.
+func waitSplatStep(t *testing.T, ctx context.Context, ws world.WorldState, runKey string, images s4wave_scene_capture.Images, timeout time.Duration) (string, string) {
 	t.Helper()
+	stepImages := map[string]string{
+		s4wave_scene_capture.NodeFrames: images.Frames,
+		s4wave_scene_capture.NodePoses:  images.Poses,
+		s4wave_scene_capture.NodeTrain:  images.Train,
+		s4wave_scene_capture.NodeTile:   images.Tile,
+	}
 	deadline := time.Now().Add(timeout)
 	for {
-		// Take the revision, then read the run's activation of node and its
-		// Task, so a change after the read wakes the wait below.
+		// Take the revision, then read the run's activations and their
+		// Tasks, so a change after the read wakes the wait below.
 		seq, err := ws.GetSeqno(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -240,23 +246,25 @@ func waitSplatStep(t *testing.T, ctx context.Context, ws world.WorldState, runKe
 			t.Fatalf("run paused at %s: %s", run.GetPausedNode(), run.GetPauseReason())
 		}
 		for _, a := range run.GetActivations() {
-			if a.GetNodeId() != node || a.GetTaskKey() == "" {
+			image := stepImages[a.GetNodeId()]
+			if image == "" || a.GetTaskKey() == "" {
 				continue
 			}
 			task, err := forge_task.LookupTaskBody(ctx, ws, a.GetTaskKey())
 			if err != nil {
 				t.Fatal(err)
 			}
-			if task.GetTaskState() == forge_task.State_TaskState_RUNNING {
-				return a.GetTaskKey()
+			if task.GetTaskState() == forge_task.State_TaskState_RUNNING && splatContainerRunning(t, image) {
+				return a.GetTaskKey(), image
 			}
 		}
 
-		// Look again after the next change, or fail at the deadline.
+		// Look again after the next change, or within two seconds, since the
+		// container starts outside the World. Fail at the deadline.
 		if time.Now().After(deadline) {
-			t.Fatalf("%s never ran in %s: run %s", node, timeout, run.GetState())
+			t.Fatalf("no Step ran a container in %s: run %s", timeout, run.GetState())
 		}
-		waitCtx, cancel := context.WithDeadline(ctx, deadline)
+		waitCtx, cancel := context.WithTimeout(ctx, min(2*time.Second, time.Until(deadline)))
 		_, _ = ws.WaitSeqno(waitCtx, seq+1)
 		cancel()
 	}
@@ -267,17 +275,20 @@ func waitSplatStep(t *testing.T, ctx context.Context, ws world.WorldState, runKe
 func waitSplatContainer(t *testing.T, image string, running bool, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
-	for {
-		out, err := exec.CommandContext(t.Context(), "docker", "ps", "--quiet", "--filter", "ancestor="+image).Output()
-		if err != nil {
-			t.Fatalf("docker ps: %v", err)
-		}
-		if (strings.TrimSpace(string(out)) != "") == running {
-			return
-		}
+	for splatContainerRunning(t, image) != running {
 		if time.Now().After(deadline) {
 			t.Fatalf("a container of %s running is %v after %s, want %v", image, !running, timeout, running)
 		}
 		time.Sleep(2 * time.Second)
 	}
+}
+
+// splatContainerRunning reports whether a container of image is running.
+func splatContainerRunning(t *testing.T, image string) bool {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), "docker", "ps", "--quiet", "--filter", "ancestor="+image).Output()
+	if err != nil {
+		t.Fatalf("docker ps: %v", err)
+	}
+	return strings.TrimSpace(string(out)) != ""
 }
