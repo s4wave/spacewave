@@ -22,7 +22,6 @@ import (
 	block_store "github.com/s4wave/spacewave/db/block/store"
 	block_store_controller "github.com/s4wave/spacewave/db/block/store/controller"
 	block_store_filesegment "github.com/s4wave/spacewave/db/block/store/filesegment"
-	block_store_writeback "github.com/s4wave/spacewave/db/block/store/writeback"
 	"github.com/s4wave/spacewave/db/bucket"
 	lookup_concurrent "github.com/s4wave/spacewave/db/bucket/lookup/concurrent"
 	kvtx_prefixer "github.com/s4wave/spacewave/db/kvtx/prefixer"
@@ -400,7 +399,7 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 
 	// Wrap upper with dirty tracking for the sync controller, before any
 	// write can reach it.
-	dirtyUpper := block_store_writeback.NewMarkingStore(filedUpper, sc.MarkDirty)
+	dirtyUpper, fillUpper := sc.markCache(filedUpper)
 
 	// Build the handle over the overlay of the cache and the cloud.
 	localID := BlockStoreID(accountID, t.id)
@@ -408,7 +407,7 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 	bstoreHandle := &BlockStore{
 		store:         block_store.NewStore(localID, overlay),
 		decodedBlocks: decodedBlocks,
-		cacheStore:    filedUpper,
+		cacheStore:    fillUpper,
 		cloudStore:    sourceLower,
 		files:         files,
 		retention: &blockPublicationRetention{

@@ -7,10 +7,12 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/provider/spacewave/packfile/manifest"
 	"github.com/s4wave/spacewave/db/block"
+	block_store "github.com/s4wave/spacewave/db/block/store"
 	block_store_writeback "github.com/s4wave/spacewave/db/block/store/writeback"
 	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/db/packfile"
@@ -273,4 +275,61 @@ func readPersistedPending(t *testing.T, store kvtx.Store) *PendingUploadState {
 		t.Fatal(err)
 	}
 	return state
+}
+
+// TestSessionPeerFillClosesAttestGate checks that a block a Session read
+// fills from a peer joins the upload queue and closes the attest gate. A
+// root attested while the cache held an unqueued peer-served block the cloud
+// lacks would let the collector free the only copy of a block that root
+// reaches.
+func TestSessionPeerFillClosesAttestGate(t *testing.T) {
+	// Wrap an empty cache as the block store tracker does.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	syncer := &syncController{le: logrus.NewEntry(logrus.New()), store: newSyncTestKvStore(), upper: newSyncTestBlockStore()}
+	writes, fills := syncer.markCache(syncer.upper)
+	cloud := newSyncTestBlockStore()
+	store := &BlockStore{
+		store:      block_store.NewStore("test", block.NewWriteCacheOverlay(ctx, nil, cloud, writes, syncer.uploadsSettled)),
+		cacheStore: fills,
+		cloudStore: cloud,
+	}
+	if settled, err := syncer.uploadsSettled(ctx); err != nil || !settled {
+		t.Fatalf("empty cache settled %v err %v, want settled", settled, err)
+	}
+
+	// Serve a block only a peer holds through a Session.
+	peer := newSyncTestBlockStore()
+	ref, _, err := peer.PutBlock(ctx, []byte("peer-served"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := store.newSessionBlockStore(func() block.StoreOps { return peer })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, found, err := session.GetBlock(ctx, ref); err != nil || !found || string(data) != "peer-served" {
+		t.Fatalf("peer read = %q/%v/%v", data, found, err)
+	}
+
+	// The background fill marks the block, which closes the gate.
+	for {
+		var wait <-chan struct{}
+		syncer.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) { wait = getWaitCh() })
+		settled, err := syncer.uploadsSettled(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !settled {
+			break
+		}
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			t.Fatal("peer fill left the attest gate open")
+		}
+	}
+	if found, err := syncer.upper.GetBlockExists(ctx, ref); err != nil || !found {
+		t.Fatalf("peer fill cached %v err %v, want cached", found, err)
+	}
 }

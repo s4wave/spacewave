@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/block"
 	block_store_writeback "github.com/s4wave/spacewave/db/block/store/writeback"
 	"github.com/s4wave/spacewave/db/kvtx"
 )
@@ -80,6 +81,18 @@ func readUploadWatermark(ctx context.Context, tx kvtx.Tx) (uploadWatermark, erro
 		mark.low = binary.BigEndian.Uint64(key[len(pendingUploadOrderPrefix):])
 	}
 	return mark, iter.Err()
+}
+
+// markCache wraps the local cache with the upload queue's markers. writes
+// marks every write, for the overlay; fills marks only cache fills, for the
+// Session read path, whose fills from a peer may hold blocks the cloud lacks.
+// Every block either one stores joins the queue, so uploadsSettled reports
+// the cache settled only once the cloud holds all of them. A marked block the
+// cloud already holds is dropped at flush by one catalog probe, with no
+// upload.
+func (s *syncController) markCache(upper block.StoreOps) (writes, fills *block_store_writeback.MarkingStore) {
+	writes = block_store_writeback.NewMarkingStore(upper, s.MarkDirty)
+	return writes, block_store_writeback.NewFillMarkingStore(writes)
 }
 
 // uploadsSettled reports whether the cloud holds every block written to the
