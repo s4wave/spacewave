@@ -131,6 +131,44 @@ func TestExecuteStoresWrittenOutput(t *testing.T) {
 	}
 }
 
+// TestExecuteOutputUserFollowsDaemon runs an output-writing container as the
+// Worker's user under a root daemon, and as the image's user under a rootless
+// daemon, whose subordinate IDs cannot write the mounted output directory.
+func TestExecuteOutputUserFollowsDaemon(t *testing.T) {
+	// Only a Unix host has a Worker user to pass.
+	host, err := workerUser(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name     string
+		info     string
+		wantUser bool
+	}{
+		{"root", `["name=seccomp,profile=builtin","name=cgroupns"]`, true},
+		{"rootless", `["name=seccomp,profile=builtin","name=rootless","name=cgroupns"]`, false},
+	} {
+		// Report the daemon's security options from docker info.
+		ctrl, _ := newOutputsController(t, func(string) error { return nil })
+		runner := ctrl.runner.(*outputsRunner).recordingRunner
+		runner.outputs["info"] = []byte(tc.info + "\n")
+		if err := ctrl.Execute(t.Context()); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+
+		// Require --user on create exactly when the daemon runs as root.
+		i := slices.IndexFunc(runner.commands, func(cmd recordedCommand) bool {
+			return cmd.args[0] == "create"
+		})
+		if i < 0 {
+			t.Fatalf("%s: no create in %+v", tc.name, runner.commands)
+		}
+		if got := slices.Contains(runner.commands[i].args, "--user"); got != (tc.wantUser && host != nil) {
+			t.Fatalf("%s: create args %v", tc.name, runner.commands[i].args)
+		}
+	}
+}
+
 // TestExecuteStoresDirectoryOutput stores a directory output as a UnixFS tree
 // that holds its files and skips a link the container planted to a host file.
 func TestExecuteStoresDirectoryOutput(t *testing.T) {

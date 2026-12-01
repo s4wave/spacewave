@@ -161,6 +161,8 @@ func (c *Controller) Execute(ctx context.Context) (retErr error) {
 // launch creates and starts the container under the reservation's runtime
 // name, with the reserved cards' device nodes mapped. A container that writes
 // outputs runs as the Worker's user, with each mapped device's group added.
+// Under a rootless daemon the container keeps the image's user, because its
+// root already is the Worker's user and keeps that user's groups.
 func (c *Controller) launch(ctx context.Context, grant Reservation, hd *hostDir) (*Container, error) {
 	// Map the reserved cards beside the configured devices.
 	conf := c.conf
@@ -169,12 +171,18 @@ func (c *Controller) launch(ctx context.Context, grant Reservation, hd *hostDir)
 		conf.Devices = append(conf.Devices, cards...)
 	}
 
-	// Run as the Worker's user when the container writes outputs.
+	// Run as the Worker's user when the container writes outputs, unless the
+	// rootless daemon already maps its root to that user.
 	var user *ContainerUser
 	if hd.outputDir != "" {
-		var err error
-		if user, err = workerUser(conf.GetDevices()); err != nil {
+		rootless, err := daemonRootless(ctx, c.runner, conf)
+		if err != nil {
 			return nil, err
+		}
+		if !rootless {
+			if user, err = workerUser(conf.GetDevices()); err != nil {
+				return nil, err
+			}
 		}
 	}
 

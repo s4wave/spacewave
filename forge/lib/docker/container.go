@@ -44,11 +44,28 @@ func CreateContainer(ctx context.Context, runner DockerRunner, conf *Config, nam
 // path and environment of conf, such as to remove a container a previous run
 // left behind. Docker accepts a container name wherever it takes an ID.
 func OpenContainer(runner DockerRunner, conf *Config, idOrName string) *Container {
-	path := conf.GetDockerPath()
-	if path == "" {
-		path = "docker"
+	return &Container{runner: runner, path: dockerPath(conf), env: BuildDockerEnv(conf), id: idOrName}
+}
+
+// dockerPath returns the Docker CLI executable conf selects.
+func dockerPath(conf *Config) string {
+	if path := conf.GetDockerPath(); path != "" {
+		return path
 	}
-	return &Container{runner: runner, path: path, env: BuildDockerEnv(conf), id: idOrName}
+	return "docker"
+}
+
+// daemonRootless reports whether the Docker daemon conf selects runs
+// rootless, as the user that started it. Its container root is then that
+// user on the host, and every other container user is a subordinate ID that
+// cannot write the host directories the controller mounts.
+func daemonRootless(ctx context.Context, runner DockerRunner, conf *Config) (bool, error) {
+	args := []string{"info", "--format", "{{json .SecurityOptions}}"}
+	out, err := runner.Run(ctx, dockerPath(conf), args, BuildDockerEnv(conf))
+	if err != nil {
+		return false, errors.Wrap(err, "docker info")
+	}
+	return strings.Contains(string(out), `"name=rootless"`), nil
 }
 
 // GetID returns the container ID.
