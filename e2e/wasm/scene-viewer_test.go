@@ -186,9 +186,10 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	click(button("Plugins"))
 	click(button("Add plugin"))
 	click(page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Scenes"}))
-	// The Space's creator owns it, so its settings offer Rename.
+	// The Space's creator owns it, so its settings offer Rename. The details
+	// header and the settings editor both show it from one canRenameSpace.
 	click(button("Settings"))
-	visible(button("Rename"), "the creator's Rename")
+	visible(button("Rename").First(), "the creator's Rename")
 	// The Space menu stays open over the viewer until closed.
 	click(button("Close shared object menu"))
 
