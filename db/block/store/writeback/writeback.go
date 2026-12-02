@@ -98,6 +98,9 @@ type Store struct {
 	// lowered counts the transactions that lowered floor, guarded by bcast,
 	// so clear raises it only when none lowered it since clear read it.
 	lowered uint64
+	// readsStamp is the save stamp of the last chunk of reads SaveReads
+	// wrote, in Unix nanoseconds, so the next one stamps strictly after it.
+	readsStamp atomic.Int64
 	// indexDone closes when the context-owned index repair loop exits.
 	indexDone chan struct{}
 	// counted closes once the status counts the whole queue, as countRest

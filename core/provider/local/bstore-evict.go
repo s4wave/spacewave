@@ -75,7 +75,11 @@ type readStore interface {
 // routine turns the set on every save tick as well as in each pass, so a
 // generation spans about readKeepAge whether or not the store is past its
 // budget, and readSetMax bounds the distinct reads of one such span. Reads
-// past it go unrecorded, as do the reads a restart loses before a save.
+// past it go unrecorded, as do the reads a restart loses before a save. A
+// failed save keeps its keys for the next one, in the generation they were
+// recorded in. Each generation starts after the one before it, even when the
+// wall clock steps back, so the saved generations keep their order and a
+// drop of the older ones never reaches the current one.
 type readSet struct {
 	// enabled is set while the placement has a resident budget, before the
 	// budget reaches the store, so reads after it are recorded.
@@ -84,6 +88,9 @@ type readSet struct {
 	clock func() time.Time
 	// max bounds the keys of the current generation, readSetMax when zero.
 	max int
+	// saveEvery is how often the eviction routine turns and saves the set,
+	// readSaveInterval when zero.
+	saveEvery time.Duration
 	// mtx guards the fields below.
 	mtx sync.Mutex
 	// store saves the generations, nil to keep them only in memory and while
@@ -97,6 +104,8 @@ type readSet struct {
 	prev map[readKey]struct{}
 	// pending holds the keys added to hashes since the last save.
 	pending []readKey
+	// prevPending holds the keys of prev that a failed save left unsaved.
+	prevPending []readKey
 	// turned is when hashes started, zero before the first read or pass.
 	turned time.Time
 	// prevTurned is when prev started, zero without one.
@@ -111,6 +120,15 @@ type readSet struct {
 // The caller applies this before publishing the budget to the store.
 func (r *readSet) applyPolicy(policy block_store_writeback.Policy) {
 	r.enabled.Store(policy.ResidentHigh > 0)
+}
+
+// saveInterval returns how often the eviction routine turns and saves the
+// set.
+func (r *readSet) saveInterval() time.Duration {
+	if r.saveEvery != 0 {
+		return r.saveEvery
+	}
+	return readSaveInterval
 }
 
 // now returns the current time on the set's clock.
@@ -298,30 +316,59 @@ func (r *readSet) load(ctx context.Context, store readStore) error {
 	return nil
 }
 
-// save saves the reads recorded since the last save to the current
-// generation. Without a store it does nothing.
+// save saves the reads recorded since the last save, and the ones a failed
+// save left unsaved, to their generations. Without a store it does nothing.
 func (r *readSet) save(ctx context.Context) error {
-	// Take the unsaved keys, leaving them while a load runs.
+	// Take the unsaved keys of both generations, leaving them while a load
+	// runs.
 	r.mtx.Lock()
 	store := r.store
 	if store == nil {
 		r.mtx.Unlock()
 		return nil
 	}
-	pending, generation := r.pending, r.turned
-	r.pending = nil
+	prevKeys, prevGen := r.prevPending, r.prevTurned
+	keys, gen := r.pending, r.turned
+	r.prevPending, r.pending = nil, nil
 	r.mtx.Unlock()
 
-	// Save them, returning the unsaved ones to the set on failure.
-	unsaved, err := saveKeys(ctx, store, generation, pending)
+	// Save them, previous generation first, and return the unsaved ones to
+	// the set on failure.
+	unsavedPrev, err := saveKeys(ctx, store, prevGen, prevKeys)
+	unsaved := keys
+	if err == nil {
+		unsaved, err = saveKeys(ctx, store, gen, keys)
+	}
 	if err != nil {
-		r.mtx.Lock()
-		if r.turned.Equal(generation) {
-			r.pending = append(unsaved, r.pending...)
-		}
-		r.mtx.Unlock()
+		r.requeue(prevGen, unsavedPrev)
+		r.requeue(gen, unsaved)
 	}
 	return err
+}
+
+// requeue returns keys a save left unsaved to the generation started at gen,
+// whether it is still current or a turn made it previous. Keys of a
+// generation a turn since dropped are past their keep, so they go.
+func (r *readSet) requeue(gen time.Time, keys []readKey) {
+	r.mtx.Lock()
+	defer r.mtx.Unlock()
+	switch {
+	case len(keys) == 0:
+	case r.turned.Equal(gen):
+		r.pending = append(keys, r.pending...)
+	case r.prevTurned.Equal(gen):
+		r.prevPending = append(keys, r.prevPending...)
+	}
+}
+
+// nextTurn returns the start of a generation that follows the current one at
+// now: now, or just after the current start when the wall clock has stepped
+// back past it.
+func (r *readSet) nextTurn(now time.Time) time.Time {
+	if !now.After(r.turned) {
+		return r.turned.Add(time.Nanosecond)
+	}
+	return now
 }
 
 // saveKeys saves keys to the generation in store in chunks, returning the
@@ -387,20 +434,19 @@ func (r *readSet) turn(ctx context.Context) error {
 
 	// Turn the generations when the current one is old enough, timing the
 	// first from the first read or turn. A generation two ages old with no
-	// read for readKeepAge drops both; one read since turns as usual.
-	var ended []readKey
-	var endedGen time.Time
+	// read for readKeepAge drops both; one read since turns as usual, and
+	// its unsaved keys stay unsaved in the previous generation. Unsaved keys
+	// of the generation a turn drops are past their keep.
 	turned := false
 	switch now := r.now(); {
 	case r.turned.IsZero():
 		r.turned = now
 	case now.Sub(r.turned) >= 2*readKeepAge && now.Sub(r.lastRead) >= readKeepAge:
-		r.prev, r.hashes, r.pending = nil, nil, nil
-		r.turned, r.prevTurned, turned = now, time.Time{}, true
+		r.prev, r.hashes, r.pending, r.prevPending = nil, nil, nil, nil
+		r.turned, r.prevTurned, turned = r.nextTurn(now), time.Time{}, true
 	case now.Sub(r.turned) >= readKeepAge:
-		ended, endedGen = r.pending, r.turned
-		r.prev, r.hashes, r.pending = r.hashes, nil, nil
-		r.turned, r.prevTurned, turned = now, r.turned, true
+		r.prev, r.hashes, r.pending, r.prevPending = r.hashes, nil, nil, r.pending
+		r.turned, r.prevTurned, turned = r.nextTurn(now), r.turned, true
 	}
 
 	// Note the saved generations the turn ended and the store to save to.
@@ -411,13 +457,10 @@ func (r *readSet) turn(ctx context.Context) error {
 	store := r.store
 	r.mtx.Unlock()
 
-	// Save the reads of the generation that ended and the current one, then
-	// drop the saved generations the turn ended.
+	// Save the unsaved reads of both generations, then drop the saved
+	// generations the turn ended.
 	if store == nil {
 		return nil
-	}
-	if _, err := saveKeys(ctx, store, endedGen, ended); err != nil {
-		return err
 	}
 	if err := r.save(ctx); err != nil {
 		return err
@@ -638,13 +681,14 @@ const evictBusyWait = 30 * time.Second
 // way. A pass that ends on a busy database, after its own retries, is retried
 // after evictBusyWait instead of ending the loop. Between passes it turns and
 // saves the recorded reads every readSaveInterval, so their generations turn
-// on time while no pass runs. It logs each pass's start and cause, as
+// on time while no pass runs; a tick that meets a busy database leaves the
+// unsaved reads for the next one. It logs each pass's start and cause, as
 // passStartLog describes.
 func (p *placementState) runEviction(ctx context.Context, le *logrus.Entry) error {
 	// Turn and save recorded reads between passes and during the shortfall
 	// wait.
 	//gostyle:timer deadline
-	save := time.NewTicker(readSaveInterval)
+	save := time.NewTicker(p.reads.saveInterval())
 	defer save.Stop()
 
 	// Join the logger on every exit, including its last partial interval.
@@ -707,7 +751,11 @@ func (p *placementState) runEviction(ctx context.Context, le *logrus.Entry) erro
 			case <-p.policyWake:
 				waiting, cause = false, "wake"
 			case <-save.C:
-				if err := p.reads.turn(ctx); err != nil {
+				err := p.reads.turn(ctx)
+				switch {
+				case err != nil && ctx.Err() == nil && kvtx.IsBusy(err):
+					le.WithError(err).Warn("saving the block reads met a busy database, retrying at the next tick")
+				case err != nil:
 					return err
 				}
 			}

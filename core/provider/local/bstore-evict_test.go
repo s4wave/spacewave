@@ -514,6 +514,57 @@ func TestReadSetKeepsReadsAcrossRestart(t *testing.T) {
 	if keep := take(r); !keep(recent) {
 		t.Fatal("first pass after loading an old generation dropped a new read")
 	}
+
+	// A save that fails at a turn keeps the ended generation's unsaved reads
+	// for the next save, so a restart after it still keeps their blocks.
+	ended := hash.NewHash(hash.HashType_HashType_SHA256, []byte("ended"))
+	now = now.Add(3 * readKeepAge)
+	failing := &failingReads{readStore: wb}
+	r = &readSet{clock: func() time.Time { return now }, store: failing}
+	r.enabled.Store(true)
+	r.add(ended)
+	now = now.Add(readKeepAge)
+	failing.fail.Store(1)
+	if err := r.turn(ctx); err == nil {
+		t.Fatal("turn saved through a failing store")
+	}
+	if err := r.turn(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r = restart()
+	if keep := take(r); !keep(ended) {
+		t.Fatal("restart after a failed save at a turn dropped the ended generation's read")
+	}
+}
+
+// failingReads fails the next fail saves with a busy database, and signals
+// saved after each save that goes through.
+type failingReads struct {
+	readStore
+	// fail counts the saves left to fail.
+	fail atomic.Int32
+	// saved receives after a save goes through, nil to skip.
+	saved chan struct{}
+}
+
+// SaveReads fails while fail is positive, then saves and signals saved.
+func (f *failingReads) SaveReads(ctx context.Context, generation time.Time, keys []byte) error {
+	// Fail with a busy database while failures are left.
+	if f.fail.Add(-1) >= 0 {
+		return errors.New("database is locked")
+	}
+
+	// Save, then signal without blocking.
+	if err := f.readStore.SaveReads(ctx, generation, keys); err != nil {
+		return err
+	}
+	if f.saved != nil {
+		select {
+		case f.saved <- struct{}{}:
+		default:
+		}
+	}
+	return nil
 }
 
 // gatedReads holds LoadReads until release closes.
@@ -576,6 +627,62 @@ func TestEvictionKeepsCacheHits(t *testing.T) {
 	now = hitAt.Add(2 * readKeepAge)
 	if hits.has(cached.GetHash()) {
 		t.Fatal("hit set kept the hit past two generations")
+	}
+}
+
+// TestEvictionTickTurnsReads checks that the eviction routine turns and saves
+// the read set on its save tick while the store is under its budget and no
+// pass runs, and that a busy database on a tick only moves the save to the
+// next tick.
+func TestEvictionTickTurnsReads(t *testing.T) {
+	// Record a read on a fast-ticking set whose first save meets a busy
+	// database.
+	f := newFallbackTest(t)
+	f.p.policyWake = make(chan struct{}, 1)
+	start := time.Now()
+	var clock atomic.Int64
+	clock.Store(start.UnixNano())
+	store := &failingReads{readStore: f.wb, saved: make(chan struct{}, 1)}
+	store.fail.Store(1)
+	f.p.reads.clock = func() time.Time { return time.Unix(0, clock.Load()) }
+	f.p.reads.saveEvery = time.Millisecond
+	f.p.reads.store = store
+	f.p.reads.enabled.Store(true)
+	read := hash.NewHash(hash.HashType_HashType_SHA256, []byte("read"))
+	f.p.reads.add(read)
+
+	// Age the generation past readKeepAge and run the routine with no pass.
+	clock.Store(start.Add(readKeepAge).UnixNano())
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- f.p.runEviction(ctx, logrus.NewEntry(logrus.New())) }()
+
+	// The ticks save the read to its ended generation after the busy save.
+	select {
+	case <-store.saved:
+	case err := <-done:
+		t.Fatalf("eviction routine ended: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("ticks did not save the read")
+	}
+	cancel()
+	<-done
+	chunks, err := f.wb.LoadReads(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := newReadKey(read)
+	if len(chunks) != 1 || !chunks[0].Generation.Equal(start) || string(chunks[0].Keys) != string(key[:]) {
+		t.Fatalf("saved chunks = %v, want the read in the generation started at the read", chunks)
+	}
+
+	// The ticks turned the generation the read started.
+	f.p.reads.mtx.Lock()
+	prevTurned := f.p.reads.prevTurned
+	f.p.reads.mtx.Unlock()
+	if !prevTurned.Equal(start) {
+		t.Fatalf("previous generation started at %v, want the turned one at %v", prevTurned, start)
 	}
 }
 

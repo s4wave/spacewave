@@ -67,13 +67,27 @@ func parseReadsGeneration(key []byte) (time.Time, error) {
 	return parseReadsStamp(rest[:readsStampLen])
 }
 
+// nextReadsStamp returns a save stamp in Unix nanoseconds: the current time,
+// or one past the last stamp when the clock has not moved past it.
+func (s *Store) nextReadsStamp() int64 {
+	for {
+		last := s.readsStamp.Load()
+		stamp := max(time.Now().UnixNano(), last+1)
+		if s.readsStamp.CompareAndSwap(last, stamp) {
+			return stamp
+		}
+	}
+}
+
 // SaveReads saves one chunk of reads to the generation started at generation,
 // so the reads outlive a restart.
 func (s *Store) SaveReads(ctx context.Context, generation time.Time, keys []byte) error {
-	// Key the chunk by its generation and the save time.
+	// Key the chunk by its generation and a save stamp after every other one
+	// this open wrote, so two chunks saved within one clock tick, or across
+	// a clock step back, never share a key.
 	key := appendReadsStamp([]byte(readsPrefix), generation)
 	key = append(key, '/')
-	key = appendReadsStamp(key, time.Now())
+	key = appendReadsStamp(key, time.Unix(0, s.nextReadsStamp()))
 
 	// Use background admission for the chunk, taking the writer lock only
 	// to commit.
