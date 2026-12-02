@@ -196,7 +196,9 @@ func (anc *ancestry) readUps(ctx context.Context, rec *Records, reads int) error
 // not prove unheld, as AdoptStrictness describes, naming the first such
 // holder it finds, and otherwise notes in the result how many holders it
 // ignored. It runs in the settle's last transaction, after every count record
-// settled, and returns errNeedAncestry when it needs the ancestry first.
+// settled, and returns errNeedAncestry when it needs the ancestry first. A
+// refusal ends the adoption with this run's counts, so it first keeps the
+// run's notes, and the result's sample names the blocks this run noted.
 func (a *adoption) refuseUnknown(ctx context.Context, rec *Records, blocks block.StoreOps, cur *AdoptCursor) error {
 	// Pass a Volume without such a holder, and refuse every one when strict.
 	unknown := cur.GetUnknown()
@@ -205,6 +207,7 @@ func (a *adoption) refuseUnknown(ctx context.Context, rec *Records, blocks block
 		return nil
 	}
 	if a.strict {
+		a.keepNoted()
 		return errors.Wrapf(ErrAdoptUnknown, "%d holders, strict, sample %v", unknown, a.res.UnknownSample)
 	}
 
@@ -223,6 +226,7 @@ func (a *adoption) refuseUnknown(ctx context.Context, rec *Records, blocks block
 		why = "the settle noted listless blocks before this run resumed it"
 	}
 	if why != "" {
+		a.keepNoted()
 		return errors.Wrapf(ErrAdoptUnknown, "%d holders, %d proven unheld: %s, sample %v", unknown, ignored, why, a.res.UnknownSample)
 	}
 	return nil
