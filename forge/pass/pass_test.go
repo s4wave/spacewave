@@ -7,8 +7,8 @@ import (
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/refscan"
 	"github.com/s4wave/spacewave/db/bucket"
-	"github.com/s4wave/spacewave/db/world/refwalk"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_value "github.com/s4wave/spacewave/forge/value"
@@ -115,7 +115,7 @@ type assertionError struct{}
 func (assertionError) Error() string { return "failed" }
 
 // TestPassExtractBlockRefsMatchesScan checks that ExtractBlockRefs finds every
-// same-bucket hash that refwalk.ScanHits finds in a marshaled Pass, including
+// same-bucket hash that refscan.Hits finds in a marshaled Pass, including
 // nested ExecState ValueSets.
 func TestPassExtractBlockRefsMatchesScan(t *testing.T) {
 	// Build a Pass with refs in TargetRef, ValueSet, and ExecStates.
@@ -145,9 +145,9 @@ func TestPassExtractBlockRefsMatchesScan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MarshalVT() = %v", err)
 	}
-	hits, ok := refwalk.ScanHits(raw)
+	hits, ok := refscan.Hits(raw)
 	if !ok {
-		t.Fatal("ScanHits() returned ok=false")
+		t.Fatal("Hits() returned ok=false")
 	}
 	refs, err := block.ExtractBlockRefs(pass)
 	if err != nil {

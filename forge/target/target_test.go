@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/refscan"
 	"github.com/s4wave/spacewave/db/block/sbset"
 	"github.com/s4wave/spacewave/db/bucket"
-	"github.com/s4wave/spacewave/db/world/refwalk"
 	forge_value "github.com/s4wave/spacewave/forge/value"
 	"github.com/s4wave/spacewave/net/hash"
 )
@@ -23,7 +23,7 @@ func TestValidateRejectsDuplicateInputNames(t *testing.T) {
 }
 
 // TestTargetExtractBlockRefsMatchesScan checks that ExtractBlockRefs finds
-// every same-bucket hash that refwalk.ScanHits finds in a marshaled Target.
+// every same-bucket hash that refscan.Hits finds in a marshaled Target.
 func TestTargetExtractBlockRefsMatchesScan(t *testing.T) {
 	// Build a Target with refs in Input and Output inline Values.
 	refOf := func(b byte) *block.BlockRef {
@@ -75,9 +75,9 @@ func TestTargetExtractBlockRefsMatchesScan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MarshalVT() = %v", err)
 	}
-	hits, ok := refwalk.ScanHits(raw)
+	hits, ok := refscan.Hits(raw)
 	if !ok {
-		t.Fatal("ScanHits() returned ok=false")
+		t.Fatal("Hits() returned ok=false")
 	}
 	refs, err := block.ExtractBlockRefs(tgt)
 	if err != nil {
