@@ -77,9 +77,12 @@ type readStore interface {
 // budget, and readSetMax bounds the distinct reads of one such span. Reads
 // past it go unrecorded, as do the reads a restart loses before a save. A
 // failed save keeps its keys for the next one, in the generation they were
-// recorded in. Each generation starts after the one before it, even when the
-// wall clock steps back, so the saved generations keep their order and a
-// drop of the older ones never reaches the current one.
+// recorded in. The set reads wall time alone, the time the store keys and
+// drops the saved generations by, so each turn, which needs the current
+// generation readKeepAge old, starts a generation after the one it ends even
+// when the wall clock steps back, and a drop of the older generations never
+// reaches the current one. A step back delays the next turn until the wall
+// clock passes the current start again, and a step forward turns early.
 type readSet struct {
 	// enabled is set while the placement has a resident budget, before the
 	// budget reaches the store, so reads after it are recorded.
@@ -131,12 +134,15 @@ func (r *readSet) saveInterval() time.Duration {
 	return readSaveInterval
 }
 
-// now returns the current time on the set's clock.
+// now returns the current wall time on the set's clock, without a monotonic
+// reading. Time compares on the monotonic reading when both sides carry one,
+// which would let a turn after the wall clock steps back start a generation
+// that the store, comparing wall times, sorts before the one it ends.
 func (r *readSet) now() time.Time {
 	if r.clock != nil {
-		return r.clock()
+		return r.clock().Round(0)
 	}
-	return time.Now()
+	return time.Now().Round(0)
 }
 
 // limit returns the bound on the keys of the current generation.
@@ -361,16 +367,6 @@ func (r *readSet) requeue(gen time.Time, keys []readKey) {
 	}
 }
 
-// nextTurn returns the start of a generation that follows the current one at
-// now: now, or just after the current start when the wall clock has stepped
-// back past it.
-func (r *readSet) nextTurn(now time.Time) time.Time {
-	if !now.After(r.turned) {
-		return r.turned.Add(time.Nanosecond)
-	}
-	return now
-}
-
 // saveKeys saves keys to the generation in store in chunks, returning the
 // keys left unsaved by an error.
 func saveKeys(ctx context.Context, store readStore, generation time.Time, keys []readKey) ([]readKey, error) {
@@ -443,10 +439,10 @@ func (r *readSet) turn(ctx context.Context) error {
 		r.turned = now
 	case now.Sub(r.turned) >= 2*readKeepAge && now.Sub(r.lastRead) >= readKeepAge:
 		r.prev, r.hashes, r.pending, r.prevPending = nil, nil, nil, nil
-		r.turned, r.prevTurned, turned = r.nextTurn(now), time.Time{}, true
+		r.turned, r.prevTurned, turned = now, time.Time{}, true
 	case now.Sub(r.turned) >= readKeepAge:
 		r.prev, r.hashes, r.pending, r.prevPending = r.hashes, nil, nil, r.pending
-		r.turned, r.prevTurned, turned = r.nextTurn(now), r.turned, true
+		r.turned, r.prevTurned, turned = now, r.turned, true
 	}
 
 	// Note the saved generations the turn ended and the store to save to.
