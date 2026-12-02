@@ -1202,3 +1202,33 @@ func (shortLocator) LocateBlocks(context.Context, []*block.BlockRef) ([]bool, er
 
 // KeepsBlocks says the remote keeps what it holds.
 func (shortLocator) KeepsBlocks() bool { return true }
+
+// TestSaveReadsStampsEachChunk checks that two chunks of reads saved to one
+// generation within one clock reading, here after the clock stepped back
+// below the last save stamp, keep distinct keys instead of one replacing the
+// other.
+func TestSaveReadsStampsEachChunk(t *testing.T) {
+	// Open a store whose last save stamp is an hour ahead of the clock.
+	ctx := t.Context()
+	env := newTestEnv(t)
+	s, err := NewStore(ctx, ownedStore{env.vol}, env.vol, env.markers(t), testMarkersID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.readsStamp.Store(time.Now().Add(time.Hour).UnixNano())
+
+	// Save two chunks to one generation; both load back.
+	generation := time.Now()
+	for _, keys := range [][]byte{[]byte("first"), []byte("second")} {
+		if err := s.SaveReads(ctx, generation, keys); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chunks, err := s.LoadReads(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(chunks) != 2 {
+		t.Fatalf("loaded %d chunks, want the 2 saved", len(chunks))
+	}
+}

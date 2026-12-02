@@ -96,6 +96,9 @@ type Store struct {
 	// lowered counts the transactions that lowered floor, guarded by bcast,
 	// so clear raises it only when none lowered it since clear read it.
 	lowered uint64
+	// readsStamp is the save stamp of the last chunk of reads SaveReads
+	// wrote, in Unix nanoseconds, so the next one stamps strictly after it.
+	readsStamp atomic.Int64
 	// owner names this open as the owner of the walk that starts the
 	// queue's kept count, as countKey describes.
 	owner uint64
