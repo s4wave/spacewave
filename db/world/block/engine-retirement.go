@@ -1,6 +1,7 @@
 package world_block
 
 import (
+	"github.com/s4wave/spacewave/db/block"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/world"
 )
@@ -12,6 +13,9 @@ type engineRetirement struct {
 	head *engineHead
 	// pub is the Engine's reference to a replaced published head.
 	pub *publishedHead
+	// store is the write store pub pins through if a reader holds it long,
+	// read under bcast with pub.
+	store block.StoreOps
 	// readTx is a detached caller-owned read snapshot.
 	readTx *Tx
 	// readHead is the head that snapshot held for its object reads.

@@ -134,7 +134,7 @@ type Engine struct {
 	// is the bucket store, or, in deferred-durability mode, a stage of it
 	// that a BufferedStore wraps, so commits accumulate in memory until Sync.
 	// Stable for the engine lifetime because the world cursor never switches
-	// buckets.
+	// buckets; only tests replace it, under bcast.
 	writeBlockStore block.StoreOps
 	// releaseStage releases the stage that holds the commits of an engine
 	// without an Authority, which no root references, until Close: in
@@ -480,7 +480,7 @@ func (e *Engine) SetRootRef(ctx context.Context, ref *bucket.ObjectRef) error {
 	if err := ref.Validate(); err != nil {
 		return err
 	}
-	rootBlock, err := e.decodeRoot(ctx, ref)
+	rootBlock, err := e.decodeRoot(ctx, ref, e.writeBlockStore)
 	if err != nil {
 		return err
 	}
@@ -543,6 +543,7 @@ func (e *Engine) followHead(head world.Head) {
 	}
 	locked := e.bcast.Lock()
 	p := e.pub.Load()
+	store := e.writeBlockStore
 	direct := e.direct
 	if direct != nil && head.Root.EqualsRef(direct.Root) {
 		e.direct = nil
@@ -571,7 +572,7 @@ func (e *Engine) followHead(head world.Head) {
 	// Decode the head's World root before taking the Engine lock.
 	ref := p.cloneRef()
 	ref.RootRef = head.Root.Clone()
-	rootBlock, err := e.decodeRoot(ctx, ref)
+	rootBlock, err := e.decodeRoot(ctx, ref, store)
 	if err != nil {
 		if ctx.Err() == nil {
 			e.le.WithError(err).Warn("unable to read the World head the authority reported")
@@ -607,9 +608,11 @@ func (e *Engine) followHead(head world.Head) {
 	}
 }
 
-// decodeRoot decodes the World root ref references without the Engine lock,
-// so an install under the lock decodes nothing. Close joins it as a read open.
-func (e *Engine) decodeRoot(ctx context.Context, ref *bucket.ObjectRef) (*World, error) {
+// decodeRoot decodes the World root ref references through store without the
+// Engine lock, so an install under the lock decodes nothing. Close joins it as
+// a read open. The head watch reads store under bcast, where tests replace it,
+// as installRootRefLocked does for a retirement.
+func (e *Engine) decodeRoot(ctx context.Context, ref *bucket.ObjectRef, store block.StoreOps) (*World, error) {
 	// Count the decode so Close joins it, unless the Engine has closed.
 	e.snapMu.Lock()
 	if e.snapClosed {
@@ -631,7 +634,7 @@ func (e *Engine) decodeRoot(ctx context.Context, ref *bucket.ObjectRef) (*World,
 		return nil, err
 	}
 	defer root.Release()
-	_, bcs := root.BuildTransactionWithStore(nil, e.writeBlockStore)
+	_, bcs := root.BuildTransactionWithStore(nil, store)
 	return UnmarshalWorld(ctx, bcs)
 }
 
@@ -704,7 +707,7 @@ func (e *Engine) installRootRefLocked(
 		root:   nextRoot,
 		readTx: NewTx(nextWorld),
 	}
-	retirement.pub = e.publishHeadLocked(ctx, seqno)
+	retirement.pub, retirement.store = e.publishHeadLocked(ctx, seqno), e.writeBlockStore
 	if !e.deferredDurability() {
 		// A head publishes only once durable outside deferred mode.
 		e.durableSeqno = max(e.durableSeqno, seqno)
@@ -829,7 +832,7 @@ func (e *Engine) drainRetirement(ctx context.Context, retirement engineRetiremen
 		if retirement.closing {
 			retirement.pub.release()
 		} else {
-			retirement.pub.retire(e.le, e.writeBlockStore, e.readerPinDelay)
+			retirement.pub.retire(e.le, retirement.store, e.readerPinDelay)
 		}
 	}
 	if retirement.readHead != nil {
@@ -966,7 +969,7 @@ func (e *Engine) NewBlockEngineTransaction(ctx context.Context, write bool) (*En
 	if p := e.pub.Load(); p != nil && !base.Root.GetEmpty() && !base.Root.EqualsRef(p.rootRef()) {
 		ref := p.cloneRef()
 		ref.RootRef = base.Root.Clone()
-		if baseBlock, err = e.decodeRoot(taskCtx, ref); err != nil {
+		if baseBlock, err = e.decodeRoot(taskCtx, ref, e.writeBlockStore); err != nil {
 			turn.Release()
 			relLock()
 			return nil, err

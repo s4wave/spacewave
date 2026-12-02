@@ -176,7 +176,7 @@ func TestHeldObjectWritesMatchImmediate(t *testing.T) {
 		}
 
 		// Read the committed object tree root and every object's revision.
-		w, err := engine.decodeRoot(ctx, engine.GetRootRef())
+		w, err := engine.decodeRoot(ctx, engine.GetRootRef(), engine.writeBlockStore)
 		if err != nil {
 			t.Fatal(err)
 		}
