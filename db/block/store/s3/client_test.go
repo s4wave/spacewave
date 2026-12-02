@@ -433,7 +433,7 @@ func TestCheckBucketDeletesStaleProbes(t *testing.T) {
 }
 
 // newTestClient builds a client for the test server.
-func newTestClient(t *testing.T, srv *httptest.Server) *Client {
+func newTestClient(t testing.TB, srv *httptest.Server) *Client {
 	// Build the client with a gate of its own, so no test inherits another's
 	// throttle through a reused port.
 	t.Helper()

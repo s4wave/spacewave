@@ -326,7 +326,9 @@ func (x *packIndex) repairBatch(ctx context.Context, gone map[string]bool, remov
 	}
 	defer tx.Discard()
 
-	// Repoint each row that names a removed pack and has another holder.
+	// Repoint each row that names a removed pack and has another holder,
+	// which gains the block's live copy.
+	deltas := make(liveDeltas)
 	for _, k := range keys {
 		rowKey := hashRowKey(k.Key)
 		value, found, err := tx.Get(ctx, rowKey)
@@ -341,7 +343,11 @@ func (x *packIndex) repairBatch(ctx context.Context, gone map[string]bool, remov
 			if err := tx.Set(ctx, rowKey, hashValue{num: to}.marshal()); err != nil {
 				return err
 			}
+			deltas.add(x, hashValue{num: to}, 1)
 		}
+	}
+	if err := deltas.apply(ctx, tx, time.Now()); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }

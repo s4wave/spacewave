@@ -50,7 +50,7 @@ type fakeBucket struct {
 }
 
 // newFakeBucket serves a bucket holding objects until the test ends.
-func newFakeBucket(t *testing.T, objects map[string]string) (*fakeBucket, *Client) {
+func newFakeBucket(t testing.TB, objects map[string]string) (*fakeBucket, *Client) {
 	// Serve the objects until the test ends.
 	t.Helper()
 	b := &fakeBucket{objects: objects, hidden: make(map[string]int)}
