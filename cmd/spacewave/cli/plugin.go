@@ -302,7 +302,7 @@ func copyManifestBlock(
 			return errors.Wrapf(err, "unmarshal block: %s", refStr)
 		}
 	}
-	refs, err := block.ExtractHeldRefs(blk)
+	refs, err := block.ExtractBlockRefs(blk)
 	if err != nil {
 		return errors.Wrapf(err, "get block refs: %s", refStr)
 	}

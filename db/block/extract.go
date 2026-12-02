@@ -18,26 +18,11 @@ import (
 // block costs the allocations of its own GetBlockRefs and of the result's
 // growth, not a map and a sorted key slice per level.
 func ExtractBlockRefs(blk any) ([]*BlockRef, error) {
-	return extractRefs(blk, false)
-}
-
-// ExtractHeldRefs extracts every block a block holds: the refs
-// ExtractBlockRefs returns, and at each level whose block is a
-// BlockWithHeldRefs, the refs its GetBlockRefs leaves out, such as another
-// bucket's root. A write records these as the block's children, so a stored
-// block keeps every block it names. A walker follows ExtractBlockRefs.
-func ExtractHeldRefs(blk any) ([]*BlockRef, error) {
-	return extractRefs(blk, true)
-}
-
-// extractRefs walks blk as ExtractBlockRefs describes, preferring
-// GetHeldBlockRefs when held is set.
-func extractRefs(blk any, held bool) ([]*BlockRef, error) {
 	// A missing block contributes no references.
 	if blk == nil {
 		return nil, nil
 	}
-	x := &refExtractor{held: held}
+	x := &refExtractor{}
 	err := x.extract(blk)
 	if err != nil {
 		return nil, err
@@ -64,36 +49,16 @@ type refExtractor struct {
 	// push pushes a ranged sub-block onto subs. It is built once per walk,
 	// since a method value passed through an interface allocates.
 	push func(id uint32, sub SubBlock)
-	// held prefers GetHeldBlockRefs to GetBlockRefs, as ExtractHeldRefs
-	// describes.
-	held bool
-}
-
-// blockRefs returns the direct references of blk by field ID, and nil for a
-// block without any.
-func (x *refExtractor) blockRefs(blk any) (map[uint32]*BlockRef, error) {
-	// A held walk takes the refs a walker leaves out where the block has them.
-	if x.held {
-		if h, ok := blk.(BlockWithHeldRefs); ok {
-			return h.GetHeldBlockRefs()
-		}
-	}
-
-	// Otherwise take the refs a walker follows.
-	if bwr, ok := blk.(BlockWithRefs); ok {
-		return bwr.GetBlockRefs()
-	}
-	return nil, nil
 }
 
 // extract appends the references of blk and of its sub-blocks to x.refs.
 func (x *refExtractor) extract(blk any) error {
 	// Direct references retain their declared field order.
-	m, err := x.blockRefs(blk)
-	if err != nil {
-		return err
-	}
-	if len(m) != 0 {
+	if bwr, ok := blk.(BlockWithRefs); ok {
+		m, err := bwr.GetBlockRefs()
+		if err != nil {
+			return err
+		}
 		var idBuf [8]uint32
 		ids := idBuf[:0]
 		for id, ref := range m {

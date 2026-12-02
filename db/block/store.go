@@ -97,7 +97,7 @@ func PutBlock(ctx context.Context, bk interface {
 	if err != nil {
 		return nil, false, err
 	}
-	refs, err := ExtractHeldRefs(b)
+	refs, err := ExtractBlockRefs(b)
 	if err != nil {
 		return nil, false, err
 	}

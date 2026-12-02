@@ -29,11 +29,7 @@
 \* operator accepts. The write-off refuses a W the front owes or a marked
 \* list names, which may be a real block whose descendants only it holds.
 \* wloss records that a write-off gave W up while neither held it, the one
-\* loss of D ChildSurvives allows. W may also be a block the type's walker
-\* refs leave out, such as another bucket's root. The last Init case is a
-\* current mark Land wrote at a put from the put's held refs: LandLists says
-\* that list names W, so P's up of W is logged and the mark's walk owes W to
-\* the front until W's list is written.
+\* loss of D ChildSurvives allows.
 EXTENDS Integers
 CONSTANT Skip
 VARIABLE s
@@ -45,7 +41,6 @@ Complete == s.complete = Current \/ Skip = "run"
 Writer == s.revision = Current /\ (s.gen = "open" \/ s.flip = Current)
 Generation == IF Writer \/ Skip = s.gen
                 THEN s.gen ELSE "open"
-LandLists == TRUE
 Adoption == IF Writer \/ Skip = s.gen
               THEN s.adoption ELSE "unadopted"
 
@@ -82,17 +77,6 @@ Init ==
               decoded |-> FALSE, wchild |-> TRUE, wlisted |-> TRUE,
               wup |-> TRUE, wheld |-> TRUE, wfront |-> FALSE,
               wdl |-> TRUE, dchild |-> TRUE, woff |-> FALSE, wloss |-> FALSE]
-
-    \/ \E adoption \in {"unadopted", "adopting", "adopted"}:
-         s = [list |-> Current, visit |-> 1, complete |-> 1, run |-> FALSE,
-              front |-> FALSE, seeded |-> FALSE, walked |-> FALSE,
-              skipped |-> FALSE, gen |-> "open", revision |-> 1,
-              adoption |-> adoption, flip |-> 1, keep |-> FALSE, child |-> TRUE,
-              held |-> FALSE, typed |-> typed, named |-> named, kept |-> TRUE,
-              decoded |-> FALSE, wchild |-> TRUE, wlisted |-> LandLists,
-              wup |-> LandLists, wheld |-> wheld,
-              wfront |-> LandLists /\ ~wheld,
-              wdl |-> wheld, dchild |-> TRUE, woff |-> FALSE, wloss |-> FALSE]
 
 \* A state write persists GetState's normalized generation and starts recount.
 Recount ==

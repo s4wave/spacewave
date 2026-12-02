@@ -557,7 +557,7 @@ func (t *Transaction) WriteAtRoot(ctx context.Context, clearTree bool, subRoot *
 
 						// Extract block refs before enqueuing write, since
 						// bn.blk may be cleared by clearTree after this point.
-						blkRefs, err = ExtractHeldRefs(bn.blk)
+						blkRefs, err = ExtractBlockRefs(bn.blk)
 						if err != nil {
 							handleErr(err)
 							return

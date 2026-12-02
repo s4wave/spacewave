@@ -234,16 +234,5 @@
     ],
     "expect": "ChildSurvives",
     "config": "ListVerifier.cfg"
-  },
-  {
-    "name": "Land marks a list without a named child",
-    "replace": [
-      [
-        "LandLists == TRUE",
-        "LandLists == FALSE"
-      ]
-    ],
-    "expect": "ChildSurvives",
-    "config": "ListVerifier.cfg"
   }
 ]
