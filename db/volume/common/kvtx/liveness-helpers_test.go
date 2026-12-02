@@ -80,11 +80,27 @@ func openConfVolume(t *testing.T, store kvtx.Store, conf *store_kvtx.Config) (*V
 	return v, clk
 }
 
+// joinOpenWork waits for the one-shot background work an open starts, the
+// obsolete records sweep and the release of attested roots, which end on
+// their own. Both read the Volume's clock, logger and collector switches, so a
+// test joins them before it changes those fields on an open Volume.
+func joinOpenWork(v *Volume) {
+	if v.obsoleteDone != nil {
+		<-v.obsoleteDone
+	}
+	if v.releaseDone != nil {
+		<-v.releaseDone
+	}
+}
+
 // setVolumeClock installs a fixture clock on a newly opened Volume before
-// foreground use. Renewal is joined and adoption is excluded while it changes.
+// foreground use. The open's one-shot work and renewal are joined and
+// adoption is excluded while it changes.
 func setVolumeClock(t *testing.T, v *Volume, clock func() time.Time) {
-	// Join the renewal reader before replacing its clock.
+	// Join the open's one-shot work and the renewal reader before replacing
+	// their clock.
 	t.Helper()
+	joinOpenWork(v)
 	if v.renewCancel != nil {
 		v.renewCancel()
 		<-v.renewDone

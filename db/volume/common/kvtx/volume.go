@@ -240,12 +240,36 @@ type KvtxVolume interface {
 	GetKvKey() *store_kvkey.KVKey
 }
 
-// NewVolume builds a new key-value volume.
+// NewVolume builds a new key-value volume with the default in-memory
+// coordinator, no logger and no storage flows.
 //
 // store /may/ optionally also be a store_kvtx.Store. The Volume owns closeFn
 // from the call on: Close calls it, and a NewVolume that fails, whether by an
 // error or a panic, calls it before it returns, so the caller never does.
 func NewVolume(
+	ctx context.Context,
+	storeID string,
+	kvkey *store_kvkey.KVKey,
+	store kvtx.Store,
+	conf *store_kvtx.Config,
+	noGenerateKey,
+	noWriteKey bool,
+	statsFn StatsFn,
+	closeFn func() error,
+	deleteFn ...func() error,
+) (*Volume, error) {
+	return NewVolumeWithBackend(nil, nil, nil, ctx, storeID, kvkey, store, conf, noGenerateKey, noWriteKey, statsFn, closeFn, deleteFn...)
+}
+
+// NewVolumeWithBackend builds a key-value volume bound to its backend: the
+// coordinator coordinate wraps around the default one, the logger and the
+// storage flows. It binds them before it starts any background work, since
+// that work reads them. It takes ownership of closeFn under the same contract
+// as NewVolume.
+func NewVolumeWithBackend(
+	coordinate func(string, coord.Coordinator) coord.Coordinator,
+	logger *logrus.Entry,
+	storageFlows func(*volume.VolumeFlows),
 	ctx context.Context,
 	storeID string,
 	kvkey *store_kvkey.KVKey,
@@ -297,8 +321,14 @@ func NewVolume(
 		return nil, err
 	}
 
-	// Coordinate direct writers using the initialized Volume identity.
+	// Coordinate direct writers using the initialized Volume identity, and
+	// bind the backend before any background work starts.
 	v.volumeCoordinator = coord_inmem.ForVolume(v.GetID())
+	if coordinate != nil {
+		v.volumeCoordinator = coordinate(v.GetID(), v.volumeCoordinator)
+	}
+	v.le = logger
+	v.storageFlows = storageFlows
 
 	// Keep liveness, roots, pins and stages on a store that commits atomically.
 	if atomicStore, ok := store.(kvtx.AtomicCommitStore); ok && atomicStore.SupportsAtomicCommit() {
@@ -338,37 +368,6 @@ func NewVolume(
 		}
 	}
 	op.Handoff()
-	return v, nil
-}
-
-// NewVolumeWithBackend opens a volume and binds its backend before returning it.
-// It takes ownership of closeFn under the same contract as NewVolume.
-func NewVolumeWithBackend(
-	coordinate func(string, coord.Coordinator) coord.Coordinator,
-	logger *logrus.Entry,
-	storageFlows func(*volume.VolumeFlows),
-	ctx context.Context,
-	storeID string,
-	keys *store_kvkey.KVKey,
-	store kvtx.Store,
-	conf *store_kvtx.Config,
-	noGenerateKey, noWriteKey bool,
-	statsFn StatsFn,
-	closeFn func() error,
-	deleteFn ...func() error,
-) (*Volume, error) {
-	// Finish ordinary initialization before installing backend coordination and diagnostics.
-	v, err := NewVolume(ctx, storeID, keys, store, conf, noGenerateKey, noWriteKey, statsFn, closeFn, deleteFn...)
-	if err != nil {
-		return nil, err
-	}
-
-	// Bind the backend to the initialized identity and default coordinator.
-	if coordinate != nil {
-		v.volumeCoordinator = coordinate(v.GetID(), v.volumeCoordinator)
-	}
-	v.le = logger
-	v.storageFlows = storageFlows
 	return v, nil
 }
 
