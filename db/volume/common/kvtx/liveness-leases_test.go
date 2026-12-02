@@ -593,7 +593,7 @@ func testLivenessLeases(t *testing.T) {
 		b := tr.add(t, "B", "C")
 		fill := func(name string) {
 			t.Helper()
-			err := v.withDirectFill(ctx, func(p *physicalTx) error {
+			err := v.withDirectOptimistic(ctx, func(p *physicalTx) error {
 				_, _, err := v.landFill(ctx, p, "b", tr.entries(name))
 				return err
 			})
@@ -635,14 +635,14 @@ func testLivenessLeases(t *testing.T) {
 		ctx := t.Context()
 		tr := testTree{}
 		tr.add(t, "E")
-		err := v.withDirectFill(ctx, func(p *physicalTx) error {
+		err := v.withDirectOptimistic(ctx, func(p *physicalTx) error {
 			_, err := v.land(ctx, p, "", tr.entries("E"), nil)
 			return err
 		})
 		if !errors.Is(err, block.ErrUnheldPut) {
 			t.Fatalf("fill with no root returned %v, want ErrUnheldPut", err)
 		}
-		err = v.withDirectFill(ctx, func(p *physicalTx) error {
+		err = v.withDirectOptimistic(ctx, func(p *physicalTx) error {
 			_, _, err := v.landFill(ctx, p, "b", tr.entries("E"))
 			return err
 		})

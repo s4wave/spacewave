@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/kvtx"
 )
 
@@ -36,6 +37,30 @@ func upkeepBudget(store Store) time.Duration {
 		return s.UpkeepSliceBudget()
 	}
 	return DefaultSliceBudget
+}
+
+// UpkeepUpdater is implemented by a Store that can run an upkeep slice's
+// transaction without holding its writer while the slice reads: the
+// adoption's count slices and the list rebuild's transactions, ProveFront's
+// writes among them. A Store without it runs them through Update.
+type UpkeepUpdater interface {
+	// UpdateUpkeep runs fn as Update does, in a transaction the store may
+	// open on a snapshot without its writer, taking the writer only to
+	// commit: there it refuses the commit when a commit after the snapshot
+	// changed a record fn read, and runs fn again on a fresh transaction. So
+	// fn's reads, cold or not, delay no writer, and the writer waits behind
+	// only the commit. It may run fn several times, as Update may, and only
+	// the run it commits counts.
+	UpdateUpkeep(ctx context.Context, fn func(rec *Records, blocks block.StoreOps) error) error
+}
+
+// updateUpkeep runs fn in one transaction of store as UpkeepUpdater
+// describes, or through Update when store does not implement it.
+func updateUpkeep(ctx context.Context, store Store, fn func(rec *Records, blocks block.StoreOps) error) error {
+	if s, ok := store.(UpkeepUpdater); ok {
+		return s.UpdateUpkeep(ctx, fn)
+	}
+	return store.Update(ctx, fn)
 }
 
 // sliceClock is the time cap of one run of an upkeep slice's transaction

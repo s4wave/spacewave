@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"math/rand/v2"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/aperturerobotics/util/ulid"
 	"github.com/s4wave/spacewave/db/block"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
+	"github.com/s4wave/spacewave/db/s4db"
 	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
 )
 
@@ -102,7 +104,7 @@ func testLivenessAdoptionFill(t *testing.T) {
 					if got := livenessAdoption(t, v); got != at.state {
 						t.Errorf("adoption at position %d is %v, want %v", at.pos, got, at.state)
 					}
-					err := v.withDirectFill(ctx, func(px *physicalTx) error {
+					err := v.withDirectOptimistic(ctx, func(px *physicalTx) error {
 						_, _, err := v.landFill(ctx, px, "b", tr.entries("B"))
 						return err
 					})
@@ -179,7 +181,7 @@ func testLivenessAdoptionFill(t *testing.T) {
 		}
 		probe := &adoptProbe{Store: collectorStore{v: v}, at: map[int]func(){
 			adoptSettle: func() {
-				err := v.withDirectFill(ctx, func(px *physicalTx) error {
+				err := v.withDirectOptimistic(ctx, func(px *physicalTx) error {
 					_, _, err := v.landFill(ctx, px, "b", tr.entries("B"))
 					return err
 				})
@@ -1465,6 +1467,99 @@ func testLivenessAdoption(t *testing.T) {
 		collectAll(t, vc)
 		if got, want := adoptedRecords(t, store), adoptedRecords(t, clean); !maps.Equal(got, want) {
 			t.Fatalf("adoption stopped inside a unioned list differs from a clean one: %q", recordsDiff(got, want))
+		}
+		requireStored(t, v, tr, true, names...)
+	})
+
+	t.Run("optimistic adoption slice a copied put lands inside", func(t *testing.T) {
+		// On s4db an adoption's count slices read a snapshot without the
+		// store's writer. A root holds P, whose stored list names every
+		// other one of its 16 children. Inside the first child count
+		// slice, after its snapshot opened, a copied put of P unions the
+		// missing children back and commits. The slice read P's list
+		// under its snapshot, so its commit conflicts and it runs again,
+		// and the adoption agrees with a clean recount of the same
+		// records: no child loses the holder the put gave it.
+		db, err := s4db.Open(filepath.Join(t.TempDir(), "adopt.s4db"), s4db.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		store := newOrderedSeekGuard(t, db)
+		setUnadopted(t, store)
+		v, vclk := openUnadoptedVolume(t, store)
+		ctx := t.Context()
+		tr := testTree{}
+		var names []string
+		var kids []*block.BlockRef
+		for i := range 16 {
+			name := "K" + strconv.Itoa(i)
+			kids = append(kids, tr.add(t, name))
+			names = append(names, name)
+		}
+		p := tr.add(t, "P", names...)
+		names = append(names, "P")
+		if err := v.SetBucketRoots(ctx, "b", tr.entries(names...), []block.NamedRoot{{Name: "main", Ref: p}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := v.Adopt(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		// Cut P's stored list to every other child.
+		var kept []*block.BlockRef
+		for i := 0; i < len(kids); i += 2 {
+			kept = append(kept, kids[i])
+		}
+		tx, err := store.NewTransaction(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listKey := slices.Concat(livenessPrefix, []byte{'c'}, block_gc.BlockKey(p))
+		if err := tx.Set(ctx, listKey, block_gc.EncodeChildren(kept)); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		// Adopt, putting P again as a copy inside the first child count
+		// slice's snapshot.
+		markUnadopted(t, v)
+		put := false
+		probe := &adoptProbe{Store: collectorStore{v: v}, inside: func(rec *block_gc.Records) {
+			state, err := rec.GetState(ctx)
+			if err != nil || put || state.GetAdoptCursor().GetPhase() != block_gc.AdoptPhase_ADOPT_PHASE_CHILDREN {
+				return
+			}
+			put = true
+			copied := *tr["P"]
+			copied.RefsKnown = false
+			if _, err := v.PutBlockBatch(ctx, []*block.PutBatchEntry{&copied}); err != nil {
+				t.Error(err)
+			}
+		}}
+		if _, err := block_gc.Adopt(ctx, probe, v.now); err != nil {
+			t.Fatal(err)
+		}
+		if !put || probe.reruns == 0 {
+			t.Fatalf("put inside a slice %v with %d reruns, want a put and a rerun", put, probe.reruns)
+		}
+
+		// Once the logs net, the counts match a clean recount's, and
+		// every child stays stored.
+		clean := copyAll(t, store)
+		vc, clk := openUnadoptedVolume(t, clean)
+		markUnadopted(t, vc)
+		if _, err := vc.Adopt(ctx); err != nil {
+			t.Fatal(err)
+		}
+		vclk.Add(block_gc.DefaultGrace + time.Second)
+		clk.Add(block_gc.DefaultGrace + time.Second)
+		collectAll(t, v)
+		collectAll(t, vc)
+		if got, want := adoptedRecords(t, store), adoptedRecords(t, clean); !maps.Equal(got, want) {
+			t.Fatalf("adoption around a put inside its slice differs from a clean one: %q", recordsDiff(got, want))
 		}
 		requireStored(t, v, tr, true, names...)
 	})

@@ -145,7 +145,7 @@ func (v *Volume) writeCacheFills(ctx context.Context, owner string, fills []*cac
 func (v *Volume) prepareCacheFills(ctx context.Context, owner string, fills []*cacheFill) error {
 	// Name each fill's block and refuse new data below the disk reserve.
 	size := 0
-	direct := v.withDirectFill
+	direct := v.withDirectOptimistic
 	entries := make([]*block.PutBatchEntry, len(fills))
 	for i, fill := range fills {
 		size += len(fill.data)
@@ -223,7 +223,7 @@ func (v *Volume) prepareFillBatch(ctx context.Context, owner string, entries []*
 
 	// Store the fills under the bucket's fill roots, through the caller's
 	// marker if it has one, and count them.
-	direct := v.withDirectFill
+	direct := v.withDirectOptimistic
 	if kvtx.GetBlockMarkRequest(ctx) != nil {
 		direct = v.withDirectAtomic
 	}

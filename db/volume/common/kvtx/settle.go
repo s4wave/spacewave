@@ -57,7 +57,9 @@ func (v *Volume) hideAbsent(ctx context.Context, refs []*block.BlockRef, exists 
 // reads the state record and so conflicts with the reopen and runs again,
 // and one that only refills writes the bytes of listed blocks and no record,
 // which is right at any generation, and its late set fails on the advanced
-// epoch.
+// epoch. An optimistic upkeep slice, an adoption slice or a list rebuild
+// transaction, reads the state record at the start of every run, so it too
+// conflicts with a reopen that commits after its snapshot and runs again.
 type settledFlag struct {
 	word atomic.Uint64
 }
