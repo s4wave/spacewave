@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	block_store_writeback "github.com/s4wave/spacewave/db/block/store/writeback"
 	"github.com/s4wave/spacewave/net/hash"
@@ -61,6 +62,16 @@ type readStore interface {
 // for at least readKeepAge after the read. It holds two generations: the
 // reads since the last turn and the ones before it. With a store, it saves
 // both, so a restart keeps the blocks read before it.
+//
+// Invariant: a block recorded at time t is in hashes or prev until at least
+// t+readKeepAge, whatever the gap between passes and the age of a loaded
+// generation. A turn moves hashes to prev, and the next turn comes at least
+// readKeepAge later, so a turn alone keeps it. A pass drops both generations
+// at once only when hashes started two ages ago and lastRead is at least
+// readKeepAge old: every key in hashes was then recorded readKeepAge ago, and
+// every key in prev before hashes started. Keys loaded from the store carry
+// no read time, so a load counts them as read at the load. Reads past
+// readSetMax go unrecorded, as do the reads a restart loses before a save.
 type readSet struct {
 	// enabled is set while the placement has a resident budget, before the
 	// budget reaches the store, so reads after it are recorded.
@@ -84,6 +95,10 @@ type readSet struct {
 	turned time.Time
 	// prevTurned is when prev started, zero without one.
 	prevTurned time.Time
+	// lastRead is when a key in hashes was last read, zero before the first.
+	lastRead time.Time
+	// cancelLoad cancels the load startLoad began, nil without one.
+	cancelLoad context.CancelFunc
 }
 
 // now returns the current time on the set's clock.
@@ -101,41 +116,48 @@ func (r *readSet) add(h *hash.Hash) {
 		return
 	}
 
-	// Record the key while the set has room, starting the generation at the
-	// first read.
+	// Start the generation at the first read.
 	key := newReadKey(h)
+	now := r.now()
 	r.mtx.Lock()
 	defer r.mtx.Unlock()
-	if r.hashes == nil {
-		r.hashes = make(map[readKey]struct{})
-	}
 	if r.turned.IsZero() {
-		r.turned = r.now()
+		r.turned = now
 	}
-	if _, ok := r.hashes[key]; ok || len(r.hashes) >= readSetMax {
-		return
+
+	// Record the key while the set has room. A key read again counts as a
+	// read now, so the generation it is in does not drop whole.
+	if _, ok := r.hashes[key]; !ok {
+		if len(r.hashes) >= readSetMax {
+			return
+		}
+		if r.hashes == nil {
+			r.hashes = make(map[readKey]struct{})
+		}
+		r.hashes[key] = struct{}{}
+		r.pending = append(r.pending, key)
 	}
-	r.hashes[key] = struct{}{}
-	r.pending = append(r.pending, key)
+	r.lastRead = now
 }
 
 // startLoad loads the saved generations from store in the background, so a
 // mount serves reads while the set fills. Reads recorded meanwhile join the
 // loaded current generation, and take waits for the load, so an eviction pass
-// never sees a partial set. onErr receives a failed load, after which the set
-// keeps only new reads. Call it once, before the first take, and waitLoaded
-// before the store closes.
+// never sees a partial set. onErr receives a failed load or a failed drop of
+// the older saved generations, but not a load that stopLoad or ctx ended.
+// Call it once, before the first take, and stopLoad before the store closes.
 func (r *readSet) startLoad(ctx context.Context, store readStore, onErr func(error)) {
 	// Mark the load as running before any pass can look.
+	ctx, cancel := context.WithCancel(ctx)
 	loading := make(chan struct{})
 	r.mtx.Lock()
-	r.loading = loading
+	r.loading, r.cancelLoad = loading, cancel
 	r.mtx.Unlock()
 
 	// Load, then release the passes waiting on it.
 	go func() {
 		defer close(loading)
-		if err := r.load(ctx, store); err != nil {
+		if err := r.load(ctx, store); err != nil && ctx.Err() == nil {
 			onErr(err)
 		}
 	}()
@@ -160,8 +182,18 @@ func (r *readSet) awaitLoad(ctx context.Context) error {
 	}
 }
 
-// waitLoaded waits for a load startLoad began to end, however it ends.
-func (r *readSet) waitLoaded() {
+// stopLoad cancels a load startLoad began and waits for it to end, so a
+// mount that ends early does not wait for the whole load.
+func (r *readSet) stopLoad() {
+	// Cancel the load, if any.
+	r.mtx.Lock()
+	cancel := r.cancelLoad
+	r.mtx.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+
+	// Wait for it to end.
 	_ = r.awaitLoad(context.Background())
 }
 
@@ -178,7 +210,7 @@ func (r *readSet) load(ctx context.Context, store readStore) error {
 		r.mtx.Lock()
 		r.store = store
 		r.mtx.Unlock()
-		return err
+		return errors.Wrap(err, "load the saved block reads, eviction keeps only new reads")
 	}
 
 	// Find the two newest generations and count their keys, newest first.
@@ -213,14 +245,23 @@ func (r *readSet) load(ctx context.Context, store readStore) error {
 	}
 
 	// Take the loaded generations, adding the reads recorded during the load
-	// to the current one, and let saves through.
+	// to the current one while it has room, and let saves through. No save
+	// runs during the load, so pending lists exactly the reads it recorded;
+	// it keeps only the ones the store lacks. The loaded keys count as read
+	// now, since the store keeps no read times.
 	r.mtx.Lock()
 	if !turned[0].IsZero() {
-		for key := range r.hashes {
+		pending := r.pending[:0]
+		for _, key := range r.pending {
+			if _, ok := keys[0][key]; ok || len(keys[0]) >= readSetMax {
+				continue
+			}
 			keys[0][key] = struct{}{}
+			pending = append(pending, key)
 		}
-		r.hashes, r.turned = keys[0], turned[0]
+		r.hashes, r.turned, r.pending = keys[0], turned[0], pending
 		r.prev, r.prevTurned = keys[1], turned[1]
+		r.lastRead = r.now()
 	}
 	r.store = store
 	prevTurned := r.prevTurned
@@ -230,7 +271,10 @@ func (r *readSet) load(ctx context.Context, store readStore) error {
 	if prevTurned.IsZero() {
 		return nil
 	}
-	return store.DropReadsBefore(ctx, prevTurned)
+	if err := store.DropReadsBefore(ctx, prevTurned); err != nil {
+		return errors.Wrap(err, "drop the saved block reads older than the loaded ones")
+	}
+	return nil
 }
 
 // save saves the reads recorded since the last save to the current
@@ -287,7 +331,8 @@ func (r *readSet) take(ctx context.Context) (func(*hash.Hash) bool, error) {
 	}
 
 	// Turn the generations when the current one is old enough, timing the
-	// first from the first pass. A generation two ages old drops both.
+	// first from the first pass. A generation two ages old with no read for
+	// readKeepAge drops both; one read since turns as usual.
 	r.mtx.Lock()
 	var ended []readKey
 	var endedGen time.Time
@@ -295,7 +340,7 @@ func (r *readSet) take(ctx context.Context) (func(*hash.Hash) bool, error) {
 	switch now := r.now(); {
 	case r.turned.IsZero():
 		r.turned = now
-	case now.Sub(r.turned) >= 2*readKeepAge:
+	case now.Sub(r.turned) >= 2*readKeepAge && now.Sub(r.lastRead) >= readKeepAge:
 		r.prev, r.hashes, r.pending = nil, nil, nil
 		r.turned, r.prevTurned, turned = now, time.Time{}, true
 	case now.Sub(r.turned) >= readKeepAge:
@@ -684,8 +729,12 @@ func passStartLog(le *logrus.Entry, cause string, want int64) {
 // move holds passes off through the gate. Returns a zero result without a
 // storage backend.
 func (p *placementState) evict(ctx context.Context, maxBytes int64) (block_store_writeback.EvictResult, error) {
-	// Wait out a storage move.
+	// Wait for the saved reads, then wait out a storage move, so a move does
+	// not wait behind the load.
 	var result block_store_writeback.EvictResult
+	if err := p.reads.awaitLoad(ctx); err != nil {
+		return result, err
+	}
 	release, err := p.evictGate.Lock(ctx)
 	if err != nil {
 		return result, err

@@ -60,6 +60,32 @@ func TestReadSetKeepsRecentReads(t *testing.T) {
 	if take()(read) {
 		t.Fatal("pass after two idle ages kept the read block")
 	}
+
+	// A block read a second before a pass that follows a two-age gap stays
+	// kept for readKeepAge after the read: the generation is old, the read
+	// is not.
+	now = now.Add(2*readKeepAge - time.Second)
+	r.add(other)
+	now = now.Add(time.Second)
+	if !take()(other) {
+		t.Fatal("pass after a two-age gap dropped a block read a second before")
+	}
+	now = now.Add(readKeepAge - 2*time.Second)
+	if !take()(other) {
+		t.Fatal("block read within readKeepAge was dropped")
+	}
+
+	// A block read again a second before such a pass stays kept too, though
+	// its key was recorded two ages before.
+	now = now.Add(2 * readKeepAge)
+	take()
+	r.add(read)
+	now = now.Add(2*readKeepAge - time.Second)
+	r.add(read)
+	now = now.Add(time.Second)
+	if !take()(read) {
+		t.Fatal("pass after a two-age gap dropped a block read again a second before")
+	}
 }
 
 // TestReadSetKeepsReadsAcrossRestart checks that the saved reads keep their
@@ -131,7 +157,7 @@ func TestReadSetKeepsReadsAcrossRestart(t *testing.T) {
 	r = &readSet{clock: func() time.Time { return now }}
 	r.enabled.Store(true)
 	r.startLoad(ctx, gate, func(err error) { t.Error(err) })
-	defer r.waitLoaded()
+	defer r.stopLoad()
 	r.add(other)
 	taken := make(chan func(*hash.Hash) bool, 1)
 	go func() {
@@ -149,6 +175,21 @@ func TestReadSetKeepsReadsAcrossRestart(t *testing.T) {
 	close(gate.release)
 	if keep := <-taken; keep(read) || !keep(later) || !keep(other) {
 		t.Fatal("background load did not keep the saved and new reads")
+	}
+
+	// A read recorded while a generation saved three ages ago loads is kept
+	// by the first pass after the load.
+	recent := hash.NewHash(hash.HashType_HashType_SHA256, []byte("recent"))
+	now = now.Add(3 * readKeepAge)
+	gate = &gatedReads{readStore: wb, release: make(chan struct{})}
+	r = &readSet{clock: func() time.Time { return now }}
+	r.enabled.Store(true)
+	r.startLoad(ctx, gate, func(err error) { t.Error(err) })
+	defer r.stopLoad()
+	r.add(recent)
+	close(gate.release)
+	if keep := take(r); !keep(recent) {
+		t.Fatal("first pass after loading an old generation dropped a new read")
 	}
 }
 
