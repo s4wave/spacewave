@@ -1348,7 +1348,9 @@ func (r *Records) clearPage(ctx context.Context, kind byte, page *keyPage) error
 
 // eachPage calls slice with each page of up to sliceRecords keys of kind,
 // in key order, one write transaction per page, until slice reports stop
-// or a page reaches the kind's end. A read snapshot fills each page from
+// or a page reaches the kind's end. updateUpkeep runs each page's
+// transaction, so slice's reads and the commit's lookups of the keys it
+// deletes run before the store's writer, which only the commit holds. A read snapshot fills each page from
 // the last key the one before read, stepping over the deleted keys before
 // it without holding the writer; slice decides each key from point reads.
 // It yields to waiting writers between transactions.
@@ -1366,7 +1368,7 @@ func eachPage(ctx context.Context, store Store, kind byte, slice func(rec *Recor
 			return err
 		}
 		var stop bool
-		err = store.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		err = updateUpkeep(ctx, store, func(rec *Records, _ block.StoreOps) error {
 			var err error
 			stop, err = slice(rec, &page)
 			return err
