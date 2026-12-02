@@ -498,6 +498,9 @@ func runServeCommand(
 	if err := device_policy.SRPCRegisterDevicePolicyService(mux, device_policy.NewService(devicePolicy)); err != nil {
 		return err
 	}
+	if err := mux.Register(packReclaimControlHandler{}); err != nil {
+		return err
+	}
 	if releaseColdPacks != nil {
 		if err := mux.Register(coldPackControlHandler{}); err != nil {
 			return err
