@@ -2313,7 +2313,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/gc": {
-          "hash": "61c3735d4d31f823ab94075666d1bccf0186eb8896550242590cf7d6fb089de7",
+          "hash": "13ad71eca9a1a53053e16693d8202eeb983422586fc1030ab7e6fd1c7afc87cb",
           "generatedFiles": [
             "db/block/gc/audit-walk.pb.go",
             "db/block/gc/audit-walk.pb.ts",

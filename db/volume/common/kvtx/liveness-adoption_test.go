@@ -1,6 +1,7 @@
 package kvtx
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"maps"
@@ -1358,6 +1359,114 @@ func testLivenessAdoption(t *testing.T) {
 		if got, want := adoptedRecords(t, store), adoptedRecords(t, clean); !maps.Equal(got, want) {
 			t.Fatalf("adoption over a refilled hole differs from a clean one: %q", recordsDiff(got, want))
 		}
+	})
+
+	t.Run("adoption stopped inside a list a copied put unions", func(t *testing.T) {
+		// A root holds P, whose stored list names only every other one
+		// of its 48 children. A timed adoption stops inside P's list,
+		// counting its first chunk. A copied put of P then unions the
+		// missing children back, both before and after the child the
+		// count stopped at. The put logs the holders of those before it,
+		// the resumed count reads those after it, and the adoption agrees
+		// with a clean recount of the same records.
+		store := newGuardedStore(t)
+		setUnadopted(t, store)
+		v, vclk := openUnadoptedVolume(t, store)
+		ctx := t.Context()
+		tr := testTree{}
+		var names []string
+		var kids []*block.BlockRef
+		for i := range 48 {
+			name := "K" + strconv.Itoa(i)
+			kids = append(kids, tr.add(t, name))
+			names = append(names, name)
+		}
+		p := tr.add(t, "P", names...)
+		names = append(names, "P")
+		if err := v.SetBucketRoots(ctx, "b", tr.entries(names...), []block.NamedRoot{{Name: "main", Ref: p}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := v.Adopt(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		// Cut P's stored list to every other child in key order.
+		slices.SortFunc(kids, func(a, b *block.BlockRef) int {
+			return bytes.Compare(block_gc.BlockKey(a), block_gc.BlockKey(b))
+		})
+		var kept []*block.BlockRef
+		for i := 0; i < len(kids); i += 2 {
+			kept = append(kept, kids[i])
+		}
+		tx, err := store.NewTransaction(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listKey := slices.Concat(livenessPrefix, []byte{'c'}, block_gc.BlockKey(p))
+		if err := tx.Set(ctx, listKey, block_gc.EncodeChildren(kept)); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		// Run a timed adoption until a slice stops inside P's list.
+		markUnadopted(t, v)
+		adoptCtx, cancel := context.WithCancel(ctx)
+		stopped := func() {
+			if bytes.Equal(livenessState(t, v).GetAdoptCursor().GetList(), block_gc.BlockKey(p)) {
+				cancel()
+			}
+		}
+		at := make(map[int]func())
+		for i := range 400 {
+			at[i+1] = stopped
+		}
+		probe := &adoptProbe{Store: collectorStore{v: v}, at: at, budget: time.Nanosecond}
+		_, err = block_gc.Adopt(adoptCtx, probe, v.now)
+		cancel()
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("adopt = %v, want canceled inside P's list", err)
+		}
+		child := livenessState(t, v).GetAdoptCursor().GetChild()
+		var below, above int
+		for i := 1; i < len(kids); i += 2 {
+			if bytes.Compare(block_gc.BlockKey(kids[i]), child) <= 0 {
+				below++
+			} else {
+				above++
+			}
+		}
+		if below == 0 || above == 0 {
+			t.Fatalf("the count stopped with %d missing children before its child and %d after, want both", below, above)
+		}
+
+		// Put P again as a copy, with all its children as refs.
+		copied := *tr["P"]
+		copied.RefsKnown = false
+		if _, err := v.PutBlockBatch(ctx, []*block.PutBatchEntry{&copied}); err != nil {
+			t.Fatal(err)
+		}
+
+		// The adoption finishes, and once the logs net its counts match
+		// a clean recount's, and every child stays stored.
+		if _, err := v.Adopt(ctx); err != nil {
+			t.Fatal(err)
+		}
+		clean := copyAll(t, store)
+		vc, clk := openUnadoptedVolume(t, clean)
+		markUnadopted(t, vc)
+		if _, err := vc.Adopt(ctx); err != nil {
+			t.Fatal(err)
+		}
+		vclk.Add(block_gc.DefaultGrace + time.Second)
+		clk.Add(block_gc.DefaultGrace + time.Second)
+		collectAll(t, v)
+		collectAll(t, vc)
+		if got, want := adoptedRecords(t, store), adoptedRecords(t, clean); !maps.Equal(got, want) {
+			t.Fatalf("adoption stopped inside a unioned list differs from a clean one: %q", recordsDiff(got, want))
+		}
+		requireStored(t, v, tr, true, names...)
 	})
 
 	t.Run("listless block held by unheld blocks", func(t *testing.T) {

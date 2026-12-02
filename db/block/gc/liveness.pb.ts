@@ -332,6 +332,17 @@ export interface AdoptCursor {
    * own as an unknown field, and its counts are not the cursor's.
    */
   run?: string
+  /**
+   * List is the child list the children pass stopped inside, after After,
+   * when a timed slice's clock ran out between two chunks of its children.
+   * Empty otherwise. The pass counted List's children through Child, in the
+   * list's key order, and none after it.
+   */
+  list?: Uint8Array
+  /**
+   * Child is the last child of List the pass counted, or empty with List.
+   */
+  child?: Uint8Array
 }
 
 export const AdoptCursor: MessageType<AdoptCursor> =
@@ -344,6 +355,8 @@ export const AdoptCursor: MessageType<AdoptCursor> =
     [6, 'queued', 4],
     [7, 'unknown', 4],
     [8, 'run', 9],
+    [9, 'list', 12],
+    [10, 'child', 12],
   ])
 
 /**

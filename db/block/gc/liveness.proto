@@ -185,6 +185,13 @@ message AdoptCursor {
   // transaction: a build without the cursor carries it through a claim of its
   // own as an unknown field, and its counts are not the cursor's.
   string run = 8;
+  // List is the child list the children pass stopped inside, after After,
+  // when a timed slice's clock ran out between two chunks of its children.
+  // Empty otherwise. The pass counted List's children through Child, in the
+  // list's key order, and none after it.
+  bytes list = 9;
+  // Child is the last child of List the pass counted, or empty with List.
+  bytes child = 10;
 }
 
 // Release is the release of the children of a freed block whose child list is

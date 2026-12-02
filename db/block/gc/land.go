@@ -575,13 +575,15 @@ func (l *lander) putEntries(ctx context.Context, entries []*block.PutBatchEntry)
 		if err := l.holdRefilled(ctx, children); err != nil {
 			return nil, err
 		}
-		if l.logs && (!l.adopting || adoptCounted(l.state, BlockKey(entry.Ref))) {
-			for _, child := range children {
-				key := BlockKey(child)
-				l.up = append(l.up, key)
-				if err := l.dequeue(ctx, key); err != nil {
-					return nil, err
-				}
+		list := BlockKey(entry.Ref)
+		for _, child := range children {
+			key := BlockKey(child)
+			if !l.logged(list, key) {
+				continue
+			}
+			l.up = append(l.up, key)
+			if err := l.dequeue(ctx, key); err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -607,16 +609,17 @@ func (l *lander) putEntries(ctx context.Context, entries []*block.PutBatchEntry)
 
 		// A block parked or unmarked again releases the holders its old list
 		// gave. While adopting, the count skips a born block, so the tally
-		// holds those holders only if the count passed its list already.
-		release := l.logs && (!l.adopting || adoptCounted(l.state, BlockKey(b.ref)))
+		// holds those holders only for the children the count passed
+		// already.
+		list := BlockKey(b.ref)
 		if b.repark {
 			children, holds, err := l.rec.repark(ctx, l.state, BlockKey(b.ref))
 			if err != nil {
 				return nil, err
 			}
 			switch {
-			case holds && release && !b.keep:
-				l.down = append(l.down, children...)
+			case holds && !b.keep:
+				l.down = l.appendLogged(l.down, list, children)
 			case !holds && b.keep:
 				// A released park's list holds nothing, so the kept list
 				// gives its ups as a born block's does, and holdChildren
@@ -632,9 +635,7 @@ func (l *lander) putEntries(ctx context.Context, entries []*block.PutBatchEntry)
 				return nil, err
 			}
 			l.dirty = true
-			if release {
-				l.down = append(l.down, released...)
-			}
+			l.down = l.appendLogged(l.down, list, released)
 		}
 		switch {
 		case b.keep:
@@ -1011,20 +1012,49 @@ func (r *Records) refill(ctx context.Context, entry *block.PutBatchEntry) ([]*bl
 	return children, r.markedYoung(ctx, key, packChildren(nil, children), nil)
 }
 
-// adoptCounted reports whether the adoption that state records has counted the
-// child list of the block at key: the count passes the lists in key order after
-// the roots, and its cursor moves in the transaction that counts them, so a
-// Land's transaction reads exactly which lists it holds.
-func adoptCounted(state *LivenessState, key []byte) bool {
+// adoptCounted reports whether the adoption that state records has counted
+// the holder the child list of the block at list gives its child: the count
+// passes the lists in key order after the roots, and each list's children in
+// key order, and its cursor moves in the transaction that counts them, so a
+// Land's transaction reads exactly which holders it holds. A timed slice may
+// stop inside a list, which the cursor's List and Child record: the count
+// gave List's children through Child their holders, and none after.
+//
+// Invariant: each holder is counted exactly once, by the recount when the
+// predicate is false as the Land runs, or by the Land's logs when it is
+// true, since the recount reads the list as the Land leaves it.
+func adoptCounted(state *LivenessState, list, child []byte) bool {
 	cur := state.GetAdoptCursor()
 	switch cur.GetPhase() {
 	case AdoptPhase_ADOPT_PHASE_CHILDREN:
-		return bytes.Compare(key, cur.GetAfter()) <= 0
+		if bytes.Compare(list, cur.GetAfter()) <= 0 {
+			return true
+		}
+		return bytes.Equal(list, cur.GetList()) && bytes.Compare(child, cur.GetChild()) <= 0
 	case AdoptPhase_ADOPT_PHASE_SETTLE:
 		return true
 	default:
 		return false
 	}
+}
+
+// logged reports whether the logs carry the holder the list of the block at
+// list gives child: always on a Volume that keeps the logs outside an
+// adoption, while adopting once the count has passed that holder, and never
+// on a Volume without the logs.
+func (l *lander) logged(list, child []byte) bool {
+	return l.logs && (!l.adopting || adoptCounted(l.state, list, child))
+}
+
+// appendLogged appends to keys each of the children the list of the block at
+// list gives a holder that logged reports the logs carry.
+func (l *lander) appendLogged(keys [][]byte, list []byte, children [][]byte) [][]byte {
+	for _, child := range children {
+		if l.logged(list, child) {
+			keys = append(keys, child)
+		}
+	}
+	return keys
 }
 
 // relistStored updates the unverified lists of the stored blocks the Land
@@ -1111,8 +1141,8 @@ func (l *lander) unionCopied(ctx context.Context, entry *block.PutBatchEntry) er
 // logGained gives the children the stored block at key's list gains, from
 // the encoded list old to union, the holder the list now gives them, on a
 // Volume that keeps the logs: the put logs each one's up, except while an
-// adoption has not counted the list yet, since the count reads the union
-// then. Under RecountOnRewrite an adopted Volume's counts instead owe a
+// adoption has not counted that child of the list yet, since the count
+// reads the union then. Under RecountOnRewrite an adopted Volume's counts instead owe a
 // recount, as before the rewrite logged ups.
 //
 // The caller has passed the gained children through holdGained, which
@@ -1124,11 +1154,12 @@ func (l *lander) unionCopied(ctx context.Context, entry *block.PutBatchEntry) er
 func (l *lander) logGained(ctx context.Context, key, old, union []byte) error {
 	switch {
 	case !l.logs:
-	case l.adopting && !adoptCounted(l.state, key):
 	case !l.adopting && l.rec.recount:
 		return l.rec.noteRewrite(ctx, l.state)
-	default:
+	case !l.adopting:
 		l.up = appendGained(l.up, old, union)
+	default:
+		l.up = l.appendLogged(l.up, key, appendGained(nil, old, union))
 	}
 	return nil
 }

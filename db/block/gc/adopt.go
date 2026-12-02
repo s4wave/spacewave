@@ -428,6 +428,7 @@ func (a *adoption) count(ctx context.Context) error {
 	// Count the children of each block stored when the adoption began.
 	err = a.pass(ctx, AdoptPhase_ADOPT_PHASE_CHILDREN, children, func(_ *Records, _ block.StoreOps, _ *LivenessState, cur *AdoptCursor) error {
 		cur.Phase = AdoptPhase_ADOPT_PHASE_SETTLE
+		cur.List, cur.Child = nil, nil
 		return nil
 	})
 	if err != nil {
@@ -500,7 +501,8 @@ type adoptEnd func(rec *Records, blocks block.StoreOps, state *LivenessState, cu
 // range it handled, in the state record it writes beside their counts. The
 // cursor is a key range, never a record: a timed slice may end it on a key
 // it found deleted, and Land's adoptCounted and the next slice's seek read
-// it as the range at or before it. The last slice calls end, which moves the
+// it as the range at or before it. The children pass may also stop inside
+// the next list, which countChildrenTimed records beside the range. The last slice calls end, which moves the
 // cursor on, refuses or finishes, in the same transaction. A cursor past p
 // skips the pass.
 func (a *adoption) pass(ctx context.Context, p AdoptPhase, slice adoptSlice, end adoptEnd) error {
@@ -582,7 +584,9 @@ func (a *adoption) keepNoted() {
 }
 
 // countChildren counts a holder of each child of the blocks of the next
-// child lists, skipping a block born since the adoption began.
+// child lists, skipping a block born since the adoption began. It finishes
+// the list a timed slice stopped inside, from the child after the cursor's,
+// so a run that switched to record slices counts no holder twice.
 func (a *adoption) countChildren(ctx context.Context, rec *Records, _ block.StoreOps, _ *LivenessState, cur *AdoptCursor, _ sliceClock) ([]byte, bool, error) {
 	return scanLists(ctx, rec, cur.GetAfter(), func(sl *listSlice) error {
 		// Read the generation once for the slice.
@@ -592,41 +596,68 @@ func (a *adoption) countChildren(ctx context.Context, rec *Records, _ block.Stor
 		}
 		h := make(holds)
 		for _, r := range sl.recs {
-			if err := h.addList(r, &sl.born, gen); err != nil {
+			w, err := walkList(r, &sl.born, gen, resumeChild(cur, r.key))
+			if err != nil {
+				return err
+			}
+			if _, _, err := w.add(h, -1); err != nil {
 				return err
 			}
 		}
+		cur.List, cur.Child = nil, nil
 		return a.hold(ctx, rec, h)
 	})
 }
 
 // countChildrenTimed is countChildren for a timed slice: it reads the next
 // child lists and their birth marks in lockstep until clk is spent, as
-// scanKinds describes, then counts the holders of each list's children in a
-// hold of its own, in key order, until clk is spent, so the writer waits
-// behind at most one list's counts past the budget. It returns the last list
-// it counted when the clock ends it before the scan's bound.
+// scanKinds describes, then counts the holders of their children in key
+// order, holdChunk children per hold, until clk is spent, so the writer
+// waits behind at most one chunk's counts past the budget however long a
+// list is. Stopped between lists, it returns the last list it counted.
+// Stopped inside a list, it returns the list before it, or the cursor's key
+// for the slice's first list, and records the list and its last counted
+// child in cur's List and Child, from which the next slice resumes.
 func (a *adoption) countChildrenTimed(ctx context.Context, rec *Records, _ block.StoreOps, _ *LivenessState, cur *AdoptCursor, clk sliceClock) ([]byte, bool, error) {
 	// Read the slice's lists and their birth marks.
-	scans, bound, err := rec.scanKinds(ctx, cur.GetAfter(), sliceRecords, clk, kindChildren, kindAdoptBorn)
+	after := cur.GetAfter()
+	scans, bound, err := rec.scanKinds(ctx, after, sliceRecords, clk, kindChildren, kindAdoptBorn)
 	if err != nil {
 		return nil, false, err
 	}
 	lists, born := scans[0], scans[1]
 
-	// Count each list's children, one hold per list.
+	// Count each list's children a chunk per hold.
 	gen, err := rec.generation(ctx)
 	if err != nil {
 		return nil, false, err
 	}
 	for i, r := range lists {
-		h := make(holds)
-		if err := h.addList(r, &born, gen); err != nil {
+		w, err := walkList(r, &born, gen, resumeChild(cur, r.key))
+		if err != nil {
 			return nil, false, err
 		}
-		if err := a.hold(ctx, rec, h); err != nil {
-			return nil, false, err
+		for {
+			h := make(holds)
+			last, done, err := w.add(h, holdChunk)
+			if err != nil {
+				return nil, false, err
+			}
+			if err := a.hold(ctx, rec, h); err != nil {
+				return nil, false, err
+			}
+			if done {
+				break
+			}
+
+			// Stop inside the list once the clock is spent.
+			if clk.spent() {
+				cur.List, cur.Child = r.key, last
+				return after, true, nil
+			}
 		}
+		cur.List, cur.Child = nil, nil
+		after = r.key
 		if i+1 < len(lists) && clk.spent() {
 			return r.key, true, nil
 		}
@@ -634,29 +665,90 @@ func (a *adoption) countChildrenTimed(ctx context.Context, rec *Records, _ block
 	return bound, bound != nil, nil
 }
 
-// addList counts a holder of each child of the list record r, asked in key
-// order, unless the birth marks born of its range say Land gave birth to its
-// block since the adoption began. While Open a list written from content
-// returns each unverified child to the settle's front: the free proof may
-// have popped the child while a short list left it Dead, and once this
-// recount holds it again the walk must verify it before the flip, or the
-// sweep deletes it.
-func (h holds) addList(r adoptRecord, born *sortedRecords, gen Generation) error {
+// holdChunk is how many children of one list a timed slice counts in one
+// hold before it checks its clock: a hold reads and writes one count record
+// per child, so a chunk bounds the writer's wait past the budget to a few
+// milliseconds however many children the list holds.
+const holdChunk = 16
+
+// resumeChild returns the last child of the list at key that the count has
+// counted, from cur's List and Child, or nil to count the list from its first.
+func resumeChild(cur *AdoptCursor, key []byte) []byte {
+	if !bytes.Equal(key, cur.GetList()) {
+		return nil
+	}
+	return cur.GetChild()
+}
+
+// listWalk walks the children of one child list record in key order, after
+// the child a slice stopped at, for the count to add their holders.
+type listWalk struct {
+	// ref is the list's block, for errors.
+	ref *block.BlockRef
+	// packed is the encoded children not yet walked.
+	packed []byte
+	// returns is whether each walked child returns to the front.
+	returns bool
+}
+
+// walkList returns the walk of the children of the list record r after the
+// child from, or of all of them when from is nil, or an empty walk when the
+// birth marks born of its range say Land gave birth to its block since the
+// adoption began. While Open a list written from content returns each
+// unverified child to the settle's front: the free proof may have popped the
+// child while a short list left it Dead, and once this recount holds it
+// again the walk must verify it before the flip, or the sweep deletes it.
+func walkList(r adoptRecord, born *sortedRecords, gen Generation, from []byte) (*listWalk, error) {
 	// Skip a block born since the adoption began.
 	ref, isBorn, err := listed(r, born)
 	if err != nil || isBorn {
-		return err
+		return &listWalk{}, err
 	}
-	returns := listMarked(r.value) && gen == Generation_GENERATION_OPEN
-	for packed := listKeys(r.value); len(packed) != 0; {
-		key, ok := nextBlockKey(packed)
-		if !ok {
-			return errors.Wrapf(errBadBlockKey, "child list of %s", ref.MarshalString())
+	w := &listWalk{
+		ref:     ref,
+		packed:  listKeys(r.value),
+		returns: listMarked(r.value) && gen == Generation_GENERATION_OPEN,
+	}
+
+	// Skip the children counted already: the list is sorted, and the
+	// child at from may be gone, since a Land may rewrite the list.
+	for len(from) != 0 && len(w.packed) != 0 {
+		key, err := w.peek()
+		if err != nil {
+			return nil, err
 		}
-		packed = packed[len(key):]
-		h.add(key, returns)
+		if bytes.Compare(key, from) > 0 {
+			break
+		}
+		w.packed = w.packed[len(key):]
 	}
-	return nil
+	return w, nil
+}
+
+// peek returns the walk's next child without moving past it.
+func (w *listWalk) peek() ([]byte, error) {
+	key, ok := nextBlockKey(w.packed)
+	if !ok {
+		return nil, errors.Wrapf(errBadBlockKey, "child list of %s", w.ref.MarshalString())
+	}
+	return key, nil
+}
+
+// add adds a holder of each of the walk's next n children to h, or of all of
+// them when n is negative, and returns the last child it added and whether
+// the walk is done.
+func (w *listWalk) add(h holds, n int) ([]byte, bool, error) {
+	var last []byte
+	for ; n != 0 && len(w.packed) != 0; n-- {
+		key, err := w.peek()
+		if err != nil {
+			return nil, false, err
+		}
+		w.packed = w.packed[len(key):]
+		h.add(key, w.returns)
+		last = key
+	}
+	return last, len(w.packed) == 0, nil
 }
 
 // settleLists settles the blocks of the next child list and hole records,
