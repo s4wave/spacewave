@@ -771,9 +771,21 @@ func (x *packIndex) writeSliceRetry(ctx context.Context, entry *packfile.Packfil
 // not nil, holding extents[i], and the pack's row, with its entry and its
 // seeded l/ row when seed is set (the first slice), in one transaction. Each
 // h row it points away from another pack decrements that pack's l/ row in the
-// same transaction. The read of the old row costs little: the write that
-// follows touches the same page.
+// same transaction.
+//
+// The old rows are read in a snapshot before the write transaction opens, so
+// the store's writer, which a Volume commit on the same store waits for, is
+// held only for the writes and the few l/ rows the moves touch. A row another
+// writer changes between the snapshot and the write leaves an l/ row off by
+// that block until the recount; the rows are hints, as pack-liveness.go
+// describes.
 func (x *packIndex) writeSlice(ctx context.Context, entry *packfile.PackfileEntry, row packRow, seed *liveRow, keys [][]byte, value []byte, extents [][]byte) error {
+	// Collect the moves from the rows the slice replaces.
+	deltas, err := x.readMoves(ctx, keys, row.num)
+	if err != nil {
+		return err
+	}
+
 	// Open the transaction, which queues behind waiting writers.
 	tx, err := x.store.NewTransaction(ctx, true)
 	if err != nil {
@@ -796,17 +808,12 @@ func (x *packIndex) writeSlice(ctx context.Context, entry *packfile.PackfileEntr
 	}
 
 	// Write the slice's h rows, decrement the packs they named, and commit.
-	deltas := make(liveDeltas)
 	for i, key := range keys {
 		v := value
 		if extents != nil {
 			v = extents[i]
 		}
-		rowKey := hashRowKey(key)
-		if err := x.noteMove(ctx, tx, rowKey, row.num, deltas); err != nil {
-			return err
-		}
-		if err := tx.Set(ctx, rowKey, v); err != nil {
+		if err := tx.Set(ctx, hashRowKey(key), v); err != nil {
 			return err
 		}
 	}

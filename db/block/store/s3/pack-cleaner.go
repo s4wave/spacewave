@@ -64,6 +64,12 @@ func SetReclaimMode(m ReclaimMode) {
 	reclaimMode.Store(int32(m))
 }
 
+// SwapReclaimMode sets the reclaim mode as SetReclaimMode does, and returns
+// the mode it replaced.
+func SwapReclaimMode(m ReclaimMode) ReclaimMode {
+	return ReclaimMode(reclaimMode.Swap(int32(m)))
+}
+
 // GetReclaimMode returns the process's reclaim mode.
 func GetReclaimMode() ReclaimMode {
 	return ReclaimMode(reclaimMode.Load())
@@ -122,7 +128,87 @@ type packCleaner struct {
 	// every and seedEvery space the steps, as recountInterval and
 	// seedInterval describe.
 	every, seedEvery time.Duration
+	// failed holds, under mtx, the packs whose last recount hit a packFault.
+	// The selector skips them until a recount of the pack succeeds, and the
+	// recount tries each again once a round.
+	failed map[string]bool
+	// recheckID and recheckTail are, under mtx, the last tail the dry run's
+	// recheck read from the bucket, which the next recheck of the same pack
+	// reuses. A pack's tail never changes under its id.
+	recheckID   string
+	recheckTail []byte
 }
+
+// noteFault records that pack id's recount hit a packFault, and returns
+// whether it had not already.
+func (c *packCleaner) noteFault(id string) bool {
+	// A store without a cleaner logs every fault.
+	if c == nil {
+		return true
+	}
+
+	// Add the pack once.
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	if c.failed[id] {
+		return false
+	}
+	if c.failed == nil {
+		c.failed = make(map[string]bool)
+	}
+	c.failed[id] = true
+	return true
+}
+
+// clearFault records that pack id's recount succeeded.
+func (c *packCleaner) clearFault(id string) {
+	if c == nil {
+		return
+	}
+	c.mtx.Lock()
+	delete(c.failed, id)
+	c.mtx.Unlock()
+}
+
+// faulted reports whether pack id's last recount hit a packFault.
+func (c *packCleaner) faulted(id string) bool {
+	if c == nil {
+		return false
+	}
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	return c.failed[id]
+}
+
+// packFault is a recount error that only the pack's own bucket object or tail
+// caused, such as a missing range or a tail that does not parse. The recount
+// records it and moves past the pack instead of stalling on it.
+type packFault struct {
+	// err is the pack's error.
+	err error
+}
+
+// Error returns the pack's error.
+func (f *packFault) Error() string {
+	return f.err.Error()
+}
+
+// Unwrap returns the pack's error.
+func (f *packFault) Unwrap() error {
+	return f.err
+}
+
+// recountUse is what a recount of one pack is for.
+type recountUse int
+
+const (
+	// recountStep is a step of the recount round: it writes the cursor at
+	// the pack and reads the tail afresh.
+	recountStep recountUse = iota
+	// recountRecheck is the dry run's recheck of its choice: it leaves the
+	// cursor and reuses the cleaner's last recheck tail.
+	recountRecheck
+)
 
 // newPackCleaner builds the cleaner of a store with a writable index.
 func newPackCleaner() *packCleaner {
@@ -148,6 +234,44 @@ func (c *packCleaner) take(n int) []*block.BlockRef {
 	return refs
 }
 
+// put queues as many of refs as fit under removedQueueMax, and counts the rest
+// as dropped.
+func (c *packCleaner) put(refs []*block.BlockRef) {
+	// Queue what fits and count the rest.
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	room := removedQueueMax - len(c.queue)
+	if len(refs) > room {
+		c.dropped += uint64(len(refs) - room) //nolint:gosec // positive.
+		refs = refs[:room]
+	}
+	c.queue = append(c.queue, refs...)
+}
+
+// droppedCount returns how many removals put has dropped.
+func (c *packCleaner) droppedCount() uint64 {
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	return c.dropped
+}
+
+// cachedTail returns the last recheck tail if it is pack id's.
+func (c *packCleaner) cachedTail(id string) ([]byte, bool) {
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	if c.recheckID != id {
+		return nil, false
+	}
+	return c.recheckTail, true
+}
+
+// keepTail keeps pack id's tail in place of the last recheck tail.
+func (c *packCleaner) keepTail(id string, tail []byte) {
+	c.mtx.Lock()
+	c.recheckID, c.recheckTail = id, tail
+	c.mtx.Unlock()
+}
+
 // ObserveRemoved queues blocks a committed Volume transaction removed, for the
 // cleaner to decrement the packs that held their live copies. A removal is a
 // free or an eviction, and the cleaner tells them apart with its live
@@ -161,14 +285,7 @@ func (s *PackStore) ObserveRemoved(refs []*block.BlockRef) {
 	}
 
 	// Queue what fits, count the rest, and wake the cleaner.
-	c.mtx.Lock()
-	room := removedQueueMax - len(c.queue)
-	if len(refs) > room {
-		c.dropped += uint64(len(refs) - room) //nolint:gosec // positive.
-		refs = refs[:room]
-	}
-	c.queue = append(c.queue, refs...)
-	c.mtx.Unlock()
+	c.put(refs)
 	select {
 	case c.wake <- struct{}{}:
 	default:
@@ -334,6 +451,8 @@ type recountResult struct {
 	seeded bool
 	// row is the row the step wrote.
 	row liveRow
+	// fault is the packFault the step recorded and moved past, or nil.
+	fault error
 	// cost is the work of the step.
 	cost recountCost
 }
@@ -367,12 +486,31 @@ func (s *PackStore) recountNext(ctx context.Context, live liveFunc) (recountResu
 	}
 
 	// Count it and move the cursor.
-	res, err := s.recountPack(ctx, id, round, true, live)
-	if errors.Is(err, ErrNotFound) {
+	res, err := s.recountPack(ctx, id, round, recountStep, live)
+	var fault *packFault
+	switch {
+	case errors.Is(err, ErrNotFound):
 		// The pack left the bucket: the next listing drops it. Move on.
 		return res, s.index.writeRecount(ctx, round, id)
+	case errors.As(err, &fault):
+		// Record the bad pack and move on; the next round tries it again.
+		s.noteFault(id, err)
+		res.fault = err
+		return res, s.index.writeRecount(ctx, round, id)
+	case err == nil:
+		s.cleaner.clearFault(id)
 	}
 	return res, err
+}
+
+// noteFault records the packFault err of pack id, and logs it the first time.
+func (s *PackStore) noteFault(id string, err error) {
+	le := s.le.WithField("pack", id).WithError(err)
+	if s.cleaner.noteFault(id) {
+		le.Warn("pack cleaner: skipping a pack whose recount failed")
+		return
+	}
+	le.Debug("pack cleaner: recount of a skipped pack failed again")
 }
 
 // readRecount reads the recount's round and the last pack it counted.
@@ -434,9 +572,10 @@ func (x *packIndex) nextIndexed(cursor string) (id string, wrapped bool) {
 
 // recountPack counts the live blocks of pack id from its index tail, as the
 // liveness invariants describe, and writes its l/ row with round, and the
-// recount cursor at the pack when cursor is set. Returns ErrNotFound when the
-// table, the index or the bucket no longer holds the pack.
-func (s *PackStore) recountPack(ctx context.Context, id string, round uint32, cursor bool, live liveFunc) (recountResult, error) {
+// recount cursor at the pack for a recountStep. Returns ErrNotFound when the
+// table, the index or the bucket no longer holds the pack, and a packFault
+// when the pack's object or tail fails.
+func (s *PackStore) recountPack(ctx context.Context, id string, round uint32, use recountUse, live liveFunc) (recountResult, error) {
 	// Read the pack's number.
 	start := time.Now()
 	res := recountResult{id: id, round: round}
@@ -461,16 +600,17 @@ func (s *PackStore) recountPack(ctx context.Context, id string, round uint32, cu
 		return res, err
 	}
 	if !found {
-		tail, res.cost.tailBytes, err = s.fetchTail(ctx, entry)
+		tail, res.cost.tailBytes, err = s.readTail(ctx, entry, use == recountRecheck)
 		if err != nil {
-			return res, err
+			return res, s.asFault(ctx, err)
 		}
 	}
 
-	// Count the blocks in batches: a block is live in this pack when its h
-	// row names the pack's number and live reports it live.
+	// Count the blocks in batches: a block is live in this pack when live
+	// reports it live and no other registered pack serves it.
 	var row liveRow
 	var batch []*kvfile.IndexEntry
+	var countErr error
 	flush := func() error {
 		// Count one batch and clear it.
 		n, b, err := x.countLive(ctx, num, batch, live)
@@ -478,6 +618,7 @@ func (s *PackStore) recountPack(ctx context.Context, id string, round uint32, cu
 		row.liveBytes += b
 		res.cost.liveCalls++
 		batch = batch[:0]
+		countErr = err
 		return err
 	}
 	err = packfile.ScanIndexTail(tail, entry.GetSizeBytes(), func(ie *kvfile.IndexEntry) error {
@@ -494,6 +635,10 @@ func (s *PackStore) recountPack(ctx context.Context, id string, round uint32, cu
 		err = flush()
 	}
 	if err != nil {
+		// An error the scan raised, not the count, is the tail's.
+		if countErr == nil {
+			err = s.asFault(ctx, err)
+		}
 		return res, errors.Wrap(err, "recount pack "+id)
 	}
 	res.cost.keys = int(row.blocks)
@@ -505,7 +650,7 @@ func (s *PackStore) recountPack(ctx context.Context, id string, round uint32, cu
 		born = at.AsTime().Unix()
 	}
 	row.round = round
-	res.row, res.seeded, err = x.putCountedRow(ctx, id, row, born, cursor)
+	res.row, res.seeded, err = x.putCountedRow(ctx, id, row, born, use == recountStep)
 	res.cost.took = time.Since(start)
 	return res, err
 }
@@ -520,13 +665,12 @@ func (x *packIndex) readEntry(ctx context.Context, id string) (*packfile.Packfil
 	return getEntry(ctx, tx, id)
 }
 
-// countLive counts the blocks of index entries whose h row names pack num and
-// that live reports live, with their value bytes.
+// countLive counts the blocks of index entries that live reports live, with
+// their value bytes, in pack num. A block whose h row proves another
+// registered pack serves it is that pack's, and is not asked about.
 func (x *packIndex) countLive(ctx context.Context, num uint32, entries []*kvfile.IndexEntry, live liveFunc) (uint32, uint64, error) {
-	// Read the rows and keep the blocks this pack's number holds.
+	// Parse the keys.
 	refs := make([]*block.BlockRef, len(entries))
-	sizes := make([]uint64, 0, len(entries))
-	var named []*block.BlockRef
 	for i, ie := range entries {
 		h, err := packfile.ParseBlockKey(ie.GetKey())
 		if err != nil {
@@ -534,14 +678,25 @@ func (x *packIndex) countLive(ctx context.Context, num uint32, entries []*kvfile
 		}
 		refs[i] = block.NewBlockRef(h)
 	}
+
+	// Keep the blocks no other pack serves.
+	served := make([]bool, len(entries))
 	err := x.readRows(ctx, refs, func(i int, v hashValue) {
-		if v.num == num {
-			named = append(named, refs[i])
+		served[i] = x.servedElsewhere(v.num, num)
+	})
+	if err != nil {
+		return 0, 0, err
+	}
+	var named []*block.BlockRef
+	sizes := make([]uint64, 0, len(entries))
+	for i, ref := range refs {
+		if !served[i] {
+			named = append(named, ref)
 			sizes = append(sizes, entries[i].GetSize())
 		}
-	})
-	if err != nil || len(named) == 0 {
-		return 0, 0, err
+	}
+	if len(named) == 0 {
+		return 0, 0, nil
 	}
 
 	// Ask live about them.
@@ -561,6 +716,38 @@ func (x *packIndex) countLive(ctx context.Context, num uint32, entries []*kvfile
 		}
 	}
 	return n, b, nil
+}
+
+// asFault wraps err, an error of the pack's object or tail, as a packFault,
+// unless ctx ended or the pack is gone.
+func (s *PackStore) asFault(ctx context.Context, err error) error {
+	if ctx.Err() != nil || errors.Is(err, ErrNotFound) {
+		return err
+	}
+	return &packFault{err: err}
+}
+
+// readTail reads the index tail of the pack of entry from the bucket, and
+// returns it with the bytes read. With recheck set it reuses, and then keeps,
+// the cleaner's last recheck tail.
+func (s *PackStore) readTail(ctx context.Context, entry *packfile.PackfileEntry, recheck bool) ([]byte, uint64, error) {
+	// Reuse the last recheck's tail of the same pack.
+	c := s.cleaner
+	if !recheck || c == nil {
+		return s.fetchTail(ctx, entry)
+	}
+	id := entry.GetId()
+	if tail, ok := c.cachedTail(id); ok {
+		return tail, 0, nil
+	}
+
+	// Read it and keep it in place of the last.
+	tail, read, err := s.fetchTail(ctx, entry)
+	if err != nil {
+		return nil, read, err
+	}
+	c.keepTail(id, tail)
+	return tail, read, nil
 }
 
 // fetchTail reads the index tail of the pack of entry from the bucket, and
@@ -590,16 +777,19 @@ type cleanerChoice struct {
 	index liveRow
 	// recheck is the row its recount wrote.
 	recheck liveRow
+	// cost is the work of the recheck.
+	cost recountCost
 }
 
 // selectPack streams over the l/ rows and returns the eligible registered pack
-// with the highest score under the cleaner's policy, nil when none is.
+// with the highest score under the cleaner's policy, nil when none is. A pack
+// whose last recount hit a packFault is not eligible.
 func (s *PackStore) selectPack(ctx context.Context, now time.Time) (*cleanerChoice, error) {
 	// Keep the best-scoring row of a registered pack.
 	policy := s.cleaner.policy
 	var best *cleanerChoice
 	err := s.index.scanLiveRows(ctx, func(id string, row liveRow) {
-		if state, known := s.index.heldState(id); !known || state != PackRegistered {
+		if state, known := s.index.heldState(id); !known || state != PackRegistered || s.cleaner.faulted(id) {
 			return
 		}
 		score, ok := policy.score(row, now)
@@ -642,7 +832,8 @@ func (p cleanerPolicy) score(r liveRow, now time.Time) (float64, bool) {
 
 // dryRun chooses a pack as the cleaner would, rechecks it with a recount, and
 // logs the index's counts beside the recheck's. It deletes nothing. Returns
-// the choice, nil when no pack is eligible.
+// the choice, nil when no pack is eligible or the recheck hit a packFault,
+// which makes the pack ineligible.
 func (s *PackStore) dryRun(ctx context.Context, live liveFunc, now time.Time) (*cleanerChoice, error) {
 	// Choose a pack from the index.
 	choice, err := s.selectPack(ctx, now)
@@ -655,16 +846,20 @@ func (s *PackStore) dryRun(ctx context.Context, live liveFunc, now time.Time) (*
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.recountPack(ctx, choice.id, round, false, live)
+	res, err := s.recountPack(ctx, choice.id, round, recountRecheck, live)
+	var fault *packFault
+	if errors.As(err, &fault) {
+		// Skip the bad pack from the next choice on.
+		s.noteFault(choice.id, err)
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	choice.recheck = res.row
+	choice.recheck, choice.cost = res.row, res.cost
 
 	// Log both.
-	s.cleaner.mtx.Lock()
-	dropped := s.cleaner.dropped
-	s.cleaner.mtx.Unlock()
+	dropped := s.cleaner.droppedCount()
 	s.le.WithField("pack", choice.id).
 		WithField("score", choice.score).
 		WithField("index-live", choice.index.live).
@@ -674,6 +869,7 @@ func (s *PackStore) dryRun(ctx context.Context, live liveFunc, now time.Time) (*
 		WithField("recheck-blocks", res.row.blocks).
 		WithField("recheck-live-bytes", res.row.liveBytes).
 		WithField("bytes", res.row.bytes).
+		WithField("tail-bytes-read", res.cost.tailBytes).
 		WithField("removals-dropped", dropped).
 		Info("pack cleaner dry run: would clean pack")
 	return choice, nil
