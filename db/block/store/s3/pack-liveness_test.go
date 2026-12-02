@@ -3,6 +3,7 @@
 package block_store_s3
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"maps"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/kvtx"
+	"github.com/s4wave/spacewave/db/packfile"
 )
 
 // liveSet is the set of blocks a test's collector tracks.
@@ -327,6 +329,173 @@ func TestLivenessSeedByRecount(t *testing.T) {
 	})
 }
 
+// TestLivenessRecheckKeepsCopyOfRemovedRow removes a pack while x's h row still
+// names it, so x reads only from another pack, and finds the recheck of that
+// pack counting x live.
+func TestLivenessRecheckKeepsCopyOfRemovedRow(t *testing.T) {
+	eachIndexVolume(t, func(t *testing.T, kind string) {
+		ctx := t.Context()
+		s, client, _ := dryRunStore(t, kind)
+		defer s.Close()
+		l := newLiveSet()
+
+		// Write x into P, then into Q, which its row names.
+		p := l.put(ctx, t, s, "x shared block", "p own block")
+		q := l.put(ctx, t, s, "x shared block", "q own block")
+		packP, packQ := packOf(t, s, p[1]), packOf(t, s, q[1])
+		if packOf(t, s, p[0]) != packQ {
+			t.Fatal("x's row does not name Q")
+		}
+
+		// Remove Q with a holder snapshot that misses P, so x's row keeps Q's
+		// removed number.
+		if err := s.Quarantine(ctx, []string{packQ}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.BeginTrash(ctx, []string{packQ}); err != nil {
+			t.Fatal(err)
+		}
+		trashMove(ctx, t, client, "p/", packQ)
+		keys := []KeyHolders{{Key: hashKey(p[0])}, {Key: hashKey(q[1])}}
+		if err := s.Remove(ctx, []string{packQ}, keys); err != nil {
+			t.Fatal(err)
+		}
+		l.free(q[1])
+
+		// x is tracked and still reads, from P.
+		data, ok, err := s.GetBlock(ctx, p[0])
+		if err != nil || !ok || string(data) != "x shared block" {
+			t.Fatalf("read x = %q, %v, %v", data, ok, err)
+		}
+
+		// The recheck of P counts x live.
+		res, err := s.recountPack(ctx, packP, 1, recountRecheck, l.live)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.row.live != 2 {
+			t.Errorf("recheck of P: live %d of %d, want 2 (P holds x's only copy)", res.row.live, res.row.blocks)
+		}
+	})
+}
+
+// TestLivenessRecountSkipsBadPack corrupts the first pack in id order and finds
+// the recount recording it and moving on to the next pack, and the dry run
+// choosing the good pack instead of failing on the bad one.
+func TestLivenessRecountSkipsBadPack(t *testing.T) {
+	ctx := t.Context()
+	s, client, _ := dryRunStore(t, "memory")
+	defer s.Close()
+	l := newLiveSet()
+	a := l.put(ctx, t, s, "a0", "a1")
+	b := l.put(ctx, t, s, "b0", "b1")
+	packA, packB := packOf(t, s, a[0]), packOf(t, s, b[0])
+	bad, good := packA, packB
+	if packB < packA {
+		bad, good = packB, packA
+	}
+
+	// Overwrite the bad pack with bytes of the same length.
+	rc, err := client.GetObject(ctx, "bucket", "p/"+packDir+bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf [1 << 16]byte
+	n, _ := rc.Read(buf[:])
+	rc.Close()
+	junk := bytes.Repeat([]byte{0xff}, n)
+	if err := client.PutObject(ctx, "bucket", "p/"+packDir+bad, junk, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// Each step moves on: the bad pack is recorded, the good one counted.
+	for i := range 4 {
+		res, err := s.recountNext(ctx, l.live)
+		if err != nil {
+			t.Fatalf("step %d: %v", i, err)
+		}
+		if (res.id == bad) != (res.fault != nil) {
+			t.Fatalf("step %d: pack %s fault %v", i, res.id, res.fault)
+		}
+	}
+	if _, cursor, _ := s.index.readRecount(ctx); cursor != good {
+		t.Errorf("cursor %q after 4 steps, want the good pack %s", cursor, good)
+	}
+	if !s.cleaner.faulted(bad) || s.cleaner.faulted(good) {
+		t.Errorf("faulted: bad %v, good %v", s.cleaner.faulted(bad), s.cleaner.faulted(good))
+	}
+
+	// With both packs dead, the dry run chooses the good one.
+	l.free(a...)
+	l.free(b...)
+	if err := s.index.decrementDead(ctx, append(slices.Clone(a), b...), l.live); err != nil {
+		t.Fatal(err)
+	}
+	choice, err := s.dryRun(ctx, l.live, time.Now())
+	if err != nil || choice == nil || choice.id != good {
+		t.Fatalf("dry run chose %+v, %v; want the good pack %s", choice, err, good)
+	}
+}
+
+// TestLivenessSliceReadsOutsideWrite moves every key of a pack to a new one and
+// finds the move decremented without an h row read inside the write
+// transaction, which a Volume commit on the same store would wait behind.
+func TestLivenessSliceReadsOutsideWrite(t *testing.T) {
+	ctx := t.Context()
+	kv := &heldStore{Store: newIndexKV(t, "memory")}
+	x := newPackIndex(kv, false)
+	keys := make([][]byte, 16)
+	for i := range keys {
+		keys[i] = fmt.Appendf(nil, "key-%08d-padding-to-a-digest-length", i)
+	}
+	for _, id := range []string{"pack-a", "pack-b"} {
+		e := &packfile.PackfileEntry{Id: id, SizeBytes: 1 << 20, BlockCount: uint64(len(keys))}
+		if err := x.addWritten(ctx, e, keys, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if kv.hReads != 0 {
+		t.Errorf("%d h row reads inside write transactions, want none", kv.hReads)
+	}
+	tx, err := kv.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	row, ok, err := readLiveRow(ctx, tx, "pack-a")
+	if err != nil || !ok || row.live != 0 || row.blocks != uint32(len(keys)) {
+		t.Errorf("pack-a row %+v (%v, %v), want every block moved out", row, ok, err)
+	}
+}
+
+// TestLivenessRecheckReusesTail runs the dry run twice on an unchanged choice
+// and finds the second recheck reading no tail bytes from the bucket.
+func TestLivenessRecheckReusesTail(t *testing.T) {
+	ctx := t.Context()
+	s, _, _ := dryRunStore(t, "memory")
+	defer s.Close()
+	l := newLiveSet()
+	a := l.put(ctx, t, s, "a0", "a1", "a2")
+	l.free(a[0], a[1])
+	if err := s.index.decrementDead(ctx, a, l.live); err != nil {
+		t.Fatal(err)
+	}
+	var read []uint64
+	for range 2 {
+		choice, err := s.dryRun(ctx, l.live, time.Now())
+		if err != nil || choice == nil {
+			t.Fatalf("dry run chose %+v, %v", choice, err)
+		}
+		if choice.recheck.live != 1 {
+			t.Fatalf("recheck live %d, want 1", choice.recheck.live)
+		}
+		read = append(read, choice.cost.tailBytes)
+	}
+	if read[0] == 0 || read[1] != 0 {
+		t.Errorf("recheck tail bytes read %v, want some then none", read)
+	}
+}
+
 // BenchmarkRecountPack recounts one full pack of packMaxBlocks 1 KiB blocks,
 // every block live, for each index volume that backs a production store.
 func BenchmarkRecountPack(b *testing.B) {
@@ -355,7 +524,7 @@ func BenchmarkRecountPack(b *testing.B) {
 			var res recountResult
 			for b.Loop() {
 				var err error
-				res, err = s.recountPack(ctx, id, 1, false, l.live)
+				res, err = s.recountPack(ctx, id, 1, recountStep, l.live)
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -366,5 +535,106 @@ func BenchmarkRecountPack(b *testing.B) {
 			b.ReportMetric(float64(res.cost.tailBytes), "tail-bytes/op")
 			b.ReportMetric(float64(res.cost.liveCalls), "live-calls/op")
 		})
+	}
+}
+
+// heldStore is a store that totals the time its write transactions are open,
+// from NewTransaction to Commit or Discard, and counts the h rows they read.
+type heldStore struct {
+	kvtx.Store
+	// held totals the write transactions' open time.
+	held time.Duration
+	// hReads counts the h row reads inside write transactions.
+	hReads int
+}
+
+// NewTransaction opens a transaction, timing it when it writes.
+func (s *heldStore) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, error) {
+	tx, err := s.Store.NewTransaction(ctx, write)
+	if err != nil || !write {
+		return tx, err
+	}
+	return &heldTx{Tx: tx, s: s, start: time.Now()}, nil
+}
+
+// heldTx is a write transaction of a heldStore.
+type heldTx struct {
+	kvtx.Tx
+	// s is the store that totals the transaction.
+	s *heldStore
+	// start is when the transaction opened, zero once it ended.
+	start time.Time
+}
+
+// Get counts an h row read.
+func (t *heldTx) Get(ctx context.Context, key []byte) ([]byte, bool, error) {
+	if bytes.HasPrefix(key, []byte(indexHashPrefix)) {
+		t.s.hReads++
+	}
+	return t.Tx.Get(ctx, key)
+}
+
+// end adds the transaction's open time once.
+func (t *heldTx) end() {
+	if !t.start.IsZero() {
+		t.s.held += time.Since(t.start)
+		t.start = time.Time{}
+	}
+}
+
+// Commit commits and ends the transaction.
+func (t *heldTx) Commit(ctx context.Context) error {
+	err := t.Tx.Commit(ctx)
+	t.end()
+	return err
+}
+
+// Discard discards and ends the transaction.
+func (t *heldTx) Discard() {
+	t.Tx.Discard()
+	t.end()
+}
+
+// BenchmarkAddWrittenSlice indexes one indexBatchKeys pack, of fresh keys or of
+// keys whose rows name an earlier pack (every row moves), and reports the time
+// its write transactions hold the store's writer, which a Volume commit on the
+// same store waits behind.
+func BenchmarkAddWrittenSlice(b *testing.B) {
+	for _, kind := range []string{"sqlite", "bolt", "s4db"} {
+		for _, moved := range []bool{false, true} {
+			b.Run(fmt.Sprintf("%s/moved=%v", kind, moved), func(b *testing.B) {
+				ctx := b.Context()
+				kv := &heldStore{Store: newIndexKV(b, kind)}
+				x := newPackIndex(kv, false)
+				keys := make([][]byte, indexBatchKeys)
+				for i := range keys {
+					keys[i] = fmt.Appendf(nil, "key-%08d-padding-to-a-digest-length", i)
+				}
+				n := 0
+				write := func() {
+					n++
+					e := &packfile.PackfileEntry{Id: fmt.Sprintf("pack-%06d", n), SizeBytes: 1 << 20, BlockCount: uint64(len(keys))}
+					if err := x.addWritten(ctx, e, keys, nil); err != nil {
+						b.Fatal(err)
+					}
+				}
+				if moved {
+					write()
+				}
+				kv.held = 0
+				b.ResetTimer()
+				for range b.N {
+					if !moved {
+						b.StopTimer()
+						for i := range keys {
+							keys[i] = fmt.Appendf(nil, "key-%d-%08d-padding-to-a-digest", n, i)
+						}
+						b.StartTimer()
+					}
+					write()
+				}
+				b.ReportMetric(float64(kv.held.Nanoseconds())/float64(b.N), "write-held-ns/op")
+			})
+		}
 	}
 }
