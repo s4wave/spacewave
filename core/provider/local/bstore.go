@@ -496,7 +496,7 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 		serve:   serveMode,
 	})
 	defer t.a.resident.remove(placement)
-	defer placement.reads.waitLoaded()
+	defer placement.reads.stopLoad()
 	t.a.resident.place(placement, placed.GetCache())
 
 	// A bucket read fills the local store with every block of the window it
