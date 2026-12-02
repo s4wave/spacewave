@@ -223,7 +223,7 @@ func openVolumeFrontProver(ctx context.Context, le *logrus.Entry, vol *volume_s4
 	for i, c := range cursors {
 		confs[i] = c.cursor.World().GetTransformConf()
 	}
-	return space_world.NewFrontProver(le, transform_all.BuildFactorySet(), confs, vol.GetBlockExistsBatch)
+	return space_world.NewFrontProver(le, transform_all.BuildFactorySet(), confs)
 }
 
 // pass runs one collection pass on vol and, when the report proves online and

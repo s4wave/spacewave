@@ -2,6 +2,7 @@ package space_world
 
 import (
 	"context"
+	"slices"
 
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/s4wave/spacewave/core/sobject"
@@ -24,7 +25,6 @@ func OpenFrontProver(
 	sfs *block_transform.StepFactorySet,
 	list *sobject.SharedObjectList,
 	cursors func(ctx context.Context, id string) (kvtx.Store, error),
-	held func(ctx context.Context, refs []*block.BlockRef) ([]bool, error),
 ) (block_gc.ProveFunc, error) {
 	// Read each Space's World transform from its saved cursor.
 	var confs []*block_transform.Config
@@ -41,16 +41,20 @@ func OpenFrontProver(
 		}
 		confs = append(confs, cursor.World().GetTransformConf())
 	}
-	return NewFrontProver(le, sfs, confs, held)
+	return NewFrontProver(le, sfs, confs)
 }
 
 // NewFrontProver builds a prover of a Volume's settle front, as
 // block_gc.ProveFunc describes, from the inline World transforms confs, such
 // as the ones the Spaces' saved replay cursors name. It builds one transformer
-// per distinct config and proves a block when one of them decodes it, as
-// refscan.Verify describes, adding a scanned hash only when held reports its
-// block present. It skips an empty config and one that does not build, and
-// returns nil when none builds.
+// per distinct config that authenticates, and proves a block when one of them
+// decodes it, as refscan.Prove describes: it returns the scanned hashes
+// outside the stored list, and the rebuild adds each whose block the Volume
+// holds. Only an authenticating
+// transform proves a list, since bytes under another key or transform could
+// otherwise decode and read as a message that names no child. It skips an
+// empty config and one that does not build or authenticate, and returns nil
+// when none is left.
 //
 // The prover covers the blocks a Space's current World transform encodes,
 // such as its World's nodes. A block under another transform, such as an
@@ -61,9 +65,8 @@ func NewFrontProver(
 	le *logrus.Entry,
 	sfs *block_transform.StepFactorySet,
 	confs []*block_transform.Config,
-	held func(ctx context.Context, refs []*block.BlockRef) ([]bool, error),
 ) (block_gc.ProveFunc, error) {
-	// Build one transformer per distinct World transform.
+	// Build one authenticating transformer per distinct World transform.
 	seen := make(map[string]struct{})
 	var xfrms []*block_transform.Transformer
 	for _, conf := range confs {
@@ -83,19 +86,26 @@ func NewFrontProver(
 			le.WithError(err).Warn("front proof skips a World transform that does not build")
 			continue
 		}
+		if !refscan.Authenticates(xfrm) {
+			le.Warn("front proof skips a World transform that does not authenticate")
+			continue
+		}
 		xfrms = append(xfrms, xfrm)
 	}
 	if len(xfrms) == 0 {
 		return nil, nil
 	}
 
-	// Prove with the first transform that decodes the block.
-	return func(ctx context.Context, _ *block.BlockRef, data []byte, listed []*block.BlockRef) ([]*block.BlockRef, bool, error) {
+	// Prove with the first transform that decodes the block. A transformer
+	// may decode in place, so each reads a copy.
+	return func(_ context.Context, _ *block.BlockRef, data []byte, listed []*block.BlockRef) ([]*block.BlockRef, bool, error) {
 		for _, xfrm := range xfrms {
-			refs, ok, err := refscan.Verify(ctx, xfrm, data, listed, held)
-			if err != nil || ok {
-				return refs, ok, err
+			hits, opaque, err := refscan.Read(xfrm, slices.Clone(data))
+			if err != nil {
+				continue
 			}
+			outside, cause := refscan.Prove(xfrm, hits, opaque, listed, true)
+			return refscan.HitRefs(outside), cause == "", nil
 		}
 		return nil, false, nil
 	}, nil

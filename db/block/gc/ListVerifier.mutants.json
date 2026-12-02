@@ -129,11 +129,22 @@
     "config": "ListVerifier.cfg"
   },
   {
-    "name": "the union drops the old children the bytes name",
+    "name": "a marked list is replaced by the content's refs",
     "replace": [
       [
-        "!.kept = s.typed \\/ s.named",
-        "!.kept = s.typed"
+        "s' = [s EXCEPT !.kept = @, !.wlisted = TRUE, !.decoded = TRUE]",
+        "s' = [s EXCEPT !.kept = s.typed \\/ s.named, !.wlisted = TRUE, !.decoded = TRUE]"
+      ]
+    ],
+    "expect": "ChildSurvives",
+    "config": "ListVerifier.cfg"
+  },
+  {
+    "name": "the list is written without known named hashes",
+    "replace": [
+      [
+        "!.wlisted = s.typed \\/ s.named, !.decoded = TRUE]",
+        "!.wlisted = s.wlisted, !.decoded = TRUE]"
       ]
     ],
     "expect": "ChildSurvives",
@@ -156,6 +167,17 @@
       [
         "/\\ s.child /\\ ~(s.list = Current /\\ s.kept)",
         "/\\ s.child"
+      ]
+    ],
+    "expect": "ChildSurvives",
+    "config": "ListVerifier.cfg"
+  },
+  {
+    "name": "a sweep frees a named child of a marked list",
+    "replace": [
+      [
+        "/\\ s.wchild /\\ ~(s.list = Current /\\ s.wlisted)",
+        "/\\ s.wchild"
       ]
     ],
     "expect": "ChildSurvives",

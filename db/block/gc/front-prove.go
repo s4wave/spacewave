@@ -7,11 +7,13 @@ import (
 )
 
 // ProveFunc proves the child list of one block from its stored bytes data,
-// given the refs its stored list names, listed. It returns every child the
-// block references and true, or false when the bytes cannot show the list is
-// complete, as refscan.Verify describes. A proof must keep every listed ref,
-// since a stored list can only miss children.
-type ProveFunc func(ctx context.Context, ref *block.BlockRef, data []byte, listed []*block.BlockRef) ([]*block.BlockRef, bool, error)
+// given the refs its stored list names, listed. It returns the hashes the
+// bytes name outside listed and true, or false when the bytes cannot show
+// the list is complete, as refscan.Prove describes. The proven list is
+// listed plus each named hash whose block the Volume holds, which the
+// rebuild decides in the transaction that writes it, as
+// ListRebuild.VerifyNamedAs describes.
+type ProveFunc func(ctx context.Context, ref *block.BlockRef, data []byte, listed []*block.BlockRef) (named []*block.BlockRef, ok bool, err error)
 
 // StoredBlockReader reads a block the Volume stores, with its list.
 type StoredBlockReader interface {
@@ -47,9 +49,8 @@ type FrontProof struct {
 // proving the front entry needs no walk from the roots.
 //
 // A proof only adds a hold, as Verify describes: the rebuild writes the union
-// of the stored list and the proven refs, refuses refs that lack a child an
-// unverified stored list names, and pushes the proven list's unverified
-// children onto the front. A block prove cannot prove, and one the Volume
+// of the stored list and each named block the Volume holds, and pushes the
+// proven list's unverified children onto the front. A block prove cannot prove, and one the Volume
 // does not store, stays on the front and holds the flip.
 //
 // The reads run outside any transaction and the writes in the rebuild's
@@ -83,7 +84,7 @@ func (r *ListRebuild) ProveFront(
 		res.Read++
 
 		// Prove the list from the bytes.
-		refs, ok, err := prove(ctx, ref, stored.Data, stored.Refs)
+		named, ok, err := prove(ctx, ref, stored.Data, stored.Refs)
 		if err != nil {
 			return false, err
 		}
@@ -92,7 +93,7 @@ func (r *ListRebuild) ProveFront(
 			return true, nil
 		}
 		res.Proved++
-		return true, r.VerifyAs(ctx, ref, refs, "front proof")
+		return true, r.VerifyNamedAs(ctx, ref, stored.Refs, named, "front proof")
 	})
 	if err != nil {
 		return res, err

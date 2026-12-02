@@ -915,9 +915,9 @@ func TestAccountReplicaCopyVerifiesListedRefs(t *testing.T) {
 // TestAccountFrontProverProvesWorld proves a Space's World root from its
 // stored bytes with the prover the account offers its Volume's collector,
 // which finds the World transform through the replay cursor the Space saved.
-// A proof keeps a child the list cut, since the bytes name it and the Volume
-// holds it, and bytes that do not authenticate under the transform prove
-// nothing.
+// A proof names a child the list cut, which the collector's rebuild adds
+// when the Volume holds it, and bytes that do not authenticate under the
+// transform prove nothing.
 func TestAccountFrontProverProvesWorld(t *testing.T) {
 	// Mount a seeded Space and save its replay cursor at the World head.
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -936,22 +936,26 @@ func TestAccountFrontProverProvesWorld(t *testing.T) {
 		t.Fatalf("World root: %v, %v", root, err)
 	}
 
-	// Prove the root from its bytes with its first child cut from the list.
-	refs, ok, err := prove(ctx, head.GetRootRef(), root.Data, root.Refs[1:])
+	// Prove the root from its bytes with its first child cut from the list:
+	// the bytes name the cut child and no listed one.
+	named, ok, err := prove(ctx, head.GetRootRef(), root.Data, root.Refs[1:])
 	if err != nil || !ok {
 		t.Fatalf("prove World root: %v, %v", ok, err)
 	}
-	for _, child := range root.Refs {
-		if !slices.ContainsFunc(refs, child.EqualVT) {
-			t.Fatalf("proved refs %d lack the child %s", len(refs), child.MarshalString())
+	if !slices.ContainsFunc(named, root.Refs[0].EqualVT) {
+		t.Fatalf("named hashes %d lack the cut child %s", len(named), root.Refs[0].MarshalString())
+	}
+	for _, child := range root.Refs[1:] {
+		if slices.ContainsFunc(named, child.EqualVT) {
+			t.Fatalf("named hashes repeat the listed child %s", child.MarshalString())
 		}
 	}
 
 	// Bytes altered after the transform prove nothing.
 	bad := slices.Clone(root.Data)
 	bad[len(bad)-1] ^= 0xff
-	if refs, ok, err := prove(ctx, head.GetRootRef(), bad, root.Refs); err != nil || ok {
-		t.Fatalf("prove altered bytes = %d refs, %v, %v, want no proof", len(refs), ok, err)
+	if named, ok, err := prove(ctx, head.GetRootRef(), bad, root.Refs); err != nil || ok {
+		t.Fatalf("prove altered bytes = %d named, %v, %v, want no proof", len(named), ok, err)
 	}
 }
 

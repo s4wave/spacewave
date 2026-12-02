@@ -336,9 +336,9 @@ func testLivenessAdoption(t *testing.T) {
 		// generation alone keeps them under the root: while it is Open
 		// the free parks every block it takes, the young N included.
 		// The walk then runs on the adopted Volume: it refuses a
-		// decoded list that drops P's child, and rewrites R's list,
-		// which records that the counts are short of R's holders of X
-		// and Y. The flip finds that record and returns the Volume to
+		// decoded list that drops P's child, adds to P's list the X its
+		// bytes name, and rewrites R's list, which records that the
+		// counts are short of R's and P's holders of X and Y. The flip finds that record and returns the Volume to
 		// unadopted. The recount deletes the parked and queued records,
 		// and the settle frees only N.
 		ctx := t.Context()
@@ -416,10 +416,13 @@ func testLivenessAdoption(t *testing.T) {
 			t.Fatal("refused rebuild changed P's stored list")
 		}
 
-		// Hashes P's bytes name vouch only for children P's list stores. A
-		// decode lacking Z whose bytes name X alone still refuses P, and
-		// one whose bytes name Z and X marks P's stored list as it was:
-		// Z stays and the stranger X never becomes a child.
+		// Hashes P's bytes name keep P's stored children and hold each
+		// block the Volume holds. A decode lacking Z whose bytes name X
+		// alone still refuses P. One whose bytes name Z, the parked X and
+		// U, which the Volume never stored, marks P's list as Z and X: X
+		// gains P as a holder, which records the recount the counts owe,
+		// and U, which has nothing to free, is ignored rather than
+		// refused.
 		verifyNamed := func(names ...*block.BlockRef) block_gc.ListRebuildResult {
 			t.Helper()
 			rb, err := v.OpenListRebuild(ctx)
@@ -441,18 +444,22 @@ func testLivenessAdoption(t *testing.T) {
 		if got := pList(); got != string(block_gc.EncodeChildren(tr["P"].Refs)) {
 			t.Fatal("refused named rebuild changed P's stored list")
 		}
-		if res := verifyNamed(tr["X"].Ref, tr["Z"].Ref); res.Dropped != 0 || res.Verified != 1 || res.Rewritten != 0 {
-			t.Fatalf("rebuild with P's bytes naming Z = %+v, want P verified unchanged", res)
+		u, err := block.BuildBlockRef([]byte("never stored"), nil)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if got, want := pList(), string(block_gc.EncodeChildren(tr["P"].Refs)); got == want || !strings.HasSuffix(got, want) || len(got)-len(want) > 3 {
+		if res := verifyNamed(tr["X"].Ref, tr["Z"].Ref, u); res.Dropped != 0 || res.Verified != 1 || res.Rewritten != 1 {
+			t.Fatalf("rebuild with P's bytes naming Z, X and U = %+v, want P rewritten", res)
+		}
+		if got, want := pList(), string(block_gc.EncodeChildren([]*block.BlockRef{tr["X"].Ref, tr["Z"].Ref})); got == want || !strings.HasSuffix(got, want) || len(got)-len(want) > 3 {
 			t.Fatalf("named rebuild wrote P's list %x, want %x marked", got, want)
 		}
-		if n := countPrefix(t, store, kind('Y')); n != 0 {
-			t.Fatalf("rebuild that rewrote nothing left %d recount records", n)
+		if n := countPrefix(t, store, kind('Y')); n != 1 {
+			t.Fatalf("rebuild that gained the parked X left %d recount records, want 1", n)
 		}
 
 		// A rerun that decodes R, P and the leaves rewrites R's list, which
-		// records the recount the counts now owe.
+		// records the recount the counts owe again.
 		if res := rebuild(tr["X"], tr["R"], tr["P"], tr["Z"], tr["Y"]); res.Rewritten != 1 || res.Dropped != 0 {
 			t.Fatalf("rerun rebuild = %+v, want R rewritten", res)
 		}

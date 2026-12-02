@@ -770,10 +770,11 @@ func testLivenessSettleBuild(t *testing.T,
 		requireKept(t, v, clk, store, tr, "K", "U")
 	})
 
-	t.Run("front proof that drops a listed child is refused", func(t *testing.T) {
-		// A prover that answers U with no children, as a scan that misses a
-		// ref would, drops the K U's unverified list names. The rebuild
-		// refuses it, so U stays unverified on the front and K is kept.
+	t.Run("front proof keeps a listed child its scan misses", func(t *testing.T) {
+		// A prover that answers U with no named hashes, as a scan that misses
+		// a ref would, proves U's list as stored: the rebuild writes the
+		// stored list's union with what the bytes name, so U keeps K, which
+		// the settle keeps under main.
 		v, clk, store, tr := oldU(t, false)
 		if err := rootOnto(t, v, tr, "U"); err != nil {
 			t.Fatal(err)
@@ -786,12 +787,8 @@ func testLivenessSettleBuild(t *testing.T,
 		})
 		clk.Add(block_gc.DefaultGrace + time.Second)
 		collectAll(t, v)
-		if proof := proveFront(t, v); proof.Rebuild.Dropped != 1 || !has(t, store, front, tr["U"].Ref) {
-			t.Fatalf("front proof dropping K = %+v, want U refused and kept on the front", proof)
-		}
-		clk.Add(block_gc.DefaultGrace + time.Second)
-		if res := collectAll(t, v); res.Flipped {
-			t.Fatalf("collect after a refused proof = %+v, want no flip", res)
+		if proof := proveFront(t, v); proof.Proved == 0 || proof.Rebuild.Dropped != 0 || has(t, store, front, tr["U"].Ref) {
+			t.Fatalf("front proof missing K = %+v, want U proved with its list", proof)
 		}
 		requireKept(t, v, clk, store, tr, "K", "U")
 	})

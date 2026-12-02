@@ -22,5 +22,5 @@ func (a *ProviderAccount) openFrontProver(ctx context.Context) (block_gc.ProveFu
 	cursors := func(_ context.Context, id string) (kvtx.Store, error) {
 		return object.NewPrefixer(objStore, localStatePrefix(id, space_world.ReplayCursorStoreID)), nil
 	}
-	return space_world.OpenFrontProver(ctx, a.le, a.GetStepFactorySet(), a.GetSharedObjectList(), cursors, a.vol.GetBlockExistsBatch)
+	return space_world.OpenFrontProver(ctx, a.le, a.GetStepFactorySet(), a.GetSharedObjectList(), cursors)
 }
