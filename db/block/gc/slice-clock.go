@@ -79,11 +79,11 @@ func (c sliceClock) spent() bool {
 // Cost: per step one iterator advance per kind on the step's key, with the
 // run blocks those advances load, and a value copy per live record.
 func (r *Records) scanKinds(ctx context.Context, after []byte, limit int, clk sliceClock, kinds ...byte) ([]sortedRecords, []byte, error) {
-	// Seek each kind's iterator past after.
-	from := after
-	if after != nil {
-		from = append(bytes.Clone(after), 0)
-	}
+	// Seek each kind's iterator past after, and past the kind's bare key
+	// when after is nil: no scanned kind keeps a record there, but a clear
+	// leaves its tombstone, and a bound on it would be the empty key, which
+	// the cursor cannot tell from nil, so the next slice would scan it again.
+	from := append(bytes.Clone(after), 0)
 	its := make([]kvtx.Iterator, len(kinds))
 	prefixes := make([][]byte, len(kinds))
 	defer func() {
