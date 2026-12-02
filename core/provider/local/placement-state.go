@@ -141,9 +141,10 @@ type placementMount struct {
 
 // newPlacementState builds the placement of one mount m of a store, sharing s
 // with the store's other mounts. Mount m ends when ctx does. The function
-// loads the saved block reads, starts the classifier of the blocks peers serve,
-// which runs until ctx ends, and publishes m.backend to the waiters of
-// s.remoteBcast.
+// starts loading the saved block reads, which the caller waits for with
+// reads.waitLoaded before m's stores close. It starts the classifier of the
+// blocks peers serve, which runs until ctx ends, and publishes m.backend to
+// the waiters of s.remoteBcast.
 func newPlacementState(ctx context.Context, le *logrus.Entry, s placementShared, m placementMount) *placementState {
 	// Assemble the placement from the mount's stores and the shared state.
 	p := &placementState{
@@ -186,10 +187,11 @@ func newPlacementState(ctx context.Context, le *logrus.Entry, s placementShared,
 		p.peers = s.peerSource(le, &p.peerReads)
 	}
 
-	// Keep the blocks the last mount read hot for eviction.
-	if err := p.reads.load(ctx, m.wb); err != nil {
+	// Keep the blocks the last mount read hot for eviction, loading them
+	// beside serving: an eviction pass waits for them.
+	p.reads.startLoad(ctx, m.wb, func(err error) {
 		le.WithError(err).Warn("unable to load the saved block reads, eviction keeps only new reads")
-	}
+	})
 
 	// Classify the blocks peers serve the placement until the mount ends, and
 	// publish its backend.

@@ -408,6 +408,45 @@ func TestReadSetKeepsReadsAcrossRestart(t *testing.T) {
 	if keep := take(r); keep(read) || !keep(later) {
 		t.Fatal("store kept the dropped generation")
 	}
+
+	// A load beside serving keeps a read recorded while it runs, and a pass
+	// waits for it rather than evicting on a partial set.
+	gate := &gatedReads{readStore: wb, release: make(chan struct{})}
+	r = &readSet{clock: func() time.Time { return now }}
+	r.enabled.Store(true)
+	r.startLoad(ctx, gate, func(err error) { t.Error(err) })
+	defer r.waitLoaded()
+	r.add(other)
+	taken := make(chan func(*hash.Hash) bool, 1)
+	go func() {
+		keep, err := r.take(ctx)
+		if err != nil {
+			t.Error(err)
+		}
+		taken <- keep
+	}()
+	select {
+	case <-taken:
+		t.Fatal("pass ran before the saved reads loaded")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(gate.release)
+	if keep := <-taken; keep(read) || !keep(later) || !keep(other) {
+		t.Fatal("background load did not keep the saved and new reads")
+	}
+}
+
+// gatedReads holds LoadReads until release closes.
+type gatedReads struct {
+	readStore
+	// release lets LoadReads through.
+	release chan struct{}
+}
+
+// LoadReads waits for release, then loads.
+func (g *gatedReads) LoadReads(ctx context.Context) ([]block_store_writeback.ReadChunk, error) {
+	<-g.release
+	return g.readStore.LoadReads(ctx)
 }
 
 // TestEvictionKeepsCacheHits checks that a block served from a decoded-block
