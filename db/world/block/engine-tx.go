@@ -190,7 +190,7 @@ func (e *EngineTx) CommitBlockTransaction(ctx context.Context) (*bucket.ObjectRe
 		return published, nil
 	}
 	if rootBlock == nil {
-		if rootBlock, err = e.engine.decodeRoot(e.engine.closing, published); err != nil {
+		if rootBlock, err = e.engine.decodeRoot(e.engine.closing, published, e.engine.writeBlockStore); err != nil {
 			if e.engine.closing.Err() == nil && !errors.Is(err, ErrEngineClosed) {
 				e.engine.le.WithError(err).Warn("unable to read a durable World head; the authority holds it")
 			}
