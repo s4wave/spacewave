@@ -216,12 +216,20 @@ func (o *ObjectRef) ApplyBlockRef(id uint32, ptr *block.BlockRef) error {
 // (in a cursor).
 func (o *ObjectRef) GetBlockRefs() (map[uint32]*block.BlockRef, error) {
 	m := make(map[uint32]*block.BlockRef, 2)
-	// ignore root-ref if bucket id is not empty
+	// Leave out another bucket's root, which this bucket's walkers must not
+	// follow. GetHeldBlockRefs keeps it.
 	if len(o.GetBucketId()) == 0 {
 		m[1] = o.GetRootRef()
 	}
 	m[3] = o.GetTransformConfRef()
 	return m, nil
+}
+
+// GetHeldBlockRefs returns every block reference by ID, the root of another
+// bucket included: GetBlockRefs leaves it out so a walker of this bucket does
+// not follow it, but a stored block that names it still holds it.
+func (o *ObjectRef) GetHeldBlockRefs() (map[uint32]*block.BlockRef, error) {
+	return map[uint32]*block.BlockRef{1: o.GetRootRef(), 3: o.GetTransformConfRef()}, nil
 }
 
 // GetBlockRefCtor returns the constructor for the block at the ref id.
@@ -326,8 +334,9 @@ func (o *ObjectRef) UnmarshalJSON(b []byte) error {
 // _ is a type assertion
 var (
 	_ block.Block = (*ObjectRef)(nil)
-	// note: only refs with zero-len bucket id are returned
-	_ block.BlockWithRefs = (*ObjectRef)(nil)
+	// BlockWithRefs leaves out another bucket's root, BlockWithHeldRefs keeps it.
+	_ block.BlockWithRefs     = (*ObjectRef)(nil)
+	_ block.BlockWithHeldRefs = (*ObjectRef)(nil)
 
 	_ json.Marshaler   = (*ObjectRef)(nil)
 	_ json.Unmarshaler = (*ObjectRef)(nil)

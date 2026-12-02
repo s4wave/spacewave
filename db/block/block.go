@@ -118,6 +118,19 @@ type BlockWithRefs interface {
 	GetBlockRefCtor(id uint32) Ctor
 }
 
+// BlockWithHeldRefs is a block whose GetBlockRefs leaves out a block it
+// names on purpose, such as another bucket's root, which a walker of one
+// bucket must not follow or decode. GetHeldBlockRefs returns every block it
+// names by field ID, those included, for the child list a store keeps: a
+// block a stored block names stays held by it, whichever bucket reads it.
+// ExtractHeldRefs prefers it to GetBlockRefs.
+type BlockWithHeldRefs interface {
+	// GetHeldBlockRefs returns every block reference by ID.
+	//
+	// May return nil, and values may also be nil.
+	GetHeldBlockRefs() (map[uint32]*BlockRef, error)
+}
+
 // SubBlock is a object contained inside a Block.
 // May optionally implement Block or other Block interfaces.
 type SubBlock interface {

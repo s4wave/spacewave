@@ -10,6 +10,7 @@ import (
 
 	"github.com/s4wave/spacewave/db/block"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
+	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/kvtx"
 	kvtx_kvtest "github.com/s4wave/spacewave/db/kvtx/kvtest"
 	"github.com/s4wave/spacewave/db/s4db"
@@ -44,6 +45,83 @@ func testLivenessLand(t *testing.T) {
 		collectAll(t, v)
 		requireStored(t, v, tr, false, "P", "C")
 		requireAudit(t, v, 0)
+	})
+
+	t.Run("cross-bucket root", func(t *testing.T) {
+		// P is an ObjectRef naming bucket b2's root R. A walker of P's
+		// bucket does not follow R, but the put's held refs list it, so
+		// Land marks P's list with R and logs P's up of R. Once b2 drops
+		// R, P still holds it through every flip, and once P goes too
+		// both are freed.
+		store := newGuardedStore(t)
+		v, clk := openLivenessVolume(t, store, true)
+		ctx := t.Context()
+		tr := testTree{}
+		r := tr.add(t, "R")
+		if err := v.SetBucketRoots(ctx, "b2", tr.entries("R"), []block.NamedRoot{{Name: "main", Ref: r}}); err != nil {
+			t.Fatal(err)
+		}
+		obj := &bucket.ObjectRef{BucketId: "b2", RootRef: r}
+		if walked, err := block.ExtractBlockRefs(obj); err != nil || len(walked) != 0 {
+			t.Fatalf("walker refs %v err %v, want none", walked, err)
+		}
+		held, err := block.ExtractHeldRefs(obj)
+		if err != nil || len(held) != 1 || !held[0].EqualsRef(r) {
+			t.Fatalf("held refs %v err %v, want R", held, err)
+		}
+		data, err := obj.MarshalVT()
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := block.BuildBlockRef(data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr["P"] = &block.PutBatchEntry{Ref: p, Data: data, Refs: held, RefsKnown: true}
+		if err := v.SetBucketRoots(ctx, "a", tr.entries("P"), []block.NamedRoot{{Name: "p", Ref: p}}); err != nil {
+			t.Fatal(err)
+		}
+
+		// P's list is marked and holds R, and R counts both holders.
+		var children []*block.BlockRef
+		var source block.RefsSource
+		err = v.readRecords(ctx, func(rec *block_gc.Records) error {
+			var err error
+			children, source, err = rec.GetChildList(ctx, p)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if source != block.RefsAsserted || len(children) != 1 || !children[0].EqualsRef(r) {
+			t.Fatalf("P's list %v source %v, want R marked", children, source)
+		}
+		netAll(t, v)
+		if holders, _ := blockHolders(t, v, tr, "R"); holders != 2 {
+			t.Fatalf("R has %d holders, want b2's root and P", holders)
+		}
+
+		// b2 drops R in an Open generation, as after an upgrade. P keeps
+		// it through the flip and the free that follows.
+		setGeneration(t, v, block_gc.Generation_GENERATION_OPEN)
+		if err := v.SetBucketRoots(ctx, "b2", nil, []block.NamedRoot{{Name: "main", Previous: r}}); err != nil {
+			t.Fatal(err)
+		}
+		if res := settleAll(t, v, clk, store, tr); !res.Flipped {
+			t.Fatalf("settle = %+v, want a flip", res)
+		}
+		requireStored(t, v, tr, true, "P", "R")
+		requireAudit(t, v, 0)
+
+		// Releasing P frees both.
+		if err := v.SetBucketRoots(ctx, "a", nil, []block.NamedRoot{{Name: "p", Previous: p}}); err != nil {
+			t.Fatal(err)
+		}
+		clk.Add(block_gc.DefaultGrace + time.Second)
+		for range 3 {
+			collectAll(t, v)
+		}
+		requireStored(t, v, tr, false, "P", "R")
 	})
 
 	t.Run("bytes without a list", func(t *testing.T) {

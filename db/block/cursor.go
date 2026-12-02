@@ -848,7 +848,7 @@ func (c *Cursor) Unmarshal(ctx context.Context, ctor func() Block) (Block, error
 		// them, so it can keep the block. These are the refs a write of the
 		// block records.
 		if keep := mark.takeKeep(); keep != nil {
-			if refs, err := ExtractBlockRefs(b); err == nil {
+			if refs, err := ExtractHeldRefs(b); err == nil {
 				keep(context.WithoutCancel(ctx), refs)
 			}
 		}
