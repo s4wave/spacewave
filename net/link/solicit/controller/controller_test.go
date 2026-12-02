@@ -36,6 +36,8 @@ type testMountedLink struct {
 	openCh        chan protocol.ID
 	// reject makes opened streams end as if the receiver closed them.
 	reject bool
+	// pathClass is the link's reported path class.
+	pathClass link.Path
 }
 
 func (l *testMountedLink) GetLinkUUID() uint64 {
@@ -48,6 +50,11 @@ func (l *testMountedLink) GetTransportUUID() uint64 {
 
 func (l *testMountedLink) GetRemoteTransportUUID() uint64 {
 	return l.transportUUID
+}
+
+// GetPath returns the test link's configured path class.
+func (l *testMountedLink) GetPath() link.Path {
+	return l.pathClass
 }
 
 func (l *testMountedLink) GetLocalPeer() peer.ID {
