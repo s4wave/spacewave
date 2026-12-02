@@ -4,6 +4,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
+	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_value "github.com/s4wave/spacewave/forge/value"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/util/confparse"
@@ -76,5 +77,56 @@ func (s *ExecState) parsePeerID() (peer.ID, error) {
 	return confparse.ParsePeerID(s.GetPeerId())
 }
 
-// _ is a type assertion
-var _ block.NamedSubBlock = (*ExecState)(nil)
+// ApplySubBlock applies a sub-block change with a field id.
+func (s *ExecState) ApplySubBlock(id uint32, next block.SubBlock) error {
+	switch id {
+	case 5:
+		if next == nil {
+			s.ValueSet = nil
+			return nil
+		}
+		v, ok := next.(*forge_target.ValueSet)
+		if !ok {
+			return block.ErrUnexpectedType
+		}
+		s.ValueSet = v
+	case 6:
+		if next == nil {
+			s.Result = nil
+			return nil
+		}
+		v, ok := next.(*forge_value.Result)
+		if !ok {
+			return block.ErrUnexpectedType
+		}
+		s.Result = v
+	}
+	return nil
+}
+
+// GetSubBlocks returns all constructed sub-blocks by ID.
+// May return nil, and values may also be nil.
+func (s *ExecState) GetSubBlocks() map[uint32]block.SubBlock {
+	return map[uint32]block.SubBlock{
+		5: s.GetValueSet(),
+		6: s.GetResult(),
+	}
+}
+
+// GetSubBlockCtor returns a function which creates or returns the existing
+// sub-block at reference id. Can return nil to indicate invalid reference id.
+func (s *ExecState) GetSubBlockCtor(id uint32) block.SubBlockCtor {
+	switch id {
+	case 5:
+		return forge_target.NewValueSetSubBlockCtor(&s.ValueSet)
+	case 6:
+		return forge_value.NewResultSubBlockCtor(&s.Result)
+	}
+	return nil
+}
+
+// _ is a type assertion.
+var (
+	_ block.NamedSubBlock      = (*ExecState)(nil)
+	_ block.BlockWithSubBlocks = (*ExecState)(nil)
+)

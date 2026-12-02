@@ -1,14 +1,19 @@
 package forge_pass
 
 import (
+	"bytes"
 	"testing"
 
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 
+	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/bucket"
+	"github.com/s4wave/spacewave/db/world/refwalk"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_value "github.com/s4wave/spacewave/forge/value"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
+	"github.com/s4wave/spacewave/net/hash"
 )
 
 func TestComputeOutputsWithStatesPromotesUnanimousFailedOutputs(t *testing.T) {
@@ -108,3 +113,56 @@ func failedExecState(key string, value *forge_value.Value) *ExecState {
 type assertionError struct{}
 
 func (assertionError) Error() string { return "failed" }
+
+// TestPassExtractBlockRefsMatchesScan checks that ExtractBlockRefs finds every
+// same-bucket hash that refwalk.ScanHits finds in a marshaled Pass, including
+// nested ExecState ValueSets.
+func TestPassExtractBlockRefsMatchesScan(t *testing.T) {
+	// Build a Pass with refs in TargetRef, ValueSet, and ExecStates.
+	refOf := func(b byte) *block.BlockRef {
+		return &block.BlockRef{Hash: &hash.Hash{
+			HashType: hash.HashType_HashType_SHA256,
+			Hash:     bytes.Repeat([]byte{b}, 32),
+		}}
+	}
+	pass := &Pass{
+		TargetRef: refOf(1),
+		ValueSet: &forge_target.ValueSet{
+			Inputs:  forge_value.ValueSlice{forge_value.NewValueWithBlockRef("in", refOf(2))},
+			Outputs: forge_value.ValueSlice{forge_value.NewValueWithBucketRef("out", &bucket.ObjectRef{RootRef: refOf(3)})},
+		},
+		ExecStates: []*ExecState{{
+			ObjectKey: "exec-1",
+			ValueSet: &forge_target.ValueSet{
+				Inputs:  forge_value.ValueSlice{forge_value.NewValueWithBlockRef("in", refOf(4))},
+				Outputs: forge_value.ValueSlice{forge_value.NewValueWithBucketRef("out", &bucket.ObjectRef{RootRef: refOf(5)})},
+			},
+		}},
+	}
+
+	// Compare typed extraction with the wire-level hash scan.
+	raw, err := pass.MarshalVT()
+	if err != nil {
+		t.Fatalf("MarshalVT() = %v", err)
+	}
+	hits, ok := refwalk.ScanHits(raw)
+	if !ok {
+		t.Fatal("ScanHits() returned ok=false")
+	}
+	refs, err := block.ExtractBlockRefs(pass)
+	if err != nil {
+		t.Fatalf("ExtractBlockRefs() = %v", err)
+	}
+	extracted := make(map[string]struct{}, len(refs))
+	for _, ref := range refs {
+		extracted[ref.MarshalString()] = struct{}{}
+	}
+	for _, hit := range hits {
+		if _, found := extracted[hit.Ref.MarshalString()]; !found {
+			t.Errorf("ExtractBlockRefs omitted scanned hash at field %s (%s)", hit.Path, hit.Ref.MarshalString())
+		}
+	}
+	if len(extracted) != 5 {
+		t.Fatalf("ExtractBlockRefs found %d unique refs, want 5", len(extracted))
+	}
+}
