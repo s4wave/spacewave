@@ -181,6 +181,8 @@ type Volume struct {
 	rootProofs map[string]*block.BlockRef
 	// frees counts the collector transactions that may have freed blocks.
 	frees uint64
+	// removedWatch holds the watchers of committed removals.
+	removedWatch removedWatchers
 	// healthBcast guards health and wakes its watchers when it changes.
 	healthBcast broadcast.Broadcast
 	// health is the collection phase and the measured sizes of the volume.
