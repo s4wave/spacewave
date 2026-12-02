@@ -802,27 +802,36 @@ func TestDebugRefRepair(t *testing.T) {
 	}
 
 	// The real scan removes the parent's front entry and leaves the opaque
-	// block on the front with the predicted cause.
+	// block on the front with the predicted cause. The unknown hash joins
+	// the parent's list as a child the Volume lacks, so it stays on the
+	// front as owed.
 	scanFixed, err := repairVolumeRefs(ctx, le, path, "", false, space_world_optypes.LookupBlockType, scanOpts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if scanFixed.rebuild.Front != 1 || !slices.ContainsFunc(scanFixed.rebuild.FrontSample, opaque.EqualVT) ||
-		scanFixed.scan.front[opaqueFate] != 1 {
+	strangerFate := "left, scanned and " + frontAbsent
+	if scanFixed.rebuild.Front != 2 || !slices.ContainsFunc(scanFixed.rebuild.FrontSample, opaque.EqualVT) ||
+		!slices.ContainsFunc(scanFixed.rebuild.FrontSample, stranger.EqualVT) ||
+		scanFixed.scan.front[opaqueFate] != 1 || scanFixed.scan.front[strangerFate] != 1 {
 		t.Fatalf("verification front: %+v, fates %v", scanFixed.rebuild, scanFixed.scan.front)
 	}
 
-	// The writing run replaces the earlier listing with the remaining entry.
+	// The writing run replaces the earlier listing with the remaining entries.
 	listing, err = os.ReadFile(scanOpts.frontOut)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := opaque.MarshalString() + "\t" + frontRest + "\t" + opaqueFate + "\n"; string(listing) != want {
-		t.Fatalf("verification front listing %q, want %q", listing, want)
+	rest := strings.Split(strings.TrimSuffix(string(listing), "\n"), "\n")
+	if !slices.Contains(rest, opaque.MarshalString()+"\t"+frontRest+"\t"+opaqueFate) || len(rest) != 2 ||
+		!slices.ContainsFunc(rest, func(line string) bool {
+			fields := strings.Split(line, "\t")
+			return fields[0] == stranger.MarshalString() && fields[len(fields)-1] == strangerFate
+		}) {
+		t.Fatalf("verification front listing %q, want the opaque block and the unknown hash", listing)
 	}
 
-	// Verify the marked list holds every known child, including the evicted
-	// child and the peer child. The unknown hash stays outside the list.
+	// Verify the marked list holds every child, including the evicted
+	// child, the peer child and the unknown hash.
 	restored, err := openStoppedVolume(ctx, le, path, volumeWritable)
 	if err != nil {
 		t.Fatal(err)
@@ -832,7 +841,8 @@ func TestDebugRefRepair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if scanFixed.rebuild.Rewritten != 2 || source != block.RefsAsserted || len(scannedList) != 4 ||
+	if scanFixed.rebuild.Rewritten != 2 || source != block.RefsAsserted || len(scannedList) != 5 ||
+		!slices.ContainsFunc(scannedList, stranger.EqualVT) ||
 		!slices.ContainsFunc(scannedList, opaque.EqualVT) || !slices.ContainsFunc(scannedList, extra.EqualVT) ||
 		!slices.ContainsFunc(scannedList, evicted.EqualVT) || !slices.ContainsFunc(scannedList, peerChild.EqualVT) {
 		t.Fatalf("scan verification: %+v, list %v, source %v", scanFixed.rebuild, scannedList, source)

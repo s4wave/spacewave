@@ -50,8 +50,9 @@ type GraphCopyOptions struct {
 	// list. Proved refs hold every listed ref, so the copy never follows
 	// fewer children than the list names. It returns false to write the
 	// listed refs unasserted, the copy's behavior without Verify. It may keep
-	// data only by copying it.
-	Verify func(ctx context.Context, ref *BlockRef, data []byte, listed []*BlockRef) ([]*BlockRef, bool, error)
+	// data only by copying it. hasList reports whether the source recorded
+	// a list, which empty listed refs then mean a leaf.
+	Verify func(ctx context.Context, ref *BlockRef, data []byte, listed []*BlockRef, hasList bool) ([]*BlockRef, bool, error)
 }
 
 // CopySource is implemented by a store whose reads fill a cache. A graph copy
@@ -213,7 +214,7 @@ func (c *graphCopy) verify(ctx context.Context, node *graphCopyNode, stored *Sto
 	if c.opts.Verify == nil || node.source.Asserted() {
 		return stored.Refs, nil
 	}
-	refs, ok, err := c.opts.Verify(ctx, node.ref, stored.Data, stored.Refs)
+	refs, ok, err := c.opts.Verify(ctx, node.ref, stored.Data, stored.Refs, node.source.Recorded())
 	if err != nil || !ok {
 		return stored.Refs, err
 	}

@@ -702,7 +702,7 @@ func testLivenessSettleBuild(t *testing.T,
 		}
 		release := v.AddFrontProver(func(context.Context) (block_gc.ProveFunc, error) {
 			*opened++
-			return func(_ context.Context, ref *block.BlockRef, _ []byte, _ []*block.BlockRef) ([]*block.BlockRef, bool, error) {
+			return func(_ context.Context, ref *block.BlockRef, _ []byte, _ []*block.BlockRef, _ bool) ([]*block.BlockRef, bool, error) {
 				name := names[ref.MarshalString()]
 				refs, ok := answer(name, tr[name].Refs)
 				return refs, ok, nil
@@ -791,6 +791,50 @@ func testLivenessSettleBuild(t *testing.T,
 			t.Fatalf("front proof missing K = %+v, want U proved with its list", proof)
 		}
 		requireKept(t, v, clk, store, tr, "K", "U")
+	})
+
+	t.Run("front proof keeps an absent named child's descendant", func(t *testing.T) {
+		// U's bytes name C beside its listed K, and the Volume lacks C but
+		// holds D, which only C references. The proof lists C under U as
+		// a child and pushes it onto the front as owed, so the flip waits
+		// for C rather than sweep D. The free parks D while Open, so C
+		// arrives with D put again, as AbsentError asks of a writer. C's
+		// list then holds D, and the settle keeps D under main.
+		tr := testTree{}
+		tr.add(t, "A")
+		tr.add(t, "K")
+		tr.add(t, "D")
+		tr.add(t, "U", "K")
+		v, clk, store := oldStore(t, tr, "A", []string{"A", "K", "U", "D"})
+		verify(t, v, tr, "A")
+		c := tr.add(t, "C", "D")
+		if err := rootOnto(t, v, tr, "U"); err != nil {
+			t.Fatal(err)
+		}
+		prover(v, tr, func(name string, refs []*block.BlockRef) ([]*block.BlockRef, bool) {
+			if name == "U" {
+				return append(slices.Clone(refs), c), true
+			}
+			return refs, true
+		})
+		for range 3 {
+			clk.Add(block_gc.DefaultGrace + time.Second)
+			if res := collectAll(t, v); res.Flipped {
+				t.Fatalf("collect with C owed = %+v, want no flip", res)
+			}
+			if proof := proveFront(t, v); proof.Rebuild.Dropped != 0 {
+				t.Fatalf("front proof naming C = %+v, want U proved", proof)
+			}
+		}
+		if !has(t, store, front, c) || has(t, store, front, tr["U"].Ref) {
+			t.Fatal("the proof of U left the absent C off the front")
+		}
+		requireStored(t, v, tr, true, "D")
+		if _, err := v.PutBlockBatch(t.Context(), tr.entries("D", "C")); err != nil {
+			t.Fatal(err)
+		}
+		requireKept(t, v, clk, store, tr, "D", "U and C")
+		requireStored(t, v, tr, true, "U", "C", "K")
 	})
 
 	t.Run("front scan resumes across passes", func(t *testing.T) {

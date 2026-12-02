@@ -207,7 +207,7 @@ func TestCopyGraphVerifiesListedRefs(t *testing.T) {
 	// the unproved block.
 	dst := newGraphTestStore()
 	err := block.CopyGraph(ctx, listedGraphStore{src}, dst, root, &block.GraphCopyOptions{
-		Verify: func(_ context.Context, ref *block.BlockRef, _ []byte, listed []*block.BlockRef) ([]*block.BlockRef, bool, error) {
+		Verify: func(_ context.Context, ref *block.BlockRef, _ []byte, listed []*block.BlockRef, _ bool) ([]*block.BlockRef, bool, error) {
 			switch {
 			case ref.EqualsRef(parent):
 				return append(slices.Clone(listed), cut), true, nil

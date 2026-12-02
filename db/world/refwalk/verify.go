@@ -27,8 +27,8 @@ type BlockProof struct {
 	// list plus each hash its bytes name outside it that known reports.
 	Refs []*block.BlockRef
 	// Named are the hashes the block's bytes name outside Refs, on a walk
-	// that scans. The rebuild holds each one whose block the Volume holds
-	// and lets the typed ones vouch for a stored child Refs lack, as
+	// that scans. The rebuild lists each one as a child, held or not, and
+	// lets them vouch for a stored child Refs lack, as
 	// block_gc.ListRebuild.VerifyNamedAs describes.
 	Named []*block.BlockRef
 	// Cause is why the read proves no list, one of the Cause constants or
@@ -37,8 +37,9 @@ type BlockProof struct {
 }
 
 // KnownFunc reports whether a hash a scan found outside a block's stored
-// list names a block the Volume or a peer knows, so the verified list may
-// add it.
+// list names a block the Volume or a peer knows, so Refs add it. A caller
+// that passes Named to the rebuild lists every such hash anyway, and may use
+// known only to count what it finds.
 type KnownFunc func(ctx context.Context, hit refscan.Hit) (bool, error)
 
 // VerifyBlockRefs returns the child list the read rd proves, given its
@@ -52,8 +53,8 @@ type KnownFunc func(ctx context.Context, hit refscan.Hit) (bool, error)
 // hash outside the list as Named.
 //
 // Invariant: a proof never drops a child the stored list holds. A typed
-// block's list is the stored list's union with Refs and the held Named, and
-// a refused one stays unverified; a scanned block's Refs contain the stored
+// block's list is the stored list's union with Refs and Named, and a
+// refused one stays unverified; a scanned block's Refs contain the stored
 // list.
 func VerifyBlockRefs(ctx context.Context, rd Visit, list []*block.BlockRef, hasList bool, known KnownFunc) (BlockProof, error) {
 	// A read that resolved nothing certain proves nothing.

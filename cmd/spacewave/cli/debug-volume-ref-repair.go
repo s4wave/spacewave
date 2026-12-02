@@ -116,7 +116,7 @@ func (a *debugRefRepairArgs) BuildFlags() []cli.Flag {
 			Name: "scan-verify",
 			Usage: "verify scanned blocks' lists by keeping their stored children and adding hashes known by the volume's bytes or child lists, or by --peer-blocks. " +
 				"A block that is not a message needs an authenticating transform and an empty stored list. " +
-				"Each list also holds every hash its block's bytes name whose block the volume stores or lists. " +
+				"Each list also holds every hash its block's bytes name, and one the volume lacks stays owed on the settle front. " +
 				"A block decoded by type keeps an unverified list whose stored children its refs lack when its bytes name them, instead of refusing it. " +
 				"Requires --scan-untyped. Fill unknown blocks before verifying by scan",
 			Destination: &a.scanVerify,

@@ -7,13 +7,12 @@ import (
 )
 
 // ProveFunc proves the child list of one block from its stored bytes data,
-// given the refs its stored list names, listed. It returns the hashes the
-// bytes name outside listed and true, or false when the bytes cannot show
-// the list is complete, as refscan.Prove describes. The proven list is
-// listed plus each named hash whose block the Volume holds, which the
-// rebuild decides in the transaction that writes it, as
+// given the refs its stored list names, listed, and whether it has a list,
+// hasList. It returns the hashes the bytes name outside listed and true, or
+// false when the bytes cannot show the list is complete, as refscan.Prove
+// describes. The proven list is listed plus every named hash, as
 // ListRebuild.VerifyNamedAs describes.
-type ProveFunc func(ctx context.Context, ref *block.BlockRef, data []byte, listed []*block.BlockRef) (named []*block.BlockRef, ok bool, err error)
+type ProveFunc func(ctx context.Context, ref *block.BlockRef, data []byte, listed []*block.BlockRef, hasList bool) (named []*block.BlockRef, ok bool, err error)
 
 // StoredBlockReader reads a block the Volume stores, with its list.
 type StoredBlockReader interface {
@@ -49,8 +48,9 @@ type FrontProof struct {
 // proving the front entry needs no walk from the roots.
 //
 // A proof only adds a hold, as Verify describes: the rebuild writes the union
-// of the stored list and each named block the Volume holds, and pushes the
-// proven list's unverified children onto the front. A block prove cannot prove, and one the Volume
+// of the stored list and every named hash, and pushes the proven list's
+// unverified children onto the front, an absent one included, so a child
+// the stored list lacks is read through the full read chain before the flip. A block prove cannot prove, and one the Volume
 // does not store, stays on the front and holds the flip.
 //
 // The reads run outside any transaction and the writes in the rebuild's
@@ -84,7 +84,7 @@ func (r *ListRebuild) ProveFront(
 		res.Read++
 
 		// Prove the list from the bytes.
-		named, ok, err := prove(ctx, ref, stored.Data, stored.Refs)
+		named, ok, err := prove(ctx, ref, stored.Data, stored.Refs, stored.RefsSource.Recorded())
 		if err != nil {
 			return false, err
 		}

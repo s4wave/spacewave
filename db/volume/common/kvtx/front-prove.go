@@ -106,9 +106,9 @@ func (v *Volume) ProveFront(ctx context.Context) (block_gc.FrontProof, error) {
 	// Prove a slice of the front with the first prover that proves each
 	// block, and resume after it next time.
 	provers := f.pass
-	prove := func(ctx context.Context, ref *block.BlockRef, data []byte, listed []*block.BlockRef) ([]*block.BlockRef, bool, error) {
+	prove := func(ctx context.Context, ref *block.BlockRef, data []byte, listed []*block.BlockRef, hasList bool) ([]*block.BlockRef, bool, error) {
 		for _, p := range provers {
-			refs, ok, err := p(ctx, ref, data, listed)
+			refs, ok, err := p(ctx, ref, data, listed, hasList)
 			if err != nil || ok {
 				return refs, ok, err
 			}

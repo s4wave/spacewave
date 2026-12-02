@@ -70,6 +70,7 @@ func TestVerify(t *testing.T) {
 		{"unauthenticated", snappy, snappy, field(listed), []*block.BlockRef{listed}, nil},
 		{"opaque leaf", sealed, sealed, []byte{0xff, 0xff}, []*block.BlockRef{}, []*block.BlockRef{}},
 		{"opaque with a list", sealed, sealed, []byte{0xff, 0xff}, []*block.BlockRef{listed}, nil},
+		{"opaque without a list", sealed, sealed, []byte{0xff, 0xff}, nil, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Encode the block and keep a copy to check it is not decoded in
@@ -81,7 +82,7 @@ func TestVerify(t *testing.T) {
 			kept := slices.Clone(data)
 
 			// Verify it.
-			refs, ok, err := Verify(ctx, tc.read, data, tc.listed, store.GetBlockExistsBatch)
+			refs, ok, err := Verify(ctx, tc.read, data, tc.listed, tc.listed != nil, store.GetBlockExistsBatch)
 			if err != nil {
 				t.Fatal(err)
 			}

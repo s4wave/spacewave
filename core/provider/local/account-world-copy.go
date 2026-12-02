@@ -17,7 +17,7 @@ import (
 const AccountWorldRoot = "account-world"
 
 // copyVerify is a graph copy's Verify, as block.GraphCopyOptions describes.
-type copyVerify = func(ctx context.Context, ref *block.BlockRef, data []byte, listed []*block.BlockRef) ([]*block.BlockRef, bool, error)
+type copyVerify = func(ctx context.Context, ref *block.BlockRef, data []byte, listed []*block.BlockRef, hasList bool) ([]*block.BlockRef, bool, error)
 
 // worldRefsVerifier returns the copy's Verify for the World under head while
 // refscan.CopyVerify is on, and nil while it is off or head's transform does not
@@ -36,8 +36,8 @@ func (a *ProviderAccount) worldRefsVerifier(store block.StoreOps, head *bucket.O
 		a.le.WithError(err).Warn("copying the World without verifying its refs: its transform does not build")
 		return nil
 	}
-	return func(ctx context.Context, _ *block.BlockRef, data []byte, listed []*block.BlockRef) ([]*block.BlockRef, bool, error) {
-		return refscan.Verify(ctx, xfrm, data, listed, store.GetBlockExistsBatch)
+	return func(ctx context.Context, _ *block.BlockRef, data []byte, listed []*block.BlockRef, hasList bool) ([]*block.BlockRef, bool, error) {
+		return refscan.Verify(ctx, xfrm, data, listed, hasList, store.GetBlockExistsBatch)
 	}
 }
 

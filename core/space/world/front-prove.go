@@ -49,8 +49,7 @@ func OpenFrontProver(
 // as the ones the Spaces' saved replay cursors name. It builds one transformer
 // per distinct config that authenticates, and proves a block when one of them
 // decodes it, as refscan.Prove describes: it returns the scanned hashes
-// outside the stored list, and the rebuild adds each whose block the Volume
-// holds. Only an authenticating
+// outside the stored list, and the rebuild adds each as a child. Only an authenticating
 // transform proves a list, since bytes under another key or transform could
 // otherwise decode and read as a message that names no child. It skips an
 // empty config and one that does not build or authenticate, and returns nil
@@ -98,13 +97,13 @@ func NewFrontProver(
 
 	// Prove with the first transform that decodes the block. A transformer
 	// may decode in place, so each reads a copy.
-	return func(_ context.Context, _ *block.BlockRef, data []byte, listed []*block.BlockRef) ([]*block.BlockRef, bool, error) {
+	return func(_ context.Context, _ *block.BlockRef, data []byte, listed []*block.BlockRef, hasList bool) ([]*block.BlockRef, bool, error) {
 		for _, xfrm := range xfrms {
 			hits, opaque, err := refscan.Read(xfrm, slices.Clone(data))
 			if err != nil {
 				continue
 			}
-			outside, cause := refscan.Prove(xfrm, hits, opaque, listed, true)
+			outside, cause := refscan.Prove(xfrm, hits, opaque, listed, hasList)
 			return refscan.HitRefs(outside), cause == "", nil
 		}
 		return nil, false, nil

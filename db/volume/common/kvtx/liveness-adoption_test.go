@@ -416,13 +416,13 @@ func testLivenessAdoption(t *testing.T) {
 			t.Fatal("refused rebuild changed P's stored list")
 		}
 
-		// Hashes P's bytes name keep P's stored children and hold each
-		// block the Volume holds. A decode lacking Z whose bytes name X
-		// alone still refuses P. One whose bytes name Z, the parked X and
-		// U, which the Volume never stored, marks P's list as Z and X: X
-		// gains P as a holder, which records the recount the counts owe,
-		// and U, which has nothing to free, is ignored rather than
-		// refused.
+		// Hashes P's bytes name keep P's stored children and are children
+		// themselves, whether or not the Volume holds them. A decode
+		// lacking Z whose bytes name X alone still refuses P. One whose
+		// bytes name Z, the parked X and U, which the Volume has not
+		// stored, marks P's list as U, X and Z: X and U gain P as a
+		// holder, which records the recount the counts owe, and U joins
+		// the front as owed, since it may hold stored descendants.
 		verifyNamed := func(names ...*block.BlockRef) block_gc.ListRebuildResult {
 			t.Helper()
 			rb, err := v.OpenListRebuild(ctx)
@@ -444,18 +444,24 @@ func testLivenessAdoption(t *testing.T) {
 		if got := pList(); got != string(block_gc.EncodeChildren(tr["P"].Refs)) {
 			t.Fatal("refused named rebuild changed P's stored list")
 		}
-		u, err := block.BuildBlockRef([]byte("never stored"), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		u := tr.add(t, "U")
 		if res := verifyNamed(tr["X"].Ref, tr["Z"].Ref, u); res.Dropped != 0 || res.Verified != 1 || res.Rewritten != 1 {
 			t.Fatalf("rebuild with P's bytes naming Z, X and U = %+v, want P rewritten", res)
 		}
-		if got, want := pList(), string(block_gc.EncodeChildren([]*block.BlockRef{tr["X"].Ref, tr["Z"].Ref})); got == want || !strings.HasSuffix(got, want) || len(got)-len(want) > 3 {
+		if got, want := pList(), string(block_gc.EncodeChildren([]*block.BlockRef{u, tr["X"].Ref, tr["Z"].Ref})); got == want || !strings.HasSuffix(got, want) || len(got)-len(want) > 3 {
 			t.Fatalf("named rebuild wrote P's list %x, want %x marked", got, want)
 		}
 		if n := countPrefix(t, store, kind('Y')); n != 1 {
-			t.Fatalf("rebuild that gained the parked X left %d recount records, want 1", n)
+			t.Fatalf("rebuild that gained the parked X and U left %d recount records, want 1", n)
+		}
+		if _, owed := livenessRecords(t, store, 'G')[string(kind('G'))+string(block_gc.BlockKey(u))]; !owed {
+			t.Fatal("named rebuild left the absent U off the front")
+		}
+		requireStored(t, v, tr, false, "U")
+
+		// U arrives later, unrooted: P's list is its only holder.
+		if err := v.SetBucketRoots(ctx, "b", tr.entries("U"), nil); err != nil {
+			t.Fatal(err)
 		}
 
 		// A rerun that decodes R, P and the leaves rewrites R's list, which
@@ -481,7 +487,7 @@ func testLivenessAdoption(t *testing.T) {
 		}
 		clk.Add(block_gc.DefaultGrace + time.Second)
 		collectAll(t, v)
-		requireStored(t, v, tr, true, "R", "P", "Z", "X", "Y")
+		requireStored(t, v, tr, true, "R", "P", "Z", "X", "Y", "U")
 		requireStored(t, v, tr, false, "N")
 		requireAudit(t, v, 0)
 

@@ -357,7 +357,7 @@ func verifyListed(
 	source block.RefsSource,
 	dst block.StoreOps,
 ) ([]*block.BlockRef, block.RefsSource, error) {
-	proved, ok, err := refscan.Verify(ctx, xfrm, data, refs, dst.GetBlockExistsBatch)
+	proved, ok, err := refscan.Verify(ctx, xfrm, data, refs, source.Recorded(), dst.GetBlockExistsBatch)
 	if err != nil || !ok {
 		return refs, source, err
 	}

@@ -33,7 +33,8 @@ func Authenticates(xfrm block.Transformer) bool {
 // writer that copies a block whose source only listed its refs, such as a
 // peer's answer, into a Volume that frees. It decodes a copy of data with
 // xfrm, scans it with Read, and returns listed plus each scanned hash
-// outside listed, as Prove judges them, and true.
+// outside listed, as Prove judges them given whether the block has a list,
+// hasList, and true.
 //
 // A collector trusts a marked list to name every child, so Verify returns
 // false whenever the bytes cannot show that:
@@ -45,10 +46,9 @@ func Authenticates(xfrm block.Transformer) bool {
 //   - Prove refuses the bytes, as raw bytes with a non-empty list;
 //   - a scanned hash outside listed names a block held does not report.
 //
-// The last is stricter than the settle's front proof, which ignores a hash
-// whose block the Volume does not hold: a copy fetches the children its
-// list names, and the hash may name a child a peer still holds, which the
-// list must hold once the copy stores it, or a hash that is not a ref.
+// The last is stricter than the settle's front proof, which lists such a
+// hash and leaves it owed on the front: a copy fetches the children its
+// list names, so it would try to fetch a hash that is not a ref.
 //
 // The scan finds every ref a type encodes as a BlockRef, as Hits
 // describes. A type that encodes a ref any other way would hide that child
@@ -59,6 +59,7 @@ func Verify(
 	xfrm block.Transformer,
 	data []byte,
 	listed []*block.BlockRef,
+	hasList bool,
 	held func(ctx context.Context, refs []*block.BlockRef) ([]bool, error),
 ) ([]*block.BlockRef, bool, error) {
 	// Read only bytes an authenticating transform decodes.
@@ -72,7 +73,7 @@ func Verify(
 
 	// Prove the list, and add the hashes outside it only when every one
 	// names a present block.
-	outside, cause := Prove(xfrm, hits, opaque, listed, true)
+	outside, cause := Prove(xfrm, hits, opaque, listed, hasList)
 	if cause != "" {
 		return nil, false, nil
 	}

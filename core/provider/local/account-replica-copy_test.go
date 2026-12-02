@@ -915,8 +915,8 @@ func TestAccountReplicaCopyVerifiesListedRefs(t *testing.T) {
 // TestAccountFrontProverProvesWorld proves a Space's World root from its
 // stored bytes with the prover the account offers its Volume's collector,
 // which finds the World transform through the replay cursor the Space saved.
-// A proof names a child the list cut, which the collector's rebuild adds
-// when the Volume holds it, and bytes that do not authenticate under the
+// A proof names a child the list cut, which the collector's rebuild adds as
+// a child, and bytes that do not authenticate under the
 // transform prove nothing.
 func TestAccountFrontProverProvesWorld(t *testing.T) {
 	// Mount a seeded Space and save its replay cursor at the World head.
@@ -938,7 +938,7 @@ func TestAccountFrontProverProvesWorld(t *testing.T) {
 
 	// Prove the root from its bytes with its first child cut from the list:
 	// the bytes name the cut child and no listed one.
-	named, ok, err := prove(ctx, head.GetRootRef(), root.Data, root.Refs[1:])
+	named, ok, err := prove(ctx, head.GetRootRef(), root.Data, root.Refs[1:], true)
 	if err != nil || !ok {
 		t.Fatalf("prove World root: %v, %v", ok, err)
 	}
@@ -954,7 +954,7 @@ func TestAccountFrontProverProvesWorld(t *testing.T) {
 	// Bytes altered after the transform prove nothing.
 	bad := slices.Clone(root.Data)
 	bad[len(bad)-1] ^= 0xff
-	if named, ok, err := prove(ctx, head.GetRootRef(), bad, root.Refs); err != nil || ok {
+	if named, ok, err := prove(ctx, head.GetRootRef(), bad, root.Refs, true); err != nil || ok {
 		t.Fatalf("prove altered bytes = %d named, %v, %v, want no proof", len(named), ok, err)
 	}
 }

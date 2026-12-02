@@ -63,7 +63,7 @@ func rebuildable(state *LivenessState) error {
 // and the block stays on the front, which holds the flip. VerifyNamedAs also
 // takes the hashes the block's bytes name, and such a child is not refused:
 // the bytes still reference it, so the list keeps it, as dropsChild states,
-// and the list gains every named block the Volume holds. A marked list is past
+// and the list gains every named block, held or not. A marked list is past
 // the front, so a refusal would leave it lacking with nothing to hold the flip,
 // and the sweep would free the child it lacks: it takes the union whatever else
 // it references, and MarkedRefused reports the disagreement. A child only a
@@ -148,12 +148,14 @@ func (r *ListRebuild) VerifyAs(ctx context.Context, ref *block.BlockRef, refs []
 }
 
 // VerifyNamedAs is VerifyAs with named, the hashes a scan of the block's
-// bytes found outside refs, such as refwalk.VerifyBlockRefs returns. The
-// rebuild adds to refs each named hash whose block the Volume holds, in the
-// transaction that writes the list, so each such block gains the list as
-// its holder, and ignores the rest, as heldNamed states. named also keeps
-// an unverified list from being refused for a stored child the bytes name
-// and the decoded refs lack, as dropsChild states.
+// bytes found outside refs, such as refwalk.VerifyBlockRefs returns. Each
+// named hash is a child, whether or not the Volume holds its block: the
+// rebuild adds it to refs in the transaction that writes the list, so the
+// block gains the list as its holder, and one the Volume does not hold joins
+// the front as owed, as an absent decoded child does (Records.pushOwed),
+// since it may hold stored descendants. named also keeps an unverified list
+// from being refused for a stored child the bytes name and the decoded refs
+// lack, as dropsChild states.
 func (r *ListRebuild) VerifyNamedAs(ctx context.Context, ref *block.BlockRef, refs, named []*block.BlockRef, typ string) error {
 	return r.queue(ctx, pendingList{entry: &block.PutBatchEntry{Ref: ref, Refs: refs}, named: named, typ: typ})
 }
@@ -211,16 +213,16 @@ func (r *ListRebuild) flush(ctx context.Context) error {
 	// Compare each marked list on a dry run.
 	var res ListRebuildResult
 	if r.dryRun {
-		err := r.store.ViewBlocks(ctx, func(rec *Records, blocks block.StoreOps) error {
+		err := r.store.View(ctx, func(rec *Records) error {
 			res = r.res.samples()
-			_, _, err := r.apply(ctx, rec, blocks, &res, false)
+			_, _, err := r.apply(ctx, rec, &res, false)
 			return err
 		})
 		return r.added(ctx, res, err)
 	}
 
 	// Write each list from its refs.
-	err := r.store.Update(block.WithBackground(ctx), func(rec *Records, blocks block.StoreOps) error {
+	err := r.store.Update(block.WithBackground(ctx), func(rec *Records, _ block.StoreOps) error {
 		// Refuse a Volume an adoption is counting or the settle flipped.
 		res = r.res.samples()
 		state, err := rec.GetState(ctx)
@@ -233,7 +235,7 @@ func (r *ListRebuild) flush(ctx context.Context) error {
 
 		// Verify each block, then log the gained children's ups, or record
 		// a recount the counts owe.
-		rewrote, ups, err := r.apply(ctx, rec, blocks, &res, true)
+		rewrote, ups, err := r.apply(ctx, rec, &res, true)
 		if err != nil || !rewrote {
 			return err
 		}
@@ -277,26 +279,20 @@ func logRebuilt(ctx context.Context, rec *Records, state *LivenessState, ups [][
 // lists when write is set and otherwise counting what it would write, and
 // reports whether a list gained a child and, when writing, the children the
 // written lists gained, which lack the holder each list now gives them. A
-// block's refs gain each named hash whose block the Volume holds, as
-// heldNamed reads it from rec and blocks, the raw block reads of the same
-// transaction.
+// block's refs gain each named hash, as VerifyNamedAs describes.
 //
 // Invariant: an undecodable read changes no list. An uncertain read carries no
 // evidence about a block's refs, so a marked list, which its writer or a
 // decoding walk wrote from the block's content, keeps its mark and children,
 // and an unmarked list stays where it is, on the front and run while held,
 // with every child it records.
-func (r *ListRebuild) apply(ctx context.Context, rec *Records, blocks block.StoreOps, res *ListRebuildResult, write bool) (bool, [][]byte, error) {
+func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildResult, write bool) (bool, [][]byte, error) {
 	var rewrote bool
 	var ups [][]byte
 	for _, p := range r.pending {
-		// Hold each named block the Volume holds.
+		// Hold each named block, which EncodeChildren dedups against refs.
 		if len(p.named) != 0 {
-			held, err := heldNamed(ctx, rec, blocks, p.named)
-			if err != nil {
-				return false, nil, err
-			}
-			p.entry = &block.PutBatchEntry{Ref: p.entry.Ref, Refs: append(slices.Clip(p.entry.Refs), held...)}
+			p.entry = &block.PutBatchEntry{Ref: p.entry.Ref, Refs: append(slices.Clip(p.entry.Refs), p.named...)}
 		}
 
 		// Read the list, and compare a marked one with the refs.
@@ -549,40 +545,6 @@ func appendGained(keys [][]byte, old, union []byte) [][]byte {
 	return keys
 }
 
-// heldNamed returns the blocks of named that the Volume holds: those whose
-// bytes blocks stores, a parked block's included, or that have a child
-// list, as an evicted block keeps. A free could take any of them, so a list
-// whose bytes name one holds it. A named block the Volume does not hold has
-// nothing to free, and a list that held it would push it onto the front,
-// which no walk of this Volume could clear when it names no block.
-//
-// Cost: one batched existence read and one list read per named hash, in
-// the rebuild's background transaction, only for a block whose bytes a
-// scan read.
-func heldNamed(ctx context.Context, rec *Records, blocks block.StoreOps, named []*block.BlockRef) ([]*block.BlockRef, error) {
-	// Hold a block whose bytes the Volume stores.
-	stored, err := blocks.GetBlockExistsBatch(ctx, named)
-	if err != nil {
-		return nil, err
-	}
-
-	// Hold a block without bytes that keeps its list.
-	var held []*block.BlockRef
-	for i, ref := range named {
-		if !stored[i] {
-			listed, _, err := rec.listState(ctx, BlockKey(ref))
-			if err != nil {
-				return nil, err
-			}
-			if !listed {
-				continue
-			}
-		}
-		held = append(held, ref)
-	}
-	return held, nil
-}
-
 // dropsChild reports whether the unverified stored list old references a
 // child that neither encoded, the block's decoded refs as EncodeChildren
 // packs them, nor named, the hashes its bytes name, holds. A stored list
@@ -592,10 +554,10 @@ func heldNamed(ctx context.Context, rec *Records, blocks block.StoreOps, named [
 // bytes name is the second case, so the list keeps it.
 //
 // Invariant: named never removes a child. The written list is old's union
-// with encoded, which apply fills with every named hash the Volume holds. A
-// named hash that is no ref, such as a stranger a scan of plain bytes
-// finds, is written only as a holder, so it can only keep a block, and one
-// the Volume does not hold has nothing to free. A child in neither set is
+// with encoded, which apply fills with every named hash. A named hash that
+// is no ref, such as a stranger a scan of plain bytes finds, is written only
+// as a holder, so it can only keep a block, and one no block answers stays
+// on the front as owed, which holds the flip. A child in neither set is
 // refused as before, and the block stays on the front.
 func dropsChild(old, encoded []byte, named []*block.BlockRef) (bool, error) {
 	// Most lists hold only decoded refs, which need no named set.

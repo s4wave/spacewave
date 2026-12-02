@@ -143,8 +143,16 @@
     "name": "the list is written without known named hashes",
     "replace": [
       [
-        "!.wlisted = s.typed \\/ s.named, !.decoded = TRUE]",
-        "!.wlisted = s.wlisted, !.decoded = TRUE]"
+        "!.wlisted = wlisted, !.decoded = TRUE,",
+        "!.wlisted = s.wlisted, !.decoded = TRUE,"
+      ],
+      [
+        "!.wup = @ \\/ wlisted,",
+        "!.wup = @ \\/ s.wlisted,"
+      ],
+      [
+        "!.wfront = @ \\/ (wlisted /\\ ~s.wdl)]",
+        "!.wfront = @ \\/ (s.wlisted /\\ ~s.wdl)]"
       ]
     ],
     "expect": "ChildSurvives",
@@ -176,8 +184,41 @@
     "name": "a sweep frees a named child of a marked list",
     "replace": [
       [
-        "/\\ s.wchild /\\ ~(s.list = Current /\\ s.wlisted)",
-        "/\\ s.wchild"
+        "/\\ s.wheld /\\ s.wchild /\\ ~(s.list = Current /\\ s.wlisted /\\ s.wup)",
+        "/\\ s.wheld /\\ s.wchild"
+      ]
+    ],
+    "expect": "ChildSurvives",
+    "config": "ListVerifier.cfg"
+  },
+  {
+    "name": "an unheld named hash is left out of the list",
+    "replace": [
+      [
+        "LET wlisted == s.typed \\/ s.named IN",
+        "LET wlisted == (s.typed \\/ s.named) /\\ s.wheld IN"
+      ]
+    ],
+    "expect": "ChildSurvives",
+    "config": "ListVerifier.cfg"
+  },
+  {
+    "name": "an unheld named hash is listed but not pushed on the front",
+    "replace": [
+      [
+        "!.wfront = @ \\/ (wlisted /\\ ~s.wdl)]",
+        "!.wfront = @]"
+      ]
+    ],
+    "expect": "ChildSurvives",
+    "config": "ListVerifier.cfg"
+  },
+  {
+    "name": "W arriving later gets no holder from P",
+    "replace": [
+      [
+        "!.wup = @ \\/ wlisted,",
+        "!.wup = @ \\/ (wlisted /\\ s.wheld),"
       ]
     ],
     "expect": "ChildSurvives",
