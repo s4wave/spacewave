@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
@@ -73,11 +74,15 @@ func (c *Cache) Advance(ctx context.Context, seqno uint64) error {
 		from := c.seqno.Load()
 		c.mtx.Unlock()
 
-		// Read every change from the cached revision through seqno at once.
+		// Read every change from the cached revision through seqno at once,
+		// and compute again the facet parts they touched, timing each.
+		started := time.Now()
 		through, changes, err := c.changesThrough(ctx, from, seqno)
+		read := time.Since(started)
 		var next map[*revisionEntry]*revisionEntry
 		if err == nil {
 			next = c.refreshFacets(ctx, changes, through)
+			c.observeAdvance(through-from, read, time.Since(started)-read)
 		}
 
 		// Keep the values the changes left alone; one still computing keeps
@@ -106,6 +111,14 @@ func (c *Cache) Advance(ctx context.Context, seqno uint64) error {
 		if err != nil {
 			return err
 		}
+	}
+}
+
+// observeAdvance reports one catch-up's revisions and phase times to the
+// observer, if any.
+func (c *Cache) observeAdvance(revisions uint64, read, refresh time.Duration) {
+	if c.observer != nil {
+		c.observer.Advanced(revisions, read, refresh)
 	}
 }
 
