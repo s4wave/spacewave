@@ -55,6 +55,20 @@ func (r *SpacewaveSessionResource) RepairSharedObject(
 	return &s4wave_provider_spacewave.RepairSharedObjectResponse{}, nil
 }
 
+// RetrySharedObjectConfigChange runs the shared object's undecided
+// configuration change again at once.
+func (r *SpacewaveSessionResource) RetrySharedObjectConfigChange(
+	ctx context.Context,
+	req *s4wave_provider_spacewave.RetrySharedObjectConfigChangeRequest,
+) (*s4wave_provider_spacewave.RetrySharedObjectConfigChangeResponse, error) {
+	sharedObjectID := req.GetSharedObjectId()
+	if sharedObjectID == "" {
+		return nil, errors.New("shared object id is required")
+	}
+	r.swAcc.RetrySharedObjectConfigChange(sharedObjectID)
+	return &s4wave_provider_spacewave.RetrySharedObjectConfigChangeResponse{}, nil
+}
+
 // ReinitializeSharedObject destructively rewrites a broken shared object in place.
 func (r *SpacewaveSessionResource) ReinitializeSharedObject(
 	ctx context.Context,

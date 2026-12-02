@@ -8,6 +8,7 @@ import {
 
 import { useWatchStateRpc } from '@aptre/bldr-react'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
+import { ConfigChangeStatus } from '@s4wave/app/sobject/ConfigChangeStatus.js'
 import type { SharedObjectHealth } from '@s4wave/core/sobject/sobject.pb.js'
 import type { Space } from '@s4wave/sdk/space/space.js'
 import {
@@ -74,11 +75,17 @@ interface PendingSequencer {
 // group's voters under group control, choose: Merge, where every device keeps
 // working and edits combine, or One order, where Spacewave Cloud or a main
 // device puts every edit in order. It lists the other devices this device
-// syncs the Space with.
+// syncs the Space with, and shows this device's sharing change while one
+// waits to be confirmed.
 export function SpaceSyncSection() {
   const { spaceId, spaceSharingState } = SpaceContainerContext.useContext()
   const space = useResourceValue(SpaceContext.useContext())
+  const session = useResourceValue(SessionContext.useContext())
   const health = useSharedObjectHealth(spaceId)
+  const retryConfigChange = useCallback(
+    async () => session?.spacewave.retrySharedObjectConfigChange(spaceId),
+    [session, spaceId],
+  )
   const [takeOver, setTakeOver] = useState<TakeOver | null>(null)
   const [showDetails, setShowDetails] = useStateAtom<boolean>(
     null,
@@ -128,6 +135,11 @@ export function SpaceSyncSection() {
             sequencer={sequencer}
             switching={switching}
             unordered={health?.unorderedCount ?? 0}
+          />
+          <ConfigChangeStatus
+            change={health?.configChange}
+            showDetails={showDetails}
+            onRetry={retryConfigChange}
           />
           {canTakeOver && (
             <div className="flex flex-wrap gap-2">

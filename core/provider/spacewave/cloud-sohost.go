@@ -142,6 +142,13 @@ type cloudSOHost struct {
 	configEnded bool
 	// configRoutine publishes and settles pendingConfig.
 	configRoutine *coalescedTriggerRoutine
+	// configStep is where configRoutine stands with the undecided
+	// pendingConfig, or nil while it drives none. Guarded by bcast.
+	configStep *sobject.SOConfigChangeState
+	// configRetryNow is set when a retry of the failed step is asked for,
+	// and ends configRoutine's wait before the step runs again. Guarded by
+	// bcast.
+	configRetryNow bool
 	// pullRoutine runs coalesced gap-recovery state pulls.
 	pullRoutine *coalescedTriggerRoutine
 	// stateBacklog holds the inline state the websocket delivered and the

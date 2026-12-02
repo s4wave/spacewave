@@ -115,6 +115,10 @@ type SRPCSpacewaveSessionResourceServiceClient interface {
 	TransferResource(ctx context.Context, in *s4wave_provider_spacewave.TransferResourceRequest) (*s4wave_provider_spacewave.TransferResourceResponse, error)
 	// RepairSharedObject retries owner-side repair for a broken shared object.
 	RepairSharedObject(ctx context.Context, in *s4wave_provider_spacewave.RepairSharedObjectRequest) (*s4wave_provider_spacewave.RepairSharedObjectResponse, error)
+	// RetrySharedObjectConfigChange tries the shared object's undecided
+	// configuration change again at once, instead of after the wait that
+	// follows a failed attempt. It does nothing when no attempt failed.
+	RetrySharedObjectConfigChange(ctx context.Context, in *s4wave_provider_spacewave.RetrySharedObjectConfigChangeRequest) (*s4wave_provider_spacewave.RetrySharedObjectConfigChangeResponse, error)
 	// ReinitializeSharedObject destructively rewrites a broken shared object in place.
 	ReinitializeSharedObject(ctx context.Context, in *s4wave_provider_spacewave.ReinitializeSharedObjectRequest) (*s4wave_provider_spacewave.ReinitializeSharedObjectResponse, error)
 	// LinkSpacePublicOrigin links an owner-paid bucket as a public Space's pack
@@ -791,6 +795,15 @@ func (c *srpcSpacewaveSessionResourceServiceClient) RepairSharedObject(ctx conte
 	return out, nil
 }
 
+func (c *srpcSpacewaveSessionResourceServiceClient) RetrySharedObjectConfigChange(ctx context.Context, in *s4wave_provider_spacewave.RetrySharedObjectConfigChangeRequest) (*s4wave_provider_spacewave.RetrySharedObjectConfigChangeResponse, error) {
+	out := new(s4wave_provider_spacewave.RetrySharedObjectConfigChangeResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "RetrySharedObjectConfigChange", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *srpcSpacewaveSessionResourceServiceClient) ReinitializeSharedObject(ctx context.Context, in *s4wave_provider_spacewave.ReinitializeSharedObjectRequest) (*s4wave_provider_spacewave.ReinitializeSharedObjectResponse, error) {
 	out := new(s4wave_provider_spacewave.ReinitializeSharedObjectResponse)
 	err := c.cc.ExecCall(ctx, c.serviceID, "ReinitializeSharedObject", in, out)
@@ -1164,6 +1177,10 @@ type SRPCSpacewaveSessionResourceServiceServer interface {
 	TransferResource(context.Context, *s4wave_provider_spacewave.TransferResourceRequest) (*s4wave_provider_spacewave.TransferResourceResponse, error)
 	// RepairSharedObject retries owner-side repair for a broken shared object.
 	RepairSharedObject(context.Context, *s4wave_provider_spacewave.RepairSharedObjectRequest) (*s4wave_provider_spacewave.RepairSharedObjectResponse, error)
+	// RetrySharedObjectConfigChange tries the shared object's undecided
+	// configuration change again at once, instead of after the wait that
+	// follows a failed attempt. It does nothing when no attempt failed.
+	RetrySharedObjectConfigChange(context.Context, *s4wave_provider_spacewave.RetrySharedObjectConfigChangeRequest) (*s4wave_provider_spacewave.RetrySharedObjectConfigChangeResponse, error)
 	// ReinitializeSharedObject destructively rewrites a broken shared object in place.
 	ReinitializeSharedObject(context.Context, *s4wave_provider_spacewave.ReinitializeSharedObjectRequest) (*s4wave_provider_spacewave.ReinitializeSharedObjectResponse, error)
 	// LinkSpacePublicOrigin links an owner-paid bucket as a public Space's pack
@@ -1304,6 +1321,7 @@ func (SRPCSpacewaveSessionResourceServiceHandler) GetMethodIDs() []string {
 		"UpdateOrganization",
 		"TransferResource",
 		"RepairSharedObject",
+		"RetrySharedObjectConfigChange",
 		"ReinitializeSharedObject",
 		"LinkSpacePublicOrigin",
 		"GetSpacePublicOrigin",
@@ -1435,6 +1453,8 @@ func (d *SRPCSpacewaveSessionResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_TransferResource(d.impl, strm)
 	case "RepairSharedObject":
 		return true, d.InvokeMethod_RepairSharedObject(d.impl, strm)
+	case "RetrySharedObjectConfigChange":
+		return true, d.InvokeMethod_RetrySharedObjectConfigChange(d.impl, strm)
 	case "ReinitializeSharedObject":
 		return true, d.InvokeMethod_ReinitializeSharedObject(d.impl, strm)
 	case "LinkSpacePublicOrigin":
@@ -2027,6 +2047,18 @@ func (SRPCSpacewaveSessionResourceServiceHandler) InvokeMethod_RepairSharedObjec
 		return err
 	}
 	out, err := impl.RepairSharedObject(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCSpacewaveSessionResourceServiceHandler) InvokeMethod_RetrySharedObjectConfigChange(impl SRPCSpacewaveSessionResourceServiceServer, strm srpc.Stream) error {
+	req := new(s4wave_provider_spacewave.RetrySharedObjectConfigChangeRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.RetrySharedObjectConfigChange(strm.Context(), req)
 	if err != nil {
 		return err
 	}
@@ -2805,6 +2837,14 @@ type SRPCSpacewaveSessionResourceService_RepairSharedObjectStream interface {
 }
 
 type srpcSpacewaveSessionResourceService_RepairSharedObjectStream struct {
+	srpc.Stream
+}
+
+type SRPCSpacewaveSessionResourceService_RetrySharedObjectConfigChangeStream interface {
+	srpc.Stream
+}
+
+type srpcSpacewaveSessionResourceService_RetrySharedObjectConfigChangeStream struct {
 	srpc.Stream
 }
 

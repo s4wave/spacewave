@@ -4,7 +4,7 @@ import { Button } from '@s4wave/web/ui/button.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 const dashboardButtonVariants = cva(
-  'rounded-menu-button flex items-center gap-1 select-none h-7 px-2 transition-all duration-150',
+  'rounded-menu-button flex items-center gap-1 select-none h-7 px-2 transition-colors duration-150',
   {
     variants: {
       variant: {

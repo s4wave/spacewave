@@ -858,6 +858,11 @@ type SharedObjectHealth struct {
 	// Replay continues past them: the state keeps each root, and this device
 	// holds it once a source serves it.
 	RootWaits []*SORootWait `protobuf:"bytes,14,rep,name=root_waits,json=rootWaits,proto3" json:"rootWaits,omitempty"`
+	// ConfigChange is where this device's change to the object's
+	// configuration stands while the provider has not decided it, and unset
+	// while no change waits. Every configuration writer on this device, such
+	// as an invite, a member change or a rejoin, waits until it is decided.
+	ConfigChange *SOConfigChangeState `protobuf:"bytes,15,opt,name=config_change,json=configChange,proto3" json:"configChange,omitempty"`
 }
 
 func (x *SharedObjectHealth) Reset() {
@@ -960,6 +965,150 @@ func (x *SharedObjectHealth) GetReplay() *SOReplayState {
 func (x *SharedObjectHealth) GetRootWaits() []*SORootWait {
 	if x != nil {
 		return x.RootWaits
+	}
+	return nil
+}
+
+func (x *SharedObjectHealth) GetConfigChange() *SOConfigChangeState {
+	if x != nil {
+		return x.ConfigChange
+	}
+	return nil
+}
+
+// SOConfigChangeState is where this device's undecided configuration change
+// stands, as the component that publishes it steps it.
+type SOConfigChangeState struct {
+	unknownFields []byte
+	// ChangeType is the kind of change waiting.
+	ChangeType SOConfigChangeType `protobuf:"varint,1,opt,name=change_type,json=changeType,proto3" json:"changeType,omitempty"`
+	// State is what the change waits for.
+	//
+	// Types that are assignable to State:
+	//	*SOConfigChangeState_Uploads
+	//	*SOConfigChangeState_Sending
+	//	*SOConfigChangeState_Retrying
+	State isSOConfigChangeState_State `protobuf_oneof:"state"`
+}
+
+func (x *SOConfigChangeState) Reset() {
+	*x = SOConfigChangeState{}
+}
+
+func (*SOConfigChangeState) ProtoMessage() {}
+
+func (x *SOConfigChangeState) GetChangeType() SOConfigChangeType {
+	if x != nil {
+		return x.ChangeType
+	}
+	return SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_UNKNOWN
+}
+
+func (m *SOConfigChangeState) GetState() isSOConfigChangeState_State {
+	if m != nil {
+		return m.State
+	}
+	return nil
+}
+
+func (x *SOConfigChangeState) GetUploads() *SOConfigChangeUploads {
+	if x, ok := x.GetState().(*SOConfigChangeState_Uploads); ok {
+		return x.Uploads
+	}
+	return nil
+}
+
+func (x *SOConfigChangeState) GetSending() *SOConfigChangeSending {
+	if x, ok := x.GetState().(*SOConfigChangeState_Sending); ok {
+		return x.Sending
+	}
+	return nil
+}
+
+func (x *SOConfigChangeState) GetRetrying() *SOConfigChangeRetrying {
+	if x, ok := x.GetState().(*SOConfigChangeState_Retrying); ok {
+		return x.Retrying
+	}
+	return nil
+}
+
+type isSOConfigChangeState_State interface {
+	isSOConfigChangeState_State()
+}
+
+type SOConfigChangeState_Uploads struct {
+	// Uploads waits for the provider to hold this device's earlier edits of
+	// the object, which the change must follow.
+	Uploads *SOConfigChangeUploads `protobuf:"bytes,2,opt,name=uploads,proto3,oneof"`
+}
+
+type SOConfigChangeState_Sending struct {
+	// Sending is the change being sent to the provider, or checked against
+	// the provider's configuration history.
+	Sending *SOConfigChangeSending `protobuf:"bytes,3,opt,name=sending,proto3,oneof"`
+}
+
+type SOConfigChangeState_Retrying struct {
+	// Retrying is a change whose attempts keep failing. The publisher tries
+	// again after a short wait, or at once when asked.
+	Retrying *SOConfigChangeRetrying `protobuf:"bytes,4,opt,name=retrying,proto3,oneof"`
+}
+
+func (*SOConfigChangeState_Uploads) isSOConfigChangeState_State() {}
+
+func (*SOConfigChangeState_Sending) isSOConfigChangeState_State() {}
+
+func (*SOConfigChangeState_Retrying) isSOConfigChangeState_State() {}
+
+// SOConfigChangeUploads waits for the provider to hold this device's earlier
+// edits of the object.
+type SOConfigChangeUploads struct {
+	unknownFields []byte
+}
+
+func (x *SOConfigChangeUploads) Reset() {
+	*x = SOConfigChangeUploads{}
+}
+
+func (*SOConfigChangeUploads) ProtoMessage() {}
+
+// SOConfigChangeSending is a configuration change being sent or checked.
+type SOConfigChangeSending struct {
+	unknownFields []byte
+}
+
+func (x *SOConfigChangeSending) Reset() {
+	*x = SOConfigChangeSending{}
+}
+
+func (*SOConfigChangeSending) ProtoMessage() {}
+
+// SOConfigChangeRetrying is a configuration change whose attempts keep
+// failing.
+type SOConfigChangeRetrying struct {
+	unknownFields []byte
+	// Error is the latest attempt's failure.
+	Error string `protobuf:"bytes,1,opt,name=error,proto3" json:"error,omitempty"`
+	// FailingSince is when the first of the failing attempts ended.
+	FailingSince *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=failing_since,json=failingSince,proto3" json:"failingSince,omitempty"`
+}
+
+func (x *SOConfigChangeRetrying) Reset() {
+	*x = SOConfigChangeRetrying{}
+}
+
+func (*SOConfigChangeRetrying) ProtoMessage() {}
+
+func (x *SOConfigChangeRetrying) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *SOConfigChangeRetrying) GetFailingSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FailingSince
 	}
 	return nil
 }
@@ -3552,6 +3701,7 @@ func (m *SharedObjectHealth) CloneVT() *SharedObjectHealth {
 	r.SyncPeers = protobuf_go_lite.CloneVTSlice(m.SyncPeers)
 	r.Replay = protobuf_go_lite.CloneVTValue(m.Replay)
 	r.RootWaits = protobuf_go_lite.CloneVTSlice(m.RootWaits)
+	r.ConfigChange = protobuf_go_lite.CloneVTValue(m.ConfigChange)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -3559,6 +3709,113 @@ func (m *SharedObjectHealth) CloneVT() *SharedObjectHealth {
 }
 
 func (m *SharedObjectHealth) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SOConfigChangeState) CloneVT() *SOConfigChangeState {
+	if m == nil {
+		return (*SOConfigChangeState)(nil)
+	}
+	r := new(SOConfigChangeState)
+	r.ChangeType = m.ChangeType
+	if m.State != nil {
+		r.State = m.State.(interface {
+			CloneOneofVT() isSOConfigChangeState_State
+		}).CloneOneofVT()
+	}
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SOConfigChangeState) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SOConfigChangeState_Uploads) CloneVT() *SOConfigChangeState_Uploads {
+	if m == nil {
+		return (*SOConfigChangeState_Uploads)(nil)
+	}
+	r := new(SOConfigChangeState_Uploads)
+	r.Uploads = protobuf_go_lite.CloneVTValue(m.Uploads)
+	return r
+}
+
+func (m *SOConfigChangeState_Uploads) CloneOneofVT() isSOConfigChangeState_State {
+	return m.CloneVT()
+}
+
+func (m *SOConfigChangeState_Sending) CloneVT() *SOConfigChangeState_Sending {
+	if m == nil {
+		return (*SOConfigChangeState_Sending)(nil)
+	}
+	r := new(SOConfigChangeState_Sending)
+	r.Sending = protobuf_go_lite.CloneVTValue(m.Sending)
+	return r
+}
+
+func (m *SOConfigChangeState_Sending) CloneOneofVT() isSOConfigChangeState_State {
+	return m.CloneVT()
+}
+
+func (m *SOConfigChangeState_Retrying) CloneVT() *SOConfigChangeState_Retrying {
+	if m == nil {
+		return (*SOConfigChangeState_Retrying)(nil)
+	}
+	r := new(SOConfigChangeState_Retrying)
+	r.Retrying = protobuf_go_lite.CloneVTValue(m.Retrying)
+	return r
+}
+
+func (m *SOConfigChangeState_Retrying) CloneOneofVT() isSOConfigChangeState_State {
+	return m.CloneVT()
+}
+
+func (m *SOConfigChangeUploads) CloneVT() *SOConfigChangeUploads {
+	if m == nil {
+		return (*SOConfigChangeUploads)(nil)
+	}
+	r := new(SOConfigChangeUploads)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SOConfigChangeUploads) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SOConfigChangeSending) CloneVT() *SOConfigChangeSending {
+	if m == nil {
+		return (*SOConfigChangeSending)(nil)
+	}
+	r := new(SOConfigChangeSending)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SOConfigChangeSending) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SOConfigChangeRetrying) CloneVT() *SOConfigChangeRetrying {
+	if m == nil {
+		return (*SOConfigChangeRetrying)(nil)
+	}
+	r := new(SOConfigChangeRetrying)
+	r.Error = m.Error
+	r.FailingSince = protobuf_go_lite.CloneVTValue(m.FailingSince)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SOConfigChangeRetrying) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -4811,11 +5068,154 @@ func (this *SharedObjectHealth) EqualVT(that *SharedObjectHealth) bool {
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.RootWaits, that.RootWaits, func() *SORootWait { return &SORootWait{} }) {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.ConfigChange, that.ConfigChange) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *SharedObjectHealth) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*SharedObjectHealth)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SOConfigChangeState) EqualVT(that *SOConfigChangeState) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.State == nil && that.State != nil {
+		return false
+	} else if this.State != nil {
+		if that.State == nil {
+			return false
+		}
+		if !this.State.(interface {
+			EqualVT(isSOConfigChangeState_State) bool
+		}).EqualVT(that.State) {
+			return false
+		}
+	}
+	if this.ChangeType != that.ChangeType {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SOConfigChangeState) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SOConfigChangeState)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SOConfigChangeState_Uploads) EqualVT(thatIface isSOConfigChangeState_State) bool {
+	that, ok := thatIface.(*SOConfigChangeState_Uploads)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Uploads, that.Uploads, func() *SOConfigChangeUploads { return &SOConfigChangeUploads{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *SOConfigChangeState_Sending) EqualVT(thatIface isSOConfigChangeState_State) bool {
+	that, ok := thatIface.(*SOConfigChangeState_Sending)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Sending, that.Sending, func() *SOConfigChangeSending { return &SOConfigChangeSending{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *SOConfigChangeState_Retrying) EqualVT(thatIface isSOConfigChangeState_State) bool {
+	that, ok := thatIface.(*SOConfigChangeState_Retrying)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Retrying, that.Retrying, func() *SOConfigChangeRetrying { return &SOConfigChangeRetrying{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *SOConfigChangeUploads) EqualVT(that *SOConfigChangeUploads) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SOConfigChangeUploads) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SOConfigChangeUploads)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SOConfigChangeSending) EqualVT(that *SOConfigChangeSending) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SOConfigChangeSending) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SOConfigChangeSending)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SOConfigChangeRetrying) EqualVT(that *SOConfigChangeRetrying) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Error != that.Error {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.FailingSince, that.FailingSince) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SOConfigChangeRetrying) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SOConfigChangeRetrying)
 	if !ok {
 		return false
 	}
@@ -7345,6 +7745,11 @@ func (x *SharedObjectHealth) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
+	if x.ConfigChange != nil || s.HasField("configChange") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("configChange")
+		x.ConfigChange.MarshalProtoJSON(s.WithField("configChange"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -7465,12 +7870,218 @@ func (x *SharedObjectHealth) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				}
 				x.RootWaits = append(x.RootWaits, v)
 			})
+		case "config_change", "configChange":
+			if s.ReadNil() {
+				x.ConfigChange = nil
+				return
+			}
+			x.ConfigChange = &SOConfigChangeState{}
+			x.ConfigChange.UnmarshalProtoJSON(s.WithField("config_change", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the SharedObjectHealth from JSON.
 func (x *SharedObjectHealth) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SOConfigChangeState message to JSON.
+func (x *SOConfigChangeState) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ChangeType != 0 || s.HasField("changeType") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("changeType")
+		x.ChangeType.MarshalProtoJSON(s)
+	}
+	if x.State != nil {
+		switch ov := x.State.(type) {
+		case *SOConfigChangeState_Uploads:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("uploads")
+			ov.Uploads.MarshalProtoJSON(s.WithField("uploads"))
+		case *SOConfigChangeState_Sending:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("sending")
+			ov.Sending.MarshalProtoJSON(s.WithField("sending"))
+		case *SOConfigChangeState_Retrying:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("retrying")
+			ov.Retrying.MarshalProtoJSON(s.WithField("retrying"))
+		}
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SOConfigChangeState to JSON.
+func (x *SOConfigChangeState) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SOConfigChangeState message from JSON.
+func (x *SOConfigChangeState) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "change_type", "changeType":
+			s.AddField("change_type")
+			x.ChangeType.UnmarshalProtoJSON(s)
+		case "uploads":
+			ov := &SOConfigChangeState_Uploads{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.Uploads = nil
+				return
+			}
+			ov.Uploads = &SOConfigChangeUploads{}
+			ov.Uploads.UnmarshalProtoJSON(s.WithField("uploads", true))
+		case "sending":
+			ov := &SOConfigChangeState_Sending{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.Sending = nil
+				return
+			}
+			ov.Sending = &SOConfigChangeSending{}
+			ov.Sending.UnmarshalProtoJSON(s.WithField("sending", true))
+		case "retrying":
+			ov := &SOConfigChangeState_Retrying{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.Retrying = nil
+				return
+			}
+			ov.Retrying = &SOConfigChangeRetrying{}
+			ov.Retrying.UnmarshalProtoJSON(s.WithField("retrying", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SOConfigChangeState from JSON.
+func (x *SOConfigChangeState) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SOConfigChangeUploads message to JSON.
+func (x *SOConfigChangeUploads) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SOConfigChangeUploads to JSON.
+func (x *SOConfigChangeUploads) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SOConfigChangeUploads message from JSON.
+func (x *SOConfigChangeUploads) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the SOConfigChangeUploads from JSON.
+func (x *SOConfigChangeUploads) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SOConfigChangeSending message to JSON.
+func (x *SOConfigChangeSending) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SOConfigChangeSending to JSON.
+func (x *SOConfigChangeSending) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SOConfigChangeSending message from JSON.
+func (x *SOConfigChangeSending) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the SOConfigChangeSending from JSON.
+func (x *SOConfigChangeSending) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SOConfigChangeRetrying message to JSON.
+func (x *SOConfigChangeRetrying) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Error != "" || s.HasField("error") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("error")
+		s.WriteString(x.Error)
+	}
+	if x.FailingSince != nil || s.HasField("failingSince") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("failingSince")
+		x.FailingSince.MarshalProtoJSON(s.WithField("failingSince"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SOConfigChangeRetrying to JSON.
+func (x *SOConfigChangeRetrying) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SOConfigChangeRetrying message from JSON.
+func (x *SOConfigChangeRetrying) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "error":
+			s.AddField("error")
+			x.Error = s.ReadString()
+		case "failing_since", "failingSince":
+			if s.ReadNil() {
+				x.FailingSince = nil
+				return
+			}
+			x.FailingSince = &timestamppb.Timestamp{}
+			x.FailingSince.UnmarshalProtoJSON(s.WithField("failing_since", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SOConfigChangeRetrying from JSON.
+func (x *SOConfigChangeRetrying) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -11671,6 +12282,16 @@ func (m *SharedObjectHealth) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.ConfigChange != nil {
+		size, err := m.ConfigChange.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x7a
+	}
 	if len(m.RootWaits) > 0 {
 		for iNdEx := len(m.RootWaits) - 1; iNdEx >= 0; iNdEx-- {
 			size, err := m.RootWaits[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
@@ -11775,6 +12396,235 @@ func (m *SharedObjectHealth) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Status))
 		i--
 		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOConfigChangeState) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SOConfigChangeState) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOConfigChangeState) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if vtmsg, ok := m.State.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
+	if m.ChangeType != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ChangeType))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOConfigChangeState_Uploads) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOConfigChangeState_Uploads) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Uploads != nil {
+		size, err := m.Uploads.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x12
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOConfigChangeState_Sending) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOConfigChangeState_Sending) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Sending != nil {
+		size, err := m.Sending.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x1a
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOConfigChangeState_Retrying) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOConfigChangeState_Retrying) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Retrying != nil {
+		size, err := m.Retrying.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x22
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOConfigChangeUploads) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SOConfigChangeUploads) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOConfigChangeUploads) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOConfigChangeSending) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SOConfigChangeSending) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOConfigChangeSending) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOConfigChangeRetrying) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SOConfigChangeRetrying) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOConfigChangeRetrying) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.FailingSince != nil {
+		size, err := m.FailingSince.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Error) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Error)
+		i--
+		dAtA[i] = 0xa
 	}
 	return len(dAtA) - i, nil
 }
@@ -15021,6 +15871,104 @@ func (m *SharedObjectHealth) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if m.ConfigChange != nil {
+		l = m.ConfigChange.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SOConfigChangeState) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ChangeType)
+	if vtmsg, ok := m.State.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SOConfigChangeState_Uploads) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Uploads != nil {
+		l = m.Uploads.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *SOConfigChangeState_Sending) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Sending != nil {
+		l = m.Sending.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *SOConfigChangeState_Retrying) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Retrying != nil {
+		l = m.Retrying.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *SOConfigChangeUploads) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SOConfigChangeSending) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SOConfigChangeRetrying) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
+	if m.FailingSince != nil {
+		l = m.FailingSince.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -16310,10 +17258,89 @@ func (x *SharedObjectHealth) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
+	if x.ConfigChange != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "config_change")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ConfigChange)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *SharedObjectHealth) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SOConfigChangeState) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SOConfigChangeState")
+	if x.ChangeType != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "change_type")
+		protobuf_go_lite.TextWriteStringer(&sb, SOConfigChangeType(x.ChangeType))
+	}
+	switch body := x.State.(type) {
+	case *SOConfigChangeState_Uploads:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "uploads")
+		if body.Uploads == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SOConfigChangeUploads{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Uploads)
+		}
+	case *SOConfigChangeState_Sending:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "sending")
+		if body.Sending == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SOConfigChangeSending{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Sending)
+		}
+	case *SOConfigChangeState_Retrying:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "retrying")
+		if body.Retrying == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SOConfigChangeRetrying{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Retrying)
+		}
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SOConfigChangeState) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SOConfigChangeUploads) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "SOConfigChangeUploads")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SOConfigChangeUploads) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SOConfigChangeSending) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "SOConfigChangeSending")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SOConfigChangeSending) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SOConfigChangeRetrying) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SOConfigChangeRetrying")
+	if x.Error != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error")
+		protobuf_go_lite.TextWriteString(&sb, x.Error)
+	}
+	if x.FailingSince != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "failing_since")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.FailingSince)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SOConfigChangeRetrying) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -18344,6 +19371,289 @@ func (m *SharedObjectHealth) UnmarshalVT(dAtA []byte) error {
 			}
 			m.RootWaits = append(m.RootWaits, &SORootWait{})
 			if err := m.RootWaits[len(m.RootWaits)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 15:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ConfigChange", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.ConfigChange == nil {
+				m.ConfigChange = &SOConfigChangeState{}
+			}
+			if err := m.ConfigChange.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SOConfigChangeState) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SOConfigChangeState: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SOConfigChangeState: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ChangeType", wireType)
+			}
+			m.ChangeType = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.ChangeType = SOConfigChangeType(_v)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Uploads", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*SOConfigChangeState_Uploads); ok {
+				if err := oneof.Uploads.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &SOConfigChangeUploads{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &SOConfigChangeState_Uploads{Uploads: v}
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Sending", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*SOConfigChangeState_Sending); ok {
+				if err := oneof.Sending.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &SOConfigChangeSending{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &SOConfigChangeState_Sending{Sending: v}
+			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Retrying", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*SOConfigChangeState_Retrying); ok {
+				if err := oneof.Retrying.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &SOConfigChangeRetrying{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &SOConfigChangeState_Retrying{Retrying: v}
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SOConfigChangeUploads) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SOConfigChangeUploads: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SOConfigChangeUploads: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SOConfigChangeSending) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SOConfigChangeSending: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SOConfigChangeSending: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SOConfigChangeRetrying) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SOConfigChangeRetrying: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SOConfigChangeRetrying: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Error", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Error = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FailingSince", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.FailingSince == nil {
+				m.FailingSince = &timestamppb.Timestamp{}
+			}
+			if err := m.FailingSince.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex

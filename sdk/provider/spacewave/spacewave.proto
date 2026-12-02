@@ -1653,6 +1653,17 @@ message RepairSharedObjectResponse {
   bool credential_required = 1;
 }
 
+// RetrySharedObjectConfigChangeRequest is the request for
+// RetrySharedObjectConfigChange.
+message RetrySharedObjectConfigChangeRequest {
+  // SharedObjectId is the shared object whose configuration change to retry.
+  string shared_object_id = 1;
+}
+
+// RetrySharedObjectConfigChangeResponse is the response for
+// RetrySharedObjectConfigChange.
+message RetrySharedObjectConfigChangeResponse {}
+
 // PublicOriginLink is an owner-paid S3-compatible bucket and the HTTPS base
 // URL that serves it anonymously, linked as a public Space's pack origin. It is
 // the request body for POST /api/sobject/{id}/public-origin.

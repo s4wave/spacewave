@@ -788,6 +788,13 @@ export interface SharedObjectHealth {
    * holds it once a source serves it.
    */
   rootWaits?: SORootWait[]
+  /**
+   * ConfigChange is where this device's change to the object's
+   * configuration stands while the provider has not decided it, and unset
+   * while no change waits. Every configuration writer on this device, such
+   * as an invite, a member change or a rejoin, waits until it is decided.
+   */
+  configChange?: SOConfigChangeState
 }
 
 export const SharedObjectHealth: MessageType<SharedObjectHealth> =
@@ -808,6 +815,94 @@ export const SharedObjectHealth: MessageType<SharedObjectHealth> =
       [12, 'sync_peers', 11, 1, SOSyncPeer.codec],
       [13, 'replay', 11, 0, SOReplayState.codec],
       [14, 'root_waits', 11, 1, SORootWait.codec],
+      [15, 'config_change', 11, 0, SOConfigChangeState.codec],
+    ],
+  )
+
+/**
+ * SOConfigChangeState is where this device's undecided configuration change
+ * stands, as the component that publishes it steps it.
+ *
+ * @generated from message sobject.SOConfigChangeState
+ */
+export interface SOConfigChangeState {
+  /**
+   * ChangeType is the kind of change waiting.
+   */
+  changeType?: SOConfigChangeType
+  /**
+   * State is what the change waits for.
+   *
+   * @generated from oneof sobject.SOConfigChangeState.state
+   */
+  state?:
+    | { value?: undefined; case: undefined }
+    | { value: SOConfigChangeUploads; case: 'uploads' }
+    | { value: SOConfigChangeSending; case: 'sending' }
+    | { value: SOConfigChangeRetrying; case: 'retrying' }
+}
+
+export const SOConfigChangeState: MessageType<SOConfigChangeState> =
+  /* @__PURE__ */ createMessageType<SOConfigChangeState>(
+    'sobject.SOConfigChangeState',
+    () => [
+      [1, 'change_type', 14, 0, SOConfigChangeType_Enum],
+      [2, 'uploads', 11, 0, SOConfigChangeUploads.codec, 'state'],
+      [3, 'sending', 11, 0, SOConfigChangeSending.codec, 'state'],
+      [4, 'retrying', 11, 0, SOConfigChangeRetrying.codec, 'state'],
+    ],
+  )
+
+/**
+ * SOConfigChangeUploads waits for the provider to hold this device's earlier
+ * edits of the object.
+ *
+ * @generated from message sobject.SOConfigChangeUploads
+ */
+export interface SOConfigChangeUploads {}
+
+export const SOConfigChangeUploads: MessageType<SOConfigChangeUploads> =
+  /* @__PURE__ */ createMessageType<SOConfigChangeUploads>(
+    'sobject.SOConfigChangeUploads',
+    () => [],
+  )
+
+/**
+ * SOConfigChangeSending is a configuration change being sent or checked.
+ *
+ * @generated from message sobject.SOConfigChangeSending
+ */
+export interface SOConfigChangeSending {}
+
+export const SOConfigChangeSending: MessageType<SOConfigChangeSending> =
+  /* @__PURE__ */ createMessageType<SOConfigChangeSending>(
+    'sobject.SOConfigChangeSending',
+    () => [],
+  )
+
+/**
+ * SOConfigChangeRetrying is a configuration change whose attempts keep
+ * failing.
+ *
+ * @generated from message sobject.SOConfigChangeRetrying
+ */
+export interface SOConfigChangeRetrying {
+  /**
+   * Error is the latest attempt's failure.
+   */
+  error?: string
+  /**
+   * FailingSince is when the first of the failing attempts ended.
+   */
+  failingSince?: Date
+}
+
+export const SOConfigChangeRetrying: MessageType<SOConfigChangeRetrying> =
+  /* @__PURE__ */ createMessageType<SOConfigChangeRetrying>(
+    'sobject.SOConfigChangeRetrying',
+    () => [
+      [1, 'error', 9],
+      [2, 'failing_since', 11, 0, Timestamp.codec],
     ],
   )
 

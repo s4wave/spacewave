@@ -224,6 +224,51 @@ message SharedObjectHealth {
   // Replay continues past them: the state keeps each root, and this device
   // holds it once a source serves it.
   repeated SORootWait root_waits = 14;
+
+  // ConfigChange is where this device's change to the object's
+  // configuration stands while the provider has not decided it, and unset
+  // while no change waits. Every configuration writer on this device, such
+  // as an invite, a member change or a rejoin, waits until it is decided.
+  SOConfigChangeState config_change = 15;
+}
+
+// SOConfigChangeState is where this device's undecided configuration change
+// stands, as the component that publishes it steps it.
+message SOConfigChangeState {
+  // ChangeType is the kind of change waiting.
+  SOConfigChangeType change_type = 1;
+
+  // State is what the change waits for.
+  oneof state {
+    // Uploads waits for the provider to hold this device's earlier edits of
+    // the object, which the change must follow.
+    SOConfigChangeUploads uploads = 2;
+
+    // Sending is the change being sent to the provider, or checked against
+    // the provider's configuration history.
+    SOConfigChangeSending sending = 3;
+
+    // Retrying is a change whose attempts keep failing. The publisher tries
+    // again after a short wait, or at once when asked.
+    SOConfigChangeRetrying retrying = 4;
+  }
+}
+
+// SOConfigChangeUploads waits for the provider to hold this device's earlier
+// edits of the object.
+message SOConfigChangeUploads {}
+
+// SOConfigChangeSending is a configuration change being sent or checked.
+message SOConfigChangeSending {}
+
+// SOConfigChangeRetrying is a configuration change whose attempts keep
+// failing.
+message SOConfigChangeRetrying {
+  // Error is the latest attempt's failure.
+  string error = 1;
+
+  // FailingSince is when the first of the failing attempts ended.
+  google.protobuf.Timestamp failing_since = 2;
 }
 
 // SOReplayState is where this device's replay stands. The body driver sets it

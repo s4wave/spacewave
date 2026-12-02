@@ -97,6 +97,8 @@ import {
   ResetSessionResponse,
   ResolveUsernameRequest,
   ResolveUsernameResponse,
+  RetrySharedObjectConfigChangeRequest,
+  RetrySharedObjectConfigChangeResponse,
   RevokeOrgInviteRequest,
   RevokeOrgInviteResponse,
   RevokeTargetedInvitationRequest,
@@ -683,6 +685,19 @@ export const SpacewaveSessionResourceServiceDefinition = {
       name: 'RepairSharedObject',
       I: RepairSharedObjectRequest,
       O: RepairSharedObjectResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * RetrySharedObjectConfigChange tries the shared object's undecided
+     * configuration change again at once, instead of after the wait that
+     * follows a failed attempt. It does nothing when no attempt failed.
+     *
+     * @generated from rpc s4wave.session.SpacewaveSessionResourceService.RetrySharedObjectConfigChange
+     */
+    RetrySharedObjectConfigChange: {
+      name: 'RetrySharedObjectConfigChange',
+      I: RetrySharedObjectConfigChangeRequest,
+      O: RetrySharedObjectConfigChangeResponse,
       kind: MethodKind.Unary,
     },
     /**
@@ -1458,6 +1473,18 @@ export interface SpacewaveSessionResourceService {
     request: RepairSharedObjectRequest,
     abortSignal?: AbortSignal,
   ): Promise<RepairSharedObjectResponse>
+
+  /**
+   * RetrySharedObjectConfigChange tries the shared object's undecided
+   * configuration change again at once, instead of after the wait that
+   * follows a failed attempt. It does nothing when no attempt failed.
+   *
+   * @generated from rpc s4wave.session.SpacewaveSessionResourceService.RetrySharedObjectConfigChange
+   */
+  RetrySharedObjectConfigChange(
+    request: RetrySharedObjectConfigChangeRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<RetrySharedObjectConfigChangeResponse>
 
   /**
    * ReinitializeSharedObject destructively rewrites a broken shared object in place.
@@ -2254,6 +2281,19 @@ export interface SpacewaveSessionResourceServiceHandler {
   ): Promise<RepairSharedObjectResponse>
 
   /**
+   * RetrySharedObjectConfigChange tries the shared object's undecided
+   * configuration change again at once, instead of after the wait that
+   * follows a failed attempt. It does nothing when no attempt failed.
+   *
+   * @generated from rpc s4wave.session.SpacewaveSessionResourceService.RetrySharedObjectConfigChange
+   */
+  RetrySharedObjectConfigChange(
+    request: RetrySharedObjectConfigChangeRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<RetrySharedObjectConfigChangeResponse>
+
+  /**
    * ReinitializeSharedObject destructively rewrites a broken shared object in place.
    *
    * @generated from rpc s4wave.session.SpacewaveSessionResourceService.ReinitializeSharedObject
@@ -2604,6 +2644,8 @@ export class SpacewaveSessionResourceServiceClient implements SpacewaveSessionRe
     this.UpdateOrganization = this.UpdateOrganization.bind(this)
     this.TransferResource = this.TransferResource.bind(this)
     this.RepairSharedObject = this.RepairSharedObject.bind(this)
+    this.RetrySharedObjectConfigChange =
+      this.RetrySharedObjectConfigChange.bind(this)
     this.ReinitializeSharedObject = this.ReinitializeSharedObject.bind(this)
     this.LinkSpacePublicOrigin = this.LinkSpacePublicOrigin.bind(this)
     this.GetSpacePublicOrigin = this.GetSpacePublicOrigin.bind(this)
@@ -3564,6 +3606,28 @@ export class SpacewaveSessionResourceServiceClient implements SpacewaveSessionRe
       abortSignal || undefined,
     )
     return RepairSharedObjectResponse.fromBinary(result)
+  }
+
+  /**
+   * RetrySharedObjectConfigChange tries the shared object's undecided
+   * configuration change again at once, instead of after the wait that
+   * follows a failed attempt. It does nothing when no attempt failed.
+   *
+   * @generated from rpc s4wave.session.SpacewaveSessionResourceService.RetrySharedObjectConfigChange
+   */
+  async RetrySharedObjectConfigChange(
+    request: RetrySharedObjectConfigChangeRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<RetrySharedObjectConfigChangeResponse> {
+    const requestMsg = RetrySharedObjectConfigChangeRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SpacewaveSessionResourceServiceDefinition.methods
+        .RetrySharedObjectConfigChange.name,
+      RetrySharedObjectConfigChangeRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return RetrySharedObjectConfigChangeResponse.fromBinary(result)
   }
 
   /**

@@ -134,6 +134,17 @@ func (h *SharedObjectHealth) WithReplay(r *BodyReport) *SharedObjectHealth {
 	return next
 }
 
+// WithConfigChange returns h showing c as where this device's undecided
+// configuration change stands, or no change when c is nil.
+func (h *SharedObjectHealth) WithConfigChange(c *SOConfigChangeState) *SharedObjectHealth {
+	if h.GetConfigChange().EqualVT(c) {
+		return h
+	}
+	next := h.edit()
+	next.ConfigChange = c
+	return next
+}
+
 // edit returns a copy of h to change, or a loading snapshot when h is nil.
 func (h *SharedObjectHealth) edit() *SharedObjectHealth {
 	if h == nil {
