@@ -3,6 +3,7 @@ package cdn_bstore
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/aperturerobotics/util/broadcast"
@@ -37,9 +38,22 @@ type CdnBlockStore struct {
 	pointerEpoch    uint64
 	writebackTarget block.StoreOps
 	pointerLoad     *rootPointerLoad
+	// loadSeq numbers the root pointer fetches started, and fetchedSeq is the
+	// number of the latest one that succeeded, fetchedAt when it ended. A miss
+	// is final only against a fetch that began after its read did.
+	loadSeq, fetchedSeq uint64
+	fetchedAt           time.Time
 }
 
+// missRefreshInterval is how long a successful root pointer fetch confirms
+// misses after it ends, so sequential misses, as from a reader whose blocks
+// the Space does not hold, cost at most one fetch per interval.
+const missRefreshInterval = time.Second
+
+// rootPointerLoad is one root pointer fetch that concurrent readers share.
 type rootPointerLoad struct {
+	// seq numbers the fetch among those the store started.
+	seq  uint64
 	done chan struct{}
 	ptr  *cdn.CdnRootPointer
 	err  error
@@ -183,7 +197,8 @@ func (s *CdnBlockStore) SetStatsChangedCallback(fn func()) {
 	s.pfs.SetStatsChangedCallback(fn)
 }
 
-// GetBlock reads a block by reference, refreshing the pointer if needed.
+// GetBlock reads a block by reference, refreshing the pointer if needed. A
+// miss is confirmed against a fresh pointer, as withCurrentManifest describes.
 func (s *CdnBlockStore) GetBlock(ctx context.Context, ref *block.BlockRef) ([]byte, bool, error) {
 	// Serve a current decoded-cache hit when available.
 	if data, ok, err := s.getCurrentCachedBlock(ctx, ref); err != nil || ok {
@@ -193,10 +208,10 @@ func (s *CdnBlockStore) GetBlock(ctx context.Context, ref *block.BlockRef) ([]by
 	// Read the block through the current CDN manifest.
 	var data []byte
 	var found bool
-	err := s.withCurrentManifest(ctx, func() error {
+	err := s.withCurrentManifest(ctx, func() (bool, error) {
 		var err error
 		data, found, err = s.pfs.GetBlock(ctx, ref)
-		return err
+		return !found, err
 	})
 	return data, found, err
 }
@@ -207,35 +222,38 @@ func (s *CdnBlockStore) GetStoredBlock(ctx context.Context, ref *block.BlockRef)
 	return block.GetBlockWithoutRefs(ctx, s, ref)
 }
 
-// GetBlockExists checks if a block exists.
+// GetBlockExists checks if a block exists, confirming a miss against a fresh
+// pointer.
 func (s *CdnBlockStore) GetBlockExists(ctx context.Context, ref *block.BlockRef) (bool, error) {
 	var found bool
-	err := s.withCurrentManifest(ctx, func() error {
+	err := s.withCurrentManifest(ctx, func() (bool, error) {
 		var err error
 		found, err = s.pfs.GetBlockExists(ctx, ref)
-		return err
+		return !found, err
 	})
 	return found, err
 }
 
-// GetBlockExistsBatch checks whether each block exists.
+// GetBlockExistsBatch checks whether each block exists, confirming any miss
+// against a fresh pointer.
 func (s *CdnBlockStore) GetBlockExistsBatch(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
 	var found []bool
-	err := s.withCurrentManifest(ctx, func() error {
+	err := s.withCurrentManifest(ctx, func() (bool, error) {
 		var err error
 		found, err = s.pfs.GetBlockExistsBatch(ctx, refs)
-		return err
+		return slices.Contains(found, false), err
 	})
 	return found, err
 }
 
-// StatBlock returns block metadata without reading the data.
+// StatBlock returns block metadata without reading the data, confirming a
+// miss against a fresh pointer.
 func (s *CdnBlockStore) StatBlock(ctx context.Context, ref *block.BlockRef) (*block.BlockStat, error) {
 	var stat *block.BlockStat
-	err := s.withCurrentManifest(ctx, func() error {
+	err := s.withCurrentManifest(ctx, func() (bool, error) {
 		var err error
 		stat, err = s.pfs.StatBlock(ctx, ref)
-		return err
+		return stat == nil, err
 	})
 	return stat, err
 }
@@ -425,7 +443,8 @@ func (s *CdnBlockStore) loadPointer(ctx context.Context) (*cdn.CdnRootPointer, e
 			}
 			load = s.pointerLoad
 			if load == nil {
-				load = &rootPointerLoad{done: make(chan struct{})}
+				s.loadSeq++
+				load = &rootPointerLoad{seq: s.loadSeq, done: make(chan struct{})}
 				s.pointerLoad = load
 				leader = true
 			}
@@ -480,6 +499,9 @@ func (s *CdnBlockStore) loadPointer(ctx context.Context) (*cdn.CdnRootPointer, e
 			// Publish the CDN request result and release its waiting followers.
 			load.ptr = ptr
 			load.err = err
+			if err == nil && load.seq > s.fetchedSeq {
+				s.fetchedSeq, s.fetchedAt = load.seq, time.Now()
+			}
 			if s.pointerLoad == load {
 				s.pointerLoad = nil
 			}
@@ -490,23 +512,92 @@ func (s *CdnBlockStore) loadPointer(ctx context.Context) (*cdn.CdnRootPointer, e
 	}
 }
 
-func (s *CdnBlockStore) withCurrentManifest(ctx context.Context, read func() error) error {
+// withCurrentManifest runs read, which reports whether it missed, against the
+// current manifest. A miss stands only against a root pointer fetched after
+// the read began, or within missRefreshInterval: a manifest kept from an
+// older pointer, such as the stale one served while fetches fail, can lack
+// packs that the reader's own newer root names. So a miss fetches the pointer
+// again, shared with every concurrent miss, and repeats the read once; when
+// that fetch fails, its error replaces the miss. Hits never wait on a fetch,
+// so a stale pointer still serves them while the CDN is unreachable.
+func (s *CdnBlockStore) withCurrentManifest(ctx context.Context, read func() (bool, error)) error {
+	// Read through the current manifest.
+	after, miss, err := s.readCurrentManifest(ctx, read)
+	if err != nil || !miss {
+		return err
+	}
+
+	// Confirm the miss against a fresh pointer, then read again.
+	if err := s.refreshAfter(ctx, after); err != nil {
+		return err
+	}
+	_, _, err = s.readCurrentManifest(ctx, read)
+	return err
+}
+
+// readCurrentManifest runs read until the manifest it read stays current. It
+// returns the number of the last pointer fetch started before the read and
+// whether the read missed.
+func (s *CdnBlockStore) readCurrentManifest(ctx context.Context, read func() (bool, error)) (uint64, bool, error) {
+	// Number the read after every pointer fetch already started.
+	var after uint64
+	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		after = s.loadSeq
+	})
+
+	// Repeat the read while a new pointer replaces its manifest.
 	for {
 		_, epoch, err := s.ensurePointer(ctx)
 		if err != nil {
-			return err
+			return after, false, err
 		}
-		err = read()
+		miss, err := read()
 		stale := false
 		s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 			stale = s.pointerEpoch != epoch
 		})
 		if !stale {
-			return err
+			return after, miss, err
 		}
 		if err := ctx.Err(); err != nil {
-			return err
+			return after, false, err
 		}
+	}
+}
+
+// refreshAfter returns once a root pointer fetch numbered after after has
+// succeeded, or one that ended within missRefreshInterval, and returns the
+// failed fetch's error otherwise. A fetch already in flight that began before
+// the read is waited out first, since its success also confirms the miss.
+func (s *CdnBlockStore) refreshAfter(ctx context.Context, after uint64) error {
+	for {
+		// A recent or later successful fetch already confirms the manifest.
+		var fresh bool
+		var earlier *rootPointerLoad
+		s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+			fresh = s.fetchedSeq > after || (s.fetchedSeq != 0 && time.Since(s.fetchedAt) < missRefreshInterval)
+			if load := s.pointerLoad; load != nil && load.seq <= after {
+				earlier = load
+			}
+		})
+		if fresh {
+			return nil
+		}
+
+		// Wait out a fetch that began before the read, then check again.
+		if earlier != nil {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-earlier.done:
+			}
+			continue
+		}
+
+		// Fetch the pointer, joining a concurrent miss's fetch. Fetches start
+		// one at a time in order, so one in flight now began after the read.
+		_, err := s.loadPointer(ctx)
+		return err
 	}
 }
 
@@ -517,12 +608,13 @@ func (s *CdnBlockStore) getCurrentCachedBlock(ctx context.Context, ref *block.Bl
 		return data, found, err
 	}
 
-	// Require the cached block to remain in the current CDN manifest.
+	// Require the cached block to remain in the current CDN manifest. A miss
+	// here falls through to GetBlock's own read, which confirms it.
 	var exists bool
-	err = s.withCurrentManifest(ctx, func() error {
+	_, _, err = s.readCurrentManifest(ctx, func() (bool, error) {
 		var err error
 		exists, err = s.pfs.GetBlockExists(ctx, ref)
-		return err
+		return false, err
 	})
 	if err != nil || !exists {
 		return nil, false, err
