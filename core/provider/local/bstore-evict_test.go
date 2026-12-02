@@ -372,6 +372,45 @@ func TestReadSetKeepsRecentReads(t *testing.T) {
 	}
 }
 
+// TestReadSetTurnsUnderBudget checks that the save ticks turn the generations
+// while the store stays under its budget and no pass runs, so a full
+// generation does not keep a later read from being recorded: a block read
+// minutes before the first pass after two turns stays on the disk.
+func TestReadSetTurnsUnderBudget(t *testing.T) {
+	// Fill a set that holds one key.
+	ctx := t.Context()
+	now := time.Now()
+	r := &readSet{clock: func() time.Time { return now }, max: 1}
+	r.enabled.Store(true)
+	old, fresh := hash.NewHash(hash.HashType_HashType_SHA256, []byte("old")), hash.NewHash(hash.HashType_HashType_SHA256, []byte("fresh"))
+	r.add(old)
+
+	// Tick for two and a half ages with no pass, reading a new block five
+	// minutes before the end.
+	for i := range 150 {
+		now = now.Add(time.Minute)
+		if i == 145 {
+			r.add(fresh)
+		}
+		if err := r.turn(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The first pass keeps the new block and drops the one read two turns
+	// ago.
+	keep, err := r.take(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !keep(fresh) {
+		t.Fatal("pass under budget past two turns dropped a block read five minutes before")
+	}
+	if keep(old) {
+		t.Fatal("pass kept a block read two turns before")
+	}
+}
+
 // TestReadSetKeepsReadsAcrossRestart checks that the saved reads keep their
 // blocks after a restart, through one turn, and that the second turn drops
 // them from the store too.

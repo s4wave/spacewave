@@ -67,18 +67,23 @@ type readStore interface {
 // Invariant: a block recorded at time t is in hashes or prev until at least
 // t+readKeepAge, whatever the gap between passes and the age of a loaded
 // generation. A turn moves hashes to prev, and the next turn comes at least
-// readKeepAge later, so a turn alone keeps it. A pass drops both generations
+// readKeepAge later, so a turn alone keeps it. A turn drops both generations
 // at once only when hashes started two ages ago and lastRead is at least
 // readKeepAge old: every key in hashes was then recorded readKeepAge ago, and
 // every key in prev before hashes started. Keys loaded from the store carry
-// no read time, so a load counts them as read at the load. Reads past
-// readSetMax go unrecorded, as do the reads a restart loses before a save.
+// no read time, so a load counts them as read at the load. The eviction
+// routine turns the set on every save tick as well as in each pass, so a
+// generation spans about readKeepAge whether or not the store is past its
+// budget, and readSetMax bounds the distinct reads of one such span. Reads
+// past it go unrecorded, as do the reads a restart loses before a save.
 type readSet struct {
 	// enabled is set while the placement has a resident budget, before the
 	// budget reaches the store, so reads after it are recorded.
 	enabled atomic.Bool
 	// clock returns the current time, time.Now when nil.
 	clock func() time.Time
+	// max bounds the keys of the current generation, readSetMax when zero.
+	max int
 	// mtx guards the fields below.
 	mtx sync.Mutex
 	// store saves the generations, nil to keep them only in memory and while
@@ -116,6 +121,14 @@ func (r *readSet) now() time.Time {
 	return time.Now()
 }
 
+// limit returns the bound on the keys of the current generation.
+func (r *readSet) limit() int {
+	if r.max != 0 {
+		return r.max
+	}
+	return readSetMax
+}
+
 // add records a read of the block with hash h.
 func (r *readSet) add(h *hash.Hash) {
 	// Record nothing without a budget.
@@ -136,7 +149,7 @@ func (r *readSet) add(h *hash.Hash) {
 	// Record the key while the set has room. A key read again counts as a
 	// read now, so the generation it is in does not drop whole.
 	if _, ok := r.hashes[key]; !ok {
-		if len(r.hashes) >= readSetMax {
+		if len(r.hashes) >= r.limit() {
 			return
 		}
 		if r.hashes == nil {
@@ -206,8 +219,8 @@ func (r *readSet) stopLoad() {
 }
 
 // load restores the saved generations and drops the older ones. The newest
-// saved generation is current and the one before it previous; the next pass
-// turns them when they have aged. Reads recorded before the load ends join the
+// saved generation is current and the one before it previous, and they turn as
+// usual once they have aged. Reads recorded before the load ends join the
 // current generation, and their pending keys save to it, which turns them no
 // later than their own generation would: a read is kept for readKeepAge after
 // it. Saves wait for the load, which sets the store last, even when it fails.
@@ -261,7 +274,7 @@ func (r *readSet) load(ctx context.Context, store readStore) error {
 	if !turned[0].IsZero() {
 		pending := r.pending[:0]
 		for _, key := range r.pending {
-			if _, ok := keys[0][key]; ok || len(keys[0]) >= readSetMax {
+			if _, ok := keys[0][key]; ok || len(keys[0]) >= r.limit() {
 				continue
 			}
 			keys[0][key] = struct{}{}
@@ -329,19 +342,52 @@ func saveKeys(ctx context.Context, store readStore, generation time.Time, keys [
 }
 
 // take returns a keep test for an eviction pass: it keeps the blocks read in
-// both generations, so every block read within readKeepAge. It turns the
-// generations once the current one is readKeepAge old, saving the reads of
-// the generation that ended and dropping the saved one before it.
+// both generations, so every block read within readKeepAge. It waits for the
+// load, then turns the set as turn describes.
 func (r *readSet) take(ctx context.Context) (func(*hash.Hash) bool, error) {
-	// Wait for the saved reads, so a pass never evicts on a partial set.
+	// Wait for the saved reads, so a pass never evicts on a partial set, then
+	// turn and save the generations.
 	if err := r.awaitLoad(ctx); err != nil {
 		return nil, err
 	}
+	if err := r.turn(ctx); err != nil {
+		return nil, err
+	}
+
+	// Keep the blocks either generation recorded, and the ones decoded caches
+	// served or live values hold.
+	return func(h *hash.Hash) bool {
+		// Look the key up in both generations.
+		key := newReadKey(h)
+		r.mtx.Lock()
+		_, cur := r.hashes[key]
+		_, prev := r.prev[key]
+		r.mtx.Unlock()
+		return cur || prev || keptByCache(h)
+	}, nil
+}
+
+// turn turns the generations once the current one is readKeepAge old, saves
+// the reads of the generation that ended and the current one's unsaved reads,
+// and drops the saved generations the turn ended. The eviction routine calls
+// it on every save tick and through take in every pass, so the generations
+// turn on time while the store stays under its budget. While a load runs it
+// does nothing, since take waits for the load and saves wait for its store.
+func (r *readSet) turn(ctx context.Context) error {
+	// Leave the set to a running load.
+	r.mtx.Lock()
+	if r.loading != nil {
+		select {
+		case <-r.loading:
+		default:
+			r.mtx.Unlock()
+			return nil
+		}
+	}
 
 	// Turn the generations when the current one is old enough, timing the
-	// first from the first pass. A generation two ages old with no read for
-	// readKeepAge drops both; one read since turns as usual.
-	r.mtx.Lock()
+	// first from the first read or turn. A generation two ages old with no
+	// read for readKeepAge drops both; one read since turns as usual.
 	var ended []readKey
 	var endedGen time.Time
 	turned := false
@@ -367,31 +413,19 @@ func (r *readSet) take(ctx context.Context) (func(*hash.Hash) bool, error) {
 
 	// Save the reads of the generation that ended and the current one, then
 	// drop the saved generations the turn ended.
-	if store != nil {
-		if _, err := saveKeys(ctx, store, endedGen, ended); err != nil {
-			return nil, err
-		}
-		if err := r.save(ctx); err != nil {
-			return nil, err
-		}
-		if turned {
-			if err := store.DropReadsBefore(ctx, dropBefore); err != nil {
-				return nil, err
-			}
-		}
+	if store == nil {
+		return nil
 	}
-
-	// Keep the blocks either generation recorded, and the ones decoded caches
-	// served or live values hold.
-	return func(h *hash.Hash) bool {
-		// Look the key up in both generations.
-		key := newReadKey(h)
-		r.mtx.Lock()
-		_, cur := r.hashes[key]
-		_, prev := r.prev[key]
-		r.mtx.Unlock()
-		return cur || prev || keptByCache(h)
-	}, nil
+	if _, err := saveKeys(ctx, store, endedGen, ended); err != nil {
+		return err
+	}
+	if err := r.save(ctx); err != nil {
+		return err
+	}
+	if !turned {
+		return nil
+	}
+	return store.DropReadsBefore(ctx, dropBefore)
 }
 
 // CacheReadsEnv references the environment variable that stops eviction
@@ -602,11 +636,13 @@ const evictBusyWait = 30 * time.Second
 // evictShortWait after a pass that fell short of the mark. A policy change,
 // such as SetResidentMarks lowering the high mark, starts it at once either
 // way. A pass that ends on a busy database, after its own retries, is retried
-// after evictBusyWait instead of ending the loop. Between passes it saves the
-// recorded reads every readSaveInterval. It logs each pass's start and cause,
-// as passStartLog describes.
+// after evictBusyWait instead of ending the loop. Between passes it turns and
+// saves the recorded reads every readSaveInterval, so their generations turn
+// on time while no pass runs. It logs each pass's start and cause, as
+// passStartLog describes.
 func (p *placementState) runEviction(ctx context.Context, le *logrus.Entry) error {
-	// Save recorded reads between passes and during the shortfall wait.
+	// Turn and save recorded reads between passes and during the shortfall
+	// wait.
 	//gostyle:timer deadline
 	save := time.NewTicker(readSaveInterval)
 	defer save.Stop()
@@ -658,8 +694,8 @@ func (p *placementState) runEviction(ctx context.Context, le *logrus.Entry) erro
 			}
 		}
 
-		// Wait for the next status change or retry, saving the reads
-		// meanwhile.
+		// Wait for the next status change or retry, turning and saving the
+		// reads meanwhile.
 		for waiting := true; waiting; {
 			select {
 			case <-ctx.Done():
@@ -671,7 +707,7 @@ func (p *placementState) runEviction(ctx context.Context, le *logrus.Entry) erro
 			case <-p.policyWake:
 				waiting, cause = false, "wake"
 			case <-save.C:
-				if err := p.reads.save(ctx); err != nil {
+				if err := p.reads.turn(ctx); err != nil {
 					return err
 				}
 			}
