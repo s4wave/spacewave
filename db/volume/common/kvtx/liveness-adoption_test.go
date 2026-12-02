@@ -1096,141 +1096,23 @@ func testLivenessAdoption(t *testing.T) {
 		}
 	})
 
-	t.Run("adoption resumed across reopens", func(t *testing.T) {
-		// An unadopted Volume holds about twenty slices of records
-		// across the passes. Adoptions are cancelled at random slices
-		// three times, each taking over the cursor the one before left,
-		// with the Volume reopening and Land moving, adding and
-		// releasing roots in each gap. A reopen's background adoption
-		// then finishes the run. Its counts, queue and front equal
-		// those a clean adoption reaches on a copy.
-		seed := uint64(time.Now().UnixNano())
-		rng := rand.New(rand.NewPCG(seed, 0))
-		t.Logf("seed %d", seed)
-		store := newGuardedStore(t)
-		setUnadopted(t, store)
-		v, clk := openLivenessVolume(t, store, true)
-		waitAdopted(t, v)
-		ctx := t.Context()
-
-		// Fifty roots each hold a parent of forty leaves of its own and
-		// two of twenty shared ones, beside a hundred blocks no holder
-		// references.
-		tr := testTree{}
-		var names []string
-		leaf := func(name string) string {
-			tr.add(t, name)
-			names = append(names, name)
-			return name
-		}
-		for i := range 20 {
-			leaf("S" + strconv.Itoa(i))
-		}
-		var roots []block.NamedRoot
-		for i := range 50 {
-			kids := []string{"S" + strconv.Itoa(i%20), "S" + strconv.Itoa((i+7)%20)}
-			for j := range 40 {
-				kids = append(kids, leaf("L"+strconv.Itoa(i)+"."+strconv.Itoa(j)))
-			}
-			p := tr.add(t, "P"+strconv.Itoa(i), kids...)
-			names = append(names, "P"+strconv.Itoa(i))
-			roots = append(roots, block.NamedRoot{Name: "r" + strconv.Itoa(i), Ref: p})
-		}
-		for i := range 100 {
-			leaf("G" + strconv.Itoa(i))
-		}
-		observePuts(v)
-		if err := v.SetBucketRoots(ctx, "b", tr.entries(names...), roots); err != nil {
-			t.Fatal(err)
-		}
-		markUnadopted(t, v)
-
-		// Each round stops the reopened Volume's background adoption, which
-		// took the run left at the previous cancel over, and cancels the run
-		// before a random slice, then lands a move, an add and a release
-		// before the next reopen. A run the background finished, or one that
-		// finishes before its cancel, is marked unadopted so a fresh run is
-		// cancelled instead.
-		for round := range 3 {
-			// Stop the background adoption, which leaves the run at its
-			// cursor if it did not finish it.
-			v.adoptCancel()
-			<-v.adoptDone
-			first := resumeCountRoots
-			if livenessState(t, v).GetAdoption() != block_gc.Adoption_ADOPTION_ADOPTING {
-				markUnadopted(t, v)
-				first = adoptCountRoots
-			}
-
-			// Cancel before a random slice of the passes.
-			for {
-				at := first + 1 + rng.IntN(16)
-				adoptCtx, cancel := context.WithCancel(ctx)
-				probe := &adoptProbe{Store: collectorStore{v: v}, at: map[int]func(){at: cancel}}
-				_, err := block_gc.Adopt(adoptCtx, probe, v.now)
-				cancel()
-				if livenessState(t, v).GetAdoption() == block_gc.Adoption_ADOPTION_ADOPTED && first == resumeCountRoots {
-					// The resumed run finished before the cancel, which at
-					// most interrupted its deletion of the marks.
-					t.Logf("round %d: resumed run finished before transaction %d", round, at)
-					markUnadopted(t, v)
-					first = adoptCountRoots
-					continue
-				}
-				if !errors.Is(err, context.Canceled) || len(probe.at) != 0 {
-					t.Fatalf("round %d: adopt = %v with %d cancels left, want canceled", round, err, len(probe.at))
-				}
-				t.Logf("round %d: canceled before transaction %d of a run from transaction %d", round, at, first)
-				break
-			}
-			state := livenessState(t, v)
-			if state.GetAdoption() != block_gc.Adoption_ADOPTION_ADOPTING || state.GetAdoptCursor() == nil {
-				t.Fatalf("round %d: cancel left %v at %v, want adopting at a cursor", round, state.GetAdoption(), state.GetAdoptCursor())
-			}
-
-			// Move a root onto a new parent of a new leaf and two
-			// stored leaves, reference an unheld block, and release
-			// another root.
-			r := strconv.Itoa(round)
-			tr.add(t, "N"+r)
-			m := tr.add(t, "M"+r, "N"+r, "L"+r+".0", "S"+r)
-			err := v.SetBucketRoots(ctx, "b", tr.entries("N"+r, "M"+r), []block.NamedRoot{
-				{Name: "r" + r, Ref: m, Previous: tr["P"+r].Ref},
-				{Name: "g" + r, Ref: tr["G"+r].Ref},
-				{Name: "r" + strconv.Itoa(49-round), Previous: tr["P"+strconv.Itoa(49-round)].Ref},
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			// Reopen. The next round takes the run over.
-			if err := v.Close(); err != nil {
-				t.Fatal(err)
-			}
-			v, clk = openLivenessVolume(t, store, true)
-		}
-
-		// The reopened Volume's background adoption finishes the run, and
-		// the logs net once Grace has passed.
-		waitAdopted(t, v)
-		clk.Add(block_gc.DefaultGrace + time.Second)
-		collectAll(t, v)
-		requireAudit(t, v, 0)
-		resumed := adoptedRecords(t, store)
-
-		// A clean adoption of a copy reaches the same counts, queue and
-		// front.
-		cp := copyAll(t, store)
-		vc, _ := openLivenessVolume(t, cp, true)
-		markUnadopted(t, vc)
-		if _, err := vc.Adopt(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if clean := adoptedRecords(t, cp); !maps.Equal(clean, resumed) {
-			t.Fatalf("resumed adoption left %d records, a clean one %d; differing: %v",
-				len(resumed), len(clean), recordsDiff(resumed, clean))
-		}
-	})
+	// Record slices and timed slices each resume across reopens. A
+	// nanosecond budget ends every timed slice after one step, a key it
+	// visits, so the cancels land between single keys, the cursor's every
+	// position a scan can leave. A budget of some microseconds lets a scan
+	// read several records and the clock end the slice between two it
+	// handles.
+	for _, mode := range []struct {
+		name   string
+		budget time.Duration
+		spread int
+	}{
+		{"records", 0, 16},
+		{"timed", time.Nanosecond, 160},
+		{"timed within a scan", 30 * time.Microsecond, 40},
+	} {
+		testAdoptionResumed(t, mode.name, mode.budget, mode.spread)
+	}
 
 	t.Run("adoption resumed at a phase change", func(t *testing.T) {
 		// An adoption cancelled after the last slice of the child list count
@@ -1636,4 +1518,143 @@ func looseNames(n int) []string {
 		names[i] = "unrelated " + strconv.Itoa(i)
 	}
 	return names
+}
+
+// testAdoptionResumed runs, as subtest "adoption resumed across reopens
+// (name)", adoptions with the slice budget budget cancelled before one of the
+// spread slices after the run's start. An unadopted Volume holds about twenty
+// slices of records across the passes. Adoptions are cancelled at random
+// slices three times, each taking over the cursor the one before left, with
+// the Volume reopening and Land moving, adding and releasing roots in each
+// gap. A reopen's background adoption then finishes the run. Its counts, queue
+// and front equal those a clean adoption reaches on a copy.
+func testAdoptionResumed(t *testing.T, name string, budget time.Duration, spread int) {
+	t.Run("adoption resumed across reopens ("+name+")", func(t *testing.T) {
+		seed := uint64(time.Now().UnixNano())
+		rng := rand.New(rand.NewPCG(seed, 0))
+		t.Logf("seed %d", seed)
+		store := newGuardedStore(t)
+		setUnadopted(t, store)
+		v, clk := openLivenessVolume(t, store, true)
+		waitAdopted(t, v)
+		ctx := t.Context()
+
+		// Fifty roots each hold a parent of forty leaves of its own and
+		// two of twenty shared ones, beside a hundred blocks no holder
+		// references.
+		tr := testTree{}
+		var names []string
+		leaf := func(name string) string {
+			tr.add(t, name)
+			names = append(names, name)
+			return name
+		}
+		for i := range 20 {
+			leaf("S" + strconv.Itoa(i))
+		}
+		var roots []block.NamedRoot
+		for i := range 50 {
+			kids := []string{"S" + strconv.Itoa(i%20), "S" + strconv.Itoa((i+7)%20)}
+			for j := range 40 {
+				kids = append(kids, leaf("L"+strconv.Itoa(i)+"."+strconv.Itoa(j)))
+			}
+			p := tr.add(t, "P"+strconv.Itoa(i), kids...)
+			names = append(names, "P"+strconv.Itoa(i))
+			roots = append(roots, block.NamedRoot{Name: "r" + strconv.Itoa(i), Ref: p})
+		}
+		for i := range 100 {
+			leaf("G" + strconv.Itoa(i))
+		}
+		observePuts(v)
+		if err := v.SetBucketRoots(ctx, "b", tr.entries(names...), roots); err != nil {
+			t.Fatal(err)
+		}
+		markUnadopted(t, v)
+
+		// Each round stops the reopened Volume's background adoption, which
+		// took the run left at the previous cancel over, and cancels the run
+		// before a random slice, then lands a move, an add and a release
+		// before the next reopen. A run the background finished, or one that
+		// finishes before its cancel, is marked unadopted so a fresh run is
+		// cancelled instead.
+		for round := range 3 {
+			// Stop the background adoption, which leaves the run at its
+			// cursor if it did not finish it.
+			v.adoptCancel()
+			<-v.adoptDone
+			first := resumeCountRoots
+			if livenessState(t, v).GetAdoption() != block_gc.Adoption_ADOPTION_ADOPTING {
+				markUnadopted(t, v)
+				first = adoptCountRoots
+			}
+
+			// Cancel before a random slice of the passes.
+			for {
+				at := first + 1 + rng.IntN(spread)
+				adoptCtx, cancel := context.WithCancel(ctx)
+				probe := &adoptProbe{Store: collectorStore{v: v}, at: map[int]func(){at: cancel}, budget: budget}
+				_, err := block_gc.Adopt(adoptCtx, probe, v.now)
+				cancel()
+				if livenessState(t, v).GetAdoption() == block_gc.Adoption_ADOPTION_ADOPTED && first == resumeCountRoots {
+					// The resumed run finished before the cancel, which at
+					// most interrupted its deletion of the marks.
+					t.Logf("round %d: resumed run finished before transaction %d", round, at)
+					markUnadopted(t, v)
+					first = adoptCountRoots
+					continue
+				}
+				if !errors.Is(err, context.Canceled) || len(probe.at) != 0 {
+					t.Fatalf("round %d: adopt = %v with %d cancels left, want canceled", round, err, len(probe.at))
+				}
+				t.Logf("round %d: canceled before transaction %d of a run from transaction %d", round, at, first)
+				break
+			}
+			state := livenessState(t, v)
+			if state.GetAdoption() != block_gc.Adoption_ADOPTION_ADOPTING || state.GetAdoptCursor() == nil {
+				t.Fatalf("round %d: cancel left %v at %v, want adopting at a cursor", round, state.GetAdoption(), state.GetAdoptCursor())
+			}
+
+			// Move a root onto a new parent of a new leaf and two
+			// stored leaves, reference an unheld block, and release
+			// another root.
+			r := strconv.Itoa(round)
+			tr.add(t, "N"+r)
+			m := tr.add(t, "M"+r, "N"+r, "L"+r+".0", "S"+r)
+			err := v.SetBucketRoots(ctx, "b", tr.entries("N"+r, "M"+r), []block.NamedRoot{
+				{Name: "r" + r, Ref: m, Previous: tr["P"+r].Ref},
+				{Name: "g" + r, Ref: tr["G"+r].Ref},
+				{Name: "r" + strconv.Itoa(49-round), Previous: tr["P"+strconv.Itoa(49-round)].Ref},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Reopen. The next round takes the run over.
+			if err := v.Close(); err != nil {
+				t.Fatal(err)
+			}
+			v, clk = openLivenessVolume(t, store, true)
+		}
+
+		// The reopened Volume's background adoption finishes the run, and
+		// the logs net once Grace has passed.
+		waitAdopted(t, v)
+		clk.Add(block_gc.DefaultGrace + time.Second)
+		collectAll(t, v)
+		requireAudit(t, v, 0)
+		resumed := adoptedRecords(t, store)
+
+		// A clean adoption of a copy reaches the same counts, queue and
+		// front.
+		cp := copyAll(t, store)
+		vc, _ := openLivenessVolume(t, cp, true)
+		markUnadopted(t, vc)
+		if _, err := vc.Adopt(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if clean := adoptedRecords(t, cp); !maps.Equal(clean, resumed) {
+			t.Fatalf("resumed adoption left %d records, a clean one %d; differing: %v",
+				len(resumed), len(clean), recordsDiff(resumed, clean))
+		}
+	})
 }

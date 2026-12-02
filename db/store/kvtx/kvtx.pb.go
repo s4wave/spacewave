@@ -145,6 +145,17 @@ type Config struct {
 	// to the strict refusal without a build. Remove the switch once the rule
 	// has run in production.
 	AdoptStrictListless bool `protobuf:"varint,15,opt,name=adopt_strict_listless,json=adoptStrictListless,proto3" json:"adoptStrictListless,omitempty"`
+	// CollectorRecordSlices bounds each GC upkeep slice by records alone, as
+	// before the time cap: an adoption slice reads up to a fixed number of
+	// records of each kind, stepping over every deleted key before them in
+	// one seek, and a list rebuild writes each batch of lists in one
+	// transaction, however long either holds the store's writer. With the
+	// switch off (the default setting), each adoption slice and each rebuild
+	// transaction ends once its own work passes a time budget, counting each
+	// deleted key it steps over as work, and resumes at the key where it
+	// stopped. This switch goes back to the record-bounded slices without a
+	// build. Remove the switch once the time cap has run in production.
+	CollectorRecordSlices bool `protobuf:"varint,16,opt,name=collector_record_slices,json=collectorRecordSlices,proto3" json:"collectorRecordSlices,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -216,6 +227,13 @@ func (x *Config) GetAdoptStrictListless() bool {
 	return false
 }
 
+func (x *Config) GetCollectorRecordSlices() bool {
+	if x != nil {
+		return x.CollectorRecordSlices
+	}
+	return false
+}
+
 func (m *Config) CloneVT() *Config {
 	if m == nil {
 		return (*Config)(nil)
@@ -230,6 +248,7 @@ func (m *Config) CloneVT() *Config {
 	r.CollectorKeepUnreferenced = m.CollectorKeepUnreferenced
 	r.CollectorRecountOnRewrite = m.CollectorRecountOnRewrite
 	r.AdoptStrictListless = m.AdoptStrictListless
+	r.CollectorRecordSlices = m.CollectorRecordSlices
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -271,6 +290,9 @@ func (this *Config) EqualVT(that *Config) bool {
 		return false
 	}
 	if this.AdoptStrictListless != that.AdoptStrictListless {
+		return false
+	}
+	if this.CollectorRecordSlices != that.CollectorRecordSlices {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -377,6 +399,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("adoptStrictListless")
 		s.WriteBool(x.AdoptStrictListless)
 	}
+	if x.CollectorRecordSlices || s.HasField("collectorRecordSlices") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("collectorRecordSlices")
+		s.WriteBool(x.CollectorRecordSlices)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -421,6 +448,9 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "adopt_strict_listless", "adoptStrictListless":
 			s.AddField("adopt_strict_listless")
 			x.AdoptStrictListless = s.ReadBool()
+		case "collector_record_slices", "collectorRecordSlices":
+			s.AddField("collector_record_slices")
+			x.CollectorRecordSlices = s.ReadBool()
 		}
 	})
 }
@@ -458,6 +488,13 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.CollectorRecordSlices {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.CollectorRecordSlices)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x80
 	}
 	if m.AdoptStrictListless {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.AdoptStrictListless)
@@ -522,6 +559,7 @@ func (m *Config) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.CollectorKeepUnreferenced)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.CollectorRecountOnRewrite)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.AdoptStrictListless)
+	n += protobuf_go_lite.SizeBoolNonZero(2, m.CollectorRecordSlices)
 	n += len(m.unknownFields)
 	return n
 }
@@ -568,6 +606,10 @@ func (x *Config) MarshalProtoText() string {
 	if x.AdoptStrictListless != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "adopt_strict_listless")
 		protobuf_go_lite.TextWriteBool(&sb, x.AdoptStrictListless)
+	}
+	if x.CollectorRecordSlices != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "collector_record_slices")
+		protobuf_go_lite.TextWriteBool(&sb, x.CollectorRecordSlices)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -688,6 +730,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.AdoptStrictListless = bool(v)
+		case 16:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CollectorRecordSlices", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CollectorRecordSlices = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

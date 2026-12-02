@@ -62,6 +62,12 @@ func (s collectorStore) AdoptStrictListless() bool {
 	return s.v.adoptStrictListless
 }
 
+// UpkeepSliceBudget returns how long each adoption slice and list rebuild
+// transaction may hold the writer, the Volume's slice budget.
+func (s collectorStore) UpkeepSliceBudget() time.Duration {
+	return s.v.sliceBudget
+}
+
 // AdoptProgress logs an adoption in progress once an interval, so a Volume
 // that adopts for hours shows its pass and how far it has come. One adoption
 // runs at a time, under adoptMu, which guards adoptLogged.

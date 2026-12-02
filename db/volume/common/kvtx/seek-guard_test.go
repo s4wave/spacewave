@@ -436,6 +436,83 @@ type seekGuardIterator struct {
 	started bool
 	// err records a guard failure after the underlying cursor closes.
 	err error
+	// show stands the cursor on each committed deletion in the prefix, as a
+	// store with tombstones does under kvtx.ShowDeleted, so a move crosses
+	// none.
+	show bool
+	// del is, with show, the next committed deletion at or after the cursor
+	// that no live key shadows, or nil for none.
+	del []byte
+	// onDel reports, with show, that the cursor stands on del.
+	onDel bool
+}
+
+// ShowDeleted makes a forward iterator visit the committed deletions as
+// deleted keys, one move each.
+func (i *seekGuardIterator) ShowDeleted() bool {
+	i.show = !i.reverse
+	return i.show
+}
+
+// Deleted reports whether the cursor stands on a committed deletion.
+func (i *seekGuardIterator) Deleted() bool {
+	return i.onDel
+}
+
+// Valid reports whether the cursor stands on a live or deleted key.
+func (i *seekGuardIterator) Valid() bool {
+	return i.onDel || i.Iterator.Valid()
+}
+
+// Key returns the key the cursor stands on.
+func (i *seekGuardIterator) Key() []byte {
+	if i.onDel {
+		return i.del
+	}
+	return i.Iterator.Key()
+}
+
+// Value returns the live key's value, or nil on a deleted key.
+func (i *seekGuardIterator) Value() ([]byte, error) {
+	if i.onDel {
+		return nil, nil
+	}
+	return i.Iterator.Value()
+}
+
+// ValueCopy copies the live key's value, or returns nil on a deleted key.
+func (i *seekGuardIterator) ValueCopy(dst []byte) ([]byte, error) {
+	if i.onDel {
+		return nil, nil
+	}
+	return i.Iterator.ValueCopy(dst)
+}
+
+// nextDeleted returns the first committed deletion in the prefix at or
+// after from, or after it when past is set, or nil for none.
+func (i *seekGuardIterator) nextDeleted(from []byte, past bool) []byte {
+	var out []byte
+	i.tx.store.mtx.Lock()
+	defer i.tx.store.mtx.Unlock()
+	i.tx.store.deleted.Ascend(string(from), func(key string) bool {
+		if past && key == string(from) {
+			return true
+		}
+		if strings.HasPrefix(key, string(i.prefix)) {
+			out = []byte(key)
+		}
+		return false
+	})
+	return out
+}
+
+// settleDeleted places the cursor on the smaller of the live key and del,
+// passing a deletion a live key shadows: one this transaction set again.
+func (i *seekGuardIterator) settleDeleted() {
+	if i.del != nil && i.Iterator.Valid() && bytes.Equal(i.del, i.Iterator.Key()) {
+		i.del = i.nextDeleted(i.del, true)
+	}
+	i.onDel = i.del != nil && (!i.Iterator.Valid() || bytes.Compare(i.del, i.Iterator.Key()) < 0)
 }
 
 // Err returns the first error that ended iteration.
@@ -450,6 +527,18 @@ func (i *seekGuardIterator) Seek(key []byte) error {
 		return cmp.Or(i.err, err)
 	}
 
+	// Stand on the first deletion at or after key when showing them.
+	if i.show {
+		i.started = true
+		from := key
+		if bytes.Compare(from, i.prefix) < 0 {
+			from = i.prefix
+		}
+		i.del = i.nextDeleted(from, false)
+		i.settleDeleted()
+		return nil
+	}
+
 	// Count from the requested position even when the prefix is exhausted.
 	i.started = true
 	return i.moved(key, false)
@@ -457,6 +546,11 @@ func (i *seekGuardIterator) Seek(key []byte) error {
 
 // Next checks the gap from the previous position to the next live key.
 func (i *seekGuardIterator) Next() bool {
+	// Step to the next live or deleted key when showing deletions.
+	if i.show {
+		return i.nextShown()
+	}
+
 	// Take the first move or advance from a live key only once.
 	if i.started && !i.Valid() {
 		return false
@@ -468,6 +562,25 @@ func (i *seekGuardIterator) Next() bool {
 	// Charge the gap, including an exhausted prefix's last interval.
 	err := i.moved(from, true)
 	return found && err == nil
+}
+
+// nextShown steps a cursor that shows deletions to the next live or deleted
+// key, crossing none.
+func (i *seekGuardIterator) nextShown() bool {
+	switch {
+	case !i.started:
+		i.started = true
+		i.Iterator.Next()
+		i.del = i.nextDeleted(i.prefix, false)
+	case i.onDel:
+		i.del = i.nextDeleted(i.del, true)
+	case i.Iterator.Valid():
+		i.Iterator.Next()
+	default:
+		return false
+	}
+	i.settleDeleted()
+	return i.Valid()
 }
 
 // moved charges the skipped range after a successful cursor operation.
@@ -491,7 +604,7 @@ var (
 	_ kvtx.WriterQueueStore   = (*seekGuard)(nil)
 	_ kvtx.OrderedCommitStore = (*orderedSeekGuard)(nil)
 	_ kvtx.OrderedCommitTx    = (*seekGuardTx)(nil)
-	_ kvtx.Iterator           = (*seekGuardIterator)(nil)
+	_ kvtx.DeletedIterator    = (*seekGuardIterator)(nil)
 )
 
 // CaptureDurability forwards the fixed backing-store prefix.

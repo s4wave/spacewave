@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"slices"
+	"time"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
@@ -95,6 +96,10 @@ type ListRebuild struct {
 	pending []pendingList
 	// res counts the results.
 	res ListRebuildResult
+	// budget is how long each write transaction's own work holds the
+	// writer, as UpkeepSlices describes, or zero for one transaction per
+	// batch.
+	budget time.Duration
 }
 
 // pendingList is one block Verify or Undecodable queued.
@@ -125,7 +130,7 @@ func OpenListRebuild(ctx context.Context, store Store) (*ListRebuild, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &ListRebuild{store: store}, nil
+	return &ListRebuild{store: store, budget: upkeepBudget(store)}, nil
 }
 
 // OpenListCheck starts a dry run of a list rebuild of store, in any state:
@@ -199,59 +204,74 @@ const (
 	listDropped
 )
 
-// flush writes the pending lists in one transaction while no adoption
-// counts and the generation is Open, or on a dry run compares them in one
-// read snapshot, then lets a waiting writer in. The rebuild is upkeep a later
-// run redoes, so its transactions take background admission whatever context
-// the walker passes, and a foreground writer waits behind at most one batch.
+// flush writes the pending lists while no adoption counts and the
+// generation is Open, in transactions each bounded by the budget, or on a
+// dry run compares them in one read snapshot, letting a waiting writer in
+// after each. The rebuild is upkeep a later run redoes, so its transactions
+// take background admission whatever context the walker passes, and a
+// foreground writer waits behind at most one transaction: the budget and one
+// list past it, or one batch without a budget. Each transaction rechecks that
+// the Volume is rebuildable, and each committed one takes its lists off the
+// pending batch and adds their tally, so a flush an error stops keeps exactly
+// the lists not yet written pending, and a retry counts none twice.
 func (r *ListRebuild) flush(ctx context.Context) error {
-	// Nothing is pending.
-	if len(r.pending) == 0 {
-		return nil
-	}
-
 	// Compare each marked list on a dry run.
-	var res ListRebuildResult
-	if r.dryRun {
+	if r.dryRun && len(r.pending) != 0 {
+		var res ListRebuildResult
+		var n int
 		err := r.store.View(ctx, func(rec *Records) error {
+			var err error
 			res = r.res.samples()
-			_, _, err := r.apply(ctx, rec, &res, false)
+			_, _, n, err = r.apply(ctx, rec, &res, false, sliceClock{})
 			return err
 		})
-		return r.added(ctx, res, err)
+		return r.added(ctx, res, n, err)
 	}
 
-	// Write each list from its refs.
-	err := r.store.Update(block.WithBackground(ctx), func(rec *Records, _ block.StoreOps) error {
-		// Refuse a Volume an adoption is counting or the settle flipped.
-		res = r.res.samples()
-		state, err := rec.GetState(ctx)
-		if err != nil {
-			return err
-		}
-		if err := rebuildable(state); err != nil {
-			return err
-		}
+	// Write each list from its refs, a slice at a time.
+	for len(r.pending) != 0 {
+		var res ListRebuildResult
+		var n int
+		err := r.store.Update(block.WithBackground(ctx), func(rec *Records, _ block.StoreOps) error {
+			// Refuse a Volume an adoption is counting or the settle flipped.
+			clk := startClock(r.budget)
+			res, n = r.res.samples(), 0
+			state, err := rec.GetState(ctx)
+			if err != nil {
+				return err
+			}
+			if err := rebuildable(state); err != nil {
+				return err
+			}
 
-		// Verify each block, then log the gained children's ups, or record
-		// a recount the counts owe.
-		rewrote, ups, err := r.apply(ctx, rec, &res, true)
-		if err != nil || !rewrote {
+			// Verify the slice's blocks, then log the gained children's
+			// ups, or record a recount the counts owe.
+			rewrote, ups, handled, err := r.apply(ctx, rec, &res, true, clk)
+			if err != nil {
+				return err
+			}
+			n = handled
+			if !rewrote {
+				return nil
+			}
+			return logRebuilt(ctx, rec, state, ups)
+		})
+		if err := r.added(ctx, res, n, err); err != nil {
 			return err
 		}
-		return logRebuilt(ctx, rec, state, ups)
-	})
-	return r.added(ctx, res, err)
+	}
+	return nil
 }
 
-// added adds a flushed batch's tally res, unless the batch failed with err,
-// and lets a waiting writer in.
-func (r *ListRebuild) added(ctx context.Context, res ListRebuildResult, err error) error {
+// added adds the tally res of a committed slice that handled the first n
+// pending lists, takes them off the batch, and lets a waiting writer in. A
+// slice that failed with err changes nothing.
+func (r *ListRebuild) added(ctx context.Context, res ListRebuildResult, n int, err error) error {
 	if err != nil {
 		return err
 	}
 	r.res.add(res)
-	r.pending = r.pending[:0]
+	r.pending = slices.Delete(r.pending, 0, n)
 	return context.Cause(ctx)
 }
 
@@ -275,10 +295,11 @@ func logRebuilt(ctx context.Context, rec *Records, state *LivenessState, ups [][
 	return rec.noteRewrite(ctx, state)
 }
 
-// apply verifies each pending block in rec, counting into res, writing the
-// lists when write is set and otherwise counting what it would write, and
-// reports whether a list gained a child and, when writing, the children the
-// written lists gained, which lack the holder each list now gives them. A
+// apply verifies the pending blocks in rec in order until clk is spent,
+// counting into res, writing the lists when write is set and otherwise
+// counting what it would write, and reports whether a list gained a child,
+// when writing the children the written lists gained, which lack the holder
+// each list now gives them, and how many blocks it handled, at least one. A
 // block's refs gain each named hash, as VerifyNamedAs describes.
 //
 // Invariant: an undecodable read changes no list. An uncertain read carries no
@@ -286,10 +307,15 @@ func logRebuilt(ctx context.Context, rec *Records, state *LivenessState, ups [][
 // decoding walk wrote from the block's content, keeps its mark and children,
 // and an unmarked list stays where it is, on the front and run while held,
 // with every child it records.
-func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildResult, write bool) (bool, [][]byte, error) {
+func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildResult, write bool, clk sliceClock) (bool, [][]byte, int, error) {
 	var rewrote bool
 	var ups [][]byte
-	for _, p := range r.pending {
+	for i, p := range r.pending {
+		// End the slice once the clock is spent.
+		if i != 0 && clk.spent() {
+			return rewrote, ups, i, nil
+		}
+
 		// Hold each named block, which EncodeChildren dedups against refs.
 		if len(p.named) != 0 {
 			p.entry = &block.PutBatchEntry{Ref: p.entry.Ref, Refs: append(slices.Clip(p.entry.Refs), p.named...)}
@@ -299,13 +325,13 @@ func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildR
 		key := BlockKey(p.entry.Ref)
 		value, listed, err := rec.tx.Get(ctx, rec.key(kindChildren, key))
 		if err != nil {
-			return false, nil, err
+			return false, nil, 0, err
 		}
 		marked := listed && listMarked(value)
 		var lacking bool
 		if marked {
 			if lacking, err = res.compareMarked(p, value); err != nil {
-				return false, nil, err
+				return false, nil, 0, err
 			}
 		}
 
@@ -327,7 +353,7 @@ func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildR
 			verdict, err = judgeList(value, listed, p)
 		}
 		if err != nil {
-			return false, nil, err
+			return false, nil, 0, err
 		}
 		switch verdict {
 		case listRewritten:
@@ -341,7 +367,7 @@ func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildR
 			res.DroppedSample = sample(res.DroppedSample, p.entry.Ref)
 		}
 	}
-	return rewrote, ups, nil
+	return rewrote, ups, len(r.pending), nil
 }
 
 // judgeList returns what verifyOne would do with a list value, listed or

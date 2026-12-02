@@ -150,6 +150,19 @@ export interface Config {
    * has run in production.
    */
   adoptStrictListless?: boolean
+  /**
+   * CollectorRecordSlices bounds each GC upkeep slice by records alone, as
+   * before the time cap: an adoption slice reads up to a fixed number of
+   * records of each kind, stepping over every deleted key before them in
+   * one seek, and a list rebuild writes each batch of lists in one
+   * transaction, however long either holds the store's writer. With the
+   * switch off (the default setting), each adoption slice and each rebuild
+   * transaction ends once its own work passes a time budget, counting each
+   * deleted key it steps over as work, and resumes at the key where it
+   * stopped. This switch goes back to the record-bounded slices without a
+   * build. Remove the switch once the time cap has run in production.
+   */
+  collectorRecordSlices?: boolean
 }
 
 export const Config: MessageType<Config> =
@@ -163,4 +176,5 @@ export const Config: MessageType<Config> =
     [13, 'collector_keep_unreferenced', 8],
     [14, 'collector_recount_on_rewrite', 8],
     [15, 'adopt_strict_listless', 8],
+    [16, 'collector_record_slices', 8],
   ])

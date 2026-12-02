@@ -764,7 +764,7 @@ func TestListVerifierRevision(t *testing.T) {
 	}
 	rb := &ListRebuild{pending: []pendingList{{entry: &block.PutBatchEntry{Ref: parent}, undecodable: true}}}
 	var res ListRebuildResult
-	if _, _, err := rb.apply(ctx, rec, &res, true); err != nil {
+	if _, _, _, err := rb.apply(ctx, rec, &res, true, sliceClock{}); err != nil {
 		t.Fatal(err)
 	}
 	children, source, err := rec.GetChildList(ctx, parent)
@@ -794,7 +794,7 @@ func TestListVerifierRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	rb = &ListRebuild{pending: []pendingList{{entry: &block.PutBatchEntry{Ref: copied}, undecodable: true}}}
-	if _, _, err := rb.apply(ctx, rec, &res, true); err != nil {
+	if _, _, _, err := rb.apply(ctx, rec, &res, true, sliceClock{}); err != nil {
 		t.Fatal(err)
 	}
 	children, source, err = rec.GetChildList(ctx, copied)
