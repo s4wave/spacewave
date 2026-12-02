@@ -38,6 +38,7 @@ func newDebugCommand(_ func() cli_entrypoint.CliBus, upgrade *FormatUpgrade) *cl
 			newDebugVolumePackIndexMergeCommand(),
 			newDebugVolumeUnpackedCommand(),
 			newDebugColdPacksCommand(),
+			newDebugPackReclaimCommand(),
 			newDebugFTPSSmokeCommand(),
 			newDebugVolumeSwitchCommand(),
 			newDebugPayloadRestoreCommand(upgrade),
