@@ -118,7 +118,6 @@ func TestEvaluateMatchesSuppressesWorseLinkAfterBetterLinkReady(t *testing.T) {
 	c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		c.solicitations[ss] = struct{}{}
 		for _, ls := range []*linkState{lan, relayed} {
-			ls := ls
 			c.links[ls.ml.GetLinkUUID()] = ls
 			ls.localExchange = local
 			ls.remoteExchange = remote
@@ -181,7 +180,6 @@ func TestEvaluateMatchesOpensLegacyPairOnEveryLink(t *testing.T) {
 	c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		c.solicitations[ss] = struct{}{}
 		for _, ls := range []*linkState{lan, relayed} {
-			ls := ls
 			c.links[ls.ml.GetLinkUUID()] = ls
 		}
 		broadcast()

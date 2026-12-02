@@ -2,6 +2,7 @@ package link
 
 import (
 	"context"
+	"slices"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/directive"
@@ -95,10 +96,8 @@ func newBestLinkWatch(
 // track adds an attached link to the live set.
 func (w *bestLinkWatch) track(ml MountedLink) {
 	w.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		for _, existing := range w.links {
-			if existing == ml {
-				return
-			}
+		if slices.Contains(w.links, ml) {
+			return
 		}
 		w.links = append(w.links, ml)
 		broadcast()
