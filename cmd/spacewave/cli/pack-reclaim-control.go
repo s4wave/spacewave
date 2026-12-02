@@ -48,7 +48,7 @@ func (packReclaimControlHandler) InvokeMethod(serviceID, methodID string, strm s
 		if err != nil {
 			return true, err
 		}
-		block_store_s3.SetReclaimMode(mode)
+		prev = block_store_s3.SwapReclaimMode(mode)
 	}
 	if err := strm.MsgSend(wrapperspb.String(prev.String())); err != nil {
 		return true, err

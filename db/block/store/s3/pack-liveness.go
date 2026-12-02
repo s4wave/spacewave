@@ -21,8 +21,8 @@ import (
 //   - addWritten seeds it in the pack's first index transaction, every block
 //     live.
 //   - A write that points a block's h row at another pack decrements the pack
-//     the row named, in the same transaction: only the pack an h row names
-//     holds the block's live copy.
+//     the row named, read in a snapshot just before the write's transaction:
+//     the pack an h row names holds the block's serving copy.
 //   - The cleaner decrements a pack for each block the Volume removed that the
 //     pack's h row names and that the collector reports dead.
 //
@@ -41,7 +41,10 @@ import (
 //   - A Volume removal decrements a pack only after live reports the block
 //     dead, since an eviction removes a block the collector still tracks.
 //   - A recount writes an absolute row, counted from the keys the pack holds
-//     whose h row names its number and that live reports live.
+//     that live reports live, less those whose h row proves another
+//     registered pack serves them. A copy counts dead only on that proof, so a
+//     row that is missing or names a removed, held or shared pack never hides
+//     the only copy of a live block.
 //
 // A lost decrement (a crash between the Volume's commit and the index's, a
 // full queue, a recount overwriting a decrement it raced) leaves a row that
@@ -212,19 +215,46 @@ func (x *packIndex) soleOwner(num uint32) (string, bool) {
 	return id, id != ""
 }
 
-// noteMove reads the h row at rowKey in tx before a write points it at pack
-// num, and records the loss of the live copy in the pack it named.
-func (x *packIndex) noteMove(ctx context.Context, tx kvtx.Tx, rowKey []byte, num uint32, deltas liveDeltas) error {
-	// Decrement the pack the old row named, when it is another pack.
-	value, ok, err := tx.Get(ctx, rowKey)
-	if err != nil || !ok {
-		return err
+// servedElsewhere reports whether an h row naming rowNum proves that a pack
+// other than the one numbered own serves the block: rowNum is another number
+// the table maps to one registered pack alone. A removed, held, shared or
+// unknown number proves nothing, so the block's copy in own still counts.
+func (x *packIndex) servedElsewhere(rowNum, own uint32) bool {
+	// Only another number the table maps to one pack alone names a server.
+	x.mtx.RLock()
+	defer x.mtx.RUnlock()
+	if rowNum == own || int(rowNum) >= len(x.ids) || x.shared[rowNum] {
+		return false
 	}
-	old, ok := parseHashValue(value)
-	if ok && old.num != num {
-		deltas.add(x, old, -1)
+
+	// That pack serves the block while it is registered.
+	id := x.ids[rowNum]
+	return id != "" && x.held[id] == PackRegistered
+}
+
+// readMoves reads the h rows of keys in one read snapshot, before a write
+// points them at pack num, and returns the loss of the live copy in each other
+// pack a row named.
+func (x *packIndex) readMoves(ctx context.Context, keys [][]byte, num uint32) (liveDeltas, error) {
+	// Read every row in one snapshot.
+	tx, err := x.store.NewTransaction(ctx, false)
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	defer tx.Discard()
+
+	// Decrement the pack each old row named, when it is another pack.
+	deltas := make(liveDeltas)
+	for _, key := range keys {
+		value, ok, err := tx.Get(ctx, hashRowKey(key))
+		if err != nil {
+			return nil, err
+		}
+		if old, parsed := parseHashValue(value); ok && parsed && old.num != num {
+			deltas.add(x, old, -1)
+		}
+	}
+	return deltas, nil
 }
 
 // packNum returns the number of registered or held pack id.
