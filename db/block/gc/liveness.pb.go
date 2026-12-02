@@ -441,6 +441,13 @@ type AdoptCursor struct {
 	// transaction: a build without the cursor carries it through a claim of its
 	// own as an unknown field, and its counts are not the cursor's.
 	Run string `protobuf:"bytes,8,opt,name=run,proto3" json:"run,omitempty"`
+	// List is the child list the children pass stopped inside, after After,
+	// when a timed slice's clock ran out between two chunks of its children.
+	// Empty otherwise. The pass counted List's children through Child, in the
+	// list's key order, and none after it.
+	List []byte `protobuf:"bytes,9,opt,name=list,proto3" json:"list,omitempty"`
+	// Child is the last child of List the pass counted, or empty with List.
+	Child []byte `protobuf:"bytes,10,opt,name=child,proto3" json:"child,omitempty"`
 }
 
 func (x *AdoptCursor) Reset() {
@@ -503,6 +510,20 @@ func (x *AdoptCursor) GetRun() string {
 		return x.Run
 	}
 	return ""
+}
+
+func (x *AdoptCursor) GetList() []byte {
+	if x != nil {
+		return x.List
+	}
+	return nil
+}
+
+func (x *AdoptCursor) GetChild() []byte {
+	if x != nil {
+		return x.Child
+	}
+	return nil
 }
 
 // Release is the release of the children of a freed block whose child list is
@@ -634,6 +655,8 @@ func (m *AdoptCursor) CloneVT() *AdoptCursor {
 	r.Unknown = m.Unknown
 	r.Run = m.Run
 	r.After = protobuf_go_lite.CloneBytes(m.After)
+	r.List = protobuf_go_lite.CloneBytes(m.List)
+	r.Child = protobuf_go_lite.CloneBytes(m.Child)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -813,6 +836,12 @@ func (this *AdoptCursor) EqualVT(that *AdoptCursor) bool {
 		return false
 	}
 	if this.Run != that.Run {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.List, that.List) {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Child, that.Child) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1236,6 +1265,16 @@ func (x *AdoptCursor) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("run")
 		s.WriteString(x.Run)
 	}
+	if len(x.List) > 0 || s.HasField("list") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("list")
+		s.WriteBytes(x.List)
+	}
+	if len(x.Child) > 0 || s.HasField("child") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("child")
+		s.WriteBytes(x.Child)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1277,6 +1316,12 @@ func (x *AdoptCursor) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "run":
 			s.AddField("run")
 			x.Run = s.ReadString()
+		case "list":
+			s.AddField("list")
+			x.List = s.ReadBytes()
+		case "child":
+			s.AddField("child")
+			x.Child = s.ReadBytes()
 		}
 	})
 }
@@ -1575,6 +1620,16 @@ func (m *AdoptCursor) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.Child) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Child)
+		i--
+		dAtA[i] = 0x52
+	}
+	if len(m.List) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.List)
+		i--
+		dAtA[i] = 0x4a
+	}
 	if len(m.Run) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Run)
 		i--
@@ -1743,6 +1798,8 @@ func (m *AdoptCursor) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Queued)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Unknown)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Run)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.List)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Child)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1894,6 +1951,14 @@ func (x *AdoptCursor) MarshalProtoText() string {
 	if x.Run != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "run")
 		protobuf_go_lite.TextWriteString(&sb, x.Run)
+	}
+	if len(x.List) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "list")
+		protobuf_go_lite.TextWriteBytes(&sb, x.List)
+	}
+	if len(x.Child) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "child")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Child)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2277,6 +2342,22 @@ func (m *AdoptCursor) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Run = v
+		case 9:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field List", wireType)
+			}
+			m.List, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.List, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 10:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Child", wireType)
+			}
+			m.Child, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Child, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
