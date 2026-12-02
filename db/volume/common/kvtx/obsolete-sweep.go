@@ -17,10 +17,11 @@ import (
 var legacyGraphKinds = []byte{'a', 'f', 'g', 'h', 'i', 'l', 'm', 'n', 'p', 'r', 's', 'w', 'y'}
 
 // obsoleteSweepKeys bounds the keys one obsolete sweep transaction deletes.
-// A transaction of 256 deletes holds the writer about a millisecond on s4db,
-// at about 3 us a key, so a commit that arrives during one waits at most
-// that long. The background turn lets every waiting commit in before the
-// next transaction.
+// The transaction reads and looks up the old values of its keys before it
+// takes s4db's writer, as withDirectOptimistic describes, and holds it only
+// to write the warmed deletes, about 3 us a key, so a commit that arrives
+// during one waits about a millisecond. The background turn lets every
+// waiting commit in before the next transaction.
 const obsoleteSweepKeys = 256
 
 // runObsoleteSweep deletes the records of each kind the state records as
@@ -63,25 +64,28 @@ func (v *Volume) runObsoleteSweep(ctx context.Context, kinds []byte) {
 }
 
 // sweepObsoletePrefix deletes every key under prefix, obsoleteSweepKeys per
-// transaction.
+// transaction, each run optimistically. A rerun of a batch starts from the
+// key the last committed batch reached, so it skips no key.
 func (v *Volume) sweepObsoletePrefix(ctx context.Context, prefix []byte) error {
 	var after []byte
 	for {
 		// Delete the next batch, from the last key the batch before reached.
 		var deleted int
-		err := v.withDirectAtomic(ctx, func(p *physicalTx) error {
+		var last []byte
+		err := v.withDirectOptimistic(ctx, func(p *physicalTx) error {
 			// Delete through a view of the transaction that records its
 			// writes, so the transaction commits them.
 			vtx, err := p.store.NewTransaction(ctx, true)
 			if err != nil {
 				return err
 			}
-			deleted, after, err = deletePrefixBatch(ctx, vtx, prefix, after, obsoleteSweepKeys)
+			deleted, last, err = deletePrefixBatch(ctx, vtx, prefix, after, obsoleteSweepKeys)
 			return err
 		})
 		if err != nil || deleted < obsoleteSweepKeys {
 			return err
 		}
+		after = last
 		if err := context.Cause(ctx); err != nil {
 			return err
 		}
