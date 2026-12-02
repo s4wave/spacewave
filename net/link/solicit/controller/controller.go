@@ -1336,25 +1336,36 @@ func (c *Controller) evaluateMatches(
 	// Register each pair once and open it from the lower peer.
 	for _, match := range matches {
 		matchKey := encodeSolicitationMatch(ls, match)
-		var exists, linkActive bool
+		var exists, linkActive, outranked bool
 		c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+			// Register the pair against the live link state under the lock.
 			linkActive = c.controlStreamLinkActiveLocked(ls)
 			if !linkActive {
 				return
 			}
 			_, exists = ls.matched[matchKey]
-			if !exists {
-				ls.matched[matchKey] = false
-				if ls.localIsLower {
-					key := solicitationOpenKey{
-						linkUUID: ls.ml.GetLinkUUID(),
-						match:    matchKey,
-					}
-					c.opens[key] = solicitationOpen{ls: ls, match: match}
+			if exists {
+				return
+			}
+
+			// A strictly better ready link carries this pair, so it opens
+			// there. Record the pair resolved so this link settles without
+			// waiting for a stream that never opens here.
+			if c.betterMatchLinkLocked(ls, match) != nil {
+				outranked = true
+				ls.matched[matchKey] = true
+				return
+			}
+			ls.matched[matchKey] = false
+			if ls.localIsLower {
+				key := solicitationOpenKey{
+					linkUUID: ls.ml.GetLinkUUID(),
+					match:    matchKey,
 				}
+				c.opens[key] = solicitationOpen{ls: ls, match: match}
 			}
 		})
-		if !linkActive || exists {
+		if !linkActive || exists || outranked {
 			continue
 		}
 
@@ -1366,6 +1377,10 @@ func (c *Controller) evaluateMatches(
 			c.startOpenRoutine(key)
 		}
 	}
+
+	// Resolve the pending pairs of strictly-worse links this exchange
+	// carries, so those links never wait for streams that open here.
+	c.resolveOutrankedMatches(ls)
 }
 
 // startOpenRoutine registers an opening and removes the keyed entry if its
