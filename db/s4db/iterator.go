@@ -50,6 +50,9 @@ type Iterator struct {
 	prefix []byte
 	// reverse iterates in descending order.
 	reverse bool
+	// showDeleted stands on deleted keys instead of stepping over them, as
+	// ShowDeleted describes.
+	showDeleted bool
 	// started is set once the iterator is positioned.
 	started bool
 	// ok reports whether the iterator is on an entry.
@@ -101,9 +104,25 @@ func (it *Iterator) Key() []byte {
 	return it.cur
 }
 
-// Value returns the current value.
+// ShowDeleted makes the iterator stand on each deleted key it reaches, as an
+// entry whose Deleted is set and whose Value is nil, instead of stepping over
+// every deleted key before the next live one inside one Seek or Next. A
+// caller that bounds its work by time so counts each tombstone as a step.
+// Call it before the first Seek or Next. It always takes effect.
+func (it *Iterator) ShowDeleted() bool {
+	it.showDeleted = true
+	return true
+}
+
+// Deleted reports whether the iterator stands on a deleted key, which it
+// does only after ShowDeleted.
+func (it *Iterator) Deleted() bool {
+	return it.Valid() && it.ent.del
+}
+
+// Value returns the current value, nil on a deleted key.
 func (it *Iterator) Value() ([]byte, error) {
-	if !it.Valid() {
+	if !it.Valid() || it.ent.del {
 		return nil, it.err
 	}
 	if it.ent.buffered {
@@ -115,7 +134,7 @@ func (it *Iterator) Value() ([]byte, error) {
 // ValueLen returns the current value's length without reading a value chunk.
 func (it *Iterator) ValueLen() int {
 	switch {
-	case !it.Valid():
+	case !it.Valid(), it.ent.del:
 		return 0
 	case it.ent.buffered:
 		return len(it.ent.data)
@@ -214,7 +233,7 @@ func (it *Iterator) stepPast(key []byte) {
 
 // settle finds the next key in the direction: the smallest (or largest)
 // key any layer stands on, decided by the first layer holding it, skipping
-// deletions and stopping at the prefix's end.
+// deletions unless showDeleted is set and stopping at the prefix's end.
 func (it *Iterator) settle() bool {
 	for {
 		// Find the frontier key and the layer that decides it.
@@ -247,7 +266,7 @@ func (it *Iterator) settle() bool {
 
 		// Skip a deleted key, else stand on a copy of it: a layer's key lasts
 		// only until the layer loads its next block.
-		if ent.del {
+		if ent.del && !it.showDeleted {
 			it.skip = append(it.skip[:0], best...)
 			it.stepPast(it.skip)
 			continue
@@ -264,4 +283,4 @@ func (it *Iterator) Close() {
 }
 
 // _ is a type assertion
-var _ kvtx.Iterator = (*Iterator)(nil)
+var _ kvtx.DeletedIterator = (*Iterator)(nil)

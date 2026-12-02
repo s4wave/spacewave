@@ -113,6 +113,37 @@ type Iterator interface {
 	Close()
 }
 
+// DeletedIterator is an Iterator that can stand on deleted keys. A store
+// that keeps a deleted key as a tombstone until a compaction drops it, as an
+// LSM does, steps over every tombstone before the next live key inside one
+// Seek or Next, so one call may read without bound. With deleted keys shown
+// each tombstone is an entry of its own, which a caller that bounds its work
+// by time counts as a step.
+type DeletedIterator interface {
+	Iterator
+	// ShowDeleted makes the iterator stand on each deleted key it reaches,
+	// and reports whether it does: a wrapper over an iterator that cannot
+	// returns false. Call it before the first Seek or Next.
+	ShowDeleted() bool
+	// Deleted reports whether the iterator stands on a deleted key, whose
+	// Value is nil.
+	Deleted() bool
+}
+
+// ShowDeleted makes it stand on deleted keys when it can, as
+// DeletedIterator describes, and reports whether it does.
+func ShowDeleted(it Iterator) bool {
+	d, ok := it.(DeletedIterator)
+	return ok && d.ShowDeleted()
+}
+
+// Deleted reports whether it stands on a deleted key, as DeletedIterator
+// describes. An iterator that cannot show deleted keys never does.
+func Deleted(it Iterator) bool {
+	d, ok := it.(DeletedIterator)
+	return ok && d.Deleted()
+}
+
 // Tx is a database transaction.
 // Concurrent calls are not safe on a single transaction.
 type Tx interface {
