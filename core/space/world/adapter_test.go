@@ -778,6 +778,26 @@ func measureAdapterCommit(t *testing.T, n int) uint64 {
 		create(keys...)
 	}
 
+	// Wait for the Space's first replay cursor, which the adapter saves in
+	// the background once the World has a root: its World root and cursor
+	// root are a one-time write per Space, not part of a commit. The record
+	// lands after both.
+	so := f.space(t)
+	for {
+		cursor, err := space_world.ReadSavedCursor(ctx, so)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cursor != nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("no replay cursor saved after the writes")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+
 	// Count the blocks the Volume stores during one more commit.
 	stored := func() uint64 {
 		var blocks uint64
