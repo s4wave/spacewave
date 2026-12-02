@@ -429,14 +429,16 @@ func testLivenessSettleBuild(t *testing.T,
 		t.Run("written-off hole, put after the sweep="+strconv.FormatBool(late), func(t *testing.T) {
 			// Main holds A -> H -> C -> D, A -> B -> H and A -> Q, with
 			// C's list cut. The store loses H and Q, and an audit records
-			// both holes, which hold the flip. An operator writes off H
-			// alone: H leaves the front, the walk of B does not push it
-			// again, and Q still holds the flip until a put refills it. A put of H from content
-			// before the flip is the refill, which pushes C, so D stays.
-			// Without one the flip passes H and the sweep deletes C and D,
-			// which no walk reached, the loss the operator accepted. A put
-			// of H, C and D from content after it ends the hole, and H's
-			// list holds C from then on.
+			// both holes. An operator writes off H alone while no marked
+			// list names it. The walk from A then pushes Q and not H, and a
+			// write-off of Q is refused: a marked list names Q and the
+			// front owes it a read, so Q holds the flip until a put
+			// refills it. A put of H from content before the flip is the
+			// refill, which pushes C, so D stays. Without one the flip
+			// passes H and the run frees C and D, which no walk
+			// reached, the loss the operator accepted. A put of H, C and D
+			// from content after it ends the hole, and H's list holds C
+			// from then on.
 			tr := testTree{}
 			tr.add(t, "D")
 			tr.add(t, "C", "D")
@@ -448,10 +450,9 @@ func testLivenessSettleBuild(t *testing.T,
 			ctx := t.Context()
 			punchHole(t, v, h)
 			punchHole(t, v, q)
-			if res, err := v.Audit(ctx); err != nil || res.Holes != 2 {
-				t.Fatalf("audit recorded %d holes err %v, want 2", res.Holes, err)
+			if res, err := v.Audit(ctx); err != nil || res.Holes != 2 || res.Owed != 0 || len(res.HoleRefs) != 2 {
+				t.Fatalf("audit recorded %d holes, listed %d, %d owed, err %v, want 2 holes and none owed", res.Holes, len(res.HoleRefs), res.Owed, err)
 			}
-			verify(t, v, tr, "A")
 			holes := func() (int, int) {
 				t.Helper()
 				st, err := v.SettleStatus(ctx, 8)
@@ -465,14 +466,23 @@ func testLivenessSettleBuild(t *testing.T,
 			if _, err := v.WriteOffHoles(ctx, []*block.BlockRef{h, tr["D"].Ref}); !errors.Is(err, block_gc.ErrNotHole) {
 				t.Fatalf("write-off naming the stored D err %v, want refused", err)
 			}
-			if n, open := holes(); n != 2 || open != 2 || !has(t, store, front, h) {
-				t.Fatalf("the refused write-off left %d holes, %d open, want both open and H on the front", n, open)
+			if n, open := holes(); n != 2 || open != 2 {
+				t.Fatalf("the refused write-off left %d holes, %d open, want both open", n, open)
 			}
 
 			// Write off H, twice: the second changes nothing.
 			for range 2 {
 				if res, err := v.WriteOffHoles(ctx, []*block.BlockRef{h}); err != nil || res.WrittenOff != 1 || res.Ended != 0 {
 					t.Fatalf("write-off of H = %+v err %v, want one hole written off", res, err)
+				}
+			}
+
+			// The walk from A pushes Q and not H, and Q's write-off is
+			// refused, alone or beside H's.
+			verify(t, v, tr, "A")
+			for _, refs := range [][]*block.BlockRef{{q}, {h, q}} {
+				if _, err := v.WriteOffHoles(ctx, refs); !errors.Is(err, block_gc.ErrHoleOwed) {
+					t.Fatalf("write-off of Q, which the front owes, err %v, want ErrHoleOwed", err)
 				}
 			}
 			if n, open := holes(); n != 2 || open != 1 || has(t, store, front, h) || !has(t, store, front, q) {
@@ -828,6 +838,34 @@ func testLivenessSettleBuild(t *testing.T,
 		}
 		if !has(t, store, front, c) || has(t, store, front, tr["U"].Ref) {
 			t.Fatal("the proof of U left the absent C off the front")
+		}
+
+		// An audit counts C as owed, since the front holds it and its
+		// count keeps the implied holder of a block never born, records no
+		// hole for it, and a write-off of C finds none to give up. A lost
+		// block whose count spent that holder stays a hole on the front,
+		// as the park test shows, so its put refills it.
+		res, err := v.Audit(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Holes != 0 || len(res.HoleRefs) != 0 || res.Owed != 1 || !res.OwedRefs[0].EqualsRef(c) {
+			t.Fatalf("audit with C owed = %d holes %v, %d owed %v, want C owed alone", res.Holes, res.HoleRefs, res.Owed, res.OwedRefs)
+		}
+		if _, err := v.WriteOffHoles(t.Context(), []*block.BlockRef{c}); !errors.Is(err, block_gc.ErrNotHole) {
+			t.Fatalf("write-off of the owed C err %v, want refused", err)
+		}
+		scratch, err := openAuditScratch(t, "walk.db")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer scratch.Close()
+		walk, err := v.AuditWalk(t.Context(), scratch, block_gc.WalkOptions{Run: "owed", Delay: -1})
+		if err != nil || walk.Counts.GetOwed() != 1 || walk.Counts.GetUnconfirmed() != 0 {
+			t.Fatalf("walk with C owed = %+v err %v, want C owed and none unconfirmed", walk.Counts, err)
+		}
+		if !has(t, store, front, c) {
+			t.Fatal("the audit or the write-off took C off the front")
 		}
 		requireStored(t, v, tr, true, "D")
 		if _, err := v.PutBlockBatch(t.Context(), tr.entries("D", "C")); err != nil {

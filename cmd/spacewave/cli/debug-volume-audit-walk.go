@@ -139,6 +139,7 @@ func auditWalkFields(path string, res *block_gc.WalkResult) [][2]string {
 		{"Listed without bytes", strconv.FormatUint(n.GetListedAbsent(), 10)},
 		{"Log entries copied", strconv.FormatUint(n.GetTailPairs(), 10)},
 		{"Settled after the delay", strconv.FormatUint(n.GetSettled(), 10)},
+		{"Owed on the settle front, not candidates", strconv.FormatUint(n.GetOwed(), 10)},
 		{"Unconfirmed after the delay", strconv.FormatUint(n.GetUnconfirmed(), 10)},
 		{"Unconfirmed, a held root reaches", strconv.FormatUint(n.GetUnconfirmedHeld(), 10)},
 		{"Unconfirmed, only lapsed roots reach", strconv.FormatUint(n.GetUnconfirmedLapsed(), 10)},

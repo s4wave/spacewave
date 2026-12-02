@@ -90,6 +90,11 @@ message WalkCounts {
   // block. The settle no longer waits on them, so a refill reads them from
   // a peer by this count's sample.
   uint64 listed_absent = 16;
+  // Owed counts the named blocks absent with neither a list nor a hole
+  // record that the settle front owes a read: the check found each count
+  // above its namers, which only the implied holder of a block never born
+  // explains, so each is no candidate.
+  uint64 owed = 17;
 }
 
 // WalkProgress is the one progress record of a streaming audit walk, kept in

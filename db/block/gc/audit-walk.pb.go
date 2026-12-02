@@ -170,6 +170,11 @@ type WalkCounts struct {
 	// block. The settle no longer waits on them, so a refill reads them from
 	// a peer by this count's sample.
 	ListedAbsent uint64 `protobuf:"varint,16,opt,name=listed_absent,json=listedAbsent,proto3" json:"listedAbsent,omitempty"`
+	// Owed counts the named blocks absent with neither a list nor a hole
+	// record that the settle front owes a read: the check found each count
+	// above its namers, which only the implied holder of a block never born
+	// explains, so each is no candidate.
+	Owed uint64 `protobuf:"varint,17,opt,name=owed,proto3" json:"owed,omitempty"`
 }
 
 func (x *WalkCounts) Reset() {
@@ -286,6 +291,13 @@ func (x *WalkCounts) GetDeclined() uint64 {
 func (x *WalkCounts) GetListedAbsent() uint64 {
 	if x != nil {
 		return x.ListedAbsent
+	}
+	return 0
+}
+
+func (x *WalkCounts) GetOwed() uint64 {
+	if x != nil {
+		return x.Owed
 	}
 	return 0
 }
@@ -504,6 +516,7 @@ func (m *WalkCounts) CloneVT() *WalkCounts {
 	r.Wide = m.Wide
 	r.Declined = m.Declined
 	r.ListedAbsent = m.ListedAbsent
+	r.Owed = m.Owed
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -613,6 +626,9 @@ func (this *WalkCounts) EqualVT(that *WalkCounts) bool {
 		return false
 	}
 	if this.ListedAbsent != that.ListedAbsent {
+		return false
+	}
+	if this.Owed != that.Owed {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -879,6 +895,11 @@ func (x *WalkCounts) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("listedAbsent")
 		s.WriteUint64(x.ListedAbsent)
 	}
+	if x.Owed != 0 || s.HasField("owed") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("owed")
+		s.WriteUint64(x.Owed)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -944,6 +965,9 @@ func (x *WalkCounts) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "listed_absent", "listedAbsent":
 			s.AddField("listed_absent")
 			x.ListedAbsent = s.ReadUint64()
+		case "owed":
+			s.AddField("owed")
+			x.Owed = s.ReadUint64()
 		}
 	})
 }
@@ -1197,6 +1221,13 @@ func (m *WalkCounts) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Owed != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Owed))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x88
 	}
 	if m.ListedAbsent != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ListedAbsent))
@@ -1469,6 +1500,7 @@ func (m *WalkCounts) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Wide)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Declined)
 	n += protobuf_go_lite.SizeVarintNonZero(2, m.ListedAbsent)
+	n += protobuf_go_lite.SizeVarintNonZero(2, m.Owed)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1593,6 +1625,10 @@ func (x *WalkCounts) MarshalProtoText() string {
 	if x.ListedAbsent != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "listed_absent")
 		protobuf_go_lite.TextWriteUint(&sb, x.ListedAbsent)
+	}
+	if x.Owed != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "owed")
+		protobuf_go_lite.TextWriteUint(&sb, x.Owed)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1850,6 +1886,15 @@ func (m *WalkCounts) UnmarshalVT(dAtA []byte) error {
 			}
 			m.ListedAbsent = 0
 			m.ListedAbsent, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 17:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Owed", wireType)
+			}
+			m.Owed = 0
+			m.Owed, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}

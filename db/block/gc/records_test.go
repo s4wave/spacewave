@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	block_store_kvtx "github.com/s4wave/spacewave/db/block/store/kvtx"
 	"github.com/s4wave/spacewave/db/kvtx"
@@ -279,13 +280,17 @@ func TestFlipPassesOnlyWrittenOffHoles(t *testing.T) {
 				}
 			}
 
-			// Write off the selected holes, and take the others off the
-			// front, as a hole no verified list names is.
+			// Refuse to write off a hole the front owes. Then take each
+			// off the front, as a hole no verified list names is, and write
+			// off the selected ones.
 			for i, key := range keys {
+				if _, err := rec.writeOffHole(ctx, key); !errors.Is(err, ErrHoleOwed) {
+					t.Fatalf("write-off of an owed hole returned %v, want ErrHoleOwed", err)
+				}
+				if err := tx.Delete(ctx, rec.key(kindFront, key)); err != nil {
+					t.Fatal(err)
+				}
 				if !tc.off[i] {
-					if err := tx.Delete(ctx, rec.key(kindFront, key)); err != nil {
-						t.Fatal(err)
-					}
 					continue
 				}
 				if hole, err := rec.writeOffHole(ctx, key); err != nil || !hole {

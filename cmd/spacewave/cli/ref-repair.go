@@ -33,6 +33,11 @@ const (
 	// frontUndecodable is the front cause of a block that does not decode
 	// as its type.
 	frontUndecodable = "undecodable as its type"
+	// frontUnauthenticatedUnlisted is the front cause of a scanned message
+	// without a stored list under a transform that does not authenticate:
+	// nothing shows its bytes are the block's, so the scan alone proves no
+	// list for it.
+	frontUnauthenticatedUnlisted = "a message without a stored list, under a transform that does not authenticate"
 	// frontUntyped prefixes the front cause of a ref whose type the walk
 	// cannot identify, followed by the walker's reason.
 	frontUntyped = "untyped, "

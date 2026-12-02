@@ -896,11 +896,15 @@ type bytesCheck struct {
 	// listed is set when the block has a child list. Otherwise the block
 	// has neither a list nor a hole record.
 	listed bool
+	// owed is set when the settle front owes the unlisted block a read, as
+	// owedRead describes, so its absence makes no candidate.
+	owed bool
 }
 
 // candidates appends to recs a candidate for each unlisted block of found
-// whose bytes the Volume lacks too, counting the rest as unknown, and counts
-// each listed block of found whose bytes the Volume lacks.
+// whose bytes the Volume lacks too and the front does not owe, counting the
+// owed ones apart and the rest as unknown, and counts each listed block of
+// found whose bytes the Volume lacks.
 func (w *walker) candidates(ctx context.Context, found []bytesCheck, recs []walkRecord) ([]walkRecord, error) {
 	total := w.prog.GetCounts()
 	now := millis(w.opts.Now().UnixMilli())
@@ -916,6 +920,8 @@ func (w *walker) candidates(ctx context.Context, found []bytesCheck, recs []walk
 			w.res.ListedAbsentSample = sample(w.res.ListedAbsentSample, check.ref)
 		case stored:
 			total.Unknown++
+		case check.owed:
+			total.Owed++
 		default:
 			total.Candidates++
 			recs = append(recs, walkRecord{key: walkKey(walkCandidate, BlockKey(check.ref)), value: now})
@@ -1347,7 +1353,26 @@ func (w *walker) checkChild(
 		return bytesCheck{}, false, nil
 	}
 	hole, err := rec.tx.Exists(ctx, rec.key(kindHole, key))
-	return bytesCheck{ref: ref}, err == nil && !hole, err
+	if err != nil || hole {
+		return bytesCheck{}, false, err
+	}
+	check := bytesCheck{ref: ref}
+
+	// Set it apart as owed only where a sound count of an adopted Volume
+	// owing no recount shows it, as owedRead describes.
+	if !sound || state.GetAdoption() != Adoption_ADOPTION_ADOPTED {
+		return check, true, nil
+	}
+	recount, err := rec.recountOwed(ctx)
+	if err != nil || recount {
+		return check, err == nil, err
+	}
+	holders, _, err := rec.GetHolders(ctx, ref)
+	if err != nil {
+		return bytesCheck{}, false, err
+	}
+	check.owed, err = owedRead(ctx, rec, key, int64(holders)+delta, named) //nolint:gosec // counts stay far below the int64 range.
+	return check, err == nil, err
 }
 
 // scanNamers reads the edges of the block at key from the namer from on, at

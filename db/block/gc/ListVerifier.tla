@@ -24,6 +24,12 @@
 \* old child is in neither set is refused. A current mark the first Init case
 \* starts with is one an earlier pass of the generation wrote, which listed,
 \* upped and pushed W. A generation past open starts with W held and read.
+\* An operator may write off an absent W (woff): pushOwed then skips W,
+\* so nothing makes the flip wait for it, and D below it is a loss the
+\* operator accepts. The write-off refuses a W the front owes or a marked
+\* list names, which may be a real block whose descendants only it holds.
+\* wloss records that a write-off gave W up while neither held it, the one
+\* loss of D ChildSurvives allows.
 EXTENDS Integers
 CONSTANT Skip
 VARIABLE s
@@ -52,7 +58,7 @@ Init ==
               decoded |-> FALSE, wchild |-> TRUE, wlisted |-> wlisted \/ list = Current,
               wup |-> wlisted \/ list = Current, wheld |-> wheld,
               wfront |-> ~wheld /\ (wlisted \/ list = Current),
-              wdl |-> wheld, dchild |-> TRUE]
+              wdl |-> wheld, dchild |-> TRUE, woff |-> FALSE, wloss |-> FALSE]
     \/ s = [list |-> Current, visit |-> 1, complete |-> 0, run |-> FALSE,
             front |-> TRUE, seeded |-> FALSE, walked |-> FALSE,
             skipped |-> FALSE, gen |-> "open", revision |-> Current,
@@ -60,7 +66,7 @@ Init ==
             held |-> FALSE, typed |-> typed, named |-> named, kept |-> TRUE,
             decoded |-> FALSE, wchild |-> TRUE, wlisted |-> TRUE,
             wup |-> TRUE, wheld |-> wheld, wfront |-> ~wheld,
-            wdl |-> wheld, dchild |-> TRUE]
+            wdl |-> wheld, dchild |-> TRUE, woff |-> FALSE, wloss |-> FALSE]
 
     \/ \E gen \in {"sweeping", "settled"}:
          s = [list |-> Current, visit |-> 1, complete |-> Current, run |-> FALSE,
@@ -70,7 +76,7 @@ Init ==
               held |-> FALSE, typed |-> typed, named |-> named, kept |-> TRUE,
               decoded |-> FALSE, wchild |-> TRUE, wlisted |-> TRUE,
               wup |-> TRUE, wheld |-> TRUE, wfront |-> FALSE,
-              wdl |-> TRUE, dchild |-> TRUE]
+              wdl |-> TRUE, dchild |-> TRUE, woff |-> FALSE, wloss |-> FALSE]
 
 \* A state write persists GetState's normalized generation and starts recount.
 Recount ==
@@ -100,7 +106,8 @@ Walk ==
 
 \* A certain read of the block, which a pass makes instead of Walk. It
 \* unions its refs and every named hash into a marked list, which keeps
-\* every child it held and gains W. An unmarked list whose old child is in
+\* every child it held and gains W, logs W's up and pushes W as owed
+\* unless W's list is written or W is written off. An unmarked list whose old child is in
 \* either set marks with the same union, logs W's up in the same
 \* transaction, and pushes W on the front as owed until a read writes W's
 \* list, whether or not the Volume holds W yet; a refused one stays
@@ -108,13 +115,15 @@ Walk ==
 Verify ==
   /\ Generation = "open" /\ ~Finished /\ ~s.walked /\ ~s.decoded
   /\ CASE s.list = Current ->
-         s' = [s EXCEPT !.kept = @, !.wlisted = TRUE, !.decoded = TRUE]
+         s' = [s EXCEPT !.kept = @, !.wlisted = TRUE, !.decoded = TRUE,
+                        !.wup = TRUE,
+                        !.wfront = @ \/ (~s.wdl /\ ~s.woff)]
     [] s.typed \/ s.named ->
          LET wlisted == s.typed \/ s.named IN
          s' = [s EXCEPT !.list = Current, !.kept = TRUE,
                         !.wlisted = wlisted, !.decoded = TRUE,
                         !.wup = @ \/ wlisted,
-                        !.wfront = @ \/ (wlisted /\ ~s.wdl)]
+                        !.wfront = @ \/ (wlisted /\ ~s.wdl /\ ~s.woff)]
     [] OTHER ->
          s' = [s EXCEPT !.list = -1, !.front = TRUE, !.run = TRUE,
                         !.decoded = TRUE]
@@ -133,6 +142,15 @@ Arrive ==
 ReadW ==
   /\ s.wheld /\ s.wfront
   /\ s' = [s EXCEPT !.wdl = TRUE, !.wfront = FALSE]
+
+\* An operator writes off the absent W's hole, which no read pops:
+\* writeOffHole refuses it while the front owes W or a marked list names
+\* it. The write-off sets no front entry, and the pushes skip W after it.
+WriteOff ==
+  /\ ~s.wheld /\ ~s.woff
+  /\ ~s.wfront /\ ~(s.list = Current /\ s.wlisted)
+  /\ s' = [s EXCEPT !.woff = TRUE, !.wfront = FALSE,
+                     !.wloss = ~s.wfront /\ ~(s.list = Current /\ s.wlisted)]
 
 Flip ==
   /\ Generation = "open" /\ Adoption = "adopted"
@@ -182,9 +200,9 @@ Reopen ==
                      !.seeded = FALSE, !.walked = FALSE, !.keep = FALSE,
                      !.held = FALSE]
 
-Next == Settle \/ Reopen \/ OlderFlip \/ OlderFinish \/ Recount \/ BuildRun \/ Seed \/ Walk \/ Verify \/ Crash \/ Arrive \/ ReadW \/ Flip \/ Free
+Next == Settle \/ Reopen \/ OlderFlip \/ OlderFinish \/ Recount \/ BuildRun \/ Seed \/ Walk \/ Verify \/ Crash \/ Arrive \/ ReadW \/ WriteOff \/ Flip \/ Free
 Spec == Init /\ [][Next]_vars
-ChildSurvives == s.child /\ s.wchild /\ s.dchild
+ChildSurvives == s.child /\ s.wchild /\ (s.dchild \/ s.wloss)
 VisitsCurrent == ~s.skipped
 RunIncludesStale == Complete /\ s.list # Current => s.run
 \* An uncertain read leaves a current mark, and owes an unmarked list.

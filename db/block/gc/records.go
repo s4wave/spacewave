@@ -1431,40 +1431,44 @@ func (r *Records) addRev(ctx context.Context) (uint64, error) {
 // holeWrittenOff is the value of a hole key an operator wrote off.
 var holeWrittenOff = []byte{'w'}
 
-// writeOffHole writes off the hole at key and takes it off the front,
-// and reports whether a hole record exists there. A hole written off
-// already keeps its value.
+// writeOffHole writes off the hole at key, and reports whether a hole
+// record exists there. A hole written off already keeps its value.
 //
-// Invariant: a written-off hole has no front key. This deletes the key,
-// and pushOwed, the one push that reaches a block without a list, skips a
-// written-off hole. So the front holds the flip for it no longer, and no
-// scan of an idle front has to find it. The delete raises no pop mark:
-// the mark makes the flip wait for the Dead parents of a popped child to
-// park, so none revives over a child the sweep deleted, as kindPopMark
-// describes, and the sweep has nothing of a hole to delete. The record
-// stays a hole key, so the holes-clear mark stays absent, Land still reads
-// the key for a put of the block and refills it, a copied put stays
-// refused, an audit finds it recorded, and the adoption forgets it once no
-// holder references it. What the write-off gives up is what the Volume
-// stores only below the hole: no list names it, so the walk never reaches
-// it and the sweep deletes it with the run.
+// Rule: a write-off refuses with ErrHoleOwed a block the settle front
+// holds or a marked list names: it may be a real child whose stored
+// descendants only its list reaches. pushOwed puts each unmarked block a
+// marked list names on the front, so the front key stands for the marked
+// lists here, and WriteOffHoles scans them too before it writes.
 //
-// Cost: three point reads and three writes, in an operator's transaction.
+// Invariant: a written-off hole has no front key, and pushOwed, the one
+// push that reaches a block without a list, skips one. So the front never
+// holds the flip for it, and the write-off pops nothing and raises no pop
+// mark. The record stays a hole key, so the holes-clear mark stays absent,
+// Land still reads the key for a put of the block and refills it, a copied
+// put stays refused, an audit finds it recorded, and the adoption forgets
+// it once no holder references it. What the write-off gives up is what the
+// Volume stores only below the hole, which the run then frees.
+//
+// Cost: three point reads and two writes, in an operator's transaction.
 func (r *Records) writeOffHole(ctx context.Context, key []byte) (bool, error) {
-	// Require the hole record.
+	// Require the hole record, and refuse one the front holds.
 	hole, err := r.tx.Exists(ctx, r.key(kindHole, key))
 	if err != nil || !hole {
 		return false, err
+	}
+	front, err := r.tx.Exists(ctx, r.key(kindFront, key))
+	if err != nil {
+		return true, err
+	}
+	if front {
+		return true, ErrHoleOwed
 	}
 
 	// Write it off, raising the add revision as every hole write does.
 	if err := r.raiseAddRev(ctx); err != nil {
 		return true, err
 	}
-	if err := r.tx.Set(ctx, r.key(kindHole, key), holeWrittenOff); err != nil {
-		return true, err
-	}
-	return true, r.tx.Delete(ctx, r.key(kindFront, key))
+	return true, r.tx.Set(ctx, r.key(kindHole, key), holeWrittenOff)
 }
 
 // writtenOff reports whether the block at key is a written-off hole. It

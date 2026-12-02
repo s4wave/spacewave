@@ -57,6 +57,10 @@ type refRepairScan struct {
 	// messageUnauthenticated counts scanned messages whose transform does
 	// not authenticate them.
 	messageUnauthenticated refRepairFront
+	// unauthenticatedUnlisted counts the scanned messages without a stored
+	// list under a transform that does not authenticate, which the scan
+	// refuses to verify and leaves on the front.
+	unauthenticatedUnlisted refRepairFront
 	// unlisted is the number of scanned blocks stored without a child list.
 	unlisted uint64
 	// short counts the scanned blocks whose list lacks a known block, and
@@ -284,6 +288,9 @@ func (r *refRepair) scanKnowsBlock(ctx context.Context, ref *block.BlockRef) (sc
 // Verify opaque bytes only under an authenticating transform with an empty
 // stored list. Together these indicate a childless block such as a raw blob
 // chunk. A list that names children shows the scan cannot read the content.
+// Refuse a message without a stored list under a transform that does not
+// authenticate: with no list to keep and no proof the bytes are the
+// block's, the scan alone proves nothing, so the block stays on the front.
 // Without --scan-verify, the walk writes nothing for a scanned block.
 func (r *refRepair) visitScanned(ctx context.Context, rd refwalk.Visit) error {
 	// Count a ref no read resolves, and a block its holder's transform does
@@ -376,6 +383,10 @@ func (r *refRepair) visitScanned(ctx context.Context, rd refwalk.Visit) error {
 	}
 	if short != 0 {
 		s.short.add(ref)
+	}
+	if proof.Cause == "" && !authenticated && !has {
+		s.unauthenticatedUnlisted.add(ref)
+		proof.Cause = frontUnauthenticatedUnlisted
 	}
 	if proof.Cause != "" {
 		s.failed[ref.MarshalString()] = proof.Cause
@@ -478,6 +489,7 @@ func scanFields(s refRepairScan, rooted bool) [][2]string {
 		[2]string{"Scan: scanned blocks that are not messages, under a transform that does not authenticate", sampled(s.opaqueUnauthenticated)},
 		[2]string{"Scan: scanned blocks that are not messages, without a stored list", sampled(s.opaqueUnlisted)},
 		[2]string{"Scan: scanned messages under a transform that does not authenticate", sampled(s.messageUnauthenticated)},
+		[2]string{"Scan: of them without a stored list, refused and left on the front", sampled(s.unauthenticatedUnlisted)},
 		[2]string{"Scan: scanned blocks without a stored list", num(s.unlisted)},
 		[2]string{"Scan: scanned blocks whose list lacks a known block their bytes name", sampled(s.short)},
 		[2]string{"Scan: scanned blocks whose list names a child their bytes do not", sampled(s.unseen)},

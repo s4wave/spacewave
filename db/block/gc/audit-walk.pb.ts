@@ -188,6 +188,13 @@ export interface WalkCounts {
    * a peer by this count's sample.
    */
   listedAbsent?: bigint
+  /**
+   * Owed counts the named blocks absent with neither a list nor a hole
+   * record that the settle front owes a read: the check found each count
+   * above its namers, which only the implied holder of a block never born
+   * explains, so each is no candidate.
+   */
+  owed?: bigint
 }
 
 export const WalkCounts: MessageType<WalkCounts> =
@@ -208,6 +215,7 @@ export const WalkCounts: MessageType<WalkCounts> =
     [14, 'wide', 4],
     [15, 'declined', 4],
     [16, 'listed_absent', 4],
+    [17, 'owed', 4],
   ])
 
 /**

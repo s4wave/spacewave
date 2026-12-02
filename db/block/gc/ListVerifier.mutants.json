@@ -132,8 +132,8 @@
     "name": "a marked list is replaced by the content's refs",
     "replace": [
       [
-        "s' = [s EXCEPT !.kept = @, !.wlisted = TRUE, !.decoded = TRUE]",
-        "s' = [s EXCEPT !.kept = s.typed \\/ s.named, !.wlisted = TRUE, !.decoded = TRUE]"
+        "s' = [s EXCEPT !.kept = @, !.wlisted = TRUE, !.decoded = TRUE,",
+        "s' = [s EXCEPT !.kept = s.typed \\/ s.named, !.wlisted = TRUE, !.decoded = TRUE,"
       ]
     ],
     "expect": "ChildSurvives",
@@ -151,8 +151,8 @@
         "!.wup = @ \\/ s.wlisted,"
       ],
       [
-        "!.wfront = @ \\/ (wlisted /\\ ~s.wdl)]",
-        "!.wfront = @ \\/ (s.wlisted /\\ ~s.wdl)]"
+        "!.wfront = @ \\/ (wlisted /\\ ~s.wdl /\\ ~s.woff)]",
+        "!.wfront = @ \\/ (s.wlisted /\\ ~s.wdl /\\ ~s.woff)]"
       ]
     ],
     "expect": "ChildSurvives",
@@ -206,7 +206,7 @@
     "name": "an unheld named hash is listed but not pushed on the front",
     "replace": [
       [
-        "!.wfront = @ \\/ (wlisted /\\ ~s.wdl)]",
+        "!.wfront = @ \\/ (wlisted /\\ ~s.wdl /\\ ~s.woff)]",
         "!.wfront = @]"
       ]
     ],
@@ -219,6 +219,17 @@
       [
         "!.wup = @ \\/ wlisted,",
         "!.wup = @ \\/ (wlisted /\\ s.wheld),"
+      ]
+    ],
+    "expect": "ChildSurvives",
+    "config": "ListVerifier.cfg"
+  },
+  {
+    "name": "a write-off gives up a W the front owes or a marked list names",
+    "replace": [
+      [
+        "  /\\ ~s.wfront /\\ ~(s.list = Current /\\ s.wlisted)\n  /\\ s' = [s EXCEPT !.woff",
+        "  /\\ s' = [s EXCEPT !.woff"
       ]
     ],
     "expect": "ChildSurvives",

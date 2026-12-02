@@ -12,6 +12,11 @@ import (
 // record: one the Volume stores or lists, or one no audit found lost.
 var ErrNotHole = errors.New("the block has no recorded hole")
 
+// ErrHoleOwed is returned when a write-off names a hole that the settle
+// front holds or a marked list names, which a write-off never gives up, as
+// Records.writeOffHole describes.
+var ErrHoleOwed = errors.New("the settle front holds the hole or a marked list names it")
+
 // WriteOffResult reports what WriteOffHoles did.
 type WriteOffResult struct {
 	// WrittenOff counts the holes now written off, those an earlier call
@@ -24,34 +29,33 @@ type WriteOffResult struct {
 }
 
 // WriteOffHoles writes off the recorded hole of each block in refs: a block
-// the store lost with its child list, which a live list still names and
-// which the operator accepts no read will resolve. A written-off hole no
-// longer holds the flip, as Records.writeOffHole describes with what the
+// the store lost with its child list, which only unmarked lists still name,
+// off the settle front, and which the operator accepts no read will
+// resolve. A written-off hole no longer holds the flip, as Records.writeOffHole describes with what the
 // write-off gives up. It changes no count and no list, and a later put of
 // the block from its content still ends the hole and holds its children.
 //
 // It writes nothing when a ref has no hole record, and returns ErrNotHole
 // naming the first such ref, so a mistyped list writes off nothing. Only
 // an audit records a hole, so every ref named here is one an audit found
-// absent under a live root. Any other error returns a zero result and may
-// leave the first slices written off; a second call writes off the rest.
+// absent under a live root. It writes nothing either when a marked list
+// names a hole not yet written off, or the front holds it, and returns
+// ErrHoleOwed naming the first such ref. A list marked after that check
+// pushes the hole onto the front, which keeps an absent block until a put
+// stores it and so ends the hole, so the write refuses it with ErrHoleOwed
+// as well. Any other error returns a zero result and may leave the first
+// slices written off; a second call writes off the rest.
 //
-// Cost: one read snapshot of a point read per ref, then one transaction
-// per sliceRecords refs, each of three point reads and three writes per
-// ref. An operator runs it, on a list a person read.
+// Cost: one read snapshot of two point reads per ref and, unless every
+// ref is written off already, one scan decoding every marked list; then
+// one transaction per sliceRecords refs, each of three point reads and
+// two writes per ref. An operator runs it, on a list a person read, and
+// the scan runs in a read snapshot, so it holds no writer.
 func WriteOffHoles(ctx context.Context, store Store, refs []*block.BlockRef) (WriteOffResult, error) {
-	// Require a hole record for every ref before writing any.
+	// Require a hole record for every ref, and refuse one the front holds
+	// or a marked list names, before writing any.
 	err := store.View(ctx, func(rec *Records) error {
-		for _, ref := range refs {
-			hole, err := rec.tx.Exists(ctx, rec.key(kindHole, BlockKey(ref)))
-			if err != nil {
-				return err
-			}
-			if !hole {
-				return errors.Wrap(ErrNotHole, ref.MarshalString())
-			}
-		}
-		return nil
+		return checkWriteOff(ctx, rec, refs)
 	})
 	if err != nil {
 		return WriteOffResult{}, err
@@ -84,6 +88,62 @@ func WriteOffHoles(ctx context.Context, store Store, refs []*block.BlockRef) (Wr
 		return WriteOffResult{}, err
 	}
 	return done.res, nil
+}
+
+// checkWriteOff returns ErrNotHole for the first ref of refs without a
+// hole record, and ErrHoleOwed for the first one not written off yet that
+// the front holds or a marked list in rec names, as WriteOffHoles
+// describes.
+func checkWriteOff(ctx context.Context, rec *Records, refs []*block.BlockRef) error {
+	// Read each hole record and its front key.
+	pending := make(map[string]*block.BlockRef, len(refs))
+	for _, ref := range refs {
+		key := BlockKey(ref)
+		value, hole, err := rec.tx.Get(ctx, rec.key(kindHole, key))
+		if err != nil {
+			return err
+		}
+		if !hole {
+			return errors.Wrap(ErrNotHole, ref.MarshalString())
+		}
+		if bytes.Equal(value, holeWrittenOff) {
+			continue
+		}
+		front, err := rec.tx.Exists(ctx, rec.key(kindFront, key))
+		if err != nil {
+			return err
+		}
+		if front {
+			return errors.Wrap(ErrHoleOwed, ref.MarshalString())
+		}
+		pending[string(key)] = ref
+	}
+
+	// With no hole left to check, skip the scan of the marked lists.
+	if len(pending) == 0 {
+		return nil
+	}
+
+	// Refuse a hole any marked list names.
+	return rec.scan(ctx, rec.key(kindChildren), nil, func(_ []byte, value func() ([]byte, error)) (bool, error) {
+		// Skip a list that is not marked.
+		v, err := value()
+		if err != nil || !listMarked(v) {
+			return err == nil, err
+		}
+
+		// Stop at the first pending hole the marked list names.
+		children, err := DecodeChildren(v)
+		if err != nil {
+			return false, err
+		}
+		for _, child := range children {
+			if ref, ok := pending[string(BlockKey(child))]; ok {
+				return false, errors.Wrap(ErrHoleOwed, ref.MarshalString())
+			}
+		}
+		return true, nil
+	})
 }
 
 // ScanHoles calls fn with the block of each recorded hole and whether an

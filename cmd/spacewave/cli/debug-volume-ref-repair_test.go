@@ -724,13 +724,14 @@ func TestDebugRefRepair(t *testing.T) {
 		t.Fatalf("measuring scan front: %v", measured.scan.front)
 	}
 
-	// The dry scan counts the parent rewrite and the peer child's new list
-	// without changing the file.
+	// The dry scan counts the parent rewrite without changing the file. The
+	// peer child, a message with no stored list under a transform that does
+	// not authenticate, gets no list from the scan alone.
 	scanDry, err := repairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, scanOpts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if scanDry.rebuild.Rewritten != 2 || scanDry.rebuild.Dropped != 0 || sum() != scanBefore {
+	if scanDry.rebuild.Rewritten != 1 || scanDry.rebuild.Dropped != 0 || sum() != scanBefore {
 		t.Fatalf("dry scan verification: %+v", scanDry.rebuild)
 	}
 	if !maps.Equal(measured.scan.front, scanDry.scan.front) {
@@ -790,6 +791,7 @@ func TestDebugRefRepair(t *testing.T) {
 		{"Scan: scanned blocks that are not messages, with a non-empty list", opaqueSample},
 		{"Scan: scanned blocks that are not messages, under a transform that does not authenticate", opaqueSample},
 		{"Scan: scanned messages under a transform that does not authenticate", messageSample},
+		{"Scan: of them without a stored list, refused and left on the front", "1 (" + peerChild.MarshalString() + ")"},
 	}
 	reportRows := make(map[[2]string]struct{})
 	for _, row := range refRepairFields(path, true, scanDry) {
@@ -802,17 +804,19 @@ func TestDebugRefRepair(t *testing.T) {
 	}
 
 	// The real scan removes the parent's front entry and leaves the opaque
-	// block on the front with the predicted cause. The unknown hash joins
-	// the parent's list as a child the Volume lacks, so it stays on the
-	// front as owed.
+	// block and the refused peer child on the front with their predicted
+	// causes. The unknown hash joins the parent's list as a child the
+	// Volume lacks, so it stays on the front as owed.
 	scanFixed, err := repairVolumeRefs(ctx, le, path, "", false, space_world_optypes.LookupBlockType, scanOpts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	strangerFate := "left, scanned and " + frontAbsent
-	if scanFixed.rebuild.Front != 2 || !slices.ContainsFunc(scanFixed.rebuild.FrontSample, opaque.EqualVT) ||
+	peerFate := "left, scanned and " + frontUnauthenticatedUnlisted
+	if scanFixed.rebuild.Front != 3 || !slices.ContainsFunc(scanFixed.rebuild.FrontSample, opaque.EqualVT) ||
 		!slices.ContainsFunc(scanFixed.rebuild.FrontSample, stranger.EqualVT) ||
-		scanFixed.scan.front[opaqueFate] != 1 || scanFixed.scan.front[strangerFate] != 1 {
+		!slices.ContainsFunc(scanFixed.rebuild.FrontSample, peerChild.EqualVT) ||
+		scanFixed.scan.front[opaqueFate] != 1 || scanFixed.scan.front[strangerFate] != 1 || scanFixed.scan.front[peerFate] != 1 {
 		t.Fatalf("verification front: %+v, fates %v", scanFixed.rebuild, scanFixed.scan.front)
 	}
 
@@ -822,12 +826,15 @@ func TestDebugRefRepair(t *testing.T) {
 		t.Fatal(err)
 	}
 	rest := strings.Split(strings.TrimSuffix(string(listing), "\n"), "\n")
-	if !slices.Contains(rest, opaque.MarshalString()+"\t"+frontRest+"\t"+opaqueFate) || len(rest) != 2 ||
-		!slices.ContainsFunc(rest, func(line string) bool {
+	listedFate := func(ref *block.BlockRef, fate string) bool {
+		return slices.ContainsFunc(rest, func(line string) bool {
 			fields := strings.Split(line, "\t")
-			return fields[0] == stranger.MarshalString() && fields[len(fields)-1] == strangerFate
-		}) {
-		t.Fatalf("verification front listing %q, want the opaque block and the unknown hash", listing)
+			return fields[0] == ref.MarshalString() && fields[len(fields)-1] == fate
+		})
+	}
+	if !slices.Contains(rest, opaque.MarshalString()+"\t"+frontRest+"\t"+opaqueFate) || len(rest) != 3 ||
+		!listedFate(stranger, strangerFate) || !listedFate(peerChild, peerFate) {
+		t.Fatalf("verification front listing %q, want the opaque block, the unknown hash and the peer child", listing)
 	}
 
 	// Verify the marked list holds every child, including the evicted
@@ -841,15 +848,16 @@ func TestDebugRefRepair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if scanFixed.rebuild.Rewritten != 2 || source != block.RefsAsserted || len(scannedList) != 5 ||
+	if scanFixed.rebuild.Rewritten != 1 || source != block.RefsAsserted || len(scannedList) != 5 ||
 		!slices.ContainsFunc(scannedList, stranger.EqualVT) ||
 		!slices.ContainsFunc(scannedList, opaque.EqualVT) || !slices.ContainsFunc(scannedList, extra.EqualVT) ||
 		!slices.ContainsFunc(scannedList, evicted.EqualVT) || !slices.ContainsFunc(scannedList, peerChild.EqualVT) {
 		t.Fatalf("scan verification: %+v, list %v, source %v", scanFixed.rebuild, scannedList, source)
 	}
 
-	// The scan records the peer child's list while its bytes stay on the peer.
-	if children, source, err := restored.GetChildList(ctx, peerChild); err != nil || source != block.RefsAsserted || len(children) != 0 {
+	// The scan records no list for the refused peer child, whose bytes stay
+	// on the peer.
+	if children, source, err := restored.GetChildList(ctx, peerChild); err != nil || source != block.RefsUnknown || len(children) != 0 {
 		t.Fatalf("peer child list %v from %v, err %v", children, source, err)
 	}
 	if exists, err := restored.Store.GetBlockExists(ctx, peerChild); err != nil || exists {

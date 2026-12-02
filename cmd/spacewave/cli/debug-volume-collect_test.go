@@ -4,6 +4,7 @@ package spacewave_cli
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,7 +15,9 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
+	"github.com/s4wave/spacewave/db/kvtx"
 	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
+	volume_kvtx "github.com/s4wave/spacewave/db/volume/common/kvtx"
 	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
 	"github.com/sirupsen/logrus"
 )
@@ -150,7 +153,9 @@ func TestDebugVolumeCollect(t *testing.T) {
 // off, and writes off the lost block when the list names only it.
 func TestDebugVolumeWriteOff(t *testing.T) {
 	// Store a head under a root, and list a child under it that was never
-	// stored, as a volume that lost the child's bytes and list reads.
+	// stored, as a volume that lost the child's bytes and list reads. The
+	// head's list is unmarked, as a legacy store wrote it: a write-off
+	// refuses a hole a marked list names, which the settle front owes.
 	ctx := t.Context()
 	le := logrus.NewEntry(logrus.New())
 	dir := t.TempDir()
@@ -171,9 +176,7 @@ func TestDebugVolumeWriteOff(t *testing.T) {
 	if err := vol.SetBucketRoots(ctx, "fill", entries, []block.NamedRoot{{Name: "head", Ref: head}}); err != nil {
 		t.Fatal(err)
 	}
-	writeRecords(t, vol, func(rec *block_gc.Records) error {
-		return rec.PutChildren(ctx, head, []*block.BlockRef{lost})
-	})
+	putUnmarkedChildren(t, vol, head, lost)
 	if err := vol.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +259,7 @@ func TestDebugVolumeWriteOff(t *testing.T) {
 	// The list of the lost block alone writes it off, on a first and a
 	// second run.
 	want := map[string]string{
-		"Holes under a live root": "1", "Holes the audit recorded": "0", "Holes written off": "1",
+		"Absent under a live root": "1", "Owed on the settle front": "0", "Holes the audit recorded": "0", "Holes written off": "1",
 		"Named holes that ended first": "0", "Recorded holes": "1", "Holes not written off": "0",
 	}
 	for range 2 {
@@ -352,4 +355,39 @@ func TestDebugVolumeHolders(t *testing.T) {
 	if !bytes.Equal(before, after) {
 		t.Fatal("holder inspection changed the stopped Volume file")
 	}
+}
+
+// putUnmarkedChildren writes the child list of ref in vol without the
+// verifier's mark, as a legacy store wrote it: it takes the key PutChildren
+// writes and sets the unmarked encoding there.
+func putUnmarkedChildren(t *testing.T, vol *volume_s4db.Volume, ref *block.BlockRef, children ...*block.BlockRef) {
+	t.Helper()
+	tx, err := vol.GetKvtxStore().NewTransaction(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	tap := &setKeyTap{TxOps: tx}
+	if err := volume_kvtx.OpenRecords(tap).PutChildren(t.Context(), ref, children); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Set(t.Context(), tap.key, block_gc.EncodeChildren(children)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// setKeyTap keeps the key of the last Set and writes nothing.
+type setKeyTap struct {
+	kvtx.TxOps
+	// key is the last key Set received.
+	key []byte
+}
+
+// Set keeps key.
+func (s *setKeyTap) Set(_ context.Context, key, _ []byte) error {
+	s.key = bytes.Clone(key)
+	return nil
 }

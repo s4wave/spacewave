@@ -61,8 +61,10 @@ func auditFields(path string, res block_gc.AuditResult) [][2]string {
 		{"Stored blocks", strconv.FormatUint(res.Stored, 10)},
 		{"Reached blocks", strconv.Itoa(len(res.Mark.Live))},
 		{"Reached without a child list", strconv.Itoa(res.Mark.Unknown)},
-		{"Holes under a live root", strconv.Itoa(res.Mark.Absent)},
-		{"Holes only lapsed leases reach", strconv.Itoa(len(res.Mark.LapsedRefs))},
+		{"Absent under a live root", strconv.Itoa(res.Mark.Absent)},
+		{"Absent only lapsed leases reach", strconv.Itoa(len(res.Mark.LapsedRefs))},
+		{"Owed on the settle front", strconv.FormatUint(res.Owed, 10)},
+		{"Holes, absent and not owed", strconv.Itoa(len(res.HoleRefs))},
 		{"Holes recorded", strconv.FormatUint(res.Holes, 10)},
 		{"Holes recorded only lapsed leases reach", strconv.FormatUint(res.LapsedHoles, 10)},
 		{"Leaked", strconv.FormatUint(res.Leaked, 10)},
@@ -71,7 +73,10 @@ func auditFields(path string, res block_gc.AuditResult) [][2]string {
 		{"Undercounted blocks", strconv.FormatUint(res.Undercount, 10)},
 	}
 
-	// List a sample of the blocks behind each finding.
+	// List every hole and owed block, so a rehearsal compares them by
+	// identity, then a sample of the blocks behind each other finding.
+	fields = appendRefSample(fields, "Hole", res.HoleRefs)
+	fields = appendRefSample(fields, "Owed", res.OwedRefs)
 	fields = appendRefSample(fields, "Live queued sample", res.LiveQueuedSample)
 	fields = appendRefSample(fields, "Undercount sample", res.UndercountSample)
 	fields = appendRefSample(fields, "Unlisted sample", res.UnlistedSample)
@@ -239,7 +244,10 @@ func newDebugVolumeAuditCommand() *cli.Command {
 		Description: "Walks every block a named root reaches through child lists in one snapshot, and compares the walk " +
 			"with the counts and the free queue the collector keeps. Live blocks queued to free and undercounted blocks " +
 			"are errors in the counts that would free a live block; leaked and unlisted blocks are garbage the collector " +
-			"does not free. It opens the volume read-only and writes nothing, so it records no hole; debug " +
+			"does not free. An absent block the settle front holds, whose count still carries the implied holder of a " +
+			"block never born, is owed: a put of it keeps every namer counted, so it is no hole. Every other absent " +
+			"block a holder references is a hole. It lists every hole and owed block by ref. " +
+			"It opens the volume read-only and writes nothing, so it records no hole; debug " +
 			"volume-write-off and debug payload-restore run the same walk and record each hole under a live root. " +
 			"It keeps the reached set in memory, so run it on a copy host. " +
 			"Run it only on a stopped volume.",

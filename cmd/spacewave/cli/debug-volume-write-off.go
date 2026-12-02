@@ -176,7 +176,8 @@ func readWriteOffRefs(ctx context.Context, path string) ([]*block.BlockRef, erro
 func (r *volumeWriteOffResult) fields(path string) [][2]string {
 	fields := [][2]string{
 		{"Volume", path},
-		{"Holes under a live root", strconv.Itoa(r.audit.Mark.Absent)},
+		{"Absent under a live root", strconv.Itoa(r.audit.Mark.Absent)},
+		{"Owed on the settle front", strconv.FormatUint(r.audit.Owed, 10)},
 		{"Holes the audit recorded", strconv.FormatUint(r.audit.Holes, 10)},
 		{"Holes written off", strconv.FormatUint(r.wrote.WrittenOff, 10)},
 		{"Named holes that ended first", strconv.FormatUint(r.wrote.Ended, 10)},
@@ -199,7 +200,9 @@ func newDebugVolumeWriteOffCommand(upgrade *FormatUpgrade) *cli.Command {
 			"a written-off hole no longer holds the settle. The first sweep after it then deletes what the volume " +
 			"stores only below a written-off hole, since no walk can reach it without the lost block, so keep a copy " +
 			"of the volume until that content is counted. A later put of the block from its content ends the hole " +
-			"and holds the block's children. It writes off nothing when a named ref is not a hole. Refill what a " +
+			"and holds the block's children. It writes off nothing when a named ref is not a hole, or is one the " +
+			"settle front holds or a marked list names, since such a block may hold stored descendants that only " +
+			"it reaches. Refill what a " +
 			"copy still holds with debug volume-refill first. With --holes-out it lists every recorded hole as " +
 			"open or written-off, in the row format --refs reads, and with --holes-out alone it records and lists " +
 			"the holes and writes none off. It keeps the reached set in memory. Run it only on a stopped volume.\n\n" +

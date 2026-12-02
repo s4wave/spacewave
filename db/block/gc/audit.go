@@ -39,6 +39,18 @@ type AuditResult struct {
 	UndercountSample []*block.BlockRef
 	// Holes counts the holes under a live root this audit recorded.
 	Holes uint64
+	// HoleRefs lists every absent block a holder references that is not
+	// owed: held and lapsed, recorded by this audit or an earlier one. A
+	// rehearsal compares it with a baseline audit's by identity.
+	HoleRefs []*block.BlockRef
+	// Owed counts the absent blocks a holder references that the settle
+	// front owes a read, as owedRead describes, for which the audit records
+	// no hole. Neither the front entry nor the count records whether a list
+	// gained the block from a decode or from a named reference, so the
+	// count does not split by source.
+	Owed uint64
+	// OwedRefs lists every block Owed counts.
+	OwedRefs []*block.BlockRef
 	// LapsedHoles counts the recorded holes that only roots whose lease
 	// lapsed reach, as Mark.LapsedRefs describes. Holes counts them too.
 	// Such a hole references nothing a World or a live reader refers to,
@@ -114,12 +126,14 @@ func Audit(ctx context.Context, store AdoptStore, now time.Time, record bool) (A
 			return err
 		}
 
-		// Count what each hole lacks, those held roots reach first.
-		holes, err = holeCounts(ctx, rec, state, mark.AbsentRefs, false, tally, delta)
+		// Set the owed blocks apart, then count what each hole lacks, those
+		// held roots reach first.
+		trusted := counted != nil
+		holes, err = res.holeCounts(ctx, rec, state, mark.AbsentRefs, false, trusted, tally, delta)
 		if err != nil {
 			return err
 		}
-		lapsed, err := holeCounts(ctx, rec, state, mark.LapsedRefs, true, tally, delta)
+		lapsed, err := res.holeCounts(ctx, rec, state, mark.LapsedRefs, true, trusted, tally, delta)
 		holes = append(holes, lapsed...)
 		return err
 	})
@@ -312,7 +326,11 @@ type holeCount struct {
 
 // holeCounts returns, from the snapshot in rec, what each hole in absent that
 // a holder references lacks in its count, using the tally and log delta of the
-// same snapshot, and marks each lapsed when only lapsed roots reach it.
+// same snapshot, and marks each lapsed when only lapsed roots reach it. It
+// lists each hole in r.HoleRefs, and sets apart in r.OwedRefs each block the
+// settle front owes a read, as owedRead describes, which it returns no
+// count for. trusted reports that the counts compare with the tally: the
+// Volume is adopted and owes no recount.
 //
 // Invariant: in an adopted Volume, a hole's netted holders change after the
 // snapshot only by netting a log page or a free's release, each by the
@@ -322,12 +340,12 @@ type holeCount struct {
 // recorded, and adding them to its netted holders then counts every holder
 // once, including one a Land gave the hole after the snapshot, which the
 // counts or the logs not netted yet carry and the tally lacks.
-func holeCounts(
+func (res *AuditResult) holeCounts(
 	ctx context.Context,
 	rec *Records,
 	state *LivenessState,
 	absent []*block.BlockRef,
-	lapsed bool,
+	lapsed, trusted bool,
 	tally map[string]uint64,
 	delta map[string]int64,
 ) ([]holeCount, error) {
@@ -344,15 +362,30 @@ func holeCounts(
 		// Before the collector nets, keep the tally as the least holders.
 		if !adopted {
 			holes = append(holes, holeCount{ref: ref, floor: named, lapsed: lapsed})
+			res.HoleRefs = append(res.HoleRefs, ref)
 			continue
 		}
 
-		// Otherwise find the holders the counts lack.
+		// Otherwise find the holders the counts lack, and set an owed
+		// block apart where the counts are trusted.
 		holders, _, err := rec.GetHolders(ctx, ref)
 		if err != nil {
 			return nil, err
 		}
-		missing := int64(named) - int64(holders) - delta[string(key)] //nolint:gosec // counts stay far below the int64 range.
+		counted := int64(holders) + delta[string(key)] //nolint:gosec // counts stay far below the int64 range.
+		if trusted {
+			owed, err := owedRead(ctx, rec, key, counted, int64(named)) //nolint:gosec // counts stay far below the int64 range.
+			if err != nil {
+				return nil, err
+			}
+			if owed {
+				res.Owed++
+				res.OwedRefs = append(res.OwedRefs, ref)
+				continue
+			}
+		}
+		res.HoleRefs = append(res.HoleRefs, ref)
+		missing := int64(named) - counted //nolint:gosec // counts stay far below the int64 range.
 		h := holeCount{ref: ref, lapsed: lapsed}
 		if missing > 0 {
 			h.add = uint64(missing)
@@ -360,6 +393,42 @@ func holeCounts(
 		holes = append(holes, h)
 	}
 	return holes, nil
+}
+
+// owedRead reports whether the absent block at key, which has no child list
+// and which holders reference, is owed rather than a hole: it has no hole
+// record, the settle front holds it, and counted, its netted holders with
+// the logs not netted yet, exceeds named, the holders its namers give. A
+// block never born keeps the implied holder its birth takes back in its
+// count, so its count exceeds its namers, and its put takes that holder
+// back and leaves each namer counted. A block born and then lost spent its
+// implied holder at its birth, so its count is at most its namers, and only
+// a hole record makes its put a refill that takes no holder back: without
+// one, the put takes a namer's holder and the collector frees the block
+// under it. So a block whose count does not exceed its namers stays a hole,
+// on the front or not, and the caller asks only where the counts are
+// trusted, on an adopted Volume that owes no recount.
+//
+// Invariant: a block is owed only when a put of it without a hole record,
+// which takes one holder back, leaves its count at least its namers. That
+// holds as well for a lost block whose count leaked a holder, which reads
+// as owed and stays counted.
+//
+// Cost: up to two point reads, only for a block whose count exceeds its
+// namers.
+func owedRead(ctx context.Context, rec *Records, key []byte, counted, named int64) (bool, error) {
+	// A count at most the namers may follow a birth, so the block stays a
+	// hole.
+	if counted <= named {
+		return false, nil
+	}
+
+	// A recorded hole stays one, and the front holds an owed block.
+	hole, err := rec.tx.Exists(ctx, rec.key(kindHole, key))
+	if err != nil || hole {
+		return false, err
+	}
+	return rec.tx.Exists(ctx, rec.key(kindFront, key))
 }
 
 // recordHoles records each hole in holes, sliceRecords per transaction,
@@ -390,13 +459,14 @@ func recordHole(ctx context.Context, rec *Records, h holeCount, res *AuditResult
 	if err != nil || listed {
 		return err
 	}
-	hole, err := rec.tx.Exists(ctx, rec.key(kindHole, BlockKey(h.ref)))
+	key := BlockKey(h.ref)
+	hole, err := rec.tx.Exists(ctx, rec.key(kindHole, key))
 	if err != nil || hole {
 		return err
 	}
 
 	// Record it.
-	if err := rec.addHole(ctx, BlockKey(h.ref)); err != nil {
+	if err := rec.addHole(ctx, key); err != nil {
 		return err
 	}
 	res.Holes++
@@ -419,7 +489,7 @@ func recordHole(ctx context.Context, rec *Records, h holeCount, res *AuditResult
 	// holds its children until its free, and a root reaching a freed block
 	// is the error LiveQueued reports.
 	if holders == 0 {
-		if err := rec.tx.Delete(ctx, rec.queueKey(ripe, BlockKey(h.ref))); err != nil {
+		if err := rec.tx.Delete(ctx, rec.queueKey(ripe, key)); err != nil {
 			return err
 		}
 	}
