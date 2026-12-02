@@ -150,6 +150,9 @@ type PackStore struct {
 	index *packIndex
 	// indexer indexes the listed packs in the background.
 	indexer *routine.RoutineContainer
+	// cleaner keeps the liveness index and chooses packs to clean, nil
+	// without a writable index. RunCleaner runs it.
+	cleaner *packCleaner
 	// refreshOnce starts the refresher at the first read.
 	refreshOnce sync.Once
 	// loaded is set once the first load completed: the index's pack table, or
@@ -288,6 +291,7 @@ func NewPackStore(le *logrus.Entry, client ObjectStore, bucket, prefix string, o
 			routine.WithRetry(compactBackoff),
 		)
 		s.indexer.SetRoutine(s.runIndexer)
+		s.cleaner = newPackCleaner()
 	}
 	return s
 }

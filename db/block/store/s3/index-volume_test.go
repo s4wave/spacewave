@@ -21,7 +21,7 @@ var indexVolumes = []string{"memory", "sqlite", "bolt", "s4db"}
 
 // newIndexKV opens an empty pack index store of volume type kind, closed when
 // the test ends.
-func newIndexKV(t *testing.T, kind string) kvtx.Store {
+func newIndexKV(t testing.TB, kind string) kvtx.Store {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "index")
 	switch kind {

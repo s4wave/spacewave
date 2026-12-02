@@ -91,13 +91,7 @@ func (s *PackStore) indexPack(ctx context.Context, entry *packfile.PackfileEntry
 	// Read the index tail, counting the bytes fetched.
 	id := entry.GetId()
 	size := entry.GetSizeBytes()
-	var read uint64
-	tail, err := packfile.ReadIndexTail(ctx, size, packfile.IndexTailReadSize(entry.GetBlockCount()), func(ctx context.Context, off int64, length int) ([]byte, error) {
-		read += uint64(length) //nolint:gosec // length is a nonnegative read length.
-		data, err := s.client.GetObjectRange(ctx, s.bucket, s.prefix+packDir+id, off, length)
-		s.reads.downloaded(readIndex, len(data))
-		return data, err
-	})
+	tail, read, err := s.fetchTail(ctx, entry)
 	if err != nil {
 		return 0, read, err
 	}

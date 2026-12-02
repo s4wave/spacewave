@@ -27,8 +27,10 @@ import (
 //	h{digest tail} the number of a pack that holds the block, 4 bytes
 //	t/{pack id}   the raw kvfile index tail of the pack, as its reader read it
 //	q/{pack id}   the pack's sweep state and its last lift or miss, as packHold
+//	l/{pack id}   the pack's live blocks and bytes as far as the index knows, as liveRow
 //	n/next        the lowest pack number not yet given, 4 bytes
 //	n/list        present when the index may lack packs the bucket holds
+//	n/recount     the liveness recount's round and the last pack it counted
 //
 // Pack numbers grow by one for each pack the index learns and are never reused,
 // so an h row of a removed pack records a number no pack holds and reads as a
@@ -60,6 +62,8 @@ import (
 //     trashing pack holds the pack out of every read, locate, confirm and
 //     listing of the main manifest until a lift, a restore or a remove: only
 //     the fallback reads it. Removing the pack removes its row.
+//   - An l/ row is a hint for the cleaner, as pack-liveness.go describes.
+//     Removing the pack removes its row.
 const (
 	indexEntryPrefix = "e/"
 	indexPackPrefix  = "p/"
@@ -153,6 +157,10 @@ type packIndex struct {
 	// heldCount is len(held), read without mtx by the reads, which skip
 	// every held check while it is zero.
 	heldCount atomic.Int64
+	// shared holds the numbers the table gave more than one pack, which
+	// older builds did. An h row of such a number names no one pack, so no
+	// liveness decrement goes through it.
+	shared map[uint32]bool
 }
 
 // newPackIndex constructs an index with the requested persistence policy.
@@ -165,6 +173,7 @@ func newPackIndex(store kvtx.Store, readOnly bool) *packIndex {
 		work:     make(chan struct{}, 1),
 		held:     make(map[string]PackState),
 		heldNums: make(map[uint32]int),
+		shared:   make(map[uint32]bool),
 	}
 }
 
@@ -470,10 +479,17 @@ func (x *packIndex) register(id string, row packRow, entry *packfile.PackfileEnt
 
 // registerRowLocked adds a pack's row to the table. Call with mtx held.
 func (x *packIndex) registerRowLocked(id string, row packRow) {
+	// Record the row and map its number to the pack.
 	x.rows[id] = row
 	x.version.Add(1)
 	for int(row.num) >= len(x.ids) {
 		x.ids = append(x.ids, "")
+	}
+
+	// Mark a number another pack already holds as shared, so no decrement
+	// lands on it.
+	if prev := x.ids[row.num]; prev != "" && prev != id {
+		x.shared[row.num] = true
 	}
 	x.ids[row.num] = id
 }
@@ -632,7 +648,9 @@ func (x *packIndex) addWritten(ctx context.Context, entry *packfile.PackfileEntr
 		extents = extentValues(tail, entry.GetSizeBytes(), row.num, keys)
 	}
 
-	// Write the slices, the rows with the first and the marker with the last.
+	// Write the slices, the rows and the seeded l/ row with the first and the
+	// marker with the last.
+	seed := seedLiveRow(entry, len(keys), extents, time.Now())
 	for start := 0; start == 0 || start < len(keys); start += indexBatchKeys {
 		end := min(start+indexBatchKeys, len(keys))
 		stored := row
@@ -641,7 +659,11 @@ func (x *packIndex) addWritten(ctx context.Context, entry *packfile.PackfileEntr
 		if extents != nil {
 			slice = extents[start:end]
 		}
-		if err := x.writeSliceRetry(ctx, entry, stored, start == 0, keys[start:end], value, slice); err != nil {
+		var sliceSeed *liveRow
+		if start == 0 {
+			sliceSeed = &seed
+		}
+		if err := x.writeSliceRetry(ctx, entry, stored, sliceSeed, keys[start:end], value, slice); err != nil {
 			return err
 		}
 	}
@@ -728,10 +750,10 @@ const (
 // whole or not at all and say the same each time, so a busy slice is retried
 // in place: returning the error would fail the pack's publish, and the upload
 // would write the pack to the bucket again.
-func (x *packIndex) writeSliceRetry(ctx context.Context, entry *packfile.PackfileEntry, row packRow, first bool, keys [][]byte, value []byte, extents [][]byte) error {
+func (x *packIndex) writeSliceRetry(ctx context.Context, entry *packfile.PackfileEntry, row packRow, seed *liveRow, keys [][]byte, value []byte, extents [][]byte) error {
 	wait := sliceBusyWait
 	for attempt := 0; ; attempt++ {
-		err := x.writeSlice(ctx, entry, row, first, keys, value, extents)
+		err := x.writeSlice(ctx, entry, row, seed, keys, value, extents)
 		if err == nil || attempt >= sliceBusyRetries || !kvtx.IsBusy(err) {
 			return err
 		}
@@ -746,9 +768,12 @@ func (x *packIndex) writeSliceRetry(ctx context.Context, entry *packfile.Packfil
 }
 
 // writeSlice writes the h rows of keys, each naming value or, when extents is
-// not nil, holding extents[i], and the pack's row, with its entry when first
-// is set, in one transaction.
-func (x *packIndex) writeSlice(ctx context.Context, entry *packfile.PackfileEntry, row packRow, first bool, keys [][]byte, value []byte, extents [][]byte) error {
+// not nil, holding extents[i], and the pack's row, with its entry and its
+// seeded l/ row when seed is set (the first slice), in one transaction. Each
+// h row it points away from another pack decrements that pack's l/ row in the
+// same transaction. The read of the old row costs little: the write that
+// follows touches the same page.
+func (x *packIndex) writeSlice(ctx context.Context, entry *packfile.PackfileEntry, row packRow, seed *liveRow, keys [][]byte, value []byte, extents [][]byte) error {
 	// Open the transaction, which queues behind waiting writers.
 	tx, err := x.store.NewTransaction(ctx, true)
 	if err != nil {
@@ -758,8 +783,11 @@ func (x *packIndex) writeSlice(ctx context.Context, entry *packfile.PackfileEntr
 
 	// Write the pack's rows: all of them first, the indexed marker last.
 	switch {
-	case first:
+	case seed != nil:
 		err = putPackRows(ctx, tx, entry, row)
+		if err == nil {
+			err = tx.Set(ctx, []byte(indexLivePrefix+entry.GetId()), seed.marshal())
+		}
 	case row.indexed:
 		err = tx.Set(ctx, []byte(indexPackPrefix+entry.GetId()), row.marshal())
 	}
@@ -767,15 +795,23 @@ func (x *packIndex) writeSlice(ctx context.Context, entry *packfile.PackfileEntr
 		return err
 	}
 
-	// Write the slice's h rows and commit.
+	// Write the slice's h rows, decrement the packs they named, and commit.
+	deltas := make(liveDeltas)
 	for i, key := range keys {
 		v := value
 		if extents != nil {
 			v = extents[i]
 		}
-		if err := tx.Set(ctx, hashRowKey(key), v); err != nil {
+		rowKey := hashRowKey(key)
+		if err := x.noteMove(ctx, tx, rowKey, row.num, deltas); err != nil {
 			return err
 		}
+		if err := tx.Set(ctx, rowKey, v); err != nil {
+			return err
+		}
+	}
+	if err := deltas.apply(ctx, tx, time.Now()); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }
@@ -930,6 +966,9 @@ func (x *packIndex) remove(ctx context.Context, ids []string) error {
 			return err
 		}
 		if err := tx.Delete(ctx, []byte(indexHoldPrefix+id)); err != nil {
+			return err
+		}
+		if err := tx.Delete(ctx, []byte(indexLivePrefix+id)); err != nil {
 			return err
 		}
 	}

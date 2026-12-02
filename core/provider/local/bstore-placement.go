@@ -208,6 +208,24 @@ type backendStore interface {
 	Close()
 }
 
+// cleanedStore is a backend store that keeps a liveness index of its packs
+// and runs a cleaner over them, as block_store_s3.PackStore does.
+type cleanedStore interface {
+	// ObserveRemoved takes the blocks a committed Volume transaction removed.
+	// It must not block.
+	ObserveRemoved(refs []*block.BlockRef)
+	// RunCleaner keeps the index and runs the cleaner until ctx ends.
+	RunCleaner(ctx context.Context, live func(context.Context, []*block.BlockRef) ([]bool, error)) error
+}
+
+// removedWatcher is a volume that reports the blocks each committed
+// transaction removed.
+type removedWatcher interface {
+	// WatchRemoved calls fn with each commit's removed blocks and returns a
+	// function that ends the watch.
+	WatchRemoved(fn func([]*block.BlockRef)) func()
+}
+
 // preloader is a backend store that can read its packfile entries before its
 // first read.
 type preloader interface {
@@ -233,13 +251,16 @@ type openBackend struct {
 // unreachable bucket fails reads with its own error and the store keeps the
 // packfiles it knows. Clearing or changing the placement cancels ctx and
 // closes the store. With serve set it only opens the store for reads, until
-// ctx ends, and uploads and drains nothing.
+// ctx ends, and uploads and drains nothing. Otherwise a store with a cleaner
+// runs it beside the upload, judging liveness with live and hearing of the
+// volume's removals.
 func (t *bstoreTracker) runUpload(
 	ctx context.Context,
 	wb *block_store_writeback.Store,
 	drain *packahead.Drain,
 	backend *account_settings.StorageBackend,
 	serve bool,
+	live func(context.Context, []*block.BlockRef) ([]bool, error),
 ) error {
 	// Reopen the backend store when the placement changed.
 	remote := t.remote.Load()
@@ -287,6 +308,14 @@ func (t *bstoreTracker) runUpload(
 		} else {
 			t.a.le.WithField("bstore-id", t.id).Warn("storage backend takes no packfiles, keeping the packahead log local")
 		}
+	}
+	if cleaned, ok := remote.store.(cleanedStore); ok {
+		eg.Go(func() error {
+			if vol, ok := t.a.vol.(removedWatcher); ok {
+				defer vol.WatchRemoved(cleaned.ObserveRemoved)()
+			}
+			return cleaned.RunCleaner(egCtx, live)
+		})
 	}
 	err := eg.Wait()
 	if ctx.Err() != nil {

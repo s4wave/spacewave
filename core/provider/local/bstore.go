@@ -21,6 +21,7 @@ import (
 	block_store_controller "github.com/s4wave/spacewave/db/block/store/controller"
 	block_store_filesegment "github.com/s4wave/spacewave/db/block/store/filesegment"
 	block_store_nodepush "github.com/s4wave/spacewave/db/block/store/nodepush"
+	block_store_s3 "github.com/s4wave/spacewave/db/block/store/s3"
 	block_store_writeback "github.com/s4wave/spacewave/db/block/store/writeback"
 	"github.com/s4wave/spacewave/db/bucket"
 	lookup_concurrent "github.com/s4wave/spacewave/db/bucket/lookup/concurrent"
@@ -98,13 +99,19 @@ func (b *BlockStore) UploadedBefore(ctx context.Context, at time.Time) (bool, er
 }
 
 // ReclaimStorage drops the blocks the volume no longer tracks or holds from
-// the storage backend's bucket. Returns zero without calling fence when no storage
-// backend is open.
+// the storage backend's bucket. Returns zero without calling fence when no
+// storage backend is open, or when the backend's packs have a cleaner and the
+// reclaim mode is not block_store_s3.ReclaimFenced.
 func (b *BlockStore) ReclaimStorage(ctx context.Context, fence bstore.ReclaimFence) (time.Time, error) {
 	// Skip the pass without a storage backend, or when the backend is the
 	// store's primary.
 	remote := b.placement.remote.Load()
 	if remote == nil || b.placement.sqlPrimary {
+		return time.Time{}, nil
+	}
+
+	// A cleaned pack store reclaims through the fenced pass only in that mode.
+	if _, ok := remote.store.(cleanedStore); ok && block_store_s3.GetReclaimMode() != block_store_s3.ReclaimFenced {
 		return time.Time{}, nil
 	}
 
@@ -538,7 +545,7 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 		routine.WithRetry(providerBackoff),
 	)
 	upload.SetStateRoutine(func(ctx context.Context, backend *account_settings.StorageBackend) error {
-		return t.runUpload(ctx, wb, placement.drain, backend, placement.serveOnly)
+		return t.runUpload(ctx, wb, placement.drain, backend, placement.serveOnly, placement.live)
 	})
 	upload.SetState(backend)
 	upload.SetContext(ctx, true)
