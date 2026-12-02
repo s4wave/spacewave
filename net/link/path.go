@@ -11,7 +11,31 @@ const (
 	PathDirect
 	// PathRelay means packets travel through a relay server, such as TURN.
 	PathRelay
+	// PathLocal means packets travel over a direct local radio, such as
+	// Wi-Fi Aware, or an in-process link.
+	PathLocal
+	// PathLAN means packets travel over a shared local network, such as a
+	// LAN or link-local address reached without a relay.
+	PathLAN
 )
+
+// PathRank orders paths by preference: a lower-cost path ranks higher.
+// PathLocal > PathLAN > PathDirect > PathUnknown > PathRelay.
+func PathRank(p Path) int {
+	switch p {
+	case PathLocal:
+		return 4
+	case PathLAN:
+		return 3
+	case PathDirect:
+		return 2
+	case PathUnknown:
+		return 1
+	case PathRelay:
+		return 0
+	}
+	return 1
+}
 
 // PathLink is a Link or MountedLink that reports its current path.
 type PathLink interface {

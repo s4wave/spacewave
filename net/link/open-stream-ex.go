@@ -9,8 +9,10 @@ import (
 	"github.com/s4wave/spacewave/net/stream"
 )
 
-// OpenStreamWithPeerEx executes a OpenStreamWithPeer directive.
-// Returns a release function for the reference to the link used for the stream.
+// OpenStreamWithPeerEx executes a OpenStreamWithPeer directive, choosing the
+// highest-ranked live link to the peer so a local or LAN link overrides a
+// cloud or relayed one. Returns a release function for the reference to the
+// link used for the stream.
 func OpenStreamWithPeerEx(
 	ctx context.Context,
 	b bus.Bus,
@@ -19,19 +21,9 @@ func OpenStreamWithPeerEx(
 	transportID uint64,
 	openOpts stream.OpenOpts,
 ) (MountedStream, func(), error) {
-	// Acquire the peer link reference needed to open the mounted stream.
-	mlnk, _, ref, err := bus.ExecWaitValue[EstablishLinkWithPeerValue](
-		ctx,
-		b,
-		NewEstablishLinkWithPeer(localPeerID, remotePeerID),
-		nil,
-		nil,
-		nil,
-	)
+	// Acquire the highest-ranked live peer link, or wait for the first one.
+	mlnk, ref, err := bestLinkWait(ctx, b, localPeerID, remotePeerID)
 	if err != nil {
-		if ref != nil {
-			ref.Release()
-		}
 		return nil, func() {}, err
 	}
 

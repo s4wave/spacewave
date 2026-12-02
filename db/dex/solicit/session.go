@@ -30,6 +30,9 @@ type peerSession struct {
 	onExit     func()
 	nextID     atomic.Uint32
 	closed     atomic.Bool
+	// pathClass is the link path class the session's stream crosses, read
+	// once at construction.
+	pathClass link.Path
 	// endErr is why the session ended, set once by the first close or read
 	// failure.
 	endErr atomic.Pointer[error]
@@ -159,12 +162,13 @@ func newPeerSession(
 ) *peerSession {
 	// Build the session around its stream, counting what the stream reads.
 	s := &peerSession{
-		c:        c,
-		le:       le,
-		ms:       ms,
-		onExit:   onExit,
-		pending:  make(map[uint32]*pendingRequest),
-		handling: make(map[uint32]*handledRequest),
+		c:         c,
+		le:        le,
+		ms:        ms,
+		pathClass: link.GetPath(ms.GetLink()),
+		onExit:    onExit,
+		pending:   make(map[uint32]*pendingRequest),
+		handling:  make(map[uint32]*handledRequest),
 	}
 	s.sess = stream_packet.NewSession(s.rate.countStream(ms.GetStream()), maxMessageSize)
 	s.runRoutine = routine.NewRoutineContainer()
@@ -229,7 +233,7 @@ func (s *peerSession) run(ctx context.Context) {
 // already finished is dropped.
 func (s *peerSession) dispatchResponse(msg *DexMessage) {
 	// Count the payload and queue it for the waiting request.
-	s.c.recordTransfer(s.ms.GetPeerID().String(), 0, len(msg.GetData()))
+	s.c.recordTransfer(s.ms.GetPeerID().String(), link.GetPath(s.ms.GetLink()), 0, len(msg.GetData()))
 	id := msg.GetRequestId()
 	s.mtx.Lock()
 	p := s.pending[id]
@@ -774,7 +778,7 @@ func (s *peerSession) writeBatch(queue []*queuedSend) int {
 	peerID := s.ms.GetPeerID().String()
 	for _, p := range batch {
 		if err == nil && p.msg.GetIsResponse() {
-			s.c.recordTransfer(peerID, len(p.msg.GetData()), 0)
+			s.c.recordTransfer(peerID, link.GetPath(s.ms.GetLink()), len(p.msg.GetData()), 0)
 		}
 		p.q.done <- err
 	}

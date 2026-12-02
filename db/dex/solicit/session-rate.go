@@ -5,6 +5,8 @@ import (
 	"math"
 	"sync/atomic"
 	"time"
+
+	"github.com/s4wave/spacewave/net/link"
 )
 
 // probeEvery sets how often a peer's picks probe: one run of probeRun picks in
@@ -99,21 +101,31 @@ func (r *deliveryRate) get() float64 {
 }
 
 // pickSession returns the session to ask of one peer's sessions, given
-// oldest first: the open session with the fastest delivery rate, the newest
-// among equals, so a peer with no measured session gets its newest. One run of
-// probeRun picks in probeEvery goes to each other open session in turn. It
-// returns nil when none is open.
+// oldest first: the open session on the highest-ranked link, the fastest
+// among equals, the newest when none is measured, so a local link overrides
+// a relayed one before any rate is measured. One run of probeRun picks in
+// probeEvery goes to each other open session of that same highest rank in
+// turn. It returns nil when none is open.
 func (c *Controller) pickSession(sessions []*peerSession) *peerSession {
-	// Find the fastest open session and count the open ones.
+	// Find the fastest open session of the highest path rank and count the
+	// open ones at that rank.
 	var best *peerSession
+	var bestRank int
 	var bestRate float64
 	open := 0
 	for _, s := range sessions {
 		if s.closed.Load() {
 			continue
 		}
+		rank := link.PathRank(s.pathClass)
+		if best == nil || rank > bestRank {
+			best, bestRank, bestRate = s, rank, 0
+		}
+		if rank != bestRank {
+			continue
+		}
 		open++
-		if r := s.rate.get(); best == nil || r >= bestRate {
+		if r := s.rate.get(); r >= bestRate {
 			best, bestRate = s, r
 		}
 	}
@@ -129,7 +141,7 @@ func (c *Controller) pickSession(sessions []*peerSession) *peerSession {
 	}
 	k := int((run / probeEvery) % uint64(open-1)) //nolint:gosec // open-1 is positive and small.
 	for _, s := range sessions {
-		if s.closed.Load() || s == best {
+		if s.closed.Load() || s == best || link.PathRank(s.pathClass) != bestRank {
 			continue
 		}
 		if k == 0 {

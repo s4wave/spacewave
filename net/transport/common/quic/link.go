@@ -56,6 +56,8 @@ type Link struct {
 	messages map[string]*messageStream
 	// receiveOnce starts the datagram receiver with the first message stream.
 	receiveOnce sync.Once
+	// pathClass is the link's path classification, set at construction.
+	pathClass link.Path
 }
 
 // NewLink builds a new link.
@@ -81,6 +83,10 @@ func NewLink(
 }
 
 // newLink builds a link from an authenticated session and its address snapshot.
+// The link's path class is derived from its remote address once at
+// construction: a loopback, link-local, or private-network address is a LAN
+// peer reached without a relay, and any other address is direct. Transports
+// with their own classification, such as WebRTC, shadow GetPath.
 func newLink(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -123,8 +129,42 @@ func newLink(
 		transportUUID:       localTransportUUID,
 		remoteTransportUUID: remoteTransportUUID,
 		dialed:              dialed,
+		pathClass:           addrPath(remoteAddr),
 		messages:            make(map[string]*messageStream),
 	}, nil
+}
+
+// GetPath returns the link's path class derived from its remote address.
+func (l *Link) GetPath() link.Path {
+	return l.pathClass
+}
+
+// addrPath classifies a link's remote address. A loopback, link-local, or
+// private address belongs to a shared local network, and any other address is
+// a direct WAN peer. A nil or non-IP address reports unknown.
+func addrPath(addr net.Addr) link.Path {
+	// Read the remote IP from the address.
+	ip := ipFromAddr(addr)
+	if ip == nil {
+		return link.PathUnknown
+	}
+
+	// Classify the remote network against the local networks it can share.
+	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsPrivate() {
+		return link.PathLAN
+	}
+	return link.PathDirect
+}
+
+// ipFromAddr returns the IP of a *net.TCPAddr or *net.UDPAddr, or nil.
+func ipFromAddr(addr net.Addr) net.IP {
+	switch a := addr.(type) {
+	case *net.TCPAddr:
+		return a.IP
+	case *net.UDPAddr:
+		return a.IP
+	}
+	return nil
 }
 
 // WaitClosed waits until the link closes or ctx ends.
@@ -280,5 +320,6 @@ func (l *Link) closeReplaced(le *logrus.Entry, addr string) {
 // _ is a type assertion
 var (
 	_ link.MessageLink  = (*Link)(nil)
+	_ link.PathLink     = (*Link)(nil)
 	_ link.ReasonCloser = (*Link)(nil)
 )

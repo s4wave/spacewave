@@ -13,7 +13,8 @@
 // any local peer when the source is empty. The link stays open while the
 // directive is referenced and for a hold-open interval after the last
 // reference is released, so a burst of requests reuses one link.
-// OpenStreamWithPeerEx establishes the link and opens a stream in one call.
+// OpenStreamWithPeerEx establishes the link and opens a stream in one call,
+// preferring the highest PathRank link among the peer's live links.
 // HandleMountedStream is the inbound side: the controller emits it for each
 // accepted stream with the stream's protocol and peers, and the resolving
 // MountedStreamHandler owns the stream from then on.

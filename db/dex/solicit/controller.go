@@ -15,6 +15,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/dex"
+	"github.com/s4wave/spacewave/net/link"
 	link_solicit "github.com/s4wave/spacewave/net/link/solicit"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/protocol"
@@ -195,8 +196,13 @@ func (c *Controller) WaitSessionStart(ctx context.Context, starts uint64) error 
 	})
 }
 
-// recordTransfer runs outside the peer's write lock to preserve lock ordering.
-func (c *Controller) recordTransfer(peerID string, uploaded, downloaded int) {
+// recordTransfer runs outside the peer's write lock to preserve lock
+// ordering. pathClass is the link class the payload crossed.
+func (c *Controller) recordTransfer(
+	peerID string,
+	pathClass link.Path,
+	uploaded, downloaded int,
+) {
 	if uploaded < 0 {
 		uploaded = 0
 	}
@@ -211,6 +217,15 @@ func (c *Controller) recordTransfer(peerID string, uploaded, downloaded int) {
 		c.transfer.UploadedBytes += uint64(uploaded)     //nolint:gosec // negative callback values are normalized above.
 		c.transfer.DownloadedBytes += uint64(downloaded) //nolint:gosec // negative callback values are normalized above.
 		c.transfer.LastActivity = time.Now()
+
+		// Retain the path-class totals alongside the payload totals.
+		if c.transfer.PathClasses == nil {
+			c.transfer.PathClasses = make(map[link.Path]PathClassTransfer)
+		}
+		pc := c.transfer.PathClasses[pathClass]
+		pc.UploadedBytes += uint64(uploaded)     //nolint:gosec // negative callback values are normalized above.
+		pc.DownloadedBytes += uint64(downloaded) //nolint:gosec // negative callback values are normalized above.
+		c.transfer.PathClasses[pathClass] = pc
 
 		// Retain the peer payload totals and notify transfer watchers.
 		if c.peerTransfers == nil {
