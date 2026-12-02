@@ -116,11 +116,12 @@ func (r *readSet) add(h *hash.Hash) {
 		return
 	}
 
-	// Start the generation at the first read.
+	// Start the generation at the first read. The clock is read under the
+	// lock, so lastRead only moves forward across racing reads.
 	key := newReadKey(h)
-	now := r.now()
 	r.mtx.Lock()
 	defer r.mtx.Unlock()
+	now := r.now()
 	if r.turned.IsZero() {
 		r.turned = now
 	}
