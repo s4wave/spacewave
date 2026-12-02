@@ -127,5 +127,38 @@
     ],
     "expect": "ChildSurvives",
     "config": "ListVerifier.cfg"
+  },
+  {
+    "name": "the union drops the old children the bytes name",
+    "replace": [
+      [
+        "!.kept = s.typed \\/ s.named",
+        "!.kept = s.typed"
+      ]
+    ],
+    "expect": "ChildSurvives",
+    "config": "ListVerifier.cfg"
+  },
+  {
+    "name": "a stored child in neither set is marked",
+    "replace": [
+      [
+        "    [] s.typed \\/ s.named ->",
+        "    [] TRUE ->"
+      ]
+    ],
+    "expect": "ChildSurvives",
+    "config": "ListVerifier.cfg"
+  },
+  {
+    "name": "a sweep frees a child of a marked list",
+    "replace": [
+      [
+        "/\\ s.child /\\ ~(s.list = Current /\\ s.kept)",
+        "/\\ s.child"
+      ]
+    ],
+    "expect": "ChildSurvives",
+    "config": "ListVerifier.cfg"
   }
 ]

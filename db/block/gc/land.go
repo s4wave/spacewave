@@ -1060,7 +1060,7 @@ func (l *lander) markStored(ctx context.Context, entry *block.PutBatchEntry) err
 	// Write the union, marked, and keep the front invariant. The gained
 	// children are read from the old list after the write.
 	old := bytes.Clone(listKeys(value))
-	packed, gained, _, err := l.rec.mergeList(ctx, key, value, entry.Refs, false)
+	packed, gained, err := l.rec.mergeList(ctx, key, value, EncodeChildren(entry.Refs))
 	if err != nil {
 		return err
 	}

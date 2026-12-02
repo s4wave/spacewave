@@ -59,7 +59,9 @@ func rebuildable(state *LivenessState) error {
 // lack a child and referencing one more only keeps a block longer. Refs that
 // lack a child an unverified stored list references are refused, not written: a
 // stored list can only miss children, so such refs come from a wrong decoder,
-// and the block stays on the front, which holds the flip. A marked list is past
+// and the block stays on the front, which holds the flip. VerifyNamedAs also
+// takes the hashes the block's bytes name, and such a child is not refused:
+// the bytes still reference it, so the list keeps it, as dropsChild states. A marked list is past
 // the front, so a refusal would leave it lacking with nothing to hold the flip,
 // and the sweep would free the child it lacks: it takes the union whatever else
 // it references, and MarkedRefused reports the disagreement. A child only a
@@ -97,6 +99,9 @@ type ListRebuild struct {
 type pendingList struct {
 	// entry holds the block's ref and decoded refs.
 	entry *block.PutBatchEntry
+	// named holds the hashes the block's bytes name, which vouch for a
+	// stored child the decoded refs lack, as dropsChild describes.
+	named []*block.BlockRef
 	// typ records the block's decoded type, for the samples.
 	typ string
 	// undecodable reports that the walker could not decode the block, so it
@@ -137,7 +142,16 @@ func (r *ListRebuild) Verify(ctx context.Context, ref *block.BlockRef, refs []*b
 // VerifyAs is Verify for a block decoded as the type typ records, which the
 // samples carry.
 func (r *ListRebuild) VerifyAs(ctx context.Context, ref *block.BlockRef, refs []*block.BlockRef, typ string) error {
-	return r.queue(ctx, pendingList{entry: &block.PutBatchEntry{Ref: ref, Refs: refs}, typ: typ})
+	return r.VerifyNamedAs(ctx, ref, refs, nil, typ)
+}
+
+// VerifyNamedAs is VerifyAs with named, the hashes a scan of the block's
+// authenticated bytes found, such as refscan.Hits returns. The written list
+// is still the stored list's union with refs, so named never adds a child:
+// it only keeps an unverified list from being refused for a stored child
+// the bytes name and the decoded refs lack, as dropsChild states.
+func (r *ListRebuild) VerifyNamedAs(ctx context.Context, ref *block.BlockRef, refs, named []*block.BlockRef, typ string) error {
+	return r.queue(ctx, pendingList{entry: &block.PutBatchEntry{Ref: ref, Refs: refs}, named: named, typ: typ})
 }
 
 // Undecodable records that the walker reached ref, as the type typ records, and
@@ -296,9 +310,9 @@ func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildR
 		// Write the list, or on a dry run judge it.
 		var verdict listVerdict
 		if write {
-			verdict, ups, err = verifyOne(ctx, rec, p.entry, value, listed, ups)
+			verdict, ups, err = verifyOne(ctx, rec, p, value, listed, ups)
 		} else {
-			verdict, err = judgeList(value, listed, p.entry.Refs)
+			verdict, err = judgeList(value, listed, p)
 		}
 		if err != nil {
 			return false, nil, err
@@ -319,18 +333,20 @@ func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildR
 }
 
 // judgeList returns what verifyOne would do with a list value, listed or
-// not, given its block's decoded refs, writing nothing.
-func judgeList(value []byte, listed bool, refs []*block.BlockRef) (listVerdict, error) {
+// not, given the pending block p, writing nothing.
+func judgeList(value []byte, listed bool, p pendingList) (listVerdict, error) {
 	// A missing list is written from the refs.
 	if !listed {
 		return listRewritten, nil
 	}
 
-	// An unverified one is refused when the refs drop a child it
-	// references.
-	old, encoded := listKeys(value), EncodeChildren(refs)
-	if !listMarked(value) && !containsChildren(encoded, old) {
-		return listDropped, nil
+	// An unverified one is refused when it references a child neither the
+	// refs nor the bytes name.
+	old, encoded := listKeys(value), EncodeChildren(p.entry.Refs)
+	if !listMarked(value) {
+		if drops, err := dropsChild(old, encoded, p.named); err != nil || drops {
+			return listDropped, err
+		}
 	}
 
 	// A listed one is otherwise kept, or rewritten as the union.
@@ -341,24 +357,25 @@ func judgeList(value []byte, listed bool, refs []*block.BlockRef) (listVerdict, 
 	return listRewritten, nil
 }
 
-// verifyOne writes the list of the block that entry references from its decoded
-// refs, marked, while the generation is Open, given its list value and whether
-// it is listed: a missing list from the refs, a listed one, unverified or a
-// marked one that lacks a child, as the union, as mergeList describes, strictly
-// for an unverified list alone. A missing list is written whether or not the
+// verifyOne writes the list of the pending block p from its decoded refs,
+// marked, while the generation is Open, given its list value and whether it
+// is listed: a missing list from the refs, a listed one, unverified or a
+// marked one that lacks a child, as the union, as mergeList describes. An
+// unverified list that dropsChild refuses is not written. A marked list is
+// past the front, so it takes the union whatever else it references. A missing list is written whether or not the
 // Volume stores the bytes, and ends the block's hole record, since the list now
 // holds its children. The audit walk counts such a block as ListedAbsent, the
 // refill's input. A refused list is left as it was, unverified and on the
 // front. It appends to ups the children the written list gained, every
 // child of a missing one, unless the block is a released park, whose list
 // holds nothing until its unpark revives it.
-func verifyOne(ctx context.Context, rec *Records, entry *block.PutBatchEntry, value []byte, listed bool, ups [][]byte) (listVerdict, [][]byte, error) {
+func verifyOne(ctx context.Context, rec *Records, p pendingList, value []byte, listed bool, ups [][]byte) (listVerdict, [][]byte, error) {
 	// Write a missing list from the refs, or merge a listed one.
-	key := BlockKey(entry.Ref)
+	key, encoded := BlockKey(p.entry.Ref), EncodeChildren(p.entry.Refs)
 	var packed []byte
 	verdict := listRewritten
 	if !listed {
-		packed = EncodeChildren(entry.Refs)
+		packed = encoded
 		if err := rec.tx.Set(ctx, rec.key(kindChildren, key), markList(packed)); err != nil {
 			return listVerified, ups, err
 		}
@@ -366,11 +383,17 @@ func verifyOne(ctx context.Context, rec *Records, entry *block.PutBatchEntry, va
 			return listVerified, ups, err
 		}
 	} else {
-		var gained, dropped bool
+		if !listMarked(value) {
+			drops, err := dropsChild(listKeys(value), encoded, p.named)
+			if err != nil || drops {
+				return listDropped, ups, err
+			}
+		}
+		var gained bool
 		var err error
-		packed, gained, dropped, err = rec.mergeList(ctx, key, value, entry.Refs, !listMarked(value))
-		if err != nil || dropped {
-			return listDropped, ups, err
+		packed, gained, err = rec.mergeList(ctx, key, value, encoded)
+		if err != nil {
+			return listVerified, ups, err
 		}
 		if !gained {
 			verdict = listVerified
@@ -508,6 +531,36 @@ func appendGained(keys [][]byte, old, union []byte) [][]byte {
 		keys = append(keys, u)
 	}
 	return keys
+}
+
+// dropsChild reports whether the unverified stored list old references a
+// child that neither encoded, the block's decoded refs as EncodeChildren
+// packs them, nor named, the hashes its bytes name, holds. A stored list
+// can only miss children, so a child the decoded refs lack comes from a
+// wrong decoder, or from a decoder that does not report every ref the
+// bytes hold, such as a type that leaves one out of its refs. A child the
+// bytes name is the second case, so the list keeps it.
+//
+// Invariant: named never removes a child and never adds one. The written
+// list is old's union with encoded, so a named hash that is no ref, such
+// as a stranger a scan of plain bytes finds, can only keep a list from
+// being refused, which keeps every child old held. A child in neither set
+// is refused as before, and the block stays on the front.
+func dropsChild(old, encoded []byte, named []*block.BlockRef) (bool, error) {
+	// Most lists hold only decoded refs, which need no named set.
+	if containsChildren(encoded, old) {
+		return false, nil
+	}
+	if len(named) == 0 {
+		return true, nil
+	}
+
+	// Vouch for each stored child the bytes name.
+	vouched, err := unionChildren(encoded, EncodeChildren(named))
+	if err != nil {
+		return false, err
+	}
+	return !containsChildren(vouched, old), nil
 }
 
 // containsChildren reports whether the encoded child list has holds every

@@ -334,26 +334,20 @@ func (r *Records) keepParked(ctx context.Context, key []byte) error {
 }
 
 // mergeList writes the union of the list value of the block at key and
-// refs, its content's refs, marked, and returns the union's block keys and
-// whether the list gained a child. With strict, refs that lack a child the
-// list references write nothing and report dropped: a stored list can only miss
-// children, so such refs come from a wrong decoder. A caller is strict only
-// where the refused list stays unverified, since a marked list left lacking
-// holds nothing back from the sweep. A list that gains a child logs no
-// holder for it, so the caller logs the holder or records that the counts
-// owe a recount.
-func (r *Records) mergeList(ctx context.Context, key, value []byte, refs []*block.BlockRef, strict bool) (packed []byte, gained, dropped bool, err error) {
-	// Refuse refs that drop a child, then write the marked union.
-	old, encoded := listKeys(value), EncodeChildren(refs)
-	if strict && !containsChildren(encoded, old) {
-		return nil, false, true, nil
-	}
+// encoded, its content's refs as EncodeChildren packs them, marked, and
+// returns the union's block keys and whether the list gained a child. The
+// union keeps every child the list held, so it can only delay deletion. A
+// list that gains a child logs no holder for it, so the caller logs the
+// holder or records that the counts owe a recount.
+func (r *Records) mergeList(ctx context.Context, key, value, encoded []byte) (packed []byte, gained bool, err error) {
+	// Union the stored children with the content's refs.
+	old := listKeys(value)
 	union, err := unionChildren(old, encoded)
 	if err != nil {
-		return nil, false, false, err
+		return nil, false, err
 	}
 	gained = !bytes.Equal(union, old)
-	return union, gained, false, r.tx.Set(ctx, r.key(kindChildren, key), markList(union))
+	return union, gained, r.tx.Set(ctx, r.key(kindChildren, key), markList(union))
 }
 
 // noteRewrite records, on a Volume that keeps the logs, that a list gained

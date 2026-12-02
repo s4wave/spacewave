@@ -33,15 +33,6 @@ const (
 	// frontUndecodable is the front cause of a block that does not decode
 	// as its type.
 	frontUndecodable = "undecodable as its type"
-	// frontOpaqueUnauthenticated is the scan's front cause when bytes fail
-	// to parse as a message and the transform cannot prove them.
-	frontOpaqueUnauthenticated = "not a message, under a transform that does not authenticate"
-	// frontOpaqueUnlisted is the scan's front cause when opaque bytes have
-	// no recorded child list to preserve.
-	frontOpaqueUnlisted = "not a message, without a stored list"
-	// frontOpaqueListed is the scan's front cause when the stored list
-	// names children the opaque bytes cannot account for.
-	frontOpaqueListed = "not a message, with a stored list that names children"
 	// frontUntyped prefixes the front cause of a ref whose type the walk
 	// cannot identify, followed by the walker's reason.
 	frontUntyped = "untyped, "
@@ -413,7 +404,7 @@ func (r *refRepair) visitRoot(ctx context.Context, rb rootwalk.RootBlock) error 
 	case rb.DecodeErr != nil:
 		return r.undecodableRoot(ctx, rb.Ref, rb.Type, rb.DecodeErr)
 	default:
-		return r.visitDecoded(ctx, rb.Ref, rb.Refs, rb.Type)
+		return r.visitDecoded(ctx, rb.Ref, refwalk.BlockProof{Refs: rb.Refs}, rb.Type)
 	}
 }
 
@@ -512,9 +503,15 @@ func (r *refRepair) visit(ctx context.Context, batch []refwalk.Visit) error {
 			}
 			continue
 		}
+
+		// Prove the list of a leaf or a decoded block.
+		proof, err := refwalk.VerifyBlockRefs(ctx, rd, nil, false, nil)
+		if err != nil {
+			return err
+		}
 		if rd.Leaf {
 			r.countBlock()
-			if err := r.verify(ctx, rd.Node.Ref, nil, ""); err != nil {
+			if err := r.verify(ctx, rd.Node.Ref, proof, ""); err != nil {
 				return err
 			}
 			continue
@@ -524,7 +521,7 @@ func (r *refRepair) visit(ctx context.Context, batch []refwalk.Visit) error {
 		if err := r.visitTyped(ctx, rd); err != nil {
 			return err
 		}
-		if err := r.visitDecoded(ctx, rd.Node.Ref, rd.Refs, nodeType(rd.Node)); err != nil {
+		if err := r.visitDecoded(ctx, rd.Node.Ref, proof, nodeType(rd.Node)); err != nil {
 			return err
 		}
 	}
@@ -532,8 +529,8 @@ func (r *refRepair) visit(ctx context.Context, batch []refwalk.Visit) error {
 }
 
 // visitDecoded counts a block decoded as typ, and its list when the volume
-// lacks one, and verifies the list.
-func (r *refRepair) visitDecoded(ctx context.Context, ref *block.BlockRef, refs []*block.BlockRef, typ string) error {
+// lacks one, and verifies the list proof proves.
+func (r *refRepair) visitDecoded(ctx context.Context, ref *block.BlockRef, proof refwalk.BlockProof, typ string) error {
 	// Count the block, and a block only the peer read resolved.
 	r.countBlock()
 	if r.peer != nil {
@@ -553,9 +550,9 @@ func (r *refRepair) visitDecoded(ctx context.Context, ref *block.BlockRef, refs 
 	}
 	if !listed[0] {
 		r.res.lacking++
-		r.res.edges += uint64(len(refs))
+		r.res.edges += uint64(len(proof.Refs))
 	}
-	return r.verify(ctx, ref, refs, typ)
+	return r.verify(ctx, ref, proof, typ)
 }
 
 // countBlock counts one walked block that the volume stores.
@@ -566,13 +563,20 @@ func (r *refRepair) countBlock() {
 	}
 }
 
-// verify hands the block's refs and its type or scan reason to the list
-// rebuild, unless the volume's old generation had left Open.
-func (r *refRepair) verify(ctx context.Context, ref *block.BlockRef, refs []*block.BlockRef, typ string) error {
+// verify hands the block's proof and its type or scan reason to the list
+// rebuild, unless the volume's old generation had left Open. The hashes the
+// bytes name vouch for stored children only under scanVerify, so a run
+// without it refuses a list its decoded refs lack a stored child of, as
+// before.
+func (r *refRepair) verify(ctx context.Context, ref *block.BlockRef, proof refwalk.BlockProof, typ string) error {
 	if r.rebuild == nil {
 		return nil
 	}
-	return r.rebuild.VerifyAs(ctx, ref, refs, typ)
+	var named []*block.BlockRef
+	if r.scanVerify {
+		named = proof.Named
+	}
+	return r.rebuild.VerifyNamedAs(ctx, ref, proof.Refs, named, typ)
 }
 
 // nodeType returns the type the walker decodes n as, empty when n has none.

@@ -409,8 +409,43 @@ func testLivenessAdoption(t *testing.T) {
 		if res.Dropped != 1 || !res.DroppedSample[0].EqualsRef(p) || res.Verified != 1 || res.Front == 0 {
 			t.Fatalf("rebuild with P dropping Z = %+v, want P refused and the front standing", res)
 		}
-		if got := livenessRecords(t, store, 'c')[string(kind('c'))+string(block_gc.BlockKey(p))]; got != string(block_gc.EncodeChildren(tr["P"].Refs)) {
+		pList := func() string {
+			return livenessRecords(t, store, 'c')[string(kind('c'))+string(block_gc.BlockKey(p))]
+		}
+		if got := pList(); got != string(block_gc.EncodeChildren(tr["P"].Refs)) {
 			t.Fatal("refused rebuild changed P's stored list")
+		}
+
+		// Hashes P's bytes name vouch only for children P's list stores. A
+		// decode lacking Z whose bytes name X alone still refuses P, and
+		// one whose bytes name Z and X marks P's stored list as it was:
+		// Z stays and the stranger X never becomes a child.
+		verifyNamed := func(names ...*block.BlockRef) block_gc.ListRebuildResult {
+			t.Helper()
+			rb, err := v.OpenListRebuild(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := rb.VerifyNamedAs(ctx, p, nil, names, ""); err != nil {
+				t.Fatal(err)
+			}
+			res, err := rb.Finish(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return res
+		}
+		if res := verifyNamed(tr["X"].Ref); res.Dropped != 1 || res.Verified != 0 {
+			t.Fatalf("rebuild with P's bytes naming only X = %+v, want P refused", res)
+		}
+		if got := pList(); got != string(block_gc.EncodeChildren(tr["P"].Refs)) {
+			t.Fatal("refused named rebuild changed P's stored list")
+		}
+		if res := verifyNamed(tr["X"].Ref, tr["Z"].Ref); res.Dropped != 0 || res.Verified != 1 || res.Rewritten != 0 {
+			t.Fatalf("rebuild with P's bytes naming Z = %+v, want P verified unchanged", res)
+		}
+		if got, want := pList(), string(block_gc.EncodeChildren(tr["P"].Refs)); got == want || !strings.HasSuffix(got, want) || len(got)-len(want) > 3 {
+			t.Fatalf("named rebuild wrote P's list %x, want %x marked", got, want)
 		}
 		if n := countPrefix(t, store, kind('Y')); n != 0 {
 			t.Fatalf("rebuild that rewrote nothing left %d recount records", n)

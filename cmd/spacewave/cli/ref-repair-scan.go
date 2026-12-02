@@ -8,6 +8,7 @@ import (
 
 	"github.com/s4wave/spacewave/db/block"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
+	"github.com/s4wave/spacewave/db/block/refscan"
 	"github.com/s4wave/spacewave/db/world/refwalk"
 )
 
@@ -317,48 +318,33 @@ func (r *refRepair) visitScanned(ctx context.Context, rd refwalk.Visit) error {
 		listed[child.MarshalString()] = struct{}{}
 	}
 
-	// Count suspicious reads and record the same front cause in both modes.
-	auth, ok := rd.Node.Xfrm.(interface{ Authenticates() bool })
-	authenticated := ok && auth.Authenticates()
-	var cause string
+	// Count suspicious reads.
+	authenticated := refscan.Authenticates(rd.Node.Xfrm)
 	switch {
 	case rd.Opaque:
 		s.opaque++
 		if len(list) != 0 {
 			s.opaqueListed.add(ref)
-			cause = frontOpaqueListed
 		}
 		if !authenticated {
 			s.opaqueUnauthenticated.add(ref)
-			cause = frontOpaqueUnauthenticated
 		}
 		if !has {
 			s.opaqueUnlisted.add(ref)
-			cause = frontOpaqueUnlisted
 		}
 	case !authenticated:
 		s.messageUnauthenticated.add(ref)
 	}
-	if cause != "" {
-		s.failed[ref.MarshalString()] = cause
-	}
 
-	// Count the hashes outside the list and add the known ones to the
-	// verified refs. ScanHits gives each hash once.
-	scanned := make(map[string]struct{}, len(rd.Refs))
-	refs := slices.Clip(list)
+	// Prove the list, counting each hash outside it by the source that
+	// knows it. ScanHits gives each hash once.
 	var short uint64
-	for _, hit := range rd.ScanHits {
+	proof, err := refwalk.VerifyBlockRefs(ctx, rd, list, has, func(ctx context.Context, hit refscan.Hit) (bool, error) {
 		// Find out which source knows the hash outside the list.
 		child := hit.Ref
-		key := child.MarshalString()
-		scanned[key] = struct{}{}
-		if _, ok := listed[key]; ok {
-			continue
-		}
 		source, err := r.scanKnowsBlock(ctx, child)
 		if err != nil {
-			return err
+			return false, err
 		}
 
 		// Count unknown hashes by the field where they appear.
@@ -368,10 +354,10 @@ func (r *refRepair) visitScanned(ctx context.Context, rd refwalk.Visit) error {
 			at := s.strangerRefs[where]
 			at.add(ref)
 			s.strangerRefs[where] = at
-			continue
+			return false, nil
 		}
 
-		// Count and keep the known children the list lacks.
+		// Count the known children the list lacks.
 		short++
 		at := s.shortRefs[where]
 		at.add(ref)
@@ -383,15 +369,23 @@ func (r *refRepair) visitScanned(ctx context.Context, rd refwalk.Visit) error {
 		case scanBlockPeer:
 			s.knownByPeer.add(child)
 		}
-		if r.scanVerify {
-			refs = append(refs, child)
-		}
+		return true, nil
+	})
+	if err != nil {
+		return err
 	}
 	if short != 0 {
 		s.short.add(ref)
 	}
+	if proof.Cause != "" {
+		s.failed[ref.MarshalString()] = proof.Cause
+	}
 
 	// Count the children the list references and the bytes do not.
+	scanned := make(map[string]struct{}, len(rd.ScanHits))
+	for _, hit := range rd.ScanHits {
+		scanned[hit.Ref.MarshalString()] = struct{}{}
+	}
 	var unseen uint64
 	for key := range listed {
 		if _, ok := scanned[key]; !ok {
@@ -404,8 +398,8 @@ func (r *refRepair) visitScanned(ctx context.Context, rd refwalk.Visit) error {
 	}
 
 	// Verify the list once the scan has enough evidence.
-	if r.scanVerify && cause == "" {
-		return r.verify(ctx, ref, refs, rd.Node.Untyped)
+	if r.scanVerify && proof.Cause == "" {
+		return r.verify(ctx, ref, proof, rd.Node.Untyped)
 	}
 	return nil
 }

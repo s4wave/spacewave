@@ -21,6 +21,14 @@ func Read(xfrm block.Transformer, data []byte) (hits []Hit, opaque bool, err err
 	return hits, !ok, nil
 }
 
+// Authenticates reports whether xfrm proves the bytes it decodes, so bytes
+// under another key or transform fail to decode instead of reading as
+// different content. A nil transform authenticates nothing.
+func Authenticates(xfrm block.Transformer) bool {
+	auth, ok := xfrm.(interface{ Authenticates() bool })
+	return ok && auth.Authenticates()
+}
+
 // Verify proves the child list of one block from its stored bytes, for a
 // writer that copies a block whose source only listed its refs, such as a
 // peer's answer, into a Volume that frees. It decodes a copy of data with
@@ -59,8 +67,7 @@ func Verify(
 	held func(ctx context.Context, refs []*block.BlockRef) ([]bool, error),
 ) ([]*block.BlockRef, bool, error) {
 	// Read only bytes an authenticating transform decodes.
-	auth, ok := xfrm.(interface{ Authenticates() bool })
-	if !ok || !auth.Authenticates() {
+	if !Authenticates(xfrm) {
 		return nil, false, nil
 	}
 	hits, opaque, err := Read(xfrm, slices.Clone(data))
