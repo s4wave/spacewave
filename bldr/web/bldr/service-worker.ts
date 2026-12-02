@@ -16,6 +16,8 @@ import {
   buildReleaseCachePaths,
   createEmptyBrowserReleaseState,
   isBrowserCacheSupportedURL,
+  isReleaseDocument,
+  isReleaseDocumentPath,
   normalizeReleasePath,
   promoteBrowserRelease,
   retainedGenerationIds,
@@ -533,11 +535,11 @@ async function fetchLatestBrowserRelease(): Promise<BrowserReleaseDescriptor | n
 async function stageBrowserRelease(
   release: BrowserReleaseDescriptor,
 ): Promise<boolean> {
-  const cacheName = buildGenerationCacheName(release.generationId)
-  const cache = await caches.open(cacheName)
+  const cache = await caches.open(
+    buildGenerationCacheName(release.generationId),
+  )
   for (const path of buildReleaseCachePaths(release)) {
-    const request = buildCacheRequest(path)
-    if (!canCacheRequest(request)) {
+    if (!canCacheRequest(buildCacheRequest(path))) {
       console.warn(
         'ServiceWorker: %s: refusing to stage %s for %s, cache scheme unsupported',
         serviceWorkerId,
@@ -546,42 +548,8 @@ async function stageBrowserRelease(
       )
       return false
     }
-    if (await cache.match(request)) continue
-
-    // Generation paths are immutable. The entrypoint directory name covers
-    // the bytes served under it, including pkgs/, so a changed module is a
-    // different URL. The HTTP cache may answer: a release the page is loading
-    // is staged without downloading it a second time.
-    let response: Response
-    try {
-      response = await fetch(new Request(request.url, { priority: 'low' }))
-    } catch (error) {
-      console.warn(
-        'ServiceWorker: %s: failed to stage %s for %s: %s',
-        serviceWorkerId,
-        path,
-        release.generationId,
-        castToError(error, 'unknown error').message,
-      )
-      return false
-    }
-    if (!response.ok) {
-      console.warn(
-        'ServiceWorker: %s: refusing to stage %s for %s, status=%d',
-        serviceWorkerId,
-        path,
-        release.generationId,
-        response.status,
-      )
-      return false
-    }
-    if (
-      !(await putCacheResponse(cache, request, response.clone(), {
-        cacheName,
-        operation: 'stage browser release',
-        generationId: release.generationId,
-      }))
-    ) {
+    if (await matchGenerationResponse(cache, release, path)) continue
+    if (!(await stageGenerationPath(cache, release, path))) {
       return false
     }
   }
@@ -598,6 +566,62 @@ async function stageBrowserRelease(
     }
   }
   return true
+}
+
+// stageGenerationPath fetches path and stores it in release's generation
+// cache. Asset paths are immutable: the entrypoint directory name covers the
+// bytes served under it, including pkgs/, so a changed module is a different
+// URL, and the HTTP cache may answer, staging a release the page is loading
+// without downloading it a second time. A prerendered route keeps its URL
+// across releases, so its fetch revalidates and its body must name the
+// release's entrypoint.
+async function stageGenerationPath(
+  cache: Cache,
+  release: BrowserReleaseDescriptor,
+  path: string,
+): Promise<boolean> {
+  const request = buildCacheRequest(path)
+  const document = isReleaseDocumentPath(release, path)
+  let response: Response
+  try {
+    response = await fetch(request.url, {
+      priority: 'low',
+      cache: document ? 'no-cache' : 'default',
+    })
+  } catch (error) {
+    console.warn(
+      'ServiceWorker: %s: failed to stage %s for %s: %s',
+      serviceWorkerId,
+      path,
+      release.generationId,
+      castToError(error, 'unknown error').message,
+    )
+    return false
+  }
+  if (!response.ok) {
+    console.warn(
+      'ServiceWorker: %s: refusing to stage %s for %s, status=%d',
+      serviceWorkerId,
+      path,
+      release.generationId,
+      response.status,
+    )
+    return false
+  }
+  if (document && !isReleaseDocument(release, await response.clone().text())) {
+    console.warn(
+      'ServiceWorker: %s: refusing to stage %s for %s, document names another entrypoint',
+      serviceWorkerId,
+      path,
+      release.generationId,
+    )
+    return false
+  }
+  return putCacheResponse(cache, request, response, {
+    cacheName: buildGenerationCacheName(release.generationId),
+    operation: 'stage browser release',
+    generationId: release.generationId,
+  })
 }
 
 async function pruneReleaseCaches(state: BrowserReleaseState): Promise<void> {
@@ -797,6 +821,36 @@ export async function refreshBrowserIndexCache(
   return response
 }
 
+// matchGenerationResponse returns the cached response for path in release's
+// generation cache. A cached document that names another release's entrypoint
+// was staged from a stale HTTP cache entry by an older service worker; it is
+// staged again from the network, and is a miss when that fails.
+async function matchGenerationResponse(
+  cache: Cache,
+  release: BrowserReleaseDescriptor,
+  path: string,
+): Promise<Response | null> {
+  const request = buildCacheRequest(path)
+  const response = await cache.match(request)
+  if (!response || !isReleaseDocumentPath(release, path)) {
+    return response ?? null
+  }
+  if (isReleaseDocument(release, await response.clone().text())) {
+    return response
+  }
+  console.warn(
+    'ServiceWorker: %s: dropping cached %s for %s, document names another entrypoint',
+    serviceWorkerId,
+    path,
+    release.generationId,
+  )
+  await cache.delete(request)
+  if (!(await stageGenerationPath(cache, release, path))) {
+    return null
+  }
+  return (await cache.match(request)) ?? null
+}
+
 async function matchPromotedGenerationResponse(
   request: Request,
 ): Promise<Response | null> {
@@ -823,7 +877,7 @@ async function matchPromotedGenerationResponse(
       ? buildOfflineNavigationFallbacks(pathname, release)
       : [pathname]
     for (const candidate of candidates) {
-      const response = await cache.match(buildCacheRequest(candidate))
+      const response = await matchGenerationResponse(cache, release, candidate)
       if (response) {
         return responseForMethod(request, response)
       }
@@ -853,7 +907,7 @@ async function matchPromotedCurrentGenerationResponse(
   const cache = await caches.open(
     buildGenerationCacheName(release.generationId),
   )
-  const response = await cache.match(buildCacheRequest(pathname))
+  const response = await matchGenerationResponse(cache, release, pathname)
   if (!response) {
     return null
   }

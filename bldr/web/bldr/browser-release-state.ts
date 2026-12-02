@@ -117,6 +117,40 @@ export function buildReleaseCachePaths(
   return Array.from(paths).sort()
 }
 
+// isReleaseDocumentPath reports whether path is one of the release's
+// prerendered routes. A route keeps its URL across releases while its bytes
+// name one release's entrypoint, so unlike the content-addressed assets its
+// URL does not identify its generation.
+export function isReleaseDocumentPath(
+  release: BrowserReleaseDescriptor,
+  path: string,
+): boolean {
+  const normalized = normalizeReleasePath(path)
+  return release.prerenderedRoutes.some(
+    (route) => normalizeReleasePath(route) === normalized,
+  )
+}
+
+// entrypointDirPattern matches a reference to an entrypoint directory, such
+// as the import map's "/entrypoint/<hash>/pkgs/..." targets.
+const entrypointDirPattern = /(?:^|[^\w-])entrypoint\/[\w-]+\//
+
+// isReleaseDocument reports whether an HTML document belongs to release. A
+// document that names entrypoint directories but not the release's own was
+// built for another release: pairing it with this release's plugins links
+// modules from two generations.
+export function isReleaseDocument(
+  release: BrowserReleaseDescriptor,
+  html: string,
+): boolean {
+  const entrypoint = normalizeReleasePath(release.shellAssets.entrypoint)
+  const dir = entrypoint.slice(1, entrypoint.lastIndexOf('/') + 1)
+  if (!entrypointDirPattern.test(`/${dir}`)) {
+    return true
+  }
+  return html.includes(dir) || !entrypointDirPattern.test(html)
+}
+
 // buildOfflineNavigationFallbacks selects the cache keys for offline HTML boot.
 export function buildOfflineNavigationFallbacks(
   pathname: string,

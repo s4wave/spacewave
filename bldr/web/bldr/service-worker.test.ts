@@ -59,6 +59,10 @@ class FakeCache {
     }
     this.entries.set(request.url, response.clone())
   }
+
+  public async delete(request: Request): Promise<boolean> {
+    return this.entries.delete(request.url)
+  }
 }
 
 class FakeCacheStorage {
@@ -116,6 +120,17 @@ function buildRelease(generationId: string): BrowserReleaseDescriptor {
     prerenderedRoutes: ['/'],
     requiredStaticAssets: [],
   }
+}
+
+// requestPath returns the path a fetch mock was called with.
+function requestPath(input: RequestInfo | URL): string {
+  return new URL(input instanceof Request ? input.url : String(input)).pathname
+}
+
+// buildReleaseDocument returns a route document whose import map names the
+// generation's entrypoint directory.
+function buildReleaseDocument(generationId: string): string {
+  return `<script type="importmap">{"imports":{"@aptre/bldr-sdk/hooks":"/entrypoint/${generationId}/pkgs/@aptre/bldr-sdk/hooks/index.mjs"}}</script>`
 }
 
 function newDeferred<T>(): Deferred<T> {
@@ -429,6 +444,50 @@ describe('service worker browser release requests', () => {
     )
   })
 
+  it('does not promote a release whose route document names another release', async () => {
+    const cachedRelease = buildRelease('gen-a')
+    const freshRelease = buildRelease('gen-b')
+    await writeBrowserReleaseState(
+      globalThis.caches as unknown as FakeCacheStorage,
+      {
+        ...createEmptyBrowserReleaseState(),
+        promotedCurrent: cachedRelease,
+      },
+    )
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(JSON.stringify(freshRelease), { status: 200 }),
+    )
+    vi.mocked(fetch).mockImplementation((input) =>
+      Promise.resolve(
+        requestPath(input) === '/'
+          ? new Response(buildReleaseDocument('gen-a'), { status: 200 })
+          : new Response('asset', { status: 200 }),
+      ),
+    )
+    const { ev, waitUntilPromises } = buildFetchEvent(
+      'https://example.test/browser-release.json',
+    )
+
+    await handleBrowserReleaseRequest(ev)
+    await waitUntilPromises[0]
+
+    const rootFetch = vi
+      .mocked(fetch)
+      .mock.calls.find(([input]) => requestPath(input) === '/')
+    expect(rootFetch?.[1]?.cache).toBe('no-cache')
+    const cache = await caches.open('bldr-control')
+    const stateResponse = await cache.match(
+      new Request(
+        new URL('/__bldr/browser-release-state.json', self.location.href),
+      ),
+    )
+    await expect(stateResponse?.json()).resolves.toMatchObject({
+      discovered: { generationId: 'gen-b' },
+      promotedCurrent: { generationId: 'gen-a' },
+    })
+  })
+
   it('returns the cached manifest without waiting for a stalled network', async () => {
     const cachedRelease = buildRelease('gen-a')
     const freshRelease = buildRelease('gen-b')
@@ -596,6 +655,38 @@ describe('service worker fetch release cache routing', () => {
 
     expect(await response.text()).toBe('cached wasm')
     expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('restages a promoted route document that names another release', async () => {
+    const release = buildRelease('gen-b')
+    const caches = globalThis.caches as unknown as FakeCacheStorage
+    await writeBrowserReleaseState(caches, {
+      ...createEmptyBrowserReleaseState(),
+      promotedCurrent: release,
+    })
+    await writeGenerationCacheResponse(
+      caches,
+      release.generationId,
+      '/',
+      new Response(buildReleaseDocument('gen-a'), { status: 200 }),
+    )
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.mocked(fetch).mockImplementation(() =>
+      Promise.resolve(
+        new Response(buildReleaseDocument('gen-b'), { status: 200 }),
+      ),
+    )
+
+    const response = await swFetch(buildFetchOnlyEvent('/'))
+
+    expect(await response.text()).toBe(buildReleaseDocument('gen-b'))
+    expect(vi.mocked(fetch).mock.calls[0][1]?.cache).toBe('no-cache')
+    const cached = await caches
+      .open('bldr-generation-gen-b')
+      .then((cache) =>
+        cache.match(new Request(new URL('/', self.location.href))),
+      )
+    expect(await cached?.text()).toBe(buildReleaseDocument('gen-b'))
   })
 
   it('uses native fetch for explicit cache refresh requests to promoted generation assets', async () => {

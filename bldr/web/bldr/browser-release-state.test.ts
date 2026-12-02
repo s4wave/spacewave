@@ -5,6 +5,8 @@ import {
   buildReleaseCachePaths,
   createEmptyBrowserReleaseState,
   isBrowserCacheSupportedURL,
+  isReleaseDocument,
+  isReleaseDocumentPath,
   promoteBrowserRelease,
   retainedGenerationIds,
 } from './browser-release-state.js'
@@ -32,6 +34,18 @@ function buildRelease(generationId: string): BrowserReleaseDescriptor {
 }
 
 describe('browser release state helpers', () => {
+  it('matches route documents to the release entrypoint they name', () => {
+    const release = buildRelease('gen-b')
+    const importMap = (dir: string) =>
+      `{"imports":{"a":"./entrypoint/${dir}/pkgs/a.mjs"}}`
+
+    expect(isReleaseDocumentPath(release, '/pricing/')).toBe(true)
+    expect(isReleaseDocumentPath(release, '/images/favicon.ico')).toBe(false)
+    expect(isReleaseDocument(release, importMap('gen-b'))).toBe(true)
+    expect(isReleaseDocument(release, importMap('gen-a'))).toBe(false)
+    expect(isReleaseDocument(release, '<p>no import map</p>')).toBe(true)
+  })
+
   it('builds one normalized cache path set for a release', () => {
     const release = buildRelease('gen-a')
     release.prerenderedRoutes.push('/pricing/')
