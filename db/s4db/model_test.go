@@ -76,6 +76,36 @@ func (m model) check(t *testing.T, db *DB) {
 		}
 	}
 	it.Close()
+
+	// A scan that shows deleted keys visits every live key with its value,
+	// in order, and only keys the model lacks as deleted.
+	it = tx.Iterate(ctx, nil, true, false)
+	if !kvtx.ShowDeleted(it) {
+		t.Fatal("the iterator does not show deleted keys")
+	}
+	scanned = scanned[:0]
+	for it.Next() {
+		key := string(it.Key())
+		v, err := it.Value()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, live := m[key]
+		if kvtx.Deleted(it) {
+			if live || v != nil {
+				t.Fatalf("live key %q shown deleted, value len %d", key, len(v))
+			}
+			continue
+		}
+		if !live || !bytes.Equal(v, m[key]) {
+			t.Fatalf("key %q shown live: in model %v", key, live)
+		}
+		scanned = append(scanned, key)
+	}
+	it.Close()
+	if !slices.Equal(keys, scanned) {
+		t.Fatalf("deleted-key scan returned %d live keys, want %d", len(scanned), len(keys))
+	}
 	if n, err := tx.Size(ctx); err != nil || n != uint64(len(m)) {
 		t.Fatalf("size %d err %v, want %d", n, err, len(m))
 	}

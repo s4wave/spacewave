@@ -118,6 +118,19 @@ func (i *Iterator) Seek(k []byte) error {
 	return err
 }
 
+// ShowDeleted makes the wrapped iterator stand on deleted keys when it can,
+// and reports whether it does.
+func (i *Iterator) ShowDeleted() bool {
+	ok := kvtx.ShowDeleted(i.it)
+	i.le.Debugf("ShowDeleted() => %v", ok)
+	return ok
+}
+
+// Deleted reports whether the wrapped iterator stands on a deleted key.
+func (i *Iterator) Deleted() bool {
+	return kvtx.Deleted(i.it)
+}
+
 // Close closes the iterator.
 // Note: it is not necessary to close all iterators before Discard().
 func (i *Iterator) Close() {
@@ -128,4 +141,4 @@ func (i *Iterator) Close() {
 }
 
 // _ is a type assertion
-var _ kvtx.Iterator = (*Iterator)(nil)
+var _ kvtx.DeletedIterator = (*Iterator)(nil)
