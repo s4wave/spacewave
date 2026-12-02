@@ -251,6 +251,30 @@ func TestReadSetKeepsReadsAcrossRestart(t *testing.T) {
 	if keep := take(r); !keep(ended) {
 		t.Fatal("restart after a failed save at a turn dropped the ended generation's read")
 	}
+
+	// The set reads wall time alone, the time the store orders generations
+	// by, so a monotonic reading cannot turn it after a wall clock step back.
+	if now := (&readSet{}).now(); now != now.Round(0) {
+		t.Fatal("the read set's clock carries a monotonic reading")
+	}
+
+	// A wall clock step back delays the turn until the clock is readKeepAge
+	// past the current start again, and the turn then keeps the generation
+	// it ends across a restart.
+	back := hash.NewHash(hash.HashType_HashType_SHA256, []byte("back"))
+	start := now
+	now = now.Add(-2 * readKeepAge)
+	r = restart()
+	r.add(back)
+	if keep := take(r); !keep(ended) || !keep(back) {
+		t.Fatal("a wall clock step back turned the read set")
+	}
+	now = start
+	take(r)
+	r = restart()
+	if keep := take(r); !keep(ended) || !keep(back) {
+		t.Fatal("the turn after a wall clock step back dropped a saved read")
+	}
 }
 
 // failingReads fails the next fail saves with a busy database, and signals
