@@ -51,6 +51,7 @@ vi.mock('@aptre/bldr', () => ({
 
 vi.mock('../bldr/browser-release-update.js', () => ({
   initBrowserReleaseUpdates: initBrowserReleaseUpdatesMock,
+  reloadStaleReleaseDocument: () => Promise.resolve(false),
 }))
 
 declare global {

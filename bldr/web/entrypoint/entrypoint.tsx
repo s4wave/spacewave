@@ -9,7 +9,10 @@ import { isDesktop, WebDocument as BldrWebDocument } from '@aptre/bldr'
 import type { WebDocumentOptions } from '@aptre/bldr'
 
 import { initBootReportCollector } from '../boot/collector.js'
-import { initBrowserReleaseUpdates } from '../bldr/browser-release-update.js'
+import {
+  initBrowserReleaseUpdates,
+  reloadStaleReleaseDocument,
+} from '../bldr/browser-release-update.js'
 import { markStartupBoundary } from '../bldr/startup-marks.js'
 import { setAppPath } from './app-path.js'
 import { FrontendStartup } from './FrontendStartup.js'
@@ -111,6 +114,11 @@ if (
 const bldrRootProps: IBldrRootProps = { webDocumentOpts }
 
 if (!isDesktop) {
+  // A document built for another release reloads before anything mounts. Its
+  // reload replaces this page, so evaluation stops here.
+  if (await reloadStaleReleaseDocument(import.meta.url)) {
+    await new Promise<never>(() => {})
+  }
   initBrowserReleaseUpdates()
 }
 bindBrowserBootStatusToStartupMarks()

@@ -135,20 +135,29 @@ export function isReleaseDocumentPath(
 // as the import map's "/entrypoint/<hash>/pkgs/..." targets.
 const entrypointDirPattern = /(?:^|[^\w-])entrypoint\/[\w-]+\//
 
-// isReleaseDocument reports whether an HTML document belongs to release. A
-// document that names entrypoint directories but not the release's own was
-// built for another release: pairing it with this release's plugins links
-// modules from two generations.
-export function isReleaseDocument(
-  release: BrowserReleaseDescriptor,
+// isEntrypointDocument reports whether a document, or its import maps, belongs
+// to the entrypoint at path. A document that names entrypoint directories but
+// not the entrypoint's own was built for another release: pairing it with this
+// entrypoint links modules from two generations. An entrypoint outside an
+// entrypoint directory matches every document.
+export function isEntrypointDocument(
+  entrypoint: string,
   html: string,
 ): boolean {
-  const entrypoint = normalizeReleasePath(release.shellAssets.entrypoint)
-  const dir = entrypoint.slice(1, entrypoint.lastIndexOf('/') + 1)
+  const path = normalizeReleasePath(entrypoint)
+  const dir = path.slice(1, path.lastIndexOf('/') + 1)
   if (!entrypointDirPattern.test(`/${dir}`)) {
     return true
   }
   return html.includes(dir) || !entrypointDirPattern.test(html)
+}
+
+// isReleaseDocument reports whether an HTML document belongs to release.
+export function isReleaseDocument(
+  release: BrowserReleaseDescriptor,
+  html: string,
+): boolean {
+  return isEntrypointDocument(release.shellAssets.entrypoint, html)
 }
 
 // buildOfflineNavigationFallbacks selects the cache keys for offline HTML boot.
