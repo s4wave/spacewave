@@ -589,9 +589,13 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 		t.windowFill.Store(&windowFill{ctx: ctx, target: &windowFillOps{StoreOps: local, fill: placement.fill}})
 		defer t.windowFill.Store(nil)
 	}
-	if err := placement.reads.load(ctx, wb); err != nil {
+
+	// Load the saved block reads beside serving: an eviction pass waits for
+	// them, and the load ends before the store closes.
+	placement.reads.startLoad(ctx, wb, func(err error) {
 		le.WithError(err).Warn("unable to load the saved block reads, eviction keeps only new reads")
-	}
+	})
+	defer placement.reads.waitLoaded()
 	placement.setPolicy(placed.GetCache())
 
 	// Open the SQL backend before the upload routine, which reuses it, when

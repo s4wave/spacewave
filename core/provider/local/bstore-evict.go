@@ -65,12 +65,15 @@ type readSet struct {
 	// enabled is set while the placement has a resident budget, before the
 	// budget reaches the store, so reads after it are recorded.
 	enabled atomic.Bool
-	// store saves the generations, nil to keep them only in memory.
-	store readStore
 	// clock returns the current time, time.Now when nil.
 	clock func() time.Time
 	// mtx guards the fields below.
 	mtx sync.Mutex
+	// store saves the generations, nil to keep them only in memory and while
+	// a load runs.
+	store readStore
+	// loading is closed when the load startLoad began ends, nil without one.
+	loading chan struct{}
 	// hashes holds the keys of the blocks read since turned.
 	hashes map[readKey]struct{}
 	// prev holds the keys of the generation before.
@@ -116,64 +119,136 @@ func (r *readSet) add(h *hash.Hash) {
 	r.pending = append(r.pending, key)
 }
 
-// load restores the saved generations into an empty set and drops the older
-// ones. The newest saved generation is current and the one before it previous;
-// the next pass turns them when they have aged.
+// startLoad loads the saved generations from store in the background, so a
+// mount serves reads while the set fills. Reads recorded meanwhile join the
+// loaded current generation, and take waits for the load, so an eviction pass
+// never sees a partial set. onErr receives a failed load, after which the set
+// keeps only new reads. Call it once, before the first take, and waitLoaded
+// before the store closes.
+func (r *readSet) startLoad(ctx context.Context, store readStore, onErr func(error)) {
+	// Mark the load as running before any pass can look.
+	loading := make(chan struct{})
+	r.mtx.Lock()
+	r.loading = loading
+	r.mtx.Unlock()
+
+	// Load, then release the passes waiting on it.
+	go func() {
+		defer close(loading)
+		if err := r.load(ctx, store); err != nil {
+			onErr(err)
+		}
+	}()
+}
+
+// awaitLoad waits for a load startLoad began, returning at once without one.
+func (r *readSet) awaitLoad(ctx context.Context) error {
+	// Find the running load, if any.
+	r.mtx.Lock()
+	loading := r.loading
+	r.mtx.Unlock()
+	if loading == nil {
+		return nil
+	}
+
+	// Wait for it to end or for ctx.
+	select {
+	case <-loading:
+		return nil
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
+}
+
+// waitLoaded waits for a load startLoad began to end, however it ends.
+func (r *readSet) waitLoaded() {
+	_ = r.awaitLoad(context.Background())
+}
+
+// load restores the saved generations and drops the older ones. The newest
+// saved generation is current and the one before it previous; the next pass
+// turns them when they have aged. Reads recorded before the load ends join the
+// current generation, and their pending keys save to it, which turns them no
+// later than their own generation would: a read is kept for readKeepAge after
+// it. Saves wait for the load, which sets the store last, even when it fails.
 func (r *readSet) load(ctx context.Context, store readStore) error {
 	// Read the saved chunks.
-	r.store = store
 	chunks, err := store.LoadReads(ctx)
 	if err != nil {
+		r.mtx.Lock()
+		r.store = store
+		r.mtx.Unlock()
 		return err
 	}
 
-	// Fill the two newest generations from the newest chunks back.
-	r.mtx.Lock()
-	defer r.mtx.Unlock()
-	for _, chunk := range slices.Backward(chunks) {
+	// Find the two newest generations and count their keys, newest first.
+	var turned [2]time.Time
+	var counts [2]int
+	gens := make([]int, len(chunks))
+	for i, chunk := range slices.Backward(chunks) {
+		g := slices.IndexFunc(turned[:], func(t time.Time) bool { return t.IsZero() || t.Equal(chunk.Generation) })
+		gens[i] = g
+		if g < 0 {
+			continue
+		}
+		turned[g] = chunk.Generation
+		counts[g] += len(chunk.Keys) / readKeyLen
+	}
 
-		var gen map[readKey]struct{}
-		switch {
-		case r.turned.IsZero() || chunk.Generation.Equal(r.turned):
-			if r.hashes == nil {
-				r.turned, r.hashes = chunk.Generation, make(map[readKey]struct{})
-			}
-			gen = r.hashes
-		case r.prevTurned.IsZero() || chunk.Generation.Equal(r.prevTurned):
-			if r.prev == nil {
-				r.prevTurned, r.prev = chunk.Generation, make(map[readKey]struct{})
-			}
-			gen = r.prev
-		}
-		if gen == nil {
-			break
-		}
-		for keys := chunk.Keys; len(keys) >= readKeyLen; keys = keys[readKeyLen:] {
-			gen[readKey(keys[:readKeyLen])] = struct{}{}
+	// Fill each generation outside the lock, so reads record meanwhile.
+	var keys [2]map[readKey]struct{}
+	for g := range keys {
+		if !turned[g].IsZero() {
+			keys[g] = make(map[readKey]struct{}, counts[g])
 		}
 	}
+	for i, chunk := range chunks {
+		if gens[i] < 0 {
+			continue
+		}
+		gen := keys[gens[i]]
+		for k := chunk.Keys; len(k) >= readKeyLen; k = k[readKeyLen:] {
+			gen[readKey(k[:readKeyLen])] = struct{}{}
+		}
+	}
+
+	// Take the loaded generations, adding the reads recorded during the load
+	// to the current one, and let saves through.
+	r.mtx.Lock()
+	if !turned[0].IsZero() {
+		for key := range r.hashes {
+			keys[0][key] = struct{}{}
+		}
+		r.hashes, r.turned = keys[0], turned[0]
+		r.prev, r.prevTurned = keys[1], turned[1]
+	}
+	r.store = store
+	prevTurned := r.prevTurned
+	r.mtx.Unlock()
 
 	// Drop the saved generations older than the two loaded.
-	if r.prevTurned.IsZero() {
+	if prevTurned.IsZero() {
 		return nil
 	}
-	return store.DropReadsBefore(ctx, r.prevTurned)
+	return store.DropReadsBefore(ctx, prevTurned)
 }
 
 // save saves the reads recorded since the last save to the current
 // generation. Without a store it does nothing.
 func (r *readSet) save(ctx context.Context) error {
-	// Take the unsaved keys.
-	if r.store == nil {
+	// Take the unsaved keys, leaving them while a load runs.
+	r.mtx.Lock()
+	store := r.store
+	if store == nil {
+		r.mtx.Unlock()
 		return nil
 	}
-	r.mtx.Lock()
 	pending, generation := r.pending, r.turned
 	r.pending = nil
 	r.mtx.Unlock()
 
 	// Save them, returning the unsaved ones to the set on failure.
-	unsaved, err := r.saveKeys(ctx, generation, pending)
+	unsaved, err := saveKeys(ctx, store, generation, pending)
 	if err != nil {
 		r.mtx.Lock()
 		if r.turned.Equal(generation) {
@@ -184,16 +259,16 @@ func (r *readSet) save(ctx context.Context) error {
 	return err
 }
 
-// saveKeys saves keys to the generation in chunks, returning the keys left
-// unsaved by an error.
-func (r *readSet) saveKeys(ctx context.Context, generation time.Time, keys []readKey) ([]readKey, error) {
+// saveKeys saves keys to the generation in store in chunks, returning the
+// keys left unsaved by an error.
+func saveKeys(ctx context.Context, store readStore, generation time.Time, keys []readKey) ([]readKey, error) {
 	for len(keys) != 0 {
 		n := min(len(keys), readSaveChunk)
 		chunk := make([]byte, 0, n*readKeyLen)
 		for _, key := range keys[:n] {
 			chunk = append(chunk, key[:]...)
 		}
-		if err := r.store.SaveReads(ctx, generation, chunk); err != nil {
+		if err := store.SaveReads(ctx, generation, chunk); err != nil {
 			return keys, err
 		}
 		keys = keys[n:]
@@ -206,12 +281,17 @@ func (r *readSet) saveKeys(ctx context.Context, generation time.Time, keys []rea
 // generations once the current one is readKeepAge old, saving the reads of
 // the generation that ended and dropping the saved one before it.
 func (r *readSet) take(ctx context.Context) (func(*hash.Hash) bool, error) {
+	// Wait for the saved reads, so a pass never evicts on a partial set.
+	if err := r.awaitLoad(ctx); err != nil {
+		return nil, err
+	}
+
 	// Turn the generations when the current one is old enough, timing the
 	// first from the first pass. A generation two ages old drops both.
 	r.mtx.Lock()
-	turned := false
 	var ended []readKey
 	var endedGen time.Time
+	turned := false
 	switch now := r.now(); {
 	case r.turned.IsZero():
 		r.turned = now
@@ -223,23 +303,26 @@ func (r *readSet) take(ctx context.Context) (func(*hash.Hash) bool, error) {
 		r.prev, r.hashes, r.pending = r.hashes, nil, nil
 		r.turned, r.prevTurned, turned = now, r.turned, true
 	}
+
+	// Note the saved generations the turn ended and the store to save to.
 	dropBefore := r.prevTurned
 	if dropBefore.IsZero() {
 		dropBefore = r.turned
 	}
+	store := r.store
 	r.mtx.Unlock()
 
 	// Save the reads of the generation that ended and the current one, then
 	// drop the saved generations the turn ended.
-	if r.store != nil {
-		if _, err := r.saveKeys(ctx, endedGen, ended); err != nil {
+	if store != nil {
+		if _, err := saveKeys(ctx, store, endedGen, ended); err != nil {
 			return nil, err
 		}
 		if err := r.save(ctx); err != nil {
 			return nil, err
 		}
 		if turned {
-			if err := r.store.DropReadsBefore(ctx, dropBefore); err != nil {
+			if err := store.DropReadsBefore(ctx, dropBefore); err != nil {
 				return nil, err
 			}
 		}

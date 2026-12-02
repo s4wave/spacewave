@@ -17,10 +17,7 @@ import (
 	"github.com/aperturerobotics/util/csync"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
-	"github.com/s4wave/spacewave/db/block/bloom"
 	"github.com/s4wave/spacewave/db/coord/filelock"
-	"github.com/s4wave/spacewave/db/packfile"
-	"github.com/s4wave/spacewave/db/packfile/writer"
 )
 
 // minBufBytes is the smallest buffer a pack grows to.
@@ -136,24 +133,37 @@ func Open(ctx context.Context, dir string, opts Options) (*Log, error) {
 		}
 	}()
 
-	// Recover or load each pack in name order.
+	// List the packs, and read the finalized ones' indexes ahead in
+	// parallel.
 	block.PrepareBlockRemovalTracking()
 	names, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
+	var finals []packName
 	for _, ent := range names {
-		seq, ext, id, valid := parseName(ent.Name())
+		if seq, ext, id, valid := parseName(ent.Name()); valid && ext == packExt {
+			finals = append(finals, packName{seq: seq, path: filepath.Join(dir, ent.Name()), id: id})
+		}
+	}
+	reads := readPacksAhead(finals, packReadWindow())
+	defer reads.stop()
+
+	// Recover or load each pack in name order, so a later pack's location
+	// of a key replaces an earlier one's.
+	nextFinal := 0
+	for _, ent := range names {
+		seq, ext, _, valid := parseName(ent.Name())
 		if !valid {
 			continue
 		}
 		l.nextSeq = max(l.nextSeq, seq+1)
-		path := filepath.Join(dir, ent.Name())
 		switch ext {
 		case openExt:
-			err = l.recoverPack(seq, path)
+			err = l.recoverPack(seq, filepath.Join(dir, ent.Name()))
 		case packExt:
-			err = l.loadPack(seq, path, id)
+			err = l.loadPack(reads.take(nextFinal))
+			nextFinal++
 		}
 		if err != nil {
 			return nil, errors.Wrapf(err, "open pack %s", ent.Name())
@@ -248,38 +258,19 @@ func (l *Log) recoverPack(seq uint64, path string) error {
 	return nil
 }
 
-// loadPack opens a finalized pack and locates its values from its index, read
-// with one read of its tail. It runs before the Log is shared.
-func (l *Log) loadPack(seq uint64, path, id string) error {
-	// Read the pack's index.
-	f, err := os.Open(path) // #nosec G703 -- a pack name listed in the caller's directory.
-	if err != nil {
-		return err
-	}
-	info, err := f.Stat()
-	if err != nil {
-		_ = f.Close()
-		return err
-	}
-	index, err := packfile.ReadIndex(f, uint64(info.Size())) //nolint:gosec // non-negative.
-	if err != nil {
-		_ = f.Close()
-		return err
+// loadPack locates a finalized pack's values from its index, which
+// readPacksAhead read, and tracks the pack. It runs before the Log is shared.
+func (l *Log) loadPack(pr packRead) error {
+	// Fail on a pack the read could not open.
+	if pr.err != nil {
+		return pr.err
 	}
 
-	// Locate the values and rebuild the bloom filter the upload sends.
-	p := &pack{seq: seq, path: path, f: f, state: packFinal, id: id, written: info.Size(), blocks: len(index)}
-	bf := writer.DefaultPolicy().NewBloomFilter(uint64(len(index)))
-	for _, e := range index {
-		bf.Add(e.GetKey())
-		l.table[tailOf(e.GetKey())] = location{p: p, off: uint32(e.GetOffset()), size: uint32(e.GetSize())} //nolint:gosec // bounded by the pack size.
+	// Locate the values and track the pack.
+	for _, e := range pr.index {
+		l.table[tailOf(e.GetKey())] = location{p: pr.p, off: uint32(e.GetOffset()), size: uint32(e.GetSize())} //nolint:gosec // bounded by the pack size.
 	}
-	p.bloom, err = bloom.NewBloom(bf).MarshalVT()
-	if err != nil {
-		_ = f.Close()
-		return err
-	}
-	l.trackFinal(p)
+	l.trackFinal(pr.p)
 	return nil
 }
 
