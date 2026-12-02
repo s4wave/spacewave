@@ -2955,7 +2955,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/store/kvtx": {
-          "hash": "b58c3a76821dd4d47148af5c28e7df81abcb67f276f93aa1d8328e8deeb663ce",
+          "hash": "198a612e23e90f1d27843b88f2677cfa70c4725ebcb0efef4363ff4b84d669ad",
           "generatedFiles": [
             "db/store/kvtx/kvtx.pb.go",
             "db/store/kvtx/kvtx.pb.ts"

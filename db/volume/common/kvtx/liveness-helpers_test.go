@@ -649,14 +649,22 @@ func (p *auditProbe) ScanBlocks(ctx context.Context, fn func(refs []*block.Block
 	return p.collectorStore.ScanBlocks(ctx, fn)
 }
 
-// adoptProbe runs an adoption's transactions, calling the func at a
-// transaction's position, counted from one, before it runs.
+// adoptProbe runs an adoption's or a list rebuild's transactions, calling the
+// func at a transaction's position, counted from one, before it runs.
 type adoptProbe struct {
 	block_gc.Store
 	// at maps a transaction's position to the func called before it.
 	at map[int]func()
 	// n counts the transactions.
 	n int
+	// budget is the slice budget the adoption takes, as
+	// block_gc.UpkeepSlices describes: zero for record slices.
+	budget time.Duration
+}
+
+// UpkeepSliceBudget returns the probe's slice budget.
+func (p *adoptProbe) UpkeepSliceBudget() time.Duration {
+	return p.budget
 }
 
 // Update calls the func at the transaction's position, then runs the
@@ -739,7 +747,8 @@ func setGeneration(t *testing.T, v *Volume, gen block_gc.Generation) {
 
 // walkFront decodes, from the blocks of tr, each block on the settle's front
 // until the front empties or holds only blocks the walk refused, as the
-// background walk does, and returns the rebuilds' totals.
+// background walk does, and returns the rebuilds' totals. Its rebuilds write
+// one list per transaction.
 func walkFront(t *testing.T, v *Volume, store kvtx.Store, tr testTree) block_gc.ListRebuildResult {
 	t.Helper()
 	byKey := make(map[string]*block.PutBatchEntry, len(tr))
@@ -765,7 +774,10 @@ func walkFront(t *testing.T, v *Volume, store kvtx.Store, tr testTree) block_gc.
 		if len(keys) == 0 {
 			return total
 		}
-		rb, err := v.OpenListRebuild(t.Context())
+		// Bound each rebuild transaction to one list, so a flush writes
+		// its batch in as many transactions as it has lists.
+		probe := &adoptProbe{Store: collectorStore{v: v}, budget: time.Nanosecond}
+		rb, err := block_gc.OpenListRebuild(block.WithBackground(t.Context()), probe)
 		if err != nil {
 			t.Fatal(err)
 		}

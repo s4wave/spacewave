@@ -126,6 +126,12 @@ type Volume struct {
 	// describes, the rollback switch the store config's AdoptStrictListless
 	// sets.
 	adoptStrictListless bool
+	// sliceBudget is how long each adoption slice and list rebuild
+	// transaction of the Volume may hold the writer, as
+	// block_gc.UpkeepSlices describes: block_gc.DefaultSliceBudget, or zero,
+	// bounding them by records alone, when the store config's
+	// CollectorRecordSlices, the rollback switch, is set.
+	sliceBudget time.Duration
 	// fillHold is how long a fill's leased root holds the block it gives
 	// birth to, the collector's grace period. Zero uses the default grace
 	// period.
@@ -302,6 +308,9 @@ func NewVolumeWithBackend(
 
 		recountOnRewrite:    conf.GetCollectorRecountOnRewrite(),
 		adoptStrictListless: conf.GetAdoptStrictListless(),
+	}
+	if !conf.GetCollectorRecordSlices() {
+		v.sliceBudget = block_gc.DefaultSliceBudget
 	}
 	if !conf.GetStageOneTransaction() {
 		v.stageSlice = stageSliceEntries

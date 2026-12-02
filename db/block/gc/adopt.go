@@ -155,7 +155,7 @@ func Adopt(ctx context.Context, store Store, now func() time.Time) (AdoptResult,
 
 	// Count the holders, refuse a block stored without a child list, and
 	// settle the stored blocks' counts, marking the Volume adopted.
-	a := &adoption{store: store, run: run, res: &res}
+	a := &adoption{store: store, run: run, res: &res, budget: upkeepBudget(store)}
 	a.watch, _ = store.(AdoptWatcher)
 	if s, ok := store.(AdoptStrictness); ok {
 		a.strict = s.AdoptStrictListless()
@@ -397,6 +397,14 @@ type adoption struct {
 	// ancestry is the listless blocks' ancestry the garbage proof reads,
 	// or nil until the settle's last slice asks for it.
 	ancestry *ancestry
+	// budget is how long each slice's own work holds the writer, as
+	// UpkeepSlices describes, or zero for slices bounded by records alone.
+	budget time.Duration
+	// noted holds the listless blocks the running slice's transaction
+	// noted, which pass merges into listless and the result's sample once
+	// the store commits that run: a store may run a transaction again, and
+	// a timed run may end at another key than the run before it.
+	noted []adoptRecord
 }
 
 // count runs the adoption's passes from the cursor: it counts every holder
@@ -405,7 +413,11 @@ type adoption struct {
 // without a child list.
 func (a *adoption) count(ctx context.Context) error {
 	// Count each root at the block it held when the adoption began.
-	err := a.pass(ctx, AdoptPhase_ADOPT_PHASE_ROOTS, a.countRoots, func(_ *Records, _ block.StoreOps, _ *LivenessState, cur *AdoptCursor) error {
+	roots, children := a.countRoots, a.countChildren
+	if a.budget != 0 {
+		roots, children = a.countRootsTimed, a.countChildrenTimed
+	}
+	err := a.pass(ctx, AdoptPhase_ADOPT_PHASE_ROOTS, roots, func(_ *Records, _ block.StoreOps, _ *LivenessState, cur *AdoptCursor) error {
 		cur.Phase = AdoptPhase_ADOPT_PHASE_CHILDREN
 		return nil
 	})
@@ -414,7 +426,7 @@ func (a *adoption) count(ctx context.Context) error {
 	}
 
 	// Count the children of each block stored when the adoption began.
-	err = a.pass(ctx, AdoptPhase_ADOPT_PHASE_CHILDREN, a.countChildren, func(_ *Records, _ block.StoreOps, _ *LivenessState, cur *AdoptCursor) error {
+	err = a.pass(ctx, AdoptPhase_ADOPT_PHASE_CHILDREN, children, func(_ *Records, _ block.StoreOps, _ *LivenessState, cur *AdoptCursor) error {
 		cur.Phase = AdoptPhase_ADOPT_PHASE_SETTLE
 		return nil
 	})
@@ -443,7 +455,11 @@ func (a *adoption) count(ctx context.Context) error {
 
 // settlePass runs the settle pass from the cursor, as count describes.
 func (a *adoption) settlePass(ctx context.Context) error {
-	return a.pass(ctx, AdoptPhase_ADOPT_PHASE_SETTLE, a.settleLists, func(rec *Records, blocks block.StoreOps, state *LivenessState, cur *AdoptCursor) error {
+	settle := a.settleLists
+	if a.budget != 0 {
+		settle = a.settleListsTimed
+	}
+	return a.pass(ctx, AdoptPhase_ADOPT_PHASE_SETTLE, settle, func(rec *Records, blocks block.StoreOps, state *LivenessState, cur *AdoptCursor) error {
 		// Refuse when a holder references a block stored without a
 		// child list, unless the counts prove every such holder unheld.
 		if err := a.refuseUnknown(ctx, rec, blocks, cur); err != nil {
@@ -468,23 +484,42 @@ func (a *adoption) settlePass(ctx context.Context) error {
 }
 
 // adoptSlice handles the records of one pass after the cursor's key in one
-// slice's transaction, adding what it counts to cur, and returns the last
-// key it handled and whether more may follow.
-type adoptSlice func(ctx context.Context, rec *Records, blocks block.StoreOps, state *LivenessState, cur *AdoptCursor) ([]byte, bool, error)
+// slice's transaction, adding what it counts to cur, and returns the key
+// through which it handled every record and whether more may follow. A timed
+// slice ends once clk is spent; one bounded by records ignores it.
+type adoptSlice func(ctx context.Context, rec *Records, blocks block.StoreOps, state *LivenessState, cur *AdoptCursor, clk sliceClock) ([]byte, bool, error)
 
 // adoptEnd ends a pass in its last slice's transaction: it moves the cursor
 // to the next phase, or refuses or finishes the adoption.
 type adoptEnd func(rec *Records, blocks block.StoreOps, state *LivenessState, cur *AdoptCursor) error
 
 // pass runs the slices of phase p from the cursor while the run holds the
-// Volume, sliceRecords records per transaction, yielding to waiting writers
-// between them. Each slice's transaction moves the cursor past the records
-// it handled, in the state record it writes beside their counts. The last
-// slice calls end, which moves the cursor on, refuses or finishes, in the same
-// transaction. A cursor past p skips the pass.
+// Volume, each transaction bounded by the run's slice budget, or by
+// sliceRecords records per kind without one, yielding to waiting writers
+// between them. Each slice's transaction moves the cursor past the key
+// range it handled, in the state record it writes beside their counts. The
+// cursor is a key range, never a record: a timed slice may end it on a key
+// it found deleted, and Land's adoptCounted and the next slice's seek read
+// it as the range at or before it. The last slice calls end, which moves the
+// cursor on, refuses or finishes, in the same transaction. A cursor past p
+// skips the pass.
 func (a *adoption) pass(ctx context.Context, p AdoptPhase, slice adoptSlice, end adoptEnd) error {
-	_, err := eachSlice(ctx, a.store.Update, struct{}{}, nil, func(rec *Records, blocks block.StoreOps, _ struct{}) (struct{}, bool, error) {
-		// Read the cursor while the run holds the Volume.
+	// Keep the listless notes of the run of each transaction the store
+	// commits, and of the last slice's run that end refused with
+	// errNeedAncestry: that run read through the pass's end, the range the
+	// slice reads again once the ancestry of its notes is found.
+	update := func(ctx context.Context, fn func(*Records, block.StoreOps) error) error {
+		err := a.store.Update(ctx, fn)
+		if err == nil || errors.Is(err, errNeedAncestry) {
+			a.keepNoted()
+		}
+		return err
+	}
+	_, err := eachSlice(ctx, update, struct{}{}, nil, func(rec *Records, blocks block.StoreOps, _ struct{}) (struct{}, bool, error) {
+		// Start the run's clock, and read the cursor while the run holds
+		// the Volume.
+		clk := startClock(a.budget)
+		a.noted = a.noted[:0]
 		state, err := inRun(ctx, rec, a.run)
 		if err != nil {
 			return struct{}{}, false, err
@@ -495,7 +530,7 @@ func (a *adoption) pass(ctx context.Context, p AdoptPhase, slice adoptSlice, end
 		}
 
 		// Handle the slice, then move the cursor past it, or end the pass.
-		last, more, err := slice(ctx, rec, blocks, state, cur)
+		last, more, err := slice(ctx, rec, blocks, state, cur, clk)
 		if err != nil {
 			return struct{}{}, false, err
 		}
@@ -533,9 +568,22 @@ func (a *adoption) progress(p AdoptPhase) {
 	}
 }
 
+// keepNoted merges the listless blocks the kept run of a slice noted into the
+// run's notes, and each it had not noted into the result's sample.
+func (a *adoption) keepNoted() {
+	for _, r := range a.noted {
+		if _, ok := a.listless[string(r.key)]; !ok {
+			ref, _, _ := ParseBlockKey(r.key)
+			a.res.UnknownSample = sample(a.res.UnknownSample, ref)
+		}
+		a.noteListless(r.key)
+	}
+	a.noted = a.noted[:0]
+}
+
 // countChildren counts a holder of each child of the blocks of the next
 // child lists, skipping a block born since the adoption began.
-func (a *adoption) countChildren(ctx context.Context, rec *Records, _ block.StoreOps, _ *LivenessState, cur *AdoptCursor) ([]byte, bool, error) {
+func (a *adoption) countChildren(ctx context.Context, rec *Records, _ block.StoreOps, _ *LivenessState, cur *AdoptCursor, _ sliceClock) ([]byte, bool, error) {
 	return scanLists(ctx, rec, cur.GetAfter(), func(sl *listSlice) error {
 		// Read the generation once for the slice.
 		gen, err := rec.generation(ctx)
@@ -544,33 +592,71 @@ func (a *adoption) countChildren(ctx context.Context, rec *Records, _ block.Stor
 		}
 		h := make(holds)
 		for _, r := range sl.recs {
-			// Skip a block born since the adoption began.
-			ref, born, err := listed(r, &sl.born)
-			if err != nil {
+			if err := h.addList(r, &sl.born, gen); err != nil {
 				return err
-			}
-			if born {
-				continue
-			}
-
-			// Count a holder of each child. While Open a list
-			// written from content returns each unverified child to
-			// the settle's front: the free proof may have popped
-			// the child while a short list left it Dead, and once
-			// this recount holds it again the walk must verify it
-			// before the flip, or the sweep deletes it.
-			returns := listMarked(r.value) && gen == Generation_GENERATION_OPEN
-			for packed := listKeys(r.value); len(packed) != 0; {
-				key, ok := nextBlockKey(packed)
-				if !ok {
-					return errors.Wrapf(errBadBlockKey, "child list of %s", ref.MarshalString())
-				}
-				packed = packed[len(key):]
-				h.add(key, returns)
 			}
 		}
 		return a.hold(ctx, rec, h)
 	})
+}
+
+// countChildrenTimed is countChildren for a timed slice: it reads the next
+// child lists and their birth marks in lockstep until clk is spent, as
+// scanKinds describes, then counts the holders of each list's children in a
+// hold of its own, in key order, until clk is spent, so the writer waits
+// behind at most one list's counts past the budget. It returns the last list
+// it counted when the clock ends it before the scan's bound.
+func (a *adoption) countChildrenTimed(ctx context.Context, rec *Records, _ block.StoreOps, _ *LivenessState, cur *AdoptCursor, clk sliceClock) ([]byte, bool, error) {
+	// Read the slice's lists and their birth marks.
+	scans, bound, err := rec.scanKinds(ctx, cur.GetAfter(), sliceRecords, clk, kindChildren, kindAdoptBorn)
+	if err != nil {
+		return nil, false, err
+	}
+	lists, born := scans[0], scans[1]
+
+	// Count each list's children, one hold per list.
+	gen, err := rec.generation(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	for i, r := range lists {
+		h := make(holds)
+		if err := h.addList(r, &born, gen); err != nil {
+			return nil, false, err
+		}
+		if err := a.hold(ctx, rec, h); err != nil {
+			return nil, false, err
+		}
+		if i+1 < len(lists) && clk.spent() {
+			return r.key, true, nil
+		}
+	}
+	return bound, bound != nil, nil
+}
+
+// addList counts a holder of each child of the list record r, asked in key
+// order, unless the birth marks born of its range say Land gave birth to its
+// block since the adoption began. While Open a list written from content
+// returns each unverified child to the settle's front: the free proof may
+// have popped the child while a short list left it Dead, and once this
+// recount holds it again the walk must verify it before the flip, or the
+// sweep deletes it.
+func (h holds) addList(r adoptRecord, born *sortedRecords, gen Generation) error {
+	// Skip a block born since the adoption began.
+	ref, isBorn, err := listed(r, born)
+	if err != nil || isBorn {
+		return err
+	}
+	returns := listMarked(r.value) && gen == Generation_GENERATION_OPEN
+	for packed := listKeys(r.value); len(packed) != 0; {
+		key, ok := nextBlockKey(packed)
+		if !ok {
+			return errors.Wrapf(errBadBlockKey, "child list of %s", ref.MarshalString())
+		}
+		packed = packed[len(key):]
+		h.add(key, returns)
+	}
+	return nil
 }
 
 // settleLists settles the blocks of the next child list and hole records,
@@ -580,7 +666,7 @@ func (a *adoption) countChildren(ctx context.Context, rec *Records, _ block.Stor
 // each block's tally from the count records it scans beside them, and a count
 // record with neither a list nor a hole is a holder of an unlisted block,
 // which unlisted notes.
-func (a *adoption) settleLists(ctx context.Context, rec *Records, blocks block.StoreOps, state *LivenessState, cur *AdoptCursor) ([]byte, bool, error) {
+func (a *adoption) settleLists(ctx context.Context, rec *Records, blocks block.StoreOps, state *LivenessState, cur *AdoptCursor, _ sliceClock) ([]byte, bool, error) {
 	// Read the next records of each kind: the next of their union are among
 	// them. A Volume holds no hole but after damage, so the hole scan is one
 	// seek that finds nothing.
@@ -648,6 +734,64 @@ func (a *adoption) settleLists(ctx context.Context, rec *Records, blocks block.S
 	return last, true, a.unlisted(ctx, blocks, cur, lacking)
 }
 
+// settleListsTimed is settleLists for a timed slice: it reads the child
+// list, hole, count and birth mark records in lockstep until clk is spent,
+// as scanKinds describes, so the count records clearRun deleted are steps the
+// clock counts, then settles them in key order, one block at a time, until
+// clk is spent. It returns the last key it settled when the clock ends it
+// before the scan's bound. A count record with neither a list nor a hole
+// notes an unlisted block's holders at once, as unlisted describes.
+func (a *adoption) settleListsTimed(
+	ctx context.Context,
+	rec *Records,
+	blocks block.StoreOps,
+	state *LivenessState,
+	cur *AdoptCursor,
+	clk sliceClock,
+) ([]byte, bool, error) {
+	// Read the slice's records of each kind and the birth marks of its
+	// range.
+	scans, bound, err := rec.scanKinds(ctx, cur.GetAfter(), sliceRecords, clk, kindChildren, kindHole, kindCount, kindAdoptBorn)
+	if err != nil {
+		return nil, false, err
+	}
+	lists, holes, counts, born := scans[0], scans[1], scans[2], scans[3]
+
+	// Settle the smallest list or hole with the tally of its count record,
+	// or note a count record that sorts below both, which lacks either. A
+	// block has a list or a hole record, never both, as settleLists states.
+	for len(lists) != 0 || len(holes) != 0 || len(counts) != 0 {
+		hole := len(holes) != 0 && (len(lists) == 0 || bytes.Compare(holes[0].key, lists[0].key) < 0)
+		next := &lists
+		if hole {
+			next = &holes
+		}
+		var last []byte
+		if len(counts) != 0 && (len(*next) == 0 || bytes.Compare(counts[0].key, (*next)[0].key) < 0) {
+			last = counts[0].key
+			if err := a.unlisted(ctx, blocks, cur, counts[:1]); err != nil {
+				return nil, false, err
+			}
+			counts = counts[1:]
+		} else {
+			r := (*next)[0]
+			*next = (*next)[1:]
+			var tally []byte
+			if len(counts) != 0 && bytes.Equal(counts[0].key, r.key) {
+				tally, counts = counts[0].value, counts[1:]
+			}
+			if err := a.settle(ctx, rec, state, cur, r, hole, tally, &born); err != nil {
+				return nil, false, err
+			}
+			last = r.key
+		}
+		if (len(lists) != 0 || len(holes) != 0 || len(counts) != 0) && clk.spent() {
+			return last, true, nil
+		}
+	}
+	return bound, bound != nil, nil
+}
+
 // unlisted adds to cur's unknown the holders the count records of lacking
 // give each block the Volume stores, which has no child list: the children
 // the block references hold nothing, so the adoption refuses. A block it does
@@ -671,7 +815,7 @@ func (a *adoption) unlisted(ctx context.Context, blocks block.StoreOps, cur *Ado
 	}
 
 	// Note the holders of each stored block, and the block for the garbage
-	// proof. A store may run the transaction again, which notes the same.
+	// proof once the store commits this run, as keepNoted does.
 	for i, ok := range found {
 		if !ok {
 			continue
@@ -681,8 +825,7 @@ func (a *adoption) unlisted(ctx context.Context, blocks block.StoreOps, cur *Ado
 			return err
 		}
 		cur.Unknown += n
-		a.res.UnknownSample = sample(a.res.UnknownSample, refs[i])
-		a.noteListless(lacking[i].key)
+		a.noted = append(a.noted, lacking[i])
 	}
 	return nil
 }
@@ -789,7 +932,7 @@ func (a *adoption) settle(ctx context.Context, rec *Records, state *LivenessStat
 // name once: a name a Land moved before the scan reached it has a mark
 // holding its starting block, and one moved after had none to read, so the
 // scan read its starting block from the table.
-func (a *adoption) countRoots(ctx context.Context, rec *Records, _ block.StoreOps, _ *LivenessState, cur *AdoptCursor) ([]byte, bool, error) {
+func (a *adoption) countRoots(ctx context.Context, rec *Records, _ block.StoreOps, _ *LivenessState, cur *AdoptCursor, _ sliceClock) ([]byte, bool, error) {
 	// Read the next names of either kind.
 	names, err := rec.scanNamesAfter(ctx, cur.GetAfter(), sliceRecords, kindRoot, kindAdoptRoot)
 	if err != nil || len(names) == 0 {
@@ -807,27 +950,90 @@ func (a *adoption) countRoots(ctx context.Context, rec *Records, _ block.StoreOp
 			if err != nil {
 				return nil, false, err
 			}
-			entry := &RootEntry{}
-			if err := entry.UnmarshalVT(value); err != nil {
+			if start, err = rootHeld(value); err != nil {
 				return nil, false, err
 			}
-			start = entry.GetHeld()
 		}
-
-		// Count the holder of a name that held a block. An attested name holds
-		// none.
-		if len(start) != 0 {
-			if _, rest, err := ParseBlockKey(start); err != nil || len(rest) != 0 {
-				return nil, false, errBadBlockKey
-			}
-			cur.Roots++
-			h.add(start, false)
+		if err := h.addRoot(cur, start); err != nil {
+			return nil, false, err
 		}
 	}
 	if err := a.hold(ctx, rec, h); err != nil {
 		return nil, false, err
 	}
 	return names[len(names)-1], len(names) == sliceRecords, nil
+}
+
+// countRootsTimed is countRoots for a timed slice: it reads the root table
+// and the moved roots' marks in lockstep until clk is spent, as scanKinds
+// describes, so the deleted roots that root churn leaves are steps the clock
+// counts, then counts each name in key order, one hold per name, until clk
+// is spent. It returns the last name it counted when the clock ends it before
+// the scan's bound.
+func (a *adoption) countRootsTimed(ctx context.Context, rec *Records, _ block.StoreOps, _ *LivenessState, cur *AdoptCursor, clk sliceClock) ([]byte, bool, error) {
+	// Read the slice's roots and marks.
+	scans, bound, err := rec.scanKinds(ctx, cur.GetAfter(), sliceRecords, clk, kindRoot, kindAdoptRoot)
+	if err != nil {
+		return nil, false, err
+	}
+	table, marks := scans[0], scans[1]
+
+	// Count each name at its starting block: the mark's, or else the
+	// table's.
+	for len(table) != 0 || len(marks) != 0 {
+		var name, start []byte
+		if len(marks) != 0 && (len(table) == 0 || bytes.Compare(marks[0].key, table[0].key) <= 0) {
+			name, start = marks[0].key, marks[0].value
+		} else {
+			name = table[0].key
+			if start, err = rootHeld(table[0].value); err != nil {
+				return nil, false, err
+			}
+		}
+		if len(table) != 0 && bytes.Equal(table[0].key, name) {
+			table = table[1:]
+		}
+		if len(marks) != 0 && bytes.Equal(marks[0].key, name) {
+			marks = marks[1:]
+		}
+		h := make(holds)
+		if err := h.addRoot(cur, start); err != nil {
+			return nil, false, err
+		}
+		if err := a.hold(ctx, rec, h); err != nil {
+			return nil, false, err
+		}
+		if (len(table) != 0 || len(marks) != 0) && clk.spent() {
+			return name, true, nil
+		}
+	}
+	return bound, bound != nil, nil
+}
+
+// rootHeld returns the block key the root table's entry value holds, empty
+// for an attested root, which holds none.
+func rootHeld(value []byte) ([]byte, error) {
+	entry := &RootEntry{}
+	if err := entry.UnmarshalVT(value); err != nil {
+		return nil, err
+	}
+	return entry.GetHeld(), nil
+}
+
+// addRoot counts the holder a root that held the block key start at the
+// adoption's start gives it, and the root in cur. A root that held none, as
+// an attested root, holds nothing.
+func (h holds) addRoot(cur *AdoptCursor, start []byte) error {
+	// Count nothing for a root that held no block.
+	if len(start) == 0 {
+		return nil
+	}
+	if _, rest, err := ParseBlockKey(start); err != nil || len(rest) != 0 {
+		return errBadBlockKey
+	}
+	cur.Roots++
+	h.add(start, false)
+	return nil
 }
 
 // listed returns the block of a list or hole record r, asked in key order,
