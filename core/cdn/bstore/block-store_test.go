@@ -685,6 +685,101 @@ func TestCdnBlockStoreSharesNonContextPointerError(t *testing.T) {
 	}
 }
 
+// TestCdnBlockStoreConfirmsMissAgainstFreshPointer reads a block that only a
+// newer pack list holds while the store serves an older pointer because its
+// last fetch failed. The miss is confirmed by fetching the pointer again: a
+// fetch that succeeds finds the block, one that fails is returned instead of
+// a miss, and a burst of misses shares one fetch.
+func TestCdnBlockStoreConfirmsMissAgainstFreshPointer(t *testing.T) {
+	// Publish an old pack list, and a newer one that adds a second pack.
+	ctx := t.Context()
+	oldBlock, newBlock := []byte("block in the old pack"), []byte("block only in the new pack")
+	oldPack := buildSinglePack(t, "01kcdnpack0000000000000011", map[string][]byte{"b1": oldBlock})
+	newPack := buildSinglePack(t, "01kcdnpack0000000000000012", map[string][]byte{"b2": newBlock})
+	entry := func(p testPack) *packfile.PackfileEntry {
+		return &packfile.PackfileEntry{Id: p.id, BloomFilter: p.bloom, BlockCount: 1, SizeBytes: uint64(len(p.data))}
+	}
+	oldPtr := &cdn.CdnRootPointer{SpaceId: testSpaceID, Packs: []*packfile.PackfileEntry{entry(oldPack)}}
+	newPtr := &cdn.CdnRootPointer{SpaceId: testSpaceID, Packs: []*packfile.PackfileEntry{entry(oldPack), entry(newPack)}}
+
+	// Serve both packs, and the newer pointer only while the pointer is up.
+	srv := newTestCdnServer(t, testSpaceID, encodePointer(t, newPtr), []testPack{oldPack, newPack})
+	var fetches, failures atomic.Int64
+	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/"+testSpaceID+"/root.packedmsg" {
+			fetches.Add(1)
+			if failures.Load() > 0 {
+				failures.Add(-1)
+				http.Error(w, "stalled", http.StatusServiceUnavailable)
+				return
+			}
+		}
+		srv.handle(w, r)
+	}))
+	defer hs.Close()
+
+	// open returns a store holding the old pointer, which it refreshes on
+	// every read when ttl is positive.
+	open := func(ttl time.Duration) *CdnBlockStore {
+		bs, err := NewCdnBlockStore(Options{CdnBaseURL: hs.URL, SpaceID: testSpaceID, HttpClient: hs.Client(), PointerTTL: ttl})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(bs.Close)
+		bs.SetPointer(oldPtr)
+		return bs
+	}
+	refOf := func(data []byte) *block.BlockRef {
+		h, err := hash.Sum(hash.HashType_HashType_SHA256, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &block.BlockRef{Hash: h}
+	}
+
+	// The refresh fails and the old pointer stays: its block is still served,
+	// and the new block is found once the pointer fetch succeeds again.
+	bs := open(time.Nanosecond)
+	time.Sleep(time.Millisecond)
+	failures.Store(1)
+	if got, found, err := bs.GetBlock(ctx, refOf(oldBlock)); err != nil || !found || !bytes.Equal(got, oldBlock) {
+		t.Fatalf("stale pointer hit: found=%v err=%v", found, err)
+	}
+	failures.Store(1)
+	if got, found, err := bs.GetBlock(ctx, refOf(newBlock)); err != nil || !found || !bytes.Equal(got, newBlock) {
+		t.Fatalf("block of the newer pack list: found=%v err=%v, want found", found, err)
+	}
+
+	// While the pointer cannot be fetched, a miss returns the fetch error.
+	bs = open(time.Nanosecond)
+	time.Sleep(time.Millisecond)
+	failures.Store(1 << 20)
+	if _, found, err := bs.GetBlock(ctx, refOf(newBlock)); err == nil || found || !strings.Contains(err.Error(), "status 503") {
+		t.Fatalf("miss under a failed refresh: found=%v err=%v, want status 503", found, err)
+	}
+	if exists, err := bs.GetBlockExists(ctx, refOf(newBlock)); err == nil || exists {
+		t.Fatalf("exists under a failed refresh: exists=%v err=%v, want an error", exists, err)
+	}
+	failures.Store(0)
+
+	// A burst of misses for a block no pack holds costs one pointer fetch.
+	bs = open(-1)
+	fetches.Store(0)
+	const readers = 32
+	var wg sync.WaitGroup
+	for range readers {
+		wg.Go(func() {
+			if _, found, err := bs.GetBlock(ctx, refOf([]byte("block in no pack"))); err != nil || found {
+				t.Errorf("absent block: found=%v err=%v, want a miss", found, err)
+			}
+		})
+	}
+	wg.Wait()
+	if got := fetches.Load(); got != 1 {
+		t.Fatalf("a burst of %d misses fetched the pointer %d times, want 1", readers, got)
+	}
+}
+
 func TestCdnBlockStoreCoalescesUnchangedPointerRefreshes(t *testing.T) {
 	// Serve a stable CDN pointer while gating later refresh requests.
 	ptr := &cdn.CdnRootPointer{SpaceId: testSpaceID}
