@@ -832,6 +832,16 @@ func (c *sdkClient) setColdPackReads(ctx context.Context, enabled bool) error {
 	return c.srpc.ExecCall(ctx, coldPackControlServiceID, coldPackSetReadsMethodID, wrapperspb.Bool(enabled), &emptypb.Empty{})
 }
 
+// setPackReclaimMode sets the daemon's pack reclaim mode to mode, or only
+// reads it for an empty mode, and returns the mode it replaced.
+func (c *sdkClient) setPackReclaimMode(ctx context.Context, mode string) (string, error) {
+	var prev wrapperspb.StringValue
+	if err := c.srpc.ExecCall(ctx, packReclaimControlServiceID, packReclaimSetModeMethodID, wrapperspb.String(mode), &prev); err != nil {
+		return "", err
+	}
+	return prev.GetValue(), nil
+}
+
 // coldPackStats reads the daemon's current cold pack counters.
 func (c *sdkClient) coldPackStats(ctx context.Context) (*structpb.Struct, error) {
 	var response structpb.Struct
