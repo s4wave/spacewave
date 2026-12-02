@@ -511,7 +511,7 @@ func (a *adoption) pass(ctx context.Context, p AdoptPhase, slice adoptSlice, end
 	// errNeedAncestry: that run read through the pass's end, the range the
 	// slice reads again once the ancestry of its notes is found.
 	update := func(ctx context.Context, fn func(*Records, block.StoreOps) error) error {
-		err := a.store.Update(ctx, fn)
+		err := updateUpkeep(ctx, a.store, fn)
 		if err == nil || errors.Is(err, errNeedAncestry) {
 			a.keepNoted()
 		}

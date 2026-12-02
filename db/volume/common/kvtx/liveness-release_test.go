@@ -499,7 +499,7 @@ func testLivenessRelease(t *testing.T) {
 		fill := func(p block_gc.Phase) func() {
 			if p == block_gc.PhaseSweep && !filled {
 				filled = true
-				err := v.withDirectFill(ctx, func(px *physicalTx) error {
+				err := v.withDirectOptimistic(ctx, func(px *physicalTx) error {
 					_, _, err := v.landFill(ctx, px, "b", tr.entries("P"))
 					return err
 				})

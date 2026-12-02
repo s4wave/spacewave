@@ -83,12 +83,14 @@ func (v *Volume) withDirect(ctx context.Context, durable bool, fn func(p *physic
 	return err
 }
 
-// withDirectFill runs fn as withDirectAtomic does, for cache fills, in a
-// transaction the store may open optimistically: fn reads without the store's
-// writer, so a fill reading cold pages after a restart delays no other
-// writer, and a commit after its snapshot that changed a record it read runs
-// it again. After repeated conflicts, or while kvtx.OptimisticEnv is "off", it
-// holds the writer throughout as withDirectAtomic does.
+// withDirectOptimistic runs fn as withDirectAtomic does, for cache fills and
+// the collector's upkeep slices, in a transaction the store may open
+// optimistically: fn reads without the store's writer, so a fill reading cold
+// pages after a restart, or an adoption slice reading cold count records,
+// delays no other writer, and a commit after its snapshot that changed a
+// record it read runs it again. After repeated conflicts, or while
+// kvtx.OptimisticEnv is "off", it holds the writer throughout as
+// withDirectAtomic does.
 //
 // A fill lands through Volume.landFill: a refill reads only the child lists
 // of the blocks it puts, and a new fill lands through Land, which reads and
@@ -98,7 +100,7 @@ func (v *Volume) withDirect(ctx context.Context, durable bool, fn func(p *physic
 // It carries no deferred edits: they reserve in-memory pins once per
 // transaction, and the writers holding the store's writer carry them. fn runs
 // once per attempt and must be safe to run again.
-func (v *Volume) withDirectFill(ctx context.Context, fn func(p *physicalTx) error) error {
+func (v *Volume) withDirectOptimistic(ctx context.Context, fn func(p *physicalTx) error) error {
 	// Join direct Volume operations and reject writes after storage closes.
 	v.directMu.RLock()
 	defer v.directMu.RUnlock()
@@ -359,7 +361,7 @@ func (v *Volume) PrepareOwnedBlockBatch(ctx context.Context, bucketID string, en
 }
 
 // putEntries stores entries through direct, withDirectAtomic or
-// withDirectFill, after refusing new data below the disk reserve. Land
+// withDirectOptimistic, after refusing new data below the disk reserve. Land
 // decides what a block without its child list does.
 func (v *Volume) putEntries(
 	ctx context.Context,

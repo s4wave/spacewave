@@ -660,6 +660,12 @@ type adoptProbe struct {
 	// budget is the slice budget the adoption takes, as
 	// block_gc.UpkeepSlices describes: zero for record slices.
 	budget time.Duration
+	// inside, unless nil, runs at the start of each run of an upkeep
+	// transaction's function, after its snapshot opened, with its records.
+	inside func(rec *block_gc.Records)
+	// reruns counts the runs of upkeep transaction functions past each
+	// transaction's first: the runs a conflict discarded.
+	reruns int
 }
 
 // UpkeepSliceBudget returns the probe's slice budget.
@@ -676,6 +682,31 @@ func (p *adoptProbe) Update(ctx context.Context, fn func(rec *block_gc.Records, 
 		f()
 	}
 	return p.Store.Update(ctx, fn)
+}
+
+// UpdateUpkeep calls the func at the transaction's position, then runs the
+// transaction as the store runs upkeep slices, calling inside at the start of
+// each run and counting the reruns.
+func (p *adoptProbe) UpdateUpkeep(ctx context.Context, fn func(rec *block_gc.Records, blocks block.StoreOps) error) error {
+	p.n++
+	if f := p.at[p.n]; f != nil {
+		delete(p.at, p.n)
+		f()
+	}
+	runs := 0
+	run := func(rec *block_gc.Records, blocks block.StoreOps) error {
+		if runs++; runs > 1 {
+			p.reruns++
+		}
+		if p.inside != nil {
+			p.inside(rec)
+		}
+		return fn(rec, blocks)
+	}
+	if s, ok := p.Store.(block_gc.UpkeepUpdater); ok {
+		return s.UpdateUpkeep(ctx, run)
+	}
+	return p.Store.Update(ctx, run)
 }
 
 // waitAdopted waits for the background adoption of v to mark it adopted,
@@ -1406,7 +1437,7 @@ func runLivenessSettle(t *testing.T) {
 	}
 	fill := func(t *testing.T, v *Volume, tr testTree, names ...string) {
 		t.Helper()
-		err := v.withDirectFill(t.Context(), func(p *physicalTx) error {
+		err := v.withDirectOptimistic(t.Context(), func(p *physicalTx) error {
 			_, _, err := v.landFill(t.Context(), p, "b", tr.entries(names...))
 			return err
 		})

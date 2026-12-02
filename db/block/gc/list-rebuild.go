@@ -232,7 +232,7 @@ func (r *ListRebuild) flush(ctx context.Context) error {
 	for len(r.pending) != 0 {
 		var res ListRebuildResult
 		var n int
-		err := r.store.Update(block.WithBackground(ctx), func(rec *Records, _ block.StoreOps) error {
+		err := updateUpkeep(block.WithBackground(ctx), r.store, func(rec *Records, _ block.StoreOps) error {
 			// Refuse a Volume an adoption is counting or the settle flipped.
 			clk := startClock(r.budget)
 			res, n = r.res.samples(), 0

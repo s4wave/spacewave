@@ -344,7 +344,7 @@ func measureLivenessPaths(t *testing.T, n int) livenessCosts {
 	})
 	tr.add(t, "F")
 	measure("fill", func() error {
-		return v.withDirectFill(ctx, func(p *physicalTx) error {
+		return v.withDirectOptimistic(ctx, func(p *physicalTx) error {
 			_, _, err := v.landFill(ctx, p, "b", tr.entries("F"))
 			return err
 		})
