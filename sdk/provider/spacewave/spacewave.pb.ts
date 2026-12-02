@@ -4638,6 +4638,39 @@ export const RepairSharedObjectResponse: MessageType<RepairSharedObjectResponse>
   )
 
 /**
+ * RetrySharedObjectConfigChangeRequest is the request for
+ * RetrySharedObjectConfigChange.
+ *
+ * @generated from message s4wave.provider.spacewave.RetrySharedObjectConfigChangeRequest
+ */
+export interface RetrySharedObjectConfigChangeRequest {
+  /**
+   * SharedObjectId is the shared object whose configuration change to retry.
+   */
+  sharedObjectId?: string
+}
+
+export const RetrySharedObjectConfigChangeRequest: MessageType<RetrySharedObjectConfigChangeRequest> =
+  /* @__PURE__ */ createMessageType<RetrySharedObjectConfigChangeRequest>(
+    's4wave.provider.spacewave.RetrySharedObjectConfigChangeRequest',
+    () => [[1, 'shared_object_id', 9]],
+  )
+
+/**
+ * RetrySharedObjectConfigChangeResponse is the response for
+ * RetrySharedObjectConfigChange.
+ *
+ * @generated from message s4wave.provider.spacewave.RetrySharedObjectConfigChangeResponse
+ */
+export interface RetrySharedObjectConfigChangeResponse {}
+
+export const RetrySharedObjectConfigChangeResponse: MessageType<RetrySharedObjectConfigChangeResponse> =
+  /* @__PURE__ */ createMessageType<RetrySharedObjectConfigChangeResponse>(
+    's4wave.provider.spacewave.RetrySharedObjectConfigChangeResponse',
+    () => [],
+  )
+
+/**
  * PublicOriginLink is an owner-paid S3-compatible bucket and the HTTPS base
  * URL that serves it anonymously, linked as a public Space's pack origin. It is
  * the request body for POST /api/sobject/{id}/public-origin.

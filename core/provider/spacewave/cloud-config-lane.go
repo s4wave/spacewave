@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/provider/spacewave/clouderror"
@@ -571,12 +572,20 @@ func (h *cloudSOHost) awaitConfig(ctx context.Context, revision []byte) error {
 // With the write barrier off it does nothing: an ended host would keep
 // settling the change over the next mount's cache. A stored change waits for
 // a mount with the barrier.
+//
+// It shows each step in configStep: sending, waiting for the uploads before
+// the change, or retrying since the first of consecutive failed steps.
 func (h *cloudSOHost) publishPendingConfig(ctx context.Context) {
+	// Leave a stored change to a mount with the write barrier.
 	if cloudWriteBarrierOff {
 		return
 	}
+
+	// Drive the change, showing no step once the routine ends.
+	defer h.setConfigStep(nil)
 	delay := configRetryMin
 	var posted bool
+	var failing *sobject.SOConfigChangeRetrying
 	for {
 		// Stop once the held change is decided.
 		held := h.heldConfig()
@@ -584,14 +593,23 @@ func (h *cloudSOHost) publishPendingConfig(ctx context.Context) {
 			return
 		}
 
+		// Show the attempt: retrying while earlier steps failed.
+		step := &sobject.SOConfigChangeState{ChangeType: configChangeType(held)}
+		if failing != nil {
+			step.State = &sobject.SOConfigChangeState_Retrying{Retrying: failing}
+		} else {
+			step.State = &sobject.SOConfigChangeState_Sending{Sending: &sobject.SOConfigChangeSending{}}
+		}
+		h.setConfigStep(step)
+
 		// Post a queued change, or settle a reconciling one.
 		var err error
 		if held.GetPhase() == api.PendingSOConfigPhase_PendingSOConfigPhase_QUEUED {
-			if posted && !waitConfigRetry(ctx, &delay) {
+			if posted && !h.waitConfigRetry(ctx, &delay) {
 				return
 			}
 			posted = true
-			err = h.postPendingConfig(ctx, held)
+			err = h.postPendingConfig(ctx, held, step)
 		} else {
 			err = h.reconcilePendingConfig(ctx, held)
 		}
@@ -601,38 +619,108 @@ func (h *cloudSOHost) publishPendingConfig(ctx context.Context) {
 			return
 		}
 		if err == nil {
+			failing = nil
 			continue
 		}
 		if !errors.Is(err, errConfigUnsettled) {
 			h.le.WithError(err).Warn("configuration change publication step failed")
 		}
-		if !waitConfigRetry(ctx, &delay) {
+		since := failing.GetFailingSince()
+		if since == nil {
+			since = timestamppb.Now()
+		}
+		failing = &sobject.SOConfigChangeRetrying{Error: err.Error(), FailingSince: since}
+		h.setConfigStep(&sobject.SOConfigChangeState{
+			ChangeType: step.GetChangeType(),
+			State:      &sobject.SOConfigChangeState_Retrying{Retrying: failing},
+		})
+		if !h.waitConfigRetry(ctx, &delay) {
 			return
 		}
 	}
 }
 
-// waitConfigRetry waits delay, then doubles it up to configRetryMax. It
-// reports false when ctx ends first.
-func waitConfigRetry(ctx context.Context, delay *time.Duration) bool {
+// configChangeType returns the type of the change p carries, or UNKNOWN when
+// its request does not decode.
+func configChangeType(p *api.PendingSOConfigPublication) sobject.SOConfigChangeType {
+	entry := &sobject.SOConfigChange{}
+	if err := entry.UnmarshalVT(p.GetRequest().GetConfigChange()); err != nil {
+		return sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_UNKNOWN
+	}
+	return entry.GetChangeType()
+}
+
+// setConfigStep shows step as configRoutine's step, waking watchers only when
+// it changed.
+func (h *cloudSOHost) setConfigStep(step *sobject.SOConfigChangeState) {
+	h.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		if !h.configStep.EqualVT(step) {
+			h.configStep = step
+			broadcast()
+		}
+	})
+}
+
+// configChangeState returns where the undecided configuration change stands,
+// nil while none is driven, and a channel closed when it may have changed.
+// Every configuration writer on this host waits while it is set.
+func (h *cloudSOHost) configChangeState() (*sobject.SOConfigChangeState, <-chan struct{}) {
+	var step *sobject.SOConfigChangeState
+	var ch <-chan struct{}
+	h.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+		step, ch = h.configStep, getWaitCh()
+	})
+	return step, ch
+}
+
+// retryConfigNow ends configRoutine's wait after a failed step, so the step
+// runs again at once. It does nothing unless the change is retrying.
+func (h *cloudSOHost) retryConfigNow() {
+	h.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		if h.configStep.GetRetrying() != nil {
+			h.configRetryNow = true
+			broadcast()
+		}
+	})
+}
+
+// waitConfigRetry waits delay, then doubles it up to configRetryMax. A
+// retryConfigNow ends the wait early and resets the delay. It reports false
+// when ctx ends first.
+func (h *cloudSOHost) waitConfigRetry(ctx context.Context, delay *time.Duration) bool {
 	timer := time.NewTimer(*delay)
 	defer timer.Stop()
 	*delay = min(2**delay, configRetryMax)
-	select {
-	case <-ctx.Done():
-		return false
-	//gostyle:timer bounded retry of a failed lane step
-	case <-timer.C:
-		return true
+	for {
+		// Take a retry request, or the channel that wakes on the next one.
+		var retry bool
+		var ch <-chan struct{}
+		h.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+			retry, h.configRetryNow, ch = h.configRetryNow, false, getWaitCh()
+		})
+		if retry {
+			*delay = configRetryMin
+			return true
+		}
+
+		// Wait for the delay, a host broadcast, or the end of ctx.
+		select {
+		case <-ctx.Done():
+			return false
+		case <-ch:
+		//gostyle:timer bounded retry of a failed lane step
+		case <-timer.C:
+			return true
+		}
 	}
 }
 
 // postPendingConfig posts the queued change held once its prerequisites are
 // in the cloud, and records what the reply decides. It returns nil only after
 // moving the change to another phase.
-func (h *cloudSOHost) postPendingConfig(ctx context.Context, held *api.PendingSOConfigPublication) error {
+func (h *cloudSOHost) postPendingConfig(ctx context.Context, held *api.PendingSOConfigPublication, step *sobject.SOConfigChangeState) error {
 	// Post the retained request once the work before it is in the cloud.
-	if err := h.awaitConfigPrerequisite(ctx, held); err != nil {
+	if err := h.awaitConfigPrerequisite(ctx, held, step); err != nil {
 		return err
 	}
 	req := held.GetRequest()
@@ -762,10 +850,16 @@ func isInviteChange(t sobject.SOConfigChangeType) bool {
 // awaitConfigPrerequisite waits until the cloud holds the local work accepted
 // before held. On publication lanes that is every obligation at or below its
 // prerequisite lane, which the lanes post on their own. On the whole-queue
-// path it flushes the queue, outside every host lock.
-func (h *cloudSOHost) awaitConfigPrerequisite(ctx context.Context, held *api.PendingSOConfigPublication) error {
+// path it flushes the queue, outside every host lock. While it waits it
+// shows the uploads step, and step again once it returns.
+func (h *cloudSOHost) awaitConfigPrerequisite(ctx context.Context, held *api.PendingSOConfigPublication, step *sobject.SOConfigChangeState) error {
 	if h.syncer == nil {
 		return nil
+	}
+	defer h.setConfigStep(step)
+	uploads := &sobject.SOConfigChangeState{
+		ChangeType: step.GetChangeType(),
+		State:      &sobject.SOConfigChangeState_Uploads{Uploads: &sobject.SOConfigChangeUploads{}},
 	}
 	for {
 		var pending *api.PendingSOPublication
@@ -777,10 +871,12 @@ func (h *cloudSOHost) awaitConfigPrerequisite(ctx context.Context, held *api.Pen
 		case pending == nil:
 			return nil
 		case pending.GetLanes() == nil:
+			h.setConfigStep(uploads)
 			return h.syncer.FlushNow(ctx)
 		case !laneWorkAtOrBelow(pending.GetLanes(), held.GetPrerequisiteLane()):
 			return nil
 		}
+		h.setConfigStep(uploads)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()

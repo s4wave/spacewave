@@ -44,6 +44,7 @@ import type {
   WatchOrganizationsResponse,
   ReactivateSubscriptionResponse,
   RepairSharedObjectResponse,
+  RetrySharedObjectConfigChangeResponse,
   RemoveEmailResponse,
   SetPrimaryEmailResponse,
   ReinitializeSharedObjectResponse,
@@ -326,6 +327,18 @@ export class SpacewaveSession extends Resource {
     abortSignal?: AbortSignal,
   ): Promise<RepairSharedObjectResponse> {
     return await this.service.RepairSharedObject(
+      { sharedObjectId },
+      abortSignal,
+    )
+  }
+
+  // retrySharedObjectConfigChange runs the shared object's undecided
+  // configuration change again at once.
+  public async retrySharedObjectConfigChange(
+    sharedObjectId: string,
+    abortSignal?: AbortSignal,
+  ): Promise<RetrySharedObjectConfigChangeResponse> {
+    return await this.service.RetrySharedObjectConfigChange(
       { sharedObjectId },
       abortSignal,
     )

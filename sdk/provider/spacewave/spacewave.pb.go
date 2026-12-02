@@ -6070,6 +6070,39 @@ func (x *RepairSharedObjectResponse) GetCredentialRequired() bool {
 	return false
 }
 
+// RetrySharedObjectConfigChangeRequest is the request for
+// RetrySharedObjectConfigChange.
+type RetrySharedObjectConfigChangeRequest struct {
+	unknownFields []byte
+	// SharedObjectId is the shared object whose configuration change to retry.
+	SharedObjectId string `protobuf:"bytes,1,opt,name=shared_object_id,json=sharedObjectId,proto3" json:"sharedObjectId,omitempty"`
+}
+
+func (x *RetrySharedObjectConfigChangeRequest) Reset() {
+	*x = RetrySharedObjectConfigChangeRequest{}
+}
+
+func (*RetrySharedObjectConfigChangeRequest) ProtoMessage() {}
+
+func (x *RetrySharedObjectConfigChangeRequest) GetSharedObjectId() string {
+	if x != nil {
+		return x.SharedObjectId
+	}
+	return ""
+}
+
+// RetrySharedObjectConfigChangeResponse is the response for
+// RetrySharedObjectConfigChange.
+type RetrySharedObjectConfigChangeResponse struct {
+	unknownFields []byte
+}
+
+func (x *RetrySharedObjectConfigChangeResponse) Reset() {
+	*x = RetrySharedObjectConfigChangeResponse{}
+}
+
+func (*RetrySharedObjectConfigChangeResponse) ProtoMessage() {}
+
 // PublicOriginLink is an owner-paid S3-compatible bucket and the HTTPS base
 // URL that serves it anonymously, linked as a public Space's pack origin. It is
 // the request body for POST /api/sobject/{id}/public-origin.
@@ -11570,6 +11603,37 @@ func (m *RepairSharedObjectResponse) CloneVT() *RepairSharedObjectResponse {
 }
 
 func (m *RepairSharedObjectResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *RetrySharedObjectConfigChangeRequest) CloneVT() *RetrySharedObjectConfigChangeRequest {
+	if m == nil {
+		return (*RetrySharedObjectConfigChangeRequest)(nil)
+	}
+	r := new(RetrySharedObjectConfigChangeRequest)
+	r.SharedObjectId = m.SharedObjectId
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *RetrySharedObjectConfigChangeRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *RetrySharedObjectConfigChangeResponse) CloneVT() *RetrySharedObjectConfigChangeResponse {
+	if m == nil {
+		return (*RetrySharedObjectConfigChangeResponse)(nil)
+	}
+	r := new(RetrySharedObjectConfigChangeResponse)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *RetrySharedObjectConfigChangeResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -17252,6 +17316,43 @@ func (this *RepairSharedObjectResponse) EqualVT(that *RepairSharedObjectResponse
 
 func (this *RepairSharedObjectResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*RepairSharedObjectResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *RetrySharedObjectConfigChangeRequest) EqualVT(that *RetrySharedObjectConfigChangeRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.SharedObjectId != that.SharedObjectId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *RetrySharedObjectConfigChangeRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*RetrySharedObjectConfigChangeRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *RetrySharedObjectConfigChangeResponse) EqualVT(that *RetrySharedObjectConfigChangeResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *RetrySharedObjectConfigChangeResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*RetrySharedObjectConfigChangeResponse)
 	if !ok {
 		return false
 	}
@@ -28472,6 +28573,78 @@ func (x *RepairSharedObjectResponse) UnmarshalProtoJSON(s *json.UnmarshalState) 
 
 // UnmarshalJSON unmarshals the RepairSharedObjectResponse from JSON.
 func (x *RepairSharedObjectResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the RetrySharedObjectConfigChangeRequest message to JSON.
+func (x *RetrySharedObjectConfigChangeRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.SharedObjectId != "" || s.HasField("sharedObjectId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sharedObjectId")
+		s.WriteString(x.SharedObjectId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the RetrySharedObjectConfigChangeRequest to JSON.
+func (x *RetrySharedObjectConfigChangeRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the RetrySharedObjectConfigChangeRequest message from JSON.
+func (x *RetrySharedObjectConfigChangeRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "shared_object_id", "sharedObjectId":
+			s.AddField("shared_object_id")
+			x.SharedObjectId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the RetrySharedObjectConfigChangeRequest from JSON.
+func (x *RetrySharedObjectConfigChangeRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the RetrySharedObjectConfigChangeResponse message to JSON.
+func (x *RetrySharedObjectConfigChangeResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the RetrySharedObjectConfigChangeResponse to JSON.
+func (x *RetrySharedObjectConfigChangeResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the RetrySharedObjectConfigChangeResponse message from JSON.
+func (x *RetrySharedObjectConfigChangeResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the RetrySharedObjectConfigChangeResponse from JSON.
+func (x *RetrySharedObjectConfigChangeResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -40617,6 +40790,75 @@ func (m *RepairSharedObjectResponse) MarshalToSizedBufferVT(dAtA []byte) (int, e
 	return len(dAtA) - i, nil
 }
 
+func (m *RetrySharedObjectConfigChangeRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *RetrySharedObjectConfigChangeRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *RetrySharedObjectConfigChangeRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.SharedObjectId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SharedObjectId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *RetrySharedObjectConfigChangeResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *RetrySharedObjectConfigChangeResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *RetrySharedObjectConfigChangeResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *PublicOriginLink) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -46838,6 +47080,27 @@ func (m *RepairSharedObjectResponse) SizeVT() (n int) {
 	return n
 }
 
+func (m *RetrySharedObjectConfigChangeRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SharedObjectId)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *RetrySharedObjectConfigChangeResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *PublicOriginLink) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -51290,6 +51553,30 @@ func (x *RepairSharedObjectResponse) MarshalProtoText() string {
 }
 
 func (x *RepairSharedObjectResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *RetrySharedObjectConfigChangeRequest) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "RetrySharedObjectConfigChangeRequest")
+	if x.SharedObjectId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "shared_object_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SharedObjectId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *RetrySharedObjectConfigChangeRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *RetrySharedObjectConfigChangeResponse) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "RetrySharedObjectConfigChangeResponse")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *RetrySharedObjectConfigChangeResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -63803,6 +64090,102 @@ func (m *RepairSharedObjectResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.CredentialRequired = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *RetrySharedObjectConfigChangeRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: RetrySharedObjectConfigChangeRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: RetrySharedObjectConfigChangeRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SharedObjectId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SharedObjectId = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *RetrySharedObjectConfigChangeResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: RetrySharedObjectConfigChangeResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: RetrySharedObjectConfigChangeResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

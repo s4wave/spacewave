@@ -109,6 +109,10 @@ service SpacewaveSessionResourceService {
 
   // RepairSharedObject retries owner-side repair for a broken shared object.
   rpc RepairSharedObject(.s4wave.provider.spacewave.RepairSharedObjectRequest) returns (.s4wave.provider.spacewave.RepairSharedObjectResponse);
+  // RetrySharedObjectConfigChange tries the shared object's undecided
+  // configuration change again at once, instead of after the wait that
+  // follows a failed attempt. It does nothing when no attempt failed.
+  rpc RetrySharedObjectConfigChange(.s4wave.provider.spacewave.RetrySharedObjectConfigChangeRequest) returns (.s4wave.provider.spacewave.RetrySharedObjectConfigChangeResponse);
   // ReinitializeSharedObject destructively rewrites a broken shared object in place.
   rpc ReinitializeSharedObject(.s4wave.provider.spacewave.ReinitializeSharedObjectRequest) returns (.s4wave.provider.spacewave.ReinitializeSharedObjectResponse);
   // LinkSpacePublicOrigin links an owner-paid bucket as a public Space's pack

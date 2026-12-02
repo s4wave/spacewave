@@ -31,6 +31,7 @@ import {
 } from 'react-icons/lu'
 
 import { ORG_ROLE_OWNER } from '@s4wave/app/org/org-constants.js'
+import { configChangeView } from '@s4wave/app/sobject/config-change.js'
 import { SpaceMountingScreen } from '@s4wave/app/space/SpaceMountingScreen.js'
 import { spaceMountStageFromHealth } from '@s4wave/app/space/spaceMountStage.js'
 import { isStorageQuotaError } from '@s4wave/app/session/storage/storage-error.js'
@@ -112,6 +113,16 @@ function getHealthSummary(health: SharedObjectHealth): {
   hint: string
 } {
   if (health.status === SharedObjectHealthStatus.LOADING) {
+    // A waiting sharing change holds the mount until it is confirmed.
+    const change = configChangeView(health.configChange)
+    if (change) {
+      return {
+        badge: 'Loading',
+        title: 'Loading space',
+        description: change.title,
+        hint: '',
+      }
+    }
     if (health.layer === SharedObjectHealthLayer.BODY) {
       return {
         badge: 'Loading',
@@ -1243,15 +1254,31 @@ export function SessionSharedObjectContainer() {
     })
   }
 
-  // Remount the shared object, which remounts its body, unless only the body
-  // failed.
+  // Retry a sharing change that keeps failing, which the mount waits on.
+  // Otherwise remount the shared object, which remounts its body, unless only
+  // the body failed.
+  const configRetrying = activeHealth?.configChange?.state?.case === 'retrying'
   const handleRetry = useCallback(() => {
+    if (configRetrying && sessionValue) {
+      void sessionValue.spacewave
+        .retrySharedObjectConfigChange(sharedObjectId)
+        .catch((err: unknown) =>
+          console.warn('retry of the sharing change failed', err),
+        )
+      return
+    }
     if (sharedObjectBodyResource.error && !sharedObjectResource.error) {
       sharedObjectBodyResource.retry()
       return
     }
     sharedObjectResource.retry()
-  }, [sharedObjectBodyResource, sharedObjectResource])
+  }, [
+    configRetrying,
+    sessionValue,
+    sharedObjectId,
+    sharedObjectBodyResource,
+    sharedObjectResource,
+  ])
 
   const handleBack = useCallback(() => {
     navigate({ path: '../' })

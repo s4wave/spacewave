@@ -227,7 +227,7 @@ class SharedObjectMeta(_message.Message):
     def __init__(self, body_type: _Optional[str] = ..., body_meta: _Optional[bytes] = ..., account_private: _Optional[bool] = ...) -> None: ...
 
 class SharedObjectHealth(_message.Message):
-    __slots__ = ("status", "layer", "common_reason", "remediation_hint", "error", "metadata", "sync_denied_peer_ids", "sync_recovery_peer_ids", "rejected_edits", "checkpoint_mismatch", "unordered_count", "sync_peers", "replay", "root_waits")
+    __slots__ = ("status", "layer", "common_reason", "remediation_hint", "error", "metadata", "sync_denied_peer_ids", "sync_recovery_peer_ids", "rejected_edits", "checkpoint_mismatch", "unordered_count", "sync_peers", "replay", "root_waits", "config_change")
     STATUS_FIELD_NUMBER: _ClassVar[int]
     LAYER_FIELD_NUMBER: _ClassVar[int]
     COMMON_REASON_FIELD_NUMBER: _ClassVar[int]
@@ -242,6 +242,7 @@ class SharedObjectHealth(_message.Message):
     SYNC_PEERS_FIELD_NUMBER: _ClassVar[int]
     REPLAY_FIELD_NUMBER: _ClassVar[int]
     ROOT_WAITS_FIELD_NUMBER: _ClassVar[int]
+    CONFIG_CHANGE_FIELD_NUMBER: _ClassVar[int]
     status: SharedObjectHealthStatus
     layer: SharedObjectHealthLayer
     common_reason: SharedObjectHealthCommonReason
@@ -256,7 +257,36 @@ class SharedObjectHealth(_message.Message):
     sync_peers: _containers.RepeatedCompositeFieldContainer[SOSyncPeer]
     replay: SOReplayState
     root_waits: _containers.RepeatedCompositeFieldContainer[SORootWait]
-    def __init__(self, status: _Optional[_Union[SharedObjectHealthStatus, str]] = ..., layer: _Optional[_Union[SharedObjectHealthLayer, str]] = ..., common_reason: _Optional[_Union[SharedObjectHealthCommonReason, str]] = ..., remediation_hint: _Optional[_Union[SharedObjectHealthRemediationHint, str]] = ..., error: _Optional[str] = ..., metadata: _Optional[bytes] = ..., sync_denied_peer_ids: _Optional[_Iterable[str]] = ..., sync_recovery_peer_ids: _Optional[_Iterable[str]] = ..., rejected_edits: _Optional[_Iterable[_Union[SORejectedEdit, _Mapping]]] = ..., checkpoint_mismatch: _Optional[_Union[SOCheckpointMismatch, _Mapping]] = ..., unordered_count: _Optional[int] = ..., sync_peers: _Optional[_Iterable[_Union[SOSyncPeer, _Mapping]]] = ..., replay: _Optional[_Union[SOReplayState, _Mapping]] = ..., root_waits: _Optional[_Iterable[_Union[SORootWait, _Mapping]]] = ...) -> None: ...
+    config_change: SOConfigChangeState
+    def __init__(self, status: _Optional[_Union[SharedObjectHealthStatus, str]] = ..., layer: _Optional[_Union[SharedObjectHealthLayer, str]] = ..., common_reason: _Optional[_Union[SharedObjectHealthCommonReason, str]] = ..., remediation_hint: _Optional[_Union[SharedObjectHealthRemediationHint, str]] = ..., error: _Optional[str] = ..., metadata: _Optional[bytes] = ..., sync_denied_peer_ids: _Optional[_Iterable[str]] = ..., sync_recovery_peer_ids: _Optional[_Iterable[str]] = ..., rejected_edits: _Optional[_Iterable[_Union[SORejectedEdit, _Mapping]]] = ..., checkpoint_mismatch: _Optional[_Union[SOCheckpointMismatch, _Mapping]] = ..., unordered_count: _Optional[int] = ..., sync_peers: _Optional[_Iterable[_Union[SOSyncPeer, _Mapping]]] = ..., replay: _Optional[_Union[SOReplayState, _Mapping]] = ..., root_waits: _Optional[_Iterable[_Union[SORootWait, _Mapping]]] = ..., config_change: _Optional[_Union[SOConfigChangeState, _Mapping]] = ...) -> None: ...
+
+class SOConfigChangeState(_message.Message):
+    __slots__ = ("change_type", "uploads", "sending", "retrying")
+    CHANGE_TYPE_FIELD_NUMBER: _ClassVar[int]
+    UPLOADS_FIELD_NUMBER: _ClassVar[int]
+    SENDING_FIELD_NUMBER: _ClassVar[int]
+    RETRYING_FIELD_NUMBER: _ClassVar[int]
+    change_type: SOConfigChangeType
+    uploads: SOConfigChangeUploads
+    sending: SOConfigChangeSending
+    retrying: SOConfigChangeRetrying
+    def __init__(self, change_type: _Optional[_Union[SOConfigChangeType, str]] = ..., uploads: _Optional[_Union[SOConfigChangeUploads, _Mapping]] = ..., sending: _Optional[_Union[SOConfigChangeSending, _Mapping]] = ..., retrying: _Optional[_Union[SOConfigChangeRetrying, _Mapping]] = ...) -> None: ...
+
+class SOConfigChangeUploads(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class SOConfigChangeSending(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class SOConfigChangeRetrying(_message.Message):
+    __slots__ = ("error", "failing_since")
+    ERROR_FIELD_NUMBER: _ClassVar[int]
+    FAILING_SINCE_FIELD_NUMBER: _ClassVar[int]
+    error: str
+    failing_since: _timestamp_pb2.Timestamp
+    def __init__(self, error: _Optional[str] = ..., failing_since: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class SOReplayState(_message.Message):
     __slots__ = ("opening", "waiting", "caught_up")

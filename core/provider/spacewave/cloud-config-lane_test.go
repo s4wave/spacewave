@@ -22,8 +22,9 @@ import (
 // configLaneServer serves the config-state post and the config chain of one
 // object. Its chain is what the cloud has committed.
 type configLaneServer struct {
-	srv   *httptest.Server
-	posts atomic.Int32
+	srv        *httptest.Server
+	posts      atomic.Int32
+	chainReads atomic.Int32
 
 	mu sync.Mutex
 	// status is the reply to a post, 200 when zero.
@@ -64,6 +65,7 @@ func newConfigLaneServer(t *testing.T, epochs []*sobject.SOKeyEpoch, chain ...*s
 			w.Header().Set("Content-Type", "application/protobuf")
 			w.WriteHeader(http.StatusOK)
 		case strings.HasSuffix(r.URL.Path, "/config-chain"):
+			s.chainReads.Add(1)
 			if chainStatus != 0 {
 				w.WriteHeader(chainStatus)
 				return
@@ -263,6 +265,10 @@ func TestConfigLaneRestartReconciles(t *testing.T) {
 				if n := f.server.posts.Load(); n != 0 {
 					t.Fatalf("posts before the prerequisite = %d; want 0", n)
 				}
+				if step, _ := b.configChangeState(); step.GetUploads() == nil ||
+					step.GetChangeType() != sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_INVITE {
+					t.Fatalf("step behind the prerequisite = %v; want the invite waiting for uploads", step)
+				}
 
 				// Retire the lane, as its acknowledgment does.
 				release, err := b.lockAccept(t.Context())
@@ -290,6 +296,9 @@ func TestConfigLaneRestartReconciles(t *testing.T) {
 			assertHead(t, b, revision)
 			if err := b.awaitConfig(t.Context(), revision); err != nil {
 				t.Fatalf("await accepted change: %v", err)
+			}
+			if step, _ := b.configChangeState(); step != nil {
+				t.Fatalf("step after the decision = %v; want none", step)
 			}
 			cache, err := f.account.loadVerifiedSOStateCache(t.Context(), testSharedObjectID)
 			if err != nil {
@@ -666,16 +675,61 @@ func TestConfigLaneOffWithoutWriteBarrier(t *testing.T) {
 }
 
 // TestConfigLaneStuckChangeNamesPhase holds a loaded change whose chain
-// reads keep failing. A writer queued behind it gives up with its context and
-// names the phase it waited on.
+// reads keep failing. The host shows the change retrying with the failure, a
+// retry request runs the next attempt without the wait, and a writer queued
+// behind it gives up with its context and names the phase it waited on.
 func TestConfigLaneStuckChangeNamesPhase(t *testing.T) {
-	// Load a stored change that cannot settle.
+	// Load a stored change that cannot settle, and drive it.
 	f := newConfigLaneFixture(t)
 	a := f.host(t, nil)
 	queueInvite(t, f, a)
 	a.close()
 	f.server.refuseChain(http.StatusInternalServerError)
 	b := f.remount(t)
+	runCtx, runCancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		b.publishPendingConfig(runCtx)
+	}()
+	defer func() {
+		runCancel()
+		<-done
+	}()
+
+	// The host shows the invite retrying with the failure.
+	waitCtx, waitCancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer waitCancel()
+	var step *sobject.SOConfigChangeState
+	for {
+		var ch <-chan struct{}
+		step, ch = b.configChangeState()
+		if step.GetRetrying() != nil {
+			break
+		}
+		select {
+		case <-waitCtx.Done():
+			t.Fatalf("step = %v; want retrying", step)
+		case <-ch:
+		}
+	}
+	if step.GetChangeType() != sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_INVITE ||
+		step.GetRetrying().GetError() == "" || step.GetRetrying().GetFailingSince() == nil {
+		t.Fatalf("retrying step = %v; want the invite with its failure and start", step)
+	}
+
+	// A retry request reads the chain again well before the wait ends.
+	reads := f.server.chainReads.Load()
+	b.retryConfigNow()
+	retryCtx, retryCancel := context.WithTimeout(t.Context(), configRetryMin/2)
+	defer retryCancel()
+	for f.server.chainReads.Load() == reads {
+		select {
+		case <-retryCtx.Done():
+			t.Fatal("retry request did not run the next attempt at once")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
 
 	// A second change waits for it until its context ends.
 	change, err := sobject.BuildSOConfigChange(testSharedObjectID, f.initial.GetConfig(), f.initial.GetConfig(),

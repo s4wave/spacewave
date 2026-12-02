@@ -169,6 +169,8 @@ type sobjectTracker struct {
 	healthCtr *ccontainer.CContainer[*sobject.SharedObjectHealth]
 	// peerHostCtr holds the current run's peer host, or nil between runs.
 	peerHostCtr *ccontainer.CContainer[*sobjectPeerHost]
+	// cloudHostCtr holds the current run's cloud host, or nil between runs.
+	cloudHostCtr *ccontainer.CContainer[*cloudSOHost]
 }
 
 // sobjectPeerHost is one tracker run's verified peer exchange contract. The
@@ -202,7 +204,8 @@ func (a *ProviderAccount) buildSharedObjectTracker(sobjectID string) (keyed.Rout
 				sobject.SharedObjectHealthLayer_SHARED_OBJECT_HEALTH_LAYER_SHARED_OBJECT,
 			),
 		),
-		peerHostCtr: ccontainer.NewCContainer[*sobjectPeerHost](nil),
+		peerHostCtr:  ccontainer.NewCContainer[*sobjectPeerHost](nil),
+		cloudHostCtr: ccontainer.NewCContainer[*cloudSOHost](nil),
 	}
 	return tracker.executeSharedObjectTracker, tracker
 }
@@ -370,6 +373,21 @@ func (t *sobjectTracker) executeSharedObjectTracker(rctx context.Context) (rerr 
 	// next run loads the cache after every write of this host.
 	defer host.close()
 
+	// Show the host's undecided configuration change in the health, and stop
+	// before the run publishes its final health.
+	t.cloudHostCtr.SetValue(host)
+	defer t.cloudHostCtr.SetValue(nil)
+	showCtx, showCancel := context.WithCancel(hostCtx)
+	showDone := make(chan struct{})
+	go func() {
+		defer close(showDone)
+		t.showConfigChange(showCtx, host)
+	}()
+	defer func() {
+		showCancel()
+		<-showDone
+	}()
+
 	// Run the host, publishing the SharedObject once its first state is ready.
 	so := &SharedObject{
 		tkr:      t,
@@ -399,9 +417,11 @@ func (t *sobjectTracker) executeSharedObjectTracker(rctx context.Context) (rerr 
 		if err := t.tryRecoverMissingSharedObjectPeer(ctx, sobjectRef, so, sessionCli); err != nil {
 			return err
 		}
-		t.setHealth(sobject.NewSharedObjectReadyHealth(
-			sobject.SharedObjectHealthLayer_SHARED_OBJECT_HEALTH_LAYER_SHARED_OBJECT,
-		))
+		t.healthCtr.SwapValue(func(h *sobject.SharedObjectHealth) *sobject.SharedObjectHealth {
+			return sobject.NewSharedObjectReadyHealth(
+				sobject.SharedObjectHealthLayer_SHARED_OBJECT_HEALTH_LAYER_SHARED_OBJECT,
+			).WithConfigChange(h.GetConfigChange())
+		})
 		t.sobjectProm.SetResult(so, nil)
 
 		// Record missing participant accounts once the Space is usable.
@@ -419,6 +439,37 @@ func (t *sobjectTracker) executeSharedObjectTracker(rctx context.Context) (rerr 
 		return t.holdTerminalMountError(ctx, err)
 	}
 	return err
+}
+
+// showConfigChange projects where host's undecided configuration change
+// stands into the health until ctx ends, then clears it. It wakes on each host
+// broadcast and writes the health only when the change's step differs.
+func (t *sobjectTracker) showConfigChange(ctx context.Context, host *cloudSOHost) {
+	defer t.healthCtr.SwapValue(func(h *sobject.SharedObjectHealth) *sobject.SharedObjectHealth {
+		return h.WithConfigChange(nil)
+	})
+	for {
+		step, ch := host.configChangeState()
+		t.healthCtr.SwapValue(func(h *sobject.SharedObjectHealth) *sobject.SharedObjectHealth {
+			return h.WithConfigChange(step)
+		})
+		select {
+		case <-ctx.Done():
+			return
+		case <-ch:
+		}
+	}
+}
+
+// RetrySharedObjectConfigChange runs the mounted object's undecided
+// configuration change again at once, ending the wait after a failed attempt.
+// It does nothing when the object is not mounted or no attempt waits.
+func (a *ProviderAccount) RetrySharedObjectConfigChange(sharedObjectID string) {
+	if tkr, ok := a.sobjects.GetKey(sharedObjectID); ok {
+		if host := tkr.cloudHostCtr.GetValue(); host != nil {
+			host.retryConfigNow()
+		}
+	}
 }
 
 // holdTerminalMountError delivers a terminal mount error to waiters while

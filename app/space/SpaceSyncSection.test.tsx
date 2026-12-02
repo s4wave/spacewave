@@ -10,7 +10,9 @@ import {
 } from '@testing-library/react'
 
 import {
+  SOConfigChangeType,
   SOParticipantRole,
+  type SOConfigChangeState,
   type SOSyncPeer,
 } from '@s4wave/core/sobject/sobject.pb.js'
 import {
@@ -25,18 +27,30 @@ import { SpaceSyncSection } from './SpaceSyncSection.js'
 
 const h = vi.hoisted(() => ({
   setSpaceSequencer: vi.fn().mockResolvedValue({ changed: true }),
+  retryConfigChange: vi.fn().mockResolvedValue({}),
   unorderedCount: 0,
   syncPeers: [] as SOSyncPeer[],
+  configChange: undefined as SOConfigChangeState | undefined,
 }))
 
 vi.mock('@aptre/bldr-react', () => ({
   useWatchStateRpc: () => ({
-    health: { unorderedCount: h.unorderedCount, syncPeers: h.syncPeers },
+    health: {
+      unorderedCount: h.unorderedCount,
+      syncPeers: h.syncPeers,
+      configChange: h.configChange,
+    },
   }),
 }))
 
 vi.mock('@s4wave/web/contexts/contexts.js', () => ({
-  SessionContext: { useContext: () => ({ value: {} }) },
+  SessionContext: {
+    useContext: () => ({
+      value: {
+        spacewave: { retrySharedObjectConfigChange: h.retryConfigChange },
+      },
+    }),
+  },
   SpaceContext: {
     useContext: () => ({
       value: { setSpaceSequencer: h.setSpaceSequencer },
@@ -88,6 +102,7 @@ describe('SpaceSyncSection', () => {
     vi.clearAllMocks()
     h.unorderedCount = 0
     h.syncPeers = []
+    h.configChange = undefined
   })
 
   it('lets an owner of a cloud Space choose Spacewave Cloud', () => {
@@ -260,5 +275,40 @@ describe('SpaceSyncSection', () => {
     expect(
       screen.getByText('No other device has synced since this device started.'),
     ).toBeDefined()
+  })
+
+  it('names a sharing change that waits for uploads', () => {
+    h.configChange = {
+      changeType: SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_ADD_PARTICIPANT,
+      state: { case: 'uploads', value: {} },
+    }
+    renderSection({ sequencer: SpaceSequencer.SpaceSequencer_MERGE })
+
+    expect(
+      screen.getByText(
+        "Adding a member waits for this device's edits to upload",
+      ),
+    ).toBeDefined()
+    expect(screen.queryByRole('button', { name: /Retry now/ })).toBeNull()
+  })
+
+  it('retries a stuck sharing change at once', () => {
+    h.configChange = {
+      changeType: SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_ADD_INVITE,
+      state: {
+        case: 'retrying',
+        value: { error: 'unauthorized', failingSince: new Date() },
+      },
+    }
+    renderSection({ sequencer: SpaceSequencer.SpaceSequencer_MERGE })
+
+    expect(
+      screen.getByText('Creating an invite is not confirmed yet'),
+    ).toBeDefined()
+    expect(screen.queryByText(/unauthorized/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Retry now/ }))
+    expect(h.retryConfigChange).toHaveBeenCalledWith('test-space')
+    fireEvent.click(screen.getByText('Show technical details'))
+    expect(screen.getByText('Last error: unauthorized')).toBeDefined()
   })
 })
