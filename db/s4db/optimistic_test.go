@@ -147,6 +147,8 @@ func TestOptimisticCommit(t *testing.T) {
 		{"q/25", true, "q/26", false},
 		{"q/25", true, "q/1", false},
 		{"q/25", true, "q/25", true},
+		{"r", true, "q5", false},
+		{"r", true, "q/3", true},
 	} {
 		r = run(stop(c.seek, c.reverse), func(attempt int) {
 			if attempt == 1 {
@@ -246,13 +248,18 @@ func TestOptimisticFlushConflict(t *testing.T) {
 		}
 	}
 	set("a", []byte("1"))
+	set("q/1", []byte("1"))
+	set("q/3", []byte("1"))
+	set("q/5", []byte("1"))
 
-	// flushPast writes enough other keys to pass the budget, since large
-	// values live outside the memtable, then waits for the background
-	// flush to pass seq, and returns the commit it flushed through.
+	// flushPast writes enough other keys to pass the budget but stay
+	// within the stall point, past which a flush keeps no memtable, since
+	// large values live outside the memtable, then waits for the
+	// background flush to pass seq, and returns the commit it flushed
+	// through.
 	flushPast := func(seq uint64) uint64 {
 		err := kvtx.RunTransaction(ctx, true, open, func(ctx context.Context, tx kvtx.Tx) error {
-			for i := range 4096 {
+			for i := range 1200 {
 				if err := tx.Set(ctx, []byte("z/"+strconv.Itoa(i)), []byte("1")); err != nil {
 					return err
 				}
@@ -272,15 +279,28 @@ func TestOptimisticFlushConflict(t *testing.T) {
 		return db.cur.Load().flushed
 	}
 
-	// run reads a and writes b optimistically, letting the first attempt
-	// call between with its snapshot before it commits, and returns the
-	// attempts it took.
-	run := func(between func(snap uint64)) int {
+	// run reads a, or with scan set scans q/1 through q/5 in two seeks
+	// whose ranges share q/3 until a case writes q/2 or q/4, and writes b
+	// optimistically, letting the first attempt call between with its
+	// snapshot before it commits, and returns the attempts it took.
+	run := func(scan bool, between func(snap uint64)) int {
 		attempts := 0
 		err := kvtx.RunOptimisticTransaction(ctx, open, func(ctx context.Context, tx kvtx.Tx) error {
 			attempts++
 			if _, _, err := tx.Get(ctx, []byte("a")); err != nil {
 				return err
+			}
+			if scan {
+				it := tx.Iterate(ctx, []byte("q/"), true, false)
+				defer it.Close()
+				if err := it.Seek([]byte("q/1")); err != nil {
+					return err
+				}
+				it.Next()
+				if err := it.Seek([]byte("q/3")); err != nil {
+					return err
+				}
+				it.Next()
 			}
 			if attempts == 1 {
 				between(tx.(*Tx).st.seq)
@@ -295,18 +315,22 @@ func TestOptimisticFlushConflict(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		off     bool
+		scan    bool
 		between func(snap uint64)
 		want    int
 	}{
-		{"flush", false, func(snap uint64) { flushPast(snap) }, 1},
-		{"read key flushed", false, func(snap uint64) { set("a", []byte("2")); flushPast(snap) }, 2},
-		{"two flushes", false, func(snap uint64) { flushPast(flushPast(snap)) }, 2},
-		{"ranges off", true, func(snap uint64) { flushPast(snap) }, 2},
+		{"flush", false, false, func(snap uint64) { flushPast(snap) }, 1},
+		{"read key flushed", false, false, func(snap uint64) { set("a", []byte("2")); flushPast(snap) }, 2},
+		{"second range flushed", false, true, func(snap uint64) { set("q/4", []byte("1")); flushPast(snap) }, 2},
+		{"first range flushed", false, true, func(snap uint64) { set("q/2", []byte("1")); flushPast(snap) }, 2},
+		{"outside range flushed", false, true, func(snap uint64) { set("q/6", []byte("1")); flushPast(snap) }, 1},
+		{"two flushes", false, false, func(snap uint64) { flushPast(flushPast(snap)) }, 2},
+		{"ranges off", true, false, func(snap uint64) { flushPast(snap) }, 2},
 	} {
 		if c.off {
 			t.Setenv(RangesEnv, "off")
 		}
-		if n := run(c.between); n != c.want {
+		if n := run(c.scan, c.between); n != c.want {
 			t.Fatalf("%s: %d attempts; want %d", c.name, n, c.want)
 		}
 	}

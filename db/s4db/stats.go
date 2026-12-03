@@ -28,7 +28,9 @@ type Stats struct {
 	Chunks ChunkCounts
 	// Runs counts the runs per level.
 	Runs []int
-	// MemtableBytes estimates the memory of the entries since the last flush.
+	// MemtableBytes estimates the memory of the entries since the last flush
+	// and of the memtable the last flush replaced, kept for optimistic
+	// validation.
 	MemtableBytes int64
 	// Written is the bytes this handle wrote to the file since open.
 	Written int64
@@ -59,7 +61,7 @@ func (db *DB) Stats(ctx context.Context) (Stats, error) {
 	s := Stats{
 		FileBytes:         size,
 		KeyCount:          st.m.count,
-		MemtableBytes:     st.mem.bytes,
+		MemtableBytes:     st.memBytes(),
 		Written:           db.written.Load(),
 		UserBytes:         db.userBytes.Load(),
 		BackgroundWaitMax: time.Duration(db.waitMax.Load()),

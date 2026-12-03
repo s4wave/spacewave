@@ -18,7 +18,14 @@ type state struct {
 	// and keptFrom the flush it started from. With mem it holds the newest
 	// change of every key changed after keptFrom, which lets an optimistic
 	// commit whose snapshot is at or after keptFrom validate across the
-	// flush. It costs up to one more memtable budget until the next flush.
+	// flush. A flush keeps the memtable it replaces only while RangesEnv
+	// selects ranges and the memtable is within the background stall
+	// point, memtableStall budgets, as when flushes keep pace; otherwise
+	// kept is nil and keptFrom is flushed. So kept holds at most
+	// memtableStall budgets until the next flush. The stall and ceiling
+	// waits leave kept out: only the memtable growing past the budget
+	// starts the flush that releases kept, so a wait that counted it could
+	// wait on a flush nothing starts.
 	kept     *memtable
 	keptFrom uint64
 	// replay locates the first record after flushed, where an open rebuilds
@@ -172,6 +179,15 @@ func (st *state) changedAt(key []byte, after uint64) bool {
 // after commit after to a key in [lo, hi), where a nil hi has no bound.
 func (st *state) changedIn(lo, hi []byte, after uint64) bool {
 	return st.mem.changedIn(lo, hi, after) || (st.kept != nil && st.kept.changedIn(lo, hi, after))
+}
+
+// memBytes estimates the memory of st's memtable and kept memtable. Entries
+// a flush carried over count in both.
+func (st *state) memBytes() int64 {
+	if st.kept == nil {
+		return st.mem.bytes
+	}
+	return st.mem.bytes + st.kept.bytes
 }
 
 // chunk returns the entry of chunk c in st's table.
@@ -358,8 +374,12 @@ func (st *state) link(r *record) {
 // record, since the superblock it produces no longer replays them.
 func (st *state) flush(r *record, budget int64, table bool) {
 	// Drop the flushed entries, keeping the memtable they leave for
-	// optimistic validation, and move the replay point.
-	st.kept, st.keptFrom = st.mem, st.flushed
+	// optimistic validation when it is within the stall point, and move
+	// the replay point.
+	st.kept, st.keptFrom = nil, r.through
+	if rangesOn() && st.mem.bytes <= memtableStall*budget {
+		st.kept, st.keptFrom = st.mem, st.flushed
+	}
 	st.flushed = r.through
 	st.replay = r.replay
 	st.logBytes = 0

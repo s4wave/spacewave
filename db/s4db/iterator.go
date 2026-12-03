@@ -192,14 +192,11 @@ func (it *Iterator) Seek(k []byte) error {
 	it.started = true
 	from := k
 	target := k
-	if k == nil || (!it.reverse && bytes.Compare(k, it.prefix) < 0) {
+	switch end := prefixEnd(it.prefix); {
+	case !it.reverse && (k == nil || bytes.Compare(k, it.prefix) < 0):
 		target = it.prefix
-		if it.reverse && k == nil {
-			target = nil
-		}
-	}
-	if it.reverse && target == nil && len(it.prefix) != 0 {
-		target = prefixEnd(it.prefix)
+	case it.reverse && (k == nil || (end != nil && bytes.Compare(k, end) >= 0)):
+		target = end
 	}
 
 	// Position every layer.

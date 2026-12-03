@@ -36,10 +36,18 @@
 \* A deferred write runs at the commit, after validation and holding the
 \* lock, and reads the state there; its reads join no read set.
 \*
+\* The model fixes the range each attempt visits when it begins. How an
+\* iterator records the range it visited, through seeks, reverse scans,
+\* skipped tombstones and the prefix's bounds, is out of its scope;
+\* optimistic_test.go checks it. Neither does it model the store dropping
+\* an oversized replaced memtable instead of keeping it, which only makes
+\* more snapshots conflict.
+\*
 \* The transactions: scan reads the prefix of keys 1 and 2, stopping on
-\* key 1 or running to the end, and writes what it found to key 3; insert writes key 2 into the scanned range without
-\* reading; bump reads key 3 and writes it back, racing scan's write; add
-\* defers adding one to key 3, so it never conflicts with them.
+\* key 1 or running to the end, and writes what it found to key 3; insert
+\* writes key 2 into the scanned range without reading; bump reads key 3
+\* and writes it back, racing scan's write; add defers adding one to key
+\* 3, so it never conflicts with them.
 EXTENDS Naturals, FiniteSets
 CONSTANTS Retries, Others, Flushes, Legacy
 Txs == {"scan", "insert", "bump", "add"}

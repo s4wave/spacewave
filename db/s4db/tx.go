@@ -494,9 +494,10 @@ func (t *Tx) Discard() {
 // the run blocks the commit's lookups read once it holds the writer lock. A
 // cold lookup then waits on the drive before the lock, not inside it, where
 // every commit queued behind it would wait too. A flush between the snapshot
-// and the lock makes the commit conflict, and a merge that replaced the runs
-// in between leaves blocks this did not read, which the commit reads cold. A
-// failed lookup is left for the commit to report.
+// and the lock moves the memtable's entries into runs this did not read, and
+// a merge that replaced the runs in between leaves blocks this did not read,
+// which the commit reads cold. A failed lookup is left for the commit to
+// report.
 func (t *Tx) warmChanges() {
 	keys := make([][]byte, 0, t.changes.Len())
 	t.changes.Scan(func(c tentry) bool {

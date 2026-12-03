@@ -3,6 +3,7 @@ package s4db
 import (
 	"bytes"
 	"os"
+	"slices"
 )
 
 // RangesEnv holds the name of the environment variable that selects how an
@@ -44,9 +45,14 @@ type keySpan struct {
 	buf []byte
 }
 
+// rangesOn reports whether RangesEnv selects visited-range validation.
+func rangesOn() bool {
+	return os.Getenv(RangesEnv) != "off"
+}
+
 // newReadSet returns an empty read set, ranged unless RangesEnv is "off".
 func newReadSet() *readSet {
-	return &readSet{keys: make(map[string]struct{}), ranged: os.Getenv(RangesEnv) != "off"}
+	return &readSet{keys: make(map[string]struct{}), ranged: rangesOn()}
 }
 
 // addKey records a read of key.
@@ -101,7 +107,7 @@ func changedSince(snap, base *state, reads *readSet) bool {
 			return true
 		}
 	}
-	for _, s := range reads.spans {
+	for _, s := range mergeSpans(reads.spans) {
 		if base.changedIn(s.lo, s.hi, after) {
 			return true
 		}
@@ -112,4 +118,34 @@ func changedSince(snap, base *state, reads *readSet) bool {
 		}
 	}
 	return false
+}
+
+// mergeSpans returns spans in key order with overlapping and touching ones
+// joined and empty ones left out, so validation steps through each
+// memtable entry they cover at most once.
+func mergeSpans(spans []*keySpan) []keySpan {
+	// Order the nonempty spans by their start.
+	out := make([]keySpan, 0, len(spans))
+	for _, s := range spans {
+		if s.hi == nil || bytes.Compare(s.lo, s.hi) < 0 {
+			out = append(out, keySpan{lo: s.lo, hi: s.hi})
+		}
+	}
+	slices.SortFunc(out, func(a, b keySpan) int { return bytes.Compare(a.lo, b.lo) })
+
+	// Join each span that starts at or before the end of the one before.
+	merged := out[:0]
+	for _, s := range out {
+		if n := len(merged); n != 0 {
+			last := &merged[n-1]
+			if last.hi == nil || bytes.Compare(s.lo, last.hi) <= 0 {
+				if last.hi != nil && (s.hi == nil || bytes.Compare(s.hi, last.hi) > 0) {
+					last.hi = s.hi
+				}
+				continue
+			}
+		}
+		merged = append(merged, s)
+	}
+	return merged
 }
