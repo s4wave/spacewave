@@ -123,6 +123,85 @@ func TestIdentityHandshakeWithMLDSA65CertificateKey(t *testing.T) {
 	}
 }
 
+func TestIdentityHandshakeExchangesPeerKeyBundles(t *testing.T) {
+	// Create ML-DSA-65 + X-Wing PeerKeyBundles for both peers.
+	clientSig, _, err := crypto.GenerateMLDSA65Key(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, clientKemPub, err := crypto.GenerateXWingKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientBundle, err := peer.NewPeerKeyBundle(clientSig, clientKemPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientBundleID, err := peer.IDFromBundle(clientBundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	serverSig, _, err := crypto.GenerateMLDSA65Key(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, serverKemPub, err := crypto.GenerateXWingKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverBundle, err := peer.NewPeerKeyBundle(serverSig, serverKemPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverBundleID, err := peer.IDFromBundle(serverBundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Wire each side with its bundle and a fresh MemoryKeyResolver.
+	clientResolver := peer.NewMemoryKeyResolver()
+	serverResolver := peer.NewMemoryKeyResolver()
+	clientIdentity, err := NewIdentity(clientSig, WithKeyBundle(clientBundle), WithKeyResolver(clientResolver))
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverIdentity, err := NewIdentity(serverSig, WithKeyBundle(serverBundle), WithKeyResolver(serverResolver))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Authenticate by bundle-derived SHA-256 peer IDs over TLS 1.3.
+	clientConf, _ := clientIdentity.ConfigForPeer(serverBundleID)
+	serverConf, _ := serverIdentity.ConfigForPeer(clientBundleID)
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
+	clientTLS := tls.Client(clientConn, clientConf)
+	defer clientTLS.Close()
+	serverTLS := tls.Server(serverConn, serverConf)
+	defer serverTLS.Close()
+
+	errCh := make(chan error, 2)
+	go func() { errCh <- serverTLS.Handshake() }()
+	go func() { errCh <- clientTLS.Handshake() }()
+	for range 2 {
+		if err := <-errCh; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Both sides must now hold each other's verified X-Wing KEM key in their KeyResolver.
+	gotServerKem, err := clientResolver.ResolveKEMKey(serverBundleID)
+	if err != nil || !gotServerKem.Equals(serverKemPub) {
+		t.Fatalf("client resolver did not receive server X-Wing KEM key: err=%v", err)
+	}
+	gotClientKem, err := serverResolver.ResolveKEMKey(clientBundleID)
+	if err != nil || !gotClientKem.Equals(clientKemPub) {
+		t.Fatalf("server resolver did not receive client X-Wing KEM key: err=%v", err)
+	}
+}
+
 func generateHostKey(t *testing.T) crypto.PrivKey {
 	t.Helper()
 	priv, _, err := crypto.GenerateEd25519Key(rand.Reader)

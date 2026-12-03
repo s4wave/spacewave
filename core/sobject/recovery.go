@@ -183,6 +183,20 @@ func BuildSelfEnrollPeerGrant(
 	sharedObjectID string,
 	material *SOEntityRecoveryMaterial,
 ) (*SOGrant, error) {
+	return BuildSelfEnrollPeerGrantWithResolver(signerPriv, bifrost_peer.NewMemoryKeyResolver(), peerID, sharedObjectID, material)
+}
+
+// BuildSelfEnrollPeerGrantWithResolver seals a self-issued grant for peerID
+// using hybrid PQ KEM wrapping via resolver when available, falling back to
+// legacy Ed25519 Curve25519 encryption.
+func BuildSelfEnrollPeerGrantWithResolver(
+	signerPriv bifrost_crypto.PrivKey,
+	resolver bifrost_peer.KeyResolver,
+	peerID bifrost_peer.ID,
+	sharedObjectID string,
+	material *SOEntityRecoveryMaterial,
+) (*SOGrant, error) {
+	// Validate required inputs before resolving recipient keys.
 	if signerPriv == nil {
 		return nil, errors.New("signer private key is required")
 	}
@@ -195,14 +209,18 @@ func BuildSelfEnrollPeerGrant(
 	if material == nil || material.GetGrantInner() == nil {
 		return nil, errors.New("recovery grant material is required")
 	}
-	pub, err := peerID.ExtractPublicKey()
-	if err != nil {
-		return nil, errors.Wrap(err, "extract peer public key")
+
+	// Prefer hybrid PQ KEM sealing when resolver holds a verified KEM key.
+	if resolver != nil {
+		if kemPub, err := resolver.ResolveKEMKey(peerID); err == nil {
+			return EncryptSOGrantWithKem(signerPriv, peerID, kemPub, sharedObjectID, material.GetGrantInner())
+		}
 	}
-	return EncryptSOGrant(
-		signerPriv,
-		pub,
-		sharedObjectID,
-		material.GetGrantInner(),
-	)
+
+	// Fall back to legacy Ed25519 public-key wrapping.
+	pub, err := resolver.ResolveSigningKey(peerID)
+	if err != nil {
+		return nil, errors.Wrap(err, "resolve peer public key")
+	}
+	return EncryptSOGrant(signerPriv, pub, sharedObjectID, material.GetGrantInner())
 }

@@ -150,3 +150,34 @@ func DeriveSASEmoji(
 
 	return emoji, nil
 }
+
+// DeriveSASEmojiFromPeerIDs derives a 6-emoji Short Authentication String from
+// two authenticated peer IDs without requiring Ed25519->X25519 conversion,
+// making it compatible with hash-based ML-DSA-65 and PeerKeyBundle identities.
+func DeriveSASEmojiFromPeerIDs(localPeerID, remotePeerID peer.ID) ([]string, error) {
+	// Validate both peer IDs before sorting and hashing.
+	if err := localPeerID.Validate(); err != nil {
+		return nil, errors.Wrap(err, "local peer id")
+	}
+	if err := remotePeerID.Validate(); err != nil {
+		return nil, errors.Wrap(err, "remote peer id")
+	}
+
+	// Sort peer IDs lexicographically so both peers compute identical emojis.
+	peerIDs := []peer.ID{localPeerID, remotePeerID}
+	slices.SortFunc(peerIDs, func(a, b peer.ID) int {
+		return strings.Compare(string(a), string(b))
+	})
+
+	// Hash the domain-separated sorted peer IDs with SHA-256 and map to emoji.
+	h := sha256.New()
+	h.Write([]byte("spacewave/pairing sas v2\x00"))
+	h.Write([]byte(peerIDs[0]))
+	h.Write([]byte(peerIDs[1]))
+	digest := h.Sum(nil)
+	emoji := make([]string, 6)
+	for i := range 6 {
+		emoji[i] = sasEmojiTable[digest[i]%64]
+	}
+	return emoji, nil
+}

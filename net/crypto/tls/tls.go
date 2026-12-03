@@ -41,17 +41,21 @@ var (
 type signedKey struct {
 	PubKey    []byte
 	Signature []byte
+	Bundle    []byte `asn1:"optional"`
 }
 
 // Identity is used to secure connections with TLS.
 type Identity struct {
-	config tls.Config
+	config      tls.Config
+	keyResolver *peer.MemoryKeyResolver
 }
 
 // IdentityConfig is used to configure an Identity.
 type IdentityConfig struct {
 	CertTemplate *x509.Certificate
 	KeyLogWriter io.Writer
+	KeyBundle    *peer.PeerKeyBundle
+	KeyResolver  *peer.MemoryKeyResolver
 }
 
 // IdentityOption transforms an IdentityConfig to apply optional settings.
@@ -73,6 +77,22 @@ func WithKeyLogWriter(w io.Writer) IdentityOption {
 	}
 }
 
+// WithKeyBundle attaches a self-signed PeerKeyBundle (carrying the peer's
+// signing and KEM public keys) to the TLS identity certificate extension.
+func WithKeyBundle(bundle *peer.PeerKeyBundle) IdentityOption {
+	return func(c *IdentityConfig) {
+		c.KeyBundle = bundle
+	}
+}
+
+// WithKeyResolver registers verified remote PeerKeyBundles received during
+// p2ptls handshakes into resolver so callers immediately have remote KEM keys.
+func WithKeyResolver(resolver *peer.MemoryKeyResolver) IdentityOption {
+	return func(c *IdentityConfig) {
+		c.KeyResolver = resolver
+	}
+}
+
 // NewIdentity creates a new TLS identity from a bifrost private key.
 func NewIdentity(privKey crypto.PrivKey, opts ...IdentityOption) (*Identity, error) {
 	// Apply identity options before generating the certificate template.
@@ -90,12 +110,13 @@ func NewIdentity(privKey crypto.PrivKey, opts ...IdentityOption) (*Identity, err
 		}
 	}
 
-	// Bind the private key to the TLS certificate and assemble config.
-	cert, err := keyToCertificate(privKey, config.CertTemplate)
+	// Bind the private key (and optional PeerKeyBundle) to the TLS certificate.
+	cert, err := keyToCertificateWithBundle(privKey, config.CertTemplate, config.KeyBundle)
 	if err != nil {
 		return nil, err
 	}
 	return &Identity{
+		keyResolver: config.KeyResolver,
 		config: tls.Config{
 			MinVersion:         tls.VersionTLS13,
 			InsecureSkipVerify: true, //nolint:gosec // Not insecure: we verify the cert chain ourselves.
@@ -131,19 +152,29 @@ func (i *Identity) ConfigForPeer(remote peer.ID) (*tls.Config, <-chan crypto.Pub
 			return errors.New("expected peer certificate")
 		}
 
-		// Extract and validate the signed peer public key.
-		pubKey, err := PubKeyFromCertChain(cs.PeerCertificates)
+		// Extract and validate the signed peer public key and optional PeerKeyBundle.
+		pubKey, bundle, err := PubKeyAndBundleFromCertChain(cs.PeerCertificates)
 		if err != nil {
 			return err
 		}
 
-		// Enforce the requested remote peer identity when constrained.
-		if remote != "" && !remote.MatchesPublicKey(pubKey) {
-			peerID, err := peer.IDFromPublicKey(pubKey)
-			if err != nil {
-				return errors.Errorf("peer ID mismatch: expected %s, could not determine actual: %s", remote, err)
+		// Enforce the requested remote peer identity (matching either bundle ID or key ID).
+		if remote != "" {
+			matched := remote.MatchesPublicKey(pubKey) || (bundle != nil && remote.MatchesBundle(bundle))
+			if !matched {
+				peerID, idErr := peer.IDFromPublicKey(pubKey)
+				if idErr != nil {
+					return errors.Errorf("peer ID mismatch: expected %s, could not determine actual: %s", remote, idErr)
+				}
+				return errors.Errorf("peer ID mismatch: expected %s, got %s", remote, peerID)
 			}
-			return errors.Errorf("peer ID mismatch: expected %s, got %s", remote, peerID)
+		}
+
+		// Register any verified remote PeerKeyBundle into the session KeyResolver.
+		if bundle != nil && i.keyResolver != nil {
+			if _, regErr := i.keyResolver.RegisterBundle(bundle); regErr != nil {
+				return errors.Wrap(regErr, "register remote peer key bundle")
+			}
 		}
 
 		// Publish the verified public key to the transport caller.
@@ -155,9 +186,16 @@ func (i *Identity) ConfigForPeer(remote peer.ID) (*tls.Config, <-chan crypto.Pub
 
 // PubKeyFromCertChain verifies the certificate chain and extracts the remote's public key.
 func PubKeyFromCertChain(chain []*x509.Certificate) (crypto.PubKey, error) {
+	pubKey, _, err := PubKeyAndBundleFromCertChain(chain)
+	return pubKey, err
+}
+
+// PubKeyAndBundleFromCertChain verifies the certificate chain and extracts the
+// remote peer's signing public key and optional self-signed PeerKeyBundle.
+func PubKeyAndBundleFromCertChain(chain []*x509.Certificate) (crypto.PubKey, *peer.PeerKeyBundle, error) {
 	// Require the single self-signed certificate used by the peer protocol.
 	if len(chain) != 1 {
-		return nil, errors.New("expected one certificate in the chain")
+		return nil, nil, errors.New("expected one certificate in the chain")
 	}
 
 	// Build a trust pool and locate the embedded signed-key extension.
@@ -180,43 +218,63 @@ func PubKeyFromCertChain(chain []*x509.Certificate) (crypto.PubKey, error) {
 		}
 	}
 	if !found {
-		return nil, errors.New("expected certificate to contain the key extension")
+		return nil, nil, errors.New("expected certificate to contain the key extension")
 	}
 
 	// Verify the certificate chain before decoding the signed key.
 	if _, err := cert.Verify(x509.VerifyOptions{Roots: pool}); err != nil {
-		return nil, errors.Wrap(err, "certificate verification failed")
+		return nil, nil, errors.Wrap(err, "certificate verification failed")
 	}
 
 	// Decode the signed public key and verify its certificate binding.
 	var sk signedKey
 	if _, err := asn1.Unmarshal(keyExt.Value, &sk); err != nil {
-		return nil, errors.Wrap(err, "unmarshalling signed certificate failed")
+		return nil, nil, errors.Wrap(err, "unmarshalling signed certificate failed")
 	}
 	pubKey, err := crypto.UnmarshalPublicKey(sk.PubKey)
 	if err != nil {
-		return nil, errors.Wrap(err, "unmarshalling public key failed")
+		return nil, nil, errors.Wrap(err, "unmarshalling public key failed")
 	}
 
 	// Verify the peer signature that binds the identity to the certificate key.
 	certKeyPub, err := x509.MarshalPKIXPublicKey(cert.PublicKey)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	valid, err := pubKey.Verify(append([]byte(certificatePrefix), certKeyPub...), sk.Signature)
 	if err != nil {
-		return nil, errors.Wrap(err, "signature verification failed")
+		return nil, nil, errors.Wrap(err, "signature verification failed")
 	}
 	if !valid {
-		return nil, errors.New("signature invalid")
+		return nil, nil, errors.New("signature invalid")
 	}
-	return pubKey, nil
+
+	// Decode and verify the optional PeerKeyBundle, requiring its signing key to match pubKey.
+	var bundle *peer.PeerKeyBundle
+	if len(sk.Bundle) > 0 {
+		bundle = &peer.PeerKeyBundle{}
+		if err := bundle.UnmarshalVT(sk.Bundle); err != nil {
+			return nil, nil, errors.Wrap(err, "unmarshal peer key bundle")
+		}
+		bundleSigPub, _, err := bundle.Verify()
+		if err != nil {
+			return nil, nil, errors.Wrap(err, "verify peer key bundle")
+		}
+		if !bundleSigPub.Equals(pubKey) {
+			return nil, nil, errors.New("peer key bundle signing key does not match certificate identity")
+		}
+	}
+	return pubKey, bundle, nil
 }
 
 // GenerateSignedExtension uses the provided private key to sign the public key,
 // and returns the signature within a pkix.Extension. This extension is included
 // in a certificate to cryptographically tie it to the bifrost private key.
 func GenerateSignedExtension(sk crypto.PrivKey, pubKey gocrypto.PublicKey) (pkix.Extension, error) {
+	return generateSignedExtensionWithBundle(sk, pubKey, nil)
+}
+
+func generateSignedExtensionWithBundle(sk crypto.PrivKey, pubKey gocrypto.PublicKey, bundle *peer.PeerKeyBundle) (pkix.Extension, error) {
 	// Marshal the identity key and certificate key before signing them.
 	keyBytes, err := crypto.MarshalPublicKey(sk.GetPublic())
 	if err != nil {
@@ -231,10 +289,20 @@ func GenerateSignedExtension(sk crypto.PrivKey, pubKey gocrypto.PublicKey) (pkix
 		return pkix.Extension{}, err
 	}
 
+	// Optionally marshal the peer's self-signed PeerKeyBundle into the extension.
+	var bundleBytes []byte
+	if bundle != nil {
+		bundleBytes, err = bundle.MarshalVT()
+		if err != nil {
+			return pkix.Extension{}, errors.Wrap(err, "marshal peer key bundle")
+		}
+	}
+
 	// Encode the signed key extension for certificate installation.
 	value, err := asn1.Marshal(signedKey{
 		PubKey:    keyBytes,
 		Signature: signature,
+		Bundle:    bundleBytes,
 	})
 	if err != nil {
 		return pkix.Extension{}, err
@@ -242,10 +310,10 @@ func GenerateSignedExtension(sk crypto.PrivKey, pubKey gocrypto.PublicKey) (pkix
 	return pkix.Extension{Id: extensionID, Critical: extensionCritical, Value: value}, nil
 }
 
-// keyToCertificate generates an ephemeral TLS key and corresponding x509
-// certificate (ML-DSA-65 for ML-DSA-65 identities, Ed25519 for legacy Ed25519
-// identities) with an extension cryptographically tied to sk.
-func keyToCertificate(sk crypto.PrivKey, certTmpl *x509.Certificate) (*tls.Certificate, error) {
+// keyToCertificateWithBundle generates an ephemeral TLS key and corresponding
+// x509 certificate (ML-DSA-65 for ML-DSA-65 identities, Ed25519 for legacy
+// Ed25519 identities) with an extension cryptographically tied to sk and bundle.
+func keyToCertificateWithBundle(sk crypto.PrivKey, certTmpl *x509.Certificate, bundle *peer.PeerKeyBundle) (*tls.Certificate, error) {
 	// Generate the ephemeral signing key matching the peer identity class.
 	var (
 		certKey    gocrypto.Signer
@@ -269,7 +337,7 @@ func keyToCertificate(sk crypto.PrivKey, certTmpl *x509.Certificate) (*tls.Certi
 	}
 
 	// Bind the certificate key to the peer private key with a signed extension.
-	extension, err := GenerateSignedExtension(sk, certPubKey)
+	extension, err := generateSignedExtensionWithBundle(sk, certPubKey, bundle)
 	if err != nil {
 		return nil, err
 	}

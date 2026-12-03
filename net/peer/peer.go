@@ -95,13 +95,40 @@ func NewPeerWithPubKey(pubKey crypto.PubKey) (Peer, error) {
 	}, nil
 }
 
-// NewPeerWithID constructs a new Peer by extracting the pubkey from the ID.
+// NewPeerWithID constructs a new Peer by extracting the pubkey from a legacy IDENTITY ID.
 func NewPeerWithID(id ID) (Peer, error) {
-	pubKey, err := id.ExtractPublicKey()
+	return NewPeerWithIDResolver(id, NewMemoryKeyResolver())
+}
+
+// NewPeerWithIDResolver constructs a new Peer by resolving id's signing key
+// through resolver (supporting both hash-based PQ bundles and legacy IDENTITY IDs).
+func NewPeerWithIDResolver(id ID, resolver KeyResolver) (Peer, error) {
+	// Resolve the signing public key for id through the authoritative resolver.
+	pubKey, err := resolver.ResolveSigningKey(id)
 	if err != nil {
 		return nil, err
 	}
-	return NewPeerWithPubKey(pubKey)
+	return &peer{
+		pubKey: pubKey,
+		peerID: id,
+	}, nil
+}
+
+// NewPeerWithBundle constructs a verified Peer from a self-signed PeerKeyBundle.
+func NewPeerWithBundle(bundle *PeerKeyBundle) (Peer, error) {
+	// Verify the bundle signature and derive its compact SHA-256 peer ID.
+	pubKey, _, err := bundle.Verify()
+	if err != nil {
+		return nil, err
+	}
+	id, err := IDFromBundle(bundle)
+	if err != nil {
+		return nil, err
+	}
+	return &peer{
+		pubKey: pubKey,
+		peerID: id,
+	}, nil
 }
 
 // ParsePeerIDWithPubKey parses the peer ID and extracts the public key.

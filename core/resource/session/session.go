@@ -306,11 +306,18 @@ func (r *SessionResource) GetSessionInfo(ctx context.Context, req *s4wave_sessio
 
 // buildCryptoInfo extracts cheap crypto identity from the session.
 func (r *SessionResource) buildCryptoInfo() *s4wave_session.SessionCryptoInfo {
-	// Build public-key identity details from the Session peer.
+	// Prefer the unlocked session's public key (supports hash-based ML-DSA-65
+	// peer IDs), falling back to legacy inline IDENTITY extraction when locked.
 	info := &s4wave_session.SessionCryptoInfo{}
-	pubKey, err := r.session.GetPeerId().ExtractPublicKey()
-	if err != nil {
-		return info
+	var pubKey bifrost_crypto.PubKey
+	if privKey := r.session.GetPrivKey(); privKey != nil {
+		pubKey = privKey.GetPublic()
+	} else {
+		var err error
+		pubKey, err = r.session.GetPeerId().ExtractPublicKey()
+		if err != nil {
+			return info
+		}
 	}
 
 	// Record the public-key type and base58 representation in the response.
