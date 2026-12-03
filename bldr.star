@@ -105,7 +105,7 @@ def core_config_set(
             "endpoint": cloud_api_endpoint,
             "accountEndpoint": account_endpoint,
             "signingEnvPrefix": signing_env_prefix,
-            "sync": {"anchorBootstrap": True, "catalogPush": True, "configLane": True},
+            "sync": {"anchorBootstrap": True, "catalogPush": True, "configLane": True, "publicationLanes": True},
         }),
         "space-sobject": config_entry("space/sobject", 1, {"verbose": False}),
         "space-world-ops": config_entry("space/world/ops", 1),
@@ -1037,7 +1037,7 @@ def apply_release_environment(
         "accountEndpoint": account_endpoint,
         "publicBaseUrl": cloud_api_endpoint,
         "signingEnvPrefix": signing_env_prefix,
-        "sync": {"anchorBootstrap": True, "catalogPush": True, "configLane": True},
+        "sync": {"anchorBootstrap": True, "catalogPush": True, "configLane": True, "publicationLanes": True},
     })
     manifest("spacewave-core", builder="bldr/plugin/compiler/go",
         rev=SPACEWAVE_CORE_MANIFEST_REV, config=core)
