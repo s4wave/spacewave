@@ -683,8 +683,20 @@ func admitted(load *pluginInstance) *pluginInstance {
 func (h *installationHarness) pinned(t *testing.T, root string) *pluginInstance {
 	t.Helper()
 	key := pluginReference{pluginID: "colors", manifestRoot: root}
-	_, load := h.c.newPluginInstance(key)
+	load := h.binding(t, key)
 	h.c.setPluginStatus("colors", key.executionKey(), plugin.PluginState_PluginState_REQUESTED)
+	return load
+}
+
+// binding adds a binding for key whose executions run through the harness
+// gate, so cleanup joins them before it releases the World's cursor.
+func (h *installationHarness) binding(t *testing.T, key pluginReference) *pluginInstance {
+	t.Helper()
+	_, load := h.c.newPluginInstance(key)
+	load.executions = keyed.NewKeyedRefCountWithLogger(func(key executionReference) (keyed.Routine, *pluginInstance) {
+		routine, worker := load.newExecution(key)
+		return h.gate.wrap(routine), worker
+	}, h.le)
 	load.executions.SetContext(h.ctx, true)
 	t.Cleanup(func() { load.executions.ClearContext() })
 	t.Cleanup(func() { load.clearExecution(nil) })
@@ -706,6 +718,8 @@ type installationHarness struct {
 	// trusted answers AdmitPluginRoot until removeApprover is called.
 	trusted        *bldr_manifest_trust.Set
 	removeApprover func()
+	// gate runs every execution of the harness bindings.
+	gate *routineGate
 }
 
 // installationHostKey is the plugin host object holding the harness catalog.
@@ -756,6 +770,10 @@ func newInstallationHarness(t *testing.T) *installationHarness {
 		t.Fatal(err)
 	}
 	t.Cleanup(cursor.Release)
+	// Executions read the World through the cursor, and ClearContext only
+	// cancels them, so cleanup joins them before the cursor is released.
+	gate := &routineGate{}
+	t.Cleanup(gate.close)
 	ws, err := world_block.BuildMockWorldState(ctx, le, true, cursor, false)
 	if err != nil {
 		t.Fatal(err)
@@ -777,15 +795,44 @@ func newInstallationHarness(t *testing.T) *installationHarness {
 		}),
 		pluginHostsCtr: ccontainer.NewCContainer(hosts),
 	}
-	_, instance := c.newPluginInstance(pluginReference{pluginID: "colors"})
-	c.setPluginStatus("colors", "", plugin.PluginState_PluginState_REQUESTED)
-	instance.executions.SetContext(ctx, true)
-	t.Cleanup(func() { instance.executions.ClearContext() })
-	t.Cleanup(func() { instance.clearExecution(nil) })
-	return &installationHarness{
-		ctx: ctx, le: le, ws: ws, c: c, instance: instance, hosts: hosts,
-		started: started, trusted: trusted, removeApprover: removeApprover,
+	h := &installationHarness{
+		ctx: ctx, le: le, ws: ws, c: c, hosts: hosts,
+		started: started, trusted: trusted, removeApprover: removeApprover, gate: gate,
 	}
+	h.instance = h.binding(t, pluginReference{pluginID: "colors"})
+	c.setPluginStatus("colors", "", plugin.PluginState_PluginState_REQUESTED)
+	return h
+}
+
+// routineGate joins the routines it wraps: close refuses new runs and waits
+// for the running ones to return.
+type routineGate struct {
+	mtx     sync.Mutex
+	closed  bool
+	running sync.WaitGroup
+}
+
+// wrap returns routine, run only while the gate is open.
+func (g *routineGate) wrap(routine keyed.Routine) keyed.Routine {
+	return func(ctx context.Context) error {
+		g.mtx.Lock()
+		if g.closed {
+			g.mtx.Unlock()
+			return context.Canceled
+		}
+		g.running.Add(1)
+		g.mtx.Unlock()
+		defer g.running.Done()
+		return routine(ctx)
+	}
+}
+
+// close refuses new runs and waits for the running routines to return.
+func (g *routineGate) close() {
+	g.mtx.Lock()
+	g.closed = true
+	g.mtx.Unlock()
+	g.running.Wait()
 }
 
 // manifest writes a runnable colors manifest at rev into the World, outside
