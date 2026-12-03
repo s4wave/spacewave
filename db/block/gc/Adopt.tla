@@ -17,7 +17,10 @@
 \* in key order, roots first and then child lists: it adds one to the raw
 \* tally of a root's target at the mark, or of each child of a listed block
 \* that has no born mark, so the scan counts the state at the mark and the
-\* logs count each change after it. The settle pass walks the lists again and
+\* logs count each change after it. A slice may stop inside a list after
+\* any child, and a copied put may meanwhile grow that list (cut is the
+\* children a stored list lacks): Land logs each gained child the count
+\* passed, and the count reads the rest from the grown list. The settle pass walks the lists again and
 \* writes the tally of each block with a list or a hole record as its holders, queuing a block at zero; a
 \* raw tally n reads as n + 1 holders until then, since a missing settled
 \* record means one holder. Born blocks Land writes settled, and both passes
@@ -88,7 +91,7 @@ CONSTANTS
 None == "none"
 Unset == "unset"
 \* NoCursor is the absent cursor; no run is numbered 0.
-NoCursor == [run |-> 0, pass |-> "none", at |-> 0]
+NoCursor == [run |-> 0, pass |-> "none", at |-> 0, kid |-> 0]
 \* Old is the blocks Land may store or lose; "g", "h" and "w" stay as Init
 \* stores them.
 Old == {"a", "b", "c", "d", "e"}
@@ -101,9 +104,12 @@ RootNames == {"main", "stg"}
 \* and two missing.
 Stale == [a |-> 0, b |-> 1, c |-> 2, d |-> 0, e |-> 0, g |-> 0, h |-> 1, w |-> 0]
 
-\* "e" is a block not yet stored, which a Land may give birth to.
-Kids(b) == [a |-> {"b", "c"}, b |-> {"c"}, c |-> {"d"}, d |-> {}, e |-> {"c"},
-            g |-> {"h"}, h |-> {"w"}, w |-> {}][b]
+\* "e" is a block not yet stored, which a Land may give birth to. KidSeq is
+\* each block's children in key order, the order the count walks a list in.
+KidSeq(b) == [a |-> <<"c", "b", "d">>, b |-> <<"c">>, c |-> <<"d">>, d |-> <<>>,
+              e |-> <<"c">>, g |-> <<"h">>, h |-> <<"w">>, w |-> <<>>][b]
+Kids(b) == {KidSeq(b)[i] : i \in 1..Len(KidSeq(b))}
+KidAt(p, k) == CHOOSE i \in 1..Len(KidSeq(p)) : KidSeq(p)[i] = k
 
 VARIABLES
   adoption,  \* "unadopted", "adopting" or "adopted"
@@ -111,6 +117,8 @@ VARIABLES
   runs,      \* runs claimed or taken over so far, each named by its number
   listed,    \* blocks stored with their child list
   holes,     \* blocks a list names whose bytes and list the store lost
+  cut,       \* edges <<p, k>> a stored list of p lacks, which a copied put of p
+             \* unions back
   H,         \* each block's count record: a raw tally while in raw
   raw,       \* blocks whose count record holds a raw tally
   queued,    \* blocks at zero that hold a 'Q' entry
@@ -127,7 +135,7 @@ VARIABLES
   lost,      \* blocks the store lost with their lists that no audit recorded
   audited,   \* holes AuditHole recorded: a ghost naming whose tally stays raw
   liveIgnored \* ghost: an adoption ignored a hold from a block a root reached
-vars == <<adoption, owner, runs, listed, holes, H, raw, queued, roots, upLog,
+vars == <<adoption, owner, runs, listed, holes, cut, H, raw, queued, roots, upLog,
           downLog, cleared, bmark, amark, cursor, cleanup, txns, fails, lost, audited,
           liveIgnored>>
 
@@ -148,18 +156,23 @@ Lists == <<"a", "b", "c", "d", "g", "h", "e">>
 ListAt(p) == CHOOSE i \in 1..Len(Scan) : Scan[i].k = "list" /\ Scan[i].p = p
 
 Count(s, b) == Cardinality({i \in 1..Len(s) : s[i] = b})
+\* Stored(p) is the children p's stored list names.
+Stored(p) == {k \in Kids(p) : <<p, k>> \notin cut}
 Holders(b) ==
   Cardinality({n \in RootNames : roots[n] = b})
-    + Cardinality({p \in listed : b \in Kids(p)})
+    + Cardinality({p \in listed : b \in Stored(p)})
 \* Read is the holders a reader decodes from b's count record.
 Read(b) == IF b \in raw THEN H[b] + 1 ELSE H[b]
 Adopting == adoption = "adopting"
 Counting == adoption \in {"adopting", "adopted"}
-\* Counted is whether the run has counted p's list, as adoptCounted reads it.
-Counted(p) ==
+\* Counted is whether the run has counted child k of p's list, as
+\* adoptCounted reads it: the count passed p's list, or stopped inside it at
+\* or after k.
+Counted(p, k) ==
   /\ Adopting
   /\ \/ cursor.pass = "settle"
      \/ cursor.pass = "count" /\ cursor.at >= ListAt(p)
+     \/ cursor.pass = "count" /\ cursor.at + 1 = ListAt(p) /\ KidAt(p, k) <= cursor.kid
 \* Owned is whether the cursor names the run holding the Volume.
 Owned == Adopting /\ cursor.run = owner
 
@@ -167,7 +180,7 @@ Owned == Adopting /\ cursor.run = owner
 \* the proof reads them: no born mark, no up since the mark, and not raw.
 Settled == {b \in listed \ bmark : b \notin raw /\ Count(upLog, b) = 0}
 \* Downs(Z, b) is the holders the lists of the blocks Z give b.
-Downs(Z, b) == Cardinality({p \in Z : b \in Kids(p)})
+Downs(Z, b) == Cardinality({p \in Z : b \in Stored(p)})
 \* Seeds is the settled blocks of the ancestry A at zero on the queue.
 Seeds(A) == {b \in Settled \cap A : H[b] = 0 /\ b \in queued}
 RECURSIVE Close(_, _)
@@ -197,6 +210,7 @@ Init ==
   /\ runs = 0
   /\ listed = {"a", "c", "d", "g", "h"}
   /\ holes = {"b"}
+  /\ cut = {<<"a", "c">>, <<"a", "d">>}
   /\ H = Stale
   /\ raw = {}
   /\ queued = {}
@@ -216,7 +230,9 @@ Init ==
 
 \* Land stores batch and moves root n to t in one transaction; it keeps
 \* counts only from the mark on, and marks only while adopting. A hole in
-\* the batch is refilled.
+\* the batch is refilled, and a listed block in it is a copied put whose
+\* list the store unions with the stored one. Either logs a holder for each
+\* child the list gains where the count has passed or will not read it.
 Land ==
   \E n \in RootNames, t \in (Blocks \ Listless) \cup {None}, batch \in SUBSET (Old \ lost) :
     LET born == batch \ (listed \cup holes)
@@ -224,10 +240,12 @@ Land ==
         move == t # roots[n]
         edges == UNION {{<<p, k>> : k \in Kids(p) \ born} : p \in born}
         tUp == move /\ t # None /\ t \notin born
-        lacks(q) == ~Adopting \/ Counted(q)
-        refillUps == UNION {{<<p, k>> : k \in Kids(p)} : p \in {q \in refill : lacks(q)}}
+        lacks(q, k) == ~Adopting \/ Counted(q, k)
+        gained == UNION {{<<p, k>> : k \in Kids(p)} : p \in refill}
+                    \cup {e \in cut : e[1] \in batch \cap listed}
+        gainUps == {e \in gained : lacks(e[1], e[2])}
         ups == [i \in 1..Cardinality(edges) |-> SeqOf(edges)[i][2]]
-                 \o [i \in 1..Cardinality(refillUps) |-> SeqOf(refillUps)[i][2]]
+                 \o [i \in 1..Cardinality(gainUps) |-> SeqOf(gainUps)[i][2]]
                  \o (IF tUp THEN <<t>> ELSE <<>>)
         named == {e[2] : e \in edges} \cup (IF tUp THEN {t} ELSE {})
         birth(b) == Cardinality({p \in born : b \in Kids(p)})
@@ -241,6 +259,7 @@ Land ==
     /\ Counting => \A b \in born : (move /\ b = t) \/ \E p \in batch : b \in Kids(p)
     /\ listed' = listed \cup batch
     /\ holes' = holes \ batch
+    /\ cut' = {e \in cut : e[1] \notin batch}
     /\ roots' = [roots EXCEPT ![n] = t]
     /\ txns' = txns + 1
     /\ IF Counting
@@ -268,7 +287,7 @@ Claim ==
   /\ adoption' = "unadopted"
   /\ cleared' = FALSE
   /\ cursor' = NoCursor
-  /\ UNCHANGED <<listed, holes, H, raw, queued, roots, upLog, downLog, bmark, amark, cleanup, txns, fails, lost, audited>>
+  /\ UNCHANGED <<cut, listed, holes, H, raw, queued, roots, upLog, downLog, bmark, amark, cleanup, txns, fails, lost, audited>>
 
 AdoptClear ==
   /\ adoption = "unadopted"
@@ -277,42 +296,50 @@ AdoptClear ==
   /\ H' = [b \in Blocks |-> 0]
   /\ raw' = Blocks
   /\ cleared' = TRUE
-  /\ UNCHANGED <<adoption, owner, runs, listed, holes, queued, roots, upLog, downLog, bmark, amark, cursor, cleanup, txns, fails, lost, audited>>
+  /\ UNCHANGED <<cut, adoption, owner, runs, listed, holes, queued, roots, upLog, downLog, bmark, amark, cursor, cleanup, txns, fails, lost, audited>>
 
 AdoptMark ==
   /\ adoption = "unadopted"
   /\ owner # 0
   /\ cleared
   /\ adoption' = "adopting"
-  /\ cursor' = [run |-> owner, pass |-> "count", at |-> 0]
+  /\ cursor' = [run |-> owner, pass |-> "count", at |-> 0, kid |-> 0]
   /\ upLog' = <<>>
   /\ downLog' = <<>>
   /\ queued' = {}
   /\ bmark' = {}
   /\ amark' = [n \in RootNames |-> Unset]
-  /\ UNCHANGED <<owner, runs, listed, holes, H, raw, roots, cleared, cleanup, txns, fails, lost, audited>>
+  /\ UNCHANGED <<cut, owner, runs, listed, holes, H, raw, roots, cleared, cleanup, txns, fails, lost, audited>>
 
-\* The run counts the next record and moves the cursor past it, in one
-\* transaction.
+\* The run counts the next root, or the next child of the list it stands in,
+\* and moves the cursor past it, in one transaction. The cursor's kid is the
+\* children of the list counted so far, so a slice may stop inside a list
+\* and the next reads the list again from the store, which a copied put may
+\* have grown meanwhile. A list the count skips, born or not stored, it
+\* passes whole.
 AdoptCount ==
   /\ Owned
   /\ cursor.pass = "count"
   /\ cursor.at < Len(Scan)
-  /\ LET r == Scan[cursor.at + 1] IN
-       IF r.k = "root"
-         THEN LET v == IF amark[r.n] # Unset THEN amark[r.n] ELSE roots[r.n] IN
-                H' = IF v = None THEN H ELSE [H EXCEPT ![v] = @ + 1]
-         ELSE H' = IF r.p \notin listed \/ r.p \in bmark THEN H
-                   ELSE [b \in Blocks |-> IF b \in Kids(r.p) THEN H[b] + 1 ELSE H[b]]
-  /\ cursor' = [cursor EXCEPT !.at = @ + 1]
-  /\ UNCHANGED <<adoption, owner, runs, listed, holes, raw, queued, roots, upLog, downLog, cleared, bmark, amark, cleanup, txns, fails, lost, audited>>
+  /\ LET r == Scan[cursor.at + 1]
+         walk == r.k = "list" /\ r.p \in listed \ bmark /\ KidSeq(r.p) # <<>>
+         k == IF walk THEN KidSeq(r.p)[cursor.kid + 1] ELSE None
+         last == ~walk \/ cursor.kid + 1 = Len(KidSeq(r.p))
+     IN
+       /\ IF r.k = "root"
+            THEN LET v == IF amark[r.n] # Unset THEN amark[r.n] ELSE roots[r.n] IN
+                   H' = IF v = None THEN H ELSE [H EXCEPT ![v] = @ + 1]
+            ELSE H' = IF walk /\ k \in Stored(r.p) THEN [H EXCEPT ![k] = @ + 1] ELSE H
+       /\ cursor' = IF last THEN [cursor EXCEPT !.at = @ + 1, !.kid = 0]
+                    ELSE [cursor EXCEPT !.kid = @ + 1]
+  /\ UNCHANGED <<cut, adoption, owner, runs, listed, holes, raw, queued, roots, upLog, downLog, cleared, bmark, amark, cleanup, txns, fails, lost, audited>>
 
 AdoptCountEnd ==
   /\ Owned
   /\ cursor.pass = "count"
   /\ cursor.at = Len(Scan)
   /\ cursor' = [cursor EXCEPT !.pass = "settle", !.at = 0]
-  /\ UNCHANGED <<adoption, owner, runs, listed, holes, H, raw, queued, roots, upLog, downLog, cleared, bmark, amark, cleanup, txns, fails, lost, audited>>
+  /\ UNCHANGED <<cut, adoption, owner, runs, listed, holes, H, raw, queued, roots, upLog, downLog, cleared, bmark, amark, cleanup, txns, fails, lost, audited>>
 
 \* The run settles the block of the next list or hole record and moves the
 \* cursor past it, in one transaction. A hole's tally is settled too, so a
@@ -334,7 +361,7 @@ AdoptSettle ==
               /\ queued' = IF H[p] = 0 THEN queued \cup {p} ELSE queued
               /\ UNCHANGED holes
   /\ cursor' = [cursor EXCEPT !.at = @ + 1]
-  /\ UNCHANGED <<adoption, owner, runs, listed, H, roots, upLog, downLog, cleared, bmark, amark, cleanup, txns, fails, lost, audited>>
+  /\ UNCHANGED <<cut, adoption, owner, runs, listed, H, roots, upLog, downLog, cleared, bmark, amark, cleanup, txns, fails, lost, audited>>
 
 \* The last settle step refuses while a listless block's tally holds a
 \* holder the proof does not account for, and otherwise adopts.
@@ -349,7 +376,7 @@ AdoptEnd ==
   /\ adoption' = "adopted"
   /\ cursor' = NoCursor
   /\ cleanup' = cleanup \cup {owner}
-  /\ UNCHANGED <<owner, runs, listed, holes, H, raw, queued, roots, upLog, downLog, cleared, bmark, amark, txns, fails, lost, audited>>
+  /\ UNCHANGED <<cut, owner, runs, listed, holes, H, raw, queued, roots, upLog, downLog, cleared, bmark, amark, txns, fails, lost, audited>>
 
 \* Run r deletes its marks while the Volume is adopted in its name, and
 \* touches nothing once another run holds it.
@@ -360,7 +387,7 @@ AdoptCleanup ==
          THEN /\ bmark' = {}
               /\ amark' = [n \in RootNames |-> Unset]
          ELSE UNCHANGED <<bmark, amark>>
-    /\ UNCHANGED <<adoption, owner, runs, listed, holes, H, raw, queued, roots, upLog, downLog, cleared, cursor, txns, fails, lost, audited>>
+    /\ UNCHANGED <<cut, adoption, owner, runs, listed, holes, H, raw, queued, roots, upLog, downLog, cleared, cursor, txns, fails, lost, audited>>
 
 \* A process dies mid-run and another takes the run over at the cursor,
 \* restamping it, since the counts and the cursor committed together.
@@ -370,7 +397,7 @@ AdoptTakeover ==
   /\ runs' = runs + 1
   /\ owner' = runs + 1
   /\ cursor' = [cursor EXCEPT !.run = runs + 1]
-  /\ UNCHANGED <<adoption, listed, holes, H, raw, queued, roots, upLog, downLog, cleared, bmark, amark, cleanup, txns, fails, lost, audited>>
+  /\ UNCHANGED <<cut, adoption, listed, holes, H, raw, queued, roots, upLog, downLog, cleared, bmark, amark, cleanup, txns, fails, lost, audited>>
 
 \* A build that predates the cursor claims, clears and marks the Volume in a
 \* run of its own and dies, leaving the cursor it never read.
@@ -386,7 +413,7 @@ OldClaim ==
   /\ queued' = {}
   /\ bmark' = {}
   /\ amark' = [n \in RootNames |-> Unset]
-  /\ UNCHANGED <<adoption, listed, holes, roots, cleared, cursor, cleanup, txns, fails, lost, audited>>
+  /\ UNCHANGED <<cut, adoption, listed, holes, roots, cleared, cursor, cleanup, txns, fails, lost, audited>>
 
 \* A run fails, returning the Volume to unadopted under no claim.
 AdoptFail ==
@@ -398,7 +425,7 @@ AdoptFail ==
   /\ owner' = 0
   /\ cleared' = FALSE
   /\ cursor' = NoCursor
-  /\ UNCHANGED <<runs, listed, holes, H, raw, queued, roots, upLog, downLog, bmark, amark, cleanup, txns, lost, audited>>
+  /\ UNCHANGED <<cut, runs, listed, holes, H, raw, queued, roots, upLog, downLog, bmark, amark, cleanup, txns, lost, audited>>
 
 \* The store loses a listed block with its list before the first run, while
 \* the Volume keeps no counts, so every recount misses it.
@@ -408,7 +435,7 @@ Lose ==
     /\ lost = {}
     /\ listed' = listed \ {p}
     /\ lost' = {p}
-    /\ UNCHANGED <<adoption, owner, runs, holes, H, raw, queued, roots, upLog, downLog, cleared, bmark, amark, cursor, cleanup, txns, fails, audited>>
+    /\ UNCHANGED <<cut, adoption, owner, runs, holes, H, raw, queued, roots, upLog, downLog, cleared, bmark, amark, cursor, cleanup, txns, fails, audited>>
 
 \* An audit of the adopted Volume records a lost block a listed block names
 \* as a hole. Its own count already reads at least its namers, so the audit
@@ -420,7 +447,7 @@ AuditHole ==
     /\ lost' = lost \ {p}
     /\ holes' = holes \cup {p}
     /\ audited' = audited \cup {p}
-    /\ UNCHANGED <<adoption, owner, runs, listed, H, raw, queued, roots, upLog, downLog, cleared, bmark, amark, cursor, cleanup, txns, fails>>
+    /\ UNCHANGED <<cut, adoption, owner, runs, listed, H, raw, queued, roots, upLog, downLog, cleared, bmark, amark, cursor, cleanup, txns, fails>>
 
 \* Frees turn on: an adopted Volume returns to unadopted for a recount.
 Reset ==
@@ -429,7 +456,7 @@ Reset ==
   /\ adoption' = "unadopted"
   /\ owner' = 0
   /\ cleared' = FALSE
-  /\ UNCHANGED <<runs, listed, holes, H, raw, queued, roots, upLog, downLog, bmark, amark, cursor, cleanup, txns, fails, lost, audited>>
+  /\ UNCHANGED <<cut, runs, listed, holes, H, raw, queued, roots, upLog, downLog, bmark, amark, cursor, cleanup, txns, fails, lost, audited>>
 
 NetUps ==
   /\ adoption = "adopted"
@@ -437,7 +464,7 @@ NetUps ==
   /\ H' = [H EXCEPT ![Head(upLog)] = @ + 1]
   /\ queued' = queued \ {Head(upLog)}
   /\ upLog' = Tail(upLog)
-  /\ UNCHANGED <<adoption, owner, runs, listed, holes, raw, roots, downLog, cleared, bmark, amark, cursor, cleanup, txns, fails, lost, audited>>
+  /\ UNCHANGED <<cut, adoption, owner, runs, listed, holes, raw, roots, downLog, cleared, bmark, amark, cursor, cleanup, txns, fails, lost, audited>>
 
 Next ==
   \/ /\ \/ Land \/ Claim \/ AdoptClear \/ AdoptMark \/ AdoptCount \/ AdoptCountEnd
@@ -458,10 +485,10 @@ CountsExact ==
       Read(b) + Count(upLog, b)
         = Holders(b) + Count(downLog, b) + (IF b \in raw \cap audited THEN 1 ELSE 0)
 
-\* Each child of a listed block counts at least that parent.
+\* Each child a listed block's stored list names counts at least that parent.
 HoldUntilFree ==
   adoption = "adopted" =>
-    \A p \in listed : \A k \in Kids(p) \cap listed :
+    \A p \in listed : \A k \in Stored(p) \cap listed :
       Read(k) + Count(upLog, k) >= 1 + Count(downLog, k)
 
 \* Every listed block that nothing holds is queued.

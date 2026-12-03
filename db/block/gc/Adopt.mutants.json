@@ -1,10 +1,10 @@
 [
   {
-    "name": "a count slice commits its counts without the cursor's advance, so a resume counts it again",
+    "name": "a count slice commits a record's counts without the cursor's advance, so a resume counts it again",
     "replace": [
       [
-        "  /\\ cursor' = [cursor EXCEPT !.at = @ + 1]\n  /\\ UNCHANGED <<adoption, owner, runs, listed, holes, raw,",
-        "  /\\ cursor' \\in {cursor, [cursor EXCEPT !.at = @ + 1]}\n  /\\ UNCHANGED <<adoption, owner, runs, listed, holes, raw,"
+        "       /\\ cursor' = IF last THEN [cursor EXCEPT !.at = @ + 1, !.kid = 0]\n                    ELSE [cursor EXCEPT !.kid = @ + 1]",
+        "       /\\ cursor' \\in IF walk THEN {IF last THEN [cursor EXCEPT !.at = @ + 1, !.kid = 0]\n                                     ELSE [cursor EXCEPT !.kid = @ + 1]}\n                    ELSE {cursor, [cursor EXCEPT !.at = @ + 1]}"
       ]
     ],
     "expect": "CountsExact",
@@ -47,8 +47,41 @@
     "name": "a refill logs its children's holders whatever the count passed",
     "replace": [
       [
-        "lacks(q) == ~Adopting \\/ Counted(q)",
-        "lacks(q) == TRUE"
+        "lacks(q, k) == ~Adopting \\/ Counted(q, k)",
+        "lacks(q, k) == TRUE"
+      ]
+    ],
+    "expect": "CountsExact",
+    "config": "Adopt.cfg"
+  },
+  {
+    "name": "a slice stopped inside a list resumes at the list's first child, counting it again",
+    "replace": [
+      [
+        "         k == IF walk THEN KidSeq(r.p)[cursor.kid + 1] ELSE None",
+        "         k == IF walk THEN KidSeq(r.p)[1] ELSE None"
+      ]
+    ],
+    "expect": "CountsExact",
+    "config": "Adopt.cfg"
+  },
+  {
+    "name": "Land reads a list the count stopped inside as counted whole, so a child it gains past the stop is counted twice",
+    "replace": [
+      [
+        "cursor.at + 1 = ListAt(p) /\\ KidAt(p, k) <= cursor.kid",
+        "cursor.at + 1 = ListAt(p) /\\ cursor.kid > 0"
+      ]
+    ],
+    "expect": "CountsExact",
+    "config": "Adopt.cfg"
+  },
+  {
+    "name": "Land reads a list the count stopped inside as uncounted, so a child it gains before the stop is never counted",
+    "replace": [
+      [
+        "cursor.at + 1 = ListAt(p) /\\ KidAt(p, k) <= cursor.kid",
+        "FALSE"
       ]
     ],
     "expect": "CountsExact",
@@ -102,8 +135,8 @@
     "name": "a run keeps the logs of the run it replaces",
     "replace": [
       [
-        "  /\\ cursor' = [run |-> owner, pass |-> \"count\", at |-> 0]\n  /\\ upLog' = <<>>\n  /\\ downLog' = <<>>",
-        "  /\\ cursor' = [run |-> owner, pass |-> \"count\", at |-> 0]\n  /\\ upLog' = upLog\n  /\\ downLog' = downLog"
+        "  /\\ cursor' = [run |-> owner, pass |-> \"count\", at |-> 0, kid |-> 0]\n  /\\ upLog' = <<>>\n  /\\ downLog' = <<>>",
+        "  /\\ cursor' = [run |-> owner, pass |-> \"count\", at |-> 0, kid |-> 0]\n  /\\ upLog' = upLog\n  /\\ downLog' = downLog"
       ]
     ],
     "expect": "CountsExact",
@@ -135,8 +168,8 @@
     "name": "a claim keeps the cursor of the run it supersedes",
     "replace": [
       [
-        "  /\\ cleared' = FALSE\n  /\\ cursor' = NoCursor\n  /\\ UNCHANGED <<listed",
-        "  /\\ cleared' = FALSE\n  /\\ cursor' = cursor\n  /\\ UNCHANGED <<listed"
+        "  /\\ cleared' = FALSE\n  /\\ cursor' = NoCursor\n  /\\ UNCHANGED <<cut, listed",
+        "  /\\ cleared' = FALSE\n  /\\ cursor' = cursor\n  /\\ UNCHANGED <<cut, listed"
       ]
     ],
     "expect": "CursorLife",
@@ -170,8 +203,8 @@
     "name": "an audit after the adoption records a hole as counted, so its refill logs no holder",
     "replace": [
       [
-        "        lacks(q) == ~Adopting \\/ Counted(q)\n",
-        "        lacks(q) == IF Adopting THEN Counted(q) ELSE q \\notin audited\n"
+        "        lacks(q, k) == ~Adopting \\/ Counted(q, k)\n",
+        "        lacks(q, k) == IF Adopting THEN Counted(q, k) ELSE q \\notin audited\n"
       ]
     ]
   },
