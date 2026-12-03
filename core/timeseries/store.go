@@ -1,3 +1,5 @@
+//go:build !goscript
+
 // Package timeseries stores sample series in a World object's key-value tree.
 //
 // A store keeps a table of series label sets and immutable segments of

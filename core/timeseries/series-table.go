@@ -1,3 +1,5 @@
+//go:build !goscript
+
 package timeseries
 
 import "github.com/prometheus/prometheus/model/labels"

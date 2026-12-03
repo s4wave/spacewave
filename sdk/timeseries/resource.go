@@ -120,18 +120,17 @@ func (w *segmentWatch) read(ctx context.Context, kv kvtx.Tx, resp *WatchSegments
 	resp.Through = through
 
 	// Select the series added to the table since the last step.
-	table, err := reader.Table(ctx)
+	err = reader.ForEachSeries(ctx, w.named, func(num uint64, set *timeseries.LabelSet) error {
+		if w.selects(set) {
+			w.selected[num] = true
+			resp.Series = append(resp.Series, &NamedSeries{Series: num, Labels: set})
+		}
+		w.named = num + 1
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	for num := w.named; num < table.Len(); num++ {
-		lset := table.Labels(num)
-		if w.selects(lset.Get) {
-			w.selected[num] = true
-			resp.Series = append(resp.Series, &NamedSeries{Series: num, Labels: timeseries.NewLabelSet(lset)})
-		}
-	}
-	w.named = table.Len()
 
 	// Send each segment ending after the last step, holding only the
 	// selected series.
@@ -155,15 +154,26 @@ func (w *segmentWatch) read(ctx context.Context, kv kvtx.Tx, resp *WatchSegments
 	return nil
 }
 
-// selects reports whether a series with the labels get reads has every
+// selects reports whether a series with the stored label set has every
 // label the watch matches.
-func (w *segmentWatch) selects(get func(string) string) bool {
+func (w *segmentWatch) selects(set *timeseries.LabelSet) bool {
 	for _, l := range w.match {
-		if get(l.GetName()) != l.GetValue() {
+		if labelValue(set, l.GetName()) != l.GetValue() {
 			return false
 		}
 	}
 	return true
+}
+
+// labelValue returns the value of the label name in set, or "" when set lacks
+// it, as a Prometheus label set reads a missing label.
+func labelValue(set *timeseries.LabelSet, name string) string {
+	for _, l := range set.GetLabels() {
+		if l.GetName() == name {
+			return l.GetValue()
+		}
+	}
+	return ""
 }
 
 // _ is a type assertion.
