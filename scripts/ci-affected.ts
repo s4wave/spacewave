@@ -226,6 +226,13 @@ const ownSpecJobs: SpecEntry[] = [
     timeout: 25,
   },
   {
+    // Adopt takes 1250 s on one core and 414 s on four, a million states.
+    name: 'Adopt',
+    configs: 'db/block/gc/Adopt.cfg',
+    workers: 4,
+    timeout: 25,
+  },
+  {
     // Settle-upgrade-g takes 240 s, Settle 110 s and the other five 183 s.
     name: 'Settle',
     configs:
