@@ -1621,12 +1621,85 @@ func testLivenessAdoption(t *testing.T) {
 		}
 	})
 
-	t.Run("a put inside the log heads move", func(t *testing.T) {
-		// On s4db a Volume adopted under the state layout moves its heads
-		// to the split layout while open, and a put of a stored block lands
-		// inside the move's transaction after its snapshot opened. The move
-		// read the state the put rewrote, so it runs again, and the heads
-		// it writes cover the put's pages: the next put appends after them.
+	t.Run("a settle slice under a put in every run finishes", func(t *testing.T) {
+		// On s4db the settle reads the log heads for a block it leaves at
+		// zero and in its last transaction, as a ripe sequence must, so a
+		// put that logs, landing inside a run, makes it conflict. With a put
+		// landing inside every run, the slice still finishes: after a few
+		// conflicts it runs once holding the writer, which no put lands
+		// inside. With kvtx.BackgroundHoldEnv off it reruns once per put.
+		db, err := s4db.Open(filepath.Join(t.TempDir(), "settle.s4db"), s4db.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		store := newOrderedSeekGuard(t, db)
+		setUnadopted(t, store)
+		v, _ := openUnadoptedVolume(t, store)
+		ctx := t.Context()
+		tr := testTree{}
+		p := tr.add(t, "P")
+		tr.add(t, "G")
+		roots := []block.NamedRoot{{Name: "main", Ref: p}}
+		if err := v.SetBucketRoots(ctx, "b", tr.entries("P", "G"), roots); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := v.Adopt(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		// Adopt again, starting a put of P inside each settle run and
+		// waiting until it publishes its up, which a run holding the writer
+		// keeps from happening, up to a limit far past the conflict bound.
+		markUnadopted(t, v)
+		const putLimit = 12
+		var puts []chan error
+		probe := &adoptProbe{Store: collectorStore{v: v}}
+		probe.inside = func(rec *block_gc.Records) {
+			// Put only inside the settle, up to the limit.
+			state, err := rec.GetState(ctx)
+			if err != nil || state.GetAdoptCursor().GetPhase() != block_gc.AdoptPhase_ADOPT_PHASE_SETTLE || len(puts) == putLimit {
+				return
+			}
+
+			// Start the put, and wait a while for its up.
+			_, before := rawLiveness(t, store)
+			done := make(chan error, 1)
+			puts = append(puts, done)
+			go func() { done <- v.SetBucketRoots(ctx, "b", tr.entries("P"), nil) }()
+			for wait := time.Now().Add(25 * time.Millisecond); time.Now().Before(wait); {
+				if _, heads := rawLiveness(t, store); heads.GetUpSeq() > before.GetUpSeq() {
+					return
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}
+		if _, err := block_gc.Adopt(ctx, probe, v.now); err != nil {
+			t.Fatal(err)
+		}
+		for _, done := range puts {
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// Some settle run conflicted, and none took more than three
+		// conflicts and the held run.
+		if probe.maxRuns < 2 || probe.maxRuns > 4 {
+			t.Fatalf("%d puts landed inside the settle, and one transaction ran %d times, want 2 to 4", len(puts), probe.maxRuns)
+		}
+		requireStored(t, v, tr, true, "P", "G")
+	})
+
+	t.Run("the log heads move reads what a put writes", func(t *testing.T) {
+		// The open moves the heads holding the writer, so no put lands
+		// inside the move. This runs the move optimistically instead, to
+		// check that it reads every record a put writes: on s4db a Volume
+		// adopted under the state layout moves its heads to the split
+		// layout, and a put of a stored block lands inside the move's
+		// transaction after its snapshot opened. The move read the state
+		// the put rewrote, so it runs again, and the heads it writes cover
+		// the put's pages: the next put appends after them.
 		t.Setenv(block_gc.LogHeadsEnv, "state")
 		db, err := s4db.Open(filepath.Join(t.TempDir(), "move.s4db"), s4db.Options{})
 		if err != nil {

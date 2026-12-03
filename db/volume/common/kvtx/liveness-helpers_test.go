@@ -781,6 +781,8 @@ type adoptProbe struct {
 	// reruns counts the runs of upkeep transaction functions past each
 	// transaction's first: the runs a conflict discarded.
 	reruns int
+	// maxRuns is the most runs any one upkeep transaction took.
+	maxRuns int
 }
 
 // UpkeepSliceBudget returns the probe's slice budget.
@@ -813,6 +815,7 @@ func (p *adoptProbe) UpdateUpkeep(ctx context.Context, fn func(rec *block_gc.Rec
 		if runs++; runs > 1 {
 			p.reruns++
 		}
+		p.maxRuns = max(p.maxRuns, runs)
 		if p.inside != nil {
 			p.inside(rec)
 		}

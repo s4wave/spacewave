@@ -992,6 +992,15 @@ func testLivenessCollection(t *testing.T) {
 		// transaction failing at each write in turn, as a process killed
 		// there: the store keeps the layout it had with the same heads, and
 		// the run past the last write moves them whole, frees still on.
+		// The layout switch takes only the two layout names.
+		for v, want := range map[string]bool{"": true, "split": true, "state": false, "State": false, "legacy": false} {
+			t.Setenv(block_gc.LogHeadsEnv, v)
+			split, err := block_gc.LogHeadsSplit()
+			if bad := v != "" && v != "split" && v != "state"; split != want || (err != nil) != bad {
+				t.Fatalf("layout switch %q: split %v, err %v", v, split, err)
+			}
+		}
+		t.Setenv(block_gc.LogHeadsEnv, "")
 		store := newGuardedStore(t)
 		ctx := t.Context()
 		tr := testTree{}
