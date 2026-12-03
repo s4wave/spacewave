@@ -205,12 +205,28 @@ interface SpecEntry {
 // ownSpecJobs are the models that take minutes, each checked in its own job so
 // no job nears its timeout, alone or with a family of configs whose times sum
 // within the timeout. Every other config, including a new one, checks in the
-// models job, whose configs take about 13 minutes on one core. A model that
+// models job, whose configs take about 7 minutes on one core. A model that
 // needs longer than 25 minutes on one core checks on the runner's four cores
 // when tla-ts spreads the model across those cores and the run fits 25 minutes,
 // and otherwise is made smaller. The times are on one core of a build host,
 // which runs as fast as a GitHub runner.
 const ownSpecJobs: SpecEntry[] = [
+  {
+    // OptimisticCommit-legacy takes 344 s and OptimisticCommit 222 s.
+    name: 'OptimisticCommit',
+    configs: 'db/s4db/OptimisticCommit*.cfg',
+    workers: 1,
+    timeout: 25,
+  },
+  {
+    // The other models over a minute: FallbackFillQueue takes 108 s,
+    // ReplayWriteGate-Skip 73 s and CloudConfigPublication 67 s.
+    name: 'models-minutes',
+    configs:
+      'core/provider/local/FallbackFillQueue.cfg core/space/world/ReplayWriteGate-Skip.cfg core/provider/spacewave/spec/CloudConfigPublication.cfg',
+    workers: 1,
+    timeout: 25,
+  },
   {
     // Sixteen configs, 563 s together.
     name: 'Transfer',
