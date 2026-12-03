@@ -6,18 +6,29 @@ import (
 	"slices"
 	"time"
 
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 )
 
 // LogHeadsEnv names the environment variable that selects where a writable
-// open keeps the log heads: "state" keeps them in the state record, the
-// layout before the LogHeads record, and any other value moves them to it.
+// open keeps the log heads: "split", the default when unset, keeps them in
+// the LogHeads record, and "state" in the state record, the layout before
+// it.
 const LogHeadsEnv = "SPACEWAVE_GC_LOG_HEADS"
 
 // LogHeadsSplit reports whether this process keeps the log heads in their
-// own record, as LogHeadsEnv selects.
-func LogHeadsSplit() bool {
-	return os.Getenv(LogHeadsEnv) != "state"
+// own record, as LogHeadsEnv selects. It rejects a value other than the two
+// layout names, so a mistyped rollback fails the open instead of keeping
+// the split layout.
+func LogHeadsSplit() (bool, error) {
+	switch v := os.Getenv(LogHeadsEnv); v {
+	case "", "split":
+		return true, nil
+	case "state":
+		return false, nil
+	default:
+		return false, errors.Errorf("%s is %q, want split or state", LogHeadsEnv, v)
+	}
 }
 
 // SetLogLayout moves the log heads to the layout split selects, as a

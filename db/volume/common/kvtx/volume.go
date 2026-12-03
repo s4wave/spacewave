@@ -363,7 +363,11 @@ func NewVolumeWithBackend(
 			}
 			// Keep the log heads in the layout this process selects
 			// (block_gc.LogHeadsEnv), and start from the state it leaves.
-			state, err = block_gc.SetLogLayout(ctx, collectorStore{v: v}, block_gc.LogHeadsSplit())
+			split, err := block_gc.LogHeadsSplit()
+			if err != nil {
+				return nil, volume.Permanent(err)
+			}
+			state, err = block_gc.SetLogLayout(ctx, collectorStore{v: v}, split)
 			if err != nil {
 				return nil, err
 			}
