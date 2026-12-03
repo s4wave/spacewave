@@ -584,6 +584,104 @@ func splitStateFields(t *testing.T, store kvtx.Store) (known, unknown []byte) {
 	return known, unknown
 }
 
+// stateWithout reads the liveness state's encoding in store without field
+// num, as a build that predates the field parses it and then sets it aside
+// as unknown.
+func stateWithout(t *testing.T, store kvtx.Store, num protowire.Number) []byte {
+	t.Helper()
+	known, unknown := splitStateFields(t, store)
+	var out []byte
+	for b := append(known, unknown...); len(b) != 0; {
+		n, _, size := protowire.ConsumeField(b)
+		if size < 0 {
+			t.Fatal(protowire.ParseError(size))
+		}
+		if n != num {
+			out = append(out, b[:size]...)
+		}
+		b = b[size:]
+	}
+	return out
+}
+
+// rawLiveness reads the liveness state and the log heads in store with no
+// Volume open.
+func rawLiveness(t *testing.T, store kvtx.Store) (*block_gc.LivenessState, *block_gc.LogHeads) {
+	t.Helper()
+	ctx := t.Context()
+	tx, err := store.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	rec := block_gc.NewRecords(tx, livenessPrefix)
+	state, err := rec.GetState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	heads, err := rec.LogHeads(ctx, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state, heads
+}
+
+// errCrash is the failure crashStore injects.
+var errCrash = errors.New("crash")
+
+// crashStore runs each Update in one transaction of store whose write number
+// crash fails with errCrash, discarding it uncommitted, as a process killed
+// at that write leaves the store. It implements Update alone.
+type crashStore struct {
+	block_gc.Store
+	store kvtx.Store
+	crash int
+}
+
+// Update runs fn over the liveness records of a transaction that fails at
+// the crash write, and commits it when fn succeeds.
+func (s *crashStore) Update(ctx context.Context, fn func(rec *block_gc.Records, blocks block.StoreOps) error) error {
+	tx, err := s.store.NewTransaction(ctx, true)
+	if err != nil {
+		return err
+	}
+	defer tx.Discard()
+	if err := fn(block_gc.NewRecords(&crashTx{Tx: tx, left: s.crash}, livenessPrefix), nil); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// crashTx fails its write number left and every write after it.
+type crashTx struct {
+	kvtx.Tx
+	left int
+}
+
+// write counts one write, failing it once the count reaches left.
+func (t *crashTx) write() error {
+	if t.left--; t.left <= 0 {
+		return errCrash
+	}
+	return nil
+}
+
+// Set fails at the crash write, and otherwise sets key.
+func (t *crashTx) Set(ctx context.Context, key, value []byte) error {
+	if err := t.write(); err != nil {
+		return err
+	}
+	return t.Tx.Set(ctx, key, value)
+}
+
+// Delete fails at the crash write, and otherwise deletes key.
+func (t *crashTx) Delete(ctx context.Context, key []byte) error {
+	if err := t.write(); err != nil {
+		return err
+	}
+	return t.Tx.Delete(ctx, key)
+}
+
 // setStateValue writes value as the liveness state in store.
 func setStateValue(t *testing.T, store kvtx.Store, value []byte) {
 	t.Helper()
@@ -724,6 +822,16 @@ func (p *adoptProbe) UpdateUpkeep(ctx context.Context, fn func(rec *block_gc.Rec
 		return s.UpdateUpkeep(ctx, run)
 	}
 	return p.Store.Update(ctx, run)
+}
+
+// upkeepUpdate runs every Update of its probe as an upkeep transaction, so a
+// write the store would run holding its writer reads a snapshot instead, and
+// the probe's inside hook runs at the start of each run.
+type upkeepUpdate struct{ *adoptProbe }
+
+// Update runs fn as the probe's UpdateUpkeep does.
+func (s upkeepUpdate) Update(ctx context.Context, fn func(rec *block_gc.Records, blocks block.StoreOps) error) error {
+	return s.UpdateUpkeep(ctx, fn)
 }
 
 // waitAdopted waits for the background adoption of v to mark it adopted,

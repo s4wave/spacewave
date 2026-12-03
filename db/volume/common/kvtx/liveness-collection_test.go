@@ -985,6 +985,69 @@ func testLivenessCollection(t *testing.T) {
 		requireReads(t, v, tr, "C", "R")
 	})
 
+	t.Run("a crash in the log heads move keeps one whole layout", func(t *testing.T) {
+		// A Volume adopted with frees on under the split layout lands a
+		// tree and puts its leaf again, so both heads are past zero, and
+		// closes. The move to the state layout, then back, runs with its one
+		// transaction failing at each write in turn, as a process killed
+		// there: the store keeps the layout it had with the same heads, and
+		// the run past the last write moves them whole, frees still on.
+		store := newGuardedStore(t)
+		ctx := t.Context()
+		tr := testTree{}
+		tr.add(t, "C")
+		r := tr.add(t, "R", "C")
+		v, _ := openLivenessVolume(t, store, true)
+		first := waitAdopted(t, v)
+		if err := v.SetBucketRoots(ctx, "b", tr.entries("C", "R"), []block.NamedRoot{{Name: "main", Ref: r}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := v.SetBucketRoots(ctx, "b", tr.entries("C"), nil); err != nil {
+			t.Fatal(err)
+		}
+		heads := livenessHeads(t, v)
+		if err := v.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		// Crash at each write of each move, then let it commit.
+		for _, split := range []bool{false, true} {
+			crash := 1
+			for ; ; crash++ {
+				_, err := block_gc.SetLogLayout(ctx, &crashStore{store: store, crash: crash}, split)
+				if err != nil && !errors.Is(err, errCrash) {
+					t.Fatal(err)
+				}
+				state, got := rawLiveness(t, store)
+				if moved := err == nil; state.GetLogHeads() != (split == moved) || !got.EqualVT(heads) || !state.GetFrees() {
+					t.Fatalf("the move to split %v crashing at write %d (err %v) left split %v, frees %v, heads %v, want %v",
+						split, crash, err, state.GetLogHeads(), state.GetFrees(), got, heads)
+				}
+				if err == nil {
+					break
+				}
+			}
+			if crash != 3 {
+				t.Fatalf("the move to split %v committed at crash point %d, want after its two writes", split, crash)
+			}
+		}
+
+		// A build that predates the record reads log_heads as an unknown
+		// field, which the frees mark leaves out, so it reads frees off.
+		older := copyAll(t, store)
+		setStateValue(t, older, stateWithout(t, store, 26))
+		if state, _ := rawLiveness(t, older); state.GetFrees() {
+			t.Fatal("a build that predates the log heads record read frees on in a split state")
+		}
+
+		// An open keeps the heads, frees and the run.
+		v, _ = openLivenessVolume(t, store, true)
+		state := livenessState(t, v)
+		if !state.GetLogHeads() || !state.GetFrees() || state.GetAdoptionRun() != first.GetAdoptionRun() || !livenessHeads(t, v).EqualVT(heads) {
+			t.Fatalf("an open after the crashes left %v with heads %v, want split, frees on, run %q and heads %v", state, livenessHeads(t, v), first.GetAdoptionRun(), heads)
+		}
+	})
+
 	t.Run("turning frees on recounts what an older build wrote", func(t *testing.T) {
 		// A Volume adopted with frees on references main -> R -> P -> C. A
 		// build that predates the switch then lands R2 -> P, releases

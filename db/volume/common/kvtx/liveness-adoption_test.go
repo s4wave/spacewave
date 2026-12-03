@@ -1564,6 +1564,120 @@ func testLivenessAdoption(t *testing.T) {
 		requireStored(t, v, tr, true, names...)
 	})
 
+	t.Run("adoption slices a logging put lands inside run once", func(t *testing.T) {
+		// On s4db under the split layout, a put of a stored block logs an
+		// up and a down, moving only log pages and the LogHeads record,
+		// which no roots or children slice reads. So a put landing inside
+		// the first slice of each of those phases, after its snapshot
+		// opened, leaves the slice to commit on its first run. Under the
+		// state layout the same put rewrites the state record, which every
+		// slice reads, so the slices run again.
+		for _, layout := range []string{"split", "state"} {
+			t.Setenv(block_gc.LogHeadsEnv, layout)
+			db, err := s4db.Open(filepath.Join(t.TempDir(), layout+".s4db"), s4db.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = db.Close() })
+			store := newOrderedSeekGuard(t, db)
+			setUnadopted(t, store)
+			v, _ := openUnadoptedVolume(t, store)
+			ctx := t.Context()
+			tr := testTree{}
+			tr.add(t, "C")
+			p := tr.add(t, "P", "C")
+			z := tr.add(t, "Z")
+			roots := []block.NamedRoot{{Name: "main", Ref: p}, {Name: "z", Ref: z}}
+			if err := v.SetBucketRoots(ctx, "b", tr.entries("C", "P", "Z"), roots); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := v.Adopt(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			// Adopt again, putting Z again inside the first slice of each
+			// count phase.
+			markUnadopted(t, v)
+			puts := map[block_gc.AdoptPhase]bool{}
+			probe := &adoptProbe{Store: collectorStore{v: v}}
+			probe.inside = func(rec *block_gc.Records) {
+				state, err := rec.GetState(ctx)
+				phase := state.GetAdoptCursor().GetPhase()
+				if err != nil || state.GetAdoption() != block_gc.Adoption_ADOPTION_ADOPTING || puts[phase] || phase == block_gc.AdoptPhase_ADOPT_PHASE_SETTLE {
+					return
+				}
+				puts[phase] = true
+				if err := v.SetBucketRoots(ctx, "b", tr.entries("Z"), nil); err != nil {
+					t.Error(err)
+				}
+			}
+			if _, err := block_gc.Adopt(ctx, probe, v.now); err != nil {
+				t.Fatal(err)
+			}
+			if len(puts) != 2 || (probe.reruns == 0) != (layout == "split") {
+				t.Fatalf("under the %s layout puts landed inside %v and the slices ran %d extra times", layout, puts, probe.reruns)
+			}
+			requireStored(t, v, tr, true, "C", "P", "Z")
+		}
+	})
+
+	t.Run("a put inside the log heads move", func(t *testing.T) {
+		// On s4db a Volume adopted under the state layout moves its heads
+		// to the split layout while open, and a put of a stored block lands
+		// inside the move's transaction after its snapshot opened. The move
+		// read the state the put rewrote, so it runs again, and the heads
+		// it writes cover the put's pages: the next put appends after them.
+		t.Setenv(block_gc.LogHeadsEnv, "state")
+		db, err := s4db.Open(filepath.Join(t.TempDir(), "move.s4db"), s4db.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		store := newOrderedSeekGuard(t, db)
+		v, _ := openLivenessVolume(t, store, true)
+		waitAdopted(t, v)
+		ctx := t.Context()
+		tr := testTree{}
+		tr.add(t, "C")
+		r := tr.add(t, "R", "C")
+		if err := v.SetBucketRoots(ctx, "b", tr.entries("C", "R"), []block.NamedRoot{{Name: "main", Ref: r}}); err != nil {
+			t.Fatal(err)
+		}
+		reput := func() {
+			t.Helper()
+			if err := v.SetBucketRoots(ctx, "b", tr.entries("C"), nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before := livenessHeads(t, v)
+
+		// Move with a put inside the first run.
+		put := false
+		probe := &adoptProbe{Store: collectorStore{v: v}, inside: func(*block_gc.Records) {
+			if !put {
+				put = true
+				reput()
+			}
+		}}
+		state, err := block_gc.SetLogLayout(ctx, upkeepUpdate{probe}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		heads := livenessHeads(t, v)
+		if !put || probe.reruns == 0 || !state.GetLogHeads() || heads.GetUpSeq() != before.GetUpSeq()+1 || heads.GetDownSeq() != before.GetDownSeq()+1 {
+			t.Fatalf("a move with a put inside ran %d extra times and left split %v and heads %v from %v, want a rerun, split and one more page each",
+				probe.reruns, state.GetLogHeads(), heads, before)
+		}
+
+		// The next put appends after the moved heads.
+		reput()
+		if got := livenessHeads(t, v); got.GetUpSeq() != heads.GetUpSeq()+1 || got.GetDownSeq() != heads.GetDownSeq()+1 {
+			t.Fatalf("a put after the move moved the heads %v to %v", heads, got)
+		}
+		collectAll(t, v)
+		requireReads(t, v, tr, "C", "R")
+	})
+
 	t.Run("listless block held by unheld blocks", func(t *testing.T) {
 		// W is stored without a child list, and H, a listed block,
 		// references it. The adoption ignores H's hold when its counts
