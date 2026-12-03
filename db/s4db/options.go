@@ -16,8 +16,11 @@ type Options struct {
 	// WritePartialPages writes each record and value at its own extent,
 	// leaving the filesystem to read a partial page it no longer caches
 	// before the write, under the writer lock. By default the writer keeps
-	// the partial pages it wrote last and writes whole pages. Set it to go
-	// back to the earlier writes.
+	// the partial pages it wrote last and writes whole pages, and the flush
+	// and merge jobs pad each run chunk and manifest write to a page
+	// boundary, since the filesystem reads their partial last page under the
+	// inode lock the writer's next write waits on. Set it to go back to the
+	// earlier writes.
 	WritePartialPages bool
 
 	// memtable is the memtable budget written into a new file's header, a

@@ -39,7 +39,7 @@ func (s *scheduler) flushStep(ctx context.Context) error {
 		}
 		reserved = append(reserved, c[0])
 		return c[0], nil
-	})
+	}, !db.opts.WritePartialPages)
 	var meta runMeta
 	var buildErr error
 	if err := s.idle.do(ctx, func() {
@@ -112,7 +112,11 @@ func (db *DB) publishManifest(next *state, mchunks []uint64) error {
 	// after the flush began flushes itself.
 	covered := db.cur.Load()
 	off := chunkStart(mchunks[0])
-	if _, err := db.s.WriteAt(mb, fileOff(off)); err != nil {
+	wb := mb
+	if !db.opts.WritePartialPages {
+		wb = padPage(mb)
+	}
+	if _, err := db.s.WriteAt(wb, fileOff(off)); err != nil {
 		return err
 	}
 	db.written.Add(int64(len(mb)))

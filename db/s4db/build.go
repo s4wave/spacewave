@@ -86,9 +86,11 @@ func (b *builder) add(key, val []byte) error {
 		v = value{kind: valueRef, ref: ref}
 	}
 
-	// Add the entry to the open run, closing the run when it is full.
+	// Add the entry to the open run, closing the run when it is full. The
+	// build writes a new file, past its end, where no page is read to
+	// complete a write, so the builder writes no padding.
 	if b.rb == nil {
-		b.rb = newRunBuilder(b.s, nil, b.more)
+		b.rb = newRunBuilder(b.s, nil, b.more, false)
 	}
 	if err := b.rb.add(key, v); err != nil {
 		return err

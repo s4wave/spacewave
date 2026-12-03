@@ -32,6 +32,9 @@ type runBuilder struct {
 	used int
 	// buf holds the current chunk's bytes.
 	buf []byte
+	// wholePages pads each chunk write to a page boundary (padPage). The
+	// rest of a chunk is the run's and is never written after flushChunk.
+	wholePages bool
 	// written and pushed count the bytes written to the file and the chunks
 	// pushed to the drive, respectively.
 	written int64
@@ -74,9 +77,10 @@ type partition struct {
 // newRunBuilder returns a builder writing into chunks, asking more for
 // another chunk when they run out. The builder clips chunks, so a chunk it
 // appends never overwrites the caller's array past them, such as the
-// manifest chunks reserved after a job's run chunks.
-func newRunBuilder(s storage, chunks []uint64, more func() (uint64, error)) *runBuilder {
-	return &runBuilder{s: s, chunks: slices.Clip(chunks), more: more, buf: make([]byte, 0, chunkSize)}
+// manifest chunks reserved after a job's run chunks. wholePages pads each
+// chunk write to a page boundary.
+func newRunBuilder(s storage, chunks []uint64, more func() (uint64, error), wholePages bool) *runBuilder {
+	return &runBuilder{s: s, chunks: slices.Clip(chunks), more: more, buf: make([]byte, 0, chunkSize), wholePages: wholePages}
 }
 
 // add appends key with value v. Keys arrive in ascending order. The first
@@ -187,9 +191,12 @@ func (rb *runBuilder) place(b []byte) (ref, error) {
 // flushChunk writes the current chunk buffer and moves to the next chunk,
 // pushing the run's bytes to the drive every bgDirtyMax.
 func (rb *runBuilder) flushChunk() error {
-	// Write the buffer at its chunk.
+	// Write the buffer at its chunk, padded to a page boundary.
 	if len(rb.buf) == 0 {
 		return nil
+	}
+	if rb.wholePages {
+		rb.buf = padPage(rb.buf)
 	}
 	if _, err := rb.s.WriteAt(rb.buf, fileOff(chunkStart(rb.chunks[rb.used]))); err != nil {
 		return err

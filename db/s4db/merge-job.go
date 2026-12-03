@@ -278,7 +278,7 @@ func (s *scheduler) mergeRuns(pick mergePick, chunks []uint64, more func() (uint
 		// Drop a tombstone at the bottom. Write the rest.
 		if !ent.del || !pick.bottom {
 			if rb == nil {
-				rb = newRunBuilder(s.db.s, chunks, more)
+				rb = newRunBuilder(s.db.s, chunks, more, !s.db.opts.WritePartialPages)
 			}
 			if err := rb.add(key, ent.val); err != nil {
 				return nil, nil, err

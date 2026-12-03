@@ -5,8 +5,18 @@ import (
 )
 
 // pageSize is the unit of the header area: the header, the slot page and the
-// two superblocks.
+// two superblocks. It is also the page the writes pad to (padPage).
 const pageSize = 4096
+
+// padPage extends b with zeros to a whole number of pages, so a write of b at
+// a page-aligned offset covers whole pages and the filesystem never reads a
+// page it no longer caches to complete the write, under the inode lock every
+// other write to the file waits on. The bytes after b up to the page boundary
+// must be free space the caller owns.
+func padPage(b []byte) []byte {
+	n := (len(b) + pageSize - 1) &^ (pageSize - 1)
+	return append(b, make([]byte, n-len(b))...)
+}
 
 // chunkSize is the unit of allocation: every log, value, run and manifest
 // allocation is whole chunks, so free space never fragments.

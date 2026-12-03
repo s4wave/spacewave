@@ -107,7 +107,7 @@ func TestRunBuilderRoundTrip(t *testing.T) {
 		}
 		next++
 		return next - 1, nil
-	})
+	}, true)
 
 	// Build a run of keys whose values fill more than one partition.
 	const n = 20000
@@ -125,6 +125,12 @@ func TestRunBuilderRoundTrip(t *testing.T) {
 	meta.id = 16
 	if meta.count != n || len(meta.chunks) <= 2 || len(rb.parts) < 2 {
 		t.Fatalf("meta %+v in %d partitions", meta, len(rb.parts))
+	}
+
+	// Each chunk write covered whole pages, so the filesystem read none to
+	// complete it.
+	if rb.written%pageSize != 0 {
+		t.Fatalf("the builder wrote %d bytes, a partial page", rb.written)
 	}
 
 	// The chunks it asked for left the manifest's reservation alone.
