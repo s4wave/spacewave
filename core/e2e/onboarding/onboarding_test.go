@@ -213,6 +213,14 @@ func runOnboardingTests(m *testing.M) int {
 	// Bind the backend and controller testbed to one suite lifetime.
 	ctx, cancel := context.WithCancel(context.Background())
 	env = &testEnv{ctx: ctx, cancel: cancel}
+
+	// A device child of TestPublicationLanesConvertPending reaches its
+	// parent's coordinator through the parent's gate.
+	if gate := os.Getenv(lanesChildGateEnv); gate != "" {
+		env.cloudURL, env.accountOrigin = gate, "https://account.spacewave.app"
+		defer env.close()
+		return m.Run()
+	}
 	defer env.close()
 
 	// Build and start the coordinator.

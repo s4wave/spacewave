@@ -13,15 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aperturerobotics/controllerbus/controller/loader"
-	"github.com/aperturerobotics/controllerbus/controller/resolver"
 	"github.com/aperturerobotics/util/ulid"
-	storage_volume "github.com/s4wave/spacewave/bldr/storage/volume"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/space"
-	"github.com/s4wave/spacewave/db/volume"
-	volume_controller "github.com/s4wave/spacewave/db/volume/controller"
 	"github.com/s4wave/spacewave/db/world"
 )
 
@@ -182,40 +177,12 @@ func runAnchorBootstrap(t *testing.T, bootstrap bool) {
 
 // dropVerifiedContent removes the content of soID's verified cache in the
 // account's object store: the record's peer and cloud states and both state
-// logs. The config anchor and its retained history stay. It mounts the
-// account's storage Volume with the provider's own config, so the provider
-// shares the mount, which s holds until it is released.
+// logs. The config anchor and its retained history stay.
 func dropVerifiedContent(ctx context.Context, t *testing.T, s *catalogStack, accountID string, soID string) {
 	t.Helper()
 
-	// Mount the account's storage Volume as the provider does.
-	volID := provider_spacewave.StorageVolumeID(accountID)
-	volCtrl, _, volRef, err := loader.WaitExecControllerRunningTyped[volume.Controller](
-		ctx,
-		s.tb.Bus,
-		resolver.NewLoadControllerWithConfig(&storage_volume.Config{
-			StorageId:       "default",
-			StorageVolumeId: volID,
-			VolumeConfig:    &volume_controller.Config{VolumeIdAlias: []string{volID}},
-		}),
-		nil,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.rels = append(s.rels, volRef.Release)
-	vol, err := volCtrl.GetVolume(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	// Open the account's object store.
-	handle, _, ref, err := volume.ExBuildObjectStoreAPI(ctx, s.tb.Bus, false, provider_spacewave.AccountStateCacheID(accountID), vol.GetID(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ref.Release()
-	tx, err := handle.GetObjectStore().NewTransaction(ctx, true)
+	tx, err := accountObjectStore(ctx, t, s, accountID).NewTransaction(ctx, true)
 	if err != nil {
 		t.Fatal(err)
 	}

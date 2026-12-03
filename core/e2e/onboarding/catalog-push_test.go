@@ -333,13 +333,13 @@ type lineCounts struct {
 
 // Levels returns the levels the hook sees.
 func (c *lineCounts) Levels() []logrus.Level {
-	return []logrus.Level{logrus.WarnLevel, logrus.DebugLevel}
+	return []logrus.Level{logrus.WarnLevel, logrus.InfoLevel, logrus.DebugLevel}
 }
 
 // Fire counts the entry when its message is counted.
 func (c *lineCounts) Fire(e *logrus.Entry) error {
 	switch e.Message {
-	case catalogPulledLine, catalogPushedPageLine, catalogPackLine, anchorHeldLine, anchorInvalidLine:
+	case catalogPulledLine, catalogPushedPageLine, catalogPackLine, anchorHeldLine, anchorInvalidLine, freesOnLine:
 		c.mtx.Lock()
 		c.counts[e.Message]++
 		c.mtx.Unlock()
