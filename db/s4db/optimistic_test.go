@@ -252,14 +252,13 @@ func TestOptimisticFlushConflict(t *testing.T) {
 	set("q/3", []byte("1"))
 	set("q/5", []byte("1"))
 
-	// flushPast writes enough other keys to pass the budget but stay
-	// within the stall point, past which a flush keeps no memtable, since
-	// large values live outside the memtable, then waits for the
-	// background flush to pass seq, and returns the commit it flushed
-	// through.
-	flushPast := func(seq uint64) uint64 {
+	// flushOver writes n other keys and waits for the background flush to
+	// pass seq, checking that the flush kept the memtable it replaced as
+	// keep says, and returns the commit it flushed through.
+	flushOver := func(seq uint64, n int, keep bool) uint64 {
+		t.Helper()
 		err := kvtx.RunTransaction(ctx, true, open, func(ctx context.Context, tx kvtx.Tx) error {
-			for i := range 1200 {
+			for i := range n {
 				if err := tx.Set(ctx, []byte("z/"+strconv.Itoa(i)), []byte("1")); err != nil {
 					return err
 				}
@@ -276,8 +275,18 @@ func TestOptimisticFlushConflict(t *testing.T) {
 			}
 			time.Sleep(5 * time.Millisecond)
 		}
-		return db.cur.Load().flushed
+		st := db.cur.Load()
+		if kept := st.kept != nil; kept != keep {
+			t.Fatalf("flush through %d kept the memtable: %v; want %v", st.flushed, kept, keep)
+		}
+		return st.flushed
 	}
+
+	// flushPast passes the budget but stays within the stall point, so the
+	// flush keeps the memtable it replaces when ranges are on, and dropPast
+	// passes the stall point, so the flush keeps none.
+	flushPast := func(seq uint64) uint64 { return flushOver(seq, 1200, rangesOn()) }
+	dropPast := func(seq uint64) uint64 { return flushOver(seq, 4096, false) }
 
 	// run reads a, or with scan set scans q/1 through q/5 in two seeks
 	// whose ranges share q/3 until a case writes q/2 or q/4, and writes b
@@ -324,6 +333,7 @@ func TestOptimisticFlushConflict(t *testing.T) {
 		{"second range flushed", false, true, func(snap uint64) { set("q/4", []byte("1")); flushPast(snap) }, 2},
 		{"first range flushed", false, true, func(snap uint64) { set("q/2", []byte("1")); flushPast(snap) }, 2},
 		{"outside range flushed", false, true, func(snap uint64) { set("q/6", []byte("1")); flushPast(snap) }, 1},
+		{"oversized memtable flushed", false, true, func(snap uint64) { set("q/6", []byte("2")); dropPast(snap) }, 2},
 		{"two flushes", false, false, func(snap uint64) { flushPast(flushPast(snap)) }, 2},
 		{"ranges off", true, false, func(snap uint64) { flushPast(snap) }, 2},
 	} {
