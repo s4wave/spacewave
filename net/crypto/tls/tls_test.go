@@ -51,9 +51,16 @@ func TestIdentityHandshakeWithEd25519CertificateKey(t *testing.T) {
 		}
 	}
 
-	// Verify that each handshake publishes the authenticated remote peer key.
+	// Verify that each handshake publishes the authenticated remote peer key
+	// and negotiates hybrid post-quantum X25519MLKEM768 key exchange.
 	assertPeerKey(t, serverKeyCh, serverPriv.GetPublic(), "server")
 	assertPeerKey(t, clientKeyCh, clientPriv.GetPublic(), "client")
+	if got := clientTLS.ConnectionState().CurveID; got != tls.X25519MLKEM768 {
+		t.Fatalf("client negotiated CurveID = %v, want %v", got, tls.X25519MLKEM768)
+	}
+	if got := serverTLS.ConnectionState().CurveID; got != tls.X25519MLKEM768 {
+		t.Fatalf("server negotiated CurveID = %v, want %v", got, tls.X25519MLKEM768)
+	}
 }
 
 func generateHostKey(t *testing.T) crypto.PrivKey {
