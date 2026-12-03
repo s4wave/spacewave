@@ -189,6 +189,31 @@ func (t orderedCommitTx) Commit(ctx context.Context) error {
 	return CommitOrdered(ctx, t.Tx)
 }
 
+// CommitOrdered commits the transaction as Commit does.
+func (t orderedCommitTx) CommitOrdered(ctx context.Context) error {
+	return t.Commit(ctx)
+}
+
+// AtCommit defers fn to the commit of the wrapped transaction.
+func (t orderedCommitTx) AtCommit(ctx context.Context, fn func(ctx context.Context, tx Tx) error) error {
+	return AtCommit(ctx, t.Tx, fn)
+}
+
+// GetBatch reads keys in one batch when the wrapped transaction can.
+func (t orderedCommitTx) GetBatch(ctx context.Context, keys [][]byte) ([][]byte, []bool, error) {
+	return GetBatch(ctx, t.Tx, keys)
+}
+
+// ExistsBatch tests keys in one batch when the wrapped transaction can.
+func (t orderedCommitTx) ExistsBatch(ctx context.Context, keys [][]byte) ([]bool, error) {
+	return ExistsBatch(ctx, t.Tx, keys)
+}
+
+// Prefetch prefetches keys when the wrapped transaction can.
+func (t orderedCommitTx) Prefetch(ctx context.Context, keys [][]byte) error {
+	return Prefetch(ctx, t.Tx, keys)
+}
+
 // OrderedCommitStore is a store whose write transactions implement
 // OrderedCommitTx. WaitDurable waits for durability without forcing a flush.
 type OrderedCommitStore interface {
@@ -252,3 +277,10 @@ type ReadOnlyStore interface {
 	// ReadOnly reports whether the store refuses every write transaction.
 	ReadOnly() bool
 }
+
+// _ is a type assertion
+var (
+	_ OrderedCommitTx  = orderedCommitTx{}
+	_ AtCommitTxOps    = orderedCommitTx{}
+	_ BatchExistsTxOps = orderedCommitTx{}
+)

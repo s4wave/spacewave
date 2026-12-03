@@ -83,5 +83,16 @@ func (i *Iterator) Close() {
 	i.it.Close()
 }
 
+// ShowDeleted makes the wrapped iterator stand on deleted keys when it can,
+// and reports whether it does.
+func (i *Iterator) ShowDeleted() bool {
+	return kvtx.ShowDeleted(i.it)
+}
+
+// Deleted reports whether the wrapped iterator stands on a deleted key.
+func (i *Iterator) Deleted() bool {
+	return kvtx.Deleted(i.it)
+}
+
 // _ is a type assertion
-var _ kvtx.Iterator = (*Iterator)(nil)
+var _ kvtx.DeletedIterator = (*Iterator)(nil)

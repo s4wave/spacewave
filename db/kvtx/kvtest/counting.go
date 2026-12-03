@@ -8,10 +8,10 @@ import (
 )
 
 // CountingStore counts the transactions and the operations made on a store.
-// It forwards atomic commit and writer queue support, so a Volume over it
-// keeps liveness as it would over the store itself.
+// It forwards every optional store and transaction interface, so a Volume
+// over it runs as it would over the store itself.
 type CountingStore struct {
-	kvtx.Store
+	kvtx.ForwardStore
 	txns, writeTxns, reads, steps, writes atomic.Uint64
 	// maxWriteOps is the most operations one write transaction made since
 	// the last ResetMax.
@@ -23,7 +23,7 @@ type CountingStore struct {
 
 // NewCountingStore returns a CountingStore over store.
 func NewCountingStore(store kvtx.Store) *CountingStore {
-	return &CountingStore{Store: store}
+	return &CountingStore{ForwardStore: kvtx.ForwardStore{Store: store}}
 }
 
 // Counts returns the operations counted so far.
@@ -60,25 +60,6 @@ func (s *CountingStore) NewTransaction(ctx context.Context, write bool) (kvtx.Tx
 	return &countingTx{Tx: tx, s: s, write: write}, nil
 }
 
-// SupportsAtomicCommit reports whether the counted store commits atomically.
-func (s *CountingStore) SupportsAtomicCommit() bool {
-	a, ok := s.Store.(kvtx.AtomicCommitStore)
-	return ok && a.SupportsAtomicCommit()
-}
-
-// SupportsBoundReads reports whether the counted store honors
-// kvtx.WithBoundReads.
-func (s *CountingStore) SupportsBoundReads() bool {
-	b, ok := s.Store.(kvtx.BoundReadsStore)
-	return ok && b.SupportsBoundReads()
-}
-
-// WritersWaiting reports whether a writer waits on the counted store.
-func (s *CountingStore) WritersWaiting() bool {
-	w, ok := s.Store.(kvtx.WriterQueueStore)
-	return ok && w.WritersWaiting()
-}
-
 // countingTx counts the operations of one transaction.
 type countingTx struct {
 	kvtx.Tx
@@ -103,6 +84,20 @@ func (t *countingTx) count(n *atomic.Uint64) {
 func (t *countingTx) Commit(ctx context.Context) error {
 	t.end()
 	return t.Tx.Commit(ctx)
+}
+
+// CommitOrdered ends the counted transaction and commits it ordered.
+func (t *countingTx) CommitOrdered(ctx context.Context) error {
+	t.end()
+	return kvtx.CommitOrdered(ctx, t.Tx)
+}
+
+// AtCommit defers fn to the commit, handing fn this transaction so its
+// operations are counted.
+func (t *countingTx) AtCommit(ctx context.Context, fn func(context.Context, kvtx.Tx) error) error {
+	return kvtx.AtCommit(ctx, t.Tx, func(ctx context.Context, _ kvtx.Tx) error {
+		return fn(ctx, t)
+	})
 }
 
 // Discard ends the counted transaction and discards it.
@@ -227,8 +222,20 @@ func (i *countingIterator) Seek(k []byte) error {
 	return i.Iterator.Seek(k)
 }
 
+// ShowDeleted makes the wrapped iterator stand on deleted keys when it can.
+func (i *countingIterator) ShowDeleted() bool {
+	return kvtx.ShowDeleted(i.Iterator)
+}
+
+// Deleted reports whether the wrapped iterator stands on a deleted key.
+func (i *countingIterator) Deleted() bool {
+	return kvtx.Deleted(i.Iterator)
+}
+
 // _ is a type assertion
 var (
-	_ kvtx.AtomicCommitStore = (*CountingStore)(nil)
-	_ kvtx.WriterQueueStore  = (*CountingStore)(nil)
+	_ kvtx.OrderedCommitStore = (*CountingStore)(nil)
+	_ kvtx.OrderedCommitTx    = (*countingTx)(nil)
+	_ kvtx.AtCommitTxOps      = (*countingTx)(nil)
+	_ kvtx.DeletedIterator    = (*countingIterator)(nil)
 )

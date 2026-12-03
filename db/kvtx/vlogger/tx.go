@@ -67,6 +67,15 @@ func (t *Tx) GetBatch(ctx context.Context, keys [][]byte) (values [][]byte, foun
 	return kvtx.GetBatch(ctx, t.Tx, keys)
 }
 
+// ExistsBatch tests multiple keys.
+func (t *Tx) ExistsBatch(ctx context.Context, keys [][]byte) (found []bool, err error) {
+	t.le.Debugf("ExistsBatch(keys=%d) start", len(keys))
+	defer func() {
+		t.le.Debugf("ExistsBatch(keys=%d) => err(%v)", len(keys), err)
+	}()
+	return kvtx.ExistsBatch(ctx, t.Tx, keys)
+}
+
 // Prefetch prefetches keys.
 func (t *Tx) Prefetch(ctx context.Context, keys [][]byte) (err error) {
 	t.le.Debugf("Prefetch(keys=%d) start", len(keys))
@@ -255,8 +264,18 @@ func (t *Tx) CommitOrdered(ctx context.Context) error {
 	return t.commit(ctx, true)
 }
 
+// AtCommit defers fn to the wrapped transaction's commit, handing fn this
+// logger so the deferred writes are logged like the body's.
+func (t *Tx) AtCommit(ctx context.Context, fn func(context.Context, kvtx.Tx) error) error {
+	return kvtx.AtCommit(ctx, t.Tx, func(ctx context.Context, _ kvtx.Tx) error {
+		return fn(ctx, t)
+	})
+}
+
 // _ is a type assertion
 var (
-	_ kvtx.Tx            = (*Tx)(nil)
-	_ kvtx.PrefetchTxOps = (*Tx)(nil)
+	_ kvtx.Tx               = (*Tx)(nil)
+	_ kvtx.PrefetchTxOps    = (*Tx)(nil)
+	_ kvtx.AtCommitTxOps    = (*Tx)(nil)
+	_ kvtx.BatchExistsTxOps = (*Tx)(nil)
 )

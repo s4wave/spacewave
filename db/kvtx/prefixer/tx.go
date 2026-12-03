@@ -53,6 +53,18 @@ func (t *tx) GetBatch(ctx context.Context, keys [][]byte) ([][]byte, []bool, err
 	return kvtx.GetBatch(ctx, t.lower, prefixed)
 }
 
+// ExistsBatch tests multiple keys.
+func (t *tx) ExistsBatch(ctx context.Context, keys [][]byte) ([]bool, error) {
+	prefixed := make([][]byte, len(keys))
+	for i, key := range keys {
+		if len(key) == 0 {
+			return nil, kvtx.ErrEmptyKey
+		}
+		prefixed[i] = t.getKey(key)
+	}
+	return kvtx.ExistsBatch(ctx, t.lower, prefixed)
+}
+
 // Prefetch prefetches the prefixed keys.
 func (t *tx) Prefetch(ctx context.Context, keys [][]byte) error {
 	prefixed := make([][]byte, len(keys))
@@ -162,7 +174,9 @@ func (t *tx) Discard() {
 
 // _ is a type assertion
 var (
-	_ kvtx.OrderedCommitTx = (*tx)(nil)
-	_ kvtx.PrefetchTxOps   = (*tx)(nil)
-	_ kvtx.AtCommitTxOps   = (*tx)(nil)
+	_ kvtx.OrderedCommitTx  = (*tx)(nil)
+	_ kvtx.PrefetchTxOps    = (*tx)(nil)
+	_ kvtx.AtCommitTxOps    = (*tx)(nil)
+	_ kvtx.BatchTxOps       = (*tx)(nil)
+	_ kvtx.BatchExistsTxOps = (*tx)(nil)
 )

@@ -278,8 +278,8 @@ func coverMarks(ctx context.Context, tx kvtx.Tx, marks []Mark) (int64, error) {
 // then, and sets delta's evictable bytes. Its reads are not validated, so an
 // optimistic marker transaction never conflicts with an eviction pass, a
 // repair or another marker over the eviction metadata. A transaction that
-// holds the writer from its start, as every Volume marker transaction does,
-// runs it at once.
+// holds the writer from its start, as a locked Volume put does, runs it at
+// once; an optimistic put defers it to its commit.
 //
 // Invariant: no committed marker leaves its block's bytes counted as
 // evictable by an indexed entry. The policy flips on before an enabling

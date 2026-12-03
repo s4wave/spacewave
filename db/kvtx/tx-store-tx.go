@@ -259,6 +259,12 @@ func (t *TxStoreTx) Commit(ctx context.Context) error {
 	return t.discardOnce()
 }
 
+// CommitOrdered ends the view as Commit does. The underlying transaction's
+// owner commits it, and with it decides its ordering.
+func (t *TxStoreTx) CommitOrdered(ctx context.Context) error {
+	return t.Commit(ctx)
+}
+
 // Discard cancels the transaction.
 // If called after Commit, does nothing.
 // Cannot return an error.
@@ -294,7 +300,8 @@ func (t *TxStoreTx) discardOnce() error {
 
 // _ is a type assertion
 var (
-	_ Tx            = (*TxStoreTx)(nil)
-	_ PrefetchTxOps = (*TxStoreTx)(nil)
-	_ AtCommitTxOps = (*TxStoreTx)(nil)
+	_ Tx              = (*TxStoreTx)(nil)
+	_ PrefetchTxOps   = (*TxStoreTx)(nil)
+	_ AtCommitTxOps   = (*TxStoreTx)(nil)
+	_ OrderedCommitTx = (*TxStoreTx)(nil)
 )

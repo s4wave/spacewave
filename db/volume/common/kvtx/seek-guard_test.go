@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -15,6 +16,8 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/kvtx"
+	kvtx_kvtest "github.com/s4wave/spacewave/db/kvtx/kvtest"
+	"github.com/s4wave/spacewave/db/s4db"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 	"github.com/tidwall/btree"
 )
@@ -28,8 +31,9 @@ const maxWriteTombstones = 1
 // seekGuard reports a writer that iterates over too many deleted liveness keys.
 // The deletion history follows the backing store across Volume opens.
 type seekGuard struct {
-	// Store opens the backing transactions.
-	kvtx.Store
+	// ForwardStore opens the backing transactions and answers the backing
+	// store's optional queries.
+	kvtx.ForwardStore
 	// t receives failures even when the caller handles the transaction error.
 	t *testing.T
 	// mtx orders committed deletion history across writer handoffs.
@@ -43,7 +47,7 @@ type seekGuard struct {
 
 // newSeekGuard guards the write transactions of store.
 func newSeekGuard(t *testing.T, store kvtx.Store) *seekGuard {
-	return &seekGuard{Store: store, t: t, deleted: btree.NewBTreeG(cmp.Less[string])}
+	return &seekGuard{ForwardStore: kvtx.ForwardStore{Store: store}, t: t, deleted: btree.NewBTreeG(cmp.Less[string])}
 }
 
 // newGuardedStore builds the store shared by in-memory Volume test opens.
@@ -72,47 +76,6 @@ func (s *seekGuard) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, er
 		reported:   make(map[string]bool),
 		optimistic: canDefer && kvtx.IsOptimisticContext(ctx),
 	}, nil
-}
-
-// SupportsAtomicCommit forwards the store's atomicity contract.
-func (s *seekGuard) SupportsAtomicCommit() bool {
-	store, ok := s.Store.(kvtx.AtomicCommitStore)
-	return ok && store.SupportsAtomicCommit()
-}
-
-// SupportsBoundReads forwards whether the backing store bounds reads, which
-// its transactions keep under the guard.
-func (s *seekGuard) SupportsBoundReads() bool {
-	store, ok := s.Store.(kvtx.BoundReadsStore)
-	return ok && store.SupportsBoundReads()
-}
-
-// WritersWaiting forwards the backing store's writer queue.
-func (s *seekGuard) WritersWaiting() bool {
-	store, ok := s.Store.(kvtx.WriterQueueStore)
-	return ok && store.WritersWaiting()
-}
-
-// orderedSeekGuard preserves ordered commits on a durable test store.
-type orderedSeekGuard struct {
-	*seekGuard
-	// ordered is the backing store's durability fence.
-	ordered kvtx.OrderedCommitStore
-}
-
-// newOrderedSeekGuard guards a store without changing its durability contract.
-func newOrderedSeekGuard(t *testing.T, store kvtx.OrderedCommitStore) *orderedSeekGuard {
-	return &orderedSeekGuard{seekGuard: newSeekGuard(t, store), ordered: store}
-}
-
-// Sync makes the backing store's commits durable.
-func (s *orderedSeekGuard) Sync(ctx context.Context) error {
-	return s.ordered.Sync(ctx)
-}
-
-// WaitDurable waits for the backing store's durability fence.
-func (s *orderedSeekGuard) WaitDurable(ctx context.Context) error {
-	return s.ordered.WaitDurable(ctx)
 }
 
 // seekGuardTx tracks mutations and iteration in one write transaction.
@@ -615,15 +578,43 @@ func (i *seekGuardIterator) moved(from []byte, advance bool) error {
 
 // _ checks the store, transaction and iterator contracts.
 var (
-	_ kvtx.AtomicCommitStore  = (*seekGuard)(nil)
-	_ kvtx.WriterQueueStore   = (*seekGuard)(nil)
-	_ kvtx.OrderedCommitStore = (*orderedSeekGuard)(nil)
+	_ kvtx.OrderedCommitStore = (*seekGuard)(nil)
 	_ kvtx.OrderedCommitTx    = (*seekGuardTx)(nil)
 	_ kvtx.AtCommitTxOps      = (*seekGuardTx)(nil)
 	_ kvtx.DeletedIterator    = (*seekGuardIterator)(nil)
 )
 
-// CaptureDurability forwards the fixed backing-store prefix.
-func (s *orderedSeekGuard) CaptureDurability() kvtx.DurabilityPosition {
-	return s.ordered.CaptureDurability()
+// TestSeekGuardForwards checks that the guard, its write transaction and its
+// iterator implement every optional interface s4db's own types do, so a
+// Volume test over the guard runs the store's real paths.
+func TestSeekGuardForwards(t *testing.T) {
+	// Open an s4db store and read its own transaction and iterator types.
+	ctx := t.Context()
+	db, err := s4db.Open(filepath.Join(t.TempDir(), "guard.s4db"), s4db.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	baseTx, baseIt := openGuardTypes(ctx, t, db)
+
+	// Check the guard against them.
+	guard := newSeekGuard(t, db)
+	kvtx_kvtest.RequireForwards(t, guard, db, kvtx.StoreExtensions)
+	tx, it := openGuardTypes(ctx, t, guard)
+	kvtx_kvtest.RequireForwards(t, tx, baseTx, kvtx.TxExtensions)
+	kvtx_kvtest.RequireForwards(t, it, baseIt, kvtx.IteratorExtensions)
+}
+
+// openGuardTypes opens a write transaction of store and an iterator in it,
+// closes both and returns them for their types.
+func openGuardTypes(ctx context.Context, t *testing.T, store kvtx.Store) (kvtx.Tx, kvtx.Iterator) {
+	t.Helper()
+	tx, err := store.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	it := tx.Iterate(ctx, nil, true, false)
+	it.Close()
+	return tx, it
 }

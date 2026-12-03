@@ -25,7 +25,7 @@ func openOptimisticVolume(t *testing.T) *Volume {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	v, err := NewVolume(ctx, "test/optimistic", store_kvkey.NewDefaultKVKey(), newOrderedSeekGuard(t, db), &store_kvtx.Config{}, false, false, nil, nil)
+	v, err := NewVolume(ctx, "test/optimistic", store_kvkey.NewDefaultKVKey(), newSeekGuard(t, db), &store_kvtx.Config{}, false, false, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func testPutsLoseNone(t *testing.T, optimistic bool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	v, clk := openLivenessVolume(t, newOrderedSeekGuard(t, db), true)
+	v, clk := openLivenessVolume(t, newSeekGuard(t, db), true)
 	v.optimisticPuts = optimistic
 	observePuts(v)
 

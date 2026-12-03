@@ -10,14 +10,14 @@ import (
 
 // VLoggerStore wraps a KVTx store to verbosely log all operations.
 type VLoggerStore struct {
-	kvtx.Store
+	kvtx.ForwardStore
 	le    *logrus.Entry
 	txInc atomic.Uint64
 }
 
 // NewVLogger constructs a new VLoggerStore wrapping store.
 func NewVLogger(le *logrus.Entry, store kvtx.Store) *VLoggerStore {
-	return &VLoggerStore{le: le, Store: store}
+	return &VLoggerStore{le: le, ForwardStore: kvtx.ForwardStore{Store: store}}
 }
 
 // Unwrap returns the underlying store.
@@ -40,53 +40,6 @@ func (l *VLoggerStore) NewTransaction(ctx context.Context, write bool) (kvtx.Tx,
 	}
 	le.Debugf("NewTransaction(%v) => success", write)
 	return NewTx(le, ntx), nil
-}
-
-// SupportsAtomicCommit reports whether the wrapped store commits atomically.
-func (l *VLoggerStore) SupportsAtomicCommit() bool {
-	s, ok := l.Store.(kvtx.AtomicCommitStore)
-	return ok && s.SupportsAtomicCommit()
-}
-
-// SupportsBoundReads reports whether the wrapped store honors
-// kvtx.WithBoundReads.
-func (l *VLoggerStore) SupportsBoundReads() bool {
-	s, ok := l.Store.(kvtx.BoundReadsStore)
-	return ok && s.SupportsBoundReads()
-}
-
-// WritersWaiting reports whether a writer waits on the wrapped store.
-func (l *VLoggerStore) WritersWaiting() bool {
-	s, ok := l.Store.(kvtx.WriterQueueStore)
-	return ok && s.WritersWaiting()
-}
-
-// ReadOnly reports whether the wrapped store refuses every write.
-func (l *VLoggerStore) ReadOnly() bool {
-	s, ok := l.Store.(kvtx.ReadOnlyStore)
-	return ok && s.ReadOnly()
-}
-
-// Sync makes the wrapped store's ordered commits durable. Other stores complete
-// every commit durably and have no outstanding prefix.
-func (l *VLoggerStore) Sync(ctx context.Context) error {
-	if store, ok := l.Store.(kvtx.OrderedCommitStore); ok {
-		return store.Sync(ctx)
-	}
-	return nil
-}
-
-// WaitDurable waits for the wrapped store's current prefix without forcing it.
-func (l *VLoggerStore) WaitDurable(ctx context.Context) error {
-	return l.CaptureDurability().Wait(ctx)
-}
-
-// CaptureDurability preserves the backing store's exact fixed prefix.
-func (l *VLoggerStore) CaptureDurability() kvtx.DurabilityPosition {
-	if store, ok := l.Store.(kvtx.OrderedCommitStore); ok {
-		return store.CaptureDurability()
-	}
-	return kvtx.DurabilityPosition{}
 }
 
 // _ is a type assertion

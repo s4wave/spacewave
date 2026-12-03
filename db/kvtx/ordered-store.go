@@ -8,19 +8,18 @@ import "context"
 // rewind to an earlier durable point, such as an index derived from other
 // durable state.
 type OrderedStore struct {
-	// store is the store beneath.
-	store Store
+	ForwardStore
 }
 
 // NewOrderedStore wraps store so its write transactions commit ordered.
 func NewOrderedStore(store Store) *OrderedStore {
-	return &OrderedStore{store: store}
+	return &OrderedStore{ForwardStore: ForwardStore{Store: store}}
 }
 
 // NewTransaction returns a transaction whose Commit is ordered when write is
 // set.
 func (s *OrderedStore) NewTransaction(ctx context.Context, write bool) (Tx, error) {
-	tx, err := s.store.NewTransaction(ctx, write)
+	tx, err := s.Store.NewTransaction(ctx, write)
 	if err != nil || !write {
 		return tx, err
 	}

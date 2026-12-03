@@ -164,6 +164,9 @@ func (v *Volume) withDirectRun(
 	if v.directClosed {
 		return volume.ErrVolumeClosed
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	// Run fn in each attempt, keeping the last.
 	var last *directTx
@@ -417,8 +420,8 @@ func (v *Volume) PrepareOwnedBlockBatch(ctx context.Context, bucketID string, en
 	return existed, err
 }
 
-// putEntries stores entries through direct, as withDirectPut returns it, after refusing new data below the disk reserve. Land
-// decides what a block without its child list does.
+// putEntries stores entries through direct, as withDirectPut returns it,
+// after refusing new data below the disk reserve.
 func (v *Volume) putEntries(
 	ctx context.Context,
 	direct func(context.Context, func(*physicalTx) error) error,

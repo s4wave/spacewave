@@ -27,7 +27,7 @@ const (
 // delegated unchanged. Its counters let tests reject helper-only mocks that
 // skip backend opening or body execution.
 type FaultStore struct {
-	store    kvtx.Store
+	kvtx.ForwardStore
 	boundary FaultBoundary
 
 	mu                sync.Mutex
@@ -40,14 +40,14 @@ type FaultStore struct {
 
 // NewFaultStore constructs a deterministic one-shot fault wrapper around store.
 func NewFaultStore(store kvtx.Store, boundary FaultBoundary) *FaultStore {
-	return &FaultStore{store: store, boundary: boundary}
+	return &FaultStore{ForwardStore: kvtx.ForwardStore{Store: store}, boundary: boundary}
 }
 
 // NewTransaction opens a transaction from the wrapped store and records the
 // real attempt. The returned transaction delegates all unselected operations.
 func (s *FaultStore) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, error) {
 	// Open a real transaction through the wrapped store.
-	tx, err := s.store.NewTransaction(ctx, write)
+	tx, err := s.Store.NewTransaction(ctx, write)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +58,7 @@ func (s *FaultStore) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, e
 	attempt := s.opened
 	s.mu.Unlock()
 
-	return &faultTx{FaultStore: s, Tx: tx, attempt: attempt}, nil
+	return &faultTx{Tx: tx, store: s, attempt: attempt}, nil
 }
 
 // Opened reports how many transactions the wrapped store opened.
@@ -117,24 +117,54 @@ func (s *FaultStore) recordDelegatedCommit() {
 
 // faultTx delegates every operation except the selected fault boundary.
 type faultTx struct {
-	*FaultStore
 	kvtx.Tx
+	store   *FaultStore
 	attempt int
 }
 
+// Commit fails at the selected boundary and commits otherwise.
 func (t *faultTx) Commit(ctx context.Context) error {
-	if t.inject(FaultBeforeCommit) {
+	return t.commit(ctx, t.Tx.Commit)
+}
+
+// CommitOrdered fails at the selected boundary as Commit does, and commits
+// ordered otherwise.
+func (t *faultTx) CommitOrdered(ctx context.Context) error {
+	return t.commit(ctx, func(ctx context.Context) error {
+		return kvtx.CommitOrdered(ctx, t.Tx)
+	})
+}
+
+// commit injects the commit fault once, or runs commit and records it.
+func (t *faultTx) commit(ctx context.Context, commit func(context.Context) error) error {
+	if t.store.inject(FaultBeforeCommit) {
 		return kvtx.ErrInvalidSnapshot
 	}
-	err := t.Tx.Commit(ctx)
+	err := commit(ctx)
 	if err == nil {
-		t.recordDelegatedCommit()
+		t.store.recordDelegatedCommit()
 	}
 	return err
 }
 
+// AtCommit defers fn to the wrapped transaction's commit.
+func (t *faultTx) AtCommit(ctx context.Context, fn func(context.Context, kvtx.Tx) error) error {
+	return kvtx.AtCommit(ctx, t.Tx, fn)
+}
+
+// GetBatch reads keys in one batch when the wrapped transaction can.
+func (t *faultTx) GetBatch(ctx context.Context, keys [][]byte) ([][]byte, []bool, error) {
+	return kvtx.GetBatch(ctx, t.Tx, keys)
+}
+
+// ExistsBatch tests keys in one batch when the wrapped transaction can.
+func (t *faultTx) ExistsBatch(ctx context.Context, keys [][]byte) ([]bool, error) {
+	return kvtx.ExistsBatch(ctx, t.Tx, keys)
+}
+
+// Discard records the attempt's discard and discards it.
 func (t *faultTx) Discard() {
-	t.recordDiscard(t.attempt)
+	t.store.recordDiscard(t.attempt)
 	t.Tx.Discard()
 }
 
@@ -144,6 +174,7 @@ func (t *faultTx) Attempt() int {
 }
 
 var (
-	_ kvtx.Store = (*FaultStore)(nil)
-	_ kvtx.Tx    = (*faultTx)(nil)
+	_ kvtx.Store           = (*FaultStore)(nil)
+	_ kvtx.OrderedCommitTx = (*faultTx)(nil)
+	_ kvtx.AtCommitTxOps   = (*faultTx)(nil)
 )

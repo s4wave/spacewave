@@ -50,7 +50,7 @@ func testLivenessSettleWriters(t *testing.T,
 		})
 		tr := testTree{}
 		listed, cut := pairs(t, tr, 150)
-		v, clk := oldStoreOn(t, newOrderedSeekGuard(t, store), tr, "A", listed, cut...)
+		v, clk := oldStoreOn(t, newSeekGuard(t, store), tr, "A", listed, cut...)
 		verify(t, v, tr, "A")
 		reached := func(b int) []string {
 			s := strconv.Itoa(b)
@@ -191,7 +191,7 @@ func testLivenessSettleWriters(t *testing.T,
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = db.Close() })
-		store := newOrderedSeekGuard(t, db)
+		store := newSeekGuard(t, db)
 		tr := testTree{}
 		tr.add(t, "A")
 		tr.add(t, "K")

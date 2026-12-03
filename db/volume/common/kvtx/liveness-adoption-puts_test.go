@@ -144,7 +144,7 @@ func testLivenessAdoptionPuts(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = db.Close() })
-		store := newOrderedSeekGuard(t, db)
+		store := newSeekGuard(t, db)
 		setUnadopted(t, store)
 		v, vclk := openUnadoptedVolume(t, store)
 		ctx := t.Context()
@@ -238,7 +238,7 @@ func testLivenessAdoptionPuts(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = db.Close() })
-			store := newOrderedSeekGuard(t, db)
+			store := newSeekGuard(t, db)
 			setUnadopted(t, store)
 			v, _ := openUnadoptedVolume(t, store)
 			ctx := t.Context()
@@ -295,7 +295,7 @@ func testLivenessAdoptionPuts(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = db.Close() })
-		store := newOrderedSeekGuard(t, db)
+		store := newSeekGuard(t, db)
 		setUnadopted(t, store)
 		v, _ := openUnadoptedVolume(t, store)
 		ctx := t.Context()
@@ -395,7 +395,7 @@ func testLivenessAdoptionPuts(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = db.Close() })
-		store := newOrderedSeekGuard(t, db)
+		store := newSeekGuard(t, db)
 		v, _ := openLivenessVolume(t, store, true)
 		waitAdopted(t, v)
 		ctx := t.Context()
