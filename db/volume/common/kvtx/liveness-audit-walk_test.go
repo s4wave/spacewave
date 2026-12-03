@@ -28,6 +28,10 @@ func testLivenessAudit(t *testing.T) {
 		testAuditWalkStalled(t)
 	})
 
+	t.Run("streaming audit reads bytes", func(t *testing.T) {
+		testAuditWalkReadBytes(t)
+	})
+
 	for _, tc := range []struct {
 		name           string
 		audited, named bool
@@ -137,6 +141,64 @@ func testLivenessAudit(t *testing.T) {
 			}
 			requireAudit(t, v, 0)
 		})
+	}
+}
+
+// testAuditWalkReadBytes checks that a walk with ReadBytes reads every stored
+// named block and reports the one whose stored bytes no longer match its ref,
+// which a presence check passes.
+func testAuditWalkReadBytes(t *testing.T) {
+	v, _ := newLivenessVolume(t, false)
+	ctx := t.Context()
+	tr := testTree{}
+	c := tr.add(t, "C")
+	tr.add(t, "D")
+	tr.add(t, "R", "C", "D")
+	if err := v.SetBucketRoots(ctx, "b", tr.entries("C", "D", "R"), []block.NamedRoot{{Name: "main", Ref: tr["R"].Ref}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Flip C's stored bytes in place.
+	rm, err := c.MarshalKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := v.kvKey.GetBlockKey(rm)
+	tx, err := v.kvtxStore.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, found, err := tx.Get(ctx, key)
+	if err != nil || !found {
+		t.Fatalf("C is not stored: %v", err)
+	}
+	data = slices.Clone(data)
+	data[0] ^= 0xff
+	if err := tx.Set(ctx, key, data); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tx.Discard()
+
+	scratch, err := openAuditScratch(t, "walk.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer scratch.Close()
+	res, err := v.AuditWalk(ctx, scratch, block_gc.WalkOptions{Run: "read", Delay: -1, ReadBytes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Counts.GetListedAbsent() != 0 || res.Counts.GetCandidates() != 0 {
+		t.Fatalf("the walk found %d listed blocks absent and %d candidates, want none", res.Counts.GetListedAbsent(), res.Counts.GetCandidates())
+	}
+	if res.Unreadable != 1 || !slices.ContainsFunc(res.UnreadableSample, c.EqualsRef) {
+		t.Fatalf("the walk reported %d unreadable blocks %v, want C", res.Unreadable, res.UnreadableSample)
+	}
+	if res.BlocksRead != 2 {
+		t.Fatalf("the walk read %d blocks, want R and D", res.BlocksRead)
 	}
 }
 

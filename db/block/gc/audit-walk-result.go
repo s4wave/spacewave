@@ -32,4 +32,12 @@ type WalkResult struct {
 	// ListedAbsentSample lists up to sampleSize of the listed blocks
 	// without bytes this process found.
 	ListedAbsentSample []*block.BlockRef
+	// BlocksRead and BytesRead count the stored blocks this process read
+	// and verified under WalkOptions.ReadBytes, and their bytes.
+	BlocksRead, BytesRead uint64
+	// Unreadable counts the stored blocks this process could not read or
+	// whose bytes did not match their ref under WalkOptions.ReadBytes.
+	Unreadable uint64
+	// UnreadableSample lists up to sampleSize of them.
+	UnreadableSample []*block.BlockRef
 }

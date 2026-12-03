@@ -24,6 +24,8 @@ type debugVolumeAuditWalkArgs struct {
 	run string
 	// delay is how long a hole candidate waits before the walk rereads it.
 	delay time.Duration
+	// readBytes reads and verifies every stored named block.
+	readBytes bool
 }
 
 // BuildFlags returns the audit walk flags.
@@ -47,6 +49,11 @@ func (a *debugVolumeAuditWalkArgs) BuildFlags() []cli.Flag {
 			Value:       -1,
 			Destination: &a.delay,
 		},
+		&cli.BoolFlag{
+			Name:        "read-bytes",
+			Usage:       "read every stored named block and verify its bytes against its ref, reporting each that fails",
+			Destination: &a.readBytes,
+		},
 	}
 }
 
@@ -58,7 +65,7 @@ func (a *debugVolumeAuditWalkArgs) Run(c *cli.Context) error {
 	}
 	path := c.Args().First()
 	le := logrus.NewEntry(logrus.New())
-	res, err := auditWalkVolume(c.Context, le, path, a.scratch, block_gc.WalkOptions{Run: a.run, Delay: a.delay, Log: le})
+	res, err := auditWalkVolume(c.Context, le, path, a.scratch, block_gc.WalkOptions{Run: a.run, Delay: a.delay, Log: le, ReadBytes: a.readBytes})
 	if err != nil {
 		return err
 	}
@@ -148,6 +155,13 @@ func auditWalkFields(path string, res *block_gc.WalkResult) [][2]string {
 		{"Resumes", strconv.FormatUint(uint64(res.Resumes), 10)},
 		{"Restarted a stale or unreadable run", strconv.FormatBool(res.Restarted)},
 	}
+	if res.BlocksRead != 0 || res.Unreadable != 0 {
+		fields = append(fields,
+			[2]string{"Blocks read and verified", strconv.FormatUint(res.BlocksRead, 10)},
+			[2]string{"Bytes read", strconv.FormatUint(res.BytesRead, 10)},
+			[2]string{"Unreadable or corrupt blocks", strconv.FormatUint(res.Unreadable, 10)},
+		)
+	}
 
 	// Give the longest view of the Volume in each phase.
 	for _, phase := range []block_gc.WalkPhase{
@@ -165,6 +179,7 @@ func auditWalkFields(path string, res *block_gc.WalkResult) [][2]string {
 	// unconfirmed blocks.
 	fields = appendRefSample(fields, "Undercount sample", res.UndercountSample)
 	fields = appendRefSample(fields, "Listed without bytes sample", res.ListedAbsentSample)
+	fields = appendRefSample(fields, "Unreadable sample", res.UnreadableSample)
 	for _, h := range res.UnconfirmedSample {
 		fields = append(fields, [2]string{"Unconfirmed sample", h.Ref.MarshalString() + " " + h.Class.String()})
 	}
@@ -185,7 +200,10 @@ func newDebugVolumeAuditWalkCommand() *cli.Command {
 			"classing what is still absent by whether a held root, only a lapsed root, or no root reaches it. It removes " +
 			"the scratch store once the walk finishes. Run it only on a stopped volume: a block named by more than 4,096 " +
 			"edges is checked across several views, and any write between them leaves it unchecked and counted wide. " +
-			"Undercounts are checked only on an adopted volume; on any other, each listed block is counted declined.",
+			"Undercounts are checked only on an adopted volume; on any other, each listed block is counted declined. " +
+			"With --read-bytes it also reads each stored named block once and verifies its bytes against its ref, " +
+			"reporting each block it cannot read or whose bytes do not match; a resumed walk reads only the blocks " +
+			"it has not yet checked.",
 		Flags:  args.BuildFlags(),
 		Action: args.Run,
 	}

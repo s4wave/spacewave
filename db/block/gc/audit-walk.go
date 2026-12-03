@@ -191,6 +191,14 @@ type WalkStore interface {
 	BlockStored(ctx context.Context, ref *block.BlockRef) (bool, error)
 }
 
+// WalkBlockReader is a WalkStore that reads block bytes, which
+// WalkOptions.ReadBytes needs.
+type WalkBlockReader interface {
+	// GetBlock reads the bytes of ref, verified against ref. Bytes that do
+	// not match ref are an error.
+	GetBlock(ctx context.Context, ref *block.BlockRef) ([]byte, bool, error)
+}
+
 // Walk runs the streaming audit of store, keeping its records in scratch, as
 // the invariants above describe, and returns once the run is done. scratch
 // must be a store of the walk's own, empty or holding this run's progress. The
@@ -331,6 +339,9 @@ func openWalk(ctx context.Context, store WalkStore, scratch kvtx.Store, opts Wal
 	}
 	if opts.Wait == nil {
 		opts.Wait = waitTimer
+	}
+	if _, ok := store.(WalkBlockReader); opts.ReadBytes && !ok {
+		return nil, errors.New("audit walk store cannot read block bytes")
 	}
 	w := &walker{
 		store:   store,
@@ -913,6 +924,11 @@ func (w *walker) candidates(ctx context.Context, found []bytesCheck, recs []walk
 		if err != nil {
 			return nil, err
 		}
+		if stored && w.opts.ReadBytes {
+			if err := w.readBytes(ctx, check.ref); err != nil {
+				return nil, err
+			}
+		}
 		switch {
 		case stored && check.listed:
 		case check.listed:
@@ -928,6 +944,35 @@ func (w *walker) candidates(ctx context.Context, found []bytesCheck, recs []walk
 		}
 	}
 	return recs, nil
+}
+
+// readBytes reads the bytes of the stored block ref and counts the read, or
+// the block as unreadable when the read fails or its bytes do not match ref.
+// Only the end of ctx stops the walk.
+func (w *walker) readBytes(ctx context.Context, ref *block.BlockRef) error {
+	// Read and verify the block, stopping only when ctx ends.
+	data, found, err := w.store.(WalkBlockReader).GetBlock(ctx, ref)
+	if cerr := ctx.Err(); cerr != nil {
+		return cerr
+	}
+
+	// Count a verified read.
+	if err == nil && found {
+		w.res.BlocksRead++
+		w.res.BytesRead += uint64(len(data))
+		return nil
+	}
+
+	// Count and sample a block that failed to read or verify.
+	if err == nil {
+		err = errors.New("block vanished after the check")
+	}
+	w.res.Unreadable++
+	w.res.UnreadableSample = sample(w.res.UnreadableSample, ref)
+	if w.opts.Log != nil {
+		w.opts.Log.WithError(err).WithField("block", ref.MarshalString()).Error("audit walk cannot read a stored block")
+	}
+	return nil
 }
 
 // resumeEdge returns the edge key, after the block key, that the next view

@@ -25,4 +25,10 @@ type WalkOptions struct {
 	// Log receives a line at each phase change, about once a walkLogEvery
 	// within a phase, and before each confirm wait. Nil logs nothing.
 	Log *logrus.Entry
+	// ReadBytes reads the bytes of every named block the check phase finds
+	// stored and verifies them against the block's ref, counting each block
+	// that fails in the result. The store must implement WalkBlockReader.
+	// The counts are this process's: a resumed walk does not reread the
+	// blocks an earlier process checked.
+	ReadBytes bool
 }

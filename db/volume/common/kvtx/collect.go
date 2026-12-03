@@ -123,6 +123,12 @@ func (s collectorStore) BlockStored(ctx context.Context, ref *block.BlockRef) (b
 	return s.v.Store.GetBlockExists(ctx, ref)
 }
 
+// GetBlock reads the bytes of ref, verified against ref, for an audit walk
+// that reads bytes.
+func (s collectorStore) GetBlock(ctx context.Context, ref *block.BlockRef) ([]byte, bool, error) {
+	return s.v.Store.GetBlock(ctx, ref)
+}
+
 // ScanBlocks calls fn with runs of the blocks the Volume keeps as records, as
 // scanRuns reads them. A key that encodes no ref is skipped. A Volume whose
 // blocks a BlockDomain serves lists none.
