@@ -54,6 +54,10 @@ type Tx struct {
 	atCommit []func(context.Context, kvtx.Tx) error
 	// committed is the seq a commit that wrote changes published.
 	committed uint64
+	// bound, unless nil, is the context the transaction was opened with
+	// under kvtx.WithBoundReads: once it ends, every read fails with its
+	// error, whatever context the read carries.
+	bound context.Context
 	// done is set after Commit or Discard.
 	done bool
 }
@@ -98,8 +102,8 @@ func (t *Tx) Get(ctx context.Context, key []byte) ([]byte, bool, error) {
 		return nil, false, kvtx.ErrDiscarded
 	case len(key) == 0:
 		return nil, false, kvtx.ErrEmptyKey
-	case ctx.Err() != nil:
-		return nil, false, ctx.Err()
+	case t.ended(ctx) != nil:
+		return nil, false, t.ended(ctx)
 	}
 
 	// A buffered change decides the key.
@@ -212,13 +216,22 @@ func (t *Tx) batchSnapshot(ctx context.Context, keys [][]byte, change func(i int
 		order = append(order, i)
 	}
 	slices.SortFunc(order, func(i, j int) int { return bytes.Compare(keys[i], keys[j]) })
-	if err := ctx.Err(); err != nil {
+	if err := t.ended(ctx); err != nil {
 		return nil, err
 	}
 	for _, i := range order {
 		t.read(keys[i])
 	}
 	return order, nil
+}
+
+// ended returns the error of ctx, or of the transaction's bound, once either
+// ended.
+func (t *Tx) ended(ctx context.Context) error {
+	if err := ctx.Err(); err != nil || t.bound == nil {
+		return err
+	}
+	return t.bound.Err()
 }
 
 // Exists reports whether key is present.
@@ -229,8 +242,8 @@ func (t *Tx) Exists(ctx context.Context, key []byte) (bool, error) {
 		return false, kvtx.ErrDiscarded
 	case len(key) == 0:
 		return false, kvtx.ErrEmptyKey
-	case ctx.Err() != nil:
-		return false, ctx.Err()
+	case t.ended(ctx) != nil:
+		return false, t.ended(ctx)
 	}
 
 	// Let a buffered change decide presence before reading the snapshot.
@@ -344,7 +357,8 @@ func (t *Tx) ScanPrefixLens(ctx context.Context, prefix []byte, cb func(key []by
 }
 
 // Iterate returns an iterator over keys under prefix, always in key order,
-// which fails once ctx ends, as Get and Exists do.
+// which fails once ctx or the transaction's bound ends, as Get and Exists
+// do.
 func (t *Tx) Iterate(ctx context.Context, prefix []byte, sort, reverse bool) kvtx.Iterator {
 	it := t.iterate(prefix, reverse)
 	it.ctx = ctx
@@ -352,9 +366,13 @@ func (t *Tx) Iterate(ctx context.Context, prefix []byte, sort, reverse bool) kvt
 }
 
 // iterate returns an iterator over keys under prefix, failing at once when
-// the transaction is done.
+// the transaction is done, and once the transaction's bound ends.
 func (t *Tx) iterate(prefix []byte, reverse bool) *Iterator {
+	// Open the iterator under the transaction's bound.
 	it := newIterator(t.db, t.st, t.changes, prefix, reverse)
+	it.bound = t.bound
+
+	// Record the range it reads, and fail it on a done transaction.
 	switch {
 	case t.reads == nil:
 	case t.reads.ranged:

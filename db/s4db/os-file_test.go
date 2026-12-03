@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/s4wave/spacewave/db/kvtx"
 	kvtest "github.com/s4wave/spacewave/db/kvtx/kvtest"
 )
 
@@ -85,6 +86,29 @@ func TestKvtx(t *testing.T) {
 	defer it.Close()
 	if getErr == nil || existsErr == nil || it.Next() || it.Err() == nil {
 		t.Fatalf("reads under an ended context: get %v, exists %v, iterate %v", getErr, existsErr, it.Err())
+	}
+
+	// A write transaction opened with bound reads fails each read once its
+	// bound ends, whatever context the read carries, as a held upkeep
+	// attempt relies on to stop.
+	bound, end := context.WithCancel(t.Context())
+	wtx, err := db.NewTransaction(kvtx.WithBoundReads(bound), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wtx.Discard()
+	live := wtx.Iterate(t.Context(), nil, true, false)
+	defer live.Close()
+	if _, _, err := wtx.Get(t.Context(), []byte("k")); err != nil {
+		t.Fatalf("read under a live bound: %v", err)
+	}
+	end()
+	_, _, getErr = wtx.Get(t.Context(), []byte("k"))
+	_, existsErr = wtx.Exists(t.Context(), []byte("k"))
+	_, _, batchErr := wtx.(*Tx).GetBatch(t.Context(), [][]byte{[]byte("k")})
+	scanErr := wtx.ScanPrefixKeys(t.Context(), nil, func([]byte) error { return nil })
+	if getErr == nil || existsErr == nil || batchErr == nil || scanErr == nil || live.Next() || live.Err() == nil {
+		t.Fatalf("reads past the bound: get %v, exists %v, batch %v, scan %v, iterate %v", getErr, existsErr, batchErr, scanErr, live.Err())
 	}
 }
 

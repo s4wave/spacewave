@@ -600,7 +600,8 @@ func (db *DB) readValue(v value) ([]byte, error) {
 }
 
 // NewTransaction opens a transaction. A write transaction holds the writer
-// lock until Commit or Discard.
+// lock until Commit or Discard. A transaction opened with
+// kvtx.WithBoundReads fails its reads once ctx ends, as Tx describes.
 func (db *DB) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, error) {
 	// Refuse a closed or failed handle and serve a read from the published
 	// state.
@@ -628,16 +629,17 @@ func (db *DB) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, error) {
 	if err := db.beginWrite(); err != nil {
 		return nil, err
 	}
+	bound := kvtx.BoundReads(ctx)
 	if kvtx.IsOptimisticContext(ctx) {
 		st, stripe := db.acquire()
-		return &Tx{db: db, st: st, stripe: stripe, changes: newChanges(), reads: newReadSet()}, nil
+		return &Tx{db: db, st: st, stripe: stripe, changes: newChanges(), reads: newReadSet(), bound: bound}, nil
 	}
 	if err := db.w.lock(ctx); err != nil {
 		db.endWrite()
 		return nil, err
 	}
 	st, stripe := db.acquire()
-	return &Tx{db: db, st: st, stripe: stripe, changes: newChanges()}, nil
+	return &Tx{db: db, st: st, stripe: stripe, changes: newChanges(), bound: bound}, nil
 }
 
 // beginWrite counts a write transaction, refusing it once Close began.

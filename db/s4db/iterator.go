@@ -55,8 +55,9 @@ type Iterator struct {
 	// ShowDeleted describes.
 	showDeleted bool
 	// ctx, unless nil, is the context of the transaction read that opened
-	// the iterator: once it ends, Next and Seek fail with its error.
-	ctx context.Context
+	// the iterator, and bound, unless nil, the transaction's bound, as Tx
+	// describes: once either ends, Next and Seek fail with its error.
+	ctx, bound context.Context
 	// started is set once the iterator is positioned.
 	started bool
 	// ok reports whether the iterator is on an entry.
@@ -166,11 +167,13 @@ func (it *Iterator) ValueCopy(buf []byte) ([]byte, error) {
 // ended fails the iterator with its context's error once that context ended,
 // and reports whether it did.
 func (it *Iterator) ended() bool {
-	if it.ctx == nil || it.ctx.Err() == nil {
-		return false
+	for _, ctx := range [2]context.Context{it.ctx, it.bound} {
+		if ctx != nil && ctx.Err() != nil {
+			it.err, it.ok = ctx.Err(), false
+			return true
+		}
 	}
-	it.err, it.ok = it.ctx.Err(), false
-	return true
+	return false
 }
 
 // Next advances to the next entry, or positions at the first when the

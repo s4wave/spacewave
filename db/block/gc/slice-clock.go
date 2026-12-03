@@ -16,9 +16,10 @@ import (
 // the commit. Commits measured up to about 80 ms on a large s4db store, so
 // the budget keeps a slice's hold under 100 ms while each slice still does
 // enough work that commits do not dominate an adoption's wall time. It stays
-// well under the 50 ms that kvtx.RunBackgroundTransaction allows the body of
-// an attempt it holds the writer for, and of the warm attempt before it, so
-// a warm slice qualifies for that hold and finishes inside it.
+// under the 25 ms a warm attempt's body may take for
+// kvtx.RunBackgroundTransaction to hold the writer for the next, and half
+// the 50 ms that held attempt's body may run, so a warm slice qualifies for
+// that hold and finishes inside it.
 const DefaultSliceBudget = 20 * time.Millisecond
 
 // UpkeepSlices is implemented by a Store that chooses how its upkeep slices
@@ -56,10 +57,9 @@ type UpkeepUpdater interface {
 	// only the commit. After a few conflicts, behind a run short enough to
 	// show its pages warm, it runs fn once holding the writer, so a slice
 	// that reads what every commit writes still finishes, holding the writer
-	// for one run capped at 50 ms, as kvtx.RunBackgroundTransaction
-	// describes. It may
-	// run fn several times, as Update may, and only the run it commits
-	// counts.
+	// for one run whose reads fail past 50 ms, as
+	// kvtx.RunBackgroundTransaction describes. It may run fn several times,
+	// as Update may, and only the run it commits counts.
 	UpdateUpkeep(ctx context.Context, fn func(rec *Records, blocks block.StoreOps) error) error
 }
 

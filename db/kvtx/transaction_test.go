@@ -404,34 +404,41 @@ func TestRunBackgroundTransactionHolds(t *testing.T) {
 	want("warm", modes, err, backgroundOptimisticAttempts, true)
 
 	// A slow attempt's rerun stays optimistic.
-	modes, err = run(backgroundOptimisticAttempts, backgroundHoldMax+10*time.Millisecond)
+	modes, err = run(backgroundOptimisticAttempts, backgroundWarmMax+10*time.Millisecond)
 	want("slow", modes, err, backgroundOptimisticAttempts+1, false)
 
-	// A held body running past its bound commits nothing, and the slow
-	// attempt's rerun is optimistic.
+	// A held attempt opens its transaction bounding its reads, which a body
+	// reading with another context meets as its reads failing. Running past
+	// the bound, it commits nothing, and the slow attempt's rerun is
+	// optimistic.
 	var events []string
 	var opened []bool
+	var bounds []context.Context
 	err = RunBackgroundTransaction(
 		t.Context(),
 		func(ctx context.Context) (*retryTestTx, error) {
-			opened = append(opened, IsOptimisticContext(ctx))
+			opened, bounds = append(opened, IsOptimisticContext(ctx)), append(bounds, BoundReads(ctx))
 			tx := &retryTestTx{id: len(opened), events: &events}
 			if len(opened) <= backgroundOptimisticAttempts {
 				tx.commitErr = ErrConflict
 			}
 			return tx, nil
 		},
-		func(ctx context.Context, tx *retryTestTx) error {
-			if opened[tx.id-1] {
+		func(_ context.Context, tx *retryTestTx) error {
+			bound := bounds[tx.id-1]
+			if opened[tx.id-1] || bound == nil {
 				return nil
 			}
-			<-ctx.Done()
-			return ctx.Err()
+			<-bound.Done()
+			return bound.Err()
 		},
 		func(error) bool { return false },
 	)
 	if err != nil || !slices.Equal(opened, []bool{true, true, true, false, true}) || slices.Contains(events, "commit:4") {
 		t.Fatalf("overrun: opened %v, events %v, err %v, want the held attempt discarded", opened, events, err)
+	}
+	if bounds[3] == nil || slices.ContainsFunc(slices.Delete(slices.Clone(bounds), 3, 4), func(b context.Context) bool { return b != nil }) {
+		t.Fatalf("overrun: bounds %v, want only the held attempt's reads bounded", bounds)
 	}
 
 	// With the hold off every attempt is optimistic.

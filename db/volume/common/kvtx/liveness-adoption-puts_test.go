@@ -286,7 +286,10 @@ func testLivenessAdoptionPuts(t *testing.T) {
 		// put that logs, landing inside a run, makes it conflict. With a put
 		// landing inside every run, the slice still finishes: after a few
 		// conflicts it runs once holding the writer, which no put lands
-		// inside. With kvtx.BackgroundHoldEnv off it reruns once per put.
+		// inside. That held run here reads on past its bound, as a body
+		// meeting cold pages would: its reads fail at the bound, it releases
+		// the writer to the waiting put, and an optimistic run commits. With
+		// kvtx.BackgroundHoldEnv off it reruns once per put.
 		db, err := s4db.Open(filepath.Join(t.TempDir(), "settle.s4db"), s4db.Options{})
 		if err != nil {
 			t.Fatal(err)
@@ -308,16 +311,20 @@ func testLivenessAdoptionPuts(t *testing.T) {
 		}
 
 		// Adopt again, starting a put of P inside each settle run and
-		// waiting until it publishes its up, which a run holding the writer
-		// keeps from happening, up to a limit far past the conflict bound.
+		// waiting until it publishes its up, up to a limit far past the
+		// conflict bound. A run the put cannot publish inside holds the
+		// writer: it then reads until a read fails, and the puts stop.
 		markUnadopted(t, v)
 		const putLimit = 12
 		var puts []chan error
+		var heldFailed, heldPut time.Duration
 		probe := &adoptProbe{Store: collectorStore{v: v}}
 		probe.inside = func(rec *block_gc.Records) {
-			// Put only inside the settle, up to the limit.
+			// Put only inside the settle, up to the limit, until a run held
+			// the writer.
+			start := time.Now()
 			state, err := rec.GetState(ctx)
-			if err != nil || state.GetAdoptCursor().GetPhase() != block_gc.AdoptPhase_ADOPT_PHASE_SETTLE || len(puts) == putLimit {
+			if err != nil || state.GetAdoptCursor().GetPhase() != block_gc.AdoptPhase_ADOPT_PHASE_SETTLE || len(puts) == putLimit || heldFailed != 0 {
 				return
 			}
 
@@ -325,13 +332,27 @@ func testLivenessAdoptionPuts(t *testing.T) {
 			_, before := rawLiveness(t, store)
 			done := make(chan error, 1)
 			puts = append(puts, done)
-			go func() { done <- v.SetBucketRoots(ctx, "b", tr.entries("P"), nil) }()
+			go func() {
+				err := v.SetBucketRoots(ctx, "b", tr.entries("P"), nil)
+				heldPut = time.Since(start)
+				done <- err
+			}()
 			for wait := time.Now().Add(25 * time.Millisecond); time.Now().Before(wait); {
 				if _, heads := rawLiveness(t, store); heads.GetUpSeq() > before.GetUpSeq() {
 					return
 				}
 				time.Sleep(time.Millisecond)
 			}
+
+			// Holding the writer, read until the bound fails a read.
+			for time.Since(start) < time.Second {
+				if _, err := rec.GetState(ctx); err != nil {
+					heldFailed = time.Since(start)
+					return
+				}
+				time.Sleep(time.Millisecond)
+			}
+			heldFailed = -1
 		}
 		if _, err := block_gc.Adopt(ctx, probe, v.now); err != nil {
 			t.Fatal(err)
@@ -342,10 +363,16 @@ func testLivenessAdoptionPuts(t *testing.T) {
 			}
 		}
 
-		// Some settle run conflicted, and none took more than three
-		// conflicts and the held run.
-		if probe.maxRuns < 2 || probe.maxRuns > 4 {
-			t.Fatalf("%d puts landed inside the settle, and one transaction ran %d times, want 2 to 4", len(puts), probe.maxRuns)
+		// The settle transaction conflicted three times, its held run's
+		// reads failed at the bound, the put behind it ran then, and an
+		// optimistic run committed.
+		switch {
+		case probe.maxRuns != 5:
+			t.Fatalf("%d puts landed inside the settle, and one transaction ran %d times, want 3 conflicts, a held run and its rerun", len(puts), probe.maxRuns)
+		case heldFailed < 0 || heldFailed > 250*time.Millisecond:
+			t.Fatalf("the held run's reads failed after %v, want near the 50 ms bound", heldFailed)
+		case heldPut > 300*time.Millisecond:
+			t.Fatalf("the put behind the held run took %v, want the writer back near the bound", heldPut)
 		}
 		requireStored(t, v, tr, true, "P", "G")
 	})
