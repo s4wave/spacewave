@@ -443,7 +443,7 @@ func (c *Collector) settle(ctx context.Context, past func() bool, res *CollectRe
 	if gen == Generation_GENERATION_SWEEPING {
 		if !c.sweptRun {
 			var reached bool
-			more, err := viewSlices(ctx, c, &c.sweepFrom, past, &c.page, func(rec *Records, page *keyPage, from []byte) error {
+			more, err := viewSlices(ctx, c, c.update, &c.sweepFrom, past, &c.page, func(rec *Records, page *keyPage, from []byte) error {
 				return rec.readKeys(ctx, page, kindUnmarked, from, c.share(sliceFrees), nil)
 			}, func(rec *Records, blocks block.StoreOps, from []byte, page *keyPage) ([]byte, bool, error) {
 				next, more, end, err := c.sweepSlice(ctx, rec, blocks, res, from, page)
@@ -455,7 +455,7 @@ func (c *Collector) settle(ctx context.Context, past func() bool, res *CollectRe
 			}
 			c.sweptRun = true
 		}
-		return viewSlices(ctx, c, &c.dropFrom, past, &c.page, func(rec *Records, page *keyPage, from []byte) error {
+		return viewSlices(ctx, c, c.update, &c.dropFrom, past, &c.page, func(rec *Records, page *keyPage, from []byte) error {
 			return rec.readKeys(ctx, page, kindUnmarked, from, c.share(sliceRecords), nil)
 		}, func(rec *Records, _ block.StoreOps, from []byte, page *keyPage) ([]byte, bool, error) {
 			return c.dropRunSlice(ctx, rec, res, from, page)
@@ -464,7 +464,7 @@ func (c *Collector) settle(ctx context.Context, past func() bool, res *CollectRe
 
 	// Build the run and seed the front, each resuming where the last pass
 	// stopped.
-	more, err := viewSlices(ctx, c, &c.runFrom, past, &c.page, func(rec *Records, page *keyPage, from []byte) error {
+	more, err := viewSlices(ctx, c, c.upkeep, &c.runFrom, past, &c.page, func(rec *Records, page *keyPage, from []byte) error {
 		return rec.readKeys(ctx, page, kindChildren, from, c.share(sliceRecords), func(value func() ([]byte, error)) (bool, error) {
 			v, err := value()
 			return err == nil && !listMarked(v), err
@@ -679,7 +679,7 @@ func (c *Collector) scanFront(ctx context.Context, state *LivenessState, past fu
 		c.unbornPush.Store(false)
 		c.front = frontPos{}
 	}
-	more, err := viewSlices(ctx, c, &c.front, past, &c.page, func(rec *Records, page *keyPage, from frontPos) error {
+	more, err := viewSlices(ctx, c, c.update, &c.front, past, &c.page, func(rec *Records, page *keyPage, from frontPos) error {
 		return rec.readKeys(ctx, page, kindFront, from.key, c.share(sliceRecords), nil)
 	}, func(rec *Records, blocks block.StoreOps, from frontPos, page *keyPage) (frontPos, bool, error) {
 		return c.frontSlice(ctx, rec, blocks, res, from, page)
@@ -736,7 +736,7 @@ func (c *Collector) seed(ctx context.Context, past func() bool, res *CollectResu
 		return false, nil
 	}
 	if !c.seededRoots {
-		more, err := viewSlices(ctx, c, &c.seedRoot, past, &c.page, func(rec *Records, page *keyPage, from []byte) error {
+		more, err := viewSlices(ctx, c, c.upkeep, &c.seedRoot, past, &c.page, func(rec *Records, page *keyPage, from []byte) error {
 			return rec.readKeys(ctx, page, kindRoot, from, c.share(sliceRecords), nil)
 		}, func(rec *Records, _ block.StoreOps, from []byte, page *keyPage) ([]byte, bool, error) {
 			return c.seedRootSlice(ctx, rec, res, from, page)
@@ -850,11 +850,12 @@ func (r *Records) readKeys(ctx context.Context, p *keyPage, kind byte, from []by
 
 // viewSlices runs slice as resumeSlices does, each slice in two steps: read
 // fills page in a read snapshot, which holds no writer, from the position
-// the slice starts at, and slice then decides each entry of the page in a
-// write transaction from point reads. A slice so holds the
-// writer for its keys' point reads however many deleted keys lie before
-// them, as after a restart, which starts every position at its kind's
-// start, or once earlier slices deleted the keys they read. A key a writer
+// the slice starts at, and slice then decides each entry of the page from
+// point reads in a write transaction that apply runs, c.update or c.upkeep.
+// So no slice holds the writer while it steps over deleted keys, as after a
+// restart, which starts every position at its kind's start, or once earlier
+// slices deleted the keys they read: through c.update it holds the writer
+// for its point reads, and through c.upkeep only to commit. A key a writer
 // adds between the snapshot and the transaction waits for a later scan, as
 // one added behind the position does; one it deletes the slice's point read
 // finds gone.
@@ -865,6 +866,7 @@ func (r *Records) readKeys(ctx context.Context, p *keyPage, kind byte, from []by
 func viewSlices[P, S any](
 	ctx context.Context,
 	c *Collector,
+	apply func(context.Context, func(*Records, block.StoreOps) error) error,
 	pos *P,
 	past func() bool,
 	page *S,
@@ -876,7 +878,7 @@ func viewSlices[P, S any](
 		if err := c.store.View(ctx, func(rec *Records) error { return read(rec, page, at) }); err != nil {
 			return err
 		}
-		return c.update(ctx, fn)
+		return apply(ctx, fn)
 	}
 	return resumeSlices(ctx, update, pos, past, func(rec *Records, blocks block.StoreOps, from P) (P, bool, error) {
 		next, more, err := slice(rec, blocks, from, page)
@@ -975,6 +977,11 @@ func (c *Collector) seedDownSlice(ctx context.Context, rec *Records, res *Collec
 // entry with it, and Records.keepParked writes it back for a parked block
 // whose kept list is unmarked. A writer that stores an unmarked list while
 // Open without its run entry breaks the run.
+//
+// Invariant: the run never names a list marked before the slice commits,
+// since the sweep deletes what the run names. The slice runs through
+// c.upkeep and reads each list in its transaction, so a mark committed after
+// its snapshot conflicts with its commit, which runs it again.
 //
 // Cost: one sequential snapshot read of the list records, values included,
 // and per unverified list one point read and one write, once per Volume.

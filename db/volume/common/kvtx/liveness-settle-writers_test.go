@@ -2,6 +2,7 @@ package kvtx
 
 import (
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -10,10 +11,12 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
 	"github.com/s4wave/spacewave/db/kvtx"
+	"github.com/s4wave/spacewave/db/s4db"
 	store_kvtx_sqlite "github.com/s4wave/spacewave/db/store/kvtx/sqlite"
 )
 
-// testLivenessSettleWriters checks SQLite writers across the settle.
+// testLivenessSettleWriters checks writers across the settle, on SQLite and
+// inside the run build's optimistic slices on s4db.
 func testLivenessSettleWriters(t *testing.T,
 	oldStoreOn func(t *testing.T, store kvtx.Store, tr testTree, root string, listed []string, cut ...string) (*Volume, *testClock),
 	verify func(t *testing.T, v *Volume, tr testTree, names ...string) block_gc.ListRebuildResult,
@@ -173,5 +176,72 @@ func testLivenessSettleWriters(t *testing.T,
 		clk.Add(block_gc.DefaultGrace + time.Second)
 		collectAll(t, v)
 		requireAudit(t, v, 0)
+	})
+
+	t.Run("a list marked inside an optimistic run slice on s4db", func(t *testing.T) {
+		// On s4db the run build's slices read a snapshot without the
+		// store's writer. U's list is unverified. Inside the first run
+		// slice, after its snapshot opened, a rebuild verifies U's list
+		// and commits. The slice read U's list unmarked under its snapshot,
+		// so its commit conflicts and it runs again, and the run does not
+		// name U: a run entry for a marked list would let the sweep delete
+		// a block whose list the rebuild proved.
+		db, err := s4db.Open(filepath.Join(t.TempDir(), "run.s4db"), s4db.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		store := newOrderedSeekGuard(t, db)
+		tr := testTree{}
+		tr.add(t, "A")
+		tr.add(t, "K")
+		tr.add(t, "U", "K")
+		v, _ := oldStoreOn(t, store, tr, "A", []string{"A", "K", "U"})
+		verify(t, v, tr, "A")
+
+		// Build the run through a probe that verifies U inside the first
+		// upkeep slice, the run build's first.
+		marked := false
+		probe := &adoptProbe{Store: collectorStore{v: v}, inside: func(*block_gc.Records) {
+			if !marked {
+				marked = true
+				verify(t, v, tr, "U")
+			}
+		}}
+		c := block_gc.NewCollector(probe, block_gc.CollectorOptions{Frees: true, Now: v.now})
+		var entered uint64
+		for {
+			res, err := c.Collect(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			entered += res.Unmarked
+			if !res.More {
+				break
+			}
+		}
+		if !marked || probe.reruns == 0 {
+			t.Fatalf("marked %v with %d reruns; want U verified inside a slice that ran again", marked, probe.reruns)
+		}
+
+		// The run names K alone, and the result counts only the run the
+		// store committed.
+		tx, err := store.NewTransaction(t.Context(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Discard()
+		for name, want := range map[string]bool{"U": false, "K": true} {
+			_, found, err := tx.Get(t.Context(), slices.Concat(run, block_gc.BlockKey(tr[name].Ref)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if found != want {
+				t.Fatalf("the run names %s: %v, want %v", name, found, want)
+			}
+		}
+		if entered != 1 {
+			t.Fatalf("the passes entered %d lists in the run, want 1", entered)
+		}
 	})
 }

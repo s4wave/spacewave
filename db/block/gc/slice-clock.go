@@ -41,8 +41,9 @@ func upkeepBudget(store Store) time.Duration {
 
 // UpkeepUpdater is implemented by a Store that can run an upkeep slice's
 // transaction without holding its writer while the slice reads: the
-// adoption's count slices and the list rebuild's transactions, ProveFront's
-// writes among them. A Store without it runs them through Update.
+// adoption's count slices, the list rebuild's transactions, ProveFront's
+// writes among them, and the collector's run build and root seeding, as
+// Collector.upkeep describes. A Store without it runs them through Update.
 type UpkeepUpdater interface {
 	// UpdateUpkeep runs fn as Update does, in a transaction the store may
 	// open on a snapshot without its writer, taking the writer only to

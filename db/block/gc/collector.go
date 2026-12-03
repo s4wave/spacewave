@@ -333,11 +333,46 @@ func (c *Collector) update(ctx context.Context, fn func(rec *Records, blocks blo
 // its position there, so an entry the slice queued behind the new position
 // lands in queueBehind.
 func (c *Collector) updateThen(ctx context.Context, fn func(rec *Records, blocks block.StoreOps) error, then func()) error {
+	return c.applySlice(ctx, c.store.Update, fn, then)
+}
+
+// upkeep runs fn as update does, through updateUpkeep: fn reads without the
+// store's writer, which it takes only to commit, and the commit runs fn again
+// when a commit after its snapshot changed a record it read. The commit
+// validates only reads of the transaction's records, so only a slice that
+// decides from those records alone, never from the collector's memory or
+// the store's, may run so.
+func (c *Collector) upkeep(ctx context.Context, fn func(rec *Records, blocks block.StoreOps) error) error {
+	return c.applySlice(ctx, func(ctx context.Context, fn func(*Records, block.StoreOps) error) error {
+		return updateUpkeep(ctx, c.store, fn)
+	}, fn, nil)
+}
+
+// applySlice runs fn as one slice through run, a store's Update or
+// updateUpkeep, as updateThen describes.
+func (c *Collector) applySlice(
+	ctx context.Context,
+	run func(context.Context, func(*Records, block.StoreOps) error) error,
+	fn func(rec *Records, blocks block.StoreOps) error,
+	then func(),
+) error {
 	// Time each run of fn, and pace by the last one once the store returns.
+	// Each run starts from the pass's result before the slice, so the result
+	// counts only the run the store commits.
 	var took time.Duration
 	var last *Records
+	var before CollectResult
+	if c.res != nil {
+		before = *c.res
+	}
 	begin := c.opts.Now()
-	err := c.store.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+	err := run(ctx, func(rec *Records, blocks block.StoreOps) error {
+		// Drop the counts of a run the store discarded.
+		if c.res != nil {
+			*c.res = before
+		}
+
+		// Run fn, timing it.
 		start := c.opts.Now()
 		err := fn(rec, blocks)
 		took, last = c.opts.Now().Sub(start), rec
@@ -429,7 +464,7 @@ func (c *Collector) Collect(ctx context.Context) (res CollectResult, err error) 
 	// Release the roots of the lapsed leases.
 	var leaseFrom string
 	var lapsed lapsedPage
-	_, err = viewSlices(ctx, c, &leaseFrom, nil, &lapsed, func(rec *Records, page *lapsedPage, from string) error {
+	_, err = viewSlices(ctx, c, c.update, &leaseFrom, nil, &lapsed, func(rec *Records, page *lapsedPage, from string) error {
 		return page.read(ctx, rec, c.opts.Now(), from, c.share(sliceLeases))
 	}, func(rec *Records, blocks block.StoreOps, from string, page *lapsedPage) (string, bool, error) {
 		return c.sweepLeases(ctx, rec, blocks, &res, page)
@@ -528,7 +563,7 @@ func (c *Collector) freeStep(ctx context.Context, res *CollectResult, past func(
 	defer c.phase(PhaseSweep)()
 	if !c.requeued {
 		var reached bool
-		more, err := viewSlices(ctx, c, &c.requeueFrom, past, &c.page, func(rec *Records, page *keyPage, from []byte) error {
+		more, err := viewSlices(ctx, c, c.update, &c.requeueFrom, past, &c.page, func(rec *Records, page *keyPage, from []byte) error {
 			return rec.readKeys(ctx, page, kindParked, from, c.share(sliceFrees), nil)
 		}, func(rec *Records, _ block.StoreOps, from []byte, page *keyPage) ([]byte, bool, error) {
 			next, more, end, err := c.requeueSlice(ctx, rec, res, from, page)
