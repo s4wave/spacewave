@@ -31,7 +31,7 @@ require (
 	github.com/aperturerobotics/cayley v0.15.1-0.20261110080746-0ca7434b350d
 	github.com/aperturerobotics/cli v1.1.1-0.20261120062312-a99f7a253ca1 // master
 	github.com/aperturerobotics/common v0.38.5-0.20261118225926-2d4f4f877a91
-	github.com/aperturerobotics/controllerbus v0.53.6-0.20261127223115-d5c12f027689 // master
+	github.com/aperturerobotics/controllerbus v0.53.6-0.20261202125528-f4bbbe4e91c1 // master
 	github.com/aperturerobotics/cpp-yamux v0.0.0-20261024231300-09c82549af7a
 	github.com/aperturerobotics/esbuild v0.24.1-0.20260219011422-6d4b923e2023 // https://github.com/evanw/esbuild/pull/3413 [rejected]
 	github.com/aperturerobotics/fastjson v0.1.2-0.20261024220211-b654d1d5b5aa
@@ -47,7 +47,7 @@ require (
 	github.com/aperturerobotics/json-iterator-lite v1.1.0 // latest
 	github.com/aperturerobotics/protobuf-go-lite v0.19.1-0.20261120061248-f1c7d6295149 // master
 	github.com/aperturerobotics/starpc v0.52.4-0.20261120055505-a231db0c7226 // master
-	github.com/aperturerobotics/util v1.34.10-0.20261201205629-a9653ca180dd // master
+	github.com/aperturerobotics/util v1.34.10-0.20261203174651-e7eac5e7068e // master
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/cloudflare/circl v1.6.5
 	github.com/cockroachdb/apd/v3 v3.2.3
@@ -59,7 +59,7 @@ require (
 	github.com/fclairamb/ftpserverlib v0.32.7
 	github.com/ghodss/yaml v1.0.0
 	github.com/go-git/go-billy/v6 v6.0.0-beta.1.0.20261201110919-ce75b4f92640 // main
-	github.com/go-git/go-git/v6 v6.0.0-beta.2 // main
+	github.com/go-git/go-git/v6 v6.0.0-beta.2.0.20261202221732-a3c472f21d79 // main
 	github.com/go-sql-driver/mysql v1.10.1
 	github.com/goccy/go-json v0.12.0
 	github.com/godbus/dbus/v5 v5.2.4
