@@ -459,16 +459,72 @@ func (h *harness) newBrowserContext(t testing.TB) playwright.BrowserContext {
 		}
 	})
 
-	// Page diagnostics see page and dedicated worker consoles only. The
-	// ServiceWorker console reaches the context with no page.
-	if os.Getenv("E2E_RELEASE_WASM_CONSOLE_TRACE") == "1" {
-		ctx.OnConsole(func(msg playwright.ConsoleMessage) {
-			if msg.Page() == nil {
-				t.Logf("browser service worker %s: %s", msg.Type(), msg.Text())
-			}
-		})
-	}
+	// Keep the ServiceWorker's diagnostics for a failed test.
+	attachServiceWorkerDiagnostics(t, ctx)
 	return ctx
+}
+
+// attachServiceWorkerDiagnostics keeps a bounded tail of the ServiceWorker's
+// lifecycle and console and of the workers' own failed fetches, and logs it
+// when the test fails.
+// Page diagnostics see page and dedicated worker consoles only: the
+// ServiceWorker console reaches the context with no page, and a page request
+// the worker answers fails on the page while the worker's own fetch fails here.
+func attachServiceWorkerDiagnostics(t testing.TB, ctx playwright.BrowserContext) {
+	// Record each line with its time, logging it too when tracing.
+	consoleTrace := os.Getenv("E2E_RELEASE_WASM_CONSOLE_TRACE") == "1"
+	var mu sync.Mutex
+	var tail []string
+	record := func(line string) {
+		// Stamp and bound the line.
+		line = time.Now().Format("15:04:05.000") + " " + line
+		if len(line) > consoleTailLineBytes {
+			line = line[:consoleTailLineBytes] + "..."
+		}
+		if consoleTrace {
+			t.Logf("browser %s", line)
+		}
+
+		// Append the line, dropping the oldest at the bound.
+		mu.Lock()
+		defer mu.Unlock()
+		if len(tail) == consoleTailLines {
+			tail = slices.Delete(tail, 0, 1)
+		}
+		tail = append(tail, line)
+	}
+
+	// Record the worker's lifecycle, its console and the workers' own failed
+	// fetches.
+	ctx.On("serviceworker", func(worker playwright.Worker) {
+		record("service worker started: " + worker.URL())
+		worker.OnClose(func(worker playwright.Worker) {
+			record("service worker closed: " + worker.URL())
+		})
+	})
+	ctx.OnConsole(func(msg playwright.ConsoleMessage) {
+		if msg.Page() == nil {
+			record("service worker " + msg.Type() + ": " + msg.Text())
+		}
+	})
+	ctx.OnRequestFailed(func(req playwright.Request) {
+		// A request with no frame that is not a navigation is a worker's own.
+		if req.Frame() != nil || req.IsNavigationRequest() ||
+			!isRelevantReleaseWasmRequest(req.URL()) {
+			return
+		}
+		record("worker request failed: " + req.Method() + " " + req.URL() + ": " + req.Failure().Error())
+	})
+
+	// Registered after the context's close, so this runs before it and after
+	// the page diagnostics, which may fail the test.
+	t.Cleanup(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if t.Failed() && len(tail) != 0 {
+			t.Logf("browser service worker tail (%d lines):\n%s", len(tail), strings.Join(tail, "\n"))
+		}
+	})
 }
 
 // newPageWithDiagnosticsControl also returns a callback that mutes error capture.
