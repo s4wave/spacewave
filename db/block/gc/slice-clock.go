@@ -53,7 +53,8 @@ type UpkeepUpdater interface {
 	// only the commit. After a few conflicts, behind a run short enough to
 	// show its pages warm, it runs fn once holding the writer, so a slice
 	// that reads what every commit writes still finishes, holding the writer
-	// about one warm run, as kvtx.RunBackgroundTransaction describes. It may
+	// for one run capped at 50 ms, as kvtx.RunBackgroundTransaction
+	// describes. It may
 	// run fn several times, as Update may, and only the run it commits
 	// counts.
 	UpdateUpkeep(ctx context.Context, fn func(rec *Records, blocks block.StoreOps) error) error

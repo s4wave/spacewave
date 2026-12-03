@@ -17,9 +17,14 @@ const optimisticAttempts = 2
 const backgroundOptimisticAttempts = 3
 
 // backgroundHoldMax bounds how long the last conflicting attempt may take for
-// RunBackgroundTransaction to run the next one holding the writer, which
-// bounds that hold: the next attempt reads the pages it loaded.
+// RunBackgroundTransaction to run the next one holding the writer, and how
+// long that held attempt's body may run: past it the body's context ends,
+// the attempt commits nothing, and the next attempt runs optimistically.
 const backgroundHoldMax = 50 * time.Millisecond
+
+// errHoldOverrun is the error of a held attempt whose body ran past
+// backgroundHoldMax.
+var errHoldOverrun = errors.New("held background attempt ran past its bound")
 
 // BackgroundHoldEnv holds the name of the environment variable that selects
 // whether RunBackgroundTransaction may hold the writer after repeated
@@ -108,9 +113,14 @@ func RunOptimisticTransaction[T TransactionLifecycle](
 // writes does under steady writes, would retry without end. So once
 // backgroundOptimisticAttempts attempts conflicted, an attempt that took no
 // more than backgroundHoldMax, and so read warm pages, is followed by one
-// that holds the writer throughout and cannot conflict. It holds the writer
-// about as long as that warm attempt took, and an attempt that ran longer is
-// followed by another optimistic one. BackgroundHoldEnv "off" keeps every
+// that holds the writer throughout and cannot conflict. Its body runs under a
+// context that ends backgroundHoldMax after it starts: a body still running
+// then, as one that met cold pages after all, fails at its next read of the
+// context, or at the check after the body, so the attempt commits nothing and
+// releases the writer, and counts as a conflict. A writer waits behind a held
+// attempt for at most backgroundHoldMax, the one read in flight, and the
+// commit. An attempt that ran longer than backgroundHoldMax is followed by
+// an optimistic one. BackgroundHoldEnv "off" keeps every
 // attempt optimistic. Other failures retry as RunTransactionWithRetry does
 // with retry. While OptimisticEnv is "off" it runs as RunTransactionWithRetry
 // does, holding the lock throughout.
@@ -132,16 +142,16 @@ func RunBackgroundTransaction[T TransactionLifecycle](
 	// Run attempts, optimistic until the conflicts reach the bound behind a
 	// warm attempt, waiting between failures.
 	optimistic := context.WithValue(ctx, optimisticContextKey{}, true)
-	openCtx := optimistic
+	openCtx, attemptBody := optimistic, body
 	var wait time.Duration
 	conflicts, failures := 0, 0
 	for {
 		start := time.Now()
-		err := runTransactionAttempt(ctx, openCtx, true, open, body)
+		err := runTransactionAttempt(ctx, openCtx, true, open, attemptBody)
 		switch {
 		case err == nil:
 			return nil
-		case errors.Is(err, ErrConflict):
+		case errors.Is(err, ErrConflict), errors.Is(err, errHoldOverrun):
 			conflicts++
 		case retry(err) && failures+1 < transactionAttemptLimit:
 			failures++
@@ -149,10 +159,11 @@ func RunBackgroundTransaction[T TransactionLifecycle](
 			return err
 		}
 
-		// Hold the writer next once conflicts repeat behind a warm attempt.
-		openCtx = optimistic
+		// Hold the writer next once conflicts repeat behind a warm attempt,
+		// with the held body capped.
+		openCtx, attemptBody = optimistic, body
 		if hold && conflicts >= backgroundOptimisticAttempts && time.Since(start) <= backgroundHoldMax {
-			openCtx = ctx
+			openCtx, attemptBody = ctx, capHold(body)
 		}
 
 		// Wait out the backoff, ending early when ctx ends.
@@ -166,6 +177,24 @@ func RunBackgroundTransaction[T TransactionLifecycle](
 			}
 		}
 		wait = min(max(2*wait, time.Millisecond), backgroundBackoffMax)
+	}
+}
+
+// capHold returns body run under a context that ends backgroundHoldMax after
+// it starts, failing with errHoldOverrun when that context ended first and
+// ctx did not, so RunBackgroundTransaction discards the held attempt.
+func capHold[T any](body func(context.Context, T) error) func(context.Context, T) error {
+	return func(ctx context.Context, tx T) error {
+		// Run the body under the bound.
+		held, cancel := context.WithTimeout(ctx, backgroundHoldMax)
+		defer cancel()
+		err := body(held, tx)
+
+		// Refuse its work when the bound, not ctx, ended it.
+		if held.Err() != nil && ctx.Err() == nil {
+			return errHoldOverrun
+		}
+		return err
 	}
 }
 

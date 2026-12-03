@@ -3,6 +3,7 @@ package kvtx
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 )
@@ -405,6 +406,33 @@ func TestRunBackgroundTransactionHolds(t *testing.T) {
 	// A slow attempt's rerun stays optimistic.
 	modes, err = run(backgroundOptimisticAttempts, backgroundHoldMax+10*time.Millisecond)
 	want("slow", modes, err, backgroundOptimisticAttempts+1, false)
+
+	// A held body running past its bound commits nothing, and the slow
+	// attempt's rerun is optimistic.
+	var events []string
+	var opened []bool
+	err = RunBackgroundTransaction(
+		t.Context(),
+		func(ctx context.Context) (*retryTestTx, error) {
+			opened = append(opened, IsOptimisticContext(ctx))
+			tx := &retryTestTx{id: len(opened), events: &events}
+			if len(opened) <= backgroundOptimisticAttempts {
+				tx.commitErr = ErrConflict
+			}
+			return tx, nil
+		},
+		func(ctx context.Context, tx *retryTestTx) error {
+			if opened[tx.id-1] {
+				return nil
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		},
+		func(error) bool { return false },
+	)
+	if err != nil || !slices.Equal(opened, []bool{true, true, true, false, true}) || slices.Contains(events, "commit:4") {
+		t.Fatalf("overrun: opened %v, events %v, err %v, want the held attempt discarded", opened, events, err)
+	}
 
 	// With the hold off every attempt is optimistic.
 	t.Setenv(BackgroundHoldEnv, "off")
