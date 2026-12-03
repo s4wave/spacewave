@@ -705,6 +705,7 @@ func TestLivenessAdversarial(t *testing.T) {
 	})
 
 	testLivenessAdoption(t)
+	testLivenessAdoptionPuts(t)
 }
 
 // TestLivenessSettle walks the sequences in which a block a holder reaches
