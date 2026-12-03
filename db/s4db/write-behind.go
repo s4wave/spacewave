@@ -406,14 +406,16 @@ func (b *writeBehind) flushDurable() error {
 }
 
 // truncate sets the file length once no queued write lies past it, and
-// forgets the backed space past it, which the filesystem frees.
+// forgets the backed space and the wanted end past it, so the reserver does
+// not back again the space the filesystem frees.
 func (b *writeBehind) truncate(n int64) error {
 	// Wait for the writes past n.
 	if err := b.wait(func() bool { return b.untouched(n, math.MaxInt64) }); err != nil {
 		return err
 	}
 
-	// Truncate, ordered against the reserver, and lower the backed end.
+	// Truncate, ordered against the reserver, and lower the backed and
+	// wanted ends.
 	b.backMtx.Lock()
 	defer b.backMtx.Unlock()
 	if err := b.failStop.truncate(n); err != nil {
@@ -422,6 +424,7 @@ func (b *writeBehind) truncate(n int64) error {
 	if b.backed.Load() > n {
 		b.backed.Store(n)
 	}
+	lower(&b.want, n)
 	return nil
 }
 
@@ -496,11 +499,18 @@ func (b *writeBehind) reserve() {
 			return
 		}
 
-		// Back the space up to the reserve past the wanted end.
-		target := roundChunk(b.want.Load() + reserveAhead)
+		// Back the space up to the reserve past the wanted end, reading the
+		// end at each step, which a truncate may lower, and stopping at
+		// once on close.
 		for {
+			select {
+			case <-b.stop:
+				return
+			default:
+			}
 			b.backMtx.Lock()
 			at := b.backed.Load()
+			target := roundChunk(b.want.Load() + reserveAhead)
 			if at >= target {
 				b.backMtx.Unlock()
 				break
@@ -539,6 +549,16 @@ func raise(v *atomic.Int64, n int64) {
 	for {
 		cur := v.Load()
 		if n <= cur || v.CompareAndSwap(cur, n) {
+			return
+		}
+	}
+}
+
+// lower sets v to n when n is smaller.
+func lower(v *atomic.Int64, n int64) {
+	for {
+		cur := v.Load()
+		if cur <= n || v.CompareAndSwap(cur, n) {
 			return
 		}
 	}

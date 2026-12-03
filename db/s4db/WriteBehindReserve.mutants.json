@@ -1,0 +1,52 @@
+[
+  {
+    "name": "the reserver keeps the target it read when it woke",
+    "replace": [
+      [
+        "Target == want + Ahead",
+        "Target == tgt"
+      ]
+    ],
+    "expect": "NoRefill"
+  },
+  {
+    "name": "a truncate keeps the wanted end",
+    "replace": [
+      [
+        "/\\ want' = Min(want, n)",
+        "/\\ want' = want"
+      ]
+    ],
+    "expect": "NoRefill"
+  },
+  {
+    "name": "a truncate keeps the backed end",
+    "replace": [
+      [
+        "/\\ backed' = Min(backed, n)",
+        "/\\ backed' = backed"
+      ]
+    ],
+    "expect": "BackedAllocated"
+  },
+  {
+    "name": "the reserver step ignores close",
+    "replace": [
+      [
+        "  /\\ IF stop\n       THEN rpc' = \"done\"",
+        "  /\\ IF FALSE\n       THEN rpc' = \"done\""
+      ]
+    ],
+    "expect": "StopsPromptly"
+  },
+  {
+    "name": "an append past the backed space is queued",
+    "replace": [
+      [
+        "/\\ IF e <= backed",
+        "/\\ IF TRUE"
+      ]
+    ],
+    "expect": "QueuedAllocated"
+  }
+]

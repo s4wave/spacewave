@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/util/broadcast"
 	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/db/volume/device"
 )
@@ -372,5 +373,70 @@ func TestWriteBehindUnbacked(t *testing.T) {
 	m.check(t, db)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// steppedBacker backs nothing, and once armed blocks each call until the
+// test lets it return, reporting each call it takes.
+type steppedBacker struct {
+	// armed makes each call report itself and wait.
+	armed atomic.Bool
+	// calls receives the start of each armed call.
+	calls chan int64
+	// next lets one blocked call return.
+	next chan struct{}
+}
+
+// back reports and waits out an armed call.
+func (s *steppedBacker) back(at, _ int64) error {
+	if s.armed.Load() {
+		s.calls <- at
+		<-s.next
+	}
+	return nil
+}
+
+// TestWriteBehindReserveStops checks the reserver against truncation and
+// close: a truncate lowers the end the reserver backs to, so the space it
+// frees is not backed again, and a close during a long reserve returns once
+// the call in flight ends instead of after the reserve.
+func TestWriteBehindReserveStops(t *testing.T) {
+	// Open a queue over an empty file, ask for 1 GiB backed and truncate to
+	// 200 MiB: the wanted end falls to the cut.
+	h, err := device.OpenHandle(context.Background(), device.NewMemory(), deviceName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb := &steppedBacker{calls: make(chan int64), next: make(chan struct{})}
+	b := newWriteBehind(newFailStop(deviceFile{h}, &broadcast.Broadcast{}), sb)
+	b.ask(1 << 30)
+	const cut = 200 << 20
+	if err := b.truncate(cut); err != nil {
+		t.Fatal(err)
+	}
+	if want := b.want.Load(); want > cut {
+		t.Fatalf("truncate to %d left the wanted end at %d", cut, want)
+	}
+
+	// Ask for 4 GiB and hold the next call in flight.
+	sb.armed.Store(true)
+	b.ask(4 << 30)
+	at := <-sb.calls
+
+	// Close while it is in flight: once it returns, the reserver stops
+	// without another call.
+	closed := make(chan error, 1)
+	go func() { closed <- b.close() }()
+	<-b.stop
+	sb.next <- struct{}{}
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case at2 := <-sb.calls:
+		t.Fatalf("reserver backed at %d after close, following the call at %d", at2, at)
+	case <-time.After(10 * time.Second): //gostyle:timer test deadline
+		t.Fatal("close did not return")
 	}
 }
