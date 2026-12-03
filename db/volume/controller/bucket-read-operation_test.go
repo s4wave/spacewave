@@ -17,17 +17,25 @@ import (
 	common_kvtx "github.com/s4wave/spacewave/db/volume/common/kvtx"
 )
 
-// snapshotStore counts the read transactions open on its database.
+// scopeKey marks the context of the read scopes under test, so the count
+// leaves out the reads of the volume's own background work, such as the
+// attested root release started at open, which run on contexts derived from
+// the open's context.
+type scopeKey struct{}
+
+// snapshotStore counts the read transactions open on its database for a
+// context marked with scopeKey.
 type snapshotStore struct {
 	*s4db.DB
 	// open is the number of read transactions not yet discarded.
 	open atomic.Int64
 }
 
-// NewTransaction opens a transaction, counting a read until its Discard.
+// NewTransaction opens a transaction, counting a read of a marked context
+// until its Discard.
 func (s *snapshotStore) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, error) {
 	tx, err := s.DB.NewTransaction(ctx, write)
-	if err != nil || write {
+	if err != nil || write || ctx.Value(scopeKey{}) == nil {
 		return tx, err
 	}
 	s.open.Add(1)
@@ -75,7 +83,8 @@ func TestBucketReadOperationUsesOneSnapshot(t *testing.T) {
 	}
 
 	// One bucket scope opens one database transaction, including nested read scopes.
-	scoped, release, err := handle.BeginReadOperation(t.Context())
+	scopeCtx := context.WithValue(t.Context(), scopeKey{}, true)
+	scoped, release, err := handle.BeginReadOperation(scopeCtx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +92,7 @@ func TestBucketReadOperationUsesOneSnapshot(t *testing.T) {
 	if count := store.open.Load(); count != 1 {
 		t.Fatalf("bucket scope opened %d database snapshots, want one", count)
 	}
-	nested, releaseNested, err := scoped.BeginReadOperation(t.Context())
+	nested, releaseNested, err := scoped.BeginReadOperation(scopeCtx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +102,7 @@ func TestBucketReadOperationUsesOneSnapshot(t *testing.T) {
 	}
 
 	// Read through the nested wrapper before releasing the single underlying snapshot.
-	data, found, err := nested.GetBlock(t.Context(), ref)
+	data, found, err := nested.GetBlock(scopeCtx, ref)
 	if err != nil || !found || string(data) != "snapshot contents" {
 		t.Fatalf("nested read returned %q, found=%v, err=%v", data, found, err)
 	}
