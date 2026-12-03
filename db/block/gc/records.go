@@ -176,10 +176,11 @@ const (
 	kindPopMark byte = 'k'
 	// kindAddRev is one record, with no key past the kind, whose value is
 	// the big-endian add revision: every transaction that writes a front
-	// or hole key raises it once, through Records.addFront,
-	// Records.addHole or Records.writeOffHole, the only writers of either
-	// kind. A reader that found no front key, and no hole key but a
-	// written-off one, in a read snapshot at revision n knows a later
+	// or hole key raises it once, in that transaction, through
+	// Records.addFront, Records.addFrontAtCommit, Records.addHole or
+	// Records.writeOffHole, the only writers of either kind. A reader that
+	// found no front key, and no hole key but a written-off one, in a read
+	// snapshot at revision n knows a later
 	// transaction that reads n finds the same, from that one point read,
 	// without seeking the prefixes over their deleted keys, as flipProof
 	// describes. An absent record is revision zero.
@@ -423,6 +424,9 @@ type Records struct {
 	// park's unpark, owe a recount instead of logging the children's ups,
 	// as RecountOnRewrite describes.
 	recount bool
+	// sharedInBody makes Land write its shared records in the transaction
+	// body, as SharedInBody describes.
+	sharedInBody bool
 }
 
 // RecountOnRewrite makes the transaction's list rewrites and released
@@ -434,6 +438,22 @@ type Records struct {
 // store_kvtx.Config.CollectorRecountOnRewrite sets.
 func (r *Records) RecountOnRewrite() {
 	r.recount = true
+}
+
+// SharedInBody makes Land write the records every put shares, the log heads
+// and the add revision, in the transaction body instead of at the commit
+// (appendLogsAtCommit, raiseAddRevAtCommit). In an optimistic transaction
+// they then join the read set, so every two puts that log, or that push onto
+// the front, conflict. It is the rollback switch of optimistic puts.
+func (r *Records) SharedInBody() {
+	r.sharedInBody = true
+}
+
+// commitTx returns the transaction to defer a shared write to through
+// kvtx.AtCommit, unless SharedInBody is set or the transaction cannot defer.
+func (r *Records) commitTx() (kvtx.Tx, bool) {
+	tx, ok := r.tx.(kvtx.Tx)
+	return tx, ok && !r.sharedInBody
 }
 
 // AssumeSettled tells the records that the Volume's generation is
@@ -1378,141 +1398,6 @@ func (r *Records) CertifyGeneration(ctx context.Context) error {
 func (r *Records) runIncomplete(ctx context.Context) (bool, error) {
 	value, _, err := r.tx.Get(ctx, r.key(kindUnmarked, runComplete))
 	return !bytes.Equal(value, listMark) && !bytes.Equal(value, flipMark), err
-}
-
-// addFront pushes the block at key onto the front, raising the add
-// revision, as kindAddRev describes. It is the one writer that adds a front
-// key, and it writes no value, which deletes the mark a reference scan set
-// on an entry already there.
-func (r *Records) addFront(ctx context.Context, key []byte) error {
-	if err := r.raiseAddRev(ctx); err != nil {
-		return err
-	}
-	return r.tx.Set(ctx, r.key(kindFront, key), nil)
-}
-
-// addHole records the block at key as a hole, raising the add revision
-// and deleting the holes-clear mark, as kindAddRev and kindHolesClear
-// describe. It is the one writer that adds a hole key: writeOffHole
-// rewrites the value of one that exists.
-func (r *Records) addHole(ctx context.Context, key []byte) error {
-	if err := r.raiseAddRev(ctx); err != nil {
-		return err
-	}
-	if err := r.tx.Delete(ctx, r.key(kindHolesClear)); err != nil {
-		return err
-	}
-	return r.tx.Set(ctx, r.key(kindHole, key), nil)
-}
-
-// raiseAddRev raises the add revision once per transaction. Cost: one point
-// read and one write, in a transaction that writes a front or hole key.
-func (r *Records) raiseAddRev(ctx context.Context) error {
-	// Raise it once, however many keys the transaction adds.
-	if r.addRaised {
-		return nil
-	}
-	rev, err := r.addRev(ctx)
-	if err != nil {
-		return err
-	}
-	r.addRaised = true
-	return r.tx.Set(ctx, r.key(kindAddRev), binary.BigEndian.AppendUint64(nil, rev+1))
-}
-
-// addRev reads the add revision. It reads one key.
-func (r *Records) addRev(ctx context.Context) (uint64, error) {
-	value, found, err := r.tx.Get(ctx, r.key(kindAddRev))
-	if err != nil || !found {
-		return 0, err
-	}
-	if len(value) != 8 {
-		return 0, errors.New("liveness add revision is malformed")
-	}
-	return binary.BigEndian.Uint64(value), nil
-}
-
-// holeWrittenOff is the value of a hole key an operator wrote off.
-var holeWrittenOff = []byte{'w'}
-
-// writeOffHole writes off the hole at key, and reports whether a hole
-// record exists there. A hole written off already keeps its value.
-//
-// Rule: a write-off refuses with ErrHoleOwed a block the settle front
-// holds or a marked list names: it may be a real child whose stored
-// descendants only its list reaches. pushOwed puts each unmarked block a
-// marked list names on the front, so the front key stands for the marked
-// lists here, and WriteOffHoles scans them too before it writes.
-//
-// Invariant: a written-off hole has no front key, and pushOwed, the one
-// push that reaches a block without a list, skips one. So the front never
-// holds the flip for it, and the write-off pops nothing and raises no pop
-// mark. The record stays a hole key, so the holes-clear mark stays absent,
-// Land still reads the key for a put of the block and refills it, a copied
-// put stays refused, an audit finds it recorded, and the adoption forgets
-// it once no holder references it. What the write-off gives up is what the
-// Volume stores only below the hole, which the run then frees.
-//
-// Cost: three point reads and two writes, in an operator's transaction.
-func (r *Records) writeOffHole(ctx context.Context, key []byte) (bool, error) {
-	// Require the hole record, and refuse one the front holds.
-	hole, err := r.tx.Exists(ctx, r.key(kindHole, key))
-	if err != nil || !hole {
-		return false, err
-	}
-	front, err := r.tx.Exists(ctx, r.key(kindFront, key))
-	if err != nil {
-		return true, err
-	}
-	if front {
-		return true, ErrHoleOwed
-	}
-
-	// Write it off, raising the add revision as every hole write does.
-	if err := r.raiseAddRev(ctx); err != nil {
-		return true, err
-	}
-	return true, r.tx.Set(ctx, r.key(kindHole, key), holeWrittenOff)
-}
-
-// writtenOff reports whether the block at key is a written-off hole. It
-// reads the holes-clear mark, and the hole key only while the mark is
-// absent, so it costs one point read while no hole is recorded.
-func (r *Records) writtenOff(ctx context.Context, key []byte) (bool, error) {
-	open, err := r.holesOpen(ctx)
-	if err != nil || !open {
-		return false, err
-	}
-	value, found, err := r.tx.Get(ctx, r.key(kindHole, key))
-	return found && bytes.Equal(value, holeWrittenOff), err
-}
-
-// holesOpen reports whether a hole key may exist: the holes-clear mark is
-// absent, as kindHolesClear describes. It reads one key.
-func (r *Records) holesOpen(ctx context.Context) (bool, error) {
-	clear, err := r.tx.Exists(ctx, r.key(kindHolesClear))
-	return !clear, err
-}
-
-// holesHold reports whether a recorded hole may hold the flip: the
-// holes-clear mark is absent and a hole key is not written off. It reads
-// the mark, and without it every hole key and value, which a Volume
-// carries only while an operator leaves a loss recorded.
-func (r *Records) holesHold(ctx context.Context) (bool, error) {
-	// Take the mark's word.
-	open, err := r.holesOpen(ctx)
-	if err != nil || !open {
-		return false, err
-	}
-
-	// Stop at the first hole nobody wrote off.
-	var holds bool
-	err = r.scan(ctx, r.key(kindHole), nil, func(_ []byte, value func() ([]byte, error)) (bool, error) {
-		v, err := value()
-		holds = err == nil && !bytes.Equal(v, holeWrittenOff)
-		return err == nil && !holds, err
-	})
-	return holds, err
 }
 
 // anyKey reports whether a key begins with prefix.

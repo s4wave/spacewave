@@ -83,6 +83,40 @@ func (v *Volume) withDirect(ctx context.Context, durable bool, fn func(p *physic
 	return err
 }
 
+// optimisticPutsEnv names the environment variable that, set to "off", runs
+// block puts holding the store's writer throughout, through withDirectPlain
+// and withDirectAtomic, and makes Land append its logs in the body, as
+// block_gc.Records.SharedInBody describes: the paths before optimistic puts.
+const optimisticPutsEnv = "SPACEWAVE_OPTIMISTIC_PUTS"
+
+// withDirectPut returns the direct runner of block puts and evictions, which
+// commits fully when durable is set, as withDirectPlain does, or with write
+// ordering, as withDirectAtomic does. It runs fn in a transaction the store
+// may open optimistically, as withDirectOptimistic describes, so a put's
+// reads of cold counts, lists and old values delay no other writer, and
+// Land advances the log heads at the commit, so two puts that only log do
+// not conflict. It carries no deferred edits: Collect carries them before
+// each pass, and the root moves, leases and stage commits that hold the
+// writer carry them otherwise.
+//
+// Invariant: every record a put's decision rests on, the state, counts,
+// lists, queue zeros and markers, is read in the transaction, so a commit
+// after the put's snapshot that changed one fails the put's validation and
+// the put runs again on the new state; it never commits a birth, a hold or
+// an up decided on a stale count. optimisticPutsEnv "off" restores the
+// locked runners.
+func (v *Volume) withDirectPut(durable bool) func(context.Context, func(*physicalTx) error) error {
+	switch {
+	case !v.optimisticPuts && durable:
+		return v.withDirectPlain
+	case !v.optimisticPuts:
+		return v.withDirectAtomic
+	}
+	return func(ctx context.Context, fn func(*physicalTx) error) error {
+		return v.withDirectRun(ctx, kvtx.RunOptimisticTransaction[*directTx], durable, fn)
+	}
+}
+
 // withDirectOptimistic runs fn as withDirectAtomic does, for cache fills, in a
 // transaction the store may open optimistically: fn reads without the store's
 // writer, so a fill reading cold pages after a restart delays no other writer, and a commit after its snapshot that changed a
@@ -99,7 +133,7 @@ func (v *Volume) withDirect(ctx context.Context, durable bool, fn func(p *physic
 // transaction, and the writers holding the store's writer carry them. fn runs
 // once per attempt and must be safe to run again.
 func (v *Volume) withDirectOptimistic(ctx context.Context, fn func(p *physicalTx) error) error {
-	return v.withDirectRun(ctx, kvtx.RunOptimisticTransaction[*directTx], fn)
+	return v.withDirectRun(ctx, kvtx.RunOptimisticTransaction[*directTx], false, fn)
 }
 
 // withDirectUpkeep runs fn as withDirectOptimistic does, for the collector's
@@ -113,14 +147,15 @@ func (v *Volume) withDirectUpkeep(ctx context.Context, fn func(p *physicalTx) er
 	run := func(ctx context.Context, open func(context.Context) (*directTx, error), body func(context.Context, *directTx) error, retry kvtx.RetryPredicate) error {
 		return kvtx.RunBackgroundTransaction(ctx, v.boundReads, open, body, retry)
 	}
-	return v.withDirectRun(ctx, run, fn)
+	return v.withDirectRun(ctx, run, false, fn)
 }
 
 // withDirectRun runs fn in the attempts run opens, as withDirectOptimistic
-// describes.
+// describes, committing fully when durable is set.
 func (v *Volume) withDirectRun(
 	ctx context.Context,
 	run func(context.Context, func(context.Context) (*directTx, error), func(context.Context, *directTx) error, kvtx.RetryPredicate) error,
+	durable bool,
 	fn func(p *physicalTx) error,
 ) error {
 	// Join direct Volume operations and reject writes after storage closes.
@@ -137,7 +172,7 @@ func (v *Volume) withDirectRun(
 		if err != nil {
 			return nil, err
 		}
-		last = &directTx{v: v, p: p}
+		last = &directTx{v: v, p: p, durable: durable}
 		return last, nil
 	}
 	err := run(ctx, open, func(_ context.Context, d *directTx) error {
@@ -349,7 +384,7 @@ func (v *Volume) PrepareOwnedBlock(ctx context.Context, bucketID string, data []
 	entry, err := putEntry(data, putOpts, v.GetHashType())
 	if err == nil {
 		var found []bool
-		found, err = v.putEntries(ctx, v.withDirectAtomic, []*block.PutBatchEntry{entry})
+		found, err = v.putEntries(ctx, v.withDirectPut(false), []*block.PutBatchEntry{entry})
 		if err == nil {
 			ref, existed = entry.Ref, found[0]
 			v.countPut(putOwned, len(data), existed)
@@ -374,7 +409,7 @@ func (v *Volume) PrepareOwnedBlockBatch(ctx context.Context, bucketID string, en
 
 	// Store the entries and count them.
 	v.noteUnknownRefsBatch(putOwned, entries)
-	existed, err = v.putEntries(ctx, v.withDirectAtomic, entries)
+	existed, err = v.putEntries(ctx, v.withDirectPut(false), entries)
 	if err == nil {
 		v.countPutBatch(putOwned, entries, existed)
 	}
@@ -382,8 +417,7 @@ func (v *Volume) PrepareOwnedBlockBatch(ctx context.Context, bucketID string, en
 	return existed, err
 }
 
-// putEntries stores entries through direct, withDirectAtomic or
-// withDirectOptimistic, after refusing new data below the disk reserve. Land
+// putEntries stores entries through direct, as withDirectPut returns it, after refusing new data below the disk reserve. Land
 // decides what a block without its child list does.
 func (v *Volume) putEntries(
 	ctx context.Context,

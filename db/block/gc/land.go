@@ -1371,7 +1371,7 @@ func (l *lander) holdListed(ctx context.Context, ref *block.BlockRef, key []byte
 	if marked || l.gen != Generation_GENERATION_OPEN {
 		return nil
 	}
-	return l.rec.addFront(ctx, key)
+	return l.rec.addFrontAtCommit(ctx, key)
 }
 
 // requireListed refuses the first of refs listed reports without a child list
@@ -1723,7 +1723,9 @@ func (l *lander) requireHeld(ctx context.Context, ref *block.BlockRef, staged st
 
 // appendLogs holds each born block beyond its implied holder and each block
 // put again, dequeues the stored blocks the Land holds, and appends the ups
-// and downs, on a Volume that keeps the logs.
+// and downs, on a Volume that keeps the logs, at the commit as
+// appendLogsAtCommit describes. Land calls it last but for the state write,
+// so nothing after it reads the heads it defers.
 func (l *lander) appendLogs(ctx context.Context, now time.Time) error {
 	// Without the logs there is nothing to append.
 	if !l.logs {
@@ -1764,7 +1766,7 @@ func (l *lander) appendLogs(ctx context.Context, now time.Time) error {
 		return nil
 	}
 	l.dirty = l.dirty || !l.state.GetLogHeads()
-	return l.rec.appendLogs(ctx, l.state, now, l.up, l.down)
+	return l.rec.appendLogsAtCommit(ctx, l.state, now, l.up, l.down)
 }
 
 // dequeue deletes the queue entry of key, a stored block the Land holds,

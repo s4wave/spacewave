@@ -265,7 +265,7 @@ func (r *Records) putCopied(ctx context.Context, ref *block.BlockRef, children [
 	if err := r.tx.Set(ctx, r.key(kindUnmarked, key), nil); err != nil {
 		return err
 	}
-	return r.addFront(ctx, key)
+	return r.addFrontAtCommit(ctx, key)
 }
 
 // reopen moves a Settled Volume back to Open for a copied put of a block it
@@ -330,7 +330,7 @@ func (r *Records) keepParked(ctx context.Context, key []byte) error {
 	if err := r.tx.Set(ctx, r.key(kindUnmarked, key), nil); err != nil {
 		return err
 	}
-	return r.addFront(ctx, key)
+	return r.addFrontAtCommit(ctx, key)
 }
 
 // mergeList writes the union of the list value of the block at key and

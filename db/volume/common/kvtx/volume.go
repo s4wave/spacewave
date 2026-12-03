@@ -238,6 +238,9 @@ type Volume struct {
 	// covered, as renewShort describes. coalesceRenewalsEnv set to "0"
 	// clears it.
 	coalesceRenewals bool
+	// optimisticPuts runs block puts without the store's writer, as
+	// withDirectPut describes. optimisticPutsEnv set to "off" clears it.
+	optimisticPuts bool
 }
 
 // KvtxVolume is an interface for a volume with a kvtx store.
@@ -319,6 +322,7 @@ func NewVolumeWithBackend(
 		v.stageSlice = stageSliceEntries
 	}
 	v.coalesceRenewals = os.Getenv(coalesceRenewalsEnv) != "0"
+	v.optimisticPuts = os.Getenv(optimisticPutsEnv) != "off"
 	if domain, ok := store.(BlockDomain); ok {
 		v.Store = store_kvtx.NewKVTxWithBlockStore(kvkey, store, domain.GetBlockStore(), conf)
 	}
@@ -816,7 +820,7 @@ func (v *Volume) PutBlockBatch(ctx context.Context, entries []*block.PutBatchEnt
 	var existed []bool
 	var err error
 	if v.HoldsRoots() {
-		existed, err = v.putEntries(ctx, v.withDirectPlain, entries)
+		existed, err = v.putEntries(ctx, v.withDirectPut(true), entries)
 	} else if err = requireRefsKnown(entries); err == nil {
 		existed, err = v.reader().PutBlockBatch(ctx, entries)
 	}
@@ -862,7 +866,7 @@ func (v *Volume) PutBlock(ctx context.Context, data []byte, opts *block.PutOpts)
 		if err != nil {
 			return nil, false, err
 		}
-		existed, err := v.putEntries(ctx, v.withDirectPlain, []*block.PutBatchEntry{entry})
+		existed, err := v.putEntries(ctx, v.withDirectPut(true), []*block.PutBatchEntry{entry})
 		if err != nil {
 			v.countRefused(putDirect, err)
 			return nil, false, err
@@ -953,7 +957,7 @@ func (v *Volume) RmBlock(ctx context.Context, ref *block.BlockRef) error {
 	// Evict through a tombstone, or remove from a store without liveness.
 	var err error
 	if v.HoldsRoots() {
-		_, err = v.putEntries(ctx, v.withDirectPlain, []*block.PutBatchEntry{{Ref: ref, Tombstone: true}})
+		_, err = v.putEntries(ctx, v.withDirectPut(true), []*block.PutBatchEntry{{Ref: ref, Tombstone: true}})
 	} else {
 		err = v.reader().RmBlock(ctx, ref)
 	}

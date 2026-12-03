@@ -170,6 +170,14 @@ func (t *seekGuardTx) ExistsBatch(ctx context.Context, keys [][]byte) ([]bool, e
 	return kvtx.ExistsBatch(ctx, t.Tx, keys)
 }
 
+// AtCommit defers fn to the backing transaction's commit, handing fn this
+// guard so the deferred writes enter its deletion history like the body's.
+func (t *seekGuardTx) AtCommit(ctx context.Context, fn func(context.Context, kvtx.Tx) error) error {
+	return kvtx.AtCommit(ctx, t.Tx, func(ctx context.Context, _ kvtx.Tx) error {
+		return fn(ctx, t)
+	})
+}
+
 // Commit publishes the mutations with a full commit.
 func (t *seekGuardTx) Commit(ctx context.Context) error {
 	return t.commit(ctx, func() error { return t.Tx.Commit(ctx) })
@@ -611,6 +619,7 @@ var (
 	_ kvtx.WriterQueueStore   = (*seekGuard)(nil)
 	_ kvtx.OrderedCommitStore = (*orderedSeekGuard)(nil)
 	_ kvtx.OrderedCommitTx    = (*seekGuardTx)(nil)
+	_ kvtx.AtCommitTxOps      = (*seekGuardTx)(nil)
 	_ kvtx.DeletedIterator    = (*seekGuardIterator)(nil)
 )
 

@@ -71,6 +71,9 @@ func (v *Volume) openPhysical(ctx context.Context) (*physicalTx, error) {
 	if v.recountOnRewrite {
 		p.rec.RecountOnRewrite()
 	}
+	if !v.optimisticPuts {
+		p.rec.SharedInBody()
+	}
 	p.settled = v.settled.load()
 	if settledWord(p.settled) {
 		p.rec.AssumeSettled()

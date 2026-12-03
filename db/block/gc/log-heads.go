@@ -8,6 +8,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/kvtx"
 )
 
 // LogHeadsEnv names the environment variable that selects where a writable
@@ -105,6 +106,36 @@ func (r *Records) appendLogs(ctx context.Context, state *LivenessState, now time
 		downs = downs[n:]
 	}
 	return r.setLogHeads(ctx, state, heads)
+}
+
+// appendLogsAtCommit appends ups and downs as appendLogs does, at the commit
+// of the transaction in the LogHeads layout, through kvtx.AtCommit: an
+// optimistic transaction then reads no head in its body, so two puts that
+// only log never conflict on the heads. In the state layout, with SharedInBody
+// set, or on a transaction that cannot defer, it appends at once, and the
+// caller writes the state in the state layout.
+//
+// Invariants:
+//   - The heads and the pages at them are read and written only under the
+//     store's writer, in the transaction that commits the ups and downs, so
+//     two committed pages never share a sequence and a commit's pages lie
+//     below the heads it wrote.
+//   - The body never reads the heads or a log page after deferring an
+//     append, since the append has not run yet: Land appends last.
+//   - The deferred append reads the layout from the state the body read,
+//     which the commit validated, since every layout move writes the state.
+func (r *Records) appendLogsAtCommit(ctx context.Context, state *LivenessState, now time.Time, ups, downs [][]byte) error {
+	// Append in the body when there is nothing to defer or deferring is off.
+	tx, ok := r.commitTx()
+	if len(ups) == 0 && len(downs) == 0 || !state.GetLogHeads() || !ok {
+		return r.appendLogs(ctx, state, now, ups, downs)
+	}
+
+	// Append at the commit, holding the writer.
+	prefix := r.prefix
+	return kvtx.AtCommit(ctx, tx, func(ctx context.Context, tx kvtx.Tx) error {
+		return NewRecords(tx, prefix).appendLogs(ctx, state, now, ups, downs)
+	})
 }
 
 // LogHeads returns the sequences the next log pages take, from the LogHeads
