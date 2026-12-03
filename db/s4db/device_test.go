@@ -41,7 +41,8 @@ func TestDeviceKvtx(t *testing.T) {
 // TestDevicePowerLoss crashes a device at a random call during random
 // commits and flushes, loses power, and checks that recovery keeps every
 // durable commit, keeps a prefix of the ordered commits after it, and that
-// later commits and a clean reopen keep it all.
+// later commits and a clean reopen keep it all. Odd seeds write behind the
+// writer lock.
 func TestDevicePowerLoss(t *testing.T) {
 	opts := Options{CacheBytes: 4 << 20, memtable: 96 << 10}
 	seeds := uint64(32)
@@ -54,7 +55,14 @@ func TestDevicePowerLoss(t *testing.T) {
 		// commit to the one in flight.
 		r := rand.New(rand.NewPCG(seed, 9))
 		mem := device.NewMemory()
-		db := openDevice(t, mem, opts)
+		reopen := func() *DB {
+			if seed%2 == 1 {
+				db, _ := openHeld(t, mem, opts)
+				return db
+			}
+			return openDevice(t, mem, opts)
+		}
+		db := reopen()
 		m := make(model)
 		allowed := []model{maps.Clone(m)}
 		arm := 20 + r.IntN(60)
@@ -75,7 +83,7 @@ func TestDevicePowerLoss(t *testing.T) {
 		mem.PowerLoss(r)
 
 		// Recover, find the allowed state, and keep committing on it.
-		db = openDevice(t, mem, opts)
+		db = reopen()
 		got := contents(t, db)
 		i := len(allowed) - 1
 		for i >= 0 && !maps.EqualFunc(got, allowed[i], bytes.Equal) {
@@ -93,7 +101,7 @@ func TestDevicePowerLoss(t *testing.T) {
 		}
 
 		// A clean reopen keeps it all.
-		db = openDevice(t, mem, opts)
+		db = reopen()
 		got.check(t, db)
 		if err := db.Close(); err != nil {
 			t.Fatal(err)
@@ -116,7 +124,14 @@ func TestDeviceChurn(t *testing.T) {
 		// Churn, arming the crash late in the history.
 		r := rand.New(rand.NewPCG(seed, 11))
 		mem := device.NewMemory()
-		db := openDevice(t, mem, opts)
+		reopen := func() *DB {
+			if seed%2 == 1 {
+				db, _ := openHeld(t, mem, opts)
+				return db
+			}
+			return openDevice(t, mem, opts)
+		}
+		db := reopen()
 		m := make(model)
 		allowed := []model{maps.Clone(m)}
 		arm := 300 + r.IntN(600)
@@ -137,7 +152,7 @@ func TestDeviceChurn(t *testing.T) {
 		mem.PowerLoss(r)
 
 		// Recover to an allowed state, keep going, and reopen cleanly.
-		db = openDevice(t, mem, opts)
+		db = reopen()
 		got := contents(t, db)
 		i := len(allowed) - 1
 		for i >= 0 && !maps.EqualFunc(got, allowed[i], bytes.Equal) {
@@ -153,7 +168,7 @@ func TestDeviceChurn(t *testing.T) {
 		if err := db.Close(); err != nil {
 			t.Fatal(err)
 		}
-		db = openDevice(t, mem, opts)
+		db = reopen()
 		got.check(t, db)
 		if err := db.Close(); err != nil {
 			t.Fatal(err)
@@ -466,11 +481,18 @@ func (s *recordStorage) evict() error {
 // returns for it.
 func openStorage(t *testing.T, dev device.Device, wrap func(storage) storage) *DB {
 	t.Helper()
+	return openStorageOpts(t, dev, Options{}, wrap)
+}
+
+// openStorageOpts opens the database file of dev with opts through the
+// storage wrap returns for it.
+func openStorageOpts(t *testing.T, dev device.Device, opts Options, wrap func(storage) storage) *DB {
+	t.Helper()
 	h, err := device.OpenHandle(context.Background(), dev, deviceName)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := open(wrap(deviceFile{h}), Options{})
+	db, err := open(wrap(deviceFile{h}), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

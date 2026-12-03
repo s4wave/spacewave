@@ -46,8 +46,12 @@ func TestLogReserve(t *testing.T) {
 	}
 
 	// Preserve a normal acknowledged value and an unused job reservation.
+	// The handle writes through: write-behind backs space ahead of the
+	// writer, so a full disk would let the commit queue into backed space,
+	// and RLIMIT_FSIZE refuses a write past the file's length even into
+	// backed space, failing the drain after publish instead of the commit.
 	ctx := t.Context()
-	db := openTest(t, path, Options{})
+	db := openTest(t, path, Options{WriteThrough: true})
 	db.sched.stop()
 	tx, err := db.NewTransaction(ctx, true)
 	if err != nil {
@@ -204,7 +208,7 @@ func TestLogReserve(t *testing.T) {
 	}
 
 	// Reopen writable after restoring capacity.
-	db = openTest(t, path, Options{})
+	db = openTest(t, path, Options{WriteThrough: true})
 	db.sched.stop()
 
 	// A reservation made without a standby must not overlap its replenishment.

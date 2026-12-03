@@ -3,6 +3,7 @@ package s4db
 import (
 	"bytes"
 	"context"
+	"io"
 	"time"
 
 	"github.com/s4wave/spacewave/db/block"
@@ -20,6 +21,16 @@ type writer struct {
 	// edges keeps the partial pages of the latest writes, so appends write
 	// whole pages. Nil when Options.WritePartialPages is set.
 	edges *edgePages
+	// out takes the appends: values, links, records and log backing. It is
+	// the write-behind queue, which owns each buffer written to it, or the
+	// file.
+	out pageIO
+}
+
+// pageIO reads and writes a file's bytes.
+type pageIO interface {
+	io.ReaderAt
+	io.WriterAt
 }
 
 // lock admits a transaction according to its background context marker.
@@ -306,13 +317,13 @@ func (w *writer) append(ctx context.Context, base, next *state, r *record, write
 
 // writeAt writes p at off, a write at the frontier of the log when log is
 // set or else of a value chunk, through the edge pages unless the handle
-// writes partial pages.
+// writes partial pages. The write takes ownership of p.
 func (w *writer) writeAt(p []byte, off uint64, log bool) error {
 	if w.edges == nil {
-		_, err := w.db.s.WriteAt(p, fileOff(off))
+		_, err := w.out.WriteAt(p, fileOff(off))
 		return err
 	}
-	return w.edges.writeAt(w.db.s, p, off, log)
+	return w.edges.writeAt(w.out, p, off, log)
 }
 
 // place assigns data, stored under key, a position in the commit's open hot
@@ -351,6 +362,7 @@ func (r *record) place(m *manifest, key, data []byte, writes []valueWrite, cold 
 }
 
 // writeValues writes placed values, joining adjacent ones into one write.
+// Each write gets its own buffer, which the write takes.
 func (w *writer) writeValues(writes []valueWrite) error {
 	// A record without values writes none.
 	if len(writes) == 0 {
@@ -367,7 +379,7 @@ func (w *writer) writeValues(writes []valueWrite) error {
 		}
 		err := w.writeAt(buf, at, false)
 		w.db.written.Add(int64(len(buf)))
-		buf = buf[:0]
+		buf = nil
 		return err
 	}
 

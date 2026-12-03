@@ -233,6 +233,14 @@ const ownSpecJobs: SpecEntry[] = [
     timeout: 25,
   },
   {
+    // WriteBehind takes 1111 s on two cores of a loaded build host, 7.8
+    // million states.
+    name: 'WriteBehind',
+    configs: 'db/s4db/WriteBehind.cfg',
+    workers: 4,
+    timeout: 25,
+  },
+  {
     // Settle-upgrade-g takes 240 s, Settle 110 s and the other five 183 s.
     name: 'Settle',
     configs:

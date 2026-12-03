@@ -32,6 +32,11 @@ import (
 // pages.
 const partialPagesEnv = "SPACEWAVE_S4DB_PARTIAL_PAGES"
 
+// writeBehindEnv names the environment variable that, set to "off", opens
+// the database with s4db.Options.WriteThrough, so each commit writes its
+// values and record under the writer lock.
+const writeBehindEnv = "SPACEWAVE_S4DB_WRITE_BEHIND"
+
 // ControllerID identifies the s4db volume controller.
 const ControllerID = "hydra/volume/s4db"
 
@@ -102,6 +107,7 @@ func NewVolume(ctx context.Context, le *logrus.Entry, conf *Config) (_ *Volume, 
 		ReadOnly:   readOnly,
 
 		WritePartialPages: os.Getenv(partialPagesEnv) == "1",
+		WriteThrough:      os.Getenv(writeBehindEnv) == "off",
 	}
 
 	// Open it, converting a file the previous engine wrote in place first,

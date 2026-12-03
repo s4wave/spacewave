@@ -64,7 +64,7 @@ func (e *edgePages) loadLog(s storage, pos uint64) error {
 // describes, of the log when log is set or else of a value chunk. The head
 // page comes from a kept copy, or from s when no copy holds it, and the
 // write's last partial page is kept for the next write.
-func (e *edgePages) writeAt(s storage, p []byte, off uint64, log bool) error {
+func (e *edgePages) writeAt(s pageIO, p []byte, off uint64, log bool) error {
 	// Find the page span of the write.
 	lo := off &^ (pageSize - 1)
 	end := off + uint64(len(p))

@@ -1,12 +1,15 @@
 package s4db
 
+import "io"
+
 // logZeroes bounds the allocation buffer independently of the log extent.
+// Nothing writes into it, so the write-behind queue may keep its slices.
 var logZeroes = make([]byte, 64*1024)
 
 // backLog materializes a log extent before any published link can reach it.
 // A logical reservation or truncate is insufficient on a full filesystem:
 // every byte used by the next link or emergency free record must already exist.
-func backLog(s storage, first, span uint64) error {
+func backLog(s io.WriterAt, first, span uint64) error {
 	// Touch only chunks that the authoritative table has allocated to the log.
 	for off, end := chunkStart(first), chunkStart(first+span); off < end; {
 		n := min(uint64(len(logZeroes)), end-off)
@@ -25,7 +28,7 @@ func (w *writer) backLog(first, span uint64) error {
 	if w.edges != nil {
 		w.edges.drop(chunkStart(first), chunkStart(first+span))
 	}
-	return backLog(w.db.s, first, span)
+	return backLog(w.out, first, span)
 }
 
 // reclaims reports whether r may spend the standby without replacing it first.

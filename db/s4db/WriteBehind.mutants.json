@@ -1,0 +1,82 @@
+[
+  {
+    "name": "the durable flush does not wait for the drain",
+    "replace": [
+      [
+        "  IF queue = <<>> THEN seq\n",
+        "  IF TRUE THEN seq\n"
+      ]
+    ],
+    "expect": "DurableDrained"
+  },
+  {
+    "name": "a commit queues its record before its value",
+    "replace": [
+      [
+        "<<[kind |-> \"val\", slot |-> s, tag |-> seq + 1],\n                                 [kind |-> \"rec\", pos |-> seq + 1, rec |-> rec]>>",
+        "<<[kind |-> \"rec\", pos |-> seq + 1, rec |-> rec],\n                                 [kind |-> \"val\", slot |-> s, tag |-> seq + 1]>>"
+      ]
+    ],
+    "expect": "FileRecordsHaveValues"
+  },
+  {
+    "name": "a read skips the write in flight",
+    "replace": [
+      [
+        "Pending == queue",
+        "Pending == IF inflight # None THEN Tail(queue) ELSE queue"
+      ]
+    ],
+    "expect": "ReadsOwnWrites"
+  },
+  {
+    "name": "the drain keeps writing after a failed write",
+    "replace": [
+      [
+        "/\\ ~down /\\ ~failed /\\ inflight = None /\\ queue # <<>>",
+        "/\\ ~down /\\ inflight = None /\\ queue # <<>>"
+      ]
+    ],
+    "expect": "FileRecordsHaveValues"
+  },
+  {
+    "name": "a flush is accepted after a failed write",
+    "replace": [
+      [
+        "FlushEffects ==\n  /\\ ~down /\\ ~failed\n",
+        "FlushEffects ==\n  /\\ ~down\n"
+      ]
+    ],
+    "expect": "DurableDrained"
+  },
+  {
+    "name": "recovery leaves the torn record it cut",
+    "replace": [
+      [
+        "cut == IF Torn(crashed, r) THEN",
+        "cut == IF FALSE THEN"
+      ]
+    ],
+    "expect": "RecoversCommitted"
+  },
+  {
+    "name": "the flush job flushes before the drain passes its run",
+    "replace": [
+      [
+        "  /\\ Covered >= run\n",
+        ""
+      ]
+    ],
+    "expect": "ReadsOwnWrites"
+  },
+  {
+    "name": "a commit queues past the limit",
+    "replace": [
+      [
+        "  /\\ Len(queue) + 2 <= QMax\n",
+        ""
+      ]
+    ],
+    "expect": "QueueBounded"
+  }
+]

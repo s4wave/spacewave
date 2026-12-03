@@ -48,6 +48,8 @@ type Stats struct {
 	// Families is the flow of each of Options.Families in order, then of the
 	// keys under none.
 	Families []Flow
+	// WriteBehind describes the queue of the writer's appends, when on.
+	WriteBehind WriteBehindStats
 }
 
 // Stats reports the file and this handle as of the published state.
@@ -67,6 +69,9 @@ func (db *DB) Stats(ctx context.Context) (Stats, error) {
 		BackgroundWaitMax: time.Duration(db.waitMax.Load()),
 		Flushes:           db.flush.flushes.Load(),
 		CollectBytes:      4*db.budget + runTarget*(1+levelRatio) + 4*chunkSize,
+	}
+	if db.wb != nil {
+		s.WriteBehind = db.wb.stats()
 	}
 
 	// Count the chunks from the table's tally. The header chunk, chunk 0,

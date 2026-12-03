@@ -22,6 +22,13 @@ type Options struct {
 	// inode lock the writer's next write waits on. Set it to go back to the
 	// earlier writes.
 	WritePartialPages bool
+	// WriteThrough writes each commit's values and record to the file
+	// under the writer lock, so a commit holds the writer while the
+	// filesystem takes its writes. By default a writable handle on a
+	// filesystem that can back space ahead (fallocate) queues those writes
+	// in order and writes them behind the lock (writeBehind). Set it to go
+	// back to writing under the lock.
+	WriteThrough bool
 
 	// memtable is the memtable budget written into a new file's header, a
 	// constant of the file every process flushes at. Zero selects 64 MiB.

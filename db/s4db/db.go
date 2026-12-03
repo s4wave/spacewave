@@ -47,8 +47,11 @@ const (
 type DB struct {
 	// s is the database file.
 	s storage
-	// failStop is s on a writable handle with fail-stop on, or nil.
+	// failStop is the fail-stop storage of a writable handle with
+	// fail-stop on, or nil.
 	failStop *failStop
+	// wb is s when the writer's appends go behind the writer lock, or nil.
+	wb *writeBehind
 	// hdr is the file header.
 	hdr *header
 	// opts holds the options with defaults applied.
@@ -148,7 +151,10 @@ func open(s storage, opts Options) (*DB, error) {
 // openOwned constructs a handle after its caller claimed writable ownership.
 func openOwned(s storage, opts Options) (*DB, error) {
 	// Build the database on s with its flusher and writer. A writable
-	// handle fails stop on its first failed flush.
+	// handle fails stop on its first failed flush, and writes its appends
+	// behind the writer lock when the file can back space ahead and
+	// Options.WriteThrough is unset. The queue needs fail-stop: a failed
+	// write behind the lock must fail the handle.
 	opts = opts.withDefaults()
 	db := &DB{
 		s:      s,
@@ -162,9 +168,14 @@ func openOwned(s storage, opts Options) (*DB, error) {
 		db.failStop = newFailStop(s, &db.bcast)
 		db.s = db.failStop
 	}
+	db.w = &writer{db: db, out: db.s}
+	if bk, ok := s.(backer); ok && db.failStop != nil && !opts.WriteThrough {
+		db.wb = newWriteBehind(db.failStop, bk)
+		db.s = db.wb
+		db.w.out = behind{db.wb}
+	}
 	db.runs = newRuns(db.s, int64(opts.CacheBytes))
 	db.flush = newFlusher(db.s, &db.cur)
-	db.w = &writer{db: db}
 	if !opts.WritePartialPages {
 		db.w.edges = new(edgePages)
 	}
@@ -174,7 +185,7 @@ func openOwned(s storage, opts Options) (*DB, error) {
 		if db.watch != nil {
 			db.watch.close()
 		}
-		_ = s.close()
+		_ = db.s.close()
 		return nil, err
 	}
 
@@ -421,6 +432,13 @@ func (db *DB) tail(st *state, verify bool) (*state, bool, error) {
 
 // cutTorn erases the record after st whose values a crash tore, so reader
 // tails end the log where recovery did. Writer ownership excludes new appends.
+//
+// The erase is load-bearing under write-behind: a crash can lose a queued
+// record write and leave the old bytes in its slot. Without the erase, a
+// later handle whose value for the same seq landed in the same place, with
+// its own record lost, would show this cut record a matching value, and the
+// next recovery would revive it (WriteBehind.tla, mutant "recovery leaves the
+// torn record it cut").
 func (db *DB) cutTorn(st *state) (*state, error) {
 	// Recovery already found the torn record under lifetime writer ownership.
 	if _, err := db.s.WriteAt(make([]byte, recordHeader), fileOff(st.pos)); err != nil {

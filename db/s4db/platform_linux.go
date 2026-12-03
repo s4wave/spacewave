@@ -1,12 +1,25 @@
 package s4db
 
 import (
+	"errors"
+
 	"golang.org/x/sys/unix"
 )
 
 // flushDurable makes earlier writes durable on the drive.
 func (f *osFile) flushDurable() error {
 	return unix.Fdatasync(int(f.Fd()))
+}
+
+// back allocates the blocks of [off, off+n) on the drive without changing
+// the file's length, so writes there cannot meet a full filesystem. A
+// filesystem without fallocate reports errors.ErrUnsupported.
+func (f *osFile) back(off, n int64) error {
+	err := unix.Fallocate(int(f.Fd()), unix.FALLOC_FL_KEEP_SIZE, off, n)
+	if errors.Is(err, unix.EOPNOTSUPP) {
+		return errors.ErrUnsupported
+	}
+	return err
 }
 
 // evict drops the file's clean cached pages. The kernel keeps a page that is
