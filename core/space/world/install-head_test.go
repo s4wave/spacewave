@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync"
@@ -1743,6 +1744,10 @@ func (f *admittedPayloads) check(ctx context.Context, t *testing.T, kept ...*blo
 // state's operation bound, MaxOperations operations each referencing a
 // payload, and the longest a local writer waits for rootMtx meanwhile.
 func TestResetPayloadsLockTime(t *testing.T) {
+	// Skip the browser runtime, whose times measure the interpreter.
+	if runtime.GOOS == "js" {
+		t.Skip("production-scale lock timing is too slow under GoScript and measures the interpreter; the TestResetPayloads correctness tests run there")
+	}
 	t.Run("keep all, drop half", func(t *testing.T) { timeResetPayloads(t, sobject.MaxOperations, sobject.MaxOperations/2) })
 	t.Run("keep 64, drop the rest", func(t *testing.T) { timeResetPayloads(t, 64, sobject.MaxOperations) })
 }
