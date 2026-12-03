@@ -696,6 +696,13 @@ func (db *DB) SupportsAtomicCommit() bool {
 	return true
 }
 
+// SupportsBoundReads reports true: a write transaction opened with
+// kvtx.WithBoundReads fails its reads once that context ends, as Tx
+// describes.
+func (db *DB) SupportsBoundReads() bool {
+	return true
+}
+
 // ReadOnly reports whether the handle was opened with Options.ReadOnly, so
 // every write transaction fails with ErrReadOnly.
 func (db *DB) ReadOnly() bool {

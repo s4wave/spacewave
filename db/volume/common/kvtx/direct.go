@@ -107,9 +107,13 @@ func (v *Volume) withDirectOptimistic(ctx context.Context, fn func(p *physicalTx
 // fn reads only for a warm rerun after repeated conflicts: a conflict waits
 // and reruns fn optimistically, as kvtx.RunBackgroundTransaction describes,
 // so a busy store delays the upkeep rather than a writer, and a slice that
-// conflicts with every commit still finishes.
+// conflicts with every commit still finishes. It holds the writer only on a
+// store whose reads the hold can bound (Volume.boundReads).
 func (v *Volume) withDirectUpkeep(ctx context.Context, fn func(p *physicalTx) error) error {
-	return v.withDirectRun(ctx, kvtx.RunBackgroundTransaction[*directTx], fn)
+	run := func(ctx context.Context, open func(context.Context) (*directTx, error), body func(context.Context, *directTx) error, retry kvtx.RetryPredicate) error {
+		return kvtx.RunBackgroundTransaction(ctx, v.boundReads, open, body, retry)
+	}
+	return v.withDirectRun(ctx, run, fn)
 }
 
 // withDirectRun runs fn in the attempts run opens, as withDirectOptimistic

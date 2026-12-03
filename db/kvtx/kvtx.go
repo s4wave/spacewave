@@ -232,6 +232,17 @@ type WriterQueueStore interface {
 	WritersWaiting() bool
 }
 
+// BoundReadsStore is a store whose write transactions honor WithBoundReads:
+// a transaction opened with a marked context fails each read once that
+// context ends, whatever context the read carries. RunBackgroundTransaction
+// holds the writer only on such a store, since only there a held attempt's
+// reads stop at its bound. A wrapper reports what its wrapped store does.
+type BoundReadsStore interface {
+	Store
+	// SupportsBoundReads reports whether the store honors WithBoundReads.
+	SupportsBoundReads() bool
+}
+
 // ReadOnlyStore is a store that can be opened read-only. A read-only store
 // refuses every write transaction, so a component that writes on its own,
 // such as an upgrade at open or a background pass, skips that work rather

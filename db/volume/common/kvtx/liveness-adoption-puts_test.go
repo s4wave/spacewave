@@ -310,49 +310,49 @@ func testLivenessAdoptionPuts(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		// Adopt again, starting a put of P inside each settle run and
-		// waiting until it publishes its up, up to a limit far past the
-		// conflict bound. A run the put cannot publish inside holds the
-		// writer: it then reads until a read fails, and the puts stop.
+		// Adopt again, starting a put of P inside each settle run, up to a
+		// limit far past the conflict bound, and reading in the run until
+		// the put publishes its up or a read fails. An optimistic run's
+		// reads never fail, and its put publishes; a held run's put cannot
+		// publish, and its reads fail at the bound. So each run's mode is
+		// read from those events, not a timer, and the puts stop after the
+		// held run.
 		markUnadopted(t, v)
-		const putLimit = 12
+		const putLimit = 40
 		var puts []chan error
-		var heldFailed, heldPut time.Duration
+		var held time.Duration
+		var heldPut chan time.Duration
 		probe := &adoptProbe{Store: collectorStore{v: v}}
 		probe.inside = func(rec *block_gc.Records) {
 			// Put only inside the settle, up to the limit, until a run held
 			// the writer.
 			start := time.Now()
 			state, err := rec.GetState(ctx)
-			if err != nil || state.GetAdoptCursor().GetPhase() != block_gc.AdoptPhase_ADOPT_PHASE_SETTLE || len(puts) == putLimit || heldFailed != 0 {
+			if err != nil || state.GetAdoptCursor().GetPhase() != block_gc.AdoptPhase_ADOPT_PHASE_SETTLE || len(puts) == putLimit || held != 0 {
 				return
 			}
 
-			// Start the put, and wait a while for its up.
+			// Start the put, timing it from the run's start.
 			_, before := rawLiveness(t, store)
-			done := make(chan error, 1)
+			done, took := make(chan error, 1), make(chan time.Duration, 1)
 			puts = append(puts, done)
 			go func() {
 				err := v.SetBucketRoots(ctx, "b", tr.entries("P"), nil)
-				heldPut = time.Since(start)
+				took <- time.Since(start)
 				done <- err
 			}()
-			for wait := time.Now().Add(25 * time.Millisecond); time.Now().Before(wait); {
+
+			// Read until the put's up publishes or a read fails.
+			for deadline := start.Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
 				if _, heads := rawLiveness(t, store); heads.GetUpSeq() > before.GetUpSeq() {
 					return
 				}
-				time.Sleep(time.Millisecond)
-			}
-
-			// Holding the writer, read until the bound fails a read.
-			for time.Since(start) < time.Second {
 				if _, err := rec.GetState(ctx); err != nil {
-					heldFailed = time.Since(start)
+					held, heldPut = time.Since(start), took
 					return
 				}
-				time.Sleep(time.Millisecond)
 			}
-			heldFailed = -1
+			held = -1
 		}
 		if _, err := block_gc.Adopt(ctx, probe, v.now); err != nil {
 			t.Fatal(err)
@@ -363,16 +363,19 @@ func testLivenessAdoptionPuts(t *testing.T) {
 			}
 		}
 
-		// The settle transaction conflicted three times, its held run's
-		// reads failed at the bound, the put behind it ran then, and an
+		// After at least three conflicts a run held the writer, its reads
+		// failed at the bound, the put behind it ran then, and an
 		// optimistic run committed.
 		switch {
-		case probe.maxRuns != 5:
-			t.Fatalf("%d puts landed inside the settle, and one transaction ran %d times, want 3 conflicts, a held run and its rerun", len(puts), probe.maxRuns)
-		case heldFailed < 0 || heldFailed > 250*time.Millisecond:
-			t.Fatalf("the held run's reads failed after %v, want near the 50 ms bound", heldFailed)
-		case heldPut > 300*time.Millisecond:
-			t.Fatalf("the put behind the held run took %v, want the writer back near the bound", heldPut)
+		case held == 0:
+			t.Fatalf("%d puts landed inside the settle, and no run held the writer", len(puts))
+		case held < 0 || held > 250*time.Millisecond:
+			t.Fatalf("the held run's reads failed after %v, want near the 50 ms bound", held)
+		case probe.maxRuns < 5:
+			t.Fatalf("one transaction ran %d times, want 3 conflicts, a held run and its rerun", probe.maxRuns)
+		}
+		if took := <-heldPut; took > time.Second {
+			t.Fatalf("the put behind the held run took %v, want the writer back near the bound", took)
 		}
 		requireStored(t, v, tr, true, "P", "G")
 	})

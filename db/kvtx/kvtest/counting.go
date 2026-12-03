@@ -66,6 +66,13 @@ func (s *CountingStore) SupportsAtomicCommit() bool {
 	return ok && a.SupportsAtomicCommit()
 }
 
+// SupportsBoundReads reports whether the counted store honors
+// kvtx.WithBoundReads.
+func (s *CountingStore) SupportsBoundReads() bool {
+	b, ok := s.Store.(kvtx.BoundReadsStore)
+	return ok && b.SupportsBoundReads()
+}
+
 // WritersWaiting reports whether a writer waits on the counted store.
 func (s *CountingStore) WritersWaiting() bool {
 	w, ok := s.Store.(kvtx.WriterQueueStore)

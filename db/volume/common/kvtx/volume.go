@@ -51,6 +51,9 @@ type Volume struct {
 	peer.Peer
 	// kvtxStore is the underlying kvtx store.
 	kvtxStore kvtx.Store
+	// boundReads reports whether kvtxStore honors kvtx.WithBoundReads, so
+	// an upkeep transaction may hold the writer for a bounded rerun.
+	boundReads bool
 	// kvKey is the underlying kvkey.
 	kvKey *store_kvkey.KVKey
 	// procID identifies this process's reader pins and stages and is unique
@@ -355,6 +358,9 @@ func NewVolumeWithBackend(
 		// transaction fails on it (kvtx.BackgroundHoldEnv).
 		if _, err := kvtx.BackgroundHold(); err != nil {
 			return nil, volume.Permanent(err)
+		}
+		if b, ok := store.(kvtx.BoundReadsStore); ok {
+			v.boundReads = b.SupportsBoundReads()
 		}
 		// Record the frees switch as configured, which turns frees on by
 		// returning the Volume to unadopted for a recount (block_gc.SetFrees).

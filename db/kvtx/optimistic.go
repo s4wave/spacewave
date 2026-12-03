@@ -61,8 +61,8 @@ type boundContextKey struct{}
 
 // WithBoundReads returns ctx marked so a transaction opened with it fails
 // each read once ctx ends, whatever context the read itself carries, as
-// RunBackgroundTransaction relies on to stop a held attempt's body. Stores
-// without the bound ignore the mark, and a body there runs to its end.
+// RunBackgroundTransaction relies on to stop a held attempt's body. A
+// BoundReadsStore honors the mark; other stores ignore it.
 func WithBoundReads(ctx context.Context) context.Context {
 	return context.WithValue(ctx, boundContextKey{}, true)
 }
@@ -140,7 +140,9 @@ func RunOptimisticTransaction[T TransactionLifecycle](
 // than its writers.
 //
 // A body that conflicts with every commit, as one reading what each write
-// writes does under steady writes, would retry without end. So once
+// writes does under steady writes, would retry without end. So, when bounded
+// reports that open's transactions honor WithBoundReads, as a
+// BoundReadsStore's do, once
 // backgroundOptimisticAttempts attempts conflicted, an attempt whose body
 // took no more than backgroundWarmMax, and so read warm pages, timed apart
 // from its open and its commit's wait for the writer, is followed by one
@@ -150,14 +152,16 @@ func RunOptimisticTransaction[T TransactionLifecycle](
 // that met cold pages after all, fails at its next read of the transaction,
 // whatever context the body reads with, so the attempt commits nothing,
 // releases the writer, and counts as a conflict. A writer waits behind a
-// held attempt for at most backgroundHoldMax, the one read in flight, and
-// the commit. An attempt that ran longer than backgroundWarmMax is followed
-// by an optimistic one. BackgroundHoldEnv "off" keeps every
-// attempt optimistic. Other failures retry as RunTransactionWithRetry does
-// with retry. While OptimisticEnv is "off" it runs as RunTransactionWithRetry
-// does, holding the lock throughout.
+// held attempt for at most backgroundHoldMax, the one read or batch read in
+// flight, and the commit. An attempt that ran longer than backgroundWarmMax
+// is followed by an optimistic one. On a store whose reads cannot be bounded,
+// and while BackgroundHoldEnv is "off", every attempt is optimistic. Other
+// failures retry as RunTransactionWithRetry does with retry. While
+// OptimisticEnv is "off" it runs as RunTransactionWithRetry does, holding
+// the lock throughout.
 func RunBackgroundTransaction[T TransactionLifecycle](
 	ctx context.Context,
+	bounded bool,
 	open func(context.Context) (T, error),
 	body func(context.Context, T) error,
 	retry RetryPredicate,
@@ -170,6 +174,7 @@ func RunBackgroundTransaction[T TransactionLifecycle](
 	if err != nil {
 		return err
 	}
+	hold = hold && bounded
 
 	// Run attempts, optimistic until the conflicts reach the bound behind a
 	// warm attempt, waiting between failures.

@@ -48,6 +48,13 @@ func (l *VLoggerStore) SupportsAtomicCommit() bool {
 	return ok && s.SupportsAtomicCommit()
 }
 
+// SupportsBoundReads reports whether the wrapped store honors
+// kvtx.WithBoundReads.
+func (l *VLoggerStore) SupportsBoundReads() bool {
+	s, ok := l.Store.(kvtx.BoundReadsStore)
+	return ok && s.SupportsBoundReads()
+}
+
 // WritersWaiting reports whether a writer waits on the wrapped store.
 func (l *VLoggerStore) WritersWaiting() bool {
 	s, ok := l.Store.(kvtx.WriterQueueStore)

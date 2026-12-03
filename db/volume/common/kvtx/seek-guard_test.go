@@ -80,6 +80,13 @@ func (s *seekGuard) SupportsAtomicCommit() bool {
 	return ok && store.SupportsAtomicCommit()
 }
 
+// SupportsBoundReads forwards whether the backing store bounds reads, which
+// its transactions keep under the guard.
+func (s *seekGuard) SupportsBoundReads() bool {
+	store, ok := s.Store.(kvtx.BoundReadsStore)
+	return ok && store.SupportsBoundReads()
+}
+
 // WritersWaiting forwards the backing store's writer queue.
 func (s *seekGuard) WritersWaiting() bool {
 	store, ok := s.Store.(kvtx.WriterQueueStore)
