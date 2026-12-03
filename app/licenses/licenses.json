@@ -830,7 +830,7 @@
     },
     {
       "name": "github.com/aperturerobotics/controllerbus",
-      "version": "v0.53.6-0.20261127223115-d5c12f027689",
+      "version": "v0.53.6-0.20261202125528-f4bbbe4e91c1",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/controllerbus",
@@ -973,7 +973,7 @@
     },
     {
       "name": "github.com/aperturerobotics/util",
-      "version": "v1.34.10-0.20261201084117-fe952b3e48a9",
+      "version": "v1.34.10-0.20261203174651-e7eac5e7068e",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/util",
