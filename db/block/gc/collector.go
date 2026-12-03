@@ -382,6 +382,11 @@ func (c *Collector) applySlice(
 		c.pace.observe(took)
 	}
 	if res := c.res; res != nil {
+		// A failed slice counts no run's work. A store that commits and
+		// then fails undercounts that run, which only statistics read.
+		if err != nil {
+			*res = before
+		}
 		res.Slices++
 		res.StoreTime += c.opts.Now().Sub(begin) - took
 	}
