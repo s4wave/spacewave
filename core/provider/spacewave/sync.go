@@ -699,14 +699,22 @@ func (s *syncController) TriggerRemotePull(nonce uint64) {
 // pullRemoteOnTrigger applies the pushed pages that continue the cursor, then
 // pulls unless the cursor already reached the highest reported nonce, as with
 // an echo of this store's own push. A failed pull wakes WaitPullSequence.
+//
+// It reads the nonce before taking the pages. ReceiveBlockStoreNonce queues a
+// page before it raises the nonce, so every page up to the nonce read is in
+// the queue the apply takes. A nonce raised after the read triggers another
+// run, which applies its page; read after the apply, that nonce would pull a
+// range its queued page covers.
 func (s *syncController) pullRemoteOnTrigger(ctx context.Context) {
-	// Apply the pushed pages; a failure leaves the rest to the pull.
+	// Note the nonce, then apply the pushed pages; a failure leaves the rest to
+	// the pull.
+	nonce := s.remoteNonce.Load()
 	if err := s.applyPushedPages(ctx); err != nil && ctx.Err() == nil {
 		s.le.WithError(err).Warn("applying pushed catalog page failed")
 	}
 
 	// Pull what the pages left.
-	if last, err := s.LastPullSequence(ctx); err == nil && s.remoteNonce.Load() <= last {
+	if last, err := s.LastPullSequence(ctx); err == nil && nonce <= last {
 		return
 	}
 	if err := s.PullNow(ctx); err != nil && ctx.Err() == nil {
