@@ -2,23 +2,51 @@ package s4db
 
 import (
 	"bytes"
+	"os"
 )
 
+// RangesEnv holds the name of the environment variable that selects how an
+// optimistic write transaction validates. While it is "off" a transaction
+// records each prefix it iterates whole and conflicts on any flush after its
+// snapshot. Otherwise it records only the key ranges its iterators visited,
+// and a flush conflicts only when the memtable it replaced no longer covers
+// the snapshot. Each transaction reads it when it opens.
+const RangesEnv = "SPACEWAVE_OPTIMISTIC_RANGES"
+
 // readSet records what an optimistic write transaction read: keys, and the
-// prefixes it iterated, which cover keys inserted into them later.
+// key ranges or prefixes it iterated, which cover keys inserted into them
+// later.
 type readSet struct {
 	// keys holds the keys read one at a time.
 	keys map[string]struct{}
-	// prefixes holds the iterated prefixes.
+	// spans holds the key ranges the iterators visited, when ranged is set.
+	// Each iterator extends its own span as it moves.
+	spans []*keySpan
+	// prefixes holds the iterated prefixes, when ranged is not set.
 	prefixes [][]byte
-	// all is set when the transaction read the whole store, by iterating
-	// every key or counting them.
+	// ranged records visited ranges instead of whole prefixes, and lets a
+	// flush the kept memtable covers pass.
+	ranged bool
+	// all is set when the transaction read the whole store, by counting its
+	// keys, or by iterating every key while ranged is not set.
 	all bool
 }
 
-// newReadSet returns an empty read set.
+// keySpan is the key range [lo, hi) an iterator read, every key in it
+// present or not. A nil hi has no upper bound.
+type keySpan struct {
+	// lo is the first key read.
+	lo []byte
+	// hi is the first key above the range, or nil.
+	hi []byte
+	// buf holds the bytes of whichever bound the iterator last moved, so
+	// a step reuses it instead of allocating.
+	buf []byte
+}
+
+// newReadSet returns an empty read set, ranged unless RangesEnv is "off".
 func newReadSet() *readSet {
-	return &readSet{keys: make(map[string]struct{})}
+	return &readSet{keys: make(map[string]struct{}), ranged: os.Getenv(RangesEnv) != "off"}
 }
 
 // addKey records a read of key.
@@ -26,7 +54,7 @@ func (r *readSet) addKey(key []byte) {
 	r.keys[string(key)] = struct{}{}
 }
 
-// addPrefix records an iteration of prefix.
+// addPrefix records an iteration of the whole of prefix.
 func (r *readSet) addPrefix(prefix []byte) {
 	if len(prefix) == 0 {
 		r.all = true
@@ -35,33 +63,51 @@ func (r *readSet) addPrefix(prefix []byte) {
 	r.prefixes = append(r.prefixes, bytes.Clone(prefix))
 }
 
+// addSpan records a new visited range and returns it for its iterator to
+// move.
+func (r *readSet) addSpan() *keySpan {
+	s := new(keySpan)
+	r.spans = append(r.spans, s)
+	return s
+}
+
 // changedSince reports whether a commit after snap through base changed a
 // key reads holds, or whether base cannot tell.
 //
 // The memtable holds each key's newest change after the last flush with the
 // commit that made it, from this handle's commits and the records the tail
-// applies alike, so a key changed after snap has an entry newer than snap
-// unless a flush past snap dropped it. A flush since snap therefore
-// conflicts, as does any commit after snap for a transaction that read
-// everything.
+// applies alike, and the kept memtable holds the same for the commits after
+// the flush before that, through the last flush. So a key changed after snap
+// has an entry newer than snap in one of them unless snap predates keptFrom,
+// which conflicts, as does any commit after snap for a transaction that read
+// everything. Without ranges any flush after snap conflicts.
 func changedSince(snap, base *state, reads *readSet) bool {
 	// Nothing after the snapshot changes nothing.
 	if base.seq == snap.seq {
 		return false
 	}
-	if base.flushed > snap.seq || reads.all {
+	covered := base.keptFrom
+	if !reads.ranged {
+		covered = base.flushed
+	}
+	if covered > snap.seq || reads.all {
 		return true
 	}
 
-	// Test each key read, then each scanned prefix.
+	// Test each key read, then each visited range or scanned prefix.
 	after := snap.seq
 	for key := range reads.keys {
-		if e, ok := base.unflushed([]byte(key)); ok && e.seq > after {
+		if base.changedAt([]byte(key), after) {
+			return true
+		}
+	}
+	for _, s := range reads.spans {
+		if base.changedIn(s.lo, s.hi, after) {
 			return true
 		}
 	}
 	for _, prefix := range reads.prefixes {
-		if base.changedUnder(prefix, after) {
+		if base.changedIn(prefix, prefixEnd(prefix), after) {
 			return true
 		}
 	}

@@ -347,10 +347,14 @@ func (t *Tx) Iterate(ctx context.Context, prefix []byte, sort, reverse bool) kvt
 // iterate returns an iterator over keys under prefix, failing at once when
 // the transaction is done.
 func (t *Tx) iterate(prefix []byte, reverse bool) *Iterator {
-	if t.reads != nil {
+	it := newIterator(t.db, t.st, t.changes, prefix, reverse)
+	switch {
+	case t.reads == nil:
+	case t.reads.ranged:
+		it.reads = t.reads
+	default:
 		t.reads.addPrefix(prefix)
 	}
-	it := newIterator(t.db, t.st, t.changes, prefix, reverse)
 	if t.done {
 		it.err = kvtx.ErrDiscarded
 	}
