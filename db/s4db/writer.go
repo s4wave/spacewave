@@ -290,11 +290,11 @@ func (w *writer) append(ctx context.Context, base, next *state, r *record, write
 	}
 	rec := r.encode(prev)
 	if link != nil {
-		if err := w.writeAt(link, linkPos); err != nil {
+		if err := w.writeAt(link, linkPos, true); err != nil {
 			return err
 		}
 	}
-	if err := w.writeAt(rec, pos); err != nil {
+	if err := w.writeAt(rec, pos, true); err != nil {
 		return err
 	}
 	db.written.Add(int64(len(link) + len(rec)))
@@ -304,14 +304,15 @@ func (w *writer) append(ctx context.Context, base, next *state, r *record, write
 	return db.publish(ctx, next)
 }
 
-// writeAt writes p at off, a write at the frontier of the log or of a value
-// chunk, through the edge pages unless the handle writes partial pages.
-func (w *writer) writeAt(p []byte, off uint64) error {
+// writeAt writes p at off, a write at the frontier of the log when log is
+// set or else of a value chunk, through the edge pages unless the handle
+// writes partial pages.
+func (w *writer) writeAt(p []byte, off uint64, log bool) error {
 	if w.edges == nil {
 		_, err := w.db.s.WriteAt(p, fileOff(off))
 		return err
 	}
-	return w.edges.writeAt(w.db.s, p, off)
+	return w.edges.writeAt(w.db.s, p, off, log)
 }
 
 // place assigns data, stored under key, a position in the commit's open hot
@@ -364,7 +365,7 @@ func (w *writer) writeValues(writes []valueWrite) error {
 		if len(buf) == 0 {
 			return nil
 		}
-		err := w.writeAt(buf, at)
+		err := w.writeAt(buf, at, false)
 		w.db.written.Add(int64(len(buf)))
 		buf = buf[:0]
 		return err

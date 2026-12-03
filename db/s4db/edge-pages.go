@@ -5,8 +5,11 @@ import (
 	"io"
 )
 
-// edgeSlots is how many partial pages edgePages keeps: the log's tail, the
-// open hot and cold value chunks' tails, and one spare for a link.
+// edgeSlots is how many partial pages edgePages keeps: the log's tail in
+// slot 0, which only a log write replaces, and in the rest, by turns, the
+// open hot and cold value chunks' tails and one spare for a value that
+// starts its own chunks. Value tails never evict the log's, so the next
+// record append never reads its page from the file.
 const edgeSlots = 4
 
 // edgePages keeps copies of the partial pages the writer's latest writes
@@ -33,14 +36,35 @@ type edgePages struct {
 	off [edgeSlots]uint64
 	// data is each slot's page.
 	data [edgeSlots][pageSize]byte
-	// next is the slot the next kept page replaces.
+	// next counts value slots from slot 1: the one the next kept value
+	// page replaces.
 	next int
 }
 
+// loadLog keeps the log's tail page, the partial page holding pos, read
+// from s, so the first record append after open reads nothing under the
+// writer lock. Open calls it before any writer runs.
+func (e *edgePages) loadLog(s storage, pos uint64) error {
+	// A log ending on a page boundary has no partial page.
+	lo := pos &^ (pageSize - 1)
+	if lo == pos {
+		return nil
+	}
+
+	// Read the page and keep it in the log's slot.
+	page := make([]byte, pageSize)
+	if _, err := s.ReadAt(page, fileOff(lo)); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	e.keep(lo, page, true)
+	return nil
+}
+
 // writeAt writes p at off through s, a frontier write as edgePages
-// describes. The head page comes from a kept copy, or from s when no copy
-// holds it, and the write's last partial page is kept for the next write.
-func (e *edgePages) writeAt(s storage, p []byte, off uint64) error {
+// describes, of the log when log is set or else of a value chunk. The head
+// page comes from a kept copy, or from s when no copy holds it, and the
+// write's last partial page is kept for the next write.
+func (e *edgePages) writeAt(s storage, p []byte, off uint64, log bool) error {
 	// Find the page span of the write.
 	lo := off &^ (pageSize - 1)
 	end := off + uint64(len(p))
@@ -67,7 +91,7 @@ func (e *edgePages) writeAt(s storage, p []byte, off uint64) error {
 		return err
 	}
 	if hi != end {
-		e.keep(hi-pageSize, buf[len(buf)-pageSize:])
+		e.keep(hi-pageSize, buf[len(buf)-pageSize:], log)
 	}
 	return nil
 }
@@ -82,11 +106,16 @@ func (e *edgePages) find(off uint64) int {
 	return -1
 }
 
-// keep stores a copy of the page at off, replacing the oldest slot.
-func (e *edgePages) keep(off uint64, page []byte) {
-	e.off[e.next] = off + 1
-	copy(e.data[e.next][:], page)
-	e.next = (e.next + 1) % edgeSlots
+// keep stores a copy of the page at off: the log's in slot 0, a value
+// chunk's in the oldest value slot.
+func (e *edgePages) keep(off uint64, page []byte, log bool) {
+	i := 0
+	if !log {
+		i = 1 + e.next
+		e.next = (e.next + 1) % (edgeSlots - 1)
+	}
+	e.off[i] = off + 1
+	copy(e.data[i][:], page)
 }
 
 // drop forgets the kept pages in [lo, hi).
