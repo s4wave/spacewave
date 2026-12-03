@@ -181,7 +181,10 @@ func TestQuickstartShellTabsComposedBrowserProof(t *testing.T) {
 	}
 
 	// Check the popout kept the retained ID and the shared record.
-	openQuickstartReleasePage(t, popup, popup.URL())
+	if err := popup.WaitForLoadState(); err != nil {
+		t.Fatalf("wait for retained-ID popup load: %v", err)
+	}
+	waitQuickstartReleasePage(t, popup, popup.URL())
 	retainedURL = popup.URL()
 	if !strings.Contains(retainedURL, "shellTabId="+secondRecordID) {
 		t.Fatalf("popout URL lost retained Shell Tab ID: %s", retainedURL)
@@ -191,9 +194,6 @@ func TestQuickstartShellTabsComposedBrowserProof(t *testing.T) {
 
 	// Open the retained-ID URL in a copied document.
 	copied := testHarness.newPageInContext(t, ctx)
-	if _, err := copied.Goto(retainedURL); err != nil {
-		t.Fatalf("goto copied retained-ID URL: %v", err)
-	}
 	openQuickstartReleasePage(t, copied, retainedURL)
 	waitForShellRecordCount(t, copied, 4)
 	waitForShellLabel(t, copied, "Shared Docs")
@@ -229,9 +229,6 @@ func TestQuickstartShellTabsComposedBrowserProof(t *testing.T) {
 	// Open the retained URL after its record was removed.
 	removedIDURL := retainedURL
 	removed := testHarness.newPageInContext(t, ctx)
-	if _, err := removed.Goto(removedIDURL); err != nil {
-		t.Fatalf("goto removed-ID URL: %v", err)
-	}
 	openQuickstartReleasePage(t, removed, removedIDURL)
 
 	// Check the closed record stays closed and a fresh /docs record replaces it.
@@ -247,9 +244,6 @@ func TestQuickstartShellTabsComposedBrowserProof(t *testing.T) {
 	// Open a malformed-ID URL, which falls back to a new record.
 	invalidURL := strings.Replace(retainedURL, "shellTabId="+secondRecordID, "shellTabId=!malformed", 1)
 	invalid := testHarness.newPageInContext(t, ctx)
-	if _, err := invalid.Goto(invalidURL); err != nil {
-		t.Fatalf("goto malformed-ID URL: %v", err)
-	}
 	openQuickstartReleasePage(t, invalid, invalidURL)
 	waitForShellRecordCount(t, invalid, 5)
 	invalidHash := invalid.URL()
@@ -601,12 +595,22 @@ type composedStartupMark struct {
 	Detail   map[string]any
 }
 
+// openQuickstartReleasePage navigates page to targetURL once and waits for
+// the live application.
 func openQuickstartReleasePage(t *testing.T, page playwright.Page, targetURL string) {
-	// Open the requested release page and wait for the live application.
 	t.Helper()
 	if _, err := page.Goto(targetURL); err != nil {
 		t.Fatalf("goto composed Shell page %s: %v", targetURL, err)
 	}
+	waitQuickstartReleasePage(t, page, targetURL)
+}
+
+// waitQuickstartReleasePage waits for the live application on a page already
+// loading targetURL. It never navigates: a second navigation to the same URL
+// with a fragment is a same-document navigation, which aborts the boot
+// script's in-flight entrypoint import and leaves the document unbooted.
+func waitQuickstartReleasePage(t *testing.T, page playwright.Page, targetURL string) {
+	t.Helper()
 	waitForPrerenderRootOrLiveApp(t, page)
 	waitForBootFunction(t, page)
 	waitForLiveApp(t, page)
