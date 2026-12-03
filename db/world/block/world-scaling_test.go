@@ -355,29 +355,38 @@ func measureWorldDiff(t *testing.T, ctx context.Context, w *scaledWorld) scaleCo
 }
 
 // measureCalls makes scaleCalls calls and returns their average block reads
-// and allocations.
+// and writes and the allocations of the median call.
+//
+// The block counters follow the calls' context, so they are exact. The
+// allocation counter is the process's: a burst from other goroutines, such as
+// a volume sweep or a testbed shutting down, lands in the sample of the call
+// it overlaps. One processor, as testing.AllocsPerRun uses, keeps such work
+// from running beside every call, and the median call drops the few samples a
+// burst inflates.
 func measureCalls(ctx context.Context, call func(ctx context.Context, i int)) scaleCost {
-	// Count allocations on one processor, as testing.AllocsPerRun does, to
-	// exclude allocations made in parallel by the testbed's background work.
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 
-	// Count the calls' block reads and allocations.
+	// Count the calls' block reads and writes, and each call's allocations.
 	ctx, reads := block.WithReadCounter(ctx)
 	ctx, writes := block.WithWriteCounter(ctx)
+	allocs := make([]uint64, scaleCalls)
 	var before, after runtime.MemStats
 	runtime.GC()
-	runtime.ReadMemStats(&before)
 	for i := range scaleCalls {
+		runtime.ReadMemStats(&before)
 		call(ctx, i)
+		runtime.ReadMemStats(&after)
+		allocs[i] = after.Mallocs - before.Mallocs
 	}
-	runtime.ReadMemStats(&after)
 
-	// Average them over the calls.
+	// Average the block counts over the calls, and take the median call's
+	// allocations.
+	slices.Sort(allocs)
 	return scaleCost{
 		reads:      float64(reads.Snapshot().BlockReadCount) / scaleCalls,
 		writes:     float64(writes.Snapshot().BlockWriteCount) / scaleCalls,
 		writeBytes: float64(writes.Snapshot().BlockWriteBytes) / scaleCalls,
-		allocs:     float64(after.Mallocs-before.Mallocs) / scaleCalls,
+		allocs:     float64(allocs[scaleCalls/2-1]+allocs[scaleCalls/2]) / 2,
 	}
 }
 
