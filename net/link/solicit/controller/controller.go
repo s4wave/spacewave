@@ -876,32 +876,43 @@ func (c *Controller) matchSolicitations(
 ) []*solicitState {
 	var matches []*solicitState
 	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		if !c.controlStreamLinkActiveLocked(ls) ||
-			!remoteExchangeContainsMatch(ls, match) {
-			return
-		}
-		for ss := range c.solicitations {
-			if !ss.offeredOn(ls.ml) {
-				continue
-			}
-
-			h := link_solicit.ComputeProtocolHash(
-				ls.sessionID,
-				ss.dir.SolicitProtocolID(),
-				ss.dir.SolicitProtocolContext(),
-			)
-			if !bytes.Equal(h, match.hash) {
-				continue
-			}
-			if match.incarnated && !bytes.Equal(ss.incarnation, match.localIncarnation) {
-				continue
-			}
-			if ss.ctx.Err() != nil {
-				continue
-			}
-			matches = append(matches, ss)
-		}
+		matches = c.matchSolicitationsLocked(ls, match)
 	})
+	return matches
+}
+
+// matchSolicitationsLocked is matchSolicitations for a caller that holds the
+// broadcast lock.
+func (c *Controller) matchSolicitationsLocked(
+	ls *linkState,
+	match solicitationMatch,
+) []*solicitState {
+	if !c.controlStreamLinkActiveLocked(ls) ||
+		!remoteExchangeContainsMatch(ls, match) {
+		return nil
+	}
+	var matches []*solicitState
+	for ss := range c.solicitations {
+		if !ss.offeredOn(ls.ml) {
+			continue
+		}
+
+		h := link_solicit.ComputeProtocolHash(
+			ls.sessionID,
+			ss.dir.SolicitProtocolID(),
+			ss.dir.SolicitProtocolContext(),
+		)
+		if !bytes.Equal(h, match.hash) {
+			continue
+		}
+		if match.incarnated && !bytes.Equal(ss.incarnation, match.localIncarnation) {
+			continue
+		}
+		if ss.ctx.Err() != nil {
+			continue
+		}
+		matches = append(matches, ss)
+	}
 	return matches
 }
 
@@ -1091,10 +1102,17 @@ func (c *Controller) handleIncomingSolicitedStream(
 
 // resolveMatch records that the stream of a matched pair was delivered or
 // refused. Recording an unregistered pair suppresses a later duplicate open.
+// An incarnated pair is recorded only while both of its incarnations are
+// live: an open can finish after a rotation retired its pair, and
+// pruneRetiredMatches has then already dropped it, so recording it would
+// keep a retired pair in the suppression set for the life of the link.
 func (c *Controller) resolveMatch(ls *linkState, match solicitationMatch) {
 	matchKey := encodeSolicitationMatch(ls, match)
 	c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		if !c.controlStreamLinkActiveLocked(ls) || ls.matched[matchKey] {
+			return
+		}
+		if match.incarnated && len(c.matchSolicitationsLocked(ls, match)) == 0 {
 			return
 		}
 		ls.matched[matchKey] = true
