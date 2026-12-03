@@ -63,8 +63,13 @@ func (e accountWSEvents) memberSessionChanged(soID, sessionPeerID, accountID str
 	}, true)
 }
 
-// soNotify applies a shared object notification to the account.
+// soNotify applies a shared object notification to the account. A delete
+// reads the cloud to prove itself, so it runs off the websocket's read loop.
 func (e accountWSEvents) soNotify(soID string, payload *api.SONotifyEventPayload) {
+	if payload.GetChangeType() == "delete" {
+		go e.acc.handleAccountSONotify(e.ctx, soID, payload)
+		return
+	}
 	e.acc.handleAccountSONotify(e.ctx, soID, payload)
 }
 

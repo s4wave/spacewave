@@ -2,14 +2,30 @@ package provider_spacewave
 
 import (
 	"context"
+	"os"
+	"time"
 
+	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/clouderror"
+	"github.com/sirupsen/logrus"
 )
 
+// deleteProofTimeout bounds the metadata read that proves a delete notice.
+const deleteProofTimeout = 30 * time.Second
+
+// deletedSOCacheKept reports the switch for a deleted shared object's
+// verified cache: when the environment variable SPACEWAVE_DELETED_SO_CACHE is
+// "keep", a deleted object keeps its verified cache, with any work pending
+// publication, and a delete notice applies without proof, as before the cache
+// was dropped. It is read on each use, so changing it takes a restart.
+func deletedSOCacheKept() bool { return os.Getenv("SPACEWAVE_DELETED_SO_CACHE") == "keep" }
+
 // handleAccountSONotify applies an account-level shared object notify. A
-// delete drops the object, metadata patches the cached metadata, and an access
-// change refetches the shared object list. Other notifies refetch the list only
-// when the object is unknown.
+// delete drops the object once the cloud proves the deletion, metadata patches
+// the cached metadata, and an access change refetches the shared object list.
+// Other notifies refetch the list only when the object is unknown. A delete
+// makes one cloud call, so the caller runs it off any event loop.
 func (a *ProviderAccount) handleAccountSONotify(
 	ctx context.Context,
 	soID string,
@@ -20,9 +36,16 @@ func (a *ProviderAccount) handleAccountSONotify(
 		return
 	}
 
-	// A deleted object leaves the account entirely.
+	// A deleted object leaves the account entirely, with its pending work,
+	// only once the cloud proves it gone. Otherwise the cloud list decides.
 	if payload.GetChangeType() == "delete" {
-		a.forgetDeletedSharedObject(ctx, soID, a.le.WithField("sobject-id", soID))
+		le := a.le.WithField("sobject-id", soID)
+		if deletedSOCacheKept() || a.sharedObjectDeletionProven(ctx, soID, le) {
+			a.forgetDeletedSharedObject(ctx, soID, le)
+			return
+		}
+		le.Warn("delete notify for a shared object the cloud did not prove deleted: keeping it")
+		a.invalidateSharedObjectList()
 		return
 	}
 
@@ -48,4 +71,32 @@ func (a *ProviderAccount) handleAccountSONotify(
 	}
 	a.le.WithField("sobject-id", soID).Debug("invalidating shared object list after so notify for unknown so")
 	a.invalidateSharedObjectList()
+}
+
+// sharedObjectDeletionProven reports whether the cloud proves soID deleted: a
+// fresh metadata read refused with rbac_denied, which the cloud answers for an
+// object it no longer has, or resource_not_found. Any other answer, a read
+// that succeeds, an access gate, or a failed or timed out read, does not prove
+// it, so the caller keeps the object's pending work. A reader whose access
+// was revoked gets the same refusal, and the cloud no longer accepts its work.
+func (a *ProviderAccount) sharedObjectDeletionProven(ctx context.Context, soID string, le *logrus.Entry) bool {
+	// Without a Session there is no proof.
+	if a.sessionClient == nil {
+		return false
+	}
+
+	// Read the object's metadata, bounded so a stalled cloud keeps the work.
+	ctx, cancel := context.WithTimeout(ctx, deleteProofTimeout)
+	defer cancel()
+	_, err := a.sessionClient.GetSOMetadata(ctx, soID)
+
+	// Only the refusal the cloud answers for a deleted object proves it.
+	var ce *clouderror.Error
+	if errors.As(err, &ce) && (ce.Code == "rbac_denied" || ce.Code == "resource_not_found") {
+		return true
+	}
+	if err != nil {
+		le.WithError(err).Debug("delete notify: metadata read did not prove the deletion")
+	}
+	return false
 }

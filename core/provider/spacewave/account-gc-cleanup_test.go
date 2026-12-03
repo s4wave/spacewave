@@ -95,7 +95,9 @@ func TestDeleteSharedObjectTriggersGCCleanup(t *testing.T) {
 }
 
 func TestHandleAccountSONotifyDeleteTriggersGCCleanup(t *testing.T) {
-	acc := NewTestProviderAccount(t, "http://example.invalid")
+	srv := newSOMetaTestServer(t, http.StatusForbidden, "rbac_denied", nil)
+	defer srv.Close()
+	acc := NewTestProviderAccount(t, srv.URL)
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
 	go func() {

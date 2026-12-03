@@ -854,7 +854,9 @@ func (a *ProviderAccount) DeleteSharedObject(ctx context.Context, id string) err
 // object the cloud deleted: its metadata, list entry and mount, its verified
 // cache with any work still pending publication, and the GC roots of its
 // block store. The cloud no longer accepts that work, so nothing would ever
-// publish or drop it.
+// publish or drop it. The caller has proven the deletion: the cloud answered
+// its delete request, or refused a fresh read of a noticed one. With
+// SPACEWAVE_DELETED_SO_CACHE=keep the verified cache stays.
 func (a *ProviderAccount) forgetDeletedSharedObject(ctx context.Context, id string, le *logrus.Entry) {
 	// Unmount first, so the host writes its cache no more.
 	a.DeleteSharedObjectMetadata(id)
@@ -862,8 +864,10 @@ func (a *ProviderAccount) forgetDeletedSharedObject(ctx context.Context, id stri
 	if a.sobjects != nil {
 		a.sobjects.RemoveKey(id)
 	}
-	if err := a.deleteVerifiedSOStateCache(ctx, id); err != nil {
-		le.WithError(err).Warn("failed to delete the deleted shared object's verified cache")
+	if !deletedSOCacheKept() {
+		if err := a.deleteVerifiedSOStateCache(ctx, id); err != nil {
+			le.WithError(err).Warn("failed to delete the deleted shared object's verified cache")
+		}
 	}
 	a.removeSharedObjectGCRefs(ctx, id, le)
 	a.triggerGCCleanup()
