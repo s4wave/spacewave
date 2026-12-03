@@ -211,7 +211,7 @@ func TestQuickstartDriveUploadBudgetProfiles(t *testing.T) {
 		UploadViaPicker(t, page, []playwright.InputFile{file})
 		verifyUploadedFile(t, scenario, page, file)
 		openDriveEntry(t, page, file.Name)
-		if err := page.Locator("[data-testid='unixfs-browser'] pre").First().WaitFor(); err != nil {
+		if err := visibleDriveBrowser(page).Locator("pre").First().WaitFor(); err != nil {
 			t.Fatalf("wait for text preview: %v", err)
 		}
 	})
