@@ -251,7 +251,13 @@ func (db *DB) load() error {
 		}
 	}
 
-	// Publish the loaded state and pin it.
+	// Keep the log's tail page for the first append, then publish the
+	// loaded state and pin it.
+	if !db.opts.ReadOnly && db.w.edges != nil {
+		if err := db.w.edges.loadLog(db.s, st.pos); err != nil {
+			return err
+		}
+	}
 	st.track()
 	db.cur.Store(st)
 	return db.writePin(db.localPin())
