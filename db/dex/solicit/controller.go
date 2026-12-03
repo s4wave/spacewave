@@ -4,6 +4,7 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -163,7 +164,9 @@ func (c *Controller) GetTransferSnapshot() (TransferSnapshot, <-chan struct{}) {
 	var result TransferSnapshot
 	var wait <-chan struct{}
 	c.bcast.HoldLock(func(_ func(), getWait func() <-chan struct{}) {
+		// Copy the path-class map: recordTransfer keeps writing the live one.
 		result = c.transfer
+		result.PathClasses = maps.Clone(c.transfer.PathClasses)
 		for id, pt := range c.peerTransfers {
 			_, pt.Connected = c.sessions[id]
 			result.Peers = append(result.Peers, pt)
