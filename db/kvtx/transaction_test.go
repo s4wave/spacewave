@@ -408,6 +408,11 @@ func TestRunBackgroundTransactionHolds(t *testing.T) {
 	modes, err := run(8, 0)
 	want("warm", modes, err, backgroundOptimisticAttempts, true)
 
+	// A body well inside the collector's 20 ms slice budget still qualifies,
+	// with room for a loaded host's oversleep below the 25 ms limit.
+	modes, err = run(8, 15*time.Millisecond)
+	want("budget", modes, err, backgroundOptimisticAttempts, true)
+
 	// A store whose reads cannot be bounded is never held.
 	modes, err = runOn(false, 8, 0)
 	want("unbounded", modes, err, 9, false)

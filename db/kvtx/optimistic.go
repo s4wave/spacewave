@@ -142,11 +142,11 @@ func RunOptimisticTransaction[T TransactionLifecycle](
 // A body that conflicts with every commit, as one reading what each write
 // writes does under steady writes, would retry without end. So, when bounded
 // reports that open's transactions honor WithBoundReads, as a
-// BoundReadsStore's do, once
-// backgroundOptimisticAttempts attempts conflicted, an attempt whose body
-// took no more than backgroundWarmMax, and so read warm pages, timed apart
-// from its open and its commit's wait for the writer, is followed by one
-// that holds the writer throughout and cannot conflict. It opens its
+// BoundReadsStore's do, once backgroundOptimisticAttempts attempts
+// conflicted, an attempt whose body took no more than backgroundWarmMax, and
+// so read warm pages, timed apart from its open and its commit's wait for the
+// writer, is followed by one that holds the writer throughout and cannot
+// conflict. It opens its
 // transaction with WithBoundReads, under a context that ends
 // backgroundHoldMax after its body starts: a body still running then, as one
 // that met cold pages after all, fails at its next read of the transaction,

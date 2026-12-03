@@ -103,3 +103,22 @@ func TestVloggerPreservesInvalidSnapshot(t *testing.T) {
 		t.Fatalf("commit error = %v, want ErrInvalidSnapshot", err)
 	}
 }
+
+// boundStore is an in-memory store that declares it bounds reads.
+type boundStore struct{ kvtx.Store }
+
+// SupportsBoundReads reports that the store honors kvtx.WithBoundReads.
+func (boundStore) SupportsBoundReads() bool { return true }
+
+// TestVloggerForwardsBoundReads checks that the verbose wrapper reports the
+// wrapped store's bounded reads, since a Volume opened verbose holds upkeep
+// only when it does.
+func TestVloggerForwardsBoundReads(t *testing.T) {
+	le := logrus.NewEntry(logrus.New())
+	if !NewVLogger(le, boundStore{sinmem.NewStore()}).SupportsBoundReads() {
+		t.Fatal("the wrapper hid a store that bounds reads")
+	}
+	if NewVLogger(le, sinmem.NewStore()).SupportsBoundReads() {
+		t.Fatal("the wrapper reported bounded reads for a store without them")
+	}
+}
