@@ -229,11 +229,9 @@ func (c *Controller) Execute(ctx context.Context) error {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	for range dialWorkers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_ = c.dialPeerLoop(ctx)
-		}()
+		})
 	}
 
 	// Route each discovered peer through the beacon handler.
