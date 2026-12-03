@@ -12,6 +12,7 @@ package p2ptls
 import (
 	gocrypto "crypto"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -241,25 +242,41 @@ func GenerateSignedExtension(sk crypto.PrivKey, pubKey gocrypto.PublicKey) (pkix
 	return pkix.Extension{Id: extensionID, Critical: extensionCritical, Value: value}, nil
 }
 
-// keyToCertificate generates a new ed25519 private key and corresponding x509 certificate.
-// The certificate includes an extension that cryptographically ties it to the provided
-// private key to authenticate TLS connections.
+// keyToCertificate generates an ephemeral TLS key and corresponding x509
+// certificate (ML-DSA-65 for ML-DSA-65 identities, Ed25519 for legacy Ed25519
+// identities) with an extension cryptographically tied to sk.
 func keyToCertificate(sk crypto.PrivKey, certTmpl *x509.Certificate) (*tls.Certificate, error) {
-	// Generate the ephemeral Ed25519 key for the TLS certificate.
-	_, certKey, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return nil, err
+	// Generate the ephemeral signing key matching the peer identity class.
+	var (
+		certKey    gocrypto.Signer
+		certPubKey gocrypto.PublicKey
+		err        error
+	)
+	if sk.Type() == crypto.KeyType_MLDSA65 {
+		mldsaKey, genErr := mldsa.GenerateKey(mldsa.MLDSA65())
+		if genErr != nil {
+			return nil, genErr
+		}
+		certKey = mldsaKey
+		certPubKey = mldsaKey.PublicKey()
+	} else {
+		_, edKey, genErr := ed25519.GenerateKey(rand.Reader)
+		if genErr != nil {
+			return nil, genErr
+		}
+		certKey = edKey
+		certPubKey = edKey.Public()
 	}
 
 	// Bind the certificate key to the peer private key with a signed extension.
-	extension, err := GenerateSignedExtension(sk, certKey.Public())
+	extension, err := GenerateSignedExtension(sk, certPubKey)
 	if err != nil {
 		return nil, err
 	}
 	certTmpl.ExtraExtensions = append(certTmpl.ExtraExtensions, extension)
 
 	// Issue the self-signed certificate with the peer identity extension.
-	certDER, err := x509.CreateCertificate(rand.Reader, certTmpl, certTmpl, certKey.Public(), certKey)
+	certDER, err := x509.CreateCertificate(rand.Reader, certTmpl, certTmpl, certPubKey, certKey)
 	if err != nil {
 		return nil, err
 	}

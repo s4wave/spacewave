@@ -2,6 +2,7 @@ package p2ptls
 
 import (
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/tls"
 	"net"
@@ -53,6 +54,65 @@ func TestIdentityHandshakeWithEd25519CertificateKey(t *testing.T) {
 
 	// Verify that each handshake publishes the authenticated remote peer key
 	// and negotiates hybrid post-quantum X25519MLKEM768 key exchange.
+	assertPeerKey(t, serverKeyCh, serverPriv.GetPublic(), "server")
+	assertPeerKey(t, clientKeyCh, clientPriv.GetPublic(), "client")
+	if got := clientTLS.ConnectionState().CurveID; got != tls.X25519MLKEM768 {
+		t.Fatalf("client negotiated CurveID = %v, want %v", got, tls.X25519MLKEM768)
+	}
+	if got := serverTLS.ConnectionState().CurveID; got != tls.X25519MLKEM768 {
+		t.Fatalf("server negotiated CurveID = %v, want %v", got, tls.X25519MLKEM768)
+	}
+}
+
+func TestIdentityHandshakeWithMLDSA65CertificateKey(t *testing.T) {
+	// Create ML-DSA-65 client and server peer identities with compact SHA-256 peer IDs.
+	clientPriv, _, err := crypto.GenerateMLDSA65Key(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverPriv, _, err := crypto.GenerateMLDSA65Key(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientID := peerIDFromPrivateKey(t, clientPriv)
+	serverID := peerIDFromPrivateKey(t, serverPriv)
+	clientIdentity := newIdentity(t, clientPriv)
+	serverIdentity := newIdentity(t, serverPriv)
+
+	// Require ephemeral ML-DSA-65 keys in both generated TLS certificates.
+	if _, ok := clientIdentity.config.Certificates[0].PrivateKey.(*mldsa.PrivateKey); !ok {
+		t.Fatalf("client cert key type = %T, want *mldsa.PrivateKey", clientIdentity.config.Certificates[0].PrivateKey)
+	}
+	if _, ok := serverIdentity.config.Certificates[0].PrivateKey.(*mldsa.PrivateKey); !ok {
+		t.Fatalf("server cert key type = %T, want *mldsa.PrivateKey", serverIdentity.config.Certificates[0].PrivateKey)
+	}
+
+	// Run a mutual TLS 1.3 handshake over an in-memory pipe.
+	clientConf, serverKeyCh := clientIdentity.ConfigForPeer(serverID)
+	serverConf, clientKeyCh := serverIdentity.ConfigForPeer(clientID)
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
+
+	clientTLS := tls.Client(clientConn, clientConf)
+	defer clientTLS.Close()
+	serverTLS := tls.Server(serverConn, serverConf)
+	defer serverTLS.Close()
+
+	errCh := make(chan error, 2)
+	go func() {
+		errCh <- serverTLS.Handshake()
+	}()
+	go func() {
+		errCh <- clientTLS.Handshake()
+	}()
+	for range 2 {
+		if err := <-errCh; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Verify both peer identities and hybrid X25519MLKEM768 key exchange.
 	assertPeerKey(t, serverKeyCh, serverPriv.GetPublic(), "server")
 	assertPeerKey(t, clientKeyCh, clientPriv.GetPublic(), "client")
 	if got := clientTLS.ConnectionState().CurveID; got != tls.X25519MLKEM768 {
