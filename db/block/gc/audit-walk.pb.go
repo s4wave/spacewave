@@ -452,6 +452,9 @@ type WalkMark struct {
 	Logs int64 `protobuf:"varint,4,opt,name=logs,proto3" json:"logs,omitempty"`
 	// Pending is what the paged release does to its namers.
 	Pending int64 `protobuf:"varint,6,opt,name=pending,proto3" json:"pending,omitempty"`
+	// Heads are the logs' ends, which move with every log page while the
+	// state's log_heads keeps them out of State.
+	Heads *LogHeads `protobuf:"bytes,7,opt,name=heads,proto3" json:"heads,omitempty"`
 }
 
 func (x *WalkMark) Reset() {
@@ -493,6 +496,13 @@ func (x *WalkMark) GetPending() int64 {
 		return x.Pending
 	}
 	return 0
+}
+
+func (x *WalkMark) GetHeads() *LogHeads {
+	if x != nil {
+		return x.Heads
+	}
+	return nil
 }
 
 func (m *WalkCounts) CloneVT() *WalkCounts {
@@ -564,6 +574,7 @@ func (m *WalkMark) CloneVT() *WalkMark {
 	r.Logs = m.Logs
 	r.Pending = m.Pending
 	r.State = protobuf_go_lite.CloneVTValue(m.State)
+	r.Heads = protobuf_go_lite.CloneVTValue(m.Heads)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -714,6 +725,9 @@ func (this *WalkMark) EqualVT(that *WalkMark) bool {
 		return false
 	}
 	if this.Pending != that.Pending {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Heads, that.Heads) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1148,6 +1162,11 @@ func (x *WalkMark) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("pending")
 		s.WriteInt64(x.Pending)
 	}
+	if x.Heads != nil || s.HasField("heads") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("heads")
+		x.Heads.MarshalProtoJSON(s.WithField("heads"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1184,6 +1203,13 @@ func (x *WalkMark) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "pending":
 			s.AddField("pending")
 			x.Pending = s.ReadInt64()
+		case "heads":
+			if s.ReadNil() {
+				x.Heads = nil
+				return
+			}
+			x.Heads = &LogHeads{}
+			x.Heads.UnmarshalProtoJSON(s.WithField("heads", true))
 		}
 	})
 }
@@ -1445,6 +1471,16 @@ func (m *WalkMark) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Heads != nil {
+		size, err := m.Heads.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x3a
+	}
 	if m.Pending != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Pending))
 		i--
@@ -1547,6 +1583,10 @@ func (m *WalkMark) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Holders)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Logs)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Pending)
+	if m.Heads != nil {
+		l = m.Heads.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -1717,6 +1757,10 @@ func (x *WalkMark) MarshalProtoText() string {
 	if x.Pending != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "pending")
 		protobuf_go_lite.TextWriteInt(&sb, x.Pending)
+	}
+	if x.Heads != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "heads")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Heads)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2158,6 +2202,21 @@ func (m *WalkMark) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Heads", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Heads == nil {
+				m.Heads = &LogHeads{}
+			}
+			if err := m.Heads.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

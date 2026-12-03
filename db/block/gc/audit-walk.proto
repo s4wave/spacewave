@@ -157,4 +157,7 @@ message WalkMark {
   int64 logs = 4;
   // Pending is what the paged release does to its namers.
   int64 pending = 6;
+  // Heads are the logs' ends, which move with every log page while the
+  // state's log_heads keeps them out of State.
+  LogHeads heads = 7;
 }

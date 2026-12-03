@@ -5,7 +5,7 @@
 import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
-import { LivenessState } from './liveness.pb.js'
+import { LivenessState, LogHeads } from './liveness.pb.js'
 
 /**
  * WalkPhase is the step a streaming audit walk has reached, as
@@ -337,6 +337,11 @@ export interface WalkMark {
    * Pending is what the paged release does to its namers.
    */
   pending?: bigint
+  /**
+   * Heads are the logs' ends, which move with every log page while the
+   * state's log_heads keeps them out of State.
+   */
+  heads?: LogHeads
 }
 
 export const WalkMark: MessageType<WalkMark> =
@@ -346,4 +351,5 @@ export const WalkMark: MessageType<WalkMark> =
     [3, 'holders', 4],
     [4, 'logs', 3],
     [6, 'pending', 3],
+    [7, 'heads', 11, 0, LogHeads.codec],
   ])

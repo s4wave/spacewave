@@ -34,10 +34,10 @@ import (
 //     views of its own, walkSliceEdges edges to a view, and its valid edges
 //     are summed across them. The sum bounds the true namers of the last
 //     view only if no namer changed between the views, so each view reads a
-//     WalkMark: the whole liveness state record, and the block's own
-//     listing, holders, log sum and release pending. In one adoption a namer
-//     leaves or joins only by a log page (UpSeq and DownSeq), by netting
-//     (UpCursor, and the down pages it deletes, which the log sum moves
+//     WalkMark: the whole liveness state record, the log heads, and the
+//     block's own listing, holders, log sum and release pending. In one
+//     adoption a namer leaves or joins only by a log page (the heads), by
+//     netting (UpCursor, and the down pages it deletes, which the log sum moves
 //     with), or by a free's paged release (Release, and the block's holders
 //     once the release pages it). An unadopted Volume's Lands write no logs,
 //     and each adoption records a new AdoptionRun, so a cycle through
@@ -1038,8 +1038,15 @@ func readMark(ctx context.Context, rec *Records, state *LivenessState, key []byt
 	if err != nil {
 		return nil, err
 	}
+
+	// Read the log heads, which the state holds only in the state layout.
+	heads, err := rec.LogHeads(ctx, state)
+	if err != nil {
+		return nil, err
+	}
 	return &WalkMark{
 		State:   state.CloneVT(),
+		Heads:   heads,
 		Listed:  listed,
 		Holders: holders,
 		Logs:    t.logs[string(key)],

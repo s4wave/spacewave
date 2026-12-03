@@ -323,6 +323,31 @@ func testAuditWalk(t *testing.T) {
 	if c := res.Counts; cycled.step != 2 || c.GetWide() != 1 || slices.ContainsFunc(res.UndercountSample, tr["X"].Ref.EqualsRef) {
 		t.Fatalf("cycled walk took %d steps, found %d wide and undercount sample %v, want 2, X wide and not undercounted", cycled.step, c.GetWide(), res.UndercountSample)
 	}
+
+	// Between X's two views, a put of Y again, which no view of X counts,
+	// logs an up and a down. The log heads are in the mark, so it moves
+	// although the state record does not, and X is wide.
+	logged := &walkHookStore{collectorStore: collectorStore{v: v}}
+	logged.hook = func(prog *block_gc.WalkProgress) error {
+		if prog.GetPhase() != block_gc.WalkPhase_WALK_PHASE_CHECK || logged.step != 0 || prog.GetWideSeen() == 0 {
+			return nil
+		}
+		logged.step++
+		return v.SetBucketRoots(ctx, "b", tr.entries("Y"), nil)
+	}
+	loggedScratch, err := openAuditScratch(t, "logged.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loggedScratch.Close()
+	logged.scratch = loggedScratch
+	res, err = block_gc.Walk(ctx, logged, loggedScratch, block_gc.WalkOptions{Run: "logged", Delay: -1, Now: v.now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := res.Counts; logged.step != 1 || c.GetWide() != 1 {
+		t.Fatalf("logged walk took %d steps and found %d wide, want 1 and X wide", logged.step, c.GetWide())
+	}
 }
 
 // testAuditWalkStalled references one block S from about 76,000 parents while
