@@ -145,6 +145,12 @@ type packIndex struct {
 	version atomic.Uint64
 	// tails holds the index tails awaiting their write.
 	tails tailQueue
+	// drainCtx is the context of the tail drain, canceled by closeTails.
+	drainCtx context.Context
+	// drainCancel cancels drainCtx.
+	drainCancel context.CancelFunc
+	// drains counts the running tail drains, at most one.
+	drains sync.WaitGroup
 	// held is the state of each quarantined or trashing pack by id; a pack
 	// it lacks is registered. Changed with mtx held, and by the PackStore
 	// under its hold lock and bcast, so the manifests move with it.
@@ -165,15 +171,18 @@ type packIndex struct {
 
 // newPackIndex constructs an index with the requested persistence policy.
 func newPackIndex(store kvtx.Store, readOnly bool) *packIndex {
+	drainCtx, drainCancel := context.WithCancel(context.Background())
 	return &packIndex{
-		store:    store,
-		readOnly: readOnly,
-		rows:     make(map[string]packRow),
-		pending:  make(map[string]*packfile.PackfileEntry),
-		work:     make(chan struct{}, 1),
-		held:     make(map[string]PackState),
-		heldNums: make(map[uint32]int),
-		shared:   make(map[uint32]bool),
+		store:       store,
+		readOnly:    readOnly,
+		rows:        make(map[string]packRow),
+		pending:     make(map[string]*packfile.PackfileEntry),
+		work:        make(chan struct{}, 1),
+		drainCtx:    drainCtx,
+		drainCancel: drainCancel,
+		held:        make(map[string]PackState),
+		heldNums:    make(map[uint32]int),
+		shared:      make(map[uint32]bool),
 	}
 }
 

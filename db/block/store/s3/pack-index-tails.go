@@ -83,6 +83,8 @@ type tailQueue struct {
 	bytes int
 	// draining records that a drain goroutine runs.
 	draining bool
+	// closed records that the index closed, so no drain starts.
+	closed bool
 }
 
 // queueTail queues the index tail of a pack for its write and starts the
@@ -105,12 +107,27 @@ func (x *packIndex) queueTail(packID string, data []byte, store bool) {
 	}
 	q.pending[packID] = queuedTail{data: data, store: store}
 	q.bytes += len(data)
-	drain := !q.draining
-	q.draining = true
+	drain := !q.draining && !q.closed
+	if drain {
+		q.draining = true
+		x.drains.Add(1)
+	}
 	x.mtx.Unlock()
 	if drain {
 		go x.drainTails()
 	}
+}
+
+// closeTails ends the tail drain and waits for it to return, so the drain
+// touches the KV store no more once closeTails returns. Tails still queued
+// are dropped; each is read from its bucket again after a restart.
+func (x *packIndex) closeTails() {
+	// Refuse new drains, then end the running one.
+	x.mtx.Lock()
+	x.tails.closed = true
+	x.mtx.Unlock()
+	x.drainCancel()
+	x.drains.Wait()
 }
 
 // queuedTailData returns the tail of a pack awaiting its write.
@@ -167,18 +184,23 @@ type tailUpgrade struct {
 // Each row is derived from bytes the bucket holds, so every commit is ordered
 // rather than flushed, and a failed step drops its work: a tail not stored is
 // read from the bucket again, and a row not upgraded reads through its pack.
+//
+// The drain runs until the queue is empty or closeTails cancels drainCtx.
 func (x *packIndex) drainTails() {
+	defer x.drains.Done()
+
 	// Admit tail stores and extent upgrades as background reads and ordered
 	// writes.
-	ctx := block.WithBackground(kvtx.WithOrderedCommitContext(context.Background()))
+	ctx := block.WithBackground(kvtx.WithOrderedCommitContext(x.drainCtx))
 	for {
 		// Run the next step, then pause by its time.
 		started := time.Now()
 		if !x.storeTailStep(ctx) && !x.upgradeTailStep(ctx) {
 			return
 		}
-		//gostyle:timer deadline
-		time.Sleep(min(max(tailStepPause, 2*time.Since(started)), tailStepPauseMax))
+		if sleep(ctx, min(max(tailStepPause, 2*time.Since(started)), tailStepPauseMax)) != nil {
+			return
+		}
 	}
 }
 

@@ -296,14 +296,18 @@ func NewPackStore(le *logrus.Entry, client ObjectStore, bucket, prefix string, o
 	return s
 }
 
-// Close stops compaction and the refresh and releases the open packfile
-// readers.
+// Close stops compaction, the refresh and the index's background writes, and
+// releases the open packfile readers. The index's KV store is not touched
+// once Close returns, so the caller may close it.
 func (s *PackStore) Close() {
 	// Stop the background routines, then release the readers.
 	s.compactor.ClearContext()
 	s.refresher.ClearContext()
 	if s.indexer != nil {
 		s.indexer.ClearContext()
+	}
+	if s.index != nil {
+		s.index.closeTails()
 	}
 	s.packs.Close()
 	if s.held != nil {
