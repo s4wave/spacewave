@@ -345,3 +345,50 @@ func TestRunTransactionRetriesTypedOpenFailure(t *testing.T) {
 		t.Fatalf("events = %v, want only successful attempt discard", events)
 	}
 }
+
+// TestRunBackgroundTransactionNeverHolds checks that background work keeps
+// opening optimistically after more conflicts than RunOptimisticTransaction
+// allows before it holds the writer throughout, and holds it only while the
+// mode is off.
+func TestRunBackgroundTransactionNeverHolds(t *testing.T) {
+	// Run a body whose first commits conflict, recording each open's mode.
+	const conflicts = 8
+	run := func() []bool {
+		var events []string
+		var modes []bool
+		err := RunBackgroundTransaction(
+			t.Context(),
+			func(ctx context.Context) (*retryTestTx, error) {
+				modes = append(modes, IsOptimisticContext(ctx))
+				tx := &retryTestTx{id: len(modes), events: &events}
+				if len(modes) <= conflicts && IsOptimisticContext(ctx) {
+					tx.commitErr = ErrConflict
+				}
+				return tx, nil
+			},
+			func(context.Context, *retryTestTx) error { return nil },
+			func(error) bool { return false },
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return modes
+	}
+
+	// Every attempt opens optimistically, the committing one included.
+	modes := run()
+	if len(modes) != conflicts+1 {
+		t.Fatalf("opened %d attempts, want %d", len(modes), conflicts+1)
+	}
+	for i, optimistic := range modes {
+		if !optimistic {
+			t.Fatalf("attempt %d held the writer throughout", i+1)
+		}
+	}
+
+	// With the mode off the one attempt holds the writer.
+	t.Setenv(OptimisticEnv, "off")
+	if modes := run(); len(modes) != 1 || modes[0] {
+		t.Fatalf("modes with the mode off = %v, want one held attempt", modes)
+	}
+}

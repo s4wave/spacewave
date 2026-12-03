@@ -83,11 +83,9 @@ func (v *Volume) withDirect(ctx context.Context, durable bool, fn func(p *physic
 	return err
 }
 
-// withDirectOptimistic runs fn as withDirectAtomic does, for cache fills and
-// the collector's upkeep slices, in a transaction the store may open
-// optimistically: fn reads without the store's writer, so a fill reading cold
-// pages after a restart, or an adoption slice reading cold count records,
-// delays no other writer, and a commit after its snapshot that changed a
+// withDirectOptimistic runs fn as withDirectAtomic does, for cache fills, in a
+// transaction the store may open optimistically: fn reads without the store's
+// writer, so a fill reading cold pages after a restart delays no other writer, and a commit after its snapshot that changed a
 // record it read runs it again. After repeated conflicts, or while
 // kvtx.OptimisticEnv is "off", it holds the writer throughout as
 // withDirectAtomic does.
@@ -101,6 +99,25 @@ func (v *Volume) withDirect(ctx context.Context, durable bool, fn func(p *physic
 // transaction, and the writers holding the store's writer carry them. fn runs
 // once per attempt and must be safe to run again.
 func (v *Volume) withDirectOptimistic(ctx context.Context, fn func(p *physicalTx) error) error {
+	return v.withDirectRun(ctx, kvtx.RunOptimisticTransaction[*directTx], fn)
+}
+
+// withDirectUpkeep runs fn as withDirectOptimistic does, for the collector's
+// upkeep slices and the obsolete sweep, except that it never holds the writer
+// while fn reads: a conflict waits and reruns fn optimistically, as
+// kvtx.RunBackgroundTransaction describes, so a busy store delays the upkeep
+// rather than a writer.
+func (v *Volume) withDirectUpkeep(ctx context.Context, fn func(p *physicalTx) error) error {
+	return v.withDirectRun(ctx, kvtx.RunBackgroundTransaction[*directTx], fn)
+}
+
+// withDirectRun runs fn in the attempts run opens, as withDirectOptimistic
+// describes.
+func (v *Volume) withDirectRun(
+	ctx context.Context,
+	run func(context.Context, func(context.Context) (*directTx, error), func(context.Context, *directTx) error, kvtx.RetryPredicate) error,
+	fn func(p *physicalTx) error,
+) error {
 	// Join direct Volume operations and reject writes after storage closes.
 	v.directMu.RLock()
 	defer v.directMu.RUnlock()
@@ -118,7 +135,7 @@ func (v *Volume) withDirectOptimistic(ctx context.Context, fn func(p *physicalTx
 		last = &directTx{v: v, p: p}
 		return last, nil
 	}
-	err := kvtx.RunOptimisticTransaction(ctx, open, func(_ context.Context, d *directTx) error {
+	err := run(ctx, open, func(_ context.Context, d *directTx) error {
 		return fn(d.p)
 	}, func(error) bool { return false })
 

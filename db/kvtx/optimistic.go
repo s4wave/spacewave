@@ -4,11 +4,16 @@ import (
 	"context"
 	"errors"
 	"os"
+	"time"
 )
 
 // optimisticAttempts bounds the attempts RunOptimisticTransaction opens
 // optimistically before it opens one that holds the writer lock throughout.
 const optimisticAttempts = 2
+
+// backgroundBackoffMax caps the wait RunBackgroundTransaction takes between
+// conflicting attempts.
+const backgroundBackoffMax = time.Second
 
 // OptimisticEnv holds the name of the environment variable that turns
 // optimistic write transactions off: while it is "off",
@@ -73,4 +78,60 @@ func RunOptimisticTransaction[T TransactionLifecycle](
 		func(err error) bool { return errors.Is(err, ErrConflict) || retry(err) },
 		"kvtx optimistic transaction attempt limit exhausted",
 	)
+}
+
+// RunBackgroundTransaction runs body as RunOptimisticTransaction does, for
+// background work such as garbage collection upkeep, which must never hold the
+// store's writer while it reads: every attempt opens optimistically, so a
+// conflict never ends in an attempt that holds the lock throughout, where the
+// body's cold reads would delay every writer. After each conflict it waits
+// before the next attempt, from no wait after the first, doubling from a
+// millisecond up to backgroundBackoffMax, so a busy store delays the background
+// work rather than its writers. It retries conflicts until the body commits or
+// ctx ends, and other failures as RunTransactionWithRetry does with retry.
+// While OptimisticEnv is "off" it runs as RunTransactionWithRetry does, holding
+// the lock throughout.
+//
+// A retried attempt reads the pages the conflicting one loaded, so it runs
+// warm and short, and conflicts again only when a commit lands in its read set
+// during that short window.
+func RunBackgroundTransaction[T TransactionLifecycle](
+	ctx context.Context,
+	open func(context.Context) (T, error),
+	body func(context.Context, T) error,
+	retry RetryPredicate,
+) error {
+	// Hold the lock throughout while the mode is off.
+	if os.Getenv(OptimisticEnv) == "off" {
+		return RunTransactionWithRetry(ctx, true, open, body, retry)
+	}
+
+	// Run optimistic attempts, waiting between conflicts.
+	openCtx := context.WithValue(ctx, optimisticContextKey{}, true)
+	var wait time.Duration
+	failures := 0
+	for {
+		err := runTransactionAttempt(ctx, openCtx, true, open, body)
+		switch {
+		case err == nil:
+			return nil
+		case errors.Is(err, ErrConflict):
+		case retry(err) && failures+1 < transactionAttemptLimit:
+			failures++
+		default:
+			return err
+		}
+
+		// Wait out the backoff, ending early when ctx ends.
+		if wait != 0 {
+			t := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return ctx.Err()
+			case <-t.C:
+			}
+		}
+		wait = min(max(2*wait, time.Millisecond), backgroundBackoffMax)
+	}
 }

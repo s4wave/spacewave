@@ -55,10 +55,12 @@ func (s collectorStore) Update(ctx context.Context, fn func(rec *block_gc.Record
 // UpdateUpkeep runs fn in one direct physical transaction the store may open
 // optimistically, as block_gc.UpkeepUpdater describes: the adoption's count
 // slices, the list rebuild's transactions and the collector's run build and
-// root seeding read without the store's writer and hold it only to commit. It carries no deferred edits, as
-// withDirectOptimistic describes; Collect carries them before each pass.
+// root seeding read without the store's writer and hold it only to commit,
+// even after conflicts, as withDirectUpkeep describes. It carries no deferred
+// edits, as withDirectOptimistic describes; Collect carries them before each
+// pass.
 func (s collectorStore) UpdateUpkeep(ctx context.Context, fn func(rec *block_gc.Records, blocks block.StoreOps) error) error {
-	return s.v.withDirectOptimistic(ctx, func(p *physicalTx) error {
+	return s.v.withDirectUpkeep(ctx, func(p *physicalTx) error {
 		return fn(p.rec, p.blocks)
 	})
 }

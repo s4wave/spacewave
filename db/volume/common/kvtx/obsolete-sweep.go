@@ -18,7 +18,7 @@ var legacyGraphKinds = []byte{'a', 'f', 'g', 'h', 'i', 'l', 'm', 'n', 'p', 'r', 
 
 // obsoleteSweepKeys bounds the keys one obsolete sweep transaction deletes.
 // The transaction reads and looks up the old values of its keys before it
-// takes s4db's writer, as withDirectOptimistic describes, and holds it only
+// takes s4db's writer, as withDirectUpkeep describes, and holds it only
 // to write the warmed deletes, about 3 us a key, so a commit that arrives
 // during one waits about a millisecond. The background turn lets every
 // waiting commit in before the next transaction.
@@ -64,15 +64,16 @@ func (v *Volume) runObsoleteSweep(ctx context.Context, kinds []byte) {
 }
 
 // sweepObsoletePrefix deletes every key under prefix, obsoleteSweepKeys per
-// transaction, each run optimistically. A rerun of a batch starts from the
-// key the last committed batch reached, so it skips no key.
+// transaction, each run optimistically as withDirectUpkeep describes. A rerun
+// of a batch starts from the key the last committed batch reached, so it skips
+// no key.
 func (v *Volume) sweepObsoletePrefix(ctx context.Context, prefix []byte) error {
 	var after []byte
 	for {
 		// Delete the next batch, from the last key the batch before reached.
 		var deleted int
 		var last []byte
-		err := v.withDirectOptimistic(ctx, func(p *physicalTx) error {
+		err := v.withDirectUpkeep(ctx, func(p *physicalTx) error {
 			// Delete through a view of the transaction that records its
 			// writes, so the transaction commits them.
 			vtx, err := p.store.NewTransaction(ctx, true)
