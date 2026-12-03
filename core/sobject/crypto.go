@@ -37,21 +37,48 @@ func domainHash(domain string, inner []byte) []byte {
 	return digest.Sum(nil)
 }
 
-// EncryptSOGrant encrypts the inner data of a SOGrant.
+// EncryptSOGrant encrypts the inner data of a SOGrant to a legacy Ed25519 public key.
 // The privKey is also used to sign the inner data.
 func EncryptSOGrant(privKey crypto.PrivKey, toPubKey crypto.PubKey, sharedObjectID string, nextInner *SOGrantInner) (*SOGrant, error) {
+	// Resolve the recipient peer ID before sealing with legacy Curve25519.
+	toPeerID, err := peer.IDFromPublicKey(toPubKey)
+	if err != nil {
+		return nil, err
+	}
+	return encryptSOGrantWithSealer(privKey, toPeerID, sharedObjectID, nextInner, func(encCtx string, plaintext []byte) ([]byte, error) {
+		return peer.EncryptToPubKey(toPubKey, encCtx, plaintext)
+	})
+}
+
+// EncryptSOGrantWithKem encrypts the inner data of a SOGrant to an independent
+// KEM encapsulation key (such as X-Wing) for recipientID and signs it with privKey.
+func EncryptSOGrantWithKem(privKey crypto.PrivKey, recipientID peer.ID, recipientKem crypto.KemPubKey, sharedObjectID string, nextInner *SOGrantInner) (*SOGrant, error) {
+	// Seal the grant inner data with hybrid PQ KEM encapsulation.
+	return encryptSOGrantWithSealer(privKey, recipientID, sharedObjectID, nextInner, func(encCtx string, plaintext []byte) ([]byte, error) {
+		return peer.SealToKey(recipientKem, encCtx, plaintext)
+	})
+}
+
+// encryptSOGrantWithSealer serializes, seals, and signs a SOGrant using sealFn.
+func encryptSOGrantWithSealer(
+	privKey crypto.PrivKey,
+	toPeerID peer.ID,
+	sharedObjectID string,
+	nextInner *SOGrantInner,
+	sealFn func(encCtx string, plaintext []byte) ([]byte, error),
+) (*SOGrant, error) {
 	// Bind the grant to its signer and recipient.
 	signerPeerID, err := peer.IDFromPrivateKey(privKey)
 	if err != nil {
 		return nil, err
 	}
 	signerPeerIDStr := signerPeerID.String()
+	toPeerIDStr := toPeerID.String()
 
-	// Serialize a valid grant before encrypting its inner data.
+	// Serialize a valid grant before sealing its inner data.
 	if err := nextInner.Validate(); err != nil {
 		return nil, err
 	}
-
 	nextInnerData, err := nextInner.MarshalVT()
 	if err != nil {
 		return nil, err
@@ -61,14 +88,8 @@ func EncryptSOGrant(privKey crypto.PrivKey, toPubKey crypto.PubKey, sharedObject
 		return nil, ErrEmptyInnerData
 	}
 
-	toPeerID, err := peer.IDFromPublicKey(toPubKey)
-	if err != nil {
-		return nil, err
-	}
-	toPeerIDStr := toPeerID.String()
-
-	innerDataEnc, err := peer.EncryptToPubKey(
-		toPubKey,
+	// Seal the inner data under the signer/recipient context.
+	innerDataEnc, err := sealFn(
 		BuildSOGrantEncContext(sharedObjectID, signerPeerIDStr, toPeerIDStr),
 		nextInnerData,
 	)
@@ -76,6 +97,7 @@ func EncryptSOGrant(privKey crypto.PrivKey, toPubKey crypto.PubKey, sharedObject
 		return nil, err
 	}
 
+	// Sign the sealed grant ciphertext with the issuer's private key.
 	sig, err := peer.NewSignature(
 		BuildSOGrantSignatureContext(sharedObjectID, signerPeerIDStr, toPeerIDStr),
 		privKey,
@@ -95,18 +117,28 @@ func EncryptSOGrant(privKey crypto.PrivKey, toPubKey crypto.PubKey, sharedObject
 	}, nil
 }
 
-// DecryptInnerData decrypts the inner data of a SOGrant.
+// DecryptInnerData decrypts the inner data of a legacy Ed25519 SOGrant.
 func (g *SOGrant) DecryptInnerData(privKey crypto.PrivKey, sharedObjectID string) (*SOGrantInner, error) {
-	// Decrypt under the context bound to the grant's signer and recipient.
+	return g.DecryptInnerDataWithKem(privKey, nil, sharedObjectID)
+}
+
+// DecryptInnerDataWithKem decrypts a SOGrant, using kemPriv for hybrid PQ
+// KEM-sealed grants and falling back to privKey for legacy Curve25519 grants.
+func (g *SOGrant) DecryptInnerDataWithKem(privKey crypto.PrivKey, kemPriv crypto.KemPrivKey, sharedObjectID string) (*SOGrantInner, error) {
+	// Derive the decryption context bound to the grant's signer and recipient.
 	_, signer, err := g.GetSignature().Signer()
 	if err != nil {
 		return nil, err
 	}
-	innerDataDec, err := peer.DecryptStoredWithPrivKey(
-		privKey,
-		BuildSOGrantEncContext(sharedObjectID, signer.String(), g.GetPeerId()),
-		g.GetInnerData(),
-	)
+	encCtx := BuildSOGrantEncContext(sharedObjectID, signer.String(), g.GetPeerId())
+
+	// Dispatch by self-describing KEM header vs legacy Curve25519 ciphertext.
+	var innerDataDec []byte
+	if peer.IsSealedKem(g.GetInnerData()) {
+		innerDataDec, err = peer.OpenWithKey(kemPriv, encCtx, g.GetInnerData())
+	} else {
+		innerDataDec, err = peer.DecryptStoredWithPrivKey(privKey, encCtx, g.GetInnerData())
+	}
 	if err != nil {
 		return nil, err
 	}

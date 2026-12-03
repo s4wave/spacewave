@@ -11,11 +11,18 @@ import (
 )
 
 const (
-	// sealedKemVersionXWing identifies a version-1 X-Wing + XChaCha20-Poly1305 ciphertext.
-	// Wire layout: [1-byte version][1120-byte X-Wing ciphertext][24-byte nonce][AEAD ciphertext+tag].
-	sealedKemVersionXWing byte = 1
-	sealedKemHeaderLen         = 1 + crypto.XWingCiphertextSize + chacha20poly1305.NonceSizeX
+	// sealedKemMagic identifies a version-1 X-Wing + XChaCha20-Poly1305 ciphertext.
+	// Wire layout: [4-byte magic "SWK\x01"][1120-byte X-Wing ciphertext][24-byte nonce][AEAD ciphertext+tag].
+	sealedKemMagic     = "SWK\x01"
+	sealedKemMagicLen  = 4
+	sealedKemHeaderLen = sealedKemMagicLen + crypto.XWingCiphertextSize + chacha20poly1305.NonceSizeX
 )
+
+// IsSealedKem reports whether ciphertext begins with the versioned KEM header.
+func IsSealedKem(ciphertext []byte) bool {
+	return len(ciphertext) >= sealedKemHeaderLen+chacha20poly1305.Overhead &&
+		string(ciphertext[:sealedKemMagicLen]) == sealedKemMagic
+}
 
 // SealToKey encrypts plaintext to an independent KEM encapsulation key (e.g. X-Wing)
 // bound to context using BLAKE3 key derivation and XChaCha20-Poly1305.
@@ -43,41 +50,41 @@ func SealToKey(encKey crypto.KemPubKey, context string, plaintext []byte) ([]byt
 		return nil, err
 	}
 
-	// Write the versioned header, KEM ciphertext, and fresh random nonce.
+	// Write the versioned magic header, KEM ciphertext, and fresh random nonce.
 	out := make([]byte, sealedKemHeaderLen, sealedKemHeaderLen+len(plaintext)+chacha20poly1305.Overhead)
-	out[0] = sealedKemVersionXWing
-	copy(out[1:1+crypto.XWingCiphertextSize], kemCT)
-	nonce := out[1+crypto.XWingCiphertextSize : sealedKemHeaderLen]
+	copy(out[:sealedKemMagicLen], sealedKemMagic)
+	copy(out[sealedKemMagicLen:sealedKemMagicLen+crypto.XWingCiphertextSize], kemCT)
+	nonce := out[sealedKemMagicLen+crypto.XWingCiphertextSize : sealedKemHeaderLen]
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, errors.Wrap(err, "generate seal nonce")
 	}
 
-	// Authenticate the version + KEM ciphertext as AAD and seal plaintext.
-	aad := out[:1+crypto.XWingCiphertextSize]
+	// Authenticate the magic header + KEM ciphertext as AAD and seal plaintext.
+	aad := out[:sealedKemMagicLen+crypto.XWingCiphertextSize]
 	return aead.Seal(out, nonce, plaintext, aad), nil
 }
 
 // OpenWithKey decrypts a ciphertext produced by SealToKey under the same context.
 func OpenWithKey(decKey crypto.KemPrivKey, context string, ciphertext []byte) ([]byte, error) {
-	// Validate the decapsulation key, wire framing, and version byte.
+	// Validate the decapsulation key, wire framing, and magic header.
 	if decKey == nil {
 		return nil, crypto.ErrNilKemKey
 	}
 	if len(ciphertext) < sealedKemHeaderLen+chacha20poly1305.Overhead {
 		return nil, errors.New("sealed kem ciphertext too short")
 	}
-	if ciphertext[0] != sealedKemVersionXWing {
-		return nil, errors.Errorf("unsupported sealed kem version %d", ciphertext[0])
+	if string(ciphertext[:sealedKemMagicLen]) != sealedKemMagic {
+		return nil, errors.New("invalid sealed kem header")
 	}
 	if decKey.Type() != crypto.KemType_KemType_XWing {
 		return nil, crypto.ErrBadKemType
 	}
 
 	// Slice the framed KEM ciphertext, nonce, AEAD body, and AAD prefix.
-	kemCT := ciphertext[1 : 1+crypto.XWingCiphertextSize]
-	nonce := ciphertext[1+crypto.XWingCiphertextSize : sealedKemHeaderLen]
+	kemCT := ciphertext[sealedKemMagicLen : sealedKemMagicLen+crypto.XWingCiphertextSize]
+	nonce := ciphertext[sealedKemMagicLen+crypto.XWingCiphertextSize : sealedKemHeaderLen]
 	body := ciphertext[sealedKemHeaderLen:]
-	aad := ciphertext[:1+crypto.XWingCiphertextSize]
+	aad := ciphertext[:sealedKemMagicLen+crypto.XWingCiphertextSize]
 
 	// Decapsulate the hybrid shared secret.
 	ss, err := decKey.Decapsulate(kemCT)

@@ -4,6 +4,7 @@
 
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
+import { PeerKeyBundle } from '../peer/peer.pb.js'
 
 /**
  * Envelope contains an encrypted message unlockable via secret sharing.
@@ -154,6 +155,11 @@ export interface EnvelopeKeypair {
    * AuthMethodParams is optional parameters for the auth method.
    */
   authMethodParams?: Uint8Array
+  /**
+   * KeyBundle is an optional self-signed PeerKeyBundle carrying a KEM key
+   * (such as X-Wing) for hybrid post-quantum share wrapping.
+   */
+  keyBundle?: PeerKeyBundle
 }
 
 export const EnvelopeKeypair: MessageType<EnvelopeKeypair> =
@@ -163,6 +169,7 @@ export const EnvelopeKeypair: MessageType<EnvelopeKeypair> =
       [1, 'pub_key', 12],
       [2, 'auth_method_id', 9],
       [3, 'auth_method_params', 12],
+      [4, 'key_bundle', 11, 0, PeerKeyBundle.codec],
     ],
   )
 

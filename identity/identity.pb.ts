@@ -5,7 +5,10 @@
 import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
-import { Signature } from '@go/github.com/s4wave/spacewave/net/peer/peer.pb.js'
+import {
+  PeerKeyBundle,
+  Signature,
+} from '@go/github.com/s4wave/spacewave/net/peer/peer.pb.js'
 
 /**
  * EntityChangeType is an entity change transaction type.
@@ -187,6 +190,11 @@ export interface Keypair {
    * Params might include the CTAP2 records for binding, attestation.
    */
   authMethodParams?: Uint8Array
+  /**
+   * KeyBundle is an optional self-signed PeerKeyBundle binding signing and
+   * KEM public keys for post-quantum identities.
+   */
+  keyBundle?: PeerKeyBundle
 }
 
 export const Keypair: MessageType<Keypair> =
@@ -195,6 +203,7 @@ export const Keypair: MessageType<Keypair> =
     [2, 'pub_key', 9],
     [3, 'auth_method_id', 9],
     [4, 'auth_method_params', 12],
+    [5, 'key_bundle', 11, 0, PeerKeyBundle.codec],
   ])
 
 /**

@@ -239,6 +239,9 @@ type Keypair struct {
 	//
 	// Params might include the CTAP2 records for binding, attestation.
 	AuthMethodParams []byte `protobuf:"bytes,4,opt,name=auth_method_params,json=authMethodParams,proto3" json:"authMethodParams,omitempty"`
+	// KeyBundle is an optional self-signed PeerKeyBundle binding signing and
+	// KEM public keys for post-quantum identities.
+	KeyBundle *peer.PeerKeyBundle `protobuf:"bytes,5,opt,name=key_bundle,json=keyBundle,proto3" json:"keyBundle,omitempty"`
 }
 
 func (x *Keypair) Reset() {
@@ -271,6 +274,13 @@ func (x *Keypair) GetAuthMethodId() string {
 func (x *Keypair) GetAuthMethodParams() []byte {
 	if x != nil {
 		return x.AuthMethodParams
+	}
+	return nil
+}
+
+func (x *Keypair) GetKeyBundle() *peer.PeerKeyBundle {
+	if x != nil {
+		return x.KeyBundle
 	}
 	return nil
 }
@@ -488,6 +498,7 @@ func (m *Keypair) CloneVT() *Keypair {
 	r.PubKey = m.PubKey
 	r.AuthMethodId = m.AuthMethodId
 	r.AuthMethodParams = protobuf_go_lite.CloneBytes(m.AuthMethodParams)
+	r.KeyBundle = protobuf_go_lite.CloneVTValue(m.KeyBundle)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -672,6 +683,9 @@ func (this *Keypair) EqualVT(that *Keypair) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualBytes(this.AuthMethodParams, that.AuthMethodParams) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.KeyBundle, that.KeyBundle) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1096,6 +1110,11 @@ func (x *Keypair) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("authMethodParams")
 		s.WriteBytes(x.AuthMethodParams)
 	}
+	if x.KeyBundle != nil || s.HasField("keyBundle") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("keyBundle")
+		x.KeyBundle.MarshalProtoJSON(s.WithField("keyBundle"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1125,6 +1144,13 @@ func (x *Keypair) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "auth_method_params", "authMethodParams":
 			s.AddField("auth_method_params")
 			x.AuthMethodParams = s.ReadBytes()
+		case "key_bundle", "keyBundle":
+			if s.ReadNil() {
+				x.KeyBundle = nil
+				return
+			}
+			x.KeyBundle = &peer.PeerKeyBundle{}
+			x.KeyBundle.UnmarshalProtoJSON(s.WithField("key_bundle", true))
 		}
 	})
 }
@@ -1544,6 +1570,16 @@ func (m *Keypair) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.KeyBundle != nil {
+		size, err := m.KeyBundle.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x2a
+	}
 	if len(m.AuthMethodParams) > 0 {
 		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.AuthMethodParams)
 		i--
@@ -1779,6 +1815,10 @@ func (m *Keypair) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PubKey)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.AuthMethodId)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.AuthMethodParams)
+	if m.KeyBundle != nil {
+		l = m.KeyBundle.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -1944,6 +1984,10 @@ func (x *Keypair) MarshalProtoText() string {
 	if len(x.AuthMethodParams) != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "auth_method_params")
 		protobuf_go_lite.TextWriteBytes(&sb, x.AuthMethodParams)
+	}
+	if x.KeyBundle != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key_bundle")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.KeyBundle)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2380,6 +2424,21 @@ func (m *Keypair) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field KeyBundle", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.KeyBundle == nil {
+				m.KeyBundle = &peer.PeerKeyBundle{}
+			}
+			if err := m.KeyBundle.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

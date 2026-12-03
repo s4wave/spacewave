@@ -683,6 +683,10 @@ message SOConfigChange {
   // Merge is the branch a MERGE record absorbs. Only populated when
   // change_type is MERGE.
   SOConfigMerge merge = 13;
+
+  // KeyBundles carries self-signed PeerKeyBundles for participants newly
+  // introduced in this config change (deduplicated by peer.ID across the chain).
+  repeated .peer.PeerKeyBundle key_bundles = 14;
 }
 
 // SOConfigMerge is a concurrent branch of the config chain that a MERGE record

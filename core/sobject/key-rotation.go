@@ -14,13 +14,40 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 )
 
+// RegisterConfigChainBundles registers every verified PeerKeyBundle carried in
+// history into resolver so grant sealing and verification resolve PQ keys
+// without extra network round trips.
+func RegisterConfigChainBundles(resolver *peer.MemoryKeyResolver, history []*SOConfigChange) error {
+	// Walk each config-chain entry and register any newly introduced bundles.
+	for _, change := range history {
+		for _, bundle := range change.GetKeyBundles() {
+			if _, err := resolver.RegisterBundle(bundle); err != nil {
+				return errors.Wrapf(err, "config change %d: register key bundle", change.GetConfigSeqno())
+			}
+		}
+	}
+	return nil
+}
+
 // RotateTransformKey generates a new transform key and grants it to every
-// reader in participants as the key epoch after currentEpoch. The caller, an
-// owner or a voter under group control, signs the grants with privKey, passes
-// the participants that remain after a revocation and records the config the
-// epoch was created under.
+// reader in participants as the key epoch after currentEpoch.
 func RotateTransformKey(
 	privKey crypto.PrivKey,
+	sharedObjectID string,
+	participants []*SOParticipantConfig,
+	currentEpoch uint64,
+	configSeqno uint64,
+) (*block_transform.Config, *SOKeyEpoch, error) {
+	return RotateTransformKeyWithResolver(privKey, peer.NewMemoryKeyResolver(), sharedObjectID, participants, currentEpoch, configSeqno)
+}
+
+// RotateTransformKeyWithResolver generates a new transform key and seals a
+// grant for every reader in participants, using hybrid PQ KEM wrapping via
+// resolver when the participant has a registered KEM key and falling back to
+// legacy Curve25519 for unmigrated Ed25519 peers.
+func RotateTransformKeyWithResolver(
+	privKey crypto.PrivKey,
+	resolver peer.KeyResolver,
 	sharedObjectID string,
 	participants []*SOParticipantConfig,
 	currentEpoch uint64,
@@ -57,7 +84,7 @@ func RotateTransformKey(
 		}
 	}
 
-	// Seal a grant of the config to each peer.
+	// Seal a grant of the config to each peer via KEM when available.
 	grants := make([]*SOGrant, len(grantToPeerIDs))
 	grantInner := &SOGrantInner{TransformConf: soTransformConf}
 	for i, peerIDStr := range grantToPeerIDs {
@@ -65,9 +92,19 @@ func RotateTransformKey(
 		if err != nil {
 			return nil, nil, errors.Wrapf(err, "participant[%d]: invalid peer id", i)
 		}
-		pub, err := pid.ExtractPublicKey()
+		if resolver != nil {
+			if kemPub, kemErr := resolver.ResolveKEMKey(pid); kemErr == nil {
+				grant, err := EncryptSOGrantWithKem(privKey, pid, kemPub, sharedObjectID, grantInner)
+				if err != nil {
+					return nil, nil, errors.Wrapf(err, "participant[%d]: seal kem grant", i)
+				}
+				grants[i] = grant
+				continue
+			}
+		}
+		pub, err := resolver.ResolveSigningKey(pid)
 		if err != nil {
-			return nil, nil, errors.Wrapf(err, "participant[%d]: extract public key", i)
+			return nil, nil, errors.Wrapf(err, "participant[%d]: resolve public key", i)
 		}
 		grant, err := EncryptSOGrant(privKey, pub, sharedObjectID, grantInner)
 		if err != nil {

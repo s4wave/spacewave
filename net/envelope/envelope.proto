@@ -1,6 +1,8 @@
 syntax = "proto3";
 package envelope;
 
+import "github.com/s4wave/spacewave/net/peer/peer.proto";
+
 // Envelope contains an encrypted message unlockable via secret sharing.
 //
 // The message is encrypted with a key derived from a Ristretto255 scalar.
@@ -65,6 +67,9 @@ message EnvelopeKeypair {
   string auth_method_id = 2;
   // AuthMethodParams is optional parameters for the auth method.
   bytes auth_method_params = 3;
+  // KeyBundle is an optional self-signed PeerKeyBundle carrying a KEM key
+  // (such as X-Wing) for hybrid post-quantum share wrapping.
+  .peer.PeerKeyBundle key_bundle = 4;
 }
 
 // EnvelopeConfig is the configuration for building an envelope.

@@ -17,6 +17,44 @@
         }
       }
     },
+    "220f3331930453e2b29ed409f88b2d5ca4955b81f254b9b3d5290f44d21309b2": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=h1:PyfQFeourKBuI7y7aK3Ni+G0Eh9x4gjhlrfH/NjrN7A=,protobuf-go-lite=v0.19.1-0.20261028131920-f644656fc4a7,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/core/sobject": {
+          "hash": "b5acb5eb32c14f3c30613c8d99f96fa71f1b42ed8f0b7b9e0acd30fbbec180e7",
+          "generatedFiles": [
+            "core/sobject/sobject.pb.go",
+            "core/sobject/sobject.pb.ts"
+          ],
+          "protoFiles": [
+            "core/sobject/sobject.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/identity": {
+          "hash": "eea6950613de44190a3e18bb31f7a39b6f288a2a2f46cb46070aafe320420447",
+          "generatedFiles": [
+            "identity/identity.pb.go",
+            "identity/identity.pb.ts",
+            "identity/identity_typeid.pb.go",
+            "identity/identity_typeid.pb.ts"
+          ],
+          "protoFiles": [
+            "identity/identity.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/net/envelope": {
+          "hash": "20e001bcf6a0e7474893660fd1b5396b063716258e228d8570cdb8695cf4b59b",
+          "generatedFiles": [
+            "net/envelope/envelope.pb.go",
+            "net/envelope/envelope.pb.ts"
+          ],
+          "protoFiles": [
+            "net/envelope/envelope.proto"
+          ]
+        }
+      }
+    },
     "2bdf03b047741d20b77d35cf6c7712039147b6b8089a77e74a9291c9d2309785": {
       "protocFlagsHash": "288cd7ea466ca646a28b138e8bb617dc10d77541e4c489e3ff858dbbd8ccbfa0",
       "toolVersions": "protoc=embedded,generator=h1:PyfQFeourKBuI7y7aK3Ni+G0Eh9x4gjhlrfH/NjrN7A=,protobuf-go-lite=v0.19.1-0.20261028131920-f644656fc4a7,starpc=v0.52.3,protobuf-es-lite=1.2.6",

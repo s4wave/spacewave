@@ -7,7 +7,7 @@ import { ProviderResourceRef } from '../provider/provider.pb.js'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 import { Timestamp } from '@aptre/protobuf-es-lite/google/protobuf/timestamp'
-import { Signature } from '../../net/peer/peer.pb.js'
+import { PeerKeyBundle, Signature } from '../../net/peer/peer.pb.js'
 import { Config } from '../../db/block/transform/transform.pb.js'
 
 /**
@@ -1589,6 +1589,11 @@ export interface SOConfigChange {
    * change_type is MERGE.
    */
   merge?: SOConfigMerge
+  /**
+   * KeyBundles carries self-signed PeerKeyBundles for participants newly
+   * introduced in this config change (deduplicated by peer.ID across the chain).
+   */
+  keyBundles?: PeerKeyBundle[]
 }
 
 export const SOConfigChange: MessageType<SOConfigChange> =
@@ -1605,6 +1610,7 @@ export const SOConfigChange: MessageType<SOConfigChange> =
       [11, 'signatures', 11, 1, Signature.codec],
       [12, 'commit', 11, 1, SOControlMessage.codec],
       [13, 'merge', 11, 0, SOConfigMerge.codec],
+      [14, 'key_bundles', 11, 1, PeerKeyBundle.codec],
     ],
   )
 

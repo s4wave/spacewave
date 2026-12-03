@@ -59,6 +59,13 @@ func NewSOGrantKeyring(sharedObjectID string) *SOGrantKeyring {
 // Inner returns the decrypted body of grant, which is addressed to privKey.
 // The caller must not modify the result.
 func (k *SOGrantKeyring) Inner(grant *SOGrant, privKey crypto.PrivKey) (*SOGrantInner, error) {
+	return k.InnerWithKem(grant, privKey, nil)
+}
+
+// InnerWithKem returns the decrypted body of grant using kemPriv for hybrid PQ
+// KEM-sealed grants or privKey for legacy Curve25519 grants, caching the result.
+// The caller must not modify the result.
+func (k *SOGrantKeyring) InnerWithKem(grant *SOGrant, privKey crypto.PrivKey, kemPriv crypto.KemPrivKey) (*SOGrantInner, error) {
 	// Reuse the body of a grant with the same bytes.
 	key := string(grant.GetInnerData())
 	k.mtx.Lock()
@@ -68,7 +75,7 @@ func (k *SOGrantKeyring) Inner(grant *SOGrant, privKey crypto.PrivKey) (*SOGrant
 	}
 
 	// Decrypt the grant and remember its body.
-	inner, err := grant.DecryptInnerData(privKey, k.sharedObjectID)
+	inner, err := grant.DecryptInnerDataWithKem(privKey, kemPriv, k.sharedObjectID)
 	if err != nil {
 		return nil, err
 	}

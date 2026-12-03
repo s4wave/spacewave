@@ -2027,6 +2027,9 @@ type SOConfigChange struct {
 	// Merge is the branch a MERGE record absorbs. Only populated when
 	// change_type is MERGE.
 	Merge *SOConfigMerge `protobuf:"bytes,13,opt,name=merge,proto3" json:"merge,omitempty"`
+	// KeyBundles carries self-signed PeerKeyBundles for participants newly
+	// introduced in this config change (deduplicated by peer.ID across the chain).
+	KeyBundles []*peer.PeerKeyBundle `protobuf:"bytes,14,rep,name=key_bundles,json=keyBundles,proto3" json:"keyBundles,omitempty"`
 }
 
 func (x *SOConfigChange) Reset() {
@@ -2101,6 +2104,13 @@ func (x *SOConfigChange) GetCommit() []*SOControlMessage {
 func (x *SOConfigChange) GetMerge() *SOConfigMerge {
 	if x != nil {
 		return x.Merge
+	}
+	return nil
+}
+
+func (x *SOConfigChange) GetKeyBundles() []*peer.PeerKeyBundle {
+	if x != nil {
+		return x.KeyBundles
 	}
 	return nil
 }
@@ -4337,6 +4347,7 @@ func (m *SOConfigChange) CloneVT() *SOConfigChange {
 	r.Signatures = protobuf_go_lite.CloneVTSlice(m.Signatures)
 	r.Commit = protobuf_go_lite.CloneVTSlice(m.Commit)
 	r.Merge = protobuf_go_lite.CloneVTValue(m.Merge)
+	r.KeyBundles = protobuf_go_lite.CloneVTSlice(m.KeyBundles)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -5951,6 +5962,9 @@ func (this *SOConfigChange) EqualVT(that *SOConfigChange) bool {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.Merge, that.Merge) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.KeyBundles, that.KeyBundles, func() *peer.PeerKeyBundle { return &peer.PeerKeyBundle{} }) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -9562,6 +9576,17 @@ func (x *SOConfigChange) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("merge")
 		x.Merge.MarshalProtoJSON(s.WithField("merge"))
 	}
+	if len(x.KeyBundles) > 0 || s.HasField("keyBundles") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("keyBundles")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.KeyBundles {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("keyBundles"))
+		}
+		s.WriteArrayEnd()
+	}
 	s.WriteObjectEnd()
 }
 
@@ -9655,6 +9680,24 @@ func (x *SOConfigChange) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.Merge = &SOConfigMerge{}
 			x.Merge.UnmarshalProtoJSON(s.WithField("merge", true))
+		case "key_bundles", "keyBundles":
+			s.AddField("key_bundles")
+			if s.ReadNil() {
+				x.KeyBundles = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.KeyBundles = append(x.KeyBundles, nil)
+					return
+				}
+				v := &peer.PeerKeyBundle{}
+				v.UnmarshalProtoJSON(s.WithField("key_bundles", false))
+				if s.Err() != nil {
+					return
+				}
+				x.KeyBundles = append(x.KeyBundles, v)
+			})
 		}
 	})
 }
@@ -13929,6 +13972,18 @@ func (m *SOConfigChange) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.KeyBundles) > 0 {
+		for iNdEx := len(m.KeyBundles) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.KeyBundles[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x72
+		}
+	}
 	if m.Merge != nil {
 		size, err := m.Merge.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -16450,6 +16505,10 @@ func (m *SOConfigChange) SizeVT() (n int) {
 		l = m.Merge.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	for _, e := range m.KeyBundles {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -17936,6 +17995,18 @@ func (x *SOConfigChange) MarshalProtoText() string {
 	if x.Merge != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "merge")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Merge)
+	}
+	if len(x.KeyBundles) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "key_bundles")
+		for i, v := range x.KeyBundles {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &peer.PeerKeyBundle{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -21482,6 +21553,19 @@ func (m *SOConfigChange) UnmarshalVT(dAtA []byte) error {
 				m.Merge = &SOConfigMerge{}
 			}
 			if err := m.Merge.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 14:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field KeyBundles", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.KeyBundles = append(m.KeyBundles, &peer.PeerKeyBundle{})
+			if err := m.KeyBundles[len(m.KeyBundles)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex

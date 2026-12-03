@@ -80,6 +80,9 @@ message Keypair {
   //
   // Params might include the CTAP2 records for binding, attestation.
   bytes auth_method_params = 4;
+  // KeyBundle is an optional self-signed PeerKeyBundle binding signing and
+  // KEM public keys for post-quantum identities.
+  .peer.PeerKeyBundle key_bundle = 5;
 }
 
 // EntityChangeType is an entity change transaction type.
