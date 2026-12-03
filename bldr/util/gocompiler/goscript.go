@@ -115,9 +115,17 @@ func isGoScriptBldrStateRootName(name string) bool {
 
 // GoScriptBindingRoots returns dependency module roots containing protobuf
 // TypeScript siblings. The main module is covered by GoScript's source root.
+//
+// A dependency's root is where the build reads its source: the module cache,
+// or the main module's vendor directory when the build uses vendor mode. Both
+// are returned when both exist, since GoScript binds a .pb.go file only under
+// a root and never under the main module's vendor directory, and a vendored
+// dependency left unbound is compiled from Go while its bound importers pass
+// it TypeScript messages.
 func GoScriptBindingRoots(ctx context.Context, workDir string, env ...string) ([]string, error) {
-	// List all non-main module directories under the work dir.
-	cmd := exec.CommandContext(ctx, "go", "list", "-mod=readonly", "-m", "-f", "{{if not .Main}}{{.Dir}}{{end}}", "all")
+	// List the main module's directory and each dependency's path and
+	// directory.
+	cmd := exec.CommandContext(ctx, "go", "list", "-mod=readonly", "-m", "-f", "{{.Main}}\t{{.Path}}\t{{.Dir}}", "all")
 	cmd.Env = append(os.Environ(), GetDefaultEnv()...)
 	cmd.Env = append(cmd.Env, env...)
 	cmd.Dir = workDir
@@ -130,20 +138,42 @@ func GoScriptBindingRoots(ctx context.Context, workDir string, env ...string) ([
 		return nil, err
 	}
 
-	// Keep module directories that contain protobuf TypeScript siblings.
+	// Split the listing into the main module's vendor directory and the
+	// dependencies.
+	var vendorDir string
+	var deps [][2]string
+	for line := range strings.SplitSeq(string(out), "\n") {
+		fields := strings.SplitN(strings.TrimSpace(line), "\t", 3)
+		if len(fields) != 3 {
+			continue
+		}
+		if fields[0] == "true" {
+			vendorDir = filepath.Join(fields[2], "vendor")
+			continue
+		}
+		deps = append(deps, [2]string{fields[1], fields[2]})
+	}
+
+	// Keep each dependency's cached and vendored directories that contain
+	// protobuf TypeScript siblings.
 	var roots []string
 	seen := make(map[string]struct{})
-	for moduleDir := range strings.SplitSeq(string(out), "\n") {
-		moduleDir = strings.TrimSpace(moduleDir)
-		if moduleDir == "" {
-			continue
+	for _, dep := range deps {
+		dirs := []string{dep[1]}
+		if vendorDir != "" {
+			dirs = append(dirs, filepath.Join(vendorDir, filepath.FromSlash(dep[0])))
 		}
-		dir := filepath.Clean(moduleDir)
-		if _, ok := seen[dir]; ok || !goScriptBindingRootHasProtobufTypeScript(dir) {
-			continue
+		for _, dir := range dirs {
+			if dir == "" {
+				continue
+			}
+			dir = filepath.Clean(dir)
+			if _, ok := seen[dir]; ok || !goScriptBindingRootHasProtobufTypeScript(dir) {
+				continue
+			}
+			seen[dir] = struct{}{}
+			roots = append(roots, dir)
 		}
-		seen[dir] = struct{}{}
-		roots = append(roots, dir)
 	}
 
 	// Return the roots in a stable order.

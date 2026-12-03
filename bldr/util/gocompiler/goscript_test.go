@@ -3,6 +3,7 @@ package gocompiler
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -181,8 +182,23 @@ func TestResolveGoScriptCompilerCacheRootRejectsEscapingRelativeRoot(t *testing.
 }
 
 func TestExecGoScriptCompileMapsBindingRoots(t *testing.T) {
+	t.Run("module", func(t *testing.T) {
+		testExecGoScriptCompileMapsBindingRoots(t, false)
+	})
+	t.Run("vendor", func(t *testing.T) {
+		testExecGoScriptCompileMapsBindingRoots(t, true)
+	})
+}
+
+// testExecGoScriptCompileMapsBindingRoots compiles a module whose dependency
+// has protobuf siblings, reading the dependency from vendor/ when vendor is
+// set, and checks the dependency is bound to its TypeScript sibling.
+func testExecGoScriptCompileMapsBindingRoots(t *testing.T, vendor bool) {
 	// Write a root module that depends on a module with protobuf siblings.
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	depDir := filepath.Join(dir, "dep")
 	if err := os.MkdirAll(depDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -207,7 +223,18 @@ replace example.com/dep => ./dep
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(goMod), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	roots, err := GoScriptBindingRoots(context.Background(), dir)
+
+	// Vendor the dependency so the build reads it from vendor/.
+	var env []string
+	if vendor {
+		cmd := exec.Command("go", "mod", "vendor")
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go mod vendor: %v: %s", err, out)
+		}
+		env = []string{"GOFLAGS=-mod=vendor"}
+	}
+	roots, err := GoScriptBindingRoots(context.Background(), dir, env...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,6 +242,7 @@ replace example.com/dep => ./dep
 	// Compile with the binding roots and verify the protobuf binding is emitted.
 	out := filepath.Join(dir, "out")
 	err = ExecGoScriptCompile(context.Background(), logrus.NewEntry(logrus.New()), GoScriptCompileOptions{
+		Env:                       env,
 		WorkDir:                   dir,
 		OutputPath:                out,
 		Packages:                  []string{"."},
