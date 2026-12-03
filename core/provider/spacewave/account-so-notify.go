@@ -22,13 +22,7 @@ func (a *ProviderAccount) handleAccountSONotify(
 
 	// A deleted object leaves the account entirely.
 	if payload.GetChangeType() == "delete" {
-		a.DeleteSharedObjectMetadata(soID)
-		a.RemoveSharedObjectListEntry(soID)
-		if a.sobjects != nil {
-			a.sobjects.RemoveKey(soID)
-		}
-		a.removeSharedObjectGCRefs(ctx, soID, a.le.WithField("sobject-id", soID))
-		a.triggerGCCleanup()
+		a.forgetDeletedSharedObject(ctx, soID, a.le.WithField("sobject-id", soID))
 		return
 	}
 

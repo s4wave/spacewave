@@ -23,6 +23,7 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_org "github.com/s4wave/spacewave/sdk/org"
 	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
+	"github.com/sirupsen/logrus"
 )
 
 // SharedObject implements the sobject interface attached to sobjectTracker.
@@ -844,15 +845,28 @@ func (a *ProviderAccount) DeleteSharedObject(ctx context.Context, id string) err
 		return errors.Wrap(err, "unmarshal delete shared object response")
 	}
 
-	// Drop the local metadata, list entry, mount, and GC references.
+	// Drop what the account keeps locally for it.
+	a.forgetDeletedSharedObject(ctx, id, le)
+	return nil
+}
+
+// forgetDeletedSharedObject drops what the account keeps locally for a shared
+// object the cloud deleted: its metadata, list entry and mount, its verified
+// cache with any work still pending publication, and the GC roots of its
+// block store. The cloud no longer accepts that work, so nothing would ever
+// publish or drop it.
+func (a *ProviderAccount) forgetDeletedSharedObject(ctx context.Context, id string, le *logrus.Entry) {
+	// Unmount first, so the host writes its cache no more.
 	a.DeleteSharedObjectMetadata(id)
 	a.RemoveSharedObjectListEntry(id)
 	if a.sobjects != nil {
 		a.sobjects.RemoveKey(id)
 	}
+	if err := a.deleteVerifiedSOStateCache(ctx, id); err != nil {
+		le.WithError(err).Warn("failed to delete the deleted shared object's verified cache")
+	}
 	a.removeSharedObjectGCRefs(ctx, id, le)
 	a.triggerGCCleanup()
-	return nil
 }
 
 // AccessSharedObjectList adds a reference to the list of shared objects and
