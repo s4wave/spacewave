@@ -1,5 +1,40 @@
 #+TITLE: Spacewave Changelog
 
+* v0.57.32
+<2026-12-03 Thu>
+
+Spacewave 0.57.32 makes cloud sync and local storage faster and steadier under
+load. Changes to a Space reach the cloud as soon as their own data has
+uploaded, devices on the same network find each other and connect directly,
+and cleanup of unused data no longer holds up saves.
+
+** Features
+- Devices on the same local network now discover each other and prefer the
+  direct connection for sync and transfers. Discovery broadcasts only rotating
+  tokens, never a device, account or Space identity.
+- A Space now shows a configuration change that is still sending or retrying,
+  with the reason it failed, and lets you retry it.
+- A Scene's time bar now shows recorded history in the browser.
+
+** Fixes
+- Changes to a Space no longer wait for the whole upload queue to drain before
+  they reach the cloud. Each change publishes once its own data has uploaded.
+- Fixed redundant or failed pulls when sync updates arrived during a pull.
+- Fixed a deleted shared object leaving a verified cache behind.
+- Fixed cloud block reads that could report a block missing just after it was
+  written.
+
+** Improvements
+- Saves no longer wait behind cleanup of unused data. Cleanup now runs in short
+  slices beside your writes and steps aside when they need the store.
+- Local storage writes whole pages, so a commit never has to read back from
+  disk, and recovers cleanly from an interrupted write.
+- Opening local storage no longer waits on its read history, and recently read
+  data stays cached across restarts.
+- Cloud storage reclaims space more safely, with a dry run and a fenced default.
+- Encrypted connections from the browser app now use the post-quantum hybrid
+  key exchange (X25519 with ML-KEM-768), as the desktop app already does.
+
 * v0.57.31
 <2026-12-02 Wed>
 
