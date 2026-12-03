@@ -165,6 +165,9 @@ func openOwned(s storage, opts Options) (*DB, error) {
 	db.runs = newRuns(db.s, int64(opts.CacheBytes))
 	db.flush = newFlusher(db.s, &db.cur)
 	db.w = &writer{db: db}
+	if !opts.WritePartialPages {
+		db.w.edges = new(edgePages)
+	}
 
 	// Recover the state, releasing everything on failure.
 	if err := db.load(); err != nil {

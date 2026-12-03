@@ -22,6 +22,9 @@ func backLog(s storage, first, span uint64) error {
 // and bulk build use the storage primitive before runtime counters exist.
 func (w *writer) backLog(first, span uint64) error {
 	w.db.written.Add(fileOff(span * chunkSize))
+	if w.edges != nil {
+		w.edges.drop(chunkStart(first), chunkStart(first+span))
+	}
 	return backLog(w.db.s, first, span)
 }
 

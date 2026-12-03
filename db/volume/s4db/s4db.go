@@ -27,6 +27,11 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// partialPagesEnv names the environment variable that, set to "1", opens
+// the database with s4db.Options.WritePartialPages, the writes before edge
+// pages.
+const partialPagesEnv = "SPACEWAVE_S4DB_PARTIAL_PAGES"
+
 // ControllerID identifies the s4db volume controller.
 const ControllerID = "hydra/volume/s4db"
 
@@ -95,6 +100,8 @@ func NewVolume(ctx context.Context, le *logrus.Entry, conf *Config) (_ *Volume, 
 		CacheBytes: int(conf.GetCacheBytes()),
 		Families:   prefixes,
 		ReadOnly:   readOnly,
+
+		WritePartialPages: os.Getenv(partialPagesEnv) == "1",
 	}
 
 	// Open it, converting a file the previous engine wrote in place first,

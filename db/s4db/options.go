@@ -13,6 +13,12 @@ type Options struct {
 	// transactions and no background jobs. For tools beside a running daemon
 	// and for checking a converted file.
 	ReadOnly bool
+	// WritePartialPages writes each record and value at its own extent,
+	// leaving the filesystem to read a partial page it no longer caches
+	// before the write, under the writer lock. By default the writer keeps
+	// the partial pages it wrote last and writes whole pages. Set it to go
+	// back to the earlier writes.
+	WritePartialPages bool
 
 	// memtable is the memtable budget written into a new file's header, a
 	// constant of the file every process flushes at. Zero selects 64 MiB.

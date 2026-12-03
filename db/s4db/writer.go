@@ -17,6 +17,9 @@ type writer struct {
 	admission writerAdmission
 	// backgroundSince starts this grant's background hold. Zero is foreground.
 	backgroundSince time.Time
+	// edges keeps the partial pages of the latest writes, so appends write
+	// whole pages. Nil when Options.WritePartialPages is set.
+	edges *edgePages
 }
 
 // lock admits a transaction according to its background context marker.
@@ -287,11 +290,11 @@ func (w *writer) append(ctx context.Context, base, next *state, r *record, write
 	}
 	rec := r.encode(prev)
 	if link != nil {
-		if _, err := db.s.WriteAt(link, fileOff(linkPos)); err != nil {
+		if err := w.writeAt(link, linkPos); err != nil {
 			return err
 		}
 	}
-	if _, err := db.s.WriteAt(rec, fileOff(pos)); err != nil {
+	if err := w.writeAt(rec, pos); err != nil {
 		return err
 	}
 	db.written.Add(int64(len(link) + len(rec)))
@@ -299,6 +302,16 @@ func (w *writer) append(ctx context.Context, base, next *state, r *record, write
 	// Publish the new state.
 	next.apply(r, db.budget)
 	return db.publish(ctx, next)
+}
+
+// writeAt writes p at off, a write at the frontier of the log or of a value
+// chunk, through the edge pages unless the handle writes partial pages.
+func (w *writer) writeAt(p []byte, off uint64) error {
+	if w.edges == nil {
+		_, err := w.db.s.WriteAt(p, fileOff(off))
+		return err
+	}
+	return w.edges.writeAt(w.db.s, p, off)
 }
 
 // place assigns data, stored under key, a position in the commit's open hot
@@ -351,7 +364,7 @@ func (w *writer) writeValues(writes []valueWrite) error {
 		if len(buf) == 0 {
 			return nil
 		}
-		_, err := w.db.s.WriteAt(buf, fileOff(at))
+		err := w.writeAt(buf, at)
 		w.db.written.Add(int64(len(buf)))
 		buf = buf[:0]
 		return err
