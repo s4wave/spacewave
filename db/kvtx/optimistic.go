@@ -3,6 +3,7 @@ package kvtx
 import (
 	"context"
 	"errors"
+	"math"
 	"os"
 	"strconv"
 	"time"
@@ -16,10 +17,13 @@ const optimisticAttempts = 2
 // RunBackgroundTransaction runs before it may hold the writer.
 const backgroundOptimisticAttempts = 3
 
-// backgroundHoldMax bounds how long the last conflicting attempt may take for
-// RunBackgroundTransaction to run the next one holding the writer, and how
-// long that held attempt's body may run: past it the body's context ends,
-// the attempt commits nothing, and the next attempt runs optimistically.
+// backgroundHoldMax bounds how long the last conflicting attempt's body may
+// take for RunBackgroundTransaction to run the next one holding the writer,
+// and how long that held attempt's body may run: past it the body's context
+// ends, the attempt commits nothing, and the next attempt runs
+// optimistically. It sits above the garbage collector's 20 ms slice budget
+// with room for the step that crosses the budget, so a warm slice qualifies;
+// a budget raised near it would stop the hold from ever being taken.
 const backgroundHoldMax = 50 * time.Millisecond
 
 // errHoldOverrun is the error of a held attempt whose body ran past
@@ -111,8 +115,9 @@ func RunOptimisticTransaction[T TransactionLifecycle](
 //
 // A body that conflicts with every commit, as one reading what each write
 // writes does under steady writes, would retry without end. So once
-// backgroundOptimisticAttempts attempts conflicted, an attempt that took no
-// more than backgroundHoldMax, and so read warm pages, is followed by one
+// backgroundOptimisticAttempts attempts conflicted, an attempt whose body
+// took no more than backgroundHoldMax, and so read warm pages, timed apart
+// from its open and its commit's wait for the writer, is followed by one
 // that holds the writer throughout and cannot conflict. Its body runs under a
 // context that ends backgroundHoldMax after it starts: a body still running
 // then, as one that met cold pages after all, fails at its next read of the
@@ -134,7 +139,7 @@ func RunBackgroundTransaction[T TransactionLifecycle](
 	if os.Getenv(OptimisticEnv) == "off" {
 		return RunTransactionWithRetry(ctx, true, open, body, retry)
 	}
-	hold, err := backgroundHold()
+	hold, err := BackgroundHold()
 	if err != nil {
 		return err
 	}
@@ -146,8 +151,14 @@ func RunBackgroundTransaction[T TransactionLifecycle](
 	var wait time.Duration
 	conflicts, failures := 0, 0
 	for {
-		start := time.Now()
-		err := runTransactionAttempt(ctx, openCtx, true, open, attemptBody)
+		// Run an attempt, timing its body alone.
+		took := time.Duration(math.MaxInt64)
+		timed := func(ctx context.Context, tx T) error {
+			start := time.Now()
+			defer func() { took = time.Since(start) }()
+			return attemptBody(ctx, tx)
+		}
+		err := runTransactionAttempt(ctx, openCtx, true, open, timed)
 		switch {
 		case err == nil:
 			return nil
@@ -162,7 +173,7 @@ func RunBackgroundTransaction[T TransactionLifecycle](
 		// Hold the writer next once conflicts repeat behind a warm attempt,
 		// with the held body capped.
 		openCtx, attemptBody = optimistic, body
-		if hold && conflicts >= backgroundOptimisticAttempts && time.Since(start) <= backgroundHoldMax {
+		if hold && conflicts >= backgroundOptimisticAttempts && took <= backgroundHoldMax {
 			openCtx, attemptBody = ctx, capHold(body)
 		}
 
@@ -198,10 +209,10 @@ func capHold[T any](body func(context.Context, T) error) func(context.Context, T
 	}
 }
 
-// backgroundHold reads BackgroundHoldEnv: whether RunBackgroundTransaction
+// BackgroundHold reads BackgroundHoldEnv: whether RunBackgroundTransaction
 // may hold the writer after repeated conflicts. It rejects a value other than
 // its two names, so a mistyped switch fails instead of selecting either.
-func backgroundHold() (bool, error) {
+func BackgroundHold() (bool, error) {
 	switch v := os.Getenv(BackgroundHoldEnv); v {
 	case "", "on":
 		return true, nil

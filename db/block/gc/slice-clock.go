@@ -15,7 +15,10 @@ import (
 // the budget, so a waiting writer waits for at most the budget, one step and
 // the commit. Commits measured up to about 80 ms on a large s4db store, so
 // the budget keeps a slice's hold under 100 ms while each slice still does
-// enough work that commits do not dominate an adoption's wall time.
+// enough work that commits do not dominate an adoption's wall time. It stays
+// well under the 50 ms that kvtx.RunBackgroundTransaction allows the body of
+// an attempt it holds the writer for, and of the warm attempt before it, so
+// a warm slice qualifies for that hold and finishes inside it.
 const DefaultSliceBudget = 20 * time.Millisecond
 
 // UpkeepSlices is implemented by a Store that chooses how its upkeep slices
