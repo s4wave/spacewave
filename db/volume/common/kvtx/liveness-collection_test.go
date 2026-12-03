@@ -612,8 +612,12 @@ func testLivenessCollection(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if state.GetDownCursor() <= maxWriteTombstones || state.GetDownCursor() >= state.GetDownSeq() {
-			t.Fatalf("want a deleted down prefix and a live page, got cursor %d and end %d", state.GetDownCursor(), state.GetDownSeq())
+		heads, err := rec.LogHeads(ctx, state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state.GetDownCursor() <= maxWriteTombstones || state.GetDownCursor() >= heads.GetDownSeq() {
+			t.Fatalf("want a deleted down prefix and a live page, got cursor %d and end %d", state.GetDownCursor(), heads.GetDownSeq())
 		}
 		state.DownCursor = 0
 		if err := rec.SetState(ctx, state); err != nil {
@@ -644,9 +648,9 @@ func testLivenessCollection(t *testing.T) {
 		if n := countPrefix(t, store, clear); n != 1 {
 			t.Fatalf("holes-clear records after collection with frees off = %d, want 1", n)
 		}
-		state = livenessState(t, v2)
-		if state.GetDownCursor() != state.GetDownSeq() {
-			t.Fatalf("down cursor after netting = %d, want log end %d", state.GetDownCursor(), state.GetDownSeq())
+		state, heads = livenessState(t, v2), livenessHeads(t, v2)
+		if state.GetDownCursor() != heads.GetDownSeq() {
+			t.Fatalf("down cursor after netting = %d, want log end %d", state.GetDownCursor(), heads.GetDownSeq())
 		}
 
 		requireStored(t, v2, tr, true, "X", "R", "E", "D")
@@ -914,6 +918,71 @@ func testLivenessCollection(t *testing.T) {
 		if rerun := waitAdopted(t, v3); rerun.GetAdoptionRun() == state.GetAdoptionRun() {
 			t.Fatalf("frees on over a pre-epoch mark kept run %q, want a new recount", rerun.GetAdoptionRun())
 		}
+	})
+
+	t.Run("the log heads move between layouts without a recount", func(t *testing.T) {
+		// A Volume adopted with frees on lands a tree and puts its leaf
+		// again, which appends an up and a down under the split layout. Opened with the old layout selected, the
+		// heads move into the state record and the LogHeads record goes;
+		// opened again with the split selected, they move back. Each move
+		// keeps the heads, the frees switch and the adoption run, so no move
+		// costs a recount, and an open already in the selected layout writes
+		// nothing.
+		store := newGuardedStore(t)
+		ctx := t.Context()
+		tr := testTree{}
+		tr.add(t, "C")
+		r := tr.add(t, "R", "C")
+		headsKey := slices.Concat(livenessPrefix, []byte{'q'})
+		reopen := func(v *Volume, layout string) *Volume {
+			t.Helper()
+			if err := v.Close(); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv(block_gc.LogHeadsEnv, layout)
+			v, _ = openLivenessVolume(t, store, true)
+			return v
+		}
+		v, _ := openLivenessVolume(t, store, true)
+		first := waitAdopted(t, v)
+		if err := v.SetBucketRoots(ctx, "b", tr.entries("C", "R"), []block.NamedRoot{{Name: "main", Ref: r}}); err != nil {
+			t.Fatal(err)
+		}
+		reput := func() {
+			t.Helper()
+			if err := v.SetBucketRoots(ctx, "b", tr.entries("C"), nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		reput()
+		heads := livenessHeads(t, v)
+		if !first.GetLogHeads() || heads.GetUpSeq() == 0 || heads.GetDownSeq() == 0 || countPrefix(t, store, headsKey) != 1 {
+			t.Fatalf("split open left layout %v, heads %v", first.GetLogHeads(), heads)
+		}
+
+		// Each open moves the heads to the selected layout and keeps them.
+		for _, layout := range []string{"state", "state", "", ""} {
+			v = reopen(v, layout)
+			state, got := livenessState(t, v), livenessHeads(t, v)
+			split, records := layout != "state", countPrefix(t, store, headsKey)
+			if state.GetLogHeads() != split || (records == 1) != split {
+				t.Fatalf("open selecting %q left the split %v", layout, state.GetLogHeads())
+			}
+			if !got.EqualVT(heads) {
+				t.Fatalf("open selecting %q moved the heads %v to %v", layout, heads, got)
+			}
+			if !state.GetFrees() || state.GetAdoptionRun() != first.GetAdoptionRun() {
+				t.Fatalf("open selecting %q left frees %v run %q, want on and run %q", layout, state.GetFrees(), state.GetAdoptionRun(), first.GetAdoptionRun())
+			}
+
+			// A put in each layout appends from the heads it reads there.
+			reput()
+			if heads = livenessHeads(t, v); heads.GetUpSeq() != got.GetUpSeq()+1 || heads.GetDownSeq() != got.GetDownSeq()+1 {
+				t.Fatalf("a put under %q moved the heads %v to %v", layout, got, heads)
+			}
+		}
+		collectAll(t, v)
+		requireReads(t, v, tr, "C", "R")
 	})
 
 	t.Run("turning frees on recounts what an older build wrote", func(t *testing.T) {

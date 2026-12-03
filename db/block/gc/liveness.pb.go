@@ -222,6 +222,39 @@ func (*RootEntry_Held) isRootEntry_Target() {}
 
 func (*RootEntry_Attested) isRootEntry_Target() {}
 
+// LogHeads holds the sequences the next log pages take, while the state's
+// log_heads is set. Land reads and advances it in each transaction that
+// appends a page, and a reader that needs a head reads it in the transaction
+// that acts on it.
+type LogHeads struct {
+	unknownFields []byte
+	// UpSeq is the sequence the next up page takes. A block that reaches zero
+	// holders takes it as its ripe sequence.
+	UpSeq uint64 `protobuf:"varint,1,opt,name=up_seq,json=upSeq,proto3" json:"upSeq,omitempty"`
+	// DownSeq is the sequence the next down page takes.
+	DownSeq uint64 `protobuf:"varint,2,opt,name=down_seq,json=downSeq,proto3" json:"downSeq,omitempty"`
+}
+
+func (x *LogHeads) Reset() {
+	*x = LogHeads{}
+}
+
+func (*LogHeads) ProtoMessage() {}
+
+func (x *LogHeads) GetUpSeq() uint64 {
+	if x != nil {
+		return x.UpSeq
+	}
+	return 0
+}
+
+func (x *LogHeads) GetDownSeq() uint64 {
+	if x != nil {
+		return x.DownSeq
+	}
+	return 0
+}
+
 // LivenessState is the one record of a Volume's log positions and
 // adoption.
 //
@@ -271,16 +304,16 @@ type LivenessState struct {
 	// unknown sees the mark stale and forces one more recount, which fails
 	// safe.
 	FreesMark uint64 `protobuf:"varint,16,opt,name=frees_mark,json=freesMark,proto3" json:"freesMark,omitempty"`
-	// UpSeq is the sequence the next up page takes. A block that reaches zero
-	// holders takes it as its ripe sequence.
+	// UpSeq is the sequence the next up page takes while log_heads is false. A
+	// block that reaches zero holders takes it as its ripe sequence.
 	UpSeq uint64 `protobuf:"varint,18,opt,name=up_seq,json=upSeq,proto3" json:"upSeq,omitempty"`
 	// UpCursor is the sequence of the oldest up page the collector has not
 	// netted. A block at zero frees only once the cursor reaches its ripe
 	// sequence, so every up written before it reached zero has netted.
 	UpCursor uint64 `protobuf:"varint,19,opt,name=up_cursor,json=upCursor,proto3" json:"upCursor,omitempty"`
-	// DownSeq is the sequence the next down page takes. It orders pages that
-	// share a commit time and lets the adoption drop the pages before its
-	// mark.
+	// DownSeq is the sequence the next down page takes while log_heads is false.
+	// It orders pages that share a commit time and lets the adoption drop the
+	// pages before its mark.
 	DownSeq uint64 `protobuf:"varint,20,opt,name=down_seq,json=downSeq,proto3" json:"downSeq,omitempty"`
 	// AdoptAtUnixMilli is the wall time of the last adoption's mark, in Unix
 	// milliseconds. A block the adoption settles may be a head a reader saw
@@ -311,6 +344,14 @@ type LivenessState struct {
 	// this generation. An earlier revision reads as Open and unadopted, so no
 	// sweep or ordinary free can use its lists or counts before verification.
 	GenerationVerifierRevision uint32 `protobuf:"varint,25,opt,name=generation_verifier_revision,json=generationVerifierRevision,proto3" json:"generationVerifierRevision,omitempty"`
+	// LogHeads reports that the log sequences live in the LogHeads record, and
+	// up_seq and down_seq here are zero. Land advances them on every put that
+	// logs, so keeping them out of this record keeps a put out of the read set
+	// of every upkeep slice that reads only the state. A writable open moves
+	// them to the layout the build selects. A build that predates the field
+	// reads the frees mark as stale, so it frees nothing until a switch-on
+	// recounts.
+	LogHeads bool `protobuf:"varint,26,opt,name=log_heads,json=logHeads,proto3" json:"logHeads,omitempty"`
 }
 
 func (x *LivenessState) Reset() {
@@ -415,6 +456,13 @@ func (x *LivenessState) GetGenerationVerifierRevision() uint32 {
 		return x.GenerationVerifierRevision
 	}
 	return 0
+}
+
+func (x *LivenessState) GetLogHeads() bool {
+	if x != nil {
+		return x.LogHeads
+	}
+	return false
 }
 
 // AdoptCursor is the position of an adoption and what it has counted so
@@ -613,6 +661,23 @@ func (m *RootEntry_Attested) CloneOneofVT() isRootEntry_Target {
 	return m.CloneVT()
 }
 
+func (m *LogHeads) CloneVT() *LogHeads {
+	if m == nil {
+		return (*LogHeads)(nil)
+	}
+	r := new(LogHeads)
+	r.UpSeq = m.UpSeq
+	r.DownSeq = m.DownSeq
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *LogHeads) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *LivenessState) CloneVT() *LivenessState {
 	if m == nil {
 		return (*LivenessState)(nil)
@@ -629,6 +694,7 @@ func (m *LivenessState) CloneVT() *LivenessState {
 	r.AdoptAtUnixMilli = m.AdoptAtUnixMilli
 	r.DownCursor = m.DownCursor
 	r.GenerationVerifierRevision = m.GenerationVerifierRevision
+	r.LogHeads = m.LogHeads
 	r.Release = protobuf_go_lite.CloneVTValue(m.Release)
 	r.ObsoleteKinds = protobuf_go_lite.CloneBytes(m.ObsoleteKinds)
 	r.AdoptCursor = protobuf_go_lite.CloneVTValue(m.AdoptCursor)
@@ -749,6 +815,29 @@ func (this *RootEntry_Attested) EqualVT(thatIface isRootEntry_Target) bool {
 	return true
 }
 
+func (this *LogHeads) EqualVT(that *LogHeads) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.UpSeq != that.UpSeq {
+		return false
+	}
+	if this.DownSeq != that.DownSeq {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *LogHeads) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*LogHeads)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 func (this *LivenessState) EqualVT(that *LivenessState) bool {
 	if this == that {
 		return true
@@ -795,6 +884,9 @@ func (this *LivenessState) EqualVT(that *LivenessState) bool {
 		return false
 	}
 	if this.GenerationVerifierRevision != that.GenerationVerifierRevision {
+		return false
+	}
+	if this.LogHeads != that.LogHeads {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1063,6 +1155,56 @@ func (x *RootEntry) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the LogHeads message to JSON.
+func (x *LogHeads) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.UpSeq != 0 || s.HasField("upSeq") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("upSeq")
+		s.WriteUint64(x.UpSeq)
+	}
+	if x.DownSeq != 0 || s.HasField("downSeq") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("downSeq")
+		s.WriteUint64(x.DownSeq)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the LogHeads to JSON.
+func (x *LogHeads) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the LogHeads message from JSON.
+func (x *LogHeads) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "up_seq", "upSeq":
+			s.AddField("up_seq")
+			x.UpSeq = s.ReadUint64()
+		case "down_seq", "downSeq":
+			s.AddField("down_seq")
+			x.DownSeq = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the LogHeads from JSON.
+func (x *LogHeads) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the LivenessState message to JSON.
 func (x *LivenessState) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -1141,6 +1283,11 @@ func (x *LivenessState) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("generationVerifierRevision")
 		s.WriteUint32(x.GenerationVerifierRevision)
 	}
+	if x.LogHeads || s.HasField("logHeads") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("logHeads")
+		s.WriteBool(x.LogHeads)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1208,6 +1355,9 @@ func (x *LivenessState) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "generation_verifier_revision", "generationVerifierRevision":
 			s.AddField("generation_verifier_revision")
 			x.GenerationVerifierRevision = s.ReadUint32()
+		case "log_heads", "logHeads":
+			s.AddField("log_heads")
+			x.LogHeads = s.ReadBool()
 		}
 	})
 }
@@ -1461,6 +1611,48 @@ func (m *RootEntry_Attested) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *LogHeads) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *LogHeads) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *LogHeads) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.DownSeq != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.DownSeq))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.UpSeq != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.UpSeq))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *LivenessState) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -1489,6 +1681,13 @@ func (m *LivenessState) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.LogHeads {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.LogHeads)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xd0
 	}
 	if m.GenerationVerifierRevision != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.GenerationVerifierRevision))
@@ -1754,6 +1953,18 @@ func (m *RootEntry_Attested) SizeVT() (n int) {
 	return n
 }
 
+func (m *LogHeads) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.UpSeq)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.DownSeq)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *LivenessState) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -1780,6 +1991,7 @@ func (m *LivenessState) SizeVT() (n int) {
 	}
 	n += protobuf_go_lite.SizeVarintNonZero(2, m.DownCursor)
 	n += protobuf_go_lite.SizeVarintNonZero(2, m.GenerationVerifierRevision)
+	n += protobuf_go_lite.SizeBoolNonZero(2, m.LogHeads)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1851,6 +2063,24 @@ func (x *RootEntry) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *LogHeads) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "LogHeads")
+	if x.UpSeq != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "up_seq")
+		protobuf_go_lite.TextWriteUint(&sb, x.UpSeq)
+	}
+	if x.DownSeq != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "down_seq")
+		protobuf_go_lite.TextWriteUint(&sb, x.DownSeq)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *LogHeads) String() string {
+	return x.MarshalProtoText()
+}
+
 func (x *LivenessState) MarshalProtoText() string {
 	var sb protobuf_go_lite.TextBuilder
 	initialLen := protobuf_go_lite.TextStartMessage(&sb, "LivenessState")
@@ -1909,6 +2139,10 @@ func (x *LivenessState) MarshalProtoText() string {
 	if x.GenerationVerifierRevision != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "generation_verifier_revision")
 		protobuf_go_lite.TextWriteUint(&sb, x.GenerationVerifierRevision)
+	}
+	if x.LogHeads != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "log_heads")
+		protobuf_go_lite.TextWriteBool(&sb, x.LogHeads)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2039,6 +2273,67 @@ func (m *RootEntry) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Target = &RootEntry_Attested{Attested: v}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *LogHeads) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: LogHeads: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: LogHeads: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field UpSeq", wireType)
+			}
+			m.UpSeq = 0
+			m.UpSeq, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DownSeq", wireType)
+			}
+			m.DownSeq = 0
+			m.DownSeq, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -2225,6 +2520,16 @@ func (m *LivenessState) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 26:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LogHeads", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.LogHeads = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

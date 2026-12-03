@@ -58,6 +58,18 @@ enum Generation {
   GENERATION_SWEEPING = 2;
 }
 
+// LogHeads holds the sequences the next log pages take, while the state's
+// log_heads is set. Land reads and advances it in each transaction that
+// appends a page, and a reader that needs a head reads it in the transaction
+// that acts on it.
+message LogHeads {
+  // UpSeq is the sequence the next up page takes. A block that reaches zero
+  // holders takes it as its ripe sequence.
+  uint64 up_seq = 1;
+  // DownSeq is the sequence the next down page takes.
+  uint64 down_seq = 2;
+}
+
 // LivenessState is the one record of a Volume's log positions and
 // adoption.
 //
@@ -108,16 +120,16 @@ message LivenessState {
   // unknown sees the mark stale and forces one more recount, which fails
   // safe.
   uint64 frees_mark = 16;
-  // UpSeq is the sequence the next up page takes. A block that reaches zero
-  // holders takes it as its ripe sequence.
+  // UpSeq is the sequence the next up page takes while log_heads is false. A
+  // block that reaches zero holders takes it as its ripe sequence.
   uint64 up_seq = 18;
   // UpCursor is the sequence of the oldest up page the collector has not
   // netted. A block at zero frees only once the cursor reaches its ripe
   // sequence, so every up written before it reached zero has netted.
   uint64 up_cursor = 19;
-  // DownSeq is the sequence the next down page takes. It orders pages that
-  // share a commit time and lets the adoption drop the pages before its
-  // mark.
+  // DownSeq is the sequence the next down page takes while log_heads is false.
+  // It orders pages that share a commit time and lets the adoption drop the
+  // pages before its mark.
   uint64 down_seq = 20;
   // AdoptAtUnixMilli is the wall time of the last adoption's mark, in Unix
   // milliseconds. A block the adoption settles may be a head a reader saw
@@ -148,6 +160,14 @@ message LivenessState {
   // this generation. An earlier revision reads as Open and unadopted, so no
   // sweep or ordinary free can use its lists or counts before verification.
   uint32 generation_verifier_revision = 25;
+  // LogHeads reports that the log sequences live in the LogHeads record, and
+  // up_seq and down_seq here are zero. Land advances them on every put that
+  // logs, so keeping them out of this record keeps a put out of the read set
+  // of every upkeep slice that reads only the state. A writable open moves
+  // them to the layout the build selects. A build that predates the field
+  // reads the frees mark as stale, so it frees nothing until a switch-on
+  // recounts.
+  bool log_heads = 26;
 }
 
 // AdoptPhase is the pass an adoption is in. The passes run in this order.

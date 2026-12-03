@@ -358,7 +358,12 @@ func NewVolumeWithBackend(
 			return nil, err
 		}
 		if !v.readOnly {
-			state, err = block_gc.SetFrees(ctx, collectorStore{v: v}, conf.GetCollectorFrees())
+			if _, err := block_gc.SetFrees(ctx, collectorStore{v: v}, conf.GetCollectorFrees()); err != nil {
+				return nil, err
+			}
+			// Keep the log heads in the layout this process selects
+			// (block_gc.LogHeadsEnv), and start from the state it leaves.
+			state, err = block_gc.SetLogLayout(ctx, collectorStore{v: v}, block_gc.LogHeadsSplit())
 			if err != nil {
 				return nil, err
 			}

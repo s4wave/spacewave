@@ -165,7 +165,7 @@ func (a *debugVolumeStateArgs) Run(c *cli.Context) error {
 	}
 
 	// Print the record, and what an Open generation's flip waits on.
-	fields := stateFields(path, st.State, parked)
+	fields := stateFields(path, st.State, st.Heads, parked)
 	writeFields(os.Stdout, append(fields, settleStatusFields(st, st.State.GetFrees(), false)...))
 	return nil
 }
@@ -194,8 +194,9 @@ func readVolumeState(ctx context.Context, le *logrus.Entry, path string) (*block
 	return &st, parked, err
 }
 
-// stateFields formats a liveness state in the command's field table.
-func stateFields(path string, state *block_gc.LivenessState, parked bool) [][2]string {
+// stateFields formats a liveness state and its log heads in the command's
+// field table.
+func stateFields(path string, state *block_gc.LivenessState, heads *block_gc.LogHeads, parked bool) [][2]string {
 	// List the record's fields.
 	fields := [][2]string{
 		{"Volume", path},
@@ -204,9 +205,10 @@ func stateFields(path string, state *block_gc.LivenessState, parked bool) [][2]s
 		{"Generation", state.GetGeneration().String()},
 		{"Frees", strconv.FormatBool(state.GetFrees())},
 		{"Frees mark", strconv.FormatUint(state.GetFreesMark(), 10)},
-		{"Up sequence", strconv.FormatUint(state.GetUpSeq(), 10)},
+		{"Up sequence", strconv.FormatUint(heads.GetUpSeq(), 10)},
 		{"Up cursor", strconv.FormatUint(state.GetUpCursor(), 10)},
-		{"Down sequence", strconv.FormatUint(state.GetDownSeq(), 10)},
+		{"Down sequence", strconv.FormatUint(heads.GetDownSeq(), 10)},
+		{"Log heads record", strconv.FormatBool(state.GetLogHeads())},
 		{"Adopted at", time.UnixMilli(state.GetAdoptAtUnixMilli()).UTC().Format(time.RFC3339)},
 		{"Obsolete kinds", string(state.GetObsoleteKinds())},
 	}

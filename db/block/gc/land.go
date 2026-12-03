@@ -362,7 +362,10 @@ type lander struct {
 	blocks block.StoreOps
 	// state is the state record, which Land writes when dirty is set.
 	state *LivenessState
-	// dirty reports that the Land changed state.
+	// dirty reports that the Land changed state: a reopen, or logs appended
+	// while the state record holds the log heads. In the LogHeads layout a
+	// put that only logs leaves the state record unwritten, so it stays out
+	// of the read set of each upkeep slice that reads only the state.
 	dirty bool
 	// logs reports that the Volume is adopting or adopted, so it keeps the
 	// up and down logs.
@@ -634,7 +637,6 @@ func (l *lander) putEntries(ctx context.Context, entries []*block.PutBatchEntry)
 			if err != nil {
 				return nil, err
 			}
-			l.dirty = true
 			l.down = l.appendLogged(l.down, list, released)
 		}
 		switch {
@@ -1757,11 +1759,11 @@ func (l *lander) appendLogs(ctx context.Context, now time.Time) error {
 		}
 	}
 
-	// Append the logs.
+	// Append the logs, which change the state only in the state layout.
 	if len(l.up) == 0 && len(l.down) == 0 {
 		return nil
 	}
-	l.dirty = true
+	l.dirty = l.dirty || !l.state.GetLogHeads()
 	return l.rec.appendLogs(ctx, l.state, now, l.up, l.down)
 }
 

@@ -201,11 +201,11 @@ func testLivenessRelease(t *testing.T) {
 				}
 				kept = nil
 			case "the releasing block put again", "a crash mid put again":
-				pages[0] = livenessState(t, v).GetUpSeq()
+				pages[0] = livenessHeads(t, v).GetUpSeq()
 				if err := v.SetBucketRoots(ctx, "b", tr.entries("F"), []block.NamedRoot{{Name: "f", Ref: f}}); err != nil {
 					t.Fatal(err)
 				}
-				pages[1] = livenessState(t, v).GetUpSeq()
+				pages[1] = livenessHeads(t, v).GetUpSeq()
 				kept = append(slices.Clone(leaves), "F", "G")
 			case "the releasing block lost":
 				punchHole(t, v, f)

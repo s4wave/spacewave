@@ -203,7 +203,11 @@ func markAdopting(ctx context.Context, store Store, run string, now func() time.
 		state.Adoption = Adoption_ADOPTION_ADOPTING
 		state.AdoptionRun = run
 		state.AdoptCursor = &AdoptCursor{Run: run}
-		state.UpCursor, state.DownCursor = state.GetUpSeq(), state.GetDownSeq()
+		heads, err := rec.LogHeads(ctx, state)
+		if err != nil {
+			return err
+		}
+		state.UpCursor, state.DownCursor = heads.GetUpSeq(), heads.GetDownSeq()
 		state.AdoptAtUnixMilli = now().UnixMilli()
 		return rec.SetState(ctx, state)
 	})
@@ -475,7 +479,11 @@ func (a *adoption) settlePass(ctx context.Context) error {
 		// of a list written from content to the front, and only a pop at the
 		// child's later ripe sequence takes it off, which raises the mark
 		// past its parent again.
-		if err := rec.capPopMark(ctx, state.GetUpSeq()); err != nil {
+		upSeq, err := rec.upHead(ctx, state)
+		if err != nil {
+			return err
+		}
+		if err := rec.capPopMark(ctx, upSeq); err != nil {
 			return err
 		}
 		state.Adoption = Adoption_ADOPTION_ADOPTED
@@ -1009,9 +1017,13 @@ func (a *adoption) settle(ctx context.Context, rec *Records, state *LivenessStat
 	}
 
 	// Settle a block no holder references at zero, ripe at the up log's
-	// end.
+	// end. Only such a block reads the head, so a slice that settles none
+	// leaves a put that logs out of its read set.
 	cur.Queued++
-	ripe := state.GetUpSeq()
+	ripe, err := rec.upHead(ctx, state)
+	if err != nil {
+		return err
+	}
 	if err := rec.SetHolders(ctx, ref, 0, ripe); err != nil {
 		return err
 	}

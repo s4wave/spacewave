@@ -147,6 +147,32 @@ export const RootEntry: MessageType<RootEntry> =
   ])
 
 /**
+ * LogHeads holds the sequences the next log pages take, while the state's
+ * log_heads is set. Land reads and advances it in each transaction that
+ * appends a page, and a reader that needs a head reads it in the transaction
+ * that acts on it.
+ *
+ * @generated from message block.gc.LogHeads
+ */
+export interface LogHeads {
+  /**
+   * UpSeq is the sequence the next up page takes. A block that reaches zero
+   * holders takes it as its ripe sequence.
+   */
+  upSeq?: bigint
+  /**
+   * DownSeq is the sequence the next down page takes.
+   */
+  downSeq?: bigint
+}
+
+export const LogHeads: MessageType<LogHeads> =
+  /* @__PURE__ */ createMessageType<LogHeads>('block.gc.LogHeads', () => [
+    [1, 'up_seq', 4],
+    [2, 'down_seq', 4],
+  ])
+
+/**
  * LivenessState is the one record of a Volume's log positions and
  * adoption.
  *
@@ -211,8 +237,8 @@ export interface LivenessState {
    */
   freesMark?: bigint
   /**
-   * UpSeq is the sequence the next up page takes. A block that reaches zero
-   * holders takes it as its ripe sequence.
+   * UpSeq is the sequence the next up page takes while log_heads is false. A
+   * block that reaches zero holders takes it as its ripe sequence.
    */
   upSeq?: bigint
   /**
@@ -222,9 +248,9 @@ export interface LivenessState {
    */
   upCursor?: bigint
   /**
-   * DownSeq is the sequence the next down page takes. It orders pages that
-   * share a commit time and lets the adoption drop the pages before its
-   * mark.
+   * DownSeq is the sequence the next down page takes while log_heads is false.
+   * It orders pages that share a commit time and lets the adoption drop the
+   * pages before its mark.
    */
   downSeq?: bigint
   /**
@@ -266,6 +292,16 @@ export interface LivenessState {
    * sweep or ordinary free can use its lists or counts before verification.
    */
   generationVerifierRevision?: number
+  /**
+   * LogHeads reports that the log sequences live in the LogHeads record, and
+   * up_seq and down_seq here are zero. Land advances them on every put that
+   * logs, so keeping them out of this record keeps a put out of the read set
+   * of every upkeep slice that reads only the state. A writable open moves
+   * them to the layout the build selects. A build that predates the field
+   * reads the frees mark as stale, so it frees nothing until a switch-on
+   * recounts.
+   */
+  logHeads?: boolean
 }
 
 export const LivenessState: MessageType<LivenessState> =
@@ -286,6 +322,7 @@ export const LivenessState: MessageType<LivenessState> =
       [23, 'adopt_cursor', 11, 0, AdoptCursor.codec],
       [24, 'down_cursor', 4],
       [25, 'generation_verifier_revision', 13],
+      [26, 'log_heads', 8],
     ],
   )
 

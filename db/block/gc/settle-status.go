@@ -14,6 +14,9 @@ import (
 type SettleStatus struct {
 	// State is the liveness state.
 	State *LivenessState
+	// Heads holds the log heads, read from the layout State's log_heads
+	// selects.
+	Heads *LogHeads
 	// Freeable reports that the collector's free may run: the Volume is
 	// adopted, the grace period since its adoption passed, and no paged
 	// release is in progress, as Collector.freeable describes.
@@ -53,7 +56,7 @@ type SettleStatus struct {
 // SettleStatus reads what the flip's checks find, counting the front and
 // the holes up to limit each, with a sample of each.
 //
-// Cost: one read snapshot holding the state read, two point reads, at most
+// Cost: one read snapshot holding the state read, three point reads, at most
 // limit keys of each of two prefix scans, the front proof reads per front entry,
 // and one queue seek.
 func (c *Collector) SettleStatus(ctx context.Context, limit int) (SettleStatus, error) {
@@ -65,6 +68,9 @@ func (c *Collector) SettleStatus(ctx context.Context, limit int) (SettleStatus, 
 			return err
 		}
 		st = SettleStatus{State: state, Freeable: c.freeable(state)}
+		if st.Heads, err = rec.LogHeads(ctx, state); err != nil {
+			return err
+		}
 		adopted := time.UnixMilli(state.GetAdoptAtUnixMilli())
 		st.GraceLeft = max(c.opts.Grace-c.opts.Now().Sub(adopted), 0)
 

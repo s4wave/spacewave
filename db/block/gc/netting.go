@@ -302,7 +302,11 @@ func (n *netting) writeNode(ctx context.Context, nd *node, holders0, ripe0 uint6
 	if holders == 0 {
 		ripe = ripe0
 		if holders0 != 0 || raised {
-			ripe = n.state.GetUpSeq()
+			up, err := n.rec.upHead(ctx, n.state)
+			if err != nil {
+				return err
+			}
+			ripe = up
 		}
 		if holders0 != 0 {
 			n.res.Queued++

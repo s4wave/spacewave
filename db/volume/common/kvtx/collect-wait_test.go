@@ -261,7 +261,11 @@ func measureCheckpointRunThrough(t *testing.T, d time.Duration) {
 		var gap uint64
 		err := v.readRecords(ctx, func(rec *block_gc.Records) error {
 			state, err := rec.GetState(ctx)
-			gap = state.GetUpSeq() - state.GetUpCursor()
+			if err != nil {
+				return err
+			}
+			heads, err := rec.LogHeads(ctx, state)
+			gap = heads.GetUpSeq() - state.GetUpCursor()
 			return err
 		})
 		if err != nil {

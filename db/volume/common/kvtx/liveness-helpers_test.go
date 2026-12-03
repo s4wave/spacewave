@@ -396,6 +396,23 @@ func livenessState(t *testing.T, v *Volume) *block_gc.LivenessState {
 	return state
 }
 
+// livenessHeads reads v's log heads from the layout its state records.
+func livenessHeads(t *testing.T, v *Volume) *block_gc.LogHeads {
+	t.Helper()
+	var heads *block_gc.LogHeads
+	err := v.readRecords(t.Context(), func(rec *block_gc.Records) error {
+		state, err := rec.GetState(t.Context())
+		if err == nil {
+			heads, err = rec.LogHeads(t.Context(), state)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return heads
+}
+
 // errPaceLimit is the failure paceProbe returns past its limit.
 var errPaceLimit = errors.New("collection passed its transaction limit")
 

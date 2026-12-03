@@ -68,6 +68,10 @@ const (
 	kindProof byte = 'P'
 	// kindState is the one LivenessState record.
 	kindState byte = 'S'
+	// kindLogHeads is the one LogHeads record, present only while the
+	// state's log_heads is set. Land rewrites it on each put that logs, so it
+	// stays out of the state record that every upkeep slice reads.
+	kindLogHeads byte = 'q'
 	// kindLease keys a lease by its ID. Its value is the lease's big-endian
 	// expiry in Unix milliseconds, zero once the collector released it, as
 	// leases.go describes.
@@ -196,7 +200,7 @@ const (
 // delete live records.
 var LiveKinds = []byte{
 	kindChildren, kindCount, kindRoot, kindUpLog, kindDownLog, kindQueue,
-	kindProof, kindState, kindLease, kindLeaseRoot, kindHole, kindParked, kindReleased,
+	kindProof, kindState, kindLogHeads, kindLease, kindLeaseRoot, kindHole, kindParked, kindReleased,
 	kindFront, kindUnmarked, kindUnmarkedCount, kindAdoptBorn, kindAdoptRoot,
 	kindReleasePage, kindRewritten, kindPopMark, kindAddRev, kindHolesClear,
 }
@@ -1548,28 +1552,83 @@ type downPage struct {
 
 // appendLogs appends ups and downs, block keys gaining or losing one holder
 // each, to the up and down logs at now, in pages of logPageKeys, advancing
-// state's sequences. The caller writes state. A down page nets only in a slice
-// that drained the up log, as Collector.netLogs describes, so it nets after
-// these ups.
+// the log heads, which the caller writes with state in the state layout
+// (setLogHeads). It reads no head when it has nothing to append. A down page
+// nets only in a slice that drained the up log, as Collector.netLogs
+// describes, so it nets after these ups.
 func (r *Records) appendLogs(ctx context.Context, state *LivenessState, now time.Time, ups, downs [][]byte) error {
+	// Read the heads only to append.
+	if len(ups) == 0 && len(downs) == 0 {
+		return nil
+	}
+	heads, err := r.LogHeads(ctx, state)
+	if err != nil {
+		return err
+	}
+
+	// Append the pages at the heads.
 	for len(ups) != 0 {
 		n := min(len(ups), logPageKeys)
-		if err := r.tx.Set(ctx, r.upKey(state.GetUpSeq()), slices.Concat(ups[:n]...)); err != nil {
+		if err := r.tx.Set(ctx, r.upKey(heads.GetUpSeq()), slices.Concat(ups[:n]...)); err != nil {
 			return err
 		}
-		state.UpSeq++
+		heads.UpSeq++
 		ups = ups[n:]
 	}
 	for len(downs) != 0 {
 		n := min(len(downs), logPageKeys)
 		value := downValue(now.UnixMilli(), downs[:n]...)
-		if err := r.tx.Set(ctx, r.downKey(state.GetDownSeq()), value); err != nil {
+		if err := r.tx.Set(ctx, r.downKey(heads.GetDownSeq()), value); err != nil {
 			return err
 		}
-		state.DownSeq++
+		heads.DownSeq++
 		downs = downs[n:]
 	}
-	return nil
+	return r.setLogHeads(ctx, state, heads)
+}
+
+// LogHeads returns the sequences the next log pages take, from the LogHeads
+// record while state's log_heads is set, or from state's own fields. A
+// caller that acts on a head, such as a ripe sequence or a cursor set to a
+// log's end, reads it in the transaction that acts, so the commit validates
+// it. A transaction that reads none keeps a put that logs out of its read
+// set.
+func (r *Records) LogHeads(ctx context.Context, state *LivenessState) (*LogHeads, error) {
+	// Copy the state layout's fields.
+	if !state.GetLogHeads() {
+		return &LogHeads{UpSeq: state.GetUpSeq(), DownSeq: state.GetDownSeq()}, nil
+	}
+
+	// Read the record. An absent one is a pair of empty logs.
+	heads := &LogHeads{}
+	value, found, err := r.tx.Get(ctx, r.key(kindLogHeads))
+	if err == nil && found {
+		err = heads.UnmarshalVT(value)
+	}
+	return heads, err
+}
+
+// upHead returns the sequence the next up page takes, as LogHeads reads it.
+func (r *Records) upHead(ctx context.Context, state *LivenessState) (uint64, error) {
+	heads, err := r.LogHeads(ctx, state)
+	return heads.GetUpSeq(), err
+}
+
+// setLogHeads stores heads where state's layout keeps them: the LogHeads
+// record, or state's own fields, which the caller then writes with SetState.
+func (r *Records) setLogHeads(ctx context.Context, state *LivenessState, heads *LogHeads) error {
+	// Copy into the state layout's fields.
+	if !state.GetLogHeads() {
+		state.UpSeq, state.DownSeq = heads.GetUpSeq(), heads.GetDownSeq()
+		return nil
+	}
+
+	// Write the record.
+	value, err := heads.MarshalVT()
+	if err != nil {
+		return err
+	}
+	return r.tx.Set(ctx, r.key(kindLogHeads), value)
 }
 
 // scanUps calls fn with each up page from seq from on, in order, until fn
@@ -1611,14 +1670,23 @@ func (r *Records) scanDowns(ctx context.Context, from uint64, fn func(p downPage
 
 // downCursor returns the sequence of the first down page left, which every
 // down before it netted, or the down log's end when none is left, reading
-// one key from the state's down cursor.
+// one key from the state's down cursor. Only an empty down log reads the log
+// heads, so a reader with a page left does not conflict with a put.
 func (r *Records) downCursor(ctx context.Context, state *LivenessState) (uint64, error) {
-	cursor := state.GetDownSeq()
+	// Read the first down page left.
+	var cursor uint64
+	found := false
 	err := r.scanDowns(ctx, state.GetDownCursor(), func(p downPage) (bool, error) {
-		cursor = p.seq
+		cursor, found = p.seq, true
 		return false, nil
 	})
-	return cursor, err
+	if err != nil || found {
+		return cursor, err
+	}
+
+	// None is left, so the cursor is the log's end.
+	heads, err := r.LogHeads(ctx, state)
+	return heads.GetDownSeq(), err
 }
 
 // deleteDown deletes the down page p.

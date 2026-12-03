@@ -492,7 +492,11 @@ func (c *Collector) Collect(ctx context.Context) (res CollectResult, err error) 
 		// Skip a Volume that cannot net or already has a down cursor.
 		state, err := rec.GetState(ctx)
 		adopted = state.GetAdoption() == Adoption_ADOPTION_ADOPTED
-		if err != nil || !adopted || state.GetDownCursor() != 0 || state.GetDownSeq() == 0 {
+		if err != nil || !adopted || state.GetDownCursor() != 0 {
+			return err
+		}
+		heads, err := rec.LogHeads(ctx, state)
+		if err != nil || heads.GetDownSeq() == 0 {
 			return err
 		}
 
@@ -1042,11 +1046,15 @@ func (c *Collector) net(ctx context.Context, rec *Records, res *CollectResult) (
 
 	// Report the slice full when its write logged ups, as an unpark's
 	// revive does, so the pass nets them before it frees, pops or flips.
-	upSeq := state.GetUpSeq()
+	upSeq, err := rec.upHead(ctx, state)
+	if err != nil {
+		return false, err
+	}
 	if err := n.write(ctx); err != nil {
 		return false, err
 	}
-	return full || state.GetUpSeq() != upSeq, nil
+	upEnd, err := rec.upHead(ctx, state)
+	return full || upEnd != upSeq, err
 }
 
 // netLogs adds the ups of the up pages from the up cursor, then the downs of
@@ -1092,14 +1100,18 @@ func (c *Collector) netLogs(ctx context.Context, n *netting, budget int) (bool, 
 	if err != nil || full {
 		return full, err
 	}
-	state.UpCursor = state.GetUpSeq()
+	heads, err := rec.LogHeads(ctx, state)
+	if err != nil {
+		return false, err
+	}
+	state.UpCursor = heads.GetUpSeq()
 
 	// Net the aged down pages in order from the down cursor, restamping one
 	// stamped after the clock. The cursor moves to the first page left, so
 	// the next slice's seek lands on it, past the pages this one deletes.
 	horizon := now - c.opts.Grace.Milliseconds()
 	from := state.GetDownCursor()
-	state.DownCursor = state.GetDownSeq()
+	state.DownCursor = heads.GetDownSeq()
 	err = rec.scanDowns(ctx, from, func(p downPage) (bool, error) {
 		// Restamp a page stamped after the clock, and stop at one not aged
 		// and one that might pass the budget unless it is the first.
@@ -1417,16 +1429,24 @@ func (f *freeing) give(ctx context.Context, c *Collector, rec *Records, state *L
 	// Release the children, noting the queue length to tell whether a child
 	// reached zero, and the up log's end to tell whether an underflow's
 	// unpark revived a released list.
-	queued, upSeq := res.Queued, state.GetUpSeq()
+	queued := res.Queued
+	upSeq, err := rec.upHead(ctx, state)
+	if err != nil {
+		return err
+	}
 	if err := n.release(ctx, key, children); err != nil {
 		return err
 	}
 	if err := n.write(ctx); err != nil {
 		return err
 	}
+	upEnd, err := rec.upHead(ctx, state)
+	if err != nil {
+		return err
+	}
 
 	// Count the moves and report whether the pass must net and free again.
 	f.moved += n.moved
-	f.gave = f.gave || res.Queued != queued || state.GetRelease() != nil || state.GetUpSeq() != upSeq
+	f.gave = f.gave || res.Queued != queued || state.GetRelease() != nil || upEnd != upSeq
 	return nil
 }
