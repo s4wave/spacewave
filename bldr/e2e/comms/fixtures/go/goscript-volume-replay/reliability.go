@@ -211,9 +211,13 @@ func verifyStorage(ctx context.Context, st relStorage, synced int, rep *reliabil
 	return err
 }
 
-// quota steps a fresh volume until a write fails, checks that the synced
-// steps stay readable, then waits for "space-freed" and checks that the
-// volume takes and syncs writes again.
+// quota steps a fresh volume until a write fails, reopens it and checks that
+// the synced steps stay readable, then waits for "space-freed" and checks that
+// the volume takes and syncs writes again.
+//
+// A store whose flush failed refuses every later transaction until it is
+// opened again (kvtx.ErrFlushFailed), so the volume is reopened after the
+// quota error, while the quota still holds.
 func quota(ctx context.Context, st relStorage, rep *reliabilityReport) error {
 	// Listen to the harness and open a fresh volume.
 	ch := listen()
@@ -225,7 +229,7 @@ func quota(ctx context.Context, st relStorage, rep *reliabilityReport) error {
 	if err != nil {
 		return err
 	}
-	defer closeVolume()
+	defer func() { closeVolume() }()
 
 	// Fill until a write fails.
 	i := 0
@@ -238,17 +242,26 @@ func quota(ctx context.Context, st relStorage, rep *reliabilityReport) error {
 			break
 		}
 	}
-	if _, err := verify(ctx, s, rep.Synced); err != nil {
+
+	// Reopen the volume and check the synced steps.
+	closeVolume()
+	s, closeVolume, err = st.open(ctx)
+	if err != nil {
+		closeVolume = func() {}
+		return errors.Wrap(err, "reopen after the quota error")
+	}
+	head, err := verify(ctx, s, rep.Synced)
+	if err != nil {
 		return errors.Wrap(err, "after the quota error")
 	}
 	logf("quota-hit %d", rep.Synced)
 
-	// Continue once the harness frees space.
+	// Continue after the recovered head once the harness frees space.
 	if err := ch.wait(ctx, "space-freed"); err != nil {
 		return err
 	}
 	for j := range 2 * syncEvery {
-		if err := stepAndSync(ctx, s, i+j, rep); err != nil {
+		if err := stepAndSync(ctx, s, head+1+j, rep); err != nil {
 			return errors.Wrap(err, "after space was freed")
 		}
 	}
