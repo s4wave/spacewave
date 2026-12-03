@@ -4,13 +4,13 @@ package link_test
 
 import (
 	"context"
+	"sync"
 	"testing"
-	"time"
 
 	"github.com/aperturerobotics/controllerbus/controller/loader"
 	"github.com/aperturerobotics/controllerbus/controller/resolver"
+	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/s4wave/spacewave/net/link"
-	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/stream"
 	stream_echo "github.com/s4wave/spacewave/net/stream/echo"
 	"github.com/s4wave/spacewave/net/testbed"
@@ -27,18 +27,12 @@ type linkTestPeer struct {
 	tb *testbed.Testbed
 	// inproc is the peer's in-process transport.
 	inproc *inproc.Inproc
-	// udpConf is the live UDP transport configuration.
-	udpConf *udp.Config
-	// udpTpc is the peer's UDP transport controller.
-	udpTpc *transport_controller.Controller
-	// inprocTpc is the peer's inproc transport controller.
-	inprocTpc *transport_controller.Controller
-	// udpAddr is the peer's UDP listen address.
+	// udpAddr is the peer's UDP listen address, set by startUdp.
 	udpAddr string
 }
 
-// newLinkTestPeer starts a testbed with an inproc and a UDP transport and
-// waits for both controllers to run.
+// newLinkTestPeer starts a testbed with an inproc transport and waits for its
+// controller to run. startUdp adds the UDP transport.
 func newLinkTestPeer(t *testing.T, ctx context.Context) *linkTestPeer {
 	t.Helper()
 
@@ -71,16 +65,24 @@ func newLinkTestPeer(t *testing.T, ctx context.Context) *linkTestPeer {
 	if !ok {
 		t.Fatalf("unexpected inproc transport type %T", itp)
 	}
+	return &linkTestPeer{tb: tb, inproc: ipe}
+}
 
-	// Start the UDP transport controller on an ephemeral loopback port.
+// startUdp starts the peer's UDP transport on an ephemeral loopback port with
+// the given dialers. The transport reads its config while it runs, so the
+// dialers are fixed here and never changed afterward.
+func (p *linkTestPeer) startUdp(t *testing.T, ctx context.Context, dialers map[string]*dialer.DialerOpts) {
+	t.Helper()
+
+	// Start the UDP transport controller.
 	udpConf := &udp.Config{
-		TransportPeerId: tb.PeerID.String(),
+		TransportPeerId: p.tb.PeerID.String(),
 		ListenAddr:      "127.0.0.1:0",
-		Dialers:         make(map[string]*dialer.DialerOpts),
+		Dialers:         dialers,
 	}
 	udpTpc, _, udpRef, err := loader.WaitExecControllerRunningTyped[*transport_controller.Controller](
 		ctx,
-		tb.Bus,
+		p.tb.Bus,
 		resolver.NewLoadControllerWithConfig(udpConf),
 		nil,
 	)
@@ -96,15 +98,7 @@ func newLinkTestPeer(t *testing.T, ctx context.Context) *linkTestPeer {
 	if !ok {
 		t.Fatalf("unexpected udp transport type %T", utp)
 	}
-
-	return &linkTestPeer{
-		tb:        tb,
-		inproc:    ipe,
-		udpConf:   udpConf,
-		udpTpc:    udpTpc,
-		inprocTpc: inprocTpc,
-		udpAddr:   udpt.LocalAddr().String(),
-	}
+	p.udpAddr = udpt.LocalAddr().String()
 }
 
 // wireInproc connects the inproc endpoints of two peers.
@@ -113,34 +107,58 @@ func wireInproc(ctx context.Context, a, b *linkTestPeer) {
 	b.inproc.ConnectToInproc(ctx, a.inproc)
 }
 
-// wireUdp points each UDP transport's dialer at the other peer's address.
-func wireUdp(a, b *linkTestPeer) {
-	a.udpConf.Dialers[b.tb.PeerID.String()] = &dialer.DialerOpts{Address: b.udpAddr}
-	b.udpConf.Dialers[a.tb.PeerID.String()] = &dialer.DialerOpts{Address: a.udpAddr}
+// linkPathWatch records which path classes an EstablishLinkWithPeer directive
+// has offered as values. A transport controller registers a link before its
+// resolver offers it, so the directive's values, not the controller, show
+// which links a stream open can choose.
+type linkPathWatch struct {
+	mtx  sync.Mutex
+	seen map[link.Path]chan struct{}
 }
 
-// waitTransportLink waits until tpc holds a link to the remote peer.
-func waitTransportLink(
-	t *testing.T,
-	ctx context.Context,
-	tpc *transport_controller.Controller,
-	remote peer.ID,
-) {
-	t.Helper()
+// newLinkPathWatch watches for values of the given path classes.
+func newLinkPathWatch(paths ...link.Path) *linkPathWatch {
+	w := &linkPathWatch{seen: make(map[link.Path]chan struct{}, len(paths))}
+	for _, path := range paths {
+		w.seen[path] = make(chan struct{})
+	}
+	return w
+}
 
-	// Wait for the transport controller to mount the remote peer's link.
-	for {
-		linked, waitCh := tpc.GetLinkedPeerIDsSnapshotWithWait([]peer.ID{remote})
-		if _, ok := linked[remote]; ok {
-			return
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal("transport never mounted the remote peer")
-		case <-waitCh:
-		case <-time.After(time.Second):
-			// Re-snapshot on a timeout in case a change was missed.
-		}
+// handler returns the directive handler that marks each offered path.
+func (w *linkPathWatch) handler() directive.ReferenceHandler {
+	return directive.NewCallbackHandler(
+		func(v directive.AttachedValue) {
+			ml, ok := v.GetValue().(link.MountedLink)
+			if !ok {
+				return
+			}
+			path := link.GetPath(ml)
+			w.mtx.Lock()
+			defer w.mtx.Unlock()
+			if ch, ok := w.seen[path]; ok {
+				close(ch)
+				delete(w.seen, path)
+			}
+		},
+		nil,
+		nil,
+	)
+}
+
+// wait waits until the directive offered a link of the path class.
+func (w *linkPathWatch) wait(t *testing.T, ctx context.Context, path link.Path) {
+	t.Helper()
+	w.mtx.Lock()
+	ch, ok := w.seen[path]
+	w.mtx.Unlock()
+	if !ok {
+		return
+	}
+	select {
+	case <-ctx.Done():
+		t.Fatalf("no link with path %v was offered", path)
+	case <-ch:
 	}
 }
 
@@ -148,33 +166,38 @@ func waitTransportLink(
 // both an inproc link (PathUnknown) and a loopback UDP link (PathLAN) opens
 // its stream on the higher-ranked UDP link.
 func TestOpenStreamWithPeerExPrefersHigherRankedLink(t *testing.T) {
-	// Start two peers, each holding an inproc and a loopback UDP transport.
+	// Start two peers. The remote peer listens on UDP from the start.
 	ctx := t.Context()
 	local := newLinkTestPeer(t, ctx)
 	remote := newLinkTestPeer(t, ctx)
+	remote.startUdp(t, ctx, nil)
 	localPeerID := local.tb.PeerID
 	remotePeerID := remote.tb.PeerID
 
-	// Hold the link demand that drives both transports to dial the peer.
+	// Hold the link demand that drives the transports to dial the peer, and
+	// watch the links it offers.
+	paths := newLinkPathWatch(link.PathUnknown, link.PathLAN)
 	_, elRef, err := local.tb.Bus.AddDirective(
 		ctx,
 		link.NewEstablishLinkWithPeer(localPeerID, remotePeerID),
-		nil,
+		paths.handler(),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer elRef.Release()
 
-	// Link the inproc transport first so the first attached link ranks
-	// below the UDP link that arrives after it.
+	// Link the inproc transport first so the first offered link ranks below
+	// the UDP link that arrives after it.
 	wireInproc(ctx, local, remote)
-	waitTransportLink(t, ctx, local.inprocTpc, remotePeerID)
+	paths.wait(t, ctx, link.PathUnknown)
 
-	// Wire the UDP dialers so the UDP transport dials the remote peer, and
-	// wait until the higher-ranked UDP link mounts beside the inproc link.
-	wireUdp(local, remote)
-	waitTransportLink(t, ctx, local.udpTpc, remotePeerID)
+	// Start the local UDP transport with a dialer for the remote peer, and
+	// wait until the directive offers the higher-ranked UDP link.
+	local.startUdp(t, ctx, map[string]*dialer.DialerOpts{
+		remotePeerID.String(): {Address: remote.udpAddr},
+	})
+	paths.wait(t, ctx, link.PathLAN)
 
 	// Open a stream to the remote peer over the echo protocol.
 	ms, release, err := link.OpenStreamWithPeerEx(
