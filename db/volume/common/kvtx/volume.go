@@ -351,6 +351,11 @@ func NewVolumeWithBackend(
 		if err != nil {
 			return nil, volume.Permanent(err)
 		}
+		// Refuse a mistyped upkeep hold switch here, before every upkeep
+		// transaction fails on it (kvtx.BackgroundHoldEnv).
+		if _, err := kvtx.BackgroundHold(); err != nil {
+			return nil, volume.Permanent(err)
+		}
 		// Record the frees switch as configured, which turns frees on by
 		// returning the Volume to unadopted for a recount (block_gc.SetFrees).
 		state, parked, err := v.ReadLiveness(ctx)
