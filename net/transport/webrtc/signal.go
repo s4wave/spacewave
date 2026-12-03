@@ -13,7 +13,7 @@ import (
 // SignalingCryptContext is the encryption context to use for the signaling messages.
 var SignalingCryptContext = "github.com/s4wave/spacewave/net 2024-01-15 17:58:55 webrtc signaling"
 
-// EncodeWebRtcSignal marshals and encrypts the WebRtcSignal message.
+// EncodeWebRtcSignal marshals and encrypts the WebRtcSignal message to a legacy Ed25519 peer.
 func EncodeWebRtcSignal(s *WebRtcSignal, dstPeer crypto.PubKey) ([]byte, error) {
 	// Marshal the signal before encrypting its serialized bytes.
 	msgSrc, err := s.MarshalVT()
@@ -26,10 +26,38 @@ func EncodeWebRtcSignal(s *WebRtcSignal, dstPeer crypto.PubKey) ([]byte, error) 
 	return peer.EncryptToPubKey(dstPeer, SignalingCryptContext, msgSrc)
 }
 
-// DecodeWebRtcSignal decrypts and unmarshals the WebRtcSignal message.
+// EncodeWebRtcSignalWithKem marshals and seals the WebRtcSignal message with
+// hybrid PQ KEM encapsulation (X-Wing) to dstKem.
+func EncodeWebRtcSignalWithKem(s *WebRtcSignal, dstKem crypto.KemPubKey) ([]byte, error) {
+	// Marshal the signal before sealing its serialized bytes.
+	msgSrc, err := s.MarshalVT()
+	if err != nil {
+		return nil, err
+	}
+	defer scrub.Scrub(msgSrc)
+
+	// Seal the serialized signal with hybrid PQ KEM encapsulation.
+	return peer.SealToKey(dstKem, SignalingCryptContext, msgSrc)
+}
+
+// DecodeWebRtcSignal decrypts and unmarshals a legacy WebRtcSignal message.
 func DecodeWebRtcSignal(msg []byte, privKey crypto.PrivKey) (*WebRtcSignal, error) {
-	// Decrypt the signal before unmarshaling its body.
-	msgDec, err := peer.DecryptWithPrivKey(privKey, SignalingCryptContext, msg)
+	return DecodeWebRtcSignalWithKem(msg, privKey, nil)
+}
+
+// DecodeWebRtcSignalWithKem decrypts and unmarshals a WebRtcSignal message,
+// using kemPriv for X-Wing KEM-sealed signals and privKey for legacy signals.
+func DecodeWebRtcSignalWithKem(msg []byte, privKey crypto.PrivKey, kemPriv crypto.KemPrivKey) (*WebRtcSignal, error) {
+	// Decrypt the signal by dispatching on its self-describing KEM header.
+	var (
+		msgDec []byte
+		err    error
+	)
+	if peer.IsSealedKem(msg) {
+		msgDec, err = peer.OpenWithKey(kemPriv, SignalingCryptContext, msg)
+	} else {
+		msgDec, err = peer.DecryptWithPrivKey(privKey, SignalingCryptContext, msg)
+	}
 	if err != nil {
 		return nil, err
 	}

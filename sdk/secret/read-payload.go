@@ -10,6 +10,7 @@ import (
 	"github.com/aperturerobotics/util/ulid"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 )
 
@@ -128,25 +129,29 @@ func (r *SecretResource) ReadPayload(ctx context.Context, req *ReadPayloadReques
 		return nil, err
 	}
 
-	// Resolve the granted reader's public key from its peer ID.
+	// Require the submitted signature and resolve the reader's public key from
+	// the signature (for hash-based PQ peer IDs) or legacy IDENTITY multihash.
 	readerID, err := peer.IDB58Decode(entry.challenge.GetReaderPeerId())
 	if err != nil {
 		return nil, err
 	}
-	readerPub, err := readerID.ExtractPublicKey()
-	if err != nil {
-		return nil, err
-	}
-
-	// Require the submitted signature to match the reader identity.
 	sig := req.GetSignature()
 	if sig == nil {
 		return nil, peer.ErrSignatureInvalid
 	}
-	if sigPub, err := sig.ParsePubKey(); err != nil {
-		return nil, err
-	} else if sigPub != nil && !readerID.MatchesPublicKey(sigPub) {
-		return nil, peer.ErrSignatureInvalid
+	var readerPub crypto.PubKey
+	if sigPub, parseErr := sig.ParsePubKey(); parseErr != nil {
+		return nil, parseErr
+	} else if sigPub != nil {
+		if !readerID.MatchesPublicKey(sigPub) {
+			return nil, peer.ErrSignatureInvalid
+		}
+		readerPub = sigPub
+	} else {
+		readerPub, err = readerID.ExtractPublicKey()
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// Verify the challenge signature before reading Secret state.

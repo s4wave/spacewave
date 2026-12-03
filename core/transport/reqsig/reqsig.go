@@ -16,6 +16,7 @@ import (
 
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 )
 
@@ -31,16 +32,22 @@ var ErrInvalidSignature = errors.New("invalid request signature")
 var ErrTimeOutOfRange = errors.New("request time is out of range")
 
 // Verify returns the peer whose key signed r with body at a time near now,
-// for the signing environment env. The caller reads the body, so it chooses
-// the size limit. The signature covers r.URL.Path as the server sees it, so
-// mount a verifying handler without stripping a path prefix.
+// for the signing environment env. Supports both legacy inline Ed25519 peer IDs
+// and hash-based PQ peer IDs carrying X-Peer-PubKey.
 func Verify(r *http.Request, body []byte, env string, now time.Time) (peer.ID, error) {
-	// Read the claimed peer, its public key and the signing time.
+	return VerifyWithResolver(r, body, env, now, nil)
+}
+
+// VerifyWithResolver verifies a signed request, resolving hash-based peer IDs
+// from X-Peer-PubKey (verified against X-Peer-ID) or resolver, with fallback
+// to legacy inline IDENTITY peer IDs.
+func VerifyWithResolver(r *http.Request, body []byte, env string, now time.Time, resolver peer.KeyResolver) (peer.ID, error) {
+	// Read the claimed peer, resolve its public key, and check signing time.
 	pid, err := peer.IDB58Decode(r.Header.Get("X-Peer-ID"))
 	if err != nil {
 		return "", err
 	}
-	pub, err := pid.ExtractPublicKey()
+	pub, err := resolveRequestPubKey(r, pid, resolver)
 	if err != nil {
 		return "", err
 	}
@@ -88,6 +95,32 @@ func Verify(r *http.Request, body []byte, env string, now time.Time) (peer.ID, e
 		return "", ErrInvalidSignature
 	}
 	return pid, nil
+}
+
+// resolveRequestPubKey resolves the signing key for pid from X-Peer-PubKey,
+// resolver, or legacy inline IDENTITY multihashes.
+func resolveRequestPubKey(r *http.Request, pid peer.ID, resolver peer.KeyResolver) (crypto.PubKey, error) {
+	// Prefer an explicit X-Peer-PubKey header verified against pid (required for ML-DSA-65).
+	if rawPub := r.Header.Get("X-Peer-PubKey"); rawPub != "" {
+		pubBytes, err := base64.StdEncoding.DecodeString(rawPub)
+		if err != nil {
+			return nil, errors.Wrap(err, "decode X-Peer-PubKey")
+		}
+		pub, err := crypto.UnmarshalPublicKey(pubBytes)
+		if err != nil {
+			return nil, errors.Wrap(err, "unmarshal X-Peer-PubKey")
+		}
+		if !pid.MatchesPublicKey(pub) {
+			return nil, ErrInvalidSignature
+		}
+		return pub, nil
+	}
+
+	// Fall back to resolver (if supplied) or legacy inline IDENTITY peer IDs.
+	if resolver != nil {
+		return resolver.ResolveSigningKey(pid)
+	}
+	return pid.ExtractPublicKey()
 }
 
 // signedHeaders returns the "k=v,k=v" form of the headers selected by
