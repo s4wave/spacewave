@@ -32,8 +32,8 @@ const catchupTimeout = 60 * time.Second
 // MaxStateBytes.
 const stagingIdleTimeout = 2 * time.Minute
 
-// denialGrace bounds how long a failed write waits for frames the peer sent before closing.
-const denialGrace = 250 * time.Millisecond
+// closeGrace bounds how long a failed write waits for frames the peer sent before closing.
+const closeGrace = 250 * time.Millisecond
 
 // syncReceive retains an untrusted suffix until its complete target snapshot arrives.
 type syncReceive struct {
@@ -282,12 +282,14 @@ func (s *SOSync) handleDenial(remoteID peer.ID, authorization *SOSyncAuthorizati
 	return ErrAccessDenied
 }
 
-// drainDenial prefers a denial the peer sent before closing over the write
-// failure its close caused. The reader delivers frames in order, so frames
-// received before the close precede its terminal error. Returns writeErr when
-// no denial arrives within denialGrace.
-func (s *SOSync) drainDenial(ctx context.Context, incoming <-chan syncIncoming, remoteID peer.ID, writeErr error) error {
-	timer := time.NewTimer(denialGrace)
+// drainClose prefers the terminal frame the peer sent before closing, a
+// denial or a recovery notice, over the write failure its close caused. The
+// peer closes as soon as either frame is delivered, so this side's next write
+// can fail while the frame waits in incoming. The reader delivers frames in
+// order, so frames received before the close precede its terminal error.
+// Returns writeErr when no terminal frame arrives within closeGrace.
+func (x *syncExchange) drainClose(ctx context.Context, incoming <-chan syncIncoming, writeErr error) error {
+	timer := time.NewTimer(closeGrace)
 	defer timer.Stop()
 	for {
 		select {
@@ -299,11 +301,23 @@ func (s *SOSync) drainDenial(ctx context.Context, incoming <-chan syncIncoming, 
 			if received.err != nil {
 				return writeErr
 			}
-			if authorization := received.message.GetAuthorization(); authorization != nil {
-				return s.handleDenial(remoteID, authorization)
+			switch body := received.message.GetBody().(type) {
+			case *SOSyncMessage_Authorization:
+				return x.sync.handleDenial(x.remoteID, body.Authorization)
+			case *SOSyncMessage_RecoveryRequired:
+				if x.solicitedRecovery(body.RecoveryRequired) {
+					return sobject.ErrConfigHistoryUnavailable
+				}
 			}
 		}
 	}
+}
+
+// solicitedRecovery reports whether recovery answers this side's pinned
+// request or declines its pinned advertisement.
+func (x *syncExchange) solicitedRecovery(recovery *SOSyncRecoveryRequired) bool {
+	return (x.receiving != nil && x.receiving.matchesRecovery(recovery)) ||
+		(x.advertised != nil && recovery.GetRevision() == x.revision)
 }
 
 // synchronize owns head negotiation, bounded catch-up and continuing state
@@ -513,9 +527,10 @@ func (x *syncExchange) advance(
 	case send <- syncOutgoing{message: x.outgoing, durability: x.outgoingDurability()}:
 		x.inFlight, x.outgoing = x.outgoing, nil
 	case err := <-sent:
-		// Complete a sent frame or drain the peer's denial response.
+		// Complete a sent frame, or prefer the peer's terminal frame over the
+		// write failure its close caused.
 		if err != nil {
-			return x.sync.drainDenial(ctx, incoming, x.remoteID, err)
+			return x.drainClose(ctx, incoming, err)
 		}
 		if x.inFlight.GetRecoveryRequired() != nil {
 			return x.terminal
@@ -784,9 +799,7 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 		x.advertised, x.serve = nil, nil
 		x.advertisementDeadline = time.Time{}
 	case *SOSyncMessage_RecoveryRequired:
-		matchesRequest := x.receiving != nil && x.receiving.matchesRecovery(body.RecoveryRequired)
-		matchesAdvertisement := x.advertised != nil && body.RecoveryRequired.GetRevision() == x.revision
-		if !matchesRequest && !matchesAdvertisement {
+		if !x.solicitedRecovery(body.RecoveryRequired) {
 			return errors.New("unsolicited recovery response")
 		}
 		return sobject.ErrConfigHistoryUnavailable
