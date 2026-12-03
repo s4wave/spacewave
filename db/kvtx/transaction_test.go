@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 type retryTestTx struct {
@@ -346,14 +347,17 @@ func TestRunTransactionRetriesTypedOpenFailure(t *testing.T) {
 	}
 }
 
-// TestRunBackgroundTransactionNeverHolds checks that background work keeps
-// opening optimistically after more conflicts than RunOptimisticTransaction
-// allows before it holds the writer throughout, and holds it only while the
-// mode is off.
-func TestRunBackgroundTransactionNeverHolds(t *testing.T) {
-	// Run a body whose first commits conflict, recording each open's mode.
-	const conflicts = 8
-	run := func() []bool {
+// TestRunBackgroundTransactionHolds checks that background work opens
+// optimistically until backgroundOptimisticAttempts attempts conflicted, then
+// holds the writer for one attempt when the last ran warm, so a body that
+// conflicts with every commit still finishes in a few attempts. It keeps a
+// slow attempt's rerun optimistic, keeps every attempt optimistic while
+// BackgroundHoldEnv is "off", refuses a mistyped switch, and holds the
+// writer throughout while OptimisticEnv is "off".
+func TestRunBackgroundTransactionHolds(t *testing.T) {
+	// Run a body whose optimistic commits conflict the first conflicts
+	// times, taking took each, recording each open's mode.
+	run := func(conflicts int, took time.Duration) ([]bool, error) {
 		var events []string
 		var modes []bool
 		err := RunBackgroundTransaction(
@@ -366,29 +370,56 @@ func TestRunBackgroundTransactionNeverHolds(t *testing.T) {
 				}
 				return tx, nil
 			},
-			func(context.Context, *retryTestTx) error { return nil },
+			func(context.Context, *retryTestTx) error {
+				time.Sleep(took)
+				return nil
+			},
 			func(error) bool { return false },
 		)
+		return modes, err
+	}
+	want := func(name string, modes []bool, err error, optimistic int, held bool) {
+		t.Helper()
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("%s: %v", name, err)
 		}
-		return modes
+		n := optimistic
+		if held {
+			n++
+		}
+		if len(modes) != n {
+			t.Fatalf("%s: opened %d attempts %v, want %d", name, len(modes), modes, n)
+		}
+		for i, o := range modes {
+			if o != (i < optimistic) {
+				t.Fatalf("%s: attempt %d optimistic %v, modes %v", name, i+1, o, modes)
+			}
+		}
 	}
 
-	// Every attempt opens optimistically, the committing one included.
-	modes := run()
-	if len(modes) != conflicts+1 {
-		t.Fatalf("opened %d attempts, want %d", len(modes), conflicts+1)
-	}
-	for i, optimistic := range modes {
-		if !optimistic {
-			t.Fatalf("attempt %d held the writer throughout", i+1)
-		}
+	// A body conflicting every time commits in the attempt after the bound,
+	// holding the writer.
+	modes, err := run(8, 0)
+	want("warm", modes, err, backgroundOptimisticAttempts, true)
+
+	// A slow attempt's rerun stays optimistic.
+	modes, err = run(backgroundOptimisticAttempts, backgroundHoldMax+10*time.Millisecond)
+	want("slow", modes, err, backgroundOptimisticAttempts+1, false)
+
+	// With the hold off every attempt is optimistic.
+	t.Setenv(BackgroundHoldEnv, "off")
+	modes, err = run(8, 0)
+	want("hold off", modes, err, 9, false)
+
+	// A mistyped switch fails before any attempt.
+	t.Setenv(BackgroundHoldEnv, "Off")
+	if modes, err = run(0, 0); err == nil || len(modes) != 0 {
+		t.Fatalf("mistyped switch: modes %v, err %v, want a refusal", modes, err)
 	}
 
 	// With the mode off the one attempt holds the writer.
+	t.Setenv(BackgroundHoldEnv, "")
 	t.Setenv(OptimisticEnv, "off")
-	if modes := run(); len(modes) != 1 || modes[0] {
-		t.Fatalf("modes with the mode off = %v, want one held attempt", modes)
-	}
+	modes, err = run(8, 0)
+	want("mode off", modes, err, 0, true)
 }

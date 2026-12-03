@@ -50,9 +50,12 @@ type UpkeepUpdater interface {
 	// commit: there it refuses the commit when a commit after the snapshot
 	// changed a record fn read, and runs fn again on a fresh transaction. So
 	// fn's reads, cold or not, delay no writer, and the writer waits behind
-	// only the commit. It never falls back to holding the writer while fn
-	// reads, so a conflict delays the slice rather than a writer. It may run
-	// fn several times, as Update may, and only the run it commits counts.
+	// only the commit. After a few conflicts, behind a run short enough to
+	// show its pages warm, it runs fn once holding the writer, so a slice
+	// that reads what every commit writes still finishes, holding the writer
+	// about one warm run, as kvtx.RunBackgroundTransaction describes. It may
+	// run fn several times, as Update may, and only the run it commits
+	// counts.
 	UpdateUpkeep(ctx context.Context, fn func(rec *Records, blocks block.StoreOps) error) error
 }
 

@@ -103,10 +103,11 @@ func (v *Volume) withDirectOptimistic(ctx context.Context, fn func(p *physicalTx
 }
 
 // withDirectUpkeep runs fn as withDirectOptimistic does, for the collector's
-// upkeep slices and the obsolete sweep, except that it never holds the writer
-// while fn reads: a conflict waits and reruns fn optimistically, as
-// kvtx.RunBackgroundTransaction describes, so a busy store delays the upkeep
-// rather than a writer.
+// upkeep slices and the obsolete sweep, except that it holds the writer while
+// fn reads only for a warm rerun after repeated conflicts: a conflict waits
+// and reruns fn optimistically, as kvtx.RunBackgroundTransaction describes,
+// so a busy store delays the upkeep rather than a writer, and a slice that
+// conflicts with every commit still finishes.
 func (v *Volume) withDirectUpkeep(ctx context.Context, fn func(p *physicalTx) error) error {
 	return v.withDirectRun(ctx, kvtx.RunBackgroundTransaction[*directTx], fn)
 }
