@@ -101,13 +101,7 @@ func (d *signalPeer) SignalRemotePeerID() peer.ID {
 // Validate validates the directive.
 // This is a cursory validation to see if the values "look correct."
 func (d *signalPeer) Validate() error {
-	if d.remotePeerID == "" {
-		return peer.ErrEmptyPeerID
-	}
-	if _, err := d.remotePeerID.ExtractPublicKey(); err != nil {
-		return err
-	}
-	return nil
+	return d.remotePeerID.Validate()
 }
 
 // GetValueOptions returns options relating to value handling.

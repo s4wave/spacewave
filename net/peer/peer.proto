@@ -1,7 +1,24 @@
 syntax = "proto3";
 package peer;
 
+import "github.com/s4wave/spacewave/net/crypto/crypto.proto";
 import "github.com/s4wave/spacewave/net/hash/hash.proto";
+
+// PeerKeyBundle binds a peer's signing public key and independent KEM
+// encapsulation key into one self-signed identity document.
+// Its canonical marshaled form (with bundle_signature empty) is hashed
+// with SHA-256 to derive a compact hash-based peer.ID.
+message PeerKeyBundle {
+  // Version is the bundle format version (currently 1).
+  uint32 version = 1;
+  // SigningKey is the public key used for authentication and signatures.
+  .crypto.PublicKey signing_key = 2;
+  // KemKey is the optional encapsulation key used for secret wrapping.
+  .crypto.EncapsulationKey kem_key = 3;
+  // BundleSignature is signing_key's signature over the canonical unsigned
+  // bundle bytes, preventing KEM key substitution.
+  bytes bundle_signature = 4;
+}
 
 // Signature contains a signature by a peer.
 message Signature {

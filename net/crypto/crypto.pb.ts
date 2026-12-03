@@ -7,7 +7,7 @@ import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 
 /**
- * KeyType defines the list of supported crypto key types.
+ * KeyType defines the list of supported crypto signing key types.
  * This is intended to be drop-in compatible with go-libp2p KeyType.
  *
  * @generated from enum crypto.KeyType
@@ -15,15 +15,47 @@ import { createMessageType } from '@aptre/protobuf-es-lite/message'
 export enum KeyType {
   RSA = 0,
   Ed25519 = 1,
+
+  /**
+   * reserved: 2, 3
+   * MLDSA65 is NIST FIPS 204 ML-DSA-65 post-quantum digital signature key.
+   */
+  MLDSA65 = 4,
 }
 
 export const KeyType_Enum = /* @__PURE__ */ createEnumType('crypto.KeyType', [
   [0, 'RSA'],
   [1, 'Ed25519'],
+  [4, 'MLDSA65'],
 ])
 
 /**
- * PrivateKey is the protobuf message for private keys.
+ * KemType defines the list of supported key encapsulation mechanisms.
+ *
+ * @generated from enum crypto.KemType
+ */
+export enum KemType {
+  KemType_UNKNOWN = 0,
+
+  /**
+   * KemType_X25519 is classical X25519 ECDH.
+   */
+  KemType_X25519 = 1,
+
+  /**
+   * KemType_XWing is hybrid post-quantum X25519 + ML-KEM-768 (X-Wing).
+   */
+  KemType_XWing = 2,
+}
+
+export const KemType_Enum = /* @__PURE__ */ createEnumType('crypto.KemType', [
+  [0, 'KemType_UNKNOWN'],
+  [1, 'KemType_X25519'],
+  [2, 'KemType_XWing'],
+])
+
+/**
+ * PrivateKey is the protobuf message for private signing keys.
  *
  * This is wire-compatible with the libp2p PrivateKey type.
  *
@@ -47,7 +79,7 @@ export const PrivateKey: MessageType<PrivateKey> =
   ])
 
 /**
- * PublicKey is the protobuf message for public keys.
+ * PublicKey is the protobuf message for public signing keys.
  *
  * This is wire-compatible with the libp2p PublicKey type.
  *
@@ -69,3 +101,53 @@ export const PublicKey: MessageType<PublicKey> =
     [1, 'key_type', 14, 0, KeyType_Enum],
     [2, 'data', 12],
   ])
+
+/**
+ * EncapsulationKey is the protobuf message for a public KEM key.
+ *
+ * @generated from message crypto.EncapsulationKey
+ */
+export interface EncapsulationKey {
+  /**
+   * KemType is the key encapsulation mechanism.
+   */
+  kemType?: KemType
+  /**
+   * Data is the raw encapsulation key bytes.
+   */
+  data?: Uint8Array
+}
+
+export const EncapsulationKey: MessageType<EncapsulationKey> =
+  /* @__PURE__ */ createMessageType<EncapsulationKey>(
+    'crypto.EncapsulationKey',
+    () => [
+      [1, 'kem_type', 14, 0, KemType_Enum],
+      [2, 'data', 12],
+    ],
+  )
+
+/**
+ * DecapsulationKey is the protobuf message for a private KEM key.
+ *
+ * @generated from message crypto.DecapsulationKey
+ */
+export interface DecapsulationKey {
+  /**
+   * KemType is the key encapsulation mechanism.
+   */
+  kemType?: KemType
+  /**
+   * Data is the raw decapsulation key bytes (seed or private key).
+   */
+  data?: Uint8Array
+}
+
+export const DecapsulationKey: MessageType<DecapsulationKey> =
+  /* @__PURE__ */ createMessageType<DecapsulationKey>(
+    'crypto.DecapsulationKey',
+    () => [
+      [1, 'kem_type', 14, 0, KemType_Enum],
+      [2, 'data', 12],
+    ],
+  )

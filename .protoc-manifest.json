@@ -17,6 +17,32 @@
         }
       }
     },
+    "2bdf03b047741d20b77d35cf6c7712039147b6b8089a77e74a9291c9d2309785": {
+      "protocFlagsHash": "288cd7ea466ca646a28b138e8bb617dc10d77541e4c489e3ff858dbbd8ccbfa0",
+      "toolVersions": "protoc=embedded,generator=h1:PyfQFeourKBuI7y7aK3Ni+G0Eh9x4gjhlrfH/NjrN7A=,protobuf-go-lite=v0.19.1-0.20261028131920-f644656fc4a7,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/net/crypto": {
+          "hash": "ea6be1259d08fef1eb50f1721a4b9d9242b621b589431191351c97c19bf17364",
+          "generatedFiles": [
+            "net/crypto/crypto.pb.go",
+            "net/crypto/crypto.pb.ts"
+          ],
+          "protoFiles": [
+            "net/crypto/crypto.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/net/peer": {
+          "hash": "bec6b0d9b6141e604b2609d5f2b87dd3b2f867a3db1f344eff701fc4524f30df",
+          "generatedFiles": [
+            "net/peer/peer.pb.go",
+            "net/peer/peer.pb.ts"
+          ],
+          "protoFiles": [
+            "net/peer/peer.proto"
+          ]
+        }
+      }
+    },
     "32444c87aa9ad1f82be13e4924db18e6aa2c3d214dff0c370838ec2f2d9af12d": {
       "protocFlagsHash": "ceed95ae797ca86841b46c68e56e94aee63cc74fb813d208e482f07f44358ed5",
       "toolVersions": "protoc=embedded,generator=h1:PyfQFeourKBuI7y7aK3Ni+G0Eh9x4gjhlrfH/NjrN7A=,protobuf-go-lite=v0.19.1-0.20261028131920-f644656fc4a7,starpc=v0.52.3,protobuf-es-lite=1.2.6",

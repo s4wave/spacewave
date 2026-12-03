@@ -36,13 +36,16 @@ func (a *ProviderAccount) LinkSession(ctx context.Context, sourceKey crypto.Priv
 
 // LinkSession authorizes one receiving USER Session without exporting a key.
 func (c *SessionClient) LinkSession(ctx context.Context, receivingPeer peer.ID, label string) (*api.RegisterSessionResponse, error) {
-	if _, err := receivingPeer.ExtractPublicKey(); err != nil {
-		return nil, errors.Wrap(err, "invalid receiving Session key")
+	// Validate the receiving peer ID and encode the link request.
+	if err := receivingPeer.Validate(); err != nil {
+		return nil, errors.Wrap(err, "invalid receiving Session peer id")
 	}
 	body, err := (&api.RegisterSessionRequest{SessionPeerId: receivingPeer.String(), Type: session.SessionType_SESSION_TYPE_USER, Label: label}).MarshalVT()
 	if err != nil {
 		return nil, err
 	}
+
+	// Post the session link request and decode the response.
 	data, err := c.doPost(ctx, "/api/account/session/link", "application/octet-stream", body, nil, SeedReasonMutation)
 	if err != nil {
 		return nil, err

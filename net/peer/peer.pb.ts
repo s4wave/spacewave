@@ -2,10 +2,47 @@
 // @generated from file github.com/s4wave/spacewave/net/peer/peer.proto (package peer, syntax proto3)
 /* eslint-disable */
 
-import type { HashType } from '../hash/hash.pb.js'
-import { HashType_Enum } from '../hash/hash.pb.js'
+import { EncapsulationKey, PublicKey } from '../crypto/crypto.pb.js'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
+import type { HashType } from '../hash/hash.pb.js'
+import { HashType_Enum } from '../hash/hash.pb.js'
+
+/**
+ * PeerKeyBundle binds a peer's signing public key and independent KEM
+ * encapsulation key into one self-signed identity document.
+ * Its canonical marshaled form (with bundle_signature empty) is hashed
+ * with SHA-256 to derive a compact hash-based peer.ID.
+ *
+ * @generated from message peer.PeerKeyBundle
+ */
+export interface PeerKeyBundle {
+  /**
+   * Version is the bundle format version (currently 1).
+   */
+  version?: number
+  /**
+   * SigningKey is the public key used for authentication and signatures.
+   */
+  signingKey?: PublicKey
+  /**
+   * KemKey is the optional encapsulation key used for secret wrapping.
+   */
+  kemKey?: EncapsulationKey
+  /**
+   * BundleSignature is signing_key's signature over the canonical unsigned
+   * bundle bytes, preventing KEM key substitution.
+   */
+  bundleSignature?: Uint8Array
+}
+
+export const PeerKeyBundle: MessageType<PeerKeyBundle> =
+  /* @__PURE__ */ createMessageType<PeerKeyBundle>('peer.PeerKeyBundle', () => [
+    [1, 'version', 13],
+    [2, 'signing_key', 11, 0, PublicKey.codec],
+    [3, 'kem_key', 11, 0, EncapsulationKey.codec],
+    [4, 'bundle_signature', 12],
+  ])
 
 /**
  * Signature contains a signature by a peer.

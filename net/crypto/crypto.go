@@ -39,11 +39,13 @@ type PrivKeyUnmarshaller func(data []byte) (PrivKey, error)
 // PubKeyUnmarshallers is a map of unmarshallers by key type.
 var PubKeyUnmarshallers = map[KeyType]PubKeyUnmarshaller{
 	KeyType_Ed25519: UnmarshalEd25519PublicKey,
+	KeyType_MLDSA65: UnmarshalMLDSA65PublicKey,
 }
 
 // PrivKeyUnmarshallers is a map of unmarshallers by key type.
 var PrivKeyUnmarshallers = map[KeyType]PrivKeyUnmarshaller{
 	KeyType_Ed25519: UnmarshalEd25519PrivateKey,
+	KeyType_MLDSA65: UnmarshalMLDSA65PrivateKey,
 }
 
 // Key represents a crypto key that can be compared to another key.
@@ -89,6 +91,8 @@ func GenerateKeyPairWithReader(typ KeyType, bits int, src io.Reader) (PrivKey, P
 	switch typ {
 	case KeyType_Ed25519:
 		return GenerateEd25519Key(src)
+	case KeyType_MLDSA65:
+		return GenerateMLDSA65Key(src)
 	default:
 		return nil, nil, ErrBadKeyType
 	}

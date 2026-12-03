@@ -86,7 +86,18 @@ func (m *SignedMsg) ExtractPubKey() (crypto.PubKey, ID, error) {
 		return nil, ID(""), errors.Wrap(err, "message peer id")
 	}
 
-	// Extract the public key embedded in the sender identity.
+	// Prefer an explicit public key carried in the signature (required for
+	// hash-based peer IDs such as ML-DSA-65) and verify it matches fromPeerID.
+	if pubKey, err := m.GetSignature().ParsePubKey(); err != nil {
+		return nil, fromPeerID, err
+	} else if pubKey != nil {
+		if !fromPeerID.MatchesPublicKey(pubKey) {
+			return nil, fromPeerID, errors.New("signature public key does not match from_peer_id")
+		}
+		return pubKey, fromPeerID, nil
+	}
+
+	// Fall back to the legacy inline public key embedded in IDENTITY peer IDs.
 	pubKey, err := fromPeerID.ExtractPublicKey()
 	if err != nil {
 		return nil, fromPeerID, err
@@ -138,13 +149,14 @@ func (m *SignedMsg) Sign(encContext string, privKey crypto.PrivKey, hashType has
 		return ErrEmptyBody
 	}
 
-	// Construct the signature over the message body.
+	// Attach the public key when the key type is not inlined in the peer ID.
+	inclPubKey := privKey.Type() != crypto.KeyType_Ed25519
 	sig, err := NewSignature(
 		encContext,
 		privKey,
 		hashType,
 		innerData,
-		false,
+		inclPubKey,
 	)
 	if err != nil {
 		return err

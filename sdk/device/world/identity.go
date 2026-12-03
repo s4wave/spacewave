@@ -26,7 +26,7 @@ func EnsureDevice(ctx context.Context, state world.WorldState, authenticatedPeer
 	if authenticatedPeer == "" {
 		return "", nil, errors.New("authenticated Device peer is required")
 	}
-	if _, err := authenticatedPeer.ExtractPublicKey(); err != nil {
+	if err := authenticatedPeer.Validate(); err != nil {
 		return "", nil, errors.Wrap(err, "validate authenticated Device peer")
 	}
 

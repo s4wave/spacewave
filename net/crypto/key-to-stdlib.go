@@ -3,6 +3,7 @@ package crypto
 import (
 	stdcrypto "crypto"
 	"crypto/ed25519"
+	"crypto/mldsa"
 )
 
 // KeyPairFromStdKey wraps standard library private keys in bifrost crypto keys.
@@ -17,6 +18,8 @@ func KeyPairFromStdKey(priv stdcrypto.PrivateKey) (PrivKey, PubKey, error) {
 	case ed25519.PrivateKey:
 		pub, _ := p.Public().(ed25519.PublicKey)
 		return &Ed25519PrivateKey{p}, &Ed25519PublicKey{pub}, nil
+	case *mldsa.PrivateKey:
+		return &MLDSA65PrivateKey{k: p}, &MLDSA65PublicKey{k: p.PublicKey()}, nil
 	default:
 		return nil, nil, ErrBadKeyType
 	}
@@ -30,6 +33,8 @@ func PrivKeyToStdKey(priv PrivKey) (stdcrypto.PrivateKey, error) {
 	switch p := priv.(type) {
 	case *Ed25519PrivateKey:
 		return &p.k, nil
+	case *MLDSA65PrivateKey:
+		return p.k, nil
 	default:
 		return nil, ErrBadKeyType
 	}
@@ -42,6 +47,8 @@ func PubKeyToStdKey(pub PubKey) (stdcrypto.PublicKey, error) {
 	}
 	switch p := pub.(type) {
 	case *Ed25519PublicKey:
+		return p.k, nil
+	case *MLDSA65PublicKey:
 		return p.k, nil
 	default:
 		return nil, ErrBadKeyType
