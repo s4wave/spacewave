@@ -171,15 +171,23 @@ func TestNestedWorldPublication(t *testing.T) {
 	}
 	watchCtx, cancelWatch := context.WithCancel(ctx)
 	defer cancelWatch()
-	changed := make(chan uint64, 1)
-	watchErr := make(chan error, 1)
+	// The watch ends at its first change, and reports that change's seqno
+	// with the error that ended it on one channel.
+	type watchResult struct {
+		seqno uint64
+		err   error
+	}
+	watched := make(chan watchResult, 1)
 	go func() {
-		watchErr <- world.WatchChanges(watchCtx, nested, rev, func(seqno uint64, changes *world.ChangeSet) error {
-			if changes.Unknown {
-				changed <- seqno
+		var seen uint64
+		err := world.WatchChanges(watchCtx, nested, rev, func(seqno uint64, changes *world.ChangeSet) error {
+			if !changes.Unknown {
+				return errors.New("nested engine reported a known change")
 			}
+			seen = seqno
 			return errStopWatch
 		})
+		watched <- watchResult{seqno: seen, err: err}
 	}()
 
 	// Republish a new nested World under the same key.
@@ -207,12 +215,13 @@ func TestNestedWorldPublication(t *testing.T) {
 	// The watch reports the new revision as an unknown change, and a read
 	// opened after it sees the replacement.
 	select {
-	case seqno := <-changed:
-		if seqno <= rev {
-			t.Fatalf("nested change at seqno %d, want after %d", seqno, rev)
+	case res := <-watched:
+		if !errors.Is(res.err, errStopWatch) {
+			t.Fatalf("nested watch ended before a change: %v", res.err)
 		}
-	case err := <-watchErr:
-		t.Fatalf("nested watch ended before a change: %v", err)
+		if res.seqno <= rev {
+			t.Fatalf("nested change at seqno %d, want after %d", res.seqno, rev)
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("nested engine reported no change after the republish")
 	}
