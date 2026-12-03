@@ -6,14 +6,18 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/s4wave/spacewave/db/kvtx"
 	kvtest "github.com/s4wave/spacewave/db/kvtx/kvtest"
+	"github.com/s4wave/spacewave/db/volume/device"
 )
 
 // openTest opens the database at path, failing the test on error.
@@ -219,4 +223,226 @@ func TestWriteSuperFollowsPublisher(t *testing.T) {
 	if db.super.gen != planted.gen+1 {
 		t.Fatalf("db.super gen %d, want %d", db.super.gen, planted.gen+1)
 	}
+}
+
+// errKilled is the failure killStorage returns once the writer is killed.
+var errKilled = errors.New("writer killed")
+
+// killStorage kills the writer at its at-th write: it sends the first cut
+// bytes of that write to the file, as a write torn at a sector boundary
+// leaves them, and fails that write and every later one. Each write before it
+// reaches the file whole, as a killed process's completed writes do. Durable
+// flushes do nothing, since a kill keeps the page cache.
+type killStorage struct {
+	storage
+	// at is the one-based index of the write the kill tears.
+	at int
+	// cut picks the torn write's kept length from killCuts.
+	cut int
+
+	mtx sync.Mutex
+	// writes counts the writes made.
+	writes int
+	// killed is set once the kill happened.
+	killed bool
+	// cutFound reports whether the torn write had a cut numbered cut.
+	cutFound bool
+}
+
+// killCuts returns the lengths a write of n bytes at off may be torn to: each
+// sector boundary in its first and last page, and each page boundary between.
+func killCuts(off int64, n int) []int {
+	var cuts []int
+	end := off + int64(n)
+	for at := off; at < end; at = (at/device.SectorSize + 1) * device.SectorSize {
+		page := at / pageSize
+		if page == off/pageSize || page == (end-1)/pageSize || at%pageSize == 0 {
+			cuts = append(cuts, int(at-off))
+		}
+	}
+	return cuts
+}
+
+// WriteAt passes writes on until the kill, tears the at-th, and fails the rest.
+func (s *killStorage) WriteAt(p []byte, off int64) (int, error) {
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	if s.killed {
+		return 0, errKilled
+	}
+	s.writes++
+	if s.writes != s.at {
+		return s.storage.WriteAt(p, off)
+	}
+	s.killed = true
+	if cuts := killCuts(off, len(p)); s.cut < len(cuts) {
+		s.cutFound = true
+		if _, err := s.storage.WriteAt(p[:cuts[s.cut]], off); err != nil {
+			return 0, err
+		}
+	}
+	return 0, errKilled
+}
+
+// dead reports whether the kill happened.
+func (s *killStorage) dead() bool {
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	return s.killed
+}
+
+// truncate fails after the kill.
+func (s *killStorage) truncate(n int64) error {
+	if s.dead() {
+		return errKilled
+	}
+	return s.storage.truncate(n)
+}
+
+// flushDurable does nothing before the kill and fails after it.
+func (s *killStorage) flushDurable() error {
+	if s.dead() {
+		return errKilled
+	}
+	return nil
+}
+
+// writeback does nothing before the kill and fails after it.
+func (s *killStorage) writeback([]uint64) error {
+	if s.dead() {
+		return errKilled
+	}
+	return nil
+}
+
+// openKilled opens path through a killStorage that kills the at-th write
+// with cut, as open does for a native file. The open itself fails when the
+// kill lands in its recovery writes.
+func openKilled(t *testing.T, path string, opts Options, at, cut int) (*DB, *killStorage, error) {
+	t.Helper()
+	f, closeFile, err := OpenFile(path, func(name string) (*os.File, error) {
+		return openNativeFile(name, os.O_RDWR|os.O_CREATE)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ks := &killStorage{storage: &osFile{File: f, path: path, closeFile: closeFile}, at: at, cut: cut}
+	db, err := open(ks, opts)
+	return db, ks, err
+}
+
+// TestKillAtEachWriteBoundary kills the writer at each write of a run of
+// commits, a memtable flush with its run chunks and manifest, and the close,
+// tearing that write at each sector boundary of its first and last page and
+// each page boundary between: between a record's padded page and the record,
+// a value's and its record, a link and its record, and inside each padded run
+// chunk and manifest write. A reopen must read back every acknowledged commit
+// exactly and the commit in flight whole or not at all, never a torn page,
+// and must keep committing and reopen to the same contents.
+func TestKillAtEachWriteBoundary(t *testing.T) {
+	opts := Options{CacheBytes: 4 << 20, memtable: minMemtable}
+	dir := t.TempDir()
+	runs := 0
+	for at := 1; ; at++ {
+		reached := false
+		for cut := 0; ; cut++ {
+			path := filepath.Join(dir, fmt.Sprintf("kill-%d-%d.s4wave", at, cut))
+			ok, found := killRun(t, path, opts, at, cut)
+			_ = os.Remove(path)
+			runs++
+			reached = reached || ok
+			if !ok || !found {
+				break
+			}
+		}
+		if !reached {
+			t.Logf("killed %d writes in %d runs", at-1, runs)
+			return
+		}
+	}
+}
+
+// killRun runs the workload with the kill at write at, torn at cut, then
+// reopens and checks the file. It reports whether the kill happened and
+// whether the torn write had that cut.
+func killRun(t *testing.T, path string, opts Options, at, cut int) (bool, bool) {
+	t.Helper()
+	ctx := context.Background()
+	if err := openTest(t, path, opts).Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, ks, err := openKilled(t, path, opts, at, cut)
+	if err != nil && !ks.dead() {
+		t.Fatalf("open: %v", err)
+	}
+
+	// Commit until the kill: each commit sets 30 small keys, which fill the
+	// memtable to a flush, and one value stored in a value chunk.
+	acked := make(model)
+	var inflight model
+	for i := 0; db != nil && i < 24 && inflight == nil; i++ {
+		next := make(model)
+		for j := range 30 {
+			next[fmt.Sprintf("k/%02d/%02d", i, j)] = bytes.Repeat([]byte{byte(i), byte(j)}, 50)
+		}
+		next[fmt.Sprintf("v/%02d", i)] = bytes.Repeat([]byte{byte(i)}, 600+i*97)
+		tx, err := db.NewTransaction(ctx, true)
+		if err == nil {
+			for k, v := range next {
+				if err = tx.Set(ctx, []byte(k), v); err != nil {
+					break
+				}
+			}
+			if err == nil {
+				err = tx.Commit(ctx)
+			} else {
+				tx.Discard()
+			}
+		}
+		if err != nil {
+			inflight = next
+			break
+		}
+		maps.Copy(acked, next)
+	}
+
+	// Let the flush write its run chunks and manifest, then close.
+	if db != nil {
+		deadline := time.Now().Add(10 * time.Second)
+		for st := db.cur.Load(); !ks.dead() && len(st.m.runs) == 0 && time.Now().Before(deadline); st = db.cur.Load() {
+			time.Sleep(time.Millisecond)
+		}
+		_ = db.Close()
+	}
+	if !ks.dead() {
+		return false, false
+	}
+
+	// Reopen: every acknowledged commit reads back, and the one in flight
+	// is whole or absent.
+	db = openTest(t, path, opts)
+	got := contents(t, db)
+	want := acked
+	if len(got) != len(acked) {
+		want = maps.Clone(acked)
+		maps.Copy(want, inflight)
+	}
+	if !maps.EqualFunc(got, want, bytes.Equal) {
+		t.Fatalf("kill at write %d cut %d: recovered %d keys, want the %d acknowledged or those and the %d in flight", at, cut, len(got), len(acked), len(inflight))
+	}
+
+	// The file keeps committing and reopens to the same contents.
+	if err := putKey(db, "after"); err != nil {
+		t.Fatalf("kill at write %d cut %d: commit after recovery: %v", at, cut, err)
+	}
+	got["after"] = []byte("v-after")
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db = openTest(t, path, opts)
+	got.check(t, db)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return true, ks.cutFound
 }
