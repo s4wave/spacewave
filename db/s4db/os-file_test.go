@@ -69,6 +69,23 @@ func TestKvtx(t *testing.T) {
 	if err := kvtest.TestAll(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
+
+	// A read whose context ended fails, as a capped upkeep attempt relies
+	// on to stop.
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	tx, err := db.NewTransaction(t.Context(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	_, _, getErr := tx.Get(ended, []byte("k"))
+	_, existsErr := tx.Exists(ended, []byte("k"))
+	it := tx.Iterate(ended, nil, true, false)
+	defer it.Close()
+	if getErr == nil || existsErr == nil || it.Next() || it.Err() == nil {
+		t.Fatalf("reads under an ended context: get %v, exists %v, iterate %v", getErr, existsErr, it.Err())
+	}
 }
 
 // TestModel commits random batches of small and large values, checks every

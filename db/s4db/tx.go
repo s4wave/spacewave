@@ -92,12 +92,14 @@ func (t *Tx) Size(ctx context.Context) (uint64, error) {
 
 // Get returns the value of key. The caller owns the returned bytes.
 func (t *Tx) Get(ctx context.Context, key []byte) ([]byte, bool, error) {
-	// Check the transaction and key.
+	// Check the transaction, the key and ctx.
 	switch {
 	case t.done:
 		return nil, false, kvtx.ErrDiscarded
 	case len(key) == 0:
 		return nil, false, kvtx.ErrEmptyKey
+	case ctx.Err() != nil:
+		return nil, false, ctx.Err()
 	}
 
 	// A buffered change decides the key.
@@ -221,12 +223,14 @@ func (t *Tx) batchSnapshot(ctx context.Context, keys [][]byte, change func(i int
 
 // Exists reports whether key is present.
 func (t *Tx) Exists(ctx context.Context, key []byte) (bool, error) {
-	// Require an active transaction and a nonempty key.
+	// Require an active transaction, a nonempty key and a live ctx.
 	switch {
 	case t.done:
 		return false, kvtx.ErrDiscarded
 	case len(key) == 0:
 		return false, kvtx.ErrEmptyKey
+	case ctx.Err() != nil:
+		return false, ctx.Err()
 	}
 
 	// Let a buffered change decide presence before reading the snapshot.
@@ -339,9 +343,12 @@ func (t *Tx) ScanPrefixLens(ctx context.Context, prefix []byte, cb func(key []by
 	return it.Err()
 }
 
-// Iterate returns an iterator over keys under prefix, always in key order.
+// Iterate returns an iterator over keys under prefix, always in key order,
+// which fails once ctx ends, as Get and Exists do.
 func (t *Tx) Iterate(ctx context.Context, prefix []byte, sort, reverse bool) kvtx.Iterator {
-	return t.iterate(prefix, reverse)
+	it := t.iterate(prefix, reverse)
+	it.ctx = ctx
+	return it
 }
 
 // iterate returns an iterator over keys under prefix, failing at once when

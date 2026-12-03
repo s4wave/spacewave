@@ -2,6 +2,7 @@ package s4db
 
 import (
 	"bytes"
+	"context"
 
 	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/tidwall/btree"
@@ -53,6 +54,9 @@ type Iterator struct {
 	// showDeleted stands on deleted keys instead of stepping over them, as
 	// ShowDeleted describes.
 	showDeleted bool
+	// ctx, unless nil, is the context of the transaction read that opened
+	// the iterator: once it ends, Next and Seek fail with its error.
+	ctx context.Context
 	// started is set once the iterator is positioned.
 	started bool
 	// ok reports whether the iterator is on an entry.
@@ -159,11 +163,21 @@ func (it *Iterator) ValueCopy(buf []byte) ([]byte, error) {
 	return append(buf[:0], v...), nil
 }
 
+// ended fails the iterator with its context's error once that context ended,
+// and reports whether it did.
+func (it *Iterator) ended() bool {
+	if it.ctx == nil || it.ctx.Err() == nil {
+		return false
+	}
+	it.err, it.ok = it.ctx.Err(), false
+	return true
+}
+
 // Next advances to the next entry, or positions at the first when the
 // iterator has not started.
 func (it *Iterator) Next() bool {
 	// Position at the start the first time.
-	if it.err != nil {
+	if it.err != nil || it.ended() {
 		return false
 	}
 	if !it.started {
@@ -186,7 +200,7 @@ func (it *Iterator) Next() bool {
 // before it in reverse. nil seeks to the start or the end of the prefix.
 func (it *Iterator) Seek(k []byte) error {
 	// Clip the seek to the prefix.
-	if it.err != nil {
+	if it.err != nil || it.ended() {
 		return it.err
 	}
 	it.started = true
