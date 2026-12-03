@@ -135,12 +135,13 @@ func (m *memtable) layer() *treeIter[*mentry] {
 	}
 }
 
-// changedUnder reports whether an entry under prefix changed after commit
-// after.
-func (m *memtable) changedUnder(prefix []byte, after uint64) bool {
+// changedIn reports whether an entry in [lo, hi) changed after commit after.
+// A nil hi has no upper bound. It visits the entries in the range until the
+// first that changed.
+func (m *memtable) changedIn(lo, hi []byte, after uint64) bool {
 	changed := false
-	m.tree.Ascend(&mentry{key: prefix}, func(e *mentry) bool {
-		if !bytes.HasPrefix(e.key, prefix) {
+	m.tree.Ascend(&mentry{key: lo}, func(e *mentry) bool {
+		if hi != nil && bytes.Compare(e.key, hi) >= 0 {
 			return false
 		}
 		changed = e.seq > after

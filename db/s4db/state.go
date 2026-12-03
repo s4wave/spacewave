@@ -14,6 +14,13 @@ type state struct {
 	// flushed is the last commit the runs hold. Memtable entries at or
 	// below it were dropped.
 	flushed uint64
+	// kept is the memtable the last flush replaced, nil before any flush,
+	// and keptFrom the flush it started from. With mem it holds the newest
+	// change of every key changed after keptFrom, which lets an optimistic
+	// commit whose snapshot is at or after keptFrom validate across the
+	// flush. It costs up to one more memtable budget until the next flush.
+	kept     *memtable
+	keptFrom uint64
 	// replay locates the first record after flushed, where an open rebuilds
 	// the memtable from. The superblock a job publishes carries replay.
 	replay logPoint
@@ -73,6 +80,7 @@ func newState(sb superblock, m *manifest, budget int64) *state {
 		m:         m,
 		mem:       newMemtable(budget),
 		flushed:   sb.through,
+		keptFrom:  sb.through,
 		replay:    replay,
 		logChunks: []uint64{chunkOf(sb.memPos)},
 		inSuper:   sb.seq,
@@ -147,10 +155,23 @@ func (st *state) unflushedLayer() *treeIter[*mentry] {
 	return st.mem.layer()
 }
 
-// changedUnder reports whether st's memtable holds a change after commit
-// after to a key under prefix.
-func (st *state) changedUnder(prefix []byte, after uint64) bool {
-	return st.mem.changedUnder(prefix, after)
+// changedAt reports whether st's memtable or kept memtable holds a change
+// of key after commit after.
+func (st *state) changedAt(key []byte, after uint64) bool {
+	if e, ok := st.mem.get(key); ok && e.seq > after {
+		return true
+	}
+	if st.kept == nil {
+		return false
+	}
+	e, ok := st.kept.get(key)
+	return ok && e.seq > after
+}
+
+// changedIn reports whether st's memtable or kept memtable holds a change
+// after commit after to a key in [lo, hi), where a nil hi has no bound.
+func (st *state) changedIn(lo, hi []byte, after uint64) bool {
+	return st.mem.changedIn(lo, hi, after) || (st.kept != nil && st.kept.changedIn(lo, hi, after))
 }
 
 // chunk returns the entry of chunk c in st's table.
@@ -336,7 +357,9 @@ func (st *state) link(r *record) {
 // replay point leave the log. With table set they become pending from this
 // record, since the superblock it produces no longer replays them.
 func (st *state) flush(r *record, budget int64, table bool) {
-	// Drop the flushed entries and move the replay point.
+	// Drop the flushed entries, keeping the memtable they leave for
+	// optimistic validation, and move the replay point.
+	st.kept, st.keptFrom = st.mem, st.flushed
 	st.flushed = r.through
 	st.replay = r.replay
 	st.logBytes = 0

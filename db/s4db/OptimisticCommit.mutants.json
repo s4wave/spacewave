@@ -1,12 +1,42 @@
 [
   {
-    "name": "a flush past the snapshot passes validation",
-    "replace": [["\\/ flushed > s", "\\/ FALSE"]],
+    "name": "a snapshot older than the kept memtable passes validation",
+    "replace": [
+      [
+        "\\/ keptFrom > s",
+        "\\/ FALSE"
+      ]
+    ],
     "expect": "Safety"
   },
   {
     "name": "a memtable entry newer than the snapshot passes validation",
-    "replace": [["\\/ \\E k \\in R : mem[k] > s", "\\/ FALSE"]],
+    "replace": [
+      [
+        "\n    \\/ \\E k \\in R : mem[k] > s",
+        "\n    \\/ FALSE"
+      ]
+    ],
+    "expect": "Safety"
+  },
+  {
+    "name": "a change the last flush dropped passes validation",
+    "replace": [
+      [
+        "\\/ \\E k \\in R : kept[k] > s",
+        "\\/ FALSE"
+      ]
+    ],
+    "expect": "Safety"
+  },
+  {
+    "name": "the read set leaves out the key the scan stopped on",
+    "replace": [
+      [
+        "IF Legacy THEN Prefix[t] ELSE R",
+        "IF Legacy THEN Prefix[t] ELSE IF R = {1} THEN {} ELSE R"
+      ]
+    ],
     "expect": "Safety"
   }
 ]

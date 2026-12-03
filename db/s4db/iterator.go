@@ -65,6 +65,12 @@ type Iterator struct {
 	ent ientry
 	// err is the first error.
 	err error
+	// reads is the read set of the optimistic transaction iterating, which
+	// records the ranges the iterator visits; nil records nothing.
+	reads *readSet
+	// span is the range the iterator visited since its last Seek, which
+	// each step extends to the key it stands on.
+	span *keySpan
 }
 
 // newIterator returns an unpositioned iterator over st and changes.
@@ -169,7 +175,11 @@ func (it *Iterator) Next() bool {
 		return false
 	}
 	it.stepPast(it.cur)
-	return it.settle()
+	ok := it.settle()
+	if it.span != nil {
+		it.coverReached()
+	}
+	return ok
 }
 
 // Seek positions the iterator at the first key at or after k, or at or
@@ -180,6 +190,7 @@ func (it *Iterator) Seek(k []byte) error {
 		return it.err
 	}
 	it.started = true
+	from := k
 	target := k
 	if k == nil || (!it.reverse && bytes.Compare(k, it.prefix) < 0) {
 		target = it.prefix
@@ -206,7 +217,47 @@ func (it *Iterator) Seek(k []byte) error {
 		}
 	}
 	it.settle()
+	if it.reads != nil {
+		it.span = it.reads.addSpan()
+		it.coverFrom(from, target)
+		it.coverReached()
+	}
 	return it.err
+}
+
+// coverFrom starts the iterator's span where a Seek to k began reading:
+// target, the clipped seek key, going forward, or k itself going back, or
+// the prefix's end for a nil k.
+func (it *Iterator) coverFrom(k, target []byte) {
+	if !it.reverse {
+		it.span.lo = bytes.Clone(target)
+		return
+	}
+	end := prefixEnd(it.prefix)
+	it.span.hi = end
+	if k != nil && (end == nil || bytes.Compare(k, end) < 0) {
+		it.span.hi = append(bytes.Clone(k), 0)
+	}
+}
+
+// coverReached extends the iterator's span through the key it stands on, or
+// to the prefix's bound in its direction when it ran off the prefix or
+// failed: settle read every key between, deleted or not.
+func (it *Iterator) coverReached() {
+	s := it.span
+	switch {
+	case it.ok && !it.reverse:
+		s.buf = append(s.buf[:0], it.cur...)
+		s.buf = append(s.buf, 0)
+		s.hi = s.buf
+	case it.ok:
+		s.buf = append(s.buf[:0], it.cur...)
+		s.lo = s.buf
+	case !it.reverse:
+		s.hi = prefixEnd(it.prefix)
+	default:
+		s.lo = bytes.Clone(it.prefix)
+	}
 }
 
 // prefixEnd returns the smallest key above every key with prefix p, or nil

@@ -15,10 +15,12 @@ import (
 
 // TestOptimisticCommit walks optimistic write transactions through the
 // cases Commit decides: a body reading while another writer commits without
-// waiting, a commit into a scanned prefix forcing a rerun, a disjoint commit
-// passing validation, a deferred write reading at the commit without a
-// conflict, repeated conflicts falling back to the writer lock, and a failed
-// body releasing nothing it never took.
+// waiting, a commit into a scanned prefix forcing a rerun, a commit into the
+// range a stopped scan visited, forward or back, forcing one while a commit
+// past it does not, and under RangesEnv off any commit into the prefix
+// forcing one, a disjoint commit passing validation, a deferred write
+// reading at the commit without a conflict, repeated conflicts falling back
+// to the writer lock, and a failed body releasing nothing it never took.
 func TestOptimisticCommit(t *testing.T) {
 	ctx := context.Background()
 	db := openTest(t, filepath.Join(t.TempDir(), "optimistic.s4wave"), Options{})
@@ -109,6 +111,69 @@ func TestOptimisticCommit(t *testing.T) {
 		t.Fatalf("scan: %d attempts, sum %d, err %v; want 2 attempts, sum 3", r.attempts, read("sum"), r.err)
 	}
 
+	// A scan that stops reads from its seek key through the key it stands
+	// on, present or not, so a commit there forces a rerun and one outside
+	// it does not. Each case runs a fresh scan, which stands on the key the
+	// case before it wrote when that lies in its range.
+	stop := func(seek string, reverse bool) func(context.Context, kvtx.Tx, int) error {
+		return func(ctx context.Context, tx kvtx.Tx, attempt int) error {
+			it := tx.Iterate(ctx, []byte("q/"), true, reverse)
+			defer it.Close()
+			if err := it.Seek([]byte(seek)); err != nil {
+				return err
+			}
+			if !it.Valid() {
+				return errors.New("scan found no key")
+			}
+			v, err := it.Value()
+			if err != nil {
+				return err
+			}
+			return tx.Set(ctx, []byte("stop"), v)
+		}
+	}
+	for _, c := range []struct {
+		seek    string
+		reverse bool
+		write   string
+		reruns  bool
+	}{
+		{"q/15", false, "q/14", false},
+		{"q/15", false, "q/3", false},
+		{"q/15", false, "q/2", true},
+		{"q/15", false, "q/16", true},
+		{"q/15", false, "q/15", true},
+		{"q/25", true, "q/21", true},
+		{"q/25", true, "q/26", false},
+		{"q/25", true, "q/1", false},
+		{"q/25", true, "q/25", true},
+	} {
+		r = run(stop(c.seek, c.reverse), func(attempt int) {
+			if attempt == 1 {
+				set(c.write, 1)
+			}
+		})
+		want := 1
+		if c.reruns {
+			want = 2
+		}
+		if r.err != nil || r.attempts != want {
+			t.Fatalf("stopped scan at %s (reverse %v), write %s: %d attempts, err %v; want %d", c.seek, c.reverse, c.write, r.attempts, r.err, want)
+		}
+	}
+
+	// Under RangesEnv off a scan reads its whole prefix again.
+	t.Setenv(RangesEnv, "off")
+	r = run(stop("q/15", false), func(attempt int) {
+		if attempt == 1 {
+			set("q/3", 2)
+		}
+	})
+	if r.err != nil || r.attempts != 2 {
+		t.Fatalf("ranges off: %d attempts, err %v; want 2", r.attempts, r.err)
+	}
+	t.Setenv(RangesEnv, "")
+
 	// A commit to a key the body did not read passes validation.
 	bump := func(key string) func(context.Context, kvtx.Tx, int) error {
 		return func(ctx context.Context, tx kvtx.Tx, attempt int) error {
@@ -162,9 +227,10 @@ func TestOptimisticCommit(t *testing.T) {
 }
 
 // TestOptimisticFlushConflict flushes the memtable while an optimistic body
-// reads. The flush drops the entries validation would test, so the commit
-// conflicts even though no key the body read changed, and the rerun on the
-// flushed state commits.
+// reads. A flush that changed no key the body read passes validation, since
+// the kept memtable still holds every change after the snapshot; a change of
+// the key before the flush, which dropped its entry, still conflicts, as do
+// two flushes past the snapshot and, under RangesEnv off, any flush.
 func TestOptimisticFlushConflict(t *testing.T) {
 	ctx := context.Background()
 	db := openTest(t, filepath.Join(t.TempDir(), "flush.s4wave"), Options{CacheBytes: 4 << 20, memtable: 64 << 10})
@@ -181,39 +247,67 @@ func TestOptimisticFlushConflict(t *testing.T) {
 	}
 	set("a", []byte("1"))
 
-	attempts := 0
-	err := kvtx.RunOptimisticTransaction(ctx, open, func(ctx context.Context, tx kvtx.Tx) error {
-		attempts++
-		if _, _, err := tx.Get(ctx, []byte("a")); err != nil {
-			return err
-		}
-		if attempts == 1 {
-			// Write enough other keys to pass the budget, since large
-			// values live outside the memtable, then wait for the
-			// background flush to pass the snapshot.
-			snap := tx.(*Tx).st.seq
-			err := kvtx.RunTransaction(ctx, true, open, func(ctx context.Context, tx kvtx.Tx) error {
-				for i := range 4096 {
-					if err := tx.Set(ctx, []byte("z/"+strconv.Itoa(i)), []byte("1")); err != nil {
-						return err
-					}
+	// flushPast writes enough other keys to pass the budget, since large
+	// values live outside the memtable, then waits for the background
+	// flush to pass seq, and returns the commit it flushed through.
+	flushPast := func(seq uint64) uint64 {
+		err := kvtx.RunTransaction(ctx, true, open, func(ctx context.Context, tx kvtx.Tx) error {
+			for i := range 4096 {
+				if err := tx.Set(ctx, []byte("z/"+strconv.Itoa(i)), []byte("1")); err != nil {
+					return err
 				}
-				return nil
-			})
-			if err != nil {
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(20 * time.Second)
+		for db.cur.Load().flushed <= seq {
+			if time.Now().After(deadline) {
+				t.Fatal("no flush passed the snapshot")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		return db.cur.Load().flushed
+	}
+
+	// run reads a and writes b optimistically, letting the first attempt
+	// call between with its snapshot before it commits, and returns the
+	// attempts it took.
+	run := func(between func(snap uint64)) int {
+		attempts := 0
+		err := kvtx.RunOptimisticTransaction(ctx, open, func(ctx context.Context, tx kvtx.Tx) error {
+			attempts++
+			if _, _, err := tx.Get(ctx, []byte("a")); err != nil {
 				return err
 			}
-			deadline := time.Now().Add(20 * time.Second)
-			for db.cur.Load().flushed <= snap {
-				if time.Now().After(deadline) {
-					t.Fatal("no flush passed the snapshot")
-				}
-				time.Sleep(5 * time.Millisecond)
+			if attempts == 1 {
+				between(tx.(*Tx).st.seq)
 			}
+			return tx.Set(ctx, []byte("b"), []byte("1"))
+		}, func(error) bool { return false })
+		if err != nil {
+			t.Fatal(err)
 		}
-		return tx.Set(ctx, []byte("b"), []byte("1"))
-	}, func(error) bool { return false })
-	if err != nil || attempts != 2 {
-		t.Fatalf("%d attempts, err %v; want 2 attempts", attempts, err)
+		return attempts
+	}
+	for _, c := range []struct {
+		name    string
+		off     bool
+		between func(snap uint64)
+		want    int
+	}{
+		{"flush", false, func(snap uint64) { flushPast(snap) }, 1},
+		{"read key flushed", false, func(snap uint64) { set("a", []byte("2")); flushPast(snap) }, 2},
+		{"two flushes", false, func(snap uint64) { flushPast(flushPast(snap)) }, 2},
+		{"ranges off", true, func(snap uint64) { flushPast(snap) }, 2},
+	} {
+		if c.off {
+			t.Setenv(RangesEnv, "off")
+		}
+		if n := run(c.between); n != c.want {
+			t.Fatalf("%s: %d attempts; want %d", c.name, n, c.want)
+		}
 	}
 }
