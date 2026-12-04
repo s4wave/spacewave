@@ -39,7 +39,8 @@ type SuppliedOptions struct {
 	// PointerStore optionally keeps the last admitted root pointer, so a
 	// reader restarted over it refuses a checkpoint older than one it read
 	// before. Without it, the checkpoint floor lasts only as long as the
-	// store.
+	// store. Its pointer sets the floor whoever signed it, so it must be
+	// writable only by this reader.
 	PointerStore kvtx.Store
 	// Store serves every block read. Another owner holds the CDN transport,
 	// pack readers, and durable writeback behind it.

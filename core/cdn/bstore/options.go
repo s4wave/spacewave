@@ -36,7 +36,10 @@ type Options struct {
 	// IndexCache optionally persists raw packfile index tails across restarts.
 	IndexCache packfile_store.IndexCache
 	// PointerStore optionally persists the last fetched root pointer, so cached
-	// blocks of its manifest stay readable while the CDN is unreachable.
+	// blocks of its manifest stay readable while the CDN is unreachable. Under
+	// a pointer trust it is trusted like the block cache beside it: its
+	// pointer sets the checkpoint floor and is served when a fetch fails,
+	// whoever signed it, so it must be writable only by this reader.
 	PointerStore kvtx.Store
 }
 

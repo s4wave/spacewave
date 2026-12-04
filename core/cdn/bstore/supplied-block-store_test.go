@@ -10,6 +10,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/cdn"
+	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
 	block_store "github.com/s4wave/spacewave/db/block/store"
 	block_store_inmem "github.com/s4wave/spacewave/db/block/store/inmem"
@@ -111,11 +112,12 @@ func TestSuppliedBlockStoreKeepsCheckpointFloorAcrossRestart(t *testing.T) {
 		hash.HashType_HashType_SHA256,
 		false,
 	))
+	trusted := []peer.ID{signer}
 	open := func() *SuppliedBlockStore {
 		store, err := NewSuppliedBlockStore(SuppliedOptions{
 			CdnBaseURL:        hs.URL,
 			SpaceID:           testSpaceID,
-			CheckpointSigners: []peer.ID{signer},
+			CheckpointSigners: trusted,
 			HttpClient:        hs.Client(),
 			PointerStore:      pointerStore,
 			Store:             blocks,
@@ -144,6 +146,21 @@ func TestSuppliedBlockStoreKeepsCheckpointFloorAcrossRestart(t *testing.T) {
 	pointerStore.fail.Store(false)
 	if _, err := restarted.Refresh(ctx); !errors.Is(err, ErrRootPointerRollback) {
 		t.Fatalf("restarted store read checkpoint 3: %v", err)
+	}
+
+	// The stored checkpoint's signer leaves the trusted set. After a restart,
+	// an older checkpoint from the signer that replaced it is refused, and
+	// that signer's next checkpoint is admitted.
+	nextKey, next := newTestSigner(t)
+	trusted = []peer.ID{next}
+	srv.pointer = encodePointer(t, signedTestPointer(t, nextKey, 4, 1))
+	rotated := open()
+	if _, err := rotated.Refresh(ctx); !errors.Is(err, ErrRootPointerRollback) {
+		t.Fatalf("store after the signer change read checkpoint 4: %v", err)
+	}
+	srv.pointer = encodePointer(t, signedTestPointer(t, nextKey, 6, 1))
+	if _, err := rotated.Refresh(ctx); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -182,5 +199,20 @@ func TestPointerTrustSetSigners(t *testing.T) {
 	}
 	if err := trust.Admit(signedTestPointer(t, newKey, 3, 0)); err != nil {
 		t.Fatalf("new writer's next checkpoint: %v", err)
+	}
+
+	// Restoring takes the old writer's stored checkpoint, but never one
+	// without a signature.
+	if err := trust.Restore(signedTestPointer(t, oldKey, 4, 0)); err != nil {
+		t.Fatalf("restore the old writer's checkpoint: %v", err)
+	}
+	unsigned := signedTestPointer(t, oldKey, 9, 0)
+	unsigned.GetCheckpoint().Signatures = nil
+	unsigned.GetCheckpoint().Commit = []*sobject.SOControlMessage{{}}
+	if err := trust.Restore(unsigned); !errors.Is(err, ErrRootPointerUntrusted) {
+		t.Fatalf("restore an unsigned checkpoint: %v", err)
+	}
+	if err := trust.Admit(signedTestPointer(t, newKey, 5, 0)); err != nil {
+		t.Fatalf("new writer above the restored floor: %v", err)
 	}
 }
