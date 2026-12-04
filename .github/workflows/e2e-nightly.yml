@@ -317,6 +317,145 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
 
+  # The release before this revision, built at its tag, for the upgrade test.
+  # A tag's build never changes, so the cache keeps it for each later night.
+  release-wasm-upgrade-from:
+    name: Nightly E2E (release-wasm upgrade / previous release build)
+    runs-on: ubuntu-latest
+    env:
+      BLDR_GO_WASM_OPTIMIZE: false
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # The newest release tag below this revision, so a run on the release
+      # commit itself upgrades from the release before it.
+      - name: Find the previous release
+        id: previous
+        run: echo "tag=$(git describe --tags --abbrev=0 --match 'v*' HEAD^)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the previous release build
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: .tmp/upgrade-from
+          key: ${{ runner.os }}-release-wasm-upgrade-from-${{ steps.previous.outputs.tag }}
+
+      - name: Check out the previous release
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: git checkout --detach "${{ steps.previous.outputs.tag }}"
+
+      - name: Setup Go
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Setup Node
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 25.x
+
+      - uses: oven-sh/setup-bun@v2
+        if: steps.cache.outputs.cache-hit != 'true'
+
+      - name: Build the previous release
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          bun install --frozen-lockfile --ignore-scripts
+          bun run prepare
+          bun run build:release:web:e2e:ci
+          bun run vite build --config app/prerender/vite.hydrate.config.ts
+          bun run vite build --config app/prerender/vite.ssr.config.ts
+          bun ./app/prerender/ssr-dist/build.js --dist-dir .bldr-dist/build/js/spacewave-browser/dist
+          mkdir -p .tmp/upgrade-from
+          cp -a .bldr-dist/build/js/spacewave-browser/dist .tmp/upgrade-from/dist
+          cp -a app/prerender/dist .tmp/upgrade-from/prerender
+
+      - name: Upload the previous release build
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-release-wasm-upgrade-from-${{ github.run_id }}
+          path: .tmp/upgrade-from
+          include-hidden-files: true
+          if-no-files-found: error
+
+  release-wasm-upgrade:
+    name: Nightly E2E (release-wasm upgrade / ${{ matrix.browser }})
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    runs-on: ubuntu-latest
+    needs: [release-wasm-build, release-wasm-upgrade-from]
+    env:
+      ENABLE_E2E_RELEASE_WASM: true
+      BLDR_GO_WASM_OPTIMIZE: false
+      E2E_RELEASE_WASM_BUILD_SCRIPT: build:release:web:e2e:ci
+      E2E_RELEASE_WASM_BROWSER: ${{ matrix.browser }}
+      E2E_RELEASE_WASM_UPGRADE_FROM_DIST: ${{ github.workspace }}/.tmp/upgrade-from/dist
+      E2E_RELEASE_WASM_UPGRADE_FROM_PRERENDER: ${{ github.workspace }}/.tmp/upgrade-from/prerender
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.4'
+          cache: true
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 25.x
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install Bun dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Install Playwright ${{ matrix.browser }}
+        run: go run github.com/mxschmitt/playwright-go/cmd/playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Cache aptre tools
+        uses: actions/cache@v6
+        with:
+          path: ./.tools
+          key: ${{ runner.os }}-aptre-tools-${{ hashFiles('go.sum') }}
+
+      - name: Setup aptre tools and vendor
+        run: bun run prepare
+
+      - name: Download this revision's release build
+        uses: actions/download-artifact@v8
+        with:
+          name: nightly-release-wasm-browser-go-${{ github.run_id }}
+          path: .bldr/e2e-releasewasm/release-artifacts
+
+      - name: Download the previous release build
+        uses: actions/download-artifact@v8
+        with:
+          name: nightly-release-wasm-upgrade-from-${{ github.run_id }}
+          path: .tmp/upgrade-from
+
+      - name: Upgrade from the previous release in ${{ matrix.browser }}
+        run: go test -count=1 -timeout=40m -v -run '^TestBrowserFormatUpgrade$' ./e2e/releasewasm
+
+      - name: Upload release-WASM upgrade artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-release-wasm-upgrade-artifacts-${{ matrix.browser }}-${{ github.run_id }}
+          path: .bldr/e2e-releasewasm/artifacts
+          include-hidden-files: true
+          if-no-files-found: warn
+
   e2e-wasm-nightly:
     name: Nightly E2E (wasm / ${{ matrix.slice.name }})
     runs-on: ubuntu-latest

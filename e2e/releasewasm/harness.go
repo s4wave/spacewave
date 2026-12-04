@@ -94,6 +94,8 @@ type harness struct {
 	browser playwright.Browser
 	// chromiumPolicy selects the shared Chromium launch configuration.
 	chromiumPolicy *e2eharness.ChromiumLaunchPolicy
+	// upgrade switches the origin between an older release and this one.
+	upgrade *releaseUpgradeSwap
 }
 
 // releaseWasmDistDirs pairs browser assets with their prerendered pages.
@@ -164,6 +166,10 @@ func boot(ctx context.Context, le *logrus.Entry) (_ *harness, retErr error) {
 
 	// Serve the release assets on the reserved listening socket.
 	handler := releaseHandler(distDirs.releaseDist, distDirs.prerender, baseURL)
+	if swap := newReleaseUpgradeSwap(handler, baseURL); swap != nil {
+		h.upgrade = swap
+		handler = swap
+	}
 	if os.Getenv(localCDNEnv) == "1" {
 		cdnHandler, err := newLocalCDNHandler(handler, os.Getenv(localCDNDelayEnv))
 		if err != nil {
@@ -949,7 +955,9 @@ func (h *harness) isExpectedConsoleError(msg playwright.ConsoleMessage) bool {
 
 // isBrowserAbortedRequest recognizes cancellation during browser navigation.
 func isBrowserAbortedRequest(failure string) bool {
-	return failure == "cancelled" || strings.Contains(failure, "net::ERR_ABORTED")
+	return failure == "cancelled" ||
+		failure == "Load request cancelled" ||
+		strings.Contains(failure, "net::ERR_ABORTED")
 }
 
 // newContextOptions applies the optional Playwright device profile.

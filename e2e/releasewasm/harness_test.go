@@ -102,7 +102,7 @@ func TestQuickstartRuntimeTraceDefaultsOffForChromium(t *testing.T) {
 }
 
 func TestIsBrowserAbortedRequest(t *testing.T) {
-	for _, failure := range []string{"net::ERR_ABORTED", "cancelled"} {
+	for _, failure := range []string{"net::ERR_ABORTED", "cancelled", "Load request cancelled"} {
 		if !isBrowserAbortedRequest(failure) {
 			t.Errorf("expected browser cancellation: %s", failure)
 		}

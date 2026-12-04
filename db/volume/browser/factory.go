@@ -8,6 +8,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/aperturerobotics/controllerbus/controller"
+	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
 	"github.com/s4wave/spacewave/db/volume"
 	vc "github.com/s4wave/spacewave/db/volume/controller"
 	"github.com/sirupsen/logrus"
@@ -51,8 +52,17 @@ func (t *Factory) Construct(
 		cc.GetVolumeConfig(),
 		t.bus,
 		controller.NewInfo(ControllerID, Version, "browser@"+cc.GetName()),
-		func(ctx context.Context, _ *logrus.Entry) (volume.Volume, error) {
-			return NewVolume(ctx, cc)
+		func(ctx context.Context, le *logrus.Entry) (volume.Volume, error) {
+			// Open the volume, upgrading its stored format when older.
+			vol, err := NewVolume(ctx, cc)
+			if err != nil {
+				return nil, err
+			}
+
+			// Log the format the volume opened at, which the upgrade test reads.
+			from, upgraded := vol.FormatUpgrade()
+			le.Infof("format-probe: browser volume %s format=%d upgraded=%v from=%d", cc.GetName(), store_kvkey.FormatVersion, upgraded, from)
+			return vol, nil
 		},
 	), nil
 }
