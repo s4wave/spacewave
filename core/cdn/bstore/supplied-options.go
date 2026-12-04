@@ -31,7 +31,8 @@ type SuppliedOptions struct {
 	// PointerStore optionally persists the last admitted root pointer, so the
 	// checkpoint floor survives a restart and refuses a checkpoint older than
 	// one this mount read before. Without it, the checkpoint floor lasts only
-	// as long as the store.
+	// as long as the store. Its pointer sets the floor whoever signed it, so
+	// it must be writable only by this reader.
 	PointerStore kvtx.Store
 	// Store serves every block read. Another owner holds the CDN transport,
 	// pack readers, and durable writeback behind it.

@@ -24,13 +24,13 @@ func (s *CdnBlockStore) stalePointer(ctx context.Context, cached *cdn.CdnRootPoi
 		return nil, fetchErr
 	}
 
-	// Prefer the pointer this store fetched, then the stored one when the
-	// pointer trust admits it.
+	// Prefer the pointer this store fetched, then the stored one, which this
+	// reader admitted before; its signer may since have left the trusted set.
 	ptr := cached
 	if ptr == nil {
 		var err error
 		ptr, err = readStoredPointer(ctx, s.opts.PointerStore)
-		if err != nil || ptr == nil || s.root.Trust().Admit(ptr) != nil {
+		if err != nil || ptr == nil || s.root.Trust().Restore(ptr) != nil {
 			return nil, fetchErr
 		}
 	}
@@ -45,10 +45,11 @@ var errStoredPointerCorrupt = errors.New("stored root pointer is corrupt")
 
 // restorePointerFloor raises trust's floor to the pointer in store, so a
 // reader restarted over store refuses a checkpoint older than one it read
-// before. A missing or corrupt stored pointer, or one trust refuses, such as
-// one from a signer no longer trusted, leaves the floor where it was. A failed
-// read returns its error and leaves the floor unrestored, so the caller must
-// not fetch a pointer until a later restore succeeds.
+// before, also when the stored pointer's signer has since left the trusted
+// set. A missing or corrupt stored pointer, or one whose signature or Space
+// does not verify, leaves the floor where it was. A failed read returns its
+// error and leaves the floor unrestored, so the caller must not fetch a
+// pointer until a later restore succeeds.
 func restorePointerFloor(ctx context.Context, trust *PointerTrust, store kvtx.Store) error {
 	// A reader without trust or a store has no floor to restore.
 	if trust == nil || store == nil {
@@ -64,10 +65,8 @@ func restorePointerFloor(ctx context.Context, trust *PointerTrust, store kvtx.St
 		return errors.Wrap(err, "restore checkpoint floor")
 	}
 
-	// Admit the stored pointer, raising the floor to it.
-	if stored != nil {
-		_ = trust.Admit(stored)
-	}
+	// Raise the floor to the stored pointer.
+	_ = trust.Restore(stored)
 	return nil
 }
 
@@ -104,7 +103,9 @@ func readStoredPointer(ctx context.Context, store kvtx.Store) (*cdn.CdnRootPoint
 }
 
 // writeStoredPointer stores ptr in store as the last admitted root pointer.
-// A nil store or pointer stores nothing.
+// A nil store or pointer stores nothing. Under a pointer trust, an admitted
+// pointer is never below the stored one, whose checkpoint the floor was
+// restored to before the first fetch, so the stored floor never falls.
 func writeStoredPointer(ctx context.Context, store kvtx.Store, ptr *cdn.CdnRootPointer) error {
 	// Encode the pointer when there is a store to keep it.
 	if store == nil || ptr == nil {
