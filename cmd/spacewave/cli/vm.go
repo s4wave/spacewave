@@ -605,22 +605,41 @@ func createWasiVm(
 		Env:      env,
 	}
 
-	// Import the root filesystem when it comes from a tar, then create the VM.
+	// Import the root filesystem from a tar outside any transaction, then
+	// create the VM in a short one. A failed create keeps the imported root
+	// filesystem and names it.
 	ctx := c.Context
-	err := withVmWorldTx(c, statePath, sessionIdx, spaceID, true, func(tx world.WorldState) error {
-		if err := requireNewObject(ctx, tx, vmKey, "VM"); err != nil {
+	err := withVmSpace(c, statePath, sessionIdx, spaceID, func(
+		_ *sdkClient,
+		_ s4wave_space.SRPCSpaceResourceServiceClient,
+		engine world.Engine,
+	) error {
+		// Refuse a taken key before the import, then import the tar.
+		ws := world.NewEngineWorldState(engine, true)
+		if err := requireNewObject(ctx, ws, vmKey, "VM"); err != nil {
 			return err
 		}
 		if args.rootfsTarPath != "" {
-			if err := requireNewObject(ctx, tx, rootfsKey, "root filesystem"); err != nil {
+			if err := requireNewObject(ctx, ws, rootfsKey, "root filesystem"); err != nil {
 				return err
 			}
-			if _, err := importRootfsTar(ctx, tx, rootfsKey, args.rootfsTarPath, ts); err != nil {
+			if err := importRootfsTar(ctx, ws, rootfsKey, args.rootfsTarPath, ts); err != nil {
 				return err
 			}
 		}
-		_, _, err := tx.ApplyWorldOp(ctx, op, "")
-		return errors.Wrap(err, "create WasiVM")
+
+		// Create the VM, checking its key again under the writer.
+		err := world.ExecTransaction(ctx, engine, true, func(ctx context.Context, tx world.WorldState) error {
+			if err := requireNewObject(ctx, tx, vmKey, "VM"); err != nil {
+				return err
+			}
+			_, _, err := tx.ApplyWorldOp(ctx, op, "")
+			return errors.Wrap(err, "create WasiVM")
+		})
+		if args.rootfsTarPath != "" {
+			err = errors.Wrapf(err, "root filesystem %q imported but VM not created", rootfsKey)
+		}
+		return err
 	})
 	if err != nil {
 		return "", err
@@ -884,12 +903,34 @@ func importV86ImageTar(
 		dstKey = "v86image-" + ulid.NewULID()
 	}
 
-	// Import the assets and create the image under a new key.
-	err := withVmWorldTx(c, statePath, sessionIdx, spaceID, true, func(tx world.WorldState) error {
-		if err := requireNewObject(c.Context, tx, dstKey, "image"); err != nil {
+	// Import the assets outside any transaction, then create the image under
+	// a new key in a short one. A failed create keeps the imported assets
+	// under the image key's prefix and names it.
+	ctx := c.Context
+	ts := time.Now()
+	err := withVmSpace(c, statePath, sessionIdx, spaceID, func(
+		_ *sdkClient,
+		_ s4wave_space.SRPCSpaceResourceServiceClient,
+		engine world.Engine,
+	) error {
+		// Refuse a taken key before the import, then import the assets.
+		ws := world.NewEngineWorldState(engine, true)
+		if err := requireNewObject(ctx, ws, dstKey, "image"); err != nil {
 			return err
 		}
-		return importV86ImageAssets(c.Context, tx, dstKey, args)
+		edges, err := importV86ImageAssets(ctx, ws, dstKey, args, ts)
+		if err != nil {
+			return err
+		}
+
+		// Create the image, checking its key again under the writer.
+		err = world.ExecTransaction(ctx, engine, true, func(ctx context.Context, tx world.WorldState) error {
+			if err := requireNewObject(ctx, tx, dstKey, "image"); err != nil {
+				return err
+			}
+			return createV86Image(ctx, tx, dstKey, args, edges, ts)
+		})
+		return errors.Wrapf(err, "image assets under %q imported but image not created", dstKey)
 	})
 	if err != nil {
 		return "", err
@@ -897,9 +938,18 @@ func importV86ImageTar(
 	return dstKey, nil
 }
 
-// importV86ImageAssets imports the image files and rootfs tar of args and
-// creates the image dstKey linked to them.
-func importV86ImageAssets(ctx context.Context, tx world.WorldState, dstKey string, args *v86ImageImportTarArgs) error {
+// importV86ImageAssets imports the image files and rootfs tar of args under
+// dstKey and returns the image's asset edges, keyed by predicate.
+//
+// ws is an engine WorldState, never a transaction, so each import holds the
+// World writer only for its own short commits.
+func importV86ImageAssets(
+	ctx context.Context,
+	ws world.WorldState,
+	dstKey string,
+	args *v86ImageImportTarArgs,
+	ts time.Time,
+) (map[string]string, error) {
 	// Import the wasm, BIOS, and kernel files.
 	assetPaths := []struct {
 		name string
@@ -911,16 +961,14 @@ func importV86ImageAssets(ctx context.Context, tx world.WorldState, dstKey strin
 		{"vgabios.bin", args.vgabiosPath, s4wave_vm.PredV86ImageBiosVgabios},
 		{"bzImage", args.kernelPath, s4wave_vm.PredV86ImageKernel},
 	}
-	ts := time.Now()
 	edges := make(map[string]string, len(assetPaths)+1)
 	for _, asset := range assetPaths {
 		key, err := v86ImageImportAssetObjectKey(dstKey, string(asset.pred))
 		if err != nil {
-			return err
+			return nil, err
 		}
-		key, err = importV86SingleFile(ctx, tx, key, asset.name, asset.path, ts)
-		if err != nil {
-			return err
+		if err := importV86SingleFile(ctx, ws, key, asset.name, asset.path, ts); err != nil {
+			return nil, err
 		}
 		edges[string(asset.pred)] = key
 	}
@@ -928,14 +976,25 @@ func importV86ImageAssets(ctx context.Context, tx world.WorldState, dstKey strin
 	// Import the rootfs tar.
 	rootfsKey, err := v86ImageImportAssetObjectKey(dstKey, string(s4wave_vm.PredV86ImageRootfs))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	rootfsKey, err = importRootfsTar(ctx, tx, rootfsKey, args.rootfsTarPath, ts)
-	if err != nil {
-		return err
+	if err := importRootfsTar(ctx, ws, rootfsKey, args.rootfsTarPath, ts); err != nil {
+		return nil, err
 	}
 	edges[string(s4wave_vm.PredV86ImageRootfs)] = rootfsKey
+	return edges, nil
+}
 
+// createV86Image creates the image dstKey described by args in tx and links
+// it to its imported assets.
+func createV86Image(
+	ctx context.Context,
+	tx world.WorldState,
+	dstKey string,
+	args *v86ImageImportTarArgs,
+	edges map[string]string,
+	ts time.Time,
+) error {
 	// Create the image and set its asset edges.
 	img := &s4wave_vm.V86Image{
 		Name:          args.name,
@@ -1013,33 +1072,35 @@ func validateV86ImageImportTarArgs(args *v86ImageImportTarArgs) error {
 	return nil
 }
 
-func importV86SingleFile(ctx context.Context, tx world.WorldState, key, name, path string, ts time.Time) (string, error) {
+// importV86SingleFile creates the UnixFS object key holding the file at path
+// as name. ws is an engine WorldState, as importRootfsTar describes.
+func importV86SingleFile(ctx context.Context, ws world.WorldState, key, name, path string, ts time.Time) error {
 	// Open the asset file.
 	st, err := os.Stat(path)
 	if err != nil {
-		return "", errors.Wrapf(err, "stat %s", path)
+		return errors.Wrapf(err, "stat %s", path)
 	}
 	if st.IsDir() {
-		return "", errors.Errorf("%s is a directory, expected file", path)
+		return errors.Errorf("%s is a directory, expected file", path)
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return "", errors.Wrapf(err, "open %s", path)
+		return errors.Wrapf(err, "open %s", path)
 	}
 	defer f.Close()
 
 	// Initialize the UnixFS node and write the file contents.
-	if _, _, err := unixfs_world.FsInit(ctx, tx, "", key, unixfs_world.FSType_FSType_FS_NODE, nil, false, ts); err != nil {
-		return "", errors.Wrap(err, "fs-init "+name)
+	if _, _, err := unixfs_world.FsInit(ctx, ws, "", key, unixfs_world.FSType_FSType_FS_NODE, nil, false, ts); err != nil {
+		return errors.Wrap(err, "fs-init "+name)
 	}
-	obj, err := world.MustGetObject(ctx, tx, key)
+	obj, err := world.MustGetObject(ctx, ws, key)
 	defer world.ReleaseObjectState(obj)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if _, _, err := unixfs_world.FsMknodWithContent(
 		ctx,
-		tx,
+		ws,
 		obj,
 		"",
 		unixfs_world.FSType_FSType_FS_NODE,
@@ -1050,48 +1111,56 @@ func importV86SingleFile(ctx context.Context, tx world.WorldState, key, name, pa
 		fs.FileMode(0o644),
 		ts,
 	); err != nil {
-		return "", errors.Wrap(err, "write "+name)
+		return errors.Wrap(err, "write "+name)
 	}
-	return key, nil
+	return nil
 }
 
-func importRootfsTar(ctx context.Context, tx world.WorldState, key, path string, ts time.Time) (string, error) {
+// importRootfsTar creates the UnixFS object key holding the tree of the tar
+// at path.
+//
+// ws is an engine WorldState, never a transaction: the batch writer builds
+// the tar's blobs in a stage outside the World writer, and FsInit and the
+// batch's merge each take the writer only for one short commit. A
+// transaction would hold the writer for the whole tar, past a remote
+// writer's lease.
+func importRootfsTar(ctx context.Context, ws world.WorldState, key, path string, ts time.Time) error {
 	// Open the rootfs tar and require it to be a file.
 	f, err := os.Open(path)
 	if err != nil {
-		return "", errors.Wrapf(err, "open rootfs tar %s", path)
+		return errors.Wrapf(err, "open rootfs tar %s", path)
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return "", errors.Wrapf(err, "stat rootfs tar %s", path)
+		return errors.Wrapf(err, "stat rootfs tar %s", path)
 	}
 	if st.IsDir() {
-		return "", errors.Errorf("%s is a directory, expected tar file", path)
+		return errors.Errorf("%s is a directory, expected tar file", path)
 	}
 
 	// Parse the tar and open it as a filesystem handle.
 	tarCursor, err := unixfs_tar.NewTarFSCursor(f, st.Size())
 	if err != nil {
-		return "", errors.Wrapf(err, "parse rootfs tar %s", path)
+		return errors.Wrapf(err, "parse rootfs tar %s", path)
 	}
 	defer tarCursor.Release()
 	srcHandle, err := unixfs.NewFSHandle(tarCursor)
 	if err != nil {
-		return "", errors.Wrap(err, "build tar fs handle")
+		return errors.Wrap(err, "build tar fs handle")
 	}
 	defer srcHandle.Release()
 
 	// Initialize the rootfs node and sync the tar into it.
-	if _, _, err := unixfs_world.FsInit(ctx, tx, "", key, unixfs_world.FSType_FSType_FS_NODE, nil, false, ts); err != nil {
-		return "", errors.Wrap(err, "fs-init rootfs")
+	if _, _, err := unixfs_world.FsInit(ctx, ws, "", key, unixfs_world.FSType_FSType_FS_NODE, nil, false, ts); err != nil {
+		return errors.Wrap(err, "fs-init rootfs")
 	}
-	b := unixfs_world.NewBatchFSWriter(tx, key, unixfs_world.FSType_FSType_FS_NODE, "")
+	b := unixfs_world.NewBatchFSWriter(ws, key, unixfs_world.FSType_FSType_FS_NODE, "")
 	if err := unixfs_sync.SyncToUnixfsBatch(ctx, b, srcHandle, nil); err != nil {
 		b.Release()
-		return "", errors.Wrap(err, "sync rootfs tar")
+		return errors.Wrap(err, "sync rootfs tar")
 	}
-	return key, nil
+	return nil
 }
 
 func readV86Image(c *cli.Context, statePath string, sessionIdx uint32, spaceID, key string) (*v86ImageCLIEntry, error) {
