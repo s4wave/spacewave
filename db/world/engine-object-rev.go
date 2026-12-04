@@ -57,12 +57,13 @@ func WaitObjectRev(ctx context.Context, ws WorldState, key string, rev uint64, i
 }
 
 // WaitObjectChange waits until an object differs from the root a reader saw in
-// seen: a later revision, its deletion, or, for an object seen missing, its
-// creation. A view reads seen with GetObjectRootRefsBatch before it reads the
-// objects, so a change after the read ends the wait. An object deleted and
-// created again at its seen revision before the wait begins is not a change to
-// the wait. A caller that waits long after its read compares the roots first.
-// With no objects it waits until ctx ends.
+// seen: another root or revision, its deletion, or, for an object seen missing,
+// its creation. A replay that installs a reordered World can give an object a
+// different root at the same or a lower revision, and that ends the wait on a
+// World whose state is an ObjectRootWaiter. A view reads seen with
+// GetObjectRootRefsBatch before it reads the objects, so a change after the
+// read ends the wait. A caller that waits long after its read compares the
+// roots first. With no objects it waits until ctx ends.
 func WaitObjectChange(ctx context.Context, ws WorldState, seen ...*ObjectRootRef) error {
 	// Wait on one object directly.
 	if len(seen) == 1 {
@@ -99,15 +100,67 @@ func WaitObjectChange(ctx context.Context, ws WorldState, seen ...*ObjectRootRef
 
 // waitObjectRootChange waits until the object differs from ref.
 func waitObjectRootChange(ctx context.Context, ws WorldState, ref *ObjectRootRef) error {
+	if waiter, ok := ws.(ObjectRootWaiter); ok {
+		return waiter.WaitObjectRoot(ctx, ref)
+	}
+	return waitObjectRevChange(ctx, stateRevWaiter{ws}, ref)
+}
+
+// ObjectRootWaiter is a WorldState or Engine that wakes a waiter when a
+// published head changes an object's root, whatever its revision.
+type ObjectRootWaiter interface {
+	// WaitObjectRoot waits until the object at seen.ObjectKey differs from
+	// seen, as SameObjectRoot compares them.
+	WaitObjectRoot(ctx context.Context, seen *ObjectRootRef) error
+}
+
+// SameObjectRoot reports whether a and b describe the same object state: both
+// missing, or both present at the same revision and root. A nil state, one
+// never read, matches only another nil state.
+func SameObjectRoot(a, b *ObjectRootRef) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if a.Exists != b.Exists {
+		return false
+	}
+	return !a.Exists || (a.Rev == b.Rev && a.RootRef.EqualVT(b.RootRef))
+}
+
+// waitEngineObjectRoot is WaitObjectRoot on an Engine, for the wrappers that
+// forward it.
+func waitEngineObjectRoot(ctx context.Context, e Engine, seen *ObjectRootRef) error {
+	if waiter, ok := e.(ObjectRootWaiter); ok {
+		return waiter.WaitObjectRoot(ctx, seen)
+	}
+	return waitObjectRevChange(ctx, e, seen)
+}
+
+// waitObjectRevChange waits for a later revision of the object, its deletion
+// or its creation. It is the wait of a World without an ObjectRootWaiter,
+// whose object revisions only rise.
+func waitObjectRevChange(ctx context.Context, w ObjectRevWaiter, ref *ObjectRootRef) error {
 	if !ref.Exists {
-		_, err := WaitObjectRev(ctx, ws, ref.ObjectKey, 0, true)
+		_, err := w.WaitObjectRev(ctx, ref.ObjectKey, 0, true)
 		return err
 	}
-	_, err := WaitObjectRev(ctx, ws, ref.ObjectKey, ref.Rev+1, false)
+	_, err := w.WaitObjectRev(ctx, ref.ObjectKey, ref.Rev+1, false)
 	if errors.Is(err, ErrObjectNotFound) {
 		return nil
 	}
 	return err
+}
+
+// stateRevWaiter waits on a WorldState's object revisions through
+// WaitObjectRev.
+type stateRevWaiter struct {
+	// ws is the waited state.
+	ws WorldState
+}
+
+// WaitObjectRev waits through WaitObjectRev on ws.
+func (s stateRevWaiter) WaitObjectRev(ctx context.Context, key string, rev uint64, ignoreNotFound bool) (uint64, error) {
+	return WaitObjectRev(ctx, s.ws, key, rev, ignoreNotFound)
 }
 
 // WaitObjectRevBySeqno waits for an object revision by rereading the object
@@ -174,3 +227,14 @@ func GetObjectRev(ctx context.Context, ws WorldState, key string) (uint64, bool,
 	}
 	return rev, true, nil
 }
+
+// _ is a type assertion
+var (
+	_ ObjectRootWaiter = (*engineWorldState)(nil)
+	_ ObjectRootWaiter = (*guardedEngine)(nil)
+	_ ObjectRootWaiter = (*guardedWorldState)(nil)
+	_ ObjectRootWaiter = (*readSetWorldState)(nil)
+	_ ObjectRootWaiter = (*ReadTrackingEngine)(nil)
+	_ ObjectRootWaiter = (*RefCountEngine)(nil)
+	_ ObjectRootWaiter = (*RefCountTx)(nil)
+)

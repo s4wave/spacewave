@@ -64,6 +64,12 @@ func (s *readSetWorldState) WaitObjectRev(ctx context.Context, key string, rev u
 	return WaitObjectRev(ctx, s.WorldState, key, rev, ignoreNotFound)
 }
 
+// WaitObjectRoot records the object key and waits through the wrapped state.
+func (s *readSetWorldState) WaitObjectRoot(ctx context.Context, seen *ObjectRootRef) error {
+	s.reads.addKeys(seen.ObjectKey)
+	return waitObjectRootChange(ctx, s.WorldState, seen)
+}
+
 // IterateObjects records the key prefix.
 func (s *readSetWorldState) IterateObjects(ctx context.Context, prefix string, reversed bool) ObjectIterator {
 	s.reads.addPrefix(prefix)

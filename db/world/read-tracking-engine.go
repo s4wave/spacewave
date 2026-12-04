@@ -99,6 +99,11 @@ func (e *ReadTrackingEngine) WaitObjectRev(ctx context.Context, key string, rev 
 	return e.inner.WaitObjectRev(ctx, key, rev, ignoreNotFound)
 }
 
+// WaitObjectRoot waits through the underlying engine's object watch.
+func (e *ReadTrackingEngine) WaitObjectRoot(ctx context.Context, seen *ObjectRootRef) error {
+	return waitEngineObjectRoot(ctx, e.inner, seen)
+}
+
 // WatchChanges forwards the underlying change feed without replacing it.
 func (e *ReadTrackingEngine) WatchChanges(ctx context.Context, afterSeqno uint64, touches ChangeFilter, cb func(uint64, *ChangeSet) error) error {
 	return WatchTouchingChanges(ctx, e.inner, afterSeqno, touches, cb)

@@ -25,6 +25,11 @@ func (r *RefCountTx) WaitObjectRev(ctx context.Context, key string, rev uint64, 
 	return WaitObjectRev(ctx, r.WorldState, key, rev, ignoreNotFound)
 }
 
+// WaitObjectRoot waits through the wrapped transaction.
+func (r *RefCountTx) WaitObjectRoot(ctx context.Context, seen *ObjectRootRef) error {
+	return waitObjectRootChange(ctx, r.WorldState, seen)
+}
+
 // Commit commits the transaction to storage.
 // Can return an error to indicate tx failure.
 func (r *RefCountTx) Commit(ctx context.Context) error {

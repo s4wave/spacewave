@@ -481,6 +481,11 @@ func (e *guardedEngine) WaitObjectRev(ctx context.Context, key string, rev uint6
 	return e.e.WaitObjectRev(ctx, key, rev, ignoreNotFound)
 }
 
+// WaitObjectRoot waits on the wrapped engine.
+func (e *guardedEngine) WaitObjectRoot(ctx context.Context, seen *ObjectRootRef) error {
+	return waitEngineObjectRoot(ctx, e.e, seen)
+}
+
 // guardedRehearsalEngine is a guarded engine whose wrapped engine rehearses.
 type guardedRehearsalEngine struct {
 	*guardedEngine
@@ -813,6 +818,11 @@ func (s *guardedWorldState) GetObjectBodiesBatchPage(ctx context.Context, keys [
 // WaitObjectRev waits through the wrapped state.
 func (s *guardedWorldState) WaitObjectRev(ctx context.Context, key string, rev uint64, ignoreNotFound bool) (uint64, error) {
 	return WaitObjectRev(ctx, s.ws, key, rev, ignoreNotFound)
+}
+
+// WaitObjectRoot waits through the wrapped state.
+func (s *guardedWorldState) WaitObjectRoot(ctx context.Context, seen *ObjectRootRef) error {
+	return waitObjectRootChange(ctx, s.ws, seen)
 }
 
 // WatchChanges watches through the wrapped state.

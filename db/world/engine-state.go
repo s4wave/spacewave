@@ -77,6 +77,12 @@ func (e *engineWorldState) WaitObjectRev(ctx context.Context, key string, rev ui
 	return e.e.WaitObjectRev(ctx, key, rev, ignoreNotFound)
 }
 
+// WaitObjectRoot waits for the object at seen.ObjectKey to change root through
+// the Engine's key watch.
+func (e *engineWorldState) WaitObjectRoot(ctx context.Context, seen *ObjectRootRef) error {
+	return waitEngineObjectRoot(ctx, e.e, seen)
+}
+
 // BuildStorageCursor builds a cursor to the world storage with an empty ref.
 // The cursor should be released independently of the WorldState.
 // Be sure to call Release on the cursor when done.

@@ -190,6 +190,61 @@ func (e *Engine) WaitObjectRev(ctx context.Context, key string, rev uint64, igno
 	}
 }
 
+// WaitObjectRoot waits until the object at seen.ObjectKey differs from seen:
+// another root or revision, its deletion or its creation. A head installed by
+// SetRootRef or the Authority may give the object another root at the same or
+// a lower revision, as a replay of reordered operations does, so the wait
+// compares the whole root instead of waiting for a later revision. It wakes,
+// like WaitObjectRev, only on a published head that changes the object's
+// record, and rereads the object at the head it captured.
+func (e *Engine) WaitObjectRoot(ctx context.Context, seen *world.ObjectRootRef) error {
+	// Register before the first read so no head after the read is missed.
+	key := seen.ObjectKey
+	locked := e.changeBcast.Lock()
+	w, wake, err := e.watchObjectKeyLocked(key)
+	locked.Unlock()
+	if err != nil {
+		return err
+	}
+	defer e.unwatchObjectKey(w, key, wake)
+
+	// Reread the object at each head until its root differs from seen.
+	for {
+		// Capture the wake together with the head it guards.
+		locked := e.bcast.Lock()
+		if e.closed {
+			locked.Unlock()
+			return e.closedErr()
+		}
+		if err := e.initializeHeadReadTx(ctx); err != nil {
+			locked.Unlock()
+			return err
+		}
+		readTx := e.head.readTx
+		st := wake.state.Load()
+		locked.Unlock()
+
+		// Read the object at the captured head, retrying a retired head.
+		refs, err := readTx.GetObjectRootRefsBatch(ctx, []string{key})
+		if readTx.state.discarded.Load() {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !world.SameObjectRoot(refs[0], seen) {
+			return nil
+		}
+
+		// Sleep until a head changes this object or the watch loses track.
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-st.ch:
+		}
+	}
+}
+
 // watchObjectKeyLocked registers a waiter on key, starting the change watch
 // when none runs. The caller must hold bcast.
 func (e *Engine) watchObjectKeyLocked(key string) (*engineChangeWatch, *objectKeyWake, error) {
@@ -652,3 +707,6 @@ func (k *objectKeyWake) publish(next *objectKeyState) {
 	next.ch = make(chan struct{})
 	close(k.state.Swap(next).ch)
 }
+
+// _ is a type assertion
+var _ world.ObjectRootWaiter = (*Engine)(nil)

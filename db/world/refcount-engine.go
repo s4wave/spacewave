@@ -313,6 +313,29 @@ func (e *RefCountEngine) WaitObjectRev(ctx context.Context, key string, rev uint
 	return objRev, err
 }
 
+// WaitObjectRoot waits until the object differs from seen. A wait an engine's
+// retirement hands to a successor whose object already differs returns: the
+// successor serves a World that replaced the old one.
+func (e *RefCountEngine) WaitObjectRoot(ctx context.Context, seen *ObjectRootRef) error {
+	return e.accessSuccessor(ctx, func(ctx context.Context, val *Engine, successor bool) error {
+		// Return when a replaced World already changed the object.
+		if successor {
+			tx, err := (*val).NewTransaction(ctx, false)
+			if err != nil {
+				return err
+			}
+			refs, err := GetObjectRootRefsBatch(ctx, tx, []string{seen.ObjectKey})
+			tx.Discard()
+			if err != nil || !SameObjectRoot(refs[0], seen) {
+				return err
+			}
+		}
+
+		// Wait on the engine.
+		return waitEngineObjectRoot(ctx, *val, seen)
+	})
+}
+
 // readObjectRev reads the revision of the object at key on engine.
 func readObjectRev(ctx context.Context, engine Engine, key string) (uint64, bool, error) {
 	tx, err := engine.NewTransaction(ctx, false)
