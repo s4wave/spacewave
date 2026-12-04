@@ -153,11 +153,11 @@ func TestServeHoldsInitWhileReplayWaits(t *testing.T) {
 			State: &sobject.SOReplayWait_Retry{Retry: &sobject.SOReplayWaitRetry{}},
 		}}}
 		a := &Adapter{
+			headTable:   headTable{headState: &InnerState{}},
 			le:          logrus.NewEntry(logrus.New()),
 			so:          &advancedSpace{peerID: p.GetPeerID(), latest: &ownedSnapshot{owner: p.GetPeerID().String()}},
 			queue:       &opQueue{},
 			installed:   true,
-			headState:   &InnerState{},
 			replayState: retry,
 		}
 		ctx, cancel := context.WithCancel(t.Context())
