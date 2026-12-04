@@ -25,9 +25,10 @@ func TestInstallHeadConfirmsChangesBeforeReporting(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &Adapter{
-		moves: newRootMoveQueue(false), opened: openedNow(),
-		le: logrus.NewEntry(logrus.New()), pages: block.NewPendingStore(store, 1<<20),
-		held: make(map[string]*block.BlockRef),
+		rootLedger: rootLedger{moves: newRootMoveQueue(false), held: make(map[string]*block.BlockRef)},
+		opened:     openedNow(),
+		le:         logrus.NewEntry(logrus.New()),
+		pages:      block.NewPendingStore(store, 1<<20),
 	}
 	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{
 		HeadRef:       &bucket.ObjectRef{RootRef: head},

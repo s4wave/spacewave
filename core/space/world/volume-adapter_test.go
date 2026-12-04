@@ -74,19 +74,13 @@ func newVolumeAdapterOn(t *testing.T, maxPending int, volConf config.Config, wra
 		t.Fatal("the bucket holds no roots or proofs")
 	}
 	a := &Adapter{
-		moves:            newRootMoveQueue(false),
-		deferMoves:       os.Getenv(DeferredRootMoveEnv) == "on",
-		le:               logrus.NewEntry(log),
-		so:               &bucketObject{store: &bucketStore{StoreOps: bkt, LeasedRoots: roots, RootProofs: proofs}},
-		opened:           openedNow(),
-		replayState:      newReplayOpening(),
-		pages:            block.NewPendingStore(bkt, maxPending),
-		held:             make(map[string]*block.BlockRef),
-		checkpointWorlds: rootSet{name: RootCheckpoint},
-		imported:         rootSet{name: RootImport},
-		cursorWorlds:     rootSet{name: RootReplayCursor},
-		pendingWorlds:    rootSet{name: RootPending},
-		payloads:         rootSet{name: RootReplayPayloads},
+		rootLedger:  rootLedger{moves: newRootMoveQueue(false), held: make(map[string]*block.BlockRef), checkpointWorlds: rootSet{name: RootCheckpoint}, imported: rootSet{name: RootImport}, cursorWorlds: rootSet{name: RootReplayCursor}, pendingWorlds: rootSet{name: RootPending}, payloads: rootSet{name: RootReplayPayloads}},
+		deferMoves:  os.Getenv(DeferredRootMoveEnv) == "on",
+		le:          logrus.NewEntry(log),
+		so:          &bucketObject{store: &bucketStore{StoreOps: bkt, LeasedRoots: roots, RootProofs: proofs}},
+		opened:      openedNow(),
+		replayState: newReplayOpening(),
+		pages:       block.NewPendingStore(bkt, maxPending),
 	}
 	return a, collect
 }

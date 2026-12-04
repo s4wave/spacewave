@@ -47,13 +47,13 @@ func newWorldReplay(t *testing.T) (*spaceReplay, *InnerState) {
 
 	// Build the adapter and its replay.
 	a := &Adapter{
-		moves:    newRootMoveQueue(false),
-		le:       logrus.NewEntry(log),
-		opts:     AdapterOptions{Bus: tb.Bus, StepFactorySet: tb.StepFactorySet},
-		bucketID: tb.BucketId,
-		so:       &bucketObject{store: &bucketStore{StoreOps: cursor.GetBucket()}},
-		pages:    block.NewPendingStore(cursor.GetBucket(), 1<<20),
-		cursors:  cursorcodec.New(logrus.NewEntry(log), tb.Bus, tb.StepFactorySet, nil, true),
+		rootLedger: rootLedger{moves: newRootMoveQueue(false)},
+		le:         logrus.NewEntry(log),
+		opts:       AdapterOptions{Bus: tb.Bus, StepFactorySet: tb.StepFactorySet},
+		bucketID:   tb.BucketId,
+		so:         &bucketObject{store: &bucketStore{StoreOps: cursor.GetBucket()}},
+		pages:      block.NewPendingStore(cursor.GetBucket(), 1<<20),
+		cursors:    cursorcodec.New(logrus.NewEntry(log), tb.Bus, tb.StepFactorySet, nil, true),
 	}
 	r := &spaceReplay{a: a, stage: newReplayStage(a.pages)}
 	t.Cleanup(r.close)

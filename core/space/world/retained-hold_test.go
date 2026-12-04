@@ -165,7 +165,7 @@ func testRetainedRootWaits(t *testing.T) {
 	// the Volume still holds each held root after a collection.
 	expect := func(b *Adapter, step string, set []*RetainedRoot, missing []string, unchecked []string, held ...*block.BlockRef) {
 		t.Helper()
-		read := &Adapter{pages: b.pages, held: map[string]*block.BlockRef{RootRetained: b.held[RootRetained]}}
+		read := &Adapter{rootLedger: rootLedger{held: map[string]*block.BlockRef{RootRetained: b.held[RootRetained]}}, pages: b.pages}
 		if err := read.readRetained(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -297,12 +297,10 @@ func testRetainedRootWaits(t *testing.T) {
 	// shows none missing, and its retrier finds P still missing without
 	// pinning the held roots again.
 	b := &Adapter{
-		moves:    newRootMoveQueue(false),
-		le:       a.le,
-		so:       a.so,
-		pages:    block.NewPendingStore(store, 1<<20),
-		held:     make(map[string]*block.BlockRef),
-		retained: newRetainedHold(),
+		rootLedger: rootLedger{moves: newRootMoveQueue(false), held: make(map[string]*block.BlockRef), retained: newRetainedHold()},
+		le:         a.le,
+		so:         a.so,
+		pages:      block.NewPendingStore(store, 1<<20),
 	}
 	unlock, err := b.rootMtx.Lock(ctx)
 	if err != nil {

@@ -172,8 +172,8 @@ func TestInstallHeadRetriesRetainedHold(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
 		a := &Adapter{
-			moves: newRootMoveQueue(false),
-			queue: &opQueue{},
+			rootLedger: rootLedger{moves: newRootMoveQueue(false)},
+			queue:      &opQueue{},
 			replayState: &sobject.SOReplayState{State: &sobject.SOReplayState_CaughtUp{
 				CaughtUp: &sobject.SOReplayCaughtUp{},
 			}},
@@ -203,11 +203,10 @@ func TestInstallHeadRetriesRetainedHold(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &Adapter{
-		moves:  newRootMoveQueue(false),
-		opened: openedNow(),
-		le:     logrus.NewEntry(logrus.New()),
-		pages:  block.NewPendingStore(store, 1<<20),
-		held:   make(map[string]*block.BlockRef),
+		rootLedger: rootLedger{moves: newRootMoveQueue(false), held: make(map[string]*block.BlockRef)},
+		opened:     openedNow(),
+		le:         logrus.NewEntry(logrus.New()),
+		pages:      block.NewPendingStore(store, 1<<20),
 	}
 	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{
 		HeadRef:       &bucket.ObjectRef{RootRef: head},
@@ -333,17 +332,13 @@ func TestInstallHeadRetriesRetainedHold(t *testing.T) {
 	}
 	c2 := &sobject.SOCheckpointInner{Height: 2, Authors: []*sobject.SOOperationPosition{{PeerId: p.GetPeerID().String(), Nonce: 1, OpHash: m.Hash()}}}
 	b := &Adapter{
-		moves:            newRootMoveQueue(false),
-		opened:           openedNow(),
-		replayState:      newReplayOpening(),
-		le:               logrus.NewEntry(logrus.New()),
-		pages:            block.NewPendingStore(block_mock.NewMockStore(0), 1<<20),
-		held:             make(map[string]*block.BlockRef),
-		checkpointWorlds: rootSet{name: RootCheckpoint},
-		cursorWorlds:     rootSet{name: RootReplayCursor},
-		pendingWorlds:    rootSet{name: RootPending},
-		missing:          map[string]struct{}{string(m.Hash()): {}},
-		so:               &advancedSpace{peerID: p.GetPeerID(), latest: &setSnapshot{set: sobject.NewSOOperationSet("space", c2)}},
+		rootLedger:  rootLedger{moves: newRootMoveQueue(false), held: make(map[string]*block.BlockRef), checkpointWorlds: rootSet{name: RootCheckpoint}, cursorWorlds: rootSet{name: RootReplayCursor}, pendingWorlds: rootSet{name: RootPending}},
+		opened:      openedNow(),
+		replayState: newReplayOpening(),
+		le:          logrus.NewEntry(logrus.New()),
+		pages:       block.NewPendingStore(block_mock.NewMockStore(0), 1<<20),
+		missing:     map[string]struct{}{string(m.Hash()): {}},
+		so:          &advancedSpace{peerID: p.GetPeerID(), latest: &setSnapshot{set: sobject.NewSOOperationSet("space", c2)}},
 	}
 	b.replay = &spaceReplay{a: b, stage: newReplayStage(b.pages), base: &InnerState{}}
 	kept, err := b.Install(ctx, &sobject.OrderEvent{Checkpoint: c1, Set: c1Set}, 0, nil)
@@ -516,13 +511,10 @@ func TestResetPayloadsSeesAdmissions(t *testing.T) {
 	// An adapter opened again over the same roots reads the payloads the
 	// root holds, and adds a payload beside them.
 	b := &Adapter{
-		moves:        newRootMoveQueue(false),
-		le:           a.le,
-		opened:       openedNow(),
-		pages:        block.NewPendingStore(a.pages.StoreOps, 1<<20),
-		held:         make(map[string]*block.BlockRef),
-		cursorWorlds: rootSet{name: RootReplayCursor},
-		payloads:     rootSet{name: RootReplayPayloads},
+		rootLedger: rootLedger{moves: newRootMoveQueue(false), held: make(map[string]*block.BlockRef), cursorWorlds: rootSet{name: RootReplayCursor}, payloads: rootSet{name: RootReplayPayloads}},
+		le:         a.le,
+		opened:     openedNow(),
+		pages:      block.NewPendingStore(a.pages.StoreOps, 1<<20),
 	}
 	if err := b.loadRoots(ctx); err != nil {
 		t.Fatal(err)
@@ -626,13 +618,10 @@ func TestResetPayloadsSeesAdmissions(t *testing.T) {
 	}
 	for _, name := range []string{RootReplayPayloads, RootReplayCursor} {
 		c := &Adapter{
-			moves:        newRootMoveQueue(false),
-			le:           a.le,
-			opened:       openedNow(),
-			pages:        block.NewPendingStore(&hiddenBlockStore{StoreOps: b.pages.StoreOps, hide: b.held[name]}, 1<<20),
-			held:         make(map[string]*block.BlockRef),
-			cursorWorlds: rootSet{name: RootReplayCursor},
-			payloads:     rootSet{name: RootReplayPayloads},
+			rootLedger: rootLedger{moves: newRootMoveQueue(false), held: make(map[string]*block.BlockRef), cursorWorlds: rootSet{name: RootReplayCursor}, payloads: rootSet{name: RootReplayPayloads}},
+			le:         a.le,
+			opened:     openedNow(),
+			pages:      block.NewPendingStore(&hiddenBlockStore{StoreOps: b.pages.StoreOps, hide: b.held[name]}, 1<<20),
 		}
 		err := c.loadRoots(ctx)
 		if errors.Is(err, block.ErrNotFound) {
@@ -693,15 +682,11 @@ func TestInstallKeepsLaterCheckpointWorlds(t *testing.T) {
 	ctx := t.Context()
 	store := &flakyRootStore{StoreOps: block_mock.NewMockStore(0), roots: make(map[string]*block.BlockRef)}
 	a := &Adapter{
-		moves:            newRootMoveQueue(false),
-		opened:           openedNow(),
-		replayState:      newReplayOpening(),
-		le:               logrus.NewEntry(logrus.New()),
-		pages:            block.NewPendingStore(store, 1<<20),
-		held:             make(map[string]*block.BlockRef),
-		checkpointWorlds: rootSet{name: RootCheckpoint},
-		cursorWorlds:     rootSet{name: RootReplayCursor},
-		pendingWorlds:    rootSet{name: RootPending},
+		rootLedger:  rootLedger{moves: newRootMoveQueue(false), held: make(map[string]*block.BlockRef), checkpointWorlds: rootSet{name: RootCheckpoint}, cursorWorlds: rootSet{name: RootReplayCursor}, pendingWorlds: rootSet{name: RootPending}},
+		opened:      openedNow(),
+		replayState: newReplayOpening(),
+		le:          logrus.NewEntry(logrus.New()),
+		pages:       block.NewPendingStore(store, 1<<20),
 	}
 	earlier, err := block.BuildBlockRef([]byte("earlier World"), nil)
 	if err != nil {
@@ -840,15 +825,11 @@ func TestTrimKeepsRestoredWorlds(t *testing.T) {
 	ctx := t.Context()
 	store := &flakyRootStore{StoreOps: block_mock.NewMockStore(0), roots: make(map[string]*block.BlockRef)}
 	a := &Adapter{
-		moves:            newRootMoveQueue(false),
-		opened:           openedNow(),
-		replayState:      newReplayOpening(),
-		le:               logrus.NewEntry(logrus.New()),
-		pages:            block.NewPendingStore(store, 1<<20),
-		held:             make(map[string]*block.BlockRef),
-		checkpointWorlds: rootSet{name: RootCheckpoint},
-		cursorWorlds:     rootSet{name: RootReplayCursor},
-		pendingWorlds:    rootSet{name: RootPending},
+		rootLedger:  rootLedger{moves: newRootMoveQueue(false), held: make(map[string]*block.BlockRef), checkpointWorlds: rootSet{name: RootCheckpoint}, cursorWorlds: rootSet{name: RootReplayCursor}, pendingWorlds: rootSet{name: RootPending}},
+		opened:      openedNow(),
+		replayState: newReplayOpening(),
+		le:          logrus.NewEntry(logrus.New()),
+		pages:       block.NewPendingStore(store, 1<<20),
 	}
 	base, err := block.BuildBlockRef([]byte("base World"), nil)
 	if err != nil {
@@ -886,15 +867,11 @@ func TestTrimMovesRootsTogether(t *testing.T) {
 	ctx := t.Context()
 	store := &flakyRootStore{StoreOps: block_mock.NewMockStore(0), roots: make(map[string]*block.BlockRef)}
 	a := &Adapter{
-		moves:            newRootMoveQueue(false),
-		opened:           openedNow(),
-		replayState:      newReplayOpening(),
-		le:               logrus.NewEntry(logrus.New()),
-		pages:            block.NewPendingStore(store, 1<<20),
-		held:             make(map[string]*block.BlockRef),
-		checkpointWorlds: rootSet{name: RootCheckpoint},
-		cursorWorlds:     rootSet{name: RootReplayCursor},
-		pendingWorlds:    rootSet{name: RootPending},
+		rootLedger:  rootLedger{moves: newRootMoveQueue(false), held: make(map[string]*block.BlockRef), checkpointWorlds: rootSet{name: RootCheckpoint}, cursorWorlds: rootSet{name: RootReplayCursor}, pendingWorlds: rootSet{name: RootPending}},
+		opened:      openedNow(),
+		replayState: newReplayOpening(),
+		le:          logrus.NewEntry(logrus.New()),
+		pages:       block.NewPendingStore(store, 1<<20),
 	}
 	ref := func(name string) *block.BlockRef {
 		t.Helper()
@@ -958,15 +935,11 @@ func TestTrimKeepsItsBaseAndSkipsOlderPlans(t *testing.T) {
 	ctx := t.Context()
 	store := &flakyRootStore{StoreOps: block_mock.NewMockStore(0), roots: make(map[string]*block.BlockRef)}
 	a := &Adapter{
-		moves:            newRootMoveQueue(false),
-		opened:           openedNow(),
-		replayState:      newReplayOpening(),
-		le:               logrus.NewEntry(logrus.New()),
-		pages:            block.NewPendingStore(store, 1<<20),
-		held:             make(map[string]*block.BlockRef),
-		checkpointWorlds: rootSet{name: RootCheckpoint},
-		cursorWorlds:     rootSet{name: RootReplayCursor},
-		pendingWorlds:    rootSet{name: RootPending},
+		rootLedger:  rootLedger{moves: newRootMoveQueue(false), held: make(map[string]*block.BlockRef), checkpointWorlds: rootSet{name: RootCheckpoint}, cursorWorlds: rootSet{name: RootReplayCursor}, pendingWorlds: rootSet{name: RootPending}},
+		opened:      openedNow(),
+		replayState: newReplayOpening(),
+		le:          logrus.NewEntry(logrus.New()),
+		pages:       block.NewPendingStore(store, 1<<20),
 	}
 	put := func(name string, children ...*block.BlockRef) *block.BlockRef {
 		t.Helper()
@@ -1467,17 +1440,12 @@ func TestStaleAdapterTrimFails(t *testing.T) {
 	ctx := t.Context()
 	a, collect := newVolumeAdapter(t, 1<<20, time.Nanosecond)
 	b := &Adapter{
-		moves:            newRootMoveQueue(false),
-		le:               a.le,
-		so:               a.so,
-		opened:           openedNow(),
-		replayState:      newReplayOpening(),
-		pages:            block.NewPendingStore(a.so.GetBlockStore().(*bucketStore).StoreOps, 1<<20),
-		held:             make(map[string]*block.BlockRef),
-		checkpointWorlds: rootSet{name: RootCheckpoint},
-		cursorWorlds:     rootSet{name: RootReplayCursor},
-		pendingWorlds:    rootSet{name: RootPending},
-		payloads:         rootSet{name: RootReplayPayloads},
+		rootLedger:  rootLedger{moves: newRootMoveQueue(false), held: make(map[string]*block.BlockRef), checkpointWorlds: rootSet{name: RootCheckpoint}, cursorWorlds: rootSet{name: RootReplayCursor}, pendingWorlds: rootSet{name: RootPending}, payloads: rootSet{name: RootReplayPayloads}},
+		le:          a.le,
+		so:          a.so,
+		opened:      openedNow(),
+		replayState: newReplayOpening(),
+		pages:       block.NewPendingStore(a.so.GetBlockStore().(*bucketStore).StoreOps, 1<<20),
 	}
 	put := func(store block.StoreOps, name string) *block.BlockRef {
 		t.Helper()
@@ -1540,17 +1508,12 @@ func TestStaleAdapterHistoryRewriteFails(t *testing.T) {
 	ctx := t.Context()
 	a, _ := newVolumeAdapter(t, 1<<20, time.Nanosecond)
 	b := &Adapter{
-		moves:            newRootMoveQueue(false),
-		le:               a.le,
-		so:               a.so,
-		opened:           openedNow(),
-		replayState:      newReplayOpening(),
-		pages:            block.NewPendingStore(a.so.GetBlockStore().(*bucketStore).StoreOps, 1<<20),
-		held:             make(map[string]*block.BlockRef),
-		checkpointWorlds: rootSet{name: RootCheckpoint},
-		cursorWorlds:     rootSet{name: RootReplayCursor},
-		pendingWorlds:    rootSet{name: RootPending},
-		payloads:         rootSet{name: RootReplayPayloads},
+		rootLedger:  rootLedger{moves: newRootMoveQueue(false), held: make(map[string]*block.BlockRef), checkpointWorlds: rootSet{name: RootCheckpoint}, cursorWorlds: rootSet{name: RootReplayCursor}, pendingWorlds: rootSet{name: RootPending}, payloads: rootSet{name: RootReplayPayloads}},
+		le:          a.le,
+		so:          a.so,
+		opened:      openedNow(),
+		replayState: newReplayOpening(),
+		pages:       block.NewPendingStore(a.so.GetBlockStore().(*bucketStore).StoreOps, 1<<20),
 	}
 	put := func(name string) *block.BlockRef {
 		t.Helper()
