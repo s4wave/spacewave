@@ -17,10 +17,10 @@ type SettleStatus struct {
 	// Heads holds the log heads, read from the layout State's log_heads
 	// selects.
 	Heads *LogHeads
-	// Freeable reports that the collector's free may run: the Volume is
-	// adopted, the grace period since its adoption passed, and no paged
-	// release is in progress, as Collector.freeable describes.
-	Freeable bool
+	// FreeHold names the check that keeps the collector's free from running
+	// in any generation: the adoption, its grace period, or a paged release,
+	// as Collector.unfreeable describes. FlipHoldNone means the free may run.
+	FreeHold FlipHold
 	// GraceLeft is the time left of the grace period since the adoption, zero
 	// once it passed.
 	GraceLeft time.Duration
@@ -67,7 +67,7 @@ func (c *Collector) SettleStatus(ctx context.Context, limit int) (SettleStatus, 
 		if err != nil {
 			return err
 		}
-		st = SettleStatus{State: state, Freeable: c.freeable(state)}
+		st = SettleStatus{State: state, FreeHold: c.unfreeable(state)}
 		if st.Heads, err = rec.LogHeads(ctx, state); err != nil {
 			return err
 		}

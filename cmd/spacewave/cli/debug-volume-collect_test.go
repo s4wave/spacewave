@@ -106,6 +106,25 @@ func TestDebugVolumeCollect(t *testing.T) {
 		t.Fatal("state reads frees on after a collection without frees")
 	}
 
+	// Turning frees on re-adopts the Volume, so a collection inside the grace
+	// period after it frees nothing and its report names the grace hold.
+	rep, err = collectVolume(ctx, le, path, &store_kvtx.Config{CollectorFrees: true, CollectorGraceDur: "1h"}, collectOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.res.Freed != 0 {
+		t.Fatalf("freed %d inside the grace period", rep.res.Freed)
+	}
+	var held string
+	for _, f := range rep.fields() {
+		if f[0] == "Free held by" {
+			held = f[1]
+		}
+	}
+	if !strings.HasPrefix(held, "the grace period after the adoption") {
+		t.Fatalf("free held by %q, want the grace period", held)
+	}
+
 	// With frees the replaced head goes and the live head stays.
 	rep, err = collectVolume(ctx, le, path, &store_kvtx.Config{CollectorFrees: true, CollectorGraceDur: "1ns"}, collectOpts{})
 	if err != nil {

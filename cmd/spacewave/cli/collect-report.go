@@ -200,6 +200,7 @@ func (r *collectReport) fields() [][2]string {
 		fields = append(fields,
 			[2]string{"Adoption", st.State.GetAdoption().String()},
 			[2]string{"Generation", st.State.GetGeneration().String()},
+			[2]string{"Free held by", freeHeldBy(st, r.frees)},
 		)
 		fields = append(fields, settleStatusFields(st, r.frees, true)...)
 	}
@@ -226,7 +227,6 @@ func settleStatusFields(st *block_gc.SettleStatus, frees, graced bool) [][2]stri
 	var fields [][2]string
 	if graced {
 		fields = [][2]string{
-			{"Freeable", strconv.FormatBool(st.Freeable)},
 			{"Grace left", st.GraceLeft.Round(time.Second).String()},
 		}
 	}
@@ -256,6 +256,27 @@ func settleStatusFields(st *block_gc.SettleStatus, frees, graced bool) [][2]stri
 	}...)
 	fields = appendRefSample(fields, "Front sample", st.FrontSample)
 	return appendRefSample(fields, "Hole sample", st.HoleSample)
+}
+
+// freeHeldBy reports the check that keeps the collector's free from running in
+// the state st read, the check the free step takes in every generation, given
+// whether the collector frees. st must have read the collector's grace period.
+func freeHeldBy(st *block_gc.SettleStatus, frees bool) string {
+	switch hold := st.FreeHold; {
+	case !frees:
+		return "frees are off"
+	case hold == block_gc.FlipHoldNone:
+		return "nothing; the free may run"
+	case hold == block_gc.FlipHoldAdoption:
+		return "the Volume is " + st.State.GetAdoption().String() + "; an adoption must count it first"
+	case hold == block_gc.FlipHoldGrace:
+		left := st.GraceLeft.Round(time.Second).String()
+		return "the grace period after the adoption, " + left + " left; turning frees on re-adopts the Volume, so a collect run right after it frees nothing"
+	case hold == block_gc.FlipHoldRelease:
+		return "a paged release is in progress"
+	default:
+		return hold.String()
+	}
 }
 
 // settleCount formats a count read up to settleStatusLimit.
