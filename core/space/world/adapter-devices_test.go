@@ -1375,10 +1375,15 @@ func TestAdapterObjectSetExpectedRoot(t *testing.T) {
 				}
 				w.dev.write(t, so, data, false, false)
 			}
-			for !objectRoot(ctx, t, eng, "root-set-marker").EqualsRef(staleRef) {
+			// Read the seqno before the marker, so a marker applied between
+			// the two reads is seen at the next check instead of awaited.
+			for {
 				seqno, err := eng.GetSeqno(ctx)
 				if err != nil {
 					t.Fatal(err)
+				}
+				if objectRoot(ctx, t, eng, "root-set-marker").EqualsRef(staleRef) {
+					break
 				}
 				if _, err := eng.WaitSeqno(ctx, seqno+1); err != nil {
 					t.Fatal(err)
