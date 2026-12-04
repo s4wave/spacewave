@@ -79,6 +79,25 @@ func signerIDs(signers []peer.ID) map[string]struct{} {
 // Admit checks ptr and raises the admitted floor to its checkpoint. A nil ptr,
 // an absent pointer, is admitted only before any checkpoint was.
 func (t *PointerTrust) Admit(ptr *cdn.CdnRootPointer) error {
+	return t.admit(ptr, true)
+}
+
+// Restore raises the admitted floor to ptr's checkpoint, a pointer this
+// reader admitted before and stored, such as across a restart. It must carry
+// a valid signature bound to the Space, but its signer is not checked, so a
+// pointer whose signer has since left the trusted set still sets the floor:
+// an older checkpoint from a signer still trusted stays refused. A lower or
+// conflicting checkpoint is refused as by Admit.
+func (t *PointerTrust) Restore(ptr *cdn.CdnRootPointer) error {
+	if ptr == nil {
+		return nil
+	}
+	return t.admit(ptr, false)
+}
+
+// admit checks ptr, requiring a trusted signer when signed is set, and
+// raises the admitted floor to its checkpoint.
+func (t *PointerTrust) admit(ptr *cdn.CdnRootPointer, signed bool) error {
 	// A reader without trusted signers admits every pointer.
 	if t == nil {
 		return nil
@@ -94,7 +113,7 @@ func (t *PointerTrust) Admit(ptr *cdn.CdnRootPointer) error {
 		return nil
 	}
 
-	// Authenticate the checkpoint and require a trusted signer.
+	// Authenticate the checkpoint.
 	checkpoint := ptr.GetCheckpoint()
 	if checkpoint == nil {
 		return errors.Wrap(ErrRootPointerUntrusted, "root pointer has no checkpoint")
@@ -103,9 +122,17 @@ func (t *PointerTrust) Admit(ptr *cdn.CdnRootPointer) error {
 	if err != nil {
 		return errors.Wrap(ErrRootPointerUntrusted, err.Error())
 	}
+
+	// Verify passes a commit-only checkpoint without checking its commit, so
+	// a checkpoint with no verified signer is refused even when restoring.
+	if len(signers) == 0 {
+		return errors.Wrap(ErrRootPointerUntrusted, "checkpoint has no verified signature")
+	}
+
+	// Require a trusted signer unless restoring.
 	t.mtx.Lock()
 	defer t.mtx.Unlock()
-	if !slices.ContainsFunc(signers, func(signer string) bool { _, ok := t.signers[signer]; return ok }) {
+	if signed && !slices.ContainsFunc(signers, func(signer string) bool { _, ok := t.signers[signer]; return ok }) {
 		return ErrRootPointerUntrusted
 	}
 

@@ -1390,13 +1390,14 @@ func TestCdnBlockStoreKeepsCheckpointFloorAcrossRestart(t *testing.T) {
 
 	// Open stores over one pointer store, trusting the signer.
 	pointerStore := &failingKvtxStore{Store: store_kvtx_inmem.NewStore()}
+	trusted := []peer.ID{signer}
 	open := func() *CdnBlockStore {
 		bs, err := NewCdnBlockStore(Options{
 			CdnBaseURL:        hs.URL,
 			SpaceID:           testSpaceID,
 			HttpClient:        hs.Client(),
 			PointerStore:      pointerStore,
-			CheckpointSigners: []peer.ID{signer},
+			CheckpointSigners: trusted,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -1431,5 +1432,30 @@ func TestCdnBlockStoreKeepsCheckpointFloorAcrossRestart(t *testing.T) {
 	// SetPointer applies the same floor.
 	if err := second.SetPointer(h1); !errors.Is(err, ErrRootPointerRollback) {
 		t.Fatalf("SetPointer older checkpoint: %v", err)
+	}
+	second.Close()
+
+	// The stored checkpoint's signer leaves the trusted set, and the CDN
+	// serves an older checkpoint from the signer that replaced it. The
+	// restarted store keeps the stored floor: it refuses the older checkpoint
+	// and serves the stored one.
+	nextKey, next := newTestSigner(t)
+	trusted = []peer.ID{next}
+	srv.pointer = encodePointer(t, signedTestPointer(t, nextKey, 1, 1))
+	third := open()
+	if err := third.EnsureDecodedBlockCacheFresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := third.Pointer(); !got.EqualVT(h2) {
+		t.Fatalf("store after the signer change serves %v, want stored checkpoint 2", got)
+	}
+	if err := third.SetPointer(signedTestPointer(t, nextKey, 1, 1)); !errors.Is(err, ErrRootPointerRollback) {
+		t.Fatalf("SetPointer older checkpoint from the new signer: %v", err)
+	}
+
+	// The new signer's next checkpoint is admitted.
+	h3 := signedTestPointer(t, nextKey, 3, 1)
+	if err := third.SetPointer(h3); err != nil {
+		t.Fatal(err)
 	}
 }
