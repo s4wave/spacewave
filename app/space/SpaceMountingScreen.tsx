@@ -67,16 +67,18 @@ export function SpaceMountingScreen({
   )
 }
 
-// SpaceMountStepper presents the four watched mount phases.
+// SpaceMountStepper presents the four watched mount phases. Each column has
+// one fixed width so the dots sit on an even grid, and every label state
+// keeps at least 4.5:1 contrast at the 12px text floor.
 function SpaceMountStepper({ current }: { current: SpaceMountStage }) {
   const currentIndex = spaceMountStageIndex(current)
   return (
-    <div className="flex items-start justify-center gap-5">
+    <div className="flex items-start justify-center gap-2">
       {spaceMountStages.map((entry, i) => {
         const isComplete = i < currentIndex
         const isActive = i === currentIndex
         return (
-          <div key={entry.id} className="flex flex-col items-center gap-2">
+          <div key={entry.id} className="flex w-18 flex-col items-center gap-2">
             <span
               className={cn(
                 'relative size-2 rounded-full transition-colors duration-300',
@@ -92,10 +94,10 @@ function SpaceMountStepper({ current }: { current: SpaceMountStage }) {
             </span>
             <span
               className={cn(
-                'micro-text font-medium tracking-widest uppercase transition-colors select-none',
-                isComplete && 'text-foreground-alt/55',
+                'text-xs font-medium tracking-wider uppercase transition-colors select-none',
+                isComplete && 'text-foreground-alt/80',
                 isActive && 'text-foreground',
-                !isComplete && !isActive && 'text-foreground-alt/35',
+                !isComplete && !isActive && 'text-foreground-alt/60',
               )}
             >
               {entry.label}
