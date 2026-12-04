@@ -24,12 +24,13 @@ func (s *CdnBlockStore) stalePointer(ctx context.Context, cached *cdn.CdnRootPoi
 		return nil, fetchErr
 	}
 
-	// Prefer the pointer this store fetched, then the stored one.
+	// Prefer the pointer this store fetched, then the stored one when the
+	// pointer trust admits it.
 	ptr := cached
 	if ptr == nil {
 		var err error
 		ptr, err = s.readStoredPointer(ctx)
-		if err != nil || ptr == nil {
+		if err != nil || ptr == nil || s.root.Trust().Admit(ptr) != nil {
 			return nil, fetchErr
 		}
 	}

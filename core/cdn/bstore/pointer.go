@@ -76,6 +76,8 @@ type RootPointerFetcher struct {
 	url string
 	// spaceID is the Space the pointer must belong to.
 	spaceID string
+	// trust admits each decoded pointer. Nil admits every pointer.
+	trust *PointerTrust
 
 	// mtx guards etag and pointer.
 	mtx sync.Mutex
@@ -87,8 +89,9 @@ type RootPointerFetcher struct {
 }
 
 // NewRootPointerFetcher constructs a fetcher for spaceID's root pointer under
-// cdnBaseURL. A nil httpCli selects http.DefaultClient.
-func NewRootPointerFetcher(httpCli *http.Client, cdnBaseURL, spaceID string) *RootPointerFetcher {
+// cdnBaseURL. A nil httpCli selects http.DefaultClient. A nil trust admits
+// every pointer.
+func NewRootPointerFetcher(httpCli *http.Client, cdnBaseURL, spaceID string, trust *PointerTrust) *RootPointerFetcher {
 	if httpCli == nil {
 		httpCli = http.DefaultClient
 	}
@@ -96,13 +99,20 @@ func NewRootPointerFetcher(httpCli *http.Client, cdnBaseURL, spaceID string) *Ro
 		cli:     httpCli,
 		url:     strings.TrimRight(cdnBaseURL, "/") + rootPointerPath(spaceID),
 		spaceID: spaceID,
+		trust:   trust,
 	}
+}
+
+// Trust returns the fetcher's pointer trust, nil when it admits every pointer.
+func (f *RootPointerFetcher) Trust() *PointerTrust {
+	return f.trust
 }
 
 // Fetch fetches and decodes the Space's root pointer, sending If-None-Match
 // with the last response's ETag so the origin can answer 304 Not Modified, in
 // which case Fetch returns the last decoded pointer. Returns nil, nil on 404 so
-// callers can treat fresh Spaces as empty. A failed fetch keeps the last
+// callers can treat fresh Spaces as empty. The fetcher's trust admits each
+// returned pointer and each 404. A failed or refused fetch keeps the last
 // pointer and validator for the next attempt.
 func (f *RootPointerFetcher) Fetch(ctx context.Context) (*cdn.CdnRootPointer, error) {
 	// Validate the requested Space.
@@ -127,8 +137,14 @@ func (f *RootPointerFetcher) Fetch(ctx context.Context) (*cdn.CdnRootPointer, er
 		if prev == nil {
 			return nil, errors.New("cdn root pointer not modified before any fetch")
 		}
+		if err := f.trust.Admit(prev); err != nil {
+			return nil, err
+		}
 		return prev.CloneVT(), nil
 	case http.StatusNotFound:
+		if err := f.trust.Admit(nil); err != nil {
+			return nil, err
+		}
 		f.store("", nil)
 		return nil, nil
 	case http.StatusOK:
@@ -151,13 +167,17 @@ func (f *RootPointerFetcher) Fetch(ctx context.Context) (*cdn.CdnRootPointer, er
 		return nil, errors.New("cdn root pointer failed packedmsg decode")
 	}
 
-	// Decode the CDN pointer and verify that it belongs to the requested Space.
+	// Decode the CDN pointer, verify that it belongs to the requested Space,
+	// and admit it through the fetcher's trust.
 	pointer := &cdn.CdnRootPointer{}
 	if err := pointer.UnmarshalVT(raw); err != nil {
 		return nil, errors.Wrap(err, "unmarshaling cdn root pointer")
 	}
 	if pointer.GetSpaceId() != f.spaceID {
 		return nil, errors.Errorf("cdn root pointer space id mismatch: want %q got %q", f.spaceID, pointer.GetSpaceId())
+	}
+	if err := f.trust.Admit(pointer); err != nil {
+		return nil, err
 	}
 
 	// Remember the decoded pointer under its validator for the next fetch.

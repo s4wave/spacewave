@@ -88,6 +88,12 @@ type Config struct {
 	// cdn_base_url then serves only the root pointer, when
 	// root_pointer_base_url is empty.
 	PrivateSpace bool `protobuf:"varint,9,opt,name=private_space,json=privateSpace,proto3" json:"privateSpace,omitempty"`
+	// CheckpointSignerPeerIds are the peers trusted to sign the Space's
+	// checkpoints. When set, the mount reads a root pointer only if one of them
+	// signed its checkpoint and its height is not behind one already read, so
+	// whoever serves the pointer cannot substitute or roll back the World. An
+	// empty list reads every pointer unverified.
+	CheckpointSignerPeerIds []string `protobuf:"bytes,10,rep,name=checkpoint_signer_peer_ids,json=checkpointSignerPeerIds,proto3" json:"checkpointSignerPeerIds,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -159,6 +165,13 @@ func (x *Config) GetPrivateSpace() bool {
 	return false
 }
 
+func (x *Config) GetCheckpointSignerPeerIds() []string {
+	if x != nil {
+		return x.CheckpointSignerPeerIds
+	}
+	return nil
+}
+
 func (m *RefreshRequest) CloneVT() *RefreshRequest {
 	if m == nil {
 		return (*RefreshRequest)(nil)
@@ -205,6 +218,7 @@ func (m *Config) CloneVT() *Config {
 	r.SuppliedBlockStoreId = m.SuppliedBlockStoreId
 	r.RootPointerBaseUrl = m.RootPointerBaseUrl
 	r.PrivateSpace = m.PrivateSpace
+	r.CheckpointSignerPeerIds = protobuf_go_lite.CloneSlice(m.CheckpointSignerPeerIds)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -286,6 +300,9 @@ func (this *Config) EqualVT(that *Config) bool {
 		return false
 	}
 	if this.PrivateSpace != that.PrivateSpace {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.CheckpointSignerPeerIds, that.CheckpointSignerPeerIds) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -436,6 +453,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("privateSpace")
 		s.WriteBool(x.PrivateSpace)
 	}
+	if len(x.CheckpointSignerPeerIds) > 0 || s.HasField("checkpointSignerPeerIds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("checkpointSignerPeerIds")
+		s.WriteStringArray(x.CheckpointSignerPeerIds)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -480,6 +502,13 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "private_space", "privateSpace":
 			s.AddField("private_space")
 			x.PrivateSpace = s.ReadBool()
+		case "checkpoint_signer_peer_ids", "checkpointSignerPeerIds":
+			s.AddField("checkpoint_signer_peer_ids")
+			if s.ReadNil() {
+				x.CheckpointSignerPeerIds = nil
+				return
+			}
+			x.CheckpointSignerPeerIds = s.ReadStringArray()
 		}
 	})
 }
@@ -592,6 +621,13 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.CheckpointSignerPeerIds) > 0 {
+		for iNdEx := len(m.CheckpointSignerPeerIds) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.CheckpointSignerPeerIds[iNdEx])
+			i--
+			dAtA[i] = 0x52
+		}
+	}
 	if m.PrivateSpace {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.PrivateSpace)
 		i--
@@ -677,6 +713,7 @@ func (m *Config) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SuppliedBlockStoreId)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RootPointerBaseUrl)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.PrivateSpace)
+	n += protobuf_go_lite.SizeStringSlice(1, m.CheckpointSignerPeerIds)
 	n += len(m.unknownFields)
 	return n
 }
@@ -756,6 +793,14 @@ func (x *Config) MarshalProtoText() string {
 	if x.PrivateSpace != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "private_space")
 		protobuf_go_lite.TextWriteBool(&sb, x.PrivateSpace)
+	}
+	if len(x.CheckpointSignerPeerIds) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "checkpoint_signer_peer_ids")
+		for i, v := range x.CheckpointSignerPeerIds {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -979,6 +1024,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.PrivateSpace = bool(v)
+		case 10:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CheckpointSignerPeerIds", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CheckpointSignerPeerIds = append(m.CheckpointSignerPeerIds, v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

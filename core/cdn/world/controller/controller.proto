@@ -54,4 +54,10 @@ message Config {
   // cdn_base_url then serves only the root pointer, when
   // root_pointer_base_url is empty.
   bool private_space = 9;
+  // CheckpointSignerPeerIds are the peers trusted to sign the Space's
+  // checkpoints. When set, the mount reads a root pointer only if one of them
+  // signed its checkpoint and its height is not behind one already read, so
+  // whoever serves the pointer cannot substitute or roll back the World. An
+  // empty list reads every pointer unverified.
+  repeated string checkpoint_signer_peer_ids = 10;
 }

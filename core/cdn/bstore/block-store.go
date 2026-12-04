@@ -95,7 +95,7 @@ func NewCdnBlockStore(opts Options) (*CdnBlockStore, error) {
 	// Assemble the CDN block store.
 	return &CdnBlockStore{
 		opts:          opts,
-		root:          NewRootPointerFetcher(cli, RootPointerBaseURL(opts.CdnBaseURL, opts.RootPointerBaseURL), opts.SpaceID),
+		root:          NewRootPointerFetcher(cli, RootPointerBaseURL(opts.CdnBaseURL, opts.RootPointerBaseURL), opts.SpaceID, NewPointerTrust(opts.SpaceID, opts.CheckpointSigners)),
 		opener:        opener,
 		memCache:      memCache,
 		pfs:           pfs,
@@ -322,10 +322,20 @@ func (s *CdnBlockStore) Invalidate() {
 	})
 }
 
-// SetPointer replaces the cached pointer without issuing a network request.
-// Callers use it after receiving a CDN root-change signal on an external channel.
-func (s *CdnBlockStore) SetPointer(ptr *cdn.CdnRootPointer) {
-	s.setPointer(context.Background(), ptr)
+// SetPointer replaces the cached pointer without issuing a network request,
+// once the store's pointer trust admits it. Callers use it after receiving a
+// CDN root-change signal on an external channel.
+func (s *CdnBlockStore) SetPointer(ptr *cdn.CdnRootPointer) error {
+	// Admit the pointer before it replaces the manifest.
+	if err := s.root.Trust().Admit(ptr); err != nil {
+		return err
+	}
+
+	// Publish the admitted pointer.
+	if _, published := s.setPointer(context.Background(), ptr); !published {
+		return packfile_store.ErrPackfileStoreClosed
+	}
+	return nil
 }
 
 // EnsureDecodedBlockCacheFresh refreshes pointer state before decoded cache reads.
@@ -474,10 +484,19 @@ func (s *CdnBlockStore) loadPointer(ctx context.Context) (*cdn.CdnRootPointer, e
 			continue
 		}
 
+		// Before the first fetch, raise the pointer trust's floor to the stored
+		// pointer, so a restarted reader refuses a pointer older than one it
+		// read before. A stored pointer the trust refuses leaves the floor.
+		prev := s.Pointer()
+		if trust := s.root.Trust(); prev == nil && trust != nil {
+			if stored, err := s.readStoredPointer(ctx); err == nil && stored != nil {
+				_ = trust.Admit(stored)
+			}
+		}
+
 		// Fetch, publish, and store the CDN pointer for the shared request. The
 		// stored pointer only serves later outages, so failing to store it
 		// leaves this read unaffected.
-		prev := s.Pointer()
 		ptr, err := s.root.Fetch(ctx)
 		if err == nil {
 			if _, published := s.setPointer(ctx, ptr); !published {
