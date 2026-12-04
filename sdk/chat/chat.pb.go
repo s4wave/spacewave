@@ -47,6 +47,15 @@ type ChatChannel struct {
 	// CreatorAuthor is the agent or tool that created the channel for the
 	// creator peer, as in ChatMessage.author. Empty when the person created it.
 	CreatorAuthor string `protobuf:"bytes,10,opt,name=creator_author,json=creatorAuthor,proto3" json:"creatorAuthor,omitempty"`
+	// HeadChain is the prefix chain over the first head_chain_count message
+	// keys. Any change to the order of the history changes it, including a
+	// replay that keeps message_count, so the channel object changes with the
+	// order. Empty on a channel no append has written it to.
+	HeadChain []byte `protobuf:"bytes,11,opt,name=head_chain,json=headChain,proto3" json:"headChain,omitempty"`
+	// HeadChainCount is the message count head_chain covers. A build that does
+	// not know head_chain appends without updating it, so a head_chain_count
+	// other than message_count marks the head chain stale.
+	HeadChainCount uint64 `protobuf:"varint,12,opt,name=head_chain_count,json=headChainCount,proto3" json:"headChainCount,omitempty"`
 }
 
 func (x *ChatChannel) Reset() {
@@ -123,6 +132,20 @@ func (x *ChatChannel) GetCreatorAuthor() string {
 		return x.CreatorAuthor
 	}
 	return ""
+}
+
+func (x *ChatChannel) GetHeadChain() []byte {
+	if x != nil {
+		return x.HeadChain
+	}
+	return nil
+}
+
+func (x *ChatChannel) GetHeadChainCount() uint64 {
+	if x != nil {
+		return x.HeadChainCount
+	}
+	return 0
 }
 
 // ChatMessage is a chat message world object linked to a channel.
@@ -606,9 +629,11 @@ func (m *ChatChannel) CloneVT() *ChatChannel {
 	r.EncryptionAlgorithm = m.EncryptionAlgorithm
 	r.ThreadHeadKey = m.ThreadHeadKey
 	r.CreatorAuthor = m.CreatorAuthor
+	r.HeadChainCount = m.HeadChainCount
 	r.CreatedAt = protobuf_go_lite.CloneVTValue(m.CreatedAt)
 	r.ReadPositions = protobuf_go_lite.CloneVTMap(m.ReadPositions)
 	r.ThreadIndexedMessageCount = protobuf_go_lite.ClonePtr(m.ThreadIndexedMessageCount)
+	r.HeadChain = protobuf_go_lite.CloneBytes(m.HeadChain)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -811,6 +836,12 @@ func (this *ChatChannel) EqualVT(that *ChatChannel) bool {
 		return false
 	}
 	if this.CreatorAuthor != that.CreatorAuthor {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.HeadChain, that.HeadChain) {
+		return false
+	}
+	if this.HeadChainCount != that.HeadChainCount {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1194,6 +1225,16 @@ func (x *ChatChannel) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("creatorAuthor")
 		s.WriteString(x.CreatorAuthor)
 	}
+	if len(x.HeadChain) > 0 || s.HasField("headChain") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("headChain")
+		s.WriteBytes(x.HeadChain)
+	}
+	if x.HeadChainCount != 0 || s.HasField("headChainCount") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("headChainCount")
+		s.WriteUint64(x.HeadChainCount)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1259,6 +1300,12 @@ func (x *ChatChannel) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "creator_author", "creatorAuthor":
 			s.AddField("creator_author")
 			x.CreatorAuthor = s.ReadString()
+		case "head_chain", "headChain":
+			s.AddField("head_chain")
+			x.HeadChain = s.ReadBytes()
+		case "head_chain_count", "headChainCount":
+			s.AddField("head_chain_count")
+			x.HeadChainCount = s.ReadUint64()
 		}
 	})
 }
@@ -1939,6 +1986,16 @@ func (m *ChatChannel) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.HeadChainCount != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.HeadChainCount))
+		i--
+		dAtA[i] = 0x60
+	}
+	if len(m.HeadChain) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.HeadChain)
+		i--
+		dAtA[i] = 0x5a
+	}
 	if len(m.CreatorAuthor) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.CreatorAuthor)
 		i--
@@ -2540,6 +2597,8 @@ func (m *ChatChannel) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ThreadHeadKey)
 	n += protobuf_go_lite.SizeVarintPtr(1, m.ThreadIndexedMessageCount)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CreatorAuthor)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.HeadChain)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.HeadChainCount)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2763,6 +2822,14 @@ func (x *ChatChannel) MarshalProtoText() string {
 	if x.CreatorAuthor != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "creator_author")
 		protobuf_go_lite.TextWriteString(&sb, x.CreatorAuthor)
+	}
+	if len(x.HeadChain) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "head_chain")
+		protobuf_go_lite.TextWriteBytes(&sb, x.HeadChain)
+	}
+	if x.HeadChainCount != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "head_chain_count")
+		protobuf_go_lite.TextWriteUint(&sb, x.HeadChainCount)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -3176,6 +3243,23 @@ func (m *ChatChannel) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.CreatorAuthor = v
+		case 11:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HeadChain", wireType)
+			}
+			m.HeadChain, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.HeadChain, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 12:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HeadChainCount", wireType)
+			}
+			m.HeadChainCount = 0
+			m.HeadChainCount, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -1,10 +1,14 @@
 package spacewave_chat
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"slices"
 	"testing"
+
+	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/world"
 )
 
 // TestAdversaryRefusalKeepsCountNoWake installs a merged order in which a
@@ -91,5 +95,93 @@ func TestAdversaryTornRead(t *testing.T) {
 		}
 		drain(t, cur, m, 50, got)
 		checkAll(t, m, got, fmt.Sprint("torn at ", at))
+	}
+}
+
+// TestAdversaryStaleHeadChain appends as a build that does not know the head
+// chain does: the message count and page move, and the head chain stays
+// where it was. A watcher must deliver that entry once and keep up, the next
+// append must refold the head from the pages, and the page that append starts
+// must record the true chain below it, so no reader rewinds forever.
+func TestAdversaryStaleHeadChain(t *testing.T) {
+	c := newReorderChannel(t)
+	names := []string{"b0"}
+	for i := 1; i < chatMessagePageSize-1; i++ {
+		names = append(names, fmt.Sprint("b", i))
+		c.send(reorderSend{"bob", names[i]})
+	}
+	w := c.watch()
+	w.expect("first batch", names[:defaultMessageListLimit]...)
+	w.expect("rest of the first page", names[defaultMessageListLimit:]...)
+
+	// Append the page's last entry as the older build, restoring the head
+	// chain it would have carried through unchanged.
+	stale := readTestChannel(t, c)
+	chainWrites = false
+	c.send(reorderSend{"alice", "a63"})
+	chainWrites = true
+	names = append(names, "a63")
+	writeTestChannel(t, c, func(channel *ChatChannel) {
+		channel.HeadChain, channel.HeadChainCount = stale.GetHeadChain(), stale.GetHeadChainCount()
+	})
+	w.expect("older build's append", "a63")
+
+	// The next append starts page 1 on the refolded head.
+	c.send(reorderSend{"carol", "c64"})
+	names = append(names, "c64")
+	w.expect("append after the stale head", "c64")
+	keys := c.named(names...)
+	head := ChannelChain{}.Fold(keys)
+	if got := readTestChannel(t, c); got.GetHeadChainCount() != uint64(len(keys)) || !bytes.Equal(got.GetHeadChain(), head[:]) {
+		t.Fatalf("head chain covers %d entries and differs from the fold of the pages", got.GetHeadChainCount())
+	}
+	for _, at := range []uint64{chatMessagePageSize, uint64(len(keys))} {
+		base, _, _, ok, err := c.people["bob"].readSpan(t.Context(), at, 1)
+		if err != nil || !ok {
+			t.Fatalf("read at %d: %v", at, err)
+		}
+		if want := (ChannelChain{}).Fold(keys[:at]); base != want {
+			t.Fatalf("chain below %d differs from the fold of the keys", at)
+		}
+	}
+}
+
+// readTestChannel reads the reorder channel's record.
+func readTestChannel(t *testing.T, c *reorderChannel) *ChatChannel {
+	t.Helper()
+	channel, err := world.LookupObjectBody[ChatChannel](c.ctx, c.ws, GeneralChannelKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return channel
+}
+
+// writeTestChannel rewrites the reorder channel's record with edit.
+func writeTestChannel(t *testing.T, c *reorderChannel, edit func(*ChatChannel)) {
+	t.Helper()
+	tx, err := c.eng.NewTransaction(c.ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	obj, _, err := tx.GetObject(c.ctx, GeneralChannelKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = world.AccessObjectState(c.ctx, obj, true, func(bcs *block.Cursor) error {
+		channel, err := block.UnmarshalBlock[ChatChannel](c.ctx, bcs)
+		if err != nil {
+			return err
+		}
+		edit(channel)
+		bcs.SetBlock(channel, true)
+		return nil
+	})
+	world.ReleaseObjectState(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(c.ctx); err != nil {
+		t.Fatal(err)
 	}
 }

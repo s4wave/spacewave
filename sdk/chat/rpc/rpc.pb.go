@@ -1036,8 +1036,8 @@ func (m *ListMessagesResponse) CloneVT() *ListMessagesResponse {
 	}
 	r := new(ListMessagesResponse)
 	r.HasMore = m.HasMore
-	r.BaseChain = protobuf_go_lite.CloneBytes(m.BaseChain)
 	r.Messages = protobuf_go_lite.CloneVTSlice(m.Messages)
+	r.BaseChain = protobuf_go_lite.CloneBytes(m.BaseChain)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}

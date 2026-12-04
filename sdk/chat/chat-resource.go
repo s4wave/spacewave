@@ -394,7 +394,8 @@ func (r *ChatResource) WatchMessages(
 		}
 
 		// Resume when the channel changes or the client releases its stream.
-		// Every append bumps the channel's message count.
+		// Every append and every reorder of the history changes the channel's
+		// head chain, and so its root, even at the same revision.
 		if err := world.WaitObjectChange(ctx, r.ws, seen); err != nil {
 			return err
 		}
@@ -1150,6 +1151,7 @@ func (r *ChatResource) appendChannelMessageKey(ctx context.Context, ws world.Wor
 
 	// Allocate the next position, retaining a caller's stable send identity.
 	var index uint64
+	var below ChannelChain
 	_, _, err = world.AccessObjectState(ctx, obj, true, func(bcs *block.Cursor) error {
 		// Load the mutable channel and apply the message's state change.
 		channel, err := block.UnmarshalBlock[ChatChannel](ctx, bcs)
@@ -1168,6 +1170,18 @@ func (r *ChatResource) appendChannelMessageKey(ctx context.Context, ws world.Wor
 		if msgKey == "" {
 			msgKey = r.messageKey(index)
 		}
+
+		// Extend the head chain over the new key, folding it once from the
+		// pages on a channel whose appends did not keep it.
+		channel.HeadChain, channel.HeadChainCount = nil, 0
+		if chainWrites {
+			below, err = r.headChain(ctx, ws, channel)
+			if err != nil {
+				return err
+			}
+			head := below.Next(msgKey)
+			channel.HeadChain, channel.HeadChainCount = head[:], index+1
+		}
 		channel.MessageCount = index + 1
 		bcs.SetBlock(channel, true)
 		return nil
@@ -1177,14 +1191,26 @@ func (r *ChatResource) appendChannelMessageKey(ctx context.Context, ws world.Wor
 	}
 
 	// Add the accepted key to its bounded page in the same transaction.
-	if err := r.appendMessagePageKey(ctx, ws, index, msgKey); err != nil {
+	if err := r.appendMessagePageKey(ctx, ws, index, msgKey, below); err != nil {
 		return 0, "", err
 	}
 	return index, msgKey, nil
 }
 
+// headChain returns the chain over the channel's messages: its stored head
+// chain when that covers message_count, or else the chain folded from its
+// pages.
+func (r *ChatResource) headChain(ctx context.Context, ws world.WorldState, channel *ChatChannel) (ChannelChain, error) {
+	var head ChannelChain
+	count := channel.GetMessageCount()
+	if count == 0 || (channel.GetHeadChainCount() == count && copy(head[:], channel.GetHeadChain()) == len(head)) {
+		return head, nil
+	}
+	return r.chainAt(ctx, ws, count)
+}
+
 // appendMessagePageKey appends one key to its bounded channel page.
-func (r *ChatResource) appendMessagePageKey(ctx context.Context, ws world.WorldState, index uint64, msgKey string) error {
+func (r *ChatResource) appendMessagePageKey(ctx context.Context, ws world.WorldState, index uint64, msgKey string, below ChannelChain) error {
 	// Open or create the page containing this accepted position.
 	pageKey := r.messagePageKey(index / chatMessagePageSize)
 	obj, found, err := ws.GetObject(ctx, pageKey)
@@ -1214,13 +1240,10 @@ func (r *ChatResource) appendMessagePageKey(ctx context.Context, ws world.WorldS
 			page = &ChatMessagePage{}
 		}
 
-		// A new page records the chain below it, from the full page before it.
-		if len(page.GetMessageKeys()) == 0 && index != 0 {
-			base, err := r.chainAt(ctx, ws, index)
-			if err != nil {
-				return err
-			}
-			page.BaseChain = base[:]
+		// A new page records the chain below it, the channel's head before
+		// this append.
+		if chainWrites && len(page.GetMessageKeys()) == 0 && index != 0 {
+			page.BaseChain = below[:]
 		}
 
 		// Retain the accepted message key in the page block.
@@ -1340,8 +1363,14 @@ func (r *ChatResource) readSpan(ctx context.Context, start, limit uint64) (Chann
 		return ChannelChain{}, nil, count, false, nil
 	}
 
-	// Read the chain below start, then the keys from start.
-	base, err := r.chainAt(ctx, ws, start)
+	// Read the chain below start, the channel's head chain at its end, then
+	// the keys from start.
+	var base ChannelChain
+	if start == count {
+		base, err = r.headChain(ctx, ws, channel)
+	} else {
+		base, err = r.chainAt(ctx, ws, start)
+	}
 	if err != nil {
 		return ChannelChain{}, nil, 0, false, err
 	}

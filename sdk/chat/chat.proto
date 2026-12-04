@@ -39,6 +39,15 @@ message ChatChannel {
   // CreatorAuthor is the agent or tool that created the channel for the
   // creator peer, as in ChatMessage.author. Empty when the person created it.
   string creator_author = 10;
+  // HeadChain is the prefix chain over the first head_chain_count message
+  // keys. Any change to the order of the history changes it, including a
+  // replay that keeps message_count, so the channel object changes with the
+  // order. Empty on a channel no append has written it to.
+  bytes head_chain = 11;
+  // HeadChainCount is the message count head_chain covers. A build that does
+  // not know head_chain appends without updating it, so a head_chain_count
+  // other than message_count marks the head chain stale.
+  uint64 head_chain_count = 12;
 }
 
 // ChatMessage is a chat message world object linked to a channel.

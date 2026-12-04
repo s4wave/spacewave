@@ -4756,7 +4756,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/chat": {
-          "hash": "398c236038832d1a04c8259859976ee87838e158558751b9f31517bc09bd79bf",
+          "hash": "1cedf543823f1f7f8e7deaac409ab3a3c8cb16d358043d7aa669a2b881eafda7",
           "generatedFiles": [
             "sdk/chat/chat.pb.go",
             "sdk/chat/chat.pb.ts",
@@ -4778,7 +4778,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/chat/rpc": {
-          "hash": "ca0736454d919453a78f9702c49b67449db7e5c22f9391368775bda40cdd404b",
+          "hash": "5107b6d6e86b8ef8e1a49c9149d3dd0677fce21996132dc15d7cb1b63594f400",
           "generatedFiles": [
             "sdk/chat/rpc/rpc.pb.go",
             "sdk/chat/rpc/rpc.pb.ts",

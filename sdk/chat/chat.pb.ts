@@ -65,6 +65,19 @@ export interface ChatChannel {
    * creator peer, as in ChatMessage.author. Empty when the person created it.
    */
   creatorAuthor?: string
+  /**
+   * HeadChain is the prefix chain over the first head_chain_count message
+   * keys. Any change to the order of the history changes it, including a
+   * replay that keeps message_count, so the channel object changes with the
+   * order. Empty on a channel no append has written it to.
+   */
+  headChain?: Uint8Array
+  /**
+   * HeadChainCount is the message count head_chain covers. A build that does
+   * not know head_chain appends without updating it, so a head_chain_count
+   * other than message_count marks the head chain stale.
+   */
+  headChainCount?: bigint
 }
 
 export const ChatChannel: MessageType<ChatChannel> =
@@ -81,6 +94,8 @@ export const ChatChannel: MessageType<ChatChannel> =
       [8, 'thread_head_key', 9],
       [9, 'thread_indexed_message_count', 4, 4],
       [10, 'creator_author', 9],
+      [11, 'head_chain', 12],
+      [12, 'head_chain_count', 4],
     ],
   )
 
