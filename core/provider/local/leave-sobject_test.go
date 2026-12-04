@@ -143,7 +143,12 @@ func TestNativeSpaceLeave(t *testing.T) {
 		t.Fatalf("departed copy lost read checkpoint: %v", err)
 	}
 	if !checkpoint.Config.EqualVT(before.GetConfig()) {
-		t.Fatal("checkpoint audience differs from the readable native snapshot")
+		t.Fatalf(
+			"checkpoint audience differs from the readable native snapshot: checkpoint seqno %d with %d participants, snapshot seqno %d with %d, owner after the leave seqno %d",
+			checkpoint.Config.GetConfigChainSeqno(), len(checkpoint.Config.GetParticipants()),
+			before.GetConfig().GetConfigChainSeqno(), len(before.GetConfig().GetParticipants()),
+			after.GetConfig().GetConfigChainSeqno(),
+		)
 	}
 
 	// Leaving again succeeds and keeps the local data.
