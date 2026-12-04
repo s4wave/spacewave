@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/pkg/errors"
+	listener_control "github.com/s4wave/spacewave/core/resource/listener/control"
 )
 
 // ListenProtectedUnix restricts the socket parent and socket before returning
@@ -18,6 +19,11 @@ func ListenProtectedUnix(path string, managed bool) (*net.UnixListener, error) {
 }
 
 func listenProtectedUnix(path string, managed bool, chmodSocket func(string, os.FileMode) error) (*net.UnixListener, error) {
+	// Refuse a path the kernel cannot bind before creating its parent.
+	if err := listener_control.CheckSocketPath(path); err != nil {
+		return nil, err
+	}
+
 	// Create a missing parent with owner-only access.
 	parent := filepath.Dir(path)
 	info, err := os.Stat(parent)
@@ -43,7 +49,10 @@ func listenProtectedUnix(path string, managed bool, chmodSocket func(string, os.
 			return nil, errors.Wrap(err, "protect socket parent")
 		}
 	} else if info.Mode().Perm() != 0o700 {
-		return nil, errors.Errorf("socket parent %s is not private (mode %04o); choose a private directory (0700) for the explicit socket path", parent, info.Mode().Perm())
+		return nil, errors.Errorf(
+			"socket parent %s is not private (mode %04o); choose a private directory (0700) for the explicit socket path",
+			parent, info.Mode().Perm(),
+		)
 	}
 
 	// Bind only after the parent blocks group and other traversal.

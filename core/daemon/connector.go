@@ -55,6 +55,9 @@ func (c *Connector) Dial(ctx context.Context, statePath, socketPath string) (net
 
 	// Explicit socket selection grants no process or writable-state authority.
 	if socketPath != "" {
+		if err := listener_control.CheckSocketPath(socketPath); err != nil {
+			return nil, err
+		}
 		conn, err := c.dial(ctx, socketPath)
 		if err != nil {
 			return nil, errors.Wrapf(err, "no daemon listening at %s; start the Spacewave desktop app or run spacewave serve with a matching --state-path", socketPath)
@@ -78,6 +81,9 @@ func (c *Connector) Dial(ctx context.Context, statePath, socketPath string) (net
 		return nil, err
 	}
 	socketPath = filepath.Join(statePath, SocketName)
+	if err := listener_control.CheckSocketPath(socketPath); err != nil {
+		return nil, err
+	}
 
 	// Subscribe before checking absence, including the lease loser's readback.
 	watcher, err := fsnotify.NewWatcher()

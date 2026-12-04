@@ -5,7 +5,10 @@ package resource_listener
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	listener_control "github.com/s4wave/spacewave/core/resource/listener/control"
 )
 
 func TestListenProtectedUnixProtectsParentAndSocket(t *testing.T) {
@@ -106,5 +109,36 @@ func TestListenProtectedUnixClosesOnSocketProtectionFailure(t *testing.T) {
 	}
 	if _, statErr := os.Stat(sock); !os.IsNotExist(statErr) {
 		t.Fatalf("socket remains after protection failure: %v", statErr)
+	}
+}
+
+func TestListenProtectedUnixRefusesLongPath(t *testing.T) {
+	// Create the .tmp scratch root for the socket directories.
+	if err := os.MkdirAll(".tmp", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.MkdirTemp(".tmp", "sock-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(root) })
+	parent := filepath.Join(root, "state")
+
+	// A path at the platform limit binds.
+	prefix := parent + string(filepath.Separator)
+	fits := prefix + strings.Repeat("s", listener_control.MaxSocketPathLen-len(prefix))
+	lis, err := ListenProtectedUnix(fits, true)
+	if err != nil {
+		t.Fatalf("bind %d-byte path: %v", len(fits), err)
+	}
+	_ = lis.Close()
+
+	// One byte more is refused by name before the kernel's bare EINVAL.
+	long := filepath.Join(root, "long", strings.Repeat("s", listener_control.MaxSocketPathLen))
+	if _, err := ListenProtectedUnix(long, true); err == nil || !strings.Contains(err.Error(), "Unix socket limit") {
+		t.Fatalf("bind %d-byte path = %v, want the socket limit refusal", len(long), err)
+	}
+	if _, err := os.Stat(filepath.Dir(long)); !os.IsNotExist(err) {
+		t.Fatalf("refused bind created its parent: %v", err)
 	}
 }
