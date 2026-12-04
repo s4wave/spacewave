@@ -22,18 +22,21 @@ _runtime_version.ValidateProtobufRuntimeVersion(
 _sym_db = _symbol_database.Default()
 
 
+from net.crypto import crypto_pb2 as github_dot_com_dot_s4wave_dot_spacewave_dot_net_dot_crypto_dot_crypto__pb2
 from net.hash import hash_pb2 as github_dot_com_dot_s4wave_dot_spacewave_dot_net_dot_hash_dot_hash__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n/github.com/s4wave/spacewave/net/peer/peer.proto\x12\x04peer\x1a/github.com/s4wave/spacewave/net/hash/hash.proto\"Q\n\tSignature\x12\x0f\n\x07pub_key\x18\x01 \x01(\x0c\x12!\n\thash_type\x18\x02 \x01(\x0e\x32\x0e.hash.HashType\x12\x10\n\x08sig_data\x18\x03 \x01(\x0c\"S\n\tSignedMsg\x12\x14\n\x0c\x66rom_peer_id\x18\x01 \x01(\t\x12\"\n\tsignature\x18\x02 \x01(\x0b\x32\x0f.peer.Signature\x12\x0c\n\x04\x64\x61ta\x18\x03 \x01(\x0c\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n/github.com/s4wave/spacewave/net/peer/peer.proto\x12\x04peer\x1a\x33github.com/s4wave/spacewave/net/crypto/crypto.proto\x1a/github.com/s4wave/spacewave/net/hash/hash.proto\"\x8d\x01\n\rPeerKeyBundle\x12\x0f\n\x07version\x18\x01 \x01(\r\x12&\n\x0bsigning_key\x18\x02 \x01(\x0b\x32\x11.crypto.PublicKey\x12)\n\x07kem_key\x18\x03 \x01(\x0b\x32\x18.crypto.EncapsulationKey\x12\x18\n\x10\x62undle_signature\x18\x04 \x01(\x0c\"Q\n\tSignature\x12\x0f\n\x07pub_key\x18\x01 \x01(\x0c\x12!\n\thash_type\x18\x02 \x01(\x0e\x32\x0e.hash.HashType\x12\x10\n\x08sig_data\x18\x03 \x01(\x0c\"S\n\tSignedMsg\x12\x14\n\x0c\x66rom_peer_id\x18\x01 \x01(\t\x12\"\n\tsignature\x18\x02 \x01(\x0b\x32\x0f.peer.Signature\x12\x0c\n\x04\x64\x61ta\x18\x03 \x01(\x0c\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'github.com.s4wave.spacewave.net.peer.peer_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_SIGNATURE']._serialized_start=106
-  _globals['_SIGNATURE']._serialized_end=187
-  _globals['_SIGNEDMSG']._serialized_start=189
-  _globals['_SIGNEDMSG']._serialized_end=272
+  _globals['_PEERKEYBUNDLE']._serialized_start=160
+  _globals['_PEERKEYBUNDLE']._serialized_end=301
+  _globals['_SIGNATURE']._serialized_start=303
+  _globals['_SIGNATURE']._serialized_end=384
+  _globals['_SIGNEDMSG']._serialized_start=386
+  _globals['_SIGNEDMSG']._serialized_end=469
 # @@protoc_insertion_point(module_scope)

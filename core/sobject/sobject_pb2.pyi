@@ -493,7 +493,7 @@ class SORevocationInfo(_message.Message):
     def __init__(self, reason: _Optional[_Union[SORevocationReason, str]] = ..., timestamp: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., nonce: _Optional[int] = ..., leave_request_hash: _Optional[bytes] = ...) -> None: ...
 
 class SOConfigChange(_message.Message):
-    __slots__ = ("config_seqno", "config", "previous_hash", "change_type", "revocation_info", "leave_request", "shared_object_id", "signatures", "commit", "merge")
+    __slots__ = ("config_seqno", "config", "previous_hash", "change_type", "revocation_info", "leave_request", "shared_object_id", "signatures", "commit", "merge", "key_bundles")
     CONFIG_SEQNO_FIELD_NUMBER: _ClassVar[int]
     CONFIG_FIELD_NUMBER: _ClassVar[int]
     PREVIOUS_HASH_FIELD_NUMBER: _ClassVar[int]
@@ -504,6 +504,7 @@ class SOConfigChange(_message.Message):
     SIGNATURES_FIELD_NUMBER: _ClassVar[int]
     COMMIT_FIELD_NUMBER: _ClassVar[int]
     MERGE_FIELD_NUMBER: _ClassVar[int]
+    KEY_BUNDLES_FIELD_NUMBER: _ClassVar[int]
     config_seqno: int
     config: SharedObjectConfig
     previous_hash: bytes
@@ -514,7 +515,8 @@ class SOConfigChange(_message.Message):
     signatures: _containers.RepeatedCompositeFieldContainer[_peer_pb2.Signature]
     commit: _containers.RepeatedCompositeFieldContainer[SOControlMessage]
     merge: SOConfigMerge
-    def __init__(self, config_seqno: _Optional[int] = ..., config: _Optional[_Union[SharedObjectConfig, _Mapping]] = ..., previous_hash: _Optional[bytes] = ..., change_type: _Optional[_Union[SOConfigChangeType, str]] = ..., revocation_info: _Optional[_Union[SORevocationInfo, _Mapping]] = ..., leave_request: _Optional[_Union[SOLeaveRequest, _Mapping]] = ..., shared_object_id: _Optional[str] = ..., signatures: _Optional[_Iterable[_Union[_peer_pb2.Signature, _Mapping]]] = ..., commit: _Optional[_Iterable[_Union[SOControlMessage, _Mapping]]] = ..., merge: _Optional[_Union[SOConfigMerge, _Mapping]] = ...) -> None: ...
+    key_bundles: _containers.RepeatedCompositeFieldContainer[_peer_pb2.PeerKeyBundle]
+    def __init__(self, config_seqno: _Optional[int] = ..., config: _Optional[_Union[SharedObjectConfig, _Mapping]] = ..., previous_hash: _Optional[bytes] = ..., change_type: _Optional[_Union[SOConfigChangeType, str]] = ..., revocation_info: _Optional[_Union[SORevocationInfo, _Mapping]] = ..., leave_request: _Optional[_Union[SOLeaveRequest, _Mapping]] = ..., shared_object_id: _Optional[str] = ..., signatures: _Optional[_Iterable[_Union[_peer_pb2.Signature, _Mapping]]] = ..., commit: _Optional[_Iterable[_Union[SOControlMessage, _Mapping]]] = ..., merge: _Optional[_Union[SOConfigMerge, _Mapping]] = ..., key_bundles: _Optional[_Iterable[_Union[_peer_pb2.PeerKeyBundle, _Mapping]]] = ...) -> None: ...
 
 class SOConfigMerge(_message.Message):
     __slots__ = ("fork", "branch")

@@ -1,3 +1,4 @@
+from net.crypto import crypto_pb2 as _crypto_pb2
 from net.hash import hash_pb2 as _hash_pb2
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
@@ -5,6 +6,18 @@ from collections.abc import Mapping as _Mapping
 from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 
 DESCRIPTOR: _descriptor.FileDescriptor
+
+class PeerKeyBundle(_message.Message):
+    __slots__ = ("version", "signing_key", "kem_key", "bundle_signature")
+    VERSION_FIELD_NUMBER: _ClassVar[int]
+    SIGNING_KEY_FIELD_NUMBER: _ClassVar[int]
+    KEM_KEY_FIELD_NUMBER: _ClassVar[int]
+    BUNDLE_SIGNATURE_FIELD_NUMBER: _ClassVar[int]
+    version: int
+    signing_key: _crypto_pb2.PublicKey
+    kem_key: _crypto_pb2.EncapsulationKey
+    bundle_signature: bytes
+    def __init__(self, version: _Optional[int] = ..., signing_key: _Optional[_Union[_crypto_pb2.PublicKey, _Mapping]] = ..., kem_key: _Optional[_Union[_crypto_pb2.EncapsulationKey, _Mapping]] = ..., bundle_signature: _Optional[bytes] = ...) -> None: ...
 
 class Signature(_message.Message):
     __slots__ = ("pub_key", "hash_type", "sig_data")
