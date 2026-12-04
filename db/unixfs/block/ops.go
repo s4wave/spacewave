@@ -54,11 +54,9 @@ func Symlink(root *FSTree, path []string, lnk *FSSymlink, ts *timestamp.Timestam
 }
 
 // VisitPaths visits the given list of paths in the fstree.
+// An empty path visits the root node.
 func VisitPaths(root *FSTree, allowNotExist bool, paths [][]string, cb func(path []string, node *FSTree) error) error {
 	for _, path := range paths {
-		if len(path) == 0 {
-			continue
-		}
 		node, _, err := LookupFSTreePath(root, path)
 		if err != nil {
 			if err != unixfs_errors.ErrNotExist || !allowNotExist {

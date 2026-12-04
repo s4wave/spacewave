@@ -72,29 +72,30 @@ func ValidateSymlink(path *FSPath, tgt *FSSymlink) error {
 }
 
 // ValidateSetModTimestamp validates parameters for setting a mod timestamp.
+// An empty path names the root node.
 func ValidateSetModTimestamp(paths []*FSPath) error {
 	if len(paths) == 0 {
 		return errors.New("expected at least one path for set modification timestamp")
 	}
 	for _, p := range paths {
-		if err := p.Validate(false, false); err != nil {
+		if err := p.Validate(true, false); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// ValidateSetPermissions validates parameters for setting a mod timestamp.
+// ValidateSetPermissions validates parameters for setting permissions.
+// An empty path names the root node.
 func ValidateSetPermissions(paths []*FSPath, perms uint32) error {
 	if len(paths) == 0 {
 		return errors.New("expected at least one path for set permissions")
 	}
 	for _, p := range paths {
-		if err := p.Validate(false, false); err != nil {
+		if err := p.Validate(true, false); err != nil {
 			return err
 		}
 	}
-	// xxx: check permissions bits here?
 	return nil
 }
 

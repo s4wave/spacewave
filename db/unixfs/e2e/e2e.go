@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"io/fs"
 	"strconv"
 	"time"
 
@@ -89,6 +90,23 @@ func TestUnixFS(ctx context.Context, fsHandle *unixfs.FSHandle) error {
 	}
 	if err != nil {
 		return err
+	}
+
+	// Change the root's permissions, as chmod on a mount point does, and read
+	// them back.
+	err = fsHandle.SetPermissions(ctx, 0o777, ts)
+	if err == nil {
+		var rootPerms fs.FileMode
+		rootPerms, err = fsHandle.GetPermissions(ctx)
+		if err == nil && rootPerms != 0o777 {
+			err = errors.Errorf("root permissions %o after chmod 777", rootPerms)
+		}
+	}
+	if err == billy.ErrNotSupported {
+		err = nil
+	}
+	if err != nil {
+		return errors.Wrap(err, "chmod root")
 	}
 
 	// change mod time
