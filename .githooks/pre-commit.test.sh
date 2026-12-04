@@ -67,6 +67,9 @@ printf 'go GO_PARAGRAPHS_INDEX=%s\n' "${GO_PARAGRAPHS_INDEX:-}" >>"$HOOKTEST_LOG
 if [ "${1:-}" = run ] && [ "${2:-}" = ./.githooks/go-paragraphs ] && [ -n "${HOOKTEST_PARAGRAPHS_FAIL:-}" ]; then
 	exit 1
 fi
+if [ "${1:-}" = test ] && [ "${4:-}" = '^TestProtobufManifestHash$' ] && [ -n "${HOOKTEST_PROTO_MANIFEST_FAIL:-}" ]; then
+	exit 1
+fi
 if [ "${1:-}" = env ] && [ "${2:-}" = GOMOD ]; then
 	prefix=$(git rev-parse --show-prefix)
 	printf '%s/go.mod\n' "${PWD%/${prefix%/}}"
@@ -296,6 +299,41 @@ test_docs_skip_go_paragraphs() {
 	cleanup
 }
 
+test_proto_manifest_gate() {
+	label='proto manifest: a stale manifest for a staged schema fails the commit'
+	new_repo
+	printf 'syntax = "proto3";\n' >"$test_dir/repo/a.proto"
+	seed_commit
+	printf '// changed\n' >>"$test_dir/repo/a.proto"
+	git -C "$test_dir/repo" add a.proto
+	HOOKTEST_PROTO_MANIFEST_FAIL=1
+	export HOOKTEST_PROTO_MANIFEST_FAIL
+	try_commit fail &&
+		log_has "go test -count=1 -run ^TestProtobufManifestHash\$ ./protocmanifest" &&
+		out_says 'pre-commit: proto-manifest failed'
+	rc=$?
+	unset HOOKTEST_PROTO_MANIFEST_FAIL
+	note_result "$rc" "$label"
+	cleanup
+}
+
+test_proto_manifest_on_schema_delete() {
+	label='proto manifest: a schema deletion runs the check; other commits skip it'
+	new_repo
+	printf 'syntax = "proto3";\n' >"$test_dir/repo/a.proto"
+	printf 'readme\n' >"$test_dir/repo/README.md"
+	seed_commit
+	printf 'more\n' >>"$test_dir/repo/README.md"
+	git -C "$test_dir/repo" add README.md
+	try_commit ok &&
+		log_lacks "go test -count=1 -run ^TestProtobufManifestHash\$ ./protocmanifest" &&
+		git -C "$test_dir/repo" rm -q a.proto &&
+		try_commit ok &&
+		log_has "go test -count=1 -run ^TestProtobufManifestHash\$ ./protocmanifest"
+	note_result $? "$label"
+	cleanup
+}
+
 test_worktree_go_without_git_dir() {
 	label='worktree: go runs without GIT_DIR or GIT_INDEX_FILE and the main checkout tools resolve'
 	new_repo
@@ -461,6 +499,8 @@ for t in \
 	test_go_pkg_dirs_unique_and_rooted \
 	test_deleted_file_not_candidate \
 	test_go_paragraphs_gate \
+	test_proto_manifest_gate \
+	test_proto_manifest_on_schema_delete \
 	test_docs_skip_go_paragraphs \
 	test_worktree_go_without_git_dir \
 	test_worktree_links_main_node_modules \

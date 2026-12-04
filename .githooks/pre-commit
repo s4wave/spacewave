@@ -65,6 +65,16 @@ if git diff --cached --name-only --diff-filter=ACMRD ${base:+"$base"} | grep -Eq
 	check dist-closure bun .githooks/check-dist-closure.ts
 fi
 
+# A schema change must carry the manifest hash bun run gen writes, or CI's
+# generated-bindings check fails; a targeted aptre generate leaves the default
+# run's hash stale. protocmanifest compares that run's recorded hashes with the
+# tracked .proto files in the worktree without generating, so it costs one
+# cached test build on a commit that adds, changes or removes a schema or
+# stages the manifest.
+if git diff --cached --name-only --diff-filter=ACMRD ${base:+"$base"} | grep -Eq '\.proto$|^\.protoc-manifest\.json$'; then
+	check proto-manifest go test -count=1 -run '^TestProtobufManifestHash$' ./protocmanifest
+fi
+
 files=$(git diff --cached --name-only -z --diff-filter=ACMR ${base:+"$base"} | tr '\0' '\n')
 if [ -z "$files" ]; then
 	[ -z "$failed" ] || exit 1
