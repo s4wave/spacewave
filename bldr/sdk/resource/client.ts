@@ -191,6 +191,25 @@ export type ResourceClientErrorCode =
   | 'ATTACH_SESSION_CLOSED'
 
 /**
+ * isResourceLifecycleError reports whether err ended a call because its
+ * Resource client or the handle's route ended, not because the call failed:
+ * the client's control stream closed, or the server had released the client
+ * or the resource. The client retires the handle in each case, so a holder
+ * that keeps its intent retries on the replacement handle.
+ */
+export function isResourceLifecycleError(err: unknown): boolean {
+  if (err instanceof ResourceClientError) {
+    return err.code === 'CONNECTION_FAILED'
+  }
+  if (!(err instanceof ResourceFailureError)) return false
+  const code = err.failure.code
+  return (
+    code === ResourceFailureCode.CLIENT_RELEASED ||
+    code === ResourceFailureCode.RESOURCE_OR_CLIENT_RELEASED
+  )
+}
+
+/**
  * EventEmitter is a simple event emitter for resource lifecycle events.
  */
 class EventEmitter<T> {

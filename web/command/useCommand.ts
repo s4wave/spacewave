@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef } from 'react'
 import { useLatestRef } from '@aptre/bldr-react'
 import { createHandler } from 'starpc'
+import { isResourceLifecycleError } from '@aptre/bldr-sdk/resource/client.js'
 import { newResourceMux } from '@aptre/bldr-sdk/resource/server/index.js'
 import {
   CommandSurface,
@@ -8,7 +9,6 @@ import {
 } from '@s4wave/sdk/command/command.pb.js'
 
 import {
-  isCommandLifecycleError,
   useCommandContext,
   type SubItem,
   type SubItemsCallback,
@@ -172,7 +172,7 @@ export function useCommand(opts: UseCommandOpts): void {
         syncCommandState(registrationId, abort.signal)
       })
       .catch((err) => {
-        if (!abort.signal.aborted && !isCommandLifecycleError(err)) {
+        if (!abort.signal.aborted && !isResourceLifecycleError(err)) {
           console.error('RegisterCommand failed:', opts.commandId, err)
         }
       })

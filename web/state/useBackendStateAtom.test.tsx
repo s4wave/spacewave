@@ -9,6 +9,8 @@ import {
 
 import { RuntimeClientClosedError } from '@aptre/bldr'
 import { ResourceClientError } from '@aptre/bldr-sdk/resource/client.js'
+import { ResourceFailureCode } from '@aptre/bldr-sdk/resource/resource.pb.js'
+import { ResourceFailureError } from '@aptre/bldr-sdk/resource/rpc-stream.js'
 
 import type { StateAtomAccessor } from './useBackendStateAtom.js'
 import { useBackendStateAtomValue } from './useBackendStateAtom.js'
@@ -164,6 +166,14 @@ describe('useBackendStateAtomValue', () => {
         'ResourceClient control stream closed',
         'CONNECTION_FAILED',
       ),
+      logged: false,
+    },
+    {
+      name: 'ends quietly when the server released the atom during a write',
+      err: new ResourceFailureError({
+        code: ResourceFailureCode.RESOURCE_OR_CLIENT_RELEASED,
+        message: 'resource or client was released',
+      }),
       logged: false,
     },
     {
