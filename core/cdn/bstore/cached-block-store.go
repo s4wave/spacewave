@@ -12,6 +12,7 @@ import (
 	"github.com/s4wave/spacewave/db/kvtx"
 	packfile_store "github.com/s4wave/spacewave/db/packfile/store"
 	"github.com/s4wave/spacewave/db/volume"
+	"github.com/s4wave/spacewave/net/peer"
 )
 
 // CachedBlockStoreOptions configure NewCachedBlockStore.
@@ -23,6 +24,9 @@ type CachedBlockStoreOptions struct {
 	RootPointerBaseURL string
 	// SpaceID is the CDN Space ULID.
 	SpaceID string
+	// CheckpointSigners are the peers trusted to sign the Space's
+	// checkpoints. See Options.
+	CheckpointSigners []peer.ID
 	// CacheBlockStoreID is the bus block store used for writeback and
 	// pack-index persistence. Empty disables the local cache.
 	CacheBlockStoreID string
@@ -102,6 +106,7 @@ func NewCachedBlockStore(ctx context.Context, b bus.Bus, opts CachedBlockStoreOp
 		CdnBaseURL:         opts.CdnBaseURL,
 		RootPointerBaseURL: opts.RootPointerBaseURL,
 		SpaceID:            opts.SpaceID,
+		CheckpointSigners:  opts.CheckpointSigners,
 		HttpClient:         opts.HttpClient,
 		PointerTTL:         opts.PointerTTL,
 		RangeCacheMaxBytes: opts.RangeCacheMaxBytes,

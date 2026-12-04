@@ -1427,7 +1427,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/cdn/world/controller": {
-          "hash": "d9a611529a0eb773bb95008bb7a82f961202988f1f1866dc05cb6ed232bb0413",
+          "hash": "919223f908f67e6137ce15575a8bf4f3ce35b57de039d23c4272a8122f4ce96d",
           "generatedFiles": [
             "core/cdn/world/controller/controller.pb.go",
             "core/cdn/world/controller/controller.pb.ts",

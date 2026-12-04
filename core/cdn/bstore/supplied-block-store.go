@@ -73,7 +73,7 @@ func NewSuppliedBlockStore(opts SuppliedOptions) (*SuppliedBlockStore, error) {
 	}
 	return &SuppliedBlockStore{
 		store:      opts.Store,
-		root:       NewRootPointerFetcher(cli, RootPointerBaseURL(opts.CdnBaseURL, opts.RootPointerBaseURL), opts.SpaceID),
+		root:       NewRootPointerFetcher(cli, RootPointerBaseURL(opts.CdnBaseURL, opts.RootPointerBaseURL), opts.SpaceID, NewPointerTrust(opts.SpaceID, opts.CheckpointSigners)),
 		spaceID:    opts.SpaceID,
 		pointerTTL: ttl,
 	}, nil

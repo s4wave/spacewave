@@ -62,10 +62,12 @@ func newTestSharedObject(t *testing.T, seed *sobject.SOCheckpoint) *CdnSharedObj
 	}
 	t.Cleanup(bs.Close)
 	if seed != nil {
-		bs.SetPointer(&alpha_cdn.CdnRootPointer{
+		if err := bs.SetPointer(&alpha_cdn.CdnRootPointer{
 			SpaceId:    testSpaceID,
 			Checkpoint: seed,
-		})
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	so, err := NewCdnSharedObject(CdnSharedObjectOptions{
 		SpaceID:    testSpaceID,
@@ -86,7 +88,9 @@ func setTestPointer(t *testing.T, so *CdnSharedObject, ptr *alpha_cdn.CdnRootPoi
 	if !ok {
 		t.Fatalf("test shared object block store = %T", so.bs)
 	}
-	bs.SetPointer(ptr)
+	if err := bs.SetPointer(ptr); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // TestMetadataSurface exposes CDN identity and public-read metadata.

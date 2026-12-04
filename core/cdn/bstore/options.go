@@ -6,6 +6,7 @@ import (
 
 	"github.com/s4wave/spacewave/db/kvtx"
 	packfile_store "github.com/s4wave/spacewave/db/packfile/store"
+	"github.com/s4wave/spacewave/net/peer"
 )
 
 // DefaultPointerTTL is the fallback TTL for cached root pointers when the
@@ -21,6 +22,11 @@ type Options struct {
 	RootPointerBaseURL string
 	// SpaceID is the CDN Space ULID.
 	SpaceID string
+	// CheckpointSigners are the peers trusted to sign the Space's checkpoints.
+	// When set, a root pointer is read only if one of them signed its
+	// checkpoint and its height is not behind one already read (PointerTrust).
+	// Empty reads every pointer unverified.
+	CheckpointSigners []peer.ID
 	// HttpClient overrides the default http.Client.
 	HttpClient *http.Client
 	// PointerTTL is the cache TTL for the decoded root pointer. Zero falls

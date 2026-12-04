@@ -713,7 +713,7 @@ func newPublicReadRemote(
 ) *publicReadRemote {
 	// Retain the remote's shared cache and manifest publication state.
 	remote := &publicReadRemote{
-		root:          cdn_bstore.NewRootPointerFetcher(cli, cdnBaseURL, spaceID),
+		root:          cdn_bstore.NewRootPointerFetcher(cli, cdnBaseURL, spaceID, nil),
 		decodedBlocks: decodedBlocks,
 	}
 
