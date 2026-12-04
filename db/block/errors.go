@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/s4wave/spacewave/net/hash"
+
+	bifrost_rpc_errcode "github.com/s4wave/spacewave/net/rpc/errcode"
 )
 
 var (
@@ -149,4 +151,11 @@ func VerifyPutOpts(data []byte, opts *PutOpts) error {
 		return nil
 	}
 	return VerifyPut(ref, data)
+}
+
+func init() {
+	// Keep these errors' identity across RPC calls.
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_BLOCK_NOT_FOUND, ErrNotFound)
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_BLOCK_UNAVAILABLE, ErrUnavailable)
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_BLOCK_CORRUPT, ErrBlockCorrupt)
 }

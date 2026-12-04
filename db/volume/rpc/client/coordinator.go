@@ -33,7 +33,7 @@ func (c *Coordinator) Capability(ctx context.Context, scope coord.Scope) (*coord
 		Scope: volume_rpc.NewCoordinatorScope(scope),
 	})
 	if err != nil {
-		return nil, normalizeCoordError(err)
+		return nil, err
 	}
 
 	// Resolve unsupported coordination and record stream-based loss detection.
@@ -55,7 +55,7 @@ func (c *Coordinator) Snapshot(ctx context.Context, scope coord.Scope) (*coord.S
 		Scope: volume_rpc.NewCoordinatorScope(scope),
 	})
 	if err != nil {
-		return nil, normalizeCoordError(err)
+		return nil, err
 	}
 	return resp.GetSnapshot().ToCoordSnapshot(), nil
 }
@@ -70,14 +70,14 @@ func (c *Coordinator) Watch(ctx context.Context, scope coord.Scope, afterGenerat
 	})
 	if err != nil {
 		cancel()
-		return nil, normalizeCoordError(err)
+		return nil, err
 	}
 
 	// The server acknowledges after registering its underlying watch. Waiting
 	// here closes the gap where non-generational contention events could be lost.
 	if _, err := stream.Recv(); err != nil {
 		cancel()
-		return nil, normalizeCoordError(err)
+		return nil, err
 	}
 
 	// Forward the registered coordination stream to the watch event channel.
@@ -108,7 +108,7 @@ func (c *Coordinator) TryAcquireWriteLease(ctx context.Context, scope coord.Scop
 	if err != nil {
 		stopAcquireCancel()
 		cancel()
-		return nil, false, normalizeCoordError(err)
+		return nil, false, err
 	}
 
 	// Read the server acquisition result before handing out a write lease.
@@ -163,7 +163,7 @@ func (c *Coordinator) WaitAcquireWriteLease(ctx context.Context, scope coord.Sco
 	if err != nil {
 		stopAcquireCancel()
 		cancel()
-		return nil, normalizeCoordError(err)
+		return nil, err
 	}
 
 	// Read the server acquisition result before handing out a write lease.
@@ -174,7 +174,7 @@ func (c *Coordinator) WaitAcquireWriteLease(ctx context.Context, scope coord.Sco
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		return nil, normalizeCoordError(err)
+		return nil, err
 	}
 
 	// Detach the acquired lease lifetime from the acquisition context.
@@ -197,8 +197,6 @@ func (c *Coordinator) WaitAcquireWriteLease(ctx context.Context, scope coord.Sco
 	return l, nil
 }
 
-var _ coord.Coordinator = (*Coordinator)(nil)
-
 type watch struct {
 	stream  volume_rpc.SRPCProxyVolume_WatchCoordinatorEventsClient
 	cancel  context.CancelFunc
@@ -209,10 +207,12 @@ type watch struct {
 	closeOnce atomic.Bool
 }
 
+// Events returns the channel of coordinator events, closed when the watch ends.
 func (w *watch) Events() <-chan coord.Event {
 	return w.events
 }
 
+// Close ends the watch and waits for its receive loop to exit. It is idempotent.
 func (w *watch) Close() error {
 	if w.closeOnce.CompareAndSwap(false, true) {
 		w.cancel()
@@ -240,8 +240,6 @@ func (w *watch) receive() {
 		}
 	}
 }
-
-var _ coord.Watch = (*watch)(nil)
 
 type lease struct {
 	client  volume_rpc.SRPCProxyVolumeClient
@@ -296,27 +294,30 @@ func (l *lease) markLost(err error) {
 	l.cancel()
 }
 
+// Refresh renews the write lease and returns the current snapshot.
 func (l *lease) Refresh(ctx context.Context) (*coord.Snapshot, error) {
 	resp, err := l.client.RefreshCoordinatorWriteLease(ctx, &volume_rpc.CoordinatorWriteLeaseRequest{
 		LeaseId: l.leaseID,
 	})
 	if err != nil {
-		return nil, normalizeCoordError(err)
+		return nil, err
 	}
 	return resp.GetSnapshot().ToCoordSnapshot(), nil
 }
 
+// Publish publishes event under the write lease and returns the new snapshot.
 func (l *lease) Publish(ctx context.Context, event coord.Event) (*coord.Snapshot, error) {
 	resp, err := l.client.PublishCoordinatorWriteLease(ctx, &volume_rpc.PublishCoordinatorWriteLeaseRequest{
 		LeaseId: l.leaseID,
 		Event:   volume_rpc.NewCoordinatorEvent(event),
 	})
 	if err != nil {
-		return nil, normalizeCoordError(err)
+		return nil, err
 	}
 	return resp.GetSnapshot().ToCoordSnapshot(), nil
 }
 
+// Release releases the write lease once; a later call or a lost lease returns nil.
 func (l *lease) Release(ctx context.Context) error {
 	// Mark the write lease released and wake waiters exactly once.
 	l.mtx.Lock()
@@ -346,27 +347,12 @@ func (l *lease) Release(ctx context.Context) error {
 	_, err := l.client.ReleaseCoordinatorWriteLease(context.WithoutCancel(ctx), &volume_rpc.CoordinatorWriteLeaseRequest{
 		LeaseId: l.leaseID,
 	})
-	return normalizeCoordError(err)
+	return err
 }
 
-// normalizeCoordError restores coordinator sentinel errors after SRPC has
-// transported them as text.
-func normalizeCoordError(err error) error {
-	if err == nil {
-		return nil
-	}
-	switch err.Error() {
-	case coord.ErrUnsupported.Error():
-		return coord.ErrUnsupported
-	case coord.ErrLeaseReleased.Error():
-		return coord.ErrLeaseReleased
-	case coord.ErrStaleGeneration.Error():
-		return coord.ErrStaleGeneration
-	case coord.ErrScopeEmpty.Error():
-		return coord.ErrScopeEmpty
-	default:
-		return err
-	}
-}
-
-var _ coord.WriteLease = (*lease)(nil)
+// _ verifies the remote coordinator, watch and lease contracts.
+var (
+	_ coord.Coordinator = (*Coordinator)(nil)
+	_ coord.Watch       = (*watch)(nil)
+	_ coord.WriteLease  = (*lease)(nil)
+)

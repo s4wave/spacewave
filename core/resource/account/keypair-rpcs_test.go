@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"reflect"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -248,7 +248,7 @@ func assertLockedEntityKeypairError(t *testing.T, err error) {
 	if err == nil {
 		t.Fatal("expected locked entity keypair error")
 	}
-	if !strings.Contains(err.Error(), "entity keypair is locked") {
+	if !errors.Is(err, s4wave_account.ErrEntityKeypairLocked) {
 		t.Fatalf("locked entity keypair error: got %q", err.Error())
 	}
 }

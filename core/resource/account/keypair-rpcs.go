@@ -247,7 +247,7 @@ func (r *AccountResource) SignWithEntityKeypair(
 		return nil, errors.Wrap(err, "sign payload")
 	}
 	if len(sig) == 0 {
-		return nil, errors.New("entity keypair is locked")
+		return nil, s4wave_account.ErrEntityKeypairLocked
 	}
 	return &s4wave_account.SignWithEntityKeypairResponse{Signature: sig}, nil
 }

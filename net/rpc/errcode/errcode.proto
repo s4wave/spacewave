@@ -1,0 +1,45 @@
+syntax = "proto3";
+package bifrost.rpc.errcode;
+
+// ErrorCode identifies a Spacewave error on an RPC call's terminal packet, in
+// starpc's CallData.error_code. The package that defines each error registers
+// its code with srpc.RegisterErrorCode at init, so a caller's errors.Is matches
+// the error the remote end returned. Codes start at starpc's
+// MinApplicationErrorCode; starpc owns the codes below it. A code names one
+// error forever: retire a code rather than reuse it.
+enum ErrorCode {
+  // ERROR_CODE_UNSPECIFIED carries no Spacewave identity.
+  ERROR_CODE_UNSPECIFIED = 0;
+  // ERROR_CODE_BLOCK_NOT_FOUND is block.ErrNotFound.
+  ERROR_CODE_BLOCK_NOT_FOUND = 1024;
+  // ERROR_CODE_BLOCK_UNAVAILABLE is block.ErrUnavailable.
+  ERROR_CODE_BLOCK_UNAVAILABLE = 1025;
+  // ERROR_CODE_WORLD_DURABILITY_UNKNOWN is world.ErrDurabilityUnknown.
+  ERROR_CODE_WORLD_DURABILITY_UNKNOWN = 1026;
+  // ERROR_CODE_WORLD_SUPERSEDED is world.ErrSuperseded.
+  ERROR_CODE_WORLD_SUPERSEDED = 1027;
+  // ERROR_CODE_WORLD_STORAGE_UNAVAILABLE is world.ErrWorldStorageUnavailable.
+  ERROR_CODE_WORLD_STORAGE_UNAVAILABLE = 1028;
+  // ERROR_CODE_WORLD_OBJECT_UNTYPED is world_types.ErrObjectUntyped.
+  ERROR_CODE_WORLD_OBJECT_UNTYPED = 1029;
+  // ERROR_CODE_COORD_STALE_GENERATION is coord.ErrStaleGeneration.
+  ERROR_CODE_COORD_STALE_GENERATION = 1030;
+  // ERROR_CODE_KVTX_INVALID_SNAPSHOT is kvtx.ErrInvalidSnapshot.
+  ERROR_CODE_KVTX_INVALID_SNAPSHOT = 1031;
+  // ERROR_CODE_SOBJECT_REPLAY_WAITS is sobject.ErrReplayWaits.
+  ERROR_CODE_SOBJECT_REPLAY_WAITS = 1032;
+  // ERROR_CODE_CHAT_SEND_CONFLICT is chat.ErrSendConflict.
+  ERROR_CODE_CHAT_SEND_CONFLICT = 1033;
+  // ERROR_CODE_ACCOUNT_KEYPAIR_LOCKED is account.ErrEntityKeypairLocked.
+  ERROR_CODE_ACCOUNT_KEYPAIR_LOCKED = 1034;
+  // ERROR_CODE_TX_NOT_WRITE is tx.ErrNotWrite.
+  ERROR_CODE_TX_NOT_WRITE = 1035;
+  // ERROR_CODE_COORD_UNSUPPORTED is coord.ErrUnsupported.
+  ERROR_CODE_COORD_UNSUPPORTED = 1036;
+  // ERROR_CODE_COORD_LEASE_RELEASED is coord.ErrLeaseReleased.
+  ERROR_CODE_COORD_LEASE_RELEASED = 1037;
+  // ERROR_CODE_COORD_SCOPE_EMPTY is coord.ErrScopeEmpty.
+  ERROR_CODE_COORD_SCOPE_EMPTY = 1038;
+  // ERROR_CODE_BLOCK_CORRUPT is block.ErrBlockCorrupt.
+  ERROR_CODE_BLOCK_CORRUPT = 1039;
+}

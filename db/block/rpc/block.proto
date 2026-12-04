@@ -3,6 +3,7 @@ package block.rpc;
 
 import "github.com/s4wave/spacewave/net/hash/hash.proto";
 import "github.com/s4wave/spacewave/db/block/block.proto";
+import "github.com/aperturerobotics/starpc/srpc/rpcproto.proto";
 
 // BlockStore wraps a BlockStore interface with a RPC service.
 service BlockStore {
@@ -74,9 +75,11 @@ message PutBlockResponse {
   bool existed = 2;
   // Error is any error adding the block to the store.
   string error = 3;
-  // Failure classifies error, so the client returns the same error identity
-  // the serving store did.
-  WriteBlockFailure failure = 4;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 5;
+  reserved 4;
 }
 
 // PutBlockBatchEntry is one block write in a batch request.
@@ -110,18 +113,11 @@ message PutBlockBatchResponse {
   // Existed reports, for each request entry in order, whether the block was
   // already stored before the write. A tombstone entry reports false.
   repeated bool existed = 2;
-  // Failure classifies error, as PutBlockResponse.failure does.
-  WriteBlockFailure failure = 3;
-}
-
-// WriteBlockFailure classifies a failed block write.
-enum WriteBlockFailure {
-  // WRITE_BLOCK_FAILURE_ERROR is any failure without a class below. The error
-  // field carries the failure text.
-  WRITE_BLOCK_FAILURE_ERROR = 0;
-  // WRITE_BLOCK_FAILURE_NOT_WRITE means the serving store refused the write
-  // because its transaction is read-only: tx.ErrNotWrite.
-  WRITE_BLOCK_FAILURE_NOT_WRITE = 1;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 4;
+  reserved 3;
 }
 
 // GetBlockRequest requests to get a block from the store.
@@ -148,19 +144,11 @@ message GetBlockResponse {
   repeated .block.BlockRef refs = 4;
   // RefsKnown indicates the store recorded the block's outgoing refs.
   bool refs_known = 5;
-  // Failure classifies error, so the client returns the same error type the
-  // serving store did.
-  GetBlockFailure failure = 6;
-}
-
-// GetBlockFailure classifies a failed block read.
-enum GetBlockFailure {
-  // GET_BLOCK_FAILURE_ERROR is any failure without a class below. The error
-  // field carries the failure text.
-  GET_BLOCK_FAILURE_ERROR = 0;
-  // GET_BLOCK_FAILURE_CORRUPT means the serving store read bytes that do not
-  // hash to the ref: block.ErrBlockCorrupt.
-  GET_BLOCK_FAILURE_CORRUPT = 1;
+  reserved 6;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 7;
 }
 
 // GetBlockExistsRequest requests to check if a block exists in the store.
@@ -175,6 +163,10 @@ message GetBlockExistsResponse {
   bool exists = 1;
   // Error is any error checking the block in the store.
   string error = 2;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 3;
 }
 
 // GetBlockExistsBatchRequest requests to check if blocks exist in the store.
@@ -189,6 +181,10 @@ message GetBlockExistsBatchResponse {
   repeated bool exists = 1;
   // Error is any error checking blocks in the store.
   string error = 2;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 3;
 }
 
 // RmBlockRequest requests to remove a block from the store.
@@ -202,8 +198,11 @@ message RmBlockResponse {
   // Error is any error removing the block in the store.
   // Will be empty if the block did not exist.
   string error = 1;
-  // Failure classifies error, as PutBlockResponse.failure does.
-  WriteBlockFailure failure = 2;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 3;
+  reserved 2;
 }
 
 // StatBlockRequest requests metadata about a block.
@@ -222,6 +221,10 @@ message StatBlockResponse {
   bool exists = 3;
   // Error is any error statting the block.
   string error = 4;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 5;
 }
 
 // SyncRequest requests a durability barrier on the store.
@@ -233,4 +236,8 @@ message SyncResponse {
   bool fenced = 1;
   // Error is any error fencing the store.
   string error = 2;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 3;
 }

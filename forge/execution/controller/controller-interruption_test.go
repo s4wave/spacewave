@@ -2,6 +2,7 @@ package execution_controller
 
 import (
 	"context"
+	"fmt"
 	"sync/atomic"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 	space_exec "github.com/s4wave/spacewave/core/forge/exec"
+	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
@@ -18,7 +20,8 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// TestExecutionRetriesPluginInterruption distinguishes lost transport from a result.
+// TestExecutionRetriesPluginInterruption distinguishes an interruption, a lost
+// transport or a replay wait received through the plugin stream, from a result.
 func TestExecutionRetriesPluginInterruption(t *testing.T) {
 	for _, tc := range []struct {
 		// name identifies the typed transport or terminal handler outcome.
@@ -36,6 +39,9 @@ func TestExecutionRetriesPluginInterruption(t *testing.T) {
 		{name: "ordinary handler error", err: errors.New("handler failed")},
 		{name: "handler cancellation", err: context.Canceled},
 		{name: "reset message without typed signal", err: errors.New("stream reset")},
+		{name: "replay waits", err: srpc.RemoteErrorOf(sobject.ErrReplayWaits), retry: true},
+		{name: "replay wait message without typed signal", err: errors.New(sobject.ErrReplayWaits.Error())},
+		{name: "replay wait with unknown outcome", err: srpc.RemoteErrorOf(fmt.Errorf("%w: %w", world.ErrDurabilityUnknown, sobject.ErrReplayWaits))},
 	} {
 		// Exercise each first outcome through the real Execution controller and World.
 		t.Run(tc.name, func(t *testing.T) {

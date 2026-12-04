@@ -2,67 +2,14 @@
 // @generated from file github.com/s4wave/spacewave/db/block/rpc/block.proto (package block.rpc, syntax proto3)
 /* eslint-disable */
 
-import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 import type { HashType } from '@go/github.com/s4wave/spacewave/net/hash/hash.pb.js'
 import { HashType_Enum } from '@go/github.com/s4wave/spacewave/net/hash/hash.pb.js'
 import type { StoreFeature } from '../block.pb.js'
 import { BlockRef, PutOpts, StoreFeature_Enum } from '../block.pb.js'
-
-/**
- * WriteBlockFailure classifies a failed block write.
- *
- * @generated from enum block.rpc.WriteBlockFailure
- */
-export enum WriteBlockFailure {
-  /**
-   * WRITE_BLOCK_FAILURE_ERROR is any failure without a class below. The error
-   * field carries the failure text.
-   */
-  ERROR = 0,
-
-  /**
-   * WRITE_BLOCK_FAILURE_NOT_WRITE means the serving store refused the write
-   * because its transaction is read-only: tx.ErrNotWrite.
-   */
-  NOT_WRITE = 1,
-}
-
-export const WriteBlockFailure_Enum = /* @__PURE__ */ createEnumType(
-  'block.rpc.WriteBlockFailure',
-  [
-    [0, 'WRITE_BLOCK_FAILURE_ERROR'],
-    [1, 'WRITE_BLOCK_FAILURE_NOT_WRITE'],
-  ],
-)
-
-/**
- * GetBlockFailure classifies a failed block read.
- *
- * @generated from enum block.rpc.GetBlockFailure
- */
-export enum GetBlockFailure {
-  /**
-   * GET_BLOCK_FAILURE_ERROR is any failure without a class below. The error
-   * field carries the failure text.
-   */
-  ERROR = 0,
-
-  /**
-   * GET_BLOCK_FAILURE_CORRUPT means the serving store read bytes that do not
-   * hash to the ref: block.ErrBlockCorrupt.
-   */
-  CORRUPT = 1,
-}
-
-export const GetBlockFailure_Enum = /* @__PURE__ */ createEnumType(
-  'block.rpc.GetBlockFailure',
-  [
-    [0, 'GET_BLOCK_FAILURE_ERROR'],
-    [1, 'GET_BLOCK_FAILURE_CORRUPT'],
-  ],
-)
+import type { ErrorCode } from '@go/github.com/aperturerobotics/starpc/srpc/rpcproto.pb.js'
+import { ErrorCode_Enum } from '@go/github.com/aperturerobotics/starpc/srpc/rpcproto.pb.js'
 
 /**
  * GetHashTypeRequest requests the preferred hash type for the store.
@@ -170,10 +117,11 @@ export interface PutBlockResponse {
    */
   error?: string
   /**
-   * Failure classifies error, so the client returns the same error identity
-   * the serving store did.
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
    */
-  failure?: WriteBlockFailure
+  errorCodes?: ErrorCode[]
 }
 
 export const PutBlockResponse: MessageType<PutBlockResponse> =
@@ -183,7 +131,7 @@ export const PutBlockResponse: MessageType<PutBlockResponse> =
       [1, 'ref', 11, 0, BlockRef.codec],
       [2, 'existed', 8],
       [3, 'error', 9],
-      [4, 'failure', 14, 0, WriteBlockFailure_Enum],
+      [5, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -270,9 +218,11 @@ export interface PutBlockBatchResponse {
    */
   existed?: boolean[]
   /**
-   * Failure classifies error, as PutBlockResponse.failure does.
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
    */
-  failure?: WriteBlockFailure
+  errorCodes?: ErrorCode[]
 }
 
 export const PutBlockBatchResponse: MessageType<PutBlockBatchResponse> =
@@ -281,7 +231,7 @@ export const PutBlockBatchResponse: MessageType<PutBlockBatchResponse> =
     () => [
       [1, 'error', 9],
       [2, 'existed', 8, 3],
-      [3, 'failure', 14, 0, WriteBlockFailure_Enum],
+      [4, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -344,10 +294,11 @@ export interface GetBlockResponse {
    */
   refsKnown?: boolean
   /**
-   * Failure classifies error, so the client returns the same error type the
-   * serving store did.
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
    */
-  failure?: GetBlockFailure
+  errorCodes?: ErrorCode[]
 }
 
 export const GetBlockResponse: MessageType<GetBlockResponse> =
@@ -359,7 +310,7 @@ export const GetBlockResponse: MessageType<GetBlockResponse> =
       [3, 'error', 9],
       [4, 'refs', 11, 1, BlockRef.codec],
       [5, 'refs_known', 8],
-      [6, 'failure', 14, 0, GetBlockFailure_Enum],
+      [7, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -395,6 +346,12 @@ export interface GetBlockExistsResponse {
    * Error is any error checking the block in the store.
    */
   error?: string
+  /**
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const GetBlockExistsResponse: MessageType<GetBlockExistsResponse> =
@@ -403,6 +360,7 @@ export const GetBlockExistsResponse: MessageType<GetBlockExistsResponse> =
     () => [
       [1, 'exists', 8],
       [2, 'error', 9],
+      [3, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -438,6 +396,12 @@ export interface GetBlockExistsBatchResponse {
    * Error is any error checking blocks in the store.
    */
   error?: string
+  /**
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const GetBlockExistsBatchResponse: MessageType<GetBlockExistsBatchResponse> =
@@ -446,6 +410,7 @@ export const GetBlockExistsBatchResponse: MessageType<GetBlockExistsBatchRespons
     () => [
       [1, 'exists', 8, 3],
       [2, 'error', 9],
+      [3, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -479,9 +444,11 @@ export interface RmBlockResponse {
    */
   error?: string
   /**
-   * Failure classifies error, as PutBlockResponse.failure does.
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
    */
-  failure?: WriteBlockFailure
+  errorCodes?: ErrorCode[]
 }
 
 export const RmBlockResponse: MessageType<RmBlockResponse> =
@@ -489,7 +456,7 @@ export const RmBlockResponse: MessageType<RmBlockResponse> =
     'block.rpc.RmBlockResponse',
     () => [
       [1, 'error', 9],
-      [2, 'failure', 14, 0, WriteBlockFailure_Enum],
+      [3, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -533,6 +500,12 @@ export interface StatBlockResponse {
    * Error is any error statting the block.
    */
   error?: string
+  /**
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const StatBlockResponse: MessageType<StatBlockResponse> =
@@ -543,6 +516,7 @@ export const StatBlockResponse: MessageType<StatBlockResponse> =
       [2, 'size', 3],
       [3, 'exists', 8],
       [4, 'error', 9],
+      [5, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -573,6 +547,12 @@ export interface SyncResponse {
    * Error is any error fencing the store.
    */
   error?: string
+  /**
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const SyncResponse: MessageType<SyncResponse> =
@@ -581,5 +561,6 @@ export const SyncResponse: MessageType<SyncResponse> =
     () => [
       [1, 'fenced', 8],
       [2, 'error', 9],
+      [3, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )

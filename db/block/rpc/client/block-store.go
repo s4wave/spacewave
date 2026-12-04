@@ -5,10 +5,10 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/s4wave/spacewave/db/block"
 	block_rpc "github.com/s4wave/spacewave/db/block/rpc"
 	block_store "github.com/s4wave/spacewave/db/block/store"
-	"github.com/s4wave/spacewave/db/tx"
 	"github.com/s4wave/spacewave/net/hash"
 )
 
@@ -106,7 +106,7 @@ func (v *BlockStore) PutBlock(ctx context.Context, data []byte, opts *block.PutO
 	if err != nil {
 		return nil, false, err
 	}
-	if err := writeFailure(resp.GetError(), resp.GetFailure()); err != nil {
+	if err := responseError(resp.GetError(), resp.GetErrorCodes()); err != nil {
 		return nil, false, err
 	}
 	addedRef := resp.GetRef()
@@ -146,7 +146,7 @@ func (v *BlockStore) PutBlockBatch(ctx context.Context, entries []*block.PutBatc
 		if err != nil {
 			return err
 		}
-		if err := writeFailure(resp.GetError(), resp.GetFailure()); err != nil {
+		if err := responseError(resp.GetError(), resp.GetErrorCodes()); err != nil {
 			return err
 		}
 		if len(resp.GetExisted()) != len(req.Entries) {
@@ -266,8 +266,8 @@ func (v *BlockStore) GetBlockExists(ctx context.Context, ref *block.BlockRef) (b
 	if err != nil {
 		return false, err
 	}
-	if errStr := resp.GetError(); errStr != "" {
-		return false, errors.New(errStr)
+	if err := responseError(resp.GetError(), resp.GetErrorCodes()); err != nil {
+		return false, err
 	}
 	return resp.GetExists(), nil
 }
@@ -281,8 +281,8 @@ func (v *BlockStore) GetBlockExistsBatch(ctx context.Context, refs []*block.Bloc
 	}
 
 	// Propagate remote failures before validating the existence results.
-	if errStr := resp.GetError(); errStr != "" {
-		return nil, errors.New(errStr)
+	if err := responseError(resp.GetError(), resp.GetErrorCodes()); err != nil {
+		return nil, err
 	}
 
 	// Require one existence result for each requested reference.
@@ -323,7 +323,7 @@ func (v *BlockStore) RmBlock(ctx context.Context, ref *block.BlockRef) error {
 	}
 
 	// Propagate any removal failure reported by the remote store.
-	return writeFailure(resp.GetError(), resp.GetFailure())
+	return responseError(resp.GetError(), resp.GetErrorCodes())
 }
 
 // Sync requests a remote durability barrier and reports whether the remote
@@ -333,52 +333,33 @@ func (v *BlockStore) Sync(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if errStr := resp.GetError(); errStr != "" {
-		return false, errors.New(errStr)
+	if err := responseError(resp.GetError(), resp.GetErrorCodes()); err != nil {
+		return false, err
 	}
 	return resp.GetFenced(), nil
 }
 
-// readFailure returns the error of a block read response with the type the
-// serving store returned: a CorruptError for a corrupt read, so the read-through
-// and fallback layers above take their corrupt branch for a remote store too.
+// readFailure returns the error of a block read response with the identities
+// the serving store's error held. A corrupt read becomes a CorruptError for
+// ref, so the read-through and fallback layers above take their corrupt branch
+// and a health check can name the block, as for a local store.
 func readFailure(ref *block.BlockRef, resp *block_rpc.GetBlockResponse) error {
-	errStr := resp.GetError()
-	if errStr == "" {
-		return nil
-	}
-	if resp.GetFailure() == block_rpc.GetBlockFailure_GET_BLOCK_FAILURE_CORRUPT {
+	err := responseError(resp.GetError(), resp.GetErrorCodes())
+	if errors.Is(err, block.ErrBlockCorrupt) {
 		return &block.CorruptError{Ref: ref}
 	}
-	return errors.New(errStr)
+	return err
 }
 
-// writeFailure returns the error of a block write response with the identity
-// the serving store returned, so a read-only transaction's refusal still
-// matches tx.ErrNotWrite on this side of the RPC.
-func writeFailure(errStr string, failure block_rpc.WriteBlockFailure) error {
+// responseError returns the error a block response carries in band, with the
+// serving store's error text and every registered identity it matched, so
+// errors.Is on this side of the RPC equals errors.Is on the serving side.
+func responseError(errStr string, codes []srpc.ErrorCode) error {
 	if errStr == "" {
 		return nil
 	}
-	if failure == block_rpc.WriteBlockFailure_WRITE_BLOCK_FAILURE_NOT_WRITE {
-		return &remoteError{text: errStr, cause: tx.ErrNotWrite}
-	}
-	return errors.New(errStr)
+	return srpc.NewRemoteError(errStr, codes...)
 }
-
-// remoteError keeps the serving store's error text and the sentinel it named.
-type remoteError struct {
-	// text is the serving store's complete error text.
-	text string
-	// cause is the sentinel the response's failure class names.
-	cause error
-}
-
-// Error returns the serving store's error text.
-func (e *remoteError) Error() string { return e.text }
-
-// Unwrap returns the sentinel the failure class names.
-func (e *remoteError) Unwrap() error { return e.cause }
 
 // _ verifies the remote store contract.
 var _ block.StoreOps = (*BlockStore)(nil)

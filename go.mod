@@ -46,7 +46,7 @@ require (
 	github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2
 	github.com/aperturerobotics/json-iterator-lite v1.1.0 // latest
 	github.com/aperturerobotics/protobuf-go-lite v0.19.1-0.20261204193230-3c51edbb3592 // master
-	github.com/aperturerobotics/starpc v0.52.4-0.20261120055505-a231db0c7226 // master
+	github.com/aperturerobotics/starpc v0.52.4-0.20261204222731-12ef933ae5dc // master
 	github.com/aperturerobotics/util v1.34.10-0.20261203174651-e7eac5e7068e // master
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/cloudflare/circl v1.6.5

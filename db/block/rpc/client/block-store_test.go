@@ -312,6 +312,61 @@ func (c *serverBlockStoreClient) RmBlock(ctx context.Context, req *block_rpc.RmB
 	return c.server.RmBlock(ctx, req)
 }
 
+func (c *serverBlockStoreClient) GetBlock(ctx context.Context, req *block_rpc.GetBlockRequest) (*block_rpc.GetBlockResponse, error) {
+	return c.server.GetBlock(ctx, req)
+}
+
+func (c *serverBlockStoreClient) GetBlockExists(ctx context.Context, req *block_rpc.GetBlockExistsRequest) (*block_rpc.GetBlockExistsResponse, error) {
+	return c.server.GetBlockExists(ctx, req)
+}
+
+func (c *serverBlockStoreClient) GetBlockExistsBatch(ctx context.Context, req *block_rpc.GetBlockExistsBatchRequest) (*block_rpc.GetBlockExistsBatchResponse, error) {
+	return c.server.GetBlockExistsBatch(ctx, req)
+}
+
+// unavailableStore fails every read as a store whose backend is out of reach.
+type unavailableStore struct {
+	block.NopStoreOps
+}
+
+func (unavailableStore) GetBlock(context.Context, *block.BlockRef) ([]byte, bool, error) {
+	return nil, false, block.ErrUnavailable
+}
+
+func (s unavailableStore) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
+	return block.GetBlockWithoutRefs(ctx, s, ref)
+}
+
+func (unavailableStore) GetBlockExists(context.Context, *block.BlockRef) (bool, error) {
+	return false, block.ErrUnavailable
+}
+
+func (unavailableStore) GetBlockExistsBatch(context.Context, []*block.BlockRef) ([]bool, error) {
+	return nil, block.ErrUnavailable
+}
+
+// TestBlockStoreReadsKeepIdentity checks that a serving store's registered
+// read failure reaches the client with its identity on every read path, so a
+// caller can tell an unreachable store from a missing or corrupt block.
+func TestBlockStoreReadsKeepIdentity(t *testing.T) {
+	ref, err := block.BuildBlockRef([]byte("block"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := block_rpc_server.NewBlockStore(unavailableStore{})
+	store := NewBlockStore(&serverBlockStoreClient{server: server}, 0, false)
+
+	_, _, getErr := store.GetBlock(t.Context(), ref)
+	_, storedErr := store.GetStoredBlock(t.Context(), ref)
+	_, existsErr := store.GetBlockExists(t.Context(), ref)
+	_, batchErr := store.GetBlockExistsBatch(t.Context(), []*block.BlockRef{ref})
+	for name, err := range map[string]error{"GetBlock": getErr, "GetStoredBlock": storedErr, "GetBlockExists": existsErr, "GetBlockExistsBatch": batchErr} {
+		if !errors.Is(err, block.ErrUnavailable) || errors.Is(err, block.ErrBlockCorrupt) {
+			t.Fatalf("%s: %v, want block.ErrUnavailable", name, err)
+		}
+	}
+}
+
 // TestBlockStoreWritesKeepNotWrite checks that a serving store's read-only
 // refusal reaches the client as tx.ErrNotWrite on every write path, so a
 // caller can tell a read transaction's refusal from a failed write.

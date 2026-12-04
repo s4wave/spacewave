@@ -4,6 +4,8 @@ import (
 	"errors"
 
 	"github.com/s4wave/spacewave/db/tx"
+
+	bifrost_rpc_errcode "github.com/s4wave/spacewave/net/rpc/errcode"
 )
 
 var (
@@ -36,3 +38,8 @@ var (
 	// No partial snapshot was delivered.
 	ErrWatchLimit = errors.New("kvtx watch snapshot exceeds limits")
 )
+
+func init() {
+	// Keep these errors' identity across RPC calls.
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_KVTX_INVALID_SNAPSHOT, ErrInvalidSnapshot)
+}

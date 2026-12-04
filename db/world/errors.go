@@ -8,6 +8,8 @@ import (
 	"github.com/s4wave/spacewave/db/coord"
 
 	"github.com/aperturerobotics/cayley/graph"
+
+	bifrost_rpc_errcode "github.com/s4wave/spacewave/net/rpc/errcode"
 )
 
 var (
@@ -170,4 +172,11 @@ type SettleWaiter interface {
 	// engine can show the outcome. The caller must not hold that engine open
 	// across the call: its successor may start only once it retired.
 	WaitSettled(ctx context.Context, opHash []byte) (head Head, applied bool, err error)
+}
+
+func init() {
+	// Keep these errors' identity across RPC calls.
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_WORLD_DURABILITY_UNKNOWN, ErrDurabilityUnknown)
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_WORLD_SUPERSEDED, ErrSuperseded)
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_WORLD_STORAGE_UNAVAILABLE, ErrWorldStorageUnavailable)
 }

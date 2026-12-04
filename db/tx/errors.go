@@ -1,6 +1,10 @@
 package tx
 
-import "errors"
+import (
+	"errors"
+
+	bifrost_rpc_errcode "github.com/s4wave/spacewave/net/rpc/errcode"
+)
 
 var (
 	// ErrDiscarded is returned if the transaction was already discarded or committed.
@@ -8,3 +12,8 @@ var (
 	// ErrNotWrite is returned if the transaction is read only.
 	ErrNotWrite = errors.New("transaction is read-only")
 )
+
+func init() {
+	// Keep this error's identity across RPC calls.
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_TX_NOT_WRITE, ErrNotWrite)
+}

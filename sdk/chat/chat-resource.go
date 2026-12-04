@@ -611,7 +611,7 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 			// A redacted body no longer matches its retry, but the
 			// accepted identity still matches.
 			if prior.GetSenderPeerId() != r.localPeerID || personID != r.personID || prior.GetAuthor() != req.GetAuthor() || !req.GetReuseAcceptedTransaction() && prior.GetRedactedByKey() == "" && (!prior.GetContent().EqualVT(content) || prior.GetReplyToKey() != req.GetReplyToKey()) {
-				return nil, errors.New("chat send transaction conflicts with its accepted message")
+				return nil, ErrSendConflict
 			}
 			return &spacewave_chat_rpc.SendMessageResponse{MessageKey: msgKey}, nil
 		}

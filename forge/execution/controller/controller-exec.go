@@ -10,6 +10,7 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/backoff"
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/world"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
 	execution_transaction "github.com/s4wave/spacewave/forge/execution/tx"
@@ -45,19 +46,33 @@ func (c *Controller) executeClaimed(claimCtx context.Context, execConf *ExecConf
 		ctxCancel()
 	}
 
-	// Keep transport interruptions under the live lease. Reconstructing the
-	// target resolves the replacement plugin without completing the Execution.
+	// Keep interruptions under the live lease: a lost transport, and a write
+	// the Space refused while its replay catches up. The refused write wrote
+	// nothing, but an outcome that also wraps ErrDurabilityUnknown may have
+	// landed, so it completes instead of running again.
+	// Reconstructing the target resolves the replacement plugin without
+	// completing the Execution.
 	var execErr error
 	retry := (&backoff.Backoff{}).Construct()
 	for {
-		// Run and drain each target before deciding whether its stream was interrupted.
+		// Run and drain each target before deciding whether it was interrupted.
 		execErr = c.processExec(ctx, execConf)
 		if claimCtx.Err() != nil {
 			return nil
 		}
+		replayWaits := errors.Is(execErr, sobject.ErrReplayWaits) && !errors.Is(execErr, world.ErrDurabilityUnknown)
 		if c.cancelCtx.Err() != nil ||
-			(!errors.Is(execErr, srpc.ErrReset) && !errors.Is(execErr, srpc.ErrClosedBeforeCompletion)) {
+			(!replayWaits && !errors.Is(execErr, srpc.ErrReset) && !errors.Is(execErr, srpc.ErrClosedBeforeCompletion)) {
 			break
+		}
+
+		// Wait until the World takes writes again before running the target.
+		if replayWaits {
+			c.le.WithError(execErr).Debug("execution waits for the Space to catch up")
+			if c.waitWritable(ctx) {
+				// The World takes writes again, so the next wait starts short.
+				retry.Reset()
+			}
 		}
 
 		// Retain claim renewal while waiting to rejoin the plugin service.
@@ -93,6 +108,35 @@ func (c *Controller) executeClaimed(claimCtx context.Context, execConf *ExecConf
 			return nil
 		//gostyle:timer backoff
 		case <-time.After(bo.NextBackOff()):
+		}
+	}
+}
+
+// waitWritable returns once the Execution's World admits a write, ctx ends, or
+// the World answers with something other than a replay wait. It opens and
+// discards a write transaction: the World's write gate holds it while replay
+// opens and refuses it with a *sobject.WriteWait while replay waits, whose
+// Wake closes on the next change of the replay state. Any other answer
+// returns at once, and the target's next run meets it. It reports whether the
+// World admitted the write.
+func (c *Controller) waitWritable(ctx context.Context) bool {
+	for {
+		// Ask the World's write gate whether it admits a write.
+		tx, err := c.busEngine.NewTransaction(ctx, true)
+		if err == nil {
+			tx.Discard()
+			return true
+		}
+		var wait *sobject.WriteWait
+		if !errors.As(err, &wait) {
+			return false
+		}
+
+		// Wait for the replay state to change, then ask again.
+		select {
+		case <-ctx.Done():
+			return false
+		case <-wait.Wake:
 		}
 	}
 }

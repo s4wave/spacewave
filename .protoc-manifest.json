@@ -2156,7 +2156,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/rpc": {
-          "hash": "ba8d94392bb06ee567edcae9c6102e7d9ee26a68a8b729e69e3d878c5ef5e1fb",
+          "hash": "1d5e0fa46b6aae42339244f7bf4444c973757e35465127528d237c67a433f1fc",
           "generatedFiles": [
             "db/block/rpc/block.pb.go",
             "db/block/rpc/block.pb.ts",
@@ -3684,6 +3684,16 @@
           ],
           "protoFiles": [
             "net/rpc/access/access.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/net/rpc/errcode": {
+          "hash": "d0336032a1f8c6e23dba68035f085a0dead8c5aee27a76506d7ecc9d6293bdca",
+          "generatedFiles": [
+            "net/rpc/errcode/errcode.pb.go",
+            "net/rpc/errcode/errcode.pb.ts"
+          ],
+          "protoFiles": [
+            "net/rpc/errcode/errcode.proto"
           ]
         },
         "github.com/s4wave/spacewave/net/signaling/echo": {

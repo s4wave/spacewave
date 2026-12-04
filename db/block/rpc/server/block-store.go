@@ -2,11 +2,10 @@ package block_rpc_server
 
 import (
 	"context"
-	"errors"
 
+	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/s4wave/spacewave/db/block"
 	block_rpc "github.com/s4wave/spacewave/db/block/rpc"
-	"github.com/s4wave/spacewave/db/tx"
 )
 
 // BlockStore implements the BlockStore RPC service.
@@ -53,13 +52,13 @@ func (s *BlockStore) PutBlock(
 	// force before the store takes them.
 	resp := &block_rpc.PutBlockResponse{}
 	if err := block.VerifyPutOpts(req.GetData(), req.GetPutOpts()); err != nil {
-		resp.Error = err.Error()
+		resp.Error, resp.ErrorCodes = err.Error(), srpc.ErrorCodesOf(err)
 		return resp, nil
 	}
 	ctx = block.WithPutOpts(ctx, req.GetPutOpts())
 	outRef, existed, err := s.store.PutBlock(ctx, req.GetData(), req.GetPutOpts())
 	if err != nil {
-		resp.Error, resp.Failure = err.Error(), writeFailure(err)
+		resp.Error, resp.ErrorCodes = err.Error(), srpc.ErrorCodesOf(err)
 	} else {
 		resp.Ref = outRef
 		resp.Existed = existed
@@ -80,7 +79,7 @@ func (s *BlockStore) PutBlockBatch(
 	for _, entry := range req.GetEntries() {
 		if !entry.GetTombstone() {
 			if err := block.VerifyPut(entry.GetRef(), entry.GetData()); err != nil {
-				resp.Error = err.Error()
+				resp.Error, resp.ErrorCodes = err.Error(), srpc.ErrorCodesOf(err)
 				return resp, nil
 			}
 		}
@@ -100,7 +99,7 @@ func (s *BlockStore) PutBlockBatch(
 	}
 	existed, err := s.store.PutBlockBatch(ctx, entries)
 	if err != nil {
-		resp.Error, resp.Failure = err.Error(), writeFailure(err)
+		resp.Error, resp.ErrorCodes = err.Error(), srpc.ErrorCodesOf(err)
 	} else {
 		resp.Existed = existed
 	}
@@ -126,10 +125,7 @@ func (s *BlockStore) GetBlock(
 	resp := &block_rpc.GetBlockResponse{}
 	switch {
 	case err != nil:
-		resp.Error = err.Error()
-		if errors.Is(err, block.ErrBlockCorrupt) {
-			resp.Failure = block_rpc.GetBlockFailure_GET_BLOCK_FAILURE_CORRUPT
-		}
+		resp.Error, resp.ErrorCodes = err.Error(), srpc.ErrorCodesOf(err)
 	case stored != nil:
 		resp.Exists = true
 		resp.Data = stored.Data
@@ -147,7 +143,7 @@ func (s *BlockStore) GetBlockExists(
 	existed, err := s.store.GetBlockExists(ctx, req.GetRef())
 	resp := &block_rpc.GetBlockExistsResponse{}
 	if err != nil {
-		resp.Error = err.Error()
+		resp.Error, resp.ErrorCodes = err.Error(), srpc.ErrorCodesOf(err)
 	} else {
 		resp.Exists = existed
 	}
@@ -162,7 +158,7 @@ func (s *BlockStore) GetBlockExistsBatch(
 	resp := &block_rpc.GetBlockExistsBatchResponse{}
 	exists, err := s.store.GetBlockExistsBatch(ctx, req.GetRefs())
 	if err != nil {
-		resp.Error = err.Error()
+		resp.Error, resp.ErrorCodes = err.Error(), srpc.ErrorCodesOf(err)
 	} else {
 		resp.Exists = exists
 	}
@@ -177,18 +173,9 @@ func (s *BlockStore) RmBlock(
 	err := s.store.RmBlock(ctx, req.GetRef())
 	resp := &block_rpc.RmBlockResponse{}
 	if err != nil {
-		resp.Error, resp.Failure = err.Error(), writeFailure(err)
+		resp.Error, resp.ErrorCodes = err.Error(), srpc.ErrorCodesOf(err)
 	}
 	return resp, nil
-}
-
-// writeFailure classifies a failed write so the client can return the same
-// error identity: a read-only transaction's refusal stays tx.ErrNotWrite.
-func writeFailure(err error) block_rpc.WriteBlockFailure {
-	if errors.Is(err, tx.ErrNotWrite) {
-		return block_rpc.WriteBlockFailure_WRITE_BLOCK_FAILURE_NOT_WRITE
-	}
-	return block_rpc.WriteBlockFailure_WRITE_BLOCK_FAILURE_ERROR
 }
 
 // StatBlock returns metadata about a block without reading its data.
@@ -200,7 +187,7 @@ func (s *BlockStore) StatBlock(
 	stat, err := s.store.StatBlock(ctx, req.GetRef())
 	resp := &block_rpc.StatBlockResponse{}
 	if err != nil {
-		resp.Error = err.Error()
+		resp.Error, resp.ErrorCodes = err.Error(), srpc.ErrorCodesOf(err)
 		return resp, nil
 	}
 	if stat == nil {
@@ -224,7 +211,7 @@ func (s *BlockStore) Sync(
 	fenced, err := s.store.Sync(ctx)
 	resp.Fenced = fenced
 	if err != nil {
-		resp.Error = err.Error()
+		resp.Error, resp.ErrorCodes = err.Error(), srpc.ErrorCodesOf(err)
 	}
 	return resp, nil
 }

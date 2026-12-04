@@ -1,6 +1,10 @@
 package sobject
 
-import "errors"
+import (
+	"errors"
+
+	bifrost_rpc_errcode "github.com/s4wave/spacewave/net/rpc/errcode"
+)
 
 var (
 	// ErrEmptySharedObjectID is returned if the shared object id was empty.
@@ -116,3 +120,8 @@ var (
 	// caller writes again on the reloaded mount.
 	ErrMountReloading = errors.New("shared object mount is reloading")
 )
+
+func init() {
+	// Keep these errors' identity across RPC calls.
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_SOBJECT_REPLAY_WAITS, ErrReplayWaits)
+}

@@ -8,89 +8,13 @@ import (
 	fmt "fmt"
 	io "io"
 	slices "slices"
-	strconv "strconv"
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
+	srpc "github.com/aperturerobotics/starpc/srpc"
 	block "github.com/s4wave/spacewave/db/block"
 	hash "github.com/s4wave/spacewave/net/hash"
 )
-
-// WriteBlockFailure classifies a failed block write.
-type WriteBlockFailure int32
-
-const (
-	// WRITE_BLOCK_FAILURE_ERROR is any failure without a class below. The error
-	// field carries the failure text.
-	WriteBlockFailure_WRITE_BLOCK_FAILURE_ERROR WriteBlockFailure = 0
-	// WRITE_BLOCK_FAILURE_NOT_WRITE means the serving store refused the write
-	// because its transaction is read-only: tx.ErrNotWrite.
-	WriteBlockFailure_WRITE_BLOCK_FAILURE_NOT_WRITE WriteBlockFailure = 1
-)
-
-// Enum value maps for WriteBlockFailure.
-var (
-	WriteBlockFailure_name = map[int32]string{
-		0: "WRITE_BLOCK_FAILURE_ERROR",
-		1: "WRITE_BLOCK_FAILURE_NOT_WRITE",
-	}
-	WriteBlockFailure_value = map[string]int32{
-		"WRITE_BLOCK_FAILURE_ERROR":     0,
-		"WRITE_BLOCK_FAILURE_NOT_WRITE": 1,
-	}
-)
-
-func (x WriteBlockFailure) Enum() *WriteBlockFailure {
-	p := new(WriteBlockFailure)
-	*p = x
-	return p
-}
-
-func (x WriteBlockFailure) String() string {
-	name, valid := WriteBlockFailure_name[int32(x)]
-	if valid {
-		return name
-	}
-	return strconv.Itoa(int(x))
-}
-
-// GetBlockFailure classifies a failed block read.
-type GetBlockFailure int32
-
-const (
-	// GET_BLOCK_FAILURE_ERROR is any failure without a class below. The error
-	// field carries the failure text.
-	GetBlockFailure_GET_BLOCK_FAILURE_ERROR GetBlockFailure = 0
-	// GET_BLOCK_FAILURE_CORRUPT means the serving store read bytes that do not
-	// hash to the ref: block.ErrBlockCorrupt.
-	GetBlockFailure_GET_BLOCK_FAILURE_CORRUPT GetBlockFailure = 1
-)
-
-// Enum value maps for GetBlockFailure.
-var (
-	GetBlockFailure_name = map[int32]string{
-		0: "GET_BLOCK_FAILURE_ERROR",
-		1: "GET_BLOCK_FAILURE_CORRUPT",
-	}
-	GetBlockFailure_value = map[string]int32{
-		"GET_BLOCK_FAILURE_ERROR":   0,
-		"GET_BLOCK_FAILURE_CORRUPT": 1,
-	}
-)
-
-func (x GetBlockFailure) Enum() *GetBlockFailure {
-	p := new(GetBlockFailure)
-	*p = x
-	return p
-}
-
-func (x GetBlockFailure) String() string {
-	name, valid := GetBlockFailure_name[int32(x)]
-	if valid {
-		return name
-	}
-	return strconv.Itoa(int(x))
-}
 
 // GetHashTypeRequest requests the preferred hash type for the store.
 type GetHashTypeRequest struct {
@@ -192,9 +116,10 @@ type PutBlockResponse struct {
 	Existed bool `protobuf:"varint,2,opt,name=existed,proto3" json:"existed,omitempty"`
 	// Error is any error adding the block to the store.
 	Error string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
-	// Failure classifies error, so the client returns the same error identity
-	// the serving store did.
-	Failure WriteBlockFailure `protobuf:"varint,4,opt,name=failure,proto3" json:"failure,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,5,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *PutBlockResponse) Reset() {
@@ -224,11 +149,11 @@ func (x *PutBlockResponse) GetError() string {
 	return ""
 }
 
-func (x *PutBlockResponse) GetFailure() WriteBlockFailure {
+func (x *PutBlockResponse) GetErrorCodes() []srpc.ErrorCode {
 	if x != nil {
-		return x.Failure
+		return x.ErrorCodes
 	}
-	return WriteBlockFailure_WRITE_BLOCK_FAILURE_ERROR
+	return nil
 }
 
 // PutBlockBatchEntry is one block write in a batch request.
@@ -326,8 +251,10 @@ type PutBlockBatchResponse struct {
 	// Existed reports, for each request entry in order, whether the block was
 	// already stored before the write. A tombstone entry reports false.
 	Existed []bool `protobuf:"varint,2,rep,packed,name=existed,proto3" json:"existed,omitempty"`
-	// Failure classifies error, as PutBlockResponse.failure does.
-	Failure WriteBlockFailure `protobuf:"varint,3,opt,name=failure,proto3" json:"failure,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,4,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *PutBlockBatchResponse) Reset() {
@@ -350,11 +277,11 @@ func (x *PutBlockBatchResponse) GetExisted() []bool {
 	return nil
 }
 
-func (x *PutBlockBatchResponse) GetFailure() WriteBlockFailure {
+func (x *PutBlockBatchResponse) GetErrorCodes() []srpc.ErrorCode {
 	if x != nil {
-		return x.Failure
+		return x.ErrorCodes
 	}
-	return WriteBlockFailure_WRITE_BLOCK_FAILURE_ERROR
+	return nil
 }
 
 // GetBlockRequest requests to get a block from the store.
@@ -410,9 +337,10 @@ type GetBlockResponse struct {
 	Refs []*block.BlockRef `protobuf:"bytes,4,rep,name=refs,proto3" json:"refs,omitempty"`
 	// RefsKnown indicates the store recorded the block's outgoing refs.
 	RefsKnown bool `protobuf:"varint,5,opt,name=refs_known,json=refsKnown,proto3" json:"refsKnown,omitempty"`
-	// Failure classifies error, so the client returns the same error type the
-	// serving store did.
-	Failure GetBlockFailure `protobuf:"varint,6,opt,name=failure,proto3" json:"failure,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,7,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *GetBlockResponse) Reset() {
@@ -456,11 +384,11 @@ func (x *GetBlockResponse) GetRefsKnown() bool {
 	return false
 }
 
-func (x *GetBlockResponse) GetFailure() GetBlockFailure {
+func (x *GetBlockResponse) GetErrorCodes() []srpc.ErrorCode {
 	if x != nil {
-		return x.Failure
+		return x.ErrorCodes
 	}
-	return GetBlockFailure_GET_BLOCK_FAILURE_ERROR
+	return nil
 }
 
 // GetBlockExistsRequest requests to check if a block exists in the store.
@@ -490,6 +418,10 @@ type GetBlockExistsResponse struct {
 	Exists bool `protobuf:"varint,1,opt,name=exists,proto3" json:"exists,omitempty"`
 	// Error is any error checking the block in the store.
 	Error string `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,3,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *GetBlockExistsResponse) Reset() {
@@ -510,6 +442,13 @@ func (x *GetBlockExistsResponse) GetError() string {
 		return x.Error
 	}
 	return ""
+}
+
+func (x *GetBlockExistsResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
 }
 
 // GetBlockExistsBatchRequest requests to check if blocks exist in the store.
@@ -539,6 +478,10 @@ type GetBlockExistsBatchResponse struct {
 	Exists []bool `protobuf:"varint,1,rep,packed,name=exists,proto3" json:"exists,omitempty"`
 	// Error is any error checking blocks in the store.
 	Error string `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,3,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *GetBlockExistsBatchResponse) Reset() {
@@ -559,6 +502,13 @@ func (x *GetBlockExistsBatchResponse) GetError() string {
 		return x.Error
 	}
 	return ""
+}
+
+func (x *GetBlockExistsBatchResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
 }
 
 // RmBlockRequest requests to remove a block from the store.
@@ -587,8 +537,10 @@ type RmBlockResponse struct {
 	// Error is any error removing the block in the store.
 	// Will be empty if the block did not exist.
 	Error string `protobuf:"bytes,1,opt,name=error,proto3" json:"error,omitempty"`
-	// Failure classifies error, as PutBlockResponse.failure does.
-	Failure WriteBlockFailure `protobuf:"varint,2,opt,name=failure,proto3" json:"failure,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,3,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *RmBlockResponse) Reset() {
@@ -604,11 +556,11 @@ func (x *RmBlockResponse) GetError() string {
 	return ""
 }
 
-func (x *RmBlockResponse) GetFailure() WriteBlockFailure {
+func (x *RmBlockResponse) GetErrorCodes() []srpc.ErrorCode {
 	if x != nil {
-		return x.Failure
+		return x.ErrorCodes
 	}
-	return WriteBlockFailure_WRITE_BLOCK_FAILURE_ERROR
+	return nil
 }
 
 // StatBlockRequest requests metadata about a block.
@@ -642,6 +594,10 @@ type StatBlockResponse struct {
 	Exists bool `protobuf:"varint,3,opt,name=exists,proto3" json:"exists,omitempty"`
 	// Error is any error statting the block.
 	Error string `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,5,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *StatBlockResponse) Reset() {
@@ -678,6 +634,13 @@ func (x *StatBlockResponse) GetError() string {
 	return ""
 }
 
+func (x *StatBlockResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
+}
+
 // SyncRequest requests a durability barrier on the store.
 type SyncRequest struct {
 	unknownFields []byte
@@ -696,6 +659,10 @@ type SyncResponse struct {
 	Fenced bool `protobuf:"varint,1,opt,name=fenced,proto3" json:"fenced,omitempty"`
 	// Error is any error fencing the store.
 	Error string `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,3,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *SyncResponse) Reset() {
@@ -716,6 +683,13 @@ func (x *SyncResponse) GetError() string {
 		return x.Error
 	}
 	return ""
+}
+
+func (x *SyncResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
 }
 
 func (m *GetHashTypeRequest) CloneVT() *GetHashTypeRequest {
@@ -804,8 +778,8 @@ func (m *PutBlockResponse) CloneVT() *PutBlockResponse {
 	r := new(PutBlockResponse)
 	r.Existed = m.Existed
 	r.Error = m.Error
-	r.Failure = m.Failure
 	r.Ref = protobuf_go_lite.CloneVTValue(m.Ref)
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -859,8 +833,8 @@ func (m *PutBlockBatchResponse) CloneVT() *PutBlockBatchResponse {
 	}
 	r := new(PutBlockBatchResponse)
 	r.Error = m.Error
-	r.Failure = m.Failure
 	r.Existed = protobuf_go_lite.CloneSlice(m.Existed)
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -897,9 +871,9 @@ func (m *GetBlockResponse) CloneVT() *GetBlockResponse {
 	r.Exists = m.Exists
 	r.Error = m.Error
 	r.RefsKnown = m.RefsKnown
-	r.Failure = m.Failure
 	r.Data = protobuf_go_lite.CloneBytes(m.Data)
 	r.Refs = protobuf_go_lite.CloneVTSlice(m.Refs)
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -933,6 +907,7 @@ func (m *GetBlockExistsResponse) CloneVT() *GetBlockExistsResponse {
 	r := new(GetBlockExistsResponse)
 	r.Exists = m.Exists
 	r.Error = m.Error
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -966,6 +941,7 @@ func (m *GetBlockExistsBatchResponse) CloneVT() *GetBlockExistsBatchResponse {
 	r := new(GetBlockExistsBatchResponse)
 	r.Error = m.Error
 	r.Exists = protobuf_go_lite.CloneSlice(m.Exists)
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -998,7 +974,7 @@ func (m *RmBlockResponse) CloneVT() *RmBlockResponse {
 	}
 	r := new(RmBlockResponse)
 	r.Error = m.Error
-	r.Failure = m.Failure
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1034,6 +1010,7 @@ func (m *StatBlockResponse) CloneVT() *StatBlockResponse {
 	r.Exists = m.Exists
 	r.Error = m.Error
 	r.Ref = protobuf_go_lite.CloneVTValue(m.Ref)
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1066,6 +1043,7 @@ func (m *SyncResponse) CloneVT() *SyncResponse {
 	r := new(SyncResponse)
 	r.Fenced = m.Fenced
 	r.Error = m.Error
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1188,7 +1166,7 @@ func (this *PutBlockResponse) EqualVT(that *PutBlockResponse) bool {
 	if this.Error != that.Error {
 		return false
 	}
-	if this.Failure != that.Failure {
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1269,7 +1247,7 @@ func (this *PutBlockBatchResponse) EqualVT(that *PutBlockBatchResponse) bool {
 	if !protobuf_go_lite.EqualSlice(this.Existed, that.Existed) {
 		return false
 	}
-	if this.Failure != that.Failure {
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1330,7 +1308,7 @@ func (this *GetBlockResponse) EqualVT(that *GetBlockResponse) bool {
 	if this.RefsKnown != that.RefsKnown {
 		return false
 	}
-	if this.Failure != that.Failure {
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1376,6 +1354,9 @@ func (this *GetBlockExistsResponse) EqualVT(that *GetBlockExistsResponse) bool {
 	if this.Error != that.Error {
 		return false
 	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -1419,6 +1400,9 @@ func (this *GetBlockExistsBatchResponse) EqualVT(that *GetBlockExistsBatchRespon
 	if this.Error != that.Error {
 		return false
 	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -1459,7 +1443,7 @@ func (this *RmBlockResponse) EqualVT(that *RmBlockResponse) bool {
 	if this.Error != that.Error {
 		return false
 	}
-	if this.Failure != that.Failure {
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1511,6 +1495,9 @@ func (this *StatBlockResponse) EqualVT(that *StatBlockResponse) bool {
 	if this.Error != that.Error {
 		return false
 	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -1551,6 +1538,9 @@ func (this *SyncResponse) EqualVT(that *SyncResponse) bool {
 	if this.Error != that.Error {
 		return false
 	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -1560,86 +1550,6 @@ func (this *SyncResponse) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
-}
-
-// MarshalProtoJSON marshals the WriteBlockFailure to JSON.
-func (x WriteBlockFailure) MarshalProtoJSON(s *json.MarshalState) {
-	s.WriteEnum(int32(x), WriteBlockFailure_name)
-}
-
-// MarshalText marshals the WriteBlockFailure to text.
-func (x WriteBlockFailure) MarshalText() ([]byte, error) {
-	return []byte(json.GetEnumString(int32(x), WriteBlockFailure_name)), nil
-}
-
-// MarshalJSON marshals the WriteBlockFailure to JSON.
-func (x WriteBlockFailure) MarshalJSON() ([]byte, error) {
-	return json.DefaultMarshalerConfig.Marshal(x)
-}
-
-// UnmarshalProtoJSON unmarshals the WriteBlockFailure from JSON.
-func (x *WriteBlockFailure) UnmarshalProtoJSON(s *json.UnmarshalState) {
-	v := s.ReadEnum(WriteBlockFailure_value)
-	if err := s.Err(); err != nil {
-		s.SetErrorf("could not read WriteBlockFailure enum: %v", err)
-		return
-	}
-	*x = WriteBlockFailure(v)
-}
-
-// UnmarshalText unmarshals the WriteBlockFailure from text.
-func (x *WriteBlockFailure) UnmarshalText(b []byte) error {
-	i, err := json.ParseEnumString(string(b), WriteBlockFailure_value)
-	if err != nil {
-		return err
-	}
-	*x = WriteBlockFailure(i)
-	return nil
-}
-
-// UnmarshalJSON unmarshals the WriteBlockFailure from JSON.
-func (x *WriteBlockFailure) UnmarshalJSON(b []byte) error {
-	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
-}
-
-// MarshalProtoJSON marshals the GetBlockFailure to JSON.
-func (x GetBlockFailure) MarshalProtoJSON(s *json.MarshalState) {
-	s.WriteEnum(int32(x), GetBlockFailure_name)
-}
-
-// MarshalText marshals the GetBlockFailure to text.
-func (x GetBlockFailure) MarshalText() ([]byte, error) {
-	return []byte(json.GetEnumString(int32(x), GetBlockFailure_name)), nil
-}
-
-// MarshalJSON marshals the GetBlockFailure to JSON.
-func (x GetBlockFailure) MarshalJSON() ([]byte, error) {
-	return json.DefaultMarshalerConfig.Marshal(x)
-}
-
-// UnmarshalProtoJSON unmarshals the GetBlockFailure from JSON.
-func (x *GetBlockFailure) UnmarshalProtoJSON(s *json.UnmarshalState) {
-	v := s.ReadEnum(GetBlockFailure_value)
-	if err := s.Err(); err != nil {
-		s.SetErrorf("could not read GetBlockFailure enum: %v", err)
-		return
-	}
-	*x = GetBlockFailure(v)
-}
-
-// UnmarshalText unmarshals the GetBlockFailure from text.
-func (x *GetBlockFailure) UnmarshalText(b []byte) error {
-	i, err := json.ParseEnumString(string(b), GetBlockFailure_value)
-	if err != nil {
-		return err
-	}
-	*x = GetBlockFailure(i)
-	return nil
-}
-
-// UnmarshalJSON unmarshals the GetBlockFailure from JSON.
-func (x *GetBlockFailure) UnmarshalJSON(b []byte) error {
-	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
 // MarshalProtoJSON marshals the GetHashTypeRequest message to JSON.
@@ -1863,10 +1773,16 @@ func (x *PutBlockResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("error")
 		s.WriteString(x.Error)
 	}
-	if x.Failure != 0 || s.HasField("failure") {
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("failure")
-		x.Failure.MarshalProtoJSON(s)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -1898,9 +1814,17 @@ func (x *PutBlockResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "error":
 			s.AddField("error")
 			x.Error = s.ReadString()
-		case "failure":
-			s.AddField("failure")
-			x.Failure.UnmarshalProtoJSON(s)
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -2098,10 +2022,16 @@ func (x *PutBlockBatchResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("existed")
 		s.WriteBoolArray(x.Existed)
 	}
-	if x.Failure != 0 || s.HasField("failure") {
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("failure")
-		x.Failure.MarshalProtoJSON(s)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -2130,9 +2060,17 @@ func (x *PutBlockBatchResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				return
 			}
 			x.Existed = s.ReadBoolArray()
-		case "failure":
-			s.AddField("failure")
-			x.Failure.UnmarshalProtoJSON(s)
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -2243,10 +2181,16 @@ func (x *GetBlockResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("refsKnown")
 		s.WriteBool(x.RefsKnown)
 	}
-	if x.Failure != 0 || s.HasField("failure") {
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("failure")
-		x.Failure.MarshalProtoJSON(s)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -2295,9 +2239,17 @@ func (x *GetBlockResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "refs_known", "refsKnown":
 			s.AddField("refs_known")
 			x.RefsKnown = s.ReadBool()
-		case "failure":
-			s.AddField("failure")
-			x.Failure.UnmarshalProtoJSON(s)
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -2371,6 +2323,17 @@ func (x *GetBlockExistsResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("error")
 		s.WriteString(x.Error)
 	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
+	}
 	s.WriteObjectEnd()
 }
 
@@ -2394,6 +2357,17 @@ func (x *GetBlockExistsResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "error":
 			s.AddField("error")
 			x.Error = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -2484,6 +2458,17 @@ func (x *GetBlockExistsBatchResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("error")
 		s.WriteString(x.Error)
 	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
+	}
 	s.WriteObjectEnd()
 }
 
@@ -2511,6 +2496,17 @@ func (x *GetBlockExistsBatchResponse) UnmarshalProtoJSON(s *json.UnmarshalState)
 		case "error":
 			s.AddField("error")
 			x.Error = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -2579,10 +2575,16 @@ func (x *RmBlockResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("error")
 		s.WriteString(x.Error)
 	}
-	if x.Failure != 0 || s.HasField("failure") {
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("failure")
-		x.Failure.MarshalProtoJSON(s)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -2604,9 +2606,17 @@ func (x *RmBlockResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "error":
 			s.AddField("error")
 			x.Error = s.ReadString()
-		case "failure":
-			s.AddField("failure")
-			x.Failure.UnmarshalProtoJSON(s)
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -2690,6 +2700,17 @@ func (x *StatBlockResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("error")
 		s.WriteString(x.Error)
 	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
+	}
 	s.WriteObjectEnd()
 }
 
@@ -2723,6 +2744,17 @@ func (x *StatBlockResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "error":
 			s.AddField("error")
 			x.Error = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -2780,6 +2812,17 @@ func (x *SyncResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("error")
 		s.WriteString(x.Error)
 	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
+	}
 	s.WriteObjectEnd()
 }
 
@@ -2803,6 +2846,17 @@ func (x *SyncResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "error":
 			s.AddField("error")
 			x.Error = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -3026,10 +3080,10 @@ func (m *PutBlockResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.Failure != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Failure))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x20
+		dAtA[i] = 0x2a
 	}
 	if len(m.Error) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Error)
@@ -3201,10 +3255,10 @@ func (m *PutBlockBatchResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.Failure != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Failure))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x18
+		dAtA[i] = 0x22
 	}
 	if len(m.Existed) > 0 {
 		for iNdEx := len(m.Existed) - 1; iNdEx >= 0; iNdEx-- {
@@ -3303,10 +3357,10 @@ func (m *GetBlockResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.Failure != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Failure))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x30
+		dAtA[i] = 0x3a
 	}
 	if m.RefsKnown {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.RefsKnown)
@@ -3414,6 +3468,11 @@ func (m *GetBlockExistsResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
+		i--
+		dAtA[i] = 0x1a
+	}
 	if len(m.Error) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Error)
 		i--
@@ -3499,6 +3558,11 @@ func (m *GetBlockExistsBatchResponse) MarshalToSizedBufferVT(dAtA []byte) (int, 
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
+		i--
+		dAtA[i] = 0x1a
 	}
 	if len(m.Error) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Error)
@@ -3587,10 +3651,10 @@ func (m *RmBlockResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.Failure != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Failure))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x10
+		dAtA[i] = 0x1a
 	}
 	if len(m.Error) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Error)
@@ -3670,6 +3734,11 @@ func (m *StatBlockResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
+		i--
+		dAtA[i] = 0x2a
 	}
 	if len(m.Error) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Error)
@@ -3760,6 +3829,11 @@ func (m *SyncResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
+		i--
+		dAtA[i] = 0x1a
+	}
 	if len(m.Error) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Error)
 		i--
@@ -3842,7 +3916,7 @@ func (m *PutBlockResponse) SizeVT() (n int) {
 	}
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Existed)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.Failure)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -3891,7 +3965,7 @@ func (m *PutBlockBatchResponse) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
 	n += protobuf_go_lite.SizeBoolPacked(1, m.Existed)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.Failure)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -3926,7 +4000,7 @@ func (m *GetBlockResponse) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.RefsKnown)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.Failure)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -3953,6 +4027,7 @@ func (m *GetBlockExistsResponse) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Exists)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -3979,6 +4054,7 @@ func (m *GetBlockExistsBatchResponse) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeBoolPacked(1, m.Exists)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -4004,7 +4080,7 @@ func (m *RmBlockResponse) SizeVT() (n int) {
 	var l int
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.Failure)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -4036,6 +4112,7 @@ func (m *StatBlockResponse) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Size)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Exists)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -4058,16 +4135,9 @@ func (m *SyncResponse) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Fenced)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
-}
-
-func (x WriteBlockFailure) MarshalProtoText() string {
-	return x.String()
-}
-
-func (x GetBlockFailure) MarshalProtoText() string {
-	return x.String()
 }
 
 func (x *GetHashTypeRequest) MarshalProtoText() string {
@@ -4169,9 +4239,13 @@ func (x *PutBlockResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error")
 		protobuf_go_lite.TextWriteString(&sb, x.Error)
 	}
-	if x.Failure != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "failure")
-		protobuf_go_lite.TextWriteStringer(&sb, WriteBlockFailure(x.Failure))
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -4268,9 +4342,13 @@ func (x *PutBlockBatchResponse) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
-	if x.Failure != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "failure")
-		protobuf_go_lite.TextWriteStringer(&sb, WriteBlockFailure(x.Failure))
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -4338,9 +4416,13 @@ func (x *GetBlockResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "refs_known")
 		protobuf_go_lite.TextWriteBool(&sb, x.RefsKnown)
 	}
-	if x.Failure != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "failure")
-		protobuf_go_lite.TextWriteStringer(&sb, GetBlockFailure(x.Failure))
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -4379,6 +4461,14 @@ func (x *GetBlockExistsResponse) MarshalProtoText() string {
 	if x.Error != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error")
 		protobuf_go_lite.TextWriteString(&sb, x.Error)
+	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -4430,6 +4520,14 @@ func (x *GetBlockExistsBatchResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error")
 		protobuf_go_lite.TextWriteString(&sb, x.Error)
 	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -4464,9 +4562,13 @@ func (x *RmBlockResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error")
 		protobuf_go_lite.TextWriteString(&sb, x.Error)
 	}
-	if x.Failure != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "failure")
-		protobuf_go_lite.TextWriteStringer(&sb, WriteBlockFailure(x.Failure))
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -4514,6 +4616,14 @@ func (x *StatBlockResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error")
 		protobuf_go_lite.TextWriteString(&sb, x.Error)
 	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -4547,6 +4657,14 @@ func (x *SyncResponse) MarshalProtoText() string {
 	if x.Error != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error")
 		protobuf_go_lite.TextWriteString(&sb, x.Error)
+	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -4870,16 +4988,39 @@ func (m *PutBlockResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Error = v
-		case 4:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Failure", wireType)
-			}
-			m.Failure = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.Failure = WriteBlockFailure(_v)
-			if err != nil {
-				return err
+		case 5:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -5129,16 +5270,39 @@ func (m *PutBlockBatchResponse) UnmarshalVT(dAtA []byte) error {
 			} else {
 				return fmt.Errorf("proto: wrong wireType = %d for field Existed", wireType)
 			}
-		case 3:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Failure", wireType)
-			}
-			m.Failure = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.Failure = WriteBlockFailure(_v)
-			if err != nil {
-				return err
+		case 4:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -5312,16 +5476,39 @@ func (m *GetBlockResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.RefsKnown = bool(v)
-		case 6:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Failure", wireType)
-			}
-			m.Failure = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.Failure = GetBlockFailure(_v)
-			if err != nil {
-				return err
+		case 7:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -5444,6 +5631,40 @@ func (m *GetBlockExistsResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Error = v
+		case 3:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -5583,6 +5804,40 @@ func (m *GetBlockExistsBatchResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Error = v
+		case 3:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -5694,16 +5949,39 @@ func (m *RmBlockResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Error = v
-		case 2:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Failure", wireType)
-			}
-			m.Failure = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.Failure = WriteBlockFailure(_v)
-			if err != nil {
-				return err
+		case 3:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -5850,6 +6128,40 @@ func (m *StatBlockResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Error = v
+		case 5:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -5956,6 +6268,40 @@ func (m *SyncResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Error = v
+		case 3:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -107,7 +107,7 @@ func CheckObjectType(ctx context.Context, ws world.WorldState, key, typeID strin
 		return nil
 	}
 	if objType == "" {
-		return world.NewOpRefusedError(errors.Errorf("object %s: expected object to exist w/ a valid type", key))
+		return world.NewOpRefusedError(errors.Wrapf(ErrObjectUntyped, "object %s", key))
 	}
 	return world.NewOpRefusedError(errors.Errorf("object %s: expected type %s but got %q", key, typeID, objType))
 }
