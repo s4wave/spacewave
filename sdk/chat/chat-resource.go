@@ -259,7 +259,7 @@ func (r *ChatResource) ListMessages(
 	// A forward page reads its keys with the chain below them from one
 	// snapshot, so a reader following the channel can check its place.
 	if req.FromIndex != nil && req.BeforeIndex == nil && req.GetBeforeKey() == "" {
-		base, keys, count, ok, err := r.readSpan(ctx, req.GetFromIndex(), uint64(limit))
+		base, keys, count, ok, err := r.readSpan(ctx, req.GetFromIndex(), uint64(limit), nil)
 		if err != nil {
 			return nil, err
 		}
@@ -347,9 +347,11 @@ func (r *ChatResource) WatchMessages(
 ) error {
 	// Follow the channel with a cursor, so a replay that reorders entries this
 	// attachment already sent never hides one it has not. After a reorder the
-	// cursor may send an entry again; the client keeps messages by key.
+	// stream resends from where the history still matches, and each batch's
+	// from_index tells the client which entries it replaces.
 	ctx := strm.Context()
 	cursor := NewChannelCursor(0, ChannelChain{})
+	spans := &channelSpans{r: r}
 	initialized := false
 
 	// Read the channel root before the channel, so a concurrent append ends
@@ -369,24 +371,22 @@ func (r *ChatResource) WatchMessages(
 			}
 		}
 
-		// Emit bounded batches of the entries not yet sent, in index order.
+		// Emit bounded batches of the entries not yet sent, in index order. A
+		// batch from below what was sent tells the client to drop what it holds
+		// from there, even when the rewind left no entry to send.
 		initialized = true
 		for {
-			_, keys, err := cursor.Read(ctx, defaultMessageListLimit, r.readChannelSpan)
+			sent := cursor.Next()
+			from, keys, err := cursor.Read(ctx, defaultMessageListLimit, spans.read)
 			if err != nil {
 				return err
 			}
-			if len(keys) == 0 {
+			if len(keys) == 0 && from >= sent {
 				break
 			}
-			messages, err := r.readMessages(ctx, keys)
-			if err != nil {
+			messages := slices.Clone(spans.messages)
+			if err := strm.Send(&spacewave_chat_rpc.WatchMessagesResponse{Messages: messages, FromIndex: from}); err != nil {
 				return err
-			}
-			if len(messages) != 0 {
-				if err := strm.Send(&spacewave_chat_rpc.WatchMessagesResponse{Messages: messages}); err != nil {
-					return err
-				}
 			}
 			if err := ctx.Err(); err != nil {
 				return err
@@ -1336,24 +1336,51 @@ func (r *ChatResource) readMessagePage(ctx context.Context, ws world.WorldState,
 
 // readChannelSpan is the channel's ChannelRead.
 func (r *ChatResource) readChannelSpan(ctx context.Context, start, limit uint64) (ChannelChain, []string, bool, error) {
-	base, keys, _, ok, err := r.readSpan(ctx, start, limit)
+	base, keys, _, ok, err := r.readSpan(ctx, start, limit, nil)
+	return base, keys, ok, err
+}
+
+// channelSpans is the ChannelRead of one reader that moves forward through
+// the channel, such as a watch. It keeps the chain at the end of its last span,
+// so a span that starts there skips folding the history below it, which on
+// pages written before the chain costs a read of every page below.
+//
+// The kept chain holds while the channel object keeps the root it had: every
+// append changes that root, and so does every reorder an append with chain
+// writes replays. A reorder replayed at the same count by a build without
+// them keeps the root, and the reader sees it at the next append, as its wait
+// on the root does.
+type channelSpans struct {
+	// r is the channel read.
+	r *ChatResource
+	// root is the channel object's root in the view of the last span.
+	root *world.ObjectRootRef
+	// end is the index after the last span.
+	end uint64
+	// chain is the chain of the entries below end.
+	chain ChannelChain
+	// messages are the entries of the last span, read in the same view as its
+	// keys, each with its index in that view.
+	messages []*spacewave_chat_rpc.ChatMessageInfo
+}
+
+// read is the ChannelRead of the reader.
+func (s *channelSpans) read(ctx context.Context, start, limit uint64) (ChannelChain, []string, bool, error) {
+	base, keys, _, ok, err := s.r.readSpan(ctx, start, limit, s)
 	return base, keys, ok, err
 }
 
 // readSpan reads the chain below start, up to limit keys from start, and the
-// channel's message count inside one read transaction, so all three describe
-// one order. ok is false when the channel holds fewer than start entries.
-func (r *ChatResource) readSpan(ctx context.Context, start, limit uint64) (ChannelChain, []string, uint64, bool, error) {
-	// Take one snapshot of the channel and its pages.
-	ws := r.ws
-	if r.engine != nil {
-		tx, err := r.engine.NewTransaction(ctx, false)
-		if err != nil {
-			return ChannelChain{}, nil, 0, false, err
-		}
-		defer tx.Discard()
-		ws = tx
+// channel's message count inside one read view, so all three describe one
+// order. ok is false when the channel holds fewer than start entries. spans,
+// when set, supplies and keeps the chain at the end of the reader's last span.
+func (r *ChatResource) readSpan(ctx context.Context, start, limit uint64, spans *channelSpans) (ChannelChain, []string, uint64, bool, error) {
+	// Take one view of the channel and its pages.
+	ws, release, err := world.ReadView(ctx, r.ws)
+	if err != nil {
+		return ChannelChain{}, nil, 0, false, err
 	}
+	defer release()
 	channel, err := world.LookupObjectBody[ChatChannel](ctx, ws, r.objectKey)
 	if err != nil {
 		return ChannelChain{}, nil, 0, false, err
@@ -1363,20 +1390,52 @@ func (r *ChatResource) readSpan(ctx context.Context, start, limit uint64) (Chann
 		return ChannelChain{}, nil, count, false, nil
 	}
 
-	// Read the chain below start, the channel's head chain at its end, then
-	// the keys from start.
+	// Read the channel's root when the reader keeps a chain.
+	var root *world.ObjectRootRef
+	if spans != nil {
+		refs, err := world.GetObjectRootRefsBatch(ctx, ws, []string{r.objectKey})
+		if err != nil {
+			return ChannelChain{}, nil, 0, false, err
+		}
+		root = refs[0]
+	}
+
+	// Read the chain below start: the reader's kept chain, the channel's head
+	// chain at its end, or the fold from the nearest page base.
 	var base ChannelChain
-	if start == count {
+	switch {
+	case spans != nil && spans.end == start && world.SameObjectRoot(spans.root, root):
+		base = spans.chain
+	case start == count:
 		base, err = r.headChain(ctx, ws, channel)
-	} else {
+	default:
 		base, err = r.chainAt(ctx, ws, start)
 	}
 	if err != nil {
 		return ChannelChain{}, nil, 0, false, err
 	}
+
+	// Read the keys from start, and keep the chain after them.
 	keys, err := r.readMessageKeys(ctx, ws, start, min(start+limit, count))
 	if err != nil {
 		return ChannelChain{}, nil, 0, false, err
+	}
+	if spans == nil {
+		return base, keys, count, true, nil
+	}
+	spans.root, spans.end, spans.chain = root, start+uint64(len(keys)), base.Fold(keys)
+
+	// Read the span's entries in the same view, at their places in it.
+	spans.messages = spans.messages[:0]
+	for i, key := range keys {
+		info, err := readMessageIn(ctx, ws, key)
+		if err != nil {
+			return ChannelChain{}, nil, 0, false, err
+		}
+		if info != nil {
+			info.Index = start + uint64(i)
+			spans.messages = append(spans.messages, info)
+		}
 	}
 	return base, keys, count, true, nil
 }
@@ -1432,8 +1491,13 @@ func (r *ChatResource) pageBase(ctx context.Context, ws world.WorldState, pageIn
 
 // readMessage projects an accepted message without retaining an object handle.
 func (r *ChatResource) readMessage(ctx context.Context, key string) (*spacewave_chat_rpc.ChatMessageInfo, error) {
+	return readMessageIn(ctx, r.ws, key)
+}
+
+// readMessageIn reads the message at key in ws, or nil when ws holds none.
+func readMessageIn(ctx context.Context, ws world.WorldState, key string) (*spacewave_chat_rpc.ChatMessageInfo, error) {
 	// Read the stored message, including its stable history position.
-	msg, err := world.LookupObjectBody[ChatMessage](ctx, r.ws, key)
+	msg, err := world.LookupObjectBody[ChatMessage](ctx, ws, key)
 	if errors.Is(err, world.ErrObjectNotFound) {
 		return nil, nil
 	}

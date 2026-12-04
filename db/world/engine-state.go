@@ -425,6 +425,29 @@ func (e *engineWorldState) performOpOnce(ctx context.Context, write bool, cb fun
 	return nil
 }
 
+// ReadView returns one consistent read view of ws and the function that
+// releases it. A live engine state reads each call in its own transaction, so
+// ReadView opens one read transaction for every read through the view, also
+// behind a write guard, which reads do not pass. Any other state is returned
+// as is: a transaction or snapshot is already one view, and another wrapper
+// keeps its own semantics.
+func ReadView(ctx context.Context, ws WorldState) (WorldState, func(), error) {
+	// Open a read transaction behind a live engine state only.
+	inner := ws
+	if guarded, ok := inner.(*guardedWorldState); ok {
+		inner = guarded.ws
+	}
+	es, ok := inner.(*engineWorldState)
+	if !ok {
+		return ws, func() {}, nil
+	}
+	tx, err := es.e.NewTransaction(ctx, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	return tx, tx.Discard, nil
+}
+
 // _ is a type assertion
 var (
 	_ WorldState           = (*engineWorldState)(nil)

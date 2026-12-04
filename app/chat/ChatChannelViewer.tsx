@@ -1,5 +1,5 @@
 import { LuHash } from 'react-icons/lu'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback } from 'react'
 
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
@@ -9,7 +9,6 @@ import { useObjectName } from '@s4wave/web/object/ObjectViewerContext.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 
 import { ChatHandle, ChatChannelTypeID } from '@s4wave/sdk/chat/chat.js'
-import type { ChatMessageInfo } from '@s4wave/sdk/chat/rpc/rpc.pb.js'
 import { MessageInput } from './MessageInput.js'
 import { MessageList } from './MessageList.js'
 
@@ -43,29 +42,18 @@ function ChatChannelContent({
     ChatHandle,
     ChatChannelTypeID,
   )
-  const [messages, setMessages] = useState<ChatMessageInfo[]>([])
-
-  const streamFactory = useCallback((chat: ChatHandle, signal: AbortSignal) => {
-    setMessages([])
-    return chat.watchMessages(signal)
-  }, [])
-  const messagesResource = useStreamingResource(handle, streamFactory, [])
+  const messagesResource = useStreamingResource(
+    handle,
+    (chat: ChatHandle, signal: AbortSignal) => chat.watchMessages(signal),
+    [],
+  )
   const infoResource = useStreamingResource(
     handle,
     (chat: ChatHandle, signal: AbortSignal) => chat.watchChannelInfo(signal),
     [],
   )
   useObjectName(infoResource.value?.name)
-
-  useEffect(() => {
-    const batch = messagesResource.value
-    if (messagesResource.loading || !batch?.length) return
-    setMessages((current) => {
-      const keys = new Set(current.map((message) => message.objectKey))
-      const additions = batch.filter((message) => !keys.has(message.objectKey))
-      return additions.length === 0 ? current : [...current, ...additions]
-    })
-  }, [messagesResource.loading, messagesResource.value])
+  const messages = messagesResource.value ?? []
 
   const handleSend = useCallback(
     async (text: string) => {

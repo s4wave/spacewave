@@ -548,8 +548,15 @@ func (*WatchMessagesRequest) ProtoMessage() {}
 // WatchMessagesResponse contains a batch of new messages.
 type WatchMessagesResponse struct {
 	unknownFields []byte
-	// Messages is the list of new messages since the last response.
+	// Messages lists the history entries from from_index on, in index order, up
+	// to the stream's batch limit.
 	Messages []*ChatMessageInfo `protobuf:"bytes,1,rep,name=messages,proto3" json:"messages,omitempty"`
+	// FromIndex is the history index of the first entry in messages. A replay
+	// that reorders or drops entries the stream already sent rewinds it below
+	// what it sent, so the receiver drops every entry it holds at or above
+	// from_index before adding messages. A batch with no messages and a
+	// from_index below what was sent drops those entries alone.
+	FromIndex uint64 `protobuf:"varint,2,opt,name=from_index,json=fromIndex,proto3" json:"fromIndex,omitempty"`
 }
 
 func (x *WatchMessagesResponse) Reset() {
@@ -563,6 +570,13 @@ func (x *WatchMessagesResponse) GetMessages() []*ChatMessageInfo {
 		return x.Messages
 	}
 	return nil
+}
+
+func (x *WatchMessagesResponse) GetFromIndex() uint64 {
+	if x != nil {
+		return x.FromIndex
+	}
+	return 0
 }
 
 // SendMessageRequest is a request to send a message.
@@ -1122,6 +1136,7 @@ func (m *WatchMessagesResponse) CloneVT() *WatchMessagesResponse {
 		return (*WatchMessagesResponse)(nil)
 	}
 	r := new(WatchMessagesResponse)
+	r.FromIndex = m.FromIndex
 	r.Messages = protobuf_go_lite.CloneVTSlice(m.Messages)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -1649,6 +1664,9 @@ func (this *WatchMessagesResponse) EqualVT(that *WatchMessagesResponse) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.Messages, that.Messages, func() *ChatMessageInfo { return &ChatMessageInfo{} }) {
+		return false
+	}
+	if this.FromIndex != that.FromIndex {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -2789,6 +2807,11 @@ func (x *WatchMessagesResponse) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
+	if x.FromIndex != 0 || s.HasField("fromIndex") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("fromIndex")
+		s.WriteUint64(x.FromIndex)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -2824,6 +2847,9 @@ func (x *WatchMessagesResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				}
 				x.Messages = append(x.Messages, v)
 			})
+		case "from_index", "fromIndex":
+			s.AddField("from_index")
+			x.FromIndex = s.ReadUint64()
 		}
 	})
 }
@@ -4103,6 +4129,11 @@ func (m *WatchMessagesResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.FromIndex != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.FromIndex))
+		i--
+		dAtA[i] = 0x10
+	}
 	if len(m.Messages) > 0 {
 		for iNdEx := len(m.Messages) - 1; iNdEx >= 0; iNdEx-- {
 			size, err := m.Messages[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
@@ -4731,6 +4762,7 @@ func (m *WatchMessagesResponse) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.FromIndex)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5200,6 +5232,10 @@ func (x *WatchMessagesResponse) MarshalProtoText() string {
 			}
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.FromIndex != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "from_index")
+		protobuf_go_lite.TextWriteUint(&sb, x.FromIndex)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -6495,6 +6531,15 @@ func (m *WatchMessagesResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FromIndex", wireType)
+			}
+			m.FromIndex = 0
+			m.FromIndex, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

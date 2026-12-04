@@ -28,6 +28,24 @@ func TestAdversaryRefusalKeepsCountNoWake(t *testing.T) {
 	w.expect("after merge refusing b1", "a1")
 }
 
+// TestAdversaryRefusalDropsTail installs a merged order that refuses the
+// local send and adds nothing, so the channel shrinks below what the watch
+// sent. The watch must tell the client to drop the refused entry though it
+// has no entry to send.
+func TestAdversaryRefusalDropsTail(t *testing.T) {
+	c := newReorderChannel(t)
+	merged := c.order()
+	c.order(reorderSend{"bob", "b1"})
+
+	w := c.watch()
+	w.expect("local order", "b0", "b1")
+	c.install(merged)
+	w.expect("after merge refusing b1")
+	if held := len(w.history); held != 1 {
+		t.Fatalf("client holds %d entries after the refusal, want 1", held)
+	}
+}
+
 // TestAdversaryRewindBelowLowestRung reads a long channel to its end, so the
 // ladder's low rungs sit close below the cursor, then reorders an entry below
 // every rung but the zero rung. The cursor must fall back to a rung deep
@@ -136,7 +154,7 @@ func TestAdversaryStaleHeadChain(t *testing.T) {
 		t.Fatalf("head chain covers %d entries and differs from the fold of the pages", got.GetHeadChainCount())
 	}
 	for _, at := range []uint64{chatMessagePageSize, uint64(len(keys))} {
-		base, _, _, ok, err := c.people["bob"].readSpan(t.Context(), at, 1)
+		base, _, _, ok, err := c.people["bob"].readSpan(t.Context(), at, 1, nil)
 		if err != nil || !ok {
 			t.Fatalf("read at %d: %v", at, err)
 		}

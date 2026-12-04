@@ -114,6 +114,8 @@ type reorderWatch struct {
 	stream *chatWatchStream[*spacewave_chat_rpc.WatchMessagesResponse]
 	// sent holds every key the watch has sent.
 	sent map[string]bool
+	// history is the history a client holds after applying every batch.
+	history []*spacewave_chat_rpc.ChatMessageInfo
 }
 
 // watch starts Bob's watch on the channel's current order.
@@ -132,12 +134,13 @@ func (c *reorderChannel) watch() *reorderWatch {
 }
 
 // expect requires the watch's next batch to hold the named sends in order,
-// besides only keys it sent before, which a client keeping messages by key
-// takes as no-ops.
+// besides only keys it sent before, and the history a client builds from the
+// batches to match the start of Bob's channel.
 func (w *reorderWatch) expect(step string, names ...string) {
 	w.c.t.Helper()
+	resp := recvChatWatchValue(w.c.t, w.stream.sent)
 	var got []string
-	for _, msg := range recvChatWatchValue(w.c.t, w.stream.sent).GetMessages() {
+	for _, msg := range resp.GetMessages() {
 		if key := msg.GetObjectKey(); !w.sent[key] {
 			got = append(got, key)
 		}
@@ -148,6 +151,34 @@ func (w *reorderWatch) expect(step string, names ...string) {
 	for _, key := range got {
 		w.sent[key] = true
 	}
+
+	// Apply the batch as the client does, and compare with the channel.
+	w.history = slices.DeleteFunc(w.history, func(msg *spacewave_chat_rpc.ChatMessageInfo) bool {
+		return msg.GetIndex() >= resp.GetFromIndex()
+	})
+	w.history = append(w.history, resp.GetMessages()...)
+	held := make([]string, len(w.history))
+	for i, msg := range w.history {
+		held[i] = msg.GetObjectKey()
+	}
+	if channel := w.c.history(); len(held) > len(channel) || !slices.Equal(held, channel[:len(held)]) {
+		w.c.t.Fatalf("%s: client history %v, channel %v", step, held, channel)
+	}
+}
+
+// history returns the keys of Bob's channel in index order.
+func (c *reorderChannel) history() []string {
+	c.t.Helper()
+	bob := c.people["bob"]
+	channel, err := bob.readChannel(c.ctx)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	keys, err := bob.readMessageKeys(c.ctx, bob.ws, 0, channel.GetMessageCount())
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return keys
 }
 
 // TestWatchMessagesDeliversAppendReorderedBelowPosition replays one channel

@@ -15,7 +15,8 @@ export const ChatChannelTypeID = 'spacewave-chat/channel'
 
 // IChatHandle contains the ChatHandle interface.
 export interface IChatHandle {
-  // watchMessages streams new messages in real-time.
+  // watchMessages streams the channel's history in index order: the whole
+  // history once, then again after each change.
   watchMessages(abortSignal?: AbortSignal): AsyncIterable<ChatMessageInfo[]>
 
   // sendMessage sends a message to the channel.
@@ -54,13 +55,16 @@ export class ChatHandle extends Resource implements IChatHandle {
     this.service = new ChatResourceServiceClient(resourceRef.client)
   }
 
-  // watchMessages streams new messages in real-time.
+  // watchMessages streams the channel's history in index order: the whole
+  // history once, then again after each change.
   public async *watchMessages(
     abortSignal?: AbortSignal,
   ): AsyncIterable<ChatMessageInfo[]> {
     const stream = this.service.WatchMessages({}, abortSignal)
+    let history: ChatMessageInfo[] = []
     for await (const resp of stream as AsyncIterable<WatchMessagesResponse>) {
-      yield resp.messages ?? []
+      history = applyWatchMessages(history, resp)
+      yield history
     }
   }
 
@@ -97,4 +101,16 @@ export class ChatHandle extends Resource implements IChatHandle {
       abortSignal,
     )
   }
+}
+
+// applyWatchMessages applies one WatchMessages batch to the history it
+// follows: it drops the entries at and above the batch's from_index, which a
+// replay may have reordered or dropped, then adds the batch's entries.
+export function applyWatchMessages(
+  history: ChatMessageInfo[],
+  resp: WatchMessagesResponse,
+): ChatMessageInfo[] {
+  const from = resp.fromIndex ?? 0n
+  const kept = history.filter((message) => (message.index ?? 0n) < from)
+  return [...kept, ...(resp.messages ?? [])]
 }

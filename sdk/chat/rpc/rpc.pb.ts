@@ -431,15 +431,27 @@ export const WatchMessagesRequest: MessageType<WatchMessagesRequest> =
  */
 export interface WatchMessagesResponse {
   /**
-   * Messages is the list of new messages since the last response.
+   * Messages lists the history entries from from_index on, in index order, up
+   * to the stream's batch limit.
    */
   messages?: ChatMessageInfo[]
+  /**
+   * FromIndex is the history index of the first entry in messages. A replay
+   * that reorders or drops entries the stream already sent rewinds it below
+   * what it sent, so the receiver drops every entry it holds at or above
+   * from_index before adding messages. A batch with no messages and a
+   * from_index below what was sent drops those entries alone.
+   */
+  fromIndex?: bigint
 }
 
 export const WatchMessagesResponse: MessageType<WatchMessagesResponse> =
   /* @__PURE__ */ createMessageType<WatchMessagesResponse>(
     'spacewave.chat.rpc.WatchMessagesResponse',
-    () => [[1, 'messages', 11, 1, ChatMessageInfo.codec]],
+    () => [
+      [1, 'messages', 11, 1, ChatMessageInfo.codec],
+      [2, 'from_index', 4],
+    ],
   )
 
 /**

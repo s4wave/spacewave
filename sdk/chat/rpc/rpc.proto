@@ -186,8 +186,15 @@ message WatchMessagesRequest {
 
 // WatchMessagesResponse contains a batch of new messages.
 message WatchMessagesResponse {
-  // Messages is the list of new messages since the last response.
+  // Messages lists the history entries from from_index on, in index order, up
+  // to the stream's batch limit.
   repeated ChatMessageInfo messages = 1;
+  // FromIndex is the history index of the first entry in messages. A replay
+  // that reorders or drops entries the stream already sent rewinds it below
+  // what it sent, so the receiver drops every entry it holds at or above
+  // from_index before adding messages. A batch with no messages and a
+  // from_index below what was sent drops those entries alone.
+  uint64 from_index = 2;
 }
 
 // SendMessageRequest is a request to send a message.

@@ -4778,7 +4778,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/chat/rpc": {
-          "hash": "5107b6d6e86b8ef8e1a49c9149d3dd0677fce21996132dc15d7cb1b63594f400",
+          "hash": "63aa88da16eb9eb8f1468208380ae4450bd8e5dc9536d6cf5f57533dc435c068",
           "generatedFiles": [
             "sdk/chat/rpc/rpc.pb.go",
             "sdk/chat/rpc/rpc.pb.ts",
