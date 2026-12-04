@@ -152,13 +152,16 @@ func (s *SuppliedBlockStore) Pointer() *cdn.CdnRootPointer {
 // Returns the new pointer (nil if the CDN Space is empty). The first Refresh
 // raises the checkpoint floor to the stored pointer, and each changed pointer
 // is stored, so a restarted reader refuses a checkpoint older than one it read
-// before. Storing is best effort: a failure leaves the pointer read.
+// before. A failed restore fails the Refresh, and the next one retries it.
+// Storing is best effort: a failure leaves the pointer read.
 func (s *SuppliedBlockStore) Refresh(ctx context.Context) (*cdn.CdnRootPointer, error) {
 	// Restore the floor before the first fetch, one fetch at a time.
 	s.fetchMtx.Lock()
 	defer s.fetchMtx.Unlock()
 	if !s.restored {
-		restorePointerFloor(ctx, s.root.Trust(), s.pointerStore)
+		if err := restorePointerFloor(ctx, s.root.Trust(), s.pointerStore); err != nil {
+			return nil, err
+		}
 		s.restored = true
 	}
 
