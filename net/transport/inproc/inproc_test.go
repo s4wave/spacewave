@@ -2,6 +2,9 @@ package inproc
 
 import (
 	"context"
+	"errors"
+	"net"
+	"os"
 	"testing"
 	"time"
 
@@ -188,5 +191,84 @@ func TestUnreliableStream(t *testing.T) {
 		if ctx.Err() != nil {
 			t.Fatal("no echo before the deadline")
 		}
+	}
+}
+
+// TestPacketConnPendingDeadlines checks that deadlines set after a write or
+// read begins end it, that a later deadline lifts an expired one, and that
+// Close ends a pending read.
+func TestPacketConnPendingDeadlines(t *testing.T) {
+	ctx := t.Context()
+	addr := &net.UnixAddr{Name: "inproc-test", Net: "unixgram"}
+	recv := newPacketConn(ctx, addr, nil)
+	send := newPacketConn(ctx, addr, func(ctx context.Context, p []byte, addr net.Addr) (int, error) {
+		return recv.HandlePacket(ctx, p, addr)
+	})
+	run := func(op func() error) <-chan error {
+		done := make(chan error, 1)
+		go func() { done <- op() }()
+		return done
+	}
+	expire := func(name string, set func(time.Time) error, done <-chan error) {
+		t.Helper()
+		select {
+		case err := <-done:
+			t.Fatalf("%s returned before its deadline: %v", name, err)
+		case <-time.After(50 * time.Millisecond):
+		}
+		if err := set(time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-done:
+			if !errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Fatalf("%s returned %v, want os.ErrDeadlineExceeded", name, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("pending %s ignored its deadline", name)
+		}
+	}
+
+	// Fill the receive queue so the next write blocks, then expire it.
+	for range cap(recv.packetCh) {
+		if _, err := send.WriteTo([]byte("x"), addr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expire("write", send.SetWriteDeadline, run(func() error {
+		_, err := send.WriteTo([]byte("x"), addr)
+		return err
+	}))
+	for range cap(recv.packetCh) {
+		<-recv.packetCh
+	}
+
+	// Expire a read on the empty queue.
+	read := func() error {
+		_, _, err := recv.ReadFrom(make([]byte, 4))
+		return err
+	}
+	expire("read", recv.SetReadDeadline, run(read))
+
+	// A future deadline lifts the expired one, and Close ends the read.
+	if err := recv.SetDeadline(time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	done := run(read)
+	select {
+	case err := <-done:
+		t.Fatalf("read returned under a lifted deadline: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if err := recv.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("closed read returned %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not end the pending read")
 	}
 }

@@ -1,0 +1,12 @@
+[
+  {
+    "name": "set without waiting for a fired callback expires a renewed epoch",
+    "replace": [["WaitForCallback == TRUE", "WaitForCallback == FALSE"]],
+    "expect": "NoEarlyExpiry"
+  },
+  {
+    "name": "keeping an expired epoch leaves a lifted deadline expired",
+    "replace": [["IF epoch \\in expired THEN epoch + 1 ELSE epoch", "epoch"]],
+    "expect": "NoEarlyExpiry"
+  }
+]

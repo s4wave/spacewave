@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -171,6 +172,83 @@ func TestPacketConnReadFromShortBuffer(t *testing.T) {
 		if i < len(sent) && !bytes.Equal(buf[:n], sent[i][:n]) {
 			t.Fatalf("read %d: payload differs from message %d", i, i)
 		}
+	}
+}
+
+// TestPacketConnPendingReadDeadline checks that deadlines set after a read
+// begins apply to it: clearing and extending one keeps the read waiting for its
+// packet, and moving one to the past ends the read with os.ErrDeadlineExceeded.
+func TestPacketConnPendingReadDeadline(t *testing.T) {
+	send := make(chan struct{})
+	conn := dialPacketPair(t, func(ctx context.Context, ws *gowebsocket.Conn) error {
+		<-send
+		if err := ws.Write(ctx, gowebsocket.MessageBinary, []byte("late")); err != nil {
+			return err
+		}
+		// Hold the connection open for the expiring read.
+		_, _, err := ws.Read(ctx)
+		return err
+	})
+	read := func() <-chan error {
+		done := make(chan error, 1)
+		go func() {
+			buf := make([]byte, 16)
+			n, _, err := conn.ReadFrom(buf)
+			if err == nil && string(buf[:n]) != "late" {
+				err = errors.Errorf("read %q", buf[:n])
+			}
+			done <- err
+		}()
+		return done
+	}
+	pending := func(done <-chan error, wait time.Duration) {
+		t.Helper()
+		select {
+		case err := <-done:
+			t.Fatalf("read returned before its packet: %v", err)
+		case <-time.After(wait):
+		}
+	}
+	result := func(done <-chan error) error {
+		t.Helper()
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(5 * time.Second):
+			t.Fatal("pending read did not return")
+			return nil
+		}
+	}
+
+	// Clear, then extend, a short deadline while the read waits.
+	if err := conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	done := read()
+	if err := conn.SetReadDeadline(time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	pending(done, 200*time.Millisecond)
+	if err := conn.SetDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	pending(done, 200*time.Millisecond)
+	close(send)
+	if err := result(done); err != nil {
+		t.Fatal(err)
+	}
+
+	// Expire the deadline while the next read waits.
+	done = read()
+	pending(done, 50*time.Millisecond)
+	if err := conn.SetReadDeadline(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := result(done); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("expired read returned %v, want os.ErrDeadlineExceeded", err)
 	}
 }
 

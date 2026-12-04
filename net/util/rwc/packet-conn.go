@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/net/util/deadline"
 )
 
 // PacketConn implements a PacketConn with a Read-Write-Closer.
@@ -30,9 +31,9 @@ type PacketConn struct {
 	// maxPacketSize is the maximum allowed packet size.
 	maxPacketSize uint32
 
-	ar       sync.Pool    // packet arena
-	rd       readDeadline // read deadline and change notification
-	packetCh chan []byte  // packet ch
+	ar       sync.Pool          // packet arena
+	rd       *deadline.Deadline // read deadline, applied to pending reads
+	packetCh chan []byte        // packet ch
 	closeErr error
 }
 
@@ -54,6 +55,7 @@ func NewPacketConn(
 	c := &PacketConn{
 		ctx:           ctx,
 		ctxCancel:     ctxCancel,
+		rd:            deadline.New(ctx),
 		rwc:           rwc,
 		laddr:         laddr,
 		raddr:         raddr,
@@ -87,7 +89,7 @@ func (p *PacketConn) RemoteAddr() net.Addr {
 // fixed time limit. See SetDeadline and SetReadDeadline.
 func (p *PacketConn) ReadFrom(pk []byte) (n int, addr net.Addr, err error) {
 	// Wait for a payload, observing deadline changes while blocked.
-	pkt, ok, err := p.rd.read(p.ctx, p.packetCh)
+	pkt, ok, err := readPacket(p.rd, p.packetCh)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -166,7 +168,7 @@ func (p *PacketConn) SetDeadline(t time.Time) error {
 // and any currently-blocked ReadFrom call.
 // A zero value for t means ReadFrom will not time out.
 func (p *PacketConn) SetReadDeadline(t time.Time) error {
-	p.rd.set(t)
+	p.rd.Set(t)
 	return nil
 }
 

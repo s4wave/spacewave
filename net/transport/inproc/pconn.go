@@ -4,8 +4,10 @@ import (
 	"context"
 	"io"
 	"net"
-	"sync/atomic"
+	"os"
 	"time"
+
+	"github.com/s4wave/spacewave/net/util/deadline"
 )
 
 // packetConn implements net.PacketConn.
@@ -17,10 +19,10 @@ type packetConn struct {
 	// localAddr is the local address.
 	localAddr net.Addr
 
-	// rd publishes an immutable read deadline; nil means no deadline.
-	rd atomic.Pointer[time.Time]
-	// wd publishes an immutable write deadline; nil means no deadline.
-	wd atomic.Pointer[time.Time]
+	// rd is the read deadline, applied to pending reads.
+	rd *deadline.Deadline
+	// wd is the write deadline, applied to pending writes.
+	wd *deadline.Deadline
 
 	// packetCh is the packet channel.
 	packetCh chan *incPacket
@@ -39,6 +41,8 @@ func newPacketConn(
 	return &packetConn{
 		ctx:       ctx,
 		ctxCancel: ctxCancel,
+		rd:        deadline.New(ctx),
+		wd:        deadline.New(ctx),
 		localAddr: localAddr,
 		writer:    writer,
 
@@ -65,20 +69,16 @@ type incPacket struct {
 // an Error with Timeout() == true after a fixed time limit.
 // See SetDeadline and SetReadDeadline.
 func (c *packetConn) ReadFrom(p []byte) (n int, addr net.Addr, err error) {
-	// Apply the configured read deadline to the packet context.
-	deadline := c.rd.Load()
-	ctx := c.ctx
-	if deadline != nil {
-		var ctxCancel context.CancelFunc
-		ctx, ctxCancel = context.WithDeadline(c.ctx, *deadline)
-		defer ctxCancel()
+	// Wait for a packet, Close, or the read deadline as it stands meanwhile.
+	// An ended context fails the read even when a packet is queued.
+	ctx := c.rd.Context()
+	if ctx.Err() != nil {
+		return 0, nil, contextError(ctx)
 	}
-
-	// Wait for a packet or context cancellation.
 	var pkt *incPacket
 	select {
 	case <-ctx.Done():
-		return 0, nil, ctx.Err()
+		return 0, nil, contextError(ctx)
 	case pkt = <-c.packetCh:
 	}
 
@@ -112,17 +112,13 @@ func (c *packetConn) HandlePacket(ctx context.Context, p []byte, addr net.Addr) 
 // See SetDeadline and SetWriteDeadline.
 // On packet-oriented connections, write timeouts are rare.
 func (c *packetConn) WriteTo(p []byte, addr net.Addr) (n int, err error) {
-	// Apply the configured write deadline to the packet context.
-	deadline := c.wd.Load()
-	ctx := c.ctx
-	if deadline != nil {
-		var ctxCancel context.CancelFunc
-		ctx, ctxCancel = context.WithDeadline(c.ctx, *deadline)
-		defer ctxCancel()
+	// Route the packet under the write deadline as it stands meanwhile.
+	ctx := c.wd.Context()
+	n, err = c.writer(ctx, p, addr)
+	if err != nil && ctx.Err() != nil {
+		err = contextError(ctx)
 	}
-
-	// Route the packet to the connected remote endpoint.
-	return c.writer(ctx, p, addr)
+	return n, err
 }
 
 // LocalAddr returns the local network address.
@@ -146,13 +142,8 @@ func (c *packetConn) LocalAddr() net.Addr {
 //
 // A zero value for t means I/O operations will not time out.
 func (c *packetConn) SetDeadline(t time.Time) error {
-	// Share one immutable snapshot between both deadline publications.
-	var deadline *time.Time
-	if !t.IsZero() {
-		deadline = new(t)
-	}
-	c.rd.Store(deadline)
-	c.wd.Store(deadline)
+	c.rd.Set(t)
+	c.wd.Set(t)
 	return nil
 }
 
@@ -160,12 +151,7 @@ func (c *packetConn) SetDeadline(t time.Time) error {
 // and any currently-blocked ReadFrom call.
 // A zero value for t means ReadFrom will not time out.
 func (c *packetConn) SetReadDeadline(t time.Time) error {
-	// Publish a fresh snapshot without mutating one a reader still holds.
-	var deadline *time.Time
-	if !t.IsZero() {
-		deadline = new(t)
-	}
-	c.rd.Store(deadline)
+	c.rd.Set(t)
 	return nil
 }
 
@@ -175,12 +161,7 @@ func (c *packetConn) SetReadDeadline(t time.Time) error {
 // some of the data was successfully written.
 // A zero value for t means WriteTo will not time out.
 func (c *packetConn) SetWriteDeadline(t time.Time) error {
-	// Publish a fresh snapshot without mutating one a writer still holds.
-	var deadline *time.Time
-	if !t.IsZero() {
-		deadline = new(t)
-	}
-	c.wd.Store(deadline)
+	c.wd.Set(t)
 	return nil
 }
 
@@ -189,6 +170,15 @@ func (c *packetConn) SetWriteDeadline(t time.Time) error {
 func (c *packetConn) Close() error {
 	c.ctxCancel()
 	return nil
+}
+
+// contextError returns os.ErrDeadlineExceeded when the deadline ended ctx,
+// and ctx.Err() when Close or the parent context did.
+func contextError(ctx context.Context) error {
+	if context.Cause(ctx) == os.ErrDeadlineExceeded {
+		return os.ErrDeadlineExceeded
+	}
+	return ctx.Err()
 }
 
 // _ is a type assertion

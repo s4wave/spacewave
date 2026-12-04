@@ -6,6 +6,8 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"github.com/s4wave/spacewave/net/util/deadline"
 )
 
 // connPktSize is the size of the buffers to use for packets for the Conn.
@@ -24,9 +26,9 @@ type Conn struct {
 	// raddr is the remote addr.
 	raddr net.Addr
 
-	ar       sync.Pool    // packet arena
-	rd       readDeadline // read deadline and change notification
-	packetCh chan []byte  // packet ch
+	ar       sync.Pool          // packet arena
+	rd       *deadline.Deadline // read deadline, applied to pending reads
+	packetCh chan []byte        // packet ch
 	closeErr error
 }
 
@@ -47,6 +49,7 @@ func NewConn(
 	c := &Conn{
 		ctx:       ctx,
 		ctxCancel: ctxCancel,
+		rd:        deadline.New(ctx),
 		rwc:       rwc,
 		laddr:     laddr,
 		raddr:     raddr,
@@ -73,7 +76,7 @@ func (p *Conn) RemoteAddr() net.Addr {
 // time limit. See SetDeadline and SetReadDeadline.
 func (p *Conn) Read(b []byte) (n int, err error) {
 	// Wait for a payload, observing deadline changes while blocked.
-	pkt, ok, err := p.rd.read(p.ctx, p.packetCh)
+	pkt, ok, err := readPacket(p.rd, p.packetCh)
 	if err != nil {
 		return 0, err
 	}
@@ -128,7 +131,7 @@ func (p *Conn) SetDeadline(t time.Time) error {
 // and any currently-blocked Read call.
 // A zero value for t means Read will not time out.
 func (p *Conn) SetReadDeadline(t time.Time) error {
-	p.rd.set(t)
+	p.rd.Set(t)
 	return nil
 }
 

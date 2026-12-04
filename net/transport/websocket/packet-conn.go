@@ -4,11 +4,12 @@ import (
 	"context"
 	"io"
 	"net"
-	"sync/atomic"
+	"os"
 	"time"
 
 	websocket "github.com/aperturerobotics/go-websocket"
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/net/util/deadline"
 )
 
 // PacketConn implements the PacketConn interface with a websocket.
@@ -22,15 +23,22 @@ type PacketConn struct {
 	// raddr is the immutable bound remote address.
 	raddr net.Addr
 
-	// rd publishes an immutable read deadline; nil means no deadline.
-	rd atomic.Pointer[time.Time]
-	// wd publishes an immutable write deadline; nil means no deadline.
-	wd atomic.Pointer[time.Time]
+	// rd is the read deadline, applied to pending reads.
+	rd *deadline.Deadline
+	// wd is the write deadline, applied to pending writes.
+	wd *deadline.Deadline
 }
 
 // NewPacketConn constructs a new packet conn from a WebSocket conn.
 func NewPacketConn(ctx context.Context, ws *websocket.Conn, laddr, raddr net.Addr) *PacketConn {
-	return &PacketConn{ctx: ctx, ws: ws, laddr: laddr, raddr: raddr}
+	return &PacketConn{
+		ctx:   ctx,
+		ws:    ws,
+		laddr: laddr,
+		raddr: raddr,
+		rd:    deadline.New(ctx),
+		wd:    deadline.New(ctx),
+	}
 }
 
 // LocalAddr returns the local network address.
@@ -40,10 +48,9 @@ func (c *PacketConn) LocalAddr() net.Addr {
 
 // ReadMessage reads a single message from the connection.
 func (c *PacketConn) ReadMessage() ([]byte, error) {
-	ctx, cancel := c.readContext()
-	defer cancel()
+	ctx := c.rd.Context()
 	_, data, err := c.ws.Read(ctx)
-	return data, err
+	return data, deadlineError(ctx, err)
 }
 
 // ReadFrom reads one packet into p without an intermediate message buffer. A
@@ -58,11 +65,10 @@ func (c *PacketConn) ReadFrom(p []byte) (n int, addr net.Addr, err error) {
 	}
 
 	// Open the next message under the read deadline.
-	ctx, cancel := c.readContext()
-	defer cancel()
+	ctx := c.rd.Context()
 	_, r, err := c.ws.Reader(ctx)
 	if err != nil {
-		return 0, nil, readError(err)
+		return 0, nil, readError(deadlineError(ctx, err))
 	}
 
 	// The message reader returns exactly io.EOF at the end of the message, so
@@ -73,13 +79,13 @@ func (c *PacketConn) ReadFrom(p []byte) (n int, addr net.Addr, err error) {
 		return n, c.raddr, nil
 	}
 	if err != nil {
-		return 0, nil, readError(err)
+		return 0, nil, readError(deadlineError(ctx, err))
 	}
 
 	// p is full: drain the rest of the message to report truncation.
 	rest, err := io.Copy(io.Discard, r)
 	if err != nil {
-		return 0, nil, readError(err)
+		return 0, nil, readError(deadlineError(ctx, err))
 	}
 	if rest != 0 {
 		return n, c.raddr, io.ErrShortBuffer
@@ -87,26 +93,11 @@ func (c *PacketConn) ReadFrom(p []byte) (n int, addr net.Addr, err error) {
 	return n, c.raddr, nil
 }
 
-// readContext bounds a read by the connection context and the read deadline.
-func (c *PacketConn) readContext() (context.Context, context.CancelFunc) {
-	if rd := c.rd.Load(); rd != nil {
-		return context.WithDeadline(c.ctx, *rd)
-	}
-	return c.ctx, func() {}
-}
-
 // WriteMessage writes a single message to the connection.
 func (c *PacketConn) WriteMessage(msg []byte) error {
-	// Apply the configured write deadline to the connection context.
-	ctx := c.ctx
-	if wd := c.wd.Load(); wd != nil {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithDeadline(ctx, *wd)
-		defer cancel()
-	}
-
-	// Write the message as a binary WebSocket frame.
-	return c.ws.Write(ctx, websocket.MessageBinary, msg)
+	// Write one binary frame under the write deadline as it stands meanwhile.
+	ctx := c.wd.Context()
+	return deadlineError(ctx, c.ws.Write(ctx, websocket.MessageBinary, msg))
 }
 
 // WriteTo writes a packet with payload p to addr.
@@ -152,13 +143,8 @@ func (c *PacketConn) WriteTo(p []byte, addr net.Addr) (n int, err error) {
 //
 // A zero value for t means I/O operations will not time out.
 func (c *PacketConn) SetDeadline(t time.Time) error {
-	// Share one immutable snapshot between both deadline publications.
-	var deadline *time.Time
-	if !t.IsZero() {
-		deadline = new(t)
-	}
-	c.rd.Store(deadline)
-	c.wd.Store(deadline)
+	c.rd.Set(t)
+	c.wd.Set(t)
 	return nil
 }
 
@@ -166,12 +152,7 @@ func (c *PacketConn) SetDeadline(t time.Time) error {
 // and any currently-blocked ReadFrom call.
 // A zero value for t means ReadFrom will not time out.
 func (c *PacketConn) SetReadDeadline(t time.Time) error {
-	// Publish a fresh snapshot without mutating one a reader still holds.
-	var deadline *time.Time
-	if !t.IsZero() {
-		deadline = new(t)
-	}
-	c.rd.Store(deadline)
+	c.rd.Set(t)
 	return nil
 }
 
@@ -181,12 +162,7 @@ func (c *PacketConn) SetReadDeadline(t time.Time) error {
 // some of the data was successfully written.
 // A zero value for t means WriteTo will not time out.
 func (c *PacketConn) SetWriteDeadline(t time.Time) error {
-	// Publish a fresh snapshot without mutating one a writer still holds.
-	var deadline *time.Time
-	if !t.IsZero() {
-		deadline = new(t)
-	}
-	c.wd.Store(deadline)
+	c.wd.Set(t)
 	return nil
 }
 
@@ -194,6 +170,17 @@ func (c *PacketConn) SetWriteDeadline(t time.Time) error {
 func (c *PacketConn) Close() error {
 	_ = c.ws.Close(websocket.StatusGoingAway, "goodbye")
 	return nil
+}
+
+// deadlineError returns os.ErrDeadlineExceeded when the deadline of the
+// operation context ctx ended it. go-websocket closes the connection when an
+// operation's context ends, so a deadline that passes mid-operation also
+// closes it, as for any canceled read or write.
+func deadlineError(ctx context.Context, err error) error {
+	if err != nil && context.Cause(ctx) == os.ErrDeadlineExceeded {
+		return os.ErrDeadlineExceeded
+	}
+	return err
 }
 
 // readError translates a clean read closure to io.EOF.

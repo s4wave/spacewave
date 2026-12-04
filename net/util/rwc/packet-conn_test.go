@@ -10,6 +10,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/net/peer"
+	"github.com/s4wave/spacewave/net/util/deadline"
 )
 
 // TestPacketConn tests the packet conn.
@@ -152,69 +153,43 @@ func TestRwcPacketConnReadDeadline(t *testing.T) {
 	}
 }
 
-// deadlineReadContext reports when a read reaches its wait after subscribing.
-type deadlineReadContext struct {
-	context.Context
-	waiting chan struct{}
-}
-
-// Done reports the read's wait without delaying cancellation.
-func (c deadlineReadContext) Done() <-chan struct{} {
-	// Signal each wait without blocking a read or a repeated deadline wakeup.
-	select {
-	case c.waiting <- struct{}{}:
-	default:
-	}
-	return c.Context.Done()
-}
-
-// TestReadDeadline checks deadline changes after a reader has subscribed.
+// TestReadDeadline checks deadline changes around a pending read.
 func TestReadDeadline(t *testing.T) {
-	// Wait for the reader's select after it snapshots its deadline.
-	var deadline readDeadline
-	waiting := make(chan struct{}, 1)
-	ctx := deadlineReadContext{Context: t.Context(), waiting: waiting}
+	rd := deadline.New(t.Context())
 	packets := make(chan []byte)
 	result := make(chan error, 1)
-	read := func() { _, _, err := deadline.read(ctx, packets); result <- err }
-	go read()
-	<-waiting
+	read := func() { _, _, err := readPacket(rd, packets); result <- err }
 
-	// Setting an expired deadline must wake a read that started without one.
-	deadline.set(time.Now().Add(-time.Second))
+	// Setting an expired deadline must end a read that started without one.
+	go read()
+	rd.Set(time.Now().Add(-time.Second))
 	if err := <-result; !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("pending read returned %v, want deadline exceeded", err)
 	}
-	if _, _, err := deadline.read(ctx, packets); !errors.Is(err, os.ErrDeadlineExceeded) {
+	if _, _, err := readPacket(rd, packets); !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("future read returned %v, want deadline exceeded", err)
 	}
 
-	// Clearing a future deadline must wake the reader to discard its timer.
-	deadline.set(time.Now().Add(time.Hour))
+	// Clearing a future deadline keeps the read waiting for its packet.
+	rd.Set(time.Now().Add(time.Hour))
 	go read()
-	<-waiting
-	deadline.set(time.Time{})
-	<-waiting
+	rd.Set(time.Time{})
 	packets <- []byte{1}
 	if err := <-result; err != nil {
 		t.Fatal(err)
 	}
 
 	// A future deadline expires through the timer without another setter.
-	deadline.set(time.Now().Add(10 * time.Millisecond))
+	rd.Set(time.Now().Add(10 * time.Millisecond))
 	go read()
 	if err := <-result; !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("timed read returned %v, want deadline exceeded", err)
 	}
-	for len(waiting) != 0 {
-		<-waiting
-	}
 
 	// Extending an expired deadline allows the next packet to arrive.
-	deadline.set(time.Now().Add(-time.Second))
-	deadline.set(time.Now().Add(time.Hour))
+	rd.Set(time.Now().Add(-time.Second))
+	rd.Set(time.Now().Add(time.Hour))
 	go read()
-	<-waiting
 	packets <- []byte{2}
 	if err := <-result; err != nil {
 		t.Fatal(err)
