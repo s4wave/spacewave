@@ -18,6 +18,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/starpc/echo"
 	"github.com/aperturerobotics/starpc/srpc"
+	"github.com/aperturerobotics/util/broadcast"
 	resource "github.com/s4wave/spacewave/bldr/resource"
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
@@ -261,7 +262,9 @@ func TestPluginNodeFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	runs := make(chan string, 8)
-	pluginResolver.AddFactory(&pluginRunFactory{runs: runs})
+	status := &pluginRunStatus{detail: "initial detail"}
+	successor := &pluginRunStatus{detail: "successor detail"}
+	pluginResolver.AddFactory(&pluginRunFactory{runs: runs, statuses: map[string]*pluginRunStatus{"one": status, "two": successor}})
 	releaseRun, err := registerPluginRun(ctx, resources, rootClient, pluginBus)
 	if err != nil {
 		t.Fatal(err)
@@ -289,11 +292,18 @@ func TestPluginNodeFixture(t *testing.T) {
 	}
 	defer echoRelease()
 
-	// The Device runs the controller in the plugin and shows it active.
+	// The Device reports the plugin's first running status.
 	expectRuns(t, ctx, runs, "start one")
-	waitCapabilities(t, ctx, tb.Engine, func(caps map[string]*s4wave_device.DeviceCapability) bool {
-		return capabilityState(caps, "run") == s4wave_device.DeviceCapabilityState_DEVICE_CAPABILITY_STATE_ACTIVE
-	})
+	waitPluginRunDetail(t, ctx, tb.Engine, "initial detail")
+
+	// A status change projects without replacing the controller.
+	status.setDetail("updated detail")
+	waitPluginRunDetail(t, ctx, tb.Engine, "updated detail")
+	select {
+	case run := <-runs:
+		t.Fatalf("changing status restarted the plugin controller: %s", run)
+	default:
+	}
 
 	// An admitted second peer reaches the plugin service over the node's port.
 	openPort := func(session *transport.SessionTransport, nodeID, portName string) srpc.Client {
@@ -361,12 +371,15 @@ func TestPluginNodeFixture(t *testing.T) {
 		}
 	}
 
-	// A changed setting restarts the plugin controller with the new config.
+	// A changed config projects the successor, not the retired controller.
 	setPluginRunNode(t, ctx, tb.Engine, "two")
 	expectRuns(t, ctx, runs, "start two", "stop one")
-	waitCapabilities(t, ctx, tb.Engine, func(caps map[string]*s4wave_device.DeviceCapability) bool {
-		return capabilityState(caps, "run") == s4wave_device.DeviceCapabilityState_DEVICE_CAPABILITY_STATE_ACTIVE
-	})
+	waitPluginRunDetail(t, ctx, tb.Engine, "successor detail")
+
+	// After retirement, only the successor's update projects on the Device.
+	status.setDetail("stale detail")
+	successor.setDetail("successor updated")
+	waitPluginRunDetail(t, ctx, tb.Engine, "successor updated")
 
 	// Unloading the plugin stops its controller and shows the node unavailable.
 	if err := releaseRun(); err != nil {
@@ -587,8 +600,20 @@ func (pluginRunNodeType) Compile(_ context.Context, node *s4wave_flowgraph.Place
 	}}, nil
 }
 
+// waitPluginRunDetail reads the running node's projected Device capability.
+func waitPluginRunDetail(t *testing.T, ctx context.Context, engine world.Engine, detail string) {
+	// Read the state and detail of the same capability revision.
+	t.Helper()
+	waitCapabilities(t, ctx, engine, func(caps map[string]*s4wave_device.DeviceCapability) bool {
+		return capabilityState(caps, "run") == s4wave_device.DeviceCapabilityState_DEVICE_CAPABILITY_STATE_ACTIVE &&
+			caps[capabilityID("run")].GetDetail() == detail
+	})
+}
+
 // pluginRunFactory builds the controller that exists only on the plugin's bus.
 type pluginRunFactory struct {
+	// statuses holds each config's separate test-driven status.
+	statuses map[string]*pluginRunStatus
 	// runs receives each controller's start and stop.
 	runs chan<- string
 }
@@ -610,19 +635,35 @@ func (f *pluginRunFactory) GetVersion() controller.Version {
 
 // Construct builds a controller that reports its value while it runs.
 func (f *pluginRunFactory) Construct(_ context.Context, conf config.Config, _ controller.ConstructOpts) (controller.Controller, error) {
+	// Use the compiled config to pick this controller's status source.
 	value, err := conf.MarshalVT()
 	if err != nil {
 		return nil, err
 	}
-	return &pluginRunController{runs: f.runs, value: string(value)}, nil
+	return &pluginRunController{runs: f.runs, value: string(value), status: f.statuses[string(value)]}, nil
 }
 
 // pluginRunController reports its start and stop.
 type pluginRunController struct {
+	// status is the status the Device observes through the plugin RPC.
+	status *pluginRunStatus
 	// runs receives the start and stop.
 	runs chan<- string
 	// value is the config's value.
 	value string
+}
+
+// GetNodeStatus reports the fixture's current node status and its change channel.
+func (c *pluginRunController) GetNodeStatus() (s4wave_device.DeviceCapabilityState, string, <-chan struct{}) {
+	// Other plugin installations keep the default status.
+	if c.status == nil {
+		return s4wave_device.DeviceCapabilityState_DEVICE_CAPABILITY_STATE_ACTIVE, "", nil
+	}
+
+	// Read the detail and its change channel together.
+	l := c.status.changed.Lock()
+	defer l.Unlock()
+	return s4wave_device.DeviceCapabilityState_DEVICE_CAPABILITY_STATE_ACTIVE, c.status.detail, l.WaitCh()
 }
 
 // GetControllerInfo describes the fixture controller.
@@ -646,4 +687,21 @@ func (c *pluginRunController) HandleDirective(context.Context, directive.Instanc
 // Close releases nothing.
 func (c *pluginRunController) Close() error {
 	return nil
+}
+
+// pluginRunStatus lets the test change the status without replacing a controller.
+type pluginRunStatus struct {
+	// changed guards detail and wakes the controller status watch.
+	changed broadcast.Broadcast
+	// detail explains the fixture's current status.
+	detail string
+}
+
+// setDetail changes the fixture status and wakes its watcher.
+func (s *pluginRunStatus) setDetail(detail string) {
+	// Publish the new detail and its wake together.
+	l := s.changed.Lock()
+	defer l.Unlock()
+	s.detail = detail
+	l.Broadcast()
 }

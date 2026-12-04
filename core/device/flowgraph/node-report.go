@@ -79,6 +79,10 @@ func (n *nodeReport) state(applier *configApplier, waits *[]<-chan struct{}) (s4
 			}
 			st, d, changed := status.GetNodeStatus()
 			*waits = append(*waits, changed)
+			// A plain active entry does not hide another entry's status.
+			if st == s4wave_device.DeviceCapabilityState_DEVICE_CAPABILITY_STATE_ACTIVE && d == "" {
+				continue
+			}
 			if shown != s4wave_device.DeviceCapabilityState_DEVICE_CAPABILITY_STATE_REJECTED {
 				shown, detail = st, d
 			}

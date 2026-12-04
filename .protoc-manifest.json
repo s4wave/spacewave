@@ -4944,7 +4944,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/flowgraph/registry": {
-          "hash": "bb97dcc2b2e3cdc19041a1ce510cfbf153f02d0e0ec188fac1f82e7eb6f089d4",
+          "hash": "e552becc09481b2dd59ae25c01ac07ebe443778ca464ecb8dcaa7526e021a987",
           "generatedFiles": [
             "sdk/flowgraph/registry/registry.pb.go",
             "sdk/flowgraph/registry/registry.pb.ts",

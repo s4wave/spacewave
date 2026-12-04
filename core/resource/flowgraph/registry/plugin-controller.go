@@ -9,7 +9,10 @@ import (
 	configset_proto "github.com/aperturerobotics/controllerbus/controller/configset/proto"
 	controller_exec "github.com/aperturerobotics/controllerbus/controller/exec"
 	"github.com/aperturerobotics/controllerbus/directive"
+	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
+	s4wave_device "github.com/s4wave/spacewave/sdk/device"
+	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 	flowgraph_registry "github.com/s4wave/spacewave/sdk/flowgraph/registry"
 )
 
@@ -142,7 +145,7 @@ func (f *pluginFactory) Construct(ctx context.Context, conf config.Config, _ con
 			return nil, errors.Wrap(err, "run in plugin")
 		}
 		if resp.GetStatus() == controller_exec.ControllerStatus_ControllerStatus_RUNNING {
-			return &pluginController{configID: pc.configID, strm: strm, cancel: cancel}, nil
+			return &pluginController{configID: pc.configID, strm: strm, cancel: cancel, status: resp}, nil
 		}
 	}
 }
@@ -155,6 +158,10 @@ type pluginController struct {
 	strm flowgraph_registry.SRPCNodeTypeResourceService_ExecControllerClient
 	// cancel ends the stream, which stops the plugin controller.
 	cancel context.CancelFunc
+	// statusChanged guards status and wakes the Device capability reporter.
+	statusChanged broadcast.Broadcast
+	// status is the latest snapshot from this proxy's stream.
+	status *flowgraph_registry.ExecControllerResponse
 }
 
 // GetControllerInfo describes the proxy.
@@ -179,10 +186,34 @@ func (c *pluginController) Execute(ctx context.Context) error {
 			return errors.Wrap(err, "run in plugin")
 		}
 		switch resp.GetStatus() {
-		case controller_exec.ControllerStatus_ControllerStatus_RUNNING, controller_exec.ControllerStatus_ControllerStatus_ERROR:
+		case controller_exec.ControllerStatus_ControllerStatus_RUNNING:
+			c.setNodeStatus(resp)
 		default:
 			return errors.New("plugin controller stopped running")
 		}
+	}
+}
+
+// GetNodeStatus returns the status of this proxy's plugin controller.
+func (c *pluginController) GetNodeStatus() (s4wave_device.DeviceCapabilityState, string, <-chan struct{}) {
+	// Read the snapshot and its change channel under one lock.
+	l := c.statusChanged.Lock()
+	defer l.Unlock()
+	state := c.status.GetNodeState()
+	if state == s4wave_device.DeviceCapabilityState_DEVICE_CAPABILITY_STATE_UNKNOWN {
+		state = s4wave_device.DeviceCapabilityState_DEVICE_CAPABILITY_STATE_ACTIVE
+	}
+	return state, c.status.GetNodeDetail(), l.WaitCh()
+}
+
+// setNodeStatus wakes the Device when this proxy's status changes.
+func (c *pluginController) setNodeStatus(status *flowgraph_registry.ExecControllerResponse) {
+	// Publish the snapshot and close its predecessor's change channel together.
+	l := c.statusChanged.Lock()
+	defer l.Unlock()
+	if !status.EqualVT(c.status) {
+		c.status = status
+		l.Broadcast()
 	}
 }
 
@@ -199,6 +230,7 @@ func (c *pluginController) Close() error {
 
 // _ is a type assertion.
 var (
-	_ config.Config      = (*pluginConfig)(nil)
-	_ controller.Factory = (*pluginFactory)(nil)
+	_ config.Config                        = (*pluginConfig)(nil)
+	_ controller.Factory                   = (*pluginFactory)(nil)
+	_ s4wave_flowgraph.FlowgraphNodeStatus = (*pluginController)(nil)
 )

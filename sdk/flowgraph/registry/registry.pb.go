@@ -11,9 +11,11 @@ import (
 	slices "slices"
 
 	proto "github.com/aperturerobotics/controllerbus/controller/configset/proto"
+	exec "github.com/aperturerobotics/controllerbus/controller/exec"
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
 	policy "github.com/s4wave/spacewave/core/device/policy"
+	device "github.com/s4wave/spacewave/sdk/device"
 	flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 )
 
@@ -302,6 +304,45 @@ func (x *ExecControllerRequest) GetConfig() *proto.ControllerConfig {
 	return nil
 }
 
+// ExecControllerResponse carries the loader state and, while running, the
+// status the controller reports on its placed node's Device capability.
+type ExecControllerResponse struct {
+	unknownFields []byte
+	// Status is the state of the controller loader.
+	Status exec.ControllerStatus `protobuf:"varint,2,opt,name=status,proto3" json:"status,omitempty"`
+	// NodeState replaces the default active state when the controller reports one.
+	NodeState device.DeviceCapabilityState `protobuf:"varint,5,opt,name=node_state,json=nodeState,proto3" json:"nodeState,omitempty"`
+	// NodeDetail explains NodeState.
+	NodeDetail string `protobuf:"bytes,6,opt,name=node_detail,json=nodeDetail,proto3" json:"nodeDetail,omitempty"`
+}
+
+func (x *ExecControllerResponse) Reset() {
+	*x = ExecControllerResponse{}
+}
+
+func (*ExecControllerResponse) ProtoMessage() {}
+
+func (x *ExecControllerResponse) GetStatus() exec.ControllerStatus {
+	if x != nil {
+		return x.Status
+	}
+	return exec.ControllerStatus(0)
+}
+
+func (x *ExecControllerResponse) GetNodeState() device.DeviceCapabilityState {
+	if x != nil {
+		return x.NodeState
+	}
+	return device.DeviceCapabilityState(0)
+}
+
+func (x *ExecControllerResponse) GetNodeDetail() string {
+	if x != nil {
+		return x.NodeDetail
+	}
+	return ""
+}
+
 type CompileResponse_EntriesEntry struct {
 	unknownFields []byte
 	Key           string                  `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
@@ -452,6 +493,24 @@ func (m *ExecControllerRequest) CloneVT() *ExecControllerRequest {
 }
 
 func (m *ExecControllerRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ExecControllerResponse) CloneVT() *ExecControllerResponse {
+	if m == nil {
+		return (*ExecControllerResponse)(nil)
+	}
+	r := new(ExecControllerResponse)
+	r.Status = m.Status
+	r.NodeState = m.NodeState
+	r.NodeDetail = m.NodeDetail
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ExecControllerResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -634,6 +693,32 @@ func (this *ExecControllerRequest) EqualVT(that *ExecControllerRequest) bool {
 
 func (this *ExecControllerRequest) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*ExecControllerRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ExecControllerResponse) EqualVT(that *ExecControllerResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Status != that.Status {
+		return false
+	}
+	if this.NodeState != that.NodeState {
+		return false
+	}
+	if this.NodeDetail != that.NodeDetail {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ExecControllerResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ExecControllerResponse)
 	if !ok {
 		return false
 	}
@@ -1199,6 +1284,64 @@ func (x *ExecControllerRequest) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the ExecControllerResponse message to JSON.
+func (x *ExecControllerResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Status != 0 || s.HasField("status") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("status")
+		x.Status.MarshalProtoJSON(s)
+	}
+	if x.NodeState != 0 || s.HasField("nodeState") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("nodeState")
+		x.NodeState.MarshalProtoJSON(s)
+	}
+	if x.NodeDetail != "" || s.HasField("nodeDetail") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("nodeDetail")
+		s.WriteString(x.NodeDetail)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ExecControllerResponse to JSON.
+func (x *ExecControllerResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ExecControllerResponse message from JSON.
+func (x *ExecControllerResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "status":
+			s.AddField("status")
+			x.Status.UnmarshalProtoJSON(s)
+		case "node_state", "nodeState":
+			s.AddField("node_state")
+			x.NodeState.UnmarshalProtoJSON(s)
+		case "node_detail", "nodeDetail":
+			s.AddField("node_detail")
+			x.NodeDetail = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ExecControllerResponse from JSON.
+func (x *ExecControllerResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *NodeType) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -1593,6 +1736,53 @@ func (m *ExecControllerRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 	return len(dAtA) - i, nil
 }
 
+func (m *ExecControllerResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ExecControllerResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ExecControllerResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.NodeDetail) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.NodeDetail)
+		i--
+		dAtA[i] = 0x32
+	}
+	if m.NodeState != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.NodeState))
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.Status != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Status))
+		i--
+		dAtA[i] = 0x10
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *NodeType) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -1711,6 +1901,19 @@ func (m *ExecControllerRequest) SizeVT() (n int) {
 		l = m.Config.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ExecControllerResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Status)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.NodeState)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.NodeDetail)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1927,6 +2130,28 @@ func (x *ExecControllerRequest) MarshalProtoText() string {
 }
 
 func (x *ExecControllerRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ExecControllerResponse) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ExecControllerResponse")
+	if x.Status != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "status")
+		protobuf_go_lite.TextWriteStringer(&sb, exec.ControllerStatus(x.Status))
+	}
+	if x.NodeState != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "node_state")
+		protobuf_go_lite.TextWriteStringer(&sb, device.DeviceCapabilityState(x.NodeState))
+	}
+	if x.NodeDetail != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "node_detail")
+		protobuf_go_lite.TextWriteString(&sb, x.NodeDetail)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ExecControllerResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -2494,6 +2719,81 @@ func (m *ExecControllerRequest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ExecControllerResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ExecControllerResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ExecControllerResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Status", wireType)
+			}
+			m.Status = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Status = exec.ControllerStatus(_v)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NodeState", wireType)
+			}
+			m.NodeState = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.NodeState = device.DeviceCapabilityState(_v)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NodeDetail", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.NodeDetail = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

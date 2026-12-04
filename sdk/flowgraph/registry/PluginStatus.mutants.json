@@ -1,0 +1,16 @@
+[
+  {
+    "name": "adopt replacement instead of fencing",
+    "replace": [
+      [
+        "/\\ ~AdoptReplacement",
+        "/\\ FALSE"
+      ],
+      [
+        "Adopt == /\\ AdoptReplacement",
+        "Adopt == /\\ TRUE"
+      ]
+    ],
+    "expect": "OwnStatus"
+  }
+]

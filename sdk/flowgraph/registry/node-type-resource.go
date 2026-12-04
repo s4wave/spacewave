@@ -3,11 +3,15 @@ package flowgraph_registry
 import (
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/aperturerobotics/controllerbus/bus"
+	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/controller/configset"
 	configset_proto "github.com/aperturerobotics/controllerbus/controller/configset/proto"
 	controller_exec "github.com/aperturerobotics/controllerbus/controller/exec"
+	"github.com/aperturerobotics/controllerbus/controller/loader"
+	"github.com/aperturerobotics/controllerbus/controller/resolver"
 	"github.com/aperturerobotics/starpc/rpcstream"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
@@ -55,27 +59,74 @@ func (r *NodeTypeResource) Compile(ctx context.Context, req *CompileRequest) (*C
 }
 
 // ExecController runs one declared plugin config on the plugin's bus and
-// streams its status until the host ends the call or the controller fails.
+// streams the selected controller's status. A replacement requires a new call.
 func (r *NodeTypeResource) ExecController(req *ExecControllerRequest, strm SRPCNodeTypeResourceService_ExecControllerStream) error {
-	// Run only the configs this registration declares for the plugin.
+	// Decode only a config granted to this registration.
+	ctx := strm.Context()
 	encoded := req.GetConfig()
 	if !slices.Contains(r.metadata.GetPluginConfigIds(), encoded.GetId()) {
 		return errors.Errorf("config ID %q is not a plugin config of this node type", encoded.GetId())
 	}
-	ctx, cancel := context.WithCancel(strm.Context())
-	defer cancel()
 	resolved, err := encoded.Resolve(ctx, r.b)
 	if err != nil {
 		return err
 	}
 
-	// Report each status change. A host that stops reading stops
-	// the controller.
-	return controller_exec.ExecuteController(ctx, r.b, resolved.GetConfig(), func(status controller_exec.ControllerStatus) {
-		if err := strm.Send(&controller_exec.ExecControllerResponse{Id: encoded.GetId(), Status: status}); err != nil {
-			cancel()
+	// Use the loader's removal callback to fence the selected controller even
+	// if it is replaced before a blocked status send can finish.
+	lifetime, end := context.WithCancel(ctx)
+	defer end()
+	ctrl, _, ref, err := loader.WaitExecControllerRunning(lifetime, r.b, resolver.NewLoadControllerWithConfig(resolved.GetConfig()), end)
+	if err != nil {
+		return err
+	}
+
+	// Release the loader on cancellation or removal even during a blocked send.
+	// The handler and callback share one release, which the handler joins.
+	release := sync.OnceFunc(ref.Release)
+	stopRelease := context.AfterFunc(lifetime, release)
+	defer release()
+	defer stopRelease()
+
+	// Follow only the selected instance, never the loader's subsequent values.
+	return streamPluginNodeStatus(ctx, lifetime, ctrl, strm)
+}
+
+// streamPluginNodeStatus sends changed snapshots of ctrl until its lifetime
+// ends. An in-flight send can finish, but no replacement is read on this call.
+func streamPluginNodeStatus(ctx, lifetime context.Context, ctrl controller.Controller, strm SRPCNodeTypeResourceService_ExecControllerStream) error {
+	// A controller without custom status still reports that it is running.
+	status, _ := ctrl.(s4wave_flowgraph.FlowgraphNodeStatus)
+	var last *ExecControllerResponse
+	for lifetime.Err() == nil {
+		// Read the snapshot and its next wake together, without holding a lock during Send.
+		next := &ExecControllerResponse{Status: controller_exec.ControllerStatus_ControllerStatus_RUNNING}
+		var changed <-chan struct{}
+		if status != nil {
+			next.NodeState, next.NodeDetail, changed = status.GetNodeStatus()
 		}
-	})
+		if lifetime.Err() != nil {
+			break
+		}
+		if !next.EqualVT(last) {
+			if err := strm.Send(next); err != nil {
+				return err
+			}
+			last = next
+		}
+
+		// Wait only for this controller's status or removal.
+		select {
+		case <-lifetime.Done():
+		case <-changed:
+		}
+	}
+
+	// Complete the RPC with a terminal result, not another running snapshot.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return errors.New("plugin controller stopped running")
 }
 
 // NewCompileRequest copies a placement into its RPC representation.
