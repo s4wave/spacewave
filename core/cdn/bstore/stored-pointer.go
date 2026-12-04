@@ -40,20 +40,35 @@ func (s *CdnBlockStore) stalePointer(ctx context.Context, cached *cdn.CdnRootPoi
 	return ptr, nil
 }
 
+// errStoredPointerCorrupt marks a stored pointer that does not decode.
+var errStoredPointerCorrupt = errors.New("stored root pointer is corrupt")
+
 // restorePointerFloor raises trust's floor to the pointer in store, so a
 // reader restarted over store refuses a checkpoint older than one it read
-// before. A missing or unreadable stored pointer, or one trust refuses, such
-// as one from a signer no longer trusted, leaves the floor where it was.
-func restorePointerFloor(ctx context.Context, trust *PointerTrust, store kvtx.Store) {
+// before. A missing or corrupt stored pointer, or one trust refuses, such as
+// one from a signer no longer trusted, leaves the floor where it was. A failed
+// read returns its error and leaves the floor unrestored, so the caller must
+// not fetch a pointer until a later restore succeeds.
+func restorePointerFloor(ctx context.Context, trust *PointerTrust, store kvtx.Store) error {
 	// A reader without trust or a store has no floor to restore.
 	if trust == nil || store == nil {
-		return
+		return nil
+	}
+
+	// Read the stored pointer; only a corrupt one counts as absent.
+	stored, err := readStoredPointer(ctx, store)
+	if errors.Is(err, errStoredPointerCorrupt) {
+		return nil
+	}
+	if err != nil {
+		return errors.Wrap(err, "restore checkpoint floor")
 	}
 
 	// Admit the stored pointer, raising the floor to it.
-	if stored, err := readStoredPointer(ctx, store); err == nil && stored != nil {
+	if stored != nil {
 		_ = trust.Admit(stored)
 	}
+	return nil
 }
 
 // readStoredPointer returns the root pointer in store, or nil if store is nil
@@ -83,7 +98,7 @@ func readStoredPointer(ctx context.Context, store kvtx.Store) (*cdn.CdnRootPoint
 	// Decode the pointer.
 	ptr := &cdn.CdnRootPointer{}
 	if err := ptr.UnmarshalVT(data); err != nil {
-		return nil, errors.Wrap(err, "decode stored root pointer")
+		return nil, errors.Wrap(errStoredPointerCorrupt, err.Error())
 	}
 	return ptr, nil
 }

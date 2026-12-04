@@ -492,16 +492,21 @@ func (s *CdnBlockStore) loadPointer(ctx context.Context) (*cdn.CdnRootPointer, e
 
 		// Before the first fetch, raise the pointer trust's floor to the stored
 		// pointer, so a restarted reader refuses a pointer older than one it
-		// read before. A stored pointer the trust refuses leaves the floor.
+		// read before. A stored pointer the trust refuses leaves the floor, and
+		// a failed restore fails this request, so the next one retries it.
 		prev := s.Pointer()
+		var err error
 		if prev == nil {
-			restorePointerFloor(ctx, s.root.Trust(), s.opts.PointerStore)
+			err = restorePointerFloor(ctx, s.root.Trust(), s.opts.PointerStore)
 		}
 
 		// Fetch, publish, and store the CDN pointer for the shared request. The
 		// stored pointer only serves later outages, so failing to store it
 		// leaves this read unaffected.
-		ptr, err := s.root.Fetch(ctx)
+		var ptr *cdn.CdnRootPointer
+		if err == nil {
+			ptr, err = s.root.Fetch(ctx)
+		}
 		if err == nil {
 			if _, published := s.setPointer(ctx, ptr); !published {
 				ptr = nil

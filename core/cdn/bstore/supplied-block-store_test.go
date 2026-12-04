@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	block_store "github.com/s4wave/spacewave/db/block/store"
 	block_store_inmem "github.com/s4wave/spacewave/db/block/store/inmem"
+	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/db/packfile"
 	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
@@ -102,7 +104,7 @@ func TestSuppliedBlockStoreKeepsCheckpointFloorAcrossRestart(t *testing.T) {
 	t.Cleanup(hs.Close)
 
 	// Open supplied stores over one pointer store, as one process's restarts.
-	pointerStore := store_kvtx_inmem.NewStore()
+	pointerStore := &failingKvtxStore{Store: store_kvtx_inmem.NewStore()}
 	blocks := block_store.NewStore(testSpaceID, block_store_inmem.NewInmemBlock(
 		store_kvkey.NewDefaultKVKey(),
 		store_kvtx_inmem.NewStore(),
@@ -128,11 +130,34 @@ func TestSuppliedBlockStoreKeepsCheckpointFloorAcrossRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// After a restart, the origin rolls back to checkpoint 3, which is refused.
+	// After a restart, the origin rolls back to checkpoint 3. While the
+	// pointer store cannot be read, the floor is unknown, so nothing is read.
 	srv.pointer = encodePointer(t, h3)
-	if _, err := open().Refresh(ctx); !errors.Is(err, ErrRootPointerRollback) {
+	restarted := open()
+	pointerStore.fail.Store(true)
+	if ptr, err := restarted.Refresh(ctx); err == nil {
+		t.Fatalf("restarted store read %v without its floor", ptr)
+	}
+
+	// Once the pointer store reads again, checkpoint 3 is refused.
+	pointerStore.fail.Store(false)
+	if _, err := restarted.Refresh(ctx); !errors.Is(err, ErrRootPointerRollback) {
 		t.Fatalf("restarted store read checkpoint 3: %v", err)
 	}
+}
+
+// failingKvtxStore is a kvtx.Store whose transactions fail while fail is set.
+type failingKvtxStore struct {
+	kvtx.Store
+	fail atomic.Bool
+}
+
+// NewTransaction fails while fail is set, else opens one on the store.
+func (s *failingKvtxStore) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, error) {
+	if s.fail.Load() {
+		return nil, errors.New("pointer store unavailable")
+	}
+	return s.Store.NewTransaction(ctx, write)
 }
 
 // TestPointerTrustSetSigners checks that replacing the signers admits the new
