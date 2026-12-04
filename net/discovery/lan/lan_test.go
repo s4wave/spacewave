@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"net/netip"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,6 +52,16 @@ func (l *testLinked) PeerPath(peer.ID) (link.Path, bool) {
 	return l.path, l.linked
 }
 
+// Test peer IDs are well-formed multihashes, since matchBeacon validates the
+// hinted ID. Byte order decides which side dials: testLowPeer sorts below
+// testRemotePeer (identity code 0x00 < sha256 code 0x12) and dials it, and
+// testHighPeer sorts above it and waits to be dialed.
+var (
+	testRemotePeer = peer.ID("\x12\x20" + strings.Repeat("r", 32))
+	testLowPeer    = peer.ID("\x00\x03aaa")
+	testHighPeer   = peer.ID("\x12\x20" + strings.Repeat("z", 32))
+)
+
 // newTestController builds one controller with a rebuilt token set holding a
 // single scope source key, and the remote peer's beacon parts.
 func newTestController(
@@ -70,7 +81,7 @@ func newTestController(
 		t.Fatal(err)
 	}
 	token := rendezvous.TokenAt(discoveryKey, rendezvous.EpochAt(time.Now()))
-	hint, err := rendezvous.SealHint(discoveryKey, []byte(peer.ID("remote-peer")), make([]byte, 12))
+	hint, err := rendezvous.SealHint(discoveryKey, []byte(testRemotePeer), make([]byte, 12))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +133,7 @@ func recvDial(t *testing.T, dialer *testDialer) testDial {
 func TestMatchBeaconDialsUnlinkedPeer(t *testing.T) {
 	// Build the local controller with no live links.
 	dialer := &testDialer{dials: make(chan testDial, 4)}
-	c, _, token, hint := newTestController(t, peer.ID("aaa"), testSourceKey(1), dialer, &testLinked{})
+	c, _, token, hint := newTestController(t, testLowPeer, testSourceKey(1), dialer, &testLinked{})
 
 	// Run the dial workers, then feed one matched beacon through.
 	ctx, cancel := context.WithCancel(t.Context())
@@ -132,8 +143,8 @@ func TestMatchBeaconDialsUnlinkedPeer(t *testing.T) {
 
 	// The dial lands at the discovered address with the hinted peer.
 	d := recvDial(t, dialer)
-	if d.remote != peer.ID("remote-peer") {
-		t.Fatalf("dialed %s, want remote-peer", d.remote)
+	if d.remote != testRemotePeer {
+		t.Fatalf("dialed %s, want %s", d.remote, testRemotePeer)
 	}
 	if d.address != "127.0.0.1:40001" {
 		t.Fatalf("dialed %s, want 127.0.0.1:40001", d.address)
@@ -146,7 +157,7 @@ func TestMatchBeaconSkipsLinkedPeer(t *testing.T) {
 	// Build the local controller that already reaches every peer on LAN.
 	dialer := &testDialer{dials: make(chan testDial, 4)}
 	linked := &testLinked{path: link.PathLAN, linked: true}
-	c, _, token, hint := newTestController(t, peer.ID("aaa"), testSourceKey(1), dialer, linked)
+	c, _, token, hint := newTestController(t, testLowPeer, testSourceKey(1), dialer, linked)
 
 	// One matched beacon arrives for the already-linked peer.
 	c.handleBeacon(t.Context(), beaconEvent(token, hint, netip.MustParseAddr("127.0.0.1")))
@@ -160,7 +171,7 @@ func TestMatchBeaconSkipsLinkedPeer(t *testing.T) {
 func TestMatchBeaconHigherPeerDoesNotDial(t *testing.T) {
 	// The local peer sorts above the hinted remote peer.
 	dialer := &testDialer{dials: make(chan testDial, 4)}
-	c, _, token, hint := newTestController(t, peer.ID("zzz"), testSourceKey(1), dialer, &testLinked{})
+	c, _, token, hint := newTestController(t, testHighPeer, testSourceKey(1), dialer, &testLinked{})
 
 	// One matched beacon arrives for the lower-sorted remote peer.
 	c.handleBeacon(t.Context(), beaconEvent(token, hint, netip.MustParseAddr("127.0.0.1")))
@@ -181,7 +192,7 @@ func TestMatchBeaconRejectsStrangerToken(t *testing.T) {
 
 	// The stranger's beacon never matches the local table.
 	dialer := &testDialer{dials: make(chan testDial, 4)}
-	c, _, _, hint := newTestController(t, peer.ID("aaa"), testSourceKey(1), dialer, &testLinked{})
+	c, _, _, hint := newTestController(t, testLowPeer, testSourceKey(1), dialer, &testLinked{})
 	c.handleBeacon(t.Context(), beaconEvent(strangerToken, hint, netip.MustParseAddr("127.0.0.1")))
 	assertNoDial(t, dialer)
 }
@@ -191,7 +202,7 @@ func TestMatchBeaconRejectsStrangerToken(t *testing.T) {
 func TestMatchBeaconCooldown(t *testing.T) {
 	// Build the local controller with workers running.
 	dialer := &testDialer{dials: make(chan testDial, 4)}
-	c, _, token, hint := newTestController(t, peer.ID("aaa"), testSourceKey(1), dialer, &testLinked{})
+	c, _, token, hint := newTestController(t, testLowPeer, testSourceKey(1), dialer, &testLinked{})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go func() { _ = c.dialPeerLoop(ctx) }()
