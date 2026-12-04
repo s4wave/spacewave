@@ -351,8 +351,8 @@ test_commit_all_reads_temporary_index() {
 }
 
 # push_master pushes HEAD to master on remote $2 and expects $1, ok or fail.
-# A gh stub answers the hook's run query with a run id when the queried commit
-# is $HOOKTEST_GREEN, and with nothing otherwise.
+# A gh stub answers the hook's failed-run query with a run id when the queried
+# commit is $HOOKTEST_RED, and with nothing otherwise.
 push_master() {
 	commit_out="$test_dir/push.out"
 	(cd "$test_dir/repo" && PATH="$test_dir:$PATH" GH_REPO=hooktest/repo \
@@ -369,14 +369,14 @@ push_master() {
 	return 0
 }
 
-test_push_master_needs_green_stack_run() {
-	label='pre-push: master moves only to a stack commit with a passing CI run'
+test_push_master_refuses_red_stack_head() {
+	label='pre-push: master moves to a stack commit unless its CI run failed'
 	new_repo
 	cat >"$test_dir/gh" <<'STUB'
 #!/bin/sh
 prev=
 for arg in "$@"; do
-	[ "$prev" = -c ] && [ "$arg" = "${HOOKTEST_GREEN:-}" ] && echo 101
+	[ "$prev" = -c ] && [ "$arg" = "${HOOKTEST_RED:-}" ] && echo 101
 	prev=$arg
 done
 exit 0
@@ -394,14 +394,13 @@ STUB
 	git -C "$test_dir/repo" commit -qam stacked
 	git -C "$test_dir/repo" push -q origin HEAD:refs/heads/dev-stack
 	stacked=$(git -C "$test_dir/repo" rev-parse HEAD)
-	push_master fail origin &&
-		out_says 'no successful CI run on a stack has head' &&
-		out_says 'advance-master.sh' &&
-		HOOKTEST_GREEN=$stacked push_master ok origin &&
+	HOOKTEST_RED=$stacked push_master fail origin &&
+		out_says 'CI run 101 failed at head' &&
+		push_master ok origin &&
 		push_master ok "$test_dir/mirror.git" &&
 		printf 'loose\n' >"$test_dir/repo/README" &&
 		git -C "$test_dir/repo" commit -qam loose &&
-		HOOKTEST_GREEN=$(git -C "$test_dir/repo" rev-parse HEAD) push_master fail origin &&
+		push_master fail origin &&
 		out_says 'a *-stack branch holds' &&
 		[ "$(git -C "$test_dir/origin.git" rev-parse master)" = "$stacked" ]
 	note_result $? "$label"
@@ -466,7 +465,7 @@ for t in \
 	test_worktree_go_without_git_dir \
 	test_worktree_links_main_node_modules \
 	test_commit_all_reads_temporary_index \
-	test_push_master_needs_green_stack_run \
+	test_push_master_refuses_red_stack_head \
 	test_excuse_comment_refused \
 	test_excuse_comment_cited_passes \
 	test_excuse_comment_context_passes

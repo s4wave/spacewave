@@ -1,18 +1,19 @@
 #!/bin/sh
 set -e
 
-# pre-push refuses to move master to a commit without a passing stack CI run.
+# pre-push refuses to move master off the stack or onto a known-red head.
 #
 # Spacewave lands on its stack branch (dev-stack on the canonical checkout,
 # another *-stack name on another machine), and master moves only by
-# fast-forward to a stack head whose CI run passed. A commit pushed straight to
-# master skips that run and makes the whole stack rebase onto it; a stack commit
-# pushed to master before its own run passed promotes an untested tree. So a
-# master update passes only when a *-stack branch on origin holds the commit and
-# a completed, successful CI run on that stack has the commit as its head, the
-# check advance-master.sh makes. A commit origin's master already holds passes,
-# so a mirror such as the aperture Repo can catch up to it. Git passes one line
-# per ref on stdin: <local ref> <local sha> <remote ref> <remote sha>.
+# fast-forward to a stack head. A commit pushed straight to master makes the
+# whole stack rebase onto it, so a master update passes only when a *-stack
+# branch on origin holds the commit. Landing does not wait for CI: a pending or
+# missing run counts as green, and a failure found later is fixed forward. Only
+# a completed CI run on that stack, with the commit as its head, that failed
+# refuses the push, the check advance-master.sh makes. A commit origin's master
+# already holds passes, so a mirror such as the aperture Repo can catch up to
+# it. Git passes one line per ref on stdin:
+# <local ref> <local sha> <remote ref> <remote sha>.
 unset GIT_DIR GIT_WORK_TREE
 
 zero=0000000000000000000000000000000000000000
@@ -26,17 +27,18 @@ ensure_commit() {
 	git cat-file -e "$1^{commit}" 2>/dev/null || git fetch -q origin "$1"
 }
 
-# green_run prints the id of a completed, successful CI run on stack $1 whose
-# head is $2, or nothing. GH_REPO, gh's own override, names the repository
-# when origin is not a GitHub remote, as in a dry run against a scratch origin.
-green_run() {
+# red_run prints the id of a completed CI run on stack $1 whose head is $2 and
+# whose conclusion is failure, or nothing. GH_REPO, gh's own override, names
+# the repository when origin is not a GitHub remote, as in a dry run against a
+# scratch origin.
+red_run() {
 	if [ -z "$repo" ]; then
 		repo=${GH_REPO:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)} ||
 			return 1
 	fi
 	gh run list -R "$repo" -b "$1" -w CI -c "$2" -L 20 \
 		--json databaseId,headSha,status,conclusion \
-		--jq "[.[] | select(.headSha == \"$2\" and .status == \"completed\" and .conclusion == \"success\")][0].databaseId // empty"
+		--jq "[.[] | select(.headSha == \"$2\" and .status == \"completed\" and .conclusion == \"failure\")][0].databaseId // empty"
 }
 
 while read -r _ local_sha remote_ref _; do
@@ -60,27 +62,24 @@ while read -r _ local_sha remote_ref _; do
 	fi
 
 	held=
-	passed=
+	red=
 	echo "$stacks" | {
 		while read -r stack_sha stack; do
 			[ -n "$stack_sha" ] || continue
 			ensure_commit "$stack_sha"
 			git merge-base --is-ancestor "$local_sha" "$stack_sha" || continue
 			held=1
-			run=$(green_run "$stack" "$local_sha") || run=
-			if [ -n "$run" ]; then
-				passed=1
-				break
-			fi
+			red=$(red_run "$stack" "$local_sha") || red=
+			[ -z "$red" ] && break
 		done
 		if [ -z "$held" ]; then
 			echo "pre-push: master moves only to a commit a *-stack branch holds;" >&2
-			echo "push to the stack branch and let master fast-forward after its CI passes" >&2
+			echo "push to the stack branch, then advance master with advance-master.sh" >&2
 			exit 1
 		fi
-		if [ -z "$passed" ]; then
-			echo "pre-push: no successful CI run on a stack has head $local_sha;" >&2
-			echo "advance master only with advance-master.sh (the land skill), which pushes a green stack head" >&2
+		if [ -n "$red" ]; then
+			echo "pre-push: CI run $red failed at head $local_sha;" >&2
+			echo "fix forward on the stack and advance master to the new head" >&2
 			exit 1
 		fi
 	} || failed=1
