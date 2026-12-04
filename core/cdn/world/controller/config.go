@@ -5,6 +5,7 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/util/confparse"
 )
 
@@ -43,7 +44,17 @@ func (c *Config) Validate() error {
 	if c.GetSuppliedBlockStoreId() != "" && c.GetCacheBlockStoreId() != "" {
 		return errors.New("supplied_block_store_id and cache_block_store_id are mutually exclusive")
 	}
+
+	// Require each trusted checkpoint signer to be a peer ID.
+	if _, err := c.ParseCheckpointSignerPeerIds(); err != nil {
+		return errors.Wrap(err, "checkpoint_signer_peer_ids")
+	}
 	return nil
+}
+
+// ParseCheckpointSignerPeerIds parses the trusted checkpoint signers.
+func (c *Config) ParseCheckpointSignerPeerIds() ([]peer.ID, error) {
+	return confparse.ParsePeerIDs(c.GetCheckpointSignerPeerIds(), false)
 }
 
 // ParsePointerTTLDur parses the root pointer TTL field.

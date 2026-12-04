@@ -12,6 +12,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	block_store "github.com/s4wave/spacewave/db/block/store"
 	block_hash "github.com/s4wave/spacewave/net/hash"
+	"github.com/s4wave/spacewave/net/peer"
 )
 
 // SuppliedOptions configure a SuppliedBlockStore.
@@ -23,6 +24,11 @@ type SuppliedOptions struct {
 	RootPointerBaseURL string
 	// SpaceID is the CDN Space ULID.
 	SpaceID string
+	// CheckpointSigners are the peers trusted to sign the Space's checkpoints.
+	// When set, a root pointer is read only if one of them signed its
+	// checkpoint and it is not behind a checkpoint already read. Empty reads
+	// every pointer unverified.
+	CheckpointSigners []peer.ID
 	// HttpClient overrides the default http.Client for root pointer fetches.
 	HttpClient *http.Client
 	// PointerTTL is the age at which a read re-fetches the root pointer. Zero
@@ -90,7 +96,7 @@ func NewSuppliedBlockStore(opts SuppliedOptions) (*SuppliedBlockStore, error) {
 	}
 	return &SuppliedBlockStore{
 		store:      opts.Store,
-		root:       NewRootPointerFetcher(cli, RootPointerBaseURL(opts.CdnBaseURL, opts.RootPointerBaseURL), opts.SpaceID),
+		root:       NewRootPointerFetcher(cli, RootPointerBaseURL(opts.CdnBaseURL, opts.RootPointerBaseURL), opts.SpaceID, NewPointerTrust(opts.SpaceID, opts.CheckpointSigners)),
 		spaceID:    opts.SpaceID,
 		pointerTTL: ttl,
 	}, nil

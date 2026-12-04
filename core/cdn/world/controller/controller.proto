@@ -48,4 +48,10 @@ message Config {
   // so an owner can serve the mutable pointer from its own server and keep the
   // CDN hostname immutable. Empty reads the pointer from cdn_base_url.
   string root_pointer_base_url = 8;
+  // CheckpointSignerPeerIds are the peers trusted to sign the Space's
+  // checkpoints. When set, the mount reads a root pointer only if one of them
+  // signed its checkpoint and its height is not behind one already read, so
+  // whoever serves the pointer cannot substitute or roll back the World. An
+  // empty list reads every pointer unverified.
+  repeated string checkpoint_signer_peer_ids = 10;
 }

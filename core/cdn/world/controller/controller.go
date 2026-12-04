@@ -107,8 +107,10 @@ func (c *Controller) ownsBlockStore() bool {
 // no CDN transport is opened here; the root pointer is still fetched so the
 // mount can build its world head.
 func (c *Controller) newBlockStore(ctx context.Context) (cdn_bstore.RootBlockStore, func(), error) {
-	// Both read paths re-fetch the root pointer at the configured age.
+	// Both read paths re-fetch the root pointer at the configured age and
+	// admit it under the configured checkpoint signers.
 	pointerTTL, _ := c.conf.ParsePointerTTLDur()
+	signers, _ := c.conf.ParseCheckpointSignerPeerIds()
 
 	// Reuse the configured authority when another bus owns the CDN store.
 	if suppliedID := c.conf.GetSuppliedBlockStoreId(); suppliedID != "" {
@@ -120,6 +122,7 @@ func (c *Controller) newBlockStore(ctx context.Context) (cdn_bstore.RootBlockSto
 			CdnBaseURL:         c.conf.GetCdnBaseUrl(),
 			RootPointerBaseURL: c.conf.GetRootPointerBaseUrl(),
 			SpaceID:            c.conf.GetSpaceId(),
+			CheckpointSigners:  signers,
 			HttpClient:         http.DefaultClient,
 			PointerTTL:         pointerTTL,
 			Store:              suppliedStore,
@@ -136,6 +139,7 @@ func (c *Controller) newBlockStore(ctx context.Context) (cdn_bstore.RootBlockSto
 		CdnBaseURL:           c.conf.GetCdnBaseUrl(),
 		RootPointerBaseURL:   c.conf.GetRootPointerBaseUrl(),
 		SpaceID:              c.conf.GetSpaceId(),
+		CheckpointSigners:    signers,
 		CacheBlockStoreID:    c.conf.GetCacheBlockStoreId(),
 		PointerTTL:           pointerTTL,
 		WritebackWindowBytes: c.conf.GetWritebackWindowBytes(),

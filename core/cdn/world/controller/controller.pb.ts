@@ -89,6 +89,14 @@ export interface Config {
    * CDN hostname immutable. Empty reads the pointer from cdn_base_url.
    */
   rootPointerBaseUrl?: string
+  /**
+   * CheckpointSignerPeerIds are the peers trusted to sign the Space's
+   * checkpoints. When set, the mount reads a root pointer only if one of them
+   * signed its checkpoint and its height is not behind one already read, so
+   * whoever serves the pointer cannot substitute or roll back the World. An
+   * empty list reads every pointer unverified.
+   */
+  checkpointSignerPeerIds?: string[]
 }
 
 export const Config: MessageType<Config> =
@@ -103,5 +111,6 @@ export const Config: MessageType<Config> =
       [6, 'writeback_window_bytes', 3],
       [7, 'supplied_block_store_id', 9],
       [8, 'root_pointer_base_url', 9],
+      [10, 'checkpoint_signer_peer_ids', 9, 1],
     ],
   )

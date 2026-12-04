@@ -708,7 +708,7 @@ func newPublicReadRemote(
 	decodedBlocks *block.DecodedBlockCache,
 ) *publicReadRemote {
 	remote := &publicReadRemote{
-		root:          cdn_bstore.NewRootPointerFetcher(cli, cdnBaseURL, spaceID),
+		root:          cdn_bstore.NewRootPointerFetcher(cli, cdnBaseURL, spaceID, nil),
 		decodedBlocks: decodedBlocks,
 	}
 	remote.lower = packfile_store.NewPackfileStore(

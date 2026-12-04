@@ -3,6 +3,7 @@ package cdn_bstore
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -20,10 +21,13 @@ import (
 	block_store_inmem "github.com/s4wave/spacewave/db/block/store/inmem"
 	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
+	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/hash"
+	"github.com/s4wave/spacewave/net/peer"
 
 	packedmsg "github.com/s4wave/spacewave/bldr/util/packedmsg"
 	"github.com/s4wave/spacewave/core/cdn"
+	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/packfile"
 	packfile_store "github.com/s4wave/spacewave/db/packfile/store"
 	"github.com/s4wave/spacewave/db/packfile/writer"
@@ -227,7 +231,7 @@ func TestFetchRootPointer(t *testing.T) {
 	defer hs.Close()
 
 	// Fetch the CDN root pointer from the test server.
-	got, err := NewRootPointerFetcher(hs.Client(), hs.URL, testSpaceID).Fetch(ctx)
+	got, err := NewRootPointerFetcher(hs.Client(), hs.URL, testSpaceID, nil).Fetch(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +255,7 @@ func TestFetchRootPointerMismatchRejected(t *testing.T) {
 	defer hs.Close()
 
 	// Verify the CDN fetch rejects the mismatched Space ID.
-	_, err := NewRootPointerFetcher(hs.Client(), hs.URL, testSpaceID).Fetch(ctx)
+	_, err := NewRootPointerFetcher(hs.Client(), hs.URL, testSpaceID, nil).Fetch(ctx)
 	if err == nil {
 		t.Fatal("expected space id mismatch error")
 	}
@@ -265,7 +269,7 @@ func TestFetchRootPointerAbsent(t *testing.T) {
 	defer hs.Close()
 
 	// Fetch the absent CDN pointer without a transport error.
-	got, err := NewRootPointerFetcher(hs.Client(), hs.URL, testSpaceID).Fetch(ctx)
+	got, err := NewRootPointerFetcher(hs.Client(), hs.URL, testSpaceID, nil).Fetch(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +302,7 @@ func TestRootPointerFetcherRevalidates(t *testing.T) {
 		_, _ = w.Write(body)
 	}))
 	defer hs.Close()
-	fetcher := NewRootPointerFetcher(hs.Client(), hs.URL, testSpaceID)
+	fetcher := NewRootPointerFetcher(hs.Client(), hs.URL, testSpaceID, nil)
 
 	// Fetch twice: the full body first, then a 304 that reuses it.
 	first, err := fetcher.Fetch(ctx)
@@ -725,7 +729,9 @@ func TestCdnBlockStoreConfirmsMissAgainstFreshPointer(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(bs.Close)
-		bs.SetPointer(oldPtr)
+		if err := bs.SetPointer(oldPtr); err != nil {
+			t.Fatal(err)
+		}
 		return bs
 	}
 	refOf := func(data []byte) *block.BlockRef {
@@ -1269,3 +1275,155 @@ func (w *writebackReadStore) waitPut(ctx context.Context) error {
 
 // verify-io-completeness: ensure our testCdnServer supports both range and full fetches.
 var _ io.Reader = (*bytes.Reader)(nil)
+
+// signedTestPointer returns a root pointer for testSpaceID whose checkpoint
+// at height is signed by key. salt distinguishes checkpoints at one height.
+func signedTestPointer(t *testing.T, key crypto.PrivKey, height uint64, salt byte) *cdn.CdnRootPointer {
+	t.Helper()
+
+	// Describe a well-formed checkpoint body bound to the test Space.
+	inner := &sobject.SOCheckpointInner{
+		SharedObjectId: testSpaceID,
+		Height:         height,
+		ConfigHash:     bytes.Repeat([]byte{1}, 32),
+		StateData:      []byte{salt},
+		ReplayVersion:  sobject.SOReplayVersion,
+	}
+	if height != 0 {
+		inner.PrevCheckpointHash = bytes.Repeat([]byte{2}, 32)
+	}
+
+	// Sign the body and wrap it in a root pointer.
+	checkpoint, err := sobject.BuildSOCheckpoint(key, inner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &cdn.CdnRootPointer{SpaceId: testSpaceID, Checkpoint: checkpoint}
+}
+
+// newTestSigner returns a disposable signing key and its peer ID.
+func newTestSigner(t *testing.T) (crypto.PrivKey, peer.ID) {
+	t.Helper()
+
+	// Generate a disposable key.
+	key, _, err := crypto.GenerateEd25519Key(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Derive the peer ID a checkpoint signature names.
+	id, err := peer.IDFromPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key, id
+}
+
+// TestRootPointerFetcherAdmitsTrustedCheckpoints serves the pointers an
+// attacker who controls the CDN could serve, and checks that a fetcher with a
+// trusted signer reads only signed pointers that move the checkpoint forward.
+func TestRootPointerFetcherAdmitsTrustedCheckpoints(t *testing.T) {
+	// Generate a trusted signer and an untrusted one.
+	ctx := context.Background()
+	key, signer := newTestSigner(t)
+	otherKey, _ := newTestSigner(t)
+	srv := newTestCdnServer(t, testSpaceID, nil, nil)
+	hs := httptest.NewServer(http.HandlerFunc(srv.handle))
+	defer hs.Close()
+
+	// Fetch through a fetcher that trusts the signer, serving ptr each time.
+	fetcher := NewRootPointerFetcher(hs.Client(), hs.URL, testSpaceID, NewPointerTrust(testSpaceID, []peer.ID{signer}))
+	serve := func(ptr *cdn.CdnRootPointer) error {
+		srv.pointer = nil
+		if ptr != nil {
+			srv.pointer = encodePointer(t, ptr)
+		}
+		_, err := fetcher.Fetch(ctx)
+		return err
+	}
+
+	// An absent pointer before any checkpoint is an empty Space.
+	if err := serve(nil); err != nil {
+		t.Fatalf("empty space: %v", err)
+	}
+
+	// Unsigned and foreign-signed pointers are refused.
+	if err := serve(&cdn.CdnRootPointer{SpaceId: testSpaceID}); !errors.Is(err, ErrRootPointerUntrusted) {
+		t.Fatalf("unsigned pointer: %v", err)
+	}
+	if err := serve(signedTestPointer(t, otherKey, 5, 0)); !errors.Is(err, ErrRootPointerUntrusted) {
+		t.Fatalf("untrusted signer: %v", err)
+	}
+
+	// Trusted checkpoints are read in order, and re-reading one is allowed.
+	h1, h2 := signedTestPointer(t, key, 1, 0), signedTestPointer(t, key, 2, 0)
+	for _, ptr := range []*cdn.CdnRootPointer{h1, h2, h2} {
+		if err := serve(ptr); err != nil {
+			t.Fatalf("trusted pointer: %v", err)
+		}
+	}
+
+	// A replayed older checkpoint, a fork at the admitted height and a
+	// withheld pointer are each refused.
+	if err := serve(h1); !errors.Is(err, ErrRootPointerRollback) {
+		t.Fatalf("replayed pointer: %v", err)
+	}
+	if err := serve(signedTestPointer(t, key, 2, 1)); !errors.Is(err, ErrRootPointerRollback) {
+		t.Fatalf("forked pointer: %v", err)
+	}
+	if err := serve(nil); !errors.Is(err, ErrRootPointerRollback) {
+		t.Fatalf("withheld pointer: %v", err)
+	}
+}
+
+// TestCdnBlockStoreKeepsCheckpointFloorAcrossRestart checks that a store
+// reopened over its stored pointer refuses an older checkpoint the CDN
+// serves, and keeps serving the stored one.
+func TestCdnBlockStoreKeepsCheckpointFloorAcrossRestart(t *testing.T) {
+	// Serve checkpoint 2 from the CDN.
+	ctx := context.Background()
+	key, signer := newTestSigner(t)
+	h1, h2 := signedTestPointer(t, key, 1, 0), signedTestPointer(t, key, 2, 0)
+	srv := newTestCdnServer(t, testSpaceID, encodePointer(t, h2), nil)
+	hs := httptest.NewServer(http.HandlerFunc(srv.handle))
+	defer hs.Close()
+
+	// Open stores over one pointer store, trusting the signer.
+	pointerStore := store_kvtx_inmem.NewStore()
+	open := func() *CdnBlockStore {
+		bs, err := NewCdnBlockStore(Options{
+			CdnBaseURL:        hs.URL,
+			SpaceID:           testSpaceID,
+			HttpClient:        hs.Client(),
+			PointerStore:      pointerStore,
+			CheckpointSigners: []peer.ID{signer},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(bs.Close)
+		return bs
+	}
+
+	// Read checkpoint 2 through the first store, then close it.
+	first := open()
+	if err := first.EnsureDecodedBlockCacheFresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	first.Close()
+
+	// Roll the CDN back to checkpoint 1 and reopen.
+	srv.pointer = encodePointer(t, h1)
+	second := open()
+	if err := second.EnsureDecodedBlockCacheFresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := second.Pointer(); !got.EqualVT(h2) {
+		t.Fatalf("reopened store serves %v, want stored checkpoint 2", got)
+	}
+
+	// SetPointer applies the same floor.
+	if err := second.SetPointer(h1); !errors.Is(err, ErrRootPointerRollback) {
+		t.Fatalf("SetPointer older checkpoint: %v", err)
+	}
+}
