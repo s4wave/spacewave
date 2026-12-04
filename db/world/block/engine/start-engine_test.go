@@ -20,7 +20,7 @@ import (
 // failFirstRunFactory constructs a controller whose first run fails before
 // serving an engine, then the real World engine controller.
 type failFirstRunFactory struct {
-	*world_block_engine.Factory
+	controller.Factory
 	runs atomic.Int32
 }
 

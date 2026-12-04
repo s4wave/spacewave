@@ -1,53 +1,23 @@
 package os_system_controller
 
 import (
-	"context"
-
 	"github.com/aperturerobotics/controllerbus/bus"
-	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/aperturerobotics/controllerbus/controller"
 	os_system "github.com/s4wave/spacewave/os/system"
+	"github.com/sirupsen/logrus"
 )
 
-// Factory constructs system controllers.
-type Factory struct {
-	// bus is the controller bus.
-	bus bus.Bus
+// NewFactory builds the controller factory.
+func NewFactory(b bus.Bus) controller.Factory {
+	return bus.NewBusFactory(
+		b,
+		os_system.ConfigID,
+		Version,
+		func() *os_system.Config {
+			return &os_system.Config{}
+		},
+		func(le *logrus.Entry, b bus.Bus, cc *os_system.Config) (controller.Controller, error) {
+			return NewController(le, b, cc), nil
+		},
+	)
 }
-
-// NewFactory builds a system controller factory.
-func NewFactory(bus bus.Bus) *Factory {
-	return &Factory{bus: bus}
-}
-
-// GetConfigID returns the unique ID for the config.
-func (f *Factory) GetConfigID() string {
-	return os_system.ConfigID
-}
-
-// GetControllerID returns the unique ID for the controller.
-func (f *Factory) GetControllerID() string {
-	return ControllerID
-}
-
-// ConstructConfig constructs an instance of the controller configuration.
-func (f *Factory) ConstructConfig() config.Config {
-	return &os_system.Config{}
-}
-
-// Construct constructs the system controller for a config.
-func (f *Factory) Construct(
-	ctx context.Context,
-	conf config.Config,
-	opts controller.ConstructOpts,
-) (controller.Controller, error) {
-	return NewController(opts.GetLogger(), f.bus, conf.(*os_system.Config)), nil
-}
-
-// GetVersion returns the version of this controller.
-func (f *Factory) GetVersion() controller.Version {
-	return Version
-}
-
-// _ is a type assertion
-var _ controller.Factory = (*Factory)(nil)
