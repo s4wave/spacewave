@@ -18,7 +18,6 @@ import (
 	spacewave_provider "github.com/s4wave/spacewave/core/provider/spacewave"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/provider/spacewave/packfile/delta"
-	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
@@ -49,17 +48,6 @@ type Options struct {
 	// the writer admission it carries never lapses. Nil reads the indexes
 	// anonymously from Publish.CdnBaseURL.
 	Grants cdn_bstore.GrantSource
-}
-
-// Result describes a mirror.
-type Result struct {
-	// Blocks and Bytes count the blocks uploaded and their bytes.
-	Blocks, Bytes int64
-	// Packs counts the packs committed.
-	Packs int
-	// Checkpoint is the checkpoint posted, or nil when the Space's checkpoint
-	// already referenced the tree.
-	Checkpoint *sobject.SOCheckpointInner
 }
 
 // MirrorWorld mirrors the committed state of eng: the World root and every
@@ -180,7 +168,15 @@ func destinationHead(ctx context.Context, pub cdn_publish.Options) (*bucket.Obje
 // writes the blocks the Space lacks in post-order, the packer cuts them into
 // packs and starts each upload, and the committer commits the packs in the
 // order they were cut.
-func copyTree(ctx context.Context, src block.StoreOps, remote *packfile_store.PackfileStore, root *block.BlockRef, opts Options, grants *cdn_bstore.GrantKeeper, res *Result) error {
+func copyTree(
+	ctx context.Context,
+	src block.StoreOps,
+	remote *packfile_store.PackfileStore,
+	root *block.BlockRef,
+	opts Options,
+	grants *cdn_bstore.GrantKeeper,
+	res *Result,
+) error {
 	// Bound the uploads in flight and the packs awaiting their commit.
 	uploads := opts.Uploads
 	if uploads <= 0 {
@@ -243,7 +239,16 @@ func copyTree(ctx context.Context, src block.StoreOps, remote *packfile_store.Pa
 
 // startUpload waits for an upload slot, queues the pack for its commit, and
 // uploads it in the background.
-func startUpload(ctx context.Context, g *errgroup.Group, slots chan struct{}, packs chan<- *pendingPack, pub cdn_publish.Options, grants *cdn_bstore.GrantKeeper, entry *packfile.PackfileEntry, data []byte) error {
+func startUpload(
+	ctx context.Context,
+	g *errgroup.Group,
+	slots chan struct{},
+	packs chan<- *pendingPack,
+	pub cdn_publish.Options,
+	grants *cdn_bstore.GrantKeeper,
+	entry *packfile.PackfileEntry,
+	data []byte,
+) error {
 	// Take an upload slot and a place in the commit order.
 	select {
 	case slots <- struct{}{}:

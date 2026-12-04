@@ -26,6 +26,7 @@ const (
 	numKinds
 )
 
+// String returns the kind's name in the report.
 func (k pageKind) String() string {
 	return [...]string{"table", "index", "overflow", "tree"}[k]
 }
@@ -148,13 +149,16 @@ func (r *ccResult) print(out io.Writer) {
 	sum := r.reached + r.free + r.lockPage
 	fmt.Fprintf(out, "sanity: reached %d + free %d + lock-byte %d = %d of header page count %d (match %v); leaf cells %d\n",
 		r.reached, r.free, r.lockPage, sum, r.dbPages, sum == uint64(r.dbPages), r.leafCells)
-	fmt.Fprintf(out, "header pages start %d end %d; header freelist count start %d end %d\n", r.dbPages, r.endPages, r.startFree, r.endFree)
-	fmt.Fprintf(out, "pages walked %d (main walk %d + late walk %d, late roots not counted) = table interior %d + table leaf %d + index interior %d + index leaf %d + overflow %d\n",
+	fmt.Fprintf(out, "header pages start %d end %d; header freelist count start %d end %d\n",
+		r.dbPages, r.endPages, r.startFree, r.endFree)
+	fmt.Fprintf(out, "pages walked %d (main walk %d + late walk %d, late roots not counted) = "+
+		"table interior %d + table leaf %d + index interior %d + index leaf %d + overflow %d\n",
 		r.reached+r.lateReached, r.reached, r.lateReached, r.byType[0x05], r.byType[0x0d], r.byType[0x02], r.byType[0x0a], r.kinds[kindOverflow])
 	fmt.Fprintf(out, "free at start %d = trunks %d + leaves %d\n", r.free, r.freeTrunks, r.freeLeaves)
 
 	// Report the unaccounted pages, with the first few listed.
-	fmt.Fprintf(out, "unaccounted-total %d, unaccounted-freed-during-walk %d, unaccounted-unexplained %d (main walk; the late walk and leftovers follow)\n", r.unaccounted, r.unaccFreed, r.unaccUnexplained())
+	fmt.Fprintf(out, "unaccounted-total %d, unaccounted-freed-during-walk %d, unaccounted-unexplained %d "+
+		"(main walk; the late walk and leftovers follow)\n", r.unaccounted, r.unaccFreed, r.unaccUnexplained())
 	var unexp []uint32
 	for _, p := range r.unaccPages {
 		if len(unexp) == 50 {
@@ -363,6 +367,8 @@ func crosscheck(f io.ReaderAt, h header, o ccOpts) (ccResult, error) {
 	cur, late := free, false
 	lateRoot := newBitset(h.dbPages)
 	enqueue := func(next []ccItem, it ccItem) []ccItem {
+		// Refuse a pointer outside the file, and stop a late overflow chain
+		// at the pages the walk reached.
 		if it.pg < 1 || it.pg > h.dbPages {
 			res.bad = append(res.bad, badPage{page: it.parent, err: fmt.Sprintf("points to page %d outside 1..%d", it.pg, h.dbPages), ptr: true})
 			return next
@@ -370,6 +376,8 @@ func crosscheck(f io.ReaderAt, h header, o ccOpts) (ccResult, error) {
 		if it.kind == kindOverflow && it.left == 0 && reached.has(it.pg) {
 			return next // a late chain of unknown length ran into reached pages
 		}
+
+		// Claim a late root a walked page points to: it was not a root.
 		if lateRoot.has(it.pg) {
 			lateRoot.clear(it.pg)
 			res.lateReached++
@@ -383,11 +391,16 @@ func crosscheck(f io.ReaderAt, h header, o ccOpts) (ccResult, error) {
 			}
 			return next // its children were enqueued as a root's
 		}
+
+		// Record a second parent of a reached page as a duplicate.
 		if reached.has(it.pg) {
 			res.conflicts = append(res.conflicts, conflict{page: it.pg, parent: parents[it.pg], parentOv: fromOv.has(it.pg),
 				kind: it.kind, dup: true, parent2: it.parent, parent2Ov: it.fromOv, late: late})
 			return next
 		}
+
+		// Mark the page reached, note a conflict with the current set, and
+		// queue it.
 		reached.set(it.pg)
 		parents[it.pg] = it.parent
 		if it.fromOv {
@@ -653,6 +666,7 @@ func watchMbps(w *fileWatch, path string, base float64, lim *limiter, out io.Wri
 
 // freeSet walks the freelist tolerantly into a bitset of trunks and leaves.
 func freeSet(f io.ReaderAt, h header) (bitset, *walk) {
+	// Set each trunk and leaf the tolerant walk found.
 	w, _ := walkFreelist(f, h, true)
 	free := newBitset(h.dbPages)
 	for _, p := range w.trunks {

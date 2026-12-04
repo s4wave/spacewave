@@ -38,7 +38,8 @@ func main() {
 	flag.Int64Var(&o.reserve, "reserve", 1<<30, "bytes of leaves to keep unpunched, taken whole trunks from the head of the chain")
 	flag.StringVar(&o.rangeSHA, "range-sha", "", "punch, if a fresh walk gives this range sha256 from a dry run")
 	flag.BoolVar(&o.live, "live", false, "read a running database read-only: estimates only, no locks, cannot punch")
-	flag.BoolVar(&o.cross, "crosscheck", false, "read-only: walk every b-tree and overflow chain and check none of their pages is on the freelist; no locks, cannot punch")
+	flag.BoolVar(&o.cross, "crosscheck", false,
+		"read-only: walk every b-tree and overflow chain and check none of their pages is on the freelist; no locks, cannot punch")
 	flag.Float64Var(&o.mbps, "mbps", 100, "-crosscheck read cap in MB/s, 0 for none")
 	flag.StringVar(&o.mbpsFile, "mbps-file", "", "-crosscheck: reread on each change; a number in it replaces the -mbps cap")
 	flag.IntVar(&o.readers, "readers", 8, "-crosscheck parallel readers")
@@ -275,7 +276,8 @@ func report(out io.Writer, h header, w *walk, p plan, st os.FileInfo) {
 	// Compare the observed freelist with the header's count.
 	fmt.Fprintf(out, "page size %d, pages %d, auto_vacuum %v\n", h.pageSize, h.dbPages, h.autoVac)
 	got := w.pageCount()
-	fmt.Fprintf(out, "header freelist count %d; walked trunks %d + leaves %d = %d (match %v)\n", h.freeCount, len(w.trunks), len(w.leaves), got, got == int64(h.freeCount))
+	fmt.Fprintf(out, "header freelist count %d; walked trunks %d + leaves %d = %d (match %v)\n",
+		h.freeCount, len(w.trunks), len(w.leaves), got, got == int64(h.freeCount))
 
 	// Show how much space the plan may release and identify it by hash.
 	fmt.Fprintf(out, "kept back: leaves of the first %d trunks, %d pages, %d bytes\n", p.keptTrunks, p.keptPages, h.pageBytes(p.keptPages))
