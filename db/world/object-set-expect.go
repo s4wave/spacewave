@@ -29,3 +29,28 @@ func ObjectSetExpectation(expectedRootRef *bucket.ObjectRef) *bucket.ObjectRef {
 	}
 	return expectedRootRef
 }
+
+// ObjectRootMovedError refuses a root set whose expected root is not the root
+// the World holds: another writer moved the object after this writer read it.
+// It is a supersession, so the writer reads again and rebuilds its root. It
+// names the object and both roots so a refusal at replay can be traced.
+type ObjectRootMovedError struct {
+	// Key is the object key.
+	Key string
+	// Expected is the root the writer read.
+	Expected *bucket.ObjectRef
+	// Held is the root the World holds.
+	Held *bucket.ObjectRef
+}
+
+// Error describes the refused set.
+func (e *ObjectRootMovedError) Error() string {
+	return "object " + e.Key + " root moved: expected " +
+		e.Expected.GetRootRef().MarshalString() + ", held " +
+		e.Held.GetRootRef().MarshalString() + ": " + ErrSuperseded.Error()
+}
+
+// Unwrap returns ErrSuperseded.
+func (e *ObjectRootMovedError) Unwrap() error {
+	return ErrSuperseded
+}

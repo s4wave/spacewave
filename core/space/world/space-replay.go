@@ -467,6 +467,15 @@ func (r *spaceReplay) commitOn(ctx context.Context, prev *InnerState, failed str
 		return nil, "", aerr
 	}
 	if aerr != nil {
+		// A root set on a moved root is a write that would have replaced
+		// another writer's newer root, so name the object and both roots.
+		var moved *world.ObjectRootMovedError
+		if errors.As(aerr, &moved) {
+			r.a.le.WithField("object-key", moved.Key).
+				WithField("expected-root", moved.Expected.GetRootRef().MarshalString()).
+				WithField("held-root", moved.Held.GetRootRef().MarshalString()).
+				Warn("replay refuses a root set on a moved root")
+		}
 		return nil, failed + ": " + aerr.Error(), nil
 	}
 	if next == nil {

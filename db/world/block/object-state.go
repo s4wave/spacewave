@@ -92,9 +92,13 @@ func (o *ObjectState) SetRootRef(ctx context.Context, nref, expectedRootRef *buc
 	// no participant-local bucket ID. This compares refs, not stored bodies.
 	// A present expectation is always checked, whatever this process's
 	// switch says, so every replica replays a stored record alike.
-	if expectedRootRef != nil &&
-		!root.GetRootRef().EqualsRef(o.w.localObjectRef(expectedRootRef)) {
-		return 0, o.w.failWrite(world.ErrSuperseded)
+	if expected := o.w.localObjectRef(expectedRootRef); expected != nil &&
+		!root.GetRootRef().EqualsRef(expected) {
+		return 0, o.w.failWrite(&world.ObjectRootMovedError{
+			Key:      o.key,
+			Expected: expected,
+			Held:     root.GetRootRef(),
+		})
 	}
 
 	// Preserve a matching no-op without incrementing its revision.

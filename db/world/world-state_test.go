@@ -545,7 +545,7 @@ func TestExecTransactionReplaysStaleCommit(t *testing.T) {
 // TestIsSupersededExcludesUnknownOutcome checks that an unknown outcome is
 // never read as superseded, so no retrier replays a write that may be durable.
 func TestIsSupersededExcludesUnknownOutcome(t *testing.T) {
-	for _, refusal := range []error{world.ErrSuperseded, coord.ErrStaleGeneration} {
+	for _, refusal := range []error{world.ErrSuperseded, coord.ErrStaleGeneration, &world.ObjectRootMovedError{Key: "k"}} {
 		if !world.IsSuperseded(refusal) {
 			t.Fatalf("IsSuperseded(%v) = false, want true", refusal)
 		}
