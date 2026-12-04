@@ -168,7 +168,7 @@ func waitDriveNames(t *testing.T, page playwright.Page, phase string, names []st
 	browser := page.Locator("[data-testid='unixfs-browser']:visible").First()
 	for _, name := range names {
 		err := browser.Locator(`text="` + name + `"`).First().WaitFor(playwright.LocatorWaitForOptions{
-			Timeout: playwright.Float(float64(browserWaitMS)),
+			Timeout: new(float64(browserWaitMS)),
 		})
 		if err != nil {
 			dumpPageState(t, page)
@@ -205,7 +205,7 @@ func readUpgradeNote(t *testing.T, page playwright.Page, marker, phase string) b
 func waitUpgradeCanvas(t *testing.T, page playwright.Page, phase string) {
 	t.Helper()
 	canvas := page.Locator("[data-testid='canvas-viewport']:visible").First()
-	if err := canvas.WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(float64(browserWaitMS))}); err != nil {
+	if err := canvas.WaitFor(playwright.LocatorWaitForOptions{Timeout: new(float64(browserWaitMS))}); err != nil {
 		dumpPageState(t, page)
 		t.Fatalf("%s: canvas did not render: %v", phase, err)
 	}
