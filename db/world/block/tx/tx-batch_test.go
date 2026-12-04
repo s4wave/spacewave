@@ -23,8 +23,8 @@ func TestTxBatchClearBucketID(t *testing.T) {
 
 	// Record a create and a set at the top level and in a nested batch.
 	create, _ := NewTxCreateObject("a", local)
-	set, _ := NewTxObjectSet("b", foreign)
-	nested, _ := NewTxObjectSet("c", local)
+	set, _ := NewTxObjectSet("b", foreign, local)
+	nested, _ := NewTxObjectSet("c", local, foreign)
 	batch := &TxBatch{Txs: []*Tx{create, set, {TxType: TxType_TxType_BATCH, TxBatch: &TxBatch{Txs: []*Tx{nested}}}}}
 	batch.ClearBucketID("writer")
 
@@ -37,6 +37,20 @@ func TestTxBatchClearBucketID(t *testing.T) {
 	}
 	if got := nested.GetTxObjectSet().GetRootRef().GetBucketId(); got != "" {
 		t.Fatalf("nested set bucket = %q, want empty", got)
+	}
+
+	// Expected roots use the same participant-independent spelling, and
+	// cloning the transaction retains its expectation without aliasing it.
+	if set.GetTxObjectSet().GetExpectedRootRef().GetBucketId() != "" || nested.GetTxObjectSet().GetExpectedRootRef().GetBucketId() != "other" {
+		t.Fatal("expected roots were not localized with replacement roots")
+	}
+	cloned := batch.Clone()
+	if !cloned.GetTxs()[1].GetTxObjectSet().GetExpectedRootRef().EqualsRef(set.GetTxObjectSet().GetExpectedRootRef()) {
+		t.Fatal("clone dropped the expected root")
+	}
+	cloned.GetTxs()[1].TxObjectSet.ExpectedRootRef.BucketId = "changed"
+	if set.GetTxObjectSet().GetExpectedRootRef().GetBucketId() != "" {
+		t.Fatal("clone aliases the expected root")
 	}
 
 	// The caller's ref is unchanged.

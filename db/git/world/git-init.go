@@ -124,7 +124,11 @@ func (o *GitInitOp) ApplyWorldObjectOp(
 	}
 
 	// Publish the validated repository root on the object handle.
-	_, err = objectHandle.SetRootRef(ctx, repoRef)
+	base, _, err := objectHandle.GetRootRef(ctx)
+	if err != nil {
+		return false, err
+	}
+	_, err = objectHandle.SetRootRef(ctx, repoRef, world.ObjectRootExpectation(base))
 	return false, err
 }
 

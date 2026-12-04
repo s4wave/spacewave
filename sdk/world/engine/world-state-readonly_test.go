@@ -87,7 +87,7 @@ func TestSDKWorldStateReadOnlyWrites(t *testing.T) {
 			return err
 		}},
 		{"SetRootRef", func() error {
-			_, err := obj.SetRootRef(writeCtx, nil)
+			_, err := obj.SetRootRef(writeCtx, nil, nil)
 			return err
 		}},
 		{"IncrementRev", func() error {

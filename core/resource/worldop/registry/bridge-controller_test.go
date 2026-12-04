@@ -634,6 +634,15 @@ func TestWorldOpRegistryBridgeControllerPluginWriteGuard(t *testing.T) {
 		defer world.ReleaseObjectState(obj)
 		return write(obj)
 	}
+	// setEmptyRoot sets an empty root on obj, expecting the root it reads first.
+	setEmptyRoot := func(obj world.ObjectState) error {
+		base, _, err := obj.GetRootRef(ctx)
+		if err != nil {
+			return err
+		}
+		_, err = obj.SetRootRef(ctx, &bucket.ObjectRef{}, base)
+		return err
+	}
 	applyOp := func(op world.Operation) error {
 		_, _, err := pws.ApplyWorldOp(ctx, op, sender)
 		return err
@@ -775,22 +784,13 @@ func TestWorldOpRegistryBridgeControllerPluginWriteGuard(t *testing.T) {
 			return err
 		}},
 		{"set root of settings", func() error {
-			return objectWrite(settingsKey, func(obj world.ObjectState) error {
-				_, err := obj.SetRootRef(ctx, &bucket.ObjectRef{})
-				return err
-			})
+			return objectWrite(settingsKey, setEmptyRoot)
 		}},
 		{"set root of manifest store", func() error {
-			return objectWrite(storeKey, func(obj world.ObjectState) error {
-				_, err := obj.SetRootRef(ctx, &bucket.ObjectRef{})
-				return err
-			})
+			return objectWrite(storeKey, setEmptyRoot)
 		}},
 		{"repin manifest by setting its root", func() error {
-			return objectWrite(manifestKey, func(obj world.ObjectState) error {
-				_, err := obj.SetRootRef(ctx, &bucket.ObjectRef{})
-				return err
-			})
+			return objectWrite(manifestKey, setEmptyRoot)
 		}},
 		{"increment rev of manifest store", func() error {
 			return objectWrite(storeKey, func(obj world.ObjectState) error {
@@ -832,10 +832,7 @@ func TestWorldOpRegistryBridgeControllerPluginWriteGuard(t *testing.T) {
 			return err
 		}},
 		{"set root of the manifest type object", func() error {
-			return objectWrite(manifestTypeKey, func(obj world.ObjectState) error {
-				_, err := obj.SetRootRef(ctx, &bucket.ObjectRef{})
-				return err
-			})
+			return objectWrite(manifestTypeKey, setEmptyRoot)
 		}},
 		{"edge from the manifest type object", func() error {
 			return pws.SetGraphQuad(ctx, world.NewGraphQuadWithKeys(manifestTypeKey, "<test/link>", plainKey, ""))
@@ -930,7 +927,7 @@ func TestWorldOpRegistryBridgeControllerPluginWriteGuard(t *testing.T) {
 			DeleteGraphObject: &s4wave_world.DeleteGraphObjectRequest{ObjectKey: storeKey},
 		}}},
 		{"set root of settings", &s4wave_world.WorldMutation{Mutation: &s4wave_world.WorldMutation_SetRootRef{
-			SetRootRef: &s4wave_world.SetRootRefMutation{ObjectKey: settingsKey, RootRef: &bucket.ObjectRef{}},
+			SetRootRef: &s4wave_world.SetRootRefMutation{ObjectKey: settingsKey, RootRef: &bucket.ObjectRef{}, ExpectedRootRef: &bucket.ObjectRef{}},
 		}}},
 		{"object op set-settings on settings", &s4wave_world.WorldMutation{Mutation: &s4wave_world.WorldMutation_ApplyObjectOp{
 			ApplyObjectOp: &s4wave_world.ApplyObjectOpMutation{ObjectKey: settingsKey, OpTypeId: settingsOp.TypeID(), OpData: settingsOpData},
@@ -964,7 +961,7 @@ func TestWorldOpRegistryBridgeControllerPluginWriteGuard(t *testing.T) {
 	}
 	settingsObj, err := world.MustGetObject(ctx, etx, settingsKey)
 	if err == nil {
-		_, err = settingsObj.SetRootRef(ctx, &bucket.ObjectRef{})
+		_, err = settingsObj.SetRootRef(ctx, &bucket.ObjectRef{}, nil)
 		world.ReleaseObjectState(settingsObj)
 	}
 	etx.Discard()
@@ -1172,10 +1169,7 @@ func TestWorldOpRegistryBridgeControllerPluginWriteGuard(t *testing.T) {
 			return err
 		}},
 		{"set root", 1, func() error {
-			return objectWrite("test/plugin-ok", func(obj world.ObjectState) error {
-				_, err := obj.SetRootRef(ctx, &bucket.ObjectRef{})
-				return err
-			})
+			return objectWrite("test/plugin-ok", setEmptyRoot)
 		}},
 		{"type an own object with a new type", 1, func() error {
 			return world_types.SetObjectType(ctx, pws, "test/plugin-ok", "test/plugin-new-type")

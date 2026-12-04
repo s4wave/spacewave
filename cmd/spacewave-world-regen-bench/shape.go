@@ -131,7 +131,7 @@ func putObject(ctx context.Context, ws world.WorldState, key, body string) (bool
 	obj, found, err := ws.GetObject(ctx, key)
 	if err != nil || found {
 		if err == nil {
-			_, err = obj.SetRootRef(ctx, next)
+			_, err = obj.SetRootRef(ctx, next, nil)
 		}
 		world.ReleaseObjectState(obj)
 		return false, err

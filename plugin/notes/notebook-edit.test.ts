@@ -58,7 +58,8 @@ function memoryWorld(sources: NotebookSource[]) {
         [Symbol.dispose]: () => {},
       })
     },
-    setRootRef: (ref: ObjectRef) => {
+    setRootRef: (ref: ObjectRef, expectedRootRef: ObjectRef) => {
+      expect(expectedRootRef).toEqual(root)
       calls.push('setRootRef')
       root = ref
       return Promise.resolve({})

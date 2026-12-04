@@ -346,7 +346,7 @@ func makeScaleCapture(t *testing.T, dir string, size, bodyBytes int) (*recovery.
 		if err != nil || object == nil {
 			t.Fatal("scale object missing", err)
 		}
-		_, err = object.SetRootRef(ctx, body(fmt.Sprintf("second version of %s", key)))
+		_, err = object.SetRootRef(ctx, body(fmt.Sprintf("second version of %s", key)), nil)
 		world.ReleaseObjectState(object)
 		if err != nil {
 			t.Fatal(err)

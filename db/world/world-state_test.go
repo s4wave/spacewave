@@ -894,7 +894,7 @@ func (obj *staleRetryObject) AccessWorldState(
 	panic("unexpected object AccessWorldState call")
 }
 
-func (obj *staleRetryObject) SetRootRef(ctx context.Context, nref *bucket.ObjectRef) (uint64, error) {
+func (obj *staleRetryObject) SetRootRef(ctx context.Context, nref, expectedRootRef *bucket.ObjectRef) (uint64, error) {
 	panic("unexpected SetRootRef call")
 }
 

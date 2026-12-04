@@ -72,9 +72,9 @@ func (t *TxObjectState) AccessWorldState(
 }
 
 // SetRootRef changes the root reference of the object.
-func (t *TxObjectState) SetRootRef(ctx context.Context, nref *bucket.ObjectRef) (uint64, error) {
+func (t *TxObjectState) SetRootRef(ctx context.Context, nref, expectedRootRef *bucket.ObjectRef) (uint64, error) {
 	return lockedValue(ctx, t.tx, true, func() (uint64, error) {
-		return t.o.SetRootRef(ctx, nref)
+		return t.o.SetRootRef(ctx, nref, expectedRootRef)
 	})
 }
 

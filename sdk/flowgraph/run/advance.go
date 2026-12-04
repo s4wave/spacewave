@@ -303,7 +303,11 @@ func (r *runner) commitSinks(ctx context.Context, nodeID, port string, task *for
 	// Write each sink, creating a missing object with the sink's type.
 	for i, sink := range sinks {
 		if objs[i] != nil {
-			if _, err := objs[i].SetRootRef(ctx, ref); err != nil {
+			base, _, err := objs[i].GetRootRef(ctx)
+			if err != nil {
+				return "", err
+			}
+			if _, err := objs[i].SetRootRef(ctx, ref, world.ObjectRootExpectation(base)); err != nil {
 				return "", err
 			}
 			continue

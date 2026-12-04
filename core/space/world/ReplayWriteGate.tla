@@ -40,7 +40,8 @@
 \*
 \* Replay states while it holds an op it has not applied, the arrival
 \* window, are not this spec's: a write admitted then is re-applied on the
-\* new head and decided there.
+\* new head and decided there. The prepared-root and atomic refusal path is
+\* modeled in ReplayObjectSet.tla.
 EXTENDS Naturals, Sequences, FiniteSets
 CONSTANTS Peers, HandlerArrives, LookupDisabled, OwnerSkips, Upgrades
 

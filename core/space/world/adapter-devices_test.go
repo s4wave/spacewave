@@ -18,6 +18,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
 	transform_all "github.com/s4wave/spacewave/db/block/transform/all"
+	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
 	world_block_tx "github.com/s4wave/spacewave/db/world/block/tx"
 	"github.com/s4wave/spacewave/net/crypto"
@@ -1143,4 +1144,249 @@ func waitUpgrade(ctx context.Context, t *testing.T, so sobject.SharedObject, hea
 		t.Fatalf("replay waits at an operation of %s, want the other device's", inner.GetPeerId())
 	}
 	return &sobject.SOOperationPosition{PeerId: inner.GetPeerId(), Nonce: inner.GetNonce(), OpHash: h}
+}
+
+// TestAdapterObjectSetExpectedRoot orders same-root writers, refuses the later
+// checked batch atomically, and rebuilds its two sets from the winning root.
+// Turning the guard off restores the old acknowledged overwrite. Legacy stored
+// transactions without an expected root remain unconditional with the guard on.
+func TestAdapterObjectSetExpectedRoot(t *testing.T) {
+	for _, mode := range []string{"on", "off"} {
+		t.Run(mode, func(t *testing.T) {
+			// Start an isolated Space and seed the body both writers will read.
+			t.Setenv(world.ObjectSetExpectEnv, mode)
+			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+			defer cancel()
+			f := newAdapterFixture(t)
+			_, engRef := f.start(t)
+			defer engRef.Release()
+			eng := world.NewBusEngine(ctx, f.tb.Bus, f.engineID)
+			const key = "contested-root"
+			err := world.ExecTransaction(ctx, eng, true, func(ctx context.Context, ws world.WorldState) error {
+				ref, err := world.AccessObject(ctx, ws.AccessWorldState, nil, func(bcs *block.Cursor) error {
+					bcs.SetBlock(block_mock.NewExample("base"), true)
+					return nil
+				})
+				if err != nil {
+					return err
+				}
+				obj, err := ws.CreateObject(ctx, key, ref)
+				world.ReleaseObjectState(obj)
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Prepare the peer's replacement from that same installed root.
+			base := objectRoot(ctx, t, eng, key)
+			stage, err := eng.StageWorldState(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stage.Release()
+			peerRef, err := world.AccessObject(ctx, stage.AccessWorldState, base, func(bcs *block.Cursor) error {
+				bcs.SetBlock(block_mock.NewExample("base/peer"), true)
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			peerSet, err := world_block_tx.NewTxObjectSet(key, peerRef, base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := (&space_world.WorldOp{Body: &space_world.WorldOp_ApplyTxOp{
+				ApplyTxOp: &space_world.ApplyTxOp{Tx: peerSet},
+			}}).MarshalVT()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Each attempt writes another object before two consecutive root
+			// sets. Recreating the marker also detects a leaked earlier attempt.
+			build := func(ctx context.Context, ws world.WorldState) error {
+				marker, err := ws.CreateObject(ctx, "root-set-marker", nil)
+				if err == nil {
+					_, err = marker.SetRootRef(ctx, base, nil)
+				}
+				world.ReleaseObjectState(marker)
+				if err != nil {
+					return err
+				}
+				obj, err := world.MustGetObject(ctx, ws, key)
+				defer world.ReleaseObjectState(obj)
+				if err != nil {
+					return err
+				}
+				for _, suffix := range []string{"/local", "/again"} {
+					_, _, err := world.AccessObjectState(ctx, obj, true, func(bcs *block.Cursor) error {
+						body, err := block_mock.UnmarshalExample(ctx, bcs)
+						if err != nil {
+							return err
+						}
+						bcs.SetBlock(block_mock.NewExample(body.GetMsg()+suffix), true)
+						return nil
+					})
+					if err != nil {
+						return err
+					}
+				}
+				return nil
+			}
+
+			// Hold admission while the local writer builds on base, then order
+			// the peer before it. The local Commit reports its own decision.
+			so := f.space(t)
+			remote := addDevice(t, so)
+			host := so.(sobject.InviteHost).GetSOHost()
+			built := make(chan error, 1)
+			done := make(chan error, 1)
+			err = host.UpdateSOState(ctx, func(state *sobject.SOState) error {
+				go func() {
+					tx, err := eng.NewTransaction(ctx, true)
+					if err != nil {
+						built <- err
+						done <- err
+						return
+					}
+					defer tx.Discard()
+					err = build(ctx, tx)
+					built <- err
+					if err == nil {
+						err = tx.Commit(ctx)
+					}
+					done <- err
+				}()
+				select {
+				case err := <-built:
+					if err != nil {
+						return err
+					}
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+				return remote.add(t, so, state, data, false)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err = <-done:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+
+			// The refusal keeps the peer's body and rolls back the other object.
+			if mode == "on" {
+				if !world.IsSuperseded(err) {
+					t.Fatalf("later same-root writer = %v, want Superseded", err)
+				}
+				if got := objectRoot(ctx, t, eng, key); !got.EqualsRef(peerRef) {
+					t.Fatalf("refused set replaced peer root: %v", got)
+				}
+				if err := world.ExecTransaction(ctx, eng, false, func(ctx context.Context, ws world.WorldState) error {
+					obj, found, err := ws.GetObject(ctx, "root-set-marker")
+					world.ReleaseObjectState(obj)
+					if err == nil && found {
+						return errors.New("refused transaction exposed an earlier object write")
+					}
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if err := world.ExecTransaction(ctx, eng, true, build); err != nil {
+					t.Fatalf("rebuild on winning root: %v", err)
+				}
+			} else if err != nil {
+				t.Fatalf("unchecked overwrite: %v", err)
+			}
+
+			// The rebuilt body contains both writers; guard off loses the peer.
+			want := "base/local/again"
+			if mode == "on" {
+				want = "base/peer/local/again"
+			}
+			err = world.ExecTransaction(ctx, eng, false, func(ctx context.Context, ws world.WorldState) error {
+				obj, err := world.MustGetObject(ctx, ws, key)
+				defer world.ReleaseObjectState(obj)
+				if err != nil {
+					return err
+				}
+				_, _, err = world.AccessObjectState(ctx, obj, false, func(bcs *block.Cursor) error {
+					body, err := block_mock.UnmarshalExample(ctx, bcs)
+					if err == nil && body.GetMsg() != want {
+						return errors.Errorf("body = %q, want %q", body.GetMsg(), want)
+					}
+					return err
+				})
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Legacy serialized records omit the base, so replay stays
+			// unconditional even though the original base no longer matches.
+			peerSet.TxObjectSet.ExpectedRootRef = nil
+			data, err = (&space_world.WorldOp{Body: &space_world.WorldOp_ApplyTxOp{
+				ApplyTxOp: &space_world.ApplyTxOp{Tx: peerSet},
+			}}).MarshalVT()
+			if err != nil {
+				t.Fatal(err)
+			}
+			seqno, err := eng.GetSeqno(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			remote.write(t, so, data, false, false)
+			if _, err := eng.WaitSeqno(ctx, seqno+1); err != nil {
+				t.Fatal(err)
+			}
+			if got := objectRoot(ctx, t, eng, key); !got.EqualsRef(peerRef) {
+				t.Fatalf("legacy absent base did not apply: %v", got)
+			}
+
+			// A checked record whose base no longer matches is refused here
+			// whatever this device's switch says, so every replica replays it
+			// alike. Another device's later marker set shows replay passed it.
+			staleRef, err := world.AccessObject(ctx, stage.AccessWorldState, base, func(bcs *block.Cursor) error {
+				bcs.SetBlock(block_mock.NewExample("base/stale"), true)
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, w := range []struct {
+				dev *testDevice
+				key string
+				ref *bucket.ObjectRef
+				exp *bucket.ObjectRef
+			}{{remote, key, staleRef, base}, {addDevice(t, so), "root-set-marker", staleRef, nil}} {
+				set, err := world_block_tx.NewTxObjectSet(w.key, w.ref, w.exp)
+				if err != nil {
+					t.Fatal(err)
+				}
+				data, err := (&space_world.WorldOp{Body: &space_world.WorldOp_ApplyTxOp{
+					ApplyTxOp: &space_world.ApplyTxOp{Tx: set},
+				}}).MarshalVT()
+				if err != nil {
+					t.Fatal(err)
+				}
+				w.dev.write(t, so, data, false, false)
+			}
+			for !objectRoot(ctx, t, eng, "root-set-marker").EqualsRef(staleRef) {
+				seqno, err := eng.GetSeqno(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := eng.WaitSeqno(ctx, seqno+1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := objectRoot(ctx, t, eng, key); !got.EqualsRef(peerRef) {
+				t.Fatalf("stale checked record applied with guard %s: %v", mode, got)
+			}
+		})
+	}
 }

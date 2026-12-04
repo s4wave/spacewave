@@ -62,17 +62,18 @@ func (o *ObjectState) GetRootRef(ctx context.Context) (ref *bucket.ObjectRef, re
 // SetRootRef changes the root reference of the object.
 // Increments the revision of the object if changed.
 // Returns revision just after the change was applied.
-func (o *ObjectState) SetRootRef(ctx context.Context, nref *bucket.ObjectRef) (rev uint64, err error) {
+func (o *ObjectState) SetRootRef(ctx context.Context, nref, expectedRootRef *bucket.ObjectRef) (rev uint64, err error) {
 	defer func() {
 		o.le().Debugf(
-			"SetRootRef(%s) => rev(%v) err(%v)",
+			"SetRootRef(%s, expected %s) => rev(%v) err(%v)",
 			objectRefForLogging(nref),
+			objectRefForLogging(expectedRootRef),
 			rev,
 			err,
 		)
 	}()
 
-	return o.ObjectState.SetRootRef(ctx, nref)
+	return o.ObjectState.SetRootRef(ctx, nref, expectedRootRef)
 }
 
 // ApplyObjectOp applies a batch operation at the object level.
@@ -80,7 +81,7 @@ func (o *ObjectState) SetRootRef(ctx context.Context, nref *bucket.ObjectRef) (r
 // Returns the revision following the operation execution.
 // If nil is returned for the error, implies success.
 // If sysErr is set, the error is treated as a transient system error.
-// Returns rev, sysErr, err
+// Returns rev, sysErr, err.
 func (o *ObjectState) ApplyObjectOp(ctx context.Context, op world.Operation, opSender peer.ID) (rev uint64, sysErr bool, err error) {
 	if op == nil {
 		return 0, false, world.ErrEmptyOp

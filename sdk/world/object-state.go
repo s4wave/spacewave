@@ -17,7 +17,7 @@ import (
 // Provides:
 // - GetKey() string
 // - GetRootRef(ctx) (*bucket.ObjectRef, uint64, error)
-// - SetRootRef(ctx, *bucket.ObjectRef) (uint64, error)
+// - SetRootRef(ctx, *bucket.ObjectRef, *bucket.ObjectRef) (uint64, error)
 // - AccessWorldState(ctx, *bucket.ObjectRef, callback) error
 // - ApplyObjectOp(ctx, Operation, peer.ID) (rev, sysErr, error)
 // - IncrementRev(ctx) (uint64, error)
@@ -85,8 +85,8 @@ func (os *ObjectState) GetModSeqno(ctx context.Context) (uint64, error) {
 // SetRootRef changes the root reference of the object.
 // Increments the revision of the object if changed.
 // Returns revision just after the change was applied.
-func (os *ObjectState) SetRootRef(ctx context.Context, rootRef *bucket.ObjectRef) (uint64, error) {
-	resp, err := os.service.SetRootRef(ctx, &SetRootRefRequest{RootRef: rootRef, KnownErrorCode: KnownErrorCode})
+func (os *ObjectState) SetRootRef(ctx context.Context, rootRef, expectedRootRef *bucket.ObjectRef) (uint64, error) {
+	resp, err := os.service.SetRootRef(ctx, &SetRootRefRequest{RootRef: rootRef, ExpectedRootRef: expectedRootRef, KnownErrorCode: KnownErrorCode})
 	if err != nil {
 		return 0, err
 	}

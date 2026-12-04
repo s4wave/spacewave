@@ -127,7 +127,7 @@ func (o *KvSetRootOp) ApplyWorldObjectOp(
 
 		// Commit the transaction root when its base matches the World root.
 		if current.EqualsRef(expected) {
-			_, err = os.SetRootRef(ctx, nextRoot.Clone())
+			_, err = os.SetRootRef(ctx, nextRoot.Clone(), world.ObjectRootExpectation(current))
 			return false, err
 		}
 

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/starpc/srpc"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	"github.com/s4wave/spacewave/core/sobject"
@@ -417,7 +418,7 @@ func TestExecuteWorldBatchOps(t *testing.T) {
 		}}
 	}
 	setRoot := &s4wave_world.WorldMutation{Mutation: &s4wave_world.WorldMutation_SetRootRef{
-		SetRootRef: &s4wave_world.SetRootRefMutation{ObjectKey: "revs", RootRef: &bucket.ObjectRef{}},
+		SetRootRef: &s4wave_world.SetRootRefMutation{ObjectKey: "revs", RootRef: &bucket.ObjectRef{}, ExpectedRootRef: &bucket.ObjectRef{}},
 	}}
 	incRev := func(key string) *s4wave_world.WorldMutation {
 		return &s4wave_world.WorldMutation{Mutation: &s4wave_world.WorldMutation_IncrementRev{
@@ -595,11 +596,11 @@ func TestReplayWaitRefusal(t *testing.T) {
 	}
 	defer world.ReleaseObjectState(wobj)
 	objResource := resource_world.NewObjectStateResource(logrus.NewEntry(logrus.New()), tb.Bus, wobj, lookupOp)
-	setResp, err := objResource.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{RootRef: &bucket.ObjectRef{}, KnownErrorCode: known})
+	setResp, err := objResource.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{RootRef: &bucket.ObjectRef{}, ExpectedRootRef: &bucket.ObjectRef{}, KnownErrorCode: known})
 	if err != nil || setResp.GetErrorCode() != waits || setResp.GetRev() != 0 {
 		t.Fatalf("root set while replay waits: %v %v, want REPLAY_WAITS", setResp, err)
 	}
-	if setResp, err := objResource.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{RootRef: &bucket.ObjectRef{}}); !errors.Is(err, sobject.ErrReplayWaits) || setResp != nil {
+	if setResp, err := objResource.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{RootRef: &bucket.ObjectRef{}, ExpectedRootRef: &bucket.ObjectRef{}}); !errors.Is(err, sobject.ErrReplayWaits) || setResp != nil {
 		t.Fatalf("old client's root set while replay waits: %v %v, want a failed call", setResp, err)
 	}
 
@@ -794,4 +795,162 @@ func TestGuardedEngineResourceExecutesOps(t *testing.T) {
 			t.Fatalf("typed create %q: object exists %v", tc.key, exists(tc.key))
 		}
 	}
+}
+
+// TestPreparedRootRPCExpectedRoot refuses missing or stale prepared bases on
+// both RPCs, including no-op replacements, and keeps earlier batch writes out
+// of the installed World. An explicit empty base survives protobuf transport.
+func TestPreparedRootRPCExpectedRoot(t *testing.T) {
+	// Build real in-memory storage and resources around an Engine-backed object.
+	t.Setenv(world.ObjectSetExpectEnv, "on")
+	ctx := t.Context()
+	tb, cleanup := setupWorldTestbed(ctx, t)
+	defer cleanup()
+	ws := world.NewEngineWorldState(tb.Engine, true)
+	initial := &bucket.ObjectRef{BucketId: "initial"}
+	winner := &bucket.ObjectRef{BucketId: "winner"}
+	prepared := &bucket.ObjectRef{BucketId: "prepared"}
+	obj, err := ws.CreateObject(ctx, "prepared-root", initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer world.ReleaseObjectState(obj)
+	le := logrus.NewEntry(logrus.New())
+	unaryResource := resource_world.NewObjectStateResource(le, tb.Bus, obj, nil)
+	unary := s4wave_world.NewSRPCObjectStateResourceServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(unaryResource.GetMux()))))
+	counted := &writeCountingEngine{Engine: tb.Engine}
+	batchResource := resource_world.NewMount(le, tb.Bus, nil).NewEngineResource(counted, nil)
+	defer batchResource.Close()
+	batch := s4wave_world.NewSRPCEngineResourceServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(batchResource.GetMux()))))
+
+	// Another writer wins after the prepared client read initial.
+	if _, err := obj.SetRootRef(ctx, winner, initial); err != nil {
+		t.Fatal(err)
+	}
+	create := func(key string) *s4wave_world.WorldMutation {
+		return &s4wave_world.WorldMutation{Mutation: &s4wave_world.WorldMutation_CreateObject{
+			CreateObject: &s4wave_world.CreateObjectRequest{ObjectKey: key},
+		}}
+	}
+	set := func(key string, next, base *bucket.ObjectRef) *s4wave_world.WorldMutation {
+		return &s4wave_world.WorldMutation{Mutation: &s4wave_world.WorldMutation_SetRootRef{
+			SetRootRef: &s4wave_world.SetRootRefMutation{ObjectKey: key, RootRef: next, ExpectedRootRef: base},
+		}}
+	}
+	assertAbsent := func(key string) {
+		t.Helper()
+		obj, found, err := ws.GetObject(ctx, key)
+		world.ReleaseObjectState(obj)
+		if err != nil || found {
+			t.Fatalf("refused transaction exposed %s: found=%v err=%v", key, found, err)
+		}
+	}
+	assertWinner := func() {
+		t.Helper()
+		ref, _, err := obj.GetRootRef(ctx)
+		if err != nil || !ref.EqualsRef(winner) {
+			t.Fatalf("winner changed to %v: %v", ref, err)
+		}
+	}
+
+	// A later batch with the old base refuses every write in one attempt.
+	opened := counted.writes.Load()
+	resp, err := batch.ExecuteWorldBatch(ctx, &s4wave_world.ExecuteWorldBatchRequest{
+		Mutations:      []*s4wave_world.WorldMutation{create("stale-marker"), set("prepared-root", prepared, initial)},
+		KnownErrorCode: s4wave_world.KnownErrorCode,
+	})
+	if err != nil || resp.GetErrorCode() != s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_SUPERSEDED || resp.GetFailedIndex() != 1 || len(resp.GetResults()) != 0 {
+		t.Fatalf("stale prepared batch = %v, %v", resp, err)
+	}
+	if n := counted.writes.Load() - opened; n != 1 {
+		t.Fatalf("immutable stale batch ran %d attempts, want one", n)
+	}
+	if !world.IsSuperseded(s4wave_world.ErrorFromCode(resp.GetErrorCode())) {
+		t.Fatal("SRPC batch response lost typed supersession")
+	}
+	assertAbsent("stale-marker")
+	assertWinner()
+
+	// Even setting the already-current root must check the client's base.
+	setResp, err := unary.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{
+		RootRef: winner, ExpectedRootRef: initial, KnownErrorCode: s4wave_world.KnownErrorCode,
+	})
+	if err != nil || setResp.GetErrorCode() != s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_SUPERSEDED {
+		t.Fatalf("stale unary no-op = %v, %v", setResp, err)
+	}
+	if !world.IsSuperseded(s4wave_world.ErrorFromCode(setResp.GetErrorCode())) {
+		t.Fatal("SRPC unary response lost typed supersession")
+	}
+	assertWinner()
+
+	// New requests cannot silently fall back to the legacy stored-record rule.
+	if _, err := unary.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{RootRef: prepared}); err == nil || !strings.Contains(err.Error(), "expected_root_ref is required") {
+		t.Fatalf("unary omission = %v", err)
+	}
+	if _, err := batch.ExecuteWorldBatch(ctx, &s4wave_world.ExecuteWorldBatchRequest{
+		Mutations: []*s4wave_world.WorldMutation{create("omitted-marker"), set("prepared-root", prepared, nil)},
+	}); err == nil || !strings.Contains(err.Error(), "expected_root_ref is required") {
+		t.Fatalf("batch omission = %v", err)
+	}
+	assertAbsent("omitted-marker")
+	assertWinner()
+
+	// Ignoring a guarded setter error cannot commit earlier transaction writes.
+	tx, err := tb.Engine.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	marker, err := tx.CreateObject(ctx, "ignored-marker", nil)
+	world.ReleaseObjectState(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := world.MustGetObject(ctx, tx, "prepared-root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, setErr := target.SetRootRef(ctx, prepared, initial)
+	world.ReleaseObjectState(target)
+	if !world.IsSuperseded(setErr) || !world.IsSuperseded(tx.Commit(ctx)) {
+		t.Fatalf("ignored mismatch did not supersede the whole transaction: %v", setErr)
+	}
+	tx.Discard()
+	assertAbsent("ignored-marker")
+	assertWinner()
+
+	// Empty presence must round-trip, then each set checks the preceding root
+	// of an object created and set earlier in the same batch.
+	req := &s4wave_world.ExecuteWorldBatchRequest{Mutations: []*s4wave_world.WorldMutation{
+		create("multi-set"), set("multi-set", initial, &bucket.ObjectRef{}), set("multi-set", winner, initial),
+	}}
+	wire, err := req.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded := &s4wave_world.ExecuteWorldBatchRequest{}
+	if err := decoded.UnmarshalVT(wire); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.GetMutations()[1].GetSetRootRef().GetExpectedRootRef() == nil {
+		t.Fatal("explicit empty base lost presence across protobuf transport")
+	}
+	resp, err = batch.ExecuteWorldBatch(ctx, decoded)
+	if err != nil || resp.GetErrorCode() != 0 || len(resp.GetResults()) != 3 {
+		t.Fatalf("created object's repeated sets = %v, %v", resp, err)
+	}
+
+	// The runtime switch restores omission and stale overwrite on both APIs.
+	t.Setenv(world.ObjectSetExpectEnv, "off")
+	setResp, err = unary.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{RootRef: prepared})
+	if err != nil || setResp.GetErrorCode() != 0 {
+		t.Fatalf("guard-off unary omission = %v, %v", setResp, err)
+	}
+	resp, err = batch.ExecuteWorldBatch(ctx, &s4wave_world.ExecuteWorldBatchRequest{
+		Mutations: []*s4wave_world.WorldMutation{set("prepared-root", winner, nil)},
+	})
+	if err != nil || resp.GetErrorCode() != 0 {
+		t.Fatalf("guard-off batch omission = %v, %v", resp, err)
+	}
+	assertWinner()
 }

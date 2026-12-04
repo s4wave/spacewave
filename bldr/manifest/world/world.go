@@ -364,13 +364,17 @@ func SetManifest(
 
 	// Update an existing object when the manifest or its type changes.
 	if objOk {
+		base, _, readErr := obj.GetRootRef(ctx)
+		if readErr != nil {
+			return nil, false, readErr
+		}
 		var replace bool
 		replace, err = manifestObjectReplaces(ctx, ws, objKey, obj, rootRef)
 		if err != nil {
 			return nil, false, err
 		}
 		if replace {
-			_, err = obj.SetRootRef(ctx, rootRef)
+			_, err = obj.SetRootRef(ctx, rootRef, world.ObjectRootExpectation(base))
 			if err == nil {
 				// The root is a Manifest, so the type must be too.
 				err = world_types.SetObjectType(ctx, ws, objKey, ManifestTypeID)
@@ -1690,7 +1694,7 @@ func ExtractManifestBundle(
 	rootRef *bucket.ObjectRef,
 ) (world.ObjectState, []*bldr_manifest.Manifest, []string, error) {
 	// Look up the bundle block before touching the bundle object.
-	manifestBundle, _, err := LookupManifestBundle(ctx, ws, objKey)
+	manifestBundle, base, err := LookupManifestBundle(ctx, ws, objKey)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -1704,7 +1708,7 @@ func ExtractManifestBundle(
 
 	// Update the existing object's root ref or create the object.
 	if objOk {
-		_, err = obj.SetRootRef(ctx, rootRef)
+		_, err = obj.SetRootRef(ctx, rootRef, world.ObjectRootExpectation(base))
 		if err != nil {
 			world.ReleaseObjectState(obj)
 			return nil, nil, nil, err

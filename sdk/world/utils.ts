@@ -106,11 +106,7 @@ export async function accessObjectState(
   abortSignal?: AbortSignal,
 ): Promise<{ objectRef: ObjectRef; dirty: boolean }> {
   const initRefResp = await obj.getRootRef(abortSignal)
-  const initRef = initRefResp.rootRef
-
-  if (!initRef) {
-    throw new Error('Object has no root ref')
-  }
+  const initRef = initRefResp.rootRef ?? {}
 
   using worldStateResource = await obj.accessWorldState(initRef, abortSignal)
   const outRef = await accessObject(
@@ -135,7 +131,7 @@ export async function accessObjectState(
   }
 
   if (updateWorld && dirty) {
-    await obj.setRootRef(outRef, abortSignal)
+    await obj.setRootRef(outRef, initRef, abortSignal)
   }
 
   return { objectRef: outRef, dirty }

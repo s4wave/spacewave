@@ -532,7 +532,9 @@ type rootRetainingEngine interface {
 
 // ExecuteWorldBatch applies the mutations in order in one write transaction and
 // commits it. The first refused mutation discards the transaction and reports
-// its index. A stale base replays the whole list in a fresh transaction.
+// its index. A batch containing a prepared root runs once: its caller must
+// rebuild that payload after supersession. Other batches replay the whole list
+// in a fresh transaction on a stale base.
 //
 // Every op entry is resolved and prepared before the transaction takes the
 // engine's writer, so a cold plugin load costs this caller time while other
@@ -553,16 +555,28 @@ func (r *EngineResource) ExecuteWorldBatch(ctx context.Context, req *s4wave_worl
 		return refused, err
 	}
 
+	// A checked prepared root cannot rebuild itself on a newer transaction
+	// snapshot. An unchecked set, with the guard off, may retry.
+	execute, once := world.ExecTransaction, false
+	for _, m := range mutations {
+		if m.GetSetRootRef() != nil && world.ObjectSetExpectedRootEnabled() {
+			execute, once = world.ExecTransactionOnce, true
+			break
+		}
+	}
+
 	// Apply the mutations in order, stopping at the first refusal.
 	var resp *s4wave_world.ExecuteWorldBatchResponse
-	err = world.ExecTransaction(ctx, r.engine, true, func(ctx context.Context, wtx world.WorldState) error {
+	err = execute(ctx, r.engine, true, func(ctx context.Context, wtx world.WorldState) error {
 		// Record the failed index on a refusal and discard the
 		// transaction.
 		ws := world.GuardWorldState(wtx, access.writeGuard)
 		results := make([]*s4wave_world.WorldMutationResult, len(mutations))
 		for i, m := range mutations {
+			// A batch without a prepared root returns supersession so the
+			// transaction reruns it on the newer snapshot.
 			rev, refusal, err := applyWorldMutation(ctx, ws, m, ops[i])
-			if err != nil {
+			if err != nil && (once || !world.IsSuperseded(err)) {
 				refusal, err = batchOpRefusal(err)
 			}
 			if err != nil {
@@ -623,6 +637,12 @@ func prepareBatchOps(
 	}
 	ops = make([]*batchOp, len(mutations))
 	for i, m := range mutations {
+		// Refuse a prepared root without its base before taking a writer.
+		if set, ok := m.GetMutation().(*s4wave_world.WorldMutation_SetRootRef); ok && set.SetRootRef.GetExpectedRootRef() == nil && world.ObjectSetExpectedRootEnabled() {
+			return nil, nil, release, errors.Errorf("mutations[%d]: expected_root_ref is required for a prepared root set", i)
+		}
+
+		// Resolve and prepare registered operations outside the writer.
 		opReq := m.GetOp()
 		if objOp := m.GetApplyObjectOp(); objOp != nil {
 			opReq = &s4wave_world.ApplyWorldOpRequest{
@@ -707,7 +727,7 @@ func applyWorldMutation(
 		return 0, objectNotFound(), nil
 	case *s4wave_world.WorldMutation_SetRootRef:
 		return applyObjectMutation(ctx, ws, m.SetRootRef.GetObjectKey(), func(obj world.ObjectState) (uint64, error) {
-			return obj.SetRootRef(ctx, m.SetRootRef.GetRootRef())
+			return obj.SetRootRef(ctx, m.SetRootRef.GetRootRef(), world.ObjectSetExpectation(m.SetRootRef.GetExpectedRootRef()))
 		})
 	case *s4wave_world.WorldMutation_ApplyObjectOp:
 		return applyObjectMutation(ctx, ws, m.ApplyObjectOp.GetObjectKey(), func(obj world.ObjectState) (uint64, error) {
@@ -752,6 +772,14 @@ func batchOpRefusal(err error) (*s4wave_world.ExecuteWorldBatchResponse, error) 
 	// Classify the error, passing on one that carries no refusal.
 	if err == nil {
 		return nil, nil
+	}
+
+	// A definite supersession discards this immutable batch. An unknown
+	// durability outcome takes precedence even when it wraps supersession.
+	if world.IsSuperseded(err) {
+		return &s4wave_world.ExecuteWorldBatchResponse{
+			ErrorCode: s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_SUPERSEDED,
+		}, nil
 	}
 	code, rejection, ok := opErrorRefusal(err, true)
 	if !ok {

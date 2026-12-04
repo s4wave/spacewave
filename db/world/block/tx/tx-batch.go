@@ -101,6 +101,7 @@ func (t *TxBatch) ClearBucketID(bucketID string) {
 		}
 		if set := tx.GetTxObjectSet(); set != nil {
 			set.RootRef = clearRefBucketID(set.GetRootRef(), bucketID)
+			set.ExpectedRootRef = clearRefBucketID(set.GetExpectedRootRef(), bucketID)
 		}
 		tx.GetTxBatch().ClearBucketID(bucketID)
 	}

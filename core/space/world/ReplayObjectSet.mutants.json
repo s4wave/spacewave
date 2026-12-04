@@ -1,0 +1,57 @@
+[
+  {
+    "name": "a checked set overwrites a different root",
+    "replace": [
+      [
+        "IF Checked /\\ stage # base",
+        "IF FALSE"
+      ]
+    ],
+    "expect": "CheckedRetains",
+    "config": "ReplayObjectSet.cfg"
+  },
+  {
+    "name": "an earlier batch write becomes visible on refusal",
+    "replace": [
+      [
+        "/\\ UNCHANGED <<root, marker, base, retried>>\n\n\\* A repeated",
+        "/\\ marker' = (marker \\/ (Checked /\\ stage # base))\n            /\\ UNCHANGED <<root, base, retried>>\n\n\\* A repeated"
+      ]
+    ],
+    "expect": "AtomicRefusal",
+    "config": "ReplayObjectSet.cfg"
+  },
+  {
+    "name": "a repeated set expects the original root",
+    "replace": [
+      [
+        "expected == base \\cup {\"local\"}",
+        "expected == base"
+      ]
+    ],
+    "expect": "Finishes",
+    "config": "ReplayObjectSet.cfg"
+  },
+  {
+    "name": "a new RPC omission is treated like a legacy record",
+    "replace": [
+      [
+        "IF Guarded /\\ MissingRPC\n            THEN",
+        "IF FALSE\n            THEN"
+      ]
+    ],
+    "expect": "FinishedCorrect",
+    "config": "ReplayObjectSet-Omitted.cfg"
+  },
+  {
+    "name": "replay reads its own switch instead of the record",
+    "replace": [
+      [
+        "Checked == Recorded",
+        "Checked == Recorded /\\ ReplayGuarded"
+      ]
+    ],
+    "expect": "CheckedRetains",
+    "config": "ReplayObjectSet-Mixed.cfg"
+  }
+]

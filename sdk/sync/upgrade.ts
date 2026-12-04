@@ -182,6 +182,7 @@ export async function executeAppUpgrade<S extends Schema>(
           }
         }
         using object = await state.getObject(request.objectKey, signal)
+        const { rootRef: expectedRootRef } = await object!.getRootRef(signal)
         // eslint-disable-next-line react-doctor/server-sequential-independent-await -- Register object disposal before another Resource acquisition can fail.
         using stage = await state.stageWorldState(signal)
         using cursor = await stage.buildStorageCursor(signal)
@@ -198,7 +199,11 @@ export async function executeAppUpgrade<S extends Schema>(
           ),
           cursor.getRef(signal),
         ])
-        await object!.setRootRef({ ...storage.ref, rootRef: block.ref }, signal)
+        await object!.setRootRef(
+          { ...storage.ref, rootRef: block.ref },
+          expectedRootRef ?? {},
+          signal,
+        )
       },
     )
     await unit.flush()

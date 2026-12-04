@@ -119,7 +119,7 @@ func TestWorldEngine_Basic(ctx context.Context, le *logrus.Entry, eng world.Engi
 	storage.Release()
 
 	// Confirm that read transactions reject root-reference writes.
-	_, err = objState.SetRootRef(ctx, oref2)
+	_, err = objState.SetRootRef(ctx, oref2, oref1b)
 	if err != tx.ErrNotWrite {
 		return errors.Errorf("expected error %v but got %v", tx.ErrNotWrite, err)
 	}
@@ -137,7 +137,7 @@ func TestWorldEngine_Basic(ctx context.Context, le *logrus.Entry, eng world.Engi
 		ws2.Discard()
 		return err
 	}
-	orev, err := objState2.SetRootRef(ctx, oref2)
+	orev, err := objState2.SetRootRef(ctx, oref2, oref1b)
 	if err == nil {
 		err = ws2.Commit(ctx)
 	}
@@ -195,7 +195,7 @@ func TestWorldEngine_Basic(ctx context.Context, le *logrus.Entry, eng world.Engi
 	// Connect the two World objects with the parent graph quad.
 	testQuad1 := world.NewGraphQuad(
 		world.KeyToGraphValue(objKey).String(),
-		"<parent>",
+		world_parent.ParentPred.String(),
 		world.KeyToGraphValue(obj2Key).String(),
 		"",
 	)
@@ -233,7 +233,7 @@ func TestWorldEngine_Basic(ctx context.Context, le *logrus.Entry, eng world.Engi
 	// Exercise a Cayley path query and iterator result handling.
 	err = ws.AccessCayleyGraph(ctx, false, func(ctx context.Context, h world.CayleyHandle) error {
 		// Build the parent path from the first object key.
-		p := cayley.StartPath(h, world.KeyToGraphValue(objKey)).Out(quad.IRI("parent"))
+		p := cayley.StartPath(h, world.KeyToGraphValue(objKey)).Out(world_parent.ParentPred)
 
 		// Optimize the path and verify its iterator statistics.
 		sh, _, err := p.Shape().Optimize(ctx, nil)

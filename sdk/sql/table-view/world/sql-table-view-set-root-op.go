@@ -81,7 +81,11 @@ func (o *SqlTableViewSetRootOp) ApplyWorldObjectOp(
 	}
 
 	// Advance the table view object's root reference.
-	_, err := os.SetRootRef(ctx, o.GetRootRef())
+	base, _, err := os.GetRootRef(ctx)
+	if err != nil {
+		return false, err
+	}
+	_, err = os.SetRootRef(ctx, o.GetRootRef(), world.ObjectRootExpectation(base))
 	return false, err
 }
 

@@ -91,7 +91,11 @@ func applyRefUpdate(
 		return false, err
 	}
 	if objFound {
-		_, err = obj.SetRootRef(ctx, ref)
+		base, _, err := obj.GetRootRef(ctx)
+		if err != nil {
+			return false, err
+		}
+		_, err = obj.SetRootRef(ctx, ref, world.ObjectRootExpectation(base))
 		return false, err
 	}
 	{

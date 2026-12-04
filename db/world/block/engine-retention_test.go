@@ -54,7 +54,7 @@ func TestEngineRetentionPlateausAndPreservesReaders(t *testing.T) {
 		}
 		switch {
 		case found:
-			_, err = obj.SetRootRef(ctx, ref)
+			_, err = obj.SetRootRef(ctx, ref, nil)
 		default:
 			obj, err = w.CreateObject(ctx, "object", ref)
 		}

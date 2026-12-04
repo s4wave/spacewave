@@ -125,7 +125,7 @@ func (o *SqlSetRootOp) ApplyWorldObjectOp(
 			return false, err
 		}
 		if current.EqualsRef(expected) {
-			_, err := os.SetRootRef(ctx, nextRoot.Clone())
+			_, err := os.SetRootRef(ctx, nextRoot.Clone(), world.ObjectRootExpectation(current))
 			return false, err
 		}
 		nextRoot, err = o.rebaseRoot(ctx, os, current)

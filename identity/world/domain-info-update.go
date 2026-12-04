@@ -91,7 +91,11 @@ func (o *DomainInfoUpdateOp) ApplyWorldObjectOp(
 	}
 
 	// Replace the object's root reference with the validated domain information.
-	_, err = objectHandle.SetRootRef(ctx, domainInfoRef)
+	base, _, err := objectHandle.GetRootRef(ctx)
+	if err != nil {
+		return false, err
+	}
+	_, err = objectHandle.SetRootRef(ctx, domainInfoRef, world.ObjectRootExpectation(base))
 	return false, err
 }
 

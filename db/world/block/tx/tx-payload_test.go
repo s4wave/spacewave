@@ -43,7 +43,7 @@ func TestTxPayloadRefs(t *testing.T) {
 		case 1:
 			tx, err = world_block_tx.NewTxApplyWorldOp(op, peer.ID(""))
 		default:
-			tx, err = world_block_tx.NewTxObjectSet("fs", &bucket.ObjectRef{RootRef: blob})
+			tx, err = world_block_tx.NewTxObjectSet("fs", &bucket.ObjectRef{RootRef: blob}, nil)
 		}
 		if err != nil {
 			t.Fatal(err.Error())
@@ -124,7 +124,7 @@ var txPayloadRefsGolden = map[world_block_tx.TxType]struct {
 	},
 	world_block_tx.TxType_TxType_OBJECT_SET: {
 		tx: func(t *testing.T, ref func(string) *block.BlockRef) *world_block_tx.Tx {
-			tx, err := world_block_tx.NewTxObjectSet("obj", objectRef("root", ref))
+			tx, err := world_block_tx.NewTxObjectSet("obj", objectRef("root", ref), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -179,7 +179,7 @@ var txPayloadRefsGolden = map[world_block_tx.TxType]struct {
 	},
 	world_block_tx.TxType_TxType_BATCH: {
 		tx: func(t *testing.T, ref func(string) *block.BlockRef) *world_block_tx.Tx {
-			set, err := world_block_tx.NewTxObjectSet("obj", objectRef("batch-root", ref))
+			set, err := world_block_tx.NewTxObjectSet("obj", objectRef("batch-root", ref), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

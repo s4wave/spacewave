@@ -29,11 +29,12 @@ export interface IObjectState {
   // getRootRef returns the revision number.
   getRootRef(abortSignal?: AbortSignal): Promise<GetRootRefResponse>
 
-  // setRootRef changes the root reference of the object.
+  // setRootRef publishes a prepared root only onto the exact root its writer read.
   // setRootRef increments the revision of the object if the root ref changed.
   // setRootRef returns the revision just after the change was applied.
   setRootRef(
     rootRef: ObjectRef,
+    expectedRootRef: ObjectRef,
     abortSignal?: AbortSignal,
   ): Promise<SetRootRefResponse>
 
@@ -87,7 +88,7 @@ export interface IObjectState {
 // Provides:
 // - GetKey() string
 // - GetRootRef(ctx) (*bucket.ObjectRef, uint64, error)
-// - SetRootRef(ctx, *bucket.ObjectRef) (uint64, error)
+// - SetRootRef(ctx, *bucket.ObjectRef, *bucket.ObjectRef) (uint64, error)
 // - AccessWorldState(ctx, *bucket.ObjectRef, callback) error
 // - ApplyObjectOp(ctx, Operation, peer.ID) (rev, sysErr, error)
 // - IncrementRev(ctx) (uint64, error)
@@ -116,12 +117,16 @@ export class ObjectState extends Resource implements IObjectState {
     return await this.service.GetRootRef({}, abortSignal)
   }
 
-  // setRootRef changes the root reference of the object.
+  // setRootRef publishes a prepared root only onto the exact root its writer read.
   // setRootRef increments the revision of the object if the root ref changed.
   // setRootRef returns the revision just after the change was applied.
-  public async setRootRef(rootRef: ObjectRef, abortSignal?: AbortSignal) {
+  public async setRootRef(
+    rootRef: ObjectRef,
+    expectedRootRef: ObjectRef,
+    abortSignal?: AbortSignal,
+  ) {
     const response = await this.service.SetRootRef(
-      { rootRef, knownErrorCode: KNOWN_ERROR_CODE },
+      { rootRef, expectedRootRef, knownErrorCode: KNOWN_ERROR_CODE },
       abortSignal,
     )
     throwOperationError(response)

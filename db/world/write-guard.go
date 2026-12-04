@@ -866,11 +866,11 @@ func (o *guardedObjectState) AccessWorldState(ctx context.Context, ref *bucket.O
 }
 
 // SetRootRef checks the object.
-func (o *guardedObjectState) SetRootRef(ctx context.Context, nref *bucket.ObjectRef) (uint64, error) {
+func (o *guardedObjectState) SetRootRef(ctx context.Context, nref, expectedRootRef *bucket.ObjectRef) (uint64, error) {
 	if err := o.check(ctx, ""); err != nil {
 		return 0, err
 	}
-	return o.obj.SetRootRef(ctx, nref)
+	return o.obj.SetRootRef(ctx, nref, expectedRootRef)
 }
 
 // ApplyObjectOp checks the op's type and the object, then applies it with the

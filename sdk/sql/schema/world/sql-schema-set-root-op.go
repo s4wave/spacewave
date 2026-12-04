@@ -78,7 +78,11 @@ func (o *SqlSchemaSetRootOp) ApplyWorldObjectOp(
 	}
 
 	// Publish the root reference on the matching SQL schema object.
-	_, err := os.SetRootRef(ctx, o.GetRootRef())
+	base, _, err := os.GetRootRef(ctx)
+	if err != nil {
+		return false, err
+	}
+	_, err = os.SetRootRef(ctx, o.GetRootRef(), world.ObjectRootExpectation(base))
 	return false, err
 }
 

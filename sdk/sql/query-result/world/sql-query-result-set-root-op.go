@@ -79,7 +79,11 @@ func (o *SqlQueryResultSetRootOp) ApplyWorldObjectOp(
 	}
 
 	// Advance the SQL query result object to the requested root.
-	_, err := os.SetRootRef(ctx, o.GetRootRef())
+	base, _, err := os.GetRootRef(ctx)
+	if err != nil {
+		return false, err
+	}
+	_, err = os.SetRootRef(ctx, o.GetRootRef(), world.ObjectRootExpectation(base))
 	return false, err
 }
 

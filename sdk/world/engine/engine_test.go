@@ -1189,6 +1189,33 @@ func TestSDKEngine_ObjectState(t *testing.T) {
 	if checkRev != 2 {
 		t.Fatalf("expected rev=2 from GetRootRef, got %d", checkRev)
 	}
+
+	// A nonempty body can be cleared to nil. The real SDK snapshot carries
+	// that absence across SRPC; the next helper publishes an explicit empty
+	// expectation, not an omitted prepared base.
+	writeBody := func(cursor *block.Cursor) error {
+		cursor.SetBlock(block_mock.NewExample("body"), true)
+		return nil
+	}
+	before, _, err := world.AccessObjectState(ctx, obj, true, writeBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := obj.SetRootRef(ctx, nil, before); err != nil {
+		t.Fatal(err)
+	}
+	cleared, _, err := obj.GetRootRef(ctx)
+	if err != nil || cleared != nil {
+		t.Fatalf("cleared SDK snapshot = %v, %v, want absent root", cleared, err)
+	}
+	if _, _, err := world.AccessObjectState(ctx, obj, true, writeBody); err != nil {
+		t.Fatalf("helper after nil snapshot: %v", err)
+	}
+
+	// The actual SDK restores the SRPC refusal by type, not error text.
+	if _, err := obj.SetRootRef(ctx, nil, world.ObjectRootExpectation(cleared)); !world.IsSuperseded(err) {
+		t.Fatalf("SDK stale prepared root = %v, want Superseded", err)
+	}
 }
 
 // TestSDKEngine_IterateObjects exercises the lazy iterator after the unary

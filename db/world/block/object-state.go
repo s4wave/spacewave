@@ -76,7 +76,7 @@ func (o *ObjectState) AccessWorldState(
 }
 
 // SetRootRef changes the root reference of the object.
-func (o *ObjectState) SetRootRef(ctx context.Context, nref *bucket.ObjectRef) (uint64, error) {
+func (o *ObjectState) SetRootRef(ctx context.Context, nref, expectedRootRef *bucket.ObjectRef) (uint64, error) {
 	// Validate the new root ref and return the current revision when it is unchanged.
 	if err := nref.Validate(); err != nil {
 		return 0, err
@@ -86,6 +86,18 @@ func (o *ObjectState) SetRootRef(ctx context.Context, nref *bucket.ObjectRef) (u
 	if err != nil {
 		return 0, err
 	}
+
+	// Compare under the existing transaction lock, before even a no-op set.
+	// Same-bucket refs compare in their World-local form, so replicas need
+	// no participant-local bucket ID. This compares refs, not stored bodies.
+	// A present expectation is always checked, whatever this process's
+	// switch says, so every replica replays a stored record alike.
+	if expectedRootRef != nil &&
+		!root.GetRootRef().EqualsRef(o.w.localObjectRef(expectedRootRef)) {
+		return 0, o.w.failWrite(world.ErrSuperseded)
+	}
+
+	// Preserve a matching no-op without incrementing its revision.
 	if root.GetRootRef().EqualsRef(nref) {
 		// no-op
 		return root.GetRev(), nil

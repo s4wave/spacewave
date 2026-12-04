@@ -5,7 +5,8 @@ import type { ObjectRef } from '@go/github.com/s4wave/spacewave/db/bucket/bucket
 import { BlockCursor } from '../block/cursor/cursor.js'
 import { BlockTransaction } from '../block/transaction/transaction.js'
 import { BucketLookupCursor } from '../bucket/lookup/lookup.js'
-import { accessObject } from './utils.js'
+import { accessObject, accessObjectState } from './utils.js'
+import type { IObjectState } from './object-state.js'
 
 interface Deferred<T> {
   promise: Promise<T>
@@ -79,6 +80,31 @@ function blockRef(bytes: number[]) {
 }
 
 describe('accessObject', () => {
+  it('publishes a captured absent snapshot root with explicit presence', async () => {
+    const events: LifecycleEvent[] = []
+    const worldState = new BucketLookupCursor(createResourceRef(1, events))
+    const transaction = new BlockTransaction(createResourceRef(2, events))
+    const cursor = new BlockCursor(createResourceRef(3, events))
+    vi.spyOn(worldState, 'buildTransaction').mockResolvedValue({
+      transaction,
+      cursor,
+    })
+    vi.spyOn(cursor, 'markDirty').mockResolvedValue(undefined)
+    vi.spyOn(transaction, 'write').mockResolvedValue({ rootRef: blockRef([9]) })
+    const setRootRef = vi.fn(() => Promise.resolve({ rev: 2n }))
+    const object = {
+      getRootRef: () => Promise.resolve({ rev: 1n }),
+      accessWorldState: () => Promise.resolve(worldState),
+      setRootRef,
+    } as unknown as IObjectState
+    await accessObjectState(object, true, () => Promise.resolve())
+    expect(setRootRef).toHaveBeenCalledWith(
+      { bucketId: '', rootRef: blockRef([9]) },
+      {},
+      undefined,
+    )
+  })
+
   it('sequences ref lookup before writes and releases transaction resources on success', async () => {
     const events: LifecycleEvent[] = []
     const refLookup = createDeferred<{ ref?: ObjectRef }>()

@@ -110,7 +110,11 @@ func (o *FsInitOp) ApplyWorldOp(
 	}
 	if exists {
 		if o.GetFsOverwrite() {
-			_, err = objState.SetRootRef(ctx, fsRef)
+			base, _, err := objState.GetRootRef(ctx)
+			if err != nil {
+				return false, err
+			}
+			_, err = objState.SetRootRef(ctx, fsRef, world.ObjectRootExpectation(base))
 			return false, err
 		} else {
 			return false, world.ErrObjectExists
@@ -147,7 +151,11 @@ func (o *FsInitOp) ApplyWorldObjectOp(
 	}
 
 	// update the object
-	_, err = objectHandle.SetRootRef(ctx, fsRef)
+	base, _, err := objectHandle.GetRootRef(ctx)
+	if err != nil {
+		return false, err
+	}
+	_, err = objectHandle.SetRootRef(ctx, fsRef, world.ObjectRootExpectation(base))
 	return false, err
 }
 

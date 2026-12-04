@@ -308,7 +308,7 @@ func (h *SQLHandler) seedSQLDatabase(ctx context.Context, ws world.WorldState) e
 	if committedRoot == nil || committedRoot.GetEmpty() {
 		return errors.New("sql plugin: quickstart SQL root is empty")
 	}
-	if _, err := obj.SetRootRef(ctx, committedRoot); err != nil {
+	if _, err := obj.SetRootRef(ctx, committedRoot, world.ObjectRootExpectation(rootRef)); err != nil {
 		return errors.Wrap(err, "commit SQL database root")
 	}
 	return nil

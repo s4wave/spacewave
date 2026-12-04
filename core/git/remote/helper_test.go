@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 )
@@ -163,6 +164,97 @@ func TestHelperPushFromWorktree(t *testing.T) {
 	if got := run(t, ctx, h, "push refs/heads/missing:refs/heads/missing\n\n"); got != "error refs/heads/missing src refspec refs/heads/missing does not match any\n\n" {
 		t.Fatalf("missing source push = %q", got)
 	}
+}
+
+// TestHelperAdoptRootSnapshot keeps the prepared read root across publication
+// and clears the result of an attempt superseded at commit. The commit hook
+// below models the ordered winner; the adapter run-through covers real replay.
+func TestHelperAdoptRootSnapshot(t *testing.T) {
+	for _, reorder := range []bool{false, true} {
+		t.Run(map[bool]string{false: "same revision replacement", true: "superseded commit"}[reorder], func(t *testing.T) {
+			// Prepare an immutable root on the first incarnation of the Repo.
+			t.Setenv(world.ObjectSetExpectEnv, "on")
+			ctx := t.Context()
+			engine := newTestWorld(t, ctx)
+			base := &bucket.ObjectRef{BucketId: "base"}
+			winner := &bucket.ObjectRef{BucketId: "winner"}
+			next := &bucket.ObjectRef{BucketId: "prepared"}
+			state := world.NewEngineWorldState(engine, true)
+			obj, err := state.CreateObject(ctx, testRepoKey, base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer world.ReleaseObjectState(obj)
+			base, rev, err := obj.GetRootRef(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// A different root may have the same revision after recreation.
+			installWinner := func() error {
+				return world.ExecTransaction(ctx, engine, true, func(ctx context.Context, ws world.WorldState) error {
+					if _, err := ws.DeleteObject(ctx, testRepoKey); err != nil {
+						return err
+					}
+					created, err := ws.CreateObject(ctx, testRepoKey, winner)
+					world.ReleaseObjectState(created)
+					return err
+				})
+			}
+			adopter := engine
+			if reorder {
+				adopter = &adoptionOrderEngine{Engine: engine, beforeRefusal: installWinner}
+			} else if err := installWinner(); err != nil {
+				t.Fatal(err)
+			}
+
+			// Neither a same-revision winner nor a discarded attempt is applied.
+			h := NewHelper(adopter, testRepoKey, "")
+			applied, err := h.adoptRoot(ctx, base, rev, next)
+			if err != nil || applied {
+				t.Fatalf("stale adoption = %v, %v; want not applied", applied, err)
+			}
+			got, _, err := obj.GetRootRef(ctx)
+			if err != nil || !got.EqualsRef(winner) {
+				t.Fatalf("winner = %v, %v", got, err)
+			}
+		})
+	}
+}
+
+// adoptionOrderEngine injects one commit-time winner into the helper test.
+// It stubs ordering only; both candidates use the real World transaction.
+type adoptionOrderEngine struct {
+	world.Engine
+	// beforeRefusal installs the winner after discarding the first candidate.
+	beforeRefusal func() error
+}
+
+// NewTransaction wraps only the first write's commit decision.
+func (e *adoptionOrderEngine) NewTransaction(ctx context.Context, write bool) (world.Tx, error) {
+	tx, err := e.Engine.NewTransaction(ctx, write)
+	if err != nil || !write || e.beforeRefusal == nil {
+		return tx, err
+	}
+	beforeRefusal := e.beforeRefusal
+	e.beforeRefusal = nil
+	return &adoptionOrderTx{Tx: tx, beforeRefusal: beforeRefusal}, nil
+}
+
+// adoptionOrderTx supersedes a fully prepared candidate before it publishes.
+type adoptionOrderTx struct {
+	world.Tx
+	// beforeRefusal publishes the competing root on the real engine.
+	beforeRefusal func() error
+}
+
+// Commit discards this attempt, installs the ordered winner, and refuses it.
+func (t *adoptionOrderTx) Commit(context.Context) error {
+	t.Discard()
+	if err := t.beforeRefusal(); err != nil {
+		return err
+	}
+	return world.ErrSuperseded
 }
 
 // newTestWorld returns an empty World. The first push creates the Repo object.

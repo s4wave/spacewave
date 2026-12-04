@@ -77,7 +77,11 @@ export async function applyNotebookEdit(
     },
     signal,
   )
-  await objectState.setRootRef({ ...rootRef, rootRef: written.ref }, signal)
+  await objectState.setRootRef(
+    { ...rootRef, rootRef: written.ref },
+    rootRef ?? {},
+    signal,
+  )
 }
 
 // planEdit validates an edit and returns the function that applies it to the

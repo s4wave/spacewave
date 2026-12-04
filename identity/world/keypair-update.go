@@ -191,7 +191,11 @@ func (o *KeypairUpdateOp) ApplyWorldObjectOp(
 	}
 
 	// Replace the object's root reference with the validated keypair.
-	_, err = objectHandle.SetRootRef(ctx, keypairRef)
+	base, _, err := objectHandle.GetRootRef(ctx)
+	if err != nil {
+		return false, err
+	}
+	_, err = objectHandle.SetRootRef(ctx, keypairRef, world.ObjectRootExpectation(base))
 	return false, err
 }
 

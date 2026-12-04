@@ -109,7 +109,10 @@ test(
           data: Notebook.toBinary({ ...notebook, name: 'Renamed Notebook' }),
           opts: { refsKnown: true },
         })
-        await object!.setRootRef({ ...current.rootRef, rootRef: written.ref })
+        await object!.setRootRef(
+          { ...current.rootRef, rootRef: written.ref },
+          current.rootRef ?? {},
+        )
         await update.commit()
       } finally {
         await update.discard()

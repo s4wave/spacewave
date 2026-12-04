@@ -6,6 +6,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
+	"github.com/s4wave/spacewave/db/tx"
 	"github.com/s4wave/spacewave/net/peer"
 )
 
@@ -86,13 +87,26 @@ func (e *engineWorldStateObject) AccessWorldState(
 }
 
 // SetRootRef changes the root reference of the object.
-func (e *engineWorldStateObject) SetRootRef(ctx context.Context, nref *bucket.ObjectRef) (uint64, error) {
+func (e *engineWorldStateObject) SetRootRef(ctx context.Context, nref, expectedRootRef *bucket.ObjectRef) (uint64, error) {
+	// A prepared replacement cannot rebuild itself after supersession. Return
+	// that decision to its writer instead of retrying the same stale bytes.
+	if !e.e.write {
+		return 0, tx.ErrNotWrite
+	}
+	ctx, _ = withWrite(ctx, true)
+	expectedRootRef = ObjectSetExpectation(expectedRootRef)
+	perform := e.e.performOp
+	if expectedRootRef != nil {
+		perform = e.e.performOpOnce
+	}
+
+	// Carry the writer's exact base into the publication transaction.
 	var outRev uint64
-	err := e.e.performOp(ctx, true, func(tx Tx) error {
+	err := perform(ctx, true, func(tx Tx) error {
 		obj, berr := MustGetObject(ctx, tx, e.key)
 		defer ReleaseObjectState(obj)
 		if berr == nil {
-			outRev, berr = obj.SetRootRef(ctx, nref)
+			outRev, berr = obj.SetRootRef(ctx, nref, expectedRootRef)
 		}
 		return berr
 	})
@@ -215,7 +229,7 @@ func (e *engineWorldStateObject) publishObjectState(ctx context.Context, build A
 		if rev != initRev {
 			return errRootRefChanged
 		}
-		_, berr = obj.SetRootRef(ctx, outRef)
+		_, berr = obj.SetRootRef(ctx, outRef, ObjectSetExpectation(ObjectRootExpectation(initRef)))
 		return berr
 	})
 	return outRef, dirty, err

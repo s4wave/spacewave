@@ -186,7 +186,7 @@ func TestSpaceContentsResourceWatchStateInvalidatesAvailablePluginCatalogWhenMan
 	if err != nil {
 		t.Fatalf("MustGetObject(%s): %v", updatedSpec.key, err)
 	}
-	if _, err := manifestObject.SetRootRef(ctx, catalogCacheTestObjectRef(t, updatedSpec.key+"/updated-root")); err != nil {
+	if _, err := manifestObject.SetRootRef(ctx, catalogCacheTestObjectRef(t, updatedSpec.key+"/updated-root"), nil); err != nil {
 		t.Fatalf("SetRootRef(%s): %v", updatedSpec.key, err)
 	}
 	if err := rootRefTx.Commit(ctx); err != nil {

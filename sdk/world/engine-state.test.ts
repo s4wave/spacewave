@@ -1,17 +1,21 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import type { Engine } from './engine.js'
+import { Engine } from './engine.js'
+import type { ClientResourceRef } from '@aptre/bldr-sdk/resource/client.js'
+import { ObjectState } from './object-state.js'
+import {
+  SetRootRefRequest,
+  SetRootRefResponse,
+  ExecuteWorldBatchRequest,
+  ExecuteWorldBatchResponse,
+} from './world.pb.js'
 import { EngineWorldState } from './engine-state.js'
 import {
   PluginOpTimeoutError,
   PluginUnavailableError,
   WorldBatchRefusal,
 } from './errors.js'
-import {
-  WorldErrorCode,
-  type ExecuteWorldBatchResponse,
-  type WorldMutation,
-} from './world.pb.js'
+import { WorldErrorCode, type WorldMutation } from './world.pb.js'
 
 // fakeEngine answers each batch with the next response and fails any
 // transaction, so a write that opens one fails the test.
@@ -25,6 +29,60 @@ function fakeEngine(...responses: ExecuteWorldBatchResponse[]) {
   const engine = { executeWorldBatch, newTransaction } as unknown as Engine
   return { engine, executeWorldBatch, newTransaction }
 }
+
+// The generated SRPC clients encode the writer's base and decode wire codes;
+// this transport stub supplies bytes, not already-decoded response objects.
+describe('prepared root wire replies', () => {
+  it('preserves unary and batch Superseded as typed SDK refusals', async () => {
+    const base = { bucketId: 'writer-read-base' }
+    const unaryRequest = vi.fn(
+      async (_service: string, method: string, data: Uint8Array) => {
+        expect(method).toBe('SetRootRef')
+        expect(SetRootRefRequest.fromBinary(data).expectedRootRef).toEqual(base)
+        return SetRootRefResponse.toBinary({
+          errorCode: WorldErrorCode.SUPERSEDED,
+        })
+      },
+    )
+    const unary = new ObjectState({
+      client: { request: unaryRequest },
+    } as unknown as ClientResourceRef)
+    await expect(unary.setRootRef({}, base)).rejects.toMatchObject({
+      code: WorldErrorCode.SUPERSEDED,
+      superseded: true,
+    })
+    expect(unaryRequest).toHaveBeenCalledOnce()
+
+    const batchRequest = vi.fn(
+      async (_service: string, _method: string, data: Uint8Array) => {
+        const mutation =
+          ExecuteWorldBatchRequest.fromBinary(data).mutations?.[0]?.mutation
+        if (mutation?.case === 'createObject')
+          return ExecuteWorldBatchResponse.toBinary({ seqno: 1n })
+        expect(mutation).toMatchObject({
+          case: 'setRootRef',
+          value: { expectedRootRef: base },
+        })
+        return ExecuteWorldBatchResponse.toBinary({
+          errorCode: WorldErrorCode.SUPERSEDED,
+          failedIndex: 0,
+        })
+      },
+    )
+    const engine = new Engine({
+      client: { request: batchRequest },
+    } as unknown as ClientResourceRef)
+    const object = await new EngineWorldState(engine, true).createObject(
+      'a',
+      {},
+    )
+    await expect(object.setRootRef({}, base)).rejects.toMatchObject({
+      code: WorldErrorCode.SUPERSEDED,
+      failedIndex: 0,
+    })
+    expect(batchRequest).toHaveBeenCalledTimes(2)
+  })
+})
 
 describe('EngineWorldState writes', () => {
   it('sends each write as one batch and opens no transaction', async () => {
@@ -44,7 +102,9 @@ describe('EngineWorldState writes', () => {
       seqno: 9n,
       sysErr: false,
     })
-    expect(await obj.setRootRef({})).toEqual({ rev: 3n })
+    expect(await obj.setRootRef({}, { bucketId: 'writer-read-base' })).toEqual({
+      rev: 3n,
+    })
     expect(await obj.applyObjectOp('op', new Uint8Array(), 'peer')).toEqual({
       rev: 4n,
     })
@@ -72,6 +132,11 @@ describe('EngineWorldState writes', () => {
       oldObjectKey: 'a',
       newObjectKey: 'b',
       descendants: true,
+    })
+    expect(executeWorldBatch.mock.calls[3][0][0].mutation?.value).toEqual({
+      objectKey: 'a',
+      rootRef: {},
+      expectedRootRef: { bucketId: 'writer-read-base' },
     })
     expect(newTransaction).not.toHaveBeenCalled()
   })
@@ -114,7 +179,9 @@ describe('EngineWorldState writes', () => {
     const ws = new EngineWorldState(engine, true)
     const obj = await ws.createObject('a', {})
     await expect(obj.incrementRev()).rejects.toThrow()
-    await expect(obj.setRootRef({})).rejects.toThrow()
+    await expect(
+      obj.setRootRef({}, { bucketId: 'writer-read-base' }),
+    ).rejects.toThrow()
     await expect(
       obj.applyObjectOp('op', new Uint8Array(), 'peer'),
     ).rejects.toThrow()

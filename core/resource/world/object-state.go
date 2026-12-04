@@ -69,8 +69,13 @@ func (r *ObjectStateResource) GetModSeqno(ctx context.Context, _ *s4wave_world.G
 // refuses before its turn opens returns as its code to a client that decodes
 // it, and as the call's error otherwise.
 func (r *ObjectStateResource) SetRootRef(ctx context.Context, req *s4wave_world.SetRootRefRequest) (*s4wave_world.SetRootRefResponse, error) {
-	// Write the new root reference and read back the revision.
-	rev, err := r.obj.SetRootRef(ctx, req.GetRootRef())
+	// An older prepared request cannot name the root its payload was built on.
+	if req.GetExpectedRootRef() == nil && world.ObjectSetExpectedRootEnabled() {
+		return nil, errors.New("expected_root_ref is required for a prepared root set")
+	}
+
+	// Carry the client's base into the same transaction as the replacement.
+	rev, err := r.obj.SetRootRef(ctx, req.GetRootRef(), world.ObjectSetExpectation(req.GetExpectedRootRef()))
 	code, err := writeErrorCode(req.GetKnownErrorCode(), err)
 	if err != nil {
 		return nil, err

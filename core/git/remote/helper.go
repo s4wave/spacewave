@@ -356,7 +356,7 @@ func (h *Helper) pushAt(ctx context.Context, cmds []pushCommand, prevRef *bucket
 	}
 
 	// Adopt the new root while the stage still holds it.
-	applied, err := h.adoptRoot(ctx, prevRev, nextRef)
+	applied, err := h.adoptRoot(ctx, prevRef, prevRev, nextRef)
 	return results, applied, err
 }
 
@@ -480,21 +480,24 @@ func (h *Helper) createRepo(ctx context.Context) error {
 	return errors.Wrap(err, "create the Space repository")
 }
 
-// adoptRoot sets the Repo root to next if the object is still at prevRev.
-func (h *Helper) adoptRoot(ctx context.Context, prevRev uint64, next *bucket.ObjectRef) (bool, error) {
+// adoptRoot publishes next only onto the exact root and revision it read.
+func (h *Helper) adoptRoot(ctx context.Context, prevRef *bucket.ObjectRef, prevRev uint64, next *bucket.ObjectRef) (bool, error) {
 	var applied bool
 	err := world.ExecTransaction(ctx, h.engine, true, func(ctx context.Context, ws world.WorldState) error {
-		// Compare the object's revision and set the new root when unchanged.
+		// Clear the result of any discarded attempt before reading this one.
+		applied = false
+
+		// Compare both snapshot fields, including delete/recreate at one rev.
 		obj, err := world.MustGetObject(ctx, ws, h.objectKey)
 		if err != nil {
 			return err
 		}
 		defer world.ReleaseObjectState(obj)
-		_, rev, err := obj.GetRootRef(ctx)
-		if err != nil || rev != prevRev {
+		base, rev, err := obj.GetRootRef(ctx)
+		if err != nil || rev != prevRev || !base.EqualsRef(prevRef) {
 			return err
 		}
-		if _, err := obj.SetRootRef(ctx, next); err != nil {
+		if _, err := obj.SetRootRef(ctx, next, world.ObjectRootExpectation(prevRef)); err != nil {
 			return err
 		}
 		applied = true

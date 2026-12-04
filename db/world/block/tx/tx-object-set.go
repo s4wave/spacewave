@@ -9,12 +9,13 @@ import (
 )
 
 // NewTxObjectSet constructs a new OBJECT_SET transaction.
-func NewTxObjectSet(objKey string, rootRef *bucket.ObjectRef) (*Tx, error) {
+func NewTxObjectSet(objKey string, rootRef, expectedRootRef *bucket.ObjectRef) (*Tx, error) {
 	return &Tx{
 		TxType: TxType_TxType_OBJECT_SET,
 		TxObjectSet: &TxObjectSet{
-			ObjectKey: objKey,
-			RootRef:   rootRef,
+			ObjectKey:       objKey,
+			RootRef:         rootRef.Clone(),
+			ExpectedRootRef: expectedRootRef.Clone(),
 		},
 	}, nil
 }
@@ -45,8 +46,9 @@ func (t *TxObjectSet) Clone() *TxObjectSet {
 		return nil
 	}
 	return &TxObjectSet{
-		ObjectKey: t.GetObjectKey(),
-		RootRef:   t.GetRootRef().Clone(),
+		ObjectKey:       t.GetObjectKey(),
+		RootRef:         t.GetRootRef().Clone(),
+		ExpectedRootRef: t.GetExpectedRootRef().Clone(),
 	}
 }
 
@@ -59,7 +61,7 @@ func (t *TxObjectSet) Validate() error {
 	if err := t.GetRootRef().Validate(); err != nil {
 		return err
 	}
-	return nil
+	return t.GetExpectedRootRef().Validate()
 }
 
 // ExecuteTx executes the transaction against a world instance.
@@ -81,8 +83,12 @@ func (t *TxObjectSet) ExecuteTx(
 		return false, err
 	}
 
-	// Set the object's root reference to the transaction's root ref.
-	_, err = obj.SetRootRef(ctx, t.GetRootRef())
+	// A checked OBJECT_SET changes the object only when its current root
+	// equals the writer's expected root. Otherwise replay supersedes the
+	// whole transaction: its enclosing write is discarded, so no earlier
+	// write in the batch becomes visible. Legacy absent expectations remain
+	// unconditional; an explicit empty expectation still checks an empty body.
+	_, err = obj.SetRootRef(ctx, t.GetRootRef(), t.GetExpectedRootRef())
 	return false, err
 }
 

@@ -116,7 +116,7 @@ func (*workbenchTestObjectState) AccessWorldState(
 	panic("unexpected AccessWorldState call")
 }
 
-func (o *workbenchTestObjectState) SetRootRef(_ context.Context, rootRef *bucket.ObjectRef) (uint64, error) {
+func (o *workbenchTestObjectState) SetRootRef(_ context.Context, rootRef, _ *bucket.ObjectRef) (uint64, error) {
 	o.rootRef = rootRef.Clone()
 	return 2, nil
 }

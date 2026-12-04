@@ -10,6 +10,7 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/coord"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
@@ -30,6 +31,25 @@ func (tx *failedCommitTx) Commit(context.Context) error { return tx.err }
 func (tx *failedCommitTx) Discard() {
 	tx.discards++
 	tx.Tx.Discard()
+}
+
+// failedCommitEngine counts attempts and returns the configured commit outcome.
+type failedCommitEngine struct {
+	world.Engine
+	// err is the commit outcome injected without publishing any writes.
+	err error
+	// writes counts opened write transactions.
+	writes int
+}
+
+// NewTransaction opens a real transaction with one forced commit decision.
+func (e *failedCommitEngine) NewTransaction(ctx context.Context, write bool) (world.Tx, error) {
+	tx, err := e.Engine.NewTransaction(ctx, write)
+	if err != nil || !write {
+		return tx, err
+	}
+	e.writes++
+	return &failedCommitTx{Tx: tx, err: e.err}, nil
 }
 
 // TestTxResourceCommitRefusalRestoredByType sends a commit the World refuses
@@ -121,6 +141,54 @@ func TestTxResourceCommitRefusalRestoredByType(t *testing.T) {
 				t.Fatalf("refused commit retained the writer: %v", err)
 			}
 			next.Discard()
+		})
+		// Prepared RPC batches cannot replay their immutable bytes at commit.
+		if !world.IsSuperseded(c.err) && !errors.Is(c.err, world.ErrDurabilityUnknown) {
+			continue
+		}
+		t.Run(c.name+" prepared batch", func(t *testing.T) {
+			engine := &failedCommitEngine{Engine: tb.Engine, err: c.err}
+			resource := NewMount(tb.Logger, tb.Bus, nil).NewEngineResource(engine, nil)
+			defer resource.Close()
+			client := s4wave_world.NewSRPCEngineResourceServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(resource.GetMux()))))
+			known := s4wave_world.KnownErrorCode
+			if c.old {
+				known = 0
+			}
+			resp, err := client.ExecuteWorldBatch(ctx, &s4wave_world.ExecuteWorldBatchRequest{
+				KnownErrorCode: known,
+				Mutations: []*s4wave_world.WorldMutation{
+					{Mutation: &s4wave_world.WorldMutation_CreateObject{CreateObject: &s4wave_world.CreateObjectRequest{ObjectKey: "commit-marker"}}},
+					{Mutation: &s4wave_world.WorldMutation_SetRootRef{SetRootRef: &s4wave_world.SetRootRefMutation{ObjectKey: "commit-marker", ExpectedRootRef: &bucket.ObjectRef{}}}},
+				},
+			})
+			want := s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_SUPERSEDED
+			if errors.Is(c.err, world.ErrDurabilityUnknown) {
+				want = s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_DURABILITY_UNKNOWN
+			}
+			if engine.writes != 1 {
+				t.Fatalf("prepared commit ran %d attempts, want one", engine.writes)
+			}
+			if c.old {
+				if err == nil || err.Error() != world.ErrDurabilityUnknown.Error() {
+					t.Fatalf("old client's unknown batch outcome = %v", err)
+				}
+			} else if err != nil || resp.GetErrorCode() != want || len(resp.GetResults()) != 0 {
+				t.Fatalf("prepared batch outcome = %v, %v; want %v", resp, err, want)
+			}
+			obj, found, err := world.NewEngineWorldState(tb.Engine, false).GetObject(ctx, "commit-marker")
+			world.ReleaseObjectState(obj)
+			if err != nil || found {
+				t.Fatalf("refused commit marker visible: %v, %v", found, err)
+			}
+			code, unaryErr := writeErrorCode(known, c.err)
+			if c.old {
+				if !errors.Is(unaryErr, world.ErrDurabilityUnknown) || world.IsSuperseded(unaryErr) {
+					t.Fatalf("unary unknown precedence = %v", unaryErr)
+				}
+			} else if unaryErr != nil || code != want {
+				t.Fatalf("unary outcome = %v, %v; want %v", code, unaryErr, want)
+			}
 		})
 	}
 }

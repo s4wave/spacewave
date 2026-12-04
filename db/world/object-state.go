@@ -28,17 +28,20 @@ type ObjectState interface {
 		cb func(*bucket_lookup.Cursor) error,
 	) error
 
-	// SetRootRef changes the root reference of the object.
+	// SetRootRef changes the root only if expectedRootRef still matches.
+	// A prepared replacement must carry the exact root its writer read.
+	// Nil requests transaction-local capture, not an unconditional replay;
+	// RPC clients must supply an explicit ref, including for an empty body.
 	// Increments the revision of the object if changed.
 	// Returns revision just after the change was applied.
-	SetRootRef(ctx context.Context, nref *bucket.ObjectRef) (uint64, error)
+	SetRootRef(ctx context.Context, nref, expectedRootRef *bucket.ObjectRef) (uint64, error)
 
 	// ApplyObjectOp applies a batch operation at the object level.
 	// The handling of the operation is operation-type specific.
 	// Returns the revision following the operation execution.
 	// If nil is returned for the error, implies success.
 	// If sysErr is set, the error is treated as a transient system error.
-	// Returns rev, sysErr, err
+	// Returns rev, sysErr, err.
 	ApplyObjectOp(
 		ctx context.Context,
 		op Operation,
@@ -58,6 +61,16 @@ type ObjectState interface {
 	// ObjectModSeqnoReader orders the object's changes with the rest of the
 	// World. A wrapper forwards it to the state it wraps.
 	ObjectModSeqnoReader
+}
+
+// ObjectRootExpectation preserves a captured read root as an explicit
+// expectation, including when the object body was cleared to nil. Call this
+// after reading, never to fill an omitted prepared request at the server.
+func ObjectRootExpectation(ref *bucket.ObjectRef) *bucket.ObjectRef {
+	if ref == nil {
+		return &bucket.ObjectRef{}
+	}
+	return ref
 }
 
 // ObjectModSeqnoReader reports the World seqno after the last commit that

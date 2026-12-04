@@ -1476,7 +1476,7 @@ func corruptTestWorldObjectRoot(
 	// Corrupt the root ref hash and store it.
 	corruptRef := ref.CloneVT()
 	corruptRef.RootRef.Hash.Hash[0] ^= 0xff
-	if _, err := obj.SetRootRef(ctx, corruptRef); err != nil {
+	if _, err := obj.SetRootRef(ctx, corruptRef, ref); err != nil {
 		t.Fatal(err.Error())
 	}
 }

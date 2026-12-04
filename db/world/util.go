@@ -29,20 +29,28 @@ func ExecTransaction(
 			return err
 		}
 		var retry bool
-		if retry, err = replayWorldOp(budget, execTransactionOnce(ctx, eng, write, cb)); !retry {
+		if retry, err = replayWorldOp(budget, ExecTransactionOnce(ctx, eng, write, cb)); !retry {
 			return err
 		}
 	}
 	return err
 }
 
-// execTransactionOnce runs one ExecTransaction attempt.
-func execTransactionOnce(
+// ExecTransactionOnce runs one transaction attempt and returns its outcome
+// without replaying cb. Use it for immutable prepared payloads whose caller
+// must rebuild after supersession. The attempt spends one WriteBudget.
+func ExecTransactionOnce(
 	ctx context.Context,
 	eng Engine,
 	write bool,
 	cb func(ctx context.Context, wtx WorldState) error,
 ) error {
+	// Preserve the caller's budget and refuse cancellation before opening.
+	ctx, _ = withWrite(ctx, write)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	// Open the attempt's transaction.
 	wtx, err := eng.NewTransaction(ctx, write)
 	if err != nil {

@@ -466,8 +466,9 @@ func testSetRootDeferredBorrowed(t *testing.T, expectWrite string) {
 			if err != nil {
 				return err
 			}
+			expected := world.ObjectRootExpectation(ref).Clone()
 			ref.RootRef = payload
-			_, err = obj.SetRootRef(ctx, ref)
+			_, err = obj.SetRootRef(ctx, ref, expected)
 			return err
 		})
 	}

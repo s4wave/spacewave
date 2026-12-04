@@ -83,7 +83,7 @@ func (os *SDKObjectState) GetModSeqno(ctx context.Context) (uint64, error) {
 // SetRootRef changes the root reference of the object.
 // Increments the revision of the object if changed.
 // Returns revision just after the change was applied.
-func (os *SDKObjectState) SetRootRef(ctx context.Context, rootRef *bucket.ObjectRef) (uint64, error) {
+func (os *SDKObjectState) SetRootRef(ctx context.Context, rootRef, expectedRootRef *bucket.ObjectRef) (uint64, error) {
 	// Preserve the read-only error identity before contacting the server.
 	if os.GetReadOnly() {
 		return 0, tx.ErrNotWrite
@@ -91,8 +91,9 @@ func (os *SDKObjectState) SetRootRef(ctx context.Context, rootRef *bucket.Object
 
 	// Change the remote object root and return its revision.
 	resp, err := os.service.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{
-		RootRef:        rootRef,
-		KnownErrorCode: s4wave_world.KnownErrorCode,
+		RootRef:         rootRef,
+		ExpectedRootRef: expectedRootRef,
+		KnownErrorCode:  s4wave_world.KnownErrorCode,
 	})
 	if err != nil {
 		return 0, err

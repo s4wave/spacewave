@@ -863,7 +863,7 @@ func TestWorldState_DisabledChangelogObjectOperations(t *testing.T) {
 	}
 
 	// Replace the object root without enabling changelog recording.
-	_, err = obj.SetRootRef(ctx, &bucket.ObjectRef{BucketId: "test-bucket-next"})
+	_, err = obj.SetRootRef(ctx, &bucket.ObjectRef{BucketId: "test-bucket-next"}, nil)
 	if err != nil {
 		t.Fatal(err.Error())
 	}
@@ -1117,7 +1117,7 @@ func TestWorldState_ChangelogObjectSetStoresCurrentAndPreviousObjectRefs(t *test
 	}
 
 	// Replace the object root and commit its changelog entry.
-	if _, err := obj.SetRootRef(ctx, &bucket.ObjectRef{BucketId: "next-bucket"}); err != nil {
+	if _, err := obj.SetRootRef(ctx, &bucket.ObjectRef{BucketId: "next-bucket"}, nil); err != nil {
 		t.Fatal(err.Error())
 	}
 	if err := ws.Commit(ctx); err != nil {
@@ -1535,7 +1535,7 @@ func TestWorldState_Basic(t *testing.T) {
 
 	// Publish the updated root reference on every object.
 	for _, objState := range objStates {
-		_, err = objState.SetRootRef(ctx, oref)
+		_, err = objState.SetRootRef(ctx, oref, nil)
 		if err != nil {
 			t.Fatal(err.Error())
 		}

@@ -77,16 +77,10 @@ func (t *ObjectState) AccessWorldState(
 }
 
 // SetRootRef changes the root reference of the object.
-func (t *ObjectState) SetRootRef(ctx context.Context, nref *bucket.ObjectRef) (uint64, error) {
+func (t *ObjectState) SetRootRef(ctx context.Context, nref, expectedRootRef *bucket.ObjectRef) (uint64, error) {
 	// Require a writable WorldState before changing the object root.
 	if !t.w.write {
 		return 0, tx.ErrNotWrite
-	}
-
-	// Prepare the object root change entry for the transaction batch.
-	tt, err := NewTxObjectSet(t.key, nref)
-	if err != nil {
-		return 0, err
 	}
 
 	// Hold the WorldState lock through the object root change.
@@ -98,8 +92,30 @@ func (t *ObjectState) SetRootRef(ctx context.Context, nref *bucket.ObjectRef) (u
 		return 0, tx.ErrDiscarded
 	}
 
+	// Capture the root this transaction holds immediately before the set,
+	// including a root created or already set earlier in this transaction.
+	// Prepared callers instead supply the exact root used to build nref.
+	// With the guard off the record carries no expectation, so every
+	// replica applies it unconditionally.
+	guarded := world.ObjectSetExpectedRootEnabled()
+	if !guarded {
+		expectedRootRef = nil
+	}
+	if guarded && expectedRootRef == nil {
+		var err error
+		expectedRootRef, _, err = t.o.GetRootRef(ctx)
+		if err != nil {
+			return 0, err
+		}
+		expectedRootRef = world.ObjectRootExpectation(expectedRootRef)
+	}
+	tt, err := NewTxObjectSet(t.key, nref, expectedRootRef)
+	if err != nil {
+		return 0, err
+	}
+
 	// Change the underlying object root and obtain its sequence number.
-	seqno, err := t.o.SetRootRef(ctx, nref)
+	seqno, err := t.o.SetRootRef(ctx, nref, expectedRootRef)
 	if err != nil {
 		return 0, err
 	}

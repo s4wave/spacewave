@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-git/go-git/v6/storage/memory"
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	hydra_git "github.com/s4wave/spacewave/db/git"
 	git_block "github.com/s4wave/spacewave/db/git/block"
@@ -19,6 +20,9 @@ type projectionTx struct {
 
 	// obj receives the committed repository root.
 	obj world.ObjectState
+	// expectedRootRef is the snapshot this Git transaction opened, never a
+	// root sampled later when Commit publishes its prepared replacement.
+	expectedRootRef *bucket.ObjectRef
 	// stage owns a write transaction's blocks until Discard, after Commit
 	// publishes the root that references them. Nil for a read transaction.
 	stage world.WorldStage
@@ -41,7 +45,7 @@ func newProjectionTx(ctx context.Context, ws world.WorldState, obj world.ObjectS
 	}
 
 	// Stage a write transaction's blocks until Commit publishes its root.
-	tx := &projectionTx{obj: obj}
+	tx := &projectionTx{obj: obj, expectedRootRef: world.ObjectRootExpectation(objRef).Clone()}
 	storage := world.WorldStorage(ws)
 	if write {
 		tx.stage, err = ws.StageWorldState(ctx)
@@ -102,7 +106,7 @@ func (t *projectionTx) Commit(ctx context.Context) error {
 	// Publishing the object root wakes repository revision subscribers.
 	nextRef := t.locCursor.GetRef()
 	nextRef.RootRef = t.Store.GetRef().Clone()
-	_, err := t.obj.SetRootRef(ctx, nextRef)
+	_, err := t.obj.SetRootRef(ctx, nextRef, t.expectedRootRef)
 	return err
 }
 

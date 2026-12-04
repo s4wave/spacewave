@@ -367,7 +367,7 @@ func runPluginOpWaitingWrite(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = obj.SetRootRef(ctx, stale)
+		_, err = obj.SetRootRef(ctx, stale, nil)
 		return err
 	}
 	committed := make(chan error, 1)
@@ -527,7 +527,7 @@ func runPluginOpLateWait(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = obj.SetRootRef(ctx, stale)
+		_, err = obj.SetRootRef(ctx, stale, nil)
 		return err
 	})
 	if !errors.Is(err, sobject.ErrReplayWaits) {

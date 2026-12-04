@@ -26,6 +26,9 @@ type worldTransaction struct {
 	engine world.Engine
 	// object is the retained World object, if it exists.
 	object world.ObjectState
+	// expectedRootRef is the object root this KV transaction opened, before
+	// cursor routing qualifies it.
+	expectedRootRef *bucket.ObjectRef
 	// key identifies the World object that holds the KV root.
 	key string
 	// cursor binds the KV root to its backing bucket and store.
@@ -76,6 +79,7 @@ func newWorldTransaction(
 	if ref == nil {
 		ref = &bucket.ObjectRef{}
 	}
+	t.expectedRootRef = ref.Clone()
 
 	// Select the configured bucket and open its storage cursor.
 	if bucketID := conf.GetBucketId(); bucketID != "" {
@@ -129,7 +133,7 @@ func (t *worldTransaction) Commit(ctx context.Context) error {
 	if t.object == nil {
 		t.object, err = t.worldTx.CreateObject(ctx, t.key, ref)
 	} else {
-		_, err = t.object.SetRootRef(ctx, ref)
+		_, err = t.object.SetRootRef(ctx, ref, t.expectedRootRef)
 	}
 	if err != nil {
 		return err

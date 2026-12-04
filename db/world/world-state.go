@@ -553,7 +553,7 @@ func accessObjectStateThrough(
 	// Publish a changed root when the caller requested world updates.
 	if updateWorld && dirty {
 		taskCtx, subtask = trace.NewTask(ctx, "hydra/world/access-object-state/set-root-ref")
-		_, err = obj.SetRootRef(taskCtx, outRef)
+		_, err = obj.SetRootRef(taskCtx, outRef, ObjectRootExpectation(initRef))
 		subtask.End()
 	}
 	return outRef, dirty, err

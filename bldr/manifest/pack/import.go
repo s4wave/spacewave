@@ -119,7 +119,11 @@ func applyManifestBundle(
 		return err
 	}
 	if objOk {
-		_, err = obj.SetRootRef(ctx, meta.GetManifestBundleRef())
+		base, _, readErr := obj.GetRootRef(ctx)
+		if readErr != nil {
+			return readErr
+		}
+		_, err = obj.SetRootRef(ctx, meta.GetManifestBundleRef(), world.ObjectRootExpectation(base))
 	} else {
 		created, createErr := ws.CreateObject(ctx, meta.GetManifests()[0].GetObjectKey(), meta.GetManifestBundleRef())
 		world.ReleaseObjectState(created)

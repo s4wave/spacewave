@@ -552,11 +552,15 @@ class EngineWorldStateObject implements IObjectState {
 
   public async setRootRef(
     rootRef: ObjectRef,
+    expectedRootRef: ObjectRef,
     abortSignal?: AbortSignal,
   ): Promise<SetRootRefResponse> {
     return applyObjectMutation(
       this.engineState,
-      { case: 'setRootRef', value: { objectKey: this.objectKey, rootRef } },
+      {
+        case: 'setRootRef',
+        value: { objectKey: this.objectKey, rootRef, expectedRootRef },
+      },
       abortSignal,
     )
   }

@@ -235,7 +235,7 @@ func fixtureObject(t *testing.T, w *EngineTx, key, data string) *bucket.ObjectRe
 	ctx := t.Context()
 	obj, found, err := w.GetObject(ctx, key)
 	if err == nil && found {
-		_, err = obj.SetRootRef(ctx, ref)
+		_, err = obj.SetRootRef(ctx, ref, nil)
 	} else if err == nil {
 		obj, err = w.CreateObject(ctx, key, ref)
 	}
