@@ -166,6 +166,42 @@ func TestHelperPushFromWorktree(t *testing.T) {
 	}
 }
 
+// TestHelperPushAnnotatedTags checks that a pushed annotated tag, packed or
+// loose, keeps its tag object rather than the commit it peels to.
+func TestHelperPushAnnotatedTags(t *testing.T) {
+	// Tag one commit and pack the ref, then tag a second one and leave it loose.
+	ctx := t.Context()
+	engine := newTestWorld(t, ctx)
+	src := newLocalRepo(t)
+	commit(t, src, "one")
+	gitCmd(t, src, "-c", "user.name=Test", "-c", "user.email=test@example.com", "tag", "-a", "-m", "packed", "packed")
+	gitCmd(t, src, "pack-refs", "--all")
+	commit(t, src, "two")
+	gitCmd(t, src, "-c", "user.name=Test", "-c", "user.email=test@example.com", "tag", "-a", "-m", "loose", "loose")
+	packed := gitCmd(t, src, "rev-parse", "refs/tags/packed")
+	loose := gitCmd(t, src, "rev-parse", "refs/tags/loose")
+
+	// Push both tags; the list reports each tag object.
+	h := NewHelper(engine, testRepoKey, filepath.Join(src, ".git"))
+	if got := run(t, ctx, h, "push refs/tags/packed:refs/tags/packed\npush refs/tags/loose:refs/tags/loose\n\n"); got != "ok refs/tags/packed\nok refs/tags/loose\n\n" {
+		t.Fatalf("push = %q", got)
+	}
+	list := run(t, ctx, h, "list\n")
+	if !strings.Contains(list, packed+" refs/tags/packed\n") || !strings.Contains(list, loose+" refs/tags/loose\n") {
+		t.Fatalf("list = %q, want tag objects %s and %s", list, packed, loose)
+	}
+
+	// A fresh clone fetches the tag objects themselves.
+	dst := newLocalRepo(t)
+	fetch := NewHelper(engine, testRepoKey, filepath.Join(dst, ".git"))
+	run(t, ctx, fetch, "fetch "+packed+" refs/tags/packed\nfetch "+loose+" refs/tags/loose\n\n")
+	for _, hash := range []string{packed, loose} {
+		if typ := gitCmd(t, dst, "cat-file", "-t", hash); typ != "tag" {
+			t.Fatalf("%s fetched as %s, want tag", hash, typ)
+		}
+	}
+}
+
 // TestHelperAdoptRootSnapshot keeps the prepared read root across publication
 // and clears the result of an attempt superseded at commit. The commit hook
 // below models the ordered winner; the adapter run-through covers real replay.

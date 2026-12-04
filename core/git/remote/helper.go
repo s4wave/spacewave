@@ -386,11 +386,9 @@ func (h *Helper) pushOne(ctx context.Context, local, repo *git.Repository, remot
 		return "", repo.Storer.RemoveReference(dst)
 	}
 
-	// Resolve the source as Git typed it, such as HEAD, a branch or an
-	// abbreviated hash, to the object the source selects in the local
-	// repository.
-	src, err := local.ResolveRevision(plumbing.Revision(cmd.src))
-	if err != nil {
+	// Resolve the source in the local repository.
+	src, ok := resolveSource(local, cmd.src)
+	if !ok {
 		return "src refspec " + cmd.src + " does not match any", nil
 	}
 
@@ -399,7 +397,7 @@ func (h *Helper) pushOne(ctx context.Context, local, repo *git.Repository, remot
 	if cmd.force {
 		spec = "+" + spec
 	}
-	err = remote.FetchContext(ctx, &git.FetchOptions{
+	err := remote.FetchContext(ctx, &git.FetchOptions{
 		RemoteName:    localRemoteName,
 		RefSpecs:      []config.RefSpec{config.RefSpec(spec)},
 		Tags:          git.NoTags,
@@ -419,6 +417,21 @@ func (h *Helper) pushOne(ctx context.Context, local, repo *git.Repository, remot
 	default:
 		return strings.ReplaceAll(err.Error(), "\n", " "), nil
 	}
+}
+
+// resolveSource returns the object a push source names in the local
+// repository. A ref name, such as HEAD or refs/tags/v1, selects the object the
+// ref holds, so an annotated tag keeps its tag object. Any other revision Git
+// passes through as typed, such as an abbreviated hash, resolves to a commit.
+func resolveSource(local *git.Repository, src string) (plumbing.Hash, bool) {
+	if ref, err := local.Reference(plumbing.ReferenceName(src), true); err == nil {
+		return ref.Hash(), true
+	}
+	hash, err := local.ResolveRevision(plumbing.Revision(src))
+	if err != nil {
+		return plumbing.ZeroHash, false
+	}
+	return *hash, true
 }
 
 // openLocal opens the local repository at gitDir, following a linked
