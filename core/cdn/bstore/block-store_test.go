@@ -1389,7 +1389,7 @@ func TestCdnBlockStoreKeepsCheckpointFloorAcrossRestart(t *testing.T) {
 	defer hs.Close()
 
 	// Open stores over one pointer store, trusting the signer.
-	pointerStore := store_kvtx_inmem.NewStore()
+	pointerStore := &failingKvtxStore{Store: store_kvtx_inmem.NewStore()}
 	open := func() *CdnBlockStore {
 		bs, err := NewCdnBlockStore(Options{
 			CdnBaseURL:        hs.URL,
@@ -1412,9 +1412,15 @@ func TestCdnBlockStoreKeepsCheckpointFloorAcrossRestart(t *testing.T) {
 	}
 	first.Close()
 
-	// Roll the CDN back to checkpoint 1 and reopen.
+	// Roll the CDN back to checkpoint 1 and reopen. While the pointer store
+	// cannot be read, the floor is unknown, so nothing is read.
 	srv.pointer = encodePointer(t, h1)
 	second := open()
+	pointerStore.fail.Store(true)
+	if err := second.EnsureDecodedBlockCacheFresh(ctx); err == nil {
+		t.Fatalf("reopened store read %v without its floor", second.Pointer())
+	}
+	pointerStore.fail.Store(false)
 	if err := second.EnsureDecodedBlockCacheFresh(ctx); err != nil {
 		t.Fatal(err)
 	}
