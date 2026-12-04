@@ -1,8 +1,12 @@
 package websocket
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -104,6 +108,112 @@ func BenchmarkPacketConnDeadlines(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				if err := conn.SetDeadline(tc.deadline); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// dialPacketPair connects a client PacketConn to a test server WebSocket that
+// runs serve and then closes normally.
+func dialPacketPair(tb testing.TB, serve func(ctx context.Context, ws *gowebsocket.Conn) error) *PacketConn {
+	tb.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := gowebsocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.CloseNow()
+		if err := serve(r.Context(), ws); err != nil {
+			return
+		}
+		_ = ws.Close(gowebsocket.StatusNormalClosure, "")
+	}))
+	tb.Cleanup(srv.Close)
+
+	ws, _, err := gowebsocket.Dial(tb.Context(), strings.Replace(srv.URL, "http:", "ws:", 1), nil)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	ws.SetReadLimit(1 << 20)
+	tb.Cleanup(func() { _ = ws.CloseNow() })
+	return NewPacketConn(tb.Context(), ws, nil, nil)
+}
+
+// TestPacketConnReadFromShortBuffer checks that a message longer than the
+// caller's buffer returns len(p) with io.ErrShortBuffer and leaves the next
+// read at the following packet boundary.
+func TestPacketConnReadFromShortBuffer(t *testing.T) {
+	sent := [][]byte{
+		bytes.Repeat([]byte{1}, 1200),
+		bytes.Repeat([]byte{2}, 3000),
+		bytes.Repeat([]byte{3}, 5),
+	}
+	conn := dialPacketPair(t, func(ctx context.Context, ws *gowebsocket.Conn) error {
+		for _, msg := range sent {
+			if err := ws.Write(ctx, gowebsocket.MessageBinary, msg); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+
+	buf := make([]byte, 1500)
+	for i, want := range []struct {
+		n   int
+		err error
+	}{{1200, nil}, {1500, io.ErrShortBuffer}, {5, nil}, {0, io.EOF}} {
+		n, _, err := conn.ReadFrom(buf)
+		if n != want.n || !errors.Is(err, want.err) {
+			t.Fatalf("read %d: got (%d, %v), want (%d, %v)", i, n, err, want.n, want.err)
+		}
+		if i < len(sent) && !bytes.Equal(buf[:n], sent[i][:n]) {
+			t.Fatalf("read %d: payload differs from message %d", i, i)
+		}
+	}
+}
+
+// BenchmarkPacketConnRead compares reading QUIC-sized packets into the
+// caller's buffer with reading each one as a complete message.
+func BenchmarkPacketConnRead(b *testing.B) {
+	pkt := bytes.Repeat([]byte{7}, 1350)
+	for _, tc := range []struct {
+		// name identifies the receive path.
+		name string
+		// read receives one packet.
+		read func(conn *PacketConn, buf []byte) error
+	}{
+		{"read-from", func(conn *PacketConn, buf []byte) error {
+			_, _, err := conn.ReadFrom(buf)
+			return err
+		}},
+		{"read-message", func(conn *PacketConn, buf []byte) error {
+			data, err := conn.ReadMessage()
+			copy(buf, data)
+			return err
+		}},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			stop := make(chan struct{})
+			conn := dialPacketPair(b, func(ctx context.Context, ws *gowebsocket.Conn) error {
+				for {
+					select {
+					case <-stop:
+						return nil
+					default:
+					}
+					if err := ws.Write(ctx, gowebsocket.MessageBinary, pkt); err != nil {
+						return err
+					}
+				}
+			})
+			defer close(stop)
+			buf := make([]byte, 1500)
+			b.SetBytes(int64(len(pkt)))
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := tc.read(conn, buf); err != nil {
 					b.Fatal(err)
 				}
 			}

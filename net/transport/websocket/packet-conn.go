@@ -40,20 +40,15 @@ func (c *PacketConn) LocalAddr() net.Addr {
 
 // ReadMessage reads a single message from the connection.
 func (c *PacketConn) ReadMessage() ([]byte, error) {
-	// Apply the configured read deadline to the connection context.
-	ctx := c.ctx
-	if rd := c.rd.Load(); rd != nil {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithDeadline(ctx, *rd)
-		defer cancel()
-	}
-
-	// Read the next WebSocket message.
+	ctx, cancel := c.readContext()
+	defer cancel()
 	_, data, err := c.ws.Read(ctx)
 	return data, err
 }
 
-// ReadFrom reads a packet from the connection.
+// ReadFrom reads one packet into p without an intermediate message buffer. A
+// message longer than p fills p, has its remainder discarded so the next call
+// starts at a packet boundary, and returns len(p) with io.ErrShortBuffer.
 func (c *PacketConn) ReadFrom(p []byte) (n int, addr net.Addr, err error) {
 	// Return EOF when the connection context is already closed.
 	select {
@@ -62,22 +57,42 @@ func (c *PacketConn) ReadFrom(p []byte) (n int, addr net.Addr, err error) {
 	default:
 	}
 
-	// Read one message and translate clean closure to EOF.
-	data, err := c.ReadMessage()
+	// Open the next message under the read deadline.
+	ctx, cancel := c.readContext()
+	defer cancel()
+	_, r, err := c.ws.Reader(ctx)
 	if err != nil {
-		if isCleanReadClose(err) {
-			err = io.EOF
-		}
-		return 0, nil, err
+		return 0, nil, readError(err)
 	}
 
-	// Copy the message payload and report truncation.
-	dlen := len(data)
-	copy(p, data)
-	if len(p) < len(data) {
-		err = io.ErrShortBuffer
+	// The message reader returns exactly io.EOF at the end of the message, so
+	// a short message ends ReadFull with io.EOF or io.ErrUnexpectedEOF. A
+	// broken connection wraps its error instead.
+	n, err = io.ReadFull(r, p)
+	if err == io.EOF || err == io.ErrUnexpectedEOF {
+		return n, c.raddr, nil
 	}
-	return dlen, c.raddr, err
+	if err != nil {
+		return 0, nil, readError(err)
+	}
+
+	// p is full: drain the rest of the message to report truncation.
+	rest, err := io.Copy(io.Discard, r)
+	if err != nil {
+		return 0, nil, readError(err)
+	}
+	if rest != 0 {
+		return n, c.raddr, io.ErrShortBuffer
+	}
+	return n, c.raddr, nil
+}
+
+// readContext bounds a read by the connection context and the read deadline.
+func (c *PacketConn) readContext() (context.Context, context.CancelFunc) {
+	if rd := c.rd.Load(); rd != nil {
+		return context.WithDeadline(c.ctx, *rd)
+	}
+	return c.ctx, func() {}
 }
 
 // WriteMessage writes a single message to the connection.
@@ -179,6 +194,14 @@ func (c *PacketConn) SetWriteDeadline(t time.Time) error {
 func (c *PacketConn) Close() error {
 	_ = c.ws.Close(websocket.StatusGoingAway, "goodbye")
 	return nil
+}
+
+// readError translates a clean read closure to io.EOF.
+func readError(err error) error {
+	if isCleanReadClose(err) {
+		return io.EOF
+	}
+	return err
 }
 
 // isCleanReadClose returns true if the error is an expected read close:
