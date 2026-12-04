@@ -54,3 +54,9 @@ type Options struct {
 func PackIndexObjectStoreID(spaceID string) string {
 	return "cdn/" + spaceID + "/pack-index"
 }
+
+// PointerObjectStoreID returns the object store ID that keeps a supplied
+// reader's last admitted root pointer for spaceID.
+func PointerObjectStoreID(spaceID string) string {
+	return "cdn/" + spaceID + "/pointer"
+}
