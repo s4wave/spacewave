@@ -3338,6 +3338,10 @@ type SetRootRefMutation struct {
 	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
 	// RootRef is the object's new root.
 	RootRef *bucket.ObjectRef `protobuf:"bytes,2,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
+	// ExpectedRootRef is the exact root used to prepare RootRef, not a fresh
+	// server read. It is required while the expected-root guard is enabled;
+	// an explicitly empty ref expects an empty object body.
+	ExpectedRootRef *bucket.ObjectRef `protobuf:"bytes,3,opt,name=expected_root_ref,json=expectedRootRef,proto3" json:"expectedRootRef,omitempty"`
 }
 
 func (x *SetRootRefMutation) Reset() {
@@ -3356,6 +3360,13 @@ func (x *SetRootRefMutation) GetObjectKey() string {
 func (x *SetRootRefMutation) GetRootRef() *bucket.ObjectRef {
 	if x != nil {
 		return x.RootRef
+	}
+	return nil
+}
+
+func (x *SetRootRefMutation) GetExpectedRootRef() *bucket.ObjectRef {
+	if x != nil {
+		return x.ExpectedRootRef
 	}
 	return nil
 }
@@ -3945,6 +3956,10 @@ type SetRootRefRequest struct {
 	// RPC error, so a client built before that code existed fails the call
 	// instead of reading the reply as success.
 	KnownErrorCode WorldErrorCode `protobuf:"varint,2,opt,name=known_error_code,json=knownErrorCode,proto3" json:"knownErrorCode,omitempty"`
+	// ExpectedRootRef is the exact root used to prepare RootRef, not a fresh
+	// server read. It is required while the expected-root guard is enabled;
+	// an explicitly empty ref expects an empty object body.
+	ExpectedRootRef *bucket.ObjectRef `protobuf:"bytes,3,opt,name=expected_root_ref,json=expectedRootRef,proto3" json:"expectedRootRef,omitempty"`
 }
 
 func (x *SetRootRefRequest) Reset() {
@@ -3965,6 +3980,13 @@ func (x *SetRootRefRequest) GetKnownErrorCode() WorldErrorCode {
 		return x.KnownErrorCode
 	}
 	return WorldErrorCode_WORLD_ERROR_CODE_UNSPECIFIED
+}
+
+func (x *SetRootRefRequest) GetExpectedRootRef() *bucket.ObjectRef {
+	if x != nil {
+		return x.ExpectedRootRef
+	}
+	return nil
 }
 
 // SetRootRefResponse is the response type for SetRootRef.
@@ -6239,6 +6261,7 @@ func (m *SetRootRefMutation) CloneVT() *SetRootRefMutation {
 	r := new(SetRootRefMutation)
 	r.ObjectKey = m.ObjectKey
 	r.RootRef = protobuf_go_lite.CloneVTValue(m.RootRef)
+	r.ExpectedRootRef = protobuf_go_lite.CloneVTValue(m.ExpectedRootRef)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -6718,6 +6741,7 @@ func (m *SetRootRefRequest) CloneVT() *SetRootRefRequest {
 	r := new(SetRootRefRequest)
 	r.KnownErrorCode = m.KnownErrorCode
 	r.RootRef = protobuf_go_lite.CloneVTValue(m.RootRef)
+	r.ExpectedRootRef = protobuf_go_lite.CloneVTValue(m.ExpectedRootRef)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -9434,6 +9458,9 @@ func (this *SetRootRefMutation) EqualVT(that *SetRootRefMutation) bool {
 	if !protobuf_go_lite.IsEqualVT(this.RootRef, that.RootRef) {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.ExpectedRootRef, that.ExpectedRootRef) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -10029,6 +10056,9 @@ func (this *SetRootRefRequest) EqualVT(that *SetRootRefRequest) bool {
 		return false
 	}
 	if this.KnownErrorCode != that.KnownErrorCode {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.ExpectedRootRef, that.ExpectedRootRef) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -15920,6 +15950,11 @@ func (x *SetRootRefMutation) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("rootRef")
 		x.RootRef.MarshalProtoJSON(s.WithField("rootRef"))
 	}
+	if x.ExpectedRootRef != nil || s.HasField("expectedRootRef") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("expectedRootRef")
+		x.ExpectedRootRef.MarshalProtoJSON(s.WithField("expectedRootRef"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -15947,6 +15982,13 @@ func (x *SetRootRefMutation) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.RootRef = &bucket.ObjectRef{}
 			x.RootRef.UnmarshalProtoJSON(s.WithField("root_ref", true))
+		case "expected_root_ref", "expectedRootRef":
+			if s.ReadNil() {
+				x.ExpectedRootRef = nil
+				return
+			}
+			x.ExpectedRootRef = &bucket.ObjectRef{}
+			x.ExpectedRootRef.UnmarshalProtoJSON(s.WithField("expected_root_ref", true))
 		}
 	})
 }
@@ -17191,6 +17233,11 @@ func (x *SetRootRefRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("knownErrorCode")
 		x.KnownErrorCode.MarshalProtoJSON(s)
 	}
+	if x.ExpectedRootRef != nil || s.HasField("expectedRootRef") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("expectedRootRef")
+		x.ExpectedRootRef.MarshalProtoJSON(s.WithField("expectedRootRef"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -17218,6 +17265,13 @@ func (x *SetRootRefRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "known_error_code", "knownErrorCode":
 			s.AddField("known_error_code")
 			x.KnownErrorCode.UnmarshalProtoJSON(s)
+		case "expected_root_ref", "expectedRootRef":
+			if s.ReadNil() {
+				x.ExpectedRootRef = nil
+				return
+			}
+			x.ExpectedRootRef = &bucket.ObjectRef{}
+			x.ExpectedRootRef.UnmarshalProtoJSON(s.WithField("expected_root_ref", true))
 		}
 	})
 }
@@ -22634,6 +22688,16 @@ func (m *SetRootRefMutation) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.ExpectedRootRef != nil {
+		size, err := m.ExpectedRootRef.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	}
 	if m.RootRef != nil {
 		size, err := m.RootRef.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -23771,6 +23835,16 @@ func (m *SetRootRefRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.ExpectedRootRef != nil {
+		size, err := m.ExpectedRootRef.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
 	}
 	if m.KnownErrorCode != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.KnownErrorCode))
@@ -25904,6 +25978,10 @@ func (m *SetRootRefMutation) SizeVT() (n int) {
 		l = m.RootRef.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if m.ExpectedRootRef != nil {
+		l = m.ExpectedRootRef.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -26248,6 +26326,10 @@ func (m *SetRootRefRequest) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.KnownErrorCode)
+	if m.ExpectedRootRef != nil {
+		l = m.ExpectedRootRef.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -28480,6 +28562,10 @@ func (x *SetRootRefMutation) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "root_ref")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.RootRef)
 	}
+	if x.ExpectedRootRef != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "expected_root_ref")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ExpectedRootRef)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -28923,6 +29009,10 @@ func (x *SetRootRefRequest) MarshalProtoText() string {
 	if x.KnownErrorCode != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "known_error_code")
 		protobuf_go_lite.TextWriteStringer(&sb, WorldErrorCode(x.KnownErrorCode))
+	}
+	if x.ExpectedRootRef != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "expected_root_ref")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ExpectedRootRef)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -35632,6 +35722,21 @@ func (m *SetRootRefMutation) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ExpectedRootRef", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.ExpectedRootRef == nil {
+				m.ExpectedRootRef = &bucket.ObjectRef{}
+			}
+			if err := m.ExpectedRootRef.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -37226,6 +37331,21 @@ func (m *SetRootRefRequest) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ExpectedRootRef", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.ExpectedRootRef == nil {
+				m.ExpectedRootRef = &bucket.ObjectRef{}
+			}
+			if err := m.ExpectedRootRef.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

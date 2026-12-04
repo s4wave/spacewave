@@ -2688,6 +2688,12 @@ export interface SetRootRefMutation {
    * RootRef is the object's new root.
    */
   rootRef?: ObjectRef
+  /**
+   * ExpectedRootRef is the exact root used to prepare RootRef, not a fresh
+   * server read. It is required while the expected-root guard is enabled;
+   * an explicitly empty ref expects an empty object body.
+   */
+  expectedRootRef?: ObjectRef
 }
 
 export const SetRootRefMutation: MessageType<SetRootRefMutation> =
@@ -2696,6 +2702,7 @@ export const SetRootRefMutation: MessageType<SetRootRefMutation> =
     () => [
       [1, 'object_key', 9],
       [2, 'root_ref', 11, 0, ObjectRef.codec],
+      [3, 'expected_root_ref', 11, 0, ObjectRef.codec],
     ],
   )
 
@@ -3251,6 +3258,12 @@ export interface SetRootRefRequest {
    * instead of reading the reply as success.
    */
   knownErrorCode?: WorldErrorCode
+  /**
+   * ExpectedRootRef is the exact root used to prepare RootRef, not a fresh
+   * server read. It is required while the expected-root guard is enabled;
+   * an explicitly empty ref expects an empty object body.
+   */
+  expectedRootRef?: ObjectRef
 }
 
 export const SetRootRefRequest: MessageType<SetRootRefRequest> =
@@ -3259,6 +3272,7 @@ export const SetRootRefRequest: MessageType<SetRootRefRequest> =
     () => [
       [1, 'root_ref', 11, 0, ObjectRef.codec],
       [2, 'known_error_code', 14, 0, WorldErrorCode_Enum],
+      [3, 'expected_root_ref', 11, 0, ObjectRef.codec],
     ],
   )
 

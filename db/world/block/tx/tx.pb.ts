@@ -299,6 +299,12 @@ export interface TxObjectSet {
    * RootRef is the bucket object ref to set as the value.
    */
   rootRef?: ObjectRef
+  /**
+   * ExpectedRootRef is the root read by the writer before this set. Presence,
+   * including an empty ref, enables comparison; absent legacy records apply
+   * unconditionally. A mismatch supersedes the whole transaction.
+   */
+  expectedRootRef?: ObjectRef
 }
 
 export const TxObjectSet: MessageType<TxObjectSet> =
@@ -307,6 +313,7 @@ export const TxObjectSet: MessageType<TxObjectSet> =
     () => [
       [1, 'object_key', 9],
       [2, 'root_ref', 11, 0, ObjectRef.codec],
+      [3, 'expected_root_ref', 11, 0, ObjectRef.codec],
     ],
   )
 

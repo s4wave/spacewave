@@ -131,6 +131,10 @@ message TxObjectSet {
   string object_key = 1;
   // RootRef is the bucket object ref to set as the value.
   .bucket.ObjectRef root_ref = 2;
+  // ExpectedRootRef is the root read by the writer before this set. Presence,
+  // including an empty ref, enables comparison; absent legacy records apply
+  // unconditionally. A mismatch supersedes the whole transaction.
+  .bucket.ObjectRef expected_root_ref = 3;
 }
 
 // TxObjectIncRev increments the revision of a object.

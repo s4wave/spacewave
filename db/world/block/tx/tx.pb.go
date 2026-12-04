@@ -371,6 +371,10 @@ type TxObjectSet struct {
 	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
 	// RootRef is the bucket object ref to set as the value.
 	RootRef *bucket.ObjectRef `protobuf:"bytes,2,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
+	// ExpectedRootRef is the root read by the writer before this set. Presence,
+	// including an empty ref, enables comparison; absent legacy records apply
+	// unconditionally. A mismatch supersedes the whole transaction.
+	ExpectedRootRef *bucket.ObjectRef `protobuf:"bytes,3,opt,name=expected_root_ref,json=expectedRootRef,proto3" json:"expectedRootRef,omitempty"`
 }
 
 func (x *TxObjectSet) Reset() {
@@ -389,6 +393,13 @@ func (x *TxObjectSet) GetObjectKey() string {
 func (x *TxObjectSet) GetRootRef() *bucket.ObjectRef {
 	if x != nil {
 		return x.RootRef
+	}
+	return nil
+}
+
+func (x *TxObjectSet) GetExpectedRootRef() *bucket.ObjectRef {
+	if x != nil {
+		return x.ExpectedRootRef
 	}
 	return nil
 }
@@ -621,6 +632,7 @@ func (m *TxObjectSet) CloneVT() *TxObjectSet {
 	r := new(TxObjectSet)
 	r.ObjectKey = m.ObjectKey
 	r.RootRef = protobuf_go_lite.CloneVTValue(m.RootRef)
+	r.ExpectedRootRef = protobuf_go_lite.CloneVTValue(m.ExpectedRootRef)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -877,6 +889,9 @@ func (this *TxObjectSet) EqualVT(that *TxObjectSet) bool {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.RootRef, that.RootRef) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.ExpectedRootRef, that.ExpectedRootRef) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1515,6 +1530,11 @@ func (x *TxObjectSet) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("rootRef")
 		x.RootRef.MarshalProtoJSON(s.WithField("rootRef"))
 	}
+	if x.ExpectedRootRef != nil || s.HasField("expectedRootRef") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("expectedRootRef")
+		x.ExpectedRootRef.MarshalProtoJSON(s.WithField("expectedRootRef"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1542,6 +1562,13 @@ func (x *TxObjectSet) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.RootRef = &bucket.ObjectRef{}
 			x.RootRef.UnmarshalProtoJSON(s.WithField("root_ref", true))
+		case "expected_root_ref", "expectedRootRef":
+			if s.ReadNil() {
+				x.ExpectedRootRef = nil
+				return
+			}
+			x.ExpectedRootRef = &bucket.ObjectRef{}
+			x.ExpectedRootRef.UnmarshalProtoJSON(s.WithField("expected_root_ref", true))
 		}
 	})
 }
@@ -2165,6 +2192,16 @@ func (m *TxObjectSet) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.ExpectedRootRef != nil {
+		size, err := m.ExpectedRootRef.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	}
 	if m.RootRef != nil {
 		size, err := m.RootRef.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -2514,6 +2551,10 @@ func (m *TxObjectSet) SizeVT() (n int) {
 		l = m.RootRef.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if m.ExpectedRootRef != nil {
+		l = m.ExpectedRootRef.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -2761,6 +2802,10 @@ func (x *TxObjectSet) MarshalProtoText() string {
 	if x.RootRef != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "root_ref")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.RootRef)
+	}
+	if x.ExpectedRootRef != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "expected_root_ref")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ExpectedRootRef)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -3395,6 +3440,21 @@ func (m *TxObjectSet) UnmarshalVT(dAtA []byte) error {
 				m.RootRef = &bucket.ObjectRef{}
 			}
 			if err := m.RootRef.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ExpectedRootRef", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.ExpectedRootRef == nil {
+				m.ExpectedRootRef = &bucket.ObjectRef{}
+			}
+			if err := m.ExpectedRootRef.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex

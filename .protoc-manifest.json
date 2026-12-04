@@ -3529,7 +3529,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/world/block/tx": {
-          "hash": "e218f3f918b912b610596932d4459ff54f78a9be862a302fc7f776eddca7e796",
+          "hash": "1ec63b18f0c88b93116aeee0169164cdc8f4f5098c948815e91b92de8e7b6296",
           "generatedFiles": [
             "db/world/block/tx/tx.pb.go",
             "db/world/block/tx/tx.pb.ts"
@@ -5590,7 +5590,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/world": {
-          "hash": "21870282a0d5e640739522d29c294cc9404951a93339bb4bbe7da2ec3446bae0",
+          "hash": "b8c74b3474fd15b5028ea697a0003a9e1fb3c03427d24492d4c9c2bf8875c134",
           "generatedFiles": [
             "sdk/world/world.pb.go",
             "sdk/world/world.pb.ts",
