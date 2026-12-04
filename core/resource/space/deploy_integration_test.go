@@ -191,6 +191,19 @@ func runIntegrationStream(t *testing.T, r *SpaceResource, s *deployIntegrationSt
 	return nil
 }
 
+// startDeployApprovals serves this device's plugin approvals on tb's bus until
+// the test ends.
+func startDeployApprovals(t *testing.T, ctx context.Context, tb *testbed.Testbed) *plugin_approval.Approvals {
+	t.Helper()
+	approvals := plugin_approval.NewApprovals(tb.Bus, tb.Volume.GetID(), "deploy-plugin-approvals")
+	rel, err := tb.Bus.AddController(ctx, plugin_approval.NewController(tb.Logger, approvals), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(rel)
+	return approvals
+}
+
 func TestDeployManifestsPublishesNativeAndJSAndReplays(t *testing.T) {
 	// Start a manifest-aware World engine for deployment replay.
 	ctx := context.Background()
@@ -199,12 +212,7 @@ func TestDeployManifestsPublishesNativeAndJSAndReplays(t *testing.T) {
 	defer eng.Close()
 
 	// Serve this device's plugin approvals, and deploy as a session peer.
-	approvals := plugin_approval.NewApprovals(tb.Bus, tb.Volume.GetID(), "deploy-plugin-approvals")
-	relApprovals, err := tb.Bus.AddController(ctx, plugin_approval.NewController(tb.Logger, approvals), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer relApprovals()
+	approvals := startDeployApprovals(t, ctx, tb)
 	r := &SpaceResource{le: tb.Logger, b: tb.Bus, sessionPeerID: "deployer", space: &deployIntegrationBody{engine: eng, bucketID: tb.BucketId}}
 
 	// Publish a historical manifest and its host edge before deploying replacements.
@@ -313,12 +321,14 @@ func TestDeployManifestsPublishesNativeAndJSAndReplays(t *testing.T) {
 }
 
 func TestDeployManifestsMissingBlockAndWrongHostDoNotPublish(t *testing.T) {
-	// Start a manifest-aware World engine for rejected deployments.
+	// Start a manifest-aware World engine for rejected deployments, deploying
+	// as a session peer with this device's approvals served.
 	ctx := context.Background()
 	tb, eng := newDeployIntegrationEngine(t, ctx)
 	defer tb.Release()
 	defer eng.Close()
-	r := &SpaceResource{le: tb.Logger, space: &deployIntegrationBody{engine: eng, bucketID: tb.BucketId}}
+	approvals := startDeployApprovals(t, ctx, tb)
+	r := &SpaceResource{le: tb.Logger, b: tb.Bus, sessionPeerID: "deployer", space: &deployIntegrationBody{engine: eng, bucketID: tb.BucketId}}
 
 	// Attempt a manifest set whose JavaScript block is missing.
 	native, nativeData := integrationRef(t, "gizmo-core", "desktop/darwin/arm64", 2, "native")
@@ -333,6 +343,14 @@ func TestDeployManifestsMissingBlockAndWrongHostDoNotPublish(t *testing.T) {
 	edges, _ := ws.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys("plugin-host", bldr_manifest_world.PredManifest.String(), "", ""), 0)
 	if len(edges) != 0 {
 		t.Fatalf("missing block published %d edges", len(edges))
+	}
+
+	// A rejected set leaves none of its roots allowed.
+	for _, ref := range []*bldr_manifest.ManifestRef{native, js} {
+		root := ref.GetManifestRef().GetRootRef().GetHash().MarshalString()
+		if ok, e := approvals.Admits(ctx, "deployer", "gizmo-core", root); e != nil || ok {
+			t.Fatalf("rejected root %s admitted=%v err=%v", root, ok, e)
+		}
 	}
 
 	// Create a World object with a type that cannot host manifests.

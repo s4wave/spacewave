@@ -40,12 +40,9 @@ func (r *SpaceResource) DeployManifests(strm s4wave_space.SRPCSpaceResourceServi
 		return errors.New("first message must be DeployManifestsRequest")
 	}
 
-	// Allow the deployed roots on this device, then publish the set, reading
-	// each missing block from the stream.
-	if err := r.approveDeployedRoots(ctx, req.GetManifestRefs()); err != nil {
-		return sendDeployManifestsResult(strm, err.Error())
-	}
-	if err := r.publishManifestSet(ctx, req.GetObjectKey(), req.GetManifestRefs(), &streamStoreOps{strm: strm}); err != nil {
+	// Publish the set, reading each missing block from the stream, and allow
+	// its roots on this device.
+	if err := r.publishManifestSet(ctx, req.GetObjectKey(), req.GetManifestRefs(), &streamStoreOps{strm: strm}, true); err != nil {
 		return sendDeployManifestsResult(strm, err.Error())
 	}
 	return sendDeployManifestsResult(strm, "")
@@ -56,18 +53,15 @@ func (r *SpaceResource) DeployManifests(strm s4wave_space.SRPCSpaceResourceServi
 // deployed without asking that session again. Deploying and approving are the
 // same authority: a plugin outside the host set may call neither
 // (pluginCallerDenied). The decision is the session's on this device only;
-// every other device that receives the set still asks its own person. It is
-// recorded before publication, so the device never shows the deployed rev
-// awaiting approval. A resource with no session peer, such as a read-only
-// Space, records nothing.
-func (r *SpaceResource) approveDeployedRoots(ctx context.Context, refs []*bldr_manifest.ManifestRef) error {
-	// Skip without a session, and refuse a malformed set before deciding.
+// every other device that receives the set still asks its own person.
+// publishManifestSet records it after every root is copied, validated and
+// checked against the published set, and before the commit, so the device
+// never shows the deployed rev awaiting approval and a rejected set leaves no
+// decision behind. A resource with no session peer records nothing.
+func (r *SpaceResource) approveDeployedRoots(ctx context.Context, manifestID string, refs []*bldr_manifest.ManifestRef) error {
+	// Skip without a session peer to decide for.
 	if r.sessionPeerID == "" {
 		return nil
-	}
-	manifestID, err := validateManifestSet(refs)
-	if err != nil {
-		return err
 	}
 
 	// Record ALLOWED for each root under the session's peer.
@@ -92,12 +86,15 @@ func (r *SpaceResource) approveDeployedRoots(ctx context.Context, refs []*bldr_m
 // publishManifestSet copies one manifest set from src into this Space and
 // publishes it under the manifest store at objectKey in one transaction.
 // Only the blocks the Space lacks are read from src. When the Space settings
-// pin the plugin, the published artifacts become its installation.
+// pin the plugin, the published artifacts become its installation. With
+// approve set, the session's own device allows the set's roots before the
+// commit (approveDeployedRoots).
 func (r *SpaceResource) publishManifestSet(
 	ctx context.Context,
 	objectKey string,
 	refs []*bldr_manifest.ManifestRef,
 	src block.StoreOps,
+	approve bool,
 ) error {
 	// Validate the request shape and complete manifest set before touching the World.
 	if objectKey == "" {
@@ -179,6 +176,11 @@ func (r *SpaceResource) publishManifestSet(
 	// Make every copied block durable before publishing references to the set.
 	if _, err := dest.Sync(ctx); err != nil {
 		return errors.Wrap(err, "sync manifest blocks")
+	}
+	if approve {
+		if err := r.approveDeployedRoots(ctx, manifestID, refs); err != nil {
+			return err
+		}
 	}
 
 	// Publish the host, child objects, and graph edges in one transaction.

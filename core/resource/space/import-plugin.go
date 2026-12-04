@@ -73,7 +73,7 @@ func (r *SpaceResource) importPlugin(ctx context.Context, src *SpaceResource, pl
 		return errors.Wrap(err, "build source storage cursor")
 	}
 	defer cursor.Release()
-	return r.publishManifestSet(ctx, pluginHostObjectKey, refs, cursor.GetBlockStore())
+	return r.publishManifestSet(ctx, pluginHostObjectKey, refs, cursor.GetBlockStore(), false)
 }
 
 // collectNewestPluginBuilds returns the highest revision readable manifest of
