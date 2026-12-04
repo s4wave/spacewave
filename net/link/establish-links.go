@@ -14,12 +14,16 @@ import (
 // ErrNoMountedLink reports an EstablishLinkWithPeer watch with no live link.
 var ErrNoMountedLink = errors.New("no mounted link to peer")
 
-// pickBestLink returns the highest-ranked live link, or nil when empty. The
-// scan is O(L) over the peer's links with no allocation.
-func pickBestLink(links []MountedLink) MountedLink {
+// pickBestLink returns the highest-ranked link of links whose link UUID is not
+// in skip, or nil when none remains. The scan is O(L) over the peer's links,
+// with no allocation; skip may be nil.
+func pickBestLink(links []MountedLink, skip map[uint64]struct{}) MountedLink {
 	var best MountedLink
 	var bestRank int
 	for _, ml := range links {
+		if _, skipped := skip[ml.GetLinkUUID()]; skipped {
+			continue
+		}
 		if rank := PathRank(GetPath(ml)); best == nil || rank > bestRank {
 			best, bestRank = ml, rank
 		}
@@ -127,49 +131,30 @@ func (w *bestLinkWatch) fail(err error) {
 	})
 }
 
-// snapshot returns the highest-ranked live link and the wait channel that
-// closes when the set changes. It returns ErrNoMountedLink while no link is
-// live and the terminal error after the watch ends.
-func (w *bestLinkWatch) snapshot() (MountedLink, <-chan struct{}, error) {
-	// Read the live set, its wait channel, and the watch error in one lock.
-	var best MountedLink
-	var waitCh <-chan struct{}
-	var err error
-	w.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-		best, waitCh, err = pickBestLink(w.links), getWaitCh(), w.err
-	})
-	return best, waitCh, err
-}
-
-// bestLinkWait returns the highest-ranked live link to the peer: the
-// immediate snapshot when a link is already attached, or the first value that
-// arrives. It returns the watch failure or the context error when no link
-// arrives first.
-func bestLinkWait(
-	ctx context.Context,
-	b bus.Bus,
-	localPeerID, remotePeerID peer.ID,
-) (MountedLink, directive.Reference, error) {
-	// Attach the watch before reading its state.
-	w, ref, err := newBestLinkWatch(ctx, b, localPeerID, remotePeerID)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// Read the live set and its wait channel in one lock.
+// wait returns the highest-ranked live link whose UUID is not in skip: at
+// once when one is attached, or the first that arrives. It returns the watch
+// failure, such as ErrNoMountedLink after the directive ends, or the context
+// error when no link arrives first.
+func (w *bestLinkWatch) wait(ctx context.Context, skip map[uint64]struct{}) (MountedLink, error) {
 	for {
-		best, waitCh, err := w.snapshot()
+		// Read the live set, its wait channel, and the watch error in one lock.
+		var best MountedLink
+		var waitCh <-chan struct{}
+		var err error
+		w.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+			best, waitCh, err = pickBestLink(w.links, skip), getWaitCh(), w.err
+		})
 		if best != nil {
-			return best, ref, nil
+			return best, nil
 		}
 		if err != nil {
-			ref.Release()
-			return nil, nil, err
+			return nil, err
 		}
+
+		// Wait for the set to change.
 		select {
 		case <-ctx.Done():
-			ref.Release()
-			return nil, nil, context.Canceled
+			return nil, context.Canceled
 		case <-waitCh:
 		}
 	}

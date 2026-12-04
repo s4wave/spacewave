@@ -99,7 +99,7 @@ func (l *loopbackLink) OpenStream(opts stream.OpenOpts) (stream.Stream, error) {
 		return nil, ErrLoopbackUnreliable
 	}
 	if l.ctx.Err() != nil {
-		return nil, net.ErrClosed
+		return nil, ErrLinkClosed
 	}
 
 	// Mount the far end as an accepted stream and return the near end.

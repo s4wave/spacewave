@@ -213,8 +213,36 @@ func (t *Inproc) DialPeer(ctx context.Context, peerID peer.ID, address string) (
 	if t.GetPeerID() < remote.GetPeerID() {
 		return t.Transport.DialPeer(ctx, remote.GetPeerID(), address)
 	}
-	_, fatal, err := remote.Transport.DialPeer(ctx, t.GetPeerID(), t.localAddr.String())
-	return nil, fatal, err
+	return t.awaitRemoteDial(ctx, remote, address)
+}
+
+// awaitRemoteDial asks the lower peer to dial this endpoint, which publishes
+// the link here through the transport handler. The lower peer answers
+// "already connected" while it holds a link this side may have closed: the
+// close reaches it later. Then nobody dials, so wait for that link to close
+// and ask again. When the held link is live and this side is still accepting
+// it, the handler publishes it here, and the wait redials once it is lost.
+func (t *Inproc) awaitRemoteDial(ctx context.Context, remote *Inproc, address string) (link.Link, bool, error) {
+	localAddr := t.localAddr.String()
+	for {
+		// A returned link is a new session, published here when accepted.
+		rlnk, fatal, err := remote.Transport.DialPeer(ctx, t.GetPeerID(), localAddr)
+		if err != nil || rlnk != nil {
+			return nil, fatal, err
+		}
+
+		// The remote already holds a link: done when this side holds one too.
+		if _, ok := t.LookupLinkWithAddr(address); ok {
+			return nil, false, nil
+		}
+		held, ok := remote.LookupLinkWithAddr(localAddr)
+		if !ok {
+			continue
+		}
+		if err := held.WaitClosed(ctx); err != nil {
+			return nil, false, err
+		}
+	}
 }
 
 // writeToAddr routes outgoing packets.

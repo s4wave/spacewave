@@ -11,6 +11,8 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller/resolver"
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/s4wave/spacewave/net/link"
+	"github.com/s4wave/spacewave/net/peer"
+	"github.com/s4wave/spacewave/net/protocol"
 	"github.com/s4wave/spacewave/net/stream"
 	stream_echo "github.com/s4wave/spacewave/net/stream/echo"
 	"github.com/s4wave/spacewave/net/testbed"
@@ -218,5 +220,120 @@ func TestOpenStreamWithPeerExPrefersHigherRankedLink(t *testing.T) {
 	// The chosen link reports the loopback LAN path class.
 	if got := link.GetPath(ms.GetLink()); got != link.PathLAN {
 		t.Fatalf("stream path = %v, want %v", got, link.PathLAN)
+	}
+}
+
+// stubLink is a MountedLink with a fixed path class whose stream opens fail
+// with openErr, or succeed when openErr is nil.
+type stubLink struct {
+	// uuid is the link UUID.
+	uuid uint64
+	// path is the link's reported path class.
+	path link.Path
+	// openErr is the error OpenMountedStream returns.
+	openErr error
+}
+
+// GetPath returns the stub's path class.
+func (l *stubLink) GetPath() link.Path { return l.path }
+
+// GetLinkUUID returns the stub's link UUID.
+func (l *stubLink) GetLinkUUID() uint64 { return l.uuid }
+
+// GetTransportUUID returns a stub transport UUID.
+func (l *stubLink) GetTransportUUID() uint64 { return 1 }
+
+// GetRemoteTransportUUID returns a stub remote transport UUID.
+func (l *stubLink) GetRemoteTransportUUID() uint64 { return 2 }
+
+// GetLocalPeer returns the stub local peer.
+func (l *stubLink) GetLocalPeer() peer.ID { return "local" }
+
+// GetRemotePeer returns the stub remote peer.
+func (l *stubLink) GetRemotePeer() peer.ID { return "remote" }
+
+// OpenMountedStream returns openErr, or a stream on this link when it is nil.
+func (l *stubLink) OpenMountedStream(
+	_ context.Context,
+	protocolID protocol.ID,
+	opts stream.OpenOpts,
+) (link.MountedStream, error) {
+	if l.openErr != nil {
+		return nil, l.openErr
+	}
+	return &stubStream{lnk: l, protocolID: protocolID, opts: opts}, nil
+}
+
+// stubStream is a MountedStream on a stubLink with no underlying stream.
+type stubStream struct {
+	// lnk is the link carrying the stream.
+	lnk *stubLink
+	// protocolID is the stream's protocol.
+	protocolID protocol.ID
+	// opts are the options the stream opened with.
+	opts stream.OpenOpts
+}
+
+// GetStream returns nil: the stub carries no data.
+func (s *stubStream) GetStream() stream.Stream { return nil }
+
+// GetProtocolID returns the stream's protocol.
+func (s *stubStream) GetProtocolID() protocol.ID { return s.protocolID }
+
+// GetOpenOpts returns the options the stream opened with.
+func (s *stubStream) GetOpenOpts() stream.OpenOpts { return s.opts }
+
+// GetPeerID returns the remote peer.
+func (s *stubStream) GetPeerID() peer.ID { return s.lnk.GetRemotePeer() }
+
+// GetLink returns the link carrying the stream.
+func (s *stubStream) GetLink() link.MountedLink { return s.lnk }
+
+// TestOpenStreamWithPeerExSkipsClosedLink checks that a stream open skips a
+// link that closed before the directive withdrew it, and opens on the next
+// live link instead of failing. The directive offers its values after the
+// transport controller removes a link, so a caller can see a closed link.
+func TestOpenStreamWithPeerExSkipsClosedLink(t *testing.T) {
+	// Start a bus with no peer, so only the stub handler resolves links.
+	ctx := t.Context()
+	tb, err := testbed.NewTestbed(ctx, logrus.NewEntry(logrus.New()), testbed.TestbedOpts{NoPeer: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+
+	// Offer a closed LAN link that outranks a live inproc-class link.
+	closed := &stubLink{uuid: 1, path: link.PathLAN, openErr: link.ErrLinkClosed}
+	live := &stubLink{uuid: 2, path: link.PathUnknown}
+	rel, err := tb.Bus.AddHandler(directive.NewFuncHandler(
+		func(_ context.Context, di directive.Instance) ([]directive.Resolver, error) {
+			if _, ok := di.GetDirective().(link.EstablishLinkWithPeer); !ok {
+				return nil, nil
+			}
+			vals := []link.MountedLink{closed, live}
+			return directive.R(directive.NewValueResolver(vals), nil)
+		},
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rel()
+
+	// The open skips the closed link and lands on the live one.
+	ms, release, err := link.OpenStreamWithPeerEx(
+		ctx,
+		tb.Bus,
+		stream_echo.DefaultProtocolID,
+		"local",
+		"remote",
+		0,
+		stream.OpenOpts{},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if got := ms.GetLink(); got != link.MountedLink(live) {
+		t.Fatalf("stream link = %v, want the live link", got)
 	}
 }

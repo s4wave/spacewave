@@ -77,7 +77,7 @@ func benchmarkPickBestLink(b *testing.B, n int) {
 	// Measure the selection helper with no per-call allocation.
 	b.ReportAllocs()
 	for b.Loop() {
-		best := pickBestLink(links)
+		best := pickBestLink(links, nil)
 		if best == nil {
 			b.Fatal("no best link")
 		}

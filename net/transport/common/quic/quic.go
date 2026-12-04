@@ -333,12 +333,17 @@ func (t *Transport) HandleSession(ctx context.Context, sess *quic.Conn, dial boo
 	return lnk, nil
 }
 
-// LookupLinkWithAddr returns any link with the given remote addr.
+// LookupLinkWithAddr returns the live link with the given remote addr. A link
+// that closed but is not yet removed from the address index is not returned.
 func (t *Transport) LookupLinkWithAddr(as string) (*Link, bool) {
+	// Read the address entry, then drop it when its link has closed.
 	t.mtx.Lock()
 	lnk, ok := t.links[as]
 	t.mtx.Unlock()
-	return lnk, ok
+	if !ok || lnk.ctx.Err() != nil {
+		return nil, false
+	}
+	return lnk, true
 }
 
 // LookupLinkWithPeer returns any link with the given remote peer.

@@ -21,9 +21,17 @@
 package link
 
 import (
+	"errors"
+
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/stream"
 )
+
+// ErrLinkClosed reports an OpenStream on a link whose connection has closed,
+// from either side. A link stays among the peer's live links until the
+// transport controller handles its loss, so an opener that sees this error
+// can open on the next live link instead.
+var ErrLinkClosed = errors.New("link closed")
 
 // Link represents a one-hop connection between two peers.
 type Link interface {
@@ -32,7 +40,8 @@ type Link interface {
 	GetUUID() uint64
 	// GetTransportUUID returns the unique ID of the transport.
 	GetTransportUUID() uint64
-	// OpenStream opens a stream on the link, with the given parameters.
+	// OpenStream opens a stream on the link, with the given parameters. On a
+	// closed connection it returns an error matching ErrLinkClosed.
 	OpenStream(opts stream.OpenOpts) (stream.Stream, error)
 	// AcceptStream accepts a stream from the link.
 	// Terminates when the link closes.

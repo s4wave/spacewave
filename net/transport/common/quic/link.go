@@ -5,6 +5,7 @@ import (
 	"crypto"
 	"crypto/rand"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
 	"sync"
@@ -228,6 +229,9 @@ func (l *Link) OpenStream(opts stream.OpenOpts) (stream.Stream, error) {
 	// cap.
 	qstream, err := l.sess.OpenStream()
 	if err != nil {
+		if l.ctx.Err() != nil || l.sess.Context().Err() != nil {
+			return nil, fmt.Errorf("%w: %w", link.ErrLinkClosed, err)
+		}
 		return nil, err
 	}
 	if !opts.Unreliable {
