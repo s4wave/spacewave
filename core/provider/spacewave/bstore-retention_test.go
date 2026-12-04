@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/s4wave/spacewave/core/bstore"
 	"github.com/s4wave/spacewave/db/block"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
 	block_store "github.com/s4wave/spacewave/db/block/store"
@@ -21,8 +22,8 @@ func TestBlockDeletionInvalidatesPublicationProofs(t *testing.T) {
 			// Wrap a mock block store with a publication proof cache.
 			cache := newSyncTestKvStore()
 			store := &BlockStore{
-				store:     block_store.NewStore("test", block_mock.NewMockStore(0)),
-				retention: &blockPublicationRetention{store: cache},
+				ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("test", block_mock.NewMockStore(0))},
+				retention:       &blockPublicationRetention{store: cache},
 			}
 
 			// Put a block and record a false closure proof for its parent.

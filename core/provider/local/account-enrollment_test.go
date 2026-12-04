@@ -481,7 +481,7 @@ func TestAccountPairingExchange(t *testing.T) {
 			}
 
 			// The payload counted as peer traffic, split across the peers.
-			localStore := so.GetBlockStore().(*BlockStore).store
+			localStore := so.GetBlockStore().(*BlockStore).Store
 			trafficBefore, _ := replica.GetAccountTransferSnapshot()
 			if trafficBefore.DownloadedBytes < uint64(len(payload)) {
 				t.Fatal("peer traffic did not count the transferred payload")
@@ -540,7 +540,7 @@ func TestAccountPairingExchange(t *testing.T) {
 				}
 
 				// Bypass DEX so this read proves the reverse copy is physical.
-				got, found, err := sourceSO.GetBlockStore().(*BlockStore).store.GetBlock(ctx, reverse)
+				got, found, err := sourceSO.GetBlockStore().(*BlockStore).Store.GetBlock(ctx, reverse)
 				if err != nil || !found || !bytes.Equal(got, want) {
 					t.Fatalf("source reverse payload is not local: found=%v err=%v", found, err)
 				}

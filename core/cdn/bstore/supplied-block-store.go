@@ -11,7 +11,6 @@ import (
 	"github.com/s4wave/spacewave/core/cdn"
 	"github.com/s4wave/spacewave/db/block"
 	block_store "github.com/s4wave/spacewave/db/block/store"
-	block_store_filesegment "github.com/s4wave/spacewave/db/block/store/filesegment"
 	block_hash "github.com/s4wave/spacewave/net/hash"
 )
 
@@ -27,6 +26,7 @@ import (
 // re-fetch an aged pointer too and the world view follows the owner's
 // manifest.
 type SuppliedBlockStore struct {
+	bstore.NoopReclaim
 	// store serves every block read.
 	store block_store.Store
 	// root fetches and revalidates the root pointer.
@@ -90,31 +90,6 @@ func (s *SuppliedBlockStore) GetID() string {
 // borrowing one across the supply boundary.
 func (s *SuppliedBlockStore) GetDecodedBlockCache() *block.DecodedBlockCache {
 	return nil
-}
-
-// GetFileSegments returns nil: the store links no files.
-func (s *SuppliedBlockStore) GetFileSegments() *block_store_filesegment.Store {
-	return nil
-}
-
-// ReclaimStorage returns zero: the supplying owner holds the storage.
-func (s *SuppliedBlockStore) ReclaimStorage(context.Context, bstore.ReclaimFence) (time.Time, error) {
-	return time.Time{}, nil
-}
-
-// ProbeSequence returns zero: the supplied store uploads nothing.
-func (s *SuppliedBlockStore) ProbeSequence() uint64 {
-	return 0
-}
-
-// ListLeasedRoots lists none: the supplied store uploads nothing.
-func (s *SuppliedBlockStore) ListLeasedRoots(context.Context, func(*block.BlockRef) error) error {
-	return nil
-}
-
-// HoldReleases returns zero: the supplied store lists no leased roots.
-func (s *SuppliedBlockStore) HoldReleases() uint64 {
-	return 0
 }
 
 // Pointer returns the cached root pointer without triggering a

@@ -10,6 +10,7 @@ import (
 
 	bus_inmem "github.com/aperturerobotics/controllerbus/bus/inmem"
 	directive_controller "github.com/aperturerobotics/controllerbus/directive/controller"
+	"github.com/s4wave/spacewave/core/bstore"
 	"github.com/s4wave/spacewave/core/provider"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
@@ -197,10 +198,10 @@ func newProductionSessionStore(
 
 	// Compose the account cache and Cloud fallback with the direct Session route.
 	accountStore := &BlockStore{
-		store:      block_store.NewStore(id, cache),
-		cacheStore: cacheOwner,
-		peerFills:  cacheOwner,
-		cloudStore: cloudOwner,
+		ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore(id, cache)},
+		cacheStore:      cacheOwner,
+		peerFills:       cacheOwner,
+		cloudStore:      cloudOwner,
 	}
 	store, err := accountStore.newSessionBlockStore(func() block.StoreOps {
 		return directOwner
@@ -512,10 +513,10 @@ func TestSessionFacadeMountDisabledThenEnablesDirectRoute(t *testing.T) {
 		source:    SyncTelemetryBlockSourceCloud,
 	}
 	baseStore := &BlockStore{
-		store:      block_store.NewStore("store", cache),
-		cacheStore: cacheOwner,
-		peerFills:  cacheOwner,
-		cloudStore: cloudOwner,
+		ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("store", cache)},
+		cacheStore:      cacheOwner,
+		peerFills:       cacheOwner,
+		cloudStore:      cloudOwner,
 	}
 	base := &SharedObject{blkStore: baseStore}
 	facade, err := account.newSessionSharedObject("A", ref, base)

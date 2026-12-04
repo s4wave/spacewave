@@ -10,16 +10,16 @@ import (
 )
 
 // HoldsRoots reports whether the underlying store holds roots.
-func (b *BlockStore) HoldsRoots() bool { return block.HoldsRoots(b.store) }
+func (b *BlockStore) HoldsRoots() bool { return block.HoldsRoots(b.Store) }
 
 // GetRoot reads the root from the underlying store.
 func (b *BlockStore) GetRoot(ctx context.Context, name string) (*block.BlockRef, error) {
-	return b.store.GetRoot(ctx, name)
+	return b.Store.GetRoot(ctx, name)
 }
 
 // ListRoots lists the roots of the underlying store.
 func (b *BlockStore) ListRoots(ctx context.Context, prefix string, fn func(block.NamedRoot) error) error {
-	return b.store.ListRoots(ctx, prefix, fn)
+	return b.Store.ListRoots(ctx, prefix, fn)
 }
 
 // SetRoots moves the roots on the underlying store. A root moving onto a
@@ -55,22 +55,22 @@ func (b *BlockStore) SetRoots(ctx context.Context, entries []*block.PutBatchEntr
 
 	// Push the committed blocks beside the local root change when configured.
 	if b.push != nil {
-		return b.push.SetRoots(ctx, entries, roots, b.store.SetRoots)
+		return b.push.SetRoots(ctx, entries, roots, b.Store.SetRoots)
 	}
-	return b.store.SetRoots(ctx, entries, roots)
+	return b.Store.SetRoots(ctx, entries, roots)
 }
 
 // localRootEntry returns the entry that stores ref locally with its refs, or
 // nil when the local store holds it.
 func (b *BlockStore) localRootEntry(ctx context.Context, ref *block.BlockRef) (*block.PutBatchEntry, error) {
 	// Skip a block the local store holds.
-	found, err := b.store.GetBlockExists(ctx, ref)
+	found, err := b.Store.GetBlockExists(ctx, ref)
 	if err != nil || found {
 		return nil, err
 	}
 
 	// Read it with its refs from the read path.
-	stored, err := b.readOwner().GetStoredBlock(ctx, ref)
+	stored, err := b.ReadOwner().GetStoredBlock(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -93,9 +93,9 @@ func (b *BlockStore) PinRoot(ctx context.Context, ref *block.BlockRef) (func(), 
 		return nil, errors.Wrap(err, "local provider root pin")
 	}
 	if entry == nil {
-		return block.PinRoot(ctx, b.store, ref)
+		return block.PinRoot(ctx, b.Store, ref)
 	}
-	staged, release, err := block.OpenStage(ctx, b.store)
+	staged, release, err := block.OpenStage(ctx, b.Store)
 	if err != nil {
 		return nil, err
 	}
@@ -103,47 +103,47 @@ func (b *BlockStore) PinRoot(ctx context.Context, ref *block.BlockRef) (func(), 
 	if _, err := staged.PutBlockBatch(ctx, []*block.PutBatchEntry{entry}); err != nil {
 		return nil, err
 	}
-	return block.PinRoot(ctx, b.store, ref)
+	return block.PinRoot(ctx, b.Store, ref)
 }
 
 // OpenStage wraps a stage opened on the local store. Reads keep the Session
 // read path.
 func (b *BlockStore) OpenStage(ctx context.Context) (block.StoreOps, func(), error) {
 	// Open the stage on the local store.
-	ops, release, err := block.OpenStage(ctx, b.store)
+	ops, release, err := block.OpenStage(ctx, b.Store)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	// Copy the store with its writes routed to the stage.
 	staged := *b
-	staged.store = block_store.NewStore(b.store.GetID(), ops)
+	staged.Store = block_store.NewStore(b.Store.GetID(), ops)
 	return &staged, release, nil
 }
 
 // ReleaseRoots forwards staging release to the underlying store.
 func (b *BlockStore) ReleaseRoots(ctx context.Context, refs []*block.BlockRef) error {
-	return block.ReleaseRoots(ctx, b.store, refs)
+	return block.ReleaseRoots(ctx, b.Store, refs)
 }
 
 // MarkRootsComplete forwards the durable World proof.
 func (b *BlockStore) MarkRootsComplete(ctx context.Context, roots []*block.BlockRef) error {
-	return block.MarkRootsComplete(ctx, b.store, roots)
+	return block.MarkRootsComplete(ctx, b.Store, roots)
 }
 
 // RootsComplete checks the underlying World proofs.
 func (b *BlockStore) RootsComplete(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
-	return block.RootsComplete(ctx, b.store, refs)
+	return block.RootsComplete(ctx, b.Store, refs)
 }
 
 // HeldRoots reads which blocks the underlying store holds.
 func (b *BlockStore) HeldRoots(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
-	return block.HeldRoots(ctx, b.store, refs)
+	return block.HeldRoots(ctx, b.Store, refs)
 }
 
 // HoldCompleteRoots holds completion proofs under the underlying stage.
 func (b *BlockStore) HoldCompleteRoots(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
-	return block.HoldCompleteRoots(ctx, b.store, refs)
+	return block.HoldCompleteRoots(ctx, b.Store, refs)
 }
 
 // _ is a type assertion

@@ -104,7 +104,7 @@ func TestAccountMergeInterruptedCopy(t *testing.T) {
 	if err != nil || settings.GetTransition() != nil {
 		t.Fatalf("incomplete copy redirected the source: %v, %v", settings.GetTransition(), err)
 	}
-	data, found, err := object.GetBlockStore().(*BlockStore).store.GetBlock(ctx, leaf)
+	data, found, err := object.GetBlockStore().(*BlockStore).Store.GetBlock(ctx, leaf)
 	if err != nil || !found || !bytes.Equal(data, payload) {
 		t.Fatalf("interrupted copy lost source data: found=%v err=%v", found, err)
 	}
@@ -120,11 +120,11 @@ func TestAccountMergeInterruptedCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer releaseCopied()
-	data, found, err = copied.GetBlockStore().(*BlockStore).store.GetBlock(ctx, leaf)
+	data, found, err = copied.GetBlockStore().(*BlockStore).Store.GetBlock(ctx, leaf)
 	if err != nil || !found || !bytes.Equal(data, payload) {
 		t.Fatalf("retry did not retain destination data: found=%v err=%v", found, err)
 	}
-	data, found, err = copied.GetBlockStore().(*BlockStore).store.GetBlock(ctx, laterLeaf)
+	data, found, err = copied.GetBlockStore().(*BlockStore).Store.GetBlock(ctx, laterLeaf)
 	if err != nil || !found || !bytes.Equal(data, laterPayload) {
 		t.Fatalf("retry did not copy the write made after the interruption: found=%v err=%v", found, err)
 	}
@@ -269,7 +269,7 @@ func TestAccountMergeCopyHeldPastGrace(t *testing.T) {
 	}
 	defer releaseCopied()
 	store := copied.GetBlockStore().(*BlockStore)
-	staged, releaseStage, err := block.OpenStage(ctx, store.store)
+	staged, releaseStage, err := block.OpenStage(ctx, store.Store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,10 +289,10 @@ func TestAccountMergeCopyHeldPastGrace(t *testing.T) {
 
 	// The unheld block is freed, the copied block reads, and the import root
 	// holds the World.
-	if _, found, err := store.store.GetBlock(ctx, unheld); err != nil || found {
+	if _, found, err := store.Store.GetBlock(ctx, unheld); err != nil || found {
 		t.Fatalf("collection kept a block nothing holds: found=%v err=%v", found, err)
 	}
-	data, found, err := store.store.GetBlock(ctx, leaf)
+	data, found, err := store.Store.GetBlock(ctx, leaf)
 	if err != nil || !found || !bytes.Equal(data, payload) {
 		t.Fatalf("collection freed the migrated Space's block: found=%v err=%v", found, err)
 	}
@@ -388,7 +388,7 @@ func TestAccountMergeOpenAfterMigration(t *testing.T) {
 	if err := collectTwice(ctx, target); err != nil {
 		t.Fatal(err)
 	}
-	data, found, err := store.store.GetBlock(ctx, leaf)
+	data, found, err := store.Store.GetBlock(ctx, leaf)
 	if err != nil || !found || !bytes.Equal(data, payload) {
 		t.Fatalf("collection freed the opened Space's block: found=%v err=%v", found, err)
 	}
@@ -554,7 +554,7 @@ func TestAccountMergeUnresolvedOpWaitsForHandler(t *testing.T) {
 
 	// The target applies the operation and replays to the create.
 	store, eng := openMigratedSpace(ctx, t, target, ref, "after")
-	data, found, err = store.store.GetBlock(ctx, after.ref)
+	data, found, err = store.Store.GetBlock(ctx, after.ref)
 	if err != nil || !found || !bytes.Equal(data, after.data) {
 		t.Fatalf("migration lost the create's payload: found=%v err=%v", found, err)
 	}
@@ -782,7 +782,7 @@ func mergeOpsAboveCheckpoint(t *testing.T, payload bool) {
 		t.Fatal(err)
 	}
 	for name, payload := range payloads {
-		data, found, err := store.store.GetBlock(ctx, payload.ref)
+		data, found, err := store.Store.GetBlock(ctx, payload.ref)
 		if err != nil || !found || !bytes.Equal(data, payload.data) {
 			t.Fatalf("migration lost the %s payload: found=%v err=%v", name, found, err)
 		}
@@ -899,7 +899,7 @@ func TestAccountMergeSavedRefusalWaitsForHandler(t *testing.T) {
 	// The target replays the create, holds the refused transaction's object
 	// root, and waits at the operation for its handler.
 	store, eng := openMigratedSpace(ctx, t, target, ref, "z")
-	data, found, err := store.store.GetBlock(ctx, root.ref)
+	data, found, err := store.Store.GetBlock(ctx, root.ref)
 	if err != nil || !found || !bytes.Equal(data, root.data) {
 		t.Fatalf("migration lost the refused transaction's object root: found=%v err=%v", found, err)
 	}
@@ -1002,7 +1002,7 @@ func TestAccountMergeSavedRefusalResolved(t *testing.T) {
 	// The target applies the operation and holds the root of the create
 	// batched with it.
 	store, _ := openMigratedSpace(ctx, t, target, ref, "")
-	data, found, err := store.store.GetBlock(ctx, root.ref)
+	data, found, err := store.Store.GetBlock(ctx, root.ref)
 	if err != nil || !found || !bytes.Equal(data, root.data) {
 		t.Fatalf("migration lost the refused transaction's object root: found=%v err=%v", found, err)
 	}

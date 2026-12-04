@@ -12,6 +12,7 @@ import (
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/aperturerobotics/util/keyed"
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/core/bstore"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
 	block_store "github.com/s4wave/spacewave/db/block/store"
@@ -178,7 +179,7 @@ func TestCloudMigrationSpaceCopyHeldFails(t *testing.T) {
 	dirtyUpper := block_store_writeback.NewMarkingStore(syncer.upper, syncer.MarkDirty)
 	overlay := block.NewWriteCacheOverlay(t.Context(), syncer.le, newSyncTestBlockStore(), dirtyUpper, nil)
 	destination := NewTestProviderAccount(t, server.URL)
-	dst := &BlockStore{store: block_store.NewStore("held-space", overlay), forceSync: syncer.FlushNowUnordered}
+	dst := &BlockStore{ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("held-space", overlay)}, forceSync: syncer.FlushNowUnordered}
 	destination.bstores = keyed.NewKeyedRefCount(func(id string) (keyed.Routine, *bstoreTracker) {
 		return nil, &bstoreTracker{a: destination, id: id, bstoreCtr: ccontainer.NewCContainer(dst), errCh: make(chan error, 1)}
 	})
@@ -241,7 +242,7 @@ func TestCloudMigrationSpaceCopyHeld(t *testing.T) {
 		return err
 	}
 	destination := NewTestProviderAccount(t, server.URL)
-	dst := &BlockStore{store: block_store.NewStore("held-space", overlay), forceSync: flush}
+	dst := &BlockStore{ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("held-space", overlay)}, forceSync: flush}
 	destination.bstores = keyed.NewKeyedRefCount(func(id string) (keyed.Routine, *bstoreTracker) {
 		return nil, &bstoreTracker{a: destination, id: id, bstoreCtr: ccontainer.NewCContainer(dst), errCh: make(chan error, 1)}
 	})

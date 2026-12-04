@@ -167,7 +167,7 @@ func TestAccountMergeReturningSession(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		data, found, err := object.GetBlockStore().(*BlockStore).store.GetBlock(ctx, leaves[i])
+		data, found, err := object.GetBlockStore().(*BlockStore).Store.GetBlock(ctx, leaves[i])
 		releaseObject()
 		if err != nil || !found || !bytes.Equal(data, payloads[i]) {
 			t.Fatalf("returning Session lacks an independent file copy: found=%v err=%v", found, err)

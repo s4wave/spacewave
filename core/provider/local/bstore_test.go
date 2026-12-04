@@ -9,6 +9,7 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/controller/resolver"
 	"github.com/aperturerobotics/controllerbus/directive"
+	"github.com/s4wave/spacewave/core/bstore"
 	"github.com/s4wave/spacewave/core/provider"
 	"github.com/s4wave/spacewave/db/block"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
@@ -252,8 +253,7 @@ func TestLocalBlockStoreMissRoutesToSessionChildDEX(t *testing.T) {
 		block_store.CacheFill,
 	)
 	store := &BlockStore{
-		store:     block_store.NewStore("local-store", local),
-		readStore: block_store.NewStore("local-store", readOps),
+		ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("local-store", local), ReadStore: block_store.NewStore("local-store", readOps)},
 	}
 
 	// Require the first miss to fetch the block and fill it in the
@@ -331,7 +331,7 @@ func TestBlockStoreForwardsNativeOperations(t *testing.T) {
 	// Build a block store over a counting inner store.
 	ctx := context.Background()
 	inner := newBatchForwardTestStore()
-	store := &BlockStore{store: inner}
+	store := &BlockStore{ForwardingStore: bstore.ForwardingStore{Store: inner}}
 	batchData := []byte("batch")
 	batchRef, err := block.BuildBlockRef(batchData, &block.PutOpts{})
 	if err != nil {
@@ -374,8 +374,7 @@ func TestBlockStoreReadOperationSharesDecodedBlockCache(t *testing.T) {
 
 	// Begin a read operation on a store that shares that cache.
 	store := &BlockStore{
-		store:         newBatchForwardTestStore(),
-		decodedBlocks: decodedBlocks,
+		ForwardingStore: bstore.ForwardingStore{Store: newBatchForwardTestStore(), DecodedBlocks: decodedBlocks},
 	}
 	scoped, release, err := store.BeginReadOperation(ctx)
 	if err != nil {
@@ -404,8 +403,7 @@ func TestBlockStoreRmBlockInvalidatesDecodedBlockCache(t *testing.T) {
 
 	// Put a block and warm the decoded-block cache.
 	store := &BlockStore{
-		store:         newBatchForwardTestStore(),
-		decodedBlocks: decodedBlocks,
+		ForwardingStore: bstore.ForwardingStore{Store: newBatchForwardTestStore(), DecodedBlocks: decodedBlocks},
 	}
 	ref, _, err := block.PutBlock(ctx, store, &block_mock.Example{Msg: "removed"})
 	if err != nil {
@@ -442,8 +440,7 @@ func TestBlockStoreBatchTombstoneInvalidatesDecodedBlockCache(t *testing.T) {
 
 	// Put a block and warm the decoded-block cache.
 	store := &BlockStore{
-		store:         newBatchForwardTestStore(),
-		decodedBlocks: decodedBlocks,
+		ForwardingStore: bstore.ForwardingStore{Store: newBatchForwardTestStore(), DecodedBlocks: decodedBlocks},
 	}
 	ref, _, err := block.PutBlock(ctx, store, &block_mock.Example{Msg: "removed"})
 	if err != nil {
@@ -473,6 +470,6 @@ func TestBlockStoreBatchTombstoneInvalidatesDecodedBlockCache(t *testing.T) {
 // store holds completion proofs under the stage of its underlying store.
 func TestBlockStoreStageHoldsCompleteRoots(t *testing.T) {
 	block_store_testing.RequireStageHold(t, func(ops block.StoreOps) block.StoreOps {
-		return &BlockStore{store: block_store.NewStore("test", ops)}
+		return &BlockStore{ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("test", ops)}}
 	})
 }

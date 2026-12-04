@@ -29,7 +29,6 @@ import (
 	packfile_order "github.com/s4wave/spacewave/db/packfile/order"
 	packfile_store "github.com/s4wave/spacewave/db/packfile/store"
 	"github.com/s4wave/spacewave/db/volume"
-	"github.com/s4wave/spacewave/net/hash"
 	"github.com/sirupsen/logrus"
 )
 
@@ -50,10 +49,7 @@ type publicReadRemoteRefresher interface {
 
 // BlockStore wraps a block store overlay with packfile-backed cloud storage.
 type BlockStore struct {
-	// store is the inner block store overlay.
-	store block_store.Store
-	// decodedBlocks is the decoded-block cache owned by the block-store lifecycle.
-	decodedBlocks *block.DecodedBlockCache
+	bstore.ForwardingStore
 	// forceSync flushes pending dirty blocks to the cloud immediately.
 	forceSync func(ctx context.Context) error
 	// syncer coalesces block uploads with mounted SharedObject publications.
@@ -74,34 +70,14 @@ type BlockStore struct {
 	holds *leasedHolds
 }
 
-// GetID returns the inner store id.
-func (b *BlockStore) GetID() string {
-	return b.store.GetID()
-}
-
 // GetStoreParts returns the overlay of the local cache and the cloud.
 func (b *BlockStore) GetStoreParts() []block.StorePart {
-	return []block.StorePart{{Label: "overlay", Store: b.store}}
-}
-
-// GetHashType returns the inner store hash type.
-func (b *BlockStore) GetHashType() hash.HashType {
-	return b.store.GetHashType()
-}
-
-// GetSupportedFeatures returns the native feature bitset for the inner store.
-func (b *BlockStore) GetSupportedFeatures() block.StoreFeature {
-	return b.store.GetSupportedFeatures()
+	return []block.StorePart{{Label: "overlay", Store: b.Store}}
 }
 
 // GetFileSegments returns the store serving the blocks of linked files.
 func (b *BlockStore) GetFileSegments() *block_store_filesegment.Store {
 	return b.files
-}
-
-// GetDecodedBlockCache returns the lifecycle-owned decoded-block cache.
-func (b *BlockStore) GetDecodedBlockCache() *block.DecodedBlockCache {
-	return b.decodedBlocks
 }
 
 // ReclaimStorage runs a storage reclaim pass through the sync controller.
@@ -142,38 +118,30 @@ func (b *BlockStore) ListLeasedRoots(ctx context.Context, fn func(*block.BlockRe
 	return b.holds.list(ctx, fn)
 }
 
-// InvalidateDecodedBlockRef removes decoded-cache entries for ref.
-func (b *BlockStore) InvalidateDecodedBlockRef(ctx context.Context, ref *block.BlockRef) {
-	b.decodedBlocks.InvalidateRef(ctx, ref)
-}
-
 // BeginReadOperation opens a read scope on the inner store.
 func (b *BlockStore) BeginReadOperation(ctx context.Context) (block.StoreOps, func(), error) {
 	// Open the inner scope and wrap its store when it is not a full Store.
-	store, release, err := b.store.BeginReadOperation(ctx)
+	store, release, err := b.Store.BeginReadOperation(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 	scopedStore, ok := store.(block_store.Store)
 	if !ok {
-		scopedStore = block_store.NewStore(b.store.GetID(), store)
+		scopedStore = block_store.NewStore(b.Store.GetID(), store)
 	}
 
 	// Share the cache, sync and retention state with the scope.
 	return &BlockStore{
-		store:         scopedStore,
-		decodedBlocks: b.decodedBlocks,
-		forceSync:     b.forceSync,
-		syncer:        b.syncer,
-		retention:     b.retention,
-		files:         b.files,
-		holds:         b.holds,
+		ForwardingStore: bstore.ForwardingStore{
+			Store:         scopedStore,
+			DecodedBlocks: b.DecodedBlocks,
+		},
+		forceSync: b.forceSync,
+		syncer:    b.syncer,
+		retention: b.retention,
+		files:     b.files,
+		holds:     b.holds,
 	}, release, nil
-}
-
-// PutBlock forwards to the inner store.
-func (b *BlockStore) PutBlock(ctx context.Context, data []byte, opts *block.PutOpts) (*block.BlockRef, bool, error) {
-	return b.store.PutBlock(ctx, data, opts)
 }
 
 // PutBlockBatch forwards batched writes to the inner store.
@@ -193,33 +161,13 @@ func (b *BlockStore) PutBlockBatch(ctx context.Context, entries []*block.PutBatc
 	// Tombstone publication and the decoded cache are separate lower
 	// stores. Invalidate on both sides so in-flight decoded stores cannot
 	// cross the mutation boundary.
-	b.invalidateBatchTombstones(ctx, entries)
-	existed, err := b.store.PutBlockBatch(ctx, entries)
+	b.InvalidateBatchTombstones(ctx, entries)
+	existed, err := b.Store.PutBlockBatch(ctx, entries)
 	if err != nil {
 		return nil, err
 	}
-	b.invalidateBatchTombstones(ctx, entries)
+	b.InvalidateBatchTombstones(ctx, entries)
 	return existed, nil
-}
-
-// GetBlock forwards to the inner store.
-func (b *BlockStore) GetBlock(ctx context.Context, ref *block.BlockRef) ([]byte, bool, error) {
-	return b.store.GetBlock(ctx, ref)
-}
-
-// GetStoredBlock forwards to the inner store.
-func (b *BlockStore) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
-	return b.store.GetStoredBlock(ctx, ref)
-}
-
-// GetBlockExists forwards to the inner store.
-func (b *BlockStore) GetBlockExists(ctx context.Context, ref *block.BlockRef) (bool, error) {
-	return b.store.GetBlockExists(ctx, ref)
-}
-
-// GetBlockExistsBatch forwards batched existence probes to the inner store.
-func (b *BlockStore) GetBlockExistsBatch(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
-	return b.store.GetBlockExistsBatch(ctx, refs)
 }
 
 // RmBlock forwards to the inner store.
@@ -235,30 +183,11 @@ func (b *BlockStore) RmBlock(ctx context.Context, ref *block.BlockRef) error {
 	// Invalidate on both sides so in-flight decoded stores cannot cross the
 	// mutation boundary.
 	b.InvalidateDecodedBlockRef(ctx, ref)
-	if err := b.store.RmBlock(ctx, ref); err != nil {
+	if err := b.Store.RmBlock(ctx, ref); err != nil {
 		return err
 	}
 	b.InvalidateDecodedBlockRef(ctx, ref)
 	return nil
-}
-
-// invalidateBatchTombstones evicts decoded values for deleted batch entries.
-func (b *BlockStore) invalidateBatchTombstones(ctx context.Context, entries []*block.PutBatchEntry) {
-	for _, entry := range entries {
-		if entry != nil && entry.Tombstone {
-			b.InvalidateDecodedBlockRef(ctx, entry.Ref)
-		}
-	}
-}
-
-// StatBlock forwards to the inner store.
-func (b *BlockStore) StatBlock(ctx context.Context, ref *block.BlockRef) (*block.BlockStat, error) {
-	return b.store.StatBlock(ctx, ref)
-}
-
-// Sync forwards the durability barrier to the inner store.
-func (b *BlockStore) Sync(ctx context.Context) (bool, error) {
-	return b.store.Sync(ctx)
 }
 
 // ForceSync flushes any pending dirty blocks to the cloud immediately.
@@ -441,12 +370,11 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 	localID := BlockStoreID(accountID, t.id)
 	overlay := block.NewWriteCacheOverlay(ctx, le, sourceLower, dirtyUpper, sc.uploadsSettled)
 	bstoreHandle := &BlockStore{
-		store:         block_store.NewStore(localID, overlay),
-		decodedBlocks: decodedBlocks,
-		cacheStore:    filedUpper,
-		peerFills:     fillUpper,
-		cloudStore:    sourceLower,
-		files:         files,
+		ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore(localID, overlay), DecodedBlocks: decodedBlocks},
+		cacheStore:      filedUpper,
+		peerFills:       fillUpper,
+		cloudStore:      sourceLower,
+		files:           files,
 		retention: &blockPublicationRetention{
 			store: kvtx_prefixer.NewPrefixer(objStore, []byte("publication-retention/")),
 		},
@@ -856,12 +784,12 @@ func (a *ProviderAccount) MountBlockStore(ctx context.Context, ref *bstore.Block
 
 // GetRoot reads the root from the inner store.
 func (b *BlockStore) GetRoot(ctx context.Context, name string) (*block.BlockRef, error) {
-	return b.store.GetRoot(ctx, name)
+	return b.Store.GetRoot(ctx, name)
 }
 
 // ListRoots lists the roots of the inner store.
 func (b *BlockStore) ListRoots(ctx context.Context, prefix string, fn func(block.NamedRoot) error) error {
-	return b.store.ListRoots(ctx, prefix, fn)
+	return b.Store.ListRoots(ctx, prefix, fn)
 }
 
 // SetRoots moves the roots on the inner store, counting the move for the
@@ -870,18 +798,18 @@ func (b *BlockStore) SetRoots(ctx context.Context, entries []*block.PutBatchEntr
 	if b.holds != nil {
 		b.holds.noteRelease()
 	}
-	return b.store.SetRoots(ctx, entries, roots)
+	return b.Store.SetRoots(ctx, entries, roots)
 }
 
 // HoldsRoots reports whether the local cache bucket below holds roots. It
 // holds the Space's roots there: every write lands in that bucket first, and
 // only there can a local collector free it.
-func (b *BlockStore) HoldsRoots() bool { return block.HoldsRoots(b.store) }
+func (b *BlockStore) HoldsRoots() bool { return block.HoldsRoots(b.Store) }
 
 // PinRoot pins a root in the local cache bucket, recording the pin for the
 // fence answer before it takes effect.
 func (b *BlockStore) PinRoot(ctx context.Context, ref *block.BlockRef) (func(), error) {
-	take := func() (func(), error) { return block.PinRoot(ctx, b.store, ref) }
+	take := func() (func(), error) { return block.PinRoot(ctx, b.Store, ref) }
 	if b.holds == nil || ref.GetEmpty() {
 		return take()
 	}
@@ -892,7 +820,7 @@ func (b *BlockStore) PinRoot(ctx context.Context, ref *block.BlockRef) (func(), 
 // holds, sharing the cache, sync and retention state.
 func (b *BlockStore) OpenStage(ctx context.Context) (block.StoreOps, func(), error) {
 	// Open the stage in the cache bucket.
-	staged, release, err := block.OpenStage(ctx, b.store)
+	staged, release, err := block.OpenStage(ctx, b.Store)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -900,7 +828,7 @@ func (b *BlockStore) OpenStage(ctx context.Context) (block.StoreOps, func(), err
 	// Swap the store for the staged one in a copy of the handle, and record
 	// the stage for the fence answer.
 	scoped := *b
-	scoped.store = staged.(block_store.Store)
+	scoped.Store = staged.(block_store.Store)
 	if b.holds != nil {
 		release = b.holds.addStage(staged, release)
 	}
@@ -913,27 +841,27 @@ func (b *BlockStore) ReleaseRoots(ctx context.Context, refs []*block.BlockRef) e
 	if b.holds != nil && len(refs) != 0 {
 		b.holds.noteRelease()
 	}
-	return block.ReleaseRoots(ctx, b.store, refs)
+	return block.ReleaseRoots(ctx, b.Store, refs)
 }
 
 // MarkRootsComplete records completion proofs in the local cache bucket.
 func (b *BlockStore) MarkRootsComplete(ctx context.Context, roots []*block.BlockRef) error {
-	return block.MarkRootsComplete(ctx, b.store, roots)
+	return block.MarkRootsComplete(ctx, b.Store, roots)
 }
 
 // RootsComplete reads completion proofs from the local cache bucket.
 func (b *BlockStore) RootsComplete(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
-	return block.RootsComplete(ctx, b.store, refs)
+	return block.RootsComplete(ctx, b.Store, refs)
 }
 
 // HeldRoots reads which blocks the local cache bucket holds.
 func (b *BlockStore) HeldRoots(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
-	return block.HeldRoots(ctx, b.store, refs)
+	return block.HeldRoots(ctx, b.Store, refs)
 }
 
 // HoldCompleteRoots holds proved roots under the local cache bucket's stage.
 func (b *BlockStore) HoldCompleteRoots(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
-	return block.HoldCompleteRoots(ctx, b.store, refs)
+	return block.HoldCompleteRoots(ctx, b.Store, refs)
 }
 
 // Interface assertions.

@@ -212,7 +212,7 @@ func TestPairingAccountChoice(t *testing.T) {
 					t.Fatal(err)
 				}
 				t.Cleanup(releaseCopied)
-				data, found, err := copied.GetBlockStore().(*BlockStore).store.GetBlock(ctx, payloadRefs[receiving])
+				data, found, err := copied.GetBlockStore().(*BlockStore).Store.GetBlock(ctx, payloadRefs[receiving])
 				if err != nil || !found || !bytes.Equal(data, payloads[receiving]) {
 					t.Fatalf("merge completed without a durable file copy: found=%v err=%v", found, err)
 				}

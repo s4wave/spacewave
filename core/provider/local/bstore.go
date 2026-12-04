@@ -26,7 +26,6 @@ import (
 	"github.com/s4wave/spacewave/db/bucket"
 	lookup_concurrent "github.com/s4wave/spacewave/db/bucket/lookup/concurrent"
 	"github.com/s4wave/spacewave/db/volume"
-	"github.com/s4wave/spacewave/net/hash"
 	"github.com/sirupsen/logrus"
 )
 
@@ -35,16 +34,11 @@ const blockStoreBucketConfigRev = 2
 
 // BlockStore implements the bstore interface.
 type BlockStore struct {
+	bstore.ForwardingStore
 	// push sends the store's publications to its storage node, or is nil.
 	push *block_store_nodepush.Publisher
-	// store provides local writes and durability.
-	store block_store.Store
-	// readStore optionally routes uncached reads through the active Session DEX.
-	readStore block_store.Store
 	// copyStore reads like readStore without filling the local cache.
 	copyStore block.StoreOps
-	// decodedBlocks is the decoded-block cache owned by the block-store lifecycle.
-	decodedBlocks *block.DecodedBlockCache
 	// placement is the store's storage backend and upload queue.
 	placement *placementState
 }
@@ -57,21 +51,6 @@ type childListReader interface {
 	HasChildLists(ctx context.Context, refs []*block.BlockRef) ([]bool, error)
 }
 
-// GetID returns the inner store id.
-func (b *BlockStore) GetID() string {
-	return b.store.GetID()
-}
-
-// GetHashType returns the inner store hash type.
-func (b *BlockStore) GetHashType() hash.HashType {
-	return b.store.GetHashType()
-}
-
-// GetSupportedFeatures returns the native feature bitset for the inner store.
-func (b *BlockStore) GetSupportedFeatures() block.StoreFeature {
-	return b.store.GetSupportedFeatures()
-}
-
 // GetFileSegments returns the store serving the blocks of linked files, or
 // nil when the store cannot link files: a store whose SQL backend is primary
 // reads through sqlPrimaryStores, which has no file tier.
@@ -80,16 +59,6 @@ func (b *BlockStore) GetFileSegments() *block_store_filesegment.Store {
 		return nil
 	}
 	return b.placement.fileSegments
-}
-
-// GetDecodedBlockCache returns the lifecycle-owned decoded-block cache.
-func (b *BlockStore) GetDecodedBlockCache() *block.DecodedBlockCache {
-	return b.decodedBlocks
-}
-
-// InvalidateDecodedBlockRef removes decoded-cache entries for ref.
-func (b *BlockStore) InvalidateDecodedBlockRef(ctx context.Context, ref *block.BlockRef) {
-	b.decodedBlocks.InvalidateRef(ctx, ref)
 }
 
 // UploadedBefore reports whether the storage backend holds every block written
@@ -147,20 +116,13 @@ func (b *BlockStore) GetCopySource() block.StoreOps {
 	if b.copyStore != nil {
 		return b.copyStore
 	}
-	return b.readOwner()
-}
-
-func (b *BlockStore) readOwner() block_store.Store {
-	if b.readStore != nil {
-		return b.readStore
-	}
-	return b.store
+	return b.ReadOwner()
 }
 
 // BeginReadOperation opens a read scope on the inner store.
 func (b *BlockStore) BeginReadOperation(ctx context.Context) (block.StoreOps, func(), error) {
 	// Open a read scope and return it as a block store bound to this placement.
-	owner := b.readOwner()
+	owner := b.ReadOwner()
 	store, release, err := owner.BeginReadOperation(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -169,86 +131,46 @@ func (b *BlockStore) BeginReadOperation(ctx context.Context) (block.StoreOps, fu
 	if !ok {
 		scopedStore = block_store.NewStore(owner.GetID(), store)
 	}
-	if b.readStore != nil {
+	if b.ReadStore != nil {
 		return &BlockStore{
-			store:         b.store,
-			readStore:     scopedStore,
-			copyStore:     b.copyStore,
-			decodedBlocks: b.decodedBlocks,
-			placement:     b.placement,
+			ForwardingStore: bstore.ForwardingStore{
+				Store:         b.Store,
+				ReadStore:     scopedStore,
+				DecodedBlocks: b.DecodedBlocks,
+			},
+			copyStore: b.copyStore,
+			placement: b.placement,
 		}, release, nil
 	}
-	return &BlockStore{store: scopedStore, decodedBlocks: b.decodedBlocks, placement: b.placement}, release, nil
-}
-
-// PutBlock forwards to the inner store.
-func (b *BlockStore) PutBlock(ctx context.Context, data []byte, opts *block.PutOpts) (*block.BlockRef, bool, error) {
-	return b.store.PutBlock(ctx, data, opts)
+	return &BlockStore{
+		ForwardingStore: bstore.ForwardingStore{
+			Store:         scopedStore,
+			DecodedBlocks: b.DecodedBlocks,
+		},
+		placement: b.placement,
+	}, release, nil
 }
 
 // PutBlockBatch forwards batched writes to the inner store.
 func (b *BlockStore) PutBlockBatch(ctx context.Context, entries []*block.PutBatchEntry) ([]bool, error) {
-	existed, err := b.store.PutBlockBatch(ctx, entries)
+	existed, err := b.Store.PutBlockBatch(ctx, entries)
 	if err != nil {
 		return nil, err
 	}
 
 	// Batch tombstones bypass RmBlock, so the provider wrapper must invalidate
 	// decoded entries here before any future read can reuse stale content.
-	b.invalidateBatchTombstones(ctx, entries)
+	b.InvalidateBatchTombstones(ctx, entries)
 	return existed, nil
-}
-
-// GetBlock forwards to the configured Session read store.
-func (b *BlockStore) GetBlock(ctx context.Context, ref *block.BlockRef) ([]byte, bool, error) {
-	return b.readOwner().GetBlock(ctx, ref)
-}
-
-// GetStoredBlock forwards to the inner store.
-func (b *BlockStore) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
-	return b.readOwner().GetStoredBlock(ctx, ref)
-}
-
-// GetStoredBlockBatch forwards the batch to the configured Session read store.
-func (b *BlockStore) GetStoredBlockBatch(ctx context.Context, refs []*block.BlockRef, fn block.StoredBlockFunc) error {
-	return block.GetStoredBlockBatch(ctx, b.readOwner(), refs, fn)
-}
-
-// GetBlockExists forwards to the configured Session read store.
-func (b *BlockStore) GetBlockExists(ctx context.Context, ref *block.BlockRef) (bool, error) {
-	return b.readOwner().GetBlockExists(ctx, ref)
-}
-
-// GetBlockExistsBatch forwards batched existence probes to the configured read store.
-func (b *BlockStore) GetBlockExistsBatch(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
-	return b.readOwner().GetBlockExistsBatch(ctx, refs)
 }
 
 // RmBlock forwards to the inner store.
 func (b *BlockStore) RmBlock(ctx context.Context, ref *block.BlockRef) error {
-	if err := b.store.RmBlock(ctx, ref); err != nil {
+	if err := b.Store.RmBlock(ctx, ref); err != nil {
 		return err
 	}
 	b.InvalidateDecodedBlockRef(ctx, ref)
 	return nil
-}
-
-func (b *BlockStore) invalidateBatchTombstones(ctx context.Context, entries []*block.PutBatchEntry) {
-	for _, entry := range entries {
-		if entry != nil && entry.Tombstone {
-			b.InvalidateDecodedBlockRef(ctx, entry.Ref)
-		}
-	}
-}
-
-// StatBlock forwards to the configured Session read store.
-func (b *BlockStore) StatBlock(ctx context.Context, ref *block.BlockRef) (*block.BlockStat, error) {
-	return b.readOwner().StatBlock(ctx, ref)
-}
-
-// Sync forwards the durability barrier to the inner store.
-func (b *BlockStore) Sync(ctx context.Context) (bool, error) {
-	return b.store.Sync(ctx)
 }
 
 // NewBlockStoreRef builds a new BlockStoreRef.
@@ -597,11 +519,9 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 
 	// Build the handle over the local store and its read paths.
 	bstoreHandle := &BlockStore{
-		store:         localStore,
-		readStore:     block_store.NewStore(blockStoreLocalID, reads),
-		copyStore:     copies,
-		decodedBlocks: decodedBlocks,
-		placement:     placement,
+		ForwardingStore: bstore.ForwardingStore{Store: localStore, ReadStore: block_store.NewStore(blockStoreLocalID, reads), DecodedBlocks: decodedBlocks},
+		copyStore:       copies,
+		placement:       placement,
 	}
 
 	// Push publications to the storage node, for a store the account

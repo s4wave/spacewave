@@ -205,7 +205,7 @@ func TestAccountReplicaCopyRetainsCompletedSubtrees(t *testing.T) {
 	// Copying twice copies the graph once.
 	local := dstSO.GetBlockStore()
 	destination := &replicaDestination{SharedObject: so, store: &BlockStore{
-		store: block_store.NewStore("destination", local), readStore: so.GetBlockStore(),
+		ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("destination", local), ReadStore: so.GetBlockStore()},
 	}}
 	for i := range 2 {
 		progress := &AccountReplicaCopyState{Head: head}
@@ -248,7 +248,7 @@ func TestAccountReplicaCopyBatchesProofReads(t *testing.T) {
 	// Copy the source graph into the destination, counting proof reads.
 	counted := &proofCountingStore{Store: block_store.NewStore("destination", dstSO.GetBlockStore())}
 	destination := &replicaDestination{SharedObject: so, store: &BlockStore{
-		store: counted, readStore: so.GetBlockStore(),
+		ForwardingStore: bstore.ForwardingStore{Store: counted, ReadStore: so.GetBlockStore()},
 	}}
 	progress := &AccountReplicaCopyState{Head: head}
 	if err := account.copyAccountWorld(ctx, destination, progress, &knownAbsent{}, func() {}, linkedCopy{}); err != nil {
@@ -302,7 +302,7 @@ func TestAccountReplicaCopySkipsHeldSubtree(t *testing.T) {
 
 	// Copy the graph, counting the blocks it visits.
 	destination := &replicaDestination{SharedObject: so, store: &BlockStore{
-		store: block_store.NewStore("destination", dstSO.GetBlockStore()), readStore: source,
+		ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("destination", dstSO.GetBlockStore()), ReadStore: source},
 	}}
 	progress := &AccountReplicaCopyState{Head: head}
 	if err := account.copyAccountWorld(ctx, destination, progress, &knownAbsent{}, func() {}, linkedCopy{}); err != nil {
@@ -373,7 +373,8 @@ func TestAccountReplicaCopyWaitsOnUnknownRefs(t *testing.T) {
 	// Read the source through a store that drops every block's refs.
 	source := &refsUnknownStore{StoreOps: so.GetBlockStore()}
 	destination := &replicaDestination{SharedObject: so, store: &BlockStore{
-		store: newBatchForwardTestStore(), copyStore: source,
+		ForwardingStore: bstore.ForwardingStore{Store: newBatchForwardTestStore()},
+		copyStore:       source,
 	}}
 	local, releaseLocal, err := so.AccessLocalStateStore(ctx, "account-replica-copy-test", nil)
 	if err != nil {
@@ -423,7 +424,8 @@ func TestAccountReplicaCopyKeepsProofsAroundHoles(t *testing.T) {
 			dstSO, _ := mountEmptyReplicaDestination(ctx, t)
 			source := &holeStore{StoreOps: so.GetBlockStore(), hole: leaf, err: holeErr}
 			destination := &replicaDestination{SharedObject: so, store: &BlockStore{
-				store: block_store.NewStore("destination", dstSO.GetBlockStore()), copyStore: source,
+				ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("destination", dstSO.GetBlockStore())},
+				copyStore:       source,
 			}}
 
 			// Each walk finishes and records the leaf.
@@ -498,9 +500,8 @@ func TestAccountReplicaCopyBlockedWaitsOutHeads(t *testing.T) {
 	unheld := unheldPuts(dstAccount.GetVolume())
 	source := &holeStore{StoreOps: so.GetBlockStore(), hole: leaf, err: block.ErrNotFound}
 	destination := &replicaDestination{SharedObject: so, store: &BlockStore{
-		store:     block_store.NewStore("destination", dstSO.GetBlockStore()),
-		readStore: block_store.NewStore("destination-read", source),
-		copyStore: source,
+		ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("destination", dstSO.GetBlockStore()), ReadStore: block_store.NewStore("destination-read", source)},
+		copyStore:       source,
 	}}
 	local, releaseLocal, err := so.AccessLocalStateStore(ctx, "account-replica-copy-test", nil)
 	if err != nil {
@@ -888,7 +889,7 @@ func TestAccountReplicaCopyVerifiesListedRefs(t *testing.T) {
 			// Copy from a source that cuts that child from the root's list.
 			listed := &cutListStore{StoreOps: source, cut: head.GetRootRef()}
 			destination := &replicaDestination{SharedObject: so, store: &BlockStore{
-				store: block_store.NewStore("destination", local), readStore: block_store.NewStore("source", listed),
+				ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("destination", local), ReadStore: block_store.NewStore("source", listed)},
 			}}
 			progress := &AccountReplicaCopyState{Head: head}
 			if err := account.copyAccountWorld(ctx, destination, progress, &knownAbsent{}, func() {}, linkedCopy{}); err != nil {

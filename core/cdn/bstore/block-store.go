@@ -12,7 +12,6 @@ import (
 	"github.com/s4wave/spacewave/core/cdn"
 	"github.com/s4wave/spacewave/db/block"
 	block_store "github.com/s4wave/spacewave/db/block/store"
-	block_store_filesegment "github.com/s4wave/spacewave/db/block/store/filesegment"
 	packfile_store "github.com/s4wave/spacewave/db/packfile/store"
 	"github.com/s4wave/spacewave/net/hash"
 )
@@ -22,6 +21,7 @@ import (
 // HTTP Range opener. Writes return ErrReadOnly. The cached root pointer is
 // refreshed lazily when the TTL expires or Invalidate is called.
 type CdnBlockStore struct {
+	bstore.NoopReclaim
 	opts     Options
 	root     *RootPointerFetcher
 	opener   packfile_store.Opener
@@ -119,34 +119,9 @@ func (s *CdnBlockStore) GetSupportedFeatures() block.StoreFeature {
 	return 0
 }
 
-// GetFileSegments returns nil: the store links no files.
-func (s *CdnBlockStore) GetFileSegments() *block_store_filesegment.Store {
-	return nil
-}
-
 // GetDecodedBlockCache returns the lifecycle-owned decoded-block cache.
 func (s *CdnBlockStore) GetDecodedBlockCache() *block.DecodedBlockCache {
 	return s.decodedBlocks
-}
-
-// ReclaimStorage returns zero: the CDN block store is read-only.
-func (s *CdnBlockStore) ReclaimStorage(context.Context, bstore.ReclaimFence) (time.Time, error) {
-	return time.Time{}, nil
-}
-
-// ProbeSequence returns zero: the CDN block store uploads nothing.
-func (s *CdnBlockStore) ProbeSequence() uint64 {
-	return 0
-}
-
-// ListLeasedRoots lists none: the CDN block store is read-only.
-func (s *CdnBlockStore) ListLeasedRoots(context.Context, func(*block.BlockRef) error) error {
-	return nil
-}
-
-// HoldReleases returns zero: the CDN block store lists no leased roots.
-func (s *CdnBlockStore) HoldReleases() uint64 {
-	return 0
 }
 
 // BeginReadOperation returns the CDN block store as the scoped read handle.

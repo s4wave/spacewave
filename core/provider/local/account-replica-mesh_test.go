@@ -70,7 +70,7 @@ func TestAccountReplicaMesh(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer releaseSO()
-	data, found, err := so.GetBlockStore().(*BlockStore).store.GetBlock(ctx, leaf)
+	data, found, err := so.GetBlockStore().(*BlockStore).Store.GetBlock(ctx, leaf)
 	if err != nil || !found || !bytes.Equal(data, payload) {
 		t.Fatalf("third replica lacks the original payload: found=%v err=%v", found, err)
 	}
@@ -81,7 +81,7 @@ func TestAccountReplicaMesh(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer releaseSource()
-	assertSameBlockGraph(ctx, t, source.GetBlockStore(), so.GetBlockStore().(*BlockStore).store, replicaWorldHead(ctx, t, source).GetRootRef())
+	assertSameBlockGraph(ctx, t, source.GetBlockStore(), so.GetBlockStore().(*BlockStore).Store, replicaWorldHead(ctx, t, source).GetRootRef())
 
 	// A Space created on the third replica reaches B without A or new pairing.
 	later, err := c.CreateSharedObject(ctx, ulid.NewULID(), &sobject.SharedObjectMeta{BodyType: "space"}, "", "")

@@ -10,6 +10,7 @@ import (
 	bus_bridge "github.com/aperturerobotics/controllerbus/bus/bridge"
 	bus_inmem "github.com/aperturerobotics/controllerbus/bus/inmem"
 	directive_controller "github.com/aperturerobotics/controllerbus/directive/controller"
+	"github.com/s4wave/spacewave/core/bstore"
 	"github.com/s4wave/spacewave/db/block"
 	block_store "github.com/s4wave/spacewave/db/block/store"
 	"github.com/sirupsen/logrus"
@@ -53,8 +54,7 @@ func TestLocalBlockStoreNetworkLookupUsesLocalOwner(t *testing.T) {
 			block_store.CacheFill,
 		)
 		store := &BlockStore{
-			store:     local,
-			readStore: block_store.NewStore(storeID, readOps),
+			ForwardingStore: bstore.ForwardingStore{Store: local, ReadStore: block_store.NewStore(storeID, readOps)},
 		}
 
 		// Look up the missing block without blocking the synthetic clock.

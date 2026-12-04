@@ -8,6 +8,7 @@ import (
 	"time"
 
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
+	"github.com/s4wave/spacewave/core/bstore"
 	"github.com/s4wave/spacewave/db/block"
 	block_store "github.com/s4wave/spacewave/db/block/store"
 	block_store_writeback "github.com/s4wave/spacewave/db/block/store/writeback"
@@ -46,8 +47,8 @@ func TestPackaheadReserveRefusesPut(t *testing.T) {
 	tracker, _ := any(vol).(childListReader)
 	p := &placementState{wb: wb, local: packed, packed: packed, tracker: tracker}
 	p.backend.Store(&account_settings.StorageBackend{Id: "packs"})
-	b := &BlockStore{store: block_store.NewStore("local", wb), decodedBlocks: block.NewDecodedBlockCache(), placement: p}
-	t.Cleanup(b.decodedBlocks.Close)
+	b := &BlockStore{ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("local", wb), DecodedBlocks: block.NewDecodedBlockCache()}, placement: p}
+	t.Cleanup(b.DecodedBlocks.Close)
 
 	// put writes one new block.
 	put := func(data string) error {

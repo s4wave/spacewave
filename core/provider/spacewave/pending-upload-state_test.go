@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/core/bstore"
 	"github.com/s4wave/spacewave/core/provider/spacewave/packfile/manifest"
 	"github.com/s4wave/spacewave/db/block"
 	block_store "github.com/s4wave/spacewave/db/block/store"
@@ -299,10 +300,10 @@ func TestSessionPeerFillClosesAttestGate(t *testing.T) {
 	writes, fills := syncer.markCache(syncer.upper)
 	cloud := newSyncTestBlockStore()
 	store := &BlockStore{
-		store:      block_store.NewStore("test", block.NewWriteCacheOverlay(ctx, nil, cloud, writes, syncer.uploadsSettled)),
-		cacheStore: syncer.upper,
-		peerFills:  fills,
-		cloudStore: cloud,
+		ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("test", block.NewWriteCacheOverlay(ctx, nil, cloud, writes, syncer.uploadsSettled))},
+		cacheStore:      syncer.upper,
+		peerFills:       fills,
+		cloudStore:      cloud,
 	}
 	if settled, err := syncer.uploadsSettled(ctx); err != nil || !settled {
 		t.Fatalf("empty cache settled %v err %v, want settled", settled, err)
@@ -356,7 +357,7 @@ func TestSessionPeerFillClosesAttestGate(t *testing.T) {
 
 	// Write a block the catalog holds: it stays queued while no index of the
 	// catalog is resident, since the gate loads none.
-	heldRef, _, err := store.store.PutBlock(ctx, []byte("catalog-held"), nil)
+	heldRef, _, err := store.Store.PutBlock(ctx, []byte("catalog-held"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

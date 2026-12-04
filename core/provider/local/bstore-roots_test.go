@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/s4wave/spacewave/core/bstore"
 	"github.com/s4wave/spacewave/db/block"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
 	block_store "github.com/s4wave/spacewave/db/block/store"
@@ -27,7 +28,7 @@ func TestPinRootUnknownRefs(t *testing.T) {
 		t.Fatal(err)
 	}
 	destination := newBatchForwardTestStore()
-	store := &BlockStore{store: destination, readStore: source}
+	store := &BlockStore{ForwardingStore: bstore.ForwardingStore{Store: destination, ReadStore: source}}
 
 	// Refuse the pin before writing a block with unknown references.
 	release, err := store.PinRoot(ctx, ref)
@@ -69,7 +70,7 @@ func TestSetRootsBringsRemoteRootBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = vol.Close() })
-	store := &BlockStore{store: block_store.NewStore("dest", vol), readStore: source}
+	store := &BlockStore{ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("dest", vol), ReadStore: source}}
 
 	// The move stores the root block locally, and collection keeps it.
 	if err := store.SetRoots(ctx, nil, []block.NamedRoot{{Name: "replay-base", Ref: root}}); err != nil {
@@ -101,7 +102,7 @@ func TestSetRootsBringsRemoteRootBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	bkt := volume_controller.NewBucketStore(vol, &bucket.Config{Id: "dest", Rev: 1})
-	pinned := &BlockStore{store: block_store.NewStore("dest", bkt), readStore: source}
+	pinned := &BlockStore{ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("dest", bkt), ReadStore: source}}
 	release, err := pinned.PinRoot(ctx, leaf)
 	if err != nil {
 		t.Fatalf("pin of a block only the read path holds: %v", err)

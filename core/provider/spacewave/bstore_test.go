@@ -15,6 +15,7 @@ import (
 
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	packedmsg "github.com/s4wave/spacewave/bldr/util/packedmsg"
+	"github.com/s4wave/spacewave/core/bstore"
 	alpha_cdn "github.com/s4wave/spacewave/core/cdn"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/db/block"
@@ -164,8 +165,7 @@ func TestPublicReadRemoteRefreshInvalidatesDecodedCache(t *testing.T) {
 	// Store a block in a provider store sharing that cache.
 	inner := newWrapperForwardTestStore("test", 0)
 	store := &BlockStore{
-		store:         inner,
-		decodedBlocks: decodedBlocks,
+		ForwardingStore: bstore.ForwardingStore{Store: inner, DecodedBlocks: decodedBlocks},
 	}
 	ref, _, err := block.PutBlock(ctx, store, &block_mock.Example{Msg: "cached"})
 	if err != nil {
@@ -304,7 +304,7 @@ var (
 func TestBlockStoreForwardsNativeOperations(t *testing.T) {
 	ctx := context.Background()
 	inner := newWrapperForwardTestStore("test", 0)
-	store := &BlockStore{store: inner}
+	store := &BlockStore{ForwardingStore: bstore.ForwardingStore{Store: inner}}
 	ref, err := block.BuildBlockRef([]byte("batch"), nil)
 	if err != nil {
 		t.Fatalf("BuildBlockRef failed: %v", err)
@@ -342,8 +342,7 @@ func TestBlockStoreReadOperationSharesDecodedBlockCache(t *testing.T) {
 	defer decodedBlocks.Close()
 
 	store := &BlockStore{
-		store:         newWrapperForwardTestStore("test", 0),
-		decodedBlocks: decodedBlocks,
+		ForwardingStore: bstore.ForwardingStore{Store: newWrapperForwardTestStore("test", 0), DecodedBlocks: decodedBlocks},
 	}
 	scoped, release, err := store.BeginReadOperation(ctx)
 	if err != nil {
@@ -369,8 +368,7 @@ func TestBlockStoreRmBlockInvalidatesDecodedBlockCache(t *testing.T) {
 	defer decodedBlocks.Close()
 
 	store := &BlockStore{
-		store:         newWrapperForwardTestStore("test", 0),
-		decodedBlocks: decodedBlocks,
+		ForwardingStore: bstore.ForwardingStore{Store: newWrapperForwardTestStore("test", 0), DecodedBlocks: decodedBlocks},
 	}
 	ref, _, err := block.PutBlock(ctx, store, &block_mock.Example{Msg: "removed"})
 	if err != nil {
@@ -401,8 +399,7 @@ func TestBlockStoreBatchTombstoneInvalidatesDecodedBlockCache(t *testing.T) {
 	defer decodedBlocks.Close()
 
 	store := &BlockStore{
-		store:         newWrapperForwardTestStore("test", 0),
-		decodedBlocks: decodedBlocks,
+		ForwardingStore: bstore.ForwardingStore{Store: newWrapperForwardTestStore("test", 0), DecodedBlocks: decodedBlocks},
 	}
 	ref, _, err := block.PutBlock(ctx, store, &block_mock.Example{Msg: "removed"})
 	if err != nil {
@@ -976,7 +973,7 @@ func TestBlockStoreParts(t *testing.T) {
 	cloud := &sourceTrackingStore{ForwardRoots: block.ForwardRoots{StoreOps: block_mock.NewMockStore(0)}}
 	cache := block_store_writeback.NewMarkingStore(block_mock.NewMockStore(0), nil)
 	handle := &BlockStore{
-		store: block_store.NewStore("test", block.NewWriteCacheOverlay(ctx, le, cloud, cache, nil)),
+		ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("test", block.NewWriteCacheOverlay(ctx, le, cloud, cache, nil))},
 	}
 
 	// Walk the handle, the id wrapper and the overlay.
@@ -1008,7 +1005,7 @@ func TestBlockStoreListsLeasedRoots(t *testing.T) {
 	}
 	defer vol.Close()
 	bkt := volume_controller.NewBucketStore(vol, &bucket.Config{Id: "space"})
-	store := &BlockStore{store: block_store.NewStore("space", bkt), holds: newLeasedHolds()}
+	store := &BlockStore{ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("space", bkt)}, holds: newLeasedHolds()}
 	listed := func() map[string]bool {
 		got := make(map[string]bool)
 		err := store.ListLeasedRoots(ctx, func(ref *block.BlockRef) error {
