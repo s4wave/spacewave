@@ -3,6 +3,7 @@ package cdn_bstore
 import (
 	"context"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/aperturerobotics/util/broadcast"
@@ -11,6 +12,7 @@ import (
 	"github.com/s4wave/spacewave/core/cdn"
 	"github.com/s4wave/spacewave/db/block"
 	block_store "github.com/s4wave/spacewave/db/block/store"
+	"github.com/s4wave/spacewave/db/kvtx"
 	block_hash "github.com/s4wave/spacewave/net/hash"
 )
 
@@ -35,6 +37,15 @@ type SuppliedBlockStore struct {
 	spaceID string
 	// pointerTTL is the age at which a read re-fetches the pointer.
 	pointerTTL time.Duration
+	// pointerStore keeps the last admitted pointer across restarts, or nil.
+	pointerStore kvtx.Store
+
+	// fetchMtx serializes pointer fetches, so the floor is restored before
+	// the first one and the stored pointer is never replaced by an older
+	// one.
+	fetchMtx sync.Mutex
+	// restored is set once the floor was restored from pointerStore.
+	restored bool
 
 	// bcast guards the cached pointer and its fetch state.
 	bcast broadcast.Broadcast
@@ -72,10 +83,11 @@ func NewSuppliedBlockStore(opts SuppliedOptions) (*SuppliedBlockStore, error) {
 		ttl = DefaultPointerTTL
 	}
 	return &SuppliedBlockStore{
-		store:      opts.Store,
-		root:       NewRootPointerFetcher(cli, RootPointerBaseURL(opts.CdnBaseURL, opts.RootPointerBaseURL), opts.SpaceID, NewPointerTrust(opts.SpaceID, opts.CheckpointSigners)),
-		spaceID:    opts.SpaceID,
-		pointerTTL: ttl,
+		store:        opts.Store,
+		root:         NewRootPointerFetcher(cli, RootPointerBaseURL(opts.CdnBaseURL, opts.RootPointerBaseURL), opts.SpaceID, NewPointerTrust(opts.SpaceID, opts.CheckpointSigners)),
+		spaceID:      opts.SpaceID,
+		pointerTTL:   ttl,
+		pointerStore: opts.PointerStore,
 	}, nil
 }
 
@@ -104,22 +116,40 @@ func (s *SuppliedBlockStore) Pointer() *cdn.CdnRootPointer {
 }
 
 // Refresh forces a re-fetch of the root pointer.
-// Returns the new pointer (nil if the CDN Space is empty).
+// Returns the new pointer (nil if the CDN Space is empty). The first Refresh
+// raises the checkpoint floor to the stored pointer, and each changed pointer
+// is stored, so a restarted reader refuses a checkpoint older than one it read
+// before. Storing is best effort: a failure leaves the pointer read.
 func (s *SuppliedBlockStore) Refresh(ctx context.Context) (*cdn.CdnRootPointer, error) {
+	// Restore the floor before the first fetch, one fetch at a time.
+	s.fetchMtx.Lock()
+	defer s.fetchMtx.Unlock()
+	if !s.restored {
+		restorePointerFloor(ctx, s.root.Trust(), s.pointerStore)
+		s.restored = true
+	}
+
 	// Fetch the root pointer from the CDN.
 	ptr, err := s.root.Fetch(ctx)
 	if err != nil {
 		return nil, err
 	}
+
 	// Publish a changed pointer to watchers.
+	var changed bool
 	s.bcast.HoldLock(func(broadcastFn func(), _ func() <-chan struct{}) {
-		changed := !ptr.EqualVT(s.pointer)
+		changed = !ptr.EqualVT(s.pointer)
 		s.pointer = ptr
 		s.pointerTime = time.Now()
 		if changed {
 			broadcastFn()
 		}
 	})
+
+	// Store the changed pointer as the floor for the next start.
+	if changed {
+		_ = writeStoredPointer(ctx, s.pointerStore, ptr)
+	}
 	return ptr, nil
 }
 

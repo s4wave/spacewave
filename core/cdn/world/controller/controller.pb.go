@@ -94,6 +94,12 @@ type Config struct {
 	// whoever serves the pointer cannot substitute or roll back the World. An
 	// empty list reads every pointer unverified.
 	CheckpointSignerPeerIds []string `protobuf:"bytes,10,rep,name=checkpoint_signer_peer_ids,json=checkpointSignerPeerIds,proto3" json:"checkpointSignerPeerIds,omitempty"`
+	// PointerVolumeId keeps a supplied mount's last admitted root pointer in an
+	// object store on that volume, so its checkpoint floor survives a restart
+	// and a restarted mount refuses a checkpoint older than one it read before.
+	// It applies only with supplied_block_store_id: a mount that owns its CDN
+	// store keeps the pointer on cache_block_store_id's volume.
+	PointerVolumeId string `protobuf:"bytes,11,opt,name=pointer_volume_id,json=pointerVolumeId,proto3" json:"pointerVolumeId,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -172,6 +178,13 @@ func (x *Config) GetCheckpointSignerPeerIds() []string {
 	return nil
 }
 
+func (x *Config) GetPointerVolumeId() string {
+	if x != nil {
+		return x.PointerVolumeId
+	}
+	return ""
+}
+
 func (m *RefreshRequest) CloneVT() *RefreshRequest {
 	if m == nil {
 		return (*RefreshRequest)(nil)
@@ -218,6 +231,7 @@ func (m *Config) CloneVT() *Config {
 	r.SuppliedBlockStoreId = m.SuppliedBlockStoreId
 	r.RootPointerBaseUrl = m.RootPointerBaseUrl
 	r.PrivateSpace = m.PrivateSpace
+	r.PointerVolumeId = m.PointerVolumeId
 	r.CheckpointSignerPeerIds = protobuf_go_lite.CloneSlice(m.CheckpointSignerPeerIds)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -303,6 +317,9 @@ func (this *Config) EqualVT(that *Config) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualSlice(this.CheckpointSignerPeerIds, that.CheckpointSignerPeerIds) {
+		return false
+	}
+	if this.PointerVolumeId != that.PointerVolumeId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -458,6 +475,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("checkpointSignerPeerIds")
 		s.WriteStringArray(x.CheckpointSignerPeerIds)
 	}
+	if x.PointerVolumeId != "" || s.HasField("pointerVolumeId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pointerVolumeId")
+		s.WriteString(x.PointerVolumeId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -509,6 +531,9 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				return
 			}
 			x.CheckpointSignerPeerIds = s.ReadStringArray()
+		case "pointer_volume_id", "pointerVolumeId":
+			s.AddField("pointer_volume_id")
+			x.PointerVolumeId = s.ReadString()
 		}
 	})
 }
@@ -621,6 +646,11 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.PointerVolumeId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PointerVolumeId)
+		i--
+		dAtA[i] = 0x5a
+	}
 	if len(m.CheckpointSignerPeerIds) > 0 {
 		for iNdEx := len(m.CheckpointSignerPeerIds) - 1; iNdEx >= 0; iNdEx-- {
 			i = protobuf_go_lite.EncodeString(dAtA, i, m.CheckpointSignerPeerIds[iNdEx])
@@ -714,6 +744,7 @@ func (m *Config) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RootPointerBaseUrl)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.PrivateSpace)
 	n += protobuf_go_lite.SizeStringSlice(1, m.CheckpointSignerPeerIds)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PointerVolumeId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -801,6 +832,10 @@ func (x *Config) MarshalProtoText() string {
 			protobuf_go_lite.TextWriteString(&sb, v)
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.PointerVolumeId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "pointer_volume_id")
+		protobuf_go_lite.TextWriteString(&sb, x.PointerVolumeId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1034,6 +1069,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.CheckpointSignerPeerIds = append(m.CheckpointSignerPeerIds, v)
+		case 11:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PointerVolumeId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PointerVolumeId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

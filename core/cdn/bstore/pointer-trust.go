@@ -31,11 +31,11 @@ var ErrRootPointerRollback = errors.New("cdn root pointer is behind a checkpoint
 type PointerTrust struct {
 	// spaceID is the Space each checkpoint must be bound to.
 	spaceID string
-	// signers are the trusted signer peer IDs.
-	signers []string
 
-	// mtx guards height and hash.
+	// mtx guards signers, admitted, height and hash.
 	mtx sync.Mutex
+	// signers is the set of trusted signer peer IDs.
+	signers map[string]struct{}
 	// admitted is set once a checkpoint was admitted.
 	admitted bool
 	// height and hash identify the highest admitted checkpoint.
@@ -49,11 +49,31 @@ func NewPointerTrust(spaceID string, signers []peer.ID) *PointerTrust {
 	if len(signers) == 0 {
 		return nil
 	}
-	ids := make([]string, len(signers))
-	for i, signer := range signers {
-		ids[i] = signer.String()
+	return &PointerTrust{spaceID: spaceID, signers: signerIDs(signers)}
+}
+
+// SetSigners replaces the trusted signers, such as when the set of peers
+// allowed to write the Space changes. The admitted floor stays, so a new
+// signer moves the Space only forward. An empty list trusts no signer, and
+// every later pointer is refused. Unlike NewPointerTrust, it needs a non-nil
+// trust: a reader built without signers stays unverified.
+func (t *PointerTrust) SetSigners(signers []peer.ID) {
+	// Format the signers before taking the lock.
+	ids := signerIDs(signers)
+
+	// Replace the signers the next Admit checks.
+	t.mtx.Lock()
+	t.signers = ids
+	t.mtx.Unlock()
+}
+
+// signerIDs returns the set of the signers' string forms.
+func signerIDs(signers []peer.ID) map[string]struct{} {
+	ids := make(map[string]struct{}, len(signers))
+	for _, signer := range signers {
+		ids[signer.String()] = struct{}{}
 	}
-	return &PointerTrust{spaceID: spaceID, signers: ids}
+	return ids
 }
 
 // Admit checks ptr and raises the admitted floor to its checkpoint. A nil ptr,
@@ -83,14 +103,14 @@ func (t *PointerTrust) Admit(ptr *cdn.CdnRootPointer) error {
 	if err != nil {
 		return errors.Wrap(ErrRootPointerUntrusted, err.Error())
 	}
-	if !slices.ContainsFunc(signers, func(signer string) bool { return slices.Contains(t.signers, signer) }) {
+	t.mtx.Lock()
+	defer t.mtx.Unlock()
+	if !slices.ContainsFunc(signers, func(signer string) bool { _, ok := t.signers[signer]; return ok }) {
 		return ErrRootPointerUntrusted
 	}
 
 	// Refuse a lower or conflicting checkpoint, then raise the floor.
 	height, hash := inner.GetHeight(), checkpoint.Hash()
-	t.mtx.Lock()
-	defer t.mtx.Unlock()
 	if t.admitted && (height < t.height || height == t.height && !bytes.Equal(hash, t.hash)) {
 		return errors.Wrapf(ErrRootPointerRollback, "checkpoint height %d, admitted %d", height, t.height)
 	}

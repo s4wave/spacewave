@@ -105,6 +105,14 @@ export interface Config {
    * empty list reads every pointer unverified.
    */
   checkpointSignerPeerIds?: string[]
+  /**
+   * PointerVolumeId keeps a supplied mount's last admitted root pointer in an
+   * object store on that volume, so its checkpoint floor survives a restart
+   * and a restarted mount refuses a checkpoint older than one it read before.
+   * It applies only with supplied_block_store_id: a mount that owns its CDN
+   * store keeps the pointer on cache_block_store_id's volume.
+   */
+  pointerVolumeId?: string
 }
 
 export const Config: MessageType<Config> =
@@ -121,5 +129,6 @@ export const Config: MessageType<Config> =
       [8, 'root_pointer_base_url', 9],
       [9, 'private_space', 8],
       [10, 'checkpoint_signer_peer_ids', 9, 1],
+      [11, 'pointer_volume_id', 9],
     ],
   )

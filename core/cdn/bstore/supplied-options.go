@@ -5,6 +5,7 @@ import (
 	"time"
 
 	block_store "github.com/s4wave/spacewave/db/block/store"
+	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/net/peer"
 )
 
@@ -27,6 +28,11 @@ type SuppliedOptions struct {
 	// PointerTTL is the age at which a read re-fetches the root pointer. Zero
 	// falls back to DefaultPointerTTL. Negative disables the re-fetch.
 	PointerTTL time.Duration
+	// PointerStore optionally persists the last admitted root pointer, so the
+	// checkpoint floor survives a restart and refuses a checkpoint older than
+	// one this mount read before. Without it, the checkpoint floor lasts only
+	// as long as the store.
+	PointerStore kvtx.Store
 	// Store serves every block read. Another owner holds the CDN transport,
 	// pack readers, and durable writeback behind it.
 	Store block_store.Store

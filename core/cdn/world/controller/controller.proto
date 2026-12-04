@@ -60,4 +60,10 @@ message Config {
   // whoever serves the pointer cannot substitute or roll back the World. An
   // empty list reads every pointer unverified.
   repeated string checkpoint_signer_peer_ids = 10;
+  // PointerVolumeId keeps a supplied mount's last admitted root pointer in an
+  // object store on that volume, so its checkpoint floor survives a restart
+  // and a restarted mount refuses a checkpoint older than one it read before.
+  // It applies only with supplied_block_store_id: a mount that owns its CDN
+  // store keeps the pointer on cache_block_store_id's volume.
+  string pointer_volume_id = 11;
 }

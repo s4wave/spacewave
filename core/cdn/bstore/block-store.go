@@ -338,6 +338,12 @@ func (s *CdnBlockStore) SetPointer(ptr *cdn.CdnRootPointer) error {
 	return nil
 }
 
+// Trust returns the store's pointer trust, or nil when it reads every
+// pointer unverified.
+func (s *CdnBlockStore) Trust() *PointerTrust {
+	return s.root.Trust()
+}
+
 // EnsureDecodedBlockCacheFresh refreshes pointer state before decoded cache reads.
 func (s *CdnBlockStore) EnsureDecodedBlockCacheFresh(ctx context.Context) error {
 	// Decoded cache hits can otherwise bypass ensurePointer entirely. Keep CDN
@@ -488,10 +494,8 @@ func (s *CdnBlockStore) loadPointer(ctx context.Context) (*cdn.CdnRootPointer, e
 		// pointer, so a restarted reader refuses a pointer older than one it
 		// read before. A stored pointer the trust refuses leaves the floor.
 		prev := s.Pointer()
-		if trust := s.root.Trust(); prev == nil && trust != nil {
-			if stored, err := s.readStoredPointer(ctx); err == nil && stored != nil {
-				_ = trust.Admit(stored)
-			}
+		if prev == nil {
+			restorePointerFloor(ctx, s.root.Trust(), s.opts.PointerStore)
 		}
 
 		// Fetch, publish, and store the CDN pointer for the shared request. The
@@ -503,7 +507,7 @@ func (s *CdnBlockStore) loadPointer(ctx context.Context) (*cdn.CdnRootPointer, e
 				ptr = nil
 				err = packfile_store.ErrPackfileStoreClosed
 			} else if !ptr.EqualVT(prev) {
-				_ = s.writeStoredPointer(ctx, ptr)
+				_ = writeStoredPointer(ctx, s.opts.PointerStore, ptr)
 			}
 		}
 
