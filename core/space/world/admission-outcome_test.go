@@ -122,7 +122,7 @@ func runInstallHeadSignedReplay(t *testing.T, ids [2]string, returnFirst, refuse
 	// Neither signing nor a queue return can decide a World write. Install
 	// the older operation again at the same index as after a driver rewind.
 	if returnFirst {
-		a.queued(adm, id, position, nil)
+		a.queued(adm, position, nil)
 	}
 	if adm.state != admissionQueued {
 		t.Fatal("the new write was decided before replay")
@@ -167,7 +167,7 @@ func runInstallHeadSignedReplay(t *testing.T, ids [2]string, returnFirst, refuse
 
 	// Queue completion cannot overwrite replay's earlier decision.
 	if !returnFirst {
-		a.queued(adm, id, position, nil)
+		a.queued(adm, position, nil)
 		if adm.decision != want || adm.reason != current.Refused || len(a.pending) != 0 {
 			t.Fatal("queue completion changed the replay outcome")
 		}
@@ -247,11 +247,11 @@ func TestInstallDecidesCoveredAdmissions(t *testing.T) {
 	// as the install would have: refused, or accepted at the installed head.
 	late := &spaceAdmission{a: a, op: []byte("op"), done: make(chan struct{})}
 	a.pending = append(a.pending, late)
-	a.queued(late, "late-refused", pos(3), nil)
+	a.queued(late, pos(3), nil)
 	expect(t, "refused after install", late, admissionDecided, world.Rejected, sobject.ErrRejectedOp)
 	late = &spaceAdmission{a: a, op: []byte("op"), done: make(chan struct{})}
 	a.pending = append(a.pending, late)
-	a.queued(late, "late-applied", pos(2), nil)
+	a.queued(late, pos(2), nil)
 	expect(t, "applied after install", late, admissionDecided, world.Accepted, nil)
 
 	// A checkpoint signed before outcomes existed covers its operations
@@ -406,7 +406,7 @@ func TestInstallDecidesCoveredAdmissions(t *testing.T) {
 	expect(t, "non-tip after a restore", nonTip, admissionDecided, world.Undecided, world.ErrDurabilityUnknown)
 	late = &spaceAdmission{a: a, op: []byte("op"), done: make(chan struct{})}
 	a.pending = append(a.pending, late)
-	a.queued(late, "late-non-tip", pos(3), nil)
+	a.queued(late, pos(3), nil)
 	expect(t, "non-tip queued after a restore", late, admissionDecided, world.Undecided, world.ErrDurabilityUnknown)
 
 	// A link the device does not hold ends the proof: the operations below
@@ -435,7 +435,7 @@ func TestInstallDecidesCoveredAdmissions(t *testing.T) {
 		// Check the late callback and the explicit refusal from the same proof.
 		late := &spaceAdmission{a: a, op: []byte("op"), done: make(chan struct{})}
 		a.pending = append(a.pending, late)
-		a.queued(late, "late-tip", pos(4), nil)
+		a.queued(late, pos(4), nil)
 		expect(t, "late exact tip", late, admissionDecided, world.Accepted, nil)
 		a = newAdapter()
 		refused := admit(a, 4)
@@ -454,7 +454,7 @@ func TestInstallDecidesCoveredAdmissions(t *testing.T) {
 	a = &Adapter{}
 	early := &spaceAdmission{a: a, op: []byte("op"), done: make(chan struct{})}
 	a.pending = append(a.pending, early)
-	a.queued(early, "early", pos(1), nil)
+	a.queued(early, pos(1), nil)
 	expect(t, "before any install", early, admissionQueued, 0, nil)
 }
 

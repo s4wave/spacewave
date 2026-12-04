@@ -3,6 +3,7 @@ package forge_lib_kvtx
 import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
+	"github.com/aperturerobotics/controllerbus/controller/resolver/static"
 	"github.com/sirupsen/logrus"
 )
 
@@ -20,4 +21,9 @@ func NewFactory(b bus.Bus) controller.Factory {
 			return NewController(le, b, cc), nil
 		},
 	)
+}
+
+// AddFactories adds factories to an existing static resolver.
+func AddFactories(b bus.Bus, sr *static.Resolver) {
+	sr.AddFactory(NewFactory(b))
 }

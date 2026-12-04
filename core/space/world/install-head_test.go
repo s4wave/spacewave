@@ -229,7 +229,7 @@ func TestInstallHeadRetriesRetainedHold(t *testing.T) {
 	if err := a.installHead(ctx); err == nil {
 		t.Fatal("the first install held the retained roots through a failing store")
 	}
-	a.queued(lateAdm, "late", late, nil)
+	a.queued(lateAdm, late, nil)
 	if !a.reportable.Root.GetEmpty() || adm.state == admissionDecided || lateAdm.state == admissionDecided {
 		t.Fatalf("a failed install made %v reportable and decided %v, the late one %v", a.reportable, adm.state == admissionDecided, lateAdm.state == admissionDecided)
 	}

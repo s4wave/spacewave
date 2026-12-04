@@ -3,6 +3,7 @@ package os_image_build
 import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
+	"github.com/aperturerobotics/controllerbus/controller/resolver/static"
 	"github.com/sirupsen/logrus"
 )
 
@@ -19,4 +20,9 @@ func NewFactory() controller.Factory {
 			return NewController(le, cc), nil
 		},
 	)
+}
+
+// AddFactories adds the factory to an existing static resolver.
+func AddFactories(sr *static.Resolver) {
+	sr.AddFactory(NewFactory())
 }

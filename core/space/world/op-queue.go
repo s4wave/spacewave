@@ -68,10 +68,10 @@ func (q *opQueue) remove(adm *spaceAdmission) bool {
 }
 
 // execute passes each waiting admission's operation to QueueOperation until
-// ctx ends, then calls queued with the admission, the operation's local ID
-// and position, and the error. The driver decides the admission of an
-// operation with data once the driver applies the operation.
-func (q *opQueue) execute(ctx context.Context, queued func(*spaceAdmission, string, *sobject.SOOperationPosition, error)) error {
+// ctx ends, then calls queued with the admission, the operation's position,
+// and the error. The driver decides the admission of an operation with data
+// once the driver applies the operation.
+func (q *opQueue) execute(ctx context.Context, queued func(*spaceAdmission, *sobject.SOOperationPosition, error)) error {
 	for {
 		// Take the oldest waiting admission, waiting for one.
 		var adm *spaceAdmission
@@ -89,7 +89,7 @@ func (q *opQueue) execute(ctx context.Context, queued func(*spaceAdmission, stri
 
 		// End it unsent once the queue stopped.
 		if stopped != nil {
-			queued(adm, "", nil, stopped)
+			queued(adm, nil, stopped)
 			continue
 		}
 
@@ -99,36 +99,37 @@ func (q *opQueue) execute(ctx context.Context, queued func(*spaceAdmission, stri
 			if ctx.Err() != nil {
 				return context.Canceled
 			}
-			queued(adm, "", nil, err)
+			queued(adm, nil, err)
 			continue
 		}
-		localID, pos, err := q.queueOperation(ctx, adm)
+		pos, err := q.queueOperation(ctx, adm)
 		if err != nil && ctx.Err() != nil {
 			return context.Canceled
 		}
-		queued(adm, localID, pos, err)
+		queued(adm, pos, err)
 	}
 }
 
 // queueOperation requires a signer that publishes identity before a WorldOp
 // enters replay. An acknowledgment has no WorldOp for replay to attribute.
-func (q *opQueue) queueOperation(ctx context.Context, adm *spaceAdmission) (string, *sobject.SOOperationPosition, error) {
+func (q *opQueue) queueOperation(ctx context.Context, adm *spaceAdmission) (*sobject.SOOperationPosition, error) {
 	// Keep the original queue path for acknowledgments (which carry no WorldOp).
 	if adm.op == nil {
-		return q.so.QueueOperation(ctx, adm.op)
+		_, pos, err := q.so.QueueOperation(ctx, adm.op)
+		return pos, err
 	}
 
 	// Reject before queueing if the provider cannot publish early identity.
 	so, ok := q.so.(sobject.SignedOperationQueuer)
 	if !ok {
-		return "", nil, errors.New("shared object does not publish signed operation receipts")
+		return nil, errors.New("shared object does not publish signed operation receipts")
 	}
 	op, err := adm.a.expectWrite(adm)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	adm.a.registerSent(adm)
-	localID, pos, err := so.QueueOperationWithReceipt(ctx, op, &adm.receipt)
+	_, pos, err := so.QueueOperationWithReceipt(ctx, op, &adm.receipt)
 	adm.a.sentReturned(adm, err)
-	return localID, pos, err
+	return pos, err
 }

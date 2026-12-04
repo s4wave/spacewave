@@ -333,9 +333,8 @@ func (a *Adapter) decideCovered(refused, unknown []*spaceAdmission) {
 }
 
 // queued handles queue failures and acknowledgments, and decides an operation
-// a proven installed checkpoint already covers. In legacy mode it also
-// consumes early replay refusals that lacked a matching admission.
-func (a *Adapter) queued(adm *spaceAdmission, localID string, pos *sobject.SOOperationPosition, err error) {
+// a proven installed checkpoint already covers.
+func (a *Adapter) queued(adm *spaceAdmission, pos *sobject.SOOperationPosition, err error) {
 	// Keep unknown writes available for settlement rather than resending them.
 	switch {
 	case errors.Is(err, errBaseUnsigned):
