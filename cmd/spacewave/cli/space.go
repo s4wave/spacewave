@@ -111,51 +111,40 @@ func newSpaceCreateCommand(statePath *string, sessionIdx *uint) *cli.Command {
 			ctx := c.Context
 
 			// Connect to the daemon, mount the selected session and Space resource.
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-
-			// Mount the selected session.
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
-
-			// Build the create request, resolving a named storage backend when one was given.
-			req := &s4wave_session.CreateSpaceRequest{SpaceName: name, AccountStorage: accountStorage}
-			if storage != "" {
-				backend, err := findStorageBackend(ctx, sess, storage)
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(_ *sdkClient, sess *s4wave_session.Session) error {
+				// Build the create request, resolving a named storage backend when one was given.
+				req := &s4wave_session.CreateSpaceRequest{SpaceName: name, AccountStorage: accountStorage}
+				if storage != "" {
+					backend, err := findStorageBackend(ctx, sess, storage)
+					if err != nil {
+						return err
+					}
+					req.StorageBackendId = backend.GetId()
+				}
+				resp, err := sess.CreateSpace(ctx, req)
 				if err != nil {
-					return err
+					return errors.Wrap(err, "create space")
 				}
-				req.StorageBackendId = backend.GetId()
-			}
-			resp, err := sess.CreateSpace(ctx, req)
-			if err != nil {
-				return errors.Wrap(err, "create space")
-			}
 
-			// Print the created Space ID, or the response as JSON or YAML.
-			id := resp.GetSharedObjectRef().GetProviderResourceRef().GetId()
-			switch c.String("output") {
-			case "json", "yaml":
-				// Drop the mounted resource handles, which end with this command.
-				created := &s4wave_session.CreateSpaceResponse{
-					SharedObjectRef:  resp.GetSharedObjectRef(),
-					SharedObjectMeta: resp.GetSharedObjectMeta(),
+				// Print the created Space ID, or the response as JSON or YAML.
+				id := resp.GetSharedObjectRef().GetProviderResourceRef().GetId()
+				switch c.String("output") {
+				case "json", "yaml":
+					// Drop the mounted resource handles, which end with this command.
+					created := &s4wave_session.CreateSpaceResponse{
+						SharedObjectRef:  resp.GetSharedObjectRef(),
+						SharedObjectMeta: resp.GetSharedObjectMeta(),
+					}
+					data, err := created.MarshalJSON()
+					if err != nil {
+						return err
+					}
+					return formatOutput(data, c.String("output"))
+				default:
+					os.Stdout.WriteString(id + "\n")
+					return nil
 				}
-				data, err := created.MarshalJSON()
-				if err != nil {
-					return err
-				}
-				return formatOutput(data, c.String("output"))
-			default:
-				os.Stdout.WriteString(id + "\n")
-				return nil
-			}
+			})
 		},
 	}
 }
@@ -177,27 +166,16 @@ func newSpaceDeleteCommand(statePath *string, sessionIdx *uint) *cli.Command {
 			ctx := c.Context
 
 			// Connect to the daemon, mount the selected session and Space resource.
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(_ *sdkClient, sess *s4wave_session.Session) error {
+				// Delete the Space.
+				if _, err := sess.DeleteSpace(ctx, spaceID); err != nil {
+					return errors.Wrap(err, "delete space")
+				}
 
-			// Mount the selected session.
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
-
-			// Delete the Space.
-			if _, err := sess.DeleteSpace(ctx, spaceID); err != nil {
-				return errors.Wrap(err, "delete space")
-			}
-
-			// Report that the Space was deleted.
-			os.Stdout.WriteString("space deleted\n")
-			return nil
+				// Report that the Space was deleted.
+				os.Stdout.WriteString("space deleted\n")
+				return nil
+			})
 		},
 	}
 }
@@ -223,28 +201,16 @@ func newSpaceRenameCommand(statePath *string, sessionIdx *uint) *cli.Command {
 			ctx := c.Context
 
 			// Connect to the daemon, mount the selected session and Space resource.
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(_ *sdkClient, sess *s4wave_session.Session) error {
+				// Rename the Space.
+				if _, err := sess.RenameSpace(ctx, spaceID, name); err != nil {
+					return errors.Wrap(err, "rename space")
+				}
 
-			// Mount the selected session.
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
-
-			// Rename the Space.
-			_, err = sess.RenameSpace(ctx, spaceID, name)
-			if err != nil {
-				return errors.Wrap(err, "rename space")
-			}
-
-			// Report that the Space was renamed.
-			os.Stdout.WriteString("space renamed\n")
-			return nil
+				// Report that the Space was renamed.
+				os.Stdout.WriteString("space renamed\n")
+				return nil
+			})
 		},
 	}
 }
@@ -261,59 +227,48 @@ func newSpaceInfoCommand(statePath *string, sessionIdx *uint) *cli.Command {
 			ctx := c.Context
 
 			// Connect to the daemon, mount the selected session and Space resource.
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-
-			// Mount the selected session.
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
-
-			// Resolve the Space ID from the argument.
-			spaceID, err := client.resolveSpaceID(ctx, sess, c.Args().First())
-			if err != nil {
-				return err
-			}
-
-			// Mount the Space service.
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, spaceID)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
-
-			// Watch the Space state.
-			strm, err := spaceSvc.WatchSpaceState(ctx, &s4wave_space.WatchSpaceStateRequest{})
-			if err != nil {
-				return errors.Wrap(err, "watch space state")
-			}
-			defer strm.Close()
-
-			// Read the current Space state.
-			state, err := strm.Recv()
-			if err != nil {
-				return errors.Wrap(err, "recv space state")
-			}
-
-			// Print the Space state, or emit it as JSON or YAML.
-			switch c.String("output") {
-			case "json", "yaml":
-				data, err := state.MarshalJSON()
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve the Space ID from the argument.
+				spaceID, err := client.resolveSpaceID(ctx, sess, c.Args().First())
 				if err != nil {
 					return err
 				}
-				return formatOutput(data, c.String("output"))
-			default:
-				storage := readSpaceStorage(ctx, sess, spaceID)
-				health := readSpaceHealth(ctx, sess, spaceID)
-				printSpaceState(spaceID, state, storage, readSpaceBackfill(ctx, spaceSvc), health)
-				return nil
-			}
+
+				// Mount the Space service.
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, spaceID)
+				if err != nil {
+					return err
+				}
+				defer spaceCleanup()
+
+				// Watch the Space state.
+				strm, err := spaceSvc.WatchSpaceState(ctx, &s4wave_space.WatchSpaceStateRequest{})
+				if err != nil {
+					return errors.Wrap(err, "watch space state")
+				}
+				defer strm.Close()
+
+				// Read the current Space state.
+				state, err := strm.Recv()
+				if err != nil {
+					return errors.Wrap(err, "recv space state")
+				}
+
+				// Print the Space state, or emit it as JSON or YAML.
+				switch c.String("output") {
+				case "json", "yaml":
+					data, err := state.MarshalJSON()
+					if err != nil {
+						return err
+					}
+					return formatOutput(data, c.String("output"))
+				default:
+					storage := readSpaceStorage(ctx, sess, spaceID)
+					health := readSpaceHealth(ctx, sess, spaceID)
+					printSpaceState(spaceID, state, storage, readSpaceBackfill(ctx, spaceSvc), health)
+					return nil
+				}
+			})
 		},
 	}
 }
@@ -335,28 +290,24 @@ func newSpaceResolveCommand(statePath *string, sessionIdx *uint) *cli.Command {
 			ctx := c.Context
 
 			// Connect to the daemon, mount the selected session and Space resource.
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
+			return withDaemonClient(ctx, c, *statePath, func(client *sdkClient) error {
+				// Mount the selected session.
+				sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
+				if err != nil {
+					return err
+				}
+				defer sess.Release()
 
-			// Mount the selected session.
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
+				// Look up the Space ID by name.
+				id, err := client.getSpaceByName(ctx, sess, name)
+				if err != nil {
+					return err
+				}
 
-			// Look up the Space ID by name.
-			id, err := client.getSpaceByName(ctx, sess, name)
-			if err != nil {
-				return err
-			}
-
-			// Print the Space ID.
-			os.Stdout.WriteString(id + "\n")
-			return nil
+				// Print the Space ID.
+				os.Stdout.WriteString(id + "\n")
+				return nil
+			})
 		},
 	}
 }
@@ -383,67 +334,56 @@ func newSpaceSettingsCommand(statePath *string, sessionIdx *uint) *cli.Command {
 			}
 
 			// Connect to the daemon, mount the selected session and Space resource.
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-
-			// Mount the selected session.
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
-
-			// Resolve the Space ID from the argument.
-			spaceID, err := client.resolveSpaceID(ctx, sess, c.Args().First())
-			if err != nil {
-				return err
-			}
-
-			// Mount the Space service.
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, spaceID)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
-
-			// Apply a requested changelog setting.
-			if changelog != "" {
-				if err := setSpaceChangelog(ctx, client, spaceSvc, changelog == "on"); err != nil {
-					return err
-				}
-				os.Stdout.WriteString("Changelog " + changelog + ".\n")
-				return nil
-			}
-
-			// Watch the Space state.
-			strm, err := spaceSvc.WatchSpaceState(ctx, &s4wave_space.WatchSpaceStateRequest{})
-			if err != nil {
-				return errors.Wrap(err, "watch space state")
-			}
-			defer strm.Close()
-
-			// Read the current Space state.
-			state, err := strm.Recv()
-			if err != nil {
-				return errors.Wrap(err, "recv space state")
-			}
-
-			// Print the Space settings, or emit them as JSON or YAML.
-			settings := state.GetSettings()
-			switch c.String("output") {
-			case "json", "yaml":
-				data, err := settings.MarshalJSON()
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve the Space ID from the argument.
+				spaceID, err := client.resolveSpaceID(ctx, sess, c.Args().First())
 				if err != nil {
 					return err
 				}
-				return formatOutput(data, c.String("output"))
-			default:
-				printSpaceSettings(settings)
-				return nil
-			}
+
+				// Mount the Space service.
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, spaceID)
+				if err != nil {
+					return err
+				}
+				defer spaceCleanup()
+
+				// Apply a requested changelog setting.
+				if changelog != "" {
+					if err := setSpaceChangelog(ctx, client, spaceSvc, changelog == "on"); err != nil {
+						return err
+					}
+					os.Stdout.WriteString("Changelog " + changelog + ".\n")
+					return nil
+				}
+
+				// Watch the Space state.
+				strm, err := spaceSvc.WatchSpaceState(ctx, &s4wave_space.WatchSpaceStateRequest{})
+				if err != nil {
+					return errors.Wrap(err, "watch space state")
+				}
+				defer strm.Close()
+
+				// Read the current Space state.
+				state, err := strm.Recv()
+				if err != nil {
+					return errors.Wrap(err, "recv space state")
+				}
+
+				// Print the Space settings, or emit them as JSON or YAML.
+				settings := state.GetSettings()
+				switch c.String("output") {
+				case "json", "yaml":
+					data, err := settings.MarshalJSON()
+					if err != nil {
+						return err
+					}
+					return formatOutput(data, c.String("output"))
+				default:
+					printSpaceSettings(settings)
+					return nil
+				}
+			})
 		},
 	}
 }
@@ -546,109 +486,98 @@ func newSpaceImportGitCommand(statePath *string, sessionIdx *uint) *cli.Command 
 			ctx := c.Context
 
 			// Connect to the daemon, mount the selected session and Space resource.
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve the Space ID.
+				sid, err := client.resolveSpaceID(ctx, sess, spaceID)
+				if err != nil {
+					return err
+				}
 
-			// Mount the selected session.
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
+				// Mount the Space service.
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
+				if err != nil {
+					return err
+				}
+				defer spaceCleanup()
 
-			// Resolve the Space ID.
-			sid, err := client.resolveSpaceID(ctx, sess, spaceID)
-			if err != nil {
-				return err
-			}
+				// Open the World engine through the Space service.
+				engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
+				if err != nil {
+					return err
+				}
+				defer engineCleanup()
 
-			// Mount the Space service.
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
-
-			// Open the World engine through the Space service.
-			engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
-			if err != nil {
-				return err
-			}
-			defer engineCleanup()
-
-			// Check whether the object key already exists.
-			w := os.Stdout
-			readTx, err := engine.NewTransaction(ctx, false)
-			if err != nil {
-				return errors.Wrap(err, "new transaction")
-			}
-			objectState, exists, err := readTx.GetObject(ctx, objectKey)
-			world.ReleaseObjectState(objectState)
-			if err != nil {
+				// Check whether the object key already exists.
+				w := os.Stdout
+				readTx, err := engine.NewTransaction(ctx, false)
+				if err != nil {
+					return errors.Wrap(err, "new transaction")
+				}
+				objectState, exists, err := readTx.GetObject(ctx, objectKey)
+				world.ReleaseObjectState(objectState)
+				if err != nil {
+					readTx.Discard()
+					return errors.Wrap(err, "check object")
+				}
 				readTx.Discard()
-				return errors.Wrap(err, "check object")
-			}
-			readTx.Discard()
 
-			// Fetch into the existing object when it is already present.
-			if exists {
+				// Fetch into the existing object when it is already present.
+				if exists {
+					tx, err := engine.NewTransaction(ctx, true)
+					if err != nil {
+						return errors.Wrap(err, "new transaction")
+					}
+					defer tx.Discard()
+					w.WriteString("object " + objectKey + " exists, fetching...\n")
+					fetchOp := git_world.NewGitFetchOp(objectKey, &git_block.FetchOpts{
+						RemoteUrl: url,
+					})
+					_, _, err = tx.ApplyWorldOp(ctx, fetchOp, "")
+					if err != nil {
+						return errors.Wrap(err, "fetch")
+					}
+					w.WriteString("fetched " + url + " into " + objectKey + "\n")
+					return tx.Commit(ctx)
+				}
+
+				// Clone the remote into a repo ref staged until the publish commits.
+				w.WriteString("cloning " + url + " as " + objectKey + "...\n")
+				stage, err := engine.StageWorldState(ctx)
+				if err != nil {
+					return err
+				}
+				defer stage.Release()
+				repoRef, err := s4wave_git_core.CloneGitRepoToRef(ctx, stage, &git_block.CloneOpts{
+					Url:             url,
+					Ref:             ref,
+					SingleBranch:    singleBranch,
+					Recursive:       recursive,
+					DisableCheckout: disableCheckout && !recursive,
+				}, nil, nil)
+				if err != nil {
+					return err
+				}
+
+				// Publish the cloned repo under the object key and commit it.
 				tx, err := engine.NewTransaction(ctx, true)
 				if err != nil {
 					return errors.Wrap(err, "new transaction")
 				}
 				defer tx.Discard()
-				w.WriteString("object " + objectKey + " exists, fetching...\n")
-				fetchOp := git_world.NewGitFetchOp(objectKey, &git_block.FetchOpts{
-					RemoteUrl: url,
-				})
-				_, _, err = tx.ApplyWorldOp(ctx, fetchOp, "")
+				cloneOp := git_world.NewGitInitOp(
+					objectKey,
+					repoRef,
+					disableCheckout && !recursive,
+					nil,
+					unixfs_block.ToTimestamp(time.Now(), false),
+				)
+				_, _, err = tx.ApplyWorldOp(ctx, cloneOp, "")
 				if err != nil {
-					return errors.Wrap(err, "fetch")
+					return errors.Wrap(err, "publish git repo")
 				}
-				w.WriteString("fetched " + url + " into " + objectKey + "\n")
+				w.WriteString("cloned " + url + " as " + objectKey + "\n")
 				return tx.Commit(ctx)
-			}
-
-			// Clone the remote into a repo ref staged until the publish commits.
-			w.WriteString("cloning " + url + " as " + objectKey + "...\n")
-			stage, err := engine.StageWorldState(ctx)
-			if err != nil {
-				return err
-			}
-			defer stage.Release()
-			repoRef, err := s4wave_git_core.CloneGitRepoToRef(ctx, stage, &git_block.CloneOpts{
-				Url:             url,
-				Ref:             ref,
-				SingleBranch:    singleBranch,
-				Recursive:       recursive,
-				DisableCheckout: disableCheckout && !recursive,
-			}, nil, nil)
-			if err != nil {
-				return err
-			}
-
-			// Publish the cloned repo under the object key and commit it.
-			tx, err := engine.NewTransaction(ctx, true)
-			if err != nil {
-				return errors.Wrap(err, "new transaction")
-			}
-			defer tx.Discard()
-			cloneOp := git_world.NewGitInitOp(
-				objectKey,
-				repoRef,
-				disableCheckout && !recursive,
-				nil,
-				unixfs_block.ToTimestamp(time.Now(), false),
-			)
-			_, _, err = tx.ApplyWorldOp(ctx, cloneOp, "")
-			if err != nil {
-				return errors.Wrap(err, "publish git repo")
-			}
-			w.WriteString("cloned " + url + " as " + objectKey + "\n")
-			return tx.Commit(ctx)
+			})
 		},
 	}
 }
@@ -765,80 +694,71 @@ func newSpaceDeployCommand(statePath *string, sessionIdx *uint) *cli.Command {
 			}
 
 			// Connect to the daemon, mount the selected session and Space resource.
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-
-			// Mount the session and Space service.
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
-			sid, err := client.resolveSpaceID(ctx, sess, spaceID)
-			if err != nil {
-				return err
-			}
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
-
-			// Watch the listing before the deploy, so the follow starts from
-			// the state the deploy changes and misses no change after it.
-			w := os.Stdout
-			set := &deployedSet{manifestID: manifestID, refs: refs}
-			var strm s4wave_space.SRPCSpaceContentsResourceService_WatchStateClient
-			var start *s4wave_space.SpaceContentsState
-			followCtx, stopFollow := context.WithCancelCause(ctx)
-			defer stopFollow(nil)
-			if !noWait {
-				contentsSvc, contentsCleanup, err := client.mountSpaceContents(followCtx, spaceSvc)
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve the Space ID and mount the Space service.
+				sid, err := client.resolveSpaceID(ctx, sess, spaceID)
 				if err != nil {
 					return err
 				}
-				defer contentsCleanup()
-				strm, err = contentsSvc.WatchState(followCtx, &s4wave_space.WatchSpaceContentsStateRequest{})
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
 				if err != nil {
-					return errors.Wrap(err, "watch space contents")
+					return err
 				}
-				defer strm.Close()
-				start, err = strm.Recv()
+				defer spaceCleanup()
+
+				// Watch the listing before the deploy, so the follow starts from
+				// the state the deploy changes and misses no change after it.
+				w := os.Stdout
+				set := &deployedSet{manifestID: manifestID, refs: refs}
+				var strm s4wave_space.SRPCSpaceContentsResourceService_WatchStateClient
+				var start *s4wave_space.SpaceContentsState
+				followCtx, stopFollow := context.WithCancelCause(ctx)
+				defer stopFollow(nil)
+				if !noWait {
+					contentsSvc, contentsCleanup, err := client.mountSpaceContents(followCtx, spaceSvc)
+					if err != nil {
+						return err
+					}
+					defer contentsCleanup()
+					strm, err = contentsSvc.WatchState(followCtx, &s4wave_space.WatchSpaceContentsStateRequest{})
+					if err != nil {
+						return errors.Wrap(err, "watch space contents")
+					}
+					defer strm.Close()
+					start, err = strm.Recv()
+					if err != nil {
+						return errors.Wrap(err, "watch space contents")
+					}
+					warnDeployOverlap(w, findDeployPlugin(start, manifestID), set)
+				}
+
+				// Print the sorted set rows before sending the request.
+				w.WriteString("deploying manifest set " + manifestID + " to space " + sid + " (key=" + key + ")\n")
+				w.WriteString("source: " + dbPath + "\n")
+				for _, ref := range refs {
+					w.WriteString("platform=" + ref.GetMeta().GetPlatformId() + " rev=" + strconv.FormatUint(ref.GetMeta().GetRev(), 10) + " ref=" + ref.GetManifestRef().GetRootRef().MarshalString() + "\n")
+				}
+
+				// Deploy the set, answering block requests from the devtool volume.
+				err = s4wave_space.DeployManifests(ctx, spaceSvc, key, refs, vol.GetBlock, func(ref *block.BlockRef) {
+					w.WriteString("server requested block: " + ref.MarshalString() + "\n")
+				})
 				if err != nil {
-					return errors.Wrap(err, "watch space contents")
+					return err
 				}
-				warnDeployOverlap(w, findDeployPlugin(start, manifestID), set)
-			}
+				w.WriteString("deploy complete\n")
+				if noWait {
+					return nil
+				}
 
-			// Print the sorted set rows before sending the request.
-			w.WriteString("deploying manifest set " + manifestID + " to space " + sid + " (key=" + key + ")\n")
-			w.WriteString("source: " + dbPath + "\n")
-			for _, ref := range refs {
-				w.WriteString("platform=" + ref.GetMeta().GetPlatformId() + " rev=" + strconv.FormatUint(ref.GetMeta().GetRev(), 10) + " ref=" + ref.GetManifestRef().GetRootRef().MarshalString() + "\n")
-			}
-
-			// Deploy the set, answering block requests from the devtool volume.
-			err = s4wave_space.DeployManifests(ctx, spaceSvc, key, refs, vol.GetBlock, func(ref *block.BlockRef) {
-				w.WriteString("server requested block: " + ref.MarshalString() + "\n")
+				// Follow the plugin until the deployed manifest runs or --wait,
+				// counted from the written selection, passes.
+				if wait > 0 {
+					deadline := time.AfterFunc(wait, func() { stopFollow(errDeployWaitPassed) })
+					defer deadline.Stop()
+				}
+				return followDeploy(followCtx, w, start, strm.Recv, set, time.Local)
 			})
-			if err != nil {
-				return err
-			}
-			w.WriteString("deploy complete\n")
-			if noWait {
-				return nil
-			}
-
-			// Follow the plugin until the deployed manifest runs or --wait,
-			// counted from the written selection, passes.
-			if wait > 0 {
-				deadline := time.AfterFunc(wait, func() { stopFollow(errDeployWaitPassed) })
-				defer deadline.Stop()
-			}
-			return followDeploy(followCtx, w, start, strm.Recv, set, time.Local)
 		},
 	}
 }

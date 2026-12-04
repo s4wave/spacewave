@@ -51,35 +51,33 @@ func (a *sessionNameArgs) Run(c *cli.Context) error {
 
 	// Connect to the daemon and mount the selected session.
 	ctx := c.Context
-	client, err := connectDaemonFromContext(ctx, c, a.statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
-	idx := sessionIndex32(a.sessionIdx)
-	sess, err := client.mountSession(ctx, idx)
-	if err != nil {
-		return err
-	}
-	defer sess.Release()
+	return withDaemonClient(ctx, c, a.statePath, func(client *sdkClient) error {
+		// Mount the selected session.
+		idx := sessionIndex32(a.sessionIdx)
+		sess, err := client.mountSession(ctx, idx)
+		if err != nil {
+			return err
+		}
+		defer sess.Release()
 
-	// Only a local account keeps a display name of its own.
-	info, err := sess.GetSessionInfo(ctx)
-	if err != nil {
-		return errors.Wrap(err, "get session info")
-	}
-	if providerID := info.GetSessionRef().GetProviderResourceRef().GetProviderId(); providerID != provider_local.ProviderID {
-		return errors.Errorf("session %d is a %q account, whose name is its username; only a local account can be named", idx, providerID)
-	}
+		// Only a local account keeps a display name of its own.
+		info, err := sess.GetSessionInfo(ctx)
+		if err != nil {
+			return errors.Wrap(err, "get session info")
+		}
+		if providerID := info.GetSessionRef().GetProviderResourceRef().GetProviderId(); providerID != provider_local.ProviderID {
+			return errors.Errorf("session %d is a %q account, whose name is its username; only a local account can be named", idx, providerID)
+		}
 
-	// Set the name through the local session service.
-	service, err := sess.AccessLocalService()
-	if err != nil {
-		return errors.Wrap(err, "session client")
-	}
-	if _, err := service.SetDisplayName(ctx, &s4wave_session.SetLocalDisplayNameRequest{DisplayName: name}); err != nil {
-		return errors.Wrap(err, "set display name")
-	}
-	os.Stdout.WriteString("named session " + strconv.FormatUint(uint64(idx), 10) + " " + strconv.Quote(name) + "\n")
-	return nil
+		// Set the name through the local session service.
+		service, err := sess.AccessLocalService()
+		if err != nil {
+			return errors.Wrap(err, "session client")
+		}
+		if _, err := service.SetDisplayName(ctx, &s4wave_session.SetLocalDisplayNameRequest{DisplayName: name}); err != nil {
+			return errors.Wrap(err, "set display name")
+		}
+		os.Stdout.WriteString("named session " + strconv.FormatUint(uint64(idx), 10) + " " + strconv.Quote(name) + "\n")
+		return nil
+	})
 }

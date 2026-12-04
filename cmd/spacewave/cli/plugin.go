@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	devtool_store "github.com/s4wave/spacewave/bldr/devtool/store"
-
 	"github.com/aperturerobotics/cli"
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -18,6 +16,7 @@ import (
 	timestamppb "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	cli_entrypoint "github.com/s4wave/spacewave/bldr/cli/entrypoint"
+	devtool_store "github.com/s4wave/spacewave/bldr/devtool/store"
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
@@ -25,6 +24,7 @@ import (
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	transform_gzip "github.com/s4wave/spacewave/db/block/transform/gzip"
 	"github.com/s4wave/spacewave/db/world"
+	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 )
 
@@ -478,75 +478,65 @@ func buildPluginListCommand() *cli.Command {
 			ctx := c.Context
 			spaceID := c.String("space")
 			watch := c.Bool("watch")
-			client, err := connectDaemonFromContext(ctx, c, statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-
-			// Mount the selected session.
-			sess, err := client.mountSession(ctx, sessionIndex32(sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
-
-			// Resolve the Space ID.
-			spaceID, err = client.resolveSpaceID(ctx, sess, spaceID)
-			if err != nil {
-				return err
-			}
-
-			// Mount the Space service.
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, spaceID)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
-
-			// Mount the Space contents service.
-			contentsSvc, contentsCleanup, err := client.mountSpaceContents(ctx, spaceSvc)
-			if err != nil {
-				return err
-			}
-			defer contentsCleanup()
-
-			// Watch Space contents and print each plugin snapshot.
-			strm, err := contentsSvc.WatchState(ctx, &s4wave_space.WatchSpaceContentsStateRequest{})
-			if err != nil {
-				return errors.Wrap(err, "watch state")
-			}
-			defer strm.Close()
-			w := os.Stdout
-			for {
-				state, err := strm.Recv()
+			return withDaemonSession(ctx, c, statePath, sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve the Space ID.
+				var err error
+				spaceID, err = client.resolveSpaceID(ctx, sess, spaceID)
 				if err != nil {
-					return errors.Wrap(err, "recv state")
+					return err
 				}
 
-				plugins := state.GetPlugins()
-				if outputFormat == "json" || outputFormat == "yaml" {
-					if err := writePluginListJSON(plugins, outputFormat); err != nil {
-						return err
-					}
-				} else {
-					requested := state.GetRequestedPluginIds()
-					if len(plugins) == 0 && len(requested) == 0 {
-						w.WriteString("no plugins\n")
-					}
-					for _, p := range plugins {
-						w.WriteString(formatPluginStatus(p, time.Local))
-					}
-					for _, id := range requested {
-						w.WriteString(id + "  requested  not listed; a load is waiting for it\n")
-					}
+				// Mount the Space service.
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, spaceID)
+				if err != nil {
+					return err
 				}
+				defer spaceCleanup()
 
-				if !watch {
-					return nil
+				// Mount the Space contents service.
+				contentsSvc, contentsCleanup, err := client.mountSpaceContents(ctx, spaceSvc)
+				if err != nil {
+					return err
 				}
-				w.WriteString("--- " + time.Now().Format(time.RFC3339) + " ---\n")
-			}
+				defer contentsCleanup()
+
+				// Watch Space contents and print each plugin snapshot.
+				strm, err := contentsSvc.WatchState(ctx, &s4wave_space.WatchSpaceContentsStateRequest{})
+				if err != nil {
+					return errors.Wrap(err, "watch state")
+				}
+				defer strm.Close()
+				w := os.Stdout
+				for {
+					state, err := strm.Recv()
+					if err != nil {
+						return errors.Wrap(err, "recv state")
+					}
+
+					plugins := state.GetPlugins()
+					if outputFormat == "json" || outputFormat == "yaml" {
+						if err := writePluginListJSON(plugins, outputFormat); err != nil {
+							return err
+						}
+					} else {
+						requested := state.GetRequestedPluginIds()
+						if len(plugins) == 0 && len(requested) == 0 {
+							w.WriteString("no plugins\n")
+						}
+						for _, p := range plugins {
+							w.WriteString(formatPluginStatus(p, time.Local))
+						}
+						for _, id := range requested {
+							w.WriteString(id + "  requested  not listed; a load is waiting for it\n")
+						}
+					}
+
+					if !watch {
+						return nil
+					}
+					w.WriteString("--- " + time.Now().Format(time.RFC3339) + " ---\n")
+				}
+			})
 		},
 	}
 }
@@ -586,50 +576,39 @@ func buildPluginSetCommand(add bool) *cli.Command {
 
 			// Connect to the daemon.
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-
-			// Mount the selected session.
-			sess, err := client.mountSession(ctx, sessionIndex32(sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
-
-			// Change the account plugin list.
-			if c.Bool("account") {
-				if err := sess.SetAccountPlugin(ctx, manifestID, add); err != nil {
-					return errors.Wrap(err, "set account plugin")
+			return withDaemonSession(ctx, c, statePath, sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Change the account plugin list.
+				if c.Bool("account") {
+					if err := sess.SetAccountPlugin(ctx, manifestID, add); err != nil {
+						return errors.Wrap(err, "set account plugin")
+					}
+					os.Stdout.WriteString("account " + verb + ": " + manifestID + "\n")
+					return nil
 				}
-				os.Stdout.WriteString("account " + verb + ": " + manifestID + "\n")
+
+				// Resolve and mount the Space.
+				spaceID, err := client.resolveSpaceID(ctx, sess, c.String("space"))
+				if err != nil {
+					return err
+				}
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, spaceID)
+				if err != nil {
+					return err
+				}
+				defer spaceCleanup()
+
+				// Change the Space settings.
+				if add {
+					_, err = spaceSvc.AddSpacePlugin(ctx, &s4wave_space.AddSpacePluginRequest{PluginId: manifestID})
+				} else {
+					_, err = spaceSvc.RemoveSpacePlugin(ctx, &s4wave_space.RemoveSpacePluginRequest{PluginId: manifestID})
+				}
+				if err != nil {
+					return errors.Wrap(err, name+" space plugin")
+				}
+				os.Stdout.WriteString(verb + ": " + manifestID + "\n")
 				return nil
-			}
-
-			// Resolve and mount the Space.
-			spaceID, err := client.resolveSpaceID(ctx, sess, c.String("space"))
-			if err != nil {
-				return err
-			}
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, spaceID)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
-
-			// Change the Space settings.
-			if add {
-				_, err = spaceSvc.AddSpacePlugin(ctx, &s4wave_space.AddSpacePluginRequest{PluginId: manifestID})
-			} else {
-				_, err = spaceSvc.RemoveSpacePlugin(ctx, &s4wave_space.RemoveSpacePluginRequest{PluginId: manifestID})
-			}
-			if err != nil {
-				return errors.Wrap(err, name+" space plugin")
-			}
-			os.Stdout.WriteString(verb + ": " + manifestID + "\n")
-			return nil
+			})
 		},
 	}
 }
@@ -666,42 +645,33 @@ func buildPluginBackgroundCommand() *cli.Command {
 
 			// Mount the Session through the daemon.
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-			sess, err := client.mountSession(ctx, sessionIndex32(sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
+			return withDaemonSession(ctx, c, statePath, sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve the Space holding the plugin.
+				spaceID, err := client.resolveSpaceID(ctx, sess, c.String("space"))
+				if err != nil {
+					return err
+				}
 
-			// Resolve the Space holding the plugin.
-			spaceID, err := client.resolveSpaceID(ctx, sess, c.String("space"))
-			if err != nil {
-				return err
-			}
+				// Record the choice in the Session.
+				enabled, suspended := !c.Bool("off"), c.Bool("suspend")
+				if !enabled && suspended {
+					return errors.New("--off and --suspend are exclusive")
+				}
+				if err := sess.SetBackgroundPlugin(ctx, spaceID, manifestID, enabled, suspended); err != nil {
+					return errors.Wrap(err, "set background plugin")
+				}
 
-			// Record the choice in the Session.
-			enabled, suspended := !c.Bool("off"), c.Bool("suspend")
-			if !enabled && suspended {
-				return errors.New("--off and --suspend are exclusive")
-			}
-			if err := sess.SetBackgroundPlugin(ctx, spaceID, manifestID, enabled, suspended); err != nil {
-				return errors.Wrap(err, "set background plugin")
-			}
-
-			// Report the plugin's new mode.
-			switch {
-			case suspended:
-				os.Stdout.WriteString("suspended: " + manifestID + "\n")
-			case enabled:
-				os.Stdout.WriteString("background: " + manifestID + "\n")
-			default:
-				os.Stdout.WriteString("foreground: " + manifestID + "\n")
-			}
-			return nil
+				// Report the plugin's new mode.
+				switch {
+				case suspended:
+					os.Stdout.WriteString("suspended: " + manifestID + "\n")
+				case enabled:
+					os.Stdout.WriteString("background: " + manifestID + "\n")
+				default:
+					os.Stdout.WriteString("foreground: " + manifestID + "\n")
+				}
+				return nil
+			})
 		},
 	}
 }

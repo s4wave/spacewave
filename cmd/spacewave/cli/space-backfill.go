@@ -8,6 +8,7 @@ import (
 
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
+	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 )
 
@@ -41,38 +42,29 @@ func newSpaceBackfillCommand(statePath *string, sessionIdx *uint) *cli.Command {
 
 			// Mount the selected session.
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
-
-			// Resolve and mount the Space.
-			spaceID, err := client.resolveSpaceID(ctx, sess, spaceArg)
-			if err != nil {
-				return err
-			}
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, spaceID)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
-
-			// Print the current choice, or store the new one.
-			if choice == "" {
-				state := readSpaceBackfill(ctx, spaceSvc)
-				if state == nil {
-					return errors.New("this space has no backfill choice")
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve and mount the Space.
+				spaceID, err := client.resolveSpaceID(ctx, sess, spaceArg)
+				if err != nil {
+					return err
 				}
-				os.Stdout.WriteString(formatBackfill(state.GetBackfill()) + "\n")
-				return nil
-			}
-			return setSpaceBackfill(ctx, spaceSvc, choice == "on")
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, spaceID)
+				if err != nil {
+					return err
+				}
+				defer spaceCleanup()
+
+				// Print the current choice, or store the new one.
+				if choice == "" {
+					state := readSpaceBackfill(ctx, spaceSvc)
+					if state == nil {
+						return errors.New("this space has no backfill choice")
+					}
+					os.Stdout.WriteString(formatBackfill(state.GetBackfill()) + "\n")
+					return nil
+				}
+				return setSpaceBackfill(ctx, spaceSvc, choice == "on")
+			})
 		},
 	}
 }

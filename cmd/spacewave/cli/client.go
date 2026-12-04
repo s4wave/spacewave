@@ -147,6 +147,41 @@ func connectDaemonFromContext(ctx context.Context, c *cli.Context, statePathFall
 	return connectDaemonWithResolvedFallback(ctx, c, resolved)
 }
 
+// withDaemonClient connects to the daemon from the CLI context, invokes fn,
+// and closes the client before returning.
+func withDaemonClient(
+	ctx context.Context,
+	c *cli.Context,
+	statePathFallback string,
+	fn func(client *sdkClient) error,
+) error {
+	client, err := connectDaemonFromContext(ctx, c, statePathFallback)
+	if err != nil {
+		return err
+	}
+	defer client.close()
+	return fn(client)
+}
+
+// withDaemonSession connects to the daemon, mounts the selected Session,
+// invokes fn, and releases both before returning.
+func withDaemonSession(
+	ctx context.Context,
+	c *cli.Context,
+	statePathFallback string,
+	sessionIdx uint,
+	fn func(client *sdkClient, sess *s4wave_session.Session) error,
+) error {
+	return withDaemonClient(ctx, c, statePathFallback, func(client *sdkClient) error {
+		sess, err := client.mountSession(ctx, sessionIndex32(sessionIdx))
+		if err != nil {
+			return err
+		}
+		defer sess.Release()
+		return fn(client, sess)
+	})
+}
+
 // connectDaemonWithResolvedFallback honors --socket-path when present,
 // otherwise attaches to or starts an already-resolved state path. With
 // --remote-daemon, the local daemon carries the connection to the remote one.

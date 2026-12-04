@@ -114,72 +114,69 @@ func (a *webArgs) Run(c *cli.Context) error {
 	if a.full && a.space != "" {
 		return errors.New("--full serves every Space; drop --space")
 	}
-	client, err := connectDaemonFromContext(ctx, c, a.statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
+	return withDaemonClient(ctx, c, a.statePath, func(client *sdkClient) error {
+		// Build the listen address and the optional Space binding.
+		req := &s4wave_root.AccessWebListenerRequest{
+			ListenMultiaddr: a.listenMultiaddr,
+			Background:      a.background,
+			Full:            a.full,
+		}
+		if req.ListenMultiaddr == "" {
+			req.ListenMultiaddr = buildWebListenMultiaddr(a.host, sessionIndex32(a.port))
+		}
+		if a.space != "" {
+			req.SessionIdx = sessionIndex32(a.sessionIdx)
+			var err error
+			req.SpaceId, err = resolveWebSpaceID(ctx, client, req.SessionIdx, a.space)
+			if err != nil {
+				return err
+			}
+		}
 
-	// Build the listen address and the optional Space binding.
-	req := &s4wave_root.AccessWebListenerRequest{
-		ListenMultiaddr: a.listenMultiaddr,
-		Background:      a.background,
-		Full:            a.full,
-	}
-	if req.ListenMultiaddr == "" {
-		req.ListenMultiaddr = buildWebListenMultiaddr(a.host, uint32(a.port))
-	}
-	if a.space != "" {
-		req.SessionIdx = sessionIndex32(a.sessionIdx)
-		req.SpaceId, err = resolveWebSpaceID(ctx, client, req.SessionIdx, a.space)
+		// Access the web listener and release its resource when the command returns.
+		resp, releaseListener, err := client.accessWebListener(ctx, req)
 		if err != nil {
 			return err
 		}
-	}
+		defer releaseListener()
 
-	// Access the web listener and release its resource when the command returns.
-	resp, releaseListener, err := client.accessWebListener(ctx, req)
-	if err != nil {
-		return err
-	}
-	defer releaseListener()
+		// Build the browser URL from the display path and component.
+		queryParts := make([]string, 0, 2)
+		if a.displayPath != "" {
+			queryParts = append(queryParts, "path="+url.QueryEscape(a.displayPath))
+		}
+		if a.displayComponent != "" {
+			queryParts = append(queryParts, "component="+url.QueryEscape(a.displayComponent))
+		}
+		webPath := "/"
+		if len(queryParts) != 0 {
+			webPath = "/display?" + strings.Join(queryParts, "&")
+		}
+		browserURL := resp.GetUrl() + webPath + "#otp=" + resp.GetBootstrapSecret()
 
-	// Build the browser URL from the display path and component.
-	queryParts := make([]string, 0, 2)
-	if a.displayPath != "" {
-		queryParts = append(queryParts, "path="+url.QueryEscape(a.displayPath))
-	}
-	if a.displayComponent != "" {
-		queryParts = append(queryParts, "component="+url.QueryEscape(a.displayComponent))
-	}
-	webPath := "/"
-	if len(queryParts) != 0 {
-		webPath = "/display?" + strings.Join(queryParts, "&")
-	}
-	browserURL := resp.GetUrl() + webPath + "#otp=" + resp.GetBootstrapSecret()
-
-	// Print the browser URL and wait unless the listener is backgrounded.
-	if a.printURL {
-		os.Stdout.WriteString(browserURL + "\n")
-		if a.background {
+		// Print the browser URL and wait unless the listener is backgrounded.
+		if a.printURL {
+			os.Stdout.WriteString(browserURL + "\n")
+			if a.background {
+				return nil
+			}
+			<-ctx.Done()
 			return nil
 		}
+		if a.background {
+			if resp.GetReused() {
+				os.Stdout.WriteString("Reusing background Spacewave web session:\n  " + browserURL + "\n")
+			} else {
+				os.Stdout.WriteString("Spacewave is running in the background:\n  " + browserURL + "\n")
+			}
+			os.Stdout.WriteString("Use `spacewave web list` to see listeners or `spacewave web stop <listener-id>` to stop one.\n")
+			return nil
+		}
+		os.Stdout.WriteString("Spacewave is ready in your browser:\n  " + browserURL + "\n")
+		os.Stdout.WriteString("Press Ctrl-C to stop this listener.\n")
 		<-ctx.Done()
 		return nil
-	}
-	if a.background {
-		if resp.GetReused() {
-			os.Stdout.WriteString("Reusing background Spacewave web session:\n  " + browserURL + "\n")
-		} else {
-			os.Stdout.WriteString("Spacewave is running in the background:\n  " + browserURL + "\n")
-		}
-		os.Stdout.WriteString("Use `spacewave web list` to see listeners or `spacewave web stop <listener-id>` to stop one.\n")
-		return nil
-	}
-	os.Stdout.WriteString("Spacewave is ready in your browser:\n  " + browserURL + "\n")
-	os.Stdout.WriteString("Press Ctrl-C to stop this listener.\n")
-	<-ctx.Done()
-	return nil
+	})
 }
 
 // resolveWebSpaceID resolves a Space ID or name in session sessionIdx.
@@ -226,47 +223,39 @@ func newWebStopCommand() *cli.Command {
 func runWebList(c *cli.Context, statePath string) error {
 	// Connect to the daemon.
 	ctx := c.Context
-	client, err := connectDaemonFromContext(ctx, c, statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
-
-	// List web listeners and print each one.
-	listeners, err := client.listWebListeners(ctx)
-	if err != nil {
-		return err
-	}
-	if len(listeners) == 0 {
-		os.Stdout.WriteString("No background Spacewave web listeners.\n")
+	return withDaemonClient(ctx, c, statePath, func(client *sdkClient) error {
+		// List web listeners and print each one.
+		listeners, err := client.listWebListeners(ctx)
+		if err != nil {
+			return err
+		}
+		if len(listeners) == 0 {
+			os.Stdout.WriteString("No background Spacewave web listeners.\n")
+			return nil
+		}
+		for _, listener := range listeners {
+			os.Stdout.WriteString(listener.GetListenerId() + "\t" + listener.GetUrl() + "\t" + listener.GetListenMultiaddr() + "\n")
+		}
 		return nil
-	}
-	for _, listener := range listeners {
-		os.Stdout.WriteString(listener.GetListenerId() + "\t" + listener.GetUrl() + "\t" + listener.GetListenMultiaddr() + "\n")
-	}
-	return nil
+	})
 }
 
 // runWebStop stops the selected daemon web listener.
 func runWebStop(c *cli.Context, statePath string, listenerID string) error {
 	// Connect to the daemon.
 	ctx := c.Context
-	client, err := connectDaemonFromContext(ctx, c, statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
-
-	// Stop the web listener and report it.
-	stopped, err := client.stopWebListener(ctx, listenerID)
-	if err != nil {
-		return err
-	}
-	if !stopped {
-		return errors.Errorf("web listener not found: %s", listenerID)
-	}
-	os.Stdout.WriteString("Stopped Spacewave web listener: " + listenerID + "\n")
-	return nil
+	return withDaemonClient(ctx, c, statePath, func(client *sdkClient) error {
+		// Stop the web listener and report it.
+		stopped, err := client.stopWebListener(ctx, listenerID)
+		if err != nil {
+			return err
+		}
+		if !stopped {
+			return errors.Errorf("web listener not found: %s", listenerID)
+		}
+		os.Stdout.WriteString("Stopped Spacewave web listener: " + listenerID + "\n")
+		return nil
+	})
 }
 
 func buildWebListenMultiaddr(host string, port uint32) string {

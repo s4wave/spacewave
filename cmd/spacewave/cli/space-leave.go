@@ -9,6 +9,7 @@ import (
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
+	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 )
 
@@ -38,44 +39,35 @@ func newSpaceLeaveCommand(statePath *string, sessionIdx *uint) *cli.Command {
 				return errors.New("usage: space leave [space-id] [--successor <member>]")
 			}
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
-
-			// Resolve the Space, and the successor's peer from its members.
-			spaceID, err := client.resolveSpaceID(ctx, sess, c.Args().First())
-			if err != nil {
-				return err
-			}
-			var successorPeer string
-			if successor != "" {
-				state, err := watchSpaceMembers(ctx, client, sess, spaceID)
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve the Space, and the successor's peer from its members.
+				spaceID, err := client.resolveSpaceID(ctx, sess, c.Args().First())
 				if err != nil {
 					return err
 				}
-				successorPeer, err = successorPeerID(state, successor)
-				if err != nil {
-					return err
+				var successorPeer string
+				if successor != "" {
+					state, err := watchSpaceMembers(ctx, client, sess, spaceID)
+					if err != nil {
+						return err
+					}
+					successorPeer, err = successorPeerID(state, successor)
+					if err != nil {
+						return err
+					}
 				}
-			}
 
-			// Leave, handing ownership to the successor when this session owns the Space.
-			if _, err := sess.LeaveSpace(ctx, spaceID, successorPeer); err != nil {
-				return errors.Wrap(err, "leave space")
-			}
-			if successorPeer != "" {
-				os.Stdout.WriteString("Left " + spaceID + "; successor " + successorPeer + "\n")
-			} else {
-				os.Stdout.WriteString("Left " + spaceID + "\n")
-			}
-			return nil
+				// Leave, handing ownership to the successor when this session owns the Space.
+				if _, err := sess.LeaveSpace(ctx, spaceID, successorPeer); err != nil {
+					return errors.Wrap(err, "leave space")
+				}
+				if successorPeer != "" {
+					os.Stdout.WriteString("Left " + spaceID + "; successor " + successorPeer + "\n")
+				} else {
+					os.Stdout.WriteString("Left " + spaceID + "\n")
+				}
+				return nil
+			})
 		},
 	}
 }

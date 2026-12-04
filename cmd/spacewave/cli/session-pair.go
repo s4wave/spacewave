@@ -56,46 +56,37 @@ func (a *sessionPairArgs) Run(c *cli.Context) error {
 	// Mount the selected session.
 	ctx := c.Context
 	outputFormat := c.String("output")
-	client, err := connectDaemonFromContext(ctx, c, a.statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
-	sess, err := client.mountSession(ctx, sessionIndex32(a.sessionIdx))
-	if err != nil {
-		return err
-	}
-	defer sess.Release()
+	return withDaemonSession(ctx, c, a.statePath, a.sessionIdx, func(_ *sdkClient, sess *s4wave_session.Session) error {
+		// Issue the code and show it with the command the other device runs.
+		resp, err := sess.GeneratePairingCode(ctx)
+		if err != nil {
+			return errors.Wrap(err, "generate pairing code")
+		}
+		code := resp.GetCode()
+		if err := printSessionPairCode(code, outputFormat); err != nil {
+			return err
+		}
 
-	// Issue the code and show it with the command the other device runs.
-	resp, err := sess.GeneratePairingCode(ctx)
-	if err != nil {
-		return errors.Wrap(err, "generate pairing code")
-	}
-	code := resp.GetCode()
-	if err := printSessionPairCode(code, outputFormat); err != nil {
-		return err
-	}
+		// Approve the device that enters the code.
+		sessionPeerID, remoteLabel, err := a.approve(ctx, sess, outputFormat)
+		if err != nil {
+			return err
+		}
 
-	// Approve the device that enters the code.
-	sessionPeerID, remoteLabel, err := a.approve(ctx, sess, outputFormat)
-	if err != nil {
-		return err
-	}
-
-	// Report the linked device.
-	if outputFormat == "json" || outputFormat == "yaml" {
-		return writePairingRecord(outputFormat, "linked", [][2]string{
-			{"sessionPeerId", sessionPeerID},
-			{"remoteLabel", remoteLabel},
-		}, nil, false)
-	}
-	os.Stdout.WriteString("Device linked.\n\n")
-	writeFields(os.Stdout, [][2]string{
-		{"Device", remoteLabel},
-		{"Session peer", sessionPeerID},
+		// Report the linked device.
+		if outputFormat == "json" || outputFormat == "yaml" {
+			return writePairingRecord(outputFormat, "linked", [][2]string{
+				{"sessionPeerId", sessionPeerID},
+				{"remoteLabel", remoteLabel},
+			}, nil, false)
+		}
+		os.Stdout.WriteString("Device linked.\n\n")
+		writeFields(os.Stdout, [][2]string{
+			{"Device", remoteLabel},
+			{"Session peer", sessionPeerID},
+		})
+		return nil
 	})
-	return nil
 }
 
 // approve drives the offering side of the pairing until both devices confirm.

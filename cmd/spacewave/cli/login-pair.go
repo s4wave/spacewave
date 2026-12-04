@@ -65,66 +65,62 @@ func runLoginPair(c *cli.Context, statePath, code, label, outputFormat string) e
 
 	// Mount a temporary pairing Session on the local provider.
 	ctx := c.Context
-	client, err := connectDaemonFromContext(ctx, c, statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
+	return withDaemonClient(ctx, c, statePath, func(client *sdkClient) error {
+		// Look up the local provider and prepare a pairing session.
+		local, releaseLocal, err := client.lookupLocalProvider(ctx)
+		if err != nil {
+			return err
+		}
+		defer releaseLocal()
+		prepared, err := local.PreparePairingSession(ctx)
+		if err != nil {
+			return errors.Wrap(err, "prepare pairing session")
+		}
 
-	// Look up the local provider and prepare a pairing session.
-	local, releaseLocal, err := client.lookupLocalProvider(ctx)
-	if err != nil {
-		return err
-	}
-	defer releaseLocal()
-	prepared, err := local.PreparePairingSession(ctx)
-	if err != nil {
-		return errors.Wrap(err, "prepare pairing session")
-	}
+		// Mount the pairing session and open it.
+		sess, err := client.mountPairingSession(ctx, prepared.GetSessionRef())
+		if err != nil {
+			return err
+		}
+		defer sess.Release()
 
-	// Mount the pairing session and open it.
-	sess, err := client.mountPairingSession(ctx, prepared.GetSessionRef())
-	if err != nil {
-		return err
-	}
-	defer sess.Release()
+		// Connect, verify, and wait for both devices to approve.
+		connected, err := sess.CompletePairing(ctx, code, false, strings.TrimSpace(label))
+		if err != nil {
+			return errors.Wrap(err, "connect to other device")
+		}
+		remotePeerID := connected.GetRemotePeerId()
+		if remotePeerID == "" {
+			return errors.New("pairing did not connect to the other device")
+		}
+		if err := verifyLoginPairing(ctx, sess, remotePeerID, interactive, outputFormat); err != nil {
+			return err
+		}
 
-	// Connect, verify, and wait for both devices to approve.
-	connected, err := sess.CompletePairing(ctx, code, false, strings.TrimSpace(label))
-	if err != nil {
-		return errors.Wrap(err, "connect to other device")
-	}
-	remotePeerID := connected.GetRemotePeerId()
-	if remotePeerID == "" {
-		return errors.New("pairing did not connect to the other device")
-	}
-	if err := verifyLoginPairing(ctx, sess, remotePeerID, interactive, outputFormat); err != nil {
-		return err
-	}
+		// Confirm the pairing and require a registered session.
+		result, err := sess.ConfirmPairingWithResult(ctx, remotePeerID, "")
+		if err != nil {
+			return errors.Wrap(err, "open paired account")
+		}
+		entry := result.GetSessionListEntry()
+		if entry == nil {
+			return errors.New("pairing finished without a registered session")
+		}
 
-	// Confirm the pairing and require a registered session.
-	result, err := sess.ConfirmPairingWithResult(ctx, remotePeerID, "")
-	if err != nil {
-		return errors.Wrap(err, "open paired account")
-	}
-	entry := result.GetSessionListEntry()
-	if entry == nil {
-		return errors.New("pairing finished without a registered session")
-	}
-
-	// Report the new Session.
-	if outputFormat == "json" || outputFormat == "yaml" {
-		return printSessionListEntry(entry, outputFormat)
-	}
-	os.Stdout.WriteString("Account connected.\n\n")
-	ref := entry.GetSessionRef().GetProviderResourceRef()
-	writeFields(os.Stdout, [][2]string{
-		{"Provider", ref.GetProviderId()},
-		{"Account", ref.GetProviderAccountId()},
-		{"Session", ref.GetId()},
-		{"Session index", strconv.FormatUint(uint64(entry.GetSessionIndex()), 10)},
+		// Report the new Session.
+		if outputFormat == "json" || outputFormat == "yaml" {
+			return printSessionListEntry(entry, outputFormat)
+		}
+		os.Stdout.WriteString("Account connected.\n\n")
+		ref := entry.GetSessionRef().GetProviderResourceRef()
+		writeFields(os.Stdout, [][2]string{
+			{"Provider", ref.GetProviderId()},
+			{"Account", ref.GetProviderAccountId()},
+			{"Session", ref.GetId()},
+			{"Session index", strconv.FormatUint(uint64(entry.GetSessionIndex()), 10)},
+		})
+		return nil
 	})
-	return nil
 }
 
 // verifyLoginPairing drives the pairing status until both devices confirm.

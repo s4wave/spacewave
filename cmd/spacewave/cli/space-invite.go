@@ -58,48 +58,39 @@ func newSpaceInviteCommand(statePath *string, sessionIdx *uint) *cli.Command {
 
 			// Connect to the daemon and mount the selected session.
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve the Space by name or ID.
+				spaceID, err := client.resolveSpaceID(ctx, sess, c.Args().First())
+				if err != nil {
+					return err
+				}
 
-			// Resolve the Space by name or ID.
-			spaceID, err := client.resolveSpaceID(ctx, sess, c.Args().First())
-			if err != nil {
-				return err
-			}
+				// Create the signed invite on the Space.
+				req := &s4wave_session.CreateSpaceInviteRequest{
+					SpaceId: spaceID,
+					Role:    role,
+					MaxUses: uint32(min(maxUses, uint(^uint32(0)))),
+				}
+				if expires > 0 {
+					req.ExpiresAt = timestamppb.New(time.Now().Add(expires))
+				}
+				resp, err := sess.CreateSpaceInvite(ctx, req)
+				if err != nil {
+					return errors.Wrap(err, "create space invite")
+				}
 
-			// Create the signed invite on the Space.
-			req := &s4wave_session.CreateSpaceInviteRequest{
-				SpaceId: spaceID,
-				Role:    role,
-				MaxUses: uint32(min(maxUses, uint(^uint32(0)))),
-			}
-			if expires > 0 {
-				req.ExpiresAt = timestamppb.New(time.Now().Add(expires))
-			}
-			resp, err := sess.CreateSpaceInvite(ctx, req)
-			if err != nil {
-				return errors.Wrap(err, "create space invite")
-			}
-
-			// Print the cloud short code, or the encoded invite for a local session.
-			if code := resp.GetShortCode(); code != "" {
-				os.Stdout.WriteString(code + "\n")
+				// Print the cloud short code, or the encoded invite for a local session.
+				if code := resp.GetShortCode(); code != "" {
+					os.Stdout.WriteString(code + "\n")
+					return nil
+				}
+				data, err := resp.GetInviteMessage().MarshalVT()
+				if err != nil {
+					return errors.Wrap(err, "encode invite")
+				}
+				os.Stdout.WriteString(bearerInvitePrefix + b58.Encode(data) + "\n")
 				return nil
-			}
-			data, err := resp.GetInviteMessage().MarshalVT()
-			if err != nil {
-				return errors.Wrap(err, "encode invite")
-			}
-			os.Stdout.WriteString(bearerInvitePrefix + b58.Encode(data) + "\n")
-			return nil
+			})
 		},
 	}
 }
@@ -129,90 +120,81 @@ func newSpaceJoinCommand(statePath *string, sessionIdx *uint) *cli.Command {
 
 			// Mount the selected session.
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
-
-			// Decode a link or token locally, or look a short code
-			// up in the cloud.
-			invite, err := decodeInvite(input)
-			if err != nil {
-				return err
-			}
-			if invite == nil {
-				svc, err := sess.AccessSpacewaveService()
-				if err != nil {
-					return errors.Wrap(err, "session client")
-				}
-				resp, err := svc.LookupInviteCode(ctx, &s4wave_provider_spacewave.LookupInviteCodeRequest{Code: input})
-				if err != nil {
-					return errors.Wrap(err, "look up invite code")
-				}
-				if invite = resp.GetInviteMessage(); invite == nil {
-					return errors.New("invite code not found")
-				}
-			}
-
-			// Join and report the outcome.
-			resp, err := sess.JoinSpaceViaInvite(ctx, &s4wave_session.JoinSpaceViaInviteRequest{
-				InviteMessage: invite,
-				OwnerUdpAddr:  strings.TrimSpace(c.String("owner-addr")),
-			})
-			if err != nil {
-				return errors.Wrap(err, "join space")
-			}
-			switch resp.GetResult() {
-			case s4wave_session.JoinSpaceViaInviteResult_JoinSpaceViaInviteResult_REJECTED:
-				return errors.New("the space owner rejected the join")
-			case s4wave_session.JoinSpaceViaInviteResult_JoinSpaceViaInviteResult_OWNER_MUST_BE_ONLINE:
-				return errors.New("the space owner must be online to accept this invite")
-			}
-
-			// Serve a Space this member may write, so this Device's object
-			// appears there for the Space's graph to place nodes on. The
-			// Reconciler writes it once the Space mounts, after any approval.
-			spaceID := resp.GetSharedObjectId()
-			if spaceID == "" {
-				spaceID = invite.GetSharedObjectId()
-			}
-			if sobject.CanWriteOps(invite.GetRole()) && spaceID != "" {
-				policyPath, err := resolveStatePathFromContext(c, *statePath)
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Decode a link or token locally, or look a short code
+				// up in the cloud.
+				invite, err := decodeInvite(input)
 				if err != nil {
 					return err
 				}
-				if err := mutateDevicePolicy(ctx, client, policyPath, func(_ *sdkClient, policy *device_policy.DevicePolicy) error {
-					setServedSpace(policy, spaceID, sessionIndex32(*sessionIdx))
-					return nil
-				}); err != nil {
-					return errors.Wrap(err, "serve joined space")
+				if invite == nil {
+					svc, err := sess.AccessSpacewaveService()
+					if err != nil {
+						return errors.Wrap(err, "session client")
+					}
+					resp, err := svc.LookupInviteCode(ctx, &s4wave_provider_spacewave.LookupInviteCodeRequest{Code: input})
+					if err != nil {
+						return errors.Wrap(err, "look up invite code")
+					}
+					if invite = resp.GetInviteMessage(); invite == nil {
+						return errors.New("invite code not found")
+					}
 				}
-			}
-			if resp.GetResult() == s4wave_session.JoinSpaceViaInviteResult_JoinSpaceViaInviteResult_PENDING_OWNER_APPROVAL {
-				os.Stdout.WriteString("join submitted; waiting for the space owner to approve\n")
-				if c.Bool("backfill") {
-					os.Stdout.WriteString("after approval, run: spacewave space backfill <space-id> on\n")
-				}
-				return nil
-			}
-			os.Stdout.WriteString(resp.GetSharedObjectId() + "\n")
 
-			// Store this device's backfill choice for the joined Space.
-			if !c.Bool("backfill") {
-				return nil
-			}
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, resp.GetSharedObjectId())
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
-			return setSpaceBackfill(ctx, spaceSvc, true)
+				// Join and report the outcome.
+				resp, err := sess.JoinSpaceViaInvite(ctx, &s4wave_session.JoinSpaceViaInviteRequest{
+					InviteMessage: invite,
+					OwnerUdpAddr:  strings.TrimSpace(c.String("owner-addr")),
+				})
+				if err != nil {
+					return errors.Wrap(err, "join space")
+				}
+				switch resp.GetResult() {
+				case s4wave_session.JoinSpaceViaInviteResult_JoinSpaceViaInviteResult_REJECTED:
+					return errors.New("the space owner rejected the join")
+				case s4wave_session.JoinSpaceViaInviteResult_JoinSpaceViaInviteResult_OWNER_MUST_BE_ONLINE:
+					return errors.New("the space owner must be online to accept this invite")
+				}
+
+				// Serve a Space this member may write, so this Device's object
+				// appears there for the Space's graph to place nodes on. The
+				// Reconciler writes it once the Space mounts, after any approval.
+				spaceID := resp.GetSharedObjectId()
+				if spaceID == "" {
+					spaceID = invite.GetSharedObjectId()
+				}
+				if sobject.CanWriteOps(invite.GetRole()) && spaceID != "" {
+					policyPath, err := resolveStatePathFromContext(c, *statePath)
+					if err != nil {
+						return err
+					}
+					if err := mutateDevicePolicy(ctx, client, policyPath, func(_ *sdkClient, policy *device_policy.DevicePolicy) error {
+						setServedSpace(policy, spaceID, sessionIndex32(*sessionIdx))
+						return nil
+					}); err != nil {
+						return errors.Wrap(err, "serve joined space")
+					}
+				}
+				if resp.GetResult() == s4wave_session.JoinSpaceViaInviteResult_JoinSpaceViaInviteResult_PENDING_OWNER_APPROVAL {
+					os.Stdout.WriteString("join submitted; waiting for the space owner to approve\n")
+					if c.Bool("backfill") {
+						os.Stdout.WriteString("after approval, run: spacewave space backfill <space-id> on\n")
+					}
+					return nil
+				}
+				os.Stdout.WriteString(resp.GetSharedObjectId() + "\n")
+
+				// Store this device's backfill choice for the joined Space.
+				if !c.Bool("backfill") {
+					return nil
+				}
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, resp.GetSharedObjectId())
+				if err != nil {
+					return err
+				}
+				defer spaceCleanup()
+				return setSpaceBackfill(ctx, spaceSvc, true)
+			})
 		},
 	}
 }

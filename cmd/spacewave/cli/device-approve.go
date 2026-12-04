@@ -94,48 +94,67 @@ func (a *deviceApproveArgs) Run(c *cli.Context) error {
 
 	// Connect to the daemon and mount the owner session for the Space.
 	ctx := c.Context
-	client, err := connectDaemonFromContext(ctx, c, a.statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
-	sess, err := client.mountSession(ctx, sessionIndex32(a.sessionIdx))
-	if err != nil {
-		return err
-	}
-	defer sess.Release()
+	return withDaemonSession(ctx, c, a.statePath, a.sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+		// Resolve the Space's resource ID and the session's provider.
+		resourceID, err := client.resolveSpaceID(ctx, sess, a.spaceID)
+		if err != nil {
+			return err
+		}
 
-	// Resolve the Space's resource ID and the session's provider.
-	resourceID, err := client.resolveSpaceID(ctx, sess, a.spaceID)
-	if err != nil {
-		return err
-	}
+		// Read the session's provider ID from its info record.
+		info, err := sess.GetSessionInfo(ctx)
+		if err != nil {
+			return errors.Wrap(err, "get session info")
+		}
+		providerID := info.GetSessionRef().GetProviderResourceRef().GetProviderId()
 
-	// Read the session's provider ID from its info record.
-	info, err := sess.GetSessionInfo(ctx)
-	if err != nil {
-		return errors.Wrap(err, "get session info")
-	}
-	providerID := info.GetSessionRef().GetProviderResourceRef().GetProviderId()
+		// Resolve the session's RPC client for the provider's approval service.
+		cloudService, err := sess.AccessSpacewaveService()
+		if err != nil {
+			return errors.Wrap(err, "session client")
+		}
 
-	// Resolve the session's RPC client for the provider's approval service.
-	cloudService, err := sess.AccessSpacewaveService()
-	if err != nil {
-		return errors.Wrap(err, "session client")
-	}
+		// Approve the ticket through the cloud session service and print its completion.
+		var payload []byte
+		switch providerID {
+		case "spacewave":
+			service := cloudService
+			response, err := service.ApproveSpaceLink(ctx, &s4wave_provider_spacewave.ApproveSpaceLinkRequest{
+				Ticket:     ticket,
+				ResourceId: []byte(resourceID),
+			})
+			if err != nil {
+				return errors.Wrap(err, "approve SpaceLink Device")
+			}
+			completion := response.GetCompletion()
+			if completion == nil {
+				return errors.New("SpaceLink approval returned no completion")
+			}
+			payload, err = completion.MarshalVT()
+			if err != nil {
+				return errors.Wrap(err, "encode SpaceLink completion")
+			}
+			_, err = fmt.Fprintln(os.Stdout, base64.StdEncoding.EncodeToString(payload))
+			return err
+		case "local":
+		default:
+			return errors.Errorf("session provider %q does not support SpaceLink Device approval", providerID)
+		}
 
-	// Approve the ticket through the cloud session service and print its completion.
-	var payload []byte
-	switch providerID {
-	case "spacewave":
-		service := cloudService
-		response, err := service.ApproveSpaceLink(ctx, &s4wave_provider_spacewave.ApproveSpaceLinkRequest{
+		// Approve the ticket through the local session service and print its completion.
+		service, err := sess.AccessLocalService()
+		if err != nil {
+			return errors.Wrap(err, "session client")
+		}
+		response, err := service.ApproveSpaceLink(ctx, &s4wave_session.ApproveLocalSpaceLinkRequest{
 			Ticket:     ticket,
-			ResourceId: []byte(resourceID),
+			ResourceId: resourceID,
 		})
 		if err != nil {
 			return errors.Wrap(err, "approve SpaceLink Device")
 		}
+
+		// Reject a response without a completion and encode the completion.
 		completion := response.GetCompletion()
 		if completion == nil {
 			return errors.New("SpaceLink approval returned no completion")
@@ -144,35 +163,7 @@ func (a *deviceApproveArgs) Run(c *cli.Context) error {
 		if err != nil {
 			return errors.Wrap(err, "encode SpaceLink completion")
 		}
-		_, err = fmt.Fprintln(os.Stdout, base64.StdEncoding.EncodeToString(payload))
+		_, err = fmt.Fprintln(os.Stdout, deviceLocalCompletionPrefix+base64.StdEncoding.EncodeToString(payload))
 		return err
-	case "local":
-	default:
-		return errors.Errorf("session provider %q does not support SpaceLink Device approval", providerID)
-	}
-
-	// Approve the ticket through the local session service and print its completion.
-	service, err := sess.AccessLocalService()
-	if err != nil {
-		return errors.Wrap(err, "session client")
-	}
-	response, err := service.ApproveSpaceLink(ctx, &s4wave_session.ApproveLocalSpaceLinkRequest{
-		Ticket:     ticket,
-		ResourceId: resourceID,
 	})
-	if err != nil {
-		return errors.Wrap(err, "approve SpaceLink Device")
-	}
-
-	// Reject a response without a completion and encode the completion.
-	completion := response.GetCompletion()
-	if completion == nil {
-		return errors.New("SpaceLink approval returned no completion")
-	}
-	payload, err = completion.MarshalVT()
-	if err != nil {
-		return errors.Wrap(err, "encode SpaceLink completion")
-	}
-	_, err = fmt.Fprintln(os.Stdout, deviceLocalCompletionPrefix+base64.StdEncoding.EncodeToString(payload))
-	return err
 }

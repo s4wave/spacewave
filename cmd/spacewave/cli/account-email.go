@@ -9,6 +9,7 @@ import (
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
 	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
+	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
 
 // newAccountEmailCommand builds the account email command group.
@@ -40,34 +41,25 @@ func newAccountEmailAddCommand() *cli.Command {
 
 			// Mount the selected cloud Session.
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-			sess, err := client.mountSession(ctx, sessionIndex32(sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
+			return withDaemonSession(ctx, c, statePath, sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Add the address to the Session's account.
+				svc, err := sess.AccessSpacewaveService()
+				if err != nil {
+					return errors.Wrap(err, "session client")
+				}
+				resp, err := svc.AddEmail(ctx, &s4wave_provider_spacewave.AddEmailRequest{Email: address})
+				if err != nil {
+					return errors.Wrap(err, "add email")
+				}
 
-			// Add the address to the Session's account.
-			svc, err := sess.AccessSpacewaveService()
-			if err != nil {
-				return errors.Wrap(err, "session client")
-			}
-			resp, err := svc.AddEmail(ctx, &s4wave_provider_spacewave.AddEmailRequest{Email: address})
-			if err != nil {
-				return errors.Wrap(err, "add email")
-			}
-
-			// Report whether a verification email went out.
-			if resp.GetSent() {
-				os.Stdout.WriteString("Added " + address + "; a verification email was sent.\n")
+				// Report whether a verification email went out.
+				if resp.GetSent() {
+					os.Stdout.WriteString("Added " + address + "; a verification email was sent.\n")
+					return nil
+				}
+				os.Stdout.WriteString("Added " + address + ".\n")
 				return nil
-			}
-			os.Stdout.WriteString("Added " + address + ".\n")
-			return nil
+			})
 		},
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
 	space_world "github.com/s4wave/spacewave/core/space/world"
+	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	s4wave_sobject "github.com/s4wave/spacewave/sdk/sobject"
 )
 
@@ -76,58 +77,49 @@ func (a *spaceOrderArgs) Run(c *cli.Context) error {
 
 	// Mount the selected session.
 	ctx := c.Context
-	client, err := connectDaemonFromContext(ctx, c, *a.statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
-	sess, err := client.mountSession(ctx, sessionIndex32(*a.sessionIdx))
-	if err != nil {
-		return err
-	}
-	defer sess.Release()
+	return withDaemonSession(ctx, c, *a.statePath, *a.sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+		// Resolve and mount the Space's shared object, without its body.
+		spaceID, err := client.resolveSpaceID(ctx, sess, c.Args().First())
+		if err != nil {
+			return err
+		}
+		soSvc, soRelease, err := client.mountSharedObject(ctx, sess, spaceID)
+		if err != nil {
+			return err
+		}
+		defer soRelease()
 
-	// Resolve and mount the Space's shared object, without its body.
-	spaceID, err := client.resolveSpaceID(ctx, sess, c.Args().First())
-	if err != nil {
-		return err
-	}
-	soSvc, soRelease, err := client.mountSharedObject(ctx, sess, spaceID)
-	if err != nil {
-		return err
-	}
-	defer soRelease()
-
-	// Print each message as it arrives, ending at the summary.
-	strm, err := soSvc.InspectSharedObjectOrder(ctx, &s4wave_sobject.InspectSharedObjectOrderRequest{All: a.All})
-	if err != nil {
-		return errors.Wrap(err, "inspect shared object order")
-	}
-	defer strm.Close()
-	w := os.Stdout
-	for {
-		msg, err := strm.Recv()
+		// Print each message as it arrives, ending at the summary.
+		strm, err := soSvc.InspectSharedObjectOrder(ctx, &s4wave_sobject.InspectSharedObjectOrderRequest{All: a.All})
 		if err != nil {
 			return errors.Wrap(err, "inspect shared object order")
 		}
-		if a.Output == "json" {
-			data, err := msg.MarshalJSON()
+		defer strm.Close()
+		w := os.Stdout
+		for {
+			msg, err := strm.Recv()
 			if err != nil {
-				return err
+				return errors.Wrap(err, "inspect shared object order")
 			}
-			if _, err := w.Write(append(data, '\n')); err != nil {
-				return err
+			if a.Output == "json" {
+				data, err := msg.MarshalJSON()
+				if err != nil {
+					return err
+				}
+				if _, err := w.Write(append(data, '\n')); err != nil {
+					return err
+				}
+			} else if op := msg.GetOperation(); op != nil {
+				printOrderOperation(w, op)
 			}
-		} else if op := msg.GetOperation(); op != nil {
-			printOrderOperation(w, op)
+			if summary := msg.GetSummary(); summary != nil {
+				if a.Output == "text" {
+					printOrderInspection(w, spaceID, summary)
+				}
+				return nil
+			}
 		}
-		if summary := msg.GetSummary(); summary != nil {
-			if a.Output == "text" {
-				printOrderInspection(w, spaceID, summary)
-			}
-			return nil
-		}
-	}
+	})
 }
 
 // printOrderOperation prints one operation of the order on one line.

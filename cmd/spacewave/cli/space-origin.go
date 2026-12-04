@@ -217,29 +217,18 @@ func runSpacewaveSpaceCommand(
 ) error {
 	// Connect to the daemon.
 	ctx := c.Context
-	client, err := connectDaemonFromContext(ctx, c, statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
-
-	// Mount the selected session.
-	sess, err := client.mountSession(ctx, sessionIndex32(sessionIdx))
-	if err != nil {
-		return err
-	}
-	defer sess.Release()
-
-	// Resolve the Space and the session's cloud service.
-	spaceID, err := client.resolveSpaceID(ctx, sess, c.Args().First())
-	if err != nil {
-		return err
-	}
-	service, err := sess.AccessSpacewaveService()
-	if err != nil {
-		return errors.Wrap(err, "session client")
-	}
-	return call(ctx, service, spaceID)
+	return withDaemonSession(ctx, c, statePath, sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+		// Resolve the Space and the session's cloud service.
+		spaceID, err := client.resolveSpaceID(ctx, sess, c.Args().First())
+		if err != nil {
+			return err
+		}
+		service, err := sess.AccessSpacewaveService()
+		if err != nil {
+			return errors.Wrap(err, "session client")
+		}
+		return call(ctx, service, spaceID)
+	})
 }
 
 // readOriginSecret returns the origin secret key from the environment, or from

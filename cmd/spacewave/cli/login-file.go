@@ -92,47 +92,45 @@ func runLoginFile(c *cli.Context, statePath, outputFormat, path string) error {
 	}
 
 	// Save the validated alias in the target daemon.
-	target, err := connectDaemonFromContext(ctx, c, statePath)
-	if err != nil {
-		return err
-	}
-	defer target.close()
-	aliasHash := sha256.Sum256([]byte(path))
-	aliasID := "file-" + hex.EncodeToString(aliasHash[:8])
-	_, err = target.upsertSpaceRootAlias(ctx, &s4wave_root.SpaceRootAliasRecord{
-		AliasId:     aliasID,
-		DisplayName: filepath.Base(path),
-		Kind:        s4wave_root.SpaceRootKind_SpaceRootKind_S4WAVE_FILE,
-		OpenMode:    s4wave_root.SpaceRootOpenMode_SpaceRootOpenMode_OPEN_EXISTING,
-		Native:      &s4wave_root.NativeSpaceRootMetadata{Path: path},
-	})
-	if err != nil {
-		return err
-	}
-
-	// Render the Sessions and source path for the selected output format.
-	if outputFormat == "json" || outputFormat == "yaml" {
-		data, err := protojson.MarshalSlice(protojson.MarshalerConfig{}, entries)
+	return withDaemonClient(ctx, c, statePath, func(target *sdkClient) error {
+		// Upsert the Space root alias record on the target daemon.
+		aliasHash := sha256.Sum256([]byte(path))
+		aliasID := "file-" + hex.EncodeToString(aliasHash[:8])
+		_, err = target.upsertSpaceRootAlias(ctx, &s4wave_root.SpaceRootAliasRecord{
+			AliasId:     aliasID,
+			DisplayName: filepath.Base(path),
+			Kind:        s4wave_root.SpaceRootKind_SpaceRootKind_S4WAVE_FILE,
+			OpenMode:    s4wave_root.SpaceRootOpenMode_SpaceRootOpenMode_OPEN_EXISTING,
+			Native:      &s4wave_root.NativeSpaceRootMetadata{Path: path},
+		})
 		if err != nil {
 			return err
 		}
-		return formatOutput(data, outputFormat)
-	}
-	os.Stdout.WriteString("Sessions available from " + path + "\n\n")
-	rows := [][]string{{"INDEX", "PROVIDER", "ACCOUNT", "SESSION"}}
-	for _, entry := range entries {
-		ref := entry.GetSessionRef().GetProviderResourceRef()
-		rows = append(rows, []string{
-			strconv.FormatUint(uint64(entry.GetSessionIndex()), 10),
-			ref.GetProviderId(),
-			ref.GetProviderAccountId(),
-			ref.GetId(),
-		})
-	}
-	writeTable(os.Stdout, "", rows)
-	os.Stdout.WriteString("\nSource state path: " + sourcePath + "\n")
-	os.Stdout.WriteString("Use with: spacewave session list --state-path <source state path>\n")
-	return nil
+
+		// Render the Sessions and source path for the selected output format.
+		if outputFormat == "json" || outputFormat == "yaml" {
+			data, err := protojson.MarshalSlice(protojson.MarshalerConfig{}, entries)
+			if err != nil {
+				return err
+			}
+			return formatOutput(data, outputFormat)
+		}
+		os.Stdout.WriteString("Sessions available from " + path + "\n\n")
+		rows := [][]string{{"INDEX", "PROVIDER", "ACCOUNT", "SESSION"}}
+		for _, entry := range entries {
+			ref := entry.GetSessionRef().GetProviderResourceRef()
+			rows = append(rows, []string{
+				strconv.FormatUint(uint64(entry.GetSessionIndex()), 10),
+				ref.GetProviderId(),
+				ref.GetProviderAccountId(),
+				ref.GetId(),
+			})
+		}
+		writeTable(os.Stdout, "", rows)
+		os.Stdout.WriteString("\nSource state path: " + sourcePath + "\n")
+		os.Stdout.WriteString("Use with: spacewave session list --state-path <source state path>\n")
+		return nil
+	})
 }
 
 // sessionsFromLoginFile selects all catalog Sessions or the chosen provider account.

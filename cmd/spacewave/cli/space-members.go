@@ -109,93 +109,84 @@ func newSpaceMembersRemoveCommand(statePath *string, sessionIdx *uint) *cli.Comm
 
 			// Mount the selected session.
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
-
-			// Resolve the Space and read its members.
-			spaceID, err := client.resolveSpaceID(ctx, sess, spaceArg)
-			if err != nil {
-				return err
-			}
-			state, err := watchSpaceMembers(ctx, client, sess, spaceID)
-			if err != nil {
-				return err
-			}
-
-			// Split the names into listed members and other account IDs.
-			peerIDs, accountIDs, err := memberPeerIDs(state.GetParticipantInfo(), args)
-			if err != nil {
-				return err
-			}
-
-			// Cut the listed members' operations when asked. The
-			// cloud path below has no cut.
-			cut := c.IsSet("admit-through")
-			if dryRun && !cut {
-				return errors.New("--dry-run needs --admit-through")
-			}
-			if cut && len(accountIDs) != 0 {
-				return errors.New("--admit-through needs members the list shows")
-			}
-			if cut {
-				through := make(map[string]uint64, len(peerIDs))
-				for _, peerID := range peerIDs {
-					through[peerID] = admitThrough
-				}
-				resp, err := sess.CutSpaceParticipants(ctx, spaceID, peerIDs, through, dryRun)
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve the Space and read its members.
+				spaceID, err := client.resolveSpaceID(ctx, sess, spaceArg)
 				if err != nil {
 					return err
 				}
-				rows := [][]string{{"PEER", "ADMIT THROUGH", "HEAD", "CHECKPOINT", "CUT OPS"}}
-				for _, cut := range resp.GetCuts() {
-					rows = append(rows, []string{
-						cut.GetPeerId(),
-						strconv.FormatUint(cut.GetAdmitThrough(), 10),
-						strconv.FormatUint(cut.GetHeadNonce(), 10),
-						strconv.FormatUint(cut.GetCheckpointNonce(), 10),
-						strconv.FormatUint(uint64(cut.GetCutOperations()), 10),
-					})
+				state, err := watchSpaceMembers(ctx, client, sess, spaceID)
+				if err != nil {
+					return err
 				}
-				writeTable(os.Stdout, "", rows)
-				switch {
-				case dryRun:
-					os.Stdout.WriteString("Dry run: nobody removed\n")
-				case resp.GetAwaitingGroup():
-					os.Stdout.WriteString(awaitingGroupMessage)
-				default:
-					os.Stdout.WriteString("Removed " + strings.Join(resp.GetRemovedPeerIds(), ", ") + "\n")
+
+				// Split the names into listed members and other account IDs.
+				peerIDs, accountIDs, err := memberPeerIDs(state.GetParticipantInfo(), args)
+				if err != nil {
+					return err
+				}
+
+				// Cut the listed members' operations when asked. The
+				// cloud path below has no cut.
+				cut := c.IsSet("admit-through")
+				if dryRun && !cut {
+					return errors.New("--dry-run needs --admit-through")
+				}
+				if cut && len(accountIDs) != 0 {
+					return errors.New("--admit-through needs members the list shows")
+				}
+				if cut {
+					through := make(map[string]uint64, len(peerIDs))
+					for _, peerID := range peerIDs {
+						through[peerID] = admitThrough
+					}
+					resp, err := sess.CutSpaceParticipants(ctx, spaceID, peerIDs, through, dryRun)
+					if err != nil {
+						return err
+					}
+					rows := [][]string{{"PEER", "ADMIT THROUGH", "HEAD", "CHECKPOINT", "CUT OPS"}}
+					for _, cut := range resp.GetCuts() {
+						rows = append(rows, []string{
+							cut.GetPeerId(),
+							strconv.FormatUint(cut.GetAdmitThrough(), 10),
+							strconv.FormatUint(cut.GetHeadNonce(), 10),
+							strconv.FormatUint(cut.GetCheckpointNonce(), 10),
+							strconv.FormatUint(uint64(cut.GetCutOperations()), 10),
+						})
+					}
+					writeTable(os.Stdout, "", rows)
+					switch {
+					case dryRun:
+						os.Stdout.WriteString("Dry run: nobody removed\n")
+					case resp.GetAwaitingGroup():
+						os.Stdout.WriteString(awaitingGroupMessage)
+					default:
+						os.Stdout.WriteString("Removed " + strings.Join(resp.GetRemovedPeerIds(), ", ") + "\n")
+					}
+					return nil
+				}
+
+				// Remove the listed members in one change.
+				if len(peerIDs) != 0 {
+					resp, err := sess.RemoveSpaceParticipants(ctx, spaceID, peerIDs)
+					if err != nil {
+						return err
+					}
+					if resp.GetAwaitingGroup() {
+						os.Stdout.WriteString(awaitingGroupMessage)
+					} else {
+						os.Stdout.WriteString("Removed " + strings.Join(resp.GetRemovedPeerIds(), ", ") + "\n")
+					}
+				}
+
+				// Remove each other account by the peers the cloud lists for it.
+				for _, accountID := range accountIDs {
+					if err := removeSpaceAccount(ctx, sess, spaceID, accountID); err != nil {
+						return err
+					}
 				}
 				return nil
-			}
-
-			// Remove the listed members in one change.
-			if len(peerIDs) != 0 {
-				resp, err := sess.RemoveSpaceParticipants(ctx, spaceID, peerIDs)
-				if err != nil {
-					return err
-				}
-				if resp.GetAwaitingGroup() {
-					os.Stdout.WriteString(awaitingGroupMessage)
-				} else {
-					os.Stdout.WriteString("Removed " + strings.Join(resp.GetRemovedPeerIds(), ", ") + "\n")
-				}
-			}
-
-			// Remove each other account by the peers the cloud lists for it.
-			for _, accountID := range accountIDs {
-				if err := removeSpaceAccount(ctx, sess, spaceID, accountID); err != nil {
-					return err
-				}
-			}
-			return nil
+			})
 		},
 	}
 }

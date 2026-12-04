@@ -475,51 +475,47 @@ func copyV86ImageFromCdn(
 ) error {
 	// Connect to the daemon.
 	ctx := c.Context
-	client, err := connectDaemonFromContext(ctx, c, statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
-
-	// Mount the selected session.
-	sess, err := client.mountSession(ctx, sessionIdx)
-	if err != nil {
-		return err
-	}
-	defer sess.Release()
-
-	// Resolve the Space ID.
-	sid, err := client.resolveSpaceID(ctx, sess, spaceID)
-	if err != nil {
-		return err
-	}
-
-	// Open the CDN resource.
-	cdnSvc, releaseCdn, err := client.accessCdn(ctx, cdnID)
-	if err != nil {
-		return err
-	}
-	defer releaseCdn()
-
-	// Copy the image into the Space and drain the progress stream.
-	strm, err := cdnSvc.CopyV86ImageToSpace(ctx, &s4wave_cdn.CopyV86ImageToSpaceRequest{
-		SessionIdx:   sessionIdx,
-		DstSpaceId:   sid,
-		SrcObjectKey: srcKey,
-		DstObjectKey: dstKey,
-	})
-	if err != nil {
-		return errors.Wrap(err, "copy v86 image from CDN")
-	}
-	defer strm.Close()
-	for {
-		if _, err := strm.Recv(); err != nil {
-			if errors.Is(err, io.EOF) {
-				return nil
-			}
-			return errors.Wrap(err, "receive v86 image copy progress")
+	return withDaemonClient(ctx, c, statePath, func(client *sdkClient) error {
+		// Mount the selected session.
+		sess, err := client.mountSession(ctx, sessionIdx)
+		if err != nil {
+			return err
 		}
-	}
+		defer sess.Release()
+
+		// Resolve the Space ID.
+		sid, err := client.resolveSpaceID(ctx, sess, spaceID)
+		if err != nil {
+			return err
+		}
+
+		// Open the CDN resource.
+		cdnSvc, releaseCdn, err := client.accessCdn(ctx, cdnID)
+		if err != nil {
+			return err
+		}
+		defer releaseCdn()
+
+		// Copy the image into the Space and drain the progress stream.
+		strm, err := cdnSvc.CopyV86ImageToSpace(ctx, &s4wave_cdn.CopyV86ImageToSpaceRequest{
+			SessionIdx:   sessionIdx,
+			DstSpaceId:   sid,
+			SrcObjectKey: srcKey,
+			DstObjectKey: dstKey,
+		})
+		if err != nil {
+			return errors.Wrap(err, "copy v86 image from CDN")
+		}
+		defer strm.Close()
+		for {
+			if _, err := strm.Recv(); err != nil {
+				if errors.Is(err, io.EOF) {
+					return nil
+				}
+				return errors.Wrap(err, "receive v86 image copy progress")
+			}
+		}
+	})
 }
 
 func createV86VM(
@@ -1121,39 +1117,35 @@ func withVmSpace(
 ) error {
 	// Connect to the daemon.
 	ctx := c.Context
-	client, err := connectDaemonFromContext(ctx, c, statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
+	return withDaemonClient(ctx, c, statePath, func(client *sdkClient) error {
+		// Mount the selected session.
+		sess, err := client.mountSession(ctx, sessionIdx)
+		if err != nil {
+			return err
+		}
+		defer sess.Release()
 
-	// Mount the selected session.
-	sess, err := client.mountSession(ctx, sessionIdx)
-	if err != nil {
-		return err
-	}
-	defer sess.Release()
+		// Resolve the Space ID.
+		sid, err := client.resolveSpaceID(ctx, sess, spaceID)
+		if err != nil {
+			return err
+		}
 
-	// Resolve the Space ID.
-	sid, err := client.resolveSpaceID(ctx, sess, spaceID)
-	if err != nil {
-		return err
-	}
+		// Mount the Space service.
+		spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
+		if err != nil {
+			return err
+		}
+		defer spaceCleanup()
 
-	// Mount the Space service.
-	spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
-	if err != nil {
-		return err
-	}
-	defer spaceCleanup()
-
-	// Open the World engine and run the callback.
-	engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
-	if err != nil {
-		return err
-	}
-	defer engineCleanup()
-	return cb(client, spaceSvc, engine)
+		// Open the World engine and run the callback.
+		engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
+		if err != nil {
+			return err
+		}
+		defer engineCleanup()
+		return cb(client, spaceSvc, engine)
+	})
 }
 
 // withVmWorldTx runs cb in a transaction on the World of the selected Space.

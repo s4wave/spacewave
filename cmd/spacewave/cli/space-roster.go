@@ -7,6 +7,7 @@ import (
 
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
+	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 )
 
@@ -33,43 +34,34 @@ func newSpaceRosterCommand(statePath *string, sessionIdx *uint) *cli.Command {
 
 			// Mount the selected session.
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve and mount the Space.
+				spaceID, err := client.resolveSpaceID(ctx, sess, spaceArg)
+				if err != nil {
+					return err
+				}
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, spaceID)
+				if err != nil {
+					return err
+				}
+				defer spaceCleanup()
 
-			// Resolve and mount the Space.
-			spaceID, err := client.resolveSpaceID(ctx, sess, spaceArg)
-			if err != nil {
-				return err
-			}
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, spaceID)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
-
-			// Change the roster and report the result.
-			req := &s4wave_space.SetSpaceRosterRequest{DroppedPeerIds: dropped}
-			resp, err := spaceSvc.SetSpaceRoster(ctx, req)
-			if err != nil {
-				return errors.Wrap(err, "set space roster")
-			}
-			switch {
-			case resp.GetAwaitingGroup():
-				os.Stdout.WriteString("agreed; the change applies once the group decides it\n")
-			case resp.GetChanged():
-				os.Stdout.WriteString("roster changed\n")
-			default:
-				os.Stdout.WriteString("roster already drops exactly these writers\n")
-			}
-			return nil
+				// Change the roster and report the result.
+				req := &s4wave_space.SetSpaceRosterRequest{DroppedPeerIds: dropped}
+				resp, err := spaceSvc.SetSpaceRoster(ctx, req)
+				if err != nil {
+					return errors.Wrap(err, "set space roster")
+				}
+				switch {
+				case resp.GetAwaitingGroup():
+					os.Stdout.WriteString("agreed; the change applies once the group decides it\n")
+				case resp.GetChanged():
+					os.Stdout.WriteString("roster changed\n")
+				default:
+					os.Stdout.WriteString("roster already drops exactly these writers\n")
+				}
+				return nil
+			})
 		},
 	}
 }

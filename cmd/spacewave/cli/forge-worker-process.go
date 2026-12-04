@@ -9,6 +9,7 @@ import (
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
+	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 )
 
@@ -30,42 +31,33 @@ func buildForgeWorkerProcessCommand(statePath *string, sessionIdx *uint, spaceID
 
 			// Connect to the daemon and mount the target session.
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-			session, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer session.Release()
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, session *s4wave_session.Session) error {
+				// Resolve the Space and mount its contents resource.
+				sid, err := client.resolveSpaceID(ctx, session, *spaceID)
+				if err != nil {
+					return err
+				}
+				space, releaseSpace, err := client.mountSpace(ctx, session, sid)
+				if err != nil {
+					return err
+				}
+				defer releaseSpace()
+				contents, releaseContents, err := client.mountSpaceContents(ctx, space)
+				if err != nil {
+					return err
+				}
+				defer releaseContents()
 
-			// Resolve the Space and mount its contents resource.
-			sid, err := client.resolveSpaceID(ctx, session, *spaceID)
-			if err != nil {
+				// Apply the process binding and report the result.
+				_, err = contents.SetProcessBinding(ctx, &s4wave_space.SetProcessBindingRequest{
+					ObjectKey: c.Args().First(), TypeId: forge_worker.WorkerTypeID, Approved: approved,
+				})
+				if err != nil {
+					return err
+				}
+				_, err = fmt.Fprintf(os.Stdout, "%s worker %q on this device.\n", result, c.Args().First())
 				return err
-			}
-			space, releaseSpace, err := client.mountSpace(ctx, session, sid)
-			if err != nil {
-				return err
-			}
-			defer releaseSpace()
-			contents, releaseContents, err := client.mountSpaceContents(ctx, space)
-			if err != nil {
-				return err
-			}
-			defer releaseContents()
-
-			// Apply the process binding and report the result.
-			_, err = contents.SetProcessBinding(ctx, &s4wave_space.SetProcessBindingRequest{
-				ObjectKey: c.Args().First(), TypeId: forge_worker.WorkerTypeID, Approved: approved,
 			})
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprintf(os.Stdout, "%s worker %q on this device.\n", result, c.Args().First())
-			return err
 		},
 	}
 }

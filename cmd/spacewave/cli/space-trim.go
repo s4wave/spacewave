@@ -8,6 +8,7 @@ import (
 
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
+	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	s4wave_sobject "github.com/s4wave/spacewave/sdk/sobject"
 )
 
@@ -30,35 +31,26 @@ func newSpaceTrimCommand(statePath *string, sessionIdx *uint) *cli.Command {
 
 			// Mount the selected session.
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve and mount the Space's shared object.
+				spaceID, err := client.resolveSpaceID(ctx, sess, c.Args().First())
+				if err != nil {
+					return err
+				}
+				soSvc, soRelease, err := client.mountSharedObject(ctx, sess, spaceID)
+				if err != nil {
+					return err
+				}
+				defer soRelease()
 
-			// Resolve and mount the Space's shared object.
-			spaceID, err := client.resolveSpaceID(ctx, sess, c.Args().First())
-			if err != nil {
-				return err
-			}
-			soSvc, soRelease, err := client.mountSharedObject(ctx, sess, spaceID)
-			if err != nil {
-				return err
-			}
-			defer soRelease()
-
-			// Read and print the trim state.
-			trim, err := soSvc.GetSharedObjectTrim(ctx, &s4wave_sobject.GetSharedObjectTrimRequest{})
-			if err != nil {
-				return errors.Wrap(err, "get shared object trim")
-			}
-			printSharedObjectTrim(trim)
-			return nil
+				// Read and print the trim state.
+				trim, err := soSvc.GetSharedObjectTrim(ctx, &s4wave_sobject.GetSharedObjectTrimRequest{})
+				if err != nil {
+					return errors.Wrap(err, "get shared object trim")
+				}
+				printSharedObjectTrim(trim)
+				return nil
+			})
 		},
 	}
 }

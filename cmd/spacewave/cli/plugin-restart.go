@@ -7,6 +7,7 @@ import (
 
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
+	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 )
 
@@ -51,37 +52,28 @@ func (a *pluginRestartArgs) Run(c *cli.Context) error {
 
 	// Connect to the daemon and mount the selected session.
 	ctx := c.Context
-	client, err := connectDaemonFromContext(ctx, c, a.statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
-	sess, err := client.mountSession(ctx, sessionIndex32(a.sessionIdx))
-	if err != nil {
-		return err
-	}
-	defer sess.Release()
+	return withDaemonSession(ctx, c, a.statePath, a.sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+		// Mount the Space and its plugin runtime.
+		spaceID, err := client.resolveSpaceID(ctx, sess, a.spaceID)
+		if err != nil {
+			return err
+		}
+		spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, spaceID)
+		if err != nil {
+			return err
+		}
+		defer spaceCleanup()
+		contents, contentsCleanup, err := client.mountSpaceContents(ctx, spaceSvc)
+		if err != nil {
+			return err
+		}
+		defer contentsCleanup()
 
-	// Mount the Space and its plugin runtime.
-	spaceID, err := client.resolveSpaceID(ctx, sess, a.spaceID)
-	if err != nil {
-		return err
-	}
-	spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, spaceID)
-	if err != nil {
-		return err
-	}
-	defer spaceCleanup()
-	contents, contentsCleanup, err := client.mountSpaceContents(ctx, spaceSvc)
-	if err != nil {
-		return err
-	}
-	defer contentsCleanup()
-
-	// Restart the plugin's execution.
-	if _, err := contents.RestartPlugin(ctx, &s4wave_space.RestartSpacePluginRequest{PluginId: manifestID}); err != nil {
-		return errors.Wrap(err, "restart plugin")
-	}
-	os.Stdout.WriteString("restarted: " + manifestID + "\n")
-	return nil
+		// Restart the plugin's execution.
+		if _, err := contents.RestartPlugin(ctx, &s4wave_space.RestartSpacePluginRequest{PluginId: manifestID}); err != nil {
+			return errors.Wrap(err, "restart plugin")
+		}
+		os.Stdout.WriteString("restarted: " + manifestID + "\n")
+		return nil
+	})
 }

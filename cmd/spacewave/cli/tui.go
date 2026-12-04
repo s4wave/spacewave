@@ -108,36 +108,32 @@ func (a *tuiArgs) Run(c *cli.Context) error {
 
 	// Connect to the daemon.
 	ctx := c.Context
-	client, err := connectDaemonFromContext(ctx, c, a.statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
-
-	// Resolve the daemon socket and run the TUI host.
-	sockPath, err := daemonSocketPath(c, a.statePath)
-	if err != nil {
-		return err
-	}
-	host, err := tui_host.NewHost(tui_host.Config{
-		BunPath:          bunPath,
-		ModuleURL:        moduleURL,
-		ExportName:       a.exportName,
-		PluginID:         pluginID,
-		DaemonSocketPath: sockPath,
-		SessionIndex:     sessionIndex32(a.sessionIndex),
-		SessionObjectKey: strings.TrimSpace(a.sessionObjectKey),
-		SpaceName:        strings.TrimSpace(a.spaceName),
-		StateStoreID:     "tui/" + pluginID,
-		RestartLimit:     a.restartLimit,
-		Stdin:            os.Stdin,
-		Stdout:           os.Stdout,
-		Stderr:           os.Stderr,
+	return withDaemonClient(ctx, c, a.statePath, func(_ *sdkClient) error {
+		// Resolve the daemon socket and run the TUI host.
+		sockPath, err := daemonSocketPath(c, a.statePath)
+		if err != nil {
+			return err
+		}
+		host, err := tui_host.NewHost(tui_host.Config{
+			BunPath:          bunPath,
+			ModuleURL:        moduleURL,
+			ExportName:       a.exportName,
+			PluginID:         pluginID,
+			DaemonSocketPath: sockPath,
+			SessionIndex:     sessionIndex32(a.sessionIndex),
+			SessionObjectKey: strings.TrimSpace(a.sessionObjectKey),
+			SpaceName:        strings.TrimSpace(a.spaceName),
+			StateStoreID:     "tui/" + pluginID,
+			RestartLimit:     a.restartLimit,
+			Stdin:            os.Stdin,
+			Stdout:           os.Stdout,
+			Stderr:           os.Stderr,
+		})
+		if err != nil {
+			return err
+		}
+		return host.Run(ctx, nil)
 	})
-	if err != nil {
-		return err
-	}
-	return host.Run(ctx, nil)
 }
 
 func resolveTuiModuleURL(value string) (string, error) {

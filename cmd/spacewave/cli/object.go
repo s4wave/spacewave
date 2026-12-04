@@ -17,6 +17,7 @@ import (
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
+	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	sdk_engine "github.com/s4wave/spacewave/sdk/world/engine"
 )
 
@@ -68,59 +69,50 @@ func buildObjectListCommand(statePath *string, sessionIdx *uint, spaceID *string
 		Action: func(c *cli.Context) error {
 			// Mount the session, Space and World engine.
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
-
-			// Resolve the Space and access its World engine.
-			sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
-			if err != nil {
-				return err
-			}
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
-			engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
-			if err != nil {
-				return err
-			}
-			defer engineCleanup()
-
-			// List once, or again after each World change when watching.
-			prefix, watch, outputFormat := c.String("prefix"), c.Bool("watch"), c.String("output")
-			for {
-				seqno, err := engine.GetSeqno(ctx)
-				if err != nil {
-					return errors.Wrap(err, "get world seqno")
-				}
-				wc, err := listWorldContents(ctx, engine, prefix)
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve the Space and access its World engine.
+				sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
 				if err != nil {
 					return err
 				}
-				if err := writeWorldContents(wc, outputFormat); err != nil {
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
+				if err != nil {
 					return err
 				}
-				if !watch {
-					return nil
+				defer spaceCleanup()
+				engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
+				if err != nil {
+					return err
 				}
+				defer engineCleanup()
 
-				// Wait for the World to advance past the listed state.
-				if _, err := engine.WaitSeqno(ctx, seqno+1); err != nil {
-					return errors.Wrap(err, "wait world seqno")
+				// List once, or again after each World change when watching.
+				prefix, watch, outputFormat := c.String("prefix"), c.Bool("watch"), c.String("output")
+				for {
+					seqno, err := engine.GetSeqno(ctx)
+					if err != nil {
+						return errors.Wrap(err, "get world seqno")
+					}
+					wc, err := listWorldContents(ctx, engine, prefix)
+					if err != nil {
+						return err
+					}
+					if err := writeWorldContents(wc, outputFormat); err != nil {
+						return err
+					}
+					if !watch {
+						return nil
+					}
+
+					// Wait for the World to advance past the listed state.
+					if _, err := engine.WaitSeqno(ctx, seqno+1); err != nil {
+						return errors.Wrap(err, "wait world seqno")
+					}
+					if outputFormat != "json" && outputFormat != "yaml" {
+						os.Stdout.WriteString("--- " + time.Now().Format(time.RFC3339) + " ---\n")
+					}
 				}
-				if outputFormat != "json" && outputFormat != "yaml" {
-					os.Stdout.WriteString("--- " + time.Now().Format(time.RFC3339) + " ---\n")
-				}
-			}
+			})
 		},
 	}
 }
@@ -214,79 +206,69 @@ func buildObjectInfoCommand(statePath *string, sessionIdx *uint, spaceID *string
 			// Simple URI parsing: if arg contains /u/ and /so/, extract components.
 			objectKey := arg
 			objectKey, sid = parseObjectArg(objectKey, sid)
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve the Space ID.
+				var err error
+				sid, err = client.resolveSpaceID(ctx, sess, sid)
+				if err != nil {
+					return err
+				}
 
-			// Mount the selected session.
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
+				// Mount the Space service.
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
+				if err != nil {
+					return err
+				}
+				defer spaceCleanup()
 
-			// Resolve the Space ID.
-			sid, err = client.resolveSpaceID(ctx, sess, sid)
-			if err != nil {
-				return err
-			}
+				// Open the World engine.
+				engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
+				if err != nil {
+					return err
+				}
+				defer engineCleanup()
 
-			// Mount the Space service.
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
+				// Open a read transaction.
+				tx, err := engine.NewTransaction(ctx, false)
+				if err != nil {
+					return errors.Wrap(err, "new transaction")
+				}
+				defer tx.Discard()
 
-			// Open the World engine.
-			engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
-			if err != nil {
-				return err
-			}
-			defer engineCleanup()
+				// Load the object and require that it exists.
+				obj, found, err := tx.GetObject(ctx, objectKey)
+				defer world.ReleaseObjectState(obj)
+				if err != nil {
+					return errors.Wrap(err, "get object")
+				}
+				if !found {
+					return errors.Errorf("object %q not found", objectKey)
+				}
 
-			// Open a read transaction.
-			tx, err := engine.NewTransaction(ctx, false)
-			if err != nil {
-				return errors.Wrap(err, "new transaction")
-			}
-			defer tx.Discard()
+				// Start the object field list with its key.
+				w := os.Stdout
+				fields := [][2]string{{"Key", obj.GetKey()}}
 
-			// Load the object and require that it exists.
-			obj, found, err := tx.GetObject(ctx, objectKey)
-			defer world.ReleaseObjectState(obj)
-			if err != nil {
-				return errors.Wrap(err, "get object")
-			}
-			if !found {
-				return errors.Errorf("object %q not found", objectKey)
-			}
-
-			// Start the object field list with its key.
-			w := os.Stdout
-			fields := [][2]string{{"Key", obj.GetKey()}}
-
-			// Read the root ref and write the object fields.
-			rootRef, rev, err := obj.GetRootRef(ctx)
-			if err != nil {
-				fields = append(fields, [2]string{"Root Ref", "error: " + err.Error()})
-			} else {
-				fields = append(fields, [2]string{"Rev", strconv.FormatUint(rev, 10)})
-				if rootRef != nil {
-					if bucketID := rootRef.GetBucketId(); bucketID != "" {
-						fields = append(fields, [2]string{"Bucket", bucketID})
-					}
-					if blockRef := rootRef.GetRootRef(); blockRef != nil {
-						if h := blockRef.GetHash(); h != nil && len(h.GetHash()) > 0 {
-							fields = append(fields, [2]string{"Hash", h.GetHashType().String() + " (" + strconv.Itoa(len(h.GetHash())) + " bytes)"})
+				// Read the root ref and write the object fields.
+				rootRef, rev, err := obj.GetRootRef(ctx)
+				if err != nil {
+					fields = append(fields, [2]string{"Root Ref", "error: " + err.Error()})
+				} else {
+					fields = append(fields, [2]string{"Rev", strconv.FormatUint(rev, 10)})
+					if rootRef != nil {
+						if bucketID := rootRef.GetBucketId(); bucketID != "" {
+							fields = append(fields, [2]string{"Bucket", bucketID})
+						}
+						if blockRef := rootRef.GetRootRef(); blockRef != nil {
+							if h := blockRef.GetHash(); h != nil && len(h.GetHash()) > 0 {
+								fields = append(fields, [2]string{"Hash", h.GetHashType().String() + " (" + strconv.Itoa(len(h.GetHash())) + " bytes)"})
+							}
 						}
 					}
 				}
-			}
-			writeFields(w, fields)
-			return nil
+				writeFields(w, fields)
+				return nil
+			})
 		},
 	}
 }
@@ -305,79 +287,68 @@ func buildObjectGraphCommand(statePath *string, sessionIdx *uint, spaceID *strin
 
 			// Connect to the daemon.
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-
-			// Mount the selected session.
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
-
-			// Resolve the Space ID.
-			sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
-			if err != nil {
-				return err
-			}
-
-			// Mount the Space service.
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
-
-			// Open the World engine.
-			engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
-			if err != nil {
-				return err
-			}
-			defer engineCleanup()
-
-			// Open a read transaction.
-			tx, err := engine.NewTransaction(ctx, false)
-			if err != nil {
-				return errors.Wrap(err, "new transaction")
-			}
-			defer tx.Discard()
-
-			// Look up graph edges where the key is the subject or the object.
-			subjQuads, err := tx.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys(key, "", "", ""), 0)
-			if err != nil {
-				return errors.Wrap(err, "lookup outgoing quads")
-			}
-			objQuads, err := tx.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys("", "", key, ""), 0)
-			if err != nil {
-				return errors.Wrap(err, "lookup incoming quads")
-			}
-
-			// Write the graph edges, skipping duplicates.
-			rows := [][]string{{"DIR", "SUBJECT", "PREDICATE", "OBJECT", "LABEL"}}
-			seen := make(map[string]struct{}, len(subjQuads)+len(objQuads))
-			appendQuad := func(dir string, q world.GraphQuad) {
-				id := dir + "\x00" + q.GetSubject() + "\x00" + q.GetPredicate() + "\x00" + q.GetObj() + "\x00" + q.GetLabel()
-				if _, ok := seen[id]; ok {
-					return
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve the Space ID.
+				sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
+				if err != nil {
+					return err
 				}
-				seen[id] = struct{}{}
-				rows = append(rows, []string{dir, q.GetSubject(), q.GetPredicate(), q.GetObj(), q.GetLabel()})
-			}
-			for _, q := range subjQuads {
-				appendQuad("out", q)
-			}
-			for _, q := range objQuads {
-				appendQuad("in", q)
-			}
-			if len(rows) == 1 {
-				os.Stdout.WriteString("no graph quads\n")
+
+				// Mount the Space service.
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
+				if err != nil {
+					return err
+				}
+				defer spaceCleanup()
+
+				// Open the World engine.
+				engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
+				if err != nil {
+					return err
+				}
+				defer engineCleanup()
+
+				// Open a read transaction.
+				tx, err := engine.NewTransaction(ctx, false)
+				if err != nil {
+					return errors.Wrap(err, "new transaction")
+				}
+				defer tx.Discard()
+
+				// Look up graph edges where the key is the subject or the object.
+				subjQuads, err := tx.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys(key, "", "", ""), 0)
+				if err != nil {
+					return errors.Wrap(err, "lookup outgoing quads")
+				}
+				objQuads, err := tx.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys("", "", key, ""), 0)
+				if err != nil {
+					return errors.Wrap(err, "lookup incoming quads")
+				}
+
+				// Write the graph edges, skipping duplicates.
+				rows := [][]string{{"DIR", "SUBJECT", "PREDICATE", "OBJECT", "LABEL"}}
+				seen := make(map[string]struct{}, len(subjQuads)+len(objQuads))
+				appendQuad := func(dir string, q world.GraphQuad) {
+					id := dir + "\x00" + q.GetSubject() + "\x00" + q.GetPredicate() + "\x00" + q.GetObj() + "\x00" + q.GetLabel()
+					if _, ok := seen[id]; ok {
+						return
+					}
+					seen[id] = struct{}{}
+					rows = append(rows, []string{dir, q.GetSubject(), q.GetPredicate(), q.GetObj(), q.GetLabel()})
+				}
+				for _, q := range subjQuads {
+					appendQuad("out", q)
+				}
+				for _, q := range objQuads {
+					appendQuad("in", q)
+				}
+				if len(rows) == 1 {
+					os.Stdout.WriteString("no graph quads\n")
+					return nil
+				}
+				writeTable(os.Stdout, "", rows)
 				return nil
-			}
-			writeTable(os.Stdout, "", rows)
-			return nil
+			})
 		},
 	}
 }
@@ -486,105 +457,94 @@ func buildObjectCreateCommand(statePath *string, sessionIdx *uint, spaceID *stri
 			}
 
 			// Connect to the daemon.
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve the Space ID.
+				sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
+				if err != nil {
+					return err
+				}
 
-			// Mount the selected session.
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
+				// Mount the Space service.
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
+				if err != nil {
+					return err
+				}
+				defer spaceCleanup()
 
-			// Resolve the Space ID.
-			sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
-			if err != nil {
-				return err
-			}
+				// Open the World engine.
+				engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
+				if err != nil {
+					return err
+				}
+				defer engineCleanup()
 
-			// Mount the Space service.
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
+				// Open a write transaction.
+				tx, err := engine.NewTransaction(ctx, true)
+				if err != nil {
+					return errors.Wrap(err, "new transaction")
+				}
+				defer tx.Discard()
 
-			// Open the World engine.
-			engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
-			if err != nil {
-				return err
-			}
-			defer engineCleanup()
-
-			// Open a write transaction.
-			tx, err := engine.NewTransaction(ctx, true)
-			if err != nil {
-				return errors.Wrap(err, "new transaction")
-			}
-			defer tx.Discard()
-
-			// Create the object with the requested type.
-			switch objType {
-			case "":
-				{
-					var createdObject world.ObjectState
-					createdObject, err = tx.CreateObject(ctx, key, nil)
-					world.ReleaseObjectState(createdObject)
-					if err != nil {
-						return errors.Wrap(err, "create object")
+				// Create the object with the requested type.
+				switch objType {
+				case "":
+					{
+						var createdObject world.ObjectState
+						createdObject, err = tx.CreateObject(ctx, key, nil)
+						world.ReleaseObjectState(createdObject)
+						if err != nil {
+							return errors.Wrap(err, "create object")
+						}
 					}
+					if err := world_types.SetObjectType(ctx, tx, key, objectTypeID); err != nil {
+						return errors.Wrap(err, "set object type")
+					}
+				case "fs":
+					op := unixfs_world.NewFsInitOp(
+						key,
+						unixfs_world.FSType_FSType_FS_NODE,
+						nil,
+						false,
+						time.Now(),
+					)
+					_, _, err = tx.ApplyWorldOp(ctx, op, "")
+					if err != nil {
+						return errors.Wrap(err, "apply fs init op")
+					}
+				case "git":
+					op := git_world.NewGitInitOp(key, nil, true, nil, nil)
+					_, _, err = tx.ApplyWorldOp(ctx, op, "")
+					if err != nil {
+						return errors.Wrap(err, "apply git init op")
+					}
+				case "canvas":
+					op := space_world_ops.NewCanvasInitOp(key, time.Now())
+					_, _, err = tx.ApplyWorldOp(ctx, op, "")
+					if err != nil {
+						return errors.Wrap(err, "apply canvas init op")
+					}
+				case "canvas-demo":
+					op := space_world_ops.NewInitCanvasDemoOp(key, time.Now())
+					_, _, err = tx.ApplyWorldOp(ctx, op, "")
+					if err != nil {
+						return errors.Wrap(err, "apply canvas demo init op")
+					}
+				default:
+					return errors.Errorf("unsupported object type: %s (supported: fs, git, canvas, canvas-demo)", objType)
 				}
-				if err := world_types.SetObjectType(ctx, tx, key, objectTypeID); err != nil {
-					return errors.Wrap(err, "set object type")
-				}
-			case "fs":
-				op := unixfs_world.NewFsInitOp(
-					key,
-					unixfs_world.FSType_FSType_FS_NODE,
-					nil,
-					false,
-					time.Now(),
-				)
-				_, _, err = tx.ApplyWorldOp(ctx, op, "")
-				if err != nil {
-					return errors.Wrap(err, "apply fs init op")
-				}
-			case "git":
-				op := git_world.NewGitInitOp(key, nil, true, nil, nil)
-				_, _, err = tx.ApplyWorldOp(ctx, op, "")
-				if err != nil {
-					return errors.Wrap(err, "apply git init op")
-				}
-			case "canvas":
-				op := space_world_ops.NewCanvasInitOp(key, time.Now())
-				_, _, err = tx.ApplyWorldOp(ctx, op, "")
-				if err != nil {
-					return errors.Wrap(err, "apply canvas init op")
-				}
-			case "canvas-demo":
-				op := space_world_ops.NewInitCanvasDemoOp(key, time.Now())
-				_, _, err = tx.ApplyWorldOp(ctx, op, "")
-				if err != nil {
-					return errors.Wrap(err, "apply canvas demo init op")
-				}
-			default:
-				return errors.Errorf("unsupported object type: %s (supported: fs, git, canvas, canvas-demo)", objType)
-			}
 
-			// Commit the create transaction.
-			if err := tx.Commit(ctx); err != nil {
-				return errors.Wrap(err, "commit transaction")
-			}
+				// Commit the create transaction.
+				if err := tx.Commit(ctx); err != nil {
+					return errors.Wrap(err, "commit transaction")
+				}
 
-			// Print the created object key and type.
-			if objectTypeID != "" {
-				objType = objectTypeID
-			}
-			os.Stdout.WriteString("Created object \"" + key + "\" (type=" + objType + ").\n")
-			return nil
+				// Print the created object key and type.
+				if objectTypeID != "" {
+					objType = objectTypeID
+				}
+				os.Stdout.WriteString("Created object \"" + key + "\" (type=" + objType + ").\n")
+				return nil
+			})
 		},
 	}
 }
@@ -604,63 +564,52 @@ func buildObjectDeleteCommand(statePath *string, sessionIdx *uint, spaceID *stri
 
 			// Connect to the daemon.
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve the Space ID.
+				sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
+				if err != nil {
+					return err
+				}
 
-			// Mount the selected session.
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
+				// Mount the Space service.
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
+				if err != nil {
+					return err
+				}
+				defer spaceCleanup()
 
-			// Resolve the Space ID.
-			sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
-			if err != nil {
-				return err
-			}
+				// Open the World engine.
+				engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
+				if err != nil {
+					return err
+				}
+				defer engineCleanup()
 
-			// Mount the Space service.
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
+				// Open a write transaction.
+				tx, err := engine.NewTransaction(ctx, true)
+				if err != nil {
+					return errors.Wrap(err, "new transaction")
+				}
+				defer tx.Discard()
 
-			// Open the World engine.
-			engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
-			if err != nil {
-				return err
-			}
-			defer engineCleanup()
+				// Delete the object and require that it existed.
+				deleted, err := tx.DeleteObject(ctx, key)
+				if err != nil {
+					return errors.Wrap(err, "delete object")
+				}
+				if !deleted {
+					return errors.Errorf("object %q not found", key)
+				}
 
-			// Open a write transaction.
-			tx, err := engine.NewTransaction(ctx, true)
-			if err != nil {
-				return errors.Wrap(err, "new transaction")
-			}
-			defer tx.Discard()
+				// Commit the delete transaction.
+				if err := tx.Commit(ctx); err != nil {
+					return errors.Wrap(err, "commit transaction")
+				}
 
-			// Delete the object and require that it existed.
-			deleted, err := tx.DeleteObject(ctx, key)
-			if err != nil {
-				return errors.Wrap(err, "delete object")
-			}
-			if !deleted {
-				return errors.Errorf("object %q not found", key)
-			}
-
-			// Commit the delete transaction.
-			if err := tx.Commit(ctx); err != nil {
-				return errors.Wrap(err, "commit transaction")
-			}
-
-			// Report that the object was deleted.
-			os.Stdout.WriteString("Deleted object \"" + key + "\".\n")
-			return nil
+				// Report that the object was deleted.
+				os.Stdout.WriteString("Deleted object \"" + key + "\".\n")
+				return nil
+			})
 		},
 	}
 }

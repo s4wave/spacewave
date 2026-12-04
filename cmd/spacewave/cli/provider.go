@@ -47,42 +47,38 @@ func newProviderListCommand() *cli.Command {
 func runProviderList(c *cli.Context, statePath, outputFormat string) error {
 	// Connect to the daemon.
 	ctx := c.Context
-	client, err := connectDaemonFromContext(ctx, c, statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
-
-	// List providers.
-	providers, err := client.listProviders(ctx)
-	if err != nil {
-		return err
-	}
-
-	// Emit the provider list as JSON or YAML when that output format was requested.
-	if outputFormat == "json" || outputFormat == "yaml" {
-		data, err := protojson.MarshalSlice(protojson.MarshalerConfig{}, providers)
+	return withDaemonClient(ctx, c, statePath, func(client *sdkClient) error {
+		// List providers.
+		providers, err := client.listProviders(ctx)
 		if err != nil {
 			return err
 		}
-		return formatOutput(data, outputFormat)
-	}
 
-	// Write the provider table, or say there are none.
-	if len(providers) == 0 {
-		os.Stdout.WriteString("no providers\n")
-		return nil
-	}
-	rows := [][]string{{"PROVIDER", "FEATURES"}}
-	for _, p := range providers {
-		var feats []string
-		for _, f := range p.GetProviderFeatures() {
-			feats = append(feats, featureShortName(f))
+		// Emit the provider list as JSON or YAML when that output format was requested.
+		if outputFormat == "json" || outputFormat == "yaml" {
+			data, err := protojson.MarshalSlice(protojson.MarshalerConfig{}, providers)
+			if err != nil {
+				return err
+			}
+			return formatOutput(data, outputFormat)
 		}
-		rows = append(rows, []string{p.GetProviderId(), strings.Join(feats, ", ")})
-	}
-	writeTable(os.Stdout, "", rows)
-	return nil
+
+		// Write the provider table, or say there are none.
+		if len(providers) == 0 {
+			os.Stdout.WriteString("no providers\n")
+			return nil
+		}
+		rows := [][]string{{"PROVIDER", "FEATURES"}}
+		for _, p := range providers {
+			var feats []string
+			for _, f := range p.GetProviderFeatures() {
+				feats = append(feats, featureShortName(f))
+			}
+			rows = append(rows, []string{p.GetProviderId(), strings.Join(feats, ", ")})
+		}
+		writeTable(os.Stdout, "", rows)
+		return nil
+	})
 }
 
 // newProviderInfoCommand builds the provider info command.
@@ -108,46 +104,42 @@ func newProviderInfoCommand() *cli.Command {
 func runProviderInfo(c *cli.Context, statePath, outputFormat, providerID string) error {
 	// Connect to the daemon.
 	ctx := c.Context
-	client, err := connectDaemonFromContext(ctx, c, statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
-
-	// Look up the provider service.
-	providerSvc, providerCleanup, err := client.lookupProvider(ctx, providerID)
-	if err != nil {
-		return err
-	}
-	defer providerCleanup()
-
-	// Read the provider info.
-	resp, err := providerSvc.GetProviderInfo(ctx, &s4wave_provider.GetProviderInfoRequest{})
-	if err != nil {
-		return errors.Wrap(err, "get provider info")
-	}
-
-	// Emit the provider info as JSON or YAML when that output format was requested.
-	info := resp.GetProviderInfo()
-	if outputFormat == "json" || outputFormat == "yaml" {
-		data, err := info.MarshalJSON()
+	return withDaemonClient(ctx, c, statePath, func(client *sdkClient) error {
+		// Look up the provider service.
+		providerSvc, providerCleanup, err := client.lookupProvider(ctx, providerID)
 		if err != nil {
 			return err
 		}
-		return formatOutput(data, outputFormat)
-	}
+		defer providerCleanup()
 
-	// Write the provider ID and its features.
-	w := os.Stdout
-	writeFields(w, [][2]string{{"Provider", info.GetProviderId()}})
-	features := info.GetProviderFeatures()
-	if len(features) > 0 {
-		w.WriteString("\nFeatures (" + strconv.Itoa(len(features)) + ")\n")
-		for _, f := range features {
-			w.WriteString("  " + featureShortName(f) + "\n")
+		// Read the provider info.
+		resp, err := providerSvc.GetProviderInfo(ctx, &s4wave_provider.GetProviderInfoRequest{})
+		if err != nil {
+			return errors.Wrap(err, "get provider info")
 		}
-	}
-	return nil
+
+		// Emit the provider info as JSON or YAML when that output format was requested.
+		info := resp.GetProviderInfo()
+		if outputFormat == "json" || outputFormat == "yaml" {
+			data, err := info.MarshalJSON()
+			if err != nil {
+				return err
+			}
+			return formatOutput(data, outputFormat)
+		}
+
+		// Write the provider ID and its features.
+		w := os.Stdout
+		writeFields(w, [][2]string{{"Provider", info.GetProviderId()}})
+		features := info.GetProviderFeatures()
+		if len(features) > 0 {
+			w.WriteString("\nFeatures (" + strconv.Itoa(len(features)) + ")\n")
+			for _, f := range features {
+				w.WriteString("  " + featureShortName(f) + "\n")
+			}
+		}
+		return nil
+	})
 }
 
 // featureShortName returns a short display name for a provider feature.

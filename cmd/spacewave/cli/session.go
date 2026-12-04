@@ -54,41 +54,37 @@ func newSessionListCommand() *cli.Command {
 func runSessionList(c *cli.Context, statePath, outputFormat string) error {
 	// Connect to the daemon.
 	ctx := c.Context
-	client, err := connectDaemonFromContext(ctx, c, statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
+	return withDaemonClient(ctx, c, statePath, func(client *sdkClient) error {
+		// List the registered Sessions with their stored display names.
+		sessions, names, err := client.listSessionsWithNames(ctx)
+		if err != nil {
+			return err
+		}
 
-	// List the registered Sessions with their stored display names.
-	sessions, names, err := client.listSessionsWithNames(ctx)
-	if err != nil {
-		return err
-	}
+		// Print structured output: each list entry's fields and its name.
+		if outputFormat == "json" || outputFormat == "yaml" {
+			return formatOutput(marshalSessionListJSON(sessions, names), outputFormat)
+		}
 
-	// Print structured output: each list entry's fields and its name.
-	if outputFormat == "json" || outputFormat == "yaml" {
-		return formatOutput(marshalSessionListJSON(sessions, names), outputFormat)
-	}
-
-	// Print the table, or a note when there are no Sessions.
-	if len(sessions) == 0 {
-		os.Stdout.WriteString("no sessions\n")
+		// Print the table, or a note when there are no Sessions.
+		if len(sessions) == 0 {
+			os.Stdout.WriteString("no sessions\n")
+			return nil
+		}
+		rows := [][]string{{"INDEX", "SESSION", "PROVIDER", "ACCOUNT", "NAME"}}
+		for i, s := range sessions {
+			ref := s.GetSessionRef().GetProviderResourceRef()
+			rows = append(rows, []string{
+				strconv.FormatUint(uint64(s.GetSessionIndex()), 10),
+				truncateID(ref.GetId(), 8),
+				ref.GetProviderId(),
+				ref.GetProviderAccountId(),
+				names[i],
+			})
+		}
+		writeTable(os.Stdout, "", rows)
 		return nil
-	}
-	rows := [][]string{{"INDEX", "SESSION", "PROVIDER", "ACCOUNT", "NAME"}}
-	for i, s := range sessions {
-		ref := s.GetSessionRef().GetProviderResourceRef()
-		rows = append(rows, []string{
-			strconv.FormatUint(uint64(s.GetSessionIndex()), 10),
-			truncateID(ref.GetId(), 8),
-			ref.GetProviderId(),
-			ref.GetProviderAccountId(),
-			names[i],
-		})
-	}
-	writeTable(os.Stdout, "", rows)
-	return nil
+	})
 }
 
 // marshalSessionListJSON writes the Session list as a JSON array whose
@@ -137,111 +133,107 @@ func newSessionInfoCommand() *cli.Command {
 func runSessionInfo(c *cli.Context, statePath, outputFormat string, sessionIdx uint32) error {
 	// Connect to the daemon.
 	ctx := c.Context
-	client, err := connectDaemonFromContext(ctx, c, statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
+	return withDaemonClient(ctx, c, statePath, func(client *sdkClient) error {
+		// Mount the selected session.
+		sess, err := client.mountSession(ctx, sessionIdx)
+		if err != nil {
+			return err
+		}
+		defer sess.Release()
 
-	// Mount the selected session.
-	sess, err := client.mountSession(ctx, sessionIdx)
-	if err != nil {
-		return err
-	}
-	defer sess.Release()
+		// Read the session info.
+		info, err := sess.GetSessionInfo(ctx)
+		if err != nil {
+			return errors.Wrap(err, "get session info")
+		}
 
-	// Read the session info.
-	info, err := sess.GetSessionInfo(ctx)
-	if err != nil {
-		return errors.Wrap(err, "get session info")
-	}
+		// Copy the session, peer, provider, and account IDs.
+		sessID := info.GetSessionRef().GetProviderResourceRef().GetId()
+		peerID := info.GetPeerId()
+		provID := info.GetSessionRef().GetProviderResourceRef().GetProviderId()
+		acctID := info.GetSessionRef().GetProviderResourceRef().GetProviderAccountId()
 
-	// Copy the session, peer, provider, and account IDs.
-	sessID := info.GetSessionRef().GetProviderResourceRef().GetId()
-	peerID := info.GetPeerId()
-	provID := info.GetSessionRef().GetProviderResourceRef().GetProviderId()
-	acctID := info.GetSessionRef().GetProviderResourceRef().GetProviderAccountId()
+		// Watch the session resource list.
+		strm, err := sess.WatchResourcesList(ctx)
+		if err != nil {
+			return errors.Wrap(err, "watch resources list")
+		}
+		defer strm.Close()
 
-	// Watch the session resource list.
-	strm, err := sess.WatchResourcesList(ctx)
-	if err != nil {
-		return errors.Wrap(err, "watch resources list")
-	}
-	defer strm.Close()
+		// Read the current resource list.
+		resp, err := strm.Recv()
+		if err != nil {
+			return errors.Wrap(err, "recv resources list")
+		}
 
-	// Read the current resource list.
-	resp, err := strm.Recv()
-	if err != nil {
-		return errors.Wrap(err, "recv resources list")
-	}
+		// Take the Space list from the resource snapshot.
+		spaces := resp.GetSpacesList()
 
-	// Take the Space list from the resource snapshot.
-	spaces := resp.GetSpacesList()
-
-	// Emit the session info as JSON or YAML when that output format was requested.
-	if outputFormat == "json" || outputFormat == "yaml" {
-		buf, ms := newMarshalBuf()
-		ms.WriteObjectStart()
-		var f bool
-		ms.WriteMoreIf(&f)
-		ms.WriteObjectField("sessionId")
-		ms.WriteString(sessID)
-		ms.WriteMoreIf(&f)
-		ms.WriteObjectField("peerId")
-		ms.WriteString(peerID)
-		ms.WriteMoreIf(&f)
-		ms.WriteObjectField("providerId")
-		ms.WriteString(provID)
-		ms.WriteMoreIf(&f)
-		ms.WriteObjectField("providerAccountId")
-		ms.WriteString(acctID)
-		ms.WriteMoreIf(&f)
-		ms.WriteObjectField("sessionIndex")
-		ms.WriteUint32(sessionIdx)
-		ms.WriteMoreIf(&f)
-		ms.WriteObjectField("spaceCount")
-		ms.WriteInt32(int32(len(spaces))) //nolint:gosec // the JSON writer's repeated-space count is bounded by the in-memory result.
-		ms.WriteMoreIf(&f)
-		ms.WriteObjectField("spaces")
-		ms.WriteArrayStart()
-		var sf bool
-		for _, sp := range spaces {
-			ms.WriteMoreIf(&sf)
+		// Emit the session info as JSON or YAML when that output format was requested.
+		if outputFormat == "json" || outputFormat == "yaml" {
+			buf, ms := newMarshalBuf()
 			ms.WriteObjectStart()
-			var spf bool
-			ms.WriteMoreIf(&spf)
-			ms.WriteObjectField("id")
-			ms.WriteString(sp.GetEntry().GetRef().GetProviderResourceRef().GetId())
-			ms.WriteMoreIf(&spf)
-			ms.WriteObjectField("name")
-			ms.WriteString(sp.GetSpaceMeta().GetName())
+			var f bool
+			ms.WriteMoreIf(&f)
+			ms.WriteObjectField("sessionId")
+			ms.WriteString(sessID)
+			ms.WriteMoreIf(&f)
+			ms.WriteObjectField("peerId")
+			ms.WriteString(peerID)
+			ms.WriteMoreIf(&f)
+			ms.WriteObjectField("providerId")
+			ms.WriteString(provID)
+			ms.WriteMoreIf(&f)
+			ms.WriteObjectField("providerAccountId")
+			ms.WriteString(acctID)
+			ms.WriteMoreIf(&f)
+			ms.WriteObjectField("sessionIndex")
+			ms.WriteUint32(sessionIdx)
+			ms.WriteMoreIf(&f)
+			ms.WriteObjectField("spaceCount")
+			ms.WriteInt32(int32(len(spaces))) //nolint:gosec // the JSON writer's repeated-space count is bounded by the in-memory result.
+			ms.WriteMoreIf(&f)
+			ms.WriteObjectField("spaces")
+			ms.WriteArrayStart()
+			var sf bool
+			for _, sp := range spaces {
+				ms.WriteMoreIf(&sf)
+				ms.WriteObjectStart()
+				var spf bool
+				ms.WriteMoreIf(&spf)
+				ms.WriteObjectField("id")
+				ms.WriteString(sp.GetEntry().GetRef().GetProviderResourceRef().GetId())
+				ms.WriteMoreIf(&spf)
+				ms.WriteObjectField("name")
+				ms.WriteString(sp.GetSpaceMeta().GetName())
+				ms.WriteObjectEnd()
+			}
+			ms.WriteArrayEnd()
 			ms.WriteObjectEnd()
+			return formatOutput(buf.Bytes(), outputFormat)
 		}
-		ms.WriteArrayEnd()
-		ms.WriteObjectEnd()
-		return formatOutput(buf.Bytes(), outputFormat)
-	}
 
-	// Write the session fields and the Space table.
-	w := os.Stdout
-	writeFields(w, [][2]string{
-		{"Session", sessID},
-		{"Peer", peerID},
-		{"Provider", provID},
-		{"Account", acctID},
-	})
-	if len(spaces) > 0 {
-		w.WriteString("\nSpaces (" + strconv.Itoa(len(spaces)) + ")\n")
-		rows := [][]string{{"ID", "NAME"}}
-		for _, sp := range spaces {
-			rows = append(rows, []string{
-				truncateID(sp.GetEntry().GetRef().GetProviderResourceRef().GetId(), 8),
-				sp.GetSpaceMeta().GetName(),
-			})
+		// Write the session fields and the Space table.
+		w := os.Stdout
+		writeFields(w, [][2]string{
+			{"Session", sessID},
+			{"Peer", peerID},
+			{"Provider", provID},
+			{"Account", acctID},
+		})
+		if len(spaces) > 0 {
+			w.WriteString("\nSpaces (" + strconv.Itoa(len(spaces)) + ")\n")
+			rows := [][]string{{"ID", "NAME"}}
+			for _, sp := range spaces {
+				rows = append(rows, []string{
+					truncateID(sp.GetEntry().GetRef().GetProviderResourceRef().GetId(), 8),
+					sp.GetSpaceMeta().GetName(),
+				})
+			}
+			writeTable(w, "  ", rows)
 		}
-		writeTable(w, "  ", rows)
-	}
-	return nil
+		return nil
+	})
 }
 
 // newSessionLogoutCommand builds the session logout subcommand.
@@ -304,46 +296,42 @@ func sessionLogoutFlags(statePath *string, sessionIdx *uint, sessionID *string, 
 func runSessionLogout(c *cli.Context, statePath string, sessionIdx uint32, target sessionLogoutTarget, yes bool) error {
 	// Connect to the daemon.
 	ctx := c.Context
-	client, err := connectDaemonFromContext(ctx, c, statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
-
-	// List sessions on the daemon.
-	sessions, err := client.listSessions(ctx, "list sessions")
-	if err != nil {
-		return err
-	}
-
-	// Resolve the session entry to sign out.
-	entry, err := resolveSessionLogoutEntry(sessions, target, sessionIdx)
-	if err != nil {
-		return err
-	}
-
-	// Confirm the sign-out unless --yes was given.
-	if !yes {
-		ok, err := confirmSessionLogout(entry)
+	return withDaemonClient(ctx, c, statePath, func(client *sdkClient) error {
+		// List sessions on the daemon.
+		sessions, err := client.listSessions(ctx, "list sessions")
 		if err != nil {
 			return err
 		}
-		if !ok {
-			os.Stdout.WriteString("sign out canceled\n")
-			return nil
+
+		// Resolve the session entry to sign out.
+		entry, err := resolveSessionLogoutEntry(sessions, target, sessionIdx)
+		if err != nil {
+			return err
 		}
-	}
 
-	// Delete the selected session.
-	if err := client.deleteSession(ctx, entry.GetSessionIndex()); err != nil {
-		return err
-	}
+		// Confirm the sign-out unless --yes was given.
+		if !yes {
+			ok, err := confirmSessionLogout(entry)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				os.Stdout.WriteString("sign out canceled\n")
+				return nil
+			}
+		}
 
-	// Report the signed-out session index, session, and account.
-	ref := entry.GetSessionRef().GetProviderResourceRef()
-	os.Stdout.WriteString("signed out session index " + strconv.FormatUint(uint64(entry.GetSessionIndex()), 10) +
-		" (" + ref.GetProviderId() + " " + ref.GetProviderAccountId() + ")\n")
-	return nil
+		// Delete the selected session.
+		if err := client.deleteSession(ctx, entry.GetSessionIndex()); err != nil {
+			return err
+		}
+
+		// Report the signed-out session index, session, and account.
+		ref := entry.GetSessionRef().GetProviderResourceRef()
+		os.Stdout.WriteString("signed out session index " + strconv.FormatUint(uint64(entry.GetSessionIndex()), 10) +
+			" (" + ref.GetProviderId() + " " + ref.GetProviderAccountId() + ")\n")
+		return nil
+	})
 }
 
 func resolveSessionLogoutEntry(sessions []*core_session.SessionListEntry, target sessionLogoutTarget, sessionIdx uint32) (*core_session.SessionListEntry, error) {
@@ -452,21 +440,17 @@ func newSessionMoveCommand() *cli.Command {
 
 			// Connect to the daemon.
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-
-			// Move the session and report where it went.
-			moved, err := client.moveSession(ctx, uint32(from), uint32(to))
-			if err != nil {
-				return err
-			}
-			ref := moved.GetSessionRef().GetProviderResourceRef()
-			os.Stdout.WriteString("moved session " + strconv.FormatUint(from, 10) + " to index " +
-				strconv.FormatUint(uint64(moved.GetSessionIndex()), 10) + " (" + ref.GetProviderId() + " " + ref.GetProviderAccountId() + ")\n")
-			return nil
+			return withDaemonClient(ctx, c, statePath, func(client *sdkClient) error {
+				// Move the session and report where it went.
+				moved, err := client.moveSession(ctx, sessionIndex32(uint(from)), sessionIndex32(uint(to)))
+				if err != nil {
+					return err
+				}
+				ref := moved.GetSessionRef().GetProviderResourceRef()
+				os.Stdout.WriteString("moved session " + strconv.FormatUint(from, 10) + " to index " +
+					strconv.FormatUint(uint64(moved.GetSessionIndex()), 10) + " (" + ref.GetProviderId() + " " + ref.GetProviderAccountId() + ")\n")
+				return nil
+			})
 		},
 	}
 }

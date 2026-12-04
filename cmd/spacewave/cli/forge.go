@@ -8,12 +8,6 @@ import (
 	"strings"
 	"time"
 
-	forge_cluster "github.com/s4wave/spacewave/forge/cluster"
-	forge_execution "github.com/s4wave/spacewave/forge/execution"
-	forge_job "github.com/s4wave/spacewave/forge/job"
-	forge_target "github.com/s4wave/spacewave/forge/target"
-	forge_worker "github.com/s4wave/spacewave/forge/worker"
-
 	"github.com/aperturerobotics/cli"
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
@@ -21,8 +15,14 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
+	forge_cluster "github.com/s4wave/spacewave/forge/cluster"
+	forge_execution "github.com/s4wave/spacewave/forge/execution"
+	forge_job "github.com/s4wave/spacewave/forge/job"
+	forge_target "github.com/s4wave/spacewave/forge/target"
+	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	"github.com/s4wave/spacewave/identity"
 	"github.com/s4wave/spacewave/net/peer"
+	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
 
 // newForgeCommand builds the forge command group.
@@ -74,71 +74,60 @@ func buildForgeCreateClusterCommand(statePath *string, sessionIdx *uint, spaceID
 				return errors.New("cluster key required")
 			}
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Read the session peer ID.
+				info, err := sess.GetSessionInfo(ctx)
+				if err != nil {
+					return errors.Wrap(err, "get Cluster session info")
+				}
+				entityPeerID, err := peer.IDB58Decode(info.GetPeerId())
+				if err != nil {
+					return errors.Wrap(err, "parse Cluster session peer")
+				}
 
-			// Mount the selected session.
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
+				// Resolve the Space ID.
+				sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
+				if err != nil {
+					return err
+				}
 
-			// Read the session peer ID.
-			info, err := sess.GetSessionInfo(ctx)
-			if err != nil {
-				return errors.Wrap(err, "get Cluster session info")
-			}
-			entityPeerID, err := peer.IDB58Decode(info.GetPeerId())
-			if err != nil {
-				return errors.Wrap(err, "parse Cluster session peer")
-			}
+				// Mount the Space service.
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
+				if err != nil {
+					return err
+				}
+				defer spaceCleanup()
 
-			// Resolve the Space ID.
-			sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
-			if err != nil {
-				return err
-			}
+				// Open the World engine.
+				engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
+				if err != nil {
+					return err
+				}
+				defer engineCleanup()
 
-			// Mount the Space service.
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
+				// Open a write transaction.
+				tx, err := engine.NewTransaction(ctx, true)
+				if err != nil {
+					return errors.Wrap(err, "new transaction")
+				}
+				defer tx.Discard()
 
-			// Open the World engine.
-			engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
-			if err != nil {
-				return err
-			}
-			defer engineCleanup()
+				// Apply the cluster create operation.
+				op := forge_cluster.NewClusterCreateOp(key, name, entityPeerID)
+				_, _, err = tx.ApplyWorldOp(ctx, op, entityPeerID)
+				if err != nil {
+					return errors.Wrap(err, "create cluster")
+				}
 
-			// Open a write transaction.
-			tx, err := engine.NewTransaction(ctx, true)
-			if err != nil {
-				return errors.Wrap(err, "new transaction")
-			}
-			defer tx.Discard()
+				// Commit the cluster create.
+				if err := tx.Commit(ctx); err != nil {
+					return errors.Wrap(err, "commit transaction")
+				}
 
-			// Apply the cluster create operation.
-			op := forge_cluster.NewClusterCreateOp(key, name, entityPeerID)
-			_, _, err = tx.ApplyWorldOp(ctx, op, entityPeerID)
-			if err != nil {
-				return errors.Wrap(err, "create cluster")
-			}
-
-			// Commit the cluster create.
-			if err := tx.Commit(ctx); err != nil {
-				return errors.Wrap(err, "commit transaction")
-			}
-
-			// Report that the cluster was created.
-			os.Stdout.WriteString("Created cluster \"" + key + "\".\n")
-			return nil
+				// Report that the cluster was created.
+				os.Stdout.WriteString("Created cluster \"" + key + "\".\n")
+				return nil
+			})
 		},
 	}
 }
@@ -162,75 +151,64 @@ func buildForgeCreateJobCommand(statePath *string, sessionIdx *uint, spaceID *st
 				return errors.New("job key required")
 			}
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve the Space ID.
+				sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
+				if err != nil {
+					return err
+				}
 
-			// Mount the selected session.
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
+				// Mount the Space service.
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
+				if err != nil {
+					return err
+				}
+				defer spaceCleanup()
 
-			// Resolve the Space ID.
-			sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
-			if err != nil {
-				return err
-			}
+				// Open the World engine.
+				engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
+				if err != nil {
+					return err
+				}
+				defer engineCleanup()
 
-			// Mount the Space service.
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
+				// Open a write transaction.
+				tx, err := engine.NewTransaction(ctx, true)
+				if err != nil {
+					return errors.Wrap(err, "new transaction")
+				}
+				defer tx.Discard()
 
-			// Open the World engine.
-			engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
-			if err != nil {
-				return err
-			}
-			defer engineCleanup()
+				// Create a job with no tasks.
+				// Tasks can be added later.
+				njob := &forge_job.Job{
+					JobState:  forge_job.State_JobState_PENDING,
+					Timestamp: timestamppb.New(time.Now()),
+				}
+				var createdObject world.ObjectState
+				createdObject, _, err = world.CreateWorldObject(ctx, tx, key, func(bcs *block.Cursor) error {
+					bcs.ClearAllRefs()
+					bcs.SetBlock(njob, true)
+					return nil
+				})
+				world.ReleaseObjectState(createdObject)
+				if err != nil {
+					return errors.Wrap(err, "create job object")
+				}
+				err = world_types.SetObjectType(ctx, tx, key, forge_job.JobTypeID)
+				if err != nil {
+					return errors.Wrap(err, "set job type")
+				}
 
-			// Open a write transaction.
-			tx, err := engine.NewTransaction(ctx, true)
-			if err != nil {
-				return errors.Wrap(err, "new transaction")
-			}
-			defer tx.Discard()
+				// Commit the job create.
+				if err := tx.Commit(ctx); err != nil {
+					return errors.Wrap(err, "commit transaction")
+				}
 
-			// Create a job with no tasks.
-			// Tasks can be added later.
-			njob := &forge_job.Job{
-				JobState:  forge_job.State_JobState_PENDING,
-				Timestamp: timestamppb.New(time.Now()),
-			}
-			var createdObject world.ObjectState
-			createdObject, _, err = world.CreateWorldObject(ctx, tx, key, func(bcs *block.Cursor) error {
-				bcs.ClearAllRefs()
-				bcs.SetBlock(njob, true)
+				// Report that the job was created.
+				os.Stdout.WriteString("Created job \"" + key + "\".\n")
 				return nil
 			})
-			world.ReleaseObjectState(createdObject)
-			if err != nil {
-				return errors.Wrap(err, "create job object")
-			}
-			err = world_types.SetObjectType(ctx, tx, key, forge_job.JobTypeID)
-			if err != nil {
-				return errors.Wrap(err, "set job type")
-			}
-
-			// Commit the job create.
-			if err := tx.Commit(ctx); err != nil {
-				return errors.Wrap(err, "commit transaction")
-			}
-
-			// Report that the job was created.
-			os.Stdout.WriteString("Created job \"" + key + "\".\n")
-			return nil
 		},
 	}
 }
@@ -249,65 +227,54 @@ func buildForgeShowExecutionCommand(statePath *string, sessionIdx *uint, spaceID
 				return errors.New("execution key required")
 			}
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Resolve the execution Space and retain its mounted service.
+				sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
+				if err != nil {
+					return err
+				}
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
+				if err != nil {
+					return err
+				}
+				defer spaceCleanup()
 
-			// Mount the session that accesses the execution.
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
+				// Open the World engine that holds the execution record.
+				engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
+				if err != nil {
+					return err
+				}
+				defer engineCleanup()
 
-			// Resolve the execution Space and retain its mounted service.
-			sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
-			if err != nil {
-				return err
-			}
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
+				// Read the execution in a read transaction.
+				tx, err := engine.NewTransaction(ctx, false)
+				if err != nil {
+					return errors.Wrap(err, "new transaction")
+				}
+				defer tx.Discard()
+				exec, objState, err := forge_execution.LookupExecution(ctx, tx, key)
+				world.ReleaseObjectState(objState)
+				if err != nil {
+					return errors.Wrapf(err, "lookup execution %q", key)
+				}
 
-			// Open the World engine that holds the execution record.
-			engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
-			if err != nil {
-				return err
-			}
-			defer engineCleanup()
-
-			// Read the execution in a read transaction.
-			tx, err := engine.NewTransaction(ctx, false)
-			if err != nil {
-				return errors.Wrap(err, "new transaction")
-			}
-			defer tx.Discard()
-			exec, objState, err := forge_execution.LookupExecution(ctx, tx, key)
-			world.ReleaseObjectState(objState)
-			if err != nil {
-				return errors.Wrapf(err, "lookup execution %q", key)
-			}
-
-			// Report the state, what the execution waits for, and any failure.
-			fields := [][2]string{
-				{"Key", key},
-				{"State", strings.TrimPrefix(exec.GetExecutionState().String(), "ExecutionState_")},
-			}
-			switch reason := exec.GetWaiting().GetReason().(type) {
-			case *forge_target.Waiting_PluginId:
-				fields = append(fields, [2]string{"Waiting for plugin", reason.PluginId + " (not loaded; see spacewave plugin list)"})
-			case *forge_target.Waiting_Capacity:
-				fields = append(fields, [2]string{"Waiting for", reason.Capacity.Describe()})
-			}
-			if failErr := exec.GetResult().GetFailError(); failErr != "" {
-				fields = append(fields, [2]string{"Error", failErr})
-			}
-			writeFields(os.Stdout, fields)
-			return nil
+				// Report the state, what the execution waits for, and any failure.
+				fields := [][2]string{
+					{"Key", key},
+					{"State", strings.TrimPrefix(exec.GetExecutionState().String(), "ExecutionState_")},
+				}
+				switch reason := exec.GetWaiting().GetReason().(type) {
+				case *forge_target.Waiting_PluginId:
+					fields = append(fields, [2]string{"Waiting for plugin", reason.PluginId + " (not loaded; see spacewave plugin list)"})
+				case *forge_target.Waiting_Capacity:
+					fields = append(fields, [2]string{"Waiting for", reason.Capacity.Describe()})
+				}
+				if failErr := exec.GetResult().GetFailError(); failErr != "" {
+					fields = append(fields, [2]string{"Error", failErr})
+				}
+				writeFields(os.Stdout, fields)
+				return nil
+			})
 		},
 	}
 }
@@ -356,89 +323,80 @@ func buildForgeCreateWorkerCommand(statePath *string, sessionIdx *uint, spaceID 
 
 			// Connect to the daemon.
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Verify the mounted Session matches the requested Worker peer ID.
+				info, err := sess.GetSessionInfo(ctx)
+				if err != nil {
+					return errors.Wrap(err, "get Worker session info")
+				}
+				if info.GetPeerId() != peerID {
+					return errors.Errorf(
+						"worker peer %q does not match mounted session peer %q",
+						peerID,
+						info.GetPeerId(),
+					)
+				}
 
-			// Mount the session and require its peer to match the worker peer.
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
-			info, err := sess.GetSessionInfo(ctx)
-			if err != nil {
-				return errors.Wrap(err, "get Worker session info")
-			}
-			if info.GetPeerId() != peerID {
-				return errors.Errorf(
-					"worker peer %q does not match mounted session peer %q",
-					peerID,
-					info.GetPeerId(),
-				)
-			}
+				// Validate the session public key and parse the worker peer.
+				publicKeyPEM := strings.TrimSpace(info.GetCryptoInfo().GetPublicKeyPem())
+				if publicKeyPEM == "" {
+					return errors.New("mounted Worker session has no public key")
+				}
+				keypair := &identity.Keypair{PeerId: peerID, PubKey: publicKeyPEM}
+				if err := keypair.Validate(); err != nil {
+					return errors.Wrap(err, "validate Worker session keypair")
+				}
+				workerPeerID, err := keypair.ParsePeerID()
+				if err != nil {
+					return errors.Wrap(err, "parse Worker session peer")
+				}
 
-			// Validate the session public key and parse the worker peer.
-			publicKeyPEM := strings.TrimSpace(info.GetCryptoInfo().GetPublicKeyPem())
-			if publicKeyPEM == "" {
-				return errors.New("mounted Worker session has no public key")
-			}
-			keypair := &identity.Keypair{PeerId: peerID, PubKey: publicKeyPEM}
-			if err := keypair.Validate(); err != nil {
-				return errors.Wrap(err, "validate Worker session keypair")
-			}
-			workerPeerID, err := keypair.ParsePeerID()
-			if err != nil {
-				return errors.Wrap(err, "parse Worker session peer")
-			}
+				// Resolve the Space and open the World engine.
+				sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
+				if err != nil {
+					return err
+				}
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
+				if err != nil {
+					return err
+				}
+				defer spaceCleanup()
+				engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
+				if err != nil {
+					return err
+				}
+				defer engineCleanup()
 
-			// Resolve the Space and open the World engine.
-			sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
-			if err != nil {
-				return err
-			}
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
-			engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
-			if err != nil {
-				return err
-			}
-			defer engineCleanup()
+				// Open a write transaction.
+				tx, err := engine.NewTransaction(ctx, true)
+				if err != nil {
+					return errors.Wrap(err, "new transaction")
+				}
+				defer tx.Discard()
 
-			// Open a write transaction.
-			tx, err := engine.NewTransaction(ctx, true)
-			if err != nil {
-				return errors.Wrap(err, "new transaction")
-			}
-			defer tx.Discard()
+				// Create the worker, assign it to the Cluster, and commit.
+				if _, _, err = tx.ApplyWorldOp(
+					ctx,
+					forge_worker.NewWorkerCreateOp(key, name, []*identity.Keypair{keypair}),
+					workerPeerID,
+				); err != nil {
+					return errors.Wrap(err, "create worker")
+				}
+				if _, _, err = tx.ApplyWorldOp(
+					ctx,
+					forge_cluster.NewClusterAssignWorkerOp(clusterKey, key),
+					workerPeerID,
+				); err != nil {
+					return errors.Wrap(err, "assign worker to Cluster")
+				}
+				if err := tx.Commit(ctx); err != nil {
+					return errors.Wrap(err, "commit transaction")
+				}
 
-			// Create the worker, assign it to the Cluster, and commit.
-			if _, _, err = tx.ApplyWorldOp(
-				ctx,
-				forge_worker.NewWorkerCreateOp(key, name, []*identity.Keypair{keypair}),
-				workerPeerID,
-			); err != nil {
-				return errors.Wrap(err, "create worker")
-			}
-			if _, _, err = tx.ApplyWorldOp(
-				ctx,
-				forge_cluster.NewClusterAssignWorkerOp(clusterKey, key),
-				workerPeerID,
-			); err != nil {
-				return errors.Wrap(err, "assign worker to Cluster")
-			}
-			if err := tx.Commit(ctx); err != nil {
-				return errors.Wrap(err, "commit transaction")
-			}
-
-			// Report that the worker was created.
-			os.Stdout.WriteString("Created worker \"" + key + "\" in Cluster \"" + clusterKey + "\".\n")
-			return nil
+				// Report that the worker was created.
+				os.Stdout.WriteString("Created worker \"" + key + "\" in Cluster \"" + clusterKey + "\".\n")
+				return nil
+			})
 		},
 	}
 }

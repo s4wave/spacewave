@@ -8,6 +8,7 @@ import (
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
+	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 )
 
@@ -63,50 +64,41 @@ func newSpaceSecretGrantCommand(statePath *string, sessionIdx *uint, spaceID *st
 
 			// Connect to the daemon and mount the selected session.
 			ctx := c.Context
-			client, err := connectDaemonFromContext(ctx, c, *statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-			sess, err := client.mountSession(ctx, sessionIndex32(*sessionIdx))
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
+			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+				// Mount the Space and grant the peer under the session's key.
+				sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
+				if err != nil {
+					return err
+				}
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
+				if err != nil {
+					return err
+				}
+				defer spaceCleanup()
+				resp, err := spaceSvc.AddSecretParticipant(ctx, &s4wave_space.AddSecretParticipantRequest{
+					ObjectKey:       objectKey,
+					PeerId:          peerID,
+					ParticipantRole: participantRole,
+				})
+				if err != nil {
+					return errors.Wrap(err, "grant Secret")
+				}
 
-			// Mount the Space and grant the peer under the session's key.
-			sid, err := client.resolveSpaceID(ctx, sess, *spaceID)
-			if err != nil {
-				return err
-			}
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
-			resp, err := spaceSvc.AddSecretParticipant(ctx, &s4wave_space.AddSecretParticipantRequest{
-				ObjectKey:       objectKey,
-				PeerId:          peerID,
-				ParticipantRole: participantRole,
+				// Report whether the call added the peer, raised the
+				// peer's role, or left the role unchanged.
+				held := formatParticipantRole(resp.GetParticipantRole())
+				switch resp.GetOutcome() {
+				case sobject.SOParticipantAddOutcome_SOParticipantAddOutcome_ADDED:
+					os.Stdout.WriteString("granted " + peerID + " " + held + " access to " + objectKey + "\n")
+				case sobject.SOParticipantAddOutcome_SOParticipantAddOutcome_RAISED:
+					os.Stdout.WriteString("raised " + peerID + " to " + held + " access to " + objectKey + "\n")
+				case sobject.SOParticipantAddOutcome_SOParticipantAddOutcome_UNCHANGED:
+					os.Stdout.WriteString(peerID + " already has " + held + " access to " + objectKey + "; unchanged\n")
+				default:
+					return errors.Errorf("grant Secret: unknown outcome %v", resp.GetOutcome())
+				}
+				return nil
 			})
-			if err != nil {
-				return errors.Wrap(err, "grant Secret")
-			}
-
-			// Report whether the call added the peer, raised the
-			// peer's role, or left the role unchanged.
-			held := formatParticipantRole(resp.GetParticipantRole())
-			switch resp.GetOutcome() {
-			case sobject.SOParticipantAddOutcome_SOParticipantAddOutcome_ADDED:
-				os.Stdout.WriteString("granted " + peerID + " " + held + " access to " + objectKey + "\n")
-			case sobject.SOParticipantAddOutcome_SOParticipantAddOutcome_RAISED:
-				os.Stdout.WriteString("raised " + peerID + " to " + held + " access to " + objectKey + "\n")
-			case sobject.SOParticipantAddOutcome_SOParticipantAddOutcome_UNCHANGED:
-				os.Stdout.WriteString(peerID + " already has " + held + " access to " + objectKey + "; unchanged\n")
-			default:
-				return errors.Errorf("grant Secret: unknown outcome %v", resp.GetOutcome())
-			}
-			return nil
 		},
 	}
 }

@@ -105,101 +105,99 @@ func runGitLfsSetup(c *cli.Context, statePath, spaceID string, sessIdx int) erro
 	}
 
 	// Resolve the Space and create the object when missing.
-	client, err := connectDaemonFromContext(ctx, c, statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
-	sess, err := client.mountSession(ctx, idx)
-	if err != nil {
-		return err
-	}
-	defer sess.Release()
-
-	// Resolve the space and mount its World engine.
-	sid, err := client.resolveSpaceID(ctx, sess, spaceID)
-	if err != nil {
-		return err
-	}
-	spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
-	if err != nil {
-		return err
-	}
-	defer spaceCleanup()
-	engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
-	if err != nil {
-		return err
-	}
-	defer engineCleanup()
-
-	// Create the UnixFS object when missing.
-	created, err := ensureGitLfsObject(ctx, engine, key)
-	if err != nil {
-		return err
-	}
-
-	// Install the filters and point git-lfs at the agent. The URI pins the
-	// session, Space and object so a later default cannot redirect pushes.
-	// Transfers run in one agent: every upload commits to the same object,
-	// so concurrent agents only replay each other's commits. The agent
-	// serves every remote, so git-lfs skips probing an SSH remote for its
-	// own LFS transfer protocol.
-	uri := "/u/" + strconv.FormatUint(uint64(idx), 10) + "/so/" + sid + "/-/" + key
-
-	// Install the git-lfs filters and standalone transfer agent config.
-	if _, err := gitOutput(ctx, "lfs", "install", "--local", "--skip-repo"); err != nil {
-		return errors.Wrap(err, "install git-lfs filters")
-	}
-	agentArgs := append(append([]string{"git", "lfs", "agent"}, daemonFlags...), uri)
-
-	// Configure the standalone transfer agent in the local git config.
-	prefix := "lfs.customtransfer." + gitLfsAgentName + "."
-	for _, kv := range [][2]string{
-		{"lfs.standalonetransferagent", gitLfsAgentName},
-		{prefix + "path", exe},
-		{prefix + "args", shellJoin(agentArgs)},
-		{prefix + "concurrent", "false"},
-		{"lfs.sshtransfer", "never"},
-	} {
-		if _, err := gitOutput(ctx, "config", "--local", kv[0], kv[1]); err != nil {
-			return errors.Wrap(err, "set "+kv[0])
+	return withDaemonClient(ctx, c, statePath, func(client *sdkClient) error {
+		// Mount the selected session.
+		sess, err := client.mountSession(ctx, idx)
+		if err != nil {
+			return err
 		}
-	}
+		defer sess.Release()
 
-	// Install the pre-push hook that holds the push until the objects sync.
-	flushArgs := append(append([]string{exe, "git", "lfs", "flush"}, daemonFlags...), uri)
-	hookPath := filepath.Join(hooksDir, "pre-push")
-	if err := writeGitLfsHook(hookPath, shellJoin(flushArgs)); err != nil {
-		return err
-	}
-
-	// Report the result and the next steps.
-	w := os.Stdout
-	if created {
-		w.WriteString("Created UnixFS object " + key + ".\n")
-	}
-	w.WriteString("Git LFS objects go to " + uri + ".\n\n")
-	switch {
-	case !created:
-		w.WriteString("Next step: git lfs pull\n")
-	case tracked != 0:
-		// The agent now serves every remote, so the fetch bypasses it to
-		// read every version from the old LFS server.
-		files := " LFS files"
-		if tracked == 1 {
-			files = " LFS file"
+		// Resolve the space and mount its World engine.
+		sid, err := client.resolveSpaceID(ctx, sess, spaceID)
+		if err != nil {
+			return err
 		}
-		w.WriteString("This repository already tracks " + strconv.Itoa(tracked) + files + ". Copy every version into the Space:\n")
-		w.WriteString("  git -c lfs.standalonetransferagent= lfs fetch --all origin\n")
-		w.WriteString("  git lfs push --all origin\n")
-	default:
-		w.WriteString("Next steps:\n")
-		w.WriteString("  git lfs track '*.png'\n")
-		w.WriteString("  git add .gitattributes && git commit -m 'chore: track assets with Git LFS'\n")
-		w.WriteString("  git push\n\n")
-		w.WriteString("In a fresh clone, run this command, then: git lfs pull\n")
-	}
-	return nil
+		spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
+		if err != nil {
+			return err
+		}
+		defer spaceCleanup()
+		engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
+		if err != nil {
+			return err
+		}
+		defer engineCleanup()
+
+		// Create the UnixFS object when missing.
+		created, err := ensureGitLfsObject(ctx, engine, key)
+		if err != nil {
+			return err
+		}
+
+		// Install the filters and point git-lfs at the agent. The URI pins the
+		// session, Space and object so a later default cannot redirect pushes.
+		// Transfers run in one agent: every upload commits to the same object,
+		// so concurrent agents only replay each other's commits. The agent
+		// serves every remote, so git-lfs skips probing an SSH remote for its
+		// own LFS transfer protocol.
+		uri := "/u/" + strconv.FormatUint(uint64(idx), 10) + "/so/" + sid + "/-/" + key
+
+		// Install the git-lfs filters and standalone transfer agent config.
+		if _, err := gitOutput(ctx, "lfs", "install", "--local", "--skip-repo"); err != nil {
+			return errors.Wrap(err, "install git-lfs filters")
+		}
+		agentArgs := append(append([]string{"git", "lfs", "agent"}, daemonFlags...), uri)
+
+		// Configure the standalone transfer agent in the local git config.
+		prefix := "lfs.customtransfer." + gitLfsAgentName + "."
+		for _, kv := range [][2]string{
+			{"lfs.standalonetransferagent", gitLfsAgentName},
+			{prefix + "path", exe},
+			{prefix + "args", shellJoin(agentArgs)},
+			{prefix + "concurrent", "false"},
+			{"lfs.sshtransfer", "never"},
+		} {
+			if _, err := gitOutput(ctx, "config", "--local", kv[0], kv[1]); err != nil {
+				return errors.Wrap(err, "set "+kv[0])
+			}
+		}
+
+		// Install the pre-push hook that holds the push until the objects sync.
+		flushArgs := append(append([]string{exe, "git", "lfs", "flush"}, daemonFlags...), uri)
+		hookPath := filepath.Join(hooksDir, "pre-push")
+		if err := writeGitLfsHook(hookPath, shellJoin(flushArgs)); err != nil {
+			return err
+		}
+
+		// Report the result and the next steps.
+		w := os.Stdout
+		if created {
+			w.WriteString("Created UnixFS object " + key + ".\n")
+		}
+		w.WriteString("Git LFS objects go to " + uri + ".\n\n")
+		switch {
+		case !created:
+			w.WriteString("Next step: git lfs pull\n")
+		case tracked != 0:
+			// The agent now serves every remote, so the fetch bypasses it to
+			// read every version from the old LFS server.
+			files := " LFS files"
+			if tracked == 1 {
+				files = " LFS file"
+			}
+			w.WriteString("This repository already tracks " + strconv.Itoa(tracked) + files + ". Copy every version into the Space:\n")
+			w.WriteString("  git -c lfs.standalonetransferagent= lfs fetch --all origin\n")
+			w.WriteString("  git lfs push --all origin\n")
+		default:
+			w.WriteString("Next steps:\n")
+			w.WriteString("  git lfs track '*.png'\n")
+			w.WriteString("  git add .gitattributes && git commit -m 'chore: track assets with Git LFS'\n")
+			w.WriteString("  git push\n\n")
+			w.WriteString("In a fresh clone, run this command, then: git lfs pull\n")
+		}
+		return nil
+	})
 }
 
 // buildGitLfsAgentCommand builds the git lfs agent subcommand that git-lfs
@@ -276,38 +274,36 @@ func buildGitLfsFlushCommand() *cli.Command {
 			}
 
 			// Connect to the daemon and mount the session.
-			client, err := connectDaemonFromContext(ctx, c, statePath)
-			if err != nil {
-				return err
-			}
-			defer client.close()
-			sess, err := client.mountSession(ctx, uri.sessionIdx)
-			if err != nil {
-				return err
-			}
-			defer sess.Release()
+			return withDaemonClient(ctx, c, statePath, func(client *sdkClient) error {
+				// Mount the session referenced by the LFS URI.
+				sess, err := client.mountSession(ctx, uri.sessionIdx)
+				if err != nil {
+					return err
+				}
+				defer sess.Release()
 
-			// Resolve the space and mount its World engine.
-			sid, err := client.resolveSpaceID(ctx, sess, uri.spaceID)
-			if err != nil {
-				return err
-			}
-			spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
-			if err != nil {
-				return err
-			}
-			defer spaceCleanup()
-			engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
-			if err != nil {
-				return err
-			}
-			defer engineCleanup()
+				// Resolve the space and mount its World engine.
+				sid, err := client.resolveSpaceID(ctx, sess, uri.spaceID)
+				if err != nil {
+					return err
+				}
+				spaceSvc, spaceCleanup, err := client.mountSpace(ctx, sess, sid)
+				if err != nil {
+					return err
+				}
+				defer spaceCleanup()
+				engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
+				if err != nil {
+					return err
+				}
+				defer engineCleanup()
 
-			// Sync the World and wait until the Space's uploads finish.
-			if _, err := engine.Sync(ctx); err != nil {
-				return errors.Wrap(err, "sync world")
-			}
-			return waitSpaceStorageSynced(ctx, sess, sid)
+				// Sync the World and wait until the Space's uploads finish.
+				if _, err := engine.Sync(ctx); err != nil {
+					return errors.Wrap(err, "sync world")
+				}
+				return waitSpaceStorageSynced(ctx, sess, sid)
+			})
 		},
 	}
 }

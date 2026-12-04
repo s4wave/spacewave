@@ -81,68 +81,64 @@ func (a *flowgraphRunArgs) Run(c *cli.Context) error {
 // that session's Space runtime and prints key.
 func (a *flowgraphArgs) commit(c *cli.Context, key string, apply func(ctx context.Context, tx world.WorldState, sender peer.ID) error) error {
 	// Connect to the daemon before borrowing the initiating session.
-	client, err := connectDaemonFromContext(c.Context, c, a.statePath)
-	if err != nil {
-		return err
-	}
-	defer client.close()
+	return withDaemonClient(c.Context, c, a.statePath, func(client *sdkClient) error {
+		// Borrow the initiating session and resolve its Space.
+		idx, err := sessionIndexFromInt(a.sessionIdx)
+		if err != nil {
+			return err
+		}
+		session, err := client.mountSession(c.Context, idx)
+		if err != nil {
+			return err
+		}
+		defer session.Release()
+		sid, err := client.resolveSpaceID(c.Context, session, a.spaceID)
+		if err != nil {
+			return err
+		}
 
-	// Borrow the initiating session and resolve its Space.
-	idx, err := sessionIndexFromInt(a.sessionIdx)
-	if err != nil {
-		return err
-	}
-	session, err := client.mountSession(c.Context, idx)
-	if err != nil {
-		return err
-	}
-	defer session.Release()
-	sid, err := client.resolveSpaceID(c.Context, session, a.spaceID)
-	if err != nil {
-		return err
-	}
+		// Mount the Space and its World engine under that session's capability.
+		space, releaseSpace, err := client.mountSpace(c.Context, session, sid)
+		if err != nil {
+			return err
+		}
+		defer releaseSpace()
+		engine, releaseEngine, err := client.accessWorldEngine(c.Context, space)
+		if err != nil {
+			return err
+		}
+		defer releaseEngine()
 
-	// Mount the Space and its World engine under that session's capability.
-	space, releaseSpace, err := client.mountSpace(c.Context, session, sid)
-	if err != nil {
-		return err
-	}
-	defer releaseSpace()
-	engine, releaseEngine, err := client.accessWorldEngine(c.Context, space)
-	if err != nil {
-		return err
-	}
-	defer releaseEngine()
+		// Apply the durable run transition in one transaction.
+		info, err := session.GetSessionInfo(c.Context)
+		if err != nil {
+			return err
+		}
+		sender, err := peer.IDB58Decode(info.GetPeerId())
+		if err != nil {
+			return err
+		}
+		err = world.ExecTransaction(c.Context, engine, true, func(ctx context.Context, tx world.WorldState) error {
+			return apply(ctx, tx, sender)
+		})
+		if err != nil {
+			return err
+		}
 
-	// Apply the durable run transition in one transaction.
-	info, err := session.GetSessionInfo(c.Context)
-	if err != nil {
+		// Persist execution approval for this session's Space runtime.
+		contents, releaseContents, err := client.mountSpaceContents(c.Context, space)
+		if err != nil {
+			return errors.Wrap(err, "run committed; mount its process binding")
+		}
+		defer releaseContents()
+		if _, err := contents.SetProcessBinding(c.Context, &s4wave_space.SetProcessBindingRequest{
+			ObjectKey: key, TypeId: flowgraph.FlowgraphRunTypeID, Approved: true,
+		}); err != nil {
+			return errors.Wrap(err, "run committed; approve its process binding")
+		}
+		_, err = io.WriteString(os.Stdout, key+"\n")
 		return err
-	}
-	sender, err := peer.IDB58Decode(info.GetPeerId())
-	if err != nil {
-		return err
-	}
-	err = world.ExecTransaction(c.Context, engine, true, func(ctx context.Context, tx world.WorldState) error {
-		return apply(ctx, tx, sender)
 	})
-	if err != nil {
-		return err
-	}
-
-	// Persist execution approval for this session's Space runtime.
-	contents, releaseContents, err := client.mountSpaceContents(c.Context, space)
-	if err != nil {
-		return errors.Wrap(err, "run committed; mount its process binding")
-	}
-	defer releaseContents()
-	if _, err := contents.SetProcessBinding(c.Context, &s4wave_space.SetProcessBindingRequest{
-		ObjectKey: key, TypeId: flowgraph.FlowgraphRunTypeID, Approved: true,
-	}); err != nil {
-		return errors.Wrap(err, "run committed; approve its process binding")
-	}
-	_, err = io.WriteString(os.Stdout, key+"\n")
-	return err
 }
 
 // read prints generated run or Task JSON and watches committed run revisions.
