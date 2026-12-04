@@ -52,6 +52,9 @@ message AcceptInviteResponse {
   .sobject.SOParticipantAddOutcome outcome = 7;
   // ParticipantRole is the role the invitee holds after enrollment.
   .sobject.SOParticipantRole participant_role = 8;
+  // SharedObjectMeta is the owner's metadata for the shared object, such as
+  // a Space's name, which the invitee lists it under.
+  .sobject.SharedObjectMeta shared_object_meta = 9;
 }
 
 // WithdrawJoinRequestRequest is sent by a requester to the owner. The owner

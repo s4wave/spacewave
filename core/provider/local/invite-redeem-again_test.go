@@ -10,6 +10,7 @@ import (
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/core/space"
 )
 
 // targetedInvite is an owner's shared object holding a one-use writer invite
@@ -50,7 +51,11 @@ func newTargetedInvite(ctx context.Context, t *testing.T) *targetedInvite {
 	t.Cleanup(releaseSession)
 
 	// Invite the reader's session to the owner's shared object for one use.
-	ref, err := owner.CreateSharedObject(ctx, "redeem-again", &sobject.SharedObjectMeta{BodyType: "space"}, "", "")
+	meta, err := space.NewSharedObjectMeta(targetedInviteSpaceName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := owner.CreateSharedObject(ctx, "redeem-again", meta, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,8 +75,12 @@ func newTargetedInvite(ctx context.Context, t *testing.T) *targetedInvite {
 	return &targetedInvite{reader: reader, readerSession: readerSession, host: host, invite: invite}
 }
 
+// targetedInviteSpaceName is the name the owner gives the invited Space.
+const targetedInviteSpaceName = "Planner ensemble"
+
 // TestTargetedInviteRedeemedAgain proves an enrolled peer redeems its used,
-// then revoked, invite again for the same grant without counting a use.
+// then revoked, invite again for the same grant without counting a use, and
+// lists the joined Space under the owner's name.
 func TestTargetedInviteRedeemedAgain(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
@@ -94,6 +103,21 @@ func TestTargetedInviteRedeemedAgain(t *testing.T) {
 	}
 	if first.Outcome != sobject.SOParticipantAddOutcome_SOParticipantAddOutcome_ADDED || again.Outcome != sobject.SOParticipantAddOutcome_SOParticipantAddOutcome_UNCHANGED {
 		t.Fatalf("outcomes = %v then %v, want added then unchanged", first.Outcome, again.Outcome)
+	}
+
+	// The reader lists the joined Space under the owner's name.
+	spaces, err := space.FilterSharedObjectList(f.reader.GetSharedObjectList().GetSharedObjects(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed string
+	for _, sp := range spaces {
+		if sp.GetEntry().GetRef().GetProviderResourceRef().GetId() == first.SharedObjectID {
+			listed = sp.GetSpaceMeta().GetName()
+		}
+	}
+	if listed != targetedInviteSpaceName {
+		t.Fatalf("joined Space listed as %q, want %q", listed, targetedInviteSpaceName)
 	}
 
 	// The owner revokes the invite after admitting the peer, as a Device's

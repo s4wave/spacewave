@@ -220,6 +220,7 @@ func (a *ProviderAccount) inviteLookupResult(ctx context.Context, so *SharedObje
 		Invite:         invite,
 		SharedObjectID: so.GetSharedObjectID(),
 		OwnerPrivKey:   volPriv,
+		Meta:           a.listedSharedObjectEntry(so.GetSharedObjectID()).GetMeta().CloneVT(),
 	}, nil
 }
 

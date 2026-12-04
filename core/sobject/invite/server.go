@@ -219,6 +219,7 @@ func (s *server) answerAccept(
 		ConfigLineage:     lineage,
 		Outcome:           outcome,
 		ParticipantRole:   role,
+		SharedObjectMeta:  result.Meta.CloneVT(),
 	}, nil
 }
 

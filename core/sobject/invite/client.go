@@ -32,6 +32,9 @@ type JoinResult struct {
 	Outcome sobject.SOParticipantAddOutcome
 	// ParticipantRole is the role the invitee holds after enrollment.
 	ParticipantRole sobject.SOParticipantRole
+	// Meta is the owner's metadata for the shared object, or nil when the
+	// owner sent none.
+	Meta *sobject.SharedObjectMeta
 }
 
 // JoinViaInvite executes the invitee side of the invite handshake.
@@ -97,6 +100,7 @@ func JoinViaInvite(
 		Pending:           resp.GetPending(),
 		Outcome:           resp.GetOutcome(),
 		ParticipantRole:   resp.GetParticipantRole(),
+		Meta:              resp.GetSharedObjectMeta(),
 	}, nil
 }
 

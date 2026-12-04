@@ -10,6 +10,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
 	sobject_invite "github.com/s4wave/spacewave/core/sobject/invite"
+	"github.com/s4wave/spacewave/core/space"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/link"
@@ -275,8 +276,23 @@ func (a *ProviderAccount) mountInvitedSO(
 	if soID == "" {
 		return errors.New("invite result has no shared object ID")
 	}
-	_, err := a.mountEnrolledSO(ctx, soID, &sobject.SharedObjectMeta{BodyType: "space"}, "shared", nil, result.SharedObjectState, result.ConfigLineage, nil)
+	_, err := a.mountEnrolledSO(ctx, soID, invitedSpaceMeta(result.Meta), "shared", nil, result.SharedObjectState, result.ConfigLineage, nil)
 	return err
+}
+
+// invitedSpaceMeta returns the metadata an invited Space is listed under: the
+// owner's, which names the Space, when it is valid Space metadata, and a bare
+// Space otherwise.
+func invitedSpaceMeta(meta *sobject.SharedObjectMeta) *sobject.SharedObjectMeta {
+	// Accept only valid Space metadata whose body decodes to a valid name.
+	if meta.GetBodyType() != space.SpaceBodyType || meta.Validate() != nil {
+		return &sobject.SharedObjectMeta{BodyType: space.SpaceBodyType}
+	}
+	spaceMeta := &space.SpaceSoMeta{}
+	if spaceMeta.UnmarshalVT(meta.GetBodyMeta()) != nil || spaceMeta.Validate() != nil {
+		return &sobject.SharedObjectMeta{BodyType: space.SpaceBodyType}
+	}
+	return meta.CloneVT()
 }
 
 // mountEnrolledSO persists a checkpoint received through an authorized enrollment

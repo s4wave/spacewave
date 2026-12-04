@@ -17,4 +17,7 @@ type InviteLookupResult struct {
 	SharedObjectID string
 	// OwnerPrivKey is the owner's private key for signing config changes.
 	OwnerPrivKey crypto.PrivKey
+	// Meta is the owner's metadata for the shared object, sent to the
+	// invitee with its grant. Nil sends none.
+	Meta *sobject.SharedObjectMeta
 }

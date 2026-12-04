@@ -7,6 +7,7 @@ import type {
   SOParticipantRole,
 } from '../sobject.pb.js'
 import {
+  SharedObjectMeta,
   SOConfigChange,
   SOGrant,
   SOJoinResponse,
@@ -90,6 +91,11 @@ export interface AcceptInviteResponse {
    * ParticipantRole is the role the invitee holds after enrollment.
    */
   participantRole?: SOParticipantRole
+  /**
+   * SharedObjectMeta is the owner's metadata for the shared object, such as
+   * a Space's name, which the invitee lists it under.
+   */
+  sharedObjectMeta?: SharedObjectMeta
 }
 
 export const AcceptInviteResponse: MessageType<AcceptInviteResponse> =
@@ -103,6 +109,7 @@ export const AcceptInviteResponse: MessageType<AcceptInviteResponse> =
       [6, 'config_lineage', 11, 1, SOConfigChange.codec],
       [7, 'outcome', 14, 0, SOParticipantAddOutcome_Enum],
       [8, 'participant_role', 14, 0, SOParticipantRole_Enum],
+      [9, 'shared_object_meta', 11, 0, SharedObjectMeta.codec],
     ],
   )
 
