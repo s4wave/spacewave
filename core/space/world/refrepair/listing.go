@@ -1,6 +1,6 @@
 //go:build !js
 
-package spacewave_cli
+package refrepair
 
 import (
 	"bufio"
@@ -24,10 +24,10 @@ type refRepairListing struct {
 	closed bool
 }
 
-// openRefRepairListing opens a temporary listing beside outputPath.
+// OpenListing opens a temporary listing beside outputPath.
 // An empty outputPath disables the listing.
 // An output that names the Volume or another protected path, including an alias, is refused.
-func openRefRepairListing(volumePath, outputPath string, protectedPaths ...string) (*refRepairListing, error) {
+func OpenListing(volumePath, outputPath string, protectedPaths ...string) (*refRepairListing, error) {
 	// Leave the optional listing disabled until an output is requested.
 	listing := &refRepairListing{path: outputPath}
 	if outputPath == "" {
@@ -73,9 +73,9 @@ func (l *refRepairListing) finish() error {
 	return os.Rename(l.file.Name(), l.path)
 }
 
-// discard closes and removes a temporary listing on every exit path.
+// Discard closes and removes a temporary listing on every exit path.
 // After finish renames the file, its temporary name no longer exists.
-func (l *refRepairListing) discard() error {
+func (l *refRepairListing) Discard() error {
 	// Flush and close even a failed walk, without publishing its partial listing.
 	if l.file == nil {
 		return nil

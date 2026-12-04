@@ -1,6 +1,6 @@
 //go:build !js
 
-package spacewave_cli
+package refrepair
 
 import (
 	"bufio"
@@ -25,120 +25,120 @@ const (
 	// refRepairSample limits the listless blocks printed in the report.
 	refRepairSample = 10
 
-	// frontAbsent is the front cause of a block no read resolves.
-	frontAbsent = "absent"
-	// frontNotBlob is the front cause of a payload root the walk could not
+	// FrontAbsent is the front cause of a block no read resolves.
+	FrontAbsent = "absent"
+	// FrontNotBlob is the front cause of a payload root the walk could not
 	// confirm as a blob.
-	frontNotBlob = "payload root, not certainly a blob"
-	// frontUndecodable is the front cause of a block that does not decode
+	FrontNotBlob = "payload root, not certainly a blob"
+	// FrontUndecodable is the front cause of a block that does not decode
 	// as its type.
-	frontUndecodable = "undecodable as its type"
-	// frontUnauthenticatedUnlisted is the front cause of a scanned message
+	FrontUndecodable = "undecodable as its type"
+	// FrontUnauthenticatedUnlisted is the front cause of a scanned message
 	// without a stored list under a transform that does not authenticate:
 	// nothing shows its bytes are the block's, so the scan alone proves no
 	// list for it.
-	frontUnauthenticatedUnlisted = "a message without a stored list, under a transform that does not authenticate"
-	// frontUntyped prefixes the front cause of a ref whose type the walk
+	FrontUnauthenticatedUnlisted = "a message without a stored list, under a transform that does not authenticate"
+	// FrontUntyped prefixes the front cause of a ref whose type the walk
 	// cannot identify, followed by the walker's reason.
-	frontUntyped = "untyped, "
-	// frontRest is the front cause of every other block after a repair,
+	FrontUntyped = "untyped, "
+	// FrontRest is the front cause of every other block after a repair,
 	// which marked each block it decoded.
-	frontRest = "not reached by the walk, or its decoded list refused"
-	// frontRestDry is frontRest on a dry run, which marked nothing.
-	frontRestDry = "decoded by this walk, or not reached by it"
-	// frontNoRoot follows frontRest for a block no named root reaches
+	FrontRest = "not reached by the walk, or its decoded list refused"
+	// FrontRestDry is FrontRest on a dry run, which marked nothing.
+	FrontRestDry = "decoded by this walk, or not reached by it"
+	// FrontNoRoot follows FrontRest for a block no named root reaches
 	// through the stored lists.
-	frontNoRoot = "; no named root reaches it"
-	// frontRootOf follows frontRest for a block a named root reaches,
+	FrontNoRoot = "; no named root reaches it"
+	// FrontRootOf follows FrontRest for a block a named root reaches,
 	// followed by the root's bucket and name.
-	frontRootOf = "; under root "
+	FrontRootOf = "; under root "
 )
 
-// refRepairFront counts the blocks one cause left on the front.
-type refRepairFront struct {
+// Front counts the blocks one cause left on the front.
+type Front struct {
 	// count is the number of blocks.
-	count uint64
+	Count uint64
 	// sample is the first of them in key order.
-	sample *block.BlockRef
+	Sample *block.BlockRef
 }
 
-// refRepairStoredBlock describes a listless block without decoding its type.
-type refRepairStoredBlock struct {
+// StoredBlock describes a listless block without decoding its type.
+type StoredBlock struct {
 	// ref addresses the stored block.
-	ref *block.BlockRef
+	Ref *block.BlockRef
 	// size is the number of stored bytes.
-	size uint64
+	Size uint64
 }
 
-// refRepairResult counts what one ref repair found and wrote.
-type refRepairResult struct {
+// Result counts what one ref repair found and wrote.
+type Result struct {
 	// spaces is the number of Spaces walked.
-	spaces int
+	Spaces int
 	// legacySpansReleased counts obsolete roots released, or planned on a dry run.
-	legacySpansReleased uint64
+	LegacySpansReleased uint64
 	// blocks is the number of distinct blocks walked.
-	blocks uint64
+	Blocks uint64
 	// absent is the number of referenced blocks no read resolves.
-	absent uint64
+	Absent uint64
 	// lacksListing reports that the run requested a lacks listing.
-	lacksListing bool
+	LacksListing bool
 	// lacksListed counts distinct refs written to the lacks listing.
-	lacksListed uint64
+	LacksListed uint64
 	// peerRead is the number of walked blocks the volume lacks that the
 	// peer read resolved, whose lists the rebuild writes without bytes.
-	peerRead uint64
+	PeerRead uint64
 	// peerListing reports that the run requested a peer listing.
-	peerListing bool
+	PeerListing bool
 	// peerListed counts distinct refs served by the peer and listed.
-	peerListed uint64
+	PeerListed uint64
 	// payloadBlobs is the number of payload roots read as blobs, which the
 	// walker typed by a guess it could confirm.
-	payloadBlobs uint64
+	PayloadBlobs uint64
 	// notBlob is the number of payload roots the guess could not confirm as
 	// blobs, so the walk verified nothing for them.
-	notBlob uint64
+	NotBlob uint64
 	// notBlobSample holds up to refRepairSample of them.
-	notBlobSample []*block.BlockRef
+	NotBlobSample []*block.BlockRef
 	// undecodable is the number of blocks that failed to decode as their type.
 	// A block whose type holds no refs is only checked for presence.
-	undecodable uint64
+	Undecodable uint64
 	// lacking is the number of walked blocks stored without a child list.
-	lacking uint64
+	Lacking uint64
 	// edges is the number of children those lists reference.
-	edges uint64
+	Edges uint64
 	// rebuild is what the list rebuild verified and wrote, or on a dry run
 	// would write, empty on a volume whose old generation had left Open.
-	rebuild block_gc.ListRebuildResult
+	Rebuild block_gc.ListRebuildResult
 	// front counts the blocks the rebuild's front holds by why the walk
 	// verified nothing for them, as measureFront describes.
-	front map[string]refRepairFront
+	Front map[string]Front
 	// frontListed reports that the run finished writing a front listing.
-	frontListed bool
+	FrontListed bool
 	// roots is the number of named roots and rootListed the number of
 	// listed blocks they reach, both set only when the run asked for the
 	// front's roots, which rooted reports.
-	roots      int
-	rootListed uint64
-	rooted     bool
+	Roots      int
+	RootListed uint64
+	Rooted     bool
 	// verified reports that the volume's old generation had left Open before
 	// the run, so it rebuilt nothing.
-	verified bool
+	Verified bool
 	// untyped counts the refs whose type the walk cannot identify, by reason,
 	// with a sample of each. Their edges are recorded, but the blocks below
 	// them are not walked, so their lists stay unverified until their type is
 	// known.
-	untyped map[string]refwalk.Untyped
+	Untyped map[string]refwalk.Untyped
 	// pluginStores counts object-store keys by plugin-volume/<instance>/<plugin>/ prefix.
 	// The prefix groups stores whose boundaries are not encoded in their keys.
-	pluginStores map[string]uint64
+	PluginStores map[string]uint64
 	// untracked counts the stored blocks without a child list.
-	untracked uint64
+	Untracked uint64
 	// untrackedBytes is the total stored bytes of those blocks.
-	untrackedBytes uint64
+	UntrackedBytes uint64
 	// untrackedSample holds up to refRepairSample of them in key order.
-	untrackedSample []refRepairStoredBlock
+	UntrackedSample []StoredBlock
 	// scan counts what a walk that scans found.
-	scan refRepairScan
+	Scan ScanResult
 }
 
 // listingField replaces the tabs and line breaks in one field of a listing
@@ -175,7 +175,7 @@ type refRepair struct {
 	// them. Nil on a volume whose old generation had left Open.
 	rebuild *block_gc.ListRebuild
 	// unread records why the walk verified nothing for a block it reached,
-	// by the ref's string: frontAbsent, frontNotBlob or frontUndecodable.
+	// by the ref's string: FrontAbsent, FrontNotBlob or FrontUndecodable.
 	unread map[string]string
 	// walked holds the IDs of the buckets whose Space the run walked, nil
 	// when the run walks only selected Spaces.
@@ -186,7 +186,7 @@ type refRepair struct {
 	// asked for none.
 	histogram *refwalk.Histogram
 	// res counts the findings.
-	res refRepairResult
+	res Result
 }
 
 // newRefRepair constructs a ref repair over a stopped volume, typing objects'
@@ -232,11 +232,11 @@ func newRefRepair(le *logrus.Entry, vol *volume_s4db.Volume, peer block.StoreOps
 // and scan fate. Call it after the walk and the rebuild's Finish.
 func (r *refRepair) measureFront(ctx context.Context, dryRun, roots bool, listing *bufio.Writer) error {
 	// Classify the rest by what this run's walk did with the blocks it reached.
-	rest := frontRest
+	rest := FrontRest
 	if dryRun {
-		rest = frontRestDry
+		rest = FrontRestDry
 	}
-	r.res.front = make(map[string]refRepairFront)
+	r.res.Front = make(map[string]Front)
 	count := func(ref *block.BlockRef, root *block_gc.FrontRoot) error {
 		// Select the cause the walk recorded for the block, and for the rest
 		// the root that reaches it.
@@ -245,24 +245,24 @@ func (r *refRepair) measureFront(ctx context.Context, dryRun, roots bool, listin
 		if why, ok := r.unread[key]; ok {
 			cause = why
 		} else if reason := r.walker.UntypedReason(ref); reason != "" {
-			cause = frontUntyped + reason
+			cause = FrontUntyped + reason
 		} else if roots && root == nil {
-			cause += frontNoRoot
+			cause += FrontNoRoot
 		} else if roots {
-			cause += frontRootOf + root.BucketID + " " + root.Name
+			cause += FrontRootOf + root.BucketID + " " + root.Name
 		}
 
 		// Count its cause and fate, keeping the first block of each cause.
-		f := r.res.front[cause]
-		if f.count == 0 {
-			f.sample = ref
+		f := r.res.Front[cause]
+		if f.Count == 0 {
+			f.Sample = ref
 		}
-		f.count++
-		r.res.front[cause] = f
+		f.Count++
+		r.res.Front[cause] = f
 		var fate string
-		if r.res.scan.on {
+		if r.res.Scan.On {
 			fate = r.scanFate(ref, root, roots)
-			r.res.scan.front[fate]++
+			r.res.Scan.Front[fate]++
 		}
 
 		// Write the same cause and fate with tabs reserved for field breaks.
@@ -280,8 +280,8 @@ func (r *refRepair) measureFront(ctx context.Context, dryRun, roots bool, listin
 		if err != nil {
 			return err
 		}
-		r.res.roots, r.res.rootListed, r.res.rooted = reach.Roots(), reach.Listed(), true
-		r.res.scan.measureWeak(reach)
+		r.res.Roots, r.res.RootListed, r.res.Rooted = reach.Roots(), reach.Listed(), true
+		r.res.Scan.measureWeak(reach)
 		return reach.EachFront(count)
 	}
 	return r.rebuild.EachFront(ctx, func(ref *block.BlockRef) error {
@@ -294,7 +294,7 @@ func (r *refRepair) measureFront(ctx context.Context, dryRun, roots bool, listin
 // measured.
 func (r *refRepair) measurePluginStores(ctx context.Context, vol *volume_s4db.Volume) error {
 	// Group logical plugin-volume keys by escaped instance and plugin.
-	r.res.pluginStores = make(map[string]uint64)
+	r.res.PluginStores = make(map[string]uint64)
 	return vol.ScanObjectStoreKeys(ctx, "plugin-volume", func(key []byte) error {
 		// Count only keys with both escaped plugin-volume components.
 		instance, rest, ok := strings.Cut(string(key), "/")
@@ -303,7 +303,7 @@ func (r *refRepair) measurePluginStores(ctx context.Context, vol *volume_s4db.Vo
 		}
 		plugin, _, ok := strings.Cut(rest, "/")
 		if ok {
-			r.res.pluginStores["plugin-volume/"+instance+"/"+plugin+"/"]++
+			r.res.PluginStores["plugin-volume/"+instance+"/"+plugin+"/"]++
 		}
 		return nil
 	})
@@ -318,18 +318,18 @@ func (r *refRepair) measureUntracked(ctx context.Context, vol *volume_s4db.Volum
 		// Report progress across every stored block, including listed blocks.
 		scanned++
 		if scanned%refRepairProgress == 0 {
-			r.le.Infof("scanned %d stored blocks, %d without a child list", scanned, r.res.untracked)
+			r.le.Infof("scanned %d stored blocks, %d without a child list", scanned, r.res.Untracked)
 		}
 		if listed {
 			return nil
 		}
 
 		// Retain a bounded sample and totals for listless blocks.
-		blk := refRepairStoredBlock{ref: ref, size: size}
-		r.res.untracked++
-		r.res.untrackedBytes += blk.size
-		if len(r.res.untrackedSample) < refRepairSample {
-			r.res.untrackedSample = append(r.res.untrackedSample, blk)
+		blk := StoredBlock{Ref: ref, Size: size}
+		r.res.Untracked++
+		r.res.UntrackedBytes += blk.Size
+		if len(r.res.UntrackedSample) < refRepairSample {
+			r.res.UntrackedSample = append(r.res.UntrackedSample, blk)
 		}
 		return nil
 	})
@@ -338,13 +338,13 @@ func (r *refRepair) measureUntracked(ctx context.Context, vol *volume_s4db.Volum
 // walkSpace walks every block one Space retains, as rootwalk.Walk
 // describes, with the Space's roots read from the bucket that owns its
 // blocks and its published graph under the account World root.
-func (r *refRepair) walkSpace(ctx context.Context, sc spaceReplayCursor) error {
+func (r *refRepair) walkSpace(ctx context.Context, sc SpaceReplayCursor) error {
 	// Find the bucket that owns the Space's blocks.
-	bucketID, err := findSpaceBucket(ctx, r.buckets, sc.spaceID)
+	bucketID, err := FindSpaceBucket(ctx, r.buckets, sc.SpaceID)
 	if err != nil {
 		return err
 	}
-	r.res.spaces++
+	r.res.Spaces++
 	if r.walked != nil {
 		r.walked[bucketID] = struct{}{}
 	}
@@ -352,12 +352,12 @@ func (r *refRepair) walkSpace(ctx context.Context, sc spaceReplayCursor) error {
 	// Read the Space's roots from its bucket, releasing the legacy span
 	// when the run asked to.
 	sp := rootwalk.Space{
-		World: sc.cursor.World(),
+		World: sc.Cursor.World(),
 		GetRoot: func(ctx context.Context, name string) (*block.BlockRef, error) {
 			return r.vol.GetBucketRoot(ctx, bucketID, name)
 		},
 		RootBlocks:    r.vol,
-		Cursor:        sc.cursor,
+		Cursor:        sc.Cursor,
 		PublishedRoot: provider_local.AccountWorldRoot,
 	}
 	if r.dropLegacySpans {
@@ -367,7 +367,7 @@ func (r *refRepair) walkSpace(ctx context.Context, sc spaceReplayCursor) error {
 	}
 
 	// Walk the Space.
-	r.le.Infof("walking space %s in bucket %s", sc.spaceID, bucketID)
+	r.le.Infof("walking space %s in bucket %s", sc.SpaceID, bucketID)
 	return rootwalk.Walk(ctx, r.walker, sp, rootwalk.Visitor{Root: r.visitRoot, Blocks: r.walkVisit})
 }
 
@@ -392,19 +392,19 @@ func (r *refRepair) releaseLegacySpan(ctx context.Context, bucketID string, ref 
 			return err
 		}
 	}
-	r.res.legacySpansReleased++
+	r.res.LegacySpansReleased++
 	return nil
 }
 
 // visitRoot counts a root block the walk read and verifies its list: an
-// absent block keeps frontAbsent as its front cause, and an undecodable one
+// absent block keeps FrontAbsent as its front cause, and an undecodable one
 // goes to the rebuild as undecodable.
 func (r *refRepair) visitRoot(ctx context.Context, rb rootwalk.RootBlock) error {
 	switch {
 	case !rb.Found:
-		r.res.absent++
+		r.res.Absent++
 		err := r.listAbsent(rb.Ref, "root")
-		r.unread[rb.Ref.MarshalString()] = frontAbsent
+		r.unread[rb.Ref.MarshalString()] = FrontAbsent
 		return err
 	case rb.DecodeErr != nil:
 		return r.undecodableRoot(ctx, rb.Ref, rb.Type, rb.DecodeErr)
@@ -414,11 +414,11 @@ func (r *refRepair) visitRoot(ctx context.Context, rb rootwalk.RootBlock) error 
 }
 
 // listAbsent streams the first absence of a ref across roots and both walks.
-// The caller records frontAbsent in its existing map after this returns.
+// The caller records FrontAbsent in its existing map after this returns.
 func (r *refRepair) listAbsent(ref *block.BlockRef, reached string) error {
 	// Use the walk's cause maps to avoid a second set of listed refs.
 	key := ref.MarshalString()
-	if r.lacks == nil || r.unread[key] == frontAbsent || r.res.scan.failed[key] == frontAbsent {
+	if r.lacks == nil || r.unread[key] == FrontAbsent || r.res.Scan.Failed[key] == FrontAbsent {
 		return nil
 	}
 
@@ -426,7 +426,7 @@ func (r *refRepair) listAbsent(ref *block.BlockRef, reached string) error {
 	if _, err := r.lacks.WriteString(key + "\t" + listingField.Replace(reached) + "\n"); err != nil {
 		return err
 	}
-	r.res.lacksListed++
+	r.res.LacksListed++
 	return nil
 }
 
@@ -435,8 +435,8 @@ func (r *refRepair) listAbsent(ref *block.BlockRef, reached string) error {
 func (r *refRepair) undecodableRoot(ctx context.Context, ref *block.BlockRef, typ string, err error) error {
 	// Count it and keep that as its front cause.
 	r.le.WithError(err).Warnf("cannot decode root block %s", ref.MarshalString())
-	r.res.undecodable++
-	r.unread[ref.MarshalString()] = frontUndecodable
+	r.res.Undecodable++
+	r.unread[ref.MarshalString()] = FrontUndecodable
 
 	// Let the rebuild count it when its list is marked.
 	if r.rebuild == nil {
@@ -470,21 +470,21 @@ func (r *refRepair) visit(ctx context.Context, batch []refwalk.Visit) error {
 
 		// Count a block no read resolves, a leaf, and an undecodable block.
 		if !rd.Found {
-			r.res.absent++
+			r.res.Absent++
 			if err := r.listAbsent(rd.Node.Ref, nodeType(rd.Node)); err != nil {
 				return err
 			}
-			r.unread[rd.Node.Ref.MarshalString()] = frontAbsent
+			r.unread[rd.Node.Ref.MarshalString()] = FrontAbsent
 			continue
 		}
 		// Verify nothing for a payload root that is not certainly a blob: a
 		// marked list keeps its mark, and an unmarked one stays on the front
 		// if held, so the flip reports the root.
 		if rd.Unsure {
-			r.res.notBlob++
-			r.unread[rd.Node.Ref.MarshalString()] = frontNotBlob
-			if len(r.res.notBlobSample) < refRepairSample {
-				r.res.notBlobSample = append(r.res.notBlobSample, rd.Node.Ref)
+			r.res.NotBlob++
+			r.unread[rd.Node.Ref.MarshalString()] = FrontNotBlob
+			if len(r.res.NotBlobSample) < refRepairSample {
+				r.res.NotBlobSample = append(r.res.NotBlobSample, rd.Node.Ref)
 			}
 			if r.rebuild != nil {
 				if err := r.rebuild.Undecodable(ctx, rd.Node.Ref, nodeType(rd.Node)); err != nil {
@@ -494,13 +494,13 @@ func (r *refRepair) visit(ctx context.Context, batch []refwalk.Visit) error {
 			continue
 		}
 		if rd.Node.Guess {
-			r.res.payloadBlobs++
+			r.res.PayloadBlobs++
 		}
 		if rd.DecodeErr != nil {
 			r.le.WithError(rd.DecodeErr).Warnf("cannot decode %s", rd.Node.Ref.MarshalString())
 			r.countBlock()
-			r.res.undecodable++
-			r.unread[rd.Node.Ref.MarshalString()] = frontUndecodable
+			r.res.Undecodable++
+			r.unread[rd.Node.Ref.MarshalString()] = FrontUndecodable
 			if r.rebuild != nil {
 				if err := r.rebuild.Undecodable(ctx, rd.Node.Ref, nodeType(rd.Node)); err != nil {
 					return err
@@ -544,7 +544,7 @@ func (r *refRepair) visitDecoded(ctx context.Context, ref *block.BlockRef, proof
 			return err
 		}
 		if !stored {
-			r.res.peerRead++
+			r.res.PeerRead++
 		}
 	}
 
@@ -554,17 +554,17 @@ func (r *refRepair) visitDecoded(ctx context.Context, ref *block.BlockRef, proof
 		return err
 	}
 	if !listed[0] {
-		r.res.lacking++
-		r.res.edges += uint64(len(proof.Refs))
+		r.res.Lacking++
+		r.res.Edges += uint64(len(proof.Refs))
 	}
 	return r.verify(ctx, ref, proof, typ)
 }
 
 // countBlock counts one walked block that the volume stores.
 func (r *refRepair) countBlock() {
-	r.res.blocks++
-	if r.res.blocks%refRepairProgress == 0 {
-		r.le.Infof("walked %d blocks", r.res.blocks)
+	r.res.Blocks++
+	if r.res.Blocks%refRepairProgress == 0 {
+		r.le.Infof("walked %d blocks", r.res.Blocks)
 	}
 }
 
@@ -599,6 +599,6 @@ func typeName(blk any) string {
 
 // close releases the walker and keeps what it could not type.
 func (r *refRepair) close() {
-	r.res.untyped = r.walker.Untyped()
+	r.res.Untyped = r.walker.Untyped()
 	r.walker.Close()
 }

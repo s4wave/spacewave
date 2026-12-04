@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"io/fs"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"sync"
@@ -16,13 +15,12 @@ import (
 	"github.com/aperturerobotics/cli"
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/pkg/errors"
-	space_world "github.com/s4wave/spacewave/core/space/world"
+	"github.com/s4wave/spacewave/core/space/world/refrepair"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
 	block_store_inmem "github.com/s4wave/spacewave/db/block/store/inmem"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	transform_all "github.com/s4wave/spacewave/db/block/transform/all"
-	bucket_store "github.com/s4wave/spacewave/db/bucket/store"
 	"github.com/s4wave/spacewave/db/s4db"
 	kvkey "github.com/s4wave/spacewave/db/store/kvkey"
 	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
@@ -431,7 +429,7 @@ func resolveRestoreVolume(ctx context.Context, le *logrus.Entry, vol *volume_s4d
 
 	// Find the bucket named for the Space unless one is given.
 	if bucketID == "" {
-		bucketID, err = findSpaceBucket(ctx, vol, spaceID)
+		bucketID, err = refrepair.FindSpaceBucket(ctx, vol, spaceID)
 		if err != nil {
 			return nil, err
 		}
@@ -443,7 +441,7 @@ func resolveRestoreVolume(ctx context.Context, le *logrus.Entry, vol *volume_s4d
 // Space keeps in its account's object store.
 func readWorldTransform(ctx context.Context, db *s4db.DB, spaceID string) (*block_transform.Config, error) {
 	// Read the one cursor of the Space.
-	cursors, err := readReplayCursors(ctx, db, spaceID)
+	cursors, err := refrepair.ReadReplayCursors(ctx, db, spaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -452,101 +450,11 @@ func readWorldTransform(ctx context.Context, db *s4db.DB, spaceID string) (*bloc
 	}
 
 	// Take the inline transform of the World the cursor holds.
-	xfrm := cursors[0].cursor.World().GetTransformConf()
+	xfrm := cursors[0].Cursor.World().GetTransformConf()
 	if xfrm.GetEmpty() {
 		return nil, errors.New("replay cursor names no inline World transform")
 	}
 	return xfrm, nil
-}
-
-// spaceReplayCursor is the saved replay of one Space.
-type spaceReplayCursor struct {
-	// spaceID is the SharedObject the cursor replays.
-	spaceID string
-	// cursor is the decoded replay.
-	cursor *space_world.ReplayCursor
-}
-
-// readReplayCursors reads the replay cursors the account object stores in db
-// keep, of spaceID alone when it is set. The local provider keeps local state
-// under so/<id>/ls/, the Spacewave provider under so-local/<id>/.
-func readReplayCursors(ctx context.Context, db *s4db.DB, spaceID string) ([]spaceReplayCursor, error) {
-	// Scan the object stores in one snapshot.
-	conf := kvkey.DefaultConfig()
-	prefix := slices.Concat(conf.GetPrefix(), conf.GetObjectStorePrefix())
-	tx, err := db.NewTransaction(ctx, false)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Discard()
-
-	// Decode each cursor key of the selected Spaces.
-	var cursors []spaceReplayCursor
-	err = tx.ScanPrefix(ctx, prefix, func(k, v []byte) error {
-		// Select the cursor keys of the chosen Spaces.
-		id, ok := parseReplayCursorKey(k)
-		if !ok || (spaceID != "" && id != spaceID) {
-			return nil
-		}
-
-		// Decode the cursor.
-		cursor := &space_world.ReplayCursor{}
-		if err := cursor.UnmarshalVT(v); err != nil {
-			return errors.Wrapf(err, "decode replay cursor of space %s", id)
-		}
-		cursors = append(cursors, spaceReplayCursor{spaceID: id, cursor: cursor})
-		return nil
-	})
-	return cursors, err
-}
-
-// parseReplayCursorKey returns the Space ID of a replay cursor key, which ends
-// in so/<id>/ls/space-world-replay/cursor or
-// so-local/<id>/space-world-replay/cursor.
-func parseReplayCursorKey(key []byte) (string, bool) {
-	// Strip the cursor suffix and the local provider's state segment.
-	rest, ok := bytes.CutSuffix(key, []byte("/space-world-replay/cursor"))
-	if !ok {
-		return "", false
-	}
-	rest, local := bytes.CutSuffix(rest, []byte("/ls"))
-
-	// Split the Space ID from the provider segment before it.
-	sep := bytes.LastIndexByte(rest, '/')
-	if sep < 0 {
-		return "", false
-	}
-	parent, id := rest[:sep], string(rest[sep+1:])
-	segment := []byte("so-local")
-	if local {
-		segment = []byte("so")
-	}
-	if id == "" || !bytes.Equal(parent, segment) && !bytes.HasSuffix(parent, append([]byte("/"), segment...)) {
-		return "", false
-	}
-	return id, true
-}
-
-// findSpaceBucket returns the one bucket configured in buckets whose ID has
-// spaceID as a path segment, as the providers' block store buckets do. It
-// reads the bucket configs, which list every configured bucket, including one
-// that holds no named root yet.
-func findSpaceBucket(ctx context.Context, buckets bucket_store.Store, spaceID string) (string, error) {
-	// List the buckets named for the Space.
-	infos, err := buckets.ListBucketInfo(ctx, regexp.MustCompile("(^|/)"+regexp.QuoteMeta(spaceID)+"(/|$)"))
-	if err != nil {
-		return "", err
-	}
-
-	// Require exactly one bucket.
-	found := make([]string, 0, len(infos))
-	for _, info := range infos {
-		found = append(found, info.GetConfig().GetId())
-	}
-	if len(found) != 1 {
-		return "", errors.Errorf("found buckets %v for space %s, expected one", found, spaceID)
-	}
-	return found[0], nil
 }
 
 // encodePayload builds the blob of data as a file write does and returns its

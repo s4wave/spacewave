@@ -13,8 +13,8 @@ import (
 	"github.com/aperturerobotics/cli"
 	protojson "github.com/aperturerobotics/protobuf-go-lite/json"
 	"github.com/dustin/go-humanize"
-
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/core/space/world/refrepair"
 	"github.com/s4wave/spacewave/db/s4db"
 	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
 	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
@@ -479,40 +479,9 @@ func openStoppedVolume(ctx context.Context, le *logrus.Entry, path string, readO
 	return openStoppedVolumeStore(ctx, le, path, readOnly, nil, 0)
 }
 
-// openStoppedVolumeStore is openStoppedVolume with the store configuration
-// storeConf, nil for the default store configuration, and a block cache of
-// cacheBytes, zero for the store's default size.
+// openStoppedVolumeStore delegates to refrepair.OpenStoppedVolume.
 func openStoppedVolumeStore(
 	ctx context.Context, le *logrus.Entry, path string, readOnly bool, storeConf *store_kvtx.Config, cacheBytes int64,
 ) (*volume_s4db.Volume, error) {
-	// Refuse a missing file, which the open would create.
-	if _, err := os.Stat(path); err != nil {
-		return nil, err
-	}
-	vol, err := volume_s4db.NewVolume(ctx, le, &volume_s4db.Config{
-		Path:          path,
-		NoGenerateKey: true,
-		NoWriteKey:    true,
-		StoreConfig:   storeConf,
-		CacheBytes:    cacheBytes,
-		ReadOnly:      readOnly,
-	})
-	if err != nil {
-		return nil, errors.Wrap(err, "open volume")
-	}
-
-	// Read-only offline operations still require their stopped-volume snapshot.
-	// A writable open was already excluded by the engine before initialization.
-	if readOnly {
-		shared, err := volume_s4db.GetDB(vol).Shared()
-		if err == nil && shared {
-			err = errors.Errorf("%s is open in another process; stop the daemon first", path)
-		}
-		if err != nil {
-			vol.Close()
-			return nil, err
-		}
-	}
-
-	return vol, nil
+	return refrepair.OpenStoppedVolume(ctx, le, path, readOnly, storeConf, cacheBytes)
 }

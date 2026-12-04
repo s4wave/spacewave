@@ -1,4 +1,4 @@
-package spacewave_cli
+package refrepair
 
 import (
 	"context"
@@ -9,84 +9,86 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
 	"github.com/s4wave/spacewave/db/block/refscan"
+	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
 	"github.com/s4wave/spacewave/db/world/refwalk"
+	"github.com/sirupsen/logrus"
 )
 
-// refRepairScan counts what a walk that scans found, as refscan.Hits
+// ScanResult counts what a walk that scans found, as refscan.Hits
 // reads refs from bytes without their type. Its first half measures the scan
 // against the types on the blocks the walk decodes. Its second half compares
 // the scan with the stored lists of the blocks the walk has no type for.
-type refRepairScan struct {
+type ScanResult struct {
 	// on reports that the walk scanned.
-	on bool
+	On bool
 	// typed is the number of blocks decoded by type and scanned alongside
 	// that decoding, and typedRefs the number of refs their types
 	// declare.
-	typed, typedRefs uint64
+	Typed, typedRefs uint64
 	// missed counts the typed blocks holding a ref the scan did not find, by
 	// type, and missedRefs those refs.
-	missed     map[string]refRepairFront
-	missedRefs uint64
+	missed     map[string]Front
+	MissedRefs uint64
 	// extra is the number of hashes the scan found in typed blocks outside
 	// their typed refs, and extraStored those referencing a stored block, by
 	// the block's type and the hash's field.
-	extra       uint64
-	extraStored map[string]refRepairFront
-	// shapes outlines up to refRepairScanShapes blocks with a missed ref.
+	Extra       uint64
+	extraStored map[string]Front
+	// shapes outlines up to ScanResultShapes blocks with a missed ref.
 	shapes []string
 	// blocks counts the untyped blocks the scan read, by why the walk has
 	// no type for the ref it reached them from.
 	blocks map[string]uint64
 	// only is the number of blocks read by scanning and under no type.
-	only uint64
+	Only uint64
 	// absent is the number of scanned refs no read resolves.
 	absent uint64
 	// undecodable counts the blocks their holder's transform does not decode.
-	undecodable refRepairFront
+	undecodable Front
 	// opaque is the number of scanned blocks whose bytes are not a message.
-	opaque uint64
+	Opaque uint64
 	// opaqueListed counts scanned blocks whose bytes are not a message and
 	// whose stored list names at least one child.
-	opaqueListed refRepairFront
+	OpaqueListed Front
 	// opaqueUnauthenticated counts scanned blocks whose bytes are not a
 	// message and whose transform does not authenticate them.
-	opaqueUnauthenticated refRepairFront
+	opaqueUnauthenticated Front
 	// opaqueUnlisted counts scanned blocks whose bytes are not a message
 	// and that have no stored list.
-	opaqueUnlisted refRepairFront
+	OpaqueUnlisted Front
 	// messageUnauthenticated counts scanned messages whose transform does
 	// not authenticate them.
-	messageUnauthenticated refRepairFront
+	messageUnauthenticated Front
 	// unauthenticatedUnlisted counts the scanned messages without a stored
 	// list under a transform that does not authenticate, which the scan
 	// refuses to verify and leaves on the front.
-	unauthenticatedUnlisted refRepairFront
+	unauthenticatedUnlisted Front
 	// unlisted is the number of scanned blocks stored without a child list.
 	unlisted uint64
 	// short counts the scanned blocks whose list lacks a known block, and
 	// shortRefs those hits, by type and the hash's field.
-	short     refRepairFront
-	shortRefs map[string]refRepairFront
-	// knownByList counts hashes outside the list that the Volume knows
+	short     Front
+	shortRefs map[string]Front
+	// KnownByList counts hashes outside the list that the Volume knows
 	// only from their own stored child lists.
-	knownByList refRepairFront
+	KnownByList Front
 	// knownByPeer counts hashes outside the list that only the peer knows.
-	knownByPeer refRepairFront
+	knownByPeer Front
 	// unseen counts the scanned blocks whose stored list references a child
 	// their bytes do not, and unseenRefs those children.
-	unseen     refRepairFront
+	unseen     Front
 	unseenRefs uint64
 	// strangers counts hashes outside the scanned block's list that neither
 	// the Volume nor the peer knows.
 	strangers uint64
 	// strangerRefs counts those hashes by why the walk had no type and
 	// the hash's field, with the first block that holds one.
-	strangerRefs map[string]refRepairFront
+	strangerRefs map[string]Front
 	// failed holds the scanned refs the scan could not verify, with why.
-	failed map[string]string
+	Failed map[string]string
 	// front counts the front's entries by what a walk whose scan verified
 	// would do with each, as scanFate describes.
-	front map[string]uint64
+	Front map[string]uint64
 	// weak holds each known block that bytes name outside a list, by ref,
 	// with where the first such hash sits, and weakRefs those blocks in the
 	// order found.
@@ -94,36 +96,36 @@ type refRepairScan struct {
 	weakRefs []*block.BlockRef
 	// loose counts the weak blocks no named root reaches, by where the hash
 	// sits, once a run has walked the roots.
-	loose map[string]refRepairFront
+	loose map[string]Front
 }
 
 // add counts ref, keeping the first as the sample.
-func (f *refRepairFront) add(ref *block.BlockRef) {
-	if f.count == 0 {
-		f.sample = ref
+func (f *Front) add(ref *block.BlockRef) {
+	if f.Count == 0 {
+		f.Sample = ref
 	}
-	f.count++
+	f.Count++
 }
 
 // scanUntyped makes the walk scan, as refwalk.Walker.ScanUntyped describes.
 func (r *refRepair) scanUntyped() {
 	r.walker.ScanUntyped()
-	r.res.scan = refRepairScan{
-		on:           true,
-		missed:       make(map[string]refRepairFront),
-		extraStored:  make(map[string]refRepairFront),
+	r.res.Scan = ScanResult{
+		On:           true,
+		missed:       make(map[string]Front),
+		extraStored:  make(map[string]Front),
 		blocks:       make(map[string]uint64),
-		shortRefs:    make(map[string]refRepairFront),
-		strangerRefs: make(map[string]refRepairFront),
-		failed:       make(map[string]string),
-		front:        make(map[string]uint64),
+		shortRefs:    make(map[string]Front),
+		strangerRefs: make(map[string]Front),
+		Failed:       make(map[string]string),
+		Front:        make(map[string]uint64),
 		weak:         make(map[string]string),
-		loose:        make(map[string]refRepairFront),
+		loose:        make(map[string]Front),
 	}
 }
 
 // noteWeak records a known block that bytes at where name outside a list.
-func (s *refRepairScan) noteWeak(ref *block.BlockRef, where string) {
+func (s *ScanResult) noteWeak(ref *block.BlockRef, where string) {
 	key := ref.MarshalString()
 	if _, ok := s.weak[key]; ok {
 		return
@@ -134,7 +136,7 @@ func (s *refRepairScan) noteWeak(ref *block.BlockRef, where string) {
 
 // measureWeak counts the weak blocks no named root reaches through the stored
 // lists: the blocks a free would delete while bytes still reference them.
-func (s *refRepairScan) measureWeak(reach *block_gc.RootReach) {
+func (s *ScanResult) measureWeak(reach *block_gc.RootReach) {
 	for _, ref := range s.weakRefs {
 		// Count a block no root reaches under the field that references the
 		// block.
@@ -160,7 +162,7 @@ func (r *refRepair) scanFate(ref *block.BlockRef, root *block_gc.FrontRoot, root
 	key := ref.MarshalString()
 	typed, scanned := r.visited.Seen(ref)
 	why, unread := r.unread[key]
-	failed, bad := r.res.scan.failed[key]
+	failed, bad := r.res.Scan.Failed[key]
 	switch {
 	case typed && !unread:
 		return "read by type"
@@ -190,25 +192,25 @@ func (r *refRepair) walkedBucket(bucketID string) bool {
 	return ok || r.walked == nil
 }
 
-// refRepairScanShapes bounds the outlines a scan report keeps.
-const refRepairScanShapes = 6
+// ScanResultShapes bounds the outlines a scan report keeps.
+const ScanResultShapes = 6
 
 // visitTyped counts how the scan of a block decoded by type compares with
 // the refs its type declares.
 func (r *refRepair) visitTyped(ctx context.Context, rd refwalk.Visit) error {
 	// Count the block and the typed refs the scan missed.
-	s := &r.res.scan
-	if !s.on {
+	s := &r.res.Scan
+	if !s.On {
 		return nil
 	}
-	s.typed++
+	s.Typed++
 	s.typedRefs += uint64(len(rd.Refs))
 	if len(rd.ScanMissed) != 0 {
 		missed := s.missed[nodeType(rd.Node)]
 		missed.add(rd.Node.Ref)
 		s.missed[nodeType(rd.Node)] = missed
-		s.missedRefs += uint64(len(rd.ScanMissed))
-		if len(s.shapes) < refRepairScanShapes {
+		s.MissedRefs += uint64(len(rd.ScanMissed))
+		if len(s.shapes) < ScanResultShapes {
 			lost := rd.ScanMissed[0].GetHash()
 			s.shapes = append(s.shapes, nodeType(rd.Node)+", lacking a type "+strconv.Itoa(int(lost.GetHashType()))+" hash of "+
 				strconv.Itoa(len(lost.GetHash()))+" bytes among "+strconv.Itoa(len(rd.Refs))+" refs:"+rd.ScanShape)
@@ -217,7 +219,7 @@ func (r *refRepair) visitTyped(ctx context.Context, rd refwalk.Visit) error {
 
 	// Count the hashes outside the typed refs, and those referencing a block.
 	for _, hit := range rd.ScanExtra {
-		s.extra++
+		s.Extra++
 		stored, err := r.vol.GetBlockExists(ctx, hit.Ref)
 		if err != nil {
 			return err
@@ -295,19 +297,19 @@ func (r *refRepair) scanKnowsBlock(ctx context.Context, ref *block.BlockRef) (sc
 func (r *refRepair) visitScanned(ctx context.Context, rd refwalk.Visit) error {
 	// Count a ref no read resolves, and a block its holder's transform does
 	// not decode.
-	s := &r.res.scan
+	s := &r.res.Scan
 	ref := rd.Node.Ref
 	if !rd.Found {
 		s.absent++
 		if err := r.listAbsent(ref, rd.Node.Untyped); err != nil {
 			return err
 		}
-		s.failed[ref.MarshalString()] = frontAbsent
+		s.Failed[ref.MarshalString()] = FrontAbsent
 		return nil
 	}
 	if rd.DecodeErr != nil {
 		s.undecodable.add(ref)
-		s.failed[ref.MarshalString()] = "undecodable by its holder's transform"
+		s.Failed[ref.MarshalString()] = "undecodable by its holder's transform"
 		return nil
 	}
 	s.blocks[rd.Node.Untyped]++
@@ -329,15 +331,15 @@ func (r *refRepair) visitScanned(ctx context.Context, rd refwalk.Visit) error {
 	authenticated := refscan.Authenticates(rd.Node.Xfrm)
 	switch {
 	case rd.Opaque:
-		s.opaque++
+		s.Opaque++
 		if len(list) != 0 {
-			s.opaqueListed.add(ref)
+			s.OpaqueListed.add(ref)
 		}
 		if !authenticated {
 			s.opaqueUnauthenticated.add(ref)
 		}
 		if !has {
-			s.opaqueUnlisted.add(ref)
+			s.OpaqueUnlisted.add(ref)
 		}
 	case !authenticated:
 		s.messageUnauthenticated.add(ref)
@@ -372,7 +374,7 @@ func (r *refRepair) visitScanned(ctx context.Context, rd refwalk.Visit) error {
 		s.noteWeak(child, where)
 		switch source {
 		case scanBlockList:
-			s.knownByList.add(child)
+			s.KnownByList.add(child)
 		case scanBlockPeer:
 			s.knownByPeer.add(child)
 		}
@@ -386,10 +388,10 @@ func (r *refRepair) visitScanned(ctx context.Context, rd refwalk.Visit) error {
 	}
 	if proof.Cause == "" && !authenticated && !has {
 		s.unauthenticatedUnlisted.add(ref)
-		proof.Cause = frontUnauthenticatedUnlisted
+		proof.Cause = FrontUnauthenticatedUnlisted
 	}
 	if proof.Cause != "" {
-		s.failed[ref.MarshalString()] = proof.Cause
+		s.Failed[ref.MarshalString()] = proof.Cause
 	}
 
 	// Count the children the list references and the bytes do not.
@@ -417,41 +419,41 @@ func (r *refRepair) visitScanned(ctx context.Context, rd refwalk.Visit) error {
 
 // looseFields returns the report rows of the weak blocks no named root
 // reaches, in all and by the field that references them.
-func (s *refRepairScan) looseFields() [][2]string {
+func (s *ScanResult) looseFields() [][2]string {
 	// Total the unreachable weak blocks, then list each field with its first
 	// block.
 	var loose uint64
 	for _, at := range s.loose {
-		loose += at.count
+		loose += at.Count
 	}
 	fields := [][2]string{{"Scan: of them no named root reaches", strconv.FormatUint(loose, 10)}}
 	for _, where := range slices.Sorted(maps.Keys(s.loose)) {
 		at := s.loose[where]
 		fields = append(fields, [2]string{
 			"Scan: of them no named root reaches, named in " + where,
-			strconv.FormatUint(at.count, 10) + " (" + at.sample.MarshalString() + ")",
+			strconv.FormatUint(at.Count, 10) + " (" + at.Sample.MarshalString() + ")",
 		})
 	}
 	return fields
 }
 
-// scanFields returns the report rows of a walk that scanned. rooted says the
+// ScanFields returns the report rows of a walk that scanned. rooted says the
 // run also walked from the named roots. That walk counts the weak blocks
 // no root reaches.
-func scanFields(s refRepairScan, rooted bool) [][2]string {
+func ScanFields(s ScanResult, rooted bool) [][2]string {
 	// Measure the scan against the types.
 	num := func(n uint64) string { return strconv.FormatUint(n, 10) }
-	sampled := func(f refRepairFront) string {
-		if f.count == 0 {
+	sampled := func(f Front) string {
+		if f.Count == 0 {
 			return "0"
 		}
-		return num(f.count) + " (" + f.sample.MarshalString() + ")"
+		return num(f.Count) + " (" + f.Sample.MarshalString() + ")"
 	}
 	fields := [][2]string{
-		{"Scan: typed blocks scanned", num(s.typed)},
+		{"Scan: typed blocks scanned", num(s.Typed)},
 		{"Scan: refs their types name", num(s.typedRefs)},
-		{"Scan: typed refs the scan missed", num(s.missedRefs)},
-		{"Scan: hashes in typed blocks outside their typed refs", num(s.extra)},
+		{"Scan: typed refs the scan missed", num(s.MissedRefs)},
+		{"Scan: hashes in typed blocks outside their typed refs", num(s.Extra)},
 	}
 	for _, at := range slices.Sorted(maps.Keys(s.extraStored)) {
 		fields = append(fields, [2]string{"Scan: of them naming a stored block, in " + at, sampled(s.extraStored[at])})
@@ -473,21 +475,21 @@ func scanFields(s refRepairScan, rooted bool) [][2]string {
 	for _, at := range slices.Sorted(maps.Keys(s.strangerRefs)) {
 		fields = append(fields, [2]string{"Scan: hashes naming no known block, outside the list, below " + at, sampled(s.strangerRefs[at])})
 	}
-	for _, fate := range slices.Sorted(maps.Keys(s.front)) {
-		fields = append(fields, [2]string{"Scan: front entries " + fate, num(s.front[fate])})
+	for _, fate := range slices.Sorted(maps.Keys(s.Front)) {
+		fields = append(fields, [2]string{"Scan: front entries " + fate, num(s.Front[fate])})
 	}
 	fields = append(fields, [2]string{"Scan: known blocks that bytes name outside a list", num(uint64(len(s.weakRefs)))})
 	if rooted {
 		fields = append(fields, s.looseFields()...)
 	}
 	return append(fields,
-		[2]string{"Scan: blocks read by scanning alone", num(s.only)},
+		[2]string{"Scan: blocks read by scanning alone", num(s.Only)},
 		[2]string{"Scan: scanned refs no read resolves", num(s.absent)},
 		[2]string{"Scan: blocks the holder's transform does not decode", sampled(s.undecodable)},
-		[2]string{"Scan: scanned blocks that are not messages", num(s.opaque)},
-		[2]string{"Scan: scanned blocks that are not messages, with a non-empty list", sampled(s.opaqueListed)},
+		[2]string{"Scan: scanned blocks that are not messages", num(s.Opaque)},
+		[2]string{"Scan: scanned blocks that are not messages, with a non-empty list", sampled(s.OpaqueListed)},
 		[2]string{"Scan: scanned blocks that are not messages, under a transform that does not authenticate", sampled(s.opaqueUnauthenticated)},
-		[2]string{"Scan: scanned blocks that are not messages, without a stored list", sampled(s.opaqueUnlisted)},
+		[2]string{"Scan: scanned blocks that are not messages, without a stored list", sampled(s.OpaqueUnlisted)},
 		[2]string{"Scan: scanned messages under a transform that does not authenticate", sampled(s.messageUnauthenticated)},
 		[2]string{"Scan: of them without a stored list, refused and left on the front", sampled(s.unauthenticatedUnlisted)},
 		[2]string{"Scan: scanned blocks without a stored list", num(s.unlisted)},
@@ -495,7 +497,48 @@ func scanFields(s refRepairScan, rooted bool) [][2]string {
 		[2]string{"Scan: scanned blocks whose list names a child their bytes do not", sampled(s.unseen)},
 		[2]string{"Scan: the children those bytes do not name", num(s.unseenRefs)},
 		[2]string{"Scan: hashes naming no known block, outside the list", num(s.strangers)},
-		[2]string{"Scan: hashes naming blocks with a stored list and no bytes, outside the list", sampled(s.knownByList)},
+		[2]string{"Scan: hashes naming blocks with a stored list and no bytes, outside the list", sampled(s.KnownByList)},
 		[2]string{"Scan: hashes naming blocks known only by the peer, outside the list", sampled(s.knownByPeer)},
 	)
+}
+
+// RunUntypedScan walks explicit untyped roots on a stopped volume with scanning
+// enabled, finishes the list rebuild (or check on a dry run), and measures the
+// settle front.
+func RunUntypedScan(
+	ctx context.Context,
+	le *logrus.Entry,
+	vol *volume_s4db.Volume,
+	lookup refwalk.LookupBlockType,
+	dryRun bool,
+	nodes ...refwalk.Node,
+) (Result, error) {
+	// Open the measuring or verifying rebuild on the same walker.
+	repair := newRefRepair(le, vol, nil, lookup)
+	defer repair.close()
+	repair.scanUntyped()
+	repair.scanVerify = !dryRun
+	var err error
+	if dryRun {
+		repair.rebuild = vol.OpenListCheck()
+	} else {
+		repair.rebuild, err = vol.OpenListRebuild(ctx)
+		if err != nil {
+			return Result{}, err
+		}
+	}
+
+	// Walk each root, finish the rebuild, and report the front's fates.
+	for _, node := range nodes {
+		if err := repair.walker.Walk(ctx, node, repair.walkVisit); err != nil {
+			return Result{}, err
+		}
+	}
+	if repair.res.Rebuild, err = repair.rebuild.Finish(ctx); err != nil {
+		return Result{}, err
+	}
+	if err := repair.measureFront(ctx, dryRun, false, nil); err != nil {
+		return Result{}, err
+	}
+	return repair.res, nil
 }

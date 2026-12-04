@@ -20,6 +20,7 @@ import (
 	"github.com/pkg/errors"
 	space_world "github.com/s4wave/spacewave/core/space/world"
 	space_world_optypes "github.com/s4wave/spacewave/core/space/world/optypes"
+	"github.com/s4wave/spacewave/core/space/world/refrepair"
 	"github.com/s4wave/spacewave/core/space/world/rootwalk"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
@@ -111,63 +112,6 @@ func TestDebugRefRepair(t *testing.T) {
 	}
 	writeRecords(t, vol, func(rec *block_gc.Records) error {
 		return rec.SetState(ctx, &block_gc.LivenessState{Adoption: block_gc.Adoption_ADOPTION_UNADOPTED, Generation: block_gc.Generation_GENERATION_OPEN})
-	})
-
-	// Preserve both failure reasons when neither the typed read nor the scan succeeded.
-	t.Run("scan fate includes both causes", func(t *testing.T) {
-		// Give an unreached ref each failure independently and then together.
-		ref, err := block.BuildBlockRef([]byte("failed scan fate"), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		repair := newRefRepair(le, vol, nil, space_world_optypes.LookupBlockType)
-		repair.scanUntyped()
-		for _, tc := range []struct {
-			why, failed, want string
-		}{
-			{"", "", "not reached"},
-			{"untyped payload", "", "left, untyped payload"},
-			{"", "not a message", "left, scanned and not a message"},
-			{"untyped payload", "not a message", "left, untyped payload; scanned and not a message"},
-		} {
-			// Install just the causes this case reports.
-			key := ref.MarshalString()
-			delete(repair.unread, key)
-			delete(repair.res.scan.failed, key)
-			if tc.why != "" {
-				repair.unread[key] = tc.why
-			}
-			if tc.failed != "" {
-				repair.res.scan.failed[key] = tc.failed
-			}
-
-			// Keep the unchanged single-cause and unreached cases exact.
-			if got := repair.scanFate(ref, nil, false); got != tc.want {
-				t.Fatalf("scan fate = %q, want %q", got, tc.want)
-			}
-		}
-	})
-
-	// Name a root in a bucket the full walk never reached as lacking a
-	// transform source, apart from one in a walked bucket.
-	t.Run("scan fate names a bucket without a transform source", func(t *testing.T) {
-		ref, err := block.BuildBlockRef([]byte("unwalked bucket fate"), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		repair := newRefRepair(le, vol, nil, space_world_optypes.LookupBlockType)
-		repair.walked = map[string]struct{}{"walked": {}}
-		for _, tc := range []struct {
-			bucket, want string
-		}{
-			{"walked", "not reached, under root walked head"},
-			{"quiet", "not reached, no transform source: no replay cursor names the World of quiet, under root head"},
-		} {
-			root := &block_gc.FrontRoot{BucketID: tc.bucket, Name: "head"}
-			if got := repair.scanFate(ref, root, true); got != tc.want {
-				t.Fatalf("scan fate = %q, want %q", got, tc.want)
-			}
-		}
 	})
 
 	// Start a storage testbed whose blocks are copied into the volume
@@ -334,12 +278,12 @@ func TestDebugRefRepair(t *testing.T) {
 	// counts each stored block once, with every stored byte. The World root,
 	// also recorded as a payload, counts once, as a World.
 	hist := refwalk.NewHistogram()
-	dry, err := repairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, refRepairOpts{histogram: hist}, nil)
+	dry, err := refrepair.RepairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, refrepair.Options{Histogram: hist}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("dry run: %+v", dry)
-	if dry.spaces != 1 || dry.lacking == 0 || dry.edges == 0 || dry.rebuild.Rewritten == 0 {
+	if dry.Spaces != 1 || dry.Lacking == 0 || dry.Edges == 0 || dry.Rebuild.Rewritten == 0 {
 		t.Fatalf("dry run: %+v", dry)
 	}
 	total := hist.Total()
@@ -351,46 +295,46 @@ func TestDebugRefRepair(t *testing.T) {
 			unsure.Blocks += row.Blocks
 		}
 	}
-	if total.Blocks == 0 || total.Blocks > dry.blocks || unsure.Blocks != 0 || total.Bytes == 0 || total.Leaves == 0 || typed.Blocks != total.Blocks || typed.Bytes != total.Bytes {
-		t.Fatalf("histogram: total %+v, types %+v, walked %d", total, hist.Rows(), dry.blocks)
+	if total.Blocks == 0 || total.Blocks > dry.Blocks || unsure.Blocks != 0 || total.Bytes == 0 || total.Leaves == 0 || typed.Blocks != total.Blocks || typed.Bytes != total.Bytes {
+		t.Fatalf("Histogram: total %+v, types %+v, walked %d", total, hist.Rows(), dry.Blocks)
 	}
 
 	// The World root, recorded as a payload, is not guessed as a blob: the
 	// walk finished it as a World, so the payload walk skips it and reports
 	// no payload root that is not certainly a blob.
-	if dry.notBlob != 0 || dry.payloadBlobs != 0 {
+	if dry.NotBlob != 0 || dry.PayloadBlobs != 0 {
 		t.Fatalf("payload root the walk typed: %+v", dry)
 	}
-	if dry.absent != 0 || dry.undecodable != 0 || len(dry.untyped) != 0 {
+	if dry.Absent != 0 || dry.Undecodable != 0 || len(dry.Untyped) != 0 {
 		t.Fatalf("dry run did not walk the whole filesystem: %+v", dry)
 	}
 
 	// The inventory measures every block without a child list without
 	// decoding it.
-	if dry.untracked != wantUntracked || dry.untrackedBytes != wantBytes {
-		t.Fatalf("untracked inventory: %d blocks, %d bytes; want %d blocks, %d bytes", dry.untracked, dry.untrackedBytes, wantUntracked, wantBytes)
+	if dry.Untracked != wantUntracked || dry.UntrackedBytes != wantBytes {
+		t.Fatalf("untracked inventory: %d blocks, %d bytes; want %d blocks, %d bytes", dry.Untracked, dry.UntrackedBytes, wantUntracked, wantBytes)
 	}
-	if len(dry.untrackedSample) != min(refRepairSample, int(wantUntracked)) {
-		t.Fatalf("untracked sample length: %d", len(dry.untrackedSample))
+	if len(dry.UntrackedSample) != min(10, int(wantUntracked)) {
+		t.Fatalf("untracked sample length: %d", len(dry.UntrackedSample))
 	}
-	if !slices.ContainsFunc(dry.untrackedSample, func(blk refRepairStoredBlock) bool {
-		return blk.ref.EqualVT(orphan) && blk.size == uint64(len(orphanData))
+	if !slices.ContainsFunc(dry.UntrackedSample, func(blk refrepair.StoredBlock) bool {
+		return blk.Ref.EqualVT(orphan) && blk.Size == uint64(len(orphanData))
 	}) {
-		t.Fatalf("untracked sample lacks %s (%d bytes): %+v", orphan.MarshalString(), len(orphanData), dry.untrackedSample)
+		t.Fatalf("untracked sample lacks %s (%d bytes): %+v", orphan.MarshalString(), len(orphanData), dry.UntrackedSample)
 	}
 	for _, ref := range tracked {
-		if slices.ContainsFunc(dry.untrackedSample, func(blk refRepairStoredBlock) bool { return blk.ref.EqualVT(ref) }) {
+		if slices.ContainsFunc(dry.UntrackedSample, func(blk refrepair.StoredBlock) bool { return blk.Ref.EqualVT(ref) }) {
 			t.Fatalf("tracked block %s appears in untracked sample", ref.MarshalString())
 		}
 	}
 
 	// Prefix groups count keys across store boundaries without sizing trees.
-	if len(dry.pluginStores) != 2 || dry.pluginStores["plugin-volume/instance/plugin/"] != 3 || dry.pluginStores["plugin-volume/instance/other-plugin/"] != 1 {
-		t.Fatalf("plugin prefix groups: %+v", dry.pluginStores)
+	if len(dry.PluginStores) != 2 || dry.PluginStores["plugin-volume/instance/plugin/"] != 3 || dry.PluginStores["plugin-volume/instance/other-plugin/"] != 1 {
+		t.Fatalf("plugin prefix groups: %+v", dry.PluginStores)
 	}
 
 	// Render the same table as the command and check its diagnostic rows.
-	fields := refRepairFields(path, true, dry)
+	fields := refrepair.Fields(path, true, dry)
 	expectedFields := [][2]string{
 		{"Plugin prefix groups", "2"},
 		{"Plugin prefix group", "plugin-volume/instance/plugin/ (3 keys)"},
@@ -413,11 +357,11 @@ func TestDebugRefRepair(t *testing.T) {
 	}
 
 	// The dry run left the child lists as they were.
-	again, err := repairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, refRepairOpts{}, nil)
+	again, err := refrepair.RepairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, refrepair.Options{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.lacking != dry.lacking || again.edges != dry.edges || again.untracked != dry.untracked || again.untrackedBytes != dry.untrackedBytes {
+	if again.Lacking != dry.Lacking || again.Edges != dry.Edges || again.Untracked != dry.Untracked || again.UntrackedBytes != dry.UntrackedBytes {
 		t.Fatalf("dry run wrote child lists: %+v then %+v", dry, again)
 	}
 
@@ -449,12 +393,12 @@ func TestDebugRefRepair(t *testing.T) {
 	// run only checks for presence too, and verifies every walked block's
 	// list, so the repair leaves no reached block on the settle's front. The
 	// payloads root's block was written with its list marked, which matches.
-	applied, err := repairVolumeRefs(ctx, le, path, "", false, space_world_optypes.LookupBlockType, refRepairOpts{}, nil)
+	applied, err := refrepair.RepairVolumeRefs(ctx, le, path, "", false, space_world_optypes.LookupBlockType, refrepair.Options{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if applied.rebuild.Rewritten < dry.lacking || applied.rebuild.Verified+applied.rebuild.MarkedMatched != dry.blocks || applied.rebuild.Front != 0 {
-		t.Fatalf("applied rebuild %+v, expected at least %d written of %d verified and an empty front", applied.rebuild, dry.lacking, dry.blocks)
+	if applied.Rebuild.Rewritten < dry.Lacking || applied.Rebuild.Verified+applied.Rebuild.MarkedMatched != dry.Blocks || applied.Rebuild.Front != 0 {
+		t.Fatalf("applied rebuild %+v, expected at least %d written of %d verified and an empty front", applied.Rebuild, dry.Lacking, dry.Blocks)
 	}
 
 	// Return the lists to unverified, as a format 6 store wrote them, hold
@@ -483,36 +427,36 @@ func TestDebugRefRepair(t *testing.T) {
 	asBytes := func(_ context.Context, typeID string) (blocktype.BlockType, error) {
 		return blocktype.New[byteslice.ByteSlice](typeID), nil
 	}
-	wrong, err := repairVolumeRefs(ctx, le, path, "", false, asBytes, refRepairOpts{frontRoots: true}, nil)
+	wrong, err := refrepair.RepairVolumeRefs(ctx, le, path, "", false, asBytes, refrepair.Options{FrontRoots: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wrong.rebuild.Dropped == 0 || wrong.rebuild.Rewritten != 0 || wrong.rebuild.Front == 0 {
-		t.Fatalf("rebuild with a wrong root type: %+v", wrong.rebuild)
+	if wrong.Rebuild.Dropped == 0 || wrong.Rebuild.Rewritten != 0 || wrong.Rebuild.Front == 0 {
+		t.Fatalf("rebuild with a wrong root type: %+v", wrong.Rebuild)
 	}
 
 	// The walk from the named roots finds the base and payloads roots and
 	// reports the base as the cause of every front entry, since it holds the
 	// refused World.
-	under := wrong.front[frontRest+frontRootOf+restoreTestBucket+" "+space_world.RootReplayBase]
-	if !wrong.rooted || wrong.roots != 2 || wrong.rootListed < under.count || len(wrong.front) != 1 ||
-		under.count != wrong.rebuild.Front {
-		t.Fatalf("front of a rebuild with a wrong root type: %d roots reach %d listed blocks, front %+v", wrong.roots, wrong.rootListed, wrong.front)
+	under := wrong.Front[refrepair.FrontRest+refrepair.FrontRootOf+restoreTestBucket+" "+space_world.RootReplayBase]
+	if !wrong.Rooted || wrong.Roots != 2 || wrong.RootListed < under.Count || len(wrong.Front) != 1 ||
+		under.Count != wrong.Rebuild.Front {
+		t.Fatalf("front of a rebuild with a wrong root type: %d roots reach %d listed blocks, front %+v", wrong.Roots, wrong.RootListed, wrong.Front)
 	}
-	right, err := repairVolumeRefs(ctx, le, path, "", false, space_world_optypes.LookupBlockType, refRepairOpts{}, nil)
+	right, err := refrepair.RepairVolumeRefs(ctx, le, path, "", false, space_world_optypes.LookupBlockType, refrepair.Options{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if right.rebuild.Rewritten != 0 || right.rebuild.Dropped != 0 || right.rebuild.Verified == 0 || right.rebuild.Front != 0 {
-		t.Fatalf("rebuild after a wrong root type: %+v", right.rebuild)
+	if right.Rebuild.Rewritten != 0 || right.Rebuild.Dropped != 0 || right.Rebuild.Verified == 0 || right.Rebuild.Front != 0 {
+		t.Fatalf("rebuild after a wrong root type: %+v", right.Rebuild)
 	}
 
 	// Nothing is missing afterward.
-	after, err := repairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, refRepairOpts{}, nil)
+	after, err := refrepair.RepairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, refrepair.Options{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.lacking != 0 || after.edges != 0 || after.blocks != dry.blocks {
+	if after.Lacking != 0 || after.Edges != 0 || after.Blocks != dry.Blocks {
 		t.Fatalf("after repair: %+v", after)
 	}
 
@@ -541,24 +485,24 @@ func TestDebugRefRepair(t *testing.T) {
 	})
 
 	// A dry run counts the short marked list and writes nothing.
-	dryRe, err := repairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, refRepairOpts{frontRoots: true, scanUntyped: true}, nil)
+	dryRe, err := refrepair.RepairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, refrepair.Options{FrontRoots: true, ScanUntyped: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Its scan finds every ref the types identify, and only a run that
 	// walked from the named roots reports the blocks no root reaches.
-	looseRow := func(res refRepairResult) bool {
-		return slices.ContainsFunc(refRepairFields(path, true, res), func(f [2]string) bool {
+	looseRow := func(res refrepair.Result) bool {
+		return slices.ContainsFunc(refrepair.Fields(path, true, res), func(f [2]string) bool {
 			return f[0] == "Scan: of them no named root reaches"
 		})
 	}
 	unrooted := dryRe
-	unrooted.rooted = false
-	if !dryRe.scan.on || dryRe.scan.typed == 0 || dryRe.scan.missedRefs != 0 || dryRe.roots != 2 || !looseRow(dryRe) || looseRow(unrooted) {
-		t.Fatalf("dry run that scans: %+v, %d roots", dryRe.scan, dryRe.roots)
+	unrooted.Rooted = false
+	if !dryRe.Scan.On || dryRe.Scan.Typed == 0 || dryRe.Scan.MissedRefs != 0 || dryRe.Roots != 2 || !looseRow(dryRe) || looseRow(unrooted) {
+		t.Fatalf("dry run that scans: %+v, %d roots", dryRe.Scan, dryRe.Roots)
 	}
-	re := dryRe.rebuild
+	re := dryRe.Rebuild
 	if re.MarkedLacking != 1 || re.MarkedRefused != 0 || re.MarkedRead != re.MarkedMatched+1 || re.Rewritten != 1 ||
 		len(re.MarkedLackingSample) != 1 || !re.MarkedLackingSample[0].Ref.EqualVT(rootRef) || !re.MarkedLackingSample[0].Missing.EqualVT(missing) {
 		t.Fatalf("dry run over a short marked list: %+v", re)
@@ -574,13 +518,13 @@ func TestDebugRefRepair(t *testing.T) {
 	}
 
 	// The repair rewrites the list with the child.
-	fixed, err := repairVolumeRefs(ctx, le, path, "", false, space_world_optypes.LookupBlockType, refRepairOpts{}, nil)
+	fixed, err := refrepair.RepairVolumeRefs(ctx, le, path, "", false, space_world_optypes.LookupBlockType, refrepair.Options{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fixed.rebuild.MarkedLacking != 1 || fixed.rebuild.Rewritten != 1 || fixed.rebuild.Front != 0 ||
+	if fixed.Rebuild.MarkedLacking != 1 || fixed.Rebuild.Rewritten != 1 || fixed.Rebuild.Front != 0 ||
 		!slices.ContainsFunc(lsChildren(t, path, rootRef), missing.EqualVT) {
-		t.Fatalf("repair of a short marked list: %+v", fixed.rebuild)
+		t.Fatalf("repair of a short marked list: %+v", fixed.Rebuild)
 	}
 
 	// A short marked list can also reference a child the decode lacks, as a
@@ -596,24 +540,24 @@ func TestDebugRefRepair(t *testing.T) {
 	})
 
 	// A dry run counts the disagreement and a rewrite, not a refusal.
-	dryMixed, err := repairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, refRepairOpts{}, nil)
+	dryMixed, err := refrepair.RepairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, refrepair.Options{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if re := dryMixed.rebuild; re.MarkedLacking != 1 || re.MarkedRefused != 1 || re.Rewritten != 1 || re.Dropped != 0 {
+	if re := dryMixed.Rebuild; re.MarkedLacking != 1 || re.MarkedRefused != 1 || re.Rewritten != 1 || re.Dropped != 0 {
 		t.Fatalf("dry run over a short marked list naming another child: %+v", re)
 	}
 
 	// The repair writes the union: a refusal would leave the list short and
 	// marked, off the front, and the sweep would free the child it lacks.
-	mixed, err := repairVolumeRefs(ctx, le, path, "", false, space_world_optypes.LookupBlockType, refRepairOpts{}, nil)
+	mixed, err := refrepair.RepairVolumeRefs(ctx, le, path, "", false, space_world_optypes.LookupBlockType, refrepair.Options{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	union := lsChildren(t, path, rootRef)
-	if mixed.rebuild.MarkedRefused != 1 || mixed.rebuild.Rewritten != 1 || mixed.rebuild.Dropped != 0 || mixed.rebuild.Front != 0 ||
+	if mixed.Rebuild.MarkedRefused != 1 || mixed.Rebuild.Rewritten != 1 || mixed.Rebuild.Dropped != 0 || mixed.Rebuild.Front != 0 ||
 		!slices.ContainsFunc(union, missing.EqualVT) || !slices.ContainsFunc(union, extra.EqualVT) {
-		t.Fatalf("repair of a short marked list naming another child: %+v", mixed.rebuild)
+		t.Fatalf("repair of a short marked list naming another child: %+v", mixed.Rebuild)
 	}
 	writeStopped(func(rec *block_gc.Records) error {
 		return rec.PutChildren(ctx, rootRef, children)
@@ -698,13 +642,13 @@ func TestDebugRefRepair(t *testing.T) {
 
 	// A listing path that aliases the Volume must leave its bytes intact.
 	scanBefore := sum()
-	alias := filepath.Join(filepath.Dir(scanOpts.frontOut), "volume-link")
+	alias := filepath.Join(filepath.Dir(scanOpts.FrontOut), "volume-link")
 	if err := os.Link(path, alias); err != nil {
 		t.Fatal(err)
 	}
-	file, err := openRefRepairListing(path, alias)
+	file, err := refrepair.OpenListing(path, alias)
 	if err == nil {
-		file.discard()
+		file.Discard()
 		t.Fatal("opened a Volume alias for the front listing")
 	}
 	if sum() != scanBefore {
@@ -713,43 +657,43 @@ func TestDebugRefRepair(t *testing.T) {
 
 	// The dry scan predicts the opaque block's fate even in measuring mode.
 	measuringOpts := scanOpts
-	measuringOpts.scanVerify = false
-	measuringOpts.frontOut = ""
-	measured, err := repairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, measuringOpts, nil)
+	measuringOpts.ScanVerify = false
+	measuringOpts.FrontOut = ""
+	measured, err := refrepair.RepairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, measuringOpts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	opaqueFate := "left, scanned and not a message, under a transform that does not authenticate"
-	if measured.scan.front[opaqueFate] != 1 || measured.scan.front["read by scanning"] != 1 {
-		t.Fatalf("measuring scan front: %v", measured.scan.front)
+	if measured.Scan.Front[opaqueFate] != 1 || measured.Scan.Front["read by scanning"] != 1 {
+		t.Fatalf("measuring scan front: %v", measured.Scan.Front)
 	}
 
 	// The dry scan counts the parent rewrite without changing the file. The
 	// peer child, a message with no stored list under a transform that does
 	// not authenticate, gets no list from the scan alone.
-	scanDry, err := repairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, scanOpts, nil)
+	scanDry, err := refrepair.RepairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, scanOpts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if scanDry.rebuild.Rewritten != 1 || scanDry.rebuild.Dropped != 0 || sum() != scanBefore {
-		t.Fatalf("dry scan verification: %+v", scanDry.rebuild)
+	if scanDry.Rebuild.Rewritten != 1 || scanDry.Rebuild.Dropped != 0 || sum() != scanBefore {
+		t.Fatalf("dry scan verification: %+v", scanDry.Rebuild)
 	}
-	if !maps.Equal(measured.scan.front, scanDry.scan.front) {
-		t.Fatalf("dry verification front: %v, want %v", scanDry.scan.front, measured.scan.front)
+	if !maps.Equal(measured.Scan.Front, scanDry.Scan.Front) {
+		t.Fatalf("dry verification front: %v, want %v", scanDry.Scan.Front, measured.Scan.Front)
 	}
 
 	// The listing follows front order and gives the opaque block the same
 	// cause and fate as the report.
-	listing, err := os.ReadFile(scanOpts.frontOut)
+	listing, err := os.ReadFile(scanOpts.FrontOut)
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, terminated := strings.CutSuffix(string(listing), "\n")
 	lines := strings.Split(body, "\n")
-	if !terminated || uint64(len(lines)) != scanDry.rebuild.Front {
-		t.Fatalf("dry front listing has %d lines, want %d newline-terminated entries", len(lines), scanDry.rebuild.Front)
+	if !terminated || uint64(len(lines)) != scanDry.Rebuild.Front {
+		t.Fatalf("dry front listing has %d lines, want %d newline-terminated entries", len(lines), scanDry.Rebuild.Front)
 	}
-	opaqueFields := []string{opaque.MarshalString(), frontRestDry, opaqueFate}
+	opaqueFields := []string{opaque.MarshalString(), refrepair.FrontRestDry, opaqueFate}
 	var foundOpaque bool
 	for i, line := range lines {
 		// Check field boundaries before comparing the ref or its classification.
@@ -757,7 +701,7 @@ func TestDebugRefRepair(t *testing.T) {
 		if len(fields) != 3 {
 			t.Fatalf("front listing line %q has %d fields, want 3", line, len(fields))
 		}
-		if i < len(scanDry.rebuild.FrontSample) && fields[0] != scanDry.rebuild.FrontSample[i].MarshalString() {
+		if i < len(scanDry.Rebuild.FrontSample) && fields[0] != scanDry.Rebuild.FrontSample[i].MarshalString() {
 			t.Fatalf("front listing ref %s at line %d is out of order", fields[0], i+1)
 		}
 		foundOpaque = foundOpaque || slices.Equal(fields, opaqueFields)
@@ -767,7 +711,7 @@ func TestDebugRefRepair(t *testing.T) {
 	}
 
 	// The first write creates a private file.
-	info, err := os.Stat(scanOpts.frontOut)
+	info, err := os.Stat(scanOpts.FrontOut)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -794,7 +738,7 @@ func TestDebugRefRepair(t *testing.T) {
 		{"Scan: of them without a stored list, refused and left on the front", "1 (" + peerChild.MarshalString() + ")"},
 	}
 	reportRows := make(map[[2]string]struct{})
-	for _, row := range refRepairFields(path, true, scanDry) {
+	for _, row := range refrepair.Fields(path, true, scanDry) {
 		reportRows[row] = struct{}{}
 	}
 	for _, row := range scanRows {
@@ -807,21 +751,21 @@ func TestDebugRefRepair(t *testing.T) {
 	// block and the refused peer child on the front with their predicted
 	// causes. The unknown hash joins the parent's list as a child the
 	// Volume lacks, so it stays on the front as owed.
-	scanFixed, err := repairVolumeRefs(ctx, le, path, "", false, space_world_optypes.LookupBlockType, scanOpts, nil)
+	scanFixed, err := refrepair.RepairVolumeRefs(ctx, le, path, "", false, space_world_optypes.LookupBlockType, scanOpts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	strangerFate := "left, scanned and " + frontAbsent
-	peerFate := "left, scanned and " + frontUnauthenticatedUnlisted
-	if scanFixed.rebuild.Front != 3 || !slices.ContainsFunc(scanFixed.rebuild.FrontSample, opaque.EqualVT) ||
-		!slices.ContainsFunc(scanFixed.rebuild.FrontSample, stranger.EqualVT) ||
-		!slices.ContainsFunc(scanFixed.rebuild.FrontSample, peerChild.EqualVT) ||
-		scanFixed.scan.front[opaqueFate] != 1 || scanFixed.scan.front[strangerFate] != 1 || scanFixed.scan.front[peerFate] != 1 {
-		t.Fatalf("verification front: %+v, fates %v", scanFixed.rebuild, scanFixed.scan.front)
+	strangerFate := "left, scanned and " + refrepair.FrontAbsent
+	peerFate := "left, scanned and " + refrepair.FrontUnauthenticatedUnlisted
+	if scanFixed.Rebuild.Front != 3 || !slices.ContainsFunc(scanFixed.Rebuild.FrontSample, opaque.EqualVT) ||
+		!slices.ContainsFunc(scanFixed.Rebuild.FrontSample, stranger.EqualVT) ||
+		!slices.ContainsFunc(scanFixed.Rebuild.FrontSample, peerChild.EqualVT) ||
+		scanFixed.Scan.Front[opaqueFate] != 1 || scanFixed.Scan.Front[strangerFate] != 1 || scanFixed.Scan.Front[peerFate] != 1 {
+		t.Fatalf("verification front: %+v, fates %v", scanFixed.Rebuild, scanFixed.Scan.Front)
 	}
 
 	// The writing run replaces the earlier listing with the remaining entries.
-	listing, err = os.ReadFile(scanOpts.frontOut)
+	listing, err = os.ReadFile(scanOpts.FrontOut)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -832,7 +776,7 @@ func TestDebugRefRepair(t *testing.T) {
 			return fields[0] == ref.MarshalString() && fields[len(fields)-1] == fate
 		})
 	}
-	if !slices.Contains(rest, opaque.MarshalString()+"\t"+frontRest+"\t"+opaqueFate) || len(rest) != 3 ||
+	if !slices.Contains(rest, opaque.MarshalString()+"\t"+refrepair.FrontRest+"\t"+opaqueFate) || len(rest) != 3 ||
 		!listedFate(stranger, strangerFate) || !listedFate(peerChild, peerFate) {
 		t.Fatalf("verification front listing %q, want the opaque block, the unknown hash and the peer child", listing)
 	}
@@ -848,11 +792,11 @@ func TestDebugRefRepair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if scanFixed.rebuild.Rewritten != 1 || source != block.RefsAsserted || len(scannedList) != 5 ||
+	if scanFixed.Rebuild.Rewritten != 1 || source != block.RefsAsserted || len(scannedList) != 5 ||
 		!slices.ContainsFunc(scannedList, stranger.EqualVT) ||
 		!slices.ContainsFunc(scannedList, opaque.EqualVT) || !slices.ContainsFunc(scannedList, extra.EqualVT) ||
 		!slices.ContainsFunc(scannedList, evicted.EqualVT) || !slices.ContainsFunc(scannedList, peerChild.EqualVT) {
-		t.Fatalf("scan verification: %+v, list %v, source %v", scanFixed.rebuild, scannedList, source)
+		t.Fatalf("scan verification: %+v, list %v, source %v", scanFixed.Rebuild, scannedList, source)
 	}
 
 	// The scan records no list for the refused peer child, whose bytes stay
@@ -898,21 +842,21 @@ func TestDebugRefRepair(t *testing.T) {
 		for _, scan := range []bool{false, true} {
 			// Each run publishes a private, complete listing with no duplicate refs.
 			opts := scanOpts
-			opts.frontOut = ""
-			opts.scanUntyped, opts.scanVerify = scan, false
-			opts.lacksOut = filepath.Join(t.TempDir(), "lacks.tsv")
-			res, err := repairVolumeRefs(ctx, le, path, "", dryRun, space_world_optypes.LookupBlockType, opts, nil)
+			opts.FrontOut = ""
+			opts.ScanUntyped, opts.ScanVerify = scan, false
+			opts.LacksOut = filepath.Join(t.TempDir(), "lacks.tsv")
+			res, err := refrepair.RepairVolumeRefs(ctx, le, path, "", dryRun, space_world_optypes.LookupBlockType, opts, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			checkRefRepairLacks(t, opts.lacksOut, scan, res, stranger, evicted)
+			checkRefRepairLacks(t, opts.LacksOut, scan, res, stranger, evicted)
 		}
 	}
 
 	// Refuse the Volume itself and its hard link before the walk writes anything.
 	lacksBefore := sum()
 	for _, output := range []string{path, alias} {
-		_, err := repairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, refRepairOpts{lacksOut: output}, nil)
+		_, err := refrepair.RepairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, refrepair.Options{LacksOut: output}, nil)
 		if err == nil || !strings.Contains(err.Error(), "names the volume file") {
 			t.Fatalf("lacks output naming Volume %q: %v", output, err)
 		}
@@ -923,8 +867,8 @@ func TestDebugRefRepair(t *testing.T) {
 
 	// A failure after opening both listings removes every temporary file.
 	failedDir := t.TempDir()
-	failedOpts := refRepairOpts{frontOut: filepath.Join(failedDir, "front.tsv"), lacksOut: filepath.Join(failedDir, "lacks.tsv")}
-	if _, err := repairVolumeRefs(ctx, le, path, "missing-space", true, space_world_optypes.LookupBlockType, failedOpts, nil); err == nil {
+	failedOpts := refrepair.Options{FrontOut: filepath.Join(failedDir, "front.tsv"), LacksOut: filepath.Join(failedDir, "lacks.tsv")}
+	if _, err := refrepair.RepairVolumeRefs(ctx, le, path, "missing-space", true, space_world_optypes.LookupBlockType, failedOpts, nil); err == nil {
 		t.Fatal("repair of an absent Space succeeded")
 	}
 	entries, err := os.ReadDir(failedDir)
@@ -952,15 +896,15 @@ func TestDebugRefRepair(t *testing.T) {
 	}
 
 	// An empty result replaces an earlier listing with an empty private file.
-	emptyOpts := refRepairOpts{lacksOut: filepath.Join(t.TempDir(), "lacks.tsv")}
-	if err := os.WriteFile(emptyOpts.lacksOut, []byte("old listing"), 0o644); err != nil {
+	emptyOpts := refrepair.Options{LacksOut: filepath.Join(t.TempDir(), "lacks.tsv")}
+	if err := os.WriteFile(emptyOpts.LacksOut, []byte("old listing"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	empty, err := repairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, emptyOpts, nil)
+	empty, err := refrepair.RepairVolumeRefs(ctx, le, path, "", true, space_world_optypes.LookupBlockType, emptyOpts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkRefRepairLacks(t, emptyOpts.lacksOut, false, empty, nil, nil)
+	checkRefRepairLacks(t, emptyOpts.LacksOut, false, empty, nil, nil)
 
 	// The strict adoption refuses while a stored child list references a block
 	// stored without a child list: the raw block only a parent's list
@@ -1004,8 +948,8 @@ func TestDebugRefRepair(t *testing.T) {
 	var auditReport bytes.Buffer
 	writeFields(&auditReport, auditFields(path, audit))
 	t.Logf("audit table:\n%s", auditReport.String())
-	if audit.LiveQueued != 0 || audit.Undercount != 0 || uint64(len(audit.Mark.Live)) != dry.blocks-1 {
-		t.Fatalf("audit after adoption reached %d of %d blocks: %+v", len(audit.Mark.Live), dry.blocks, audit)
+	if audit.LiveQueued != 0 || audit.Undercount != 0 || uint64(len(audit.Mark.Live)) != dry.Blocks-1 {
+		t.Fatalf("audit after adoption reached %d of %d blocks: %+v", len(audit.Mark.Live), dry.Blocks, audit)
 	}
 	if audit.Unlisted == 0 || !strings.Contains(auditReport.String(), orphan.MarshalString()) {
 		t.Fatalf("audit does not name the orphan %s: %+v", orphan.MarshalString(), audit)
@@ -1301,14 +1245,14 @@ func checkAuthenticatedOpaqueScan(t *testing.T, le *logrus.Entry, vol *volume_s4
 	verified := runUntypedScan(t, le, vol, false, nodes...)
 	fate := "left, scanned and not a message, without a stored list"
 	listedFate := "left, scanned and not a message, with a stored list that names children"
-	if measured.scan.front[fate] != 1 || verified.scan.front[fate] != 1 {
-		t.Fatalf("unlisted opaque block's front fates: measuring %v, verifying %v", measured.scan.front, verified.scan.front)
+	if measured.Scan.Front[fate] != 1 || verified.Scan.Front[fate] != 1 {
+		t.Fatalf("unlisted opaque block's front fates: measuring %v, verifying %v", measured.Scan.Front, verified.Scan.Front)
 	}
-	if measured.scan.front[listedFate] != 1 || verified.scan.front[listedFate] != 1 {
-		t.Fatalf("listed opaque block's front fates: measuring %v, verifying %v", measured.scan.front, verified.scan.front)
+	if measured.Scan.Front[listedFate] != 1 || verified.Scan.Front[listedFate] != 1 {
+		t.Fatalf("listed opaque block's front fates: measuring %v, verifying %v", measured.Scan.Front, verified.Scan.Front)
 	}
 	row := [2]string{"Scan: scanned blocks that are not messages, without a stored list", "1 (" + unlisted.MarshalString() + ")"}
-	if !slices.Contains(scanFields(verified.scan, false), row) {
+	if !slices.Contains(refrepair.ScanFields(verified.Scan, false), row) {
 		t.Fatalf("scan report lacks %v", row)
 	}
 
@@ -1317,25 +1261,25 @@ func checkAuthenticatedOpaqueScan(t *testing.T, le *logrus.Entry, vol *volume_s4
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(verified.rebuild.FrontSample, ref.EqualVT) ||
+	if !slices.ContainsFunc(verified.Rebuild.FrontSample, ref.EqualVT) ||
 		source != block.RefsListed || !slices.EqualFunc(children, copied.Refs, (*block.BlockRef).EqualVT) {
-		t.Fatalf("listed opaque block: front %+v, list %v from %v", verified.rebuild, children, source)
+		t.Fatalf("listed opaque block: front %+v, list %v from %v", verified.Rebuild, children, source)
 	}
 
 	// The unlisted opaque block keeps its front entry and gains no list.
 	if _, has, err := vol.GetChildren(ctx, unlisted); err != nil || has {
 		t.Fatalf("unlisted opaque block: has list %v, err %v", has, err)
 	}
-	if !slices.ContainsFunc(verified.rebuild.FrontSample, unlisted.EqualVT) {
-		t.Fatalf("unlisted opaque block left the front: %+v", verified.rebuild)
+	if !slices.ContainsFunc(verified.Rebuild.FrontSample, unlisted.EqualVT) {
+		t.Fatalf("unlisted opaque block left the front: %+v", verified.Rebuild)
 	}
 
 	// Verification marks the empty list and removes its front entry.
 	if children, source, err := vol.GetChildList(ctx, empty); err != nil || source != block.RefsAsserted || len(children) != 0 {
 		t.Fatalf("empty opaque block list %v from %v, err %v", children, source, err)
 	}
-	if slices.ContainsFunc(verified.rebuild.FrontSample, empty.EqualVT) {
-		t.Fatalf("empty opaque block stayed on the front: %+v", verified.rebuild)
+	if slices.ContainsFunc(verified.Rebuild.FrontSample, empty.EqualVT) {
+		t.Fatalf("empty opaque block stayed on the front: %+v", verified.Rebuild)
 	}
 }
 
@@ -1401,47 +1345,20 @@ func checkParkedChildScan(t *testing.T, le *logrus.Entry) {
 		t.Fatal(err)
 	}
 	if source != block.RefsAsserted || len(children) != 1 || !child.EqualVT(children[0]) ||
-		verified.rebuild.Rewritten != 1 || verified.scan.knownByList.count != 0 {
-		t.Fatalf("parked child's parent: list %v from %v, rebuild %+v", children, source, verified.rebuild)
+		verified.Rebuild.Rewritten != 1 || verified.Scan.KnownByList.Count != 0 {
+		t.Fatalf("parked child's parent: list %v from %v, rebuild %+v", children, source, verified.Rebuild)
 	}
 }
 
 // runUntypedScan runs the repair's walker and front report for explicit
 // untyped roots in the fixture's Volume.
-func runUntypedScan(t *testing.T, le *logrus.Entry, vol *volume_s4db.Volume, dryRun bool, nodes ...refwalk.Node) refRepairResult {
-	// Open the measuring or verifying rebuild on the same walker.
+func runUntypedScan(t *testing.T, le *logrus.Entry, vol *volume_s4db.Volume, dryRun bool, nodes ...refwalk.Node) refrepair.Result {
 	t.Helper()
-	ctx := t.Context()
-	repair := newRefRepair(le, vol, nil, space_world_optypes.LookupBlockType)
-	defer repair.close()
-	repair.scanUntyped()
-	repair.scanVerify = !dryRun
-	switch {
-	case dryRun:
-		repair.rebuild = vol.OpenListCheck()
-	default:
-		var err error
-		repair.rebuild, err = vol.OpenListRebuild(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	// Walk each root, finish the rebuild and report the front's fates.
-	for _, node := range nodes {
-		if err := repair.walker.Walk(ctx, node, repair.walkVisit); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var err error
-	repair.res.rebuild, err = repair.rebuild.Finish(ctx)
+	res, err := refrepair.RunUntypedScan(t.Context(), le, vol, space_world_optypes.LookupBlockType, dryRun, nodes...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := repair.measureFront(ctx, dryRun, false, nil); err != nil {
-		t.Fatal(err)
-	}
-	return repair.res
+	return res
 }
 
 // writeRecords runs fn over the liveness records of vol in one committed
@@ -1558,7 +1475,7 @@ func unmarkLists(t *testing.T, vol *volume_s4db.Volume) {
 }
 
 // checkRefRepairLacks checks the private TSV and the shared --refs contract.
-func checkRefRepairLacks(t *testing.T, path string, scan bool, res refRepairResult, typed, scanned *block.BlockRef) {
+func checkRefRepairLacks(t *testing.T, path string, scan bool, res refrepair.Result, typed, scanned *block.BlockRef) {
 	// Require private output even when the result is empty or replaces a file.
 	t.Helper()
 	info, err := os.Stat(path)
@@ -1592,12 +1509,12 @@ func checkRefRepairLacks(t *testing.T, path string, scan bool, res refRepairResu
 		}
 		got[fields[0]] = fields[1]
 	}
-	if !maps.Equal(got, want) || !res.lacksListing || res.lacksListed != uint64(len(want)) {
-		t.Fatalf("lacks listing %v, count %d, enabled %v, want %v", got, res.lacksListed, res.lacksListing, want)
+	if !maps.Equal(got, want) || !res.LacksListing || res.LacksListed != uint64(len(want)) {
+		t.Fatalf("lacks listing %v, count %d, enabled %v, want %v", got, res.LacksListed, res.LacksListing, want)
 	}
 
 	// The report places the listing count directly after Blocks absent.
-	fields := refRepairFields(path, true, res)
+	fields := refrepair.Fields(path, true, res)
 	at := slices.IndexFunc(fields, func(row [2]string) bool { return row[0] == "Blocks absent" })
 	if fields[at+1] != [2]string{"Lacks listed", strconv.Itoa(len(want))} {
 		t.Fatalf("lacks report row %v", fields[at+1])

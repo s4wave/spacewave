@@ -1,6 +1,6 @@
 //go:build !js
 
-package spacewave_cli
+package refrepair
 
 import (
 	"context"
@@ -14,17 +14,17 @@ import (
 
 // openRefRepairPeer holds a stopped peer snapshot until the repair ends.
 // It refuses aliases of the target before either Volume opens for writing.
-func openRefRepairPeer(ctx context.Context, volumePath string, opts refRepairOpts) (block.StoreOps, func() error, error) {
+func openRefRepairPeer(ctx context.Context, volumePath string, opts Options) (block.StoreOps, func() error, error) {
 	// Keep programmatic peers and runs without a peer unchanged.
-	if opts.peerPath == "" {
-		if opts.peerOut != "" {
+	if opts.PeerPath == "" {
+		if opts.PeerOut != "" {
 			return nil, nil, errors.New("--peer-out requires --peer-blocks")
 		}
-		return opts.peer, func() error { return nil }, nil
+		return opts.Peer, func() error { return nil }, nil
 	}
 
 	// Compare file identities so hard links and symlinks cannot disguise the target.
-	info, err := os.Stat(opts.peerPath)
+	info, err := os.Stat(opts.PeerPath)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "stat repair peer")
 	}
@@ -37,13 +37,13 @@ func openRefRepairPeer(ctx context.Context, volumePath string, opts refRepairOpt
 	}
 
 	// Serve block directories directly and keep a file's snapshot open for the walk.
-	var source packcopy.Source = restore.DirectorySource(opts.peerPath)
+	var source packcopy.Source = restore.DirectorySource(opts.PeerPath)
 	closePeer := func() error { return nil }
 	if !info.IsDir() {
 		if !info.Mode().IsRegular() {
 			return nil, nil, errors.New("peer blocks must be a directory or a regular Volume file")
 		}
-		blocks, closeSource, err := restore.OpenS4DBSource(ctx, opts.peerPath)
+		blocks, closeSource, err := restore.OpenS4DBSource(ctx, opts.PeerPath)
 		if err != nil {
 			return nil, nil, err
 		}

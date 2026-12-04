@@ -13,6 +13,7 @@ import (
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
 	space_world "github.com/s4wave/spacewave/core/space/world"
+	"github.com/s4wave/spacewave/core/space/world/refrepair"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	transform_all "github.com/s4wave/spacewave/db/block/transform/all"
@@ -215,13 +216,13 @@ func adoptLogged(ctx context.Context, le *logrus.Entry, vol *volume_s4db.Volume)
 // space_world.NewFrontProver describes.
 func openVolumeFrontProver(ctx context.Context, le *logrus.Entry, vol *volume_s4db.Volume) (block_gc.ProveFunc, error) {
 	// Read the World transforms the saved cursors name.
-	cursors, err := readReplayCursors(ctx, volume_s4db.GetDB(vol), "")
+	cursors, err := refrepair.ReadReplayCursors(ctx, volume_s4db.GetDB(vol), "")
 	if err != nil {
 		return nil, err
 	}
 	confs := make([]*block_transform.Config, len(cursors))
 	for i, c := range cursors {
-		confs[i] = c.cursor.World().GetTransformConf()
+		confs[i] = c.Cursor.World().GetTransformConf()
 	}
 	return space_world.NewFrontProver(le, transform_all.BuildFactorySet(), confs)
 }

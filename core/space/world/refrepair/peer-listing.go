@@ -1,6 +1,6 @@
 //go:build !js
 
-package spacewave_cli
+package refrepair
 
 import (
 	"bufio"
