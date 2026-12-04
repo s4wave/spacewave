@@ -61,7 +61,7 @@ func (t *Factory) Construct(
 
 			// Log the format the volume opened at, which the upgrade test reads.
 			from, upgraded := vol.FormatUpgrade()
-			le.Infof("format-probe: browser volume %s format=%d upgraded=%v from=%d", cc.GetName(), store_kvkey.FormatVersion, upgraded, from)
+			atInfo(le).Infof("format-probe: browser volume %s format=%d upgraded=%v from=%d", cc.GetName(), store_kvkey.FormatVersion, upgraded, from)
 			return vol, nil
 		},
 	), nil
@@ -70,6 +70,23 @@ func (t *Factory) Construct(
 // GetVersion returns the version of this controller.
 func (t *Factory) GetVersion() controller.Version {
 	return Version
+}
+
+// atInfo returns le, or a copy that logs at Info when le's logger is set
+// above Info. Release runtimes log at Warn, and the browser volume opens in
+// the runtime on some platforms, so the format record would otherwise be
+// dropped there. The copy shares le's output, formatter and fields.
+func atInfo(le *logrus.Entry) *logrus.Entry {
+	// Keep le when it already logs at Info.
+	if le.Logger.IsLevelEnabled(logrus.InfoLevel) {
+		return le
+	}
+
+	// Copy the logger at the default Info level.
+	l := logrus.New()
+	l.SetOutput(le.Logger.Out)
+	l.SetFormatter(le.Logger.Formatter)
+	return logrus.NewEntry(l).WithFields(le.Data)
 }
 
 // _ is a type assertion
