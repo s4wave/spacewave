@@ -124,7 +124,7 @@ var txPayloadRefsGolden = map[world_block_tx.TxType]struct {
 	},
 	world_block_tx.TxType_TxType_OBJECT_SET: {
 		tx: func(t *testing.T, ref func(string) *block.BlockRef) *world_block_tx.Tx {
-			tx, err := world_block_tx.NewTxObjectSet("obj", objectRef("root", ref), nil)
+			tx, err := world_block_tx.NewTxObjectSet("obj", objectRef("root", ref), objectRef("expected-root", ref))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -179,7 +179,7 @@ var txPayloadRefsGolden = map[world_block_tx.TxType]struct {
 	},
 	world_block_tx.TxType_TxType_BATCH: {
 		tx: func(t *testing.T, ref func(string) *block.BlockRef) *world_block_tx.Tx {
-			set, err := world_block_tx.NewTxObjectSet("obj", objectRef("batch-root", ref), nil)
+			set, err := world_block_tx.NewTxObjectSet("obj", objectRef("batch-root", ref), objectRef("batch-expected-root", ref))
 			if err != nil {
 				t.Fatal(err)
 			}
