@@ -19,6 +19,7 @@ import (
 	devtool_store "github.com/s4wave/spacewave/bldr/devtool/store"
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
+	plugin_approval "github.com/s4wave/spacewave/core/plugin/approval"
 	"github.com/s4wave/spacewave/core/sobject"
 	space_world "github.com/s4wave/spacewave/core/space/world"
 	space_world_ops "github.com/s4wave/spacewave/core/space/world/ops"
@@ -196,7 +197,15 @@ func TestDeployManifestsPublishesNativeAndJSAndReplays(t *testing.T) {
 	tb, eng := newDeployIntegrationEngine(t, ctx)
 	defer tb.Release()
 	defer eng.Close()
-	r := &SpaceResource{le: tb.Logger, space: &deployIntegrationBody{engine: eng, bucketID: tb.BucketId}}
+
+	// Serve this device's plugin approvals, and deploy as a session peer.
+	approvals := plugin_approval.NewApprovals(tb.Bus, tb.Volume.GetID(), "deploy-plugin-approvals")
+	relApprovals, err := tb.Bus.AddController(ctx, plugin_approval.NewController(tb.Logger, approvals), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relApprovals()
+	r := &SpaceResource{le: tb.Logger, b: tb.Bus, sessionPeerID: "deployer", space: &deployIntegrationBody{engine: eng, bucketID: tb.BucketId}}
 
 	// Publish a historical manifest and its host edge before deploying replacements.
 	history, historyData := integrationRef(t, "gizmo-core", "js", 1, "history")
@@ -235,6 +244,18 @@ func TestDeployManifestsPublishesNativeAndJSAndReplays(t *testing.T) {
 			if e != nil || !ok {
 				t.Fatalf("child %s missing: %v", key, e)
 			}
+		}
+	}
+
+	// The deploying session allowed both roots on this device, and no other
+	// peer's decision changed.
+	for _, ref := range []*bldr_manifest.ManifestRef{native, js} {
+		root := ref.GetManifestRef().GetRootRef().GetHash().MarshalString()
+		if ok, e := approvals.Admits(ctx, "deployer", "gizmo-core", root); e != nil || !ok {
+			t.Fatalf("deployed root %s not allowed for the deploying session: %v", root, e)
+		}
+		if ok, e := approvals.Admits(ctx, "other", "gizmo-core", root); e != nil || ok {
+			t.Fatalf("deployed root %s allowed for another peer: %v", root, e)
 		}
 	}
 

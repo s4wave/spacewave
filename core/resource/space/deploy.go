@@ -9,6 +9,7 @@ import (
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
 	bldr_platform "github.com/s4wave/spacewave/bldr/platform"
+	plugin_approval "github.com/s4wave/spacewave/core/plugin/approval"
 	space_world "github.com/s4wave/spacewave/core/space/world"
 	space_world_ops "github.com/s4wave/spacewave/core/space/world/ops"
 	"github.com/s4wave/spacewave/db/block"
@@ -19,6 +20,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/hash"
 	s4wave_deploy "github.com/s4wave/spacewave/sdk/deploy"
+	s4wave_plugin_approval "github.com/s4wave/spacewave/sdk/plugin/approval"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 	"github.com/sirupsen/logrus"
 )
@@ -38,11 +40,53 @@ func (r *SpaceResource) DeployManifests(strm s4wave_space.SRPCSpaceResourceServi
 		return errors.New("first message must be DeployManifestsRequest")
 	}
 
-	// Publish the set, reading each missing block from the stream.
+	// Allow the deployed roots on this device, then publish the set, reading
+	// each missing block from the stream.
+	if err := r.approveDeployedRoots(ctx, req.GetManifestRefs()); err != nil {
+		return sendDeployManifestsResult(strm, err.Error())
+	}
 	if err := r.publishManifestSet(ctx, req.GetObjectKey(), req.GetManifestRefs(), &streamStoreOps{strm: strm}); err != nil {
 		return sendDeployManifestsResult(strm, err.Error())
 	}
 	return sendDeployManifestsResult(strm, "")
+}
+
+// approveDeployedRoots records the deploying session's ALLOWED decision for
+// each manifest root in refs, so the device runs the build its own session
+// deployed without asking that session again. Deploying and approving are the
+// same authority: a plugin outside the host set may call neither
+// (pluginCallerDenied). The decision is the session's on this device only;
+// every other device that receives the set still asks its own person. It is
+// recorded before publication, so the device never shows the deployed rev
+// awaiting approval. A resource with no session peer, such as a read-only
+// Space, records nothing.
+func (r *SpaceResource) approveDeployedRoots(ctx context.Context, refs []*bldr_manifest.ManifestRef) error {
+	// Skip without a session, and refuse a malformed set before deciding.
+	if r.sessionPeerID == "" {
+		return nil
+	}
+	manifestID, err := validateManifestSet(refs)
+	if err != nil {
+		return err
+	}
+
+	// Record ALLOWED for each root under the session's peer.
+	approvals, ref, err := plugin_approval.ExLookupPluginApprovals(ctx, r.b)
+	if err != nil {
+		return errors.Wrap(err, "look up plugin approvals")
+	}
+	defer ref.Release()
+	for _, mref := range refs {
+		err := approvals.Set(ctx, r.sessionPeerID, &s4wave_plugin_approval.PluginApproval{
+			PluginId:     manifestID,
+			ManifestRoot: mref.GetManifestRef().GetRootRef().GetHash().MarshalString(),
+			State:        s4wave_plugin_approval.PluginApprovalState_PluginApprovalState_ALLOWED,
+		})
+		if err != nil {
+			return errors.Wrap(err, "approve deployed root")
+		}
+	}
+	return nil
 }
 
 // publishManifestSet copies one manifest set from src into this Space and
