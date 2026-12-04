@@ -29,7 +29,7 @@ func (s *CdnBlockStore) stalePointer(ctx context.Context, cached *cdn.CdnRootPoi
 	ptr := cached
 	if ptr == nil {
 		var err error
-		ptr, err = s.readStoredPointer(ctx)
+		ptr, err = readStoredPointer(ctx, s.opts.PointerStore)
 		if err != nil || ptr == nil || s.root.Trust().Admit(ptr) != nil {
 			return nil, fetchErr
 		}
@@ -40,10 +40,26 @@ func (s *CdnBlockStore) stalePointer(ctx context.Context, cached *cdn.CdnRootPoi
 	return ptr, nil
 }
 
-// readStoredPointer returns the stored root pointer, or nil if none is stored.
-func (s *CdnBlockStore) readStoredPointer(ctx context.Context) (*cdn.CdnRootPointer, error) {
+// restorePointerFloor raises trust's floor to the pointer in store, so a
+// reader restarted over store refuses a checkpoint older than one it read
+// before. A missing or unreadable stored pointer, or one trust refuses, such
+// as one from a signer no longer trusted, leaves the floor where it was.
+func restorePointerFloor(ctx context.Context, trust *PointerTrust, store kvtx.Store) {
+	// A reader without trust or a store has no floor to restore.
+	if trust == nil || store == nil {
+		return
+	}
+
+	// Admit the stored pointer, raising the floor to it.
+	if stored, err := readStoredPointer(ctx, store); err == nil && stored != nil {
+		_ = trust.Admit(stored)
+	}
+}
+
+// readStoredPointer returns the root pointer in store, or nil if store is nil
+// or holds none.
+func readStoredPointer(ctx context.Context, store kvtx.Store) (*cdn.CdnRootPointer, error) {
 	// Without a pointer store, nothing is stored.
-	store := s.opts.PointerStore
 	if store == nil {
 		return nil, nil
 	}
@@ -72,10 +88,10 @@ func (s *CdnBlockStore) readStoredPointer(ctx context.Context) (*cdn.CdnRootPoin
 	return ptr, nil
 }
 
-// writeStoredPointer stores ptr as the last fetched root pointer.
-func (s *CdnBlockStore) writeStoredPointer(ctx context.Context, ptr *cdn.CdnRootPointer) error {
+// writeStoredPointer stores ptr in store as the last admitted root pointer.
+// A nil store or pointer stores nothing.
+func writeStoredPointer(ctx context.Context, store kvtx.Store, ptr *cdn.CdnRootPointer) error {
 	// Encode the pointer when there is a store to keep it.
-	store := s.opts.PointerStore
 	if store == nil || ptr == nil {
 		return nil
 	}

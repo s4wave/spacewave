@@ -10,10 +10,13 @@ import (
 	"github.com/aperturerobotics/util/backoff"
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/aperturerobotics/util/routine"
+	"github.com/pkg/errors"
 	cdn_bstore "github.com/s4wave/spacewave/core/cdn/bstore"
 	cdn_sharedobject "github.com/s4wave/spacewave/core/cdn/sharedobject"
 	"github.com/s4wave/spacewave/core/sobject"
 	block_store "github.com/s4wave/spacewave/db/block/store"
+	"github.com/s4wave/spacewave/db/kvtx"
+	"github.com/s4wave/spacewave/db/volume"
 	"github.com/s4wave/spacewave/db/world"
 	rpc "github.com/s4wave/spacewave/net/rpc"
 	"github.com/sirupsen/logrus"
@@ -118,6 +121,26 @@ func (c *Controller) newBlockStore(ctx context.Context) (cdn_bstore.RootBlockSto
 		if err != nil {
 			return nil, nil, err
 		}
+		release := suppliedRef.Release
+
+		// Keep the admitted pointer on the configured volume, so the
+		// checkpoint floor survives a restart.
+		var pointerStore kvtx.Store
+		if volumeID := c.conf.GetPointerVolumeId(); volumeID != "" {
+			objHandle, _, objRef, err := volume.ExBuildObjectStoreAPI(ctx, c.b, true, cdn_bstore.PointerObjectStoreID(c.conf.GetSpaceId()), volumeID, nil)
+			if err != nil {
+				release()
+				return nil, nil, err
+			}
+			if objHandle == nil {
+				release()
+				return nil, nil, errors.Errorf("pointer volume %q not found", volumeID)
+			}
+			pointerStore = objHandle.GetObjectStore()
+			release = func() { objRef.Release(); suppliedRef.Release() }
+		}
+
+		// Read blocks through the supplied store and the pointer here.
 		store, err := cdn_bstore.NewSuppliedBlockStore(cdn_bstore.SuppliedOptions{
 			CdnBaseURL:         c.conf.GetCdnBaseUrl(),
 			RootPointerBaseURL: c.conf.GetRootPointerBaseUrl(),
@@ -125,13 +148,14 @@ func (c *Controller) newBlockStore(ctx context.Context) (cdn_bstore.RootBlockSto
 			CheckpointSigners:  signers,
 			HttpClient:         http.DefaultClient,
 			PointerTTL:         pointerTTL,
+			PointerStore:       pointerStore,
 			Store:              suppliedStore,
 		})
 		if err != nil {
-			suppliedRef.Release()
+			release()
 			return nil, nil, err
 		}
-		return store, suppliedRef.Release, nil
+		return store, release, nil
 	}
 
 	// Otherwise own the CDN transport and its durable writeback cache.

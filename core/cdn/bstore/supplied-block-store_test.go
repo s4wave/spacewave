@@ -7,10 +7,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/cdn"
 	"github.com/s4wave/spacewave/db/block"
 	block_store "github.com/s4wave/spacewave/db/block/store"
+	block_store_inmem "github.com/s4wave/spacewave/db/block/store/inmem"
 	"github.com/s4wave/spacewave/db/packfile"
+	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
+	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
+	"github.com/s4wave/spacewave/net/hash"
+	"github.com/s4wave/spacewave/net/peer"
 )
 
 // TestRootBlockStoresPublishAgedPointerRefresh verifies that a block read past
@@ -80,5 +86,76 @@ func TestRootBlockStoresPublishAgedPointerRefresh(t *testing.T) {
 		if !got.EqualVT(newPtr) {
 			t.Fatalf("%T pointer = %v, want %v", store, got, newPtr)
 		}
+	}
+}
+
+// TestSuppliedBlockStoreKeepsCheckpointFloorAcrossRestart checks that a
+// supplied store reopened over its pointer store refuses an older signed
+// checkpoint, as a restarted process would be served by a rolled-back origin.
+func TestSuppliedBlockStoreKeepsCheckpointFloorAcrossRestart(t *testing.T) {
+	// Serve checkpoint 5 of a Space whose signer the readers trust.
+	ctx := t.Context()
+	key, signer := newTestSigner(t)
+	h3, h5 := signedTestPointer(t, key, 3, 0), signedTestPointer(t, key, 5, 0)
+	srv := newTestCdnServer(t, testSpaceID, encodePointer(t, h5), nil)
+	hs := httptest.NewServer(http.HandlerFunc(srv.handle))
+	t.Cleanup(hs.Close)
+
+	// Open supplied stores over one pointer store, as one process's restarts.
+	pointerStore := store_kvtx_inmem.NewStore()
+	blocks := block_store.NewStore(testSpaceID, block_store_inmem.NewInmemBlock(
+		store_kvkey.NewDefaultKVKey(),
+		store_kvtx_inmem.NewStore(),
+		hash.HashType_HashType_SHA256,
+		false,
+	))
+	open := func() *SuppliedBlockStore {
+		store, err := NewSuppliedBlockStore(SuppliedOptions{
+			CdnBaseURL:        hs.URL,
+			SpaceID:           testSpaceID,
+			CheckpointSigners: []peer.ID{signer},
+			HttpClient:        hs.Client(),
+			PointerStore:      pointerStore,
+			Store:             blocks,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store
+	}
+
+	// The first start admits checkpoint 5.
+	if _, err := open().Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// After a restart, the origin rolls back to checkpoint 3, which is refused.
+	srv.pointer = encodePointer(t, h3)
+	if _, err := open().Refresh(ctx); !errors.Is(err, ErrRootPointerRollback) {
+		t.Fatalf("restarted store read checkpoint 3: %v", err)
+	}
+}
+
+// TestPointerTrustSetSigners checks that replacing the signers admits the new
+// writer's next checkpoint, refuses the old writer's, and keeps the floor.
+func TestPointerTrustSetSigners(t *testing.T) {
+	// Admit checkpoint 2 from the first writer.
+	oldKey, oldSigner := newTestSigner(t)
+	newKey, newSigner := newTestSigner(t)
+	trust := NewPointerTrust(testSpaceID, []peer.ID{oldSigner})
+	if err := trust.Admit(signedTestPointer(t, oldKey, 2, 0)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Hand the Space to the second writer.
+	trust.SetSigners([]peer.ID{newSigner})
+	if err := trust.Admit(signedTestPointer(t, oldKey, 3, 0)); !errors.Is(err, ErrRootPointerUntrusted) {
+		t.Fatalf("old writer after the handoff: %v", err)
+	}
+	if err := trust.Admit(signedTestPointer(t, newKey, 1, 0)); !errors.Is(err, ErrRootPointerRollback) {
+		t.Fatalf("new writer below the floor: %v", err)
+	}
+	if err := trust.Admit(signedTestPointer(t, newKey, 3, 0)); err != nil {
+		t.Fatalf("new writer's next checkpoint: %v", err)
 	}
 }

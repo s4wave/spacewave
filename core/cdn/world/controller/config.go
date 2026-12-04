@@ -44,6 +44,9 @@ func (c *Config) Validate() error {
 	if c.GetSuppliedBlockStoreId() != "" && c.GetCacheBlockStoreId() != "" {
 		return errors.New("supplied_block_store_id and cache_block_store_id are mutually exclusive")
 	}
+	if c.GetPointerVolumeId() != "" && c.GetSuppliedBlockStoreId() == "" {
+		return errors.New("pointer_volume_id requires supplied_block_store_id")
+	}
 
 	// Require each trusted checkpoint signer to be a peer ID.
 	if _, err := c.ParseCheckpointSignerPeerIds(); err != nil {
