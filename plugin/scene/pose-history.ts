@@ -74,19 +74,24 @@ export interface Span {
 }
 
 // PoseHistory holds the stored poses one recorder's watch has sent, by
-// frame. It reads a frame's pose at any time by linear interpolation between
+// frame, for the last HISTORY_MS before through: the window the time bar can
+// seek in. It reads a frame's pose at any time by linear interpolation between
 // knots, as the fitted encoding stores them.
 export class PoseHistory {
   private readonly frames = new Map<string, RecordedFrame>()
+  // series maps each named series to its frame and component. The watch names
+  // a series only in the first response that carries it, so the mapping
+  // outlives its frame's pruning: a frame that returns to the scene reuses it.
   private readonly series = new Map<
     bigint,
-    { frame: RecordedFrame; component: number }
+    { key: string; component: number }
   >()
   // through is the latest time the stored history covers.
   through = 0
 
   // apply adds one watch response: the series it names and each segment's
-  // knots later than their series' latest.
+  // knots later than their series' latest. It then drops what fell out of
+  // the window.
   apply(resp: WatchSegmentsResponse): void {
     for (const named of resp.series ?? []) {
       const get = (name: string) =>
@@ -96,20 +101,20 @@ export class PoseHistory {
       )
       const key = get(FRAME_LABEL)
       if (!key || component < 0) continue
-      let frame = this.frames.get(key)
-      if (!frame) {
-        frame = {
-          series: components.map(() => ({ times: [], values: [] })),
-        }
-        this.frames.set(key, frame)
-      }
-      this.series.set(named.series ?? 0n, { frame, component })
+      this.series.set(named.series ?? 0n, { key, component })
     }
     for (const seg of resp.segments ?? []) {
       for (const sc of seg.series ?? []) {
         const s = this.series.get(sc.series ?? 0n)
         if (!s) continue
-        const knots = s.frame.series[s.component]
+        let frame = this.frames.get(s.key)
+        if (!frame) {
+          frame = {
+            series: components.map(() => ({ times: [], values: [] })),
+          }
+          this.frames.set(s.key, frame)
+        }
+        const knots = frame.series[s.component]
         for (const chunk of sc.chunks ?? []) {
           if (chunk.encoding !== ChunkEncoding.FITTED) continue
           decodeFitted(chunk, knots, knots.times.at(-1) ?? -Infinity)
@@ -117,6 +122,34 @@ export class PoseHistory {
       }
     }
     this.through = Math.max(this.through, Number(resp.through ?? 0n))
+    this.prune(this.through - HISTORY_MS)
+  }
+
+  // prune drops the knots before cutoff, keeping the last one at or before it
+  // so a read at cutoff still interpolates, and drops a frame once no series
+  // holds a pose at or after cutoff: every series is empty or ends in a gap
+  // that began at or before cutoff. A frame that stands still keeps its last
+  // valued knot, since it still holds that pose.
+  private prune(cutoff: number) {
+    for (const [key, frame] of this.frames) {
+      let live = false
+      for (const knots of frame.series) {
+        const drop = before(knots.times, cutoff) - 1
+        if (drop > 0) {
+          knots.times.splice(0, drop)
+          knots.values.splice(0, drop)
+        }
+        const last = knots.times.length - 1
+        if (
+          last > 0 ||
+          (last === 0 &&
+            (knots.times[0] > cutoff || !Number.isNaN(knots.values[0])))
+        ) {
+          live = true
+        }
+      }
+      if (!live) this.frames.delete(key)
+    }
   }
 
   // at is the frame's stored pose at t, or undefined when no stored history
@@ -276,11 +309,8 @@ export class SceneHistory {
   }
 }
 
-// sample reads a series at t: NaN before its first knot or inside a gap,
-// the interpolation between the valued knots around t, or the last valued
-// knot's value when the next knot is a gap or there is none yet.
-function sample({ times, values }: Knots, t: number): number {
-  // Find the last knot at or before t.
+// before counts the knots at or before t.
+function before(times: number[], t: number): number {
   let lo = 0
   let hi = times.length
   while (lo < hi) {
@@ -288,7 +318,14 @@ function sample({ times, values }: Knots, t: number): number {
     if (times[mid] <= t) lo = mid + 1
     else hi = mid
   }
-  const i = lo - 1
+  return lo
+}
+
+// sample reads a series at t: NaN before its first knot or inside a gap,
+// the interpolation between the valued knots around t, or the last valued
+// knot's value when the next knot is a gap or there is none yet.
+function sample({ times, values }: Knots, t: number): number {
+  const i = before(times, t) - 1
   if (i < 0) return NaN
   const a = values[i]
   const b = values[i + 1]

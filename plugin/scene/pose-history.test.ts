@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { ChunkEncoding } from '@s4wave/core/timeseries/timeseries.pb.js'
 import type { WatchSegmentsResponse } from '@s4wave/sdk/timeseries/timeseries.pb.js'
 
-import { SceneHistory, decodeFitted } from './pose-history.js'
+import { HISTORY_MS, SceneHistory, decodeFitted } from './pose-history.js'
 
 // fitted encodes knots as the Go fitter does: a float64 quantum, then a
 // uvarint time delta and a uvarint value word per knot. A NaN value is a gap.
@@ -186,5 +186,39 @@ describe('SceneHistory', () => {
     expect(h.getVersion()).toBe(2)
     expect(h.at('rec', 'cam', 150)?.position?.x).toBeCloseTo(2, 6)
     expect(h.spans()).toEqual([{ from: 0, to: 200 }])
+  })
+
+  it('keeps only the seekable window and forgets frames that left', () => {
+    const h = new SceneHistory()
+    const step = 1000
+    const batch = 60
+    const end = 3 * HISTORY_MS
+    for (let t0 = 0; t0 < end; t0 += batch * step) {
+      const knots: [number, number][] = []
+      for (let t = t0; t < t0 + batch * step; t += step)
+        knots.push([t, t / step])
+      const last = knots[knots.length - 1][0]
+      h.apply('rec', response(knots, last, t0 === 0))
+    }
+    const through = end - step
+    const cutoff = through - HISTORY_MS
+    expect(h.spans()).toEqual([{ from: cutoff, to: through }])
+    expect(h.at('rec', 'cam', cutoff)?.position?.x).toBeCloseTo(
+      cutoff / step,
+      3,
+    )
+    expect(h.at('rec', 'cam', cutoff - 1)).toBeUndefined()
+
+    // The frame leaves the scene, and its gap ages out of the window.
+    h.apply('rec', response([[end, NaN]], end, false))
+    h.apply('rec', { segments: [], through: BigInt(end + HISTORY_MS + step) })
+    expect(h.spans()).toEqual([])
+    expect(h.at('rec', 'cam', end + HISTORY_MS)).toBeUndefined()
+
+    // It returns on the series the first response named.
+    const back = end + HISTORY_MS + 2 * step
+    h.apply('rec', response([[back, 7]], back, false))
+    expect(h.at('rec', 'cam', back)?.position?.x).toBeCloseTo(7, 3)
+    expect(h.spans()).toEqual([{ from: back, to: back }])
   })
 })
