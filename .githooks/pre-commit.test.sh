@@ -64,6 +64,11 @@ printf 'go %s\n' "$*" >>"${HOOKTEST_LOG:?}"
 printf 'go GIT_DIR=%s\n' "${GIT_DIR:-}" >>"$HOOKTEST_LOG"
 printf 'go GIT_INDEX_FILE=%s\n' "${GIT_INDEX_FILE:-}" >>"$HOOKTEST_LOG"
 printf 'go GO_PARAGRAPHS_INDEX=%s\n' "${GO_PARAGRAPHS_INDEX:-}" >>"$HOOKTEST_LOG"
+if [ "${1:-}" = run ] && [ "${2:-}" = ./.githooks/go-paragraphs ] && [ -n "${HOOKTEST_INDEXED_FILE:-}" ]; then
+	# Read the blob from the index handed to the paragraph checker.
+	blob=$(GIT_INDEX_FILE="${GO_PARAGRAPHS_INDEX:?}" git rev-parse ":$HOOKTEST_INDEXED_FILE") || exit 1
+	printf 'go indexed %s=%s\n' "$HOOKTEST_INDEXED_FILE" "$blob" >>"$HOOKTEST_LOG"
+fi
 if [ "${1:-}" = run ] && [ "${2:-}" = ./.githooks/go-paragraphs ] && [ -n "${HOOKTEST_PARAGRAPHS_FAIL:-}" ]; then
 	exit 1
 fi
@@ -372,18 +377,20 @@ test_worktree_links_main_node_modules() {
 }
 
 test_commit_all_reads_temporary_index() {
-	label='commit -a: the hook reads the temporary index git commits'
+	label='commit -a: the hook reads the tracked edit git commits'
 	new_repo
 	printf 'package main\n' >"$test_dir/repo/root.go"
 	seed_commit
 	printf 'package main\nvar A = 1\n' >"$test_dir/repo/root.go"
 	log="$test_dir/hook.log"
 	: >"$log"
-	(cd "$test_dir/repo" && PATH="$test_dir:$PATH" HOOKTEST_LOG="$log" \
-		git commit -qam "test commit" >"$test_dir/commit.out" 2>&1) &&
+	# Git chooses the index path; the checker must read the edited blob.
+	git -C "$test_dir/repo" hash-object root.go >"$test_dir/expected-blob" &&
+		(cd "$test_dir/repo" && PATH="$test_dir:$PATH" HOOKTEST_LOG="$log" \
+			HOOKTEST_INDEXED_FILE=root.go git commit -qam "test commit" >"$test_dir/commit.out" 2>&1) &&
 		log_has 'go list ./.' &&
 		! grep -q '^go GIT_INDEX_FILE=.' "$log" &&
-		grep '^go GO_PARAGRAPHS_INDEX=.' "$log" | grep -Fvq "=$test_dir/repo/.git/index"
+		log_has "go indexed root.go=$(cat "$test_dir/expected-blob")"
 	note_result $? "$label"
 	cleanup
 }
