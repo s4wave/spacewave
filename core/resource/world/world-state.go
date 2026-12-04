@@ -897,7 +897,7 @@ func (r *WorldStateResource) renderBodiesJSON(ctx context.Context, bodies []*s4w
 	for j, md := range metadata {
 		body := bodies[idx[j]]
 		body.TypeId = md.TypeID
-		if md.TypeID == "" || body.GetWithheldSize() != 0 {
+		if md.TypeID == "" || body.GetWithheldSize() != 0 || body.GetMissingRoot() != nil {
 			continue
 		}
 		if _, ok := byType[md.TypeID]; !ok {
@@ -992,6 +992,7 @@ func streamObjectBodyPages(
 				Rev:          body.Rev,
 				ModSeqno:     body.ModSeqno,
 				WithheldSize: body.WithheldSize,
+				MissingRoot:  body.MissingRoot,
 			}
 		}
 		err = send(&s4wave_world.GetObjectBodiesBatchResponse{

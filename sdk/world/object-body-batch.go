@@ -44,6 +44,7 @@ func ForEachObjectBodyPage(
 				Rev:          body.GetRev(),
 				ModSeqno:     body.GetModSeqno(),
 				WithheldSize: body.GetWithheldSize(),
+				MissingRoot:  body.GetMissingRoot().CloneVT(),
 			}
 		}
 		return cb(page)
@@ -177,6 +178,7 @@ func GetObjectBodiesPage(
 			Rev:          body.GetRev(),
 			ModSeqno:     body.GetModSeqno(),
 			WithheldSize: body.GetWithheldSize(),
+			MissingRoot:  body.GetMissingRoot().CloneVT(),
 		}
 	}
 	if len(page) == 0 {

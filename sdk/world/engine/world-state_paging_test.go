@@ -2,9 +2,12 @@ package sdk_world_engine
 
 import (
 	"context"
+	"errors"
 	"io"
 	"testing"
 
+	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/net/hash"
 	s4wave_world "github.com/s4wave/spacewave/sdk/world"
 )
 
@@ -45,12 +48,14 @@ func (c *objectBodiesBatchClient) Close() error {
 
 func TestSDKWorldStateGetObjectBodiesBatchPageReadsOnePage(t *testing.T) {
 	// Script two pages. A one-page read must stop after the first.
+	lostRef := block.NewBlockRef(hash.NewHash(hash.HashType_HashType_BLAKE3, make([]byte, 32)))
 	service := &objectBodiesBatchService{
 		pages: []*s4wave_world.GetObjectBodiesBatchResponse{
 			{
 				Bodies: []*s4wave_world.ObjectBody{
 					{ObjectKey: "body/large", Exists: true, WithheldSize: 9 << 20},
 					{ObjectKey: "body/missing"},
+					{ObjectKey: "body/lost", Exists: true, MissingRoot: lostRef},
 				},
 				WorldSeqno: 7,
 			},
@@ -58,7 +63,7 @@ func TestSDKWorldStateGetObjectBodiesBatchPageReadsOnePage(t *testing.T) {
 		},
 	}
 	ws := &SDKWorldState{service: service}
-	keys := []string{"body/large", "body/missing", "body/small"}
+	keys := []string{"body/large", "body/missing", "body/lost", "body/small"}
 
 	// Read one page through the World state page method.
 	bodies, consumed, seqno, err := ws.GetObjectBodiesBatchPage(context.Background(), keys, 1<<20)
@@ -66,15 +71,18 @@ func TestSDKWorldStateGetObjectBodiesBatchPageReadsOnePage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// One request carries the page budget. The page answers two keys and
-	// keeps the withheld entry's size.
+	// One request carries the page budget. The page answers three keys and
+	// keeps the withheld entry's size and the lost entry's root ref.
 	if len(service.requests) != 1 || service.requests[0].GetPageBudget() != 1<<20 {
 		t.Fatalf("requests = %+v, want one with page budget %d", service.requests, 1<<20)
 	}
-	if len(bodies) != 2 || consumed != 2 || seqno != 7 {
-		t.Fatalf("page = %d bodies, consumed %d, seqno %d; want 2, 2, 7", len(bodies), consumed, seqno)
+	if len(bodies) != 3 || consumed != 3 || seqno != 7 {
+		t.Fatalf("page = %d bodies, consumed %d, seqno %d; want 3, 3, 7", len(bodies), consumed, seqno)
 	}
 	if bodies[0].WithheldSize != 9<<20 || bodies[0].Body != nil || bodies[1].Exists {
 		t.Fatalf("bodies = %+v, want a withheld entry and a missing marker", bodies)
+	}
+	if !bodies[2].Exists || !bodies[2].MissingRoot.EqualsRef(lostRef) || !errors.Is(bodies[2].RootErr(), block.ErrNotFound) {
+		t.Fatalf("lost body = %+v, want its root ref and a not-found error", bodies[2])
 	}
 }

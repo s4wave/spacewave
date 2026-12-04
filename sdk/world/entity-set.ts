@@ -11,7 +11,11 @@ import {
 import { iriToKey, keyToIRI } from './graph-utils.js'
 import { buildTypeObjectKey, TypePred } from './types/types.js'
 import type { Tx, WorldStateResource } from './world-state.js'
-import { GraphEdgeBucketDirection, type WorldChange } from './world.pb.js'
+import {
+  GraphEdgeBucketDirection,
+  type ObjectBody,
+  type WorldChange,
+} from './world.pb.js'
 
 // KeyedSet is a set of World objects and one value read for each, all read
 // at or after one revision. keys lists the members at seqno in listing
@@ -327,9 +331,13 @@ export type EntitySetSpec =
 
 // EntityDecoder decodes an object body into a row value. name identifies the
 // decoder in the share key, so two decoders of one set never share a watch.
+// unreadable, when set, gives the row of a member whose body cannot be read,
+// such as one whose root block storage no longer holds; without it such a
+// member fails the whole read.
 export interface EntityDecoder<T> {
   readonly name: string
   decode(body: Uint8Array): T
+  unreadable?(reason: string): T
 }
 
 // EntityRow is a member's decoded body, or why its body could not be
@@ -351,7 +359,26 @@ export function messageDecoder<T extends Message<T>>(
         return { error: err instanceof Error ? err.message : String(err) }
       }
     },
+    unreadable: (reason) => ({ error: reason }),
   }
+}
+
+// decodeEntityBody decodes one body of a page into its row value, or
+// undefined for a missing object. A body the page withheld or whose root
+// block is lost becomes the decoder's unreadable row, or fails the read.
+function decodeEntityBody<T>(
+  decoder: EntityDecoder<T>,
+  body: ObjectBody,
+): T | undefined {
+  if (!body.exists) return undefined
+  const reason = body.missingRoot
+    ? `Object ${body.objectKey} names a root block that storage no longer holds.`
+    : body.withheldSize
+      ? `Object ${body.objectKey} has a ${body.withheldSize}-byte body, too large for one page.`
+      : undefined
+  if (reason === undefined) return decoder.decode(body.body ?? new Uint8Array())
+  if (decoder.unreadable) return decoder.unreadable(reason)
+  throw new Error(reason)
 }
 
 // entitySetLinkLimit bounds a link listing without a page limit, which reads
@@ -474,12 +501,7 @@ export function entitySetSource<T>(
           seqno: page.worldSeqno,
           rows: (page.bodies ?? []).map(
             (body) =>
-              [
-                body.objectKey ?? '',
-                body.exists
-                  ? decoder.decode(body.body ?? new Uint8Array())
-                  : undefined,
-              ] as const,
+              [body.objectKey ?? '', decodeEntityBody(decoder, body)] as const,
           ),
         }
       }

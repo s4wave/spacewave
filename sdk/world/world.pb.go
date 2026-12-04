@@ -2689,6 +2689,10 @@ type ObjectBody struct {
 	// entry alone exceeds the page budget. body and body_json are then empty.
 	// The object read returns a withheld body.
 	WithheldSize uint64 `protobuf:"varint,8,opt,name=withheld_size,json=withheldSize,proto3" json:"withheldSize,omitempty"`
+	// MissingRoot is the object's root block ref when the object exists but
+	// storage no longer holds that block. body and body_json are then empty.
+	// Unset for a bare object, whose root ref is empty.
+	MissingRoot *block.BlockRef `protobuf:"bytes,9,opt,name=missing_root,json=missingRoot,proto3" json:"missingRoot,omitempty"`
 }
 
 func (x *ObjectBody) Reset() {
@@ -2751,6 +2755,13 @@ func (x *ObjectBody) GetWithheldSize() uint64 {
 		return x.WithheldSize
 	}
 	return 0
+}
+
+func (x *ObjectBody) GetMissingRoot() *block.BlockRef {
+	if x != nil {
+		return x.MissingRoot
+	}
+	return nil
 }
 
 // GetObjectBodiesBatchRequest is the request type for
@@ -5903,6 +5914,7 @@ func (m *ObjectBody) CloneVT() *ObjectBody {
 	r.BodyJson = m.BodyJson
 	r.WithheldSize = m.WithheldSize
 	r.Body = protobuf_go_lite.CloneBytes(m.Body)
+	r.MissingRoot = protobuf_go_lite.CloneVTValue(m.MissingRoot)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -8963,6 +8975,9 @@ func (this *ObjectBody) EqualVT(that *ObjectBody) bool {
 		return false
 	}
 	if this.WithheldSize != that.WithheldSize {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.MissingRoot, that.MissingRoot) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -15087,6 +15102,11 @@ func (x *ObjectBody) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("withheldSize")
 		s.WriteUint64(x.WithheldSize)
 	}
+	if x.MissingRoot != nil || s.HasField("missingRoot") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("missingRoot")
+		x.MissingRoot.MarshalProtoJSON(s.WithField("missingRoot"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -15128,6 +15148,13 @@ func (x *ObjectBody) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "withheld_size", "withheldSize":
 			s.AddField("withheld_size")
 			x.WithheldSize = s.ReadUint64()
+		case "missing_root", "missingRoot":
+			if s.ReadNil() {
+				x.MissingRoot = nil
+				return
+			}
+			x.MissingRoot = &block.BlockRef{}
+			x.MissingRoot.UnmarshalProtoJSON(s.WithField("missing_root", true))
 		}
 	})
 }
@@ -21833,6 +21860,16 @@ func (m *ObjectBody) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.MissingRoot != nil {
+		size, err := m.MissingRoot.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x4a
+	}
 	if m.WithheldSize != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.WithheldSize))
 		i--
@@ -25651,6 +25688,10 @@ func (m *ObjectBody) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.TypeId)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.BodyJson)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.WithheldSize)
+	if m.MissingRoot != nil {
+		l = m.MissingRoot.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -28473,6 +28514,10 @@ func (x *ObjectBody) MarshalProtoText() string {
 	if x.WithheldSize != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "withheld_size")
 		protobuf_go_lite.TextWriteUint(&sb, x.WithheldSize)
+	}
+	if x.MissingRoot != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "missing_root")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.MissingRoot)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -35105,6 +35150,21 @@ func (m *ObjectBody) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 9:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MissingRoot", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.MissingRoot == nil {
+				m.MissingRoot = &block.BlockRef{}
+			}
+			if err := m.MissingRoot.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

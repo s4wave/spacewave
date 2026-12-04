@@ -218,6 +218,9 @@ func CollectJobTasks(
 		if !body.Exists {
 			return nil, nil, world.ErrObjectNotFound
 		}
+		if body.MissingRoot != nil {
+			return nil, nil, block.NotFoundError(body.MissingRoot)
+		}
 		tasks[i] = body.Body
 	}
 

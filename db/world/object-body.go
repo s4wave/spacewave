@@ -32,11 +32,26 @@ type ObjectBody struct {
 	// body the page carries. LookupObjectBodyEntry reads a withheld body
 	// alone.
 	WithheldSize uint64
+	// MissingRoot is the object's root block ref when the object exists but
+	// storage no longer holds that block. Body is then empty. Nil for a bare
+	// object, whose root ref is empty. A single-object read reports it as
+	// block.NotFoundError; a batch reports it per entry, so one lost block
+	// does not hide the others.
+	MissingRoot *block.BlockRef
 
 	// keep stores the body's block once its decoder knows the block's refs,
 	// set when the store served the block without them; see
 	// block.Cursor.FetchWithKeep. It never crosses a process boundary.
 	keep func(context.Context, []*block.BlockRef)
+}
+
+// RootErr returns block.NotFoundError naming the missing root block, or nil
+// when the entry carries its body or the object is missing or bare.
+func (b *ObjectBody) RootErr() error {
+	if b.MissingRoot == nil {
+		return nil
+	}
+	return block.NotFoundError(b.MissingRoot)
 }
 
 // keepDecoded hands the refs of blk, the block decoded from b.Body, to the
@@ -79,12 +94,13 @@ func GetObjectBodiesBatch(ctx context.Context, ws WorldState, keys []string) ([]
 		}
 	}
 
-	// Read each withheld body alone.
+	// Read each withheld body alone. Its root block may be lost by then, which
+	// marks only its own entry.
 	for i, body := range bodies {
 		if body.WithheldSize == 0 {
 			continue
 		}
-		whole, err := LookupObjectBodyEntry(ctx, ws, body.ObjectKey)
+		whole, err := readObjectBodyEntry(ctx, ws, body.ObjectKey)
 		if err != nil {
 			return nil, err
 		}
@@ -192,7 +208,8 @@ func getObjectBodiesBatchPage(
 
 // objectBodyEncodedSize matches the generated protobuf size of one repeated
 // ObjectBody response entry, including its key, body, exists flag, revision,
-// ModSeqno, withheld size, and the enclosing repeated-message tag and length.
+// ModSeqno, withheld size, missing root ref, and the enclosing
+// repeated-message tag and length.
 func objectBodyEncodedSize(body *ObjectBody) int {
 	// Measure the length-delimited key and body fields.
 	if body == nil {
@@ -219,6 +236,10 @@ func objectBodyEncodedSize(body *ObjectBody) int {
 	if body.WithheldSize != 0 {
 		bodySize += 1 + protoVarintSize(body.WithheldSize)
 	}
+	if body.MissingRoot != nil {
+		refSize := body.MissingRoot.SizeVT()
+		bodySize += 1 + protoVarintSize(uint64(refSize)) + refSize //nolint:gosec // an encoded size is non-negative
+	}
 	return 1 + protoVarintSize(uint64(bodySize)) + bodySize
 }
 
@@ -240,11 +261,15 @@ type ObjectBodyResult[T block.Block] struct {
 	Body T
 	// Exists reports whether the object key exists.
 	Exists bool
+	// MissingRoot is the object's root block ref when the object exists but
+	// storage no longer holds that block. Body is then nil.
+	MissingRoot *block.BlockRef
 }
 
 // LookupObjectBodies looks up and unmarshals object bodies for the given keys.
 // Results preserve the requested key order and include a zero Body with
-// Exists=false for missing objects.
+// Exists=false for missing objects, and a nil Body with MissingRoot set for
+// an object whose root block is lost.
 func LookupObjectBodies[T any, PT block.Ptr[T]](
 	ctx context.Context,
 	ws WorldState,
@@ -260,10 +285,11 @@ func LookupObjectBodies[T any, PT block.Ptr[T]](
 	results := make([]*ObjectBodyResult[PT], len(bodies))
 	for i, body := range bodies {
 		result := &ObjectBodyResult[PT]{
-			ObjectKey: body.ObjectKey,
-			Exists:    body.Exists,
+			ObjectKey:   body.ObjectKey,
+			Exists:      body.Exists,
+			MissingRoot: body.MissingRoot,
 		}
-		if body.Exists {
+		if body.Exists && body.MissingRoot == nil {
 			result.Body = PT(new(T))
 		}
 		if body.Exists && body.Body != nil {

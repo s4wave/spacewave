@@ -960,6 +960,10 @@ message ObjectBody {
   // entry alone exceeds the page budget. body and body_json are then empty.
   // The object read returns a withheld body.
   uint64 withheld_size = 8;
+  // MissingRoot is the object's root block ref when the object exists but
+  // storage no longer holds that block. body and body_json are then empty.
+  // Unset for a bare object, whose root ref is empty.
+  .block.BlockRef missing_root = 9;
 }
 
 // GetObjectBodiesBatchRequest is the request type for

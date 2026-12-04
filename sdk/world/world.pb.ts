@@ -2305,6 +2305,12 @@ export interface ObjectBody {
    * The object read returns a withheld body.
    */
   withheldSize?: bigint
+  /**
+   * MissingRoot is the object's root block ref when the object exists but
+   * storage no longer holds that block. body and body_json are then empty.
+   * Unset for a bare object, whose root ref is empty.
+   */
+  missingRoot?: BlockRef
 }
 
 export const ObjectBody: MessageType<ObjectBody> =
@@ -2319,6 +2325,7 @@ export const ObjectBody: MessageType<ObjectBody> =
       [6, 'type_id', 9],
       [7, 'body_json', 9],
       [8, 'withheld_size', 4],
+      [9, 'missing_root', 11, 0, BlockRef.codec],
     ],
   )
 

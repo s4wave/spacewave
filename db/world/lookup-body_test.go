@@ -98,4 +98,83 @@ func TestLookupObjectBodyUsesBodyRead(t *testing.T) {
 	}
 }
 
+// TestBodyReadsReportLostRootBlock checks that an object whose root block
+// storage no longer holds reads as lost, not as a bare object: the single
+// reads return block.ErrNotFound naming the block, and the batch marks only
+// that entry, keeping its neighbors.
+func TestBodyReadsReportLostRootBlock(t *testing.T) {
+	// Seed a present object, a bare object and an object whose root block is
+	// absent from storage.
+	ctx := t.Context()
+	tb, err := world_testbed.Default(ctx, world_testbed.WithWorldVerbose(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+	ws := world.NewEngineWorldState(tb.Engine, true)
+	for _, key := range []string{"example/body", "example/lost"} {
+		state, _, err := world.CreateWorldObject(ctx, ws, key, func(cursor *block.Cursor) error {
+			cursor.SetBlock(block_mock.NewExample("retained value"), true)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		world.ReleaseObjectState(state)
+	}
+	bare, err := ws.CreateObject(ctx, "example/bare", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	world.ReleaseObjectState(bare)
+	lost, err := world.MustGetObject(ctx, ws, "example/lost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootRef, _, err := lost.GetRootRef(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	absent, err := block.BuildBlockRef([]byte("a block storage never held"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lostRef := rootRef.Clone()
+	lostRef.RootRef = absent
+	if _, err := lost.SetRootRef(ctx, lostRef, rootRef); err != nil {
+		t.Fatal(err)
+	}
+	world.ReleaseObjectState(lost)
+
+	// The single reads fail on the lost block and keep the bare object empty.
+	if _, err := world.LookupObjectBody[block_mock.Example](ctx, ws, "example/lost"); !errors.Is(err, block.ErrNotFound) {
+		t.Fatalf("typed lost body error = %v", err)
+	}
+	if _, _, err := world.LookupObjectBodyBytes(ctx, ws, "example/lost"); !errors.Is(err, block.ErrNotFound) {
+		t.Fatalf("lost body bytes error = %v", err)
+	}
+	if data, found, err := world.LookupObjectBodyBytes(ctx, ws, "example/bare"); err != nil || !found || len(data) != 0 {
+		t.Fatalf("bare body = %q, found = %v, error = %v", data, found, err)
+	}
+
+	// The batch marks only the lost entry.
+	keys := []string{"example/body", "example/lost", "example/bare", "missing"}
+	results, err := world.LookupObjectBodies[block_mock.Example](ctx, ws, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := results[0]; !r.Exists || r.MissingRoot != nil || r.Body.GetMsg() != "retained value" {
+		t.Fatalf("present entry = %+v", r)
+	}
+	if r := results[1]; !r.Exists || r.Body != nil || !r.MissingRoot.EqualsRef(absent) {
+		t.Fatalf("lost entry = %+v", r)
+	}
+	if r := results[2]; !r.Exists || r.MissingRoot != nil || r.Body == nil {
+		t.Fatalf("bare entry = %+v", r)
+	}
+	if r := results[3]; r.Exists || r.MissingRoot != nil {
+		t.Fatalf("missing entry = %+v", r)
+	}
+}
+
 var _ world.WorldState = (*bodyOnlyWorld)(nil)

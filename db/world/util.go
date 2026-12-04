@@ -166,11 +166,15 @@ func LookupObjectBody[T any, PT block.Ptr[T]](
 	if !bodies[0].Exists {
 		return out, ErrObjectNotFound
 	}
+	if ref := bodies[0].MissingRoot; ref != nil {
+		return out, block.NotFoundError(ref)
+	}
 	return bodies[0].Body, nil
 }
 
 // LookupObjectBodyBytes looks up the transformed root body for an object.
-// It returns nil, false, nil when the object does not exist.
+// It returns nil, false, nil when the object does not exist, and
+// block.NotFoundError when its root block is lost.
 func LookupObjectBodyBytes(
 	ctx context.Context,
 	ws WorldState,
@@ -185,20 +189,33 @@ func LookupObjectBodyBytes(
 
 // LookupObjectBodyEntry looks up the transformed root body of an object with
 // its revision and, when the object state reports it, its ModSeqno. A missing
-// object returns a body with Exists unset.
-func LookupObjectBodyEntry(ctx context.Context, ws WorldState, objKey string) (out *ObjectBody, err error) {
-	err = ws.AccessWorldState(ctx, nil, func(root *bucket_lookup.Cursor) error {
-		out, err = lookupObjectBodyFrom(ctx, ws, root, objKey)
-		return err
-	})
+// object returns a body with Exists unset. An object whose root block is lost
+// returns block.NotFoundError naming that block.
+func LookupObjectBodyEntry(ctx context.Context, ws WorldState, objKey string) (*ObjectBody, error) {
+	out, err := readObjectBodyEntry(ctx, ws, objKey)
+	if err == nil {
+		err = out.RootErr()
+	}
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
+// readObjectBodyEntry reads one object's body entry through its own World
+// storage cursor, reporting a lost root block as MissingRoot.
+func readObjectBodyEntry(ctx context.Context, ws WorldState, objKey string) (out *ObjectBody, err error) {
+	err = ws.AccessWorldState(ctx, nil, func(root *bucket_lookup.Cursor) error {
+		out, err = lookupObjectBodyFrom(ctx, ws, root, objKey)
+		return err
+	})
+	return out, err
+}
+
 // lookupObjectBodyFrom reads one object's body entry, fetching its root block
-// through root, the World storage cursor the caller holds for the read.
+// through root, the World storage cursor the caller holds for the read. A
+// root block that storage lacks sets MissingRoot instead of failing, so a
+// batch can answer the other keys.
 func lookupObjectBodyFrom(ctx context.Context, ws WorldState, root *bucket_lookup.Cursor, objKey string) (*ObjectBody, error) {
 	// Acquire the requested object state for the body read.
 	out := &ObjectBody{ObjectKey: objKey}
@@ -233,13 +250,19 @@ func lookupObjectBodyFrom(ctx context.Context, ws WorldState, root *bucket_looku
 		defer followed.Release()
 		root = followed
 	}
+
+	// Fetch the root block. A store reports an absent root block either as
+	// not found or as block.ErrNotFound; both mean the object's data is lost.
 	_, bcs := root.BuildTransactionAtRef(nil, rootRef.GetRootRef())
 	body, keep, found, err := bcs.FetchWithKeep(ctx)
-	if err != nil {
+	if err != nil && !errors.Is(err, block.ErrNotFound) {
 		return nil, err
 	}
-	if found {
+	switch {
+	case found:
 		out.Body, out.keep = body, keep
+	case !rootRef.GetRootRef().GetEmpty():
+		out.MissingRoot = rootRef.GetRootRef().Clone()
 	}
 	return out, nil
 }

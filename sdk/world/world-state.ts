@@ -681,7 +681,8 @@ export class WorldStateResource extends Resource implements IWorldState {
    * getObjectBodies reads object root bodies from one World revision, in
    * request order. A body reports exists=false for a missing object. The
    * server streams large responses in pages. A write between pages restarts
-   * the read. A body too large for one page fails the read.
+   * the read. A body too large for one page, or an object whose root block
+   * is lost, fails the read.
    */
   public async getObjectBodies(
     objectKeys: string[],
@@ -717,6 +718,11 @@ export class WorldStateResource extends Resource implements IWorldState {
             `Object ${body.objectKey} has a ${body.withheldSize}-byte body, too large for one page.`,
           )
         }
+        if (body.missingRoot) {
+          throw new Error(
+            `Object ${body.objectKey} names a root block that storage no longer holds.`,
+          )
+        }
         bodies.push(body)
       }
     }
@@ -726,8 +732,9 @@ export class WorldStateResource extends Resource implements IWorldState {
   /**
    * getObjectBodyPages streams object root bodies in request order, one
    * budgeted page at a time, each with the World seqno it read. A body over
-   * the page budget arrives withheld, with withheldSize set and no body. On a read
-   * transaction every page reads the transaction's one revision.
+   * the page budget arrives withheld, with withheldSize set and no body. An
+   * object whose root block is lost arrives with missingRoot set and no body.
+   * On a read transaction every page reads the transaction's one revision.
    */
   public getObjectBodyPages(
     objectKeys: string[],
