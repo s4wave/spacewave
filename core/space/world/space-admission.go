@@ -60,8 +60,6 @@ type spaceAdmission struct {
 
 	// state is the lifecycle state.
 	state spaceAdmissionState
-	// localID is the queue callback's ID for the legacy matcher.
-	localID string
 	// pos is the operation's position in this device's chain once
 	// QueueOperation returned, which an installed checkpoint decides.
 	pos *sobject.SOOperationPosition

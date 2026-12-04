@@ -113,8 +113,8 @@ func (q *opQueue) execute(ctx context.Context, queued func(*spaceAdmission, stri
 // queueOperation requires a signer that publishes identity before a WorldOp
 // enters replay. An acknowledgment has no WorldOp for replay to attribute.
 func (q *opQueue) queueOperation(ctx context.Context, adm *spaceAdmission) (string, *sobject.SOOperationPosition, error) {
-	// Keep the original queue path for acknowledgments and legacy mode.
-	if adm.op == nil || adm.a.legacyReplayMatcher {
+	// Keep the original queue path for acknowledgments (which carry no WorldOp).
+	if adm.op == nil {
 		return q.so.QueueOperation(ctx, adm.op)
 	}
 

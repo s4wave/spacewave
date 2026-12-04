@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
 	"slices"
 	"strconv"
 	"testing"
@@ -65,7 +64,7 @@ func runInstallHeadSignedReplay(t *testing.T, ids [2]string, returnFirst, refuse
 		moves: newRootMoveQueue(false),
 		so:    so, opened: openedNow(), queue: &opQueue{},
 		le: logrus.NewEntry(logrus.New()), pages: block.NewPendingStore(block_mock.NewMockStore(0), 1<<20),
-		missing: make(map[string]struct{}), legacyReplayMatcher: os.Getenv(ReplayIdentityEnv) == "off",
+		missing:     make(map[string]struct{}),
 		replayState: &sobject.SOReplayState{State: &sobject.SOReplayState_CaughtUp{CaughtUp: &sobject.SOReplayCaughtUp{}}},
 	}
 	a.replay = &spaceReplay{a: a, base: &InnerState{}, stage: newReplayStage(a.pages)}
@@ -113,7 +112,7 @@ func runInstallHeadSignedReplay(t *testing.T, ids [2]string, returnFirst, refuse
 	id := ids[1]
 	current := sign(adm.op, id, 2, older.Hash, 3)
 	position := &sobject.SOOperationPosition{PeerId: so.GetPeerID().String(), Nonce: 2, OpHash: current.Hash}
-	if !a.legacyReplayMatcher && !adm.receipt.Publish(position) {
+	if !adm.receipt.Publish(position) {
 		t.Fatal("the signer did not publish the new position")
 	}
 
@@ -135,8 +134,8 @@ func runInstallHeadSignedReplay(t *testing.T, ids [2]string, returnFirst, refuse
 	fork := sign(adm.op, id, 2, older.Hash, 4)
 	fork.Data, fork.Refused = nil, "refused fork"
 	apply(1, fork)
-	if adm.state != admissionQueued || a.unmatched != nil {
-		t.Fatal("the fork refused the new write or left a cached refusal")
+	if adm.state != admissionQueued {
+		t.Fatal("the fork refused the new write")
 	}
 
 	// Let the actual wait clock expire without surrendering replay ownership.
@@ -158,15 +157,15 @@ func runInstallHeadSignedReplay(t *testing.T, ids [2]string, returnFirst, refuse
 	}
 	apply(2, current)
 	if adm.state != admissionDecided || adm.decision != want || adm.reason != current.Refused ||
-		!bytes.Equal(adm.hash, current.Hash) || len(a.pending) != 0 || a.unmatched != nil || a.headPositions != 3 {
-		t.Fatalf("exact replay = state %v, decision %v, reason %q, position %d, pending %d, cached %d",
-			adm.state, adm.decision, adm.reason, a.headPositions, len(a.pending), len(a.unmatched))
+		!bytes.Equal(adm.hash, current.Hash) || len(a.pending) != 0 || a.headPositions != 3 {
+		t.Fatalf("exact replay = state %v, decision %v, reason %q, position %d, pending %d",
+			adm.state, adm.decision, adm.reason, a.headPositions, len(a.pending))
 	}
 
 	// Queue completion cannot overwrite replay's earlier decision.
 	if !returnFirst {
 		a.queued(adm, id, position, nil)
-		if adm.decision != want || adm.reason != current.Refused || len(a.pending) != 0 || a.unmatched != nil {
+		if adm.decision != want || adm.reason != current.Refused || len(a.pending) != 0 {
 			t.Fatal("queue completion changed the replay outcome")
 		}
 	}
@@ -186,7 +185,6 @@ func runInstallHeadSignedReplay(t *testing.T, ids [2]string, returnFirst, refuse
 // covers admissions queued before the install and those whose QueueOperation
 // returns after it.
 func TestInstallDecidesCoveredAdmissions(t *testing.T) {
-	testRefusalPeer := peer.ID("local-peer")
 	const peer = "local-peer"
 	hash := func(nonce uint64) []byte { return []byte("op-" + strconv.FormatUint(nonce, 10)) }
 	pos := func(nonce uint64) *sobject.SOOperationPosition {
@@ -416,82 +414,6 @@ func TestInstallDecidesCoveredAdmissions(t *testing.T) {
 	install(a, checkpoint(2, pos(4), &sobject.SOCheckpointOutcomes{}))
 	expect(t, "below a missing link", gap, admissionDecided, world.Undecided, world.ErrDurabilityUnknown)
 	expect(t, "on the walk above a missing link", proven, admissionCovered, 0, nil)
-
-	// Replay of a data-less refusal and the queue callback may arrive in
-	// either order. Force the split between Apply's match and noteUnmatched
-	// without sleeping or letting a checkpoint decide the admission.
-	for _, order := range []string{"callback between match and note", "replay before callback", "fork after callback", "fork before callback"} {
-		t.Run(order, func(t *testing.T) {
-			// Admit two writes with identical payloads but distinct identities.
-			so := &advancedSpace{peerID: testRefusalPeer}
-			a := &Adapter{so: so, legacyReplayMatcher: true}
-			decoy, target := admit(a, 7), admit(a, 7)
-			decoy.pos, target.pos = nil, nil
-			position := func(hash string) *sobject.SOOperationPosition {
-				return &sobject.SOOperationPosition{PeerId: so.GetPeerID().String(), Nonce: 7, OpHash: []byte(hash)}
-			}
-			a.queued(decoy, "same-payload", position("decoy"), nil)
-			queue := func() { a.queued(target, "signed-local-id", position("exact"), nil) }
-
-			// Run the two refusal steps Apply takes for a body-less entry.
-			refuse := func(hash string, between func()) {
-				op := &sobject.OrderedOperation{
-					Hash: []byte(hash), Refused: hash,
-					Inner: &sobject.SOOperationInner{PeerId: so.GetPeerID().String(), LocalId: "signed-local-id", Nonce: 7},
-				}
-				matched := a.match(op)
-				if between != nil {
-					between()
-				}
-
-				// Record the final replay position with the same dispatch as Apply.
-				pos := spacePosition{op: op, reason: op.Refused}
-				if matched != nil {
-					a.place(matched, pos, true)
-				} else {
-					a.noteUnmatched(op, pos)
-				}
-			}
-
-			// Exercise both arrival orders and both sides of a same-ID fork.
-			switch order {
-			case "callback between match and note":
-				refuse("exact", queue)
-			case "replay before callback":
-				refuse("exact", nil)
-				queue()
-			case "fork after callback":
-				queue()
-				refuse("fork", nil)
-				expect(t, "fork must not refuse target", target, admissionQueued, world.Undecided, nil)
-				refuse("exact", nil)
-			case "fork before callback":
-				refuse("fork", nil)
-				queue()
-				expect(t, "cached fork must not refuse target", target, admissionQueued, world.Undecided, nil)
-				refuse("exact", nil)
-			}
-
-			// WaitDecided must be ready without any other replay or install.
-			select {
-			case <-target.done:
-				expect(t, "exact refusal", target, admissionDecided, world.Rejected, sobject.ErrRejectedOp)
-				if target.reason != "exact" {
-					t.Fatalf("target refused by %q, want exact operation", target.reason)
-				}
-			default:
-				t.Fatal("exact refusal did not wake the admission")
-			}
-			// The rejection must survive both public waits without a success seqno.
-			if decision, err := target.WaitDecided(t.Context()); decision != world.Rejected || !errors.Is(err, sobject.ErrRejectedOp) {
-				t.Fatalf("WaitDecided returned %v, %v for a refused operation", decision, err)
-			}
-			if seqno, err := target.WaitDurable(t.Context()); seqno != 0 || !errors.Is(err, sobject.ErrRejectedOp) {
-				t.Fatalf("WaitDurable returned %d, %v for a refused operation", seqno, err)
-			}
-			expect(t, "same-payload admission", decoy, admissionQueued, world.Undecided, nil)
-		})
-	}
 
 	// An adjacent checkpoint proves the exact tip even if replay never held
 	// its body. It does not prove a fork or turn a refusal into success.

@@ -25,22 +25,9 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// ReplayIdentityEnv selects the legacy matcher when set to "off" at open.
-const ReplayIdentityEnv = "SPACEWAVE_WORLD_REPLAY_IDENTITY"
-
-// OrderedHoldEnv selects durable admission holds when set to "off" at open.
-// Otherwise BlockWriteOrderer lets the queued state write flush its hold too.
-const OrderedHoldEnv = "SPACEWAVE_WORLD_ORDERED_HOLD"
-
 // DeferredRootMoveEnv selects, when set to "on" at open, admission root moves
 // that land in the admission's durable step instead of the committer's turn.
 const DeferredRootMoveEnv = "SPACEWAVE_WORLD_DEFERRED_ROOT_MOVE"
-
-// RefusalHandoffEnv selects local-ID-only legacy refusals when "off" at startup.
-const RefusalHandoffEnv = "SPACEWAVE_WORLD_REFUSAL_HANDOFF"
-
-// refusalHandoffOff selects the previous refusal path at startup.
-var refusalHandoffOff = os.Getenv(RefusalHandoffEnv) == "off"
 
 // Adapter implements the Space's replay body and World authority.
 //
@@ -119,11 +106,9 @@ type Adapter struct {
 	pending []*spaceAdmission
 	// fences maps applied fence hashes to answers.
 	fences map[string]*spaceFence
-	// legacyReplayMatcher selects the pre-receipt replay and queue paths.
-	legacyReplayMatcher bool
 	// expectWrites enables ExpectedWrite when signer receipts are available.
 	expectWrites bool
-	// orderedHolds selects write ordering for holdAdmitted; see OrderedHoldEnv.
+	// orderedHolds selects write ordering for holdAdmitted when the store supports it.
 	orderedHolds bool
 	// deferMoves queues the admission root moves for the durable step; see
 	// DeferredRootMoveEnv.
@@ -133,8 +118,6 @@ type Adapter struct {
 	// heldUnknown logs once that the store cannot report held blocks, so the
 	// admission root moves land in the turn.
 	heldUnknown sync.Once
-	// unmatched holds early refusals only in legacy mode.
-	unmatched map[string]spacePosition
 	// cover records installed checkpoint coverage, nil before the first install.
 	cover *checkpointCover
 	// reportable is the installed head whose retained roots are held, which
@@ -227,24 +210,23 @@ func NewAdapter(le *logrus.Entry, so sobject.SharedObject, opts AdapterOptions) 
 
 	// Share page buffering and decoding between serving and replay.
 	store := so.GetBlockStore()
-	orderedHolds := os.Getenv(OrderedHoldEnv) != "off" && (sobject.OrdersBlockWrites(so) || forceOrderedHolds.Load())
+	orderedHolds := sobject.OrdersBlockWrites(so) || forceOrderedHolds.Load()
 	a := &Adapter{
-		le:                  le,
-		opened:              make(chan struct{}),
-		so:                  so,
-		opts:                opts,
-		bucketID:            store.GetID(),
-		cursors:             cursorcodec.New(le, opts.Bus, opts.StepFactorySet, store.GetDecodedBlockCache(), !opts.transient),
-		pages:               block.NewPendingStore(store, opts.MaxPendingBytes),
-		queue:               &opQueue{so: so},
-		missing:             make(map[string]struct{}),
-		legacyReplayMatcher: os.Getenv(ReplayIdentityEnv) == "off",
-		expectWrites:        os.Getenv(ReplayIdentityEnv) != "off" && os.Getenv(ExpectWriteEnv) != "off",
-		orderedHolds:        orderedHolds,
-		moves:               newRootMoveQueue(orderedHolds),
-		deferMoves:          !opts.transient && (os.Getenv(DeferredRootMoveEnv) == "on" || forceDeferredMoves.Load()),
-		fences:              make(map[string]*spaceFence),
-		held:                make(map[string]*block.BlockRef),
+		le:           le,
+		opened:       make(chan struct{}),
+		so:           so,
+		opts:         opts,
+		bucketID:     store.GetID(),
+		cursors:      cursorcodec.New(le, opts.Bus, opts.StepFactorySet, store.GetDecodedBlockCache(), !opts.transient),
+		pages:        block.NewPendingStore(store, opts.MaxPendingBytes),
+		queue:        &opQueue{so: so},
+		missing:      make(map[string]struct{}),
+		expectWrites: os.Getenv(ExpectWriteEnv) != "off",
+		orderedHolds: orderedHolds,
+		moves:        newRootMoveQueue(orderedHolds),
+		deferMoves:   !opts.transient && (os.Getenv(DeferredRootMoveEnv) == "on" || forceDeferredMoves.Load()),
+		fences:       make(map[string]*spaceFence),
+		held:         make(map[string]*block.BlockRef),
 
 		cursorWorlds:     rootSet{name: RootReplayCursor},
 		pendingWorlds:    rootSet{name: RootPending},
@@ -773,8 +755,6 @@ func (a *Adapter) Apply(ctx context.Context, index int, op *sobject.OrderedOpera
 	// Publish decisions only after accounting for missing operations.
 	if adm != nil {
 		a.place(adm, pos, adopt == nil)
-	} else if a.legacyReplayMatcher {
-		a.noteUnmatched(op, pos)
 	}
 	if err := a.noteFence(ctx, op, pos); err != nil {
 		return "", err
@@ -1264,21 +1244,17 @@ func (a *Adapter) match(op *sobject.OrderedOperation) *spaceAdmission {
 		return nil
 	}
 
-	// Use receipts for exact attribution, retaining the legacy fallback.
+	// Match the admission by its published signed receipt hash.
 	var out *spaceAdmission
-	if a.legacyReplayMatcher {
-		out = a.matchLegacy(op)
-	} else {
-		a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-			for _, adm := range a.pending {
-				if adm.receipt.MatchesHash(op.Hash) {
-					adm.hash = slices.Clone(op.Hash)
-					out = adm
-					return
-				}
+	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		for _, adm := range a.pending {
+			if adm.receipt.MatchesHash(op.Hash) {
+				adm.hash = slices.Clone(op.Hash)
+				out = adm
+				return
 			}
-		})
-	}
+		}
+	})
 	if out != nil {
 		return out
 	}
@@ -1288,88 +1264,6 @@ func (a *Adapter) match(op *sobject.OrderedOperation) *spaceAdmission {
 		out = a.adoptReplayedLocked(op)
 	})
 	return out
-}
-
-// matchLegacy is the matcher used before the signer published receipts.
-func (a *Adapter) matchLegacy(op *sobject.OrderedOperation) *spaceAdmission {
-	// Body-less refusals use the callback identity at noteUnmatched.
-	if !refusalHandoffOff && op.Refused != "" {
-		return nil
-	}
-
-	// Match a previously placed hash or a candidate still waiting for replay.
-	var out *spaceAdmission
-	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		for _, adm := range a.pending {
-			if adm.hash != nil {
-				if bytes.Equal(adm.hash, op.Hash) {
-					out = adm
-					return
-				}
-				continue
-			}
-			localMatch := adm.localID != "" && adm.localID == op.Inner.GetLocalId()
-			dataMatch := adm.localID == "" && op.Data != nil && bytes.Equal(adm.op, op.Data)
-			if adm.state == admissionQueued && adm.op != nil && (localMatch || dataMatch) {
-				adm.hash = slices.Clone(op.Hash)
-				out = adm
-				return
-			}
-		}
-	})
-	return out
-}
-
-// unmatchedRefusalKey uses signed hashes, or fork-ambiguous local IDs in legacy mode.
-func unmatchedRefusalKey(localID string, hash []byte) string {
-	if refusalHandoffOff {
-		return localID
-	}
-	return string(hash)
-}
-
-// noteUnmatched hands a legacy refusal to its matching admission or caches it
-// for the queue callback, whichever acquires bcast first.
-func (a *Adapter) noteUnmatched(op *sobject.OrderedOperation, pos spacePosition) {
-	// A local refusal must name an exact operation.
-	if pos.reason == "" || op.Inner.GetPeerId() != a.so.GetPeerID().String() {
-		return
-	}
-	localID := op.Inner.GetLocalId()
-	if !refusalHandoffOff && (localID == "" || len(op.Hash) == 0) {
-		return
-	}
-
-	// Find the admission or leave the refusal in the same lock section that
-	// queued uses to publish the operation's identity and check the cache.
-	var target *spaceAdmission
-	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		// The queue callback may already have returned since Apply looked.
-		if !refusalHandoffOff {
-			for _, adm := range a.pending {
-				if adm.localID == localID && bytes.Equal(adm.pos.GetOpHash(), op.Hash) {
-					target = adm
-					return
-				}
-			}
-		}
-
-		// Let the later queue callback consume the refusal if it needs it.
-		if a.unmatched == nil {
-			a.unmatched = make(map[string]spacePosition)
-		}
-		a.unmatched[unmatchedRefusalKey(localID, op.Hash)] = pos
-	})
-
-	// Refuse only the matching admission, outside the broadcast lock.
-	if target != nil {
-		a.rejectAdmission(target, pos.reason)
-	}
-}
-
-// rejectAdmission reports this operation's replay refusal to its waiter.
-func (a *Adapter) rejectAdmission(adm *spaceAdmission, reason string) {
-	a.decide([]*spaceAdmission{adm}, world.Rejected, reason, errors.Wrap(sobject.ErrRejectedOp, reason))
 }
 
 // getCandidate returns the admission's candidate, or nil for none.
@@ -1507,30 +1401,16 @@ func (a *Adapter) queued(adm *spaceAdmission, localID string, pos *sobject.SOOpe
 		return
 	}
 
-	// Reconcile the durable position against replay refusal and checkpoint proof.
-	var refused *spacePosition
+	// Reconcile the durable position against checkpoint coverage proof.
 	var outcome coverOutcome
 	var installedHead bool
 	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		// Retain coverage proof and complete legacy callback attribution.
+		// Retain coverage proof and check the installed checkpoint.
 		adm.pos = pos
-		if a.legacyReplayMatcher {
-			adm.localID = localID
-			key := unmatchedRefusalKey(localID, pos.GetOpHash())
-			if replayed, ok := a.unmatched[key]; ok && (refusalHandoffOff || replayed.op.Inner.GetLocalId() == localID) {
-				delete(a.unmatched, key)
-				refused = &replayed
-				return
-			}
-		}
-
-		// Check the installed checkpoint only when replay did not answer.
 		outcome = a.coverLocked(adm)
 		installedHead = outcome == coverApplied && a.acceptHeight >= a.cover.height
 	})
 	switch {
-	case refused != nil:
-		a.rejectAdmission(adm, refused.reason)
 	case outcome == coverRefused:
 		a.decideCovered([]*spaceAdmission{adm}, nil)
 	case outcome == coverUnknown:
