@@ -19,18 +19,25 @@ import (
 // member, adopting a checkpoint through the host's verifier checks no
 // signature it already checked, and the snapshots sharing a keyring decode a
 // checkpoint once. The timing bounds compare two costs measured in the same
-// run, so they hold on a slow or loaded machine.
+// run, so they hold on a slow or loaded machine, and apply only at the large
+// size: at ten rounds each cost is a few hundred microseconds, inside the
+// noise of a race-enabled runner.
 func TestStateChangeScales(t *testing.T) {
 	// Ten writers, as a roster of ten devices.
 	peers := createMockPeers(t, 10)
 	keys := mustPrivKeys(t, peers)
-	for _, size := range []struct{ rounds, dataBytes int }{{10, 512}, {200, 64 << 10}} {
+	for _, size := range []struct {
+		rounds, dataBytes int
+		timed             bool
+	}{{10, 512, false}, {200, 64 << 10, true}} {
 		state := buildRoundsState(t, peers, keys, size.rounds)
 		roster := state.GetConfig().TrimRoster()
 		n := len(state.GetOps())
 
 		// The stable point is every round but the last, as the walk per
-		// member finds, and costs less than the order it follows.
+		// member finds. It is one pass over the order, about the order's own
+		// cost, so it must stay under twice the order: computing the order
+		// again and walking once per member costs the order plus ten walks.
 		set := mustOperationSet(t, state)
 		stable := set.StablePoint(roster)
 		if want := referenceStablePoint(set, roster); len(stable) != n-len(peers) || !slices.EqualFunc(stable, want, bytes.Equal) {
@@ -38,8 +45,8 @@ func TestStateChangeScales(t *testing.T) {
 		}
 		orderDur := fastest(func() { set.placeOrder() })
 		stableDur := fastest(func() { set.StablePoint(roster) })
-		if stableDur >= orderDur {
-			t.Fatalf("over %d operations the stable point took %v after an order of %v; want less", n, stableDur, orderDur)
+		if size.timed && stableDur >= 2*orderDur {
+			t.Fatalf("over %d operations the stable point took %v after an order of %v; want under twice the order", n, stableDur, orderDur)
 		}
 
 		// A checkpoint over half the stable prefix, adopted through the
@@ -78,7 +85,7 @@ func TestStateChangeScales(t *testing.T) {
 		if !viaHost.EqualVT(verifying) || len(viaHost.GetOps()) != n-len(stable)/2 {
 			t.Fatalf("over %d operations adoption through the host kept %d, verifying kept %d; want %d", n, len(viaHost.GetOps()), len(verifying.GetOps()), n-len(stable)/2)
 		}
-		if hostDur*4 >= verifyDur {
+		if size.timed && hostDur*4 >= verifyDur {
 			t.Fatalf("over %d operations adoption through the host took %v, verifying every operation %v; want under a quarter", n, hostDur, verifyDur)
 		}
 
