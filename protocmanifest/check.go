@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/aperturerobotics/common/protogen"
+	protogen_cache "github.com/aperturerobotics/common/protogen/cache"
 	"github.com/pkg/errors"
 )
 
@@ -38,7 +39,7 @@ func Check(moduleDir string) error {
 	}
 
 	// Load the manifest and require that run's inventory.
-	cache, err := protogen.LoadCache(filepath.Join(moduleDir, protogen.DefaultCacheFile))
+	cache, err := protogen_cache.LoadCache(filepath.Join(moduleDir, protogen.DefaultCacheFile))
 	if err != nil {
 		return errors.Wrap(err, "load "+protogen.DefaultCacheFile)
 	}
@@ -65,8 +66,8 @@ func Check(moduleDir string) error {
 }
 
 // defaultRunKey identifies the manifest run bun run gen writes from moduleDir.
-// It matches protogen's run key for a generate from the module root: the
-// module path, the project's generate languages, and the default "./*.proto"
+// It is protogen's run key for a generate from the module root: the module
+// path, the project's generate languages, and the default "./*.proto"
 // targets. The project path is "." because bun run gen runs in the module root.
 func defaultRunKey(moduleDir string) (string, string, error) {
 	// Read the module path and the languages package.json selects.
@@ -81,33 +82,27 @@ func defaultRunKey(moduleDir string) (string, string, error) {
 		return "", "", errors.Wrap(err, "read generate languages")
 	}
 
-	// Hash the same selection the generator uses as its run key.
-	key := protogen.HashProtocFlags([]string{
-		modulePath,
-		".",
-		strings.Join(langs.Names(), ","),
-		protogen.HashProtocFlags(cfg.Targets, ""),
-		protogen.HashProtocFlags(cfg.Exclude, ""),
-	}, "")
+	// Key the same selection the generator uses, from the module root.
+	key := protogen_cache.RunKey(modulePath, ".", moduleDir, langs.Names(), cfg.Targets, cfg.Exclude)
 	return key, modulePath, nil
 }
 
 // mismatchedPackages returns package keys whose recorded hash or proto list
 // differs from the tracked files, and run entries whose sources are gone.
-func mismatchedPackages(moduleDir, modulePath string, run *protogen.RunCache, files []string) ([]string, error) {
+func mismatchedPackages(moduleDir, modulePath string, run *protogen_cache.RunCache, files []string) ([]string, error) {
 	// Group tracked schemas by directory in discovery order.
 	byDir := make(map[string][]string)
 	seen := make(map[string]struct{}, len(files))
 	for _, file := range files {
 		dir := filepath.Dir(file)
 		byDir[dir] = append(byDir[dir], file)
-		seen[protogen.GetPackageKey(modulePath, file)] = struct{}{}
+		seen[protogen_cache.GetPackageKey(modulePath, file)] = struct{}{}
 	}
 
 	// Ask the generator whether each discovered package still matches.
 	stale := make([]string, 0)
 	for _, group := range byDir {
-		pkg := protogen.GetPackageKey(modulePath, group[0])
+		pkg := protogen_cache.GetPackageKey(modulePath, group[0])
 		needs, err := run.NeedsRegeneration(pkg, group, moduleDir, run.ProtocFlagsHash, run.ToolVersions, false)
 		if err != nil {
 			return nil, errors.Wrap(err, "hash "+pkg)
@@ -133,7 +128,7 @@ func mismatchedPackages(moduleDir, modulePath string, run *protogen.RunCache, fi
 
 // protoFilesExist reports whether any recorded proto file is still on disk.
 // A generate run keeps such an entry, so the check must not reject it.
-func protoFilesExist(info *protogen.PackageInfo, moduleDir string) bool {
+func protoFilesExist(info *protogen_cache.PackageInfo, moduleDir string) bool {
 	if info == nil {
 		return false
 	}

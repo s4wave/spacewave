@@ -28,6 +28,8 @@ github.com/aperturerobotics/cli v1.1.1-0.20261120062312-a99f7a253ca1 h1:mu8bU+ZH
 github.com/aperturerobotics/cli v1.1.1-0.20261120062312-a99f7a253ca1/go.mod h1:1SZzsdyfNK4sMviqdMDvKFukCrtTK6XLvtSfqaSE/s8=
 github.com/aperturerobotics/common v0.38.5-0.20261118225926-2d4f4f877a91 h1:PyfQFeourKBuI7y7aK3Ni+G0Eh9x4gjhlrfH/NjrN7A=
 github.com/aperturerobotics/common v0.38.5-0.20261118225926-2d4f4f877a91/go.mod h1:ScP6os8RpgAhrC+jvlv7m8p6MfBgWLkcNM25lPFq6rc=
+github.com/aperturerobotics/common v0.38.5-0.20261204201402-7a830351f5b5 h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=
+github.com/aperturerobotics/common v0.38.5-0.20261204201402-7a830351f5b5/go.mod h1:ILYhJ3+ZS1L+2WqWsB9+a3rRJzcX2bSyVgfCb1loDIU=
 github.com/aperturerobotics/controllerbus v0.53.6-0.20261202125528-f4bbbe4e91c1 h1:Qz7ZMC5UAyzwHDcytlxSNDA0XlIXa/I051+psCn7Q1M=
 github.com/aperturerobotics/controllerbus v0.53.6-0.20261202125528-f4bbbe4e91c1/go.mod h1:60X5k6b9DYA+RmSwBmxrZ8O81CUrLojTzAld//Vz9xU=
 github.com/aperturerobotics/cpp-yamux v0.0.0-20261024231300-09c82549af7a h1:1+aqnPBdCps2DXBoiQ9q586iwJSacGXdK3QI3Rk+Wg8=
@@ -80,8 +82,8 @@ github.com/aperturerobotics/prometheus-lite v1.8.2-0.20261019050928-a707a2bc1598
 github.com/aperturerobotics/prometheus-lite v1.8.2-0.20261019050928-a707a2bc1598/go.mod h1:uH5K18PnXZF4/GKKtmq5r5a+LOX6C287zymAPXi4NPE=
 github.com/aperturerobotics/protobuf v0.0.0-20260203024654-8201686529c4 h1:4Dy3BAHh2kgVdHAqtlwcFsgY0kAwUe2m3rfFcaGwGQg=
 github.com/aperturerobotics/protobuf v0.0.0-20260203024654-8201686529c4/go.mod h1:tMgO7y6SJo/d9ZcvrpNqIQtdYT9de+QmYaHOZ4KnhOg=
-github.com/aperturerobotics/protobuf-go-lite v0.19.1-0.20261120061248-f1c7d6295149 h1:EIYfNEdpMrMIu0cpwCA2Vjx66SFO5b42utjkD9j6HAM=
-github.com/aperturerobotics/protobuf-go-lite v0.19.1-0.20261120061248-f1c7d6295149/go.mod h1:OoWp0DqYDPOCFHswO/z3H9jgEmDOwPJxxR9Meosb5zQ=
+github.com/aperturerobotics/protobuf-go-lite v0.19.1-0.20261204193230-3c51edbb3592 h1:54Q8CQ2NBPadfg6NuTMvQxxcGVKetQEzdmdnx13iUu0=
+github.com/aperturerobotics/protobuf-go-lite v0.19.1-0.20261204193230-3c51edbb3592/go.mod h1:OoWp0DqYDPOCFHswO/z3H9jgEmDOwPJxxR9Meosb5zQ=
 github.com/aperturerobotics/saucer v0.0.0-20260317232052-4db05a4e0b4c h1:32+9phqiA+X/w4YAT3sP8DyhfP81mo3k6v/RI/t1qGk=
 github.com/aperturerobotics/saucer v0.0.0-20260317232052-4db05a4e0b4c/go.mod h1:L9/rUdjzzI9mMWKJcbh7T8LSQ43JKwrxYv4I2i2YsY4=
 github.com/aperturerobotics/starpc v0.52.4-0.20261120055505-a231db0c7226 h1:JhUWtfWRLmLKHlLtC+q/m8SGAF6mmCKDdmfJhwgrRJc=

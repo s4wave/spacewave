@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/aperturerobotics/common/protogen"
+	protogen_cache "github.com/aperturerobotics/common/protogen/cache"
 	"github.com/pkg/errors"
 )
 
@@ -92,14 +93,14 @@ func writeManifest(root string) error {
 	if err != nil {
 		return err
 	}
-	run := protogen.NewRunCache()
-	pkg := protogen.GetPackageKey(modulePath, "demo.proto")
+	run := protogen_cache.NewRunCache()
+	pkg := protogen_cache.GetPackageKey(modulePath, "demo.proto")
 	if err := run.UpdatePackage(pkg, []string{"demo.proto"}, []string{"demo.pb.go"}, root); err != nil {
 		return errors.Wrap(err, "hash demo.proto")
 	}
 
 	// Save the inventory under the default generate run.
-	cache := protogen.NewCache()
+	cache := protogen_cache.NewCache()
 	cache.Runs[runKey] = run
 	return cache.Save(filepath.Join(root, protogen.DefaultCacheFile))
 }
