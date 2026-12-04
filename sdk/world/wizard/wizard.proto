@@ -190,6 +190,22 @@ message ObjectWizard {
   string description = 13;
 }
 
+// CreateObjectOpArgs is the operation data the app sends to create an object
+// through a wizard's create_op_id when the app has no builder of its own for
+// that operation, as for every plugin's. The plugin's create operation either
+// decodes this message or declares its own with these field numbers and types,
+// so a plugin ships a wizard without an app change.
+message CreateObjectOpArgs {
+  // ObjectKey is the key the app chose for the new object.
+  string object_key = 1;
+  // Name is the display name the person entered.
+  string name = 2;
+  // Timestamp is the creation time.
+  .google.protobuf.Timestamp timestamp = 3;
+  // ConfigData is the wizard's configuration, empty outside a wizard flow.
+  bytes config_data = 4;
+}
+
 // WizardState is the block state for a persistent wizard object.
 // Stored as the world object block for wizard/* type objects.
 message WizardState {

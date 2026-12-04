@@ -671,6 +671,57 @@ func (x *ObjectWizard) GetDescription() string {
 	return ""
 }
 
+// CreateObjectOpArgs is the operation data the app sends to create an object
+// through a wizard's create_op_id when the app has no builder of its own for
+// that operation, as for every plugin's. The plugin's create operation either
+// decodes this message or declares its own with these field numbers and types,
+// so a plugin ships a wizard without an app change.
+type CreateObjectOpArgs struct {
+	unknownFields []byte
+	// ObjectKey is the key the app chose for the new object.
+	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
+	// Name is the display name the person entered.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// Timestamp is the creation time.
+	Timestamp *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+	// ConfigData is the wizard's configuration, empty outside a wizard flow.
+	ConfigData []byte `protobuf:"bytes,4,opt,name=config_data,json=configData,proto3" json:"configData,omitempty"`
+}
+
+func (x *CreateObjectOpArgs) Reset() {
+	*x = CreateObjectOpArgs{}
+}
+
+func (*CreateObjectOpArgs) ProtoMessage() {}
+
+func (x *CreateObjectOpArgs) GetObjectKey() string {
+	if x != nil {
+		return x.ObjectKey
+	}
+	return ""
+}
+
+func (x *CreateObjectOpArgs) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CreateObjectOpArgs) GetTimestamp() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Timestamp
+	}
+	return nil
+}
+
+func (x *CreateObjectOpArgs) GetConfigData() []byte {
+	if x != nil {
+		return x.ConfigData
+	}
+	return nil
+}
+
 // WizardState is the block state for a persistent wizard object.
 // Stored as the world object block for wizard/* type objects.
 type WizardState struct {
@@ -1220,6 +1271,25 @@ func (m *ObjectWizard) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *CreateObjectOpArgs) CloneVT() *CreateObjectOpArgs {
+	if m == nil {
+		return (*CreateObjectOpArgs)(nil)
+	}
+	r := new(CreateObjectOpArgs)
+	r.ObjectKey = m.ObjectKey
+	r.Name = m.Name
+	r.Timestamp = protobuf_go_lite.CloneVTValue(m.Timestamp)
+	r.ConfigData = protobuf_go_lite.CloneBytes(m.ConfigData)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *CreateObjectOpArgs) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *WizardState) CloneVT() *WizardState {
 	if m == nil {
 		return (*WizardState)(nil)
@@ -1708,6 +1778,35 @@ func (this *ObjectWizard) EqualVT(that *ObjectWizard) bool {
 
 func (this *ObjectWizard) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*ObjectWizard)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *CreateObjectOpArgs) EqualVT(that *CreateObjectOpArgs) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ObjectKey != that.ObjectKey {
+		return false
+	}
+	if this.Name != that.Name {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Timestamp, that.Timestamp) {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.ConfigData, that.ConfigData) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *CreateObjectOpArgs) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*CreateObjectOpArgs)
 	if !ok {
 		return false
 	}
@@ -2901,6 +3000,76 @@ func (x *ObjectWizard) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the CreateObjectOpArgs message to JSON.
+func (x *CreateObjectOpArgs) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ObjectKey != "" || s.HasField("objectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("objectKey")
+		s.WriteString(x.ObjectKey)
+	}
+	if x.Name != "" || s.HasField("name") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("name")
+		s.WriteString(x.Name)
+	}
+	if x.Timestamp != nil || s.HasField("timestamp") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("timestamp")
+		x.Timestamp.MarshalProtoJSON(s.WithField("timestamp"))
+	}
+	if len(x.ConfigData) > 0 || s.HasField("configData") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("configData")
+		s.WriteBytes(x.ConfigData)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the CreateObjectOpArgs to JSON.
+func (x *CreateObjectOpArgs) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the CreateObjectOpArgs message from JSON.
+func (x *CreateObjectOpArgs) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "object_key", "objectKey":
+			s.AddField("object_key")
+			x.ObjectKey = s.ReadString()
+		case "name":
+			s.AddField("name")
+			x.Name = s.ReadString()
+		case "timestamp":
+			if s.ReadNil() {
+				x.Timestamp = nil
+				return
+			}
+			x.Timestamp = &timestamppb.Timestamp{}
+			x.Timestamp.UnmarshalProtoJSON(s.WithField("timestamp", true))
+		case "config_data", "configData":
+			s.AddField("config_data")
+			x.ConfigData = s.ReadBytes()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the CreateObjectOpArgs from JSON.
+func (x *CreateObjectOpArgs) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the WizardState message to JSON.
 func (x *WizardState) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -4035,6 +4204,63 @@ func (m *ObjectWizard) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *CreateObjectOpArgs) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *CreateObjectOpArgs) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *CreateObjectOpArgs) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ConfigData) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.ConfigData)
+		i--
+		dAtA[i] = 0x22
+	}
+	if m.Timestamp != nil {
+		size, err := m.Timestamp.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.Name) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Name)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.ObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ObjectKey)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *WizardState) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -4544,6 +4770,23 @@ func (m *ObjectWizard) SizeVT() (n int) {
 	return n
 }
 
+func (m *CreateObjectOpArgs) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ObjectKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Name)
+	if m.Timestamp != nil {
+		l = m.Timestamp.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.ConfigData)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *WizardState) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -4961,6 +5204,32 @@ func (x *ObjectWizard) MarshalProtoText() string {
 }
 
 func (x *ObjectWizard) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *CreateObjectOpArgs) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "CreateObjectOpArgs")
+	if x.ObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.ObjectKey)
+	}
+	if x.Name != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "name")
+		protobuf_go_lite.TextWriteString(&sb, x.Name)
+	}
+	if x.Timestamp != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "timestamp")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Timestamp)
+	}
+	if len(x.ConfigData) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "config_data")
+		protobuf_go_lite.TextWriteBytes(&sb, x.ConfigData)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *CreateObjectOpArgs) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -6204,6 +6473,92 @@ func (m *ObjectWizard) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Description = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *CreateObjectOpArgs) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: CreateObjectOpArgs: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: CreateObjectOpArgs: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ObjectKey = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Name", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Name = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Timestamp", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Timestamp == nil {
+				m.Timestamp = &timestamppb.Timestamp{}
+			}
+			if err := m.Timestamp.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ConfigData", wireType)
+			}
+			m.ConfigData, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.ConfigData, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -9,10 +9,9 @@ describe('normalizeObjectWizards', () => {
   it('filters non-creatable entries and deduplicates by type ID', () => {
     const wizards: ObjectWizard[] = [
       {
-        typeId: 'bldr/web/fetch/service',
-        displayName: 'spacewave-core',
-        createOpId: 'Developer',
-        keyPrefix: '/b/pkg/fetch',
+        typeId: 'example/record',
+        displayName: 'Record',
+        createOpId: 'example/record/create',
       },
       {
         typeId: 'canvas',
@@ -40,6 +39,20 @@ describe('normalizeObjectWizards', () => {
         keyPrefix: 'canvas/',
       },
     ])
+  })
+
+  it('keeps a plugin wizard whose create op the app does not build', () => {
+    const wizards: ObjectWizard[] = [
+      {
+        typeId: 'scene',
+        displayName: 'Scene',
+        createOpId: 'spacewave/scene/create',
+        keyPrefix: 'scene/',
+        pluginId: 'spacewave-scene',
+      },
+    ]
+
+    expect(normalizeObjectWizards(wizards)).toEqual(wizards)
   })
 
   it('keeps persistent wizards without a local create-op builder', () => {

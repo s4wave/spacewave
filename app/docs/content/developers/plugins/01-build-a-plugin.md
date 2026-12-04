@@ -69,8 +69,12 @@ it.
 A second argument lists object wizards. Each one adds an entry to the Space's
 Create Object list while the plugin runs. Its `createOpId` names the World
 operation that creates the object, and `keyPrefix` and `defaultNamePattern`
-choose its key and name. The app builds that operation from the builder
-registered for `createOpId` in `app/space/create-op-builders.ts`.
+choose its key and name. The app sends that operation a `CreateObjectOpArgs`
+message from `@s4wave/sdk/world/wizard/wizard.pb.js`: the new object's key in
+field 1, its name in field 2, the creation time in field 3, and any wizard
+configuration in field 4. Decode it in the operation's handler, or give the
+operation's own message those field numbers and types, as the Scenes plugin's
+`CreateSceneOp` does.
 
 If the plugin's Quickstart creates a Space, return the required plugin IDs and
 the index path from the Quickstart. Spacewave saves them in the Space settings,

@@ -543,6 +543,45 @@ export const ObjectWizard: MessageType<ObjectWizard> =
   )
 
 /**
+ * CreateObjectOpArgs is the operation data the app sends to create an object
+ * through a wizard's create_op_id when the app has no builder of its own for
+ * that operation, as for every plugin's. The plugin's create operation either
+ * decodes this message or declares its own with these field numbers and types,
+ * so a plugin ships a wizard without an app change.
+ *
+ * @generated from message s4wave.wizard.CreateObjectOpArgs
+ */
+export interface CreateObjectOpArgs {
+  /**
+   * ObjectKey is the key the app chose for the new object.
+   */
+  objectKey?: string
+  /**
+   * Name is the display name the person entered.
+   */
+  name?: string
+  /**
+   * Timestamp is the creation time.
+   */
+  timestamp?: Date
+  /**
+   * ConfigData is the wizard's configuration, empty outside a wizard flow.
+   */
+  configData?: Uint8Array
+}
+
+export const CreateObjectOpArgs: MessageType<CreateObjectOpArgs> =
+  /* @__PURE__ */ createMessageType<CreateObjectOpArgs>(
+    's4wave.wizard.CreateObjectOpArgs',
+    () => [
+      [1, 'object_key', 9],
+      [2, 'name', 9],
+      [3, 'timestamp', 11, 0, Timestamp.codec],
+      [4, 'config_data', 12],
+    ],
+  )
+
+/**
  * WizardState is the block state for a persistent wizard object.
  * Stored as the world object block for wizard/* type objects.
  *

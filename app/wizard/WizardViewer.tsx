@@ -4,7 +4,7 @@ import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 import { useConfigEditor } from '@s4wave/web/configtype/useConfigEditor.js'
 import {
-  lookupCreateOpBuilder,
+  buildCreateOpData,
   buildForgeObjectKey,
   buildObjectKey,
 } from '../space/create-op-builders.js'
@@ -60,9 +60,8 @@ export function WizardViewer(props: ObjectViewerComponentProps) {
         // Check and save the draft and choose the key before the write
         // transaction opens, so it holds the writer only for the writes.
         const createOpId = targetWizard?.createOpId
-        const builder = createOpId && lookupCreateOpBuilder(createOpId)
-        if (!createOpId || !builder) {
-          throw new Error('No builder for this object type')
+        if (!createOpId) {
+          throw new Error('This object type has no create operation')
         }
         const name = ws.localName || state.name || ''
         const nameError = name
@@ -75,7 +74,12 @@ export function WizardViewer(props: ObjectViewerComponentProps) {
             ? buildForgeObjectKey
             : buildObjectKey
         )(ws.spaceWorld, state.targetKeyPrefix ?? '', name)
-        const opData = builder(key, name, state.configData)
+        const opData = buildCreateOpData(
+          createOpId,
+          key,
+          name,
+          state.configData,
+        )
         return {
           creates: [{ kind: 'op', opId: createOpId, opData }],
           target: { openKey: key, indexPath: key, name },

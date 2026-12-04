@@ -5126,7 +5126,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/world/wizard": {
-          "hash": "4422bda6ec32c16fda5a4f64f32d67471e87bfd85036dedf938b8cae68e8c6d0",
+          "hash": "783d784ff2a4eb74b0e72328557652207ecaeed35af56edd6d9761f6781bd5eb",
           "generatedFiles": [
             "sdk/world/wizard/wizard.pb.go",
             "sdk/world/wizard/wizard.pb.ts",

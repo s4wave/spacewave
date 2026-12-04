@@ -1,6 +1,5 @@
 import type { ObjectWizard } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import { isExperimentalCreatorVisible } from '../experimental-features.js'
-import { lookupCreateOpBuilder } from './create-op-builders.js'
 
 function getWizardScore(wizard: ObjectWizard): number {
   let score = 0
@@ -16,8 +15,7 @@ function getWizardScore(wizard: ObjectWizard): number {
 function isWizardCreatable(wizard: ObjectWizard): boolean {
   if (!wizard.typeId || !wizard.displayName) return false
   if (wizard.persistent && wizard.wizardTypeId) return true
-  if (!wizard.createOpId || !wizard.keyPrefix) return false
-  return !!lookupCreateOpBuilder(wizard.createOpId)
+  return !!wizard.createOpId && !!wizard.keyPrefix
 }
 
 // isObjectWizardVisible returns true when the wizard should be shown for the

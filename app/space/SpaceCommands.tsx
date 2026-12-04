@@ -23,7 +23,7 @@ import { normalizeObjectWizards } from './object-wizards.js'
 import { useListObjectWizards, useObjectWizards } from './useObjectWizards.js'
 import { useSpaceCreatesContext, type CreatePlan } from './useSpaceCreates.js'
 import {
-  lookupCreateOpBuilder,
+  buildCreateOpData,
   buildObjectKey,
   buildWizardObjectKey,
 } from './create-op-builders.js'
@@ -71,15 +71,13 @@ async function planCreate(
   }
 
   if (!wizard.createOpId || !wizard.keyPrefix || !wizard.typeId) return null
-  const builder = lookupCreateOpBuilder(wizard.createOpId)
-  if (!builder) return null
   const objectKey = await buildObjectKey(world, wizard.keyPrefix, name)
   return {
     name,
     objectKey,
     objectType: wizard.typeId,
     opId: wizard.createOpId,
-    opData: builder(objectKey, name),
+    opData: buildCreateOpData(wizard.createOpId, objectKey, name),
     persistent: false,
   }
 }

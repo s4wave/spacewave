@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { keysWorld } from '@s4wave/web/test/world-query.js'
+import { CreateComputersDashboardOp } from '@s4wave/sdk/device/device.pb.js'
+import { CreateSceneOp } from '@s4wave/sdk/scene/scene.pb.js'
+import { CreateObjectOpArgs } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 
 import {
+  buildCreateOpData,
   buildForgeObjectKey,
   buildObjectKey,
   buildWizardObjectKey,
-  lookupCreateOpBuilder,
 } from './create-op-builders.js'
 
 describe('buildObjectKey', () => {
@@ -69,14 +72,35 @@ describe('buildForgeObjectKey', () => {
   })
 })
 
-describe('lookupCreateOpBuilder', () => {
-  it('builds the Computers dashboard create op', () => {
-    expect(lookupCreateOpBuilder('spacewave/computers/create')).toBeDefined()
+describe('buildCreateOpData', () => {
+  it('encodes a built-in create op in its own message', () => {
+    const data = buildCreateOpData(
+      'spacewave/computers/create',
+      'computers/home',
+      'Home',
+    )
+    const op = CreateComputersDashboardOp.fromBinary(data)
+    expect(op.objectKey).toBe('computers/home')
+    expect(op.name).toBe('Home')
   })
 
-  it('does not own plugin-provided notes creation ops', () => {
-    expect(lookupCreateOpBuilder('notes/notebook/init')).toBeUndefined()
-    expect(lookupCreateOpBuilder('notes/docs/create')).toBeUndefined()
-    expect(lookupCreateOpBuilder('notes/blog/create')).toBeUndefined()
+  it('sends a plugin create op the shared args its message decodes', () => {
+    const configData = new Uint8Array([1, 2, 3])
+    const data = buildCreateOpData(
+      'spacewave/scene/create',
+      'scene/lobby-1',
+      'Lobby',
+      configData,
+    )
+    const args = CreateObjectOpArgs.fromBinary(data)
+    expect(args.objectKey).toBe('scene/lobby-1')
+    expect(args.name).toBe('Lobby')
+    expect(args.timestamp).toBeDefined()
+    expect(args.configData).toEqual(configData)
+
+    // The Scenes plugin decodes the same bytes as its own create op.
+    const scene = CreateSceneOp.fromBinary(data)
+    expect(scene.objectKey).toBe('scene/lobby-1')
+    expect(scene.name).toBe('Lobby')
   })
 })

@@ -15,18 +15,20 @@ import { ClusterCreateOp } from '@go/github.com/s4wave/spacewave/forge/cluster/c
 import { ForgeJobCreateOp } from '@s4wave/core/forge/job/job.pb.js'
 import { ForgeTaskCreateOp } from '@s4wave/core/forge/task/task.pb.js'
 import { CreateGitRepoWizardOp } from '@s4wave/core/git/git.pb.js'
-import { CreateSceneOp } from '@s4wave/sdk/scene/scene.pb.js'
-import { CreateSceneOpTypeID } from '@s4wave/sdk/scene/scene_typeid.pb.js'
+import { CreateObjectOpArgs } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 
 const CANVAS_INIT_OP_ID = 'space/world/init-canvas'
 
-export type BuildCreateOpFn = (
+type BuildCreateOpFn = (
   objectKey: string,
   name: string,
   configData?: Uint8Array,
 ) => Uint8Array
 
+// createOpBuilders encodes the built-in create operations, whose messages
+// predate CreateObjectOpArgs. Any other create operation, such as a plugin's,
+// receives CreateObjectOpArgs.
 const createOpBuilders = new Map<string, BuildCreateOpFn>([
   [
     CANVAS_INIT_OP_ID,
@@ -136,17 +138,25 @@ const createOpBuilders = new Map<string, BuildCreateOpFn>([
       })
     },
   ],
-  [
-    CreateSceneOpTypeID,
-    (objectKey, name) =>
-      CreateSceneOp.toBinary({ objectKey, name, timestamp: new Date() }),
-  ],
 ])
 
-export function lookupCreateOpBuilder(
+// buildCreateOpData encodes the createOpId operation that creates objectKey
+// named name. A built-in operation uses its own message; any other receives
+// CreateObjectOpArgs carrying the wizard's configData.
+export function buildCreateOpData(
   createOpId: string,
-): BuildCreateOpFn | undefined {
-  return createOpBuilders.get(createOpId)
+  objectKey: string,
+  name: string,
+  configData?: Uint8Array,
+): Uint8Array {
+  const build = createOpBuilders.get(createOpId)
+  if (build) return build(objectKey, name, configData)
+  return CreateObjectOpArgs.toBinary({
+    objectKey,
+    name,
+    timestamp: new Date(),
+    configData,
+  })
 }
 
 // The key builders read the taken keys under their candidate prefix from the
