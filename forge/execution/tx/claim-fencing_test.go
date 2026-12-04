@@ -7,6 +7,7 @@ import (
 
 	boilerplate_controller "github.com/aperturerobotics/controllerbus/example/boilerplate/controller"
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
+	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
@@ -202,6 +203,26 @@ func TestStaleWritesRejectedAfterReclaim(t *testing.T) {
 	}
 	if len(execution.GetValueSet().GetOutputs()) != 0 || len(execution.GetLogEntries()) != 0 {
 		t.Fatal("stale owner changed execution output or log state")
+	}
+
+	// Require a merged output to replace the one of the same name.
+	current := &forge_execution.Claim{ClaimId: "owner-2", Epoch: 2}
+	for _, bucketID := range []string{"first", "second"} {
+		setOutputs, err = NewTxSetOutputs(
+			forge_value.ValueSlice{forge_value.NewValueWithBucketRef("x", &bucket.ObjectRef{BucketId: bucketID})},
+			false,
+			current,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = f.apply(t, setOutputs); err != nil {
+			t.Fatalf("set output from %s: %v", bucketID, err)
+		}
+	}
+	outputs := f.execution(t).GetValueSet().GetOutputs()
+	if len(outputs) != 1 || outputs[0].GetBucketRef().GetBucketId() != "second" {
+		t.Fatalf("outputs after replacing x = %v, want one x from second", outputs)
 	}
 
 	// Complete the execution with its current claim.

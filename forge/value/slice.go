@@ -111,7 +111,9 @@ func (v ValueSlice) SortByName() {
 	block.SortNamedSubBlocks(v)
 }
 
-// Merge applies a second set of values while overwriting existing values.
+// Merge applies a second set of values, replacing the value of each name
+// it repeats in place and appending the rest, so each name appears once. It
+// writes into v's backing array.
 // Large value pointer sets are not expected.
 // Any large data-set should be held under a block DAG structure.
 func (v ValueSlice) Merge(vals ValueSlice) ValueSlice {
@@ -124,13 +126,14 @@ func (v ValueSlice) Merge(vals ValueSlice) ValueSlice {
 
 	// Replace matching values and append the rest, marking a needed sort.
 	for _, val := range vals {
-		// replace existing matching
+		// A held name keeps its place with the new value.
 		valName := val.GetName()
-		exi, exOk := m[valName]
-		if exOk {
+		if exi, exOk := m[valName]; exOk {
 			v[exi] = val
+			continue
 		}
-		// append otherwise
+
+		// A new name goes at the end until the sort.
 		m[valName] = len(v)
 		v = append(v, val)
 		doSort = true
