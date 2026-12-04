@@ -172,8 +172,8 @@ func TestInstallHeadRetriesRetainedHold(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
 		a := &Adapter{
-			rootLedger: rootLedger{moves: newRootMoveQueue(false)},
-			queue:      &opQueue{},
+			turnPipeline: turnPipeline{queue: &opQueue{}},
+			rootLedger:   rootLedger{moves: newRootMoveQueue(false)},
 			replayState: &sobject.SOReplayState{State: &sobject.SOReplayState_CaughtUp{
 				CaughtUp: &sobject.SOReplayCaughtUp{},
 			}},
@@ -1064,7 +1064,7 @@ func TestGatherLiveKeepsPublishableHeads(t *testing.T) {
 		return r
 	}
 	first, second, candidate := ref("first World"), ref("second World"), ref("candidate World")
-	a := &Adapter{queue: &opQueue{}, le: logrus.NewEntry(logrus.New())}
+	a := &Adapter{turnPipeline: turnPipeline{queue: &opQueue{}}, le: logrus.NewEntry(logrus.New())}
 	a.replay = &spaceReplay{a: a}
 	live := func(root *block.BlockRef) bool {
 		return slices.ContainsFunc(a.gatherLive().memory, root.EqualsRef)

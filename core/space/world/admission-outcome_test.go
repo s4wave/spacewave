@@ -61,14 +61,14 @@ func runInstallHeadSignedReplay(t *testing.T, ids [2]string, returnFirst, refuse
 	}
 	so := &advancedSpace{peerID: p.GetPeerID()}
 	a := &Adapter{
-		rootLedger:  rootLedger{moves: newRootMoveQueue(false)},
-		so:          so,
-		opened:      openedNow(),
-		queue:       &opQueue{},
-		le:          logrus.NewEntry(logrus.New()),
-		pages:       block.NewPendingStore(block_mock.NewMockStore(0), 1<<20),
-		missing:     make(map[string]struct{}),
-		replayState: &sobject.SOReplayState{State: &sobject.SOReplayState_CaughtUp{CaughtUp: &sobject.SOReplayCaughtUp{}}},
+		turnPipeline: turnPipeline{queue: &opQueue{}},
+		rootLedger:   rootLedger{moves: newRootMoveQueue(false)},
+		so:           so,
+		opened:       openedNow(),
+		le:           logrus.NewEntry(logrus.New()),
+		pages:        block.NewPendingStore(block_mock.NewMockStore(0), 1<<20),
+		missing:      make(map[string]struct{}),
+		replayState:  &sobject.SOReplayState{State: &sobject.SOReplayState_CaughtUp{CaughtUp: &sobject.SOReplayCaughtUp{}}},
 	}
 	a.replay = &spaceReplay{a: a, base: &InnerState{}, stage: newReplayStage(a.pages)}
 
@@ -475,7 +475,7 @@ func TestSettleAdoptsOnlyWhatTheMountShows(t *testing.T) {
 	set := newSettleSet()
 	localPeer := peer.ID("local-peer")
 	oldMount, newMount := &advancedSpace{peerID: localPeer}, &advancedSpace{peerID: localPeer}
-	oldA, newA := &Adapter{so: oldMount, settles: set}, &Adapter{so: newMount, settles: set}
+	oldA, newA := &Adapter{turnPipeline: turnPipeline{settles: set}, so: oldMount}, &Adapter{turnPipeline: turnPipeline{settles: set}, so: newMount}
 	peerID := localPeer.String()
 
 	// send admits a write on the old adapter and passes it to the signer, as
