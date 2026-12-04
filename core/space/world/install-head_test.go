@@ -1379,6 +1379,76 @@ func TestTrimKeepsImportGatheredBefore(t *testing.T) {
 	requireHeld("after the migrated install", migrated, page)
 }
 
+// TestTrimKeepsAdmissionHeldDuringGather checks, on a Volume that frees at
+// once, that a trim keeps the World of an admission that enters pending and
+// holds its World between the trim's two reads, after the writer's stage that
+// stored the World's drained pages ended.
+func TestTrimKeepsAdmissionHeldDuringGather(t *testing.T) {
+	// Open an adapter on an in-memory Volume that frees at once.
+	ctx := t.Context()
+	a, collect := newVolumeAdapter(t, 1<<20, time.Nanosecond)
+	store := a.so.GetBlockStore()
+	put := func(store block.StoreOps, name string, children ...*block.BlockRef) *block.BlockRef {
+		t.Helper()
+		data := []byte("admitted " + name)
+		for _, c := range children {
+			data = append(data, c.MarshalString()...)
+		}
+		ref, err := block.BuildBlockRef(data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.PutBlockBatch(ctx, []*block.PutBatchEntry{{Ref: ref, Data: data, Refs: children, RefsKnown: true}}); err != nil {
+			t.Fatal(err)
+		}
+		return ref
+	}
+
+	// A capacity drain stores the candidate's World to the store under the
+	// writer's stage, and the World's pages stay nowhere else.
+	staged, endStage, err := block.OpenStage(ctx, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer endStage()
+	page := put(staged, "drained page")
+	root := put(staged, "drained World", page)
+	adm := a.newAdmission(world.Candidate{Root: root, Staged: true}, nil, nil, nil)
+
+	// A checkpoint installs and gathers its trim. Between the trim's two
+	// reads, the admission enters pending and holds its World, as Admit does.
+	base := put(a.pages, "base World")
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: base}}}
+	hook := func() {
+		a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) { a.admitLocked(adm) })
+		if err := a.holdAdmitted(ctx, adm, true); err != nil {
+			t.Error(err)
+		}
+	}
+	trimGatherHook.Store(&hook)
+	plan, err := a.gatherTrim(ctx)
+	trimGatherHook.Store(nil)
+	if err != nil || t.Failed() {
+		t.Fatal(err)
+	}
+
+	// The transaction ends with its stage, the trim lands, and a collection
+	// runs: the admission's World and its drained page stay held.
+	endStage()
+	if err := runTrimLocked(ctx, a, plan); err != nil {
+		t.Fatal(err)
+	}
+	collect()
+	if !a.pendingWorlds.holds(root) {
+		t.Fatalf("pending root after the trim = %v, want the admitted World", a.pendingWorlds.roots)
+	}
+	for _, ref := range []*block.BlockRef{root, page} {
+		if _, found, err := store.GetBlock(ctx, ref); err != nil || !found {
+			t.Fatalf("collection freed the admitted World's block %v: %v, %v", ref, found, err)
+		}
+	}
+}
+
 // runTrimLocked runs plan as the trim turn does.
 func runTrimLocked(ctx context.Context, a *Adapter, plan *trimPlan) error {
 	release, err := a.trimMtx.Lock(ctx)

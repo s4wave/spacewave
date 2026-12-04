@@ -895,30 +895,47 @@ func (p *trimPlan) releases(root *block.BlockRef) bool {
 	return !live || refEqual(root, p.base)
 }
 
+// trimGatherHook, when set, runs in gatherTrim between its read of the held
+// Worlds and its gather of the live ones, so a test can hold a World there. A
+// production adapter never sets the hook.
+var trimGatherHook atomic.Pointer[func()]
+
 // gatherTrim gathers a trim's plan. The driver goroutine calls it.
+//
+// It reads the held Worlds before it gathers the live ones. Every writer of a
+// history makes its World live before it adds the World and keeps it live
+// until the add returns: an admission enters pending before holdAdmitted, and
+// a checkpoint store starts its background before its add. So a World held
+// at the first read and missing from the second ceased to be live, and a
+// World added between the reads is not in held, which releases keeps. Read in
+// the other order, an admission held between the reads is held but not live,
+// and the trim releases the only root that holds its drained pages.
 func (a *Adapter) gatherTrim(ctx context.Context) (*trimPlan, error) {
+	// Note the Worlds the histories hold now.
+	p := &trimPlan{base: a.replay.base.GetHeadRef().GetRootRef(), seq: a.trimSeq.Add(1)}
+	release, err := a.lockRootMtx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p.held = make(map[string]struct{})
+	for _, h := range []*rootSet{&a.cursorWorlds, &a.pendingWorlds, &a.checkpointWorlds} {
+		for _, root := range h.roots {
+			p.held[root.MarshalString()] = struct{}{}
+		}
+	}
+	release()
+	if hook := trimGatherHook.Load(); hook != nil {
+		(*hook)()
+	}
+
 	// Gather the live Worlds, leaving out the base.
 	l := a.gatherLive()
-	p := &trimPlan{base: a.replay.base.GetHeadRef().GetRootRef(), seq: a.trimSeq.Add(1)}
 	isBase := func(root *block.BlockRef) bool { return refEqual(root, p.base) }
 	p.memory = slices.DeleteFunc(dedupRefs(l.memory), isBase)
 	p.candidates = slices.DeleteFunc(dedupRefs(l.candidates), isBase)
 	p.live = make(map[string]struct{}, len(p.memory)+len(p.candidates)+len(l.stored))
 	for _, root := range slices.Concat(p.memory, p.candidates, l.stored) {
 		p.live[root.MarshalString()] = struct{}{}
-	}
-
-	// Note the Worlds the histories hold now.
-	release, err := a.lockRootMtx(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-	p.held = make(map[string]struct{})
-	for _, h := range []*rootSet{&a.cursorWorlds, &a.pendingWorlds, &a.checkpointWorlds} {
-		for _, root := range h.roots {
-			p.held[root.MarshalString()] = struct{}{}
-		}
 	}
 	return p, nil
 }
