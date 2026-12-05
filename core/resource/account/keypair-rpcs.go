@@ -210,11 +210,11 @@ func (r *AccountResource) UnlockEntityKeypair(
 	if requestedPeerID != "" && resolvedPeerID.String() != requestedPeerID {
 		return nil, errors.Errorf("resolved peer ID %s does not match requested %s", resolvedPeerID.String(), requestedPeerID)
 	}
-	store, err := r.entityKeyStore()
-	if err != nil {
-		return nil, err
+	if r.localAccount != nil {
+		r.localEntityKeyStore.Unlock(resolvedPeerID, privKey)
+	} else {
+		r.account.UnlockEntityKey(resolvedPeerID, privKey)
 	}
-	store.Unlock(resolvedPeerID, privKey)
 	return &s4wave_account.UnlockEntityKeypairResponse{}, nil
 }
 
