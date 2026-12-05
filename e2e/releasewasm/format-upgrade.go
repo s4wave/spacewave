@@ -45,10 +45,19 @@ func (s *releaseUpgradeSwap) ServeHTTP(rw http.ResponseWriter, req *http.Request
 		return
 	}
 
-	// Count the newer release's paths, then serve them.
+	// Count the newer release's paths.
 	s.mu.Lock()
 	s.served[req.URL.Path]++
 	s.mu.Unlock()
+
+	// Serve the newer bytes even to a browser revalidating an older copy. The
+	// file servers validate by modification time, and the newer release's
+	// files can predate the older's, as when CI unpacks the older release
+	// last, so a revalidated route or release descriptor would answer 304 and
+	// the browser would keep the older release. A production host's
+	// validators follow content, which a full response here stands in for.
+	req.Header.Del("If-Modified-Since")
+	req.Header.Del("If-None-Match")
 	s.newer.ServeHTTP(rw, req)
 }
 
