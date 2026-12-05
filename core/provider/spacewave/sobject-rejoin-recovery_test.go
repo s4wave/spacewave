@@ -258,6 +258,10 @@ type rejoinScenario struct {
 	ref *sobject.SharedObjectRef
 	// pid is the new participant's public identity.
 	pid peer.ID
+	// entityPriv and entityPID are the account's entity keypair, the
+	// credential sign-in unlocks.
+	entityPriv crypto.PrivKey
+	entityPID  peer.ID
 	// onConfigState runs before the reply to a config-state post, when set.
 	onConfigState func()
 }
@@ -316,6 +320,8 @@ func newRejoinScenario(t *testing.T, opts rejoinOptions) *rejoinScenario {
 		hits:        make(map[string]int),
 		posted:      make(map[string][]byte),
 		pid:         newPID,
+		entityPriv:  entityPriv,
+		entityPID:   entityPID,
 	}
 
 	// Serve each route, counting requests and keeping posted bodies.

@@ -16,6 +16,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/provider"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/entitykeystore"
 	"github.com/s4wave/spacewave/core/session"
 	session_controller "github.com/s4wave/spacewave/core/session/controller"
 	"github.com/s4wave/spacewave/core/sobject"
@@ -64,31 +65,10 @@ func TestLogoutReleasesCloudSessionForNextLogin(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	// Load the production Session controller with an in-memory storage volume.
+	// Load the production Session registry used by logout and login.
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
-	tb, err := testbed.Default(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(tb.Release)
-
-	// Attach the Session controller factory and its configured storage.
-	tb.StaticResolver.AddFactory(session_controller.NewFactory(tb.Bus))
-	_, loadRef, err := tb.Bus.AddDirective(ctx, resolver.NewLoadControllerWithConfig(&session_controller.Config{
-		VolumeId: tb.Volume.GetID(),
-	}), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(loadRef.Release)
-
-	// Acquire the Session registry used by logout and login.
-	controller, controllerRef, err := session.ExLookupSessionController(ctx, tb.Bus, "", false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(controllerRef.Release)
+	tb, controller := newTestSessionController(ctx, t)
 
 	// Keep one ProviderAccount on the daemon across both logins.
 	priv, pid := generateTestKeypair(t)
@@ -162,18 +142,86 @@ func TestLogoutReleasesCloudSessionForNextLogin(t *testing.T) {
 	}
 }
 
-// mountTransportTestSession mounts the production provider Session on in-memory storage.
-func mountTransportTestSession(t *testing.T, endpoint string, configure func(*transportCompositionOwner)) (*Session, *ProviderAccount) {
-	// Keep the registry alive through cleanup, which deletes the mounted Session.
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+// TestSignedInSessionHoldsEntityKey checks that a new device session that
+// signed in with its credential self-enrolls in a cloud Space after the entity
+// key store's grace has passed, without a second credential, and that signing
+// out scrubs the key even while another holder still retains the store.
+func TestSignedInSessionHoldsEntityKey(t *testing.T) {
+	// Serve a Space the new session is not enrolled in, with the key locked.
+	sc := newRejoinScenario(t, rejoinOptions{locked: true})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
+	tb, controller := newTestSessionController(ctx, t)
+
+	// Run the provider on the bus with a short store grace.
+	const grace = 100 * time.Millisecond
+	prov := sc.acc.p
+	prov.b = tb.Bus
+	store := entitykeystore.NewEntityKeyStoreWithGrace(grace)
+	prov.entityKeyStores = map[string]*EntityKeyStore{sc.accountID: store}
+	execDone := make(chan error, 1)
+	go func() { execDone <- prov.Execute(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		<-execDone
+	})
+
+	// Sign in the way login does: unlock under the bootstrap ref, register
+	// the session, then release the bootstrap ref.
+	ref := &session.SessionRef{ProviderResourceRef: &provider.ProviderResourceRef{
+		Id: "new-device", ProviderId: "spacewave", ProviderAccountId: sc.accountID,
+	}}
+	bootstrap := prov.RetainEntityKeyBootstrap(sc.accountID, sc.entityPriv, sc.entityPID)
+	if _, err := controller.RegisterSession(ctx, ref, nil); err != nil {
+		t.Fatal(err)
+	}
+	_, scrubbed := store.WatchUnlockedCount()
+	bootstrap.Release()
+
+	// The key must outlive the grace while the session is signed in.
+	select {
+	case <-scrubbed:
+		t.Fatal("entity key scrubbed while its session is signed in")
+	case <-time.After(3 * grace):
+	}
+
+	// Self-enrollment succeeds with no second credential.
+	sc.run(t)
+	sc.assertHit(t, "/config-state", 1)
+
+	// Another holder still retains the store, as a mounted account resource
+	// would. Signing out must scrub the key anyway.
+	other := store.Retain()
+	defer other.Release()
+	if err := controller.DeleteSession(ctx, ref); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		count, ch := store.WatchUnlockedCount()
+		if count == 0 {
+			break
+		}
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			t.Fatalf("store still holds %d entity keys after sign-out", count)
+		}
+	}
+}
+
+// newTestSessionController loads the production Session controller on an
+// in-memory testbed and returns it with the testbed.
+func newTestSessionController(ctx context.Context, t *testing.T) (*testbed.Testbed, session.SessionController) {
+	t.Helper()
 	tb, err := testbed.Default(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(tb.Release)
 	tb.StaticResolver.AddFactory(session_controller.NewFactory(tb.Bus))
-	_, loadRef, err := tb.Bus.AddDirective(ctx, resolver.NewLoadControllerWithConfig(&session_controller.Config{VolumeId: tb.Volume.GetID()}), nil)
+	_, loadRef, err := tb.Bus.AddDirective(ctx, resolver.NewLoadControllerWithConfig(&session_controller.Config{
+		VolumeId: tb.Volume.GetID(),
+	}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,6 +231,15 @@ func mountTransportTestSession(t *testing.T, endpoint string, configure func(*tr
 		t.Fatal(err)
 	}
 	t.Cleanup(controllerRef.Release)
+	return tb, controller
+}
+
+// mountTransportTestSession mounts the production provider Session on in-memory storage.
+func mountTransportTestSession(t *testing.T, endpoint string, configure func(*transportCompositionOwner)) (*Session, *ProviderAccount) {
+	// Keep the registry alive through cleanup, which deletes the mounted Session.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
+	tb, controller := newTestSessionController(ctx, t)
 
 	// Bind a real provider account while replacing only direct transport mechanics.
 	priv, pid := generateTestKeypair(t)

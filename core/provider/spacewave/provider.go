@@ -537,11 +537,12 @@ func (p *Provider) mountNewSession(
 	return listEntry, nil
 }
 
-// Execute executes the provider.
+// Execute executes the provider until ctx ends, holding the entity keys of
+// signed-in accounts.
 func (p *Provider) Execute(ctx context.Context) error {
 	p.accountRc.SetContext(ctx, true)
 	_ = p.cloudCfgRc.SetContext(ctx)
-	return nil
+	return p.holdSignedInEntityKeys(ctx)
 }
 
 // _ is a type assertion

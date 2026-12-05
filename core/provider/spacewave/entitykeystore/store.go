@@ -14,6 +14,18 @@ import (
 )
 
 // EntityKeyStore tracks unlocked entity private keys in memory.
+//
+// Lifetime invariants:
+//   - Keys live only in this process's memory. Nothing writes them to disk,
+//     so a restarted daemon starts with every store empty.
+//   - While refs > 0 the keys stay. When the last ref is released, the keys
+//     scrub after grace unless a new ref arrives first.
+//   - The Spacewave provider holds one ref on an account's store exactly while
+//     the session controller lists a session of that account, so a signed-in
+//     account keeps the key it unlocked. When the account's last session leaves
+//     the list (sign-out or delete), the provider scrubs the store at once with
+//     LockAll before it releases that ref.
+//   - Every scrub zeroes the key bytes before dropping the entry.
 type EntityKeyStore struct {
 	// bcast guards keys.
 	bcast broadcast.Broadcast
