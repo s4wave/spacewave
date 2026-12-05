@@ -1187,6 +1187,40 @@ export async function loadPinnedBootSnapshot(
   }
 }
 
+// savePinnedBootSnapshot writes an explicit PinnedBootSnapshot into its
+// generation's Cache API.
+export async function savePinnedBootSnapshot(
+  snapshot: PinnedBootSnapshot,
+): Promise<boolean> {
+  if (
+    !isValidPinnedBootSnapshot(snapshot) ||
+    typeof caches === 'undefined'
+  ) {
+    return false
+  }
+  try {
+    const cache = await caches.open(
+      buildGenerationCacheName(snapshot.generationId),
+    )
+    return await putCacheResponse(
+      cache,
+      buildCacheRequest(
+        buildPinnedBootSnapshotCachePath(snapshot.generationId),
+      ),
+      new Response(JSON.stringify(snapshot), {
+        headers: { 'Content-Type': 'application/json' },
+      }),
+      {
+        cacheName: buildGenerationCacheName(snapshot.generationId),
+        operation: 'save pinned boot snapshot',
+        generationId: snapshot.generationId,
+      },
+    )
+  } catch {
+    return false
+  }
+}
+
 // persistPinnedBootSnapshot writes the currently active plugin roots into the
 // promoted generation's Cache API as an atomic PinnedBootSnapshot.
 async function persistPinnedBootSnapshot(): Promise<void> {
@@ -1198,12 +1232,6 @@ async function persistPinnedBootSnapshot(): Promise<void> {
   if (!generationId) {
     return
   }
-  let cache: Cache
-  try {
-    cache = await caches.open(buildGenerationCacheName(generationId))
-  } catch {
-    return
-  }
   const existing = await loadPinnedBootSnapshot(generationId)
   const snapshot: PinnedBootSnapshot = {
     schemaVersion: PINNED_BOOT_SNAPSHOT_SCHEMA_VERSION,
@@ -1211,18 +1239,7 @@ async function persistPinnedBootSnapshot(): Promise<void> {
     pluginRoots: Object.fromEntries(activePluginRoots.entries()),
     pinnedImportMap: existing?.pinnedImportMap ?? {},
   }
-  await putCacheResponse(
-    cache,
-    buildCacheRequest(buildPinnedBootSnapshotCachePath(generationId)),
-    new Response(JSON.stringify(snapshot), {
-      headers: { 'Content-Type': 'application/json' },
-    }),
-    {
-      cacheName: buildGenerationCacheName(generationId),
-      operation: 'persist pinned boot snapshot',
-      generationId,
-    },
-  )
+  await savePinnedBootSnapshot(snapshot)
 }
 
 export async function handleBrowserReleaseRequest(
@@ -1497,6 +1514,37 @@ export function handleServiceWorkerMessage(
   if (isBrowserIndexRefreshMessage(ev.data)) {
     const senderId = (ev.source as Client)?.id || ''
     ev.waitUntil(deps.refreshBrowserIndexCache(senderId))
+    return
+  }
+
+  if (
+    ev.data &&
+    typeof ev.data === 'object' &&
+    (ev.data as { type?: string }).type === 'bldr-get-pinned-boot-snapshot'
+  ) {
+    const replyPort = ev.ports?.[0]
+    ev.waitUntil(
+      (async () => {
+        const state = await loadBrowserReleaseState()
+        const generationId = state.promotedCurrent?.generationId
+        const snapshot = generationId
+          ? await loadPinnedBootSnapshot(generationId)
+          : null
+        replyPort?.postMessage({ generationId, snapshot })
+      })(),
+    )
+    return
+  }
+
+  if (
+    ev.data &&
+    typeof ev.data === 'object' &&
+    (ev.data as { type?: string }).type === 'bldr-save-pinned-boot-snapshot'
+  ) {
+    const snapshot = (ev.data as { snapshot?: unknown }).snapshot
+    if (isValidPinnedBootSnapshot(snapshot)) {
+      ev.waitUntil(savePinnedBootSnapshot(snapshot))
+    }
     return
   }
   const dedicatedHostConnect = readDedicatedRuntimeHostConnectRequest(

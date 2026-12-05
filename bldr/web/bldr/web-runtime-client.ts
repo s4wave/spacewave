@@ -238,6 +238,7 @@ export class WebRuntimeClient {
     private waitForStreamOpenGateFn?: WaitForStreamOpenGateFn,
     private handleDurableMutation?: HandleDurableMutationFn,
     private handleRuntimeFailed?: HandleRuntimeFailedFn,
+    private handlePluginManifestRoot?: (pluginId: string, rootHash: string) => void,
   ) {
     this.rpcClient = new Client(this.openStream.bind(this))
     this.generation = {
@@ -515,6 +516,10 @@ export class WebRuntimeClient {
     }
     if (msg.pluginManifestRoot) {
       postPluginManifestRootToServiceWorker(
+        msg.pluginManifestRoot.pluginId,
+        msg.pluginManifestRoot.rootHash,
+      )
+      this.handlePluginManifestRoot?.(
         msg.pluginManifestRoot.pluginId,
         msg.pluginManifestRoot.rootHash,
       )
