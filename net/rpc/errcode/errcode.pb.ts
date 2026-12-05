@@ -99,6 +99,12 @@ export enum ErrorCode {
    * ERROR_CODE_BLOCK_CORRUPT is block.ErrBlockCorrupt.
    */
   BLOCK_CORRUPT = 1039,
+
+  /**
+   * ERROR_CODE_SOBJECT_RECOVERY_CREDENTIAL_REQUIRED is
+   * sobject.ErrSharedObjectRecoveryCredentialRequired.
+   */
+  SOBJECT_RECOVERY_CREDENTIAL_REQUIRED = 1040,
 }
 
 export const ErrorCode_Enum = /* @__PURE__ */ createEnumType(
@@ -121,5 +127,6 @@ export const ErrorCode_Enum = /* @__PURE__ */ createEnumType(
     [1037, 'ERROR_CODE_COORD_LEASE_RELEASED'],
     [1038, 'ERROR_CODE_COORD_SCOPE_EMPTY'],
     [1039, 'ERROR_CODE_BLOCK_CORRUPT'],
+    [1040, 'ERROR_CODE_SOBJECT_RECOVERY_CREDENTIAL_REQUIRED'],
   ],
 )
