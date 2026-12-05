@@ -6,9 +6,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/aperturerobotics/fastjson"
 	"github.com/pkg/errors"
 	goscript_compiler "github.com/s4wave/goscript/compiler"
 	bldr_buildbudget "github.com/s4wave/spacewave/bldr/util/buildbudget"
@@ -287,6 +289,10 @@ func ExecGoScriptCompile(ctx context.Context, le *logrus.Entry, opts GoScriptCom
 	return nil
 }
 
+// GoScriptInitPlanFilename is the compiler-emitted PackageInitPlan filename
+// written inside a GoScript output root so bundlers can validate chunk splits.
+const GoScriptInitPlanFilename = "goscript-init-plan.json"
+
 // compileGoScript runs the GoScript compiler over the packages of opts in
 // this process.
 func compileGoScript(ctx context.Context, le *logrus.Entry, opts GoScriptCompileOptions) error {
@@ -299,8 +305,82 @@ func compileGoScript(ctx context.Context, le *logrus.Entry, opts GoScriptCompile
 	if err != nil {
 		return err
 	}
-	_, err = comp.CompilePackages(ctx, packages...)
-	return err
+	res, err := comp.CompilePackages(ctx, packages...)
+	if err != nil {
+		return err
+	}
+
+	// Persist the condensed PackageInitPlan so downstream bundlers can verify
+	// that chunk boundaries never split an SCC or introduce circular imports.
+	if res != nil && res.InitPlan != nil {
+		data := MarshalGoScriptInitPlan(res.InitPlan)
+		planPath := filepath.Join(opts.OutputPath, GoScriptInitPlanFilename)
+		if err := os.WriteFile(planPath, data, 0o644); err != nil {
+			return errors.Wrap(err, "write goscript init plan")
+		}
+	}
+	return nil
+}
+
+// MarshalGoScriptInitPlan encodes a PackageInitPlan as JSON without reflection.
+func MarshalGoScriptInitPlan(plan *goscript_compiler.PackageInitPlan) []byte {
+	// Write the groups array using fastjson-compatible deterministic JSON.
+	var b strings.Builder
+	b.WriteString(`{"groups":[`)
+	for i, group := range plan.Groups {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(`{"id":`)
+		b.WriteString(strconv.Quote(group.ID))
+		b.WriteString(`,"depth":`)
+		b.WriteString(strconv.Itoa(group.Depth))
+		b.WriteString(`,"packages":[`)
+		for j, pkg := range group.Packages {
+			if j > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteString(strconv.Quote(pkg))
+		}
+		b.WriteString(`],"dependencies":[`)
+		for j, dep := range group.Dependencies {
+			if j > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteString(strconv.Quote(dep))
+		}
+		b.WriteString(`]}`)
+	}
+	b.WriteString(`]}`)
+	return []byte(b.String())
+}
+
+// UnmarshalGoScriptInitPlan decodes a PackageInitPlan JSON payload via fastjson.
+func UnmarshalGoScriptInitPlan(data []byte) (*goscript_compiler.PackageInitPlan, error) {
+	// Parse the root JSON object and its groups array.
+	val, err := fastjson.ParseBytes(data)
+	if err != nil {
+		return nil, err
+	}
+	plan := &goscript_compiler.PackageInitPlan{
+		GroupByPackage: make(map[string]string),
+	}
+	for _, entry := range val.GetArray("groups") {
+		group := goscript_compiler.PackageInitGroup{
+			ID:    string(entry.GetStringBytes("id")),
+			Depth: entry.GetInt("depth"),
+		}
+		for _, pkg := range entry.GetArray("packages") {
+			p := string(pkg.GetStringBytes())
+			group.Packages = append(group.Packages, p)
+			plan.GroupByPackage[p] = group.ID
+		}
+		for _, dep := range entry.GetArray("dependencies") {
+			group.Dependencies = append(group.Dependencies, string(dep.GetStringBytes()))
+		}
+		plan.Groups = append(plan.Groups, group)
+	}
+	return plan, nil
 }
 
 // newGoScriptConfig validates opts and returns the compiler configuration and

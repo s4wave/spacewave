@@ -16,6 +16,7 @@ import (
 	"github.com/s4wave/spacewave/bldr"
 	bldr_buildbudget "github.com/s4wave/spacewave/bldr/util/buildbudget"
 	bldr_util_buildcache "github.com/s4wave/spacewave/bldr/util/buildcache"
+	bldr_gocompiler "github.com/s4wave/spacewave/bldr/util/gocompiler"
 	bldr_rolldown "github.com/s4wave/spacewave/bldr/web/bundler/rolldown"
 	entrypoint_browser_bundle "github.com/s4wave/spacewave/bldr/web/entrypoint/browser/bundle"
 	"github.com/sirupsen/logrus"
@@ -314,6 +315,14 @@ func runRolldownGoScriptBundle(
 	codeSplitting bool,
 	sharedOptions GoScriptSharedBundleOptions,
 ) ([]string, error) {
+	// Validate that externalizing shared GoScript packages introduces no
+	// split-SCC or circular chunk initialization edges when an init plan exists.
+	if sharedOptions.Enabled {
+		if err := validateGoScriptSharedInitPlan(goScriptOutputRoot); err != nil {
+			return nil, err
+		}
+	}
+
 	// Prepare the output directory for the GoScript bundle.
 	le.Infof("building plugin-goscript-entrypoint.ts with Rolldown/Oxc to %v", filepath.Base(outPath))
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
@@ -549,6 +558,43 @@ func sharedImportURL(webPkgID, moduleRel string) string {
 func isSharedGoScriptRel(rel string) bool {
 	rel = strings.TrimPrefix(filepath.ToSlash(rel), "/")
 	return rel != "" && !strings.HasPrefix(rel, "github.com/s4wave/")
+}
+
+// validateGoScriptSharedInitPlan checks the compiler-emitted PackageInitPlan
+// (when present in goScriptOutputRoot) to verify that splitting shared
+// third-party packages from local github.com/s4wave/* packages introduces no
+// split-SCC or circular chunk initialization edges.
+func validateGoScriptSharedInitPlan(goScriptOutputRoot string) error {
+	// Load the init plan when present; synthetic fixtures without one skip.
+	planPath := filepath.Join(goScriptOutputRoot, bldr_gocompiler.GoScriptInitPlanFilename)
+	data, err := os.ReadFile(planPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return errors.Wrap(err, "read goscript init plan")
+	}
+	plan, err := bldr_gocompiler.UnmarshalGoScriptInitPlan(data)
+	if err != nil {
+		return errors.Wrap(err, "decode goscript init plan")
+	}
+
+	// Check the shared vs local chunk boundary for SCC splits or chunk cycles.
+	violations := plan.ValidateChunkAssignment(func(pkgPath string) string {
+		if isSharedGoScriptRel(pkgPath) {
+			return "shared"
+		}
+		return "local"
+	})
+	if len(violations) == 0 {
+		return nil
+	}
+	return errors.Errorf(
+		"goscript shared chunk split violates acyclic init order (%s across %v): %v",
+		violations[0].Kind,
+		violations[0].Chunks,
+		violations[0].Packages,
+	)
 }
 
 // GoScriptBundleReportPath returns the build-private report path for a GoScript wrapper work directory.

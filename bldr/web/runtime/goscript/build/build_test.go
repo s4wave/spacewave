@@ -13,9 +13,55 @@ import (
 	"testing"
 
 	"github.com/aperturerobotics/fastjson"
+	goscript_compiler "github.com/s4wave/goscript/compiler"
+	bldr_gocompiler "github.com/s4wave/spacewave/bldr/util/gocompiler"
 	"github.com/s4wave/spacewave/bldr/util/npm"
 	"github.com/sirupsen/logrus"
 )
+
+func TestValidateGoScriptSharedInitPlan(t *testing.T) {
+	// Verify an acyclic plan (local -> shared) passes validation.
+	acyclicDir := t.TempDir()
+	acyclicPlan := &goscript_compiler.PackageInitPlan{
+		Groups: []goscript_compiler.PackageInitGroup{
+			{ID: "github.com/example/dep", Packages: []string{"github.com/example/dep"}},
+			{ID: "github.com/s4wave/app", Packages: []string{"github.com/s4wave/app"}, Dependencies: []string{"github.com/example/dep"}},
+		},
+		GroupByPackage: map[string]string{
+			"github.com/example/dep": "github.com/example/dep",
+			"github.com/s4wave/app":  "github.com/s4wave/app",
+		},
+	}
+	data := bldr_gocompiler.MarshalGoScriptInitPlan(acyclicPlan)
+	if err := os.WriteFile(filepath.Join(acyclicDir, bldr_gocompiler.GoScriptInitPlanFilename), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateGoScriptSharedInitPlan(acyclicDir); err != nil {
+		t.Fatalf("acyclic init plan failed: %v", err)
+	}
+
+	// Verify a cyclic split (local -> shared -> local) is rejected.
+	cyclicDir := t.TempDir()
+	cyclicPlan := &goscript_compiler.PackageInitPlan{
+		Groups: []goscript_compiler.PackageInitGroup{
+			{ID: "github.com/s4wave/base", Packages: []string{"github.com/s4wave/base"}},
+			{ID: "github.com/example/mid", Packages: []string{"github.com/example/mid"}, Dependencies: []string{"github.com/s4wave/base"}},
+			{ID: "github.com/s4wave/top", Packages: []string{"github.com/s4wave/top"}, Dependencies: []string{"github.com/example/mid"}},
+		},
+		GroupByPackage: map[string]string{
+			"github.com/s4wave/base": "github.com/s4wave/base",
+			"github.com/example/mid": "github.com/example/mid",
+			"github.com/s4wave/top":  "github.com/s4wave/top",
+		},
+	}
+	cyclicData := bldr_gocompiler.MarshalGoScriptInitPlan(cyclicPlan)
+	if err := os.WriteFile(filepath.Join(cyclicDir, bldr_gocompiler.GoScriptInitPlanFilename), cyclicData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateGoScriptSharedInitPlan(cyclicDir); err == nil {
+		t.Fatal("expected cyclic shared chunk split to fail validation")
+	}
+}
 
 func TestBuildWebGoScriptPluginScriptFailsUndefinedImports(t *testing.T) {
 	// Prepare the Rolldown fixture and plugin build paths.
