@@ -323,7 +323,8 @@ func claimAdoption(ctx context.Context, store Store, run string, resume bool) (a
 		}
 
 		// Claim it, ending any release in progress: the run recounts every
-		// holder, and the claim's clear deletes the release pages.
+		// holder, and the claim's clear deletes the release pages and the
+		// queue of revive pages.
 		if claimedBy(state, run) {
 			return nil
 		}
@@ -1239,7 +1240,8 @@ func (a *adoption) hold(ctx context.Context, rec *Records, h holds) error {
 // run. parkKinds are the parked records, which clearRun takes out of the run
 // as it deletes them. adoptionKinds are the rest: the counts, free queue, the
 // up and down logs, its marks, release pages, the record that a recount is
-// due, and the counts the settle froze at the flip.
+// due, and the counts the settle froze at the flip. Revive pages clearRun
+// takes apart, as clearRevivePages describes.
 var (
 	parkKinds     = []byte{kindParked, kindReleased}
 	adoptionKinds = []byte{
@@ -1271,15 +1273,22 @@ func claimedBy(state *LivenessState, run string) bool {
 // recount then gives a formerly released block's children their downs, as
 // it does for any unmarked block.
 func clearRun(ctx context.Context, store Store, run string) error {
-	// Take the parked blocks out of the run while claimed. The recount gives
-	// a block Dead before it a new ripe sequence, so a pop mark covers every
-	// queued block until Adopt caps it once the recount is done.
+	// Raise the pop mark while claimed. The recount gives a block Dead before
+	// it a new ripe sequence, so a pop mark covers every queued block until
+	// Adopt caps it once the recount is done.
 	claimed := func(state *LivenessState) bool { return claimedBy(state, run) }
+	var reviving bool
 	err := store.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		// Learn whether a paged revive left a queue. Only the netting of an
+		// adopted Volume starts one, so none starts while the run holds the
+		// claim.
 		state, err := rec.GetState(ctx)
 		if err != nil || !claimed(state) {
 			return err
 		}
+		reviving = state.Reviving()
+
+		// Raise the mark.
 		if _, popped, err := rec.popMark(ctx); err != nil || !popped {
 			return err
 		}
@@ -1311,8 +1320,55 @@ func clearRun(ctx context.Context, store Store, run string) error {
 		}
 	}
 
+	// Return the children of each revive page to the front while Open, as
+	// for a released park, and delete the page with it.
+	if reviving {
+		if err := clearRevivePages(ctx, store, claimed); err != nil {
+			return err
+		}
+	}
+
 	// Clear the adoption's other records.
 	return clearKinds(ctx, store, claimed, adoptionKinds...)
+}
+
+// clearRevivePages empties the queue of revive pages a paged revive left,
+// one page per transaction, while keep accepts the state. While Open it
+// first returns each page's children to the front, as unrunParked does for a
+// released park: the recount gives them their holders, but the walk may have
+// popped one while the released park left it unheld. The claim leaves the
+// queue in the state for this clear, so no page outlives its bound.
+func clearRevivePages(ctx context.Context, store Store, keep func(*LivenessState) bool) error {
+	for {
+		var done bool
+		err := store.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+			// Read the head page while the adoption still owns the records.
+			state, err := rec.GetState(ctx)
+			if err != nil || !keep(state) || !state.Reviving() {
+				done = true
+				return err
+			}
+			children, _, err := rec.tx.Get(ctx, rec.revivePageKey(state.GetReviveNext()))
+			if err != nil {
+				return err
+			}
+
+			// Return its children to the front, and take it off the queue. A
+			// missing page has none to return.
+			if state.GetGeneration() == Generation_GENERATION_OPEN {
+				if err := rec.pushChildren(ctx, children, nil); err != nil {
+					return err
+				}
+			}
+			if err := rec.setRevivePage(ctx, state, nil); err != nil {
+				return err
+			}
+			return rec.SetState(ctx, state)
+		})
+		if err != nil || done {
+			return err
+		}
+	}
 }
 
 // clearKinds deletes every record of the kinds, a page of sliceRecords

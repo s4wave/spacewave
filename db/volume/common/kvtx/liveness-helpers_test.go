@@ -381,6 +381,45 @@ func (s *stopMidRelease) Update(ctx context.Context, fn func(rec *block_gc.Recor
 	})
 }
 
+// stopMidRevive runs a netting collector of v until a transaction leaves a
+// paged revive in progress, and fails every later one, as a process that
+// dies there. It checks that the revive pages remain, that the free, the pop
+// and the flip hold for them, and that the audit, which leaves the counts
+// out while the revive is in progress, finds nothing wrong. With readopt it
+// then adopts the Volume again, whose clear deletes the pages.
+func stopMidRevive(t *testing.T, v *Volume, store kvtx.Store, readopt bool) {
+	t.Helper()
+
+	// Stop once the unpark pages its revive.
+	probe := &stopMidRelease{Store: collectorStore{v: v}, v: v, until: func(state *block_gc.LivenessState) bool {
+		return state.Reviving()
+	}}
+	c := block_gc.NewCollector(probe, block_gc.CollectorOptions{Now: v.now})
+	if res, err := c.Collect(t.Context()); !errors.Is(err, errMidRelease) {
+		t.Fatalf("collect = %+v err %v, want it stopped mid-revive", res, err)
+	}
+	if len(livenessRecords(t, store, 'b')) == 0 {
+		t.Fatal("the paged revive left no revive pages")
+	}
+	st, err := v.SettleStatus(t.Context(), 8)
+	if err != nil || st.FreeHold != block_gc.FlipHoldRevive {
+		t.Fatalf("free hold mid-revive = %v err %v, want the revive", st.FreeHold, err)
+	}
+	requireAudit(t, v, 0)
+	if !readopt {
+		return
+	}
+
+	// Adopt again: the recount gives every child its holders.
+	markUnadopted(t, v)
+	if _, err := v.Adopt(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if pages := len(livenessRecords(t, store, 'b')); pages != 0 || livenessState(t, v).Reviving() {
+		t.Fatalf("the adoption left %d revive pages, reviving %v", pages, livenessState(t, v).Reviving())
+	}
+}
+
 // livenessState returns the liveness state of v.
 func livenessState(t *testing.T, v *Volume) *block_gc.LivenessState {
 	t.Helper()

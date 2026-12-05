@@ -1379,7 +1379,7 @@ func (w *walker) checkChild(
 		if err == nil {
 			owed, err = rec.recountOwed(ctx)
 		}
-		if err != nil || unmarked || owed || state.GetAdoption() != Adoption_ADOPTION_ADOPTED {
+		if err != nil || unmarked || owed || state.Reviving() || state.GetAdoption() != Adoption_ADOPTION_ADOPTED {
 			if err == nil {
 				total.Declined++
 			}
@@ -1416,7 +1416,7 @@ func (w *walker) checkChild(
 		return check, true, nil
 	}
 	recount, err := rec.recountOwed(ctx)
-	if err != nil || recount {
+	if err != nil || recount || state.Reviving() {
 		return check, err == nil, err
 	}
 	holders, _, err := rec.GetHolders(ctx, ref)

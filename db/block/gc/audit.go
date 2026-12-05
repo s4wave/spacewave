@@ -103,19 +103,19 @@ func Audit(ctx context.Context, store AdoptStore, now time.Time, record bool) (A
 		if err != nil {
 			return err
 		}
-		frees := state.GetAdoption() == Adoption_ADOPTION_ADOPTED && state.GetRelease() == nil
+		frees := state.GetAdoption() == Adoption_ADOPTION_ADOPTED && state.GetRelease() == nil && !state.Reviving()
 
 		// Compare each stored block's liveness with the queue, and its count
 		// once the Volume keeps counts.
 		// An unpark of a released park leaves its children short of its
-		// list's holders until the recount it owes, so the counts compare
-		// only once that recount ran.
+		// list's holders until the recount it owes or its paged revive
+		// finishes, so the counts compare only once that ran.
 		counted := tally
 		owed, err := rec.recountOwed(ctx)
 		if err != nil {
 			return err
 		}
-		if state.GetAdoption() != Adoption_ADOPTION_ADOPTED || owed {
+		if state.GetAdoption() != Adoption_ADOPTION_ADOPTED || owed || state.Reviving() {
 			counted = nil
 		}
 		releasing := newReleaseCursor(rec, state.GetRelease())

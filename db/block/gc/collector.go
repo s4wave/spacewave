@@ -1003,11 +1003,12 @@ func (c *Collector) endLeases(
 }
 
 // net runs one netting slice in rec, in an adopted Volume only: it continues
-// the paged release in progress, and once that finishes nets the up pages
+// the paged release in progress, then the paged revives in progress, and once
+// those finish nets the up pages
 // from the up cursor, then, once none is left, the aged down pages, within
 // the slice's budget of keys, and writes what changed. It
 // reports whether the slice was full, so more work may remain: a slice
-// whose write logged ups, as the unpark of a released park does, is full.
+// that logged ups, as the revive of a released park does, is full.
 //
 // Cost: one up page read and delete per logPageKeys ups, one down page read
 // and delete per logPageKeys downs, one batched count record read of the
@@ -1015,8 +1016,10 @@ func (c *Collector) endLeases(
 // and the count, queue and state writes that changed; a release page read per
 // releasePageChildren moved children; and per released park an up unparks,
 // one batched count record read of its children and one up page write, its
-// children counted against the moves the releases left, so a slice reads at
-// most sliceReleases moved or revived children.
+// children counted against the moves the releases left; and a revive page
+// read and write, an up page write and an owed push per child per
+// releasePageChildren revived children, so a slice reads at most
+// sliceReleases moved or revived children.
 func (c *Collector) net(ctx context.Context, rec *Records, res *CollectResult) (bool, error) {
 	// Net only an adopted Volume.
 	state, err := rec.GetState(ctx)
@@ -1034,27 +1037,34 @@ func (c *Collector) net(ctx context.Context, rec *Records, res *CollectResult) (
 	if err != nil {
 		return false, err
 	}
+	upSeq, err := rec.upHead(ctx, state)
+	if err != nil {
+		return false, err
+	}
 	if err := n.continueRelease(ctx); err != nil {
 		return false, err
 	}
-	full := state.GetRelease() != nil
+
+	// Continue the paged revives in progress with the moves left, and net
+	// nothing else until they finish.
+	if err := n.continueRevive(ctx); err != nil {
+		return false, err
+	}
+	full := state.GetRelease() != nil || state.Reviving()
 	if !full {
 		if full, err = c.netLogs(ctx, n, c.share(slicePairs)); err != nil {
 			return false, err
 		}
 	}
 
-	// Report the slice full when its write logged ups, as an unpark's
-	// revive does, so the pass nets them before it frees, pops or flips.
-	upSeq, err := rec.upHead(ctx, state)
-	if err != nil {
-		return false, err
-	}
+	// Report the slice full when it logged ups or started a paged revive,
+	// as an unpark's revive does, so the pass nets them before it frees,
+	// pops or flips.
 	if err := n.write(ctx); err != nil {
 		return false, err
 	}
 	upEnd, err := rec.upHead(ctx, state)
-	return full || upEnd != upSeq, err
+	return full || state.Reviving() || upEnd != upSeq, err
 }
 
 // netLogs adds the ups of the up pages from the up cursor, then the downs of
@@ -1160,10 +1170,10 @@ func (c *Collector) netLogs(ctx context.Context, n *netting, budget int) (bool, 
 // stored relies on, and the free's tail check reads such a Land's record.
 //
 // It frees up to a slice of blocks, one while a writer waits, and stops
-// after a free that starts a paged release or one whose list does not fit
-// the moves left. It reports how many of cands it took, a prefix, how many
-// blocks it freed or parked, and whether a free took a child to zero or
-// started a paged release.
+// after a free that starts a paged release or revive or one whose list does
+// not fit the moves left. It reports how many of cands it took, a prefix, how
+// many blocks it freed or parked, and whether a free took a child to zero or
+// started a paged release or revive.
 func (c *Collector) freeSlice(ctx context.Context, rec *Records, blocks block.StoreOps, res *CollectResult, cands []queuedBlock) (int, int, bool, error) {
 	// Free only in an adopted Volume with no release in progress and no
 	// recount owed.
@@ -1207,7 +1217,7 @@ func (c *Collector) freeSlice(ctx context.Context, rec *Records, blocks block.St
 			return took, done, f.gave, err
 		}
 		done++
-		if state.GetRelease() != nil {
+		if state.GetRelease() != nil || state.Reviving() {
 			return took + 1, done, f.gave, nil
 		}
 	}
@@ -1268,8 +1278,9 @@ func (c *Collector) requeueSlice(ctx context.Context, rec *Records, res *Collect
 }
 
 // freeable reports whether the free may run under state: the Volume is
-// adopted, Grace has passed since the adoption's mark, and no paged release
-// is in progress, whose unmoved children still count their freed parent.
+// adopted, Grace has passed since the adoption's mark, no paged release is in
+// progress, whose unmoved children still count their freed parent, and no
+// paged revive is, whose children not reached yet lack their holder.
 // The adoption settles a block no holder references at zero with no down behind
 // it, so the wait gives a reader that saw it named before the mark the
 // Grace a down would have, as Adopt describes.
@@ -1447,6 +1458,6 @@ func (f *freeing) give(ctx context.Context, c *Collector, rec *Records, state *L
 
 	// Count the moves and report whether the pass must net and free again.
 	f.moved += n.moved
-	f.gave = f.gave || res.Queued != queued || state.GetRelease() != nil || upEnd != upSeq
+	f.gave = f.gave || res.Queued != queued || state.GetRelease() != nil || state.Reviving() || upEnd != upSeq
 	return nil
 }

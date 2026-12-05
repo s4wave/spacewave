@@ -302,6 +302,21 @@ export interface LivenessState {
    * recounts.
    */
   logHeads?: boolean
+  /**
+   * ReviveNext and ReviveEnd bound the queue of revive pages: the pages
+   * numbered from ReviveNext up to ReviveEnd exist, and none other. An
+   * unpark of a released park whose list is longer than its netting slice
+   * may revive inline appends the list to the queue as pages, and later
+   * slices log the children's ups from its head, as the collector's netting
+   * describes. While the queue is not empty a child may lack the holder its
+   * parent's list gives it, so the collector frees, pops and flips nothing.
+   * Both return to zero once it empties. An adoption's clear deletes the
+   * pages and empties it, since its recount counts every list. A build that
+   * predates the fields reads the frees mark as stale, so it frees nothing
+   * until a switch-on recounts.
+   */
+  reviveNext?: bigint
+  reviveEnd?: bigint
 }
 
 export const LivenessState: MessageType<LivenessState> =
@@ -323,6 +338,8 @@ export const LivenessState: MessageType<LivenessState> =
       [24, 'down_cursor', 4],
       [25, 'generation_verifier_revision', 13],
       [26, 'log_heads', 8],
+      [27, 'revive_next', 4],
+      [28, 'revive_end', 4],
     ],
   )
 

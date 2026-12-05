@@ -352,6 +352,19 @@ type LivenessState struct {
 	// reads the frees mark as stale, so it frees nothing until a switch-on
 	// recounts.
 	LogHeads bool `protobuf:"varint,26,opt,name=log_heads,json=logHeads,proto3" json:"logHeads,omitempty"`
+	// ReviveNext and ReviveEnd bound the queue of revive pages: the pages
+	// numbered from ReviveNext up to ReviveEnd exist, and none other. An
+	// unpark of a released park whose list is longer than its netting slice
+	// may revive inline appends the list to the queue as pages, and later
+	// slices log the children's ups from its head, as the collector's netting
+	// describes. While the queue is not empty a child may lack the holder its
+	// parent's list gives it, so the collector frees, pops and flips nothing.
+	// Both return to zero once it empties. An adoption's clear deletes the
+	// pages and empties it, since its recount counts every list. A build that
+	// predates the fields reads the frees mark as stale, so it frees nothing
+	// until a switch-on recounts.
+	ReviveNext uint64 `protobuf:"varint,27,opt,name=revive_next,json=reviveNext,proto3" json:"reviveNext,omitempty"`
+	ReviveEnd  uint64 `protobuf:"varint,28,opt,name=revive_end,json=reviveEnd,proto3" json:"reviveEnd,omitempty"`
 }
 
 func (x *LivenessState) Reset() {
@@ -463,6 +476,20 @@ func (x *LivenessState) GetLogHeads() bool {
 		return x.LogHeads
 	}
 	return false
+}
+
+func (x *LivenessState) GetReviveNext() uint64 {
+	if x != nil {
+		return x.ReviveNext
+	}
+	return 0
+}
+
+func (x *LivenessState) GetReviveEnd() uint64 {
+	if x != nil {
+		return x.ReviveEnd
+	}
+	return 0
 }
 
 // AdoptCursor is the position of an adoption and what it has counted so
@@ -695,6 +722,8 @@ func (m *LivenessState) CloneVT() *LivenessState {
 	r.DownCursor = m.DownCursor
 	r.GenerationVerifierRevision = m.GenerationVerifierRevision
 	r.LogHeads = m.LogHeads
+	r.ReviveNext = m.ReviveNext
+	r.ReviveEnd = m.ReviveEnd
 	r.Release = protobuf_go_lite.CloneVTValue(m.Release)
 	r.ObsoleteKinds = protobuf_go_lite.CloneBytes(m.ObsoleteKinds)
 	r.AdoptCursor = protobuf_go_lite.CloneVTValue(m.AdoptCursor)
@@ -887,6 +916,12 @@ func (this *LivenessState) EqualVT(that *LivenessState) bool {
 		return false
 	}
 	if this.LogHeads != that.LogHeads {
+		return false
+	}
+	if this.ReviveNext != that.ReviveNext {
+		return false
+	}
+	if this.ReviveEnd != that.ReviveEnd {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1288,6 +1323,16 @@ func (x *LivenessState) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("logHeads")
 		s.WriteBool(x.LogHeads)
 	}
+	if x.ReviveNext != 0 || s.HasField("reviveNext") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("reviveNext")
+		s.WriteUint64(x.ReviveNext)
+	}
+	if x.ReviveEnd != 0 || s.HasField("reviveEnd") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("reviveEnd")
+		s.WriteUint64(x.ReviveEnd)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1358,6 +1403,12 @@ func (x *LivenessState) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "log_heads", "logHeads":
 			s.AddField("log_heads")
 			x.LogHeads = s.ReadBool()
+		case "revive_next", "reviveNext":
+			s.AddField("revive_next")
+			x.ReviveNext = s.ReadUint64()
+		case "revive_end", "reviveEnd":
+			s.AddField("revive_end")
+			x.ReviveEnd = s.ReadUint64()
 		}
 	})
 }
@@ -1682,6 +1733,20 @@ func (m *LivenessState) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.ReviveEnd != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ReviveEnd))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xe0
+	}
+	if m.ReviveNext != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ReviveNext))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xd8
+	}
 	if m.LogHeads {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.LogHeads)
 		i--
@@ -1992,6 +2057,8 @@ func (m *LivenessState) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(2, m.DownCursor)
 	n += protobuf_go_lite.SizeVarintNonZero(2, m.GenerationVerifierRevision)
 	n += protobuf_go_lite.SizeBoolNonZero(2, m.LogHeads)
+	n += protobuf_go_lite.SizeVarintNonZero(2, m.ReviveNext)
+	n += protobuf_go_lite.SizeVarintNonZero(2, m.ReviveEnd)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2152,6 +2219,14 @@ func (x *LivenessState) MarshalProtoText() string {
 	if x.LogHeads != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "log_heads")
 		protobuf_go_lite.TextWriteBool(&sb, x.LogHeads)
+	}
+	if x.ReviveNext != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "revive_next")
+		protobuf_go_lite.TextWriteUint(&sb, x.ReviveNext)
+	}
+	if x.ReviveEnd != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "revive_end")
+		protobuf_go_lite.TextWriteUint(&sb, x.ReviveEnd)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2545,6 +2620,24 @@ func (m *LivenessState) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.LogHeads = bool(v)
+		case 27:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReviveNext", wireType)
+			}
+			m.ReviveNext = 0
+			m.ReviveNext, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 28:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReviveEnd", wireType)
+			}
+			m.ReviveEnd = 0
+			m.ReviveEnd, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

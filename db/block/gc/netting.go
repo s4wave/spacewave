@@ -39,6 +39,10 @@ import (
 //  5. The only release is a free's: each child of a freed block moves down
 //     once, inline when the list fits the slice's moves, and otherwise
 //     through release pages, as continueRelease describes.
+//  6. The only revive is an unpark's, of a released park: each child of
+//     its list gains its holder back once, inline when the list fits the
+//     slice's moves, and otherwise through revive pages, as continueRevive
+//     describes.
 type netting struct {
 	// c is the collector, for its writer queue and the front scan's wake.
 	c *Collector
@@ -187,6 +191,71 @@ func (n *netting) continueRelease(ctx context.Context) error {
 		}
 		if r.GetNext() >= r.GetChildren() {
 			n.state.Release = nil
+		}
+	}
+	return nil
+}
+
+// continueRevive logs the ups of the children on the queue of revive pages,
+// which the paged revives in progress appended, as Records.revive describes,
+// from its head, within the slice's moves and stopping between pages once a
+// writer waits, and returns each to the front, as the unpark of a short list
+// does. It rewrites the head page to the children not revived yet, and takes
+// it off the queue once none is left. The slice writes the state.
+//
+// Invariants, which together keep every child alive while a revive pages:
+//
+//  1. Each listed child gains its holder back exactly once: a page holds
+//     the children whose ups are not logged yet, and the slice that logs
+//     ups rewrites the page in the same transaction, so a crash or restart
+//     resumes at the first child not revived, never logging one twice or
+//     skipping one.
+//  2. Nothing frees, pops or flips while the queue is not empty, as
+//     Collector.unfreeable reports: a child without its up may read zero
+//     or stay parked in the run, and the flip would unmark it while the
+//     revived list holds it.
+//  3. The pages from ReviveNext up to ReviveEnd exist, and no other: a
+//     slice reads only the head by its number, so no read crosses the
+//     deleted pages before it.
+//  4. A page missing before its children's ups are logged is an error
+//     that stops every pass until an adoption recounts, so a damaged
+//     revive frees nothing.
+func (n *netting) continueRevive(ctx context.Context) error {
+	for n.state.Reviving() && n.moved < n.moves {
+		// Let a waiting writer in between pages.
+		if n.moved != 0 && n.c.waiting() {
+			return nil
+		}
+
+		// Read the head page.
+		packed, err := n.rec.getRevivePage(ctx, n.state)
+		if err != nil {
+			return err
+		}
+
+		// Take the next children on it, within the moves.
+		var keys [][]byte
+		var used int
+		for used < len(packed) && len(keys) < n.moves-n.moved {
+			child, ok := nextBlockKey(packed[used:])
+			if !ok {
+				return errBadBlockKey
+			}
+			keys, used = append(keys, child), used+len(child)
+		}
+
+		// Log their ups and return them to the front.
+		if _, err := n.rec.logUps(ctx, n.state, keys, false); err != nil {
+			return err
+		}
+		if err := n.rec.pushChildren(ctx, packed[:used], nil); err != nil {
+			return err
+		}
+		n.moved += len(keys)
+
+		// Rewrite the page to the rest, or take it off once revived.
+		if err := n.rec.setRevivePage(ctx, n.state, packed[used:]); err != nil {
+			return err
 		}
 	}
 	return nil

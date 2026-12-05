@@ -2093,7 +2093,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/gc": {
-          "hash": "470f61f8dcdbd77c2a9e179f9b5df9e404b664273ebcabf89345935b48aed76d",
+          "hash": "b5162f9e88603113cdc5f87956ccd4e3e9be271dc807d5e92fd8f86874ebe4f7",
           "generatedFiles": [
             "db/block/gc/audit-walk.pb.go",
             "db/block/gc/audit-walk.pb.ts",
@@ -2735,7 +2735,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/store/kvtx": {
-          "hash": "198a612e23e90f1d27843b88f2677cfa70c4725ebcb0efef4363ff4b84d669ad",
+          "hash": "7ac069c2621835b89167c29d1fcc947e76f22da7c5ba8a29ac856946acd41d50",
           "generatedFiles": [
             "db/store/kvtx/kvtx.pb.go",
             "db/store/kvtx/kvtx.pb.ts"

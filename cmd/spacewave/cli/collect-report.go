@@ -234,6 +234,7 @@ func settleStatusFields(st *block_gc.SettleStatus, frees, graced bool) [][2]stri
 	// List each other check, in the order the flip takes them.
 	fields = append(fields, [][2]string{
 		{"Release in progress", strconv.FormatBool(st.State.GetRelease() != nil)},
+		{"Revive pages", strconv.FormatUint(st.State.GetReviveEnd()-st.State.GetReviveNext(), 10)},
 		{"Rewrite owes a recount", strconv.FormatBool(st.Rewritten)},
 		{"Unmarked run complete", strconv.FormatBool(st.RunComplete)},
 		{"Front entries", settleCount(st.Front, st.FrontMore)},
@@ -274,6 +275,8 @@ func freeHeldBy(st *block_gc.SettleStatus, frees bool) string {
 		return "the grace period after the adoption, " + left + " left; turning frees on re-adopts the Volume, so a collect run right after it frees nothing"
 	case hold == block_gc.FlipHoldRelease:
 		return "a paged release is in progress"
+	case hold == block_gc.FlipHoldRevive:
+		return "a paged revive is in progress"
 	default:
 		return hold.String()
 	}
@@ -305,6 +308,8 @@ func flipHeldBy(st *block_gc.SettleStatus, frees, graced bool) string {
 		return "the grace period after the adoption, " + st.GraceLeft.Round(time.Second).String() + " left; pass a shorter --grace"
 	case state.GetRelease() != nil:
 		return "a paged release is in progress"
+	case state.Reviving():
+		return "a paged revive is in progress"
 	case st.Rewritten:
 		return "a list rewrite owes a recount; the next pass returns the Volume to unadopted, and the next volume-collect --frees recounts it"
 	case !st.RunComplete:

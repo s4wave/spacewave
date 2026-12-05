@@ -128,10 +128,11 @@ type Config struct {
 	// ups, as it did before the rewrite logged them. With the switch off (the
 	// default setting), a write that gains a child in an adopted Volume's list
 	// logs the child's up, and the unpark of a released park logs the ups of
-	// the children its list names, up to one up page. With it on each of
-	// these records that the counts owe a recount, so the settle's flip
-	// returns the Volume to unadopted and an adoption counts every list
-	// again before the Volume frees anything. This switch goes back to that
+	// the children its list names: inline up to one up page, and a longer
+	// list through revive pages, while nothing frees, pops or flips. With it
+	// on each of these records that the counts owe a recount, so the
+	// settle's flip returns the Volume to unadopted and an adoption counts
+	// every list again before the Volume frees anything. This switch goes back to that
 	// behavior without a build. Remove the switch once the incremental ups
 	// have run in production.
 	CollectorRecountOnRewrite bool `protobuf:"varint,14,opt,name=collector_recount_on_rewrite,json=collectorRecountOnRewrite,proto3" json:"collectorRecountOnRewrite,omitempty"`

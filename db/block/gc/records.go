@@ -156,6 +156,13 @@ const (
 	// pages exist from the free that starts the release until the slice that
 	// moves their last child.
 	kindReleasePage byte = 'D'
+	// kindRevivePage keys a page of the child list of an unparked block whose
+	// paged revive is in progress, by its big-endian number in the queue
+	// LivenessState.ReviveNext and ReviveEnd bound. Its value packs the
+	// children whose ups are not logged yet, as a child list does, at most
+	// releasePageChildren. A page exists from the unpark that appends it
+	// until the netting slice that logs its last up.
+	kindRevivePage byte = 'b'
 	// kindRewritten is one record, with no key past the kind and no value,
 	// that a list rebuild or a Land writes when a list gains a child on a
 	// Volume that keeps logs and no adoption counts: it logs no holder for
@@ -202,7 +209,7 @@ var LiveKinds = []byte{
 	kindChildren, kindCount, kindRoot, kindUpLog, kindDownLog, kindQueue,
 	kindProof, kindState, kindLogHeads, kindLease, kindLeaseRoot, kindHole, kindParked, kindReleased,
 	kindFront, kindUnmarked, kindUnmarkedCount, kindAdoptBorn, kindAdoptRoot,
-	kindReleasePage, kindRewritten, kindPopMark, kindAddRev, kindHolesClear,
+	kindReleasePage, kindRevivePage, kindRewritten, kindPopMark, kindAddRev, kindHolesClear,
 }
 
 // ListVerifierRevision identifies the verifier whose list and walk certificates
@@ -430,7 +437,8 @@ type Records struct {
 // children's ups: a rewrite of an adopted Volume's list that gains a child
 // records that the counts owe a recount, and so does the unpark of a
 // released park, so the flip returns the Volume to unadopted and an
-// adoption counts every list again. It is the rollback switch that
+// adoption counts every list again. No unpark then revives inline or
+// through revive pages. It is the rollback switch that
 // store_kvtx.Config.CollectorRecountOnRewrite sets.
 func (r *Records) RecountOnRewrite() {
 	r.recount = true
@@ -477,8 +485,9 @@ func NewRecords(tx kvtx.TxOps, prefix []byte) *Records {
 }
 
 // unadopt returns the Volume in state to unadopted under no run, as a claim
-// does, ending any release in progress, and notes it for Unadopted. The
-// caller writes state.
+// does, ending any release in progress, and notes it for Unadopted. A
+// revive in progress stays for the adoption's clear, as clearRevivePages
+// describes. The caller writes state.
 func (r *Records) unadopt(state *LivenessState) {
 	// End any run and release, dropping the run's cursor.
 	state.Adoption = Adoption_ADOPTION_UNADOPTED
@@ -942,23 +951,26 @@ func (r *Records) park(ctx context.Context, queued, parked, key []byte) error {
 // run entry when its list is marked, which only the park wrote. An old block's
 // list stays unverified, so it stays in the run. A released park's list holds
 // again once its key goes, and its children lack those holders, so the
-// unpark revives it, as revive describes, giving each child its up, and
-// reports the children it revived, which the caller charges against its
-// budget of moves. A list longer than budget or one up page, and every
-// released park under RecountOnRewrite, instead records under state that the
-// counts owe a recount, which the flip runs before anything is deleted, and
-// until which nothing is freed or parked: a bounded write in place of a long
-// cascade. Land refuses a hold onto a parked block
+// unpark revives it, as revive describes: inline, giving each child its up,
+// and reporting the children it revived, which the caller charges against its
+// budget of moves, or for a list longer than budget or one up page, through
+// revive pages the netting logs the ups from. A released park without a list,
+// which a repair deleted, and every released park under RecountOnRewrite,
+// instead records under state that the counts owe a recount, which the flip
+// runs before anything is deleted, and until which nothing is freed or
+// parked. Land refuses a hold onto a parked block
 // except in a partial batch, as a cache fill puts, so such a fill's up or an
 // underflow reaches it: the free parks only up to the up cursor, so no up
 // logged before the park nets after it. A released park's children the walk
 // owes a decode return to the front, absent ones too, which is what lets the
 // reference scan pop an absent child of a released list, as unrefScan
-// describes. That push runs with the reference scan switched off too, where
+// describes: an inline revive pushes them here, and a paged one with each
+// page. That push runs with the reference scan switched off too, where
 // it only keeps an entry the front would have lacked. It reads the released
-// key and the list record, and for a released park one list record per
-// child, with a hole read for an unlisted one and a front key written for
-// each child owed, all in the caller's transaction.
+// key and the list record, and for an inline revive or a recount one list
+// record per child, with a hole read for an unlisted one and a front key
+// written for each child owed, all in the caller's transaction. A paged
+// revive writes one page per releasePageChildren children instead.
 func (r *Records) unpark(ctx context.Context, state *LivenessState, key []byte, ripe uint64, budget int) (int, error) {
 	// Delete the park's keys, and read its list.
 	released, err := r.tx.Exists(ctx, r.releasedKey(ripe, key))
@@ -978,20 +990,17 @@ func (r *Records) unpark(ctx context.Context, state *LivenessState, key []byte, 
 		return 0, err
 	}
 
-	// Give a released list's children their holders again: revive a short
-	// one, and owe a recount for a long one, or for one without a list,
-	// which a repair deleted.
-	revived, ok := 0, false
+	// Give a released list's children their holders again, or owe a
+	// recount for one without a list, which a repair deleted, or under the
+	// rollback switch.
+	revived, paged := 0, false
 	if released {
 		if listed && !r.recount {
-			if revived, ok, err = r.revive(ctx, state, listKeys(list), min(budget, logPageKeys)); err != nil {
+			if revived, paged, err = r.revive(ctx, state, listKeys(list), min(budget, logPageKeys)); err != nil {
 				return 0, err
 			}
-		}
-		if !ok {
-			if err := r.noteRewrite(ctx, state); err != nil {
-				return 0, err
-			}
+		} else if err := r.noteRewrite(ctx, state); err != nil {
+			return 0, err
 		}
 	}
 	if !listed {
@@ -1007,35 +1016,45 @@ func (r *Records) unpark(ctx context.Context, state *LivenessState, key []byte, 
 
 	// Return a released list's owed children to the front, as unrunParked
 	// does: the list holds them again, and the walk or the reference scan
-	// may have popped one while the park left it unheld.
-	if !released {
+	// may have popped one while the park left it unheld. A paged revive
+	// pushes each page's with its ups.
+	if !released || paged {
 		return revived, nil
 	}
 	return revived, r.pushChildren(ctx, listKeys(list), nil)
 }
 
-// revive gives each child in the packed list children of a released park
-// that an up unparks its holder again, as logUps describes, a parked child
-// included, and reports how many it revived. It revives nothing, and
-// reports false, for a list longer than limit, which the caller recounts
-// instead, so a netting transaction stays bounded.
+// revive gives each child in the packed list children of the released park
+// at key that an up unparks its holder again, as logUps describes, a parked
+// child included. A list of at most limit children it revives inline,
+// reporting how many. A longer one it pages: it appends the list to state's
+// queue of revive pages, and reports paged, so the netting logs the ups a
+// page at a time, as netting.continueRevive describes, and a netting
+// transaction stays bounded.
 //
 // Its caller is the netting, which reports its slice full once it appended
-// ups, so the pass nets them before it frees, pops or flips: the flip never
-// sees a parked child an un-netted up holds, and the child's up unparks it,
-// which revives a released child in turn.
+// ups or started a paged revive, so the pass nets them before it frees, pops
+// or flips: the flip never sees a parked child an un-netted up holds, and
+// the child's up unparks it, which revives a released child in turn. While
+// a paged revive is in progress nothing frees, pops or flips at all.
 func (r *Records) revive(ctx context.Context, state *LivenessState, children []byte, limit int) (int, bool, error) {
+	// Collect a list that fits, and page a longer one.
 	var keys [][]byte
-	if err := eachKey(children, func(key []byte) error {
-		keys = append(keys, key)
+	if err := eachKey(children, func(child []byte) error {
+		keys = append(keys, child)
 		return nil
-	}); err != nil || len(keys) > limit {
+	}); err != nil {
 		return 0, false, err
 	}
+	if len(keys) > limit {
+		return 0, true, r.appendRevivePages(ctx, state, keys)
+	}
+
+	// Log each child's up.
 	if _, err := r.logUps(ctx, state, keys, false); err != nil {
 		return 0, false, err
 	}
-	return len(keys), true, nil
+	return len(keys), false, nil
 }
 
 // logUps appends the ups of the block keys keys, each gaining one holder, to
@@ -1858,130 +1877,4 @@ func freesMark(state *LivenessState) (uint64, error) {
 	_, _ = h.Write([]byte{freesEpoch})
 	_, _ = h.Write(value)
 	return h.Sum64(), err
-}
-
-// releasePageKey returns the key of release page page.
-func (r *Records) releasePageKey(page uint64) []byte {
-	return r.key(kindReleasePage, binary.BigEndian.AppendUint64(nil, page))
-}
-
-// putReleasePages writes children, sorted and distinct as a child list
-// holds them, to release pages of releasePageChildren each.
-func (r *Records) putReleasePages(ctx context.Context, children []*block.BlockRef) error {
-	var page uint64
-	for start := 0; start < len(children); start += releasePageChildren {
-		end := min(start+releasePageChildren, len(children))
-		if err := r.tx.Set(ctx, r.releasePageKey(page), EncodeChildren(children[start:end])); err != nil {
-			return err
-		}
-		page++
-	}
-	return nil
-}
-
-// getReleasePage returns the children release page page holds, none when it
-// is missing.
-func (r *Records) getReleasePage(ctx context.Context, page uint64) ([]*block.BlockRef, error) {
-	value, found, err := r.tx.Get(ctx, r.releasePageKey(page))
-	if err != nil || !found {
-		return nil, err
-	}
-	return DecodeChildren(value)
-}
-
-// deleteReleasePage deletes release page page.
-func (r *Records) deleteReleasePage(ctx context.Context, page uint64) error {
-	return r.tx.Delete(ctx, r.releasePageKey(page))
-}
-
-// scanReleasePending calls fn with each child of rel not moved yet, in block
-// key order, from the release page holding its Next. Such a child still
-// counts the freed block as a holder, as continueRelease describes.
-func (r *Records) scanReleasePending(ctx context.Context, rel *Release, fn func(child *block.BlockRef) error) error {
-	cur := newReleaseCursor(r, rel)
-	for {
-		child, err := cur.child(ctx)
-		if err != nil || child == nil {
-			return err
-		}
-		if err := fn(child); err != nil {
-			return err
-		}
-		cur.next++
-	}
-}
-
-// releaseCursor walks the children of a paged release not moved yet in block
-// key order, the order of its block's child list, holding one release page
-// at a time.
-type releaseCursor struct {
-	// rec are the liveness records it reads the pages from.
-	rec *Records
-	// rel is the release, nil when none is in progress.
-	rel *Release
-	// next is the position of the child at the cursor.
-	next uint64
-	// page holds the children of release page pageNo once read.
-	page []*block.BlockRef
-	// pageNo is the page page holds.
-	pageNo uint64
-}
-
-// newReleaseCursor returns a cursor at the first child of rel not moved
-// yet.
-func newReleaseCursor(rec *Records, rel *Release) *releaseCursor {
-	return &releaseCursor{rec: rec, rel: rel, next: rel.GetNext()}
-}
-
-// child returns the child at the cursor, or nil past the last one.
-func (c *releaseCursor) child(ctx context.Context) (*block.BlockRef, error) {
-	// Past the last child there is none.
-	if c.next >= c.rel.GetChildren() {
-		return nil, nil
-	}
-
-	// Read the page holding it, unless the cursor holds it already.
-	no := c.next / releasePageChildren
-	if c.page == nil || c.pageNo != no {
-		page, err := c.rec.getReleasePage(ctx, no)
-		if err != nil {
-			return nil, err
-		}
-		c.page, c.pageNo = page, no
-	}
-	within := c.next % releasePageChildren
-	if within >= uint64(len(c.page)) {
-		return nil, errReleasePageMissing(c.rel, no)
-	}
-	return c.page[within], nil
-}
-
-// has reports whether the release references the block at key, moving the
-// cursor past the children below it. Calls pass keys in ascending order, as
-// ScanChildren yields them.
-func (c *releaseCursor) has(ctx context.Context, key []byte) (bool, error) {
-	for {
-		child, err := c.child(ctx)
-		if err != nil || child == nil {
-			return false, err
-		}
-		switch cmp := bytes.Compare(BlockKey(child), key); {
-		case cmp == 0:
-			return true, nil
-		case cmp > 0:
-			return false, nil
-		}
-		c.next++
-	}
-}
-
-// errReleasePageMissing reports that release page page of rel is missing or
-// ends before the release's Next, naming its block, so an operator can find
-// the damaged release. No child moves until a repair.
-func errReleasePageMissing(rel *Release, page uint64) error {
-	name := "a block of unknown key"
-	if ref, _, err := ParseBlockKey(rel.GetBlock()); err == nil {
-		name = ref.MarshalString()
-	}
-	return errors.Errorf("release of %s: page %d of its %d children is missing", name, page, rel.GetChildren())
 }

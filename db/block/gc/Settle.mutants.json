@@ -14,8 +14,8 @@
     "name": "the flip does not wait for the front to empty",
     "replace": [
       [
-        "  /\\ front = {}\n  /\\ ~owed\n  /\\ \\A b \\in parked",
-        "  /\\ TRUE\n  /\\ ~owed\n  /\\ \\A b \\in parked"
+        "  /\\ front = {}\n  /\\ ~owed\n  /\\ reviving = {}\n",
+        "  /\\ TRUE\n  /\\ ~owed\n  /\\ reviving = {}\n"
       ]
     ],
     "expect": "HeldPresent",
@@ -267,8 +267,8 @@
     "name": "the recount does not return a released list's children to the front",
     "replace": [
       [
-        "                     THEN Owed(UNION {List(p) : p \\in released})\n                          \\cup Unverified(",
-        "                     THEN Unverified("
+        "                     THEN Owed(UNION {List(p) : p \\in released})\n                          \\cup Owed({x[2] : x \\in reviving})",
+        "                     THEN Owed({x[2] : x \\in reviving})"
       ]
     ],
     "expect": "ReachedShown",
@@ -289,8 +289,8 @@
     "name": "the flip does not wait for an owed recount",
     "replace": [
       [
-        "  /\\ ~owed\n  /\\ \\A b \\in parked : Count(b) = 0\n  /\\ gen' = \"sweeping\"",
-        "  /\\ TRUE\n  /\\ \\A b \\in parked : Count(b) = 0\n  /\\ gen' = \"sweeping\""
+        "  /\\ ~owed\n  /\\ reviving = {}\n  /\\ \\A b \\in parked : Count(b) = 0\n  /\\ gen' = \"sweeping\"",
+        "  /\\ TRUE\n  /\\ reviving = {}\n  /\\ \\A b \\in parked : Count(b) = 0\n  /\\ gen' = \"sweeping\""
       ]
     ],
     "expect": "LiveStored",
@@ -300,8 +300,8 @@
     "name": "the walk pops while a recount is owed",
     "replace": [
       [
-        "     \\/ /\\ ~owed\n        /\\ Hidden(b)",
-        "     \\/ /\\ TRUE\n        /\\ Hidden(b)"
+        "     \\/ /\\ ~owed /\\ reviving = {}\n        /\\ Hidden(b)",
+        "     \\/ /\\ TRUE /\\ reviving = {}\n        /\\ Hidden(b)"
       ]
     ],
     "expect": "ReachedShown",
@@ -379,6 +379,17 @@
       [
         "        /\\ front' = front \\cup Owed({b}) \\cup Owed(List(b))\n",
         "        /\\ front' = front \\cup Owed({b})\n"
+      ]
+    ],
+    "expect": "LiveStored",
+    "config": "Settle-upgrade.cfg"
+  },
+  {
+    "name": "the flip does not wait for the paged revive",
+    "replace": [
+      [
+        "  /\\ ~owed\n  /\\ reviving = {}\n  /\\ \\A b \\in parked",
+        "  /\\ ~owed\n  /\\ TRUE\n  /\\ \\A b \\in parked"
       ]
     ],
     "expect": "LiveStored",

@@ -14,8 +14,9 @@
 \* free cascades down an unreachable subtree while Open, as it does after. Only
 \* a rebirth, a copied write, an unpark or a recount makes the list hold
 \* again. An unpark revives a released list inline, as Unpark describes, or,
-\* for a list too long for one transaction, owes a recount, which holds the
-\* walk's pops and the flip until it runs; the sweep deletes a parked block
+\* for a list too long for one transaction, through revive pages a child at
+\* a time, which hold the free, the walk's pops and the flip until the last
+\* child's holder returns; the sweep deletes a parked block
 \* without giving its downs again. Seeding pushes each unverified
 \* block a root names onto the front; the walk decodes a front block, which
 \* verifies its list, and pushes its unverified children. Land pushes the
@@ -142,7 +143,8 @@ CONSTANTS
   WriteOffs,\* the absent blocks an operator may write off
   Extra,    \* the optional blocks the Volume has: g, n, both or neither
   Incremental \* whether a rewrite logs its gained children's ups and an
-              \* unpark revives inline, rather than owing a recount
+              \* unpark revives, inline or paged, rather than owing a
+              \* recount
 
 \* r is the root's block, whose old list was cut and lacks h; a's was cut and
 \* lacks b; g is an old, unreachable block whose list was cut too; n is a block
@@ -175,19 +177,21 @@ VARIABLES
              \* which only the owed recount gives back
   ups,       \* <<p, c>>: a rewrite gave p's list c and logged c's up,
              \* which has not netted
+  reviving,  \* <<p, c>>: a paged revive of p's released list has not yet
+             \* given c its holder back
   txns,      \* Land transactions so far
   off        \* absent blocks whose recorded hole an operator wrote off
-vars == <<gen, stored, verified, short, front, seeded, run, complete, parked, released, debt, unmarked, root, fmt, owed, gained, ups, txns, off>>
+vars == <<gen, stored, verified, short, front, seeded, run, complete, parked, released, debt, unmarked, root, fmt, owed, gained, ups, txns, off, reviving>>
 
 List(b) == IF b \in verified \ short THEN True[b] ELSE Cut[b]
 
 \* The holders of b: the root and each stored list that names it, except a
-\* list its park released and a list whose rewrite gave it b without its
-\* holder, or whose up for b has not netted, less any down a defect gave
-\* twice.
+\* list its park released, a list whose rewrite gave it b without its
+\* holder, or whose up for b has not netted, and a list whose paged revive
+\* has not reached b, less any down a defect gave twice.
 Count(b) ==
   LET n == (IF root = b THEN 1 ELSE 0)
-             + Cardinality({p \in stored \ released : b \in List(p) /\ <<p, b>> \notin gained \cup ups})
+             + Cardinality({p \in stored \ released : b \in List(p) /\ <<p, b>> \notin gained \cup ups \cup reviving})
              - debt[b]
   IN IF n < 0 THEN 0 ELSE n
 
@@ -240,6 +244,7 @@ Init ==
   /\ owed = FALSE
   /\ gained = {}
   /\ ups = {}
+  /\ reviving = {}
   /\ txns = 0
 
 \* Verify gives the blocks V lists from content, takes them off the front
@@ -292,7 +297,7 @@ Put(b) ==
             /\ gained' = {x \in gained : x[1] # b}
             /\ UNCHANGED <<owed, ups>>
   /\ txns' = txns + 1
-  /\ UNCHANGED <<gen, seeded, complete, root, fmt, debt>>
+  /\ UNCHANGED <<gen, seeded, complete, root, fmt, debt, reviving>>
 
 \* Move moves the root onto a present block, pushing it while Open when its
 \* list is unverified.
@@ -304,7 +309,7 @@ Move(t) ==
   /\ front' = IF gen = "open" THEN front \cup Owed({t}) ELSE front
   /\ txns' = txns + 1
   /\ UNCHANGED <<gen, stored, verified, short, seeded, run, complete, parked, released, debt, unmarked, fmt, owed, gained>>
-  /\ UNCHANGED <<off, ups>>
+  /\ UNCHANGED <<off, ups, reviving>>
 
 \* MarkCopied marks the copied lists of V as Verify marks a decoded one,
 \* which only a defect does: the lists stay cut.
@@ -328,6 +333,7 @@ MarkCopied(V) ==
 CopyWrite(b) ==
   /\ txns < MaxTxns
   /\ b \notin off
+  /\ UNCHANGED reviving
   /\ \A k \in Cut[b] : Present(k)
   /\ CASE b \in verified /\ ~Present(b) ->
             Put(b)
@@ -373,7 +379,7 @@ Seed ==
   /\ seeded' = TRUE
   /\ front' = front \cup Owed({root})
   /\ UNCHANGED <<gen, stored, verified, short, run, complete, parked, released, debt, unmarked, root, fmt, owed, gained, txns>>
-  /\ UNCHANGED <<off, ups>>
+  /\ UNCHANGED <<off, ups, reviving>>
 
 \* Walk takes a front block off the front. It decodes only a block the root
 \* reaches, as the walk reads through the root's tree: a present block, which
@@ -384,10 +390,13 @@ Seed ==
 \* it; any other block stays until the root reaches it or its holders go.
 \* Nothing pops while a recount is owed, since a count may miss a holder,
 \* and the recount returns only a stored child to the front, so an absent
-\* child popped then would never return. A shown block with an up pending
-\* is not queued, so it does not pop. The walk never meets a
-\* written-off hole, which is never on the front; a peer's read that lists
-\* one, as a repair's walk of the whole tree can, is Put.
+\* child popped then would never return. Nothing pops while a paged revive
+\* is in progress either, as the code shares one hold for the pop, the free
+\* and the flip; only the flip needs it, since each revive step returns its
+\* child to the front. A shown block with an up pending is not queued, so it
+\* does not pop. The walk never meets a written-off hole, which is never on
+\* the front; a peer's read that lists one, as a repair's walk of the whole
+\* tree can, is Put.
 Walk(b) ==
   /\ b \in front
   /\ \/ /\ b \in stored /\ ~Hidden(b) /\ b \in Reach({root})
@@ -397,13 +406,13 @@ Walk(b) ==
         /\ stored' = stored \cup {b}
         /\ Verify({b})
         /\ UNCHANGED off
-     \/ /\ ~owed
+     \/ /\ ~owed /\ reviving = {}
         /\ Hidden(b) \/ Count(b) = 0
         /\ Hidden(b) \/ ~UpPending(b)
         /\ front' = front \ {b}
         /\ UNCHANGED <<stored, verified, short, run, owed, gained, off>>
         /\ UNCHANGED ups
-  /\ UNCHANGED <<gen, seeded, complete, parked, released, debt, unmarked, root, fmt, txns>>
+  /\ UNCHANGED <<gen, seeded, complete, parked, released, debt, unmarked, root, fmt, txns, reviving>>
 
 BuildRun ==
   /\ gen = "open"
@@ -411,7 +420,7 @@ BuildRun ==
   /\ complete' = TRUE
   /\ run' = run \cup Unverified(stored)
   /\ UNCHANGED <<gen, stored, verified, short, front, seeded, parked, released, debt, unmarked, root, fmt, owed, gained, txns>>
-  /\ UNCHANGED <<off, ups>>
+  /\ UNCHANGED <<off, ups, reviving>>
 
 \* Free deletes a block at zero holders, except that while Open it parks it.
 \* A park is a free that keeps the bytes and the list: it releases the
@@ -420,10 +429,14 @@ BuildRun ==
 \* freed or parked while a recount is owed, since a count may miss a holder:
 \* a block an unpark left released, whose list the counts still lack, would
 \* give its downs again, as the free gives a list's downs whatever the
-\* records say. A block with an up pending is not queued, so it is not
-\* freed.
+\* records say. Nor while a paged revive is in progress, as the code shares
+\* one hold for the free, the pop and the flip: a free then only parks, and
+\* a child parked before its revive step unparks when the step nets it, so
+\* only the flip needs the hold. A block with an up pending is not queued,
+\* so it is not freed.
 Free(b) ==
   /\ ~owed
+  /\ reviving = {}
   /\ b \in stored
   /\ ~Hidden(b)
   /\ Count(b) = 0
@@ -439,7 +452,7 @@ Free(b) ==
   /\ short' = IF gen = "open" THEN short ELSE short \ {b}
   /\ debt' = [k \in Blocks |-> debt[k] + (IF b \in released /\ k \in List(b) THEN 1 ELSE 0)]
   /\ UNCHANGED <<gen, front, seeded, complete, unmarked, root, fmt, owed, gained, txns>>
-  /\ UNCHANGED <<off, ups>>
+  /\ UNCHANGED <<off, ups, reviving>>
 
 \* Unpark ends the park of a block that gained a holder, as the netting of
 \* an up does. A park that kept its holds leaves a list that holds. A
@@ -450,32 +463,48 @@ Free(b) ==
 \* itself full, and a free whose own netting's underflow revives one makes
 \* the pass net again, so the pass nets them before it frees, pops or
 \* flips, and nothing that reads a count acts between, so they net at once
-\* here. A list longer than the slice's moves left or one up page takes the
-\* recount. Either way the
+\* here. A list longer than the slice's moves left or one up page revives
+\* paged: the list holds again, less each child in reviving, which
+\* ReviveStep gives its holder back. Either way the
 \* released list's owed children return to the front, since the walk may
-\* have popped one while the park left it unheld: the revive pushes them,
-\* and the recount's clear does. An unverified block returns to the
-\* front, since the walk may have popped it while parked.
+\* have popped one while the park left it unheld: the inline revive pushes
+\* them, each revive step its child, and the recount's clear does. An
+\* unverified block returns to the front, since the walk may have popped
+\* it while parked.
 Unpark(b) ==
   /\ b \in parked
   /\ Count(b) > 0
   /\ parked' = parked \ {b}
   /\ \/ /\ owed' = (owed \/ b \in released)
         /\ front' = front \cup Owed({b})
-        /\ UNCHANGED released
+        /\ UNCHANGED <<released, reviving>>
      \/ /\ Incremental /\ b \in released
         /\ released' = released \ {b}
         /\ front' = front \cup Owed({b}) \cup Owed(List(b))
+        /\ UNCHANGED <<owed, reviving>>
+     \/ /\ Incremental /\ b \in released
+        /\ released' = released \ {b}
+        /\ reviving' = reviving \cup {<<b, c>> : c \in List(b)}
+        /\ front' = front \cup Owed({b})
         /\ UNCHANGED owed
   /\ run' = IF b \in verified THEN run \ {b} ELSE run
   /\ UNCHANGED <<gen, stored, verified, short, seeded, complete, unmarked, root, fmt, txns, debt, gained>>
   /\ UNCHANGED <<off, ups>>
 
+\* ReviveStep is a netting slice of a paged revive: the child's up nets at
+\* once, as the inline revive's do, and the child returns to the front
+\* (netting.continueRevive).
+ReviveStep(x) ==
+  /\ x \in reviving
+  /\ reviving' = reviving \ {x}
+  /\ front' = front \cup Owed({x[2]})
+  /\ UNCHANGED <<gen, stored, verified, short, seeded, run, complete, parked, released, debt, unmarked, root, fmt, owed, gained, txns, off, ups>>
+
 \* NetUp nets a rewrite's logged up: the list's holder joins the count.
 NetUp(x) ==
   /\ x \in ups
   /\ ups' = ups \ {x}
-  /\ UNCHANGED <<gen, stored, verified, short, front, seeded, run, complete, parked, released, debt, unmarked, root, fmt, owed, gained, txns, off>>
+  /\ UNCHANGED <<gen, stored, verified, short, front, seeded, run, complete, parked, released, debt, unmarked, root, fmt, owed, gained, txns, off, reviving>>
 
 Flip ==
   /\ gen = "open"
@@ -483,12 +512,13 @@ Flip ==
   /\ seeded
   /\ front = {}
   /\ ~owed
+  /\ reviving = {}
   /\ \A b \in parked : Count(b) = 0
   /\ gen' = "sweeping"
   /\ unmarked' = run
   /\ parked' = {}
   /\ UNCHANGED <<stored, verified, short, front, seeded, run, complete, released, debt, root, fmt, owed, gained, txns>>
-  /\ UNCHANGED <<off, ups>>
+  /\ UNCHANGED <<off, ups, reviving>>
 
 \* Sweep deletes an unmarked block. A block its park released gives no
 \* downs, since the park gave them; any other gives its downs as a free does.
@@ -501,7 +531,7 @@ Sweep(b) ==
   /\ released' = released \ {b}
   /\ debt' = debt
   /\ UNCHANGED <<gen, front, seeded, run, complete, parked, root, fmt, owed, gained, txns>>
-  /\ UNCHANGED <<off, ups>>
+  /\ UNCHANGED <<off, ups, reviving>>
 
 Settle ==
   /\ gen = "sweeping"
@@ -509,7 +539,7 @@ Settle ==
   /\ gen' = "settled"
   /\ run' = {}
   /\ UNCHANGED <<stored, verified, short, front, seeded, complete, parked, released, debt, unmarked, root, fmt, owed, gained, txns>>
-  /\ UNCHANGED <<off, ups>>
+  /\ UNCHANGED <<off, ups, reviving>>
 
 \* Recount is the adoption's recount: it drops every park first, taking a
 \* verified parked block out of the run and returning an unverified one to
@@ -521,7 +551,9 @@ Settle ==
 \* the count then returns each stored child of a list from content whose
 \* own list is not (countChildren, adoption.hold). Its counts come from the
 \* lists alone, so no down given beyond them survives, no recount stays
-\* owed, and the up log it clears holds no up.
+\* owed, and the up log it clears holds no up. The clear empties the queue
+\* of revive pages, returning each child not reached yet to the front, as
+\* for a released list (clearRevivePages).
 Recount ==
   /\ parked' = {}
   /\ released' = {}
@@ -529,10 +561,12 @@ Recount ==
   /\ owed' = FALSE
   /\ gained' = {}
   /\ ups' = {}
+  /\ reviving' = {}
   /\ run' = run \ (parked \cap verified)
   /\ front' = front \cup Owed(parked)
                \cup (IF gen = "open"
                      THEN Owed(UNION {List(p) : p \in released})
+                          \cup Owed({x[2] : x \in reviving})
                           \cup Unverified(UNION {True[p] : p \in stored \cap (verified \ short)})
                      ELSE {})
 
@@ -572,12 +606,13 @@ WriteOff(b) ==
   /\ off' = off \cup {b}
   /\ front' = front \ {b}
   /\ UNCHANGED <<gen, stored, verified, short, seeded, run, complete, parked, released, debt, unmarked, root, fmt, owed, gained, txns>>
-  /\ UNCHANGED ups
+  /\ UNCHANGED <<ups, reviving>>
 
 Next ==
   \/ Land \/ Seed \/ BuildRun \/ Flip \/ Settle \/ Readopt \/ UpgradeFormat
   \/ \E b \in Blocks : Walk(b) \/ Free(b) \/ Unpark(b) \/ Sweep(b) \/ WriteOff(b)
   \/ \E x \in ups : NetUp(x)
+  \/ \E x \in reviving : ReviveStep(x)
 
 Spec ==
   /\ Init /\ [][Next]_vars
@@ -586,7 +621,7 @@ Spec ==
   /\ \A b \in Blocks : WF_vars(Walk(b)) /\ WF_vars(Unpark(b)) /\ WF_vars(Sweep(b))
   /\ \A b \in Blocks : WF_vars(Free(b))
   /\ \A b \in WriteOffs : WF_vars(WriteOff(b))
-  /\ \A x \in Blocks \X Blocks : WF_vars(NetUp(x))
+  /\ \A x \in Blocks \X Blocks : WF_vars(NetUp(x)) /\ WF_vars(ReviveStep(x))
 
 \* Every block the root holds through its content is stored, except the
 \* block the Volume lacks.
@@ -598,15 +633,15 @@ HeldPresent == ~Hidden(root)
 \* A hidden block the root reaches that a shown parent names, by a list from its
 \* whole content that holds, keeps that holder, so an unpark shows it again;
 \* only a released list's children, which its park gave their downs before an
-\* unpark that owes their recount, and a rewritten list's gained children until
-\* that recount, may lose it. Once the flip could run, no block the root reaches
-\* reads hidden: the owed recount has given back every holder a released list
-\* took.
+\* unpark that owes their recount or revives them paged, and a rewritten
+\* list's gained children until that recount, may lose it. Once the flip could
+\* run, no block the root reaches reads hidden: the owed recount or the paged
+\* revive has given back every holder a released list took.
 Holding(b) ==
   {p \in Reach({root}) : Present(p) /\ p \in verified \ short /\ p \notin released
-                         /\ <<p, b>> \notin gained \cup ups /\ b \in True[p]}
+                         /\ <<p, b>> \notin gained \cup ups \cup reviving /\ b \in True[p]}
 FlipReady ==
-  /\ gen = "open" /\ complete /\ seeded /\ front = {} /\ ~owed
+  /\ gen = "open" /\ complete /\ seeded /\ front = {} /\ ~owed /\ reviving = {}
   /\ \A b \in parked : Count(b) = 0
 ReachedShown ==
   /\ \A b \in Held({root}) : Hidden(b) /\ Holding(b) # {} => Count(b) > 0

@@ -17,6 +17,9 @@ const (
 	FlipHoldGrace
 	// FlipHoldRelease means a paged release is in progress.
 	FlipHoldRelease
+	// FlipHoldRevive means a paged revive is in progress: a child of a
+	// released park the revive has not reached yet lacks its holder.
+	FlipHoldRevive
 	// FlipHoldRecount means a list rewrite owes a recount, so the flip
 	// returns the Volume to unadopted.
 	FlipHoldRecount
@@ -47,6 +50,8 @@ func (h FlipHold) String() string {
 		return "grace"
 	case FlipHoldRelease:
 		return "release"
+	case FlipHoldRevive:
+		return "revive"
 	case FlipHoldRecount:
 		return "recount"
 	case FlipHoldRun:
@@ -66,7 +71,8 @@ func (h FlipHold) String() string {
 
 // unfreeable names why the free may not run in state yet: the Volume is not
 // adopted, the grace period since its adoption has not passed, or a paged
-// release is in progress. It returns FlipHoldNone when the free may run.
+// release or revive is in progress. It returns FlipHoldNone when the free may
+// run. The flip and the pop of the run take the same checks.
 func (c *Collector) unfreeable(state *LivenessState) FlipHold {
 	switch {
 	case state.GetAdoption() != Adoption_ADOPTION_ADOPTED:
@@ -75,6 +81,8 @@ func (c *Collector) unfreeable(state *LivenessState) FlipHold {
 		return FlipHoldGrace
 	case state.GetRelease() != nil:
 		return FlipHoldRelease
+	case state.Reviving():
+		return FlipHoldRevive
 	default:
 		return FlipHoldNone
 	}
