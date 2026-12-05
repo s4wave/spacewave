@@ -638,6 +638,10 @@ func (h *harness) newPersistentBrowserContext(t testing.TB, userDataDir string) 
 	if err != nil {
 		t.Fatalf("launch persistent release browser context: %v", err)
 	}
+
+	// Keep the ServiceWorker's diagnostics for a failed test, since a
+	// persistent profile is where its release staging carries over.
+	attachServiceWorkerDiagnostics(t, ctx)
 	return ctx
 }
 
