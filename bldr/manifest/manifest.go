@@ -150,8 +150,9 @@ func (m *Manifest) Validate() error {
 		return errors.Wrap(err, "assets_fs_ref")
 	}
 
-	// The entrypoint must be set.
-	if m.GetEntrypoint() == "" {
+	// The entrypoint must be set unless the manifest declares static web_pkgs
+	// served directly from assets_fs_ref without executing a plugin worker.
+	if m.GetEntrypoint() == "" && len(m.GetWebPkgs()) == 0 {
 		return ErrEmptyEntrypoint
 	}
 	for i, dep := range m.GetDeps() {

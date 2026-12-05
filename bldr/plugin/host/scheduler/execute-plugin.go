@@ -13,6 +13,7 @@ import (
 	bldr_plugin_host "github.com/s4wave/spacewave/bldr/plugin/host"
 	plugin_host_root "github.com/s4wave/spacewave/bldr/plugin/host/root"
 	web_pkg_fs_controller "github.com/s4wave/spacewave/bldr/web/pkg/fs/controller"
+	web_plugin_handle_web_pkg_assets "github.com/s4wave/spacewave/bldr/web/plugin/handle-web-pkg-assets"
 	"github.com/s4wave/spacewave/db/block"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	trace "github.com/s4wave/spacewave/db/traceutil"
@@ -247,6 +248,27 @@ func (t *pluginInstance) execPlugin(ctx context.Context, args *executePluginArgs
 				return err
 			}
 			defer wpRel()
+
+			// For entrypoint-less static web-package manifests, also register
+			// the packages with the web plugin from the host bus so no JS
+			// worker needs to spawn solely to call HandleWebPkgsViaPluginAssets.
+			if !args.serveAssets && manifest.GetEntrypoint() == "" {
+				webAssetsCtrl, err := web_plugin_handle_web_pkg_assets.NewController(t.le, t.c.bus, &web_plugin_handle_web_pkg_assets.Config{
+					WebPluginId:    "web",
+					HandlePluginId: pluginID,
+					WebPkgsPath:    wp.GetPath(),
+					WebPkgIdList:   wp.GetPkgIds(),
+				})
+				if err != nil {
+					return err
+				}
+				defer webAssetsCtrl.Close()
+				webAssetsRel, err := t.c.bus.AddController(ctx, webAssetsCtrl, nil)
+				if err != nil {
+					return err
+				}
+				defer webAssetsRel()
+			}
 		}
 
 		// Announce the root only once its files are served. The browser retries
