@@ -31,7 +31,26 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.27.4'
-          cache: true
+          # setup-go keys its shared entry by go.sum alone, so the first job to
+          # save it decides its contents, and it misses this job's native
+          # desktop plugin builds. This job keeps its own build cache below.
+          cache: false
+
+      # A cold build of the desktop plugins takes most of the CDP boot budget
+      # on a slow runner. Restore the newest build cache this job saved; Go
+      # validates each entry by content, so a stale entry only rebuilds.
+      - name: Locate Go build cache
+        id: go-build-cache
+        shell: bash
+        run: echo "path=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Go build cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.go-build-cache.outputs.path }}
+          key: ${{ runner.os }}-${{ runner.arch }}-nightly-electron-gocache-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-nightly-electron-gocache-
 
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -77,6 +96,15 @@ jobs:
           path: .bldr/e2e-electron/artifacts
           include-hidden-files: true
           if-no-files-found: warn
+
+      # Save even after a failed or timed-out boot, so the next run starts warm.
+      # Older entries are never restored again, so they are evicted first.
+      - name: Save Go build cache
+        if: always() && steps.go-build-cache.outputs.path != ''
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ steps.go-build-cache.outputs.path }}
+          key: ${{ runner.os }}-${{ runner.arch }}-nightly-electron-gocache-${{ github.run_id }}
 
   release-wasm-build:
     name: Nightly E2E (release-wasm build / ${{ matrix.compiler }})
