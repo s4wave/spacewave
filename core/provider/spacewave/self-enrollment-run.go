@@ -150,6 +150,7 @@ func (r *selfEnrollmentRunState) run(ctx context.Context, req *selfenrollmentrun
 
 	// Publish the run's progress state until it returns.
 	r.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		// Start from an empty progress record.
 		r.running = true
 		r.currentSharedObjectID = ""
 		r.completedIDs = nil

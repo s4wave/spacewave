@@ -286,13 +286,39 @@ func (c *sdkClient) mountSession(ctx context.Context, idx uint32) (*s4wave_sessi
 
 // mountSharedObject mounts a shared object by ID and returns its
 // SharedObjectResourceService client.
-func (c *sdkClient) mountSharedObject(ctx context.Context, sess *s4wave_session.Session, sharedObjectID string) (s4wave_sobject.SRPCSharedObjectResourceServiceClient, func(), error) {
-	return s4wave_mount.SharedObject(ctx, c.resClient, sess, sharedObjectID)
+func (c *sdkClient) mountSharedObject(
+	ctx context.Context,
+	sess *s4wave_session.Session,
+	sharedObjectID string,
+) (s4wave_sobject.SRPCSharedObjectResourceServiceClient, func(), error) {
+	var svc s4wave_sobject.SRPCSharedObjectResourceServiceClient
+	var release func()
+	err := c.mountWithEntityUnlock(ctx, keepSession(sess), func() error {
+		var err error
+		svc, release, err = s4wave_mount.SharedObject(ctx, c.resClient, sess, sharedObjectID)
+		return err
+	})
+	return svc, release, err
 }
 
 // mountSpace mounts a space by shared object ID and returns the SpaceResourceService client.
 func (c *sdkClient) mountSpace(ctx context.Context, sess *s4wave_session.Session, sharedObjectID string) (s4wave_space.SRPCSpaceResourceServiceClient, func(), error) {
-	return s4wave_mount.Space(ctx, c.resClient, sess, sharedObjectID)
+	var svc s4wave_space.SRPCSpaceResourceServiceClient
+	var release func()
+	err := c.mountWithEntityUnlock(ctx, keepSession(sess), func() error {
+		var err error
+		svc, release, err = s4wave_mount.Space(ctx, c.resClient, sess, sharedObjectID)
+		return err
+	})
+	return svc, release, err
+}
+
+// keepSession opens an already mounted session for mountWithEntityUnlock
+// without taking another reference.
+func keepSession(sess *s4wave_session.Session) func() (*s4wave_session.Session, func(), error) {
+	return func() (*s4wave_session.Session, func(), error) {
+		return sess, func() {}, nil
+	}
 }
 
 // resolveSpaceID resolves a space argument to a shared object ID.
@@ -518,7 +544,10 @@ func hasLocalFlag(c *cli.Context, name string) bool {
 }
 
 // mountSpaceContents mounts space contents and returns the SpaceContentsResourceService client.
-func (c *sdkClient) mountSpaceContents(ctx context.Context, spaceSvc s4wave_space.SRPCSpaceResourceServiceClient) (s4wave_space.SRPCSpaceContentsResourceServiceClient, func(), error) {
+func (c *sdkClient) mountSpaceContents(
+	ctx context.Context,
+	spaceSvc s4wave_space.SRPCSpaceResourceServiceClient,
+) (s4wave_space.SRPCSpaceContentsResourceServiceClient, func(), error) {
 	// Mount the space contents resource.
 	resp, err := spaceSvc.MountSpaceContents(ctx, &s4wave_space.MountSpaceContentsRequest{})
 	if err != nil {
@@ -688,11 +717,23 @@ func mountObjectChain(
 	}
 
 	// Mount the chain, closing the client if mounting fails.
-	obj, err := s4wave_mount.MountObject(c.Context, client.resClient, client.root, s4wave_mount.Target{
-		SessionIdx:       uri.sessionIdx,
-		Space:            uri.spaceID,
-		ObjectKey:        uri.objectKey,
-		ResolveObjectKey: resolveObjectKey,
+	openSession := func() (*s4wave_session.Session, func(), error) {
+		sess, err := client.mountSession(c.Context, uri.sessionIdx)
+		if err != nil {
+			return nil, nil, err
+		}
+		return sess, sess.Release, nil
+	}
+	var obj *s4wave_mount.Object
+	err = client.mountWithEntityUnlock(c.Context, openSession, func() error {
+		var err error
+		obj, err = s4wave_mount.MountObject(c.Context, client.resClient, client.root, s4wave_mount.Target{
+			SessionIdx:       uri.sessionIdx,
+			Space:            uri.spaceID,
+			ObjectKey:        uri.objectKey,
+			ResolveObjectKey: resolveObjectKey,
+		})
+		return err
 	})
 	if err != nil {
 		client.close()
