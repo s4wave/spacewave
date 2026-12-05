@@ -149,3 +149,16 @@ export function collectRequiredStaticAssetUrls(dir: string): string[] {
   walk(dir)
   return assets
 }
+
+// resolvePrerenderIconUrl prefers the entrypoint bundle's hashed
+// spacewave-icon asset when present so <link rel="icon"> and LoadingScreen
+// share one cached URL instead of downloading two copies.
+export function resolvePrerenderIconUrl(
+  entrypointAssets: readonly string[] | undefined,
+  fallbackIconUrl: string,
+): string {
+  const match = entrypointAssets?.find((url) =>
+    /\/entrypoint\/.*\/spacewave-icon(?:-[^.]+)?\.png$/.test(url),
+  )
+  return match ?? fallbackIconUrl
+}

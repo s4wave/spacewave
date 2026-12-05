@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   collectRequiredStaticAssetUrls,
   preparePrerenderStaticAssets,
+  resolvePrerenderIconUrl,
   selectViteEntryAssets,
   type ViteManifest,
 } from './static-assets.js'
@@ -116,6 +117,21 @@ describe('preparePrerenderStaticAssets', () => {
     expect(readFileSync(join(outputDir, 'assets', 'brand.svg'), 'utf-8')).toBe(
       'brand',
     )
+    expect(
+      resolvePrerenderIconUrl(
+        [
+          '/entrypoint/abc123/assets/spacewave-icon-deadbeef.png',
+          '/entrypoint/abc123/assets/manrope.woff2',
+        ],
+        '/static/assets/spacewave-icon.png',
+      ),
+    ).toBe('/entrypoint/abc123/assets/spacewave-icon-deadbeef.png')
+    expect(
+      resolvePrerenderIconUrl(
+        ['/entrypoint/abc123/assets/manrope.woff2'],
+        '/static/assets/spacewave-icon.png',
+      ),
+    ).toBe('/static/assets/spacewave-icon.png')
   })
 })
 

@@ -27,6 +27,7 @@ import { buildLlmsFiles } from './llms.js'
 import {
   collectRequiredStaticAssetUrls,
   preparePrerenderStaticAssets,
+  resolvePrerenderIconUrl,
   selectViteEntryAssets,
   type ViteManifest,
 } from './static-assets.js'
@@ -249,7 +250,10 @@ export function buildPrerenderContext(
     browserGenerationId: browserRelease.generationId,
     mainCssUrl: staticAssets.mainCssUrl,
     hydrateCssUrls: staticAssets.additionalCssUrls,
-    iconUrl: staticAssets.iconUrl,
+    iconUrl: resolvePrerenderIconUrl(
+      manifest.requiredStaticAssets,
+      staticAssets.iconUrl,
+    ),
     ogImageUrl: SITE_ORIGIN + staticAssets.ogImageUrl,
     importMapScripts,
     bootstrapScript,
