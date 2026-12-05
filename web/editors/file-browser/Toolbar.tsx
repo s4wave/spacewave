@@ -26,7 +26,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../../ui/DropdownMenu.js'
-import { cn } from '../../style/utils.js'
+import { Button } from '../../ui/button.js'
 
 type CollapseLevel = 'none' | 'menus' | 'nav' | 'path'
 
@@ -127,19 +127,19 @@ function ToolbarNav({
   return (
     <div className="flex items-center gap-0.5">
       <NavIconButton
-        icon={<LuChevronLeft aria-hidden className="size-4" />}
+        icon={<LuChevronLeft aria-hidden />}
         label="Back"
         onClick={onBack}
         disabled={!canGoBack}
       />
       <NavIconButton
-        icon={<LuChevronRight aria-hidden className="size-4" />}
+        icon={<LuChevronRight aria-hidden />}
         label="Forward"
         onClick={onForward}
         disabled={!canGoForward}
       />
       <NavIconButton
-        icon={<LuChevronUp aria-hidden className="size-4" />}
+        icon={<LuChevronUp aria-hidden />}
         label="Up"
         onClick={onUp}
         disabled={!canGoUp}
@@ -165,14 +165,14 @@ function ToolbarActions({
     <div className="flex items-center gap-0.5">
       {showNewFolder && (
         <NavIconButton
-          icon={<LuFolderPlus aria-hidden className="size-4" />}
+          icon={<LuFolderPlus aria-hidden />}
           label="New folder"
           onClick={onNewFolder}
         />
       )}
       {onUploadFiles && (
         <NavIconButton
-          icon={<LuUpload aria-hidden className="size-4" />}
+          icon={<LuUpload aria-hidden />}
           label="Upload files"
           onClick={onUploadFiles}
         />
@@ -180,9 +180,6 @@ function ToolbarActions({
     </div>
   )
 }
-
-const searchBoxClassName =
-  'min-h-viewer-press [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11'
 
 /** Toolbar keeps the file path and primary action visible as its width shrinks. */
 export function Toolbar({
@@ -211,14 +208,13 @@ export function Toolbar({
   const wide = collapseLevel === 'none' || collapseLevel === 'menus'
   const showNewFolder = !!onNewFolder && (!onUploadFiles || wide)
 
-  let search = <SearchBox placeholder="Search" className={searchBoxClassName} />
+  let search = <SearchBox placeholder="Search" />
   if (collapseLevel !== 'none') {
     search = searchActive ? (
       <SearchBox
         placeholder="Search"
         focusOnMount
         onBlur={() => setSearchActive(false)}
-        className={searchBoxClassName}
       />
     ) : (
       <OverflowMenu
@@ -296,34 +292,19 @@ interface NavIconButtonProps {
   disabled?: boolean
 }
 
-// NavIconButton renders a compact toolbar action with foreground-alt to
-// foreground hover, matching the design-system panel header convention.
-function NavIconButton({
-  icon,
-  label,
-  onClick,
-  onDragOver,
-  onDrop,
-  disabled,
-}: NavIconButtonProps) {
+// NavIconButton renders a toolbar icon action on the shared quiet icon button.
+function NavIconButton({ icon, label, ...props }: NavIconButtonProps) {
   return (
-    <button
+    <Button
       type="button"
-      onClick={onClick}
-      disabled={disabled}
-      onDragOver={onDragOver}
-      onDrop={onDrop}
+      variant="quiet"
+      size="iconXs"
       title={label}
       aria-label={label}
-      className={cn(
-        'flex size-6 items-center justify-center rounded transition-colors [@media(pointer:coarse)]:size-11',
-        disabled
-          ? 'text-foreground-alt/30 cursor-default'
-          : 'text-foreground-alt hover:text-foreground hover:bg-foreground/5',
-      )}
+      {...props}
     >
       {icon}
-    </button>
+    </Button>
   )
 }
 
@@ -362,13 +343,14 @@ function OverflowMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
+        <Button
+          variant="quiet"
+          size="iconXs"
           aria-label="More actions"
-          className="text-foreground-alt hover:text-foreground hover:bg-foreground/5 flex size-6 items-center justify-center rounded transition-colors [@media(pointer:coarse)]:size-11"
+          title="More actions"
         >
-          <LuEllipsisVertical aria-hidden className="size-4" />
-        </button>
+          <LuEllipsisVertical aria-hidden />
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" variant="compact" className="min-w-35">
         <DropdownMenuItem
