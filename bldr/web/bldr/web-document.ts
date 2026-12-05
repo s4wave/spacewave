@@ -1783,6 +1783,13 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
         documentId: this.webDocumentUuid,
         runtimeId: this.webRuntimeId,
       })
+      if (
+        !this.warmBoot.webViewShell?.scriptPath &&
+        (this.startupWebViewShell.scriptPath ||
+          (this.startupWebViewShell.htmlLinks?.length ?? 0) > 0)
+      ) {
+        this.persistPinnedBootSnapshot()
+      }
     } else {
       markStartupBoundary('warm-boot.mismatch', {
         source: 'browser',
@@ -1840,10 +1847,7 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
   }
 
   private persistPinnedBootSnapshot(): void {
-    const generationId = this.warmBoot.generationId
-    if (!generationId) {
-      return
-    }
+    const generationId = this.warmBoot.generationId ?? ''
     const pluginRoots = { ...this.announcedPluginRoots }
     if (Object.keys(pluginRoots).length === 0) {
       return

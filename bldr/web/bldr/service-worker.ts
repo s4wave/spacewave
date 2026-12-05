@@ -1545,9 +1545,27 @@ export function handleServiceWorkerMessage(
     typeof ev.data === 'object' &&
     (ev.data as { type?: string }).type === 'bldr-save-pinned-boot-snapshot'
   ) {
-    const snapshot = (ev.data as { snapshot?: unknown }).snapshot
-    if (isValidPinnedBootSnapshot(snapshot)) {
-      ev.waitUntil(savePinnedBootSnapshot(snapshot))
+    const rawSnapshot = (ev.data as { snapshot?: unknown }).snapshot
+    if (rawSnapshot && typeof rawSnapshot === 'object') {
+      ev.waitUntil(
+        (async () => {
+          const candidate = { ...(rawSnapshot as Record<string, unknown>) }
+          if (
+            typeof candidate.generationId !== 'string' ||
+            candidate.generationId.length === 0
+          ) {
+            const state = await loadBrowserReleaseState()
+            const fallbackGenId =
+              state.promotedCurrent?.generationId ?? state.staged?.generationId
+            if (fallbackGenId) {
+              candidate.generationId = fallbackGenId
+            }
+          }
+          if (isValidPinnedBootSnapshot(candidate)) {
+            await savePinnedBootSnapshot(candidate)
+          }
+        })(),
+      )
     }
     return
   }
