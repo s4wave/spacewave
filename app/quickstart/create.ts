@@ -755,12 +755,16 @@ export async function createQuickstartSetup(
     // A quickstart Space is absent, created but not seeded, or seeded. A
     // created Space whose seed failed part way is seeded again: each seed
     // skips the steps that landed, so repeating it is safe.
-    const seeded =
-      !!sharedObjectRef &&
-      (await timeQuickstartPhase(timing, 'check-space-seeded', () =>
-        isQuickstartSpaceSeeded(quickstartId, result.spaceWorld, abortSignal),
-      ))
-    if (!seeded) {
+    const seedStatus = sharedObjectRef
+      ? await timeQuickstartPhase(timing, 'check-space-seeded', () =>
+          readQuickstartSeedStatus(
+            quickstartId,
+            result.spaceWorld,
+            abortSignal,
+          ),
+        )
+      : { seeded: false }
+    if (!seedStatus.seeded) {
       reportQuickstartProgress(
         progress,
         'content',
@@ -776,6 +780,16 @@ export async function createQuickstartSetup(
           objectKey: UNIXFS_OBJECT_KEY,
           objectType: UnixFSTypeID,
         }
+      }
+    } else if (
+      quickstartId === 'drive' &&
+      seedStatus.indexPath === UNIXFS_OBJECT_KEY
+    ) {
+      // Reuse the verified Drive index path so warm reopens jump straight to
+      // /-/files in one hop instead of redirecting through the Space root.
+      result.initialObjectRoute = {
+        objectKey: UNIXFS_OBJECT_KEY,
+        objectType: UnixFSTypeID,
       }
     }
 
@@ -859,16 +873,20 @@ async function readSpaceSettings(
 // seed. Every seed but the bare Space's sets the Space index as its last World
 // write, so a Space without an index was created but not seeded. The bare
 // Space's seed is the settings object alone.
-async function isQuickstartSpaceSeeded(
+async function readQuickstartSeedStatus(
   quickstartId: QuickstartSpaceCreateId,
   spaceWorld: IWorldState,
   abortSignal?: AbortSignal,
-): Promise<boolean> {
+): Promise<{ seeded: boolean; indexPath?: string }> {
   const settings = await readSpaceSettings(spaceWorld, abortSignal)
   if (!settings) {
-    return false
+    return { seeded: false }
   }
-  return quickstartId === 'space' || !!settings.indexPath
+  const indexPath = settings.indexPath || undefined
+  return {
+    seeded: quickstartId === 'space' || !!indexPath,
+    indexPath,
+  }
 }
 
 // hasSeedObject reports whether a seed step's object already exists, so a
