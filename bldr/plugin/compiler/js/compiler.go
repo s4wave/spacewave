@@ -533,118 +533,132 @@ func (c *Controller) BuildManifest(
 	// Record the pinned dist dependency inputs used by the direct owner.
 	distDepsPackagePath := distpath.Resolve(distSourcePath, "dist", "deps", "package.json")
 
-	// Compile the main JS entrypoint (plugin-{hash}.mjs).
-	le.Info("compiling js plugin entrypoint")
-	entrypointTsSrcPath := distpath.Resolve(distSourcePath, "plugin", "compiler", "js", "entrypoint.ts")
-
-	// Verify entrypoint source exists
-	if _, err := os.Stat(entrypointTsSrcPath); err != nil {
-		return nil, errors.Wrapf(err, "js plugin entrypoint source: %s", entrypointTsSrcPath)
-	}
-
-	// Marshal backend entrypoints to JSON array string
-	backendEpJsonBytes, err := protobuf_go_lite_json.MarshalSlice(protobuf_go_lite_json.DefaultMarshalerConfig, backendEntrypoints)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to marshal backend entrypoints")
-	}
-	backendEpJsonStr := string(backendEpJsonBytes)
-
-	// Marshal frontend entrypoints to JSON array string
-	frontendEpJsonBytes, err := protobuf_go_lite_json.MarshalSlice(protobuf_go_lite_json.DefaultMarshalerConfig, frontendEntrypoints)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to marshal frontend entrypoints")
-	}
-	frontendEpJsonStr := string(frontendEpJsonBytes)
-
-	// Marshal host config set to JSON array string.
-	hostConfigSet := buildCtrlConf.GetHostConfigSet()
-	hostConfigSetJsonStr := "undefined"
-	if len(hostConfigSet) != 0 {
-		hostConfigSetJson, err := protobuf_go_lite_json.MarshalMap(protobuf_go_lite_json.DefaultMarshalerConfig, hostConfigSet)
-		if err != nil {
-			return nil, errors.Wrap(err, "failed to marshal host config set")
-		}
-		hostConfigSetJsonStr = string(hostConfigSetJson)
-	}
-
-	// Marshal web pkgs configuration to JSON
-	handleWebPkgsJsonStr := "undefined"
+	// Pure web-package provider plugins (no backend/frontend entrypoints and no
+	// host config set) declare their packages on Manifest.WebPkgs and are served
+	// directly from assets_fs_ref by the plugin host without executing a worker.
 	webPkgIds := allWebPkgRefs.ToWebPkgIDList()
-	if len(webPkgIds) != 0 {
-		// HandlePluginId is filled in at runtime.
-		handleWebPkgs := &bldr_web_plugin.HandleWebPkgsViaPluginAssetsRequest{
-			WebPkgsPath:  bldr_plugin.PluginAssetsWebPkgsDir,
-			WebPkgIdList: webPkgIds,
+	hostConfigSet := buildCtrlConf.GetHostConfigSet()
+	isWebPkgOnly := len(backendEntrypoints) == 0 &&
+		len(frontendEntrypoints) == 0 &&
+		len(hostConfigSet) == 0 &&
+		len(webPkgIds) > 0
+
+	// Compile the main JS entrypoint (plugin-{hash}.mjs) unless this manifest is
+	// a pure web-package provider served statically from assets_fs_ref.
+	var compiledEntrypointRelPath string
+	if isWebPkgOnly {
+		le.Infof("skipping js worker entrypoint for static web-package manifest (%d packages)", len(webPkgIds))
+	} else {
+		le.Info("compiling js plugin entrypoint")
+		entrypointTsSrcPath := distpath.Resolve(distSourcePath, "plugin", "compiler", "js", "entrypoint.ts")
+
+		// Verify entrypoint source exists
+		if _, err := os.Stat(entrypointTsSrcPath); err != nil {
+			return nil, errors.Wrapf(err, "js plugin entrypoint source: %s", entrypointTsSrcPath)
 		}
-		handleWebPkgsJson, err := handleWebPkgs.MarshalJSON()
+
+		// Marshal backend entrypoints to JSON array string
+		backendEpJsonBytes, err := protobuf_go_lite_json.MarshalSlice(protobuf_go_lite_json.DefaultMarshalerConfig, backendEntrypoints)
 		if err != nil {
-			return nil, errors.Wrap(err, "failed to marshal handle web pkgs request")
+			return nil, errors.Wrap(err, "failed to marshal backend entrypoints")
 		}
-		handleWebPkgsJsonStr = string(handleWebPkgsJson)
-	}
+		backendEpJsonStr := string(backendEpJsonBytes)
 
-	// Pass serialized plugin configuration to the JavaScript compiler.
-	defines := map[string]string{
-		// Pass JSON array strings as compile-time definitions.
-		"__BLDR_BACKEND_ENTRYPOINTS__":  backendEpJsonStr,
-		"__BLDR_FRONTEND_ENTRYPOINTS__": frontendEpJsonStr,
-		"__BLDR_HOST_CONFIG_SET__":      hostConfigSetJsonStr,
-		"__BLDR_HANDLE_WEB_PKGS__":      handleWebPkgsJsonStr,
-		"__BLDR_WEB_PLUGIN_ID__":        strconv.Quote(conf.GetWebPluginId()),
-	}
+		// Marshal frontend entrypoints to JSON array string
+		frontendEpJsonBytes, err := protobuf_go_lite_json.MarshalSlice(protobuf_go_lite_json.DefaultMarshalerConfig, frontendEntrypoints)
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to marshal frontend entrypoints")
+		}
+		frontendEpJsonStr := string(frontendEpJsonBytes)
 
-	// Select the source-map mode before compiling the plugin entrypoint.
-	sourceMap := "none"
-	if jsSourcemaps {
-		sourceMap = "inline"
-	}
+		// Marshal host config set to JSON array string.
+		hostConfigSetJsonStr := "undefined"
+		if len(hostConfigSet) != 0 {
+			hostConfigSetJson, err := protobuf_go_lite_json.MarshalMap(protobuf_go_lite_json.DefaultMarshalerConfig, hostConfigSet)
+			if err != nil {
+				return nil, errors.Wrap(err, "failed to marshal host config set")
+			}
+			hostConfigSetJsonStr = string(hostConfigSetJson)
+		}
 
-	// Compile the plugin entrypoint and capture its emitted assets.
-	result, err := bldr_web_bundler_rolldown.Build(
-		ctx,
-		le,
-		workingPath,
-		distSourcePath,
-		&bldr_web_bundler_rolldown.BuildRequest{
-			WorkingDir:   workingPath,
-			SourceRoot:   builderConf.GetSourcePath(),
-			OutputRoot:   outDistPath,
-			BldrDistRoot: distSourcePath,
-			Entrypoints: []*bldr_web_bundler_rolldown.Entrypoint{{
-				Name:      "plugin",
-				InputPath: entrypointTsSrcPath,
-			}},
-			Format:         "es",
-			Platform:       "browser",
-			Target:         "es2024",
-			EntryFileNames: "plugin-[hash].mjs",
-			ChunkFileNames: "[name]-[hash].mjs",
-			AssetFileNames: "[name]-[hash][extname]",
-			Sourcemap:      sourceMap,
-			Minify:         jsMinification,
-			TreeShaking:    true,
-			Banner:         entrypoint_browser_bundle.DefaultBanner()["js"],
-			Defines:        defines,
-			Loaders: map[string]string{
-				".wasm": "asset", ".woff": "asset", ".woff2": "asset",
-				".png": "asset", ".jpg": "asset", ".jpeg": "asset",
-				".svg": "asset", ".gif": "asset",
+		// Marshal web pkgs configuration to JSON
+		handleWebPkgsJsonStr := "undefined"
+		if len(webPkgIds) != 0 {
+			// HandlePluginId is filled in at runtime.
+			handleWebPkgs := &bldr_web_plugin.HandleWebPkgsViaPluginAssetsRequest{
+				WebPkgsPath:  bldr_plugin.PluginAssetsWebPkgsDir,
+				WebPkgIdList: webPkgIds,
+			}
+			handleWebPkgsJson, err := handleWebPkgs.MarshalJSON()
+			if err != nil {
+				return nil, errors.Wrap(err, "failed to marshal handle web pkgs request")
+			}
+			handleWebPkgsJsonStr = string(handleWebPkgsJson)
+		}
+
+		// Pass serialized plugin configuration to the JavaScript compiler.
+		defines := map[string]string{
+			// Pass JSON array strings as compile-time definitions.
+			"__BLDR_BACKEND_ENTRYPOINTS__":  backendEpJsonStr,
+			"__BLDR_FRONTEND_ENTRYPOINTS__": frontendEpJsonStr,
+			"__BLDR_HOST_CONFIG_SET__":      hostConfigSetJsonStr,
+			"__BLDR_HANDLE_WEB_PKGS__":      handleWebPkgsJsonStr,
+			"__BLDR_WEB_PLUGIN_ID__":        strconv.Quote(conf.GetWebPluginId()),
+		}
+
+		// Select the source-map mode before compiling the plugin entrypoint.
+		sourceMap := "none"
+		if jsSourcemaps {
+			sourceMap = "inline"
+		}
+
+		// Compile the plugin entrypoint and capture its emitted assets.
+		result, err := bldr_web_bundler_rolldown.Build(
+			ctx,
+			le,
+			workingPath,
+			distSourcePath,
+			&bldr_web_bundler_rolldown.BuildRequest{
+				WorkingDir:   workingPath,
+				SourceRoot:   builderConf.GetSourcePath(),
+				OutputRoot:   outDistPath,
+				BldrDistRoot: distSourcePath,
+				Entrypoints: []*bldr_web_bundler_rolldown.Entrypoint{{
+					Name:      "plugin",
+					InputPath: entrypointTsSrcPath,
+				}},
+				Format:         "es",
+				Platform:       "browser",
+				Target:         "es2024",
+				EntryFileNames: "plugin-[hash].mjs",
+				ChunkFileNames: "[name]-[hash].mjs",
+				AssetFileNames: "[name]-[hash][extname]",
+				Sourcemap:      sourceMap,
+				Minify:         jsMinification,
+				TreeShaking:    true,
+				Banner:         entrypoint_browser_bundle.DefaultBanner()["js"],
+				Defines:        defines,
+				Loaders: map[string]string{
+					".wasm": "asset", ".woff": "asset", ".woff2": "asset",
+					".png": "asset", ".jpg": "asset", ".jpeg": "asset",
+					".svg": "asset", ".gif": "asset",
+				},
 			},
-		},
-	)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to compile js plugin entrypoint")
-	}
+		)
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to compile js plugin entrypoint")
+		}
 
-	// Resolve the emitted plugin entrypoint path.
-	compiledEntrypointRelPath := path.Clean(filepath.ToSlash(result.GetEntrypointOutputs()["plugin"]))
-	if compiledEntrypointRelPath == "." || compiledEntrypointRelPath == "" {
-		return nil, errors.New("direct owner returned no js plugin entrypoint output")
-	}
+		// Resolve the emitted plugin entrypoint path.
+		compiledEntrypointRelPath = path.Clean(filepath.ToSlash(result.GetEntrypointOutputs()["plugin"]))
+		if compiledEntrypointRelPath == "." || compiledEntrypointRelPath == "" {
+			return nil, errors.New("direct owner returned no js plugin entrypoint output")
+		}
 
-	// Record the emitted entrypoint and its discovered inputs.
-	le.Debugf("compiled js plugin entrypoint to %s", compiledEntrypointRelPath)
-	startupInputPaths = append(startupInputPaths, result.GetInputs()...)
+		// Record the emitted entrypoint and its discovered inputs.
+		le.Debugf("compiled js plugin entrypoint to %s", compiledEntrypointRelPath)
+		startupInputPaths = append(startupInputPaths, result.GetInputs()...)
+	}
 	startupInputPaths = append(startupInputPaths, distDepsPackagePath)
 
 	// Include the lockfile when the distribution package has one.

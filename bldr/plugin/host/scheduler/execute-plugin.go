@@ -255,11 +255,16 @@ func (t *pluginInstance) execPlugin(ctx context.Context, args *executePluginArgs
 			t.emitPluginManifestRoot(manifestRoot)
 		}
 
-		// Served files stay mounted until the selection changes.
+		// Served files stay mounted until the selection changes. Entrypoint-less
+		// static manifests (e.g. pure web-package providers) complete initial
+		// capability registration immediately without spawning a worker.
 		t.updatePluginLoadState(func(state bldr_plugin.PluginLoadState) bldr_plugin.PluginLoadState {
 			return state.WithManifestRoot(manifestRoot)
 		})
 		if args.serveAssets || manifest.GetEntrypoint() == "" {
+			if !args.serveAssets {
+				t.finishInitialCapabilityRegistration(true)
+			}
 			<-ctx.Done()
 			return context.Canceled
 		}

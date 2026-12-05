@@ -58,7 +58,11 @@ func requireLocalCDN(t *testing.T) *localCDNHandler {
 
 // startupRequiredPlugins lists the startup plugins that must construct exactly
 // one worker per boot without double-booting or platform thrash.
-var startupRequiredPlugins = []string{"spacewave-core", "spacewave-web", "spacewave-app"}
+var startupRequiredPlugins = []string{"spacewave-core", "spacewave-app"}
+
+// startupStaticWebPkgPlugins lists pure web-package provider manifests that
+// serve static assets from assets_fs_ref and must not spawn a worker at boot.
+var startupStaticWebPkgPlugins = []string{"spacewave-web", "spacewave-code"}
 
 // countStartupPluginWorkers counts worker.construct-start marks per plugin ID.
 func countStartupPluginWorkers(marks []drivebench.StartupMark) map[string]int {
@@ -72,12 +76,18 @@ func countStartupPluginWorkers(marks []drivebench.StartupMark) map[string]int {
 }
 
 // assertSingleStartupPluginWorkers fails the test if any required startup
-// plugin constructed fewer or more than one worker.
+// plugin constructed fewer or more than one worker, or if any static
+// web-package-only manifest spawned a worker.
 func assertSingleStartupPluginWorkers(t *testing.T, label string, starts map[string]int) {
 	t.Helper()
 	for _, plugin := range startupRequiredPlugins {
 		if count := starts[plugin]; count != 1 {
 			t.Errorf("%s created %d workers for %s, want one: %v", label, count, plugin, starts)
+		}
+	}
+	for _, plugin := range startupStaticWebPkgPlugins {
+		if count := starts[plugin]; count != 0 {
+			t.Errorf("%s created %d workers for static web-pkg manifest %s, want zero: %v", label, count, plugin, starts)
 		}
 	}
 }
