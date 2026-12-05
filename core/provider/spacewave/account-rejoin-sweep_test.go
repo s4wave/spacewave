@@ -10,6 +10,7 @@ import (
 	"github.com/aperturerobotics/util/routine"
 	provider "github.com/s4wave/spacewave/core/provider"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/entitykeystore"
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/net/crypto"
@@ -286,7 +287,7 @@ func TestBumpSelfRejoinSweepGenerationNoRoutineNoOp(t *testing.T) {
 
 func TestPrimeSelfRejoinSweepFromUnlockedEntityKeys(t *testing.T) {
 	priv, pid := generateTestKeypair(t)
-	store := NewEntityKeyStore()
+	store := entitykeystore.NewEntityKeyStore()
 	store.Unlock(pid, priv)
 	acc := &ProviderAccount{
 		entityKeyStore: store,

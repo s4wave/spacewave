@@ -6,6 +6,7 @@ import (
 
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/aperturerobotics/util/keyed"
+	"github.com/s4wave/spacewave/core/provider/spacewave/entitykeystore"
 )
 
 // TestProviderRetainEntityKeyBootstrapUpdatesLiveEntityClient verifies
@@ -52,7 +53,7 @@ func TestProviderRetainEntityKeyBootstrapUpdatesLiveEntityClient(t *testing.T) {
 }
 
 func TestEntityKeyStoreWatchUnlockedCountWakesOnUnlockAndLock(t *testing.T) {
-	store := NewEntityKeyStore()
+	store := entitykeystore.NewEntityKeyStore()
 	_, ch := store.WatchUnlockedCount()
 	priv, pid := generateTestKeypair(t)
 

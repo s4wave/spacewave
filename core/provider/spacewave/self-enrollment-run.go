@@ -80,10 +80,13 @@ func (r *selfEnrollmentRunState) watchSnapshot() (*SelfEnrollmentRunSnapshot, <-
 }
 
 func (r *selfEnrollmentRunState) start(ctx context.Context) error {
+	// Build the request from the current summary.
 	req, err := r.buildRequest(ctx)
 	if err != nil || req == nil {
 		return err
 	}
+
+	// Run inline without a routine, else hand the request to the routine.
 	if r.acc.selfEnrollmentRunRoutine == nil {
 		return r.run(ctx, req)
 	}
@@ -115,6 +118,7 @@ func (a *ProviderAccount) startSelfEnrollmentRunFromSummary(summary *SelfEnrollm
 }
 
 func (r *selfEnrollmentRunState) buildRequest(ctx context.Context) (*selfenrollmentrun.Request, error) {
+	// Require an unlocked entity key before planning a run.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -122,6 +126,8 @@ func (r *selfEnrollmentRunState) buildRequest(ctx context.Context) (*selfenrollm
 	if store == nil || store.GetUnlockedCount() == 0 {
 		return nil, sobject.ErrSharedObjectRecoveryCredentialRequired
 	}
+
+	// Request every object the summary lists.
 	var summary *SelfEnrollmentSummary
 	r.acc.ReadAccountState(func() {
 		summary = r.acc.GetSelfEnrollmentSummary()
@@ -133,6 +139,7 @@ func (r *selfEnrollmentRunState) buildRequest(ctx context.Context) (*selfenrollm
 }
 
 func (r *selfEnrollmentRunState) run(ctx context.Context, req *selfenrollmentrun.Request) error {
+	// Require an unlocked entity key; the signed-in session holds it.
 	if req == nil {
 		return nil
 	}
@@ -140,9 +147,8 @@ func (r *selfEnrollmentRunState) run(ctx context.Context, req *selfenrollmentrun
 	if store == nil || store.GetUnlockedCount() == 0 {
 		return sobject.ErrSharedObjectRecoveryCredentialRequired
 	}
-	ref := r.acc.RetainEntityKeypairStepUp()
-	defer ref.Release()
 
+	// Publish the run's progress state until it returns.
 	r.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		r.running = true
 		r.currentSharedObjectID = ""
@@ -156,7 +162,9 @@ func (r *selfEnrollmentRunState) run(ctx context.Context, req *selfenrollmentrun
 		broadcast()
 	})
 
+	// Mount each object in turn, which self-enrolls the session in it.
 	for _, soID := range req.IDs {
+		// Publish the object being enrolled.
 		if err := ctx.Err(); err != nil {
 			return err
 		}

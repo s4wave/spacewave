@@ -51,7 +51,7 @@ func (a *ProviderAccount) GetSharedObjectRecoveryDecoder(ctx context.Context) (s
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	store := a.getEntityKeyStore()
+	store := a.GetEntityKeyStore()
 	if store == nil {
 		return nil, sobject.ErrSharedObjectRecoveryCredentialRequired
 	}
@@ -65,7 +65,10 @@ func (a *ProviderAccount) GetSharedObjectRecoveryDecoder(ctx context.Context) (s
 }
 
 // DecryptSharedObjectRecoveryEnvelope decrypts the recovery envelope.
-func (d *sharedObjectRecoveryDecoder) DecryptSharedObjectRecoveryEnvelope(ctx context.Context, env *sobject.SOEntityRecoveryEnvelope) (*sobject.SOEntityRecoveryMaterial, error) {
+func (d *sharedObjectRecoveryDecoder) DecryptSharedObjectRecoveryEnvelope(
+	ctx context.Context,
+	env *sobject.SOEntityRecoveryEnvelope,
+) (*sobject.SOEntityRecoveryMaterial, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

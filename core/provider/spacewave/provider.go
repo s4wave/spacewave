@@ -17,6 +17,7 @@ import (
 	auth_method_password "github.com/s4wave/spacewave/auth/method/password"
 	provider "github.com/s4wave/spacewave/core/provider"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/entitykeystore"
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/transport"
@@ -151,7 +152,7 @@ func (p *Provider) GetEntityKeyStore(accountID string) *EntityKeyStore {
 	}
 	store, ok := p.entityKeyStores[accountID]
 	if !ok {
-		store = NewEntityKeyStore()
+		store = entitykeystore.NewEntityKeyStore()
 		p.entityKeyStores[accountID] = store
 	}
 	p.storesMtx.Unlock()

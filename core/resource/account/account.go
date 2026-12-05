@@ -10,7 +10,6 @@ import (
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/ccontainer"
-	"github.com/aperturerobotics/util/refcount"
 	"github.com/pkg/errors"
 	auth_password "github.com/s4wave/spacewave/auth/method/password"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
@@ -19,6 +18,7 @@ import (
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/entitykeystore"
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	bifrost_crypto "github.com/s4wave/spacewave/net/crypto"
@@ -34,7 +34,10 @@ type AccountResource struct {
 	account             *provider_spacewave.ProviderAccount
 	localAccount        *provider_local.ProviderAccount
 	localEntityKeyStore *provider_spacewave.EntityKeyStore
-	stepUpRef           *refcount.Ref[struct{}]
+	// keysRef keeps a cloud account's unlocked entity keys until Release, so
+	// a key unlocked through this resource scrubs only after the grace that
+	// follows the last holder.
+	keysRef *provider_spacewave.EntityKeyStoreRef
 }
 
 var errCloudAccountRequired = errors.New("account operation requires a cloud account")
@@ -52,10 +55,12 @@ func NewAccountResource(acc provider.ProviderAccount) *AccountResource {
 	switch a := acc.(type) {
 	case *provider_spacewave.ProviderAccount:
 		r.account = a
-		r.stepUpRef = a.RetainEntityKeypairStepUp()
+		if store := a.GetEntityKeyStore(); store != nil {
+			r.keysRef = store.Retain()
+		}
 	case *provider_local.ProviderAccount:
 		r.localAccount = a
-		r.localEntityKeyStore = provider_spacewave.NewEntityKeyStore()
+		r.localEntityKeyStore = entitykeystore.NewEntityKeyStore()
 	default:
 		return nil
 	}
@@ -65,12 +70,9 @@ func NewAccountResource(acc provider.ProviderAccount) *AccountResource {
 	return r
 }
 
-// Release releases any account-resource-scoped step-up retention.
+// Release releases the resource's hold on the account's entity keys.
 func (r *AccountResource) Release() {
-	if r.stepUpRef != nil {
-		r.stepUpRef.Release()
-		r.stepUpRef = nil
-	}
+	r.keysRef.Release()
 }
 
 // GetMux returns the rpc mux.

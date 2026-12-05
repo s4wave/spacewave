@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
+	"github.com/s4wave/spacewave/core/provider/spacewave/entitykeystore"
 	"github.com/s4wave/spacewave/core/session"
 	bifrost_crypto "github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
@@ -196,7 +197,7 @@ func TestSignWithEntityKeypairUsesUnlockedStoreAndRejectsLockedOrMissingKey(t *t
 	ctx := context.Background()
 	priv, pid, stdPriv := generateEntityKey(t)
 	_, missingPID, _ := generateEntityKey(t)
-	store := provider_spacewave.NewEntityKeyStore()
+	store := entitykeystore.NewEntityKeyStore()
 	store.Unlock(pid, priv)
 	r := &AccountResource{account: providerAccountWithEntityKeyStore(t, store)}
 	payload := []byte("cloud admin signed payload")
@@ -273,7 +274,7 @@ func generateEntityKey(t *testing.T) (bifrost_crypto.PrivKey, peer.ID, ed25519.P
 func TestBridgeStoreReadsUnlockBeforeStart(t *testing.T) {
 	// Seed the watch state from an empty key store, then unlock a key.
 	ctx := t.Context()
-	store := provider_spacewave.NewEntityKeyStore()
+	store := entitykeystore.NewEntityKeyStore()
 	unlockedPeers, _ := store.SnapshotUnlockedPeers(false)
 	state := &entityKeypairsWatchState{unlockedPeers: unlockedPeers}
 	priv, pid, _ := generateEntityKey(t)
