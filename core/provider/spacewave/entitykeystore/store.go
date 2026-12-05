@@ -62,9 +62,13 @@ func (s *EntityKeyStore) Retain() *EntityKeyStoreRef {
 }
 
 // Unlock stores an unlocked private key for the given peer ID and broadcasts.
+// It scrubs the key it replaces unless that key shares privKey's memory, so
+// unlocking the stored key again leaves it usable.
 func (s *EntityKeyStore) Unlock(peerID peer.ID, privKey bifrost_crypto.PrivKey) {
 	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		scrubPrivKey(s.keys[peerID])
+		if prev := s.keys[peerID]; !samePrivKeyMemory(prev, privKey) {
+			scrubPrivKey(prev)
+		}
 		s.keys[peerID] = privKey
 		broadcast()
 	})
@@ -337,14 +341,26 @@ func (s *EntityKeyStore) expireGrace(seq uint64) {
 
 // scrubPrivKey clears writable Ed25519 private key bytes.
 func scrubPrivKey(priv bifrost_crypto.PrivKey) {
-	if priv == nil {
-		return
+	if k := stdKeyBytes(priv); k != nil {
+		scrub.Scrub(k)
 	}
+}
 
+// samePrivKeyMemory reports whether two keys share the secret bytes a scrub
+// of either would zero.
+func samePrivKeyMemory(a, b bifrost_crypto.PrivKey) bool {
+	ka, kb := stdKeyBytes(a), stdKeyBytes(b)
+	return len(ka) != 0 && len(kb) != 0 && &ka[0] == &kb[0]
+}
+
+// stdKeyBytes returns the secret bytes of an Ed25519 key, or nil for another
+// key type.
+func stdKeyBytes(priv bifrost_crypto.PrivKey) ed25519.PrivateKey {
 	type ed25519StdKey interface {
 		GetStdKey() ed25519.PrivateKey
 	}
 	if k, ok := priv.(ed25519StdKey); ok {
-		scrub.Scrub(k.GetStdKey())
+		return k.GetStdKey()
 	}
+	return nil
 }

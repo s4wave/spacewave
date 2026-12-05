@@ -155,7 +155,7 @@ func (s *SpacewaveProviderResource) LoginAccount(
 		)
 		return s.provider.LoginExistingAccount(ctx, entityCli, key, peerID, entityID, turnstileToken, sessionCtrl)
 	}
-	listEntry, loginErr := provider_spacewave.LoginWithPasswordKey(entityID, password, privKey, login)
+	listEntry, legacyPriv, loginErr := provider_spacewave.LoginWithPasswordKey(entityID, password, privKey, login)
 	if loginErr != nil {
 		if errors.Is(loginErr, provider_spacewave.ErrUnknownEntity) {
 			return &s4wave_provider_spacewave.LoginAccountResponse{
@@ -173,6 +173,9 @@ func (s *SpacewaveProviderResource) LoginAccount(
 		}
 		return nil, loginErr
 	}
+
+	// Move an account still on its legacy password key to the current key.
+	s.provider.RekeyLegacyPassword(ctx, listEntry.GetSessionRef().GetProviderResourceRef().GetProviderAccountId(), legacyPriv, privKey)
 
 	return &s4wave_provider_spacewave.LoginAccountResponse{
 		Result: &s4wave_provider_spacewave.LoginAccountResponse_Session{
@@ -1012,7 +1015,10 @@ func (s *SpacewaveProviderResource) GetLinkedCloudSession(
 // ReauthenticateSession re-authenticates a session whose key became stale.
 // Derives an entity key from the credential, verifies with the cloud,
 // generates a new session key, and clears the UNAUTHENTICATED status.
-func (s *SpacewaveProviderResource) ReauthenticateSession(ctx context.Context, req *s4wave_provider_spacewave.ReauthenticateSessionRequest) (*s4wave_provider_spacewave.ReauthenticateSessionResponse, error) {
+func (s *SpacewaveProviderResource) ReauthenticateSession(
+	ctx context.Context,
+	req *s4wave_provider_spacewave.ReauthenticateSessionRequest,
+) (*s4wave_provider_spacewave.ReauthenticateSessionResponse, error) {
 	// Require the Session index whose credentials need replacement.
 	sessionIdx := req.GetSessionIndex()
 	if sessionIdx == 0 {
@@ -1078,14 +1084,9 @@ func (s *SpacewaveProviderResource) ReauthenticateSession(ctx context.Context, r
 		return nil, errors.New("credential is required")
 	}
 
-	// Verify credentials with the cloud by registering a probe session, and
-	// keep the key the cloud accepted.
-	type acceptedKey struct {
-		priv   crypto.PrivKey
-		peerID peer.ID
-	}
+	// Verify credentials with the cloud by registering a probe session.
 	password := []byte(req.GetPassword().GetPassword())
-	accepted, err := provider_spacewave.LoginWithPasswordKey(entityID, password, entityPriv, func(key crypto.PrivKey, peerID peer.ID) (acceptedKey, error) {
+	_, legacyPriv, err := provider_spacewave.LoginWithPasswordKey(entityID, password, entityPriv, func(key crypto.PrivKey, peerID peer.ID) (struct{}, error) {
 		entityCli := provider_spacewave.NewEntityClientDirect(
 			s.provider.GetHTTPClient(),
 			s.provider.GetEndpoint(),
@@ -1094,12 +1095,19 @@ func (s *SpacewaveProviderResource) ReauthenticateSession(ctx context.Context, r
 			peerID,
 		)
 		_, err := entityCli.RegisterSessionDirectWithResponse(ctx, peerID.String(), "reauth-probe", entityID, turnstileToken)
-		return acceptedKey{priv: key, peerID: peerID}, err
+		return struct{}{}, err
 	})
 	if err != nil {
 		return nil, errors.Wrap(err, "verify credentials with cloud")
 	}
-	entityPriv, entityPeerID := accepted.priv, accepted.peerID
+
+	// Move a legacy-only account to the current key and continue with the
+	// key it now accepts.
+	entityPriv = s.provider.RekeyLegacyPassword(ctx, accountID, legacyPriv, entityPriv)
+	entityPeerID, err := peer.IDFromPrivateKey(entityPriv)
+	if err != nil {
+		return nil, errors.Wrap(err, "derive entity peer id")
+	}
 	entityCli := provider_spacewave.NewEntityClientDirect(
 		s.provider.GetHTTPClient(),
 		s.provider.GetEndpoint(),

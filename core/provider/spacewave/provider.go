@@ -110,10 +110,12 @@ func NewProvider(
 	handler provider.ProviderHandler,
 	transportOptions ...transport.SessionTransportOption,
 ) *Provider {
+	// Register the block transforms the provider's stores decode.
 	sfs := block_transform.NewStepFactorySet()
 	sfs.AddStepFactory(transform_gzip.NewStepFactory())
 	sfs.AddStepFactory(transform_blockenc.NewStepFactory())
 
+	// Build the provider around a shared cache seed buffer.
 	cacheSeedBuf := NewCacheSeedBuffer(DefaultCacheSeedBufferCapacity)
 	p := &Provider{
 		le:            le,
@@ -142,6 +144,7 @@ func NewProvider(
 
 // GetEntityKeyStore returns the per-account entity key store.
 func (p *Provider) GetEntityKeyStore(accountID string) *EntityKeyStore {
+	// Find or create the account's store.
 	p.storesMtx.Lock()
 	if p.entityKeyStores == nil {
 		p.entityKeyStores = make(map[string]*EntityKeyStore)
@@ -157,11 +160,16 @@ func (p *Provider) GetEntityKeyStore(accountID string) *EntityKeyStore {
 
 // RetainEntityKeyBootstrap unlocks an entity key for bootstrap work.
 func (p *Provider) RetainEntityKeyBootstrap(accountID string, priv crypto.PrivKey, pid peer.ID) *EntityKeyStoreRef {
-	store := p.GetEntityKeyStore(accountID)
-	store.Unlock(pid, priv)
-	ref := store.Retain()
+	p.unlockEntityKey(accountID, priv, pid)
+	return p.GetEntityKeyStore(accountID).Retain()
+}
+
+// unlockEntityKey unlocks priv in accountID's entity key store and makes it
+// the key the mounted account's entity client signs with.
+func (p *Provider) unlockEntityKey(accountID string, priv crypto.PrivKey, pid peer.ID) {
+	p.GetEntityKeyStore(accountID).Unlock(pid, priv)
 	if p.accountRc == nil {
-		return ref
+		return
 	}
 	if tracker, ok := p.accountRc.GetKey(accountID); ok {
 		if acc := tracker.accCtr.GetValue(); acc != nil {
@@ -175,12 +183,12 @@ func (p *Provider) RetainEntityKeyBootstrap(accountID string, priv crypto.PrivKe
 			acc.bumpSelfRejoinSweepGeneration()
 		}
 	}
-	return ref
 }
 
 // getSOListCtr returns the persistent shared object list container for an account.
 // The container lives at the Provider level to survive ProviderAccount recreation.
 func (p *Provider) getSOListCtr(accountID string) *ccontainer.CContainer[*sobject.SharedObjectList] {
+	// Find or create the account's container.
 	p.storesMtx.Lock()
 	if p.soListCtrs == nil {
 		p.soListCtrs = make(map[string]*ccontainer.CContainer[*sobject.SharedObjectList])
@@ -393,13 +401,17 @@ func (p *Provider) LoginOrCreateAccount(
 		// Account exists: try to register a session with the derived entity key.
 		// Registering a session verifies the password is correct for
 		// this username.
-		sessEntry, sessErr := LoginWithPasswordKey(username, password, privKey, func(key crypto.PrivKey, keyPeerID peer.ID) (*session.SessionListEntry, error) {
+		login := func(key crypto.PrivKey, keyPeerID peer.ID) (*session.SessionListEntry, error) {
 			keyCli := NewEntityClientDirect(p.httpCli, p.endpoint, p.signingEnvPfx, key, keyPeerID)
 			return p.LoginExistingAccount(ctx, keyCli, key, keyPeerID, username, "", sessionCtrl)
-		})
+		}
+		sessEntry, legacyPriv, sessErr := LoginWithPasswordKey(username, password, privKey, login)
 		if sessErr != nil {
 			return nil, false, sessErr
 		}
+
+		// Move an account still on its legacy password key to the current key.
+		p.RekeyLegacyPassword(ctx, sessEntry.GetSessionRef().GetProviderResourceRef().GetProviderAccountId(), legacyPriv, privKey)
 		return sessEntry, false, nil
 	}
 	p.le.WithField("account-id", accountID).Debug("registered spacewave account")
@@ -410,44 +422,6 @@ func (p *Provider) LoginOrCreateAccount(
 		return nil, false, err
 	}
 	return sessEntry, true, nil
-}
-
-// LoginWithPasswordKey calls login with privKey, the current key for username
-// and password. When the cloud rejects it with ErrUnknownEntity and Spacewave
-// browser builds compiled by GoScript v0.5.5 derived a different key from the
-// same credentials, it calls login again with that key, so an account those
-// builds created still logs in. The cloud accepts only a key the account
-// stores. Never use it to create an account or add a keypair.
-func LoginWithPasswordKey[T any](
-	username string,
-	password []byte,
-	privKey crypto.PrivKey,
-	login func(privKey crypto.PrivKey, peerID peer.ID) (T, error),
-) (T, error) {
-	// Log in with the current key.
-	var zero T
-	peerID, err := peer.IDFromPrivateKey(privKey)
-	if err != nil {
-		return zero, errors.Wrap(err, "derive peer id")
-	}
-	res, err := login(privKey, peerID)
-	if !errors.Is(err, ErrUnknownEntity) {
-		return res, err
-	}
-
-	// Retry with the legacy key when the credentials have one.
-	legacyPriv, ok, lerr := auth_method_password.LegacyKeyWithUsernamePassword(username, password)
-	if lerr != nil {
-		return zero, errors.Wrap(lerr, "derive legacy entity keypair")
-	}
-	if !ok {
-		return res, err
-	}
-	legacyPeerID, lerr := peer.IDFromPrivateKey(legacyPriv)
-	if lerr != nil {
-		return zero, errors.Wrap(lerr, "derive legacy peer id")
-	}
-	return login(legacyPriv, legacyPeerID)
 }
 
 // LoginExistingAccount verifies the entity key is valid for the account and
@@ -469,6 +443,7 @@ func (p *Provider) LoginExistingAccount(
 		return nil, errors.Wrap(err, "login")
 	}
 
+	// Read the account the key belongs to.
 	accountID := resp.GetAccountId()
 	if accountID == "" {
 		return nil, errors.New("server response missing account_id")
@@ -516,20 +491,22 @@ func (p *Provider) mountNewSession(
 	peerID peer.ID,
 	sessionCtrl session.SessionController,
 ) (*session.SessionListEntry, error) {
+	// Keep the entity key unlocked while the session mounts.
 	bootstrapRef := p.RetainEntityKeyBootstrap(accountID, privKey, peerID)
 	defer bootstrapRef.Release()
 
+	// Access the account and its session provider.
 	provAcc, relProvAcc, err := p.AccessProviderAccount(ctx, accountID, nil)
 	if err != nil {
 		return nil, errors.Wrap(err, "access provider account")
 	}
 	defer relProvAcc()
-
 	sessProv, err := session.GetSessionProviderAccountFeature(ctx, provAcc)
 	if err != nil {
 		return nil, errors.Wrap(err, "get session provider")
 	}
 
+	// Mount a new session on the account.
 	sessRef := &session.SessionRef{
 		ProviderResourceRef: &provider.ProviderResourceRef{
 			Id:                ulid.NewULID(),
@@ -544,6 +521,7 @@ func (p *Provider) mountNewSession(
 	defer relSess()
 	_ = sess
 
+	// Describe the session for the session list.
 	meta := &session.SessionMetadata{
 		DisplayName:         entityID,
 		ProviderDisplayName: "Cloud",
