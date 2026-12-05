@@ -29,6 +29,7 @@ import {
 } from '@s4wave/web/router/router.js'
 import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
 import { cn } from '@s4wave/web/style/utils.js'
+import { toast } from '@s4wave/web/ui/toaster.js'
 import {
   WatchLocalDisplayNameRequest,
   WatchLocalDisplayNameResponse,
@@ -185,6 +186,9 @@ export function SessionDetails({
 }: SessionDetailsProps) {
   const sessionResource = SessionContext.useContext()
   const session = useResourceValue(sessionResource)
+  // navigate is the app router. The details panel has its own Router below,
+  // so a navigate obtained inside it only moves the panel.
+  const navigate = useNavigate()
   const navigateSession = useSessionNavigate()
   const sessionIdx = useSessionIndex() || null
   const ns = useStateNamespace(['session-settings'])
@@ -253,6 +257,11 @@ export function SessionDetails({
     open: openSection === section,
     onOpenChange: (open) => setOpenSection(open ? section : null),
   })
+
+  const handleLocalDataDeleted = () => {
+    toast.success('Local data deleted')
+    navigate({ path: '/sessions', replace: true })
+  }
 
   const handleSettingsNavigate = (path: string) => {
     handleCloseDetails()
@@ -325,6 +334,7 @@ export function SessionDetails({
                   onLogoutConfirm={() => void logout.confirmLogout()}
                   onUpgradeToCloud={() => handleSettingsNavigate('plan')}
                   onDeleteAccountRedirect={handleCloseDetails}
+                  onLocalDataDeleted={handleLocalDataDeleted}
                 />
               </div>
             </div>

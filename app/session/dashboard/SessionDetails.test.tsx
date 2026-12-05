@@ -12,6 +12,11 @@ import type { Session } from '@s4wave/sdk/session/session.js'
 import { SessionDetails } from './SessionDetails.js'
 
 const mockNavigate = vi.hoisted(() => vi.fn())
+const mockToastSuccess = vi.hoisted(() => vi.fn())
+
+vi.mock('@s4wave/web/ui/toaster.js', () => ({
+  toast: { success: mockToastSuccess, error: vi.fn() },
+}))
 
 // Mock the promise hook
 vi.mock('@s4wave/web/hooks/usePromise.js', () => ({
@@ -96,7 +101,8 @@ vi.mock('@s4wave/web/router/router.js', async () => {
     Route: ({ children }: { children?: React.ReactNode; path: string }) => (
       <>{children}</>
     ),
-    useNavigate: () => mockNavigate,
+    // Like the real router, a nested Router replaces navigate for its subtree.
+    useNavigate: () => React.use(RouterContext).onNavigate ?? mockNavigate,
     useParams: () => ({ sessionIndex: '1' }),
   }
 })
@@ -271,6 +277,7 @@ describe('SessionDetails', () => {
 
   beforeEach(() => {
     mockNavigate.mockClear()
+    mockToastSuccess.mockClear()
     Object.defineProperty(navigator, 'clipboard', {
       value: mockClipboard,
       writable: true,
@@ -288,6 +295,18 @@ describe('SessionDetails', () => {
   afterEach(() => {
     cleanup()
   })
+
+  // confirmLocalDelete walks the local data delete dialog to its last step.
+  function confirmLocalDelete() {
+    fireEvent.click(screen.getByText('Danger Zone'))
+    fireEvent.click(screen.getByText('Delete Local Data'))
+    fireEvent.click(screen.getByText('Review deletion'))
+    fireEvent.change(screen.getByPlaceholderText('DELETE'), {
+      target: { value: 'DELETE' },
+    })
+    fireEvent.click(screen.getByText('Confirm'))
+    fireEvent.click(screen.getByText('Delete Everything'))
+  }
 
   function renderWithContext(
     component: React.ReactElement,
@@ -482,6 +501,63 @@ describe('SessionDetails', () => {
 
       expect(onCloseClick).toHaveBeenCalledTimes(1)
       expect(mockNavigate).toHaveBeenCalledWith({ path: 'plan' })
+    })
+
+    it('leaves the session after deleting local data', async () => {
+      const deleteAccount = vi.fn().mockResolvedValue(undefined)
+      mockUsePromise.mockReturnValue({
+        data: mockLocalSessionInfo,
+        loading: false,
+        error: null,
+      })
+      renderWithContext(<SessionDetails />, {
+        ...mockSession,
+        deleteAccount,
+      } as unknown as Session)
+
+      confirmLocalDelete()
+
+      await vi.waitFor(() =>
+        expect(mockNavigate).toHaveBeenCalledWith({
+          path: '/sessions',
+          replace: true,
+        }),
+      )
+      expect(deleteAccount).toHaveBeenCalledWith(1)
+      expect(mockToastSuccess).toHaveBeenCalledWith('Local data deleted')
+    })
+
+    it('stays and offers a retry when deleting local data fails', async () => {
+      const deleteAccount = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('volume busy'))
+        .mockResolvedValueOnce(undefined)
+      mockUsePromise.mockReturnValue({
+        data: mockLocalSessionInfo,
+        loading: false,
+        error: null,
+      })
+      renderWithContext(<SessionDetails />, {
+        ...mockSession,
+        deleteAccount,
+      } as unknown as Session)
+
+      confirmLocalDelete()
+
+      expect((await screen.findByRole('alert')).textContent).toContain(
+        'volume busy',
+      )
+      expect(mockNavigate).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByText('Try again'))
+
+      await vi.waitFor(() =>
+        expect(mockNavigate).toHaveBeenCalledWith({
+          path: '/sessions',
+          replace: true,
+        }),
+      )
+      expect(deleteAccount).toHaveBeenCalledTimes(2)
     })
 
     it('reveals destructive actions when the danger zone expands', () => {

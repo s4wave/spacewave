@@ -12,7 +12,6 @@ import {
 import type { Session } from '@s4wave/sdk/session/session.js'
 import { useInvokeCommand } from '@s4wave/web/command/index.js'
 import { useSessionNavigate } from '@s4wave/web/contexts/contexts.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { CollapsibleSection } from '@s4wave/web/ui/CollapsibleSection.js'
 
@@ -137,6 +136,8 @@ export interface SessionActionsSectionProps {
   // onDeleteAccountRedirect closes the details before a cloud account is
   // deleted through its own flow.
   onDeleteAccountRedirect: () => void
+  // onLocalDataDeleted leaves the session after its local data is deleted.
+  onLocalDataDeleted: () => void
 }
 
 // SessionActionsSection renders the account actions and their confirmation
@@ -156,24 +157,24 @@ export function SessionActionsSection({
   onLogoutConfirm,
   onUpgradeToCloud,
   onDeleteAccountRedirect,
+  onLocalDataDeleted,
 }: SessionActionsSectionProps) {
-  const navigate = useNavigate()
   const navigateSession = useSessionNavigate()
   const invokeCommand = useInvokeCommand()
   const [deleteAcctOpen, setDeleteAcctOpen] = useState(false)
   const [deleteSpaceOpen, setDeleteSpaceOpen] = useState(false)
 
-  const handleDeleteAccount = async () => {
-    if (!isLocal && sessionIdx != null) {
-      setDeleteAcctOpen(false)
-      onDeleteAccountRedirect()
-      navigateSession({ path: 'delete-account' })
-      return
+  const deleteLocalData = async () => {
+    if (!session || sessionIdx == null) {
+      throw new Error('Session is not loaded')
     }
-    if (session && sessionIdx != null) {
-      await session.deleteAccount(sessionIdx)
-    }
-    navigate({ path: '/sessions' })
+    await session.deleteAccount(sessionIdx)
+  }
+
+  const openCloudDeleteFlow = () => {
+    setDeleteAcctOpen(false)
+    onDeleteAccountRedirect()
+    navigateSession({ path: 'delete-account' })
   }
 
   return (
@@ -277,7 +278,8 @@ export function SessionActionsSection({
         open={deleteAcctOpen}
         onOpenChange={setDeleteAcctOpen}
         isCloud={!isLocal}
-        onConfirm={handleDeleteAccount}
+        onConfirm={isLocal ? deleteLocalData : async () => {}}
+        onDone={isLocal ? onLocalDataDeleted : openCloudDeleteFlow}
       />
       <DeleteSpaceEscapeHatchDialog
         open={deleteSpaceOpen}

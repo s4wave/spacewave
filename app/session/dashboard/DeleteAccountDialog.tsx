@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useReducer, useState } from 'react'
 
 import {
   Dialog,
@@ -16,47 +16,129 @@ export interface DeleteAccountDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   isCloud: boolean
+  // onConfirm performs the delete. A rejection moves the dialog to the failed
+  // state, where the person can retry.
   onConfirm: () => Promise<void>
+  // onDone runs once onConfirm resolves. The caller leaves the deleted
+  // session's view; the dialog does not close itself.
+  onDone: () => void
 }
 
-type Step = 'warning' | 'confirm' | 'final'
+// ConfirmStep is the step of the confirmation flow before the delete starts.
+type ConfirmStep = 'warning' | 'confirm' | 'final'
 
-// DeleteAccountDialog is a multi-step confirmation dialog for account deletion.
+// DeleteState is the dialog's state machine:
+// confirming -> deleting -> deleted, or deleting -> failed -> deleting.
+type DeleteState =
+  | { phase: 'confirming'; step: ConfirmStep; typed: string }
+  | { phase: 'deleting' }
+  | { phase: 'deleted' }
+  | { phase: 'failed'; error: string }
+
+type DeleteEvent =
+  | { type: 'reset' }
+  | { type: 'review' }
+  | { type: 'type'; value: string }
+  | { type: 'confirm' }
+  | { type: 'back' }
+  | { type: 'start' }
+  | { type: 'succeed' }
+  | { type: 'fail'; error: string }
+
+const confirmPhrase = 'DELETE'
+
+const initialState: DeleteState = {
+  phase: 'confirming',
+  step: 'warning',
+  typed: '',
+}
+
+// reduce applies an event to the delete state. Events that do not apply to
+// the current state leave it unchanged.
+function reduce(state: DeleteState, event: DeleteEvent): DeleteState {
+  switch (event.type) {
+    case 'reset':
+      return state.phase === 'deleting' ? state : initialState
+    case 'review':
+      if (state.phase !== 'confirming' || state.step !== 'warning') return state
+      return { ...state, step: 'confirm' }
+    case 'type':
+      if (state.phase !== 'confirming' || state.step !== 'confirm') return state
+      return { ...state, typed: event.value }
+    case 'confirm':
+      if (state.phase !== 'confirming' || state.step !== 'confirm') return state
+      if (state.typed !== confirmPhrase) return state
+      return { ...state, step: 'final' }
+    case 'back':
+      if (state.phase !== 'confirming') return state
+      if (state.step === 'final') return { ...state, step: 'confirm' }
+      return initialState
+    case 'start':
+      if (state.phase === 'failed') return { phase: 'deleting' }
+      if (state.phase !== 'confirming' || state.step !== 'final') return state
+      return { phase: 'deleting' }
+    case 'succeed':
+      return state.phase === 'deleting' ? { phase: 'deleted' } : state
+    case 'fail':
+      return state.phase === 'deleting'
+        ? { phase: 'failed', error: event.error }
+        : state
+  }
+}
+
+const quietButton =
+  'text-foreground-alt hover:text-foreground rounded-md px-4 py-2 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50'
+const destructiveButton = cn(
+  'rounded-md border px-4 py-2 text-sm transition-all',
+  'border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/20',
+  'disabled:cursor-not-allowed disabled:opacity-50',
+)
+const destructiveStrongButton = cn(
+  'rounded-md border px-4 py-2 text-sm transition-all',
+  'border-destructive bg-destructive/20 text-destructive hover:bg-destructive/30',
+  'disabled:cursor-not-allowed disabled:opacity-50',
+)
+
+// DeleteAccountDialog confirms and runs an account or local data delete.
 export function DeleteAccountDialog({
   open,
   onOpenChange,
   isCloud,
   onConfirm,
+  onDone,
 }: DeleteAccountDialogProps) {
-  const [step, setStep] = useState<Step>('warning')
-  const [typedName, setTypedName] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string>()
+  const [state, dispatch] = useReducer(reduce, initialState)
+  const busy = state.phase === 'deleting' || state.phase === 'deleted'
 
-  const handleOpenChange = useCallback(
-    (next: boolean) => {
-      if (!next) {
-        setStep('warning')
-        setTypedName('')
-        setError(undefined)
-        setSubmitting(false)
-      }
-      onOpenChange(next)
-    },
-    [onOpenChange],
-  )
+  // Each opening starts a fresh confirmation.
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) dispatch({ type: 'reset' })
+  }
 
-  const handleDelete = useCallback(async () => {
-    setSubmitting(true)
-    setError(undefined)
+  const handleOpenChange = (next: boolean) => {
+    // The delete cannot be cancelled once it starts.
+    if (!next && busy) return
+    onOpenChange(next)
+  }
+
+  const runDelete = async () => {
+    dispatch({ type: 'start' })
     try {
       await onConfirm()
-      handleOpenChange(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Delete failed')
-      setSubmitting(false)
+      dispatch({
+        type: 'fail',
+        error: err instanceof Error ? err.message : 'Delete failed',
+      })
+      return
     }
-  }, [onConfirm, handleOpenChange])
+    dispatch({ type: 'succeed' })
+    onDone()
+  }
+
+  const cancel = () => handleOpenChange(false)
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -65,7 +147,7 @@ export function DeleteAccountDialog({
           <DialogTitle>
             {isCloud ? 'Delete Account' : 'Delete Local Data'}
           </DialogTitle>
-          {step === 'warning' && (
+          {state.phase === 'confirming' && state.step === 'warning' && (
             <DialogDescription>
               {isCloud
                 ? 'Deleting your cloud account requires extra verification. You will confirm by email code or from account.spacewave.app, billing will finalize immediately, and a 24-hour undo window will begin.'
@@ -73,111 +155,185 @@ export function DeleteAccountDialog({
             </DialogDescription>
           )}
         </DialogHeader>
-
-        {step === 'warning' && (
-          <DialogFooter>
-            <button
-              type="button"
-              onClick={() => handleOpenChange(false)}
-              className="text-foreground-alt hover:text-foreground rounded-md px-4 py-2 text-sm transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => setStep('confirm')}
-              className={cn(
-                'rounded-md border px-4 py-2 text-sm transition-all',
-                'border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/20',
-              )}
-            >
-              Review deletion
-            </button>
-          </DialogFooter>
-        )}
-
-        {step === 'confirm' && (
-          <>
-            <TypedConfirmField
-              label={
-                <>
-                  Type{' '}
-                  <span className="text-destructive font-medium">DELETE</span>{' '}
-                  to confirm
-                </>
-              }
-              value={typedName}
-              onChange={setTypedName}
-              placeholder="DELETE"
-              canSubmit={typedName === 'DELETE'}
-              onSubmit={() => setStep('final')}
-            />
-            <DialogFooter>
-              <button
-                type="button"
-                onClick={() => {
-                  setStep('warning')
-                  setTypedName('')
-                }}
-                className="text-foreground-alt hover:text-foreground rounded-md px-4 py-2 text-sm transition-colors"
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                disabled={typedName !== 'DELETE'}
-                onClick={() => setStep('final')}
-                className={cn(
-                  'rounded-md border px-4 py-2 text-sm transition-all',
-                  'border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/20',
-                  'disabled:cursor-not-allowed disabled:opacity-50',
-                )}
-              >
-                Confirm
-              </button>
-            </DialogFooter>
-          </>
-        )}
-
-        {step === 'final' && (
-          <>
-            <p className="text-destructive text-sm">
-              {isCloud
-                ? 'Continue to the delete confirmation screen to send the email code and finalize the 24-hour delete countdown.'
-                : 'This action cannot be undone. All local data will be permanently deleted.'}
-            </p>
-
-            {error && <p className="text-destructive text-xs">{error}</p>}
-
-            <DialogFooter>
-              <button
-                type="button"
-                onClick={() => setStep('confirm')}
-                disabled={submitting}
-                className="text-foreground-alt hover:text-foreground rounded-md px-4 py-2 text-sm transition-colors"
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleDelete()}
-                disabled={submitting}
-                className={cn(
-                  'rounded-md border px-4 py-2 text-sm transition-all',
-                  'border-destructive bg-destructive/20 text-destructive hover:bg-destructive/30',
-                  'disabled:cursor-not-allowed disabled:opacity-50',
-                )}
-              >
-                {submitting
-                  ? 'Deleting…'
-                  : isCloud
-                    ? 'Continue to Delete Flow'
-                    : 'Delete Everything'}
-              </button>
-            </DialogFooter>
-          </>
-        )}
+        <DeleteDialogBody
+          state={state}
+          isCloud={isCloud}
+          dispatch={dispatch}
+          onCancel={cancel}
+          onDelete={() => void runDelete()}
+        />
       </DialogContent>
     </Dialog>
+  )
+}
+
+interface DeleteDialogBodyProps {
+  state: DeleteState
+  isCloud: boolean
+  dispatch: (event: DeleteEvent) => void
+  onCancel: () => void
+  onDelete: () => void
+}
+
+// DeleteDialogBody renders the controls for the current state.
+function DeleteDialogBody({
+  state,
+  isCloud,
+  dispatch,
+  onCancel,
+  onDelete,
+}: DeleteDialogBodyProps) {
+  if (state.phase === 'failed') {
+    return (
+      <FailedStep error={state.error} onCancel={onCancel} onRetry={onDelete} />
+    )
+  }
+  if (state.phase === 'confirming' && state.step === 'warning') {
+    return (
+      <DialogFooter>
+        <button type="button" onClick={onCancel} className={quietButton}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={() => dispatch({ type: 'review' })}
+          className={destructiveButton}
+        >
+          Review deletion
+        </button>
+      </DialogFooter>
+    )
+  }
+  if (state.phase === 'confirming' && state.step === 'confirm') {
+    return <TypeConfirmStep typed={state.typed} dispatch={dispatch} />
+  }
+  return (
+    <FinalStep
+      isCloud={isCloud}
+      busy={state.phase !== 'confirming'}
+      onBack={() => dispatch({ type: 'back' })}
+      onDelete={onDelete}
+    />
+  )
+}
+
+// TypeConfirmStep asks the person to type the confirmation phrase.
+function TypeConfirmStep({
+  typed,
+  dispatch,
+}: {
+  typed: string
+  dispatch: (event: DeleteEvent) => void
+}) {
+  const matches = typed === confirmPhrase
+  return (
+    <>
+      <TypedConfirmField
+        label={
+          <>
+            Type{' '}
+            <span className="text-destructive font-medium">
+              {confirmPhrase}
+            </span>{' '}
+            to confirm
+          </>
+        }
+        value={typed}
+        onChange={(value) => dispatch({ type: 'type', value })}
+        placeholder={confirmPhrase}
+        canSubmit={matches}
+        onSubmit={() => dispatch({ type: 'confirm' })}
+      />
+      <DialogFooter>
+        <button
+          type="button"
+          onClick={() => dispatch({ type: 'back' })}
+          className={quietButton}
+        >
+          Back
+        </button>
+        <button
+          type="button"
+          disabled={!matches}
+          onClick={() => dispatch({ type: 'confirm' })}
+          className={destructiveButton}
+        >
+          Confirm
+        </button>
+      </DialogFooter>
+    </>
+  )
+}
+
+// FinalStep starts the delete, and shows it running until the caller leaves.
+function FinalStep({
+  isCloud,
+  busy,
+  onBack,
+  onDelete,
+}: {
+  isCloud: boolean
+  busy: boolean
+  onBack: () => void
+  onDelete: () => void
+}) {
+  const label = isCloud ? 'Continue to Delete Flow' : 'Delete Everything'
+  return (
+    <>
+      <p className="text-destructive text-sm">
+        {isCloud
+          ? 'Continue to the delete confirmation screen to send the email code and finalize the 24-hour delete countdown.'
+          : 'This action cannot be undone. All local data will be permanently deleted.'}
+      </p>
+      <DialogFooter>
+        <button
+          type="button"
+          onClick={onBack}
+          disabled={busy}
+          className={quietButton}
+        >
+          Back
+        </button>
+        <button
+          type="button"
+          onClick={onDelete}
+          disabled={busy}
+          className={destructiveStrongButton}
+        >
+          {busy ? 'Deleting…' : label}
+        </button>
+      </DialogFooter>
+    </>
+  )
+}
+
+// FailedStep shows why the delete failed and offers a retry.
+function FailedStep({
+  error,
+  onCancel,
+  onRetry,
+}: {
+  error: string
+  onCancel: () => void
+  onRetry: () => void
+}) {
+  return (
+    <>
+      <p role="alert" className="text-destructive text-sm">
+        Delete failed: {error}
+      </p>
+      <DialogFooter>
+        <button type="button" onClick={onCancel} className={quietButton}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={onRetry}
+          className={destructiveStrongButton}
+        >
+          Try again
+        </button>
+      </DialogFooter>
+    </>
   )
 }
