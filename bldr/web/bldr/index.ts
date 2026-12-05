@@ -14,6 +14,18 @@ export type {
 } from './web-runtime.js'
 export type { WebView, WebViewRegistration } from './web-view.js'
 export { WebDocument } from './web-document.js'
+export {
+  PINNED_BOOT_SNAPSHOT_SCHEMA_VERSION,
+  WarmBootMachine,
+  buildPinnedBootSnapshotCachePath,
+  isValidPinnedBootSnapshot,
+  pluginRootsMatch,
+} from './warm-boot.js'
+export type {
+  PinnedBootSnapshot,
+  WarmBootPhase,
+  WarmBootReconcileResult,
+} from './warm-boot.js'
 export type {
   WebDocumentOptions,
   CreateWebViewFunc,

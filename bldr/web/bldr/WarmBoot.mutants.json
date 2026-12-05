@@ -1,0 +1,24 @@
+[
+  {
+    "name": "attaching streams without checking uiRoot equals runtimeRoot",
+    "replace": [
+      [
+        "  /\\ uiRoot = runtimeRoot\n  /\\ streamsRoot' = runtimeRoot",
+        "  /\\ streamsRoot' = runtimeRoot"
+      ]
+    ],
+    "expect": "NoMixedRoots",
+    "config": "WarmBoot.cfg"
+  },
+  {
+    "name": "leaving streams attached during GenerationMismatch",
+    "replace": [
+      [
+        "  /\\ streamsRoot' = \"none\"\n  /\\ phase' = \"GenerationMismatch\"",
+        "  /\\ streamsRoot' = uiRoot\n  /\\ phase' = \"GenerationMismatch\""
+      ]
+    ],
+    "expect": "NoMixedRoots",
+    "config": "WarmBoot.cfg"
+  }
+]

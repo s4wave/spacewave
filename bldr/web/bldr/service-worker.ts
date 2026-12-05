@@ -26,6 +26,12 @@ import {
 import { isCrossTabMessage, handleCrossTabMessage } from './cross-tab-broker.js'
 import { randomId } from './random-id.js'
 import {
+  PINNED_BOOT_SNAPSHOT_SCHEMA_VERSION,
+  type PinnedBootSnapshot,
+  buildPinnedBootSnapshotCachePath,
+  isValidPinnedBootSnapshot,
+} from './warm-boot.js'
+import {
   parseReactDevPath,
   reactDevCacheName,
   ReactDevPicks,
@@ -1139,8 +1145,8 @@ async function waitForPluginRootAnnouncement(
 }
 
 // activatePluginManifestRoot activates an announced root when it is still the
-// desired root. Activation is in-memory only. A restarted service worker waits
-// for the next announcement instead of reactivating persisted state.
+// desired root and updates the promoted generation's PinnedBootSnapshot so the
+// next warm navigation can overlap cached UI boot with runtime startup.
 async function activatePluginManifestRoot(
   pluginId: string,
   rootHash: string,
@@ -1149,6 +1155,74 @@ async function activatePluginManifestRoot(
     return
   }
   activePluginRoots.set(pluginId, rootHash)
+  await persistPinnedBootSnapshot()
+}
+
+// loadPinnedBootSnapshot loads the generation-scoped PinnedBootSnapshot from
+// the promoted generation's Cache API, or returns null when absent or invalid.
+export async function loadPinnedBootSnapshot(
+  generationId: string,
+): Promise<PinnedBootSnapshot | null> {
+  if (!generationId || typeof caches === 'undefined') {
+    return null
+  }
+  try {
+    const cache = await caches.open(buildGenerationCacheName(generationId))
+    const resp = await cache.match(
+      buildCacheRequest(buildPinnedBootSnapshotCachePath(generationId)),
+    )
+    if (!resp) {
+      return null
+    }
+    const parsed: unknown = await resp.json()
+    if (
+      !isValidPinnedBootSnapshot(parsed) ||
+      parsed.generationId !== generationId
+    ) {
+      return null
+    }
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+// persistPinnedBootSnapshot writes the currently active plugin roots into the
+// promoted generation's Cache API as an atomic PinnedBootSnapshot.
+async function persistPinnedBootSnapshot(): Promise<void> {
+  if (activePluginRoots.size === 0 || typeof caches === 'undefined') {
+    return
+  }
+  const state = await loadBrowserReleaseState()
+  const generationId = state.promotedCurrent?.generationId
+  if (!generationId) {
+    return
+  }
+  let cache: Cache
+  try {
+    cache = await caches.open(buildGenerationCacheName(generationId))
+  } catch {
+    return
+  }
+  const existing = await loadPinnedBootSnapshot(generationId)
+  const snapshot: PinnedBootSnapshot = {
+    schemaVersion: PINNED_BOOT_SNAPSHOT_SCHEMA_VERSION,
+    generationId,
+    pluginRoots: Object.fromEntries(activePluginRoots.entries()),
+    pinnedImportMap: existing?.pinnedImportMap ?? {},
+  }
+  await putCacheResponse(
+    cache,
+    buildCacheRequest(buildPinnedBootSnapshotCachePath(generationId)),
+    new Response(JSON.stringify(snapshot), {
+      headers: { 'Content-Type': 'application/json' },
+    }),
+    {
+      cacheName: buildGenerationCacheName(generationId),
+      operation: 'persist pinned boot snapshot',
+      generationId,
+    },
+  )
 }
 
 export async function handleBrowserReleaseRequest(

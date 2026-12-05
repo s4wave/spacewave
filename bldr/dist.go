@@ -49,7 +49,7 @@ import (
 //go:embed web/bldr/shared-worker.ts web/bldr/shutdown.ts
 //go:embed web/bldr/simple-event-emitter.ts web/bldr/startup-marks.ts
 //go:embed web/bldr/storage-durability-owner.ts web/bldr/timeout.ts
-//go:embed web/bldr/ulid.ts web/bldr/wasm-detect.ts
+//go:embed web/bldr/ulid.ts web/bldr/warm-boot.ts web/bldr/wasm-detect.ts
 //go:embed web/bldr/web-document-lock.ts web/bldr/web-document-tracker.ts
 //go:embed web/bldr/web-document.ts web/bldr/web-pkg-imports.ts
 //go:embed web/bldr/web-runtime-client.ts web/bldr/web-runtime.ts
