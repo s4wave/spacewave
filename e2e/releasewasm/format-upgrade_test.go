@@ -20,9 +20,9 @@ import (
 // release and checks that every object and file still reads, across a reload
 // and a relaunch. A final relaunch runs the runtime in a dedicated worker so
 // the browser volume's format-probe log line reaches the page diagnostics.
-// Each profile close mutes the page diagnostics first, because closing the
-// browser tears down the runtime and its clients log their disconnects as
-// errors.
+// Each profile close and the reload mute the page diagnostics first, because
+// tearing down a document ends its runtime clients, which log their
+// disconnects as errors.
 func TestBrowserFormatUpgrade(t *testing.T) {
 	swap := testHarness.upgrade
 	if swap == nil {
@@ -80,9 +80,15 @@ func TestBrowserFormatUpgrade(t *testing.T) {
 	if swap.servedCount(sharedWorker) == 0 {
 		t.Logf("newer SharedWorker %s not fetched on first load; reloading", sharedWorker)
 	}
+	// The older release's service worker still controls the first load, so
+	// that document can run the older client, and the reload tears it down.
+	// Mute its diagnostics like a profile close, and check the document the
+	// reload loads with diagnostics of its own.
+	mute()
 	if _, err := page.Reload(); err != nil {
 		t.Fatalf("newer: reload: %v", err)
 	}
+	mute = testHarness.attachPageDiagnostics(t, page)
 	waitForLiveApp(t, page)
 	verifyUpgradeContent(t, page, "newer reload", driveURL, canvasURL, names, marker, readBaseline)
 	if n := swap.servedCount(sharedWorker); n == 0 && newDesc.ShellAssets.SharedWorker != oldDesc.ShellAssets.SharedWorker {
