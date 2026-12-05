@@ -21,7 +21,6 @@ import (
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/provider/spacewave/billingcache"
 	"github.com/s4wave/spacewave/core/provider/spacewave/emailcache"
-	"github.com/s4wave/spacewave/core/provider/spacewave/entitykeystore"
 	spacewave_launcher "github.com/s4wave/spacewave/core/provider/spacewave/launcher"
 	"github.com/s4wave/spacewave/core/provider/spacewave/mailboxcache"
 	"github.com/s4wave/spacewave/core/provider/spacewave/mailboxrequest"
@@ -129,9 +128,6 @@ type ProviderAccount struct {
 	entityKeyStore *EntityKeyStore
 	// selfEnrollmentRun tracks visible Session Self-Enrollment progress.
 	selfEnrollmentRun *selfEnrollmentRunState
-	// entityKeypairStepUp retains unlocked entity keypairs until the last
-	// screen-scoped step-up reference is released.
-	entityKeypairStepUp *entitykeystore.EntityKeypairStepUp
 	// managedBAsCache caches the billing accounts created by this caller.
 	managedBAsCache *managedbacache.Store
 	// p2pSyncs contains direct invite / sync controllers keyed by Session ID.
@@ -392,7 +388,6 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 	acc.selfEnrollmentRun = newSelfEnrollmentRunState(acc)
 	acc.soListCtr.SetValue(nil)
 	acc.soListRc = refcount.NewRefCount(nil, true, nil, nil, acc.resolveSharedObjectList)
-	acc.entityKeypairStepUp = entitykeystore.NewEntityKeypairStepUp(ctx, acc.getEntityKeyStore)
 
 	// Build the self-rejoin sweep, primed from the unlocked entity keys.
 	acc.selfRejoinSweep = routine.NewStateRoutineContainerWithLogger(

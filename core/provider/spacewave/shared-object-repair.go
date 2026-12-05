@@ -245,7 +245,7 @@ func (a *ProviderAccount) repairStandaloneSharedObject(
 	}
 
 	// Enroll this session with an unlocked entity key.
-	store := a.getEntityKeyStore()
+	store := a.GetEntityKeyStore()
 	if store == nil {
 		return sobject.ErrSharedObjectRecoveryCredentialRequired
 	}

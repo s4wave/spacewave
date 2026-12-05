@@ -110,7 +110,7 @@ func (a *ProviderAccount) bumpSelfRejoinSweepGeneration() {
 }
 
 func (a *ProviderAccount) primeSelfRejoinSweepFromUnlockedEntityKeys() {
-	if a.entityKeyStore == nil || a.entityKeyStore.GetUnlockedCount() == 0 {
+	if store := a.GetEntityKeyStore(); store == nil || store.GetUnlockedCount() == 0 {
 		return
 	}
 	a.bumpSelfRejoinSweepGeneration()
@@ -123,22 +123,27 @@ func (a *ProviderAccount) runSelfRejoinSweep(
 	ctx context.Context,
 	state *selfRejoinSweepState,
 ) error {
+	// Publish the running flag for the whole sweep.
 	a.setSelfRejoinSweepRunning(true)
 	defer a.setSelfRejoinSweepRunning(false)
 
+	// Sweep only when the account can self-enroll.
 	if state == nil || !a.canSelfEnrollCloudObjects() {
 		return nil
 	}
 
+	// Load the account's shared object list.
 	if err := a.EnsureSharedObjectListLoaded(ctx); err != nil {
 		return err
 	}
 
+	// Snapshot the list to sweep.
 	list := a.soListCtr.GetValue()
 	if list == nil {
 		return nil
 	}
 
+	// Mount each listed object with bounded concurrency.
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(selfRejoinSweepConcurrency)
 	for _, entry := range list.GetSharedObjects() {
