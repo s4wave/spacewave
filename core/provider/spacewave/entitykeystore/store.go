@@ -18,19 +18,27 @@ import (
 // Lifetime invariants:
 //   - Keys live only in this process's memory. Nothing writes them to disk,
 //     so a restarted daemon starts with every store empty.
-//   - While refs > 0 the keys stay. When the last ref is released, the keys
-//     scrub after grace unless a new ref arrives first.
-//   - The Spacewave provider holds one ref on an account's store exactly while
-//     the session controller lists a session of that account, so a signed-in
-//     account keeps the key it unlocked. When the account's last session leaves
-//     the list (sign-out or delete), the provider scrubs the store at once with
-//     LockAll before it releases that ref.
-//   - Every scrub zeroes the key bytes before dropping the entry.
+//   - A key is never held with zero refs and no pending scrub. While refs > 0
+//     the keys stay. Whenever refs is 0 and a key is held, a scrub is pending:
+//     the last Release, and an Unlock with no holder, start the grace, and a
+//     new ref cancels it.
+//   - ReleaseAndScrub drops a ref and, when it was the last, scrubs at once.
+//     The Spacewave provider holds one ref on an account's store exactly while
+//     the session controller lists a session of that account, and releases it
+//     this way on sign-out, so the key goes at once unless another holder,
+//     such as a login still registering its session, keeps it.
+//   - A key that Unlock replaces with a different copy stays readable until
+//     the store next scrubs that peer, because a signer may still use it.
+//   - Every scrub zeroes the key bytes, including replaced copies, before
+//     dropping the entry.
 type EntityKeyStore struct {
 	// bcast guards keys.
 	bcast broadcast.Broadcast
 	// keys contains unlocked private keys keyed by peer ID.
 	keys map[peer.ID]bifrost_crypto.PrivKey
+	// replaced holds copies Unlock replaced, keyed by peer ID, until the
+	// store scrubs that peer.
+	replaced map[peer.ID][]bifrost_crypto.PrivKey
 	// grace is the delay after the last retention ref drops before keys scrub.
 	grace time.Duration
 	// refs is the number of active retention refs.
@@ -55,8 +63,9 @@ func NewEntityKeyStore() *EntityKeyStore {
 // NewEntityKeyStoreWithGrace creates a new EntityKeyStore with a grace timer.
 func NewEntityKeyStoreWithGrace(grace time.Duration) *EntityKeyStore {
 	return &EntityKeyStore{
-		keys:  make(map[peer.ID]bifrost_crypto.PrivKey),
-		grace: grace,
+		keys:     make(map[peer.ID]bifrost_crypto.PrivKey),
+		replaced: make(map[peer.ID][]bifrost_crypto.PrivKey),
+		grace:    grace,
 	}
 }
 
@@ -74,23 +83,34 @@ func (s *EntityKeyStore) Retain() *EntityKeyStoreRef {
 }
 
 // Unlock stores an unlocked private key for the given peer ID and broadcasts.
-// It scrubs the key it replaces unless that key shares privKey's memory, so
-// unlocking the stored key again leaves it usable.
+// A replaced copy with other memory stays readable until the store scrubs the
+// peer. With no holder, Unlock starts the grace, so the key scrubs unless a
+// ref arrives first.
 func (s *EntityKeyStore) Unlock(peerID peer.ID, privKey bifrost_crypto.PrivKey) {
+	var seq uint64
+	var expireNow bool
 	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		if prev := s.keys[peerID]; !samePrivKeyMemory(prev, privKey) {
-			scrubPrivKey(prev)
+		// Keep a replaced copy for the next scrub of this peer.
+		if prev := s.keys[peerID]; prev != nil && !samePrivKeyMemory(prev, privKey) {
+			s.replaced[peerID] = append(s.replaced[peerID], prev)
 		}
 		s.keys[peerID] = privKey
+		if s.refs == 0 {
+			seq, expireNow = s.startScrubLocked(false)
+		}
 		broadcast()
 	})
+
+	// Scrub at once when no grace applies.
+	if expireNow {
+		s.expireGrace(seq)
+	}
 }
 
 // Lock removes the private key for the given peer ID and broadcasts.
 func (s *EntityKeyStore) Lock(peerID peer.ID) {
 	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		scrubPrivKey(s.keys[peerID])
-		delete(s.keys, peerID)
+		s.scrubPeerLocked(peerID)
 		broadcast()
 	})
 }
@@ -98,11 +118,7 @@ func (s *EntityKeyStore) Lock(peerID peer.ID) {
 // LockAll removes all unlocked private keys and broadcasts.
 func (s *EntityKeyStore) LockAll() {
 	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		// Scrub every key before clearing its entry.
-		for _, key := range s.keys {
-			scrubPrivKey(key)
-		}
-		clear(s.keys)
+		s.scrubAllLocked()
 
 		// Invalidate pending retention expiry and notify watchers.
 		s.graceSeq++
@@ -288,49 +304,52 @@ func (s *EntityKeyStore) WatchUnlockedCount() (int, <-chan struct{}) {
 	return count, ch
 }
 
-// releaseRef starts expiry after the last retention is released.
-func (s *EntityKeyStore) releaseRef() {
-	// Schedule expiry under the same lock that counts retained references.
-	var expireNow bool
+// releaseRef drops a retention ref. When it was the last, it scrubs the keys
+// at once if now is set and starts the grace otherwise.
+func (s *EntityKeyStore) releaseRef(now bool) {
+	// Count the release under the lock that guards the keys.
 	var seq uint64
+	var expireNow bool
 	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		// Drop an active retention and stop when another remains.
 		if s.refs == 0 {
 			return
 		}
 		s.refs--
-		if s.refs != 0 {
-			return
+		if s.refs == 0 {
+			seq, expireNow = s.startScrubLocked(now)
 		}
-
-		// Invalidate older callbacks and handle an empty key set.
-		s.graceSeq++
-		seq = s.graceSeq
-		if len(s.keys) == 0 {
-			if s.graceTimer != nil {
-				s.graceTimer.Stop()
-				s.graceTimer = nil
-			}
-			return
-		}
-
-		// Expire immediately or schedule the configured grace period.
-		if s.grace <= 0 {
-			expireNow = true
-			return
-		}
-		if s.graceTimer != nil {
-			s.graceTimer.Stop()
-		}
-		s.graceTimer = time.AfterFunc(s.grace, func() {
-			s.expireGrace(seq)
-		})
 	})
 
-	// Run immediate expiry after releasing the broadcast lock.
+	// Run an immediate scrub after releasing the lock.
 	if expireNow {
 		s.expireGrace(seq)
 	}
+}
+
+// startScrubLocked starts the scrub of an unheld store and invalidates any
+// pending one. It schedules the grace, or returns expireNow when now is set or
+// the grace is not positive; the caller then runs expireGrace(seq) after
+// releasing the lock. The caller holds the lock and has seen refs == 0.
+func (s *EntityKeyStore) startScrubLocked(now bool) (seq uint64, expireNow bool) {
+	// Invalidate the pending scrub.
+	s.graceSeq++
+	seq = s.graceSeq
+	if s.graceTimer != nil {
+		s.graceTimer.Stop()
+		s.graceTimer = nil
+	}
+
+	// Skip an empty store, then scrub at once or after the grace.
+	if len(s.keys) == 0 && len(s.replaced) == 0 {
+		return seq, false
+	}
+	if now || s.grace <= 0 {
+		return seq, true
+	}
+	s.graceTimer = time.AfterFunc(s.grace, func() {
+		s.expireGrace(seq)
+	})
+	return seq, false
 }
 
 // expireGrace scrubs keys only for the current unretained generation.
@@ -342,13 +361,32 @@ func (s *EntityKeyStore) expireGrace(seq uint64) {
 		}
 
 		// Scrub expired keys and notify watchers.
-		for _, key := range s.keys {
-			scrubPrivKey(key)
-		}
-		clear(s.keys)
+		s.scrubAllLocked()
 		s.graceTimer = nil
 		broadcast()
 	})
+}
+
+// scrubPeerLocked zeroes and drops the peer's key and its replaced copies.
+// The caller holds the lock.
+func (s *EntityKeyStore) scrubPeerLocked(peerID peer.ID) {
+	scrubPrivKey(s.keys[peerID])
+	delete(s.keys, peerID)
+	for _, key := range s.replaced[peerID] {
+		scrubPrivKey(key)
+	}
+	delete(s.replaced, peerID)
+}
+
+// scrubAllLocked zeroes and drops every key and replaced copy. The caller
+// holds the lock.
+func (s *EntityKeyStore) scrubAllLocked() {
+	for peerID := range s.keys {
+		s.scrubPeerLocked(peerID)
+	}
+	for peerID := range s.replaced {
+		s.scrubPeerLocked(peerID)
+	}
 }
 
 // scrubPrivKey clears writable Ed25519 private key bytes.

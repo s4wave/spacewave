@@ -159,10 +159,12 @@ func (p *Provider) GetEntityKeyStore(accountID string) *EntityKeyStore {
 	return store
 }
 
-// RetainEntityKeyBootstrap unlocks an entity key for bootstrap work.
+// RetainEntityKeyBootstrap unlocks an entity key for bootstrap work. It
+// retains before it unlocks, so the key is held from the moment it is stored.
 func (p *Provider) RetainEntityKeyBootstrap(accountID string, priv crypto.PrivKey, pid peer.ID) *EntityKeyStoreRef {
+	ref := p.GetEntityKeyStore(accountID).Retain()
 	p.unlockEntityKey(accountID, priv, pid)
-	return p.GetEntityKeyStore(accountID).Retain()
+	return ref
 }
 
 // unlockEntityKey unlocks priv in accountID's entity key store and makes it

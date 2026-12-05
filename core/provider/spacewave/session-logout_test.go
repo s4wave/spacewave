@@ -144,8 +144,9 @@ func TestLogoutReleasesCloudSessionForNextLogin(t *testing.T) {
 
 // TestSignedInSessionHoldsEntityKey checks that a new device session that
 // signed in with its credential self-enrolls in a cloud Space after the entity
-// key store's grace has passed, without a second credential, and that signing
-// out scrubs the key even while another holder still retains the store.
+// key store's grace has passed, without a second credential. Signing out
+// while a login of the same account still holds its bootstrap ref must leave
+// that login's key, which then scrubs after the login releases it.
 func TestSignedInSessionHoldsEntityKey(t *testing.T) {
 	// Serve a Space the new session is not enrolled in, with the key locked.
 	sc := newRejoinScenario(t, rejoinOptions{locked: true})
@@ -189,13 +190,21 @@ func TestSignedInSessionHoldsEntityKey(t *testing.T) {
 	sc.run(t)
 	sc.assertHit(t, "/config-state", 1)
 
-	// Another holder still retains the store, as a mounted account resource
-	// would. Signing out must scrub the key anyway.
-	other := store.Retain()
-	defer other.Release()
+	// A new login of the same account takes its bootstrap ref, then the last
+	// session signs out before that login registers. The key must stay.
+	relogin := prov.RetainEntityKeyBootstrap(sc.accountID, sc.entityPriv, sc.entityPID)
+	_, scrubbed = store.WatchUnlockedCount()
 	if err := controller.DeleteSession(ctx, ref); err != nil {
 		t.Fatal(err)
 	}
+	select {
+	case <-scrubbed:
+		t.Fatal("sign-out scrubbed the key of a login still holding it")
+	case <-time.After(3 * grace):
+	}
+
+	// The login gives up; its key scrubs after the grace.
+	relogin.Release()
 	for {
 		count, ch := store.WatchUnlockedCount()
 		if count == 0 {
@@ -204,7 +213,7 @@ func TestSignedInSessionHoldsEntityKey(t *testing.T) {
 		select {
 		case <-ch:
 		case <-ctx.Done():
-			t.Fatalf("store still holds %d entity keys after sign-out", count)
+			t.Fatalf("store still holds %d entity keys after the last holder left", count)
 		}
 	}
 }
