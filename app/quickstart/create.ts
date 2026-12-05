@@ -1447,6 +1447,33 @@ export async function createDrive(
   )
 }
 
+// createDriveFrameReady publishes the required Drive UnixFS root and index in
+// one atomic World batch so the Drive frame can render before the optional
+// starter guide uploads.
+export async function createDriveFrameReady(
+  spaceWorld: EngineWorldState,
+  abortSignal?: AbortSignal,
+  timing?: QuickstartSetupTiming,
+): Promise<void> {
+  const repeat = await hasSeedObject(spaceWorld, UNIXFS_OBJECT_KEY, abortSignal)
+  const ops = repeat
+    ? [indexPathMutation(UNIXFS_OBJECT_KEY)]
+    : [initUnixFSMutation(), indexPathMutation(UNIXFS_OBJECT_KEY)]
+  await timeQuickstartPhase(timing, 'init-drive-frame-ready-batch', () =>
+    applyQuickstartBatch(spaceWorld.getEngine(), ops, abortSignal),
+  )
+}
+
+// uploadDriveStarterGuide uploads the optional getting-started.md file after
+// Drive Frame-Ready without blocking initial interaction.
+export async function uploadDriveStarterGuide(
+  spaceWorld: EngineWorldState,
+  abortSignal?: AbortSignal,
+  timing?: QuickstartSetupTiming,
+): Promise<void> {
+  await writeDriveStarterGuide(spaceWorld, true, abortSignal, timing)
+}
+
 // QuickstartOp is one World op a quickstart applies.
 interface QuickstartOp {
   opTypeId: string
