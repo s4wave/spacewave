@@ -26,10 +26,12 @@ import {
 } from './options.js'
 import {
   buildQuickstartSpaceRoutePath,
+  createDriveFrameReady,
   createQuickstartSetupFromSession,
   executeDynamicQuickstart,
   getQuickstartSpaceName,
   populateSpace,
+  uploadDriveStarterGuide,
   type QuickstartSetup,
 } from './create.js'
 import { useVisibleQuickstartOptions } from './useQuickstartOptions.js'
@@ -134,6 +136,14 @@ function useCreateSpacePipeline({
           }
         }
       }
+      let backgroundUpload: Promise<void> | null = null
+      const disposeWhenIdle = () => {
+        if (backgroundUpload) {
+          void backgroundUpload.finally(disposeAll)
+          return
+        }
+        disposeAll()
+      }
 
       dispatch({ type: 'start' })
       const run = async (): Promise<void> => {
@@ -172,6 +182,13 @@ function useCreateSpacePipeline({
         }
         if (isDynamic) {
           await executeDynamicQuickstart(root, quickstartId, fullSetup, signal)
+        } else if (staticQuickstartId === 'drive') {
+          await createDriveFrameReady(fullSetup.spaceWorld, signal)
+          if (!signal.aborted) {
+            backgroundUpload = uploadDriveStarterGuide(
+              fullSetup.spaceWorld,
+            ).catch(() => {})
+          }
         } else if (staticQuickstartId) {
           await populateSpace(staticQuickstartId, fullSetup, signal)
         }
@@ -194,9 +211,9 @@ function useCreateSpacePipeline({
             err instanceof Error ? err.message : 'Failed to create space'
           dispatch({ type: 'fail', error: message })
         })
-        .finally(disposeAll)
+        .finally(disposeWhenIdle)
 
-      return disposeAll
+      return disposeWhenIdle
     },
     [
       isDynamic,

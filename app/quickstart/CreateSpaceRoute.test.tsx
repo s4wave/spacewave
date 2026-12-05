@@ -24,6 +24,8 @@ const mockUseSessionNavigate = vi.hoisted(() => vi.fn())
 const mockUseResourceValue = vi.hoisted(() => vi.fn())
 const mockToastError = vi.hoisted(() => vi.fn())
 const mockCreateSetup = vi.hoisted(() => vi.fn())
+const mockCreateDriveFrameReady = vi.hoisted(() => vi.fn())
+const mockUploadDriveStarterGuide = vi.hoisted(() => vi.fn())
 const mockPopulateSpace = vi.hoisted(() => vi.fn())
 const mockExecuteDynamicQuickstart = vi.hoisted(() => vi.fn())
 const mockSessionCreateSpace = vi.hoisted(() => vi.fn())
@@ -76,9 +78,11 @@ vi.mock('./create.js', async () => {
     await vi.importActual<typeof import('./create.js')>('./create.js')
   return {
     ...actual,
+    createDriveFrameReady: mockCreateDriveFrameReady,
     createQuickstartSetupFromSession: mockCreateSetup,
     executeDynamicQuickstart: mockExecuteDynamicQuickstart,
     populateSpace: mockPopulateSpace,
+    uploadDriveStarterGuide: mockUploadDriveStarterGuide,
   }
 })
 
@@ -119,7 +123,11 @@ describe('CreateSpaceRoute', () => {
     mockUseSessionNavigate.mockReset()
     mockUseResourceValue.mockReset()
     mockCreateSetup.mockReset()
+    mockCreateDriveFrameReady.mockReset()
+    mockUploadDriveStarterGuide.mockReset()
     mockPopulateSpace.mockReset()
+    mockCreateDriveFrameReady.mockResolvedValue(undefined)
+    mockUploadDriveStarterGuide.mockResolvedValue(undefined)
     mockExecuteDynamicQuickstart.mockReset()
     mockSessionCreateSpace.mockReset()
     mockSessionDeleteSpace.mockReset()
@@ -177,8 +185,9 @@ describe('CreateSpaceRoute', () => {
       spaceName: 'My Drive',
     })
     expect(mockCreateSetup).toHaveBeenCalledTimes(1)
-    expect(mockPopulateSpace).toHaveBeenCalledTimes(1)
-    expect(mockPopulateSpace.mock.calls[0]?.[0]).toBe('drive')
+    expect(mockCreateDriveFrameReady).toHaveBeenCalledTimes(1)
+    expect(mockUploadDriveStarterGuide).toHaveBeenCalledTimes(1)
+    expect(mockPopulateSpace).not.toHaveBeenCalled()
     expect(mockExecuteDynamicQuickstart).not.toHaveBeenCalled()
   })
 
@@ -313,7 +322,9 @@ describe('CreateSpaceRoute', () => {
       spaceWorld: {},
       spaceWorldState: {},
     })
-    mockPopulateSpace.mockRejectedValueOnce(new Error('populate failed'))
+    mockCreateDriveFrameReady.mockRejectedValueOnce(
+      new Error('populate failed'),
+    )
 
     act(() => {
       render(<CreateSpaceRoute />)
@@ -335,7 +346,7 @@ describe('CreateSpaceRoute', () => {
       })
     })
     expect(mockSessionCreateSpace).toHaveBeenCalledTimes(2)
-    expect(mockPopulateSpace).toHaveBeenCalledTimes(2)
+    expect(mockCreateDriveFrameReady).toHaveBeenCalledTimes(2)
   })
 
   it('Cancel returns to the session dashboard without calling deleteSpace and aborts the pipeline', async () => {
