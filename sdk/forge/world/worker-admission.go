@@ -361,7 +361,7 @@ func (w *WorkerAdmission) Reserve(
 	capacityKey := forge_runtime.BuildWorkerCapacityObjectKey(w.workerKey)
 	var waited bool
 	for {
-		rev, found, err := world.GetObjectRev(ctx, ws, capacityKey)
+		seen, err := world.GetObjectRoot(ctx, ws, capacityKey)
 		if err != nil {
 			return nil, err
 		}
@@ -381,7 +381,6 @@ func (w *WorkerAdmission) Reserve(
 			}
 			waited = true
 		}
-		seen := &world.ObjectRootRef{ObjectKey: capacityKey, Rev: rev, Exists: found}
 		if err := world.WaitObjectChange(ctx, ws, seen); err != nil {
 			return nil, err
 		}

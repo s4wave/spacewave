@@ -61,8 +61,10 @@ func WaitObjectRev(ctx context.Context, ws WorldState, key string, rev uint64, i
 // its creation. A replay that installs a reordered World can give an object a
 // different root at the same or a lower revision, and that ends the wait on a
 // World whose state is an ObjectRootWaiter. A view reads seen with
-// GetObjectRootRefsBatch before it reads the objects, so a change after the
-// read ends the wait. A caller that waits long after its read compares the
+// GetObjectRootRefsBatch or GetObjectRoot before it reads the objects, so a
+// change after the read ends the wait. A seen that exists must carry the root
+// read with its revision: one without it never matches, and its wait returns
+// at once. A caller that waits long after its read compares the
 // roots first. With no objects it waits until ctx ends.
 func WaitObjectChange(ctx context.Context, ws WorldState, seen ...*ObjectRootRef) error {
 	// Wait on one object directly.
@@ -209,6 +211,16 @@ func WaitObjectRevBySeqno(
 			return 0, err
 		}
 	}
+}
+
+// GetObjectRoot reads the root of the object at key in the form
+// WaitObjectChange compares: its revision and root, or Exists false.
+func GetObjectRoot(ctx context.Context, ws WorldState, key string) (*ObjectRootRef, error) {
+	refs, err := GetObjectRootRefsBatch(ctx, ws, []string{key})
+	if err != nil {
+		return nil, err
+	}
+	return refs[0], nil
 }
 
 // GetObjectRev returns the revision of the object at key and whether it exists.

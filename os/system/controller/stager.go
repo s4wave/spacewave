@@ -81,8 +81,8 @@ func (s *stager) WatchRevision(_ *os_system_stager.WatchRevisionRequest, strm os
 func watchRelease(ctx context.Context, eng world.Engine, key string, cb func(*os_release.Release, error) error) error {
 	ws := world.NewEngineWorldState(eng, false)
 	for {
-		// Read the release at its current revision.
-		rev, found, err := world.GetObjectRev(ctx, ws, key)
+		// Read the release's root, then the release.
+		seen, err := world.GetObjectRoot(ctx, ws, key)
 		if err != nil {
 			return err
 		}
@@ -97,7 +97,6 @@ func watchRelease(ctx context.Context, eng world.Engine, key string, cb func(*os
 		// Wait for the next revision, the deletion or the creation. A change
 		// between the two reads above ends this wait at once and sends the
 		// same release again, which the console skips.
-		seen := &world.ObjectRootRef{ObjectKey: key, Rev: rev, Exists: found}
 		if err := world.WaitObjectChange(ctx, ws, seen); err != nil {
 			return err
 		}

@@ -147,7 +147,7 @@ func (r *WizardResource) readWizardWorld(ctx context.Context) (*world.ObjectRoot
 	if !found {
 		return nil, world.ErrObjectNotFound
 	}
-	_, rev, err := objState.GetRootRef(ctx)
+	root, rev, err := objState.GetRootRef(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +158,7 @@ func (r *WizardResource) readWizardWorld(ctx context.Context) (*world.ObjectRoot
 		return nil, err
 	}
 	r.setWizardStateWatchState(state, rev)
-	return &world.ObjectRootRef{ObjectKey: r.objKey, Rev: rev, Exists: true}, nil
+	return &world.ObjectRootRef{ObjectKey: r.objKey, RootRef: root, Rev: rev, Exists: true}, nil
 }
 
 func (r *WizardResource) readWizardWorldState(ctx context.Context, objState world.ObjectState) (*wizard.WizardState, error) {

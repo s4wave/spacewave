@@ -45,8 +45,8 @@ func ObjectLayoutFactory(
 		return nil, nil, objecttype.ErrWorldStateRequired
 	}
 
-	// Read the layout and the object revision it was read at.
-	layout, rev, err := readLayout(ctx, ws, objectKey)
+	// Read the layout and the object root it was read at.
+	layout, seen, err := readLayout(ctx, ws, objectKey)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -64,10 +64,9 @@ func ObjectLayoutFactory(
 	// Follow later object revisions until the resource is released.
 	watch := routine.NewRoutineContainer()
 	watch.SetRoutine(func(ctx context.Context) error {
-		rev := rev
+		seen := seen
 		for {
-			// Wait for the next object revision.
-			seen := &world.ObjectRootRef{ObjectKey: objectKey, Rev: rev, Exists: true}
+			// Wait for the object to change.
 			if err := world.WaitObjectChange(ctx, ws, seen); err != nil {
 				return err
 			}
@@ -78,7 +77,7 @@ func ObjectLayoutFactory(
 			pubMtx.Unlock()
 			var cur *ObjectLayout
 			var err error
-			cur, rev, err = readLayout(ctx, ws, objectKey)
+			cur, seen, err = readLayout(ctx, ws, objectKey)
 			if err != nil {
 				return err
 			}
@@ -251,22 +250,23 @@ func navigateLayoutTab(model *s4wave_layout.LayoutModel, tabID, newPath string) 
 	return found, nil
 }
 
-// readLayout reads the layout object at objectKey from ws and the object
-// revision it was read at.
-func readLayout(ctx context.Context, ws world.WorldState, objectKey string) (*ObjectLayout, uint64, error) {
-	// Look up the layout object and its revision.
+// readLayout reads the layout object at objectKey from ws and the object root
+// it was read at, for WaitObjectChange.
+func readLayout(ctx context.Context, ws world.WorldState, objectKey string) (*ObjectLayout, *world.ObjectRootRef, error) {
+	// Look up the layout object and its root.
 	objState, found, err := ws.GetObject(ctx, objectKey)
 	defer world.ReleaseObjectState(objState)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, err
 	}
 	if !found {
-		return nil, 0, world.ErrObjectNotFound
+		return nil, nil, world.ErrObjectNotFound
 	}
-	_, rev, err := objState.GetRootRef(ctx)
+	root, rev, err := objState.GetRootRef(ctx)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, err
 	}
+	seen := &world.ObjectRootRef{ObjectKey: objectKey, RootRef: root, Rev: rev, Exists: true}
 
 	// Decode its stored layout.
 	var layout *ObjectLayout
@@ -275,5 +275,5 @@ func readLayout(ctx context.Context, ws world.WorldState, objectKey string) (*Ob
 		layout, err = block.UnmarshalBlock[ObjectLayout](ctx, bcs)
 		return err
 	})
-	return layout, rev, err
+	return layout, seen, err
 }

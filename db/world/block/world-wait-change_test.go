@@ -3,6 +3,7 @@ package world_block_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/s4wave/spacewave/db/world"
 )
@@ -32,6 +33,21 @@ func TestWaitObjectChange(t *testing.T) {
 		return err
 	})
 
+	// A seen read with GetObjectRoot holds until the object changes.
+	seenRoot, err := world.GetObjectRoot(ctx, ws, "wait/present")
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	waitObjectChangeAfter(ctx, t, ws, []*world.ObjectRootRef{seenRoot}, func() error {
+		obj, err := world.MustGetObject(ctx, ws, "wait/present")
+		if err != nil {
+			return err
+		}
+		defer world.ReleaseObjectState(obj)
+		_, err = obj.IncrementRev(ctx)
+		return err
+	})
+
 	// Deleting the present object ends a wait on it alone.
 	seen, err = world.GetObjectRootRefsBatch(ctx, ws, []string{"wait/present"})
 	if err != nil {
@@ -43,8 +59,12 @@ func TestWaitObjectChange(t *testing.T) {
 	})
 }
 
+// holdWait is how long a wait must hold before the test makes its change.
+const holdWait = 50 * time.Millisecond
+
 // waitObjectChangeAfter waits for a change to seen and checks that the wait
-// ends only after change runs.
+// ends only after change runs. The wait must hold for holdWait first, so a
+// seen ref that never matches the engine's reread fails here.
 func waitObjectChangeAfter(ctx context.Context, t *testing.T, ws world.WorldState, seen []*world.ObjectRootRef, change func() error) {
 	// Start the wait and check that it holds.
 	t.Helper()
@@ -55,7 +75,7 @@ func waitObjectChangeAfter(ctx context.Context, t *testing.T, ws world.WorldStat
 	select {
 	case err := <-done:
 		t.Fatalf("wait ended before the change: %v", err)
-	default:
+	case <-time.After(holdWait):
 	}
 
 	// Make the change and expect the wait to end.
