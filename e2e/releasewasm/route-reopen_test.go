@@ -18,11 +18,8 @@ import (
 // after creating a local Canvas. Setup and Changelog dwell are outside each sample.
 func TestLocalCDNCanvasReopen(t *testing.T) {
 	// Require the isolated release fixture used by the cold Drive benchmark.
-	if os.Getenv(localCDNEnv) != "1" {
-		t.Skip("set " + localCDNEnv + "=1 to build and serve the local startup CDN")
-	}
+	server := requireLocalCDN(t)
 	page := testHarness.newPage(t)
-	server := testHarness.server.Handler.(*localCDNHandler)
 	dir := filepath.Join(testHarness.artifactDir, "canvas-reopen-"+testHarness.browserName+"-"+strconv.FormatInt(time.Now().UnixMilli(), 10))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -74,7 +71,7 @@ func TestLocalCDNCanvasReopen(t *testing.T) {
 		}
 
 		// Browser clocks delimit navigation and rendered content without Go RPC latency.
-		packs, roots := server.packs.Load(), server.roots.Load()
+		before := server.snapshotStats()
 		raw, err := page.Evaluate(measureCanvasReopen, route)
 		if err != nil {
 			t.Fatalf("measure Canvas reopen %d: %v", sample, err)
@@ -90,7 +87,8 @@ func TestLocalCDNCanvasReopen(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("Canvas reopen %d: ready=%t elapsed=%.1fms packs=%d roots=%d", sample, result.GetBool("ready"), result.GetFloat64("elapsedMs"), server.packs.Load()-packs, server.roots.Load()-roots)
+		stats := server.statsSince(before)
+		t.Logf("Canvas reopen %d: ready=%t elapsed=%.1fms packs=%d roots=%d", sample, result.GetBool("ready"), result.GetFloat64("elapsedMs"), stats.Packs, stats.Roots)
 		if !result.GetBool("ready") {
 			t.Fatalf("Canvas reopen %d failed: %s (see saved sample)", sample, result.GetStringBytes("error"))
 		}
@@ -103,15 +101,7 @@ func TestLocalCDNCanvasReopen(t *testing.T) {
 	}
 
 	// Reuse the runtime trace collector. Its timestamps span setup and all samples.
-	if releaseStartupTraceEnabled() {
-		data, err := captureReleaseStartupTrace(t.Context(), testHarness.browser)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "runtime.trace"), data, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	writeReleaseStartupTraceIfEnabled(t, dir, "runtime.trace", "Canvas reopen")
 }
 
 // measureCanvasReopen records foreground loading states and existing mount marks

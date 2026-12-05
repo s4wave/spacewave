@@ -3,33 +3,22 @@
 package releasewasm
 
 import (
-	"fmt"
 	"net/url"
-	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	playwright "github.com/mxschmitt/playwright-go"
 	"github.com/s4wave/spacewave/core/cdn"
-	"github.com/s4wave/spacewave/e2e/drivebench"
 )
 
 // TestLocalCDNDriveStartup measures the production landing-to-Drive operation
 // over localhost distribution metadata and KVF packs in a fresh browser context.
 func TestLocalCDNDriveStartup(t *testing.T) {
 	// Require the isolated local CDN fixture for the Drive startup measurement.
-	if os.Getenv(localCDNEnv) != "1" {
-		t.Skip("set " + localCDNEnv + "=1 to build and serve the local startup CDN")
-	}
+	server := requireLocalCDN(t)
 
 	// Observe delivery at the server without disabling browser HTTP caching.
-	server := testHarness.server.Handler.(*localCDNHandler)
-	initialDistribution := server.distribution.Load()
-	initialRoots := server.roots.Load()
-	initialPacks := server.packs.Load()
+	before := server.snapshotStats()
 	page := testHarness.newPage(t)
 	if testHarness.browserName == "chromium" {
 		cdp, err := testHarness.browser.NewBrowserCDPSession()
@@ -93,77 +82,63 @@ func TestLocalCDNDriveStartup(t *testing.T) {
 
 	// Mixed-platform publication must not replace an admitted startup worker.
 	marks := readBundledStartupMarks(t, page)
-	writeStartupMarks(t, page)
-	starts := make(map[string]int)
-	for _, mark := range marks {
-		if mark.Label == "worker.construct-start" {
-			starts[workerPlugin(composedString(mark.Detail["workerId"]))]++
-		}
-	}
-	for _, plugin := range []string{"spacewave-core", "spacewave-web", "spacewave-app"} {
-		if count := starts[plugin]; count != 1 {
-			t.Errorf("startup created %d workers for %s, want one: %v", count, plugin, starts)
-		}
-	}
-	if releaseStartupTraceEnabled() {
-		data, err := captureReleaseStartupTrace(t.Context(), testHarness.browser)
-		if err != nil {
-			t.Fatal(err)
-		}
-		path := filepath.Join(testHarness.artifactDir, "local-cdn-startup.trace")
-		if err := os.MkdirAll(testHarness.artifactDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, data, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		t.Logf("startup runtime trace: %s (%d bytes)", path, len(data))
-	}
+	writeStartupMarksFile(t, page, "local-cdn-startup")
+	logStartupTopGaps(t, "cold-startup", marks, 10)
+	assertSingleStartupPluginWorkers(t, "startup", countStartupPluginWorkers(marks))
+	writeReleaseStartupTraceIfEnabled(t, testHarness.artifactDir, "local-cdn-startup.trace", "startup")
 
 	// A successful timing must include the remote-loading contract it measures.
 	mtx.Lock()
 	defer mtx.Unlock()
-	distribution := server.distribution.Load() - initialDistribution
-	root := server.roots.Load() - initialRoots
-	ranges := server.packs.Load() - initialPacks
-	t.Logf("local CDN startup: navigation=%dms click-to-file=%dms distribution=%d roots=%d pack-requests=%d", *readyMS, *readyMS-clickMS, distribution, root, ranges)
+	stats := server.statsSince(before)
+	t.Logf("local CDN startup: navigation=%dms click-to-file=%dms distribution=%d roots=%d pack-requests=%d pack-bytes=%d",
+		*readyMS, *readyMS-clickMS, stats.Distribution, stats.Roots, stats.Packs, stats.PackBytes)
 	if len(external) != 0 {
 		t.Errorf("startup attempted external requests: %v", external)
 	}
-	if distribution == 0 || root == 0 || ranges == 0 {
+	if stats.Distribution == 0 || stats.Roots == 0 || stats.Packs == 0 {
 		t.Error("startup did not exercise distribution, CDN root, and pack loading")
 	}
 }
 
-// writeStartupMarks saves the sample's startup-mark timeline beside the other
-// release-WASM artifacts so slow or failed samples can be attributed later.
-func writeStartupMarks(t *testing.T, page playwright.Page) {
-	// Serialize the marks in the page, as the bench reads them.
-	t.Helper()
-	raw, err := page.Evaluate(`() => JSON.stringify((` + drivebench.StartupMarksScript + `)(), null, 2)`)
-	if err != nil {
+// TestLocalCDNDriveWarmReload measures a returning visitor's warm reload after
+// the current release is installed and the previous tab's worker runtime has
+// terminated. It verifies single-worker startup, logs the top startup mark
+// intervals, and reports CDN delivery deltas.
+func TestLocalCDNDriveWarmReload(t *testing.T) {
+	// Require the isolated local CDN fixture.
+	server := requireLocalCDN(t)
+
+	// Cold-install the current release in a fresh context, then close its only
+	// page so the worker runtime terminates while OPFS and CacheStorage stay warm.
+	ctx := testHarness.newBrowserContext(t)
+	page := installCurrentRelease(t, ctx)
+	if err := page.Close(); err != nil {
 		t.Fatal(err)
-	}
-	data, ok := raw.(string)
-	if !ok {
-		t.Fatalf("startup marks: unexpected %T", raw)
 	}
 
-	// Write one file per sample, named by browser and time.
-	if err := os.MkdirAll(testHarness.artifactDir, 0o755); err != nil {
+	// Open a fresh page in the warm context and measure time to Drive content.
+	before := server.snapshotStats()
+	page = testHarness.newPageInContext(t, ctx)
+	if _, err := page.Goto(testHarness.baseURL + localCDNDrivePath); err != nil {
 		t.Fatal(err)
 	}
-	name := fmt.Sprintf("local-cdn-startup-%s-%d.marks.json", testHarness.browserName, time.Now().UnixMilli())
-	path := filepath.Join(testHarness.artifactDir, name)
-	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
-		t.Fatal(err)
+	waitForLiveApp(t, page)
+	readyMS, failure := waitForQuickstartDriveContentReady(t, page)
+	if failure != "" {
+		t.Fatal(failure)
 	}
-	t.Logf("startup marks: %s", path)
-}
+	logQuickstartTiming(t, page)
 
-// workerPlugin returns the plugin ID of a plugin worker ID, which has the form
-// plugin/<id>//generation/<hash>.
-func workerPlugin(workerID string) string {
-	id, _, _ := strings.Cut(strings.TrimPrefix(workerID, "plugin/"), "//")
-	return id
+	// Record startup marks, top phase gaps, worker counts, and CDN delivery.
+	marks := readBundledStartupMarks(t, page)
+	writeStartupMarksFile(t, page, "local-cdn-warm-reload")
+	logStartupTopGaps(t, "warm-reload", marks, 12)
+	starts := countStartupPluginWorkers(marks)
+	assertSingleStartupPluginWorkers(t, "warm reload", starts)
+	writeReleaseStartupTraceIfEnabled(t, testHarness.artifactDir, "local-cdn-warm-reload.trace", "warm reload")
+
+	stats := server.statsSince(before)
+	t.Logf("local CDN warm reload: content=%dms distribution=%d roots=%d pack-requests=%d pack-bytes=%d workers=%v",
+		*readyMS, stats.Distribution, stats.Roots, stats.Packs, stats.PackBytes, starts)
 }

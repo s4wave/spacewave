@@ -35,9 +35,7 @@ const releaseUpgradeRestartWaitMS = 15_000
 // the manifest copies, and the pack bytes delivered by the local CDN.
 func TestLocalCDNReleaseUpgrade(t *testing.T) {
 	// Require the local CDN fixture and the patch that defines the new release.
-	if os.Getenv(localCDNEnv) != "1" {
-		t.Skip("set " + localCDNEnv + "=1 to build and serve the local startup CDN")
-	}
+	server := requireLocalCDN(t)
 	patch := os.Getenv(releaseUpgradePatchEnv)
 	if patch == "" {
 		t.Skip("set " + releaseUpgradePatchEnv + " to a patch that defines the newer release")
@@ -48,7 +46,6 @@ func TestLocalCDNReleaseUpgrade(t *testing.T) {
 	}
 
 	// Visit the current release and wait until it is fully installed.
-	server := testHarness.server.Handler.(*localCDNHandler)
 	ctx := testHarness.newBrowserContext(t)
 	page := installCurrentRelease(t, ctx)
 	logReleaseUpgradeMarks(t, page, "current")
@@ -79,9 +76,7 @@ func TestLocalCDNReleaseUpgrade(t *testing.T) {
 	}
 
 	// Count only the delivery caused by the return visit.
-	initialRoots := server.roots.Load()
-	initialPacks := server.packs.Load()
-	initialPackBytes := server.packBytes.Load()
+	before := server.snapshotStats()
 
 	// Return to the same page as the returning visitor.
 	page = testHarness.newPageInContext(t, ctx)
@@ -102,29 +97,13 @@ func TestLocalCDNReleaseUpgrade(t *testing.T) {
 
 	// Report the upgrade timeline and capture the runtime trace.
 	starts := logReleaseUpgradeMarks(t, page, "newer")
-	if releaseStartupTraceEnabled() {
-		data, err := captureReleaseStartupTrace(t.Context(), testHarness.browser)
-		if err != nil {
-			t.Fatal(err)
-		}
-		path := filepath.Join(testHarness.artifactDir, "local-cdn-upgrade.trace")
-		if err := os.MkdirAll(testHarness.artifactDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, data, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		t.Logf("upgrade runtime trace: %s (%d bytes)", path, len(data))
-	}
+	writeReleaseStartupTraceIfEnabled(t, testHarness.artifactDir, "local-cdn-upgrade.trace", "upgrade")
 
 	// The upgrade must boot each startup plugin once and fetch only new blocks.
+	stats := server.statsSince(before)
 	t.Logf("local CDN upgrade: content=%dms roots=%d pack-requests=%d pack-bytes=%d",
-		*readyMS, server.roots.Load()-initialRoots, server.packs.Load()-initialPacks, server.packBytes.Load()-initialPackBytes)
-	for _, plugin := range []string{"spacewave-core", "spacewave-web", "spacewave-app"} {
-		if count := starts[plugin]; count != 1 {
-			t.Errorf("upgrade started %d workers for %s, want one: %v", count, plugin, starts)
-		}
-	}
+		*readyMS, stats.Roots, stats.Packs, stats.PackBytes)
+	assertSingleStartupPluginWorkers(t, "upgrade", starts)
 }
 
 // localCDNDrivePath is the Drive quickstart route a returning visitor opens.

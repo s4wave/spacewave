@@ -15,12 +15,9 @@ import (
 // startup waits on the release announcement only while the CDN can answer.
 func TestLocalCDNCachedStartupDuringOutage(t *testing.T) {
 	// Require the local CDN fixture, which serves the release announcement.
-	if os.Getenv(localCDNEnv) != "1" {
-		t.Skip("set " + localCDNEnv + "=1 to build and serve the local startup CDN")
-	}
+	server := requireLocalCDN(t)
 
 	// Install the current release, then stop its runtime.
-	server := testHarness.server.Handler.(*localCDNHandler)
 	ctx := testHarness.newBrowserContext(t)
 	page := installCurrentRelease(t, ctx)
 	if err := page.Close(); err != nil {
@@ -48,12 +45,9 @@ func TestLocalCDNCachedStartupDuringOutage(t *testing.T) {
 // diagnostics, since the deadline's failure is logged as an error by design.
 func TestLocalCDNStalledStartupOffersRetry(t *testing.T) {
 	// Require the local CDN fixture, which can hold its requests.
-	if os.Getenv(localCDNEnv) != "1" {
-		t.Skip("set " + localCDNEnv + "=1 to build and serve the local startup CDN")
-	}
+	server := requireLocalCDN(t)
 
 	// Open a new visitor's session while the CDN never answers.
-	server := testHarness.server.Handler.(*localCDNHandler)
 	release := server.holdCDN()
 	t.Cleanup(release)
 	ctx := testHarness.newBrowserContext(t)
@@ -108,9 +102,7 @@ if (localStorage.getItem('e2e-runtime-fault') !== 'off') {
 // since the panic is logged.
 func TestLocalCDNRuntimePanicOffersRetry(t *testing.T) {
 	// Require the local CDN fixture, which serves the release.
-	if os.Getenv(localCDNEnv) != "1" {
-		t.Skip("set " + localCDNEnv + "=1 to build and serve the local startup CDN")
-	}
+	_ = requireLocalCDN(t)
 	for _, tc := range []struct {
 		name      string
 		hostRetry bool
@@ -218,9 +210,7 @@ func openRuntimeFailure(t *testing.T, ctx playwright.BrowserContext, timeoutMS f
 // the runtime another document hosts, completes the local quickstart.
 func TestLocalCDNSecondTabQuickstart(t *testing.T) {
 	// Require the local CDN fixture, which serves the release.
-	if os.Getenv(localCDNEnv) != "1" {
-		t.Skip("set " + localCDNEnv + "=1 to build and serve the local startup CDN")
-	}
+	_ = requireLocalCDN(t)
 	ctx := testHarness.newBrowserContext(t)
 	for _, role := range []string{"host", "attached"} {
 		page, err := ctx.NewPage()
