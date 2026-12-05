@@ -66,6 +66,11 @@ import {
 } from './worker-comms-detect.js'
 import { CrossTabManager } from './cross-tab-manager.js'
 import { DedicatedWorkerHostOwner } from './dedicated-worker-host-owner.js'
+import {
+  type PinnedBootSnapshot,
+  WarmBootMachine,
+  type WarmBootReconcileResult,
+} from './warm-boot.js'
 import { WebRTCBridgeEndpoint } from './webrtc-bridge-endpoint.js'
 import { SabPairBroker } from './sab-pair-broker.js'
 import { shouldUseWebDocumentLivenessLock } from './web-document-lock.js'
@@ -775,6 +780,11 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
   private webrtcBridgeEndpoints = new Map<string, WebRTCBridgeEndpoint>()
   // sabPairBroker tracks active same-tab SAB pair metadata.
   private readonly sabPairBroker = new SabPairBroker()
+  // warmBoot tracks parallel warm-cache shell boot and root reconciliation
+  // matching WarmBoot.tla.
+  public readonly warmBoot = new WarmBootMachine()
+  private readonly announcedPluginRoots: Record<string, string> = {}
+
   // opfsWorkers tracks active OPFS protocol workers keyed by requester worker ID.
   private opfsWorkers = new Map<string, Worker>()
   // runtimeOpfsBrokerPort is this document's broker channel to the engine runtime
@@ -1053,6 +1063,7 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
         this.waitForRuntimeConnected.bind(this),
         () => this.storageDurabilityOwner.noteMeaningfulWrite(),
         (reason) => this.handleRuntimeFailed(reason),
+        (pluginId, rootHash) => this.reconcileWarmBootRoot(pluginId, rootHash),
       )
     }
 
@@ -1724,6 +1735,66 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
         }
       }
     }
+  }
+
+  // initWarmBootSnapshot initializes WarmBootMachine from a persisted
+  // generation-scoped PinnedBootSnapshot.
+  public initWarmBootSnapshot(
+    promotedGenerationId: string | undefined,
+    snapshot: PinnedBootSnapshot | null,
+  ) {
+    return this.warmBoot.navigate(promotedGenerationId, snapshot)
+  }
+
+  // reconcileWarmBootRoot records an announced plugin root from the runtime
+  // and advances the WarmBootMachine once a mismatch is detected or every
+  // expected optimistic UI root has been confirmed.
+  public reconcileWarmBootRoot(
+    pluginId: string,
+    rootHash: string,
+  ): WarmBootReconcileResult | null {
+    this.announcedPluginRoots[pluginId] = rootHash
+    if (this.warmBoot.phase !== 'WarmOptimisticShell') {
+      return null
+    }
+    const uiRoots = this.warmBoot.uiRoots
+    if (!uiRoots) {
+      return null
+    }
+    const expected = uiRoots[pluginId]
+    const mismatchDetected = expected !== undefined && expected !== rootHash
+    const allExpectedArrived = Object.keys(uiRoots).every(
+      (id) => this.announcedPluginRoots[id] !== undefined,
+    )
+    if (!mismatchDetected && !allExpectedArrived) {
+      return null
+    }
+    this.warmBoot.startReconciling()
+    const result = this.warmBoot.reconcile(this.announcedPluginRoots)
+    if (result.outcome === 'matched') {
+      markStartupBoundary('warm-boot.matched', {
+        source: 'browser',
+        documentId: this.webDocumentUuid,
+        runtimeId: this.webRuntimeId,
+      })
+    } else {
+      markStartupBoundary('warm-boot.mismatch', {
+        source: 'browser',
+        documentId: this.webDocumentUuid,
+        runtimeId: this.webRuntimeId,
+        pluginId,
+      })
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.serviceWorker?.controller
+      ) {
+        navigator.serviceWorker.controller.postMessage({
+          type: 'bldr-save-pinned-boot-snapshot',
+          snapshot: result.nextSnapshot,
+        })
+      }
+    }
+    return result
   }
 
   public close(err?: Error) {
