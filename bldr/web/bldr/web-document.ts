@@ -67,9 +67,11 @@ import {
 import { CrossTabManager } from './cross-tab-manager.js'
 import { DedicatedWorkerHostOwner } from './dedicated-worker-host-owner.js'
 import {
+  PINNED_BOOT_SNAPSHOT_SCHEMA_VERSION,
   type PinnedBootSnapshot,
   WarmBootMachine,
   type WarmBootReconcileResult,
+  type WarmBootWebViewShell,
 } from './warm-boot.js'
 import { WebRTCBridgeEndpoint } from './webrtc-bridge-endpoint.js'
 import { SabPairBroker } from './sab-pair-broker.js'
@@ -784,6 +786,7 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
   // matching WarmBoot.tla.
   public readonly warmBoot = new WarmBootMachine()
   private readonly announcedPluginRoots: Record<string, string> = {}
+  private readonly startupWebViewShell: WarmBootWebViewShell = {}
 
   // opfsWorkers tracks active OPFS protocol workers keyed by requester worker ID.
   private opfsWorkers = new Map<string, Worker>()
@@ -1792,6 +1795,37 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
     return result
   }
 
+  // recordStartupWebViewShell records the startup-critical WebView's pinned
+  // scriptPath and stylesheet hrefs and persists them into PinnedBootSnapshot
+  // so subsequent warm reloads can preload Track A in parallel with Track B.
+  public recordStartupWebViewShell(patch: WarmBootWebViewShell): void {
+    let changed = false
+    if (
+      patch.scriptPath &&
+      patch.scriptPath.includes('/manifest/') &&
+      this.startupWebViewShell.scriptPath !== patch.scriptPath
+    ) {
+      this.startupWebViewShell.scriptPath = patch.scriptPath
+      changed = true
+    }
+    if (patch.htmlLinks) {
+      const pinnedLinks = patch.htmlLinks.filter((href) =>
+        href.includes('/manifest/'),
+      )
+      if (
+        pinnedLinks.length > 0 &&
+        JSON.stringify(this.startupWebViewShell.htmlLinks ?? []) !==
+          JSON.stringify(pinnedLinks)
+      ) {
+        this.startupWebViewShell.htmlLinks = pinnedLinks
+        changed = true
+      }
+    }
+    if (changed) {
+      this.persistPinnedBootSnapshot()
+    }
+  }
+
   private postSavePinnedBootSnapshot(snapshot: PinnedBootSnapshot): void {
     if (
       typeof navigator === 'undefined' ||
@@ -1805,20 +1839,80 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
     })
   }
 
-  private persistColdBootSnapshot(): void {
+  private persistPinnedBootSnapshot(): void {
     const generationId = this.warmBoot.generationId
     if (!generationId) {
       return
     }
-    const uiRoots = { ...this.announcedPluginRoots }
-    if (Object.keys(uiRoots).length === 0) {
+    const pluginRoots = { ...this.announcedPluginRoots }
+    if (Object.keys(pluginRoots).length === 0) {
       return
     }
+    const hasShell =
+      Boolean(this.startupWebViewShell.scriptPath) ||
+      (this.startupWebViewShell.htmlLinks?.length ?? 0) > 0
     this.postSavePinnedBootSnapshot({
+      schemaVersion: PINNED_BOOT_SNAPSHOT_SCHEMA_VERSION,
       generationId,
-      uiRoots,
-      savedAtMs: Date.now(),
+      pluginRoots,
+      pinnedImportMap: {},
+      ...(hasShell ? { webViewShell: { ...this.startupWebViewShell } } : {}),
     })
+  }
+
+  private persistColdBootSnapshot(): void {
+    this.persistPinnedBootSnapshot()
+  }
+
+  private preloadWarmBootShell(shell: WarmBootWebViewShell | undefined): void {
+    if (!shell || typeof document === 'undefined' || !document.head) {
+      return
+    }
+    const escapeAttr = (value: string) =>
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(value)
+        : value.replace(/["\\]/g, '\\$&')
+    let preloadedCount = 0
+    for (const href of shell.htmlLinks ?? []) {
+      if (!href.includes('/manifest/')) {
+        continue
+      }
+      if (
+        document.head.querySelector(
+          `link[rel="preload"][href="${escapeAttr(href)}"]`,
+        )
+      ) {
+        continue
+      }
+      const link = document.createElement('link')
+      link.rel = 'preload'
+      link.as = 'style'
+      link.href = href
+      document.head.appendChild(link)
+      preloadedCount++
+    }
+    if (shell.scriptPath && shell.scriptPath.includes('/manifest/')) {
+      const href = shell.scriptPath
+      if (
+        !document.head.querySelector(
+          `link[rel="modulepreload"][href="${escapeAttr(href)}"]`,
+        )
+      ) {
+        const link = document.createElement('link')
+        link.rel = 'modulepreload'
+        link.href = href
+        document.head.appendChild(link)
+        preloadedCount++
+      }
+    }
+    if (preloadedCount > 0) {
+      markStartupBoundary('warm-boot.shell-preloaded', {
+        source: 'browser',
+        documentId: this.webDocumentUuid,
+        runtimeId: this.webRuntimeId,
+        preloadedCount,
+      })
+    }
   }
 
   private requestPinnedBootSnapshot(controller: ServiceWorker): void {
@@ -1849,6 +1943,7 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
           hasSnapshot: snapshot !== null,
         })
         if (phase === 'WarmOptimisticShell') {
+          this.preloadWarmBootShell(this.warmBoot.webViewShell)
           for (const [pluginId, rootHash] of Object.entries(
             this.announcedPluginRoots,
           )) {

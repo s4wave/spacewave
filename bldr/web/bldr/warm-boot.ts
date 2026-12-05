@@ -6,6 +6,14 @@
 
 export const PINNED_BOOT_SNAPSHOT_SCHEMA_VERSION = 1
 
+// WarmBootWebViewShell records the startup-critical root WebView's pinned
+// script and stylesheet URLs so Track A can preload them in parallel with
+// Track B on a warm reload.
+export interface WarmBootWebViewShell {
+  scriptPath?: string
+  htmlLinks?: string[]
+}
+
 // PinnedBootSnapshot captures the generation-scoped plugin manifest roots and
 // pinned import map from the last verified boot.
 export interface PinnedBootSnapshot {
@@ -13,6 +21,7 @@ export interface PinnedBootSnapshot {
   generationId: string
   pluginRoots: Record<string, string>
   pinnedImportMap: Record<string, string>
+  webViewShell?: WarmBootWebViewShell
 }
 
 export type WarmBootPhase =
@@ -80,13 +89,22 @@ export class WarmBootMachine {
   private _uiRoots: Record<string, string> | null = null
   private _streamsAttached = false
   private _pinnedImportMap: Record<string, string> = {}
+  private _webViewShell?: WarmBootWebViewShell
 
   public get phase(): WarmBootPhase {
     return this._phase
   }
 
+  public get generationId(): string | undefined {
+    return this._generationId
+  }
+
   public get uiRoots(): Readonly<Record<string, string>> | null {
     return this._uiRoots
+  }
+
+  public get webViewShell(): WarmBootWebViewShell | undefined {
+    return this._webViewShell
   }
 
   public get streamsAttached(): boolean {
@@ -110,12 +128,21 @@ export class WarmBootMachine {
       this._generationId = promotedGenerationId
       this._uiRoots = { ...snapshot.pluginRoots }
       this._pinnedImportMap = { ...snapshot.pinnedImportMap }
+      this._webViewShell = snapshot.webViewShell
+        ? {
+            scriptPath: snapshot.webViewShell.scriptPath,
+            htmlLinks: snapshot.webViewShell.htmlLinks
+              ? [...snapshot.webViewShell.htmlLinks]
+              : undefined,
+          }
+        : undefined
       this._phase = 'WarmOptimisticShell'
       return this._phase
     }
     this._generationId = promotedGenerationId
     this._uiRoots = null
     this._pinnedImportMap = {}
+    this._webViewShell = undefined
     this._phase = 'ColdBoot'
     return this._phase
   }

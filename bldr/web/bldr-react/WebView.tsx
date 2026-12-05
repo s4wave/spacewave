@@ -372,6 +372,18 @@ export const WebView: React.FC<IWebViewProps> = (props) => {
             resetStylesheetStartupMarks()
           }
         }
+        if (props.startupProgress === true && scriptPath) {
+          ;(
+            bldrWebDocument as
+              | (BldrWebDocument & {
+                  recordStartupWebViewShell?: (patch: {
+                    scriptPath?: string
+                    htmlLinks?: string[]
+                  }) => void
+                })
+              | undefined
+          )?.recordStartupWebViewShell?.({ scriptPath })
+        }
         setWebViewState((prev) => ({
           ...prev,
           renderMode: options.renderMode,
@@ -431,6 +443,23 @@ export const WebView: React.FC<IWebViewProps> = (props) => {
           const hasUnloadedStylesheets = links.some(
             (l) => l.link.rel === 'stylesheet' && !l.loaded,
           )
+          if (props.startupProgress === true) {
+            const stylesheetHrefs = links
+              .filter((l) => l.link.rel === 'stylesheet' && l.link.href)
+              .map((l) => l.link.href as string)
+            if (stylesheetHrefs.length > 0) {
+              ;(
+                bldrWebDocument as
+                  | (BldrWebDocument & {
+                      recordStartupWebViewShell?: (patch: {
+                        scriptPath?: string
+                        htmlLinks?: string[]
+                      }) => void
+                    })
+                  | undefined
+              )?.recordStartupWebViewShell?.({ htmlLinks: stylesheetHrefs })
+            }
+          }
           return {
             ...prev,
             htmlLinks: links,
