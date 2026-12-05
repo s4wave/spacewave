@@ -2,7 +2,9 @@ package provider_spacewave
 
 import (
 	"context"
+	"time"
 
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/session"
 )
 
@@ -16,13 +18,6 @@ import (
 // after the store's grace. It is the only owner of the signed-in hold; other
 // retains cover short bootstrap work.
 func (p *Provider) holdSignedInEntityKeys(ctx context.Context) error {
-	// Watch the session registry, the owner of which accounts are signed in.
-	sessionCtrl, sessionCtrlRef, err := session.ExLookupSessionController(ctx, p.b, "", false, nil)
-	if err != nil {
-		return err
-	}
-	defer sessionCtrlRef.Release()
-
 	// Release every hold when the provider stops; the store grace scrubs.
 	holds := make(map[string]*EntityKeyStoreRef)
 	defer func() {
@@ -30,6 +25,43 @@ func (p *Provider) holdSignedInEntityKeys(ctx context.Context) error {
 			ref.Release()
 		}
 	}()
+
+	// Follow the session controller, looking it up again when it goes away.
+	for {
+		err := p.followSessionsForEntityKeyHolds(ctx, holds)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if errors.Is(err, context.Canceled) {
+			continue
+		}
+		// Keep the current holds and retry after a pause.
+		p.le.WithError(err).Warn("follow sessions for entity key holds")
+		select {
+		case <-ctx.Done():
+			return nil
+		//gostyle:timer backoff
+		case <-time.After(entityKeyHoldRetryDelay):
+		}
+	}
+}
+
+// entityKeyHoldRetryDelay is the pause before following the session
+// controller again after it fails.
+const entityKeyHoldRetryDelay = time.Second
+
+// followSessionsForEntityKeyHolds syncs holds with the session controller's
+// list after every session change, until the controller goes away, a list
+// fails, or ctx ends.
+func (p *Provider) followSessionsForEntityKeyHolds(ctx context.Context, holds map[string]*EntityKeyStoreRef) error {
+	// Look up the session registry, the owner of which accounts are signed in.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	sessionCtrl, sessionCtrlRef, err := session.ExLookupSessionController(ctx, p.b, "", false, cancel)
+	if err != nil {
+		return err
+	}
+	defer sessionCtrlRef.Release()
 
 	// Resync the holds after every session change.
 	bcast := sessionCtrl.GetSessionBroadcast()
@@ -42,18 +74,13 @@ func (p *Provider) holdSignedInEntityKeys(ctx context.Context) error {
 
 		entries, err := sessionCtrl.ListSessions(ctx)
 		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			// Keep the current holds: the next session change lists again.
-			p.le.WithError(err).Warn("list sessions for entity key holds")
-		} else {
-			p.syncEntityKeyHolds(holds, p.signedInAccountIDs(entries))
+			return err
 		}
+		p.syncEntityKeyHolds(holds, p.signedInAccountIDs(entries))
 
 		select {
 		case <-ctx.Done():
-			return nil
+			return ctx.Err()
 		case <-waitCh:
 		}
 	}
