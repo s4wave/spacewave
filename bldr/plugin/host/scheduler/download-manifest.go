@@ -379,11 +379,21 @@ func (t *pluginInstance) copyManifest(
 	defer src.Release()
 
 	// Record the source and destination bucket IDs in the copy accounting.
+	srcBucketID := src.GetOpArgs().GetBucketId()
 	destBucketID := dest.GetOpArgs().GetBucketId()
-	accounting = t.updateManifestCopyBuckets(ctx, accounting, src.GetOpArgs().GetBucketId(), destBucketID)
+	accounting = t.updateManifestCopyBuckets(ctx, accounting, srcBucketID, destBucketID)
 	trace.Log(ctx, "world-bucket-id", destBucketID)
-	trace.Log(ctx, "source-bucket-id", src.GetOpArgs().GetBucketId())
-	le.Infof("copying manifest DAG from bucket %s to %s", src.GetOpArgs().GetBucketId(), destBucketID)
+	trace.Log(ctx, "source-bucket-id", srcBucketID)
+
+	// Skip materialization when the selected manifest already lives in the
+	// destination bucket so bldr-materializer never spawns on a warm local hit.
+	if srcBucketID != "" && srcBucketID == destBucketID {
+		le.Debugf("manifest already local in bucket %s; skipping copy", destBucketID)
+		t.setManifestCopyStatus(manifestCopyPhaseDone, class, manifestSnapshot, accounting, copyStats)
+		t.emitManifestCopyStartupMark(manifestCopyPhaseDone, copyStats, accounting)
+		return nil
+	}
+	le.Infof("copying manifest DAG from bucket %s to %s", srcBucketID, destBucketID)
 
 	// Copy the manifest DAG: through the materializer plugin when
 	// configured, otherwise with the in-process copy engine. A failed RPC

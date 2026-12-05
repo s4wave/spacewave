@@ -61,7 +61,10 @@ func (t *pluginInstance) execWatchWorldManifest(ctx context.Context, hosts *plug
 	)
 
 	// Re-run selection when a bucket an unreadable candidate references mounts.
-	mounts := newBucketMountWake(ctx, t.c.bus, objLoop.Wake)
+	mounts := newBucketMountWake(ctx, t.c.bus, func() {
+		t.manifestSelectionFingerprint.Store(nil)
+		objLoop.Wake()
+	})
 	t.bucketMounts.Store(mounts)
 	defer t.bucketMounts.CompareAndSwap(mounts, nil)
 
@@ -97,7 +100,20 @@ func (t *pluginInstance) processManifestWorldStateCore(
 	// Build the sorted platform id list for the available hosts.
 	platformIDsMap := t.platformHosts(hosts)
 	platformIDs := sortedPlatformIDs(platformIDsMap)
-	trace.Log(ctx, "platform-ids", strings.Join(platformIDs, ","))
+	platformKey := strings.Join(platformIDs, ",")
+	trace.Log(ctx, "platform-ids", platformKey)
+
+	// Skip eligibility collection when the host set, platform set, and World
+	// sequence number are unchanged and no candidate was waiting on an
+	// unmounted bucket.
+	var worldSeqno uint64
+	if seqno, seqErr := ws.GetSeqno(ctx); seqErr == nil {
+		worldSeqno = seqno
+	}
+	if t.manifestSelectionWorldSeqnoUnchanged(hosts, worldSeqno, platformKey) {
+		trace.Log(ctx, "manifest-selection-phase", "skipped-unchanged-seqno")
+		return true, nil, nil
+	}
 
 	// Collect startup manifest eligibility for those platforms at the root.
 	candidateEligibility, err := bldr_manifest_world.CollectStartupManifestEligibilityAtRoot(
@@ -185,18 +201,21 @@ func (t *pluginInstance) processManifestWorldStateCore(
 	} else {
 		t.c.clearPluginStatusErrorStage(t.pluginID, t.instanceKey, "startup manifest refs")
 	}
+	hadUnmounted := slices.ContainsFunc(candidateEligibility, func(c *bldr_manifest_world.StartupManifestCandidateEligibility) bool {
+		return c != nil && c.Eligibility == bldr_manifest_world.StartupManifestEligibilityUnsafe
+	})
 	if selectable != 0 && len(manifests) == 0 {
 		// Every candidate failed startup on this host: keep any admitted worker
 		// and its terminal status until the World offers another manifest.
 		le.Warn("every selectable manifest is incompatible with this plugin host")
-		t.storeManifestSelectionInputFingerprint(hosts, selectionFingerprint)
+		t.storeManifestSelectionInputFingerprint(hosts, worldSeqno, platformKey, hadUnmounted, selectionFingerprint)
 		return true, missing, nil
 	}
 	if len(manifests) == 0 {
 		if t.manifestRoot != "" {
 			t.failPinnedSelection(hosts, platformIDs, candidateEligibility)
 		}
-		t.storeManifestSelectionInputFingerprint(hosts, selectionFingerprint)
+		t.storeManifestSelectionInputFingerprint(hosts, worldSeqno, platformKey, hadUnmounted, selectionFingerprint)
 		t.c.recordPluginManifestRecoveryStatus(t.pluginID, t.instanceKey, nil, 0, nil, candidateEligibility)
 		// When the store is disabled, the fetch handler may drive
 		// execute/download directly from fetched ManifestRefs.
@@ -401,7 +420,7 @@ func (t *pluginInstance) processManifestWorldStateCore(
 			}
 
 			// Persist the selection input fingerprint for the next pass.
-			t.storeManifestSelectionInputFingerprint(hosts, selectionFingerprint)
+			t.storeManifestSelectionInputFingerprint(hosts, worldSeqno, platformKey, hadUnmounted, selectionFingerprint)
 			return nil
 		},
 	)
@@ -423,8 +442,26 @@ func linksManifest(candidates []*bldr_manifest_world.StartupManifestCandidateEli
 type manifestSelectionInput struct {
 	// hostSet binds the fingerprint to execution-host identity.
 	hostSet *pluginHostSet
+	// worldSeqno is the World sequence number at the time of selection.
+	worldSeqno uint64
+	// platformKey is the sorted comma-joined platform ID list.
+	platformKey string
+	// hadUnmounted records whether any candidate was unreadable (unmounted).
+	hadUnmounted bool
 	// fingerprint records the eligible World candidates.
 	fingerprint string
+}
+
+// manifestSelectionWorldSeqnoUnchanged reports whether the selection inputs are
+// guaranteed unchanged without re-running CollectStartupManifestEligibilityAtRoot.
+func (t *pluginInstance) manifestSelectionWorldSeqnoUnchanged(hosts *pluginHostSet, worldSeqno uint64, platformKey string) bool {
+	current := t.manifestSelectionFingerprint.Load()
+	return current != nil &&
+		worldSeqno != 0 &&
+		!current.hadUnmounted &&
+		current.hostSet == hosts &&
+		current.worldSeqno == worldSeqno &&
+		current.platformKey == platformKey
 }
 
 // manifestSelectionInputUnchanged reports whether the selection inputs
@@ -438,10 +475,19 @@ func (t *pluginInstance) manifestSelectionInputUnchanged(hosts *pluginHostSet, f
 
 // storeManifestSelectionInputFingerprint persists the current selection
 // input fingerprint.
-func (t *pluginInstance) storeManifestSelectionInputFingerprint(hosts *pluginHostSet, fingerprint string) {
+func (t *pluginInstance) storeManifestSelectionInputFingerprint(
+	hosts *pluginHostSet,
+	worldSeqno uint64,
+	platformKey string,
+	hadUnmounted bool,
+	fingerprint string,
+) {
 	t.manifestSelectionFingerprint.Store(&manifestSelectionInput{
-		hostSet:     hosts,
-		fingerprint: fingerprint,
+		hostSet:      hosts,
+		worldSeqno:   worldSeqno,
+		platformKey:  platformKey,
+		hadUnmounted: hadUnmounted,
+		fingerprint:  fingerprint,
 	})
 }
 
