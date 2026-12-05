@@ -141,17 +141,19 @@ func (t *pluginHostServerFsTracker) retainPlugin(
 		}
 	}
 
+	// Bind the load to the caller's instance key. A pinned root selects a
+	// build, which loadInstanceKey refuses for a host plugin: mounting one
+	// registers that build's web packages on the host bus.
+	instanceKey, err := t.s.loadInstanceKey(familyID, "", manifestRoot != "")
+	if err != nil {
+		return nil, err
+	}
+
 	// Mount a pinned manifest's assets without executing the plugin, or load
 	// the active plugin when no manifest root is pinned.
-	var loadDir bldr_plugin.LoadPlugin
+	loadDir := bldr_plugin.NewLoadPluginAtManifest(familyID, instanceKey, "")
 	if manifestRoot != "" {
-		loadDir = bldr_plugin.NewLoadPluginAssetsAtManifest(familyID, manifestRoot)
-	} else {
-		instanceKey, err := t.s.loadInstanceKey(familyID, "", false)
-		if err != nil {
-			return nil, err
-		}
-		loadDir = bldr_plugin.NewLoadPluginAtManifest(familyID, instanceKey, "")
+		loadDir = bldr_plugin.NewLoadPluginAssetsAtManifest(familyID, instanceKey, manifestRoot)
 	}
 	var running atomic.Int32
 	load, pluginRef, err := t.s.b.AddDirective(

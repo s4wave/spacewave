@@ -74,8 +74,13 @@ func TestDistributionCacheExcludesPreviousInstall(t *testing.T) {
 		executePluginRoutine:    routine.NewStateRoutineContainerWithLogger(executePluginArgsEqual, le),
 	}
 	selectManifest := func() *executePluginArgs {
-		// Load the host object and run manifest selection over it.
+		// Commit the pending changes, since selection reads committed
+		// snapshots whose seqno names their version, then load the host
+		// object and run manifest selection over it.
 		t.Helper()
+		if err := ws.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
 		obj, found, err := ws.GetObject(ctx, hostKey)
 		if obj != nil {
 			defer world.ReleaseObjectState(obj)

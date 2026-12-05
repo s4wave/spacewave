@@ -93,10 +93,11 @@ func NewLoadPluginAssets(pluginID string) LoadPlugin {
 	return &loadPlugin{pluginID: pluginID, serveAssets: true}
 }
 
-// NewLoadPluginAssetsAtManifest mounts an exact browser manifest without running it.
-// The directive publishes its manifest root once the files are available.
-func NewLoadPluginAssetsAtManifest(pluginID, manifestRoot string) LoadPlugin {
-	return &loadPlugin{pluginID: pluginID, manifestRoot: manifestRoot, serveAssets: true}
+// NewLoadPluginAssetsAtManifest mounts an exact browser manifest at instanceKey
+// without running it. The directive publishes its manifest root once the files
+// are available.
+func NewLoadPluginAssetsAtManifest(pluginID, instanceKey, manifestRoot string) LoadPlugin {
+	return &loadPlugin{pluginID: pluginID, instanceKey: instanceKey, manifestRoot: manifestRoot, serveAssets: true}
 }
 
 // ExLoadPlugin executes the LoadPlugin directive.

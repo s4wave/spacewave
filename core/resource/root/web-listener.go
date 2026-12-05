@@ -494,7 +494,7 @@ func holdBoundAssets(ctx context.Context, b bus.Bus) (*boundAssets, error) {
 			return nil, err
 		}
 		defer ref.Release()
-		_, _, pinnedRef, err := bus.ExecWaitValue[string](ctx, b, bldr_plugin.NewLoadPluginAssetsAtManifest(pluginID, root), nil, nil, nil)
+		_, _, pinnedRef, err := bus.ExecWaitValue[string](ctx, b, bldr_plugin.NewLoadPluginAssetsAtManifest(pluginID, "", root), nil, nil, nil)
 		if err != nil {
 			release()
 			return nil, err

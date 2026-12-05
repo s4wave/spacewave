@@ -454,6 +454,11 @@ type manifestSelectionInput struct {
 
 // manifestSelectionWorldSeqnoUnchanged reports whether the selection inputs are
 // guaranteed unchanged without re-running CollectStartupManifestEligibilityAtRoot.
+//
+// The World seqno names a version only for a committed snapshot: every commit
+// with changes advances it, but within an uncommitted write state a run of
+// same-type changes shares one seqno. Selection reads only committed read
+// snapshots, so equal seqnos mean an equal World.
 func (t *pluginInstance) manifestSelectionWorldSeqnoUnchanged(hosts *pluginHostSet, worldSeqno uint64, platformKey string) bool {
 	current := t.manifestSelectionFingerprint.Load()
 	return current != nil &&
