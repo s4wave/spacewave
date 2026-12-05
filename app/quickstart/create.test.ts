@@ -1124,6 +1124,72 @@ describe('quickstart create', () => {
     expect(createSpace).not.toHaveBeenCalled()
   })
 
+  it('skips check-space-seeded RPC when watchResourcesList already reports Drive indexObjectType', async () => {
+    const cleanup: RegisterCleanup = (value) => value
+    localProviderMocks.createAccount.mockResolvedValue({
+      sessionListEntry: {
+        sessionIndex: 3,
+        sessionRef: { providerResourceRef: { providerId: 'local' } },
+      },
+    })
+    const createSpace = vi.fn()
+    const getObject = vi.fn()
+    const world = { getObject }
+    const root = {
+      listSessions: vi.fn().mockResolvedValue({ sessions: [] }),
+      lookupProvider: vi.fn().mockResolvedValue({
+        resourceRef: { providerId: 'local' },
+        release: vi.fn(),
+        [Symbol.dispose]: vi.fn(),
+      }),
+      mountSession: vi.fn().mockResolvedValue({
+        createSpace,
+        watchResourcesList: vi.fn().mockReturnValue(
+          asyncValues({
+            spacesList: [
+              {
+                entry: {
+                  ref: {
+                    providerResourceRef: {
+                      providerId: 'local',
+                      id: 'space-drive',
+                    },
+                  },
+                  source: 'created',
+                },
+                spaceMeta: { name: 'My Drive' },
+                indexObjectType: UnixFSTypeID,
+              },
+            ],
+          }),
+        ),
+        release: vi.fn(),
+        [Symbol.dispose]: vi.fn(),
+      }),
+    }
+    spaceMocks.mountSpace.mockImplementation(async () => ({
+      accessWorldState: vi.fn().mockResolvedValue(world),
+      mountSpaceContents: vi.fn().mockResolvedValue({
+        release: vi.fn(),
+        [Symbol.dispose]: vi.fn(),
+      }),
+    }))
+
+    const result = await createQuickstartSetup(
+      root as never,
+      'drive',
+      new AbortController().signal,
+      cleanup,
+    )
+
+    expect(result.initialObjectRoute).toEqual({
+      objectKey: 'files',
+      objectType: UnixFSTypeID,
+    })
+    expect(getObject).not.toHaveBeenCalled()
+    expect(createSpace).not.toHaveBeenCalled()
+  })
+
   it('seeds again a quickstart Space whose seed failed part way', async () => {
     const cleanup: RegisterCleanup = (value) => value
     localProviderMocks.createAccount.mockResolvedValue({
