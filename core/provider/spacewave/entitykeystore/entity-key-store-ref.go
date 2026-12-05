@@ -16,6 +16,17 @@ func (r *EntityKeyStoreRef) Release() {
 		return
 	}
 	r.once.Do(func() {
-		r.store.releaseRef()
+		r.store.releaseRef(false)
+	})
+}
+
+// ReleaseAndScrub releases the ref and, when no other ref remains, scrubs the
+// keys at once instead of after the grace.
+func (r *EntityKeyStoreRef) ReleaseAndScrub() {
+	if r == nil || r.store == nil {
+		return
+	}
+	r.once.Do(func() {
+		r.store.releaseRef(true)
 	})
 }

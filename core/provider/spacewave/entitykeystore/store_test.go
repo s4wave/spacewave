@@ -82,7 +82,7 @@ func TestEntityKeyStoreLockAllScrubsKeys(t *testing.T) {
 	assertZeroKeyBytes(t, std2)
 }
 
-func TestEntityKeyStoreUnlockReplacementScrubsOldKey(t *testing.T) {
+func TestEntityKeyStoreUnlockReplacementKeepsOldKeyUntilScrub(t *testing.T) {
 	store := NewEntityKeyStoreWithGrace(0)
 	ref := store.Retain()
 	defer ref.Release()
@@ -90,12 +90,58 @@ func TestEntityKeyStoreUnlockReplacementScrubsOldKey(t *testing.T) {
 	priv2, _, std2 := generateEntityKey(t)
 
 	store.Unlock(pid, priv1)
-	assertHasNonZeroKeyBytes(t, std1)
-
 	store.Unlock(pid, priv2)
 
-	assertZeroKeyBytes(t, std1)
+	// A signer may still hold the replaced copy, so it stays readable.
+	assertHasNonZeroKeyBytes(t, std1)
 	assertHasNonZeroKeyBytes(t, std2)
+
+	// The next scrub of the peer zeroes both copies.
+	store.Lock(pid)
+	assertZeroKeyBytes(t, std1)
+	assertZeroKeyBytes(t, std2)
+}
+
+func TestEntityKeyStoreUnlockWithoutHolderScrubsAfterGrace(t *testing.T) {
+	store := NewEntityKeyStoreWithGrace(5 * time.Millisecond)
+	priv, pid, std := generateEntityKey(t)
+
+	// Unlock with no ref held, then wait for the scrub.
+	store.Unlock(pid, priv)
+	timeout := time.After(time.Second)
+	for {
+		count, ch := store.WatchUnlockedCount()
+		if count == 0 {
+			break
+		}
+		select {
+		case <-ch:
+		case <-timeout:
+			t.Fatal("expected an unheld key to scrub after the grace")
+		}
+	}
+	assertZeroKeyBytes(t, std)
+}
+
+func TestEntityKeyStoreReleaseAndScrubSkipsGraceForLastRef(t *testing.T) {
+	store := NewEntityKeyStoreWithGrace(time.Hour)
+	held := store.Retain()
+	other := store.Retain()
+	priv, pid, std := generateEntityKey(t)
+	store.Unlock(pid, priv)
+
+	// Another ref keeps the key.
+	held.ReleaseAndScrub()
+	if !store.IsUnlocked(pid) {
+		t.Fatal("expected the key to stay while another ref is held")
+	}
+
+	// The last ref scrubs at once instead of after the hour of grace.
+	other.ReleaseAndScrub()
+	if store.IsUnlocked(pid) {
+		t.Fatal("expected the last ReleaseAndScrub to scrub at once")
+	}
+	assertZeroKeyBytes(t, std)
 }
 
 func TestEntityKeyStoreGraceTimerCancellation(t *testing.T) {

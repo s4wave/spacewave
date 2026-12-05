@@ -13,9 +13,10 @@ import (
 //
 // It holds one ref on an account's entity key store exactly while the session
 // controller lists a session of that account on this provider. When the last
-// such session leaves the list, it scrubs the store with LockAll and releases
-// the ref, so sign-out and session delete drop the keys at once instead of
-// after the store's grace. It is the only owner of the signed-in hold; other
+// such session leaves the list, it releases the ref with ReleaseAndScrub, so
+// sign-out and session delete drop the keys at once instead of after the
+// store's grace, unless another holder, such as a login of the same account
+// still registering its session, keeps them. It is the only owner of the signed-in hold; other
 // retains cover short bootstrap work.
 func (p *Provider) holdSignedInEntityKeys(ctx context.Context) error {
 	// Release every hold when the provider stops; the store grace scrubs.
@@ -104,14 +105,14 @@ func (p *Provider) signedInAccountIDs(entries []*session.SessionListEntry) map[s
 }
 
 // syncEntityKeyHolds retains the store of each newly signed-in account and
-// scrubs and releases the store of each account that signed out.
+// releases the store of each account that signed out, scrubbing it at once
+// when no other holder remains.
 func (p *Provider) syncEntityKeyHolds(holds map[string]*EntityKeyStoreRef, signedIn map[string]struct{}) {
 	for accountID, ref := range holds {
 		if _, ok := signedIn[accountID]; ok {
 			continue
 		}
-		p.GetEntityKeyStore(accountID).LockAll()
-		ref.Release()
+		ref.ReleaseAndScrub()
 		delete(holds, accountID)
 	}
 	for accountID := range signedIn {
