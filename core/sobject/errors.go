@@ -127,4 +127,8 @@ var (
 func init() {
 	// Keep these errors' identity across RPC calls.
 	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_SOBJECT_REPLAY_WAITS, ErrReplayWaits)
+	bifrost_rpc_errcode.Register(
+		bifrost_rpc_errcode.ErrorCode_ERROR_CODE_SOBJECT_RECOVERY_CREDENTIAL_REQUIRED,
+		ErrSharedObjectRecoveryCredentialRequired,
+	)
 }
