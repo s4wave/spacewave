@@ -1748,13 +1748,16 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
 
   // reconcileWarmBootRoot records an announced plugin root from the runtime
   // and advances the WarmBootMachine once a mismatch is detected or every
-  // expected optimistic UI root has been confirmed.
+  // expected optimistic UI root has been confirmed. On cold boot it persists
+  // the announced roots to the service worker so the next warm reload starts
+  // with a populated PinnedBootSnapshot.
   public reconcileWarmBootRoot(
     pluginId: string,
     rootHash: string,
   ): WarmBootReconcileResult | null {
     this.announcedPluginRoots[pluginId] = rootHash
     if (this.warmBoot.phase !== 'WarmOptimisticShell') {
+      this.persistColdBootSnapshot()
       return null
     }
     const uiRoots = this.warmBoot.uiRoots
@@ -1784,17 +1787,85 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
         runtimeId: this.webRuntimeId,
         pluginId,
       })
-      if (
-        typeof navigator !== 'undefined' &&
-        navigator.serviceWorker?.controller
-      ) {
-        navigator.serviceWorker.controller.postMessage({
-          type: 'bldr-save-pinned-boot-snapshot',
-          snapshot: result.nextSnapshot,
-        })
-      }
+      this.postSavePinnedBootSnapshot(result.nextSnapshot)
     }
     return result
+  }
+
+  private postSavePinnedBootSnapshot(snapshot: PinnedBootSnapshot): void {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.serviceWorker?.controller
+    ) {
+      return
+    }
+    navigator.serviceWorker.controller.postMessage({
+      type: 'bldr-save-pinned-boot-snapshot',
+      snapshot,
+    })
+  }
+
+  private persistColdBootSnapshot(): void {
+    const generationId = this.warmBoot.generationId
+    if (!generationId) {
+      return
+    }
+    const uiRoots = { ...this.announcedPluginRoots }
+    if (Object.keys(uiRoots).length === 0) {
+      return
+    }
+    this.postSavePinnedBootSnapshot({
+      generationId,
+      uiRoots,
+      savedAtMs: Date.now(),
+    })
+  }
+
+  private requestPinnedBootSnapshot(controller: ServiceWorker): void {
+    if (typeof MessageChannel === 'undefined') {
+      return
+    }
+    try {
+      const channel = new MessageChannel()
+      channel.port1.onmessage = (
+        ev: MessageEvent<{
+          type?: string
+          generationId?: string
+          snapshot?: PinnedBootSnapshot | null
+        }>,
+      ) => {
+        channel.port1.close()
+        if (this.closed || ev.data?.type !== 'bldr-pinned-boot-snapshot') {
+          return
+        }
+        const snapshot = ev.data.snapshot ?? null
+        const generationId = ev.data.generationId ?? snapshot?.generationId
+        const phase = this.initWarmBootSnapshot(generationId, snapshot)
+        markStartupBoundary('warm-boot.snapshot-loaded', {
+          source: 'browser',
+          documentId: this.webDocumentUuid,
+          runtimeId: this.webRuntimeId,
+          phase,
+          hasSnapshot: snapshot !== null,
+        })
+        if (phase === 'WarmOptimisticShell') {
+          for (const [pluginId, rootHash] of Object.entries(
+            this.announcedPluginRoots,
+          )) {
+            if (this.reconcileWarmBootRoot(pluginId, rootHash)) {
+              break
+            }
+          }
+        } else {
+          this.persistColdBootSnapshot()
+        }
+      }
+      controller.postMessage({ type: 'bldr-get-pinned-boot-snapshot' }, [
+        channel.port2,
+      ])
+    } catch {
+      // Service worker messaging is best-effort during boot.
+    }
   }
 
   public close(err?: Error) {
@@ -1955,6 +2026,7 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
       sessionStorage.removeItem(swControllerReloadSessionKey)
       controller.postMessage({ crossTab: 'hello' })
       controller.postMessage({ bldrSyncManifest: true })
+      this.requestPinnedBootSnapshot(controller)
     }
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       const controller = navigator.serviceWorker.controller

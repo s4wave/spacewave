@@ -1530,7 +1530,11 @@ export function handleServiceWorkerMessage(
         const snapshot = generationId
           ? await loadPinnedBootSnapshot(generationId)
           : null
-        replyPort?.postMessage({ generationId, snapshot })
+        replyPort?.postMessage({
+          type: 'bldr-pinned-boot-snapshot',
+          generationId,
+          snapshot,
+        })
       })(),
     )
     return

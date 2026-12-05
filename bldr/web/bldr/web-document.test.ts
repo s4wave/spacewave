@@ -506,7 +506,10 @@ describe('WebDocument service worker startup', () => {
     controllerChangeListeners[0](new Event('controllerchange'))
 
     expect(messageListeners).toHaveLength(1)
-    expect(secondPostMessage).toHaveBeenCalledTimes(3)
+    expect(secondPostMessage).toHaveBeenCalledTimes(4)
+    expect(secondPostMessage.mock.calls[3]?.[0]).toEqual({
+      type: 'bldr-get-pinned-boot-snapshot',
+    })
     const [message, transfer] = secondPostMessage.mock.calls[0] as [
       { from?: string; initPort?: MessagePort },
       Transferable[],
