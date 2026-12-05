@@ -76,6 +76,7 @@ func DeepCopyManifest(
 					Meta:       manifestMeta,
 					Entrypoint: manifest.GetEntrypoint(),
 					Deps:       manifest.GetDeps(),
+					WebPkgs:    manifest.GetWebPkgs(),
 				},
 				distBfs,
 				assetsBfs,

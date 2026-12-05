@@ -74,6 +74,32 @@ export const ManifestMeta: MessageType<ManifestMeta> =
   )
 
 /**
+ * WebPkgAssets declares static web packages served from a manifest's
+ * assets_fs_ref without executing the plugin.
+ *
+ * @generated from message bldr.manifest.WebPkgAssets
+ */
+export interface WebPkgAssets {
+  /**
+   * Path is the directory prefix inside assets_fs_ref containing the packages.
+   */
+  path?: string
+  /**
+   * PkgIds lists the web package IDs served under Path, sorted.
+   */
+  pkgIds?: string[]
+}
+
+export const WebPkgAssets: MessageType<WebPkgAssets> =
+  /* @__PURE__ */ createMessageType<WebPkgAssets>(
+    'bldr.manifest.WebPkgAssets',
+    () => [
+      [1, 'path', 9],
+      [2, 'pkg_ids', 9, 1],
+    ],
+  )
+
+/**
  * Manifest contains metadata and contents.
  * The Manifest represents a specific version for one target architecture.
  *
@@ -104,6 +130,11 @@ export interface Manifest {
    * this plugin runs.
    */
   deps?: string[]
+  /**
+   * WebPkgs declares static web packages served from assets_fs_ref without
+   * executing the plugin.
+   */
+  webPkgs?: WebPkgAssets[]
 }
 
 export const Manifest: MessageType<Manifest> =
@@ -113,6 +144,7 @@ export const Manifest: MessageType<Manifest> =
     [3, 'dist_fs_ref', 11, 0, BlockRef.codec],
     [4, 'assets_fs_ref', 11, 0, BlockRef.codec],
     [5, 'deps', 9, 1],
+    [6, 'web_pkgs', 11, 1, WebPkgAssets.codec],
   ])
 
 /**

@@ -2,7 +2,12 @@
 // @generated from file github.com/s4wave/spacewave/bldr/manifest/builder/builder.proto (package bldr.manifest.builder, syntax proto3)
 /* eslint-disable */
 
-import { Manifest, ManifestMeta, ManifestRef } from '../manifest.pb.js'
+import {
+  Manifest,
+  ManifestMeta,
+  ManifestRef,
+  WebPkgAssets,
+} from '../manifest.pb.js'
 import { BuildPolicy } from '../build/policy.pb.js'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
@@ -70,6 +75,11 @@ export interface BuilderConfig {
    * CommitManifest records them in the Manifest.
    */
   deps?: string[]
+  /**
+   * WebPkgs declares static web packages served from assets_fs_ref.
+   * CommitManifest records them in the Manifest.
+   */
+  webPkgs?: WebPkgAssets[]
 }
 
 export const BuilderConfig: MessageType<BuilderConfig> =
@@ -87,6 +97,7 @@ export const BuilderConfig: MessageType<BuilderConfig> =
       [10, 'target_platform_ids', 9, 1],
       [11, 'build_policy', 11, 0, BuildPolicy.codec],
       [12, 'deps', 9, 1],
+      [13, 'web_pkgs', 11, 1, WebPkgAssets.codec],
     ],
   )
 

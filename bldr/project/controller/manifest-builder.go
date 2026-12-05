@@ -409,6 +409,7 @@ func (t *manifestBuilderTracker) execute(ctx context.Context) error {
 		return err
 	}
 	deps := webPkgDeps[manifestID]
+	providedWebPkgs := resolveProvidedWebPkgs(t.le, manifestID, manifestConfig.GetBuilder())
 
 	// build plugin manifest metadata and builder config
 	meta.Rev = rev
@@ -424,6 +425,7 @@ func (t *manifestBuilderTracker) execute(ctx context.Context) error {
 		TargetPlatformIds: t.conf.GetTargetPlatformIds(),
 		BuildPolicy:       t.conf.GetBuildPolicy().CloneVT(),
 		Deps:              deps,
+		WebPkgs:           providedWebPkgs,
 	}
 	builderConf := manifest_builder_controller.NewConfig(
 		manifestBuilderConf,

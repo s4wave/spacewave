@@ -141,15 +141,22 @@ func (t *pluginHostServerFsTracker) retainPlugin(
 		}
 	}
 
-	// Load the plugin at the manifest and count its running instances.
-	instanceKey, err := t.s.loadInstanceKey(familyID, "", manifestRoot != "")
-	if err != nil {
-		return nil, err
+	// Mount a pinned manifest's assets without executing the plugin, or load
+	// the active plugin when no manifest root is pinned.
+	var loadDir bldr_plugin.LoadPlugin
+	if manifestRoot != "" {
+		loadDir = bldr_plugin.NewLoadPluginAssetsAtManifest(familyID, manifestRoot)
+	} else {
+		instanceKey, err := t.s.loadInstanceKey(familyID, "", false)
+		if err != nil {
+			return nil, err
+		}
+		loadDir = bldr_plugin.NewLoadPluginAtManifest(familyID, instanceKey, "")
 	}
 	var running atomic.Int32
 	load, pluginRef, err := t.s.b.AddDirective(
 		ctx,
-		bldr_plugin.NewLoadPluginAtManifest(familyID, instanceKey, manifestRoot),
+		loadDir,
 		directive.NewCallbackHandler(
 			func(directive.AttachedValue) { running.Add(1) },
 			func(directive.AttachedValue) { running.Add(-1) },

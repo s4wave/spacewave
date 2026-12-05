@@ -177,3 +177,22 @@ func TestFindDepCycle(t *testing.T) {
 		t.Fatalf("expected code -> web -> notes -> code, got %v", cycle)
 	}
 }
+
+func TestResolveProvidedWebPkgs(t *testing.T) {
+	// Build a manifest config providing two packages and excluding one.
+	mc := makeJSManifestConfig(t, []*bldr_web_bundler.WebPkgRefConfig{
+		{Id: "@s4wave/web", Exclude: true},
+		{Id: "shiki"},
+		{Id: "@pierre/diffs"},
+		{Id: "shiki"},
+	})
+
+	// Resolve provided web packages and verify sorted deduplicated output.
+	got := resolveProvidedWebPkgs(logrus.NewEntry(logrus.StandardLogger()), "spacewave-code", mc.GetBuilder())
+	if len(got) != 1 {
+		t.Fatalf("expected 1 WebPkgAssets entry, got %d", len(got))
+	}
+	if !slices.Equal(got[0].GetPkgIds(), []string{"@pierre/diffs", "shiki"}) {
+		t.Fatalf("unexpected pkg IDs: %v", got[0].GetPkgIds())
+	}
+}

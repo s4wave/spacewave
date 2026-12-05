@@ -2,6 +2,7 @@ package plugin_host_scheduler
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -15,6 +16,7 @@ import (
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	bldr_plugin_host "github.com/s4wave/spacewave/bldr/plugin/host"
 	plugin_host_controller "github.com/s4wave/spacewave/bldr/plugin/host/controller"
+	web_pkg "github.com/s4wave/spacewave/bldr/web/pkg"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/testbed"
 	"github.com/s4wave/spacewave/db/unixfs"
@@ -162,6 +164,110 @@ func TestExecPluginHoldsDeclaredDeps(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatalf("dependency was not released after the consumer stopped: %v", ctx.Err())
 	}
+	<-execErr
+}
+
+// TestServeAssetsRegistersManifestWebPkgs mounts a manifest with declared
+// WebPkgs under serveAssets=true (with nil pluginHost) and proves LookupWebPkg
+// resolves to its pinned /b/pa/ URL without executing any plugin.
+func TestServeAssetsRegistersManifestWebPkgs(t *testing.T) {
+	// Bind the test context and logger.
+	ctx := t.Context()
+	le := logrus.NewEntry(logrus.New())
+
+	// Open a testbed and mock World state.
+	tb, err := testbed.NewTestbed(ctx, le)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	defer tb.Release()
+	ocs, err := tb.BuildEmptyCursor(ctx)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	defer ocs.Release()
+	ws, err := world_block.BuildMockWorldState(ctx, le, true, ocs, false)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+
+	// Write a manifest declaring static web packages under assets_fs_ref.
+	assetsFS := memfs.New()
+	if err := billy_util.WriteFile(assetsFS, "web-pkgs/@s4wave/code/index.mjs", []byte("export const ok = true\n"), 0o644); err != nil {
+		t.Fatal(err.Error())
+	}
+	manifest := bldr_manifest.NewManifest(
+		bldr_manifest.NewManifestMeta("spacewave-code", bldr_manifest.BuildType_DEV, "js", 1),
+		"",
+	)
+	manifest.WebPkgs = []*bldr_manifest.WebPkgAssets{{
+		Path:   bldr_plugin.PluginAssetsWebPkgsDir,
+		PkgIds: []string{"@s4wave/code"},
+	}}
+	manifestRef, err := world.AccessObject(ctx, ws.AccessWorldState, nil, func(bcs *block.Cursor) error {
+		return bldr_manifest.CreateManifestWithBilly(ctx, bcs, manifest, nil, assetsFS, timestamppb.Now())
+	})
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+
+	// Mount the manifest with serveAssets=true and nil pluginHost.
+	var wsv world.WorldState = ws
+	pi := &pluginInstance{
+		c: &Controller{
+			bus:           tb.Bus,
+			conf:          &Config{},
+			worldStateCtr: ccontainer.NewCContainer(wsv),
+			hostVolumeCtr: ccontainer.NewCContainer(&hostVol{
+				vol:  tb.Volume,
+				info: &volume.VolumeInfo{VolumeId: tb.Volume.GetID()},
+			}),
+		},
+		le:               le,
+		pluginID:         "spacewave-code",
+		instanceKey:      "assets-only",
+		bindingKey:       "assets-only",
+		runningPluginCtr: ccontainer.NewCContainer[bldr_plugin.RunningPlugin](nil),
+		pluginLoadStateCtr: ccontainer.NewCContainer(
+			bldr_plugin.NewPluginLoadState(nil, bldr_plugin.InitialCapabilityRegistrationPending),
+		),
+	}
+	execCtx, cancelExec := context.WithCancel(ctx)
+	defer cancelExec()
+	execErr := make(chan error, 1)
+	go func() {
+		execErr <- pi.execPlugin(execCtx, &executePluginArgs{
+			manifestSnapshot: &bldr_manifest.ManifestSnapshot{
+				ManifestRef: manifestRef,
+				Manifest:    manifest,
+			},
+			serveAssets: true,
+		})
+	}()
+
+	// LookupWebPkg must resolve to the pinned manifest asset prefix with zero
+	// plugin execution.
+	pkg, _, ref, err := web_pkg.ExLookupWebPkg(ctx, tb.Bus, false, "@s4wave/code")
+	if err != nil {
+		t.Fatalf("ExLookupWebPkg failed: %v", err)
+	}
+	defer ref.Release()
+	info, err := pkg.GetInfo(ctx)
+	if err != nil {
+		t.Fatalf("GetInfo failed: %v", err)
+	}
+	wantPrefix := bldr_plugin.PluginAssetsHttpPrefix +
+		bldr_plugin.PluginArtifactID("spacewave-code", manifestRef.GetRootRef().GetHash().MarshalString()) +
+		"/" + bldr_plugin.PluginAssetsWebPkgsDir + "/@s4wave/code/"
+	if got := info.GetAssetBasePath(); got != wantPrefix {
+		t.Fatalf("AssetBasePath = %q, want %q", got, wantPrefix)
+	}
+	if !strings.Contains(info.GetAssetBasePath(), "/manifest/") {
+		t.Fatalf("expected pinned manifest URL, got %q", info.GetAssetBasePath())
+	}
+
+	// Cancel and wait for clean teardown.
+	cancelExec()
 	<-execErr
 }
 

@@ -6,6 +6,8 @@ import (
 	"slices"
 
 	configset_proto "github.com/aperturerobotics/controllerbus/controller/configset/proto"
+	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
+	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	go_compiler "github.com/s4wave/spacewave/bldr/plugin/compiler/go"
 	js_compiler "github.com/s4wave/spacewave/bldr/plugin/compiler/js"
 	bldr_project "github.com/s4wave/spacewave/bldr/project"
@@ -57,6 +59,31 @@ func resolveWebPkgDeps(le *logrus.Entry, manifests map[string]*bldr_project.Mani
 	}
 
 	return result
+}
+
+// resolveProvidedWebPkgs returns the static web packages a manifest provides
+// under its assets filesystem, sorted and deduplicated, or nil when none.
+func resolveProvidedWebPkgs(le *logrus.Entry, manifestID string, builder *configset_proto.ControllerConfig) []*bldr_manifest.WebPkgAssets {
+	// Collect non-excluded web package IDs declared by the compiler config.
+	var pkgIDs []string
+	for _, webPkg := range readCompilerWebPkgs(le, manifestID, builder) {
+		pkgID := webPkg.GetId()
+		if pkgID == "" || webPkg.GetExclude() {
+			continue
+		}
+		pkgIDs = append(pkgIDs, pkgID)
+	}
+	if len(pkgIDs) == 0 {
+		return nil
+	}
+
+	// Return one canonical WebPkgAssets entry under the standard web-pkgs dir.
+	slices.Sort(pkgIDs)
+	pkgIDs = slices.Compact(pkgIDs)
+	return []*bldr_manifest.WebPkgAssets{{
+		Path:   bldr_plugin.PluginAssetsWebPkgsDir,
+		PkgIds: pkgIDs,
+	}}
 }
 
 // findDepCycle returns a dependency path from id back to itself, or nil when

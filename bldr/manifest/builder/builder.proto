@@ -47,6 +47,10 @@ message BuilderConfig {
   // Deps lists the plugin IDs the built plugin depends on, sorted.
   // CommitManifest records them in the Manifest.
   repeated string deps = 12;
+
+  // WebPkgs declares static web packages served from assets_fs_ref.
+  // CommitManifest records them in the Manifest.
+  repeated .bldr.manifest.WebPkgAssets web_pkgs = 13;
 }
 
 // BuilderResult is the result of a builder run.

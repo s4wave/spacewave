@@ -95,6 +95,9 @@ type BuilderConfig struct {
 	// Deps lists the plugin IDs the built plugin depends on, sorted.
 	// CommitManifest records them in the Manifest.
 	Deps []string `protobuf:"bytes,12,rep,name=deps,proto3" json:"deps,omitempty"`
+	// WebPkgs declares static web packages served from assets_fs_ref.
+	// CommitManifest records them in the Manifest.
+	WebPkgs []*manifest.WebPkgAssets `protobuf:"bytes,13,rep,name=web_pkgs,json=webPkgs,proto3" json:"webPkgs,omitempty"`
 }
 
 func (x *BuilderConfig) Reset() {
@@ -176,6 +179,13 @@ func (x *BuilderConfig) GetBuildPolicy() *build.BuildPolicy {
 func (x *BuilderConfig) GetDeps() []string {
 	if x != nil {
 		return x.Deps
+	}
+	return nil
+}
+
+func (x *BuilderConfig) GetWebPkgs() []*manifest.WebPkgAssets {
+	if x != nil {
+		return x.WebPkgs
 	}
 	return nil
 }
@@ -519,6 +529,7 @@ func (m *BuilderConfig) CloneVT() *BuilderConfig {
 	r.TargetPlatformIds = protobuf_go_lite.CloneSlice(m.TargetPlatformIds)
 	r.BuildPolicy = protobuf_go_lite.CloneVTValue(m.BuildPolicy)
 	r.Deps = protobuf_go_lite.CloneSlice(m.Deps)
+	r.WebPkgs = protobuf_go_lite.CloneVTSlice(m.WebPkgs)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -679,6 +690,9 @@ func (this *BuilderConfig) EqualVT(that *BuilderConfig) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualSlice(this.Deps, that.Deps) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.WebPkgs, that.WebPkgs, func() *manifest.WebPkgAssets { return &manifest.WebPkgAssets{} }) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -926,6 +940,17 @@ func (x *BuilderConfig) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("deps")
 		s.WriteStringArray(x.Deps)
 	}
+	if len(x.WebPkgs) > 0 || s.HasField("webPkgs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("webPkgs")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.WebPkgs {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("webPkgs"))
+		}
+		s.WriteArrayEnd()
+	}
 	s.WriteObjectEnd()
 }
 
@@ -996,6 +1021,24 @@ func (x *BuilderConfig) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				return
 			}
 			x.Deps = s.ReadStringArray()
+		case "web_pkgs", "webPkgs":
+			s.AddField("web_pkgs")
+			if s.ReadNil() {
+				x.WebPkgs = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.WebPkgs = append(x.WebPkgs, nil)
+					return
+				}
+				v := &manifest.WebPkgAssets{}
+				v.UnmarshalProtoJSON(s.WithField("web_pkgs", false))
+				if s.Err() != nil {
+					return
+				}
+				x.WebPkgs = append(x.WebPkgs, v)
+			})
 		}
 	})
 }
@@ -1624,6 +1667,18 @@ func (m *BuilderConfig) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.WebPkgs) > 0 {
+		for iNdEx := len(m.WebPkgs) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.WebPkgs[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x6a
+		}
+	}
 	if len(m.Deps) > 0 {
 		for iNdEx := len(m.Deps) - 1; iNdEx >= 0; iNdEx-- {
 			i = protobuf_go_lite.EncodeString(dAtA, i, m.Deps[iNdEx])
@@ -2099,6 +2154,10 @@ func (m *BuilderConfig) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += protobuf_go_lite.SizeStringSlice(1, m.Deps)
+	for _, e := range m.WebPkgs {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -2284,6 +2343,18 @@ func (x *BuilderConfig) MarshalProtoText() string {
 		for i, v := range x.Deps {
 			protobuf_go_lite.TextWriteListSeparator(&sb, i)
 			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.WebPkgs) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "web_pkgs")
+		for i, v := range x.WebPkgs {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &manifest.WebPkgAssets{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
@@ -2664,6 +2735,19 @@ func (m *BuilderConfig) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Deps = append(m.Deps, v)
+		case 13:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field WebPkgs", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.WebPkgs = append(m.WebPkgs, &manifest.WebPkgAssets{})
+			if err := m.WebPkgs[len(m.WebPkgs)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

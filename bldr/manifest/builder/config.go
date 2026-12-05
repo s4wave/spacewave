@@ -111,6 +111,12 @@ func (c *BuilderConfig) CommitManifest(
 	defer stage.Release()
 	manifestValue := manifest.NewManifest(meta, entrypointFilename)
 	manifestValue.Deps = slices.Clone(c.GetDeps())
+	if webPkgs := c.GetWebPkgs(); len(webPkgs) != 0 {
+		manifestValue.WebPkgs = make([]*manifest.WebPkgAssets, len(webPkgs))
+		for i, wp := range webPkgs {
+			manifestValue.WebPkgs[i] = wp.CloneVT()
+		}
+	}
 	manifestRef, err := world.AccessObject(ctx, stage.AccessWorldState, nil, func(bcs *block.Cursor) error {
 		return manifest.CreateManifestWithBilly(ctx, bcs, manifestValue, distFs, assetsFs, ts)
 	})

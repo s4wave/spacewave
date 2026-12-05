@@ -10,6 +10,7 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/core"
+	"github.com/aperturerobotics/controllerbus/directive"
 	plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_access "github.com/s4wave/spacewave/db/unixfs/access"
@@ -149,6 +150,77 @@ func TestPluginFilesCanceledWithExecution(t *testing.T) {
 		t.Fatal("cursor release was not reported")
 	}
 }
+
+// TestPinnedPluginAssetsMountedWithoutExecution verifies that a pinned
+// manifest root requests serveAssets-only mounting rather than full plugin
+// execution when its assets are not already published on the bus.
+func TestPinnedPluginAssetsMountedWithoutExecution(t *testing.T) {
+	// Bound the test with a three second timeout.
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	le := logrus.NewEntry(logrus.New())
+	b, _, err := core.NewCoreBus(ctx, le)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Capture the LoadPlugin directive issued by the tracker.
+	captured := make(chan plugin.LoadPlugin, 1)
+	probe := &captureLoadPluginController{captured: captured}
+	releaseProbe, err := b.AddController(ctx, probe, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseProbe()
+
+	// Start a tracker for an unpublished pinned manifest root.
+	root, err := hash.Sum(hash.RecommendedHashType, []byte("pinned-static"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifactID := plugin.PluginArtifactID("spacewave-code", root.MarshalString())
+	server := &PluginHostServer{b: b, pluginID: "caller"}
+	run, _ := server.newPluginHostServerFsTracker(artifactID)
+	go func() { _ = run(ctx) }()
+
+	// Confirm the directive asks to mount assets only, not execute the plugin.
+	select {
+	case dir := <-captured:
+		if !dir.LoadPluginServeAssets() {
+			t.Fatal("expected ServeAssets=true for pinned manifest root")
+		}
+		if dir.LoadPluginManifestRoot() != root.MarshalString() {
+			t.Fatalf("unexpected manifest root %q", dir.LoadPluginManifestRoot())
+		}
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for LoadPlugin directive")
+	}
+}
+
+type captureLoadPluginController struct {
+	captured chan plugin.LoadPlugin
+}
+
+func (c *captureLoadPluginController) GetControllerInfo() *controller.Info {
+	return controller.NewInfo("test/capture-load-plugin", controller.MustParseVersion("0.0.1"), "capture load plugin")
+}
+
+func (c *captureLoadPluginController) Execute(ctx context.Context) error {
+	<-ctx.Done()
+	return nil
+}
+
+func (c *captureLoadPluginController) HandleDirective(ctx context.Context, di directive.Instance) ([]directive.Resolver, error) {
+	if dir, ok := di.GetDirective().(plugin.LoadPlugin); ok {
+		select {
+		case c.captured <- dir:
+		default:
+		}
+	}
+	return nil, nil
+}
+
+func (c *captureLoadPluginController) Close() error { return nil }
 
 // startedContext closes started when the lookup first observes its context.
 type startedContext struct {

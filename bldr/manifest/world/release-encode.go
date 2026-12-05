@@ -98,6 +98,7 @@ func EncodeReleaseManifest(
 			Meta:       meta,
 			Entrypoint: manifest.GetEntrypoint(),
 			Deps:       manifest.GetDeps(),
+			WebPkgs:    manifest.GetWebPkgs(),
 		}
 		var err error
 		ref, err = world.AccessObject(ctx, ReleaseManifestAccess(le, dest), nil, func(bcs *block.Cursor) error {

@@ -109,6 +109,36 @@ func (x *ManifestMeta) GetOpTypeIds() []string {
 	return nil
 }
 
+// WebPkgAssets declares static web packages served from a manifest's
+// assets_fs_ref without executing the plugin.
+type WebPkgAssets struct {
+	unknownFields []byte
+	// Path is the directory prefix inside assets_fs_ref containing the packages.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// PkgIds lists the web package IDs served under Path, sorted.
+	PkgIds []string `protobuf:"bytes,2,rep,name=pkg_ids,json=pkgIds,proto3" json:"pkgIds,omitempty"`
+}
+
+func (x *WebPkgAssets) Reset() {
+	*x = WebPkgAssets{}
+}
+
+func (*WebPkgAssets) ProtoMessage() {}
+
+func (x *WebPkgAssets) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *WebPkgAssets) GetPkgIds() []string {
+	if x != nil {
+		return x.PkgIds
+	}
+	return nil
+}
+
 // Manifest contains metadata and contents.
 // The Manifest represents a specific version for one target architecture.
 type Manifest struct {
@@ -127,6 +157,9 @@ type Manifest struct {
 	// The plugin host loads each one alongside this plugin and holds it while
 	// this plugin runs.
 	Deps []string `protobuf:"bytes,5,rep,name=deps,proto3" json:"deps,omitempty"`
+	// WebPkgs declares static web packages served from assets_fs_ref without
+	// executing the plugin.
+	WebPkgs []*WebPkgAssets `protobuf:"bytes,6,rep,name=web_pkgs,json=webPkgs,proto3" json:"webPkgs,omitempty"`
 }
 
 func (x *Manifest) Reset() {
@@ -166,6 +199,13 @@ func (x *Manifest) GetAssetsFsRef() *block.BlockRef {
 func (x *Manifest) GetDeps() []string {
 	if x != nil {
 		return x.Deps
+	}
+	return nil
+}
+
+func (x *Manifest) GetWebPkgs() []*WebPkgAssets {
+	if x != nil {
+		return x.WebPkgs
 	}
 	return nil
 }
@@ -463,6 +503,23 @@ func (m *ManifestMeta) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *WebPkgAssets) CloneVT() *WebPkgAssets {
+	if m == nil {
+		return (*WebPkgAssets)(nil)
+	}
+	r := new(WebPkgAssets)
+	r.Path = m.Path
+	r.PkgIds = protobuf_go_lite.CloneSlice(m.PkgIds)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *WebPkgAssets) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *Manifest) CloneVT() *Manifest {
 	if m == nil {
 		return (*Manifest)(nil)
@@ -473,6 +530,7 @@ func (m *Manifest) CloneVT() *Manifest {
 	r.DistFsRef = protobuf_go_lite.CloneVTValue(m.DistFsRef)
 	r.AssetsFsRef = protobuf_go_lite.CloneVTValue(m.AssetsFsRef)
 	r.Deps = protobuf_go_lite.CloneSlice(m.Deps)
+	r.WebPkgs = protobuf_go_lite.CloneVTSlice(m.WebPkgs)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -677,6 +735,29 @@ func (this *ManifestMeta) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *WebPkgAssets) EqualVT(that *WebPkgAssets) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Path != that.Path {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.PkgIds, that.PkgIds) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *WebPkgAssets) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*WebPkgAssets)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 func (this *Manifest) EqualVT(that *Manifest) bool {
 	if this == that {
 		return true
@@ -696,6 +777,9 @@ func (this *Manifest) EqualVT(that *Manifest) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualSlice(this.Deps, that.Deps) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.WebPkgs, that.WebPkgs, func() *WebPkgAssets { return &WebPkgAssets{} }) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1022,6 +1106,60 @@ func (x *ManifestMeta) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the WebPkgAssets message to JSON.
+func (x *WebPkgAssets) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Path != "" || s.HasField("path") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("path")
+		s.WriteString(x.Path)
+	}
+	if len(x.PkgIds) > 0 || s.HasField("pkgIds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pkgIds")
+		s.WriteStringArray(x.PkgIds)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WebPkgAssets to JSON.
+func (x *WebPkgAssets) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WebPkgAssets message from JSON.
+func (x *WebPkgAssets) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "path":
+			s.AddField("path")
+			x.Path = s.ReadString()
+		case "pkg_ids", "pkgIds":
+			s.AddField("pkg_ids")
+			if s.ReadNil() {
+				x.PkgIds = nil
+				return
+			}
+			x.PkgIds = s.ReadStringArray()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the WebPkgAssets from JSON.
+func (x *WebPkgAssets) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the Manifest message to JSON.
 func (x *Manifest) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -1054,6 +1192,17 @@ func (x *Manifest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("deps")
 		s.WriteStringArray(x.Deps)
+	}
+	if len(x.WebPkgs) > 0 || s.HasField("webPkgs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("webPkgs")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.WebPkgs {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("webPkgs"))
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -1103,6 +1252,24 @@ func (x *Manifest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				return
 			}
 			x.Deps = s.ReadStringArray()
+		case "web_pkgs", "webPkgs":
+			s.AddField("web_pkgs")
+			if s.ReadNil() {
+				x.WebPkgs = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.WebPkgs = append(x.WebPkgs, nil)
+					return
+				}
+				v := &WebPkgAssets{}
+				v.UnmarshalProtoJSON(s.WithField("web_pkgs", false))
+				if s.Err() != nil {
+					return
+				}
+				x.WebPkgs = append(x.WebPkgs, v)
+			})
 		}
 	})
 }
@@ -1720,6 +1887,50 @@ func (m *ManifestMeta) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *WebPkgAssets) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *WebPkgAssets) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WebPkgAssets) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.PkgIds) > 0 {
+		for iNdEx := len(m.PkgIds) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.PkgIds[iNdEx])
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if len(m.Path) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Path)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *Manifest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -1748,6 +1959,18 @@ func (m *Manifest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.WebPkgs) > 0 {
+		for iNdEx := len(m.WebPkgs) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.WebPkgs[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x32
+		}
 	}
 	if len(m.Deps) > 0 {
 		for iNdEx := len(m.Deps) - 1; iNdEx >= 0; iNdEx-- {
@@ -2250,6 +2473,18 @@ func (m *ManifestMeta) SizeVT() (n int) {
 	return n
 }
 
+func (m *WebPkgAssets) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Path)
+	n += protobuf_go_lite.SizeStringSlice(1, m.PkgIds)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *Manifest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -2270,6 +2505,10 @@ func (m *Manifest) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += protobuf_go_lite.SizeStringSlice(1, m.Deps)
+	for _, e := range m.WebPkgs {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -2465,6 +2704,28 @@ func (x *ManifestMeta) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *WebPkgAssets) MarshalProtoText() string {
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "WebPkgAssets")
+	if x.Path != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "path")
+		protobuf_go_lite.TextWriteString(&sb, x.Path)
+	}
+	if len(x.PkgIds) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "pkg_ids")
+		for i, v := range x.PkgIds {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WebPkgAssets) String() string {
+	return x.MarshalProtoText()
+}
+
 func (x *Manifest) MarshalProtoText() string {
 	if x == nil {
 		return "Manifest {}"
@@ -2492,6 +2753,18 @@ func (x *Manifest) MarshalProtoText() string {
 		for i, v := range x.Deps {
 			protobuf_go_lite.TextWriteListSeparator(&sb, i)
 			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.WebPkgs) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "web_pkgs")
+		for i, v := range x.WebPkgs {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &WebPkgAssets{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
@@ -2841,6 +3114,69 @@ func (m *ManifestMeta) UnmarshalVT(dAtA []byte) error {
 	return nil
 }
 
+func (m *WebPkgAssets) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: WebPkgAssets: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: WebPkgAssets: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Path", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Path = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PkgIds", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PkgIds = append(m.PkgIds, v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
 func (m *Manifest) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -2926,6 +3262,19 @@ func (m *Manifest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Deps = append(m.Deps, v)
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field WebPkgs", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.WebPkgs = append(m.WebPkgs, &WebPkgAssets{})
+			if err := m.WebPkgs[len(m.WebPkgs)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

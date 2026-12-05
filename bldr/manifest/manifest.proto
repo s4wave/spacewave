@@ -36,6 +36,15 @@ message ManifestMeta {
   repeated string op_type_ids = 8;
 }
 
+// WebPkgAssets declares static web packages served from a manifest's
+// assets_fs_ref without executing the plugin.
+message WebPkgAssets {
+  // Path is the directory prefix inside assets_fs_ref containing the packages.
+  string path = 1;
+  // PkgIds lists the web package IDs served under Path, sorted.
+  repeated string pkg_ids = 2;
+}
+
 // Manifest contains metadata and contents.
 // The Manifest represents a specific version for one target architecture.
 message Manifest {
@@ -55,6 +64,9 @@ message Manifest {
   // The plugin host loads each one alongside this plugin and holds it while
   // this plugin runs.
   repeated string deps = 5;
+  // WebPkgs declares static web packages served from assets_fs_ref without
+  // executing the plugin.
+  repeated WebPkgAssets web_pkgs = 6;
 }
 
 // ManifestRef is a reference to a Manifest with some hints.

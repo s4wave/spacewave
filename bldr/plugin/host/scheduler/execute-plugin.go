@@ -12,6 +12,7 @@ import (
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	bldr_plugin_host "github.com/s4wave/spacewave/bldr/plugin/host"
 	plugin_host_root "github.com/s4wave/spacewave/bldr/plugin/host/root"
+	web_pkg_fs_controller "github.com/s4wave/spacewave/bldr/web/pkg/fs/controller"
 	"github.com/s4wave/spacewave/db/block"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	trace "github.com/s4wave/spacewave/db/traceutil"
@@ -226,6 +227,28 @@ func (t *pluginInstance) execPlugin(ctx context.Context, args *executePluginArgs
 			defer release()
 		}
 
+		// Serve any web packages declared in the manifest directly from its
+		// pinned assets filesystem, without waiting for the plugin to execute.
+		for _, wp := range manifest.GetWebPkgs() {
+			if len(wp.GetPkgIds()) == 0 {
+				continue
+			}
+			wpCtrl, err := web_pkg_fs_controller.NewController(t.le, t.c.bus, &web_pkg_fs_controller.Config{
+				UnixfsId:     bldr_plugin.PluginAssetsFsId(artifactID),
+				UnixfsPrefix: wp.GetPath(),
+				WebPkgIdList: wp.GetPkgIds(),
+			})
+			if err != nil {
+				return err
+			}
+			defer wpCtrl.Close()
+			wpRel, err := t.c.bus.AddController(ctx, wpCtrl, nil)
+			if err != nil {
+				return err
+			}
+			defer wpRel()
+		}
+
 		// Announce the root only once its files are served. The browser retries
 		// fetches lost with a runtime after the next runtime announces the root.
 		if !t.physical {
@@ -236,7 +259,7 @@ func (t *pluginInstance) execPlugin(ctx context.Context, args *executePluginArgs
 		t.updatePluginLoadState(func(state bldr_plugin.PluginLoadState) bldr_plugin.PluginLoadState {
 			return state.WithManifestRoot(manifestRoot)
 		})
-		if args.serveAssets {
+		if args.serveAssets || manifest.GetEntrypoint() == "" {
 			<-ctx.Done()
 			return context.Canceled
 		}
