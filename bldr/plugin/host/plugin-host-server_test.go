@@ -2,11 +2,15 @@ package plugin_host
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/core"
+	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/starpc/echo"
 	"github.com/aperturerobotics/starpc/rpcstream"
 	"github.com/aperturerobotics/starpc/srpc"
@@ -14,20 +18,22 @@ import (
 	plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
+	"github.com/s4wave/spacewave/db/unixfs"
+	unixfs_access "github.com/s4wave/spacewave/db/unixfs/access"
 	"github.com/s4wave/spacewave/net/hash"
 	"github.com/sirupsen/logrus"
 )
 
 func TestPluginHostServerResolvesCallerInstance(t *testing.T) {
 	s := &PluginHostServer{pluginID: "core", instanceKey: "space-a", registrationInstanceKey: "space-a", hostExportPluginIDs: []string{"core"}}
-	if got, err := s.loadInstanceKey("p", "", false); err != nil || got != "space-a" {
+	if got, err := s.loadInstanceKey("p", "", selectsNoBuild); err != nil || got != "space-a" {
 		t.Fatalf("unqualified instance = %q, %v, want space-a", got, err)
 	}
-	if got, err := s.loadInstanceKey("p", "vm-1", false); err != nil || got != "vm-1" {
+	if got, err := s.loadInstanceKey("p", "vm-1", selectsNoBuild); err != nil || got != "vm-1" {
 		t.Fatalf("qualified instance = %q, %v, want vm-1", got, err)
 	}
 	s.pluginID = "p"
-	if _, err := s.loadInstanceKey("p", "vm-1", false); err == nil {
+	if _, err := s.loadInstanceKey("p", "vm-1", selectsNoBuild); err == nil {
 		t.Fatal("a plugin outside the host exports named another instance")
 	}
 }
@@ -64,10 +70,14 @@ func TestPluginRpcMissingManifestFails(t *testing.T) {
 	}
 }
 
-// TestHostPluginBuildSelectionRefused checks no plugin selects a build of a
-// host plugin: a manifest root referenced in a PluginRpc component ID or a
-// PluginFsRpc artifact ID is refused at once, at the scheduler's own key, at
-// the caller's Space key, and from a host plugin itself.
+// TestHostPluginBuildSelectionRefused checks no plugin runs a build of a host
+// plugin and only a host plugin reads one's files. A manifest root in a
+// PluginRpc component ID is refused at once for every caller, and in a
+// PluginFsRpc artifact ID for a plugin outside the host set, at the
+// scheduler's own key and at the caller's Space key. A root a resolver serves,
+// as the scheduler's files resolver does for a root linked in its World, is
+// refused before any lookup reaches that resolver, and served to a host
+// plugin.
 func TestHostPluginBuildSelectionRefused(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -83,30 +93,40 @@ func TestHostPluginBuildSelectionRefused(t *testing.T) {
 	const corePluginID = "spacewave-core"
 	hostSet := []string{corePluginID, "spacewave-app"}
 	pinned := plugin.PluginArtifactID(corePluginID, root.MarshalString())
-
-	for _, caller := range []struct{ name, pluginID, key string }{
+	callers := []struct{ name, pluginID, key string }{
 		{"plugin outside the host set, own key", "attacker", ""},
 		{"plugin outside the host set, Space key", "attacker", "space-a"},
 		{"host plugin", "spacewave-app", ""},
-	} {
-		srv := NewPluginHostServer(ctx, b, le, PluginHostServerConfig{
-			PluginID:                caller.pluginID,
-			InstanceKey:             caller.key,
-			RegistrationInstanceKey: caller.key,
+	}
+	newServer := func(pluginID, key string) *PluginHostServer {
+		return NewPluginHostServer(ctx, b, le, PluginHostServerConfig{
+			PluginID:                pluginID,
+			InstanceKey:             key,
+			RegistrationInstanceKey: key,
 			HostExportPluginIDs:     hostSet,
 		})
+	}
+
+	// Refuse each selection at once while no resolver serves the root.
+	for _, caller := range callers {
 		mux := srpc.NewMux()
-		if err := plugin.SRPCRegisterPluginHost(mux, srv); err != nil {
+		if err := plugin.SRPCRegisterPluginHost(mux, newServer(caller.pluginID, caller.key)); err != nil {
 			t.Fatal(err)
 		}
 		host := plugin.NewSRPCPluginHostClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(mux))))
-		for _, entry := range []struct {
+		entries := []struct {
 			name   string
 			client srpc.Client
 		}{
 			{"PluginRpc", rpcstream.NewRpcStreamClient(host.PluginRpc, plugin.BuildPluginRpcComponentID(corePluginID, caller.key, root.MarshalString()), true)},
-			{"PluginFsRpc", rpcstream.NewRpcStreamClient(host.PluginFsRpc, plugin.PluginAssetsFsId(pinned), true)},
-		} {
+		}
+		if caller.pluginID != "spacewave-app" {
+			entries = append(entries, struct {
+				name   string
+				client srpc.Client
+			}{"PluginFsRpc", rpcstream.NewRpcStreamClient(host.PluginFsRpc, plugin.PluginAssetsFsId(pinned), true)})
+		}
+		for _, entry := range entries {
 			start := time.Now()
 			_, err := echo.NewSRPCEchoerClient(entry.client).Echo(ctx, &echo.EchoMsg{Body: "pinned"})
 			took := time.Since(start)
@@ -116,6 +136,61 @@ func TestHostPluginBuildSelectionRefused(t *testing.T) {
 			}
 		}
 	}
+
+	// Serve the pinned files as the scheduler's files resolver does for a
+	// root linked in its World, counting the lookups that reach it.
+	assetsID := plugin.PluginAssetsFsId(pinned)
+	files := &countingFilesController{
+		Controller: unixfs_access.NewController(le, b,
+			controller.NewInfo("test/"+assetsID, controller.MustParseVersion("0.0.1"), "linked plugin files"),
+			[]string{assetsID}, func(context.Context, func()) (*unixfs.FSHandle, func(), error) {
+				return nil, nil, errors.New("unused")
+			}),
+		id: assetsID,
+	}
+	releaseFiles, err := b.AddController(ctx, files, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseFiles()
+
+	// A plugin outside the host set is refused before any lookup; a host
+	// plugin reads the files.
+	for _, caller := range callers {
+		srv := newServer(caller.pluginID, caller.key)
+		before := files.lookups.Load()
+		ref, tracker, _ := srv.pluginFsTracker.AddKeyRef(pinned)
+		_, err := tracker.resultPromiseCtr.Await(ctx)
+		ref.Release()
+		lookups := files.lookups.Load() - before
+		t.Logf("%s, linked root: %v, %d lookups", caller.name, err, lookups)
+		if caller.pluginID == "spacewave-app" {
+			if err != nil || lookups == 0 {
+				t.Errorf("%s, linked root: want the files, got %v after %d lookups", caller.name, err, lookups)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), "may not select a build of host plugin") || lookups != 0 {
+			t.Errorf("%s, linked root: want a refusal before any lookup, got %v after %d lookups", caller.name, err, lookups)
+		}
+	}
+}
+
+// countingFilesController counts the AccessUnixFS lookups of one filesystem.
+type countingFilesController struct {
+	*unixfs_access.Controller
+	// id is the filesystem ID whose lookups are counted.
+	id string
+	// lookups counts the AccessUnixFS directives for id.
+	lookups atomic.Int32
+}
+
+// HandleDirective counts a lookup of the filesystem, then resolves it.
+func (c *countingFilesController) HandleDirective(ctx context.Context, inst directive.Instance) ([]directive.Resolver, error) {
+	if d, ok := inst.GetDirective().(unixfs_access.AccessUnixFS); ok && d.AccessUnixFSID() == c.id {
+		c.lookups.Add(1)
+	}
+	return c.Controller.HandleDirective(ctx, inst)
 }
 
 // TestLoadPluginRefusesBorrowedPeer keeps a plugin from selecting another peer

@@ -118,12 +118,26 @@ func (t *pluginHostServerFsTracker) execute(rctx context.Context) (rerr error) {
 // plugin at the manifest without waiting for startup: a worker needs these
 // files before it can connect and report capability-registration completion.
 //
+// The caller's access is decided first, before any lookup: the files lookup
+// reaches resolvers that mount the root they name.
+//
 // Losing the retained files or a terminal load failure cancels the execution.
 func (t *pluginHostServerFsTracker) retainPlugin(
 	ctx context.Context,
 	cancel context.CancelCauseFunc,
 	familyID, manifestRoot string,
 ) (func(), error) {
+	// Bind the load to the caller's instance key, refusing a read of a pinned
+	// build the caller may not read.
+	sel := selectsNoBuild
+	if manifestRoot != "" {
+		sel = readsBuildFiles
+	}
+	instanceKey, err := t.s.loadInstanceKey(familyID, "", sel)
+	if err != nil {
+		return nil, err
+	}
+
 	// Retain the files a current execution already publishes for the root.
 	if manifestRoot != "" {
 		_, filesRef, err := unixfs_access.ExAccessUnixFS(
@@ -139,14 +153,6 @@ func (t *pluginHostServerFsTracker) retainPlugin(
 		if filesRef != nil {
 			return filesRef.Release, nil
 		}
-	}
-
-	// Bind the load to the caller's instance key. A pinned root selects a
-	// build, which loadInstanceKey refuses for a host plugin: mounting one
-	// registers that build's web packages on the host bus.
-	instanceKey, err := t.s.loadInstanceKey(familyID, "", manifestRoot != "")
-	if err != nil {
-		return nil, err
 	}
 
 	// Mount a pinned manifest's assets without executing the plugin, or load

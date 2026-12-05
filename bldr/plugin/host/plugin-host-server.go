@@ -129,8 +129,11 @@ func (s *PluginHostServer) LoadPlugin(
 
 	// Resolve the instance key the caller may load into the request.
 	pluginID := req.GetPluginId()
-	selectsBuild := len(req.GetManifests()) != 0 || req.GetManifestRoot() != ""
-	instanceKey, err := s.loadInstanceKey(pluginID, req.GetInstanceKey(), selectsBuild)
+	sel := selectsNoBuild
+	if len(req.GetManifests()) != 0 || req.GetManifestRoot() != "" {
+		sel = runsBuild
+	}
+	instanceKey, err := s.loadInstanceKey(pluginID, req.GetInstanceKey(), sel)
 	if err != nil {
 		return err
 	}
@@ -155,8 +158,21 @@ func (s *PluginHostServer) refuseLoad(req *bldr_plugin.LoadPluginRequest) error 
 	return nil
 }
 
+// buildSelection is what a load selects of the target plugin's builds.
+type buildSelection int
+
+const (
+	// selectsNoBuild runs the build the host selects.
+	selectsNoBuild buildSelection = iota
+	// readsBuildFiles reads the files of an exact build without running it.
+	readsBuildFiles
+	// runsBuild runs an exact build, by manifests or a manifest root.
+	runsBuild
+)
+
 // loadInstanceKey returns the instance key a load of pluginID by this server's
-// plugin runs under, given the key the request selects, which may be empty.
+// plugin runs under, given the key the request selects, which may be empty,
+// and what the load selects of pluginID's builds.
 //
 // Invariant: a plugin cannot obtain an instance, of itself or of another
 // plugin, on a wider volume view than its own. The rules:
@@ -172,12 +188,18 @@ func (s *PluginHostServer) refuseLoad(req *bldr_plugin.LoadPluginRequest) error 
 // of loads.
 //
 // Invariant: only the host's own start path pins a build of a host-export
-// plugin. A load that selects a build, by manifests or a manifest root, of a
-// host-export plugin is refused whatever the key and whoever asks, so no
-// plugin starts a second build of one with the host's powers on this volume.
-func (s *PluginHostServer) loadInstanceKey(pluginID, instanceKey string, selectsBuild bool) (string, error) {
+// plugin. A load that runs an exact build of a host-export plugin is refused
+// whatever the key and whoever asks, so no plugin starts a second build of
+// one with the host's powers on this volume.
+//
+// Invariant: only a host-export plugin reads the files of an exact build of
+// a host-export plugin. Mounting those files registers the build's web
+// packages on the host bus, so any other plugin is refused before any lookup
+// or mount of them.
+func (s *PluginHostServer) loadInstanceKey(pluginID, instanceKey string, sel buildSelection) (string, error) {
+	hostTarget := sel != selectsNoBuild && slices.Contains(s.hostExportPluginIDs, pluginID)
 	switch {
-	case selectsBuild && slices.Contains(s.hostExportPluginIDs, pluginID):
+	case hostTarget && (sel == runsBuild || !s.callerIsHostPlugin()):
 		return "", errors.Errorf("plugin %s may not select a build of host plugin %s", s.pluginID, pluginID)
 	case s.callerIsHostPlugin():
 		if instanceKey == "" {
@@ -230,7 +252,11 @@ func (s *PluginHostServer) openPluginRpc(
 	}
 
 	// Build the load directive for the target plugin.
-	instanceKey, err := s.loadInstanceKey(pluginID, instanceKey, manifestRoot != "")
+	sel := selectsNoBuild
+	if manifestRoot != "" {
+		sel = runsBuild
+	}
+	instanceKey, err := s.loadInstanceKey(pluginID, instanceKey, sel)
 	if err != nil {
 		return nil, nil, err
 	}
