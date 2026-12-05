@@ -434,7 +434,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/manifest": {
-          "hash": "c29089f56bd4489adf4608418e55c0065d79909df526dbd6b20bc9cac038b884",
+          "hash": "9903fb19fd6808a3fc9abaa917e7a87308cdbbdf190082b16bb20b3f2f077ecf",
           "generatedFiles": [
             "bldr/manifest/manifest.pb.go",
             "bldr/manifest/manifest.pb.ts",
@@ -458,7 +458,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/manifest/builder": {
-          "hash": "34eeacff9a4588111c6459ee8ee8adee0a70f16981b822c413d462991895cf8a",
+          "hash": "b02580fc96a98eb54b4a2cf30311a4bbd47dceb646ccc30b61391f75fe971c70",
           "generatedFiles": [
             "bldr/manifest/builder/builder.pb.go",
             "bldr/manifest/builder/builder.pb.ts",

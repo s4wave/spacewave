@@ -2705,6 +2705,9 @@ func (x *ManifestMeta) String() string {
 }
 
 func (x *WebPkgAssets) MarshalProtoText() string {
+	if x == nil {
+		return "WebPkgAssets {}"
+	}
 	var sb protobuf_go_lite.TextBuilder
 	initialLen := protobuf_go_lite.TextStartMessage(&sb, "WebPkgAssets")
 	if x.Path != "" {
