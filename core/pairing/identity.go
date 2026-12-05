@@ -16,16 +16,17 @@ import (
 // BuildIdentity binds the receiving Session and storage keys to one offered
 // account, Session reference, and authenticated transport connection.
 func BuildIdentity(offer *AccountOffer, ref *session.SessionRef, sessionKey, storageKey crypto.PrivKey, sourcePeer, receivingPeer peer.ID) (*Identity, error) {
-	// Build the identity context and sign both receiving keys over it.
+	// Build the identity context and sign both receiving keys over it. The
+	// context binds the account, so the proofs claim none.
 	proofContext, err := IdentityContext(offer, ref, sourcePeer, receivingPeer)
 	if err != nil {
 		return nil, err
 	}
-	sessionProof, err := sobject_invite.BuildJoinResponse(proofContext, sessionKey)
+	sessionProof, err := sobject_invite.BuildJoinResponse(proofContext, "", sessionKey)
 	if err != nil {
 		return nil, err
 	}
-	storageProof, err := sobject_invite.BuildJoinResponse(proofContext, storageKey)
+	storageProof, err := sobject_invite.BuildJoinResponse(proofContext, "", storageKey)
 	if err != nil {
 		return nil, err
 	}

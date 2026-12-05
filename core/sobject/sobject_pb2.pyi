@@ -527,18 +527,28 @@ class SOConfigMerge(_message.Message):
     def __init__(self, fork: _Optional[_Union[SOConfigChange, _Mapping]] = ..., branch: _Optional[_Iterable[_Union[SOConfigChange, _Mapping]]] = ...) -> None: ...
 
 class SOParticipantConfig(_message.Message):
-    __slots__ = ("peer_id", "role", "entity_id", "username", "voting_weight")
+    __slots__ = ("peer_id", "role", "entity_id", "username", "voting_weight", "account_claim")
     PEER_ID_FIELD_NUMBER: _ClassVar[int]
     ROLE_FIELD_NUMBER: _ClassVar[int]
     ENTITY_ID_FIELD_NUMBER: _ClassVar[int]
     USERNAME_FIELD_NUMBER: _ClassVar[int]
     VOTING_WEIGHT_FIELD_NUMBER: _ClassVar[int]
+    ACCOUNT_CLAIM_FIELD_NUMBER: _ClassVar[int]
     peer_id: str
     role: SOParticipantRole
     entity_id: str
     username: str
     voting_weight: int
-    def __init__(self, peer_id: _Optional[str] = ..., role: _Optional[_Union[SOParticipantRole, str]] = ..., entity_id: _Optional[str] = ..., username: _Optional[str] = ..., voting_weight: _Optional[int] = ...) -> None: ...
+    account_claim: SOAccountClaim
+    def __init__(self, peer_id: _Optional[str] = ..., role: _Optional[_Union[SOParticipantRole, str]] = ..., entity_id: _Optional[str] = ..., username: _Optional[str] = ..., voting_weight: _Optional[int] = ..., account_claim: _Optional[_Union[SOAccountClaim, _Mapping]] = ...) -> None: ...
+
+class SOAccountClaim(_message.Message):
+    __slots__ = ("account_id", "storage_peer_id")
+    ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    STORAGE_PEER_ID_FIELD_NUMBER: _ClassVar[int]
+    account_id: str
+    storage_peer_id: str
+    def __init__(self, account_id: _Optional[str] = ..., storage_peer_id: _Optional[str] = ...) -> None: ...
 
 class SOCheckpoint(_message.Message):
     __slots__ = ("inner", "signatures", "commit")
@@ -852,13 +862,15 @@ class SOInviteMessage(_message.Message):
     def __init__(self, invite_id: _Optional[str] = ..., shared_object_id: _Optional[str] = ..., owner_peer_id: _Optional[str] = ..., provider_id: _Optional[str] = ..., token: _Optional[bytes] = ..., role: _Optional[_Union[SOParticipantRole, str]] = ..., target_peer_id: _Optional[str] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., max_uses: _Optional[int] = ..., signature: _Optional[_Union[_peer_pb2.Signature, _Mapping]] = ..., transport_peer_id: _Optional[str] = ...) -> None: ...
 
 class SOJoinResponse(_message.Message):
-    __slots__ = ("invite_id", "responder_peer_id", "responder_pubkey", "signature")
+    __slots__ = ("invite_id", "responder_peer_id", "responder_pubkey", "signature", "account_id")
     INVITE_ID_FIELD_NUMBER: _ClassVar[int]
     RESPONDER_PEER_ID_FIELD_NUMBER: _ClassVar[int]
     RESPONDER_PUBKEY_FIELD_NUMBER: _ClassVar[int]
     SIGNATURE_FIELD_NUMBER: _ClassVar[int]
+    ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     invite_id: str
     responder_peer_id: str
     responder_pubkey: bytes
     signature: _peer_pb2.Signature
-    def __init__(self, invite_id: _Optional[str] = ..., responder_peer_id: _Optional[str] = ..., responder_pubkey: _Optional[bytes] = ..., signature: _Optional[_Union[_peer_pb2.Signature, _Mapping]] = ...) -> None: ...
+    account_id: str
+    def __init__(self, invite_id: _Optional[str] = ..., responder_peer_id: _Optional[str] = ..., responder_pubkey: _Optional[bytes] = ..., signature: _Optional[_Union[_peer_pb2.Signature, _Mapping]] = ..., account_id: _Optional[str] = ...) -> None: ...

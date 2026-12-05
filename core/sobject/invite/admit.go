@@ -21,10 +21,22 @@ type Redeemer struct {
 	StoragePeerID peer.ID
 	// StoragePubKey is the storage peer's public key.
 	StoragePubKey crypto.PubKey
+	// AccountID is the account both peers claim, or empty when they claim
+	// none. No key backs it.
+	AccountID string
+}
+
+// AccountClaim returns the claim an admitting owner records on both peers of
+// the redemption, or nil when the redeemer claims no account.
+func (r *Redeemer) AccountClaim() *sobject.SOAccountClaim {
+	if r.AccountID == "" {
+		return nil
+	}
+	return &sobject.SOAccountClaim{AccountId: r.AccountID, StoragePeerId: r.StoragePeerID.String()}
 }
 
 // ValidateRedeemer verifies a redemption's join responses, which must both
-// identify the same invite.
+// identify the same invite and claim the same account.
 func ValidateRedeemer(joinResp, storageJoinResp *sobject.SOJoinResponse) (*Redeemer, error) {
 	// Verify the session peer's signature.
 	peerID, pubKey, err := ValidateJoinResponse(joinResp)
@@ -43,11 +55,15 @@ func ValidateRedeemer(joinResp, storageJoinResp *sobject.SOJoinResponse) (*Redee
 	if storageJoinResp.GetInviteId() != joinResp.GetInviteId() {
 		return nil, errors.New("storage join response invite ID mismatch")
 	}
+	if storageJoinResp.GetAccountId() != joinResp.GetAccountId() {
+		return nil, errors.New("storage join response account ID mismatch")
+	}
 	return &Redeemer{
 		PeerID:        peerID,
 		PubKey:        pubKey,
 		StoragePeerID: storagePeerID,
 		StoragePubKey: storagePubKey,
+		AccountID:     joinResp.GetAccountId(),
 	}, nil
 }
 
@@ -66,7 +82,8 @@ func Admit(
 ) (*sobject.SOGrant, sobject.SOParticipantAddOutcome, sobject.SOParticipantRole, error) {
 	// Enroll the session peer before counting the use, so a failed enrollment
 	// does not burn a use of a limited invite.
-	grant, outcome, role, err := enroll(ctx, result, r.PeerID, r.PubKey)
+	claim := r.AccountClaim()
+	grant, outcome, role, err := enroll(ctx, result, r.PeerID, r.PubKey, claim)
 	if err != nil {
 		return nil, 0, 0, errors.Wrap(err, "enroll participant")
 	}
@@ -74,7 +91,7 @@ func Admit(
 	// The storage peer writes for the session, which never builds on the
 	// checkpointer's edits, so the session leaves the trimming roster.
 	if r.StoragePeerID != r.PeerID {
-		if _, _, _, err := enroll(ctx, result, r.StoragePeerID, r.StoragePubKey); err != nil {
+		if _, _, _, err := enroll(ctx, result, r.StoragePeerID, r.StoragePubKey, claim); err != nil {
 			return nil, 0, 0, errors.Wrap(err, "enroll storage participant")
 		}
 		if _, err := sobject.DropFromSORoster(ctx, result.Host, []string{r.PeerID.String()}, result.OwnerPrivKey); err != nil {

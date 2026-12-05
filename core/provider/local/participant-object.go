@@ -86,7 +86,7 @@ func (a *ProviderAccount) FetchParticipantObject(ctx context.Context, request *P
 		if err != nil {
 			return nil, err
 		}
-		if _, _, _, err := sobject.AddSOParticipant(ctx, local.soHost, id, key, owner.GetPeerID().String(), storage.String(), storagePub, role, "", ""); err != nil {
+		if _, _, _, err := sobject.AddSOParticipant(ctx, local.soHost, id, key, owner.GetPeerID().String(), storage.String(), storagePub, role, "", "", nil); err != nil {
 			return nil, errors.Wrap(err, "add storage identity")
 		}
 		if _, err := sobject.DropFromSORoster(ctx, local.soHost, []string{session.String()}, key); err != nil {

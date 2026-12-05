@@ -244,6 +244,10 @@ message SpaceParticipantInfo {
   .sobject.SOParticipantRole role = 4;
   // IsSelf is true when one of the grouped peers is the current viewer.
   bool is_self = 5;
+  // AccountDisputed is true when AccountId is a claim no provider proves and
+  // more than one storage peer makes it, so the account names no single
+  // member.
+  bool account_disputed = 6;
 }
 
 // SpaceSharingState contains the sharing snapshot for a space.

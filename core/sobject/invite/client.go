@@ -41,7 +41,7 @@ type JoinResult struct {
 //
 // The invitee must already have a session transport running with a child bus
 // that can reach the owner's peer (via signaling/WebRTC). This function:
-// 1. Builds and signs a SOJoinResponse
+// 1. Builds and signs a SOJoinResponse claiming accountID
 // 2. Opens an SRPC stream to the owner on protocol alpha/so-invite
 // 3. Sends AcceptInviteRequest with the raw token
 // 4. Returns the SOGrant from the owner.
@@ -49,6 +49,7 @@ func JoinViaInvite(
 	ctx context.Context,
 	childBus bus.Bus,
 	localPeerID peer.ID,
+	accountID string,
 	inviteePrivKey crypto.PrivKey,
 	storagePrivKey crypto.PrivKey,
 	inviteMsg *sobject.SOInviteMessage,
@@ -63,11 +64,11 @@ func JoinViaInvite(
 	}
 
 	// Build the signed join responses for the session and storage peers.
-	joinResp, err := BuildJoinResponse(inviteMsg.GetInviteId(), inviteePrivKey)
+	joinResp, err := BuildJoinResponse(inviteMsg.GetInviteId(), accountID, inviteePrivKey)
 	if err != nil {
 		return nil, errors.Wrap(err, "build join response")
 	}
-	storageJoinResp, err := BuildJoinResponse(inviteMsg.GetInviteId(), storagePrivKey)
+	storageJoinResp, err := BuildJoinResponse(inviteMsg.GetInviteId(), accountID, storagePrivKey)
 	if err != nil {
 		return nil, errors.Wrap(err, "build storage join response")
 	}
@@ -124,7 +125,9 @@ func WithdrawJoinRequest(ctx context.Context, childBus bus.Bus, localPeerID, own
 
 // BuildJoinResponse constructs and signs a SOJoinResponse for an invite.
 // The invitee calls this with their private key and the invite details.
-func BuildJoinResponse(inviteID string, privKey crypto.PrivKey) (*sobject.SOJoinResponse, error) {
+// accountID is the account the invitee claims, or empty when its provider
+// proves the account itself.
+func BuildJoinResponse(inviteID, accountID string, privKey crypto.PrivKey) (*sobject.SOJoinResponse, error) {
 	// Derive the responder's peer ID.
 	peerID, err := peer.IDFromPrivateKey(privKey)
 	if err != nil {
@@ -143,6 +146,7 @@ func BuildJoinResponse(inviteID string, privKey crypto.PrivKey) (*sobject.SOJoin
 		InviteId:        inviteID,
 		ResponderPeerId: peerID.String(),
 		ResponderPubkey: pubKeyBytes,
+		AccountId:       accountID,
 	}
 	signData, err := unsigned.MarshalVT()
 	if err != nil {

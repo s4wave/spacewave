@@ -49,7 +49,7 @@ func addDevice(t *testing.T, so sobject.SharedObject) *testDevice {
 	}
 	host := so.(sobject.InviteHost)
 	_, _, _, err = sobject.AddSOParticipant(t.Context(), host.GetSOHost(), so.GetSharedObjectID(), host.GetPrivKey(), so.GetPeerID().String(),
-		p.GetPeerID().String(), p.GetPubKey(), sobject.SOParticipantRole_SOParticipantRole_WRITER, "", "")
+		p.GetPeerID().String(), p.GetPubKey(), sobject.SOParticipantRole_SOParticipantRole_WRITER, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

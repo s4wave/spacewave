@@ -435,11 +435,13 @@ func (a *ProviderAccount) startInviteServer(
 	}
 
 	// Enrollment reacquires the Space for the duration of participant mutation.
+	// The cloud proves a member's account, so an invitee's claim is ignored.
 	enrollFn := func(
 		ctx context.Context,
 		result *sobject_invite.InviteLookupResult,
 		inviteePeerID peer.ID,
 		inviteePubKey crypto.PubKey,
+		_ *sobject.SOAccountClaim,
 	) (*sobject.SOGrant, sobject.SOParticipantAddOutcome, sobject.SOParticipantRole, error) {
 		swSO, relSO, err := a.mountSpaceSO(ctx, result.SharedObjectID)
 		if err != nil {

@@ -7,16 +7,6 @@ import (
 	"github.com/s4wave/spacewave/core/sobject"
 )
 
-// ParticipantPresentation contains account labels used by sharing rows.
-type ParticipantPresentation struct {
-	// SelfAccountID is the viewer's account ID.
-	SelfAccountID string
-	// SelfEntityID is the viewer's entity label, shown for its own account.
-	SelfEntityID string
-	// AccountLabels maps account IDs to their entity labels.
-	AccountLabels map[string]string
-}
-
 // ParticipantInfo is the app-facing participant presentation row.
 type ParticipantInfo struct {
 	// AccountID is the participant's account, empty for a bare peer.
@@ -29,6 +19,9 @@ type ParticipantInfo struct {
 	Role sobject.SOParticipantRole
 	// IsSelf is set when one of the peers is the viewer.
 	IsSelf bool
+	// AccountDisputed is set when AccountID is a claim that more than one
+	// storage peer makes, so the account names no single member.
+	AccountDisputed bool
 }
 
 // ViewerRole returns the current viewer's effective participant role.
@@ -49,7 +42,9 @@ func ViewerRole(state *sobject.SOState, peerID string) sobject.SOParticipantRole
 	return role
 }
 
-// BuildParticipantInfo groups participant rows by account or peer identity.
+// BuildParticipantInfo groups participant rows by account or peer identity. A
+// participant's account is its proven entity, else the account it claimed
+// when it joined.
 func BuildParticipantInfo(
 	soState *sobject.SOState,
 	selfPeerID string,
@@ -67,6 +62,7 @@ func BuildParticipantInfo(
 	}
 
 	// Group each participant by account identity, falling back to its peer.
+	disputed := sobject.DisputedAccountClaims(participants)
 	rows := make(map[string]*ParticipantInfo, len(participants))
 	keys := make([]string, 0, len(participants))
 	for _, participant := range participants {
@@ -75,19 +71,26 @@ func BuildParticipantInfo(
 			continue
 		}
 
-		accountID := participant.GetEntityId()
-		key := accountID
-		if key == "" {
+		// A claim is unproven, so it keys its own row and never takes on a
+		// proven entity's row or label.
+		accountID, key := participant.GetEntityId(), participant.GetEntityId()
+		proven := accountID != ""
+		if !proven {
+			accountID = participant.GetAccountClaim().GetAccountId()
+			key = "claim:" + accountID
+		}
+		if accountID == "" {
 			key = "peer:" + peerID
 		}
 
 		row := rows[key]
 		if row == nil {
 			row = &ParticipantInfo{
-				AccountID: accountID,
-				Role:      participant.GetRole(),
+				AccountID:       accountID,
+				Role:            participant.GetRole(),
+				AccountDisputed: disputed[accountID],
 			}
-			if accountID != "" && presentation != nil {
+			if proven && presentation != nil {
 				if label := presentation.AccountLabels[accountID]; label != "" {
 					row.EntityID = label
 				}
@@ -129,6 +132,7 @@ func BuildParticipantInfo(
 // participantSortLabel returns the label a participant row sorts by: its
 // entity, account, or first peer.
 func participantSortLabel(info *ParticipantInfo) string {
+	// Take the first label the row has.
 	if info == nil {
 		return ""
 	}
@@ -154,5 +158,6 @@ func equalParticipantInfo(a *ParticipantInfo, b *ParticipantInfo) bool {
 		a.EntityID == b.EntityID &&
 		a.Role == b.Role &&
 		a.IsSelf == b.IsSelf &&
+		a.AccountDisputed == b.AccountDisputed &&
 		slices.Equal(a.PeerIDs, b.PeerIDs)
 }

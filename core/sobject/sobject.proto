@@ -729,6 +729,22 @@ message SOParticipantConfig {
   // VotingWeight is this device's vote under group control. Zero does not
   // vote. Only writers and owners vote.
   uint32 voting_weight = 5;
+
+  // AccountClaim is the account the participant's redeemer claimed when an
+  // owner admitted it under an invite, or unset. Unlike entity_id, no
+  // provider proves it, so it grants no authority: it names the member only.
+  SOAccountClaim account_claim = 6;
+}
+
+// SOAccountClaim is an account ID a member claimed when it joined, recorded by
+// the admitting owner. The first storage peer to claim an account in a shared
+// object keeps it: an owner refuses the claim from any other storage peer.
+message SOAccountClaim {
+  // AccountId is the claimed account ID.
+  string account_id = 1;
+  // StoragePeerId is the storage peer of the redemption that made the claim.
+  // A session peer and its storage peer record the same one.
+  string storage_peer_id = 2;
 }
 
 // SOCheckpoint is a signed checkpoint: the body's state at a point of the
@@ -1208,4 +1224,9 @@ message SOJoinResponse {
   bytes responder_pubkey = 3;
   // Signature is the responder's signature over this message (without this field).
   .peer.Signature signature = 4;
+  // AccountId is the account the responder claims, signed with the other
+  // fields. A local provider's account ID is a random ID that no key backs, so
+  // an owner records it as the member's account but cannot prove it. Empty
+  // when the provider proves the account itself, as the cloud does.
+  string account_id = 5;
 }

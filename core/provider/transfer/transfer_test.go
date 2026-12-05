@@ -1452,7 +1452,7 @@ func TestLocalMirrorKeepsTargetGrant(t *testing.T) {
 			t.Fatal(err)
 		}
 		host := so.(sobject.InviteHost)
-		_, outcome, _, err := sobject.AddSOParticipant(ctx, host.GetSOHost(), so.GetSharedObjectID(), host.GetPrivKey(), so.GetPeerID().String(), device.GetPeerID().String(), device.GetPubKey(), sobject.SOParticipantRole_SOParticipantRole_OWNER, "", "")
+		_, outcome, _, err := sobject.AddSOParticipant(ctx, host.GetSOHost(), so.GetSharedObjectID(), host.GetPrivKey(), so.GetPeerID().String(), device.GetPeerID().String(), device.GetPubKey(), sobject.SOParticipantRole_SOParticipantRole_OWNER, "", "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}

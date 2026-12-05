@@ -982,11 +982,12 @@ func sharingParticipantInfoToProto(
 			continue
 		}
 		out = append(out, &s4wave_space.SpaceParticipantInfo{
-			AccountId: row.AccountID,
-			EntityId:  row.EntityID,
-			PeerIds:   row.PeerIDs,
-			Role:      row.Role,
-			IsSelf:    row.IsSelf,
+			AccountId:       row.AccountID,
+			EntityId:        row.EntityID,
+			PeerIds:         row.PeerIDs,
+			Role:            row.Role,
+			IsSelf:          row.IsSelf,
+			AccountDisputed: row.AccountDisputed,
 		})
 	}
 	return out

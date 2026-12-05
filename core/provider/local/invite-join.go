@@ -104,6 +104,7 @@ func (a *ProviderAccount) JoinViaInvite(
 		ctx,
 		childBus,
 		st.GetPeerID(),
+		a.GetAccountID(),
 		sessionKey,
 		storageKey,
 		inviteMsg,

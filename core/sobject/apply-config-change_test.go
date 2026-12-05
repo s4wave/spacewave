@@ -2,6 +2,7 @@ package sobject
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/s4wave/spacewave/net/crypto"
@@ -541,6 +542,64 @@ func TestApplyConfigChange(t *testing.T) {
 		err = host.ApplyConfigChange(ctx, entry, nil)
 		if err == nil {
 			t.Fatal("expected cross-entity self-enroll error")
+		}
+	})
+
+	t.Run("reject self-enroll account claim", func(t *testing.T) {
+		// Sign as the new peer of the same entity.
+		newPeerPriv, err := newPeer.GetPrivKey(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Record the owner genesis.
+		genesisEntry := &SOConfigChange{
+			SharedObjectId: mockSharedObjectID,
+			Config: &SharedObjectConfig{
+				Participants: []*SOParticipantConfig{
+					{PeerId: ownerIDStr, Role: SOParticipantRole_SOParticipantRole_OWNER, EntityId: "acct-1"},
+				},
+			},
+			ChangeType: SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_GENESIS,
+		}
+		signConfigChange(t, genesisEntry, ownerPriv)
+		genesisHash, err := HashSOConfigChange(genesisEntry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := &SOState{Config: genesisEntry.GetConfig().CloneVT()}
+		state.Config.ConfigChainHash = genesisHash
+
+		// Host the state and fail on any write.
+		host := NewSOHost(nil, nil, func(_ context.Context, _ string) (SOStateLock, error) {
+			return NewSOStateLock(state, func(_ context.Context, _ *SOState, _ ...*SOConfigChange) error {
+				t.Fatal("should not write a self-enrolled account claim")
+				return nil
+			}, func() {}), nil
+		}, mockSharedObjectID)
+
+		// The peer enrolls itself as the allowed case does, but claims
+		// another member's account, which only an admitting owner records.
+		next := state.GetConfig().CloneVT()
+		next.Participants = append(next.Participants, &SOParticipantConfig{
+			PeerId:       newPeerIDStr,
+			Role:         SOParticipantRole_SOParticipantRole_OWNER,
+			EntityId:     "acct-1",
+			AccountClaim: &SOAccountClaim{AccountId: "acct-v", StoragePeerId: newPeerIDStr},
+		})
+		entry := &SOConfigChange{
+			SharedObjectId: mockSharedObjectID,
+			ConfigSeqno:    1,
+			Config:         next,
+			ChangeType:     SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_SELF_ENROLL_PEER,
+			PreviousHash:   genesisHash,
+		}
+		signConfigChange(t, entry, newPeerPriv)
+
+		// The host refuses the claim.
+		err = host.ApplyConfigChange(ctx, entry, nil)
+		if err == nil || !strings.Contains(err.Error(), "claim an account") {
+			t.Fatalf("got %v, want the self-enroll account claim refusal", err)
 		}
 	})
 }

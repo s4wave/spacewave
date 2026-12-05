@@ -276,6 +276,7 @@ func AddSecretParticipant(
 		role,
 		entityID,
 		"",
+		nil,
 	)
 	return outcome, held, err
 }

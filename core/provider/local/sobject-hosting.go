@@ -212,7 +212,7 @@ func (a *ProviderAccount) enrollSOSession(ctx context.Context, soID string, so *
 			return err
 		}
 		role := sobject.SOParticipantRole_SOParticipantRole_OWNER
-		_, _, _, err = sobject.AddSOParticipant(ctx, so.soHost, soID, so.localPriv, so.localPid.String(), session.String(), pub, role, "", "")
+		_, _, _, err = sobject.AddSOParticipant(ctx, so.soHost, soID, so.localPriv, so.localPid.String(), session.String(), pub, role, "", "", nil)
 		if err != nil {
 			return err
 		}

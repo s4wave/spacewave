@@ -5,6 +5,7 @@ package spacewave_cli
 import (
 	"context"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -356,6 +357,11 @@ func memberPeerIDs(
 		member := members[idx]
 		if member.GetIsSelf() {
 			return nil, nil, errors.Errorf("%s is you; use space leave instead", name)
+		}
+
+		// A disputed account names no single member, so remove by peer.
+		if member.GetAccountDisputed() && !slices.Contains(member.GetPeerIds(), name) {
+			return nil, nil, errors.Errorf("more than one member claims account %s; name a peer instead", name)
 		}
 		for _, peerID := range member.GetPeerIds() {
 			if _, seen := seenPeers[peerID]; !seen {

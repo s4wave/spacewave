@@ -24,8 +24,12 @@ import (
 // localPriv must be the private key of an OWNER in the current config, which
 // the host checks when it verifies the change. localPeerIDStr is the base58
 // peer ID corresponding to localPriv. username is the provider username of
-// entityID, or empty when entityID is empty. A concurrent local change of the
-// config does not fail the addition.
+// entityID, or empty when entityID is empty. claim is the account an admitted
+// invitee claims, or nil. A new participant records it, and the addition is
+// refused with ErrAccountClaimed when another storage peer already holds that
+// account in the config; an existing participant keeps the claim it has. A
+// concurrent local change of the config does not fail the addition, and the
+// claim is checked again on the config the retry reads.
 func AddSOParticipant(
 	ctx context.Context,
 	host *SOHost,
@@ -37,9 +41,10 @@ func AddSOParticipant(
 	role SOParticipantRole,
 	entityID string,
 	username string,
+	claim *SOAccountClaim,
 ) (*SOGrant, SOParticipantAddOutcome, SOParticipantRole, error) {
 	res, err := retryConfigChange(ctx, host, func() (soParticipantAdd, error) {
-		return addSOParticipant(ctx, host, soID, localPriv, localPeerIDStr, targetPeerIDStr, targetPub, role, entityID, username)
+		return addSOParticipant(ctx, host, soID, localPriv, localPeerIDStr, targetPeerIDStr, targetPub, role, entityID, username, claim)
 	})
 	return res.grant, res.outcome, res.held, err
 }
@@ -64,6 +69,7 @@ func addSOParticipant(
 	role SOParticipantRole,
 	entityID string,
 	username string,
+	claim *SOAccountClaim,
 ) (soParticipantAdd, error) {
 	// Reject roles a participant add may not grant.
 	if err := ValidateSOParticipantRole(role, false); err != nil {
@@ -89,13 +95,19 @@ func addSOParticipant(
 		return raiseSOParticipant(ctx, host, state, localPriv, targetPeerIDStr, role)
 	}
 
+	// Refuse an account that another storage peer claimed first.
+	if holder := AccountClaimHolder(currentCfg, claim); holder != "" {
+		return soParticipantAdd{}, errors.Wrapf(ErrAccountClaimed, "account %s is held by storage peer %s", claim.GetAccountId(), holder)
+	}
+
 	// Add the participant, with a vote under group control when its entity
 	// has none.
 	added := &SOParticipantConfig{
-		PeerId:   targetPeerIDStr,
-		Role:     role,
-		EntityId: entityID,
-		Username: username,
+		PeerId:       targetPeerIDStr,
+		Role:         role,
+		EntityId:     entityID,
+		Username:     username,
+		AccountClaim: claim.CloneVT(),
 	}
 	if currentCfg.IsGroupControl() && CanWriteOps(role) && !entityVotes(currentCfg, entityID) {
 		added.VotingWeight = 1

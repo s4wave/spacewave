@@ -75,8 +75,9 @@ func newSpaceLeaveCommand(statePath *string, sessionIdx *uint) *cli.Command {
 // successorPeerID returns the participant peer that name selects as the
 // owner's successor. A peer ID selects itself. An account ID or name selects
 // that member's peer with the highest role, the earliest in configuration
-// order among equals, as the default successor is chosen. The viewer cannot
-// succeed itself.
+// order among equals, as the default successor is chosen. An account that
+// more than one storage peer claims names no single member, so it selects
+// nothing. The viewer cannot succeed itself.
 func successorPeerID(state *s4wave_space.SpaceSharingState, name string) (string, error) {
 	// Find the first member the name selects, as space members remove does.
 	members := state.GetParticipantInfo()
@@ -95,11 +96,18 @@ func successorPeerID(state *s4wave_space.SpaceSharingState, name string) (string
 	if slices.Contains(member.GetPeerIds(), name) {
 		return name, nil
 	}
+	if member.GetAccountDisputed() {
+		return "", errors.Errorf("more than one member claims account %s; name a peer instead", name)
+	}
 
 	// Pick the member's strongest peer.
+	peers := make(map[string]struct{}, len(member.GetPeerIds()))
+	for _, id := range member.GetPeerIds() {
+		peers[id] = struct{}{}
+	}
 	var best *sobject.SOParticipantConfig
 	for _, p := range state.GetParticipants() {
-		if slices.Contains(member.GetPeerIds(), p.GetPeerId()) && p.GetRole() > best.GetRole() {
+		if _, ok := peers[p.GetPeerId()]; ok && p.GetRole() > best.GetRole() {
 			best = p
 		}
 	}

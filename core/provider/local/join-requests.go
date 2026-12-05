@@ -2,6 +2,7 @@ package provider_local
 
 import (
 	"context"
+	"os"
 	"slices"
 
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
@@ -224,15 +225,41 @@ func (a *ProviderAccount) inviteLookupResult(ctx context.Context, so *SharedObje
 	}, nil
 }
 
+// AccountClaimsEnv names the switch that turns off recording the account an
+// invitee claims. Set to "off", an owner admits invitees with no claim, as
+// before claims were recorded: their rows show no account, and the account
+// form of a successor resolves nothing for them. Claims already recorded
+// stay.
+const AccountClaimsEnv = "SPACEWAVE_MEMBER_ACCOUNT_CLAIMS"
+
+// accountClaimsOff selects AccountClaimsEnv's old behavior. It is read once,
+// here, at startup.
+var accountClaimsOff = os.Getenv(AccountClaimsEnv) == "off"
+
 // enrollInvitee adds an invitee to the Space of result at the invite's role
 // under the owner key, and keeps the invitee connected. Local participants
-// have no entity.
+// have no entity, since no key backs a local account ID. The invitee's claim
+// to one is recorded as the member's account instead, unless the owner's own
+// account or another storage peer already holds it.
+//
+// Invariant: a claim names a member and grants nothing. It never sets
+// entity_id, which self-enrollment and group votes trust.
 func (a *ProviderAccount) enrollInvitee(
 	ctx context.Context,
 	result *sobject_invite.InviteLookupResult,
 	inviteePeerID peer.ID,
 	inviteePubKey crypto.PubKey,
+	claim *sobject.SOAccountClaim,
 ) (*sobject.SOGrant, sobject.SOParticipantAddOutcome, sobject.SOParticipantRole, error) {
+	// Drop the claim when the switch is off. Refuse a claim to the owner's own
+	// account, which the owner's rows do not record.
+	if accountClaimsOff {
+		claim = nil
+	}
+	if claim != nil && claim.GetAccountId() == a.GetAccountID() {
+		return nil, 0, 0, errors.Wrap(sobject.ErrAccountClaimed, "invitee claims the owner's account")
+	}
+
 	// Add the invitee under the owner key.
 	ownerPeerID, err := peer.IDFromPrivateKey(result.OwnerPrivKey)
 	if err != nil {
@@ -249,6 +276,7 @@ func (a *ProviderAccount) enrollInvitee(
 		result.Invite.GetRole(),
 		"",
 		"",
+		claim,
 	)
 	if err != nil {
 		return nil, 0, 0, err

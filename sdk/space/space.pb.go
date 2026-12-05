@@ -542,6 +542,10 @@ type SpaceParticipantInfo struct {
 	Role sobject.SOParticipantRole `protobuf:"varint,4,opt,name=role,proto3" json:"role,omitempty"`
 	// IsSelf is true when one of the grouped peers is the current viewer.
 	IsSelf bool `protobuf:"varint,5,opt,name=is_self,json=isSelf,proto3" json:"isSelf,omitempty"`
+	// AccountDisputed is true when AccountId is a claim no provider proves and
+	// more than one storage peer makes it, so the account names no single
+	// member.
+	AccountDisputed bool `protobuf:"varint,6,opt,name=account_disputed,json=accountDisputed,proto3" json:"accountDisputed,omitempty"`
 }
 
 func (x *SpaceParticipantInfo) Reset() {
@@ -581,6 +585,13 @@ func (x *SpaceParticipantInfo) GetRole() sobject.SOParticipantRole {
 func (x *SpaceParticipantInfo) GetIsSelf() bool {
 	if x != nil {
 		return x.IsSelf
+	}
+	return false
+}
+
+func (x *SpaceParticipantInfo) GetAccountDisputed() bool {
+	if x != nil {
+		return x.AccountDisputed
 	}
 	return false
 }
@@ -2460,6 +2471,7 @@ func (m *SpaceParticipantInfo) CloneVT() *SpaceParticipantInfo {
 	r.EntityId = m.EntityId
 	r.Role = m.Role
 	r.IsSelf = m.IsSelf
+	r.AccountDisputed = m.AccountDisputed
 	r.PeerIds = protobuf_go_lite.CloneSlice(m.PeerIds)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -3666,6 +3678,9 @@ func (this *SpaceParticipantInfo) EqualVT(that *SpaceParticipantInfo) bool {
 		return false
 	}
 	if this.IsSelf != that.IsSelf {
+		return false
+	}
+	if this.AccountDisputed != that.AccountDisputed {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -5656,6 +5671,11 @@ func (x *SpaceParticipantInfo) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("isSelf")
 		s.WriteBool(x.IsSelf)
 	}
+	if x.AccountDisputed || s.HasField("accountDisputed") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("accountDisputed")
+		s.WriteBool(x.AccountDisputed)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -5692,6 +5712,9 @@ func (x *SpaceParticipantInfo) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "is_self", "isSelf":
 			s.AddField("is_self")
 			x.IsSelf = s.ReadBool()
+		case "account_disputed", "accountDisputed":
+			s.AddField("account_disputed")
+			x.AccountDisputed = s.ReadBool()
 		}
 	})
 }
@@ -9233,6 +9256,11 @@ func (m *SpaceParticipantInfo) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.AccountDisputed {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.AccountDisputed)
+		i--
+		dAtA[i] = 0x30
+	}
 	if m.IsSelf {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.IsSelf)
 		i--
@@ -11860,6 +11888,7 @@ func (m *SpaceParticipantInfo) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringSlice(1, m.PeerIds)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Role)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.IsSelf)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.AccountDisputed)
 	n += len(m.unknownFields)
 	return n
 }
@@ -12848,6 +12877,10 @@ func (x *SpaceParticipantInfo) MarshalProtoText() string {
 	if x.IsSelf != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "is_self")
 		protobuf_go_lite.TextWriteBool(&sb, x.IsSelf)
+	}
+	if x.AccountDisputed != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "account_disputed")
+		protobuf_go_lite.TextWriteBool(&sb, x.AccountDisputed)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -14931,6 +14964,16 @@ func (m *SpaceParticipantInfo) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.IsSelf = bool(v)
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AccountDisputed", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.AccountDisputed = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 )
 
@@ -19,7 +20,7 @@ func TestBuildJoinResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	resp, err := BuildJoinResponse("inv-123", priv)
+	resp, err := BuildJoinResponse("inv-123", "", priv)
 	if err != nil {
 		t.Fatalf("BuildJoinResponse: %v", err)
 	}
@@ -67,7 +68,7 @@ func TestBuildJoinResponseSignatureContext(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	resp, err := BuildJoinResponse("inv-456", priv)
+	resp, err := BuildJoinResponse("inv-456", "", priv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,5 +88,51 @@ func TestBuildJoinResponseSignatureContext(t *testing.T) {
 	}
 	if valid {
 		t.Fatal("signature should not validate with wrong context")
+	}
+}
+
+// TestValidateRedeemerAccountClaim proves that the account a redeemer claims
+// is signed by both of its peers: the redeemer carries the claim they agree
+// on, and a mismatch or an account rewritten after signing is refused.
+func TestValidateRedeemerAccountClaim(t *testing.T) {
+	ctx := context.Background()
+	keys := make([]crypto.PrivKey, 2)
+	for i := range keys {
+		p, err := peer.NewPeer(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if keys[i], err = p.GetPrivKey(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	build := func(key crypto.PrivKey, accountID string) *sobject.SOJoinResponse {
+		resp, err := BuildJoinResponse("inv-1", accountID, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	// Both peers claim the same account.
+	r, err := ValidateRedeemer(build(keys[0], "acct-a"), build(keys[1], "acct-a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim := r.AccountClaim()
+	if claim.GetAccountId() != "acct-a" || claim.GetStoragePeerId() != r.StoragePeerID.String() {
+		t.Fatalf("claim %v", claim)
+	}
+
+	// The peers claim different accounts.
+	if _, err := ValidateRedeemer(build(keys[0], "acct-a"), build(keys[1], "acct-b")); err == nil {
+		t.Fatal("accepted peers claiming different accounts")
+	}
+
+	// A relay rewrites both claims after signing.
+	session, storage := build(keys[0], "acct-a"), build(keys[1], "acct-a")
+	session.AccountId, storage.AccountId = "acct-v", "acct-v"
+	if _, err := ValidateRedeemer(session, storage); err == nil {
+		t.Fatal("accepted a claim rewritten after signing")
 	}
 }

@@ -562,6 +562,11 @@ func validateSelfEnrollPeerChange(entry *SOConfigChange, cfg *SharedObjectConfig
 		return errors.New("self-enroll may not grant a vote")
 	}
 
+	// Only an admitting owner records an account claim.
+	if addedParticipant.GetAccountClaim() != nil {
+		return errors.New("self-enroll may not claim an account")
+	}
+
 	// The enrolling peer may not rename its entity.
 	if addedParticipant.GetUsername() != EntityUsername(cfg, addedParticipant.GetEntityId()) {
 		return errors.New("self-enroll username must match the entity's recorded username")

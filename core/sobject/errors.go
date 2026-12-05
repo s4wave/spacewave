@@ -119,6 +119,9 @@ var (
 	// will reload after an unknown or refused write. Nothing was written; the
 	// caller writes again on the reloaded mount.
 	ErrMountReloading = errors.New("shared object mount is reloading")
+	// ErrAccountClaimed is returned when an invitee claims an account that
+	// another storage peer already holds in the shared object.
+	ErrAccountClaimed = errors.New("account is claimed by another member")
 )
 
 func init() {

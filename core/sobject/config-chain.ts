@@ -527,6 +527,11 @@ function validateSelfEnrollPeerChange(
     throw deny('self-enroll may not grant a vote')
   }
 
+  // Only an admitting owner records an account claim.
+  if (participant.accountClaim) {
+    throw deny('self-enroll may not claim an account')
+  }
+
   // The enrollment role is bounded by the entity's existing authority.
   let role = SOParticipantRole.SOParticipantRole_UNKNOWN
   let username = ''

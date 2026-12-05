@@ -1,6 +1,8 @@
 package sobject
 
 import (
+	"errors"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -47,7 +49,7 @@ func (s *scaleSpace) join(t testing.TB, p peer.Peer) {
 	id := p.GetPeerID().String()
 	grant, outcome, _, err := AddSOParticipant(
 		t.Context(), s.host, mockSharedObjectID, s.keys[0], s.peers[0].GetPeerID().String(),
-		id, p.GetPubKey(), SOParticipantRole_SOParticipantRole_WRITER, "", "",
+		id, p.GetPubKey(), SOParticipantRole_SOParticipantRole_WRITER, "", "", nil,
 	)
 	if err != nil {
 		t.Fatalf("join %s: %v", id, err)
@@ -188,7 +190,7 @@ func TestAddSOParticipantRaiseNeedsOwner(t *testing.T) {
 
 	// The writer cannot raise the reader.
 	before := (*state).GetConfig().GetConfigChainSeqno()
-	_, outcome, _, err := AddSOParticipant(t.Context(), host, mockSharedObjectID, keys[1], peers[1].GetPeerID().String(), reader, peers[2].GetPubKey(), writer, "", "")
+	_, outcome, _, err := AddSOParticipant(t.Context(), host, mockSharedObjectID, keys[1], peers[1].GetPeerID().String(), reader, peers[2].GetPubKey(), writer, "", "", nil)
 	if err == nil {
 		t.Fatalf("writer raised the reader: outcome %v", outcome)
 	}
@@ -200,7 +202,7 @@ func TestAddSOParticipantRaiseNeedsOwner(t *testing.T) {
 	}
 
 	// The owner raises it.
-	grant, outcome, held, err := AddSOParticipant(t.Context(), host, mockSharedObjectID, keys[0], peers[0].GetPeerID().String(), reader, peers[2].GetPubKey(), writer, "", "")
+	grant, outcome, held, err := AddSOParticipant(t.Context(), host, mockSharedObjectID, keys[0], peers[0].GetPeerID().String(), reader, peers[2].GetPubKey(), writer, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +229,7 @@ func TestAddSOParticipantLowerRoleUnchanged(t *testing.T) {
 	// Add the writer again as a reader.
 	grant, outcome, held, err := AddSOParticipant(
 		t.Context(), space.host, mockSharedObjectID, space.keys[0], space.peers[0].GetPeerID().String(),
-		target, space.peers[1].GetPubKey(), SOParticipantRole_SOParticipantRole_READER, "", "",
+		target, space.peers[1].GetPubKey(), SOParticipantRole_SOParticipantRole_READER, "", "", nil,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -237,5 +239,62 @@ func TestAddSOParticipantLowerRoleUnchanged(t *testing.T) {
 	}
 	if *space.state != before {
 		t.Fatal("lower add wrote a new state")
+	}
+}
+
+// TestAddSOParticipantAccountClaim proves that the first storage peer to claim
+// an account keeps it. Its session and a later session of the same storage
+// peer record the claim. A claimant behind another storage peer is refused
+// with nothing written, so the account never names two members.
+func TestAddSOParticipantAccountClaim(t *testing.T) {
+	// Hold a Space of an owner, with two members' session and storage peers.
+	space := newScaleSpace(t, 6, 1)
+	ownerID := space.peers[0].GetPeerID().String()
+	add := func(p peer.Peer, claim *SOAccountClaim) error {
+		_, _, _, err := AddSOParticipant(
+			t.Context(), space.host, mockSharedObjectID, space.keys[0], ownerID,
+			p.GetPeerID().String(), p.GetPubKey(), SOParticipantRole_SOParticipantRole_WRITER, "", "", claim,
+		)
+		return err
+	}
+	victimSession, victimStorage, victimSession2 := space.peers[1], space.peers[2], space.peers[3]
+	claimantSession, claimantStorage := space.peers[4], space.peers[5]
+	victim := &SOAccountClaim{AccountId: "acct-v", StoragePeerId: victimStorage.GetPeerID().String()}
+
+	// The victim's redemption claims the account from both of its peers, and
+	// a later session of the same storage peer claims it too.
+	for _, p := range []peer.Peer{victimSession, victimStorage, victimSession2} {
+		if err := add(p, victim); err != nil {
+			t.Fatalf("victim peer %s: %v", p.GetPeerID(), err)
+		}
+	}
+
+	// A claimant behind another storage peer is refused from either peer.
+	forged := &SOAccountClaim{AccountId: "acct-v", StoragePeerId: claimantStorage.GetPeerID().String()}
+	before := *space.state
+	for _, p := range []peer.Peer{claimantSession, claimantStorage} {
+		if err := add(p, forged); !errors.Is(err, ErrAccountClaimed) {
+			t.Fatalf("claimant peer %s: got %v, want ErrAccountClaimed", p.GetPeerID(), err)
+		}
+	}
+	if *space.state != before {
+		t.Fatal("a refused claim wrote a new state")
+	}
+
+	// The claim names one member and grants nothing.
+	cfg := (*space.state).GetConfig()
+	if DisputedAccountClaims(cfg.GetParticipants()) != nil {
+		t.Fatal("one storage peer's claim reads as disputed")
+	}
+	for _, p := range cfg.GetParticipants() {
+		if p.GetEntityId() != "" {
+			t.Fatalf("claim set entity %q on %s", p.GetEntityId(), p.GetPeerId())
+		}
+	}
+
+	// A claim that names a proven entity names no single member.
+	withEntity := append(slices.Clone(cfg.GetParticipants()), &SOParticipantConfig{PeerId: "entity-peer", EntityId: "acct-v"})
+	if !DisputedAccountClaims(withEntity)["acct-v"] {
+		t.Fatal("a claim on a proven entity's account reads as undisputed")
 	}
 }

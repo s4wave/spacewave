@@ -191,7 +191,7 @@ func TestReaderRedeemsWriterInviteRaised(t *testing.T) {
 		t.Fatal(err)
 	}
 	ownerID := f.host.(sobject.SharedObject).GetPeerID().String()
-	if _, _, _, err := sobject.AddSOParticipant(ctx, f.host.GetSOHost(), f.invite.GetSharedObjectId(), f.host.GetPrivKey(), ownerID, readerID.String(), readerPub, sobject.SOParticipantRole_SOParticipantRole_READER, "", ""); err != nil {
+	if _, _, _, err := sobject.AddSOParticipant(ctx, f.host.GetSOHost(), f.invite.GetSharedObjectId(), f.host.GetPrivKey(), ownerID, readerID.String(), readerPub, sobject.SOParticipantRole_SOParticipantRole_READER, "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 

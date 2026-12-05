@@ -2173,6 +2173,10 @@ type SOParticipantConfig struct {
 	// VotingWeight is this device's vote under group control. Zero does not
 	// vote. Only writers and owners vote.
 	VotingWeight uint32 `protobuf:"varint,5,opt,name=voting_weight,json=votingWeight,proto3" json:"votingWeight,omitempty"`
+	// AccountClaim is the account the participant's redeemer claimed when an
+	// owner admitted it under an invite, or unset. Unlike entity_id, no
+	// provider proves it, so it grants no authority: it names the member only.
+	AccountClaim *SOAccountClaim `protobuf:"bytes,6,opt,name=account_claim,json=accountClaim,proto3" json:"accountClaim,omitempty"`
 }
 
 func (x *SOParticipantConfig) Reset() {
@@ -2214,6 +2218,45 @@ func (x *SOParticipantConfig) GetVotingWeight() uint32 {
 		return x.VotingWeight
 	}
 	return 0
+}
+
+func (x *SOParticipantConfig) GetAccountClaim() *SOAccountClaim {
+	if x != nil {
+		return x.AccountClaim
+	}
+	return nil
+}
+
+// SOAccountClaim is an account ID a member claimed when it joined, recorded by
+// the admitting owner. The first storage peer to claim an account in a shared
+// object keeps it: an owner refuses the claim from any other storage peer.
+type SOAccountClaim struct {
+	unknownFields []byte
+	// AccountId is the claimed account ID.
+	AccountId string `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"accountId,omitempty"`
+	// StoragePeerId is the storage peer of the redemption that made the claim.
+	// A session peer and its storage peer record the same one.
+	StoragePeerId string `protobuf:"bytes,2,opt,name=storage_peer_id,json=storagePeerId,proto3" json:"storagePeerId,omitempty"`
+}
+
+func (x *SOAccountClaim) Reset() {
+	*x = SOAccountClaim{}
+}
+
+func (*SOAccountClaim) ProtoMessage() {}
+
+func (x *SOAccountClaim) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *SOAccountClaim) GetStoragePeerId() string {
+	if x != nil {
+		return x.StoragePeerId
+	}
+	return ""
 }
 
 // SOCheckpoint is a signed checkpoint: the body's state at a point of the
@@ -3557,6 +3600,11 @@ type SOJoinResponse struct {
 	ResponderPubkey []byte `protobuf:"bytes,3,opt,name=responder_pubkey,json=responderPubkey,proto3" json:"responderPubkey,omitempty"`
 	// Signature is the responder's signature over this message (without this field).
 	Signature *peer.Signature `protobuf:"bytes,4,opt,name=signature,proto3" json:"signature,omitempty"`
+	// AccountId is the account the responder claims, signed with the other
+	// fields. A local provider's account ID is a random ID that no key backs, so
+	// an owner records it as the member's account but cannot prove it. Empty
+	// when the provider proves the account itself, as the cloud does.
+	AccountId string `protobuf:"bytes,5,opt,name=account_id,json=accountId,proto3" json:"accountId,omitempty"`
 }
 
 func (x *SOJoinResponse) Reset() {
@@ -3591,6 +3639,13 @@ func (x *SOJoinResponse) GetSignature() *peer.Signature {
 		return x.Signature
 	}
 	return nil
+}
+
+func (x *SOJoinResponse) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
 }
 
 type SharedObjectListEntry_UdpPeerAddrsEntry struct {
@@ -4385,6 +4440,7 @@ func (m *SOParticipantConfig) CloneVT() *SOParticipantConfig {
 	r.EntityId = m.EntityId
 	r.Username = m.Username
 	r.VotingWeight = m.VotingWeight
+	r.AccountClaim = protobuf_go_lite.CloneVTValue(m.AccountClaim)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -4392,6 +4448,23 @@ func (m *SOParticipantConfig) CloneVT() *SOParticipantConfig {
 }
 
 func (m *SOParticipantConfig) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SOAccountClaim) CloneVT() *SOAccountClaim {
+	if m == nil {
+		return (*SOAccountClaim)(nil)
+	}
+	r := new(SOAccountClaim)
+	r.AccountId = m.AccountId
+	r.StoragePeerId = m.StoragePeerId
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SOAccountClaim) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -4912,6 +4985,7 @@ func (m *SOJoinResponse) CloneVT() *SOJoinResponse {
 	r := new(SOJoinResponse)
 	r.InviteId = m.InviteId
 	r.ResponderPeerId = m.ResponderPeerId
+	r.AccountId = m.AccountId
 	r.ResponderPubkey = protobuf_go_lite.CloneBytes(m.ResponderPubkey)
 	r.Signature = protobuf_go_lite.CloneVTValue(m.Signature)
 	if len(m.unknownFields) > 0 {
@@ -6022,11 +6096,37 @@ func (this *SOParticipantConfig) EqualVT(that *SOParticipantConfig) bool {
 	if this.VotingWeight != that.VotingWeight {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.AccountClaim, that.AccountClaim) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *SOParticipantConfig) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*SOParticipantConfig)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SOAccountClaim) EqualVT(that *SOAccountClaim) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.AccountId != that.AccountId {
+		return false
+	}
+	if this.StoragePeerId != that.StoragePeerId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SOAccountClaim) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SOAccountClaim)
 	if !ok {
 		return false
 	}
@@ -6832,6 +6932,9 @@ func (this *SOJoinResponse) EqualVT(that *SOJoinResponse) bool {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.Signature, that.Signature) {
+		return false
+	}
+	if this.AccountId != that.AccountId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -9815,6 +9918,11 @@ func (x *SOParticipantConfig) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("votingWeight")
 		s.WriteUint32(x.VotingWeight)
 	}
+	if x.AccountClaim != nil || s.HasField("accountClaim") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("accountClaim")
+		x.AccountClaim.MarshalProtoJSON(s.WithField("accountClaim"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -9847,12 +9955,69 @@ func (x *SOParticipantConfig) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "voting_weight", "votingWeight":
 			s.AddField("voting_weight")
 			x.VotingWeight = s.ReadUint32()
+		case "account_claim", "accountClaim":
+			if s.ReadNil() {
+				x.AccountClaim = nil
+				return
+			}
+			x.AccountClaim = &SOAccountClaim{}
+			x.AccountClaim.UnmarshalProtoJSON(s.WithField("account_claim", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the SOParticipantConfig from JSON.
 func (x *SOParticipantConfig) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SOAccountClaim message to JSON.
+func (x *SOAccountClaim) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.AccountId != "" || s.HasField("accountId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("accountId")
+		s.WriteString(x.AccountId)
+	}
+	if x.StoragePeerId != "" || s.HasField("storagePeerId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("storagePeerId")
+		s.WriteString(x.StoragePeerId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SOAccountClaim to JSON.
+func (x *SOAccountClaim) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SOAccountClaim message from JSON.
+func (x *SOAccountClaim) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "account_id", "accountId":
+			s.AddField("account_id")
+			x.AccountId = s.ReadString()
+		case "storage_peer_id", "storagePeerId":
+			s.AddField("storage_peer_id")
+			x.StoragePeerId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SOAccountClaim from JSON.
+func (x *SOAccountClaim) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -12029,6 +12194,11 @@ func (x *SOJoinResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("signature")
 		x.Signature.MarshalProtoJSON(s.WithField("signature"))
 	}
+	if x.AccountId != "" || s.HasField("accountId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("accountId")
+		s.WriteString(x.AccountId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -12062,6 +12232,9 @@ func (x *SOJoinResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.Signature = &peer.Signature{}
 			x.Signature.UnmarshalProtoJSON(s.WithField("signature", true))
+		case "account_id", "accountId":
+			s.AddField("account_id")
+			x.AccountId = s.ReadString()
 		}
 	})
 }
@@ -14154,6 +14327,16 @@ func (m *SOParticipantConfig) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.AccountClaim != nil {
+		size, err := m.AccountClaim.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x32
+	}
 	if m.VotingWeight != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.VotingWeight))
 		i--
@@ -14176,6 +14359,48 @@ func (m *SOParticipantConfig) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	}
 	if len(m.PeerId) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.PeerId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOAccountClaim) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SOAccountClaim) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOAccountClaim) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.StoragePeerId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.StoragePeerId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.AccountId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.AccountId)
 		i--
 		dAtA[i] = 0xa
 	}
@@ -15793,6 +16018,11 @@ func (m *SOJoinResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.AccountId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.AccountId)
+		i--
+		dAtA[i] = 0x2a
+	}
 	if m.Signature != nil {
 		size, err := m.Signature.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -16542,6 +16772,22 @@ func (m *SOParticipantConfig) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.EntityId)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Username)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.VotingWeight)
+	if m.AccountClaim != nil {
+		l = m.AccountClaim.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SOAccountClaim) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.AccountId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.StoragePeerId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -17049,6 +17295,7 @@ func (m *SOJoinResponse) SizeVT() (n int) {
 		l = m.Signature.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.AccountId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -18172,10 +18419,35 @@ func (x *SOParticipantConfig) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "voting_weight")
 		protobuf_go_lite.TextWriteUint(&sb, x.VotingWeight)
 	}
+	if x.AccountClaim != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "account_claim")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.AccountClaim)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *SOParticipantConfig) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SOAccountClaim) MarshalProtoText() string {
+	if x == nil {
+		return "SOAccountClaim {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SOAccountClaim")
+	if x.AccountId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "account_id")
+		protobuf_go_lite.TextWriteString(&sb, x.AccountId)
+	}
+	if x.StoragePeerId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "storage_peer_id")
+		protobuf_go_lite.TextWriteString(&sb, x.StoragePeerId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SOAccountClaim) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -19093,6 +19365,10 @@ func (x *SOJoinResponse) MarshalProtoText() string {
 	if x.Signature != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "signature")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Signature)
+	}
+	if x.AccountId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "account_id")
+		protobuf_go_lite.TextWriteString(&sb, x.AccountId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -21919,6 +22195,84 @@ func (m *SOParticipantConfig) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AccountClaim", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.AccountClaim == nil {
+				m.AccountClaim = &SOAccountClaim{}
+			}
+			if err := m.AccountClaim.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SOAccountClaim) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SOAccountClaim: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SOAccountClaim: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AccountId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.AccountId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field StoragePeerId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.StoragePeerId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -24247,6 +24601,16 @@ func (m *SOJoinResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AccountId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.AccountId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

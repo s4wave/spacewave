@@ -167,7 +167,7 @@ func joinLaneSpace(
 ) string {
 	t.Helper()
 	soID, inviteID, peerID := msg.GetSharedObjectId(), msg.GetInviteId(), sess.GetPeerId().String()
-	joinResp, err := sobject_invite.BuildJoinResponse(inviteID, sess.GetPrivKey())
+	joinResp, err := sobject_invite.BuildJoinResponse(inviteID, "", sess.GetPrivKey())
 	if err != nil {
 		t.Fatal(err)
 	}

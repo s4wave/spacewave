@@ -14,14 +14,16 @@ type inviteLookupFn func(ctx context.Context, tokenHash []byte) (*InviteLookupRe
 
 // enrollFn enrolls a participant after invite verification, raising a lower
 // role to the invite's and never lowering one. Called with the resolved invite
-// context and the invitee's identity. Returns the SOGrant it made, nil when the
-// invitee already held one, the outcome and the role the invitee holds after
-// enrollment.
+// context, the invitee's identity and the account it claims, nil for none. A
+// host whose provider proves accounts itself ignores the claim. Returns the
+// SOGrant it made, nil when the invitee already held one, the outcome and the
+// role the invitee holds after enrollment.
 type enrollFn func(
 	ctx context.Context,
 	result *InviteLookupResult,
 	inviteePeerID peer.ID,
 	inviteePubKey crypto.PubKey,
+	claim *sobject.SOAccountClaim,
 ) (*sobject.SOGrant, sobject.SOParticipantAddOutcome, sobject.SOParticipantRole, error)
 
 // leaveFn commits voluntary departure while retaining the selected native host

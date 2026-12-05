@@ -1773,7 +1773,8 @@ func (r *SessionResource) JoinSpaceViaInvite(
 		const inviteAcceptFastPathTimeout = time.Second
 
 		// Build the cloud join response and decode any targeted invitation.
-		joinResp, err := sobject_invite.BuildJoinResponse(inviteMsg.GetInviteId(), sessionKey)
+		// The cloud proves the account from the session, so it claims none.
+		joinResp, err := sobject_invite.BuildJoinResponse(inviteMsg.GetInviteId(), "", sessionKey)
 		if err != nil {
 			return nil, errors.Wrap(err, "build cloud join response")
 		}

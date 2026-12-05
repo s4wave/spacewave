@@ -1681,6 +1681,12 @@ export interface SOParticipantConfig {
    * vote. Only writers and owners vote.
    */
   votingWeight?: number
+  /**
+   * AccountClaim is the account the participant's redeemer claimed when an
+   * owner admitted it under an invite, or unset. Unlike entity_id, no
+   * provider proves it, so it grants no authority: it names the member only.
+   */
+  accountClaim?: SOAccountClaim
 }
 
 export const SOParticipantConfig: MessageType<SOParticipantConfig> =
@@ -1692,6 +1698,35 @@ export const SOParticipantConfig: MessageType<SOParticipantConfig> =
       [3, 'entity_id', 9],
       [4, 'username', 9],
       [5, 'voting_weight', 13],
+      [6, 'account_claim', 11, 0, SOAccountClaim.codec],
+    ],
+  )
+
+/**
+ * SOAccountClaim is an account ID a member claimed when it joined, recorded by
+ * the admitting owner. The first storage peer to claim an account in a shared
+ * object keeps it: an owner refuses the claim from any other storage peer.
+ *
+ * @generated from message sobject.SOAccountClaim
+ */
+export interface SOAccountClaim {
+  /**
+   * AccountId is the claimed account ID.
+   */
+  accountId?: string
+  /**
+   * StoragePeerId is the storage peer of the redemption that made the claim.
+   * A session peer and its storage peer record the same one.
+   */
+  storagePeerId?: string
+}
+
+export const SOAccountClaim: MessageType<SOAccountClaim> =
+  /* @__PURE__ */ createMessageType<SOAccountClaim>(
+    'sobject.SOAccountClaim',
+    () => [
+      [1, 'account_id', 9],
+      [2, 'storage_peer_id', 9],
     ],
   )
 
@@ -2681,6 +2716,13 @@ export interface SOJoinResponse {
    * Signature is the responder's signature over this message (without this field).
    */
   signature?: Signature
+  /**
+   * AccountId is the account the responder claims, signed with the other
+   * fields. A local provider's account ID is a random ID that no key backs, so
+   * an owner records it as the member's account but cannot prove it. Empty
+   * when the provider proves the account itself, as the cloud does.
+   */
+  accountId?: string
 }
 
 export const SOJoinResponse: MessageType<SOJoinResponse> =
@@ -2691,5 +2733,6 @@ export const SOJoinResponse: MessageType<SOJoinResponse> =
       [2, 'responder_peer_id', 9],
       [3, 'responder_pubkey', 12],
       [4, 'signature', 11, 0, Signature.codec],
+      [5, 'account_id', 9],
     ],
   )

@@ -477,6 +477,12 @@ export interface SpaceParticipantInfo {
    * IsSelf is true when one of the grouped peers is the current viewer.
    */
   isSelf?: boolean
+  /**
+   * AccountDisputed is true when AccountId is a claim no provider proves and
+   * more than one storage peer makes it, so the account names no single
+   * member.
+   */
+  accountDisputed?: boolean
 }
 
 export const SpaceParticipantInfo: MessageType<SpaceParticipantInfo> =
@@ -488,6 +494,7 @@ export const SpaceParticipantInfo: MessageType<SpaceParticipantInfo> =
       [3, 'peer_ids', 9, 1],
       [4, 'role', 14, 0, SOParticipantRole_Enum],
       [5, 'is_self', 8],
+      [6, 'account_disputed', 8],
     ],
   )
 
