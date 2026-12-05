@@ -108,9 +108,22 @@ func (h *Handler) servePluginFs(
 		WithField("path", suffix).
 		Debug("accessing plugin filesystem")
 
+	// Pinned manifest roots are content-addressed and immutable, so emit a
+	// strong ETag and immutable cache header and short-circuit 304 revalidations.
+	if _, manifestRoot, _ := bldr_plugin.ParsePluginArtifactID(pluginID, false); manifestRoot != "" {
+		etag := `"` + manifestRoot + `"`
+		rw.Header().Set("ETag", etag)
+		rw.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		if req.Header.Get("If-None-Match") == etag {
+			rw.WriteHeader(http.StatusNotModified)
+			return
+		}
+	} else {
+		setNoCacheHeaders(rw.Header())
+	}
+
 	// see: plugin/host/controller/plugin-tracker.go distFsID and assetsFsID
 	handler := unixfs_access_http.NewHTTPHandler(req.Context(), h.b, fsID(pluginID), "", "", true)
-	setNoCacheHeaders(rw.Header())
 	req.URL.Path = suffix
 	handler.ServeHTTP(rw, req)
 }

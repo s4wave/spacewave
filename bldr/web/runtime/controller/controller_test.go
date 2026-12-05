@@ -79,6 +79,28 @@ func TestImmutablePluginFilesHTTP(t *testing.T) {
 			if rw.Code != http.StatusOK || rw.Body.String() != want {
 				t.Fatalf("%s: status=%d body=%q, want %q", path, rw.Code, rw.Body.String(), want)
 			}
+			if path == "colors/entry.mjs" {
+				if got := rw.Header().Get("Cache-Control"); got != "no-cache, no-store, must-revalidate" {
+					t.Fatalf("%s: cache-control=%q", path, got)
+				}
+			} else {
+				wantETag := `"` + oldRoot.MarshalString() + `"`
+				if got := rw.Header().Get("ETag"); got != wantETag {
+					t.Fatalf("%s: etag=%q, want %q", path, got, wantETag)
+				}
+				if got := rw.Header().Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
+					t.Fatalf("%s: cache-control=%q", path, got)
+				}
+			}
+		}
+
+		// Verify matching If-None-Match short-circuits with 304 Not Modified.
+		revalReq := httptest.NewRequest(http.MethodGet, prefix+oldID+"/entry.mjs", nil).WithContext(ctx)
+		revalReq.Header.Set("If-None-Match", `"`+oldRoot.MarshalString()+`"`)
+		revalRW := httptest.NewRecorder()
+		runtime.ServeServiceWorkerHTTP(revalRW, revalReq)
+		if revalRW.Code != http.StatusNotModified || revalRW.Body.Len() != 0 {
+			t.Fatalf("%s reval: status=%d body=%q, want 304 empty", oldID, revalRW.Code, revalRW.Body.String())
 		}
 
 		// Check a missing artifact does not fall back to the current plugin.
