@@ -339,20 +339,6 @@ func (c *Controller) Execute(rctx context.Context) (rerr error) {
 	c.pluginInstances.SetContext(ctx, true)
 	defer c.pluginInstances.ClearContext()
 
-	// Retain the materializer for this execution without blocking the host
-	// discovery below that resolves its startup.
-	if matID := c.conf.GetMaterializerPluginId(); matID != "" && !c.conf.GetDisableCopyManifest() {
-		_, matRef, err := c.bus.AddDirective(
-			ctx,
-			bldr_plugin.NewLoadPluginInstanced(matID, c.conf.GetInstanceKey()),
-			nil,
-		)
-		if err != nil {
-			return err
-		}
-		defer matRef.Release()
-	}
-
 	// Watch the plugin host lookup. The state callback delivers the values,
 	// resolver errors and idle flag as one snapshot in the order the lookup
 	// changed, so a set marked settled holds every host reported before idle.

@@ -50,8 +50,7 @@ func TestGoScriptOfflineStartup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Wait for the materializer and completed offline release inventory.
-	waitForMaterializerPluginRunningMark(t, page)
+	// Wait for the completed offline release inventory.
 	if _, err := page.WaitForFunction(`async () => {
 		const cache = await caches.open('bldr-control')
 		const response = await cache.match('/__bldr/browser-release-state.json')
@@ -107,7 +106,6 @@ func TestGoScriptOfflineStartup(t *testing.T) {
 	if _, err := waitForQuickstartDriveContentReady(t, page); err != "" {
 		t.Fatalf("read persisted Drive content offline: %s", err)
 	}
-	waitForMaterializerPluginRunningMark(t, page)
 
 	// Git has not been used in this context. Its first operation must load the
 	// deferred implementation from the completed offline release inventory.
@@ -130,22 +128,5 @@ func TestGoScriptOfflineStartup(t *testing.T) {
 	if err := page.GetByText("This repository has no commits yet.", playwright.PageGetByTextOptions{Exact: new(true)}).WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(browserWaitMS)}); err != nil {
 		dumpPageState(t, page)
 		t.Fatalf("create and open a Git repository on first use offline: %v", err)
-	}
-}
-
-// waitForMaterializerPluginRunningMark waits until the document startup marks
-// record the materializer plugin worker reaching its running state.
-func waitForMaterializerPluginRunningMark(t *testing.T, page playwright.Page) {
-	t.Helper()
-
-	if _, err := page.WaitForFunction(`() => {
-		const marks = globalThis.__swStartupMarks ?? []
-		return marks.some((mark) =>
-			mark.name === 'spacewave.startup.plugin.running' &&
-			mark.detail?.workerId?.startsWith('plugin/bldr-materializer/'),
-		)
-	}`, nil, playwright.PageWaitForFunctionOptions{Timeout: playwright.Float(browserWaitMS)}); err != nil {
-		dumpPageState(t, page)
-		t.Fatalf("materializer plugin running startup mark: %v", err)
 	}
 }
