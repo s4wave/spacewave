@@ -152,6 +152,7 @@ def spacewave_core_config(
         }
     return {
         "goPkgs": core_go_pkgs(),
+        "webPkgs": [GOSCRIPT_SHARED_WEB_PKG],
         "goscriptDeferredFunctions": [
             "github.com/s4wave/spacewave/core/git.NewCreateGitRepoWizardOp",
             "github.com/s4wave/spacewave/core/cdn/v86copy.CopyV86ImageFromCdnWithProgress",
@@ -292,6 +293,11 @@ def e2e_release_wasm_launcher_config(web_go_compiler=None):
         include_release_world=False,
     )
 
+# GoScript shared runtime web package provided by spacewave-core and consumed
+# by non-bootstrap GoScript plugins so V8 shares one compiled bytecode cache.
+GOSCRIPT_SHARED_WEB_PKG = web_pkg("@s4wave/goscript-shared")
+EXCLUDED_GOSCRIPT_SHARED_WEB_PKG = web_pkg("@s4wave/goscript-shared", exclude=True)
+
 # Web packages excluded by JS plugins that consume spacewave-web packages.
 EXCLUDED_WEB_PKGS = [
     web_pkg("@s4wave/web", exclude=True),
@@ -388,6 +394,7 @@ manifest("spacewave-cli-plugin",
         "configSet": {
             "spacewave-cli-plugin": config_entry("plugin/cli", 1),
         },
+        "webPkgs": [EXCLUDED_GOSCRIPT_SHARED_WEB_PKG],
         "platformTypes": {
             "js": {
                 "goCompiler": "GO_COMPILER_GOSCRIPT",
@@ -405,7 +412,7 @@ manifest("spacewave-flowgraph",
         "configSet": {
             "spacewave-flowgraph": config_entry("plugin/flowgraph", 1),
         },
-        "webPkgs": EXCLUDED_WEB_PKGS,
+        "webPkgs": EXCLUDED_WEB_PKGS + [EXCLUDED_GOSCRIPT_SHARED_WEB_PKG],
         "platformTypes": {
             "js": {"goCompiler": "GO_COMPILER_GOSCRIPT"},
         },
@@ -420,6 +427,7 @@ manifest("spacewave-sql",
         "configSet": {
             "spacewave-sql": config_entry("plugin/sql", 1),
         },
+        "webPkgs": [EXCLUDED_GOSCRIPT_SHARED_WEB_PKG],
         "platformTypes": {
             "js": {
                 "goCompiler": "GO_COMPILER_GOSCRIPT",
@@ -455,7 +463,7 @@ manifest("spacewave-wasivm",
         "configSet": {
             "spacewave-wasivm": config_entry("plugin/wasivm", 1),
         },
-        "webPkgs": EXCLUDED_WEB_PKGS,
+        "webPkgs": EXCLUDED_WEB_PKGS + [EXCLUDED_GOSCRIPT_SHARED_WEB_PKG],
         "platformTypes": {
             "js": {"goCompiler": "GO_COMPILER_GOSCRIPT"},
         },
