@@ -16,8 +16,11 @@ import {
   CreateSecretResponse,
   DeleteSecretRequest,
   DeleteSecretResponse,
+  ExecuteQuorumRecoveryRequest,
+  ExecuteQuorumRecoveryResponse,
   FetchPluginRepositoryRequest,
   FetchPluginRepositoryResponse,
+  QuorumHealthState,
   SetSpaceBackfillResponse,
   SetSpaceControlResponse,
   SetSpaceSequencerResponse,
@@ -28,6 +31,7 @@ import {
   SpaceState,
   ValidatePluginRepositoryRequest,
   ValidatePluginRepositoryResponse,
+  WatchQuorumHealthRequest,
   WatchSpaceBackfillRequest,
   WatchSpaceSharingStateRequest,
   WatchSpaceStateRequest,
@@ -225,6 +229,24 @@ export class Space extends Resource {
     abortSignal?: AbortSignal,
   ): Promise<void> {
     await this.service.ApproveSpaceChange({ hash }, abortSignal)
+  }
+
+  // watchQuorumHealth streams quorum reachability and Shamir recovery envelope
+  // status for this Space without polling.
+  public watchQuorumHealth(
+    req?: WatchQuorumHealthRequest,
+    abortSignal?: AbortSignal,
+  ): AsyncIterable<QuorumHealthState> {
+    return this.service.WatchQuorumHealth(req ?? {}, abortSignal)
+  }
+
+  // executeQuorumRecovery unlocks the Space's Shamir recovery envelope in Go
+  // using the supplied threshold share codes and restores control/roster authority.
+  public async executeQuorumRecovery(
+    request: ExecuteQuorumRecoveryRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ExecuteQuorumRecoveryResponse> {
+    return await this.service.ExecuteQuorumRecovery(request, abortSignal)
   }
 
   // accessWorldState accesses the Engine as a WorldState-like interface.

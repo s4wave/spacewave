@@ -32,8 +32,10 @@ import {
 } from '@s4wave/sdk/space/object-uri.js'
 import { SpaceSoMeta } from '@s4wave/core/space/space.pb.js'
 import {
+  QuorumHealthState,
   SpaceSharingState,
   SpaceState,
+  WatchQuorumHealthRequest,
   WatchSpaceSharingStateRequest,
   WatchSpaceStateRequest,
 } from '@s4wave/sdk/space/space.pb.js'
@@ -65,6 +67,7 @@ import { pluginPathPrefix } from '@s4wave/app/urls.js'
 import { useShellTabs, useTabId } from '@s4wave/app/ShellTabContext.js'
 import { SpaceBody } from './SpaceBody.js'
 import { SpaceDetails } from './SpaceDetails.js'
+import { SpaceQuorumBanner } from './SpaceQuorumBanner.js'
 import {
   buildObjectRoutePath,
   SpaceTabContextProvider,
@@ -164,6 +167,16 @@ function useSpaceContainerController() {
     {},
     WatchSpaceSharingStateRequest.equals,
     SpaceSharingState.equals,
+  )
+  const quorumHealthState = useWatchStateRpc(
+    useCallback(
+      (req: WatchQuorumHealthRequest, signal: AbortSignal) =>
+        space?.watchQuorumHealth(req, signal) ?? null,
+      [space],
+    ),
+    {},
+    WatchQuorumHealthRequest.equals,
+    QuorumHealthState.equals,
   )
 
   const canManageSharing = spaceSharingState?.canManage ?? false
@@ -268,6 +281,10 @@ function useSpaceContainerController() {
 
   const handleCloseDetails = useCallback(() => {
     setOpenMenu?.('')
+  }, [setOpenMenu])
+
+  const handleOpenRecovery = useCallback(() => {
+    setOpenMenu?.('sharedObject')
   }, [setOpenMenu])
 
   const spaceName = useMemo(() => {
@@ -459,6 +476,7 @@ function useSpaceContainerController() {
     canRename,
     deleteOpen,
     handleCloseDetails,
+    handleOpenRecovery,
     handleCreateObject,
     handleDeleteClick,
     handleExportClick,
@@ -495,6 +513,7 @@ function useSpaceContainerController() {
     spaceOrgState,
     spaceResource,
     spaceSharingState,
+    quorumHealthState,
     spaceState,
     spaceWorld,
     spaceObjectTargets,
@@ -515,6 +534,7 @@ export function SpaceContainer() {
     canRename,
     deleteOpen,
     handleCloseDetails,
+    handleOpenRecovery,
     handleCreateObject,
     handleDeleteClick,
     handleExportClick,
@@ -551,6 +571,7 @@ export function SpaceContainer() {
     spaceOrgState,
     spaceResource,
     spaceSharingState,
+    quorumHealthState,
     spaceState,
     spaceWorld,
     spaceObjectTargets,
@@ -611,6 +632,8 @@ export function SpaceContainer() {
                 switchObjectAtCurrentPosition={switchObjectAtCurrentPosition}
                 spaceState={routeSpaceState}
                 spaceSharingState={spaceSharingState}
+                quorumHealthState={quorumHealthState}
+                onOpenRecovery={handleOpenRecovery}
                 orgState={spaceOrgState}
                 canDeleteObjects={canDeleteObjects}
                 buildObjectUrls={buildObjectUrls}
@@ -643,6 +666,7 @@ export function SpaceContainer() {
                       onShareSpace={handleSharingClick}
                     />
                     <CreateObjectButton />
+                    <SpaceQuorumBanner />
                     <SpaceTabContextProvider parentPaths={parentPaths}>
                       <SpaceBody />
                     </SpaceTabContextProvider>

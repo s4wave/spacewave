@@ -1835,7 +1835,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/sobject": {
-          "hash": "10d451feda417015e2c095331077732835d8b59d5fa068f5b3177720a86304d8",
+          "hash": "b43c69d636f7fe0c9312863e94503dea30050c88d01d44c63dffb761bf29d195",
           "generatedFiles": [
             "core/sobject/sobject.pb.go",
             "core/sobject/sobject.pb.ts"
@@ -4844,7 +4844,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/space": {
-          "hash": "8815e53beaa3ca7f0faa3aa4c90ea277da039c8c848960c3dd604b70644f0a79",
+          "hash": "8d8f7524e84c3de914108ff8364488775b4b81c9de1644186d372f2c03fbb3f6",
           "generatedFiles": [
             "sdk/space/space.pb.go",
             "sdk/space/space.pb.ts",

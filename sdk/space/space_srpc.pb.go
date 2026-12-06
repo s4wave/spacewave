@@ -90,6 +90,12 @@ type SRPCSpaceResourceServiceClient interface {
 	// ApproveSpaceChange agrees, as a voter, to a change another voter asked the
 	// group for.
 	ApproveSpaceChange(ctx context.Context, in *ApproveSpaceChangeRequest) (*ApproveSpaceChangeResponse, error)
+	// WatchQuorumHealth streams quorum health and Shamir recovery envelope status
+	// for this Space without polling.
+	WatchQuorumHealth(ctx context.Context, in *WatchQuorumHealthRequest) (SRPCSpaceResourceService_WatchQuorumHealthClient, error)
+	// ExecuteQuorumRecovery unlocks the Space's Shamir recovery envelope in Go
+	// using the supplied threshold share codes and restores control/roster authority.
+	ExecuteQuorumRecovery(ctx context.Context, in *ExecuteQuorumRecoveryRequest) (*ExecuteQuorumRecoveryResponse, error)
 	// LinkFolder links a folder on this device to a UnixFS directory of the
 	// Space: each file's Blob references chunks whose bytes stay in the file, and
 	// this device serves them from the file. It streams progress after each
@@ -495,6 +501,48 @@ func (c *srpcSpaceResourceServiceClient) ApproveSpaceChange(ctx context.Context,
 	return out, nil
 }
 
+func (c *srpcSpaceResourceServiceClient) WatchQuorumHealth(ctx context.Context, in *WatchQuorumHealthRequest) (SRPCSpaceResourceService_WatchQuorumHealthClient, error) {
+	stream, err := c.cc.NewStream(ctx, c.serviceID, "WatchQuorumHealth", in)
+	if err != nil {
+		return nil, err
+	}
+	strm := &srpcSpaceResourceService_WatchQuorumHealthClient{stream}
+	// A failed half-close means the call ended; MsgRecv reports its outcome.
+	_ = strm.CloseSend()
+	return strm, nil
+}
+
+type SRPCSpaceResourceService_WatchQuorumHealthClient interface {
+	srpc.Stream
+	Recv() (*QuorumHealthState, error)
+	RecvTo(*QuorumHealthState) error
+}
+
+type srpcSpaceResourceService_WatchQuorumHealthClient struct {
+	srpc.Stream
+}
+
+func (x *srpcSpaceResourceService_WatchQuorumHealthClient) Recv() (*QuorumHealthState, error) {
+	m := new(QuorumHealthState)
+	if err := x.MsgRecv(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (x *srpcSpaceResourceService_WatchQuorumHealthClient) RecvTo(m *QuorumHealthState) error {
+	return x.MsgRecv(m)
+}
+
+func (c *srpcSpaceResourceServiceClient) ExecuteQuorumRecovery(ctx context.Context, in *ExecuteQuorumRecoveryRequest) (*ExecuteQuorumRecoveryResponse, error) {
+	out := new(ExecuteQuorumRecoveryResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "ExecuteQuorumRecovery", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *srpcSpaceResourceServiceClient) LinkFolder(ctx context.Context, in *LinkFolderRequest) (SRPCSpaceResourceService_LinkFolderClient, error) {
 	stream, err := c.cc.NewStream(ctx, c.serviceID, "LinkFolder", in)
 	if err != nil {
@@ -613,6 +661,12 @@ type SRPCSpaceResourceServiceServer interface {
 	// ApproveSpaceChange agrees, as a voter, to a change another voter asked the
 	// group for.
 	ApproveSpaceChange(context.Context, *ApproveSpaceChangeRequest) (*ApproveSpaceChangeResponse, error)
+	// WatchQuorumHealth streams quorum health and Shamir recovery envelope status
+	// for this Space without polling.
+	WatchQuorumHealth(*WatchQuorumHealthRequest, SRPCSpaceResourceService_WatchQuorumHealthStream) error
+	// ExecuteQuorumRecovery unlocks the Space's Shamir recovery envelope in Go
+	// using the supplied threshold share codes and restores control/roster authority.
+	ExecuteQuorumRecovery(context.Context, *ExecuteQuorumRecoveryRequest) (*ExecuteQuorumRecoveryResponse, error)
 	// LinkFolder links a folder on this device to a UnixFS directory of the
 	// Space: each file's Blob references chunks whose bytes stay in the file, and
 	// this device serves them from the file. It streams progress after each
@@ -676,6 +730,8 @@ func (SRPCSpaceResourceServiceHandler) GetMethodIDs() []string {
 		"WatchSpaceBackfill",
 		"SetSpaceRoster",
 		"ApproveSpaceChange",
+		"WatchQuorumHealth",
+		"ExecuteQuorumRecovery",
 		"LinkFolder",
 		"ResetFolderRoot",
 	}
@@ -740,6 +796,10 @@ func (d *SRPCSpaceResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_SetSpaceRoster(d.impl, strm)
 	case "ApproveSpaceChange":
 		return true, d.InvokeMethod_ApproveSpaceChange(d.impl, strm)
+	case "WatchQuorumHealth":
+		return true, d.InvokeMethod_WatchQuorumHealth(d.impl, strm)
+	case "ExecuteQuorumRecovery":
+		return true, d.InvokeMethod_ExecuteQuorumRecovery(d.impl, strm)
 	case "LinkFolder":
 		return true, d.InvokeMethod_LinkFolder(d.impl, strm)
 	case "ResetFolderRoot":
@@ -1021,6 +1081,27 @@ func (SRPCSpaceResourceServiceHandler) InvokeMethod_ApproveSpaceChange(impl SRPC
 		return err
 	}
 	out, err := impl.ApproveSpaceChange(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCSpaceResourceServiceHandler) InvokeMethod_WatchQuorumHealth(impl SRPCSpaceResourceServiceServer, strm srpc.Stream) error {
+	req := new(WatchQuorumHealthRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	serverStrm := &srpcSpaceResourceService_WatchQuorumHealthStream{strm}
+	return impl.WatchQuorumHealth(req, serverStrm)
+}
+
+func (SRPCSpaceResourceServiceHandler) InvokeMethod_ExecuteQuorumRecovery(impl SRPCSpaceResourceServiceServer, strm srpc.Stream) error {
+	req := new(ExecuteQuorumRecoveryRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.ExecuteQuorumRecovery(strm.Context(), req)
 	if err != nil {
 		return err
 	}
@@ -1349,6 +1430,37 @@ type SRPCSpaceResourceService_ApproveSpaceChangeStream interface {
 }
 
 type srpcSpaceResourceService_ApproveSpaceChangeStream struct {
+	srpc.Stream
+}
+
+type SRPCSpaceResourceService_WatchQuorumHealthStream interface {
+	srpc.Stream
+	Send(*QuorumHealthState) error
+	SendAndClose(*QuorumHealthState) error
+}
+
+type srpcSpaceResourceService_WatchQuorumHealthStream struct {
+	srpc.Stream
+}
+
+func (x *srpcSpaceResourceService_WatchQuorumHealthStream) Send(m *QuorumHealthState) error {
+	return x.MsgSend(m)
+}
+
+func (x *srpcSpaceResourceService_WatchQuorumHealthStream) SendAndClose(m *QuorumHealthState) error {
+	if m != nil {
+		if err := x.MsgSend(m); err != nil {
+			return err
+		}
+	}
+	return x.CloseSend()
+}
+
+type SRPCSpaceResourceService_ExecuteQuorumRecoveryStream interface {
+	srpc.Stream
+}
+
+type srpcSpaceResourceService_ExecuteQuorumRecoveryStream struct {
 	srpc.Stream
 }
 

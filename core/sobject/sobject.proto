@@ -486,6 +486,10 @@ message SharedObjectConfig {
   // hash, at most 8, kept until the checkpoint covers them. Replay refuses
   // each one, whatever its outcome would be.
   repeated SOSkippedOperation skipped_operations = 17;
+
+  // QuorumRecovery holds the Shamir-split recovery envelope whose threshold
+  // shares unlock recovery_peer_id to restore control when group quorum is lost.
+  SOQuorumRecoveryEnvelope quorum_recovery = 18;
 }
 
 // SOSkippedOperation is an operation the config skips: every replica refuses
@@ -622,6 +626,9 @@ enum SOConfigChangeType {
   // SO_CONFIG_CHANGE_TYPE_SKIP_OPERATION skips an operation replay waits at.
   // See SOSkippedOperation.
   SO_CONFIG_CHANGE_TYPE_SKIP_OPERATION = 13;
+  // SO_CONFIG_CHANGE_TYPE_RECOVER_QUORUM restores control after quorum loss,
+  // signed by the recovery authority key unlocked from quorum_recovery.
+  SO_CONFIG_CHANGE_TYPE_RECOVER_QUORUM = 14;
 }
 
 // SORevocationReason describes why a participant was removed.
@@ -1068,6 +1075,31 @@ message SOEntityRecoveryMaterial {
   SOParticipantRole role = 2;
   // GrantInner is the current grant material used to mint a peer grant.
   SOGrantInner grant_inner = 3;
+}
+
+// SOQuorumRecoveryEnvelope holds a Shamir-split net/envelope payload sealing
+// the Space's recovery authority private key. Persisted in SharedObjectConfig
+// so every peer verifies recovery_peer_id without cloud involvement.
+message SOQuorumRecoveryEnvelope {
+  // RecoveryPeerId is the peer ID of the recovery authority key sealed inside.
+  string recovery_peer_id = 1;
+  // EnvelopeId identifies the sealed net/envelope instance.
+  string envelope_id = 2;
+  // Threshold is the CIRCL Shamir polynomial degree (threshold + 1 shares needed).
+  uint32 threshold = 3;
+  // TotalShares is the total number of Shamir share keys generated.
+  uint32 total_shares = 4;
+  // EnvelopeData is the marshaled net/envelope.Envelope protobuf.
+  bytes envelope_data = 5;
+}
+
+// SOQuorumRecoveryMaterial is the decrypted payload sealed inside
+// SOQuorumRecoveryEnvelope. Never persisted or logged in plaintext.
+message SOQuorumRecoveryMaterial {
+  // SharedObjectId binds the recovery key to one SharedObject.
+  string shared_object_id = 1;
+  // RecoveryPrivKeyPem is the PEM-encoded private key for recovery_peer_id.
+  bytes recovery_priv_key_pem = 2;
 }
 
 // SOInvite is a pending invite on a SharedObject.

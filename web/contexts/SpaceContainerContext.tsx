@@ -1,6 +1,10 @@
 import React, { createContext, use, useMemo, type ReactNode } from 'react'
 import type { WatchOrganizationStateResponse } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
-import { SpaceSharingState, SpaceState } from '@s4wave/sdk/space/space.pb.js'
+import {
+  QuorumHealthState,
+  SpaceSharingState,
+  SpaceState,
+} from '@s4wave/sdk/space/space.pb.js'
 import { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
 import type { SpaceObjectTargets } from '@s4wave/web/space/object-tree.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
@@ -37,6 +41,10 @@ export interface SpaceContainerContextValue {
   spaceState: SpaceState
   // spaceSharingState is the combined sharing snapshot for the space.
   spaceSharingState?: SpaceSharingState | null
+  // quorumHealthState is the live quorum reachability and recovery status.
+  quorumHealthState?: QuorumHealthState | null
+  // onOpenRecovery opens Space Settings directly to the Recovery section.
+  onOpenRecovery?: () => void
   // orgState is the combined organization snapshot for the owning org, if any.
   orgState?: WatchOrganizationStateResponse | null
   // canDeleteObjects is true when the current participant can apply object mutations.
@@ -80,6 +88,8 @@ const Provider: React.FC<
   spaceName,
   spaceState,
   spaceSharingState,
+  quorumHealthState,
+  onOpenRecovery,
   orgState,
   canDeleteObjects,
   spaceWorldResource,
@@ -100,6 +110,8 @@ const Provider: React.FC<
       spaceName,
       spaceState,
       spaceSharingState,
+      quorumHealthState,
+      onOpenRecovery,
       orgState,
       canDeleteObjects,
       spaceWorldResource,
@@ -119,6 +131,8 @@ const Provider: React.FC<
       spaceName,
       spaceState,
       spaceSharingState,
+      quorumHealthState,
+      onOpenRecovery,
       orgState,
       canDeleteObjects,
       spaceWorldResource,

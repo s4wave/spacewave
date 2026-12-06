@@ -1650,6 +1650,23 @@ func (s *SharedObject) ApproveConfigChange(ctx context.Context, hash []byte) err
 	return sobject.ApproveSOConfigChange(ctx, s.GetSOHost(), hash, s.privKey)
 }
 
+// ExecuteQuorumRecovery unlocks the Space's Shamir recovery envelope and
+// commits a SO_CONFIG_CHANGE_TYPE_RECOVER_QUORUM config change.
+func (s *SharedObject) ExecuteQuorumRecovery(
+	ctx context.Context,
+	shares []string,
+	removePeerIDs []string,
+	targetControl sobject.SOControl,
+) (*sobject.QuorumRecoveryResult, error) {
+	var res *sobject.QuorumRecoveryResult
+	err := s.retryConfigConflicts(ctx, func() error {
+		var rerr error
+		res, rerr = sobject.RecoverSOQuorum(ctx, s.GetSOHost(), shares, removePeerIDs, targetControl)
+		return rerr
+	})
+	return res, err
+}
+
 // GetProviderSequencer returns the peer ID Spacewave Cloud signs the shared
 // object's order with.
 func (s *SharedObject) GetProviderSequencer(ctx context.Context) (string, error) {
@@ -1692,4 +1709,5 @@ var (
 	_ sobject.RosterHost                 = (*SharedObject)(nil)
 	_ sobject.SequencerHost              = (*SharedObject)(nil)
 	_ sobject.ControlHost                = (*SharedObject)(nil)
+	_ sobject.QuorumRecoveryHost         = (*SharedObject)(nil)
 )

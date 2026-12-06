@@ -11,6 +11,7 @@ import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContex
 import { applySpaceIndexPath } from './space-settings.js'
 import { SpaceBackfillSection } from './SpaceBackfillSection.js'
 import { SpaceControlSection } from './SpaceControlSection.js'
+import { SpaceRecoverySection } from './SpaceRecoverySection.js'
 import { SpaceSyncSection } from './SpaceSyncSection.js'
 
 interface SpaceSettingsEditorProps {
@@ -131,6 +132,7 @@ export function SpaceSettingsEditor({
       </InfoCard>
       <SpaceSyncSection />
       <SpaceControlSection />
+      <SpaceRecoverySection />
       <SpaceBackfillSection />
       <button
         type="button"

@@ -102,6 +102,14 @@ service SpaceResourceService {
   // group for.
   rpc ApproveSpaceChange(ApproveSpaceChangeRequest) returns (ApproveSpaceChangeResponse) {}
 
+  // WatchQuorumHealth streams quorum health and Shamir recovery envelope status
+  // for this Space without polling.
+  rpc WatchQuorumHealth(WatchQuorumHealthRequest) returns (stream QuorumHealthState) {}
+
+  // ExecuteQuorumRecovery unlocks the Space's Shamir recovery envelope in Go
+  // using the supplied threshold share codes and restores control/roster authority.
+  rpc ExecuteQuorumRecovery(ExecuteQuorumRecoveryRequest) returns (ExecuteQuorumRecoveryResponse) {}
+
   // LinkFolder links a folder on this device to a UnixFS directory of the
   // Space: each file's Blob references chunks whose bytes stay in the file, and
   // this device serves them from the file. It streams progress after each
@@ -772,4 +780,61 @@ message ProcessBindingInfo {
   bool approved = 3;
   // DecidedAt is the time the binding state was last changed.
   .google.protobuf.Timestamp decided_at = 4;
+}
+
+// WatchQuorumHealthRequest watches quorum health for this mounted Space.
+message WatchQuorumHealthRequest {}
+
+// QuorumHealthState reports whether group quorum is currently reachable and
+// whether a Shamir recovery envelope is configured for this Space.
+message QuorumHealthState {
+  // Control is who currently controls the Space (owner or group).
+  SpaceControl control = 1;
+  // QuorumUp is true when owner control is active or reachable voter weight
+  // exceeds two thirds of total weight.
+  bool quorum_up = 2;
+  // Degraded is true when the Space is under group control and quorum is lost.
+  bool degraded = 3;
+  // LocalWritesEnabled is always true for writable participants: local data
+  // writes continue even while quorum is degraded.
+  bool local_writes_enabled = 4;
+  // TotalWeight is the total voting weight across all voters.
+  uint64 total_weight = 5;
+  // QuorumWeight is the minimum voting weight needed for a group decision.
+  uint64 quorum_weight = 6;
+  // ReachableWeight is the voting weight of this device plus connected voters.
+  uint64 reachable_weight = 7;
+  // HasRecoveryEnvelope is true when a Shamir recovery envelope is bound in config.
+  bool has_recovery_envelope = 8;
+  // RecoveryEnvelopeId identifies the bound Shamir recovery envelope.
+  string recovery_envelope_id = 9;
+  // SharesNeeded is the minimum number of Shamir shares required to unlock recovery.
+  uint32 shares_needed = 10;
+  // TotalShares is the total number of Shamir shares generated for the envelope.
+  uint32 total_shares = 11;
+  // UnreachableVoterPeerIds lists voting peers that are not currently connected.
+  repeated string unreachable_voter_peer_ids = 12;
+}
+
+// ExecuteQuorumRecoveryRequest supplies Shamir recovery shares to restore
+// roster and checkpoint authority after device loss.
+message ExecuteQuorumRecoveryRequest {
+  // Shares are the user-supplied Shamir share codes. Never persisted or logged.
+  repeated string shares = 1;
+  // RemovePeerIds are optional lost participant peer IDs to remove during recovery.
+  repeated string remove_peer_ids = 2;
+  // TargetControl is the control mode after recovery (defaults to OWNER).
+  SpaceControl target_control = 3;
+}
+
+// ExecuteQuorumRecoveryResponse reports recovery progress or completion.
+message ExecuteQuorumRecoveryResponse {
+  // Recovered is true when the recovery config change committed.
+  bool recovered = 1;
+  // SharesAvailable is how many valid Shamir shares were unlocked from the request.
+  uint32 shares_available = 2;
+  // SharesNeeded is the threshold number of shares required to unlock recovery.
+  uint32 shares_needed = 3;
+  // ConfigChainSeqno is the new config chain sequence number after recovery.
+  uint64 config_chain_seqno = 4;
 }

@@ -425,6 +425,12 @@ export enum SOConfigChangeType {
    * See SOSkippedOperation.
    */
   SO_CONFIG_CHANGE_TYPE_SKIP_OPERATION = 13,
+
+  /**
+   * SO_CONFIG_CHANGE_TYPE_RECOVER_QUORUM restores control after quorum loss,
+   * signed by the recovery authority key unlocked from quorum_recovery.
+   */
+  SO_CONFIG_CHANGE_TYPE_RECOVER_QUORUM = 14,
 }
 
 export const SOConfigChangeType_Enum = /* @__PURE__ */ createEnumType(
@@ -444,6 +450,7 @@ export const SOConfigChangeType_Enum = /* @__PURE__ */ createEnumType(
     [11, 'SO_CONFIG_CHANGE_TYPE_SET_CONTROL'],
     [12, 'SO_CONFIG_CHANGE_TYPE_MERGE'],
     [13, 'SO_CONFIG_CHANGE_TYPE_SKIP_OPERATION'],
+    [14, 'SO_CONFIG_CHANGE_TYPE_RECOVER_QUORUM'],
   ],
 )
 
@@ -1264,6 +1271,11 @@ export interface SharedObjectConfig {
    * each one, whatever its outcome would be.
    */
   skippedOperations?: SOSkippedOperation[]
+  /**
+   * QuorumRecovery holds the Shamir-split recovery envelope whose threshold
+   * shares unlock recovery_peer_id to restore control when group quorum is lost.
+   */
+  quorumRecovery?: SOQuorumRecoveryEnvelope
 }
 
 export const SharedObjectConfig: MessageType<SharedObjectConfig> =
@@ -1279,6 +1291,7 @@ export const SharedObjectConfig: MessageType<SharedObjectConfig> =
       [15, 'control', 14, 0, SOControl_Enum],
       [16, 'sealed_checkpoint', 11, 0, SOCheckpointHead.codec],
       [17, 'skipped_operations', 11, 1, SOSkippedOperation.codec],
+      [18, 'quorum_recovery', 11, 0, SOQuorumRecoveryEnvelope.codec],
     ],
   )
 
@@ -2362,6 +2375,74 @@ export const SOEntityRecoveryMaterial: MessageType<SOEntityRecoveryMaterial> =
       [1, 'entity_id', 9],
       [2, 'role', 14, 0, SOParticipantRole_Enum],
       [3, 'grant_inner', 11, 0, SOGrantInner.codec],
+    ],
+  )
+
+/**
+ * SOQuorumRecoveryEnvelope holds a Shamir-split net/envelope payload sealing
+ * the Space's recovery authority private key. Persisted in SharedObjectConfig
+ * so every peer verifies recovery_peer_id without cloud involvement.
+ *
+ * @generated from message sobject.SOQuorumRecoveryEnvelope
+ */
+export interface SOQuorumRecoveryEnvelope {
+  /**
+   * RecoveryPeerId is the peer ID of the recovery authority key sealed inside.
+   */
+  recoveryPeerId?: string
+  /**
+   * EnvelopeId identifies the sealed net/envelope instance.
+   */
+  envelopeId?: string
+  /**
+   * Threshold is the CIRCL Shamir polynomial degree (threshold + 1 shares needed).
+   */
+  threshold?: number
+  /**
+   * TotalShares is the total number of Shamir share keys generated.
+   */
+  totalShares?: number
+  /**
+   * EnvelopeData is the marshaled net/envelope.Envelope protobuf.
+   */
+  envelopeData?: Uint8Array
+}
+
+export const SOQuorumRecoveryEnvelope: MessageType<SOQuorumRecoveryEnvelope> =
+  /* @__PURE__ */ createMessageType<SOQuorumRecoveryEnvelope>(
+    'sobject.SOQuorumRecoveryEnvelope',
+    () => [
+      [1, 'recovery_peer_id', 9],
+      [2, 'envelope_id', 9],
+      [3, 'threshold', 13],
+      [4, 'total_shares', 13],
+      [5, 'envelope_data', 12],
+    ],
+  )
+
+/**
+ * SOQuorumRecoveryMaterial is the decrypted payload sealed inside
+ * SOQuorumRecoveryEnvelope. Never persisted or logged in plaintext.
+ *
+ * @generated from message sobject.SOQuorumRecoveryMaterial
+ */
+export interface SOQuorumRecoveryMaterial {
+  /**
+   * SharedObjectId binds the recovery key to one SharedObject.
+   */
+  sharedObjectId?: string
+  /**
+   * RecoveryPrivKeyPem is the PEM-encoded private key for recovery_peer_id.
+   */
+  recoveryPrivKeyPem?: Uint8Array
+}
+
+export const SOQuorumRecoveryMaterial: MessageType<SOQuorumRecoveryMaterial> =
+  /* @__PURE__ */ createMessageType<SOQuorumRecoveryMaterial>(
+    'sobject.SOQuorumRecoveryMaterial',
+    () => [
+      [1, 'shared_object_id', 9],
+      [2, 'recovery_priv_key_pem', 12],
     ],
   )
 

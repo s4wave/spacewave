@@ -1869,3 +1869,160 @@ export const ProcessBindingInfo: MessageType<ProcessBindingInfo> =
       [4, 'decided_at', 11, 0, Timestamp.codec],
     ],
   )
+
+/**
+ * WatchQuorumHealthRequest watches quorum health for this mounted Space.
+ *
+ * @generated from message s4wave.space.WatchQuorumHealthRequest
+ */
+export interface WatchQuorumHealthRequest {}
+
+export const WatchQuorumHealthRequest: MessageType<WatchQuorumHealthRequest> =
+  /* @__PURE__ */ createMessageType<WatchQuorumHealthRequest>(
+    's4wave.space.WatchQuorumHealthRequest',
+    () => [],
+  )
+
+/**
+ * QuorumHealthState reports whether group quorum is currently reachable and
+ * whether a Shamir recovery envelope is configured for this Space.
+ *
+ * @generated from message s4wave.space.QuorumHealthState
+ */
+export interface QuorumHealthState {
+  /**
+   * Control is who currently controls the Space (owner or group).
+   */
+  control?: SpaceControl
+  /**
+   * QuorumUp is true when owner control is active or reachable voter weight
+   * exceeds two thirds of total weight.
+   */
+  quorumUp?: boolean
+  /**
+   * Degraded is true when the Space is under group control and quorum is lost.
+   */
+  degraded?: boolean
+  /**
+   * LocalWritesEnabled is always true for writable participants: local data
+   * writes continue even while quorum is degraded.
+   */
+  localWritesEnabled?: boolean
+  /**
+   * TotalWeight is the total voting weight across all voters.
+   */
+  totalWeight?: bigint
+  /**
+   * QuorumWeight is the minimum voting weight needed for a group decision.
+   */
+  quorumWeight?: bigint
+  /**
+   * ReachableWeight is the voting weight of this device plus connected voters.
+   */
+  reachableWeight?: bigint
+  /**
+   * HasRecoveryEnvelope is true when a Shamir recovery envelope is bound in config.
+   */
+  hasRecoveryEnvelope?: boolean
+  /**
+   * RecoveryEnvelopeId identifies the bound Shamir recovery envelope.
+   */
+  recoveryEnvelopeId?: string
+  /**
+   * SharesNeeded is the minimum number of Shamir shares required to unlock recovery.
+   */
+  sharesNeeded?: number
+  /**
+   * TotalShares is the total number of Shamir shares generated for the envelope.
+   */
+  totalShares?: number
+  /**
+   * UnreachableVoterPeerIds lists voting peers that are not currently connected.
+   */
+  unreachableVoterPeerIds?: string[]
+}
+
+export const QuorumHealthState: MessageType<QuorumHealthState> =
+  /* @__PURE__ */ createMessageType<QuorumHealthState>(
+    's4wave.space.QuorumHealthState',
+    () => [
+      [1, 'control', 14, 0, SpaceControl_Enum],
+      [2, 'quorum_up', 8],
+      [3, 'degraded', 8],
+      [4, 'local_writes_enabled', 8],
+      [5, 'total_weight', 4],
+      [6, 'quorum_weight', 4],
+      [7, 'reachable_weight', 4],
+      [8, 'has_recovery_envelope', 8],
+      [9, 'recovery_envelope_id', 9],
+      [10, 'shares_needed', 13],
+      [11, 'total_shares', 13],
+      [12, 'unreachable_voter_peer_ids', 9, 1],
+    ],
+  )
+
+/**
+ * ExecuteQuorumRecoveryRequest supplies Shamir recovery shares to restore
+ * roster and checkpoint authority after device loss.
+ *
+ * @generated from message s4wave.space.ExecuteQuorumRecoveryRequest
+ */
+export interface ExecuteQuorumRecoveryRequest {
+  /**
+   * Shares are the user-supplied Shamir share codes. Never persisted or logged.
+   */
+  shares?: string[]
+  /**
+   * RemovePeerIds are optional lost participant peer IDs to remove during recovery.
+   */
+  removePeerIds?: string[]
+  /**
+   * TargetControl is the control mode after recovery (defaults to OWNER).
+   */
+  targetControl?: SpaceControl
+}
+
+export const ExecuteQuorumRecoveryRequest: MessageType<ExecuteQuorumRecoveryRequest> =
+  /* @__PURE__ */ createMessageType<ExecuteQuorumRecoveryRequest>(
+    's4wave.space.ExecuteQuorumRecoveryRequest',
+    () => [
+      [1, 'shares', 9, 1],
+      [2, 'remove_peer_ids', 9, 1],
+      [3, 'target_control', 14, 0, SpaceControl_Enum],
+    ],
+  )
+
+/**
+ * ExecuteQuorumRecoveryResponse reports recovery progress or completion.
+ *
+ * @generated from message s4wave.space.ExecuteQuorumRecoveryResponse
+ */
+export interface ExecuteQuorumRecoveryResponse {
+  /**
+   * Recovered is true when the recovery config change committed.
+   */
+  recovered?: boolean
+  /**
+   * SharesAvailable is how many valid Shamir shares were unlocked from the request.
+   */
+  sharesAvailable?: number
+  /**
+   * SharesNeeded is the threshold number of shares required to unlock recovery.
+   */
+  sharesNeeded?: number
+  /**
+   * ConfigChainSeqno is the new config chain sequence number after recovery.
+   */
+  configChainSeqno?: bigint
+}
+
+export const ExecuteQuorumRecoveryResponse: MessageType<ExecuteQuorumRecoveryResponse> =
+  /* @__PURE__ */ createMessageType<ExecuteQuorumRecoveryResponse>(
+    's4wave.space.ExecuteQuorumRecoveryResponse',
+    () => [
+      [1, 'recovered', 8],
+      [2, 'shares_available', 13],
+      [3, 'shares_needed', 13],
+      [4, 'config_chain_seqno', 4],
+    ],
+  )

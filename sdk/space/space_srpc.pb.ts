@@ -19,6 +19,8 @@ import {
   CreateSecretResponse,
   DeleteSecretRequest,
   DeleteSecretResponse,
+  ExecuteQuorumRecoveryRequest,
+  ExecuteQuorumRecoveryResponse,
   FetchPluginRepositoryRequest,
   FetchPluginRepositoryResponse,
   HoldNodeTypePluginsRequest,
@@ -30,6 +32,7 @@ import {
   MountSpaceContentsRequest,
   MountSpaceContentsResponse,
   OpenPluginFrontendResponse,
+  QuorumHealthState,
   ReadSecretPayloadRequest,
   ReadSecretPayloadResponse,
   RemoveSpacePluginRequest,
@@ -56,6 +59,7 @@ import {
   ValidatePluginRepositoryResponse,
   WatchProcessBindingsRequest,
   WatchProcessBindingsResponse,
+  WatchQuorumHealthRequest,
   WatchSpaceBackfillRequest,
   WatchSpaceContentsStateRequest,
   WatchSpaceSharingStateRequest,
@@ -363,6 +367,30 @@ export const SpaceResourceServiceDefinition = {
       kind: MethodKind.Unary,
     },
     /**
+     * WatchQuorumHealth streams quorum health and Shamir recovery envelope status
+     * for this Space without polling.
+     *
+     * @generated from rpc s4wave.space.SpaceResourceService.WatchQuorumHealth
+     */
+    WatchQuorumHealth: {
+      name: 'WatchQuorumHealth',
+      I: WatchQuorumHealthRequest,
+      O: QuorumHealthState,
+      kind: MethodKind.ServerStreaming,
+    },
+    /**
+     * ExecuteQuorumRecovery unlocks the Space's Shamir recovery envelope in Go
+     * using the supplied threshold share codes and restores control/roster authority.
+     *
+     * @generated from rpc s4wave.space.SpaceResourceService.ExecuteQuorumRecovery
+     */
+    ExecuteQuorumRecovery: {
+      name: 'ExecuteQuorumRecovery',
+      I: ExecuteQuorumRecoveryRequest,
+      O: ExecuteQuorumRecoveryResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
      * LinkFolder links a folder on this device to a UnixFS directory of the
      * Space: each file's Blob references chunks whose bytes stay in the file, and
      * this device serves them from the file. It streams progress after each
@@ -654,6 +682,28 @@ export interface SpaceResourceService {
     request: ApproveSpaceChangeRequest,
     abortSignal?: AbortSignal,
   ): Promise<ApproveSpaceChangeResponse>
+
+  /**
+   * WatchQuorumHealth streams quorum health and Shamir recovery envelope status
+   * for this Space without polling.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.WatchQuorumHealth
+   */
+  WatchQuorumHealth(
+    request: WatchQuorumHealthRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<QuorumHealthState>
+
+  /**
+   * ExecuteQuorumRecovery unlocks the Space's Shamir recovery envelope in Go
+   * using the supplied threshold share codes and restores control/roster authority.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.ExecuteQuorumRecovery
+   */
+  ExecuteQuorumRecovery(
+    request: ExecuteQuorumRecoveryRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ExecuteQuorumRecoveryResponse>
 
   /**
    * LinkFolder links a folder on this device to a UnixFS directory of the
@@ -970,6 +1020,30 @@ export interface SpaceResourceServiceHandler {
   ): Promise<ApproveSpaceChangeResponse>
 
   /**
+   * WatchQuorumHealth streams quorum health and Shamir recovery envelope status
+   * for this Space without polling.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.WatchQuorumHealth
+   */
+  WatchQuorumHealth(
+    request: WatchQuorumHealthRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<QuorumHealthState>
+
+  /**
+   * ExecuteQuorumRecovery unlocks the Space's Shamir recovery envelope in Go
+   * using the supplied threshold share codes and restores control/roster authority.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.ExecuteQuorumRecovery
+   */
+  ExecuteQuorumRecovery(
+    request: ExecuteQuorumRecoveryRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<ExecuteQuorumRecoveryResponse>
+
+  /**
    * LinkFolder links a folder on this device to a UnixFS directory of the
    * Space: each file's Blob references chunks whose bytes stay in the file, and
    * this device serves them from the file. It streams progress after each
@@ -1032,6 +1106,8 @@ export class SpaceResourceServiceClient implements SpaceResourceService {
     this.WatchSpaceBackfill = this.WatchSpaceBackfill.bind(this)
     this.SetSpaceRoster = this.SetSpaceRoster.bind(this)
     this.ApproveSpaceChange = this.ApproveSpaceChange.bind(this)
+    this.WatchQuorumHealth = this.WatchQuorumHealth.bind(this)
+    this.ExecuteQuorumRecovery = this.ExecuteQuorumRecovery.bind(this)
     this.LinkFolder = this.LinkFolder.bind(this)
     this.ResetFolderRoot = this.ResetFolderRoot.bind(this)
   }
@@ -1515,6 +1591,46 @@ export class SpaceResourceServiceClient implements SpaceResourceService {
       abortSignal || undefined,
     )
     return ApproveSpaceChangeResponse.fromBinary(result)
+  }
+
+  /**
+   * WatchQuorumHealth streams quorum health and Shamir recovery envelope status
+   * for this Space without polling.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.WatchQuorumHealth
+   */
+  WatchQuorumHealth(
+    request: WatchQuorumHealthRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<QuorumHealthState> {
+    const requestMsg = WatchQuorumHealthRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      SpaceResourceServiceDefinition.methods.WatchQuorumHealth.name,
+      WatchQuorumHealthRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(QuorumHealthState)(result)
+  }
+
+  /**
+   * ExecuteQuorumRecovery unlocks the Space's Shamir recovery envelope in Go
+   * using the supplied threshold share codes and restores control/roster authority.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.ExecuteQuorumRecovery
+   */
+  async ExecuteQuorumRecovery(
+    request: ExecuteQuorumRecoveryRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ExecuteQuorumRecoveryResponse> {
+    const requestMsg = ExecuteQuorumRecoveryRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SpaceResourceServiceDefinition.methods.ExecuteQuorumRecovery.name,
+      ExecuteQuorumRecoveryRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return ExecuteQuorumRecoveryResponse.fromBinary(result)
   }
 
   /**

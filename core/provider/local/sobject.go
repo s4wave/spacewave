@@ -1365,6 +1365,17 @@ func (s *SharedObject) ApproveConfigChange(ctx context.Context, hash []byte) err
 	return sobject.ApproveSOConfigChange(ctx, s.soHost, hash, s.localPriv)
 }
 
+// ExecuteQuorumRecovery unlocks the Space's Shamir recovery envelope and
+// commits a SO_CONFIG_CHANGE_TYPE_RECOVER_QUORUM config change.
+func (s *SharedObject) ExecuteQuorumRecovery(
+	ctx context.Context,
+	shares []string,
+	removePeerIDs []string,
+	targetControl sobject.SOControl,
+) (*sobject.QuorumRecoveryResult, error) {
+	return sobject.RecoverSOQuorum(ctx, s.soHost, shares, removePeerIDs, targetControl)
+}
+
 // SequenceOperations places the unplaced operations while the local peer is
 // the sequencer, so this device orders the Space as its main device.
 func (s *SharedObject) SequenceOperations(ctx context.Context) error {
@@ -1383,5 +1394,6 @@ var (
 	_ sobject.RosterHost                 = (*SharedObject)(nil)
 	_ sobject.SequencerHost              = (*SharedObject)(nil)
 	_ sobject.ControlHost                = (*SharedObject)(nil)
+	_ sobject.QuorumRecoveryHost         = (*SharedObject)(nil)
 	_ sobject.MainDevice                 = (*SharedObject)(nil)
 )

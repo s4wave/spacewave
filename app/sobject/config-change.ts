@@ -96,6 +96,8 @@ function configChangeName(t: SOConfigChangeType | undefined): string {
       return 'Merging sharing changes'
     case SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_SKIP_OPERATION:
       return 'Skipping an edit'
+    case SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_RECOVER_QUORUM:
+      return 'Recovering Space quorum'
     default:
       return 'A sharing change'
   }

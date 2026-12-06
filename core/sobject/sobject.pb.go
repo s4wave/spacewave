@@ -441,6 +441,9 @@ const (
 	// SO_CONFIG_CHANGE_TYPE_SKIP_OPERATION skips an operation replay waits at.
 	// See SOSkippedOperation.
 	SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_SKIP_OPERATION SOConfigChangeType = 13
+	// SO_CONFIG_CHANGE_TYPE_RECOVER_QUORUM restores control after quorum loss,
+	// signed by the recovery authority key unlocked from quorum_recovery.
+	SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_RECOVER_QUORUM SOConfigChangeType = 14
 )
 
 // Enum value maps for SOConfigChangeType.
@@ -460,6 +463,7 @@ var (
 		11: "SO_CONFIG_CHANGE_TYPE_SET_CONTROL",
 		12: "SO_CONFIG_CHANGE_TYPE_MERGE",
 		13: "SO_CONFIG_CHANGE_TYPE_SKIP_OPERATION",
+		14: "SO_CONFIG_CHANGE_TYPE_RECOVER_QUORUM",
 	}
 	SOConfigChangeType_value = map[string]int32{
 		"SO_CONFIG_CHANGE_TYPE_UNKNOWN":               0,
@@ -476,6 +480,7 @@ var (
 		"SO_CONFIG_CHANGE_TYPE_SET_CONTROL":           11,
 		"SO_CONFIG_CHANGE_TYPE_MERGE":                 12,
 		"SO_CONFIG_CHANGE_TYPE_SKIP_OPERATION":        13,
+		"SO_CONFIG_CHANGE_TYPE_RECOVER_QUORUM":        14,
 	}
 )
 
@@ -1608,6 +1613,9 @@ type SharedObjectConfig struct {
 	// hash, at most 8, kept until the checkpoint covers them. Replay refuses
 	// each one, whatever its outcome would be.
 	SkippedOperations []*SOSkippedOperation `protobuf:"bytes,17,rep,name=skipped_operations,json=skippedOperations,proto3" json:"skippedOperations,omitempty"`
+	// QuorumRecovery holds the Shamir-split recovery envelope whose threshold
+	// shares unlock recovery_peer_id to restore control when group quorum is lost.
+	QuorumRecovery *SOQuorumRecoveryEnvelope `protobuf:"bytes,18,opt,name=quorum_recovery,json=quorumRecovery,proto3" json:"quorumRecovery,omitempty"`
 }
 
 func (x *SharedObjectConfig) Reset() {
@@ -1675,6 +1683,13 @@ func (x *SharedObjectConfig) GetSealedCheckpoint() *SOCheckpointHead {
 func (x *SharedObjectConfig) GetSkippedOperations() []*SOSkippedOperation {
 	if x != nil {
 		return x.SkippedOperations
+	}
+	return nil
+}
+
+func (x *SharedObjectConfig) GetQuorumRecovery() *SOQuorumRecoveryEnvelope {
+	if x != nil {
+		return x.QuorumRecovery
 	}
 	return nil
 }
@@ -3123,6 +3138,94 @@ func (x *SOEntityRecoveryMaterial) GetGrantInner() *SOGrantInner {
 	return nil
 }
 
+// SOQuorumRecoveryEnvelope holds a Shamir-split net/envelope payload sealing
+// the Space's recovery authority private key. Persisted in SharedObjectConfig
+// so every peer verifies recovery_peer_id without cloud involvement.
+type SOQuorumRecoveryEnvelope struct {
+	unknownFields []byte
+	// RecoveryPeerId is the peer ID of the recovery authority key sealed inside.
+	RecoveryPeerId string `protobuf:"bytes,1,opt,name=recovery_peer_id,json=recoveryPeerId,proto3" json:"recoveryPeerId,omitempty"`
+	// EnvelopeId identifies the sealed net/envelope instance.
+	EnvelopeId string `protobuf:"bytes,2,opt,name=envelope_id,json=envelopeId,proto3" json:"envelopeId,omitempty"`
+	// Threshold is the CIRCL Shamir polynomial degree (threshold + 1 shares needed).
+	Threshold uint32 `protobuf:"varint,3,opt,name=threshold,proto3" json:"threshold,omitempty"`
+	// TotalShares is the total number of Shamir share keys generated.
+	TotalShares uint32 `protobuf:"varint,4,opt,name=total_shares,json=totalShares,proto3" json:"totalShares,omitempty"`
+	// EnvelopeData is the marshaled net/envelope.Envelope protobuf.
+	EnvelopeData []byte `protobuf:"bytes,5,opt,name=envelope_data,json=envelopeData,proto3" json:"envelopeData,omitempty"`
+}
+
+func (x *SOQuorumRecoveryEnvelope) Reset() {
+	*x = SOQuorumRecoveryEnvelope{}
+}
+
+func (*SOQuorumRecoveryEnvelope) ProtoMessage() {}
+
+func (x *SOQuorumRecoveryEnvelope) GetRecoveryPeerId() string {
+	if x != nil {
+		return x.RecoveryPeerId
+	}
+	return ""
+}
+
+func (x *SOQuorumRecoveryEnvelope) GetEnvelopeId() string {
+	if x != nil {
+		return x.EnvelopeId
+	}
+	return ""
+}
+
+func (x *SOQuorumRecoveryEnvelope) GetThreshold() uint32 {
+	if x != nil {
+		return x.Threshold
+	}
+	return 0
+}
+
+func (x *SOQuorumRecoveryEnvelope) GetTotalShares() uint32 {
+	if x != nil {
+		return x.TotalShares
+	}
+	return 0
+}
+
+func (x *SOQuorumRecoveryEnvelope) GetEnvelopeData() []byte {
+	if x != nil {
+		return x.EnvelopeData
+	}
+	return nil
+}
+
+// SOQuorumRecoveryMaterial is the decrypted payload sealed inside
+// SOQuorumRecoveryEnvelope. Never persisted or logged in plaintext.
+type SOQuorumRecoveryMaterial struct {
+	unknownFields []byte
+	// SharedObjectId binds the recovery key to one SharedObject.
+	SharedObjectId string `protobuf:"bytes,1,opt,name=shared_object_id,json=sharedObjectId,proto3" json:"sharedObjectId,omitempty"`
+	// RecoveryPrivKeyPem is the PEM-encoded private key for recovery_peer_id.
+	RecoveryPrivKeyPem []byte `protobuf:"bytes,2,opt,name=recovery_priv_key_pem,json=recoveryPrivKeyPem,proto3" json:"recoveryPrivKeyPem,omitempty"`
+}
+
+func (x *SOQuorumRecoveryMaterial) Reset() {
+	*x = SOQuorumRecoveryMaterial{}
+}
+
+func (*SOQuorumRecoveryMaterial) ProtoMessage() {}
+
+func (x *SOQuorumRecoveryMaterial) GetSharedObjectId() string {
+	if x != nil {
+		return x.SharedObjectId
+	}
+	return ""
+}
+
+func (x *SOQuorumRecoveryMaterial) GetRecoveryPrivKeyPem() []byte {
+	if x != nil {
+		return x.RecoveryPrivKeyPem
+	}
+	return nil
+}
+
 // SOInvite is a pending invite on a SharedObject.
 // Stored in plaintext on SOState, outside the encrypted checkpoint state.
 type SOInvite struct {
@@ -4219,6 +4322,7 @@ func (m *SharedObjectConfig) CloneVT() *SharedObjectConfig {
 	r.Sequencer = protobuf_go_lite.CloneVTValue(m.Sequencer)
 	r.SealedCheckpoint = protobuf_go_lite.CloneVTValue(m.SealedCheckpoint)
 	r.SkippedOperations = protobuf_go_lite.CloneVTSlice(m.SkippedOperations)
+	r.QuorumRecovery = protobuf_go_lite.CloneVTValue(m.QuorumRecovery)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -4816,6 +4920,43 @@ func (m *SOEntityRecoveryMaterial) CloneVT() *SOEntityRecoveryMaterial {
 }
 
 func (m *SOEntityRecoveryMaterial) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SOQuorumRecoveryEnvelope) CloneVT() *SOQuorumRecoveryEnvelope {
+	if m == nil {
+		return (*SOQuorumRecoveryEnvelope)(nil)
+	}
+	r := new(SOQuorumRecoveryEnvelope)
+	r.RecoveryPeerId = m.RecoveryPeerId
+	r.EnvelopeId = m.EnvelopeId
+	r.Threshold = m.Threshold
+	r.TotalShares = m.TotalShares
+	r.EnvelopeData = protobuf_go_lite.CloneBytes(m.EnvelopeData)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SOQuorumRecoveryEnvelope) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SOQuorumRecoveryMaterial) CloneVT() *SOQuorumRecoveryMaterial {
+	if m == nil {
+		return (*SOQuorumRecoveryMaterial)(nil)
+	}
+	r := new(SOQuorumRecoveryMaterial)
+	r.SharedObjectId = m.SharedObjectId
+	r.RecoveryPrivKeyPem = protobuf_go_lite.CloneBytes(m.RecoveryPrivKeyPem)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SOQuorumRecoveryMaterial) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -5769,6 +5910,9 @@ func (this *SharedObjectConfig) EqualVT(that *SharedObjectConfig) bool {
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.SkippedOperations, that.SkippedOperations, func() *SOSkippedOperation { return &SOSkippedOperation{} }) {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.QuorumRecovery, that.QuorumRecovery) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -6657,6 +6801,61 @@ func (this *SOEntityRecoveryMaterial) EqualVT(that *SOEntityRecoveryMaterial) bo
 
 func (this *SOEntityRecoveryMaterial) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*SOEntityRecoveryMaterial)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SOQuorumRecoveryEnvelope) EqualVT(that *SOQuorumRecoveryEnvelope) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.RecoveryPeerId != that.RecoveryPeerId {
+		return false
+	}
+	if this.EnvelopeId != that.EnvelopeId {
+		return false
+	}
+	if this.Threshold != that.Threshold {
+		return false
+	}
+	if this.TotalShares != that.TotalShares {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.EnvelopeData, that.EnvelopeData) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SOQuorumRecoveryEnvelope) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SOQuorumRecoveryEnvelope)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SOQuorumRecoveryMaterial) EqualVT(that *SOQuorumRecoveryMaterial) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.SharedObjectId != that.SharedObjectId {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.RecoveryPrivKeyPem, that.RecoveryPrivKeyPem) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SOQuorumRecoveryMaterial) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SOQuorumRecoveryMaterial)
 	if !ok {
 		return false
 	}
@@ -8947,6 +9146,11 @@ func (x *SharedObjectConfig) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
+	if x.QuorumRecovery != nil || s.HasField("quorumRecovery") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("quorumRecovery")
+		x.QuorumRecovery.MarshalProtoJSON(s.WithField("quorumRecovery"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -9048,6 +9252,13 @@ func (x *SharedObjectConfig) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				}
 				x.SkippedOperations = append(x.SkippedOperations, v)
 			})
+		case "quorum_recovery", "quorumRecovery":
+			if s.ReadNil() {
+				x.QuorumRecovery = nil
+				return
+			}
+			x.QuorumRecovery = &SOQuorumRecoveryEnvelope{}
+			x.QuorumRecovery.UnmarshalProtoJSON(s.WithField("quorum_recovery", true))
 		}
 	})
 }
@@ -11353,6 +11564,130 @@ func (x *SOEntityRecoveryMaterial) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the SOQuorumRecoveryEnvelope message to JSON.
+func (x *SOQuorumRecoveryEnvelope) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.RecoveryPeerId != "" || s.HasField("recoveryPeerId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("recoveryPeerId")
+		s.WriteString(x.RecoveryPeerId)
+	}
+	if x.EnvelopeId != "" || s.HasField("envelopeId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("envelopeId")
+		s.WriteString(x.EnvelopeId)
+	}
+	if x.Threshold != 0 || s.HasField("threshold") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("threshold")
+		s.WriteUint32(x.Threshold)
+	}
+	if x.TotalShares != 0 || s.HasField("totalShares") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("totalShares")
+		s.WriteUint32(x.TotalShares)
+	}
+	if len(x.EnvelopeData) > 0 || s.HasField("envelopeData") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("envelopeData")
+		s.WriteBytes(x.EnvelopeData)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SOQuorumRecoveryEnvelope to JSON.
+func (x *SOQuorumRecoveryEnvelope) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SOQuorumRecoveryEnvelope message from JSON.
+func (x *SOQuorumRecoveryEnvelope) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "recovery_peer_id", "recoveryPeerId":
+			s.AddField("recovery_peer_id")
+			x.RecoveryPeerId = s.ReadString()
+		case "envelope_id", "envelopeId":
+			s.AddField("envelope_id")
+			x.EnvelopeId = s.ReadString()
+		case "threshold":
+			s.AddField("threshold")
+			x.Threshold = s.ReadUint32()
+		case "total_shares", "totalShares":
+			s.AddField("total_shares")
+			x.TotalShares = s.ReadUint32()
+		case "envelope_data", "envelopeData":
+			s.AddField("envelope_data")
+			x.EnvelopeData = s.ReadBytes()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SOQuorumRecoveryEnvelope from JSON.
+func (x *SOQuorumRecoveryEnvelope) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SOQuorumRecoveryMaterial message to JSON.
+func (x *SOQuorumRecoveryMaterial) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.SharedObjectId != "" || s.HasField("sharedObjectId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sharedObjectId")
+		s.WriteString(x.SharedObjectId)
+	}
+	if len(x.RecoveryPrivKeyPem) > 0 || s.HasField("recoveryPrivKeyPem") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("recoveryPrivKeyPem")
+		s.WriteBytes(x.RecoveryPrivKeyPem)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SOQuorumRecoveryMaterial to JSON.
+func (x *SOQuorumRecoveryMaterial) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SOQuorumRecoveryMaterial message from JSON.
+func (x *SOQuorumRecoveryMaterial) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "shared_object_id", "sharedObjectId":
+			s.AddField("shared_object_id")
+			x.SharedObjectId = s.ReadString()
+		case "recovery_priv_key_pem", "recoveryPrivKeyPem":
+			s.AddField("recovery_priv_key_pem")
+			x.RecoveryPrivKeyPem = s.ReadBytes()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SOQuorumRecoveryMaterial from JSON.
+func (x *SOQuorumRecoveryMaterial) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the SOInvite message to JSON.
 func (x *SOInvite) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -13589,6 +13924,18 @@ func (m *SharedObjectConfig) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.QuorumRecovery != nil {
+		size, err := m.QuorumRecovery.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x92
+	}
 	if len(m.SkippedOperations) > 0 {
 		for iNdEx := len(m.SkippedOperations) - 1; iNdEx >= 0; iNdEx-- {
 			size, err := m.SkippedOperations[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
@@ -15428,6 +15775,105 @@ func (m *SOEntityRecoveryMaterial) MarshalToSizedBufferVT(dAtA []byte) (int, err
 	return len(dAtA) - i, nil
 }
 
+func (m *SOQuorumRecoveryEnvelope) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SOQuorumRecoveryEnvelope) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOQuorumRecoveryEnvelope) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.EnvelopeData) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.EnvelopeData)
+		i--
+		dAtA[i] = 0x2a
+	}
+	if m.TotalShares != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TotalShares))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.Threshold != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Threshold))
+		i--
+		dAtA[i] = 0x18
+	}
+	if len(m.EnvelopeId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.EnvelopeId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.RecoveryPeerId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.RecoveryPeerId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOQuorumRecoveryMaterial) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SOQuorumRecoveryMaterial) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOQuorumRecoveryMaterial) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.RecoveryPrivKeyPem) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.RecoveryPrivKeyPem)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.SharedObjectId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SharedObjectId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *SOInvite) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -16563,6 +17009,10 @@ func (m *SharedObjectConfig) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(2, l)
 	}
+	if m.QuorumRecovery != nil {
+		l = m.QuorumRecovery.SizeVT()
+		n += protobuf_go_lite.SizeMessage(2, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -17105,6 +17555,33 @@ func (m *SOEntityRecoveryMaterial) SizeVT() (n int) {
 		l = m.GrantInner.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SOQuorumRecoveryEnvelope) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RecoveryPeerId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.EnvelopeId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Threshold)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TotalShares)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.EnvelopeData)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SOQuorumRecoveryMaterial) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SharedObjectId)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.RecoveryPrivKeyPem)
 	n += len(m.unknownFields)
 	return n
 }
@@ -18050,6 +18527,10 @@ func (x *SharedObjectConfig) MarshalProtoText() string {
 			}
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.QuorumRecovery != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "quorum_recovery")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.QuorumRecovery)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -19005,6 +19486,60 @@ func (x *SOEntityRecoveryMaterial) MarshalProtoText() string {
 }
 
 func (x *SOEntityRecoveryMaterial) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SOQuorumRecoveryEnvelope) MarshalProtoText() string {
+	if x == nil {
+		return "SOQuorumRecoveryEnvelope {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SOQuorumRecoveryEnvelope")
+	if x.RecoveryPeerId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "recovery_peer_id")
+		protobuf_go_lite.TextWriteString(&sb, x.RecoveryPeerId)
+	}
+	if x.EnvelopeId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "envelope_id")
+		protobuf_go_lite.TextWriteString(&sb, x.EnvelopeId)
+	}
+	if x.Threshold != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "threshold")
+		protobuf_go_lite.TextWriteUint(&sb, x.Threshold)
+	}
+	if x.TotalShares != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "total_shares")
+		protobuf_go_lite.TextWriteUint(&sb, x.TotalShares)
+	}
+	if len(x.EnvelopeData) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "envelope_data")
+		protobuf_go_lite.TextWriteBytes(&sb, x.EnvelopeData)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SOQuorumRecoveryEnvelope) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SOQuorumRecoveryMaterial) MarshalProtoText() string {
+	if x == nil {
+		return "SOQuorumRecoveryMaterial {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SOQuorumRecoveryMaterial")
+	if x.SharedObjectId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "shared_object_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SharedObjectId)
+	}
+	if len(x.RecoveryPrivKeyPem) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "recovery_priv_key_pem")
+		protobuf_go_lite.TextWriteBytes(&sb, x.RecoveryPrivKeyPem)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SOQuorumRecoveryMaterial) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -21215,6 +21750,21 @@ func (m *SharedObjectConfig) UnmarshalVT(dAtA []byte) error {
 			}
 			m.SkippedOperations = append(m.SkippedOperations, &SOSkippedOperation{})
 			if err := m.SkippedOperations[len(m.SkippedOperations)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 18:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field QuorumRecovery", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.QuorumRecovery == nil {
+				m.QuorumRecovery = &SOQuorumRecoveryEnvelope{}
+			}
+			if err := m.QuorumRecovery.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex
@@ -23716,6 +24266,156 @@ func (m *SOEntityRecoveryMaterial) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SOQuorumRecoveryEnvelope) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SOQuorumRecoveryEnvelope: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SOQuorumRecoveryEnvelope: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RecoveryPeerId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RecoveryPeerId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field EnvelopeId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.EnvelopeId = v
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Threshold", wireType)
+			}
+			m.Threshold = 0
+			m.Threshold, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TotalShares", wireType)
+			}
+			m.TotalShares = 0
+			m.TotalShares, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field EnvelopeData", wireType)
+			}
+			m.EnvelopeData, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.EnvelopeData, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SOQuorumRecoveryMaterial) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SOQuorumRecoveryMaterial: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SOQuorumRecoveryMaterial: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SharedObjectId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SharedObjectId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RecoveryPrivKeyPem", wireType)
+			}
+			m.RecoveryPrivKeyPem, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.RecoveryPrivKeyPem, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -2286,6 +2286,225 @@ func (x *ProcessBindingInfo) GetDecidedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+// WatchQuorumHealthRequest watches quorum health for this mounted Space.
+type WatchQuorumHealthRequest struct {
+	unknownFields []byte
+}
+
+func (x *WatchQuorumHealthRequest) Reset() {
+	*x = WatchQuorumHealthRequest{}
+}
+
+func (*WatchQuorumHealthRequest) ProtoMessage() {}
+
+// QuorumHealthState reports whether group quorum is currently reachable and
+// whether a Shamir recovery envelope is configured for this Space.
+type QuorumHealthState struct {
+	unknownFields []byte
+	// Control is who currently controls the Space (owner or group).
+	Control SpaceControl `protobuf:"varint,1,opt,name=control,proto3" json:"control,omitempty"`
+	// QuorumUp is true when owner control is active or reachable voter weight
+	// exceeds two thirds of total weight.
+	QuorumUp bool `protobuf:"varint,2,opt,name=quorum_up,json=quorumUp,proto3" json:"quorumUp,omitempty"`
+	// Degraded is true when the Space is under group control and quorum is lost.
+	Degraded bool `protobuf:"varint,3,opt,name=degraded,proto3" json:"degraded,omitempty"`
+	// LocalWritesEnabled is always true for writable participants: local data
+	// writes continue even while quorum is degraded.
+	LocalWritesEnabled bool `protobuf:"varint,4,opt,name=local_writes_enabled,json=localWritesEnabled,proto3" json:"localWritesEnabled,omitempty"`
+	// TotalWeight is the total voting weight across all voters.
+	TotalWeight uint64 `protobuf:"varint,5,opt,name=total_weight,json=totalWeight,proto3" json:"totalWeight,omitempty"`
+	// QuorumWeight is the minimum voting weight needed for a group decision.
+	QuorumWeight uint64 `protobuf:"varint,6,opt,name=quorum_weight,json=quorumWeight,proto3" json:"quorumWeight,omitempty"`
+	// ReachableWeight is the voting weight of this device plus connected voters.
+	ReachableWeight uint64 `protobuf:"varint,7,opt,name=reachable_weight,json=reachableWeight,proto3" json:"reachableWeight,omitempty"`
+	// HasRecoveryEnvelope is true when a Shamir recovery envelope is bound in config.
+	HasRecoveryEnvelope bool `protobuf:"varint,8,opt,name=has_recovery_envelope,json=hasRecoveryEnvelope,proto3" json:"hasRecoveryEnvelope,omitempty"`
+	// RecoveryEnvelopeId identifies the bound Shamir recovery envelope.
+	RecoveryEnvelopeId string `protobuf:"bytes,9,opt,name=recovery_envelope_id,json=recoveryEnvelopeId,proto3" json:"recoveryEnvelopeId,omitempty"`
+	// SharesNeeded is the minimum number of Shamir shares required to unlock recovery.
+	SharesNeeded uint32 `protobuf:"varint,10,opt,name=shares_needed,json=sharesNeeded,proto3" json:"sharesNeeded,omitempty"`
+	// TotalShares is the total number of Shamir shares generated for the envelope.
+	TotalShares uint32 `protobuf:"varint,11,opt,name=total_shares,json=totalShares,proto3" json:"totalShares,omitempty"`
+	// UnreachableVoterPeerIds lists voting peers that are not currently connected.
+	UnreachableVoterPeerIds []string `protobuf:"bytes,12,rep,name=unreachable_voter_peer_ids,json=unreachableVoterPeerIds,proto3" json:"unreachableVoterPeerIds,omitempty"`
+}
+
+func (x *QuorumHealthState) Reset() {
+	*x = QuorumHealthState{}
+}
+
+func (*QuorumHealthState) ProtoMessage() {}
+
+func (x *QuorumHealthState) GetControl() SpaceControl {
+	if x != nil {
+		return x.Control
+	}
+	return SpaceControl_SpaceControl_UNKNOWN
+}
+
+func (x *QuorumHealthState) GetQuorumUp() bool {
+	if x != nil {
+		return x.QuorumUp
+	}
+	return false
+}
+
+func (x *QuorumHealthState) GetDegraded() bool {
+	if x != nil {
+		return x.Degraded
+	}
+	return false
+}
+
+func (x *QuorumHealthState) GetLocalWritesEnabled() bool {
+	if x != nil {
+		return x.LocalWritesEnabled
+	}
+	return false
+}
+
+func (x *QuorumHealthState) GetTotalWeight() uint64 {
+	if x != nil {
+		return x.TotalWeight
+	}
+	return 0
+}
+
+func (x *QuorumHealthState) GetQuorumWeight() uint64 {
+	if x != nil {
+		return x.QuorumWeight
+	}
+	return 0
+}
+
+func (x *QuorumHealthState) GetReachableWeight() uint64 {
+	if x != nil {
+		return x.ReachableWeight
+	}
+	return 0
+}
+
+func (x *QuorumHealthState) GetHasRecoveryEnvelope() bool {
+	if x != nil {
+		return x.HasRecoveryEnvelope
+	}
+	return false
+}
+
+func (x *QuorumHealthState) GetRecoveryEnvelopeId() string {
+	if x != nil {
+		return x.RecoveryEnvelopeId
+	}
+	return ""
+}
+
+func (x *QuorumHealthState) GetSharesNeeded() uint32 {
+	if x != nil {
+		return x.SharesNeeded
+	}
+	return 0
+}
+
+func (x *QuorumHealthState) GetTotalShares() uint32 {
+	if x != nil {
+		return x.TotalShares
+	}
+	return 0
+}
+
+func (x *QuorumHealthState) GetUnreachableVoterPeerIds() []string {
+	if x != nil {
+		return x.UnreachableVoterPeerIds
+	}
+	return nil
+}
+
+// ExecuteQuorumRecoveryRequest supplies Shamir recovery shares to restore
+// roster and checkpoint authority after device loss.
+type ExecuteQuorumRecoveryRequest struct {
+	unknownFields []byte
+	// Shares are the user-supplied Shamir share codes. Never persisted or logged.
+	Shares []string `protobuf:"bytes,1,rep,name=shares,proto3" json:"shares,omitempty"`
+	// RemovePeerIds are optional lost participant peer IDs to remove during recovery.
+	RemovePeerIds []string `protobuf:"bytes,2,rep,name=remove_peer_ids,json=removePeerIds,proto3" json:"removePeerIds,omitempty"`
+	// TargetControl is the control mode after recovery (defaults to OWNER).
+	TargetControl SpaceControl `protobuf:"varint,3,opt,name=target_control,json=targetControl,proto3" json:"targetControl,omitempty"`
+}
+
+func (x *ExecuteQuorumRecoveryRequest) Reset() {
+	*x = ExecuteQuorumRecoveryRequest{}
+}
+
+func (*ExecuteQuorumRecoveryRequest) ProtoMessage() {}
+
+func (x *ExecuteQuorumRecoveryRequest) GetShares() []string {
+	if x != nil {
+		return x.Shares
+	}
+	return nil
+}
+
+func (x *ExecuteQuorumRecoveryRequest) GetRemovePeerIds() []string {
+	if x != nil {
+		return x.RemovePeerIds
+	}
+	return nil
+}
+
+func (x *ExecuteQuorumRecoveryRequest) GetTargetControl() SpaceControl {
+	if x != nil {
+		return x.TargetControl
+	}
+	return SpaceControl_SpaceControl_UNKNOWN
+}
+
+// ExecuteQuorumRecoveryResponse reports recovery progress or completion.
+type ExecuteQuorumRecoveryResponse struct {
+	unknownFields []byte
+	// Recovered is true when the recovery config change committed.
+	Recovered bool `protobuf:"varint,1,opt,name=recovered,proto3" json:"recovered,omitempty"`
+	// SharesAvailable is how many valid Shamir shares were unlocked from the request.
+	SharesAvailable uint32 `protobuf:"varint,2,opt,name=shares_available,json=sharesAvailable,proto3" json:"sharesAvailable,omitempty"`
+	// SharesNeeded is the threshold number of shares required to unlock recovery.
+	SharesNeeded uint32 `protobuf:"varint,3,opt,name=shares_needed,json=sharesNeeded,proto3" json:"sharesNeeded,omitempty"`
+	// ConfigChainSeqno is the new config chain sequence number after recovery.
+	ConfigChainSeqno uint64 `protobuf:"varint,4,opt,name=config_chain_seqno,json=configChainSeqno,proto3" json:"configChainSeqno,omitempty"`
+}
+
+func (x *ExecuteQuorumRecoveryResponse) Reset() {
+	*x = ExecuteQuorumRecoveryResponse{}
+}
+
+func (*ExecuteQuorumRecoveryResponse) ProtoMessage() {}
+
+func (x *ExecuteQuorumRecoveryResponse) GetRecovered() bool {
+	if x != nil {
+		return x.Recovered
+	}
+	return false
+}
+
+func (x *ExecuteQuorumRecoveryResponse) GetSharesAvailable() uint32 {
+	if x != nil {
+		return x.SharesAvailable
+	}
+	return 0
+}
+
+func (x *ExecuteQuorumRecoveryResponse) GetSharesNeeded() uint32 {
+	if x != nil {
+		return x.SharesNeeded
+	}
+	return 0
+}
+
+func (x *ExecuteQuorumRecoveryResponse) GetConfigChainSeqno() uint64 {
+	if x != nil {
+		return x.ConfigChainSeqno
+	}
+	return 0
+}
+
 func (m *BuildSpacePluginRequest) CloneVT() *BuildSpacePluginRequest {
 	if m == nil {
 		return (*BuildSpacePluginRequest)(nil)
@@ -3408,6 +3627,85 @@ func (m *ProcessBindingInfo) CloneVT() *ProcessBindingInfo {
 }
 
 func (m *ProcessBindingInfo) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *WatchQuorumHealthRequest) CloneVT() *WatchQuorumHealthRequest {
+	if m == nil {
+		return (*WatchQuorumHealthRequest)(nil)
+	}
+	r := new(WatchQuorumHealthRequest)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *WatchQuorumHealthRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *QuorumHealthState) CloneVT() *QuorumHealthState {
+	if m == nil {
+		return (*QuorumHealthState)(nil)
+	}
+	r := new(QuorumHealthState)
+	r.Control = m.Control
+	r.QuorumUp = m.QuorumUp
+	r.Degraded = m.Degraded
+	r.LocalWritesEnabled = m.LocalWritesEnabled
+	r.TotalWeight = m.TotalWeight
+	r.QuorumWeight = m.QuorumWeight
+	r.ReachableWeight = m.ReachableWeight
+	r.HasRecoveryEnvelope = m.HasRecoveryEnvelope
+	r.RecoveryEnvelopeId = m.RecoveryEnvelopeId
+	r.SharesNeeded = m.SharesNeeded
+	r.TotalShares = m.TotalShares
+	r.UnreachableVoterPeerIds = protobuf_go_lite.CloneSlice(m.UnreachableVoterPeerIds)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *QuorumHealthState) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ExecuteQuorumRecoveryRequest) CloneVT() *ExecuteQuorumRecoveryRequest {
+	if m == nil {
+		return (*ExecuteQuorumRecoveryRequest)(nil)
+	}
+	r := new(ExecuteQuorumRecoveryRequest)
+	r.TargetControl = m.TargetControl
+	r.Shares = protobuf_go_lite.CloneSlice(m.Shares)
+	r.RemovePeerIds = protobuf_go_lite.CloneSlice(m.RemovePeerIds)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ExecuteQuorumRecoveryRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ExecuteQuorumRecoveryResponse) CloneVT() *ExecuteQuorumRecoveryResponse {
+	if m == nil {
+		return (*ExecuteQuorumRecoveryResponse)(nil)
+	}
+	r := new(ExecuteQuorumRecoveryResponse)
+	r.Recovered = m.Recovered
+	r.SharesAvailable = m.SharesAvailable
+	r.SharesNeeded = m.SharesNeeded
+	r.ConfigChainSeqno = m.ConfigChainSeqno
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ExecuteQuorumRecoveryResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -4960,6 +5258,131 @@ func (this *ProcessBindingInfo) EqualVT(that *ProcessBindingInfo) bool {
 
 func (this *ProcessBindingInfo) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*ProcessBindingInfo)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *WatchQuorumHealthRequest) EqualVT(that *WatchQuorumHealthRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *WatchQuorumHealthRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*WatchQuorumHealthRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *QuorumHealthState) EqualVT(that *QuorumHealthState) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Control != that.Control {
+		return false
+	}
+	if this.QuorumUp != that.QuorumUp {
+		return false
+	}
+	if this.Degraded != that.Degraded {
+		return false
+	}
+	if this.LocalWritesEnabled != that.LocalWritesEnabled {
+		return false
+	}
+	if this.TotalWeight != that.TotalWeight {
+		return false
+	}
+	if this.QuorumWeight != that.QuorumWeight {
+		return false
+	}
+	if this.ReachableWeight != that.ReachableWeight {
+		return false
+	}
+	if this.HasRecoveryEnvelope != that.HasRecoveryEnvelope {
+		return false
+	}
+	if this.RecoveryEnvelopeId != that.RecoveryEnvelopeId {
+		return false
+	}
+	if this.SharesNeeded != that.SharesNeeded {
+		return false
+	}
+	if this.TotalShares != that.TotalShares {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.UnreachableVoterPeerIds, that.UnreachableVoterPeerIds) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *QuorumHealthState) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*QuorumHealthState)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ExecuteQuorumRecoveryRequest) EqualVT(that *ExecuteQuorumRecoveryRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Shares, that.Shares) {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.RemovePeerIds, that.RemovePeerIds) {
+		return false
+	}
+	if this.TargetControl != that.TargetControl {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ExecuteQuorumRecoveryRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ExecuteQuorumRecoveryRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ExecuteQuorumRecoveryResponse) EqualVT(that *ExecuteQuorumRecoveryResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Recovered != that.Recovered {
+		return false
+	}
+	if this.SharesAvailable != that.SharesAvailable {
+		return false
+	}
+	if this.SharesNeeded != that.SharesNeeded {
+		return false
+	}
+	if this.ConfigChainSeqno != that.ConfigChainSeqno {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ExecuteQuorumRecoveryResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ExecuteQuorumRecoveryResponse)
 	if !ok {
 		return false
 	}
@@ -8762,6 +9185,302 @@ func (x *ProcessBindingInfo) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the WatchQuorumHealthRequest message to JSON.
+func (x *WatchQuorumHealthRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WatchQuorumHealthRequest to JSON.
+func (x *WatchQuorumHealthRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WatchQuorumHealthRequest message from JSON.
+func (x *WatchQuorumHealthRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the WatchQuorumHealthRequest from JSON.
+func (x *WatchQuorumHealthRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the QuorumHealthState message to JSON.
+func (x *QuorumHealthState) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Control != 0 || s.HasField("control") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("control")
+		x.Control.MarshalProtoJSON(s)
+	}
+	if x.QuorumUp || s.HasField("quorumUp") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("quorumUp")
+		s.WriteBool(x.QuorumUp)
+	}
+	if x.Degraded || s.HasField("degraded") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("degraded")
+		s.WriteBool(x.Degraded)
+	}
+	if x.LocalWritesEnabled || s.HasField("localWritesEnabled") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("localWritesEnabled")
+		s.WriteBool(x.LocalWritesEnabled)
+	}
+	if x.TotalWeight != 0 || s.HasField("totalWeight") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("totalWeight")
+		s.WriteUint64(x.TotalWeight)
+	}
+	if x.QuorumWeight != 0 || s.HasField("quorumWeight") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("quorumWeight")
+		s.WriteUint64(x.QuorumWeight)
+	}
+	if x.ReachableWeight != 0 || s.HasField("reachableWeight") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("reachableWeight")
+		s.WriteUint64(x.ReachableWeight)
+	}
+	if x.HasRecoveryEnvelope || s.HasField("hasRecoveryEnvelope") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hasRecoveryEnvelope")
+		s.WriteBool(x.HasRecoveryEnvelope)
+	}
+	if x.RecoveryEnvelopeId != "" || s.HasField("recoveryEnvelopeId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("recoveryEnvelopeId")
+		s.WriteString(x.RecoveryEnvelopeId)
+	}
+	if x.SharesNeeded != 0 || s.HasField("sharesNeeded") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sharesNeeded")
+		s.WriteUint32(x.SharesNeeded)
+	}
+	if x.TotalShares != 0 || s.HasField("totalShares") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("totalShares")
+		s.WriteUint32(x.TotalShares)
+	}
+	if len(x.UnreachableVoterPeerIds) > 0 || s.HasField("unreachableVoterPeerIds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("unreachableVoterPeerIds")
+		s.WriteStringArray(x.UnreachableVoterPeerIds)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the QuorumHealthState to JSON.
+func (x *QuorumHealthState) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the QuorumHealthState message from JSON.
+func (x *QuorumHealthState) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "control":
+			s.AddField("control")
+			x.Control.UnmarshalProtoJSON(s)
+		case "quorum_up", "quorumUp":
+			s.AddField("quorum_up")
+			x.QuorumUp = s.ReadBool()
+		case "degraded":
+			s.AddField("degraded")
+			x.Degraded = s.ReadBool()
+		case "local_writes_enabled", "localWritesEnabled":
+			s.AddField("local_writes_enabled")
+			x.LocalWritesEnabled = s.ReadBool()
+		case "total_weight", "totalWeight":
+			s.AddField("total_weight")
+			x.TotalWeight = s.ReadUint64()
+		case "quorum_weight", "quorumWeight":
+			s.AddField("quorum_weight")
+			x.QuorumWeight = s.ReadUint64()
+		case "reachable_weight", "reachableWeight":
+			s.AddField("reachable_weight")
+			x.ReachableWeight = s.ReadUint64()
+		case "has_recovery_envelope", "hasRecoveryEnvelope":
+			s.AddField("has_recovery_envelope")
+			x.HasRecoveryEnvelope = s.ReadBool()
+		case "recovery_envelope_id", "recoveryEnvelopeId":
+			s.AddField("recovery_envelope_id")
+			x.RecoveryEnvelopeId = s.ReadString()
+		case "shares_needed", "sharesNeeded":
+			s.AddField("shares_needed")
+			x.SharesNeeded = s.ReadUint32()
+		case "total_shares", "totalShares":
+			s.AddField("total_shares")
+			x.TotalShares = s.ReadUint32()
+		case "unreachable_voter_peer_ids", "unreachableVoterPeerIds":
+			s.AddField("unreachable_voter_peer_ids")
+			if s.ReadNil() {
+				x.UnreachableVoterPeerIds = nil
+				return
+			}
+			x.UnreachableVoterPeerIds = s.ReadStringArray()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the QuorumHealthState from JSON.
+func (x *QuorumHealthState) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ExecuteQuorumRecoveryRequest message to JSON.
+func (x *ExecuteQuorumRecoveryRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Shares) > 0 || s.HasField("shares") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("shares")
+		s.WriteStringArray(x.Shares)
+	}
+	if len(x.RemovePeerIds) > 0 || s.HasField("removePeerIds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("removePeerIds")
+		s.WriteStringArray(x.RemovePeerIds)
+	}
+	if x.TargetControl != 0 || s.HasField("targetControl") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("targetControl")
+		x.TargetControl.MarshalProtoJSON(s)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ExecuteQuorumRecoveryRequest to JSON.
+func (x *ExecuteQuorumRecoveryRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ExecuteQuorumRecoveryRequest message from JSON.
+func (x *ExecuteQuorumRecoveryRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "shares":
+			s.AddField("shares")
+			if s.ReadNil() {
+				x.Shares = nil
+				return
+			}
+			x.Shares = s.ReadStringArray()
+		case "remove_peer_ids", "removePeerIds":
+			s.AddField("remove_peer_ids")
+			if s.ReadNil() {
+				x.RemovePeerIds = nil
+				return
+			}
+			x.RemovePeerIds = s.ReadStringArray()
+		case "target_control", "targetControl":
+			s.AddField("target_control")
+			x.TargetControl.UnmarshalProtoJSON(s)
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ExecuteQuorumRecoveryRequest from JSON.
+func (x *ExecuteQuorumRecoveryRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ExecuteQuorumRecoveryResponse message to JSON.
+func (x *ExecuteQuorumRecoveryResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Recovered || s.HasField("recovered") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("recovered")
+		s.WriteBool(x.Recovered)
+	}
+	if x.SharesAvailable != 0 || s.HasField("sharesAvailable") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sharesAvailable")
+		s.WriteUint32(x.SharesAvailable)
+	}
+	if x.SharesNeeded != 0 || s.HasField("sharesNeeded") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sharesNeeded")
+		s.WriteUint32(x.SharesNeeded)
+	}
+	if x.ConfigChainSeqno != 0 || s.HasField("configChainSeqno") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("configChainSeqno")
+		s.WriteUint64(x.ConfigChainSeqno)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ExecuteQuorumRecoveryResponse to JSON.
+func (x *ExecuteQuorumRecoveryResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ExecuteQuorumRecoveryResponse message from JSON.
+func (x *ExecuteQuorumRecoveryResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "recovered":
+			s.AddField("recovered")
+			x.Recovered = s.ReadBool()
+		case "shares_available", "sharesAvailable":
+			s.AddField("shares_available")
+			x.SharesAvailable = s.ReadUint32()
+		case "shares_needed", "sharesNeeded":
+			s.AddField("shares_needed")
+			x.SharesNeeded = s.ReadUint32()
+		case "config_chain_seqno", "configChainSeqno":
+			s.AddField("config_chain_seqno")
+			x.ConfigChainSeqno = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ExecuteQuorumRecoveryResponse from JSON.
+func (x *ExecuteQuorumRecoveryResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *BuildSpacePluginRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -11742,6 +12461,235 @@ func (m *ProcessBindingInfo) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *WatchQuorumHealthRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *WatchQuorumHealthRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WatchQuorumHealthRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *QuorumHealthState) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *QuorumHealthState) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *QuorumHealthState) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.UnreachableVoterPeerIds) > 0 {
+		for iNdEx := len(m.UnreachableVoterPeerIds) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.UnreachableVoterPeerIds[iNdEx])
+			i--
+			dAtA[i] = 0x62
+		}
+	}
+	if m.TotalShares != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TotalShares))
+		i--
+		dAtA[i] = 0x58
+	}
+	if m.SharesNeeded != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.SharesNeeded))
+		i--
+		dAtA[i] = 0x50
+	}
+	if len(m.RecoveryEnvelopeId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.RecoveryEnvelopeId)
+		i--
+		dAtA[i] = 0x4a
+	}
+	if m.HasRecoveryEnvelope {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.HasRecoveryEnvelope)
+		i--
+		dAtA[i] = 0x40
+	}
+	if m.ReachableWeight != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ReachableWeight))
+		i--
+		dAtA[i] = 0x38
+	}
+	if m.QuorumWeight != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.QuorumWeight))
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.TotalWeight != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TotalWeight))
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.LocalWritesEnabled {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.LocalWritesEnabled)
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.Degraded {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Degraded)
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.QuorumUp {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.QuorumUp)
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Control != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Control))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ExecuteQuorumRecoveryRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ExecuteQuorumRecoveryRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ExecuteQuorumRecoveryRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.TargetControl != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TargetControl))
+		i--
+		dAtA[i] = 0x18
+	}
+	if len(m.RemovePeerIds) > 0 {
+		for iNdEx := len(m.RemovePeerIds) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.RemovePeerIds[iNdEx])
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if len(m.Shares) > 0 {
+		for iNdEx := len(m.Shares) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.Shares[iNdEx])
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ExecuteQuorumRecoveryResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ExecuteQuorumRecoveryResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ExecuteQuorumRecoveryResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.ConfigChainSeqno != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ConfigChainSeqno))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.SharesNeeded != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.SharesNeeded))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.SharesAvailable != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.SharesAvailable))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Recovered {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Recovered)
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *BuildSpacePluginRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -12598,6 +13546,65 @@ func (m *ProcessBindingInfo) SizeVT() (n int) {
 		l = m.DecidedAt.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *WatchQuorumHealthRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *QuorumHealthState) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Control)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.QuorumUp)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Degraded)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.LocalWritesEnabled)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TotalWeight)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.QuorumWeight)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ReachableWeight)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.HasRecoveryEnvelope)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RecoveryEnvelopeId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.SharesNeeded)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TotalShares)
+	n += protobuf_go_lite.SizeStringSlice(1, m.UnreachableVoterPeerIds)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ExecuteQuorumRecoveryRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringSlice(1, m.Shares)
+	n += protobuf_go_lite.SizeStringSlice(1, m.RemovePeerIds)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TargetControl)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ExecuteQuorumRecoveryResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Recovered)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.SharesAvailable)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.SharesNeeded)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ConfigChainSeqno)
 	n += len(m.unknownFields)
 	return n
 }
@@ -14188,6 +15195,146 @@ func (x *ProcessBindingInfo) MarshalProtoText() string {
 }
 
 func (x *ProcessBindingInfo) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *WatchQuorumHealthRequest) MarshalProtoText() string {
+	if x == nil {
+		return "WatchQuorumHealthRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "WatchQuorumHealthRequest")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WatchQuorumHealthRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *QuorumHealthState) MarshalProtoText() string {
+	if x == nil {
+		return "QuorumHealthState {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "QuorumHealthState")
+	if x.Control != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "control")
+		protobuf_go_lite.TextWriteStringer(&sb, SpaceControl(x.Control))
+	}
+	if x.QuorumUp != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "quorum_up")
+		protobuf_go_lite.TextWriteBool(&sb, x.QuorumUp)
+	}
+	if x.Degraded != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "degraded")
+		protobuf_go_lite.TextWriteBool(&sb, x.Degraded)
+	}
+	if x.LocalWritesEnabled != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "local_writes_enabled")
+		protobuf_go_lite.TextWriteBool(&sb, x.LocalWritesEnabled)
+	}
+	if x.TotalWeight != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "total_weight")
+		protobuf_go_lite.TextWriteUint(&sb, x.TotalWeight)
+	}
+	if x.QuorumWeight != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "quorum_weight")
+		protobuf_go_lite.TextWriteUint(&sb, x.QuorumWeight)
+	}
+	if x.ReachableWeight != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "reachable_weight")
+		protobuf_go_lite.TextWriteUint(&sb, x.ReachableWeight)
+	}
+	if x.HasRecoveryEnvelope != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "has_recovery_envelope")
+		protobuf_go_lite.TextWriteBool(&sb, x.HasRecoveryEnvelope)
+	}
+	if x.RecoveryEnvelopeId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "recovery_envelope_id")
+		protobuf_go_lite.TextWriteString(&sb, x.RecoveryEnvelopeId)
+	}
+	if x.SharesNeeded != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "shares_needed")
+		protobuf_go_lite.TextWriteUint(&sb, x.SharesNeeded)
+	}
+	if x.TotalShares != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "total_shares")
+		protobuf_go_lite.TextWriteUint(&sb, x.TotalShares)
+	}
+	if len(x.UnreachableVoterPeerIds) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "unreachable_voter_peer_ids")
+		for i, v := range x.UnreachableVoterPeerIds {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *QuorumHealthState) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ExecuteQuorumRecoveryRequest) MarshalProtoText() string {
+	if x == nil {
+		return "ExecuteQuorumRecoveryRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ExecuteQuorumRecoveryRequest")
+	if len(x.Shares) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "shares")
+		for i, v := range x.Shares {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.RemovePeerIds) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "remove_peer_ids")
+		for i, v := range x.RemovePeerIds {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.TargetControl != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "target_control")
+		protobuf_go_lite.TextWriteStringer(&sb, SpaceControl(x.TargetControl))
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ExecuteQuorumRecoveryRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ExecuteQuorumRecoveryResponse) MarshalProtoText() string {
+	if x == nil {
+		return "ExecuteQuorumRecoveryResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ExecuteQuorumRecoveryResponse")
+	if x.Recovered != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "recovered")
+		protobuf_go_lite.TextWriteBool(&sb, x.Recovered)
+	}
+	if x.SharesAvailable != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "shares_available")
+		protobuf_go_lite.TextWriteUint(&sb, x.SharesAvailable)
+	}
+	if x.SharesNeeded != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "shares_needed")
+		protobuf_go_lite.TextWriteUint(&sb, x.SharesNeeded)
+	}
+	if x.ConfigChainSeqno != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "config_chain_seqno")
+		protobuf_go_lite.TextWriteUint(&sb, x.ConfigChainSeqno)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ExecuteQuorumRecoveryResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -18545,6 +19692,362 @@ func (m *ProcessBindingInfo) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *WatchQuorumHealthRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: WatchQuorumHealthRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: WatchQuorumHealthRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *QuorumHealthState) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: QuorumHealthState: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: QuorumHealthState: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Control", wireType)
+			}
+			m.Control = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Control = SpaceControl(_v)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field QuorumUp", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.QuorumUp = bool(v)
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Degraded", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Degraded = bool(v)
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LocalWritesEnabled", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.LocalWritesEnabled = bool(v)
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TotalWeight", wireType)
+			}
+			m.TotalWeight = 0
+			m.TotalWeight, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field QuorumWeight", wireType)
+			}
+			m.QuorumWeight = 0
+			m.QuorumWeight, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReachableWeight", wireType)
+			}
+			m.ReachableWeight = 0
+			m.ReachableWeight, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 8:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HasRecoveryEnvelope", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.HasRecoveryEnvelope = bool(v)
+		case 9:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RecoveryEnvelopeId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RecoveryEnvelopeId = v
+		case 10:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SharesNeeded", wireType)
+			}
+			m.SharesNeeded = 0
+			m.SharesNeeded, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 11:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TotalShares", wireType)
+			}
+			m.TotalShares = 0
+			m.TotalShares, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 12:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field UnreachableVoterPeerIds", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.UnreachableVoterPeerIds = append(m.UnreachableVoterPeerIds, v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ExecuteQuorumRecoveryRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ExecuteQuorumRecoveryRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ExecuteQuorumRecoveryRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Shares", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Shares = append(m.Shares, v)
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RemovePeerIds", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RemovePeerIds = append(m.RemovePeerIds, v)
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TargetControl", wireType)
+			}
+			m.TargetControl = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.TargetControl = SpaceControl(_v)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ExecuteQuorumRecoveryResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ExecuteQuorumRecoveryResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ExecuteQuorumRecoveryResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Recovered", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Recovered = bool(v)
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SharesAvailable", wireType)
+			}
+			m.SharesAvailable = 0
+			m.SharesAvailable, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SharesNeeded", wireType)
+			}
+			m.SharesNeeded = 0
+			m.SharesNeeded, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ConfigChainSeqno", wireType)
+			}
+			m.ConfigChainSeqno = 0
+			m.ConfigChainSeqno, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -232,7 +232,8 @@ func isPeerConfigChange(t SOConfigChangeType) bool {
 		SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_SET_SEQUENCER,
 		SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_SET_CONTROL,
 		SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_MERGE,
-		SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_SKIP_OPERATION:
+		SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_SKIP_OPERATION,
+		SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_RECOVER_QUORUM:
 		return true
 	default:
 		return false
@@ -240,9 +241,11 @@ func isPeerConfigChange(t SOConfigChangeType) bool {
 }
 
 // isGroupConfigChange reports whether a group may decide a change of type t:
-// every peer change but a merge, which one owner signs.
+// every peer change but a merge or quorum recovery.
 func isGroupConfigChange(t SOConfigChangeType) bool {
-	return isPeerConfigChange(t) && t != SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_MERGE
+	return isPeerConfigChange(t) &&
+		t != SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_MERGE &&
+		t != SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_RECOVER_QUORUM
 }
 
 // VerifyConfigLineage authenticates changes, oldest first, that lead to an
@@ -383,9 +386,10 @@ func signSOConfigChange(entry *SOConfigChange, signerPrivKey crypto.PrivKey) err
 // from a distinct signer, and each signer an OWNER of cfg. A SELF_ENROLL_PEER
 // entry carries exactly one signature, by the enrolling peer, under either.
 func verifyConfigChangeAuthority(entry *SOConfigChange, cfg *SharedObjectConfig) error {
-	// A group decides every change but a device joining its own entity.
+	// A group decides every change except self-enrollment and quorum recovery.
 	selfEnroll := entry.GetChangeType() == SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_SELF_ENROLL_PEER
-	if cfg.IsGroupControl() && !selfEnroll {
+	recoverQuorum := entry.GetChangeType() == SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_RECOVER_QUORUM
+	if cfg.IsGroupControl() && !selfEnroll && !recoverQuorum {
 		if len(entry.GetSignatures()) != 0 {
 			return errors.New("group control record must not carry signatures")
 		}
@@ -411,6 +415,9 @@ func verifyConfigChangeAuthority(entry *SOConfigChange, cfg *SharedObjectConfig)
 	if selfEnroll && len(sigs) != 1 {
 		return errors.New("self-enroll must carry exactly one signature")
 	}
+	if recoverQuorum && len(sigs) != 1 {
+		return errors.New("quorum recovery must carry exactly one signature")
+	}
 
 	// Verify each signature over the body from a distinct authorized signer.
 	data, err := configChangeSignedBody(entry)
@@ -435,8 +442,33 @@ func verifyConfigChangeAuthority(entry *SOConfigChange, cfg *SharedObjectConfig)
 			if err := validateSelfEnrollPeerChange(entry, cfg, signer); err != nil {
 				return err
 			}
+		} else if recoverQuorum {
+			if err := validateQuorumRecoveryChange(entry, cfg, signer); err != nil {
+				return err
+			}
 		} else if !isOwnerPeer(cfg, signer) {
 			return errors.Errorf("signer %s is not an OWNER in the config", signer)
+		}
+	}
+	return nil
+}
+
+// validateQuorumRecoveryChange checks that signer matches the recovery
+// authority committed in cfg and that the sealed checkpoint is preserved.
+func validateQuorumRecoveryChange(entry *SOConfigChange, cfg *SharedObjectConfig, signer string) error {
+	// Verify the signer matches the committed recovery authority.
+	rec := cfg.GetQuorumRecovery()
+	if rec == nil || rec.GetRecoveryPeerId() == "" {
+		return errors.New("config has no quorum recovery authority")
+	}
+	if signer != rec.GetRecoveryPeerId() {
+		return errors.Errorf("signer %s does not match quorum recovery authority %s", signer, rec.GetRecoveryPeerId())
+	}
+
+	// Preserve the sealed checkpoint so recovery never rolls back history.
+	if sealed := cfg.GetSealedCheckpoint(); sealed != nil {
+		if !sealed.EqualVT(entry.GetConfig().GetSealedCheckpoint()) {
+			return errors.New("quorum recovery must preserve the sealed checkpoint")
 		}
 	}
 	return nil
