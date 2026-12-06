@@ -101,6 +101,17 @@ var ObjectWizards = []*ObjectWizard{
 		Experimental:       true,
 	},
 	{
+		TypeId:             "flowgraph",
+		DisplayName:        "Flowgraph",
+		Description:        "Live composition of standing nodes, Steps, and cables",
+		Category:           "Systems",
+		IconName:           "LuGitBranch",
+		CreateOpId:         "flowgraph/create",
+		DefaultNamePattern: "Flowgraph",
+		KeyPrefix:          "flowgraph/",
+		Experimental:       true,
+	},
+	{
 		TypeId:             "spacewave/device",
 		DisplayName:        "Add Device",
 		Description:        "Enroll a device into this space",

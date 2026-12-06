@@ -5,6 +5,7 @@ import {
 } from '@s4wave/core/space/world/ops/ops.pb.js'
 import { CreateChatChannelOp } from '@s4wave/sdk/chat/chat.pb.js'
 import { CreateComputersDashboardOp } from '@s4wave/sdk/device/device.pb.js'
+import { CreateFlowgraphOp } from '@s4wave/sdk/flowgraph/flowgraph.pb.js'
 import { CreateForgeDashboardOp } from '@s4wave/core/forge/dashboard/dashboard.pb.js'
 import { ClusterCreateOp } from '@go/github.com/s4wave/spacewave/forge/cluster/cluster.pb.js'
 import { ForgeJobCreateOp } from '@s4wave/core/forge/job/job.pb.js'
@@ -19,6 +20,7 @@ import {
 } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 import { CreateChatChannelOpTypeID } from '@s4wave/sdk/chat/chat_typeid.pb.js'
 import { CreateComputersDashboardOpTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
+import { CreateFlowgraphOpTypeID } from '@s4wave/sdk/flowgraph/flowgraph_typeid.pb.js'
 import { CreateForgeDashboardOpTypeID } from '@s4wave/core/forge/dashboard/dashboard_typeid.pb.js'
 
 type BuildCreateOpFn = (
@@ -70,6 +72,14 @@ const createOpBuilders = new Map<string, BuildCreateOpFn>([
         objectKey,
         name,
         timestamp: new Date(),
+      }),
+  ],
+  [
+    CreateFlowgraphOpTypeID,
+    (objectKey, name) =>
+      CreateFlowgraphOp.toBinary({
+        objectKey,
+        name,
       }),
   ],
   [
