@@ -1,0 +1,228 @@
+/* Spacewave PrimitiveKit: Input (@layer components).
+ * Consolidates shared config/search/wizard input variants using --sw-* public
+ * tokens with concrete fallbacks and local state custom properties (--input-*).
+ */
+@layer components {
+  .sw-input {
+    --input-bg: transparent;
+    --input-border: var(--sw-color-input, #464343);
+    --input-border-focus: var(--sw-color-ring, oklch(0.7 0.14 16.5));
+    --input-ring-focus: color-mix(
+      in oklab,
+      var(--sw-color-ring, oklch(0.7 0.14 16.5)) 50%,
+      transparent
+    );
+    --input-color: inherit;
+    --input-placeholder: var(--sw-color-muted-foreground, #bcb5b5);
+    --input-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+
+    display: flex;
+    height: 2.25rem;
+    width: 100%;
+    min-width: 0;
+    border-radius: var(--sw-radius-md, 0.375rem);
+    border: 1px solid var(--input-border);
+    background-color: var(--input-bg);
+    padding: 0.25rem 0.75rem;
+    font-size: 1rem;
+    line-height: 1.5rem;
+    color: var(--input-color);
+    box-shadow: var(--input-shadow);
+    outline: none;
+    transition:
+      color 150ms cubic-bezier(0.4, 0, 0.2, 1),
+      box-shadow 150ms cubic-bezier(0.4, 0, 0.2, 1),
+      border-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+
+    @media (min-width: 48rem) {
+      font-size: 0.875rem;
+      line-height: 1.25rem;
+    }
+
+    @media (pointer: coarse) {
+      min-height: 2.75rem;
+    }
+
+    .dark & {
+      --input-bg: color-mix(
+        in oklab,
+        var(--sw-color-input, #464343) 30%,
+        transparent
+      );
+    }
+
+    &::placeholder {
+      color: var(--input-placeholder);
+    }
+
+    &::selection {
+      background-color: var(--sw-color-primary, #de3955);
+      color: var(--sw-color-primary-foreground, #ffffff);
+    }
+
+    &::file-selector-button {
+      display: inline-flex;
+      height: 1.75rem;
+      border: 0;
+      background-color: transparent;
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: var(--sw-color-foreground, #ffffff);
+    }
+
+    &:focus-visible {
+      border-color: var(--input-border-focus);
+      box-shadow: 0 0 0 3px var(--input-ring-focus);
+    }
+
+    &[aria-invalid='true'] {
+      border-color: var(--sw-color-destructive, #ff8f8f);
+      box-shadow: 0 0 0 3px
+        color-mix(
+          in oklab,
+          var(--sw-color-destructive, #ff8f8f) 20%,
+          transparent
+        );
+    }
+
+    .dark &[aria-invalid='true'] {
+      box-shadow: 0 0 0 3px
+        color-mix(
+          in oklab,
+          var(--sw-color-destructive, #ff8f8f) 40%,
+          transparent
+        );
+    }
+
+    &:disabled {
+      pointer-events: none;
+      cursor: not-allowed;
+      opacity: 0.5;
+    }
+  }
+
+  /* Shared surface + brand focus ring for config, plugin, toolbar, and wizard inputs */
+  .sw-input[data-variant='config'],
+  .sw-input[data-variant='configCompact'],
+  .sw-input[data-variant='plugin'],
+  .sw-input[data-variant='toolbar'],
+  .sw-input[data-variant='configMono'],
+  .sw-input[data-variant='wizard'],
+  .sw-input[data-variant='wizardError'],
+  .sw-input[data-variant='wizardMono'] {
+    --input-border: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 10%,
+      transparent
+    );
+    --input-bg: color-mix(
+      in oklab,
+      var(--sw-color-bg, #1d1b1b) 20%,
+      transparent
+    );
+    --input-color: var(--sw-color-foreground, #ffffff);
+    --input-placeholder: color-mix(
+      in oklab,
+      var(--sw-color-foreground-alt, #e1dddd) 40%,
+      transparent
+    );
+    --input-border-focus: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 50%,
+      transparent
+    );
+    --input-ring-focus: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 15%,
+      transparent
+    );
+    height: 2.25rem;
+  }
+
+  .sw-input[data-variant='configCompact'],
+  .sw-input[data-variant='wizard'],
+  .sw-input[data-variant='wizardError'] {
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  .sw-input[data-variant='wizardError'] {
+    --input-border: color-mix(
+      in oklab,
+      var(--sw-color-destructive, #ff8f8f) 50%,
+      transparent
+    );
+  }
+
+  .sw-input[data-variant='configMono'],
+  .sw-input[data-variant='wizardMono'] {
+    font-family: var(--sw-font-mono, ui-monospace, monospace);
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  .sw-input[data-variant='plugin'] {
+    height: 2rem;
+    font-family: var(--sw-font-mono, ui-monospace, monospace);
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  .sw-input[data-variant='toolbar'] {
+    height: 1.75rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  .sw-input[data-variant='search'],
+  .sw-input[data-variant='searchPanel'] {
+    --input-border: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 10%,
+      transparent
+    );
+    --input-border-focus: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 50%,
+      transparent
+    );
+    --input-ring-focus: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 15%,
+      transparent
+    );
+    padding-left: 2.25rem;
+  }
+
+  .sw-input[data-variant='search'] {
+    --input-bg: color-mix(
+      in oklab,
+      var(--sw-color-bg, #1d1b1b) 40%,
+      transparent
+    );
+  }
+
+  .sw-input[data-variant='searchPanel'] {
+    --input-bg: color-mix(
+      in oklab,
+      var(--sw-color-bg, #1d1b1b) 30%,
+      transparent
+    );
+  }
+
+  .sw-input[data-variant='command'] {
+    height: auto;
+    border-width: 0;
+    --input-bg: transparent;
+    padding: 0.25rem 0;
+    font-size: 1rem;
+    line-height: 1.5rem;
+    --input-shadow: none;
+    --input-ring-focus: transparent;
+  }
+
+  .sw-input[data-variant='displayName'] {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+}

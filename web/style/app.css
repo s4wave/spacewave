@@ -23,6 +23,10 @@
 @import '@xterm/xterm/css/xterm.css';
 @import './flexlayout/flexlayout.css';
 
+/* Shared UI primitives (@layer components, --sw-* tokens) */
+@import './primitives/button.css';
+@import './primitives/input.css';
+
 /* Custom utilities, base styles, and application skins */
 @import './utilities.css';
 @import './base.css';

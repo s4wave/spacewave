@@ -1,0 +1,603 @@
+/* Spacewave PrimitiveKit: Button (@layer components).
+ * Uses --sw-* public tokens with concrete fallbacks and local state custom
+ * properties (--btn-*) so caller utilities in @layer utilities override base
+ * properties without stomping :hover, :focus-visible, or :disabled states.
+ */
+@layer components {
+  .sw-button {
+    --btn-bg: transparent;
+    --btn-bg-hover: var(--btn-bg);
+    --btn-border: transparent;
+    --btn-border-width: 0px;
+    --btn-border-hover: var(--btn-border);
+    --btn-color: inherit;
+    --btn-color-hover: var(--btn-color);
+    --btn-shadow: none;
+    --btn-radius: var(--sw-radius-md, 0.375rem);
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    white-space: nowrap;
+    border-radius: var(--btn-radius);
+    border: var(--btn-border-width) solid var(--btn-border);
+    background-color: var(--btn-bg);
+    color: var(--btn-color);
+    box-shadow: var(--btn-shadow);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 500;
+    transition:
+      color 150ms cubic-bezier(0.4, 0, 0.2, 1),
+      background-color 150ms cubic-bezier(0.4, 0, 0.2, 1),
+      border-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+
+    &:hover {
+      background-color: var(--btn-bg-hover);
+      border-color: var(--btn-border-hover);
+      color: var(--btn-color-hover);
+    }
+
+    &:focus-visible {
+      outline: none;
+      box-shadow:
+        0 0 0 1px var(--sw-color-ring, oklch(0.7 0.14 16.5)),
+        var(--btn-shadow);
+    }
+
+    &:disabled {
+      pointer-events: none;
+      opacity: 0.5;
+    }
+
+    & svg {
+      pointer-events: none;
+      width: 1rem;
+      height: 1rem;
+      flex-shrink: 0;
+    }
+
+    @media (pointer: coarse) {
+      min-height: 2.75rem;
+    }
+  }
+
+  /* Variants */
+  .sw-button[data-variant='default'],
+  .sw-button--default {
+    --btn-bg: var(--sw-color-primary, #de3955);
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-primary, #de3955) 90%,
+      transparent
+    );
+    --btn-color: var(--sw-color-primary-foreground, #ffffff);
+    --btn-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  }
+
+  .sw-button[data-variant='destructive'],
+  .sw-button--destructive {
+    --btn-bg: var(--sw-color-destructive, #ff8f8f);
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-destructive, #ff8f8f) 90%,
+      transparent
+    );
+    --btn-color: var(--sw-color-destructive-foreground, #ffffff);
+    --btn-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  }
+
+  .sw-button[data-variant='outline'],
+  .sw-button--outline {
+    --btn-bg: var(--sw-color-bg, #1d1b1b);
+    --btn-bg-hover: var(--sw-color-accent, oklch(0.65 0.22 10.59 / 0.15));
+    --btn-border-width: 1px;
+    --btn-border: var(--sw-color-input, #464343);
+    --btn-color-hover: var(--sw-color-accent-foreground, #ffffff);
+    --btn-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  }
+
+  .sw-button[data-variant='secondary'],
+  .sw-button--secondary {
+    --btn-bg: var(--sw-color-secondary, #211f1f);
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-secondary, #211f1f) 80%,
+      transparent
+    );
+    --btn-color: var(--sw-color-secondary-foreground, #ffffff);
+    --btn-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  }
+
+  .sw-button[data-variant='ghost'],
+  .sw-button--ghost {
+    --btn-bg: transparent;
+    --btn-bg-hover: var(--sw-color-accent, oklch(0.65 0.22 10.59 / 0.15));
+    --btn-color-hover: var(--sw-color-accent-foreground, #ffffff);
+  }
+
+  .sw-button[data-variant='link'],
+  .sw-button--link {
+    --btn-color: var(--sw-color-primary, #de3955);
+    text-underline-offset: 4px;
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  .sw-button[data-variant='brandOutline'],
+  .sw-button--brandOutline {
+    --btn-border-width: 1px;
+    --btn-border: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 30%,
+      transparent
+    );
+    --btn-border-hover: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 50%,
+      transparent
+    );
+    --btn-bg: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 10%,
+      transparent
+    );
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 15%,
+      transparent
+    );
+    --btn-color: var(--sw-color-foreground, #ffffff);
+  }
+
+  .sw-button[data-variant='quiet'],
+  .sw-button--quiet {
+    --btn-border-width: 1px;
+    --btn-border: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 8%,
+      transparent
+    );
+    --btn-border-hover: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 15%,
+      transparent
+    );
+    --btn-bg: transparent;
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 5%,
+      transparent
+    );
+    --btn-color: var(--sw-color-foreground-alt, #e1dddd);
+    --btn-color-hover: var(--sw-color-foreground, #ffffff);
+  }
+
+  .sw-button[data-variant='destructiveOutline'],
+  .sw-button--destructiveOutline {
+    --btn-border-width: 1px;
+    --btn-border: color-mix(
+      in oklab,
+      var(--sw-color-destructive, #ff8f8f) 20%,
+      transparent
+    );
+    --btn-bg: color-mix(
+      in oklab,
+      var(--sw-color-destructive, #ff8f8f) 10%,
+      transparent
+    );
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-destructive, #ff8f8f) 15%,
+      transparent
+    );
+    --btn-color: var(--sw-color-destructive, #ff8f8f);
+  }
+
+  .sw-button[data-variant='dangerGhost'],
+  .sw-button--dangerGhost {
+    --btn-bg: transparent;
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-destructive, #ff8f8f) 10%,
+      transparent
+    );
+    --btn-color: color-mix(
+      in oklab,
+      var(--sw-color-destructive, #ff8f8f) 70%,
+      transparent
+    );
+    --btn-color-hover: var(--sw-color-destructive, #ff8f8f);
+  }
+
+  .sw-button[data-variant='brandGhost'],
+  .sw-button--brandGhost {
+    --btn-bg: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 10%,
+      transparent
+    );
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 15%,
+      transparent
+    );
+    --btn-color: var(--sw-color-brand, #ff9ea5);
+  }
+
+  .sw-button[data-variant='muted'],
+  .sw-button--muted {
+    --btn-color: color-mix(
+      in oklab,
+      var(--sw-color-foreground-alt, #e1dddd) 60%,
+      transparent
+    );
+    --btn-color-hover: var(--sw-color-foreground, #ffffff);
+  }
+
+  .sw-button[data-variant='brandSoft'],
+  .sw-button--brandSoft {
+    --btn-border-width: 1px;
+    --btn-border: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 60%,
+      transparent
+    );
+    --btn-border-hover: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 80%,
+      transparent
+    );
+    --btn-bg: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 25%,
+      transparent
+    );
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 35%,
+      transparent
+    );
+    --btn-color: var(--sw-color-foreground, #ffffff);
+  }
+
+  .sw-button[data-variant='selectedBrand'],
+  .sw-button--selectedBrand {
+    --btn-border-width: 1px;
+    --btn-border: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 20%,
+      transparent
+    );
+    --btn-bg: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 10%,
+      transparent
+    );
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 10%,
+      transparent
+    );
+  }
+
+  .sw-button[data-variant='capture'],
+  .sw-button--capture {
+    --btn-border-width: 1px;
+    --btn-border: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 10%,
+      transparent
+    );
+    --btn-border-hover: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 20%,
+      transparent
+    );
+    --btn-bg: color-mix(in oklab, var(--sw-color-bg, #1d1b1b) 40%, transparent);
+    font-weight: 400;
+
+    &[data-capturing='true'] {
+      --btn-border: color-mix(
+        in oklab,
+        var(--sw-color-brand, #ff9ea5) 50%,
+        transparent
+      );
+      --btn-bg: color-mix(
+        in oklab,
+        var(--sw-color-brand, #ff9ea5) 10%,
+        transparent
+      );
+      --btn-color: var(--sw-color-brand, #ff9ea5);
+      --btn-shadow: 0 0 0 4px
+        color-mix(in oklab, var(--sw-color-brand, #ff9ea5) 20%, transparent);
+    }
+  }
+
+  .sw-button[data-variant='unselectedRow'],
+  .sw-button--unselectedRow {
+    --btn-border-width: 1px;
+    --btn-border: transparent;
+    --btn-border-hover: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 8%,
+      transparent
+    );
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 3%,
+      transparent
+    );
+  }
+
+  .sw-button[data-variant='selectedRow'],
+  .sw-button--selectedRow {
+    --btn-border-width: 1px;
+    --btn-border: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 30%,
+      transparent
+    );
+    --btn-bg: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 10%,
+      transparent
+    );
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 10%,
+      transparent
+    );
+  }
+
+  .sw-button[data-variant='debugOutline'],
+  .sw-button--debugOutline {
+    --btn-border-width: 1px;
+    --btn-border: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 10%,
+      transparent
+    );
+    --btn-border-hover: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 40%,
+      transparent
+    );
+    --btn-bg: color-mix(in oklab, var(--sw-color-bg, #1d1b1b) 30%, transparent);
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 10%,
+      transparent
+    );
+  }
+
+  .sw-button[data-variant='debugGhost'],
+  .sw-button--debugGhost {
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 3%,
+      transparent
+    );
+  }
+
+  .sw-button[data-variant='destructiveSubtle'],
+  .sw-button--destructiveSubtle {
+    --btn-border-width: 1px;
+    --btn-border: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 8%,
+      transparent
+    );
+    --btn-border-hover: color-mix(
+      in oklab,
+      var(--sw-color-destructive, #ff8f8f) 30%,
+      transparent
+    );
+    --btn-bg: transparent;
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-destructive, #ff8f8f) 5%,
+      transparent
+    );
+    --btn-color-hover: var(--sw-color-destructive, #ff8f8f);
+  }
+
+  .sw-button[data-variant='errorGhost'],
+  .sw-button--errorGhost {
+    --btn-color: var(--sw-color-error, #ff8f8f);
+    --btn-color-hover: var(--sw-color-error, #ff8f8f);
+  }
+
+  .sw-button[data-variant='selectedFinder'],
+  .sw-button--selectedFinder {
+    --btn-radius: var(--sw-radius-lg, 0.5rem);
+    --btn-border-width: 1px;
+    --btn-border: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 20%,
+      transparent
+    );
+    --btn-bg: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 10%,
+      transparent
+    );
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 10%,
+      transparent
+    );
+  }
+
+  .sw-button[data-variant='unselectedFinder'],
+  .sw-button--unselectedFinder {
+    --btn-radius: var(--sw-radius-lg, 0.5rem);
+    --btn-border-width: 1px;
+    --btn-border: transparent;
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 4%,
+      transparent
+    );
+  }
+
+  .sw-button[data-variant='category'],
+  .sw-button--category {
+    --btn-border-width: 1px;
+    --btn-border: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 8%,
+      transparent
+    );
+    --btn-bg: color-mix(
+      in oklab,
+      var(--sw-color-surface, #1a1818) 30%,
+      transparent
+    );
+    --btn-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 5%,
+      transparent
+    );
+    --btn-color: var(--sw-color-foreground, #ffffff);
+  }
+
+  /* Sizes */
+  .sw-button[data-size='default'],
+  .sw-button--size-default {
+    height: 2.25rem;
+    padding: 0.5rem 1rem;
+  }
+
+  .sw-button[data-size='sm'],
+  .sw-button--size-sm {
+    height: 2rem;
+    border-radius: var(--sw-radius-md, 0.375rem);
+    padding: 0 0.75rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  .sw-button[data-size='lg'],
+  .sw-button--size-lg {
+    height: 2.5rem;
+    border-radius: var(--sw-radius-md, 0.375rem);
+    padding: 0 2rem;
+  }
+
+  .sw-button[data-size='icon'],
+  .sw-button--size-icon {
+    height: 2.25rem;
+    width: 2.25rem;
+    @media (pointer: coarse) {
+      min-width: 2.75rem;
+    }
+  }
+
+  .sw-button[data-size='xs'],
+  .sw-button--size-xs {
+    height: 1.5rem;
+    gap: 0.25rem;
+    padding: 0 0.5rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  .sw-button[data-size='toolbar'],
+  .sw-button--size-toolbar {
+    height: 1.75rem;
+    gap: 0.25rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  .sw-button[data-size='toolbarSm'],
+  .sw-button--size-toolbarSm {
+    height: 1.75rem;
+    padding: 0 0.5rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  .sw-button[data-size='toolbarWide'],
+  .sw-button--size-toolbarWide {
+    height: 1.75rem;
+    padding: 0 0.75rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  .sw-button[data-size='brandWide'],
+  .sw-button--size-brandWide {
+    height: 1.75rem;
+    gap: 0.375rem;
+    padding: 0 0.75rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  .sw-button[data-size='toolbarText'],
+  .sw-button--size-toolbarText {
+    height: 1.75rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  .sw-button[data-size='compact8'],
+  .sw-button--size-compact8 {
+    height: 2rem;
+    padding: 0 0.5rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  .sw-button[data-size='iconSm'],
+  .sw-button--size-iconSm {
+    height: 2rem;
+    width: 2rem;
+    @media (pointer: coarse) {
+      min-width: 2.75rem;
+    }
+  }
+
+  .sw-button[data-size='iconXs'],
+  .sw-button--size-iconXs {
+    height: 1.5rem;
+    width: 1.5rem;
+    padding: 0;
+    @media (pointer: coarse) {
+      min-width: 2.75rem;
+    }
+  }
+
+  .sw-button[data-size='row'],
+  .sw-button--size-row {
+    height: auto;
+    gap: 0.75rem;
+    border-radius: var(--sw-radius-lg, 0.5rem);
+    border-width: 1px;
+    padding: 0.75rem;
+  }
+
+  .sw-button[data-size='finderRow'],
+  .sw-button--size-finderRow {
+    height: auto;
+    border-radius: var(--sw-radius-lg, 0.5rem);
+    padding: 0.625rem 0.75rem;
+  }
+
+  .sw-button[data-size='commandRow'],
+  .sw-button--size-commandRow {
+    height: auto;
+    padding: 0.5rem 0.625rem;
+  }
+
+  .sw-button[data-size='category'],
+  .sw-button--size-category {
+    height: auto;
+    border-radius: 0;
+    padding: 0.75rem 0.875rem;
+  }
+}
