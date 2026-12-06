@@ -56,10 +56,11 @@ func PrepareBackingStore(persistent, configuration bool) error {
 		}
 	}
 
-	// FUSE may be built into the kernel. Persistent boots also need
-	// virtio/Btrfs.
-	if _, err := os.Stat("/dev/fuse"); err != nil {
-		return err
+	// Either s4fs (preferred) or FUSE must be available before mounting roots.
+	if _, err := os.Stat("/dev/s4fs"); err != nil {
+		if _, fuseErr := os.Stat("/dev/fuse"); fuseErr != nil {
+			return err
+		}
 	}
 	if !persistent {
 		return nil

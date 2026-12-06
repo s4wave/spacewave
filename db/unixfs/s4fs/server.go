@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"path"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -49,12 +50,22 @@ func NewServer(root unixfs.FSCursor, workers int) (*Server, error) {
 	if root == nil {
 		return nil, errors.New("s4fs: root cursor is required")
 	}
-	if workers < 1 {
-		workers = 4
-	}
 	handle, err := unixfs.NewFSHandle(root)
 	if err != nil {
 		return nil, err
+	}
+	return NewServerFromHandle(handle, workers)
+}
+
+// NewServerFromHandle constructs an s4fs userspace server over an existing
+// root FSHandle. Close releases all child handles created by lookups.
+func NewServerFromHandle(handle *unixfs.FSHandle, workers int) (*Server, error) {
+	// Validate the root handle and initialize the inode table.
+	if handle == nil {
+		return nil, errors.New("s4fs: root handle is required")
+	}
+	if workers < 1 {
+		workers = 4
 	}
 	s := &Server{
 		root:      handle,
@@ -99,15 +110,19 @@ func (s *Server) SyncGeneration(gen uint64) {
 	}
 }
 
-// Close releases all tracked inode handles.
+// Close releases all tracked child inode handles (leaving a borrowed root
+// handle owned by the caller when CloseWithRoot is not used).
 func (s *Server) Close() {
-	// Release every open handle and clear the inode table.
+	// Release every tracked handle and clear the inode table.
 	s.mtx.Lock()
 	defer s.mtx.Unlock()
 	for id, h := range s.inodes {
-		h.Release()
+		if id != RootInode {
+			h.Release()
+		}
 		delete(s.inodes, id)
 	}
+	clear(s.children)
 }
 
 // Serve runs concurrent worker goroutines reading from reqs and writing to
@@ -193,6 +208,10 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		return s.handleUnlink(ctx, req, h)
 	case OpTruncate:
 		return s.handleTruncate(ctx, req, h)
+	case OpReadlink:
+		return s.handleReadlink(ctx, req, h)
+	case OpRename:
+		return s.handleRename(ctx, req, h)
 	default:
 		return Response{ID: req.ID, Gen: req.Gen, Err: ErrINVAL, Cacheable: false}
 	}
@@ -421,6 +440,65 @@ func (s *Server) handleTruncate(ctx context.Context, req Request, h *unixfs.FSHa
 		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
 	}
 	return Response{ID: req.ID, Gen: req.Gen, Err: ErrOK, Cacheable: true, Size: uint64(req.Offset)}
+}
+
+// handleReadlink reads the symlink target path for handle h.
+func (s *Server) handleReadlink(ctx context.Context, req Request, h *unixfs.FSHandle) Response {
+	// Read the target segments and reconstruct a POSIX path.
+	parts, isAbs, err := h.Readlink(ctx, "")
+	if err != nil {
+		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
+	}
+	target := path.Join(parts...)
+	if isAbs {
+		target = "/" + target
+	}
+	return Response{
+		ID:        req.ID,
+		Gen:       req.Gen,
+		Err:       ErrOK,
+		Cacheable: true,
+		Data:      []byte(target),
+	}
+}
+
+// handleRename moves req.Name from directory h to newParent (req.Offset) with
+// new name string(req.Data).
+func (s *Server) handleRename(ctx context.Context, req Request, h *unixfs.FSHandle) Response {
+	// Refuse mutations on read-only mounts or invalid names.
+	if s.readOnly.Load() {
+		return Response{ID: req.ID, Gen: req.Gen, Err: ErrROFS, Cacheable: false}
+	}
+	newName := string(req.Data)
+	if req.Name == "" || newName == "" || req.Offset <= 0 {
+		return Response{ID: req.ID, Gen: req.Gen, Err: ErrINVAL, Cacheable: false}
+	}
+
+	// Resolve the destination parent handle and child being moved.
+	s.mtx.RLock()
+	newParent := s.inodes[uint64(req.Offset)]
+	s.mtx.RUnlock()
+	if newParent == nil {
+		return Response{ID: req.ID, Gen: req.Gen, Err: ErrNOENT, Cacheable: false}
+	}
+	child, err := h.Lookup(ctx, req.Name)
+	if err != nil {
+		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
+	}
+	defer child.Release()
+
+	// Perform the rename and update tracked child mappings.
+	if err := child.Rename(ctx, newParent, newName, time.Now()); err != nil {
+		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
+	}
+	s.mtx.Lock()
+	oldKey := childKey{parent: req.Inode, name: req.Name}
+	if childID, ok := s.children[oldKey]; ok {
+		delete(s.children, oldKey)
+		s.children[childKey{parent: uint64(req.Offset), name: newName}] = childID
+	}
+	s.mtx.Unlock()
+	return Response{ID: req.ID, Gen: req.Gen, Err: ErrOK, Cacheable: true}
 }
 
 // clampSize converts a non-negative file size to uint64, clamping negatives to 0.

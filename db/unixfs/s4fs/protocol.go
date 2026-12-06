@@ -27,6 +27,10 @@ const (
 	OpUnlink Op = 9
 	// OpTruncate resizes a regular file inode.
 	OpTruncate Op = 10
+	// OpReadlink reads the target path of a symbolic link inode.
+	OpReadlink Op = 11
+	// OpRename moves a directory entry to a new parent and name.
+	OpRename Op = 12
 )
 
 // ErrCode identifies an s4fs wire status returned to the kernel module.
