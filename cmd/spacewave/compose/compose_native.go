@@ -77,6 +77,12 @@ func composeNative(composition *compose.Composition) {
 		func(b bus.Bus) controller.Factory { return space_world_replica_controller.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return core_tagdetector.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return core_poserecorder.NewFactory(b) },
+		func(_ bus.Bus) controller.Factory { return forge_skiffos.NewFactory() },
+		func(_ bus.Bus) controller.Factory { return forge_skiffos_audit.NewFactory() },
+		func(_ bus.Bus) controller.Factory { return forge_skiffos_update.NewFactory() },
+		func(_ bus.Bus) controller.Factory { return os_image_build.NewFactory() },
+		func(b bus.Bus) controller.Factory { return os_image_sign.NewFactory(b) },
+		func(_ bus.Bus) controller.Factory { return os_release_publish.NewFactory() },
 	)}
 	composition.Factories = append(composition.Factories, func(b bus.Bus) []controller.Factory {
 		return []controller.Factory{
