@@ -32,6 +32,12 @@ import (
 	terminal_remoteshell "github.com/s4wave/spacewave/core/terminal/remoteshell"
 	terminal_sshdelegate "github.com/s4wave/spacewave/core/terminal/sshdelegate"
 	"github.com/s4wave/spacewave/core/transport"
+	forge_skiffos "github.com/s4wave/spacewave/forge/lib/skiffos"
+	forge_skiffos_audit "github.com/s4wave/spacewave/forge/lib/skiffos/audit"
+	forge_skiffos_update "github.com/s4wave/spacewave/forge/lib/skiffos/update"
+	os_image_build "github.com/s4wave/spacewave/os/image/build"
+	os_image_sign "github.com/s4wave/spacewave/os/image/sign"
+	os_release_publish "github.com/s4wave/spacewave/os/release/publish"
 )
 
 // composeNative adds the native host controllers and CLI commands.
@@ -76,6 +82,12 @@ func composeNative(composition *compose.Composition) {
 		return []controller.Factory{
 			provider_local.NewFactory(b, transportOptions...),
 			provider_spacewave.NewFactory(b, transportOptions...),
+			forge_skiffos.NewFactory(),
+			forge_skiffos_audit.NewFactory(),
+			forge_skiffos_update.NewFactory(),
+			os_image_build.NewFactory(),
+			os_image_sign.NewFactory(b),
+			os_release_publish.NewFactory(),
 		}
 	})
 

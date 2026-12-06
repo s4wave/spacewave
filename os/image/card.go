@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mr-tron/base58"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/bldr/util/packedmsg"
 	"github.com/s4wave/spacewave/core/sobject"
@@ -89,14 +90,30 @@ func ReadAuthorization(path string) (*peer.SignedMsg, error) {
 	return signed, nil
 }
 
-// ReadGrant reads the packedmsg bootstrap grant at path. The caller verifies
-// it before presenting it.
+// ReadGrant reads the bootstrap grant at path, accepting either a packedmsg
+// token or a "bearer:<base58>" invite token from "spacewave space invite".
 func ReadGrant(path string) (*sobject.SOInviteMessage, error) {
-	// Decode the packed text into the invite message.
-	data, err := readPacked(path)
+	// Decode either a bearer:<base58> invite or a packedmsg envelope.
+	text, err := os.ReadFile(path) //nolint:gosec // The boot and install read their own card.
 	if err != nil {
 		return nil, errors.Wrap(err, "bootstrap grant")
 	}
+	trimmed := strings.TrimSpace(string(text))
+	var data []byte
+	if b58Tok, isBearer := strings.CutPrefix(trimmed, "bearer:"); isBearer {
+		data, err = base58.Decode(b58Tok)
+		if err != nil {
+			return nil, errors.Wrap(err, "bootstrap grant: decode bearer invite")
+		}
+	} else {
+		var ok bool
+		data, ok = packedmsg.DecodePackedMessage(trimmed)
+		if !ok {
+			return nil, errors.New("bootstrap grant: not a packed message")
+		}
+	}
+
+	// Unmarshal the decoded protobuf invite message.
 	grant := &sobject.SOInviteMessage{}
 	if err := grant.UnmarshalVT(data); err != nil {
 		return nil, errors.Wrap(err, "bootstrap grant")
