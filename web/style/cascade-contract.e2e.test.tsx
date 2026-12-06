@@ -237,6 +237,11 @@ describe('CascadeContract 5-layer fixture', () => {
       document.documentElement.setAttribute('data-theme', 'dark')
 
       await render(<FixtureSurface />)
+      // Browser test files share one page, so the pointer may rest wherever
+      // an earlier file left it, such as over btn-default at the top-left.
+      // Park it on an element with no :hover rule so the assertions below
+      // read the resting state.
+      await userEvent.hover(page.getByTestId('xterm-widget'))
 
       // 1. Base preflight in @layer base never beats @layer components primitive.
       const btnDefault = document.querySelector<HTMLElement>(
