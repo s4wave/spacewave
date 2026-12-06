@@ -1,8 +1,12 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 
 import { useResource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { PromQuery, PromTargets } from '@s4wave/sdk/prom/prom.js'
-import { PanelKind, type Panel } from '@s4wave/sdk/prom/prom.pb.js'
+import {
+  PanelKind,
+  type Panel,
+  type QueryResponse,
+} from '@s4wave/sdk/prom/prom.pb.js'
 import { useContainerDensity } from '@s4wave/web/hooks/useContainerDensity.js'
 import { useLiveDeps } from '@s4wave/web/hooks/useWatchTypedHandle.js'
 
@@ -41,9 +45,28 @@ export interface PromPanelProps {
   actions?: PanelActions
 }
 
+// QueryAnswer is one run's answer over startMs to endMs.
+interface QueryAnswer {
+  resp: QueryResponse
+  startMs: number
+  endMs: number
+  stepMs: number
+}
+
+// HeldAnswer is the last answer a panel drew, with the expression it
+// answered.
+interface HeldAnswer {
+  expr: string
+  isValue: boolean
+  answer: QueryAnswer
+}
+
 // PromPanel runs a panel's expression over the time range, again after each
-// target commit, and shows the answer. The previous answer stays on screen
-// while the next one runs.
+// target commit, and shows the answer. Every rerun changes the query's
+// dependencies, and a resource drops its value with them, so the panel holds
+// the last answer for its expression itself: it stays drawn while the next
+// run loads, and under a run that fails, until a newer answer replaces it.
+// Only the first run of an expression shows loading or its error alone.
 export function PromPanel({
   query,
   live,
@@ -95,17 +118,26 @@ export function PromPanel({
     ]),
   )
 
-  // Map the resource to the panel's answer state.
-  const answer = useMemo<PanelAnswer>(() => {
-    if (result.error) return { state: 'error', message: result.error.message }
-    if (!result.value) return { state: 'loading' }
-    return { state: 'answered', ...result.value, refreshing: result.loading }
-  }, [result.error, result.value, result.loading])
+  // Hold each new answer, dropping a held answer of another expression.
+  const [held, setHeld] = useState<HeldAnswer | null>(null)
+  const sameExpr = held?.expr === expr && held.isValue === isValue
+  if (result.value && result.value !== held?.answer) {
+    setHeld({ expr, isValue, answer: result.value })
+  } else if (held && !sameExpr && !result.value) {
+    setHeld(null)
+  }
+  const shown = result.value ?? (sameExpr ? held.answer : null)
+
+  // Map the resource and the held answer to the panel's answer state.
+  const answer = useMemo<PanelAnswer>(
+    () => panelAnswer(shown, result.loading, result.error),
+    [shown, result.loading, result.error],
+  )
 
   // Name the stale targets the answer's series came from.
   const stale = useMemo<StaleTarget[]>(() => {
-    if (!result.value) return []
-    return staleTargets(targets, result.value.resp.series ?? [], nowMs).map(
+    if (!shown) return []
+    return staleTargets(targets, shown.resp.series ?? [], nowMs).map(
       (objectKey) => ({
         objectKey,
         lastScrapeMs: Number(
@@ -113,10 +145,10 @@ export function PromPanel({
         ),
       }),
     )
-  }, [targets, result.value, nowMs])
+  }, [targets, shown, nowMs])
 
   return (
-    <div ref={ref} className="min-w-0">
+    <div ref={ref} className="h-full min-w-0">
       <PromPanelView
         panel={panel}
         answer={expr ? answer : { state: 'error', message: 'empty expression' }}
@@ -131,4 +163,23 @@ export function PromPanel({
       />
     </div>
   )
+}
+
+// panelAnswer returns the panel's state from the answer it draws, if any,
+// and its latest run: loading or failed. With an answer, a loading run
+// refreshes it and a failed run is noted over it; without one, the run's
+// state is the panel's.
+function panelAnswer(
+  shown: QueryAnswer | null,
+  loading: boolean,
+  error: Error | null,
+): PanelAnswer {
+  if (!shown) {
+    return error
+      ? { state: 'error', message: error.message }
+      : { state: 'loading' }
+  }
+  return error
+    ? { state: 'answered', ...shown, refreshing: false, failure: error.message }
+    : { state: 'answered', ...shown, refreshing: loading }
 }

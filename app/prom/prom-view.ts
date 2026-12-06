@@ -1,6 +1,7 @@
 import {
   PanelUnit,
   type LabelSet,
+  type Sample,
   type Series,
 } from '@s4wave/sdk/prom/prom.pb.js'
 import type { PromTargets } from '@s4wave/sdk/prom/prom.js'
@@ -77,10 +78,14 @@ export function minScrapeIntervalMs(targets: PromTargets | null): number {
   return min || 15_000
 }
 
-// seriesNames returns a name for each series: the labels whose values differ
-// among them, or the metric name when only one series is shown.
-export function seriesNames(series: readonly Series[]): string[] {
-  // Find the labels that tell the series apart.
+// seriesLabels returns the parts that name each series: the values of the
+// labels that tell the series apart, in label order, such as forge and
+// /mnt/persist. A label whose value repeats a kept label's value on every
+// series, as instance often repeats host, adds nothing and is dropped, as is
+// an instance that is a kept label's value with a port. With nothing to tell
+// apart, a series is named by its metric, else by all its label values.
+export function seriesLabels(series: readonly Series[]): string[][] {
+  // Find the labels whose values differ among the series.
   const values = new Map<string, Set<string>>()
   for (const s of series) {
     for (const l of s.labels?.labels ?? []) {
@@ -97,15 +102,39 @@ export function seriesNames(series: readonly Series[]): string[] {
     .filter(([, set]) => set.size > 1)
     .map(([name]) => name)
 
-  // Name each series by those labels.
+  // Drop each label that repeats an earlier kept one on every series.
+  const kept: string[] = []
+  for (const name of distinct) {
+    const redundant = kept.some((other) =>
+      series.every((s) =>
+        sameHost(labelValue(s.labels, other), labelValue(s.labels, name)),
+      ),
+    )
+    if (!redundant) kept.push(name)
+  }
+
   return series.map((s) => {
-    if (distinct.length === 0) {
-      return labelValue(s.labels, '__name__') || formatLabels(s.labels)
+    if (kept.length === 0) {
+      const metric = labelValue(s.labels, '__name__')
+      if (metric) return [metric]
+      const all = (s.labels?.labels ?? []).map((l) => l.value ?? '')
+      return all.length > 0 ? all : ['value']
     }
-    return distinct
-      .map((name) => labelMatcher(name, labelValue(s.labels, name)))
-      .join(', ')
+    return kept.map((name) => labelValue(s.labels, name)).filter(Boolean)
   })
+}
+
+// sameHost reports whether a and b name the same thing: equal, or one is the
+// other with a :port suffix, as a scrape instance is its host with a port.
+function sameHost(a: string, b: string): boolean {
+  if (a === b) return true
+  const bare = (v: string) => v.replace(/:\d+$/, '')
+  return bare(a) === bare(b)
+}
+
+// seriesNames returns a name for each series, its label parts joined.
+export function seriesNames(series: readonly Series[]): string[] {
+  return seriesLabels(series).map((parts) => parts.join(' · '))
 }
 
 // formatLabels writes a label set in PromQL selector form.
@@ -231,21 +260,135 @@ export function formatAgo(ms: number, nowMs: number): string {
   return `${Math.round(h / 24)}d`
 }
 
-// niceTicks returns about count round values spanning min to max.
+// niceTicks returns about count evenly spaced round values that cover min
+// to max: the first tick is at or below min and the last at or above max,
+// so every value plots inside the axis. Steps are 1, 2, 2.5 or 5 times a
+// power of ten.
 export function niceTicks(min: number, max: number, count: number): number[] {
   if (!(max > min)) return [min]
   const raw = (max - min) / count
   const mag = 10 ** Math.floor(Math.log10(raw))
   const step =
-    [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw
+    [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw * 0.999) ?? raw
+  const first = Math.floor(min / step + 1e-9)
+  const last = Math.ceil(max / step - 1e-9)
   const ticks: number[] = []
-  for (let v = Math.ceil(min / step) * step; v <= max + step / 1e6; v += step) {
-    ticks.push(Math.abs(v) < step / 1e6 ? 0 : v)
+  for (let i = first; i <= last; i++) {
+    // Multiply rather than accumulate, so steps such as 0.1 stay exact.
+    const v = Number((i * step).toPrecision(12))
+    ticks.push(Object.is(v, -0) ? 0 : v)
   }
   return ticks
+}
+
+// axisHeadroom is the share of the data's span added above its maximum, so
+// a line at the maximum does not run along the top edge.
+const axisHeadroom = 0.04
+
+// axisTicks returns the y axis ticks for values from min to max in unit,
+// covering both with headroom. Sizes step in round amounts of one binary
+// prefix, so a GiB axis reads 0, 2.5, 5, 7.5, 10 GiB. A percentage that stays
+// within 0 to 100 never runs past 100%.
+export function axisTicks(
+  min: number,
+  max: number,
+  unit: PanelUnit,
+  count = 4,
+): number[] {
+  if (!(max > min)) max = min + 1
+  let top = max + (max - min) * axisHeadroom
+  if (unit === PanelUnit.PERCENT && max <= 100 && top > 100) top = 100
+  const bottom = min < 0 ? min - (max - min) * axisHeadroom : min
+  if (unit !== PanelUnit.BYTES && unit !== PanelUnit.BYTES_PER_SECOND) {
+    return niceTicks(bottom, top, count)
+  }
+  const scale = 1024 ** binaryExponent(Math.max(Math.abs(bottom), top))
+  return niceTicks(bottom / scale, top / scale, count).map((v) => v * scale)
+}
+
+// binaryExponent returns the binary prefix index that formatBytes uses for
+// value: 0 for bytes, 1 for KiB and so on.
+function binaryExponent(value: number): number {
+  let i = 0
+  while (value >= 1024 && i < byteUnits.length - 1) {
+    value /= 1024
+    i++
+  }
+  return i
+}
+
+// timeStepsMs are the round intervals the time axis labels at.
+const timeStepsMs = [
+  1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10080,
+].map((m) => m * 60_000)
+
+// timeTicks returns round local times between startMs and endMs, at most
+// maxCount of them, such as every 15 minutes on the quarter hour.
+export function timeTicks(
+  startMs: number,
+  endMs: number,
+  maxCount: number,
+): number[] {
+  const span = endMs - startMs
+  if (!(span > 0) || maxCount < 1) return []
+  const step =
+    timeStepsMs.find((s) => span / s <= maxCount) ??
+    timeStepsMs[timeStepsMs.length - 1]
+  // Align to local midnight: the zone offset at startMs shifts the grid.
+  const offset = new Date(startMs).getTimezoneOffset() * 60_000
+  const ticks: number[] = []
+  let t = Math.ceil((startMs - offset) / step) * step + offset
+  for (; t <= endMs; t += step) ticks.push(t)
+  return ticks
+}
+
+// FillLevel is how full a percentage gauge reads: normal below 75%, warn
+// from 75% and critical from 90%.
+export type FillLevel = 'normal' | 'warn' | 'critical'
+
+// fillLevel returns the level of a percentage.
+export function fillLevel(percent: number): FillLevel {
+  if (percent >= 90) return 'critical'
+  if (percent >= 75) return 'warn'
+  return 'normal'
+}
+
+// dashboardName returns a Dashboard's name from its object key, such as hosts
+// for prom/dashboard/hosts.
+export function dashboardName(objectKey: string): string {
+  return objectKey.replace(/\/+$/, '').split('/').pop() || objectKey
+}
+
+// formatClockSeconds formats a Unix millisecond time as a local time of day
+// to the second, with the date when withDate is set.
+export function formatClockSeconds(ms: number, withDate = false): string {
+  const d = new Date(ms)
+  const time = d.toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })
+  if (!withDate) return time
+  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`
 }
 
 // shortPeer returns the last characters of a peer ID.
 export function shortPeer(peerId: string): string {
   return peerId.length > 8 ? `…${peerId.slice(-8)}` : peerId
+}
+
+// sampleAt returns the latest sample of s at or before ms, or the last one
+// when ms is null.
+export function sampleAt(s: Series, ms: number | null): Sample | undefined {
+  const samples = s.samples ?? []
+  if (ms === null) return samples[samples.length - 1]
+  // Samples are in time order: find the last one at or before ms.
+  let lo = 0
+  let hi = samples.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (Number(samples[mid].timeMs ?? 0n) <= ms) lo = mid + 1
+    else hi = mid
+  }
+  return lo > 0 ? samples[lo - 1] : undefined
 }

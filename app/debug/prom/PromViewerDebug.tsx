@@ -62,6 +62,29 @@ const valuePanel: Panel = {
   kind: PanelKind.VALUE,
 }
 
+const fsPanel: Panel = {
+  id: 'fs',
+  title: 'Filesystem used',
+  expr: '100 - node_filesystem_avail_bytes / node_filesystem_size_bytes * 100',
+  unit: PanelUnit.PERCENT,
+  kind: PanelKind.VALUE,
+}
+
+// fsSeries builds one host's mount usage, labeled as node_exporter does,
+// with instance repeating host.
+function fsSeries(host: string, mountpoint: string, value: number): Series {
+  return {
+    labels: {
+      labels: [
+        { name: 'host', value: host },
+        { name: 'instance', value: host },
+        { name: 'mountpoint', value: mountpoint },
+      ],
+    },
+    samples: [{ timeMs: BigInt(nowMs), value }],
+  }
+}
+
 const answered = (
   series: Series[],
 ): Extract<PanelAnswer, { state: 'answered' }> => ({
@@ -195,6 +218,23 @@ export function PromViewerDebug() {
             chartPanel,
             answered(manyModes.map((m, i) => cpuSeries(m, 4 + i * 6, false))),
           )}
+        </Case>
+        <Case title="Gauges: normal, warn and critical">
+          {panel(
+            fsPanel,
+            answered([
+              fsSeries('forge', '/etc/ssh', 41.3),
+              fsSeries('forge', '/mnt/persist', 94.1),
+              fsSeries('thumper', '/etc/ssh', 78.6),
+              fsSeries('thumper', '/var/log/journal', 92.2),
+            ]),
+          )}
+        </Case>
+        <Case title="Chart kept under a failed refresh">
+          {panel(chartPanel, {
+            ...answered(modes.map((m, i) => cpuSeries(m, 10 + i * 12, false))),
+            failure: 'engine restarting',
+          })}
         </Case>
         <Case title="Value, with a stale target">
           {panel(

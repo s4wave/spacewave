@@ -3,7 +3,16 @@ import { describe, expect, it } from 'vitest'
 import type { TargetInfo } from '@s4wave/sdk/prom/prom.pb.js'
 
 import { suggestContext } from './expr-suggest.js'
-import { formatLabels, seriesNames } from './prom-view.js'
+import { PanelUnit, type Series } from '@s4wave/sdk/prom/prom.pb.js'
+
+import {
+  axisTicks,
+  fillLevel,
+  formatLabels,
+  formatValue,
+  niceTicks,
+  seriesNames,
+} from './prom-view.js'
 import { targetAction, targetState } from './target-state.js'
 
 describe('suggestContext', () => {
@@ -90,6 +99,85 @@ describe('formatLabels', () => {
         { labels },
         { labels: { labels: [{ name: 'path', value: 'a"b' }] } },
       ]),
-    ).toEqual(['path="C:\\\\logs"', 'path="a\\"b"'])
+    ).toEqual(['C:\\logs', 'a"b'])
+  })
+})
+
+// labeled builds a series with labels and no samples.
+function labeled(labels: Record<string, string>): Series {
+  return {
+    labels: {
+      labels: Object.entries(labels).map(([name, value]) => ({ name, value })),
+    },
+  }
+}
+
+describe('seriesNames', () => {
+  it('names series by the values that differ, dropping repeats', () => {
+    // instance repeats host on every series, as node_exporter labels do.
+    expect(
+      seriesNames([
+        labeled({ host: 'forge', instance: 'forge', mountpoint: '/etc/ssh' }),
+        labeled({ host: 'forge', instance: 'forge', mountpoint: '/mnt' }),
+        labeled({ host: 'thumper', instance: 'thumper', mountpoint: '/mnt' }),
+      ]),
+    ).toEqual(['forge · /etc/ssh', 'forge · /mnt', 'thumper · /mnt'])
+    // An instance that is the host with a port also repeats it.
+    expect(
+      seriesNames([
+        labeled({ host: 'forge', instance: 'forge:9100' }),
+        labeled({ host: 'thumper', instance: 'thumper:9100' }),
+      ]),
+    ).toEqual(['forge', 'thumper'])
+    // Two ports on one host still tell the series apart.
+    expect(
+      seriesNames([
+        labeled({ host: 'forge', instance: 'forge:9100' }),
+        labeled({ host: 'forge', instance: 'forge:9101' }),
+      ]),
+    ).toEqual(['forge:9100', 'forge:9101'])
+    expect(seriesNames([labeled({ __name__: 'up', job: 'node' })])).toEqual([
+      'up',
+    ])
+  })
+})
+
+describe('axisTicks', () => {
+  // covers reports whether ticks span lo to hi.
+  const covers = (ticks: number[], lo: number, hi: number) =>
+    ticks[0] <= lo && ticks[ticks.length - 1] >= hi
+
+  it('covers every value with round steps', () => {
+    // The old ticks stopped below the maximum and clipped these lines.
+    expect(niceTicks(0, 85, 4)).toEqual([0, 25, 50, 75, 100])
+    const gib = 1024 ** 3
+    const mem = axisTicks(0, 8.04 * gib, PanelUnit.BYTES)
+    expect(covers(mem, 0, 8.04 * gib)).toBe(true)
+    expect(mem.map((v) => formatValue(v, PanelUnit.BYTES))).toEqual([
+      '0 B',
+      '2.5 GiB',
+      '5 GiB',
+      '7.5 GiB',
+      '10 GiB',
+    ])
+    const net = axisTicks(0, 195 * 1024, PanelUnit.BYTES_PER_SECOND)
+    expect(covers(net, 0, 195 * 1024)).toBe(true)
+    expect(net.every((v) => (v / 1024) % 50 === 0)).toBe(true)
+  })
+
+  it('keeps a percentage within 100% and steps it by quarters', () => {
+    expect(axisTicks(0, 82, PanelUnit.PERCENT)).toEqual([0, 25, 50, 75, 100])
+    expect(axisTicks(0, 100, PanelUnit.PERCENT)).toEqual([0, 25, 50, 75, 100])
+    expect(covers(axisTicks(-3, 40, PanelUnit.UNKNOWN), -3, 40)).toBe(true)
+  })
+
+  it('levels a gauge at 75% and 90%', () => {
+    expect([74.9, 75, 89.9, 90, 94.1].map(fillLevel)).toEqual([
+      'normal',
+      'warn',
+      'warn',
+      'critical',
+      'critical',
+    ])
   })
 })

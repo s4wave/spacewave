@@ -302,6 +302,45 @@ describe('PromDashboardViewer', () => {
     expect(handle.query.mock.calls.length).toBe(queries)
   })
 
+  it('keeps a panel answer through reruns on target commits and a failed rerun', async () => {
+    // A value panel answers 42, then its reruns hang, then one fails.
+    let next: () => Promise<unknown> = async () => ({
+      resultType: ResultType.VECTOR,
+      series: [{ labels: {}, samples: [{ timeMs: 1n, value: 42 }] }],
+    })
+    const handle = { ...promHandle(), query: vi.fn(() => next()) }
+    const panels = [
+      { id: 'p1', title: 'Load', expr: 'up', kind: PanelKind.VALUE },
+    ]
+    reads.handle = resource({ state: 'ready', handle })
+    reads.dash = resource({ panels })
+    reads.targets = resource(new Map([['target/forge', {}]]))
+    const view = renderViewer()
+    await act(async () => {})
+    expect(screen.getByText('42')).toBeDefined()
+
+    // A scrape commit yields a new target set, rerunning the query. The
+    // answer stays drawn while the rerun loads.
+    next = () => new Promise<never>(() => {})
+    reads.targets = resource(new Map([['target/forge', {}]]))
+    view.rerender(viewerElement())
+    await act(async () => {})
+    expect(handle.query.mock.calls.length).toBe(2)
+    expect(screen.getByText('42')).toBeDefined()
+
+    // The next rerun fails: the answer stays, noted with the failure.
+    next = async () => {
+      throw new Error('engine restarting')
+    }
+    reads.targets = resource(new Map([['target/forge', {}]]))
+    view.rerender(viewerElement())
+    await act(async () => {})
+    expect(screen.getByText('42')).toBeDefined()
+    expect(
+      screen.getByText('The latest refresh failed: engine restarting'),
+    ).toBeDefined()
+  })
+
   it('waits while either record has not arrived', () => {
     // The targets are still on their first read.
     reads.dash = resource({ panels: [] })

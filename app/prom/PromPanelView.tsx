@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import {
   LuArrowDown,
   LuArrowUp,
+  LuLoaderCircle,
   LuPencil,
   LuTrash2,
   LuTriangleAlert,
@@ -9,6 +10,7 @@ import {
 
 import {
   PanelKind,
+  PanelUnit,
   ResultType,
   type Panel,
   type QueryResponse,
@@ -18,12 +20,15 @@ import { cn } from '@s4wave/web/style/utils.js'
 
 import { PromChart } from './PromChart.js'
 import {
+  fillLevel,
   formatAgo,
   formatClock,
   formatValue,
+  sampleAt,
   seriesColor,
-  seriesNames,
+  seriesLabels,
   targetName,
+  type FillLevel,
 } from './prom-view.js'
 
 // PanelAnswer is the state of a panel's query.
@@ -33,7 +38,8 @@ export type PanelAnswer =
   // The engine refused or failed the expression.
   | { state: 'error'; message: string }
   // The query answered over startMs to endMs. refreshing is set while a
-  // newer answer is on its way.
+  // newer answer is on its way. failure is the error of the latest run when
+  // it failed after this answer, which stays drawn until a run succeeds.
   | {
       state: 'answered'
       resp: QueryResponse
@@ -41,6 +47,7 @@ export type PanelAnswer =
       endMs: number
       stepMs: number
       refreshing: boolean
+      failure?: string
     }
 
 // StaleTarget is a target a panel read whose Device stopped committing.
@@ -92,7 +99,8 @@ export function PromPanelView({
     () => (answer.state === 'answered' ? (answer.resp.series ?? []) : []),
     [answer],
   )
-  const names = useMemo(() => seriesNames(series), [series])
+  const labels = useMemo(() => seriesLabels(series), [series])
+  const names = useMemo(() => labels.map((l) => l.join(' · ')), [labels])
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
   const hiddenIndexes = useMemo(
     () => new Set(names.flatMap((n, i) => (hidden.has(n) ? [i] : []))),
@@ -106,31 +114,43 @@ export function PromPanelView({
     })
   }, [])
 
+  const answered = answer.state === 'answered' ? answer : null
   return (
     <section
       aria-label={panel.title}
-      className="border-foreground/8 bg-background-card/30 flex min-w-0 flex-col rounded-md border"
+      className="group/panel border-foreground/8 bg-background-card/40 flex h-full min-w-0 flex-col rounded-lg border"
     >
-      <header className="flex h-8 items-center gap-2 px-3">
-        <h3 className="text-foreground min-w-0 flex-1 truncate text-xs font-semibold">
+      <header className="flex h-10 shrink-0 items-center gap-2 pr-2 pl-4">
+        <h3 className="text-foreground min-w-0 flex-1 truncate text-sm font-semibold">
           {panel.title}
         </h3>
-        {answer.state === 'answered' && answer.refreshing ? (
-          <span className="bg-foreground-alt/60 size-1.5 rounded-full" />
+        {answered?.failure ? (
+          <span
+            className="text-warning flex items-center"
+            title={`The latest refresh failed: ${answered.failure}`}
+          >
+            <LuTriangleAlert className="size-3.5" aria-hidden />
+            <span className="sr-only">
+              The latest refresh failed: {answered.failure}
+            </span>
+          </span>
         ) : null}
+        <RefreshIndicator active={answered?.refreshing ?? false} />
         {actions ? <PanelActionButtons actions={actions} /> : null}
       </header>
 
-      <div className="min-w-0 px-1 pb-2">{renderBody()}</div>
+      <div className="flex min-w-0 flex-1 flex-col px-1 pb-3">
+        {renderBody()}
+      </div>
 
       {stale.length > 0 ? (
-        <ul className="border-foreground/8 space-y-0.5 border-t px-3 py-1.5">
+        <ul className="border-foreground/8 space-y-0.5 border-t px-4 py-2">
           {stale.map((t) => (
             <li
               key={t.objectKey}
-              className="text-foreground-alt flex items-center gap-1.5 text-xs"
+              className="text-text-muted flex items-center gap-1.5 text-xs"
             >
-              <LuTriangleAlert className="size-3 text-amber-500" aria-hidden />
+              <LuTriangleAlert className="text-warning size-3" aria-hidden />
               <button
                 type="button"
                 className="hover:text-foreground underline-offset-2 hover:underline"
@@ -181,13 +201,14 @@ export function PromPanelView({
           )
         }
         if (isValue) {
-          return <ValueRows series={series} names={names} panel={panel} />
+          return <ValueRows series={series} labels={labels} panel={panel} />
         }
         return (
-          <div className={cn(answer.refreshing && 'opacity-90')}>
+          <div>
             {width > 0 ? (
               <PromChart
                 series={series}
+                names={names}
                 hidden={hiddenIndexes}
                 startMs={answer.startMs}
                 endMs={answer.endMs}
@@ -223,12 +244,35 @@ function PanelMessage({ children }: { children: ReactNode }) {
   )
 }
 
-// PanelActionButtons are the writer's Edit, Move and Remove buttons.
+// RefreshIndicator spins while a newer answer is on its way. It fades in
+// only after a refresh has run for a moment, so the routine refresh on each
+// scrape commit draws nothing, and a slow one, such as a new range, shows.
+function RefreshIndicator({ active }: { active: boolean }) {
+  return (
+    <span
+      className={cn(
+        'text-text-muted flex items-center transition-opacity duration-200 ease-out',
+        active ? 'opacity-100 delay-700' : 'opacity-0',
+      )}
+      aria-hidden={!active}
+      title={active ? 'Refreshing' : undefined}
+    >
+      <LuLoaderCircle
+        className={cn('size-3.5', active && 'motion-safe:animate-spin')}
+      />
+      {active ? <span className="sr-only">Refreshing</span> : null}
+    </span>
+  )
+}
+
+// PanelActionButtons are the writer's Move, Edit and Remove buttons. They
+// stay faint until the pointer is over the panel or a button has focus, so
+// the panel's data leads, and stay shown where there is no hover.
 function PanelActionButtons({ actions }: { actions: PanelActions }) {
   const btn =
-    'text-foreground-alt hover:text-foreground hover:bg-foreground/5 rounded p-1 disabled:opacity-30'
+    'text-text-muted hover:text-foreground hover:bg-foreground/8 focus-visible:text-foreground focus-visible:outline-brand flex size-6 items-center justify-center rounded transition-colors duration-150 focus-visible:outline-1 disabled:pointer-events-none disabled:opacity-30'
   return (
-    <div className="flex items-center">
+    <div className="flex items-center opacity-0 transition-opacity duration-150 ease-out group-focus-within/panel:opacity-100 group-hover/panel:opacity-100 pointer-coarse:opacity-100">
       <button
         type="button"
         className={btn}
@@ -260,7 +304,7 @@ function PanelActionButtons({ actions }: { actions: PanelActions }) {
       </button>
       <button
         type="button"
-        className={btn}
+        className={cn(btn, 'hover:text-error focus-visible:text-error')}
         title="Remove"
         aria-label="Remove"
         onClick={actions.onRemove}
@@ -269,19 +313,6 @@ function PanelActionButtons({ actions }: { actions: PanelActions }) {
       </button>
     </div>
   )
-}
-
-// sampleAt returns the latest sample of s at or before ms, or the last one
-// when ms is null.
-function sampleAt(s: Series, ms: number | null) {
-  const samples = s.samples ?? []
-  if (ms === null) return samples[samples.length - 1]
-  let found = undefined
-  for (const sample of samples) {
-    if (Number(sample.timeMs ?? 0n) > ms) break
-    found = sample
-  }
-  return found
 }
 
 // Legend lists each series with its color and its value at the hover time,
@@ -302,7 +333,7 @@ function Legend({
   panel: Panel
 }) {
   return (
-    <ul className="max-h-24 space-y-px overflow-y-auto px-2 pt-1">
+    <ul className="max-h-24 space-y-px overflow-y-auto px-2 pt-2">
       {series.map((s, i) => {
         const sample = sampleAt(s, hoverMs)
         const off = hidden.has(names[i])
@@ -313,62 +344,105 @@ function Legend({
               aria-pressed={!off}
               onClick={() => onToggle(names[i])}
               className={cn(
-                'hover:bg-foreground/5 flex w-full items-center gap-2 rounded px-1 text-left text-xs',
+                'hover:bg-foreground/5 flex h-6 w-full items-center gap-2 rounded px-1.5 text-left text-xs transition-colors duration-150',
                 off && 'opacity-40',
               )}
             >
-              <svg className="h-0.5 w-3 shrink-0" aria-hidden>
-                <rect width="100%" height="100%" rx="1" fill={seriesColor(i)} />
-              </svg>
-              <span className="text-foreground-alt min-w-0 flex-1 truncate">
+              <span
+                className="h-0.5 w-3 shrink-0 rounded-full bg-(--series-color)"
+                style={{ '--series-color': seriesColor(i) }}
+                aria-hidden
+              />
+              <span className="text-text-secondary min-w-0 flex-1 truncate">
                 {names[i]}
               </span>
-              <span className="text-foreground tabular-nums">
+              <span className="text-foreground font-medium tabular-nums">
                 {sample ? formatValue(sample.value ?? 0, panel.unit ?? 0) : ''}
               </span>
             </button>
           </li>
         )
       })}
-      {hoverMs !== null ? (
-        <li className="text-foreground-alt text-metadata px-1 tabular-nums">
-          at {formatClock(hoverMs)}
-        </li>
-      ) : null}
     </ul>
   )
 }
 
-// ValueRows shows one value per series with its unit. Hovering a row shows
-// the sample's time.
+// fillClass colors a gauge's fill by its level.
+const fillClass: Record<FillLevel, string> = {
+  normal: 'bg-foreground/45',
+  warn: 'bg-warning',
+  critical: 'bg-error',
+}
+
+// ValueRows shows one value per series: its name, its value and, for a
+// percentage, a gauge colored by how full it reads. Rows share one grid, so
+// names, gauges and values line up down the list. Hovering a row shows the
+// sample's time.
 function ValueRows({
   series,
-  names,
+  labels,
   panel,
 }: {
   series: readonly Series[]
-  names: readonly string[]
+  labels: readonly string[][]
   panel: Panel
 }) {
+  const unit = panel.unit ?? 0
+  const gauge = unit === PanelUnit.PERCENT
   return (
-    <ul className="flex min-h-40 flex-col justify-center gap-1 px-3">
+    <ul className="flex min-h-40 flex-col justify-center px-3">
       {series.map((s, i) => {
         const sample = sampleAt(s, null)
+        const value = sample?.value
+        const [lead, ...rest] = labels[i]
         return (
           <li
-            key={names[i]}
+            key={labels[i].join(' · ')}
             title={sample ? formatClock(Number(sample.timeMs ?? 0n)) : ''}
-            className="flex items-baseline gap-3"
+            className="flex h-8 items-center gap-4"
           >
-            <span className="text-foreground-alt min-w-0 flex-1 truncate text-xs">
-              {names[i]}
+            <span className="min-w-0 flex-1 truncate text-sm">
+              <span className="text-foreground">{lead}</span>
+              {rest.length > 0 ? (
+                <span className="text-text-muted"> · {rest.join(' · ')}</span>
+              ) : null}
             </span>
-            <span className="text-foreground text-lg font-semibold tabular-nums">
-              {sample ? formatValue(sample.value ?? 0, panel.unit ?? 0) : ''}
+            {gauge ? <Gauge percent={value} /> : null}
+            <span
+              className={cn(
+                'text-foreground shrink-0 text-right text-sm font-semibold tabular-nums',
+                gauge && 'w-16',
+              )}
+            >
+              {value !== undefined ? formatValue(value, unit) : ''}
             </span>
           </li>
         )
       })}
     </ul>
+  )
+}
+
+// Gauge draws a percentage as a bar filled to it, colored by its level. The
+// value beside it carries the number, so the bar is hidden from assistive
+// technology.
+function Gauge({ percent }: { percent: number | undefined }) {
+  const valid = percent !== undefined && Number.isFinite(percent)
+  const clamped = valid ? Math.min(Math.max(percent, 0), 100) : 0
+  return (
+    <div
+      aria-hidden
+      className="bg-foreground/8 h-1.5 w-2/5 max-w-64 min-w-16 shrink-0 overflow-hidden rounded-full"
+    >
+      {valid ? (
+        <div
+          className={cn(
+            'h-full w-(--gauge-fill) rounded-full',
+            fillClass[fillLevel(percent)],
+          )}
+          style={{ '--gauge-fill': `${clamped}%` }}
+        />
+      ) : null}
+    </div>
   )
 }

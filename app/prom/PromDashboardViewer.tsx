@@ -32,6 +32,7 @@ import { PromPanelEditor } from './PromPanelEditor.js'
 import { PromTargetForm } from './PromTargetForm.js'
 import {
   clockPeriodMs,
+  dashboardName,
   formatClock,
   parseTimeRange,
   timeRanges,
@@ -86,6 +87,7 @@ function DashboardHandle({
   if (held) {
     return (
       <DashboardBody
+        name={dashboardName(objectKey)}
         dashboard={held.handle}
         live={held.live}
         lost={handle.error}
@@ -169,17 +171,19 @@ const initialView: View = {
   actionError: null,
 }
 
-// DashboardBody shows the Dashboard's panels over the time range in the
+// DashboardBody shows the Dashboard named name and its panels over the time range in the
 // view's path, rerunning them as targets commit. Unless live, dashboard is
 // the last handle the watch served, which failed with lost or reloads: the
 // records and any open editor stay, drawn under the failure, and no query
 // or write is offered.
 function DashboardBody({
+  name,
   dashboard,
   live,
   lost,
   retryHandle,
 }: {
+  name: string
   dashboard: PromDashboard
   live: boolean
   lost: Error | null
@@ -265,14 +269,19 @@ function DashboardBody({
   const notice = !status && failure ? <ViewerStatus {...failure} /> : null
   return (
     <div className="bg-background-primary flex h-full w-full flex-col">
-      <header className="border-foreground/8 flex h-9 shrink-0 items-center gap-3 border-b px-4">
-        <div className="text-foreground flex items-center gap-2 text-sm font-semibold tracking-tight select-none">
-          <LuChartLine className="text-foreground-alt size-3.5" aria-hidden />
-          Dashboard
+      <header className="border-foreground/8 flex h-11 shrink-0 items-center gap-3 border-b px-4">
+        <div className="flex min-w-0 items-baseline gap-2.5">
+          <h2 className="text-foreground flex min-w-0 items-center gap-2 self-center text-sm font-semibold select-none">
+            <LuChartLine
+              className="text-text-muted size-4 shrink-0"
+              aria-hidden
+            />
+            <span className="truncate">{name}</span>
+          </h2>
+          <UpdatedAt targets={targetsValue} />
         </div>
-        <UpdatedAt targets={targetsValue} />
         <div
-          className="ml-auto flex items-center gap-0.5"
+          className="bg-foreground/5 ml-auto flex items-center rounded-md p-0.5"
           role="group"
           aria-label="Time range"
         >
@@ -283,10 +292,10 @@ function DashboardBody({
               aria-pressed={r.id === range.id}
               onClick={() => setRange(r)}
               className={cn(
-                'rounded px-1.5 py-0.5 text-xs tabular-nums',
+                'focus-visible:outline-brand h-6 min-w-9 rounded px-2 text-xs font-medium tabular-nums transition-colors duration-150 focus-visible:outline-1',
                 r.id === range.id
-                  ? 'bg-foreground/10 text-foreground'
-                  : 'text-foreground-alt hover:text-foreground',
+                  ? 'bg-background-tertiary text-foreground shadow-sm'
+                  : 'text-text-muted hover:text-foreground',
               )}
             >
               {r.id}
@@ -315,7 +324,7 @@ function DashboardBody({
       {status ? (
         <div className="min-h-0 flex-1">{status}</div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-auto p-3">{body}</div>
+        <div className="min-h-0 flex-1 overflow-auto p-4">{body}</div>
       )}
     </div>
   )
@@ -389,7 +398,7 @@ function DashboardBody({
       !panels.some((p) => p.id === editingPanelId)
     return (
       <div className="@container">
-        <div className="grid gap-3 @3xl:grid-cols-2 @6xl:grid-cols-3">
+        <div className="grid gap-4 @3xl:grid-cols-2 @7xl:grid-cols-3">
           {panels.map((panel, i) =>
             panel.id === editingPanelId ? (
               <PromPanelEditor
@@ -463,7 +472,7 @@ function UpdatedAt({ targets }: { targets: PromTargets | null }) {
   }
   if (latest === 0) return null
   return (
-    <span className="text-foreground-alt text-xs tabular-nums">
+    <span className="text-text-muted truncate text-xs tabular-nums">
       Updated {formatClock(latest)}
     </span>
   )
