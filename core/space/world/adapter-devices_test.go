@@ -611,7 +611,7 @@ func TestAdapterRefusesSecondHold(t *testing.T) {
 
 	// The first attempt is superseded. The second finds the other hold.
 	err = <-done
-	if attempts != 2 || err == nil || !strings.Contains(err.Error(), "is held by") {
+	if attempts != 2 || err == nil || !strings.Contains(err.Error(), "is controlled by") {
 		t.Fatalf("edit after %d attempts returned %v; want a second attempt refused by the other hold", attempts, err)
 	}
 	if err := world.ExecTransaction(ctx, busEngine, false, func(ctx context.Context, ws world.WorldState) error {
