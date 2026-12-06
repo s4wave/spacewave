@@ -24,12 +24,14 @@
 #include <linux/miscdevice.h>
 #include <linux/mm.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/pagemap.h>
 #include <linux/poll.h>
 #include <linux/refcount.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
 #include <linux/uaccess.h>
+#include <linux/vmalloc.h>
 #include <linux/wait.h>
 #include <linux/writeback.h>
 
@@ -48,13 +50,18 @@ struct s4fs_pending {
 struct s4fs_channel {
 	refcount_t refcnt;
 	spinlock_t lock;
+	struct mutex sq_mutex;
 	bool ready;
+	bool ring_enabled;
 	fl_owner_t owner;
 	u64 gen;
 	u64 next_id;
+	struct s4fs_ring *ring;
+	size_t ring_size;
 	struct list_head queued;
 	struct list_head inflight;
 	wait_queue_head_t poll_wq;
+	wait_queue_head_t ring_wq;
 };
 
 struct s4fs_fs_ctx {
@@ -77,8 +84,31 @@ static void s4fs_chan_get(struct s4fs_channel *chan)
 
 static void s4fs_chan_put(struct s4fs_channel *chan)
 {
-	if (chan && refcount_dec_and_test(&chan->refcnt))
+	if (chan && refcount_dec_and_test(&chan->refcnt)) {
+		if (chan->ring)
+			vfree(chan->ring);
 		kfree(chan);
+	}
+}
+
+static size_t s4fs_req_copy_bytes(const struct s4fs_req *req)
+{
+	size_t hdr = offsetof(struct s4fs_req, data);
+
+	if ((req->op == S4FS_OP_WRITEPAGE || req->op == S4FS_OP_RENAME) &&
+	    req->size > 0) {
+		u32 n = req->size > S4FS_MAX_PAGE_DATA ? S4FS_MAX_PAGE_DATA : req->size;
+		return hdr + n;
+	}
+	return hdr;
+}
+
+static size_t s4fs_resp_copy_bytes(const struct s4fs_resp *resp)
+{
+	size_t hdr = offsetof(struct s4fs_resp, data);
+	u32 n = resp->data_len > S4FS_MAX_PAGE_DATA ? S4FS_MAX_PAGE_DATA : resp->data_len;
+
+	return hdr + n;
 }
 
 static void s4fs_chan_drain(struct s4fs_channel *chan)
@@ -88,6 +118,9 @@ static void s4fs_chan_drain(struct s4fs_channel *chan)
 
 	spin_lock_irqsave(&chan->lock, flags);
 	chan->ready = false;
+	if (chan->ring)
+		WRITE_ONCE(chan->ring->hdr.flags,
+			   READ_ONCE(chan->ring->hdr.flags) | S4FS_RING_FLAG_CLOSED);
 	list_for_each_entry_safe(p, tmp, &chan->queued, list) {
 		list_del_init(&p->list);
 		p->resp.err = EIO;
@@ -104,6 +137,85 @@ static void s4fs_chan_drain(struct s4fs_channel *chan)
 	}
 	spin_unlock_irqrestore(&chan->lock, flags);
 	wake_up_interruptible_all(&chan->poll_wq);
+	wake_up_interruptible_all(&chan->ring_wq);
+}
+
+static int s4fs_submit_ring(struct s4fs_channel *chan, const struct s4fs_req *in,
+			    struct s4fs_resp *out)
+{
+	struct s4fs_pending *p;
+	struct s4fs_ring *ring = chan->ring;
+	unsigned long flags;
+	u32 tail;
+	int err;
+
+	p = kvzalloc(sizeof(*p), GFP_KERNEL);
+	if (!p)
+		return -ENOMEM;
+
+	init_completion(&p->done);
+
+	if (mutex_lock_killable(&chan->sq_mutex)) {
+		kvfree(p);
+		return -EINTR;
+	}
+
+	/* Wait for a free SQ slot (bounded ring backpressure per S4FSProtocol.tla). */
+	err = wait_event_killable(chan->ring_wq, ({
+		bool ok;
+		u32 head = smp_load_acquire(&ring->hdr.sq_head);
+		u32 cur_tail = READ_ONCE(ring->hdr.sq_tail);
+
+		spin_lock_irqsave(&chan->lock, flags);
+		ok = !chan->ready || (u32)(cur_tail - head) < S4FS_RING_SLOTS;
+		spin_unlock_irqrestore(&chan->lock, flags);
+		ok;
+	}));
+	if (err) {
+		mutex_unlock(&chan->sq_mutex);
+		kvfree(p);
+		return err;
+	}
+
+	spin_lock_irqsave(&chan->lock, flags);
+	if (!chan->ready) {
+		spin_unlock_irqrestore(&chan->lock, flags);
+		mutex_unlock(&chan->sq_mutex);
+		kvfree(p);
+		return -EIO;
+	}
+	p->req.id = ++chan->next_id;
+	p->req.gen = chan->gen;
+	list_add_tail(&p->list, &chan->inflight);
+	spin_unlock_irqrestore(&chan->lock, flags);
+
+	tail = READ_ONCE(ring->hdr.sq_tail);
+	{
+		struct s4fs_req *slot = &ring->sq[tail & S4FS_RING_MASK];
+
+		memcpy(slot, in, s4fs_req_copy_bytes(in));
+		slot->id = p->req.id;
+		slot->gen = p->req.gen;
+	}
+	ring->hdr.sq_submitted++;
+	smp_store_release(&ring->hdr.sq_tail, tail + 1);
+	mutex_unlock(&chan->sq_mutex);
+
+	wake_up_interruptible(&chan->poll_wq);
+
+	err = wait_for_completion_killable(&p->done);
+	if (err) {
+		spin_lock_irqsave(&chan->lock, flags);
+		list_del_init(&p->list);
+		spin_unlock_irqrestore(&chan->lock, flags);
+		kvfree(p);
+		return err;
+	}
+
+	memcpy(out, &p->resp, s4fs_resp_copy_bytes(&p->resp));
+	err = p->resp.err ? -p->resp.err : 0;
+	kvfree(p);
+	return err;
 }
 
 static int s4fs_submit(struct super_block *sb, const struct s4fs_req *in, struct s4fs_resp *out)
@@ -115,6 +227,8 @@ static int s4fs_submit(struct super_block *sb, const struct s4fs_req *in, struct
 
 	if (!chan)
 		return -EIO;
+	if (READ_ONCE(chan->ring_enabled))
+		return s4fs_submit_ring(chan, in, out);
 
 	p = kvzalloc(sizeof(*p), GFP_KERNEL);
 	if (!p)
@@ -161,9 +275,11 @@ static int s4fs_dev_open(struct inode *inode, struct file *file)
 
 	refcount_set(&chan->refcnt, 1);
 	spin_lock_init(&chan->lock);
+	mutex_init(&chan->sq_mutex);
 	INIT_LIST_HEAD(&chan->queued);
 	INIT_LIST_HEAD(&chan->inflight);
 	init_waitqueue_head(&chan->poll_wq);
+	init_waitqueue_head(&chan->ring_wq);
 	chan->gen = 1;
 	chan->owner = current->files;
 	chan->ready = true;
@@ -204,8 +320,15 @@ static __poll_t s4fs_dev_poll(struct file *file, poll_table *wait)
 
 	poll_wait(file, &chan->poll_wq, wait);
 	spin_lock_irqsave(&chan->lock, flags);
-	if (!list_empty(&chan->queued) || !chan->ready)
+	if (chan->ring_enabled && chan->ring) {
+		u32 head = smp_load_acquire(&chan->ring->hdr.sq_head);
+		u32 tail = READ_ONCE(chan->ring->hdr.sq_tail);
+
+		if (tail != head || !chan->ready)
+			mask |= EPOLLIN | EPOLLRDNORM;
+	} else if (!list_empty(&chan->queued) || !chan->ready) {
 		mask |= EPOLLIN | EPOLLRDNORM;
+	}
 	spin_unlock_irqrestore(&chan->lock, flags);
 	return mask;
 }
@@ -306,14 +429,121 @@ static ssize_t s4fs_dev_write(struct file *file, const char __user *buf, size_t 
 	return ret;
 }
 
+static int s4fs_dev_mmap(struct file *file, struct vm_area_struct *vma)
+{
+	struct s4fs_channel *chan = file->private_data;
+	unsigned long len = vma->vm_end - vma->vm_start;
+
+	if (!chan || !chan->ring)
+		return -EINVAL;
+	if (vma->vm_pgoff != 0 || len > chan->ring_size)
+		return -EINVAL;
+	return remap_vmalloc_range(vma, chan->ring, 0);
+}
+
+static long s4fs_dev_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+{
+	struct s4fs_channel *chan = file->private_data;
+	unsigned long flags;
+
+	if (!chan)
+		return -EIO;
+
+	switch (cmd) {
+	case S4FS_IOC_RING_SETUP: {
+		size_t sz = PAGE_ALIGN(sizeof(struct s4fs_ring));
+		struct s4fs_ring *ring;
+		struct s4fs_pending *p, *tmp;
+		__u64 out_sz = sz;
+		bool migrated = false;
+
+		mutex_lock(&chan->sq_mutex);
+		if (!chan->ring) {
+			ring = vmalloc_user(sz);
+			if (!ring) {
+				mutex_unlock(&chan->sq_mutex);
+				return -ENOMEM;
+			}
+			ring->hdr.magic = S4FS_RING_MAGIC;
+			ring->hdr.version = S4FS_RING_VERSION;
+			ring->hdr.slots = S4FS_RING_SLOTS;
+			ring->hdr.gen = chan->gen;
+			spin_lock_irqsave(&chan->lock, flags);
+			chan->ring = ring;
+			chan->ring_size = sz;
+			WRITE_ONCE(chan->ring_enabled, true);
+			/* Migrate any requests queued before ring setup into SQ. */
+			list_for_each_entry_safe(p, tmp, &chan->queued, list) {
+				u32 tail = READ_ONCE(ring->hdr.sq_tail);
+				u32 head = READ_ONCE(ring->hdr.sq_head);
+
+				if ((u32)(tail - head) >= S4FS_RING_SLOTS)
+					break;
+				memcpy(&ring->sq[tail & S4FS_RING_MASK], &p->req,
+				       s4fs_req_copy_bytes(&p->req));
+				ring->hdr.sq_submitted++;
+				smp_store_release(&ring->hdr.sq_tail, tail + 1);
+				list_move_tail(&p->list, &chan->inflight);
+				migrated = true;
+			}
+			spin_unlock_irqrestore(&chan->lock, flags);
+		}
+		mutex_unlock(&chan->sq_mutex);
+		if (migrated)
+			wake_up_interruptible(&chan->poll_wq);
+		if (copy_to_user((void __user *)arg, &out_sz, sizeof(out_sz)))
+			return -EFAULT;
+		return 0;
+	}
+	case S4FS_IOC_RING_KICK: {
+		struct s4fs_ring *ring = chan->ring;
+		u32 cq_head, cq_tail;
+
+		if (!ring || !READ_ONCE(chan->ring_enabled))
+			return -EINVAL;
+
+		cq_head = READ_ONCE(ring->hdr.cq_head);
+		cq_tail = smp_load_acquire(&ring->hdr.cq_tail);
+
+		while (cq_head != cq_tail) {
+			struct s4fs_resp *resp = &ring->cq[cq_head & S4FS_RING_MASK];
+			struct s4fs_pending *p, *tmp;
+
+			spin_lock_irqsave(&chan->lock, flags);
+			if (chan->ready && resp->gen == chan->gen) {
+				list_for_each_entry_safe(p, tmp, &chan->inflight, list) {
+					if (p->req.id == resp->id) {
+						list_del_init(&p->list);
+						memcpy(&p->resp, resp, s4fs_resp_copy_bytes(resp));
+						p->completed = true;
+						complete(&p->done);
+						break;
+					}
+				}
+			}
+			spin_unlock_irqrestore(&chan->lock, flags);
+			cq_head++;
+			ring->hdr.cq_completed++;
+		}
+		smp_store_release(&ring->hdr.cq_head, cq_head);
+		wake_up_interruptible_all(&chan->ring_wq);
+		return 0;
+	}
+	default:
+		return -ENOTTY;
+	}
+}
+
 static const struct file_operations s4fs_dev_fops = {
-	.owner   = THIS_MODULE,
-	.open    = s4fs_dev_open,
-	.flush   = s4fs_dev_flush,
-	.release = s4fs_dev_release,
-	.poll    = s4fs_dev_poll,
-	.read    = s4fs_dev_read,
-	.write   = s4fs_dev_write,
+	.owner          = THIS_MODULE,
+	.open           = s4fs_dev_open,
+	.flush          = s4fs_dev_flush,
+	.release        = s4fs_dev_release,
+	.poll           = s4fs_dev_poll,
+	.read           = s4fs_dev_read,
+	.write          = s4fs_dev_write,
+	.mmap           = s4fs_dev_mmap,
+	.unlocked_ioctl = s4fs_dev_ioctl,
 };
 
 static struct miscdevice s4fs_misc = {

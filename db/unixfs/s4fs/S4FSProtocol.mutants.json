@@ -23,8 +23,8 @@
     "name": "malformed block read error still populates page cache",
     "replace": [
       [
-        "  /\\ reqState' = [reqState EXCEPT ![r] = \"err\"]\n  /\\ UNCHANGED <<session, gen, reqOp, reqGen, cached, dirty, durable>>",
-        "  /\\ reqState' = [reqState EXCEPT ![r] = \"err\"]\n  /\\ cached' = [cached EXCEPT ![r] = TRUE]\n  /\\ UNCHANGED <<session, gen, reqOp, reqGen, dirty, durable>>"
+        "  /\\ reqState' = [reqState EXCEPT ![r] = \"err\"]\n  /\\ UNCHANGED <<session, gen, sqCount, reqOp, reqGen, cached, dirty, durable>>",
+        "  /\\ reqState' = [reqState EXCEPT ![r] = \"err\"]\n  /\\ cached' = [cached EXCEPT ![r] = TRUE]\n  /\\ UNCHANGED <<session, gen, sqCount, reqOp, reqGen, dirty, durable>>"
       ]
     ],
     "expect": "ErrNeverCaches"
@@ -43,10 +43,30 @@
     "name": "fsync reports durable while page is still dirty",
     "replace": [
       [
-        "SubmitFsync(r) ==\n  /\\ session = \"ready\"\n  /\\ reqState[r] = \"idle\"\n  /\\ cached[r]\n  /\\ ~dirty[r]",
-        "SubmitFsync(r) ==\n  /\\ session = \"ready\"\n  /\\ reqState[r] = \"idle\"\n  /\\ cached[r]"
+        "SubmitFsync(r) ==\n  /\\ session = \"ready\"\n  /\\ sqCount < RingCap\n  /\\ reqState[r] = \"idle\"\n  /\\ cached[r]\n  /\\ ~dirty[r]",
+        "SubmitFsync(r) ==\n  /\\ session = \"ready\"\n  /\\ sqCount < RingCap\n  /\\ reqState[r] = \"idle\"\n  /\\ cached[r]"
       ]
     ],
     "expect": "DurableNeverDirty"
+  },
+  {
+    "name": "kernel submits into full submission ring without backpressure",
+    "replace": [
+      [
+        "SubmitRead(r) ==\n  /\\ session = \"ready\"\n  /\\ sqCount < RingCap\n",
+        "SubmitRead(r) ==\n  /\\ session = \"ready\"\n"
+      ]
+    ],
+    "expect": "RingBounded"
+  },
+  {
+    "name": "disconnect fails to drain submission ring count",
+    "replace": [
+      [
+        "FailPendingOnDisconnect ==\n  /\\ session = \"draining\"\n  /\\ session' = \"down\"\n  /\\ sqCount' = 0\n",
+        "FailPendingOnDisconnect ==\n  /\\ session = \"draining\"\n  /\\ session' = \"down\"\n  /\\ sqCount' = sqCount\n"
+      ]
+    ],
+    "expect": "RingBounded"
   }
 ]

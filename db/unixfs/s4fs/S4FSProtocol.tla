@@ -18,11 +18,12 @@
 \*      reply on a read never caches bad data.
 EXTENDS Naturals
 
-CONSTANTS Reqs, MaxGen
+CONSTANTS Reqs, MaxGen, RingCap
 
 VARIABLES
   session,  \* "down", "ready", "draining"
   gen,      \* 1..MaxGen session generation
+  sqCount,  \* 0..RingCap entries queued in the shared-memory submission ring
   reqState, \* [Reqs -> {"idle", "queued", "inflight", "ok", "err"}]
   reqOp,    \* [Reqs -> {"none", "read", "write", "fsync"}]
   reqGen,   \* [Reqs -> 0..MaxGen] generation that owns the request
@@ -30,11 +31,12 @@ VARIABLES
   dirty,    \* [Reqs -> BOOLEAN] page modified in page cache awaiting writeback
   durable   \* [Reqs -> BOOLEAN] page flushed and fsynced to userspace store
 
-vars == <<session, gen, reqState, reqOp, reqGen, cached, dirty, durable>>
+vars == <<session, gen, sqCount, reqState, reqOp, reqGen, cached, dirty, durable>>
 
 Init ==
   /\ session = "down"
   /\ gen = 1
+  /\ sqCount = 0
   /\ reqState = [r \in Reqs |-> "idle"]
   /\ reqOp = [r \in Reqs |-> "none"]
   /\ reqGen = [r \in Reqs |-> 0]
@@ -44,22 +46,26 @@ Init ==
 
 StartSession ==
   /\ session = "down"
+  /\ sqCount = 0
   /\ \A r \in Reqs : reqState[r] \notin {"queued", "inflight"}
   /\ session' = "ready"
-  /\ UNCHANGED <<gen, reqState, reqOp, reqGen, cached, dirty, durable>>
+  /\ UNCHANGED <<gen, sqCount, reqState, reqOp, reqGen, cached, dirty, durable>>
 
 ReconnectSession ==
   /\ session = "down"
   /\ gen < MaxGen
+  /\ sqCount = 0
   /\ \A r \in Reqs : reqState[r] \notin {"queued", "inflight"}
   /\ session' = "ready"
   /\ gen' = gen + 1
-  /\ UNCHANGED <<reqState, reqOp, reqGen, cached, dirty, durable>>
+  /\ UNCHANGED <<sqCount, reqState, reqOp, reqGen, cached, dirty, durable>>
 
 SubmitRead(r) ==
   /\ session = "ready"
+  /\ sqCount < RingCap
   /\ reqState[r] = "idle"
   /\ ~cached[r]
+  /\ sqCount' = sqCount + 1
   /\ reqState' = [reqState EXCEPT ![r] = "queued"]
   /\ reqOp' = [reqOp EXCEPT ![r] = "read"]
   /\ reqGen' = [reqGen EXCEPT ![r] = gen]
@@ -71,12 +77,14 @@ KernelWritePage(r) ==
   /\ cached' = [cached EXCEPT ![r] = TRUE]
   /\ dirty' = [dirty EXCEPT ![r] = TRUE]
   /\ durable' = [durable EXCEPT ![r] = FALSE]
-  /\ UNCHANGED <<session, gen, reqState, reqOp, reqGen>>
+  /\ UNCHANGED <<session, gen, sqCount, reqState, reqOp, reqGen>>
 
 SubmitWriteback(r) ==
   /\ session = "ready"
+  /\ sqCount < RingCap
   /\ reqState[r] = "idle"
   /\ dirty[r]
+  /\ sqCount' = sqCount + 1
   /\ reqState' = [reqState EXCEPT ![r] = "queued"]
   /\ reqOp' = [reqOp EXCEPT ![r] = "write"]
   /\ reqGen' = [reqGen EXCEPT ![r] = gen]
@@ -84,10 +92,12 @@ SubmitWriteback(r) ==
 
 SubmitFsync(r) ==
   /\ session = "ready"
+  /\ sqCount < RingCap
   /\ reqState[r] = "idle"
   /\ cached[r]
   /\ ~dirty[r]
   /\ ~durable[r]
+  /\ sqCount' = sqCount + 1
   /\ reqState' = [reqState EXCEPT ![r] = "queued"]
   /\ reqOp' = [reqOp EXCEPT ![r] = "fsync"]
   /\ reqGen' = [reqGen EXCEPT ![r] = gen]
@@ -101,6 +111,8 @@ DaemonPick(r) ==
   /\ session = "ready"
   /\ reqState[r] = "queued"
   /\ reqGen[r] = gen
+  /\ sqCount > 0
+  /\ sqCount' = sqCount - 1
   /\ reqState' = [reqState EXCEPT ![r] = "inflight"]
   /\ UNCHANGED <<session, gen, reqOp, reqGen, cached, dirty, durable>>
 
@@ -112,23 +124,24 @@ DaemonReplyOk(r) ==
   /\ cached' = [cached EXCEPT ![r] = TRUE]
   /\ dirty' = [dirty EXCEPT ![r] = IF reqOp[r] = "write" THEN FALSE ELSE dirty[r]]
   /\ durable' = [durable EXCEPT ![r] = IF reqOp[r] = "fsync" THEN TRUE ELSE durable[r]]
-  /\ UNCHANGED <<session, gen, reqOp, reqGen>>
+  /\ UNCHANGED <<session, gen, sqCount, reqOp, reqGen>>
 
 DaemonReplyErr(r) ==
   /\ session = "ready"
   /\ reqState[r] = "inflight"
   /\ reqGen[r] = gen
   /\ reqState' = [reqState EXCEPT ![r] = "err"]
-  /\ UNCHANGED <<session, gen, reqOp, reqGen, cached, dirty, durable>>
+  /\ UNCHANGED <<session, gen, sqCount, reqOp, reqGen, cached, dirty, durable>>
 
 DaemonCrash ==
   /\ session = "ready"
   /\ session' = "draining"
-  /\ UNCHANGED <<gen, reqState, reqOp, reqGen, cached, dirty, durable>>
+  /\ UNCHANGED <<gen, sqCount, reqState, reqOp, reqGen, cached, dirty, durable>>
 
 FailPendingOnDisconnect ==
   /\ session = "draining"
   /\ session' = "down"
+  /\ sqCount' = 0
   /\ reqState' = [r \in Reqs |->
        IF reqState[r] \in {"queued", "inflight"} THEN "err" ELSE reqState[r]]
   /\ reqGen' = [r \in Reqs |->
@@ -140,7 +153,7 @@ FinishReq(r) ==
   /\ reqState' = [reqState EXCEPT ![r] = "idle"]
   /\ reqOp' = [reqOp EXCEPT ![r] = "none"]
   /\ reqGen' = [reqGen EXCEPT ![r] = 0]
-  /\ UNCHANGED <<session, gen, cached, dirty, durable>>
+  /\ UNCHANGED <<session, gen, sqCount, cached, dirty, durable>>
 
 Done ==
   /\ session = "down"
@@ -168,12 +181,17 @@ Next ==
 TypeOK ==
   /\ session \in {"down", "ready", "draining"}
   /\ gen \in 1..MaxGen
+  /\ sqCount \in Nat
   /\ reqState \in [Reqs -> {"idle", "queued", "inflight", "ok", "err"}]
   /\ reqOp \in [Reqs -> {"none", "read", "write", "fsync"}]
   /\ reqGen \in [Reqs -> 0..MaxGen]
   /\ cached \in [Reqs -> BOOLEAN]
   /\ dirty \in [Reqs -> BOOLEAN]
   /\ durable \in [Reqs -> BOOLEAN]
+
+RingBounded ==
+  /\ sqCount <= RingCap
+  /\ (session = "down" => sqCount = 0)
 
 NoOrphanWhenDown ==
   session = "down" => \A r \in Reqs : reqState[r] \notin {"queued", "inflight"}

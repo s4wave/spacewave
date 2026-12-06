@@ -1,0 +1,204 @@
+//go:build linux
+
+package unixfs_s4fs
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"os"
+	"sync"
+	"sync/atomic"
+	"unsafe"
+
+	"golang.org/x/sys/unix"
+)
+
+const (
+	// s4fsIocRingSetup is _IOR('S', 1, __u64).
+	s4fsIocRingSetup = 0x80085301
+	// s4fsIocRingKick is _IO('S', 2).
+	s4fsIocRingKick = 0x00005302
+	// ringMagic matches S4FS_RING_MAGIC in s4fs_proto.h.
+	ringMagic = 0x53345247
+	// ringVersion matches S4FS_RING_VERSION in s4fs_proto.h.
+	ringVersion = 1
+	// ringSlots matches S4FS_RING_SLOTS in s4fs_proto.h.
+	ringSlots = 32
+	// ringMask is ringSlots - 1.
+	ringMask = ringSlots - 1
+	// ringFlagClosed matches S4FS_RING_FLAG_CLOSED in s4fs_proto.h.
+	ringFlagClosed = 0x1
+	// ringHdrSize is sizeof(struct s4fs_ring_hdr).
+	ringHdrSize = 64
+	// ringCQOffset is the byte offset of cq[0] inside struct s4fs_ring.
+	ringCQOffset = ringHdrSize + ringSlots*WireReqSize
+)
+
+// tryServeRing activates the mmap shared-memory ring buffer on dev and serves
+// batched kernel requests until ctx cancels. Returns (false, nil) when dev does
+// not support S4FS_IOC_RING_SETUP so callers fall back to char read/write.
+func tryServeRing(ctx context.Context, dev *os.File, srv *Server) (bool, error) {
+	// Negotiate shared-memory ring setup via ioctl; fall back on ENOTTY/EINVAL.
+	var ringBytes uint64
+	_, _, errno := unix.Syscall(unix.SYS_IOCTL, dev.Fd(), s4fsIocRingSetup, uintptr(unsafe.Pointer(&ringBytes))) //nolint:gosec // fixed ioctl pointer
+	if errno == unix.ENOTTY || errno == unix.EINVAL || errno == unix.ENOSYS {
+		return false, nil
+	}
+	if errno != 0 {
+		return true, errno
+	}
+	minBytes := uint64(ringCQOffset + ringSlots*WireRespSize)
+	if ringBytes < minBytes || ringBytes > 64<<20 {
+		return true, errors.New("s4fs: unexpected ring size")
+	}
+
+	// Map the shared ring into userspace and verify header magic and layout.
+	ringMem, err := unix.Mmap(int(dev.Fd()), 0, int(ringBytes), unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED) //nolint:gosec // bounded above
+	if err != nil {
+		return true, err
+	}
+	defer func() {
+		_ = unix.Munmap(ringMem)
+	}()
+	if binary.LittleEndian.Uint32(ringMem[0:4]) != ringMagic ||
+		binary.LittleEndian.Uint32(ringMem[4:8]) != ringVersion ||
+		binary.LittleEndian.Uint32(ringMem[8:12]) != ringSlots {
+		return true, errors.New("s4fs: ring header mismatch")
+	}
+
+	// Create an epoll instance watching /dev/s4fs and a cancel eventfd.
+	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
+	if err != nil {
+		return true, err
+	}
+	defer func() {
+		_ = unix.Close(epfd)
+	}()
+	evfd, err := unix.Eventfd(0, unix.EFD_NONBLOCK|unix.EFD_CLOEXEC)
+	if err != nil {
+		return true, err
+	}
+	defer func() {
+		_ = unix.Close(evfd)
+	}()
+	if err := addEpollFD(epfd, int(dev.Fd())); err != nil {
+		return true, err
+	}
+	if err := addEpollFD(epfd, evfd); err != nil {
+		return true, err
+	}
+
+	// Wake epoll and close dev when ctx cancels so kernel waiters drain cleanly.
+	stopWake := context.AfterFunc(ctx, func() {
+		var one [8]byte
+		one[0] = 1
+		_, _ = unix.Write(evfd, one[:])
+		_ = dev.Close()
+	})
+	defer func() {
+		stopWake()
+		_ = dev.Close()
+	}()
+
+	// Run the batched submission/completion loop until disconnect or cancel.
+	println("SPACEWAVE_OS_S4FS_RING slots=32")
+	runRingLoop(ctx, epfd, dev, ringMem, srv)
+	return true, nil
+}
+
+// addEpollFD registers fd for EPOLLIN on epfd.
+func addEpollFD(epfd, fd int) error {
+	// Register the descriptor with edge-neutral level-triggered readability.
+	ev := unix.EpollEvent{
+		Events: unix.EPOLLIN,
+		Fd:     int32(fd), //nolint:gosec // Linux file descriptor fits in int32
+	}
+	return unix.EpollCtl(epfd, unix.EPOLL_CTL_ADD, fd, &ev)
+}
+
+// runRingLoop drains SQ batches from ringMem, dispatches them to srv, writes CQ
+// entries, and issues one S4FS_IOC_RING_KICK ioctl per completed batch.
+func runRingLoop(ctx context.Context, epfd int, dev *os.File, ringMem []byte, srv *Server) {
+	// Obtain atomic pointers to the shared ring header indices.
+	flagsPtr := (*uint32)(unsafe.Pointer(&ringMem[12]))  //nolint:gosec // aligned mmap header field
+	sqHeadPtr := (*uint32)(unsafe.Pointer(&ringMem[24])) //nolint:gosec // aligned mmap header field
+	sqTailPtr := (*uint32)(unsafe.Pointer(&ringMem[28])) //nolint:gosec // aligned mmap header field
+	cqTailPtr := (*uint32)(unsafe.Pointer(&ringMem[36])) //nolint:gosec // aligned mmap header field
+
+	// Wait on epoll and drain every pending submission batch.
+	var events [4]unix.EpollEvent
+	for ctx.Err() == nil {
+		if atomic.LoadUint32(flagsPtr)&ringFlagClosed != 0 {
+			return
+		}
+		sqHead := atomic.LoadUint32(sqHeadPtr)
+		sqTail := atomic.LoadUint32(sqTailPtr)
+		if sqHead == sqTail {
+			_, err := unix.EpollWait(epfd, events[:], -1)
+			if err != nil && !errors.Is(err, unix.EINTR) {
+				return
+			}
+			continue
+		}
+
+		// Decode all queued requests in the current batch and release SQ slots.
+		count := min(int(sqTail-sqHead), ringSlots)
+		reqs := make([]Request, 0, count)
+		for i := range count {
+			slot := (sqHead + uint32(i)) & ringMask //nolint:gosec // i < ringSlots
+			off := ringHdrSize + int(slot)*WireReqSize
+			req, derr := DecodeWireRequest(ringMem[off : off+WireReqSize])
+			if derr == nil {
+				reqs = append(reqs, req)
+			}
+		}
+		atomic.StoreUint32(sqHeadPtr, sqHead+uint32(count)) //nolint:gosec // count <= ringSlots
+
+		// Execute the batch inline for 1 request or concurrently for >1.
+		resps := handleRingBatch(ctx, srv, reqs)
+
+		// Write all responses into the CQ ring and kick the kernel once.
+		cqTail := atomic.LoadUint32(cqTailPtr)
+		written := uint32(0)
+		for _, resp := range resps {
+			slot := (cqTail + written) & ringMask
+			off := ringCQOffset + int(slot)*WireRespSize
+			if EncodeWireResponse(ringMem[off:off+WireRespSize], resp) == nil {
+				written++
+			}
+		}
+		if written > 0 {
+			atomic.StoreUint32(cqTailPtr, cqTail+written)
+			_, _, errno := unix.Syscall(unix.SYS_IOCTL, dev.Fd(), s4fsIocRingKick, 0)
+			if errno != 0 {
+				return
+			}
+		}
+	}
+}
+
+// handleRingBatch executes a batch of requests against srv, running concurrently
+// when more than one request arrived in the same ring wakeup.
+func handleRingBatch(ctx context.Context, srv *Server, reqs []Request) []Response {
+	// Fast path for single-request wakeups avoids goroutine scheduling overhead.
+	if len(reqs) == 0 {
+		return nil
+	}
+	if len(reqs) == 1 {
+		srv.SyncGeneration(reqs[0].Gen)
+		return []Response{srv.Handle(ctx, reqs[0])}
+	}
+
+	// Dispatch multi-request batches concurrently across worker goroutines.
+	resps := make([]Response, len(reqs))
+	var wg sync.WaitGroup
+	for i, req := range reqs {
+		wg.Go(func() {
+			srv.SyncGeneration(req.Gen)
+			resps[i] = srv.Handle(ctx, req)
+		})
+	}
+	wg.Wait()
+	return resps
+}
