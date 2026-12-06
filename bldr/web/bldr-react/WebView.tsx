@@ -373,16 +373,7 @@ export const WebView: React.FC<IWebViewProps> = (props) => {
           }
         }
         if (props.startupProgress === true && scriptPath) {
-          ;(
-            bldrWebDocument as
-              | (BldrWebDocument & {
-                  recordStartupWebViewShell?: (patch: {
-                    scriptPath?: string
-                    htmlLinks?: string[]
-                  }) => void
-                })
-              | undefined
-          )?.recordStartupWebViewShell?.({ scriptPath })
+          bldrWebDocument?.recordStartupWebViewShell?.({ scriptPath })
         }
         setWebViewState((prev) => ({
           ...prev,
@@ -448,16 +439,9 @@ export const WebView: React.FC<IWebViewProps> = (props) => {
               .filter((l) => l.link.rel === 'stylesheet' && l.link.href)
               .map((l) => l.link.href as string)
             if (stylesheetHrefs.length > 0) {
-              ;(
-                bldrWebDocument as
-                  | (BldrWebDocument & {
-                      recordStartupWebViewShell?: (patch: {
-                        scriptPath?: string
-                        htmlLinks?: string[]
-                      }) => void
-                    })
-                  | undefined
-              )?.recordStartupWebViewShell?.({ htmlLinks: stylesheetHrefs })
+              bldrWebDocument?.recordStartupWebViewShell?.({
+                htmlLinks: stylesheetHrefs,
+              })
             }
           }
           return {

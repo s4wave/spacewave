@@ -111,6 +111,27 @@ export class WarmBootMachine {
     return this._streamsAttached
   }
 
+  // buildSnapshot constructs a schema-valid PinnedBootSnapshot owned by this
+  // module so callers never duplicate snapshot schema fields.
+  public buildSnapshot(
+    pluginRoots: Readonly<Record<string, string>>,
+    webViewShell?: WarmBootWebViewShell,
+  ): PinnedBootSnapshot | null {
+    if (Object.keys(pluginRoots).length === 0) {
+      return null
+    }
+    const hasShell =
+      Boolean(webViewShell?.scriptPath) ||
+      (webViewShell?.htmlLinks?.length ?? 0) > 0
+    return {
+      schemaVersion: PINNED_BOOT_SNAPSHOT_SCHEMA_VERSION,
+      generationId: this._generationId ?? '',
+      pluginRoots: { ...pluginRoots },
+      pinnedImportMap: { ...this._pinnedImportMap },
+      ...(hasShell ? { webViewShell: { ...webViewShell } } : {}),
+    }
+  }
+
   // navigate begins a boot against the promoted generation and any persisted
   // PinnedBootSnapshot. Enters WarmOptimisticShell only when the snapshot
   // belongs to the promoted generation and holds non-empty roots.
