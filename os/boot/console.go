@@ -311,7 +311,12 @@ func RunConsole(ctx context.Context, requests <-chan os.Signal, system, data, co
 	state := ""
 	var stage []string
 	if daemonArgs != nil {
-		state, stage = filepath.Join(data, "daemon"), StageReleaseArgs(system, data)
+		state = filepath.Join(data, "daemon")
+		if bootSetDir := BootSetMountDir(); bootSetDir != "" {
+			stage = StageReleaseArgsWithBootSet(system, data, bootSetDir)
+		} else {
+			stage = StageReleaseArgs(system, data)
+		}
 	}
 	ready, stopReady, err := trial.watchReady(state)
 	if err != nil {

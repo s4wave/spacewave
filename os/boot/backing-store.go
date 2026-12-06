@@ -125,6 +125,10 @@ func PrepareBackingStore(persistent, configuration bool) error {
 		return err
 	}
 
+	// Mount the board's FAT32 boot partition at /boot-set when present so OTA
+	// staging and trial acceptance can update kernel/initramfs via Pi4BootSetAdapter.
+	mountBootSetPartition(backingDev)
+
 	// Configuration uses a distinct disk mounted as ext4 (or legacy btrfs).
 	if configuration {
 		if err := os.MkdirAll("/config-store", 0o700); err != nil {
@@ -306,6 +310,66 @@ func readSysUint64(path string) (uint64, bool, error) {
 		return 0, false, err
 	}
 	return val, true, nil
+}
+
+// BootSetMountPath is the default mountpoint for a board's FAT32 boot partition.
+const BootSetMountPath = "/boot-set"
+
+// BootSetMountDir returns BootSetMountPath when it holds a mounted Pi 4 boot
+// partition, or "" otherwise.
+func BootSetMountDir() string {
+	if IsPi4BootPartition(BootSetMountPath) {
+		return BootSetMountPath
+	}
+	return ""
+}
+
+// mountBootSetPartition mounts the p1 sibling of a p2 backing device (such as
+// /dev/mmcblk0p1) at /boot-set as vfat when present.
+func mountBootSetPartition(backingDev string) {
+	// Resolve the p1 sibling of a partitioned backing device.
+	if !strings.HasSuffix(backingDev, "p2") {
+		return
+	}
+	bootDev := strings.TrimSuffix(backingDev, "p2") + "p1"
+	if _, err := os.Stat(bootDev); err != nil { //nolint:gosec // sibling /dev partition path
+		return
+	}
+
+	// Mount vfat at /boot-set; non-fatal if absent or already mounted.
+	if err := os.MkdirAll(BootSetMountPath, 0o700); err != nil {
+		return
+	}
+	if err := unix.Mount(bootDev, BootSetMountPath, "vfat", unix.MS_NOATIME, ""); err != nil && !errors.Is(err, unix.EBUSY) {
+		println("SPACEWAVE_OS_BOOT_MOUNT_SKIP device=" + bootDev + " err=" + err.Error())
+		return
+	}
+	println("SPACEWAVE_OS_BOOT_MOUNTED device=" + bootDev + " path=" + BootSetMountPath)
+}
+
+// RebootSystem restarts the machine, passing "0 tryboot" via LINUX_REBOOT_CMD_RESTART2
+// when a Pi 4 tryboot.txt is staged on the boot partition.
+func RebootSystem() error {
+	// Use Pi 4's native tryboot flag when a staged tryboot.txt is present.
+	if dir := BootSetMountDir(); dir != "" {
+		if _, err := os.Stat(filepath.Join(dir, pi4TrybootFile)); err == nil {
+			println("SPACEWAVE_OS_REBOOT_TRYBOOT")
+			arg := []byte("0 tryboot\x00")
+			_, _, errno := unix.Syscall6(
+				unix.SYS_REBOOT,
+				unix.LINUX_REBOOT_MAGIC1,
+				unix.LINUX_REBOOT_MAGIC2,
+				unix.LINUX_REBOOT_CMD_RESTART2,
+				uintptr(unsafe.Pointer(&arg[0])), //nolint:gosec // NUL-terminated reboot arg
+				0,
+				0,
+			)
+			if errno == 0 {
+				return nil
+			}
+		}
+	}
+	return unix.Reboot(unix.LINUX_REBOOT_CMD_RESTART)
 }
 
 // waitForBackingDevice returns SPACEWAVE_OS_BACKING_DEV if set, otherwise waits

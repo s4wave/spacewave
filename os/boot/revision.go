@@ -3,6 +3,7 @@ package boot
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 
 	"github.com/s4wave/spacewave/db/block"
@@ -121,7 +122,34 @@ func RunAcceptTrial(args []string) error {
 	}
 
 	// Publish the acceptance against the slots the boot selected from.
-	return AcceptTrial(context.Background(), logrus.NewEntry(logrus.New()), args[0], sel)
+	if err := AcceptTrial(context.Background(), logrus.NewEntry(logrus.New()), args[0], sel); err != nil {
+		return err
+	}
+
+	// Promote any staged Pi 4 tryboot boot set to active now that the trial passed.
+	if IsPi4BootPartition("/boot-set") {
+		acceptPi4BootSetIfPresent()
+	}
+	return nil
+}
+
+// acceptPi4BootSetIfPresent promotes /boot-set/trial to /boot-set/active when
+// tryboot.txt is present after a successful trial boot.
+func acceptPi4BootSetIfPresent() {
+	// Skip when no tryboot.txt was staged for this revision.
+	const dir = "/boot-set"
+	if _, err := os.Stat(filepath.Join(dir, pi4TrybootFile)); err != nil {
+		return
+	}
+	adapter, err := NewPi4BootSetAdapter(dir)
+	if err != nil {
+		return
+	}
+	if err := adapter.AcceptBootSet(context.Background()); err != nil {
+		println("SPACEWAVE_OS_BOOT_SET_ACCEPT_ERR err=" + err.Error())
+		return
+	}
+	println("SPACEWAVE_OS_BOOT_SET_ACCEPTED dir=" + dir)
 }
 
 // blockReader reads stored blocks, as a read-only image store does.
