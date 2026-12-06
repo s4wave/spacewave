@@ -669,8 +669,11 @@ async function findExistingQuickstartSpace(
   spaceName: string,
   abortSignal: AbortSignal,
 ): Promise<SpaceSoListEntry | undefined> {
+  // Only the first snapshot is read to locate the Space by name, so leave
+  // includeIndexObjectTypes off to avoid spawning background World watchers
+  // that would be cancelled immediately and contend with Space mounting.
   for await (const resp of session.watchResourcesList(
-    { includeIndexObjectTypes: true },
+    { includeIndexObjectTypes: false },
     abortSignal,
   )) {
     return (resp.spacesList ?? []).find(
@@ -754,29 +757,16 @@ export async function createQuickstartSetup(
 
     // A quickstart Space is absent, created but not seeded, or seeded. A
     // created Space whose seed failed part way is seeded again: each seed
-    // skips the steps that landed, so repeating it is safe. When the space
-    // list snapshot already reports indexObjectType (requested via
-    // includeIndexObjectTypes: true), the Space's index_path is already set
-    // and we can skip the redundant SpaceSettings RPC on warm reopen.
-    const existingIndexObjectType = existingEntry?.indexObjectType || undefined
-    const seedStatus = !sharedObjectRef
-      ? { seeded: false }
-      : existingIndexObjectType
-        ? {
-            seeded: true,
-            indexPath:
-              quickstartId === 'drive' &&
-              existingIndexObjectType === UnixFSTypeID
-                ? UNIXFS_OBJECT_KEY
-                : undefined,
-          }
-        : await timeQuickstartPhase(timing, 'check-space-seeded', () =>
-            readQuickstartSeedStatus(
-              quickstartId,
-              result.spaceWorld,
-              abortSignal,
-            ),
-          )
+    // skips the steps that landed, so repeating it is safe.
+    const seedStatus = sharedObjectRef
+      ? await timeQuickstartPhase(timing, 'check-space-seeded', () =>
+          readQuickstartSeedStatus(
+            quickstartId,
+            result.spaceWorld,
+            abortSignal,
+          ),
+        )
+      : { seeded: false }
     if (!seedStatus.seeded) {
       reportQuickstartProgress(
         progress,
