@@ -147,6 +147,11 @@ var pluginCallerDenied = map[string]struct{}{
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "LinkFolder"):                   {},
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "ResetFolderRoot"):              {},
 
+	// Whole-Space transfer: a sneakernet pack carries every block of a Space
+	// out of the device, or commits a foreign pack's history into it.
+	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "ExportSneakernetPack"): {},
+	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "ImportSneakernetPack"): {},
+
 	// Runtime: the web listeners this device serves and which runtime holds
 	// them, including the person's answer to a listener yield prompt.
 	webMethod(s4wave_root.SRPCRootResourceServiceServiceID, "StopWebListener"):              {},

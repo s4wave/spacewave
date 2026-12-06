@@ -595,6 +595,7 @@ var pluginCallerAllowed = map[string][]string{
 		"AccessWorld", "MountSpaceContents", "HoldNodeTypePlugins",
 		"FetchPluginRepository", "ValidatePluginRepository", "OpenPluginFrontend",
 		"SetSpaceBackfill", "WatchSpaceBackfill", "WatchQuorumHealth",
+		"GetSneakernetPackStatus",
 	},
 	s4wave_space.SRPCSpaceContentsResourceServiceServiceID: {
 		"WatchState", "SetProcessBinding", "BindAttachedRpcService",
