@@ -24,18 +24,14 @@ import {
 import { ErrorState } from '@s4wave/web/ui/ErrorState.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 
-import {
-  SqlWorkbench,
-  SqlWorkbenchTypeID,
-} from '@s4wave/sdk/sql/workbench/workbench.js'
+import { SqlWorkbench } from '@s4wave/sdk/sql/workbench/workbench.js'
 import {
   WorkbenchTabKind,
   type WorkbenchTab,
 } from '@s4wave/sdk/sql/workbench/workbench.pb.js'
 
 import { SqlWorkbenchTargetDbContext } from './sql-workbench-context.js'
-
-export { SqlWorkbenchTypeID }
+import { WorkbenchTypeID } from '@s4wave/sdk/sql/workbench/workbench_typeid.pb.js'
 
 const DEFAULT_SIDEBAR_WIDTH = 280
 
@@ -52,7 +48,7 @@ export function SqlWorkbenchViewer({
     worldState,
     objectKey,
     SqlWorkbench,
-    SqlWorkbenchTypeID,
+    WorkbenchTypeID,
   )
 
   const workbenchResource = useResource(

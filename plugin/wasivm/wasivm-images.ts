@@ -1,13 +1,13 @@
 import { Root } from '@s4wave/sdk/root/root.js'
-import {
-  CREATE_WASIVM_IMAGE_OP_ID,
-  WasiVmImageTypeID,
-} from '@s4wave/sdk/vm/wasivm.js'
 import { CreateWasiVmImageOp, WasiVmImage } from '@s4wave/sdk/vm/wasivm.pb.js'
 import { listObjectsWithType } from '@s4wave/sdk/world/types/types.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 
 import { mountCdnImageSpace } from '@s4wave/app/vm/cdn-image-space.js'
+import {
+  CreateWasiVmImageOpTypeID,
+  WasiVmImageTypeID,
+} from '@s4wave/sdk/vm/wasivm_typeid.pb.js'
 
 // WasiVmImageEntry is a WasiVmImage object and its metadata.
 export interface WasiVmImageEntry {
@@ -82,7 +82,7 @@ export async function linkCdnWasiVmImage(
     timestamp: new Date(),
   })
   await world.applyWorldOp(
-    CREATE_WASIVM_IMAGE_OP_ID,
+    CreateWasiVmImageOpTypeID,
     CreateWasiVmImageOp.toBinary(op),
     sender,
     signal,

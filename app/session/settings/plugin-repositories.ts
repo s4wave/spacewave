@@ -1,9 +1,7 @@
-import { DeviceTypeID } from '@s4wave/sdk/device/device.js'
-import {
-  GitWorktreeHandle,
-  GitWorktreeTypeID,
-} from '@s4wave/sdk/git/worktree.js'
+import { GitWorktreeHandle } from '@s4wave/sdk/git/worktree.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
+import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
+import { WorktreeTypeID } from '@go/github.com/s4wave/spacewave/db/git/world/git_typeid.pb.js'
 
 // repositoryKeyPrefix and worktreeKeySuffix place each GitHub repository the
 // Space resource stores at plugin-repos/<owner>/<repo>, with its worktree
@@ -41,7 +39,7 @@ export async function readPluginRepositories(
 ): Promise<PluginRepositoryInventory> {
   const [devices, worktrees] = await Promise.all([
     world.listObjectsWithType(DeviceTypeID, signal),
-    world.listObjectsWithType(GitWorktreeTypeID, signal),
+    world.listObjectsWithType(WorktreeTypeID, signal),
   ])
   const repositories = await Promise.all(
     worktrees

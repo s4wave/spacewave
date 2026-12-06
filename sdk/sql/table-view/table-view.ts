@@ -10,9 +10,6 @@ import type {
   UpdateRowResponse,
 } from './table-view.pb.js'
 
-// SqlTableViewTypeID is the world ObjectType id for SQL table views.
-export const SqlTableViewTypeID = 'sql/table-view'
-
 // SqlTableView is the typed SDK handle for a sql/table-view object.
 export class SqlTableView extends Resource {
   private service: SqlTableViewResourceServiceClient

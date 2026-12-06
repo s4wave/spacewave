@@ -4,7 +4,6 @@ import { render, waitFor } from '@testing-library/react'
 
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import { InitObjectLayoutOp } from '@s4wave/core/space/world/ops/ops.pb.js'
-import { DeviceTypeID } from '@s4wave/sdk/device/device.js'
 import type { SubItemsCallback } from '@s4wave/web/command/CommandContext.js'
 import { SharedObjectContext } from '@s4wave/web/contexts/contexts.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
@@ -33,6 +32,7 @@ import { SpaceCommands } from './SpaceCommands.js'
 import { SpaceCreatesContext, useSpaceCreates } from './useSpaceCreates.js'
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 import { InitObjectLayoutOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
+import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
 
 interface RegisteredCommand {
   commandId?: string

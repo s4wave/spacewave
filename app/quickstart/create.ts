@@ -16,7 +16,7 @@ import { SUBPATH_DELIMITER } from '@s4wave/sdk/space/object-uri.js'
 import { Engine } from '@s4wave/sdk/world/engine.js'
 import { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
 import { setObjectType } from '@s4wave/sdk/world/types/types.js'
-import { KvStore, KvStoreTypeID } from '@s4wave/sdk/kv/index.js'
+import { KvStore } from '@s4wave/sdk/kv/index.js'
 import {
   isValidSpacePluginId,
   SPACE_SETTINGS_OBJECT_KEY,
@@ -32,23 +32,17 @@ import {
 import { throwBatchError } from '@s4wave/sdk/world/errors.js'
 import { UNIXFS_OBJECT_KEY } from '@s4wave/core/space/world/ops/init-unixfs.js'
 import { FSHandle } from '@s4wave/sdk/unixfs/index.js'
-import { UnixFSTypeID } from '@s4wave/sdk/unixfs/type.js'
 import { OBJECT_LAYOUT_OBJECT_KEY } from '@s4wave/core/space/world/ops/init-object-layout.js'
-import { ObjectLayoutTypeID } from '@s4wave/sdk/layout/world/object-layout.js'
 import { CANVAS_DEMO_OBJECT_KEY } from '@s4wave/core/space/world/ops/init-canvas-demo.js'
 import { InitCanvasDemoOp } from '@s4wave/core/space/world/ops/ops.pb.js'
-import { CanvasTypeID } from '@s4wave/app/canvas/types.js'
 
 import { InitChatDemoOp } from '@s4wave/sdk/chat/chat.pb.js'
 import { CHAT_DEMO_CHANNEL_KEY } from '@s4wave/sdk/chat/init-chat-demo.js'
-import { DeviceTypeID } from '@s4wave/sdk/device/device.js'
 import { CreateComputersDashboardOp } from '@s4wave/sdk/device/device.pb.js'
-import { CREATE_COMPUTERS_DASHBOARD_OP_ID } from '@s4wave/sdk/device/computers/create-computers-dashboard.js'
 import { V86WizardConfig } from '@s4wave/sdk/vm/v86-wizard.pb.js'
 import { VmV86TypeID } from '@s4wave/sdk/vm/vmv86.js'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import { InitForgeQuickstartOp } from '@s4wave/core/forge/dashboard/dashboard.pb.js'
-import { INIT_FORGE_QUICKSTART_OP_ID } from '@s4wave/sdk/forge/dashboard/init-forge-quickstart.js'
 import { getRootEnvironment } from '@s4wave/web/sdk/app/environment.js'
 import { getDebugContext } from '@s4wave/sdk/debug/context.js'
 import { markInteracted } from '@s4wave/web/state/interaction.js'
@@ -78,6 +72,15 @@ import {
 } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 import { InitChatDemoOpTypeID } from '@s4wave/sdk/chat/chat_typeid.pb.js'
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
+import { CanvasStorageTypeID } from '@s4wave/sdk/canvas/storage_typeid.pb.js'
+import {
+  CreateComputersDashboardOpTypeID,
+  DeviceTypeID,
+} from '@s4wave/sdk/device/device_typeid.pb.js'
+import { InitForgeQuickstartOpTypeID } from '@s4wave/core/forge/dashboard/dashboard_typeid.pb.js'
+import { KeyValueStoreTypeID } from '@go/github.com/s4wave/spacewave/db/kvtx/block/kvtx_typeid.pb.js'
+import { ObjectLayoutTypeID } from '@s4wave/sdk/layout/world/world_typeid.pb.js'
+import { FSNodeTypeID } from '@go/github.com/s4wave/spacewave/db/unixfs/block/fstree_typeid.pb.js'
 
 const NOTES_PLUGIN_ID = 'spacewave-notes'
 const V86_PLUGIN_ID = 'spacewave-v86'
@@ -398,7 +401,7 @@ const QUICKSTART_SEEDS: Record<
   canvas: {
     spaceName: 'My Canvas',
     initialObjectKey: CANVAS_DEMO_OBJECT_KEY,
-    initialObjectType: CanvasTypeID,
+    initialObjectType: CanvasStorageTypeID,
   },
   chat: { spaceName: 'My Chat', initialObjectKey: CHAT_DEMO_CHANNEL_KEY },
   docs: { spaceName: 'My Docs' },
@@ -413,7 +416,7 @@ const QUICKSTART_SEEDS: Record<
   kv: {
     spaceName: 'My Key-Value Store',
     initialObjectKey: KV_QUICKSTART_STORE_KEY,
-    initialObjectType: KvStoreTypeID,
+    initialObjectType: KeyValueStoreTypeID,
   },
   sql: {
     spaceName: 'My SQL Database',
@@ -773,7 +776,7 @@ export async function createQuickstartSetup(
         // theirs.
         result.initialObjectRoute = {
           objectKey: UNIXFS_OBJECT_KEY,
-          objectType: UnixFSTypeID,
+          objectType: FSNodeTypeID,
         }
       }
     } else if (
@@ -784,7 +787,7 @@ export async function createQuickstartSetup(
       // /-/files in one hop instead of redirecting through the Space root.
       result.initialObjectRoute = {
         objectKey: UNIXFS_OBJECT_KEY,
-        objectType: UnixFSTypeID,
+        objectType: FSNodeTypeID,
       }
     }
 
@@ -1115,12 +1118,12 @@ async function writeDriveStarterGuide(
     'write-drive-starter-guide-access',
     () => spaceWorld.accessTypedObject(UNIXFS_OBJECT_KEY, abortSignal),
   )
-  if (!access.resourceId || access.typeId !== UnixFSTypeID) {
+  if (!access.resourceId || access.typeId !== FSNodeTypeID) {
     if (access.resourceId) {
       spaceWorld.getResourceRef().createRef(access.resourceId).release()
     }
     throw new Error(
-      `Drive starter guide expected ${UnixFSTypeID}, got ${access.typeId || 'unknown'}`,
+      `Drive starter guide expected ${FSNodeTypeID}, got ${access.typeId || 'unknown'}`,
     )
   }
 
@@ -1299,14 +1302,14 @@ async function initKvQuickstart(
     await createEmptyTypedObject(
       spaceWorld,
       KV_QUICKSTART_STORE_KEY,
-      KvStoreTypeID,
+      KeyValueStoreTypeID,
       abortSignal,
     )
   }
   const store = await openQuickstartHandle(
     spaceWorld,
     KV_QUICKSTART_STORE_KEY,
-    KvStoreTypeID,
+    KeyValueStoreTypeID,
     KvStore,
     abortSignal,
   )
@@ -1642,7 +1645,7 @@ async function initDeviceQuickstart(
     setup.spaceWorld,
     [
       {
-        opTypeId: CREATE_COMPUTERS_DASHBOARD_OP_ID,
+        opTypeId: CreateComputersDashboardOpTypeID,
         opData: CreateComputersDashboardOp.toBinary({
           objectKey: DEVICE_QUICKSTART_DASHBOARD_KEY,
           name: 'Computers',
@@ -1714,7 +1717,7 @@ async function initForgeQuickstart(
     }
     const opData = InitForgeQuickstartOp.toBinary(op)
     await setup.spaceWorld.applyWorldOp(
-      INIT_FORGE_QUICKSTART_OP_ID,
+      InitForgeQuickstartOpTypeID,
       opData,
       sessionPeerId,
       abortSignal,

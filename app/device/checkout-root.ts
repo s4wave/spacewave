@@ -4,7 +4,7 @@ import {
   deviceCheckoutRootCanRead,
   isDeviceCapabilitySelectable,
 } from '@s4wave/sdk/device/device.js'
-import { UnixFSTypeID } from '@s4wave/sdk/unixfs/type.js'
+import { FSNodeTypeID } from '@go/github.com/s4wave/spacewave/db/unixfs/block/fstree_typeid.pb.js'
 
 /**
  * isBrowsableCheckoutRoot reports whether the capability references a readable
@@ -18,6 +18,6 @@ export function isBrowsableCheckoutRoot(
     capability?.kind === DeviceCapabilityKindFilesystem &&
     isDeviceCapabilitySelectable(capability) &&
     deviceCheckoutRootCanRead(capability.checkoutRoot) &&
-    (!!link?.protocolId || (link?.typeId === UnixFSTypeID && !!link.objectKey))
+    (!!link?.protocolId || (link?.typeId === FSNodeTypeID && !!link.objectKey))
   )
 }

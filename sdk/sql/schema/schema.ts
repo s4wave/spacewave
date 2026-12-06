@@ -4,9 +4,6 @@ import { Resource } from '@aptre/bldr-sdk/resource/resource.js'
 import { SqlSchemaResourceServiceClient } from './schema_srpc.pb.js'
 import type { GetSchemaResponse, ListTablesResponse } from './schema.pb.js'
 
-// SqlSchemaTypeID is the world ObjectType id for SQL schemas.
-export const SqlSchemaTypeID = 'sql/schema'
-
 // SqlSchema is the typed SDK handle for a sql/schema object.
 export class SqlSchema extends Resource {
   private service: SqlSchemaResourceServiceClient

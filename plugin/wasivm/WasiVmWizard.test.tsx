@@ -8,7 +8,6 @@ import {
 } from '@testing-library/react'
 
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
-import { CREATE_WASIVM_OP_ID } from '@s4wave/sdk/vm/wasivm.js'
 import {
   wizardTestWorld,
   type WizardTestWorld,
@@ -56,6 +55,7 @@ vi.mock('@s4wave/web/ui/toaster.js', () => ({
 }))
 
 import WasiVmWizard from './WasiVmWizard.js'
+import { CreateWasiVmOpTypeID } from '@s4wave/sdk/vm/wasivm_typeid.pb.js'
 
 describe('WasiVmWizard', () => {
   afterEach(() => {
@@ -84,7 +84,7 @@ describe('WasiVmWizard', () => {
     expect(h.t.state).toEqual({
       objects: new Set(['vm/wasivm/shell']),
       indexPath: 'vm/wasivm/shell',
-      creates: [CREATE_WASIVM_OP_ID],
+      creates: [CreateWasiVmOpTypeID],
       endings: new Map([['wizard/wasivm-1', 'vm/wasivm/shell']]),
     })
   })

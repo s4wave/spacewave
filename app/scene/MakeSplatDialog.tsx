@@ -3,7 +3,6 @@ import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 
-import { DeviceTypeID } from '@s4wave/sdk/device/device.js'
 import { MakeSplatOp } from '@s4wave/sdk/scene/capture/capture.pb.js'
 import { MakeSplatOpTypeID } from '@s4wave/sdk/scene/capture/capture_typeid.pb.js'
 import { getUnixFSBaseName } from '@s4wave/sdk/unixfs/path.js'
@@ -25,6 +24,7 @@ import { Input } from '@s4wave/web/ui/input.js'
 
 import { sourceKind, type SourceKind } from './source-kind.js'
 import { watchWorkerDevices, type WorkerDevice } from './worker-devices.js'
+import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
 
 // noDevices is the read of a Space whose Devices are still being listed.
 const noDevices: Record<string, WorkerDevice> = {}

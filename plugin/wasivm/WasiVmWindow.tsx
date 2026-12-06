@@ -2,7 +2,7 @@ import { pushable, type Pushable } from 'it-pushable'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { LuAppWindow, LuMonitor } from 'react-icons/lu'
 
-import { WasiVmTypeID, type WasiVmHandle } from '@s4wave/sdk/vm/wasivm.js'
+import { type WasiVmHandle } from '@s4wave/sdk/vm/wasivm.js'
 import {
   WasiVmWindowPlace,
   type WasiVmWindow,
@@ -27,6 +27,7 @@ import {
   type WasiVmDisplayViews,
   type WasiVmPaneSize,
 } from './WasiVmDisplay.js'
+import { WasiVmTypeID } from '@s4wave/sdk/vm/wasivm_typeid.pb.js'
 
 // WasiVmWindowRoute identifies one window of one run of a VM.
 export interface WasiVmWindowRoute {

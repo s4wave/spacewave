@@ -13,12 +13,10 @@ import {
   type UnixFSFileKind,
 } from '@s4wave/sdk/unixfs/file-kind.js'
 import { normalizeUnixFSLookupPath } from '@s4wave/sdk/unixfs/path.js'
-import { UnixFSTypeID } from '@s4wave/sdk/unixfs/type.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import type { FileEntry } from '@s4wave/web/editors/file-browser/types.js'
 import type { RegisterCleanup } from '@aptre/bldr-sdk/hooks/useResource.js'
-
-export { UnixFSTypeID }
+import { FSNodeTypeID } from '@go/github.com/s4wave/spacewave/db/unixfs/block/fstree_typeid.pb.js'
 
 // useUnixFSRootHandle returns a root FSHandle for the given UnixFS object.
 // This hook is the entry point for handle-based UnixFS operations.
@@ -26,7 +24,7 @@ export function useUnixFSRootHandle(
   worldState: Resource<IWorldState>,
   objectKey: string | null,
 ): Resource<FSHandle> {
-  return useAccessTypedHandle(worldState, objectKey, FSHandle, UnixFSTypeID)
+  return useAccessTypedHandle(worldState, objectKey, FSHandle, FSNodeTypeID)
 }
 
 // useUnixFSHandle opens a handle at the given path relative to a root handle.

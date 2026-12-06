@@ -8,9 +8,6 @@ import type {
   WorkbenchTab,
 } from './workbench.pb.js'
 
-// SqlWorkbenchTypeID is the world ObjectType id for SQL workbenches.
-export const SqlWorkbenchTypeID = 'sql/workbench'
-
 // SqlWorkbench is the typed SDK handle for a sql/workbench object.
 export class SqlWorkbench extends Resource {
   private service: SqlWorkbenchResourceServiceClient

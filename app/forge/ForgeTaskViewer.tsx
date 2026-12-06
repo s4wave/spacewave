@@ -30,8 +30,7 @@ import { FigureStrip } from '@s4wave/web/ui/FigureStrip.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
 import { ForgeValueSetDisplay } from './ForgeValueSetDisplay.js'
 import { ForgeSetList, type ForgeSetRow } from './ForgeSetList.js'
-
-export const ForgeTaskTypeID = 'forge/task'
+import { TaskTypeID } from '../../forge/task/task_typeid.pb.js'
 
 const taskStateLabels: Record<number, string> = {
   [State.TaskState_UNKNOWN]: 'UNKNOWN',
@@ -120,7 +119,7 @@ export function ForgeTaskViewer({
   objectState,
 }: ObjectViewerComponentProps) {
   const objectKey = getObjectKey(objectInfo)
-  const block = useForgeBlock(objectState, ForgeTaskTypeID, Task)
+  const block = useForgeBlock(objectState, TaskTypeID, Task)
   const task = block.value ?? undefined
   useObjectName(task?.name)
 

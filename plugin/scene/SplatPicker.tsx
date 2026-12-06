@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
-import { UnixFSTypeID } from '@s4wave/sdk/unixfs/type.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { useUnixFSRootHandle } from '@s4wave/web/hooks/useUnixFSHandle.js'
 import { MakeSplatDialog } from '@s4wave/app/scene/MakeSplatDialog.js'
@@ -9,6 +8,7 @@ import { SPLAT_FORMATS, sourceKind } from '@s4wave/app/scene/source-kind.js'
 
 import type { SplatRef } from './scene-viewer-state.js'
 import { splatChoices } from './splat-source.js'
+import { FSNodeTypeID } from '@go/github.com/s4wave/spacewave/db/unixfs/block/fstree_typeid.pb.js'
 
 // SPLAT_EXTENSIONS are the file names the picker lists: a splat GLB or the
 // tileset a capture's tile Step writes, which the splat plugin reads, and
@@ -37,7 +37,7 @@ export function SplatPicker({ worldState, onPick }: SplatPickerProps) {
   const roots = useStreamingResource(
     worldState,
     async function* (world, signal) {
-      yield await world.listObjectsWithType(UnixFSTypeID, signal)
+      yield await world.listObjectsWithType(FSNodeTypeID, signal)
     },
     [],
   )

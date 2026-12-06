@@ -9,7 +9,6 @@ import type { IObjectState } from '@s4wave/sdk/world/object-state.js'
 import type { ObjectInfo } from './object.pb.js'
 import { useObjectViewerSetup } from './useObjectViewerSetup.js'
 import { useStateAtom, useStateNamespace } from '@s4wave/web/state'
-import { UnixFSTypeID } from '@s4wave/sdk/unixfs/type.js'
 import {
   useAllViewers,
   getViewersForType,
@@ -35,6 +34,7 @@ import {
   hasObjectViewerSwitchOwner,
   switchObjectAtViewerPosition,
 } from './object-viewer-space-actions.js'
+import { FSNodeTypeID } from '@go/github.com/s4wave/spacewave/db/unixfs/block/fstree_typeid.pb.js'
 
 // UseObjectViewerProps are the props for the useObjectViewer hook.
 export interface UseObjectViewerProps {
@@ -189,12 +189,12 @@ function useViewerSource(
   )
   const unixfsComponents = useMemo(() => {
     if (!isUnixfs) return []
-    return getViewersForType(UnixFSTypeID, allViewers)
+    return getViewersForType(FSNodeTypeID, allViewers)
   }, [isUnixfs, allViewers])
 
   return {
     isUnixfs,
-    typeID: isUnixfs ? UnixFSTypeID : worldSetup.typeID,
+    typeID: isUnixfs ? FSNodeTypeID : worldSetup.typeID,
     objectState: worldSetup.objectState,
     rootRef: isUnixfs ? undefined : worldSetup.rootRef,
     visibleComponents: isUnixfs

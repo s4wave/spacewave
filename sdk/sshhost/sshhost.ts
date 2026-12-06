@@ -3,9 +3,6 @@ import { Resource } from '@aptre/bldr-sdk/resource/resource.js'
 import { SshHostResourceServiceClient } from './sshhost_srpc.pb.js'
 import type { SshHost, WatchSshHostStateResponse } from './sshhost.pb.js'
 
-// SshHostTypeID is the type identifier for SSH-only Host objects.
-export const SshHostTypeID = 'spacewave/ssh-host'
-
 // ISshHostHandle contains the SshHostHandle interface.
 export interface ISshHostHandle {
   // watchSshHostState streams SSH Host state changes.

@@ -10,9 +10,6 @@ import type {
   WatchMessagesResponse,
 } from './rpc/rpc.pb.js'
 
-// ChatChannelTypeID is the type identifier for chat channel objects.
-export const ChatChannelTypeID = 'spacewave-chat/channel'
-
 // IChatHandle contains the ChatHandle interface.
 export interface IChatHandle {
   // watchMessages streams the channel's history in index order: the whole

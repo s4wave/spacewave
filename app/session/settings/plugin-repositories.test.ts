@@ -9,7 +9,6 @@ const commits: Record<string, { pinned: string; fetched: string }> = {
 }
 
 vi.mock('@s4wave/sdk/git/worktree.js', () => ({
-  GitWorktreeTypeID: 'git/worktree',
   GitWorktreeHandle: class {
     constructor(private readonly ref: { key: string }) {}
     getWorktreeInfo() {

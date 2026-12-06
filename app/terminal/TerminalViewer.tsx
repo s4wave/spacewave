@@ -8,10 +8,7 @@ import { useObjectName } from '@s4wave/web/object/ObjectViewerContext.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 
 import type { Terminal } from '@s4wave/sdk/terminal/terminal.pb.js'
-import {
-  TerminalHandle,
-  TerminalTypeID,
-} from '@s4wave/sdk/terminal/terminal.js'
+import { TerminalHandle } from '@s4wave/sdk/terminal/terminal.js'
 import {
   TerminalPane,
   type TerminalPaneConnector,
@@ -19,8 +16,7 @@ import {
 } from './TerminalPane.js'
 import { TerminalSshTrustPanel } from './TerminalSshTrustPanel.js'
 import { TerminalView, type TerminalViewState } from './TerminalView.js'
-
-export { TerminalTypeID }
+import { TerminalTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
 
 // TerminalViewer shows a Terminal object: its session state in the bar and
 // its screen connected through the object handle.

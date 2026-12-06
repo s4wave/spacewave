@@ -26,8 +26,7 @@ import { FigureStrip } from '@s4wave/web/ui/FigureStrip.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
 import { ForgeValueSetPanels } from './ForgeValueSetDisplay.js'
 import { ForgeSetList, type ForgeSetRow } from './ForgeSetList.js'
-
-export const ForgePassTypeID = 'forge/pass'
+import { PassTypeID } from '../../forge/pass/pass_typeid.pb.js'
 
 const passStateLabels: Record<number, string> = {
   [State.PassState_UNKNOWN]: 'UNKNOWN',
@@ -101,7 +100,7 @@ export function ForgePassViewer({
   objectState,
 }: ObjectViewerComponentProps) {
   const objectKey = getObjectKey(objectInfo)
-  const block = useForgeBlock(objectState, ForgePassTypeID, Pass)
+  const block = useForgeBlock(objectState, PassTypeID, Pass)
   const pass = block.value ?? undefined
 
   const executions = useEntitySet(

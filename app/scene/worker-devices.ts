@@ -2,11 +2,11 @@ import { pushable } from 'it-pushable'
 
 import {
   DeviceHandle,
-  DeviceTypeID,
   findSelectableDeviceForgeWorker,
 } from '@s4wave/sdk/device/device.js'
 import type { Device } from '@s4wave/sdk/device/device.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
+import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
 
 /** WorkerDevice is a listed Device as the Make a splat dialog offers it. */
 export interface WorkerDevice {

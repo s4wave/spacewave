@@ -17,9 +17,6 @@ import {
 } from './device.pb.js'
 import { FSHandle } from '../unixfs/handle.js'
 
-// DeviceTypeID is the type identifier for Spacewave-managed Device objects.
-export const DeviceTypeID = 'spacewave/device'
-
 export const DeviceCapabilityKindFilesystem = 'filesystem'
 export const DeviceCapabilityKindForgeWorker = 'forge-worker'
 export const DeviceCapabilityKindRemoteShell = 'remote-shell'

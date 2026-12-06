@@ -40,8 +40,7 @@ import { ForgeSetList, type ForgeSetRow } from './ForgeSetList.js'
 import { useForgeTaskDependencyGraph } from './useForgeTaskDependencyGraph.js'
 import { useVisibleObjectWizardTypeSet } from '../space/useVisibleObjectWizardTypeSet.js'
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
-
-export const ForgeJobTypeID = 'forge/job'
+import { JobTypeID } from '../../forge/job/job_typeid.pb.js'
 
 const jobStateLabels: Record<number, string> = {
   [State.JobState_UNKNOWN]: 'UNKNOWN',
@@ -92,7 +91,7 @@ export function ForgeJobViewer({
   objectState,
 }: ObjectViewerComponentProps) {
   const objectKey = getObjectKey(objectInfo)
-  const block = useForgeBlock(objectState, ForgeJobTypeID, Job)
+  const block = useForgeBlock(objectState, JobTypeID, Job)
   const job = block.value ?? undefined
   const { spaceWorld, navigateToObjects } = SpaceContainerContext.useContext()
   const [creatingTask, setCreatingTask] = useState(false)

@@ -14,14 +14,12 @@ import {
   ObjectLayoutTab,
   type ObjectLayoutTab as ObjectLayoutTabType,
 } from '@s4wave/sdk/layout/world/world.pb.js'
-import {
-  createObjectLayoutReplaceTabRequest,
-  ObjectLayoutTypeID,
-} from '@s4wave/sdk/layout/world/object-layout.js'
+import { createObjectLayoutReplaceTabRequest } from '@s4wave/sdk/layout/world/object-layout.js'
 import { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
 import { BASE_MODEL } from '@s4wave/web/layout/layout.js'
 
 import { withTimeout } from './test-utils.js'
+import { ObjectLayoutTypeID } from '@s4wave/sdk/layout/world/world_typeid.pb.js'
 
 interface RouteTarget {
   sessionIdx: number

@@ -9,7 +9,7 @@ import {
 } from 'react-icons/lu'
 
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
-import { SshHostHandle, SshHostTypeID } from '@s4wave/sdk/sshhost/sshhost.js'
+import { SshHostHandle } from '@s4wave/sdk/sshhost/sshhost.js'
 import {
   SshHostProbeState,
   type SshHost,
@@ -32,8 +32,7 @@ import {
 
 import { buildCreateSshHostTerminalOpData } from './terminal-action.js'
 import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
-
-export { SshHostTypeID }
+import { SshHostTypeID } from '@s4wave/sdk/sshhost/sshhost_typeid.pb.js'
 
 export interface CanonicalSshConnectionStatus {
   state: 'connecting' | 'ready' | 'failed' | 'unknown'

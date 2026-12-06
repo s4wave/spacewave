@@ -3,7 +3,6 @@ import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource
 import { resourceContent } from '@aptre/bldr-sdk/hooks/index.js'
 
 import type { Space } from '@s4wave/sdk/space/space.js'
-import { DeviceTypeID } from '@s4wave/sdk/device/device.js'
 import { watchTask } from '@s4wave/sdk/forge/task.js'
 import { State } from '@go/github.com/s4wave/spacewave/forge/task/task.pb.js'
 import {
@@ -25,6 +24,7 @@ import { isValidSpacePluginId } from '@s4wave/core/space/world/world.js'
 
 import { SpacePluginWorkbench } from './SpacePluginWorkbench.js'
 import { SpacePluginObjects } from './SpacePluginObjects.js'
+import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
 
 interface SubmittedBuild {
   jobKey: string

@@ -3,8 +3,6 @@ import {
   InitObjectLayoutOp,
   InitUnixFSOp,
 } from '@s4wave/core/space/world/ops/ops.pb.js'
-import { CREATE_COMPUTERS_DASHBOARD_OP_ID } from '@s4wave/sdk/device/computers/create-computers-dashboard.js'
-import { CREATE_FORGE_DASHBOARD_OP_ID } from '@s4wave/sdk/forge/dashboard/create-forge-dashboard.js'
 import { CreateChatChannelOp } from '@s4wave/sdk/chat/chat.pb.js'
 import { CreateComputersDashboardOp } from '@s4wave/sdk/device/device.pb.js'
 import { CreateForgeDashboardOp } from '@s4wave/core/forge/dashboard/dashboard.pb.js'
@@ -19,6 +17,8 @@ import {
   InitUnixFSOpTypeID,
 } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 import { CreateChatChannelOpTypeID } from '@s4wave/sdk/chat/chat_typeid.pb.js'
+import { CreateComputersDashboardOpTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
+import { CreateForgeDashboardOpTypeID } from '@s4wave/core/forge/dashboard/dashboard_typeid.pb.js'
 
 const CANVAS_INIT_OP_ID = 'space/world/init-canvas'
 
@@ -56,7 +56,7 @@ const createOpBuilders = new Map<string, BuildCreateOpFn>([
       }),
   ],
   [
-    CREATE_FORGE_DASHBOARD_OP_ID,
+    CreateForgeDashboardOpTypeID,
     (objectKey, name) =>
       CreateForgeDashboardOp.toBinary({
         objectKey,
@@ -65,7 +65,7 @@ const createOpBuilders = new Map<string, BuildCreateOpFn>([
       }),
   ],
   [
-    CREATE_COMPUTERS_DASHBOARD_OP_ID,
+    CreateComputersDashboardOpTypeID,
     (objectKey, name) =>
       CreateComputersDashboardOp.toBinary({
         objectKey,

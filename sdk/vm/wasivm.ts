@@ -16,16 +16,6 @@ import {
   WasiVmDownloadServiceClient,
 } from './wasivm_srpc.pb.js'
 
-// WasiVmTypeID is the object type identifier for WasiVm objects. It mirrors
-// WasiVmTypeID in sdk/vm/wasivm.go.
-export const WasiVmTypeID = 'vm/wasivm'
-
-// CREATE_WASIVM_OP_ID is the operation type ID for CreateWasiVmOp.
-export const CREATE_WASIVM_OP_ID = 'vm/wasivm/create'
-
-// SET_WASIVM_STATE_OP_ID is the operation type ID for SetWasiVmStateOp.
-export const SET_WASIVM_STATE_OP_ID = 'vm/wasivm/set-state'
-
 // PRED_WASIVM_ROOTFS is the graph predicate linking a WasiVm to the UnixFS
 // object holding its root filesystem. It mirrors PredWasiVmRootfs in
 // sdk/vm/wasivm.go.
@@ -35,14 +25,6 @@ export const PRED_WASIVM_ROOTFS = 'wasivm/rootfs'
 // WasiVmImage it boots when it has no root filesystem of its own. It mirrors
 // PredWasiVmImage in sdk/vm/wasivm.go.
 export const PRED_WASIVM_IMAGE = 'wasivm/image'
-
-// WasiVmImageTypeID is the object type identifier for WasiVmImage objects.
-// It mirrors WasiVmImageTypeID in sdk/vm/wasivm-image.go.
-export const WasiVmImageTypeID = 'vm/image/wasivm'
-
-// CREATE_WASIVM_IMAGE_OP_ID is the operation type ID for
-// CreateWasiVmImageOp.
-export const CREATE_WASIVM_IMAGE_OP_ID = 'vm/image/wasivm/create'
 
 // PRED_WASIVM_IMAGE_ROOTFS is the graph predicate linking a WasiVmImage to
 // the UnixFS object holding its root filesystem. It mirrors

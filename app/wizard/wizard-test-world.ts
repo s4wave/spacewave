@@ -4,7 +4,6 @@ import { CreateGitRepoWizardOp } from '@s4wave/core/git/git.pb.js'
 import { SetSpaceIndexPathOp } from '@s4wave/core/space/world/ops/ops.pb.js'
 import { CreateVmV86Op } from '@s4wave/sdk/vm/v86.pb.js'
 import { CreateWasiVmOp } from '@s4wave/sdk/vm/wasivm.pb.js'
-import { CREATE_WASIVM_OP_ID } from '@s4wave/sdk/vm/wasivm.js'
 import { CREATE_VM_V86_OP_ID } from '@s4wave/sdk/vm/vmv86.js'
 import type { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
 import { RecordWizardEndingOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
@@ -17,6 +16,7 @@ import { WorldErrorCode } from '@s4wave/sdk/world/world.pb.js'
 import type { WorldMutation } from '@s4wave/sdk/world/world.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { SetSpaceIndexPathOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
+import { CreateWasiVmOpTypeID } from '@s4wave/sdk/vm/wasivm_typeid.pb.js'
 
 // WizardWorldState is what a wizard test World holds: the object keys, the
 // Space index, the create ops applied, in order, and the wizard endings, by
@@ -55,7 +55,7 @@ function deleteObject(state: WizardWorldState, key: string): boolean {
 // key.
 const createdKeys: Record<string, (opData: Uint8Array) => string> = {
   [CREATE_VM_V86_OP_ID]: (d) => CreateVmV86Op.fromBinary(d).objectKey ?? '',
-  [CREATE_WASIVM_OP_ID]: (d) => CreateWasiVmOp.fromBinary(d).objectKey ?? '',
+  [CreateWasiVmOpTypeID]: (d) => CreateWasiVmOp.fromBinary(d).objectKey ?? '',
   'spacewave/git/repo/create': (d) =>
     CreateGitRepoWizardOp.fromBinary(d).objectKey ?? '',
   'spacewave/forge/job/create': (d) =>

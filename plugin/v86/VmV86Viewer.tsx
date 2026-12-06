@@ -18,7 +18,6 @@ import { SetV86StateOp, VmState, VmV86 } from '@s4wave/sdk/vm/v86.pb.js'
 import { keyToIRI, iriToKey } from '@s4wave/sdk/world/graph-utils.js'
 import { listObjectsWithType } from '@s4wave/sdk/world/types/types.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
-import { UnixFSTypeID } from '@s4wave/sdk/unixfs/type.js'
 import {
   PRED_V86_IMAGE,
   SET_V86_STATE_OP_ID,
@@ -30,6 +29,7 @@ import { useVmRequest, watchVmObject } from '@s4wave/app/vm/vm-object.js'
 
 import { VmMachineCard, type OverrideSlot } from './VmMachineCard.js'
 import { VmRunningView } from './VmRunningView.js'
+import { FSNodeTypeID } from '@go/github.com/s4wave/spacewave/db/unixfs/block/fstree_typeid.pb.js'
 
 // overridePredicate links a VmV86 to a per-asset override, which takes
 // precedence over the V86Image's asset when the VM boots. Mirrors sdk/vm
@@ -150,7 +150,7 @@ function useVmV86(
   const unixfsResource = useResource(
     worldState,
     (world: IWorldState, signal: AbortSignal) =>
-      listObjectsWithType(world, UnixFSTypeID, signal),
+      listObjectsWithType(world, FSNodeTypeID, signal),
     [],
   )
 

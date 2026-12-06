@@ -10,8 +10,7 @@ import type { BlockRef } from '@go/github.com/s4wave/spacewave/db/block/block.pb
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { useForgeBlockData } from '@s4wave/web/forge/useForgeBlockData.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
-
-export const ManifestTypeID = 'bldr/manifest'
+import { ManifestTypeID } from '../../bldr/manifest/manifest_typeid.pb.js'
 
 // formatBlockRefHash formats a BlockRef hash as its whole hex string, which
 // the fact row shortens for display and copies whole. A missing hash formats

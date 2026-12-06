@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { UnixFSTypeID } from '@s4wave/sdk/unixfs/type.js'
 import { TypePred, buildTypeObjectKey } from '@s4wave/sdk/world/types/types.js'
 import { keyToIRI } from '@s4wave/sdk/world/graph-utils.js'
 import type { WorldMutation } from '@s4wave/sdk/world/world.pb.js'
@@ -20,9 +19,7 @@ import {
   V86_WIZARD_TYPE_ID,
 } from '@s4wave/app/vm/v86-wizard-config.js'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
-import { DeviceTypeID } from '@s4wave/sdk/device/device.js'
 import { CreateComputersDashboardOp } from '@s4wave/sdk/device/device.pb.js'
-import { CREATE_COMPUTERS_DASHBOARD_OP_ID } from '@s4wave/sdk/device/computers/create-computers-dashboard.js'
 import {
   AddDeviceDefaultName,
   AddDeviceWizardTargetKeyPrefix,
@@ -31,7 +28,6 @@ import {
 import { InitChatDemoOp } from '@s4wave/sdk/chat/chat.pb.js'
 import { CHAT_DEMO_CHANNEL_KEY } from '@s4wave/sdk/chat/init-chat-demo.js'
 import { InitForgeQuickstartOp } from '@s4wave/core/forge/dashboard/dashboard.pb.js'
-import { INIT_FORGE_QUICKSTART_OP_ID } from '@s4wave/sdk/forge/dashboard/init-forge-quickstart.js'
 import { V86WizardConfig } from '@s4wave/sdk/vm/v86-wizard.pb.js'
 import { VmV86TypeID } from '@s4wave/sdk/vm/vmv86.js'
 import type { RegisterCleanup } from '@aptre/bldr-sdk/hooks/useResource.js'
@@ -61,6 +57,12 @@ import {
 } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 import { InitChatDemoOpTypeID } from '@s4wave/sdk/chat/chat_typeid.pb.js'
+import {
+  CreateComputersDashboardOpTypeID,
+  DeviceTypeID,
+} from '@s4wave/sdk/device/device_typeid.pb.js'
+import { InitForgeQuickstartOpTypeID } from '@s4wave/core/forge/dashboard/dashboard_typeid.pb.js'
+import { FSNodeTypeID } from '@go/github.com/s4wave/spacewave/db/unixfs/block/fstree_typeid.pb.js'
 
 const quickstartRegistryMocks = vi.hoisted(() => ({
   ListQuickstarts: vi.fn(),
@@ -149,7 +151,6 @@ vi.mock('@s4wave/sdk/unixfs/index.js', () => ({
 }))
 
 vi.mock('@s4wave/sdk/kv/index.js', () => ({
-  KvStoreTypeID: 'kv/store',
   KvStore: vi.fn(function () {
     kvStoreMocks.constructor()
     return kvStoreMocks
@@ -766,7 +767,7 @@ describe('quickstart create', () => {
 
     expect(result.initialObjectRoute).toEqual({
       objectKey: UNIXFS_OBJECT_KEY,
-      objectType: UnixFSTypeID,
+      objectType: FSNodeTypeID,
     })
     expect(
       buildQuickstartSpaceRoutePath(
@@ -1113,7 +1114,7 @@ describe('quickstart create', () => {
 
     expect(result.initialObjectRoute).toEqual({
       objectKey: 'files',
-      objectType: UnixFSTypeID,
+      objectType: FSNodeTypeID,
     })
     expect(createSpace).not.toHaveBeenCalled()
   })
@@ -1737,7 +1738,7 @@ to try first.
       } as never)
       expect(getSettingsIndexPath(applyWorldOp)).toBe('forge')
       const forgeCall = applyWorldOp.mock.calls.find(
-        (call) => call[0] === INIT_FORGE_QUICKSTART_OP_ID,
+        (call) => call[0] === InitForgeQuickstartOpTypeID,
       )
       expect(
         InitForgeQuickstartOp.fromBinary(forgeCall?.[1] as Uint8Array)
@@ -1873,7 +1874,7 @@ to try first.
     if (!dashboardCall) {
       throw new Error('expected dashboard op call')
     }
-    expect(dashboardCall[0]).toBe(CREATE_COMPUTERS_DASHBOARD_OP_ID)
+    expect(dashboardCall[0]).toBe(CreateComputersDashboardOpTypeID)
     const dashboardOp = CreateComputersDashboardOp.fromBinary(dashboardCall[1])
     expect(dashboardOp.objectKey).toBe('computers')
     expect(dashboardOp.name).toBe('Computers')

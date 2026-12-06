@@ -62,7 +62,6 @@ import type {
 import { WizardShell } from '../wizard/WizardShell.js'
 import { WizardField } from '../wizard/WizardField.js'
 import { WizardTextareaField } from '../wizard/WizardTextareaField.js'
-import { ComputersDashboardTypeID } from './computers.js'
 import { buildCreateSshHostTerminalOpData } from './terminal-action.js'
 import {
   deriveSshHostKeys,
@@ -81,6 +80,7 @@ import {
 import { WizardLoading } from '@s4wave/app/wizard/WizardLoading.js'
 import { CreateSshHostOpTypeID } from '@s4wave/sdk/sshhost/sshhost_typeid.pb.js'
 import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
+import { ComputersDashboardTypeID } from '../../sdk/device/device_typeid.pb.js'
 
 const DEFAULT_SSH_PORT = 22
 const DEVICE_APPROVAL_CLOUD_REQUIRED =

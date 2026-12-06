@@ -18,9 +18,7 @@ import {
   DEFAULT_WASIVM_INIT_PATH,
   PRED_WASIVM_IMAGE,
   PRED_WASIVM_ROOTFS,
-  SET_WASIVM_STATE_OP_ID,
   WasiVmHandle,
-  WasiVmTypeID,
 } from '@s4wave/sdk/vm/wasivm.js'
 import {
   SetWasiVmStateOp,
@@ -55,6 +53,10 @@ import {
   windowLabel,
   type WasiVmWindowView,
 } from './WasiVmWindow.js'
+import {
+  SetWasiVmStateOpTypeID,
+  WasiVmTypeID,
+} from '@s4wave/sdk/vm/wasivm_typeid.pb.js'
 
 // readLinkedKey reads the key of the first object the VM at objectKey links to
 // with predicate, or "" when it has none.
@@ -107,7 +109,7 @@ async function requestWasiVmState(
   }
   const op = SetWasiVmStateOp.create({ objectKey, state: target })
   await world.applyWorldOp(
-    SET_WASIVM_STATE_OP_ID,
+    SetWasiVmStateOpTypeID,
     SetWasiVmStateOp.toBinary(op),
     '',
   )

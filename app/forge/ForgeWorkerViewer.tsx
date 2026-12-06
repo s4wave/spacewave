@@ -25,8 +25,7 @@ import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { FigureStrip } from '@s4wave/web/ui/FigureStrip.js'
 import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
 import { useForgeClusterSnapshot } from './useForgeClusterSnapshot.js'
-
-export const ForgeWorkerTypeID = 'forge/worker'
+import { WorkerTypeID } from '../../forge/worker/worker_typeid.pb.js'
 
 const executionStateLabels: Record<number, string> = {
   [ExecutionState.ExecutionState_UNKNOWN]: 'UNKNOWN',
@@ -42,7 +41,7 @@ export function ForgeWorkerViewer({
   objectState,
 }: ObjectViewerComponentProps) {
   const objectKey = getObjectKey(objectInfo)
-  const block = useForgeBlock(objectState, ForgeWorkerTypeID, Worker)
+  const block = useForgeBlock(objectState, WorkerTypeID, Worker)
   const worker = block.value ?? undefined
   useObjectName(worker?.name)
 

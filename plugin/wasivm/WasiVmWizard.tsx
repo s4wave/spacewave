@@ -3,11 +3,7 @@ import { LuTerminal } from 'react-icons/lu'
 
 import { useResource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { Root } from '@s4wave/sdk/root/root.js'
-import { UnixFSTypeID } from '@s4wave/sdk/unixfs/type.js'
-import {
-  CREATE_WASIVM_OP_ID,
-  DEFAULT_WASIVM_INIT_PATH,
-} from '@s4wave/sdk/vm/wasivm.js'
+import { DEFAULT_WASIVM_INIT_PATH } from '@s4wave/sdk/vm/wasivm.js'
 import { CreateWasiVmOp } from '@s4wave/sdk/vm/wasivm.pb.js'
 import { listObjectsWithType } from '@s4wave/sdk/world/types/types.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
@@ -32,6 +28,8 @@ import {
   listCdnWasiVmImages,
 } from './wasivm-images.js'
 import { WizardLoading } from '@s4wave/app/wizard/WizardLoading.js'
+import { FSNodeTypeID } from '@go/github.com/s4wave/spacewave/db/unixfs/block/fstree_typeid.pb.js'
+import { CreateWasiVmOpTypeID } from '@s4wave/sdk/vm/wasivm_typeid.pb.js'
 
 // imageChoicePrefix and fsChoicePrefix mark a root filesystem choice as a
 // published image or a filesystem in this Space.
@@ -61,7 +59,7 @@ export default function WasiVmWizard(props: ObjectViewerComponentProps) {
     useResource(
       props.worldState,
       (world: IWorldState, signal: AbortSignal) =>
-        listObjectsWithType(world, UnixFSTypeID, signal),
+        listObjectsWithType(world, FSNodeTypeID, signal),
       [],
     ).value ?? []
   const choice =
@@ -117,7 +115,7 @@ export default function WasiVmWizard(props: ObjectViewerComponentProps) {
           timestamp: new Date(),
         })
         return {
-          creates: [{ kind: 'op', opId: CREATE_WASIVM_OP_ID, opData }],
+          creates: [{ kind: 'op', opId: CreateWasiVmOpTypeID, opData }],
           target: { openKey: objectKey, indexPath: objectKey, name },
         }
       },

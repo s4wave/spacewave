@@ -7,8 +7,7 @@ import { ChatMessage } from '@s4wave/sdk/chat/chat.pb.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { useForgeBlockData } from '@s4wave/web/forge/useForgeBlockData.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
-
-export const ChatMessageTypeID = 'spacewave-chat/message'
+import { ChatMessageTypeID } from '../../sdk/chat/chat_typeid.pb.js'
 
 // ChatMessageViewer displays a Chat Message entity.
 export function ChatMessageViewer({ objectState }: ObjectViewerComponentProps) {

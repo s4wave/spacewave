@@ -11,9 +11,6 @@ import type {
   KvtxTransactionResponse,
 } from '../../db/kvtx/rpc/kvtx.pb.js'
 
-// KvStoreTypeID is the world ObjectType id for KVTX stores.
-export const KvStoreTypeID = 'kv/store'
-
 // KvKeyEntry is a key and its value byte length from a store scan.
 export interface KvKeyEntry {
   // key is the raw key bytes.

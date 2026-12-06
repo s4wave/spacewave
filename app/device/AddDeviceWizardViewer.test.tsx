@@ -47,7 +47,6 @@ import type { Quad } from '@go/github.com/s4wave/spacewave/db/block/quad/quad.pb
 import { keyToIRI } from '@s4wave/sdk/world/graph-utils.js'
 import { keysWorld } from '@s4wave/web/test/world-query.js'
 
-import { ComputersDashboardTypeID } from './computers.js'
 import { deriveSshHostKeys } from './ssh-host-keys.js'
 import { PRED_WIZARD_SSH_HOST } from './ssh-host-made.js'
 import type {
@@ -344,6 +343,7 @@ import { AddDeviceWizardViewer } from './AddDeviceWizardViewer.js'
 import { SetSpaceIndexPathOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 import { CreateSshHostOpTypeID } from '@s4wave/sdk/sshhost/sshhost_typeid.pb.js'
 import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
+import { ComputersDashboardTypeID } from '../../sdk/device/device_typeid.pb.js'
 
 // pairedConfig is the wizard config after approving Build Host's ticket,
 // whose Device object takes devices/build-host once it joins.

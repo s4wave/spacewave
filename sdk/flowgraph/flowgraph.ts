@@ -12,9 +12,6 @@ import {
 } from './flowgraph.pb.js'
 import { FlowgraphResourceServiceClient } from './flowgraph_srpc.pb.js'
 
-/** FlowgraphTypeID is the World type of an authored Flowgraph. */
-export const FlowgraphTypeID = 'flowgraph'
-
 /** CreateFlowgraphOpID selects the independently addressed creation operation. */
 export const CreateFlowgraphOpID = 'flowgraph/create'
 

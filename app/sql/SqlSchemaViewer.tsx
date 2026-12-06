@@ -18,11 +18,10 @@ import { createWorldObject } from '@s4wave/sdk/world/utils.js'
 import { setObjectType } from '@s4wave/sdk/world/types/types.js'
 
 import { SqlDatabase } from '@s4wave/sdk/sql/sql.js'
-import { SqlSchema, SqlSchemaTypeID } from '@s4wave/sdk/sql/schema/schema.js'
-import { SqlTableViewTypeID } from '@s4wave/sdk/sql/table-view/table-view.js'
+import { SqlSchema } from '@s4wave/sdk/sql/schema/schema.js'
 import { TableView } from '@s4wave/sdk/sql/table-view/table-view.pb.js'
-
-export { SqlSchemaTypeID }
+import { SchemaTypeID } from '@s4wave/sdk/sql/schema/schema_typeid.pb.js'
+import { TableViewTypeID } from '@s4wave/sdk/sql/table-view/table-view_typeid.pb.js'
 
 // SqlSchemaViewer is the full sql/schema viewer: a table list with live row
 // counts queried from the target database, and an action that opens a table as
@@ -37,7 +36,7 @@ export function SqlSchemaViewer({
     worldState,
     objectKey,
     SqlSchema,
-    SqlSchemaTypeID,
+    SchemaTypeID,
   )
 
   const schemaResource = useResource(
@@ -86,7 +85,7 @@ export function SqlSchemaViewer({
             }),
         )
         try {
-          await setObjectType(spaceWorld, viewKey, SqlTableViewTypeID)
+          await setObjectType(spaceWorld, viewKey, TableViewTypeID)
         } finally {
           created.objectState.release()
         }

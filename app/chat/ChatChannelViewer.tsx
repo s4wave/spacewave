@@ -8,11 +8,10 @@ import { getObjectKey } from '@s4wave/web/object/object.js'
 import { useObjectName } from '@s4wave/web/object/ObjectViewerContext.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 
-import { ChatHandle, ChatChannelTypeID } from '@s4wave/sdk/chat/chat.js'
+import { ChatHandle } from '@s4wave/sdk/chat/chat.js'
 import { MessageInput } from './MessageInput.js'
 import { MessageList } from './MessageList.js'
-
-export { ChatChannelTypeID }
+import { ChatChannelTypeID } from '@s4wave/sdk/chat/chat_typeid.pb.js'
 
 // ChatChannelViewer displays live channel history and its composer.
 export function ChatChannelViewer({

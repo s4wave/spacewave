@@ -28,7 +28,7 @@ import {
   DeviceSetupState,
   DeviceUpdateState,
 } from '@s4wave/sdk/device/device.pb.js'
-import { DeviceHandle, DeviceTypeID } from '@s4wave/sdk/device/device.js'
+import { DeviceHandle } from '@s4wave/sdk/device/device.js'
 
 import { DeviceCapabilityTable } from './DeviceCapabilityTable.js'
 import { DeviceDrive } from './DeviceDrive.js'
@@ -40,8 +40,7 @@ import {
   isOpenableTerminalCapability,
 } from './terminal-action.js'
 import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
-
-export { DeviceTypeID }
+import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
 
 export function DeviceViewer({
   objectInfo,

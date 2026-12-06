@@ -13,7 +13,8 @@ import "embed"
 //go:embed bldr/manifest/manifest.pb.ts db/block/store/s3/s3.pb.ts forge/worker/worker.pb.ts
 //go:embed app/wizard/intro.ts core/account/settings/settings.pb.ts core/changelog/changelog.pb.ts
 //go:embed core/pairing/pairing.pb.ts
-//go:embed core/forge/dashboard/dashboard.pb.ts core/forge/job/job.pb.ts core/forge/task/task.pb.ts
+//go:embed core/forge/dashboard/dashboard.pb.ts core/forge/dashboard/dashboard_typeid.pb.ts
+//go:embed core/forge/job/job.pb.ts core/forge/task/task.pb.ts
 //go:embed core/git/git.pb.ts core/provider/provider.pb.ts core/provider/spacewave/api/api.pb.ts
 //go:embed core/provider/spacewave/api/globe.pb.ts
 //go:embed core/provider/spacewave/cacheseed/cacheseed.pb.ts
@@ -29,14 +30,16 @@ import "embed"
 //go:embed db/block/blob/blob.pb.ts
 //go:embed db/block/block.pb.ts db/block/quad/quad.pb.ts db/block/transform/transform.pb.ts
 //go:embed db/bucket/bucket.pb.ts db/git/block/git.pb.ts db/kvtx/block/iavl/iavl.pb.ts
-//go:embed db/kvtx/block/kvtx.pb.ts db/kvtx/block/okra/okra.pb.ts db/kvtx/rpc/kvtx.pb.ts
+//go:embed db/kvtx/block/kvtx.pb.ts db/kvtx/block/kvtx_typeid.pb.ts
+//go:embed db/kvtx/block/okra/okra.pb.ts db/kvtx/rpc/kvtx.pb.ts
 //go:embed db/world/block/tx/tx.pb.ts db/world/block/world.pb.ts db/world/world.pb.ts
 //go:embed db/kvtx/rpc/kvtx_srpc.pb.ts net/crypto/crypto.pb.ts net/hash/hash.pb.ts net/peer/peer.pb.ts sdk/account/account.pb.ts
 //go:embed sdk/account/account.ts sdk/account/account_srpc.pb.ts sdk/block/cursor/cursor.pb.ts
 //go:embed sdk/block/cursor/cursor.ts sdk/block/cursor/cursor_srpc.pb.ts
 //go:embed sdk/block/transaction/transaction.pb.ts sdk/block/transaction/transaction.ts
 //go:embed sdk/block/transaction/transaction_srpc.pb.ts sdk/bucket/lookup/lookup.pb.ts
-//go:embed sdk/bucket/lookup/lookup.ts sdk/bucket/lookup/lookup_srpc.pb.ts sdk/canvas/canvas.pb.ts
+//go:embed sdk/bucket/lookup/lookup.ts sdk/bucket/lookup/lookup_srpc.pb.ts sdk/canvas/canvas.pb.ts sdk/canvas/storage.pb.ts
+//go:embed sdk/canvas/storage_typeid.pb.ts
 //go:embed sdk/cdn/cdn-resource.pb.ts sdk/cdn/cdn-resource_srpc.pb.ts sdk/cdn/cdn.ts sdk/chat/chat.pb.ts
 //go:embed sdk/chat/content/content.pb.ts sdk/chat/rpc/rpc.pb.ts sdk/chat/state/state.pb.ts
 //go:embed sdk/chat/chat_typeid.pb.ts sdk/chat/init-chat-demo.ts sdk/command/command.pb.ts
@@ -45,13 +48,14 @@ import "embed"
 //go:embed sdk/debug/context.ts sdk/debug/debug-service.ts sdk/debug/debug.pb.ts sdk/debug/debug_srpc.pb.ts
 //go:embed sdk/debugdb/benchmark.ts sdk/debugdb/debugdb.pb.ts sdk/debugdb/debugdb.ts
 //go:embed sdk/debugdb/debugdb_srpc.pb.ts sdk/deploy/deploy.pb.ts
-//go:embed sdk/device/computers/create-computers-dashboard.ts sdk/device/device.pb.ts sdk/device/device.ts
-//go:embed sdk/device/device_srpc.pb.ts sdk/forge/dashboard/create-forge-dashboard.ts sdk/forge/execution.ts
+//go:embed sdk/device/device.pb.ts sdk/device/device.ts sdk/device/device_typeid.pb.ts
+//go:embed sdk/device/device_srpc.pb.ts sdk/forge/execution.ts
 //go:embed sdk/flowgraph/flowgraph.ts sdk/flowgraph/index.ts sdk/flowgraph/*.pb.ts
 //go:embed forge/runtime/runtime.pb.ts forge/target/target.pb.ts forge/value/value.pb.ts
-//go:embed sdk/forge/dashboard/init-forge-quickstart.ts sdk/forge/watch.ts sdk/kv/index.ts sdk/kv/kv.ts sdk/layout/layout-host.ts
+//go:embed sdk/forge/watch.ts sdk/kv/index.ts sdk/kv/kv.ts sdk/layout/layout-host.ts
 //go:embed sdk/layout/layout.pb.ts sdk/layout/layout.ts sdk/layout/layout_srpc.pb.ts
 //go:embed sdk/layout/world/object-layout.ts sdk/layout/world/world.pb.ts
+//go:embed sdk/layout/world/world_typeid.pb.ts
 //go:embed sdk/prom/prom.pb.ts sdk/prom/prom.ts sdk/prom/prom_srpc.pb.ts
 //go:embed sdk/objecttype/registry/registry.pb.ts sdk/objecttype/registry/registry_srpc.pb.ts
 //go:embed sdk/provider/index.ts sdk/provider/local/local.pb.ts sdk/provider/local/local.ts
@@ -72,7 +76,7 @@ import "embed"
 //go:embed sdk/space/space.pb.ts sdk/space/space.ts sdk/space/space_srpc.pb.ts sdk/space/plugin-frontend.ts sdk/status/status.pb.ts
 //go:embed sdk/status/status.ts sdk/status/status_srpc.pb.ts sdk/unixfs/file-kind.ts sdk/unixfs/fs-cursor.ts
 //go:embed sdk/unixfs/handle.pb.ts sdk/unixfs/handle.ts sdk/unixfs/handle_srpc.pb.ts sdk/unixfs/index.ts
-//go:embed sdk/unixfs/listing.ts sdk/unixfs/path.ts sdk/unixfs/type.ts sdk/viewer/registry/registry.pb.ts
+//go:embed sdk/unixfs/listing.ts sdk/unixfs/path.ts sdk/viewer/registry/registry.pb.ts
 //go:embed sdk/viewer/registry/registry_srpc.pb.ts sdk/vm/v86-wizard.pb.ts sdk/vm/v86.pb.ts
 //go:embed sdk/vm/vmv86.ts
 //go:embed sdk/world/engine-state.ts sdk/world/engine.ts sdk/world/errors.ts sdk/world/graph-utils.ts

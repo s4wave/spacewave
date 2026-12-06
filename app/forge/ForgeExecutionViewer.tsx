@@ -19,8 +19,7 @@ import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { ForgeValueSetDisplay } from './ForgeValueSetDisplay.js'
-
-export const ForgeExecutionTypeID = 'forge/execution'
+import { ExecutionTypeID } from '../../forge/execution/execution_typeid.pb.js'
 
 const execStateLabels: Record<number, string> = {
   [State.ExecutionState_UNKNOWN]: 'UNKNOWN',
@@ -163,7 +162,7 @@ export function ForgeExecutionViewer({
   objectState,
 }: ObjectViewerComponentProps) {
   const objectKey = getObjectKey(objectInfo)
-  const block = useForgeBlock(objectState, ForgeExecutionTypeID, Execution)
+  const block = useForgeBlock(objectState, ExecutionTypeID, Execution)
   const execution = block.value ?? undefined
 
   const tabs: ForgeViewerTab[] = useMemo(

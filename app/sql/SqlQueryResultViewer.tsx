@@ -11,16 +11,12 @@ import { getObjectKey } from '@s4wave/web/object/object.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 
-import {
-  SqlQueryResult,
-  SqlQueryResultTypeID,
-} from '@s4wave/sdk/sql/query-result/query-result.js'
+import { SqlQueryResult } from '@s4wave/sdk/sql/query-result/query-result.js'
 import type { GetResultGridResponse } from '@s4wave/sdk/sql/query-result/query-result.pb.js'
 
 import { flattenRowBatches } from './sql-cell.js'
 import { SqlResultGrid } from './SqlResultGrid.js'
-
-export { SqlQueryResultTypeID }
+import { QueryResultTypeID } from '@s4wave/sdk/sql/query-result/query-result_typeid.pb.js'
 
 // QueryResultBody shows the result's waiting or failed state, the query's own
 // failure, or the result grid.
@@ -80,7 +76,7 @@ export function SqlQueryResultViewer({
     worldState,
     objectKey,
     SqlQueryResult,
-    SqlQueryResultTypeID,
+    QueryResultTypeID,
   )
 
   const gridResource = useResource(

@@ -9,8 +9,6 @@ import {
 } from '@testing-library/react'
 
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
-import { DeviceTypeID } from '@s4wave/sdk/device/device.js'
-import { SshHostTypeID } from '@s4wave/sdk/sshhost/sshhost.js'
 import type { WorldQuery } from '@s4wave/sdk/world/world-query.js'
 import { keysWorld } from '@s4wave/web/test/world-query.js'
 
@@ -87,6 +85,8 @@ vi.mock('../space/useVisibleObjectWizardTypeSet.js', () => ({
 
 import { ComputersDashboardViewer } from './ComputersDashboardViewer.js'
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
+import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
+import { SshHostTypeID } from '@s4wave/sdk/sshhost/sshhost_typeid.pb.js'
 
 describe('ComputersDashboardViewer', () => {
   beforeEach(() => {

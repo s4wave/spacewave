@@ -3,9 +3,6 @@ import { Resource } from '@aptre/bldr-sdk/resource/resource.js'
 import { OrgResourceServiceClient } from './org_srpc.pb.js'
 import type { OrgState, WatchOrgStateResponse } from './org.pb.js'
 
-// OrganizationTypeID is the type identifier for organization objects.
-export const OrganizationTypeID = 'spacewave/organization'
-
 // IOrgHandle contains the OrgHandle interface.
 export interface IOrgHandle {
   // watchOrgState streams organization state changes.

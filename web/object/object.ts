@@ -1,9 +1,9 @@
 import type { IObjectState } from '@s4wave/sdk/world/object-state.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
-import { UnixFSTypeID } from '@s4wave/sdk/unixfs/type.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { ObjectInfo } from './object.pb.js'
 import type { SpaceContents } from '@s4wave/sdk/space/contents.js'
+import { FSNodeTypeID } from '@go/github.com/s4wave/spacewave/db/unixfs/block/fstree_typeid.pb.js'
 
 // ObjectViewerComponentProps are the props passed to object viewer components.
 export interface ObjectViewerComponentProps {
@@ -36,7 +36,7 @@ export function getTypeID(info: ObjectInfo): string {
   if (info?.info?.case === 'worldObjectInfo') {
     return info.info.value.objectType ?? ''
   }
-  return UnixFSTypeID
+  return FSNodeTypeID
 }
 
 // ObjectViewerComponent describes a registered viewer component.

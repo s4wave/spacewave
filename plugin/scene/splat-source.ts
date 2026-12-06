@@ -1,6 +1,6 @@
 import { FSHandle } from '@s4wave/sdk/unixfs/handle.js'
-import { UnixFSTypeID } from '@s4wave/sdk/unixfs/type.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
+import { FSNodeTypeID } from '@go/github.com/s4wave/spacewave/db/unixfs/block/fstree_typeid.pb.js'
 
 // CHUNK_BYTES is the size of each range read of a splat file.
 const CHUNK_BYTES = 4 << 20
@@ -17,7 +17,7 @@ async function openUnixFS(
   const access = await world.accessTypedObject(objectKey, signal)
   if (!access.resourceId) throw new Error(`${objectKey} was not found`)
   const ref = world.getResourceRef().createRef(access.resourceId)
-  if (access.typeId !== UnixFSTypeID) {
+  if (access.typeId !== FSNodeTypeID) {
     ref.release()
     throw new Error(`${objectKey} is not a file tree`)
   }

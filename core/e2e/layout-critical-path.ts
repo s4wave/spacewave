@@ -13,7 +13,7 @@ import { ObjectLayoutTab } from '@s4wave/sdk/layout/world/world.pb.js'
 import { LocalProvider } from '@s4wave/sdk/provider/local/local.js'
 import { Root } from '@s4wave/sdk/root/root.js'
 import { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
-import { ObjectLayoutTypeID } from '@s4wave/web/object/LayoutObjectViewer.js'
+import { ObjectLayoutTypeID } from '@s4wave/sdk/layout/world/world_typeid.pb.js'
 
 const layoutPaths = ['/test', '/test/a', '/test/b', '/test/c', '/test/final']
 

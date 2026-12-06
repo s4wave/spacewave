@@ -13,7 +13,7 @@ import {
   useListState,
 } from '@s4wave/web/ui/list/index.js'
 
-import { KvStore, KvStoreTypeID } from '@s4wave/sdk/kv/kv.js'
+import { KvStore } from '@s4wave/sdk/kv/kv.js'
 
 import { KvCreateKeyForm } from './KvCreateKeyForm.js'
 import { KvKeyDetail } from './KvKeyDetail.js'
@@ -21,8 +21,7 @@ import { KvKeyList } from './KvKeyList.js'
 import { KvKeyListToolbar } from './KvKeyListToolbar.js'
 import { bytesToText } from './kv-encoding.js'
 import type { KvKeyRow } from './kv-viewer.js'
-
-export { KvStoreTypeID }
+import { KeyValueStoreTypeID } from '@go/github.com/s4wave/spacewave/db/kvtx/block/kvtx_typeid.pb.js'
 
 // MutationError is a failed write and its key, with a null key for a create.
 interface MutationError {
@@ -67,7 +66,7 @@ export function KvStoreViewer({
     worldState,
     objectKey,
     KvStore,
-    KvStoreTypeID,
+    KeyValueStoreTypeID,
   )
 
   // Read every key with its value's size.

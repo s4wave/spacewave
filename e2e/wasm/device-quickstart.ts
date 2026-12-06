@@ -1,5 +1,4 @@
 import { mountSpace } from '@s4wave/app/space/space.js'
-import { DeviceTypeID } from '@s4wave/sdk/device/device.js'
 import {
   Device,
   DeviceLiveness,
@@ -10,6 +9,7 @@ import { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
 import { setObjectType } from '@s4wave/sdk/world/types/types.js'
 
 import { withTimeout } from './test-utils.js'
+import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
 
 interface RouteTarget {
   sessionIdx: number

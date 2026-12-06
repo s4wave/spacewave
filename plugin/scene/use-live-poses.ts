@@ -2,10 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { FlowgraphPlacements } from '@s4wave/sdk/flowgraph/flowgraph.pb.js'
-import {
-  FlowgraphHandle,
-  FlowgraphTypeID,
-} from '@s4wave/sdk/flowgraph/flowgraph.js'
+import { FlowgraphHandle } from '@s4wave/sdk/flowgraph/flowgraph.js'
 import type { LivePose } from '@s4wave/sdk/scene/scene.pb.js'
 import type { KeyedSet } from '@s4wave/sdk/world/entity-set.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
@@ -17,6 +14,7 @@ import {
   parseTrackKey,
   trackKey,
 } from './live-poses.js'
+import { FlowgraphTypeID } from '@s4wave/sdk/flowgraph/flowgraph_typeid.pb.js'
 
 // useLivePoses follows the pose track of every frame below the Scene's root
 // that names one, one watch per track, and returns the store the canvas and

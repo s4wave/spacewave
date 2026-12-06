@@ -18,9 +18,6 @@ import {
 // TargetTypeID is the World ObjectType id of a Scrape target.
 export const TargetTypeID = 'prom/target'
 
-// DashboardTypeID is the World ObjectType id of a Dashboard.
-export const DashboardTypeID = 'prom/dashboard'
-
 // defaultScrapeIntervalMs is the interval of a target that sets none.
 const defaultScrapeIntervalMs = 15_000
 

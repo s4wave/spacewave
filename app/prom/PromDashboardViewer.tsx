@@ -4,11 +4,7 @@ import { LuChartLine, LuPlus } from 'react-icons/lu'
 import { isDesktop } from '@aptre/bldr'
 import { resourceContent, resourceOf } from '@aptre/bldr-sdk/hooks/index.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
-import {
-  DashboardTypeID,
-  PromDashboard,
-  type PromTargets,
-} from '@s4wave/sdk/prom/prom.js'
+import { PromDashboard, type PromTargets } from '@s4wave/sdk/prom/prom.js'
 import { Dashboard, type Panel } from '@s4wave/sdk/prom/prom.pb.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
 import { useClock } from '@s4wave/web/hooks/useClock.js'
@@ -41,8 +37,7 @@ import {
   timeRanges,
   type TimeRange,
 } from './prom-view.js'
-
-export { DashboardTypeID }
+import { DashboardTypeID } from '@s4wave/sdk/prom/prom_typeid.pb.js'
 
 // PromDashboardViewer shows a prom/dashboard object under its Alarm strip.
 // The plugin that answers its queries runs only on desktop Devices, so the

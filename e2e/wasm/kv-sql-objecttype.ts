@@ -1,13 +1,10 @@
 import { mountSpace } from '@s4wave/app/space/space.js'
-import { KvStore, KvStoreTypeID } from '@s4wave/sdk/kv/kv.js'
+import { KvStore } from '@s4wave/sdk/kv/kv.js'
 import {
   SqlDbTypeID,
   SqlQuery,
   SqlQueryResultObject,
-  SqlQueryResultTypeID,
-  SqlQueryTypeID,
   SqlWorkbench,
-  SqlWorkbenchTypeID,
 } from '@s4wave/sdk/sql/index.js'
 import { WorkbenchTabKind } from '@s4wave/sdk/sql/workbench/workbench.pb.js'
 import { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
@@ -15,6 +12,10 @@ import { keyToIRI, predToIRI } from '@s4wave/sdk/world/graph-utils.js'
 import { setObjectType } from '@s4wave/sdk/world/types/types.js'
 
 import { withTimeout } from './test-utils.js'
+import { KeyValueStoreTypeID } from '@go/github.com/s4wave/spacewave/db/kvtx/block/kvtx_typeid.pb.js'
+import { QueryResultTypeID } from '@s4wave/sdk/sql/query-result/query-result_typeid.pb.js'
+import { QueryTypeID } from '@s4wave/sdk/sql/query/query_typeid.pb.js'
+import { WorkbenchTypeID } from '@s4wave/sdk/sql/workbench/workbench_typeid.pb.js'
 
 const KV_STORE_KEY = 'kv/store'
 const SQL_DB_KEY = 'sql/db'
@@ -136,8 +137,8 @@ async function accessKvStore(
   signal: AbortSignal,
 ): Promise<KvStore> {
   const access = await world.accessTypedObject(KV_STORE_KEY, signal)
-  if (access.typeId !== KvStoreTypeID || !access.resourceId) {
-    throw new Error(`expected ${KvStoreTypeID}, got ${access.typeId}`)
+  if (access.typeId !== KeyValueStoreTypeID || !access.resourceId) {
+    throw new Error(`expected ${KeyValueStoreTypeID}, got ${access.typeId}`)
   }
   return world.getResourceRef().createResource(access.resourceId, KvStore)
 }
@@ -148,8 +149,8 @@ async function accessSqlQuery(
   signal: AbortSignal,
 ): Promise<SqlQuery> {
   const access = await world.accessTypedObject(objectKey, signal)
-  if (access.typeId !== SqlQueryTypeID || !access.resourceId) {
-    throw new Error(`expected ${SqlQueryTypeID}, got ${access.typeId}`)
+  if (access.typeId !== QueryTypeID || !access.resourceId) {
+    throw new Error(`expected ${QueryTypeID}, got ${access.typeId}`)
   }
   return world.getResourceRef().createResource(access.resourceId, SqlQuery)
 }
@@ -160,8 +161,8 @@ async function accessSqlWorkbench(
   signal: AbortSignal,
 ): Promise<SqlWorkbench> {
   const access = await world.accessTypedObject(objectKey, signal)
-  if (access.typeId !== SqlWorkbenchTypeID || !access.resourceId) {
-    throw new Error(`expected ${SqlWorkbenchTypeID}, got ${access.typeId}`)
+  if (access.typeId !== WorkbenchTypeID || !access.resourceId) {
+    throw new Error(`expected ${WorkbenchTypeID}, got ${access.typeId}`)
   }
   return world.getResourceRef().createResource(access.resourceId, SqlWorkbench)
 }
@@ -172,8 +173,8 @@ async function accessSqlQueryResult(
   signal: AbortSignal,
 ): Promise<SqlQueryResultObject> {
   const access = await world.accessTypedObject(objectKey, signal)
-  if (access.typeId !== SqlQueryResultTypeID || !access.resourceId) {
-    throw new Error(`expected ${SqlQueryResultTypeID}, got ${access.typeId}`)
+  if (access.typeId !== QueryResultTypeID || !access.resourceId) {
+    throw new Error(`expected ${QueryResultTypeID}, got ${access.typeId}`)
   }
   return world
     .getResourceRef()
@@ -250,7 +251,7 @@ async function prepareSecondQuery(
   const created = await createEmptyTypedObject(
     world,
     SQL_SECOND_QUERY_KEY,
-    SqlQueryTypeID,
+    QueryTypeID,
     signal,
   )
   if (!created) {
@@ -282,7 +283,7 @@ async function prepareWorkbenchPins(signal: AbortSignal) {
     const workbenchCreated = await createEmptyTypedObject(
       writeWorld,
       SQL_WORKBENCH_KEY,
-      SqlWorkbenchTypeID,
+      WorkbenchTypeID,
       signal,
     )
 
@@ -369,7 +370,7 @@ async function readWorkbenchPins(signal: AbortSignal) {
 async function readSqlLinkage(signal: AbortSignal) {
   return await withMountedSpace(signal, async ({ readWorld }) => {
     const resultKeys = await readWorld.listObjectsWithType(
-      SqlQueryResultTypeID,
+      QueryResultTypeID,
       signal,
     )
     if (resultKeys.length !== 1) {

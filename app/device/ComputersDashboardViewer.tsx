@@ -22,9 +22,9 @@ import { toast } from '@s4wave/web/ui/toaster.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
-import { DeviceHandle, DeviceTypeID } from '@s4wave/sdk/device/device.js'
+import { DeviceHandle } from '@s4wave/sdk/device/device.js'
 import { DeviceAvailabilityState } from '@s4wave/sdk/device/device.pb.js'
-import { SshHostHandle, SshHostTypeID } from '@s4wave/sdk/sshhost/sshhost.js'
+import { SshHostHandle } from '@s4wave/sdk/sshhost/sshhost.js'
 
 import { buildWizardObjectKey } from '../space/create-op-builders.js'
 import { useVisibleObjectWizardTypeSet } from '../space/useVisibleObjectWizardTypeSet.js'
@@ -33,11 +33,10 @@ import {
   AddDeviceWizardTargetKeyPrefix,
   AddDeviceWizardTypeID,
 } from './add-device-wizard.js'
-import { ComputersDashboardTypeID } from './computers.js'
 import { projectSshConnectionStatus } from './SshHostViewer.js'
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
-
-export { ComputersDashboardTypeID }
+import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
+import { SshHostTypeID } from '@s4wave/sdk/sshhost/sshhost_typeid.pb.js'
 
 type InventoryFilter = 'all' | 'devices' | 'hosts'
 

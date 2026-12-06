@@ -5,9 +5,6 @@ import type { SqlValue } from '../../../db/sql/sql.pb.js'
 import { SqlQueryResourceServiceClient } from './query_srpc.pb.js'
 import type { GetQueryTextResponse, RunQueryResponse } from './query.pb.js'
 
-// SqlQueryTypeID is the world ObjectType id for SQL queries.
-export const SqlQueryTypeID = 'sql/query'
-
 // SqlQuery is the typed SDK handle for a sql/query object.
 export class SqlQuery extends Resource {
   private service: SqlQueryResourceServiceClient

@@ -22,7 +22,6 @@ import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContex
 import { getObjectTypeLabel } from '@s4wave/web/space/object-tree.js'
 import { useUnixFSRootHandle } from '@s4wave/web/hooks/useUnixFSHandle.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
-import { UnixFSTypeID } from '@s4wave/sdk/unixfs/type.js'
 
 import { Canvas } from '../Canvas.js'
 import type {
@@ -52,10 +51,8 @@ import {
   isCanvasInsertableObject,
   listCanvasPickerObjects,
 } from './object-picker.js'
-import { CanvasTypeID } from '../types.js'
 import { getUnixFSImageSubItems } from '../unixfs-image-sub-items.js'
-
-export { CanvasTypeID }
+import { FSNodeTypeID } from '@go/github.com/s4wave/spacewave/db/unixfs/block/fstree_typeid.pb.js'
 
 const graphLinkLookupLimit = 100
 
@@ -235,7 +232,7 @@ export function CanvasViewer({
     useWorldQuery(
       worldState,
       async (world, signal) =>
-        (await world.listObjectsWithType(UnixFSTypeID, signal, 1))[0] ?? null,
+        (await world.listObjectsWithType(FSNodeTypeID, signal, 1))[0] ?? null,
       [],
     ),
   )

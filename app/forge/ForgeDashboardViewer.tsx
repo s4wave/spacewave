@@ -39,8 +39,7 @@ import { ProcessBindingList } from './ProcessBindingList.js'
 import { useForgeDashboardWork } from './useForgeDashboardActivity.js'
 import { useVisibleObjectWizardTypeSet } from '../space/useVisibleObjectWizardTypeSet.js'
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
-
-export const ForgeDashboardTypeID = 'spacewave/forge/dashboard'
+import { ForgeDashboardTypeID } from '../../core/forge/dashboard/dashboard_typeid.pb.js'
 
 // entityTypeLabels maps forge type IDs to display labels.
 const entityTypeLabels: Record<string, string> = {

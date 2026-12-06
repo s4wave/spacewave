@@ -24,9 +24,7 @@ import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 import { setObjectType } from '@s4wave/sdk/world/types/types.js'
 
 import { SqlDatabase, SqlDbTypeID } from '@s4wave/sdk/sql/sql.js'
-import { SqlQueryTypeID } from '@s4wave/sdk/sql/query/query.js'
-
-export { SqlDbTypeID }
+import { QueryTypeID } from '@s4wave/sdk/sql/query/query_typeid.pb.js'
 
 // SqlDbViewer is the full sql/db viewer: a lazily expanded schema tree and an
 // action that creates a sql/query child targeting this database, then routes to
@@ -68,7 +66,7 @@ export function SqlDbViewer({
       const queryKey = `${objectKey}/query/${Date.now().toString(36)}`
       const objectState = await spaceWorld.createObject(queryKey, {})
       try {
-        await setObjectType(spaceWorld, queryKey, SqlQueryTypeID)
+        await setObjectType(spaceWorld, queryKey, QueryTypeID)
       } finally {
         objectState.release()
       }

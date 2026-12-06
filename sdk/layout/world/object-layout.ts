@@ -11,7 +11,6 @@ import {
   type ObjectLayout as ObjectLayoutType,
 } from './world.pb.js'
 
-export const ObjectLayoutTypeID = 'alpha/object-layout'
 export const ObjectLayoutComponentID = 'spacewave.object-layout.viewer'
 
 export interface ObjectLayoutObjectTarget {

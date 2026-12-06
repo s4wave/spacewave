@@ -46,8 +46,7 @@ import { buildWizardObjectKey } from '@s4wave/app/space/create-op-builders.js'
 import { useForgeClusterSnapshot } from './useForgeClusterSnapshot.js'
 import { useVisibleObjectWizardTypeSet } from '../space/useVisibleObjectWizardTypeSet.js'
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
-
-export const ForgeClusterTypeID = 'forge/cluster'
+import { ClusterTypeID } from '../../forge/cluster/cluster_typeid.pb.js'
 
 const jobStateLabels: Record<number, string> = {
   [JobState.JobState_UNKNOWN]: 'UNKNOWN',
@@ -72,7 +71,7 @@ export function ForgeClusterViewer({
   objectState,
 }: ObjectViewerComponentProps) {
   const objectKey = getObjectKey(objectInfo)
-  const block = useForgeBlock(objectState, ForgeClusterTypeID, Cluster)
+  const block = useForgeBlock(objectState, ClusterTypeID, Cluster)
   const cluster = block.value ?? undefined
   useObjectName(cluster?.name)
   const { spaceWorld, navigateToObjects } = SpaceContainerContext.useContext()

@@ -38,9 +38,6 @@ import { useGitBrowsingState } from './useGitBrowsingState.js'
 import { useGitFileEntries } from './useGitFileEntries.js'
 import { useGitNavigation } from './useGitNavigation.js'
 
-// GitRepoTypeID is the type identifier for git/repo objects.
-export const GitRepoTypeID = 'git/repo'
-
 // useGitRepoController owns repository resources, route projection, and
 // navigation callbacks independently from the repository presentation.
 function useGitRepoController({

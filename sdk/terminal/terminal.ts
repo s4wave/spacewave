@@ -5,9 +5,6 @@ import type { MessageStream } from 'starpc'
 import { TerminalResourceServiceClient } from './terminal_srpc.pb.js'
 import type { Terminal, TerminalFrame } from './terminal.pb.js'
 
-// TerminalTypeID is the type identifier for remote Terminal objects.
-export const TerminalTypeID = 'spacewave/terminal'
-
 // RemoteShellProtocolID is the Bifrost protocol used for PTY-backed terminals.
 export const RemoteShellProtocolID = 'alpha/remote-shell/v0'
 

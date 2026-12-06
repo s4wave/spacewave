@@ -11,9 +11,9 @@ import { accessObject } from '@s4wave/sdk/world/utils.js'
 import { throwBatchError } from '@s4wave/sdk/world/errors.js'
 import {
   createSingleRowObjectLayout,
-  ObjectLayoutTypeID,
   serializeObjectLayout,
 } from '@s4wave/sdk/layout/world/object-layout.js'
+import { ObjectLayoutTypeID } from '@s4wave/sdk/layout/world/world_typeid.pb.js'
 
 const imageName = 'alpine-lake.svg'
 const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">

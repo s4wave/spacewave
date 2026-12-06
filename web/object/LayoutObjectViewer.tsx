@@ -39,9 +39,7 @@ import { getObjectKey } from './object.js'
 import { TabContentContainer } from './TabContent.js'
 import { resourceStatus, ViewerStatus } from './ViewerStatus.js'
 import { buildObjectLayoutExternalDrag } from './layout-object-app-drag.js'
-
-// ObjectLayoutTypeID is the type identifier for ObjectLayout objects.
-export const ObjectLayoutTypeID = 'alpha/object-layout'
+import { ObjectLayoutTypeID } from '../../sdk/layout/world/world_typeid.pb.js'
 
 interface ObjectLayoutTabContextMenuState extends FlexTabContextMenuState {
   model: Model

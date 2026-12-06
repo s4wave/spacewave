@@ -10,10 +10,9 @@ import {
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 import { useCallback } from 'react'
 
-import { OrgHandle, OrganizationTypeID } from '@s4wave/sdk/org/org.js'
+import { OrgHandle } from '@s4wave/sdk/org/org.js'
 import type { OrgState } from '@s4wave/sdk/org/org.pb.js'
-
-export { OrganizationTypeID }
+import { OrgStateTypeID } from '@s4wave/sdk/org/org_typeid.pb.js'
 
 // OrgViewer displays organization state from the typed resource.
 export function OrgViewer({
@@ -26,7 +25,7 @@ export function OrgViewer({
     worldState,
     objectKey,
     OrgHandle,
-    OrganizationTypeID,
+    OrgStateTypeID,
   )
 
   const streamFactory = useCallback(

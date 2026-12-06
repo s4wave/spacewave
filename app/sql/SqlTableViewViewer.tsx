@@ -14,10 +14,7 @@ import {
 } from '@s4wave/web/object/ViewerStatus.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 
-import {
-  SqlTableView,
-  SqlTableViewTypeID,
-} from '@s4wave/sdk/sql/table-view/table-view.js'
+import { SqlTableView } from '@s4wave/sdk/sql/table-view/table-view.js'
 import type {
   FetchRowsResponse,
   GetTableViewResponse,
@@ -26,8 +23,7 @@ import type {
 
 import { flattenRowBatches, type SqlGridData } from './sql-cell.js'
 import { SqlResultGrid } from './SqlResultGrid.js'
-
-export { SqlTableViewTypeID }
+import { TableViewTypeID } from '@s4wave/sdk/sql/table-view/table-view_typeid.pb.js'
 
 // SqlTableViewViewer is the full sql/table-view viewer: the persisted filter
 // metadata over a typed row grid that reuses the shared result grid, with a
@@ -41,7 +37,7 @@ export function SqlTableViewViewer({
     worldState,
     objectKey,
     SqlTableView,
-    SqlTableViewTypeID,
+    TableViewTypeID,
   )
 
   const metaResource = useResource(

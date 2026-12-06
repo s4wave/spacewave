@@ -28,7 +28,7 @@ import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 
 import type { SqlValue } from '@go/github.com/s4wave/spacewave/db/sql/sql.pb.js'
 import { SqlDbTypeID } from '@s4wave/sdk/sql/sql.js'
-import { SqlQuery, SqlQueryTypeID } from '@s4wave/sdk/sql/query/query.js'
+import { SqlQuery } from '@s4wave/sdk/sql/query/query.js'
 import type { GetQueryTextResponse } from '@s4wave/sdk/sql/query/query.pb.js'
 import { listObjectsWithType } from '@s4wave/sdk/world/types/types.js'
 
@@ -39,8 +39,7 @@ import {
   type SqlParamKind,
 } from './sql-cell.js'
 import { SqlWorkbenchTargetDbContext } from './sql-workbench-context.js'
-
-export { SqlQueryTypeID }
+import { QueryTypeID } from '@s4wave/sdk/sql/query/query_typeid.pb.js'
 
 interface ParamRow {
   id: number
@@ -108,7 +107,7 @@ export function SqlQueryViewer({
     worldState,
     objectKey,
     SqlQuery,
-    SqlQueryTypeID,
+    QueryTypeID,
   )
 
   const workbenchTargetDb = use(SqlWorkbenchTargetDbContext)

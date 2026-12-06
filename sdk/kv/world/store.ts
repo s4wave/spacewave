@@ -1,7 +1,8 @@
 import { KeyValueStore, KVImplType } from '../../../db/kvtx/block/kvtx.pb.js'
 import type { WorldStateResource } from '../../world/world-state.js'
 import { getObjectType, setObjectType } from '../../world/types/types.js'
-import { KvStore, KvStoreTypeID } from '../kv.js'
+import { KvStore } from '../kv.js'
+import { KeyValueStoreTypeID } from '../../../db/kvtx/block/kvtx_typeid.pb.js'
 
 export class KvObjectTypeError extends Error {
   constructor() {
@@ -21,7 +22,7 @@ export async function openWorldKvStore(
   const object = await state.getObject(key, signal)
   if (object) {
     object.release()
-    if ((await getObjectType(state, key, signal)) !== KvStoreTypeID)
+    if ((await getObjectType(state, key, signal)) !== KeyValueStoreTypeID)
       throw new KvObjectTypeError()
   } else {
     if (!create) return undefined
@@ -44,11 +45,11 @@ export async function openWorldKvStore(
       signal,
     )
     created.release()
-    await setObjectType(state, key, KvStoreTypeID, signal)
+    await setObjectType(state, key, KeyValueStoreTypeID, signal)
   }
   const access = await state.accessTypedObject(key, signal)
   const store = state.resourceRef.createResource(access.resourceId, KvStore)
-  if (access.typeId !== KvStoreTypeID) {
+  if (access.typeId !== KeyValueStoreTypeID) {
     store.release()
     throw new KvObjectTypeError()
   }
