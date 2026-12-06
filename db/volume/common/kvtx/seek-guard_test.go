@@ -80,6 +80,16 @@ func (s *seekGuard) SupportsAtomicCommit() bool {
 	return ok && store.SupportsAtomicCommit()
 }
 
+// SerializesWriters forwards WriterIsolationStore to the backing store.
+func (s *seekGuard) SerializesWriters() bool {
+	return kvtx.SerializesWriters(s.Store)
+}
+
+// OwnsWriter forwards WriterIsolationStore to the backing store.
+func (s *seekGuard) OwnsWriter() bool {
+	return kvtx.OwnsWriter(s.Store)
+}
+
 // SupportsBoundReads forwards whether the backing store bounds reads, which
 // its transactions keep under the guard.
 func (s *seekGuard) SupportsBoundReads() bool {

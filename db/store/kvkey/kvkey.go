@@ -46,7 +46,19 @@ import (
 // Version 12 keys are those of version 11. A park while Open records a
 // released key and gives its children their downs, so a build whose sweep
 // gives them again refuses the store, and a version 11 store is stamped.
+// Version 13 adds held-only child sidecars, Foreign/peer-held/pending records,
+// a hole namer index, and a single-transaction write-off (FormatHeld).
+// FormatReadable remains 12 until Land, RecoverPending, OwePass, and
+// CopyReachable are wired for format 13 opens.
 const FormatVersion = 12
+
+// FormatReadable is the highest store format version this binary can open and
+// serve. Stores at FormatVersion through FormatReadable are accepted; stores
+// above FormatReadable are refused.
+const FormatReadable = 12
+
+// FormatHeld is the store format version for format 13 held-edge records.
+const FormatHeld = 13
 
 // formatVersionKey holds the key holding the store's format version.
 var formatVersionKey = []byte("format")

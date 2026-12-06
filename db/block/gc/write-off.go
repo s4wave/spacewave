@@ -52,17 +52,24 @@ type WriteOffResult struct {
 // two writes per ref. An operator runs it, on a list a person read, and
 // the scan runs in a read snapshot, so it holds no writer.
 func WriteOffHoles(ctx context.Context, store Store, refs []*block.BlockRef) (WriteOffResult, error) {
-	// Require a hole record for every ref, and refuse one the front holds
-	// or a marked list names, before writing any.
+	// On format 12 stores, pre-check every ref in a read snapshot before
+	// writing off. On format 13 stores, each writeOffHole checks its namer
+	// index atomically in its own write transaction; we still validate that
+	// every ref has a hole record first when len(refs) > 1.
+	var heldFormat bool
 	err := store.View(ctx, func(rec *Records) error {
+		heldFormat = rec.HeldFormat()
+		if heldFormat {
+			return checkWriteOffHeld(ctx, rec, refs)
+		}
 		return checkWriteOff(ctx, rec, refs)
 	})
 	if err != nil {
 		return WriteOffResult{}, err
 	}
 
-	// Write them off in slices. The position carries the counts, so a
-	// transaction the store runs again counts once.
+	// Write them off in slices. On format 13, check all refs in the slice
+	// before mutating so a refused ref writes off nothing in its slice.
 	type position struct {
 		next int
 		res  WriteOffResult
@@ -73,7 +80,7 @@ func WriteOffHoles(ctx context.Context, store Store, refs []*block.BlockRef) (Wr
 		for _, ref := range refs[from.next:end] {
 			hole, err := rec.writeOffHole(ctx, BlockKey(ref))
 			if err != nil {
-				return from, false, err
+				return from, false, errors.Wrap(err, ref.MarshalString())
 			}
 			if hole {
 				from.res.WrittenOff++
@@ -88,6 +95,49 @@ func WriteOffHoles(ctx context.Context, store Store, refs []*block.BlockRef) (Wr
 		return WriteOffResult{}, err
 	}
 	return done.res, nil
+}
+
+// checkWriteOffHeld pre-checks format 13 hole existence, HeldUpgrade.Done,
+// and the kindHoleNamer index for every ref in one snapshot before any slice
+// writes, so a multi-slice call refuses before mutating earlier slices.
+func checkWriteOffHeld(ctx context.Context, rec *Records, refs []*block.BlockRef) error {
+	// Require HeldUpgrade.Done before checking individual holes.
+	state, err := rec.GetState(ctx)
+	if err != nil {
+		return err
+	}
+	if !state.GetHeldUpgrade().GetDone() {
+		return ErrHeldUpgradeIncomplete
+	}
+
+	// Check each ref's hole record and kindHoleNamer entries.
+	for _, ref := range refs {
+		key := BlockKey(ref)
+		val, hole, err := rec.tx.Get(ctx, rec.key(kindHole, key))
+		if err != nil {
+			return err
+		}
+		if !hole {
+			return errors.Wrap(ErrNotHole, ref.MarshalString())
+		}
+		if bytes.Equal(val, holeWrittenOff) {
+			continue
+		}
+		err = rec.scan(ctx, rec.key(kindHoleNamer, key), nil, func(parentKey []byte, _ func() ([]byte, error)) (bool, error) {
+			listVal, exists, err := rec.tx.Get(ctx, rec.key(kindChildren, parentKey))
+			if err != nil {
+				return false, err
+			}
+			if exists && listMarked(listVal) && containsChildren(listKeys(listVal), key) {
+				return false, errors.Wrap(ErrHoleOwed, ref.MarshalString())
+			}
+			return true, nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // checkWriteOff returns ErrNotHole for the first ref of refs without a

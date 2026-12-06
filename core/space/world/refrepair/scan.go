@@ -345,6 +345,15 @@ func (r *refRepair) visitScanned(ctx context.Context, rd refwalk.Visit) error {
 		s.messageUnauthenticated.add(ref)
 	}
 
+	// Refuse an unlisted, untyped message under a transform that does not
+	// authenticate before calling VerifyBlockRefs, so no peer probe or weak
+	// diagnostic runs on untrusted bytes.
+	if !rd.Opaque && !authenticated && !has {
+		s.unauthenticatedUnlisted.add(ref)
+		s.Failed[ref.MarshalString()] = FrontUnauthenticatedUnlisted
+		return nil
+	}
+
 	// Prove the list, counting each hash outside it by the source that
 	// knows it. ScanHits gives each hash once.
 	var short uint64
@@ -385,10 +394,6 @@ func (r *refRepair) visitScanned(ctx context.Context, rd refwalk.Visit) error {
 	}
 	if short != 0 {
 		s.short.add(ref)
-	}
-	if proof.Cause == "" && !authenticated && !has {
-		s.unauthenticatedUnlisted.add(ref)
-		proof.Cause = FrontUnauthenticatedUnlisted
 	}
 	if proof.Cause != "" {
 		s.Failed[ref.MarshalString()] = proof.Cause

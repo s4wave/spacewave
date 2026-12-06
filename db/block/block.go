@@ -118,6 +118,15 @@ type BlockWithRefs interface {
 	GetBlockRefCtor(id uint32) Ctor
 }
 
+// BlockWithHeldRefs names block references that a block holds for liveness
+// without a single-bucket walker following them, such as a cross-bucket
+// ObjectRef.RootRef.
+type BlockWithHeldRefs interface {
+	// GetHeldBlockRefs returns held-only block references by field ID.
+	// May return nil, and values may also be nil.
+	GetHeldBlockRefs() (map[uint32]*BlockRef, error)
+}
+
 // SubBlock is a object contained inside a Block.
 // May optionally implement Block or other Block interfaces.
 type SubBlock interface {

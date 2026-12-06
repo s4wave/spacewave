@@ -709,6 +709,19 @@ func (db *DB) ReadOnly() bool {
 	return db.opts.ReadOnly
 }
 
+// SerializesWriters reports true: locked transactions hold the writer lock
+// from open to end, optimistic transactions validate every read under the
+// writer lock at commit, and lockWriterOwner allows one writable process.
+func (db *DB) SerializesWriters() bool {
+	return true
+}
+
+// OwnsWriter reports true: lockWriterOwner keeps at most one writable process
+// open on the file from open to close.
+func (db *DB) OwnsWriter() bool {
+	return true
+}
+
 // Seq returns the last record of the published state.
 func (db *DB) Seq() uint64 {
 	return db.cur.Load().seq

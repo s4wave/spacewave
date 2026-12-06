@@ -6,15 +6,14 @@ import (
 	"slices"
 
 	"github.com/s4wave/spacewave/db/block"
+	block_gc "github.com/s4wave/spacewave/db/block/gc"
 	"github.com/s4wave/spacewave/db/kvtx"
 )
 
 // legacyGraphKinds are the record kinds of the reference graph of store
-// formats 3 to 6 under the liveness prefix that format 7 does not read: every
-// kind but the child list, which format 7 keeps. Format 7's own kinds are
-// upper case, and the lower case kinds a later format adds avoid these, so a
-// record of one is never read as the other.
-var legacyGraphKinds = []byte{'a', 'f', 'g', 'h', 'i', 'l', 'm', 'n', 'p', 'r', 's', 'w', 'y'}
+// formats 3 to 6 under the liveness prefix that format 7 does not read,
+// sourced from block_gc's single kind table.
+var legacyGraphKinds = block_gc.LegacyGraphKinds
 
 // obsoleteSweepKeys bounds the keys one obsolete sweep transaction deletes.
 // The transaction reads and looks up the old values of its keys before it

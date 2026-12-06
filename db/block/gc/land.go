@@ -1005,6 +1005,9 @@ func (r *Records) refill(ctx context.Context, entry *block.PutBatchEntry) ([]*bl
 	if err := r.tx.Delete(ctx, r.key(kindHole, key)); err != nil {
 		return nil, err
 	}
+	if err := r.revokeUnowedAtBirth(ctx, key); err != nil {
+		return nil, err
+	}
 
 	// Keep the front invariant while the generation is Open.
 	gen, err := r.generation(ctx)
@@ -1159,9 +1162,16 @@ func (l *lander) logGained(ctx context.Context, key, old, union []byte) error {
 	case !l.adopting && l.rec.recount:
 		return l.rec.noteRewrite(ctx, l.state)
 	case !l.adopting:
-		l.up = appendGained(l.up, old, union)
+		var err error
+		if l.up, err = appendGained(l.up, old, union); err != nil {
+			return err
+		}
 	default:
-		l.up = l.appendLogged(l.up, key, appendGained(nil, old, union))
+		gained, err := appendGained(nil, old, union)
+		if err != nil {
+			return err
+		}
+		l.up = l.appendLogged(l.up, key, gained)
 	}
 	return nil
 }
@@ -1178,9 +1188,13 @@ func (l *lander) logGained(ctx context.Context, key, old, union []byte) error {
 // in a third.
 func (l *lander) holdGained(ctx context.Context, old, union []byte) error {
 	// Gather the gained children the batch does not give birth to.
+	gained, err := appendGained(nil, old, union)
+	if err != nil {
+		return err
+	}
 	var refs []*block.BlockRef
 	var keys [][]byte
-	for _, key := range appendGained(nil, old, union) {
+	for _, key := range gained {
 		if _, ok := l.born[string(key)]; ok {
 			continue
 		}

@@ -420,6 +420,9 @@ func verifyOne(ctx context.Context, rec *Records, p pendingList, value []byte, l
 		if err := rec.tx.Delete(ctx, rec.key(kindHole, key)); err != nil {
 			return listVerified, ups, err
 		}
+		if err := rec.deleteHoleNamers(ctx, key); err != nil {
+			return listVerified, ups, err
+		}
 	} else {
 		if !listMarked(value) {
 			drops, err := dropsChild(listKeys(value), encoded, p.named)
@@ -445,7 +448,10 @@ func verifyOne(ctx context.Context, rec *Records, p pendingList, value []byte, l
 			return listVerified, ups, err
 		}
 		if !released {
-			ups = appendGained(ups, listKeys(value), packed)
+			ups, err = appendGained(ups, listKeys(value), packed)
+			if err != nil {
+				return listVerified, ups, err
+			}
 		}
 	}
 
@@ -555,20 +561,29 @@ func unionChildren(a, b []byte) ([]byte, error) {
 // appendGained appends to keys each block key of the encoded child list
 // union that the encoded list old, which union contains, lacks. Both hold
 // distinct block keys in bytes.Compare order, as EncodeChildren writes them.
-func appendGained(keys [][]byte, old, union []byte) [][]byte {
+func appendGained(keys [][]byte, old, union []byte) ([][]byte, error) {
 	for len(union) != 0 {
 		u, ok := nextBlockKey(union)
 		if !ok {
-			return keys
+			return nil, errBadBlockKey
 		}
 		union = union[len(u):]
-		if o, ok := nextBlockKey(old); ok && bytes.Equal(o, u) {
-			old = old[len(o):]
-			continue
+		if len(old) != 0 {
+			o, ok := nextBlockKey(old)
+			if !ok {
+				return nil, errBadBlockKey
+			}
+			if bytes.Equal(o, u) {
+				old = old[len(o):]
+				continue
+			}
 		}
 		keys = append(keys, u)
 	}
-	return keys
+	if len(old) != 0 {
+		return nil, errBadBlockKey
+	}
+	return keys, nil
 }
 
 // dropsChild reports whether the unverified stored list old references a

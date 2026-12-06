@@ -534,11 +534,14 @@ func stageMoves(names stageNames, held map[string]*block.BlockRef, lease string)
 }
 
 // StageRoots returns the blocks the open stage's committed transactions hold,
-// from its record, reading no storage. A released or lost stage returns none:
-// nothing written through it can land.
+// from its record, reading no storage. A released stage returns none; a lost
+// stage returns block.ErrHeldUnknown so a fence answer fails safe.
 func (v *Volume) StageRoots(ctx context.Context, stage string) ([]*block.BlockRef, error) {
 	// Find the open stage.
 	st, err := v.useStage(ctx, stage)
+	if errors.Is(err, errStageLost) {
+		return nil, block.ErrHeldUnknown
+	}
 	if errors.Is(err, block.ErrStageReleased) {
 		return nil, nil
 	}

@@ -37,6 +37,9 @@ const (
 	// transaction changed what the snapshot proved, so the next pass proves
 	// it again.
 	FlipHoldRaced
+	// FlipHoldHeldUpgrade means the format 13 background owe pass has not
+	// finished yet.
+	FlipHoldHeldUpgrade
 )
 
 // String returns the hold for an operator's log.
@@ -64,6 +67,8 @@ func (h FlipHold) String() string {
 		return "ripe"
 	case FlipHoldRaced:
 		return "raced"
+	case FlipHoldHeldUpgrade:
+		return "held upgrade owe pass"
 	default:
 		return "unknown"
 	}

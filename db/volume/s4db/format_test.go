@@ -40,10 +40,10 @@ func (c *restartCounter) Reset() {}
 // than this binary supports fails a waiting open with the format error, and
 // that the loader does not restart the controller.
 func TestOpenNewerFormatFails(t *testing.T) {
-	// Write a file at the next format version.
+	// Write a file at the next format version beyond FormatReadable.
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "volume.s4wave")
-	writeFormatVersion(t, path, store_kvkey.FormatVersion+1)
+	writeFormatVersion(t, path, store_kvkey.FormatReadable+1)
 
 	// Register the Volume factory on a test bus.
 	b, sr, err := core.NewCoreBus(ctx, logrus.NewEntry(logrus.New()))

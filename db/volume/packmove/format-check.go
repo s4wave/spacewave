@@ -15,8 +15,8 @@ func requireFormat(ctx context.Context, cfg PackConfig) error {
 	if err != nil {
 		return err
 	}
-	if version < minFormatVersion || version > store_kvkey.FormatVersion {
-		return errors.Errorf("pack needs volume format %d to %d, found %d; copy it to the current format first", minFormatVersion, store_kvkey.FormatVersion, version)
+	if version < minFormatVersion || version > store_kvkey.FormatReadable {
+		return errors.Errorf("pack needs volume format %d to %d, found %d; copy it to the current format first", minFormatVersion, store_kvkey.FormatReadable, version)
 	}
 	return nil
 }

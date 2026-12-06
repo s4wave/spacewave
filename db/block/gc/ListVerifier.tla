@@ -58,15 +58,17 @@ Init ==
               decoded |-> FALSE, wchild |-> TRUE, wlisted |-> wlisted \/ list = Current,
               wup |-> wlisted \/ list = Current, wheld |-> wheld,
               wfront |-> ~wheld /\ (wlisted \/ list = Current),
-              wdl |-> wheld, dchild |-> TRUE, woff |-> FALSE, wloss |-> FALSE]
+              wdl |-> wheld, dchild |-> TRUE, woff |-> FALSE, wloss |-> FALSE,
+              oweDone |-> gen # "open", wnamer |-> wlisted \/ list = Current]
     \/ s = [list |-> Current, visit |-> 1, complete |-> 0, run |-> FALSE,
-            front |-> TRUE, seeded |-> FALSE, walked |-> FALSE,
+            front |-> FALSE, seeded |-> FALSE, walked |-> FALSE,
             skipped |-> FALSE, gen |-> "open", revision |-> Current,
             adoption |-> "adopted", flip |-> 0, keep |-> FALSE, child |-> TRUE,
             held |-> FALSE, typed |-> typed, named |-> named, kept |-> TRUE,
             decoded |-> FALSE, wchild |-> TRUE, wlisted |-> TRUE,
-            wup |-> TRUE, wheld |-> wheld, wfront |-> ~wheld,
-            wdl |-> wheld, dchild |-> TRUE, woff |-> FALSE, wloss |-> FALSE]
+            wup |-> TRUE, wheld |-> wheld, wfront |-> FALSE,
+            wdl |-> wheld, dchild |-> TRUE, woff |-> FALSE, wloss |-> FALSE,
+            oweDone |-> FALSE, wnamer |-> FALSE]
 
     \/ \E gen \in {"sweeping", "settled"}:
          s = [list |-> Current, visit |-> 1, complete |-> Current, run |-> FALSE,
@@ -76,7 +78,8 @@ Init ==
               held |-> FALSE, typed |-> typed, named |-> named, kept |-> TRUE,
               decoded |-> FALSE, wchild |-> TRUE, wlisted |-> TRUE,
               wup |-> TRUE, wheld |-> TRUE, wfront |-> FALSE,
-              wdl |-> TRUE, dchild |-> TRUE, woff |-> FALSE, wloss |-> FALSE]
+              wdl |-> TRUE, dchild |-> TRUE, woff |-> FALSE, wloss |-> FALSE,
+              oweDone |-> TRUE, wnamer |-> TRUE]
 
 \* A state write persists GetState's normalized generation and starts recount.
 Recount ==
@@ -116,13 +119,13 @@ Verify ==
   /\ Generation = "open" /\ ~Finished /\ ~s.walked /\ ~s.decoded
   /\ CASE s.list = Current ->
          s' = [s EXCEPT !.kept = @, !.wlisted = TRUE, !.decoded = TRUE,
-                        !.wup = TRUE,
+                        !.wup = TRUE, !.wnamer = TRUE,
                         !.wfront = @ \/ (~s.wdl /\ ~s.woff)]
     [] s.typed \/ s.named ->
          LET wlisted == s.typed \/ s.named IN
          s' = [s EXCEPT !.list = Current, !.kept = TRUE,
                         !.wlisted = wlisted, !.decoded = TRUE,
-                        !.wup = @ \/ wlisted,
+                        !.wup = @ \/ wlisted, !.wnamer = @ \/ wlisted,
                         !.wfront = @ \/ (wlisted /\ ~s.wdl /\ ~s.woff)]
     [] OTHER ->
          s' = [s EXCEPT !.list = -1, !.front = TRUE, !.run = TRUE,
@@ -143,18 +146,26 @@ ReadW ==
   /\ s.wheld /\ s.wfront
   /\ s' = [s EXCEPT !.wdl = TRUE, !.wfront = FALSE]
 
-\* An operator writes off the absent W's hole, which no read pops:
-\* writeOffHole refuses it while the front owes W or a marked list names
-\* it. The write-off sets no front entry, and the pushes skip W after it.
+\* The format 13 background owe pass records hole namer entries for pre-stamp
+\* marked lists and pushes absent walk children before marking oweDone.
+OwePass ==
+  /\ Generation = "open" /\ ~s.oweDone
+  /\ s' = [s EXCEPT !.oweDone = TRUE,
+                    !.wnamer = @ \/ (s.list = Current /\ s.wlisted),
+                    !.wfront = @ \/ (~s.wdl /\ s.list = Current /\ s.wlisted /\ ~s.woff)]
+
+\* An operator writes off the absent W's hole in one transaction once oweDone
+\* holds: writeOffHoleHeld checks the namer index and refuses while a marked
+\* list names W or the front owes W.
 WriteOff ==
-  /\ ~s.wheld /\ ~s.woff
-  /\ ~s.wfront /\ ~(s.list = Current /\ s.wlisted)
+  /\ ~s.wheld /\ ~s.woff /\ s.oweDone
+  /\ ~s.wfront /\ ~(s.wnamer /\ s.list = Current /\ s.wlisted)
   /\ s' = [s EXCEPT !.woff = TRUE, !.wfront = FALSE,
                      !.wloss = ~s.wfront /\ ~(s.list = Current /\ s.wlisted)]
 
 Flip ==
   /\ Generation = "open" /\ Adoption = "adopted"
-  /\ Complete /\ s.seeded /\ ~s.front /\ ~s.wfront
+  /\ Complete /\ s.seeded /\ s.oweDone /\ ~s.front /\ ~s.wfront
   /\ s' = [s EXCEPT !.gen = "sweeping", !.revision = Current,
                      !.flip = Current, !.keep = TRUE]
 
@@ -200,7 +211,7 @@ Reopen ==
                      !.seeded = FALSE, !.walked = FALSE, !.keep = FALSE,
                      !.held = FALSE]
 
-Next == Settle \/ Reopen \/ OlderFlip \/ OlderFinish \/ Recount \/ BuildRun \/ Seed \/ Walk \/ Verify \/ Crash \/ Arrive \/ ReadW \/ WriteOff \/ Flip \/ Free
+Next == Settle \/ Reopen \/ OlderFlip \/ OlderFinish \/ Recount \/ BuildRun \/ Seed \/ Walk \/ Verify \/ Crash \/ Arrive \/ ReadW \/ OwePass \/ WriteOff \/ Flip \/ Free
 Spec == Init /\ [][Next]_vars
 ChildSurvives == s.child /\ s.wchild /\ (s.dchild \/ s.wloss)
 VisitsCurrent == ~s.skipped
@@ -210,4 +221,6 @@ MarkKept == s.held => s.list = Current
 UncertainOwed == s.walked /\ ~s.skipped /\ ~s.held => s.list # Current /\ s.front /\ s.run
 \* keep records a current proof not superseded by recount, reopen or old flip.
 SettledProof == s.keep => s.flip = Current
+\* Once the owe pass finishes, every marked list naming W has a namer entry.
+HoleNamersComplete == s.oweDone /\ s.list = Current /\ s.wlisted => s.wnamer
 ====

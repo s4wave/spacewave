@@ -291,6 +291,22 @@
         }
       }
     },
+    "777a7eafce266e027ae7da68377c1b76b1da72236e210742ff5895c54b1037b4": {
+      "protocFlagsHash": "288cd7ea466ca646a28b138e8bb617dc10d77541e4c489e3ff858dbbd8ccbfa0",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/db/block/gc": {
+          "hash": "77a3391fbe303702f80c7abdd8d38b7b358d4e7292e78200e9d082189db82998",
+          "generatedFiles": [
+            "db/block/gc/liveness.pb.go",
+            "db/block/gc/liveness.pb.ts"
+          ],
+          "protoFiles": [
+            "db/block/gc/liveness.proto"
+          ]
+        }
+      }
+    },
     "c9b81e69067b0bac0e03a23b65cd1874b9ed5dce242520e76901735a93638066": {
       "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
@@ -2103,7 +2119,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/gc": {
-          "hash": "b5162f9e88603113cdc5f87956ccd4e3e9be271dc807d5e92fd8f86874ebe4f7",
+          "hash": "d2df8910a48b1bc5b5509c58a78c5adcf20fa49261d6b2e8554fd157fab9ca88",
           "generatedFiles": [
             "db/block/gc/audit-walk.pb.go",
             "db/block/gc/audit-walk.pb.ts",

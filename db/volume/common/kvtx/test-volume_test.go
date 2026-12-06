@@ -42,6 +42,8 @@ func (s *testStore) holdWrite(opened time.Time) {
 }
 
 func (s *testStore) SupportsAtomicCommit() bool { return true }
+func (s *testStore) SerializesWriters() bool    { return true }
+func (s *testStore) OwnsWriter() bool           { return true }
 
 // WritersWaiting reports the injected writer queue, so a sweep transaction
 // yields after one block.

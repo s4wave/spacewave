@@ -61,6 +61,16 @@ func (l *VLoggerStore) WritersWaiting() bool {
 	return ok && s.WritersWaiting()
 }
 
+// SerializesWriters forwards WriterIsolationStore to the wrapped store.
+func (l *VLoggerStore) SerializesWriters() bool {
+	return kvtx.SerializesWriters(l.Store)
+}
+
+// OwnsWriter forwards WriterIsolationStore to the wrapped store.
+func (l *VLoggerStore) OwnsWriter() bool {
+	return kvtx.OwnsWriter(l.Store)
+}
+
 // ReadOnly reports whether the wrapped store refuses every write.
 func (l *VLoggerStore) ReadOnly() bool {
 	s, ok := l.Store.(kvtx.ReadOnlyStore)

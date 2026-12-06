@@ -79,6 +79,16 @@ func (s *CountingStore) WritersWaiting() bool {
 	return ok && w.WritersWaiting()
 }
 
+// SerializesWriters forwards WriterIsolationStore to the counted store.
+func (s *CountingStore) SerializesWriters() bool {
+	return kvtx.SerializesWriters(s.Store)
+}
+
+// OwnsWriter forwards WriterIsolationStore to the counted store.
+func (s *CountingStore) OwnsWriter() bool {
+	return kvtx.OwnsWriter(s.Store)
+}
+
 // countingTx counts the operations of one transaction.
 type countingTx struct {
 	kvtx.Tx

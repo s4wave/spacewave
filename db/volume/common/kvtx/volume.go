@@ -129,6 +129,10 @@ type Volume struct {
 	// describes, the rollback switch the store config's AdoptStrictListless
 	// sets.
 	adoptStrictListless bool
+	// formatVersion is the store format version active on this Volume
+	// (FormatVersion or FormatReadable). Stores at FormatReadable run the
+	// format 13 held-edge paths.
+	formatVersion uint64
 	// sliceBudget is how long each adoption slice and list rebuild
 	// transaction of the Volume may hold the writer, as
 	// block_gc.UpkeepSlices describes: block_gc.DefaultSliceBudget, or zero,
@@ -362,6 +366,16 @@ func NewVolumeWithBackend(
 		if b, ok := store.(kvtx.BoundReadsStore); ok {
 			v.boundReads = b.SupportsBoundReads()
 		}
+		// Gate frees on cross-process write serialization and HeldEnforce.
+		frees := conf.GetCollectorFrees()
+		v.heldMode = rootHeldMode(conf.GetRootHeldCheck(), frees)
+		if frees && (!kvtx.SerializesWriters(store) || v.heldMode != block_gc.HeldEnforce) {
+			frees = false
+			if v.le != nil {
+				v.le.Warn("collector frees disabled: store must serialize writers and enforce root holds")
+			}
+		}
+
 		// Record the frees switch as configured, which turns frees on by
 		// returning the Volume to unadopted for a recount (block_gc.SetFrees).
 		state, parked, err := v.ReadLiveness(ctx)
@@ -369,7 +383,7 @@ func NewVolumeWithBackend(
 			return nil, err
 		}
 		if !v.readOnly {
-			if _, err := block_gc.SetFrees(ctx, collectorStore{v: v}, conf.GetCollectorFrees()); err != nil {
+			if _, err := block_gc.SetFrees(ctx, collectorStore{v: v}, frees); err != nil {
 				return nil, err
 			}
 			// Keep the log heads in the layout this process selects
@@ -383,9 +397,8 @@ func NewVolumeWithBackend(
 				return nil, err
 			}
 		}
-		v.collector = v.newCollector(collectorStore{v: v}, conf.GetCollectorFrees(), conf.GetCollectorKeepUnreferenced(), grace)
+		v.collector = v.newCollector(collectorStore{v: v}, frees, conf.GetCollectorKeepUnreferenced(), grace)
 		v.fillHold = grace
-		v.heldMode = rootHeldMode(conf.GetRootHeldCheck(), conf.GetCollectorFrees())
 		if err := v.startLiveness(ctx, state, parked); err != nil {
 			return nil, err
 		}
@@ -547,6 +560,11 @@ func (v *Volume) FormatUpgrade() (from uint64, upgraded bool) {
 	return v.upgradedFrom, v.upgraded
 }
 
+// heldFormat reports whether the Volume is stamped at format 13 or newer.
+func (v *Volume) heldFormat() bool {
+	return v.formatVersion >= store_kvkey.FormatHeld
+}
+
 // initVolume brings the store to the current format and loads or claims the
 // Volume identity. An empty store is born with the frees switch as frees
 // sets it. A writable Volume refuses a store with data at an older format,
@@ -562,16 +580,17 @@ func initVolume(
 	noGenerateKey,
 	noWriteKey bool,
 ) (*Volume, error) {
-	// Require a read-only store at the current format, and keep a generated
+	// Require a read-only store at a readable format, and keep a generated
 	// identity out of it.
 	if v.readOnly {
 		version, err := readFormatVersion(ctx, v.kvtxStore, v.kvKey)
 		if err != nil {
 			return nil, err
 		}
-		if version != store_kvkey.FormatVersion {
+		if version < store_kvkey.FormatVersion || version > store_kvkey.FormatReadable {
 			return nil, volume.Permanent(errors.Join(volume.ErrReadOnlyUpgrade, errors.New("store format version "+strconv.FormatUint(version, 10))))
 		}
+		v.formatVersion = version
 		noWriteKey = true
 	}
 
@@ -582,6 +601,11 @@ func initVolume(
 			return nil, err
 		}
 		v.upgraded, v.upgradedFrom = upgraded, from
+		if upgraded || from == 0 {
+			v.formatVersion = store_kvkey.FormatVersion
+		} else {
+			v.formatVersion = from
+		}
 	}
 
 	// Load the stored identity.

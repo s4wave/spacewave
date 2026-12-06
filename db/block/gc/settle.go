@@ -579,6 +579,12 @@ func (c *Collector) proveFlip(ctx context.Context, rec *Records) (flipProof, err
 	if proof.hold = c.unfreeable(state); proof.hold != FlipHoldNone {
 		return proof, nil
 	}
+	if rec.HeldFormat() && !state.GetHeldUpgrade().GetDone() {
+		proof.hold = FlipHoldHeldUpgrade
+		return proof, nil
+	}
+
+	// Verify recount, unmarked run, front, and open holes.
 	checks := []struct {
 		hold  FlipHold
 		check func(context.Context) (bool, error)
@@ -1207,6 +1213,10 @@ func (c *Collector) flip(ctx context.Context, rec *Records, res *CollectResult, 
 		return err
 	}
 	if res.FlipHold = c.unfreeable(state); res.FlipHold != FlipHoldNone {
+		return nil
+	}
+	if rec.HeldFormat() && !state.GetHeldUpgrade().GetDone() {
+		res.FlipHold = FlipHoldHeldUpgrade
 		return nil
 	}
 

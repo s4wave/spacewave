@@ -1,0 +1,253 @@
+package block_gc
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/kvtx"
+	store_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
+)
+
+// heldTestStore wraps an in-memory kvtx.Store as a format 13 block_gc.Store.
+type heldTestStore struct {
+	kv     *store_inmem.Store
+	prefix []byte
+}
+
+func newHeldTestStore() *heldTestStore {
+	return &heldTestStore{kv: store_inmem.NewStore(), prefix: []byte("gc/")}
+}
+
+func (s *heldTestStore) View(ctx context.Context, fn func(*Records) error) error {
+	tx, err := s.kv.NewTransaction(ctx, false)
+	if err != nil {
+		return err
+	}
+	defer tx.Discard()
+	rec := NewRecords(tx, s.prefix)
+	rec.SetHeldFormat(true)
+	return fn(rec)
+}
+
+func (s *heldTestStore) ViewBlocks(ctx context.Context, fn func(*Records, block.StoreOps) error) error {
+	tx, err := s.kv.NewTransaction(ctx, false)
+	if err != nil {
+		return err
+	}
+	defer tx.Discard()
+	rec := NewRecords(tx, s.prefix)
+	rec.SetHeldFormat(true)
+	return fn(rec, nil)
+}
+
+func (s *heldTestStore) Update(ctx context.Context, fn func(*Records, block.StoreOps) error) error {
+	tx, err := s.kv.NewTransaction(ctx, true)
+	if err != nil {
+		return err
+	}
+	rec := NewRecords(tx, s.prefix)
+	rec.SetHeldFormat(true)
+	if err := fn(rec, nil); err != nil {
+		tx.Discard()
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *heldTestStore) Upkeep(ctx context.Context, fn func(*Records, block.StoreOps) error) error {
+	return s.Update(ctx, fn)
+}
+
+func testRef(t *testing.T, label string) *block.BlockRef {
+	t.Helper()
+	ref, err := block.BuildBlockRef([]byte("held-test-"+label), nil)
+	if err != nil {
+		t.Fatalf("build ref %s: %v", label, err)
+	}
+	return ref
+}
+
+// TestPutAndGetEdgesRoundTrip verifies that PutEdges writes listMarkHeld and
+// kindHeld on format 13 stores, GetEdges splits Walk and Held cleanly, and
+// listKeys strips the 4-byte held mark for all existing callers.
+func TestPutAndGetEdgesRoundTrip(t *testing.T) {
+	ctx := t.Context()
+	st := newHeldTestStore()
+	parent := testRef(t, "parent")
+	walkA := testRef(t, "walk-a")
+	heldB := testRef(t, "held-b")
+	bothC := testRef(t, "both-c")
+
+	// Write Walk={walkA, bothC} and Held={heldB, bothC}; bothC must stay Walk.
+	err := st.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		return rec.PutEdges(ctx, parent, []*block.BlockRef{walkA, bothC}, []*block.BlockRef{heldB, bothC})
+	})
+	if err != nil {
+		t.Fatalf("PutEdges: %v", err)
+	}
+
+	// Verify GetEdges returns All={walkA, heldB, bothC}, Walk={walkA, bothC}, Held={heldB}.
+	err = st.View(ctx, func(rec *Records) error {
+		ch, found, err := rec.GetEdges(ctx, parent)
+		if err != nil || !found {
+			t.Fatalf("GetEdges: found=%v err=%v", found, err)
+		}
+		if len(ch.All) != 3 || len(ch.Walk) != 2 || len(ch.Held) != 1 {
+			t.Fatalf("unexpected split: all=%d walk=%d held=%d", len(ch.All), len(ch.Walk), len(ch.Held))
+		}
+		if !bytes.Equal(BlockKey(ch.Held[0]), BlockKey(heldB)) {
+			t.Fatalf("Held[0] = %v, want %v", ch.Held[0], heldB)
+		}
+
+		// Verify standard GetChildren still reads the full union list.
+		all, found, err := rec.GetChildren(ctx, parent)
+		if err != nil || !found || len(all) != 3 {
+			t.Fatalf("GetChildren: found=%v len=%d err=%v", found, len(all), err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestHoldEdgesAndSingleTxWriteOff verifies holdEdges classification (Missing,
+// Foreign, peer-held, pending + hole namer), RecoverPending, OwePass, single-
+// transaction WriteOffHoles, and HeldDowngrade.
+func TestHoldEdgesAndSingleTxWriteOff(t *testing.T) {
+	ctx := t.Context()
+	st := newHeldTestStore()
+	parent := testRef(t, "p")
+	missingWalk := testRef(t, "missing-walk")
+	foreignRef := testRef(t, "foreign-root")
+	peerRef := testRef(t, "peer-child")
+	pendingRef := testRef(t, "pending-child")
+
+	// Initialize format 13 state at Open with OpenEpoch = 1.
+	err := st.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		return rec.SetState(ctx, &LivenessState{
+			Generation:                 Generation_GENERATION_OPEN,
+			GenerationVerifierRevision: ListVerifierRevision,
+			Adoption:                   Adoption_ADOPTION_ADOPTED,
+			OpenEpoch:                  1,
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Undeclared absent walk child must return Missing and write nothing.
+	err = st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		state, err := rec.GetState(ctx)
+		if err != nil {
+			return err
+		}
+		ups, missing, err := rec.holdEdges(ctx, blocks, state, BlockKey(parent), nil, []EdgeIntent{
+			{Key: BlockKey(missingWalk), Absent: AbsentMissing},
+			{Key: BlockKey(foreignRef), HeldOnly: true},
+		})
+		if err != nil {
+			return err
+		}
+		if len(ups) != 0 || len(missing) != 1 || !bytes.Equal(missing[0], BlockKey(missingWalk)) {
+			t.Fatalf("expected Missing=[missingWalk], got ups=%d missing=%d", len(ups), len(missing))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Declared Foreign, peer-held, and pending edges commit cleanly.
+	err = st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		state, err := rec.GetState(ctx)
+		if err != nil {
+			return err
+		}
+		if err := rec.PutEdges(ctx, parent, []*block.BlockRef{peerRef, pendingRef}, []*block.BlockRef{foreignRef}); err != nil {
+			return err
+		}
+		ups, missing, err := rec.holdEdges(ctx, blocks, state, BlockKey(parent), nil, []EdgeIntent{
+			{Key: BlockKey(foreignRef), HeldOnly: true},
+			{Key: BlockKey(peerRef), Absent: AbsentPeer},
+			{Key: BlockKey(pendingRef), Absent: AbsentPending},
+			{Key: BlockKey(pendingRef), Absent: AbsentPending}, // duplicate edge: 2 ups, 1 state transition
+		})
+		if err != nil || len(missing) != 0 {
+			t.Fatalf("holdEdges: missing=%d err=%v", len(missing), err)
+		}
+		if len(ups) != 4 {
+			t.Fatalf("expected 4 ups (including duplicate edge), got %d", len(ups))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate restart (OpenEpoch = 2) and run RecoverPending: pendingRef becomes holeRecovered.
+	err = st.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		state, err := rec.GetState(ctx)
+		if err != nil {
+			return err
+		}
+		state.OpenEpoch = 2
+		return rec.SetState(ctx, state)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recRes, err := RecoverPending(ctx, st)
+	if err != nil || recRes.Recovered != 1 {
+		t.Fatalf("RecoverPending: res=%+v err=%v", recRes, err)
+	}
+
+	// WriteOffHoles must refuse before OwePass sets HeldUpgrade.Done.
+	_, err = WriteOffHoles(ctx, st, []*block.BlockRef{pendingRef})
+	if !errors.Is(err, ErrHeldUpgradeIncomplete) {
+		t.Fatalf("expected ErrHeldUpgradeIncomplete before OwePass, got %v", err)
+	}
+
+	// Run OwePass to completion.
+	oweRes, err := RunOwePass(ctx, st)
+	if err != nil || !oweRes.Done {
+		t.Fatalf("RunOwePass: res=%+v err=%v", oweRes, err)
+	}
+
+	// Single-tx WriteOffHoles must refuse while marked parent still names pendingRef.
+	_, err = WriteOffHoles(ctx, st, []*block.BlockRef{pendingRef})
+	if !errors.Is(err, ErrHoleOwed) {
+		t.Fatalf("expected ErrHoleOwed while marked parent names recovered hole, got %v", err)
+	}
+
+	// Delete parent's list; now single-tx WriteOffHoles must succeed and clean stale namer.
+	err = st.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		return rec.deleteChildrenAndHeld(ctx, BlockKey(parent))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	woRes, err := WriteOffHoles(ctx, st, []*block.BlockRef{pendingRef})
+	if err != nil || woRes.WrittenOff != 1 {
+		t.Fatalf("WriteOffHoles after parent deletion: res=%+v err=%v", woRes, err)
+	}
+
+	// Run HeldDowngrade and confirm all format 13 records are gone.
+	var stamped12 bool
+	dgRes, err := HeldDowngrade(ctx, st, func(ctx context.Context, rec *Records) error {
+		stamped12 = true
+		return nil
+	})
+	if err != nil || !stamped12 {
+		t.Fatalf("HeldDowngrade: res=%+v stamped=%v err=%v", dgRes, stamped12, err)
+	}
+	if dgRes.DeletedRecords == 0 {
+		t.Fatalf("expected HeldDowngrade to delete format 13 records, got %+v", dgRes)
+	}
+}
+
+var _ Store = (*heldTestStore)(nil)
+var _ kvtx.Store = (*store_inmem.Store)(nil)

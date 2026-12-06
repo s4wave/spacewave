@@ -71,6 +71,9 @@ func (v *Volume) openPhysical(ctx context.Context) (*physicalTx, error) {
 	if v.recountOnRewrite {
 		p.rec.RecountOnRewrite()
 	}
+	if v.heldFormat() {
+		p.rec.SetHeldFormat(true)
+	}
 	p.settled = v.settled.load()
 	if settledWord(p.settled) {
 		p.rec.AssumeSettled()

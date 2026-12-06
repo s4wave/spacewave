@@ -42,7 +42,7 @@ func inspectData(ctx context.Context, le *logrus.Entry, path string) (retErr err
 		return err
 	}
 	version, err := store_kvkey.ParseFormatVersion(data)
-	if err != nil || !found || version != store_kvkey.FormatVersion {
+	if err != nil || !found || version < store_kvkey.FormatVersion || version > store_kvkey.FormatReadable {
 		return errors.Join(errors.New("unsupported data Volume format; store preserved"), err)
 	}
 

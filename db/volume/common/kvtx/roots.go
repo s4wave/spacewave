@@ -41,6 +41,9 @@ func (v *Volume) readRecords(ctx context.Context, fn func(rec *block_gc.Records)
 	}
 	defer tx.Discard()
 	rec := block_gc.NewRecords(tx, livenessPrefix)
+	if v.heldFormat() {
+		rec.SetHeldFormat(true)
+	}
 	if settled {
 		rec.AssumeSettled()
 	}

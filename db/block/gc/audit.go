@@ -92,7 +92,19 @@ func Audit(ctx context.Context, store AdoptStore, now time.Time, record bool) (A
 			return err
 		}
 		res.Mark = mark
-		tally, err := tallyHolders(ctx, rec, state)
+
+		// Tally holders and, on format 13 stores, collect namers for absent blocks.
+		var absentSet map[string]struct{}
+		if rec.HeldFormat() && (len(mark.AbsentRefs) != 0 || len(mark.LapsedRefs) != 0) {
+			absentSet = make(map[string]struct{}, len(mark.AbsentRefs)+len(mark.LapsedRefs))
+			for _, ref := range mark.AbsentRefs {
+				absentSet[string(BlockKey(ref))] = struct{}{}
+			}
+			for _, ref := range mark.LapsedRefs {
+				absentSet[string(BlockKey(ref))] = struct{}{}
+			}
+		}
+		tally, namers, err := tallyHolders(ctx, rec, state, absentSet)
 		if err != nil {
 			return err
 		}
@@ -129,11 +141,11 @@ func Audit(ctx context.Context, store AdoptStore, now time.Time, record bool) (A
 		// Set the owed blocks apart, then count what each hole lacks, those
 		// held roots reach first.
 		trusted := counted != nil
-		holes, err = res.holeCounts(ctx, rec, state, mark.AbsentRefs, false, trusted, tally, delta)
+		holes, err = res.holeCounts(ctx, rec, state, mark.AbsentRefs, false, trusted, tally, delta, namers)
 		if err != nil {
 			return err
 		}
-		lapsed, err := res.holeCounts(ctx, rec, state, mark.LapsedRefs, true, trusted, tally, delta)
+		lapsed, err := res.holeCounts(ctx, rec, state, mark.LapsedRefs, true, trusted, tally, delta, namers)
 		holes = append(holes, lapsed...)
 		return err
 	})
@@ -247,9 +259,13 @@ func (res *AuditResult) checkStored(
 // gave its children their downs and does not count: counting it would report
 // each of its children undercounted and raise a hole's count by a holder
 // nothing takes back.
-func tallyHolders(ctx context.Context, rec *Records, state *LivenessState) (map[string]uint64, error) {
+func tallyHolders(ctx context.Context, rec *Records, state *LivenessState, absentSet map[string]struct{}) (map[string]uint64, map[string][][]byte, error) {
 	// Count the roots that hold, leaving out the attested ones.
 	tally := make(map[string]uint64)
+	var namers map[string][][]byte
+	if len(absentSet) != 0 {
+		namers = make(map[string][][]byte, len(absentSet))
+	}
 	err := rec.ScanRoots(ctx, func(_, _ string, entry *RootEntry) error {
 		if key := entry.GetHeld(); key != nil {
 			tally[string(key)]++
@@ -257,25 +273,31 @@ func tallyHolders(ctx context.Context, rec *Records, state *LivenessState) (map[
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	// Count the child lists that hold.
+	// Count the child lists that hold, and record namers for absent blocks on
+	// format 13 stores.
 	released, err := rec.releasedLists(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	err = rec.ScanChildren(ctx, func(ref *block.BlockRef, children []*block.BlockRef) error {
-		if _, ok := released[string(BlockKey(ref))]; ok {
+		parentKey := BlockKey(ref)
+		if _, ok := released[string(parentKey)]; ok {
 			return nil
 		}
 		for _, child := range children {
-			tally[string(BlockKey(child))]++
+			ck := string(BlockKey(child))
+			tally[ck]++
+			if _, want := absentSet[ck]; want {
+				namers[ck] = append(namers[ck], parentKey)
+			}
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Count the children a paged release has not moved.
@@ -283,7 +305,7 @@ func tallyHolders(ctx context.Context, rec *Records, state *LivenessState) (map[
 		tally[string(BlockKey(child))]++
 		return nil
 	})
-	return tally, err
+	return tally, namers, err
 }
 
 // logTail sums what the logs not netted yet do to each block: +1 for each
@@ -322,13 +344,16 @@ type holeCount struct {
 	floor uint64
 	// lapsed reports that only roots whose lease lapsed reach the hole.
 	lapsed bool
+	// namers are the holding child-list keys in the audit snapshot that name
+	// the hole, populated on format 13 stores for kindHoleNamer.
+	namers [][]byte
 }
 
 // holeCounts returns, from the snapshot in rec, what each hole in absent that
 // a holder references lacks in its count, using the tally and log delta of the
 // same snapshot, and marks each lapsed when only lapsed roots reach it. It
-// lists each hole in r.HoleRefs, and sets apart in r.OwedRefs each block the
-// settle front owes a read, as owedRead describes, which it returns no
+// lists each hole in res.HoleRefs, and sets apart in res.OwedRefs each block
+// the settle front owes a read, as owedRead describes, which it returns no
 // count for. trusted reports that the counts compare with the tally: the
 // Volume is adopted and owes no recount.
 //
@@ -348,6 +373,7 @@ func (res *AuditResult) holeCounts(
 	lapsed, trusted bool,
 	tally map[string]uint64,
 	delta map[string]int64,
+	namers map[string][][]byte,
 ) ([]holeCount, error) {
 	adopted := state.GetAdoption() == Adoption_ADOPTION_ADOPTED
 	holes := make([]holeCount, 0, len(absent))
@@ -361,7 +387,7 @@ func (res *AuditResult) holeCounts(
 
 		// Before the collector nets, keep the tally as the least holders.
 		if !adopted {
-			holes = append(holes, holeCount{ref: ref, floor: named, lapsed: lapsed})
+			holes = append(holes, holeCount{ref: ref, floor: named, lapsed: lapsed, namers: namers[string(key)]})
 			res.HoleRefs = append(res.HoleRefs, ref)
 			continue
 		}
@@ -386,7 +412,7 @@ func (res *AuditResult) holeCounts(
 		}
 		res.HoleRefs = append(res.HoleRefs, ref)
 		missing := int64(named) - counted //nolint:gosec // counts stay far below the int64 range.
-		h := holeCount{ref: ref, lapsed: lapsed}
+		h := holeCount{ref: ref, lapsed: lapsed, namers: namers[string(key)]}
 		if missing > 0 {
 			h.add = uint64(missing)
 		}
@@ -464,10 +490,22 @@ func recordHole(ctx context.Context, rec *Records, h holeCount, res *AuditResult
 	if err != nil || hole {
 		return err
 	}
+	if rec.HeldFormat() {
+		for _, kind := range []byte{kindPending, kindPeer, kindForeign} {
+			if ok, err := rec.tx.Exists(ctx, rec.key(kind, key)); err != nil || ok {
+				return err
+			}
+		}
+	}
 
-	// Record it.
+	// Record it, along with its snapshot namer entries on format 13 stores.
 	if err := rec.addHole(ctx, key); err != nil {
 		return err
+	}
+	for _, parentKey := range h.namers {
+		if err := rec.putHoleNamer(ctx, key, parentKey); err != nil {
+			return err
+		}
 	}
 	res.Holes++
 	if h.lapsed {

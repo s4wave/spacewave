@@ -773,6 +773,18 @@ func (s *Store[T]) SupportsAtomicCommit() bool {
 	return true
 }
 
+// SerializesWriters reports true: SQLite serializes BEGIN IMMEDIATE writers
+// across processes.
+func (s *Store[T]) SerializesWriters() bool {
+	return true
+}
+
+// OwnsWriter reports false: SQLite allows another process to open the same
+// file writable.
+func (s *Store[T]) OwnsWriter() bool {
+	return false
+}
+
 // Execute executes the given store.
 func (s *Store[T]) Execute(ctx context.Context) error {
 	return nil

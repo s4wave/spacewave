@@ -73,8 +73,8 @@ func (s *Scanner) inventory(ctx context.Context) error {
 			// A store without a version key predates versioning: format 0.
 			format, parseErr = 0, nil
 		}
-		if parseErr != nil || format > store_kvkey.FormatVersion {
-			return errors.New("source table is not a supported Volume format (0 through " + strconv.Itoa(store_kvkey.FormatVersion) + ")")
+		if parseErr != nil || format > store_kvkey.FormatReadable {
+			return errors.New("source table is not a supported Volume format (0 through " + strconv.Itoa(store_kvkey.FormatReadable) + ")")
 		}
 		if format < 7 {
 			legacy = format + 1

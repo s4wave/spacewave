@@ -200,17 +200,29 @@ const (
 	// as Records.holesOpen describes. An absent record claims nothing.
 	// Not 'h', which the old reference graph used and its sweep deletes.
 	kindHolesClear byte = 'z'
+	// kindHeld keys the held-only children of a block by the block, written
+	// only on format 13 stores when a block's list carries listMarkHeld. Its
+	// value packs the sorted, distinct held-only block keys, a subset of the
+	// union stored in kindChildren.
+	kindHeld byte = 'j'
+	// kindPending keys an absent walk child declared pending by a parent-first
+	// writer on a format 13 store, by the child block. Its value is the
+	// big-endian process open epoch that declared it.
+	kindPending byte = 't'
+	// kindForeign keys an absent held-only child never born on this Volume on
+	// a format 13 store, by the child block. It holds no value and is revoked
+	// on birth, a walk edge, or when its last namer releases it.
+	kindForeign byte = '1'
+	// kindPeer keys an absent walk child declared peer-held by a fill or
+	// read-through writer on a format 13 store, by the child block. Its value
+	// is empty while peer-held, or peerMissing once every peer answered
+	// not-found.
+	kindPeer byte = '2'
+	// kindHoleNamer keys a marked list P that names a hole or pending child H
+	// on a format 13 store, by H followed by P. It holds no value. Keeping
+	// namers under their own kind avoids any prefix collision with kindHole.
+	kindHoleNamer byte = '3'
 )
-
-// LiveKinds are the kinds format 12 writes, one per constant above. No
-// kind a format upgrade deletes may be among them, or the upgrade would
-// delete live records.
-var LiveKinds = []byte{
-	kindChildren, kindCount, kindRoot, kindUpLog, kindDownLog, kindQueue,
-	kindProof, kindState, kindLogHeads, kindLease, kindLeaseRoot, kindHole, kindParked, kindReleased,
-	kindFront, kindUnmarked, kindUnmarkedCount, kindAdoptBorn, kindAdoptRoot,
-	kindReleasePage, kindRevivePage, kindRewritten, kindPopMark, kindAddRev, kindHolesClear,
-}
 
 // ListVerifierRevision identifies the verifier whose list and walk certificates
 // the settle trusts. Raise it whenever exact decoding, type resolution or list
@@ -221,6 +233,10 @@ const ListVerifierRevision = 2
 // listMark begins a list certified by this verifier.
 // The two zero bytes distinguish it from a legacy mark followed by block keys.
 var listMark = []byte{0, 0, ListVerifierRevision}
+
+// listMarkHeld begins a list certified by this verifier on a format 13 store
+// that also carries at least one held-only child in kindHeld.
+var listMarkHeld = []byte{0, 0, ListVerifierRevision, 'h'}
 
 // flipMark certifies the writer that atomically flipped a proved generation.
 // A run-completion mark alone is insufficient: older writers can accept it
@@ -245,13 +261,6 @@ var (
 	// A block key is never empty, so no block's entry has this key.
 	runComplete = []byte{}
 )
-
-// Format9Kinds are the kinds store format 9 or an older one wrote that format
-// 10 neither writes nor reads: the journal ('J'), cascade records ('C'), the
-// fill records and marks ('F', 'L', 'N', 'M'), the up index ('U'), and the
-// retired verified, landed, reached and suspect marks ('V', 'W', 'K', 'Z'). The
-// format upgrade deletes them in slices. None is a block or a block's bytes.
-var Format9Kinds = []byte{'J', 'C', 'F', 'L', 'N', 'M', 'U', 'V', 'W', 'K', 'Z'}
 
 // format9PopMark is the key, after the prefix, of format 9's pop mark, which
 // shared its kind with the old reference graph's 'p' records, so the sweep
@@ -430,6 +439,21 @@ type Records struct {
 	// park's unpark, owe a recount instead of logging the children's ups,
 	// as RecountOnRewrite describes.
 	recount bool
+	// heldFormat reports that the Volume is stamped at store format 13,
+	// enabling held-only sidecars, Foreign/peer-held/pending records, the
+	// hole namer index, and single-transaction write-off. Format 12 stores
+	// leave this false and run the format 12 paths unchanged.
+	heldFormat bool
+}
+
+// SetHeldFormat enables format 13 record handling on r when enabled is true.
+func (r *Records) SetHeldFormat(enabled bool) {
+	r.heldFormat = enabled
+}
+
+// HeldFormat reports whether r runs format 13 record paths.
+func (r *Records) HeldFormat() bool {
+	return r.heldFormat
 }
 
 // RecountOnRewrite makes the transaction's list rewrites and released
@@ -590,6 +614,9 @@ func listMarked(value []byte) bool {
 func listKeys(value []byte) []byte {
 	// Read the payload of a versioned mark, regardless of its revision.
 	if len(value) >= 3 && value[0] == 0 && value[1] == 0 {
+		if len(value) >= 4 && value[3] == 'h' {
+			return value[4:]
+		}
 		return value[3:]
 	}
 
@@ -600,10 +627,15 @@ func listKeys(value []byte) []byte {
 	return value
 }
 
+// listHasHeldMark reports whether value carries listMarkHeld for this verifier.
+func listHasHeldMark(value []byte) bool {
+	return bytes.HasPrefix(value, listMarkHeld)
+}
+
 // DeleteChildren deletes the child list of ref, which frees it in the liveness
-// sense.
+// sense, and deletes its kindHeld sidecar on format 13 stores.
 func (r *Records) DeleteChildren(ctx context.Context, ref *block.BlockRef) error {
-	return r.tx.Delete(ctx, r.key(kindChildren, BlockKey(ref)))
+	return r.deleteChildrenAndHeld(ctx, BlockKey(ref))
 }
 
 // ScanChildren calls fn with each child list in key order. The audit's release
@@ -1454,6 +1486,16 @@ func (r *Records) addRev(ctx context.Context) (uint64, error) {
 // holeWrittenOff is the value of a hole key an operator wrote off.
 var holeWrittenOff = []byte{'w'}
 
+// holeRecovered is the value of a hole key written by RecoverPending after a
+// crash left a pending child behind. It is not written off and holds the flip
+// until a put stores the block or an operator writes it off.
+var holeRecovered = []byte{'r'}
+
+// peerMissing is the value of a kindPeer key once every peer answered
+// not-found for the block. It does not hold the flip and can be promoted to a
+// hole by an operator command.
+var peerMissing = []byte{'m'}
+
 // writeOffHole writes off the hole at key, and reports whether a hole
 // record exists there. A hole written off already keeps its value.
 //
@@ -1474,11 +1516,22 @@ var holeWrittenOff = []byte{'w'}
 //
 // Cost: three point reads and two writes, in an operator's transaction.
 func (r *Records) writeOffHole(ctx context.Context, key []byte) (bool, error) {
-	// Require the hole record, and refuse one the front holds.
-	hole, err := r.tx.Exists(ctx, r.key(kindHole, key))
+	// Require the hole record; a hole already written off is idempotent.
+	val, hole, err := r.tx.Get(ctx, r.key(kindHole, key))
 	if err != nil || !hole {
 		return false, err
 	}
+	if bytes.Equal(val, holeWrittenOff) {
+		return true, nil
+	}
+
+	// Format 13 checks the hole's namer index in this same transaction so
+	// Land and write-off serialize without scanning every list.
+	if r.heldFormat {
+		return r.writeOffHoleHeld(ctx, key)
+	}
+
+	// Format 12 refuses a hole the settle front holds.
 	front, err := r.tx.Exists(ctx, r.key(kindFront, key))
 	if err != nil {
 		return true, err
@@ -1488,6 +1541,55 @@ func (r *Records) writeOffHole(ctx context.Context, key []byte) (bool, error) {
 	}
 
 	// Write it off, raising the add revision as every hole write does.
+	if err := r.raiseAddRev(ctx); err != nil {
+		return true, err
+	}
+	return true, r.tx.Set(ctx, r.key(kindHole, key), holeWrittenOff)
+}
+
+// writeOffHoleHeld performs the format 13 single-transaction write-off: it
+// requires HeldUpgrade.Done, reads every namer entry under kindHoleNamer/<key>,
+// refuses with ErrHoleOwed if any marked list still names key, drops stale
+// namer entries, deletes any residual front key, and writes holeWrittenOff.
+func (r *Records) writeOffHoleHeld(ctx context.Context, key []byte) (bool, error) {
+	// Require the format 13 owe pass to have completed so pre-stamp lists
+	// cannot lack namer entries.
+	state, err := r.GetState(ctx)
+	if err != nil {
+		return true, err
+	}
+	if !state.GetHeldUpgrade().GetDone() {
+		return true, ErrHeldUpgradeIncomplete
+	}
+
+	// Inspect every namer entry for key; collect stale entries to delete.
+	prefix := r.key(kindHoleNamer, key)
+	var stale [][]byte
+	err = r.scan(ctx, prefix, nil, func(parentKey []byte, _ func() ([]byte, error)) (bool, error) {
+		// Refuse when the namer still exists, is marked, and names key.
+		listVal, exists, err := r.tx.Get(ctx, r.key(kindChildren, parentKey))
+		if err != nil {
+			return false, err
+		}
+		if exists && listMarked(listVal) && containsChildren(listKeys(listVal), key) {
+			return false, ErrHoleOwed
+		}
+		stale = append(stale, bytes.Clone(append(bytes.Clone(prefix), parentKey...)))
+		return true, nil
+	})
+	if err != nil {
+		return true, err
+	}
+
+	// Drop stale namer entries and any residual front key, then write off.
+	for _, k := range stale {
+		if err := r.tx.Delete(ctx, k); err != nil {
+			return true, err
+		}
+	}
+	if err := r.tx.Delete(ctx, r.key(kindFront, key)); err != nil {
+		return true, err
+	}
 	if err := r.raiseAddRev(ctx); err != nil {
 		return true, err
 	}

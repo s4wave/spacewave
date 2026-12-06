@@ -96,9 +96,9 @@ func checkImageFormat(ctx context.Context, db *s4db.DB) error {
 		return err
 	}
 
-	// Accept only this build's format.
+	// Accept only formats this build reads.
 	version, err := store_kvkey.ParseFormatVersion(data)
-	if err != nil || !found || version != store_kvkey.FormatVersion {
+	if err != nil || !found || version < store_kvkey.FormatVersion || version > store_kvkey.FormatReadable {
 		return errors.Join(errors.New("unsupported image store format; store preserved"), err)
 	}
 	return nil

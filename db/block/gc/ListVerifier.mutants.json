@@ -228,11 +228,33 @@
     "name": "a write-off gives up a W the front owes or a marked list names",
     "replace": [
       [
-        "  /\\ ~s.wfront /\\ ~(s.list = Current /\\ s.wlisted)\n  /\\ s' = [s EXCEPT !.woff",
+        "  /\\ ~s.wfront /\\ ~(s.wnamer /\\ s.list = Current /\\ s.wlisted)\n  /\\ s' = [s EXCEPT !.woff",
         "  /\\ s' = [s EXCEPT !.woff"
       ]
     ],
     "expect": "ChildSurvives",
+    "config": "ListVerifier.cfg"
+  },
+  {
+    "name": "the write-off runs before the owe pass is done",
+    "replace": [
+      [
+        "  /\\ ~s.wheld /\\ ~s.woff /\\ s.oweDone\n",
+        "  /\\ ~s.wheld /\\ ~s.woff\n"
+      ]
+    ],
+    "expect": "ChildSurvives",
+    "config": "ListVerifier.cfg"
+  },
+  {
+    "name": "the owe pass omits recording the hole namer entry",
+    "replace": [
+      [
+        "                    !.wnamer = @ \\/ (s.list = Current /\\ s.wlisted),\n",
+        "                    !.wnamer = @,\n"
+      ]
+    ],
+    "expect": "HoleNamersComplete",
     "config": "ListVerifier.cfg"
   }
 ]

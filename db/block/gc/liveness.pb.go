@@ -365,6 +365,15 @@ type LivenessState struct {
 	// until a switch-on recounts.
 	ReviveNext uint64 `protobuf:"varint,27,opt,name=revive_next,json=reviveNext,proto3" json:"reviveNext,omitempty"`
 	ReviveEnd  uint64 `protobuf:"varint,28,opt,name=revive_end,json=reviveEnd,proto3" json:"reviveEnd,omitempty"`
+	// OpenEpoch counts writable opens of a format 13 store across processes. The
+	// first writable open in a process increments it; pending child declarations
+	// record it so RecoverPending after a crash turns older epochs' pending
+	// children into recovered holes. Zero on format 12 stores.
+	OpenEpoch uint64 `protobuf:"varint,29,opt,name=open_epoch,json=openEpoch,proto3" json:"openEpoch,omitempty"`
+	// HeldUpgrade tracks the background owe pass on a format 13 store that
+	// establishes front pushes and hole namer entries for pre-stamp lists. Unset
+	// on format 12 stores.
+	HeldUpgrade *HeldUpgrade `protobuf:"bytes,30,opt,name=held_upgrade,json=heldUpgrade,proto3" json:"heldUpgrade,omitempty"`
 }
 
 func (x *LivenessState) Reset() {
@@ -490,6 +499,67 @@ func (x *LivenessState) GetReviveEnd() uint64 {
 		return x.ReviveEnd
 	}
 	return 0
+}
+
+func (x *LivenessState) GetOpenEpoch() uint64 {
+	if x != nil {
+		return x.OpenEpoch
+	}
+	return 0
+}
+
+func (x *LivenessState) GetHeldUpgrade() *HeldUpgrade {
+	if x != nil {
+		return x.HeldUpgrade
+	}
+	return nil
+}
+
+// HeldUpgrade records the progress of the format 13 background owe pass.
+type HeldUpgrade struct {
+	unknownFields []byte
+	// Cursor is the last kindChildren key finished by the owe pass.
+	Cursor []byte `protobuf:"bytes,1,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	// Child is the last child key processed inside a split large list.
+	Child []byte `protobuf:"bytes,2,opt,name=child,proto3" json:"child,omitempty"`
+	// Done is true once the owe pass has walked every list in the Volume.
+	Done bool `protobuf:"varint,3,opt,name=done,proto3" json:"done,omitempty"`
+	// Generation is the generation in which the owe pass began pushing.
+	Generation Generation `protobuf:"varint,4,opt,name=generation,proto3" json:"generation,omitempty"`
+}
+
+func (x *HeldUpgrade) Reset() {
+	*x = HeldUpgrade{}
+}
+
+func (*HeldUpgrade) ProtoMessage() {}
+
+func (x *HeldUpgrade) GetCursor() []byte {
+	if x != nil {
+		return x.Cursor
+	}
+	return nil
+}
+
+func (x *HeldUpgrade) GetChild() []byte {
+	if x != nil {
+		return x.Child
+	}
+	return nil
+}
+
+func (x *HeldUpgrade) GetDone() bool {
+	if x != nil {
+		return x.Done
+	}
+	return false
+}
+
+func (x *HeldUpgrade) GetGeneration() Generation {
+	if x != nil {
+		return x.Generation
+	}
+	return Generation_GENERATION_SETTLED
 }
 
 // AdoptCursor is the position of an adoption and what it has counted so
@@ -724,9 +794,11 @@ func (m *LivenessState) CloneVT() *LivenessState {
 	r.LogHeads = m.LogHeads
 	r.ReviveNext = m.ReviveNext
 	r.ReviveEnd = m.ReviveEnd
+	r.OpenEpoch = m.OpenEpoch
 	r.Release = protobuf_go_lite.CloneVTValue(m.Release)
 	r.ObsoleteKinds = protobuf_go_lite.CloneBytes(m.ObsoleteKinds)
 	r.AdoptCursor = protobuf_go_lite.CloneVTValue(m.AdoptCursor)
+	r.HeldUpgrade = protobuf_go_lite.CloneVTValue(m.HeldUpgrade)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -734,6 +806,25 @@ func (m *LivenessState) CloneVT() *LivenessState {
 }
 
 func (m *LivenessState) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *HeldUpgrade) CloneVT() *HeldUpgrade {
+	if m == nil {
+		return (*HeldUpgrade)(nil)
+	}
+	r := new(HeldUpgrade)
+	r.Done = m.Done
+	r.Generation = m.Generation
+	r.Cursor = protobuf_go_lite.CloneBytes(m.Cursor)
+	r.Child = protobuf_go_lite.CloneBytes(m.Child)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *HeldUpgrade) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -924,11 +1015,46 @@ func (this *LivenessState) EqualVT(that *LivenessState) bool {
 	if this.ReviveEnd != that.ReviveEnd {
 		return false
 	}
+	if this.OpenEpoch != that.OpenEpoch {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.HeldUpgrade, that.HeldUpgrade) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *LivenessState) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*LivenessState)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *HeldUpgrade) EqualVT(that *HeldUpgrade) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Cursor, that.Cursor) {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Child, that.Child) {
+		return false
+	}
+	if this.Done != that.Done {
+		return false
+	}
+	if this.Generation != that.Generation {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *HeldUpgrade) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*HeldUpgrade)
 	if !ok {
 		return false
 	}
@@ -1333,6 +1459,16 @@ func (x *LivenessState) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("reviveEnd")
 		s.WriteUint64(x.ReviveEnd)
 	}
+	if x.OpenEpoch != 0 || s.HasField("openEpoch") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("openEpoch")
+		s.WriteUint64(x.OpenEpoch)
+	}
+	if x.HeldUpgrade != nil || s.HasField("heldUpgrade") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("heldUpgrade")
+		x.HeldUpgrade.MarshalProtoJSON(s.WithField("heldUpgrade"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1409,12 +1545,88 @@ func (x *LivenessState) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "revive_end", "reviveEnd":
 			s.AddField("revive_end")
 			x.ReviveEnd = s.ReadUint64()
+		case "open_epoch", "openEpoch":
+			s.AddField("open_epoch")
+			x.OpenEpoch = s.ReadUint64()
+		case "held_upgrade", "heldUpgrade":
+			if s.ReadNil() {
+				x.HeldUpgrade = nil
+				return
+			}
+			x.HeldUpgrade = &HeldUpgrade{}
+			x.HeldUpgrade.UnmarshalProtoJSON(s.WithField("held_upgrade", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the LivenessState from JSON.
 func (x *LivenessState) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the HeldUpgrade message to JSON.
+func (x *HeldUpgrade) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Cursor) > 0 || s.HasField("cursor") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("cursor")
+		s.WriteBytes(x.Cursor)
+	}
+	if len(x.Child) > 0 || s.HasField("child") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("child")
+		s.WriteBytes(x.Child)
+	}
+	if x.Done || s.HasField("done") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("done")
+		s.WriteBool(x.Done)
+	}
+	if x.Generation != 0 || s.HasField("generation") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("generation")
+		x.Generation.MarshalProtoJSON(s)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the HeldUpgrade to JSON.
+func (x *HeldUpgrade) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the HeldUpgrade message from JSON.
+func (x *HeldUpgrade) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "cursor":
+			s.AddField("cursor")
+			x.Cursor = s.ReadBytes()
+		case "child":
+			s.AddField("child")
+			x.Child = s.ReadBytes()
+		case "done":
+			s.AddField("done")
+			x.Done = s.ReadBool()
+		case "generation":
+			s.AddField("generation")
+			x.Generation.UnmarshalProtoJSON(s)
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the HeldUpgrade from JSON.
+func (x *HeldUpgrade) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -1733,6 +1945,25 @@ func (m *LivenessState) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.HeldUpgrade != nil {
+		size, err := m.HeldUpgrade.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xf2
+	}
+	if m.OpenEpoch != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.OpenEpoch))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xe8
+	}
 	if m.ReviveEnd != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ReviveEnd))
 		i--
@@ -1851,6 +2082,58 @@ func (m *LivenessState) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Adoption))
 		i--
 		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *HeldUpgrade) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *HeldUpgrade) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *HeldUpgrade) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Generation != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Generation))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.Done {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Done)
+		i--
+		dAtA[i] = 0x18
+	}
+	if len(m.Child) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Child)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Cursor) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Cursor)
+		i--
+		dAtA[i] = 0xa
 	}
 	return len(dAtA) - i, nil
 }
@@ -2059,6 +2342,25 @@ func (m *LivenessState) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(2, m.LogHeads)
 	n += protobuf_go_lite.SizeVarintNonZero(2, m.ReviveNext)
 	n += protobuf_go_lite.SizeVarintNonZero(2, m.ReviveEnd)
+	n += protobuf_go_lite.SizeVarintNonZero(2, m.OpenEpoch)
+	if m.HeldUpgrade != nil {
+		l = m.HeldUpgrade.SizeVT()
+		n += protobuf_go_lite.SizeMessage(2, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *HeldUpgrade) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Cursor)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Child)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Done)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Generation)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2228,10 +2530,47 @@ func (x *LivenessState) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "revive_end")
 		protobuf_go_lite.TextWriteUint(&sb, x.ReviveEnd)
 	}
+	if x.OpenEpoch != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "open_epoch")
+		protobuf_go_lite.TextWriteUint(&sb, x.OpenEpoch)
+	}
+	if x.HeldUpgrade != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "held_upgrade")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.HeldUpgrade)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *LivenessState) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *HeldUpgrade) MarshalProtoText() string {
+	if x == nil {
+		return "HeldUpgrade {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "HeldUpgrade")
+	if len(x.Cursor) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "cursor")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Cursor)
+	}
+	if len(x.Child) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "child")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Child)
+	}
+	if x.Done != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "done")
+		protobuf_go_lite.TextWriteBool(&sb, x.Done)
+	}
+	if x.Generation != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "generation")
+		protobuf_go_lite.TextWriteStringer(&sb, Generation(x.Generation))
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *HeldUpgrade) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -2635,6 +2974,110 @@ func (m *LivenessState) UnmarshalVT(dAtA []byte) error {
 			}
 			m.ReviveEnd = 0
 			m.ReviveEnd, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 29:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OpenEpoch", wireType)
+			}
+			m.OpenEpoch = 0
+			m.OpenEpoch, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 30:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HeldUpgrade", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.HeldUpgrade == nil {
+				m.HeldUpgrade = &HeldUpgrade{}
+			}
+			if err := m.HeldUpgrade.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *HeldUpgrade) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: HeldUpgrade: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: HeldUpgrade: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Cursor", wireType)
+			}
+			m.Cursor, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Cursor, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Child", wireType)
+			}
+			m.Child, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Child, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Done", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Done = bool(v)
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Generation", wireType)
+			}
+			m.Generation = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Generation = Generation(_v)
 			if err != nil {
 				return err
 			}

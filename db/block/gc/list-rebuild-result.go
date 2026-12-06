@@ -101,7 +101,10 @@ func (res *ListRebuildResult) compareMarked(p pendingList, value []byte) (bool, 
 	if err != nil {
 		return false, err
 	}
-	gained := appendGained(nil, old, union)
+	gained, err := appendGained(nil, old, union)
+	if err != nil {
+		return false, err
+	}
 	if len(gained) == 0 {
 		res.MarkedMatched++
 		return false, nil

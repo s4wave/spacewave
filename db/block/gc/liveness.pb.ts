@@ -317,6 +317,19 @@ export interface LivenessState {
    */
   reviveNext?: bigint
   reviveEnd?: bigint
+  /**
+   * OpenEpoch counts writable opens of a format 13 store across processes. The
+   * first writable open in a process increments it; pending child declarations
+   * record it so RecoverPending after a crash turns older epochs' pending
+   * children into recovered holes. Zero on format 12 stores.
+   */
+  openEpoch?: bigint
+  /**
+   * HeldUpgrade tracks the background owe pass on a format 13 store that
+   * establishes front pushes and hole namer entries for pre-stamp lists. Unset
+   * on format 12 stores.
+   */
+  heldUpgrade?: HeldUpgrade
 }
 
 export const LivenessState: MessageType<LivenessState> =
@@ -340,8 +353,42 @@ export const LivenessState: MessageType<LivenessState> =
       [26, 'log_heads', 8],
       [27, 'revive_next', 4],
       [28, 'revive_end', 4],
+      [29, 'open_epoch', 4],
+      [30, 'held_upgrade', 11, 0, HeldUpgrade.codec],
     ],
   )
+
+/**
+ * HeldUpgrade records the progress of the format 13 background owe pass.
+ *
+ * @generated from message block.gc.HeldUpgrade
+ */
+export interface HeldUpgrade {
+  /**
+   * Cursor is the last kindChildren key finished by the owe pass.
+   */
+  cursor?: Uint8Array
+  /**
+   * Child is the last child key processed inside a split large list.
+   */
+  child?: Uint8Array
+  /**
+   * Done is true once the owe pass has walked every list in the Volume.
+   */
+  done?: boolean
+  /**
+   * Generation is the generation in which the owe pass began pushing.
+   */
+  generation?: Generation
+}
+
+export const HeldUpgrade: MessageType<HeldUpgrade> =
+  /* @__PURE__ */ createMessageType<HeldUpgrade>('block.gc.HeldUpgrade', () => [
+    [1, 'cursor', 12],
+    [2, 'child', 12],
+    [3, 'done', 8],
+    [4, 'generation', 14, 0, Generation_Enum],
+  ])
 
 /**
  * AdoptCursor is the position of an adoption and what it has counted so

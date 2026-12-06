@@ -46,6 +46,18 @@ func (d *Domain) SupportsAtomicCommit() bool {
 	return true
 }
 
+// SerializesWriters reports true: paylog serializes write transactions under
+// its writer PrioMutex and runs under an exclusive browser Web Lock.
+func (d *Domain) SerializesWriters() bool {
+	return true
+}
+
+// OwnsWriter reports true: one runtime holds the device through an exclusive
+// Web Lock.
+func (d *Domain) OwnsWriter() bool {
+	return true
+}
+
 // Sync makes every completed ordered commit durable, publishing the pending
 // blocks.
 func (d *Domain) Sync(ctx context.Context) error {

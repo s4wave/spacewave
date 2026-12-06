@@ -1008,6 +1008,9 @@ func (a *adoption) settle(ctx context.Context, rec *Records, state *LivenessStat
 		if err := rec.tx.Delete(ctx, rec.key(kindHole, r.key)); err != nil {
 			return err
 		}
+		if err := rec.deleteHoleNamers(ctx, r.key); err != nil {
+			return err
+		}
 		return rec.SetHolders(ctx, ref, 1, 0)
 	}
 	if n != 0 {

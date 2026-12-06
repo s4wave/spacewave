@@ -252,3 +252,34 @@ type ReadOnlyStore interface {
 	// ReadOnly reports whether the store refuses every write transaction.
 	ReadOnly() bool
 }
+
+// WriterIsolationStore reports cross-process write serialization and single-
+// process write ownership. A store that does not implement this interface
+// reports false for both.
+type WriterIsolationStore interface {
+	Store
+	// SerializesWriters reports whether write transactions that read and write
+	// a common key are serializable across every process that opens the store.
+	SerializesWriters() bool
+	// OwnsWriter reports whether at most one process opens this store writable
+	// from open to close.
+	OwnsWriter() bool
+}
+
+// SerializesWriters reports whether store serializes conflicting write
+// transactions across every process that opens it.
+func SerializesWriters(store Store) bool {
+	if s, ok := store.(WriterIsolationStore); ok {
+		return s.SerializesWriters()
+	}
+	return false
+}
+
+// OwnsWriter reports whether at most one process opens store writable at a
+// time.
+func OwnsWriter(store Store) bool {
+	if s, ok := store.(WriterIsolationStore); ok {
+		return s.OwnsWriter()
+	}
+	return false
+}

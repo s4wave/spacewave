@@ -9,6 +9,7 @@ import (
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
 	block_store_kvtx "github.com/s4wave/spacewave/db/block/store/kvtx"
 	"github.com/s4wave/spacewave/db/kvtx"
+	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
 	"github.com/s4wave/spacewave/db/volume"
 )
 
@@ -219,12 +220,42 @@ func (v *Volume) Audit(ctx context.Context) (block_gc.AuditResult, error) {
 // WriteOffHoles writes off the recorded hole of each block in refs, so it no
 // longer holds the settle's flip, as block_gc.WriteOffHoles describes with
 // what the write-off gives up. It writes nothing when a ref has no hole
-// record. An operator's stopped-volume command calls it.
+// record or when the settle front or a marked list names it. An operator's
+// stopped-volume command calls it.
 func (v *Volume) WriteOffHoles(ctx context.Context, refs []*block.BlockRef) (block_gc.WriteOffResult, error) {
 	if !v.HoldsRoots() {
 		return block_gc.WriteOffResult{}, block.ErrAtomicCommitUnsupported
 	}
 	return block_gc.WriteOffHoles(block.WithBackground(ctx), collectorStore{v: v}, refs)
+}
+
+// HeldDowngrade converts a stopped format 13 Volume back to format 12 by
+// stripping format 13 records, converting recovered/pending holes to plain
+// holes, rewriting held-marked lists to plain marks, and stamping format 12
+// last.
+func (v *Volume) HeldDowngrade(ctx context.Context) (block_gc.HeldDowngradeResult, error) {
+	// Require an atomic store and rewrite format 13 records to format 12.
+	if !v.HoldsRoots() {
+		return block_gc.HeldDowngradeResult{}, block.ErrAtomicCommitUnsupported
+	}
+	ctx = block.WithBackground(ctx)
+	res, err := block_gc.HeldDowngrade(ctx, collectorStore{v: v}, nil)
+	if err != nil {
+		return res, err
+	}
+
+	// Stamp format 12 last so a crash mid-downgrade can resume cleanly.
+	if err := v.withDirectAtomic(ctx, func(p *physicalTx) error {
+		vtx, err := p.store.NewTransaction(ctx, true)
+		if err != nil {
+			return err
+		}
+		return vtx.Set(ctx, v.kvKey.GetFormatVersionKey(), store_kvkey.MarshalFormatVersion(store_kvkey.FormatVersion))
+	}); err != nil {
+		return res, err
+	}
+	v.formatVersion = store_kvkey.FormatVersion
+	return res, nil
 }
 
 // ScanHoles calls fn with the block of each recorded hole and whether an

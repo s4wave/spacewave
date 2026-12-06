@@ -181,6 +181,27 @@ message LivenessState {
   // until a switch-on recounts.
   uint64 revive_next = 27;
   uint64 revive_end = 28;
+  // OpenEpoch counts writable opens of a format 13 store across processes. The
+  // first writable open in a process increments it; pending child declarations
+  // record it so RecoverPending after a crash turns older epochs' pending
+  // children into recovered holes. Zero on format 12 stores.
+  uint64 open_epoch = 29;
+  // HeldUpgrade tracks the background owe pass on a format 13 store that
+  // establishes front pushes and hole namer entries for pre-stamp lists. Unset
+  // on format 12 stores.
+  HeldUpgrade held_upgrade = 30;
+}
+
+// HeldUpgrade records the progress of the format 13 background owe pass.
+message HeldUpgrade {
+  // Cursor is the last kindChildren key finished by the owe pass.
+  bytes cursor = 1;
+  // Child is the last child key processed inside a split large list.
+  bytes child = 2;
+  // Done is true once the owe pass has walked every list in the Volume.
+  bool done = 3;
+  // Generation is the generation in which the owe pass began pushing.
+  Generation generation = 4;
 }
 
 // AdoptPhase is the pass an adoption is in. The passes run in this order.

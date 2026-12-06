@@ -124,10 +124,15 @@ func (a *debugVolumeWriteOffArgs) writeOff(ctx context.Context, le *logrus.Entry
 	var refused error
 	if len(refs) != 0 {
 		res.wrote, err = vol.WriteOffHoles(ctx, refs)
-		if err != nil && !errors.Is(err, block_gc.ErrNotHole) {
+		switch {
+		case err == nil:
+		case errors.Is(err, block_gc.ErrNotHole):
+			refused = errors.Wrap(err, "the audit found this block stored, owed on the front, or reached by no live root; nothing was written off")
+		case errors.Is(err, block_gc.ErrHoleOwed):
+			refused = errors.Wrap(err, "the settle front holds this hole or a marked list names it; nothing was written off")
+		default:
 			return res, err
 		}
-		refused = errors.Wrap(err, "the audit found this block stored, or reached by no live root; nothing was written off")
 	}
 
 	// List the holes as the write-off left them, a refused one included.

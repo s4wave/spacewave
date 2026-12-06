@@ -224,6 +224,15 @@ func (o *ObjectRef) GetBlockRefs() (map[uint32]*block.BlockRef, error) {
 	return m, nil
 }
 
+// GetHeldBlockRefs returns RootRef when BucketId is set, so a Volume holds a
+// cross-bucket root for liveness without a single-bucket walker following it.
+func (o *ObjectRef) GetHeldBlockRefs() (map[uint32]*block.BlockRef, error) {
+	if len(o.GetBucketId()) == 0 || o.GetRootRef().GetEmpty() {
+		return nil, nil
+	}
+	return map[uint32]*block.BlockRef{1: o.GetRootRef()}, nil
+}
+
 // GetBlockRefCtor returns the constructor for the block at the ref id.
 // Return nil to indicate invalid ref ID or unknown.
 func (o *ObjectRef) GetBlockRefCtor(id uint32) block.Ctor {
@@ -322,6 +331,8 @@ func (o *ObjectRef) UnmarshalProtoJSON(s *json.UnmarshalState) {
 func (o *ObjectRef) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, o)
 }
+
+var _ block.BlockWithHeldRefs = (*ObjectRef)(nil)
 
 // _ is a type assertion
 var (

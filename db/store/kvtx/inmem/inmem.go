@@ -100,8 +100,17 @@ func (s *Store) Execute(ctx context.Context) error {
 // not process-persistent durability.
 func (s *Store) SupportsAtomicCommit() bool { return true }
 
+// SerializesWriters reports true: writers serialize under writers PrioMutex
+// within one process.
+func (s *Store) SerializesWriters() bool { return true }
+
+// OwnsWriter reports true: an in-memory store lives in one process by
+// construction.
+func (s *Store) OwnsWriter() bool { return true }
+
 // _ is a type assertion
 var (
-	_ kvtx.Store            = (*Store)(nil)
-	_ kvtx.WriterQueueStore = (*Store)(nil)
+	_ kvtx.Store                = (*Store)(nil)
+	_ kvtx.WriterQueueStore     = (*Store)(nil)
+	_ kvtx.WriterIsolationStore = (*Store)(nil)
 )

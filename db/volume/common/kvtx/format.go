@@ -91,12 +91,12 @@ func upgradeFormat(ctx context.Context, store kvtx.Store, keys *store_kvkey.KVKe
 		}
 	}
 
-	// Use the version found by the writer when initialization raced another open.
-	if version == store_kvkey.FormatVersion {
+	// Accept stores at FormatVersion through FormatReadable.
+	if version >= store_kvkey.FormatVersion && version <= store_kvkey.FormatReadable {
 		return version, false, nil
 	}
-	if version > store_kvkey.FormatVersion {
-		return 0, false, volume.Permanent(errors.Errorf("store format version %d is newer than supported version %d", version, store_kvkey.FormatVersion))
+	if version > store_kvkey.FormatReadable {
+		return 0, false, volume.Permanent(errors.Errorf("store format version %d is newer than supported version %d", version, store_kvkey.FormatReadable))
 	}
 
 	// Leave a store with data as it was when this build may not upgrade it.
