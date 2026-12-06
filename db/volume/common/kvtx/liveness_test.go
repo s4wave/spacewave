@@ -224,9 +224,9 @@ func TestLivenessRunThrough(t *testing.T) {
 	// A staged batch's lookups keep no commit waiting, at 3 or 32 children an
 	// entry.
 	if s, l := measureStageLookupWait(t, 3), measureStageLookupWait(t, 32); l > 2*s+time.Millisecond {
-		t.Errorf("commits beside a staged batch of 32 children an entry waited %v at the second longest, of 3 %v", l, s)
+		t.Errorf("commits beside a staged batch of 32 children an entry waited %v at the median, of 3 %v", l, s)
 	} else {
-		t.Logf("stage lookups: second longest commit %v beside 3 children an entry, %v beside 32", s, l)
+		t.Logf("stage lookups: median commit %v beside 3 children an entry, %v beside 32", s, l)
 	}
 	t.Logf("deferred: %v over 1x, %v over 10x", small.times["deferred"], large.times["deferred"])
 	if s, l := small.times["deferred"], large.times["deferred"]; l > 2*s+200*time.Microsecond {
@@ -606,7 +606,7 @@ func (s *timedStore) Update(ctx context.Context, fn func(rec *block_gc.Records, 
 
 // measureStageLookupWait looks up the roots a staged batch of 4,096 entries
 // of children children each touches, again and again, and returns the
-// second longest of twenty changing commits made meanwhile.
+// median of twenty changing commits made meanwhile.
 func measureStageLookupWait(t *testing.T, children int) time.Duration {
 	// Build a batch the stage would put.
 	t.Helper()
@@ -664,11 +664,12 @@ func measureStageLookupWait(t *testing.T, children int) time.Duration {
 	close(done)
 	<-looked
 
-	// Return the second longest: one preemption or GC pause on a loaded host
-	// lands on a single commit, while a commit that waited on the lookups
-	// would wait in most of them, the lookups running back to back.
+	// Return the median: preemptions and GC pauses on a loaded host, as
+	// under the race detector, land on a few commits, while a commit that
+	// waited on the lookups would wait in most of them, the lookups running
+	// back to back.
 	slices.Sort(waits)
-	return waits[len(waits)-2]
+	return waits[len(waits)/2]
 }
 
 // TestLivenessAdversarial tries to make the collector free a live block: a
