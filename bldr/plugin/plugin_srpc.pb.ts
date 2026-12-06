@@ -13,6 +13,8 @@ import {
   LoadPluginResponse,
   PrepareUpdateRequest,
   PrepareUpdateResponse,
+  ResolveWebEntryRequest,
+  ResolveWebEntryResponse,
   WatchPluginStatusRequest,
   WatchPluginStatusResponse,
 } from './plugin.pb.js'
@@ -114,6 +116,18 @@ export const PluginHostDefinition = {
       O: WatchPluginStatusResponse,
       kind: MethodKind.ServerStreaming,
     },
+    /**
+     * ResolveWebEntry resolves a web module of the current plugin build to the
+     * path a browser imports it from.
+     *
+     * @generated from rpc bldr.plugin.PluginHost.ResolveWebEntry
+     */
+    ResolveWebEntry: {
+      name: 'ResolveWebEntry',
+      I: ResolveWebEntryRequest,
+      O: ResolveWebEntryResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -192,6 +206,17 @@ export interface PluginHost {
     request: WatchPluginStatusRequest,
     abortSignal?: AbortSignal,
   ): MessageStream<WatchPluginStatusResponse>
+
+  /**
+   * ResolveWebEntry resolves a web module of the current plugin build to the
+   * path a browser imports it from.
+   *
+   * @generated from rpc bldr.plugin.PluginHost.ResolveWebEntry
+   */
+  ResolveWebEntry(
+    request: ResolveWebEntryRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ResolveWebEntryResponse>
 }
 
 /**
@@ -275,6 +300,18 @@ export interface PluginHostHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): MessageStream<WatchPluginStatusResponse>
+
+  /**
+   * ResolveWebEntry resolves a web module of the current plugin build to the
+   * path a browser imports it from.
+   *
+   * @generated from rpc bldr.plugin.PluginHost.ResolveWebEntry
+   */
+  ResolveWebEntry(
+    request: ResolveWebEntryRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<ResolveWebEntryResponse>
 }
 
 export const PluginHostServiceName = PluginHostDefinition.typeName
@@ -291,6 +328,7 @@ export class PluginHostClient implements PluginHost {
     this.PluginRpc = this.PluginRpc.bind(this)
     this.PluginFsRpc = this.PluginFsRpc.bind(this)
     this.WatchPluginStatus = this.WatchPluginStatus.bind(this)
+    this.ResolveWebEntry = this.ResolveWebEntry.bind(this)
   }
   /**
    * GetPluginInfo returns the information for the current plugin.
@@ -410,6 +448,26 @@ export class PluginHostClient implements PluginHost {
       abortSignal || undefined,
     )
     return buildDecodeMessageTransform(WatchPluginStatusResponse)(result)
+  }
+
+  /**
+   * ResolveWebEntry resolves a web module of the current plugin build to the
+   * path a browser imports it from.
+   *
+   * @generated from rpc bldr.plugin.PluginHost.ResolveWebEntry
+   */
+  async ResolveWebEntry(
+    request: ResolveWebEntryRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ResolveWebEntryResponse> {
+    const requestMsg = ResolveWebEntryRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      PluginHostDefinition.methods.ResolveWebEntry.name,
+      ResolveWebEntryRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return ResolveWebEntryResponse.fromBinary(result)
   }
 }
 /**

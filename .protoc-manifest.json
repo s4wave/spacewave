@@ -168,7 +168,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/secret": {
-          "hash": "2651fb4ff31dd7266402119f8d7d9e126783125acfae378cfd6ae7ee19f4a2d0",
+          "hash": "1f3173b0eac55247952b722af3f768c191728fb74362f78d9772e0627cbe0e53",
           "generatedFiles": [
             "sdk/secret/secret_pb2.py",
             "sdk/secret/secret_pb2.pyi",
@@ -547,7 +547,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/plugin": {
-          "hash": "f7d5602e3efe165b787415499ed1c1c96e65dd391f9cf9e3a231d2924a560684",
+          "hash": "da54d81644bffd1322da661a75e463025d997a5111604c7e329504ebf364dfaf",
           "generatedFiles": [
             "bldr/plugin/plugin.pb.go",
             "bldr/plugin/plugin.pb.ts",

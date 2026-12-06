@@ -320,8 +320,7 @@ func (f *FrontendService) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	env := f.active.Load()
 
 	// Redirect entrypoint paths to the session's route prefix.
-	if env != nil && env.ctx.Err() == nil && strings.HasPrefix(req.URL.Path, "/b/fe/entrypoint/") {
-		entrypoint := strings.TrimPrefix(req.URL.Path, "/b/fe/entrypoint/")
+	if entrypoint, ok := strings.CutPrefix(req.URL.Path, frontend.EntrypointRoutePrefix); ok && env != nil && env.ctx.Err() == nil {
 		if !slices.Contains(env.result.GetSession().GetEntrypoints(), entrypoint) {
 			http.NotFound(rw, req)
 			return

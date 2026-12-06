@@ -6,11 +6,7 @@ import {
 } from '@aptre/bldr-sdk/resource/client.js'
 import { ResourceServiceClient } from '@aptre/bldr-sdk/resource/resource_srpc.pb.js'
 
-import { frontendBindingPath } from '../../bldr/frontend/binding.js'
-import type { Binding } from '../../bldr/frontend/frontend.pb.js'
 import { ActivationDefinition } from '../../bldr/plugin/plugin_srpc.pb.js'
-import { buildFSHandle } from '../../db/unixfs/rpc/client/fs-handle.js'
-import { FSCursorServiceClient } from '../../db/unixfs/rpc/rpc_srpc.pb.js'
 import { Hash } from '../../net/hash/hash.pb.js'
 import { base58Encode } from '../../net/peer/base58.js'
 import { ViewerSurface } from '../viewer/registry/registry.pb.js'
@@ -131,7 +127,6 @@ export function defineViewerPlugin(
                 scriptPath: await resolveViewerPath(
                   api,
                   viewer.entry,
-                  manifestRoot,
                   lifetime,
                 ),
                 surface: ViewerSurface.WEB,
@@ -161,40 +156,17 @@ export function defineViewerPlugin(
 }
 
 /**
- * resolveViewerPath returns the script path of a viewer module: its frontend
- * service binding when the build serves one, or the immutable asset of the
- * manifest at manifestRoot.
+ * resolveViewerPath returns the path a browser imports the viewer module entry
+ * of the running build from. The plugin host reads the build manifest.
  */
 export async function resolveViewerPath(
   api: BackendAPI,
   entry: string,
-  manifestRoot: string,
   signal: AbortSignal,
 ): Promise<string> {
-  // Read the plugin's Vite manifest from its assets.
-  const service = new FSCursorServiceClient(api.client, {
-    service: 'plugin-assets/unixfs.rpc.FSCursorService',
-  })
-  using root = await buildFSHandle(service, signal)
-  const result = await root.lookupPath(signal, 'v/b/fe/.vite/manifest.json')
-  using manifest = result.handle
-  const size = await manifest.getSize(signal)
-  const { data } = await manifest.readAt(signal, 0n, size)
-  const entries = JSON.parse(new TextDecoder().decode(data)) as Record<
-    string,
-    { frontendBinding?: Binding; file?: string }
-  >
-
-  // Prefer the frontend binding, then the built asset.
-  const asset = entries[entry.replace(/^\.\//, '')]
-  if (asset?.frontendBinding) return frontendBindingPath(asset.frontendBinding)
-  if (!asset?.file) {
-    throw new Error(`Viewer ${entry} is absent from the build manifest`)
-  }
-  return api.utils.pluginAssetHttpPath(
-    `${api.startInfo.pluginId!}/manifest/${manifestRoot}`,
-    `v/b/fe/${asset.file}`,
-  )
+  const { scriptPath } = await api.pluginHost.ResolveWebEntry({ entry }, signal)
+  if (!scriptPath) throw new Error(`Viewer ${entry} has no script path`)
+  return scriptPath
 }
 
 /** waitForAbort resolves when signal aborts. */

@@ -1,6 +1,10 @@
 package bldr_frontend
 
-import "testing"
+import (
+	"net/url"
+	"strings"
+	"testing"
+)
 
 // TestRouteService keeps each attachment's modules on its originating service.
 func TestRouteService(t *testing.T) {
@@ -25,5 +29,25 @@ func TestRouteService(t *testing.T) {
 		if _, err := RouteService(invalid); err == nil {
 			t.Fatalf("accepted invalid module route %q", invalid)
 		}
+	}
+}
+
+// TestBindingPath keeps a bound entrypoint addressable at the route the
+// project frontend decodes, whatever characters its path segments contain.
+func TestBindingPath(t *testing.T) {
+	const entrypoint = "plugin/notes/Note Viewer#1?.tsx"
+	got, err := (&Binding{Entrypoint: entrypoint}).Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(got)
+	if err != nil || u.RawQuery != "" || u.Fragment != "" {
+		t.Fatalf("path %q does not parse as one path: %v", got, err)
+	}
+	if decoded, ok := strings.CutPrefix(u.Path, EntrypointRoutePrefix); !ok || decoded != entrypoint {
+		t.Fatalf("path %q decodes to %q", got, u.Path)
+	}
+	if _, err := (&Binding{}).Path(); err == nil {
+		t.Fatal("accepted a binding with no entrypoint")
 	}
 }

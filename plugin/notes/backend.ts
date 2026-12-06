@@ -1,5 +1,3 @@
-import { frontendBindingPath } from '@go/github.com/s4wave/spacewave/bldr/frontend/binding.js'
-import type { Binding } from '@go/github.com/s4wave/spacewave/bldr/frontend/frontend.pb.js'
 import {
   createMux,
   createHandler,
@@ -60,6 +58,7 @@ import {
   createActivationHandler,
   prepareRegistrations,
 } from '@s4wave/sdk/plugin/registration/generation.js'
+import { resolveViewerPath } from '@s4wave/sdk/plugin/viewer-plugin.js'
 import { createAppPluginOperations } from '@s4wave/sdk/sync/plugin-operations.js'
 import type { AppRevision } from '@s4wave/sdk/sync/instance.js'
 import { Engine } from '@s4wave/sdk/world/engine.js'
@@ -69,8 +68,6 @@ import {
   WorldOperationRejection,
 } from '@s4wave/sdk/world/errors.js'
 import { UNIXFS_OBJECT_KEY } from '@s4wave/core/space/world/ops/init-unixfs.js'
-import { FSCursorServiceClient } from '@go/github.com/s4wave/spacewave/db/unixfs/rpc/rpc_srpc.pb.js'
-import { buildFSHandle } from '@go/github.com/s4wave/spacewave/db/unixfs/rpc/client/fs-handle.js'
 import {
   ActivationDefinition,
   PluginDefinition,
@@ -103,11 +100,6 @@ import { notebookViews } from './saved-views.js'
 type SavedViewOperations = ReturnType<
   typeof createAppPluginOperations<typeof notebookViews.schema>
 >
-
-type ViteManifestEntry = {
-  frontendBinding?: Binding
-  file?: string
-}
 
 class NotesPlugin implements PluginHandler {
   constructor(private readonly resourceServer: Server) {}
@@ -163,40 +155,6 @@ function waitForAbort(signal: AbortSignal): Promise<void> {
     }
     signal.addEventListener('abort', onAbort, { once: true })
   })
-}
-
-// resolveAssetPath reads the source binding or snapshot from the asset manifest.
-async function resolveAssetPath(
-  api: BackendAPI,
-  signal: AbortSignal,
-  srcPath: string,
-  manifestRoot: string,
-): Promise<string> {
-  const key = srcPath.replace(/^\.\//, '')
-  const fsSvc = new FSCursorServiceClient(api.client, {
-    service: 'plugin-assets/unixfs.rpc.FSCursorService',
-  })
-  using root = await buildFSHandle(fsSvc, signal)
-  const { handle: manifest } = await root.lookupPath(
-    signal,
-    'v/b/fe/.vite/manifest.json',
-  )
-  using _ = manifest
-  const size = await manifest.getSize(signal)
-  const { data } = await manifest.readAt(signal, 0n, size)
-  const parsed = JSON.parse(
-    new globalThis.TextDecoder().decode(data),
-  ) as Record<string, ViteManifestEntry>
-  const entry = parsed[key]
-  if (entry?.frontendBinding) return frontendBindingPath(entry.frontendBinding)
-  if (entry?.file) {
-    const pluginId = api.startInfo.pluginId
-    return api.utils.pluginAssetHttpPath(
-      `${pluginId}/manifest/${manifestRoot}`,
-      'v/b/fe/' + entry.file,
-    )
-  }
-  return srcPath
 }
 
 // NotesObjectTypeHandler implements ObjectTypeHandlerService for all
@@ -801,32 +759,14 @@ export function startNotesBackend(
       blogViewerScript,
       docsViewerScript,
       notesWizardViewerScript,
-    ] = await Promise.all([
-      resolveAssetPath(
-        api,
-        signal,
+    ] = await Promise.all(
+      [
         './plugin/notes/NotebookViewer.tsx',
-        manifestRoot,
-      ),
-      resolveAssetPath(
-        api,
-        signal,
         './plugin/notes/BlogViewer.tsx',
-        manifestRoot,
-      ),
-      resolveAssetPath(
-        api,
-        signal,
         './plugin/notes/DocsViewer.tsx',
-        manifestRoot,
-      ),
-      resolveAssetPath(
-        api,
-        signal,
         './plugin/notes/NotesWizardViewer.tsx',
-        manifestRoot,
-      ),
-    ])
+      ].map((entry) => resolveViewerPath(api, entry, signal)),
+    )
 
     // Register Viewers.
     const vrSvc = new ViewerRegistryResourceServiceClient(root.client)

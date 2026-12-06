@@ -697,6 +697,47 @@ export const GetPluginInfoResponse: MessageType<GetPluginInfoResponse> =
   )
 
 /**
+ * ResolveWebEntryRequest names a web module of the current plugin build.
+ *
+ * The host reads the build's Vite manifest from the assets of the exact
+ * manifest the plugin runs, so the result always matches the plugin's files.
+ *
+ * @generated from message bldr.plugin.ResolveWebEntryRequest
+ */
+export interface ResolveWebEntryRequest {
+  /**
+   * Entry is the module's source path as the plugin's build config lists it,
+   * such as ./plugin/notes/NotebookViewer.tsx. A leading ./ is optional.
+   */
+  entry?: string
+}
+
+export const ResolveWebEntryRequest: MessageType<ResolveWebEntryRequest> =
+  /* @__PURE__ */ createMessageType<ResolveWebEntryRequest>(
+    'bldr.plugin.ResolveWebEntryRequest',
+    () => [[1, 'entry', 9]],
+  )
+
+/**
+ * ResolveWebEntryResponse is the browser import path of a web module.
+ *
+ * @generated from message bldr.plugin.ResolveWebEntryResponse
+ */
+export interface ResolveWebEntryResponse {
+  /**
+   * ScriptPath is the module's frontend binding route when the build serves
+   * one, or else its immutable asset path pinned to the running manifest.
+   */
+  scriptPath?: string
+}
+
+export const ResolveWebEntryResponse: MessageType<ResolveWebEntryResponse> =
+  /* @__PURE__ */ createMessageType<ResolveWebEntryResponse>(
+    'bldr.plugin.ResolveWebEntryResponse',
+    () => [[1, 'script_path', 9]],
+  )
+
+/**
  * LoadPluginRequest is a request to load a plugin while the RPC is active.
  *
  * @generated from message bldr.plugin.LoadPluginRequest

@@ -79,5 +79,13 @@ func (h *recordingPluginHostServer) WatchPluginStatus(
 	return errors.New("WatchPluginStatus is not used by this test")
 }
 
+// ResolveWebEntry rejects the unused web entry path.
+func (h *recordingPluginHostServer) ResolveWebEntry(
+	context.Context,
+	*bldr_plugin.ResolveWebEntryRequest,
+) (*bldr_plugin.ResolveWebEntryResponse, error) {
+	return nil, errors.New("ResolveWebEntry is not used by this test")
+}
+
 // _ is a type assertion
 var _ bldr_plugin.SRPCPluginHostServer = (*recordingPluginHostServer)(nil)

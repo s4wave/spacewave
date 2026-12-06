@@ -4,7 +4,7 @@ import { V86RuntimeStatus } from '@s4wave/sdk/vm/v86.pb.js'
 
 const h = vi.hoisted(() => ({
   buildPluginOpenStream: vi.fn(),
-  pluginAssetHttpPath: vi.fn(),
+  resolveWebEntry: vi.fn(),
   viewerRegistrations: [] as Array<Record<string, unknown>>,
   // registerGate, when set, holds each RegisterViewer reply until it settles.
   registerGate: undefined as Promise<void> | undefined,
@@ -181,33 +181,6 @@ vi.mock('@aptre/v86', () => ({
   },
 }))
 
-vi.mock('@go/github.com/s4wave/spacewave/db/unixfs/rpc/rpc_srpc.pb.js', () => ({
-  FSCursorServiceClient: class {
-    constructor(_client: unknown, _options: unknown) {}
-  },
-}))
-
-vi.mock(
-  '@go/github.com/s4wave/spacewave/db/unixfs/rpc/client/fs-handle.js',
-  () => ({
-    buildFSHandle: vi.fn(() => {
-      const manifest = JSON.stringify({
-        'plugin/v86/VmV86Viewer.tsx': { file: 'assets/v86-viewer.mjs' },
-      })
-      const data = new TextEncoder().encode(manifest)
-      const handle = {
-        getSize: vi.fn(() => Promise.resolve(BigInt(data.byteLength))),
-        readAt: vi.fn(() => Promise.resolve({ data })),
-        [Symbol.dispose]: vi.fn(),
-      }
-      return Promise.resolve({
-        lookupPath: vi.fn(() => Promise.resolve({ handle })),
-        [Symbol.dispose]: vi.fn(),
-      })
-    }),
-  }),
-)
-
 import main from './backend.js'
 
 class FakeBroadcastChannel {
@@ -229,12 +202,10 @@ class FakeBroadcastChannel {
 function buildApi(pluginId: string, instanceKey = '') {
   const client = {}
   return {
-    startInfo: { pluginId, instanceKey, manifestRoot: 'root' },
+    startInfo: { pluginId, instanceKey },
     client,
+    pluginHost: { ResolveWebEntry: h.resolveWebEntry },
     buildPluginOpenStream: vi.fn((target: string) => target),
-    utils: {
-      pluginAssetHttpPath: h.pluginAssetHttpPath,
-    },
   }
 }
 
@@ -268,8 +239,8 @@ describe('v86 backend registration', () => {
     h.v86fsBridges.length = 0
     h.retainedRefs.length = 0
     h.nextResourceId = 1
-    h.pluginAssetHttpPath.mockImplementation(
-      (pluginId: string, path: string) => `/asset/${pluginId}/${path}`,
+    h.resolveWebEntry.mockImplementation(({ entry }: { entry: string }) =>
+      Promise.resolve({ scriptPath: `/entry/${entry}` }),
     )
     h.rootRef = {
       client: {},
@@ -429,8 +400,7 @@ describe('v86 backend registration', () => {
         typeId: 'vm/v86',
         viewerName: 'Virtual Machine',
         componentId: 'spacewave.v86.viewer',
-        scriptPath:
-          '/asset/spacewave-v86/manifest/root/v/b/fe/assets/v86-viewer.mjs',
+        scriptPath: '/entry/./plugin/v86/VmV86Viewer.tsx',
         surface: ViewerSurface.WEB,
       },
     ])

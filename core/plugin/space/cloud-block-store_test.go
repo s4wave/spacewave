@@ -293,5 +293,9 @@ func (h *testPluginHost) WatchPluginStatus(*bldr_plugin.WatchPluginStatusRequest
 	return errors.New("WatchPluginStatus is not used by this test")
 }
 
+func (h *testPluginHost) ResolveWebEntry(context.Context, *bldr_plugin.ResolveWebEntryRequest) (*bldr_plugin.ResolveWebEntryResponse, error) {
+	return nil, errors.New("ResolveWebEntry is not used by this test")
+}
+
 // _ is a type assertion
 var _ bldr_plugin.SRPCPluginHostServer = (*testPluginHost)(nil)

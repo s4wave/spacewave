@@ -1,5 +1,6 @@
 import datetime
 
+from typeid import typeid_pb2 as _typeid_pb2
 from core.sobject import sobject_pb2 as _sobject_pb2
 from net.peer import peer_pb2 as _peer_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2

@@ -218,7 +218,6 @@ export function definePlugin<S extends Schema>(
                   scriptPath: await resolveViewerPath(
                     api,
                     definition.viewer.entry,
-                    executable.manifestRoot,
                     lifetime,
                   ),
                   surface: ViewerSurface.WEB,

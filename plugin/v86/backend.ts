@@ -1,5 +1,3 @@
-import { frontendBindingPath } from '@go/github.com/s4wave/spacewave/bldr/frontend/binding.js'
-import type { Binding } from '@go/github.com/s4wave/spacewave/bldr/frontend/frontend.pb.js'
 import { Client as SRPCClient } from 'starpc'
 import type { BackendAPI } from '@aptre/bldr-sdk'
 import {
@@ -7,6 +5,7 @@ import {
   ResourceServiceClient,
   type ClientResourceRef,
 } from '@aptre/bldr-sdk/resource/index.js'
+import { resolveViewerPath } from '@s4wave/sdk/plugin/viewer-plugin.js'
 import { ViewerRegistryResourceServiceClient } from '@s4wave/sdk/viewer/registry/registry_srpc.pb.js'
 import { ViewerSurface } from '@s4wave/sdk/viewer/registry/registry.pb.js'
 import {
@@ -17,8 +16,6 @@ import {
   V86RuntimeStatusServiceClient,
   V86RuntimeStatusServiceServiceName,
 } from '@s4wave/sdk/vm/v86_srpc.pb.js'
-import { FSCursorServiceClient } from '@go/github.com/s4wave/spacewave/db/unixfs/rpc/rpc_srpc.pb.js'
-import { buildFSHandle } from '@go/github.com/s4wave/spacewave/db/unixfs/rpc/client/fs-handle.js'
 import { V86fsServiceServiceName } from '@go/github.com/s4wave/spacewave/db/unixfs/v86fs/v86fs_srpc.pb.js'
 import {
   startBrowserV86Runtime,
@@ -32,11 +29,6 @@ const V86_RUNTIME_STATUS_SERVICE_PREFIX = 'vm/v86-runtime/status/'
 // The rest of the instance key is the VM object key. Other instances, such as
 // the one each Space loads, only register the viewer.
 const V86_RUNTIME_INSTANCE_PREFIX = 'vm/v86-runtime/instance/'
-
-type ViteManifestEntry = {
-  frontendBinding?: Binding
-  file?: string
-}
 
 function retainUntilAbort(
   signal: AbortSignal,
@@ -57,45 +49,6 @@ function retainUntilAbort(
     return
   }
   signal.addEventListener('abort', release, { once: true })
-}
-
-// resolveAssetPath reads the source binding or snapshot from the asset manifest.
-async function resolveAssetPath(
-  api: BackendAPI,
-  signal: AbortSignal,
-  srcPath: string,
-): Promise<string> {
-  const key = srcPath.replace(/^\.\//, '')
-  const fsSvc = new FSCursorServiceClient(api.client, {
-    service: 'plugin-assets/unixfs.rpc.FSCursorService',
-  })
-  using root = await buildFSHandle(fsSvc, signal)
-  const { handle: manifest } = await root.lookupPath(
-    signal,
-    'v/b/fe/.vite/manifest.json',
-  )
-  using _ = manifest
-  const size = await manifest.getSize(signal)
-  const { data } = await manifest.readAt(signal, 0n, size)
-  const parsed = JSON.parse(new TextDecoder().decode(data)) as Record<
-    string,
-    ViteManifestEntry
-  >
-  const entry = parsed[key]
-  if (entry?.frontendBinding) return frontendBindingPath(entry.frontendBinding)
-  if (entry?.file) {
-    const { pluginId, manifestRoot } = api.startInfo
-    if (!pluginId || !manifestRoot) {
-      throw new Error(
-        'missing plugin id or manifest root in backend start info',
-      )
-    }
-    return api.utils.pluginAssetHttpPath(
-      `${pluginId}/manifest/${manifestRoot}`,
-      'v/b/fe/' + entry.file,
-    )
-  }
-  return srcPath
 }
 
 const S_IFMT = 0o170000
@@ -346,7 +299,7 @@ async function registerV86Viewer(
   const resourcesClient = new ResourcesClient(resourcesService, signal)
   const [rootRef, v86ViewerScript] = await Promise.all([
     resourcesClient.accessRootResource(),
-    resolveAssetPath(api, signal, './plugin/v86/VmV86Viewer.tsx'),
+    resolveViewerPath(api, './plugin/v86/VmV86Viewer.tsx', signal),
   ])
 
   // Register the viewer and hold its registration Resource.

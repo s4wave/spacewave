@@ -951,6 +951,51 @@ func (x *GetPluginInfoResponse) GetInstanceKey() string {
 	return ""
 }
 
+// ResolveWebEntryRequest names a web module of the current plugin build.
+//
+// The host reads the build's Vite manifest from the assets of the exact
+// manifest the plugin runs, so the result always matches the plugin's files.
+type ResolveWebEntryRequest struct {
+	unknownFields []byte
+	// Entry is the module's source path as the plugin's build config lists it,
+	// such as ./plugin/notes/NotebookViewer.tsx. A leading ./ is optional.
+	Entry string `protobuf:"bytes,1,opt,name=entry,proto3" json:"entry,omitempty"`
+}
+
+func (x *ResolveWebEntryRequest) Reset() {
+	*x = ResolveWebEntryRequest{}
+}
+
+func (*ResolveWebEntryRequest) ProtoMessage() {}
+
+func (x *ResolveWebEntryRequest) GetEntry() string {
+	if x != nil {
+		return x.Entry
+	}
+	return ""
+}
+
+// ResolveWebEntryResponse is the browser import path of a web module.
+type ResolveWebEntryResponse struct {
+	unknownFields []byte
+	// ScriptPath is the module's frontend binding route when the build serves
+	// one, or else its immutable asset path pinned to the running manifest.
+	ScriptPath string `protobuf:"bytes,1,opt,name=script_path,json=scriptPath,proto3" json:"scriptPath,omitempty"`
+}
+
+func (x *ResolveWebEntryResponse) Reset() {
+	*x = ResolveWebEntryResponse{}
+}
+
+func (*ResolveWebEntryResponse) ProtoMessage() {}
+
+func (x *ResolveWebEntryResponse) GetScriptPath() string {
+	if x != nil {
+		return x.ScriptPath
+	}
+	return ""
+}
+
 // LoadPluginRequest is a request to load a plugin while the RPC is active.
 type LoadPluginRequest struct {
 	unknownFields []byte
@@ -1639,6 +1684,38 @@ func (m *GetPluginInfoResponse) CloneVT() *GetPluginInfoResponse {
 }
 
 func (m *GetPluginInfoResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ResolveWebEntryRequest) CloneVT() *ResolveWebEntryRequest {
+	if m == nil {
+		return (*ResolveWebEntryRequest)(nil)
+	}
+	r := new(ResolveWebEntryRequest)
+	r.Entry = m.Entry
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ResolveWebEntryRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ResolveWebEntryResponse) CloneVT() *ResolveWebEntryResponse {
+	if m == nil {
+		return (*ResolveWebEntryResponse)(nil)
+	}
+	r := new(ResolveWebEntryResponse)
+	r.ScriptPath = m.ScriptPath
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ResolveWebEntryResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -2388,6 +2465,46 @@ func (this *GetPluginInfoResponse) EqualVT(that *GetPluginInfoResponse) bool {
 
 func (this *GetPluginInfoResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*GetPluginInfoResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ResolveWebEntryRequest) EqualVT(that *ResolveWebEntryRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Entry != that.Entry {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ResolveWebEntryRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ResolveWebEntryRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ResolveWebEntryResponse) EqualVT(that *ResolveWebEntryResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ScriptPath != that.ScriptPath {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ResolveWebEntryResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ResolveWebEntryResponse)
 	if !ok {
 		return false
 	}
@@ -3940,6 +4057,90 @@ func (x *GetPluginInfoResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 
 // UnmarshalJSON unmarshals the GetPluginInfoResponse from JSON.
 func (x *GetPluginInfoResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ResolveWebEntryRequest message to JSON.
+func (x *ResolveWebEntryRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Entry != "" || s.HasField("entry") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("entry")
+		s.WriteString(x.Entry)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ResolveWebEntryRequest to JSON.
+func (x *ResolveWebEntryRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ResolveWebEntryRequest message from JSON.
+func (x *ResolveWebEntryRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "entry":
+			s.AddField("entry")
+			x.Entry = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ResolveWebEntryRequest from JSON.
+func (x *ResolveWebEntryRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ResolveWebEntryResponse message to JSON.
+func (x *ResolveWebEntryResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ScriptPath != "" || s.HasField("scriptPath") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("scriptPath")
+		s.WriteString(x.ScriptPath)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ResolveWebEntryResponse to JSON.
+func (x *ResolveWebEntryResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ResolveWebEntryResponse message from JSON.
+func (x *ResolveWebEntryResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "script_path", "scriptPath":
+			s.AddField("script_path")
+			x.ScriptPath = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ResolveWebEntryResponse from JSON.
+func (x *ResolveWebEntryResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -5506,6 +5707,80 @@ func (m *GetPluginInfoResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 	return len(dAtA) - i, nil
 }
 
+func (m *ResolveWebEntryRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ResolveWebEntryRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ResolveWebEntryRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Entry) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Entry)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ResolveWebEntryResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ResolveWebEntryResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ResolveWebEntryResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ScriptPath) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ScriptPath)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *LoadPluginRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -6184,6 +6459,28 @@ func (m *GetPluginInfoResponse) SizeVT() (n int) {
 	return n
 }
 
+func (m *ResolveWebEntryRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Entry)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ResolveWebEntryResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ScriptPath)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *LoadPluginRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -6847,6 +7144,40 @@ func (x *GetPluginInfoResponse) MarshalProtoText() string {
 }
 
 func (x *GetPluginInfoResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ResolveWebEntryRequest) MarshalProtoText() string {
+	if x == nil {
+		return "ResolveWebEntryRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ResolveWebEntryRequest")
+	if x.Entry != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "entry")
+		protobuf_go_lite.TextWriteString(&sb, x.Entry)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ResolveWebEntryRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ResolveWebEntryResponse) MarshalProtoText() string {
+	if x == nil {
+		return "ResolveWebEntryResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ResolveWebEntryResponse")
+	if x.ScriptPath != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "script_path")
+		protobuf_go_lite.TextWriteString(&sb, x.ScriptPath)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ResolveWebEntryResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -8674,6 +9005,112 @@ func (m *GetPluginInfoResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.InstanceKey = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ResolveWebEntryRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ResolveWebEntryRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ResolveWebEntryRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Entry", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Entry = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ResolveWebEntryResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ResolveWebEntryResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ResolveWebEntryResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ScriptPath", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ScriptPath = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

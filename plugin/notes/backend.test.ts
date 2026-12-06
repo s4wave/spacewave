@@ -5,7 +5,7 @@ const h = vi.hoisted(() => ({
   buildPluginOpenStream: vi.fn(),
   handleStreamSet: vi.fn(),
   handleRpcStream: vi.fn(),
-  pluginAssetHttpPath: vi.fn(),
+  resolveWebEntry: vi.fn(),
   pluginDefinition: { typeName: 'bldr.plugin.Plugin' },
   createdHandlers: [] as Array<{ definition: unknown; handler: unknown }>,
   serverInstances: [] as Array<{
@@ -204,38 +204,6 @@ vi.mock('@s4wave/sdk/viewer/registry/registry_srpc.pb.js', () => ({
   },
 }))
 
-vi.mock('@go/github.com/s4wave/spacewave/db/unixfs/rpc/rpc_srpc.pb.js', () => ({
-  FSCursorServiceClient: class {
-    constructor(_client: unknown, _options: unknown) {}
-  },
-}))
-
-vi.mock(
-  '@go/github.com/s4wave/spacewave/db/unixfs/rpc/client/fs-handle.js',
-  () => ({
-    buildFSHandle: vi.fn(() => {
-      const manifest = JSON.stringify({
-        'plugin/notes/NotebookViewer.tsx': { file: 'assets/notebook.mjs' },
-        'plugin/notes/BlogViewer.tsx': { file: 'assets/blog.mjs' },
-        'plugin/notes/DocsViewer.tsx': { file: 'assets/docs.mjs' },
-        'plugin/notes/NotesWizardViewer.tsx': {
-          file: 'assets/notes-wizard.mjs',
-        },
-      })
-      const data = new TextEncoder().encode(manifest)
-      const handle = {
-        getSize: vi.fn(() => Promise.resolve(BigInt(data.byteLength))),
-        readAt: vi.fn(() => Promise.resolve({ data })),
-        [Symbol.dispose]: vi.fn(),
-      }
-      return Promise.resolve({
-        lookupPath: vi.fn(() => Promise.resolve({ handle })),
-        [Symbol.dispose]: vi.fn(),
-      })
-    }),
-  }),
-)
-
 vi.mock('@s4wave/sdk/world/engine.js', () => ({
   Engine: class {
     constructor(_ref: unknown) {}
@@ -332,13 +300,11 @@ function buildApi(
         historical: false,
         ...host,
       })),
+      ResolveWebEntry: h.resolveWebEntry,
     },
     client: {},
     handleStreamCtr: { set: h.handleStreamSet },
     buildPluginOpenStream: vi.fn((target: string) => target),
-    utils: {
-      pluginAssetHttpPath: h.pluginAssetHttpPath,
-    },
   }
 }
 
@@ -382,8 +348,8 @@ describe('notes backend registration', () => {
     h.quickstartRegistrationFailureId = undefined
     h.viewerRegistrationFailure = undefined
     h.nextResourceId = 1
-    h.pluginAssetHttpPath.mockImplementation(
-      (pluginId: string, path: string) => `/asset/${pluginId}/${path}`,
+    h.resolveWebEntry.mockImplementation(({ entry }: { entry: string }) =>
+      Promise.resolve({ scriptPath: `/entry/${entry}` }),
     )
     h.rootRef = buildRef()
     h.scopeRef = buildRef()
@@ -496,42 +462,42 @@ describe('notes backend registration', () => {
         typeId: 'notes/notebook',
         viewerName: 'Notebook',
         componentId: 'notes.notebook.viewer',
-        scriptPath: `/asset/spacewave-notes/manifest/${manifestRoot}/v/b/fe/assets/notebook.mjs`,
+        scriptPath: '/entry/./plugin/notes/NotebookViewer.tsx',
         surface: ViewerSurface.WEB,
       },
       {
         typeId: 'notes/blog',
         viewerName: 'Blog',
         componentId: 'notes.blog.viewer',
-        scriptPath: `/asset/spacewave-notes/manifest/${manifestRoot}/v/b/fe/assets/blog.mjs`,
+        scriptPath: '/entry/./plugin/notes/BlogViewer.tsx',
         surface: ViewerSurface.WEB,
       },
       {
         typeId: 'notes/docs',
         viewerName: 'Documentation',
         componentId: 'notes.docs.viewer',
-        scriptPath: `/asset/spacewave-notes/manifest/${manifestRoot}/v/b/fe/assets/docs.mjs`,
+        scriptPath: '/entry/./plugin/notes/DocsViewer.tsx',
         surface: ViewerSurface.WEB,
       },
       {
         typeId: 'wizard/notes/notebook',
         viewerName: 'Notebook Wizard',
         componentId: 'notes.notebook-wizard.viewer',
-        scriptPath: `/asset/spacewave-notes/manifest/${manifestRoot}/v/b/fe/assets/notes-wizard.mjs`,
+        scriptPath: '/entry/./plugin/notes/NotesWizardViewer.tsx',
         surface: ViewerSurface.WEB,
       },
       {
         typeId: 'wizard/notes/docs',
         viewerName: 'Documentation Wizard',
         componentId: 'notes.docs-wizard.viewer',
-        scriptPath: `/asset/spacewave-notes/manifest/${manifestRoot}/v/b/fe/assets/notes-wizard.mjs`,
+        scriptPath: '/entry/./plugin/notes/NotesWizardViewer.tsx',
         surface: ViewerSurface.WEB,
       },
       {
         typeId: 'wizard/notes/blog',
         viewerName: 'Blog Wizard',
         componentId: 'notes.blog-wizard.viewer',
-        scriptPath: `/asset/spacewave-notes/manifest/${manifestRoot}/v/b/fe/assets/notes-wizard.mjs`,
+        scriptPath: '/entry/./plugin/notes/NotesWizardViewer.tsx',
         surface: ViewerSurface.WEB,
       },
     ])
