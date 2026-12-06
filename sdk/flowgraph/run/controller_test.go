@@ -861,3 +861,89 @@ func TestCancelRun(t *testing.T) {
 		}
 	}
 }
+
+// TestFailedBranchDoesNotStopSibling checks that a failed Step pauses only its
+// own branch while an independent sibling branch runs to completion, and that
+// editing and resuming reruns only the paused branch.
+func TestFailedBranchDoesNotStopSibling(t *testing.T) {
+	// Fork start into a failing branch (bad) and a two-step sibling branch (good -> goodNext).
+	e := newEnv(t)
+	bad := e.step([]string{"in"}, [2]string{"done", "spare"}, true, nil)
+	bad.Ports[1].Name = "mismatch"
+	e.createGraph(map[string]*s4wave_flowgraph.FlowgraphNode{
+		"start":    e.step(nil, [2]string{"yes", "no"}, true, nil),
+		"bad":      bad,
+		"good":     e.step([]string{"in"}, [2]string{"done", "spare"}, true, nil),
+		"goodNext": e.step([]string{"in"}, [2]string{"done", "spare"}, true, nil),
+	}, map[string]*s4wave_flowgraph.FlowgraphConnection{
+		"to-bad":   connect("start", "yes", "bad", "in"),
+		"to-good":  connect("start", "yes", "good", "in"),
+		"good-end": connect("good", "done", "goodNext", "in"),
+	})
+	e.startWorker()
+	e.startRun()
+	e.startController()
+
+	// The sibling branch finishes before the run settles to PAUSED on bad alone.
+	run := e.waitRun(s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED)
+	if len(run.GetPausedBranches()) != 1 || run.GetPausedBranches()[0].GetNodeId() != "bad" {
+		t.Fatalf("paused_branches = %v, want [bad]", run.GetPausedBranches())
+	}
+	if run.GetVisits()["good"].GetCount() != 1 || run.GetVisits()["goodNext"].GetCount() != 1 {
+		t.Fatalf("sibling branch did not finish: visits = %v", run.GetVisits())
+	}
+
+	// Fix bad, resume, and verify only bad reruns while the sibling stays at 1 visit.
+	fixed := e.step([]string{"in"}, [2]string{"done", "spare"}, true, nil)
+	e.editGraph(&s4wave_flowgraph.UpdateFlowgraphRequest{
+		SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{"bad": fixed},
+	})
+	e.resume()
+	run = e.waitRun(s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_COMPLETE)
+	if len(run.GetPausedBranches()) != 0 {
+		t.Fatalf("paused_branches after resume = %v, want empty", run.GetPausedBranches())
+	}
+	if run.GetVisits()["bad"].GetCount() != 1 || run.GetVisits()["good"].GetCount() != 1 || run.GetVisits()["goodNext"].GetCount() != 1 {
+		t.Fatalf("unexpected visits after resume: %v", run.GetVisits())
+	}
+}
+
+// TestFailurePortRoutesToDownstreamStep checks that a Step with a wired
+// failure_port delivers a FlowgraphFailure World object to the downstream Step
+// and lets the run complete instead of pausing.
+func TestFailurePortRoutesToDownstreamStep(t *testing.T) {
+	// Wire bad's failure_port to recover so failure routes instead of pausing.
+	e := newEnv(t)
+	bad := e.step(nil, [2]string{"done", "spare"}, true, nil)
+	bad.Ports[0].Name = "mismatch"
+	bad.Ports = append(bad.Ports, &s4wave_flowgraph.FlowgraphPort{
+		Name:      "failed",
+		Direction: s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT,
+		TypeId:    "activation",
+	})
+	bad.Step.FailurePort = "failed"
+	e.createGraph(map[string]*s4wave_flowgraph.FlowgraphNode{
+		"bad":     bad,
+		"recover": e.step([]string{"in"}, [2]string{"done", "spare"}, true, nil),
+	}, map[string]*s4wave_flowgraph.FlowgraphConnection{
+		"on-fail": connect("bad", "failed", "recover", "in"),
+	})
+	e.startWorker()
+	e.startRun()
+	e.startController()
+
+	// The run completes with recover activated and a durable FlowgraphFailure record.
+	run := e.waitRun(s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_COMPLETE)
+	if len(run.GetPausedBranches()) != 0 {
+		t.Fatalf("paused_branches = %v, want empty", run.GetPausedBranches())
+	}
+	requireTrace(t, run, "bad.failed", "recover.done")
+	failKey := run.GetActivations()[0].GetTaskKey() + "/failure"
+	rec, err := world.LookupObjectBody[s4wave_flowgraph.FlowgraphFailure](e.ctx, e.tb.WorldState, failKey)
+	if err != nil {
+		t.Fatalf("lookup FlowgraphFailure %q: %v", failKey, err)
+	}
+	if rec.GetNodeId() != "bad" || rec.GetReason() == "" {
+		t.Fatalf("FlowgraphFailure = %v", rec)
+	}
+}

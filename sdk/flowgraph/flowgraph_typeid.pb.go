@@ -31,9 +31,18 @@ func (*SyncFlowgraphControlsOp) TypeID() string {
 	return SyncFlowgraphControlsOpTypeID
 }
 
+// FlowgraphFailureTypeID is the type ID of FlowgraphFailure.
+const FlowgraphFailureTypeID = "flowgraph/failure"
+
+// TypeID returns the type ID of FlowgraphFailure.
+func (*FlowgraphFailure) TypeID() string {
+	return FlowgraphFailureTypeID
+}
+
 // FlowgraphTypes lists the typed messages of flowgraph.proto.
 var FlowgraphTypes = []typeid.Type{
 	{ID: FlowgraphTypeID, New: func() any { return new(Flowgraph) }},
 	{ID: CreateFlowgraphOpTypeID, New: func() any { return new(CreateFlowgraphOp) }},
 	{ID: SyncFlowgraphControlsOpTypeID, New: func() any { return new(SyncFlowgraphControlsOp) }},
+	{ID: FlowgraphFailureTypeID, New: func() any { return new(FlowgraphFailure) }},
 }

@@ -106,6 +106,10 @@ message FlowgraphStep {
   // arrival for a key that has a running activation reaches that activation's
   // inbox. An unkeyed Step ignores the key.
   bool keyed = 5;
+  // FailurePort names an output port on this Step that receives a
+  // FlowgraphFailure object when an activation fails, so a downstream join
+  // settles with the failed key among its inputs instead of pausing the branch.
+  string failure_port = 6;
 }
 
 // FlowgraphBound limits the visits and the reported spend of a Step in a run.
@@ -416,6 +420,32 @@ message FlowgraphRun {
   map<string, bytes> cursor = 12;
   // Placements is the immutable placement snapshot at FlowgraphRevision.
   map<string, FlowgraphPlacements> placements = 13;
+  // PausedBranches lists each Step and arrival key paused by a failure, bound
+  // breach, or missing input while independent branches continue running.
+  repeated FlowgraphPausedBranch paused_branches = 14;
+}
+
+// FlowgraphPausedBranch records one paused Step and arrival key.
+message FlowgraphPausedBranch {
+  // NodeId is the paused Step.
+  string node_id = 1;
+  // Key is the paused arrival key of a keyed Step, or empty when unkeyed.
+  string key = 2;
+  // Reason explains why this branch paused.
+  string reason = 3;
+}
+
+// FlowgraphFailure is the World object delivered on a Step's failure_port
+// when an activation fails, carrying the failed key and reason to a join.
+message FlowgraphFailure {
+  option (typeid.id) = "flowgraph/failure";
+
+  // NodeId is the Step that failed.
+  string node_id = 1;
+  // Key is the arrival key of the failed activation, or empty when unkeyed.
+  string key = 2;
+  // Reason describes why the activation failed.
+  string reason = 3;
 }
 
 // FlowgraphActivation is one activation of a Step, run as one Forge Task.

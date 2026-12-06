@@ -450,6 +450,10 @@ type FlowgraphStep struct {
 	// arrival for a key that has a running activation reaches that activation's
 	// inbox. An unkeyed Step ignores the key.
 	Keyed bool `protobuf:"varint,5,opt,name=keyed,proto3" json:"keyed,omitempty"`
+	// FailurePort names an output port on this Step that receives a
+	// FlowgraphFailure object when an activation fails, so a downstream join
+	// settles with the failed key among its inputs instead of pausing the branch.
+	FailurePort string `protobuf:"bytes,6,opt,name=failure_port,json=failurePort,proto3" json:"failurePort,omitempty"`
 }
 
 func (x *FlowgraphStep) Reset() {
@@ -491,6 +495,13 @@ func (x *FlowgraphStep) GetKeyed() bool {
 		return x.Keyed
 	}
 	return false
+}
+
+func (x *FlowgraphStep) GetFailurePort() string {
+	if x != nil {
+		return x.FailurePort
+	}
+	return ""
 }
 
 // FlowgraphBound limits the visits and the reported spend of a Step in a run.
@@ -1260,6 +1271,9 @@ type FlowgraphRun struct {
 	Cursor map[string][]byte `protobuf:"bytes,12,rep,name=cursor,proto3" json:"cursor,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
 	// Placements is the immutable placement snapshot at FlowgraphRevision.
 	Placements map[string]*FlowgraphPlacements `protobuf:"bytes,13,rep,name=placements,proto3" json:"placements,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
+	// PausedBranches lists each Step and arrival key paused by a failure, bound
+	// breach, or missing input while independent branches continue running.
+	PausedBranches []*FlowgraphPausedBranch `protobuf:"bytes,14,rep,name=paused_branches,json=pausedBranches,proto3" json:"pausedBranches,omitempty"`
 }
 
 func (x *FlowgraphRun) Reset() {
@@ -1357,6 +1371,90 @@ func (x *FlowgraphRun) GetPlacements() map[string]*FlowgraphPlacements {
 		return x.Placements
 	}
 	return nil
+}
+
+func (x *FlowgraphRun) GetPausedBranches() []*FlowgraphPausedBranch {
+	if x != nil {
+		return x.PausedBranches
+	}
+	return nil
+}
+
+// FlowgraphPausedBranch records one paused Step and arrival key.
+type FlowgraphPausedBranch struct {
+	unknownFields []byte
+	// NodeId is the paused Step.
+	NodeId string `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"nodeId,omitempty"`
+	// Key is the paused arrival key of a keyed Step, or empty when unkeyed.
+	Key string `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
+	// Reason explains why this branch paused.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+}
+
+func (x *FlowgraphPausedBranch) Reset() {
+	*x = FlowgraphPausedBranch{}
+}
+
+func (*FlowgraphPausedBranch) ProtoMessage() {}
+
+func (x *FlowgraphPausedBranch) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *FlowgraphPausedBranch) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *FlowgraphPausedBranch) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+// FlowgraphFailure is the World object delivered on a Step's failure_port
+// when an activation fails, carrying the failed key and reason to a join.
+type FlowgraphFailure struct {
+	unknownFields []byte
+	// NodeId is the Step that failed.
+	NodeId string `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"nodeId,omitempty"`
+	// Key is the arrival key of the failed activation, or empty when unkeyed.
+	Key string `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
+	// Reason describes why the activation failed.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+}
+
+func (x *FlowgraphFailure) Reset() {
+	*x = FlowgraphFailure{}
+}
+
+func (*FlowgraphFailure) ProtoMessage() {}
+
+func (x *FlowgraphFailure) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *FlowgraphFailure) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *FlowgraphFailure) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
 }
 
 // FlowgraphActivation is one activation of a Step, run as one Forge Task.
@@ -2140,6 +2238,7 @@ func (m *FlowgraphStep) CloneVT() *FlowgraphStep {
 	r := new(FlowgraphStep)
 	r.Prompt = m.Prompt
 	r.Keyed = m.Keyed
+	r.FailurePort = m.FailurePort
 	r.Skills = protobuf_go_lite.CloneVTSlice(m.Skills)
 	r.Target = protobuf_go_lite.CloneVTValue(m.Target)
 	r.Bound = protobuf_go_lite.CloneVTValue(m.Bound)
@@ -2600,6 +2699,7 @@ func (m *FlowgraphRun) CloneVT() *FlowgraphRun {
 	r.Visits = protobuf_go_lite.CloneVTMap(m.Visits)
 	r.Cursor = protobuf_go_lite.CloneBytesMap(m.Cursor)
 	r.Placements = protobuf_go_lite.CloneVTMap(m.Placements)
+	r.PausedBranches = protobuf_go_lite.CloneVTSlice(m.PausedBranches)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -2607,6 +2707,42 @@ func (m *FlowgraphRun) CloneVT() *FlowgraphRun {
 }
 
 func (m *FlowgraphRun) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *FlowgraphPausedBranch) CloneVT() *FlowgraphPausedBranch {
+	if m == nil {
+		return (*FlowgraphPausedBranch)(nil)
+	}
+	r := new(FlowgraphPausedBranch)
+	r.NodeId = m.NodeId
+	r.Key = m.Key
+	r.Reason = m.Reason
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *FlowgraphPausedBranch) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *FlowgraphFailure) CloneVT() *FlowgraphFailure {
+	if m == nil {
+		return (*FlowgraphFailure)(nil)
+	}
+	r := new(FlowgraphFailure)
+	r.NodeId = m.NodeId
+	r.Key = m.Key
+	r.Reason = m.Reason
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *FlowgraphFailure) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -2915,6 +3051,9 @@ func (this *FlowgraphStep) EqualVT(that *FlowgraphStep) bool {
 		return false
 	}
 	if this.Keyed != that.Keyed {
+		return false
+	}
+	if this.FailurePort != that.FailurePort {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -3559,11 +3698,66 @@ func (this *FlowgraphRun) EqualVT(that *FlowgraphRun) bool {
 	if !protobuf_go_lite.EqualVTMapImplicit(this.Placements, that.Placements, func() *FlowgraphPlacements { return &FlowgraphPlacements{} }) {
 		return false
 	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.PausedBranches, that.PausedBranches, func() *FlowgraphPausedBranch { return &FlowgraphPausedBranch{} }) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *FlowgraphRun) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*FlowgraphRun)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *FlowgraphPausedBranch) EqualVT(that *FlowgraphPausedBranch) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.NodeId != that.NodeId {
+		return false
+	}
+	if this.Key != that.Key {
+		return false
+	}
+	if this.Reason != that.Reason {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *FlowgraphPausedBranch) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*FlowgraphPausedBranch)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *FlowgraphFailure) EqualVT(that *FlowgraphFailure) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.NodeId != that.NodeId {
+		return false
+	}
+	if this.Key != that.Key {
+		return false
+	}
+	if this.Reason != that.Reason {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *FlowgraphFailure) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*FlowgraphFailure)
 	if !ok {
 		return false
 	}
@@ -4598,6 +4792,11 @@ func (x *FlowgraphStep) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("keyed")
 		s.WriteBool(x.Keyed)
 	}
+	if x.FailurePort != "" || s.HasField("failurePort") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("failurePort")
+		s.WriteString(x.FailurePort)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -4653,6 +4852,9 @@ func (x *FlowgraphStep) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "keyed":
 			s.AddField("keyed")
 			x.Keyed = s.ReadBool()
+		case "failure_port", "failurePort":
+			s.AddField("failure_port")
+			x.FailurePort = s.ReadString()
 		}
 	})
 }
@@ -6601,6 +6803,17 @@ func (x *FlowgraphRun) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteObjectEnd()
 	}
+	if len(x.PausedBranches) > 0 || s.HasField("pausedBranches") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pausedBranches")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.PausedBranches {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("pausedBranches"))
+		}
+		s.WriteArrayEnd()
+	}
 	s.WriteObjectEnd()
 }
 
@@ -6716,12 +6929,146 @@ func (x *FlowgraphRun) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				v.UnmarshalProtoJSON(s)
 				x.Placements[key] = &v
 			})
+		case "paused_branches", "pausedBranches":
+			s.AddField("paused_branches")
+			if s.ReadNil() {
+				x.PausedBranches = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.PausedBranches = append(x.PausedBranches, nil)
+					return
+				}
+				v := &FlowgraphPausedBranch{}
+				v.UnmarshalProtoJSON(s.WithField("paused_branches", false))
+				if s.Err() != nil {
+					return
+				}
+				x.PausedBranches = append(x.PausedBranches, v)
+			})
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the FlowgraphRun from JSON.
 func (x *FlowgraphRun) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphPausedBranch message to JSON.
+func (x *FlowgraphPausedBranch) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.NodeId != "" || s.HasField("nodeId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("nodeId")
+		s.WriteString(x.NodeId)
+	}
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Reason != "" || s.HasField("reason") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("reason")
+		s.WriteString(x.Reason)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the FlowgraphPausedBranch to JSON.
+func (x *FlowgraphPausedBranch) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphPausedBranch message from JSON.
+func (x *FlowgraphPausedBranch) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "node_id", "nodeId":
+			s.AddField("node_id")
+			x.NodeId = s.ReadString()
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "reason":
+			s.AddField("reason")
+			x.Reason = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the FlowgraphPausedBranch from JSON.
+func (x *FlowgraphPausedBranch) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphFailure message to JSON.
+func (x *FlowgraphFailure) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.NodeId != "" || s.HasField("nodeId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("nodeId")
+		s.WriteString(x.NodeId)
+	}
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Reason != "" || s.HasField("reason") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("reason")
+		s.WriteString(x.Reason)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the FlowgraphFailure to JSON.
+func (x *FlowgraphFailure) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphFailure message from JSON.
+func (x *FlowgraphFailure) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "node_id", "nodeId":
+			s.AddField("node_id")
+			x.NodeId = s.ReadString()
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "reason":
+			s.AddField("reason")
+			x.Reason = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the FlowgraphFailure from JSON.
+func (x *FlowgraphFailure) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -7557,6 +7904,11 @@ func (m *FlowgraphStep) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.FailurePort) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.FailurePort)
+		i--
+		dAtA[i] = 0x32
 	}
 	if m.Keyed {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Keyed)
@@ -8803,6 +9155,18 @@ func (m *FlowgraphRun) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.PausedBranches) > 0 {
+		for iNdEx := len(m.PausedBranches) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.PausedBranches[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x72
+		}
+	}
 	if len(m.Placements) > 0 {
 		for k := range m.Placements {
 			v := m.Placements[k]
@@ -8924,6 +9288,100 @@ func (m *FlowgraphRun) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	}
 	if len(m.FlowgraphKey) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.FlowgraphKey)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *FlowgraphPausedBranch) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *FlowgraphPausedBranch) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FlowgraphPausedBranch) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Reason) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Reason)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.Key) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Key)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.NodeId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.NodeId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *FlowgraphFailure) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *FlowgraphFailure) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FlowgraphFailure) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Reason) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Reason)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.Key) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Key)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.NodeId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.NodeId)
 		i--
 		dAtA[i] = 0xa
 	}
@@ -9471,6 +9929,7 @@ func (m *FlowgraphStep) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Keyed)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.FailurePort)
 	n += len(m.unknownFields)
 	return n
 }
@@ -9930,6 +10389,36 @@ func (m *FlowgraphRun) SizeVT() (n int) {
 		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeMessage(1, l)
 		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
 	}
+	for _, e := range m.PausedBranches {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *FlowgraphPausedBranch) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.NodeId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Key)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Reason)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *FlowgraphFailure) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.NodeId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Key)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Reason)
 	n += len(m.unknownFields)
 	return n
 }
@@ -10376,6 +10865,10 @@ func (x *FlowgraphStep) MarshalProtoText() string {
 	if x.Keyed != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "keyed")
 		protobuf_go_lite.TextWriteBool(&sb, x.Keyed)
+	}
+	if x.FailurePort != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "failure_port")
+		protobuf_go_lite.TextWriteString(&sb, x.FailurePort)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -11266,10 +11759,72 @@ func (x *FlowgraphRun) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteMapEnd(&sb)
 	}
+	if len(x.PausedBranches) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "paused_branches")
+		for i, v := range x.PausedBranches {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &FlowgraphPausedBranch{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *FlowgraphRun) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *FlowgraphPausedBranch) MarshalProtoText() string {
+	if x == nil {
+		return "FlowgraphPausedBranch {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "FlowgraphPausedBranch")
+	if x.NodeId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "node_id")
+		protobuf_go_lite.TextWriteString(&sb, x.NodeId)
+	}
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Reason != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "reason")
+		protobuf_go_lite.TextWriteString(&sb, x.Reason)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *FlowgraphPausedBranch) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *FlowgraphFailure) MarshalProtoText() string {
+	if x == nil {
+		return "FlowgraphFailure {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "FlowgraphFailure")
+	if x.NodeId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "node_id")
+		protobuf_go_lite.TextWriteString(&sb, x.NodeId)
+	}
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Reason != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "reason")
+		protobuf_go_lite.TextWriteString(&sb, x.Reason)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *FlowgraphFailure) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -12090,6 +12645,16 @@ func (m *FlowgraphStep) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Keyed = bool(v)
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FailurePort", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.FailurePort = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -14097,6 +14662,165 @@ func (m *FlowgraphRun) UnmarshalVT(dAtA []byte) error {
 			}
 			m.Placements[mapkey] = mapvalue
 			iNdEx = postIndex
+		case 14:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PausedBranches", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PausedBranches = append(m.PausedBranches, &FlowgraphPausedBranch{})
+			if err := m.PausedBranches[len(m.PausedBranches)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *FlowgraphPausedBranch) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: FlowgraphPausedBranch: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: FlowgraphPausedBranch: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NodeId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.NodeId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Key", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Key = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Reason = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *FlowgraphFailure) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: FlowgraphFailure: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: FlowgraphFailure: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NodeId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.NodeId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Key", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Key = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Reason = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -161,9 +161,17 @@ func (r *runner) route(ctx context.Context) error {
 		}
 		activation.Done = true
 		if failure != "" {
+			routed, err := r.routeFailure(ctx, activation, failure)
+			if err != nil {
+				return err
+			}
+			if routed {
+				r.returnInbox(activation)
+				continue
+			}
 			r.run.Arrivals = append(r.run.Arrivals, activation.GetInputs()...)
 			r.returnInbox(activation)
-			r.pause(activation.GetNodeId(), failure)
+			r.pauseBranch(activation.GetNodeId(), activation.GetKey(), failure)
 			continue
 		}
 		r.returnInbox(activation)
@@ -385,16 +393,16 @@ func (r *runner) start(ctx context.Context) error {
 				break
 			}
 			if reason := r.blocked(id, step); reason != "" {
-				r.pause(id, reason)
-				break
+				r.pauseBranch(id, key, reason)
+				continue
 			}
 			placement, reason, err := r.stepPlacement(ctx, id)
 			if err != nil {
 				return err
 			}
 			if reason != "" {
-				r.pause(id, reason)
-				break
+				r.pauseBranch(id, key, reason)
+				continue
 			}
 			if err := r.activate(ctx, id, step, key, placement, r.consume(taken)); err != nil {
 				return err
@@ -438,8 +446,11 @@ func (r *runner) ready(nodeID string, ports []string, keyed bool) ([]int, string
 		}
 	}
 
-	// Take the first key with an arrival at every port.
+	// Take the first unpaused key with an arrival at every port.
 	for _, key := range tries {
+		if r.isBranchPaused(nodeID, key) {
+			continue
+		}
 		taken := make([]int, 0, len(ports))
 		for _, port := range ports {
 			i, ok := earliest[key][port]
@@ -649,9 +660,17 @@ func (r *runner) settle() {
 		return stranded[arrival.GetNodeId()]
 	})
 
-	// Pause on any other input that waits, else complete.
-	if arrivals := r.run.GetArrivals(); len(arrivals) != 0 {
-		r.pause(arrivals[0].GetNodeId(), "step is missing inputs")
+	// Pause on any waiting input when no branch paused yet, then settle to
+	// PAUSED if any branch remains paused or COMPLETE otherwise.
+	if len(r.run.GetPausedBranches()) == 0 {
+		if arrivals := r.run.GetArrivals(); len(arrivals) != 0 {
+			r.pauseBranch(arrivals[0].GetNodeId(), arrivals[0].GetKey(), "step is missing inputs")
+		}
+	}
+	if branches := r.run.GetPausedBranches(); len(branches) != 0 {
+		r.run.State = s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED
+		r.run.PausedNode = branches[0].GetNodeId()
+		r.run.PauseReason = branches[0].GetReason()
 		return
 	}
 	r.run.State = s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_COMPLETE
@@ -700,14 +719,84 @@ func (r *runner) notTaken(nodeID, port string) bool {
 	return true
 }
 
-// pause stops starting Steps. The first reason is kept.
-func (r *runner) pause(nodeID, reason string) {
-	if r.run.GetState() != s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING {
+// pauseBranch records a paused Step and key without stopping independent
+// branches of the same run. The first reason for a (nodeID, key) is kept.
+func (r *runner) pauseBranch(nodeID, key, reason string) {
+	if r.isBranchPaused(nodeID, key) {
 		return
 	}
-	r.run.State = s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED
-	r.run.PausedNode = nodeID
-	r.run.PauseReason = reason
+	r.run.PausedBranches = append(r.run.PausedBranches, &s4wave_flowgraph.FlowgraphPausedBranch{
+		NodeId: nodeID,
+		Key:    key,
+		Reason: reason,
+	})
+}
+
+// isBranchPaused reports whether (nodeID, key) is paused in this run.
+func (r *runner) isBranchPaused(nodeID, key string) bool {
+	for _, branch := range r.run.GetPausedBranches() {
+		if branch.GetNodeId() == nodeID && branch.GetKey() == key {
+			return true
+		}
+	}
+	return false
+}
+
+// routeFailure delivers a FlowgraphFailure World object along the Step's
+// failure_port when one is declared and wired, returning true if delivered.
+func (r *runner) routeFailure(ctx context.Context, activation *s4wave_flowgraph.FlowgraphActivation, reason string) (bool, error) {
+	// Require a declared failure_port with at least one outgoing Step connection.
+	nodeID := activation.GetNodeId()
+	failurePort := r.graph.GetNodes()[nodeID].GetStep().GetFailurePort()
+	if failurePort == "" {
+		return false, nil
+	}
+	var conns []*s4wave_flowgraph.FlowgraphConnection
+	for _, conn := range outgoing(r.graph, nodeID) {
+		if conn.GetOutputPort() == failurePort {
+			conns = append(conns, conn)
+		}
+	}
+	if len(conns) == 0 {
+		return false, nil
+	}
+
+	// Persist the FlowgraphFailure record beside the failed Task.
+	failKey := activation.GetTaskKey() + "/failure"
+	record := &s4wave_flowgraph.FlowgraphFailure{
+		NodeId: nodeID,
+		Key:    activation.GetKey(),
+		Reason: reason,
+	}
+	obj, _, err := world.CreateWorldObject(ctx, r.ws, failKey, func(cursor *block.Cursor) error {
+		cursor.SetBlock(record, true)
+		return nil
+	})
+	world.ReleaseObjectState(obj)
+	if err != nil {
+		return false, err
+	}
+	if err := world_types.SetObjectType(ctx, r.ws, failKey, s4wave_flowgraph.FlowgraphFailureTypeID); err != nil {
+		return false, err
+	}
+
+	// Deliver the failure record on each connection leaving failurePort.
+	activation.Output = failurePort
+	for _, conn := range conns {
+		r.run.Arrivals = append(r.run.Arrivals, &s4wave_flowgraph.FlowgraphArrival{
+			NodeId: conn.GetInputNode(),
+			Port:   conn.GetInputPort(),
+			Key:    activation.GetKey(),
+			Source: &s4wave_flowgraph.FlowgraphArrival_Event{
+				Event: &s4wave_flowgraph.FlowgraphEvent{
+					ObjectKey: failKey,
+					EventId:   activation.GetTaskKey(),
+					Port:      failurePort,
+				},
+			},
+		})
+	}
+	return true, nil
 }
 
 // visits returns a Step's counters, creating them on first use.

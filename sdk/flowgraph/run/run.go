@@ -171,7 +171,9 @@ func ResumeRun(ctx context.Context, ws world.WorldState, runKey string) error {
 	switch run.GetState() {
 	case s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED:
 	case s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING:
-		return nil
+		if len(run.GetPausedBranches()) == 0 {
+			return nil
+		}
 	default:
 		return errors.Errorf("cannot resume a run in state %s", run.GetState())
 	}
@@ -183,11 +185,17 @@ func ResumeRun(ctx context.Context, ws world.WorldState, runKey string) error {
 	}
 	graph := snapshot.GetState()
 
-	// Reset the paused Step and keep the arrivals the graph still accepts.
+	// Reset each paused Step's bound counters and keep accepted arrivals.
 	next := run.CloneVT()
-	delete(next.Visits, next.GetPausedNode())
+	if pausedNode := next.GetPausedNode(); pausedNode != "" {
+		delete(next.Visits, pausedNode)
+	}
+	for _, branch := range next.GetPausedBranches() {
+		delete(next.Visits, branch.GetNodeId())
+	}
 	next.State = s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING
 	next.PausedNode, next.PauseReason = "", ""
+	next.PausedBranches = nil
 	next.Arrivals = slices.DeleteFunc(next.Arrivals, func(arrival *s4wave_flowgraph.FlowgraphArrival) bool {
 		return !accepts(graph, arrival)
 	})

@@ -368,6 +368,12 @@ export interface FlowgraphStep {
    * inbox. An unkeyed Step ignores the key.
    */
   keyed?: boolean
+  /**
+   * FailurePort names an output port on this Step that receives a
+   * FlowgraphFailure object when an activation fails, so a downstream join
+   * settles with the failed key among its inputs instead of pausing the branch.
+   */
+  failurePort?: string
 }
 
 export const FlowgraphStep: MessageType<FlowgraphStep> =
@@ -379,6 +385,7 @@ export const FlowgraphStep: MessageType<FlowgraphStep> =
       [3, 'target', 11, 0, Target.codec],
       [4, 'bound', 11, 0, FlowgraphBound.codec],
       [5, 'keyed', 8],
+      [6, 'failure_port', 9],
     ],
   )
 
@@ -1009,6 +1016,11 @@ export interface FlowgraphRun {
    * Placements is the immutable placement snapshot at FlowgraphRevision.
    */
   placements?: { [key: string]: FlowgraphPlacements }
+  /**
+   * PausedBranches lists each Step and arrival key paused by a failure, bound
+   * breach, or missing input while independent branches continue running.
+   */
+  pausedBranches?: FlowgraphPausedBranch[]
 }
 
 export const FlowgraphRun: MessageType<FlowgraphRun> =
@@ -1028,6 +1040,68 @@ export const FlowgraphRun: MessageType<FlowgraphRun> =
       [11, 'standing', 8],
       [12, 'cursor', 12, 584],
       [13, 'placements', 11, 584, FlowgraphPlacements.codec],
+      [14, 'paused_branches', 11, 1, FlowgraphPausedBranch.codec],
+    ],
+  )
+
+/**
+ * FlowgraphPausedBranch records one paused Step and arrival key.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphPausedBranch
+ */
+export interface FlowgraphPausedBranch {
+  /**
+   * NodeId is the paused Step.
+   */
+  nodeId?: string
+  /**
+   * Key is the paused arrival key of a keyed Step, or empty when unkeyed.
+   */
+  key?: string
+  /**
+   * Reason explains why this branch paused.
+   */
+  reason?: string
+}
+
+export const FlowgraphPausedBranch: MessageType<FlowgraphPausedBranch> =
+  /* @__PURE__ */ createMessageType<FlowgraphPausedBranch>(
+    's4wave.flowgraph.FlowgraphPausedBranch',
+    () => [
+      [1, 'node_id', 9],
+      [2, 'key', 9],
+      [3, 'reason', 9],
+    ],
+  )
+
+/**
+ * FlowgraphFailure is the World object delivered on a Step's failure_port
+ * when an activation fails, carrying the failed key and reason to a join.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphFailure
+ */
+export interface FlowgraphFailure {
+  /**
+   * NodeId is the Step that failed.
+   */
+  nodeId?: string
+  /**
+   * Key is the arrival key of the failed activation, or empty when unkeyed.
+   */
+  key?: string
+  /**
+   * Reason describes why the activation failed.
+   */
+  reason?: string
+}
+
+export const FlowgraphFailure: MessageType<FlowgraphFailure> =
+  /* @__PURE__ */ createMessageType<FlowgraphFailure>(
+    's4wave.flowgraph.FlowgraphFailure',
+    () => [
+      [1, 'node_id', 9],
+      [2, 'key', 9],
+      [3, 'reason', 9],
     ],
   )
 

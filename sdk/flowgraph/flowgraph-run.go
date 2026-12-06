@@ -75,4 +75,7 @@ func (r *FlowgraphRun) GetBlockRefCtor(id uint32) block.Ctor {
 }
 
 // _ is a type assertion.
-var _ block.BlockWithRefs = (*FlowgraphRun)(nil)
+var (
+	_ block.BlockWithRefs = (*FlowgraphRun)(nil)
+	_ block.Block         = (*FlowgraphFailure)(nil)
+)
