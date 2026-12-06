@@ -70,7 +70,7 @@ func advance(ctx context.Context, ws world.WorldState, runKey string) ([]string,
 			return nil, err
 		}
 	}
-	return r.running(), nil
+	return r.running(ctx)
 }
 
 // readRun reads a run object and its pinned graph. The caller releases obj.
@@ -126,8 +126,14 @@ func (r *runner) route(ctx context.Context) error {
 		}()
 	}
 	for _, activation := range r.run.GetActivations() {
-		// Skip routed activations and Tasks that are still running.
+		// Skip routed activations and advance nested composite child runs.
 		if activation.GetDone() {
+			continue
+		}
+		if activation.GetChildRunKey() != "" {
+			if err := r.routeComposite(ctx, activation); err != nil {
+				return err
+			}
 			continue
 		}
 		task, err := forge_task.LookupTaskBody(ctx, r.ws, activation.GetTaskKey())
@@ -243,6 +249,13 @@ func (r *runner) readSpend(ctx context.Context, output *forge_value.Value) (uint
 // deliver queues an output for each Step input connected to a node's port, in
 // connection ID order, so a port with several connections forks the run.
 func (r *runner) deliver(nodeID, port, taskKey, key string) {
+	r.deliverOutput(nodeID, port, taskKey, port, key)
+}
+
+// deliverOutput queues a Task's outputName for each Step input connected to
+// nodeID's port, allowing composite Steps to forward a child Task's output
+// even when its port name differs from the parent node's output port name.
+func (r *runner) deliverOutput(nodeID, port, taskKey, outputName, key string) {
 	for _, connection := range outgoing(r.graph, nodeID) {
 		if connection.GetOutputPort() != port {
 			continue
@@ -252,7 +265,7 @@ func (r *runner) deliver(nodeID, port, taskKey, key string) {
 			Port:   connection.GetInputPort(),
 			Key:    key,
 			Source: &s4wave_flowgraph.FlowgraphArrival_TaskOutput{
-				TaskOutput: &s4wave_flowgraph.FlowgraphTaskOutput{TaskKey: taskKey, OutputName: port},
+				TaskOutput: &s4wave_flowgraph.FlowgraphTaskOutput{TaskKey: taskKey, OutputName: outputName},
 			},
 		})
 	}
@@ -266,6 +279,12 @@ func (r *runner) deliver(nodeID, port, taskKey, key string) {
 // is written, so the run pauses at the Step with its inputs kept. A missing
 // object is created with the sink's type. ObjectSink.tla models the rule.
 func (r *runner) commitSinks(ctx context.Context, nodeID, port string, task *forge_task.Task) (string, error) {
+	return r.commitSinksOutput(ctx, nodeID, port, task, port)
+}
+
+// commitSinksOutput writes task's outputName to each object sink connected to
+// nodeID's port.
+func (r *runner) commitSinksOutput(ctx context.Context, nodeID, port string, task *forge_task.Task, outputName string) (string, error) {
 	// Find the sinks the port feeds.
 	sinks := feedsSinks(r.graph, nodeID, port)
 	if len(sinks) == 0 {
@@ -273,7 +292,7 @@ func (r *runner) commitSinks(ctx context.Context, nodeID, port string, task *for
 	}
 
 	// Resolve the chosen value.
-	output, _ := task.GetValueSet().LookupOutput(port)
+	output, _ := task.GetValueSet().LookupOutput(outputName)
 	ref, err := output.ToBucketRef()
 	if err != nil {
 		return "", err
@@ -418,9 +437,24 @@ func (r *runner) start(ctx context.Context) error {
 // keyed Step takes the earliest key, in arrival order, that has an arrival at
 // every port.
 func (r *runner) ready(nodeID string, ports []string, keyed bool) ([]int, string) {
-	// A Step without connected inputs takes one start arrival.
+	// A Step without connected inputs takes a start arrival (port ""), or its
+	// declared boundary input ports when seeded by a composite parent run.
 	if len(ports) == 0 {
-		ports = []string{""}
+		hasStart := false
+		for _, arrival := range r.run.GetArrivals() {
+			if arrival.GetNodeId() == nodeID && arrival.GetPort() == "" {
+				hasStart = true
+				break
+			}
+		}
+		if !hasStart {
+			if declared := declaredInputPorts(r.graph.GetNodes()[nodeID]); len(declared) > 0 {
+				ports = declared
+			}
+		}
+		if len(ports) == 0 {
+			ports = []string{""}
+		}
 	}
 
 	// Index the Step's earliest arrival at each port, by key for a keyed Step
@@ -484,12 +518,14 @@ func (r *runner) consume(taken []int) []*s4wave_flowgraph.FlowgraphArrival {
 // blocked returns why a Step may not activate again, or an empty string when
 // the Step may activate again.
 func (r *runner) blocked(nodeID string, step *s4wave_flowgraph.FlowgraphStep) string {
-	// Require an executable Target.
-	if step.GetTarget() == nil {
-		return "step has no target"
-	}
-	if err := step.GetTarget().Validate(); err != nil {
-		return "step target: " + err.Error()
+	// Require an executable Target unless this Step runs a composite Flowgraph.
+	if step.GetCompositeFlowgraphKey() == "" {
+		if step.GetTarget() == nil {
+			return "step has no target"
+		}
+		if err := step.GetTarget().Validate(); err != nil {
+			return "step target: " + err.Error()
+		}
 	}
 
 	// Pause at the Step's bound.
@@ -515,6 +551,11 @@ func (r *runner) activate(
 	placement *forge_worker.Placement,
 	inputs []*s4wave_flowgraph.FlowgraphArrival,
 ) error {
+	// Composite Steps start a nested child FlowgraphRun instead of a Forge Task.
+	if step.GetCompositeFlowgraphKey() != "" {
+		return r.activateComposite(ctx, nodeID, step, key, placement, inputs)
+	}
+
 	// Wire each arrival as a Forge input named after its port.
 	target := step.GetTarget().CloneVT()
 	for _, arrival := range inputs {
@@ -639,7 +680,7 @@ func arrivalInput(arrival *s4wave_flowgraph.FlowgraphArrival) *forge_target.Inpu
 // event's partner, not a stuck input.
 func (r *runner) settle() {
 	// Settle only a running run with nothing running, never a standing one.
-	if r.run.GetStanding() || r.run.GetState() != s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING || len(r.running()) != 0 {
+	if r.run.GetStanding() || r.run.GetState() != s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING || r.hasActiveActivation() {
 		return
 	}
 
@@ -761,8 +802,12 @@ func (r *runner) routeFailure(ctx context.Context, activation *s4wave_flowgraph.
 		return false, nil
 	}
 
-	// Persist the FlowgraphFailure record beside the failed Task.
-	failKey := activation.GetTaskKey() + "/failure"
+	// Persist the FlowgraphFailure record beside the failed Task or child run.
+	baseKey := activation.GetTaskKey()
+	if baseKey == "" {
+		baseKey = activation.GetChildRunKey()
+	}
+	failKey := baseKey + "/failure"
 	record := &s4wave_flowgraph.FlowgraphFailure{
 		NodeId: nodeID,
 		Key:    activation.GetKey(),
@@ -812,15 +857,59 @@ func (r *runner) visits(nodeID string) *s4wave_flowgraph.FlowgraphVisits {
 	return visits
 }
 
-// running returns the Task keys of activations not yet routed.
-func (r *runner) running() []string {
-	var keys []string
+// hasActiveActivation reports whether any activation is still unfinished.
+func (r *runner) hasActiveActivation() bool {
 	for _, activation := range r.run.GetActivations() {
 		if !activation.GetDone() {
-			keys = append(keys, activation.GetTaskKey())
+			return true
 		}
 	}
-	return keys
+	return false
+}
+
+// running returns the Task keys of activations not yet routed, including Tasks
+// inside active nested composite child runs so the parent controller watches them.
+func (r *runner) running(ctx context.Context) ([]string, error) {
+	var keys []string
+	for _, activation := range r.run.GetActivations() {
+		if activation.GetDone() {
+			continue
+		}
+		if childKey := activation.GetChildRunKey(); childKey != "" {
+			childObj, childRun, childGraph, err := readRun(ctx, r.ws, childKey)
+			if err != nil {
+				world.ReleaseObjectState(childObj)
+				return nil, err
+			}
+			childRunner := &runner{runKey: childKey, ws: r.ws, graph: childGraph, run: childRun}
+			childKeys, err := childRunner.running(ctx)
+			world.ReleaseObjectState(childObj)
+			if err != nil {
+				return nil, err
+			}
+			keys = append(keys, childKeys...)
+			continue
+		}
+		keys = append(keys, activation.GetTaskKey())
+	}
+	return keys, nil
+}
+
+// hasDeclaredInputPorts reports whether node declares at least one input port.
+func hasDeclaredInputPorts(node *s4wave_flowgraph.FlowgraphNode) bool {
+	return len(declaredInputPorts(node)) > 0
+}
+
+// declaredInputPorts returns the sorted names of input ports declared on node.
+func declaredInputPorts(node *s4wave_flowgraph.FlowgraphNode) []string {
+	var ports []string
+	for _, p := range node.GetPorts() {
+		if p.GetDirection() == s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT {
+			ports = append(ports, p.GetName())
+		}
+	}
+	slices.Sort(ports)
+	return ports
 }
 
 // inputPorts returns the sorted input ports of a node that have a connection.

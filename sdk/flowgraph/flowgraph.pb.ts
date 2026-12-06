@@ -374,6 +374,13 @@ export interface FlowgraphStep {
    * settles with the failed key among its inputs instead of pausing the branch.
    */
   failurePort?: string
+  /**
+   * CompositeFlowgraphKey references a child Flowgraph run as a nested sub-run
+   * for each activation of this Step. Input arrivals forward to unconnected
+   * input ports of the same name in the child graph, and the child run's
+   * terminal output routes out the matching output port on this Step.
+   */
+  compositeFlowgraphKey?: string
 }
 
 export const FlowgraphStep: MessageType<FlowgraphStep> =
@@ -386,6 +393,7 @@ export const FlowgraphStep: MessageType<FlowgraphStep> =
       [4, 'bound', 11, 0, FlowgraphBound.codec],
       [5, 'keyed', 8],
       [6, 'failure_port', 9],
+      [7, 'composite_flowgraph_key', 9],
     ],
   )
 
@@ -1021,6 +1029,11 @@ export interface FlowgraphRun {
    * breach, or missing input while independent branches continue running.
    */
   pausedBranches?: FlowgraphPausedBranch[]
+  /**
+   * ClusterKey is the Forge Cluster assigned to this run's Job, inherited by
+   * nested composite child runs.
+   */
+  clusterKey?: string
 }
 
 export const FlowgraphRun: MessageType<FlowgraphRun> =
@@ -1041,6 +1054,7 @@ export const FlowgraphRun: MessageType<FlowgraphRun> =
       [12, 'cursor', 12, 584],
       [13, 'placements', 11, 584, FlowgraphPlacements.codec],
       [14, 'paused_branches', 11, 1, FlowgraphPausedBranch.codec],
+      [15, 'cluster_key', 9],
     ],
   )
 
@@ -1153,6 +1167,11 @@ export interface FlowgraphActivation {
    * RecordActivationActor sets it once. Restarted execs reattach to this actor.
    */
   actorKey?: string
+  /**
+   * ChildRunKey is the nested FlowgraphRun started for a composite Step
+   * activation, empty for ordinary Forge Task Steps.
+   */
+  childRunKey?: string
 }
 
 export const FlowgraphActivation: MessageType<FlowgraphActivation> =
@@ -1168,6 +1187,7 @@ export const FlowgraphActivation: MessageType<FlowgraphActivation> =
       [7, 'inbox', 11, 1, FlowgraphLiveInput.codec],
       [8, 'last_input_seq', 4],
       [9, 'actor_key', 9],
+      [10, 'child_run_key', 9],
     ],
   )
 

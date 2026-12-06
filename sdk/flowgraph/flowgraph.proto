@@ -110,6 +110,11 @@ message FlowgraphStep {
   // FlowgraphFailure object when an activation fails, so a downstream join
   // settles with the failed key among its inputs instead of pausing the branch.
   string failure_port = 6;
+  // CompositeFlowgraphKey references a child Flowgraph run as a nested sub-run
+  // for each activation of this Step. Input arrivals forward to unconnected
+  // input ports of the same name in the child graph, and the child run's
+  // terminal output routes out the matching output port on this Step.
+  string composite_flowgraph_key = 7;
 }
 
 // FlowgraphBound limits the visits and the reported spend of a Step in a run.
@@ -423,6 +428,9 @@ message FlowgraphRun {
   // PausedBranches lists each Step and arrival key paused by a failure, bound
   // breach, or missing input while independent branches continue running.
   repeated FlowgraphPausedBranch paused_branches = 14;
+  // ClusterKey is the Forge Cluster assigned to this run's Job, inherited by
+  // nested composite child runs.
+  string cluster_key = 15;
 }
 
 // FlowgraphPausedBranch records one paused Step and arrival key.
@@ -474,6 +482,9 @@ message FlowgraphActivation {
   // ActorKey is the immutable receipt of the actor started for this activation.
   // RecordActivationActor sets it once. Restarted execs reattach to this actor.
   string actor_key = 9;
+  // ChildRunKey is the nested FlowgraphRun started for a composite Step
+  // activation, empty for ordinary Forge Task Steps.
+  string child_run_key = 10;
 }
 
 // FlowgraphActivationContext is supplied as the flowgraph/context Task input.

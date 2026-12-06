@@ -39,6 +39,14 @@ type StartOption func(*startOptions)
 type startOptions struct {
 	// standing creates the graph's standing run.
 	standing bool
+	// initialArrivals seeds boundary arrivals for a nested composite child run.
+	initialArrivals []*s4wave_flowgraph.FlowgraphArrival
+}
+
+// WithInitialArrivals seeds a new run with boundary arrivals delivered from a
+// parent composite Step activation.
+func WithInitialArrivals(arrivals ...*s4wave_flowgraph.FlowgraphArrival) StartOption {
+	return func(o *startOptions) { o.initialArrivals = append(o.initialArrivals, arrivals...) }
 }
 
 // Standing makes StartRun create the Flowgraph's standing run: the one run
@@ -130,18 +138,25 @@ func StartRun(
 		return err
 	}
 
-	// Queue a start arrival for each source Step.
+	// Queue initial boundary arrivals and a start arrival for each source Step.
 	run := &s4wave_flowgraph.FlowgraphRun{
 		FlowgraphKey: flowgraphKey,
 		JobKey:       jobKey,
+		ClusterKey:   clusterKey,
 		State:        s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING,
 		Standing:     options.standing,
 		Placements:   snapshot.GetPlacements(),
+		Arrivals:     options.initialArrivals,
 	}
 	for _, id := range slices.Sorted(maps.Keys(graph.GetNodes())) {
-		if graph.GetNodes()[id].GetStep() != nil && len(inputPorts(graph, id)) == 0 {
-			run.Arrivals = append(run.Arrivals, &s4wave_flowgraph.FlowgraphArrival{NodeId: id})
+		node := graph.GetNodes()[id]
+		if node.GetStep() == nil || len(inputPorts(graph, id)) != 0 {
+			continue
 		}
+		if len(options.initialArrivals) > 0 && hasDeclaredInputPorts(node) {
+			continue
+		}
+		run.Arrivals = append(run.Arrivals, &s4wave_flowgraph.FlowgraphArrival{NodeId: id})
 	}
 
 	// Store the run with its pinned graph.
@@ -235,13 +250,17 @@ func CancelRun(ctx context.Context, ws world.WorldState, runKey string) error {
 		return errors.Errorf("cannot cancel a run in state %s", run.GetState())
 	}
 
-	// End each unrouted activation's Task.
+	// End each unrouted activation's Task or nested composite child run.
 	next := run.CloneVT()
 	for _, activation := range next.GetActivations() {
 		if activation.GetDone() {
 			continue
 		}
-		if err := cancelTask(ctx, ws, activation.GetTaskKey()); err != nil {
+		if childKey := activation.GetChildRunKey(); childKey != "" {
+			if err := CancelRun(ctx, ws, childKey); err != nil {
+				return err
+			}
+		} else if err := cancelTask(ctx, ws, activation.GetTaskKey()); err != nil {
 			return err
 		}
 		activation.Done = true

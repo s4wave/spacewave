@@ -4452,7 +4452,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/flowgraph": {
-          "hash": "b4d6ed699a54eb3641870322c2ff17e06b0e6a0aa79431cec2e865132dc2dccb",
+          "hash": "a31e390cb7b8a3914e20531d4d6795e1152002ac24291c012281194139ad4501",
           "generatedFiles": [
             "sdk/flowgraph/flowgraph.pb.go",
             "sdk/flowgraph/flowgraph.pb.ts",
@@ -5178,7 +5178,7 @@
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
       "packages": {
         "github.com/s4wave/spacewave/sdk/flowgraph": {
-          "hash": "2f1c21f25dc8414c6a6c49c58ee213780a36d33f35d2a21392cd1af4717930ad",
+          "hash": "a31e390cb7b8a3914e20531d4d6795e1152002ac24291c012281194139ad4501",
           "generatedFiles": [
             "sdk/flowgraph/flowgraph.pb.go",
             "sdk/flowgraph/flowgraph.pb.ts",

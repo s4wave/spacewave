@@ -947,3 +947,72 @@ func TestFailurePortRoutesToDownstreamStep(t *testing.T) {
 		t.Fatalf("FlowgraphFailure = %v", rec)
 	}
 }
+
+// TestCompositeFlowgraphRunsNestedChildAndRoutesOutput checks that a composite
+// Step starts a nested child FlowgraphRun, forwards its input arrival into the
+// child graph's matching boundary input port, and routes the child run's
+// terminal output into the parent graph's downstream Step.
+func TestCompositeFlowgraphRunsNestedChildAndRoutesOutput(t *testing.T) {
+	// Create a child Flowgraph: inner1 (input "req") -> inner2 (output "result").
+	e := newEnv(t)
+	childGraphKey := "flowgraph/child-sub"
+	if err := world.ExecTransaction(e.ctx, e.tb.Engine, true, func(ctx context.Context, ws world.WorldState) error {
+		if _, _, err := ws.ApplyWorldOp(ctx, &s4wave_flowgraph.CreateFlowgraphOp{
+			ObjectKey: childGraphKey,
+			Name:      "Child Subgraph",
+		}, ""); err != nil {
+			return err
+		}
+		_, err := s4wave_flowgraph.UpdateFlowgraph(ctx, ws, childGraphKey, &s4wave_flowgraph.UpdateFlowgraphRequest{
+			SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{
+				"inner1": e.step([]string{"req"}, [2]string{"mid", "spare"}, true, nil),
+				"inner2": e.step([]string{"mid"}, [2]string{"result", "spare"}, true, nil),
+			},
+			SetConnections: map[string]*s4wave_flowgraph.FlowgraphConnection{
+				"inner-edge": connect("inner1", "mid", "inner2", "mid"),
+			},
+		})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create the parent Flowgraph: start -> sub (composite) -> finish.
+	subNode := &s4wave_flowgraph.FlowgraphNode{
+		TypeId: s4wave_flowgraph.StepNodeTypeID,
+		Ports: []*s4wave_flowgraph.FlowgraphPort{
+			{Name: "req", Direction: s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT, TypeId: "activation"},
+			{Name: "result", Direction: s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT, TypeId: "activation"},
+		},
+		Step: &s4wave_flowgraph.FlowgraphStep{
+			CompositeFlowgraphKey: childGraphKey,
+		},
+	}
+	e.createGraph(map[string]*s4wave_flowgraph.FlowgraphNode{
+		"start":  e.step(nil, [2]string{"go", "no"}, true, nil),
+		"sub":    subNode,
+		"finish": e.step([]string{"in"}, [2]string{"done", "spare"}, true, nil),
+	}, map[string]*s4wave_flowgraph.FlowgraphConnection{
+		"to-sub":    connect("start", "go", "sub", "req"),
+		"to-finish": connect("sub", "result", "finish", "in"),
+	})
+	e.startWorker()
+	e.startRun()
+	e.startController()
+
+	// Both parent and child runs settle to COMPLETE with the expected trace.
+	run := e.waitRun(s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_COMPLETE)
+	requireTrace(t, run, "start.go", "sub.result", "finish.done")
+	childRunKey := run.GetActivations()[1].GetChildRunKey()
+	if childRunKey == "" {
+		t.Fatal("expected composite activation to record child_run_key")
+	}
+	childRun, err := world.LookupObjectBody[s4wave_flowgraph.FlowgraphRun](e.ctx, e.tb.WorldState, childRunKey)
+	if err != nil {
+		t.Fatalf("lookup child run %q: %v", childRunKey, err)
+	}
+	if childRun.GetState() != s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_COMPLETE {
+		t.Fatalf("child run state = %s, want COMPLETE", childRun.GetState())
+	}
+	requireTrace(t, childRun, "inner1.mid", "inner2.result")
+}

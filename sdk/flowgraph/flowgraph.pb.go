@@ -454,6 +454,11 @@ type FlowgraphStep struct {
 	// FlowgraphFailure object when an activation fails, so a downstream join
 	// settles with the failed key among its inputs instead of pausing the branch.
 	FailurePort string `protobuf:"bytes,6,opt,name=failure_port,json=failurePort,proto3" json:"failurePort,omitempty"`
+	// CompositeFlowgraphKey references a child Flowgraph run as a nested sub-run
+	// for each activation of this Step. Input arrivals forward to unconnected
+	// input ports of the same name in the child graph, and the child run's
+	// terminal output routes out the matching output port on this Step.
+	CompositeFlowgraphKey string `protobuf:"bytes,7,opt,name=composite_flowgraph_key,json=compositeFlowgraphKey,proto3" json:"compositeFlowgraphKey,omitempty"`
 }
 
 func (x *FlowgraphStep) Reset() {
@@ -500,6 +505,13 @@ func (x *FlowgraphStep) GetKeyed() bool {
 func (x *FlowgraphStep) GetFailurePort() string {
 	if x != nil {
 		return x.FailurePort
+	}
+	return ""
+}
+
+func (x *FlowgraphStep) GetCompositeFlowgraphKey() string {
+	if x != nil {
+		return x.CompositeFlowgraphKey
 	}
 	return ""
 }
@@ -1274,6 +1286,9 @@ type FlowgraphRun struct {
 	// PausedBranches lists each Step and arrival key paused by a failure, bound
 	// breach, or missing input while independent branches continue running.
 	PausedBranches []*FlowgraphPausedBranch `protobuf:"bytes,14,rep,name=paused_branches,json=pausedBranches,proto3" json:"pausedBranches,omitempty"`
+	// ClusterKey is the Forge Cluster assigned to this run's Job, inherited by
+	// nested composite child runs.
+	ClusterKey string `protobuf:"bytes,15,opt,name=cluster_key,json=clusterKey,proto3" json:"clusterKey,omitempty"`
 }
 
 func (x *FlowgraphRun) Reset() {
@@ -1380,6 +1395,13 @@ func (x *FlowgraphRun) GetPausedBranches() []*FlowgraphPausedBranch {
 	return nil
 }
 
+func (x *FlowgraphRun) GetClusterKey() string {
+	if x != nil {
+		return x.ClusterKey
+	}
+	return ""
+}
+
 // FlowgraphPausedBranch records one paused Step and arrival key.
 type FlowgraphPausedBranch struct {
 	unknownFields []byte
@@ -1484,6 +1506,9 @@ type FlowgraphActivation struct {
 	// ActorKey is the immutable receipt of the actor started for this activation.
 	// RecordActivationActor sets it once. Restarted execs reattach to this actor.
 	ActorKey string `protobuf:"bytes,9,opt,name=actor_key,json=actorKey,proto3" json:"actorKey,omitempty"`
+	// ChildRunKey is the nested FlowgraphRun started for a composite Step
+	// activation, empty for ordinary Forge Task Steps.
+	ChildRunKey string `protobuf:"bytes,10,opt,name=child_run_key,json=childRunKey,proto3" json:"childRunKey,omitempty"`
 }
 
 func (x *FlowgraphActivation) Reset() {
@@ -1551,6 +1576,13 @@ func (x *FlowgraphActivation) GetLastInputSeq() uint64 {
 func (x *FlowgraphActivation) GetActorKey() string {
 	if x != nil {
 		return x.ActorKey
+	}
+	return ""
+}
+
+func (x *FlowgraphActivation) GetChildRunKey() string {
+	if x != nil {
+		return x.ChildRunKey
 	}
 	return ""
 }
@@ -2239,6 +2271,7 @@ func (m *FlowgraphStep) CloneVT() *FlowgraphStep {
 	r.Prompt = m.Prompt
 	r.Keyed = m.Keyed
 	r.FailurePort = m.FailurePort
+	r.CompositeFlowgraphKey = m.CompositeFlowgraphKey
 	r.Skills = protobuf_go_lite.CloneVTSlice(m.Skills)
 	r.Target = protobuf_go_lite.CloneVTValue(m.Target)
 	r.Bound = protobuf_go_lite.CloneVTValue(m.Bound)
@@ -2693,6 +2726,7 @@ func (m *FlowgraphRun) CloneVT() *FlowgraphRun {
 	r.PausedNode = m.PausedNode
 	r.PauseReason = m.PauseReason
 	r.Standing = m.Standing
+	r.ClusterKey = m.ClusterKey
 	r.GraphRef = protobuf_go_lite.CloneVTValue(m.GraphRef)
 	r.Activations = protobuf_go_lite.CloneVTSlice(m.Activations)
 	r.Arrivals = protobuf_go_lite.CloneVTSlice(m.Arrivals)
@@ -2758,6 +2792,7 @@ func (m *FlowgraphActivation) CloneVT() *FlowgraphActivation {
 	r.Key = m.Key
 	r.LastInputSeq = m.LastInputSeq
 	r.ActorKey = m.ActorKey
+	r.ChildRunKey = m.ChildRunKey
 	r.Inputs = protobuf_go_lite.CloneVTSlice(m.Inputs)
 	r.Inbox = protobuf_go_lite.CloneVTSlice(m.Inbox)
 	if len(m.unknownFields) > 0 {
@@ -3054,6 +3089,9 @@ func (this *FlowgraphStep) EqualVT(that *FlowgraphStep) bool {
 		return false
 	}
 	if this.FailurePort != that.FailurePort {
+		return false
+	}
+	if this.CompositeFlowgraphKey != that.CompositeFlowgraphKey {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -3701,6 +3739,9 @@ func (this *FlowgraphRun) EqualVT(that *FlowgraphRun) bool {
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.PausedBranches, that.PausedBranches, func() *FlowgraphPausedBranch { return &FlowgraphPausedBranch{} }) {
 		return false
 	}
+	if this.ClusterKey != that.ClusterKey {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -3795,6 +3836,9 @@ func (this *FlowgraphActivation) EqualVT(that *FlowgraphActivation) bool {
 		return false
 	}
 	if this.ActorKey != that.ActorKey {
+		return false
+	}
+	if this.ChildRunKey != that.ChildRunKey {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -4797,6 +4841,11 @@ func (x *FlowgraphStep) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("failurePort")
 		s.WriteString(x.FailurePort)
 	}
+	if x.CompositeFlowgraphKey != "" || s.HasField("compositeFlowgraphKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("compositeFlowgraphKey")
+		s.WriteString(x.CompositeFlowgraphKey)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -4855,6 +4904,9 @@ func (x *FlowgraphStep) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "failure_port", "failurePort":
 			s.AddField("failure_port")
 			x.FailurePort = s.ReadString()
+		case "composite_flowgraph_key", "compositeFlowgraphKey":
+			s.AddField("composite_flowgraph_key")
+			x.CompositeFlowgraphKey = s.ReadString()
 		}
 	})
 }
@@ -6814,6 +6866,11 @@ func (x *FlowgraphRun) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
+	if x.ClusterKey != "" || s.HasField("clusterKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("clusterKey")
+		s.WriteString(x.ClusterKey)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -6947,6 +7004,9 @@ func (x *FlowgraphRun) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				}
 				x.PausedBranches = append(x.PausedBranches, v)
 			})
+		case "cluster_key", "clusterKey":
+			s.AddField("cluster_key")
+			x.ClusterKey = s.ReadString()
 		}
 	})
 }
@@ -7137,6 +7197,11 @@ func (x *FlowgraphActivation) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("actorKey")
 		s.WriteString(x.ActorKey)
 	}
+	if x.ChildRunKey != "" || s.HasField("childRunKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("childRunKey")
+		s.WriteString(x.ChildRunKey)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -7211,6 +7276,9 @@ func (x *FlowgraphActivation) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "actor_key", "actorKey":
 			s.AddField("actor_key")
 			x.ActorKey = s.ReadString()
+		case "child_run_key", "childRunKey":
+			s.AddField("child_run_key")
+			x.ChildRunKey = s.ReadString()
 		}
 	})
 }
@@ -7904,6 +7972,11 @@ func (m *FlowgraphStep) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.CompositeFlowgraphKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.CompositeFlowgraphKey)
+		i--
+		dAtA[i] = 0x3a
 	}
 	if len(m.FailurePort) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.FailurePort)
@@ -9155,6 +9228,11 @@ func (m *FlowgraphRun) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.ClusterKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ClusterKey)
+		i--
+		dAtA[i] = 0x7a
+	}
 	if len(m.PausedBranches) > 0 {
 		for iNdEx := len(m.PausedBranches) - 1; iNdEx >= 0; iNdEx-- {
 			size, err := m.PausedBranches[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
@@ -9416,6 +9494,11 @@ func (m *FlowgraphActivation) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ChildRunKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ChildRunKey)
+		i--
+		dAtA[i] = 0x52
 	}
 	if len(m.ActorKey) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.ActorKey)
@@ -9930,6 +10013,7 @@ func (m *FlowgraphStep) SizeVT() (n int) {
 	}
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Keyed)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.FailurePort)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CompositeFlowgraphKey)
 	n += len(m.unknownFields)
 	return n
 }
@@ -10393,6 +10477,7 @@ func (m *FlowgraphRun) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ClusterKey)
 	n += len(m.unknownFields)
 	return n
 }
@@ -10444,6 +10529,7 @@ func (m *FlowgraphActivation) SizeVT() (n int) {
 	}
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.LastInputSeq)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ActorKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ChildRunKey)
 	n += len(m.unknownFields)
 	return n
 }
@@ -10869,6 +10955,10 @@ func (x *FlowgraphStep) MarshalProtoText() string {
 	if x.FailurePort != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "failure_port")
 		protobuf_go_lite.TextWriteString(&sb, x.FailurePort)
+	}
+	if x.CompositeFlowgraphKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "composite_flowgraph_key")
+		protobuf_go_lite.TextWriteString(&sb, x.CompositeFlowgraphKey)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -11771,6 +11861,10 @@ func (x *FlowgraphRun) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
+	if x.ClusterKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "cluster_key")
+		protobuf_go_lite.TextWriteString(&sb, x.ClusterKey)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -11885,6 +11979,10 @@ func (x *FlowgraphActivation) MarshalProtoText() string {
 	if x.ActorKey != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "actor_key")
 		protobuf_go_lite.TextWriteString(&sb, x.ActorKey)
+	}
+	if x.ChildRunKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "child_run_key")
+		protobuf_go_lite.TextWriteString(&sb, x.ChildRunKey)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -12655,6 +12753,16 @@ func (m *FlowgraphStep) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.FailurePort = v
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CompositeFlowgraphKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CompositeFlowgraphKey = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -14675,6 +14783,16 @@ func (m *FlowgraphRun) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 15:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ClusterKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ClusterKey = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -14959,6 +15077,16 @@ func (m *FlowgraphActivation) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ActorKey = v
+		case 10:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ChildRunKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ChildRunKey = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
