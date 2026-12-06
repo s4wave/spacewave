@@ -108,6 +108,25 @@ func RunStageRelease(args []string) error {
 			return err
 		}
 		le.Infof("staged release %s; copied %d blocks", root.MarshalString(), copied)
+
+		// Under a manual or maintenance-window policy, report Ready to reboot
+		// and wait until the node signals a reboot trigger.
+		if resp.GetHoldReboot() && !resp.GetRebootRequested() {
+			report.Update = &os_system_stager.Revision_ReadyToReboot{ReadyToReboot: root}
+			if _, err := stager.ReportRevision(ctx, report); err != nil {
+				return err
+			}
+			for {
+				next, err := strm.Recv()
+				if err != nil {
+					return errors.Join(errors.New("wait reboot trigger"), err)
+				}
+				if !next.GetHoldReboot() || next.GetRebootRequested() {
+					break
+				}
+			}
+		}
+
 		// The trial is published, so the console must reboot into it
 		// even when this report fails. The trial's boot reports again.
 		report.Update = &os_system_stager.Revision_Trial{Trial: root}

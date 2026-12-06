@@ -2,8 +2,50 @@
 // @generated from file github.com/s4wave/spacewave/os/system/system.proto (package os.system, syntax proto3)
 /* eslint-disable */
 
+import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
+
+/**
+ * RebootPolicy controls when a Device reboots into a staged release.
+ *
+ * @generated from enum os.system.RebootPolicy
+ */
+export enum RebootPolicy {
+  /**
+   * REBOOT_POLICY_AUTO_LATEST reboots automatically as soon as the latest
+   * release finishes staging (the default).
+   */
+  AUTO_LATEST = 0,
+
+  /**
+   * REBOOT_POLICY_MANUAL holds the staged release at Ready to reboot until a
+   * person triggers RequestReboot.
+   */
+  MANUAL = 1,
+
+  /**
+   * REBOOT_POLICY_MAINTENANCE_WINDOW holds the staged release until the
+   * configured maintenance window opens or a person triggers RequestReboot.
+   */
+  MAINTENANCE_WINDOW = 2,
+
+  /**
+   * REBOOT_POLICY_PINNED keeps the currently accepted revision without staging
+   * newer releases.
+   */
+  PINNED = 3,
+}
+
+export const RebootPolicy_Enum = /* @__PURE__ */ createEnumType(
+  'os.system.RebootPolicy',
+  [
+    [0, 'REBOOT_POLICY_AUTO_LATEST'],
+    [1, 'REBOOT_POLICY_MANUAL'],
+    [2, 'REBOOT_POLICY_MAINTENANCE_WINDOW'],
+    [3, 'REBOOT_POLICY_PINNED'],
+  ],
+)
 
 /**
  * Config configures the controller that runs a placed os/system node: it
@@ -22,10 +64,16 @@ export interface Config {
    * ObjectKey is the os/release object the node binds.
    */
   objectKey?: string
+  /**
+   * RebootPolicy selects when a staged release triggers a reboot. Defaults to
+   * REBOOT_POLICY_AUTO_LATEST.
+   */
+  rebootPolicy?: RebootPolicy
 }
 
 export const Config: MessageType<Config> =
   /* @__PURE__ */ createMessageType<Config>('os.system.Config', () => [
     [1, 'engine_id', 9],
     [2, 'object_key', 9],
+    [3, 'reboot_policy', 14, 0, RebootPolicy_Enum],
   ])

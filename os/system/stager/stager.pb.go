@@ -29,6 +29,7 @@ type Revision struct {
 	//	*Revision_Staging
 	//	*Revision_Trial
 	//	*Revision_RolledBack
+	//	*Revision_ReadyToReboot
 	Update isRevision_Update `protobuf_oneof:"update"`
 }
 
@@ -73,6 +74,13 @@ func (x *Revision) GetRolledBack() *block.BlockRef {
 	return nil
 }
 
+func (x *Revision) GetReadyToReboot() *block.BlockRef {
+	if x, ok := x.GetUpdate().(*Revision_ReadyToReboot); ok {
+		return x.ReadyToReboot
+	}
+	return nil
+}
+
 type isRevision_Update interface {
 	isRevision_Update()
 }
@@ -93,11 +101,19 @@ type Revision_RolledBack struct {
 	RolledBack *block.BlockRef `protobuf:"bytes,4,opt,name=rolled_back,json=rolledBack,proto3,oneof"`
 }
 
+type Revision_ReadyToReboot struct {
+	// ReadyToReboot is the staged image root waiting for a reboot trigger
+	// under a manual or maintenance-window policy.
+	ReadyToReboot *block.BlockRef `protobuf:"bytes,5,opt,name=ready_to_reboot,json=readyToReboot,proto3,oneof"`
+}
+
 func (*Revision_Staging) isRevision_Update() {}
 
 func (*Revision_Trial) isRevision_Update() {}
 
 func (*Revision_RolledBack) isRevision_Update() {}
+
+func (*Revision_ReadyToReboot) isRevision_Update() {}
 
 // ReportRevisionResponse acknowledges a report.
 type ReportRevisionResponse struct {
@@ -132,11 +148,17 @@ func (x *WatchReleaseRequest) Reset() {
 
 func (*WatchReleaseRequest) ProtoMessage() {}
 
-// WatchReleaseResponse carries the node's current release.
+// WatchReleaseResponse carries the node's current release and reboot gating.
 type WatchReleaseResponse struct {
 	unknownFields []byte
 	// Release is the release the node binds.
 	Release *release.Release `protobuf:"bytes,1,opt,name=release,proto3" json:"release,omitempty"`
+	// HoldReboot reports whether the node's policy holds a staged revision at
+	// Ready to reboot instead of rebooting immediately.
+	HoldReboot bool `protobuf:"varint,2,opt,name=hold_reboot,json=holdReboot,proto3" json:"holdReboot,omitempty"`
+	// RebootRequested reports that a person or schedule triggered a reboot for
+	// the currently staged revision.
+	RebootRequested bool `protobuf:"varint,3,opt,name=reboot_requested,json=rebootRequested,proto3" json:"rebootRequested,omitempty"`
 }
 
 func (x *WatchReleaseResponse) Reset() {
@@ -151,6 +173,43 @@ func (x *WatchReleaseResponse) GetRelease() *release.Release {
 	}
 	return nil
 }
+
+func (x *WatchReleaseResponse) GetHoldReboot() bool {
+	if x != nil {
+		return x.HoldReboot
+	}
+	return false
+}
+
+func (x *WatchReleaseResponse) GetRebootRequested() bool {
+	if x != nil {
+		return x.RebootRequested
+	}
+	return false
+}
+
+// RequestRebootRequest triggers a reboot into a revision held at Ready to
+// reboot.
+type RequestRebootRequest struct {
+	unknownFields []byte
+}
+
+func (x *RequestRebootRequest) Reset() {
+	*x = RequestRebootRequest{}
+}
+
+func (*RequestRebootRequest) ProtoMessage() {}
+
+// RequestRebootResponse acknowledges RequestReboot.
+type RequestRebootResponse struct {
+	unknownFields []byte
+}
+
+func (x *RequestRebootResponse) Reset() {
+	*x = RequestRebootResponse{}
+}
+
+func (*RequestRebootResponse) ProtoMessage() {}
 
 func (m *Revision) CloneVT() *Revision {
 	if m == nil {
@@ -210,6 +269,19 @@ func (m *Revision_RolledBack) CloneOneofVT() isRevision_Update {
 	return m.CloneVT()
 }
 
+func (m *Revision_ReadyToReboot) CloneVT() *Revision_ReadyToReboot {
+	if m == nil {
+		return (*Revision_ReadyToReboot)(nil)
+	}
+	r := new(Revision_ReadyToReboot)
+	r.ReadyToReboot = protobuf_go_lite.CloneVTValue(m.ReadyToReboot)
+	return r
+}
+
+func (m *Revision_ReadyToReboot) CloneOneofVT() isRevision_Update {
+	return m.CloneVT()
+}
+
 func (m *ReportRevisionResponse) CloneVT() *ReportRevisionResponse {
 	if m == nil {
 		return (*ReportRevisionResponse)(nil)
@@ -260,6 +332,8 @@ func (m *WatchReleaseResponse) CloneVT() *WatchReleaseResponse {
 		return (*WatchReleaseResponse)(nil)
 	}
 	r := new(WatchReleaseResponse)
+	r.HoldReboot = m.HoldReboot
+	r.RebootRequested = m.RebootRequested
 	r.Release = protobuf_go_lite.CloneVTValue(m.Release)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -268,6 +342,36 @@ func (m *WatchReleaseResponse) CloneVT() *WatchReleaseResponse {
 }
 
 func (m *WatchReleaseResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *RequestRebootRequest) CloneVT() *RequestRebootRequest {
+	if m == nil {
+		return (*RequestRebootRequest)(nil)
+	}
+	r := new(RequestRebootRequest)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *RequestRebootRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *RequestRebootResponse) CloneVT() *RequestRebootResponse {
+	if m == nil {
+		return (*RequestRebootResponse)(nil)
+	}
+	r := new(RequestRebootResponse)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *RequestRebootResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -352,6 +456,23 @@ func (this *Revision_RolledBack) EqualVT(thatIface isRevision_Update) bool {
 	return true
 }
 
+func (this *Revision_ReadyToReboot) EqualVT(thatIface isRevision_Update) bool {
+	that, ok := thatIface.(*Revision_ReadyToReboot)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.ReadyToReboot, that.ReadyToReboot, func() *block.BlockRef { return &block.BlockRef{} }) {
+		return false
+	}
+	return true
+}
+
 func (this *ReportRevisionResponse) EqualVT(that *ReportRevisionResponse) bool {
 	if this == that {
 		return true
@@ -412,11 +533,51 @@ func (this *WatchReleaseResponse) EqualVT(that *WatchReleaseResponse) bool {
 	if !protobuf_go_lite.IsEqualVT(this.Release, that.Release) {
 		return false
 	}
+	if this.HoldReboot != that.HoldReboot {
+		return false
+	}
+	if this.RebootRequested != that.RebootRequested {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *WatchReleaseResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*WatchReleaseResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *RequestRebootRequest) EqualVT(that *RequestRebootRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *RequestRebootRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*RequestRebootRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *RequestRebootResponse) EqualVT(that *RequestRebootResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *RequestRebootResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*RequestRebootResponse)
 	if !ok {
 		return false
 	}
@@ -450,6 +611,10 @@ func (x *Revision) MarshalProtoJSON(s *json.MarshalState) {
 			s.WriteMoreIf(&wroteField)
 			s.WriteObjectField("rolledBack")
 			ov.RolledBack.MarshalProtoJSON(s.WithField("rolledBack"))
+		case *Revision_ReadyToReboot:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("readyToReboot")
+			ov.ReadyToReboot.MarshalProtoJSON(s.WithField("readyToReboot"))
 		}
 	}
 	s.WriteObjectEnd()
@@ -503,6 +668,15 @@ func (x *Revision) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			ov.RolledBack = &block.BlockRef{}
 			ov.RolledBack.UnmarshalProtoJSON(s.WithField("rolled_back", true))
+		case "ready_to_reboot", "readyToReboot":
+			ov := &Revision_ReadyToReboot{}
+			x.Update = ov
+			if s.ReadNil() {
+				ov.ReadyToReboot = nil
+				return
+			}
+			ov.ReadyToReboot = &block.BlockRef{}
+			ov.ReadyToReboot.UnmarshalProtoJSON(s.WithField("ready_to_reboot", true))
 		}
 	})
 }
@@ -615,6 +789,16 @@ func (x *WatchReleaseResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("release")
 		x.Release.MarshalProtoJSON(s.WithField("release"))
 	}
+	if x.HoldReboot || s.HasField("holdReboot") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("holdReboot")
+		s.WriteBool(x.HoldReboot)
+	}
+	if x.RebootRequested || s.HasField("rebootRequested") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("rebootRequested")
+		s.WriteBool(x.RebootRequested)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -639,12 +823,78 @@ func (x *WatchReleaseResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.Release = &release.Release{}
 			x.Release.UnmarshalProtoJSON(s.WithField("release", true))
+		case "hold_reboot", "holdReboot":
+			s.AddField("hold_reboot")
+			x.HoldReboot = s.ReadBool()
+		case "reboot_requested", "rebootRequested":
+			s.AddField("reboot_requested")
+			x.RebootRequested = s.ReadBool()
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the WatchReleaseResponse from JSON.
 func (x *WatchReleaseResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the RequestRebootRequest message to JSON.
+func (x *RequestRebootRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the RequestRebootRequest to JSON.
+func (x *RequestRebootRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the RequestRebootRequest message from JSON.
+func (x *RequestRebootRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the RequestRebootRequest from JSON.
+func (x *RequestRebootRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the RequestRebootResponse message to JSON.
+func (x *RequestRebootResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the RequestRebootResponse to JSON.
+func (x *RequestRebootResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the RequestRebootResponse message from JSON.
+func (x *RequestRebootResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the RequestRebootResponse from JSON.
+func (x *RequestRebootResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -767,6 +1017,30 @@ func (m *Revision_RolledBack) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
 		i--
 		dAtA[i] = 0x22
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *Revision_ReadyToReboot) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *Revision_ReadyToReboot) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.ReadyToReboot != nil {
+		size, err := m.ReadyToReboot.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x2a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x2a
 	}
 	return len(dAtA) - i, nil
 }
@@ -896,6 +1170,16 @@ func (m *WatchReleaseResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.RebootRequested {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.RebootRequested)
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.HoldReboot {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.HoldReboot)
+		i--
+		dAtA[i] = 0x10
+	}
 	if m.Release != nil {
 		size, err := m.Release.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -905,6 +1189,70 @@ func (m *WatchReleaseResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
 		i--
 		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *RequestRebootRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *RequestRebootRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *RequestRebootRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *RequestRebootResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *RequestRebootResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *RequestRebootResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
 	return len(dAtA) - i, nil
 }
@@ -971,6 +1319,21 @@ func (m *Revision_RolledBack) SizeVT() (n int) {
 	return n
 }
 
+func (m *Revision_ReadyToReboot) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.ReadyToReboot != nil {
+		l = m.ReadyToReboot.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
 func (m *ReportRevisionResponse) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -1011,6 +1374,28 @@ func (m *WatchReleaseResponse) SizeVT() (n int) {
 		l = m.Release.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.HoldReboot)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.RebootRequested)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *RequestRebootRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *RequestRebootResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
 	n += len(m.unknownFields)
 	return n
 }
@@ -1046,6 +1431,13 @@ func (x *Revision) MarshalProtoText() string {
 			protobuf_go_lite.TextWriteTextMarshaler(&sb, &block.BlockRef{})
 		} else {
 			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.RolledBack)
+		}
+	case *Revision_ReadyToReboot:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "ready_to_reboot")
+		if body.ReadyToReboot == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &block.BlockRef{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.ReadyToReboot)
 		}
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
@@ -1104,10 +1496,44 @@ func (x *WatchReleaseResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "release")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Release)
 	}
+	if x.HoldReboot != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "hold_reboot")
+		protobuf_go_lite.TextWriteBool(&sb, x.HoldReboot)
+	}
+	if x.RebootRequested != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "reboot_requested")
+		protobuf_go_lite.TextWriteBool(&sb, x.RebootRequested)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *WatchReleaseResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *RequestRebootRequest) MarshalProtoText() string {
+	if x == nil {
+		return "RequestRebootRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "RequestRebootRequest")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *RequestRebootRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *RequestRebootResponse) MarshalProtoText() string {
+	if x == nil {
+		return "RequestRebootResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "RequestRebootResponse")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *RequestRebootResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -1204,6 +1630,26 @@ func (m *Revision) UnmarshalVT(dAtA []byte) error {
 					return err
 				}
 				m.Update = &Revision_RolledBack{RolledBack: v}
+			}
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReadyToReboot", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.Update.(*Revision_ReadyToReboot); ok {
+				if err := oneof.ReadyToReboot.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &block.BlockRef{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.Update = &Revision_ReadyToReboot{ReadyToReboot: v}
 			}
 			iNdEx = postIndex
 		default:
@@ -1393,6 +1839,112 @@ func (m *WatchReleaseResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HoldReboot", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.HoldReboot = bool(v)
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RebootRequested", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RebootRequested = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *RequestRebootRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: RequestRebootRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: RequestRebootRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *RequestRebootResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: RequestRebootResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: RequestRebootResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

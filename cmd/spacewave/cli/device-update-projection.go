@@ -360,6 +360,9 @@ func revisionUpdate(rev *os_system_stager.Revision) deviceUpdate {
 		case *os_system_stager.Revision_Staging:
 			status.Message = "staging update: " + u.Staging.MarshalString()
 			return s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_STAGING, status
+		case *os_system_stager.Revision_ReadyToReboot:
+			status.Message = "ready to reboot into: " + u.ReadyToReboot.MarshalString()
+			return s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_READY, status
 		case *os_system_stager.Revision_Trial:
 			status.Message = "booting update on trial: " + u.Trial.MarshalString()
 			return s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_APPLYING, status

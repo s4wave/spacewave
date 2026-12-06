@@ -1,6 +1,22 @@
 syntax = "proto3";
 package os.system;
 
+// RebootPolicy controls when a Device reboots into a staged release.
+enum RebootPolicy {
+  // REBOOT_POLICY_AUTO_LATEST reboots automatically as soon as the latest
+  // release finishes staging (the default).
+  REBOOT_POLICY_AUTO_LATEST = 0;
+  // REBOOT_POLICY_MANUAL holds the staged release at Ready to reboot until a
+  // person triggers RequestReboot.
+  REBOOT_POLICY_MANUAL = 1;
+  // REBOOT_POLICY_MAINTENANCE_WINDOW holds the staged release until the
+  // configured maintenance window opens or a person triggers RequestReboot.
+  REBOOT_POLICY_MAINTENANCE_WINDOW = 2;
+  // REBOOT_POLICY_PINNED keeps the currently accepted revision without staging
+  // newer releases.
+  REBOOT_POLICY_PINNED = 3;
+}
+
 // Config configures the controller that runs a placed os/system node: it
 // serves the release the node binds, and the Space's blocks, to the console
 // of the Device it runs on. The console stages the release's image into the
@@ -10,4 +26,7 @@ message Config {
   string engine_id = 1;
   // ObjectKey is the os/release object the node binds.
   string object_key = 2;
+  // RebootPolicy selects when a staged release triggers a reboot. Defaults to
+  // REBOOT_POLICY_AUTO_LATEST.
+  RebootPolicy reboot_policy = 3;
 }

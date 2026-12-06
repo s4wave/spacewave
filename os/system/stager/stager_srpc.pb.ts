@@ -4,6 +4,8 @@
 
 import {
   ReportRevisionResponse,
+  RequestRebootRequest,
+  RequestRebootResponse,
   Revision,
   WatchReleaseRequest,
   WatchReleaseResponse,
@@ -31,8 +33,9 @@ export const StagerDefinition = {
   typeName: 'os.system.stager.Stager',
   methods: {
     /**
-     * WatchRelease sends the release the node binds, and again each time it
-     * changes. It sends nothing while the object holds no release.
+     * WatchRelease sends the release the node binds, and again each time it or
+     * its reboot trigger changes. It sends nothing while the object holds no
+     * release or the node's policy is pinned.
      *
      * @generated from rpc os.system.stager.Stager.WatchRelease
      */
@@ -66,6 +69,18 @@ export const StagerDefinition = {
       O: Revision,
       kind: MethodKind.ServerStreaming,
     },
+    /**
+     * RequestReboot releases a staged revision held at Ready to reboot so the
+     * Device reboots into it on trial.
+     *
+     * @generated from rpc os.system.stager.Stager.RequestReboot
+     */
+    RequestReboot: {
+      name: 'RequestReboot',
+      I: RequestRebootRequest,
+      O: RequestRebootResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -81,8 +96,9 @@ export const StagerDefinition = {
  */
 export interface Stager {
   /**
-   * WatchRelease sends the release the node binds, and again each time it
-   * changes. It sends nothing while the object holds no release.
+   * WatchRelease sends the release the node binds, and again each time it or
+   * its reboot trigger changes. It sends nothing while the object holds no
+   * release or the node's policy is pinned.
    *
    * @generated from rpc os.system.stager.Stager.WatchRelease
    */
@@ -112,6 +128,17 @@ export interface Stager {
     request: WatchRevisionRequest,
     abortSignal?: AbortSignal,
   ): MessageStream<Revision>
+
+  /**
+   * RequestReboot releases a staged revision held at Ready to reboot so the
+   * Device reboots into it on trial.
+   *
+   * @generated from rpc os.system.stager.Stager.RequestReboot
+   */
+  RequestReboot(
+    request: RequestRebootRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<RequestRebootResponse>
 }
 
 /**
@@ -126,8 +153,9 @@ export interface Stager {
  */
 export interface StagerHandler {
   /**
-   * WatchRelease sends the release the node binds, and again each time it
-   * changes. It sends nothing while the object holds no release.
+   * WatchRelease sends the release the node binds, and again each time it or
+   * its reboot trigger changes. It sends nothing while the object holds no
+   * release or the node's policy is pinned.
    *
    * @generated from rpc os.system.stager.Stager.WatchRelease
    */
@@ -160,6 +188,18 @@ export interface StagerHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): MessageStream<Revision>
+
+  /**
+   * RequestReboot releases a staged revision held at Ready to reboot so the
+   * Device reboots into it on trial.
+   *
+   * @generated from rpc os.system.stager.Stager.RequestReboot
+   */
+  RequestReboot(
+    request: RequestRebootRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<RequestRebootResponse>
 }
 
 export const StagerServiceName = StagerDefinition.typeName
@@ -173,10 +213,12 @@ export class StagerClient implements Stager {
     this.WatchRelease = this.WatchRelease.bind(this)
     this.ReportRevision = this.ReportRevision.bind(this)
     this.WatchRevision = this.WatchRevision.bind(this)
+    this.RequestReboot = this.RequestReboot.bind(this)
   }
   /**
-   * WatchRelease sends the release the node binds, and again each time it
-   * changes. It sends nothing while the object holds no release.
+   * WatchRelease sends the release the node binds, and again each time it or
+   * its reboot trigger changes. It sends nothing while the object holds no
+   * release or the node's policy is pinned.
    *
    * @generated from rpc os.system.stager.Stager.WatchRelease
    */
@@ -232,5 +274,25 @@ export class StagerClient implements Stager {
       abortSignal || undefined,
     )
     return buildDecodeMessageTransform(Revision)(result)
+  }
+
+  /**
+   * RequestReboot releases a staged revision held at Ready to reboot so the
+   * Device reboots into it on trial.
+   *
+   * @generated from rpc os.system.stager.Stager.RequestReboot
+   */
+  async RequestReboot(
+    request: RequestRebootRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<RequestRebootResponse> {
+    const requestMsg = RequestRebootRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      StagerDefinition.methods.RequestReboot.name,
+      RequestRebootRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return RequestRebootResponse.fromBinary(result)
   }
 }
