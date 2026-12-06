@@ -1,36 +1,114 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { useObjectQuery } from '@s4wave/web/sync/useObjectQuery.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 import {
+  Config as OSSystemConfig,
   RebootPolicy,
-  type Config as OSSystemConfig,
+  type Config as OSSystemConfigMsg,
 } from '@go/github.com/s4wave/spacewave/os/system/system.pb.js'
 import type { Revision } from '@go/github.com/s4wave/spacewave/os/system/stager/stager.pb.js'
+import { RequestRebootRequest } from '@go/github.com/s4wave/spacewave/os/system/stager/stager.pb.js'
 import { MachineOSView } from './MachineOSView.js'
+import {
+  decodeOSSystemConfig,
+  decodeStagerRevision,
+  revisionKeyForSystem,
+} from './machine-revision.js'
 
-/** MachineOSViewer binds MachineOSView to an os/system Space object. */
-export function MachineOSViewer({ objectInfo }: ObjectViewerComponentProps) {
+const queryRawBytes = async (obj: {
+  readBytes?: () => Promise<Uint8Array | null>
+}): Promise<Uint8Array | null> => {
+  if (!obj.readBytes) return null
+  return (await obj.readBytes()) ?? null
+}
+
+/** MachineOSViewer binds MachineOSView to live os/system and stager.Revision streams. */
+export function MachineOSViewer({
+  objectInfo,
+  worldState,
+}: ObjectViewerComponentProps) {
   const objectKey = getObjectKey(objectInfo)
-  const [config, setConfig] = useState<OSSystemConfig>({
+  const { navigateToObjects } = SpaceContainerContext.useContext()
+
+  const configResource = useObjectQuery<Uint8Array | null>(
+    worldState,
+    objectKey,
+    queryRawBytes as never,
+  )
+  const revisionResource = useObjectQuery<Uint8Array | null>(
+    worldState,
+    revisionKeyForSystem(objectKey),
+    queryRawBytes as never,
+  )
+
+  const [config, setConfig] = useState<OSSystemConfigMsg>({
     objectKey,
     rebootPolicy: RebootPolicy.AUTO_LATEST,
   })
-  const [revision] = useState<Revision>({})
+  const [revision, setRevision] = useState<Revision>({})
 
-  const handlePolicyChange = useCallback((policy: RebootPolicy) => {
-    setConfig((prev) => ({ ...prev, rebootPolicy: policy }))
-    toast.info('Updated Machine reboot policy')
-  }, [])
+  useEffect(() => {
+    if (configResource.value) {
+      setConfig(decodeOSSystemConfig(configResource.value, objectKey))
+    }
+  }, [configResource.value, objectKey])
+
+  useEffect(() => {
+    if (revisionResource.value) {
+      setRevision(decodeStagerRevision(revisionResource.value))
+    }
+  }, [revisionResource.value])
+
+  const handlePolicyChange = useCallback(
+    (policy: RebootPolicy) => {
+      const next: OSSystemConfigMsg = { ...config, rebootPolicy: policy }
+      setConfig(next)
+      const engine = worldState?.value?.getEngine?.() as
+        | {
+            applyOps?: (
+              ops: Array<{ opId: string; opData: Uint8Array }>,
+            ) => Promise<unknown>
+          }
+        | undefined
+      if (engine?.applyOps) {
+        void engine.applyOps([
+          {
+            opId: 'spacewave/os/system/set-config',
+            opData: OSSystemConfig.toBinary(next),
+          },
+        ])
+      }
+      toast.info('Updated Machine reboot policy')
+    },
+    [config, worldState],
+  )
 
   const handleRequestReboot = useCallback(() => {
+    const engine = worldState?.value?.getEngine?.() as
+      | {
+          applyOps?: (
+            ops: Array<{ opId: string; opData: Uint8Array }>,
+          ) => Promise<unknown>
+        }
+      | undefined
+    if (engine?.applyOps) {
+      void engine.applyOps([
+        {
+          opId: 'spacewave/os/system/request-reboot',
+          opData: RequestRebootRequest.toBinary({}),
+        },
+      ])
+    }
     toast.info('Requested trial reboot')
-  }, [])
+  }, [worldState])
 
   const handleOpenConsole = useCallback(() => {
-    toast.info('Opening Machine console')
-  }, [])
+    navigateToObjects([`${objectKey}/console`])
+  }, [navigateToObjects, objectKey])
 
   return (
     <MachineOSView
