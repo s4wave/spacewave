@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/s4wave/spacewave/os/hw"
 	os_image "github.com/s4wave/spacewave/os/image"
 
 	"github.com/sirupsen/logrus"
@@ -287,10 +288,11 @@ func RunConsole(ctx context.Context, requests <-chan os.Signal, system, data, co
 	}
 
 	// Start Wi-Fi asynchronously if the install card carries wifi.conf, sync
-	// the wall clock via SNTP on no-RTC boards, and manage an Argon One case if present.
+	// the wall clock via SNTP on no-RTC boards, and start any compiled-in
+	// board/enclosure hardware modules.
 	wifiStarted := startWifiFromCard(system)
 	syncClockAsync()
-	startArgon1Async()
+	hw.StartAll(ctx)
 
 	// The kernel's DHCP lease records the resolvers. The image's
 	// resolv.conf is only its mountpoint. When Wi-Fi is active, bind a writable
