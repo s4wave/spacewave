@@ -649,9 +649,21 @@ func TestTypedObjectResource(t *testing.T) {
 		}
 		defer gitOpRelease()
 
-		// Open a stage held until the test ends.
+		// Look up the World the init op commits to: a stage keeps its
+		// blocks in its own Engine until that Engine commits them.
+		engineInfo, err := engine.GetEngineInfo(ctx)
+		if err != nil {
+			t.Fatalf("GetEngineInfo: %v", err)
+		}
+		worldEngine, _, worldEngineRef, err := world.ExLookupWorldEngine(ctx, tb.Bus, false, engineInfo.GetEngineInfo().GetEngineId(), nil)
+		if err != nil {
+			t.Fatalf("ExLookupWorldEngine: %v", err)
+		}
+		defer worldEngineRef.Release()
+
+		// Open a stage on that World, held until the test ends.
 		objectKey := "repo/typed-object"
-		stage, err := tb.Engine.StageWorldState(ctx)
+		stage, err := worldEngine.StageWorldState(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
