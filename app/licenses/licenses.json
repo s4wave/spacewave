@@ -1430,7 +1430,7 @@
     },
     {
       "name": "github.com/pion/dtls/v3",
-      "version": "v3.1.13",
+      "version": "v3.1.14",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/pion/dtls",
