@@ -691,7 +691,9 @@ function ObjectTable({
         }}
       />
       {more ? (
-        <div className="viewer-inset-x border-foreground/8 shrink-0 border-t py-1">
+        // 6px here plus the press's 8px puts its text on the Table's 14px
+        // column edge.
+        <div className="border-foreground/8 shrink-0 border-t px-1.5 py-1">
           <button
             type="button"
             onClick={more}
