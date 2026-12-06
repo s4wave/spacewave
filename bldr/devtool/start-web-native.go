@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -426,10 +427,9 @@ func (s *nativeWebServer) Close() {
 	}
 }
 
-// currentAssets returns the current local frontend asset prefixes, retaining
-// their pinned mounts for the server's lifetime so subsequent chunk fetches succeed.
+// currentAssets returns the latest resolved local frontend asset prefixes,
+// resolving them on the first call.
 func (s *nativeWebServer) currentAssets(ctx context.Context) (*nativeWebAssets, error) {
-	// Return the cached assets when already mounted and not refreshing.
 	var cached *nativeWebAssets
 	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		cached = s.retainedAssets
@@ -437,29 +437,41 @@ func (s *nativeWebServer) currentAssets(ctx context.Context) (*nativeWebAssets, 
 	if cached != nil {
 		return cached, nil
 	}
+	return s.refreshAssets(ctx)
+}
 
-	// Resolve and pin the local frontend roots once for this checkout.
+// refreshAssets resolves the checkout's current frontend roots and makes them
+// the latest set when they changed since the last resolve. Every set stays
+// pinned for the server's lifetime, so a page booted from an older build can
+// still fetch its chunks.
+func (s *nativeWebServer) refreshAssets(ctx context.Context) (*nativeWebAssets, error) {
+	// Resolve the roots the checkout's builds currently publish.
 	assets, err := s.resolveLocalAssets(ctx)
 	if err != nil {
 		return nil, err
 	}
+
+	// Adopt them unless they match the latest set, keeping every pin.
+	var latest *nativeWebAssets
 	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		// Keep the first mounted set if another request populated it concurrently.
-		if s.retainedAssets != nil {
-			cached = s.retainedAssets
+		// Unchanged roots keep the latest set and drop the new pin.
+		if s.retainedAssets != nil && s.retainedAssets.sameRoots(assets) {
+			latest = s.retainedAssets
 			return
 		}
+
+		// Changed roots become the latest set; the older pins stay.
 		s.retainedAssets = assets
 		if assets.release != nil {
 			s.retainedReleases = append(s.retainedReleases, assets.release)
 		}
-		cached = assets
+		latest = assets
 		broadcast()
 	})
-	if cached != assets && assets.release != nil {
+	if latest != assets && assets.release != nil {
 		assets.release()
 	}
-	return cached, nil
+	return latest, nil
 }
 
 // ServeHTTP routes health, Resource RPC, local checkout frontend assets, and
@@ -572,8 +584,9 @@ func (s *nativeWebServer) serveLocalPluginHTTP(rw http.ResponseWriter, req *http
 // serveIndex resolves the current checkout frontend roots and renders the HTML
 // document that boots renderBoundApp over /_spacewave/resource.
 func (s *nativeWebServer) serveIndex(rw http.ResponseWriter, req *http.Request) {
-	// Resolve the current frontend manifest roots for this checkout.
-	assets, err := s.currentAssets(req.Context())
+	// Resolve the current frontend manifest roots for this checkout, so a
+	// reload boots the latest build.
+	assets, err := s.refreshAssets(req.Context())
 	if err != nil {
 		http.Error(rw, "native web frontend not ready: "+err.Error(), http.StatusServiceUnavailable)
 		return
@@ -596,6 +609,13 @@ type nativeWebAssets struct {
 	pkgBases map[string]string
 	// release frees any temporary directive references held during resolution.
 	release func()
+}
+
+// sameRoots reports whether a and b point at the same frontend builds.
+func (a *nativeWebAssets) sameRoots(b *nativeWebAssets) bool {
+	return a.appFrontendPath == b.appFrontendPath &&
+		a.webPkgBasePath == b.webPkgBasePath &&
+		maps.Equal(a.pkgBases, b.pkgBases)
 }
 
 // webPkgBase returns the pinned local base URL for pkgPath.
