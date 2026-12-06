@@ -557,7 +557,7 @@ var pluginCallerAllowed = map[string][]string{
 		"WatchState", "BeginReadPayload", "ReadPayload",
 	},
 	s4wave_session.SRPCLocalSessionResourceServiceServiceID: {
-		"SetDisplayName", "WatchDisplayName",
+		"SetDisplayName", "WatchDisplayName", "PreviewSpaceLink",
 	},
 	s4wave_session.SRPCSessionResourceServiceServiceID: {
 		"GetSessionInfo", "WatchResourcesList", "CreateSpace",
@@ -594,7 +594,7 @@ var pluginCallerAllowed = map[string][]string{
 		"WatchSpaceState", "WatchProcessBindings", "WatchSpaceSharingState",
 		"AccessWorld", "MountSpaceContents", "HoldNodeTypePlugins",
 		"FetchPluginRepository", "ValidatePluginRepository", "OpenPluginFrontend",
-		"SetSpaceBackfill", "WatchSpaceBackfill",
+		"SetSpaceBackfill", "WatchSpaceBackfill", "WatchQuorumHealth",
 	},
 	s4wave_space.SRPCSpaceContentsResourceServiceServiceID: {
 		"WatchState", "SetProcessBinding", "BindAttachedRpcService",

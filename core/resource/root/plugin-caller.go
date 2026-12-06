@@ -103,13 +103,14 @@ var pluginCallerDenied = map[string]struct{}{
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "ApproveSpaceChange"):                                          {},
 
 	// Keys: entity keypairs, Space secrets, and the credentials and addresses
-	// that recover an account.
+	// that recover an account or a Space.
 	webMethod(s4wave_session.SRPCLocalSessionResourceServiceServiceID, "AddEntityKeypair"):                     {},
 	webMethod(s4wave_session.SRPCLocalSessionResourceServiceServiceID, "RemoveEntityKeypair"):                  {},
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "CreateSecret"):                                  {},
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "ReadSecretPayload"):                             {},
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "WriteSecretPayload"):                            {},
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "AddSecretParticipant"):                          {},
+	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "ExecuteQuorumRecovery"):                         {},
 	webMethod(s4wave_account.SRPCAccountResourceServiceServiceID, "ChangePassword"):                            {},
 	webMethod(s4wave_account.SRPCAccountResourceServiceServiceID, "AddAuthMethod"):                             {},
 	webMethod(s4wave_account.SRPCAccountResourceServiceServiceID, "RemoveAuthMethod"):                          {},
