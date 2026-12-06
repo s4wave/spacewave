@@ -11,7 +11,6 @@ import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import { resourceContent } from '@aptre/bldr-sdk/hooks/index.js'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
-import { CREATE_WIZARD_OBJECT_OP_ID } from '@s4wave/sdk/world/wizard/create-wizard.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
@@ -36,6 +35,7 @@ import {
 } from './add-device-wizard.js'
 import { ComputersDashboardTypeID } from './computers.js'
 import { projectSshConnectionStatus } from './SshHostViewer.js'
+import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 
 export { ComputersDashboardTypeID }
 
@@ -117,7 +117,7 @@ export function ComputersDashboardViewer({
         name: AddDeviceDefaultName,
         timestamp: new Date(),
       })
-      await spaceWorld.applyWorldOp(CREATE_WIZARD_OBJECT_OP_ID, opData, '')
+      await spaceWorld.applyWorldOp(CreateWizardObjectOpTypeID, opData, '')
       navigateToObjects([wizardKey])
     } catch {
       const message = 'Add Device could not be opened. Try again.'

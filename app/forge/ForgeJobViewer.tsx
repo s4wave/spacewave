@@ -31,7 +31,6 @@ import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
-import { CREATE_WIZARD_OBJECT_OP_ID } from '@s4wave/sdk/world/wizard/create-wizard.js'
 import { ForgeTaskCreateOp } from '@s4wave/core/forge/task/task.pb.js'
 import { buildWizardObjectKey } from '@s4wave/app/space/create-op-builders.js'
 import { messageDecoder } from '@s4wave/sdk/world/entity-set.js'
@@ -40,6 +39,7 @@ import { entitySetRows, useEntitySet } from '@s4wave/web/hooks/useEntitySet.js'
 import { ForgeSetList, type ForgeSetRow } from './ForgeSetList.js'
 import { useForgeTaskDependencyGraph } from './useForgeTaskDependencyGraph.js'
 import { useVisibleObjectWizardTypeSet } from '../space/useVisibleObjectWizardTypeSet.js'
+import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 
 export const ForgeJobTypeID = 'forge/job'
 
@@ -148,7 +148,7 @@ export function ForgeJobViewer({
         initialStep: 1,
         initialConfigData: configData,
       })
-      await spaceWorld.applyWorldOp(CREATE_WIZARD_OBJECT_OP_ID, opData, '')
+      await spaceWorld.applyWorldOp(CreateWizardObjectOpTypeID, opData, '')
       navigateToObjects([wizardKey])
     } catch (err) {
       toast.error(

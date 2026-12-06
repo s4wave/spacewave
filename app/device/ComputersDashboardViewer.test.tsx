@@ -9,7 +9,6 @@ import {
 } from '@testing-library/react'
 
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
-import { CREATE_WIZARD_OBJECT_OP_ID } from '@s4wave/sdk/world/wizard/create-wizard.js'
 import { DeviceTypeID } from '@s4wave/sdk/device/device.js'
 import { SshHostTypeID } from '@s4wave/sdk/sshhost/sshhost.js'
 import type { WorldQuery } from '@s4wave/sdk/world/world-query.js'
@@ -87,6 +86,7 @@ vi.mock('../space/useVisibleObjectWizardTypeSet.js', () => ({
 }))
 
 import { ComputersDashboardViewer } from './ComputersDashboardViewer.js'
+import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 
 describe('ComputersDashboardViewer', () => {
   beforeEach(() => {
@@ -200,7 +200,7 @@ describe('ComputersDashboardViewer', () => {
 
     await waitFor(() =>
       expect(h.applyWorldOp).toHaveBeenCalledWith(
-        CREATE_WIZARD_OBJECT_OP_ID,
+        CreateWizardObjectOpTypeID,
         expect.any(Uint8Array),
         '',
       ),

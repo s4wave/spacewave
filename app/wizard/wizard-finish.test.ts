@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 
-import { SET_SPACE_INDEX_PATH_OP_ID } from '@s4wave/core/space/world/ops/set-space-settings.js'
 import { RecordWizardEndingOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 import { WorldOperationRejection } from '@s4wave/sdk/world/errors.js'
 import { WorldErrorCode } from '@s4wave/sdk/world/world.pb.js'
@@ -16,6 +15,7 @@ import {
   type WizardRef,
 } from './wizard-finish.js'
 import { wizardTestWorld } from './wizard-test-world.js'
+import { SetSpaceIndexPathOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 
 const createOpId = 'test/create'
 
@@ -61,7 +61,7 @@ describe('finishWizard', () => {
       'batch',
       createOpId,
       RecordWizardEndingOpTypeID,
-      SET_SPACE_INDEX_PATH_OP_ID,
+      SetSpaceIndexPathOpTypeID,
       'delete',
       'commit',
     ])
@@ -76,7 +76,7 @@ describe('finishWizard', () => {
   it.each([
     createOpId,
     RecordWizardEndingOpTypeID,
-    SET_SPACE_INDEX_PATH_OP_ID,
+    SetSpaceIndexPathOpTypeID,
     'delete',
     'commit',
   ])(

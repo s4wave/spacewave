@@ -23,7 +23,7 @@ import "embed"
 //go:embed core/session/handoff/handoff.pb.ts core/session/session.pb.ts core/sobject/sobject.pb.ts
 //go:embed core/space/space.pb.ts core/space/world/ops/init-canvas-demo.ts
 //go:embed core/space/world/ops/init-object-layout.ts core/space/world/ops/init-unixfs.ts
-//go:embed core/space/world/ops/ops.pb.ts core/space/world/ops/set-space-settings.ts
+//go:embed core/space/world/ops/ops.pb.ts core/space/world/ops/ops_typeid.pb.ts
 //go:embed core/space/world/world.pb.ts core/space/world/world.ts core/track/track.pb.ts
 //go:embed db/block/blob/blob.pb.ts
 //go:embed db/block/block.pb.ts db/block/quad/quad.pb.ts db/block/transform/transform.pb.ts
@@ -38,7 +38,7 @@ import "embed"
 //go:embed sdk/bucket/lookup/lookup.ts sdk/bucket/lookup/lookup_srpc.pb.ts sdk/canvas/canvas.pb.ts
 //go:embed sdk/cdn/cdn-resource.pb.ts sdk/cdn/cdn-resource_srpc.pb.ts sdk/cdn/cdn.ts sdk/chat/chat.pb.ts
 //go:embed sdk/chat/content/content.pb.ts sdk/chat/rpc/rpc.pb.ts sdk/chat/state/state.pb.ts
-//go:embed sdk/chat/create-channel.ts sdk/chat/init-chat-demo.ts sdk/command/command.pb.ts
+//go:embed sdk/chat/chat_typeid.pb.ts sdk/chat/init-chat-demo.ts sdk/command/command.pb.ts
 //go:embed sdk/command/registry/registry.pb.ts sdk/command/registry/registry_srpc.pb.ts
 //go:embed sdk/configtype/registry/registry.pb.ts sdk/configtype/registry/registry_srpc.pb.ts
 //go:embed sdk/debug/context.ts sdk/debug/debug-service.ts sdk/debug/debug.pb.ts sdk/debug/debug_srpc.pb.ts
@@ -79,7 +79,7 @@ import "embed"
 //go:embed sdk/world/typed-object-grant-retired-error.ts
 //go:embed sdk/world/object-ref.ts sdk/world/object-state.ts sdk/world/object_iterator.ts
 //go:embed sdk/world/types/errors.ts
-//go:embed sdk/world/types/types.ts sdk/world/utils.ts sdk/world/wizard/create-wizard.ts
+//go:embed sdk/world/types/types.ts sdk/world/utils.ts
 //go:embed sdk/world/wizard/wizard.pb.ts sdk/world/wizard/wizard_srpc.pb.ts sdk/world/world-query.ts
 //go:embed sdk/world/wizard/wizard-ending.ts sdk/world/wizard/wizard_typeid.pb.ts sdk/world/world-state.ts
 //go:embed sdk/world/world.pb.ts sdk/world/world_srpc.pb.ts sdk/world/write-fault.ts

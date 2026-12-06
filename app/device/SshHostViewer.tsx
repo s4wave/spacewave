@@ -16,7 +16,6 @@ import {
   type SshHostCredentialRefs,
   type SshHostKeyPin,
 } from '@s4wave/sdk/sshhost/sshhost.pb.js'
-import { CREATE_TERMINAL_OP_ID } from '@s4wave/sdk/terminal/create-terminal.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
@@ -32,6 +31,7 @@ import {
 } from '@s4wave/web/object/ViewerStatus.js'
 
 import { buildCreateSshHostTerminalOpData } from './terminal-action.js'
+import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
 
 export { SshHostTypeID }
 
@@ -129,7 +129,7 @@ export function SshHostViewer({
       })
       if (!terminalOp) return
       await spaceWorld.applyWorldOp(
-        CREATE_TERMINAL_OP_ID,
+        CreateTerminalOpTypeID,
         terminalOp.opData,
         '',
       )

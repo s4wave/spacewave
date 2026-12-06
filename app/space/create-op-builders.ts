@@ -3,9 +3,6 @@ import {
   InitObjectLayoutOp,
   InitUnixFSOp,
 } from '@s4wave/core/space/world/ops/ops.pb.js'
-import { INIT_OBJECT_LAYOUT_OP_ID } from '@s4wave/core/space/world/ops/init-object-layout.js'
-import { INIT_UNIXFS_OP_ID } from '@s4wave/core/space/world/ops/init-unixfs.js'
-import { CREATE_CHAT_CHANNEL_OP_ID } from '@s4wave/sdk/chat/create-channel.js'
 import { CREATE_COMPUTERS_DASHBOARD_OP_ID } from '@s4wave/sdk/device/computers/create-computers-dashboard.js'
 import { CREATE_FORGE_DASHBOARD_OP_ID } from '@s4wave/sdk/forge/dashboard/create-forge-dashboard.js'
 import { CreateChatChannelOp } from '@s4wave/sdk/chat/chat.pb.js'
@@ -17,6 +14,11 @@ import { ForgeTaskCreateOp } from '@s4wave/core/forge/task/task.pb.js'
 import { CreateGitRepoWizardOp } from '@s4wave/core/git/git.pb.js'
 import { CreateObjectOpArgs } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
+import {
+  InitObjectLayoutOpTypeID,
+  InitUnixFSOpTypeID,
+} from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
+import { CreateChatChannelOpTypeID } from '@s4wave/sdk/chat/chat_typeid.pb.js'
 
 const CANVAS_INIT_OP_ID = 'space/world/init-canvas'
 
@@ -35,16 +37,16 @@ const createOpBuilders = new Map<string, BuildCreateOpFn>([
     (objectKey) => CanvasInitOp.toBinary({ objectKey, timestamp: new Date() }),
   ],
   [
-    INIT_OBJECT_LAYOUT_OP_ID,
+    InitObjectLayoutOpTypeID,
     (objectKey) =>
       InitObjectLayoutOp.toBinary({ objectKey, timestamp: new Date() }),
   ],
   [
-    INIT_UNIXFS_OP_ID,
+    InitUnixFSOpTypeID,
     (objectKey) => InitUnixFSOp.toBinary({ objectKey, timestamp: new Date() }),
   ],
   [
-    CREATE_CHAT_CHANNEL_OP_ID,
+    CreateChatChannelOpTypeID,
     (objectKey, name) =>
       CreateChatChannelOp.toBinary({
         objectKey,

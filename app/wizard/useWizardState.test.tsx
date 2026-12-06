@@ -3,11 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import { SET_SPACE_INDEX_PATH_OP_ID } from '@s4wave/core/space/world/ops/set-space-settings.js'
 import { SetSpaceIndexPathOp } from '@s4wave/core/space/world/ops/ops.pb.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
 import { useWizardState } from './useWizardState.js'
 import { wizardTestWorld } from './wizard-test-world.js'
+import { SetSpaceIndexPathOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 
 const h = vi.hoisted(() => ({
   updateState: vi.fn().mockResolvedValue({}),
@@ -142,7 +142,7 @@ describe('useWizardState', () => {
     await waitFor(() => expect(t.calls).toContain('commit'))
     expect(t.calls).toEqual([
       'batch',
-      SET_SPACE_INDEX_PATH_OP_ID,
+      SetSpaceIndexPathOpTypeID,
       'delete',
       'commit',
     ])
@@ -154,7 +154,7 @@ describe('useWizardState', () => {
     })
 
     // The write guards on the wizard's path.
-    const opData = t.opData.get(SET_SPACE_INDEX_PATH_OP_ID)
+    const opData = t.opData.get(SetSpaceIndexPathOpTypeID)
     const op = SetSpaceIndexPathOp.fromBinary(opData ?? new Uint8Array())
     expect(op.expectedIndexPath).toBe('wizard/git/repo/test')
   })

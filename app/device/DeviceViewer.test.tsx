@@ -19,7 +19,6 @@ import {
 } from '@s4wave/sdk/terminal/terminal.pb.js'
 import { CreateDisplayOp } from '@s4wave/sdk/display/display.pb.js'
 import { CreateDisplayOpTypeID } from '@s4wave/sdk/display/display.js'
-import { CREATE_TERMINAL_OP_ID } from '@s4wave/sdk/terminal/create-terminal.js'
 import { keysWorld } from '@s4wave/web/test/world-query.js'
 
 const h = vi.hoisted(() => ({
@@ -126,6 +125,7 @@ vi.mock('@s4wave/app/unixfs/UnixFSBrowser.js', () => ({
 }))
 
 import { DeviceViewer } from './DeviceViewer.js'
+import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
 
 describe('DeviceViewer', () => {
   afterEach(() => {
@@ -309,7 +309,7 @@ describe('DeviceViewer', () => {
 
     await vi.waitFor(() =>
       expect(h.applyWorldOp).toHaveBeenCalledWith(
-        CREATE_TERMINAL_OP_ID,
+        CreateTerminalOpTypeID,
         expect.any(Uint8Array),
         '',
       ),

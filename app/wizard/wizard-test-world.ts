@@ -2,7 +2,6 @@ import { ForgeJobCreateOp } from '@s4wave/core/forge/job/job.pb.js'
 import { ForgeTaskCreateOp } from '@s4wave/core/forge/task/task.pb.js'
 import { CreateGitRepoWizardOp } from '@s4wave/core/git/git.pb.js'
 import { SetSpaceIndexPathOp } from '@s4wave/core/space/world/ops/ops.pb.js'
-import { SET_SPACE_INDEX_PATH_OP_ID } from '@s4wave/core/space/world/ops/set-space-settings.js'
 import { CreateVmV86Op } from '@s4wave/sdk/vm/v86.pb.js'
 import { CreateWasiVmOp } from '@s4wave/sdk/vm/wasivm.pb.js'
 import { CREATE_WASIVM_OP_ID } from '@s4wave/sdk/vm/wasivm.js'
@@ -17,6 +16,7 @@ import { RecordWizardEndingOpTypeID } from '@s4wave/sdk/world/wizard/wizard_type
 import { WorldErrorCode } from '@s4wave/sdk/world/world.pb.js'
 import type { WorldMutation } from '@s4wave/sdk/world/world.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
+import { SetSpaceIndexPathOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 
 // WizardWorldState is what a wizard test World holds: the object keys, the
 // Space index, the create ops applied, in order, and the wizard endings, by
@@ -151,7 +151,7 @@ export function wizardTestWorld(
           recordEnding(staged, opData)
           return
         }
-        if (opTypeId !== SET_SPACE_INDEX_PATH_OP_ID) {
+        if (opTypeId !== SetSpaceIndexPathOpTypeID) {
           applyCreate(staged, opTypeId, opData)
           return
         }

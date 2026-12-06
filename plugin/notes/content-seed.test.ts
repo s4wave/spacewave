@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import { InitUnixFSOp } from '@s4wave/core/space/world/ops/ops.pb.js'
-import { INIT_UNIXFS_OP_ID } from '@s4wave/core/space/world/ops/init-unixfs.js'
 
 const h = vi.hoisted(() => ({
   mockCreateObjectWithBlockData: vi.fn(),
@@ -25,6 +24,7 @@ import {
   seedDocs,
   seedNotebook,
 } from './content-seed.js'
+import { InitUnixFSOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 
 describe('content-seed', () => {
   it('derives notebook unixfs keys from notebook object keys', () => {
@@ -53,7 +53,7 @@ describe('content-seed', () => {
     )
 
     expect(worldState.applyWorldOp).toHaveBeenCalledWith(
-      INIT_UNIXFS_OP_ID,
+      InitUnixFSOpTypeID,
       expect.any(Uint8Array),
       '',
       undefined,

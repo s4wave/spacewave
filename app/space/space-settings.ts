@@ -2,14 +2,14 @@ import {
   SetSpaceIndexPathOp,
   SetSpaceSettingsOp,
 } from '@s4wave/core/space/world/ops/ops.pb.js'
-import {
-  SET_SPACE_INDEX_PATH_OP_ID,
-  SET_SPACE_SETTINGS_OP_ID,
-} from '@s4wave/core/space/world/ops/set-space-settings.js'
 import { SPACE_SETTINGS_OBJECT_KEY } from '@s4wave/core/space/world/world.js'
 import type { SpaceSettings } from '@s4wave/core/space/world/world.pb.js'
 import { type KeybindingOverrideSet as ProtoKeybindingOverrideSet } from '@s4wave/sdk/command/command.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
+import {
+  SetSpaceIndexPathOpTypeID,
+  SetSpaceSettingsOpTypeID,
+} from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 
 // applySpaceIndexPath updates the default object without dropping other settings.
 export async function applySpaceIndexPath(
@@ -29,7 +29,7 @@ export async function applySpaceIndexPath(
   const opData = SetSpaceIndexPathOp.toBinary(op)
   if (options.signal) {
     await spaceWorld.applyWorldOp(
-      SET_SPACE_INDEX_PATH_OP_ID,
+      SetSpaceIndexPathOpTypeID,
       opData,
       options.sender ?? '',
       options.signal,
@@ -38,7 +38,7 @@ export async function applySpaceIndexPath(
   }
 
   await spaceWorld.applyWorldOp(
-    SET_SPACE_INDEX_PATH_OP_ID,
+    SetSpaceIndexPathOpTypeID,
     opData,
     options.sender ?? '',
   )
@@ -69,7 +69,7 @@ export async function applySpaceKeybindingOverrides(
   const opData = SetSpaceSettingsOp.toBinary(op)
   if (abortSignal) {
     await spaceWorld.applyWorldOp(
-      SET_SPACE_SETTINGS_OP_ID,
+      SetSpaceSettingsOpTypeID,
       opData,
       sender,
       abortSignal,
@@ -77,5 +77,5 @@ export async function applySpaceKeybindingOverrides(
     return
   }
 
-  await spaceWorld.applyWorldOp(SET_SPACE_SETTINGS_OP_ID, opData, sender)
+  await spaceWorld.applyWorldOp(SetSpaceSettingsOpTypeID, opData, sender)
 }

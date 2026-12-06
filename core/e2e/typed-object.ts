@@ -2,14 +2,12 @@ import { AsyncDisposableStack } from '@aptre/bldr-sdk/defer.js'
 import { Root } from '@s4wave/sdk/root'
 import { LocalProvider } from '@s4wave/sdk/provider/local/local.js'
 import { ObjectLayoutTypeID } from '@s4wave/web/object/LayoutObjectViewer.js'
-import {
-  OBJECT_LAYOUT_OBJECT_KEY,
-  INIT_OBJECT_LAYOUT_OP_ID,
-} from '@s4wave/core/space/world/ops/init-object-layout.js'
+import { OBJECT_LAYOUT_OBJECT_KEY } from '@s4wave/core/space/world/ops/init-object-layout.js'
 import { InitObjectLayoutOp } from '@s4wave/core/space/world/ops/ops.pb.js'
 import { createQuickstartSetupFromSession } from '@s4wave/app/quickstart/create.js'
 import { throwBatchError } from '@s4wave/sdk/world/errors.js'
 import { LayoutHostClient } from '@s4wave/sdk/layout/layout_srpc.pb.js'
+import { InitObjectLayoutOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 
 // testTypedObject tests the typed object system with ObjectLayout.
 export async function testTypedObject(
@@ -63,7 +61,7 @@ export async function testTypedObject(
           mutation: {
             case: 'op',
             value: {
-              opTypeId: INIT_OBJECT_LAYOUT_OP_ID,
+              opTypeId: InitObjectLayoutOpTypeID,
               opData: InitObjectLayoutOp.toBinary(op),
             },
           },

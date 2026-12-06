@@ -29,7 +29,6 @@ import {
   DeviceUpdateState,
 } from '@s4wave/sdk/device/device.pb.js'
 import { DeviceHandle, DeviceTypeID } from '@s4wave/sdk/device/device.js'
-import { CREATE_TERMINAL_OP_ID } from '@s4wave/sdk/terminal/create-terminal.js'
 
 import { DeviceCapabilityTable } from './DeviceCapabilityTable.js'
 import { DeviceDrive } from './DeviceDrive.js'
@@ -40,6 +39,7 @@ import {
   findOpenableTerminalCapability,
   isOpenableTerminalCapability,
 } from './terminal-action.js'
+import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
 
 export { DeviceTypeID }
 
@@ -86,7 +86,7 @@ export function DeviceViewer({
       })
       if (!terminalOp) return
       await spaceWorld.applyWorldOp(
-        CREATE_TERMINAL_OP_ID,
+        CreateTerminalOpTypeID,
         terminalOp.opData,
         '',
       )

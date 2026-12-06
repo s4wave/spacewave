@@ -6,10 +6,10 @@ import userEvent from '@testing-library/user-event'
 import { resourceOf } from '@aptre/bldr-sdk/hooks/index.js'
 import { ForgeJobCreateOp } from '@s4wave/core/forge/job/job.pb.js'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
-import { CREATE_WIZARD_OBJECT_OP_ID } from '@s4wave/sdk/world/wizard/create-wizard.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
 import { keysWorld } from '@s4wave/web/test/world-query.js'
 import { ForgeDashboardViewer } from './ForgeDashboardViewer.js'
+import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 
 const mockVisibleWizardTypeSet = new Set(['forge/cluster', 'forge/job'])
 const mockContents = {
@@ -208,7 +208,7 @@ describe('ForgeDashboardViewer', () => {
 
     const [clusterOpTypeId, clusterOpData] = mockSpaceWorld.applyWorldOp.mock
       .calls[0] as [string, Uint8Array]
-    expect(clusterOpTypeId).toBe(CREATE_WIZARD_OBJECT_OP_ID)
+    expect(clusterOpTypeId).toBe(CreateWizardObjectOpTypeID)
     const clusterOp = CreateWizardObjectOp.fromBinary(clusterOpData)
     expect(clusterOp.objectKey).toBe('wizard/cluster-1')
     expect(clusterOp.wizardTypeId).toBe('wizard/forge/cluster')
@@ -218,7 +218,7 @@ describe('ForgeDashboardViewer', () => {
 
     const [jobOpTypeId, jobOpData] = mockSpaceWorld.applyWorldOp.mock
       .calls[1] as [string, Uint8Array]
-    expect(jobOpTypeId).toBe(CREATE_WIZARD_OBJECT_OP_ID)
+    expect(jobOpTypeId).toBe(CreateWizardObjectOpTypeID)
     const jobOp = CreateWizardObjectOp.fromBinary(jobOpData)
     expect(jobOp.objectKey).toBe('wizard/job-1')
     expect(jobOp.wizardTypeId).toBe('wizard/forge/job')

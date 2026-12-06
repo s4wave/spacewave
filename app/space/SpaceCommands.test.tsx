@@ -3,9 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, waitFor } from '@testing-library/react'
 
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
-import { CREATE_WIZARD_OBJECT_OP_ID } from '@s4wave/sdk/world/wizard/create-wizard.js'
 import { InitObjectLayoutOp } from '@s4wave/core/space/world/ops/ops.pb.js'
-import { INIT_OBJECT_LAYOUT_OP_ID } from '@s4wave/core/space/world/ops/init-object-layout.js'
 import { DeviceTypeID } from '@s4wave/sdk/device/device.js'
 import type { SubItemsCallback } from '@s4wave/web/command/CommandContext.js'
 import { SharedObjectContext } from '@s4wave/web/contexts/contexts.js'
@@ -33,6 +31,8 @@ import {
 } from '@s4wave/sdk/world/errors.js'
 import { SpaceCommands } from './SpaceCommands.js'
 import { SpaceCreatesContext, useSpaceCreates } from './useSpaceCreates.js'
+import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
+import { InitObjectLayoutOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 
 interface RegisteredCommand {
   commandId?: string
@@ -388,7 +388,7 @@ describe('SpaceCommands', () => {
     })
 
     const [opTypeId, opData] = h.applyWorldOp.mock.calls[0]
-    expect(opTypeId).toBe(CREATE_WIZARD_OBJECT_OP_ID)
+    expect(opTypeId).toBe(CreateWizardObjectOpTypeID)
     const decoded = CreateWizardObjectOp.fromBinary(opData)
     expect(decoded.targetTypeId).toBe('notes/notebook')
     expect(h.navigateToObjects).toHaveBeenCalledWith([decoded.objectKey])
@@ -408,7 +408,7 @@ describe('SpaceCommands', () => {
     })
 
     const [opTypeId, opData] = h.applyWorldOp.mock.calls[0]
-    expect(opTypeId).toBe(CREATE_WIZARD_OBJECT_OP_ID)
+    expect(opTypeId).toBe(CreateWizardObjectOpTypeID)
 
     const decoded = CreateWizardObjectOp.fromBinary(opData)
     expect(decoded.objectKey).toBe('wizard/notebook-1')
@@ -433,7 +433,7 @@ describe('SpaceCommands', () => {
     })
 
     const [opTypeId, opData] = h.applyWorldOp.mock.calls[0]
-    expect(opTypeId).toBe(CREATE_WIZARD_OBJECT_OP_ID)
+    expect(opTypeId).toBe(CreateWizardObjectOpTypeID)
 
     const decoded = CreateWizardObjectOp.fromBinary(opData)
     expect(decoded.objectKey).toBe('wizard/documentation-1')
@@ -458,7 +458,7 @@ describe('SpaceCommands', () => {
     })
 
     const [opTypeId, opData] = h.applyWorldOp.mock.calls[0]
-    expect(opTypeId).toBe(CREATE_WIZARD_OBJECT_OP_ID)
+    expect(opTypeId).toBe(CreateWizardObjectOpTypeID)
 
     const decoded = CreateWizardObjectOp.fromBinary(opData)
     expect(decoded.objectKey).toBe('wizard/blog-1')
@@ -483,7 +483,7 @@ describe('SpaceCommands', () => {
     })
 
     const [opTypeId, opData] = h.applyWorldOp.mock.calls[0]
-    expect(opTypeId).toBe(CREATE_WIZARD_OBJECT_OP_ID)
+    expect(opTypeId).toBe(CreateWizardObjectOpTypeID)
 
     const decoded = CreateWizardObjectOp.fromBinary(opData)
     expect(decoded.objectKey).toBe('wizard/job-1')
@@ -508,7 +508,7 @@ describe('SpaceCommands', () => {
     })
 
     const [opTypeId, opData] = h.applyWorldOp.mock.calls[0]
-    expect(opTypeId).toBe(INIT_OBJECT_LAYOUT_OP_ID)
+    expect(opTypeId).toBe(InitObjectLayoutOpTypeID)
 
     const decoded = InitObjectLayoutOp.fromBinary(opData)
     expect(decoded.objectKey).toBe('layout-1')
@@ -571,7 +571,7 @@ describe('SpaceCommands', () => {
       const objects: TypedObject[] = []
       h.applyWorldOp.mockImplementationOnce((opTypeId, opData) => {
         const objectKey =
-          opTypeId === CREATE_WIZARD_OBJECT_OP_ID
+          opTypeId === CreateWizardObjectOpTypeID
             ? CreateWizardObjectOp.fromBinary(opData).objectKey
             : InitObjectLayoutOp.fromBinary(opData).objectKey
         objects.push({ objectKey: objectKey ?? '', objectType })
@@ -985,7 +985,7 @@ describe('SpaceCommands', () => {
     })
 
     const [opTypeId, opData] = h.applyWorldOp.mock.calls[0]
-    expect(opTypeId).toBe(CREATE_WIZARD_OBJECT_OP_ID)
+    expect(opTypeId).toBe(CreateWizardObjectOpTypeID)
 
     const decoded = CreateWizardObjectOp.fromBinary(opData)
     expect(decoded.objectKey).toBe('wizard/task-1')
@@ -1010,7 +1010,7 @@ describe('SpaceCommands', () => {
     })
 
     const [opTypeId, opData] = h.applyWorldOp.mock.calls[0]
-    expect(opTypeId).toBe(CREATE_WIZARD_OBJECT_OP_ID)
+    expect(opTypeId).toBe(CreateWizardObjectOpTypeID)
 
     const decoded = CreateWizardObjectOp.fromBinary(opData)
     expect(decoded.objectKey).toBe('wizard/repository-1')
@@ -1054,7 +1054,7 @@ describe('SpaceCommands', () => {
     })
 
     const [opTypeId, opData] = h.applyWorldOp.mock.calls[0]
-    expect(opTypeId).toBe(CREATE_WIZARD_OBJECT_OP_ID)
+    expect(opTypeId).toBe(CreateWizardObjectOpTypeID)
 
     const decoded = CreateWizardObjectOp.fromBinary(opData)
     expect(decoded.objectKey).toBe('wizard/device-1')
@@ -1137,7 +1137,7 @@ describe('SpaceCommands', () => {
     })
 
     const [opTypeId, opData] = h.applyWorldOp.mock.calls[0]
-    expect(opTypeId).toBe(CREATE_WIZARD_OBJECT_OP_ID)
+    expect(opTypeId).toBe(CreateWizardObjectOpTypeID)
 
     const decoded = CreateWizardObjectOp.fromBinary(opData)
     expect(decoded.objectKey).toBe('wizard/worklist-1')

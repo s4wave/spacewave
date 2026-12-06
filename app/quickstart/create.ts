@@ -29,41 +29,24 @@ import {
   InitObjectLayoutOp,
   SetSpaceIndexPathOp,
 } from '@s4wave/core/space/world/ops/ops.pb.js'
-import {
-  ADD_SPACE_PLUGINS_OP_ID,
-  SET_SPACE_INDEX_PATH_OP_ID,
-} from '@s4wave/core/space/world/ops/set-space-settings.js'
 import { throwBatchError } from '@s4wave/sdk/world/errors.js'
-import {
-  INIT_UNIXFS_OP_ID,
-  UNIXFS_OBJECT_KEY,
-} from '@s4wave/core/space/world/ops/init-unixfs.js'
+import { UNIXFS_OBJECT_KEY } from '@s4wave/core/space/world/ops/init-unixfs.js'
 import { FSHandle } from '@s4wave/sdk/unixfs/index.js'
 import { UnixFSTypeID } from '@s4wave/sdk/unixfs/type.js'
-import {
-  INIT_OBJECT_LAYOUT_OP_ID,
-  OBJECT_LAYOUT_OBJECT_KEY,
-} from '@s4wave/core/space/world/ops/init-object-layout.js'
+import { OBJECT_LAYOUT_OBJECT_KEY } from '@s4wave/core/space/world/ops/init-object-layout.js'
 import { ObjectLayoutTypeID } from '@s4wave/sdk/layout/world/object-layout.js'
-import {
-  INIT_CANVAS_DEMO_OP_ID,
-  CANVAS_DEMO_OBJECT_KEY,
-} from '@s4wave/core/space/world/ops/init-canvas-demo.js'
+import { CANVAS_DEMO_OBJECT_KEY } from '@s4wave/core/space/world/ops/init-canvas-demo.js'
 import { InitCanvasDemoOp } from '@s4wave/core/space/world/ops/ops.pb.js'
 import { CanvasTypeID } from '@s4wave/app/canvas/types.js'
 
 import { InitChatDemoOp } from '@s4wave/sdk/chat/chat.pb.js'
-import {
-  INIT_CHAT_DEMO_OP_ID,
-  CHAT_DEMO_CHANNEL_KEY,
-} from '@s4wave/sdk/chat/init-chat-demo.js'
+import { CHAT_DEMO_CHANNEL_KEY } from '@s4wave/sdk/chat/init-chat-demo.js'
 import { DeviceTypeID } from '@s4wave/sdk/device/device.js'
 import { CreateComputersDashboardOp } from '@s4wave/sdk/device/device.pb.js'
 import { CREATE_COMPUTERS_DASHBOARD_OP_ID } from '@s4wave/sdk/device/computers/create-computers-dashboard.js'
 import { V86WizardConfig } from '@s4wave/sdk/vm/v86-wizard.pb.js'
 import { VmV86TypeID } from '@s4wave/sdk/vm/vmv86.js'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
-import { CREATE_WIZARD_OBJECT_OP_ID } from '@s4wave/sdk/world/wizard/create-wizard.js'
 import { InitForgeQuickstartOp } from '@s4wave/core/forge/dashboard/dashboard.pb.js'
 import { INIT_FORGE_QUICKSTART_OP_ID } from '@s4wave/sdk/forge/dashboard/init-forge-quickstart.js'
 import { getRootEnvironment } from '@s4wave/web/sdk/app/environment.js'
@@ -86,6 +69,15 @@ import {
 import { type QuickstartSpaceCreateId } from './options.js'
 import { markQuickstartStartupBoundary } from './startup-boundary.js'
 import { DRIVE_STARTER_GUIDE_NAME } from './drive-starter-guide.js'
+import {
+  AddSpacePluginsOpTypeID,
+  SetSpaceIndexPathOpTypeID,
+  InitUnixFSOpTypeID,
+  InitObjectLayoutOpTypeID,
+  InitCanvasDemoOpTypeID,
+} from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
+import { InitChatDemoOpTypeID } from '@s4wave/sdk/chat/chat_typeid.pb.js'
+import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 
 const NOTES_PLUGIN_ID = 'spacewave-notes'
 const V86_PLUGIN_ID = 'spacewave-v86'
@@ -947,7 +939,7 @@ function spaceSettingsOps(
   const ops: QuickstartOp[] = []
   if (requestedPluginIds.length || indexPath === undefined) {
     ops.push({
-      opTypeId: ADD_SPACE_PLUGINS_OP_ID,
+      opTypeId: AddSpacePluginsOpTypeID,
       opData: AddSpacePluginsOp.toBinary({
         pluginIds: requestedPluginIds,
         timestamp: new Date(),
@@ -1174,7 +1166,7 @@ export async function initObjectLayout(
 
   const opData = InitObjectLayoutOp.toBinary(op)
   await spaceWorld.applyWorldOp(
-    INIT_OBJECT_LAYOUT_OP_ID,
+    InitObjectLayoutOpTypeID,
     opData,
     '',
     abortSignal,
@@ -1209,7 +1201,7 @@ export async function populateSpace(
           [
             initUnixFSMutation(),
             {
-              opTypeId: INIT_CANVAS_DEMO_OP_ID,
+              opTypeId: InitCanvasDemoOpTypeID,
               opData: InitCanvasDemoOp.toBinary({
                 objectKey: CANVAS_DEMO_OBJECT_KEY,
                 timestamp: new Date(),
@@ -1518,7 +1510,7 @@ async function applyQuickstartBatch(
 // initUnixFSMutation creates the quickstart's root filesystem.
 function initUnixFSMutation(): QuickstartOp {
   return {
-    opTypeId: INIT_UNIXFS_OP_ID,
+    opTypeId: InitUnixFSOpTypeID,
     opData: InitUnixFSOp.toBinary({
       objectKey: UNIXFS_OBJECT_KEY,
       timestamp: new Date(),
@@ -1530,7 +1522,7 @@ function initUnixFSMutation(): QuickstartOp {
 // settings when they are missing and keeping their plugins.
 function indexPathMutation(indexPath: string): QuickstartOp {
   return {
-    opTypeId: SET_SPACE_INDEX_PATH_OP_ID,
+    opTypeId: SetSpaceIndexPathOpTypeID,
     opData: SetSpaceIndexPathOp.toBinary({ indexPath, timestamp: new Date() }),
   }
 }
@@ -1566,7 +1558,7 @@ async function initGitQuickstart(
     setup.spaceWorld,
     [
       {
-        opTypeId: CREATE_WIZARD_OBJECT_OP_ID,
+        opTypeId: CreateWizardObjectOpTypeID,
         opData: CreateWizardObjectOp.toBinary({
           objectKey: wizardKey,
           wizardTypeId: 'wizard/git/repo',
@@ -1592,7 +1584,7 @@ async function initChatQuickstart(
     spaceWorld,
     [
       {
-        opTypeId: INIT_CHAT_DEMO_OP_ID,
+        opTypeId: InitChatDemoOpTypeID,
         opData: InitChatDemoOp.toBinary({
           channelObjectKey: CHAT_DEMO_CHANNEL_KEY,
           timestamp: new Date(),
@@ -1617,7 +1609,7 @@ async function initV86Quickstart(
     setup.spaceWorld,
     [
       {
-        opTypeId: CREATE_WIZARD_OBJECT_OP_ID,
+        opTypeId: CreateWizardObjectOpTypeID,
         opData: CreateWizardObjectOp.toBinary({
           objectKey: wizardKey,
           wizardTypeId: V86_WIZARD_TYPE_ID,
@@ -1658,7 +1650,7 @@ async function initDeviceQuickstart(
         }),
       },
       {
-        opTypeId: CREATE_WIZARD_OBJECT_OP_ID,
+        opTypeId: CreateWizardObjectOpTypeID,
         opData: CreateWizardObjectOp.toBinary({
           objectKey: wizardKey,
           wizardTypeId: AddDeviceWizardTypeID,

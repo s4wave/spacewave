@@ -13,7 +13,6 @@ import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { pluginPathPrefix } from '@s4wave/app/urls.js'
 import { downloadURL } from '@s4wave/web/download.js'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
-import { CREATE_WIZARD_OBJECT_OP_ID } from '@s4wave/sdk/world/wizard/create-wizard.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 import type { SubItemsCallback } from '@s4wave/web/command/CommandContext.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
@@ -27,6 +26,7 @@ import {
   buildObjectKey,
   buildWizardObjectKey,
 } from './create-op-builders.js'
+import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 
 interface SpaceCommandsProps {
   canRename: boolean
@@ -64,7 +64,7 @@ async function planCreate(
       name,
       objectKey,
       objectType: wizard.wizardTypeId,
-      opId: CREATE_WIZARD_OBJECT_OP_ID,
+      opId: CreateWizardObjectOpTypeID,
       opData,
       persistent: true,
     }

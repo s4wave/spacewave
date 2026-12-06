@@ -15,7 +15,6 @@ import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource
 import { ForgeDashboard } from '@s4wave/core/forge/dashboard/dashboard.pb.js'
 import { ForgeJobCreateOp } from '@s4wave/core/forge/job/job.pb.js'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
-import { CREATE_WIZARD_OBJECT_OP_ID } from '@s4wave/sdk/world/wizard/create-wizard.js'
 import { buildWizardObjectKey } from '@s4wave/app/space/create-op-builders.js'
 import type { ProcessBindingInfo } from '@s4wave/sdk/space/space.pb.js'
 import { SpaceContentsContext } from '@s4wave/web/contexts/contexts.js'
@@ -39,6 +38,7 @@ import { toast } from '@s4wave/web/ui/toaster.js'
 import { ProcessBindingList } from './ProcessBindingList.js'
 import { useForgeDashboardWork } from './useForgeDashboardActivity.js'
 import { useVisibleObjectWizardTypeSet } from '../space/useVisibleObjectWizardTypeSet.js'
+import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 
 export const ForgeDashboardTypeID = 'spacewave/forge/dashboard'
 
@@ -192,7 +192,7 @@ export function ForgeDashboardViewer({
         initialStep: opts?.initialStep,
         initialConfigData: opts?.initialConfigData,
       })
-      await spaceWorld.applyWorldOp(CREATE_WIZARD_OBJECT_OP_ID, opData, '')
+      await spaceWorld.applyWorldOp(CreateWizardObjectOpTypeID, opData, '')
       navigateToObjects([wizardKey])
     },
     [navigateToObjects, spaceWorld],

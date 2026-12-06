@@ -3,34 +3,23 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { UnixFSTypeID } from '@s4wave/sdk/unixfs/type.js'
 import { TypePred, buildTypeObjectKey } from '@s4wave/sdk/world/types/types.js'
 import { keyToIRI } from '@s4wave/sdk/world/graph-utils.js'
-import {
-  ADD_SPACE_PLUGINS_OP_ID,
-  SET_SPACE_INDEX_PATH_OP_ID,
-} from '@s4wave/core/space/world/ops/set-space-settings.js'
 import type { WorldMutation } from '@s4wave/sdk/world/world.pb.js'
 import { SPACE_SETTINGS_OBJECT_KEY } from '@s4wave/core/space/world/world.js'
 import { SpaceSettings } from '@s4wave/core/space/world/world.pb.js'
-import {
-  INIT_UNIXFS_OP_ID,
-  UNIXFS_OBJECT_KEY,
-} from '@s4wave/core/space/world/ops/init-unixfs.js'
+import { UNIXFS_OBJECT_KEY } from '@s4wave/core/space/world/ops/init-unixfs.js'
 import {
   AddSpacePluginsOp,
   InitCanvasDemoOp,
   InitUnixFSOp,
   SetSpaceIndexPathOp,
 } from '@s4wave/core/space/world/ops/ops.pb.js'
-import {
-  CANVAS_DEMO_OBJECT_KEY,
-  INIT_CANVAS_DEMO_OP_ID,
-} from '@s4wave/core/space/world/ops/init-canvas-demo.js'
+import { CANVAS_DEMO_OBJECT_KEY } from '@s4wave/core/space/world/ops/init-canvas-demo.js'
 import {
   buildV86QuickstartWizardConfig,
   V86_WIZARD_TARGET_KEY_PREFIX,
   V86_WIZARD_TYPE_ID,
 } from '@s4wave/app/vm/v86-wizard-config.js'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
-import { CREATE_WIZARD_OBJECT_OP_ID } from '@s4wave/sdk/world/wizard/create-wizard.js'
 import { DeviceTypeID } from '@s4wave/sdk/device/device.js'
 import { CreateComputersDashboardOp } from '@s4wave/sdk/device/device.pb.js'
 import { CREATE_COMPUTERS_DASHBOARD_OP_ID } from '@s4wave/sdk/device/computers/create-computers-dashboard.js'
@@ -40,10 +29,7 @@ import {
   AddDeviceWizardTypeID,
 } from '@s4wave/app/device/add-device-wizard.js'
 import { InitChatDemoOp } from '@s4wave/sdk/chat/chat.pb.js'
-import {
-  CHAT_DEMO_CHANNEL_KEY,
-  INIT_CHAT_DEMO_OP_ID,
-} from '@s4wave/sdk/chat/init-chat-demo.js'
+import { CHAT_DEMO_CHANNEL_KEY } from '@s4wave/sdk/chat/init-chat-demo.js'
 import { InitForgeQuickstartOp } from '@s4wave/core/forge/dashboard/dashboard.pb.js'
 import { INIT_FORGE_QUICKSTART_OP_ID } from '@s4wave/sdk/forge/dashboard/init-forge-quickstart.js'
 import { V86WizardConfig } from '@s4wave/sdk/vm/v86-wizard.pb.js'
@@ -67,6 +53,14 @@ import {
   type QuickstartProgressState,
   type QuickstartSetupTiming,
 } from './create.js'
+import {
+  AddSpacePluginsOpTypeID,
+  SetSpaceIndexPathOpTypeID,
+  InitUnixFSOpTypeID,
+  InitCanvasDemoOpTypeID,
+} from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
+import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
+import { InitChatDemoOpTypeID } from '@s4wave/sdk/chat/chat_typeid.pb.js'
 
 const quickstartRegistryMocks = vi.hoisted(() => ({
   ListQuickstarts: vi.fn(),
@@ -315,7 +309,7 @@ function loadedSpaceContents(...pluginIds: string[]) {
 // getSettingsIndexPath returns the index path the last index path op set.
 function getSettingsIndexPath(applyWorldOp: ReturnType<typeof vi.fn>) {
   const call = applyWorldOp.mock.calls
-    .filter((call) => call[0] === SET_SPACE_INDEX_PATH_OP_ID)
+    .filter((call) => call[0] === SetSpaceIndexPathOpTypeID)
     .at(-1)
   if (!call) {
     throw new Error('expected index path op call')
@@ -326,7 +320,7 @@ function getSettingsIndexPath(applyWorldOp: ReturnType<typeof vi.fn>) {
 // getAddedPluginIds returns the plugin ids each add plugins op sent, in order.
 function getAddedPluginIds(applyWorldOp: ReturnType<typeof vi.fn>) {
   return applyWorldOp.mock.calls
-    .filter((call) => call[0] === ADD_SPACE_PLUGINS_OP_ID)
+    .filter((call) => call[0] === AddSpacePluginsOpTypeID)
     .map(
       (call) =>
         AddSpacePluginsOp.fromBinary(call[1] as Uint8Array).pluginIds ?? [],
@@ -797,7 +791,7 @@ describe('quickstart create', () => {
     expect(timing?.progressReadyMs ?? 0).toBeGreaterThanOrEqual(
       populatePhase?.finishedMs ?? 0,
     )
-    expect(applyWorldOp.mock.calls[0]?.[0]).toBe(INIT_UNIXFS_OP_ID)
+    expect(applyWorldOp.mock.calls[0]?.[0]).toBe(InitUnixFSOpTypeID)
     expect(accessWorldState).toHaveBeenCalledTimes(1)
     expect(globalThis.__s4wave_debug?.quickstartTiming?.progressReadyMs).toBe(
       timing?.progressReadyMs,
@@ -1211,7 +1205,7 @@ describe('quickstart create', () => {
       'upload failed',
     )
     expect(drive.applyWorldOp.mock.calls.map((call) => call[0])).toEqual([
-      INIT_UNIXFS_OP_ID,
+      InitUnixFSOpTypeID,
     ])
 
     storeObjects(drive.world, [UNIXFS_OBJECT_KEY])
@@ -1227,7 +1221,7 @@ describe('quickstart create', () => {
     ])
     expect(getSettingsIndexPath(drive.applyWorldOp)).toBe(UNIXFS_OBJECT_KEY)
     expect(drive.applyWorldOp.mock.calls.map((call) => call[0])).toEqual([
-      SET_SPACE_INDEX_PATH_OP_ID,
+      SetSpaceIndexPathOpTypeID,
     ])
 
     // A retry that finds the guide in place leaves it for the person's edits.
@@ -1301,13 +1295,13 @@ describe('quickstart create', () => {
 
     expect(spaceWorld.getEngine().executeWorldBatch).toHaveBeenCalledTimes(2)
     expect(applyWorldOp).toHaveBeenCalledTimes(2)
-    expect(applyWorldOp.mock.calls[0]?.[0]).toBe(INIT_UNIXFS_OP_ID)
+    expect(applyWorldOp.mock.calls[0]?.[0]).toBe(InitUnixFSOpTypeID)
 
     const indexCall = applyWorldOp.mock.calls[1]
     if (!indexCall) {
       throw new Error('expected index path op call')
     }
-    expect(indexCall[0]).toBe(SET_SPACE_INDEX_PATH_OP_ID)
+    expect(indexCall[0]).toBe(SetSpaceIndexPathOpTypeID)
     expect(SetSpaceIndexPathOp.fromBinary(indexCall[1]).indexPath).toBe(
       UNIXFS_OBJECT_KEY,
     )
@@ -1457,7 +1451,7 @@ to try first.
     // dynamic quickstart seeds content, so the first settings write must
     // precede the ExecuteQuickstart call.
     const installSettingsIndex = applyWorldOp.mock.calls.findIndex(
-      (call) => call[0] === ADD_SPACE_PLUGINS_OP_ID,
+      (call) => call[0] === AddSpacePluginsOpTypeID,
     )
     expect(installSettingsIndex).toBeGreaterThanOrEqual(0)
     expect(
@@ -1508,8 +1502,8 @@ to try first.
 
     expect(executeWorldBatch).toHaveBeenCalledTimes(2)
     expect(applyWorldOp.mock.calls.map((call) => call[0])).toEqual([
-      INIT_UNIXFS_OP_ID,
-      SET_SPACE_INDEX_PATH_OP_ID,
+      InitUnixFSOpTypeID,
+      SetSpaceIndexPathOpTypeID,
     ])
     expect(timing.phases.map((phase) => phase.name)).toEqual([
       'init-drive-batch',
@@ -1609,7 +1603,7 @@ to try first.
       expect(getAddedPluginIds(applyWorldOp)).toEqual([[]])
       expect(
         applyWorldOp.mock.calls.some(
-          (call) => call[0] === SET_SPACE_INDEX_PATH_OP_ID,
+          (call) => call[0] === SetSpaceIndexPathOpTypeID,
         ),
       ).toBe(false)
     }
@@ -1618,16 +1612,16 @@ to try first.
       await populateSpace('drive', { spaceWorld: world } as never)
       expect(getSettingsIndexPath(applyWorldOp)).toBe(UNIXFS_OBJECT_KEY)
       const unixfsCall = applyWorldOp.mock.calls.find(
-        (call) => call[0] === INIT_UNIXFS_OP_ID,
+        (call) => call[0] === InitUnixFSOpTypeID,
       )
       expect(InitUnixFSOp.fromBinary(unixfsCall?.[1]).objectKey).toBe(
         UNIXFS_OBJECT_KEY,
       )
       const settingsIndex = applyWorldOp.mock.calls.findIndex(
-        (call) => call[0] === SET_SPACE_INDEX_PATH_OP_ID,
+        (call) => call[0] === SetSpaceIndexPathOpTypeID,
       )
       const unixfsIndex = applyWorldOp.mock.calls.findIndex(
-        (call) => call[0] === INIT_UNIXFS_OP_ID,
+        (call) => call[0] === InitUnixFSOpTypeID,
       )
       expect(unixfsIndex).toBeGreaterThanOrEqual(0)
       expect(settingsIndex).toBeGreaterThan(unixfsIndex)
@@ -1655,16 +1649,16 @@ to try first.
       await populateSpace('canvas', { spaceWorld: world } as never)
       expect(getSettingsIndexPath(applyWorldOp)).toBe(CANVAS_DEMO_OBJECT_KEY)
       const canvasCall = applyWorldOp.mock.calls.find(
-        (call) => call[0] === INIT_CANVAS_DEMO_OP_ID,
+        (call) => call[0] === InitCanvasDemoOpTypeID,
       )
       expect(
         InitCanvasDemoOp.fromBinary(canvasCall?.[1] as Uint8Array).objectKey,
       ).toBe(CANVAS_DEMO_OBJECT_KEY)
       const settingsIndex = applyWorldOp.mock.calls.findIndex(
-        (call) => call[0] === SET_SPACE_INDEX_PATH_OP_ID,
+        (call) => call[0] === SetSpaceIndexPathOpTypeID,
       )
       const canvasIndex = applyWorldOp.mock.calls.findIndex(
-        (call) => call[0] === INIT_CANVAS_DEMO_OP_ID,
+        (call) => call[0] === InitCanvasDemoOpTypeID,
       )
       expect(canvasIndex).toBeGreaterThanOrEqual(0)
       expect(settingsIndex).toBeGreaterThan(canvasIndex)
@@ -1674,16 +1668,16 @@ to try first.
       await populateSpace('chat', { spaceWorld: world } as never)
       expect(getSettingsIndexPath(applyWorldOp)).toBe(CHAT_DEMO_CHANNEL_KEY)
       const chatCall = applyWorldOp.mock.calls.find(
-        (call) => call[0] === INIT_CHAT_DEMO_OP_ID,
+        (call) => call[0] === InitChatDemoOpTypeID,
       )
       expect(
         InitChatDemoOp.fromBinary(chatCall?.[1] as Uint8Array).channelObjectKey,
       ).toBe(CHAT_DEMO_CHANNEL_KEY)
       const settingsIndex = applyWorldOp.mock.calls.findIndex(
-        (call) => call[0] === SET_SPACE_INDEX_PATH_OP_ID,
+        (call) => call[0] === SetSpaceIndexPathOpTypeID,
       )
       const chatIndex = applyWorldOp.mock.calls.findIndex(
-        (call) => call[0] === INIT_CHAT_DEMO_OP_ID,
+        (call) => call[0] === InitChatDemoOpTypeID,
       )
       expect(chatIndex).toBeGreaterThanOrEqual(0)
       expect(settingsIndex).toBeGreaterThan(chatIndex)
@@ -1764,8 +1758,8 @@ to try first.
     expect(world.getObject).not.toHaveBeenCalled()
     expect(executeWorldBatch).toHaveBeenCalledTimes(1)
     expect(applyWorldOp.mock.calls.map((call) => call[0])).toEqual([
-      ADD_SPACE_PLUGINS_OP_ID,
-      SET_SPACE_INDEX_PATH_OP_ID,
+      AddSpacePluginsOpTypeID,
+      SetSpaceIndexPathOpTypeID,
     ])
     expect(getAddedPluginIds(applyWorldOp)).toEqual([['spacewave-app']])
     expect(getSettingsIndexPath(applyWorldOp)).toBe('blog')
@@ -1838,7 +1832,7 @@ to try first.
     if (!wizardCall) {
       throw new Error('expected wizard op call')
     }
-    expect(wizardCall[0]).toBe(CREATE_WIZARD_OBJECT_OP_ID)
+    expect(wizardCall[0]).toBe(CreateWizardObjectOpTypeID)
     const wizardOp = CreateWizardObjectOp.fromBinary(wizardCall[1])
     expect(wizardOp.objectKey).toMatch(/^wizard\/vm-[a-z0-9]+-\d+$/)
     expect(wizardOp.wizardTypeId).toBe(V86_WIZARD_TYPE_ID)
@@ -1888,7 +1882,7 @@ to try first.
     if (!wizardCall) {
       throw new Error('expected wizard op call')
     }
-    expect(wizardCall[0]).toBe(CREATE_WIZARD_OBJECT_OP_ID)
+    expect(wizardCall[0]).toBe(CreateWizardObjectOpTypeID)
     const wizardOp = CreateWizardObjectOp.fromBinary(wizardCall[1])
     expect(wizardOp.objectKey).toMatch(/^wizard\/add-device-[a-z0-9]+-\d+$/)
     expect(wizardOp.wizardTypeId).toBe(AddDeviceWizardTypeID)
@@ -1896,7 +1890,7 @@ to try first.
     expect(wizardOp.targetKeyPrefix).toBe(AddDeviceWizardTargetKeyPrefix)
     expect(wizardOp.name).toBe(AddDeviceDefaultName)
 
-    expect(applyWorldOp.mock.calls[2]?.[0]).toBe(SET_SPACE_INDEX_PATH_OP_ID)
+    expect(applyWorldOp.mock.calls[2]?.[0]).toBe(SetSpaceIndexPathOpTypeID)
     expect(getSettingsIndexPath(applyWorldOp)).toBe('computers')
   })
 
@@ -1951,7 +1945,7 @@ to try first.
     }
     const opTypeId = call[0]
     const opData = call[1]
-    expect(opTypeId).toBe(CREATE_WIZARD_OBJECT_OP_ID)
+    expect(opTypeId).toBe(CreateWizardObjectOpTypeID)
     const op = CreateWizardObjectOp.fromBinary(opData)
     expect(op.objectKey).toMatch(/^wizard\/repository-[a-z0-9]+-\d+$/)
     expect(op.wizardTypeId).toBe('wizard/git/repo')
@@ -1959,7 +1953,7 @@ to try first.
     expect(op.targetKeyPrefix).toBe('git/repo/')
     expect(op.name).toBe('Repository')
 
-    expect(applyWorldOp.mock.calls[1]?.[0]).toBe(SET_SPACE_INDEX_PATH_OP_ID)
+    expect(applyWorldOp.mock.calls[1]?.[0]).toBe(SetSpaceIndexPathOpTypeID)
     expect(getSettingsIndexPath(applyWorldOp)).toBe(op.objectKey)
   })
 })

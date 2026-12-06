@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import { InitUnixFSOp } from '@s4wave/core/space/world/ops/ops.pb.js'
-import { INIT_UNIXFS_OP_ID } from '@s4wave/core/space/world/ops/init-unixfs.js'
 
 const h = vi.hoisted(() => ({
   mockCreateObjectWithBlockData: vi.fn(),
@@ -21,6 +20,7 @@ vi.mock('./unixfs-seed.js', () => ({
 }))
 
 import { seedBlog } from './blog-seed.js'
+import { InitUnixFSOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 
 describe('seedBlog', () => {
   it('seeds the initial blog post via tree upload', async () => {
@@ -37,7 +37,7 @@ describe('seedBlog', () => {
     await seedBlog(worldState as never, 'blog/site', 'Blog', '', '', timestamp)
 
     expect(worldState.applyWorldOp).toHaveBeenCalledWith(
-      INIT_UNIXFS_OP_ID,
+      InitUnixFSOpTypeID,
       expect.any(Uint8Array),
       '',
       undefined,

@@ -8,9 +8,9 @@ import {
   type CommandBinding,
 } from '@s4wave/sdk/command/command.pb.js'
 import { SetSpaceSettingsOp } from '@s4wave/core/space/world/ops/ops.pb.js'
-import { SET_SPACE_SETTINGS_OP_ID } from '@s4wave/core/space/world/ops/set-space-settings.js'
 
 import { useSpaceKeybindingOverrides } from './useSpaceKeybindingOverrides.js'
+import { SetSpaceSettingsOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 
 if (typeof document === 'undefined') {
   const happyDomWindow = new Window({ url: 'http://localhost/' })
@@ -174,7 +174,7 @@ describe('useSpaceKeybindingOverrides', () => {
 
     await waitFor(() => expect(applyWorldOp).toHaveBeenCalledTimes(1))
     expect(applyWorldOp).toHaveBeenLastCalledWith(
-      SET_SPACE_SETTINGS_OP_ID,
+      SetSpaceSettingsOpTypeID,
       expect.any(Uint8Array),
       '',
     )

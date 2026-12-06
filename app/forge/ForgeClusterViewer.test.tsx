@@ -4,11 +4,11 @@ import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
-import { CREATE_WIZARD_OBJECT_OP_ID } from '@s4wave/sdk/world/wizard/create-wizard.js'
 import { ForgeJobCreateOp } from '@s4wave/core/forge/job/job.pb.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
 import { keysWorld } from '@s4wave/web/test/world-query.js'
 import { ForgeClusterViewer } from './ForgeClusterViewer.js'
+import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 
 const mockVisibleWizardTypeSet = new Set(['forge/job'])
 
@@ -151,7 +151,7 @@ describe('ForgeClusterViewer', () => {
       string,
       Uint8Array,
     ]
-    expect(opTypeId).toBe(CREATE_WIZARD_OBJECT_OP_ID)
+    expect(opTypeId).toBe(CreateWizardObjectOpTypeID)
 
     const decoded = CreateWizardObjectOp.fromBinary(opData)
     expect(decoded.objectKey).toBe('wizard/job-1')

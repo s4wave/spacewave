@@ -2,9 +2,9 @@ import type { BackendAPI } from '@aptre/bldr-sdk'
 import type { TestbedRoot } from '../../../sdk/testbed/testbed.js'
 import { EngineWorldState } from '../../../sdk/world/engine-state.js'
 import { InitUnixFSOp } from '../../space/world/ops/ops.pb.js'
-import { INIT_UNIXFS_OP_ID } from '../../space/world/ops/init-unixfs.js'
 import { FSHandle } from '../../../sdk/unixfs/handle.js'
 import { MknodType } from '../../../sdk/unixfs/handle.pb.js'
+import { InitUnixFSOpTypeID } from '../../space/world/ops/ops_typeid.pb.js'
 
 export default async function main(
   _backendAPI: BackendAPI,
@@ -18,7 +18,7 @@ export default async function main(
 
   try {
     await tx.applyWorldOp(
-      INIT_UNIXFS_OP_ID,
+      InitUnixFSOpTypeID,
       InitUnixFSOp.toBinary({
         objectKey: 'fs/quickjs-test',
         timestamp: new Date(),

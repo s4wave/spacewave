@@ -23,7 +23,6 @@ import {
 
 import { SOParticipantRole } from '@s4wave/core/sobject/sobject.pb.js'
 import { SetSpaceIndexPathOp } from '@s4wave/core/space/world/ops/ops.pb.js'
-import { SET_SPACE_INDEX_PATH_OP_ID } from '@s4wave/core/space/world/ops/set-space-settings.js'
 import {
   SpaceLinkCallback,
   SpaceLinkCallbackStatus,
@@ -35,9 +34,7 @@ import {
   SSHPrivateKeyContentType,
   SSHTextCredentialContentType,
 } from '@s4wave/sdk/secret/secret.js'
-import { CREATE_SSH_HOST_OP_ID } from '@s4wave/sdk/sshhost/create-ssh-host.js'
 import { CreateSshHostOp, SshHost } from '@s4wave/sdk/sshhost/sshhost.pb.js'
-import { CREATE_TERMINAL_OP_ID } from '@s4wave/sdk/terminal/create-terminal.js'
 import type { WorldQuery } from '@s4wave/sdk/world/world-query.js'
 import { WorldErrorCode } from '@s4wave/sdk/world/world.pb.js'
 import type { WorldMutation } from '@s4wave/sdk/world/world.pb.js'
@@ -127,15 +124,15 @@ async function batchThroughSpies(mutations: WorldMutation[]) {
       await h.applyWorldOp(op.opTypeId, op.opData, op.opSender)
       // A create under a key that exists is refused, as its op refuses it.
       const created =
-        op.opTypeId === CREATE_SSH_HOST_OP_ID && op.opData
+        op.opTypeId === CreateSshHostOpTypeID && op.opData
           ? CreateSshHostOp.fromBinary(op.opData).objectKey
-          : op.opTypeId === CREATE_TERMINAL_OP_ID && op.opData
+          : op.opTypeId === CreateTerminalOpTypeID && op.opData
             ? CreateTerminalOp.fromBinary(op.opData).objectKey
             : undefined
       if (created && h.bodies[created]) {
         throw new Error('object already exists')
       }
-      if (op.opTypeId === CREATE_SSH_HOST_OP_ID && op.opData) {
+      if (op.opTypeId === CreateSshHostOpTypeID && op.opData) {
         const host = CreateSshHostOp.fromBinary(op.opData)
         bodies[host.objectKey ?? ''] = SshHost.toBinary({
           label: host.label,
@@ -143,7 +140,7 @@ async function batchThroughSpies(mutations: WorldMutation[]) {
           credentials: host.credentials,
         })
       }
-      if (op.opTypeId === CREATE_TERMINAL_OP_ID && op.opData) {
+      if (op.opTypeId === CreateTerminalOpTypeID && op.opData) {
         const terminal = CreateTerminalOp.fromBinary(op.opData)
         bodies[terminal.objectKey ?? ''] = Terminal.toBinary({
           sshHostObjectKey: terminal.sshHostObjectKey,
@@ -344,6 +341,9 @@ vi.mock('@s4wave/web/ui/toaster.js', () => ({
 }))
 
 import { AddDeviceWizardViewer } from './AddDeviceWizardViewer.js'
+import { SetSpaceIndexPathOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
+import { CreateSshHostOpTypeID } from '@s4wave/sdk/sshhost/sshhost_typeid.pb.js'
+import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
 
 // pairedConfig is the wizard config after approving Build Host's ticket,
 // whose Device object takes devices/build-host once it joins.
@@ -361,7 +361,7 @@ function pairedConfig(): Uint8Array {
 // the wizard to indexPath, as the session, before Finish deleted the wizard.
 function expectIndexMovedBeforeDelete(indexPath: string) {
   const at = h.applyWorldOp.mock.calls.findIndex(
-    ([opId]) => opId === SET_SPACE_INDEX_PATH_OP_ID,
+    ([opId]) => opId === SetSpaceIndexPathOpTypeID,
   )
   if (at < 0) throw new Error('expected a Space index op')
   const [, opData, sender] = h.applyWorldOp.mock.calls[at] as [
@@ -794,7 +794,7 @@ printf '%s\\n' '#!/bin/sh' 'printf "%s\\n" "$@" > "$SPACEWAVE_TEST_ARGS"' > "\${
     })
 
     const hostCall = h.applyWorldOp.mock.calls.find(
-      ([opId]) => opId === CREATE_SSH_HOST_OP_ID,
+      ([opId]) => opId === CreateSshHostOpTypeID,
     ) as [string, unknown, string?] | undefined
     if (!hostCall) throw new Error('expected SSH Host create op')
     const hostOpData: unknown = hostCall[1]
@@ -814,7 +814,7 @@ printf '%s\\n' '#!/bin/sh' 'printf "%s\\n" "$@" > "$SPACEWAVE_TEST_ARGS"' > "\${
     expect(JSON.stringify(hostOp)).not.toContain('raw-secret-value')
 
     const terminalCall = h.applyWorldOp.mock.calls.find(
-      ([opId]) => opId === CREATE_TERMINAL_OP_ID,
+      ([opId]) => opId === CreateTerminalOpTypeID,
     ) as [string, unknown, string?] | undefined
     if (!terminalCall) throw new Error('expected SSH Host terminal create op')
     const terminalOpData: unknown = terminalCall[1]
@@ -864,7 +864,7 @@ printf '%s\\n' '#!/bin/sh' 'printf "%s\\n" "$@" > "$SPACEWAVE_TEST_ARGS"' > "\${
       h.applyWorldOp.mock.calls.filter(([opId]) => opId === id).length
     expect(h.createSecret).toHaveBeenCalledTimes(1)
     expect(sshHostEndpoints()).toEqual(['build.example.com'])
-    expect(count(CREATE_TERMINAL_OP_ID)).toBe(1)
+    expect(count(CreateTerminalOpTypeID)).toBe(1)
   })
 
   it('adds the host the person entered when they edit it after a failed Finish', async () => {
@@ -927,7 +927,7 @@ printf '%s\\n' '#!/bin/sh' 'printf "%s\\n" "$@" > "$SPACEWAVE_TEST_ARGS"' > "\${
       h.applyWorldOp.mock.calls.filter(([opId]) => opId === id).length
     expect(h.createSecret).toHaveBeenCalledTimes(1)
     expect(sshHostEndpoints()).toEqual(['build.example.com'])
-    expect(count(CREATE_TERMINAL_OP_ID)).toBe(1)
+    expect(count(CreateTerminalOpTypeID)).toBe(1)
   })
 
   it('replaces the Secret with the corrected password when the host create failed', async () => {
@@ -1117,7 +1117,7 @@ printf '%s\\n' '#!/bin/sh' 'printf "%s\\n" "$@" > "$SPACEWAVE_TEST_ARGS"' > "\${
     )
     expect(
       h.applyWorldOp.mock.calls.some(
-        ([opId]) => opId === CREATE_SSH_HOST_OP_ID,
+        ([opId]) => opId === CreateSshHostOpTypeID,
       ),
     ).toBe(true)
     expect(h.navigateToObjects).toHaveBeenCalledWith([`${keys.host}-terminal`])
@@ -1164,7 +1164,7 @@ printf '%s\\n' '#!/bin/sh' 'printf "%s\\n" "$@" > "$SPACEWAVE_TEST_ARGS"' > "\${
     })
 
     const hostCall = h.applyWorldOp.mock.calls.find(
-      ([opId]) => opId === CREATE_SSH_HOST_OP_ID,
+      ([opId]) => opId === CreateSshHostOpTypeID,
     )
     if (!hostCall) throw new Error('expected SSH Host create op')
     const hostOpData: unknown = hostCall[1]
@@ -1207,14 +1207,14 @@ printf '%s\\n' '#!/bin/sh' 'printf "%s\\n" "$@" > "$SPACEWAVE_TEST_ARGS"' > "\${
 
     await waitFor(() =>
       expect(h.applyWorldOp).toHaveBeenCalledWith(
-        CREATE_SSH_HOST_OP_ID,
+        CreateSshHostOpTypeID,
         expect.any(Uint8Array),
         '12D3KooWSession',
       ),
     )
 
     const hostCall = h.applyWorldOp.mock.calls.find(
-      ([opId]) => opId === CREATE_SSH_HOST_OP_ID,
+      ([opId]) => opId === CreateSshHostOpTypeID,
     )
     if (!hostCall) throw new Error('expected SSH Host create op')
     const hostOpData: unknown = hostCall[1]
@@ -1259,14 +1259,14 @@ printf '%s\\n' '#!/bin/sh' 'printf "%s\\n" "$@" > "$SPACEWAVE_TEST_ARGS"' > "\${
 
     await waitFor(() =>
       expect(h.applyWorldOp).toHaveBeenCalledWith(
-        CREATE_SSH_HOST_OP_ID,
+        CreateSshHostOpTypeID,
         expect.any(Uint8Array),
         '12D3KooWSession',
       ),
     )
 
     const hostCall = h.applyWorldOp.mock.calls.find(
-      ([opId]) => opId === CREATE_SSH_HOST_OP_ID,
+      ([opId]) => opId === CreateSshHostOpTypeID,
     )
     if (!hostCall) throw new Error('expected SSH Host create op')
     const hostOpData: unknown = hostCall[1]
@@ -1445,7 +1445,7 @@ function sshConfigData(host: string) {
 // sshHostEndpoints lists the host of each SSH Host create op, in order.
 function sshHostEndpoints() {
   return h.applyWorldOp.mock.calls
-    .filter(([opId]) => opId === CREATE_SSH_HOST_OP_ID)
+    .filter(([opId]) => opId === CreateSshHostOpTypeID)
     .map(([, opData]) => {
       if (!(opData instanceof Uint8Array)) throw new Error('expected op bytes')
       return CreateSshHostOp.fromBinary(opData).endpoint?.host

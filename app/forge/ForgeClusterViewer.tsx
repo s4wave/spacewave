@@ -41,11 +41,11 @@ import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
-import { CREATE_WIZARD_OBJECT_OP_ID } from '@s4wave/sdk/world/wizard/create-wizard.js'
 import { ForgeJobCreateOp } from '@s4wave/core/forge/job/job.pb.js'
 import { buildWizardObjectKey } from '@s4wave/app/space/create-op-builders.js'
 import { useForgeClusterSnapshot } from './useForgeClusterSnapshot.js'
 import { useVisibleObjectWizardTypeSet } from '../space/useVisibleObjectWizardTypeSet.js'
+import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 
 export const ForgeClusterTypeID = 'forge/cluster'
 
@@ -146,7 +146,7 @@ export function ForgeClusterViewer({
         initialStep: 1,
         initialConfigData: configData,
       })
-      await spaceWorld.applyWorldOp(CREATE_WIZARD_OBJECT_OP_ID, opData, '')
+      await spaceWorld.applyWorldOp(CreateWizardObjectOpTypeID, opData, '')
       navigateToObjects([wizardKey])
     } catch (err) {
       toast.error(

@@ -5,7 +5,6 @@ import userEvent from '@testing-library/user-event'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { SpaceSettingsEditor } from './SpaceSettingsEditor.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
-import { SET_SPACE_INDEX_PATH_OP_ID } from '@s4wave/core/space/world/ops/set-space-settings.js'
 import { SetSpaceIndexPathOp } from '@s4wave/core/space/world/ops/ops.pb.js'
 import {
   CommandFocusContext,
@@ -14,6 +13,7 @@ import {
 import type { SpaceState } from '@s4wave/sdk/space/space.pb.js'
 import type { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
+import { SetSpaceIndexPathOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 
 vi.mock('@s4wave/web/ui/toaster.js', () => ({
   toast: { error: vi.fn() },
@@ -200,7 +200,7 @@ describe('SpaceSettingsEditor', () => {
     const selector = screen.getByTestId('object-key-selector')
     await user.click(selector)
     expect(mockSpaceWorld.applyWorldOp).toHaveBeenCalledWith(
-      SET_SPACE_INDEX_PATH_OP_ID,
+      SetSpaceIndexPathOpTypeID,
       expect.any(Uint8Array),
       '',
     )

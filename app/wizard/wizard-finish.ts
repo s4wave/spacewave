@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react'
 
 import { SetSpaceIndexPathOp } from '@s4wave/core/space/world/ops/ops.pb.js'
-import { SET_SPACE_INDEX_PATH_OP_ID } from '@s4wave/core/space/world/ops/set-space-settings.js'
 import type { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
 import {
   PluginExecutableMissingError,
@@ -16,6 +15,7 @@ import {
   type WorldMutation,
   WorldErrorCode,
 } from '@s4wave/sdk/world/world.pb.js'
+import { SetSpaceIndexPathOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 
 // WizardRef identifies a wizard object in a Space World and the peer that
 // writes as the session. A useWizardState result satisfies it, and creation
@@ -135,7 +135,7 @@ function wizardRemoval(wizard: WizardRef, indexPath: string): WizardMutation[] {
   return [
     {
       kind: 'op',
-      opId: SET_SPACE_INDEX_PATH_OP_ID,
+      opId: SetSpaceIndexPathOpTypeID,
       opData: SetSpaceIndexPathOp.toBinary({
         indexPath,
         expectedIndexPath: wizard.objectKey,

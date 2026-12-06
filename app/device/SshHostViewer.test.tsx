@@ -16,7 +16,6 @@ import {
   CreateTerminalOp,
   TerminalTargetKind,
 } from '@s4wave/sdk/terminal/terminal.pb.js'
-import { CREATE_TERMINAL_OP_ID } from '@s4wave/sdk/terminal/create-terminal.js'
 import { keysWorld } from '@s4wave/web/test/world-query.js'
 
 const h = vi.hoisted(() => ({
@@ -87,6 +86,7 @@ vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
 }))
 
 import { SshHostViewer } from './SshHostViewer.js'
+import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
 
 describe('SshHostViewer', () => {
   beforeEach(() => {
@@ -204,7 +204,7 @@ describe('SshHostViewer', () => {
 
     await waitFor(() =>
       expect(h.applyWorldOp).toHaveBeenCalledWith(
-        CREATE_TERMINAL_OP_ID,
+        CreateTerminalOpTypeID,
         expect.any(Uint8Array),
         '',
       ),

@@ -4,7 +4,6 @@ import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
-import { CREATE_WIZARD_OBJECT_OP_ID } from '@s4wave/sdk/world/wizard/create-wizard.js'
 import { ForgeTaskCreateOp } from '@s4wave/core/forge/task/task.pb.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
 import { keysWorld } from '@s4wave/web/test/world-query.js'
@@ -13,6 +12,7 @@ import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { Task } from '@go/github.com/s4wave/spacewave/forge/task/task.pb.js'
 import type { EntityRow, KeyedSet } from '@s4wave/sdk/world/entity-set.js'
 import { ForgeJobViewer } from './ForgeJobViewer.js'
+import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 
 const mockVisibleWizardTypeSet = new Set(['forge/task'])
 
@@ -178,7 +178,7 @@ describe('ForgeJobViewer', () => {
 
     expect(mockSpaceWorld.applyWorldOp).toHaveBeenCalledTimes(1)
     const [opTypeId, opData] = mockApplyWorldOp.mock.calls[0]
-    expect(opTypeId).toBe(CREATE_WIZARD_OBJECT_OP_ID)
+    expect(opTypeId).toBe(CreateWizardObjectOpTypeID)
 
     const decoded = CreateWizardObjectOp.fromBinary(opData)
     expect(decoded.objectKey).toBe('wizard/task-1')

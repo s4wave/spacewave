@@ -38,7 +38,6 @@ import {
 import type { Session } from '@s4wave/sdk/session/session.js'
 import type { Space } from '@s4wave/sdk/space/space.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
-import { CREATE_SSH_HOST_OP_ID } from '@s4wave/sdk/sshhost/create-ssh-host.js'
 import {
   CreateSshHostOp,
   type SshHost,
@@ -46,7 +45,6 @@ import {
   type SshHostEndpoint,
   type SshHostKeyPin,
 } from '@s4wave/sdk/sshhost/sshhost.pb.js'
-import { CREATE_TERMINAL_OP_ID } from '@s4wave/sdk/terminal/create-terminal.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
 import { useNavigate } from '@s4wave/web/router/router.js'
@@ -81,6 +79,8 @@ import {
   type SshHostMade,
 } from './ssh-host-made.js'
 import { WizardLoading } from '@s4wave/app/wizard/WizardLoading.js'
+import { CreateSshHostOpTypeID } from '@s4wave/sdk/sshhost/sshhost_typeid.pb.js'
+import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
 
 const DEFAULT_SSH_PORT = 22
 const DEVICE_APPROVAL_CLOUD_REQUIRED =
@@ -437,7 +437,7 @@ function useAddDeviceWizardController(props: ObjectViewerComponentProps) {
         await applyWizardMutations(ws.spaceWorld, ws.sessionPeerId, [
           {
             kind: 'op',
-            opId: CREATE_SSH_HOST_OP_ID,
+            opId: CreateSshHostOpTypeID,
             opData: CreateSshHostOp.toBinary({
               objectKey: keys.host,
               label,
@@ -489,7 +489,7 @@ function useAddDeviceWizardController(props: ObjectViewerComponentProps) {
       if (!terminal) return ''
       try {
         await applyWizardMutations(ws.spaceWorld, ws.sessionPeerId, [
-          { kind: 'op', opId: CREATE_TERMINAL_OP_ID, opData: terminal.opData },
+          { kind: 'op', opId: CreateTerminalOpTypeID, opData: terminal.opData },
           {
             kind: 'link',
             subjectKey: ws.objectKey,

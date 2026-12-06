@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 
-import { SET_SPACE_INDEX_PATH_OP_ID } from '@s4wave/core/space/world/ops/set-space-settings.js'
 import { CREATE_VM_V86_OP_ID } from '@s4wave/sdk/vm/vmv86.js'
 import { RecordWizardEndingOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 
@@ -13,6 +12,7 @@ import {
   type VmCreationRequest,
   type VmCreationState,
 } from './v86-creation.js'
+import { SetSpaceIndexPathOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 
 const request: VmCreationRequest = {
   linkCdnImage: false,
@@ -62,7 +62,7 @@ describe('runVmCreation', () => {
       'batch',
       CREATE_VM_V86_OP_ID,
       RecordWizardEndingOpTypeID,
-      SET_SPACE_INDEX_PATH_OP_ID,
+      SetSpaceIndexPathOpTypeID,
       'delete',
       'commit',
     ])

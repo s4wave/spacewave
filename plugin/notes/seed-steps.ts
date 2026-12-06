@@ -3,9 +3,9 @@ import { WorldOperationRejection } from '@s4wave/sdk/world/errors.js'
 import { getObjectType, setObjectType } from '@s4wave/sdk/world/types/types.js'
 import { FSNodeTypeID } from '@go/github.com/s4wave/spacewave/db/unixfs/block/fstree_typeid.pb.js'
 import { InitUnixFSOp } from '@s4wave/core/space/world/ops/ops.pb.js'
-import { INIT_UNIXFS_OP_ID } from '@s4wave/core/space/world/ops/init-unixfs.js'
 import { createObjectWithBlockData } from './object-block.js'
 import { uploadSeedTree, type SeedFile } from './unixfs-seed.js'
+import { InitUnixFSOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 
 // SEED_KEY_TAKEN_CODE rejects a seed that finds a key it would write already
 // holding an object it cannot keep.
@@ -101,7 +101,7 @@ export function seedUnixfsRoot(
     label,
     async write(worldState, abortSignal) {
       await worldState.applyWorldOp(
-        INIT_UNIXFS_OP_ID,
+        InitUnixFSOpTypeID,
         InitUnixFSOp.toBinary({ objectKey: key, timestamp }),
         '',
         abortSignal,
