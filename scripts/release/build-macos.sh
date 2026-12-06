@@ -219,6 +219,21 @@ DMG="$OUT/spacewave-macos-${ARCH}.dmg"
 # Prerequisites: volume name "Spacewave", .app named "Spacewave.app",
 # Applications symlink at the volume root, background at
 # .background/background.png. Any rename breaks the captured positions.
+# hdiutil_retry runs hdiutil up to three times. On CI runners hdiutil fails
+# transiently (a busy disk image service) with only an exit status, so each
+# attempt prints its own error, and -ov lets a retry replace a partial image.
+hdiutil_retry() {
+  local attempt
+  for attempt in 1 2 3; do
+    if hdiutil "$@"; then
+      return 0
+    fi
+    echo "hdiutil $1 failed (attempt $attempt of 3)" >&2
+    sleep $((attempt * 10))
+  done
+  return 1
+}
+
 build_installer_dmg() {
   local STAGE=".tmp/dmg-stage-${ARCH}"
   local RWDMG=".tmp/dmg-rw-${ARCH}.dmg"
@@ -241,12 +256,12 @@ build_installer_dmg() {
   local DMG_SIZE_MB
   STAGE_KB="$(du -sk "$STAGE" | awk '{print $1}')"
   DMG_SIZE_MB="$(( (STAGE_KB + 98304 + 1023) / 1024 ))"
-  hdiutil create -quiet -size "${DMG_SIZE_MB}m" -fs HFS+ -volname "Spacewave" \
+  hdiutil_retry create -ov -size "${DMG_SIZE_MB}m" -fs HFS+ -volname "Spacewave" \
     -srcfolder "$STAGE" -format UDRW "$RWDMG"
 
   # Compress to final read-only UDZO. hdiutil preserves .DS_Store and the
   # hidden .background/ directory across the convert.
-  hdiutil convert -quiet "$RWDMG" -format UDZO -o "$DMG"
+  hdiutil_retry convert -ov "$RWDMG" -format UDZO -o "$DMG"
 
   rm -f "$RWDMG"
   rm -rf "$STAGE"
