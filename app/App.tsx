@@ -6,6 +6,7 @@ import { Client as ResourceClient } from '@aptre/bldr-sdk/resource/client.js'
 import { ResourceServiceClient } from '@aptre/bldr-sdk/resource/resource_srpc.pb.js'
 
 import { DebugBridgeProvider } from '@s4wave/web/debug/DebugBridgeProvider.js'
+import { loadThemeSelection } from '@s4wave/web/style/theme/theme.js'
 
 import { AppAPI, type AppAPIProps } from './AppAPI.js'
 import { AppShell } from './AppShell.js'
@@ -15,6 +16,8 @@ import { FileDropGuard } from './FileDropGuard.js'
 
 import './debug/spacewave-global.js'
 import '@s4wave/web/style/app.css'
+
+loadThemeSelection()
 
 // AppProps selects the runtime connection. Omitting resourceClient keeps the
 // Bldr WebView transport.

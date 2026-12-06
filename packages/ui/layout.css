@@ -1,0 +1,241 @@
+/* @s4wave/ui/layout.css — compact static @layer utilities sheet (~3.5 KB raw).
+ * Lets browser-compiled plugins, standalone npm apps, and iframe viewers lay
+ * out UI without running Tailwind Oxide or Babel. Every rule sits inside
+ * @layer utilities so it cleanly overrides @s4wave/ui @layer components.
+ */
+@layer properties, theme, base, components, utilities;
+
+@layer utilities {
+  /* Display & Flexbox */
+  .flex {
+    display: flex;
+  }
+  .inline-flex {
+    display: inline-flex;
+  }
+  .grid {
+    display: grid;
+  }
+  .block {
+    display: block;
+  }
+  .hidden {
+    display: none;
+  }
+  .flex-row {
+    flex-direction: row;
+  }
+  .flex-col {
+    flex-direction: column;
+  }
+  .flex-wrap {
+    flex-wrap: wrap;
+  }
+  .flex-1 {
+    flex: 1 1 0%;
+  }
+  .shrink-0 {
+    flex-shrink: 0;
+  }
+  .min-w-0 {
+    min-width: 0;
+  }
+  .min-h-0 {
+    min-height: 0;
+  }
+  .items-start {
+    align-items: flex-start;
+  }
+  .items-center {
+    align-items: center;
+  }
+  .items-end {
+    align-items: flex-end;
+  }
+  .items-stretch {
+    align-items: stretch;
+  }
+  .justify-start {
+    justify-content: flex-start;
+  }
+  .justify-center {
+    justify-content: center;
+  }
+  .justify-end {
+    justify-content: flex-end;
+  }
+  .justify-between {
+    justify-content: space-between;
+  }
+
+  /* Gap & Spacing */
+  .gap-1 {
+    gap: 0.25rem;
+  }
+  .gap-1\.5 {
+    gap: 0.375rem;
+  }
+  .gap-2 {
+    gap: 0.5rem;
+  }
+  .gap-3 {
+    gap: 0.75rem;
+  }
+  .gap-4 {
+    gap: 1rem;
+  }
+  .gap-6 {
+    gap: 1.5rem;
+  }
+  .p-0 {
+    padding: 0;
+  }
+  .p-1 {
+    padding: 0.25rem;
+  }
+  .p-2 {
+    padding: 0.5rem;
+  }
+  .p-3 {
+    padding: 0.75rem;
+  }
+  .p-4 {
+    padding: 1rem;
+  }
+  .p-6 {
+    padding: 1.5rem;
+  }
+  .px-2 {
+    padding-inline: 0.5rem;
+  }
+  .px-3 {
+    padding-inline: 0.75rem;
+  }
+  .px-4 {
+    padding-inline: 1rem;
+  }
+  .py-1 {
+    padding-block: 0.25rem;
+  }
+  .py-2 {
+    padding-block: 0.5rem;
+  }
+  .py-3 {
+    padding-block: 0.75rem;
+  }
+  .m-0 {
+    margin: 0;
+  }
+  .mx-auto {
+    margin-inline: auto;
+  }
+  .mt-2 {
+    margin-top: 0.5rem;
+  }
+  .mt-4 {
+    margin-top: 1rem;
+  }
+  .mb-2 {
+    margin-bottom: 0.5rem;
+  }
+  .mb-4 {
+    margin-bottom: 1rem;
+  }
+
+  /* Sizing & Overflow */
+  .w-full {
+    width: 100%;
+  }
+  .h-full {
+    height: 100%;
+  }
+  .size-full {
+    width: 100%;
+    height: 100%;
+  }
+  .overflow-hidden {
+    overflow: hidden;
+  }
+  .overflow-auto {
+    overflow: auto;
+  }
+  .truncate {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Typography */
+  .font-sans {
+    font-family: var(--sw-font-sans, system-ui, sans-serif);
+  }
+  .font-mono {
+    font-family: var(--sw-font-mono, ui-monospace, monospace);
+  }
+  .text-xs {
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+  .text-sm {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+  .text-base {
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+  .text-lg {
+    font-size: 1.125rem;
+    line-height: 1.75rem;
+  }
+  .font-normal {
+    font-weight: 400;
+  }
+  .font-medium {
+    font-weight: 500;
+  }
+  .font-semibold {
+    font-weight: 600;
+  }
+  .text-left {
+    text-align: left;
+  }
+  .text-center {
+    text-align: center;
+  }
+  .text-right {
+    text-align: right;
+  }
+
+  /* Semantic Surface, Border & Color Utilities (from --sw-* tokens) */
+  .bg-sw-bg {
+    background-color: var(--sw-color-bg, #1d1b1b);
+  }
+  .bg-sw-surface {
+    background-color: var(--sw-color-surface, #1a1818);
+  }
+  .bg-sw-surface-alt {
+    background-color: var(--sw-color-surface-alt, #211f1f);
+  }
+  .text-sw-fg {
+    color: var(--sw-color-foreground, #ffffff);
+  }
+  .text-sw-fg-alt {
+    color: var(--sw-color-foreground-alt, #e1dddd);
+  }
+  .text-sw-muted {
+    color: var(--sw-color-muted-foreground, #bcb5b5);
+  }
+  .text-sw-brand {
+    color: var(--sw-color-brand, #ff9ea5);
+  }
+  .border-sw {
+    border: 1px solid var(--sw-color-border, #464343);
+  }
+  .rounded-sw-md {
+    border-radius: var(--sw-radius-md, 0.375rem);
+  }
+  .rounded-sw-lg {
+    border-radius: var(--sw-radius-lg, 0.5rem);
+  }
+}

@@ -45,3 +45,11 @@ export {
 } from '../../../web/style/theme/theme.js'
 
 export { ThemeSelector } from '../../../web/style/theme/ThemeSelector.js'
+
+export {
+  THEME_BRIDGE_MSG_TYPE,
+  createThemeHostBridge,
+  mountThemeViewerBridge,
+  type ThemeBridgeMessage,
+  type ThemeViewerBridgeOptions,
+} from '../../../web/style/theme/bridge.js'

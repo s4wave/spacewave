@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./styles.css": "./styles.css",
+    "./layout.css": "./layout.css",
     "./tokens.css": "../../web/style/tokens.css"
   },
   "peerDependencies": {
