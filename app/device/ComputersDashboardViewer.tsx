@@ -23,7 +23,11 @@ import { cn } from '@s4wave/web/style/utils.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { DeviceHandle } from '@s4wave/sdk/device/device.js'
-import { DeviceAvailabilityState } from '@s4wave/sdk/device/device.pb.js'
+import {
+  DeviceAvailabilityState,
+  DeviceCapabilityState,
+  type DeviceCapability,
+} from '@s4wave/sdk/device/device.pb.js'
 import { SshHostHandle } from '@s4wave/sdk/sshhost/sshhost.js'
 
 import { buildWizardObjectKey } from '../space/create-op-builders.js'
@@ -289,6 +293,12 @@ const chipTone: Record<ChipTone, string> = {
   error: 'border-destructive/30 bg-destructive/8 text-destructive',
 }
 
+interface NodeMeter {
+  id: string
+  label: string
+  tone: ChipTone
+}
+
 // RowView is what one inventory row shows once its object state streams in.
 interface RowView {
   name: string
@@ -296,6 +306,7 @@ interface RowView {
   state: string
   tone: ChipTone
   capabilities?: number
+  meters?: NodeMeter[]
   online: boolean
 }
 
@@ -394,6 +405,7 @@ function DeviceRow({ objectKey, worldState, onOnline, onOpen }: RowProps) {
       ? livenessChip(liveness)
       : { state: 'Loading', tone: 'idle' as const }),
     capabilities: device ? (device.capabilities?.length ?? 0) : undefined,
+    meters: device ? capabilityMeters(device.capabilities ?? []) : undefined,
     online: liveness === DeviceAvailabilityState.ONLINE,
   }
   return (
@@ -459,6 +471,31 @@ function livenessChip(liveness: DeviceAvailabilityState): {
   }
 }
 
+function capabilityMeters(capabilities: DeviceCapability[]): NodeMeter[] {
+  return capabilities.map((cap, idx) => ({
+    id: cap.id || `${cap.kind || 'node'}-${idx}`,
+    label: cap.label || cap.kind || cap.id || 'node',
+    tone: capabilityMeterTone(cap.state),
+  }))
+}
+
+function capabilityMeterTone(
+  state: DeviceCapabilityState | undefined,
+): ChipTone {
+  switch (state) {
+    case DeviceCapabilityState.ACTIVE:
+    case DeviceCapabilityState.AVAILABLE:
+      return 'success'
+    case DeviceCapabilityState.DECLARED:
+    case DeviceCapabilityState.GRANT_BLOCKED:
+      return 'warning'
+    case DeviceCapabilityState.REJECTED:
+      return 'error'
+    default:
+      return 'idle'
+  }
+}
+
 function InventoryRow({
   objectKey,
   kind,
@@ -494,6 +531,24 @@ function InventoryRow({
         <span className="text-foreground-alt/50 block truncate font-mono text-xs">
           {objectKey}
         </span>
+        {view.meters && view.meters.length > 0 ? (
+          <span
+            aria-label="Node meters"
+            className="mt-1 flex flex-wrap items-center gap-1"
+          >
+            {view.meters.map((meter) => (
+              <span
+                key={meter.id}
+                className={cn(
+                  'micro-ten inline-flex items-center rounded border px-1.5 py-0.5 font-mono select-none',
+                  chipTone[meter.tone],
+                )}
+              >
+                {meter.label}
+              </span>
+            ))}
+          </span>
+        ) : null}
       </span>
       <span className="text-foreground-alt hidden truncate text-xs @2xl:block">
         {kind}
