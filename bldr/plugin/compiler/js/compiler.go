@@ -536,12 +536,15 @@ func (c *Controller) BuildManifest(
 	// Pure web-package provider plugins (no backend/frontend entrypoints and no
 	// host config set) declare their packages on Manifest.WebPkgs and are served
 	// directly from assets_fs_ref by the plugin host without executing a worker.
+	// Only packages the config provides reach Manifest.WebPkgs, which lets a
+	// manifest validate without an entrypoint. Packages the build merely
+	// imports do not, so such a manifest still needs its worker.
 	webPkgIds := allWebPkgRefs.ToWebPkgIDList()
 	hostConfigSet := buildCtrlConf.GetHostConfigSet()
 	isWebPkgOnly := len(backendEntrypoints) == 0 &&
 		len(frontendEntrypoints) == 0 &&
 		len(hostConfigSet) == 0 &&
-		len(webPkgIds) > 0
+		providesWebPkgs
 
 	// Compile the main JS entrypoint (plugin-{hash}.mjs) unless this manifest is
 	// a pure web-package provider served statically from assets_fs_ref.
