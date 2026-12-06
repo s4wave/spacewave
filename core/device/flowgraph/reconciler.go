@@ -5,7 +5,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -341,23 +340,26 @@ func (r *Reconciler) compilePlaced(ctx context.Context, reads *world.ReadSet) (m
 		return nil, nil, err
 	}
 
-	// Compile each node in order, then apply device-local trial rollback guards.
+	// Compile each node in order, grouping each node's entries under its
+	// Flowgraph, since a trial revision guards one Flowgraph's entries.
 	reports := make([]*nodeReport, len(placed))
-	graphKeys := make(map[string]struct{})
+	byGraph := make(map[string]map[string]config.Config)
 	for i, node := range placed {
 		reports[i] = r.compile(ctx, ws, node, pass)
-		graphKeys[node.FlowgraphKey] = struct{}{}
-	}
-	effective := make(map[string]config.Config, len(pass.entries))
-	for fgKey := range graphKeys {
-		// Partition compiled entries belonging to fgKey and evaluate its trial state.
-		fgEntries := make(map[string]config.Config)
-		prefix := fgKey + "/"
-		for k, v := range pass.entries {
-			if strings.HasPrefix(k, prefix) {
-				fgEntries[k] = v
-			}
+		fgEntries := byGraph[node.FlowgraphKey]
+		if fgEntries == nil {
+			fgEntries = make(map[string]config.Config)
+			byGraph[node.FlowgraphKey] = fgEntries
 		}
+		for _, key := range reports[i].keys {
+			fgEntries[key] = pass.entries[key]
+		}
+	}
+
+	// Run each Flowgraph's entries, or its last accepted entries while an
+	// expired trial rolls back.
+	effective := make(map[string]config.Config, len(pass.entries))
+	for fgKey, fgEntries := range byGraph {
 		var trial *s4wave_flowgraph.FlowgraphTrial
 		if snap, err := s4wave_flowgraph.ReadFlowgraph(ctx, ws, fgKey); err == nil {
 			trial = snap.GetState().GetTrial()
