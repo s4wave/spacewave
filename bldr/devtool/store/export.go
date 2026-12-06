@@ -111,7 +111,7 @@ func copyManifestSets(
 	for _, ref := range refs {
 		objRef := ref.GetManifestRef()
 		err := src.AccessWorldState(ctx, objRef, func(bls *bucket_lookup.Cursor) error {
-			return block.CopyGraph(ctx, bls.GetBucket(), dstBlocks, objRef.GetRootRef(), nil)
+			return block.CopyGraph(ctx, bls.GetBlockStore(), dstBlocks, objRef.GetRootRef(), nil)
 		})
 		if err != nil {
 			return errors.Wrapf(err, "copy manifest %s", ref.GetMeta().GetManifestId())
