@@ -1,0 +1,42 @@
+syntax = "proto3";
+package os.workspace;
+
+import "github.com/aperturerobotics/common/typeid/typeid.proto";
+
+// SkiffOSLayer references one ordered configuration layer inside a Spacewave
+// OS Workspace (matching SkiffOS SKIFF_CONFIG composition).
+message SkiffOSLayer {
+  // Name identifies the layer (for example, "pi/4" or "spacewave/os").
+  string name = 1;
+  // SourceObjectKey names the Space Repo or UnixFS tree supplying this layer.
+  string source_object_key = 2;
+  // Subpath selects the directory inside SourceObjectKey when non-empty.
+  string subpath = 3;
+}
+
+// SkiffOSWorkspace holds the end-user OS Config edited by the OS Editor UI and
+// compiled into the Spacewave OS build Flowgraph.
+message SkiffOSWorkspace {
+  option (typeid.id) = "os/workspace";
+
+  // Name is the human-readable machine family name (for example, "Garage Pi").
+  string name = 1;
+  // Board selects the target board config package (for example, "pi/4",
+  // "virt/qemu", or "intel/x64").
+  string board = 2;
+  // Layers lists ordered, reusable configuration layers applied bottom-to-top.
+  repeated SkiffOSLayer layers = 3;
+  // PackageTrees lists Space object keys of package trees merged by reference
+  // into the system root.
+  repeated string package_trees = 4;
+  // Rehearse enables the optional VM rehearsal Step (QEMU or V86) before
+  // signing. Defaults to false (opt-in).
+  bool rehearse = 5;
+  // RequireApproval inserts a human approval gate Step before signing and
+  // publishing. Defaults to false (automatic publish).
+  bool require_approval = 6;
+  // SealedAppliance omits the default BusyBox shell toolset when true.
+  bool sealed_appliance = 7;
+  // ReleaseObjectKey names the os/release World object updated by builds.
+  string release_object_key = 8;
+}

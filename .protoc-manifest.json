@@ -4064,6 +4064,18 @@
             "os/system/stager/stager.proto"
           ]
         },
+        "github.com/s4wave/spacewave/os/workspace": {
+          "hash": "389fd0936b15faa8ce9fca7c8bf25b9dc88de8c18eb47be0ce027e575775bf5c",
+          "generatedFiles": [
+            "os/workspace/workspace.pb.go",
+            "os/workspace/workspace.pb.ts",
+            "os/workspace/workspace_typeid.pb.go",
+            "os/workspace/workspace_typeid.pb.ts"
+          ],
+          "protoFiles": [
+            "os/workspace/workspace.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/plugin/cli": {
           "hash": "f490b6db60121269dd0cae1f27c9c156d2e19dca2f8f744931a98ebb5d857be0",
           "generatedFiles": [
