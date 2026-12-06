@@ -1,7 +1,6 @@
 import { useMemo, useState, useCallback, useId } from 'react'
 import {
   LuArrowRight,
-  LuBox,
   LuCheck,
   LuCopy,
   LuFolderOpen,
@@ -22,7 +21,6 @@ import {
 import { RootContext } from '@s4wave/web/contexts/contexts.js'
 import { useObjectTypeMetadata } from '@s4wave/web/hooks/useObjectTypeMetadata.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,16 +30,12 @@ import {
 } from '@s4wave/web/ui/DropdownMenu.js'
 import { DropdownMenuGhostAnchor } from '@s4wave/web/ui/DropdownMenuGhostAnchor.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
-import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
+import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { Input } from '@s4wave/web/ui/input.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 import type { TreeNode } from '@s4wave/web/ui/tree/TreeNode.js'
 import { Tree, useTreeState } from '@s4wave/web/ui/tree/index.js'
 import { applySpaceIndexPath } from './space-settings.js'
-
-export interface SpaceObjectBrowserProps {
-  embedded?: boolean
-}
 
 interface ContextMenuState {
   position: { x: number; y: number }
@@ -304,15 +298,10 @@ function useSpaceObjectBrowserController() {
   const handleDeleteConfirmClick = useCallback(() => {
     void handleDeleteConfirm()
   }, [handleDeleteConfirm])
-
-  const handleCreateObject = useCallback(() => {
-    openCommand('spacewave.create-object')
-  }, [openCommand])
   return {
     canDeleteObjects,
     handleContextMenu,
     handleCopyKey,
-    handleCreateObject,
     handleDeleteClick,
     handleDeleteConfirmClick,
     handleIndexConfirmClick,
@@ -355,9 +344,9 @@ type SpaceObjectBrowserController = ReturnType<
   typeof useSpaceObjectBrowserController
 >
 
-// ObjectTreeCard shows the object tree, and a failed read's notice above the
-// objects it last read, or alone when it kept none.
-function ObjectTreeCard({
+// ObjectTree shows the object tree filling its flex column, and a failed
+// read's notice above the objects it last read, or alone when it kept none.
+function ObjectTreeView({
   controller,
 }: {
   controller: SpaceObjectBrowserController
@@ -372,7 +361,7 @@ function ObjectTreeCard({
     treeState,
   } = controller
   return (
-    <InfoCard>
+    <>
       {treeError && (
         <ViewerStatus
           state="failed"
@@ -387,25 +376,21 @@ function ObjectTreeCard({
           onRowContextMenu={handleContextMenu}
           state={treeState}
           placeholder={treePlaceholder}
-          className="max-h-75"
         />
       )}
-    </InfoCard>
+    </>
   )
 }
 
 // SpaceObjectBrowserView renders the tree and its context-menu states.
 function SpaceObjectBrowserView({
   controller,
-  embedded,
 }: {
   controller: SpaceObjectBrowserController
-  embedded: boolean | undefined
 }) {
   const {
     canDeleteObjects,
     handleCopyKey,
-    handleCreateObject,
     handleDeleteClick,
     handleDeleteConfirmClick,
     handleIndexConfirmClick,
@@ -429,191 +414,167 @@ function SpaceObjectBrowserView({
     setRenameValue,
   } = controller
 
-  const treeCard = <ObjectTreeCard controller={controller} />
-  const menu = (
-    <DropdownMenu open={menuState !== null} onOpenChange={handleOpenChange}>
-      <DropdownMenuTrigger asChild>
-        <DropdownMenuGhostAnchor
-          x={menuState?.position.x ?? 0}
-          y={menuState?.position.y ?? 0}
-        />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" side="bottom">
-        {pendingDelete ? (
-          <>
-            <DropdownMenuItem disabled>
-              Delete "{pendingDelete}"?
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              onSelect={(e) => e.preventDefault()}
-              onClick={handleDeleteConfirmClick}
-            >
-              <LuTrash2 className="size-3.5" />
-              Confirm Delete
-            </DropdownMenuItem>
-          </>
-        ) : pendingIndex ? (
-          <>
-            <DropdownMenuItem disabled>
-              Set "{pendingIndex}" as index?
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onSelect={(e) => e.preventDefault()}
-              onClick={handleIndexConfirmClick}
-            >
-              <LuHouse className="size-3.5" />
-              Confirm
-            </DropdownMenuItem>
-          </>
-        ) : pendingRename ? (
-          <div className="w-80 p-2">
-            <div className="border-foreground/6 bg-background-card/30 overflow-hidden rounded-lg border">
-              <div className="border-foreground/8 flex h-9 items-center gap-2 border-b px-3">
-                <span className="bg-brand/10 flex size-5 shrink-0 items-center justify-center rounded-md">
-                  <LuPencil className="text-brand size-3" />
-                </span>
-                <div className="text-foreground text-xs font-medium tracking-tight select-none">
-                  Rename object key
-                </div>
-              </div>
-              <div className="space-y-3 p-3.5">
-                <div className="text-foreground-alt/50 flex items-center gap-2 text-xs">
-                  <span className="border-foreground/6 bg-background/20 min-w-0 truncate rounded-md border px-2 py-1 font-mono">
-                    {pendingRename}
-                  </span>
-                  <LuArrowRight className="size-3 shrink-0" />
-                  <span className="text-foreground-alt/40 shrink-0">
-                    new key
-                  </span>
-                </div>
-                <div className="space-y-2">
-                  <label
-                    htmlFor={renameInputId}
-                    className="text-foreground text-xs font-medium select-none"
-                  >
-                    New object key
-                  </label>
-                  <Input
-                    ref={handleRenameInputRef}
-                    id={renameInputId}
-                    value={renameValue}
-                    onChange={(e) => setRenameValue(e.currentTarget.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') void handleRenameConfirm()
-                      if (e.key === 'Escape') handleRenameCancel()
-                    }}
-                    disabled={renameSaving}
-                    aria-label="New object key"
-                    variant="configMono"
-                  />
-                  <p className="text-foreground-alt/40 text-xs">
-                    Press Enter to rename, or Escape to cancel.
-                  </p>
-                </div>
-              </div>
-              <div className="border-foreground/8 flex items-center justify-end gap-2 border-t px-3 py-2.5">
-                <DashboardButton
-                  type="button"
-                  icon={<LuX className="size-3.5" />}
-                  onClick={handleRenameCancel}
-                  disabled={renameSaving}
-                >
-                  Cancel
-                </DashboardButton>
-                <DashboardButton
-                  type="button"
-                  icon={<LuCheck className="size-3.5" />}
-                  onClick={handleRenameConfirmClick}
-                  disabled={!renameValue.trim() || renameSaving}
-                  variant="primary"
-                >
-                  {renameSaving ? 'Saving…' : 'Rename'}
-                </DashboardButton>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <>
-            <DropdownMenuItem onClick={handleMenuOpen}>
-              <LuFolderOpen className="size-3.5" />
-              Open
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={handleSetAsIndex}>
-              <LuHouse className="size-3.5" />
-              Set as Index
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={handleCopyKey}>
-              <LuCopy className="size-3.5" />
-              Copy Object Key
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={(e) => e.preventDefault()}
-              onClick={handleRenameClick}
-            >
-              <LuPencil className="size-3.5" />
-              Rename Object Key
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={() => {
-                setMenuState(null)
-                openCommand('spacewave.create-object')
-              }}
-            >
-              <LuPlus className="size-3.5" />
-              New Object
-            </DropdownMenuItem>
-            {canDeleteObjects && (
+  return (
+    <>
+      <ObjectTreeView controller={controller} />
+      <DropdownMenu open={menuState !== null} onOpenChange={handleOpenChange}>
+        <DropdownMenuTrigger asChild>
+          <DropdownMenuGhostAnchor
+            x={menuState?.position.x ?? 0}
+            y={menuState?.position.y ?? 0}
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" side="bottom">
+          {pendingDelete ? (
+            <>
+              <DropdownMenuItem disabled>
+                Delete "{pendingDelete}"?
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"
                 onSelect={(e) => e.preventDefault()}
-                onClick={handleDeleteClick}
+                onClick={handleDeleteConfirmClick}
               >
                 <LuTrash2 className="size-3.5" />
-                Delete
+                Confirm Delete
               </DropdownMenuItem>
-            )}
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-
-  if (embedded) {
-    return (
-      <>
-        {treeCard}
-        {menu}
-      </>
-    )
-  }
-
-  return (
-    <section>
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-foreground flex items-center gap-1.5 text-xs font-medium select-none">
-          <LuBox className="size-3.5" />
-          Objects
-        </h2>
-        <DashboardButton
-          icon={<LuPlus className="size-3.5" />}
-          onClick={handleCreateObject}
-        />
-      </div>
-      {treeCard}
-      {menu}
-    </section>
+            </>
+          ) : pendingIndex ? (
+            <>
+              <DropdownMenuItem disabled>
+                Set "{pendingIndex}" as index?
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onSelect={(e) => e.preventDefault()}
+                onClick={handleIndexConfirmClick}
+              >
+                <LuHouse className="size-3.5" />
+                Confirm
+              </DropdownMenuItem>
+            </>
+          ) : pendingRename ? (
+            <div className="w-80 p-2">
+              <div className="border-foreground/6 bg-background-card/30 overflow-hidden rounded-lg border">
+                <div className="border-foreground/8 flex h-9 items-center gap-2 border-b px-3">
+                  <span className="bg-brand/10 flex size-5 shrink-0 items-center justify-center rounded-md">
+                    <LuPencil className="text-brand size-3" />
+                  </span>
+                  <div className="text-foreground text-xs font-medium tracking-tight select-none">
+                    Rename object key
+                  </div>
+                </div>
+                <div className="space-y-3 p-3.5">
+                  <div className="text-foreground-alt/50 flex items-center gap-2 text-xs">
+                    <span className="border-foreground/6 bg-background/20 min-w-0 truncate rounded-md border px-2 py-1 font-mono">
+                      {pendingRename}
+                    </span>
+                    <LuArrowRight className="size-3 shrink-0" />
+                    <span className="text-foreground-alt/40 shrink-0">
+                      new key
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    <label
+                      htmlFor={renameInputId}
+                      className="text-foreground text-xs font-medium select-none"
+                    >
+                      New object key
+                    </label>
+                    <Input
+                      ref={handleRenameInputRef}
+                      id={renameInputId}
+                      value={renameValue}
+                      onChange={(e) => setRenameValue(e.currentTarget.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void handleRenameConfirm()
+                        if (e.key === 'Escape') handleRenameCancel()
+                      }}
+                      disabled={renameSaving}
+                      aria-label="New object key"
+                      variant="configMono"
+                    />
+                    <p className="text-foreground-alt/40 text-xs">
+                      Press Enter to rename, or Escape to cancel.
+                    </p>
+                  </div>
+                </div>
+                <div className="border-foreground/8 flex items-center justify-end gap-2 border-t px-3 py-2.5">
+                  <DashboardButton
+                    type="button"
+                    icon={<LuX className="size-3.5" />}
+                    onClick={handleRenameCancel}
+                    disabled={renameSaving}
+                  >
+                    Cancel
+                  </DashboardButton>
+                  <DashboardButton
+                    type="button"
+                    icon={<LuCheck className="size-3.5" />}
+                    onClick={handleRenameConfirmClick}
+                    disabled={!renameValue.trim() || renameSaving}
+                    variant="primary"
+                  >
+                    {renameSaving ? 'Saving…' : 'Rename'}
+                  </DashboardButton>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <DropdownMenuItem onClick={handleMenuOpen}>
+                <LuFolderOpen className="size-3.5" />
+                Open
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={handleSetAsIndex}>
+                <LuHouse className="size-3.5" />
+                Set as Index
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={handleCopyKey}>
+                <LuCopy className="size-3.5" />
+                Copy Object Key
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={(e) => e.preventDefault()}
+                onClick={handleRenameClick}
+              >
+                <LuPencil className="size-3.5" />
+                Rename Object Key
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={() => {
+                  setMenuState(null)
+                  openCommand('spacewave.create-object')
+                }}
+              >
+                <LuPlus className="size-3.5" />
+                New Object
+              </DropdownMenuItem>
+              {canDeleteObjects && (
+                <DropdownMenuItem
+                  variant="destructive"
+                  onSelect={(e) => e.preventDefault()}
+                  onClick={handleDeleteClick}
+                >
+                  <LuTrash2 className="size-3.5" />
+                  Delete
+                </DropdownMenuItem>
+              )}
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   )
 }
 
-// SpaceObjectBrowser renders the object tree for a Space with context-menu
-// actions.
-export function SpaceObjectBrowser({ embedded }: SpaceObjectBrowserProps) {
+// SpaceObjectBrowser is the Space's key tree with context-menu actions. It
+// fills its parent's flex column; the tree scrolls inside it.
+export function SpaceObjectBrowser() {
   const controller = useSpaceObjectBrowserController()
-  return <SpaceObjectBrowserView controller={controller} embedded={embedded} />
+  return <SpaceObjectBrowserView controller={controller} />
 }
 
 function rewriteLocalObjectReference(

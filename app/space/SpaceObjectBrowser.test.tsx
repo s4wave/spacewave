@@ -129,7 +129,6 @@ describe('SpaceObjectBrowser', () => {
 
   function renderBrowser(
     space: BrowserSpace = mockSpace,
-    props?: React.ComponentProps<typeof SpaceObjectBrowser>,
     canDeleteObjects = true,
   ) {
     h.objects = space.objects
@@ -145,7 +144,7 @@ describe('SpaceObjectBrowser', () => {
         buildObjectUrls={vi.fn()}
         navigateToSubPath={vi.fn()}
       >
-        <SpaceObjectBrowser {...props} />
+        <SpaceObjectBrowser />
       </SpaceContainerContext.Provider>,
     )
   }
@@ -153,23 +152,6 @@ describe('SpaceObjectBrowser', () => {
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
-  })
-
-  it('renders "Objects" heading', () => {
-    renderBrowser()
-    expect(screen.getByText('Objects')).toBeDefined()
-  })
-
-  it('omits the outer heading when embedded', () => {
-    renderBrowser(mockSpace, { embedded: true })
-    expect(screen.queryByText('Objects')).toBeNull()
-  })
-
-  it('opens the command palette from the create button', () => {
-    renderBrowser()
-    const buttons = screen.getAllByRole('button')
-    fireEvent.click(buttons[0])
-    expect(mockOpenCommand).toHaveBeenCalledWith('spacewave.create-object')
   })
 
   it('renders tree with top-level nodes', async () => {
@@ -216,7 +198,7 @@ describe('SpaceObjectBrowser', () => {
   })
 
   it('hides object deletion without mutation permission', async () => {
-    renderBrowser(mockSpace, undefined, false)
+    renderBrowser(mockSpace, false)
 
     const node = await screen.findByText('files')
     fireEvent.contextMenu(node, { clientX: 120, clientY: 140 })

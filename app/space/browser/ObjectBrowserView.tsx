@@ -515,7 +515,7 @@ function ReadyBody({
         />
       )
     case 'keys':
-      return <div className="min-h-0 flex-1 overflow-auto">{keys}</div>
+      return <div className="flex min-h-0 flex-1 flex-col">{keys}</div>
     case 'object':
       return data.object ? (
         <ObjectRelations

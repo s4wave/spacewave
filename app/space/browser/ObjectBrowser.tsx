@@ -51,7 +51,7 @@ export function ObjectBrowser({ className }: ObjectBrowserProps) {
       onOpen={(objectKey) => navigateToObjects([objectKey])}
       onMore={read.more}
       onAdd={() => openCommand('spacewave.create-object')}
-      keys={<SpaceObjectBrowser embedded={true} />}
+      keys={<SpaceObjectBrowser />}
     />
   )
 }
