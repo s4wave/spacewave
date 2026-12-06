@@ -286,10 +286,11 @@ func RunConsole(ctx context.Context, requests <-chan os.Signal, system, data, co
 		}
 	}
 
-	// Start Wi-Fi asynchronously if the install card carries wifi.conf, and sync
-	// the wall clock via SNTP on no-RTC boards so TLS succeeds immediately.
+	// Start Wi-Fi asynchronously if the install card carries wifi.conf, sync
+	// the wall clock via SNTP on no-RTC boards, and manage an Argon One case if present.
 	wifiStarted := startWifiFromCard(system)
 	syncClockAsync()
+	startArgon1Async()
 
 	// The kernel's DHCP lease records the resolvers. The image's
 	// resolv.conf is only its mountpoint. When Wi-Fi is active, bind a writable
