@@ -136,7 +136,17 @@ func TestAccessObjectStateReclaimsReplayedBuild(t *testing.T) {
 		t.Fatalf("expected one replay, got %d attempts", len(strays))
 	}
 
-	// Only the published root survives a sweep.
+	// The last attempt's stage still held its stray when the publishing turn
+	// swept the kept blocks, so a later commit's sweep forgets it, as a stage
+	// released without a commit waits for the next one. The collection frees
+	// a stray a stage stored in the Volume instead.
+	other, err := ws.CreateObject(ctx, "other", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	world.ReleaseObjectState(other)
+
+	// Only the published root survives the sweep and a collection.
 	f.collect(t)
 	want := map[*block.BlockRef]bool{outRef.GetRootRef(): true, strays[0]: false, strays[1]: false}
 	for ref, exists := range want {

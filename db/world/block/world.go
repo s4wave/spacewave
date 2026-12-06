@@ -236,8 +236,10 @@ func BuildWorldStateFromCursor(
 	lookupOp world.LookupOp,
 	verbose bool,
 ) (*WorldState, error) {
-	// Pin the cursor's root for the life of the state.
-	store := bls.GetBucket()
+	// Pin the cursor's root for the life of the state through the cursor's
+	// block store, which may keep a staged root in memory that the raw bucket
+	// lacks.
+	store := bls.GetBlockStore()
 	btx, bcs := bls.BuildTransaction(nil)
 	releaseRoot, err := block.PinRoot(ctx, store, bls.GetRef().GetRootRef())
 	if err != nil {
