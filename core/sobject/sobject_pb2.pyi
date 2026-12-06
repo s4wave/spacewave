@@ -90,6 +90,7 @@ class SOConfigChangeType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SO_CONFIG_CHANGE_TYPE_SET_CONTROL: _ClassVar[SOConfigChangeType]
     SO_CONFIG_CHANGE_TYPE_MERGE: _ClassVar[SOConfigChangeType]
     SO_CONFIG_CHANGE_TYPE_SKIP_OPERATION: _ClassVar[SOConfigChangeType]
+    SO_CONFIG_CHANGE_TYPE_RECOVER_QUORUM: _ClassVar[SOConfigChangeType]
 
 class SORevocationReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -163,6 +164,7 @@ SO_CONFIG_CHANGE_TYPE_SET_SEQUENCER: SOConfigChangeType
 SO_CONFIG_CHANGE_TYPE_SET_CONTROL: SOConfigChangeType
 SO_CONFIG_CHANGE_TYPE_MERGE: SOConfigChangeType
 SO_CONFIG_CHANGE_TYPE_SKIP_OPERATION: SOConfigChangeType
+SO_CONFIG_CHANGE_TYPE_RECOVER_QUORUM: SOConfigChangeType
 SO_REVOCATION_REASON_UNKNOWN: SORevocationReason
 SO_REVOCATION_REASON_SESSION_REVOKED: SORevocationReason
 SO_REVOCATION_REASON_ORG_REMOVED: SORevocationReason
@@ -389,7 +391,7 @@ class SOCheckpointMismatch(_message.Message):
     def __init__(self, height: _Optional[int] = ...) -> None: ...
 
 class SharedObjectConfig(_message.Message):
-    __slots__ = ("participants", "config_chain_hash", "config_chain_seqno", "removed_authors", "roster_dropped_peer_ids", "sequencer", "control", "sealed_checkpoint", "skipped_operations")
+    __slots__ = ("participants", "config_chain_hash", "config_chain_seqno", "removed_authors", "roster_dropped_peer_ids", "sequencer", "control", "sealed_checkpoint", "skipped_operations", "quorum_recovery")
     PARTICIPANTS_FIELD_NUMBER: _ClassVar[int]
     CONFIG_CHAIN_HASH_FIELD_NUMBER: _ClassVar[int]
     CONFIG_CHAIN_SEQNO_FIELD_NUMBER: _ClassVar[int]
@@ -399,6 +401,7 @@ class SharedObjectConfig(_message.Message):
     CONTROL_FIELD_NUMBER: _ClassVar[int]
     SEALED_CHECKPOINT_FIELD_NUMBER: _ClassVar[int]
     SKIPPED_OPERATIONS_FIELD_NUMBER: _ClassVar[int]
+    QUORUM_RECOVERY_FIELD_NUMBER: _ClassVar[int]
     participants: _containers.RepeatedCompositeFieldContainer[SOParticipantConfig]
     config_chain_hash: bytes
     config_chain_seqno: int
@@ -408,7 +411,8 @@ class SharedObjectConfig(_message.Message):
     control: SOControl
     sealed_checkpoint: SOCheckpointHead
     skipped_operations: _containers.RepeatedCompositeFieldContainer[SOSkippedOperation]
-    def __init__(self, participants: _Optional[_Iterable[_Union[SOParticipantConfig, _Mapping]]] = ..., config_chain_hash: _Optional[bytes] = ..., config_chain_seqno: _Optional[int] = ..., removed_authors: _Optional[_Iterable[_Union[SOOperationPosition, _Mapping]]] = ..., roster_dropped_peer_ids: _Optional[_Iterable[str]] = ..., sequencer: _Optional[_Union[SOSequencer, _Mapping]] = ..., control: _Optional[_Union[SOControl, str]] = ..., sealed_checkpoint: _Optional[_Union[SOCheckpointHead, _Mapping]] = ..., skipped_operations: _Optional[_Iterable[_Union[SOSkippedOperation, _Mapping]]] = ...) -> None: ...
+    quorum_recovery: SOQuorumRecoveryEnvelope
+    def __init__(self, participants: _Optional[_Iterable[_Union[SOParticipantConfig, _Mapping]]] = ..., config_chain_hash: _Optional[bytes] = ..., config_chain_seqno: _Optional[int] = ..., removed_authors: _Optional[_Iterable[_Union[SOOperationPosition, _Mapping]]] = ..., roster_dropped_peer_ids: _Optional[_Iterable[str]] = ..., sequencer: _Optional[_Union[SOSequencer, _Mapping]] = ..., control: _Optional[_Union[SOControl, str]] = ..., sealed_checkpoint: _Optional[_Union[SOCheckpointHead, _Mapping]] = ..., skipped_operations: _Optional[_Iterable[_Union[SOSkippedOperation, _Mapping]]] = ..., quorum_recovery: _Optional[_Union[SOQuorumRecoveryEnvelope, _Mapping]] = ...) -> None: ...
 
 class SOSkippedOperation(_message.Message):
     __slots__ = ("position", "reason")
@@ -750,6 +754,56 @@ class SOEntityRecoveryMaterial(_message.Message):
     role: SOParticipantRole
     grant_inner: SOGrantInner
     def __init__(self, entity_id: _Optional[str] = ..., role: _Optional[_Union[SOParticipantRole, str]] = ..., grant_inner: _Optional[_Union[SOGrantInner, _Mapping]] = ...) -> None: ...
+
+class SOQuorumRecoveryEnvelope(_message.Message):
+    __slots__ = ("recovery_peer_id", "envelope_id", "threshold", "total_shares", "envelope_data")
+    RECOVERY_PEER_ID_FIELD_NUMBER: _ClassVar[int]
+    ENVELOPE_ID_FIELD_NUMBER: _ClassVar[int]
+    THRESHOLD_FIELD_NUMBER: _ClassVar[int]
+    TOTAL_SHARES_FIELD_NUMBER: _ClassVar[int]
+    ENVELOPE_DATA_FIELD_NUMBER: _ClassVar[int]
+    recovery_peer_id: str
+    envelope_id: str
+    threshold: int
+    total_shares: int
+    envelope_data: bytes
+    def __init__(self, recovery_peer_id: _Optional[str] = ..., envelope_id: _Optional[str] = ..., threshold: _Optional[int] = ..., total_shares: _Optional[int] = ..., envelope_data: _Optional[bytes] = ...) -> None: ...
+
+class SOQuorumRecoveryMaterial(_message.Message):
+    __slots__ = ("shared_object_id", "recovery_priv_key_pem")
+    SHARED_OBJECT_ID_FIELD_NUMBER: _ClassVar[int]
+    RECOVERY_PRIV_KEY_PEM_FIELD_NUMBER: _ClassVar[int]
+    shared_object_id: str
+    recovery_priv_key_pem: bytes
+    def __init__(self, shared_object_id: _Optional[str] = ..., recovery_priv_key_pem: _Optional[bytes] = ...) -> None: ...
+
+class SOSneakernetPackManifest(_message.Message):
+    __slots__ = ("version", "shared_object_id", "since_ref", "base_config_hash", "base_config_seqno", "head_config_hash", "head_config_seqno", "head_checkpoint_height", "state_sha256", "config_changes_sha256", "block_count", "op_count")
+    VERSION_FIELD_NUMBER: _ClassVar[int]
+    SHARED_OBJECT_ID_FIELD_NUMBER: _ClassVar[int]
+    SINCE_REF_FIELD_NUMBER: _ClassVar[int]
+    BASE_CONFIG_HASH_FIELD_NUMBER: _ClassVar[int]
+    BASE_CONFIG_SEQNO_FIELD_NUMBER: _ClassVar[int]
+    HEAD_CONFIG_HASH_FIELD_NUMBER: _ClassVar[int]
+    HEAD_CONFIG_SEQNO_FIELD_NUMBER: _ClassVar[int]
+    HEAD_CHECKPOINT_HEIGHT_FIELD_NUMBER: _ClassVar[int]
+    STATE_SHA256_FIELD_NUMBER: _ClassVar[int]
+    CONFIG_CHANGES_SHA256_FIELD_NUMBER: _ClassVar[int]
+    BLOCK_COUNT_FIELD_NUMBER: _ClassVar[int]
+    OP_COUNT_FIELD_NUMBER: _ClassVar[int]
+    version: int
+    shared_object_id: str
+    since_ref: str
+    base_config_hash: bytes
+    base_config_seqno: int
+    head_config_hash: bytes
+    head_config_seqno: int
+    head_checkpoint_height: int
+    state_sha256: bytes
+    config_changes_sha256: bytes
+    block_count: int
+    op_count: int
+    def __init__(self, version: _Optional[int] = ..., shared_object_id: _Optional[str] = ..., since_ref: _Optional[str] = ..., base_config_hash: _Optional[bytes] = ..., base_config_seqno: _Optional[int] = ..., head_config_hash: _Optional[bytes] = ..., head_config_seqno: _Optional[int] = ..., head_checkpoint_height: _Optional[int] = ..., state_sha256: _Optional[bytes] = ..., config_changes_sha256: _Optional[bytes] = ..., block_count: _Optional[int] = ..., op_count: _Optional[int] = ...) -> None: ...
 
 class SOInvite(_message.Message):
     __slots__ = ("invite_id", "token_hash", "role", "target_peer_id", "max_uses", "uses", "expires_at", "revoked", "target_account_id", "approval_required", "participant_of")

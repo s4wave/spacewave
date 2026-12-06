@@ -66,7 +66,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/sobject": {
-          "hash": "10d451feda417015e2c095331077732835d8b59d5fa068f5b3177720a86304d8",
+          "hash": "adff512ddcab476818e719f60061218bfdc4e668e3924c7ae06ec737c213435e",
           "generatedFiles": [
             "core/sobject/sobject_pb2.py",
             "core/sobject/sobject_pb2.pyi"
