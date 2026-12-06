@@ -15,7 +15,7 @@ import {
 } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { Root } from '@s4wave/sdk/root/root.js'
 import type { V86Image } from '@s4wave/sdk/vm/v86.pb.js'
-import { V86ImageTypeID } from '@s4wave/sdk/vm/v86image.js'
+import { V86ImageTypeID } from '@s4wave/sdk/vm/v86_typeid.pb.js'
 import {
   V86WizardConfig,
   V86WizardConfig_Source,

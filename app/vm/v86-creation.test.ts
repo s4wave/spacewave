@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { CREATE_VM_V86_OP_ID } from '@s4wave/sdk/vm/vmv86.js'
+import { CreateVmV86OpTypeID } from '@s4wave/sdk/vm/v86_typeid.pb.js'
 import { RecordWizardEndingOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 
 import { wizardTestWorld } from '../wizard/wizard-test-world.js'
@@ -60,7 +60,7 @@ describe('runVmCreation', () => {
     // The VM create, the index move and the delete commit together.
     expect(t.calls).toEqual([
       'batch',
-      CREATE_VM_V86_OP_ID,
+      CreateVmV86OpTypeID,
       RecordWizardEndingOpTypeID,
       SetSpaceIndexPathOpTypeID,
       'delete',
@@ -69,7 +69,7 @@ describe('runVmCreation', () => {
     expect(t.state).toEqual({
       objects: new Set(['vm/v86/debian']),
       indexPath: 'vm/v86/debian',
-      creates: [CREATE_VM_V86_OP_ID],
+      creates: [CreateVmV86OpTypeID],
       endings: new Map([['wizard/vm-1', 'vm/v86/debian']]),
     })
   })
@@ -92,7 +92,7 @@ describe('runVmCreation', () => {
     // The retry reruns the stream with the same request and creates one VM.
     t.failOn = undefined
     expect(await drain(t)).toEqual(['creating', 'ready'])
-    expect(t.state.creates).toEqual([CREATE_VM_V86_OP_ID])
+    expect(t.state.creates).toEqual([CreateVmV86OpTypeID])
   })
 
   it('ends the run as done, and done is terminal', async () => {
@@ -109,7 +109,7 @@ describe('runVmCreation', () => {
     ] satisfies VmCreationEvent[]) {
       expect(vmCreationReducer(creation, event)).toBe(creation)
     }
-    expect(t.state.creates).toEqual([CREATE_VM_V86_OP_ID])
+    expect(t.state.creates).toEqual([CreateVmV86OpTypeID])
   })
 
   it('refuses as gone when another writer removed the wizard', async () => {
@@ -123,7 +123,7 @@ describe('runVmCreation', () => {
     const t = wizardTestWorld(['wizard/vm-1'], 'wizard/vm-1')
     t.loseReply = true
     expect(await run(t)).toEqual({ status: 'done', request })
-    expect(t.state.creates).toEqual([CREATE_VM_V86_OP_ID])
+    expect(t.state.creates).toEqual([CreateVmV86OpTypeID])
   })
 
   it('ends done when Retry after a landed commit hits the existing VM', async () => {

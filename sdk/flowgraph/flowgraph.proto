@@ -418,6 +418,8 @@ enum FlowgraphRunState {
 // The run, not the Job, says whether the run is done: the Job reads COMPLETE
 // whenever no activation is running.
 message FlowgraphRun {
+  option (typeid.id) = "flowgraph-run";
+
   // FlowgraphKey is the Flowgraph this run executes.
   string flowgraph_key = 1;
   // FlowgraphRevision is the Flowgraph revision the run executes.

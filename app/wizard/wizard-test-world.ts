@@ -4,7 +4,7 @@ import { CreateGitRepoWizardOp } from '@s4wave/core/git/git.pb.js'
 import { SetSpaceIndexPathOp } from '@s4wave/core/space/world/ops/ops.pb.js'
 import { CreateVmV86Op } from '@s4wave/sdk/vm/v86.pb.js'
 import { CreateWasiVmOp } from '@s4wave/sdk/vm/wasivm.pb.js'
-import { CREATE_VM_V86_OP_ID } from '@s4wave/sdk/vm/vmv86.js'
+import { CreateVmV86OpTypeID } from '@s4wave/sdk/vm/v86_typeid.pb.js'
 import type { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
 import { RecordWizardEndingOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import {
@@ -54,7 +54,7 @@ function deleteObject(state: WizardWorldState, key: string): boolean {
 // apply, so the test World holds the object and refuses a second create at its
 // key.
 const createdKeys: Record<string, (opData: Uint8Array) => string> = {
-  [CREATE_VM_V86_OP_ID]: (d) => CreateVmV86Op.fromBinary(d).objectKey ?? '',
+  [CreateVmV86OpTypeID]: (d) => CreateVmV86Op.fromBinary(d).objectKey ?? '',
   [CreateWasiVmOpTypeID]: (d) => CreateWasiVmOp.fromBinary(d).objectKey ?? '',
   'spacewave/git/repo/create': (d) =>
     CreateGitRepoWizardOp.fromBinary(d).objectKey ?? '',

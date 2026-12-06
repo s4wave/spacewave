@@ -4,6 +4,7 @@ import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 
 import { MakeSplatOp } from '@s4wave/sdk/scene/capture/capture.pb.js'
+import { FlowgraphRunTypeID } from '@s4wave/sdk/flowgraph/flowgraph_typeid.pb.js'
 import { MakeSplatOpTypeID } from '@s4wave/sdk/scene/capture/capture_typeid.pb.js'
 import { getUnixFSBaseName } from '@s4wave/sdk/unixfs/path.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
@@ -48,9 +49,6 @@ const kindText: Record<
       'No Device in this Space offers a Forge Worker. Add a Device with one, then open this again.',
   },
 }
-
-// FlowgraphRunTypeID is the run's type, which its process binding names.
-const FlowgraphRunTypeID = 'flowgraph-run'
 
 /**
  * MakeSplatStart is the start of the capture, as MakeSplat.tla names it:

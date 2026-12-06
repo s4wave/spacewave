@@ -11,14 +11,12 @@ import {
   type V86WizardConfig,
 } from '@s4wave/sdk/vm/v86-wizard.pb.js'
 import {
-  CREATE_V86_IMAGE_OP_ID,
-  SET_V86_IMAGE_METADATA_OP_ID,
-} from '@s4wave/sdk/vm/v86image.js'
-import {
-  CREATE_VM_V86_OP_ID,
-  PRED_V86_IMAGE,
+  CreateV86ImageOpTypeID,
+  CreateVmV86OpTypeID,
+  SetV86ImageMetadataOpTypeID,
   VmV86TypeID,
-} from '@s4wave/sdk/vm/vmv86.js'
+} from '@s4wave/sdk/vm/v86_typeid.pb.js'
+import { PRED_V86_IMAGE } from '@s4wave/sdk/vm/vmv86.js'
 import { iriToKey, keyToIRI } from '@s4wave/sdk/world/graph-utils.js'
 import type { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
 import { listObjectsWithType } from '@s4wave/sdk/world/types/types.js'
@@ -218,7 +216,7 @@ async function linkCdnV86Image(
   using existing = await world.getObject(request.imageObjectKey, signal)
   if (existing) {
     await world.applyWorldOp(
-      SET_V86_IMAGE_METADATA_OP_ID,
+      SetV86ImageMetadataOpTypeID,
       SetV86ImageMetadataOp.toBinary({
         objectKey: request.imageObjectKey,
         image,
@@ -229,7 +227,7 @@ async function linkCdnV86Image(
     return
   }
   await world.applyWorldOp(
-    CREATE_V86_IMAGE_OP_ID,
+    CreateV86ImageOpTypeID,
     CreateV86ImageOp.toBinary({
       objectKey: request.imageObjectKey,
       image,
@@ -281,7 +279,7 @@ export async function* runVmCreation(
       creates: [
         {
           kind: 'op',
-          opId: CREATE_VM_V86_OP_ID,
+          opId: CreateVmV86OpTypeID,
           opData: CreateVmV86Op.toBinary(op),
         },
       ],

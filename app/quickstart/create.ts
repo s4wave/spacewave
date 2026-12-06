@@ -40,7 +40,7 @@ import { InitChatDemoOp } from '@s4wave/sdk/chat/chat.pb.js'
 import { CHAT_DEMO_CHANNEL_KEY } from '@s4wave/sdk/chat/init-chat-demo.js'
 import { CreateComputersDashboardOp } from '@s4wave/sdk/device/device.pb.js'
 import { V86WizardConfig } from '@s4wave/sdk/vm/v86-wizard.pb.js'
-import { VmV86TypeID } from '@s4wave/sdk/vm/vmv86.js'
+import { VmV86TypeID } from '@s4wave/sdk/vm/v86_typeid.pb.js'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import { InitForgeQuickstartOp } from '@s4wave/core/forge/dashboard/dashboard.pb.js'
 import { getRootEnvironment } from '@s4wave/web/sdk/app/environment.js'
@@ -81,16 +81,16 @@ import { InitForgeQuickstartOpTypeID } from '@s4wave/core/forge/dashboard/dashbo
 import { KeyValueStoreTypeID } from '@go/github.com/s4wave/spacewave/db/kvtx/block/kvtx_typeid.pb.js'
 import { ObjectLayoutTypeID } from '@s4wave/sdk/layout/world/world_typeid.pb.js'
 import { FSNodeTypeID } from '@go/github.com/s4wave/spacewave/db/unixfs/block/fstree_typeid.pb.js'
+import { SqlDbTypeID } from '@s4wave/sdk/sql/sql.js'
+import { QueryTypeID } from '@s4wave/sdk/sql/query/query_typeid.pb.js'
+import { QueryResultTypeID } from '@s4wave/sdk/sql/query-result/query-result_typeid.pb.js'
+import { SchemaTypeID } from '@s4wave/sdk/sql/schema/schema_typeid.pb.js'
+import { TableViewTypeID } from '@s4wave/sdk/sql/table-view/table-view_typeid.pb.js'
+import { WorkbenchTypeID } from '@s4wave/sdk/sql/workbench/workbench_typeid.pb.js'
 
 const NOTES_PLUGIN_ID = 'spacewave-notes'
 const V86_PLUGIN_ID = 'spacewave-v86'
 const SQL_PLUGIN_ID = 'spacewave-sql'
-const SQL_DB_TYPE_ID = 'sql/db'
-const SQL_QUERY_TYPE_ID = 'sql/query'
-const SQL_QUERY_RESULT_TYPE_ID = 'sql/query-result'
-const SQL_SCHEMA_TYPE_ID = 'sql/schema'
-const SQL_TABLE_VIEW_TYPE_ID = 'sql/table-view'
-const SQL_WORKBENCH_TYPE_ID = 'sql/workbench'
 const QUICKSTART_REGISTRATION_TIMEOUT_MS = import.meta.env?.DEV ? 240000 : 30000
 const QUICKSTART_LOCAL_PROVIDER_READY_TIMEOUT_MS = 120000
 const QUICKSTART_CREATE_LOCAL_ACCOUNT_TIMEOUT_MS = import.meta.env?.DEV
@@ -421,7 +421,7 @@ const QUICKSTART_SEEDS: Record<
   sql: {
     spaceName: 'My SQL Database',
     initialObjectKey: SQL_QUICKSTART_DB_KEY,
-    initialObjectType: SQL_DB_TYPE_ID,
+    initialObjectType: SqlDbTypeID,
   },
 }
 
@@ -1405,12 +1405,12 @@ async function prepareSqlQuickstart(
       root,
       instanceKey,
       [
-        SQL_DB_TYPE_ID,
-        SQL_QUERY_TYPE_ID,
-        SQL_QUERY_RESULT_TYPE_ID,
-        SQL_SCHEMA_TYPE_ID,
-        SQL_TABLE_VIEW_TYPE_ID,
-        SQL_WORKBENCH_TYPE_ID,
+        SqlDbTypeID,
+        QueryTypeID,
+        QueryResultTypeID,
+        SchemaTypeID,
+        TableViewTypeID,
+        WorkbenchTypeID,
       ],
       abortSignal,
     ),

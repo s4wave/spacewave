@@ -29,7 +29,7 @@ import { InitChatDemoOp } from '@s4wave/sdk/chat/chat.pb.js'
 import { CHAT_DEMO_CHANNEL_KEY } from '@s4wave/sdk/chat/init-chat-demo.js'
 import { InitForgeQuickstartOp } from '@s4wave/core/forge/dashboard/dashboard.pb.js'
 import { V86WizardConfig } from '@s4wave/sdk/vm/v86-wizard.pb.js'
-import { VmV86TypeID } from '@s4wave/sdk/vm/vmv86.js'
+import { VmV86TypeID } from '@s4wave/sdk/vm/v86_typeid.pb.js'
 import type { RegisterCleanup } from '@aptre/bldr-sdk/hooks/useResource.js'
 
 import { asyncValues } from '@s4wave/web/test/async-values.js'

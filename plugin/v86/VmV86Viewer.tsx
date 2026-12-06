@@ -18,11 +18,11 @@ import { SetV86StateOp, VmState, VmV86 } from '@s4wave/sdk/vm/v86.pb.js'
 import { keyToIRI, iriToKey } from '@s4wave/sdk/world/graph-utils.js'
 import { listObjectsWithType } from '@s4wave/sdk/world/types/types.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
+import { PRED_V86_IMAGE } from '@s4wave/sdk/vm/vmv86.js'
 import {
-  PRED_V86_IMAGE,
-  SET_V86_STATE_OP_ID,
+  SetV86StateOpTypeID,
   VmV86TypeID,
-} from '@s4wave/sdk/vm/vmv86.js'
+} from '@s4wave/sdk/vm/v86_typeid.pb.js'
 
 import { VmHeader } from '@s4wave/app/vm/VmHeader.js'
 import { useVmRequest, watchVmObject } from '@s4wave/app/vm/vm-object.js'
@@ -102,7 +102,7 @@ async function requestVmState(
     await contents?.setProcessBinding(objectKey, VmV86TypeID, true)
   }
   const op = SetV86StateOp.create({ objectKey, state: target })
-  await world.applyWorldOp(SET_V86_STATE_OP_ID, SetV86StateOp.toBinary(op), '')
+  await world.applyWorldOp(SetV86StateOpTypeID, SetV86StateOp.toBinary(op), '')
 }
 
 // writeOverride moves the override edge of one slot from prevKey to nextKey,

@@ -1,7 +1,7 @@
 import type { Root } from '@s4wave/sdk/root/root.js'
 import type { Space } from '@s4wave/sdk/space/space.js'
 import { V86Image } from '@s4wave/sdk/vm/v86.pb.js'
-import { V86ImageTypeID } from '@s4wave/sdk/vm/v86image.js'
+import { V86ImageTypeID } from '@s4wave/sdk/vm/v86_typeid.pb.js'
 import { listObjectsWithType } from '@s4wave/sdk/world/types/types.js'
 import type { EntityDecoder, KeyedSet } from '@s4wave/sdk/world/entity-set.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'

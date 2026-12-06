@@ -78,7 +78,13 @@ import "embed"
 //go:embed sdk/unixfs/handle.pb.ts sdk/unixfs/handle.ts sdk/unixfs/handle_srpc.pb.ts sdk/unixfs/index.ts
 //go:embed sdk/unixfs/listing.ts sdk/unixfs/path.ts sdk/viewer/registry/registry.pb.ts
 //go:embed sdk/viewer/registry/registry_srpc.pb.ts sdk/vm/v86-wizard.pb.ts sdk/vm/v86.pb.ts
-//go:embed sdk/vm/vmv86.ts
+//go:embed db/sql/sql.pb.ts db/sql/rpc/sql.pb.ts db/sql/rpc/sql_srpc.pb.ts sdk/sql/sql.ts
+//go:embed sdk/sql/query/query.pb.ts sdk/sql/query/query_typeid.pb.ts
+//go:embed sdk/sql/query-result/query-result.pb.ts sdk/sql/query-result/query-result_typeid.pb.ts
+//go:embed sdk/sql/schema/schema.pb.ts sdk/sql/schema/schema_typeid.pb.ts
+//go:embed sdk/sql/table-view/table-view.pb.ts sdk/sql/table-view/table-view_typeid.pb.ts
+//go:embed sdk/sql/workbench/workbench.pb.ts sdk/sql/workbench/workbench_typeid.pb.ts
+//go:embed sdk/vm/v86_typeid.pb.ts sdk/vm/vmv86.ts
 //go:embed sdk/world/engine-state.ts sdk/world/engine.ts sdk/world/errors.ts sdk/world/graph-utils.ts
 //go:embed sdk/world/change-feed.ts sdk/world/entity-set.ts sdk/world/known-error-code.ts sdk/world/stage.ts
 //go:embed sdk/world/typed-object-grant-retired-error.ts

@@ -8,8 +8,6 @@ import (
 )
 
 const (
-	// FlowgraphRunTypeID is the World type of a Flowgraph run.
-	FlowgraphRunTypeID = "flowgraph-run"
 	// SpendOutputName is the reserved Step output reporting an activation's
 	// spend as a decimal integer blob.
 	SpendOutputName = "spend"

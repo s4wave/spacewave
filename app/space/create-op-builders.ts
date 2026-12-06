@@ -13,14 +13,13 @@ import { CreateGitRepoWizardOp } from '@s4wave/core/git/git.pb.js'
 import { CreateObjectOpArgs } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import {
+  CanvasInitOpTypeID,
   InitObjectLayoutOpTypeID,
   InitUnixFSOpTypeID,
 } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 import { CreateChatChannelOpTypeID } from '@s4wave/sdk/chat/chat_typeid.pb.js'
 import { CreateComputersDashboardOpTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
 import { CreateForgeDashboardOpTypeID } from '@s4wave/core/forge/dashboard/dashboard_typeid.pb.js'
-
-const CANVAS_INIT_OP_ID = 'space/world/init-canvas'
 
 type BuildCreateOpFn = (
   objectKey: string,
@@ -33,7 +32,7 @@ type BuildCreateOpFn = (
 // receives CreateObjectOpArgs.
 const createOpBuilders = new Map<string, BuildCreateOpFn>([
   [
-    CANVAS_INIT_OP_ID,
+    CanvasInitOpTypeID,
     (objectKey) => CanvasInitOp.toBinary({ objectKey, timestamp: new Date() }),
   ],
   [

@@ -11,9 +11,7 @@ import {
   type UpdateFlowgraphRequest,
 } from './flowgraph.pb.js'
 import { FlowgraphResourceServiceClient } from './flowgraph_srpc.pb.js'
-
-/** CreateFlowgraphOpID selects the independently addressed creation operation. */
-export const CreateFlowgraphOpID = 'flowgraph/create'
+import { CreateFlowgraphOpTypeID } from './flowgraph_typeid.pb.js'
 
 /** createFlowgraph creates the body and type edge in the supplied transaction. */
 export async function createFlowgraph(
@@ -22,7 +20,7 @@ export async function createFlowgraph(
   abortSignal?: AbortSignal,
 ): Promise<void> {
   await world.applyWorldOp(
-    CreateFlowgraphOpID,
+    CreateFlowgraphOpTypeID,
     CreateFlowgraphOp.toBinary(request),
     '',
     abortSignal,
