@@ -865,6 +865,19 @@ describe('UnixFSBrowser drag gating', () => {
     expect(screen.getByPlaceholderText('Folder name')).toBeTruthy()
   })
 
+  it('hides the empty folder state while dragging files over the dropzone', () => {
+    h.mockFileEntries = []
+    const dragSurface = getDragSurface(
+      renderBrowser({ worldState: buildResource(null) }).container,
+    )
+    expect(screen.getByText('This folder is empty')).toBeTruthy()
+
+    const dataTransfer = createNativeFileDataTransfer()
+    expect(fireEvent.dragOver(dragSurface, { dataTransfer })).toBe(false)
+    expect(screen.getByText('Drop files to upload')).toBeTruthy()
+    expect(screen.queryByText('This folder is empty')).toBeNull()
+  })
+
   it('marks generic UnixFS browser startup boundaries without Quickstart labels', async () => {
     // Render a listing with a seeded file.
     h.mockFileEntries = [

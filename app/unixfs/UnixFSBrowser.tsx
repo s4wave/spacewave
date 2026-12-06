@@ -524,6 +524,7 @@ function useUnixFSBrowserModel({
     },
     listingProps: {
       currentPath: displayPath,
+      isDragging: state.isDragging,
       entryDetails,
       onOpen: navigation.handleOpen,
       onContextMenu: contextMenu.handleContextMenu,

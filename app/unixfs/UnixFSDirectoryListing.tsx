@@ -69,6 +69,7 @@ interface UnixFSDirectoryListingProps {
   displayEntries: FileEntry[]
   DirectoryHeader?: ComponentType<UnixFSBrowserDirectoryHeaderProps>
   loadingId?: string | null
+  isDragging?: boolean
   placeholder?: ReactNode
   renderEntry?: RenderEntryCallback
   entryDetails?: FileEntryDetailsMap
@@ -104,6 +105,7 @@ export function UnixFSDirectoryListing({
   displayEntries,
   DirectoryHeader,
   loadingId,
+  isDragging = false,
   placeholder,
   renderEntry,
   entryDetails,
@@ -137,12 +139,14 @@ export function UnixFSDirectoryListing({
         state={listState}
         loadingId={loadingId}
         placeholder={
-          placeholder ?? (
-            <UnixFSEmptyFolderState
-              onNewFolder={onNewFolder}
-              onUploadFiles={onUploadFiles}
-            />
-          )
+          isDragging
+            ? null
+            : (placeholder ?? (
+                <UnixFSEmptyFolderState
+                  onNewFolder={onNewFolder}
+                  onUploadFiles={onUploadFiles}
+                />
+              ))
         }
         renderEntry={renderEntry}
         entryDetails={entryDetails}
