@@ -19,9 +19,9 @@ import { setObjectType } from '@s4wave/sdk/world/types/types.js'
 import { KvStore, KvStoreTypeID } from '@s4wave/sdk/kv/index.js'
 import {
   isValidSpacePluginId,
-  SPACE_SETTINGS_BLOCK_TYPE,
   SPACE_SETTINGS_OBJECT_KEY,
 } from '@s4wave/core/space/world/world.js'
+import { SpaceSettingsTypeID } from '@s4wave/core/space/world/world_typeid.pb.js'
 import { SpaceSettings } from '@s4wave/core/space/world/world.pb.js'
 import {
   AddSpacePluginsOp,
@@ -850,7 +850,7 @@ async function readSpaceSettings(
   try {
     using cursor = await existing.accessWorldState(undefined, abortSignal)
     const blockResp = await cursor.unmarshal(
-      { blockType: SPACE_SETTINGS_BLOCK_TYPE },
+      { blockType: SpaceSettingsTypeID },
       abortSignal,
     )
     if (!blockResp.found || !blockResp.data?.length) {

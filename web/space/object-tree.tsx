@@ -26,10 +26,8 @@ import {
   LuWrench,
 } from 'react-icons/lu'
 
-import {
-  SPACE_SETTINGS_BLOCK_TYPE,
-  SPACE_SETTINGS_OBJECT_KEY,
-} from '@s4wave/core/space/world/world.js'
+import { SPACE_SETTINGS_OBJECT_KEY } from '@s4wave/core/space/world/world.js'
+import { SpaceSettingsTypeID } from '@s4wave/core/space/world/world_typeid.pb.js'
 import type { TreeNode } from '@s4wave/web/ui/tree/TreeNode.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import type { ObjectMetadata } from '@s4wave/sdk/world/world.pb.js'
@@ -72,7 +70,7 @@ export type ObjectTypeMetadataById = ReadonlyMap<string, ObjectTypeMetadata>
 // HIDDEN_OBJECT_TYPES is the set of object types hidden from the tree: Space
 // bookkeeping a person did not make.
 export const HIDDEN_OBJECT_TYPES = new Set([
-  SPACE_SETTINGS_BLOCK_TYPE,
+  SpaceSettingsTypeID,
   WizardEndingsTypeID,
 ])
 
