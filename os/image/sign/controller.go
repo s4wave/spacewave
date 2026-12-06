@@ -32,9 +32,14 @@ const ControllerID = "os/image/sign"
 // image.s4wave, whose built image the Step signs.
 const InputImage = "image"
 
-// InputRehearsed identifies the input holding the rehearsal's receipt, a tree
-// whose root file records the image root the rehearsal booted.
+// InputRehearsed identifies the optional input holding the rehearsal's receipt,
+// a tree whose root file records the image root the rehearsal booted.
 const InputRehearsed = "rehearsed"
+
+// InputApproved identifies an optional human approval gate input (such as a
+// glados/agent-step approve output). When wired in a Flowgraph, signing waits
+// for the gate to activate; when omitted, signing runs automatically.
+const InputApproved = "approved"
 
 // OutputAuthorization identifies the output tree holding the authorization
 // file, the os_image.AuthorizationFile that install publishes into the image

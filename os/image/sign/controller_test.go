@@ -26,10 +26,12 @@ func TestSignInputsOptionalRehearsal(t *testing.T) {
 		t.Fatalf("unexpected inputs %v", inputs)
 	}
 
-	// Include rehearsed when both image and rehearsed are wired.
+	// Include rehearsed when both image and rehearsed are wired, and keep the
+	// optional human approval gate out of directory checkout.
 	inputs, hasRehearsed = signInputs(forge_target.InputMap{
 		InputImage:     nil,
 		InputRehearsed: nil,
+		InputApproved:  nil,
 	})
 	if !hasRehearsed {
 		t.Fatalf("expected hasRehearsed=true when rehearsed input is wired")
