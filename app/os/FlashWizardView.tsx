@@ -93,7 +93,7 @@ export function FlashWizardView({
             type="button"
             aria-pressed={mode === 'card'}
             onClick={() => setMode('card')}
-            className="hover:bg-foreground/5 rounded border px-3 py-1.5 text-xs"
+            className={`hover:bg-foreground/5 rounded border px-3 py-1.5 text-xs ${mode === 'card' ? 'border-foreground bg-foreground/10 font-medium' : ''}`}
           >
             <span className="inline-flex items-center gap-1">
               <LuHardDrive />
@@ -104,7 +104,7 @@ export function FlashWizardView({
             type="button"
             aria-pressed={mode === 'image-file'}
             onClick={() => setMode('image-file')}
-            className="hover:bg-foreground/5 rounded border px-3 py-1.5 text-xs"
+            className={`hover:bg-foreground/5 rounded border px-3 py-1.5 text-xs ${mode === 'image-file' ? 'border-foreground bg-foreground/10 font-medium' : ''}`}
           >
             <span className="inline-flex items-center gap-1">
               <LuDownload />

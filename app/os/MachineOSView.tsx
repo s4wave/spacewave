@@ -82,17 +82,17 @@ export function MachineOSView({
 
   return (
     <div className="bg-background-primary flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-4 text-sm">
-      <div className="flex items-center justify-between gap-2 border-b pb-3">
-        <div className="flex items-center gap-2 font-medium">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+        <div className="flex items-center gap-2 font-medium whitespace-nowrap">
           <LuServer />
           <span>{machineName}</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {isReadyToReboot && (
             <button
               type="button"
               onClick={onRequestReboot}
-              className="bg-foreground text-background rounded px-3 py-1 text-xs"
+              className="bg-foreground text-background rounded px-3 py-1 text-xs whitespace-nowrap"
             >
               <span className="inline-flex items-center gap-1">
                 <LuRefreshCw />
@@ -104,7 +104,7 @@ export function MachineOSView({
             <button
               type="button"
               onClick={onRollback}
-              className="hover:bg-foreground/5 rounded border px-2.5 py-1 text-xs"
+              className="hover:bg-foreground/5 rounded border px-2.5 py-1 text-xs whitespace-nowrap"
             >
               <span className="inline-flex items-center gap-1">
                 <LuRotateCcw />
@@ -115,7 +115,7 @@ export function MachineOSView({
           <button
             type="button"
             onClick={onOpenConsole}
-            className="hover:bg-foreground/5 rounded border px-2.5 py-1 text-xs"
+            className="hover:bg-foreground/5 rounded border px-2.5 py-1 text-xs whitespace-nowrap"
           >
             <span className="inline-flex items-center gap-1">
               <LuTerminal />
@@ -150,17 +150,15 @@ export function MachineOSView({
             className="rounded border bg-transparent px-2 py-1 text-xs"
           >
             <option value={String(RebootPolicy.AUTO_LATEST)}>
-              Follow latest (auto reboot)
+              Follow latest
             </option>
             <option value={String(RebootPolicy.MANUAL)}>
-              Manual (hold at Ready to reboot)
+              Manual (Ready to reboot)
             </option>
             <option value={String(RebootPolicy.MAINTENANCE_WINDOW)}>
               Maintenance window
             </option>
-            <option value={String(RebootPolicy.PINNED)}>
-              Pinned (no updates)
-            </option>
+            <option value={String(RebootPolicy.PINNED)}>Pinned</option>
           </select>
         </label>
       </section>
