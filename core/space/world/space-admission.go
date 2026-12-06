@@ -101,9 +101,9 @@ func (s *spaceAdmission) Seqno() uint64 {
 	return s.candidate.Seqno
 }
 
-// Head returns the head when the candidate was decided: for an accepted one,
-// the reportable head, which holds its change and whose retained roots are
-// held. It is the zero Head before.
+// Head returns the reportable head when the candidate was decided, whose
+// retained roots are held and which WatchHead reports: for an accepted one, it
+// holds its change. It is the zero Head before.
 func (s *spaceAdmission) Head() world.Head {
 	var head world.Head
 	s.a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {

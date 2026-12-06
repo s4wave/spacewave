@@ -16,6 +16,10 @@ type Admission interface {
 	// candidate's Root, or a root an Authority that replays operations
 	// rebased onto ones the writer did not build on. The Authority keeps
 	// that head's blocks until Release, and WatchHead may report it later.
+	// For a superseded candidate it is a head WatchHead reports, at or past
+	// the one that refused the candidate: the engine waits for its watch to
+	// publish it before the commit returns ErrSuperseded, so the writer's
+	// rerun reads it.
 	// Before WaitDecided returns a decision, it returns the zero Head.
 	Head() Head
 	// WaitDecided waits until the Authority accepts, supersedes or rejects

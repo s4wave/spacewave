@@ -737,6 +737,83 @@ func TestEngineAuthorityRunThrough(t *testing.T) {
 		}
 	})
 
+	// A superseded commit returns only after the engine publishes the head
+	// that refused it, even when the Authority decides before its watch
+	// reports that head, so the writer's rerun builds on the winner.
+	t.Run("superseded behind a stalled watch", func(t *testing.T) {
+		// Admit a write and leave it undecided.
+		f := newVolumeFixture(t)
+		head, err := f.engine.authority.Head(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pipe := newPipeAuthority(f.store, head)
+		engine := f.openEngine(t, pipe)
+		w := fixtureWriter(t, engine)
+		fixtureObject(t, w, "superseded-key", "superseded-lost")
+		done := make(chan error, 1)
+		go func() { done <- w.Commit(ctx) }()
+		pipe.waitAdmitted(t, 1)
+
+		// Another writer's head on the same base wins.
+		root := f.base.Clone()
+		defer root.Release()
+		root.SetRootRef(head.Root)
+		other, err := NewEngine(ctx, f.le, root, world_mock.LookupMockOp, nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ow := fixtureWriter(t, other)
+		fixtureObject(t, ow, "superseded-key", "superseded-won")
+		won, err := ow.CommitBlockTransaction(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wonSeqno, err := other.GetSeqno(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := other.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		// Stall the watch on the winner's head, then refuse the write
+		// against it.
+		decoded, resume := make(chan struct{}), make(chan struct{})
+		hook := func(h world.Head) {
+			if h.Root.EqualsRef(won.GetRootRef()) {
+				close(decoded)
+				<-resume
+			}
+		}
+		followHeadDecodedHook.Store(&hook)
+		defer followHeadDecodedHook.Store(nil)
+		reported := make(chan struct{})
+		go func() {
+			defer close(reported)
+			pipe.report(won.GetRootRef(), wonSeqno)
+		}()
+		<-decoded
+		pipe.refuse(t, 1)
+
+		// The commit waits for the stalled watch instead of returning on
+		// the old base.
+		select {
+		case err := <-done:
+			close(resume)
+			t.Fatalf("superseded commit returned %v before the engine published the winner", err)
+		case <-time.After(50 * time.Millisecond):
+		}
+		close(resume)
+		<-reported
+		if err := <-done; !world.IsSuperseded(err) {
+			t.Fatalf("losing commit returned %v, want superseded", err)
+		}
+		if !engine.GetRootRef().GetRootRef().EqualsRef(won.GetRootRef()) {
+			t.Fatal("superseded commit returned before the engine reached the winner")
+		}
+	})
+
 	// A write that changes nothing on a provisional head reports success only
 	// once that head itself is accepted, without another attempt, and reruns
 	// when it is refused or accepted only after a rebase. The rollback switch

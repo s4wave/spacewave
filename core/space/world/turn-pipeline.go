@@ -416,14 +416,14 @@ func (a *Adapter) decide(adms []*spaceAdmission, decision world.Decision, reason
 			if adm.state == admissionDecided {
 				continue
 			}
-			// An accepted admission names the reportable head: every
-			// Accepted decision follows the acceptHeight that reportable
-			// moves with, and a.head may lead it before its retained roots
-			// are held.
-			head := a.head
-			if decision == world.Accepted {
-				head = a.reportable
-			}
+			// Every decision names the reportable head, the one WatchHead
+			// reports: a.head may lead it before its retained roots are
+			// held. An Accepted decision follows the acceptHeight that
+			// reportable moves with, and a superseded committer waits for
+			// its engine to publish the head named here, so naming a head
+			// the watch never reports would hold that commit until its
+			// durability budget ran out.
+			head := a.reportable
 			if decision == world.Accepted && err == nil && adm.candidate.ConfirmDurable != nil {
 				adm.candidate.ConfirmDurable(head)
 			}

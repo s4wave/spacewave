@@ -417,6 +417,7 @@ func (e *EngineTx) settleUnchanged(ctx context.Context, turn world.Turn, base *b
 func (e *EngineTx) waitDurable(ctx context.Context, adm world.Admission, next *bucket.ObjectRef) (*bucket.ObjectRef, uint64, error) {
 	// Keep the request values, but bound the wait by engine close or the
 	// server's budget, with one budget for both waits and reconciliation.
+	req := ctx
 	ctx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
 	defer cancel(nil)
 	stop := context.AfterFunc(e.engine.closing, func() { cancel(world.ErrDurabilityUnknown) })
@@ -430,6 +431,7 @@ func (e *EngineTx) waitDurable(ctx context.Context, adm world.Admission, next *b
 	switch {
 	case decision == world.Superseded:
 		head := adm.Head()
+		e.awaitDecidingHead(req, ctx, head)
 		return nil, 0, errors.Wrapf(world.ErrSuperseded, "head moved to seqno %d", head.Seqno)
 	case decision == world.Undecided && ctx.Err() != nil:
 		return nil, 0, context.Cause(ctx)
@@ -480,6 +482,27 @@ func (e *EngineTx) waitDurable(ctx context.Context, adm world.Admission, next *b
 		return nil, 0, err
 	}
 	return nil, 0, stderrors.Join(errors.Wrapf(world.ErrSuperseded, "candidate lost: head at seqno %d", head.Seqno), err)
+}
+
+// awaitDecidingHead waits until the engine publishes a head at or past head,
+// the head an Authority named when it superseded this writer's candidate.
+//
+// Invariant: a commit that returns world.ErrSuperseded returns after the
+// engine's readers reach the head that refused it, so the writer's next read
+// rebuilds on that head instead of the base it lost on. An Authority decides
+// without waiting for its head watch, so without this wait the rerun could
+// read the old base and lose the root check again.
+//
+// The head watch installs the head (followHead); a commit never publishes a
+// head it was refused on, since the Authority keeps no blocks for it. The
+// wait only orders the writer's next read and cannot change the decision, so
+// it ends quietly with the request, engine close, or the durability budget
+// (bounded) and leaves the rerun to read whatever head is published then.
+func (e *EngineTx) awaitDecidingHead(req, bounded context.Context, head world.Head) {
+	ctx, cancel := context.WithCancel(bounded)
+	defer cancel()
+	defer context.AfterFunc(req, cancel)()
+	_, _ = e.engine.WaitSeqno(ctx, head.Seqno)
 }
 
 // namedUnknown names adm's signed operation in err when err leaves the
