@@ -24,7 +24,7 @@ import {
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
-import { useListState, type ListItem } from '@s4wave/web/ui/list'
+import { useListState, type ListItem } from '@s4wave/web/ui/list/index.js'
 import { Table, type TableColumn } from '@s4wave/web/ui/table/Table.js'
 
 import { formatRelativeTime } from '../../git/util.js'
