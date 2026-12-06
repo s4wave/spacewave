@@ -194,9 +194,11 @@ if [ -n "$go_files" ]; then
 
 	# A package whose files the host platform excludes, such as a js-only one,
 	# cannot be listed or compiled here; the wasm build in CI covers it. Drop it
-	# and treat every other listing error as a failure. Read one directory per
-	# line and pass them as quoted arguments so names with spaces survive.
-	list_err=$(mktemp)
+	# and treat every other listing error as a failure. Collect all root-module
+	# directories locally first, then run one batched go list instead of one
+	# call per directory.
+	root_mod=$(pwd)/go.mod
+	root_dir=$(pwd)
 	set --
 	while IFS= read -r go_pkg_dir; do
 		[ -n "$go_pkg_dir" ] || continue
@@ -209,26 +211,42 @@ if [ -n "$go_files" ]; then
 		# Check them from their package directory instead of the root module;
 		# go vet type-checks the package with its tests without linking them.
 		module_file=$(cd "$go_pkg_dir" && go env GOMOD)
-		if [ "$module_file" != "$(pwd)/go.mod" ]; then
+		if [ "$module_file" != "$root_mod" ]; then
 			check "go vet $go_pkg_dir" sh -c 'cd "$1" && go vet .' go-vet "$go_pkg_dir"
 			continue
 		fi
-		# Keep stderr only from a failed listing; a successful one may still
-		# report module downloads there.
-		if pkg_err=$(GOFLAGS="-mod=mod" go list "$go_pkg_dir" 2>&1 >/dev/null); then
-			set -- "$@" "$go_pkg_dir"
-		else
-			printf '%s\n' "$pkg_err" >>"$list_err"
-		fi
+		set -- "$@" "$go_pkg_dir"
 	done <<GO_PKG_DIRS
 $go_pkg_dirs
 GO_PKG_DIRS
-	if grep -v 'build constraints exclude all Go files' "$list_err" | grep -q .; then
-		cat "$list_err" >&2
-		printf 'pre-commit: go list failed\n' >&2
-		failed=1
+	if [ "$#" -gt 0 ]; then
+		list_out=$(mktemp)
+		list_err=$(mktemp)
+		GOFLAGS="-mod=mod" go list -e -f '{{.Dir}}	{{if .Error}}{{.Error.Err}}{{end}}' "$@" >"$list_out" 2>"$list_err" || true
+		set --
+		while IFS='	' read -r pkg_abs pkg_err; do
+			[ -n "$pkg_abs" ] || continue
+			if [ -z "$pkg_err" ]; then
+				rel=${pkg_abs#"$root_dir"}
+				rel=${rel#/}
+				if [ -z "$rel" ]; then
+					set -- "$@" "."
+				else
+					set -- "$@" "./$rel"
+				fi
+			elif printf '%s\n' "$pkg_err" | grep -q 'build constraints exclude all Go files'; then
+				continue
+			else
+				printf '%s: %s\n' "$pkg_abs" "$pkg_err" >>"$list_err"
+			fi
+		done <"$list_out"
+		if grep -v 'build constraints exclude all Go files' "$list_err" | grep -q .; then
+			cat "$list_err" >&2
+			printf 'pre-commit: go list failed\n' >&2
+			failed=1
+		fi
+		rm -f "$list_out" "$list_err"
 	fi
-	rm -f "$list_err"
 fi
 
 if [ "$#" -gt 0 ]; then
