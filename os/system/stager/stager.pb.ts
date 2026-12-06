@@ -30,6 +30,7 @@ export interface Revision {
     | { value: BlockRef; case: 'staging' }
     | { value: BlockRef; case: 'trial' }
     | { value: BlockRef; case: 'rolledBack' }
+    | { value: BlockRef; case: 'readyToReboot' }
 }
 
 export const Revision: MessageType<Revision> =
@@ -40,6 +41,7 @@ export const Revision: MessageType<Revision> =
       [2, 'staging', 11, 0, BlockRef.codec, 'update'],
       [3, 'trial', 11, 0, BlockRef.codec, 'update'],
       [4, 'rolled_back', 11, 0, BlockRef.codec, 'update'],
+      [5, 'ready_to_reboot', 11, 0, BlockRef.codec, 'update'],
     ],
   )
 
@@ -83,7 +85,7 @@ export const WatchReleaseRequest: MessageType<WatchReleaseRequest> =
   )
 
 /**
- * WatchReleaseResponse carries the node's current release.
+ * WatchReleaseResponse carries the node's current release and reboot gating.
  *
  * @generated from message os.system.stager.WatchReleaseResponse
  */
@@ -92,10 +94,51 @@ export interface WatchReleaseResponse {
    * Release is the release the node binds.
    */
   release?: Release
+  /**
+   * HoldReboot reports whether the node's policy holds a staged revision at
+   * Ready to reboot instead of rebooting immediately.
+   */
+  holdReboot?: boolean
+  /**
+   * RebootRequested reports that a person or schedule triggered a reboot for
+   * the currently staged revision.
+   */
+  rebootRequested?: boolean
 }
 
 export const WatchReleaseResponse: MessageType<WatchReleaseResponse> =
   /* @__PURE__ */ createMessageType<WatchReleaseResponse>(
     'os.system.stager.WatchReleaseResponse',
-    () => [[1, 'release', 11, 0, Release.codec]],
+    () => [
+      [1, 'release', 11, 0, Release.codec],
+      [2, 'hold_reboot', 8],
+      [3, 'reboot_requested', 8],
+    ],
+  )
+
+/**
+ * RequestRebootRequest triggers a reboot into a revision held at Ready to
+ * reboot.
+ *
+ * @generated from message os.system.stager.RequestRebootRequest
+ */
+export interface RequestRebootRequest {}
+
+export const RequestRebootRequest: MessageType<RequestRebootRequest> =
+  /* @__PURE__ */ createMessageType<RequestRebootRequest>(
+    'os.system.stager.RequestRebootRequest',
+    () => [],
+  )
+
+/**
+ * RequestRebootResponse acknowledges RequestReboot.
+ *
+ * @generated from message os.system.stager.RequestRebootResponse
+ */
+export interface RequestRebootResponse {}
+
+export const RequestRebootResponse: MessageType<RequestRebootResponse> =
+  /* @__PURE__ */ createMessageType<RequestRebootResponse>(
+    'os.system.stager.RequestRebootResponse',
+    () => [],
   )

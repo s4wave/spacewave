@@ -61,6 +61,12 @@ type Controller struct {
 	// nil before its first. It outlives each engine, since the image store
 	// does not change with the World.
 	revision *os_system_stager.Revision
+
+	// reboot guards rebootRequested and wakes WatchRelease when RequestReboot
+	// releases a revision held at Ready to reboot.
+	reboot broadcast.Broadcast
+	// rebootRequested records that a person or schedule triggered a reboot.
+	rebootRequested bool
 }
 
 // NewController constructs a system controller.
@@ -170,7 +176,18 @@ func (c *Controller) setStatus(state s4wave_device.DeviceCapabilityState, detail
 // setRevision stores the console's report, waking the watchers when it
 // changes the revisions.
 func (c *Controller) setRevision(r *os_system_stager.Revision) {
-	// Store a changed report and wake the watchers.
+	// Clear any pending reboot trigger once the Device reports a trial or idle
+	// accepted state.
+	if _, held := r.GetUpdate().(*os_system_stager.Revision_ReadyToReboot); !held {
+		rl := c.reboot.Lock()
+		if c.rebootRequested {
+			c.rebootRequested = false
+			rl.Broadcast()
+		}
+		rl.Unlock()
+	}
+
+	// Store a changed report and wake its watchers.
 	l := c.reports.Lock()
 	defer l.Unlock()
 	if c.revision.EqualVT(r) {
@@ -178,6 +195,36 @@ func (c *Controller) setRevision(r *os_system_stager.Revision) {
 	}
 	c.revision = r
 	l.Broadcast()
+}
+
+// requestReboot marks a held revision ready to reboot and wakes WatchRelease.
+func (c *Controller) requestReboot() {
+	// Record the reboot request once and wake any waiting WatchRelease stream.
+	l := c.reboot.Lock()
+	defer l.Unlock()
+	if c.rebootRequested {
+		return
+	}
+	c.rebootRequested = true
+	l.Broadcast()
+}
+
+// rebootState returns whether the configured policy holds reboots, whether a
+// reboot has been requested, and a channel closed on the next change.
+func (c *Controller) rebootState() (hold bool, requested bool, ch <-chan struct{}) {
+	// Derive hold from the configured policy and snapshot rebootRequested.
+	policy := c.conf.GetRebootPolicy()
+	hold = policy == os_system.RebootPolicy_REBOOT_POLICY_MANUAL ||
+		policy == os_system.RebootPolicy_REBOOT_POLICY_MAINTENANCE_WINDOW
+	l := c.reboot.Lock()
+	defer l.Unlock()
+	return hold, c.rebootRequested, l.WaitCh()
+}
+
+// isPinned reports whether the node's policy pins the currently accepted
+// revision without staging newer releases.
+func (c *Controller) isPinned() bool {
+	return c.conf.GetRebootPolicy() == os_system.RebootPolicy_REBOOT_POLICY_PINNED
 }
 
 // getRevision returns the last report, or nil before the first report, and a

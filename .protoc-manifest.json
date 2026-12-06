@@ -4043,7 +4043,7 @@
           ]
         },
         "github.com/s4wave/spacewave/os/system": {
-          "hash": "0c5fa1a46f8627c618398b8985217d4c5baedc51aec767210ba1dde4ef3d2845",
+          "hash": "c87eda37c03a813b89dee63716c31964525d1701ff10a4fac73b40a92a689810",
           "generatedFiles": [
             "os/system/system.pb.go",
             "os/system/system.pb.ts"
@@ -4053,7 +4053,7 @@
           ]
         },
         "github.com/s4wave/spacewave/os/system/stager": {
-          "hash": "edcda5e93275dfb9c6a35edd4cd5dea83f2385c2fe5ce12469e4369808c7c221",
+          "hash": "241d1c2788062eb7d9a92426193d2d0c0f84d9d1d3704d766d9af13df3582270",
           "generatedFiles": [
             "os/system/stager/stager.pb.go",
             "os/system/stager/stager.pb.ts",

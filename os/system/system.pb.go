@@ -8,10 +8,59 @@ import (
 	fmt "fmt"
 	io "io"
 	slices "slices"
+	strconv "strconv"
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
 )
+
+// RebootPolicy controls when a Device reboots into a staged release.
+type RebootPolicy int32
+
+const (
+	// REBOOT_POLICY_AUTO_LATEST reboots automatically as soon as the latest
+	// release finishes staging (the default).
+	RebootPolicy_REBOOT_POLICY_AUTO_LATEST RebootPolicy = 0
+	// REBOOT_POLICY_MANUAL holds the staged release at Ready to reboot until a
+	// person triggers RequestReboot.
+	RebootPolicy_REBOOT_POLICY_MANUAL RebootPolicy = 1
+	// REBOOT_POLICY_MAINTENANCE_WINDOW holds the staged release until the
+	// configured maintenance window opens or a person triggers RequestReboot.
+	RebootPolicy_REBOOT_POLICY_MAINTENANCE_WINDOW RebootPolicy = 2
+	// REBOOT_POLICY_PINNED keeps the currently accepted revision without staging
+	// newer releases.
+	RebootPolicy_REBOOT_POLICY_PINNED RebootPolicy = 3
+)
+
+// Enum value maps for RebootPolicy.
+var (
+	RebootPolicy_name = map[int32]string{
+		0: "REBOOT_POLICY_AUTO_LATEST",
+		1: "REBOOT_POLICY_MANUAL",
+		2: "REBOOT_POLICY_MAINTENANCE_WINDOW",
+		3: "REBOOT_POLICY_PINNED",
+	}
+	RebootPolicy_value = map[string]int32{
+		"REBOOT_POLICY_AUTO_LATEST":        0,
+		"REBOOT_POLICY_MANUAL":             1,
+		"REBOOT_POLICY_MAINTENANCE_WINDOW": 2,
+		"REBOOT_POLICY_PINNED":             3,
+	}
+)
+
+func (x RebootPolicy) Enum() *RebootPolicy {
+	p := new(RebootPolicy)
+	*p = x
+	return p
+}
+
+func (x RebootPolicy) String() string {
+	name, valid := RebootPolicy_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
 
 // Config configures the controller that runs a placed os/system node: it
 // serves the release the node binds, and the Space's blocks, to the console
@@ -23,6 +72,9 @@ type Config struct {
 	EngineId string `protobuf:"bytes,1,opt,name=engine_id,json=engineId,proto3" json:"engineId,omitempty"`
 	// ObjectKey is the os/release object the node binds.
 	ObjectKey string `protobuf:"bytes,2,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
+	// RebootPolicy selects when a staged release triggers a reboot. Defaults to
+	// REBOOT_POLICY_AUTO_LATEST.
+	RebootPolicy RebootPolicy `protobuf:"varint,3,opt,name=reboot_policy,json=rebootPolicy,proto3" json:"rebootPolicy,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -45,6 +97,13 @@ func (x *Config) GetObjectKey() string {
 	return ""
 }
 
+func (x *Config) GetRebootPolicy() RebootPolicy {
+	if x != nil {
+		return x.RebootPolicy
+	}
+	return RebootPolicy_REBOOT_POLICY_AUTO_LATEST
+}
+
 func (m *Config) CloneVT() *Config {
 	if m == nil {
 		return (*Config)(nil)
@@ -52,6 +111,7 @@ func (m *Config) CloneVT() *Config {
 	r := new(Config)
 	r.EngineId = m.EngineId
 	r.ObjectKey = m.ObjectKey
+	r.RebootPolicy = m.RebootPolicy
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -74,6 +134,9 @@ func (this *Config) EqualVT(that *Config) bool {
 	if this.ObjectKey != that.ObjectKey {
 		return false
 	}
+	if this.RebootPolicy != that.RebootPolicy {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -83,6 +146,46 @@ func (this *Config) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+// MarshalProtoJSON marshals the RebootPolicy to JSON.
+func (x RebootPolicy) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), RebootPolicy_name)
+}
+
+// MarshalText marshals the RebootPolicy to text.
+func (x RebootPolicy) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), RebootPolicy_name)), nil
+}
+
+// MarshalJSON marshals the RebootPolicy to JSON.
+func (x RebootPolicy) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the RebootPolicy from JSON.
+func (x *RebootPolicy) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(RebootPolicy_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read RebootPolicy enum: %v", err)
+		return
+	}
+	*x = RebootPolicy(v)
+}
+
+// UnmarshalText unmarshals the RebootPolicy from text.
+func (x *RebootPolicy) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), RebootPolicy_value)
+	if err != nil {
+		return err
+	}
+	*x = RebootPolicy(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the RebootPolicy from JSON.
+func (x *RebootPolicy) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
 // MarshalProtoJSON marshals the Config message to JSON.
@@ -102,6 +205,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("objectKey")
 		s.WriteString(x.ObjectKey)
+	}
+	if x.RebootPolicy != 0 || s.HasField("rebootPolicy") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("rebootPolicy")
+		x.RebootPolicy.MarshalProtoJSON(s)
 	}
 	s.WriteObjectEnd()
 }
@@ -126,6 +234,9 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "object_key", "objectKey":
 			s.AddField("object_key")
 			x.ObjectKey = s.ReadString()
+		case "reboot_policy", "rebootPolicy":
+			s.AddField("reboot_policy")
+			x.RebootPolicy.UnmarshalProtoJSON(s)
 		}
 	})
 }
@@ -164,6 +275,11 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.RebootPolicy != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RebootPolicy))
+		i--
+		dAtA[i] = 0x18
+	}
 	if len(m.ObjectKey) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.ObjectKey)
 		i--
@@ -185,8 +301,13 @@ func (m *Config) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.EngineId)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ObjectKey)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.RebootPolicy)
 	n += len(m.unknownFields)
 	return n
+}
+
+func (x RebootPolicy) MarshalProtoText() string {
+	return x.String()
 }
 
 func (x *Config) MarshalProtoText() string {
@@ -202,6 +323,10 @@ func (x *Config) MarshalProtoText() string {
 	if x.ObjectKey != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "object_key")
 		protobuf_go_lite.TextWriteString(&sb, x.ObjectKey)
+	}
+	if x.RebootPolicy != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "reboot_policy")
+		protobuf_go_lite.TextWriteStringer(&sb, RebootPolicy(x.RebootPolicy))
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -250,6 +375,17 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ObjectKey = v
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RebootPolicy", wireType)
+			}
+			m.RebootPolicy = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.RebootPolicy = RebootPolicy(_v)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

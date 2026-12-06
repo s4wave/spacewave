@@ -21,9 +21,9 @@ type stager struct {
 	c *Controller
 }
 
-// WatchRelease sends the release, and again each time it changes. A release
-// that cannot be read ends the stream with its error, since the console can
-// stage nothing from it. The console retries after its backoff.
+// WatchRelease sends the release, and again each time it or its reboot trigger
+// changes. A release that cannot be read ends the stream with its error, since
+// the console can stage nothing from it. The console retries after its backoff.
 func (s *stager) WatchRelease(_ *os_system_stager.WatchReleaseRequest, strm os_system_stager.SRPCStager_WatchReleaseStream) error {
 	// End the stream with the engine as well as with the client.
 	ctx, cancel := context.WithCancel(strm.Context())
@@ -31,16 +31,72 @@ func (s *stager) WatchRelease(_ *os_system_stager.WatchReleaseRequest, strm os_s
 	stop := context.AfterFunc(s.ctx, cancel)
 	defer stop()
 
-	// Send each readable release. Wait while none exists.
-	return watchRelease(ctx, s.eng, s.key, func(r *os_release.Release, err error) error {
-		if errors.Is(err, world.ErrObjectNotFound) {
+	// Pinned nodes keep their accepted revision and never emit releases.
+	if s.c.isPinned() {
+		<-ctx.Done()
+		return context.Cause(ctx)
+	}
+
+	// Watch the release object in the background and fan updates into one
+	// channel beside reboot trigger broadcasts.
+	type releaseEvent struct {
+		rel *os_release.Release
+		err error
+	}
+	updates := make(chan releaseEvent, 1)
+	go func() {
+		err := watchRelease(ctx, s.eng, s.key, func(r *os_release.Release, err error) error {
+			if errors.Is(err, world.ErrObjectNotFound) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			select {
+			case updates <- releaseEvent{rel: r}:
+			case <-ctx.Done():
+				return context.Cause(ctx)
+			}
 			return nil
-		}
+		})
 		if err != nil {
-			return err
+			select {
+			case updates <- releaseEvent{err: err}:
+			case <-ctx.Done():
+			}
 		}
-		return strm.Send(&os_system_stager.WatchReleaseResponse{Release: r})
-	})
+	}()
+
+	// Emit the latest release whenever either the release or reboot state changes.
+	var latest *os_release.Release
+	for {
+		hold, requested, rebootCh := s.c.rebootState()
+		if latest != nil {
+			if err := strm.Send(&os_system_stager.WatchReleaseResponse{
+				Release:         latest,
+				HoldReboot:      hold,
+				RebootRequested: requested,
+			}); err != nil {
+				return err
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case ev := <-updates:
+			if ev.err != nil {
+				return ev.err
+			}
+			latest = ev.rel
+		case <-rebootCh:
+		}
+	}
+}
+
+// RequestReboot releases a staged revision held at Ready to reboot.
+func (s *stager) RequestReboot(_ context.Context, _ *os_system_stager.RequestRebootRequest) (*os_system_stager.RequestRebootResponse, error) {
+	s.c.requestReboot()
+	return &os_system_stager.RequestRebootResponse{}, nil
 }
 
 // ReportRevision stores the console's report of the Device's revisions.
