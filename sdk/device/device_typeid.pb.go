@@ -31,9 +31,18 @@ func (*CreateComputersDashboardOp) TypeID() string {
 	return CreateComputersDashboardOpTypeID
 }
 
+// RetireDeviceOpTypeID is the type ID of RetireDeviceOp.
+const RetireDeviceOpTypeID = "spacewave/device/retire"
+
+// TypeID returns the type ID of RetireDeviceOp.
+func (*RetireDeviceOp) TypeID() string {
+	return RetireDeviceOpTypeID
+}
+
 // DeviceTypes lists the typed messages of device.proto.
 var DeviceTypes = []typeid.Type{
 	{ID: DeviceTypeID, New: func() any { return new(Device) }},
 	{ID: ComputersDashboardTypeID, New: func() any { return new(ComputersDashboard) }},
 	{ID: CreateComputersDashboardOpTypeID, New: func() any { return new(CreateComputersDashboardOp) }},
+	{ID: RetireDeviceOpTypeID, New: func() any { return new(RetireDeviceOp) }},
 }

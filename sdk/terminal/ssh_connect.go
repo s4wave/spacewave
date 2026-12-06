@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
@@ -27,6 +28,30 @@ const sshClientHandshakeTimeout = 30 * time.Second
 type terminalFrameSend struct {
 	frame *TerminalFrame
 	ack   chan error
+}
+
+// ConnectSshHostStream runs a native SSH Host terminal session over an
+// arbitrary TerminalFrame stream without mutating a Terminal World object.
+// Delegated SSH controllers call this to reuse SshHost lookup, Secret
+// decryption, TOFU host-key pinning, and PTY framing.
+func ConnectSshHostStream(
+	ctx context.Context,
+	b bus.Bus,
+	ws world.WorldState,
+	engine world.Engine,
+	strm SRPCTerminalResourceService_ConnectTerminalStream,
+	req *Terminal,
+) error {
+	// Run the SSH session on an ephemeral TerminalResource without an object key.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	res := &TerminalResource{
+		b:      b,
+		ws:     ws,
+		engine: engine,
+		state:  req.CloneVT(),
+	}
+	return res.connectSshHostTerminal(ctx, cancel, strm, req)
 }
 
 func (r *TerminalResource) connectSshHostTerminal(

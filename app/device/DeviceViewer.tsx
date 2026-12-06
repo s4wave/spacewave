@@ -1,8 +1,10 @@
+import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
+import { SessionContext } from '@s4wave/web/contexts/contexts.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 import {
@@ -30,8 +32,10 @@ import {
   DeviceAvailabilityState,
   DeviceSetupState,
   DeviceUpdateState,
+  RetireDeviceOp,
 } from '@s4wave/sdk/device/device.pb.js'
 import { DeviceHandle } from '@s4wave/sdk/device/device.js'
+import type { Session } from '@s4wave/sdk/session/session.js'
 
 import { DeviceCapabilityTable } from './DeviceCapabilityTable.js'
 import { DeviceDrive } from './DeviceDrive.js'
@@ -43,7 +47,10 @@ import {
   isOpenableTerminalCapability,
 } from './terminal-action.js'
 import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
-import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
+import {
+  DeviceTypeID,
+  RetireDeviceOpTypeID,
+} from '@s4wave/sdk/device/device_typeid.pb.js'
 
 export function DeviceViewer({
   objectInfo,
@@ -52,6 +59,9 @@ export function DeviceViewer({
   // Open the Device through the current Space's typed resource grant.
   const deviceObjectKey = getObjectKey(objectInfo)
   const { navigateToObjects, spaceWorld } = SpaceContainerContext.useContext()
+  const session = useResourceValue(SessionContext.useContext()) as
+    | Session
+    | undefined
   const handle = useAccessTypedHandle(
     worldState,
     deviceObjectKey,
@@ -75,8 +85,22 @@ export function DeviceViewer({
     const action = getFrameAction(capability)
     return action ? [{ capability, action }] : []
   })
-  const { confirmPurge, setConfirmPurge, purging, handlePurge } =
-    useDevicePurge(spaceWorld, deviceObjectKey, isRevoked)
+  const {
+    confirmRetire,
+    setConfirmRetire,
+    retiring,
+    handleRetire,
+    confirmPurge,
+    setConfirmPurge,
+    purging,
+    handlePurge,
+  } = useDeviceLifecycle({
+    spaceWorld,
+    session,
+    deviceObjectKey,
+    peerId: state?.peerId,
+    isRevoked,
+  })
 
   // A browsed root stays selected while its Device disconnects and returns.
   const [checkout, setCheckout] = useState<DeviceCapability | null>(null)
@@ -174,11 +198,13 @@ export function DeviceViewer({
   }
 
   const actions = buildDeviceViewerActions({
+    hasState: !!state,
     terminalCapability,
     frameCapabilities,
     isRevoked,
     onOpenTerminal: () => void handleOpenTerminal(),
     onOpenFrame: (cap) => void handleOpenFrame(cap),
+    onToggleRetire: () => setConfirmRetire((prev) => !prev),
     onTogglePurge: () => setConfirmPurge((prev) => !prev),
   })
 
@@ -191,14 +217,17 @@ export function DeviceViewer({
         details={facts ? { label: 'Device', facts, narrow: true } : undefined}
         actions={actions}
       />
-      {isRevoked ? (
-        <DeviceRevokedNotice
-          confirmPurge={confirmPurge}
-          purging={purging}
-          onConfirmPurge={() => void handlePurge()}
-          onCancelPurge={() => setConfirmPurge(false)}
-        />
-      ) : null}
+      <DeviceLifecycleBanner
+        isRevoked={isRevoked}
+        confirmRetire={confirmRetire}
+        retiring={retiring}
+        confirmPurge={confirmPurge}
+        purging={purging}
+        onConfirmRetire={() => void handleRetire()}
+        onCancelRetire={() => setConfirmRetire(false)}
+        onConfirmPurge={() => void handlePurge()}
+        onCancelPurge={() => setConfirmPurge(false)}
+      />
       <DeviceStatusErrorBanner error={statusError} />
       {status ? <ViewerStatus {...status} /> : null}
       {state && (
@@ -226,13 +255,16 @@ export function DeviceViewer({
 }
 
 function buildDeviceViewerActions({
+  hasState,
   terminalCapability,
   frameCapabilities,
   isRevoked,
   onOpenTerminal,
   onOpenFrame,
+  onToggleRetire,
   onTogglePurge,
 }: {
+  hasState: boolean
   terminalCapability: DeviceCapability | undefined
   frameCapabilities: Array<{
     capability: DeviceCapability
@@ -241,8 +273,10 @@ function buildDeviceViewerActions({
   isRevoked: boolean
   onOpenTerminal: () => void
   onOpenFrame: (capability: DeviceCapability) => void
+  onToggleRetire: () => void
   onTogglePurge: () => void
 }) {
+  if (!hasState) return []
   return [
     ...(terminalCapability
       ? [
@@ -269,17 +303,66 @@ function buildDeviceViewerActions({
             onClick: onTogglePurge,
           },
         ]
-      : []),
+      : [
+          {
+            id: 'retire',
+            label: 'Retire',
+            icon: <LuShieldOff />,
+            onClick: onToggleRetire,
+          },
+        ]),
   ]
 }
 
-function useDevicePurge(
-  spaceWorld: { deleteObject: (key: string) => Promise<unknown> },
-  deviceObjectKey: string,
-  isRevoked: boolean,
-) {
+function useDeviceLifecycle({
+  spaceWorld,
+  session,
+  deviceObjectKey,
+  peerId,
+  isRevoked,
+}: {
+  spaceWorld: {
+    applyWorldOp: (
+      opId: string,
+      opData: Uint8Array,
+      msg: string,
+    ) => Promise<unknown>
+    deleteObject: (key: string) => Promise<unknown>
+  }
+  session: Session | undefined
+  deviceObjectKey: string
+  peerId: string | undefined
+  isRevoked: boolean
+}) {
+  const [confirmRetire, setConfirmRetire] = useState(false)
+  const [retiring, setRetiring] = useState(false)
   const [confirmPurge, setConfirmPurge] = useState(false)
   const [purging, setPurging] = useState(false)
+
+  const handleRetire = useCallback(async () => {
+    if (retiring || isRevoked) return
+    setRetiring(true)
+    try {
+      if (peerId && typeof session?.unlinkDevice === 'function') {
+        await session.unlinkDevice(peerId).catch(() => {})
+      }
+      await spaceWorld.applyWorldOp(
+        RetireDeviceOpTypeID,
+        RetireDeviceOp.toBinary({
+          objectKey: deviceObjectKey,
+          timestamp: new Date(),
+        }),
+        '',
+      )
+      toast.success('Device retired')
+      setConfirmRetire(false)
+    } catch {
+      toast.error('Device could not be retired. Try again.')
+    } finally {
+      setRetiring(false)
+    }
+  }, [deviceObjectKey, isRevoked, peerId, retiring, session, spaceWorld])
+
   const handlePurge = useCallback(async () => {
     if (purging || !isRevoked) return
     setPurging(true)
@@ -293,7 +376,17 @@ function useDevicePurge(
       setPurging(false)
     }
   }, [deviceObjectKey, isRevoked, purging, spaceWorld])
-  return { confirmPurge, setConfirmPurge, purging, handlePurge }
+
+  return {
+    confirmRetire,
+    setConfirmRetire,
+    retiring,
+    handleRetire,
+    confirmPurge,
+    setConfirmPurge,
+    purging,
+    handlePurge,
+  }
 }
 
 function DeviceStatusErrorBanner({ error }: { error?: string }) {
@@ -309,17 +402,56 @@ function DeviceStatusErrorBanner({ error }: { error?: string }) {
   )
 }
 
-function DeviceRevokedNotice({
+function DeviceLifecycleBanner({
+  isRevoked,
+  confirmRetire,
+  retiring,
   confirmPurge,
   purging,
+  onConfirmRetire,
+  onCancelRetire,
   onConfirmPurge,
   onCancelPurge,
 }: {
+  isRevoked: boolean
+  confirmRetire: boolean
+  retiring: boolean
   confirmPurge: boolean
   purging: boolean
+  onConfirmRetire: () => void
+  onCancelRetire: () => void
   onConfirmPurge: () => void
   onCancelPurge: () => void
 }) {
+  if (!isRevoked) {
+    if (!confirmRetire) return null
+    return (
+      <div className="border-foreground/8 bg-background-card/30 viewer-inset-x flex shrink-0 items-center justify-between gap-2 border-b py-2 text-xs">
+        <span className="text-foreground-alt">
+          Retire this Device? Its session and Space access will be revoked while
+          its history remains readable.
+        </span>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={retiring}
+            onClick={onConfirmRetire}
+          >
+            {retiring ? 'Retiring…' : 'Confirm retire'}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={retiring}
+            onClick={onCancelRetire}
+          >
+            Cancel
+          </Button>
+        </div>
+      </div>
+    )
+  }
   return (
     <>
       <div

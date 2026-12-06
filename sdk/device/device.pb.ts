@@ -835,6 +835,32 @@ export const CreateComputersDashboardOp: MessageType<CreateComputersDashboardOp>
   )
 
 /**
+ * RetireDeviceOp marks a Device object as retired and revoked while retaining
+ * its World record for history.
+ *
+ * @generated from message s4wave.device.RetireDeviceOp
+ */
+export interface RetireDeviceOp {
+  /**
+   * ObjectKey is the Device World object key to retire.
+   */
+  objectKey?: string
+  /**
+   * Timestamp is when the Device was retired.
+   */
+  timestamp?: Date
+}
+
+export const RetireDeviceOp: MessageType<RetireDeviceOp> =
+  /* @__PURE__ */ createMessageType<RetireDeviceOp>(
+    's4wave.device.RetireDeviceOp',
+    () => [
+      [1, 'object_key', 9],
+      [2, 'timestamp', 11, 0, Timestamp.codec],
+    ],
+  )
+
+/**
  * DeviceAvailability joins the durable Device with its current transport reachability.
  * It is an ephemeral projection and is never written into the World.
  *

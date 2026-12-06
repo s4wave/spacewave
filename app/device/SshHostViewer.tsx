@@ -37,9 +37,9 @@ import {
 import {
   NO_SSH_ROUTE_REASON,
   resolveSshRoute,
-  type SshDelegateCandidate,
   type SshRoute,
 } from './ssh-route.js'
+import { useSshDelegates } from './useSshDelegates.js'
 import { buildCreateSshHostTerminalOpData } from './terminal-action.js'
 import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
 import { SshHostTypeID } from '@s4wave/sdk/sshhost/sshhost_typeid.pb.js'
@@ -109,7 +109,8 @@ export function SshHostViewer({
   worldState,
 }: ObjectViewerComponentProps) {
   const objectKey = getObjectKey(objectInfo)
-  const { navigateToObjects, spaceWorld } = SpaceContainerContext.useContext()
+  const { navigateToObjects, spaceWorld, spaceWorldResource } =
+    SpaceContainerContext.useContext()
   const handle = useAccessTypedHandle(
     worldState,
     objectKey,
@@ -127,7 +128,7 @@ export function SshHostViewer({
     stateResource.loading,
   )
   const pins = state?.hostKeyPins ?? []
-  const sshDelegates = useMemo<SshDelegateCandidate[]>(() => [], [])
+  const sshDelegates = useSshDelegates(spaceWorldResource)
   const sshRoute = useMemo(
     () => resolveSshRoute(isDesktop, sshDelegates),
     [sshDelegates],

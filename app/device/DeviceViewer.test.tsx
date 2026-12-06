@@ -1,6 +1,13 @@
 import React, { type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 
 import {
   DeviceAvailabilityState,
@@ -11,8 +18,10 @@ import {
   DeviceLiveness,
   DeviceSetupState,
   DeviceUpdateState,
+  RetireDeviceOp,
   type Device,
 } from '@s4wave/sdk/device/device.pb.js'
+import { RetireDeviceOpTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
 import {
   CreateTerminalOp,
   TerminalTargetKind,
@@ -25,6 +34,8 @@ const h = vi.hoisted(() => ({
   streamRetry: vi.fn(),
   accessCheckoutRoot: vi.fn(),
   applyWorldOp: vi.fn().mockResolvedValue({ seqno: 1n, sysErr: false }),
+  deleteObject: vi.fn().mockResolvedValue({ deleted: true }),
+  unlinkDevice: vi.fn().mockResolvedValue(undefined),
   navigateToObjects: vi.fn(),
   objects: [{ objectKey: 'terminal/build-host-terminal-1' }],
 }))
@@ -97,12 +108,26 @@ vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
   }),
 }))
 
+vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+  SessionContext: {
+    useContext: () => ({
+      value: {
+        unlinkDevice: h.unlinkDevice,
+      },
+      loading: false,
+      error: null,
+      retry: vi.fn(),
+    }),
+  },
+}))
+
 vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
   SpaceContainerContext: {
     useContext: () => ({
       spaceWorld: {
         ...keysWorld(() => h.objects.map((obj) => obj.objectKey)),
         applyWorldOp: h.applyWorldOp,
+        deleteObject: h.deleteObject,
       },
       navigateToObjects: h.navigateToObjects,
     }),
@@ -457,6 +482,67 @@ describe('DeviceViewer', () => {
     )
 
     expect(screen.queryByRole('button', { name: /open terminal/i })).toBeNull()
+  })
+
+  it('retires a Device via unlinkDevice and RetireDeviceOp', async () => {
+    currentState = {
+      peerId: '12D3KooWDevice',
+      label: 'Build Host',
+      setupState: DeviceSetupState.DEVICE_SESSION_READY,
+      capabilities: [],
+    }
+    renderDevice()
+
+    fireEvent.click(screen.getByRole('button', { name: /^retire$/i }))
+    fireEvent.click(screen.getByRole('button', { name: /confirm retire/i }))
+
+    await waitFor(() =>
+      expect(h.unlinkDevice).toHaveBeenCalledWith('12D3KooWDevice'),
+    )
+    await waitFor(() =>
+      expect(h.applyWorldOp).toHaveBeenCalledWith(
+        RetireDeviceOpTypeID,
+        expect.any(Uint8Array),
+        '',
+      ),
+    )
+    const opData: unknown = h.applyWorldOp.mock.calls[0]?.[1]
+    if (!(opData instanceof Uint8Array)) {
+      throw new Error('expected retire op bytes')
+    }
+    const op = RetireDeviceOp.fromBinary(opData)
+    expect(op.objectKey).toBe('devices/build-host')
+  })
+
+  it('hides capability actions on a revoked Device and purges on confirmation', async () => {
+    currentState = {
+      peerId: '12D3KooWDevice',
+      label: 'Build Host',
+      setupState: DeviceSetupState.REVOKED,
+      capabilities: [
+        {
+          id: 'terminal',
+          kind: 'remote-shell',
+          label: 'Terminal',
+          state: DeviceCapabilityState.ACTIVE,
+        },
+      ],
+    }
+    renderDevice()
+
+    expect(screen.queryByRole('button', { name: /open terminal/i })).toBeNull()
+    expect(
+      screen
+        .getAllByRole('status')
+        .some((el) => /revoked/i.test(el.textContent ?? '')),
+    ).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: /^purge$/i }))
+    fireEvent.click(screen.getByRole('button', { name: /confirm purge/i }))
+
+    await waitFor(() =>
+      expect(h.deleteObject).toHaveBeenCalledWith('devices/build-host'),
+    )
   })
 
   it('offers Retry when the stream ends without a device', () => {

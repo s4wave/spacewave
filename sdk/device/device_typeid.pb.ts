@@ -5,6 +5,7 @@ import {
   Device,
   ComputersDashboard,
   CreateComputersDashboardOp,
+  RetireDeviceOp,
 } from './device.pb.js'
 
 // DeviceTypeID is the type ID of Device.
@@ -16,9 +17,13 @@ export const ComputersDashboardTypeID = 'spacewave/computers'
 // CreateComputersDashboardOpTypeID is the type ID of CreateComputersDashboardOp.
 export const CreateComputersDashboardOpTypeID = 'spacewave/computers/create'
 
+// RetireDeviceOpTypeID is the type ID of RetireDeviceOp.
+export const RetireDeviceOpTypeID = 'spacewave/device/retire'
+
 // DeviceTypes lists the typed messages of device.proto.
 export const DeviceTypes = [
   { id: DeviceTypeID, message: Device },
   { id: ComputersDashboardTypeID, message: ComputersDashboard },
   { id: CreateComputersDashboardOpTypeID, message: CreateComputersDashboardOp },
+  { id: RetireDeviceOpTypeID, message: RetireDeviceOp },
 ] as const

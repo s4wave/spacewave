@@ -18,8 +18,11 @@ import {
 } from '@s4wave/sdk/terminal/terminal.pb.js'
 import { keysWorld } from '@s4wave/web/test/world-query.js'
 
+import type { SshDelegateCandidate } from './ssh-route.js'
+
 const h = vi.hoisted(() => ({
   isDesktop: true,
+  delegates: [] as SshDelegateCandidate[],
   streamRetry: vi.fn(),
   applyWorldOp: vi.fn().mockResolvedValue({ seqno: 1n, sysErr: false }),
   deleteObject: vi.fn().mockResolvedValue({ deleted: true }),
@@ -54,6 +57,10 @@ function defaultState(): SshHost {
 }
 
 let currentState: SshHost | undefined = defaultState()
+
+vi.mock('./useSshDelegates.js', () => ({
+  useSshDelegates: () => h.delegates,
+}))
 
 vi.mock('@aptre/bldr', () => ({
   get isDesktop() {
@@ -100,6 +107,7 @@ import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.
 describe('SshHostViewer', () => {
   beforeEach(() => {
     h.isDesktop = true
+    h.delegates = []
     currentState = defaultState()
     h.deleteObject.mockClear()
     h.objects = [{ objectKey: 'terminal/prod-ssh-terminal-1' }]
@@ -263,6 +271,58 @@ describe('SshHostViewer', () => {
         /SSH terminals need the Spacewave desktop app or an online Device/i,
       ).length,
     ).toBeGreaterThan(0)
+  })
+
+  it('opens a delegated browser SSH terminal through an online ssh-client Device', async () => {
+    h.isDesktop = false
+    h.delegates = [
+      {
+        deviceObjectKey: 'devices/forge',
+        devicePeerId: 'peer-forge',
+        deviceLabel: 'Forge Box',
+      },
+    ]
+    render(
+      <SshHostViewer
+        objectInfo={{
+          info: {
+            case: 'worldObjectInfo',
+            value: {
+              objectKey: 'hosts/prod',
+              objectType: 'spacewave/ssh-host',
+            },
+          },
+        }}
+        worldState={{
+          value: null,
+          loading: false,
+          error: null,
+          retry: vi.fn(),
+        }}
+      />,
+    )
+
+    expect(screen.getByText('SSH connects through Forge Box.')).toBeTruthy()
+    const btn = screen.getByRole('button', { name: /open terminal/i })
+    expect(btn.getAttribute('aria-disabled')).not.toBe('true')
+
+    fireEvent.click(btn)
+    await waitFor(() =>
+      expect(h.applyWorldOp).toHaveBeenCalledWith(
+        CreateTerminalOpTypeID,
+        expect.any(Uint8Array),
+        '',
+      ),
+    )
+    const opData: unknown = h.applyWorldOp.mock.calls[0]?.[1]
+    if (!(opData instanceof Uint8Array)) {
+      throw new Error('expected terminal op bytes')
+    }
+    const op = CreateTerminalOp.fromBinary(opData)
+    expect(op.targetKind).toBe(TerminalTargetKind.SSH_HOST)
+    expect(op.sshHostObjectKey).toBe('hosts/prod')
+    expect(op.delegateDeviceObjectKey).toBe('devices/forge')
+    expect(op.delegateDevicePeerId).toBe('peer-forge')
   })
 
   it('removes an SSH Host and deletes linked Secrets only when opted in', async () => {

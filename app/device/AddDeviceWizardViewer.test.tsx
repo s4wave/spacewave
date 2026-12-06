@@ -247,6 +247,10 @@ function wizardStateResult() {
   }
 }
 
+vi.mock('./useSshDelegates.js', () => ({
+  useSshDelegates: () => [],
+}))
+
 vi.mock('@aptre/bldr', () => ({
   get isDesktop() {
     return h.isDesktop

@@ -79,11 +79,8 @@ import {
   readSshHostsMade,
   type SshHostMade,
 } from './ssh-host-made.js'
-import {
-  resolveSshRoute,
-  type SshDelegateCandidate,
-  type SshRoute,
-} from './ssh-route.js'
+import { resolveSshRoute, type SshRoute } from './ssh-route.js'
+import { useSshDelegates } from './useSshDelegates.js'
 import { WizardLoading } from '@s4wave/app/wizard/WizardLoading.js'
 import { CreateSshHostOpTypeID } from '@s4wave/sdk/sshhost/sshhost_typeid.pb.js'
 import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
@@ -225,7 +222,7 @@ function useAddDeviceWizardController(props: ObjectViewerComponentProps) {
   const sshAuthMode = sshConfig.authMode ?? 'password'
   const sshSetupMode = sshConfig.setupMode ?? 'host'
   const isSshInstallMode = mode === 'ssh' && sshSetupMode === 'install-agent'
-  const sshDelegates = useMemo<SshDelegateCandidate[]>(() => [], [])
+  const sshDelegates = useSshDelegates(spaceWorldResource)
   const sshRoute = useMemo(
     () => resolveSshRoute(isDesktop, sshDelegates),
     [sshDelegates],
@@ -499,6 +496,14 @@ function useAddDeviceWizardController(props: ObjectViewerComponentProps) {
         hostObjectKey: made.hostObjectKey,
         world: ws.spaceWorld,
         objectKey: `${made.hostObjectKey}-terminal`,
+        delegateDeviceObjectKey:
+          sshRoute.kind === 'delegated'
+            ? sshRoute.delegate.deviceObjectKey
+            : undefined,
+        delegateDevicePeerId:
+          sshRoute.kind === 'delegated'
+            ? sshRoute.delegate.devicePeerId
+            : undefined,
       })
       if (!terminal) return ''
       try {
@@ -519,7 +524,7 @@ function useAddDeviceWizardController(props: ObjectViewerComponentProps) {
       }
       return terminal.objectKey
     },
-    [readSshHostMade, ws],
+    [readSshHostMade, sshRoute, ws],
   )
 
   // Adding an SSH Host writes its credential Secrets and host, then reads

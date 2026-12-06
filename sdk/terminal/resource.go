@@ -461,6 +461,11 @@ func (r *TerminalResource) currentState() *Terminal {
 }
 
 func (r *TerminalResource) updateState(ctx context.Context, state TerminalSessionState, status, errMessage string) error {
+	// Skip durable Terminal updates when running a stateless delegated stream.
+	if r.objKey == "" {
+		return nil
+	}
+
 	// Prepare and validate the updated Terminal session record.
 	current := r.currentState()
 	updated := current.CloneVT()

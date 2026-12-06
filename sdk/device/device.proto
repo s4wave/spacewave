@@ -292,6 +292,17 @@ message CreateComputersDashboardOp {
   .google.protobuf.Timestamp timestamp = 3;
 }
 
+// RetireDeviceOp marks a Device object as retired and revoked while retaining
+// its World record for history.
+message RetireDeviceOp {
+  option (typeid.id) = "spacewave/device/retire";
+
+  // ObjectKey is the Device World object key to retire.
+  string object_key = 1;
+  // Timestamp is when the Device was retired.
+  .google.protobuf.Timestamp timestamp = 2;
+}
+
 service DeviceResourceService {
   rpc WatchDeviceState(WatchDeviceStateRequest) returns (stream WatchDeviceStateResponse);
   rpc WatchDeviceAvailability(WatchDeviceAvailabilityRequest) returns (stream DeviceAvailability);
