@@ -227,10 +227,11 @@ func runBrowserCopyFixture(t *testing.T, instanceKey string) {
 		t.Fatal(err.Error())
 	}
 
-	// Expose the host mux on the host bus under the web-worker server identity,
-	// exactly as host/web does, and route the plugin's host client through a
-	// bus invoker carrying that identity.
-	workerServerID := "web-worker/" + bldr_plugin.PluginServerID("bldr-materializer", instanceKey)
+	// Expose the host mux on the host bus under the web-worker server identity
+	// (including the browser worker's //generation/<hash> suffix), exactly as
+	// host/web does, and route the plugin's host client through a bus invoker
+	// carrying that identity.
+	workerServerID := "web-worker/" + bldr_plugin.PluginServerID("bldr-materializer", instanceKey) + "//generation/4XTTMtestgen"
 	rpcServiceCtrl := bifrost_rpc.NewRpcServiceController(
 		controller.NewInfo("test-web-worker-rpc-host", Version, "rpc host for plugin"),
 		func(_ context.Context, _ func()) (srpc.Invoker, func(), error) {

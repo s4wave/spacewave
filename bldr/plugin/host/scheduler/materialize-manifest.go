@@ -78,12 +78,14 @@ func (c *Controller) materializeManifest(
 
 	// Accept the plugin's direct server identity and, when the plugin runs in
 	// a browser worker, the exact web-worker identity carrying the scheduler's
-	// instance key. Both alternatives are anchored and fully escaped.
+	// instance key (with optional generation suffix). Both alternatives are
+	// anchored and fully escaped.
+	workerPrefix := regexp.QuoteMeta("web-worker/" + bldr_plugin.PluginServerID(pluginID, c.conf.GetInstanceKey()))
 	serverIDRe := regexp.MustCompile(
 		"^(" +
 			regexp.QuoteMeta(bldr_plugin.PluginServerID(pluginID, "")) +
 			"|" +
-			regexp.QuoteMeta("web-worker/"+bldr_plugin.PluginServerID(pluginID, c.conf.GetInstanceKey())) +
+			workerPrefix + `(//generation/[^/]+)?` +
 			")$",
 	)
 	storeCtrl := bifrost_rpc.NewRpcServiceController(
