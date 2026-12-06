@@ -14,7 +14,10 @@
  *     mkdir, unlink, rmdir, rename, readlink, setattr/truncate, read_folio,
  *     write_begin/write_end, writepages, fsync).
  */
+#include <crypto/hash.h>
 #include <linux/backing-dev.h>
+#include <linux/bio.h>
+#include <linux/blkdev.h>
 #include <linux/file.h>
 #include <linux/fs.h>
 #include <linux/fs_context.h>
@@ -47,9 +50,15 @@ struct s4fs_pending {
 	bool completed;
 };
 
+struct s4fs_extent_entry {
+	struct list_head list;
+	struct s4fs_extent_arg arg;
+};
+
 struct s4fs_channel {
 	refcount_t refcnt;
 	spinlock_t lock;
+	spinlock_t ext_lock;
 	struct mutex sq_mutex;
 	bool ready;
 	bool ring_enabled;
@@ -58,6 +67,15 @@ struct s4fs_channel {
 	u64 next_id;
 	struct s4fs_ring *ring;
 	size_t ring_size;
+	struct file *backing_file;
+	struct crypto_shash *sha256_tfm;
+	struct list_head extents;
+	atomic64_t active_extents;
+	atomic64_t ring_requests;
+	atomic64_t ring_readpages;
+	atomic64_t direct_bio_hits;
+	atomic64_t direct_bio_bytes;
+	atomic64_t direct_bio_hash_errors;
 	struct list_head queued;
 	struct list_head inflight;
 	wait_queue_head_t poll_wq;
@@ -82,9 +100,35 @@ static void s4fs_chan_get(struct s4fs_channel *chan)
 	refcount_inc(&chan->refcnt);
 }
 
+static void s4fs_extents_clear(struct s4fs_channel *chan, u64 target_ino)
+{
+	struct s4fs_extent_entry *e, *tmp;
+	unsigned long flags;
+	LIST_HEAD(dead);
+
+	spin_lock_irqsave(&chan->ext_lock, flags);
+	list_for_each_entry_safe(e, tmp, &chan->extents, list) {
+		if (target_ino == 0 || e->arg.inode == target_ino) {
+			list_move(&e->list, &dead);
+			atomic64_dec(&chan->active_extents);
+		}
+	}
+	spin_unlock_irqrestore(&chan->ext_lock, flags);
+
+	list_for_each_entry_safe(e, tmp, &dead, list) {
+		list_del(&e->list);
+		kfree(e);
+	}
+}
+
 static void s4fs_chan_put(struct s4fs_channel *chan)
 {
 	if (chan && refcount_dec_and_test(&chan->refcnt)) {
+		s4fs_extents_clear(chan, 0);
+		if (chan->backing_file)
+			fput(chan->backing_file);
+		if (chan->sha256_tfm)
+			crypto_free_shash(chan->sha256_tfm);
 		if (chan->ring)
 			vfree(chan->ring);
 		kfree(chan);
@@ -136,8 +180,161 @@ static void s4fs_chan_drain(struct s4fs_channel *chan)
 		complete(&p->done);
 	}
 	spin_unlock_irqrestore(&chan->lock, flags);
+	s4fs_extents_clear(chan, 0);
 	wake_up_interruptible_all(&chan->poll_wq);
 	wake_up_interruptible_all(&chan->ring_wq);
+}
+
+static int s4fs_bio_read_buf(struct file *backing, u64 disk_off, void *buf, u32 len)
+{
+	struct inode *bi = file_inode(backing);
+	loff_t pos = disk_off;
+	ssize_t n;
+
+	/* Use direct block-layer bio when backing is a sector-aligned block device. */
+	if (S_ISBLK(bi->i_mode) && (disk_off & 511) == 0 && (len & 511) == 0 && len > 0) {
+		unsigned int nr_pages = (len + PAGE_SIZE - 1) >> PAGE_SHIFT;
+		struct page **pages;
+		struct bio *bio;
+		unsigned int i;
+		u32 remain = len, off = 0;
+		int err;
+
+		pages = kcalloc(nr_pages, sizeof(*pages), GFP_KERNEL);
+		if (!pages)
+			return -ENOMEM;
+		bio = bio_alloc(I_BDEV(backing->f_mapping->host), nr_pages, REQ_OP_READ, GFP_KERNEL);
+		if (!bio) {
+			kfree(pages);
+			return -ENOMEM;
+		}
+		bio->bi_iter.bi_sector = disk_off >> 9;
+
+		for (i = 0; i < nr_pages; i++) {
+			u32 chunk = min_t(u32, remain, PAGE_SIZE);
+
+			pages[i] = alloc_page(GFP_KERNEL);
+			if (!pages[i]) {
+				err = -ENOMEM;
+				goto out_bio;
+			}
+			if (bio_add_page(bio, pages[i], chunk, 0) != chunk) {
+				err = -EIO;
+				goto out_bio;
+			}
+			remain -= chunk;
+		}
+
+		err = submit_bio_wait(bio);
+		if (!err) {
+			remain = len;
+			for (i = 0; i < nr_pages; i++) {
+				u32 chunk = min_t(u32, remain, PAGE_SIZE);
+				void *kaddr = kmap_local_page(pages[i]);
+
+				memcpy((u8 *)buf + off, kaddr, chunk);
+				kunmap_local(kaddr);
+				off += chunk;
+				remain -= chunk;
+			}
+		}
+out_bio:
+		bio_put(bio);
+		for (i = 0; i < nr_pages; i++) {
+			if (pages[i])
+				__free_page(pages[i]);
+		}
+		kfree(pages);
+		return err;
+	}
+
+	/* File-backed fallback still executes 100% inside the kernel. */
+	n = kernel_read(backing, buf, len, &pos);
+	if (n < 0)
+		return (int)n;
+	if ((u32)n < len)
+		return -EIO;
+	return 0;
+}
+
+static int s4fs_try_direct_read(struct s4fs_channel *chan, u64 ino, u64 file_off,
+				void *dst, u32 want, u32 *out_len)
+{
+	struct s4fs_extent_arg ext;
+	struct s4fs_extent_entry *e;
+	struct file *backing = NULL;
+	unsigned long flags;
+	bool found = false;
+	u8 *ext_buf;
+	u32 slice_off, slice_len;
+	int err;
+
+	if (!chan || atomic64_read(&chan->active_extents) == 0)
+		return -ENOENT;
+
+	spin_lock_irqsave(&chan->ext_lock, flags);
+	if (chan->backing_file) {
+		list_for_each_entry(e, &chan->extents, list) {
+			if (e->arg.inode == ino &&
+			    file_off >= e->arg.file_offset &&
+			    file_off < e->arg.file_offset + e->arg.length) {
+				ext = e->arg;
+				backing = get_file(chan->backing_file);
+				found = true;
+				break;
+			}
+		}
+	}
+	spin_unlock_irqrestore(&chan->ext_lock, flags);
+
+	if (!found)
+		return -ENOENT;
+	if (ext.length == 0 || ext.length > S4FS_MAX_PAGE_DATA) {
+		fput(backing);
+		return -EIO;
+	}
+
+	ext_buf = kvmalloc(ext.length, GFP_KERNEL);
+	if (!ext_buf) {
+		fput(backing);
+		return -ENOMEM;
+	}
+
+	err = s4fs_bio_read_buf(backing, ext.disk_offset, ext_buf, ext.length);
+	fput(backing);
+	if (err) {
+		kvfree(ext_buf);
+		return err;
+	}
+
+	if (ext.flags & S4FS_EXTENT_FLAG_VERIFY_SHA256) {
+		u8 digest[32];
+
+		if (!chan->sha256_tfm) {
+			kvfree(ext_buf);
+			return -EIO;
+		}
+		{
+			SHASH_DESC_ON_STACK(desc, chan->sha256_tfm);
+			desc->tfm = chan->sha256_tfm;
+			err = crypto_shash_digest(desc, ext_buf, ext.length, digest);
+		}
+		if (err || memcmp(digest, ext.expected_hash, 32) != 0) {
+			atomic64_inc(&chan->direct_bio_hash_errors);
+			kvfree(ext_buf);
+			return -EIO;
+		}
+	}
+
+	slice_off = (u32)(file_off - ext.file_offset);
+	slice_len = min_t(u32, want, ext.length - slice_off);
+	memcpy(dst, ext_buf + slice_off, slice_len);
+	kvfree(ext_buf);
+
+	*out_len = slice_len;
+	atomic64_inc(&chan->direct_bio_hits);
+	atomic64_add(slice_len, &chan->direct_bio_bytes);
+	return 0;
 }
 
 static int s4fs_submit_ring(struct s4fs_channel *chan, const struct s4fs_req *in,
@@ -198,6 +395,9 @@ static int s4fs_submit_ring(struct s4fs_channel *chan, const struct s4fs_req *in
 		slot->gen = p->req.gen;
 	}
 	ring->hdr.sq_submitted++;
+	atomic64_inc(&chan->ring_requests);
+	if (in->op == S4FS_OP_READPAGE)
+		atomic64_inc(&chan->ring_readpages);
 	smp_store_release(&ring->hdr.sq_tail, tail + 1);
 	mutex_unlock(&chan->sq_mutex);
 
@@ -275,7 +475,9 @@ static int s4fs_dev_open(struct inode *inode, struct file *file)
 
 	refcount_set(&chan->refcnt, 1);
 	spin_lock_init(&chan->lock);
+	spin_lock_init(&chan->ext_lock);
 	mutex_init(&chan->sq_mutex);
+	INIT_LIST_HEAD(&chan->extents);
 	INIT_LIST_HEAD(&chan->queued);
 	INIT_LIST_HEAD(&chan->inflight);
 	init_waitqueue_head(&chan->poll_wq);
@@ -529,6 +731,71 @@ static long s4fs_dev_ioctl(struct file *file, unsigned int cmd, unsigned long ar
 		wake_up_interruptible_all(&chan->ring_wq);
 		return 0;
 	}
+	case S4FS_IOC_SET_BACKING_FD: {
+		__s32 fd;
+		struct file *f, *old;
+
+		if (copy_from_user(&fd, (void __user *)arg, sizeof(fd)))
+			return -EFAULT;
+		f = fget(fd);
+		if (!f)
+			return -EBADF;
+		mutex_lock(&chan->sq_mutex);
+		if (!chan->sha256_tfm) {
+			struct crypto_shash *tfm = crypto_alloc_shash("sha256", 0, 0);
+			if (!IS_ERR(tfm))
+				chan->sha256_tfm = tfm;
+		}
+		spin_lock_irqsave(&chan->ext_lock, flags);
+		old = chan->backing_file;
+		chan->backing_file = f;
+		spin_unlock_irqrestore(&chan->ext_lock, flags);
+		mutex_unlock(&chan->sq_mutex);
+		if (old)
+			fput(old);
+		return 0;
+	}
+	case S4FS_IOC_SET_EXTENT: {
+		struct s4fs_extent_entry *entry;
+
+		entry = kzalloc(sizeof(*entry), GFP_KERNEL);
+		if (!entry)
+			return -ENOMEM;
+		if (copy_from_user(&entry->arg, (void __user *)arg, sizeof(entry->arg))) {
+			kfree(entry);
+			return -EFAULT;
+		}
+		if (entry->arg.length == 0 || entry->arg.length > S4FS_MAX_PAGE_DATA) {
+			kfree(entry);
+			return -EINVAL;
+		}
+		spin_lock_irqsave(&chan->ext_lock, flags);
+		list_add_tail(&entry->list, &chan->extents);
+		atomic64_inc(&chan->active_extents);
+		spin_unlock_irqrestore(&chan->ext_lock, flags);
+		return 0;
+	}
+	case S4FS_IOC_INVALIDATE_EXTENTS: {
+		__u64 target_ino = 0;
+
+		if (copy_from_user(&target_ino, (void __user *)arg, sizeof(target_ino)))
+			return -EFAULT;
+		s4fs_extents_clear(chan, target_ino);
+		return 0;
+	}
+	case S4FS_IOC_STATS: {
+		struct s4fs_stats st;
+
+		st.ring_requests = atomic64_read(&chan->ring_requests);
+		st.ring_readpages = atomic64_read(&chan->ring_readpages);
+		st.direct_bio_hits = atomic64_read(&chan->direct_bio_hits);
+		st.direct_bio_bytes = atomic64_read(&chan->direct_bio_bytes);
+		st.direct_bio_hash_errors = atomic64_read(&chan->direct_bio_hash_errors);
+		st.active_extents = atomic64_read(&chan->active_extents);
+		if (copy_to_user((void __user *)arg, &st, sizeof(st)))
+			return -EFAULT;
+		return 0;
+	}
 	default:
 		return -ENOTTY;
 	}
@@ -574,7 +841,22 @@ static int s4fs_read_folio(struct file *file, struct folio *folio)
 	req->op = S4FS_OP_READPAGE;
 	req->size = min_t(u32, folio_size(folio), S4FS_MAX_PAGE_DATA);
 
-	err = s4fs_submit(inode->i_sb, req, resp);
+	{
+		u32 direct_len = 0;
+		int derr = s4fs_try_direct_read(inode->i_sb->s_fs_info,
+						req->inode, req->offset,
+						resp->data, req->size, &direct_len);
+		if (derr == 0) {
+			resp->flags = S4FS_FLAG_CACHEABLE;
+			resp->data_len = direct_len;
+			err = 0;
+		} else if (derr != -ENOENT) {
+			err = derr;
+			resp->flags = 0;
+		} else {
+			err = s4fs_submit(inode->i_sb, req, resp);
+		}
+	}
 	if (err || !(resp->flags & S4FS_FLAG_CACHEABLE)) {
 		kvfree(req);
 		kvfree(resp);
@@ -641,7 +923,22 @@ static void s4fs_readahead(struct readahead_control *rac)
 		req->offset = start_pos;
 		req->op = S4FS_OP_READPAGE;
 		req->size = total;
-		err = s4fs_submit(inode->i_sb, req, resp);
+		{
+			u32 direct_len = 0;
+			int derr = s4fs_try_direct_read(inode->i_sb->s_fs_info,
+							req->inode, req->offset,
+							resp->data, req->size, &direct_len);
+			if (derr == 0) {
+				resp->flags = S4FS_FLAG_CACHEABLE;
+				resp->data_len = direct_len;
+				err = 0;
+			} else if (derr != -ENOENT) {
+				err = derr;
+				resp->flags = 0;
+			} else {
+				err = s4fs_submit(inode->i_sb, req, resp);
+			}
+		}
 		for (i = 0; i < batch; i++) {
 			struct folio *f = folios[i];
 			size_t flen = folio_size(f);

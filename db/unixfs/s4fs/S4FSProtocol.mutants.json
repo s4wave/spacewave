@@ -23,8 +23,8 @@
     "name": "malformed block read error still populates page cache",
     "replace": [
       [
-        "  /\\ reqState' = [reqState EXCEPT ![r] = \"err\"]\n  /\\ UNCHANGED <<session, gen, sqCount, reqOp, reqGen, cached, dirty, durable>>",
-        "  /\\ reqState' = [reqState EXCEPT ![r] = \"err\"]\n  /\\ cached' = [cached EXCEPT ![r] = TRUE]\n  /\\ UNCHANGED <<session, gen, sqCount, reqOp, reqGen, dirty, durable>>"
+        "  /\\ reqState' = [reqState EXCEPT ![r] = \"err\"]\n  /\\ UNCHANGED <<session, gen, sqCount, pinned, extentMapped, compacted, reqOp, reqGen, cached, dirty, durable>>",
+        "  /\\ reqState' = [reqState EXCEPT ![r] = \"err\"]\n  /\\ cached' = [cached EXCEPT ![r] = TRUE]\n  /\\ UNCHANGED <<session, gen, sqCount, pinned, extentMapped, compacted, reqOp, reqGen, dirty, durable>>"
       ]
     ],
     "expect": "ErrNeverCaches"
@@ -68,5 +68,35 @@
       ]
     ],
     "expect": "RingBounded"
+  },
+  {
+    "name": "kernel registers extent without chunk pin",
+    "replace": [
+      [
+        "RegisterExtent ==\n  /\\ session = \"ready\"\n  /\\ pinned\n",
+        "RegisterExtent ==\n  /\\ session = \"ready\"\n"
+      ]
+    ],
+    "expect": "ExtentRequiresPin"
+  },
+  {
+    "name": "unpinning chunk while kernel still holds extent map",
+    "replace": [
+      [
+        "UnpinChunk ==\n  /\\ pinned\n  /\\ ~extentMapped\n",
+        "UnpinChunk ==\n  /\\ pinned\n"
+      ]
+    ],
+    "expect": "ExtentRequiresPin"
+  },
+  {
+    "name": "s4db compaction relocates chunk while pinned",
+    "replace": [
+      [
+        "CompactChunk ==\n  /\\ ~pinned\n  /\\ ~extentMapped\n",
+        "CompactChunk ==\n  /\\ ~extentMapped\n"
+      ]
+    ],
+    "expect": "CompactionNeverWhilePinned"
   }
 ]

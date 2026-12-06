@@ -64,6 +64,10 @@ func main() {
 		finish(os_container.RunNamespaceTrial(context.Background(), os.Args[2], os.Args[3]))
 		return
 	}
+	if len(os.Args) == 4 && os.Args[1] == "direct-bio-trial" {
+		finish(boot.RunDirectBioTrial(context.Background(), os.Args[2], os.Args[3]))
+		return
+	}
 
 	// Run a store command, which neither boots nor mounts.
 	if len(os.Args) >= 2 {
