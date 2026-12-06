@@ -155,7 +155,7 @@ export function buildCBW(
   transferLength: number,
   directionIn: boolean,
   cdb: Uint8Array,
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   // Populate the CBW header fields in little-endian order followed by the SCSI CDB.
   const buf = new Uint8Array(CBW_LENGTH)
   const view = new DataView(buf.buffer)
@@ -350,7 +350,7 @@ async function scsiWrite(
   eps: WebUSBStorageEndpoints,
   tag: number,
   cdb: Uint8Array,
-  payload: Uint8Array,
+  payload: Uint8Array<ArrayBuffer>,
 ): Promise<void> {
   // Send CBW, stream the data-out payload, and verify the trailing CSW.
   const cbwRes = await device.transferOut(

@@ -497,13 +497,9 @@ function useAddDeviceWizardController(props: ObjectViewerComponentProps) {
         world: ws.spaceWorld,
         objectKey: `${made.hostObjectKey}-terminal`,
         delegateDeviceObjectKey:
-          sshRoute.kind === 'delegated'
-            ? sshRoute.delegate.deviceObjectKey
-            : undefined,
+          sshRoute.kind === 'delegated' ? sshRoute.deviceObjectKey : undefined,
         delegateDevicePeerId:
-          sshRoute.kind === 'delegated'
-            ? sshRoute.delegate.devicePeerId
-            : undefined,
+          sshRoute.kind === 'delegated' ? sshRoute.devicePeerId : undefined,
       })
       if (!terminal) return ''
       try {

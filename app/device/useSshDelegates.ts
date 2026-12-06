@@ -24,15 +24,15 @@ async function readOneAvailability(
   objectKey: string,
   signal: AbortSignal,
 ): Promise<SshDelegateCandidate | null> {
-  if (typeof world.accessTypedHandle !== 'function') return null
   let handle: DeviceHandle | undefined
   try {
-    handle = await world.accessTypedHandle(
-      objectKey,
-      DeviceHandle,
-      DeviceTypeID,
-      signal,
-    )
+    const access = await world.accessTypedObject(objectKey, signal)
+    const ref = world.getResourceRef().createRef(access.resourceId)
+    if (access.typeId !== DeviceTypeID) {
+      ref.release()
+      return null
+    }
+    handle = new DeviceHandle(ref)
     for await (const availability of handle.watchDeviceAvailability(signal)) {
       if (
         isSelectableSshDelegate(availability) &&
@@ -49,7 +49,7 @@ async function readOneAvailability(
   } catch {
     return null
   } finally {
-    await handle?.dispose().catch(() => {})
+    handle?.release()
   }
   return null
 }
