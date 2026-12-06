@@ -263,7 +263,7 @@ func parseSinceBlockSet(sinceRef string) map[string]struct{} {
 		return nil
 	}
 	out := make(map[string]struct{})
-	for _, part := range strings.Split(strings.TrimPrefix(sinceRef, "blocks:"), ",") {
+	for part := range strings.SplitSeq(strings.TrimPrefix(sinceRef, "blocks:"), ",") {
 		if trimmed := strings.TrimSpace(part); trimmed != "" {
 			out[trimmed] = struct{}{}
 		}

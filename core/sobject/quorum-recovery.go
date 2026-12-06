@@ -173,8 +173,8 @@ func ParseQuorumRecoveryShare(share string) (crypto.PrivKey, error) {
 	if trimmed == "" {
 		return nil, errors.New("empty recovery share")
 	}
-	if strings.HasPrefix(trimmed, quorumRecoverySharePrefix) {
-		raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(trimmed, quorumRecoverySharePrefix))
+	if after, ok := strings.CutPrefix(trimmed, quorumRecoverySharePrefix); ok {
+		raw, err := base64.RawURLEncoding.DecodeString(after)
 		if err != nil {
 			return nil, errors.Wrap(err, "decode recovery share")
 		}
