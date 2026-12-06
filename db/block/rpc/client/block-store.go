@@ -173,6 +173,7 @@ func (v *BlockStore) PutBlockBatch(ctx context.Context, entries []*block.PutBatc
 			Ref:       entry.Ref,
 			Data:      entry.Data,
 			Refs:      entry.Refs,
+			HeldRefs:  entry.HeldRefs,
 			RefsKnown: entry.RefsKnown,
 			Tombstone: entry.Tombstone,
 		}

@@ -97,9 +97,9 @@ func PutBlock(ctx context.Context, bk interface {
 	if err != nil {
 		return nil, false, err
 	}
-	refs, err := ExtractBlockRefs(b)
+	edges, err := ExtractEdges(b)
 	if err != nil {
 		return nil, false, err
 	}
-	return bk.PutBlock(ctx, dat, &PutOpts{Refs: refs, RefsKnown: true})
+	return bk.PutBlock(ctx, dat, &PutOpts{Refs: edges.Walk, HeldRefs: edges.Held, RefsKnown: true})
 }

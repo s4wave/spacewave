@@ -431,5 +431,5 @@ func putEntry(data []byte, opts *block.PutOpts, hashType hash.HashType) (*block.
 			return nil, err
 		}
 	}
-	return &block.PutBatchEntry{Ref: ref, Data: data, Refs: opts.GetRefs(), RefsKnown: opts.GetRefsKnown()}, nil
+	return &block.PutBatchEntry{Ref: ref, Data: data, Refs: opts.GetRefs(), HeldRefs: opts.GetHeldRefs(), RefsKnown: opts.GetRefsKnown()}, nil
 }

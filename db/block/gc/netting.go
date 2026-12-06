@@ -300,14 +300,16 @@ func (n *netting) write(ctx context.Context) error {
 
 	// Write each node.
 	for i, nd := range nodes {
-		holders0, ripe0 := uint64(1), uint64(0)
+		holders0, ripe0, revoking0 := uint64(1), uint64(0), false
 		if found[i] {
 			var err error
-			if holders0, ripe0, err = decodeHolders(values[i]); err != nil {
+			if revRipe, ok := decodeRevokeRecord(values[i]); ok {
+				holders0, ripe0, revoking0 = 1, revRipe, true
+			} else if holders0, ripe0, err = decodeHolders(values[i]); err != nil {
 				return err
 			}
 		}
-		if err := n.writeNode(ctx, nd, holders0, ripe0); err != nil {
+		if err := n.writeNode(ctx, nd, holders0, ripe0, revoking0); err != nil {
 			return err
 		}
 	}
@@ -320,9 +322,9 @@ func (n *netting) write(ctx context.Context) error {
 	return n.rec.SetState(ctx, n.state)
 }
 
-// writeNode writes the records of nd, whose count record held holders0 and
-// ripe0, that its delta changes.
-func (n *netting) writeNode(ctx context.Context, nd *node, holders0, ripe0 uint64) error {
+// writeNode writes the records of nd, whose count record held holders0,
+// ripe0, and whether it was a queued format 13 revocation, that its delta changes.
+func (n *netting) writeNode(ctx context.Context, nd *node, holders0, ripe0 uint64, revoking0 bool) error {
 	// Apply the delta, keeping an underflow with one holder.
 	sum := int64(holders0) + nd.delta //nolint:gosec // counts stay far below the int64 range.
 	if sum < 0 {
@@ -348,10 +350,22 @@ func (n *netting) writeNode(ctx context.Context, nd *node, holders0, ripe0 uint6
 	}
 
 	// A front block a down leaves at one holder may be an unborn block that
-	// nothing references any more, which only the reference scan pops.
-	if holders == 1 && nd.delta < 0 {
-		if err := n.wakeUnreferenced(ctx, nd.key); err != nil {
-			return err
+	// nothing references any more, which only the reference scan pops. On a
+	// format 13 store, an unlisted block with a Foreign, peer-held, or pending
+	// record also queues a revocation entry at the current up head.
+	var revoking bool
+	var revokeRipe uint64
+	if holders == 1 && (nd.delta < 0 || (revoking0 && nd.raised)) {
+		if nd.delta < 0 {
+			if err := n.wakeUnreferenced(ctx, nd.key); err != nil {
+				return err
+			}
+		}
+		if n.rec.HeldFormat() {
+			var err error
+			if revoking, revokeRipe, err = n.planUnowedRevocation(ctx, nd.key); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -380,6 +394,8 @@ func (n *netting) writeNode(ctx context.Context, nd *node, holders0, ripe0 uint6
 		if holders0 != 0 {
 			n.res.Queued++
 		}
+	} else if revoking {
+		ripe = revokeRipe
 	}
 
 	// A block that leaves zero while Open leaves the park and the run the
@@ -394,20 +410,26 @@ func (n *netting) writeNode(ctx context.Context, nd *node, holders0, ripe0 uint6
 	}
 
 	// Write the count record when it changed.
-	if holders != holders0 || ripe != ripe0 {
+	if holders != holders0 || ripe != ripe0 || revoking != revoking0 {
 		n.res.Counted++
-		if err := n.rec.SetHolders(ctx, nd.ref, holders, ripe); err != nil {
+		if revoking {
+			if err := n.rec.tx.Set(ctx, n.rec.key(kindCount, nd.key), revokeRecord(ripe)); err != nil {
+				return err
+			}
+		} else if err := n.rec.SetHolders(ctx, nd.ref, holders, ripe); err != nil {
 			return err
 		}
 	}
 
-	// Move the queue entry: off once the block leaves zero or ripens again,
-	// and on once it reaches zero or receives an up there, since the Land
-	// that wrote the up dequeued it.
-	if holders0 == 0 && (holders != 0 || ripe != ripe0) {
+	// Move the queue entry: off once the block leaves zero or revocation or
+	// ripens again, and on once it reaches zero, revokes, or receives an up.
+	if (holders0 == 0 || revoking0) && (holders != holders0 || revoking != revoking0 || ripe != ripe0) {
 		if err := n.rec.tx.Delete(ctx, n.rec.queueKey(ripe0, nd.key)); err != nil {
 			return err
 		}
+	}
+	if revoking && (!revoking0 || ripe != ripe0 || nd.raised) {
+		return n.rec.enqueue(ctx, ripe, nd.key)
 	}
 	if holders == 0 && (holders0 != 0 || raised) {
 		if err := n.wakeFront(ctx, nd.key, ripe); err != nil {
@@ -416,6 +438,38 @@ func (n *netting) writeNode(ctx context.Context, nd *node, holders0, ripe0 uint6
 		return n.rec.enqueue(ctx, ripe, nd.key)
 	}
 	return nil
+}
+
+// planUnowedRevocation reports whether an unlisted format 13 block with a
+// Foreign, peer-held, or pending record should queue a revocation entry at the
+// current up head, and returns that ripe sequence.
+func (n *netting) planUnowedRevocation(ctx context.Context, key []byte) (bool, uint64, error) {
+	// Only unlisted blocks with an unowed or pending record need revocation.
+	listed, err := n.rec.listed(ctx, key)
+	if err != nil || listed {
+		return false, 0, err
+	}
+	var hasUnowed bool
+	for _, kind := range []byte{kindForeign, kindPeer, kindPending} {
+		ok, err := n.rec.tx.Exists(ctx, n.rec.key(kind, key))
+		if err != nil {
+			return false, 0, err
+		}
+		if ok {
+			hasUnowed = true
+			break
+		}
+	}
+	if !hasUnowed {
+		return false, 0, nil
+	}
+
+	// Queue at the current up head so the free slice waits for prior ups.
+	up, err := n.rec.upHead(ctx, n.state)
+	if err != nil {
+		return false, 0, err
+	}
+	return true, up, nil
 }
 
 // wakeFront ends the front scan's idle at ripe when the block at key, which

@@ -78,6 +78,10 @@ message PutOpts {
   // schedules background writes queues it behind foreground writes. The field
   // carries the mark across a process boundary, where a context does not.
   bool background = 7;
+  // HeldRefs are held-only block references (such as cross-bucket
+  // ObjectRef.RootRef) that a format 13 Volume holds for liveness without
+  // single-bucket walkers following them.
+  repeated BlockRef held_refs = 8;
 }
 
 // StoreFeature is a bitmask of native block store capabilities.

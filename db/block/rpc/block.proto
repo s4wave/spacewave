@@ -94,6 +94,8 @@ message PutBlockBatchEntry {
   bool tombstone = 4;
   // RefsKnown declares refs complete, as block.PutOpts.refs_known does.
   bool refs_known = 5;
+  // HeldRefs are outgoing cross-bucket held-only refs for GC bookkeeping.
+  repeated .block.BlockRef held_refs = 6;
 }
 
 // PutBlockBatchRequest requests to put blocks into the store as a batch.

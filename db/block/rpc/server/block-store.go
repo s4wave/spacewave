@@ -87,6 +87,7 @@ func (s *BlockStore) PutBlockBatch(
 			Ref:       entry.GetRef(),
 			Data:      entry.GetData(),
 			Refs:      entry.GetRefs(),
+			HeldRefs:  entry.GetHeldRefs(),
 			RefsKnown: entry.GetRefsKnown(),
 			Tombstone: entry.GetTombstone(),
 		})

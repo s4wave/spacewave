@@ -1,5 +1,7 @@
 package block_gc
 
+import "bytes"
+
 // kindStatus classifies each liveness record kind byte so live and retired
 // bytes live in one table and a duplicate byte fails to compile.
 type kindStatus uint8
@@ -115,3 +117,27 @@ var LegacyGraphKinds = kindsWithState(kindStatusRetiredGraph)
 // Format9Kinds are the record kinds store format 9 or older wrote that format
 // 10 neither writes nor reads, derived from kindTable.
 var Format9Kinds = kindsWithState(kindStatusRetiredFormat9)
+
+// Format13OnlyKinds are the record kinds written only on format 13 stores,
+// which a copy to format 12 omits.
+var Format13OnlyKinds = []byte{kindHeld, kindPending, kindForeign, kindPeer, kindHoleNamer}
+
+// DowngradeRecordValue rewrites a format 13 child list (listMarkHeld ->
+// listMark) or recovered hole (holeRecovered -> plain hole) for a format 12
+// copy. Other keys are returned unchanged.
+func DowngradeRecordValue(livenessPrefix, key, value []byte) []byte {
+	if !bytes.HasPrefix(key, livenessPrefix) || len(key) <= len(livenessPrefix) {
+		return value
+	}
+	switch key[len(livenessPrefix)] {
+	case kindChildren:
+		if listHasHeldMark(value) {
+			return markList(listKeys(value))
+		}
+	case kindHole:
+		if bytes.Equal(value, holeRecovered) {
+			return nil
+		}
+	}
+	return value
+}

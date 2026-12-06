@@ -85,8 +85,8 @@ func CopyReachable(ctx context.Context, src, dst kvtx.Store, keys *store_kvkey.K
 	if err != nil {
 		return err
 	}
-	if version != store_kvkey.FormatVersion {
-		return errors.Errorf("reachable copy needs store format version %d, found %d; open it to upgrade it first", store_kvkey.FormatVersion, version)
+	if version < store_kvkey.FormatVersion || version > store_kvkey.FormatReadable {
+		return errors.Errorf("reachable copy needs store format version %d to %d, found %d; open it to upgrade it first", store_kvkey.FormatVersion, store_kvkey.FormatReadable, version)
 	}
 	return copyStore(ctx, src, dst, keys, &opts, SplitOptions{}, progress)
 }
@@ -156,6 +156,23 @@ func copyStore(
 		return err
 	}
 	version = bytes.Clone(version)
+
+	// Stamp format 12 on the destination for CopyReachable when copying from
+	// format 13, dropping format 13 sidecar records so the copy opens on any
+	// build. Raw CopyStore preserves format 13 verbatim.
+	var srcVersion uint64
+	if found {
+		if v, parseErr := store_kvkey.ParseFormatVersion(version); parseErr == nil {
+			srcVersion = v
+		}
+	}
+	if reachable != nil && srcVersion >= store_kvkey.FormatHeld {
+		for _, kind := range block_gc.Format13OnlyKinds {
+			w.omit = append(w.omit, append(bytes.Clone(livenessPrefix), kind))
+		}
+		w.downgradeHeld = true
+		version = store_kvkey.MarshalFormatVersion(store_kvkey.FormatVersion)
+	}
 	if err := w.copyKeys(ctx, stx, versionKey); err != nil {
 		return err
 	}
@@ -225,6 +242,9 @@ type copyWriter struct {
 	// batch are the keys the next commit writes, holding size bytes.
 	batch []CopyKey
 	size  int
+	// downgradeHeld rewrites format 13 list marks and recovered holes to
+	// format 12 values as keys are copied.
+	downgradeHeld bool
 }
 
 // copyKeys copies every key of stx except versionKey, in commits of up to
@@ -275,6 +295,9 @@ func (w *copyWriter) copyKeys(ctx context.Context, stx kvtx.Tx, versionKey []byt
 				value, err := it.ValueCopy(nil)
 				if err != nil {
 					return err
+				}
+				if w.downgradeHeld {
+					value = block_gc.DowngradeRecordValue(livenessPrefix, key, value)
 				}
 				w.add(CopyKey{Key: key, Value: value})
 			} else if !keep {

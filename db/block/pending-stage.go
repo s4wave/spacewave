@@ -52,7 +52,7 @@ func (p *pendingStage) PutBlock(ctx context.Context, data []byte, opts *PutOpts)
 	if err != nil {
 		return nil, false, err
 	}
-	existed, err := p.putVerified(ctx, []*PutBatchEntry{{Ref: ref, Data: data, Refs: opts.GetRefs(), RefsKnown: true}})
+	existed, err := p.putVerified(ctx, []*PutBatchEntry{{Ref: ref, Data: data, Refs: opts.GetRefs(), HeldRefs: opts.GetHeldRefs(), RefsKnown: true}})
 	if err != nil {
 		return nil, false, err
 	}

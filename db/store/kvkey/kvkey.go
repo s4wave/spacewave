@@ -55,7 +55,7 @@ const FormatVersion = 12
 // FormatReadable is the highest store format version this binary can open and
 // serve. Stores at FormatVersion through FormatReadable are accepted; stores
 // above FormatReadable are refused.
-const FormatReadable = 12
+const FormatReadable = 13
 
 // FormatHeld is the store format version for format 13 held-edge records.
 const FormatHeld = 13

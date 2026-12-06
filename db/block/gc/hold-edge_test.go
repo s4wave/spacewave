@@ -249,5 +249,103 @@ func TestHoldEdgesAndSingleTxWriteOff(t *testing.T) {
 	}
 }
 
+// TestRevokeRipeUnowedCancelledByNewNamer verifies that a queued format 13
+// netting-floor revocation is cancelled when a new namer lands before the free
+// slice runs, and that an uncancelled revocation revokes the Foreign record.
+func TestRevokeRipeUnowedCancelledByNewNamer(t *testing.T) {
+	// Set up a format 13 store with a Foreign child and a queued revocation.
+	ctx := t.Context()
+	st := newHeldTestStore()
+	parent1, err := block.BuildBlockRef([]byte("rev-parent-1"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent2, err := block.BuildBlockRef([]byte("rev-parent-2"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := block.BuildBlockRef([]byte("rev-foreign"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fkey := BlockKey(foreign)
+
+	// Hold foreign via parent1, then write a revocation record at ripe=5.
+	err = st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		state := &LivenessState{
+			Generation: Generation_GENERATION_SETTLED,
+			OpenEpoch:  1,
+		}
+		if err := rec.SetState(ctx, state); err != nil {
+			return err
+		}
+		_, missing, err := rec.holdEdges(ctx, blocks, state, BlockKey(parent1), nil, []EdgeIntent{
+			{Key: fkey, HeldOnly: true},
+		})
+		if err != nil || len(missing) != 0 {
+			t.Fatalf("holdEdges(parent1): missing=%d err=%v", len(missing), err)
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindCount, fkey), revokeRecord(5)); err != nil {
+			return err
+		}
+		return rec.enqueue(ctx, 5, fkey)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Land parent2 naming foreign: holdEdges must cancel the revocation record
+	// and queue entry so revokeRipeUnowed(ripe=5) leaves kindForeign intact.
+	err = st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		state, err := rec.GetState(ctx)
+		if err != nil {
+			return err
+		}
+		_, missing, err := rec.holdEdges(ctx, blocks, state, BlockKey(parent2), nil, []EdgeIntent{
+			{Key: fkey, HeldOnly: true},
+		})
+		if err != nil || len(missing) != 0 {
+			t.Fatalf("holdEdges(parent2): missing=%d err=%v", len(missing), err)
+		}
+		if err := rec.revokeRipeUnowed(ctx, blocks, foreign, fkey, 5); err != nil {
+			return err
+		}
+		hasForeign, err := rec.tx.Exists(ctx, rec.key(kindForeign, fkey))
+		if err != nil || !hasForeign {
+			t.Fatalf("expected kindForeign to survive after parent2 cancelled revocation, has=%v err=%v", hasForeign, err)
+		}
+		hasQueue, err := rec.tx.Exists(ctx, rec.queueKey(5, fkey))
+		if err != nil || hasQueue {
+			t.Fatalf("expected revocation queue entry deleted, has=%v err=%v", hasQueue, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// An uncancelled revocation at ripe=7 must delete kindForeign and kindCount.
+	err = st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		if err := rec.tx.Set(ctx, rec.key(kindCount, fkey), revokeRecord(7)); err != nil {
+			return err
+		}
+		if err := rec.revokeRipeUnowed(ctx, blocks, foreign, fkey, 7); err != nil {
+			return err
+		}
+		hasForeign, err := rec.tx.Exists(ctx, rec.key(kindForeign, fkey))
+		if err != nil || hasForeign {
+			t.Fatalf("expected kindForeign revoked at ripe=7, has=%v err=%v", hasForeign, err)
+		}
+		hasCount, err := rec.tx.Exists(ctx, rec.key(kindCount, fkey))
+		if err != nil || hasCount {
+			t.Fatalf("expected revocation count deleted, has=%v err=%v", hasCount, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 var _ Store = (*heldTestStore)(nil)
 var _ kvtx.Store = (*store_inmem.Store)(nil)

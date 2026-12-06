@@ -326,6 +326,10 @@ type PutOpts struct {
 	// schedules background writes queues it behind foreground writes. The field
 	// carries the mark across a process boundary, where a context does not.
 	Background bool `protobuf:"varint,7,opt,name=background,proto3" json:"background,omitempty"`
+	// HeldRefs are held-only block references (such as cross-bucket
+	// ObjectRef.RootRef) that a format 13 Volume holds for liveness without
+	// single-bucket walkers following them.
+	HeldRefs []*BlockRef `protobuf:"bytes,8,rep,name=held_refs,json=heldRefs,proto3" json:"heldRefs,omitempty"`
 }
 
 func (x *PutOpts) Reset() {
@@ -381,6 +385,13 @@ func (x *PutOpts) GetBackground() bool {
 		return x.Background
 	}
 	return false
+}
+
+func (x *PutOpts) GetHeldRefs() []*BlockRef {
+	if x != nil {
+		return x.HeldRefs
+	}
+	return nil
 }
 
 func (m *BlockRef) CloneVT() *BlockRef {
@@ -463,6 +474,7 @@ func (m *PutOpts) CloneVT() *PutOpts {
 	r.Background = m.Background
 	r.ForceBlockRef = protobuf_go_lite.CloneVTValue(m.ForceBlockRef)
 	r.Refs = protobuf_go_lite.CloneVTSlice(m.Refs)
+	r.HeldRefs = protobuf_go_lite.CloneVTSlice(m.HeldRefs)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -590,6 +602,9 @@ func (this *PutOpts) EqualVT(that *PutOpts) bool {
 		return false
 	}
 	if this.Background != that.Background {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.HeldRefs, that.HeldRefs, func() *BlockRef { return &BlockRef{} }) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -936,6 +951,17 @@ func (x *PutOpts) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("background")
 		s.WriteBool(x.Background)
 	}
+	if len(x.HeldRefs) > 0 || s.HasField("heldRefs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("heldRefs")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.HeldRefs {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("heldRefs"))
+		}
+		s.WriteArrayEnd()
+	}
 	s.WriteObjectEnd()
 }
 
@@ -993,6 +1019,24 @@ func (x *PutOpts) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "background":
 			s.AddField("background")
 			x.Background = s.ReadBool()
+		case "held_refs", "heldRefs":
+			s.AddField("held_refs")
+			if s.ReadNil() {
+				x.HeldRefs = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.HeldRefs = append(x.HeldRefs, nil)
+					return
+				}
+				v := &BlockRef{}
+				v.UnmarshalProtoJSON(s.WithField("held_refs", false))
+				if s.Err() != nil {
+					return
+				}
+				x.HeldRefs = append(x.HeldRefs, v)
+			})
 		}
 	})
 }
@@ -1223,6 +1267,18 @@ func (m *PutOpts) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.HeldRefs) > 0 {
+		for iNdEx := len(m.HeldRefs) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.HeldRefs[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x42
+		}
+	}
 	if m.Background {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Background)
 		i--
@@ -1352,6 +1408,10 @@ func (m *PutOpts) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.CacheFill)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.RefsKnown)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Background)
+	for _, e := range m.HeldRefs {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -1505,6 +1565,18 @@ func (x *PutOpts) MarshalProtoText() string {
 	if x.Background != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "background")
 		protobuf_go_lite.TextWriteBool(&sb, x.Background)
+	}
+	if len(x.HeldRefs) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "held_refs")
+		for i, v := range x.HeldRefs {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &BlockRef{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1876,6 +1948,19 @@ func (m *PutOpts) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Background = bool(v)
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HeldRefs", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.HeldRefs = append(m.HeldRefs, &BlockRef{})
+			if err := m.HeldRefs[len(m.HeldRefs)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

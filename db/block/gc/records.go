@@ -786,6 +786,11 @@ func (r *Records) countRecord(ctx context.Context, key []byte) (holders, ripe ui
 
 // decodeHolders decodes a count record value as GetHolders returns it.
 func decodeHolders(value []byte) (holders, ripe uint64, err error) {
+	// A revocation count record holds 1 implied holder and its ripe sequence.
+	if ripe, ok := decodeRevokeRecord(value); ok {
+		return 1, ripe, nil
+	}
+
 	// A zero record holds the ripe sequence after its zero byte.
 	if len(value) != 0 && value[0] == 0 {
 		if len(value) != 9 {
@@ -800,6 +805,21 @@ func decodeHolders(value []byte) (holders, ripe uint64, err error) {
 		return 0, 0, errCountMalformed
 	}
 	return n + 1, 0, nil
+}
+
+// revokeRecord returns the 10-byte count record value of an unlisted format 13
+// block floored at 1 implied holder with a revocation queued at ripe.
+func revokeRecord(ripe uint64) []byte {
+	return binary.BigEndian.AppendUint64([]byte{0, 1}, ripe)
+}
+
+// decodeRevokeRecord reports whether value is a 10-byte revocation count
+// record and returns its ripe sequence.
+func decodeRevokeRecord(value []byte) (uint64, bool) {
+	if len(value) == 10 && value[0] == 0 && value[1] == 1 {
+		return binary.BigEndian.Uint64(value[2:]), true
+	}
+	return 0, false
 }
 
 // errCountMalformed reports a count record that decodes to nothing.

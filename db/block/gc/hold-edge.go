@@ -110,11 +110,72 @@ func (r *Records) deleteHoleNamers(ctx context.Context, holeKey []byte) error {
 	return nil
 }
 
-// revokeUnowedAtBirth clears any format 13 unowed, pending, or hole-namer
-// records for key when key is born or refilled.
+// revokeUnowedAtBirth clears any format 13 unowed, pending, revocation-count,
+// or hole-namer records for key when key is born or refilled.
 func (r *Records) revokeUnowedAtBirth(ctx context.Context, key []byte) error {
+	// Skip on format 12 stores.
 	if !r.heldFormat {
 		return nil
+	}
+
+	// Clear any queued revocation count record and its queue entry.
+	countKey := r.key(kindCount, key)
+	countVal, found, err := r.tx.Get(ctx, countKey)
+	if err != nil {
+		return err
+	}
+	if found {
+		if revRipe, ok := decodeRevokeRecord(countVal); ok {
+			if err := r.tx.Delete(ctx, r.queueKey(revRipe, key)); err != nil {
+				return err
+			}
+			if err := r.tx.Delete(ctx, countKey); err != nil {
+				return err
+			}
+		}
+	}
+
+	// Delete Foreign, peer, pending, and hole-namer records.
+	for _, kind := range []byte{kindForeign, kindPeer, kindPending} {
+		if err := r.tx.Delete(ctx, r.key(kind, key)); err != nil {
+			return err
+		}
+	}
+	return r.deleteHoleNamers(ctx, key)
+}
+
+// revokeRipeUnowed deletes format 13 Foreign, peer-held, pending, and hole-
+// namer records for an unlisted ripe queue entry when its count record still
+// holds the matching revocation marker at ripe, no bytes exist, and no hole
+// record exists.
+func (r *Records) revokeRipeUnowed(ctx context.Context, blocks block.StoreOps, ref *block.BlockRef, key []byte, ripe uint64) error {
+	// Require a matching revocation count record so a concurrent namer that
+	// cleared or superseded the revocation is never revoked.
+	countKey := r.key(kindCount, key)
+	countVal, found, err := r.tx.Get(ctx, countKey)
+	if err != nil || !found {
+		return err
+	}
+	revRipe, ok := decodeRevokeRecord(countVal)
+	if !ok || revRipe != ripe {
+		return nil
+	}
+
+	// Re-check hole record and block bytes in this transaction.
+	hasHole, err := r.tx.Exists(ctx, r.key(kindHole, key))
+	if err != nil || hasHole {
+		return err
+	}
+	if blocks != nil {
+		stored, err := blocks.GetBlockExists(ctx, ref)
+		if err != nil || stored {
+			return err
+		}
+	}
+
+	// Delete the revocation count record, unowed/pending records, and hole namers.
+	if err := r.tx.Delete(ctx, countKey); err != nil {
+		return err
 	}
 	for _, kind := range []byte{kindForeign, kindPeer, kindPending} {
 		if err := r.tx.Delete(ctx, r.key(kind, key)); err != nil {
@@ -434,15 +495,24 @@ func (r *Records) holdEdges(
 			ups = append(ups, m.key)
 		}
 
-		// Dequeue a listed child at zero holders (or a queued revocation).
+		// Dequeue a listed child at zero holders or a queued revocation.
 		if info.hasCount {
-			holders, ripe, err := decodeHolders(info.countVal)
-			if err != nil {
-				return nil, nil, err
-			}
-			if holders == 0 {
-				if err := r.tx.Delete(ctx, r.queueKey(ripe, m.key)); err != nil {
+			if revRipe, ok := decodeRevokeRecord(info.countVal); ok {
+				if err := r.tx.Delete(ctx, r.queueKey(revRipe, m.key)); err != nil {
 					return nil, nil, err
+				}
+				if err := r.tx.Delete(ctx, r.key(kindCount, m.key)); err != nil {
+					return nil, nil, err
+				}
+			} else {
+				holders, ripe, err := decodeHolders(info.countVal)
+				if err != nil {
+					return nil, nil, err
+				}
+				if holders == 0 {
+					if err := r.tx.Delete(ctx, r.queueKey(ripe, m.key)); err != nil {
+						return nil, nil, err
+					}
 				}
 			}
 		}

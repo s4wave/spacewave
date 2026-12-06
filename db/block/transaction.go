@@ -503,7 +503,6 @@ func (t *Transaction) WriteAtRoot(ctx context.Context, clearTree bool, subRoot *
 
 			// Encode the final hooked block and retain its immutable reference.
 			blkRef := bn.ref
-			var blkRefs []*BlockRef
 			if bn.blk != nil && !bn.moved {
 				blkRef = nil
 				if err := bn.ownBlock(); err != nil {
@@ -555,14 +554,14 @@ func (t *Transaction) WriteAtRoot(ctx context.Context, clearTree bool, subRoot *
 						putOpts.HashType = hashType
 						putOpts.ForceBlockRef = blkRef
 
-						// Extract block refs before enqueuing write, since
-						// bn.blk may be cleared by clearTree after this point.
-						blkRefs, err = ExtractBlockRefs(bn.blk)
+						// Extract walk and held-only refs before enqueuing write,
+						// since bn.blk may be cleared by clearTree after this point.
+						edges, err := ExtractEdges(bn.blk)
 						if err != nil {
 							handleErr(err)
 							return
 						}
-						putOpts.Refs, putOpts.RefsKnown = blkRefs, true
+						putOpts.Refs, putOpts.HeldRefs, putOpts.RefsKnown = edges.Walk, edges.Held, true
 						kind := KindOf(bn.blk)
 
 						// Store content without a redundant existence probe.

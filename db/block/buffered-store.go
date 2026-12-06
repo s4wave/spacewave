@@ -18,6 +18,7 @@ type pendingBlock struct {
 	ref           *BlockRef
 	data          []byte
 	refs          []*BlockRef
+	heldRefs      []*BlockRef
 	refsKnown     bool
 	tombstone     bool
 	kind          BlockKind
@@ -26,11 +27,11 @@ type pendingBlock struct {
 	metadataBytes int
 }
 
-// covers reports whether the queued block already carries refs, and carries
-// them as known when the write declares them known, so writing it again would
-// change nothing.
-func (p *pendingBlock) covers(refs []*BlockRef, refsKnown bool) bool {
-	return containsBlockRefs(p.refs, refs) && (p.refsKnown || !refsKnown)
+// covers reports whether the queued block already carries refs and heldRefs,
+// and carries them as known when the write declares them known, so writing it
+// again would change nothing.
+func (p *pendingBlock) covers(refs, heldRefs []*BlockRef, refsKnown bool) bool {
+	return containsBlockRefs(p.refs, refs) && containsBlockRefs(p.heldRefs, heldRefs) && (p.refsKnown || !refsKnown)
 }
 
 type drainBatch struct {
@@ -208,7 +209,7 @@ func (s *BufferedStore) putBlock(ctx context.Context, data []byte, opts *PutOpts
 	if drainErr != nil {
 		return nil, false, drainErr
 	}
-	if existingPending != nil && !existingPending.tombstone && existingPending.covers(opts.GetRefs(), opts.GetRefsKnown()) {
+	if existingPending != nil && !existingPending.tombstone && existingPending.covers(opts.GetRefs(), opts.GetHeldRefs(), opts.GetRefsKnown()) {
 		return finish(ref, true)
 	}
 
@@ -256,6 +257,7 @@ func (s *BufferedStore) putBlock(ctx context.Context, data []byte, opts *PutOpts
 		ref:           ref.Clone(),
 		data:          bytes.Clone(data),
 		refs:          CloneBlockRefs(opts.GetRefs()),
+		heldRefs:      CloneBlockRefs(opts.GetHeldRefs()),
 		refsKnown:     opts.GetRefsKnown(),
 		kind:          kind,
 		metadataBytes: metadataBytes,
@@ -281,7 +283,7 @@ func (s *BufferedStore) putBlock(ctx context.Context, data []byte, opts *PutOpts
 			// Merge dependencies into an existing block or enqueue a new block.
 			if p := s.pending[key]; p != nil && !p.tombstone {
 				alreadyExists = true
-				if p.covers(pendingClone.refs, pendingClone.refsKnown) {
+				if p.covers(pendingClone.refs, pendingClone.heldRefs, pendingClone.refsKnown) {
 					done = true
 					return
 				}
@@ -290,10 +292,16 @@ func (s *BufferedStore) putBlock(ctx context.Context, data []byte, opts *PutOpts
 				// sets of dependencies without mutating a borrowed entry.
 				merged := *pendingClone
 				merged.refs = CloneBlockRefs(p.refs)
+				merged.heldRefs = CloneBlockRefs(p.heldRefs)
 				merged.refsKnown = p.refsKnown || pendingClone.refsKnown
 				for _, child := range pendingClone.refs {
 					if !containsBlockRefs(merged.refs, []*BlockRef{child}) {
 						merged.refs = append(merged.refs, child.Clone())
+					}
+				}
+				for _, child := range pendingClone.heldRefs {
+					if !containsBlockRefs(merged.heldRefs, []*BlockRef{child}) {
+						merged.heldRefs = append(merged.heldRefs, child.Clone())
 					}
 				}
 				merged.metadataBytes = bufferedMetadataSize(key, ref, merged.refs, s.maxPendingMetadataBytes)
@@ -398,6 +406,7 @@ func (s *BufferedStore) PutBlockBatch(ctx context.Context, entries []*PutBatchEn
 		_, pendingExisted, err := s.putBlock(ctx, entry.Data, &PutOpts{
 			ForceBlockRef: ref,
 			Refs:          CloneBlockRefs(entry.Refs),
+			HeldRefs:      CloneBlockRefs(entry.HeldRefs),
 			RefsKnown:     entry.RefsKnown,
 		}, entry.Kind, false)
 		if err != nil {
@@ -863,6 +872,7 @@ func (s *BufferedStore) takeDrainBatchLocked(maxEntries int) *drainBatch {
 			Ref:       pending.ref,
 			Data:      pending.data,
 			Refs:      pending.refs,
+			HeldRefs:  pending.heldRefs,
 			RefsKnown: pending.refsKnown,
 			Tombstone: pending.tombstone,
 			Kind:      pending.kind,

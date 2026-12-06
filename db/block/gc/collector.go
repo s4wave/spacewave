@@ -1328,7 +1328,8 @@ func (c *Collector) freeBlock(
 		return false, errors.Errorf("free of a block ripe at %d past the up cursor %d", ripe, state.GetUpCursor())
 	}
 
-	// Check it is listed.
+	// Check it is listed. On a format 13 store, an unlisted ripe queue entry
+	// may be a queued unowed/pending revocation from the netting floor.
 	entry := rec.queueKey(ripe, key)
 	dequeue := func() error { return rec.tx.Delete(ctx, entry) }
 	listed, err := rec.HasChildren(ctx, ref)
@@ -1336,6 +1337,11 @@ func (c *Collector) freeBlock(
 		return false, err
 	}
 	if !listed {
+		if rec.HeldFormat() {
+			if err := rec.revokeRipeUnowed(ctx, blocks, ref, key, ripe); err != nil {
+				return false, err
+			}
+		}
 		return true, dequeue()
 	}
 

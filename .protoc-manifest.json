@@ -2069,7 +2069,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block": {
-          "hash": "d4ea64cc091f435ebfa087ca2d5808a003e673b39440bf7b8169cabf9bb3d52f",
+          "hash": "3e62e1e12f86aa3ba89d5932f220ebe72c89dce5d9de624e0d2869fd5a758c77",
           "generatedFiles": [
             "db/block/block.pb.go",
             "db/block/block.pb.ts"
@@ -2182,7 +2182,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/rpc": {
-          "hash": "1d5e0fa46b6aae42339244f7bf4444c973757e35465127528d237c67a433f1fc",
+          "hash": "144e766792f3d0cf457ad1e14f73622ee2f8a49156c621ce63723deda59c25b8",
           "generatedFiles": [
             "db/block/rpc/block.pb.go",
             "db/block/rpc/block.pb.ts",

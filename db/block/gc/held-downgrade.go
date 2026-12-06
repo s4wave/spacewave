@@ -45,6 +45,9 @@ func HeldDowngrade(ctx context.Context, store Store, stampFormat12 func(ctx cont
 	if err := downgradeHeldLists(ctx, store, &res); err != nil {
 		return res, err
 	}
+	if err := downgradeRevokeCounts(ctx, store, &res); err != nil {
+		return res, err
+	}
 
 	// Clear format 13 state fields and stamp format 12 last.
 	err := store.Update(ctx, func(rec *Records, _ block.StoreOps) error {
@@ -91,6 +94,60 @@ func downgradeDeleteKind(ctx context.Context, store Store, kind byte, res *HeldD
 			return nil
 		})
 		if err != nil || deleted < sliceRecords {
+			return err
+		}
+	}
+}
+
+// downgradeRevokeCounts deletes any format 13 revocation count records and
+// their free-queue entries so format 12 decodeHolders never sees them.
+func downgradeRevokeCounts(ctx context.Context, store Store, res *HeldDowngradeResult) error {
+	// Scan kindCount in bounded slices.
+	var after []byte
+	for {
+		var done bool
+		err := store.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+			// Scan up to sliceRecords count records past after.
+			prefix := rec.key(kindCount)
+			var scanned int
+			var last []byte
+			type revokeEntry struct {
+				key  []byte
+				ripe uint64
+			}
+			var toDelete []revokeEntry
+			err := rec.scan(ctx, prefix, after, func(rest []byte, value func() ([]byte, error)) (bool, error) {
+				// Record any 10-byte revocation count record for deletion.
+				scanned++
+				last = bytes.Clone(rest)
+				val, err := value()
+				if err != nil {
+					return false, err
+				}
+				if ripe, ok := decodeRevokeRecord(val); ok {
+					toDelete = append(toDelete, revokeEntry{key: bytes.Clone(rest), ripe: ripe})
+				}
+				return scanned < sliceRecords, nil
+			})
+			if err != nil {
+				return err
+			}
+
+			// Delete each revocation count record and its free-queue entry.
+			for _, e := range toDelete {
+				if err := rec.tx.Delete(ctx, rec.key(kindCount, e.key)); err != nil {
+					return err
+				}
+				if err := rec.tx.Delete(ctx, rec.queueKey(e.ripe, e.key)); err != nil {
+					return err
+				}
+				res.DeletedRecords += 2
+			}
+			after = last
+			done = scanned < sliceRecords
+			return nil
+		})
+		if err != nil || done {
 			return err
 		}
 	}

@@ -169,6 +169,8 @@ type PutBlockBatchEntry struct {
 	Tombstone bool `protobuf:"varint,4,opt,name=tombstone,proto3" json:"tombstone,omitempty"`
 	// RefsKnown declares refs complete, as block.PutOpts.refs_known does.
 	RefsKnown bool `protobuf:"varint,5,opt,name=refs_known,json=refsKnown,proto3" json:"refsKnown,omitempty"`
+	// HeldRefs are outgoing cross-bucket held-only refs for GC bookkeeping.
+	HeldRefs []*block.BlockRef `protobuf:"bytes,6,rep,name=held_refs,json=heldRefs,proto3" json:"heldRefs,omitempty"`
 }
 
 func (x *PutBlockBatchEntry) Reset() {
@@ -210,6 +212,13 @@ func (x *PutBlockBatchEntry) GetRefsKnown() bool {
 		return x.RefsKnown
 	}
 	return false
+}
+
+func (x *PutBlockBatchEntry) GetHeldRefs() []*block.BlockRef {
+	if x != nil {
+		return x.HeldRefs
+	}
+	return nil
 }
 
 // PutBlockBatchRequest requests to put blocks into the store as a batch.
@@ -800,6 +809,7 @@ func (m *PutBlockBatchEntry) CloneVT() *PutBlockBatchEntry {
 	r.Ref = protobuf_go_lite.CloneVTValue(m.Ref)
 	r.Data = protobuf_go_lite.CloneBytes(m.Data)
 	r.Refs = protobuf_go_lite.CloneVTSlice(m.Refs)
+	r.HeldRefs = protobuf_go_lite.CloneVTSlice(m.HeldRefs)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1199,6 +1209,9 @@ func (this *PutBlockBatchEntry) EqualVT(that *PutBlockBatchEntry) bool {
 		return false
 	}
 	if this.RefsKnown != that.RefsKnown {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.HeldRefs, that.HeldRefs, func() *block.BlockRef { return &block.BlockRef{} }) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1873,6 +1886,17 @@ func (x *PutBlockBatchEntry) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("refsKnown")
 		s.WriteBool(x.RefsKnown)
 	}
+	if len(x.HeldRefs) > 0 || s.HasField("heldRefs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("heldRefs")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.HeldRefs {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("heldRefs"))
+		}
+		s.WriteArrayEnd()
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1924,6 +1948,24 @@ func (x *PutBlockBatchEntry) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "refs_known", "refsKnown":
 			s.AddField("refs_known")
 			x.RefsKnown = s.ReadBool()
+		case "held_refs", "heldRefs":
+			s.AddField("held_refs")
+			if s.ReadNil() {
+				x.HeldRefs = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.HeldRefs = append(x.HeldRefs, nil)
+					return
+				}
+				v := &block.BlockRef{}
+				v.UnmarshalProtoJSON(s.WithField("held_refs", false))
+				if s.Err() != nil {
+					return
+				}
+				x.HeldRefs = append(x.HeldRefs, v)
+			})
 		}
 	})
 }
@@ -3137,6 +3179,18 @@ func (m *PutBlockBatchEntry) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.HeldRefs) > 0 {
+		for iNdEx := len(m.HeldRefs) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.HeldRefs[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x32
+		}
+	}
 	if m.RefsKnown {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.RefsKnown)
 		i--
@@ -3938,6 +3992,10 @@ func (m *PutBlockBatchEntry) SizeVT() (n int) {
 	}
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Tombstone)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.RefsKnown)
+	for _, e := range m.HeldRefs {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -4287,6 +4345,18 @@ func (x *PutBlockBatchEntry) MarshalProtoText() string {
 	if x.RefsKnown != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "refs_known")
 		protobuf_go_lite.TextWriteBool(&sb, x.RefsKnown)
+	}
+	if len(x.HeldRefs) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "held_refs")
+		for i, v := range x.HeldRefs {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &block.BlockRef{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -5121,6 +5191,19 @@ func (m *PutBlockBatchEntry) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.RefsKnown = bool(v)
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HeldRefs", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.HeldRefs = append(m.HeldRefs, &block.BlockRef{})
+			if err := m.HeldRefs[len(m.HeldRefs)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

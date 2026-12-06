@@ -307,6 +307,12 @@ export interface PutOpts {
    * carries the mark across a process boundary, where a context does not.
    */
   background?: boolean
+  /**
+   * HeldRefs are held-only block references (such as cross-bucket
+   * ObjectRef.RootRef) that a format 13 Volume holds for liveness without
+   * single-bucket walkers following them.
+   */
+  heldRefs?: BlockRef[]
 }
 
 export const PutOpts: MessageType<PutOpts> =
@@ -318,4 +324,5 @@ export const PutOpts: MessageType<PutOpts> =
     [5, 'cache_fill', 8],
     [6, 'refs_known', 8],
     [7, 'background', 8],
+    [8, 'held_refs', 11, 1, BlockRef.codec],
   ])

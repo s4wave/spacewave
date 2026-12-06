@@ -6,8 +6,11 @@ type PutBatchEntry struct {
 	Ref *BlockRef
 	// Data is the encoded block payload.
 	Data []byte
-	// Refs are outgoing block references recorded with this write.
+	// Refs are outgoing walk block references recorded with this write.
 	Refs []*BlockRef
+	// HeldRefs are held-only block references (such as cross-bucket roots)
+	// recorded beside Refs on format 13 stores.
+	HeldRefs []*BlockRef
 	// RefsKnown declares Refs complete, as PutOpts.RefsKnown does.
 	RefsKnown bool
 	// Tombstone marks the block ref as deleted.

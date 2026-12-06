@@ -350,6 +350,11 @@ type bornBlock struct {
 	// keep reports a copied put of a parked block, which keeps its stored
 	// list: children is nil, and the list gives its children no new holder.
 	keep bool
+	// held are the held-only children of a format 13 born block.
+	held []*block.BlockRef
+	// recovered reports that this born block replaced a format 13 recovered
+	// hole (holeRecovered), whose hole record must be deleted at birth.
+	recovered bool
 	// written reports that its child list was written.
 	written bool
 }
@@ -543,12 +548,14 @@ func (l *lander) putEntries(ctx context.Context, entries []*block.PutBatchEntry)
 			fallthrough
 		default:
 			b := &bornBlock{
-				ref:      entry.Ref,
-				children: normalizeChildren(entry.Refs),
-				counted:  kind == putCounted,
-				reborn:   kind == putReborn,
-				repark:   kind == putRepark || kind == putParked,
-				copied:   copied,
+				ref:       entry.Ref,
+				children:  normalizeChildren(entry.Refs),
+				held:      normalizeChildren(entry.HeldRefs),
+				counted:   kind == putCounted || kind == putRecoveredCounted,
+				reborn:    kind == putReborn,
+				repark:    kind == putRepark || kind == putParked,
+				copied:    copied,
+				recovered: kind == putRecovered || kind == putRecoveredCounted,
 			}
 			l.born[key] = b
 			l.order = append(l.order, b)
@@ -571,14 +578,26 @@ func (l *lander) putEntries(ctx context.Context, entries []*block.PutBatchEntry)
 		return nil, err
 	}
 	for _, entry := range l.refills {
-		children, err := l.rec.refill(ctx, entry)
+		children, held, err := l.rec.refill(ctx, entry)
 		if err != nil {
 			return nil, err
+		}
+		list := BlockKey(entry.Ref)
+		if l.rec.HeldFormat() {
+			ups, err := l.holdRefilledHeld(ctx, list, children, held)
+			if err != nil {
+				return nil, err
+			}
+			for _, key := range ups {
+				if l.logged(list, key) {
+					l.up = append(l.up, key)
+				}
+			}
+			continue
 		}
 		if err := l.holdRefilled(ctx, children); err != nil {
 			return nil, err
 		}
-		list := BlockKey(entry.Ref)
 		for _, child := range children {
 			key := BlockKey(child)
 			if !l.logged(list, key) {
@@ -627,7 +646,13 @@ func (l *lander) putEntries(ctx context.Context, entries []*block.PutBatchEntry)
 				// A released park's list holds nothing, so the kept list
 				// gives its ups as a born block's does, and holdChildren
 				// refuses a hidden child.
-				if b.children, _, err = l.rec.GetChildren(ctx, b.ref); err != nil {
+				if l.rec.HeldFormat() {
+					ch, _, err := l.rec.GetEdges(ctx, b.ref)
+					if err != nil {
+						return nil, err
+					}
+					b.children, b.held = ch.Walk, ch.Held
+				} else if b.children, _, err = l.rec.GetChildren(ctx, b.ref); err != nil {
 					return nil, err
 				}
 			}
@@ -639,6 +664,16 @@ func (l *lander) putEntries(ctx context.Context, entries []*block.PutBatchEntry)
 			}
 			l.down = l.appendLogged(l.down, list, released)
 		}
+		if l.rec.HeldFormat() && !b.keep {
+			if err := l.rec.revokeUnowedAtBirth(ctx, list); err != nil {
+				return nil, err
+			}
+			if b.recovered {
+				if err := l.rec.tx.Delete(ctx, l.rec.key(kindHole, list)); err != nil {
+					return nil, err
+				}
+			}
+		}
 		switch {
 		case b.keep:
 			// The stored list stays. Kept holds stay with it, so the put
@@ -647,6 +682,8 @@ func (l *lander) putEntries(ctx context.Context, entries []*block.PutBatchEntry)
 			err = l.rec.keepParked(ctx, BlockKey(b.ref))
 		case b.copied:
 			err = l.rec.putCopied(ctx, b.ref, b.children)
+		case l.rec.HeldFormat() && len(b.held) != 0:
+			err = l.rec.PutEdges(ctx, b.ref, b.children, b.held)
 		default:
 			err = l.rec.PutChildren(ctx, b.ref, b.children)
 		}
@@ -688,6 +725,13 @@ const (
 	// putRefill is a hole the audit recorded, stored too: the put writes its
 	// child list back.
 	putRefill
+	// putRecovered is a format 13 recovered pending hole ('r'): its put is a
+	// birth (even for a copied put) that consumes the implied holder and clears
+	// the hole record.
+	putRecovered
+	// putRecoveredCounted is putRecovered whose count record already holds
+	// live holders, so the birth is held without a root in the same Land.
+	putRecoveredCounted
 	// putReborn is a block the settle unmarked: the put gives birth to it
 	// again, as Records.rebirth describes.
 	putReborn
@@ -792,13 +836,20 @@ func classifyPuts(
 			holesRead = true
 		}
 		hole := false
+		var holeVal []byte
 		if holes {
-			if hole, err = rec.tx.Exists(ctx, rec.key(kindHole, key)); err != nil {
+			if holeVal, hole, err = rec.tx.Get(ctx, rec.key(kindHole, key)); err != nil {
 				return err
 			}
 		}
 		if hole {
-			kinds[i] = putRefill
+			if rec.HeldFormat() && bytes.Equal(holeVal, holeRecovered) {
+				kinds[i] = putRecovered
+				counted = append(counted, rec.key(kindCount, key))
+				countedAt = append(countedAt, i)
+			} else {
+				kinds[i] = putRefill
+			}
 			continue
 		}
 		unmarked, err := rec.Unmarked(ctx, key)
@@ -822,6 +873,20 @@ func classifyPuts(
 			return err
 		}
 		for j, i := range countedAt {
+			if kinds[i] == putRecovered {
+				if found[j] {
+					if _, rev := decodeRevokeRecord(values[j]); !rev {
+						holders, _, decErr := decodeHolders(values[j])
+						if decErr != nil {
+							return decErr
+						}
+						if holders != 0 {
+							kinds[i] = putRecoveredCounted
+						}
+					}
+				}
+				continue
+			}
 			if kinds[i], err = unlistedPut(values[j], found[j]); err != nil {
 				return err
 			}
@@ -958,8 +1023,12 @@ func (h *zeroHolds) note(rec *Records, held, values [][]byte, found []bool) erro
 // Records.repark describes. Neither takes an extra holder for bytes stored
 // without a list, since the block's count recorded what holds it.
 func unlistedPut(count []byte, found bool) (putKind, error) {
-	// A block with no count is born, and one with holders is born held.
+	// A block with no count or only a queued revocation is born; one with
+	// live holders is born held.
 	if !found {
+		return putBorn, nil
+	}
+	if _, rev := decodeRevokeRecord(count); rev {
 		return putBorn, nil
 	}
 	holders, _, err := decodeHolders(count)
@@ -991,30 +1060,35 @@ func listedPut(ctx context.Context, rec *Records, ref *block.BlockRef) (putKind,
 }
 
 // refill writes back the child list of the recorded hole entry puts, from
-// its content, deletes its hole record and returns its children, whose
-// counts lack the hole's holder, as kindHole describes. While the
+// its content, deletes its hole record and returns its walk and held children,
+// whose counts lack the hole's holder, as kindHole describes. While the
 // generation is Open, the block leaves the run and the front, and its
 // unverified children join the front.
-func (r *Records) refill(ctx context.Context, entry *block.PutBatchEntry) ([]*block.BlockRef, error) {
+func (r *Records) refill(ctx context.Context, entry *block.PutBatchEntry) ([]*block.BlockRef, []*block.BlockRef, error) {
 	// Write the list back and drop the hole record.
 	key := BlockKey(entry.Ref)
 	children := normalizeChildren(entry.Refs)
-	if err := r.PutChildren(ctx, entry.Ref, children); err != nil {
-		return nil, err
+	held := normalizeChildren(entry.HeldRefs)
+	if r.heldFormat && len(held) != 0 {
+		if err := r.PutEdges(ctx, entry.Ref, children, held); err != nil {
+			return nil, nil, err
+		}
+	} else if err := r.PutChildren(ctx, entry.Ref, children); err != nil {
+		return nil, nil, err
 	}
 	if err := r.tx.Delete(ctx, r.key(kindHole, key)); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := r.revokeUnowedAtBirth(ctx, key); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Keep the front invariant while the generation is Open.
 	gen, err := r.generation(ctx)
 	if err != nil || gen != Generation_GENERATION_OPEN {
-		return children, err
+		return children, held, err
 	}
-	return children, r.markedYoung(ctx, key, packChildren(nil, children), nil)
+	return children, held, r.markedYoung(ctx, key, packChildren(nil, children), nil)
 }
 
 // adoptCounted reports whether the adoption that state records has counted
@@ -1092,6 +1166,12 @@ func (l *lander) markStored(ctx context.Context, entry *block.PutBatchEntry) err
 		return err
 	}
 
+	// On format 13, include held-only edges, route gained edges through
+	// holdEdges, and record hole namers for existing hole/pending children.
+	if l.rec.HeldFormat() {
+		return l.markStoredHeld(ctx, key, value, entry)
+	}
+
 	// Write the union, marked, and keep the front invariant. The gained
 	// children are read from the old list after the write.
 	old := bytes.Clone(listKeys(value))
@@ -1103,7 +1183,7 @@ func (l *lander) markStored(ctx context.Context, entry *block.PutBatchEntry) err
 	// A gained child lacks the holder the list now gives it, which the put
 	// logs, as logGained describes.
 	if gained {
-		if err := l.holdGained(ctx, old, packed); err != nil {
+		if err := l.holdGained(ctx, key, old, packed); err != nil {
 			return err
 		}
 		if err := l.logGained(ctx, key, old, packed); err != nil {
@@ -1111,6 +1191,94 @@ func (l *lander) markStored(ctx context.Context, entry *block.PutBatchEntry) err
 		}
 	}
 	return l.rec.markedYoung(ctx, key, packed, nil)
+}
+
+// markStoredHeld marks an unverified list on a format 13 store, writing any
+// held-only sidecar, routing gained edges through holdEdges, and recording
+// hole namers for old children that are holes or pending.
+func (l *lander) markStoredHeld(ctx context.Context, key, value []byte, entry *block.PutBatchEntry) error {
+	// Compute the walk union, held-only set, and full union.
+	old := bytes.Clone(listKeys(value))
+	walkUnion, err := unionChildren(old, EncodeChildren(entry.Refs))
+	if err != nil {
+		return err
+	}
+	heldOnly, err := subtractChildren(EncodeChildren(entry.HeldRefs), walkUnion)
+	if err != nil {
+		return err
+	}
+	allUnion, err := unionChildren(walkUnion, heldOnly)
+	if err != nil {
+		return err
+	}
+
+	// Route any gained walk or held-only edges through holdEdges before writing.
+	if !bytes.Equal(allUnion, old) {
+		if err := l.holdGainedHeld(ctx, key, old, walkUnion, heldOnly); err != nil {
+			return err
+		}
+	}
+
+	// Write the marked list and held-only sidecar.
+	if len(heldOnly) != 0 {
+		if err := l.rec.tx.Set(ctx, l.rec.key(kindHeld, key), heldOnly); err != nil {
+			return err
+		}
+		if err := l.rec.tx.Set(ctx, l.rec.key(kindChildren, key), append(bytes.Clone(listMarkHeld), allUnion...)); err != nil {
+			return err
+		}
+	} else {
+		if err := l.rec.tx.Delete(ctx, l.rec.key(kindHeld, key)); err != nil {
+			return err
+		}
+		if err := l.rec.tx.Set(ctx, l.rec.key(kindChildren, key), append(bytes.Clone(listMark), walkUnion...)); err != nil {
+			return err
+		}
+	}
+
+	// Record hole namers for old children that are already holes or pending,
+	// log ups for gained children, and keep the front invariant.
+	if err := l.rec.putHoleNamersForOld(ctx, key, old); err != nil {
+		return err
+	}
+	if !bytes.Equal(allUnion, old) {
+		if err := l.logGained(ctx, key, old, allUnion); err != nil {
+			return err
+		}
+	}
+	return l.rec.markedYoung(ctx, key, allUnion, nil)
+}
+
+// putHoleNamersForOld writes kindHoleNamer for any child in the packed key list
+// old that currently has a kindHole or kindPending record.
+func (r *Records) putHoleNamersForOld(ctx context.Context, parentKey, old []byte) error {
+	// Decode the old child keys.
+	var keys [][]byte
+	if err := eachKey(old, func(ck []byte) error {
+		keys = append(keys, bytes.Clone(ck))
+		return nil
+	}); err != nil || len(keys) == 0 {
+		return err
+	}
+
+	// Batch-check kindHole and kindPending for every old child.
+	reads := make([][]byte, len(keys)*2)
+	for i, ck := range keys {
+		reads[i*2] = r.key(kindHole, ck)
+		reads[i*2+1] = r.key(kindPending, ck)
+	}
+	exists, err := kvtx.ExistsBatch(ctx, r.tx, reads)
+	if err != nil {
+		return err
+	}
+	for i, ck := range keys {
+		if exists[i*2] || exists[i*2+1] {
+			if err := r.putHoleNamer(ctx, ck, parentKey); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // unionCopied writes the union of the unverified list of the stored block a
@@ -1132,7 +1300,7 @@ func (l *lander) unionCopied(ctx context.Context, entry *block.PutBatchEntry) er
 	if err != nil || bytes.Equal(union, old) {
 		return err
 	}
-	if err := l.holdGained(ctx, old, union); err != nil {
+	if err := l.holdGained(ctx, key, old, union); err != nil {
 		return err
 	}
 	if err := l.rec.tx.Set(ctx, l.rec.key(kindChildren, key), union); err != nil {
@@ -1186,7 +1354,12 @@ func (l *lander) logGained(ctx context.Context, key, old, union []byte) error {
 // this Land with its list. It reads the gained children's lists in one batch,
 // the listed ones' counts in one more, and the bytes of those without a list
 // in a third.
-func (l *lander) holdGained(ctx context.Context, old, union []byte) error {
+func (l *lander) holdGained(ctx context.Context, parentKey, old, union []byte) error {
+	// Format 13 routes gained edges through holdEdges.
+	if l.rec.HeldFormat() {
+		return l.holdGainedHeld(ctx, parentKey, old, union, nil)
+	}
+
 	// Gather the gained children the batch does not give birth to.
 	gained, err := appendGained(nil, old, union)
 	if err != nil {
@@ -1234,6 +1407,13 @@ func (l *lander) holdGained(ctx context.Context, old, union []byte) error {
 // that keeps the logs, whether the store holds the bytes of those without a
 // list in one more.
 func (l *lander) holdChildren(ctx context.Context) error {
+	// Format 13 routes every born block's walk and held-only children through
+	// Records.holdEdges so Missing, Foreign, peer-held, pending, and hole
+	// namers share one state table.
+	if l.rec.HeldFormat() {
+		return l.holdChildrenHeld(ctx)
+	}
+
 	// Give each child the batch stores its batch holder, and gather each
 	// naming of the others: each gains its child a holder, one up, when the
 	// Volume keeps the logs. A child two blocks reference is read twice in
@@ -1283,6 +1463,203 @@ func (l *lander) holdChildren(ctx context.Context) error {
 		}
 	}
 	return l.requireListed(ctx, outside, listed)
+}
+
+// holdGainedHeld routes the walk and held-only children gained by parentKey
+// through Records.holdEdges on a format 13 store.
+func (l *lander) holdGainedHeld(ctx context.Context, parentKey, old, walkUnion, heldOnly []byte) error {
+	// Collect gained walk children and gained held-only children.
+	gainedWalk, err := appendGained(nil, old, walkUnion)
+	if err != nil {
+		return err
+	}
+	var gainedHeld [][]byte
+	if len(heldOnly) != 0 {
+		heldUnion, err := unionChildren(old, heldOnly)
+		if err != nil {
+			return err
+		}
+		if gainedHeld, err = appendGained(nil, old, heldUnion); err != nil {
+			return err
+		}
+	}
+	if len(gainedWalk) == 0 && len(gainedHeld) == 0 {
+		return nil
+	}
+
+	// Build intents for external gained children.
+	batchSet := make(map[string]struct{}, len(l.born))
+	for k := range l.born {
+		batchSet[k] = struct{}{}
+	}
+	absentPolicy := AbsentMissing
+	if l.partial {
+		absentPolicy = AbsentPeer
+	}
+	edges := make([]EdgeIntent, 0, len(gainedWalk)+len(gainedHeld))
+	for _, ck := range gainedWalk {
+		if _, ok := l.born[string(ck)]; ok {
+			continue
+		}
+		edges = append(edges, EdgeIntent{Key: ck, Absent: absentPolicy})
+	}
+	for _, ck := range gainedHeld {
+		if _, ok := l.born[string(ck)]; ok {
+			continue
+		}
+		edges = append(edges, EdgeIntent{Key: ck, HeldOnly: true})
+	}
+	if len(edges) == 0 {
+		return nil
+	}
+
+	// Apply holdEdges and sync any Settled->Open reopen.
+	_, missing, err := l.rec.holdEdges(ctx, l.blocks, l.state, parentKey, batchSet, edges)
+	if err != nil {
+		return err
+	}
+	if len(missing) != 0 {
+		return &MissingChildrenError{Keys: missing}
+	}
+	if l.state.GetGeneration() != l.gen {
+		l.gen = l.state.GetGeneration()
+		l.dirty = true
+	}
+	return nil
+}
+
+// holdRefilledHeld routes a refilled hole's walk and held-only children
+// through Records.holdEdges on a format 13 store and returns the external ups.
+func (l *lander) holdRefilledHeld(ctx context.Context, parentKey []byte, children, held []*block.BlockRef) ([][]byte, error) {
+	// Skip when the refilled block has no children.
+	if len(children) == 0 && len(held) == 0 {
+		return nil, nil
+	}
+
+	// Build the batch set and absent policy.
+	batchSet := make(map[string]struct{}, len(l.born))
+	for k := range l.born {
+		batchSet[k] = struct{}{}
+	}
+	absentPolicy := AbsentMissing
+	if l.partial {
+		absentPolicy = AbsentPeer
+	}
+
+	// Gather walk and deduplicated held-only edge intents.
+	var walkSet map[string]struct{}
+	if len(held) != 0 {
+		walkSet = make(map[string]struct{}, len(children))
+	}
+	edges := make([]EdgeIntent, 0, len(children)+len(held))
+	for _, child := range children {
+		ck := BlockKey(child)
+		if walkSet != nil {
+			walkSet[string(ck)] = struct{}{}
+		}
+		if c, ok := l.born[string(ck)]; ok {
+			c.holders++
+			continue
+		}
+		edges = append(edges, EdgeIntent{Key: ck, Absent: absentPolicy})
+	}
+	for _, child := range held {
+		ck := BlockKey(child)
+		if _, dup := walkSet[string(ck)]; dup {
+			continue
+		}
+		if c, ok := l.born[string(ck)]; ok {
+			c.holders++
+			continue
+		}
+		edges = append(edges, EdgeIntent{Key: ck, HeldOnly: true})
+	}
+	if len(edges) == 0 {
+		return nil, nil
+	}
+
+	// Apply holdEdges and sync any Settled->Open reopen.
+	ups, missing, err := l.rec.holdEdges(ctx, l.blocks, l.state, parentKey, batchSet, edges)
+	if err != nil {
+		return nil, err
+	}
+	if len(missing) != 0 {
+		return nil, &MissingChildrenError{Keys: missing}
+	}
+	if l.state.GetGeneration() != l.gen {
+		l.gen = l.state.GetGeneration()
+		l.dirty = true
+	}
+	return ups, nil
+}
+
+// holdChildrenHeld applies Records.holdEdges to every born block's walk and
+// held-only children on a format 13 store.
+func (l *lander) holdChildrenHeld(ctx context.Context) error {
+	// Build the set of blocks born in this batch.
+	batchSet := make(map[string]struct{}, len(l.born))
+	for k := range l.born {
+		batchSet[k] = struct{}{}
+	}
+	absentPolicy := AbsentMissing
+	if l.partial {
+		absentPolicy = AbsentPeer
+	}
+
+	// Evaluate each born block's edges through holdEdges.
+	for _, b := range l.order {
+		includeHeld := !b.copied && len(b.held) != 0
+		if len(b.children) == 0 && !includeHeld {
+			continue
+		}
+		var walkSet map[string]struct{}
+		if includeHeld {
+			walkSet = make(map[string]struct{}, len(b.children))
+		}
+		edges := make([]EdgeIntent, 0, len(b.children)+len(b.held))
+		for _, child := range b.children {
+			ck := BlockKey(child)
+			if walkSet != nil {
+				walkSet[string(ck)] = struct{}{}
+			}
+			if c, ok := l.born[string(ck)]; ok {
+				c.holders++
+				continue
+			}
+			edges = append(edges, EdgeIntent{Key: ck, Absent: absentPolicy})
+		}
+		if includeHeld {
+			for _, child := range b.held {
+				ck := BlockKey(child)
+				if _, dup := walkSet[string(ck)]; dup {
+					continue
+				}
+				if c, ok := l.born[string(ck)]; ok {
+					c.holders++
+					continue
+				}
+				edges = append(edges, EdgeIntent{Key: ck, HeldOnly: true})
+			}
+		}
+		if len(edges) == 0 {
+			continue
+		}
+		ups, missing, err := l.rec.holdEdges(ctx, l.blocks, l.state, BlockKey(b.ref), batchSet, edges)
+		if err != nil {
+			return err
+		}
+		if len(missing) != 0 {
+			return &MissingChildrenError{Keys: missing}
+		}
+		if l.logs {
+			l.up = append(l.up, ups...)
+		}
+		if l.state.GetGeneration() != l.gen {
+			l.gen = l.state.GetGeneration()
+			l.dirty = true
+		}
+	}
+	return nil
 }
 
 // holdRefilled checks the holds a refilled hole gives children, its child list,

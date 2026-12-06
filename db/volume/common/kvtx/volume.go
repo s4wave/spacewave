@@ -172,6 +172,10 @@ type Volume struct {
 	obsoleteCancel context.CancelFunc
 	// obsoleteDone closes when the obsolete records sweep has stopped.
 	obsoleteDone chan struct{}
+	// heldCancel stops the format 13 background pending-recovery and owe pass.
+	heldCancel context.CancelFunc
+	// heldDone closes when the format 13 background upkeep has stopped.
+	heldDone chan struct{}
 	// releaseCancel stops the release of attested roots, nil without one.
 	releaseCancel context.CancelFunc
 	// releaseDone closes when the release of attested roots has stopped.
@@ -383,6 +387,9 @@ func NewVolumeWithBackend(
 			return nil, err
 		}
 		if !v.readOnly {
+			if err := v.advanceOpenEpoch(ctx); err != nil {
+				return nil, err
+			}
 			if _, err := block_gc.SetFrees(ctx, collectorStore{v: v}, frees); err != nil {
 				return nil, err
 			}
@@ -543,6 +550,13 @@ func (v *Volume) startLiveness(ctx context.Context, state *block_gc.LivenessStat
 		sweepCtx, cancelSweep := context.WithCancel(context.WithoutCancel(ctx))
 		v.obsoleteCancel, v.obsoleteDone = cancelSweep, make(chan struct{})
 		go v.runObsoleteSweep(sweepCtx, bytes.Clone(kinds))
+	}
+
+	// Run format 13 pending recovery and the background owe pass on stamped stores.
+	if !v.readOnly && v.heldFormat() {
+		heldCtx, cancelHeld := context.WithCancel(context.WithoutCancel(ctx))
+		v.heldCancel, v.heldDone = cancelHeld, make(chan struct{})
+		go v.runHeldUpkeep(heldCtx)
 	}
 
 	// Renew the leased roots this process will hold, last, so a failed open
@@ -1066,8 +1080,11 @@ func (v *Volume) Close() error {
 		return v.closeErr
 	}
 
-	// Stop the background liveness work, release root pins and join direct
-	// Volume transactions before closing storage.
+	// Stop the background liveness workers before closing storage.
+	if v.heldCancel != nil {
+		v.heldCancel()
+		<-v.heldDone
+	}
 	if v.obsoleteCancel != nil {
 		v.obsoleteCancel()
 		<-v.obsoleteDone
@@ -1084,6 +1101,8 @@ func (v *Volume) Close() error {
 		v.renewCancel()
 		<-v.renewDone
 	}
+
+	// Release root pins and join direct Volume transactions.
 	closeErr := v.closeRootPins()
 	v.directMu.Lock()
 	v.directClosed = true

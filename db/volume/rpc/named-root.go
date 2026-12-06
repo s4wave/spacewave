@@ -24,6 +24,7 @@ func NewPutBatchEntries(entries []*block.PutBatchEntry) []*block_rpc.PutBlockBat
 			Ref:       entry.Ref,
 			Data:      entry.Data,
 			Refs:      entry.Refs,
+			HeldRefs:  entry.HeldRefs,
 			Tombstone: entry.Tombstone,
 			RefsKnown: entry.RefsKnown,
 		})
@@ -39,6 +40,7 @@ func ToPutBatchEntries(entries []*block_rpc.PutBlockBatchEntry) []*block.PutBatc
 			Ref:       entry.GetRef(),
 			Data:      entry.GetData(),
 			Refs:      entry.GetRefs(),
+			HeldRefs:  entry.GetHeldRefs(),
 			RefsKnown: entry.GetRefsKnown(),
 			Tombstone: entry.GetTombstone(),
 		})
