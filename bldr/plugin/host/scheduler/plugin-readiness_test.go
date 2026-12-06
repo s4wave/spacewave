@@ -267,3 +267,78 @@ func TestLoadPluginResolverWaitsForWorkerRpcConnection(t *testing.T) {
 		t.Fatalf("resolver returned %v, want context canceled", err)
 	}
 }
+
+// TestLoadPluginResolverIdleWhileSettledOrBudgetExhausted proves that an
+// unrunning plugin settled by admission wait/refusal or startup wait budget
+// exhaustion marks LoadPlugin idle (so Space capability lookups do not wedge),
+// while preserving an already-running worker and still publishing a late start.
+func TestLoadPluginResolverIdleWhileSettledOrBudgetExhausted(t *testing.T) {
+	// Bind a cancelable context and build the controller.
+	ctx, ctxCancel := context.WithCancel(t.Context())
+	defer ctxCancel()
+	le := logrus.NewEntry(logrus.New())
+	ctrl := &Controller{
+		le:   le,
+		conf: &Config{},
+	}
+	ctrl.pluginInstances = keyed.NewKeyedRefCountWithLogger(ctrl.newPluginInstance, le)
+
+	// Add a LoadPlugin reference and take the created instance.
+	_, relRef := ctrl.AddPluginReference("test-plugin", "")
+	defer relRef()
+	instance, ok := ctrl.pluginInstances.GetKey(pluginReference{pluginID: "test-plugin"})
+	if !ok {
+		t.Fatal("plugin instance was not created for LoadPlugin reference")
+	}
+
+	// Resolve LoadPlugin against a value handler.
+	handler := newLoadPluginValuesHandler()
+	resolver := bldr_plugin_host.NewLoadPluginResolver(ctrl, bldr_plugin.NewLoadPlugin("test-plugin"), "")
+	resolveDone := make(chan error, 1)
+	go func() { resolveDone <- resolver.Resolve(ctx, handler) }()
+
+	// Settling an unrunning load (e.g., awaiting approval) marks the resolver
+	// idle with no RunningPlugin value.
+	base := handler.revision()
+	instance.settleUnrunningLoad()
+	snap := waitChange(t, handler, base)
+	if len(snap.vals) != 0 || !snap.idle {
+		t.Fatalf("settled unrunning load: vals=%d idle=%v, want 0 and true", len(snap.vals), snap.idle)
+	}
+
+	// Starting a new pass resets to pending (non-idle); exhausting the startup
+	// wait budget marks the unpinned LoadPlugin resolver idle again.
+	base = handler.revision()
+	instance.beginInitialCapabilityRegistration()
+	snap = waitChange(t, handler, base)
+	if snap.idle {
+		t.Fatal("pending registration reported idle before budget exhaustion")
+	}
+	base = handler.revision()
+	instance.markStartupWaitBudgetExhausted(0)
+	snap = waitChange(t, handler, base)
+	if len(snap.vals) != 0 || !snap.idle {
+		t.Fatalf("budget-exhausted load: vals=%d idle=%v, want 0 and true", len(snap.vals), snap.idle)
+	}
+
+	// A plugin that finishes registration later still publishes RunningPlugin,
+	// and a subsequent settleUnrunningLoad must not disturb the running worker.
+	client := srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(srpc.NewMux())))
+	base = handler.revision()
+	instance.updateRpcClient(client)
+	instance.finishInitialCapabilityRegistration(true)
+	snap = waitChange(t, handler, base)
+	if len(snap.vals) != 1 || !snap.idle {
+		t.Fatalf("completed load: vals=%d idle=%v, want 1 and true", len(snap.vals), snap.idle)
+	}
+	instance.settleUnrunningLoad()
+	if state := instance.pluginLoadStateCtr.GetValue(); state.GetInitialCapabilityRegistrationState() != bldr_plugin.InitialCapabilityRegistrationComplete || state.GetRunningPlugin() == nil {
+		t.Fatal("settleUnrunningLoad disturbed an already-running worker")
+	}
+
+	// Cancel the context and expect the resolver to exit cleanly.
+	ctxCancel()
+	if err := <-resolveDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("resolver returned %v, want context canceled", err)
+	}
+}

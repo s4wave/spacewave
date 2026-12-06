@@ -77,6 +77,10 @@ func (r *LoadPluginResolver) Resolve(ctx context.Context, handler directive.Reso
 			handler.MarkIdle(true)
 			continue
 		}
+		if manifestRoot == "" && next.GetStartupBudgetExhausted() {
+			handler.MarkIdle(true)
+			continue
+		}
 		handler.MarkIdle(false)
 	}
 }

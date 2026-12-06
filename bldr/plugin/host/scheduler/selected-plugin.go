@@ -539,6 +539,7 @@ func (t *pluginInstance) admittedCandidates(ctx context.Context, candidates []*e
 		// Refuse a load none of whose roots can ever be admitted.
 		if len(waiting) == 0 {
 			t.setSwapFailed(ctx, newSwapCandidate(refused), "prepare plugin: "+refusedErr.Error())
+			t.settleUnrunningLoad()
 			return nil, nil
 		}
 
@@ -592,9 +593,11 @@ type admissionResult struct {
 // load, none of whose roots passed, instead of leaving it to the waits that
 // remain.
 func (t *pluginInstance) awaitAnyAdmission(ctx context.Context, waiting []*executePluginArgs) (*executePluginArgs, error) {
-	// Say what the plugin waits for before waiting.
+	// Say what the plugin waits for before waiting, and settle any unrunning
+	// load so capability lookups do not block on human approval.
 	peerID, _ := t.admissionPeer(waiting[0])
 	t.setSwapAwaitingApproval(ctx, newSwapCandidate(waiting[0]), peerID)
+	t.settleUnrunningLoad()
 
 	// Wait on every root at once. The first result cancels the rest.
 	waitCtx, cancel := context.WithCancel(ctx)
@@ -634,6 +637,7 @@ func (t *pluginInstance) awaitAdmission(ctx context.Context, args *executePlugin
 	candidate := newSwapCandidate(args)
 	if peerID == "" {
 		t.setSwapFailed(ctx, candidate, "prepare plugin: "+errNoAdmissionPeer.Error())
+		t.settleUnrunningLoad()
 		return false, nil
 	}
 
@@ -653,16 +657,39 @@ func (t *pluginInstance) awaitAdmission(ctx context.Context, args *executePlugin
 	}
 	if !t.awaitsOwner() {
 		t.setSwapFailed(ctx, candidate, "prepare plugin: "+errNoApprovalOwner.Error())
+		t.settleUnrunningLoad()
 		return false, nil
 	}
 
-	// Wait for a resolver to admit the root.
+	// Wait for a resolver to admit the root, settling any unrunning load so
+	// capability lookups do not block on human approval.
 	le.Debug("waiting for plugin root admission")
 	t.setSwapAwaitingApproval(ctx, candidate, peerID)
+	t.settleUnrunningLoad()
 	src, err := plugin.WaitPluginRootAdmitted(ctx, t.c.bus, peerID, t.pluginID, root)
 	if err != nil {
 		return false, t.failAdmission(ctx, args, err)
 	}
 	le.WithField("admit-source", src).Debug("plugin root admitted")
 	return true, nil
+}
+
+// settleUnrunningLoad marks initial capability registration settled when no
+// worker is currently running, so LoadPlugin resolves idle while waiting for
+// human approval or after a terminal admission refusal instead of holding
+// Space capability lookups (LookupWorldOp, LookupObjectType) non-idle.
+// When an admitted worker is already running, its Complete load state is
+// preserved untouched.
+func (t *pluginInstance) settleUnrunningLoad() {
+	t.updatePluginLoadState(func(current plugin.PluginLoadState) plugin.PluginLoadState {
+		if current.GetInitialCapabilityRegistrationState() != plugin.InitialCapabilityRegistrationPending {
+			return current
+		}
+		next := plugin.NewPluginLoadState(current.GetRpcClient(), plugin.InitialCapabilityRegistrationFailed).
+			WithManifestRoot(current.GetManifestRoot())
+		if current.GetStartupBudgetExhausted() {
+			next = next.WithStartupBudgetExhausted()
+		}
+		return next
+	})
 }
