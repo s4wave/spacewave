@@ -13,6 +13,10 @@ import (
 	"time"
 
 	"github.com/s4wave/spacewave/db/block"
+	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
+	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
+	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
+	volume_kvtx "github.com/s4wave/spacewave/db/volume/common/kvtx"
 )
 
 // pendingTree builds blocks bottom up for a PendingStore test, each referencing
@@ -651,4 +655,96 @@ func (h *hookedRoots) SetRoots(ctx context.Context, entries []*block.PutBatchEnt
 		h.before()
 	}
 	return h.leasedStore.SetRoots(ctx, entries, roots)
+}
+
+// TestPendingStoreKeepsHeldRefs tries to make a PendingStore lose a kept block
+// that a parent reaches only through its held refs, as an ObjectRef into
+// another bucket holds its root: a root move onto the parent must store the
+// child and a sweep from the parent must keep it, and a keeping stage's Sync
+// must store every kept block written through it before it returns. The
+// Volume runs with frees off, so it neither refuses nor frees a block held
+// only by a held ref and the checks see the PendingStore alone.
+func TestPendingStoreKeepsHeldRefs(t *testing.T) {
+	ctx := t.Context()
+	vol, err := volume_kvtx.NewVolume(ctx, "test/pending-held-refs", store_kvkey.NewDefaultKVKey(), store_kvtx_inmem.NewStore(), &store_kvtx.Config{}, false, false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = vol.Close() }()
+	ps := block.NewPendingStore(vol, 1<<20)
+	tr := pendingTree{}
+
+	// holder builds a block that holds child by a held ref, not a ref.
+	holder := func(name, child string) *block.PutBatchEntry {
+		t.Helper()
+		data := []byte("pending holder " + name + tr.ref(child).MarshalString())
+		ref, err := block.BuildBlockRef(data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := &block.PutBatchEntry{
+			Ref:       ref,
+			Data:      data,
+			HeldRefs:  []*block.BlockRef{tr.ref(child)},
+			RefsKnown: true,
+		}
+		tr[name] = e
+		return e
+	}
+	// durable checks that the Volume holds each block and its bytes read back.
+	durable := func(when string, names ...string) {
+		t.Helper()
+		for _, name := range names {
+			data, found, err := vol.GetBlock(ctx, tr.ref(name))
+			if err != nil || !found {
+				t.Fatalf("%s: Volume lost kept block %s: found=%v err=%v", when, name, found, err)
+			}
+			if string(data) != string(tr[name].Data) {
+				t.Fatalf("%s: block %s read back other bytes", when, name)
+			}
+		}
+	}
+
+	// A root move onto a kept parent stores the kept child it holds, and a
+	// sweep from the parent keeps it.
+	child := tr.add(t, "HC")
+	parent := holder("HP", "HC")
+	if _, err := ps.PutBlockBatch(ctx, []*block.PutBatchEntry{child, parent}); err != nil {
+		t.Fatal(err)
+	}
+	err = ps.SetRoots(ctx, nil, []block.NamedRoot{{Name: "pending-held-ref", Ref: tr.ref("HP")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps.Sweep([]*block.BlockRef{tr.ref("HP")}, ps.SweepMark())
+	durable("after SetRoots and Sweep", "HP", "HC")
+
+	// A keeping stage's Sync stores every kept block written through it,
+	// including one only a held ref reaches, before it returns.
+	ps.SetKeepStaged(true)
+	stage, release, err := ps.OpenStage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	tr.add(t, "SL")
+	tr.add(t, "SC", "SL")
+	holder("SP", "SC")
+	entries := []*block.PutBatchEntry{tr["SL"], tr["SC"], tr["SP"]}
+	if _, err := stage.PutBlockBatch(ctx, entries); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := vol.GetBlockExists(ctx, tr.ref("SP")); err != nil || found {
+		t.Fatalf("a keeping stage stored its put at once: found=%v err=%v", found, err)
+	}
+	syncer, ok := stage.(interface {
+		Sync(context.Context) (bool, error)
+	})
+	if !ok {
+		t.Fatalf("stage %T has no Sync", stage)
+	}
+	if _, err := syncer.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	durable("after stage Sync", "SL", "SC", "SP")
 }
