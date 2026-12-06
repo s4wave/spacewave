@@ -50,10 +50,16 @@ func startWifiFromCard(cardDir string) bool {
 // bringUpWifiAsync waits briefly for wlan0 to appear, starts wpa_supplicant,
 // and starts udhcpc to acquire an IPv4 lease and DNS resolvers.
 func bringUpWifiAsync() {
-	// Wait up to 10s for brcmfmac/wlan0 firmware initialization.
-	for range 100 {
+	// Wait briefly for brcmfmac/wlan0; if absent, re-bind SDIO functions so
+	// brcmfmac_cyw (loaded without modprobe) attaches cleanly on Pi 4.
+	rebound := false
+	for i := range 100 {
 		if _, err := os.Stat("/sys/class/net/" + wifiInterface); err == nil {
 			break
+		}
+		if i == 10 && !rebound {
+			rebound = true
+			rebindBrcmfmacSDIO()
 		}
 		//gostyle:timer external
 		time.Sleep(100 * time.Millisecond)
@@ -73,4 +79,22 @@ func bringUpWifiAsync() {
 		}
 	}
 	_ = exec.Command("/bin/busybox", "udhcpc", "-i", wifiInterface, "-b", "-s", udhcpcScript).Start()
+}
+
+// rebindBrcmfmacSDIO re-binds the Raspberry Pi 4 SDIO Wi-Fi functions once both
+// brcmfmac and brcmfmac_cyw are loaded without modprobe.
+func rebindBrcmfmacSDIO() {
+	// Only attempt re-bind when the brcmfmac SDIO driver and function 2 exist.
+	const driverDir = "/sys/bus/sdio/drivers/brcmfmac"
+	if _, err := os.Stat("/sys/bus/sdio/devices/mmc1:0001:2"); err != nil {
+		return
+	}
+	if _, err := os.Stat(driverDir); err != nil {
+		return
+	}
+
+	// Re-bind both SDIO functions so brcmf_sdio_probe sees brcmfmac_cyw.
+	_ = os.WriteFile(filepath.Join(driverDir, "unbind"), []byte("mmc1:0001:1"), 0o200) //nolint:gosec // fixed sysfs path
+	_ = os.WriteFile(filepath.Join(driverDir, "bind"), []byte("mmc1:0001:1"), 0o200)   //nolint:gosec // fixed sysfs path
+	_ = os.WriteFile(filepath.Join(driverDir, "bind"), []byte("mmc1:0001:2"), 0o200)   //nolint:gosec // fixed sysfs path
 }

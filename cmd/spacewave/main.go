@@ -97,6 +97,7 @@ import (
 	websocket "github.com/s4wave/spacewave/net/transport/websocket"
 	os_system_controller "github.com/s4wave/spacewave/os/system/controller"
 	flowgraph_run "github.com/s4wave/spacewave/sdk/flowgraph/run"
+	_ "golang.org/x/crypto/x509roots/fallback"
 )
 
 // configSetFS contains the embedded configset.
