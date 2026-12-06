@@ -63,6 +63,19 @@ function revisionStatusText(revision: Revision): string {
   }
 }
 
+function revisionStatusTone(revision: Revision): string {
+  switch (revision.update?.case) {
+    case 'staging':
+    case 'trial':
+      return 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30'
+    case 'readyToReboot':
+    case 'rolledBack':
+      return 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30'
+    default:
+      return 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+  }
+}
+
 /** MachineOSView displays a Machine's OS revision, update policy, diff, and services. */
 export function MachineOSView({
   machineName,
@@ -128,15 +141,22 @@ export function MachineOSView({
       </div>
 
       <section className="grid gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-1 rounded border p-3">
+        <div className="flex flex-col gap-1.5 rounded border p-3">
           <span className="text-xs opacity-70">Assigned OS Config</span>
-          <span className="font-medium">
+          <span className="font-mono text-xs font-medium break-all">
             {config.objectKey || 'Unassigned'}
           </span>
           <span className="text-xs opacity-70">
-            Running revision: {shortRef(revision.accepted)}
+            Running revision:{' '}
+            <span className="font-mono">{shortRef(revision.accepted)}</span>
           </span>
-          <span role="status" className="text-xs font-medium">
+          <span
+            role="status"
+            className={`mt-0.5 inline-flex w-fit items-center gap-1.5 rounded border px-2 py-0.5 text-xs font-medium ${revisionStatusTone(revision)}`}
+          >
+            {revision.update?.case === 'staging' && (
+              <LuRefreshCw className="animate-spin" aria-hidden="true" />
+            )}
             {revisionStatusText(revision)}
           </span>
         </div>
