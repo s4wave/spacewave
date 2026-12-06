@@ -1422,6 +1422,78 @@ func TestTrimKeepsAdmissionHeldDuringGather(t *testing.T) {
 	}
 }
 
+// TestTrimKeepsReaddedDeterministicWorld checks that a trim gathered while a
+// previously failed admission's deterministic World root sits in pendingWorlds
+// (absent from live) does not strip that root when a retry re-adds it before
+// runTrim executes.
+func TestTrimKeepsReaddedDeterministicWorld(t *testing.T) {
+	// Open an adapter on an in-memory Volume that frees at once.
+	ctx := t.Context()
+	a, collect := newVolumeAdapter(t, 1<<20, time.Nanosecond)
+	store := a.so.GetBlockStore()
+	put := func(store block.StoreOps, name string, children ...*block.BlockRef) *block.BlockRef {
+		t.Helper()
+		data := []byte("readded " + name)
+		for _, c := range children {
+			data = append(data, c.MarshalString()...)
+		}
+		ref, err := block.BuildBlockRef(data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.PutBlockBatch(ctx, []*block.PutBatchEntry{{Ref: ref, Data: data, Refs: children, RefsKnown: true}}); err != nil {
+			t.Fatal(err)
+		}
+		return ref
+	}
+
+	// Store a candidate's World and hold it in pendingWorlds, then drop it
+	// from live (as a failed admission does) before gatherTrim runs.
+	staged, endStage, err := block.OpenStage(ctx, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer endStage()
+	page := put(staged, "drained page")
+	root := put(staged, "drained World", page)
+	first := a.newAdmission(world.Candidate{Root: root, Staged: true}, nil, nil, nil)
+	if err := a.holdAdmitted(ctx, first, true); err != nil {
+		t.Fatal(err)
+	}
+	base := put(a.pages, "base World")
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: base}}}
+
+	// Gather the trim plan while root is in pendingWorlds and not in live.
+	plan, err := a.gatherTrim(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Before background runTrim runs, a retry re-admits and re-holds the same
+	// deterministic World ref, and its stage ends.
+	retry := a.newAdmission(world.Candidate{Root: root, Staged: true}, nil, nil, nil)
+	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) { a.admitLocked(retry) })
+	if err := a.holdAdmitted(ctx, retry, true); err != nil {
+		t.Fatal(err)
+	}
+	endStage()
+
+	// The gathered trim runs and a collection runs: pendingWorlds still holds
+	// root, and neither root nor page is freed.
+	if err := runTrimLocked(ctx, a, plan); err != nil {
+		t.Fatal(err)
+	}
+	collect()
+	if !a.pendingWorlds.holds(root) {
+		t.Fatalf("pending root after the trim = %v, want the re-admitted World", a.pendingWorlds.roots)
+	}
+	for _, ref := range []*block.BlockRef{root, page} {
+		if _, found, err := store.GetBlock(ctx, ref); err != nil || !found {
+			t.Fatalf("collection freed the re-admitted World's block %v: %v, %v", ref, found, err)
+		}
+	}
+}
+
 // runTrimLocked runs plan as the trim turn does.
 func runTrimLocked(ctx context.Context, a *Adapter, plan *trimPlan) error {
 	release, err := a.trimMtx.Lock(ctx)

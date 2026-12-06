@@ -470,19 +470,26 @@ type trimPlan struct {
 	memory, candidates []*block.BlockRef
 	// live holds the keys of every live World.
 	live map[string]struct{}
-	// held holds the keys of the Worlds the histories held at the gather.
-	held map[string]struct{}
+	// held holds, per history set (cursor, pending, checkpoint), the addSeq
+	// of each World the set held at the gather.
+	held [3]map[string]uint64
 	// seq numbers the plan in gather order.
 	seq uint64
 }
 
-// releases permits dropping only roots held at gather time that became the
-// base or ceased to be live. Roots gained after the gather stay held.
-func (p *trimPlan) releases(root *block.BlockRef) bool {
+// releases permits dropping only roots that history set setIdx held at gather
+// time with no intervening addRoot, and that became the base or ceased to be
+// live. Roots gained or re-added to setIdx after the gather stay held. The
+// caller holds rootMtx.
+func (p *trimPlan) releases(setIdx int, h *rootSet, root *block.BlockRef) bool {
+	// Keep any root added or re-added to this history set after gatherTrim.
 	key := root.MarshalString()
-	if _, ok := p.held[key]; !ok {
+	gatheredSeq, ok := p.held[setIdx][key]
+	if !ok || h.addedAt[key] != gatheredSeq {
 		return false
 	}
+
+	// Release only roots that ceased to be live or became the replay base.
 	_, live := p.live[key]
 	return !live || refEqual(root, p.base)
 }

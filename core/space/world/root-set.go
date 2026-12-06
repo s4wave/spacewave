@@ -58,6 +58,13 @@ type rootSet struct {
 	// keys holds the key of each of roots, so a membership check costs the
 	// same however many roots the set holds. Guarded by the adapter's rootMtx.
 	keys map[string]struct{}
+	// addSeq numbers addRoot calls on this set so a trim gathered earlier
+	// keeps a deterministic root that was re-added before the trim runs.
+	// Guarded by the adapter's rootMtx.
+	addSeq uint64
+	// addedAt records the addSeq at which each held root was last added to
+	// this set. Guarded by the adapter's rootMtx.
+	addedAt map[string]uint64
 }
 
 // maxRootLinks bounds the Prev chain appendRoots grows. Releasing a chain
@@ -73,14 +80,34 @@ func (h *rootSet) holds(root *block.BlockRef) bool {
 	return ok
 }
 
+// touch records a new addRoot of root on h so any trim plan gathered earlier
+// keeps root in h. The caller holds rootMtx.
+func (h *rootSet) touch(root *block.BlockRef) {
+	if root.GetEmpty() {
+		return
+	}
+	if h.addedAt == nil {
+		h.addedAt = make(map[string]uint64, len(h.roots))
+	}
+	h.addSeq++
+	h.addedAt[root.MarshalString()] = h.addSeq
+}
+
 // set records roots, held through a chain of links blocks, as the roots h
 // holds. The caller holds rootMtx.
 func (h *rootSet) set(roots []*block.BlockRef, links int) {
+	// Replace the root list and rebuild keys while preserving addSeq stamps.
 	h.roots, h.links = roots, links
 	h.keys = make(map[string]struct{}, len(roots))
+	nextAdded := make(map[string]uint64, len(roots))
 	for _, root := range roots {
-		h.keys[root.MarshalString()] = struct{}{}
+		key := root.MarshalString()
+		h.keys[key] = struct{}{}
+		if seq, ok := h.addedAt[key]; ok {
+			nextAdded[key] = seq
+		}
 	}
+	h.addedAt = nextAdded
 }
 
 // releases reports whether the set holds a root keep does not report. The
@@ -92,11 +119,18 @@ func (h *rootSet) releases(keep func(*block.BlockRef) bool) bool {
 // addRoot adds root to h and moves h's named root onto the new list, with
 // entries stored in the same change. The caller holds rootMtx.
 func (a *Adapter) addRoot(ctx context.Context, h *rootSet, root *block.BlockRef, entries ...*block.PutBatchEntry) error {
+	// Append root when absent and move the named root set.
 	roots := h.roots
 	if !root.GetEmpty() && !h.holds(root) {
 		roots = append(slices.Clone(h.roots), root.Clone())
 	}
-	return a.setRootSets(ctx, []*rootSet{h}, [][]*block.BlockRef{roots}, entries)
+	if err := a.setRootSets(ctx, []*rootSet{h}, [][]*block.BlockRef{roots}, entries); err != nil {
+		return err
+	}
+
+	// Stamp root so an earlier gathered trim cannot drop a re-added ref.
+	h.touch(root)
+	return nil
 }
 
 // held returns the Worlds of h that keep reports, followed by the live

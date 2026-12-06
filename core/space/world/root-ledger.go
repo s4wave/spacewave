@@ -126,10 +126,11 @@ func (a *Adapter) gatherTrim(ctx context.Context) (*trimPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	p.held = make(map[string]struct{})
-	for _, h := range []*rootSet{&a.cursorWorlds, &a.pendingWorlds, &a.checkpointWorlds} {
+	for i, h := range []*rootSet{&a.cursorWorlds, &a.pendingWorlds, &a.checkpointWorlds} {
+		p.held[i] = make(map[string]uint64, len(h.roots))
 		for _, root := range h.roots {
-			p.held[root.MarshalString()] = struct{}{}
+			key := root.MarshalString()
+			p.held[i][key] = h.addedAt[key]
 		}
 	}
 	release()
@@ -218,8 +219,8 @@ func (a *Adapter) runTrimNewest(ctx context.Context, plan *trimPlan) {
 // stay in their histories. Imported roots leave only when held elsewhere.
 // Cost per install: one indexed pass over live Worlds and one root move.
 func (a *Adapter) runTrim(ctx context.Context, p *trimPlan) error {
-	// Take the root lock, keeping what the plan does not release.
-	keep := func(root *block.BlockRef) bool { return !p.releases(root) }
+	// Take the root lock, keeping what the plan does not release for each
+	// history set.
 	reach := slices.Concat(p.memory, p.candidates, []*block.BlockRef{p.base})
 	a.cursors.CountStoredPages(ctx, a.pages, reach...)
 	release, err := a.lockRoots(ctx, reach...)
@@ -239,16 +240,28 @@ func (a *Adapter) runTrim(ctx context.Context, p *trimPlan) error {
 			return !refEqual(root, p.base) && !a.payloads.holds(root)
 		}
 		sets := []*rootSet{&a.cursorWorlds, &a.pendingWorlds, &a.checkpointWorlds, &a.imported}
+		keepSet := [3]func(*block.BlockRef) bool{
+			func(root *block.BlockRef) bool { return !p.releases(0, &a.cursorWorlds, root) },
+			func(root *block.BlockRef) bool { return !p.releases(1, &a.pendingWorlds, root) },
+			func(root *block.BlockRef) bool { return !p.releases(2, &a.checkpointWorlds, root) },
+		}
 		moved := !refEqual(a.held[RootReplayBase], p.base)
-		if !moved && !slices.ContainsFunc(sets[:3], func(h *rootSet) bool { return h.releases(keep) }) && !a.imported.releases(keepImported) {
+		var releasesHistory bool
+		for i := range keepSet {
+			if sets[i].releases(keepSet[i]) {
+				releasesHistory = true
+				break
+			}
+		}
+		if !moved && !releasesHistory && !a.imported.releases(keepImported) {
 			return nil
 		}
 
 		// Hold the live Worlds, release the rest and move the base together.
 		next := [][]*block.BlockRef{
-			a.cursorWorlds.held(keep, p.memory),
-			a.pendingWorlds.held(keep, p.candidates),
-			a.checkpointWorlds.held(keep, nil),
+			a.cursorWorlds.held(keepSet[0], p.memory),
+			a.pendingWorlds.held(keepSet[1], p.candidates),
+			a.checkpointWorlds.held(keepSet[2], nil),
 			a.imported.held(keepImported, nil),
 		}
 		return a.setRootSets(ctx, sets, next, nil, block.NamedRoot{Name: RootReplayBase, Ref: p.base})
