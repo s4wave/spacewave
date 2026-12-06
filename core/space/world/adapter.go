@@ -477,11 +477,18 @@ type trimPlan struct {
 	seq uint64
 }
 
-// releases permits dropping only roots that history set setIdx held at gather
-// time with no intervening addRoot, and that became the base or ceased to be
-// live. Roots gained or re-added to setIdx after the gather stay held. The
-// caller holds rootMtx.
+// releases permits dropping the plan's base, which the same move holds under
+// replay-base, and roots that history set setIdx held at gather time with no
+// intervening addRoot and that ceased to be live. Other roots gained or
+// re-added to setIdx after the gather stay held, so a checkpoint store that
+// adds the base after the gather still leaves only replay-base holding it.
+// The caller holds rootMtx.
 func (p *trimPlan) releases(setIdx int, h *rootSet, root *block.BlockRef) bool {
+	// The move that drops root holds the base under replay-base.
+	if refEqual(root, p.base) {
+		return true
+	}
+
 	// Keep any root added or re-added to this history set after gatherTrim.
 	key := root.MarshalString()
 	gatheredSeq, ok := p.held[setIdx][key]
@@ -489,9 +496,9 @@ func (p *trimPlan) releases(setIdx int, h *rootSet, root *block.BlockRef) bool {
 		return false
 	}
 
-	// Release only roots that ceased to be live or became the replay base.
+	// Release only roots that ceased to be live.
 	_, live := p.live[key]
-	return !live || refEqual(root, p.base)
+	return !live
 }
 
 // trimGatherHook, when set, runs in gatherTrim between its read of the held

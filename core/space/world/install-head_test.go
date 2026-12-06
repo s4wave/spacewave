@@ -1494,6 +1494,66 @@ func TestTrimKeepsReaddedDeterministicWorld(t *testing.T) {
 	}
 }
 
+// TestTrimReleasesBaseAddedAfterGather checks that a checkpoint store adding
+// the trim's base after the gather, before the replay base moves onto it,
+// leaves only replay-base holding that World once the trim runs, and that a
+// collection keeps the World.
+func TestTrimReleasesBaseAddedAfterGather(t *testing.T) {
+	// Open an adapter on an in-memory Volume that frees at once, with a
+	// checkpoint World over a page.
+	ctx := t.Context()
+	a, collect := newVolumeAdapter(t, 1<<20, time.Nanosecond)
+	put := func(name string, children ...*block.BlockRef) *block.BlockRef {
+		t.Helper()
+		data := []byte("late base " + name)
+		for _, c := range children {
+			data = append(data, c.MarshalString()...)
+		}
+		ref, err := block.BuildBlockRef(data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.pages.PutBlockBatch(ctx, []*block.PutBatchEntry{{Ref: ref, Data: data, Refs: children, RefsKnown: true}}); err != nil {
+			t.Fatal(err)
+		}
+		return ref
+	}
+	page := put("page")
+	base := put("World", page)
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: base}}}
+
+	// The install gathers its trim, then the checkpoint store adds the World
+	// while replay-base does not yet hold it.
+	plan, err := a.gatherTrim(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := a.rootMtx.Lock(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.addRoot(ctx, &a.checkpointWorlds, base); err != nil {
+		t.Fatal(err)
+	}
+	release()
+
+	// The trim moves replay-base onto the World and drops it from the
+	// checkpoint root in the same move. A collection keeps its blocks.
+	if err := runTrimLocked(ctx, a, plan); err != nil {
+		t.Fatal(err)
+	}
+	collect()
+	if !refEqual(a.held[RootReplayBase], base) || a.checkpointWorlds.holds(base) {
+		t.Fatalf("replay base %v, checkpoint roots %v after the trim", a.held[RootReplayBase], a.checkpointWorlds.roots)
+	}
+	store := a.so.GetBlockStore()
+	for _, ref := range []*block.BlockRef{base, page} {
+		if _, found, err := store.GetBlock(ctx, ref); err != nil || !found {
+			t.Fatalf("collection freed the replay base's block %v: %v, %v", ref, found, err)
+		}
+	}
+}
+
 // runTrimLocked runs plan as the trim turn does.
 func runTrimLocked(ctx context.Context, a *Adapter, plan *trimPlan) error {
 	release, err := a.trimMtx.Lock(ctx)
