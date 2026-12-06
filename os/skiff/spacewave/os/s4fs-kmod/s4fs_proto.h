@@ -19,9 +19,16 @@
 #define S4FS_RING_VERSION     1U
 #define S4FS_RING_FLAG_CLOSED 0x1U
 
-#define S4FS_IOC_MAGIC      'S'
-#define S4FS_IOC_RING_SETUP _IOR(S4FS_IOC_MAGIC, 1, __u64)
-#define S4FS_IOC_RING_KICK  _IO(S4FS_IOC_MAGIC, 2)
+#define S4FS_IOC_MAGIC              'S'
+#define S4FS_IOC_RING_SETUP         _IOR(S4FS_IOC_MAGIC, 1, __u64)
+#define S4FS_IOC_RING_KICK          _IO(S4FS_IOC_MAGIC, 2)
+#define S4FS_IOC_SET_BACKING_FD     _IOW(S4FS_IOC_MAGIC, 3, __s32)
+#define S4FS_IOC_SET_EXTENT         _IOW(S4FS_IOC_MAGIC, 4, struct s4fs_extent_arg)
+#define S4FS_IOC_INVALIDATE_EXTENTS _IOW(S4FS_IOC_MAGIC, 5, __u64)
+#define S4FS_IOC_STATS              _IOR(S4FS_IOC_MAGIC, 6, struct s4fs_stats)
+
+#define S4FS_EXTENT_FLAG_VERIFY_SHA256 0x1U
+#define S4FS_EXTENT_FLAG_ZSTD          0x2U
 
 #define S4FS_OP_LOOKUP      1
 #define S4FS_OP_GETATTR     2
@@ -83,6 +90,25 @@ struct s4fs_ring {
 	struct s4fs_ring_hdr hdr;
 	struct s4fs_req sq[S4FS_RING_SLOTS];
 	struct s4fs_resp cq[S4FS_RING_SLOTS];
+};
+
+struct s4fs_extent_arg {
+	__u64 inode;
+	__u64 file_offset;
+	__u64 disk_offset;
+	__u32 length;
+	__u32 flags;
+	__u64 pin_gen;
+	__u8  expected_hash[32];
+};
+
+struct s4fs_stats {
+	__u64 ring_requests;
+	__u64 ring_readpages;
+	__u64 direct_bio_hits;
+	__u64 direct_bio_bytes;
+	__u64 direct_bio_hash_errors;
+	__u64 active_extents;
 };
 
 #endif /* _S4FS_PROTO_H */

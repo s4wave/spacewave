@@ -110,6 +110,13 @@ func MountS4FSHandle(
 	}, nil
 }
 
+// Dev returns the open /dev/s4fs file descriptor for extent registration and
+// kernel statistics ioctls.
+func (m *S4FSMount) Dev() *os.File {
+	// Return the underlying device file bound to this mount.
+	return m.dev
+}
+
 // Disconnect closes the underlying /dev/s4fs channel so blocked kernel waiters
 // wake immediately with EIO.
 func (m *S4FSMount) Disconnect() {
