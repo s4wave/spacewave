@@ -37,6 +37,10 @@ type Session struct {
 	stateAtomStoreIndex *session.StateAtomStoreIndex
 	// sessionPriv signs as this Session and is nil while the Session is locked.
 	sessionPriv *SessionCredential
+	// sessionKemPriv decapsulates PQ grants and is nil while locked or on legacy keys.
+	sessionKemPriv crypto.KemPrivKey
+	// sessionBundle holds the verified self-signed PeerKeyBundle for PQ sessions.
+	sessionBundle *peer.PeerKeyBundle
 	// sessionPid identifies sessionPriv on transports and cloud APIs.
 	sessionPid peer.ID
 	// storageKey encrypts auto-unlock material in objStore.
@@ -98,6 +102,26 @@ func (s *Session) GetPrivKey() crypto.PrivKey {
 		}
 	})
 	return priv
+}
+
+// GetKemPrivKey returns the session KEM decapsulation key, or nil when locked
+// or using a legacy Ed25519 identity.
+func (s *Session) GetKemPrivKey() crypto.KemPrivKey {
+	var kem crypto.KemPrivKey
+	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		kem = s.sessionKemPriv
+	})
+	return kem
+}
+
+// GetKeyBundle returns a clone of the session's self-signed PeerKeyBundle, or
+// nil when using a legacy Ed25519 identity.
+func (s *Session) GetKeyBundle() *peer.PeerKeyBundle {
+	var bundle *peer.PeerKeyBundle
+	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		bundle = s.sessionBundle.CloneVT()
+	})
+	return bundle
 }
 
 // GetProviderAccount returns the handle to the session provider account.
@@ -227,8 +251,8 @@ func (s *Session) UnlockSession(ctx context.Context, pin []byte) error {
 		return err
 	}
 
-	// Parse the unlocked key before scrubbing its serialized plaintext.
-	privKey, err := keypem.ParsePrivKeyPem(privPEM)
+	// Parse the unlocked identity before scrubbing its serialized plaintext.
+	privKey, kemKey, bundle, err := keypem.ParseIdentityPem(privPEM)
 	scrub.Scrub(privPEM)
 	if err != nil {
 		return errors.Wrap(err, "parse unlocked key")
@@ -238,6 +262,10 @@ func (s *Session) UnlockSession(ctx context.Context, pin []byte) error {
 	credential := newSessionCredential(s.lifecycleCtx, privKey)
 	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		s.sessionPriv = credential
+		s.sessionKemPriv = kemKey
+		if bundle != nil {
+			s.sessionBundle = bundle
+		}
 	})
 	s.tkr.a.maybeSetSessionClient(s.tkr.id, credential, s.sessionPid)
 
@@ -317,6 +345,12 @@ func (s *Session) installSessionClient() *SessionClient {
 func (s *Session) revokeCredential() {
 	// Retire the key under the state lock before account repair can read it again.
 	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		if s.sessionKemPriv != nil {
+			if raw, err := s.sessionKemPriv.Raw(); err == nil {
+				scrub.Scrub(raw)
+			}
+			s.sessionKemPriv = nil
+		}
 		if s.sessionPriv != nil {
 			s.sessionPriv.revoke()
 			s.sessionPriv = nil
@@ -340,8 +374,8 @@ func (s *Session) SetLockMode(ctx context.Context, mode session.SessionLockMode,
 		return errors.New("session is locked")
 	}
 
-	// Serialize the private key for the selected lock representation.
-	privPEM, err := keypem.MarshalPrivKeyPem(s.sessionPriv)
+	// Serialize the full identity PEM for the selected lock representation.
+	privPEM, err := keypem.MarshalIdentityPem(s.sessionPriv, s.sessionKemPriv, s.sessionBundle)
 	if err != nil {
 		return err
 	}

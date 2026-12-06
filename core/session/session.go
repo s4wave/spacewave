@@ -66,3 +66,16 @@ type Session interface {
 	// requiring PIN re-entry. Only works when PIN mode is configured.
 	LockSession(ctx context.Context) error
 }
+
+// PQIdentityHolder is an optional interface implemented by Sessions that hold
+// an X-Wing KEM decapsulation key and verified PeerKeyBundle alongside their
+// signing key.
+type PQIdentityHolder interface {
+	// GetKemPrivKey returns the session KEM decapsulation key, or nil when
+	// locked or using a legacy Ed25519 identity.
+	GetKemPrivKey() crypto.KemPrivKey
+
+	// GetKeyBundle returns a clone of the session's self-signed PeerKeyBundle,
+	// or nil when using a legacy Ed25519 identity.
+	GetKeyBundle() *peer.PeerKeyBundle
+}

@@ -3,6 +3,7 @@ package provider_local
 import (
 	"context"
 	"crypto/rand"
+	"os"
 	"slices"
 	"sync"
 
@@ -38,6 +39,8 @@ type Session struct {
 	// stateAtomStoreIndex tracks known session state atom store ids.
 	stateAtomStoreIndex *session.StateAtomStoreIndex
 	sessionPriv         crypto.PrivKey
+	sessionKemPriv      crypto.KemPrivKey
+	sessionBundle       *peer.PeerKeyBundle
 	sessionPid          peer.ID
 	storageKey          [32]byte
 
@@ -87,6 +90,26 @@ func (s *Session) GetPrivKey() crypto.PrivKey {
 		priv = s.sessionPriv
 	})
 	return priv
+}
+
+// GetKemPrivKey returns the session KEM decapsulation key, or nil when locked
+// or using a legacy Ed25519 identity.
+func (s *Session) GetKemPrivKey() crypto.KemPrivKey {
+	var kem crypto.KemPrivKey
+	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		kem = s.sessionKemPriv
+	})
+	return kem
+}
+
+// GetKeyBundle returns a clone of the session's self-signed PeerKeyBundle, or
+// nil when using a legacy Ed25519 identity.
+func (s *Session) GetKeyBundle() *peer.PeerKeyBundle {
+	var bundle *peer.PeerKeyBundle
+	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		bundle = s.sessionBundle.CloneVT()
+	})
+	return bundle
 }
 
 // GetProviderAccount returns the handle to the session provider account.
@@ -160,15 +183,19 @@ func (s *Session) UnlockSession(ctx context.Context, pin []byte) error {
 	}
 	defer scrub.Scrub(privPEM)
 
-	// Parse the unlocked session private key.
-	privKey, err := keypem.ParsePrivKeyPem(privPEM)
+	// Parse the unlocked session identity (signing key + optional KEM key/bundle).
+	privKey, kemKey, bundle, err := keypem.ParseIdentityPem(privPEM)
 	if err != nil {
 		return errors.Wrap(err, "parse unlocked key")
 	}
 
-	// Install the unlocked private key on the session.
+	// Install the unlocked private key and optional PQ identity on the session.
 	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		s.sessionPriv = privKey
+		s.sessionKemPriv = kemKey
+		if bundle != nil {
+			s.sessionBundle = bundle
+		}
 	})
 
 	// Pin the session, publish it, and start its account-transition watcher.
@@ -219,13 +246,18 @@ func (s *Session) LockSession(ctx context.Context) error {
 		return err
 	}
 
-	// Scrub the private key from memory.
-	raw, err := s.sessionPriv.Raw()
-	if err == nil {
+	// Scrub the private signing and KEM keys from memory.
+	if raw, err := s.sessionPriv.Raw(); err == nil {
 		scrub.Scrub(raw)
+	}
+	if s.sessionKemPriv != nil {
+		if raw, err := s.sessionKemPriv.Raw(); err == nil {
+			scrub.Scrub(raw)
+		}
 	}
 	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		s.sessionPriv = nil
+		s.sessionKemPriv = nil
 	})
 
 	// Invalidate the session so new mounts trigger a tracker restart.
@@ -250,11 +282,11 @@ func (s *Session) SetLockMode(ctx context.Context, mode session.SessionLockMode,
 	}
 	defer release()
 
-	// Require an unlocked session and marshal its private key.
+	// Require an unlocked session and marshal its full identity PEM.
 	if s.sessionPriv == nil {
 		return errors.New("session is locked")
 	}
-	privPEM, err := keypem.MarshalPrivKeyPem(s.sessionPriv)
+	privPEM, err := keypem.MarshalIdentityPem(s.sessionPriv, s.sessionKemPriv, s.sessionBundle)
 	if err != nil {
 		return err
 	}
@@ -543,6 +575,10 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 	var sessionPriv crypto.PrivKey
 
 	// Load or wait for the session private key according to the lock mode.
+	var (
+		sessionKemPriv crypto.KemPrivKey
+		sessionBundle  *peer.PeerKeyBundle
+	)
 	if lockMode == session_lock.SessionLockMode_PIN_ENCRYPTED {
 		// Block until unlock RPC is called.
 		le.Debug("session is PIN-locked, waiting for unlock")
@@ -550,7 +586,7 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 		if err != nil {
 			return err
 		}
-		sessionPriv, err = keypem.ParsePrivKeyPem(privPEM)
+		sessionPriv, sessionKemPriv, sessionBundle, err = keypem.ParseIdentityPem(privPEM)
 		if err != nil {
 			return err
 		}
@@ -567,7 +603,7 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 			if err != nil {
 				return err
 			}
-			sessionPriv, err = keypem.ParsePrivKeyPem(privPEM)
+			sessionPriv, sessionKemPriv, sessionBundle, err = keypem.ParseIdentityPem(privPEM)
 			if err != nil {
 				return err
 			}
@@ -583,9 +619,14 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 				seedPEM = t.a.t.p.getSeedKey(providerID, providerAccountID, sessionID)
 			}
 			if len(seedPEM) != 0 {
-				sessionPriv, err = keypem.ParsePrivKeyPem(seedPEM)
+				sessionPriv, sessionKemPriv, sessionBundle, err = keypem.ParseIdentityPem(seedPEM)
 				if err != nil {
 					return errors.Wrap(err, "parse session seed key")
+				}
+			} else if os.Getenv("SPACEWAVE_PQ_DEFAULT_KEYS") == "1" {
+				sessionPriv, sessionKemPriv, sessionBundle, _, err = peer.GeneratePQIdentity(rand.Reader)
+				if err != nil {
+					return err
 				}
 			} else {
 				sessionPriv, _, err = crypto.GenerateEd25519Key(rand.Reader)
@@ -593,7 +634,7 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 					return err
 				}
 			}
-			privPEM, err = keypem.MarshalPrivKeyPem(sessionPriv)
+			privPEM, err = keypem.MarshalIdentityPem(sessionPriv, sessionKemPriv, sessionBundle)
 			if err != nil {
 				return err
 			}
@@ -621,8 +662,13 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 		}
 	}
 
-	// Derive the session peer id from the private key.
-	sessionPeerID, err := peer.IDFromPrivateKey(sessionPriv)
+	// Derive the session peer id from the bundle (PQ) or signing key (legacy).
+	var sessionPeerID peer.ID
+	if sessionBundle != nil {
+		sessionPeerID, err = peer.IDFromBundle(sessionBundle)
+	} else {
+		sessionPeerID, err = peer.IDFromPrivateKey(sessionPriv)
+	}
 	if err != nil {
 		return err
 	}
@@ -642,6 +688,8 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 		stateAtomMgr:        stateAtomMgr,
 		stateAtomStoreIndex: session.NewStateAtomStoreIndex(objStore),
 		sessionPriv:         sessionPriv,
+		sessionKemPriv:      sessionKemPriv,
+		sessionBundle:       sessionBundle,
 		sessionPid:          sessionPeerID,
 		storageKey:          storageKey,
 		lockMode:            lockMode,

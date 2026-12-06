@@ -1,11 +1,44 @@
 package peer
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
+	"io"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/net/crypto"
 )
+
+// GeneratePQIdentity generates a fresh ML-DSA-65 signing key, an X-Wing KEM
+// key pair, a self-signed PeerKeyBundle, and its compact SHA-256 multihash
+// peer ID. When src is nil, crypto/rand.Reader is used.
+func GeneratePQIdentity(src io.Reader) (crypto.PrivKey, crypto.KemPrivKey, *PeerKeyBundle, ID, error) {
+	// Default to crypto/rand.Reader when no randomness source is provided.
+	if src == nil {
+		src = rand.Reader
+	}
+
+	// Generate the ML-DSA-65 signing key and X-Wing KEM key pair.
+	sigPriv, _, err := crypto.GenerateMLDSA65Key(src)
+	if err != nil {
+		return nil, nil, nil, "", errors.Wrap(err, "generate ML-DSA-65 signing key")
+	}
+	kemPriv, kemPub, err := crypto.GenerateXWingKey(src)
+	if err != nil {
+		return nil, nil, nil, "", errors.Wrap(err, "generate X-Wing KEM key")
+	}
+
+	// Sign the PeerKeyBundle and derive its compact SHA-256 multihash peer ID.
+	bundle, err := NewPeerKeyBundle(sigPriv, kemPub)
+	if err != nil {
+		return nil, nil, nil, "", err
+	}
+	id, err := IDFromBundle(bundle)
+	if err != nil {
+		return nil, nil, nil, "", err
+	}
+	return sigPriv, kemPriv, bundle, id, nil
+}
 
 const (
 	// PeerKeyBundleVersion is the current PeerKeyBundle format version.

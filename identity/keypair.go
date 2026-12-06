@@ -38,6 +38,37 @@ func NewKeypair(
 	}, nil
 }
 
+// NewKeypairWithBundle constructs a keypair backed by a verified self-signed
+// PeerKeyBundle (such as ML-DSA-65 + X-Wing) and its SHA-256 multihash peer ID.
+func NewKeypairWithBundle(
+	bundle *peer.PeerKeyBundle,
+	authMethodID string,
+	authMethodParams []byte,
+) (*Keypair, error) {
+	// Verify the bundle and derive its signing key and compact peer ID.
+	sigPub, _, err := bundle.Verify()
+	if err != nil {
+		return nil, errors.Wrap(err, "verify peer key bundle")
+	}
+	pid, err := peer.IDFromBundle(bundle)
+	if err != nil {
+		return nil, err
+	}
+
+	// Encode the signing public key alongside a clone of the verified bundle.
+	pkData, err := confparse.MarshalPublicKey(sigPub)
+	if err != nil {
+		return nil, err
+	}
+	return &Keypair{
+		PeerId:           pid.String(),
+		PubKey:           pkData,
+		KeyBundle:        bundle.CloneVT(),
+		AuthMethodId:     authMethodID,
+		AuthMethodParams: authMethodParams,
+	}, nil
+}
+
 // EntitiesToKeypairs parses all keypairs from the entities.
 func EntitiesToKeypairs(ents []*Entity) ([]*Keypair, error) {
 	ekps, err := EntitiesToEntityKeypairs(ents)
@@ -73,8 +104,27 @@ func (k *Keypair) Validate() error {
 		return errors.New("pub_key field cannot be empty")
 	}
 
-	// Verify that the keypair public key identifies the recorded peer.
-	if !peerID.MatchesPublicKey(pubKey) {
+	// Verify that the keypair public key (and optional PeerKeyBundle) match peerID.
+	if bundle := k.GetKeyBundle(); bundle != nil {
+		bundleSigPub, _, err := bundle.Verify()
+		if err != nil {
+			return errors.Wrap(err, "key_bundle")
+		}
+		bundlePeerID, err := peer.IDFromBundle(bundle)
+		if err != nil {
+			return errors.Wrap(err, "key_bundle peer id")
+		}
+		if bundlePeerID != peerID {
+			return errors.Errorf(
+				"key_bundle id %s does not match peer_id %s",
+				bundlePeerID.String(),
+				peerID.String(),
+			)
+		}
+		if !bundleSigPub.Equals(pubKey) {
+			return errors.New("key_bundle signing key does not match pub_key")
+		}
+	} else if !peerID.MatchesPublicKey(pubKey) {
 		pubKeyPeerID, err := peer.IDFromPublicKey(pubKey)
 		if err != nil {
 			return errors.Wrap(err, "pub_key")
