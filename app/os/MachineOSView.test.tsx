@@ -26,10 +26,12 @@ describe('MachineOSView', () => {
           rebootPolicy: RebootPolicy.MANUAL,
         },
         revision: {
-          accepted: { digest: new Uint8Array([0xaa, 0xbb, 0xcc, 0xdd]) },
+          accepted: {
+            hash: { hash: new Uint8Array([0xaa, 0xbb, 0xcc, 0xdd]) },
+          },
           update: {
             case: 'readyToReboot',
-            value: { digest: new Uint8Array([0x11, 0x22, 0x33, 0x44]) },
+            value: { hash: { hash: new Uint8Array([0x11, 0x22, 0x33, 0x44]) } },
           },
         },
         diff: {
@@ -80,7 +82,7 @@ describe('MachineOSView', () => {
           rebootPolicy: RebootPolicy.AUTO_LATEST,
         },
         revision: {
-          accepted: { digest: new Uint8Array([0xaa, 0xbb]) },
+          accepted: { hash: { hash: new Uint8Array([0xaa, 0xbb]) } },
         },
         services: [],
         onPolicyChange: vi.fn(),

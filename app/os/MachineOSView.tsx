@@ -10,6 +10,7 @@ import {
   RebootPolicy,
   type Config as OSSystemConfig,
 } from '@go/github.com/s4wave/spacewave/os/system/system.pb.js'
+import type { BlockRef } from '@go/github.com/s4wave/spacewave/db/block/block.pb.js'
 import type { Revision } from '@go/github.com/s4wave/spacewave/os/system/stager/stager.pb.js'
 
 /** PackageDiffSummary lists added, removed, and changed paths between two revisions. */
@@ -38,7 +39,8 @@ export interface MachineOSViewProps {
   onOpenConsole: () => void
 }
 
-function shortRef(digest?: Uint8Array): string {
+function shortRef(ref?: BlockRef): string {
+  const digest = ref?.hash?.hash
   if (!digest || digest.length === 0) return 'none'
   const hex = Array.from(digest.slice(0, 6))
     .map((b) => b.toString(16).padStart(2, '0'))
@@ -49,13 +51,13 @@ function shortRef(digest?: Uint8Array): string {
 function revisionStatusText(revision: Revision): string {
   switch (revision.update?.case) {
     case 'staging':
-      return `Downloading update (${shortRef(revision.update.value.digest)})`
+      return `Downloading update (${shortRef(revision.update.value)})`
     case 'readyToReboot':
-      return `Ready to reboot into ${shortRef(revision.update.value.digest)}`
+      return `Ready to reboot into ${shortRef(revision.update.value)}`
     case 'trial':
-      return `Booting trial revision (${shortRef(revision.update.value.digest)})`
+      return `Booting trial revision (${shortRef(revision.update.value)})`
     case 'rolledBack':
-      return `Rolled back from ${shortRef(revision.update.value.digest)}`
+      return `Rolled back from ${shortRef(revision.update.value)}`
     default:
       return 'Up to date'
   }
@@ -132,7 +134,7 @@ export function MachineOSView({
             {config.objectKey || 'Unassigned'}
           </span>
           <span className="text-xs opacity-70">
-            Running revision: {shortRef(revision.accepted?.digest)}
+            Running revision: {shortRef(revision.accepted)}
           </span>
           <span role="status" className="text-xs font-medium">
             {revisionStatusText(revision)}
