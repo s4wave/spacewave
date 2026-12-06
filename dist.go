@@ -74,7 +74,7 @@ import "embed"
 //go:embed sdk/session/spacewave-session.ts sdk/session/spacewave-session_srpc.pb.ts sdk/sobject/sobject.pb.ts
 //go:embed sdk/sobject/sobject.ts sdk/sobject/sobject_srpc.pb.ts sdk/space/contents.ts sdk/space/object-uri.ts
 //go:embed sdk/space/space.pb.ts sdk/space/space.ts sdk/space/space_srpc.pb.ts sdk/space/plugin-frontend.ts sdk/status/status.pb.ts
-//go:embed sdk/status/status.ts sdk/status/status_srpc.pb.ts sdk/unixfs/file-kind.ts sdk/unixfs/fs-cursor.ts
+//go:embed sdk/status/status.ts sdk/status/status_srpc.pb.ts sdk/unixfs/file-kind.ts
 //go:embed sdk/unixfs/handle.pb.ts sdk/unixfs/handle.ts sdk/unixfs/handle_srpc.pb.ts sdk/unixfs/index.ts
 //go:embed sdk/unixfs/listing.ts sdk/unixfs/path.ts sdk/viewer/registry/registry.pb.ts
 //go:embed sdk/viewer/registry/registry_srpc.pb.ts sdk/vm/v86-wizard.pb.ts sdk/vm/v86.pb.ts
@@ -102,23 +102,7 @@ import "embed"
 //go:embed sdk/sync/app.ts sdk/sync/schema.ts sdk/sync/transaction.ts sdk/sync/keys.ts
 //go:embed sdk/sync/errors.ts sdk/sync/json.ts sdk/sync/operation.ts sdk/kv/world/store.ts
 //go:embed sdk/sync/client.ts sdk/sync/access.ts sdk/sync/wire.ts sdk/sync/sync.pb.ts sdk/sync/sync_srpc.pb.ts
-//go:embed db/block/file/file.pb.ts
 //go:embed db/packfile/packfile.pb.ts
-//go:embed db/unixfs/block/fstree.pb.ts
-//go:embed db/unixfs/errors/errors.pb.ts
-//go:embed db/unixfs/errors/errors.ts
-//go:embed db/unixfs/fs-cursor.ts
-//go:embed db/unixfs/fs-handle.ts
-//go:embed db/unixfs/fs-inode.ts
-//go:embed db/unixfs/fs-node-type.ts
-//go:embed db/unixfs/path.ts
-//go:embed db/unixfs/rpc/client/fs-cursor-client.ts
-//go:embed db/unixfs/rpc/client/fs-cursor-ops-remote.ts
-//go:embed db/unixfs/rpc/client/fs-cursor-remote.ts
-//go:embed db/unixfs/rpc/client/fs-cursor.ts
-//go:embed db/unixfs/rpc/client/fs-handle.ts
-//go:embed db/unixfs/rpc/rpc.pb.ts
-//go:embed db/unixfs/rpc/rpc_srpc.pb.ts
 //go:embed db/volume/volume.pb.ts
 //go:embed sdk/worldop/registry/registry.pb.ts
 //go:embed sdk/worldop/registry/registry_srpc.pb.ts
