@@ -62,7 +62,7 @@ def probe(console: Console) -> None:
 def stage_command(name: str) -> str:
     """Return the guest command that stages /staging/name as the trial."""
     return (
-        "mkdir /tmp/disk && mount -t btrfs /dev/vda /tmp/disk"
+        "mkdir /tmp/disk && (mount -t ext4 /dev/vda /tmp/disk || mount -t btrfs /dev/vda /tmp/disk)"
         f" && /workload stage /tmp/disk/image /tmp/disk/staging/{name}/image /tmp/disk/staging/{name}/authorization"
         "; status=$?; umount /tmp/disk; echo STAGE_STATUS=$status"
     )

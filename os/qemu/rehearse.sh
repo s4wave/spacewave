@@ -57,11 +57,11 @@ for revision in good broken; do
         "$fixture/root/staging/$revision/authorization"
 done
 
-# Write the store at its content's size on a 4 GiB disk, which clears the data
-# Volume's disk reserve once first boot grows the store.
-truncate -s 1G "$fixture/btrfs.img"
-mkfs.btrfs -q --shrink --rootdir "$fixture/root" "$fixture/btrfs.img"
-truncate -s 4G "$fixture/btrfs.img"
+# Write the store as ext4 (no Btrfs CoW beneath s4db) on a 4 GiB disk, which
+# clears the data Volume's disk reserve once first boot grows the store.
+truncate -s 512M "$fixture/disk.img"
+mke2fs -t ext4 -q -F -d "$fixture/root" -E resize=16G "$fixture/disk.img"
+truncate -s 4G "$fixture/disk.img"
 
 # Once the console is ready, write one file through the data Volume and power
 # off; the guest prints SPACEWAVE_OS_PASS only after every store closed. The
@@ -80,9 +80,9 @@ EOF
 # Bound the boot, so a guest that hangs fails the Step instead of holding it.
 timeout -k 30 "${REHEARSAL_TIMEOUT:-600}" python3 "$tools/run_app.py" \
     --accel "${ACCEL:-kvm}" --kernel "$images/bzImage" \
-    --initramfs "$images/rootfs.cpio.lz4" --disk "$fixture/btrfs.img" \
+    --initramfs "$images/rootfs.cpio.lz4" --disk "$fixture/disk.img" \
     --startup "$fixture/startup.sh" --receipt "$fixture/stopped" --dhcp | tee "$fixture/console.log"
-for marker in SPACEWAVE_OS_BACKING_GROWN SPACEWAVE_OS_AUTHORIZED SPACEWAVE_OS_DATA_CREATED SPACEWAVE_OS_REHEARSAL_WROTE; do
+for marker in "SPACEWAVE_OS_BACKING_MOUNTED device=/dev/vda fs=ext4" SPACEWAVE_OS_BACKING_GROWN SPACEWAVE_OS_AUTHORIZED SPACEWAVE_OS_DATA_CREATED SPACEWAVE_OS_REHEARSAL_WROTE; do
     if ! grep -q "$marker" "$fixture/console.log"; then
         echo "rehearsal failed: the guest never printed $marker" >&2
         exit 1
@@ -97,14 +97,14 @@ fi
 # acknowledged must survive each reopen.
 timeout -k 30 "${REHEARSAL_TIMEOUT:-600}" python3 "$tools/kill_trial.py" \
     --accel "${ACCEL:-kvm}" --kernel "$images/bzImage" \
-    --initramfs "$images/rootfs.cpio.lz4" --disk "$fixture/btrfs.img"
+    --initramfs "$images/rootfs.cpio.lz4" --disk "$fixture/disk.img"
 
 # Stage good across a power cut, survive a cut trial boot by rolling back and
 # restaging, accept good, then stage broken and boot back to good; the data
 # Volume keeps the probe the first boot wrote.
 timeout -k 30 "${REHEARSAL_TIMEOUT:-600}" python3 "$tools/revision_trial.py" \
     --accel "${ACCEL:-kvm}" --kernel "$images/bzImage" \
-    --initramfs "$images/rootfs.cpio.lz4" --disk "$fixture/btrfs.img"
+    --initramfs "$images/rootfs.cpio.lz4" --disk "$fixture/disk.img"
 
 # Pin the first card's signer on a fresh copy whose card a second throwaway
 # key signed, as a card rewritten after first boot would be; the boot must
@@ -114,8 +114,8 @@ cp -R "$image" "$fixture/refused/image"
 chmod -R u+w "$fixture/refused/image"
 GOMAXPROCS=2 "$fixture/init" rehearsal-card "$fixture/refused/image" "$fixture/refused-key"
 install -m 600 "$fixture/root/image/signers" "$fixture/refused/data/pinned-signers"
-truncate -s 1G "$fixture/refused.img"
-mkfs.btrfs -q --shrink --rootdir "$fixture/refused" "$fixture/refused.img"
+truncate -s 256M "$fixture/refused.img"
+mke2fs -t ext4 -q -F -d "$fixture/refused" -E resize=16G "$fixture/refused.img"
 truncate -s 4G "$fixture/refused.img"
 timeout -k 30 "${REHEARSAL_TIMEOUT:-600}" python3 "$tools/refusal_trial.py" \
     --accel "${ACCEL:-kvm}" --kernel "$images/bzImage" \

@@ -2,7 +2,7 @@
 # ip=dhcp configures the network before init, which binds /proc/net/pnp as
 # the image's resolv.conf; the kernel never renews that lease.
 CONFIG_BLK_DEV_INITRD=y
-CONFIG_BTRFS_FS=y
+CONFIG_EXT4_FS=y
 CONFIG_DEVTMPFS=y
 CONFIG_FUSE_FS=y
 CONFIG_IP_PNP=y
