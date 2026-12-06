@@ -1,0 +1,19 @@
+{
+  "name": "@s4wave/ui",
+  "version": "0.1.0",
+  "description": "Bundler-agnostic Spacewave UI primitives and Styling ABI",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles.css": "./styles.css",
+    "./tokens.css": "../../web/style/tokens.css"
+  },
+  "peerDependencies": {
+    "react": ">=19.2.0 <20",
+    "react-dom": ">=19.2.0 <20"
+  },
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "license": "Apache-2.0"
+}

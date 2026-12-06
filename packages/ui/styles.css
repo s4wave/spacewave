@@ -1,0 +1,9 @@
+/* @s4wave/ui standalone CSS bundle: fixed 5-layer CascadeContract + primitives.
+ * Works in any React host app, sandboxed iframe, or browser-compiled plugin
+ * without requiring Tailwind or StyleX.
+ */
+@layer properties, theme, base, components, utilities;
+
+@import '../../web/style/primitives/button.css';
+@import '../../web/style/primitives/input.css';
+@import '../../web/style/primitives/badge.css';

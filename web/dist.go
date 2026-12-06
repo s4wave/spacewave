@@ -58,7 +58,7 @@ import "embed"
 //go:embed state/StateAtomRegistry.tsx
 //go:embed state/global.ts state/index.tsx state/interaction.ts state/persist.tsx state/useBackendStateAtom.tsx
 //go:embed state/useStateAtomResource.tsx style/PluginStyleScope.tsx style/app.css style/base.css style/flexlayout/base.css
-//go:embed style/flexlayout/flexlayout.css style/primitives/button.css style/primitives/input.css
+//go:embed style/flexlayout/flexlayout.css style/primitives/badge.css style/primitives/button.css style/primitives/input.css
 //go:embed style/shadcn.css style/skins/shell-and-xterm.css
 //go:embed style/skins/startup-and-diff.css style/text-sizes.generated.ts style/theme/ThemeSelector.tsx
 //go:embed style/theme/theme.ts style/tokens.css

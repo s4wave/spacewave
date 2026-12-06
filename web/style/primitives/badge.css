@@ -1,0 +1,177 @@
+/* Spacewave PrimitiveKit: Badge (@layer components).
+ * Uses --sw-* public tokens with concrete fallbacks so standalone npm apps
+ * render cleanly without colliding with a host app's --color-* variables.
+ */
+@layer components {
+  .sw-badge {
+    --badge-bg: transparent;
+    --badge-bg-hover: var(--badge-bg);
+    --badge-border: transparent;
+    --badge-color: inherit;
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    width: fit-content;
+    flex-shrink: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    border-radius: 9999px;
+    border: 1px solid var(--badge-border);
+    background-color: var(--badge-bg);
+    color: var(--badge-color);
+    padding: 0.125rem 0.5rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 500;
+    transition:
+      color 150ms cubic-bezier(0.4, 0, 0.2, 1),
+      box-shadow 150ms cubic-bezier(0.4, 0, 0.2, 1);
+
+    & > svg {
+      width: 0.75rem;
+      height: 0.75rem;
+      pointer-events: none;
+    }
+
+    &:focus-visible {
+      border-color: var(--sw-color-ring, oklch(0.7 0.14 16.5));
+      box-shadow: 0 0 0 3px
+        color-mix(
+          in oklab,
+          var(--sw-color-ring, oklch(0.7 0.14 16.5)) 50%,
+          transparent
+        );
+    }
+
+    &[aria-invalid='true'] {
+      border-color: var(--sw-color-destructive, #ff8f8f);
+      box-shadow: 0 0 0 3px
+        color-mix(
+          in oklab,
+          var(--sw-color-destructive, #ff8f8f) 20%,
+          transparent
+        );
+    }
+  }
+
+  a.sw-badge:hover {
+    background-color: var(--badge-bg-hover);
+  }
+
+  .sw-badge[data-variant='default'],
+  .sw-badge--default {
+    --badge-bg: var(--sw-color-primary, #de3955);
+    --badge-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-primary, #de3955) 90%,
+      transparent
+    );
+    --badge-color: var(--sw-color-primary-foreground, #ffffff);
+  }
+
+  .sw-badge[data-variant='secondary'],
+  .sw-badge--secondary {
+    --badge-bg: var(--sw-color-secondary, #211f1f);
+    --badge-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-secondary, #211f1f) 90%,
+      transparent
+    );
+    --badge-color: var(--sw-color-secondary-foreground, #ffffff);
+  }
+
+  .sw-badge[data-variant='destructive'],
+  .sw-badge--destructive {
+    --badge-bg: var(--sw-color-destructive, #ff8f8f);
+    --badge-bg-hover: color-mix(
+      in oklab,
+      var(--sw-color-destructive, #ff8f8f) 90%,
+      transparent
+    );
+    --badge-color: #ffffff;
+  }
+
+  .sw-badge[data-variant='outline'],
+  .sw-badge--outline {
+    --badge-border: var(--sw-color-border, #464343);
+    --badge-color: var(--sw-color-foreground, #ffffff);
+    --badge-bg-hover: var(--sw-color-accent, oklch(0.65 0.22 10.59 / 0.15));
+  }
+
+  .sw-badge[data-variant='subtle'],
+  .sw-badge--subtle {
+    --badge-bg: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 5%,
+      transparent
+    );
+    font-weight: 400;
+  }
+
+  .sw-badge[data-variant='conflict'],
+  .sw-badge--conflict {
+    --badge-bg: color-mix(
+      in oklab,
+      var(--sw-color-destructive, #ff8f8f) 15%,
+      transparent
+    );
+    --badge-color: var(--sw-color-destructive, #ff8f8f);
+  }
+
+  .sw-badge[data-variant='brand'],
+  .sw-badge--brand {
+    --badge-border: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 25%,
+      transparent
+    );
+    --badge-bg: color-mix(
+      in oklab,
+      var(--sw-color-brand, #ff9ea5) 5%,
+      transparent
+    );
+    --badge-color: var(--sw-color-brand, #ff9ea5);
+  }
+
+  .sw-badge[data-variant='success'],
+  .sw-badge--success {
+    --badge-border: color-mix(
+      in oklab,
+      var(--color-success, #06ff8c) 25%,
+      transparent
+    );
+    --badge-bg: color-mix(
+      in oklab,
+      var(--color-success, #06ff8c) 5%,
+      transparent
+    );
+    --badge-color: var(--color-success, #06ff8c);
+  }
+
+  .sw-badge[data-variant='muted'],
+  .sw-badge--muted {
+    --badge-border: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 10%,
+      transparent
+    );
+    --badge-color: color-mix(
+      in oklab,
+      var(--sw-color-foreground-alt, #e1dddd) 65%,
+      transparent
+    );
+    font-weight: 400;
+  }
+
+  .sw-badge[data-variant='release'],
+  .sw-badge--release {
+    --badge-border: color-mix(
+      in oklab,
+      var(--sw-color-foreground, #ffffff) 15%,
+      transparent
+    );
+    --badge-color: var(--sw-color-foreground-alt, #e1dddd);
+  }
+}

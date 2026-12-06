@@ -26,6 +26,7 @@
 /* Shared UI primitives (@layer components, --sw-* tokens) */
 @import './primitives/button.css';
 @import './primitives/input.css';
+@import './primitives/badge.css';
 
 /* Custom utilities, base styles, and application skins */
 @import './utilities.css';
