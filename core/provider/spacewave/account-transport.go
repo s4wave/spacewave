@@ -303,6 +303,7 @@ func (a *ProviderAccount) createSessionTransportForSession(
 		transport.WithPeerAuthorizationWatch(a.watchAccountSessions),
 		transport.WithLinkAuthorizer(a.authorizeSpaceMember),
 		transport.WithSpaceAuthorizer(a.authorizeSpaceReader),
+		transport.WithSpaceWriterAuthorizer(a.authorizeSpaceWriter),
 		transport.WithSpaceMemberWatch(a.watchSpaceMembers),
 		transport.WithDEXRequestAuthorizer(a.authorizeDEXRequest),
 		transport.WithBridgeDirectiveFilter(func(di directive.Instance) (bool, error) {

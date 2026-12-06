@@ -76,6 +76,18 @@ func SpaceReaders(spaceID string) StreamAdmission {
 	}
 }
 
+// SpaceWriters returns the StreamAdmission that admits, besides the account's
+// Sessions, every Session the Space spaceID's current config lets write ops to
+// the Space (writer or owner). A Session demoted or removed from the Space has
+// its stream closed.
+func SpaceWriters(spaceID string) StreamAdmission {
+	return func(ctx context.Context, b bus.Bus, ms link.MountedStream) (stream.Stream, error) {
+		return admitSessionStream(ctx, b, ms, func(st *SessionTransport, ctx context.Context, ms link.MountedStream) (stream.Stream, error) {
+			return st.AdmitSpaceWriterStream(ctx, ms, spaceID)
+		})
+	}
+}
+
 // admitSessionStream admits ms by admit on the Session transport that owns
 // the link's local end, refusing it when no such transport runs.
 func admitSessionStream(

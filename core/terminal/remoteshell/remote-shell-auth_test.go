@@ -168,6 +168,112 @@ func TestRemoteShellServesOnlyWithNode(t *testing.T) {
 	}
 }
 
+// TestRemoteShellSpaceWriterAuthorization checks that a remote-shell node
+// bound to a Space admits account peers and writers/owners of that Space,
+// while refusing Space readers, writers of other Spaces, and outsiders.
+func TestRemoteShellSpaceWriterAuthorization(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no PTY shell")
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+
+	member := newTestPeerID(t)
+	spaceWriter := newTestPeerID(t)
+	spaceReader := newTestPeerID(t)
+	otherSpaceWriter := newTestPeerID(t)
+	outsider := newTestPeerID(t)
+
+	privKey, _, err := crypto.GenerateEd25519Key(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := transport.NewSessionTransport(
+		logrus.NewEntry(logrus.New()),
+		tb.Bus,
+		privKey,
+		"",
+		"",
+		transport.WithPeerAuthorizer(func(_ context.Context, remote peer.ID) error {
+			if remote == member {
+				return nil
+			}
+			return errors.New("not an account session")
+		}),
+		transport.WithSpaceAuthorizer(func(_ context.Context, spaceID string, remote peer.ID) error {
+			if spaceID == "space-1" && (remote == spaceReader || remote == spaceWriter) {
+				return nil
+			}
+			return errors.New("not a space reader")
+		}),
+		transport.WithSpaceWriterAuthorizer(func(_ context.Context, spaceID string, remote peer.ID) error {
+			if spaceID == "space-1" && remote == spaceWriter {
+				return nil
+			}
+			if spaceID == "space-2" && remote == otherSpaceWriter {
+				return nil
+			}
+			return errors.New("not a space writer")
+		}),
+		transport.WithChildFactories(func(b bus.Bus) controller.Factory { return NewFactory(b) }),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = st.Execute(ctx) }()
+	if err := st.AwaitReady(ctx); err != nil {
+		t.Fatal(err)
+	}
+	childBus := st.GetChildBus()
+
+	_, loadRef, err := childBus.AddDirective(ctx, resolver.NewLoadControllerWithConfig(&Config{SpaceId: "space-1"}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loadRef.Release()
+
+	for _, tc := range []struct {
+		name   string
+		remote peer.ID
+		want   s4wave_terminal.TerminalFrameKind
+	}{
+		{name: "account-member", remote: member, want: s4wave_terminal.TerminalFrameKind_TERMINAL_FRAME_KIND_READY},
+		{name: "space-writer", remote: spaceWriter, want: s4wave_terminal.TerminalFrameKind_TERMINAL_FRAME_KIND_READY},
+		{name: "space-reader", remote: spaceReader, want: s4wave_terminal.TerminalFrameKind_TERMINAL_FRAME_KIND_ERROR},
+		{name: "other-space-writer", remote: otherSpaceWriter, want: s4wave_terminal.TerminalFrameKind_TERMINAL_FRAME_KIND_ERROR},
+		{name: "outsider", remote: outsider, want: s4wave_terminal.TerminalFrameKind_TERMINAL_FRAME_KIND_ERROR},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handlers, _, ref, err := bus.ExecCollectValues[link.MountedStreamHandler](
+				ctx,
+				childBus,
+				link.NewHandleMountedStream(s4wave_terminal.RemoteShellProtocolID, st.GetPeerID(), tc.remote),
+				true,
+				nil,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ref.Release()
+
+			got := openTestRemoteShell(ctx, t, handlers[0], st.GetPeerID(), tc.remote)
+			if got.GetKind() != tc.want {
+				t.Fatalf("response = %s %q, want kind %s", got.GetKind(), got.GetError(), tc.want)
+			}
+			if tc.want == s4wave_terminal.TerminalFrameKind_TERMINAL_FRAME_KIND_ERROR &&
+				!strings.HasPrefix(got.GetError(), "remote shell refused") {
+				t.Fatalf("error = %q", got.GetError())
+			}
+		})
+	}
+}
+
 // openTestRemoteShell sends OPEN from remote to local and returns the first
 // frame the handler answers with.
 func openTestRemoteShell(

@@ -14,10 +14,13 @@ import (
 )
 
 // Config configures the remote shell controller. The controller serves the
-// remote shell protocol on the Session bus that loads it, so it takes no
-// fields.
+// remote shell protocol on the Session bus that loads it.
 type Config struct {
 	unknownFields []byte
+	// space_id is the shared object ID of the Space holding the placed
+	// remote-shell node. When set, writers and owners of that Space are admitted
+	// in addition to active sessions of the local account.
+	SpaceId string `protobuf:"bytes,1,opt,name=space_id,json=spaceId,proto3" json:"spaceId,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -26,11 +29,19 @@ func (x *Config) Reset() {
 
 func (*Config) ProtoMessage() {}
 
+func (x *Config) GetSpaceId() string {
+	if x != nil {
+		return x.SpaceId
+	}
+	return ""
+}
+
 func (m *Config) CloneVT() *Config {
 	if m == nil {
 		return (*Config)(nil)
 	}
 	r := new(Config)
+	r.SpaceId = m.SpaceId
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -45,6 +56,9 @@ func (this *Config) EqualVT(that *Config) bool {
 	if this == that {
 		return true
 	} else if this == nil || that == nil {
+		return false
+	}
+	if this.SpaceId != that.SpaceId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -65,6 +79,12 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		return
 	}
 	s.WriteObjectStart()
+	var wroteField bool
+	if x.SpaceId != "" || s.HasField("spaceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("spaceId")
+		s.WriteString(x.SpaceId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -79,7 +99,13 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		return
 	}
 	s.ReadObject(func(key string) {
-		// no fields
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "space_id", "spaceId":
+			s.AddField("space_id")
+			x.SpaceId = s.ReadString()
+		}
 	})
 }
 
@@ -117,6 +143,11 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.SpaceId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SpaceId)
+		i--
+		dAtA[i] = 0xa
+	}
 	return len(dAtA) - i, nil
 }
 
@@ -126,6 +157,7 @@ func (m *Config) SizeVT() (n int) {
 	}
 	var l int
 	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SpaceId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -135,7 +167,11 @@ func (x *Config) MarshalProtoText() string {
 		return "Config {}"
 	}
 	var sb protobuf_go_lite.TextBuilder
-	protobuf_go_lite.TextStartMessage(&sb, "Config")
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "Config")
+	if x.SpaceId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "space_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SpaceId)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -163,6 +199,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 			return fmt.Errorf("proto: Config: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SpaceId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SpaceId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

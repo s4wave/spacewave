@@ -67,8 +67,11 @@ type SessionTransport struct {
 	// authorizeSpace admits to one Space's streams peers that authorizePeer
 	// refuses. Nil adds none.
 	authorizeSpace SpaceAuthorizer
-	// watchSpaceMembers reports changes to the Space members authorizeLink
-	// and authorizeSpace admit. Nil reports none.
+	// authorizeSpaceWriter admits to one Space's write-privileged streams (such
+	// as remote shell) peers that authorizePeer refuses. Nil adds none.
+	authorizeSpaceWriter SpaceAuthorizer
+	// watchSpaceMembers reports changes to the Space members authorizeLink,
+	// authorizeSpace, and authorizeSpaceWriter admit. Nil reports none.
 	watchSpaceMembers PeerAuthorizationWatch
 	// authorizeDEXRequest checks incoming block reads against the creator's authority.
 	authorizeDEXRequest dex_solicit.RequestAuthorizer

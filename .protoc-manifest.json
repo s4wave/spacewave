@@ -1993,7 +1993,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/terminal/remoteshell": {
-          "hash": "2af8ec360ff34c95ff9612583eb7e644e049a1dea83321b34afb45470c337c18",
+          "hash": "411f47de6c3caebbd40dc55cb7d27da432bdec355bbb951962bebc3180e18560",
           "generatedFiles": [
             "core/terminal/remoteshell/remote-shell.pb.go",
             "core/terminal/remoteshell/remote-shell.pb.ts"

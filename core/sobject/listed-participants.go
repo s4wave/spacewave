@@ -50,9 +50,29 @@ func AuthorizeListedParticipant(ctx context.Context, list *SharedObjectList, mou
 // admits it with a role that reads state, as AuthorizeListedParticipant asks
 // of every listed object. An object the list lacks admits nobody.
 func AuthorizeListedReader(ctx context.Context, list *SharedObjectList, mount MountListedObject, sharedObjectID string, remote peer.ID) error {
+	return authorizeListedRole(ctx, list, mount, sharedObjectID, remote, CanReadState)
+}
+
+// AuthorizeListedWriter admits remote when the listed object sharedObjectID
+// admits it with a role that writes ops (writer or owner). An object the list
+// lacks admits nobody.
+func AuthorizeListedWriter(ctx context.Context, list *SharedObjectList, mount MountListedObject, sharedObjectID string, remote peer.ID) error {
+	return authorizeListedRole(ctx, list, mount, sharedObjectID, remote, CanWriteOps)
+}
+
+// authorizeListedRole admits remote when the listed object sharedObjectID
+// admits it with a role satisfying allow.
+func authorizeListedRole(
+	ctx context.Context,
+	list *SharedObjectList,
+	mount MountListedObject,
+	sharedObjectID string,
+	remote peer.ID,
+	allow func(SOParticipantRole) bool,
+) error {
 	for _, entry := range list.GetSharedObjects() {
 		if ref := entry.GetRef(); ref.GetProviderResourceRef().GetId() == sharedObjectID {
-			return authorizeReader(ctx, mount, ref, remote)
+			return authorizeRole(ctx, mount, ref, remote, allow)
 		}
 	}
 	return ErrNotListedParticipant
@@ -62,6 +82,19 @@ func AuthorizeListedReader(ctx context.Context, list *SharedObjectList, mount Mo
 // names gives it a role that reads state. It returns ctx's error when ctx
 // ends, and ErrNotListedParticipant for any other refusal.
 func authorizeReader(ctx context.Context, mount MountListedObject, ref *SharedObjectRef, remote peer.ID) error {
+	return authorizeRole(ctx, mount, ref, remote, CanReadState)
+}
+
+// authorizeRole admits remote when the current config of the object ref names
+// gives it a role satisfying allow. It returns ctx's error when ctx ends, and
+// ErrNotListedParticipant for any other refusal.
+func authorizeRole(
+	ctx context.Context,
+	mount MountListedObject,
+	ref *SharedObjectRef,
+	remote peer.ID,
+	allow func(SOParticipantRole) bool,
+) error {
 	// Ask the object's host, not a copy of its participants.
 	host, release, err := mountListedHost(ctx, mount, ref)
 	if err != nil || host == nil {
@@ -69,7 +102,7 @@ func authorizeReader(ctx context.Context, mount MountListedObject, ref *SharedOb
 	}
 	state, err := host.GetHostState(ctx)
 	release()
-	if err != nil || !CanReadState(state.GetConfig().GetParticipantRole(remote.String())) {
+	if err != nil || !allow(state.GetConfig().GetParticipantRole(remote.String())) {
 		return refusal(ctx)
 	}
 	return nil

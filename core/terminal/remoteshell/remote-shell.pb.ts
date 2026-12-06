@@ -7,15 +7,21 @@ import { createMessageType } from '@aptre/protobuf-es-lite/message'
 
 /**
  * Config configures the remote shell controller. The controller serves the
- * remote shell protocol on the Session bus that loads it, so it takes no
- * fields.
+ * remote shell protocol on the Session bus that loads it.
  *
  * @generated from message s4wave.terminal.remoteshell.Config
  */
-export interface Config {}
+export interface Config {
+  /**
+   * space_id is the shared object ID of the Space holding the placed
+   * remote-shell node. When set, writers and owners of that Space are admitted
+   * in addition to active sessions of the local account.
+   */
+  spaceId?: string
+}
 
 export const Config: MessageType<Config> =
   /* @__PURE__ */ createMessageType<Config>(
     's4wave.terminal.remoteshell.Config',
-    () => [],
+    () => [[1, 'space_id', 9]],
   )
