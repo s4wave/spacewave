@@ -152,4 +152,29 @@ func TestPackInitStageStatusCLI(t *testing.T) {
 	if !strings.Contains(out.String(), "blocks=0") {
 		t.Fatalf("expected 0 blocks in incremental export: %s", out.String())
 	}
+
+	// Verify `pack inspect`, 1-arg `pack import <file.swpack>` (auto-reading Space ID),
+	// and `--since-pack <prev.swpack>` sugar.
+	out.Reset()
+	if err := app.RunContext(ctx, []string{"spacewave", "pack", "inspect", packFull}); err != nil {
+		t.Fatalf("pack inspect: %v", err)
+	}
+	if !strings.Contains(out.String(), "space="+soID) || !strings.Contains(out.String(), "blocks=1") {
+		t.Fatalf("unexpected inspect output: %s", out.String())
+	}
+	out.Reset()
+	if err := app.RunContext(ctx, []string{"spacewave", "pack", "import", "--store", dirB, packFull}); err != nil {
+		t.Fatalf("1-arg pack import: %v", err)
+	}
+	if !strings.Contains(out.String(), "imported Space "+soID) {
+		t.Fatalf("unexpected 1-arg import output: %s", out.String())
+	}
+	packSincePack := filepath.Join(t.TempDir(), "since-pack.swpack")
+	out.Reset()
+	if err := app.RunContext(ctx, []string{"spacewave", "pack", "export", "--store", dirA, "--since-pack", packFull, soID, packSincePack}); err != nil {
+		t.Fatalf("--since-pack export: %v", err)
+	}
+	if !strings.Contains(out.String(), "blocks=0") {
+		t.Fatalf("expected 0 blocks with --since-pack: %s", out.String())
+	}
 }
