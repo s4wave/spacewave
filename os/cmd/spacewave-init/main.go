@@ -20,6 +20,7 @@ import (
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/os/boot"
+	os_container "github.com/s4wave/spacewave/os/container"
 	os_image "github.com/s4wave/spacewave/os/image"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sys/unix"
@@ -57,6 +58,10 @@ func main() {
 	}
 	if len(os.Args) == 4 && os.Args[1] == "bench-work" {
 		finish(boot.RunBenchWorkload(os.Args[2], os.Args[3]))
+		return
+	}
+	if len(os.Args) == 4 && os.Args[1] == "container-trial" {
+		finish(os_container.RunNamespaceTrial(context.Background(), os.Args[2], os.Args[3]))
 		return
 	}
 
