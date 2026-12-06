@@ -118,16 +118,28 @@ func RunConsole(ctx context.Context, requests <-chan os.Signal, system, data, co
 	}
 	println("SPACEWAVE_OS_FROZEN")
 
-	// Open the data store, creating it on first boot, and retain physical Close here.
-	d, err := EnsureData(ctx, le, data)
-	if err != nil {
-		return PowerOff, err
-	}
-	defer func() {
-		if usersStopped {
-			retErr = errors.Join(retErr, d.Close())
+	// Open the data store (Space/UnixFS Volume by default, or direct local
+	// ext4/xfs/btrfs mount when SPACEWAVE_OS_DATA_MODE=direct).
+	directMode := os.Getenv("SPACEWAVE_OS_DATA_MODE") == "direct"
+	var d *Data
+	var directData *DirectDataMount
+	if directMode {
+		directData, err = OpenDirectDataMount(filepath.Join(data, "direct"))
+		if err != nil {
+			return PowerOff, err
 		}
-	}()
+		println("SPACEWAVE_OS_DATA_DIRECT path=" + directData.dir)
+	} else {
+		d, err = EnsureData(ctx, le, data)
+		if err != nil {
+			return PowerOff, err
+		}
+		defer func() {
+			if usersStopped {
+				retErr = errors.Join(retErr, d.Close())
+			}
+		}()
+	}
 
 	// Configuration has a separate persistent binding from repository files.
 	var configuration *Data
@@ -141,11 +153,15 @@ func RunConsole(ctx context.Context, requests <-chan os.Signal, system, data, co
 				retErr = errors.Join(retErr, configuration.Close())
 			}
 		}()
-		if err := d.ensureConfigMountpoint(ctx); err != nil {
-			return PowerOff, err
+		if d != nil {
+			if err := d.ensureConfigMountpoint(ctx); err != nil {
+				return PowerOff, err
+			}
 		}
 	}
-	println("SPACEWAVE_OS_BINDING role=files volume=" + d.VolumeID() + " object=" + dataRootKey)
+	if d != nil {
+		println("SPACEWAVE_OS_BINDING role=files volume=" + d.VolumeID() + " object=" + dataRootKey)
+	}
 	if configuration != nil {
 		println("SPACEWAVE_OS_BINDING role=config volume=" + configuration.VolumeID() + " object=" + dataRootKey)
 	}
@@ -208,6 +224,13 @@ func RunConsole(ctx context.Context, requests <-chan os.Signal, system, data, co
 		return PowerOff, err
 	}
 	mounts = append(mounts, mount)
+	if directData != nil {
+		dataPath := filepath.Join(rootPath, "data")
+		if err := unix.Mount(directData.dir, dataPath, "", unix.MS_BIND, ""); err != nil {
+			return PowerOff, err
+		}
+		kernelMounts = append(kernelMounts, dataPath)
+	}
 	for _, target := range []struct {
 		// path is the explicit guest mountpoint for this binding.
 		path string
