@@ -29,10 +29,10 @@ export function typedObjectsWorld(getObjects: () => TypedObject[]) {
   } as Partial<IWorldState> as IWorldState
 }
 
-// listingWorld answers listing pages and type counts from an object list,
-// grouping keys when a request has a delimiter. Getting objects may be a
-// function so a test can reseed between renders. Its small pages exercise
-// cursors.
+// listingWorld answers listing pages, type pages and type counts from an
+// object list, grouping keys when a request has a delimiter. Getting objects
+// may be a function so a test can reseed between renders. Its small pages
+// exercise cursors.
 export function listingWorld(
   objects: TypedObject[] | (() => TypedObject[]),
   pageSize = 2,
@@ -82,6 +82,17 @@ export function listingWorld(
         ),
         prefixes: page.flatMap(({ key, object }) => (object ? [] : [key])),
         more: entries.length > page.length,
+      })
+    },
+    listObjectsWithTypePage: (typeId: string, { limit = 0 }) => {
+      const keys = list()
+        .filter((object) => object.objectType === typeId)
+        .map((object) => object.objectKey)
+        .toSorted()
+      const page = keys.slice(0, Math.min(limit, pageSize))
+      return Promise.resolve({
+        objectKeys: page,
+        more: keys.length > page.length,
       })
     },
   } as Partial<IWorldState> as IWorldState

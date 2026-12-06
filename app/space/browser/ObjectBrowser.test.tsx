@@ -7,13 +7,14 @@ import {
   cleanup,
   waitFor,
 } from '@testing-library/react'
-import { SpaceObjectBrowser } from './SpaceObjectBrowser.js'
+import { ObjectBrowser } from './ObjectBrowser.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { SpaceState } from '@s4wave/sdk/space/space.pb.js'
 import type { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
 import { SetSpaceIndexPathOp } from '@s4wave/core/space/world/ops/ops.pb.js'
 import type { WorldQuery } from '@s4wave/sdk/world/world-query.js'
+import type { TypeCountEntry } from '@s4wave/sdk/world/world.pb.js'
 import type { TypedObject } from '@s4wave/web/test/world-query.js'
 
 const h = vi.hoisted(() => ({ objects: [] as TypedObject[] }))
@@ -23,13 +24,37 @@ vi.mock('@s4wave/web/hooks/useWorldQuery.js', async () => {
     await import('@s4wave/web/test/world-query.js')
   const world = listingWorld(() => h.objects)
   return {
+    // A closed view passes a World with no value: its read never opens.
     useWorldQuery: <T,>(
-      _world: unknown,
+      open: Resource<unknown>,
       query: WorldQuery<T>,
       deps: DependencyList,
-    ) => useFakeWorldQuery(world, query, deps),
+    ) =>
+      useFakeWorldQuery(
+        world,
+        (state, signal) =>
+          open.value ? query(state, signal) : new Promise<T>(() => {}),
+        [!!open.value, ...deps],
+      ),
   }
 })
+
+// The type counts follow the seeded objects, as the World's watch would.
+vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
+  useStreamingResource: () => {
+    const counts = new Map<string, TypeCountEntry>()
+    for (const { objectType: typeId, internal } of h.objects) {
+      const entry = counts.get(typeId) ?? { typeId, count: 0n, internal }
+      entry.count = (entry.count ?? 0n) + 1n
+      counts.set(typeId, entry)
+    }
+    return { value: counts, loading: false, error: null, retry: () => {} }
+  },
+}))
+
+vi.mock('@s4wave/web/hooks/useObjectTypeMetadata.js', () => ({
+  useObjectTypeMetadata: () => undefined,
+}))
 
 vi.mock('@s4wave/web/ui/toaster.js', () => ({
   toast: {
@@ -100,7 +125,7 @@ interface BrowserSpace {
   settings: SpaceState['settings']
 }
 
-describe('SpaceObjectBrowser', () => {
+describe('ObjectBrowser', () => {
   const mockNavigateToObjects = vi.fn()
 
   const mockSpaceWorld = {
@@ -144,9 +169,18 @@ describe('SpaceObjectBrowser', () => {
         buildObjectUrls={vi.fn()}
         navigateToSubPath={vi.fn()}
       >
-        <SpaceObjectBrowser />
+        <ObjectBrowser />
       </SpaceContainerContext.Provider>,
     )
+  }
+
+  // openRow expands the type row named typeName and opens the actions menu
+  // of its object named objectName at a right click.
+  async function openRow(typeName: RegExp, objectName: string | RegExp) {
+    fireEvent.click(await screen.findByRole('button', { name: typeName }))
+    const row = await screen.findByRole('treeitem', { name: objectName })
+    fireEvent.contextMenu(row, { clientX: 120, clientY: 140 })
+    return row
   }
 
   afterEach(() => {
@@ -154,78 +188,50 @@ describe('SpaceObjectBrowser', () => {
     vi.clearAllMocks()
   })
 
-  it('renders tree with top-level nodes', async () => {
+  it('lists the visible types, without internal ones', async () => {
     renderBrowser()
-    await waitFor(() => {
-      expect(
-        screen.getByRole('treeitem', { name: /Canvas 1, Canvas/i }),
-      ).toBeDefined()
-      expect(screen.getByText('files')).toBeDefined()
-      expect(
-        screen.getByRole('treeitem', { name: /Object Layout/i }),
-      ).toBeDefined()
-    })
+    expect(
+      await screen.findByRole('treeitem', { name: /^Canvas, 1/ }),
+    ).toBeDefined()
+    expect(
+      screen.getByRole('treeitem', { name: /^File System, 1/ }),
+    ).toBeDefined()
+    expect(screen.queryByRole('treeitem', { name: /settings/i })).toBeNull()
   })
 
-  it('does not render the settings object in the tree', async () => {
+  it('opens a type in place to its objects', async () => {
     renderBrowser()
-    await waitFor(() => {
-      expect(
-        screen.getByRole('treeitem', { name: /Canvas 1, Canvas/i }),
-      ).toBeDefined()
-    })
-    // The "settings" objectKey with type "space/settings" should be filtered
-    // out. It would appear as a top-level node named "settings" if not hidden
-    expect(screen.queryByText('settings')).toBeNull()
-  })
-
-  it('renders virtual folder nodes for prefix paths', async () => {
-    renderBrowser()
-    await waitFor(() => {
-      expect(
-        screen.getByRole('treeitem', { name: /Canvas 1, Canvas/i }),
-      ).toBeDefined()
-      expect(screen.getByText('files')).toBeDefined()
-      expect(
-        screen.getByRole('treeitem', { name: /Object Layout/i }),
-      ).toBeDefined()
-    })
-  })
-
-  it('does not render context menu when menuState is null', () => {
-    renderBrowser()
-    expect(screen.queryByTestId('context-menu')).toBeNull()
+    fireEvent.click(
+      await screen.findByRole('button', { name: /expand canvas/i }),
+    )
+    expect(
+      await screen.findByRole('treeitem', { name: 'Canvas 1' }),
+    ).toBeDefined()
   })
 
   it('hides object deletion without mutation permission', async () => {
     renderBrowser(mockSpace, false)
-
-    const node = await screen.findByText('files')
-    fireEvent.contextMenu(node, { clientX: 120, clientY: 140 })
-
+    await openRow(/expand file system/i, /files/i)
+    expect(screen.getByTestId('context-menu')).toBeDefined()
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
   })
 
   it('deletes an object through the space world owner', async () => {
     renderBrowser()
-
-    const node = await screen.findByText('files')
-    fireEvent.contextMenu(node, { clientX: 120, clientY: 140 })
+    await openRow(/expand file system/i, /files/i)
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     expect(screen.getByText('Delete "files"?')).toBeDefined()
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm Delete' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
 
     await waitFor(() => {
       expect(mockSpaceWorld.deleteObject).toHaveBeenCalledWith('files')
     })
   })
 
-  it('renames an object key from the context menu', async () => {
+  it('renames an object key from the actions menu', async () => {
     renderBrowser()
-
-    const node = await screen.findByText('files')
-    fireEvent.contextMenu(node, { clientX: 120, clientY: 140 })
-    fireEvent.click(screen.getByRole('button', { name: /rename object key/i }))
+    await openRow(/expand file system/i, /files/i)
+    fireEvent.click(screen.getByRole('button', { name: /rename key/i }))
 
     fireEvent.change(screen.getByLabelText('New object key'), {
       target: { value: 'files-main' },
@@ -241,30 +247,23 @@ describe('SpaceObjectBrowser', () => {
     })
   })
 
-  it('renames descendant object keys with their parent prefix', async () => {
-    const gitState: BrowserSpace = {
+  it('moves the index with a renamed parent key', async () => {
+    renderBrowser({
       objects: [
         { objectKey: 'repo-1', objectType: 'git/repo' },
         { objectKey: 'repo-1/workdir', objectType: 'unixfs/fs-node' },
-        { objectKey: 'repo-1/worktree', objectType: 'git/worktree' },
       ],
-      settings: { indexPath: 'repo-1', pluginIds: ['spacewave-app'] },
-    }
-    renderBrowser(gitState)
-
-    const node = await screen.findByRole('treeitem', {
-      name: /Repo 1, Git Repository/i,
+      settings: { indexPath: 'repo-1/workdir', pluginIds: ['spacewave-app'] },
     })
-    fireEvent.contextMenu(node, { clientX: 120, clientY: 140 })
-    fireEvent.click(screen.getByRole('button', { name: /rename object key/i }))
-
+    await openRow(/expand git repository/i, 'Repo 1')
+    fireEvent.click(screen.getByRole('button', { name: /rename key/i }))
     fireEvent.change(screen.getByLabelText('New object key'), {
       target: { value: 'myrepo' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
 
     await waitFor(() => {
-      expect(mockSpaceWorld.renameObject).toHaveBeenCalledTimes(1)
+      expect(mockSpaceWorld.applyWorldOp).toHaveBeenCalledTimes(1)
     })
     expect(mockSpaceWorld.renameObject).toHaveBeenCalledWith(
       'repo-1',
@@ -273,29 +272,21 @@ describe('SpaceObjectBrowser', () => {
     )
     const settingsData = vi.mocked(mockSpaceWorld.applyWorldOp).mock
       .calls[0]?.[1]
-    expect(settingsData).toBeInstanceOf(Uint8Array)
     const settingsOp = SetSpaceIndexPathOp.fromBinary(settingsData)
-    expect(settingsOp.indexPath).toBe('myrepo')
+    expect(settingsOp.indexPath).toBe('myrepo/workdir')
   })
 
-  it('sets the selected object as the index while preserving existing plugin settings', async () => {
-    const pluginState: BrowserSpace = {
+  it('sets an object as the index', async () => {
+    renderBrowser({
       objects: [
         { objectKey: 'repo-1', objectType: 'git/repo' },
         { objectKey: 'files', objectType: 'unixfs/fs-node' },
       ],
       settings: { indexPath: 'repo-1', pluginIds: ['spacewave-app'] },
-    }
-    renderBrowser(pluginState)
-
-    const node = await screen.findByText('files')
-    fireEvent.contextMenu(node, { clientX: 120, clientY: 140 })
-    const menuItem = screen.getByText('Set as Index').closest('button')
-    if (!menuItem) {
-      throw new Error('expected Set as Index menu item')
-    }
-    fireEvent.click(menuItem)
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    })
+    await openRow(/expand file system/i, /files/i)
+    fireEvent.click(screen.getByRole('button', { name: 'Set as index' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Set as index' }))
 
     await waitFor(() => {
       expect(mockSpaceWorld.applyWorldOp).toHaveBeenCalledTimes(1)
@@ -307,15 +298,9 @@ describe('SpaceObjectBrowser', () => {
     expect(settingsOp.indexPath).toBe('files')
   })
 
-  it('anchors the context menu in document.body at the click position', async () => {
+  it('anchors the actions menu in document.body at the click position', async () => {
     renderBrowser()
-
-    fireEvent.click(
-      await screen.findByRole('button', { name: /expand object layout/i }),
-    )
-
-    const node = await screen.findByText('main')
-    fireEvent.contextMenu(node, { clientX: 120, clientY: 140 })
+    await openRow(/expand canvas/i, 'Canvas 1')
 
     const anchor = document.body.querySelector(
       '[data-slot="dropdown-menu-ghost-anchor"]',
@@ -323,20 +308,14 @@ describe('SpaceObjectBrowser', () => {
     if (!(anchor instanceof HTMLDivElement)) {
       throw new Error('expected dropdown menu ghost anchor')
     }
-
-    expect(anchor.classList.contains('dropdown-ghost-anchor')).toBe(true)
     expect(anchor.style.getPropertyValue('--dropdown-ghost-left')).toBe('120px')
     expect(anchor.style.getPropertyValue('--dropdown-ghost-top')).toBe('140px')
   })
 
-  it('shows "No objects" placeholder when object list is empty', async () => {
-    const emptyState: BrowserSpace = {
-      objects: [],
-      settings: {},
-    }
-    renderBrowser(emptyState)
-    await waitFor(() => {
-      expect(screen.getByText('No objects')).toBeDefined()
-    })
+  it('says when the Space has no objects', async () => {
+    renderBrowser({ objects: [], settings: {} })
+    expect(
+      await screen.findByText('This Space has no objects yet'),
+    ).toBeDefined()
   })
 })

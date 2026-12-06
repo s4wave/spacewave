@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
@@ -8,23 +8,37 @@ import {
   type TypeCountEntry,
 } from '@s4wave/sdk/world/world.pb.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
+import {
+  listObjectLevel,
+  objectLevelPrefix,
+  openKeyParents,
+  type ObjectTreeNode,
+  type ObjectTypeMetadataById,
+} from '@s4wave/web/space/object-tree.js'
+import {
+  useTreeLevels,
+  type LevelActions,
+  type ReadLevel,
+  type TreeLevels,
+} from '@s4wave/web/space/tree-levels.js'
+import type { TreeNode } from '@s4wave/web/ui/tree/TreeNode.js'
 
 import {
   applyTypeCounts,
   groupRelations,
+  objectName,
   relationEndKeys,
   visibleTypeCounts,
   type BrowserNav,
   type BrowserScreen,
+  type BrowserState,
+  type Grouping,
   type RelationGroup,
   type TypeCounts,
 } from './object-browser.js'
 
 // The object browser's reads: the type counts every view keeps, and the one
 // read the current view opens while it is on screen.
-
-// objectPage is how many objects a type's list adds per Show more.
-const objectPage = 100
 
 // searchPage is how many matches search reads from each type.
 const searchPage = 25
@@ -68,13 +82,52 @@ export interface ObjectDetail {
   truncated: boolean
 }
 
+// BrowseTree is the browse tree's read. By type, it is the type counts and
+// the objects under each open type; by key, the key groups and objects under
+// the root and each open group. Each level is keyed by its parent's node ID,
+// the root by ''.
+export type BrowseTree =
+  | {
+      grouping: 'types'
+      types: TypeRow[]
+      levels: TreeLevels<ObjectTreeNode>
+    }
+  | { grouping: 'keys'; levels: TreeLevels<ObjectTreeNode> }
+
 // BrowserData is what the current view read.
 export type BrowserData =
-  | { view: 'types'; types: TypeRow[] }
-  | { view: 'objects'; rows: ObjectRow[]; more: boolean; count: number }
+  | { view: 'tree'; tree: BrowseTree }
   | { view: 'search'; groups: SearchGroup[] }
-  | { view: 'keys' }
   | { view: 'object'; object: ObjectDetail | null }
+
+// TreeExpansion is the expanded nodes of each grouping's tree.
+export type TreeExpansion = Record<Grouping, ReadonlySet<string>>
+
+// typeNodePrefix starts the browse tree's ID of a type row, and
+// objectNodePrefix of an object row under it, so a type and an object of the
+// same name, such as the canvas type and an object keyed canvas, stay apart.
+const typeNodePrefix = 'type:'
+const objectNodePrefix = 'object:'
+
+// typeNodeId is the browse tree's node ID of a type row.
+export function typeNodeId(typeId: string): string {
+  return typeNodePrefix + typeId
+}
+
+// objectRowNode is an object's row under its type: its name and declared
+// state.
+export function objectRowNode(row: ObjectRow): TreeNode<ObjectTreeNode> {
+  return {
+    id: objectNodePrefix + row.objectKey,
+    name: objectName(row),
+    detail: row.state || undefined,
+    data: {
+      objectKey: row.objectKey,
+      objectType: row.typeId,
+      isVirtual: false,
+    },
+  }
+}
 
 // idleWorld stands in for the World while a view is closed: a stream on it
 // never opens.
@@ -86,18 +139,29 @@ const idleWorld: Resource<IWorldState> = {
 }
 
 // useBrowserRead reads what the current view shows. Every view keeps the
-// type counts, which give the visible total; each other view opens its own
-// read only while it is on screen.
-export function useBrowserRead(world: Resource<IWorldState>, nav: BrowserNav) {
+// type counts, which give the visible total; each other read opens only while
+// its view is on screen, and the tree reads only the levels a person can see.
+export function useBrowserRead(
+  world: Resource<IWorldState>,
+  state: BrowserState,
+  expanded: TreeExpansion,
+  metadataById?: ObjectTypeMetadataById,
+) {
+  const { nav, grouping } = state
   const counts = useTypeCounts(world)
   const { types, total } = useMemo(
     () => visibleTypeCounts(counts.value ?? new Map()),
     [counts.value],
   )
 
-  const typeId = nav.view === 'objects' ? nav.typeId : ''
-  const { objects, more } = useObjectList(world, typeId)
-
+  const tree = useTreeRead(
+    nav.view === 'tree' ? world : idleWorld,
+    grouping,
+    counts,
+    types,
+    expanded,
+    metadataById,
+  )
   const query = nav.view === 'search' ? nav.query.trim() : ''
   const typeIds = useMemo(
     () => types.map((t) => t.typeId ?? '').toSorted(),
@@ -108,17 +172,8 @@ export function useBrowserRead(world: Resource<IWorldState>, nav: BrowserNav) {
   const objectKey = nav.view === 'object' ? nav.objectKey : ''
   const object = useObjectDetail(objectKey ? world : idleWorld, objectKey)
 
-  // The view's own read decides its load; the World's error is the
-  // connection.
-  const reads: Record<BrowserNav['view'], Resource<unknown>> = {
-    types: counts,
-    keys: counts,
-    objects,
-    search,
-    object,
-  }
-  const active = reads[nav.view]
-  const load = readLoad(active)
+  const read = viewRead(nav.view, { tree, search, object })
+  const load = readLoad(read.resource)
   const screen: BrowserScreen = {
     view: nav.view,
     load,
@@ -129,27 +184,112 @@ export function useBrowserRead(world: Resource<IWorldState>, nav: BrowserNav) {
         : 'present',
     count: total,
   }
-  const data =
-    load === 'ready'
-      ? browserData(
-          nav.view,
-          typeId,
-          types,
-          objects.value,
-          search.value,
-          object.value,
-        )
-      : null
 
   return {
     screen,
-    data,
-    error: (active.error ?? world.error)?.message,
+    data: load === 'ready' ? read.data : null,
+    error: (read.resource.error ?? world.error)?.message,
     retry: () => {
       if (world.error) world.retry()
-      else active.retry()
+      else read.resource.retry()
     },
-    more,
+    levelActions: tree.actions,
+  }
+}
+
+// ViewRead is the read behind the current view: the resource whose state is
+// the view's load, and what the view shows once it is ready.
+interface ViewRead {
+  resource: Resource<unknown>
+  data: BrowserData | null
+}
+
+// viewRead picks the current view's read. The tree's load is the type counts
+// by type and the root level by key; its levels below load on their own rows.
+function viewRead(
+  view: BrowserNav['view'],
+  reads: {
+    tree: TreeRead
+    search: Resource<SearchGroup[]>
+    object: Resource<{ object: ObjectDetail | null }>
+  },
+): ViewRead {
+  const { search, object } = reads
+  switch (view) {
+    case 'tree':
+      return {
+        resource: reads.tree.resource,
+        data: { view, tree: reads.tree.tree },
+      }
+    case 'search':
+      return {
+        resource: search,
+        data: search.value ? { view, groups: search.value } : null,
+      }
+    case 'object':
+      return {
+        resource: object,
+        data: object.value ? { view, object: object.value.object } : null,
+      }
+  }
+}
+
+// TreeRead is the tree's read: the tree, the resource whose state is its
+// load, and its levels' presses.
+interface TreeRead {
+  tree: BrowseTree
+  resource: Resource<unknown>
+  actions: LevelActions
+}
+
+// useTreeRead reads the tree in its grouping while world is open. Its load is
+// the type counts by type and the root level by key; the levels below load
+// on their own rows.
+function useTreeRead(
+  world: Resource<IWorldState>,
+  grouping: Grouping,
+  counts: Resource<TypeCounts>,
+  types: readonly TypeCountEntry[],
+  expanded: TreeExpansion,
+  metadataById?: ObjectTypeMetadataById,
+): TreeRead {
+  const byType = grouping === 'types'
+  const typeLevels = useTypeLevels(byType ? world : idleWorld, expanded.types)
+  const keyLevels = useKeyLevels(
+    byType ? idleWorld : world,
+    expanded.keys,
+    metadataById,
+  )
+  const tree = useMemo(
+    () => browseTree(grouping, types, typeLevels.levels, keyLevels.levels),
+    [grouping, types, typeLevels.levels, keyLevels.levels],
+  )
+  return byType
+    ? { tree, resource: counts, actions: typeLevels.actions }
+    : {
+        tree,
+        resource: rootLevel(keyLevels.resource),
+        actions: keyLevels.actions,
+      }
+}
+
+// browseTree is the tree's read in its grouping.
+function browseTree(
+  grouping: Grouping,
+  types: readonly TypeCountEntry[],
+  typeLevels: TreeLevels<ObjectTreeNode> | null,
+  keyLevels: TreeLevels<ObjectTreeNode> | null,
+): BrowseTree {
+  if (grouping === 'keys') {
+    return { grouping, levels: keyLevels ?? new Map() }
+  }
+  return {
+    grouping,
+    types: types.map((t) => ({
+      typeId: t.typeId ?? '',
+      count: Number(t.count ?? 0n),
+    })),
+    levels: typeLevels ?? new Map(),
   }
 }
 
@@ -159,65 +299,85 @@ function readLoad(read: Resource<unknown>): BrowserScreen['load'] {
   return read.value === null || read.value === undefined ? 'loading' : 'ready'
 }
 
-// browserData shapes the ready read of the current view for the view.
-function browserData(
-  view: BrowserNav['view'],
-  typeId: string,
-  types: readonly TypeCountEntry[],
-  objects: { rows: ObjectRow[]; more: boolean } | null | undefined,
-  search: SearchGroup[] | null | undefined,
-  object: { object: ObjectDetail | null } | null | undefined,
-): BrowserData | null {
-  switch (view) {
-    case 'types':
-      return {
-        view: 'types',
-        types: types.map((t) => ({
-          typeId: t.typeId ?? '',
-          count: Number(t.count ?? 0n),
-        })),
-      }
-    case 'objects': {
-      // The type's count comes from the counts every view keeps.
-      const count = Number(types.find((t) => t.typeId === typeId)?.count ?? 0n)
-      return objects ? { view: 'objects', ...objects, count } : null
-    }
-    case 'search':
-      return search ? { view: 'search', groups: search } : null
-    case 'keys':
-      return { view: 'keys' }
-    case 'object':
-      return object ? { view: 'object', object: object.object } : null
+// rootLevel is the key tree's root level as the view's read: failed when the
+// root could not be read, so the screen offers Retry in place of the tree.
+function rootLevel(
+  resource: Resource<TreeLevels<ObjectTreeNode>>,
+): Resource<unknown> {
+  const root = resource.value?.get('')
+  if (root?.state !== 'failed') return resource
+  return {
+    value: null,
+    loading: false,
+    error: new Error(root.error),
+    last: resource.value,
+    retry: resource.retry,
   }
 }
 
-// useObjectList reads a type's objects with their titles and states. The list grows a
-// page per Show more; another type starts again at one page.
-function useObjectList(world: Resource<IWorldState>, typeId: string) {
-  const [paging, setPaging] = useState({ typeId, pages: 1 })
-  const pages = paging.typeId === typeId ? paging.pages : 1
-  const objects = useWorldQuery(
-    typeId ? world : idleWorld,
-    async (state, signal) => {
-      const page = await state.listObjectsWithTypePage(
-        typeId,
-        { limit: pages * objectPage, declared: true },
-        signal,
-      )
-      const keys = page.objectKeys ?? []
-      return {
-        rows: keys.map((objectKey, i): ObjectRow => ({
-          objectKey,
-          typeId,
-          title: page.titles?.[i] ?? '',
-          state: page.states?.[i] ?? '',
-        })),
-        more: !!page.more,
-      }
-    },
-    [typeId, pages],
+// useTypeLevels reads the objects under each expanded type, a page at a time,
+// with the titles and states their types declare.
+function useTypeLevels(
+  world: Resource<IWorldState>,
+  expandedIds: ReadonlySet<string>,
+) {
+  const parentIds = useMemo(
+    () =>
+      Array.from(expandedIds)
+        .filter((id) => id.startsWith(typeNodePrefix))
+        .toSorted(),
+    [expandedIds],
   )
-  return { objects, more: () => setPaging({ typeId, pages: pages + 1 }) }
+  return useTreeLevels(world, parentIds, readTypeLevel, [])
+}
+
+// readTypeLevel reads the objects of the type a type row names.
+const readTypeLevel: ReadLevel<ObjectTreeNode> = async (
+  state,
+  parentId,
+  limit,
+  signal,
+) => {
+  const typeId = parentId.slice(typeNodePrefix.length)
+  const page = await state.listObjectsWithTypePage(
+    typeId,
+    { limit, declared: true },
+    signal,
+  )
+  const keys = page.objectKeys ?? []
+  return {
+    nodes: keys.map((objectKey, i) =>
+      objectRowNode({
+        objectKey,
+        typeId,
+        title: page.titles?.[i] ?? '',
+        state: page.states?.[i] ?? '',
+      }),
+    ),
+    more: !!page.more,
+  }
+}
+
+// useKeyLevels reads the root of the key tree and the level under each open
+// key group.
+function useKeyLevels(
+  world: Resource<IWorldState>,
+  expandedIds: ReadonlySet<string>,
+  metadataById?: ObjectTypeMetadataById,
+) {
+  const parentIds = useMemo(() => openKeyParents(expandedIds), [expandedIds])
+  const read = useMemo(
+    (): ReadLevel<ObjectTreeNode> => (state, parentId, limit, signal) =>
+      listObjectLevel(
+        state,
+        objectLevelPrefix(parentId),
+        limit,
+        metadataById,
+        signal,
+      ),
+    [metadataById],
+  )
+  return useTreeLevels(world, parentIds, read, [read])
 }
 
 // useTypeCounts follows the World's type counts: every count first, then the

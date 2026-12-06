@@ -1,3 +1,5 @@
+import { LuFolder } from 'react-icons/lu'
+
 import {
   groupRelations,
   initialBrowserState,
@@ -6,7 +8,12 @@ import {
   type BrowserState,
 } from '@s4wave/app/space/browser/object-browser.js'
 import { ObjectBrowserView } from '@s4wave/app/space/browser/ObjectBrowserView.js'
-import type { BrowserData } from '@s4wave/app/space/browser/useBrowserRead.js'
+import type { ObjectWrites } from '@s4wave/app/space/browser/ObjectActionsMenu.js'
+import {
+  objectRowNode,
+  typeNodeId,
+  type BrowserData,
+} from '@s4wave/app/space/browser/useBrowserRead.js'
 import type { ObjectTypeMetadata } from '@s4wave/sdk/objecttype/registry/registry.pb.js'
 import { keyToIRI } from '@s4wave/sdk/world/graph-utils.js'
 import type {
@@ -14,21 +21,61 @@ import type {
   ObjectMetadata,
 } from '@s4wave/sdk/world/world.pb.js'
 import { useParams } from '@s4wave/web/router/router.js'
+import {
+  getObjectTypeIcon,
+  type ObjectTreeNode,
+} from '@s4wave/web/space/object-tree.js'
+import type {
+  LevelActions,
+  TreeLevel,
+  TreeLevels,
+} from '@s4wave/web/space/tree-levels.js'
+import type { TreeNode } from '@s4wave/web/ui/tree/TreeNode.js'
+import { useTreeState } from '@s4wave/web/ui/tree/TreeState.js'
 
 // noop stands in for every press the fixtures do not follow.
 const noop = () => {}
 
-// typesState is the browser on its first screen.
-const typesState: BrowserState = initialBrowserState
+// nameType names the fixture types as their registrations do. The fixture
+// has no type registry, so it carries the names GLaDOS registers here.
+const nameType = nameTypeWith(
+  new Map<string, ObjectTypeMetadata>(
+    Object.entries({
+      'glados/llm-session': 'LLM session',
+      'glados/goal': 'Goal',
+      'glados/agent': 'Agent',
+      'glados/llm-usage-event': 'Inference receipt',
+      'spacewave/device': 'Device',
+      'forge/job': 'Forge job',
+    }).map(([typeId, displayName]) => [typeId, { displayName }]),
+  ),
+)
 
-// objectState is the browser on an object opened from a type's list.
+// noopWrites stand in for the row actions, which the fixtures do not follow.
+const noopWrites: ObjectWrites = {
+  openViewer: noop,
+  showRelations: noop,
+  setIndex: async () => {},
+  rename: async () => {},
+  remove: async () => {},
+  newObject: noop,
+  canDelete: true,
+  indexPath: 'goals/dock',
+}
+
+// noopLevels stand in for the levels' Show more and Retry.
+const noopLevels: LevelActions = { more: noop, retry: noop }
+
+// treeState is the browser on its first screen, the tree by type.
+const treeState: BrowserState = initialBrowserState
+
+// keyState is the browser on the tree by key.
+const keyState: BrowserState = { ...initialBrowserState, grouping: 'keys' }
+
+// objectState is the browser on an object opened from the tree.
 const objectState: BrowserState = {
-  nav: {
-    view: 'object',
-    objectKey: 'goals/dock',
-    list: { view: 'objects', typeId: 'glados/goal' },
-  },
-  rel: 'graph',
+  ...initialBrowserState,
+  nav: { view: 'object', objectKey: 'goals/dock', list: { view: 'tree' } },
 }
 
 // sessionKey is the LLM session of the mock-up's example.
@@ -36,11 +83,8 @@ const sessionKey = 'sessions/01JD8/llm-session'
 
 // sessionState is the browser on the session, opened from the sessions list.
 const sessionState = (rel: BrowserState['rel']): BrowserState => ({
-  nav: {
-    view: 'object',
-    objectKey: sessionKey,
-    list: { view: 'objects', typeId: 'glados/llm-session' },
-  },
+  ...initialBrowserState,
+  nav: { view: 'object', objectKey: sessionKey, list: { view: 'tree' } },
   rel,
 })
 
@@ -160,6 +204,8 @@ interface Fixture {
   screen: BrowserScreen
   data: BrowserData | null
   error?: string
+  // expanded are the tree's open rows.
+  expanded?: string[]
 }
 
 // screenOf is a ready, online screen of a view.
@@ -201,30 +247,141 @@ const untitledSessions = [
   state: '',
 }))
 
-// fixtures are the states of ObjectBrowser.tla: the types, a type's objects,
-// search results, an object as a graph and as a list, deleted by another
+// sessionRows are an open type's first page: titled sessions, then sessions
+// of a plugin that declares no titles, named by the key segment that tells
+// them apart.
+const sessionRows: TreeNode<ObjectTreeNode>[] = [
+  {
+    objectKey: sessionKey,
+    typeId: 'glados/llm-session',
+    title: 'Fix replay stall on thumper',
+    state: 'active',
+  },
+  {
+    objectKey: 'sessions/01JD9/llm-session',
+    typeId: 'glados/llm-session',
+    title: 'World regeneration rehearsal',
+    state: 'closed',
+  },
+  ...untitledSessions,
+].map(objectRowNode)
+
+// typeTree is the tree by type with the given levels read.
+function typeTree(levels: [string, TreeLevel<ObjectTreeNode>][]): BrowserData {
+  return {
+    view: 'tree',
+    tree: { grouping: 'types', types: typeCounts, levels: new Map(levels) },
+  }
+}
+
+// keyGroup is a key group's row in the tree by key.
+function keyGroup(key: string, name: string): TreeNode<ObjectTreeNode> {
+  return {
+    id: key,
+    name,
+    icon: <LuFolder className="size-3.5" />,
+    hasChildren: true,
+    data: { objectKey: key, objectType: '', isVirtual: true },
+  }
+}
+
+// keyObject is an object's row in the tree by key.
+function keyObject(
+  key: string,
+  name: string,
+  typeId: string,
+): TreeNode<ObjectTreeNode> {
+  return {
+    id: key,
+    name,
+    detail: nameType(typeId),
+    icon: getObjectTypeIcon(typeId),
+    data: { objectKey: key, objectType: typeId, isVirtual: false },
+  }
+}
+
+// keyLevels are the tree by key with its root and goals/ read.
+const keyLevels: TreeLevels<ObjectTreeNode> = new Map([
+  [
+    '',
+    {
+      state: 'ready',
+      more: false,
+      nodes: [
+        keyGroup('agents', 'Agents'),
+        keyGroup('devices', 'Devices'),
+        keyGroup('goals', 'Goals'),
+        keyGroup('sessions', 'Sessions'),
+        keyObject('settings', 'Settings', 'spacewave/space-settings'),
+      ],
+    },
+  ],
+  [
+    'goals',
+    {
+      state: 'ready',
+      more: false,
+      nodes: [
+        keyObject('goals/dock', 'Dock the world browser', 'glados/goal'),
+        keyObject(
+          'goals/replay-stall',
+          'Replay waits at an operation it cannot read',
+          'glados/goal',
+        ),
+      ],
+    },
+  ],
+])
+
+// fixtures are the states of ObjectBrowser.tla: the tree by type with a type
+// open, reading and failed, the tree by key, search results, an object as a graph and as a list, deleted by another
 // writer, offline, a failed read, a read in flight, and a Space with no
 // objects. The session example carries the GLaDOS declarations no scenario
 // Space can hold without the GLaDOS plugin.
 const fixtures: Record<string, Fixture> = {
   types: {
-    title: 'Types and their counts',
-    state: typesState,
-    screen: screenOf('types'),
-    data: { view: 'types', types: typeCounts },
+    title: 'Objects by type',
+    state: treeState,
+    screen: screenOf('tree'),
+    data: typeTree([]),
   },
-  objects: {
-    title: 'A type without declared titles',
-    state: {
-      nav: { view: 'objects', typeId: 'glados/llm-session' },
-      rel: 'graph',
-    },
-    screen: screenOf('objects'),
-    data: { view: 'objects', rows: untitledSessions, more: true, count: 196 },
+  'type-open': {
+    title: 'A type open, with more to show',
+    state: treeState,
+    screen: screenOf('tree'),
+    data: typeTree([
+      [
+        typeNodeId('glados/llm-session'),
+        { state: 'ready', nodes: sessionRows, more: true },
+      ],
+    ]),
+    expanded: [typeNodeId('glados/llm-session')],
+  },
+  'type-levels': {
+    title: 'A type reading, and one that failed',
+    state: treeState,
+    screen: screenOf('tree'),
+    data: typeTree([
+      [
+        typeNodeId('glados/goal'),
+        { state: 'failed', error: 'world: transaction discarded' },
+      ],
+    ]),
+    expanded: [typeNodeId('glados/agent'), typeNodeId('glados/goal')],
+  },
+  keys: {
+    title: 'Objects by key',
+    state: keyState,
+    screen: screenOf('tree'),
+    data: { view: 'tree', tree: { grouping: 'keys', levels: keyLevels } },
+    expanded: ['goals'],
   },
   search: {
     title: 'Search results',
-    state: { nav: { view: 'search', query: 'replay' }, rel: 'graph' },
+    state: {
+      ...initialBrowserState,
+      nav: { view: 'search', query: 'replay' },
+    },
     screen: screenOf('search'),
     data: {
       view: 'search',
@@ -256,7 +413,10 @@ const fixtures: Record<string, Fixture> = {
   },
   'search-loading': {
     title: 'Search while results load',
-    state: { nav: { view: 'search', query: 'replay' }, rel: 'graph' },
+    state: {
+      ...initialBrowserState,
+      nav: { view: 'search', query: 'replay' },
+    },
     screen: screenOf('search', { load: 'loading' }),
     data: null,
   },
@@ -293,39 +453,24 @@ const fixtures: Record<string, Fixture> = {
   },
   failed: {
     title: 'Cannot load: the read failed',
-    state: typesState,
-    screen: screenOf('types', { load: 'failed' }),
+    state: treeState,
+    screen: screenOf('tree', { load: 'failed' }),
     data: null,
     error: 'world: transaction discarded',
   },
   loading: {
     title: 'Loading',
-    state: typesState,
-    screen: screenOf('types', { load: 'loading' }),
+    state: treeState,
+    screen: screenOf('tree', { load: 'loading' }),
     data: null,
   },
   empty: {
     title: 'No objects',
-    state: typesState,
-    screen: screenOf('types', { count: 0 }),
-    data: { view: 'types', types: [] },
+    state: treeState,
+    screen: screenOf('tree', { count: 0 }),
+    data: typeTree([]),
   },
 }
-
-// nameType names the fixture types as their registrations do. The fixture
-// has no type registry, so it carries the names GLaDOS registers here.
-const nameType = nameTypeWith(
-  new Map<string, ObjectTypeMetadata>(
-    Object.entries({
-      'glados/llm-session': 'LLM session',
-      'glados/goal': 'Goal',
-      'glados/agent': 'Agent',
-      'glados/llm-usage-event': 'Inference receipt',
-      'spacewave/device': 'Device',
-      'forge/job': 'Forge job',
-    }).map(([typeId, displayName]) => [typeId, { displayName }]),
-  ),
-)
 
 /**
  * ObjectBrowserStatesDebug draws the object browser in one state named by
@@ -337,7 +482,7 @@ export function ObjectBrowserStatesDebug() {
   if (state && fixtures[state]) {
     return (
       <div className="bg-background-primary flex h-full w-full flex-col">
-        <FixtureView fixture={fixtures[state]} />
+        <FixtureView key={state} name={state} fixture={fixtures[state]} />
       </div>
     )
   }
@@ -349,15 +494,19 @@ export function ObjectBrowserStatesDebug() {
           aria-label={fixture.title}
           className="border-foreground/10 bg-background-primary flex h-125 w-180 shrink-0 flex-col rounded-md border"
         >
-          <FixtureView fixture={fixture} />
+          <FixtureView name={name} fixture={fixture} />
         </section>
       ))}
     </div>
   )
 }
 
-// FixtureView draws one fixture's browser.
-function FixtureView({ fixture }: { fixture: Fixture }) {
+// FixtureView draws one fixture's browser, its tree open as the fixture
+// says.
+function FixtureView({ name, fixture }: { name: string; fixture: Fixture }) {
+  const expandedIds = new Set(fixture.expanded)
+  const types = useTreeState(null, 'fixture-types-' + name, { expandedIds })
+  const keys = useTreeState(null, 'fixture-keys-' + name, { expandedIds })
   return (
     <ObjectBrowserView
       state={fixture.state}
@@ -365,12 +514,13 @@ function FixtureView({ fixture }: { fixture: Fixture }) {
       data={fixture.data}
       error={fixture.error}
       nameType={nameType}
+      typeIcon={(typeId) => getObjectTypeIcon(typeId)}
+      trees={{ types, keys }}
+      levelActions={noopLevels}
+      writes={noopWrites}
       onEvent={noop}
       onRetry={noop}
-      onOpen={noop}
-      onMore={noop}
       onAdd={noop}
-      keys={null}
     />
   )
 }

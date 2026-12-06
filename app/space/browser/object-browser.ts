@@ -17,42 +17,42 @@ import {
 // Hint mirror ObjectBrowser.tla, so the screen offers an action only in the
 // states where it works.
 
-// ListNav is a list of objects to open: a type's objects, search results or
-// the key tree.
-export type ListNav =
-  | { view: 'objects'; typeId: string }
-  | { view: 'search'; query: string }
-  | { view: 'keys' }
+// Grouping is how the browse tree groups the Space's objects: under their
+// types, or under their keys' path segments.
+export type Grouping = 'types' | 'keys'
+
+// ListNav is a list of objects to open: the browse tree or search results.
+export type ListNav = { view: 'tree' } | { view: 'search'; query: string }
 
 // BrowserNav is what the browser shows. An object remembers the list it was
 // opened from, so Back after following relations returns to that list.
 export type BrowserNav =
-  | { view: 'types' }
   | ListNav
   | { view: 'object'; objectKey: string; list: ListNav }
 
 // RelationsView is how an object's relations show.
 export type RelationsView = 'graph' | 'list'
 
-// BrowserState is the browser's navigation and the relations view a person
-// keeps across objects.
+// BrowserState is the browser's navigation and the two choices a person
+// keeps across views: the tree's grouping and the relations view.
 export interface BrowserState {
   nav: BrowserNav
+  grouping: Grouping
   rel: RelationsView
 }
 
 // BrowserEvent is a person's press. openObject from an object follows a
 // relation and keeps the list Back returns to.
 export type BrowserEvent =
-  | { type: 'openType'; typeId: string }
   | { type: 'search'; query: string }
-  | { type: 'openKeys' }
+  | { type: 'group'; grouping: Grouping }
   | { type: 'openObject'; objectKey: string }
   | { type: 'back' }
   | { type: 'toggleRelations' }
 
 export const initialBrowserState: BrowserState = {
-  nav: { view: 'types' },
+  nav: { view: 'tree' },
+  grouping: 'types',
   rel: 'graph',
 }
 
@@ -63,19 +63,16 @@ export function browserReducer(
 ): BrowserState {
   const { nav } = state
   switch (event.type) {
-    case 'openType':
-      return { ...state, nav: { view: 'objects', typeId: event.typeId } }
     case 'search':
       return {
         ...state,
         nav: event.query.trim()
           ? { view: 'search', query: event.query }
-          : { view: 'types' },
+          : { view: 'tree' },
       }
-    case 'openKeys':
-      return { ...state, nav: { view: 'keys' } }
+    case 'group':
+      return { ...state, grouping: event.grouping, nav: { view: 'tree' } }
     case 'openObject': {
-      if (nav.view === 'types') return state
       const list = nav.view === 'object' ? nav.list : nav
       return {
         ...state,
@@ -83,10 +80,10 @@ export function browserReducer(
       }
     }
     case 'back':
-      if (nav.view === 'types') return state
+      if (nav.view === 'tree') return state
       return {
         ...state,
-        nav: nav.view === 'object' ? nav.list : { view: 'types' },
+        nav: nav.view === 'object' ? nav.list : { view: 'tree' },
       }
     case 'toggleRelations':
       return { ...state, rel: state.rel === 'graph' ? 'list' : 'graph' }
@@ -95,17 +92,17 @@ export function browserReducer(
 
 // BrowserAction is a button of ObjectBrowser.tla.
 export type BrowserAction =
-  | 'openType'
   | 'openObject'
   | 'follow'
   | 'back'
   | 'search'
-  | 'openKeys'
+  | 'group'
   | 'add'
   | 'retry'
   | 'copyKey'
   | 'open'
   | 'toggleRelations'
+  | 'rowActions'
 
 // BrowserScreen is the state ObjectBrowser.tla charts: the view, the read
 // behind it, the connection, whether the open object still exists, and how
@@ -119,17 +116,17 @@ export interface BrowserScreen {
 }
 
 // shownActions is the spec's Shown: the actions on screen, from the state
-// alone. The bar's search, key tree and Add need only the connection, so they
+// alone. The bar's search, grouping and Add need only the connection, so they
 // stay while a read loads or fails.
 export function shownActions(s: BrowserScreen): ReadonlySet<BrowserAction> {
-  const shown = new Set<BrowserAction>(s.view === 'types' ? [] : ['back'])
+  const shown = new Set<BrowserAction>(s.view === 'tree' ? [] : ['back'])
   const online = s.conn === 'up'
   const add = (...actions: BrowserAction[]) => {
     for (const a of actions) shown.add(a)
   }
 
   // The bar.
-  if (online && s.view === 'types') add('search', 'openKeys', 'add')
+  if (online && s.view === 'tree') add('search', 'group', 'add')
   if (online && s.view === 'search') add('search')
 
   // The body.
@@ -147,7 +144,8 @@ export function shownActions(s: BrowserScreen): ReadonlySet<BrowserAction> {
     if (present) add('follow', 'copyKey', 'open', 'toggleRelations')
     return shown
   }
-  if (s.count > 0) add(s.view === 'types' ? 'openType' : 'openObject')
+  if (s.count > 0) add('openObject')
+  if (s.count > 0 && s.view === 'tree') add('rowActions')
   return shown
 }
 

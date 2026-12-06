@@ -41,9 +41,8 @@ export interface ObjectTreeNode {
   objectType: string
   objectTypeLabel?: string
   objectTypeDescription?: string
+  // isVirtual marks a node that is not an object: a key group, or a type.
   isVirtual: boolean
-  // morePrefix marks the node that reads the next page of this level.
-  morePrefix?: string
 }
 
 export interface SpaceObjectActionTarget {
@@ -362,6 +361,19 @@ export interface ObjectLevel {
 // level is the empty prefix.
 export function objectLevelPrefix(nodeID: string): string {
   return nodeID ? nodeID + OBJECT_KEY_DELIMITER : ''
+}
+
+// openKeyParents lists the key tree's nodes whose levels a person can see:
+// the root, and each expanded node whose ancestors are all expanded. A
+// collapsed subtree keeps its expansion without being read.
+export function openKeyParents(expandedIds: ReadonlySet<string>): string[] {
+  const open = (id: string): boolean => {
+    const cut = id.lastIndexOf(OBJECT_KEY_DELIMITER)
+    return (
+      cut < 0 || (expandedIds.has(id.slice(0, cut)) && open(id.slice(0, cut)))
+    )
+  }
+  return ['', ...Array.from(expandedIds).filter(open).toSorted()]
 }
 
 // listObjectLevel reads at most limit entries directly under prefix and builds

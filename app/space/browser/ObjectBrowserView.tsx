@@ -1,17 +1,9 @@
-import {
-  useEffect,
-  useEffectEvent,
-  useId,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react'
+import { useEffect, useEffectEvent, useId, useMemo, useState } from 'react'
 import {
   LuArrowDownLeft,
   LuArrowLeft,
   LuArrowUpRight,
   LuExternalLink,
-  LuFolderTree,
   LuPlus,
   LuSearch,
   LuWifiOff,
@@ -20,14 +12,18 @@ import {
 import {
   ViewerBar,
   type ViewerBarAction,
+  type ViewerBarChoice,
 } from '@s4wave/web/object/ViewerBar.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
+import type { LevelActions } from '@s4wave/web/space/tree-levels.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
 import { useListState, type ListItem } from '@s4wave/web/ui/list/index.js'
 import { Table, type TableColumn } from '@s4wave/web/ui/table/Table.js'
+import type { TreeStateHandle } from '@s4wave/web/ui/tree/TreeState.js'
 
 import { formatRelativeTime } from '../../git/util.js'
+import { BrowseTree, type TypeIcon } from './BrowseTree.js'
 import {
   browserHint,
   objectName,
@@ -37,9 +33,11 @@ import {
   type BrowserNav,
   type BrowserScreen,
   type BrowserState,
+  type Grouping,
   type NameType,
   type RelationGroup,
 } from './object-browser.js'
+import type { ObjectWrites } from './ObjectActionsMenu.js'
 import { RelationGraph } from './RelationGraph.js'
 import {
   relationLimit,
@@ -58,26 +56,23 @@ export interface ObjectBrowserViewProps {
   data: BrowserData | null
   error?: string
   nameType: NameType
+  typeIcon: TypeIcon
+  // trees are each grouping's expansion and selection, kept across views.
+  trees: Record<Grouping, TreeStateHandle>
+  levelActions: LevelActions
+  writes: ObjectWrites
   onEvent: (event: BrowserEvent) => void
   onRetry: () => void
-  // onOpen opens an object in its viewer.
-  onOpen: (objectKey: string) => void
-  // onMore reads the next page of a type's objects.
-  onMore: () => void
   // onAdd opens the Space's object wizard.
   onAdd: () => void
-  // keys is the key tree the expert view shows.
-  keys?: ReactNode
   className?: string
 }
 
 /**
  * ObjectBrowserView draws one state of ObjectBrowser.tla in a viewer pane: a
- * bar naming the view with its presses, the search field on the types and
+ * bar naming the view with its presses, the search field on the tree and
  * search views, and the body. A press appears only where the spec shows it,
  * and the spec's hint says what the body waits for or why it is empty.
- * Lists are Tables, so they sort, shed columns by width and open on Enter or
- * a double click like every list in Spacewave.
  */
 export function ObjectBrowserView({
   state,
@@ -85,17 +80,17 @@ export function ObjectBrowserView({
   data,
   error,
   nameType,
+  typeIcon,
+  trees,
+  levelActions,
+  writes,
   onEvent,
   onRetry,
-  onOpen,
-  onMore,
   onAdd,
-  keys,
   className,
 }: ObjectBrowserViewProps) {
   const shown = shownActions(screen)
   const { nav } = state
-  const searching = nav.view === 'types' || nav.view === 'search'
 
   return (
     <section
@@ -112,10 +107,10 @@ export function ObjectBrowserView({
         shown={shown}
         nameType={nameType}
         onEvent={onEvent}
-        onOpen={onOpen}
+        onOpen={writes.openViewer}
         onAdd={onAdd}
       />
-      {searching ? (
+      {nav.view !== 'object' ? (
         <BrowserSearch
           query={nav.view === 'search' ? nav.query : ''}
           enabled={shown.has('search')}
@@ -138,17 +133,19 @@ export function ObjectBrowserView({
         error={error}
         shown={shown}
         nameType={nameType}
+        typeIcon={typeIcon}
+        trees={trees}
+        levelActions={levelActions}
+        writes={writes}
         onEvent={onEvent}
         onRetry={onRetry}
-        onMore={onMore}
-        keys={keys}
       />
     </section>
   )
 }
 
-// BrowserBar is the view's bar: Back off the types, the view's name and a
-// muted line of what it holds, and the view's presses.
+// BrowserBar is the view's bar: Back off the tree, the view's name and a
+// muted line of what it holds, the view's choice and its presses.
 function BrowserBar({
   state,
   screen,
@@ -168,22 +165,10 @@ function BrowserBar({
   onOpen: (objectKey: string) => void
   onAdd: () => void
 }) {
-  const { nav, rel } = state
   const object = data?.view === 'object' ? data.object : null
+  const { title, description } = barText(state, screen, data, nameType)
 
-  // Name the view and say what it holds.
-  const { title, description } = barText(nav, screen, data, nameType)
-
-  // Gather the view's presses.
   const actions: ViewerBarAction[] = []
-  if (shown.has('openKeys')) {
-    actions.push({
-      id: 'keys',
-      label: 'Key tree',
-      icon: <LuFolderTree />,
-      onClick: () => onEvent({ type: 'openKeys' }),
-    })
-  }
   if (shown.has('add')) {
     actions.push({
       id: 'add',
@@ -221,21 +206,7 @@ function BrowserBar({
         title={title}
         description={description}
         actions={actions}
-        choice={
-          shown.has('toggleRelations')
-            ? {
-                label: 'Relations',
-                options: [
-                  { id: 'graph', label: 'Graph' },
-                  { id: 'list', label: 'List' },
-                ],
-                value: rel,
-                onChange: (id) => {
-                  if (id !== rel) onEvent({ type: 'toggleRelations' })
-                },
-              }
-            : undefined
-        }
+        choice={barChoice(state, shown, onEvent)}
         details={
           object && shown.has('copyKey')
             ? {
@@ -249,29 +220,63 @@ function BrowserBar({
   )
 }
 
+// barChoice is the bar's one choice: the tree's grouping on the tree, and the
+// relations view on an object. The two never show together.
+function barChoice(
+  state: BrowserState,
+  shown: ReadonlySet<BrowserAction>,
+  onEvent: (event: BrowserEvent) => void,
+): ViewerBarChoice | undefined {
+  if (shown.has('group')) {
+    return {
+      label: 'Group by',
+      options: [
+        { id: 'types', label: 'Type' },
+        { id: 'keys', label: 'Key' },
+      ],
+      value: state.grouping,
+      onChange: (id) => {
+        if (id !== state.grouping) {
+          onEvent({ type: 'group', grouping: id as Grouping })
+        }
+      },
+    }
+  }
+  if (shown.has('toggleRelations')) {
+    return {
+      label: 'Relations',
+      options: [
+        { id: 'graph', label: 'Graph' },
+        { id: 'list', label: 'List' },
+      ],
+      value: state.rel,
+      onChange: (id) => {
+        if (id !== state.rel) onEvent({ type: 'toggleRelations' })
+      },
+    }
+  }
+  return undefined
+}
+
 // barText names the view and says what it holds once read.
 function barText(
-  nav: BrowserNav,
+  state: BrowserState,
   screen: BrowserScreen,
   data: BrowserData | null,
   nameType: NameType,
 ): { title: string; description?: string } {
+  const { nav } = state
   switch (nav.view) {
-    case 'types':
+    case 'tree':
       return {
         title: 'Objects',
         description:
-          data?.view === 'types' && screen.count > 0
+          data?.view === 'tree' && screen.count > 0
             ? countOf(screen.count, 'object') +
-              ' in ' +
-              countOf(data.types.length, 'type')
+              (data.tree.grouping === 'types'
+                ? ' in ' + countOf(data.tree.types.length, 'type')
+                : '')
             : undefined,
-      }
-    case 'objects':
-      return {
-        title: nameType(nav.typeId, true),
-        description:
-          data?.view === 'objects' ? countOf(data.count, 'object') : undefined,
       }
     case 'search':
       return {
@@ -284,8 +289,6 @@ function barText(
               ) + (data.groups.length ? '' : ' for "' + nav.query.trim() + '"')
             : undefined,
       }
-    case 'keys':
-      return { title: 'Key tree' }
     case 'object': {
       const object = data?.view === 'object' ? data.object : null
       if (!object) return { title: 'Object' }
@@ -351,7 +354,7 @@ function ObjectFacts({
 }
 
 // BrowserSearch is the search field. Typing rests briefly before it searches;
-// clearing it returns to the types. A query changed from outside, as by Back,
+// clearing it returns to the tree. A query changed from outside, as by Back,
 // replaces the draft. It locks only offline, never while results load.
 function BrowserSearch({
   query,
@@ -393,6 +396,12 @@ function BrowserSearch({
           disabled={!enabled}
           placeholder="Search titles and keys"
           onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && draft) {
+              e.preventDefault()
+              setDraft('')
+            }
+          }}
           className="text-foreground placeholder:text-foreground-alt/70 h-full min-w-0 flex-1 bg-transparent text-xs outline-none disabled:opacity-50"
         />
       </div>
@@ -401,7 +410,7 @@ function BrowserSearch({
 }
 
 // BrowserBody draws the view's read: waiting, failed with its next step, or
-// the read's list, key tree or object.
+// the read's tree, matches or object.
 function BrowserBody({
   state,
   screen,
@@ -409,10 +418,12 @@ function BrowserBody({
   error,
   shown,
   nameType,
+  typeIcon,
+  trees,
+  levelActions,
+  writes,
   onEvent,
   onRetry,
-  onMore,
-  keys,
 }: {
   state: BrowserState
   screen: BrowserScreen
@@ -420,10 +431,12 @@ function BrowserBody({
   error?: string
   shown: ReadonlySet<BrowserAction>
   nameType: NameType
+  typeIcon: TypeIcon
+  trees: Record<Grouping, TreeStateHandle>
+  levelActions: LevelActions
+  writes: ObjectWrites
   onEvent: (event: BrowserEvent) => void
   onRetry: () => void
-  onMore: () => void
-  keys?: ReactNode
 }) {
   // A read that is not ready says what it waits for or why it failed.
   if (screen.load === 'loading') {
@@ -450,58 +463,61 @@ function BrowserBody({
       data={data}
       shown={shown}
       nameType={nameType}
+      typeIcon={typeIcon}
+      trees={trees}
+      levelActions={levelActions}
+      writes={writes}
       onEvent={onEvent}
-      onMore={onMore}
-      keys={keys}
     />
   )
 }
 
-// ReadyBody draws a ready read: the types, a list of objects, the key tree,
-// or the open object's relations.
+// ReadyBody draws a ready read: the tree, the matches, or the open object's
+// relations.
 function ReadyBody({
   state,
   screen,
   data,
   shown,
   nameType,
+  typeIcon,
+  trees,
+  levelActions,
+  writes,
   onEvent,
-  onMore,
-  keys,
 }: {
   state: BrowserState
   screen: BrowserScreen
   data: BrowserData
   shown: ReadonlySet<BrowserAction>
   nameType: NameType
+  typeIcon: TypeIcon
+  trees: Record<Grouping, TreeStateHandle>
+  levelActions: LevelActions
+  writes: ObjectWrites
   onEvent: (event: BrowserEvent) => void
-  onMore: () => void
-  keys?: ReactNode
 }) {
-  const openType = shown.has('openType')
-    ? (typeId: string) => onEvent({ type: 'openType', typeId })
-    : undefined
   const openObject = shown.has('openObject')
     ? (objectKey: string) => onEvent({ type: 'openObject', objectKey })
     : undefined
   switch (data.view) {
-    case 'types':
-      return data.types.length ? (
-        <TypeTable types={data.types} nameType={nameType} onOpen={openType} />
-      ) : (
-        <ViewerStatus state="empty" message={browserHint(screen)} />
-      )
-    case 'objects':
+    case 'tree':
+      if (!screen.count) {
+        return <ViewerStatus state="empty" message={browserHint(screen)} />
+      }
       return (
-        <ObjectTable
-          key={state.nav.view === 'objects' ? state.nav.typeId : ''}
-          rows={data.rows}
-          nameType={nameType}
-          withType={false}
-          empty="No objects of this type"
-          onOpen={openObject}
-          more={data.more ? onMore : undefined}
-        />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <BrowseTree
+            key={data.tree.grouping}
+            tree={data.tree}
+            state={trees[data.tree.grouping]}
+            levelActions={levelActions}
+            nameType={nameType}
+            typeIcon={typeIcon}
+            onOpenObject={openObject}
+            writes={shown.has('rowActions') ? writes : undefined}
+          />
+        </div>
       )
     case 'search':
       return (
@@ -509,13 +525,10 @@ function ReadyBody({
           key={state.nav.view === 'search' ? state.nav.query : ''}
           rows={data.groups.flatMap((g) => g.rows)}
           nameType={nameType}
-          withType={true}
           empty="No matches"
           onOpen={openObject}
         />
       )
-    case 'keys':
-      return <div className="flex min-h-0 flex-1 flex-col">{keys}</div>
     case 'object':
       return data.object ? (
         <ObjectRelations
@@ -534,10 +547,7 @@ function ReadyBody({
 // waitingFor names what a view waits for.
 function waitingFor(nav: BrowserNav): string {
   switch (nav.view) {
-    case 'types':
-    case 'keys':
-      return 'types'
-    case 'objects':
+    case 'tree':
       return 'objects'
     case 'search':
       return 'matches'
@@ -550,66 +560,6 @@ function waitingFor(nav: BrowserNav): string {
 // most viewer-table wide so the eye can follow a row.
 const tableClass = 'max-w-viewer-table min-h-0 w-full flex-1'
 
-// TypeLine is one row of the types table.
-interface TypeLine {
-  typeId: string
-  name: string
-  count: number
-}
-
-// typeColumns are the types table's columns: each type and its count.
-const typeColumns: readonly TableColumn<TypeLine>[] = [
-  { key: 'type', label: 'Type', text: (row) => row.name },
-  {
-    key: 'count',
-    label: 'Objects',
-    minWidth: 5,
-    end: true,
-    text: (row) => row.count.toLocaleString(),
-    compare: (a, b) => a.count - b.count,
-  },
-]
-
-// TypeTable lists the Space's types by name with their counts.
-function TypeTable({
-  types,
-  nameType,
-  onOpen,
-}: {
-  types: readonly { typeId: string; count: number }[]
-  nameType: NameType
-  onOpen?: (typeId: string) => void
-}) {
-  const listState = useListState(null, 'object-browser-types')
-  const rows = useMemo(
-    () =>
-      types
-        .map((t) => ({
-          id: t.typeId,
-          data: {
-            typeId: t.typeId,
-            name: nameType(t.typeId, t.count !== 1),
-            count: t.count,
-          },
-        }))
-        .toSorted((a, b) => a.data.name.localeCompare(b.data.name)),
-    [types, nameType],
-  )
-  return (
-    <Table
-      rows={rows}
-      columns={typeColumns}
-      state={listState}
-      label="Types"
-      className={tableClass}
-      onOpen={(open) => {
-        const typeId = open[0]?.data?.typeId
-        if (typeId) onOpen?.(typeId)
-      }}
-    />
-  )
-}
-
 // ObjectLine is one row of an object table.
 interface ObjectLine {
   objectKey: string
@@ -618,51 +568,35 @@ interface ObjectLine {
   state: string
 }
 
-// objectColumns are an object table's columns: the name, then by width the
-// type when the rows mix types, the declared state and the key.
-function objectColumns(withType: boolean): readonly TableColumn<ObjectLine>[] {
-  return [
-    { key: 'name', label: 'Name', text: (row) => row.name },
-    ...(withType
-      ? [
-          {
-            key: 'type',
-            label: 'Type',
-            minWidth: 8,
-            text: (row: ObjectLine) => row.type,
-          },
-        ]
-      : []),
-    { key: 'state', label: 'State', minWidth: 6, text: (row) => row.state },
-    {
-      key: 'key',
-      label: 'Key',
-      kind: 'id',
-      minWidth: 14,
-      text: (row) => row.objectKey,
-    },
-  ]
-}
+// objectColumns are the matches' columns: the name, then by width the type,
+// the declared state and the key.
+const objectColumns: readonly TableColumn<ObjectLine>[] = [
+  { key: 'name', label: 'Name', text: (row) => row.name },
+  { key: 'type', label: 'Type', minWidth: 8, text: (row) => row.type },
+  { key: 'state', label: 'State', minWidth: 6, text: (row) => row.state },
+  {
+    key: 'key',
+    label: 'Key',
+    kind: 'id',
+    minWidth: 14,
+    text: (row) => row.objectKey,
+  },
+]
 
-// ObjectTable lists objects by name, opening one on Enter or a double click.
-// more adds a press under the rows that reads the next page.
+// ObjectTable lists search matches by name, opening one on Enter or a double
+// click.
 function ObjectTable({
   rows,
   nameType,
-  withType,
   empty,
   onOpen,
-  more,
 }: {
   rows: readonly ObjectRow[]
   nameType: NameType
-  withType: boolean
   empty: string
   onOpen?: (objectKey: string) => void
-  more?: () => void
 }) {
   const listState = useListState(null, 'object-browser-objects')
-  const columns = useMemo(() => objectColumns(withType), [withType])
   const items = useMemo(
     (): ListItem<ObjectLine>[] =>
       rows.map((row) => ({
@@ -677,33 +611,18 @@ function ObjectTable({
     [rows, nameType],
   )
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Table
-        rows={items}
-        columns={columns}
-        state={listState}
-        label="Objects"
-        className={tableClass}
-        placeholder={<ViewerStatus state="empty" message={empty} />}
-        onOpen={(open) => {
-          const objectKey = open[0]?.data?.objectKey
-          if (objectKey) onOpen?.(objectKey)
-        }}
-      />
-      {more ? (
-        // 6px here plus the press's 8px puts its text on the Table's 14px
-        // column edge.
-        <div className="border-foreground/8 shrink-0 border-t px-1.5 py-1">
-          <button
-            type="button"
-            onClick={more}
-            className="focus-ring h-viewer-press text-foreground-alt hover:bg-foreground/8 hover:text-foreground rounded px-2 text-xs transition-colors pointer-coarse:min-h-11"
-          >
-            Show more
-          </button>
-        </div>
-      ) : null}
-    </div>
+    <Table
+      rows={items}
+      columns={objectColumns}
+      state={listState}
+      label="Matches"
+      className={tableClass}
+      placeholder={<ViewerStatus state="empty" message={empty} />}
+      onOpen={(open) => {
+        const objectKey = open[0]?.data?.objectKey
+        if (objectKey) onOpen?.(objectKey)
+      }}
+    />
   )
 }
 
