@@ -1,6 +1,6 @@
 [
   {
-    "name": "disconnect leaves inflight kernel reads hanging",
+    "name": "disconnect leaves inflight kernel requests hanging",
     "replace": [
       [
         "IF reqState[r] \\in {\"queued\", \"inflight\"} THEN \"err\" ELSE reqState[r]]",
@@ -10,33 +10,43 @@
     "expect": "NoOrphanWhenDown"
   },
   {
-    "name": "kernel submits request while session is down",
+    "name": "kernel submits read while session is down",
     "replace": [
       [
-        "SubmitReq(r) ==\n  /\\ session = \"ready\"\n",
-        "SubmitReq(r) ==\n  /\\ session \\in {\"ready\", \"down\"}\n"
+        "SubmitRead(r) ==\n  /\\ session = \"ready\"\n",
+        "SubmitRead(r) ==\n  /\\ session \\in {\"ready\", \"down\"}\n"
       ]
     ],
     "expect": "NoOrphanWhenDown"
   },
   {
-    "name": "malformed block error still populates page cache",
+    "name": "malformed block read error still populates page cache",
     "replace": [
       [
-        "  /\\ reqState' = [reqState EXCEPT ![r] = \"err\"]\n  /\\ UNCHANGED <<session, gen, reqGen, cached>>",
-        "  /\\ reqState' = [reqState EXCEPT ![r] = \"err\"]\n  /\\ cached' = [cached EXCEPT ![r] = TRUE]\n  /\\ UNCHANGED <<session, gen, reqGen>>"
+        "  /\\ reqState' = [reqState EXCEPT ![r] = \"err\"]\n  /\\ UNCHANGED <<session, gen, reqOp, reqGen, cached, dirty, durable>>",
+        "  /\\ reqState' = [reqState EXCEPT ![r] = \"err\"]\n  /\\ cached' = [cached EXCEPT ![r] = TRUE]\n  /\\ UNCHANGED <<session, gen, reqOp, reqGen, dirty, durable>>"
       ]
     ],
     "expect": "ErrNeverCaches"
   },
   {
-    "name": "ok reply forgets to cache immutable page",
+    "name": "ok reply forgets to cache page",
     "replace": [
       [
-        "  /\\ cached' = [cached EXCEPT ![r] = TRUE]\n",
-        "  /\\ cached' = cached\n"
+        "  /\\ reqState' = [reqState EXCEPT ![r] = \"ok\"]\n  /\\ cached' = [cached EXCEPT ![r] = TRUE]\n",
+        "  /\\ reqState' = [reqState EXCEPT ![r] = \"ok\"]\n  /\\ cached' = cached\n"
       ]
     ],
     "expect": "OkPopulatesCache"
+  },
+  {
+    "name": "fsync reports durable while page is still dirty",
+    "replace": [
+      [
+        "SubmitFsync(r) ==\n  /\\ session = \"ready\"\n  /\\ reqState[r] = \"idle\"\n  /\\ cached[r]\n  /\\ ~dirty[r]",
+        "SubmitFsync(r) ==\n  /\\ session = \"ready\"\n  /\\ reqState[r] = \"idle\"\n  /\\ cached[r]"
+      ]
+    ],
+    "expect": "DurableNeverDirty"
   }
 ]
