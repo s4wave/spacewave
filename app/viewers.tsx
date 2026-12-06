@@ -475,6 +475,42 @@ const productObjectViewers: ObjectViewerComponent[] = [
     ),
   },
   {
+    componentID: 'spacewave.os.workspace',
+    typeID: 'os/workspace',
+    name: 'OS Editor',
+    category: 'OS',
+    requiresObjectState: false,
+    component: lazy(() =>
+      import('@s4wave/app/os/OSWorkspaceViewer.js').then((module) => ({
+        default: module.OSWorkspaceViewer,
+      })),
+    ),
+  },
+  {
+    componentID: 'spacewave.os.system',
+    typeID: 'os/system',
+    name: 'Machine OS',
+    category: 'OS',
+    requiresObjectState: false,
+    component: lazy(() =>
+      import('@s4wave/app/os/MachineOSViewer.js').then((module) => ({
+        default: module.MachineOSViewer,
+      })),
+    ),
+  },
+  {
+    componentID: 'spacewave.os.flash',
+    typeID: 'os/release',
+    name: 'Flash Spacewave OS',
+    category: 'OS',
+    requiresObjectState: false,
+    component: lazy(() =>
+      import('@s4wave/app/os/FlashWizardViewer.js').then((module) => ({
+        default: module.FlashWizardViewer,
+      })),
+    ),
+  },
+  {
     componentID: 'spacewave.wizard.generic',
     typeID: 'wizard/*',
     name: 'Wizard',

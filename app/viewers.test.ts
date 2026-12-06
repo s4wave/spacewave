@@ -54,6 +54,27 @@ describe('getObjectViewersForType', () => {
     ).toEqual(['New User Intro', 'Wizard', 'Debug Viewer'])
   })
 
+  it('registers Spacewave OS viewers for os/workspace, os/system, and os/release', () => {
+    expect(
+      getObjectViewersForType('os/workspace').map((v) => [v.name, v.category]),
+    ).toEqual([
+      ['OS Editor', 'OS'],
+      ['Debug Viewer', 'Developer'],
+    ])
+    expect(
+      getObjectViewersForType('os/system').map((v) => [v.name, v.category]),
+    ).toEqual([
+      ['Machine OS', 'OS'],
+      ['Debug Viewer', 'Developer'],
+    ])
+    expect(
+      getObjectViewersForType('os/release').map((v) => [v.name, v.category]),
+    ).toEqual([
+      ['Flash Spacewave OS', 'OS'],
+      ['Debug Viewer', 'Developer'],
+    ])
+  })
+
   it('registers the Device viewer as a typed Space object surface', () => {
     expect(
       getObjectViewersForType('spacewave/device').map((viewer) => [
