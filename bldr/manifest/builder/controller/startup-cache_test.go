@@ -643,6 +643,37 @@ func TestEnrichBuilderResultRejectsInputChangedDuringBuild(t *testing.T) {
 	}
 }
 
+// TestEnrichBuilderResultDeletedInputDuringBuild covers an input deleted
+// after the build read it: the build stands, the deleted input is reported
+// as changed, and the next startup rebuilds.
+func TestEnrichBuilderResultDeletedInputDuringBuild(t *testing.T) {
+	// Build a result whose input manifest lists a file that does not exist.
+	tmpDir := t.TempDir()
+	meta := bldr_manifest.NewManifestMeta("demo", bldr_manifest.BuildType_DEV, "desktop/linux/amd64", 1)
+	builderResult := bldr_manifest_builder.NewBuilderResult(
+		bldr_manifest.NewManifest(meta, "dist/demo"),
+		&bucket.ObjectRef{BucketId: "manifest-bucket"},
+		bldr_manifest_builder.NewInputManifest([]string{"gone.ts"}, nil),
+	)
+	builderConfig := &bldr_manifest_builder.BuilderConfig{
+		ManifestMeta: meta,
+		SourcePath:   tmpDir,
+	}
+	controllerConfig := &configset_proto.ControllerConfig{}
+
+	// Enrich and expect the deleted input reported, not a build failure.
+	changedInput, err := enrichBuilderResultForStartupReuse(builderConfig, controllerConfig, builderResult, time.Now())
+	if err != nil {
+		t.Fatalf("expected the build to stand, got %v", err)
+	}
+	if changedInput != "gone.ts" {
+		t.Fatalf("expected gone.ts reported as changed, got %q", changedInput)
+	}
+	if err := validateStartupInputs(controllerConfig, nil, builderResult.GetInputManifest()); err == nil {
+		t.Fatal("expected next startup to reject the result")
+	}
+}
+
 func TestControllerStartupCacheHitSkipsBuild(t *testing.T) {
 	// Prepare the source file and a startup builder result.
 	tmpDir := t.TempDir()
