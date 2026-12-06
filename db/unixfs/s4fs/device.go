@@ -14,8 +14,8 @@ import (
 const (
 	// WireMaxName matches S4FS_MAX_NAME in s4fs_proto.h.
 	WireMaxName = 256
-	// WireMaxPageData matches S4FS_MAX_PAGE_DATA in s4fs_proto.h.
-	WireMaxPageData = 4096
+	// WireMaxPageData matches S4FS_MAX_PAGE_DATA in s4fs_proto.h (128 KiB).
+	WireMaxPageData = 131072
 	// WireReqSize is the exact byte size of struct s4fs_req.
 	WireReqSize = 48 + WireMaxName + WireMaxPageData
 	// WireRespSize is the exact byte size of struct s4fs_resp.
@@ -42,9 +42,9 @@ func DecodeWireRequest(buf []byte) (Request, error) {
 		return Request{}, errors.New("s4fs: offset overflow")
 	}
 
-	// Copy payload bytes only for write requests to avoid extra allocations.
+	// Copy payload bytes for write and rename requests to avoid extra allocations.
 	var data []byte
-	if op == OpWritePage && dataLen > 0 {
+	if (op == OpWritePage || op == OpRename) && dataLen > 0 {
 		data = make([]byte, dataLen)
 		copy(data, buf[304:304+dataLen])
 	}
@@ -94,14 +94,21 @@ func EncodeWireResponse(dst []byte, resp Response) error {
 }
 
 // ServeDevice opens devPath (for example "/dev/s4fs") and serves concurrent
-// kernel requests until ctx is canceled. Closing the device on cancel wakes
-// every pending kernel caller with EIO per S4FSProtocol.tla.
+// kernel requests until ctx is canceled.
 func ServeDevice(ctx context.Context, devPath string, srv *Server) error {
-	// Open the character device and close it when ctx cancels.
+	// Open the character device and delegate to ServeOpenDevice.
 	dev, err := os.OpenFile(devPath, os.O_RDWR, 0)
 	if err != nil {
 		return err
 	}
+	return ServeOpenDevice(ctx, dev, srv)
+}
+
+// ServeOpenDevice serves concurrent kernel requests on an already-open /dev/s4fs
+// file until ctx is canceled. Closing dev on cancel wakes every pending kernel
+// caller with EIO per S4FSProtocol.tla.
+func ServeOpenDevice(ctx context.Context, dev *os.File, srv *Server) error {
+	// Close dev when ctx cancels so blocked kernel readers wake with EIO.
 	stopClose := context.AfterFunc(ctx, func() {
 		_ = dev.Close()
 	})
@@ -148,10 +155,13 @@ func ServeDevice(ctx context.Context, devPath string, srv *Server) error {
 
 // encodeLinuxMode converts a Go fs.FileMode into a Linux umode_t.
 func encodeLinuxMode(fm fs.FileMode) uint32 {
-	// Set POSIX S_IFDIR or S_IFREG alongside permission bits.
+	// Set POSIX S_IFDIR, S_IFLNK, or S_IFREG alongside permission bits.
 	perm := uint32(fm.Perm())
 	if fm.IsDir() {
 		return 0o040000 | perm
+	}
+	if fm&fs.ModeSymlink != 0 {
+		return 0o120000 | perm
 	}
 	return 0o100000 | perm
 }

@@ -10,7 +10,7 @@
 
 #define S4FS_ROOT_INO       1ULL
 #define S4FS_MAX_NAME       256
-#define S4FS_MAX_PAGE_DATA  4096
+#define S4FS_MAX_PAGE_DATA  131072
 
 #define S4FS_OP_LOOKUP      1
 #define S4FS_OP_GETATTR     2
@@ -22,6 +22,8 @@
 #define S4FS_OP_MKDIR       8
 #define S4FS_OP_UNLINK      9
 #define S4FS_OP_TRUNCATE    10
+#define S4FS_OP_READLINK    11
+#define S4FS_OP_RENAME      12
 
 #define S4FS_FLAG_CACHEABLE 0x1
 #define S4FS_FLAG_DURABLE   0x2
