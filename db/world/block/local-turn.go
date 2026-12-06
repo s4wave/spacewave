@@ -22,6 +22,13 @@ type localTurn struct {
 	lease coord.WriteLease
 	// unlock ends the in-process turn, or is nil.
 	unlock func()
+	// sweepMark is the PendingStore sequence captured when the turn began,
+	// so abandoned unheld blocks from earlier stages can be swept safely after
+	// the turn releases.
+	sweepMark uint64
+	// sweepAfterRelease records that Admit landed a commit and Release should
+	// sweep abandoned unheld blocks off the writer's turn.
+	sweepAfterRelease bool
 	// release ends the turn once.
 	release sync.Once
 }
@@ -74,6 +81,11 @@ func (t *localTurn) Admit(ctx context.Context, candidate world.Candidate) (world
 		return nil, err
 	}
 
+	// Schedule sweeping abandoned unheld blocks once this turn releases.
+	if t.a.ownsPending && t.a.pending != nil {
+		t.sweepAfterRelease = true
+	}
+
 	// Record the head and announce it.
 	head := world.Head{Root: candidate.Root.Clone(), Seqno: candidate.Seqno, Durable: true}
 	if candidate.ConfirmDurable != nil {
@@ -95,6 +107,9 @@ func (t *localTurn) Release() {
 			t.unlock()
 		}
 		t.a.turnEnded()
+		if t.sweepAfterRelease && t.a.ownsPending && t.a.pending != nil && t.a.pending.KeptBytes() > 0 {
+			t.a.pending.Sweep(nil, t.sweepMark)
+		}
 	})
 }
 

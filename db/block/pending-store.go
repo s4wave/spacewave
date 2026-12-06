@@ -38,12 +38,13 @@ import (
 //     kept blocks below the entry with it and keeps them, so a block the
 //     inner store holds references only blocks it holds and the kept Worlds
 //     still find their pages here.
-//   - A stage OpenStage opened keeps no block, unless SetKeepStaged turned
-//     keeping on. Such a stage serves a writer that builds a tree apart from
-//     the head and later references its root in a short write, such as a staged
-//     World build adopted under the writer's turn: the tree reaches the inner
-//     store while it is built, outside that turn, and the move that references
-//     it walks no kept block.
+//   - A stage OpenStage opened keeps no block, unless SetKeepStaged or
+//     SetKeepStagedMaxBytes turned keeping on. Without keeping, such a stage
+//     serves a writer that builds a tree apart from the head and later
+//     references its root in a short write: the tree reaches the inner store
+//     while it is built, outside that turn, and the move that references it
+//     walks no kept block. With SetKeepStagedMaxBytes, small builds stay in
+//     memory to land in SetRoots while larger builds spill past the cap.
 //   - A kept block leaves memory only once the inner store holds it under a
 //     root moved in the same transaction and no stage or pin holds it, when a
 //     sweep finds that no root it is given, no block an open stage or pin
@@ -101,6 +102,11 @@ type PendingStore struct {
 	// keepStaged makes a stage OpenStage opened keep its puts while the bound
 	// allows, as an overflow stage does, instead of storing them at once.
 	keepStaged atomic.Bool
+	// keepStagedMaxBytes, when positive, makes a stage OpenStage opened keep
+	// its puts up to that per-stage byte cap before spilling to the inner
+	// Volume stage, so small staged object writes land in SetRoots while large
+	// imports spill outside the writer's turn.
+	keepStagedMaxBytes atomic.Int64
 	// forgets counts the sweeps that forgot a block and the RmBlock calls,
 	// each added before the blocks leave.
 	forgets atomic.Uint64
@@ -135,6 +141,17 @@ func (s *PendingStore) Full() bool {
 // whatever turn that move holds. It is off by default.
 func (s *PendingStore) SetKeepStaged(keep bool) {
 	s.keepStaged.Store(keep)
+}
+
+// SetKeepStagedMaxBytes sets a per-stage byte cap for stages OpenStage opens
+// afterwards. While positive, each stage keeps its puts in memory up to
+// maxBytes (and the store's maxBytes) using a lazy inner stage, then spills
+// larger builds to the inner Volume stage outside the adopting writer's turn.
+func (s *PendingStore) SetKeepStagedMaxBytes(maxBytes int) {
+	if maxBytes < 0 {
+		maxBytes = 0
+	}
+	s.keepStagedMaxBytes.Store(int64(maxBytes))
 }
 
 // KeptBytes returns the total data length of the kept blocks.
@@ -578,10 +595,10 @@ func (s *PendingStore) SetRoots(ctx context.Context, entries []*PutBatchEntry, r
 	}
 	tree, keys, _ := s.reachSliced(refs, false)
 
-	// Store them with the entries, but those an open flush stored, and move
-	// the roots.
+	// Store kept children before the entries that reference them, skipping
+	// blocks an open flush already stored, and move the roots.
 	batch, landed := s.unflushed(tree, keys)
-	err := s.StoreOps.SetRoots(ctx, slices.Concat(entries, batch), roots)
+	err := s.StoreOps.SetRoots(ctx, slices.Concat(batch, entries), roots)
 	landed()
 	if err != nil {
 		return err
@@ -755,17 +772,53 @@ func (s *PendingStore) PinRoot(ctx context.Context, ref *BlockRef) (func(), erro
 
 // OpenStage opens a stage on the inner store whose writes go to it at once,
 // with the kept blocks below them, so the move that later references the staged
-// tree stores nothing of it. With SetKeepStaged on, the writes are kept here
-// while the bound allows and go to the stage past it.
+// tree stores nothing of it. With SetKeepStaged or SetKeepStagedMaxBytes on,
+// the writes are kept here while the bound allows using a lazy inner stage,
+// and spill to the inner stage past it.
 func (s *PendingStore) OpenStage(ctx context.Context) (StoreOps, func(), error) {
+	// Use a lazy inner stage when keeping is enabled, so small builds open none.
+	maxStage := int(s.keepStagedMaxBytes.Load())
+	keep := s.keepStaged.Load() || maxStage > 0
+	if keep {
+		lazy := &lazyStage{StoreOps: s.StoreOps}
+		ps := &pendingStage{
+			PendingStore:  s,
+			stage:         lazy,
+			hold:          newPendingHold(),
+			keep:          true,
+			maxStageBytes: maxStage,
+		}
+		return ps, func() {
+			ps.released.Store(true)
+			s.release(ps.hold)
+			lazy.end()
+		}, nil
+	}
+
+	// Open an eager inner stage when staged writes store immediately.
 	stage, release, err := OpenStage(ctx, s.StoreOps)
 	if err != nil {
 		return nil, nil, err
 	}
-	ps := &pendingStage{PendingStore: s, stage: stage, hold: newPendingHold(), keep: s.keepStaged.Load()}
+	ps := &pendingStage{PendingStore: s, stage: stage, hold: newPendingHold(), keep: false}
 	return ps, func() {
+		ps.released.Store(true)
 		s.release(ps.hold)
 		release()
+	}, nil
+}
+
+// OpenDirectStage opens a non-keeping stage over the inner store so early
+// drains from an outer BufferedStore persist straight to the inner stage while
+// reads still see kept blocks in PendingStore. The inner stage opens lazily on
+// the first early drain so normal commits that stay within BufferedStore open
+// no inner stage.
+func (s *PendingStore) OpenDirectStage(ctx context.Context) (StoreOps, func(), error) {
+	lazy := &lazyStage{StoreOps: s.StoreOps}
+	ps := &pendingStage{PendingStore: s, stage: lazy, keep: false}
+	return ps, func() {
+		ps.released.Store(true)
+		lazy.end()
 	}, nil
 }
 

@@ -155,7 +155,14 @@ func NewAdapter(le *logrus.Entry, so sobject.SharedObject, opts AdapterOptions) 
 		payloadVersions: make(map[string]uint32),
 		replayState:     newReplayOpening(),
 	}
-	a.pages.SetKeepStaged(keepStaged)
+	switch keepStagedMode {
+	case "1":
+		a.pages.SetKeepStaged(true)
+	case "0":
+		a.pages.SetKeepStaged(false)
+	default:
+		a.pages.SetKeepStagedMaxBytes(defaultKeepStagedMaxBytes)
+	}
 	a.lookupOp = a.buildLookupOp()
 	a.replay = &spaceReplay{a: a}
 	a.backfill = newSpaceBackfill(a)

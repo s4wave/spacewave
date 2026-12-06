@@ -12,16 +12,20 @@ import (
 // when its options set no bound.
 const defaultMaxPendingBytes = 64 << 20
 
-// keepStagedEnv holds the environment variable's name. Set to 1, the variable
-// makes the stages a Space World's writers open keep their pages in memory,
-// restoring the behavior before immediate storage. The adopting write that
-// references a staged tree then stores the whole tree under the writer's
-// turn, so every other writer waits for that store. The switch exists only to
-// restore that behavior if storing at once misbehaves.
+// defaultKeepStagedMaxBytes caps the bytes a single stage keeps in memory on a
+// Space World before spilling larger builds to the inner Volume stage outside
+// the adopting writer's turn.
+const defaultKeepStagedMaxBytes = 256 << 10
+
+// keepStagedEnv holds the environment variable's name. Set to "1", every stage
+// keeps its pages in memory up to MaxPendingBytes; set to "0", stages store
+// immediately without keeping; unset keeps small stages up to
+// defaultKeepStagedMaxBytes so small staged object writes land in SetRoots
+// while large imports spill outside the writer's turn.
 const keepStagedEnv = "SPACEWAVE_KEEP_STAGED"
 
-// keepStaged reports whether staged pages are kept, read once at start.
-var keepStaged = os.Getenv(keepStagedEnv) == "1"
+// keepStagedMode records the SPACEWAVE_KEEP_STAGED value read once at start.
+var keepStagedMode = os.Getenv(keepStagedEnv)
 
 // AdapterOptions configures an Adapter.
 type AdapterOptions struct {

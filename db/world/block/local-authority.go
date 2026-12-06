@@ -41,6 +41,12 @@ type LocalAuthority struct {
 	root *bucket_lookup.Cursor
 	// store is the bucket store that holds the root.
 	store block.StoreOps
+	// pending, when non-nil, keeps small staged writes in memory so SetRoots
+	// lands them with the World root swap in one physical commit.
+	pending *block.PendingStore
+	// ownsPending is true only when this LocalAuthority created pending itself,
+	// so it never sweeps a PendingStore shared with another authority.
+	ownsPending bool
 	// name is the root's name.
 	name string
 	// coordinator orders writers across processes, or is nil when only this
@@ -68,6 +74,16 @@ type LocalAuthority struct {
 	busy atomic.Bool
 }
 
+const (
+	// defaultLocalPendingBytes bounds the total kept staged bytes on a
+	// LocalAuthority's PendingStore.
+	defaultLocalPendingBytes = 16 << 20
+	// defaultKeepStagedMaxBytes caps the bytes a single stage keeps in memory
+	// before spilling larger builds to the inner Volume stage outside the
+	// adopting writer's turn.
+	defaultKeepStagedMaxBytes = 256 << 10
+)
+
 // NewLocalAuthority returns the authority of the World whose head is the root
 // name in the bucket root reads.
 // root is cloned, and its root reference is ignored.
@@ -79,14 +95,37 @@ func NewLocalAuthority(
 	coordinator coord.Coordinator,
 	scope coord.Scope,
 ) *LocalAuthority {
+	// Wrap a root-holding bucket in a bounded PendingStore so small staged
+	// builds land atomically with SetRoots.
+	store := block.StoreOps(root.GetBucket())
+	var pending *block.PendingStore
+	var ownsPending bool
+	if ps, ok := store.(*block.PendingStore); ok {
+		pending = ps
+	} else if block.HoldsRoots(store) {
+		pending = block.NewPendingStore(store, defaultLocalPendingBytes)
+		pending.SetKeepStagedMaxBytes(defaultKeepStagedMaxBytes)
+		store = pending
+		ownsPending = true
+	}
+
+	// Build the authority over the shared store and cloned root cursor.
 	return &LocalAuthority{
 		le:          le,
 		root:        root.Clone(),
-		store:       root.GetBucket(),
+		store:       store,
+		pending:     pending,
+		ownsPending: ownsPending,
 		name:        name,
 		coordinator: coordinator,
 		scope:       scope,
 	}
+}
+
+// PendingStore returns the PendingStore shared with the Engine so staged
+// builds under the per-stage cap land atomically in SetRoots.
+func (a *LocalAuthority) PendingStore() *block.PendingStore {
+	return a.pending
 }
 
 // Head reads the current head: one indexed root read, plus one block read
@@ -182,13 +221,17 @@ func (a *LocalAuthority) Begin(ctx context.Context) (world.Turn, error) {
 		t.unlock = release
 	}
 
-	// Read the base under the turn.
+	// Read the base under the turn and capture the sweep mark before any
+	// transaction writes occur.
 	base, err := a.Head(ctx)
 	if err != nil {
 		t.Release()
 		return nil, err
 	}
 	t.base = base
+	if a.pending != nil {
+		t.sweepMark = a.pending.SweepMark()
+	}
 	return t, nil
 }
 

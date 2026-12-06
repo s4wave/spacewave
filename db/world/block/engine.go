@@ -314,6 +314,25 @@ func NewEngine(
 	// A self-buffered store owns its own intake and Sync fence.
 	rawWriteStore := e.head.root.GetBucket()
 	e.writeBlockStore = rawWriteStore
+	if provider, ok := authority.(interface{ PendingStore() *block.PendingStore }); ok {
+		if pending := provider.PendingStore(); pending != nil {
+			e.writeBlockStore = pending
+			wrapPending := func(_ context.Context, s block.StoreOps) (block.StoreOps, error) {
+				if s == rawWriteStore {
+					return pending, nil
+				}
+				return s, nil
+			}
+			if err := e.baseRoot.WrapTransactionStore(ctx, wrapPending); err != nil {
+				_ = e.Close()
+				return nil, err
+			}
+			if err := e.head.root.WrapTransactionStore(ctx, wrapPending); err != nil {
+				_ = e.Close()
+				return nil, err
+			}
+		}
+	}
 	if e.deferredDurability() {
 		if err := e.holdDeferred(ctx, rawWriteStore); err != nil {
 			_ = e.Close()
@@ -1169,9 +1188,15 @@ func (e *Engine) ForkBlockTransaction(ctx context.Context, write bool) (*Tx, err
 	// durable-on-write: its commit path validates the committed root against
 	// raw storage before publication.
 	var buffered *block.BufferedStore
+	var releaseStage func()
 	store := block.StoreOps(nil)
 	if write {
-		buffered = block.NewBufferedStoreWithSettings(ctx, e.writeBlockStore, &block.BufferedStoreSettings{
+		staged, rel, err := e.openDrainStage(ctx)
+		if err != nil {
+			return nil, err
+		}
+		releaseStage = rel
+		buffered = block.NewBufferedStoreWithSettings(ctx, staged, &block.BufferedStoreSettings{
 			RecordWrites:    true,
 			WithoutPeerWait: true,
 		})
@@ -1183,7 +1208,7 @@ func (e *Engine) ForkBlockTransaction(ctx context.Context, write bool) (*Tx, err
 	// the head pins it.
 	taskCtx, subtask := trace.NewTask(ctx, "hydra/world-block/engine/fork-block-transaction/build-world-state")
 	ws, err := e.buildWorldStateForRoot(taskCtx, !write, e.head.root, store, worldStateHolds{
-		release: e.pub.Load().hold(),
+		release: joinReleases(releaseStage, e.pub.Load().hold()),
 		buffer:  buffered,
 	})
 	subtask.End()
@@ -1229,22 +1254,14 @@ func (e *Engine) buildStorageCursor(ctx context.Context) (*bucket_lookup.Cursor,
 // the stage flushes them before it releases. Otherwise the sweep could collect
 // a build that only a buffered parent references.
 func (e *Engine) StageWorldState(ctx context.Context) (world.WorldStage, error) {
-	// Reject a closed engine.
-	locked := e.bcast.Lock()
-	closed := e.closed
-	locked.Unlock()
-	if closed {
+	// Hold the published head while the stage is open, so short stages pay no
+	// PinBucketRoot commit and replaced heads pin automatically after
+	// readerPinDelay (well inside the collector grace window).
+	head := e.acquireHead()
+	if head == nil {
 		return nil, e.closedErr()
 	}
-
-	// Pin the head the stage builds over, so a long session whose base main
-	// moves off keeps the base pages its puts reference, until the stage
-	// releases.
-	unpin, err := block.PinRoot(ctx, e.writeBlockStore, e.GetRootRef().GetRootRef())
-	if err != nil {
-		return nil, err
-	}
-	var stage world.WorldStage = &pinnedStage{WorldStage: world.NewStorageStage(engineStorage{e: e}), unpin: unpin}
+	var stage world.WorldStage = &pinnedStage{WorldStage: world.NewStorageStage(engineStorage{e: e}), unpin: head.release}
 
 	// Durable-on-write commits reference the build before they return.
 	if !e.deferredDurability() {
@@ -1615,7 +1632,7 @@ func (e *Engine) initializeHeadReadTx(ctx context.Context) error {
 // the WriteBudget the write spends.
 func (e *Engine) buildWriteState(ctx context.Context, root *bucket_lookup.Cursor, rootBlock *World, budget *world.WriteBudget) (*WorldState, error) {
 	// Open the stage the early drains write under.
-	staged, releaseStage, err := block.OpenStage(ctx, e.writeBlockStore)
+	staged, releaseStage, err := e.openDrainStage(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1629,6 +1646,16 @@ func (e *Engine) buildWriteState(ctx context.Context, root *bucket_lookup.Cursor
 		return e.newWorldState(ctx, false, root, writes, holds, rootBlock)
 	}
 	return e.buildWorldStateForRoot(ctx, false, root, writes, holds)
+}
+
+// openDrainStage opens the stage that an outer BufferedStore drains into when
+// it overflows, bypassing PendingStore keeping so early drains persist directly
+// to the inner Volume stage while reads still see kept blocks.
+func (e *Engine) openDrainStage(ctx context.Context) (block.StoreOps, func(), error) {
+	if ps, ok := e.writeBlockStore.(*block.PendingStore); ok {
+		return ps.OpenDirectStage(ctx)
+	}
+	return block.OpenStage(ctx, e.writeBlockStore)
 }
 
 // buildReadWorldState builds a read-only state at the head root.

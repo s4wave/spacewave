@@ -53,7 +53,7 @@ func (e *Engine) NewRehearsalTransaction(ctx context.Context) (world.Tx, error) 
 
 	// Open the stage an early drain writes under, and buffer every write
 	// over the stage, recording the writes so Discard releases them.
-	staged, releaseStage, err := block.OpenStage(ctx, e.writeBlockStore)
+	staged, releaseStage, err := e.openDrainStage(ctx)
 	if err != nil {
 		if private != nil {
 			private.Release()

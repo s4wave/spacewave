@@ -22,6 +22,7 @@ import (
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 	volume_kvtx "github.com/s4wave/spacewave/db/volume/common/kvtx"
 	volume_controller "github.com/s4wave/spacewave/db/volume/controller"
+	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
 	"github.com/s4wave/spacewave/db/world"
 	world_mock "github.com/s4wave/spacewave/db/world/mock"
 	"github.com/sirupsen/logrus"
@@ -1372,5 +1373,108 @@ func TestWatchChangesFailedDurabilityAbandonsSummary(t *testing.T) {
 	_, cs := readChangeWindow(t, ctx, e, after)
 	if !cs.Unknown || len(cs.Keys) != 0 {
 		t.Fatalf("failed candidate's evidence was reused: %+v", cs)
+	}
+}
+
+// TestStagedCommitSinglePhysicalCommitAndOverflow verifies that small staged
+// object builds through StageWorldState pay zero PinBucketRoot and zero
+// PutBlockBatch commits before SetRoots (1 physical s4db commit total),
+// abandoned stages pay zero commits and sweep cleanly on the next commit, and
+// builds exceeding defaultKeepStagedMaxBytes spill to the inner Volume stage.
+func TestStagedCommitSinglePhysicalCommitAndOverflow(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	f := newVolumeFixture(t)
+	a := f.authority()
+	e := f.openEngine(t, a)
+	db := volume_s4db.GetDB(f.tb.Volume)
+
+	// 1. Small staged write + World commit: exactly 1 physical s4db commit.
+	seqBefore := db.Seq()
+	stage, err := e.StageWorldState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := db.Seq() - seqBefore; got != 0 {
+		t.Fatalf("StageWorldState open did %d s4db commits, want 0", got)
+	}
+	smallRef := fixturePayload(t, stage, string(bytes.Repeat([]byte("a"), 1024)))
+	if got := db.Seq() - seqBefore; got != 0 {
+		stage.Release()
+		t.Fatalf("small staged put did %d s4db commits before SetRoots, want 0", got)
+	}
+	w := fixtureWriter(t, e)
+	obj, err := w.CreateObject(ctx, "staged/small", smallRef)
+	world.ReleaseObjectState(obj)
+	if err != nil {
+		w.Discard()
+		stage.Release()
+		t.Fatal(err)
+	}
+	if err := w.Commit(ctx); err != nil {
+		stage.Release()
+		t.Fatal(err)
+	}
+	stage.Release()
+	if got := db.Seq() - seqBefore; got != 1 {
+		t.Fatalf("small staged build + World commit did %d s4db commits, want 1", got)
+	}
+	if _, ok, err := f.store.GetBlock(ctx, smallRef.GetRootRef()); err != nil || !ok {
+		t.Fatalf("committed small staged block not durable in raw store: ok=%v err=%v", ok, err)
+	}
+
+	// 2. Abandoned stage: 0 s4db commits and swept on the next World commit.
+	seqAbandoned := db.Seq()
+	abandoned, err := e.StageWorldState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = fixturePayload(t, abandoned, string(bytes.Repeat([]byte("b"), 2048)))
+	// A write through a cursor opened before Release must fail with ErrStageReleased.
+	staleCur, err := abandoned.BuildStorageCursor(ctx)
+	if err != nil {
+		abandoned.Release()
+		t.Fatal(err)
+	}
+	defer staleCur.Release()
+	abandoned.Release()
+	if got := db.Seq() - seqAbandoned; got != 0 {
+		t.Fatalf("abandoned stage did %d s4db commits, want 0", got)
+	}
+	if _, _, err := staleCur.GetBlockStore().PutBlock(ctx, []byte("after-release"), &block.PutOpts{RefsKnown: true}); !errors.Is(err, block.ErrStageReleased) {
+		t.Fatalf("put through released keeping stage returned %v, want ErrStageReleased", err)
+	}
+	w2 := fixtureWriter(t, e)
+	fixtureObject(t, w2, "staged/after-abandon", "ok")
+	if err := w2.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if kept := a.PendingStore().KeptBytes(); kept != 0 {
+		t.Fatalf("PendingStore retained %d bytes after abandoned stage + next commit, want 0", kept)
+	}
+
+	// 3. Large staged write (> defaultKeepStagedMaxBytes): spills to Volume stage.
+	seqLarge := db.Seq()
+	largeStage, err := e.StageWorldState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer largeStage.Release()
+	largeRef := fixturePayload(t, largeStage, string(bytes.Repeat([]byte("c"), defaultKeepStagedMaxBytes+4096)))
+	if got := db.Seq() - seqLarge; got == 0 {
+		t.Fatal("large staged write did not spill to the inner Volume stage")
+	}
+	w3 := fixtureWriter(t, e)
+	obj3, err := w3.CreateObject(ctx, "staged/large", largeRef)
+	world.ReleaseObjectState(obj3)
+	if err != nil {
+		w3.Discard()
+		t.Fatal(err)
+	}
+	if err := w3.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := f.store.GetBlock(ctx, largeRef.GetRootRef()); err != nil || !ok {
+		t.Fatalf("committed large staged block not durable in raw store: ok=%v err=%v", ok, err)
 	}
 }

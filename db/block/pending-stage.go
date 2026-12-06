@@ -21,6 +21,13 @@ type pendingStage struct {
 	hold *pendingHold
 	// keep keeps puts while the bound allows instead of storing them.
 	keep bool
+	// maxStageBytes, when positive, caps the bytes this stage keeps in memory
+	// before spilling subsequent puts to the inner stage.
+	maxStageBytes int
+	// stageBytes counts the data bytes kept through this stage so far.
+	stageBytes atomic.Int64
+	// released rejects puts after the stage's release function ran.
+	released atomic.Bool
 	// stored records that a put went to stage, including one that failed
 	// there.
 	stored atomic.Bool
@@ -29,6 +36,11 @@ type pendingStage struct {
 // PutBlock keeps a block whose refs are known while a keeping stage's bound
 // allows, and puts any other to the stage.
 func (p *pendingStage) PutBlock(ctx context.Context, data []byte, opts *PutOpts) (*BlockRef, bool, error) {
+	// Reject writes once the stage has been released.
+	if p.released.Load() {
+		return nil, false, ErrStageReleased
+	}
+
 	// Hand a block without its child list to the stage.
 	if !opts.GetRefsKnown() || opts.GetSync() {
 		p.stored.Store(true)
@@ -58,7 +70,32 @@ func (p *pendingStage) PutBlockBatch(ctx context.Context, entries []*PutBatchEnt
 
 // putVerified keeps or stages entries whose keepable bytes match their refs.
 func (p *pendingStage) putVerified(ctx context.Context, entries []*PutBatchEntry) ([]bool, error) {
-	existed, stored, err := p.put(ctx, p.stage, p.hold, p.keep, entries)
+	// Reject writes once the stage has been released.
+	if p.released.Load() {
+		return nil, ErrStageReleased
+	}
+
+	// Spill to the inner stage once this stage exceeds its per-stage byte cap.
+	keep := p.keep
+	if keep && p.maxStageBytes > 0 {
+		var batchBytes int64
+		for _, e := range entries {
+			batchBytes += int64(len(e.Data))
+		}
+		for {
+			cur := p.stageBytes.Load()
+			if cur+batchBytes > int64(p.maxStageBytes) {
+				keep = false
+				break
+			}
+			if p.stageBytes.CompareAndSwap(cur, cur+batchBytes) {
+				break
+			}
+		}
+	}
+
+	// Keep or store the batch and record if any entry spilled.
+	existed, stored, err := p.put(ctx, p.stage, p.hold, keep, entries)
 	if stored {
 		p.stored.Store(true)
 	}
@@ -146,6 +183,18 @@ func (l *lazyStage) HoldCompleteRoots(ctx context.Context, refs []*BlockRef) ([]
 		return nil, err
 	}
 	return HoldCompleteRoots(ctx, stage, refs)
+}
+
+// ReleaseRoots releases refs on the inner stage if it was opened.
+func (l *lazyStage) ReleaseRoots(ctx context.Context, refs []*BlockRef) error {
+	// Skip the inner release when no write ever opened the stage.
+	l.mtx.Lock()
+	stage := l.stage
+	l.mtx.Unlock()
+	if stage == nil {
+		return nil
+	}
+	return ReleaseRoots(ctx, stage, refs)
 }
 
 // end ends the stage if it opened, and fails every later write.
