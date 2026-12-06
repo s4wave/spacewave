@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -18,9 +19,31 @@ const (
 	ext4IocResizeFS = 0x40086610
 	// blkGetSize64 is BLKGETSIZE64, _IOR(0x12, 114, size_t).
 	blkGetSize64 = 0x80081272
+	// blkPG is BLKPG, _IO(0x12, 105).
+	blkPG = 0x1269
+	// blkPGResizePartition is BLKPG_RESIZE_PARTITION.
+	blkPGResizePartition = 3
 	// btrfsIocResize is BTRFS_IOC_RESIZE, kept only for legacy Btrfs fixtures.
 	btrfsIocResize = 0x50009403
 )
+
+// blkpgIoctlArg matches Linux struct blkpg_ioctl_arg on 64-bit platforms.
+type blkpgIoctlArg struct {
+	op      int32
+	flags   int32
+	datalen int32
+	_       int32
+	data    uintptr
+}
+
+// blkpgPartition matches Linux struct blkpg_partition.
+type blkpgPartition struct {
+	start   int64
+	length  int64
+	pno     int32
+	devname [64]byte
+	volname [64]byte
+}
 
 // btrfsVolArgs is struct btrfs_ioctl_vol_args for legacy Btrfs fixtures.
 type btrfsVolArgs struct {
@@ -72,7 +95,7 @@ func PrepareBackingStore(persistent, configuration bool) error {
 	if !persistent {
 		return nil
 	}
-	if err := os.Mkdir("/store", 0o700); err != nil {
+	if err := os.MkdirAll("/store", 0o700); err != nil {
 		return err
 	}
 
@@ -80,6 +103,12 @@ func PrepareBackingStore(persistent, configuration bool) error {
 	backingDev, err := waitForBackingDevice(10 * time.Second)
 	if err != nil {
 		return err
+	}
+
+	// Expand the backing partition entry to fill the SD card / disk on first boot
+	// so raw image flashes never require host-side sfdisk/parted resizing.
+	if err := expandBackingPartition(backingDev); err != nil {
+		println("SPACEWAVE_OS_PART_EXPAND_SKIP device=" + backingDev + " err=" + err.Error())
 	}
 
 	// Mount backingDev as ext4 (preferred, no CoW beneath s4db), falling back
@@ -98,7 +127,7 @@ func PrepareBackingStore(persistent, configuration bool) error {
 
 	// Configuration uses a distinct disk mounted as ext4 (or legacy btrfs).
 	if configuration {
-		if err := os.Mkdir("/config-store", 0o700); err != nil {
+		if err := os.MkdirAll("/config-store", 0o700); err != nil {
 			return err
 		}
 		cfgFS := "ext4"
@@ -188,6 +217,95 @@ func growBtrfs(path string) error {
 		return errors.Join(errors.New("grow "+path), errno)
 	}
 	return err
+}
+
+// expandBackingPartition expands an MBR last-partition backing store to fill
+// its parent disk and notifies the kernel via BLKPG_RESIZE_PARTITION before
+// mounting, so growExt4 immediately grows ext4 across the full card.
+func expandBackingPartition(devPath string) error {
+	// Only operate on partitioned block devices (raw disks like /dev/vda have no partition file).
+	devName := filepath.Base(devPath)
+	sysPart := filepath.Join("/sys/class/block", devName)
+	partNum, ok, err := readSysUint64(filepath.Join(sysPart, "partition"))
+	if err != nil || !ok {
+		return err
+	}
+	startSector, ok, err := readSysUint64(filepath.Join(sysPart, "start"))
+	if err != nil || !ok {
+		return err
+	}
+
+	// Resolve the parent whole-disk name via /sys/class/block/<part>'s symlink.
+	resolved, err := filepath.EvalSymlinks(sysPart)
+	if err != nil {
+		return err
+	}
+	parentName := filepath.Base(filepath.Dir(resolved))
+	diskSectors, ok, err := readSysUint64(filepath.Join("/sys/class/block", parentName, "size"))
+	if err != nil || !ok {
+		return err
+	}
+
+	// Read sector 0 of the parent disk and expand the MBR entry if applicable.
+	parentDev := filepath.Join("/dev", parentName)
+	disk, err := os.OpenFile(parentDev, os.O_RDWR, 0) //nolint:gosec // parent block device resolved from /sys/class/block
+	if err != nil {
+		return err
+	}
+	defer func() { _ = disk.Close() }()
+
+	// Compute the expanded MBR sector count and persist sector 0 when changed.
+	mbr := make([]byte, mbrSectorSize)
+	if _, err := disk.ReadAt(mbr, 0); err != nil {
+		return err
+	}
+	newSectors, changed, err := expandMBRPartition(mbr, int(partNum), startSector, diskSectors) //nolint:gosec // MBR partition number is 1..4
+	if err != nil || !changed {
+		return err
+	}
+	if _, err := disk.WriteAt(mbr, 0); err != nil {
+		return err
+	}
+	if err := disk.Sync(); err != nil {
+		return err
+	}
+
+	// Inform the kernel of the new partition size so BLKGETSIZE64 sees it immediately.
+	part := blkpgPartition{
+		start:  int64(startSector * mbrSectorSize), //nolint:gosec // bounded by MBR disk size
+		length: int64(newSectors * mbrSectorSize),  //nolint:gosec // bounded by MBR disk size
+		pno:    int32(partNum),                     //nolint:gosec // MBR partition number is 1..4
+	}
+	arg := blkpgIoctlArg{
+		op:      blkPGResizePartition,
+		datalen: int32(unsafe.Sizeof(part)), //nolint:gosec // fixed struct size
+		data:    uintptr(unsafe.Pointer(&part)),
+	}
+	_, _, errno := unix.Syscall(unix.SYS_IOCTL, disk.Fd(), blkPG, uintptr(unsafe.Pointer(&arg))) //nolint:gosec // fixed ioctl pointer
+	if errno != 0 {
+		return errors.Join(errors.New("blkpg resize "+devPath), errno)
+	}
+	println("SPACEWAVE_OS_PART_EXPANDED device=" + devPath + " sectors=" + strconv.FormatUint(newSectors, 10))
+	return nil
+}
+
+// readSysUint64 reads a decimal integer sysfs attribute, returning ok=false when absent.
+func readSysUint64(path string) (uint64, bool, error) {
+	// Read the sysfs file, treating missing attributes as absent.
+	data, err := os.ReadFile(path) //nolint:gosec // fixed /sys/class/block path
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+
+	// Parse the trimmed decimal integer.
+	val, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
+	if err != nil {
+		return 0, false, err
+	}
+	return val, true, nil
 }
 
 // waitForBackingDevice returns SPACEWAVE_OS_BACKING_DEV if set, otherwise waits
