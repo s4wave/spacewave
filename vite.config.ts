@@ -11,6 +11,7 @@ import {
   buildGoAliases,
   goTsResolver,
 } from './bldr/web/bundler/vite/go-ts-resolver.js'
+import { layerCssModules } from './bldr/web/bundler/vite/css-module-layer.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -121,5 +122,5 @@ export default defineConfig({
     ],
   },
 
-  plugins: [react(), tailwindcss(), goTsResolver(__dirname)],
+  plugins: [layerCssModules(), react(), tailwindcss(), goTsResolver(__dirname)],
 })

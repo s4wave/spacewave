@@ -56,6 +56,9 @@
 @custom-variant @pane-2xl (@container pane (width >= 42rem));
 @custom-variant @pane-low (@container pane (height < 12rem));
 @custom-variant @pane-cramped (@container pane (width < 20rem) or (height < 12rem));
+/* Shared two-axis pane thresholds reconciled with GLaDOS ViewerRoot. */
+@custom-variant pane-md (@container pane (width >= 28rem) and (height >= 20rem));
+@custom-variant pane-lg (@container pane (width >= 48rem) and (height >= 24rem));
 
 /* The viewer inset is the space between a pane edge and a viewer's body text,
    the same as the bar's start inset: 8px, and 12px once the pane is roomy, so

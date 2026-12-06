@@ -48,6 +48,7 @@ import {
   type Rollup,
 } from 'vite'
 import { buildGoAliases, goTsResolver } from './go-ts-resolver.js'
+import { layerCssModules } from './css-module-layer.js'
 import { createWorkerSafeModulePreloadPlugin } from './module-preload.js'
 import { buildStableEntryFileName } from './output-naming.js'
 import {
@@ -361,6 +362,7 @@ async function buildBundle(request: BuildRequest): Promise<BuildResponse> {
     if (configPaths.length === 0) {
       mergedConfig.build.emptyOutDir = false
       mergedConfig.plugins.push(
+        layerCssModules(),
         tailwindcss(),
         goTsResolver(projectRoot, distDir),
       )
