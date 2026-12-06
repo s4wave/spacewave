@@ -233,28 +233,6 @@ func (t *pluginInstance) processManifestWorldStateCore(
 		return true, missing, nil
 	}
 
-	// Sort manifests by platform preference, revision, and ref string.
-	slices.SortFunc(manifests, func(a, b *bldr_manifest_world.CollectedManifest) int {
-		// Rank by platform preference and whether a host runs it.
-		aPlatformID, bPlatformID := a.Manifest.GetMeta().GetPlatformId(), b.Manifest.GetMeta().GetPlatformId()
-		aRank := candidateRank(aPlatformID, platformIDsMap[aPlatformID])
-		bRank := candidateRank(bPlatformID, platformIDsMap[bPlatformID])
-		if aRank != bRank {
-			return aRank - bRank
-		}
-
-		// Prefer the newer revision, then the greater ref string.
-		aRev := a.GetRev()
-		bRev := b.GetRev()
-		if aRev > bRev {
-			return -1
-		}
-		if aRev < bRev {
-			return 1
-		}
-		return strings.Compare(b.ManifestRef.String(), a.ManifestRef.String())
-	})
-
 	// Resolve locality against the same World snapshot used for selection.
 	return true, missing, ws.AccessWorldState(
 		ctx,
@@ -263,6 +241,42 @@ func (t *pluginInstance) processManifestWorldStateCore(
 			// The World bucket determines which candidates need a local copy.
 			worldBucketID := bls.GetOpArgs().GetBucketId()
 			trace.Log(ctx, "world-bucket-id", worldBucketID)
+
+			// Sort manifests by platform preference, revision, locality in the
+			// World bucket, and ref string. Preferring local candidates at equal
+			// rank and revision prevents re-copying an already-materialized
+			// manifest when its remote source ref is still present.
+			slices.SortFunc(manifests, func(a, b *bldr_manifest_world.CollectedManifest) int {
+				// Rank by platform preference and whether a host runs it.
+				aPlatformID, bPlatformID := a.Manifest.GetMeta().GetPlatformId(), b.Manifest.GetMeta().GetPlatformId()
+				aRank := candidateRank(aPlatformID, platformIDsMap[aPlatformID])
+				bRank := candidateRank(bPlatformID, platformIDsMap[bPlatformID])
+				if aRank != bRank {
+					return aRank - bRank
+				}
+
+				// Prefer the newer revision.
+				aRev := a.GetRev()
+				bRev := b.GetRev()
+				if aRev > bRev {
+					return -1
+				}
+				if aRev < bRev {
+					return 1
+				}
+
+				// Prefer a local World-bucket copy over a remote copy of the
+				// same platform rank and revision.
+				aLocal := a.ManifestRef.GetBucketId() == "" || a.ManifestRef.GetBucketId() == worldBucketID
+				bLocal := b.ManifestRef.GetBucketId() == "" || b.ManifestRef.GetBucketId() == worldBucketID
+				if aLocal != bLocal {
+					if aLocal {
+						return -1
+					}
+					return 1
+				}
+				return strings.Compare(b.ManifestRef.String(), a.ManifestRef.String())
+			})
 
 			// Select an execute manifest that is local or backed by an
 			// authoritative no-copy bucket. Other external manifests must be

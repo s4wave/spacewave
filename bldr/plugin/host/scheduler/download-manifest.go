@@ -290,7 +290,7 @@ func (t *pluginInstance) execDownloadManifest(
 		if rerr != nil {
 			stats := accounting.apply(bucket_lookup.ObjectCopyStats{})
 			t.setManifestCopyStatus(manifestCopyPhaseFailed, class, manifestSnapshot, accounting, stats)
-			t.emitManifestCopyStartupMark(manifestCopyPhaseFailed, stats, accounting)
+			t.emitManifestCopyStartupMarkWithError(manifestCopyPhaseFailed, stats, accounting, rerr.Error())
 		}
 	}()
 	t.logPluginAccountingFields(ctx)
@@ -333,9 +333,12 @@ func (t *pluginInstance) copyManifest(
 	var copyStats bucket_lookup.ObjectCopyStats
 	defer func() {
 		if rerr != nil {
+			if !errors.Is(rerr, context.Canceled) {
+				le.WithError(rerr).Warnf("manifest copy failed for %s", t.pluginID)
+			}
 			copyStats = accounting.apply(copyStats)
 			t.setManifestCopyStatus(manifestCopyPhaseFailed, class, manifestSnapshot, accounting, copyStats)
-			t.emitManifestCopyStartupMark(manifestCopyPhaseFailed, copyStats, accounting)
+			t.emitManifestCopyStartupMarkWithError(manifestCopyPhaseFailed, copyStats, accounting, rerr.Error())
 		}
 	}()
 

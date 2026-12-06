@@ -256,7 +256,7 @@ func UnmarshalTransformConf(data []byte) (*block_transform.Config, error) {
 // WriteTransformConf writes a transformation configuration and returns the block ref.
 func WriteTransformConf(
 	ctx context.Context,
-	bk bucket.Bucket,
+	bk block.StoreOps,
 	xfrm block.Transformer,
 	putOpts *block.PutOpts,
 	transformConf *block_transform.Config,
@@ -798,13 +798,12 @@ func (c *Cursor) copyDestinationRef(ctx context.Context, srcCursor *Cursor) (*bu
 	// the destination parent is transformed, make that raw encoding explicit
 	// in the returned ref so nested references reset the inherited decoder.
 	if srcCursor.transformConf.GetEmpty() && !c.transformConf.GetEmpty() {
-		destBucket, ok := c.bkt.(bucket.Bucket)
-		if !ok {
-			return nil, pkgerrors.New("destination bucket does not support transform config writes")
+		if c.bkt == nil {
+			return nil, pkgerrors.New("destination bucket is nil")
 		}
 		transformConfRef, _, err := WriteTransformConf(
 			ctx,
-			destBucket,
+			c.bkt,
 			c.xfrm,
 			c.defaultPutOpts(),
 			&block_transform.Config{},

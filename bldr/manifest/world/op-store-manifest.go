@@ -177,15 +177,14 @@ func (o *StoreManifestOp) ApplyWorldOp(
 // blocks. When the op carries none and the object already holds an authorized
 // ManifestRef of the same Manifest root, such as when a download relocates the
 // manifest into the World bucket, the stored authorization still applies and
-// the result keeps it. Otherwise the result is the op's ManifestRef.
+// the result keeps it. Symmetrically, when an authorized ref from an external
+// bucket arrives for a Manifest root already stored locally in the World
+// bucket, the result keeps the local World-bucket location instead of demoting
+// the materialized copy back to the external bucket.
 func (o *StoreManifestOp) resolveManifestRef(ctx context.Context, ws world.WorldState) (*manifest.ManifestRef, error) {
-	// An op that carries an authorization stores it as given.
+	// Only an existing ManifestRef object can hold an authorization or local
+	// World-bucket copy to preserve across same-executable updates.
 	ref := o.GetManifestRef()
-	if ref.GetReleaseAuthorization() != nil {
-		return ref, nil
-	}
-
-	// Only an existing ManifestRef object can hold an authorization to keep.
 	objKey := o.GetObjectKey()
 	objType, err := world_types.GetObjectType(ctx, ws, objKey)
 	if err != nil || objType != ManifestRefTypeID {
@@ -195,15 +194,35 @@ func (o *StoreManifestOp) resolveManifestRef(ctx context.Context, ws world.World
 	if err != nil {
 		return nil, err
 	}
-	if curr.GetReleaseAuthorization() == nil ||
-		!ManifestObjectRefsSameExecutable(curr.GetManifestRef(), ref.GetManifestRef()) {
+	if !ManifestObjectRefsSameExecutable(curr.GetManifestRef(), ref.GetManifestRef()) {
 		return ref, nil
 	}
 
-	// Keep the stored authorization of the same manifest.
-	kept := ref.CloneVT()
-	kept.ReleaseAuthorization = curr.GetReleaseAuthorization().CloneVT()
-	return kept, nil
+	// Preserve the stored authorization when an unauthorized local copy arrives.
+	if ref.GetReleaseAuthorization() == nil {
+		if curr.GetReleaseAuthorization() == nil {
+			return ref, nil
+		}
+		kept := ref.CloneVT()
+		kept.ReleaseAuthorization = curr.GetReleaseAuthorization().CloneVT()
+		return kept, nil
+	}
+
+	// Preserve the local World-bucket location when an external authorized ref
+	// arrives for an already-materialized copy of the same executable.
+	if curr.GetManifestRef().GetBucketId() == "" {
+		worldBucketID, err := lookupWorldBucketID(ctx, ws)
+		if err != nil {
+			return nil, err
+		}
+		incomingBucketID := ref.GetManifestRef().GetBucketId()
+		if incomingBucketID != "" && incomingBucketID != worldBucketID {
+			kept := ref.CloneVT()
+			kept.ManifestRef = curr.GetManifestRef().CloneVT()
+			return kept, nil
+		}
+	}
+	return ref, nil
 }
 
 // GetPayloadRefs retains the manifest bundle for replay after the World unmounts.

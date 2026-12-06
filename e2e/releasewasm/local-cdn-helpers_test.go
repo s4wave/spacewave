@@ -92,6 +92,52 @@ func assertSingleStartupPluginWorkers(t *testing.T, label string, starts map[str
 	}
 }
 
+// waitForManifestCopiesDone waits until every listed plugin emits a
+// manifest-copy.done startup mark on page, failing immediately if any
+// manifest-copy.failed mark is observed.
+func waitForManifestCopiesDone(t *testing.T, page playwright.Page, plugins []string, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		marks := readBundledStartupMarks(t, page)
+		assertNoManifestCopyFailures(t, "cold install", marks)
+		done := make(map[string]bool, len(plugins))
+		for _, mark := range marks {
+			if mark.Label == "manifest-copy.done" {
+				done[composedString(mark.Detail["pluginId"])] = true
+			}
+		}
+		var pending []string
+		for _, plugin := range plugins {
+			if !done[plugin] {
+				pending = append(pending, plugin)
+			}
+		}
+		if len(pending) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for manifest-copy.done on %v", pending)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+// assertNoManifestCopyFailures fails the test if any manifest-copy.failed mark
+// was recorded on the timeline.
+func assertNoManifestCopyFailures(t *testing.T, label string, marks []drivebench.StartupMark) {
+	t.Helper()
+	for _, mark := range marks {
+		if mark.Label == "manifest-copy.failed" {
+			t.Fatalf("%s recorded manifest-copy.failed for %s: %s",
+				label,
+				composedString(mark.Detail["pluginId"]),
+				composedString(mark.Detail["error"]),
+			)
+		}
+	}
+}
+
 // writeReleaseStartupTraceIfEnabled captures and saves the runtime trace when
 // E2E_RELEASE_WASM_TRACE is enabled.
 func writeReleaseStartupTraceIfEnabled(t *testing.T, dir, filename, label string) {

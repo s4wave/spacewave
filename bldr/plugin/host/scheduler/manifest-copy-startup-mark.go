@@ -9,10 +9,21 @@ func (t *pluginInstance) emitManifestCopyStartupMark(
 	stats bucket_lookup.ObjectCopyStats,
 	accounting *manifestCopyAccounting,
 ) bool {
+	return t.emitManifestCopyStartupMarkWithError(phase, stats, accounting, "")
+}
+
+// emitManifestCopyStartupMarkWithError emits the browser startup mark for one
+// manifest copy phase with an optional failure message.
+func (t *pluginInstance) emitManifestCopyStartupMarkWithError(
+	phase manifestCopyPhase,
+	stats bucket_lookup.ObjectCopyStats,
+	accounting *manifestCopyAccounting,
+	errMsg string,
+) bool {
 	if t == nil || accounting == nil || t.manifestCopyAccounting.Load() != accounting {
 		return false
 	}
-	emitManifestCopyStartupMarkToBrowser(t.pluginID, phase, accounting.apply(stats))
+	emitManifestCopyStartupMarkToBrowser(t.pluginID, phase, accounting.apply(stats), errMsg)
 	return true
 }
 

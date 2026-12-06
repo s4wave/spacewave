@@ -24,6 +24,18 @@ import (
 // on the source bus through a BlockStore RPC service, and the destination
 // volume never holds the source blocks before the copy.
 func TestMaterializeManifestSourceRpcService(t *testing.T) {
+	for _, rawSource := range []bool{false, true} {
+		name := "transformed-source"
+		if rawSource {
+			name = "raw-source"
+		}
+		t.Run(name, func(t *testing.T) {
+			runTestMaterializeManifestSourceRpcService(t, rawSource)
+		})
+	}
+}
+
+func runTestMaterializeManifestSourceRpcService(t *testing.T, rawSource bool) {
 	// Use the test context and a fresh logger.
 	ctx := t.Context()
 	le := logrus.NewEntry(logrus.New())
@@ -47,8 +59,11 @@ func TestMaterializeManifestSourceRpcService(t *testing.T) {
 		t.Fatal("test setup: volume IDs must differ between buses")
 	}
 
-	// Build the gzip-encoded source manifest on the source bus.
+	// Build the source manifest on the source bus (gzip-encoded or raw).
 	srcTransformConf, destTransformConf := buildTestTransformConfs(t)
+	if rawSource {
+		srcTransformConf = nil
+	}
 	srcCursor := buildTestSourceCursor(t, ctx, srcTB, srcTransformConf)
 	defer srcCursor.Release()
 	srcRef, dirRef, srcManifest := buildTestSourceManifest(t, ctx, srcCursor)
@@ -167,7 +182,11 @@ func TestMaterializeManifestSourceRpcService(t *testing.T) {
 	if gotRef.GetBucketId() != "materializer-rpc-dest" {
 		t.Fatalf("copied bucket id = %q, want %q", gotRef.GetBucketId(), "materializer-rpc-dest")
 	}
-	if !gotRef.GetTransformConf().EqualVT(srcTransformConf) {
+	if rawSource {
+		if gotRef.GetTransformConfRef().GetEmpty() {
+			t.Fatalf("raw source copied into transformed destination missing transform_conf_ref: %v", gotRef)
+		}
+	} else if !gotRef.GetTransformConf().EqualVT(srcTransformConf) {
 		t.Fatalf("copied transform conf = %v, want source transform %v", gotRef.GetTransformConf(), srcTransformConf)
 	}
 
@@ -196,9 +215,17 @@ func TestMaterializeManifestSourceRpcService(t *testing.T) {
 		}
 	}
 
-	// Decode the copied manifest through the copied ref and compare it with
-	// the source manifest.
-	gotCursor, err := rawDest.FollowRef(ctx, gotRef)
+	// Decode the copied manifest through a transformed destination cursor and
+	// compare it with the source manifest.
+	destCursor, err := rawDest.FollowRef(ctx, &bucket.ObjectRef{
+		BucketId:      "materializer-rpc-dest",
+		TransformConf: destTransformConf,
+	})
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	defer destCursor.Release()
+	gotCursor, err := destCursor.FollowRef(ctx, gotRef)
 	if err != nil {
 		t.Fatal(err.Error())
 	}

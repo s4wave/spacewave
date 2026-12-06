@@ -8,6 +8,7 @@ func emitManifestCopyStartupMarkToBrowser(
 	_ string,
 	_ manifestCopyPhase,
 	_ bucket_lookup.ObjectCopyStats,
+	_ string,
 ) {
 }
 

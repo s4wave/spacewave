@@ -228,6 +228,26 @@ func TestExStoreManifestOpKeepsAuthorizationOfSameManifest(t *testing.T) {
 	if got := collected["spacewave-web"]; len(got) != 1 || got[0].ReleaseAuthorization == nil {
 		t.Fatalf("collected %v, want the authorized manifest", got)
 	}
+
+	// Re-storing the external authorized ref (as FetchManifest does on warm
+	// reload) must be a no-op and must not demote the local World-bucket copy.
+	changes, err := NewStoreManifestOp(manifestKey, []string{hostKey}, external).ChangesWorld(ctx, ws)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	if changes {
+		t.Fatal("external authorized ref for already-local manifest unexpectedly reported ChangesWorld=true")
+	}
+	if err := ExStoreManifestOp(ctx, ws, peer.ID("test"), manifestKey, []string{hostKey}, external); err != nil {
+		t.Fatal(err.Error())
+	}
+	gotAfter, _, err := LookupManifestRef(ctx, ws, manifestKey)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	if gotAfter.GetManifestRef().GetBucketId() == "external-bucket" {
+		t.Fatal("re-storing external authorized ref demoted the local World-bucket manifest")
+	}
 }
 
 // TestExStoreManifestOpRetypesReplacedManifestRef checks that storing a

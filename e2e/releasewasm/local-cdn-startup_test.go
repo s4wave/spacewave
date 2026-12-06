@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"sync"
 	"testing"
+	"time"
 
 	playwright "github.com/mxschmitt/playwright-go"
 	"github.com/s4wave/spacewave/core/cdn"
@@ -109,10 +110,13 @@ func TestLocalCDNDriveWarmReload(t *testing.T) {
 	// Require the isolated local CDN fixture.
 	server := requireLocalCDN(t)
 
-	// Cold-install the current release in a fresh context, then close its only
-	// page so the worker runtime terminates while OPFS and CacheStorage stay warm.
+	// Cold-install the current release in a fresh context, wait for background
+	// manifest materialization to complete so all startup manifests are local,
+	// then close its only page so the worker runtime terminates while OPFS and
+	// CacheStorage stay warm.
 	ctx := testHarness.newBrowserContext(t)
 	page := installCurrentRelease(t, ctx)
+	waitForManifestCopiesDone(t, page, []string{"spacewave-core", "spacewave-web", "spacewave-app", "web", "spacewave-code"}, 60*time.Second)
 	if err := page.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +140,10 @@ func TestLocalCDNDriveWarmReload(t *testing.T) {
 	logStartupTopGaps(t, "warm-reload", marks, 12)
 	starts := countStartupPluginWorkers(marks)
 	assertSingleStartupPluginWorkers(t, "warm reload", starts)
+	assertNoManifestCopyFailures(t, "warm reload", marks)
+	if count := starts["bldr-materializer"]; count != 0 {
+		t.Errorf("warm reload spawned %d bldr-materializer workers after local materialization, want zero: %v", count, starts)
+	}
 	writeReleaseStartupTraceIfEnabled(t, testHarness.artifactDir, "local-cdn-warm-reload.trace", "warm reload")
 
 	stats := server.statsSince(before)

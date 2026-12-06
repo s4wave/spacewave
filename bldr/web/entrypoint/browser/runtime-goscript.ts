@@ -46,6 +46,7 @@ interface Global {
     destinationDurableBytesKnown: boolean,
     demandReadCount: number,
     demandReadBytes: number,
+    error?: string,
   ) => void
   BLDR_NOTIFY_PLUGIN_MANIFEST_ROOT?: (
     pluginId: string,
@@ -81,6 +82,7 @@ globalScope.BLDR_NOTIFY_STARTUP_MARK = (
   destinationDurableBytesKnown,
   demandReadCount,
   demandReadBytes,
+  error,
 ) => {
   webRuntime.broadcastStartupMark(label, {
     source: 'scheduler',
@@ -97,6 +99,7 @@ globalScope.BLDR_NOTIFY_STARTUP_MARK = (
     destinationDurableBytesKnown,
     demandReadCount,
     demandReadBytes,
+    ...(error ? { error } : {}),
   })
 }
 globalScope.BLDR_NOTIFY_PLUGIN_MANIFEST_ROOT = (pluginId, rootHash) => {

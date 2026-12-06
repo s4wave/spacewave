@@ -12,6 +12,7 @@ func emitManifestCopyStartupMarkToBrowser(
 	pluginID string,
 	phase manifestCopyPhase,
 	stats bucket_lookup.ObjectCopyStats,
+	errMsg string,
 ) {
 	mark := js.Global().Get("BLDR_NOTIFY_STARTUP_MARK")
 	if mark.IsUndefined() || mark.IsNull() || mark.Type() != js.TypeFunction {
@@ -32,6 +33,7 @@ func emitManifestCopyStartupMarkToBrowser(
 		stats.DestinationDurableBytesKnown,
 		float64(stats.DemandReadCount),
 		float64(stats.DemandReadBytes),
+		errMsg,
 	)
 }
 

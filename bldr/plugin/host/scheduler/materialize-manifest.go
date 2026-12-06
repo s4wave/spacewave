@@ -85,7 +85,7 @@ func (c *Controller) materializeManifest(
 		"^(" +
 			regexp.QuoteMeta(bldr_plugin.PluginServerID(pluginID, "")) +
 			"|" +
-			workerPrefix + `(//generation/[^/]+)?` +
+			workerPrefix + `(//?generation/[^/]+)?` +
 			")$",
 	)
 	storeCtrl := bifrost_rpc.NewRpcServiceController(
