@@ -91,3 +91,65 @@ func TestPackExportImportCLI(t *testing.T) {
 		t.Fatal("expected imported block in storeB")
 	}
 }
+
+// TestPackInitStageStatusCLI exercises the full standalone CLI lifecycle:
+// `pack init --copy-genesis-to`, `pack stage`, `pack status`, `pack export`,
+// `pack import`, and incremental `--since blocks:<key>` export.
+func TestPackInitStageStatusCLI(t *testing.T) {
+	ctx := t.Context()
+	soID := "space-cli-lifecycle"
+	dirA := t.TempDir()
+	dirB := t.TempDir()
+	packFull := filepath.Join(t.TempDir(), "full.swpack")
+	packInc := filepath.Join(t.TempDir(), "inc.swpack")
+
+	// Initialize genesis in dirA and seed dirB with the same trusted genesis.
+	var out bytes.Buffer
+	app := &cli.App{Writer: &out, Commands: []*cli.Command{newPackCommand()}}
+	if err := app.RunContext(ctx, []string{"spacewave", "pack", "init", "--space", soID, "--store", dirA, "--copy-genesis-to", dirB}); err != nil {
+		t.Fatalf("pack init: %v", err)
+	}
+	if !strings.Contains(out.String(), "initialized Space "+soID) {
+		t.Fatalf("unexpected init output: %s", out.String())
+	}
+
+	// Stage one block in dirA, export to packFull, and import into dirB.
+	out.Reset()
+	if err := app.RunContext(ctx, []string{"spacewave", "pack", "stage", "--space", soID, "--store", dirA, "--text", "hello-sneakernet"}); err != nil {
+		t.Fatalf("pack stage: %v", err)
+	}
+	out.Reset()
+	if err := app.RunContext(ctx, []string{"spacewave", "pack", "export", "--space", soID, "--store", dirA, "--out", packFull}); err != nil {
+		t.Fatalf("pack export: %v", err)
+	}
+	if !strings.Contains(out.String(), "blocks=1") {
+		t.Fatalf("unexpected export output: %s", out.String())
+	}
+	out.Reset()
+	if err := app.RunContext(ctx, []string{"spacewave", "pack", "import", "--space", soID, "--store", dirB, "--in", packFull}); err != nil {
+		t.Fatalf("pack import: %v", err)
+	}
+	if !strings.Contains(out.String(), "blocks=1") {
+		t.Fatalf("unexpected import output: %s", out.String())
+	}
+
+	// Check status on dirB and use its reported blocks:<key> frontier for an incremental export.
+	out.Reset()
+	if err := app.RunContext(ctx, []string{"spacewave", "pack", "status", "--space", soID, "--store", dirB}); err != nil {
+		t.Fatalf("pack status: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) < 2 || !strings.HasPrefix(lines[1], "blocks:") {
+		t.Fatalf("expected blocks:<key> line in status output: %s", out.String())
+	}
+	frontier := lines[1]
+
+	// Incremental export with dirB's frontier should emit 0 blocks.
+	out.Reset()
+	if err := app.RunContext(ctx, []string{"spacewave", "pack", "export", "--space", soID, "--store", dirA, "--since", frontier, "--out", packInc}); err != nil {
+		t.Fatalf("incremental pack export: %v", err)
+	}
+	if !strings.Contains(out.String(), "blocks=0") {
+		t.Fatalf("expected 0 blocks in incremental export: %s", out.String())
+	}
+}
