@@ -71,6 +71,7 @@ func NewCliCommands(
 		// Tier 3: data operations
 		newBillingCommand(getBus),
 		newSpaceCommand(getBus),
+		newPackCommand(),
 		newDeviceCommand(getBus),
 		newStorageCommand(getBus),
 		newFsCommand(getBus),
