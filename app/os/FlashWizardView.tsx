@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { LuDownload, LuHardDrive, LuWifi } from 'react-icons/lu'
+import { LuDownload, LuHardDrive, LuUsb, LuWifi } from 'react-icons/lu'
 
-/** FlashTargetMode selects direct card write or downloadable .img export. */
-export type FlashTargetMode = 'card' | 'image-file'
+/** FlashTargetMode selects native card write, browser WebUSB, or .img export. */
+export type FlashTargetMode = 'card' | 'webusb' | 'image-file'
 
 /** FlashWizardState models the lifecycle of flashing a Spacewave OS image. */
 export type FlashWizardState =
@@ -25,8 +25,41 @@ export interface FlashWizardViewProps {
   releaseLabel: string
   grantLabel: string
   devices: Array<{ id: string; label: string }>
+  webusbSupported?: boolean
   state: FlashWizardState
   onFlash: (req: FlashRequest) => void
+}
+
+const FLASH_SUBMIT_LABELS: Record<FlashTargetMode, string> = {
+  card: 'Write card',
+  webusb: 'Select USB card & flash',
+  'image-file': 'Export .img',
+}
+
+/** FlashStatusBanner renders the current flash lifecycle status. */
+function FlashStatusBanner({ state }: { state: FlashWizardState }) {
+  if (state.kind === 'writing') {
+    return (
+      <div role="status" className="rounded border px-3 py-2 text-xs">
+        Writing image{state.progressText ? `: ${state.progressText}` : '…'}
+      </div>
+    )
+  }
+  if (state.kind === 'done') {
+    return (
+      <div role="status" className="rounded border px-3 py-2 text-xs">
+        Ready: {state.outputLabel}
+      </div>
+    )
+  }
+  if (state.kind === 'failed') {
+    return (
+      <div role="alert" className="rounded border px-3 py-2 text-xs">
+        Flash failed: {state.message}
+      </div>
+    )
+  }
+  return null
 }
 
 /** FlashWizardView packages a signed image, grant, and optional Wi-Fi pre-fill. */
@@ -34,6 +67,7 @@ export function FlashWizardView({
   releaseLabel,
   grantLabel,
   devices,
+  webusbSupported = false,
   state,
   onFlash,
 }: FlashWizardViewProps) {
@@ -44,8 +78,10 @@ export function FlashWizardView({
   const [passphrase, setPassphrase] = useState('')
 
   const needsDevice = mode === 'card' && !targetDevice
+  const needsWebUsb = mode === 'webusb' && !webusbSupported
   const needsSsid = includeWifi && !ssid.trim()
-  const canStart = state.kind !== 'writing' && !needsDevice && !needsSsid
+  const canStart =
+    state.kind !== 'writing' && !needsDevice && !needsWebUsb && !needsSsid
 
   function handleSubmit() {
     if (!canStart) return
@@ -63,21 +99,7 @@ export function FlashWizardView({
         <span className="text-xs opacity-70">{releaseLabel}</span>
       </div>
 
-      {state.kind === 'writing' && (
-        <div role="status" className="rounded border px-3 py-2 text-xs">
-          Writing image{state.progressText ? `: ${state.progressText}` : '…'}
-        </div>
-      )}
-      {state.kind === 'done' && (
-        <div role="status" className="rounded border px-3 py-2 text-xs">
-          Ready: {state.outputLabel}
-        </div>
-      )}
-      {state.kind === 'failed' && (
-        <div role="alert" className="rounded border px-3 py-2 text-xs">
-          Flash failed: {state.message}
-        </div>
-      )}
+      <FlashStatusBanner state={state} />
 
       <div className="rounded border p-3 text-xs">
         <div>Bootstrap grant: {grantLabel}</div>
@@ -98,6 +120,18 @@ export function FlashWizardView({
             <span className="inline-flex items-center gap-1">
               <LuHardDrive />
               Write to SD card
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === 'webusb'}
+            disabled={!webusbSupported}
+            onClick={() => setMode('webusb')}
+            className={`hover:bg-foreground/5 rounded border px-3 py-1.5 text-xs disabled:opacity-40 ${mode === 'webusb' ? 'border-foreground bg-foreground/10 font-medium' : ''}`}
+          >
+            <span className="inline-flex items-center gap-1">
+              <LuUsb />
+              Flash via WebUSB
             </span>
           </button>
           <button
@@ -179,7 +213,7 @@ export function FlashWizardView({
           onClick={handleSubmit}
           className="bg-foreground text-background rounded px-3 py-1.5 text-xs disabled:opacity-40"
         >
-          {mode === 'card' ? 'Write card' : 'Export .img'}
+          {FLASH_SUBMIT_LABELS[mode]}
         </button>
       </div>
     </div>

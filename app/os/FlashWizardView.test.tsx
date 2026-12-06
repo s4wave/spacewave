@@ -47,4 +47,30 @@ describe('FlashWizardView', () => {
       wifi: { ssid: 'GarageWiFi', passphrase: 'secret-pass' },
     })
   })
+
+  it('offers browser WebUSB flashing when supported', async () => {
+    const user = userEvent.setup()
+    const onFlash = vi.fn()
+
+    render(
+      React.createElement(FlashWizardView, {
+        releaseLabel: 'Garage Pi r12',
+        grantLabel: 'Reusable fleet grant',
+        devices: [],
+        webusbSupported: true,
+        state: { kind: 'idle' },
+        onFlash,
+      }),
+    )
+
+    await user.click(screen.getByRole('button', { name: /flash via webusb/i }))
+    await user.click(
+      screen.getByRole('button', { name: 'Select USB card & flash' }),
+    )
+    expect(onFlash).toHaveBeenCalledWith({
+      mode: 'webusb',
+      targetDevice: undefined,
+      wifi: undefined,
+    })
+  })
 })

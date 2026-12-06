@@ -236,10 +236,19 @@ func stageBootSetFromStore(
 		defer trialHandle.Release()
 	}
 
-	// Stage the changed boot set into bootSetDir.
-	adapter, err := NewDirectoryBootSetAdapter(bootSetDir)
+	// Stage the changed boot set through the detected board adapter.
+	adapter, err := selectBootSetAdapter(bootSetDir)
 	if err != nil {
 		return false, err
 	}
 	return StageBootSetIfChanged(ctx, accHandle, trialHandle, adapter)
+}
+
+// selectBootSetAdapter chooses Pi4BootSetAdapter when bootSetDir holds a
+// Raspberry Pi 4 FAT32 boot partition and DirectoryBootSetAdapter otherwise.
+func selectBootSetAdapter(bootSetDir string) (BootSetAdapter, error) {
+	if IsPi4BootPartition(bootSetDir) {
+		return NewPi4BootSetAdapter(bootSetDir)
+	}
+	return NewDirectoryBootSetAdapter(bootSetDir)
 }

@@ -8,6 +8,11 @@ import {
   type FlashRequest,
   type FlashWizardState,
 } from './FlashWizardView.js'
+import {
+  isWebUSBSupported,
+  requestWebUSBStorageDevice,
+  writeImageOverWebUSB,
+} from './webusb-flash.js'
 
 /** FlashWizardViewer binds FlashWizardView to an os/release Space object. */
 export function FlashWizardViewer({
@@ -19,6 +24,45 @@ export function FlashWizardViewer({
 
   const handleFlash = useCallback(
     (req: FlashRequest) => {
+      // Handle browser WebUSB flashing directly via USB Mass Storage BOT.
+      if (req.mode === 'webusb') {
+        setState({ kind: 'writing', progressText: 'Selecting USB card reader' })
+        const bundle = new TextEncoder().encode(
+          `${objectKey}|${req.wifi?.ssid ?? ''}`,
+        )
+        void requestWebUSBStorageDevice()
+          .then((device) =>
+            writeImageOverWebUSB(device, bundle, (progress) => {
+              const label =
+                progress.phase === 'writing'
+                  ? 'Writing blocks'
+                  : 'Verifying SHA-256'
+              setState({
+                kind: 'writing',
+                progressText: `${label} (${progress.bytesDone}/${progress.bytesTotal} B)`,
+              })
+            }).then((digest) => ({
+              name: device.productName || 'USB card',
+              digest,
+            })),
+          )
+          .then(({ name, digest }) => {
+            setState({
+              kind: 'done',
+              outputLabel: `Flashed ${objectKey} to ${name} (${digest.slice(0, 12)})`,
+            })
+            toast.success('Spacewave OS card verified over WebUSB')
+          })
+          .catch((err: unknown) => {
+            const msg =
+              err instanceof Error ? err.message : 'WebUSB flash failed'
+            setState({ kind: 'failed', message: msg })
+            toast.error(msg)
+          })
+        return
+      }
+
+      // Route native card writing or .img export through the Space engine op.
       const target =
         req.mode === 'card'
           ? `Writing to ${req.targetDevice}`
@@ -63,6 +107,7 @@ export function FlashWizardViewer({
       releaseLabel={objectKey}
       grantLabel="Reusable Space bootstrap grant"
       devices={[]}
+      webusbSupported={isWebUSBSupported()}
       state={state}
       onFlash={handleFlash}
     />
