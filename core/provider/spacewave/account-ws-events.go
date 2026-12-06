@@ -171,11 +171,8 @@ func (e accountWSEvents) dormantChanged(dormant bool) {
 	// Publish the status and re-evaluate the rejoin sweep against it.
 	acc := e.acc
 	acc.accountBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		status := provider.ProviderAccountStatus_ProviderAccountStatus_READY
-		if dormant {
-			status = provider.ProviderAccountStatus_ProviderAccountStatus_DORMANT
-		}
-		acc.state.status = status
+		acc.state.dormant = dormant
+		acc.state.status = accountstatus.Loaded(acc.state.info, dormant)
 		broadcast()
 	})
 	acc.refreshSelfRejoinSweepState()

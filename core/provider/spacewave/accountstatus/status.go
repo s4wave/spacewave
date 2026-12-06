@@ -125,12 +125,18 @@ func Unauthenticated(
 }
 
 // Loaded derives the steady-state account status for a loaded cloud account
-// snapshot.
+// snapshot. dormant is whether the cloud refused the session websocket for
+// access (subscription_required or rbac_denied); a snapshot fetch does not end
+// it, only an authenticated websocket does.
 func Loaded(
 	state *api.AccountStateResponse,
+	dormant bool,
 ) provider.ProviderAccountStatus {
 	if IsDeleted(state) {
 		return provider.ProviderAccountStatus_ProviderAccountStatus_DELETED
+	}
+	if dormant {
+		return provider.ProviderAccountStatus_ProviderAccountStatus_DORMANT
 	}
 	return provider.ProviderAccountStatus_ProviderAccountStatus_READY
 }

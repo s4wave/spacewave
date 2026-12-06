@@ -274,8 +274,13 @@ type accountState struct {
 	// delete invalidates an entry. A scan stores its loads only if the
 	// revision is unchanged.
 	selfEnrollmentEntriesRev uint64
-	// status is the current account status (READY, UNAUTHENTICATED, DELETED).
+	// status is the current account status (READY, DORMANT, UNAUTHENTICATED,
+	// DELETED).
 	status provider.ProviderAccountStatus
+	// dormant mirrors the session websocket tracker's idle state: the cloud
+	// refused the websocket for access. Only the tracker sets it, and every
+	// status derived from a fetched snapshot keeps it.
+	dormant bool
 
 	// cachedEmails is the cached email list from GET /account/state.
 	cachedEmails []*api.AccountEmailInfo
@@ -622,7 +627,7 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 		acc.accountBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 			// Install the cached state and announce it.
 			acc.state.info = state
-			acc.state.status = accountstatus.Loaded(state)
+			acc.state.status = accountstatus.Loaded(state, acc.state.dormant)
 			acc.state.lastFetchedEpoch = uint64(cached.GetFetchedEpoch())
 			reconcileState = acc.buildSessionPresentationReconcileStateLocked()
 			broadcast()
@@ -925,7 +930,7 @@ func (a *ProviderAccount) GetAccountState(ctx context.Context) (*api.AccountStat
 			}
 			a.accountBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 				a.state.info = fetched
-				a.state.status = accountstatus.Loaded(fetched)
+				a.state.status = accountstatus.Loaded(fetched, a.state.dormant)
 				a.state.infoFetching = false
 				broadcast()
 			})

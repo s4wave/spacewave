@@ -29,7 +29,7 @@ func TestUnauthenticatedUsesReauthState(t *testing.T) {
 func TestLoadedUsesDeletedState(t *testing.T) {
 	status := Loaded(&api.AccountStateResponse{
 		LifecycleState: api.AccountLifecycleState_ACCOUNT_LIFECYCLE_STATE_DELETED_PENDING_PURGE,
-	})
+	}, true)
 	if status != provider.ProviderAccountStatus_ProviderAccountStatus_DELETED {
 		t.Fatalf("expected deleted status for deleted lifecycle, got %v", status)
 	}
@@ -38,9 +38,20 @@ func TestLoadedUsesDeletedState(t *testing.T) {
 func TestLoadedUsesReadyState(t *testing.T) {
 	status := Loaded(&api.AccountStateResponse{
 		LifecycleState: api.AccountLifecycleState_ACCOUNT_LIFECYCLE_STATE_ACTIVE,
-	})
+	}, false)
 	if status != provider.ProviderAccountStatus_ProviderAccountStatus_READY {
 		t.Fatalf("expected ready status for active lifecycle, got %v", status)
+	}
+}
+
+// TestLoadedKeepsDormant checks that a fetched snapshot of an active account
+// does not end the dormancy the session websocket reported.
+func TestLoadedKeepsDormant(t *testing.T) {
+	status := Loaded(&api.AccountStateResponse{
+		LifecycleState: api.AccountLifecycleState_ACCOUNT_LIFECYCLE_STATE_ACTIVE,
+	}, true)
+	if status != provider.ProviderAccountStatus_ProviderAccountStatus_DORMANT {
+		t.Fatalf("expected dormant status while the websocket is refused, got %v", status)
 	}
 }
 

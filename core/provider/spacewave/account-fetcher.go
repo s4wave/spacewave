@@ -207,7 +207,7 @@ func (a *ProviderAccount) applyFetchedAccountState(
 	a.accountBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		// Store the state with its email and session lists.
 		a.state.info = state
-		a.state.status = accountstatus.Loaded(state)
+		a.state.status = accountstatus.Loaded(state, a.state.dormant)
 		a.state.accountBootstrapFetched = true
 		a.state.cachedEmails = state.GetEmails()
 		a.state.cachedEmailsValid = true
