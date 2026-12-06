@@ -1,0 +1,21 @@
+syntax = "proto3";
+package s4wave.web.style.theme;
+
+// ThemePreset selects one of the built-in CSS [data-theme] token presets.
+enum ThemePreset {
+  // ThemePreset_DARK is the default warm near-black Spacewave theme.
+  ThemePreset_DARK = 0;
+  // ThemePreset_HIGH_CONTRAST increases surface, border, and text contrast.
+  ThemePreset_HIGH_CONTRAST = 1;
+}
+
+// ThemeSelection is the minimal persisted and streamed theme contract.
+// Full token tables live in CSS [data-theme] blocks; this message carries only
+// the person's active selection and monotonic revision for viewer sync.
+message ThemeSelection {
+  ThemePreset preset = 1;
+  // accent is an optional bounded brand accent color override (CSS color).
+  string accent = 2;
+  // revision advances monotonically so bridged viewers apply last-writer-wins.
+  uint64 revision = 3;
+}

@@ -19,6 +19,7 @@ import {
   TerminalFrameKind,
   type TerminalFrame,
 } from '@s4wave/sdk/terminal/terminal.pb.js'
+import { subscribeThemeSelection } from '@s4wave/web/style/theme/theme.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 
@@ -144,6 +145,10 @@ export function TerminalPane({
           : new ResizeObserver(() => fitAndReportSize())
       resizeObserver?.observe(host)
 
+      const unsubscribeTheme = subscribeThemeSelection(() => {
+        term.options.theme = resolveTerminalTheme(host).theme
+      })
+
       const terminalDone = readTerminalFrames(
         connectTerminal(queue.stream(), rpcAbort.signal),
         term,
@@ -171,6 +176,7 @@ export function TerminalPane({
             await terminalDone
           }
           rpcAbort.abort()
+          unsubscribeTheme()
           resizeObserver?.disconnect()
           disposeInput.dispose()
           term.dispose()

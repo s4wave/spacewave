@@ -1,0 +1,37 @@
+---
+title: "How a theme stays in sync with every viewer"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: start
+    lg1: work
+    lg2: warn
+    lg3: end
+  }
+  class lg0 blue
+  class lg1 teal
+  class lg2 orange
+  class lg3 tan
+  s0: Viewer loading theme
+  s1: Viewer matches host theme
+  s2: Viewer closed
+  s3: Invalid theme kept out
+  s4: Updating viewer to latest theme
+  [*] --> s0
+  s0 --> s1: viewer applies latest theme
+  s1 --> s2: you close the pane
+  s1 --> s3: bad theme arrives
+  s1 --> s4: you pick a new theme
+  s0 --> s4: viewer applies latest theme
+  s2 --> s0: you reopen the pane
+  s3 --> s2: you close the pane
+  s3 --> s4: you pick a new theme or viewer applies latest theme
+  s4 --> s2: you close the pane
+  s4 --> s1: viewer applies latest theme
+  s4 --> s3: bad theme arrives
+  s3 --> s1: viewer applies latest theme
+  class s0 blue
+  class s1 teal
+  class s2 tan
+  class s3 orange
+  class s4 teal

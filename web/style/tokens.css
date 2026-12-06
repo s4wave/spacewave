@@ -494,7 +494,8 @@
 
 /* Public @s4wave/ui (--sw-*) token aliases mapped to Spacewave canonical tokens. */
 @layer theme {
-  :root {
+  :root,
+  [data-theme='dark'] {
     --sw-font-sans: var(--font-display);
     --sw-font-mono: var(--font-mono);
     --sw-color-bg: var(--color-background);
@@ -519,5 +520,20 @@
     --sw-color-ring: var(--color-ring);
     --sw-radius-md: var(--radius-md);
     --sw-radius-lg: var(--radius-lg);
+  }
+
+  /* High-contrast preset: higher luminance text, deeper canvas, sharper borders. */
+  [data-theme='high-contrast'] {
+    --color-background: oklch(0.11 0 0);
+    --color-background-dark: oklch(0.05 0 0);
+    --color-background-card: oklch(0.15 0 0);
+    --color-background-secondary: oklch(0.19 0 0);
+    --color-foreground: oklch(1 0 0);
+    --color-foreground-alt: oklch(0.96 0 0);
+    --color-text-muted: oklch(0.84 0 0);
+    --color-border: oklch(0.58 0 0);
+    --color-input: oklch(0.62 0 0);
+    --color-brand: oklch(0.88 0.16 16.5);
+    --color-ring: oklch(0.92 0.14 16.5);
   }
 }
