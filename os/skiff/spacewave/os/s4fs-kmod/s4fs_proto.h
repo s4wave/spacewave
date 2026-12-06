@@ -6,11 +6,22 @@
 #ifndef _S4FS_PROTO_H
 #define _S4FS_PROTO_H
 
+#include <linux/ioctl.h>
 #include <linux/types.h>
 
 #define S4FS_ROOT_INO       1ULL
 #define S4FS_MAX_NAME       256
 #define S4FS_MAX_PAGE_DATA  131072
+
+#define S4FS_RING_SLOTS       32
+#define S4FS_RING_MASK        (S4FS_RING_SLOTS - 1)
+#define S4FS_RING_MAGIC       0x53345247U /* "S4RG" */
+#define S4FS_RING_VERSION     1U
+#define S4FS_RING_FLAG_CLOSED 0x1U
+
+#define S4FS_IOC_MAGIC      'S'
+#define S4FS_IOC_RING_SETUP _IOR(S4FS_IOC_MAGIC, 1, __u64)
+#define S4FS_IOC_RING_KICK  _IO(S4FS_IOC_MAGIC, 2)
 
 #define S4FS_OP_LOOKUP      1
 #define S4FS_OP_GETATTR     2
@@ -51,6 +62,27 @@ struct s4fs_resp {
 	__u32 data_len;
 	__u64 size;
 	__u8  data[S4FS_MAX_PAGE_DATA];
+};
+
+struct s4fs_ring_hdr {
+	__u32 magic;
+	__u32 version;
+	__u32 slots;
+	__u32 flags;
+	__u64 gen;
+	__u32 sq_head;
+	__u32 sq_tail;
+	__u32 cq_head;
+	__u32 cq_tail;
+	__u64 sq_submitted;
+	__u64 cq_completed;
+	__u64 reserved;
+};
+
+struct s4fs_ring {
+	struct s4fs_ring_hdr hdr;
+	struct s4fs_req sq[S4FS_RING_SLOTS];
+	struct s4fs_resp cq[S4FS_RING_SLOTS];
 };
 
 #endif /* _S4FS_PROTO_H */

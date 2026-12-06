@@ -105,9 +105,15 @@ func ServeDevice(ctx context.Context, devPath string, srv *Server) error {
 }
 
 // ServeOpenDevice serves concurrent kernel requests on an already-open /dev/s4fs
-// file until ctx is canceled. Closing dev on cancel wakes every pending kernel
-// caller with EIO per S4FSProtocol.tla.
+// file until ctx is canceled. On Linux it negotiates the mmap shared-memory ring
+// buffer first, falling back to character read/write when unavailable. Closing
+// dev on cancel wakes every pending kernel caller with EIO per S4FSProtocol.tla.
 func ServeOpenDevice(ctx context.Context, dev *os.File, srv *Server) error {
+	// Prefer the zero-copy mmap shared-memory ring buffer when supported.
+	if handled, err := tryServeRing(ctx, dev, srv); handled {
+		return err
+	}
+
 	// Close dev when ctx cancels so blocked kernel readers wake with EIO.
 	stopClose := context.AfterFunc(ctx, func() {
 		_ = dev.Close()
