@@ -86,12 +86,12 @@ import {
   type WizardTestWorld,
 } from '@s4wave/app/wizard/wizard-test-world.js'
 import { NotesWizardViewer } from './NotesWizardViewer.js'
-import { CREATE_BLOG_OP_ID } from './proto/create-blog.js'
-import { CREATE_DOCS_OP_ID } from './proto/create-docs.js'
-import { INIT_NOTEBOOK_OP_ID } from './proto/init-notebook.js'
 import { CreateBlogOp } from './proto/blog.pb.js'
+import { CreateBlogOpTypeID } from './proto/blog_typeid.pb.js'
 import { CreateDocumentationOp } from './proto/docs.pb.js'
+import { CreateDocumentationOpTypeID } from './proto/docs_typeid.pb.js'
 import { InitNotebookOp } from './proto/notebook.pb.js'
+import { InitNotebookOpTypeID } from './proto/notebook_typeid.pb.js'
 
 describe('NotesWizardViewer', () => {
   beforeEach(() => {
@@ -143,7 +143,7 @@ describe('NotesWizardViewer', () => {
     await waitFor(() => {
       expect(h.navigateToObjects).toHaveBeenCalledWith(['notebook-1'])
     })
-    expect(InitNotebookOp.fromBinary(opData(INIT_NOTEBOOK_OP_ID))).toEqual({
+    expect(InitNotebookOp.fromBinary(opData(InitNotebookOpTypeID))).toEqual({
       notebookObjectKey: 'notebook-1',
       unixfsObjectKey: 'notebook-1-fs',
       name: 'Notebook',
@@ -155,7 +155,7 @@ describe('NotesWizardViewer', () => {
     expect(h.t.state).toEqual({
       objects: new Set(),
       indexPath: 'notebook-1',
-      creates: [INIT_NOTEBOOK_OP_ID],
+      creates: [InitNotebookOpTypeID],
       endings: new Map(),
     })
     expect(h.navigateToObjects).toHaveBeenCalledWith(['notebook-1'])
@@ -179,13 +179,13 @@ describe('NotesWizardViewer', () => {
     await waitFor(() => {
       expect(h.navigateToObjects).toHaveBeenCalledWith(['documentation-2'])
     })
-    expect(CreateDocumentationOp.fromBinary(opData(CREATE_DOCS_OP_ID))).toEqual(
-      {
-        objectKey: 'documentation-2',
-        name: 'Documentation',
-        timestamp: expect.any(Date),
-      },
-    )
+    expect(
+      CreateDocumentationOp.fromBinary(opData(CreateDocumentationOpTypeID)),
+    ).toEqual({
+      objectKey: 'documentation-2',
+      name: 'Documentation',
+      timestamp: expect.any(Date),
+    })
     expect(h.t.state.indexPath).toBe('documentation-2')
   })
 
@@ -205,7 +205,7 @@ describe('NotesWizardViewer', () => {
     await waitFor(() => {
       expect(h.navigateToObjects).toHaveBeenCalledWith(['blog-1'])
     })
-    expect(CreateBlogOp.fromBinary(opData(CREATE_BLOG_OP_ID))).toEqual({
+    expect(CreateBlogOp.fromBinary(opData(CreateBlogOpTypeID))).toEqual({
       objectKey: 'blog-1',
       name: 'Blog',
       timestamp: expect.any(Date),
@@ -235,7 +235,7 @@ describe('NotesWizardViewer', () => {
     await waitFor(() => {
       expect(h.navigateToObjects).toHaveBeenCalledWith(['notebook-1'])
     })
-    expect(h.t.state.creates).toEqual([INIT_NOTEBOOK_OP_ID])
+    expect(h.t.state.creates).toEqual([InitNotebookOpTypeID])
   })
 
   it('does not finalize unknown notes wizard targets', async () => {

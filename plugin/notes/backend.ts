@@ -84,16 +84,16 @@ import { BlogResource } from './blog-resource.js'
 import { DocsResource } from './docs-resource.js'
 import { seedBlog } from './blog-seed.js'
 import { seedDocs, seedNotebook } from './content-seed.js'
-import {
-  INIT_NOTEBOOK_OP_ID,
-  NOTEBOOK_OBJECT_KEY,
-} from './proto/init-notebook.js'
-import { BLOG_OBJECT_KEY, CREATE_BLOG_OP_ID } from './proto/create-blog.js'
-import { CREATE_DOCS_OP_ID } from './proto/create-docs.js'
 import { InitNotebookOp, NotebookEditOp } from './proto/notebook.pb.js'
-import { applyNotebookEdit, NOTEBOOK_EDIT_OP_ID } from './notebook-edit.js'
+import {
+  InitNotebookOpTypeID,
+  NotebookEditOpTypeID,
+} from './proto/notebook_typeid.pb.js'
+import { applyNotebookEdit } from './notebook-edit.js'
 import { CreateBlogOp } from './proto/blog.pb.js'
+import { CreateBlogOpTypeID } from './proto/blog_typeid.pb.js'
 import { CreateDocumentationOp } from './proto/docs.pb.js'
+import { CreateDocumentationOpTypeID } from './proto/docs_typeid.pb.js'
 import { notebookViews } from './saved-views.js'
 
 type SavedViewOperations = ReturnType<
@@ -118,7 +118,14 @@ class NotesPlugin implements PluginHandler {
   }
 }
 
+// NOTEBOOK_OBJECT_KEY is the object key of the notebook quickstart.
+const NOTEBOOK_OBJECT_KEY = 'notebook'
+
+// DOCS_QUICKSTART_OBJECT_KEY is the object key of the docs quickstart.
 const DOCS_QUICKSTART_OBJECT_KEY = 'documentation'
+
+// BLOG_OBJECT_KEY is the object key of the blog quickstart.
+const BLOG_OBJECT_KEY = 'blog/site'
 
 function retainUntilAbort(
   signal: AbortSignal,
@@ -298,13 +305,13 @@ class NotesWorldOpHandler implements WorldOpHandlerServiceHandler {
     context: ServerContext,
   ): Promise<ApplyWorldOpResponse> {
     switch (opTypeId) {
-      case INIT_NOTEBOOK_OP_ID:
+      case InitNotebookOpTypeID:
         return this.applyInitNotebook(request, abortSignal, context)
-      case NOTEBOOK_EDIT_OP_ID:
+      case NotebookEditOpTypeID:
         return this.applyNotebookEdit(request, abortSignal, context)
-      case CREATE_BLOG_OP_ID:
+      case CreateBlogOpTypeID:
         return this.applyCreateBlog(request, abortSignal, context)
-      case CREATE_DOCS_OP_ID:
+      case CreateDocumentationOpTypeID:
         return this.applyCreateDocs(request, abortSignal, context)
       default:
         return Promise.reject(new Error('unhandled world op: ' + opTypeId))
@@ -526,7 +533,7 @@ function buildQuickstartSeed(
     case 'notebook':
       return {
         op: {
-          opTypeId: INIT_NOTEBOOK_OP_ID,
+          opTypeId: InitNotebookOpTypeID,
           opData: InitNotebookOp.toBinary({
             notebookObjectKey: NOTEBOOK_OBJECT_KEY,
             unixfsObjectKey: UNIXFS_OBJECT_KEY,
@@ -539,7 +546,7 @@ function buildQuickstartSeed(
     case 'docs':
       return {
         op: {
-          opTypeId: CREATE_DOCS_OP_ID,
+          opTypeId: CreateDocumentationOpTypeID,
           opData: CreateDocumentationOp.toBinary({
             objectKey: DOCS_QUICKSTART_OBJECT_KEY,
             name: 'Documentation',
@@ -551,7 +558,7 @@ function buildQuickstartSeed(
     case 'blog':
       return {
         op: {
-          opTypeId: CREATE_BLOG_OP_ID,
+          opTypeId: CreateBlogOpTypeID,
           opData: CreateBlogOp.toBinary({
             objectKey: BLOG_OBJECT_KEY,
             name: 'Blog',
@@ -696,28 +703,28 @@ export function startNotesBackend(
     // Register WorldOps.
     const woSvc = new WorldOpRegistryResourceServiceClient(root.client)
     const initNotebookOp = await woSvc.RegisterWorldOp(
-      { operationTypeId: INIT_NOTEBOOK_OP_ID, pluginId },
+      { operationTypeId: InitNotebookOpTypeID, pluginId },
       signal,
     )
     refs.push(
       retainRegistration(initNotebookOp.resourceId, 'init notebook world op'),
     )
     const notebookEditOp = await woSvc.RegisterWorldOp(
-      { operationTypeId: NOTEBOOK_EDIT_OP_ID, pluginId },
+      { operationTypeId: NotebookEditOpTypeID, pluginId },
       signal,
     )
     refs.push(
       retainRegistration(notebookEditOp.resourceId, 'notebook edit world op'),
     )
     const createBlogOp = await woSvc.RegisterWorldOp(
-      { operationTypeId: CREATE_BLOG_OP_ID, pluginId },
+      { operationTypeId: CreateBlogOpTypeID, pluginId },
       signal,
     )
     refs.push(
       retainRegistration(createBlogOp.resourceId, 'create blog world op'),
     )
     const createDocsOp = await woSvc.RegisterWorldOp(
-      { operationTypeId: CREATE_DOCS_OP_ID, pluginId },
+      { operationTypeId: CreateDocumentationOpTypeID, pluginId },
       signal,
     )
     refs.push(
@@ -735,7 +742,7 @@ export function startNotesBackend(
           description: 'Notebook of markdown pages and notes',
           category: 'Content',
           iconName: 'LuNotebookPen',
-          createOpId: INIT_NOTEBOOK_OP_ID,
+          createOpId: InitNotebookOpTypeID,
           defaultNamePattern: 'Notebook',
           keyPrefix: 'notebook/',
           persistent: true,
@@ -754,7 +761,7 @@ export function startNotesBackend(
           description: 'Structured documentation site with sections',
           category: 'Content',
           iconName: 'LuBookOpen',
-          createOpId: CREATE_DOCS_OP_ID,
+          createOpId: CreateDocumentationOpTypeID,
           defaultNamePattern: 'Documentation',
           keyPrefix: 'docs/',
           persistent: true,
@@ -773,7 +780,7 @@ export function startNotesBackend(
           description: 'Blog of dated posts with an index page',
           category: 'Content',
           iconName: 'LuPenLine',
-          createOpId: CREATE_BLOG_OP_ID,
+          createOpId: CreateBlogOpTypeID,
           defaultNamePattern: 'Blog',
           keyPrefix: 'blog/',
           persistent: true,

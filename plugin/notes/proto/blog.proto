@@ -2,6 +2,7 @@ syntax = "proto3";
 package notes;
 
 import "google/protobuf/timestamp.proto";
+import "github.com/aperturerobotics/common/typeid/typeid.proto";
 import "github.com/s4wave/spacewave/plugin/notes/proto/notebook.proto";
 
 // Blog is a world object that presents markdown files from UnixFS
@@ -19,6 +20,8 @@ message Blog {
 
 // CreateBlogOp creates a Blog with a UnixFS source and initial post.
 message CreateBlogOp {
+  option (typeid.id) = "notes/blog/create";
+
   // ObjectKey is the world object key for the blog.
   string object_key = 1;
   // Name is the display name for the blog.

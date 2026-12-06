@@ -4085,14 +4085,20 @@
           ]
         },
         "github.com/s4wave/spacewave/plugin/notes/proto": {
-          "hash": "75f754fe5998b36dcc629690026e398759c5899108c06f7e4dc119395d2752aa",
+          "hash": "83c89876831561ceb4d46dd3d517b025021e197ad78721e28cdde13f6045310c",
           "generatedFiles": [
             "plugin/notes/proto/blog.pb.go",
             "plugin/notes/proto/blog.pb.ts",
+            "plugin/notes/proto/blog_typeid.pb.go",
+            "plugin/notes/proto/blog_typeid.pb.ts",
             "plugin/notes/proto/docs.pb.go",
             "plugin/notes/proto/docs.pb.ts",
+            "plugin/notes/proto/docs_typeid.pb.go",
+            "plugin/notes/proto/docs_typeid.pb.ts",
             "plugin/notes/proto/notebook.pb.go",
-            "plugin/notes/proto/notebook.pb.ts"
+            "plugin/notes/proto/notebook.pb.ts",
+            "plugin/notes/proto/notebook_typeid.pb.go",
+            "plugin/notes/proto/notebook_typeid.pb.ts"
           ],
           "protoFiles": [
             "plugin/notes/proto/blog.proto",

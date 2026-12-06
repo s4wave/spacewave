@@ -7,9 +7,6 @@ import {
   type NotebookSource,
 } from './proto/notebook.pb.js'
 
-// NOTEBOOK_EDIT_OP_ID is the World op that edits one Notebook's sources.
-export const NOTEBOOK_EDIT_OP_ID = 'notes/notebook/edit'
-
 // NOTEBOOK_CONFLICT_CODE rejects an edit made against sources the Notebook no
 // longer holds, such as a Remove whose index now selects another source.
 export const NOTEBOOK_CONFLICT_CODE = 'notes/notebook/conflict'

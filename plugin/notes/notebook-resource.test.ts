@@ -137,8 +137,8 @@ vi.mock('@s4wave/sdk/world/engine.js', () => ({
 
 // Import after mocking.
 const { NotebookResource } = await import('./notebook-resource.js')
-const { NOTEBOOK_CONFLICT_CODE, NOTEBOOK_EDIT_OP_ID } =
-  await import('./notebook-edit.js')
+const { NOTEBOOK_CONFLICT_CODE } = await import('./notebook-edit.js')
+const { NotebookEditOpTypeID } = await import('./proto/notebook_typeid.pb.js')
 
 function createMockEngineRef() {
   return {
@@ -336,7 +336,7 @@ describe('NotebookResource', () => {
       expect(mockEngineInstance.executeWorldOp).toHaveBeenCalledOnce()
       const [opTypeId, opData] = mockEngineInstance.executeWorldOp.mock
         .calls[0] as [string, Uint8Array]
-      expect(opTypeId).toBe(NOTEBOOK_EDIT_OP_ID)
+      expect(opTypeId).toBe(NotebookEditOpTypeID)
       return NotebookEditOp.fromBinary(opData)
     }
 

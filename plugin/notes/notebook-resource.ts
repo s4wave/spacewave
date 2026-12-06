@@ -27,7 +27,8 @@ import {
 } from './sdk/notebook.pb.js'
 import type { NotebookResourceService } from './sdk/notebook_srpc.pb.js'
 import { readObjectBlockData } from './object-block.js'
-import { NOTEBOOK_CONFLICT_CODE, NOTEBOOK_EDIT_OP_ID } from './notebook-edit.js'
+import { NOTEBOOK_CONFLICT_CODE } from './notebook-edit.js'
+import { NotebookEditOpTypeID } from './proto/notebook_typeid.pb.js'
 import { notebookViewsKey } from './saved-views.js'
 
 /** NotebookResource watches the canonical Notebook block and edits it through World ops. */
@@ -104,7 +105,7 @@ class NotebookResource implements NotebookResourceService {
       this.engineRef.createRef(this.engineRef.resourceId),
     )
     const response = await engine.executeWorldOp(
-      NOTEBOOK_EDIT_OP_ID,
+      NotebookEditOpTypeID,
       NotebookEditOp.toBinary({ objectKey: this.objectKey, edit }),
       abortSignal,
     )

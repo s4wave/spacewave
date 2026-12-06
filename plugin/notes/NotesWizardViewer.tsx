@@ -11,12 +11,12 @@ import {
   type WizardMutation,
 } from '@s4wave/app/wizard/wizard-finish.js'
 import { buildNotebookUnixfsObjectKey } from './content-seed.js'
-import { CREATE_BLOG_OP_ID } from './proto/create-blog.js'
-import { CREATE_DOCS_OP_ID } from './proto/create-docs.js'
-import { INIT_NOTEBOOK_OP_ID } from './proto/init-notebook.js'
 import { CreateBlogOp } from './proto/blog.pb.js'
+import { CreateBlogOpTypeID } from './proto/blog_typeid.pb.js'
 import { CreateDocumentationOp } from './proto/docs.pb.js'
+import { CreateDocumentationOpTypeID } from './proto/docs_typeid.pb.js'
 import { InitNotebookOp } from './proto/notebook.pb.js'
+import { InitNotebookOpTypeID } from './proto/notebook_typeid.pb.js'
 import { WizardLoading } from '@s4wave/app/wizard/WizardLoading.js'
 
 export const NotesNotebookWizardTypeID = 'wizard/notes/notebook'
@@ -39,7 +39,7 @@ const notesCreateOps: Record<
 > = {
   'notes/notebook': (key, name, at) => ({
     kind: 'op',
-    opId: INIT_NOTEBOOK_OP_ID,
+    opId: InitNotebookOpTypeID,
     opData: InitNotebookOp.toBinary({
       notebookObjectKey: key,
       unixfsObjectKey: buildNotebookUnixfsObjectKey(key),
@@ -49,7 +49,7 @@ const notesCreateOps: Record<
   }),
   'notes/docs': (key, name, at) => ({
     kind: 'op',
-    opId: CREATE_DOCS_OP_ID,
+    opId: CreateDocumentationOpTypeID,
     opData: CreateDocumentationOp.toBinary({
       objectKey: key,
       name,
@@ -58,7 +58,7 @@ const notesCreateOps: Record<
   }),
   'notes/blog': (key, name, at) => ({
     kind: 'op',
-    opId: CREATE_BLOG_OP_ID,
+    opId: CreateBlogOpTypeID,
     opData: CreateBlogOp.toBinary({ objectKey: key, name, timestamp: at }),
   }),
 }

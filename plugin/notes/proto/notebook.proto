@@ -2,6 +2,7 @@ syntax = "proto3";
 package notes;
 
 import "google/protobuf/timestamp.proto";
+import "github.com/aperturerobotics/common/typeid/typeid.proto";
 
 // Notebook is a world object that curates markdown files from UnixFS
 // sources into a note-browsing experience.
@@ -22,6 +23,8 @@ message NotebookSource {
 
 // InitNotebookOp creates a Notebook with a UnixFS source and starter notes.
 message InitNotebookOp {
+  option (typeid.id) = "notes/notebook/init";
+
   // NotebookObjectKey is the world object key for the notebook.
   string notebook_object_key = 1;
   // UnixfsObjectKey is the world object key for the UnixFS storage.
@@ -37,6 +40,8 @@ message InitNotebookOp {
 // only while the stored list still matches them, so an edit made against a
 // stale view is refused instead of hitting the wrong source.
 message NotebookEditOp {
+  option (typeid.id) = "notes/notebook/edit";
+
   // ObjectKey is the world object key of the Notebook.
   string object_key = 1;
   // Edit is the change to apply.
