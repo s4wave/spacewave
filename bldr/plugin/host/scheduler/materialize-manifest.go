@@ -128,6 +128,10 @@ func (c *Controller) materializeManifest(
 		DestinationServiceId:     bldr_plugin.HostServiceIDPrefix + destID,
 	}
 
+	// Retain the materializer once for the scheduler execution so retry
+	// attempts reuse the warm worker instead of tearing it down and respawning.
+	c.ensureMaterializerRetained(pluginID)
+
 	// Resolve the materializer plugin's RPC client. The lookup demands the
 	// plugin through the existing scheduler WaitPluginClient path. Cancel
 	// the operation if the resolved client becomes invalid.

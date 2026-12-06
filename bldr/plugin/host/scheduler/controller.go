@@ -102,6 +102,13 @@ type Controller struct {
 	manifestStoreReady bool
 	// manifestStoreInit closes when the current initialization attempt completes.
 	manifestStoreInit chan struct{}
+	// materializerMtx guards lazy-once retention of the materializer plugin.
+	materializerMtx sync.Mutex
+	// materializerCtx is the Execute context for lazy materializer retention.
+	materializerCtx context.Context
+	// materializerRef retains the materializer plugin after its first copy
+	// attempt so retries do not tear down and re-spawn the worker.
+	materializerRef directive.Reference
 
 	// pluginInstances manages the list of running plugins by plugin ID.
 	// key: plugin ID
@@ -338,6 +345,13 @@ func (c *Controller) Execute(rctx context.Context) (rerr error) {
 	// startup manifest watchers & plugin instances
 	c.pluginInstances.SetContext(ctx, true)
 	defer c.pluginInstances.ClearContext()
+
+	// Allow materializeManifest to lazily retain the materializer plugin once
+	// for the lifetime of this execution, avoiding teardown/respawn thrash.
+	c.materializerMtx.Lock()
+	c.materializerCtx = ctx
+	c.materializerMtx.Unlock()
+	defer c.releaseMaterializer()
 
 	// Watch the plugin host lookup. The state callback delivers the values,
 	// resolver errors and idle flag as one snapshot in the order the lookup
@@ -698,6 +712,47 @@ func (c *Controller) buildPluginMux(
 	}
 
 	return mux, pluginHostRoot.Release
+}
+
+// ensureMaterializerRetained lazily retains the materializer plugin once for
+// the lifetime of the current Execute context so retries reuse the worker.
+func (c *Controller) ensureMaterializerRetained(pluginID string) {
+	// Skip when no materializer plugin is configured.
+	if pluginID == "" {
+		return
+	}
+
+	// Retain the materializer once under the active execution context.
+	c.materializerMtx.Lock()
+	defer c.materializerMtx.Unlock()
+	if c.materializerCtx == nil || c.materializerRef != nil || c.conf.GetDisableCopyManifest() {
+		return
+	}
+	_, ref, err := c.bus.AddDirective(
+		c.materializerCtx,
+		bldr_plugin.NewLoadPluginInstanced(pluginID, c.conf.GetInstanceKey()),
+		nil,
+	)
+	if err != nil {
+		return
+	}
+	c.materializerRef = ref
+}
+
+// releaseMaterializer clears the execution context and releases any lazy
+// materializer retention.
+func (c *Controller) releaseMaterializer() {
+	// Detach the stored reference and execution context under the lock.
+	c.materializerMtx.Lock()
+	ref := c.materializerRef
+	c.materializerRef = nil
+	c.materializerCtx = nil
+	c.materializerMtx.Unlock()
+
+	// Release the directive outside the lock.
+	if ref != nil {
+		ref.Release()
+	}
 }
 
 // _ is a type assertion
