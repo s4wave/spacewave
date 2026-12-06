@@ -225,11 +225,13 @@ func (s *PendingStore) reachSliced(roots []*BlockRef, stopFlushed bool) (out []*
 	return out, keys, stopped
 }
 
-// dropSliced forgets the kept blocks with keys, dropSlice at a time.
+// dropSliced forgets the kept blocks with keys, dropSlice at a time. It
+// walks the memory pins' trees once, before the first slice.
 func (s *PendingStore) dropSliced(keys []pendingKey) {
+	reached := s.pinnedReach()
 	for len(keys) != 0 {
 		n := min(len(keys), dropSlice)
-		s.drop(keys[:n])
+		s.drop(keys[:n], reached)
 		keys = keys[n:]
 	}
 }

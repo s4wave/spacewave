@@ -56,11 +56,13 @@ import (
 //     holds, and no block kept after the sweep's mark reaches it, or when
 //     RmBlock removes it. The sweep checks the holds and marks again under the
 //     lock it drops with, and walks from those its first walk missed.
-//   - A pin on a kept block holds its kept tree in memory, with no write, by
-//     holding the root's key alone, so a pin and its release cost the same
-//     at any tree size. The held block stays kept after a move stores it, so
-//     the pin still reads it, and ListStoredFrontier still lists what it
-//     references, after the root moves on.
+//   - A pin on a kept block no landing stored holds its kept tree in memory,
+//     with no write, by holding the root's key alone, so a pin costs the same
+//     at any tree size. A landing's drop keeps what such a pinned root
+//     reaches. Once a landing stores the root, the pin takes a pin in the
+//     inner store, under the writer's turn while the moved root still holds
+//     the tree, so the stored tree outlives the root moving on. A pin on a
+//     kept block a landing stored pins it in the inner store at once.
 //   - Each kept block's children that are not kept were put to the inner
 //     store, so ListStoredFrontier lists only stored blocks. Forgets counts,
 //     before the block leaves, each forget that may end the only reference
@@ -95,6 +97,12 @@ type PendingStore struct {
 	// lowered under mtx held exclusive.
 	skipping atomic.Int64
 	deferred []func()
+	// stored marks the kept blocks a landing stored, which a stage or pin
+	// keeps in memory.
+	stored map[pendingKey]struct{}
+	// pins are the pins on kept roots no landing has stored yet, which hold
+	// only their root's key.
+	pins map[*pendingPin]struct{}
 	// keptAt is the put sequence at which each kept block was kept. A sweep
 	// drops only blocks kept before its mark.
 	keptAt map[pendingKey]uint64
@@ -126,6 +134,8 @@ func NewPendingStore(inner StoreOps, maxBytes int) *PendingStore {
 		held:     make(map[pendingKey]int),
 		flushed:  make(map[pendingKey]int),
 		keptAt:   make(map[pendingKey]uint64),
+		stored:   make(map[pendingKey]struct{}),
+		pins:     make(map[*pendingPin]struct{}),
 		maxBytes: maxBytes,
 	}
 }
@@ -627,6 +637,7 @@ func (s *PendingStore) SetRoots(ctx context.Context, entries []*PutBatchEntry, r
 		return err
 	}
 	s.dropSliced(keys)
+	s.pinStored(ctx)
 	return nil
 }
 
@@ -682,14 +693,77 @@ func (s *PendingStore) reachLocked(roots []*BlockRef, seen map[pendingKey]struct
 	return out
 }
 
-// drop forgets the stored kept blocks with keys that no stage or pin holds.
-// A held one stays until its hold ends and a sweep finds it unreached.
-func (s *PendingStore) drop(keys []pendingKey) {
+// pinnedReach returns the kept blocks the roots of the memory pins reach,
+// or nil when there are no memory pins. It walks only the kept trees of pins
+// on roots no landing stored.
+func (s *PendingStore) pinnedReach() map[pendingKey]struct{} {
+	// Skip the walk when no memory pin is open.
+	s.mtx.RLock()
+	defer s.mtx.RUnlock()
+	if len(s.pins) == 0 {
+		return nil
+	}
+
+	// Walk the kept trees from each pinned root.
+	roots := make([]*BlockRef, 0, len(s.pins))
+	for p := range s.pins {
+		roots = append(roots, p.ref)
+	}
+	reached := make(map[pendingKey]struct{})
+	s.reachLocked(roots, reached)
+	return reached
+}
+
+// drop marks the kept blocks with keys stored and forgets those no stage or
+// pin holds and reached, from pinnedReach, does not hold. A held one stays
+// until its hold ends and a sweep finds it unreached. A memory pin taken
+// after pinnedReach on a root that landed with keys is moved to the inner
+// store by pinStored, before the moved root lets go of the tree.
+func (s *PendingStore) drop(keys []pendingKey, reached map[pendingKey]struct{}) {
 	s.mtx.Lock()
 	defer s.mtx.Unlock()
 	for _, key := range keys {
-		if s.held[key] == 0 {
-			s.forgetLocked(key)
+		if s.kept[key] == nil {
+			continue
+		}
+		s.stored[key] = struct{}{}
+		if _, ok := reached[key]; ok || s.held[key] != 0 {
+			continue
+		}
+		s.forgetLocked(key)
+	}
+}
+
+// pinStored moves each pin in pins whose root a landing stored to a pin in
+// the inner store. SetRoots calls it before it returns, while the root it
+// moved still holds the tree. A pin leaves pins only once its inner pin is
+// taken, so drop keeps its tree until then; one whose inner pin fails stays.
+func (s *PendingStore) pinStored(ctx context.Context) {
+	// List the pins whose roots are stored.
+	s.mtx.RLock()
+	var landed []*pendingPin
+	for p := range s.pins {
+		if _, ok := s.stored[pendingKeyOf(p.ref)]; ok {
+			landed = append(landed, p)
+		}
+	}
+	s.mtx.RUnlock()
+
+	// Pin each in the inner store, then take it out of pins. Release the
+	// inner pin at once when the pin was released or moved meanwhile.
+	for _, p := range landed {
+		inner, err := PinRoot(ctx, s.StoreOps, p.ref)
+		if err != nil {
+			continue
+		}
+		s.mtx.Lock()
+		if _, ok := s.pins[p]; ok && !p.released {
+			delete(s.pins, p)
+			p.inner, inner = inner, nil
+		}
+		s.mtx.Unlock()
+		if inner != nil {
+			inner()
 		}
 	}
 }
@@ -701,6 +775,7 @@ func (s *PendingStore) forgetLocked(key pendingKey) {
 		s.keptBytes -= len(e.Data)
 		delete(s.kept, key)
 		delete(s.keptAt, key)
+		delete(s.stored, key)
 	}
 }
 
@@ -773,24 +848,83 @@ func (s *PendingStore) HoldsRoots() bool {
 	return HoldsRoots(s.StoreOps)
 }
 
-// PinRoot holds ref until release. A kept ref is held in memory with the
-// kept tree below it, with no write, by a hold on its key alone: Sweep keeps
-// what a held block reaches. Any other ref is pinned in the inner store.
+// pendingPin is a pin on a kept root. It holds the root's key in memory, and
+// once a landing stores the root, a pin in the inner store.
+type pendingPin struct {
+	// ref is the pinned root.
+	ref *BlockRef
+	// h holds the root's key.
+	h *pendingHold
+	// inner releases the inner store's pin, or is nil. Guarded by the
+	// PendingStore's mtx.
+	inner func()
+	// released records the pin's release. Guarded by the PendingStore's mtx.
+	released bool
+}
+
+// PinRoot holds ref until release. A kept ref no landing stored is held in
+// memory with the kept tree below it, with no write, by a hold on its key
+// alone: Sweep and drop keep what it reaches, and the landing that stores it
+// moves the pin to the inner store. Any other ref is pinned in the inner
+// store.
 func (s *PendingStore) PinRoot(ctx context.Context, ref *BlockRef) (func(), error) {
-	// Hold a kept tree in memory.
-	key := pendingKeyOf(ref)
-	s.mtx.Lock()
-	if s.kept[key] != nil {
-		h := newPendingHold()
-		s.holdLocked(h, key)
-		s.mtx.Unlock()
-		var once sync.Once
-		return func() { once.Do(func() { s.release(h) }) }, nil
+	// Hold a kept tree no landing stored in memory.
+	if release := s.pinKept(ref, false); release != nil {
+		return release, nil
 	}
-	s.mtx.Unlock()
 
 	// Pin a stored one in the inner store.
-	return PinRoot(ctx, s.StoreOps, ref)
+	release, err := PinRoot(ctx, s.StoreOps, ref)
+	if err == nil || ctx.Err() != nil {
+		return release, err
+	}
+
+	// The inner store refused a block a stage still keeps: treat it as
+	// unstored and hold it in memory, so the next landing stores it again.
+	if release := s.pinKept(ref, true); release != nil {
+		return release, nil
+	}
+	return nil, err
+}
+
+// pinKept registers a memory pin on ref when ref is kept and no landing
+// stored it, and returns its release. It returns nil otherwise. With
+// unstore, a kept ref marked stored loses the mark first.
+func (s *PendingStore) pinKept(ref *BlockRef, unstore bool) func() {
+	// Pin only a kept ref no landing stored.
+	key := pendingKeyOf(ref)
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	if unstore {
+		delete(s.stored, key)
+	}
+	if _, stored := s.stored[key]; s.kept[key] == nil || stored {
+		return nil
+	}
+
+	// Hold its key and register the pin, so drop keeps its tree.
+	p := &pendingPin{ref: ref, h: newPendingHold()}
+	s.holdLocked(p.h, key)
+	s.pins[p] = struct{}{}
+	var once sync.Once
+	return func() { once.Do(func() { s.unpin(p) }) }
+}
+
+// unpin releases p's memory hold and its inner pin, if any.
+func (s *PendingStore) unpin(p *pendingPin) {
+	// Take the pin out of pins and claim its inner pin.
+	s.mtx.Lock()
+	delete(s.pins, p)
+	p.released = true
+	inner := p.inner
+	p.inner = nil
+	s.mtx.Unlock()
+
+	// Release the memory hold, then the inner pin.
+	s.release(p.h)
+	if inner != nil {
+		inner()
+	}
 }
 
 // OpenStage opens a stage on the inner store whose writes go to it at once,

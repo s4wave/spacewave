@@ -140,8 +140,8 @@ func TestPendingStoreRunThrough(t *testing.T) {
 	stored(true, "E")
 
 	// The kept trees list the stored blocks they reference. A pinned kept
-	// World stays kept after a move stores it, so after the root moves on it
-	// still reads from memory and lists its stored children.
+	// World and the kept tree below it stay kept after a move stores them, so
+	// after the root moves on it still reads from memory.
 	frontier := func(want ...string) {
 		t.Helper()
 		var got []string
@@ -180,7 +180,8 @@ func TestPendingStoreRunThrough(t *testing.T) {
 	if _, ok := ps.Unflushed(tr.ref("R4")); !ok {
 		t.Fatal("the pinned World left memory when its root landed")
 	}
-	frontier("C4")
+	frontier("E")
+	kept(true, "C4", "R4")
 
 	// A removed held block leaves its references unknown, and counts as a
 	// forget.
@@ -195,6 +196,7 @@ func TestPendingStoreRunThrough(t *testing.T) {
 		t.Fatal("RmBlock did not count a forget")
 	}
 	release()
+	ps.Sweep(nil, ps.SweepMark())
 	frontier()
 
 	// Kept blocks past the frontier budget, 1<<17 child refs, list nothing.
@@ -655,6 +657,94 @@ func (h *hookedRoots) SetRoots(ctx context.Context, entries []*block.PutBatchEnt
 		h.before()
 	}
 	return h.leasedStore.SetRoots(ctx, entries, roots)
+}
+
+// TestPendingStorePinOutlivesLanding tries to make a collection free a block
+// below a pinned kept World after a landing stores the World and its root
+// moves on: a pin taken before the landing, a pin taken on the stored World
+// while another hold keeps it in memory, and a child stored before the pin
+// must all read back until the pins end, and be freed after.
+func TestPendingStorePinOutlivesLanding(t *testing.T) {
+	f := newVolumeFixture(t)
+	ctx := t.Context()
+	ps := block.NewPendingStore(f.store, 1<<20)
+	tr := pendingTree{}
+	put := func(names ...string) {
+		t.Helper()
+		entries := make([]*block.PutBatchEntry, len(names))
+		for i, name := range names {
+			entries[i] = tr[name]
+		}
+		if _, err := ps.PutBlockBatch(ctx, entries); err != nil {
+			t.Fatal(err)
+		}
+	}
+	move := func(name string, ref, prev *block.BlockRef) {
+		t.Helper()
+		if err := ps.SetRoots(ctx, nil, []block.NamedRoot{{Name: name, Ref: ref, Previous: prev}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readable := func(when string, want bool, names ...string) {
+		t.Helper()
+		for _, name := range names {
+			_, found, err := ps.GetBlock(ctx, tr.ref(name))
+			if err != nil || found != want {
+				t.Fatalf("%s: block %s found=%v err=%v, want %v", when, name, found, err, want)
+			}
+		}
+	}
+
+	// S lands under its own root before the pin, so it is a stored child of
+	// the kept World R.
+	tr.add(t, "S")
+	put("S")
+	move("pin-old", tr.ref("S"), nil)
+	tr.add(t, "C", "S")
+	tr.add(t, "R", "C")
+	put("C", "R")
+	release, err := ps.PinRoot(ctx, tr.ref("R"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// R lands, then both roots move off. Sweeps and a collection keep every
+	// block the pin reaches.
+	move("pin-land", tr.ref("R"), nil)
+	move("pin-land", nil, tr.ref("R"))
+	move("pin-old", nil, tr.ref("S"))
+	ps.Sweep(nil, ps.SweepMark())
+	f.collect(t)
+	readable("pinned before its landing", true, "R", "C", "S")
+
+	// A pin on R2 after a first pin kept the stored R2 in memory holds the
+	// stored tree once the first pin ends and the root moves on.
+	tr.add(t, "C2", "S")
+	tr.add(t, "R2", "C2")
+	put("C2", "R2")
+	first, err := ps.PinRoot(ctx, tr.ref("R2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	move("pin-land2", tr.ref("R2"), nil)
+	second, err := ps.PinRoot(ctx, tr.ref("R2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first()
+	move("pin-land2", nil, tr.ref("R2"))
+	ps.Sweep(nil, ps.SweepMark())
+	ps.Sweep(nil, ps.SweepMark())
+	f.collect(t)
+	readable("pinned after its landing", true, "R2", "C2", "S")
+
+	// Once the pins end, a sweep and a collection free both Worlds.
+	release()
+	second()
+	ps.Sweep(nil, ps.SweepMark())
+	ps.Sweep(nil, ps.SweepMark())
+	f.collect(t)
+	readable("after the pins end", false, "R", "C", "R2", "C2", "S")
 }
 
 // TestPendingStoreKeepsHeldRefs tries to make a PendingStore lose a kept block
