@@ -1,7 +1,7 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: GPL-2.0 OR Apache-2.0 */
 /*
- * s4fs_proto.h - Shared kernel/userspace wire protocol for s4fs.
- * Matches db/unixfs/s4fs/S4FSProtocol.tla and db/unixfs/s4fs/protocol.go.
+ * s4fs_proto.h - Shared kernel/userspace wire protocol for high-performance
+ * read/write s4fs. Matches db/unixfs/s4fs/S4FSProtocol.tla and protocol.go.
  */
 #ifndef _S4FS_PROTO_H
 #define _S4FS_PROTO_H
@@ -16,8 +16,15 @@
 #define S4FS_OP_GETATTR     2
 #define S4FS_OP_READDIR     3
 #define S4FS_OP_READPAGE    4
+#define S4FS_OP_WRITEPAGE   5
+#define S4FS_OP_FSYNC       6
+#define S4FS_OP_CREATE      7
+#define S4FS_OP_MKDIR       8
+#define S4FS_OP_UNLINK      9
+#define S4FS_OP_TRUNCATE    10
 
 #define S4FS_FLAG_CACHEABLE 0x1
+#define S4FS_FLAG_DURABLE   0x2
 
 struct s4fs_req {
 	__u64 id;
@@ -27,8 +34,9 @@ struct s4fs_req {
 	__u32 op;
 	__u32 size;
 	__u32 name_len;
-	__u32 reserved;
+	__u32 mode;
 	char  name[S4FS_MAX_NAME];
+	__u8  data[S4FS_MAX_PAGE_DATA];
 };
 
 struct s4fs_resp {

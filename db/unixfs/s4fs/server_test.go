@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-git/go-billy/v6/osfs"
+	unixfs_billy "github.com/s4wave/spacewave/db/unixfs/billy"
 	unixfs_tar "github.com/s4wave/spacewave/db/unixfs/tar"
 )
 
@@ -106,5 +108,70 @@ func TestS4FSServerConcurrentAndDrain(t *testing.T) {
 	drainResp := <-resps
 	if drainResp.ID != 5 || drainResp.Err != ErrIO || drainResp.Cacheable {
 		t.Fatalf("expected drained ErrIO non-cacheable for ID 5, got %+v", drainResp)
+	}
+}
+
+// TestS4FSServerReadWriteAndFsync verifies read/write operations (mkdir,
+// create, writepage, fsync, truncate, unlink) and read-only enforcement.
+func TestS4FSServerReadWriteAndFsync(t *testing.T) {
+	ctx := t.Context()
+	rwCursor := unixfs_billy.NewBillyFSCursor(osfs.New(t.TempDir()), "")
+	srv, err := NewServer(rwCursor, 4)
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer srv.Close()
+	gen := srv.Generation()
+
+	// Create a subdirectory and a regular file inside it.
+	mkdirResp := srv.Handle(ctx, Request{ID: 1, Gen: gen, Op: OpMkdir, Inode: RootInode, Name: "data", Mode: 0o755})
+	if mkdirResp.Err != ErrOK || mkdirResp.Inode <= RootInode {
+		t.Fatalf("mkdir failed: %+v", mkdirResp)
+	}
+	createResp := srv.Handle(ctx, Request{ID: 2, Gen: gen, Op: OpCreate, Inode: mkdirResp.Inode, Name: "log.txt", Mode: 0o644})
+	if createResp.Err != ErrOK || createResp.Inode <= mkdirResp.Inode {
+		t.Fatalf("create failed: %+v", createResp)
+	}
+
+	// Write a page, fsync it, and read it back.
+	writeResp := srv.Handle(ctx, Request{ID: 3, Gen: gen, Op: OpWritePage, Inode: createResp.Inode, Offset: 0, Data: []byte("hello-rw-s4fs")})
+	if writeResp.Err != ErrOK || writeResp.Size != 13 {
+		t.Fatalf("writepage failed: %+v", writeResp)
+	}
+	syncResp := srv.Handle(ctx, Request{ID: 4, Gen: gen, Op: OpFsync, Inode: createResp.Inode})
+	if syncResp.Err != ErrOK {
+		t.Fatalf("fsync failed: %+v", syncResp)
+	}
+	readResp := srv.Handle(ctx, Request{ID: 5, Gen: gen, Op: OpReadPage, Inode: createResp.Inode, Offset: 0, Size: 32})
+	if readResp.Err != ErrOK || string(readResp.Data) != "hello-rw-s4fs" {
+		t.Fatalf("readback mismatch: %+v", readResp)
+	}
+
+	// Truncate and verify updated length.
+	truncResp := srv.Handle(ctx, Request{ID: 6, Gen: gen, Op: OpTruncate, Inode: createResp.Inode, Offset: 5})
+	if truncResp.Err != ErrOK || truncResp.Size != 5 {
+		t.Fatalf("truncate failed: %+v", truncResp)
+	}
+	readResp2 := srv.Handle(ctx, Request{ID: 7, Gen: gen, Op: OpReadPage, Inode: createResp.Inode, Offset: 0, Size: 32})
+	if readResp2.Err != ErrOK || string(readResp2.Data) != "hello" {
+		t.Fatalf("post-truncate read mismatch: %+v", readResp2)
+	}
+
+	// Switch to read-only mode and verify mutations return ErrROFS.
+	srv.SetReadOnly(true)
+	roResp := srv.Handle(ctx, Request{ID: 8, Gen: gen, Op: OpWritePage, Inode: createResp.Inode, Offset: 0, Data: []byte("x")})
+	if roResp.Err != ErrROFS {
+		t.Fatalf("expected ErrROFS, got %+v", roResp)
+	}
+	srv.SetReadOnly(false)
+
+	// Unlink the file and confirm lookup returns ErrNOENT.
+	unlinkResp := srv.Handle(ctx, Request{ID: 9, Gen: gen, Op: OpUnlink, Inode: mkdirResp.Inode, Name: "log.txt"})
+	if unlinkResp.Err != ErrOK {
+		t.Fatalf("unlink failed: %+v", unlinkResp)
+	}
+	lookupResp := srv.Handle(ctx, Request{ID: 10, Gen: gen, Op: OpLookup, Inode: mkdirResp.Inode, Name: "log.txt"})
+	if lookupResp.Err != ErrNOENT {
+		t.Fatalf("expected ErrNOENT after unlink, got %+v", lookupResp)
 	}
 }
