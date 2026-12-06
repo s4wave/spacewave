@@ -53,9 +53,12 @@ func (n *tarNode) sortChildren() {
 	})
 }
 
-// readCounter wraps an io.Reader and tracks bytes read.
+// readCounter wraps an io.ReadSeeker and tracks the current byte offset so
+// archive/tar can seek past file payloads without reading them.
 type readCounter struct {
-	r   io.Reader
+	// r is the underlying seekable reader.
+	r io.ReadSeeker
+	// pos is the current byte offset in r.
 	pos int64
 }
 
@@ -64,6 +67,15 @@ func (rc *readCounter) Read(p []byte) (int, error) {
 	n, err := rc.r.Read(p)
 	rc.pos += int64(n)
 	return n, err
+}
+
+// Seek seeks in the underlying reader and updates pos.
+func (rc *readCounter) Seek(offset int64, whence int) (int64, error) {
+	pos, err := rc.r.Seek(offset, whence)
+	if err == nil {
+		rc.pos = pos
+	}
+	return pos, err
 }
 
 // parseTar parses a tar archive from an io.ReaderAt and builds a tarNode tree.
