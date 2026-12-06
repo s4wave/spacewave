@@ -234,18 +234,41 @@ func (c *packCleaner) take(n int) []*block.BlockRef {
 	return refs
 }
 
-// put queues as many of refs as fit under removedQueueMax, and counts the rest
-// as dropped.
+// put queues as many of refs as fit under removedQueueMax, counts the rest
+// as dropped, and wakes the cleaner loop.
 func (c *packCleaner) put(refs []*block.BlockRef) {
 	// Queue what fits and count the rest.
 	c.mtx.Lock()
-	defer c.mtx.Unlock()
 	room := removedQueueMax - len(c.queue)
 	if len(refs) > room {
 		c.dropped += uint64(len(refs) - room) //nolint:gosec // positive.
 		refs = refs[:room]
 	}
 	c.queue = append(c.queue, refs...)
+	c.mtx.Unlock()
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+type cleanerEvent uint8
+
+const (
+	cleanerDone cleanerEvent = iota
+	cleanerWoken
+	cleanerTick
+)
+
+func (c *packCleaner) nextEvent(ctx context.Context, tick <-chan time.Time) cleanerEvent {
+	select {
+	case <-ctx.Done():
+		return cleanerDone
+	case <-c.wake:
+		return cleanerWoken
+	case <-tick:
+		return cleanerTick
+	}
 }
 
 // droppedCount returns how many removals put has dropped.
@@ -286,10 +309,6 @@ func (s *PackStore) ObserveRemoved(refs []*block.BlockRef) {
 
 	// Queue what fits, count the rest, and wake the cleaner.
 	c.put(refs)
-	select {
-	case c.wake <- struct{}{}:
-	default:
-	}
 }
 
 // RunCleaner keeps the liveness index and runs the cleaner until ctx ends, in
@@ -311,17 +330,17 @@ func (s *PackStore) RunCleaner(ctx context.Context, live liveFunc) error {
 	timer := time.NewTimer(c.every)
 	defer timer.Stop()
 	for {
-		select {
-		case <-ctx.Done():
+		switch c.nextEvent(ctx, timer.C) {
+		case cleanerDone:
 			return nil
-		case <-c.wake:
+		case cleanerWoken:
 			if err := sleep(ctx, removedBatchWait); err != nil {
 				return nil
 			}
 			if err := s.drainRemoved(ctx, live); err != nil && ctx.Err() == nil {
 				s.le.WithError(err).Warn("pack cleaner: unable to apply volume removals")
 			}
-		case <-timer.C:
+		case cleanerTick:
 			next := c.every
 			if GetReclaimMode() == ReclaimDryRun {
 				seeding, err := s.cleanerStep(ctx, live)

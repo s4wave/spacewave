@@ -333,3 +333,8 @@ func (p *placementState) uploadedBefore(ctx context.Context, at time.Time) (bool
 	}
 	return p.drain.UploadedBefore(at), nil
 }
+
+// stopLoad ends the mount's read-set load tracking.
+func (p *placementState) stopLoad() {
+	p.reads.stopLoad()
+}
