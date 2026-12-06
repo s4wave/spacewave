@@ -343,6 +343,17 @@ const productObjectViewers: ObjectViewerComponent[] = [
     ),
   },
   {
+    componentID: 'spacewave.flowgraph.viewer',
+    typeID: 'flowgraph',
+    name: 'Flowgraph',
+    category: 'Systems',
+    component: lazy(() =>
+      import('@s4wave/app/flowgraph/FlowgraphViewer.js').then((module) => ({
+        default: module.FlowgraphViewer,
+      })),
+    ),
+  },
+  {
     componentID: 'spacewave.terminal.viewer',
     typeID: 'spacewave/terminal',
     name: 'Terminal',
