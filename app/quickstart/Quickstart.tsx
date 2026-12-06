@@ -1,7 +1,7 @@
 import { useAppEnvironment } from '@s4wave/web/sdk/app/environment.js'
 // Quickstart prepares a local session and opens the selected app.
 
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import { Redirect } from '@s4wave/web/router/Redirect.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
@@ -23,6 +23,7 @@ import { isQuickstartCreateId, type QuickstartId } from './options.js'
 import { NavigatePath } from '@s4wave/web/router/NavigatePath.js'
 import { createQuickstartHandoff } from './session-handoff.js'
 import { markQuickstartStartupBoundary } from './startup-boundary.js'
+import { preloadQuickstartViewer } from '../viewers.js'
 
 interface QuickstartProps {
   quickstartId: QuickstartId
@@ -58,6 +59,15 @@ export const Quickstart: React.FC<QuickstartProps> = ({ quickstartId }) => {
   // Otherwise, Quickstart redirects below.
   const isCreate = isQuickstartCreateId(quickstartId)
   const isLocal = quickstartId === 'local'
+
+  // Preload the session shell and target viewer chunks while quickstart setup
+  // runs on the worker thread so route handoff renders without a lazy-import
+  // waterfall.
+  useEffect(() => {
+    if (!isCreate || isLocal) return
+    void import('../AppSession.js').catch(() => {})
+    preloadQuickstartViewer(quickstartId)
+  }, [isCreate, isLocal, quickstartId])
   const rootResource = useRootResource()
   const shared = useSharedResources()
   const [progress, setProgress] = useState<QuickstartProgressState | null>(null)

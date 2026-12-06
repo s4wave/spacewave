@@ -4,7 +4,11 @@ import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { runBuild, validateBuildRequest } from './run-build.js'
+import {
+  runBuild,
+  validateBuildRequest,
+  validateGoScriptChunkAssignment,
+} from './run-build.js'
 import type { BuildRequest } from './rolldown.pb.js'
 
 const dependencyRoot = resolve('bldr/dist/deps')
@@ -364,5 +368,108 @@ describe('direct Rolldown/Oxc owner', () => {
     expect(() => validateBuildRequest({ loaders: { '.txt': 'css' } })).toThrow(
       /CSS loader configuration/,
     )
+  })
+
+  it('validates GoScript chunk assignments for split SCCs and chunk cycles', () => {
+    const plan = {
+      groups: [
+        {
+          id: 'scc-0',
+          depth: 0,
+          packages: ['pkg/a', 'pkg/b'],
+          dependencies: ['scc-1'],
+        },
+        {
+          id: 'scc-1',
+          depth: 1,
+          packages: ['pkg/c'],
+          dependencies: ['scc-2'],
+        },
+        {
+          id: 'scc-2',
+          depth: 2,
+          packages: ['pkg/d'],
+          dependencies: [],
+        },
+      ],
+    }
+
+    // Valid acyclic assignment keeps SCC together.
+    expect(
+      validateGoScriptChunkAssignment(plan, (pkg) =>
+        pkg === 'pkg/d' ? 'base' : 'app',
+      ),
+    ).toEqual([])
+
+    // Splitting an SCC across chunks reports split-scc.
+    expect(
+      validateGoScriptChunkAssignment(plan, (pkg) =>
+        pkg === 'pkg/a' ? 'chunk-a' : 'chunk-b',
+      ),
+    ).toEqual([
+      {
+        kind: 'split-scc',
+        chunks: ['chunk-a', 'chunk-b'],
+        packages: ['pkg/a', 'pkg/b'],
+      },
+    ])
+
+    // Putting scc-0 and scc-2 in one chunk while scc-1 is in another creates a cycle.
+    expect(
+      validateGoScriptChunkAssignment(plan, (pkg) =>
+        pkg === 'pkg/c' ? 'middle' : 'outer',
+      ),
+    ).toEqual([
+      {
+        kind: 'chunk-cycle',
+        chunks: ['middle', 'outer'],
+        packages: [],
+      },
+    ])
+  })
+
+  it('keeps multi-package GoScript SCCs atomic during codeSplitting', async () => {
+    const project = await makeProject()
+    const goScriptOutputRoot = join(project.root, 'gs-out')
+    const goScriptRoot = join(goScriptOutputRoot, '@goscript')
+    await fs.mkdir(join(goScriptRoot, 'pkg', 'a'), { recursive: true })
+    await fs.mkdir(join(goScriptRoot, 'pkg', 'b'), { recursive: true })
+    await fs.writeFile(
+      join(goScriptRoot, 'pkg', 'a', 'index.js'),
+      `import { bVal } from '../b/index.js'\nexport const aVal = 'a:' + bVal\n`,
+    )
+    await fs.writeFile(
+      join(goScriptRoot, 'pkg', 'b', 'index.js'),
+      `export const bVal = 'b'\n`,
+    )
+    await fs.writeFile(
+      join(goScriptOutputRoot, 'goscript-init-plan.json'),
+      JSON.stringify({
+        groups: [
+          {
+            id: '0',
+            depth: 0,
+            packages: ['pkg/a', 'pkg/b'],
+            dependencies: [],
+          },
+        ],
+      }),
+    )
+    await fs.writeFile(
+      join(project.root, 'main.ts'),
+      `import { aVal } from '@goscript/pkg/a/index.js'\nexport const result = aVal\n`,
+    )
+    const result = await runBuild(
+      project.request({
+        codeSplitting: true,
+        goscript: { outputRoot: goScriptOutputRoot },
+      }),
+      dependencyRoot,
+    )
+    expect(result.diagnostics ?? []).toEqual([])
+    const outputs = result.outputs ?? []
+    expect(
+      outputs.some((o) => o.path?.includes('goscript-scc-0')),
+    ).toBe(true)
   })
 })

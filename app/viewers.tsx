@@ -7,6 +7,22 @@ import { getViewersForType } from '@s4wave/web/hooks/useViewerRegistry.js'
 
 // Viewer metadata is available synchronously. Implementations load only when
 // ObjectViewerContent renders them within its existing Suspense boundary.
+// preloadQuickstartViewer warms the primary viewer chunk while quickstart
+// session and space setup run on the worker thread.
+export function preloadQuickstartViewer(quickstartId: string): void {
+  switch (quickstartId) {
+    case 'drive':
+      void import('@s4wave/app/unixfs/DriveViewer.js').catch(() => {})
+      break
+    case 'git':
+      void import('@s4wave/app/git/GitRepoViewer.js').catch(() => {})
+      break
+    case 'canvas':
+      void import('@s4wave/app/canvas/viewer/CanvasViewer.js').catch(() => {})
+      break
+  }
+}
+
 const productObjectViewers: ObjectViewerComponent[] = [
   {
     componentID: 'spacewave.unixfs.viewer',

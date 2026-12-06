@@ -46,6 +46,31 @@ type OutputChunk = {
   isEntry: boolean
   facadeModuleId: string | null
   sourcemapFileName: string | null
+  moduleIds?: string[]
+}
+
+type CodeSplittingGroup = {
+  name: string
+  test: (id: string) => boolean
+  priority?: number
+  minSize?: number
+}
+
+export type GoScriptInitGroup = {
+  id: string
+  depth: number
+  packages: string[]
+  dependencies: string[]
+}
+
+export type GoScriptInitPlan = {
+  groups: GoScriptInitGroup[]
+}
+
+export type GoScriptChunkViolation = {
+  kind: 'split-scc' | 'chunk-cycle'
+  chunks: string[]
+  packages: string[]
 }
 
 type OutputAsset = {
@@ -129,7 +154,7 @@ type BuildOptions = {
     chunkFileNames: string
     assetFileNames: string
     sourcemap: false | true | 'inline'
-    codeSplitting: boolean
+    codeSplitting: boolean | { groups: CodeSplittingGroup[] }
     minify: false | { compress: boolean; mangle: { toplevel: false } }
     comments: false
     banner?: string
@@ -169,6 +194,161 @@ const DIST_SOURCE_PREFIXES = [
 ]
 const LOCAL_MODULE_PREFIX = 'github.com/s4wave/spacewave/'
 const NODE_EVENTS_ID = '\0goscript-node-events'
+const GOSCRIPT_INIT_PLAN_FILENAME = 'goscript-init-plan.json'
+
+function loadGoScriptInitPlan(
+  goScriptRoot: string,
+): GoScriptInitPlan | undefined {
+  const planPath = join(goScriptRoot, GOSCRIPT_INIT_PLAN_FILENAME)
+  if (!existsSync(planPath)) return undefined
+  const parsed = JSON.parse(readFileSync(planPath, 'utf8')) as {
+    groups?: GoScriptInitGroup[]
+  }
+  if (!Array.isArray(parsed.groups)) return undefined
+  return { groups: parsed.groups }
+}
+
+function goScriptPackageFromModuleId(
+  moduleId: string,
+  goScriptRoot: string,
+): string | undefined {
+  const rel = relative(goScriptRoot, moduleId)
+  if (!rel || rel.startsWith('..') || isAbsolute(rel)) return undefined
+  const posixRel = rel.split(sep).join('/')
+  const slashIdx = posixRel.lastIndexOf('/')
+  if (slashIdx <= 0) return undefined
+  return posixRel.slice(0, slashIdx)
+}
+
+function buildGoScriptCodeSplitting(
+  plan: GoScriptInitPlan | undefined,
+  goScriptRoot: string,
+): boolean | { groups: CodeSplittingGroup[] } {
+  if (!plan) return true
+  const groups: CodeSplittingGroup[] = []
+  for (const group of plan.groups) {
+    if (group.packages.length <= 1) continue
+    const packageSet = new Set(group.packages)
+    groups.push({
+      name: `goscript-scc-${group.id}`,
+      priority: 100,
+      minSize: 0,
+      test(id: string): boolean {
+        const pkg = goScriptPackageFromModuleId(id, goScriptRoot)
+        return pkg !== undefined && packageSet.has(pkg)
+      },
+    })
+  }
+  return groups.length > 0 ? { groups } : true
+}
+
+export function validateGoScriptChunkAssignment(
+  plan: GoScriptInitPlan,
+  chunkForPackage: (pkg: string) => string | undefined,
+): GoScriptChunkViolation[] {
+  const violations: GoScriptChunkViolation[] = []
+  const groupChunk = new Map<string, string>()
+
+  for (const group of plan.groups) {
+    const chunks = new Set<string>()
+    for (const pkg of group.packages) {
+      const chunk = chunkForPackage(pkg)
+      if (chunk) chunks.add(chunk)
+    }
+    if (chunks.size > 1) {
+      violations.push({
+        kind: 'split-scc',
+        chunks: [...chunks].sort(),
+        packages: [...group.packages],
+      })
+    } else if (chunks.size === 1) {
+      groupChunk.set(group.id, [...chunks][0])
+    }
+  }
+
+  const chunkEdges = new Map<string, Set<string>>()
+  for (const group of plan.groups) {
+    const fromChunk = groupChunk.get(group.id)
+    if (!fromChunk) continue
+    let deps = chunkEdges.get(fromChunk)
+    if (!deps) {
+      deps = new Set<string>()
+      chunkEdges.set(fromChunk, deps)
+    }
+    for (const depGroupId of group.dependencies) {
+      const toChunk = groupChunk.get(depGroupId)
+      if (toChunk && toChunk !== fromChunk) {
+        deps.add(toChunk)
+      }
+    }
+  }
+
+  const color = new Map<string, 1 | 2>()
+  const stack: string[] = []
+  const reportedCycles = new Set<string>()
+  const visit = (chunk: string) => {
+    color.set(chunk, 1)
+    stack.push(chunk)
+    for (const next of [...(chunkEdges.get(chunk) ?? [])].sort()) {
+      const state = color.get(next)
+      if (state === 1) {
+        const idx = stack.indexOf(next)
+        const cycle = stack.slice(idx)
+        const key = [...cycle].sort().join(',')
+        if (!reportedCycles.has(key)) {
+          reportedCycles.add(key)
+          violations.push({
+            kind: 'chunk-cycle',
+            chunks: cycle,
+            packages: [],
+          })
+        }
+      } else if (!state) {
+        visit(next)
+      }
+    }
+    stack.pop()
+    color.set(chunk, 2)
+  }
+  for (const chunk of [...chunkEdges.keys()].sort()) {
+    if (!color.has(chunk)) visit(chunk)
+  }
+  return violations
+}
+
+function validateGoScriptOutputChunks(
+  plan: GoScriptInitPlan | undefined,
+  goScriptRoot: string,
+  output: Array<OutputChunk | OutputAsset>,
+  diagnostics: Diagnostic[],
+): void {
+  if (!plan) return
+  const packageToChunk = new Map<string, string>()
+  for (const item of output) {
+    if (item.type !== 'chunk' || !item.moduleIds) continue
+    for (const moduleId of item.moduleIds) {
+      const pkg = goScriptPackageFromModuleId(moduleId, goScriptRoot)
+      if (pkg && !packageToChunk.has(pkg)) {
+        packageToChunk.set(pkg, item.fileName)
+      }
+    }
+  }
+  const violations = validateGoScriptChunkAssignment(plan, (pkg) =>
+    packageToChunk.get(pkg),
+  )
+  for (const violation of violations) {
+    if (violation.kind === 'split-scc') {
+      throw new BuildRequestError(
+        `goscript chunk split violates SCC atomicity (${violation.chunks.join(', ')}): ${violation.packages.join(', ')}`,
+      )
+    }
+    diagnostics.push({
+      severity: 'warning',
+      code: 'GOSCRIPT_CHUNK_CYCLE',
+      message: `goscript chunk split has circular package-init edges across ${violation.chunks.join(', ')}`,
+    })
+  }
+}
 
 // CSS_EXTENSION_PATTERN matches every source that CSS_IMPORT_PATTERN can match,
 // so Rolldown skips the JavaScript hook for the rest.
@@ -689,6 +869,18 @@ export async function runBuild(
         : true
 
   // Build Rolldown options from the normalized request and resolver state.
+  const goScriptInitPlan =
+    goscript && request.codeSplitting
+      ? loadGoScriptInitPlan(goScriptOutputRoot)
+      : undefined
+  const realGoScriptRoot =
+    goscript && existsSync(goScriptRoot)
+      ? realpathSync(goScriptRoot)
+      : goScriptRoot
+  const outputCodeSplitting = request.codeSplitting
+    ? buildGoScriptCodeSplitting(goScriptInitPlan, realGoScriptRoot)
+    : false
+
   const options: BuildOptions = {
     input: inputEntries,
     cwd: workingDir,
@@ -740,7 +932,7 @@ export async function runBuild(
       chunkFileNames: request.chunkFileNames || '[name]-[hash].js',
       assetFileNames: request.assetFileNames || '[name]-[hash][extname]',
       sourcemap: outputSourcemap,
-      codeSplitting: request.codeSplitting ?? false,
+      codeSplitting: outputCodeSplitting,
       // Top-level names keep their source names. Rolldown assigns mangled
       // top-level names by frequency, so any source change renames symbols
       // throughout the bundle and defeats block sharing between releases.
@@ -772,6 +964,12 @@ export async function runBuild(
       pathToFileURL(modulePath).href
     )) as unknown as RolldownModule
     const output = await moduleNamespace.build(options)
+    validateGoScriptOutputChunks(
+      goScriptInitPlan,
+      realGoScriptRoot,
+      output.output,
+      diagnostics,
+    )
     await appendBothSourcemaps(outputRoot, output.output, sourcemap === 'both')
     const buildOutputs = await collectOutputs(
       outputRoot,

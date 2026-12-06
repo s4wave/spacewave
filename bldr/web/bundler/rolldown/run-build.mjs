@@ -182,6 +182,142 @@ var DIST_SOURCE_PREFIXES = [
 ];
 var LOCAL_MODULE_PREFIX = "github.com/s4wave/spacewave/";
 var NODE_EVENTS_ID = "\x00goscript-node-events";
+var GOSCRIPT_INIT_PLAN_FILENAME = "goscript-init-plan.json";
+function loadGoScriptInitPlan(goScriptRoot) {
+  const planPath = join2(goScriptRoot, GOSCRIPT_INIT_PLAN_FILENAME);
+  if (!existsSync2(planPath))
+    return;
+  const parsed = JSON.parse(readFileSync2(planPath, "utf8"));
+  if (!Array.isArray(parsed.groups))
+    return;
+  return { groups: parsed.groups };
+}
+function goScriptPackageFromModuleId(moduleId, goScriptRoot) {
+  const rel = relative(goScriptRoot, moduleId);
+  if (!rel || rel.startsWith("..") || isAbsolute2(rel))
+    return;
+  const posixRel = rel.split(sep2).join("/");
+  const slashIdx = posixRel.lastIndexOf("/");
+  if (slashIdx <= 0)
+    return;
+  return posixRel.slice(0, slashIdx);
+}
+function buildGoScriptCodeSplitting(plan, goScriptRoot) {
+  if (!plan)
+    return true;
+  const groups = [];
+  for (const group of plan.groups) {
+    if (group.packages.length <= 1)
+      continue;
+    const packageSet = new Set(group.packages);
+    groups.push({
+      name: `goscript-scc-${group.id}`,
+      priority: 100,
+      minSize: 0,
+      test(id) {
+        const pkg = goScriptPackageFromModuleId(id, goScriptRoot);
+        return pkg !== undefined && packageSet.has(pkg);
+      }
+    });
+  }
+  return groups.length > 0 ? { groups } : true;
+}
+function validateGoScriptChunkAssignment(plan, chunkForPackage) {
+  const violations = [];
+  const groupChunk = new Map;
+  for (const group of plan.groups) {
+    const chunks = new Set;
+    for (const pkg of group.packages) {
+      const chunk = chunkForPackage(pkg);
+      if (chunk)
+        chunks.add(chunk);
+    }
+    if (chunks.size > 1) {
+      violations.push({
+        kind: "split-scc",
+        chunks: [...chunks].sort(),
+        packages: [...group.packages]
+      });
+    } else if (chunks.size === 1) {
+      groupChunk.set(group.id, [...chunks][0]);
+    }
+  }
+  const chunkEdges = new Map;
+  for (const group of plan.groups) {
+    const fromChunk = groupChunk.get(group.id);
+    if (!fromChunk)
+      continue;
+    let deps = chunkEdges.get(fromChunk);
+    if (!deps) {
+      deps = new Set;
+      chunkEdges.set(fromChunk, deps);
+    }
+    for (const depGroupId of group.dependencies) {
+      const toChunk = groupChunk.get(depGroupId);
+      if (toChunk && toChunk !== fromChunk) {
+        deps.add(toChunk);
+      }
+    }
+  }
+  const color = new Map;
+  const stack = [];
+  const reportedCycles = new Set;
+  const visit = (chunk) => {
+    color.set(chunk, 1);
+    stack.push(chunk);
+    for (const next of [...chunkEdges.get(chunk) ?? []].sort()) {
+      const state = color.get(next);
+      if (state === 1) {
+        const idx = stack.indexOf(next);
+        const cycle = stack.slice(idx);
+        const key = [...cycle].sort().join(",");
+        if (!reportedCycles.has(key)) {
+          reportedCycles.add(key);
+          violations.push({
+            kind: "chunk-cycle",
+            chunks: cycle,
+            packages: []
+          });
+        }
+      } else if (!state) {
+        visit(next);
+      }
+    }
+    stack.pop();
+    color.set(chunk, 2);
+  };
+  for (const chunk of [...chunkEdges.keys()].sort()) {
+    if (!color.has(chunk))
+      visit(chunk);
+  }
+  return violations;
+}
+function validateGoScriptOutputChunks(plan, goScriptRoot, output, diagnostics) {
+  if (!plan)
+    return;
+  const packageToChunk = new Map;
+  for (const item of output) {
+    if (item.type !== "chunk" || !item.moduleIds)
+      continue;
+    for (const moduleId of item.moduleIds) {
+      const pkg = goScriptPackageFromModuleId(moduleId, goScriptRoot);
+      if (pkg && !packageToChunk.has(pkg)) {
+        packageToChunk.set(pkg, item.fileName);
+      }
+    }
+  }
+  const violations = validateGoScriptChunkAssignment(plan, (pkg) => packageToChunk.get(pkg));
+  for (const violation of violations) {
+    if (violation.kind === "split-scc") {
+      throw new BuildRequestError(`goscript chunk split violates SCC atomicity (${violation.chunks.join(", ")}): ${violation.packages.join(", ")}`);
+    }
+    diagnostics.push({
+      severity: "warning",
+      code: "GOSCRIPT_CHUNK_CYCLE",
+      message: `goscript chunk split has circular package-init edges across ${violation.chunks.join(", ")}`
+    });
+  }
+}
 var CSS_EXTENSION_PATTERN = /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss)\b/i;
 var CSS_IMPORT_PATTERN = /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss)(?:[?#].*)?$/i;
 var IMPORT_SPECIFIER_PATTERN = /(?:\b(?:import|export)\s+(?:[^'"]*?\sfrom\s*)?|\bimport\s*\(\s*|\brequire\s*\(\s*)['"]([^'"]+)['"]/g;
@@ -581,6 +717,9 @@ ${original}`;
     return log.code === "IMPORT_IS_UNDEFINED" || log.code === "import-is-undefined" || log.code === "ImportIsUndefined" || message.includes("will always be undefined because there is no matching export");
   };
   const outputSourcemap = sourcemap === "none" || sourcemap === "both" ? sourcemap === "both" ? true : false : sourcemap === "inline" ? "inline" : true;
+  const goScriptInitPlan = goscript && request.codeSplitting ? loadGoScriptInitPlan(goScriptOutputRoot) : undefined;
+  const realGoScriptRoot = goscript && existsSync2(goScriptRoot) ? realpathSync(goScriptRoot) : goScriptRoot;
+  const outputCodeSplitting = request.codeSplitting ? buildGoScriptCodeSplitting(goScriptInitPlan, realGoScriptRoot) : false;
   const options = {
     input: inputEntries,
     cwd: workingDir,
@@ -628,7 +767,7 @@ ${original}`;
       chunkFileNames: request.chunkFileNames || "[name]-[hash].js",
       assetFileNames: request.assetFileNames || "[name]-[hash][extname]",
       sourcemap: outputSourcemap,
-      codeSplitting: request.codeSplitting ?? false,
+      codeSplitting: outputCodeSplitting,
       minify: request.minify ? { compress: !request.minifySkipCompress, mangle: { toplevel: false } } : false,
       comments: false,
       banner: request.banner || undefined,
@@ -643,6 +782,7 @@ ${original}`;
     const modulePath = join2(dependencyRoot, "node_modules", "rolldown", "dist", "index.mjs");
     const moduleNamespace = await import(pathToFileURL(modulePath).href);
     const output = await moduleNamespace.build(options);
+    validateGoScriptOutputChunks(goScriptInitPlan, realGoScriptRoot, output.output, diagnostics);
     await appendBothSourcemaps(outputRoot, output.output, sourcemap === "both");
     const buildOutputs = await collectOutputs(outputRoot, output.output, entrypoints);
     const tool = await identifyTool(dependencyRoot);
@@ -944,5 +1084,6 @@ if (import.meta.main) {
 export {
   BuildRequestError,
   runBuild,
-  validateBuildRequest
+  validateBuildRequest,
+  validateGoScriptChunkAssignment
 };
