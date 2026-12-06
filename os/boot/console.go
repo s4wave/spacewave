@@ -286,10 +286,13 @@ func RunConsole(ctx context.Context, requests <-chan os.Signal, system, data, co
 		}
 	}
 
+	// Start Wi-Fi asynchronously if the install card carries wifi.conf.
+	wifiStarted := startWifiFromCard(system)
+
 	// The kernel's DHCP lease records the resolvers. The image's
-	// resolv.conf is only its mountpoint. A kernel without IP_PNP leaves
-	// the image's file.
-	if err := bindResolver(rootPath, &kernelMounts); err != nil {
+	// resolv.conf is only its mountpoint. When Wi-Fi is active, bind a writable
+	// resolver file so udhcpc updates DNS live inside the chroot.
+	if err := bindResolver(rootPath, wifiStarted, &kernelMounts); err != nil {
 		return PowerOff, errors.Join(errors.New("resolver /etc/resolv.conf"), err)
 	}
 
@@ -364,9 +367,9 @@ func bindDaemon(system, data, rootPath string, kernelMounts *[]string) ([]string
 const resolverCopy = "/resolv.conf"
 
 // bindResolver binds a copy of the kernel's DHCP lease over the image's
-// resolv.conf when both exist. The kernel writes the lease once, before init
-// starts, so the copy stays exact. Procfs net entries are not bind sources.
-func bindResolver(rootPath string, kernelMounts *[]string) error {
+// resolv.conf when both exist. When writableForWifi is true, the bind stays
+// writable so udhcpc on wlan0 updates /etc/resolv.conf inside the chroot.
+func bindResolver(rootPath string, writableForWifi bool, kernelMounts *[]string) error {
 	// Either file may be absent: an image without networking, or a kernel
 	// without IP_PNP.
 	target := filepath.Join(rootPath, "etc/resolv.conf")
@@ -377,17 +380,23 @@ func bindResolver(rootPath string, kernelMounts *[]string) error {
 	}
 	lease, err := os.ReadFile("/proc/net/pnp")
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		if !writableForWifi {
+			return nil
+		}
+		lease = []byte("nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
 	} else if err != nil {
 		return err
 	}
 
 	// Init's initramfs holds the copy for the life of the boot.
-	// #nosec G703 -- resolverCopy is a constant path; only the content is read.
-	if err := os.WriteFile(resolverCopy, lease, 0o444); err != nil {
+	mode := os.FileMode(0o444)
+	if writableForWifi {
+		mode = 0o644
+	}
+	if err := os.WriteFile(resolverCopy, lease, mode); err != nil { //nolint:gosec // resolverCopy is a constant path
 		return err
 	}
-	return bindMount(resolverCopy, target, true, kernelMounts)
+	return bindMount(resolverCopy, target, !writableForWifi, kernelMounts)
 }
 
 // bindMount binds source over target, read-only when asked, and records the

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -75,17 +76,23 @@ func PrepareBackingStore(persistent, configuration bool) error {
 		return err
 	}
 
-	// Mount /dev/vda as ext4 (preferred, no CoW beneath s4db), falling back
+	// Resolve the backing block device (explicit env var or virtio/MMC/NVMe/SATA).
+	backingDev, err := waitForBackingDevice(10 * time.Second)
+	if err != nil {
+		return err
+	}
+
+	// Mount backingDev as ext4 (preferred, no CoW beneath s4db), falling back
 	// to btrfs only for legacy disk images.
 	fsType := "ext4"
-	if err := unix.Mount("/dev/vda", "/store", "ext4", unix.MS_NOATIME, ""); err != nil {
-		if berr := unix.Mount("/dev/vda", "/store", "btrfs", unix.MS_NOATIME, ""); berr != nil {
+	if err := unix.Mount(backingDev, "/store", "ext4", unix.MS_NOATIME, ""); err != nil {
+		if berr := unix.Mount(backingDev, "/store", "btrfs", unix.MS_NOATIME, ""); berr != nil {
 			return err
 		}
 		fsType = "btrfs"
 	}
-	println("SPACEWAVE_OS_BACKING_MOUNTED device=/dev/vda fs=" + fsType)
-	if err := growBackingStore("/dev/vda", "/store", fsType); err != nil {
+	println("SPACEWAVE_OS_BACKING_MOUNTED device=" + backingDev + " fs=" + fsType)
+	if err := growBackingStore(backingDev, "/store", fsType); err != nil {
 		return err
 	}
 
@@ -181,4 +188,30 @@ func growBtrfs(path string) error {
 		return errors.Join(errors.New("grow "+path), errno)
 	}
 	return err
+}
+
+// waitForBackingDevice returns SPACEWAVE_OS_BACKING_DEV if set, otherwise waits
+// up to timeout for the first present virtio, SD/MMC, NVMe, or SATA store
+// partition to appear in /dev.
+func waitForBackingDevice(timeout time.Duration) (string, error) {
+	// Build the ordered candidate list, honoring SPACEWAVE_OS_BACKING_DEV first.
+	candidates := []string{"/dev/vda", "/dev/mmcblk0p2", "/dev/nvme0n1p2", "/dev/sda2"}
+	if explicit := os.Getenv("SPACEWAVE_OS_BACKING_DEV"); explicit != "" {
+		candidates = []string{explicit}
+	}
+
+	// Poll /dev briefly so slow MMC/USB buses finish enumerating after boot.
+	deadline := time.Now().Add(timeout)
+	for {
+		for _, dev := range candidates {
+			if _, err := os.Stat(dev); err == nil { //nolint:gosec // kernel cmdline or fixed /dev path
+				return dev, nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return "", errors.New("backing store block device not found: " + candidates[0])
+		}
+		//gostyle:timer external
+		time.Sleep(100 * time.Millisecond)
+	}
 }

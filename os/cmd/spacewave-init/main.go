@@ -231,12 +231,15 @@ func prepareBootstrap(persistent, configuration bool) error {
 	}
 
 	// Create kernel mountpoints on the independent initramfs.
-	for _, dir := range []string{"/proc", "/dev", "/tmp"} {
+	for _, dir := range []string{"/proc", "/sys", "/dev", "/tmp"} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
 	}
 	if err := unix.Mount("proc", "/proc", "proc", 0, ""); err != nil {
+		return err
+	}
+	if err := unix.Mount("sysfs", "/sys", "sysfs", 0, ""); err != nil {
 		return err
 	}
 	if err := unix.Mount("devtmpfs", "/dev", "devtmpfs", 0, ""); err != nil {
