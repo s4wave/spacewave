@@ -7,6 +7,14 @@ import (
 	typeid "github.com/aperturerobotics/common/typeid"
 )
 
+// NotebookTypeID is the type ID of Notebook.
+const NotebookTypeID = "notes/notebook"
+
+// TypeID returns the type ID of Notebook.
+func (*Notebook) TypeID() string {
+	return NotebookTypeID
+}
+
 // InitNotebookOpTypeID is the type ID of InitNotebookOp.
 const InitNotebookOpTypeID = "notes/notebook/init"
 
@@ -25,6 +33,7 @@ func (*NotebookEditOp) TypeID() string {
 
 // NotebookTypes lists the typed messages of notebook.proto.
 var NotebookTypes = []typeid.Type{
+	{ID: NotebookTypeID, New: func() any { return new(Notebook) }},
 	{ID: InitNotebookOpTypeID, New: func() any { return new(InitNotebookOp) }},
 	{ID: NotebookEditOpTypeID, New: func() any { return new(NotebookEditOp) }},
 }

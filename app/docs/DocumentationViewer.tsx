@@ -47,8 +47,7 @@ import {
 } from '@s4wave/web/object/ViewerStatus.js'
 
 import { docsMarkdownOverrides } from './markdown-overrides.js'
-
-export const DocumentationTypeID = 'spacewave-docs/documentation'
+import { DocumentationTypeID } from '@s4wave/sdk/docs/docs_typeid.pb.js'
 
 // DOC_SOURCE_PREDICATE is the graph predicate linking documentation to its
 // UnixFS source.

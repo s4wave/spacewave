@@ -4085,7 +4085,7 @@
           ]
         },
         "github.com/s4wave/spacewave/plugin/notes/proto": {
-          "hash": "83c89876831561ceb4d46dd3d517b025021e197ad78721e28cdde13f6045310c",
+          "hash": "f3f2168619283778f464dee774485b7f5708dc19baeef8b85428130b5441770c",
           "generatedFiles": [
             "plugin/notes/proto/blog.pb.go",
             "plugin/notes/proto/blog.pb.ts",
@@ -4448,10 +4448,12 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/docs": {
-          "hash": "3d378e33c68f8f1bfcd50cfe2bc396fe8ac1f1e92773ee806a083d9c6d7ae5fd",
+          "hash": "c104c3c4108b9c2f30aea873263e5e8c084c1a461ff392ca61fed8752e334d3e",
           "generatedFiles": [
             "sdk/docs/docs.pb.go",
-            "sdk/docs/docs.pb.ts"
+            "sdk/docs/docs.pb.ts",
+            "sdk/docs/docs_typeid.pb.go",
+            "sdk/docs/docs_typeid.pb.ts"
           ],
           "protoFiles": [
             "sdk/docs/docs.proto"
@@ -4777,12 +4779,14 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/secret": {
-          "hash": "2651fb4ff31dd7266402119f8d7d9e126783125acfae378cfd6ae7ee19f4a2d0",
+          "hash": "1f3173b0eac55247952b722af3f768c191728fb74362f78d9772e0627cbe0e53",
           "generatedFiles": [
             "sdk/secret/secret.pb.go",
             "sdk/secret/secret.pb.ts",
             "sdk/secret/secret_srpc.pb.go",
-            "sdk/secret/secret_srpc.pb.ts"
+            "sdk/secret/secret_srpc.pb.ts",
+            "sdk/secret/secret_typeid.pb.go",
+            "sdk/secret/secret_typeid.pb.ts"
           ],
           "protoFiles": [
             "sdk/secret/secret.proto"

@@ -7,6 +7,14 @@ import (
 	typeid "github.com/aperturerobotics/common/typeid"
 )
 
+// BlogTypeID is the type ID of Blog.
+const BlogTypeID = "notes/blog"
+
+// TypeID returns the type ID of Blog.
+func (*Blog) TypeID() string {
+	return BlogTypeID
+}
+
 // CreateBlogOpTypeID is the type ID of CreateBlogOp.
 const CreateBlogOpTypeID = "notes/blog/create"
 
@@ -17,5 +25,6 @@ func (*CreateBlogOp) TypeID() string {
 
 // BlogTypes lists the typed messages of blog.proto.
 var BlogTypes = []typeid.Type{
+	{ID: BlogTypeID, New: func() any { return new(Blog) }},
 	{ID: CreateBlogOpTypeID, New: func() any { return new(CreateBlogOp) }},
 }

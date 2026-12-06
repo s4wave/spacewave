@@ -2,7 +2,8 @@ import { useCallback } from 'react'
 import { LuKeyRound, LuLockKeyhole, LuShieldCheck } from 'react-icons/lu'
 
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
-import { SecretHandle, SecretTypeID } from '@s4wave/sdk/secret/secret.js'
+import { SecretHandle } from '@s4wave/sdk/secret/secret.js'
+import { SecretTypeID } from '@s4wave/sdk/secret/secret_typeid.pb.js'
 import type { SecretState } from '@s4wave/sdk/secret/secret.pb.js'
 import { SharedObjectHealthStatus } from '@s4wave/core/sobject/sobject.pb.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
@@ -14,8 +15,6 @@ import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
-
-export { SecretTypeID }
 
 type SecretGrant = SecretState['grantStatus']
 

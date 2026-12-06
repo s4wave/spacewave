@@ -7,6 +7,8 @@ import "github.com/aperturerobotics/common/typeid/typeid.proto";
 // Notebook is a world object that curates markdown files from UnixFS
 // sources into a note-browsing experience.
 message Notebook {
+  option (typeid.id) = "notes/notebook";
+
   // Name is the display name of the notebook.
   string name = 1;
   // Sources is the ordered list of content sources.

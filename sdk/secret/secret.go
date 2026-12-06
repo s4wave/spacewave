@@ -20,8 +20,6 @@ import (
 )
 
 const (
-	// SecretTypeID is the ObjectType id for Secret objects.
-	SecretTypeID = "spacewave/secret"
 	// SecretBodyType is the nested SharedObject body type for Secret payloads.
 	SecretBodyType = "secret"
 	// SecretKindProviderCredential is the kind for provider credential blobs

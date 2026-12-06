@@ -8,6 +8,8 @@ import "github.com/s4wave/spacewave/plugin/notes/proto/notebook.proto";
 // Blog is a world object that presents markdown files from UnixFS
 // sources as a blog with reading view and frontmatter-based filtering.
 message Blog {
+  option (typeid.id) = "notes/blog";
+
   // Name is the display name of the blog.
   string name = 1;
   // Description is a short description of the blog.

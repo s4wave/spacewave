@@ -8,6 +8,8 @@ import "github.com/s4wave/spacewave/plugin/notes/proto/notebook.proto";
 // Documentation is a world object that presents markdown files from UnixFS
 // sources as a documentation site with sidebar navigation and page viewer.
 message Documentation {
+  option (typeid.id) = "notes/docs";
+
   // Name is the display name of the documentation site.
   string name = 1;
   // Description is a short description of the documentation.

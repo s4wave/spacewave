@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { Notebook, NotebookSource } from '../proto/notebook.pb.js'
-import { NotebookHandle, NotebookTypeID } from './notebook.js'
+import { NotebookHandle } from './notebook.js'
+import { NotebookTypeID } from '../proto/notebook_typeid.pb.js'
 
 describe('Notebook proto', () => {
   it('creates Notebook message with name and sources', () => {

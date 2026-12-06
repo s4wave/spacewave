@@ -1,6 +1,8 @@
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { Notebook } from './proto/notebook.pb.js'
 import { Documentation } from './proto/docs.pb.js'
+import { NotebookTypeID } from './proto/notebook_typeid.pb.js'
+import { DocumentationTypeID } from './proto/docs_typeid.pb.js'
 import { applySeed, seedTypedObject, seedUnixfsRoot } from './seed-steps.js'
 
 export const NOTEBOOK_WELCOME_MARKDOWN =
@@ -37,7 +39,7 @@ export async function seedNotebook(
         name: notebookName,
         sources: [{ name: 'My Notes', ref: unixfsObjectKey + '/-/' }],
       }),
-      'notes/notebook',
+      NotebookTypeID,
     ),
     [
       seedUnixfsRoot(
@@ -79,7 +81,7 @@ export async function seedDocs(
         sources: [{ name: 'Pages', ref: unixfsObjectKey + '/-/' }],
         createdAt: timestamp,
       }),
-      'notes/docs',
+      DocumentationTypeID,
     ),
     [
       seedUnixfsRoot(

@@ -88,12 +88,16 @@ import { InitNotebookOp, NotebookEditOp } from './proto/notebook.pb.js'
 import {
   InitNotebookOpTypeID,
   NotebookEditOpTypeID,
+  NotebookTypeID,
 } from './proto/notebook_typeid.pb.js'
 import { applyNotebookEdit } from './notebook-edit.js'
 import { CreateBlogOp } from './proto/blog.pb.js'
-import { CreateBlogOpTypeID } from './proto/blog_typeid.pb.js'
+import { BlogTypeID, CreateBlogOpTypeID } from './proto/blog_typeid.pb.js'
 import { CreateDocumentationOp } from './proto/docs.pb.js'
-import { CreateDocumentationOpTypeID } from './proto/docs_typeid.pb.js'
+import {
+  CreateDocumentationOpTypeID,
+  DocumentationTypeID,
+} from './proto/docs_typeid.pb.js'
 import { notebookViews } from './saved-views.js'
 
 type SavedViewOperations = ReturnType<
@@ -217,7 +221,7 @@ class NotesObjectTypeHandler implements ObjectTypeHandlerServiceHandler {
       const engineRef = engineId > 0 ? call.getAttachedRef(engineId) : undefined
 
       switch (typeId) {
-        case 'notes/blog': {
+        case BlogTypeID: {
           const resource = new BlogResource(objectKey, engineRef)
           return {
             mux: newResourceMux(
@@ -229,7 +233,7 @@ class NotesObjectTypeHandler implements ObjectTypeHandlerServiceHandler {
             },
           }
         }
-        case 'notes/docs': {
+        case DocumentationTypeID: {
           const resource = new DocsResource(objectKey, engineRef)
           return {
             mux: newResourceMux(
@@ -241,7 +245,7 @@ class NotesObjectTypeHandler implements ObjectTypeHandlerServiceHandler {
             },
           }
         }
-        case 'notes/notebook': {
+        case NotebookTypeID: {
           const resource = new NotebookResource(
             objectKey,
             engineRef,
@@ -680,19 +684,19 @@ export function startNotesBackend(
     // Register ObjectTypes.
     const otSvc = new ObjectTypeRegistryResourceServiceClient(root.client)
     const notebookType = await otSvc.RegisterObjectType(
-      { typeId: 'notes/notebook', pluginId },
+      { typeId: NotebookTypeID, pluginId },
       signal,
     )
     refs.push(
       retainRegistration(notebookType.resourceId, 'notebook object type'),
     )
     const blogType = await otSvc.RegisterObjectType(
-      { typeId: 'notes/blog', pluginId },
+      { typeId: BlogTypeID, pluginId },
       signal,
     )
     refs.push(retainRegistration(blogType.resourceId, 'blog object type'))
     const docsType = await otSvc.RegisterObjectType(
-      { typeId: 'notes/docs', pluginId },
+      { typeId: DocumentationTypeID, pluginId },
       signal,
     )
     refs.push(retainRegistration(docsType.resourceId, 'docs object type'))
@@ -736,7 +740,7 @@ export function startNotesBackend(
     const notebookWizard = await wizardSvc.RegisterWizard(
       {
         wizard: {
-          typeId: 'notes/notebook',
+          typeId: NotebookTypeID,
           pluginId,
           displayName: 'Notebook',
           description: 'Notebook of markdown pages and notes',
@@ -755,7 +759,7 @@ export function startNotesBackend(
     const docsWizard = await wizardSvc.RegisterWizard(
       {
         wizard: {
-          typeId: 'notes/docs',
+          typeId: DocumentationTypeID,
           pluginId,
           displayName: 'Documentation',
           description: 'Structured documentation site with sections',
@@ -774,7 +778,7 @@ export function startNotesBackend(
     const blogWizard = await wizardSvc.RegisterWizard(
       {
         wizard: {
-          typeId: 'notes/blog',
+          typeId: BlogTypeID,
           pluginId,
           displayName: 'Blog',
           description: 'Blog of dated posts with an index page',
@@ -829,7 +833,7 @@ export function startNotesBackend(
     const notebookViewer = await vrSvc.RegisterViewer(
       {
         registration: {
-          typeId: 'notes/notebook',
+          typeId: NotebookTypeID,
           viewerName: 'Notebook',
           componentId: 'notes.notebook.viewer',
           scriptPath: notebookViewerScript,
@@ -842,7 +846,7 @@ export function startNotesBackend(
     const blogViewer = await vrSvc.RegisterViewer(
       {
         registration: {
-          typeId: 'notes/blog',
+          typeId: BlogTypeID,
           viewerName: 'Blog',
           componentId: 'notes.blog.viewer',
           scriptPath: blogViewerScript,
@@ -855,7 +859,7 @@ export function startNotesBackend(
     const docsViewer = await vrSvc.RegisterViewer(
       {
         registration: {
-          typeId: 'notes/docs',
+          typeId: DocumentationTypeID,
           viewerName: 'Documentation',
           componentId: 'notes.docs.viewer',
           scriptPath: docsViewerScript,

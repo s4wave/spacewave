@@ -20,7 +20,6 @@ import {
 } from '@s4wave/web/hooks/useUnixFSHandle.js'
 
 import { Blog } from './proto/blog.pb.js'
-import { BlogTypeID } from './sdk/blog.js'
 import { useBlogPosts } from './blog/useBlogPosts.js'
 import { useAuthorRegistry } from './blog/authors.js'
 import { BlogReadingView } from './blog/BlogReadingView.js'
@@ -295,5 +294,5 @@ function BlogViewer({ objectInfo, worldState }: ObjectViewerComponentProps) {
   )
 }
 
-export { BlogViewer, BlogTypeID }
+export { BlogViewer }
 export default BlogViewer

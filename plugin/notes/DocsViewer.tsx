@@ -17,7 +17,6 @@ import {
 } from '@s4wave/web/hooks/useUnixFSHandle.js'
 
 import { Documentation } from './proto/docs.pb.js'
-import { DocsTypeID } from './sdk/docs.js'
 import { useWorldObjectMessageState } from './useWorldObjectMessageState.js'
 
 import DocsSidebar from './docs/DocsSidebar.js'
@@ -151,5 +150,5 @@ function DocsViewer({ objectInfo, worldState }: ObjectViewerComponentProps) {
   )
 }
 
-export { DocsViewer, DocsTypeID }
+export { DocsViewer }
 export default DocsViewer

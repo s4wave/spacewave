@@ -4,9 +4,6 @@ import { DocsResourceServiceClient } from './docs_srpc.pb.js'
 import type { Documentation } from '../proto/docs.pb.js'
 import type { WatchDocsResponse } from './docs.pb.js'
 
-// DocsTypeID is the type identifier for documentation objects.
-export const DocsTypeID = 'notes/docs'
-
 // IDocsHandle contains the DocsHandle interface.
 export interface IDocsHandle {
   // watchDocs streams the current documentation state.

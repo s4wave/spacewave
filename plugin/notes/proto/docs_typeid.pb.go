@@ -7,6 +7,14 @@ import (
 	typeid "github.com/aperturerobotics/common/typeid"
 )
 
+// DocumentationTypeID is the type ID of Documentation.
+const DocumentationTypeID = "notes/docs"
+
+// TypeID returns the type ID of Documentation.
+func (*Documentation) TypeID() string {
+	return DocumentationTypeID
+}
+
 // CreateDocumentationOpTypeID is the type ID of CreateDocumentationOp.
 const CreateDocumentationOpTypeID = "notes/docs/create"
 
@@ -17,5 +25,6 @@ func (*CreateDocumentationOp) TypeID() string {
 
 // DocsTypes lists the typed messages of docs.proto.
 var DocsTypes = []typeid.Type{
+	{ID: DocumentationTypeID, New: func() any { return new(Documentation) }},
 	{ID: CreateDocumentationOpTypeID, New: func() any { return new(CreateDocumentationOp) }},
 }

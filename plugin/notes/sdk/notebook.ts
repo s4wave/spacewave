@@ -8,9 +8,6 @@ import type {
   WatchNotebookResponse,
 } from './notebook.pb.js'
 
-// NotebookTypeID is the type identifier for notebook objects.
-export const NotebookTypeID = 'notes/notebook'
-
 // INotebookHandle contains the NotebookHandle interface.
 export interface INotebookHandle {
   /** getSavedViewsApp identifies the immutable module for an explicit first save. */

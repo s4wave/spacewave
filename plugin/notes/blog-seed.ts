@@ -1,6 +1,8 @@
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { Blog } from './proto/blog.pb.js'
 import { Notebook } from './proto/notebook.pb.js'
+import { BlogTypeID } from './proto/blog_typeid.pb.js'
+import { NotebookTypeID } from './proto/notebook_typeid.pb.js'
 import { applySeed, seedTypedObject, seedUnixfsRoot } from './seed-steps.js'
 
 export function buildSeedBlogPost(blogName: string, date: string): string {
@@ -58,7 +60,7 @@ export async function seedBlog(
         sources: [{ name: 'Posts', ref: unixfsKey + '/-/' }],
         authorRegistryPath,
       }),
-      'notes/blog',
+      BlogTypeID,
     ),
     [
       seedUnixfsRoot(
@@ -89,7 +91,7 @@ export async function seedBlog(
             name: blogName + ' Notes',
             sources: [{ name: 'Posts', ref: unixfsKey + '/-/' }],
           }),
-          'notes/notebook',
+          NotebookTypeID,
         ),
         keepFound: true,
       },

@@ -2,6 +2,7 @@ syntax = "proto3";
 package s4wave.docs;
 
 import "google/protobuf/timestamp.proto";
+import "github.com/aperturerobotics/common/typeid/typeid.proto";
 
 option go_package = "github.com/s4wave/spacewave/sdk/docs;s4wave_docs";
 
@@ -10,6 +11,8 @@ option go_package = "github.com/s4wave/spacewave/sdk/docs;s4wave_docs";
 // the doc/source graph edge. Documentation is optionally linked to a GitRepo
 // for versioning.
 message Documentation {
+  option (typeid.id) = "spacewave-docs/documentation";
+
   // Name is the display name of the documentation site.
   string name = 1;
   // Description is a short description of the documentation.

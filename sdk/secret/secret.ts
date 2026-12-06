@@ -4,9 +4,6 @@ import { Resource } from '@aptre/bldr-sdk/resource/resource.js'
 import { SecretResourceServiceClient } from './secret_srpc.pb.js'
 import type { SecretState, WatchStateResponse } from './secret.pb.js'
 
-// SecretTypeID is the ObjectType id for Secret objects.
-export const SecretTypeID = 'spacewave/secret'
-
 // SecretKindMatrixAccessToken is the kind for Matrix access tokens.
 export const SecretKindMatrixAccessToken = 'matrix_access_token'
 

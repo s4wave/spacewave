@@ -4,9 +4,6 @@ import { BlogResourceServiceClient } from './blog_srpc.pb.js'
 import type { Blog } from '../proto/blog.pb.js'
 import type { WatchBlogResponse } from './blog.pb.js'
 
-// BlogTypeID is the type identifier for blog objects.
-export const BlogTypeID = 'notes/blog'
-
 // IBlogHandle contains the BlogHandle interface.
 export interface IBlogHandle {
   // watchBlog streams the current blog state.

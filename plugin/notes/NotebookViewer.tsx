@@ -10,7 +10,8 @@ import { cn } from '@s4wave/web/style/utils.js'
 import { LuArrowLeft, LuChevronDown, LuMenu, LuX } from 'react-icons/lu'
 
 import { Notebook, type NotebookSource } from './proto/notebook.pb.js'
-import { NotebookHandle, NotebookTypeID } from './sdk/notebook.js'
+import { NotebookHandle } from './sdk/notebook.js'
+import { NotebookTypeID } from './proto/notebook_typeid.pb.js'
 import { useWorldObjectMessageState } from './useWorldObjectMessageState.js'
 import { ConfirmActionDialog, SourceInputDialog } from './NoteDialogs.js'
 
