@@ -1,0 +1,42 @@
+[
+  {
+    "name": "disconnect leaves inflight kernel reads hanging",
+    "replace": [
+      [
+        "IF reqState[r] \\in {\"queued\", \"inflight\"} THEN \"err\" ELSE reqState[r]]",
+        "IF reqState[r] = \"queued\" THEN \"err\" ELSE reqState[r]]"
+      ]
+    ],
+    "expect": "NoOrphanWhenDown"
+  },
+  {
+    "name": "kernel submits request while session is down",
+    "replace": [
+      [
+        "SubmitReq(r) ==\n  /\\ session = \"ready\"\n",
+        "SubmitReq(r) ==\n  /\\ session \\in {\"ready\", \"down\"}\n"
+      ]
+    ],
+    "expect": "NoOrphanWhenDown"
+  },
+  {
+    "name": "malformed block error still populates page cache",
+    "replace": [
+      [
+        "  /\\ reqState' = [reqState EXCEPT ![r] = \"err\"]\n  /\\ UNCHANGED <<session, gen, reqGen, cached>>",
+        "  /\\ reqState' = [reqState EXCEPT ![r] = \"err\"]\n  /\\ cached' = [cached EXCEPT ![r] = TRUE]\n  /\\ UNCHANGED <<session, gen, reqGen>>"
+      ]
+    ],
+    "expect": "ErrNeverCaches"
+  },
+  {
+    "name": "ok reply forgets to cache immutable page",
+    "replace": [
+      [
+        "  /\\ cached' = [cached EXCEPT ![r] = TRUE]\n",
+        "  /\\ cached' = cached\n"
+      ]
+    ],
+    "expect": "OkPopulatesCache"
+  }
+]
