@@ -262,7 +262,7 @@ func UpdateBoundFlowgraph(ctx context.Context, ws world.WorldState, b bus.Bus, e
 
 	// Sync the hold edges through a World op after the body and placements
 	// are written, since the op reads them from the World it applies to.
-	if err := syncHolds(ctx, ws, key, previous, next); err != nil {
+	if err := syncControls(ctx, ws, key, previous, next); err != nil {
 		return nil, err
 	}
 

@@ -566,7 +566,7 @@ func TestAdapterRefusesSecondHold(t *testing.T) {
 	}
 	so := f.space(t)
 	remote := addDevice(t, so)
-	holdEdge, err := world_block_tx.NewTxSetGraphQuad(world.GraphQuadToQuad(s4wave_flowgraph.HoldQuad(second, "runtime", held)))
+	holdEdge, err := world_block_tx.NewTxSetGraphQuad(world.GraphQuadToQuad(s4wave_flowgraph.ControlQuad(second, "runtime", held)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -615,7 +615,7 @@ func TestAdapterRefusesSecondHold(t *testing.T) {
 		t.Fatalf("edit after %d attempts returned %v; want a second attempt refused by the other hold", attempts, err)
 	}
 	if err := world.ExecTransaction(ctx, busEngine, false, func(ctx context.Context, ws world.WorldState) error {
-		edges, err := ws.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys("", s4wave_flowgraph.HoldPredicate, held, ""), 0)
+		edges, err := ws.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys("", s4wave_flowgraph.ControlPredicate, held, ""), 0)
 		if err == nil && (len(edges) != 1 || edges[0].GetSubject() != world.KeyToGraphValue(second).String()) {
 			err = errors.Errorf("hold edges = %v, want the other device's alone", edges)
 		}

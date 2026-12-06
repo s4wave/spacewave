@@ -489,7 +489,7 @@ func (r *Reconciler) compile(
 	}
 
 	// Reject a node bound to an object another node holds.
-	if err := s4wave_flowgraph.CheckHold(ctx, ws, node.FlowgraphKey, node.NodeID, node.Node); err != nil {
+	if err := s4wave_flowgraph.CheckControl(ctx, ws, node.FlowgraphKey, node.NodeID, node.Node); err != nil {
 		report.err = err
 		return report
 	}

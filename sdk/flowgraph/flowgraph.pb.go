@@ -776,24 +776,24 @@ func (x *CreateFlowgraphOp) GetName() string {
 	return ""
 }
 
-// SyncFlowgraphHoldsOp brings the hold edges of one Flowgraph in line with
-// the nodes of its body and placements in the World the op applies to. It
-// refuses an object another Flowgraph's node holds. Replay runs it at its
+// SyncFlowgraphControlsOp brings the control edges of one Flowgraph in line
+// with the nodes of its body and placements in the World the op applies to. It
+// refuses an object another Flowgraph's node controls. Replay runs it at its
 // agreed position, so two Devices that take one object at once see the second
 // refused.
-type SyncFlowgraphHoldsOp struct {
+type SyncFlowgraphControlsOp struct {
 	unknownFields []byte
-	// ObjectKey is the Flowgraph whose holds the op syncs.
+	// ObjectKey is the Flowgraph whose control edges the op syncs.
 	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
 }
 
-func (x *SyncFlowgraphHoldsOp) Reset() {
-	*x = SyncFlowgraphHoldsOp{}
+func (x *SyncFlowgraphControlsOp) Reset() {
+	*x = SyncFlowgraphControlsOp{}
 }
 
-func (*SyncFlowgraphHoldsOp) ProtoMessage() {}
+func (*SyncFlowgraphControlsOp) ProtoMessage() {}
 
-func (x *SyncFlowgraphHoldsOp) GetObjectKey() string {
+func (x *SyncFlowgraphControlsOp) GetObjectKey() string {
 	if x != nil {
 		return x.ObjectKey
 	}
@@ -2294,11 +2294,11 @@ func (m *CreateFlowgraphOp) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
-func (m *SyncFlowgraphHoldsOp) CloneVT() *SyncFlowgraphHoldsOp {
+func (m *SyncFlowgraphControlsOp) CloneVT() *SyncFlowgraphControlsOp {
 	if m == nil {
-		return (*SyncFlowgraphHoldsOp)(nil)
+		return (*SyncFlowgraphControlsOp)(nil)
 	}
-	r := new(SyncFlowgraphHoldsOp)
+	r := new(SyncFlowgraphControlsOp)
 	r.ObjectKey = m.ObjectKey
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -2306,7 +2306,7 @@ func (m *SyncFlowgraphHoldsOp) CloneVT() *SyncFlowgraphHoldsOp {
 	return r
 }
 
-func (m *SyncFlowgraphHoldsOp) CloneMessageVT() protobuf_go_lite.CloneMessage {
+func (m *SyncFlowgraphControlsOp) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -3127,7 +3127,7 @@ func (this *CreateFlowgraphOp) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
-func (this *SyncFlowgraphHoldsOp) EqualVT(that *SyncFlowgraphHoldsOp) bool {
+func (this *SyncFlowgraphControlsOp) EqualVT(that *SyncFlowgraphControlsOp) bool {
 	if this == that {
 		return true
 	} else if this == nil || that == nil {
@@ -3139,8 +3139,8 @@ func (this *SyncFlowgraphHoldsOp) EqualVT(that *SyncFlowgraphHoldsOp) bool {
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
-func (this *SyncFlowgraphHoldsOp) EqualMessageVT(thatMsg any) bool {
-	that, ok := thatMsg.(*SyncFlowgraphHoldsOp)
+func (this *SyncFlowgraphControlsOp) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SyncFlowgraphControlsOp)
 	if !ok {
 		return false
 	}
@@ -5355,8 +5355,8 @@ func (x *CreateFlowgraphOp) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
-// MarshalProtoJSON marshals the SyncFlowgraphHoldsOp message to JSON.
-func (x *SyncFlowgraphHoldsOp) MarshalProtoJSON(s *json.MarshalState) {
+// MarshalProtoJSON marshals the SyncFlowgraphControlsOp message to JSON.
+func (x *SyncFlowgraphControlsOp) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
 		s.WriteNil()
 		return
@@ -5371,13 +5371,13 @@ func (x *SyncFlowgraphHoldsOp) MarshalProtoJSON(s *json.MarshalState) {
 	s.WriteObjectEnd()
 }
 
-// MarshalJSON marshals the SyncFlowgraphHoldsOp to JSON.
-func (x *SyncFlowgraphHoldsOp) MarshalJSON() ([]byte, error) {
+// MarshalJSON marshals the SyncFlowgraphControlsOp to JSON.
+func (x *SyncFlowgraphControlsOp) MarshalJSON() ([]byte, error) {
 	return json.DefaultMarshalerConfig.Marshal(x)
 }
 
-// UnmarshalProtoJSON unmarshals the SyncFlowgraphHoldsOp message from JSON.
-func (x *SyncFlowgraphHoldsOp) UnmarshalProtoJSON(s *json.UnmarshalState) {
+// UnmarshalProtoJSON unmarshals the SyncFlowgraphControlsOp message from JSON.
+func (x *SyncFlowgraphControlsOp) UnmarshalProtoJSON(s *json.UnmarshalState) {
 	if s.ReadNil() {
 		return
 	}
@@ -5392,8 +5392,8 @@ func (x *SyncFlowgraphHoldsOp) UnmarshalProtoJSON(s *json.UnmarshalState) {
 	})
 }
 
-// UnmarshalJSON unmarshals the SyncFlowgraphHoldsOp from JSON.
-func (x *SyncFlowgraphHoldsOp) UnmarshalJSON(b []byte) error {
+// UnmarshalJSON unmarshals the SyncFlowgraphControlsOp from JSON.
+func (x *SyncFlowgraphControlsOp) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -8023,7 +8023,7 @@ func (m *CreateFlowgraphOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
-func (m *SyncFlowgraphHoldsOp) MarshalVT() (dAtA []byte, err error) {
+func (m *SyncFlowgraphControlsOp) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
 	}
@@ -8036,12 +8036,12 @@ func (m *SyncFlowgraphHoldsOp) MarshalVT() (dAtA []byte, err error) {
 	return dAtA[:n], nil
 }
 
-func (m *SyncFlowgraphHoldsOp) MarshalToVT(dAtA []byte) (int, error) {
+func (m *SyncFlowgraphControlsOp) MarshalToVT(dAtA []byte) (int, error) {
 	size := m.SizeVT()
 	return m.MarshalToSizedBufferVT(dAtA[:size])
 }
 
-func (m *SyncFlowgraphHoldsOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+func (m *SyncFlowgraphControlsOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m == nil {
 		return 0, nil
 	}
@@ -9608,7 +9608,7 @@ func (m *CreateFlowgraphOp) SizeVT() (n int) {
 	return n
 }
 
-func (m *SyncFlowgraphHoldsOp) SizeVT() (n int) {
+func (m *SyncFlowgraphControlsOp) SizeVT() (n int) {
 	if m == nil {
 		return 0
 	}
@@ -10680,12 +10680,12 @@ func (x *CreateFlowgraphOp) String() string {
 	return x.MarshalProtoText()
 }
 
-func (x *SyncFlowgraphHoldsOp) MarshalProtoText() string {
+func (x *SyncFlowgraphControlsOp) MarshalProtoText() string {
 	if x == nil {
-		return "SyncFlowgraphHoldsOp {}"
+		return "SyncFlowgraphControlsOp {}"
 	}
 	var sb protobuf_go_lite.TextBuilder
-	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SyncFlowgraphHoldsOp")
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SyncFlowgraphControlsOp")
 	if x.ObjectKey != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "object_key")
 		protobuf_go_lite.TextWriteString(&sb, x.ObjectKey)
@@ -10693,7 +10693,7 @@ func (x *SyncFlowgraphHoldsOp) MarshalProtoText() string {
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
-func (x *SyncFlowgraphHoldsOp) String() string {
+func (x *SyncFlowgraphControlsOp) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -12783,7 +12783,7 @@ func (m *CreateFlowgraphOp) UnmarshalVT(dAtA []byte) error {
 	return nil
 }
 
-func (m *SyncFlowgraphHoldsOp) UnmarshalVT(dAtA []byte) error {
+func (m *SyncFlowgraphControlsOp) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
 	var err error
@@ -12797,10 +12797,10 @@ func (m *SyncFlowgraphHoldsOp) UnmarshalVT(dAtA []byte) error {
 		fieldNum := int32(wire >> 3)
 		wireType := int(wire & 0x7)
 		if wireType == 4 {
-			return fmt.Errorf("proto: SyncFlowgraphHoldsOp: wiretype end group for non-group")
+			return fmt.Errorf("proto: SyncFlowgraphControlsOp: wiretype end group for non-group")
 		}
 		if fieldNum <= 0 {
-			return fmt.Errorf("proto: SyncFlowgraphHoldsOp: illegal tag %d (wire type %d)", fieldNum, wire)
+			return fmt.Errorf("proto: SyncFlowgraphControlsOp: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
 		case 1:

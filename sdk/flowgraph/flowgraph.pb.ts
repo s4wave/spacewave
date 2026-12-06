@@ -612,24 +612,24 @@ export const CreateFlowgraphOp: MessageType<CreateFlowgraphOp> =
   )
 
 /**
- * SyncFlowgraphHoldsOp brings the hold edges of one Flowgraph in line with
- * the nodes of its body and placements in the World the op applies to. It
- * refuses an object another Flowgraph's node holds. Replay runs it at its
+ * SyncFlowgraphControlsOp brings the control edges of one Flowgraph in line
+ * with the nodes of its body and placements in the World the op applies to. It
+ * refuses an object another Flowgraph's node controls. Replay runs it at its
  * agreed position, so two Devices that take one object at once see the second
  * refused.
  *
- * @generated from message s4wave.flowgraph.SyncFlowgraphHoldsOp
+ * @generated from message s4wave.flowgraph.SyncFlowgraphControlsOp
  */
-export interface SyncFlowgraphHoldsOp {
+export interface SyncFlowgraphControlsOp {
   /**
-   * ObjectKey is the Flowgraph whose holds the op syncs.
+   * ObjectKey is the Flowgraph whose control edges the op syncs.
    */
   objectKey?: string
 }
 
-export const SyncFlowgraphHoldsOp: MessageType<SyncFlowgraphHoldsOp> =
-  /* @__PURE__ */ createMessageType<SyncFlowgraphHoldsOp>(
-    's4wave.flowgraph.SyncFlowgraphHoldsOp',
+export const SyncFlowgraphControlsOp: MessageType<SyncFlowgraphControlsOp> =
+  /* @__PURE__ */ createMessageType<SyncFlowgraphControlsOp>(
+    's4wave.flowgraph.SyncFlowgraphControlsOp',
     () => [[1, 'object_key', 9]],
   )
 

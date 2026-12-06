@@ -4,7 +4,7 @@
 import {
   Flowgraph,
   CreateFlowgraphOp,
-  SyncFlowgraphHoldsOp,
+  SyncFlowgraphControlsOp,
 } from './flowgraph.pb.js'
 
 // FlowgraphTypeID is the type ID of Flowgraph.
@@ -13,12 +13,12 @@ export const FlowgraphTypeID = 'flowgraph'
 // CreateFlowgraphOpTypeID is the type ID of CreateFlowgraphOp.
 export const CreateFlowgraphOpTypeID = 'flowgraph/create'
 
-// SyncFlowgraphHoldsOpTypeID is the type ID of SyncFlowgraphHoldsOp.
-export const SyncFlowgraphHoldsOpTypeID = 'flowgraph/sync-holds'
+// SyncFlowgraphControlsOpTypeID is the type ID of SyncFlowgraphControlsOp.
+export const SyncFlowgraphControlsOpTypeID = 'flowgraph/sync-controls'
 
 // FlowgraphTypes lists the typed messages of flowgraph.proto.
 export const FlowgraphTypes = [
   { id: FlowgraphTypeID, message: Flowgraph },
   { id: CreateFlowgraphOpTypeID, message: CreateFlowgraphOp },
-  { id: SyncFlowgraphHoldsOpTypeID, message: SyncFlowgraphHoldsOp },
+  { id: SyncFlowgraphControlsOpTypeID, message: SyncFlowgraphControlsOp },
 ] as const

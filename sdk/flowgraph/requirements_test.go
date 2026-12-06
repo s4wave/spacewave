@@ -64,7 +64,7 @@ func TestNodeHoldsBoundObject(t *testing.T) {
 	}
 	checkHold := func(graphKey, nodeID string, node *s4wave_flowgraph.FlowgraphNode) error {
 		return world.ExecTransaction(ctx, engine, false, func(ctx context.Context, ws world.WorldState) error {
-			return s4wave_flowgraph.CheckHold(ctx, ws, graphKey, nodeID, node)
+			return s4wave_flowgraph.CheckControl(ctx, ws, graphKey, nodeID, node)
 		})
 	}
 	standing := &s4wave_flowgraph.FlowgraphNode{TypeId: "fixture", ObjectKey: held}
