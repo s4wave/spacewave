@@ -34,6 +34,11 @@ const InputBoot = "boot"
 // tools.
 const InputBusybox = "busybox"
 
+// InputBootSet identifies the optional input holding the board's boot set
+// (kernel, firmware, device tree, initramfs) bundled under /boot-set inside
+// the signed image tree.
+const InputBootSet = "boot_set"
+
 // OutputSystem identifies the output holding the image's UnixFS tree in the
 // Space.
 const OutputSystem = "system"
@@ -137,7 +142,24 @@ func (c *Controller) writeImage(ctx context.Context, cs *bucket_lookup.Cursor) (
 	defer closeBusybox()
 
 	// Write the tree under the World's transform.
-	return boot.WriteImage(ctx, cs, executable, busybox, nil)
+	image, err := boot.WriteImage(ctx, cs, executable, busybox, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	// Bundle the optional board boot set inside the signed image tree when wired.
+	if _, hasBootSet := c.inputVals[InputBootSet]; hasBootSet {
+		bootSetHandle, err := forge_lib_util_inputfs.Open(ctx, cs, c.inputVals, InputBootSet)
+		if err != nil {
+			return nil, err
+		}
+		defer bootSetHandle.Release()
+		image, err = boot.AttachBootSet(ctx, cs, image, bootSetHandle)
+		if err != nil {
+			return nil, errors.Wrapf(err, "input %q", InputBootSet)
+		}
+	}
+	return image, nil
 }
 
 // openInputFile opens the file name in the named input's tree for reading,
