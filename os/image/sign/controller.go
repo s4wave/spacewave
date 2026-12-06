@@ -1,4 +1,5 @@
-// Package os_image_sign signs a rehearsed OS image as a Forge Step.
+// Package os_image_sign signs an OS image as a Forge Step, checking a
+// rehearsal receipt whenever the rehearsed input is wired.
 package os_image_sign
 
 import (
@@ -76,31 +77,31 @@ func (c *Controller) InitForgeExecController(
 
 // Execute signs the built image of the image input's store as the peer the
 // Execution runs as, and outputs the authorization as the tree install
-// mounts. The key stays with its holder. Only the signature crosses the bus.
+// mounts. When the optional rehearsed input is wired, it refuses to sign
+// unless the receipt names the same image root. The key stays with its
+// holder; only the signature crosses the bus.
 func (c *Controller) Execute(ctx context.Context) error {
-	// Check out the image store and the rehearsal's receipt.
+	// Check out the image store and, when wired, the optional rehearsal receipt.
 	dir, err := os.MkdirTemp("", "os-image-sign-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck
-	if err := forge_lib_util_inputfs.CheckoutAll(ctx, c.handle, c.inputVals, dir, []string{InputImage, InputRehearsed}); err != nil {
+	inputs, hasRehearsed := signInputs(c.inputVals)
+	if err := forge_lib_util_inputfs.CheckoutAll(ctx, c.handle, c.inputVals, dir, inputs); err != nil {
 		return err
 	}
 
-	// Read the store's built image, the image the booting machine opens, and
-	// refuse it unless the rehearsal booted its root.
+	// Read the store's built image and verify the receipt when rehearsal ran.
 	image, err := boot.ReadImage(ctx, filepath.Join(dir, InputImage))
 	if err != nil {
 		return errors.Wrapf(err, "input %q", InputImage)
 	}
 	root := image.GetRootRef()
-	booted, err := readRehearsedRoot(filepath.Join(dir, InputRehearsed))
-	if err != nil {
-		return errors.Wrapf(err, "input %q", InputRehearsed)
-	}
-	if !booted.EqualsRef(root) {
-		return errors.Errorf("rehearsal booted %s, not the image's root %s", booted.MarshalString(), root.MarshalString())
+	if hasRehearsed {
+		if err := verifyRehearsedRoot(filepath.Join(dir, InputRehearsed), root); err != nil {
+			return err
+		}
 	}
 	data, err := os_image.MarshalImage(image)
 	if err != nil {
@@ -139,14 +140,35 @@ func (c *Controller) Execute(ctx context.Context) error {
 	}, true)
 }
 
-// readRehearsedRoot reads the image root a rehearsal receipt records: the root
-// file rehearse.sh writes from the guest's own authorization report.
-func readRehearsedRoot(receipt string) (*block.BlockRef, error) {
+// signInputs returns the inputs to check out for signing: image is always
+// required, and rehearsed is included only when wired.
+func signInputs(inputVals forge_target.InputMap) (inputs []string, hasRehearsed bool) {
+	_, hasRehearsed = inputVals[InputRehearsed]
+	inputs = []string{InputImage}
+	if hasRehearsed {
+		inputs = append(inputs, InputRehearsed)
+	}
+	return inputs, hasRehearsed
+}
+
+// verifyRehearsedRoot reads the image root a rehearsal receipt records and
+// returns an error unless it matches expected.
+func verifyRehearsedRoot(receipt string, expected *block.BlockRef) error {
+	// Read the root file rehearse.sh writes from the guest's authorization report.
 	data, err := os.ReadFile(filepath.Join(receipt, "root"))
 	if err != nil {
-		return nil, err
+		return errors.Wrapf(err, "input %q", InputRehearsed)
 	}
-	return block.UnmarshalBlockRefB58(strings.TrimSpace(string(data)))
+	booted, err := block.UnmarshalBlockRefB58(strings.TrimSpace(string(data)))
+	if err != nil {
+		return errors.Wrapf(err, "input %q", InputRehearsed)
+	}
+
+	// Refuse any receipt that names a different image root.
+	if !booted.EqualsRef(expected) {
+		return errors.Errorf("rehearsal booted %s, not the image's root %s", booted.MarshalString(), expected.MarshalString())
+	}
+	return nil
 }
 
 // HandleDirective asks if the handler can resolve the directive.
