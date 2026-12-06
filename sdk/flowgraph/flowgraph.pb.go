@@ -213,6 +213,11 @@ type Flowgraph struct {
 	Nodes map[string]*FlowgraphNode `protobuf:"bytes,2,rep,name=nodes,proto3" json:"nodes,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
 	// Connections contains connections keyed by their graph-local ID.
 	Connections map[string]*FlowgraphConnection `protobuf:"bytes,3,rep,name=connections,proto3" json:"connections,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
+	// Trial holds an active trial revision's confirmation deadline and rollback
+	// target. When present and unconfirmed, affected Devices apply the revision
+	// on trial and restore their last accepted snapshot if the deadline passes
+	// without confirmation.
+	Trial *FlowgraphTrial `protobuf:"bytes,4,opt,name=trial,proto3" json:"trial,omitempty"`
 }
 
 func (x *Flowgraph) Reset() {
@@ -240,6 +245,62 @@ func (x *Flowgraph) GetConnections() map[string]*FlowgraphConnection {
 		return x.Connections
 	}
 	return nil
+}
+
+func (x *Flowgraph) GetTrial() *FlowgraphTrial {
+	if x != nil {
+		return x.Trial
+	}
+	return nil
+}
+
+// FlowgraphTrial tracks a pending trial revision for device-local rollback.
+type FlowgraphTrial struct {
+	unknownFields []byte
+	// TrialId uniquely identifies this trial revision.
+	TrialId string `protobuf:"bytes,1,opt,name=trial_id,json=trialId,proto3" json:"trialId,omitempty"`
+	// AcceptedRevision is the last confirmed revision Devices roll back to.
+	AcceptedRevision uint64 `protobuf:"varint,2,opt,name=accepted_revision,json=acceptedRevision,proto3" json:"acceptedRevision,omitempty"`
+	// DeadlineUnixSeconds is the UTC Unix timestamp after which unconfirmed
+	// Devices restore their last accepted snapshot locally without the Space.
+	DeadlineUnixSeconds int64 `protobuf:"varint,3,opt,name=deadline_unix_seconds,json=deadlineUnixSeconds,proto3" json:"deadlineUnixSeconds,omitempty"`
+	// Confirmed marks the trial accepted; Devices promote it to their accepted
+	// base and drop the rollback snapshot.
+	Confirmed bool `protobuf:"varint,4,opt,name=confirmed,proto3" json:"confirmed,omitempty"`
+}
+
+func (x *FlowgraphTrial) Reset() {
+	*x = FlowgraphTrial{}
+}
+
+func (*FlowgraphTrial) ProtoMessage() {}
+
+func (x *FlowgraphTrial) GetTrialId() string {
+	if x != nil {
+		return x.TrialId
+	}
+	return ""
+}
+
+func (x *FlowgraphTrial) GetAcceptedRevision() uint64 {
+	if x != nil {
+		return x.AcceptedRevision
+	}
+	return 0
+}
+
+func (x *FlowgraphTrial) GetDeadlineUnixSeconds() int64 {
+	if x != nil {
+		return x.DeadlineUnixSeconds
+	}
+	return 0
+}
+
+func (x *FlowgraphTrial) GetConfirmed() bool {
+	if x != nil {
+		return x.Confirmed
+	}
+	return false
 }
 
 // FlowgraphNode holds the authored settings and ports of one node.
@@ -871,6 +932,10 @@ type UpdateFlowgraphRequest struct {
 	SetPlacements map[string]*FlowgraphPlacements `protobuf:"bytes,6,rep,name=set_placements,json=setPlacements,proto3" json:"setPlacements,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
 	// RemovePlacementNodeIds removes placement edges without deleting the nodes.
 	RemovePlacementNodeIds []string `protobuf:"bytes,7,rep,name=remove_placement_node_ids,json=removePlacementNodeIds,proto3" json:"removePlacementNodeIds,omitempty"`
+	// SetTrial sets or updates the graph's trial revision state.
+	SetTrial *FlowgraphTrial `protobuf:"bytes,8,opt,name=set_trial,json=setTrial,proto3" json:"setTrial,omitempty"`
+	// ClearTrial clears the graph's trial revision state.
+	ClearTrial bool `protobuf:"varint,9,opt,name=clear_trial,json=clearTrial,proto3" json:"clearTrial,omitempty"`
 }
 
 func (x *UpdateFlowgraphRequest) Reset() {
@@ -926,6 +991,20 @@ func (x *UpdateFlowgraphRequest) GetRemovePlacementNodeIds() []string {
 		return x.RemovePlacementNodeIds
 	}
 	return nil
+}
+
+func (x *UpdateFlowgraphRequest) GetSetTrial() *FlowgraphTrial {
+	if x != nil {
+		return x.SetTrial
+	}
+	return nil
+}
+
+func (x *UpdateFlowgraphRequest) GetClearTrial() bool {
+	if x != nil {
+		return x.ClearTrial
+	}
+	return false
 }
 
 // UpdateFlowgraphResponse contains the committed authored result.
@@ -2192,6 +2271,7 @@ func (m *Flowgraph) CloneVT() *Flowgraph {
 	r.Name = m.Name
 	r.Nodes = protobuf_go_lite.CloneVTMap(m.Nodes)
 	r.Connections = protobuf_go_lite.CloneVTMap(m.Connections)
+	r.Trial = protobuf_go_lite.CloneVTValue(m.Trial)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -2199,6 +2279,25 @@ func (m *Flowgraph) CloneVT() *Flowgraph {
 }
 
 func (m *Flowgraph) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *FlowgraphTrial) CloneVT() *FlowgraphTrial {
+	if m == nil {
+		return (*FlowgraphTrial)(nil)
+	}
+	r := new(FlowgraphTrial)
+	r.TrialId = m.TrialId
+	r.AcceptedRevision = m.AcceptedRevision
+	r.DeadlineUnixSeconds = m.DeadlineUnixSeconds
+	r.Confirmed = m.Confirmed
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *FlowgraphTrial) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -2478,6 +2577,7 @@ func (m *UpdateFlowgraphRequest) CloneVT() *UpdateFlowgraphRequest {
 		return (*UpdateFlowgraphRequest)(nil)
 	}
 	r := new(UpdateFlowgraphRequest)
+	r.ClearTrial = m.ClearTrial
 	r.Name = protobuf_go_lite.ClonePtr(m.Name)
 	r.SetNodes = protobuf_go_lite.CloneVTMap(m.SetNodes)
 	r.RemoveNodeIds = protobuf_go_lite.CloneSlice(m.RemoveNodeIds)
@@ -2485,6 +2585,7 @@ func (m *UpdateFlowgraphRequest) CloneVT() *UpdateFlowgraphRequest {
 	r.RemoveConnectionIds = protobuf_go_lite.CloneSlice(m.RemoveConnectionIds)
 	r.SetPlacements = protobuf_go_lite.CloneVTMap(m.SetPlacements)
 	r.RemovePlacementNodeIds = protobuf_go_lite.CloneSlice(m.RemovePlacementNodeIds)
+	r.SetTrial = protobuf_go_lite.CloneVTValue(m.SetTrial)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -2957,11 +3058,43 @@ func (this *Flowgraph) EqualVT(that *Flowgraph) bool {
 	if !protobuf_go_lite.EqualVTMapImplicit(this.Connections, that.Connections, func() *FlowgraphConnection { return &FlowgraphConnection{} }) {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.Trial, that.Trial) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *Flowgraph) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*Flowgraph)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *FlowgraphTrial) EqualVT(that *FlowgraphTrial) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.TrialId != that.TrialId {
+		return false
+	}
+	if this.AcceptedRevision != that.AcceptedRevision {
+		return false
+	}
+	if this.DeadlineUnixSeconds != that.DeadlineUnixSeconds {
+		return false
+	}
+	if this.Confirmed != that.Confirmed {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *FlowgraphTrial) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*FlowgraphTrial)
 	if !ok {
 		return false
 	}
@@ -3386,6 +3519,12 @@ func (this *UpdateFlowgraphRequest) EqualVT(that *UpdateFlowgraphRequest) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualSlice(this.RemovePlacementNodeIds, that.RemovePlacementNodeIds) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.SetTrial, that.SetTrial) {
+		return false
+	}
+	if this.ClearTrial != that.ClearTrial {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -4355,6 +4494,11 @@ func (x *Flowgraph) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteObjectEnd()
 	}
+	if x.Trial != nil || s.HasField("trial") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("trial")
+		x.Trial.MarshalProtoJSON(s.WithField("trial"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -4399,12 +4543,85 @@ func (x *Flowgraph) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				v.UnmarshalProtoJSON(s)
 				x.Connections[key] = &v
 			})
+		case "trial":
+			if s.ReadNil() {
+				x.Trial = nil
+				return
+			}
+			x.Trial = &FlowgraphTrial{}
+			x.Trial.UnmarshalProtoJSON(s.WithField("trial", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the Flowgraph from JSON.
 func (x *Flowgraph) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphTrial message to JSON.
+func (x *FlowgraphTrial) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.TrialId != "" || s.HasField("trialId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("trialId")
+		s.WriteString(x.TrialId)
+	}
+	if x.AcceptedRevision != 0 || s.HasField("acceptedRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("acceptedRevision")
+		s.WriteUint64(x.AcceptedRevision)
+	}
+	if x.DeadlineUnixSeconds != 0 || s.HasField("deadlineUnixSeconds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("deadlineUnixSeconds")
+		s.WriteInt64(x.DeadlineUnixSeconds)
+	}
+	if x.Confirmed || s.HasField("confirmed") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("confirmed")
+		s.WriteBool(x.Confirmed)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the FlowgraphTrial to JSON.
+func (x *FlowgraphTrial) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphTrial message from JSON.
+func (x *FlowgraphTrial) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "trial_id", "trialId":
+			s.AddField("trial_id")
+			x.TrialId = s.ReadString()
+		case "accepted_revision", "acceptedRevision":
+			s.AddField("accepted_revision")
+			x.AcceptedRevision = s.ReadUint64()
+		case "deadline_unix_seconds", "deadlineUnixSeconds":
+			s.AddField("deadline_unix_seconds")
+			x.DeadlineUnixSeconds = s.ReadInt64()
+		case "confirmed":
+			s.AddField("confirmed")
+			x.Confirmed = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the FlowgraphTrial from JSON.
+func (x *FlowgraphTrial) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -5956,6 +6173,16 @@ func (x *UpdateFlowgraphRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("removePlacementNodeIds")
 		s.WriteStringArray(x.RemovePlacementNodeIds)
 	}
+	if x.SetTrial != nil || s.HasField("setTrial") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("setTrial")
+		x.SetTrial.MarshalProtoJSON(s.WithField("setTrial"))
+	}
+	if x.ClearTrial || s.HasField("clearTrial") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("clearTrial")
+		s.WriteBool(x.ClearTrial)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -6038,6 +6265,16 @@ func (x *UpdateFlowgraphRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				return
 			}
 			x.RemovePlacementNodeIds = s.ReadStringArray()
+		case "set_trial", "setTrial":
+			if s.ReadNil() {
+				x.SetTrial = nil
+				return
+			}
+			x.SetTrial = &FlowgraphTrial{}
+			x.SetTrial.UnmarshalProtoJSON(s.WithField("set_trial", true))
+		case "clear_trial", "clearTrial":
+			s.AddField("clear_trial")
+			x.ClearTrial = s.ReadBool()
 		}
 	})
 }
@@ -7683,6 +7920,16 @@ func (m *Flowgraph) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Trial != nil {
+		size, err := m.Trial.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	}
 	if len(m.Connections) > 0 {
 		for k := range m.Connections {
 			v := m.Connections[k]
@@ -7725,6 +7972,58 @@ func (m *Flowgraph) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	}
 	if len(m.Name) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Name)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *FlowgraphTrial) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *FlowgraphTrial) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FlowgraphTrial) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Confirmed {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Confirmed)
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.DeadlineUnixSeconds != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.DeadlineUnixSeconds))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.AcceptedRevision != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.AcceptedRevision))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.TrialId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.TrialId)
 		i--
 		dAtA[i] = 0xa
 	}
@@ -8587,6 +8886,21 @@ func (m *UpdateFlowgraphRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.ClearTrial {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.ClearTrial)
+		i--
+		dAtA[i] = 0x48
+	}
+	if m.SetTrial != nil {
+		size, err := m.SetTrial.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x42
 	}
 	if len(m.RemovePlacementNodeIds) > 0 {
 		for iNdEx := len(m.RemovePlacementNodeIds) - 1; iNdEx >= 0; iNdEx-- {
@@ -9923,6 +10237,24 @@ func (m *Flowgraph) SizeVT() (n int) {
 		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeMessage(1, l)
 		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
 	}
+	if m.Trial != nil {
+		l = m.Trial.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *FlowgraphTrial) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.TrialId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.AcceptedRevision)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.DeadlineUnixSeconds)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Confirmed)
 	n += len(m.unknownFields)
 	return n
 }
@@ -10226,6 +10558,11 @@ func (m *UpdateFlowgraphRequest) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
 	}
 	n += protobuf_go_lite.SizeStringSlice(1, m.RemovePlacementNodeIds)
+	if m.SetTrial != nil {
+		l = m.SetTrial.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.ClearTrial)
 	n += len(m.unknownFields)
 	return n
 }
@@ -10744,10 +11081,43 @@ func (x *Flowgraph) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteMapEnd(&sb)
 	}
+	if x.Trial != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "trial")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Trial)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *Flowgraph) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *FlowgraphTrial) MarshalProtoText() string {
+	if x == nil {
+		return "FlowgraphTrial {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "FlowgraphTrial")
+	if x.TrialId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "trial_id")
+		protobuf_go_lite.TextWriteString(&sb, x.TrialId)
+	}
+	if x.AcceptedRevision != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "accepted_revision")
+		protobuf_go_lite.TextWriteUint(&sb, x.AcceptedRevision)
+	}
+	if x.DeadlineUnixSeconds != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "deadline_unix_seconds")
+		protobuf_go_lite.TextWriteInt(&sb, x.DeadlineUnixSeconds)
+	}
+	if x.Confirmed != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "confirmed")
+		protobuf_go_lite.TextWriteBool(&sb, x.Confirmed)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *FlowgraphTrial) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -11451,6 +11821,14 @@ func (x *UpdateFlowgraphRequest) MarshalProtoText() string {
 			protobuf_go_lite.TextWriteString(&sb, v)
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.SetTrial != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "set_trial")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.SetTrial)
+	}
+	if x.ClearTrial != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "clear_trial")
+		protobuf_go_lite.TextWriteBool(&sb, x.ClearTrial)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -12273,6 +12651,102 @@ func (m *Flowgraph) UnmarshalVT(dAtA []byte) error {
 			}
 			m.Connections[mapkey] = mapvalue
 			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Trial", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Trial == nil {
+				m.Trial = &FlowgraphTrial{}
+			}
+			if err := m.Trial.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *FlowgraphTrial) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: FlowgraphTrial: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: FlowgraphTrial: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TrialId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.TrialId = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AcceptedRevision", wireType)
+			}
+			m.AcceptedRevision = 0
+			m.AcceptedRevision, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DeadlineUnixSeconds", wireType)
+			}
+			m.DeadlineUnixSeconds = 0
+			m.DeadlineUnixSeconds, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Confirmed", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Confirmed = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -13811,6 +14285,31 @@ func (m *UpdateFlowgraphRequest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.RemovePlacementNodeIds = append(m.RemovePlacementNodeIds, v)
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SetTrial", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.SetTrial == nil {
+				m.SetTrial = &FlowgraphTrial{}
+			}
+			if err := m.SetTrial.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 9:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ClearTrial", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ClearTrial = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

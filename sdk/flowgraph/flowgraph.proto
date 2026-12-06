@@ -20,6 +20,25 @@ message Flowgraph {
   map<string, FlowgraphNode> nodes = 2;
   // Connections contains connections keyed by their graph-local ID.
   map<string, FlowgraphConnection> connections = 3;
+  // Trial holds an active trial revision's confirmation deadline and rollback
+  // target. When present and unconfirmed, affected Devices apply the revision
+  // on trial and restore their last accepted snapshot if the deadline passes
+  // without confirmation.
+  FlowgraphTrial trial = 4;
+}
+
+// FlowgraphTrial tracks a pending trial revision for device-local rollback.
+message FlowgraphTrial {
+  // TrialId uniquely identifies this trial revision.
+  string trial_id = 1;
+  // AcceptedRevision is the last confirmed revision Devices roll back to.
+  uint64 accepted_revision = 2;
+  // DeadlineUnixSeconds is the UTC Unix timestamp after which unconfirmed
+  // Devices restore their last accepted snapshot locally without the Space.
+  int64 deadline_unix_seconds = 3;
+  // Confirmed marks the trial accepted; Devices promote it to their accepted
+  // base and drop the rollback snapshot.
+  bool confirmed = 4;
 }
 
 // FlowgraphNode holds the authored settings and ports of one node.
@@ -285,6 +304,10 @@ message UpdateFlowgraphRequest {
   map<string, FlowgraphPlacements> set_placements = 6;
   // RemovePlacementNodeIds removes placement edges without deleting the nodes.
   repeated string remove_placement_node_ids = 7;
+  // SetTrial sets or updates the graph's trial revision state.
+  FlowgraphTrial set_trial = 8;
+  // ClearTrial clears the graph's trial revision state.
+  bool clear_trial = 9;
 }
 
 // UpdateFlowgraphResponse contains the committed authored result.

@@ -102,8 +102,15 @@ func UpdateBoundFlowgraph(ctx context.Context, ws world.WorldState, b bus.Bus, e
 	if next.Placements == nil {
 		next.Placements = make(map[string]*FlowgraphPlacements)
 	}
+
+	// Apply graph metadata and trial revision state updates.
 	if request.Name != nil {
 		state.Name = request.GetName()
+	}
+	if request.GetClearTrial() {
+		state.Trial = nil
+	} else if trial := request.GetSetTrial(); trial != nil {
+		state.Trial = trial.CloneVT()
 	}
 
 	// Apply node edits and remove every connection incident to a deleted node.

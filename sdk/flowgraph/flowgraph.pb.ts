@@ -187,6 +187,13 @@ export interface Flowgraph {
    * Connections contains connections keyed by their graph-local ID.
    */
   connections?: { [key: string]: FlowgraphConnection }
+  /**
+   * Trial holds an active trial revision's confirmation deadline and rollback
+   * target. When present and unconfirmed, affected Devices apply the revision
+   * on trial and restore their last accepted snapshot if the deadline passes
+   * without confirmation.
+   */
+  trial?: FlowgraphTrial
 }
 
 export const Flowgraph: MessageType<Flowgraph> =
@@ -196,6 +203,44 @@ export const Flowgraph: MessageType<Flowgraph> =
       [1, 'name', 9],
       [2, 'nodes', 11, 584, FlowgraphNode.codec],
       [3, 'connections', 11, 584, FlowgraphConnection.codec],
+      [4, 'trial', 11, 0, FlowgraphTrial.codec],
+    ],
+  )
+
+/**
+ * FlowgraphTrial tracks a pending trial revision for device-local rollback.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphTrial
+ */
+export interface FlowgraphTrial {
+  /**
+   * TrialId uniquely identifies this trial revision.
+   */
+  trialId?: string
+  /**
+   * AcceptedRevision is the last confirmed revision Devices roll back to.
+   */
+  acceptedRevision?: bigint
+  /**
+   * DeadlineUnixSeconds is the UTC Unix timestamp after which unconfirmed
+   * Devices restore their last accepted snapshot locally without the Space.
+   */
+  deadlineUnixSeconds?: bigint
+  /**
+   * Confirmed marks the trial accepted; Devices promote it to their accepted
+   * base and drop the rollback snapshot.
+   */
+  confirmed?: boolean
+}
+
+export const FlowgraphTrial: MessageType<FlowgraphTrial> =
+  /* @__PURE__ */ createMessageType<FlowgraphTrial>(
+    's4wave.flowgraph.FlowgraphTrial',
+    () => [
+      [1, 'trial_id', 9],
+      [2, 'accepted_revision', 4],
+      [3, 'deadline_unix_seconds', 3],
+      [4, 'confirmed', 8],
     ],
   )
 
@@ -713,6 +758,14 @@ export interface UpdateFlowgraphRequest {
    * RemovePlacementNodeIds removes placement edges without deleting the nodes.
    */
   removePlacementNodeIds?: string[]
+  /**
+   * SetTrial sets or updates the graph's trial revision state.
+   */
+  setTrial?: FlowgraphTrial
+  /**
+   * ClearTrial clears the graph's trial revision state.
+   */
+  clearTrial?: boolean
 }
 
 export const UpdateFlowgraphRequest: MessageType<UpdateFlowgraphRequest> =
@@ -726,6 +779,8 @@ export const UpdateFlowgraphRequest: MessageType<UpdateFlowgraphRequest> =
       [5, 'remove_connection_ids', 9, 1],
       [6, 'set_placements', 11, 584, FlowgraphPlacements.codec],
       [7, 'remove_placement_node_ids', 9, 1],
+      [8, 'set_trial', 11, 0, FlowgraphTrial.codec],
+      [9, 'clear_trial', 8],
     ],
   )
 

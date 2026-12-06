@@ -3,7 +3,9 @@ package device_flowgraph
 
 import (
 	"context"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -73,6 +75,8 @@ type Reconciler struct {
 	types *nodeTypes
 	// applier applies the compiled entries.
 	applier *configApplier
+	// trials tracks device-local trial revisions and accepted rollback snapshots.
+	trials *TrialGuard
 }
 
 // NewReconciler constructs a Reconciler for the Device at deviceKey with the
@@ -89,6 +93,7 @@ func NewReconciler(
 	deviceKey, peerID string,
 	hold func() func(),
 ) *Reconciler {
+	// Initialize the Reconciler with default wall clock, node type lookups, and trial guard.
 	r := &Reconciler{
 		now: time.Now,
 		atFunc: func(deadline time.Time, f func()) func() {
@@ -110,6 +115,7 @@ func NewReconciler(
 	}
 	r.types = newNodeTypes(b, engineID, r.notify)
 	r.applier = newConfigApplier(b, r.notify)
+	r.trials = NewTrialGuard()
 	return r
 }
 
@@ -277,6 +283,14 @@ func (r *Reconciler) reconcile(ctx context.Context, reads *world.ReadSet) error 
 	// Compile the placed nodes, then run every accepted node's entries together.
 	entries, reports, err := r.compilePlaced(ctx, reads)
 	if err != nil {
+		// Even when the Space is unreachable, restore any expired local trial.
+		if restored := r.trials.RollbackExpired(r.now()); len(restored) > 0 {
+			merged := make(map[string]config.Config)
+			for _, gEntries := range restored {
+				maps.Copy(merged, gEntries)
+			}
+			_ = r.applier.Apply(ctx, merged)
+		}
 		return err
 	}
 	if err := r.applier.Apply(ctx, entries); err != nil {
@@ -327,12 +341,34 @@ func (r *Reconciler) compilePlaced(ctx context.Context, reads *world.ReadSet) (m
 		return nil, nil, err
 	}
 
-	// Compile each node in order.
+	// Compile each node in order, then apply device-local trial rollback guards.
 	reports := make([]*nodeReport, len(placed))
+	graphKeys := make(map[string]struct{})
 	for i, node := range placed {
 		reports[i] = r.compile(ctx, ws, node, pass)
+		graphKeys[node.FlowgraphKey] = struct{}{}
 	}
-	return pass.entries, reports, nil
+	effective := make(map[string]config.Config, len(pass.entries))
+	for fgKey := range graphKeys {
+		// Partition compiled entries belonging to fgKey and evaluate its trial state.
+		fgEntries := make(map[string]config.Config)
+		prefix := fgKey + "/"
+		for k, v := range pass.entries {
+			if strings.HasPrefix(k, prefix) {
+				fgEntries[k] = v
+			}
+		}
+		var trial *s4wave_flowgraph.FlowgraphTrial
+		if snap, err := s4wave_flowgraph.ReadFlowgraph(ctx, ws, fgKey); err == nil {
+			trial = snap.GetState().GetTrial()
+		}
+		chosen, deadline, _ := r.trials.Evaluate(fgKey, trial, fgEntries, r.now())
+		maps.Copy(effective, chosen)
+		if !deadline.IsZero() && (r.nextExpiry.IsZero() || deadline.Before(r.nextExpiry)) {
+			r.nextExpiry = deadline
+		}
+	}
+	return effective, reports, nil
 }
 
 // acceptedForgeWorker returns the declaration of the accepted forge-worker node,
