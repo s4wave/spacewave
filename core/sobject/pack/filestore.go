@@ -224,7 +224,7 @@ func (s *FilePackStore) StreamBlocks(
 	if err != nil {
 		return errors.Wrap(err, "list blocks directory")
 	}
-	skip := parseSinceBlockSet(sinceRef)
+	skip := ParseSinceBlockSet(sinceRef)
 
 	// Stream each block one at a time directly into emit.
 	for _, entry := range entries {
@@ -255,20 +255,6 @@ func (s *FilePackStore) StreamBlocks(
 		}
 	}
 	return nil
-}
-
-// parseSinceBlockSet extracts any hex block keys prefixed with "blocks:" from sinceRef.
-func parseSinceBlockSet(sinceRef string) map[string]struct{} {
-	if !strings.HasPrefix(sinceRef, "blocks:") {
-		return nil
-	}
-	out := make(map[string]struct{})
-	for _, part := range strings.Split(strings.TrimPrefix(sinceRef, "blocks:"), ",") {
-		if trimmed := strings.TrimSpace(part); trimmed != "" {
-			out[trimmed] = struct{}{}
-		}
-	}
-	return out
 }
 
 // writeFileAtomic writes data to a temporary sibling file and renames it into path.

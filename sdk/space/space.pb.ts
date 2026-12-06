@@ -20,6 +20,7 @@ import {
   SOParticipantAddOutcome_Enum,
   SOParticipantConfig,
   SOParticipantRole_Enum,
+  SOSneakernetPackManifest,
 } from '../../core/sobject/sobject.pb.js'
 import { MailboxEntryInfo } from '../provider/spacewave/spacewave.pb.js'
 import { StepConfig } from '../../db/block/transform/transform.pb.js'
@@ -2024,5 +2025,161 @@ export const ExecuteQuorumRecoveryResponse: MessageType<ExecuteQuorumRecoveryRes
       [2, 'shares_available', 13],
       [3, 'shares_needed', 13],
       [4, 'config_chain_seqno', 4],
+    ],
+  )
+
+/**
+ * ExportSneakernetPackRequest starts streaming a sneakernet pack from this Space.
+ *
+ * @generated from message s4wave.space.ExportSneakernetPackRequest
+ */
+export interface ExportSneakernetPackRequest {
+  /**
+   * SinceRef optionally names the receiver's frontier (hex config hash or
+   * blocks:<hex,...>) for incremental export.
+   */
+  sinceRef?: string
+}
+
+export const ExportSneakernetPackRequest: MessageType<ExportSneakernetPackRequest> =
+  /* @__PURE__ */ createMessageType<ExportSneakernetPackRequest>(
+    's4wave.space.ExportSneakernetPackRequest',
+    () => [[1, 'since_ref', 9]],
+  )
+
+/**
+ * ExportSneakernetPackResponse carries either a pack archive byte chunk or the
+ * final verified manifest summary on the last frame.
+ *
+ * @generated from message s4wave.space.ExportSneakernetPackResponse
+ */
+export interface ExportSneakernetPackResponse {
+  /**
+   * Chunk is the next sequential slice of the .swpack archive bytes.
+   */
+  chunk?: Uint8Array
+  /**
+   * Manifest is set on the final frame once the pack finishes streaming.
+   */
+  manifest?: SOSneakernetPackManifest
+  /**
+   * BytesWritten is the total archive byte length, set on the final frame.
+   */
+  bytesWritten?: bigint
+}
+
+export const ExportSneakernetPackResponse: MessageType<ExportSneakernetPackResponse> =
+  /* @__PURE__ */ createMessageType<ExportSneakernetPackResponse>(
+    's4wave.space.ExportSneakernetPackResponse',
+    () => [
+      [1, 'chunk', 12],
+      [2, 'manifest', 11, 0, SOSneakernetPackManifest.codec],
+      [3, 'bytes_written', 4],
+    ],
+  )
+
+/**
+ * ImportSneakernetPackRequest streams sequential chunks of an untrusted .swpack archive.
+ *
+ * @generated from message s4wave.space.ImportSneakernetPackRequest
+ */
+export interface ImportSneakernetPackRequest {
+  /**
+   * Chunk is the next sequential slice of the .swpack archive bytes.
+   */
+  chunk?: Uint8Array
+}
+
+export const ImportSneakernetPackRequest: MessageType<ImportSneakernetPackRequest> =
+  /* @__PURE__ */ createMessageType<ImportSneakernetPackRequest>(
+    's4wave.space.ImportSneakernetPackRequest',
+    () => [[1, 'chunk', 12]],
+  )
+
+/**
+ * ImportSneakernetPackResponse summarizes a verified sneakernet pack import.
+ *
+ * @generated from message s4wave.space.ImportSneakernetPackResponse
+ */
+export interface ImportSneakernetPackResponse {
+  /**
+   * Manifest is the verified manifest from the imported pack.
+   */
+  manifest?: SOSneakernetPackManifest
+  /**
+   * BlocksImported is the number of verified blocks staged from the pack.
+   */
+  blocksImported?: bigint
+  /**
+   * OpsInState is the number of operations in the accepted Space state.
+   */
+  opsInState?: bigint
+}
+
+export const ImportSneakernetPackResponse: MessageType<ImportSneakernetPackResponse> =
+  /* @__PURE__ */ createMessageType<ImportSneakernetPackResponse>(
+    's4wave.space.ImportSneakernetPackResponse',
+    () => [
+      [1, 'manifest', 11, 0, SOSneakernetPackManifest.codec],
+      [2, 'blocks_imported', 4],
+      [3, 'ops_in_state', 4],
+    ],
+  )
+
+/**
+ * GetSneakernetPackStatusRequest inspects this Space's sneakernet pack frontier.
+ *
+ * @generated from message s4wave.space.GetSneakernetPackStatusRequest
+ */
+export interface GetSneakernetPackStatusRequest {}
+
+export const GetSneakernetPackStatusRequest: MessageType<GetSneakernetPackStatusRequest> =
+  /* @__PURE__ */ createMessageType<GetSneakernetPackStatusRequest>(
+    's4wave.space.GetSneakernetPackStatusRequest',
+    () => [],
+  )
+
+/**
+ * GetSneakernetPackStatusResponse reports this Space's current pack frontier.
+ *
+ * @generated from message s4wave.space.GetSneakernetPackStatusResponse
+ */
+export interface GetSneakernetPackStatusResponse {
+  /**
+   * SharedObjectId is this Space's SharedObject ID.
+   */
+  sharedObjectId?: string
+  /**
+   * ConfigChainSeqno is the current config chain sequence number.
+   */
+  configChainSeqno?: bigint
+  /**
+   * HeadConfigHash is the current config chain head hash.
+   */
+  headConfigHash?: Uint8Array
+  /**
+   * OpCount is the number of operations in the current Space state.
+   */
+  opCount?: bigint
+  /**
+   * BlockCount is the number of reachable World blocks in this Space.
+   */
+  blockCount?: bigint
+  /**
+   * FrontierRef is a blocks:<hex,...> frontier string suitable for --since.
+   */
+  frontierRef?: string
+}
+
+export const GetSneakernetPackStatusResponse: MessageType<GetSneakernetPackStatusResponse> =
+  /* @__PURE__ */ createMessageType<GetSneakernetPackStatusResponse>(
+    's4wave.space.GetSneakernetPackStatusResponse',
+    () => [
+      [1, 'shared_object_id', 9],
+      [2, 'config_chain_seqno', 4],
+      [3, 'head_config_hash', 12],
+      [4, 'op_count', 4],
+      [5, 'block_count', 4],
+      [6, 'frontier_ref', 9],
     ],
   )

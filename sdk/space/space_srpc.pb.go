@@ -96,6 +96,15 @@ type SRPCSpaceResourceServiceClient interface {
 	// ExecuteQuorumRecovery unlocks the Space's Shamir recovery envelope in Go
 	// using the supplied threshold share codes and restores control/roster authority.
 	ExecuteQuorumRecovery(ctx context.Context, in *ExecuteQuorumRecoveryRequest) (*ExecuteQuorumRecoveryResponse, error)
+	// ExportSneakernetPack streams an encrypted, self-contained sneakernet pack
+	// archive for this Space without buffering the whole Space in memory.
+	ExportSneakernetPack(ctx context.Context, in *ExportSneakernetPackRequest) (SRPCSpaceResourceService_ExportSneakernetPackClient, error)
+	// ImportSneakernetPack receives an encrypted sneakernet pack stream, verifies
+	// every block and signature, and commits atomically via SOHost.
+	ImportSneakernetPack(ctx context.Context) (SRPCSpaceResourceService_ImportSneakernetPackClient, error)
+	// GetSneakernetPackStatus reports this Space's current config head, op count,
+	// and block frontier for incremental sneakernet pack export.
+	GetSneakernetPackStatus(ctx context.Context, in *GetSneakernetPackStatusRequest) (*GetSneakernetPackStatusResponse, error)
 	// LinkFolder links a folder on this device to a UnixFS directory of the
 	// Space: each file's Blob references chunks whose bytes stay in the file, and
 	// this device serves them from the file. It streams progress after each
@@ -543,6 +552,90 @@ func (c *srpcSpaceResourceServiceClient) ExecuteQuorumRecovery(ctx context.Conte
 	return out, nil
 }
 
+func (c *srpcSpaceResourceServiceClient) ExportSneakernetPack(ctx context.Context, in *ExportSneakernetPackRequest) (SRPCSpaceResourceService_ExportSneakernetPackClient, error) {
+	stream, err := c.cc.NewStream(ctx, c.serviceID, "ExportSneakernetPack", in)
+	if err != nil {
+		return nil, err
+	}
+	strm := &srpcSpaceResourceService_ExportSneakernetPackClient{stream}
+	// A failed half-close means the call ended; MsgRecv reports its outcome.
+	_ = strm.CloseSend()
+	return strm, nil
+}
+
+type SRPCSpaceResourceService_ExportSneakernetPackClient interface {
+	srpc.Stream
+	Recv() (*ExportSneakernetPackResponse, error)
+	RecvTo(*ExportSneakernetPackResponse) error
+}
+
+type srpcSpaceResourceService_ExportSneakernetPackClient struct {
+	srpc.Stream
+}
+
+func (x *srpcSpaceResourceService_ExportSneakernetPackClient) Recv() (*ExportSneakernetPackResponse, error) {
+	m := new(ExportSneakernetPackResponse)
+	if err := x.MsgRecv(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (x *srpcSpaceResourceService_ExportSneakernetPackClient) RecvTo(m *ExportSneakernetPackResponse) error {
+	return x.MsgRecv(m)
+}
+
+func (c *srpcSpaceResourceServiceClient) ImportSneakernetPack(ctx context.Context) (SRPCSpaceResourceService_ImportSneakernetPackClient, error) {
+	stream, err := c.cc.NewStream(ctx, c.serviceID, "ImportSneakernetPack", nil)
+	if err != nil {
+		return nil, err
+	}
+	strm := &srpcSpaceResourceService_ImportSneakernetPackClient{stream}
+	return strm, nil
+}
+
+type SRPCSpaceResourceService_ImportSneakernetPackClient interface {
+	srpc.Stream
+	Send(*ImportSneakernetPackRequest) error
+	CloseAndRecv() (*ImportSneakernetPackResponse, error)
+}
+
+type srpcSpaceResourceService_ImportSneakernetPackClient struct {
+	srpc.Stream
+}
+
+func (x *srpcSpaceResourceService_ImportSneakernetPackClient) Send(m *ImportSneakernetPackRequest) error {
+	if m == nil {
+		return nil
+	}
+	return x.MsgSend(m)
+}
+
+func (x *srpcSpaceResourceService_ImportSneakernetPackClient) CloseAndRecv() (*ImportSneakernetPackResponse, error) {
+	// A failed half-close means the call ended; MsgRecv reports its outcome.
+	_ = x.CloseSend()
+	m := new(ImportSneakernetPackResponse)
+	if err := x.MsgRecv(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (x *srpcSpaceResourceService_ImportSneakernetPackClient) CloseAndMsgRecv(m *ImportSneakernetPackResponse) error {
+	// A failed half-close means the call ended; MsgRecv reports its outcome.
+	_ = x.CloseSend()
+	return x.MsgRecv(m)
+}
+
+func (c *srpcSpaceResourceServiceClient) GetSneakernetPackStatus(ctx context.Context, in *GetSneakernetPackStatusRequest) (*GetSneakernetPackStatusResponse, error) {
+	out := new(GetSneakernetPackStatusResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "GetSneakernetPackStatus", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *srpcSpaceResourceServiceClient) LinkFolder(ctx context.Context, in *LinkFolderRequest) (SRPCSpaceResourceService_LinkFolderClient, error) {
 	stream, err := c.cc.NewStream(ctx, c.serviceID, "LinkFolder", in)
 	if err != nil {
@@ -667,6 +760,15 @@ type SRPCSpaceResourceServiceServer interface {
 	// ExecuteQuorumRecovery unlocks the Space's Shamir recovery envelope in Go
 	// using the supplied threshold share codes and restores control/roster authority.
 	ExecuteQuorumRecovery(context.Context, *ExecuteQuorumRecoveryRequest) (*ExecuteQuorumRecoveryResponse, error)
+	// ExportSneakernetPack streams an encrypted, self-contained sneakernet pack
+	// archive for this Space without buffering the whole Space in memory.
+	ExportSneakernetPack(*ExportSneakernetPackRequest, SRPCSpaceResourceService_ExportSneakernetPackStream) error
+	// ImportSneakernetPack receives an encrypted sneakernet pack stream, verifies
+	// every block and signature, and commits atomically via SOHost.
+	ImportSneakernetPack(SRPCSpaceResourceService_ImportSneakernetPackStream) (*ImportSneakernetPackResponse, error)
+	// GetSneakernetPackStatus reports this Space's current config head, op count,
+	// and block frontier for incremental sneakernet pack export.
+	GetSneakernetPackStatus(context.Context, *GetSneakernetPackStatusRequest) (*GetSneakernetPackStatusResponse, error)
 	// LinkFolder links a folder on this device to a UnixFS directory of the
 	// Space: each file's Blob references chunks whose bytes stay in the file, and
 	// this device serves them from the file. It streams progress after each
@@ -732,6 +834,9 @@ func (SRPCSpaceResourceServiceHandler) GetMethodIDs() []string {
 		"ApproveSpaceChange",
 		"WatchQuorumHealth",
 		"ExecuteQuorumRecovery",
+		"ExportSneakernetPack",
+		"ImportSneakernetPack",
+		"GetSneakernetPackStatus",
 		"LinkFolder",
 		"ResetFolderRoot",
 	}
@@ -800,6 +905,12 @@ func (d *SRPCSpaceResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_WatchQuorumHealth(d.impl, strm)
 	case "ExecuteQuorumRecovery":
 		return true, d.InvokeMethod_ExecuteQuorumRecovery(d.impl, strm)
+	case "ExportSneakernetPack":
+		return true, d.InvokeMethod_ExportSneakernetPack(d.impl, strm)
+	case "ImportSneakernetPack":
+		return true, d.InvokeMethod_ImportSneakernetPack(d.impl, strm)
+	case "GetSneakernetPackStatus":
+		return true, d.InvokeMethod_GetSneakernetPackStatus(d.impl, strm)
 	case "LinkFolder":
 		return true, d.InvokeMethod_LinkFolder(d.impl, strm)
 	case "ResetFolderRoot":
@@ -1102,6 +1213,36 @@ func (SRPCSpaceResourceServiceHandler) InvokeMethod_ExecuteQuorumRecovery(impl S
 		return err
 	}
 	out, err := impl.ExecuteQuorumRecovery(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCSpaceResourceServiceHandler) InvokeMethod_ExportSneakernetPack(impl SRPCSpaceResourceServiceServer, strm srpc.Stream) error {
+	req := new(ExportSneakernetPackRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	serverStrm := &srpcSpaceResourceService_ExportSneakernetPackStream{strm}
+	return impl.ExportSneakernetPack(req, serverStrm)
+}
+
+func (SRPCSpaceResourceServiceHandler) InvokeMethod_ImportSneakernetPack(impl SRPCSpaceResourceServiceServer, strm srpc.Stream) error {
+	clientStrm := &srpcSpaceResourceService_ImportSneakernetPackStream{strm}
+	out, err := impl.ImportSneakernetPack(clientStrm)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCSpaceResourceServiceHandler) InvokeMethod_GetSneakernetPackStatus(impl SRPCSpaceResourceServiceServer, strm srpc.Stream) error {
+	req := new(GetSneakernetPackStatusRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.GetSneakernetPackStatus(strm.Context(), req)
 	if err != nil {
 		return err
 	}
@@ -1461,6 +1602,59 @@ type SRPCSpaceResourceService_ExecuteQuorumRecoveryStream interface {
 }
 
 type srpcSpaceResourceService_ExecuteQuorumRecoveryStream struct {
+	srpc.Stream
+}
+
+type SRPCSpaceResourceService_ExportSneakernetPackStream interface {
+	srpc.Stream
+	Send(*ExportSneakernetPackResponse) error
+	SendAndClose(*ExportSneakernetPackResponse) error
+}
+
+type srpcSpaceResourceService_ExportSneakernetPackStream struct {
+	srpc.Stream
+}
+
+func (x *srpcSpaceResourceService_ExportSneakernetPackStream) Send(m *ExportSneakernetPackResponse) error {
+	return x.MsgSend(m)
+}
+
+func (x *srpcSpaceResourceService_ExportSneakernetPackStream) SendAndClose(m *ExportSneakernetPackResponse) error {
+	if m != nil {
+		if err := x.MsgSend(m); err != nil {
+			return err
+		}
+	}
+	return x.CloseSend()
+}
+
+type SRPCSpaceResourceService_ImportSneakernetPackStream interface {
+	srpc.Stream
+	Recv() (*ImportSneakernetPackRequest, error)
+	RecvTo(*ImportSneakernetPackRequest) error
+}
+
+type srpcSpaceResourceService_ImportSneakernetPackStream struct {
+	srpc.Stream
+}
+
+func (x *srpcSpaceResourceService_ImportSneakernetPackStream) Recv() (*ImportSneakernetPackRequest, error) {
+	m := new(ImportSneakernetPackRequest)
+	if err := x.MsgRecv(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (x *srpcSpaceResourceService_ImportSneakernetPackStream) RecvTo(m *ImportSneakernetPackRequest) error {
+	return x.MsgRecv(m)
+}
+
+type SRPCSpaceResourceService_GetSneakernetPackStatusStream interface {
+	srpc.Stream
+}
+
+type srpcSpaceResourceService_GetSneakernetPackStatusStream struct {
 	srpc.Stream
 }
 

@@ -21,10 +21,16 @@ import {
   DeleteSecretResponse,
   ExecuteQuorumRecoveryRequest,
   ExecuteQuorumRecoveryResponse,
+  ExportSneakernetPackRequest,
+  ExportSneakernetPackResponse,
   FetchPluginRepositoryRequest,
   FetchPluginRepositoryResponse,
+  GetSneakernetPackStatusRequest,
+  GetSneakernetPackStatusResponse,
   HoldNodeTypePluginsRequest,
   HoldNodeTypePluginsResponse,
+  ImportSneakernetPackRequest,
+  ImportSneakernetPackResponse,
   ImportSpacePluginRequest,
   ImportSpacePluginResponse,
   LinkFolderProgress,
@@ -391,6 +397,42 @@ export const SpaceResourceServiceDefinition = {
       kind: MethodKind.Unary,
     },
     /**
+     * ExportSneakernetPack streams an encrypted, self-contained sneakernet pack
+     * archive for this Space without buffering the whole Space in memory.
+     *
+     * @generated from rpc s4wave.space.SpaceResourceService.ExportSneakernetPack
+     */
+    ExportSneakernetPack: {
+      name: 'ExportSneakernetPack',
+      I: ExportSneakernetPackRequest,
+      O: ExportSneakernetPackResponse,
+      kind: MethodKind.ServerStreaming,
+    },
+    /**
+     * ImportSneakernetPack receives an encrypted sneakernet pack stream, verifies
+     * every block and signature, and commits atomically via SOHost.
+     *
+     * @generated from rpc s4wave.space.SpaceResourceService.ImportSneakernetPack
+     */
+    ImportSneakernetPack: {
+      name: 'ImportSneakernetPack',
+      I: ImportSneakernetPackRequest,
+      O: ImportSneakernetPackResponse,
+      kind: MethodKind.ClientStreaming,
+    },
+    /**
+     * GetSneakernetPackStatus reports this Space's current config head, op count,
+     * and block frontier for incremental sneakernet pack export.
+     *
+     * @generated from rpc s4wave.space.SpaceResourceService.GetSneakernetPackStatus
+     */
+    GetSneakernetPackStatus: {
+      name: 'GetSneakernetPackStatus',
+      I: GetSneakernetPackStatusRequest,
+      O: GetSneakernetPackStatusResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
      * LinkFolder links a folder on this device to a UnixFS directory of the
      * Space: each file's Blob references chunks whose bytes stay in the file, and
      * this device serves them from the file. It streams progress after each
@@ -704,6 +746,39 @@ export interface SpaceResourceService {
     request: ExecuteQuorumRecoveryRequest,
     abortSignal?: AbortSignal,
   ): Promise<ExecuteQuorumRecoveryResponse>
+
+  /**
+   * ExportSneakernetPack streams an encrypted, self-contained sneakernet pack
+   * archive for this Space without buffering the whole Space in memory.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.ExportSneakernetPack
+   */
+  ExportSneakernetPack(
+    request: ExportSneakernetPackRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<ExportSneakernetPackResponse>
+
+  /**
+   * ImportSneakernetPack receives an encrypted sneakernet pack stream, verifies
+   * every block and signature, and commits atomically via SOHost.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.ImportSneakernetPack
+   */
+  ImportSneakernetPack(
+    request: MessageStream<ImportSneakernetPackRequest>,
+    abortSignal?: AbortSignal,
+  ): Promise<ImportSneakernetPackResponse>
+
+  /**
+   * GetSneakernetPackStatus reports this Space's current config head, op count,
+   * and block frontier for incremental sneakernet pack export.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.GetSneakernetPackStatus
+   */
+  GetSneakernetPackStatus(
+    request: GetSneakernetPackStatusRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<GetSneakernetPackStatusResponse>
 
   /**
    * LinkFolder links a folder on this device to a UnixFS directory of the
@@ -1044,6 +1119,42 @@ export interface SpaceResourceServiceHandler {
   ): Promise<ExecuteQuorumRecoveryResponse>
 
   /**
+   * ExportSneakernetPack streams an encrypted, self-contained sneakernet pack
+   * archive for this Space without buffering the whole Space in memory.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.ExportSneakernetPack
+   */
+  ExportSneakernetPack(
+    request: ExportSneakernetPackRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<ExportSneakernetPackResponse>
+
+  /**
+   * ImportSneakernetPack receives an encrypted sneakernet pack stream, verifies
+   * every block and signature, and commits atomically via SOHost.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.ImportSneakernetPack
+   */
+  ImportSneakernetPack(
+    request: MessageStream<ImportSneakernetPackRequest>,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<ImportSneakernetPackResponse>
+
+  /**
+   * GetSneakernetPackStatus reports this Space's current config head, op count,
+   * and block frontier for incremental sneakernet pack export.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.GetSneakernetPackStatus
+   */
+  GetSneakernetPackStatus(
+    request: GetSneakernetPackStatusRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<GetSneakernetPackStatusResponse>
+
+  /**
    * LinkFolder links a folder on this device to a UnixFS directory of the
    * Space: each file's Blob references chunks whose bytes stay in the file, and
    * this device serves them from the file. It streams progress after each
@@ -1108,6 +1219,9 @@ export class SpaceResourceServiceClient implements SpaceResourceService {
     this.ApproveSpaceChange = this.ApproveSpaceChange.bind(this)
     this.WatchQuorumHealth = this.WatchQuorumHealth.bind(this)
     this.ExecuteQuorumRecovery = this.ExecuteQuorumRecovery.bind(this)
+    this.ExportSneakernetPack = this.ExportSneakernetPack.bind(this)
+    this.ImportSneakernetPack = this.ImportSneakernetPack.bind(this)
+    this.GetSneakernetPackStatus = this.GetSneakernetPackStatus.bind(this)
     this.LinkFolder = this.LinkFolder.bind(this)
     this.ResetFolderRoot = this.ResetFolderRoot.bind(this)
   }
@@ -1631,6 +1745,65 @@ export class SpaceResourceServiceClient implements SpaceResourceService {
       abortSignal || undefined,
     )
     return ExecuteQuorumRecoveryResponse.fromBinary(result)
+  }
+
+  /**
+   * ExportSneakernetPack streams an encrypted, self-contained sneakernet pack
+   * archive for this Space without buffering the whole Space in memory.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.ExportSneakernetPack
+   */
+  ExportSneakernetPack(
+    request: ExportSneakernetPackRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<ExportSneakernetPackResponse> {
+    const requestMsg = ExportSneakernetPackRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      SpaceResourceServiceDefinition.methods.ExportSneakernetPack.name,
+      ExportSneakernetPackRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(ExportSneakernetPackResponse)(result)
+  }
+
+  /**
+   * ImportSneakernetPack receives an encrypted sneakernet pack stream, verifies
+   * every block and signature, and commits atomically via SOHost.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.ImportSneakernetPack
+   */
+  async ImportSneakernetPack(
+    request: MessageStream<ImportSneakernetPackRequest>,
+    abortSignal?: AbortSignal,
+  ): Promise<ImportSneakernetPackResponse> {
+    const result = await this.rpc.clientStreamingRequest(
+      this.service,
+      SpaceResourceServiceDefinition.methods.ImportSneakernetPack.name,
+      buildEncodeMessageTransform(ImportSneakernetPackRequest)(request),
+      abortSignal || undefined,
+    )
+    return ImportSneakernetPackResponse.fromBinary(result)
+  }
+
+  /**
+   * GetSneakernetPackStatus reports this Space's current config head, op count,
+   * and block frontier for incremental sneakernet pack export.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.GetSneakernetPackStatus
+   */
+  async GetSneakernetPackStatus(
+    request: GetSneakernetPackStatusRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<GetSneakernetPackStatusResponse> {
+    const requestMsg = GetSneakernetPackStatusRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SpaceResourceServiceDefinition.methods.GetSneakernetPackStatus.name,
+      GetSneakernetPackStatusRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return GetSneakernetPackStatusResponse.fromBinary(result)
   }
 
   /**

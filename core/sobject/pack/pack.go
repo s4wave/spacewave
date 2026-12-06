@@ -328,6 +328,64 @@ func ImportPack(
 	}, nil
 }
 
+// InspectResult holds the manifest and sorted hex block keys of a sneakernet pack.
+type InspectResult struct {
+	Manifest  *sobject.SOSneakernetPackManifest
+	BlockKeys []string
+}
+
+// InspectPack streams a sneakernet pack archive read-only and returns its
+// manifest and the sorted hex block keys it carries, without mutating any store.
+func InspectPack(ctx context.Context, in io.ReaderAt, size uint64) (*InspectResult, error) {
+	// Scan the pack entries to locate the manifest and collect block keys.
+	var (
+		manifest  *sobject.SOSneakernetPackManifest
+		blockKeys []string
+	)
+	err := packfile.ScanPack(ctx, in, size, maxPackEntryBytes, func(key, value []byte) error {
+		switch {
+		case string(key) == manifestKey:
+			m := &sobject.SOSneakernetPackManifest{}
+			if err := m.UnmarshalVT(value); err != nil {
+				return errors.Wrap(err, "decode pack manifest")
+			}
+			manifest = m
+			return nil
+		case string(key) == stateKey, strings.HasPrefix(string(key), configChangePrefix):
+			return nil
+		default:
+			blockKeys = append(blockKeys, hex.EncodeToString(key))
+			return nil
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	if manifest == nil {
+		return nil, errors.New("incomplete sneakernet pack: missing manifest")
+	}
+
+	return &InspectResult{
+		Manifest:  manifest,
+		BlockKeys: blockKeys,
+	}, nil
+}
+
+// ParseSinceBlockSet extracts any hex block keys prefixed with "blocks:" from sinceRef.
+func ParseSinceBlockSet(sinceRef string) map[string]struct{} {
+	// Return nil unless sinceRef carries the blocks:<hex,...> prefix.
+	if !strings.HasPrefix(sinceRef, "blocks:") {
+		return nil
+	}
+	out := make(map[string]struct{})
+	for _, part := range strings.Split(strings.TrimPrefix(sinceRef, "blocks:"), ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out[trimmed] = struct{}{}
+		}
+	}
+	return out
+}
+
 // parseSinceConfigHash decodes a 32-byte hex config hash from sinceRef, or
 // returns nil when sinceRef is empty or not a 32-byte hex digest.
 func parseSinceConfigHash(sinceRef string) []byte {

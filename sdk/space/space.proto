@@ -110,6 +110,18 @@ service SpaceResourceService {
   // using the supplied threshold share codes and restores control/roster authority.
   rpc ExecuteQuorumRecovery(ExecuteQuorumRecoveryRequest) returns (ExecuteQuorumRecoveryResponse) {}
 
+  // ExportSneakernetPack streams an encrypted, self-contained sneakernet pack
+  // archive for this Space without buffering the whole Space in memory.
+  rpc ExportSneakernetPack(ExportSneakernetPackRequest) returns (stream ExportSneakernetPackResponse) {}
+
+  // ImportSneakernetPack receives an encrypted sneakernet pack stream, verifies
+  // every block and signature, and commits atomically via SOHost.
+  rpc ImportSneakernetPack(stream ImportSneakernetPackRequest) returns (ImportSneakernetPackResponse) {}
+
+  // GetSneakernetPackStatus reports this Space's current config head, op count,
+  // and block frontier for incremental sneakernet pack export.
+  rpc GetSneakernetPackStatus(GetSneakernetPackStatusRequest) returns (GetSneakernetPackStatusResponse) {}
+
   // LinkFolder links a folder on this device to a UnixFS directory of the
   // Space: each file's Blob references chunks whose bytes stay in the file, and
   // this device serves them from the file. It streams progress after each
@@ -837,4 +849,57 @@ message ExecuteQuorumRecoveryResponse {
   uint32 shares_needed = 3;
   // ConfigChainSeqno is the new config chain sequence number after recovery.
   uint64 config_chain_seqno = 4;
+}
+
+// ExportSneakernetPackRequest starts streaming a sneakernet pack from this Space.
+message ExportSneakernetPackRequest {
+  // SinceRef optionally names the receiver's frontier (hex config hash or
+  // blocks:<hex,...>) for incremental export.
+  string since_ref = 1;
+}
+
+// ExportSneakernetPackResponse carries either a pack archive byte chunk or the
+// final verified manifest summary on the last frame.
+message ExportSneakernetPackResponse {
+  // Chunk is the next sequential slice of the .swpack archive bytes.
+  bytes chunk = 1;
+  // Manifest is set on the final frame once the pack finishes streaming.
+  .sobject.SOSneakernetPackManifest manifest = 2;
+  // BytesWritten is the total archive byte length, set on the final frame.
+  uint64 bytes_written = 3;
+}
+
+// ImportSneakernetPackRequest streams sequential chunks of an untrusted .swpack archive.
+message ImportSneakernetPackRequest {
+  // Chunk is the next sequential slice of the .swpack archive bytes.
+  bytes chunk = 1;
+}
+
+// ImportSneakernetPackResponse summarizes a verified sneakernet pack import.
+message ImportSneakernetPackResponse {
+  // Manifest is the verified manifest from the imported pack.
+  .sobject.SOSneakernetPackManifest manifest = 1;
+  // BlocksImported is the number of verified blocks staged from the pack.
+  uint64 blocks_imported = 2;
+  // OpsInState is the number of operations in the accepted Space state.
+  uint64 ops_in_state = 3;
+}
+
+// GetSneakernetPackStatusRequest inspects this Space's sneakernet pack frontier.
+message GetSneakernetPackStatusRequest {}
+
+// GetSneakernetPackStatusResponse reports this Space's current pack frontier.
+message GetSneakernetPackStatusResponse {
+  // SharedObjectId is this Space's SharedObject ID.
+  string shared_object_id = 1;
+  // ConfigChainSeqno is the current config chain sequence number.
+  uint64 config_chain_seqno = 2;
+  // HeadConfigHash is the current config chain head hash.
+  bytes head_config_hash = 3;
+  // OpCount is the number of operations in the current Space state.
+  uint64 op_count = 4;
+  // BlockCount is the number of reachable World blocks in this Space.
+  uint64 block_count = 5;
+  // FrontierRef is a blocks:<hex,...> frontier string suitable for --since.
+  string frontier_ref = 6;
 }

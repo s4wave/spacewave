@@ -2505,6 +2505,200 @@ func (x *ExecuteQuorumRecoveryResponse) GetConfigChainSeqno() uint64 {
 	return 0
 }
 
+// ExportSneakernetPackRequest starts streaming a sneakernet pack from this Space.
+type ExportSneakernetPackRequest struct {
+	unknownFields []byte
+	// SinceRef optionally names the receiver's frontier (hex config hash or
+	// blocks:<hex,...>) for incremental export.
+	SinceRef string `protobuf:"bytes,1,opt,name=since_ref,json=sinceRef,proto3" json:"sinceRef,omitempty"`
+}
+
+func (x *ExportSneakernetPackRequest) Reset() {
+	*x = ExportSneakernetPackRequest{}
+}
+
+func (*ExportSneakernetPackRequest) ProtoMessage() {}
+
+func (x *ExportSneakernetPackRequest) GetSinceRef() string {
+	if x != nil {
+		return x.SinceRef
+	}
+	return ""
+}
+
+// ExportSneakernetPackResponse carries either a pack archive byte chunk or the
+// final verified manifest summary on the last frame.
+type ExportSneakernetPackResponse struct {
+	unknownFields []byte
+	// Chunk is the next sequential slice of the .swpack archive bytes.
+	Chunk []byte `protobuf:"bytes,1,opt,name=chunk,proto3" json:"chunk,omitempty"`
+	// Manifest is set on the final frame once the pack finishes streaming.
+	Manifest *sobject.SOSneakernetPackManifest `protobuf:"bytes,2,opt,name=manifest,proto3" json:"manifest,omitempty"`
+	// BytesWritten is the total archive byte length, set on the final frame.
+	BytesWritten uint64 `protobuf:"varint,3,opt,name=bytes_written,json=bytesWritten,proto3" json:"bytesWritten,omitempty"`
+}
+
+func (x *ExportSneakernetPackResponse) Reset() {
+	*x = ExportSneakernetPackResponse{}
+}
+
+func (*ExportSneakernetPackResponse) ProtoMessage() {}
+
+func (x *ExportSneakernetPackResponse) GetChunk() []byte {
+	if x != nil {
+		return x.Chunk
+	}
+	return nil
+}
+
+func (x *ExportSneakernetPackResponse) GetManifest() *sobject.SOSneakernetPackManifest {
+	if x != nil {
+		return x.Manifest
+	}
+	return nil
+}
+
+func (x *ExportSneakernetPackResponse) GetBytesWritten() uint64 {
+	if x != nil {
+		return x.BytesWritten
+	}
+	return 0
+}
+
+// ImportSneakernetPackRequest streams sequential chunks of an untrusted .swpack archive.
+type ImportSneakernetPackRequest struct {
+	unknownFields []byte
+	// Chunk is the next sequential slice of the .swpack archive bytes.
+	Chunk []byte `protobuf:"bytes,1,opt,name=chunk,proto3" json:"chunk,omitempty"`
+}
+
+func (x *ImportSneakernetPackRequest) Reset() {
+	*x = ImportSneakernetPackRequest{}
+}
+
+func (*ImportSneakernetPackRequest) ProtoMessage() {}
+
+func (x *ImportSneakernetPackRequest) GetChunk() []byte {
+	if x != nil {
+		return x.Chunk
+	}
+	return nil
+}
+
+// ImportSneakernetPackResponse summarizes a verified sneakernet pack import.
+type ImportSneakernetPackResponse struct {
+	unknownFields []byte
+	// Manifest is the verified manifest from the imported pack.
+	Manifest *sobject.SOSneakernetPackManifest `protobuf:"bytes,1,opt,name=manifest,proto3" json:"manifest,omitempty"`
+	// BlocksImported is the number of verified blocks staged from the pack.
+	BlocksImported uint64 `protobuf:"varint,2,opt,name=blocks_imported,json=blocksImported,proto3" json:"blocksImported,omitempty"`
+	// OpsInState is the number of operations in the accepted Space state.
+	OpsInState uint64 `protobuf:"varint,3,opt,name=ops_in_state,json=opsInState,proto3" json:"opsInState,omitempty"`
+}
+
+func (x *ImportSneakernetPackResponse) Reset() {
+	*x = ImportSneakernetPackResponse{}
+}
+
+func (*ImportSneakernetPackResponse) ProtoMessage() {}
+
+func (x *ImportSneakernetPackResponse) GetManifest() *sobject.SOSneakernetPackManifest {
+	if x != nil {
+		return x.Manifest
+	}
+	return nil
+}
+
+func (x *ImportSneakernetPackResponse) GetBlocksImported() uint64 {
+	if x != nil {
+		return x.BlocksImported
+	}
+	return 0
+}
+
+func (x *ImportSneakernetPackResponse) GetOpsInState() uint64 {
+	if x != nil {
+		return x.OpsInState
+	}
+	return 0
+}
+
+// GetSneakernetPackStatusRequest inspects this Space's sneakernet pack frontier.
+type GetSneakernetPackStatusRequest struct {
+	unknownFields []byte
+}
+
+func (x *GetSneakernetPackStatusRequest) Reset() {
+	*x = GetSneakernetPackStatusRequest{}
+}
+
+func (*GetSneakernetPackStatusRequest) ProtoMessage() {}
+
+// GetSneakernetPackStatusResponse reports this Space's current pack frontier.
+type GetSneakernetPackStatusResponse struct {
+	unknownFields []byte
+	// SharedObjectId is this Space's SharedObject ID.
+	SharedObjectId string `protobuf:"bytes,1,opt,name=shared_object_id,json=sharedObjectId,proto3" json:"sharedObjectId,omitempty"`
+	// ConfigChainSeqno is the current config chain sequence number.
+	ConfigChainSeqno uint64 `protobuf:"varint,2,opt,name=config_chain_seqno,json=configChainSeqno,proto3" json:"configChainSeqno,omitempty"`
+	// HeadConfigHash is the current config chain head hash.
+	HeadConfigHash []byte `protobuf:"bytes,3,opt,name=head_config_hash,json=headConfigHash,proto3" json:"headConfigHash,omitempty"`
+	// OpCount is the number of operations in the current Space state.
+	OpCount uint64 `protobuf:"varint,4,opt,name=op_count,json=opCount,proto3" json:"opCount,omitempty"`
+	// BlockCount is the number of reachable World blocks in this Space.
+	BlockCount uint64 `protobuf:"varint,5,opt,name=block_count,json=blockCount,proto3" json:"blockCount,omitempty"`
+	// FrontierRef is a blocks:<hex,...> frontier string suitable for --since.
+	FrontierRef string `protobuf:"bytes,6,opt,name=frontier_ref,json=frontierRef,proto3" json:"frontierRef,omitempty"`
+}
+
+func (x *GetSneakernetPackStatusResponse) Reset() {
+	*x = GetSneakernetPackStatusResponse{}
+}
+
+func (*GetSneakernetPackStatusResponse) ProtoMessage() {}
+
+func (x *GetSneakernetPackStatusResponse) GetSharedObjectId() string {
+	if x != nil {
+		return x.SharedObjectId
+	}
+	return ""
+}
+
+func (x *GetSneakernetPackStatusResponse) GetConfigChainSeqno() uint64 {
+	if x != nil {
+		return x.ConfigChainSeqno
+	}
+	return 0
+}
+
+func (x *GetSneakernetPackStatusResponse) GetHeadConfigHash() []byte {
+	if x != nil {
+		return x.HeadConfigHash
+	}
+	return nil
+}
+
+func (x *GetSneakernetPackStatusResponse) GetOpCount() uint64 {
+	if x != nil {
+		return x.OpCount
+	}
+	return 0
+}
+
+func (x *GetSneakernetPackStatusResponse) GetBlockCount() uint64 {
+	if x != nil {
+		return x.BlockCount
+	}
+	return 0
+}
+
+func (x *GetSneakernetPackStatusResponse) GetFrontierRef() string {
+	if x != nil {
+		return x.FrontierRef
+	}
+	return ""
+}
+
 func (m *BuildSpacePluginRequest) CloneVT() *BuildSpacePluginRequest {
 	if m == nil {
 		return (*BuildSpacePluginRequest)(nil)
@@ -3706,6 +3900,110 @@ func (m *ExecuteQuorumRecoveryResponse) CloneVT() *ExecuteQuorumRecoveryResponse
 }
 
 func (m *ExecuteQuorumRecoveryResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ExportSneakernetPackRequest) CloneVT() *ExportSneakernetPackRequest {
+	if m == nil {
+		return (*ExportSneakernetPackRequest)(nil)
+	}
+	r := new(ExportSneakernetPackRequest)
+	r.SinceRef = m.SinceRef
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ExportSneakernetPackRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ExportSneakernetPackResponse) CloneVT() *ExportSneakernetPackResponse {
+	if m == nil {
+		return (*ExportSneakernetPackResponse)(nil)
+	}
+	r := new(ExportSneakernetPackResponse)
+	r.BytesWritten = m.BytesWritten
+	r.Chunk = protobuf_go_lite.CloneBytes(m.Chunk)
+	r.Manifest = protobuf_go_lite.CloneVTValue(m.Manifest)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ExportSneakernetPackResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ImportSneakernetPackRequest) CloneVT() *ImportSneakernetPackRequest {
+	if m == nil {
+		return (*ImportSneakernetPackRequest)(nil)
+	}
+	r := new(ImportSneakernetPackRequest)
+	r.Chunk = protobuf_go_lite.CloneBytes(m.Chunk)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ImportSneakernetPackRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ImportSneakernetPackResponse) CloneVT() *ImportSneakernetPackResponse {
+	if m == nil {
+		return (*ImportSneakernetPackResponse)(nil)
+	}
+	r := new(ImportSneakernetPackResponse)
+	r.BlocksImported = m.BlocksImported
+	r.OpsInState = m.OpsInState
+	r.Manifest = protobuf_go_lite.CloneVTValue(m.Manifest)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ImportSneakernetPackResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *GetSneakernetPackStatusRequest) CloneVT() *GetSneakernetPackStatusRequest {
+	if m == nil {
+		return (*GetSneakernetPackStatusRequest)(nil)
+	}
+	r := new(GetSneakernetPackStatusRequest)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *GetSneakernetPackStatusRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *GetSneakernetPackStatusResponse) CloneVT() *GetSneakernetPackStatusResponse {
+	if m == nil {
+		return (*GetSneakernetPackStatusResponse)(nil)
+	}
+	r := new(GetSneakernetPackStatusResponse)
+	r.SharedObjectId = m.SharedObjectId
+	r.ConfigChainSeqno = m.ConfigChainSeqno
+	r.OpCount = m.OpCount
+	r.BlockCount = m.BlockCount
+	r.FrontierRef = m.FrontierRef
+	r.HeadConfigHash = protobuf_go_lite.CloneBytes(m.HeadConfigHash)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *GetSneakernetPackStatusResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -5383,6 +5681,150 @@ func (this *ExecuteQuorumRecoveryResponse) EqualVT(that *ExecuteQuorumRecoveryRe
 
 func (this *ExecuteQuorumRecoveryResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*ExecuteQuorumRecoveryResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ExportSneakernetPackRequest) EqualVT(that *ExportSneakernetPackRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.SinceRef != that.SinceRef {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ExportSneakernetPackRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ExportSneakernetPackRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ExportSneakernetPackResponse) EqualVT(that *ExportSneakernetPackResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Chunk, that.Chunk) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Manifest, that.Manifest) {
+		return false
+	}
+	if this.BytesWritten != that.BytesWritten {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ExportSneakernetPackResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ExportSneakernetPackResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ImportSneakernetPackRequest) EqualVT(that *ImportSneakernetPackRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Chunk, that.Chunk) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ImportSneakernetPackRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ImportSneakernetPackRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ImportSneakernetPackResponse) EqualVT(that *ImportSneakernetPackResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Manifest, that.Manifest) {
+		return false
+	}
+	if this.BlocksImported != that.BlocksImported {
+		return false
+	}
+	if this.OpsInState != that.OpsInState {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ImportSneakernetPackResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ImportSneakernetPackResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *GetSneakernetPackStatusRequest) EqualVT(that *GetSneakernetPackStatusRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *GetSneakernetPackStatusRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*GetSneakernetPackStatusRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *GetSneakernetPackStatusResponse) EqualVT(that *GetSneakernetPackStatusResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.SharedObjectId != that.SharedObjectId {
+		return false
+	}
+	if this.ConfigChainSeqno != that.ConfigChainSeqno {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.HeadConfigHash, that.HeadConfigHash) {
+		return false
+	}
+	if this.OpCount != that.OpCount {
+		return false
+	}
+	if this.BlockCount != that.BlockCount {
+		return false
+	}
+	if this.FrontierRef != that.FrontierRef {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *GetSneakernetPackStatusResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*GetSneakernetPackStatusResponse)
 	if !ok {
 		return false
 	}
@@ -9481,6 +9923,326 @@ func (x *ExecuteQuorumRecoveryResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the ExportSneakernetPackRequest message to JSON.
+func (x *ExportSneakernetPackRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.SinceRef != "" || s.HasField("sinceRef") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sinceRef")
+		s.WriteString(x.SinceRef)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ExportSneakernetPackRequest to JSON.
+func (x *ExportSneakernetPackRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ExportSneakernetPackRequest message from JSON.
+func (x *ExportSneakernetPackRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "since_ref", "sinceRef":
+			s.AddField("since_ref")
+			x.SinceRef = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ExportSneakernetPackRequest from JSON.
+func (x *ExportSneakernetPackRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ExportSneakernetPackResponse message to JSON.
+func (x *ExportSneakernetPackResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Chunk) > 0 || s.HasField("chunk") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("chunk")
+		s.WriteBytes(x.Chunk)
+	}
+	if x.Manifest != nil || s.HasField("manifest") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("manifest")
+		x.Manifest.MarshalProtoJSON(s.WithField("manifest"))
+	}
+	if x.BytesWritten != 0 || s.HasField("bytesWritten") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("bytesWritten")
+		s.WriteUint64(x.BytesWritten)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ExportSneakernetPackResponse to JSON.
+func (x *ExportSneakernetPackResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ExportSneakernetPackResponse message from JSON.
+func (x *ExportSneakernetPackResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "chunk":
+			s.AddField("chunk")
+			x.Chunk = s.ReadBytes()
+		case "manifest":
+			if s.ReadNil() {
+				x.Manifest = nil
+				return
+			}
+			x.Manifest = &sobject.SOSneakernetPackManifest{}
+			x.Manifest.UnmarshalProtoJSON(s.WithField("manifest", true))
+		case "bytes_written", "bytesWritten":
+			s.AddField("bytes_written")
+			x.BytesWritten = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ExportSneakernetPackResponse from JSON.
+func (x *ExportSneakernetPackResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ImportSneakernetPackRequest message to JSON.
+func (x *ImportSneakernetPackRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Chunk) > 0 || s.HasField("chunk") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("chunk")
+		s.WriteBytes(x.Chunk)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ImportSneakernetPackRequest to JSON.
+func (x *ImportSneakernetPackRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ImportSneakernetPackRequest message from JSON.
+func (x *ImportSneakernetPackRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "chunk":
+			s.AddField("chunk")
+			x.Chunk = s.ReadBytes()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ImportSneakernetPackRequest from JSON.
+func (x *ImportSneakernetPackRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ImportSneakernetPackResponse message to JSON.
+func (x *ImportSneakernetPackResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Manifest != nil || s.HasField("manifest") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("manifest")
+		x.Manifest.MarshalProtoJSON(s.WithField("manifest"))
+	}
+	if x.BlocksImported != 0 || s.HasField("blocksImported") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("blocksImported")
+		s.WriteUint64(x.BlocksImported)
+	}
+	if x.OpsInState != 0 || s.HasField("opsInState") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("opsInState")
+		s.WriteUint64(x.OpsInState)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ImportSneakernetPackResponse to JSON.
+func (x *ImportSneakernetPackResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ImportSneakernetPackResponse message from JSON.
+func (x *ImportSneakernetPackResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "manifest":
+			if s.ReadNil() {
+				x.Manifest = nil
+				return
+			}
+			x.Manifest = &sobject.SOSneakernetPackManifest{}
+			x.Manifest.UnmarshalProtoJSON(s.WithField("manifest", true))
+		case "blocks_imported", "blocksImported":
+			s.AddField("blocks_imported")
+			x.BlocksImported = s.ReadUint64()
+		case "ops_in_state", "opsInState":
+			s.AddField("ops_in_state")
+			x.OpsInState = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ImportSneakernetPackResponse from JSON.
+func (x *ImportSneakernetPackResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the GetSneakernetPackStatusRequest message to JSON.
+func (x *GetSneakernetPackStatusRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the GetSneakernetPackStatusRequest to JSON.
+func (x *GetSneakernetPackStatusRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the GetSneakernetPackStatusRequest message from JSON.
+func (x *GetSneakernetPackStatusRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the GetSneakernetPackStatusRequest from JSON.
+func (x *GetSneakernetPackStatusRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the GetSneakernetPackStatusResponse message to JSON.
+func (x *GetSneakernetPackStatusResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.SharedObjectId != "" || s.HasField("sharedObjectId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sharedObjectId")
+		s.WriteString(x.SharedObjectId)
+	}
+	if x.ConfigChainSeqno != 0 || s.HasField("configChainSeqno") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("configChainSeqno")
+		s.WriteUint64(x.ConfigChainSeqno)
+	}
+	if len(x.HeadConfigHash) > 0 || s.HasField("headConfigHash") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("headConfigHash")
+		s.WriteBytes(x.HeadConfigHash)
+	}
+	if x.OpCount != 0 || s.HasField("opCount") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("opCount")
+		s.WriteUint64(x.OpCount)
+	}
+	if x.BlockCount != 0 || s.HasField("blockCount") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("blockCount")
+		s.WriteUint64(x.BlockCount)
+	}
+	if x.FrontierRef != "" || s.HasField("frontierRef") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("frontierRef")
+		s.WriteString(x.FrontierRef)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the GetSneakernetPackStatusResponse to JSON.
+func (x *GetSneakernetPackStatusResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the GetSneakernetPackStatusResponse message from JSON.
+func (x *GetSneakernetPackStatusResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "shared_object_id", "sharedObjectId":
+			s.AddField("shared_object_id")
+			x.SharedObjectId = s.ReadString()
+		case "config_chain_seqno", "configChainSeqno":
+			s.AddField("config_chain_seqno")
+			x.ConfigChainSeqno = s.ReadUint64()
+		case "head_config_hash", "headConfigHash":
+			s.AddField("head_config_hash")
+			x.HeadConfigHash = s.ReadBytes()
+		case "op_count", "opCount":
+			s.AddField("op_count")
+			x.OpCount = s.ReadUint64()
+		case "block_count", "blockCount":
+			s.AddField("block_count")
+			x.BlockCount = s.ReadUint64()
+		case "frontier_ref", "frontierRef":
+			s.AddField("frontier_ref")
+			x.FrontierRef = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the GetSneakernetPackStatusResponse from JSON.
+func (x *GetSneakernetPackStatusResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *BuildSpacePluginRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -12690,6 +13452,278 @@ func (m *ExecuteQuorumRecoveryResponse) MarshalToSizedBufferVT(dAtA []byte) (int
 	return len(dAtA) - i, nil
 }
 
+func (m *ExportSneakernetPackRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ExportSneakernetPackRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ExportSneakernetPackRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.SinceRef) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SinceRef)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ExportSneakernetPackResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ExportSneakernetPackResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ExportSneakernetPackResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.BytesWritten != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BytesWritten))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Manifest != nil {
+		size, err := m.Manifest.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Chunk) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Chunk)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ImportSneakernetPackRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ImportSneakernetPackRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ImportSneakernetPackRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Chunk) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Chunk)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ImportSneakernetPackResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ImportSneakernetPackResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ImportSneakernetPackResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.OpsInState != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.OpsInState))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.BlocksImported != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BlocksImported))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Manifest != nil {
+		size, err := m.Manifest.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *GetSneakernetPackStatusRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *GetSneakernetPackStatusRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *GetSneakernetPackStatusRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *GetSneakernetPackStatusResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *GetSneakernetPackStatusResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *GetSneakernetPackStatusResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.FrontierRef) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.FrontierRef)
+		i--
+		dAtA[i] = 0x32
+	}
+	if m.BlockCount != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BlockCount))
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.OpCount != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.OpCount))
+		i--
+		dAtA[i] = 0x20
+	}
+	if len(m.HeadConfigHash) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.HeadConfigHash)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.ConfigChainSeqno != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ConfigChainSeqno))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.SharedObjectId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SharedObjectId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *BuildSpacePluginRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -13605,6 +14639,86 @@ func (m *ExecuteQuorumRecoveryResponse) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.SharesAvailable)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.SharesNeeded)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.ConfigChainSeqno)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ExportSneakernetPackRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SinceRef)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ExportSneakernetPackResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Chunk)
+	if m.Manifest != nil {
+		l = m.Manifest.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.BytesWritten)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ImportSneakernetPackRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Chunk)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ImportSneakernetPackResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Manifest != nil {
+		l = m.Manifest.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.BlocksImported)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.OpsInState)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *GetSneakernetPackStatusRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *GetSneakernetPackStatusResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SharedObjectId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ConfigChainSeqno)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.HeadConfigHash)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.OpCount)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.BlockCount)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.FrontierRef)
 	n += len(m.unknownFields)
 	return n
 }
@@ -15335,6 +16449,140 @@ func (x *ExecuteQuorumRecoveryResponse) MarshalProtoText() string {
 }
 
 func (x *ExecuteQuorumRecoveryResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ExportSneakernetPackRequest) MarshalProtoText() string {
+	if x == nil {
+		return "ExportSneakernetPackRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ExportSneakernetPackRequest")
+	if x.SinceRef != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "since_ref")
+		protobuf_go_lite.TextWriteString(&sb, x.SinceRef)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ExportSneakernetPackRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ExportSneakernetPackResponse) MarshalProtoText() string {
+	if x == nil {
+		return "ExportSneakernetPackResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ExportSneakernetPackResponse")
+	if len(x.Chunk) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "chunk")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Chunk)
+	}
+	if x.Manifest != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "manifest")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Manifest)
+	}
+	if x.BytesWritten != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "bytes_written")
+		protobuf_go_lite.TextWriteUint(&sb, x.BytesWritten)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ExportSneakernetPackResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ImportSneakernetPackRequest) MarshalProtoText() string {
+	if x == nil {
+		return "ImportSneakernetPackRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ImportSneakernetPackRequest")
+	if len(x.Chunk) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "chunk")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Chunk)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ImportSneakernetPackRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ImportSneakernetPackResponse) MarshalProtoText() string {
+	if x == nil {
+		return "ImportSneakernetPackResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ImportSneakernetPackResponse")
+	if x.Manifest != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "manifest")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Manifest)
+	}
+	if x.BlocksImported != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "blocks_imported")
+		protobuf_go_lite.TextWriteUint(&sb, x.BlocksImported)
+	}
+	if x.OpsInState != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "ops_in_state")
+		protobuf_go_lite.TextWriteUint(&sb, x.OpsInState)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ImportSneakernetPackResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *GetSneakernetPackStatusRequest) MarshalProtoText() string {
+	if x == nil {
+		return "GetSneakernetPackStatusRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "GetSneakernetPackStatusRequest")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *GetSneakernetPackStatusRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *GetSneakernetPackStatusResponse) MarshalProtoText() string {
+	if x == nil {
+		return "GetSneakernetPackStatusResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "GetSneakernetPackStatusResponse")
+	if x.SharedObjectId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "shared_object_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SharedObjectId)
+	}
+	if x.ConfigChainSeqno != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "config_chain_seqno")
+		protobuf_go_lite.TextWriteUint(&sb, x.ConfigChainSeqno)
+	}
+	if len(x.HeadConfigHash) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "head_config_hash")
+		protobuf_go_lite.TextWriteBytes(&sb, x.HeadConfigHash)
+	}
+	if x.OpCount != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "op_count")
+		protobuf_go_lite.TextWriteUint(&sb, x.OpCount)
+	}
+	if x.BlockCount != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "block_count")
+		protobuf_go_lite.TextWriteUint(&sb, x.BlockCount)
+	}
+	if x.FrontierRef != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "frontier_ref")
+		protobuf_go_lite.TextWriteString(&sb, x.FrontierRef)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *GetSneakernetPackStatusResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -20048,6 +21296,402 @@ func (m *ExecuteQuorumRecoveryResponse) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ExportSneakernetPackRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ExportSneakernetPackRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ExportSneakernetPackRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SinceRef", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SinceRef = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ExportSneakernetPackResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ExportSneakernetPackResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ExportSneakernetPackResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Chunk", wireType)
+			}
+			m.Chunk, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Chunk, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Manifest", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Manifest == nil {
+				m.Manifest = &sobject.SOSneakernetPackManifest{}
+			}
+			if err := m.Manifest.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BytesWritten", wireType)
+			}
+			m.BytesWritten = 0
+			m.BytesWritten, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ImportSneakernetPackRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ImportSneakernetPackRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ImportSneakernetPackRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Chunk", wireType)
+			}
+			m.Chunk, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Chunk, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ImportSneakernetPackResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ImportSneakernetPackResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ImportSneakernetPackResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Manifest", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Manifest == nil {
+				m.Manifest = &sobject.SOSneakernetPackManifest{}
+			}
+			if err := m.Manifest.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BlocksImported", wireType)
+			}
+			m.BlocksImported = 0
+			m.BlocksImported, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OpsInState", wireType)
+			}
+			m.OpsInState = 0
+			m.OpsInState, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *GetSneakernetPackStatusRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: GetSneakernetPackStatusRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: GetSneakernetPackStatusRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *GetSneakernetPackStatusResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: GetSneakernetPackStatusResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: GetSneakernetPackStatusResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SharedObjectId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SharedObjectId = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ConfigChainSeqno", wireType)
+			}
+			m.ConfigChainSeqno = 0
+			m.ConfigChainSeqno, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HeadConfigHash", wireType)
+			}
+			m.HeadConfigHash, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.HeadConfigHash, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OpCount", wireType)
+			}
+			m.OpCount = 0
+			m.OpCount, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BlockCount", wireType)
+			}
+			m.BlockCount = 0
+			m.BlockCount, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FrontierRef", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.FrontierRef = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
