@@ -222,12 +222,13 @@ GO_PKG_DIRS
 	if [ "$#" -gt 0 ]; then
 		list_out=$(mktemp)
 		list_err=$(mktemp)
-		GOFLAGS="-mod=mod" go list -e -f '{{.Dir}}	{{if .Error}}{{.Error.Err}}{{end}}' "$@" >"$list_out" 2>"$list_err" || true
+		GOFLAGS="-mod=mod" go list -e -f '{{.Dir}}	{{if .Module}}{{.Module.Dir}}{{end}}	{{if .Error}}{{.Error.Err}}{{end}}' "$@" >"$list_out" 2>"$list_err" || true
 		set --
-		while IFS='	' read -r pkg_abs pkg_err; do
+		while IFS='	' read -r pkg_abs mod_dir pkg_err; do
 			[ -n "$pkg_abs" ] || continue
 			if [ -z "$pkg_err" ]; then
-				rel=${pkg_abs#"$root_dir"}
+				strip_dir=${mod_dir:-$root_dir}
+				rel=${pkg_abs#"$strip_dir"}
 				rel=${rel#/}
 				if [ -z "$rel" ]; then
 					set -- "$@" "."
