@@ -5192,6 +5192,16 @@
           "protoFiles": [
             "web/object/object.proto"
           ]
+        },
+        "github.com/s4wave/spacewave/web/style/theme": {
+          "hash": "66b565372714c7312116126a8d97953e6e54e2b0f01c8e4317d41e31ca99f12c",
+          "generatedFiles": [
+            "web/style/theme/theme.pb.go",
+            "web/style/theme/theme.pb.ts"
+          ],
+          "protoFiles": [
+            "web/style/theme/theme.proto"
+          ]
         }
       }
     },

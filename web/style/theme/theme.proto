@@ -1,6 +1,8 @@
 syntax = "proto3";
 package s4wave.web.style.theme;
 
+option go_package = "github.com/s4wave/spacewave/web/style/theme;theme";
+
 // ThemePreset selects one of the built-in CSS [data-theme] token presets.
 enum ThemePreset {
   // ThemePreset_DARK is the default warm near-black Spacewave theme.
