@@ -25,6 +25,8 @@ export interface TreeProps<T = void> {
   // from useTreeState.
   state: TreeStateHandle
   placeholder?: React.ReactNode
+  // label names the tree for assistive technology.
+  label?: string
   className?: string
   onRowDefaultAction?: (nodes: TreeNode<T>[]) => void
   onRowContextMenu?: (node: TreeNode<T>, event: React.MouseEvent) => void
@@ -65,6 +67,7 @@ type TreeListRowProps<T> = Pick<
 > & {
   rows: TreeRowEntry<T>[]
   state: TreeState
+  actionSlots: number
 }
 
 // TreeListRow renders the row at index inside the list's positioned slot.
@@ -73,6 +76,7 @@ function TreeListRow<T>({
   style,
   rows,
   state,
+  actionSlots,
   onRowDefaultAction,
   onRowContextMenu,
   onRowDragStart,
@@ -87,6 +91,7 @@ function TreeListRow<T>({
         isSelected={state.selectedIds.has(node.id)}
         isFocused={state.focusedId === node.id}
         isExpanded={state.expandedIds.has(node.id)}
+        actionSlots={actionSlots}
         onRowDefaultAction={onRowDefaultAction}
         onRowContextMenu={onRowContextMenu}
         onRowDragStart={onRowDragStart}
@@ -111,6 +116,7 @@ export function Tree<T>({
   nodes,
   state: [storedState, update],
   placeholder,
+  label = 'Tree navigation',
   className,
   onRowDefaultAction,
   onRowContextMenu,
@@ -124,6 +130,10 @@ export function Tree<T>({
   const rows = useMemo(
     () => flattenTree(nodes, state.expandedIds),
     [nodes, state.expandedIds],
+  )
+  const actionSlots = useMemo(
+    () => rows.reduce((n, { node }) => Math.max(n, node.icons?.length ?? 0), 0),
+    [rows],
   )
 
   // Handlers read the latest nodes, rows, and state through refs, so they stay
@@ -161,7 +171,9 @@ export function Tree<T>({
 
       switch (key) {
         case 'Enter': {
-          if (focusedNode) {
+          if (focusedNode?.onActivate) {
+            focusedNode.onActivate()
+          } else if (focusedNode) {
             dispatch({ type: 'SELECT_NODE', id: focusedNode.id })
             if (onRowDefaultAction) {
               const selectedNodes = Array.from(state.selectedIds).flatMap(
@@ -318,11 +330,19 @@ export function Tree<T>({
     (): TreeListRowProps<T> => ({
       rows,
       state,
+      actionSlots,
       onRowDefaultAction,
       onRowContextMenu,
       onRowDragStart: handleRowDragStart,
     }),
-    [rows, state, onRowDefaultAction, onRowContextMenu, handleRowDragStart],
+    [
+      rows,
+      state,
+      actionSlots,
+      onRowDefaultAction,
+      onRowContextMenu,
+      handleRowDragStart,
+    ],
   )
 
   return (
@@ -335,7 +355,7 @@ export function Tree<T>({
           )}
           role="tree"
           tabIndex={state.focusedId != null ? -1 : 0}
-          aria-label="Tree navigation"
+          aria-label={label}
           aria-multiselectable="true"
           aria-orientation="vertical"
           onFocus={(e) => {
