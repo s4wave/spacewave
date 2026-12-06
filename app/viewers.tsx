@@ -5,21 +5,25 @@ import { getBaseObjectViewers } from '@s4wave/web/sdk/app/base-viewers.js'
 import { createViewerCatalog } from '@s4wave/web/sdk/app/viewer-catalog.js'
 import { getViewersForType } from '@s4wave/web/hooks/useViewerRegistry.js'
 
+const loadDriveViewer = () => import('@s4wave/app/unixfs/DriveViewer.js')
+const loadGitRepoViewer = () => import('@s4wave/app/git/GitRepoViewer.js')
+const loadCanvasViewer = () =>
+  import('@s4wave/app/canvas/viewer/CanvasViewer.js')
+
+const quickstartViewerPreloaders: Record<string, () => Promise<unknown>> = {
+  drive: loadDriveViewer,
+  git: loadGitRepoViewer,
+  canvas: loadCanvasViewer,
+}
+
 // Viewer metadata is available synchronously. Implementations load only when
 // ObjectViewerContent renders them within its existing Suspense boundary.
 // preloadQuickstartViewer warms the primary viewer chunk while quickstart
 // session and space setup run on the worker thread.
 export function preloadQuickstartViewer(quickstartId: string): void {
-  switch (quickstartId) {
-    case 'drive':
-      void import('@s4wave/app/unixfs/DriveViewer.js').catch(() => {})
-      break
-    case 'git':
-      void import('@s4wave/app/git/GitRepoViewer.js').catch(() => {})
-      break
-    case 'canvas':
-      void import('@s4wave/app/canvas/viewer/CanvasViewer.js').catch(() => {})
-      break
+  const load = quickstartViewerPreloaders[quickstartId]
+  if (load) {
+    void load().catch(() => {})
   }
 }
 
@@ -31,7 +35,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     category: 'Files',
     requiresObjectState: false,
     component: lazy(() =>
-      import('@s4wave/app/unixfs/DriveViewer.js').then((module) => ({
+      loadDriveViewer().then((module) => ({
         default: module.DriveViewer,
       })),
     ),
@@ -54,7 +58,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     name: 'Git Repo',
     category: 'Code',
     component: lazy(() =>
-      import('@s4wave/app/git/GitRepoViewer.js').then((module) => ({
+      loadGitRepoViewer().then((module) => ({
         default: module.GitRepoViewer,
       })),
     ),
@@ -77,7 +81,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     category: 'Layout',
     disablePadding: true,
     component: lazy(() =>
-      import('@s4wave/app/canvas/viewer/CanvasViewer.js').then((module) => ({
+      loadCanvasViewer().then((module) => ({
         default: module.CanvasViewer,
       })),
     ),

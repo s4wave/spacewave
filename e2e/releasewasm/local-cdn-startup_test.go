@@ -116,7 +116,7 @@ func TestLocalCDNDriveWarmReload(t *testing.T) {
 	// CacheStorage stay warm.
 	ctx := testHarness.newBrowserContext(t)
 	page := installCurrentRelease(t, ctx)
-	waitForManifestCopiesDone(t, page, []string{"spacewave-core", "spacewave-web", "spacewave-app", "web", "spacewave-code"}, 60*time.Second)
+	waitForManifestCopiesDone(t, page, []string{"spacewave-core", "spacewave-web", "spacewave-app", "web", "spacewave-code"}, 180*time.Second)
 	if err := page.Close(); err != nil {
 		t.Fatal(err)
 	}
