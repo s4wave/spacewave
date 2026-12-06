@@ -250,8 +250,8 @@ func (t *Tx) Commit(ctx context.Context) error {
 func (t *Tx) Discard() {
 	lkr := t.rmtx.Locker()
 	lkr.Lock()
+	defer lkr.Unlock()
 	t.state.Discard()
-	lkr.Unlock()
 }
 
 // locked runs fn under the read lock, or under the write lock when write is

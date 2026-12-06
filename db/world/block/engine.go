@@ -1725,10 +1725,13 @@ func (e *Engine) buildWorldStateForRoot(
 	return e.newWorldState(ctx, readOnly, root, store, holds, rootBlock)
 }
 
-// joinReleases returns a release running first and then next, which may be
-// nil.
+// joinReleases returns a release running first and then next. Either may be
+// nil, as the stage release of a read-only fork is.
 func joinReleases(first, next func()) func() {
-	if next == nil {
+	switch {
+	case first == nil:
+		return next
+	case next == nil:
 		return first
 	}
 	return func() {
