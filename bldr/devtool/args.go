@@ -22,6 +22,7 @@ type webStartMode string
 const (
 	webStartModeWasm     webStartMode = "wasm"
 	webStartModeGoScript webStartMode = "goscript"
+	webStartModeNative   webStartMode = "native"
 )
 
 // DevtoolArgs contains common flags for the dev tools.
@@ -92,6 +93,10 @@ type DevtoolArgs struct {
 	WebUseWasm bool
 	// WebUseGoScript compiles browser Go plugins with GoScript.
 	WebUseGoScript bool
+	// WebUseNative runs plugins in native mode while serving the UI over HTTP.
+	WebUseNative bool
+	// WebDaemonURL attaches native web dev mode to an existing native web listener URL.
+	WebDaemonURL string
 
 	// BuildCsv is the list of builds to build.
 	BuildCsv string
@@ -461,6 +466,20 @@ func (a *DevtoolArgs) BuildStartCommands() []*cli.Command {
 					Destination: &a.WebUseGoScript,
 					Value:       a.WebUseGoScript,
 				},
+				&cli.BoolFlag{
+					Name:        "native",
+					Usage:       "run plugins in native mode and serve the UI over HTTP",
+					EnvVars:     []string{"BLDR_WEB_NATIVE"},
+					Destination: &a.WebUseNative,
+					Value:       a.WebUseNative,
+				},
+				&cli.StringFlag{
+					Name:        "daemon-url",
+					Usage:       "attach native web mode to a running daemon web listener URL (e.g. from `spacewave web --full --print-url`)",
+					EnvVars:     []string{"BLDR_WEB_DAEMON_URL"},
+					Destination: &a.WebDaemonURL,
+					Value:       a.WebDaemonURL,
+				},
 			},
 			Action: func(c *cli.Context) error {
 				mode, err := a.resolveWebStartMode()
@@ -472,6 +491,8 @@ func (a *DevtoolArgs) BuildStartCommands() []*cli.Command {
 					return a.ExecuteWebGoScriptProject(c.Context)
 				case webStartModeWasm:
 					return a.ExecuteWebWasmProject(c.Context)
+				case webStartModeNative:
+					return a.ExecuteWebNativeProject(c.Context)
 				default:
 					return errors.New("unknown web start mode")
 				}
@@ -481,8 +502,25 @@ func (a *DevtoolArgs) BuildStartCommands() []*cli.Command {
 }
 
 func (a *DevtoolArgs) resolveWebStartMode() (webStartMode, error) {
-	if a.WebUseWasm && a.WebUseGoScript {
-		return "", errors.New("only one of --wasm or --goscript may be set")
+	// Count how many mutually exclusive web start modes were requested.
+	native := a.WebUseNative || a.WebDaemonURL != ""
+	selected := 0
+	if a.WebUseWasm {
+		selected++
+	}
+	if a.WebUseGoScript {
+		selected++
+	}
+	if native {
+		selected++
+	}
+
+	// Reject conflicting mode flags and return the selected start mode.
+	if selected > 1 {
+		return "", errors.New("only one of --wasm, --goscript, or --native/--daemon-url may be set")
+	}
+	if native {
+		return webStartModeNative, nil
 	}
 	if a.WebUseWasm {
 		return webStartModeWasm, nil

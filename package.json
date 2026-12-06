@@ -56,6 +56,7 @@
     "start:desktop": "bun run bldr -- start desktop",
     "start:desktop:release": "bun run build:release:desktop && cd ./.bldr/build/desktop/$(go env GOOS)/$(go env GOARCH)/spacewave-dist/dist && ./spacewave",
     "start:web": "bun run bldr -- --minify-entrypoint=false start web",
+    "start:web:native": "bun run bldr -- --minify-entrypoint=false start web --native",
     "start:web:wasm": "bun run bldr -- --log-level debug --minify-entrypoint=false start web --wasm",
     "start:web:goscript": "bun run bldr -- --log-level debug --minify-entrypoint=false start web --goscript",
     "start:web:wasm:browser": "bun scripts/start-web-wasm-browser.js",
