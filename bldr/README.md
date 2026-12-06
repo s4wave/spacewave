@@ -11,9 +11,12 @@ The bundler can deploy to many target environments:
 - **CLI**: client interfaces on the command line.
 - **Daemon/Cloud**: running as a native Go process.
 - **Native**: supports Electron and/or OS-provided web views.
-- **Firmware**: embedded devices (using TinyGo).
-- **Mobile**: using the gomobile tool.
-- **Web Browser**: using WebAssembly and WebWorkers.
+- **Cloudflare Workers**: Go compiled with GoScript for the Workers runtime.
+- **Web Browser**: Go compiled to TypeScript with [GoScript], running in
+  WebWorkers and SharedWorkers.
+
+There is no native mobile target yet. On phones the web app switches to a phone
+layout, selected by the `usePhoneShell` hook (`web/hooks/usePhoneShell.ts`).
 
 Uses the Aperture Robotics stack to implement a full peer-to-peer application:
 
@@ -22,7 +25,7 @@ Uses the Aperture Robotics stack to implement a full peer-to-peer application:
 - [Hydra]: storage engine with advanced p2p block-graph structures.
 - [Identity] and [Auth]: public-key identity and key derivation.
 - [staRPC]: bi-directional streaming RPCs between TypeScript and Go.
-- [rGraphQL]: live-updating streaming GraphQL requests w/ lazy-loading.
+- [GoScript]: compiles Go packages to TypeScript for the browser.
 
 [ControllerBus]: https://github.com/aperturerobotics/controllerbus
 [Bifrost]: https://github.com/s4wave/spacewave/tree/master/net
@@ -30,7 +33,7 @@ Uses the Aperture Robotics stack to implement a full peer-to-peer application:
 [Identity]: https://github.com/s4wave/spacewave/identity
 [Auth]: https://github.com/s4wave/spacewave/auth
 [staRPC]: https://github.com/aperturerobotics/starpc
-[rGraphQL]: https://github.com/rgraphql/magellan
+[GoScript]: https://github.com/s4wave/goscript
 
 Supports advanced data structures (even in the web browser) including:
 
@@ -38,8 +41,8 @@ Supports advanced data structures (even in the web browser) including:
 - **File**: collection of written Ranges composed of Blobs of data.
 - **Git**: code revision tracking engine with go-git.
 - **Graph**: graph database w/ quads: `<subject, predicate, object, value>`
-- **Kvtx**: transactional key/value store (i.e. AVL tree).
-- **Sql**: SQL data store backed by GenjiDB or go-mysql-server.
+- **Kvtx**: transactional key/value store (Okra Merkle B-tree or IAVL tree).
+- **Sql**: SQL data store backed by go-mysql-server or SQLite.
 - **UnixFS**: directories, files, permissions, FUSE mounts.
 - **World**: key/value store coupled with a graph database + changelog.
 
@@ -63,6 +66,20 @@ The bldr developer tool has the following major command categories:
 
 The bldr developer tool uses Go and **esbuild** to bundle Go, JavaScript,
 TypeScript, and other assets into **Plugins**.
+
+### Go compilers
+
+Bldr picks a Go compiler per target platform (`bldr/util/gocompiler/compiler-mode.go`):
+
+- **Native** targets use the standard Go compiler.
+- **Web** and Cloudflare targets use **GoScript** by default: Go packages
+  compile to TypeScript and run as JavaScript in browser workers. GoScript is
+  the production browser runtime, and production browser builds do not use
+  WebAssembly.
+- A plugin's `goCompiler` setting (`GO_COMPILER_GO`, `GO_COMPILER_TINYGO`,
+  `GO_COMPILER_GOSCRIPT`) or the `BLDR_GO_COMPILER` environment variable
+  overrides the default. The standard Go and TinyGo WebAssembly modes remain
+  only as legacy comparison lanes.
 
 When a **Plugin** is loaded, its startup **ConfigSet** is applied, executing any
 configured startup controllers.
@@ -216,11 +233,11 @@ Here are some of the available ways to start bldr from the spacewave repo root:
 # start web application with GoScript browser Go plugins (loads web plugin via --plugins)
 bun run bldr:start:web
 
-# start web application with standard Go/WASM browser Go plugins
-bun run bldr:start:web:wasm
-
 # explicit alias for the default GoScript mode
 bun run bldr:start:web:goscript
+
+# legacy lane: standard Go/WASM browser Go plugins, for comparison only
+bun run bldr:start:web:wasm
 
 # start native application (loads web plugin via --plugins)
 bun run bldr:start:desktop
@@ -228,7 +245,7 @@ bun run bldr:start:desktop
 # start CLI application (loads bldr-demo-cli plugin via --plugins)
 bun run bldr:start:cli
 
-# build web (wasm) distribution bundle & serve
+# build web distribution bundle & serve
 bun run bldr:start:web:release
 
 # build release bundle for all platforms
@@ -297,19 +314,17 @@ Run unit tests:
 bun run bldr:test
 ```
 
-Run browser E2E tests (requires a web release build):
+Run browser E2E tests in headless Chromium (starts or reuses the dev server):
 
 ```bash
-# Build the web release bundle first
-bun run bldr:build:release:web
-
-# Run E2E tests in headless Chromium
 bun run bldr:test:e2e
 ```
 
-The E2E tests use Vitest browser mode with Playwright to test the full web
-release build, including service worker registration, SharedWorker
-initialization, and WASM runtime loading.
+The E2E tests use Playwright against the dev server, covering service worker
+registration, SharedWorker initialization, and runtime startup. The Playwright
+config still starts the legacy `start:web:wasm` lane. The GoScript browser
+runtime is covered by `bun run test:go:e2e:wasm:goscript`, whose path and
+environment variable keep their historical `wasm` names.
 
 ### VSCode Debugging
 

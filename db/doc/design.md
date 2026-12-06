@@ -17,17 +17,19 @@ These are the types of implemented data structures:
  - block: content-ID reference graph
    - blob: split a blob of data into multiple blocks
    - file: copy-on-write file implementation using blobs
-   - iavl: avl tree, implements kvtx
+   - gc: background garbage collector for unreachable blocks
+   - transform: per-block encryption and compression
  - bucket: grouping of blocks in storage volume(s)
-   - object: reference a block in a different bucket or with different
-    transformation parameters
+ - object: reference a block in a different bucket or with different
+   transformation parameters
  - dex: data exchange protocols
  - git: stores a git repository with go-git
    - block: block graph implementation of git repo
  - heap: common interface for all heaps
-   - heaptest: test for all heap stores
  - kvtx: transaction-based key/value store
-   - block: backwards-compatible block-graph kvtx trees
+   - block: block-graph kvtx trees, selected by a header
+     - okra: Okra Merkle B-tree
+     - iavl: immutable AVL tree
    - cayley: graph database implementation
    - fibheap: Fibonacci priority heap
    - hidalgo: translates hidalgo interfaces to kvtx
@@ -36,14 +38,18 @@ These are the types of implemented data structures:
    - prefixer: prepend a prefix to keys
    - txcache: buffer changes in memory before committing transaction
    - vlogger: log all actions to a logger handle
+ - s4db: single-file embedded key/value engine, the native default store
  - sql: contains all SQL implementations
    - mysql: mysql-compatible protocol (based on go-mysql-server)
+   - sqlite-node, sqlite-rpc, sqlite-wasm: SQLite drivers and bridges
  - unixfs: unix filesystem using the block-graph file + blob store
-   - fstree: filesystem tree block graph implementation
+   - block: filesystem tree block graph implementation
  - volume: management of a storage backend
+   - s4db, bolt, sqlite, redis: native and remote key/value backends
+   - browser, idb: OPFS and IndexedDB backends for the web browser
  - world: graph database of object references w/ multi-source compositing
    - block: block graph implementation of world graph
- 
+
 Each of the top-level directories contains a declaration of a data structure
 interface, with higher-level data structures implemented on top of the declared
 data structure in sub-directories.
@@ -160,6 +166,41 @@ This sequence is used for a normal bucket write:
 
 This is provided in the common "Volume Controller" implementation.
 
+## Storage engine: s4db
+
+The `s4db` package is a single-file embedded key/value engine and the default
+store for native Volumes: Bldr's native storage (`bldr/storage/native/s4db.go`
+from the repository root) stores each Volume in one s4db file, and the
+`bldr_sqlite` build tag selects SQLite instead. Browser
+builds use the OPFS and IndexedDB backends in `volume/browser` and `volume/idb`.
+
+Each commit appends one record to a log inside the file and shares one durable
+flush with the commits beside it. A background flush writes the memtable as one
+sorted run, background merges keep each key in a handful of runs, and a cleaner
+evacuates value chunks whose live fraction fell. One process opens the file
+writable; other processes open it read-only and tail the log. The package doc
+in `s4db/db.go` states the full contract, and TLA+ models such as
+`s4db/WriterAdmission.tla` and `s4db/OptimisticCommit.tla` check the writer
+lock and commit protocol.
+
+## Garbage collection
+
+Writers never delete blocks in place. The `block/gc` package reclaims the
+blocks of a Volume that no held named root reaches. Writes append holder
+changes to up and down logs (`block/gc/land.go`); the `Collector`
+(`block/gc/collector.go`) later nets those logs into per-block counts and frees
+a block only after its count reaches zero and ripens. Freeing a block releases
+its children in the same transaction, so a crash leaves their releases owed,
+never lost.
+
+The collector is internal upkeep and never blocks user writes. It runs in short
+transactions sized to a time slice, and the store admits a waiting writer
+before the collector's next transaction, so a pass stops at the next block or
+page once a writer waits. When unsure, it keeps the block. The `Frees` option
+turns freeing on; with it off, the collector still nets its logs so counts stay
+current. TLA+ models beside the code (`block/gc/Liveness.tla`,
+`block/gc/Settle.tla`, `block/gc/Adopt.tla`) check these invariants.
+
 ## Replication and synchronization
 
 Replication and synchronization policy is owned by higher-level controllers that
@@ -175,10 +216,21 @@ work.
 
 ## Kvtx: Key-value Transactions
 
-The "kvtx/block" package contains a backwards-compatible implementation of
-multiple key/value block-graph structures implementing kvtx. The current default
-implementation is the AVL tree. Backwards compatibility is implemented with a
-header specifying which block-graph k/v structure is in use.
+The "kvtx/block" package implements kvtx over several block-graph key/value
+structures. A header (`KVImplType` in `kvtx/block/kvtx.proto`) records which
+structure a tree uses, so readers open any of them:
+
+ - Okra Merkle B-tree (`kvtx/block/okra/`): a deterministic, content-addressed
+   Merkle tree whose packed pages hold several tree levels per block, with an
+   inline variant that packs small values into its pages. The same keys and
+   values always produce the same root hash, however they were written.
+ - IAVL tree (`kvtx/block/iavl/`): the immutable AVL tree.
+
+`DefaultKeyValueStoreImplForWorkload` in `kvtx/block/kvtx.go` chooses the
+structure for a new tree from its workload: graph prefix-read workloads, such as
+the World block store (`world/block/world-format.go`), use inline Okra, and
+other workloads use
+`DefaultKeyValueStoreImpl`, currently the IAVL tree.
 
 The "kvtx/txcache" package buffers changes in memory as a compatibility shim for
 stores which do not implement the commit/discard transaction mechanics.

@@ -27,8 +27,9 @@ relay, $8/month for 100 GB; the app works without one, and the cloud never
 owns your work.
 
 Make it your own with the same machinery the app is made of: a Go, TypeScript,
-React, and WebAssembly stack where every app is local-first, multiplayer, and
-encrypted by default.
+and React stack where every app is local-first, multiplayer, and encrypted by
+default. The Go code runs natively on desktop and servers, and compiles to
+TypeScript with [GoScript] to run in the browser.
 
 Features:
 
@@ -38,7 +39,8 @@ Features:
 - **Any Network**: Connect over WebRTC, WebSocket, LAN, or relay - whatever your devices can reach
 - **Pluggable Storage**: Keep data on your machines, in your browser, or in any backend you choose
 - **End-to-End Encrypted**: Storage, sync, and collaboration are private by default
-- **Open-Source Full Stack**: Build your own apps and plugins with Go, TypeScript, React, and WebAssembly
+- **Open-Source Full Stack**: Build your own apps and plugins with Go, TypeScript, and React
+- **Formally Verified Core**: TLA+ models and Lean 4 proofs check the storage, sync, and sharing protocols
 
 **Plugin Ecosystem**: Extend a Space with plugins:
 
@@ -78,12 +80,13 @@ uv sync --frozen --all-groups
 # Start the desktop app
 bun run start:desktop
 
-# Start the web app with GoScript browser Go plugins
+# Start the web app (browser Go plugins compiled with GoScript)
 bun run start:web
-
-# Start the web app with standard Go/WASM browser Go plugins
-bun run start:web:wasm
 ```
+
+`bun run start:web:wasm` starts a legacy lane that builds the browser Go plugins
+with the standard Go WebAssembly toolchain. It remains for comparison and
+harness work only; GoScript is the production browser runtime.
 
 To run the test suite:
 
@@ -125,8 +128,8 @@ Imagine if every video game you played was rendered fully server-side. That game
 would be way too laggy to play smoothly, right? This is how our modern web apps
 are designed and built. But it doesn't have to be this way.
 
-Modern web browsers come with WebAssembly, WebWorkers, ServiceWorkers,
-SharedWorkers, IndexedDB, and WebRTC. These features enable building **fully
+Modern web browsers come with WebWorkers, ServiceWorkers, SharedWorkers, OPFS,
+IndexedDB, and WebRTC. These features enable building **fully
 self-sufficient** apps running fully on the client side.
 
 Spacewave utilizes these features to provide resources to apps with an
@@ -142,13 +145,57 @@ and manage their own servers.
 
 The goal is to build software that runs anywhere with any storage backend.
 
-Spacewave runs the app logic in WebWorkers/SharedWorkers in the web browser and
-as native processes on desktop. This brings the entire Go ecosystem to the
-browser while enabling true [local-first] apps.
+Spacewave runs the app logic as native Go processes on desktop and servers, and
+in WebWorkers/SharedWorkers in the web browser. This enables true [local-first]
+apps with one implementation of the domain logic on every platform.
 
 [local-first]: https://www.inkandswitch.com/local-first/
 
-Components:
+### Browser runtime: GoScript
+
+In the browser, Bldr compiles Go packages to TypeScript with [GoScript] and runs
+the result as JavaScript in browser workers. Web platforms select the GoScript
+compiler by default (`bldr/util/gocompiler/compiler-mode.go`). The browser
+runtime does not use WebAssembly: today's Go WebAssembly toolchain cannot grow
+memory as the application needs, produces large binaries, builds and performs
+I/O slowly, and has no native WebAssembly GC or asynchronous I/O.
+
+`bun run start:web:wasm` and the `*:wasm:tinygo` test lanes are legacy lanes
+kept for comparison. Some harness paths and environment variables, such as
+`e2e/wasm` and `ENABLE_E2E_WASM`, still contain `wasm`; select GoScript mode
+explicitly, for example with `bun run test:go:e2e:wasm:goscript`.
+
+### Storage and sync
+
+- **[s4db]**: the native default storage engine, a single-file embedded
+  key/value store (`bldr/storage/native/s4db.go`). In the browser, Volumes store
+  an append-only payload log and index on OPFS or IndexedDB.
+- **Okra Merkle B-trees**: content-addressed Merkle trees for block-graph
+  key/value data (`db/kvtx/block/okra/`), chosen for graph prefix-read
+  workloads beside the IAVL tree.
+- **Background GC**: blocks are immutable and content-addressed; the
+  collector in `db/block/gc/` frees unreachable blocks in short background
+  slices that yield to waiting writers.
+- **SharedObjects**: the replicated, encrypted state behind a Space
+  (`core/sobject/`). Ordinary writes are signed operations that every peer
+  replays in one deterministic order. Weighted quorum rounds decide only
+  configuration changes (roster and key epochs) and checkpoints.
+  Peers sync by fetching only the records they lack (`core/sobject/sync/`).
+
+### Formal verification
+
+TLA+ specifications live beside the code they model, for example
+`db/s4db/WriterAdmission.tla`, `db/block/gc/Liveness.tla`, and
+`core/sobject/sync/SOSyncTransfer.tla`. `bun run check:tla` model-checks them.
+
+Lean 4 proofs under [`lean/`](./lean/README.md) cover the SharedObject config chain, envelopes,
+ordering, recovery, quorum rounds, and sync authorization. `bun run test:lean`
+builds the proofs and runs the Go conformance tests against the Lean oracle
+(`core/sobject/lean-conformance_test.go`).
+
+[s4db]: ./db/s4db
+
+### Components
 
 - **[Bifrost]** - Network over any transport
   - Cross-platform peer-to-peer communication
@@ -156,9 +203,9 @@ Components:
   - Supports WebRTC and WebSocket in the web browser
 
 - **[Hydra]** - Store data anywhere w/ p2p sync
-  - Many supported data structures: SQL, K/V, GraphDB, ...
-  - Pluggable storage backends: s4db, Redis, S3, ...
-  - Supports IndexedDB in the web browser
+  - Many supported data structures: SQL, K/V (Okra, IAVL), GraphDB, ...
+  - Pluggable storage backends: s4db (native default), bbolt, SQLite, Redis, ...
+  - Supports OPFS and IndexedDB in the web browser
 
 - **[Bldr]** - Build and run on any OS or browser
   - Build system and development environment
@@ -168,7 +215,7 @@ Components:
 - **[GoScript]** - Compile Go to TypeScript for the web browser
   - Builds Go module packages into readable TypeScript modules
   - Shares Go algorithms, data structures, and runtime code without a second implementation
-  - Powers Bldr's Go compiler mode for Spacewave web plugins and browser builds
+  - The production browser runtime: Bldr's default Go compiler for web plugins
 
 - **[SkiffOS]** - Build and run on any device (w/ Linux)
   - Supports 40+ device types
