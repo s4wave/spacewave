@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-2.0
 /*
  * s4fs.c - Read-only page-cache-backed Linux kernel filesystem for Spacewave OS.
  *
@@ -11,6 +11,7 @@
  *     with S4FS_FLAG_CACHEABLE set.
  */
 #include <linux/fs.h>
+#include <linux/fs_context.h>
 #include <linux/init.h>
 #include <linux/list.h>
 #include <linux/miscdevice.h>
@@ -161,31 +162,39 @@ static ssize_t s4fs_dev_read(struct file *file, char __user *buf, size_t count, 
 
 static ssize_t s4fs_dev_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 {
-	struct s4fs_resp resp;
+	struct s4fs_resp *resp;
 	struct s4fs_pending *p, *tmp;
 	unsigned long flags;
+	ssize_t ret = sizeof(*resp);
 
-	if (count < sizeof(resp))
+	if (count < sizeof(*resp))
 		return -EINVAL;
-	if (copy_from_user(&resp, buf, sizeof(resp)))
+	resp = kmalloc(sizeof(*resp), GFP_KERNEL);
+	if (!resp)
+		return -ENOMEM;
+	if (copy_from_user(resp, buf, sizeof(*resp))) {
+		kfree(resp);
 		return -EFAULT;
+	}
 
 	spin_lock_irqsave(&s4fs_chan.lock, flags);
-	if (!s4fs_chan.ready || resp.gen != s4fs_chan.gen) {
+	if (!s4fs_chan.ready || resp->gen != s4fs_chan.gen) {
 		spin_unlock_irqrestore(&s4fs_chan.lock, flags);
+		kfree(resp);
 		return -ESTALE;
 	}
 	list_for_each_entry_safe(p, tmp, &s4fs_chan.inflight, list) {
-		if (p->req.id == resp.id) {
+		if (p->req.id == resp->id) {
 			list_del_init(&p->list);
-			p->resp = resp;
+			p->resp = *resp;
 			p->completed = true;
 			complete(&p->done);
 			break;
 		}
 	}
 	spin_unlock_irqrestore(&s4fs_chan.lock, flags);
-	return sizeof(resp);
+	kfree(resp);
+	return ret;
 }
 
 static const struct file_operations s4fs_dev_fops = {
@@ -211,20 +220,28 @@ static int s4fs_read_folio(struct file *file, struct folio *folio)
 		.op     = S4FS_OP_READPAGE,
 		.size   = min_t(u32, folio_size(folio), S4FS_MAX_PAGE_DATA),
 	};
-	struct s4fs_resp resp;
+	struct s4fs_resp *resp;
 	void *kaddr;
 	int err;
 
-	err = s4fs_submit(&req, &resp);
-	if (err || !(resp.flags & S4FS_FLAG_CACHEABLE)) {
+	resp = kmalloc(sizeof(*resp), GFP_KERNEL);
+	if (!resp) {
+		folio_unlock(folio);
+		return -ENOMEM;
+	}
+
+	err = s4fs_submit(&req, resp);
+	if (err || !(resp->flags & S4FS_FLAG_CACHEABLE)) {
+		kfree(resp);
 		folio_unlock(folio);
 		return err ? err : -EIO;
 	}
 
 	kaddr = kmap_local_folio(folio, 0);
 	memset(kaddr, 0, folio_size(folio));
-	memcpy(kaddr, resp.data, min_t(u32, resp.data_len, folio_size(folio)));
+	memcpy(kaddr, resp->data, min_t(u32, resp->data_len, folio_size(folio)));
 	kunmap_local(kaddr);
+	kfree(resp);
 
 	folio_mark_uptodate(folio);
 	folio_unlock(folio);
@@ -239,7 +256,7 @@ static const struct super_operations s4fs_sops = {
 	.statfs = simple_statfs,
 };
 
-static int s4fs_fill_super(struct super_block *sb, void *data, int silent)
+static int s4fs_fill_super(struct super_block *sb, struct fs_context *fc)
 {
 	struct inode *root;
 
@@ -261,17 +278,26 @@ static int s4fs_fill_super(struct super_block *sb, void *data, int silent)
 	return sb->s_root ? 0 : -ENOMEM;
 }
 
-static struct dentry *s4fs_mount(struct file_system_type *fs_type, int flags,
-				 const char *dev_name, void *data)
+static int s4fs_get_tree(struct fs_context *fc)
 {
-	return mount_nodev(fs_type, flags, data, s4fs_fill_super);
+	return get_tree_nodev(fc, s4fs_fill_super);
+}
+
+static const struct fs_context_operations s4fs_context_ops = {
+	.get_tree = s4fs_get_tree,
+};
+
+static int s4fs_init_fs_context(struct fs_context *fc)
+{
+	fc->ops = &s4fs_context_ops;
+	return 0;
 }
 
 static struct file_system_type s4fs_fs_type = {
-	.owner    = THIS_MODULE,
-	.name     = "s4fs",
-	.mount    = s4fs_mount,
-	.kill_sb  = kill_litter_super,
+	.owner           = THIS_MODULE,
+	.name            = "s4fs",
+	.init_fs_context = s4fs_init_fs_context,
+	.kill_sb         = kill_anon_super,
 };
 
 static int __init s4fs_init(void)
@@ -304,6 +330,6 @@ static void __exit s4fs_exit(void)
 module_init(s4fs_init);
 module_exit(s4fs_exit);
 
-MODULE_LICENSE("Apache v2");
+MODULE_LICENSE("GPL");
 MODULE_AUTHOR("Aperture Robotics");
 MODULE_DESCRIPTION("Spacewave OS read-only page-cache-backed UnixFS kernel filesystem");
