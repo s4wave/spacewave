@@ -84,9 +84,7 @@ func (s *Server) Serve(ctx context.Context, reqs <-chan Request, resps chan<- Re
 	// Start concurrent workers to handle requests in parallel.
 	var wg sync.WaitGroup
 	for range s.workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				select {
 				case <-ctx.Done():
@@ -98,7 +96,7 @@ func (s *Server) Serve(ctx context.Context, reqs <-chan Request, resps chan<- Re
 					resps <- s.Handle(ctx, req)
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 

@@ -61,11 +61,9 @@ func TestS4FSServerConcurrentAndDrain(t *testing.T) {
 	reqs := make(chan Request, 16)
 	resps := make(chan Response, 16)
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		srv.Serve(ctx, reqs, resps)
-	}()
+	})
 
 	// Look up hello.txt and read its page concurrently with readdir.
 	gen := srv.Generation()
