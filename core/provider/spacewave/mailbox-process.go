@@ -562,9 +562,9 @@ func validateTargetedMailboxInviteMessageSignature(inviteMsg *sobject.SOInviteMe
 	if err != nil {
 		return errors.Wrap(err, "parse targeted invitation owner peer ID")
 	}
-	ownerPub, err := ownerPeerID.ExtractPublicKey()
+	ownerPub, err := peer.ResolveSignatureSignerKey(sig, ownerPeerID, nil)
 	if err != nil {
-		return errors.Wrap(err, "extract targeted invitation owner public key")
+		return errors.Wrap(err, "resolve targeted invitation owner public key")
 	}
 
 	// Verify the signature over the unsigned message.

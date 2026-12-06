@@ -145,3 +145,50 @@ func NeedsKeyRotation(history []*SOConfigChange, epochs []*SOKeyEpoch) bool {
 	}
 	return false
 }
+
+// NeedsPQKeyRotation reports whether the latest config in history contains a
+// readable participant with a verified KEM key in the config chain whose grant
+// in the latest epoch is missing or still uses legacy classical wrapping.
+func NeedsPQKeyRotation(history []*SOConfigChange, epochs []*SOKeyEpoch) bool {
+	// Ignore an empty config history.
+	if len(history) == 0 {
+		return false
+	}
+
+	// Register verified PeerKeyBundles from the config chain.
+	resolver := peer.NewMemoryKeyResolver()
+	if err := RegisterConfigChainBundles(resolver, history); err != nil {
+		return false
+	}
+
+	// Index KEM-wrapped grants present in the latest epoch.
+	var latest *SOKeyEpoch
+	for _, epoch := range epochs {
+		if latest == nil || epoch.GetEpoch() > latest.GetEpoch() {
+			latest = epoch
+		}
+	}
+	kemGranted := make(map[string]bool)
+	for _, grant := range latest.GetGrants() {
+		if peer.IsSealedKem(grant.GetInnerData()) {
+			kemGranted[grant.GetPeerId()] = true
+		}
+	}
+
+	// Trigger rotation if any readable participant has a KEM key but lacks a
+	// KEM-wrapped grant in the latest epoch.
+	latestCfg := history[len(history)-1].GetConfig()
+	for _, p := range latestCfg.GetParticipants() {
+		if !CanReadState(p.GetRole()) || kemGranted[p.GetPeerId()] {
+			continue
+		}
+		pid, err := peer.IDB58Decode(p.GetPeerId())
+		if err != nil {
+			continue
+		}
+		if _, err := resolver.ResolveKEMKey(pid); err == nil {
+			return true
+		}
+	}
+	return false
+}

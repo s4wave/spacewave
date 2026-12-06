@@ -96,4 +96,14 @@ func TestRotateTransformKeyWithPQBundlesAndKeyring(t *testing.T) {
 	if err != nil || !gotLegacy.GetTransformConf().EqualVT(wantTransform) {
 		t.Fatalf("legacy grant decrypt failed: err=%v", err)
 	}
+
+	// NeedsPQKeyRotation triggers when a PQ-capable participant has no KEM grant
+	// in the latest epoch, and clears once the rotated PQ epoch is present.
+	history[0].Config = &SharedObjectConfig{Participants: participants}
+	if !NeedsPQKeyRotation(history, nil) {
+		t.Fatal("expected NeedsPQKeyRotation=true before PQ epoch exists")
+	}
+	if NeedsPQKeyRotation(history, []*SOKeyEpoch{epoch}) {
+		t.Fatal("expected NeedsPQKeyRotation=false once PQ epoch grants the PQ participant")
+	}
 }

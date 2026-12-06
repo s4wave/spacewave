@@ -140,16 +140,12 @@ func (r *SessionResource) GetSASEmoji(ctx context.Context, req *s4wave_session.G
 		return nil, errors.Wrap(err, "decode remote peer ID")
 	}
 
-	// Extract the remote public key from that peer ID.
-	remotePub, err := remotePeerID.ExtractPublicKey()
-	if err != nil {
-		return nil, errors.Wrap(err, "extract remote public key")
-	}
-
-	// Derive the SAS emoji from both peer keys.
-	emoji, err := pairing.DeriveSASEmoji(
-		privKey, remotePub,
-		r.session.GetPeerId(), remotePeerID,
+	// Derive the SAS emoji from both peer identities.
+	emoji, err := pairing.DeriveSASEmojiForPeer(
+		privKey,
+		r.session.GetPeerId(),
+		remotePeerID,
+		nil,
 	)
 	if err != nil {
 		return nil, err

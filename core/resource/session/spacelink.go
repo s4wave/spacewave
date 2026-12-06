@@ -85,9 +85,9 @@ func verifySpaceLinkTicketData(data []byte, now time.Time) (*verifiedSpaceLinkTi
 	if err != nil {
 		return nil, errors.Wrap(err, "parse spacelink agent peer id")
 	}
-	agentPub, err := agentPeerID.ExtractPublicKey()
+	agentPub, err := peer.ResolveSigningKey(nil, agentPeerID)
 	if err != nil {
-		return nil, errors.Wrap(err, "extract spacelink agent public key")
+		return nil, errors.Wrap(err, "resolve spacelink agent public key")
 	}
 	ok, err := agentPub.Verify(ticket.GetPayload(), ticket.GetAgentSignature())
 	if err != nil {

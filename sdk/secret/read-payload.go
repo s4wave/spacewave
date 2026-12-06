@@ -10,7 +10,6 @@ import (
 	"github.com/aperturerobotics/util/ulid"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
-	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 )
 
@@ -139,19 +138,9 @@ func (r *SecretResource) ReadPayload(ctx context.Context, req *ReadPayloadReques
 	if sig == nil {
 		return nil, peer.ErrSignatureInvalid
 	}
-	var readerPub crypto.PubKey
-	if sigPub, parseErr := sig.ParsePubKey(); parseErr != nil {
-		return nil, parseErr
-	} else if sigPub != nil {
-		if !readerID.MatchesPublicKey(sigPub) {
-			return nil, peer.ErrSignatureInvalid
-		}
-		readerPub = sigPub
-	} else {
-		readerPub, err = readerID.ExtractPublicKey()
-		if err != nil {
-			return nil, err
-		}
+	readerPub, err := peer.ResolveSignatureSignerKey(sig, readerID, nil)
+	if err != nil {
+		return nil, err
 	}
 
 	// Verify the challenge signature before reading Secret state.

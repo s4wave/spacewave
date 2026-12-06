@@ -78,9 +78,9 @@ func LookupOrStoreKeypair(
 		return nil, "", err
 	}
 	if kp == nil {
-		pubKey, err := keypairPeer.ExtractPublicKey()
+		pubKey, err := peer.ResolveSigningKey(nil, keypairPeer)
 		if err != nil {
-			return nil, "", errors.Wrap(err, "peer_id: extract public key to create keypair")
+			return nil, "", errors.Wrap(err, "peer_id: resolve public key to create keypair")
 		}
 		kp, err = identity.NewKeypair(pubKey, authMethodID, authMethodParams)
 		if err != nil {

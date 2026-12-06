@@ -224,9 +224,9 @@ func (r *SpaceResource) AddSecretParticipant(ctx context.Context, req *s4wave_sp
 	if err != nil {
 		return nil, errors.Wrap(err, "parse peer id")
 	}
-	pub, err := peerID.ExtractPublicKey()
+	pub, err := peer.ResolveSigningKey(nil, peerID)
 	if err != nil {
-		return nil, errors.Wrap(err, "extract peer public key")
+		return nil, errors.Wrap(err, "resolve peer public key")
 	}
 	role := req.GetParticipantRole()
 	if role == sobject.SOParticipantRole_SOParticipantRole_UNKNOWN {

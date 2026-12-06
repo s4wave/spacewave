@@ -166,12 +166,7 @@ func (e *Engine) runStream(ctx context.Context, active *attempt, strm io.ReadWri
 	}
 
 	// Derive the SAS emoji from both pairing keys and peer IDs.
-	remoteKey, err := remote.ExtractPublicKey()
-	if err != nil {
-		e.fail(active, StatusFailed, err)
-		return
-	}
-	emoji, err := DeriveSASEmoji(e.key, remoteKey, e.peerID, remote)
+	emoji, err := DeriveSASEmojiForPeer(e.key, e.peerID, remote, nil)
 	if err != nil {
 		e.fail(active, StatusFailed, err)
 		return

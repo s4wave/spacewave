@@ -38,6 +38,7 @@ import (
 	"github.com/s4wave/spacewave/db/volume"
 	"github.com/s4wave/spacewave/db/world"
 	bifrost_crypto "github.com/s4wave/spacewave/net/crypto"
+	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/util/confparse"
 	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
@@ -314,7 +315,7 @@ func (r *SessionResource) buildCryptoInfo() *s4wave_session.SessionCryptoInfo {
 		pubKey = privKey.GetPublic()
 	} else {
 		var err error
-		pubKey, err = r.session.GetPeerId().ExtractPublicKey()
+		pubKey, err = peer.ResolveSigningKey(nil, r.session.GetPeerId())
 		if err != nil {
 			return info
 		}

@@ -181,3 +181,25 @@ func DeriveSASEmojiFromPeerIDs(localPeerID, remotePeerID peer.ID) ([]string, err
 	}
 	return emoji, nil
 }
+
+// DeriveSASEmojiForPeer derives SAS emoji for localPriv/localPeerID and
+// remotePeerID. When both peers hold legacy Ed25519 keys, it preserves the
+// v1 X25519 ECDH derivation; otherwise it uses the key-agnostic v2 peer-ID
+// derivation compatible with ML-DSA-65 and PeerKeyBundle identities.
+func DeriveSASEmojiForPeer(
+	localPriv bifrost_crypto.PrivKey,
+	localPeerID, remotePeerID peer.ID,
+	resolver peer.KeyResolver,
+) ([]string, error) {
+	// Preserve v1 ECDH SAS when both peers are legacy Ed25519 identities.
+	if _, ok := localPriv.(*bifrost_crypto.Ed25519PrivateKey); ok {
+		if remotePub, err := peer.ResolveSigningKey(resolver, remotePeerID); err == nil {
+			if _, ok := remotePub.(*bifrost_crypto.Ed25519PublicKey); ok {
+				return DeriveSASEmoji(localPriv, remotePub, localPeerID, remotePeerID)
+			}
+		}
+	}
+
+	// Use key-agnostic v2 peer-ID SAS for ML-DSA-65 and mixed peers.
+	return DeriveSASEmojiFromPeerIDs(localPeerID, remotePeerID)
+}

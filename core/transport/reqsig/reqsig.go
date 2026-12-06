@@ -117,10 +117,7 @@ func resolveRequestPubKey(r *http.Request, pid peer.ID, resolver peer.KeyResolve
 	}
 
 	// Fall back to resolver (if supplied) or legacy inline IDENTITY peer IDs.
-	if resolver != nil {
-		return resolver.ResolveSigningKey(pid)
-	}
-	return pid.ExtractPublicKey()
+	return peer.ResolveSigningKey(resolver, pid)
 }
 
 // signedHeaders returns the "k=v,k=v" form of the headers selected by

@@ -1603,8 +1603,8 @@ func (h *cloudSOHost) syncConfigChainResponse(
 	// chain and the epochs, so a peer that loses a concurrent rotation sees
 	// the new epoch on its next pull and stops.
 	mayGrant := localIsOwner || latestConfig.VotingWeight(localPeerIDStr) != 0
-	if mayGrant && sobject.NeedsKeyRotation(entries, resp.GetKeyEpochs()) {
-		h.rotateKeyOnRevocation(ctx, latestConfig)
+	if mayGrant && (sobject.NeedsKeyRotation(entries, resp.GetKeyEpochs()) || sobject.NeedsPQKeyRotation(entries, resp.GetKeyEpochs())) {
+		h.rotateKeyOnRevocation(ctx, latestConfig, entries)
 	}
 
 	// Client-side revocation enforcement: scan recent config chain entries for
@@ -1655,7 +1655,7 @@ func (h *cloudSOHost) syncConfigChainResponse(
 // so remaining readers can decrypt history. A removed reader cannot decrypt
 // content written under the new key. When another peer posts the same epoch
 // first, the server refuses this one and the next pull adopts the other.
-func (h *cloudSOHost) rotateKeyOnRevocation(ctx context.Context, cfg *sobject.SharedObjectConfig) {
+func (h *cloudSOHost) rotateKeyOnRevocation(ctx context.Context, cfg *sobject.SharedObjectConfig, configChain []*sobject.SOConfigChange) {
 	// Snapshot the current epoch.
 	var currentEpoch uint64
 	h.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
@@ -1664,9 +1664,17 @@ func (h *cloudSOHost) rotateKeyOnRevocation(ctx context.Context, cfg *sobject.Sh
 		}
 	})
 
+	// Register verified PeerKeyBundles from the config chain so PQ-capable
+	// participants receive X-Wing KEM-wrapped grants.
+	resolver := peer.NewMemoryKeyResolver()
+	if err := sobject.RegisterConfigChainBundles(resolver, configChain); err != nil {
+		h.le.WithError(err).Warn("failed to register config chain key bundles for rotation")
+	}
+
 	// Build the new encryption epoch and authorized recovery envelopes.
-	transformConf, epoch, err := sobject.RotateTransformKey(
+	transformConf, epoch, err := sobject.RotateTransformKeyWithResolver(
 		h.privKey,
+		resolver,
 		h.soID,
 		cfg.GetParticipants(),
 		currentEpoch,

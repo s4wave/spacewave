@@ -207,7 +207,7 @@ func soLinkPeers(config *sobject.SharedObjectConfig, owners []string, local map[
 func (a *ProviderAccount) enrollSOSession(ctx context.Context, soID string, so *SharedObject, session peer.ID, owners []string) error {
 	// The storage identity signs the Session's addition.
 	if !slices.Contains(owners, session.String()) {
-		pub, err := session.ExtractPublicKey()
+		pub, err := peer.ResolveSigningKey(nil, session)
 		if err != nil {
 			return err
 		}

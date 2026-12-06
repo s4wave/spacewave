@@ -89,4 +89,35 @@ func (r *MemoryKeyResolver) ResolveKEMKey(id ID) (crypto.KemPubKey, error) {
 	return nil, ErrNoKemKey
 }
 
+// ResolveSigningKey resolves the signing public key for id through resolver
+// when non-nil, falling back to legacy inline IDENTITY multihash extraction.
+func ResolveSigningKey(resolver KeyResolver, id ID) (crypto.PubKey, error) {
+	if resolver != nil {
+		return resolver.ResolveSigningKey(id)
+	}
+	return id.ExtractPublicKey()
+}
+
+// ResolveSignatureSignerKey resolves the signing public key for signerID,
+// preferring an embedded public key on sig (verified against signerID for
+// hash-based PQ peer IDs) before falling back to ResolveSigningKey.
+func ResolveSignatureSignerKey(sig *Signature, signerID ID, resolver KeyResolver) (crypto.PubKey, error) {
+	// Prefer a verified public key embedded on the signature itself.
+	if sig != nil {
+		sigPub, err := sig.ParsePubKey()
+		if err != nil {
+			return nil, err
+		}
+		if sigPub != nil {
+			if !signerID.MatchesPublicKey(sigPub) {
+				return nil, ErrSignatureInvalid
+			}
+			return sigPub, nil
+		}
+	}
+
+	// Fall back to the resolver or legacy inline IDENTITY multihash.
+	return ResolveSigningKey(resolver, signerID)
+}
+
 var _ KeyResolver = (*MemoryKeyResolver)(nil)

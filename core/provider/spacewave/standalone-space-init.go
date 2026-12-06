@@ -472,9 +472,9 @@ func buildStandaloneSpaceInitState(
 		if peerErr != nil {
 			return nil, errors.Wrap(peerErr, "parse genesis participant peer")
 		}
-		targetPub, pubErr := targetPeer.ExtractPublicKey()
+		targetPub, pubErr := peer.ResolveSigningKey(nil, targetPeer)
 		if pubErr != nil {
-			return nil, errors.Wrap(pubErr, "extract genesis participant public key")
+			return nil, errors.Wrap(pubErr, "resolve genesis participant public key")
 		}
 		grant, grantErr := sobject.EncryptSOGrant(
 			localPriv,
