@@ -274,6 +274,7 @@ func newDeviceCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 			newDeviceStatusCommand(),
 			newDeviceShowCommand(),
 			newDeviceLabelCommand(),
+			newDeviceRetireCommand(),
 		},
 	}
 }
@@ -1320,7 +1321,7 @@ func (r *deviceSetupRecord) deviceObject(now time.Time) *s4wave_device.Device {
 		SetupState:    deviceSetupStateProto(r.SetupState),
 		UpdateState:   s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_IDLE,
 		LastStatus: &s4wave_device.DeviceStatus{
-			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_UNKNOWN,
 			Message:    "device session ready",
 			ObservedAt: ts.CloneVT(),
 		},

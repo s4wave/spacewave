@@ -20,6 +20,7 @@ import { FSHandle } from '../unixfs/handle.js'
 export const DeviceCapabilityKindFilesystem = 'filesystem'
 export const DeviceCapabilityKindForgeWorker = 'forge-worker'
 export const DeviceCapabilityKindRemoteShell = 'remote-shell'
+export const DeviceCapabilityKindSshClient = 'ssh-client'
 export const DeviceCapabilityKindCamera = 'camera'
 
 /** DeviceCapabilityKindDisplay identifies a display track with input. */

@@ -207,6 +207,11 @@ export interface SshHost {
    * UpdatedAt is when this SSH Host object was last updated.
    */
   updatedAt?: Date
+  /**
+   * PromotedDeviceObjectKey optionally links the managed Device created when
+   * this SSH Host was promoted.
+   */
+  promotedDeviceObjectKey?: string
 }
 
 export const SshHost: MessageType<SshHost> =
@@ -218,6 +223,7 @@ export const SshHost: MessageType<SshHost> =
     [5, 'last_status', 11, 0, SshHostStatus.codec],
     [6, 'created_at', 11, 0, Timestamp.codec],
     [7, 'updated_at', 11, 0, Timestamp.codec],
+    [8, 'promoted_device_object_key', 9],
   ])
 
 /**

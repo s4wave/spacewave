@@ -9,6 +9,8 @@ import (
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/net/peer"
+	s4wave_device_world "github.com/s4wave/spacewave/sdk/device/world"
+	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
 
@@ -16,6 +18,42 @@ import (
 // SpaceLink approval stays valid. It outlives the ticket so the Device can
 // complete after the ticket itself has expired.
 const localSpaceLinkInviteTTL = time.Hour
+
+// PreviewSpaceLink verifies a signed SpaceLink ticket for trusted UI display
+// on a local mounted session without consuming its nonce.
+func (r *LocalSessionResource) PreviewSpaceLink(
+	ctx context.Context,
+	req *s4wave_provider_spacewave.PreviewSpaceLinkRequest,
+) (*s4wave_provider_spacewave.PreviewSpaceLinkResponse, error) {
+	// Verify the signed ticket before exposing its fields.
+	verified, err := verifySpaceLinkTicketData(req.GetTicket(), time.Now())
+	if err != nil {
+		return nil, err
+	}
+
+	// Confirm the ticket's nonce has not already been consumed on this account.
+	localAcc, ok := r.session.GetProviderAccount().(*provider_local.ProviderAccount)
+	if !ok {
+		return nil, errors.New("session provider account is not local")
+	}
+	payload := verified.payload
+	if err := localAcc.CheckSpaceLinkNonceFresh(ctx, payload.GetNonce()); err != nil {
+		return nil, err
+	}
+
+	// Return the verified preview fields for operator confirmation.
+	return &s4wave_provider_spacewave.PreviewSpaceLinkResponse{
+		Label:          payload.GetLabel(),
+		SessionType:    payload.GetSessionType(),
+		AgentPeerId:    payload.GetAgentPeerId(),
+		RequestedRole:  payload.GetRequestedRole(),
+		TargetHint:     payload.GetTargetHint(),
+		Nonce:          payload.GetNonce(),
+		ExpiresAt:      payload.GetExpiresAt(),
+		CallbackUrl:    payload.GetCallbackUrl(),
+		CompletionMode: payload.GetCompletionMode(),
+	}, nil
+}
 
 // ApproveSpaceLink verifies a signed SpaceLink Device ticket for a target
 // Space, confirms the approving peer is OWNER, consumes the ticket nonce, and
@@ -117,7 +155,7 @@ func (r *LocalSessionResource) ApproveSpaceLink(
 		return nil, errors.Wrap(err, "start invite service")
 	}
 
-	// Return the one-use invite completion for the Device.
+	// Return the one-use invite completion and deterministic Device key.
 	return &s4wave_session.ApproveLocalSpaceLinkResponse{
 		Completion: &s4wave_session.LocalSpaceLinkCompletion{
 			ProviderId:    ih.GetProviderID(),
@@ -127,6 +165,7 @@ func (r *LocalSessionResource) ApproveSpaceLink(
 			Invite:        inviteMsg,
 			Nonce:         payload.GetNonce(),
 		},
+		DeviceObjectKey: s4wave_device_world.EnrolledDeviceObjectKey(verified.agentPeerID),
 	}, nil
 }
 

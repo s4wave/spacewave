@@ -19,8 +19,10 @@ import {
 import { keysWorld } from '@s4wave/web/test/world-query.js'
 
 const h = vi.hoisted(() => ({
+  isDesktop: true,
   streamRetry: vi.fn(),
   applyWorldOp: vi.fn().mockResolvedValue({ seqno: 1n, sysErr: false }),
+  deleteObject: vi.fn().mockResolvedValue({ deleted: true }),
   navigateToObjects: vi.fn(),
   objects: [{ objectKey: 'terminal/prod-ssh-terminal-1' }],
 }))
@@ -53,6 +55,12 @@ function defaultState(): SshHost {
 
 let currentState: SshHost | undefined = defaultState()
 
+vi.mock('@aptre/bldr', () => ({
+  get isDesktop() {
+    return h.isDesktop
+  },
+}))
+
 vi.mock('@s4wave/web/hooks/useAccessTypedHandle.js', () => ({
   useAccessTypedHandle: () => ({
     value: {
@@ -79,6 +87,7 @@ vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
       spaceWorld: {
         ...keysWorld(() => h.objects.map((obj) => obj.objectKey)),
         applyWorldOp: h.applyWorldOp,
+        deleteObject: h.deleteObject,
       },
       navigateToObjects: h.navigateToObjects,
     }),
@@ -90,7 +99,9 @@ import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.
 
 describe('SshHostViewer', () => {
   beforeEach(() => {
+    h.isDesktop = true
     currentState = defaultState()
+    h.deleteObject.mockClear()
     h.objects = [{ objectKey: 'terminal/prod-ssh-terminal-1' }]
   })
 
@@ -221,6 +232,128 @@ describe('SshHostViewer', () => {
     expect(op.deviceObjectKey ?? '').toBe('')
     expect(op.devicePeerId ?? '').toBe('')
     expect(h.navigateToObjects).toHaveBeenCalledWith(['prod-ssh-terminal-1'])
+  })
+
+  it('disables Open Terminal in the browser when no SSH delegate exists', () => {
+    h.isDesktop = false
+    render(
+      <SshHostViewer
+        objectInfo={{
+          info: {
+            case: 'worldObjectInfo',
+            value: {
+              objectKey: 'hosts/prod',
+              objectType: 'spacewave/ssh-host',
+            },
+          },
+        }}
+        worldState={{
+          value: null,
+          loading: false,
+          error: null,
+          retry: vi.fn(),
+        }}
+      />,
+    )
+
+    const btn = screen.getByRole('button', { name: /open terminal/i })
+    expect(btn.getAttribute('aria-disabled')).toBe('true')
+    expect(
+      screen.getAllByText(
+        /SSH terminals need the Spacewave desktop app or an online Device/i,
+      ).length,
+    ).toBeGreaterThan(0)
+  })
+
+  it('removes an SSH Host and deletes linked Secrets only when opted in', async () => {
+    render(
+      <SshHostViewer
+        objectInfo={{
+          info: {
+            case: 'worldObjectInfo',
+            value: {
+              objectKey: 'hosts/prod',
+              objectType: 'spacewave/ssh-host',
+            },
+          },
+        }}
+        worldState={{
+          value: null,
+          loading: false,
+          error: null,
+          retry: vi.fn(),
+        }}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /remove/i }))
+    fireEvent.click(
+      screen.getByLabelText(/Also delete 2 linked credential Secrets/i),
+    )
+    fireEvent.click(screen.getByRole('button', { name: /confirm remove/i }))
+
+    await waitFor(() =>
+      expect(h.deleteObject).toHaveBeenCalledWith('hosts/prod'),
+    )
+    expect(h.deleteObject).toHaveBeenCalledWith('secrets/ssh/prod-key')
+    expect(h.deleteObject).toHaveBeenCalledWith('secrets/ssh/prod-passphrase')
+  })
+
+  it('gates Promote to Managed Device on host-key pins and previews the command', async () => {
+    currentState = { ...defaultState(), hostKeyPins: [] }
+    const { rerender } = render(
+      <SshHostViewer
+        objectInfo={{
+          info: {
+            case: 'worldObjectInfo',
+            value: {
+              objectKey: 'hosts/prod',
+              objectType: 'spacewave/ssh-host',
+            },
+          },
+        }}
+        worldState={{
+          value: null,
+          loading: false,
+          error: null,
+          retry: vi.fn(),
+        }}
+      />,
+    )
+    expect(
+      screen.getByText(/verify the SSH host key before promoting/i),
+    ).toBeTruthy()
+    expect(
+      screen.queryByRole('button', { name: /run promotion in terminal/i }),
+    ).toBeNull()
+
+    currentState = defaultState()
+    rerender(
+      <SshHostViewer
+        objectInfo={{
+          info: {
+            case: 'worldObjectInfo',
+            value: {
+              objectKey: 'hosts/prod',
+              objectType: 'spacewave/ssh-host',
+            },
+          },
+        }}
+        worldState={{
+          value: null,
+          loading: false,
+          error: null,
+          retry: vi.fn(),
+        }}
+      />,
+    )
+    expect(
+      screen.getByText(/spacewave device setup --label "Prod SSH"/),
+    ).toBeTruthy()
+    fireEvent.click(
+      screen.getByRole('button', { name: /run promotion in terminal/i }),
+    )
+    await waitFor(() => expect(h.applyWorldOp).toHaveBeenCalled())
   })
 
   it('offers Retry when the stream ends without a host', () => {

@@ -24,7 +24,7 @@ func TestProjectLauncherUpdateOntoDeviceLifecycle(t *testing.T) {
 		SetupState:    s4wave_device.DeviceSetupState_DEVICE_SETUP_STATE_DEVICE_SESSION_READY,
 		UpdateState:   s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_IDLE,
 		LastStatus: &s4wave_device.DeviceStatus{
-			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_UNKNOWN,
 			Message:    "device session ready",
 			ObservedAt: updated.CloneVT(),
 		},
@@ -56,7 +56,7 @@ func TestProjectLauncherUpdateOntoDeviceLifecycle(t *testing.T) {
 			info:        &spacewave_launcher.LauncherInfo{},
 			wantChanged: false,
 			wantState:   s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_IDLE,
-			wantLive:    s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+			wantLive:    s4wave_device.DeviceLiveness_DEVICE_LIVENESS_UNKNOWN,
 			wantMessage: "device session ready",
 		},
 		{
@@ -64,7 +64,7 @@ func TestProjectLauncherUpdateOntoDeviceLifecycle(t *testing.T) {
 			info:         launcherInfo(spacewave_launcher.UpdatePhase_UPDATE_PHASE_DOWNLOADING, "0.2.0", ""),
 			wantChanged:  true,
 			wantState:    s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_STAGING,
-			wantLive:     s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+			wantLive:     s4wave_device.DeviceLiveness_DEVICE_LIVENESS_UNKNOWN,
 			wantMessage:  "staging update: 0.2.0",
 			wantUpdateAt: true,
 		},
@@ -73,7 +73,7 @@ func TestProjectLauncherUpdateOntoDeviceLifecycle(t *testing.T) {
 			info:         launcherInfo(spacewave_launcher.UpdatePhase_UPDATE_PHASE_STAGED, "0.2.0", ""),
 			wantChanged:  true,
 			wantState:    s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_READY,
-			wantLive:     s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+			wantLive:     s4wave_device.DeviceLiveness_DEVICE_LIVENESS_UNKNOWN,
 			wantMessage:  "update ready: 0.2.0",
 			wantUpdateAt: true,
 		},
@@ -82,7 +82,7 @@ func TestProjectLauncherUpdateOntoDeviceLifecycle(t *testing.T) {
 			info:         launcherInfo(spacewave_launcher.UpdatePhase_UPDATE_PHASE_APPLYING, "0.2.0", ""),
 			wantChanged:  true,
 			wantState:    s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_APPLYING,
-			wantLive:     s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+			wantLive:     s4wave_device.DeviceLiveness_DEVICE_LIVENESS_UNKNOWN,
 			wantMessage:  "applying update: 0.2.0",
 			wantUpdateAt: true,
 		},
@@ -112,7 +112,7 @@ func TestProjectLauncherUpdateOntoDeviceLifecycle(t *testing.T) {
 				d := base.CloneVT()
 				d.UpdateState = s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_APPLYING
 				d.LastStatus = &s4wave_device.DeviceStatus{
-					Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+					Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_UNKNOWN,
 					Message:    "applying update: 0.2.0",
 					ObservedAt: updated.CloneVT(),
 				}
@@ -121,7 +121,7 @@ func TestProjectLauncherUpdateOntoDeviceLifecycle(t *testing.T) {
 			info:         &spacewave_launcher.LauncherInfo{},
 			wantChanged:  true,
 			wantState:    s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_UPDATED,
-			wantLive:     s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+			wantLive:     s4wave_device.DeviceLiveness_DEVICE_LIVENESS_UNKNOWN,
 			wantMessage:  "update applied",
 			wantUpdateAt: true,
 		},

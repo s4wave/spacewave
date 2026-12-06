@@ -91,6 +91,12 @@ message Terminal {
   TerminalTargetKind target_kind = 13;
   // SshHostObjectKey is the linked SSH Host object key for SSH Host terminals.
   string ssh_host_object_key = 14;
+  // DelegateDeviceObjectKey optionally names the managed Device that dials SSH
+  // on behalf of a browser or remote viewer.
+  string delegate_device_object_key = 15;
+  // DelegateDevicePeerId is the peer ID of DelegateDeviceObjectKey when
+  // delegated SSH is selected.
+  string delegate_device_peer_id = 16;
 }
 
 // TerminalFrame carries terminal data and control frames.
@@ -121,6 +127,8 @@ message TerminalFrame {
   string ssh_trust_public_key = 12;
   // SshTrustAccepted is true when the viewer explicitly accepted the presented SSH host key.
   bool ssh_trust_accepted = 13;
+  // SshHostObjectKey identifies the target SshHost when opening a delegated SSH stream.
+  string ssh_host_object_key = 14;
 }
 
 // CreateTerminalOp creates a Terminal world object.
@@ -149,6 +157,10 @@ message CreateTerminalOp {
   TerminalTargetKind target_kind = 10;
   // SshHostObjectKey is the linked SSH Host object key for SSH Host terminals.
   string ssh_host_object_key = 11;
+  // DelegateDeviceObjectKey optionally names the managed Device that dials SSH.
+  string delegate_device_object_key = 12;
+  // DelegateDevicePeerId is the peer ID of DelegateDeviceObjectKey.
+  string delegate_device_peer_id = 13;
 }
 
 service TerminalResourceService {

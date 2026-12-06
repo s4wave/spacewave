@@ -24,6 +24,8 @@ const (
 	DeviceCapabilityKindPoseTrack = "pose-track"
 	// DeviceCapabilityKindRemoteShell identifies the remote shell a Device serves.
 	DeviceCapabilityKindRemoteShell = "remote-shell"
+	// DeviceCapabilityKindSshClient identifies the delegated SSH client a Device serves.
+	DeviceCapabilityKindSshClient = "ssh-client"
 	// DeviceCapabilityKindSystem identifies the operating system image a Device
 	// runs, which its os/system node moves between releases.
 	DeviceCapabilityKindSystem = "system"

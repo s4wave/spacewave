@@ -55,6 +55,7 @@ import type {
 } from '../wizard/useWizardState.js'
 
 const h = vi.hoisted(() => ({
+  isDesktop: true,
   computersError: null as Error | null,
   computersRetry: vi.fn(),
   applyWorldOp: vi.fn().mockResolvedValue({ seqno: 1n, sysErr: false }),
@@ -69,6 +70,8 @@ const h = vi.hoisted(() => ({
   setCreating: vi.fn(),
   previewSpaceLink: vi.fn(),
   approveSpaceLink: vi.fn(),
+  localPreviewSpaceLink: vi.fn(),
+  localApproveSpaceLink: vi.fn(),
   createSecret: vi.fn(),
   writeSecretPayload: vi.fn().mockResolvedValue({}),
   deleteSecret: vi.fn(),
@@ -244,6 +247,12 @@ function wizardStateResult() {
   }
 }
 
+vi.mock('@aptre/bldr', () => ({
+  get isDesktop() {
+    return h.isDesktop
+  },
+}))
+
 vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
   useResourceValue: (resource: { value?: unknown }) => resource.value,
 }))
@@ -255,6 +264,10 @@ vi.mock('@s4wave/web/contexts/contexts.js', () => ({
         spacewave: {
           previewSpaceLink: h.previewSpaceLink,
           approveSpaceLink: h.approveSpaceLink,
+        },
+        localProvider: {
+          previewSpaceLink: h.localPreviewSpaceLink,
+          approveSpaceLink: h.localApproveSpaceLink,
         },
       },
     }),
@@ -283,7 +296,8 @@ vi.mock('@s4wave/web/hooks/useSessionInfo.js', () => ({
     },
     loading: h.sessionInfoLoading,
     providerId: h.providerId,
-    supportsDeviceApproval: h.providerId === 'spacewave',
+    supportsDeviceApproval:
+      h.providerId === 'spacewave' || h.providerId === 'local',
   }),
 }))
 
@@ -521,7 +535,7 @@ printf '%s\\n' '#!/bin/sh' 'printf "%s\\n" "$@" > "$SPACEWAVE_TEST_ARGS"' > "\${
     renderViewer()
 
     const name = screen.getByLabelText('Device Name')
-    expect(name.className).toContain('text-xs')
+    expect(name.className).toContain('sw-input')
     expect(name.className).not.toMatch(/(^|\s)text-base($|\s)/)
     expect(name.className).not.toMatch(/(^|\s)text-sm($|\s)/)
   })
@@ -613,8 +627,52 @@ printf '%s\\n' '#!/bin/sh' 'printf "%s\\n" "$@" > "$SPACEWAVE_TEST_ARGS"' > "\${
     expect(h.updateState).not.toHaveBeenCalled()
   })
 
-  it('replaces SpaceLink approval with the Cloud sign-in affordance for local sessions', () => {
+  it('approves a CLI SpaceLink ticket on a local session without requiring Cloud', async () => {
     h.providerId = 'local'
+    const ticket = bytesToBase64(new Uint8Array([7, 8, 9]))
+    h.localPreviewSpaceLink.mockResolvedValue({
+      label: 'Local Lab Box',
+      agentPeerId: new Uint8Array([4, 5]),
+      targetHint: new TextEncoder().encode('space-1'),
+      completionMode: SpaceLinkCompletionMode.SpaceLinkCompletionMode_CLI,
+    })
+    h.localApproveSpaceLink.mockResolvedValue({
+      completion: {
+        providerId: 'local',
+        resourceId: 'space-1',
+        sessionPeerId: new Uint8Array([4, 5]),
+        nonce: new Uint8Array([9]),
+      },
+      deviceObjectKey: 'devices/local-lab-box',
+    })
+    h.configData = new TextEncoder().encode(JSON.stringify({ ticket }))
+    renderViewer()
+
+    expect(screen.queryByText('Spacewave Cloud required')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /approve/i }))
+
+    await waitFor(() => expect(h.updateState).toHaveBeenCalled())
+    expect(h.localPreviewSpaceLink).toHaveBeenCalledWith({
+      ticket: new Uint8Array([7, 8, 9]),
+    })
+    expect(h.localApproveSpaceLink).toHaveBeenCalledWith({
+      ticket: new Uint8Array([7, 8, 9]),
+      resourceId: 'space-1',
+    })
+    expect(h.approveSpaceLink).not.toHaveBeenCalled()
+    const update = h.updateState.mock.calls.at(-1)?.[0] as
+      | { step?: number; configData?: Uint8Array }
+      | undefined
+    const config = JSON.parse(new TextDecoder().decode(update?.configData)) as {
+      completion?: string
+      deviceKey?: string
+    }
+    expect(config.deviceKey).toBe('devices/local-lab-box')
+    expect(config.completion?.startsWith('spacelink-local-v1:')).toBe(true)
+  })
+
+  it('replaces SpaceLink approval with the Cloud sign-in affordance for unsupported providers', () => {
+    h.providerId = 'unsupported'
     renderViewer()
 
     expect(screen.getByText('Spacewave Cloud required')).toBeTruthy()
@@ -1361,6 +1419,42 @@ printf '%s\\n' '#!/bin/sh' 'printf "%s\\n" "$@" > "$SPACEWAVE_TEST_ARGS"' > "\${
       expectNoInstallAgentSideEffects()
     },
   )
+
+  it('saves an SSH Host in the browser without creating a dead Terminal when no delegate exists', async () => {
+    h.isDesktop = false
+    try {
+      h.configData = new TextEncoder().encode(
+        JSON.stringify({
+          mode: 'ssh',
+          ssh: {
+            host: 'lab.example.com',
+            port: 22,
+            username: 'ops',
+            authMode: 'password',
+          },
+        }),
+      )
+      renderViewer()
+
+      expect(
+        screen.getByText(/Saving stores the SSH Host and credentials/i),
+      ).toBeTruthy()
+      const saveButton = await enabledButton(/^Save SSH Host$/i)
+      fireEvent.click(saveButton)
+
+      await waitFor(() =>
+        expect(h.toastSuccess).toHaveBeenCalledWith('SSH Host saved'),
+      )
+      const terminalCalls = h.applyWorldOp.mock.calls.filter(
+        ([opId]) => opId === CreateTerminalOpTypeID,
+      )
+      expect(terminalCalls).toHaveLength(0)
+      const expectedKeys = await sshKeys('lab.example.com', 22, 'ops')
+      expect(h.navigateToObjects).toHaveBeenCalledWith([expectedKeys.host])
+    } finally {
+      h.isDesktop = true
+    }
+  })
 })
 
 // enabledButton waits for Finish to enable, which follows the computers read.

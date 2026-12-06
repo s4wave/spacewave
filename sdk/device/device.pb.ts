@@ -37,6 +37,11 @@ export enum DeviceSetupState {
    * DEVICE_SETUP_STATE_FAILED means setup stopped in a retryable failure state.
    */
   FAILED = 4,
+
+  /**
+   * DEVICE_SETUP_STATE_REVOKED means the Device session was retired and revoked.
+   */
+  REVOKED = 5,
 }
 
 export const DeviceSetupState_Enum = /* @__PURE__ */ createEnumType(
@@ -47,6 +52,7 @@ export const DeviceSetupState_Enum = /* @__PURE__ */ createEnumType(
     [2, 'DEVICE_SETUP_STATE_COMPLETION_IMPORTED'],
     [3, 'DEVICE_SETUP_STATE_DEVICE_SESSION_READY'],
     [4, 'DEVICE_SETUP_STATE_FAILED'],
+    [5, 'DEVICE_SETUP_STATE_REVOKED'],
   ],
 )
 
@@ -750,6 +756,10 @@ export interface Device {
    * Labels contains stored selectors, overriding derived hostname, os and arch.
    */
   labels?: { [key: string]: string }
+  /**
+   * RevokedAt records when this Device was retired and revoked, if ever.
+   */
+  revokedAt?: Date
 }
 
 export const Device: MessageType<Device> =
@@ -765,6 +775,7 @@ export const Device: MessageType<Device> =
     [9, 'created_at', 11, 0, Timestamp.codec],
     [10, 'updated_at', 11, 0, Timestamp.codec],
     [11, 'labels', 9, 584],
+    [12, 'revoked_at', 11, 0, Timestamp.codec],
   ])
 
 /**

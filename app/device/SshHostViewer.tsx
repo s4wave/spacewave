@@ -1,10 +1,13 @@
-import { useCallback } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import { isDesktop } from '@aptre/bldr'
 import {
+  LuArrowUpRight,
   LuCircleAlert,
   LuCircleCheck,
   LuServer,
   LuShield,
   LuTerminal,
+  LuTrash2,
   LuCircleX,
 } from 'react-icons/lu'
 
@@ -21,6 +24,7 @@ import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
+import { Button } from '@s4wave/web/ui/button.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
@@ -30,6 +34,12 @@ import {
   type ViewerStatusProps,
 } from '@s4wave/web/object/ViewerStatus.js'
 
+import {
+  NO_SSH_ROUTE_REASON,
+  resolveSshRoute,
+  type SshDelegateCandidate,
+  type SshRoute,
+} from './ssh-route.js'
 import { buildCreateSshHostTerminalOpData } from './terminal-action.js'
 import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
 import { SshHostTypeID } from '@s4wave/sdk/sshhost/sshhost_typeid.pb.js'
@@ -84,6 +94,16 @@ export function projectSshConnectionStatus(
   }
 }
 
+function formatSshRouteHint(route: SshRoute): string {
+  if (route.kind === 'delegated') {
+    return `SSH connects through ${route.deviceLabel}.`
+  }
+  if (route.kind === 'none') {
+    return NO_SSH_ROUTE_REASON
+  }
+  return 'Open Terminal connects directly from the Spacewave desktop app.'
+}
+
 export function SshHostViewer({
   objectInfo,
   worldState,
@@ -107,6 +127,27 @@ export function SshHostViewer({
     stateResource.loading,
   )
   const pins = state?.hostKeyPins ?? []
+  const sshDelegates = useMemo<SshDelegateCandidate[]>(() => [], [])
+  const sshRoute = useMemo(
+    () => resolveSshRoute(isDesktop, sshDelegates),
+    [sshDelegates],
+  )
+  const canOpenTerminal = sshRoute.kind !== 'none'
+  const canPromote = canOpenTerminal && pins.length > 0
+  const {
+    confirmRemove,
+    setConfirmRemove,
+    deleteSecrets,
+    setDeleteSecrets,
+    removing,
+    linkedSecretCount,
+    handleRemove,
+  } = useSshHostRemove(spaceWorld, objectKey, state)
+
+  const promotionCommand = useMemo(() => {
+    const safeLabel = (state?.label || 'Device').replace(/"/g, '\\"')
+    return `uname -sm && spacewave device setup --label "${safeLabel}"`
+  }, [state?.label])
 
   // Until the host arrives, show what is read or why the read failed. A
   // stream that ends without a host offers to read the host again.
@@ -118,13 +159,18 @@ export function SshHostViewer({
         retry: stateResource.retry,
       })
 
-  const handleOpenTerminal = async () => {
+  const handleOpenTerminal = async (command?: string) => {
     if (!state) return
     try {
       const terminalOp = await buildCreateSshHostTerminalOpData({
         host: state,
         hostObjectKey: objectKey,
+        delegateDeviceObjectKey:
+          sshRoute.kind === 'delegated' ? sshRoute.deviceObjectKey : undefined,
+        delegateDevicePeerId:
+          sshRoute.kind === 'delegated' ? sshRoute.devicePeerId : undefined,
         world: spaceWorld,
+        command,
       })
       if (!terminalOp) return
       await spaceWorld.applyWorldOp(
@@ -143,18 +189,12 @@ export function SshHostViewer({
       <ViewerBar
         icon={<LuServer />}
         title={state?.label || 'SSH Host'}
-        actions={
-          state
-            ? [
-                {
-                  id: 'terminal',
-                  label: 'Open Terminal',
-                  icon: <LuTerminal />,
-                  onClick: () => void handleOpenTerminal(),
-                },
-              ]
-            : []
-        }
+        actions={buildSshHostViewerActions({
+          hasState: !!state,
+          canOpenTerminal,
+          onOpenTerminal: () => void handleOpenTerminal(),
+          onToggleRemove: () => setConfirmRemove((prev) => !prev),
+        })}
       />
       <div className={cn('min-h-0 flex-1 overflow-auto', state && 'px-4 py-3')}>
         {readStatus ? <ViewerStatus {...readStatus} /> : null}
@@ -190,7 +230,7 @@ export function SshHostViewer({
                 />
               </div>
               <p className="text-foreground-alt/60 mt-3 text-xs leading-relaxed">
-                Open Terminal requires a desktop/native SSH connector.
+                {formatSshRouteHint(sshRoute)}
               </p>
             </InfoCard>
 
@@ -245,16 +285,201 @@ export function SshHostViewer({
               )}
             </InfoCard>
 
-            <div className="border-foreground/8 bg-background-card/20 rounded-lg border p-3">
-              <div className="text-foreground-alt/70 text-xs leading-relaxed">
-                Agent installation is not available from this SSH Host until
-                secure bootstrap is configured.
-              </div>
-            </div>
+            {confirmRemove && (
+              <SshHostRemoveCard
+                linkedSecretCount={linkedSecretCount}
+                deleteSecrets={deleteSecrets}
+                removing={removing}
+                onDeleteSecretsChange={setDeleteSecrets}
+                onConfirm={() => void handleRemove()}
+                onCancel={() => setConfirmRemove(false)}
+              />
+            )}
+
+            <SshHostPromoteCard
+              canPromote={canPromote}
+              hasPins={pins.length > 0}
+              promotionCommand={promotionCommand}
+              onRunPromotion={() => void handleOpenTerminal(promotionCommand)}
+            />
           </div>
         )}
       </div>
     </div>
+  )
+}
+
+function buildSshHostViewerActions({
+  hasState,
+  canOpenTerminal,
+  onOpenTerminal,
+  onToggleRemove,
+}: {
+  hasState: boolean
+  canOpenTerminal: boolean
+  onOpenTerminal: () => void
+  onToggleRemove: () => void
+}) {
+  if (!hasState) return []
+  return [
+    {
+      id: 'terminal',
+      label: 'Open Terminal',
+      icon: <LuTerminal />,
+      disabled: !canOpenTerminal,
+      onClick: onOpenTerminal,
+    },
+    {
+      id: 'remove',
+      label: 'Remove',
+      icon: <LuTrash2 />,
+      onClick: onToggleRemove,
+    },
+  ]
+}
+
+function useSshHostRemove(
+  spaceWorld: { deleteObject: (key: string) => Promise<unknown> },
+  objectKey: string,
+  state: SshHost | undefined,
+) {
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const [deleteSecrets, setDeleteSecrets] = useState(false)
+  const [removing, setRemoving] = useState(false)
+  const linkedSecretKeys = useMemo(
+    () =>
+      [
+        state?.credentials?.privateKeySecretObjectKey,
+        state?.credentials?.passwordSecretObjectKey,
+        state?.credentials?.passphraseSecretObjectKey,
+      ].filter((key): key is string => !!key?.trim()),
+    [state?.credentials],
+  )
+  const handleRemove = useCallback(async () => {
+    if (removing) return
+    setRemoving(true)
+    try {
+      await spaceWorld.deleteObject(objectKey)
+      if (deleteSecrets) {
+        await Promise.all(
+          linkedSecretKeys.map((key) => spaceWorld.deleteObject(key)),
+        )
+      }
+      toast.success('SSH Host removed')
+      setConfirmRemove(false)
+    } catch {
+      toast.error('SSH Host could not be removed. Try again.')
+    } finally {
+      setRemoving(false)
+    }
+  }, [deleteSecrets, linkedSecretKeys, objectKey, removing, spaceWorld])
+  return {
+    confirmRemove,
+    setConfirmRemove,
+    deleteSecrets,
+    setDeleteSecrets,
+    removing,
+    linkedSecretCount: linkedSecretKeys.length,
+    handleRemove,
+  }
+}
+
+function SshHostRemoveCard({
+  linkedSecretCount,
+  deleteSecrets,
+  removing,
+  onDeleteSecretsChange,
+  onConfirm,
+  onCancel,
+}: {
+  linkedSecretCount: number
+  deleteSecrets: boolean
+  removing: boolean
+  onDeleteSecretsChange: (checked: boolean) => void
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  return (
+    <InfoCard
+      icon={<LuTrash2 className="text-destructive size-3.5" />}
+      title="Remove SSH Host"
+    >
+      <p className="text-foreground-alt/80 text-xs leading-relaxed">
+        Removing this SSH Host deletes its Space entry. Referenced credential
+        Secrets are kept by default unless you choose to delete them too.
+      </p>
+      {linkedSecretCount > 0 && (
+        <label className="text-foreground mt-2 flex items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={deleteSecrets}
+            onChange={(e) => onDeleteSecretsChange(e.target.checked)}
+          />
+          Also delete {linkedSecretCount} linked credential Secret
+          {linkedSecretCount === 1 ? '' : 's'}
+        </label>
+      )}
+      <div className="mt-3 flex items-center gap-2">
+        <Button
+          variant="destructive"
+          size="sm"
+          disabled={removing}
+          onClick={onConfirm}
+        >
+          {removing ? 'Removing…' : 'Confirm remove'}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={removing}
+          onClick={onCancel}
+        >
+          Cancel
+        </Button>
+      </div>
+    </InfoCard>
+  )
+}
+
+function SshHostPromoteCard({
+  canPromote,
+  hasPins,
+  promotionCommand,
+  onRunPromotion,
+}: {
+  canPromote: boolean
+  hasPins: boolean
+  promotionCommand: string
+  onRunPromotion: () => void
+}) {
+  return (
+    <InfoCard
+      icon={<LuArrowUpRight className="text-foreground-alt/60 size-3.5" />}
+      title="Promote to Managed Device"
+    >
+      {!canPromote ? (
+        <div className="text-foreground-alt/70 text-xs leading-relaxed">
+          {!hasPins
+            ? 'Connect once and verify the SSH host key before promoting this host to a managed Device.'
+            : NO_SSH_ROUTE_REASON}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-foreground-alt/80 text-xs leading-relaxed">
+            Host key is pinned. Preview the exact command that will run over SSH
+            to start SpaceLink enrollment. This SSH Host stays linked as an
+            optional fallback.
+          </p>
+          <pre className="border-foreground/8 bg-background/40 text-foreground text-metadata overflow-x-auto rounded border p-2 font-mono">
+            {promotionCommand}
+          </pre>
+          <Button variant="outline" size="sm" onClick={onRunPromotion}>
+            <LuArrowUpRight className="size-3.5" />
+            Run promotion in Terminal
+          </Button>
+        </div>
+      )}
+    </InfoCard>
   )
 }
 

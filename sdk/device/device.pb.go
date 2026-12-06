@@ -30,6 +30,8 @@ const (
 	DeviceSetupState_DEVICE_SETUP_STATE_DEVICE_SESSION_READY DeviceSetupState = 3
 	// DEVICE_SETUP_STATE_FAILED means setup stopped in a retryable failure state.
 	DeviceSetupState_DEVICE_SETUP_STATE_FAILED DeviceSetupState = 4
+	// DEVICE_SETUP_STATE_REVOKED means the Device session was retired and revoked.
+	DeviceSetupState_DEVICE_SETUP_STATE_REVOKED DeviceSetupState = 5
 )
 
 // Enum value maps for DeviceSetupState.
@@ -40,6 +42,7 @@ var (
 		2: "DEVICE_SETUP_STATE_COMPLETION_IMPORTED",
 		3: "DEVICE_SETUP_STATE_DEVICE_SESSION_READY",
 		4: "DEVICE_SETUP_STATE_FAILED",
+		5: "DEVICE_SETUP_STATE_REVOKED",
 	}
 	DeviceSetupState_value = map[string]int32{
 		"DEVICE_SETUP_STATE_UNKNOWN":                0,
@@ -47,6 +50,7 @@ var (
 		"DEVICE_SETUP_STATE_COMPLETION_IMPORTED":    2,
 		"DEVICE_SETUP_STATE_DEVICE_SESSION_READY":   3,
 		"DEVICE_SETUP_STATE_FAILED":                 4,
+		"DEVICE_SETUP_STATE_REVOKED":                5,
 	}
 )
 
@@ -917,6 +921,8 @@ type Device struct {
 	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=updated_at,json=updatedAt,proto3" json:"updatedAt,omitempty"`
 	// Labels contains stored selectors, overriding derived hostname, os and arch.
 	Labels map[string]string `protobuf:"bytes,11,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
+	// RevokedAt records when this Device was retired and revoked, if ever.
+	RevokedAt *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=revoked_at,json=revokedAt,proto3" json:"revokedAt,omitempty"`
 }
 
 func (x *Device) Reset() {
@@ -998,6 +1004,13 @@ func (x *Device) GetUpdatedAt() *timestamppb.Timestamp {
 func (x *Device) GetLabels() map[string]string {
 	if x != nil {
 		return x.Labels
+	}
+	return nil
+}
+
+func (x *Device) GetRevokedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RevokedAt
 	}
 	return nil
 }
@@ -1548,6 +1561,7 @@ func (m *Device) CloneVT() *Device {
 	r.CreatedAt = protobuf_go_lite.CloneVTValue(m.CreatedAt)
 	r.UpdatedAt = protobuf_go_lite.CloneVTValue(m.UpdatedAt)
 	r.Labels = protobuf_go_lite.CloneMap(m.Labels)
+	r.RevokedAt = protobuf_go_lite.CloneVTValue(m.RevokedAt)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -2042,6 +2056,9 @@ func (this *Device) EqualVT(that *Device) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualMap(this.Labels, that.Labels) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.RevokedAt, that.RevokedAt) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -3459,6 +3476,11 @@ func (x *Device) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteObjectEnd()
 	}
+	if x.RevokedAt != nil || s.HasField("revokedAt") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("revokedAt")
+		x.RevokedAt.MarshalProtoJSON(s.WithField("revokedAt"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -3547,6 +3569,13 @@ func (x *Device) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			s.ReadStringMap(func(key string) {
 				x.Labels[key] = s.ReadString()
 			})
+		case "revoked_at", "revokedAt":
+			if s.ReadNil() {
+				x.RevokedAt = nil
+				return
+			}
+			x.RevokedAt = &timestamppb.Timestamp{}
+			x.RevokedAt.UnmarshalProtoJSON(s.WithField("revoked_at", true))
 		}
 	})
 }
@@ -4682,6 +4711,16 @@ func (m *Device) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.RevokedAt != nil {
+		size, err := m.RevokedAt.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x62
+	}
 	if len(m.Labels) > 0 {
 		for k := range m.Labels {
 			v := m.Labels[k]
@@ -5444,6 +5483,10 @@ func (m *Device) SizeVT() (n int) {
 		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeStringValue(1, v)
 		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
 	}
+	if m.RevokedAt != nil {
+		l = m.RevokedAt.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -6010,6 +6053,10 @@ func (x *Device) MarshalProtoText() string {
 			protobuf_go_lite.TextWriteString(&sb, v)
 		}
 		protobuf_go_lite.TextWriteMapEnd(&sb)
+	}
+	if x.RevokedAt != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "revoked_at")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.RevokedAt)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -7255,6 +7302,21 @@ func (m *Device) UnmarshalVT(dAtA []byte) error {
 				}
 			}
 			m.Labels[mapkey] = mapvalue
+			iNdEx = postIndex
+		case 12:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RevokedAt", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.RevokedAt == nil {
+				m.RevokedAt = &timestamppb.Timestamp{}
+			}
+			if err := m.RevokedAt.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex

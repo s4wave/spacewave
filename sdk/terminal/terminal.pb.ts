@@ -229,6 +229,16 @@ export interface Terminal {
    * SshHostObjectKey is the linked SSH Host object key for SSH Host terminals.
    */
   sshHostObjectKey?: string
+  /**
+   * DelegateDeviceObjectKey optionally names the managed Device that dials SSH
+   * on behalf of a browser or remote viewer.
+   */
+  delegateDeviceObjectKey?: string
+  /**
+   * DelegateDevicePeerId is the peer ID of DelegateDeviceObjectKey when
+   * delegated SSH is selected.
+   */
+  delegateDevicePeerId?: string
 }
 
 export const Terminal: MessageType<Terminal> =
@@ -249,6 +259,8 @@ export const Terminal: MessageType<Terminal> =
       [12, 'updated_at', 11, 0, Timestamp.codec],
       [13, 'target_kind', 14, 0, TerminalTargetKind_Enum],
       [14, 'ssh_host_object_key', 9],
+      [15, 'delegate_device_object_key', 9],
+      [16, 'delegate_device_peer_id', 9],
     ],
   )
 
@@ -310,6 +322,10 @@ export interface TerminalFrame {
    * SshTrustAccepted is true when the viewer explicitly accepted the presented SSH host key.
    */
   sshTrustAccepted?: boolean
+  /**
+   * SshHostObjectKey identifies the target SshHost when opening a delegated SSH stream.
+   */
+  sshHostObjectKey?: string
 }
 
 export const TerminalFrame: MessageType<TerminalFrame> =
@@ -329,6 +345,7 @@ export const TerminalFrame: MessageType<TerminalFrame> =
       [11, 'ssh_trust_sha256_fingerprint', 9],
       [12, 'ssh_trust_public_key', 9],
       [13, 'ssh_trust_accepted', 8],
+      [14, 'ssh_host_object_key', 9],
     ],
   )
 
@@ -382,6 +399,14 @@ export interface CreateTerminalOp {
    * SshHostObjectKey is the linked SSH Host object key for SSH Host terminals.
    */
   sshHostObjectKey?: string
+  /**
+   * DelegateDeviceObjectKey optionally names the managed Device that dials SSH.
+   */
+  delegateDeviceObjectKey?: string
+  /**
+   * DelegateDevicePeerId is the peer ID of DelegateDeviceObjectKey.
+   */
+  delegateDevicePeerId?: string
 }
 
 export const CreateTerminalOp: MessageType<CreateTerminalOp> =
@@ -399,6 +424,8 @@ export const CreateTerminalOp: MessageType<CreateTerminalOp> =
       [9, 'timestamp', 11, 0, Timestamp.codec],
       [10, 'target_kind', 14, 0, TerminalTargetKind_Enum],
       [11, 'ssh_host_object_key', 9],
+      [12, 'delegate_device_object_key', 9],
+      [13, 'delegate_device_peer_id', 9],
     ],
   )
 

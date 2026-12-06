@@ -3,6 +3,8 @@ import { Resource } from '@aptre/bldr-sdk/resource/resource.js'
 import type {
   AddLocalEntityKeypairRequest,
   AddLocalEntityKeypairResponse,
+  ApproveLocalSpaceLinkRequest,
+  ApproveLocalSpaceLinkResponse,
   RemoveLocalEntityKeypairRequest,
   RemoveLocalEntityKeypairResponse,
   SetLocalDisplayNameRequest,
@@ -10,6 +12,10 @@ import type {
   WatchLocalDisplayNameRequest,
   WatchLocalDisplayNameResponse,
 } from './local-session.pb.js'
+import type {
+  PreviewSpaceLinkRequest,
+  PreviewSpaceLinkResponse,
+} from '../provider/spacewave/spacewave.pb.js'
 import {
   LocalSessionResourceService,
   LocalSessionResourceServiceClient,
@@ -55,5 +61,21 @@ export class LocalSession extends Resource {
     abortSignal?: AbortSignal,
   ): AsyncIterable<WatchLocalDisplayNameResponse> {
     return this.service.WatchDisplayName(request ?? {}, abortSignal)
+  }
+
+  // previewSpaceLink verifies a SpaceLink ticket on a local session without consuming its nonce.
+  public async previewSpaceLink(
+    request: PreviewSpaceLinkRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<PreviewSpaceLinkResponse> {
+    return await this.service.PreviewSpaceLink(request, abortSignal)
+  }
+
+  // approveSpaceLink approves a SpaceLink Device ticket for a local Space.
+  public async approveSpaceLink(
+    request: ApproveLocalSpaceLinkRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ApproveLocalSpaceLinkResponse> {
+    return await this.service.ApproveSpaceLink(request, abortSignal)
   }
 }

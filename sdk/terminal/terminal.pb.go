@@ -211,6 +211,12 @@ type Terminal struct {
 	TargetKind TerminalTargetKind `protobuf:"varint,13,opt,name=target_kind,json=targetKind,proto3" json:"targetKind,omitempty"`
 	// SshHostObjectKey is the linked SSH Host object key for SSH Host terminals.
 	SshHostObjectKey string `protobuf:"bytes,14,opt,name=ssh_host_object_key,json=sshHostObjectKey,proto3" json:"sshHostObjectKey,omitempty"`
+	// DelegateDeviceObjectKey optionally names the managed Device that dials SSH
+	// on behalf of a browser or remote viewer.
+	DelegateDeviceObjectKey string `protobuf:"bytes,15,opt,name=delegate_device_object_key,json=delegateDeviceObjectKey,proto3" json:"delegateDeviceObjectKey,omitempty"`
+	// DelegateDevicePeerId is the peer ID of DelegateDeviceObjectKey when
+	// delegated SSH is selected.
+	DelegateDevicePeerId string `protobuf:"bytes,16,opt,name=delegate_device_peer_id,json=delegateDevicePeerId,proto3" json:"delegateDevicePeerId,omitempty"`
 }
 
 func (x *Terminal) Reset() {
@@ -317,6 +323,20 @@ func (x *Terminal) GetSshHostObjectKey() string {
 	return ""
 }
 
+func (x *Terminal) GetDelegateDeviceObjectKey() string {
+	if x != nil {
+		return x.DelegateDeviceObjectKey
+	}
+	return ""
+}
+
+func (x *Terminal) GetDelegateDevicePeerId() string {
+	if x != nil {
+		return x.DelegateDevicePeerId
+	}
+	return ""
+}
+
 // TerminalFrame carries terminal data and control frames.
 type TerminalFrame struct {
 	unknownFields []byte
@@ -346,6 +366,8 @@ type TerminalFrame struct {
 	SshTrustPublicKey string `protobuf:"bytes,12,opt,name=ssh_trust_public_key,json=sshTrustPublicKey,proto3" json:"sshTrustPublicKey,omitempty"`
 	// SshTrustAccepted is true when the viewer explicitly accepted the presented SSH host key.
 	SshTrustAccepted bool `protobuf:"varint,13,opt,name=ssh_trust_accepted,json=sshTrustAccepted,proto3" json:"sshTrustAccepted,omitempty"`
+	// SshHostObjectKey identifies the target SshHost when opening a delegated SSH stream.
+	SshHostObjectKey string `protobuf:"bytes,14,opt,name=ssh_host_object_key,json=sshHostObjectKey,proto3" json:"sshHostObjectKey,omitempty"`
 }
 
 func (x *TerminalFrame) Reset() {
@@ -445,6 +467,13 @@ func (x *TerminalFrame) GetSshTrustAccepted() bool {
 	return false
 }
 
+func (x *TerminalFrame) GetSshHostObjectKey() string {
+	if x != nil {
+		return x.SshHostObjectKey
+	}
+	return ""
+}
+
 // CreateTerminalOp creates a Terminal world object.
 type CreateTerminalOp struct {
 	unknownFields []byte
@@ -470,6 +499,10 @@ type CreateTerminalOp struct {
 	TargetKind TerminalTargetKind `protobuf:"varint,10,opt,name=target_kind,json=targetKind,proto3" json:"targetKind,omitempty"`
 	// SshHostObjectKey is the linked SSH Host object key for SSH Host terminals.
 	SshHostObjectKey string `protobuf:"bytes,11,opt,name=ssh_host_object_key,json=sshHostObjectKey,proto3" json:"sshHostObjectKey,omitempty"`
+	// DelegateDeviceObjectKey optionally names the managed Device that dials SSH.
+	DelegateDeviceObjectKey string `protobuf:"bytes,12,opt,name=delegate_device_object_key,json=delegateDeviceObjectKey,proto3" json:"delegateDeviceObjectKey,omitempty"`
+	// DelegateDevicePeerId is the peer ID of DelegateDeviceObjectKey.
+	DelegateDevicePeerId string `protobuf:"bytes,13,opt,name=delegate_device_peer_id,json=delegateDevicePeerId,proto3" json:"delegateDevicePeerId,omitempty"`
 }
 
 func (x *CreateTerminalOp) Reset() {
@@ -555,6 +588,20 @@ func (x *CreateTerminalOp) GetSshHostObjectKey() string {
 	return ""
 }
 
+func (x *CreateTerminalOp) GetDelegateDeviceObjectKey() string {
+	if x != nil {
+		return x.DelegateDeviceObjectKey
+	}
+	return ""
+}
+
+func (x *CreateTerminalOp) GetDelegateDevicePeerId() string {
+	if x != nil {
+		return x.DelegateDevicePeerId
+	}
+	return ""
+}
+
 // WatchTerminalStateRequest is a request to watch Terminal state.
 type WatchTerminalStateRequest struct {
 	unknownFields []byte
@@ -602,6 +649,8 @@ func (m *Terminal) CloneVT() *Terminal {
 	r.Error = m.Error
 	r.TargetKind = m.TargetKind
 	r.SshHostObjectKey = m.SshHostObjectKey
+	r.DelegateDeviceObjectKey = m.DelegateDeviceObjectKey
+	r.DelegateDevicePeerId = m.DelegateDevicePeerId
 	r.Environment = protobuf_go_lite.CloneSlice(m.Environment)
 	r.CreatedAt = protobuf_go_lite.CloneVTValue(m.CreatedAt)
 	r.UpdatedAt = protobuf_go_lite.CloneVTValue(m.UpdatedAt)
@@ -631,6 +680,7 @@ func (m *TerminalFrame) CloneVT() *TerminalFrame {
 	r.SshTrustSha256Fingerprint = m.SshTrustSha256Fingerprint
 	r.SshTrustPublicKey = m.SshTrustPublicKey
 	r.SshTrustAccepted = m.SshTrustAccepted
+	r.SshHostObjectKey = m.SshHostObjectKey
 	r.Data = protobuf_go_lite.CloneBytes(m.Data)
 	r.Environment = protobuf_go_lite.CloneSlice(m.Environment)
 	if len(m.unknownFields) > 0 {
@@ -657,6 +707,8 @@ func (m *CreateTerminalOp) CloneVT() *CreateTerminalOp {
 	r.Rows = m.Rows
 	r.TargetKind = m.TargetKind
 	r.SshHostObjectKey = m.SshHostObjectKey
+	r.DelegateDeviceObjectKey = m.DelegateDeviceObjectKey
+	r.DelegateDevicePeerId = m.DelegateDevicePeerId
 	r.Environment = protobuf_go_lite.CloneSlice(m.Environment)
 	r.Timestamp = protobuf_go_lite.CloneVTValue(m.Timestamp)
 	if len(m.unknownFields) > 0 {
@@ -748,6 +800,12 @@ func (this *Terminal) EqualVT(that *Terminal) bool {
 	if this.SshHostObjectKey != that.SshHostObjectKey {
 		return false
 	}
+	if this.DelegateDeviceObjectKey != that.DelegateDeviceObjectKey {
+		return false
+	}
+	if this.DelegateDevicePeerId != that.DelegateDevicePeerId {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -804,6 +862,9 @@ func (this *TerminalFrame) EqualVT(that *TerminalFrame) bool {
 	if this.SshTrustAccepted != that.SshTrustAccepted {
 		return false
 	}
+	if this.SshHostObjectKey != that.SshHostObjectKey {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -852,6 +913,12 @@ func (this *CreateTerminalOp) EqualVT(that *CreateTerminalOp) bool {
 		return false
 	}
 	if this.SshHostObjectKey != that.SshHostObjectKey {
+		return false
+	}
+	if this.DelegateDeviceObjectKey != that.DelegateDeviceObjectKey {
+		return false
+	}
+	if this.DelegateDevicePeerId != that.DelegateDevicePeerId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1100,6 +1167,16 @@ func (x *Terminal) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("sshHostObjectKey")
 		s.WriteString(x.SshHostObjectKey)
 	}
+	if x.DelegateDeviceObjectKey != "" || s.HasField("delegateDeviceObjectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("delegateDeviceObjectKey")
+		s.WriteString(x.DelegateDeviceObjectKey)
+	}
+	if x.DelegateDevicePeerId != "" || s.HasField("delegateDevicePeerId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("delegateDevicePeerId")
+		s.WriteString(x.DelegateDevicePeerId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1171,6 +1248,12 @@ func (x *Terminal) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "ssh_host_object_key", "sshHostObjectKey":
 			s.AddField("ssh_host_object_key")
 			x.SshHostObjectKey = s.ReadString()
+		case "delegate_device_object_key", "delegateDeviceObjectKey":
+			s.AddField("delegate_device_object_key")
+			x.DelegateDeviceObjectKey = s.ReadString()
+		case "delegate_device_peer_id", "delegateDevicePeerId":
+			s.AddField("delegate_device_peer_id")
+			x.DelegateDevicePeerId = s.ReadString()
 		}
 	})
 }
@@ -1253,6 +1336,11 @@ func (x *TerminalFrame) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("sshTrustAccepted")
 		s.WriteBool(x.SshTrustAccepted)
 	}
+	if x.SshHostObjectKey != "" || s.HasField("sshHostObjectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sshHostObjectKey")
+		s.WriteString(x.SshHostObjectKey)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1313,6 +1401,9 @@ func (x *TerminalFrame) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "ssh_trust_accepted", "sshTrustAccepted":
 			s.AddField("ssh_trust_accepted")
 			x.SshTrustAccepted = s.ReadBool()
+		case "ssh_host_object_key", "sshHostObjectKey":
+			s.AddField("ssh_host_object_key")
+			x.SshHostObjectKey = s.ReadString()
 		}
 	})
 }
@@ -1385,6 +1476,16 @@ func (x *CreateTerminalOp) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("sshHostObjectKey")
 		s.WriteString(x.SshHostObjectKey)
 	}
+	if x.DelegateDeviceObjectKey != "" || s.HasField("delegateDeviceObjectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("delegateDeviceObjectKey")
+		s.WriteString(x.DelegateDeviceObjectKey)
+	}
+	if x.DelegateDevicePeerId != "" || s.HasField("delegateDevicePeerId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("delegateDevicePeerId")
+		s.WriteString(x.DelegateDevicePeerId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1443,6 +1544,12 @@ func (x *CreateTerminalOp) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "ssh_host_object_key", "sshHostObjectKey":
 			s.AddField("ssh_host_object_key")
 			x.SshHostObjectKey = s.ReadString()
+		case "delegate_device_object_key", "delegateDeviceObjectKey":
+			s.AddField("delegate_device_object_key")
+			x.DelegateDeviceObjectKey = s.ReadString()
+		case "delegate_device_peer_id", "delegateDevicePeerId":
+			s.AddField("delegate_device_peer_id")
+			x.DelegateDevicePeerId = s.ReadString()
 		}
 	})
 }
@@ -1556,6 +1663,18 @@ func (m *Terminal) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.DelegateDevicePeerId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.DelegateDevicePeerId)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x82
+	}
+	if len(m.DelegateDeviceObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.DelegateDeviceObjectKey)
+		i--
+		dAtA[i] = 0x7a
 	}
 	if len(m.SshHostObjectKey) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.SshHostObjectKey)
@@ -1671,6 +1790,11 @@ func (m *TerminalFrame) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.SshHostObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SshHostObjectKey)
+		i--
+		dAtA[i] = 0x72
+	}
 	if m.SshTrustAccepted {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.SshTrustAccepted)
 		i--
@@ -1769,6 +1893,16 @@ func (m *CreateTerminalOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.DelegateDevicePeerId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.DelegateDevicePeerId)
+		i--
+		dAtA[i] = 0x6a
+	}
+	if len(m.DelegateDeviceObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.DelegateDeviceObjectKey)
+		i--
+		dAtA[i] = 0x62
 	}
 	if len(m.SshHostObjectKey) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.SshHostObjectKey)
@@ -1935,6 +2069,8 @@ func (m *Terminal) SizeVT() (n int) {
 	}
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.TargetKind)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SshHostObjectKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DelegateDeviceObjectKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(2, m.DelegateDevicePeerId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1958,6 +2094,7 @@ func (m *TerminalFrame) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SshTrustSha256Fingerprint)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SshTrustPublicKey)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.SshTrustAccepted)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SshHostObjectKey)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1982,6 +2119,8 @@ func (m *CreateTerminalOp) SizeVT() (n int) {
 	}
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.TargetKind)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SshHostObjectKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DelegateDeviceObjectKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DelegateDevicePeerId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2088,6 +2227,14 @@ func (x *Terminal) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "ssh_host_object_key")
 		protobuf_go_lite.TextWriteString(&sb, x.SshHostObjectKey)
 	}
+	if x.DelegateDeviceObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "delegate_device_object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.DelegateDeviceObjectKey)
+	}
+	if x.DelegateDevicePeerId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "delegate_device_peer_id")
+		protobuf_go_lite.TextWriteString(&sb, x.DelegateDevicePeerId)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -2157,6 +2304,10 @@ func (x *TerminalFrame) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "ssh_trust_accepted")
 		protobuf_go_lite.TextWriteBool(&sb, x.SshTrustAccepted)
 	}
+	if x.SshHostObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "ssh_host_object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.SshHostObjectKey)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -2217,6 +2368,14 @@ func (x *CreateTerminalOp) MarshalProtoText() string {
 	if x.SshHostObjectKey != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "ssh_host_object_key")
 		protobuf_go_lite.TextWriteString(&sb, x.SshHostObjectKey)
+	}
+	if x.DelegateDeviceObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "delegate_device_object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.DelegateDeviceObjectKey)
+	}
+	if x.DelegateDevicePeerId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "delegate_device_peer_id")
+		protobuf_go_lite.TextWriteString(&sb, x.DelegateDevicePeerId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2425,6 +2584,26 @@ func (m *Terminal) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.SshHostObjectKey = v
+		case 15:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DelegateDeviceObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.DelegateDeviceObjectKey = v
+		case 16:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DelegateDevicePeerId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.DelegateDevicePeerId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -2594,6 +2773,16 @@ func (m *TerminalFrame) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.SshTrustAccepted = bool(v)
+		case 14:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SshHostObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SshHostObjectKey = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -2751,6 +2940,26 @@ func (m *CreateTerminalOp) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.SshHostObjectKey = v
+		case 12:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DelegateDeviceObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.DelegateDeviceObjectKey = v
+		case 13:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DelegateDevicePeerId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.DelegateDevicePeerId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -18,6 +18,8 @@ enum DeviceSetupState {
   DEVICE_SETUP_STATE_DEVICE_SESSION_READY = 3;
   // DEVICE_SETUP_STATE_FAILED means setup stopped in a retryable failure state.
   DEVICE_SETUP_STATE_FAILED = 4;
+  // DEVICE_SETUP_STATE_REVOKED means the Device session was retired and revoked.
+  DEVICE_SETUP_STATE_REVOKED = 5;
 }
 
 // DeviceUpdateState is the durable update lifecycle projection for the daemon.
@@ -263,6 +265,8 @@ message Device {
   .google.protobuf.Timestamp updated_at = 10;
   // Labels contains stored selectors, overriding derived hostname, os and arch.
   map<string, string> labels = 11;
+  // RevokedAt records when this Device was retired and revoked, if ever.
+  .google.protobuf.Timestamp revoked_at = 12;
 }
 
 // ComputersDashboard is the Space-local dashboard for managed Devices and

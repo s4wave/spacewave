@@ -2002,6 +2002,16 @@
             "core/terminal/remoteshell/remote-shell.proto"
           ]
         },
+        "github.com/s4wave/spacewave/core/terminal/sshdelegate": {
+          "hash": "0e24afe2b1cc12990a9bfeac27b8b156f0e50f67034439dd9828600820decba5",
+          "generatedFiles": [
+            "core/terminal/sshdelegate/ssh-delegate.pb.go",
+            "core/terminal/sshdelegate/ssh-delegate.pb.ts"
+          ],
+          "protoFiles": [
+            "core/terminal/sshdelegate/ssh-delegate.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/core/timeseries": {
           "hash": "cc397b19347bcae60efb5bf708cdab1da690d69392d3a3b1f0c3b9abde07a78a",
           "generatedFiles": [
@@ -4432,7 +4442,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/device": {
-          "hash": "7a5d17c74983715bb9b72afe4422e62c9065ce83f93fe8f305b3040e8cfa6d8d",
+          "hash": "89f6f8c2c98b4f0facbe316db106c23da3fcc6fd5605ad2e43c65e00953ba85e",
           "generatedFiles": [
             "sdk/device/device.pb.go",
             "sdk/device/device.pb.ts",
@@ -4805,7 +4815,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/session": {
-          "hash": "7cc2c35b523318e54a81fb23b77eeab9bdbb96f640bfc16a3cda040463736566",
+          "hash": "77279fa96e9847452fa21ea7f6d19a495336def6a220336362c21666b3b3b0c5",
           "generatedFiles": [
             "sdk/session/local-session.pb.go",
             "sdk/session/local-session.pb.ts",
@@ -4998,7 +5008,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/sshhost": {
-          "hash": "2e636492dff8d3ae63f4151837a98a64f1cc386815719e1a8f36e874d940a9bc",
+          "hash": "851fb841c91a1cecccb3836a2eb4621f1a746bacea364f211dec6d66fbc4eb7c",
           "generatedFiles": [
             "sdk/sshhost/sshhost.pb.go",
             "sdk/sshhost/sshhost.pb.ts",
@@ -5036,7 +5046,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/terminal": {
-          "hash": "d4e536c4005139b17d22098c7fe116beb7886b3d755bd274878e8f7c31c56e6c",
+          "hash": "f01cfbda99853323f0acbcd40b4e98779dcc665f9516c26d5dce7f4de3a6a5a3",
           "generatedFiles": [
             "sdk/terminal/terminal.pb.go",
             "sdk/terminal/terminal.pb.ts",

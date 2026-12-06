@@ -120,6 +120,8 @@ type ApproveLocalSpaceLinkResponse struct {
 	unknownFields []byte
 	// Completion carries the targeted local invite for the Device.
 	Completion *LocalSpaceLinkCompletion `protobuf:"bytes,1,opt,name=completion,proto3" json:"completion,omitempty"`
+	// DeviceObjectKey is the deterministic World key the enrolled Device takes.
+	DeviceObjectKey string `protobuf:"bytes,2,opt,name=device_object_key,json=deviceObjectKey,proto3" json:"deviceObjectKey,omitempty"`
 }
 
 func (x *ApproveLocalSpaceLinkResponse) Reset() {
@@ -133,6 +135,13 @@ func (x *ApproveLocalSpaceLinkResponse) GetCompletion() *LocalSpaceLinkCompletio
 		return x.Completion
 	}
 	return nil
+}
+
+func (x *ApproveLocalSpaceLinkResponse) GetDeviceObjectKey() string {
+	if x != nil {
+		return x.DeviceObjectKey
+	}
+	return ""
 }
 
 // AddLocalEntityKeypairRequest is the request for AddEntityKeypair on local sessions.
@@ -311,6 +320,7 @@ func (m *ApproveLocalSpaceLinkResponse) CloneVT() *ApproveLocalSpaceLinkResponse
 		return (*ApproveLocalSpaceLinkResponse)(nil)
 	}
 	r := new(ApproveLocalSpaceLinkResponse)
+	r.DeviceObjectKey = m.DeviceObjectKey
 	r.Completion = protobuf_go_lite.CloneVTValue(m.Completion)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -512,6 +522,9 @@ func (this *ApproveLocalSpaceLinkResponse) EqualVT(that *ApproveLocalSpaceLinkRe
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.Completion, that.Completion) {
+		return false
+	}
+	if this.DeviceObjectKey != that.DeviceObjectKey {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -825,6 +838,11 @@ func (x *ApproveLocalSpaceLinkResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("completion")
 		x.Completion.MarshalProtoJSON(s.WithField("completion"))
 	}
+	if x.DeviceObjectKey != "" || s.HasField("deviceObjectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("deviceObjectKey")
+		s.WriteString(x.DeviceObjectKey)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -849,6 +867,9 @@ func (x *ApproveLocalSpaceLinkResponse) UnmarshalProtoJSON(s *json.UnmarshalStat
 			}
 			x.Completion = &LocalSpaceLinkCompletion{}
 			x.Completion.UnmarshalProtoJSON(s.WithField("completion", true))
+		case "device_object_key", "deviceObjectKey":
+			s.AddField("device_object_key")
+			x.DeviceObjectKey = s.ReadString()
 		}
 	})
 }
@@ -1300,6 +1321,11 @@ func (m *ApproveLocalSpaceLinkResponse) MarshalToSizedBufferVT(dAtA []byte) (int
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.DeviceObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.DeviceObjectKey)
+		i--
+		dAtA[i] = 0x12
+	}
 	if m.Completion != nil {
 		size, err := m.Completion.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -1640,6 +1666,7 @@ func (m *ApproveLocalSpaceLinkResponse) SizeVT() (n int) {
 		l = m.Completion.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DeviceObjectKey)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1799,6 +1826,10 @@ func (x *ApproveLocalSpaceLinkResponse) MarshalProtoText() string {
 	if x.Completion != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "completion")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Completion)
+	}
+	if x.DeviceObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "device_object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.DeviceObjectKey)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2132,6 +2163,16 @@ func (m *ApproveLocalSpaceLinkResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DeviceObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.DeviceObjectKey = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

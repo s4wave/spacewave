@@ -3,6 +3,7 @@ package s4wave.session;
 
 import "github.com/s4wave/spacewave/core/session/session.proto";
 import "github.com/s4wave/spacewave/core/sobject/sobject.proto";
+import "github.com/s4wave/spacewave/sdk/provider/spacewave/spacewave.proto";
 import "github.com/s4wave/spacewave/sdk/session/session.proto";
 
 service LocalSessionResourceService {
@@ -15,6 +16,10 @@ service LocalSessionResourceService {
   rpc SetDisplayName(SetLocalDisplayNameRequest) returns (SetLocalDisplayNameResponse);
 
   rpc WatchDisplayName(WatchLocalDisplayNameRequest) returns (stream WatchLocalDisplayNameResponse);
+
+  // PreviewSpaceLink verifies a signed SpaceLink ticket for trusted UI display
+  // on a local mounted session without consuming its nonce.
+  rpc PreviewSpaceLink(.s4wave.provider.spacewave.PreviewSpaceLinkRequest) returns (.s4wave.provider.spacewave.PreviewSpaceLinkResponse);
 
   // ApproveSpaceLink verifies a signed SpaceLink Device ticket for a target
   // Space, confirms the approving peer is OWNER, consumes the ticket nonce,
@@ -56,6 +61,8 @@ message LocalSpaceLinkCompletion {
 message ApproveLocalSpaceLinkResponse {
   // Completion carries the targeted local invite for the Device.
   LocalSpaceLinkCompletion completion = 1;
+  // DeviceObjectKey is the deterministic World key the enrolled Device takes.
+  string device_object_key = 2;
 }
 
 // AddLocalEntityKeypairRequest is the request for AddEntityKeypair on local sessions.

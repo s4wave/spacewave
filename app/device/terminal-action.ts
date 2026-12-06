@@ -47,6 +47,8 @@ async function buildTerminalOpData({
   devicePeerId,
   sshHostObjectKey,
   deviceObjectKey,
+  delegateDeviceObjectKey,
+  delegateDevicePeerId,
   command,
   objectKey: fixedKey,
   world,
@@ -57,6 +59,8 @@ async function buildTerminalOpData({
   devicePeerId?: string
   sshHostObjectKey?: string
   deviceObjectKey?: string
+  delegateDeviceObjectKey?: string
+  delegateDevicePeerId?: string
   command?: string
   objectKey?: string
   world: IWorldState
@@ -71,6 +75,8 @@ async function buildTerminalOpData({
       devicePeerId,
       sshHostObjectKey,
       deviceObjectKey,
+      delegateDeviceObjectKey,
+      delegateDevicePeerId,
       targetKind,
       command,
       cols: 80,
@@ -103,12 +109,16 @@ export async function buildCreateTerminalOpData({
 export async function buildCreateSshHostTerminalOpData({
   host,
   hostObjectKey,
+  delegateDeviceObjectKey,
+  delegateDevicePeerId,
   world,
   command,
   objectKey,
 }: {
   host: SshHost
   hostObjectKey: string
+  delegateDeviceObjectKey?: string
+  delegateDevicePeerId?: string
   world: IWorldState
   command?: string
   objectKey?: string
@@ -119,6 +129,8 @@ export async function buildCreateSshHostTerminalOpData({
     labelFallback: 'SSH Host',
     targetKind: TerminalTargetKind.SSH_HOST,
     sshHostObjectKey: hostObjectKey,
+    delegateDeviceObjectKey,
+    delegateDevicePeerId,
     command,
     objectKey,
     world,

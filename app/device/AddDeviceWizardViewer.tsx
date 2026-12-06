@@ -1,4 +1,5 @@
 import { useCallback, useId, useMemo, useState, type ReactNode } from 'react'
+import { isDesktop } from '@aptre/bldr'
 import {
   LuCircleCheck,
   LuClipboardCheck,
@@ -15,6 +16,7 @@ import {
   SpaceLinkCallback,
   SpaceLinkCompletionMode,
 } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
+import { LocalSpaceLinkCompletion } from '@s4wave/sdk/session/local-session.pb.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import {
@@ -77,12 +79,18 @@ import {
   readSshHostsMade,
   type SshHostMade,
 } from './ssh-host-made.js'
+import {
+  resolveSshRoute,
+  type SshDelegateCandidate,
+  type SshRoute,
+} from './ssh-route.js'
 import { WizardLoading } from '@s4wave/app/wizard/WizardLoading.js'
 import { CreateSshHostOpTypeID } from '@s4wave/sdk/sshhost/sshhost_typeid.pb.js'
 import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
 import { ComputersDashboardTypeID } from '../../sdk/device/device_typeid.pb.js'
 
 const DEFAULT_SSH_PORT = 22
+const DEVICE_LOCAL_COMPLETION_PREFIX = 'spacelink-local-v1:'
 const DEVICE_APPROVAL_CLOUD_REQUIRED =
   'Device linking requires a Spacewave Cloud session. Sign in or create an account to continue.'
 // DEVICE_KEY_MISSING is the error for refusing an approval from a responder
@@ -189,6 +197,7 @@ function useAddDeviceWizardController(props: ObjectViewerComponentProps) {
     | undefined
   const {
     sessionInfo,
+    providerId,
     loading: sessionInfoLoading,
     supportsDeviceApproval,
   } = useSessionInfo(session)
@@ -216,6 +225,11 @@ function useAddDeviceWizardController(props: ObjectViewerComponentProps) {
   const sshAuthMode = sshConfig.authMode ?? 'password'
   const sshSetupMode = sshConfig.setupMode ?? 'host'
   const isSshInstallMode = mode === 'ssh' && sshSetupMode === 'install-agent'
+  const sshDelegates = useMemo<SshDelegateCandidate[]>(() => [], [])
+  const sshRoute = useMemo(
+    () => resolveSshRoute(isDesktop, sshDelegates),
+    [sshDelegates],
+  )
   const ticket = config.ticket ?? ''
   const completion = config.completion ?? ''
   const deviceKey = config.deviceKey ?? ''
@@ -528,8 +542,10 @@ function useAddDeviceWizardController(props: ObjectViewerComponentProps) {
           made = await createSshHost(sshLabel, endpoint)
         }
         const terminalObjectKey =
-          made.terminalObjectKey ||
-          (await createSshHostTerminal(made, sshLabel, endpoint))
+          sshRoute.kind === 'none'
+            ? ''
+            : made.terminalObjectKey ||
+              (await createSshHostTerminal(made, sshLabel, endpoint))
         // The host and terminal exist before the list, so they open even
         // when the wizard is already gone.
         return {
@@ -542,7 +558,9 @@ function useAddDeviceWizardController(props: ObjectViewerComponentProps) {
         }
       },
       (target) => {
-        toast.success('SSH Host added')
+        toast.success(
+          sshRoute.kind === 'none' ? 'SSH Host saved' : 'SSH Host added',
+        )
         ws.navigateToObjects([target.openKey])
       },
     )
@@ -556,6 +574,7 @@ function useAddDeviceWizardController(props: ObjectViewerComponentProps) {
     sshConfig,
     sshCredentialDraft,
     sshLabel,
+    sshRoute.kind,
     state,
     ws,
   ])
@@ -605,6 +624,7 @@ function useAddDeviceWizardController(props: ObjectViewerComponentProps) {
     installSetupCommand,
     mode,
     operationError,
+    providerId,
     session,
     sessionInfoLoading,
     setApprovalError,
@@ -618,6 +638,7 @@ function useAddDeviceWizardController(props: ObjectViewerComponentProps) {
     sshConfig,
     sshCredentialDraft,
     sshHostMade,
+    sshRoute,
     sshSetupMode,
     state,
     supportsDeviceApproval,
@@ -651,6 +672,7 @@ function AddDeviceWizardSteps({
     installSetupCommand,
     mode,
     operationError,
+    providerId,
     session,
     sessionInfoLoading,
     setApprovalError,
@@ -662,6 +684,7 @@ function AddDeviceWizardSteps({
     sshConfig,
     sshCredentialDraft,
     sshHostMade,
+    sshRoute,
     sshSetupMode,
     supportsDeviceApproval,
     ticket,
@@ -695,6 +718,7 @@ function AddDeviceWizardSteps({
               <SpaceLinkApprovalPanel
                 supported={supportsDeviceApproval}
                 loading={sessionInfoLoading}
+                sharedObjectId={sharedObjectId}
                 onSignIn={handleSignIn}
                 config={config}
                 ticket={ticket}
@@ -714,6 +738,7 @@ function AddDeviceWizardSteps({
                     ticket,
                     config,
                     session,
+                    providerId,
                     setBusy,
                     setError: setApprovalError,
                     persist: handleConfigUpdate,
@@ -724,6 +749,7 @@ function AddDeviceWizardSteps({
           )}
           {mode === 'ssh' && (
             <section className="space-y-3">
+              <SshRouteBanner route={sshRoute} />
               <SshHostSetupForm
                 config={sshConfig}
                 credentialDraft={sshCredentialDraft}
@@ -822,24 +848,55 @@ interface WizardCopy {
   nextBusyLabel: string
 }
 
+function SshRouteBanner({ route }: { route: SshRoute }) {
+  if (route.kind === 'none') {
+    return (
+      <div
+        className="border-foreground/8 bg-background-card/30 text-foreground-alt/80 rounded-lg border p-3 text-xs leading-relaxed"
+        role="status"
+      >
+        {route.reason} Saving stores the SSH Host and credentials without
+        opening a terminal.
+      </div>
+    )
+  }
+  if (route.kind === 'delegated') {
+    return (
+      <div
+        className="border-foreground/8 bg-background-card/30 text-foreground-alt/80 rounded-lg border p-3 text-xs leading-relaxed"
+        role="status"
+      >
+        SSH connects through {route.deviceLabel}.
+      </div>
+    )
+  }
+  return null
+}
+
 /** wizardCopy returns the step count and labels for the connection mode and step. */
 function wizardCopy(
   mode: AddDeviceWizardMode,
   currentStep: number,
   isSshInstallMode: boolean,
   deviceJoin: DeviceJoinState,
+  sshRoute?: SshRoute,
 ): WizardCopy {
   if (mode === 'ssh') {
+    const canOpenTerminal = sshRoute ? sshRoute.kind !== 'none' : true
     return {
       totalSteps: currentStep === 0 ? 3 : 2,
       stepName: currentStep === 0 ? 'Choose connection' : 'Configure SSH',
       nameLabel: 'Host Name',
       createLabel: isSshInstallMode
         ? 'Install Agent unavailable'
-        : 'Add SSH Host and open terminal',
+        : canOpenTerminal
+          ? 'Add SSH Host and open terminal'
+          : 'Save SSH Host',
       creatingLabel: isSshInstallMode
         ? 'Install Agent unavailable'
-        : 'Adding SSH Host and opening terminal…',
+        : canOpenTerminal
+          ? 'Adding SSH Host and opening terminal…'
+          : 'Saving SSH Host…',
       nextBusyLabel: 'Opening SSH setup…',
     }
   }
@@ -907,6 +964,7 @@ function AddDeviceWizardContent({
     sshConfig,
     sshCredentialDraft,
     sshHostMade,
+    sshRoute,
     state,
     ws,
   } = controller
@@ -922,7 +980,13 @@ function AddDeviceWizardContent({
     )
   }
 
-  const copy = wizardCopy(mode, currentStep, isSshInstallMode, deviceJoin)
+  const copy = wizardCopy(
+    mode,
+    currentStep,
+    isSshInstallMode,
+    deviceJoin,
+    sshRoute,
+  )
   return (
     <WizardShell
       wizardKey={ws.objectKey}
@@ -1400,6 +1464,7 @@ function SpaceLinkApprovalPanel({
   ticket,
   setupCommand,
   installSetupCommand,
+  sharedObjectId,
   busy,
   error,
   supported,
@@ -1412,6 +1477,7 @@ function SpaceLinkApprovalPanel({
   ticket: string
   setupCommand: string
   installSetupCommand: string
+  sharedObjectId?: string
   busy: boolean
   error?: string
   supported: boolean
@@ -1478,6 +1544,13 @@ function SpaceLinkApprovalPanel({
               command={installSetupCommand}
               icon={<LuTerminal className="size-3.5" />}
             />
+            {sharedObjectId && (
+              <CommandPanel
+                title="Attach an already-enrolled Device to this Space"
+                command={`spacewave device policy space add --space ${sharedObjectId}`}
+                icon={<LuTerminal className="size-3.5" />}
+              />
+            )}
           </div>
         </div>
       )}
@@ -1549,6 +1622,7 @@ async function approveTicket({
   ticket,
   config,
   session,
+  providerId,
   setBusy,
   setError,
   persist,
@@ -1559,6 +1633,7 @@ async function approveTicket({
   ticket: string
   config: AddDeviceWizardConfig
   session: Session | undefined
+  providerId?: string
   setBusy: (busy: boolean) => void
   setError?: (message: string) => void
   persist: (config: AddDeviceWizardConfig, step?: number) => Promise<void>
@@ -1576,39 +1651,61 @@ async function approveTicket({
   try {
     await ws.persistDraftState()
     const ticketBytes = base64ToBytes(ticket)
-    const preview = await session.spacewave.previewSpaceLink({
-      ticket: ticketBytes,
-    })
+    const isLocal = providerId === 'local'
+    const preview = isLocal
+      ? await session.localProvider.previewSpaceLink({ ticket: ticketBytes })
+      : await session.spacewave.previewSpaceLink({ ticket: ticketBytes })
     if (
       preview.completionMode !==
       SpaceLinkCompletionMode.SpaceLinkCompletionMode_CLI
     ) {
       throw new Error('Device setup requires CLI SpaceLink completion')
     }
-    const approval = await session.spacewave.approveSpaceLink({
-      ticket: ticketBytes,
-      resourceId: new TextEncoder().encode(sharedObjectId),
-    })
-    if (!approval.completion) {
-      throw new Error('SpaceLink approval did not return completion data')
-    }
-    if (!approval.deviceObjectKey) {
-      throw new Error(DEVICE_KEY_MISSING)
-    }
-    if (
-      approval.completionMode !==
-      SpaceLinkCompletionMode.SpaceLinkCompletionMode_CLI
-    ) {
-      throw new Error('Device setup requires CLI SpaceLink completion')
+    let completionText = ''
+    let deviceKey = ''
+    if (isLocal) {
+      const approval = await session.localProvider.approveSpaceLink({
+        ticket: ticketBytes,
+        resourceId: sharedObjectId,
+      })
+      if (!approval.completion) {
+        throw new Error('SpaceLink approval did not return completion data')
+      }
+      if (!approval.deviceObjectKey) {
+        throw new Error(DEVICE_KEY_MISSING)
+      }
+      completionText =
+        DEVICE_LOCAL_COMPLETION_PREFIX +
+        bytesToBase64(LocalSpaceLinkCompletion.toBinary(approval.completion))
+      deviceKey = approval.deviceObjectKey
+    } else {
+      const approval = await session.spacewave.approveSpaceLink({
+        ticket: ticketBytes,
+        resourceId: new TextEncoder().encode(sharedObjectId),
+      })
+      if (!approval.completion) {
+        throw new Error('SpaceLink approval did not return completion data')
+      }
+      if (!approval.deviceObjectKey) {
+        throw new Error(DEVICE_KEY_MISSING)
+      }
+      if (
+        approval.completionMode !==
+        SpaceLinkCompletionMode.SpaceLinkCompletionMode_CLI
+      ) {
+        throw new Error('Device setup requires CLI SpaceLink completion')
+      }
+      completionText = bytesToBase64(
+        SpaceLinkCallback.toBinary(approval.completion),
+      )
+      deviceKey = approval.deviceObjectKey
     }
     await persist(
       {
         ...config,
         ticket,
-        completion: bytesToBase64(
-          SpaceLinkCallback.toBinary(approval.completion),
-        ),
-        deviceKey: approval.deviceObjectKey,
+        completion: completionText,
+        deviceKey,
         preview: {
           label: preview.label,
           agentPeerId: bytesToDisplay(preview.agentPeerId),
@@ -1708,23 +1805,31 @@ async function createSshCredentialSecrets({
       ),
     }
   }
+  const hasPassphrase = !!draft.passphrase.trim()
+  const [privateKeySecretObjectKey, passphraseSecretObjectKey] =
+    await Promise.all([
+      put(
+        keys.privateKey,
+        'private key',
+        SecretKindSSHPrivateKey,
+        SSHPrivateKeyContentType,
+        draft.privateKey,
+      ),
+      hasPassphrase
+        ? put(
+            keys.passphrase,
+            'passphrase',
+            SecretKindSSHPassphrase,
+            SSHTextCredentialContentType,
+            draft.passphrase,
+          )
+        : Promise.resolve(undefined),
+    ])
   const credentials: SshHostCredentialRefs = {
-    privateKeySecretObjectKey: await put(
-      keys.privateKey,
-      'private key',
-      SecretKindSSHPrivateKey,
-      SSHPrivateKeyContentType,
-      draft.privateKey,
-    ),
+    privateKeySecretObjectKey,
   }
-  if (draft.passphrase.trim()) {
-    credentials.passphraseSecretObjectKey = await put(
-      keys.passphrase,
-      'passphrase',
-      SecretKindSSHPassphrase,
-      SSHTextCredentialContentType,
-      draft.passphrase,
-    )
+  if (passphraseSecretObjectKey) {
+    credentials.passphraseSecretObjectKey = passphraseSecretObjectKey
   }
   return credentials
 }

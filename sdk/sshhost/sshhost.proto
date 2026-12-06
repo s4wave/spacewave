@@ -80,6 +80,9 @@ message SshHost {
   .google.protobuf.Timestamp created_at = 6;
   // UpdatedAt is when this SSH Host object was last updated.
   .google.protobuf.Timestamp updated_at = 7;
+  // PromotedDeviceObjectKey optionally links the managed Device created when
+  // this SSH Host was promoted.
+  string promoted_device_object_key = 8;
 }
 
 // CreateSshHostOp creates an SSH Host world object.

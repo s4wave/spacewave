@@ -16,6 +16,10 @@ import {
 } from './local-session.pb.js'
 import { MethodKind } from '@aptre/protobuf-es-lite'
 import {
+  PreviewSpaceLinkRequest,
+  PreviewSpaceLinkResponse,
+} from '../provider/spacewave/spacewave.pb.js'
+import {
   buildDecodeMessageTransform,
   MessageStream,
   ProtoRpc,
@@ -63,6 +67,18 @@ export const LocalSessionResourceServiceDefinition = {
       I: WatchLocalDisplayNameRequest,
       O: WatchLocalDisplayNameResponse,
       kind: MethodKind.ServerStreaming,
+    },
+    /**
+     * PreviewSpaceLink verifies a signed SpaceLink ticket for trusted UI display
+     * on a local mounted session without consuming its nonce.
+     *
+     * @generated from rpc s4wave.session.LocalSessionResourceService.PreviewSpaceLink
+     */
+    PreviewSpaceLink: {
+      name: 'PreviewSpaceLink',
+      I: PreviewSpaceLinkRequest,
+      O: PreviewSpaceLinkResponse,
+      kind: MethodKind.Unary,
     },
     /**
      * ApproveSpaceLink verifies a signed SpaceLink Device ticket for a target
@@ -115,6 +131,17 @@ export interface LocalSessionResourceService {
     request: WatchLocalDisplayNameRequest,
     abortSignal?: AbortSignal,
   ): MessageStream<WatchLocalDisplayNameResponse>
+
+  /**
+   * PreviewSpaceLink verifies a signed SpaceLink ticket for trusted UI display
+   * on a local mounted session without consuming its nonce.
+   *
+   * @generated from rpc s4wave.session.LocalSessionResourceService.PreviewSpaceLink
+   */
+  PreviewSpaceLink(
+    request: PreviewSpaceLinkRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<PreviewSpaceLinkResponse>
 
   /**
    * ApproveSpaceLink verifies a signed SpaceLink Device ticket for a target
@@ -170,6 +197,18 @@ export interface LocalSessionResourceServiceHandler {
   ): MessageStream<WatchLocalDisplayNameResponse>
 
   /**
+   * PreviewSpaceLink verifies a signed SpaceLink ticket for trusted UI display
+   * on a local mounted session without consuming its nonce.
+   *
+   * @generated from rpc s4wave.session.LocalSessionResourceService.PreviewSpaceLink
+   */
+  PreviewSpaceLink(
+    request: PreviewSpaceLinkRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<PreviewSpaceLinkResponse>
+
+  /**
    * ApproveSpaceLink verifies a signed SpaceLink Device ticket for a target
    * Space, confirms the approving peer is OWNER, consumes the ticket nonce,
    * and returns a one-use targeted invite for the Device to join.
@@ -196,6 +235,7 @@ export class LocalSessionResourceServiceClient implements LocalSessionResourceSe
     this.RemoveEntityKeypair = this.RemoveEntityKeypair.bind(this)
     this.SetDisplayName = this.SetDisplayName.bind(this)
     this.WatchDisplayName = this.WatchDisplayName.bind(this)
+    this.PreviewSpaceLink = this.PreviewSpaceLink.bind(this)
     this.ApproveSpaceLink = this.ApproveSpaceLink.bind(this)
   }
   /**
@@ -264,6 +304,26 @@ export class LocalSessionResourceServiceClient implements LocalSessionResourceSe
       abortSignal || undefined,
     )
     return buildDecodeMessageTransform(WatchLocalDisplayNameResponse)(result)
+  }
+
+  /**
+   * PreviewSpaceLink verifies a signed SpaceLink ticket for trusted UI display
+   * on a local mounted session without consuming its nonce.
+   *
+   * @generated from rpc s4wave.session.LocalSessionResourceService.PreviewSpaceLink
+   */
+  async PreviewSpaceLink(
+    request: PreviewSpaceLinkRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<PreviewSpaceLinkResponse> {
+    const requestMsg = PreviewSpaceLinkRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      LocalSessionResourceServiceDefinition.methods.PreviewSpaceLink.name,
+      PreviewSpaceLinkRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return PreviewSpaceLinkResponse.fromBinary(result)
   }
 
   /**

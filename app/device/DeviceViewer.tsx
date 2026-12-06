@@ -17,9 +17,12 @@ import {
   LuCamera,
   LuMonitor,
   LuServer,
+  LuShieldOff,
   LuTerminal,
+  LuTrash2,
   LuTriangleAlert,
 } from 'react-icons/lu'
+import { Button } from '@s4wave/web/ui/button.js'
 
 import {
   type Device,
@@ -63,12 +66,17 @@ export function DeviceViewer({
   )
   const stateResource = useStreamingResource(handle, streamFactory, [])
   const state = stateResource.value?.device
-  const capabilities = state?.capabilities ?? []
-  const terminalCapability = findOpenableTerminalCapability(state)
+  const isRevoked = state?.setupState === DeviceSetupState.REVOKED
+  const capabilities = isRevoked ? [] : (state?.capabilities ?? [])
+  const terminalCapability = isRevoked
+    ? undefined
+    : findOpenableTerminalCapability(state)
   const frameCapabilities = capabilities.flatMap((capability) => {
     const action = getFrameAction(capability)
     return action ? [{ capability, action }] : []
   })
+  const { confirmPurge, setConfirmPurge, purging, handlePurge } =
+    useDevicePurge(spaceWorld, deviceObjectKey, isRevoked)
 
   // A browsed root stays selected while its Device disconnects and returns.
   const [checkout, setCheckout] = useState<DeviceCapability | null>(null)
@@ -165,6 +173,15 @@ export function DeviceViewer({
     )
   }
 
+  const actions = buildDeviceViewerActions({
+    terminalCapability,
+    frameCapabilities,
+    isRevoked,
+    onOpenTerminal: () => void handleOpenTerminal(),
+    onOpenFrame: (cap) => void handleOpenFrame(cap),
+    onTogglePurge: () => setConfirmPurge((prev) => !prev),
+  })
+
   return (
     <div className="bg-background-primary flex h-full w-full flex-col">
       <ViewerBar
@@ -172,34 +189,17 @@ export function DeviceViewer({
         title={state?.label || 'Device'}
         description={platform || undefined}
         details={facts ? { label: 'Device', facts, narrow: true } : undefined}
-        actions={[
-          ...(terminalCapability
-            ? [
-                {
-                  id: 'terminal',
-                  label: 'Open Terminal',
-                  icon: <LuTerminal />,
-                  onClick: () => void handleOpenTerminal(),
-                },
-              ]
-            : []),
-          ...frameCapabilities.map(({ capability, action }) => ({
-            id: `${action.prefix}${capability.id}`,
-            label: `Open ${capability.label || action.label}`,
-            icon: action.label === 'Display' ? <LuMonitor /> : <LuCamera />,
-            onClick: () => void handleOpenFrame(capability),
-          })),
-        ]}
+        actions={actions}
       />
-      {statusError ? (
-        <div
-          role="alert"
-          className="border-foreground/8 text-destructive viewer-inset-x flex shrink-0 items-center gap-2 border-b py-1 text-xs [&_svg]:size-3.5"
-        >
-          <LuTriangleAlert aria-hidden className="shrink-0" />
-          <span className="min-w-0">{statusError}</span>
-        </div>
+      {isRevoked ? (
+        <DeviceRevokedNotice
+          confirmPurge={confirmPurge}
+          purging={purging}
+          onConfirmPurge={() => void handlePurge()}
+          onCancelPurge={() => setConfirmPurge(false)}
+        />
       ) : null}
+      <DeviceStatusErrorBanner error={statusError} />
       {status ? <ViewerStatus {...status} /> : null}
       {state && (
         <ViewerSide
@@ -222,6 +222,142 @@ export function DeviceViewer({
         </ViewerSide>
       )}
     </div>
+  )
+}
+
+function buildDeviceViewerActions({
+  terminalCapability,
+  frameCapabilities,
+  isRevoked,
+  onOpenTerminal,
+  onOpenFrame,
+  onTogglePurge,
+}: {
+  terminalCapability: DeviceCapability | undefined
+  frameCapabilities: Array<{
+    capability: DeviceCapability
+    action: { prefix: string; label: string }
+  }>
+  isRevoked: boolean
+  onOpenTerminal: () => void
+  onOpenFrame: (capability: DeviceCapability) => void
+  onTogglePurge: () => void
+}) {
+  return [
+    ...(terminalCapability
+      ? [
+          {
+            id: 'terminal',
+            label: 'Open Terminal',
+            icon: <LuTerminal />,
+            onClick: onOpenTerminal,
+          },
+        ]
+      : []),
+    ...frameCapabilities.map(({ capability, action }) => ({
+      id: `${action.prefix}${capability.id}`,
+      label: `Open ${capability.label || action.label}`,
+      icon: action.label === 'Display' ? <LuMonitor /> : <LuCamera />,
+      onClick: () => onOpenFrame(capability),
+    })),
+    ...(isRevoked
+      ? [
+          {
+            id: 'purge',
+            label: 'Purge',
+            icon: <LuTrash2 />,
+            onClick: onTogglePurge,
+          },
+        ]
+      : []),
+  ]
+}
+
+function useDevicePurge(
+  spaceWorld: { deleteObject: (key: string) => Promise<unknown> },
+  deviceObjectKey: string,
+  isRevoked: boolean,
+) {
+  const [confirmPurge, setConfirmPurge] = useState(false)
+  const [purging, setPurging] = useState(false)
+  const handlePurge = useCallback(async () => {
+    if (purging || !isRevoked) return
+    setPurging(true)
+    try {
+      await spaceWorld.deleteObject(deviceObjectKey)
+      toast.success('Revoked Device purged')
+      setConfirmPurge(false)
+    } catch {
+      toast.error('Revoked Device could not be purged. Try again.')
+    } finally {
+      setPurging(false)
+    }
+  }, [deviceObjectKey, isRevoked, purging, spaceWorld])
+  return { confirmPurge, setConfirmPurge, purging, handlePurge }
+}
+
+function DeviceStatusErrorBanner({ error }: { error?: string }) {
+  if (!error) return null
+  return (
+    <div
+      role="alert"
+      className="border-foreground/8 text-destructive viewer-inset-x flex shrink-0 items-center gap-2 border-b py-1 text-xs [&_svg]:size-3.5"
+    >
+      <LuTriangleAlert aria-hidden className="shrink-0" />
+      <span className="min-w-0">{error}</span>
+    </div>
+  )
+}
+
+function DeviceRevokedNotice({
+  confirmPurge,
+  purging,
+  onConfirmPurge,
+  onCancelPurge,
+}: {
+  confirmPurge: boolean
+  purging: boolean
+  onConfirmPurge: () => void
+  onCancelPurge: () => void
+}) {
+  return (
+    <>
+      <div
+        role="status"
+        className="border-foreground/8 bg-background-card/30 text-foreground-alt viewer-inset-x flex shrink-0 items-center justify-between gap-2 border-b py-1.5 text-xs"
+      >
+        <span className="flex items-center gap-2">
+          <LuShieldOff aria-hidden className="shrink-0" />
+          This Device is revoked. Its access is removed and its history stays
+          readable.
+        </span>
+      </div>
+      {confirmPurge ? (
+        <div className="border-foreground/8 bg-background-card/30 viewer-inset-x flex shrink-0 items-center justify-between gap-2 border-b py-2 text-xs">
+          <span className="text-foreground-alt">
+            Delete this revoked Device record from the Space?
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={purging}
+              onClick={onConfirmPurge}
+            >
+              {purging ? 'Purging…' : 'Confirm purge'}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={purging}
+              onClick={onCancelPurge}
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </>
   )
 }
 
@@ -290,6 +426,8 @@ function formatSetupState(state?: DeviceSetupState): string {
       return 'Ready'
     case DeviceSetupState.FAILED:
       return 'Failed'
+    case DeviceSetupState.REVOKED:
+      return 'Revoked'
     default:
       return 'Unknown'
   }

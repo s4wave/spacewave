@@ -350,9 +350,9 @@ func launcherUpdate(info *spacewave_launcher.LauncherInfo) deviceUpdate {
 // accepted revision accepted that update.
 func revisionUpdate(rev *os_system_stager.Revision) deviceUpdate {
 	return func(existing *s4wave_device.Device, now time.Time) (s4wave_device.DeviceUpdateState, *s4wave_device.DeviceStatus) {
-		// A Device that reports its revisions is online.
+		// Current reachability comes from WatchDeviceAvailability, not stored liveness.
 		status := &s4wave_device.DeviceStatus{
-			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_UNKNOWN,
 			ObservedAt: timestamppb.New(now),
 		}
 		accepted := rev.GetAccepted().MarshalString()
@@ -390,13 +390,13 @@ func deviceLauncherUpdateProjection(
 	if state.GetPhase() == spacewave_launcher.UpdatePhase_UPDATE_PHASE_UNKNOWN {
 		if existing.GetUpdateState() == s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_APPLYING {
 			return s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_UPDATED, &s4wave_device.DeviceStatus{
-				Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+				Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_UNKNOWN,
 				Message:    "update applied",
 				ObservedAt: ts,
 			}
 		}
 		return s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_IDLE, &s4wave_device.DeviceStatus{
-			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_UNKNOWN,
 			Message:    "device session ready",
 			ObservedAt: ts,
 		}
@@ -405,19 +405,19 @@ func deviceLauncherUpdateProjection(
 	switch state.GetPhase() {
 	case spacewave_launcher.UpdatePhase_UPDATE_PHASE_DOWNLOADING:
 		return s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_STAGING, &s4wave_device.DeviceStatus{
-			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_UNKNOWN,
 			Message:    deviceUpdateStatusMessage("staging update", state),
 			ObservedAt: ts,
 		}
 	case spacewave_launcher.UpdatePhase_UPDATE_PHASE_STAGED:
 		return s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_READY, &s4wave_device.DeviceStatus{
-			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_UNKNOWN,
 			Message:    deviceUpdateStatusMessage("update ready", state),
 			ObservedAt: ts,
 		}
 	case spacewave_launcher.UpdatePhase_UPDATE_PHASE_APPLYING:
 		return s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_APPLYING, &s4wave_device.DeviceStatus{
-			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_UNKNOWN,
 			Message:    deviceUpdateStatusMessage("applying update", state),
 			ObservedAt: ts,
 		}
@@ -430,7 +430,7 @@ func deviceLauncherUpdateProjection(
 		}
 	default:
 		return s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_IDLE, &s4wave_device.DeviceStatus{
-			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_UNKNOWN,
 			Message:    "device session ready",
 			ObservedAt: ts,
 		}

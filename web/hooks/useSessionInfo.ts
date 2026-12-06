@@ -47,7 +47,8 @@ export function useSessionInfo(
       sessionInfo?.sessionRef?.providerResourceRef?.providerAccountId ?? ''
     const peerId = sessionInfo?.peerId ?? ''
     const isCloud = providerId !== '' && providerId !== 'local'
-    const supportsDeviceApproval = providerId === 'spacewave'
+    const supportsDeviceApproval =
+      providerId === 'spacewave' || providerId === 'local'
     return {
       sessionInfo,
       loading,

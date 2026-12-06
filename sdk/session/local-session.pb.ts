@@ -97,12 +97,19 @@ export interface ApproveLocalSpaceLinkResponse {
    * Completion carries the targeted local invite for the Device.
    */
   completion?: LocalSpaceLinkCompletion
+  /**
+   * DeviceObjectKey is the deterministic World key the enrolled Device takes.
+   */
+  deviceObjectKey?: string
 }
 
 export const ApproveLocalSpaceLinkResponse: MessageType<ApproveLocalSpaceLinkResponse> =
   /* @__PURE__ */ createMessageType<ApproveLocalSpaceLinkResponse>(
     's4wave.session.ApproveLocalSpaceLinkResponse',
-    () => [[1, 'completion', 11, 0, LocalSpaceLinkCompletion.codec]],
+    () => [
+      [1, 'completion', 11, 0, LocalSpaceLinkCompletion.codec],
+      [2, 'device_object_key', 9],
+    ],
   )
 
 /**

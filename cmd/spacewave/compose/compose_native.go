@@ -30,6 +30,7 @@ import (
 	space_world_replica_controller "github.com/s4wave/spacewave/core/space/world/replica/controller"
 	core_tagdetector "github.com/s4wave/spacewave/core/tagdetector"
 	terminal_remoteshell "github.com/s4wave/spacewave/core/terminal/remoteshell"
+	terminal_sshdelegate "github.com/s4wave/spacewave/core/terminal/sshdelegate"
 	"github.com/s4wave/spacewave/core/transport"
 )
 
@@ -66,6 +67,7 @@ func composeNative(composition *compose.Composition) {
 		},
 		func(b bus.Bus) controller.Factory { return display.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return terminal_remoteshell.NewFactory(b) },
+		func(b bus.Bus) controller.Factory { return terminal_sshdelegate.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return space_world_replica_controller.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return core_tagdetector.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return core_poserecorder.NewFactory(b) },

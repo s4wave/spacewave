@@ -251,6 +251,9 @@ type SshHost struct {
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=created_at,json=createdAt,proto3" json:"createdAt,omitempty"`
 	// UpdatedAt is when this SSH Host object was last updated.
 	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=updated_at,json=updatedAt,proto3" json:"updatedAt,omitempty"`
+	// PromotedDeviceObjectKey optionally links the managed Device created when
+	// this SSH Host was promoted.
+	PromotedDeviceObjectKey string `protobuf:"bytes,8,opt,name=promoted_device_object_key,json=promotedDeviceObjectKey,proto3" json:"promotedDeviceObjectKey,omitempty"`
 }
 
 func (x *SshHost) Reset() {
@@ -306,6 +309,13 @@ func (x *SshHost) GetUpdatedAt() *timestamppb.Timestamp {
 		return x.UpdatedAt
 	}
 	return nil
+}
+
+func (x *SshHost) GetPromotedDeviceObjectKey() string {
+	if x != nil {
+		return x.PromotedDeviceObjectKey
+	}
+	return ""
 }
 
 // CreateSshHostOp creates an SSH Host world object.
@@ -485,6 +495,7 @@ func (m *SshHost) CloneVT() *SshHost {
 	}
 	r := new(SshHost)
 	r.Label = m.Label
+	r.PromotedDeviceObjectKey = m.PromotedDeviceObjectKey
 	r.Endpoint = protobuf_go_lite.CloneVTValue(m.Endpoint)
 	r.Credentials = protobuf_go_lite.CloneVTValue(m.Credentials)
 	r.HostKeyPins = protobuf_go_lite.CloneVTSlice(m.HostKeyPins)
@@ -691,6 +702,9 @@ func (this *SshHost) EqualVT(that *SshHost) bool {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.UpdatedAt, that.UpdatedAt) {
+		return false
+	}
+	if this.PromotedDeviceObjectKey != that.PromotedDeviceObjectKey {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1129,6 +1143,11 @@ func (x *SshHost) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("updatedAt")
 		x.UpdatedAt.MarshalProtoJSON(s.WithField("updatedAt"))
 	}
+	if x.PromotedDeviceObjectKey != "" || s.HasField("promotedDeviceObjectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("promotedDeviceObjectKey")
+		s.WriteString(x.PromotedDeviceObjectKey)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1202,6 +1221,9 @@ func (x *SshHost) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.UpdatedAt = &timestamppb.Timestamp{}
 			x.UpdatedAt.UnmarshalProtoJSON(s.WithField("updated_at", true))
+		case "promoted_device_object_key", "promotedDeviceObjectKey":
+			s.AddField("promoted_device_object_key")
+			x.PromotedDeviceObjectKey = s.ReadString()
 		}
 	})
 }
@@ -1644,6 +1666,11 @@ func (m *SshHost) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.PromotedDeviceObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PromotedDeviceObjectKey)
+		i--
+		dAtA[i] = 0x42
+	}
 	if m.UpdatedAt != nil {
 		size, err := m.UpdatedAt.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -1964,6 +1991,7 @@ func (m *SshHost) SizeVT() (n int) {
 		l = m.UpdatedAt.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PromotedDeviceObjectKey)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2177,6 +2205,10 @@ func (x *SshHost) MarshalProtoText() string {
 	if x.UpdatedAt != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "updated_at")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.UpdatedAt)
+	}
+	if x.PromotedDeviceObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "promoted_device_object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.PromotedDeviceObjectKey)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2710,6 +2742,16 @@ func (m *SshHost) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PromotedDeviceObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PromotedDeviceObjectKey = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

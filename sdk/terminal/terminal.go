@@ -12,6 +12,9 @@ import (
 // RemoteShellProtocolID is the Bifrost protocol used for PTY-backed terminals.
 const RemoteShellProtocolID = protocol.ID("alpha/remote-shell/v0")
 
+// SshTerminalProtocolID is the Bifrost protocol used for delegated SSH terminals.
+const SshTerminalProtocolID = protocol.ID("alpha/ssh-terminal/v0")
+
 const (
 	// DefaultTerminalCols is the fallback terminal width.
 	DefaultTerminalCols uint32 = 80

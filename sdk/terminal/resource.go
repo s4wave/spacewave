@@ -111,6 +111,9 @@ func (r *TerminalResource) ConnectTerminal(strm SRPCTerminalResourceService_Conn
 	case TerminalTargetKind_TERMINAL_TARGET_KIND_DEVICE:
 		return r.connectDeviceTerminal(ctx, cancel, strm, current)
 	case TerminalTargetKind_TERMINAL_TARGET_KIND_SSH_HOST:
+		if current.GetDelegateDevicePeerId() != "" {
+			return r.connectDelegatedSshHostTerminal(ctx, cancel, strm, current)
+		}
 		return r.connectSshHostTerminal(ctx, cancel, strm, current)
 	default:
 		return errors.New("terminal target is required")
@@ -137,8 +140,7 @@ func (r *TerminalResource) connectDeviceTerminal(
 		return err
 	}
 
-	// Resolve the viewer's Session bus and open the remote shell stream on it,
-	// then release both when the terminal ends.
+	// Resolve the viewer's Session transport and keep it alive for the stream.
 	sessionTransport, releaseSession, err := transport.ResolveSessionTransport(ctx, r.b, r.sessionPeer, func() {
 		cancel()
 	})
@@ -151,6 +153,8 @@ func (r *TerminalResource) connectDeviceTerminal(
 	if sessionTransport == nil {
 		return r.failTerminalConnect("no session transport for the viewer's session")
 	}
+
+	// Open the remote shell stream on the Session bus and release it on exit.
 	sessionBus := sessionTransport.GetChildBus()
 	if sessionBus == nil {
 		return r.failTerminalConnect("session transport stopped")
@@ -202,6 +206,100 @@ func (r *TerminalResource) connectDeviceTerminal(
 	}
 	if result.updateState {
 		return r.updateState(context.Background(), result.finalState, result.status, result.errorMessage)
+	}
+	return nil
+}
+
+// connectDelegatedSshHostTerminal opens a Bifrost alpha/ssh-terminal/v0 stream
+// to the chosen delegate Device so browser and remote viewers can reach an
+// SshHost without running x/crypto/ssh locally.
+func (r *TerminalResource) connectDelegatedSshHostTerminal(
+	ctx context.Context,
+	cancel context.CancelFunc,
+	strm SRPCTerminalResourceService_ConnectTerminalStream,
+	current *Terminal,
+) error {
+	// Require the bus and decode the delegate Device peer ID.
+	if r.b == nil {
+		return errors.New("terminal resource requires a bus to connect")
+	}
+	remotePeer, err := peer.IDB58Decode(current.GetDelegateDevicePeerId())
+	if err != nil {
+		return errors.Wrap(err, "terminal delegate device peer id")
+	}
+
+	// Publish the terminal connection attempt before opening the delegate stream.
+	if err := r.updateState(ctx, TerminalSessionState_TERMINAL_SESSION_STATE_CONNECTING, "connecting via delegate", ""); err != nil {
+		return err
+	}
+
+	// Resolve the viewer's Session transport and keep it alive for the stream.
+	sessionTransport, releaseSession, err := transport.ResolveSessionTransport(ctx, r.b, r.sessionPeer, func() {
+		cancel()
+	})
+	if err != nil {
+		state, status, errMessage := terminalConnectOpenFailureState(ctx, err, "failed to connect")
+		_ = r.updateState(context.Background(), state, status, errMessage)
+		return errors.Wrap(err, "resolve terminal session transport")
+	}
+	defer releaseSession()
+	if sessionTransport == nil {
+		return r.failTerminalConnect("no session transport for the viewer's session")
+	}
+
+	// Open the delegated SSH stream on the Session bus and release it on exit.
+	sessionBus := sessionTransport.GetChildBus()
+	if sessionBus == nil {
+		return r.failTerminalConnect("session transport stopped")
+	}
+	ms, release, err := link.OpenStreamWithPeerEx(
+		ctx,
+		sessionBus,
+		SshTerminalProtocolID,
+		"",
+		remotePeer,
+		0,
+		stream.OpenOpts{},
+	)
+	if err != nil {
+		state, status, errMessage := terminalConnectOpenFailureState(ctx, err, "failed to connect")
+		_ = r.updateState(context.Background(), state, status, errMessage)
+		return err
+	}
+	defer release()
+	defer ms.GetStream().Close()
+
+	// Send the OPEN frame carrying the target SshHost key and terminal settings.
+	frameSession := stream_packet.NewSession(ms.GetStream(), terminalFrameMaxBytes)
+	cols, rows := NormalizeTerminalFrameSize(current.GetCols(), current.GetRows())
+	if err := frameSession.SendMsg(&TerminalFrame{
+		Kind:             TerminalFrameKind_TERMINAL_FRAME_KIND_OPEN,
+		Cols:             cols,
+		Rows:             rows,
+		Command:          current.GetCommand(),
+		Environment:      slices.Clone(current.GetEnvironment()),
+		SshHostObjectKey: current.GetSshHostObjectKey(),
+	}); err != nil {
+		state, status, errMessage := terminalConnectOpenFailureState(ctx, err, "failed to open")
+		_ = r.updateState(context.Background(), state, status, errMessage)
+		return err
+	}
+
+	// Forward terminal and TOFU trust frames between the viewer and delegate.
+	errCh := make(chan terminalConnectResult, 2)
+	var clientClosed atomic.Bool
+	go r.forwardClientFrames(ctx, strm, frameSession, &clientClosed, errCh)
+	go r.forwardRemoteFrames(ctx, strm, frameSession, &clientClosed, errCh)
+
+	// Stop both forwarders and publish the terminal connection result.
+	result := <-errCh
+	cancel()
+	if result.err != nil && !stderrors.Is(result.err, context.Canceled) && !stderrors.Is(result.err, io.EOF) {
+		_ = r.updateState(context.Background(), TerminalSessionState_TERMINAL_SESSION_STATE_FAILED, "terminal failed", result.err.Error())
+		return result.err
+	}
+	if result.updateState {
+		_ = r.updateState(context.Background(), result.finalState, result.status, result.errorMessage)
 	}
 	return nil
 }

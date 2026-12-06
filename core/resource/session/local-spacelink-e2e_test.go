@@ -19,6 +19,7 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 	transport_dialer "github.com/s4wave/spacewave/net/transport/common/dialer"
 	transport_inproc "github.com/s4wave/spacewave/net/transport/inproc"
+	s4wave_device_world "github.com/s4wave/spacewave/sdk/device/world"
 	s4wave_provider_local "github.com/s4wave/spacewave/sdk/provider/local"
 	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
@@ -218,8 +219,22 @@ func TestLocalSpaceLinkDeviceEnrollmentEndToEnd(t *testing.T) {
 		t.Fatalf("expected non-owner rejection, got %v", err)
 	}
 
-	// The OWNER approves the ticket.
+	// Preview the ticket before approval and verify its fields without consuming the nonce.
 	ownerRes := resource_session.NewLocalSessionResource(ownerEnv.tb.Bus, ownerSess)
+	preview, err := ownerRes.PreviewSpaceLink(ctx, &s4wave_provider_spacewave.PreviewSpaceLinkRequest{
+		Ticket: ticketBytes,
+	})
+	if err != nil {
+		t.Fatalf("PreviewSpaceLink() error = %v", err)
+	}
+	if preview.GetLabel() != "e2e device" {
+		t.Fatalf("unexpected preview label %q", preview.GetLabel())
+	}
+	if string(preview.GetAgentPeerId()) != string(devicePeerID) {
+		t.Fatal("preview peer does not match device identity")
+	}
+
+	// The OWNER approves the ticket.
 	approvalCtx, cancelApproval := context.WithCancel(ctx)
 	resp, err := ownerRes.ApproveSpaceLink(approvalCtx, &s4wave_session.ApproveLocalSpaceLinkRequest{
 		Ticket:     ticketBytes,
@@ -228,6 +243,17 @@ func TestLocalSpaceLinkDeviceEnrollmentEndToEnd(t *testing.T) {
 	cancelApproval()
 	if err != nil {
 		t.Fatal(err)
+	}
+	wantDeviceKey := s4wave_device_world.EnrolledDeviceObjectKey(devicePeerID)
+	if resp.GetDeviceObjectKey() != wantDeviceKey {
+		t.Fatalf("DeviceObjectKey = %q, want %q", resp.GetDeviceObjectKey(), wantDeviceKey)
+	}
+
+	// Preview rejects the ticket once its nonce has been consumed.
+	if _, err := ownerRes.PreviewSpaceLink(ctx, &s4wave_provider_spacewave.PreviewSpaceLinkRequest{
+		Ticket: ticketBytes,
+	}); err == nil {
+		t.Fatal("expected PreviewSpaceLink to reject consumed nonce")
 	}
 
 	// Assert the completion references the local provider, Space, and

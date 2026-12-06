@@ -8,6 +8,9 @@ import type { Terminal, TerminalFrame } from './terminal.pb.js'
 // RemoteShellProtocolID is the Bifrost protocol used for PTY-backed terminals.
 export const RemoteShellProtocolID = 'alpha/remote-shell/v0'
 
+// SshTerminalProtocolID is the Bifrost protocol used for delegated SSH terminals.
+export const SshTerminalProtocolID = 'alpha/ssh-terminal/v0'
+
 // ITerminalHandle contains the TerminalHandle interface.
 export interface ITerminalHandle {
   // watchTerminalState streams Terminal state changes.

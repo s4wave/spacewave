@@ -22,6 +22,8 @@ const (
 	DisplayNodeTypeID = "display"
 	// RemoteShellNodeTypeID selects the remote shell a Device serves.
 	RemoteShellNodeTypeID = "remote-shell"
+	// SshClientNodeTypeID selects the delegated SSH client a Device serves.
+	SshClientNodeTypeID = "ssh-client"
 	// ForgeWorkerNodeTypeID selects the Forge Worker a Device hosts.
 	ForgeWorkerNodeTypeID = "forge-worker"
 	// StepNodeTypeID selects a node that runs once per activation.

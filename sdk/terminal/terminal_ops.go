@@ -91,19 +91,21 @@ func (o *CreateTerminalOp) ApplyWorldOp(
 	// Build the Terminal record with normalized dimensions and initial session state.
 	cols, rows := NormalizeTerminalFrameSize(o.GetCols(), o.GetRows())
 	terminal := &Terminal{
-		Name:             o.GetName(),
-		DeviceObjectKey:  o.GetDeviceObjectKey(),
-		DevicePeerId:     o.GetDevicePeerId(),
-		SshHostObjectKey: o.GetSshHostObjectKey(),
-		TargetKind:       effectiveCreateTerminalOpTargetKind(o),
-		Command:          o.GetCommand(),
-		Environment:      slices.Clone(o.GetEnvironment()),
-		Cols:             cols,
-		Rows:             rows,
-		State:            TerminalSessionState_TERMINAL_SESSION_STATE_DISCONNECTED,
-		Status:           "not connected",
-		CreatedAt:        o.GetTimestamp(),
-		UpdatedAt:        o.GetTimestamp(),
+		Name:                    o.GetName(),
+		DeviceObjectKey:         o.GetDeviceObjectKey(),
+		DevicePeerId:            o.GetDevicePeerId(),
+		SshHostObjectKey:        o.GetSshHostObjectKey(),
+		DelegateDeviceObjectKey: o.GetDelegateDeviceObjectKey(),
+		DelegateDevicePeerId:    o.GetDelegateDevicePeerId(),
+		TargetKind:              effectiveCreateTerminalOpTargetKind(o),
+		Command:                 o.GetCommand(),
+		Environment:             slices.Clone(o.GetEnvironment()),
+		Cols:                    cols,
+		Rows:                    rows,
+		State:                   TerminalSessionState_TERMINAL_SESSION_STATE_DISCONNECTED,
+		Status:                  "not connected",
+		CreatedAt:               o.GetTimestamp(),
+		UpdatedAt:               o.GetTimestamp(),
 	}
 
 	// Create the terminal World object with its initial block.
