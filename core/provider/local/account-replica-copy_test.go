@@ -987,3 +987,64 @@ func writeSoCursor(ctx context.Context, t *testing.T, so sobject.SharedObject, c
 		t.Fatal(err)
 	}
 }
+
+// TestAccountReplicaCopyPreservesCompleteAcrossLocalHeadUpdate verifies that
+// advancing the head of an already-complete Space whose blocks are already
+// local does not publish an intermediate Complete=false snapshot.
+func TestAccountReplicaCopyPreservesCompleteAcrossLocalHeadUpdate(t *testing.T) {
+	// Mount a seeded source Space and complete its first head copy.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	account, so, head1, _, _ := mountSeededReplicaSource(ctx, t)
+	local, releaseLocal, err := so.AccessLocalStateStore(ctx, "account-replica-copy-test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseLocal()
+	state := &p2pSyncState{}
+	absent := &knownAbsent{}
+	if err := account.copyAndPersistAccountWorld(ctx, so, state, local, head1, absent); err != nil {
+		t.Fatalf("first copyAndPersistAccountWorld: %v", err)
+	}
+
+	// Watch published progress snapshots while a second local head commits.
+	sawIncomplete := false
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		for {
+			items, waitCh := state.copyProgressWithWait()
+			for _, item := range items {
+				if item.GetObjectId() == so.GetSharedObjectID() && !item.GetComplete() {
+					sawIncomplete = true
+				}
+			}
+			select {
+			case <-watchCtx.Done():
+				return
+			case <-waitCh:
+			}
+		}
+	}()
+
+	// Copy a second head pointing at the same local blocks with a distinct ref.
+	head2 := head1.CloneVT()
+	head2.BucketId = "next-head"
+	if err := account.copyAndPersistAccountWorld(ctx, so, state, local, head2, absent); err != nil {
+		stopWatch()
+		<-watchDone
+		t.Fatalf("second copyAndPersistAccountWorld: %v", err)
+	}
+	stopWatch()
+	<-watchDone
+
+	// Confirm the Space never flickered to Complete=false and ended on head2.
+	if sawIncomplete {
+		t.Fatal("already-complete Space flickered to Complete=false during local head update")
+	}
+	items, _ := state.copyProgressWithWait()
+	if len(items) != 1 || !items[0].GetComplete() || !items[0].GetHead().EqualVT(head2) {
+		t.Fatalf("final progress = %+v, want complete at head2", items)
+	}
+}

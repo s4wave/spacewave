@@ -452,6 +452,10 @@ func (a *ProviderAccount) copyAndPersistAccountWorld(
 	// Mark the proofs before a walk that may count linked chunks as present,
 	// so a later full copy knows to trust none of them. The mark stays across
 	// heads, since the proofs do.
+	prevComplete := progress.GetComplete()
+	if prevComplete {
+		state.publishCopyProgress(progress)
+	}
 	progress = &AccountReplicaCopyState{
 		ObjectId:     so.GetSharedObjectID(),
 		Head:         head.CloneVT(),
@@ -464,8 +468,14 @@ func (a *ProviderAccount) copyAndPersistAccountWorld(
 		}
 	}
 
-	// Copy the World and hold its root on success.
-	state.publishCopyProgress(progress)
+	// Copy the World and hold its root on success. Keep an already-complete
+	// Space published as complete across fast local or incremental head updates
+	// so active writes do not flicker between Available offline and Copying; a
+	// slow remote copy still publishes progress via the 250ms callback, and any
+	// error publishes below.
+	if !prevComplete {
+		state.publishCopyProgress(progress)
+	}
 	err = a.copyAccountWorld(ctx, so, progress, absent, func() { state.publishCopyProgress(progress) }, mode)
 
 	// Record the outcome in the progress state. A full copy that completed
