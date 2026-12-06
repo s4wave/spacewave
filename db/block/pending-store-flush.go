@@ -82,7 +82,7 @@ func (s *PendingStore) Flush(ctx context.Context, roots []*BlockRef) (release fu
 	// slice once stored, so a concurrent walk stops at it.
 	var batchBytes, batchLinks int
 	for i, e := range tree {
-		batchBytes, batchLinks = batchBytes+len(e.Data), batchLinks+1+len(e.Refs)
+		batchBytes, batchLinks = batchBytes+len(e.Data), batchLinks+1+liveRefCount(e)
 		if batchBytes < flushSliceBytes && batchLinks < flushSliceLinks && i != len(tree)-1 {
 			continue
 		}
@@ -209,8 +209,8 @@ func (s *PendingStore) reachSliced(roots []*BlockRef, stopFlushed bool) (out []*
 		stack := []frame{{key: key, e: e}}
 		for len(stack) != 0 {
 			top := &stack[len(stack)-1]
-			if top.child < len(top.e.Refs) {
-				ref := top.e.Refs[top.child]
+			if top.child < liveRefCount(top.e) {
+				ref := liveRef(top.e, top.child)
 				top.child++
 				ckey := pendingKeyOf(ref)
 				if ce, ok := enter(ckey); ok {

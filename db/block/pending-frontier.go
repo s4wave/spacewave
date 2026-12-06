@@ -44,10 +44,11 @@ func (s *PendingStore) storedFrontier() ([]*BlockRef, error) {
 	seen := make(map[pendingKey]struct{})
 	read := 0
 	for _, e := range s.kept {
-		if read += len(e.Refs); read > pendingFrontierBudget {
+		if read += liveRefCount(e); read > pendingFrontierBudget {
 			return nil, errors.Wrap(ErrHeldUnknown, "pending store: the kept blocks pass the frontier budget")
 		}
-		for _, ref := range e.Refs {
+		for i := range liveRefCount(e) {
+			ref := liveRef(e, i)
 			key := pendingKeyOf(ref)
 			if _, ok := seen[key]; ok || ref.GetEmpty() || s.kept[key] != nil {
 				continue

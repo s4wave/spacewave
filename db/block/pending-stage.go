@@ -2,6 +2,7 @@ package block
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"sync/atomic"
 )
@@ -31,6 +32,10 @@ type pendingStage struct {
 	// stored records that a put went to stage, including one that failed
 	// there.
 	stored atomic.Bool
+	// synced holds the keys of the kept blocks a Sync stored under stage, so
+	// a later Sync stores neither them nor the kept trees below them again.
+	// Guarded by the PendingStore's mtx.
+	synced map[pendingKey]struct{}
 }
 
 // PutBlock keeps a block whose refs are known while a keeping stage's bound
@@ -100,6 +105,64 @@ func (p *pendingStage) putVerified(ctx context.Context, entries []*PutBatchEntry
 		p.stored.Store(true)
 	}
 	return existed, err
+}
+
+// Sync stores the kept trees this stage holds under the inner stage, then
+// fences the inner stage, so the fence covers every block written through the
+// stage before the call, kept or stored. A caller that fences a stage relies
+// on the inner store holding its writes, as a copy does before it records a
+// root's completion proof, so a kept block must not stay in memory past the
+// fence. The stored blocks stay kept, and the SetRoots that references them
+// puts them again in its own transaction. An overflow stage holds no kept
+// block, so its Sync fences only what went past the bound.
+//
+// Cost: one inner put of the kept trees not stored by an earlier Sync, at most
+// the stage's keep bound.
+func (p *pendingStage) Sync(ctx context.Context) (bool, error) {
+	// Store the kept trees no earlier Sync stored.
+	tree := p.unsynced()
+	if len(tree) != 0 {
+		p.stored.Store(true)
+		if _, err := p.stage.PutBlockBatch(ctx, tree); err != nil {
+			return false, err
+		}
+		p.mtx.Lock()
+		if p.synced == nil {
+			p.synced = make(map[pendingKey]struct{}, len(tree))
+		}
+		for _, e := range tree {
+			p.synced[pendingKeyOf(e.Ref)] = struct{}{}
+		}
+		p.mtx.Unlock()
+	}
+
+	// Fence the inner stage.
+	return p.stage.Sync(ctx)
+}
+
+// unsynced returns the kept trees this stage holds that no Sync stored,
+// children before parents. A synced block's kept tree was stored with it, so
+// the walk does not descend into it.
+func (p *pendingStage) unsynced() []*PutBatchEntry {
+	// An overflow stage holds no kept block.
+	if p.hold == nil {
+		return nil
+	}
+
+	// Walk from the kept blocks this stage holds, past those a Sync stored.
+	p.mtx.RLock()
+	defer p.mtx.RUnlock()
+	roots := make([]*BlockRef, 0, len(p.hold.keys))
+	for key := range p.hold.keys {
+		if e := p.kept[key]; e != nil {
+			roots = append(roots, e.Ref)
+		}
+	}
+	seen := maps.Clone(p.synced)
+	if seen == nil {
+		seen = make(map[pendingKey]struct{})
+	}
+	return p.reachLocked(roots, seen)
 }
 
 // ReleaseRoots drops the inner stage's holds on roots written through it. A

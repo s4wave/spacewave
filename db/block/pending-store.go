@@ -44,7 +44,12 @@ import (
 //     references its root in a short write: the tree reaches the inner store
 //     while it is built, outside that turn, and the move that references it
 //     walks no kept block. With SetKeepStagedMaxBytes, small builds stay in
-//     memory to land in SetRoots while larger builds spill past the cap.
+//     memory to land in SetRoots while larger builds spill past the cap. A
+//     keeping stage's Sync stores its kept trees under the stage before it
+//     fences, so a durability fence never covers a block held only in memory.
+//   - A kept block's held refs, such as a cross-bucket root, keep what they
+//     reach as its child refs do: every walk follows both, so a root lands,
+//     and a sweep keeps, a kept block only a held ref reaches.
 //   - A kept block leaves memory only once the inner store holds it under a
 //     root moved in the same transaction and no stage or pin holds it, when a
 //     sweep finds that no root it is given, no block an open stage or pin
@@ -278,6 +283,7 @@ func (s *PendingStore) put(ctx context.Context, dst StoreOps, hold *pendingHold,
 	var children []*BlockRef
 	for _, e := range rest {
 		children = append(children, e.Refs...)
+		children = append(children, e.HeldRefs...)
 	}
 	tree := s.reach(children)
 
@@ -307,6 +313,22 @@ func (s *PendingStore) fitsLocked(entries []*PutBatchEntry) bool {
 		size += len(e.Data)
 	}
 	return size <= s.maxBytes
+}
+
+// liveRefCount returns the number of blocks e keeps alive: its child refs,
+// then its held-only refs, such as a cross-bucket root. Every walk of the kept
+// blocks follows both, so a root lands, and a sweep keeps, a kept block that
+// only a held ref reaches.
+func liveRefCount(e *PutBatchEntry) int {
+	return len(e.Refs) + len(e.HeldRefs)
+}
+
+// liveRef returns the i-th block e keeps alive, in liveRefCount's order.
+func liveRef(e *PutBatchEntry, i int) *BlockRef {
+	if i < len(e.Refs) {
+		return e.Refs[i]
+	}
+	return e.HeldRefs[i-len(e.Refs)]
 }
 
 // pendingKeyDigest bounds the digest a pendingKey holds. Every hash type's
@@ -592,6 +614,7 @@ func (s *PendingStore) SetRoots(ctx context.Context, entries []*PutBatchEntry, r
 	}
 	for _, e := range entries {
 		refs = append(refs, e.Refs...)
+		refs = append(refs, e.HeldRefs...)
 	}
 	tree, keys, _ := s.reachSliced(refs, false)
 
@@ -639,8 +662,8 @@ func (s *PendingStore) reachLocked(roots []*BlockRef, seen map[pendingKey]struct
 		stack := []frame{{key: key, e: e}}
 		for len(stack) != 0 {
 			top := &stack[len(stack)-1]
-			if top.child < len(top.e.Refs) {
-				ref := top.e.Refs[top.child]
+			if top.child < liveRefCount(top.e) {
+				ref := liveRef(top.e, top.child)
 				top.child++
 				ckey := pendingKeyOf(ref)
 				if _, ok := seen[ckey]; ok {
@@ -875,6 +898,7 @@ func (s *PendingStore) HeldRoots(ctx context.Context, refs []*BlockRef) ([]bool,
 			seen[key] = struct{}{}
 			if e := s.kept[key]; e != nil {
 				walk = append(walk, e.Refs...)
+				walk = append(walk, e.HeldRefs...)
 				continue
 			}
 			j, ok := at[key]
