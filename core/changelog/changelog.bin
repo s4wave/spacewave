@@ -1,4 +1,20 @@
 
+¨
+0.57.33
+2026-12-05ÃSpacewave 0.57.33 keeps your account key unlocked while you are signed in from the command line, makes the browser app start faster on return visits, and fixes a set of interface and sync issues."ÃSpacewave 0.57.33 keeps your account key unlocked while you are signed in from the command line, makes the browser app start faster on return visits, and fixes a set of interface and sync issues.*Æ
+ Command-line sign-in: the account key stays unlocked while you are signed in, and a command that mounts a Space unlocks it when needed (27ab4fd4cc, 3e78c2c827). Command-line sign-in: the account key stays unlocked while you are signed in, and a command that mounts a Space unlocks it when needed (27ab4fd4cc, 3e78c2c827).*Ô
+§Faster browser start: the browser app reuses the boot files it pinned on the last visit, so a return visit starts without fetching them again (5ec103daeb, aa6efff234).§Faster browser start: the browser app reuses the boot files it pinned on the last visit, so a return visit starts without fetching them again (5ec103daeb, aa6efff234).2Ö
+iDeleting a session's local data now confirms the delete and returns you to the session list (710ab8b110).iDeleting a session's local data now confirms the delete and returns you to the session list (710ab8b110).2Ø
+jBreadcrumb separators and the file browser toolbar buttons now draw consistently (a8f8bd4018, 247c133fda).jBreadcrumb separators and the file browser toolbar buttons now draw consistently (a8f8bd4018, 247c133fda).2Þ
+mSaved interface state no longer reports an error when the app reloads while a save is in flight (f1a165822d).mSaved interface state no longer reports an error when the app reloads while a save is in flight (f1a165822d).2Â
+_Accounts created with an older password scheme move to the current key on sign-in (0405944344)._Accounts created with an older password scheme move to the current key on sign-in (0405944344).2š
+KA Space you joined by invite is listed under its owner's name (98fbb6448f).KA Space you joined by invite is listed under its owner's name (98fbb6448f).2€
+>Pushing to a Git repository keeps annotated tags (d74666e0eb).>Pushing to a Git repository keeps annotated tags (d74666e0eb).2¦
+QThe root folder of a Drive accepts permission and timestamp changes (c45f095e16).QThe root folder of a Drive accepts permission and timestamp changes (c45f095e16).2”
+HReopening a quickstart Drive goes straight to its contents (d53a989c1a).HReopening a quickstart Drive goes straight to its contents (d53a989c1a).:î
+uCleanup of a long list of released data now runs in pages beside your writes instead of holding them up (60dcfc2901).uCleanup of a long list of released data now runs in pages beside your writes instead of holding them up (60dcfc2901).:Î
+eA Scene keeps only the pose history its time bar can reach, so its memory stays bounded (63b6947e22).eA Scene keeps only the pose history its time bar can reach, so its memory stays bounded (63b6947e22).:è
+rNetwork operations honor their deadlines, and a closed link reopens on the next live one (41f1ab6ced, 03c6bea71e).rNetwork operations honor their deadlines, and a closed link reopens on the next live one (41f1ab6ced, 03c6bea71e).
 È
 0.57.32
 2026-12-03–Spacewave 0.57.32 makes cloud sync and local storage faster and steadier under load. Changes to a Space reach the cloud as soon as their own data has uploaded, devices on the same network find each other and connect directly, and cleanup of unused data no longer holds up saves."–Spacewave 0.57.32 makes cloud sync and local storage faster and steadier under load. Changes to a Space reach the cloud as soon as their own data has uploaded, devices on the same network find each other and connect directly, and cleanup of unused data no longer holds up saves.*–

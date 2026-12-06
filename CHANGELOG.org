@@ -1,5 +1,43 @@
 #+TITLE: Spacewave Changelog
 
+* v0.57.33
+<2026-12-05 Sat>
+
+Spacewave 0.57.33 keeps your account key unlocked while you are signed in from
+the command line, makes the browser app start faster on return visits, and
+fixes a set of interface and sync issues.
+
+** Features
+- Command-line sign-in: the account key stays unlocked while you are signed
+  in, and a command that mounts a Space unlocks it when needed (27ab4fd4cc,
+  3e78c2c827).
+- Faster browser start: the browser app reuses the boot files it pinned on the
+  last visit, so a return visit starts without fetching them again
+  (5ec103daeb, aa6efff234).
+
+** Fixes
+- Deleting a session's local data now confirms the delete and returns you to
+  the session list (710ab8b110).
+- Breadcrumb separators and the file browser toolbar buttons now draw
+  consistently (a8f8bd4018, 247c133fda).
+- Saved interface state no longer reports an error when the app reloads while
+  a save is in flight (f1a165822d).
+- Accounts created with an older password scheme move to the current key on
+  sign-in (0405944344).
+- A Space you joined by invite is listed under its owner's name (98fbb6448f).
+- Pushing to a Git repository keeps annotated tags (d74666e0eb).
+- The root folder of a Drive accepts permission and timestamp changes
+  (c45f095e16).
+- Reopening a quickstart Drive goes straight to its contents (d53a989c1a).
+
+** Improvements
+- Cleanup of a long list of released data now runs in pages beside your writes
+  instead of holding them up (60dcfc2901).
+- A Scene keeps only the pose history its time bar can reach, so its memory
+  stays bounded (63b6947e22).
+- Network operations honor their deadlines, and a closed link reopens on the
+  next live one (41f1ab6ced, 03c6bea71e).
+
 * v0.57.32
 <2026-12-03 Thu>
 
