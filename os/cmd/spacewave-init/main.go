@@ -50,6 +50,15 @@ func main() {
 		finish(boot.RunWorkload(os.Args[1]))
 		return
 	}
+	if len(os.Args) == 3 && os.Args[1] == "bench-fs" {
+		le := logrus.NewEntry(logrus.StandardLogger())
+		finish(boot.RunFSBench(context.Background(), le, os.Args[2]))
+		return
+	}
+	if len(os.Args) == 4 && os.Args[1] == "bench-work" {
+		finish(boot.RunBenchWorkload(os.Args[2], os.Args[3]))
+		return
+	}
 
 	// Run a store command, which neither boots nor mounts.
 	if len(os.Args) >= 2 {

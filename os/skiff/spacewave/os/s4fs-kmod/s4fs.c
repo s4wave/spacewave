@@ -11,8 +11,8 @@
  *     never deadlocks a caller.
  *   - High-performance page cache for both reads and buffered writes: writes
  *     land in the Linux page cache and flush via writeback/fsync barriers.
- *   - Supports both read/write mounts (default, e.g. /data and containers) and
- *     read-only mounts (-o ro, e.g. frozen system roots).
+ *   - Full VFS directory and file ops (lookup, readdir, create, mkdir, unlink,
+ *     setattr/truncate, read_folio, write_begin/write_end, writepages, fsync).
  */
 #include <linux/fs.h>
 #include <linux/fs_context.h>
@@ -22,6 +22,7 @@
 #include <linux/mm.h>
 #include <linux/module.h>
 #include <linux/pagemap.h>
+#include <linux/poll.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
 #include <linux/uaccess.h>
@@ -43,6 +44,7 @@ struct s4fs_pending {
 struct s4fs_channel {
 	spinlock_t lock;
 	bool ready;
+	fl_owner_t owner;
 	u64 gen;
 	u64 next_id;
 	struct list_head queued;
@@ -103,6 +105,7 @@ static int s4fs_dev_open(struct inode *inode, struct file *file)
 		return -EBUSY;
 	}
 	s4fs_chan.gen++;
+	s4fs_chan.owner = current->files;
 	s4fs_chan.ready = true;
 	spin_unlock_irqrestore(&s4fs_chan.lock, flags);
 	return 0;
@@ -214,10 +217,38 @@ static ssize_t s4fs_dev_write(struct file *file, const char __user *buf, size_t 
 	return ret;
 }
 
+static int s4fs_dev_flush(struct file *file, fl_owner_t id)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&s4fs_chan.lock, flags);
+	if (id == s4fs_chan.owner)
+		s4fs_chan.ready = false;
+	spin_unlock_irqrestore(&s4fs_chan.lock, flags);
+	if (id == s4fs_chan.owner)
+		wake_up_interruptible_all(&s4fs_chan.poll_wq);
+	return 0;
+}
+
+static __poll_t s4fs_dev_poll(struct file *file, poll_table *wait)
+{
+	unsigned long flags;
+	__poll_t mask = 0;
+
+	poll_wait(file, &s4fs_chan.poll_wq, wait);
+	spin_lock_irqsave(&s4fs_chan.lock, flags);
+	if (!list_empty(&s4fs_chan.queued) || !s4fs_chan.ready)
+		mask |= EPOLLIN | EPOLLRDNORM;
+	spin_unlock_irqrestore(&s4fs_chan.lock, flags);
+	return mask;
+}
+
 static const struct file_operations s4fs_dev_fops = {
 	.owner   = THIS_MODULE,
 	.open    = s4fs_dev_open,
+	.flush   = s4fs_dev_flush,
 	.release = s4fs_dev_release,
+	.poll    = s4fs_dev_poll,
 	.read    = s4fs_dev_read,
 	.write   = s4fs_dev_write,
 };
@@ -400,6 +431,42 @@ static const struct address_space_operations s4fs_aops = {
 	.dirty_folio = filemap_dirty_folio,
 };
 
+static int s4fs_setattr(struct mnt_idmap *idmap, struct dentry *dentry, struct iattr *attr)
+{
+	struct inode *inode = d_inode(dentry);
+	int err;
+
+	err = setattr_prepare(idmap, dentry, attr);
+	if (err)
+		return err;
+
+	if (attr->ia_valid & ATTR_SIZE) {
+		struct s4fs_req *req = kzalloc(sizeof(*req), GFP_KERNEL);
+		struct s4fs_resp *resp = kmalloc(sizeof(*resp), GFP_KERNEL);
+
+		if (!req || !resp) {
+			kfree(req);
+			kfree(resp);
+			return -ENOMEM;
+		}
+		req->inode = inode->i_ino;
+		req->op = S4FS_OP_TRUNCATE;
+		req->offset = attr->ia_size;
+		err = s4fs_submit(req, resp);
+		kfree(req);
+		kfree(resp);
+		if (err)
+			return err;
+		truncate_setsize(inode, attr->ia_size);
+	}
+	setattr_copy(idmap, inode, attr);
+	return 0;
+}
+
+static const struct inode_operations s4fs_file_iops = {
+	.setattr = s4fs_setattr,
+};
+
 static const struct file_operations s4fs_file_ops = {
 	.llseek      = generic_file_llseek,
 	.read_iter   = generic_file_read_iter,
@@ -409,7 +476,10 @@ static const struct file_operations s4fs_file_ops = {
 	.splice_read = filemap_splice_read,
 };
 
-static struct inode *s4fs_make_inode(struct super_block *sb, umode_t mode, u64 ino)
+static const struct inode_operations s4fs_dir_iops;
+static const struct file_operations s4fs_dir_fops;
+
+static struct inode *s4fs_make_inode(struct super_block *sb, umode_t mode, u64 ino, u64 size)
 {
 	struct inode *inode = new_inode(sb);
 
@@ -417,15 +487,220 @@ static struct inode *s4fs_make_inode(struct super_block *sb, umode_t mode, u64 i
 		return NULL;
 	inode->i_ino = ino;
 	inode_init_owner(&nop_mnt_idmap, inode, NULL, mode);
+	i_size_write(inode, size);
 	inode->i_mapping->a_ops = &s4fs_aops;
 	if (S_ISDIR(mode)) {
-		inode->i_op = &simple_dir_inode_operations;
-		inode->i_fop = &simple_dir_operations;
+		inode->i_op = &s4fs_dir_iops;
+		inode->i_fop = &s4fs_dir_fops;
+		set_nlink(inode, 2);
 	} else {
+		inode->i_op = &s4fs_file_iops;
 		inode->i_fop = &s4fs_file_ops;
 	}
 	return inode;
 }
+
+static struct dentry *s4fs_lookup(struct inode *dir, struct dentry *dentry, unsigned int flags)
+{
+	struct s4fs_req *req;
+	struct s4fs_resp *resp;
+	struct inode *inode = NULL;
+	int err;
+
+	if (dentry->d_name.len >= S4FS_MAX_NAME)
+		return ERR_PTR(-ENAMETOOLONG);
+
+	req = kzalloc(sizeof(*req), GFP_KERNEL);
+	resp = kmalloc(sizeof(*resp), GFP_KERNEL);
+	if (!req || !resp) {
+		kfree(req);
+		kfree(resp);
+		return ERR_PTR(-ENOMEM);
+	}
+
+	req->inode = dir->i_ino;
+	req->op = S4FS_OP_LOOKUP;
+	req->name_len = dentry->d_name.len;
+	memcpy(req->name, dentry->d_name.name, dentry->d_name.len);
+
+	err = s4fs_submit(req, resp);
+	if (!err) {
+		inode = s4fs_make_inode(dir->i_sb, resp->mode, resp->inode, resp->size);
+		if (!inode)
+			err = -ENOMEM;
+	}
+	kfree(req);
+	kfree(resp);
+
+	if (err == -ENOENT)
+		return d_splice_alias(NULL, dentry);
+	if (err)
+		return ERR_PTR(err);
+	return d_splice_alias(inode, dentry);
+}
+
+static int s4fs_create(struct mnt_idmap *idmap, struct inode *dir,
+		       struct dentry *dentry, umode_t mode)
+{
+	struct s4fs_req *req;
+	struct s4fs_resp *resp;
+	struct inode *inode;
+	int err;
+
+	if (dentry->d_name.len >= S4FS_MAX_NAME)
+		return -ENAMETOOLONG;
+
+	req = kzalloc(sizeof(*req), GFP_KERNEL);
+	resp = kmalloc(sizeof(*resp), GFP_KERNEL);
+	if (!req || !resp) {
+		kfree(req);
+		kfree(resp);
+		return -ENOMEM;
+	}
+
+	req->inode = dir->i_ino;
+	req->op = S4FS_OP_CREATE;
+	req->mode = mode & 07777;
+	req->name_len = dentry->d_name.len;
+	memcpy(req->name, dentry->d_name.name, dentry->d_name.len);
+
+	err = s4fs_submit(req, resp);
+	if (!err) {
+		inode = s4fs_make_inode(dir->i_sb, S_IFREG | (mode & 07777), resp->inode, resp->size);
+		if (!inode)
+			err = -ENOMEM;
+		else
+			d_instantiate(dentry, inode);
+	}
+	kfree(req);
+	kfree(resp);
+	return err;
+}
+
+static struct dentry *s4fs_mkdir(struct mnt_idmap *idmap, struct inode *dir,
+				 struct dentry *dentry, umode_t mode)
+{
+	struct s4fs_req *req;
+	struct s4fs_resp *resp;
+	struct inode *inode;
+	int err;
+
+	if (dentry->d_name.len >= S4FS_MAX_NAME)
+		return ERR_PTR(-ENAMETOOLONG);
+
+	req = kzalloc(sizeof(*req), GFP_KERNEL);
+	resp = kmalloc(sizeof(*resp), GFP_KERNEL);
+	if (!req || !resp) {
+		kfree(req);
+		kfree(resp);
+		return ERR_PTR(-ENOMEM);
+	}
+
+	req->inode = dir->i_ino;
+	req->op = S4FS_OP_MKDIR;
+	req->mode = mode & 07777;
+	req->name_len = dentry->d_name.len;
+	memcpy(req->name, dentry->d_name.name, dentry->d_name.len);
+
+	err = s4fs_submit(req, resp);
+	if (!err) {
+		inode = s4fs_make_inode(dir->i_sb, S_IFDIR | (mode & 07777), resp->inode, 0);
+		if (!inode)
+			err = -ENOMEM;
+		else
+			d_instantiate(dentry, inode);
+	}
+	kfree(req);
+	kfree(resp);
+	return err ? ERR_PTR(err) : NULL;
+}
+
+static int s4fs_unlink(struct inode *dir, struct dentry *dentry)
+{
+	struct s4fs_req *req;
+	struct s4fs_resp *resp;
+	int err;
+
+	if (dentry->d_name.len >= S4FS_MAX_NAME)
+		return -ENAMETOOLONG;
+
+	req = kzalloc(sizeof(*req), GFP_KERNEL);
+	resp = kmalloc(sizeof(*resp), GFP_KERNEL);
+	if (!req || !resp) {
+		kfree(req);
+		kfree(resp);
+		return -ENOMEM;
+	}
+
+	req->inode = dir->i_ino;
+	req->op = S4FS_OP_UNLINK;
+	req->name_len = dentry->d_name.len;
+	memcpy(req->name, dentry->d_name.name, dentry->d_name.len);
+
+	err = s4fs_submit(req, resp);
+	kfree(req);
+	kfree(resp);
+	return err;
+}
+
+static int s4fs_readdir(struct file *file, struct dir_context *ctx)
+{
+	struct inode *dir = file_inode(file);
+	struct s4fs_req *req;
+	struct s4fs_resp *resp;
+	u32 off = 0;
+	u64 idx = 0;
+	int err;
+
+	if (!dir_emit_dots(file, ctx))
+		return 0;
+
+	req = kzalloc(sizeof(*req), GFP_KERNEL);
+	resp = kmalloc(sizeof(*resp), GFP_KERNEL);
+	if (!req || !resp) {
+		kfree(req);
+		kfree(resp);
+		return -ENOMEM;
+	}
+
+	req->inode = dir->i_ino;
+	req->op = S4FS_OP_READDIR;
+	err = s4fs_submit(req, resp);
+	if (!err) {
+		while (off + 2 < resp->data_len && off < S4FS_MAX_PAGE_DATA) {
+			u8 dtype = resp->data[off++];
+			u8 nlen = resp->data[off++];
+
+			if (off + nlen > resp->data_len)
+				break;
+			if (idx + 2 >= ctx->pos) {
+				if (!dir_emit(ctx, (const char *)&resp->data[off], nlen,
+					      S4FS_ROOT_INO + idx + 1, dtype))
+					break;
+				ctx->pos = idx + 3;
+			}
+			off += nlen;
+			idx++;
+		}
+	}
+	kfree(req);
+	kfree(resp);
+	return err;
+}
+
+static const struct inode_operations s4fs_dir_iops = {
+	.lookup = s4fs_lookup,
+	.create = s4fs_create,
+	.mkdir  = s4fs_mkdir,
+	.unlink = s4fs_unlink,
+	.rmdir  = s4fs_unlink,
+};
+
+static const struct file_operations s4fs_dir_fops = {
+	.llseek         = generic_file_llseek,
+	.read           = generic_read_dir,
+	.iterate_shared = s4fs_readdir,
+};
 
 static const struct super_operations s4fs_sops = {
 	.statfs = simple_statfs,
@@ -438,7 +713,7 @@ static int s4fs_fill_super(struct super_block *sb, struct fs_context *fc)
 	sb->s_magic = S4FS_MAGIC;
 	sb->s_op = &s4fs_sops;
 
-	root = s4fs_make_inode(sb, S_IFDIR | 0755, S4FS_ROOT_INO);
+	root = s4fs_make_inode(sb, S_IFDIR | 0755, S4FS_ROOT_INO, 0);
 	if (!root)
 		return -ENOMEM;
 

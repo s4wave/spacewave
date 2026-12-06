@@ -84,6 +84,21 @@ func (s *Server) SetReadOnly(ro bool) {
 	s.readOnly.Store(ro)
 }
 
+// SyncGeneration advances the server generation to gen when gen is newer,
+// keeping the userspace server aligned with /dev/s4fs across reconnects.
+func (s *Server) SyncGeneration(gen uint64) {
+	// Monotonically advance generation so older generations stay rejected.
+	for {
+		cur := s.gen.Load()
+		if gen <= cur {
+			return
+		}
+		if s.gen.CompareAndSwap(cur, gen) {
+			return
+		}
+	}
+}
+
 // Close releases all tracked inode handles.
 func (s *Server) Close() {
 	// Release every open handle and clear the inode table.
