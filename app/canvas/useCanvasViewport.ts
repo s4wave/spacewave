@@ -96,7 +96,7 @@ function applyDomTransform(
 export function useCanvasViewport(
   options?: UseCanvasViewportOptions,
 ): UseCanvasViewportResult {
-  const [viewport, setViewport] = useState<Viewport>({
+  const [viewport, setViewportState] = useState<Viewport>({
     x: 0,
     y: 0,
     scale: 1,
@@ -123,7 +123,17 @@ export function useCanvasViewport(
 
   const flushToReact = useCallback((v: Viewport) => {
     pendingRef.current = null
-    setViewport(v)
+    setViewportState(v)
+  }, [])
+
+  // setViewport moves the viewport from code, such as fit or zoom presses.
+  // Gestures write the transform inline, and an inline transform outranks
+  // the layer's CSS variable, so the DOM is updated here as well.
+  const setViewport = useCallback((v: Viewport) => {
+    viewportRef.current = v
+    pendingRef.current = null
+    applyDomTransform(v, transformLayerRef.current, gridLayerRef.current)
+    setViewportState(v)
   }, [])
 
   const scheduleScaleFlush = useCallback(
@@ -274,7 +284,8 @@ export function useCanvasViewport(
       target: gestureLayerRef,
       drag: {
         filterTaps: true,
-        pointer: { touch: true },
+        // Primary and middle buttons both pan, as in node editors.
+        pointer: { touch: true, buttons: [1, 4] },
       },
     },
   )
@@ -322,6 +333,6 @@ export function useCanvasViewport(
       transformLayerRef,
       gridLayerRef,
     }),
-    [viewport, setViewport, containerRef, gestureLayerRef],
+    [viewport, setViewport, containerRef],
   )
 }

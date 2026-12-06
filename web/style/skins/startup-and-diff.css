@@ -663,6 +663,80 @@
     transform-origin: var(--canvas-transform-origin);
   }
 
+  /* Flowgraph patch bay: node cards, sockets and cables. The node root
+   * sets the layout constants from flowgraphLayout.ts as custom
+   * properties, so cables drawn in SVG meet the pins drawn here. */
+  .flowgraph-node {
+    width: var(--flowgraph-node-width);
+    height: var(--flowgraph-node-height);
+    transform: translate(var(--flowgraph-node-x), var(--flowgraph-node-y));
+  }
+
+  .flowgraph-node[data-selected] {
+    outline: 2px solid var(--flowgraph-kind);
+  }
+
+  .flowgraph-node-header {
+    height: var(--flowgraph-header-height);
+    background: color-mix(
+      in oklch,
+      var(--flowgraph-kind) 24%,
+      var(--color-background-secondary)
+    );
+  }
+
+  .flowgraph-node-body {
+    height: var(--flowgraph-body-height);
+    padding-block: var(--flowgraph-pad);
+  }
+
+  .flowgraph-node-row {
+    height: var(--flowgraph-row-height);
+  }
+
+  .flowgraph-node-empty {
+    padding-top: var(--flowgraph-pad);
+    line-height: var(--flowgraph-row-height);
+  }
+
+  .flowgraph-socket {
+    top: calc(
+      var(--flowgraph-pad) + var(--flowgraph-socket-index) *
+        var(--flowgraph-port-row-height)
+    );
+    height: var(--flowgraph-port-row-height);
+  }
+
+  .flowgraph-pin {
+    width: 12px;
+    height: 12px;
+    border-color: var(--flowgraph-pin);
+    background: var(--color-background-secondary);
+    box-shadow: 0 0 0 2px var(--color-background-secondary);
+  }
+
+  .flowgraph-pin[data-connected] {
+    background: var(--flowgraph-pin);
+  }
+
+  .flowgraph-dot {
+    background: var(--flowgraph-dot);
+  }
+
+  .flowgraph-kind-dot {
+    background: var(--flowgraph-kind);
+  }
+
+  .flowgraph-cable {
+    transition-property: stroke-opacity, stroke-width;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+  }
+
+  .flowgraph-cable-hit {
+    pointer-events: stroke;
+  }
+
   .canvas-content-transform {
     transform: var(--canvas-content-transform);
     transform-origin: var(--canvas-content-transform-origin);
