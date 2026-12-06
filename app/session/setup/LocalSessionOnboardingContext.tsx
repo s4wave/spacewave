@@ -23,6 +23,7 @@ import {
   dismissLocalSessionOnboarding,
   getLocalSessionOnboardingProviderChoiceComplete,
   isLocalSessionOnboardingComplete,
+  localSessionOnboardingStoreId,
   type LocalSessionOnboardingState,
 } from './local-session-onboarding-state.js'
 
@@ -68,10 +69,6 @@ export function useSessionOnboardingState(
   metadata?: SessionMetadata,
 ): LocalSessionOnboardingContextValue {
   const setupNs = useStateNamespace(['setup'])
-  const storeId = useMemo(
-    () => [...setupNs.namespace, 'banner'].join('/'),
-    [setupNs.namespace],
-  )
   const {
     value: onboarding,
     loading,
@@ -79,7 +76,7 @@ export function useSessionOnboardingState(
     setValue: setBackendOnboarding,
   } = useBackendStateAtomValue<LocalSessionOnboardingState>(
     setupNs.stateAtomAccessor ?? nullStateAtomAccessor,
-    storeId,
+    localSessionOnboardingStoreId,
     defaultLocalSessionOnboardingState,
   )
   const pendingUpdatesRef = useRef<LocalSessionOnboardingUpdate[]>([])

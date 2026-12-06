@@ -12,13 +12,17 @@ import {
   useSessionOnboardingState,
   type LocalSessionOnboardingContextValue,
 } from './LocalSessionOnboardingContext.js'
-import { defaultLocalSessionOnboardingState } from './local-session-onboarding-state.js'
+import {
+  defaultLocalSessionOnboardingState,
+  localSessionOnboardingStoreId,
+} from './local-session-onboarding-state.js'
 
 const mockUseBackendStateAtomValue = vi.hoisted(() => vi.fn())
+const mockNamespace = vi.hoisted(() => ({ current: ['setup'] as string[] }))
 
 vi.mock('@s4wave/web/state/index.js', () => ({
   useStateNamespace: () => ({
-    namespace: ['setup'],
+    namespace: mockNamespace.current,
     stateAtomAccessor: { value: null, loading: false, error: null },
   }),
   useBackendStateAtomValue: mockUseBackendStateAtomValue,
@@ -43,7 +47,24 @@ function BackupProbe() {
 describe('LocalSessionOnboardingContext', () => {
   afterEach(() => {
     cleanup()
+    mockNamespace.current = ['setup']
     mockUseBackendStateAtomValue.mockReset()
+  })
+
+  it('uses the canonical session-wide storeId regardless of split namespace', () => {
+    mockNamespace.current = ['pane-split-2', 'tab-1', 'setup']
+    mockUseBackendStateAtomValue.mockReturnValue({
+      value: defaultLocalSessionOnboardingState,
+      loading: false,
+      setValue: vi.fn(),
+    })
+
+    render(<BackupProbe />)
+
+    expect(mockUseBackendStateAtomValue).toHaveBeenCalled()
+    expect(mockUseBackendStateAtomValue.mock.calls[0]?.[1]).toBe(
+      localSessionOnboardingStoreId,
+    )
   })
 
   it('flushes onboarding mutations queued while backend state is loading', async () => {
