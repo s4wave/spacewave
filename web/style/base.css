@@ -1,0 +1,416 @@
+/* Custom utilities for editor UI */
+.rounded-t-editor {
+  border-top-left-radius: var(--radius-editor);
+  border-top-right-radius: var(--radius-editor);
+}
+
+.rounded-menu-button {
+  border-radius: var(--radius-menu-button);
+}
+
+.text-shadow-glow {
+  text-shadow: var(--text-shadow-glow);
+}
+
+.text-shadow-bar-item-selected {
+  text-shadow: var(--text-shadow-bar-item-selected);
+}
+
+.hide-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.icon-shadow {
+  filter: drop-shadow(0 1px 1px oklch(0 0 0 / 0.2));
+}
+
+/* Font Rendering - Context-Optimized Winners from ELO A/B Test v2
+   Different text contexts require different rendering strategies:
+   - Console Text (11px monospace): Subpixel antialiasing for crisp code
+   - Sidebar/UI Text (11px): AA + Legibility for UI clarity  
+   - Large Headers (13px): AA + Legibility for bold presence
+   - Small Metadata (10px): AA + Text Shadow for enhanced legibility
+*/
+
+/* Base: Sidebar/UI Text winner (AA + Legibility) */
+* {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Console Text: Subpixel + subtle glow for solid white rendering on dark backgrounds */
+.console-text,
+.font-mono,
+input[type='number'],
+.numeric-value {
+  -webkit-font-smoothing: subpixel-antialiased;
+  -moz-osx-font-smoothing: auto;
+  text-rendering: auto;
+  text-shadow: 0 0 0.25px currentColor;
+}
+
+/* Zoom-level optimizations */
+@media (min-resolution: 1.25dppx) {
+  body {
+    image-rendering: -webkit-optimize-contrast;
+  }
+
+  .icon-shadow {
+    filter: drop-shadow(0 0.8px 0.8px oklch(0 0 0 / 0.2));
+  }
+}
+
+@media (min-resolution: 1.5dppx) {
+  .icon-shadow {
+    filter: drop-shadow(0 0.67px 0.67px oklch(0 0 0 / 0.2));
+  }
+}
+
+html {
+  /* Keep the fixed-density app shell from inheriting browser default font
+     size. Browser zoom still scales CSS pixels for accessibility. */
+  font-size: 16px;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  /* The theme is dark only. Native controls, such as a select's popup,
+     scrollbars and form fields, paint from this scheme, not the browser's
+     light default. */
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  @apply bg-background text-foreground font-display h-full w-full;
+}
+
+#root {
+  @apply flex min-h-0;
+}
+
+/* Base styles */
+@layer base {
+  a {
+    @apply text-brand font-bold no-underline;
+  }
+  a:hover {
+    @apply text-link-hover underline;
+  }
+  button:not(:disabled) {
+    @apply cursor-pointer;
+  }
+}
+
+#bldr-root {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+}
+
+/* Global Scrollbar Styles */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-scrollbar-track);
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--color-scrollbar-thumb);
+  border-radius: 0.25rem;
+  border: 1px solid var(--color-background);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-scrollbar-thumb-hover);
+}
+
+/* Firefox scrollbar styling */
+* {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-scrollbar-thumb) var(--color-scrollbar-track);
+}
+
+/* Hero Button Styles */
+.hero-button {
+  @apply border-foreground/20 bg-background/50 rounded-landing-control shadow-landing-button flex cursor-pointer items-center border px-6 py-2 no-underline transition-all duration-300;
+}
+
+.hero-button:hover {
+  @apply border-brand/50 bg-brand/10 -translate-y-[1px];
+}
+
+/* Viewer bottom bar items fill the bar's height, so a 24px bar gives every
+   item the 24px minimum target on a fine pointer. A coarse pointer raises it
+   to 44px below. */
+.viewer-bottom-bar {
+  height: 24px;
+  min-height: 24px;
+}
+
+@media (pointer: coarse) {
+  .hero-button {
+    min-height: 2.75rem;
+  }
+
+  /* A viewer's list and table rows reach the 44px touch target. */
+  :root {
+    --spacing-viewer-row: 44px;
+  }
+}
+
+/* Button Glow on Hover */
+.glow-on-hover {
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: var(--color-white);
+    opacity: 0;
+    transition: opacity 0.042s ease-in-out;
+    pointer-events: none;
+  }
+
+  &:hover::before {
+    opacity: 0.12;
+  }
+}
+
+/* Border when focusing a button */
+:focus-visible {
+  /* outline: -webkit-color-focus-ring auto 1px; */
+  outline-color: var(--color-focus-ring);
+  outline-width: 1px;
+}
+
+/* landing-finish sets the landing page's selection, focus ring, motion
+   easing, and paragraph wrapping for everything inside it. It stays
+   unlayered so its focus ring wins over the global one above. */
+.landing-finish {
+  --default-transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  & ::selection {
+    background-color: color-mix(in oklab, var(--color-brand) 30%, transparent);
+  }
+
+  & :focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--color-brand) 70%, transparent);
+    outline-offset: 2px;
+  }
+
+  & p:not(.text-balance) {
+    text-wrap: pretty;
+  }
+}
+
+.aria-selected\:bg-accent[aria-selected='true'] {
+  background-color: var(--color-tertiary-accent);
+}
+
+.aria-selected\:opacity-100[aria-selected='true'] {
+  opacity: 1;
+}
+
+.\[\&_\[cmdk-group-heading\]\]\:text-muted-foreground [cmdk-group-heading] {
+  color: var(--color-text-muted);
+}
+
+/* Shell tab text should use text-ui font size */
+.text-shell-tab-text {
+  @apply text-ui;
+}
+
+.text-shell-tab-text-active {
+  @apply text-ui;
+}
+
+/* DevTools text utilities - combined size + color to avoid tailwind-merge conflicts */
+.text-devtools-success {
+  @apply text-devtools;
+  color: var(--color-success);
+}
+
+.text-devtools-warning {
+  @apply text-devtools;
+  color: var(--color-warning);
+}
+
+.text-devtools-error {
+  @apply text-devtools;
+  color: var(--color-error);
+}
+
+.text-devtools-muted {
+  @apply text-devtools;
+  color: var(--color-text-muted);
+}
+
+/* Editor tab text should use text-ui font size */
+.text-editor-tab-text {
+  @apply text-ui;
+}
+
+.text-editor-tab-text-active {
+  @apply text-ui;
+}
+
+.text-editor-tab-text-unfocused {
+  @apply text-ui;
+}
+
+/* File browser text should use text-file-browser font size */
+.text-file-browser-row {
+  @apply text-file-browser;
+}
+
+/* Sidebar text should use text-ui font size */
+.text-topbar-button-text {
+  @apply text-ui;
+}
+
+.text-topbar-button-text-hi {
+  @apply text-ui;
+}
+
+.text-text-secondary {
+  @apply text-ui;
+}
+
+.text-text-highlight {
+  @apply text-ui;
+}
+
+/* Popover text should use text-ui font size */
+.text-popover-text {
+  @apply text-ui;
+}
+
+/* Micro-interaction utilities */
+.interactive-lift {
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.interactive-lift:hover {
+  transform: translateY(-1px);
+}
+
+.interactive-lift:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.interactive-scale {
+  transition: transform 0.1s ease;
+}
+
+.interactive-scale:hover {
+  transform: scale(1.02);
+}
+
+.interactive-scale:active {
+  transform: scale(0.98);
+}
+
+/* focus-ring draws the brand outline only for keyboard focus. */
+@utility focus-ring {
+  outline: none;
+  &:focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Loading spinner animation */
+@keyframes spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin-slow {
+  animation: spin-slow 1.5s linear infinite;
+}
+
+/* Pulse animation for loading states */
+@keyframes pulse-subtle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+.animate-pulse-subtle {
+  animation: pulse-subtle 2s ease-in-out infinite;
+}
+
+/* Indeterminate progress bar sweep */
+@keyframes progress-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.animate-progress-indeterminate {
+  animation: progress-indeterminate 1.4s ease-in-out infinite;
+}
+
+/* Auto-hide scrollbar */
+.scrollbar-auto-hide {
+  scrollbar-width: thin;
+}
+
+.scrollbar-auto-hide::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.scrollbar-auto-hide:hover::-webkit-scrollbar {
+  opacity: 1;
+}
+
+.scrollbar-auto-hide::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  transition: background-color 0.2s;
+}
+
+.scrollbar-auto-hide:hover::-webkit-scrollbar-thumb {
+  background-color: var(--color-scrollbar-thumb);
+}

@@ -1,0 +1,370 @@
+/* Radix components use the animation names from tailwindcss-animate. */
+@keyframes shadcn-enter {
+  from {
+    opacity: var(--tw-enter-opacity, 1);
+    transform: translate3d(
+        var(--tw-enter-translate-x, 0),
+        var(--tw-enter-translate-y, 0),
+        0
+      )
+      scale3d(var(--tw-enter-scale, 1), var(--tw-enter-scale, 1), 1);
+  }
+}
+
+@keyframes shadcn-exit {
+  to {
+    opacity: var(--tw-exit-opacity, 1);
+    transform: translate3d(
+        var(--tw-exit-translate-x, 0),
+        var(--tw-exit-translate-y, 0),
+        0
+      )
+      scale3d(var(--tw-exit-scale, 1), var(--tw-exit-scale, 1), 1);
+  }
+}
+
+@utility animate-in {
+  animation: shadcn-enter 150ms ease-out both;
+}
+
+@utility animate-out {
+  animation: shadcn-exit 150ms ease-in both;
+}
+
+@utility fade-in-0 {
+  --tw-enter-opacity: 0;
+}
+
+@utility fade-out-0 {
+  --tw-exit-opacity: 0;
+}
+
+@utility zoom-in-95 {
+  --tw-enter-scale: 0.95;
+}
+
+@utility zoom-out-95 {
+  --tw-exit-scale: 0.95;
+}
+
+@utility slide-in-from-top-2 {
+  --tw-enter-translate-y: -0.5rem;
+}
+
+@utility slide-in-from-right-2 {
+  --tw-enter-translate-x: 0.5rem;
+}
+
+@utility slide-in-from-bottom-2 {
+  --tw-enter-translate-y: 0.5rem;
+}
+
+@utility slide-in-from-left-2 {
+  --tw-enter-translate-x: -0.5rem;
+}
+
+@utility slide-in-from-top {
+  --tw-enter-translate-y: -100%;
+}
+
+@utility slide-in-from-right {
+  --tw-enter-translate-x: 100%;
+}
+
+@utility slide-in-from-bottom {
+  --tw-enter-translate-y: 100%;
+}
+
+@utility slide-in-from-left {
+  --tw-enter-translate-x: -100%;
+}
+
+@utility slide-out-to-top {
+  --tw-exit-translate-y: -100%;
+}
+
+@utility slide-out-to-right {
+  --tw-exit-translate-x: 100%;
+}
+
+@utility slide-out-to-bottom {
+  --tw-exit-translate-y: 100%;
+}
+
+@utility slide-out-to-left {
+  --tw-exit-translate-x: -100%;
+}
+
+@utility content-blank {
+  content: '';
+}
+
+@utility micro-text {
+  font-size: 0.6rem;
+  line-height: 1.5;
+}
+
+@utility micro-fine {
+  font-size: 0.55rem;
+  line-height: 1.5;
+}
+
+@utility micro-label {
+  font-size: 0.65rem;
+  line-height: 1.5;
+}
+
+@utility micro-tiny {
+  font-size: 0.5rem;
+  line-height: 1.5;
+}
+
+@utility micro-ten {
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+@utility micro-nine {
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+@utility micro-eight {
+  font-size: 8px;
+  line-height: 1.5;
+}
+
+@utility micro-seven {
+  font-size: 0.7rem;
+  line-height: 1.5;
+}
+
+@utility micro-compact {
+  font-size: 0.68rem;
+  line-height: 1.5;
+}
+
+@utility micro-caption {
+  font-size: 0.58rem;
+  line-height: 1.5;
+}
+
+@utility tracking-brand-wide {
+  letter-spacing: 0.2em;
+}
+
+@utility tracking-brand-extra-wide {
+  letter-spacing: 0.3em;
+}
+
+@utility tracking-brand-medium {
+  letter-spacing: 0.18em;
+}
+
+@utility tracking-brand-label {
+  letter-spacing: 0.14em;
+}
+
+@utility tracking-brand-compact {
+  letter-spacing: 0.12em;
+}
+
+@utility tracking-brand-display {
+  letter-spacing: 0.22em;
+}
+
+@utility tracking-brand-tight {
+  letter-spacing: 0.1rem;
+}
+
+@utility tracking-brand-lg {
+  letter-spacing: 0.142rem;
+}
+
+@utility tracking-brand-spaced {
+  letter-spacing: 0.08em;
+}
+
+@utility transition-width {
+  transition-property: width;
+}
+
+@utility transition-progress {
+  transition-property: width, background-color;
+}
+
+@utility grid-rows-expand {
+  grid-template-rows: 1fr;
+}
+
+@utility grid-rows-collapse {
+  grid-template-rows: 0fr;
+}
+
+/* viewer-pane makes a viewer's slot the size container named pane, whose
+   inline and block size the @pane-* variants read, and cqw units where no
+   nearer container sits between. Size
+   containment ignores the slot's content, so the slot's parent must give it a
+   definite height, or the pane collapses to nothing. */
+@utility viewer-pane {
+  container: pane / size;
+}
+
+@utility font-no-ligatures {
+  font-variant-ligatures: none;
+}
+
+@utility keycap-shadow {
+  box-shadow: inset 0 -1px 0 rgb(255 255 255 / 8%);
+}
+
+@utility keyboard-shadow {
+  box-shadow: 0 2px 0 rgb(255 255 255 / 6%);
+}
+
+@utility animated-logo-background {
+  background:
+    radial-gradient(
+      circle farthest-corner at 100% 0,
+      var(--color-brand),
+      transparent
+    ),
+    radial-gradient(
+      circle farthest-corner at 0 100%,
+      var(--color-logo-blue),
+      transparent
+    ),
+    radial-gradient(
+      circle farthest-corner at 0 0,
+      var(--color-brand),
+      transparent
+    ),
+    radial-gradient(
+      circle at 50% 50%,
+      var(--color-logo-base) 10%,
+      var(--color-logo-dark) 80%
+    );
+}
+
+@utility icon-size-em {
+  width: 1em;
+  height: 1em;
+}
+
+@utility tracking-tight-brand {
+  letter-spacing: -0.01em;
+}
+
+@utility stroke-thin {
+  stroke-width: 1.5;
+}
+
+@utility icon-stroke-thin {
+  stroke-width: 1.5;
+}
+
+@utility ui-text-shadow {
+  text-shadow: var(--text-shadow-glow);
+}
+
+@utility pb-hairline {
+  padding-bottom: 1.5px;
+}
+
+@utility pt-get-started-wide {
+  padding-top: 2.84rem;
+}
+
+@utility z-command-menu {
+  z-index: 200;
+}
+
+@utility border-frame-overlay {
+  border-width: 0.21rem;
+}
+
+@utility max-h-wizard {
+  max-height: 80vh;
+}
+
+@utility w-content-inset {
+  width: calc(100% - 1.5rem);
+}
+
+@utility perspective-logo {
+  perspective: 1000px;
+}
+
+@utility animate-logo-slow {
+  animation: pulse 10s ease-in-out infinite;
+}
+
+@utility animate-logo-medium {
+  animation: pulse 8s ease-in-out infinite;
+}
+
+@utility opacity-subtle {
+  opacity: 0.03;
+}
+
+@utility space-y-tight {
+  > :not(:last-child) {
+    margin-block-end: -1px;
+  }
+}
+
+@utility inset-logo-outline {
+  inset: -6px;
+}
+
+@utility grid-cols-inventory-narrow {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+@utility grid-cols-inventory {
+  grid-template-columns: minmax(0, 1.4fr) 6rem minmax(0, 1fr) 6.5rem 6.5rem;
+}
+
+@utility grid-cols-demo-wide {
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+}
+
+@utility grid-cols-demo-balanced {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@utility grid-cols-demo-reading {
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+}
+
+@utility grid-cols-keybinding-editor {
+  grid-template-columns: minmax(18rem, 0.9fr) minmax(22rem, 1.1fr);
+}
+
+@utility grid-cols-shortcut-audit {
+  grid-template-columns: minmax(16rem, 0.8fr) minmax(24rem, 1.2fr);
+}
+
+@utility grid-cols-keybindings {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@utility grid-cols-form {
+  grid-template-columns: minmax(8rem, 0.35fr) minmax(0, 1fr);
+}
+
+@utility grid-cols-auto {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+@utility grid-cols-gallery {
+  grid-template-columns: repeat(var(--gallery-columns), minmax(0, 1fr));
+}
+
+@utility grid-cols-device {
+  grid-template-columns: minmax(8rem, 0.3fr) minmax(0, 1fr);
+}
+
+@utility grid-cols-command-finder {
+  grid-template-columns: minmax(18rem, 0.8fr) minmax(24rem, 1.2fr);
+}

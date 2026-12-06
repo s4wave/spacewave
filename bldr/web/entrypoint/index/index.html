@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="darkreader-lock" />
     <style>
+      @layer properties, theme, base, components, utilities;
+
       html,
       body {
         margin: 0;
@@ -158,11 +160,20 @@
         try {
           var dev = JSON.parse(localStorage.getItem('bldr-react-dev'))
           var sw = navigator.serviceWorker
-          if (v && dev && dev.enabled && dev.version === v && sw && sw.controller) {
+          if (
+            v &&
+            dev &&
+            dev.enabled &&
+            dev.version === v &&
+            sw &&
+            sw.controller
+          ) {
             for (var k in map.imports) {
               if (/^react(-dom)?(\/|$)/.test(k)) {
                 map.imports[k] =
-                  '/b/react-dev/' + v + new URL(map.imports[k], document.baseURI).pathname
+                  '/b/react-dev/' +
+                  v +
+                  new URL(map.imports[k], document.baseURI).pathname
               }
             }
             window.__bldrReactDev = v

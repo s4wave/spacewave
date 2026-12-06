@@ -57,8 +57,10 @@ import "embed"
 //go:embed space/index.ts space/usePluginFrontend.ts space/object-tree.tsx space/space-object-navigation-actions.ts
 //go:embed state/StateAtomRegistry.tsx
 //go:embed state/global.ts state/index.tsx state/interaction.ts state/persist.tsx state/useBackendStateAtom.tsx
-//go:embed state/useStateAtomResource.tsx style/app.css style/flexlayout/base.css
-//go:embed style/flexlayout/flexlayout.css style/shadcn.css style/utils.ts title/DocumentTitleContext.tsx
+//go:embed state/useStateAtomResource.tsx style/app.css style/base.css style/flexlayout/base.css
+//go:embed style/flexlayout/flexlayout.css style/shadcn.css style/skins/shell-and-xterm.css
+//go:embed style/skins/startup-and-diff.css style/text-sizes.generated.ts style/tokens.css
+//go:embed style/utilities.css style/utils.ts style/variants.css title/DocumentTitleContext.tsx
 //go:embed title/DocumentTitleFocusContext.ts transform/TransformConfigDisplay.tsx ui/BackButton.tsx
 //go:embed ui/CollapsibleSection.tsx ui/CopyButton.tsx ui/DashboardButton.tsx ui/FactList.tsx
 //go:embed ui/MiddleEllipsis.tsx

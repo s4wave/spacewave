@@ -1,0 +1,83 @@
+/* Custom variants for height-based responsive design */
+@custom-variant tall (@media (min-height: 800px));
+@custom-variant short (@media (max-height: 580px));
+@custom-variant very-short (@media (max-height: 470px));
+@custom-variant ultra-short (@media (max-height: 390px));
+/* The sign-in screens' short layouts read the screen's own box, the auth size
+   container on AuthScreenLayout's root, so they hold whether the screen fills
+   the window or sits in the session frame under its bars. */
+@custom-variant auth-short (@container auth (max-height: 740px));
+@custom-variant auth-very-short (@container auth (max-height: 580px));
+@custom-variant auth-short-narrow (@container auth (max-height: 740px) and (max-width: 950px));
+
+/* auth-screen makes AuthScreenLayout's root the size container named auth.
+   Size containment drops its content's height, so the root must take its
+   height from its parent, as a flex item does. */
+@utility auth-screen {
+  container: auth / size;
+}
+
+/* Custom variants for width-based responsive design */
+@custom-variant narrow (@media (max-width: 640px));
+@custom-variant wide (@media (min-width: 1920px));
+@custom-variant ultrawide (@media (min-width: 2560px));
+@custom-variant fine-pointer (@media (pointer: fine));
+
+/* Tab bar style variants for LayoutDebug (scoped via data-variant attribute) */
+@custom-variant tab-frosted-glass (&:where([data-variant=frosted-glass], [data-variant=frosted-glass] *));
+@custom-variant tab-wire-outline (&:where([data-variant=wire-outline], [data-variant=wire-outline] *));
+@custom-variant tab-brand-strip (&:where([data-variant=brand-strip], [data-variant=brand-strip] *));
+@custom-variant tab-soft-blend (&:where([data-variant=soft-blend], [data-variant=soft-blend] *));
+@custom-variant tab-elevated (&:where([data-variant=elevated], [data-variant=elevated] *));
+@custom-variant tab-flat-segment (&:where([data-variant=flat-segment], [data-variant=flat-segment] *));
+
+/* Container query variants for container-relative sizing */
+@custom-variant @xs (@container (min-width: 20rem));
+@custom-variant @sm (@container (min-width: 24rem));
+@custom-variant @md (@container (min-width: 28rem));
+@custom-variant @lg (@container (min-width: 32rem));
+@custom-variant @xl (@container (min-width: 36rem));
+@custom-variant @2xl (@container (min-width: 42rem));
+@custom-variant @3xl (@container (min-width: 48rem));
+@custom-variant @4xl (@container (min-width: 56rem));
+@custom-variant @5xl (@container (min-width: 64rem));
+
+/* Pane variants read the viewer slot, the size container named pane that the
+   viewer-pane utility makes, on both axes: a viewer sits in a grid cell the
+   person resizes, so it lays out by that cell and never by the window.
+   DESIGN.md "Viewer Pane" gives what each threshold changes. Tailwind emits
+   variants in the order they are registered, so a later one wins a tie: keep
+   this list in the order of DESIGN.md's threshold table. They read only the
+   pane, so none matches inside a portal such as a menu, popover or sheet. */
+@custom-variant @pane-xs (@container pane (width >= 20rem));
+@custom-variant @pane-md (@container pane (width >= 28rem));
+@custom-variant @pane-roomy (@container pane (width >= 28rem) and (height >= 20rem));
+@custom-variant @pane-xl (@container pane (width >= 36rem));
+@custom-variant @pane-2xl (@container pane (width >= 42rem));
+@custom-variant @pane-low (@container pane (height < 12rem));
+@custom-variant @pane-cramped (@container pane (width < 20rem) or (height < 12rem));
+
+/* The viewer inset is the space between a pane edge and a viewer's body text,
+   the same as the bar's start inset: 8px, and 12px once the pane is roomy, so
+   a body's first glyph lines up under the bar's icon at every pane size.
+   viewer-inset-x pads the inline edges, viewer-inset every edge. */
+@utility viewer-inset-x {
+  padding-inline: var(--spacing-viewer-pad);
+  @variant @pane-roomy {
+    padding-inline: var(--spacing-viewer-pad-roomy);
+  }
+}
+@utility viewer-inset {
+  padding: var(--spacing-viewer-pad);
+  @variant @pane-roomy {
+    padding: var(--spacing-viewer-pad-roomy);
+  }
+}
+
+/* Table variants read the nearest table container, the one Table in
+   web/ui/table makes or FileList's, at DESIGN.md's table steps: a further
+   column shows from the step that holds it with the columns before it. */
+@custom-variant @table-16 (@container table (width >= 16rem));
+@custom-variant @table-22 (@container table (width >= 22rem));
+@custom-variant @table-28 (@container table (width >= 28rem));
+@custom-variant @table-40 (@container table (width >= 40rem));
