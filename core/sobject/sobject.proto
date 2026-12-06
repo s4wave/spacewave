@@ -1102,6 +1102,35 @@ message SOQuorumRecoveryMaterial {
   bytes recovery_priv_key_pem = 2;
 }
 
+// SOSneakernetPackManifest describes an encrypted, content-addressed
+// sneakernet pack archive exported for air-gapped Space synchronization.
+message SOSneakernetPackManifest {
+  // Version is the sneakernet pack format version (1).
+  uint32 version = 1;
+  // SharedObjectId identifies the Space this pack belongs to.
+  string shared_object_id = 2;
+  // SinceRef is the optional receiver frontier ref supplied on incremental export.
+  string since_ref = 3;
+  // BaseConfigHash is the config chain hash the incremental suffix starts from.
+  bytes base_config_hash = 4;
+  // BaseConfigSeqno is the config chain seqno the incremental suffix starts from.
+  uint64 base_config_seqno = 5;
+  // HeadConfigHash is the exported state's verified config chain hash.
+  bytes head_config_hash = 6;
+  // HeadConfigSeqno is the exported state's verified config chain seqno.
+  uint64 head_config_seqno = 7;
+  // HeadCheckpointHeight is the exported state's checkpoint height.
+  uint64 head_checkpoint_height = 8;
+  // StateSha256 is the SHA-256 digest of the marshaled SOState entry.
+  bytes state_sha256 = 9;
+  // ConfigChangesSha256 is the SHA-256 digest of the ordered config-change entries.
+  bytes config_changes_sha256 = 10;
+  // BlockCount is the number of content-addressed encrypted blocks in the pack.
+  uint64 block_count = 11;
+  // OpCount is the number of signed operations in the exported SOState.
+  uint64 op_count = 12;
+}
+
 // SOInvite is a pending invite on a SharedObject.
 // Stored in plaintext on SOState, outside the encrypted checkpoint state.
 message SOInvite {

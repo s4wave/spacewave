@@ -1835,7 +1835,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/sobject": {
-          "hash": "b43c69d636f7fe0c9312863e94503dea30050c88d01d44c63dffb761bf29d195",
+          "hash": "adff512ddcab476818e719f60061218bfdc4e668e3924c7ae06ec737c213435e",
           "generatedFiles": [
             "core/sobject/sobject.pb.go",
             "core/sobject/sobject.pb.ts"

@@ -2447,6 +2447,82 @@ export const SOQuorumRecoveryMaterial: MessageType<SOQuorumRecoveryMaterial> =
   )
 
 /**
+ * SOSneakernetPackManifest describes an encrypted, content-addressed
+ * sneakernet pack archive exported for air-gapped Space synchronization.
+ *
+ * @generated from message sobject.SOSneakernetPackManifest
+ */
+export interface SOSneakernetPackManifest {
+  /**
+   * Version is the sneakernet pack format version (1).
+   */
+  version?: number
+  /**
+   * SharedObjectId identifies the Space this pack belongs to.
+   */
+  sharedObjectId?: string
+  /**
+   * SinceRef is the optional receiver frontier ref supplied on incremental export.
+   */
+  sinceRef?: string
+  /**
+   * BaseConfigHash is the config chain hash the incremental suffix starts from.
+   */
+  baseConfigHash?: Uint8Array
+  /**
+   * BaseConfigSeqno is the config chain seqno the incremental suffix starts from.
+   */
+  baseConfigSeqno?: bigint
+  /**
+   * HeadConfigHash is the exported state's verified config chain hash.
+   */
+  headConfigHash?: Uint8Array
+  /**
+   * HeadConfigSeqno is the exported state's verified config chain seqno.
+   */
+  headConfigSeqno?: bigint
+  /**
+   * HeadCheckpointHeight is the exported state's checkpoint height.
+   */
+  headCheckpointHeight?: bigint
+  /**
+   * StateSha256 is the SHA-256 digest of the marshaled SOState entry.
+   */
+  stateSha256?: Uint8Array
+  /**
+   * ConfigChangesSha256 is the SHA-256 digest of the ordered config-change entries.
+   */
+  configChangesSha256?: Uint8Array
+  /**
+   * BlockCount is the number of content-addressed encrypted blocks in the pack.
+   */
+  blockCount?: bigint
+  /**
+   * OpCount is the number of signed operations in the exported SOState.
+   */
+  opCount?: bigint
+}
+
+export const SOSneakernetPackManifest: MessageType<SOSneakernetPackManifest> =
+  /* @__PURE__ */ createMessageType<SOSneakernetPackManifest>(
+    'sobject.SOSneakernetPackManifest',
+    () => [
+      [1, 'version', 13],
+      [2, 'shared_object_id', 9],
+      [3, 'since_ref', 9],
+      [4, 'base_config_hash', 12],
+      [5, 'base_config_seqno', 4],
+      [6, 'head_config_hash', 12],
+      [7, 'head_config_seqno', 4],
+      [8, 'head_checkpoint_height', 4],
+      [9, 'state_sha256', 12],
+      [10, 'config_changes_sha256', 12],
+      [11, 'block_count', 4],
+      [12, 'op_count', 4],
+    ],
+  )
+
+/**
  * SOInvite is a pending invite on a SharedObject.
  * Stored in plaintext on SOState, outside the encrypted checkpoint state.
  *

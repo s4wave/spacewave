@@ -3226,6 +3226,126 @@ func (x *SOQuorumRecoveryMaterial) GetRecoveryPrivKeyPem() []byte {
 	return nil
 }
 
+// SOSneakernetPackManifest describes an encrypted, content-addressed
+// sneakernet pack archive exported for air-gapped Space synchronization.
+type SOSneakernetPackManifest struct {
+	unknownFields []byte
+	// Version is the sneakernet pack format version (1).
+	Version uint32 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	// SharedObjectId identifies the Space this pack belongs to.
+	SharedObjectId string `protobuf:"bytes,2,opt,name=shared_object_id,json=sharedObjectId,proto3" json:"sharedObjectId,omitempty"`
+	// SinceRef is the optional receiver frontier ref supplied on incremental export.
+	SinceRef string `protobuf:"bytes,3,opt,name=since_ref,json=sinceRef,proto3" json:"sinceRef,omitempty"`
+	// BaseConfigHash is the config chain hash the incremental suffix starts from.
+	BaseConfigHash []byte `protobuf:"bytes,4,opt,name=base_config_hash,json=baseConfigHash,proto3" json:"baseConfigHash,omitempty"`
+	// BaseConfigSeqno is the config chain seqno the incremental suffix starts from.
+	BaseConfigSeqno uint64 `protobuf:"varint,5,opt,name=base_config_seqno,json=baseConfigSeqno,proto3" json:"baseConfigSeqno,omitempty"`
+	// HeadConfigHash is the exported state's verified config chain hash.
+	HeadConfigHash []byte `protobuf:"bytes,6,opt,name=head_config_hash,json=headConfigHash,proto3" json:"headConfigHash,omitempty"`
+	// HeadConfigSeqno is the exported state's verified config chain seqno.
+	HeadConfigSeqno uint64 `protobuf:"varint,7,opt,name=head_config_seqno,json=headConfigSeqno,proto3" json:"headConfigSeqno,omitempty"`
+	// HeadCheckpointHeight is the exported state's checkpoint height.
+	HeadCheckpointHeight uint64 `protobuf:"varint,8,opt,name=head_checkpoint_height,json=headCheckpointHeight,proto3" json:"headCheckpointHeight,omitempty"`
+	// StateSha256 is the SHA-256 digest of the marshaled SOState entry.
+	StateSha256 []byte `protobuf:"bytes,9,opt,name=state_sha256,json=stateSha256,proto3" json:"stateSha256,omitempty"`
+	// ConfigChangesSha256 is the SHA-256 digest of the ordered config-change entries.
+	ConfigChangesSha256 []byte `protobuf:"bytes,10,opt,name=config_changes_sha256,json=configChangesSha256,proto3" json:"configChangesSha256,omitempty"`
+	// BlockCount is the number of content-addressed encrypted blocks in the pack.
+	BlockCount uint64 `protobuf:"varint,11,opt,name=block_count,json=blockCount,proto3" json:"blockCount,omitempty"`
+	// OpCount is the number of signed operations in the exported SOState.
+	OpCount uint64 `protobuf:"varint,12,opt,name=op_count,json=opCount,proto3" json:"opCount,omitempty"`
+}
+
+func (x *SOSneakernetPackManifest) Reset() {
+	*x = SOSneakernetPackManifest{}
+}
+
+func (*SOSneakernetPackManifest) ProtoMessage() {}
+
+func (x *SOSneakernetPackManifest) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *SOSneakernetPackManifest) GetSharedObjectId() string {
+	if x != nil {
+		return x.SharedObjectId
+	}
+	return ""
+}
+
+func (x *SOSneakernetPackManifest) GetSinceRef() string {
+	if x != nil {
+		return x.SinceRef
+	}
+	return ""
+}
+
+func (x *SOSneakernetPackManifest) GetBaseConfigHash() []byte {
+	if x != nil {
+		return x.BaseConfigHash
+	}
+	return nil
+}
+
+func (x *SOSneakernetPackManifest) GetBaseConfigSeqno() uint64 {
+	if x != nil {
+		return x.BaseConfigSeqno
+	}
+	return 0
+}
+
+func (x *SOSneakernetPackManifest) GetHeadConfigHash() []byte {
+	if x != nil {
+		return x.HeadConfigHash
+	}
+	return nil
+}
+
+func (x *SOSneakernetPackManifest) GetHeadConfigSeqno() uint64 {
+	if x != nil {
+		return x.HeadConfigSeqno
+	}
+	return 0
+}
+
+func (x *SOSneakernetPackManifest) GetHeadCheckpointHeight() uint64 {
+	if x != nil {
+		return x.HeadCheckpointHeight
+	}
+	return 0
+}
+
+func (x *SOSneakernetPackManifest) GetStateSha256() []byte {
+	if x != nil {
+		return x.StateSha256
+	}
+	return nil
+}
+
+func (x *SOSneakernetPackManifest) GetConfigChangesSha256() []byte {
+	if x != nil {
+		return x.ConfigChangesSha256
+	}
+	return nil
+}
+
+func (x *SOSneakernetPackManifest) GetBlockCount() uint64 {
+	if x != nil {
+		return x.BlockCount
+	}
+	return 0
+}
+
+func (x *SOSneakernetPackManifest) GetOpCount() uint64 {
+	if x != nil {
+		return x.OpCount
+	}
+	return 0
+}
+
 // SOInvite is a pending invite on a SharedObject.
 // Stored in plaintext on SOState, outside the encrypted checkpoint state.
 type SOInvite struct {
@@ -4957,6 +5077,33 @@ func (m *SOQuorumRecoveryMaterial) CloneVT() *SOQuorumRecoveryMaterial {
 }
 
 func (m *SOQuorumRecoveryMaterial) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SOSneakernetPackManifest) CloneVT() *SOSneakernetPackManifest {
+	if m == nil {
+		return (*SOSneakernetPackManifest)(nil)
+	}
+	r := new(SOSneakernetPackManifest)
+	r.Version = m.Version
+	r.SharedObjectId = m.SharedObjectId
+	r.SinceRef = m.SinceRef
+	r.BaseConfigSeqno = m.BaseConfigSeqno
+	r.HeadConfigSeqno = m.HeadConfigSeqno
+	r.HeadCheckpointHeight = m.HeadCheckpointHeight
+	r.BlockCount = m.BlockCount
+	r.OpCount = m.OpCount
+	r.BaseConfigHash = protobuf_go_lite.CloneBytes(m.BaseConfigHash)
+	r.HeadConfigHash = protobuf_go_lite.CloneBytes(m.HeadConfigHash)
+	r.StateSha256 = protobuf_go_lite.CloneBytes(m.StateSha256)
+	r.ConfigChangesSha256 = protobuf_go_lite.CloneBytes(m.ConfigChangesSha256)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SOSneakernetPackManifest) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -6856,6 +7003,59 @@ func (this *SOQuorumRecoveryMaterial) EqualVT(that *SOQuorumRecoveryMaterial) bo
 
 func (this *SOQuorumRecoveryMaterial) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*SOQuorumRecoveryMaterial)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SOSneakernetPackManifest) EqualVT(that *SOSneakernetPackManifest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Version != that.Version {
+		return false
+	}
+	if this.SharedObjectId != that.SharedObjectId {
+		return false
+	}
+	if this.SinceRef != that.SinceRef {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.BaseConfigHash, that.BaseConfigHash) {
+		return false
+	}
+	if this.BaseConfigSeqno != that.BaseConfigSeqno {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.HeadConfigHash, that.HeadConfigHash) {
+		return false
+	}
+	if this.HeadConfigSeqno != that.HeadConfigSeqno {
+		return false
+	}
+	if this.HeadCheckpointHeight != that.HeadCheckpointHeight {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.StateSha256, that.StateSha256) {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.ConfigChangesSha256, that.ConfigChangesSha256) {
+		return false
+	}
+	if this.BlockCount != that.BlockCount {
+		return false
+	}
+	if this.OpCount != that.OpCount {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SOSneakernetPackManifest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SOSneakernetPackManifest)
 	if !ok {
 		return false
 	}
@@ -11688,6 +11888,136 @@ func (x *SOQuorumRecoveryMaterial) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the SOSneakernetPackManifest message to JSON.
+func (x *SOSneakernetPackManifest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Version != 0 || s.HasField("version") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("version")
+		s.WriteUint32(x.Version)
+	}
+	if x.SharedObjectId != "" || s.HasField("sharedObjectId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sharedObjectId")
+		s.WriteString(x.SharedObjectId)
+	}
+	if x.SinceRef != "" || s.HasField("sinceRef") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sinceRef")
+		s.WriteString(x.SinceRef)
+	}
+	if len(x.BaseConfigHash) > 0 || s.HasField("baseConfigHash") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("baseConfigHash")
+		s.WriteBytes(x.BaseConfigHash)
+	}
+	if x.BaseConfigSeqno != 0 || s.HasField("baseConfigSeqno") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("baseConfigSeqno")
+		s.WriteUint64(x.BaseConfigSeqno)
+	}
+	if len(x.HeadConfigHash) > 0 || s.HasField("headConfigHash") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("headConfigHash")
+		s.WriteBytes(x.HeadConfigHash)
+	}
+	if x.HeadConfigSeqno != 0 || s.HasField("headConfigSeqno") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("headConfigSeqno")
+		s.WriteUint64(x.HeadConfigSeqno)
+	}
+	if x.HeadCheckpointHeight != 0 || s.HasField("headCheckpointHeight") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("headCheckpointHeight")
+		s.WriteUint64(x.HeadCheckpointHeight)
+	}
+	if len(x.StateSha256) > 0 || s.HasField("stateSha256") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("stateSha256")
+		s.WriteBytes(x.StateSha256)
+	}
+	if len(x.ConfigChangesSha256) > 0 || s.HasField("configChangesSha256") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("configChangesSha256")
+		s.WriteBytes(x.ConfigChangesSha256)
+	}
+	if x.BlockCount != 0 || s.HasField("blockCount") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("blockCount")
+		s.WriteUint64(x.BlockCount)
+	}
+	if x.OpCount != 0 || s.HasField("opCount") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("opCount")
+		s.WriteUint64(x.OpCount)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SOSneakernetPackManifest to JSON.
+func (x *SOSneakernetPackManifest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SOSneakernetPackManifest message from JSON.
+func (x *SOSneakernetPackManifest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "version":
+			s.AddField("version")
+			x.Version = s.ReadUint32()
+		case "shared_object_id", "sharedObjectId":
+			s.AddField("shared_object_id")
+			x.SharedObjectId = s.ReadString()
+		case "since_ref", "sinceRef":
+			s.AddField("since_ref")
+			x.SinceRef = s.ReadString()
+		case "base_config_hash", "baseConfigHash":
+			s.AddField("base_config_hash")
+			x.BaseConfigHash = s.ReadBytes()
+		case "base_config_seqno", "baseConfigSeqno":
+			s.AddField("base_config_seqno")
+			x.BaseConfigSeqno = s.ReadUint64()
+		case "head_config_hash", "headConfigHash":
+			s.AddField("head_config_hash")
+			x.HeadConfigHash = s.ReadBytes()
+		case "head_config_seqno", "headConfigSeqno":
+			s.AddField("head_config_seqno")
+			x.HeadConfigSeqno = s.ReadUint64()
+		case "head_checkpoint_height", "headCheckpointHeight":
+			s.AddField("head_checkpoint_height")
+			x.HeadCheckpointHeight = s.ReadUint64()
+		case "state_sha256", "stateSha256":
+			s.AddField("state_sha256")
+			x.StateSha256 = s.ReadBytes()
+		case "config_changes_sha256", "configChangesSha256":
+			s.AddField("config_changes_sha256")
+			x.ConfigChangesSha256 = s.ReadBytes()
+		case "block_count", "blockCount":
+			s.AddField("block_count")
+			x.BlockCount = s.ReadUint64()
+		case "op_count", "opCount":
+			s.AddField("op_count")
+			x.OpCount = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SOSneakernetPackManifest from JSON.
+func (x *SOSneakernetPackManifest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the SOInvite message to JSON.
 func (x *SOInvite) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -15874,6 +16204,98 @@ func (m *SOQuorumRecoveryMaterial) MarshalToSizedBufferVT(dAtA []byte) (int, err
 	return len(dAtA) - i, nil
 }
 
+func (m *SOSneakernetPackManifest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SOSneakernetPackManifest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOSneakernetPackManifest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.OpCount != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.OpCount))
+		i--
+		dAtA[i] = 0x60
+	}
+	if m.BlockCount != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BlockCount))
+		i--
+		dAtA[i] = 0x58
+	}
+	if len(m.ConfigChangesSha256) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.ConfigChangesSha256)
+		i--
+		dAtA[i] = 0x52
+	}
+	if len(m.StateSha256) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.StateSha256)
+		i--
+		dAtA[i] = 0x4a
+	}
+	if m.HeadCheckpointHeight != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.HeadCheckpointHeight))
+		i--
+		dAtA[i] = 0x40
+	}
+	if m.HeadConfigSeqno != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.HeadConfigSeqno))
+		i--
+		dAtA[i] = 0x38
+	}
+	if len(m.HeadConfigHash) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.HeadConfigHash)
+		i--
+		dAtA[i] = 0x32
+	}
+	if m.BaseConfigSeqno != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BaseConfigSeqno))
+		i--
+		dAtA[i] = 0x28
+	}
+	if len(m.BaseConfigHash) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.BaseConfigHash)
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.SinceRef) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SinceRef)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.SharedObjectId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SharedObjectId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Version != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Version))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *SOInvite) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -17582,6 +18004,28 @@ func (m *SOQuorumRecoveryMaterial) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SharedObjectId)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.RecoveryPrivKeyPem)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SOSneakernetPackManifest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Version)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SharedObjectId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SinceRef)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.BaseConfigHash)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.BaseConfigSeqno)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.HeadConfigHash)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.HeadConfigSeqno)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.HeadCheckpointHeight)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.StateSha256)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.ConfigChangesSha256)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.BlockCount)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.OpCount)
 	n += len(m.unknownFields)
 	return n
 }
@@ -19540,6 +19984,67 @@ func (x *SOQuorumRecoveryMaterial) MarshalProtoText() string {
 }
 
 func (x *SOQuorumRecoveryMaterial) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SOSneakernetPackManifest) MarshalProtoText() string {
+	if x == nil {
+		return "SOSneakernetPackManifest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SOSneakernetPackManifest")
+	if x.Version != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "version")
+		protobuf_go_lite.TextWriteUint(&sb, x.Version)
+	}
+	if x.SharedObjectId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "shared_object_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SharedObjectId)
+	}
+	if x.SinceRef != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "since_ref")
+		protobuf_go_lite.TextWriteString(&sb, x.SinceRef)
+	}
+	if len(x.BaseConfigHash) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "base_config_hash")
+		protobuf_go_lite.TextWriteBytes(&sb, x.BaseConfigHash)
+	}
+	if x.BaseConfigSeqno != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "base_config_seqno")
+		protobuf_go_lite.TextWriteUint(&sb, x.BaseConfigSeqno)
+	}
+	if len(x.HeadConfigHash) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "head_config_hash")
+		protobuf_go_lite.TextWriteBytes(&sb, x.HeadConfigHash)
+	}
+	if x.HeadConfigSeqno != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "head_config_seqno")
+		protobuf_go_lite.TextWriteUint(&sb, x.HeadConfigSeqno)
+	}
+	if x.HeadCheckpointHeight != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "head_checkpoint_height")
+		protobuf_go_lite.TextWriteUint(&sb, x.HeadCheckpointHeight)
+	}
+	if len(x.StateSha256) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "state_sha256")
+		protobuf_go_lite.TextWriteBytes(&sb, x.StateSha256)
+	}
+	if len(x.ConfigChangesSha256) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "config_changes_sha256")
+		protobuf_go_lite.TextWriteBytes(&sb, x.ConfigChangesSha256)
+	}
+	if x.BlockCount != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "block_count")
+		protobuf_go_lite.TextWriteUint(&sb, x.BlockCount)
+	}
+	if x.OpCount != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "op_count")
+		protobuf_go_lite.TextWriteUint(&sb, x.OpCount)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SOSneakernetPackManifest) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -24413,6 +24918,155 @@ func (m *SOQuorumRecoveryMaterial) UnmarshalVT(dAtA []byte) error {
 				return fmt.Errorf("proto: wrong wireType = %d for field RecoveryPrivKeyPem", wireType)
 			}
 			m.RecoveryPrivKeyPem, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.RecoveryPrivKeyPem, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SOSneakernetPackManifest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SOSneakernetPackManifest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SOSneakernetPackManifest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Version", wireType)
+			}
+			m.Version = 0
+			m.Version, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SharedObjectId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SharedObjectId = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SinceRef", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SinceRef = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BaseConfigHash", wireType)
+			}
+			m.BaseConfigHash, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.BaseConfigHash, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BaseConfigSeqno", wireType)
+			}
+			m.BaseConfigSeqno = 0
+			m.BaseConfigSeqno, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HeadConfigHash", wireType)
+			}
+			m.HeadConfigHash, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.HeadConfigHash, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HeadConfigSeqno", wireType)
+			}
+			m.HeadConfigSeqno = 0
+			m.HeadConfigSeqno, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 8:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HeadCheckpointHeight", wireType)
+			}
+			m.HeadCheckpointHeight = 0
+			m.HeadCheckpointHeight, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 9:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field StateSha256", wireType)
+			}
+			m.StateSha256, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.StateSha256, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 10:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ConfigChangesSha256", wireType)
+			}
+			m.ConfigChangesSha256, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.ConfigChangesSha256, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 11:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BlockCount", wireType)
+			}
+			m.BlockCount = 0
+			m.BlockCount, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 12:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OpCount", wireType)
+			}
+			m.OpCount = 0
+			m.OpCount, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}
