@@ -100,7 +100,7 @@ export function SpaceDetails({
           <LuPlus className="size-3.5" />
         </button>
       }
-      objectsSection={<ObjectBrowser />}
+      objectsSection={<ObjectBrowser className="h-96 flex-none" />}
       settingsSection={
         <SpaceSettingsEditor
           canEdit={true}

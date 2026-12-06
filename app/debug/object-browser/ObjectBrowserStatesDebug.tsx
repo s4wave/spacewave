@@ -1,16 +1,12 @@
-import type { ReactNode } from 'react'
-
 import {
   groupRelations,
   initialBrowserState,
+  nameTypeWith,
   type BrowserScreen,
   type BrowserState,
 } from '@s4wave/app/space/browser/object-browser.js'
-import {
-  nameTypeWith,
-  ObjectBrowserView,
-  type BrowserData,
-} from '@s4wave/app/space/browser/ObjectBrowser.js'
+import { ObjectBrowserView } from '@s4wave/app/space/browser/ObjectBrowserView.js'
+import type { BrowserData } from '@s4wave/app/space/browser/useBrowserRead.js'
 import type { ObjectTypeMetadata } from '@s4wave/sdk/objecttype/registry/registry.pb.js'
 import { keyToIRI } from '@s4wave/sdk/world/graph-utils.js'
 import type {
@@ -157,8 +153,7 @@ function sessionObject(): BrowserData {
   }
 }
 
-// Fixture is one state of ObjectBrowser.tla the live scenario cannot reach on
-// demand.
+// Fixture is one state of ObjectBrowser.tla drawn with fixed data.
 interface Fixture {
   title: string
   state: BrowserState
@@ -167,11 +162,104 @@ interface Fixture {
   error?: string
 }
 
-// fixtures are the states a scenario Space does not hold still for: the
-// connection down, a failed read, a read in flight, and a Space with no
-// objects; and the mock-up's session example as a graph and as a list, whose
-// GLaDOS types no scenario Space can declare without the GLaDOS plugin.
+// screenOf is a ready, online screen of a view.
+const screenOf = (
+  view: BrowserScreen['view'],
+  over: Partial<BrowserScreen> = {},
+): BrowserScreen => ({
+  view,
+  load: 'ready',
+  conn: 'up',
+  target: 'present',
+  count: 29_786,
+  ...over,
+})
+
+// typeCounts are a GLaDOS Space's types and counts, as the operator's Space
+// holds them.
+const typeCounts = [
+  { typeId: 'glados/llm-usage-event', count: 29_240 },
+  { typeId: 'glados/goal', count: 273 },
+  { typeId: 'glados/llm-session', count: 196 },
+  { typeId: 'glados/agent', count: 14 },
+  { typeId: 'forge/job', count: 58 },
+  { typeId: 'spacewave/device', count: 3 },
+  { typeId: 'glados/code-landings', count: 2 },
+]
+
+// untitledSessions are sessions of a GLaDOS plugin that declares no titles:
+// the list names each by the key segment that tells them apart.
+const untitledSessions = [
+  '07301kmmh18t8sp8y04nv5h82e',
+  '07301kmkz3q5bd1vx2e1f0w6aa',
+  '07301kmjr2c0d0yy0pc4w9a8hm',
+  '07301kmh7b2xg1p6n5ew3r0c1t',
+].map((id) => ({
+  objectKey: 'glados/sessions/' + id + '/llm-session',
+  typeId: 'glados/llm-session',
+  title: '',
+  state: '',
+}))
+
+// fixtures are the states of ObjectBrowser.tla: the types, a type's objects,
+// search results, an object as a graph and as a list, deleted by another
+// writer, offline, a failed read, a read in flight, and a Space with no
+// objects. The session example carries the GLaDOS declarations no scenario
+// Space can hold without the GLaDOS plugin.
 const fixtures: Record<string, Fixture> = {
+  types: {
+    title: 'Types and their counts',
+    state: typesState,
+    screen: screenOf('types'),
+    data: { view: 'types', types: typeCounts },
+  },
+  objects: {
+    title: 'A type without declared titles',
+    state: {
+      nav: { view: 'objects', typeId: 'glados/llm-session' },
+      rel: 'graph',
+    },
+    screen: screenOf('objects'),
+    data: { view: 'objects', rows: untitledSessions, more: true, count: 196 },
+  },
+  search: {
+    title: 'Search results',
+    state: { nav: { view: 'search', query: 'replay' }, rel: 'graph' },
+    screen: screenOf('search'),
+    data: {
+      view: 'search',
+      groups: [
+        {
+          typeId: 'glados/goal',
+          rows: [
+            {
+              objectKey: 'goals/replay-stall',
+              typeId: 'glados/goal',
+              title: 'Replay waits at an operation it cannot read',
+              state: 'open',
+            },
+          ],
+        },
+        {
+          typeId: 'glados/llm-session',
+          rows: [
+            {
+              objectKey: sessionKey,
+              typeId: 'glados/llm-session',
+              title: 'Fix replay stall on thumper',
+              state: 'active',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  'search-loading': {
+    title: 'Search while results load',
+    state: { nav: { view: 'search', query: 'replay' }, rel: 'graph' },
+    screen: screenOf('search', { load: 'loading' }),
+    data: null,
+  },
   session: {
     title: 'Session example',
     state: sessionState('graph'),
@@ -184,54 +272,42 @@ const fixtures: Record<string, Fixture> = {
     screen: sessionScreen,
     data: sessionObject(),
   },
+  'session-offline': {
+    title: 'Session example, offline',
+    state: sessionState('graph'),
+    screen: { ...sessionScreen, conn: 'down' },
+    data: sessionObject(),
+  },
+  deleted: {
+    title: 'Deleted by another writer',
+    state: objectState,
+    screen: screenOf('object', { target: 'deleted' }),
+    data: { view: 'object', object: null },
+  },
   offline: {
     title: 'Cannot load: offline',
     state: objectState,
-    screen: {
-      view: 'object',
-      load: 'loading',
-      conn: 'down',
-      target: 'present',
-      count: 12,
-    },
+    screen: screenOf('object', { load: 'failed', conn: 'down' }),
     data: null,
     error: 'connection to the Space closed',
   },
   failed: {
     title: 'Cannot load: the read failed',
     state: typesState,
-    screen: {
-      view: 'types',
-      load: 'failed',
-      conn: 'up',
-      target: 'present',
-      count: 12,
-    },
+    screen: screenOf('types', { load: 'failed' }),
     data: null,
     error: 'world: transaction discarded',
   },
   loading: {
     title: 'Loading',
     state: typesState,
-    screen: {
-      view: 'types',
-      load: 'loading',
-      conn: 'up',
-      target: 'present',
-      count: 0,
-    },
+    screen: screenOf('types', { load: 'loading' }),
     data: null,
   },
   empty: {
     title: 'No objects',
     state: typesState,
-    screen: {
-      view: 'types',
-      load: 'ready',
-      conn: 'up',
-      target: 'present',
-      count: 0,
-    },
+    screen: screenOf('types', { count: 0 }),
     data: { view: 'types', types: [] },
   },
 }
@@ -253,46 +329,48 @@ const nameType = nameTypeWith(
 
 /**
  * ObjectBrowserStatesDebug draws the object browser in one state named by
- * the route, or every state when none is named.
+ * the route, filling the page as a viewer pane does, or every state in
+ * 720x500 frames when none is named.
  */
 export function ObjectBrowserStatesDebug() {
   const { state } = useParams()
-  const names = state && fixtures[state] ? [state] : Object.keys(fixtures)
+  if (state && fixtures[state]) {
+    return (
+      <div className="bg-background-primary flex h-full w-full flex-col">
+        <FixtureView fixture={fixtures[state]} />
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col gap-6 overflow-auto p-4">
-      {names.map((name) => (
-        <FixtureFrame key={name} title={fixtures[name].title}>
-          <ObjectBrowserView
-            state={fixtures[name].state}
-            screen={fixtures[name].screen}
-            data={fixtures[name].data}
-            error={fixtures[name].error}
-            nameType={nameType}
-            onEvent={noop}
-            onRetry={noop}
-            onOpen={noop}
-            onMore={noop}
-          />
-        </FixtureFrame>
+      {Object.entries(fixtures).map(([name, fixture]) => (
+        <section
+          key={name}
+          aria-label={fixture.title}
+          className="border-foreground/10 bg-background-primary flex h-125 w-180 shrink-0 flex-col rounded-md border"
+        >
+          <FixtureView fixture={fixture} />
+        </section>
       ))}
     </div>
   )
 }
 
-function FixtureFrame({
-  title,
-  children,
-}: {
-  title: string
-  children: ReactNode
-}) {
+// FixtureView draws one fixture's browser.
+function FixtureView({ fixture }: { fixture: Fixture }) {
   return (
-    <section
-      aria-label={title}
-      className="border-foreground/10 max-w-xl rounded-md border p-3"
-    >
-      <h2 className="text-foreground-alt mb-2 text-xs">{title}</h2>
-      {children}
-    </section>
+    <ObjectBrowserView
+      state={fixture.state}
+      screen={fixture.screen}
+      data={fixture.data}
+      error={fixture.error}
+      nameType={nameType}
+      onEvent={noop}
+      onRetry={noop}
+      onOpen={noop}
+      onMore={noop}
+      onAdd={noop}
+      keys={null}
+    />
   )
 }

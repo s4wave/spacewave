@@ -223,19 +223,7 @@ export function SpaceIndex() {
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {failure}
-        <EmptyState
-          className="shrink-0"
-          icon={<LuBox className="text-foreground-alt size-7" />}
-          title="Choose an object"
-          description="Select an object to view, or add a new one."
-          action={{
-            label: 'Add an object',
-            onClick: handleCreateClick,
-          }}
-        />
-        <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
-          <ObjectBrowser />
-        </div>
+        <ObjectBrowser />
       </div>
     )
   }

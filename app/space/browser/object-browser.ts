@@ -6,7 +6,11 @@ import type {
 } from '@s4wave/sdk/world/world.pb.js'
 import { iriToKey, isIRI } from '@s4wave/sdk/world/graph-utils.js'
 import { TypePred } from '@s4wave/sdk/world/types/types.js'
-import { getObjectDisplayName } from '@s4wave/web/space/object-tree.js'
+import {
+  getObjectDisplayName,
+  getObjectTypeLabel,
+  type ObjectTypeMetadataById,
+} from '@s4wave/web/space/object-tree.js'
 
 // The object browser's model: navigation, the actions each state shows, and
 // the relations of one object grouped for the graph and the list. Shown and
@@ -97,6 +101,7 @@ export type BrowserAction =
   | 'back'
   | 'search'
   | 'openKeys'
+  | 'add'
   | 'retry'
   | 'copyKey'
   | 'open'
@@ -114,42 +119,36 @@ export interface BrowserScreen {
 }
 
 // shownActions is the spec's Shown: the actions on screen, from the state
-// alone.
+// alone. The bar's search, key tree and Add need only the connection, so they
+// stay while a read loads or fails.
 export function shownActions(s: BrowserScreen): ReadonlySet<BrowserAction> {
-  const nav: BrowserAction[] = s.view === 'types' ? [] : ['back']
+  const shown = new Set<BrowserAction>(s.view === 'types' ? [] : ['back'])
   const online = s.conn === 'up'
-  if (s.load === 'loading') return new Set(nav)
-  if (s.load === 'failed')
-    return new Set([...nav, ...(online ? (['retry'] as const) : [])])
+  const add = (...actions: BrowserAction[]) => {
+    for (const a of actions) shown.add(a)
+  }
+
+  // The bar.
+  if (online && s.view === 'types') add('search', 'openKeys', 'add')
+  if (online && s.view === 'search') add('search')
+
+  // The body.
+  if (s.load === 'loading') return shown
+  if (s.load === 'failed') {
+    if (online) add('retry')
+    return shown
+  }
+  const present = s.view === 'object' && s.target === 'present'
   if (!online) {
-    const object = s.view === 'object' && s.target === 'present'
-    return new Set([
-      ...nav,
-      ...(object ? (['copyKey', 'open', 'toggleRelations'] as const) : []),
-    ])
+    if (present) add('copyKey', 'open', 'toggleRelations')
+    return shown
   }
-  if (s.view === 'types') {
-    return new Set<BrowserAction>([
-      ...(s.count > 0 ? (['openType'] as const) : []),
-      'search',
-      'openKeys',
-    ])
+  if (s.view === 'object') {
+    if (present) add('follow', 'copyKey', 'open', 'toggleRelations')
+    return shown
   }
-  if (s.view !== 'object') {
-    return new Set<BrowserAction>([
-      ...nav,
-      ...(s.count > 0 ? (['openObject'] as const) : []),
-      ...(s.view === 'search' ? (['search'] as const) : []),
-    ])
-  }
-  if (s.target === 'deleted') return new Set(nav)
-  return new Set<BrowserAction>([
-    ...nav,
-    'follow',
-    'copyKey',
-    'open',
-    'toggleRelations',
-  ])
+  if (s.count > 0) add(s.view === 'types' ? 'openType' : 'openObject')
+  return shown
 }
 
 // browserHint is the spec's Hint: what the screen says when a person has
@@ -162,6 +161,57 @@ export function browserHint(s: BrowserScreen): string {
     return 'Deleted by another writer'
   if (s.count === 0) return 'This Space has no objects yet'
   return ''
+}
+
+// NameType names a type for a person: singular, or plural for a family.
+export type NameType = (typeId: string, plural?: boolean) => string
+
+// nameTypeWith names a type by its registered label, else by the last
+// segment of its ID in words, such as "Forge job" for "glados/forge-job".
+export function nameTypeWith(metadataById?: ObjectTypeMetadataById): NameType {
+  return (typeId, plural) => {
+    if (!typeId) return plural ? 'Objects' : 'Object'
+    const label = getObjectTypeLabel(typeId, metadataById)
+    const name =
+      label === typeId ? humanize(typeId.split('/').at(-1) ?? typeId) : label
+    return plural ? pluralize(name) : name
+  }
+}
+
+// humanize writes an ID segment in words with a capital first letter.
+function humanize(segment: string): string {
+  const words = segment.replace(/[-_]+/g, ' ').trim()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+// pluralize writes the plural of a name. A name that already ends in a plural
+// s, such as a label registered as "Code landings", keeps it.
+export function pluralize(name: string): string {
+  if (/(ss|us|is|x|z|ch|sh)$/i.test(name)) return name + 'es'
+  if (/s$/i.test(name)) return name
+  if (/[^aeiou]y$/i.test(name)) return name.slice(0, -1) + 'ies'
+  return name + 's'
+}
+
+// keyName names an object from its key when its type declares no title: the
+// key's last segment, skipping trailing segments that only repeat the type,
+// so "sessions/01jd8/llm-session" of type "glados/llm-session" reads "01jd8"
+// rather than the type's name on every row.
+export function keyName(objectKey: string, typeId: string): string {
+  const parts = objectKey.split('/').filter(Boolean)
+  const kind = typeId.split('/').at(-1)
+  while (parts.length > 1 && parts.at(-1) === kind) parts.pop()
+  return getObjectDisplayName(parts.join('/'))
+}
+
+// objectName is the name an object shows: its declared title, else its key's
+// name.
+export function objectName(o: {
+  objectKey: string
+  typeId: string
+  title: string
+}): string {
+  return o.title || keyName(o.objectKey, o.typeId)
 }
 
 // TypeCounts maps each present type to its count entry.
@@ -345,178 +395,4 @@ export function predicateLabel(predicate: string): string {
   const bare = isIRI(predicate) ? predicate.slice(1, -1) : predicate
   const segment = bare.split('/').filter(Boolean).at(-1) ?? bare
   return segment.replace(/[-_]+/g, ' ').trim() || 'related'
-}
-
-// GraphNode is one box of the relations graph: the open object, one related
-// object, a family, or the relations past what the graph draws.
-export interface GraphNode {
-  id: string
-  kind: 'center' | 'object' | 'family' | 'more'
-  x: number
-  y: number
-  width: number
-  title: string
-  subtitle: string
-  // objectKey is the object a single node opens.
-  objectKey?: string
-  // edge is the label of the edge to the center, absent on the center.
-  edge?: { label: string; direction: 'out' | 'in'; x: number; y: number }
-}
-
-// graphSize is the relations graph's drawing size, as the mock-up sets it.
-export const graphSize = {
-  width: 560,
-  height: 470,
-  nodeHeight: 46,
-  centerHeight: 50,
-} as const
-
-// graphSlots bounds the nodes of each half: outgoing on the upper arc and the
-// sides, incoming on the lower row. Past them, one node counts the rest.
-const graphSlots = { out: 5, in: 3 } as const
-
-// nodeTitleChars bounds a node's title before it ends in an ellipsis.
-const nodeTitleChars = 22
-
-// layoutRelationGraph places the open object at the center, outgoing groups
-// on the upper arc from left to right and incoming groups on a row below it.
-// Each group is one node: an object, or a family with its count. Groups past
-// a half's slots fold into one node that opens the list.
-export function layoutRelationGraph(
-  center: { title: string; subtitle: string },
-  groups: readonly RelationGroup[],
-  nameType: (typeId: string, plural: boolean) => string,
-): GraphNode[] {
-  const cx = graphSize.width / 2
-  const cy = graphSize.height / 2
-  const nodes: GraphNode[] = [
-    {
-      id: 'center',
-      kind: 'center',
-      x: cx,
-      y: cy,
-      width: nodeWidth(center.title, 190),
-      title: clip(center.title),
-      subtitle: center.subtitle,
-    },
-  ]
-  for (const direction of ['out', 'in'] as const) {
-    const half = groups.filter((g) => g.direction === direction)
-    const slots = graphSlots[direction]
-    const shown = half.length > slots ? half.slice(0, slots - 1) : half
-    const rest = half.slice(shown.length)
-    const n = shown.length + (rest.length ? 1 : 0)
-    const angles = upperAngles(n)
-    const place = (i: number) =>
-      direction === 'out'
-        ? {
-            x: Math.round(cx + Math.cos(angles[i]) * 190),
-            y: Math.round(cy - Math.sin(angles[i]) * 175),
-          }
-        : { x: cx + (i - (n - 1) / 2) * lowerStep, y: cy + 170 }
-    shown.forEach((group, i) => {
-      const { x, y } = place(i)
-      const single = group.members.length === 1 ? group.members[0] : undefined
-      const title = single
-        ? single.title || getObjectDisplayName(single.objectKey)
-        : group.members.length + ' ' + nameType(group.typeId, true)
-      const node: GraphNode = {
-        id: group.id,
-        kind: single ? 'object' : 'family',
-        x,
-        y,
-        width: nodeWidth(title, direction === 'out' ? 180 : lowerStep - 10),
-        title: clip(title),
-        subtitle: nameType(group.typeId, false),
-        objectKey: single?.objectKey,
-      }
-      nodes.push({
-        ...node,
-        edge: {
-          label: group.label,
-          direction,
-          ...edgeLabelAt(nodes[0], node, group.label),
-        },
-      })
-    })
-    if (rest.length) {
-      const { x, y } = place(shown.length)
-      const count = rest.reduce((sum, g) => sum + g.members.length, 0)
-      const title = count + ' more'
-      nodes.push({
-        id: direction + ' more',
-        kind: 'more',
-        x,
-        y,
-        width: nodeWidth(title, 150),
-        title,
-        subtitle: rest.length + ' relations',
-        edge: { label: '', direction, x, y },
-      })
-    }
-  }
-  return nodes
-}
-
-// edgeLabelAt places an edge's label at the middle of the line between the
-// two boxes when the line is long enough to hold it, and otherwise just above
-// the related node, as on a side node that sits close beside the center.
-function edgeLabelAt(
-  center: GraphNode,
-  node: GraphNode,
-  label: string,
-): { x: number; y: number } {
-  const a = boxEdge(center, node.x, node.y)
-  const b = boxEdge(node, center.x, center.y)
-  if (Math.hypot(b.x - a.x, b.y - a.y) >= label.length * 6.5 + 16) {
-    return { x: Math.round((a.x + b.x) / 2), y: Math.round((a.y + b.y) / 2) }
-  }
-  return { x: node.x, y: node.y - nodeHeight(node) / 2 - 9 }
-}
-
-// nodeHeight is a node's box height.
-export function nodeHeight(node: GraphNode): number {
-  return node.kind === 'center' ? graphSize.centerHeight : graphSize.nodeHeight
-}
-
-// boxEdge is where the line from (x, y) toward the node's center meets the
-// node's border.
-export function boxEdge(
-  node: GraphNode,
-  x: number,
-  y: number,
-): { x: number; y: number } {
-  const dx = x - node.x
-  const dy = y - node.y
-  const hw = node.width / 2
-  const hh = nodeHeight(node) / 2
-  const t = Math.min(
-    dx ? hw / Math.abs(dx) : Infinity,
-    dy ? hh / Math.abs(dy) : Infinity,
-    1,
-  )
-  return { x: node.x + dx * t, y: node.y + dy * t }
-}
-
-// upperAngles spreads n nodes over the upper half from left to right, the
-// first and last on the sides.
-function upperAngles(n: number): number[] {
-  if (n === 1) return [Math.PI / 2]
-  return Array.from({ length: n }, (_, i) => Math.PI - (i * Math.PI) / (n - 1))
-}
-
-// lowerStep spaces the incoming row; its nodes are at most lowerStep - 10
-// wide, so neighbours keep a gap and three fit the drawing.
-const lowerStep = 180
-
-// nodeWidth fits a node to its clipped title, at most max wide.
-function nodeWidth(title: string, max: number): number {
-  return Math.min(max, Math.max(110, clip(title).length * 7.5 + 28))
-}
-
-// clip ends a title past nodeTitleChars in an ellipsis.
-function clip(title: string): string {
-  return title.length > nodeTitleChars
-    ? title.slice(0, nodeTitleChars - 1) + '\u2026'
-    : title
 }

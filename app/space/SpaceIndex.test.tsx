@@ -172,13 +172,8 @@ describe('SpaceIndex', () => {
     await waitFor(() => {
       expect(screen.getByText('Object browser')).toBeDefined()
     })
-    expect(
-      screen.getByText('Select an object to view, or add a new one.'),
-    ).toBeDefined()
+    expect(screen.queryByText('Choose an object')).toBeNull()
     expect(screen.queryByText('Empty Space')).toBeNull()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Add an object' }))
-    expect(mockOpenCommand).toHaveBeenCalledWith('spacewave.create-object')
   })
 
   it('shows the failed read with Retry instead of an empty claim', async () => {

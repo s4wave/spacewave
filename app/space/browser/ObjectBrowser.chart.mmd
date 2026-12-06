@@ -10,11 +10,11 @@ stateDiagram-v2
   s5: Object and its relations as a list
   [*] --> s0
   s0 --> s1: connection drops or read fails
-  s1 --> s0: connection returns or Retry or Back
   s0 --> s2: opens a type, searches or opens the key tree
+  s1 --> s0: connection returns or Retry or Back
+  s1 --> s2: opens a type, searches or opens the key tree or connection returns or Retry or Back
   s2 --> s0: Back
   s2 --> s1: connection drops or read fails
-  s1 --> s2: connection returns or Retry or Back
   s2 --> s3: opens an object
   s3 --> s2: Back
   s3 --> s1: connection drops or read fails

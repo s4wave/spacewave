@@ -3,8 +3,8 @@
     "name": "Follow shows on a deleted object",
     "replace": [
       [
-        "[] target = \"deleted\" -> nav",
-        "[] target = \"deleted\" -> nav \\cup {\"follow\"}"
+        "[] target = \"deleted\" -> {}",
+        "[] target = \"deleted\" -> {\"follow\"}"
       ]
     ],
     "expect": "EveryShownActionWorks"
@@ -13,8 +13,8 @@
     "name": "Graph or List shows while the relations load",
     "replace": [
       [
-        "CASE load = \"loading\" -> nav",
-        "CASE load = \"loading\" -> nav \\cup (IF view = \"object\" THEN {\"toggleRelations\"} ELSE {})"
+        "body == CASE load = \"loading\" -> {}",
+        "body == CASE load = \"loading\" -> IF view = \"object\" THEN {\"toggleRelations\"} ELSE {}"
       ]
     ],
     "expect": "EveryShownActionWorks"
@@ -28,5 +28,25 @@
       ]
     ],
     "expect": "CanGoHome"
+  },
+  {
+    "name": "Search locks while results load",
+    "replace": [
+      [
+        "[] view = \"search\" -> {\"search\"}",
+        "[] view = \"search\" -> IF load = \"loading\" THEN {} ELSE {\"search\"}"
+      ]
+    ],
+    "expect": "SearchNeverLocks"
+  },
+  {
+    "name": "Add shows offline",
+    "replace": [
+      [
+        "bar == CASE ~online -> {}",
+        "bar == CASE ~online -> IF view = \"types\" THEN {\"add\"} ELSE {}"
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
   }
 ]
