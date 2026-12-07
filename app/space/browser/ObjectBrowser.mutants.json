@@ -1,0 +1,62 @@
+[
+  {
+    "name": "Follow shows on a deleted object",
+    "replace": [
+      [
+        "[] target = \"deleted\" -> {}",
+        "[] target = \"deleted\" -> {\"follow\"}"
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
+  },
+  {
+    "name": "Graph or List shows while the relations load",
+    "replace": [
+      [
+        "body == CASE load = \"loading\" -> {}",
+        "body == CASE load = \"loading\" -> IF view = \"object\" THEN {\"toggleRelations\"} ELSE {}"
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
+  },
+  {
+    "name": "an object offers no Back",
+    "replace": [
+      [
+        "nav == IF view = \"tree\" THEN {} ELSE {\"back\"}",
+        "nav == IF view \\in {\"tree\", \"object\"} THEN {} ELSE {\"back\"}"
+      ]
+    ],
+    "expect": "CanGoHome"
+  },
+  {
+    "name": "Search locks while results load",
+    "replace": [
+      [
+        "[] view = \"search\" -> {\"search\"}",
+        "[] view = \"search\" -> IF load = \"loading\" THEN {} ELSE {\"search\"}"
+      ]
+    ],
+    "expect": "SearchNeverLocks"
+  },
+  {
+    "name": "Add shows offline",
+    "replace": [
+      [
+        "bar == CASE ~online -> {}",
+        "bar == CASE ~online -> IF view = \"tree\" THEN {\"add\"} ELSE {}"
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
+  },
+  {
+    "name": "Row actions show offline",
+    "replace": [
+      [
+        "THEN {\"copyKey\", \"open\", \"toggleRelations\"} ELSE {}",
+        "THEN {\"copyKey\", \"open\", \"toggleRelations\"} ELSE IF view = \"tree\" THEN {\"rowActions\"} ELSE {}"
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
+  }
+]

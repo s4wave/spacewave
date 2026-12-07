@@ -293,7 +293,13 @@ func enrichBuilderResultForStartupReuse(
 	}
 
 	// Capture source identities and refuse reuse when one changed mid-build.
+	// An input deleted since the build read it changed too: the build still
+	// stands, and the watcher rebuilds without it.
 	if err := captureFileIdentities(builderConfig.GetSourcePath(), inputManifest); err != nil {
+		var missing *missingInputError
+		if errors.As(err, &missing) {
+			return missing.path, nil
+		}
 		return "", err
 	}
 	changedSince := buildStart.Add(-fileTimestampSlack).UnixNano()
@@ -456,12 +462,26 @@ func newStartupCacheFormatInput() *bldr_manifest_builder.InputManifest_StartupIn
 	)
 }
 
+// missingInputError is an input manifest file that no longer exists.
+type missingInputError struct {
+	path string
+}
+
+// Error returns the error message.
+func (e *missingInputError) Error() string {
+	return "input file no longer exists: " + e.path
+}
+
 // captureFileIdentities captures file identities on all input manifest files.
+// It returns a *missingInputError when an input no longer exists.
 func captureFileIdentities(sourcePath string, inputManifest *bldr_manifest_builder.InputManifest) error {
 	for _, inputFile := range inputManifest.GetFiles() {
 		fileIdentity, err := inputFile.CaptureIdentity(
 			resolveStartupInputPath(sourcePath, inputFile.GetPath()),
 		)
+		if os.IsNotExist(err) {
+			return &missingInputError{path: inputFile.GetPath()}
+		}
 		if err != nil {
 			return errors.Wrapf(err, "capture startup identity for %q", inputFile.GetPath())
 		}

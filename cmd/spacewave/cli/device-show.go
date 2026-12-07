@@ -3,6 +3,7 @@
 package spacewave_cli
 
 import (
+	"context"
 	"io"
 	"maps"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
+	sdk_engine "github.com/s4wave/spacewave/sdk/world/engine"
 )
 
 // deviceShowArgs selects the Device object to show.
@@ -70,9 +72,13 @@ func (a *deviceShowArgs) Run(c *cli.Context) error {
 		return errors.New("device show requires <device-object-key>")
 	}
 
-	// Mount the Device object's typed Resource.
-	uri := fsURI{sessionIdx: sessionIndex32(a.sessionIdx), spaceID: a.spaceID, objectKey: c.Args().First()}
-	mount, err := mountObjectChain(c, a.statePath, uri, nil)
+	// Mount the Device object's typed Resource, resolving friendly labels or prefixes.
+	query := c.Args().First()
+	uri := fsURI{sessionIdx: sessionIndex32(a.sessionIdx), spaceID: a.spaceID}
+	mount, err := mountObjectChain(c, a.statePath, uri, func(ctx context.Context, engine *sdk_engine.SDKEngine) (string, error) {
+		key, _, err := resolveDeviceInWorld(ctx, engine, query)
+		return key, err
+	})
 	if err != nil {
 		return err
 	}

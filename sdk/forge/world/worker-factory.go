@@ -30,6 +30,9 @@ import (
 	worker_controller "github.com/s4wave/spacewave/forge/worker/controller"
 	"github.com/s4wave/spacewave/net/peer"
 	peer_controller "github.com/s4wave/spacewave/net/peer/controller"
+	os_image_build "github.com/s4wave/spacewave/os/image/build"
+	os_image_sign "github.com/s4wave/spacewave/os/image/sign"
+	os_release_publish "github.com/s4wave/spacewave/os/release/publish"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_process "github.com/s4wave/spacewave/sdk/process"
 	"github.com/s4wave/spacewave/sdk/world/objecttype"
@@ -265,6 +268,9 @@ func (r *forgeWorkerResource) Execute(
 		forge_lib_skiffos.NewFactory(),
 		forge_lib_skiffos_audit.NewFactory(),
 		forge_lib_skiffos_update.NewFactory(),
+		os_image_build.NewFactory(),
+		os_image_sign.NewFactory(r.b),
+		os_release_publish.NewFactory(),
 		forge_lib_util_presence.NewFactory(r.b),
 	}
 	sr := static.NewResolver(append(forgeFactories, bridgeFactories...)...)

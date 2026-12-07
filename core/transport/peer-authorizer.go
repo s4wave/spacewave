@@ -65,6 +65,15 @@ func WithSpaceAuthorizer(authorize SpaceAuthorizer) SessionTransportOption {
 	}
 }
 
+// WithSpaceWriterAuthorizer supplies the rule AdmitSpaceWriterStream applies
+// to peers the peer authorizer refuses. It admits only writers and owners of
+// one Space to privileged streams such as remote shell.
+func WithSpaceWriterAuthorizer(authorize SpaceAuthorizer) SessionTransportOption {
+	return func(t *SessionTransport) {
+		t.authorizeSpaceWriter = authorize
+	}
+}
+
 // WithSpaceMemberWatch supplies the events that change the members of the
 // owner's Spaces, which the link authorizer and the Space authorizer both
 // read. Each event re-authorizes as a peer authorization watch event does.
@@ -105,6 +114,18 @@ func (t *SessionTransport) AuthorizeSpacePeer(ctx context.Context, spaceID strin
 	return t.authorizeSpace(ctx, spaceID, remotePeer)
 }
 
+// AuthorizeSpaceWriterPeer admits a remote peer to write-privileged streams of
+// the Space spaceID when the peer authorizer or the Space writer authorizer
+// admits it. It returns the peer authorizer's refusal when no Space writer
+// authorizer is set.
+func (t *SessionTransport) AuthorizeSpaceWriterPeer(ctx context.Context, spaceID string, remotePeer peer.ID) error {
+	err := t.AuthorizePeer(ctx, remotePeer)
+	if err == nil || t.authorizeSpaceWriter == nil || ctx.Err() != nil {
+		return err
+	}
+	return t.authorizeSpaceWriter(ctx, spaceID, remotePeer)
+}
+
 // authorizeStream applies the rule a stream was admitted under again. A
 // stream from this transport's own peer is admitted: it can only arrive on the
 // loopback link, since the link handshake proves the peer's key and the
@@ -118,6 +139,9 @@ func (t *SessionTransport) authorizeStream(ctx context.Context, key streamAdmiss
 	// Apply the account's rule, or the Space's.
 	if key.spaceID == "" {
 		return t.AuthorizePeer(ctx, key.remotePeer)
+	}
+	if key.writeAccess {
+		return t.AuthorizeSpaceWriterPeer(ctx, key.spaceID, key.remotePeer)
 	}
 	return t.AuthorizeSpacePeer(ctx, key.spaceID, key.remotePeer)
 }
@@ -231,7 +255,7 @@ func (h *authorizedStreamHandler) HandleMountedStream(ctx context.Context, ms li
 // tracking. A refused stream is returned too, so the caller can report the
 // refusal before closing it.
 func (t *SessionTransport) AdmitStream(ctx context.Context, ms link.MountedStream) (stream.Stream, error) {
-	return t.admit(ctx, ms, "")
+	return t.admit(ctx, ms, "", false)
 }
 
 // AdmitSpaceStream admits the stream of ms as AdmitStream does, by
@@ -241,24 +265,35 @@ func (t *SessionTransport) AdmitSpaceStream(ctx context.Context, ms link.Mounted
 	if spaceID == "" {
 		return ms.GetStream(), errors.New("space stream admission needs a space id")
 	}
-	return t.admit(ctx, ms, spaceID)
+	return t.admit(ctx, ms, spaceID, false)
+}
+
+// AdmitSpaceWriterStream admits the stream of ms as AdmitStream does, by
+// AuthorizeSpaceWriterPeer for the Space spaceID instead of the peer
+// authorizer alone, so a writer or owner of that Space from another account is
+// admitted.
+func (t *SessionTransport) AdmitSpaceWriterStream(ctx context.Context, ms link.MountedStream, spaceID string) (stream.Stream, error) {
+	if spaceID == "" {
+		return ms.GetStream(), errors.New("space stream admission needs a space id")
+	}
+	return t.admit(ctx, ms, spaceID, true)
 }
 
 // admit tracks the stream of ms, then authorizes it for spaceID, or for the
 // account when spaceID is empty. Tracking first lets a Reauthorize meanwhile
 // check it.
-func (t *SessionTransport) admit(ctx context.Context, ms link.MountedStream, spaceID string) (stream.Stream, error) {
-	strm := t.trackStream(ms, spaceID)
+func (t *SessionTransport) admit(ctx context.Context, ms link.MountedStream, spaceID string, writeAccess bool) (stream.Stream, error) {
+	strm := t.trackStream(ms, spaceID, writeAccess)
 	return strm, t.authorizeStream(ctx, strm.streamAdmission)
 }
 
 // trackStream records ms, admitted for spaceID, until its stream closes.
-func (t *SessionTransport) trackStream(ms link.MountedStream, spaceID string) *admittedStream {
+func (t *SessionTransport) trackStream(ms link.MountedStream, spaceID string, writeAccess bool) *admittedStream {
 	// Wrap the stream so its Close leaves the tracked set.
 	strm := &admittedStream{
 		Stream:          ms.GetStream(),
 		t:               t,
-		streamAdmission: streamAdmission{remotePeer: ms.GetPeerID(), spaceID: spaceID},
+		streamAdmission: streamAdmission{remotePeer: ms.GetPeerID(), spaceID: spaceID, writeAccess: writeAccess},
 		protocolID:      ms.GetProtocolID(),
 	}
 
@@ -277,9 +312,12 @@ func (t *SessionTransport) trackStream(ms link.MountedStream, spaceID string) *a
 type streamAdmission struct {
 	// remotePeer is the peer the stream was admitted for.
 	remotePeer peer.ID
-	// spaceID is the Space whose readers the stream admits, or empty for the
-	// peer authorizer alone.
+	// spaceID is the Space whose participants the stream admits, or empty for
+	// the peer authorizer alone.
 	spaceID string
+	// writeAccess requires writer/owner authority in spaceID rather than read
+	// authority alone.
+	writeAccess bool
 }
 
 // admittedStream is a gated stream that leaves the tracked set on Close.

@@ -18,7 +18,7 @@ type WifiConfig struct {
 func ParseWifiConf(raw string) (WifiConfig, bool) {
 	// Scan line by line for ssid and psk keys.
 	var cfg WifiConfig
-	for _, line := range strings.Split(raw, "\n") {
+	for line := range strings.SplitSeq(raw, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue

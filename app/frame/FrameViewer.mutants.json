@@ -44,11 +44,26 @@
     "name": "A stalled track names no wait",
     "replace": [
       [
-        "    [] track = \"stalled\" -> \"Paused: last picture held until frames resume\"\n",
+        "    [] track = \"stalled\" -> \"Showing the last picture until frames resume\"\n",
         ""
       ]
     ],
     "expect": "NobodyIsStuck",
-    "config": "FrameViewer-camera.cfg"
+    "config": "FrameViewer-display.cfg"
+  },
+  {
+    "name": "Fullscreen floats over a display",
+    "replace": [
+      [
+        "(IF ~Input /\\ track # \"none\" THEN {\"fullscreen\"} ELSE {})",
+        "(IF track # \"none\" THEN {\"fullscreen\"} ELSE {})"
+      ],
+      [
+        "\\/ b = \"fullscreen\" /\\ ~Input /\\ track # \"none\"",
+        "\\/ b = \"fullscreen\" /\\ track # \"none\""
+      ]
+    ],
+    "expect": "NoFloatOverControl",
+    "config": "FrameViewer-display.cfg"
   }
 ]

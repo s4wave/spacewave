@@ -1369,7 +1369,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/camera": {
-          "hash": "20811775bb4f27c5fc878247224f70e24103ab298f66403f1ae6caf1c0b80b85",
+          "hash": "9455139f7d577edf59bcdff9cb7292404602e4f807275d50668b3e635e38c842",
           "generatedFiles": [
             "core/camera/camera.pb.go",
             "core/camera/camera.pb.ts"
@@ -2009,7 +2009,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/terminal/remoteshell": {
-          "hash": "2af8ec360ff34c95ff9612583eb7e644e049a1dea83321b34afb45470c337c18",
+          "hash": "411f47de6c3caebbd40dc55cb7d27da432bdec355bbb951962bebc3180e18560",
           "generatedFiles": [
             "core/terminal/remoteshell/remote-shell.pb.go",
             "core/terminal/remoteshell/remote-shell.pb.ts"

@@ -261,6 +261,19 @@ func TestSOOperationVerifierSignature(t *testing.T) {
 	if _, err := forged.OperationSet(mockSharedObjectID); err == nil {
 		t.Fatal("rebuild accepted an operation with another signature")
 	}
+	// Check that tampered signatures are still rejected even after a valid pass.
+	if err := verifier.Validate(state); err != nil {
+		t.Fatalf("verifier.Validate valid state: %v", err)
+	}
+	tampered := state.Clone()
+	tampered.Ops[0] = tampered.Ops[0].CloneVT()
+	tampered.Ops[0].Signature.SigData[0] ^= 0xff
+	if err := verifier.Validate(tampered); err == nil {
+		t.Fatal("verifier.Validate accepted tampered operation signature")
+	}
+	if err := verifier.Validate(state.Clone()); err != nil {
+		t.Fatalf("verifier.Validate after rejected tampered state: %v", err)
+	}
 }
 
 // BenchmarkSequencedSet measures the set built for a copy of a state whose n

@@ -208,6 +208,11 @@ const atClass: Record<ViewerFloatAt, string> = {
   bc: 'bottom-2 left-1/2 -translate-x-1/2',
 }
 
+// viewerFloatCardClass is a float's nearly opaque card, which keeps its text
+// readable over any media. A status line over the stage uses it too.
+export const viewerFloatCardClass =
+  'border-foreground/10 bg-background/94 text-foreground absolute z-20 rounded-md border shadow-md select-none'
+
 // ViewerFloatProps are the props for ViewerFloat.
 export interface ViewerFloatProps {
   at: ViewerFloatAt
@@ -236,7 +241,8 @@ export function ViewerFloat({
       {...{ [floatMark]: '' }}
       data-state={visible ? 'shown' : 'hidden'}
       className={cn(
-        'border-foreground/10 bg-background/94 text-foreground absolute z-20 flex min-w-0 items-center gap-0.5 rounded-md border p-0.5 shadow-md select-none',
+        viewerFloatCardClass,
+        'flex min-w-0 items-center gap-0.5 p-0.5',
         atClass[at],
         // A tap on a hidden float's spot reaches the content, as video.js's
         // own controls do. Focus inside shows it in the same frame, before

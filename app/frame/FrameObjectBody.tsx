@@ -25,8 +25,10 @@ export function FrameObjectBody({
             className="w-full max-w-sm"
             view={{
               state: 'active',
-              title: 'Device offline',
-              detail: 'The picture reconnects when the Device returns.',
+              title: view.device?.label
+                ? `${view.device.label} is offline`
+                : 'The Device is offline',
+              detail: 'The picture returns when the Device reconnects.',
             }}
           />
         </div>
@@ -37,6 +39,7 @@ export function FrameObjectBody({
           key={view.device?.peerId}
           source={source}
           label={`${view.name || label} picture`}
+          device={view.device?.label}
         />
       )
   }

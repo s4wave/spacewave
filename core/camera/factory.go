@@ -4,6 +4,7 @@ package camera
 
 import (
 	"context"
+	"strings"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/config"
@@ -51,6 +52,10 @@ func (f *Factory) Construct(_ context.Context, conf config.Config, opts controll
 	// Bind the configured camera source and protocol to this Session bus.
 	cfg := conf.(*Config)
 	device, pattern, id := cfg.GetDevice(), cfg.GetPattern(), protocol.ID(cfg.GetProtocolId())
+	admit := transport.AuthorizeAccountSessionPeer
+	if spaceID := cfg.GetSpaceId(); spaceID != "" {
+		admit = transport.SpaceReaders(spaceID)
+	}
 	info := controller.NewInfo(ControllerID, version, "device camera controller")
 	le := opts.GetLogger().WithField("controller", ControllerID)
 
@@ -63,18 +68,28 @@ func (f *Factory) Construct(_ context.Context, conf config.Config, opts controll
 				if err != nil {
 					return err
 				}
-				return track_server.Serve(ctx, le, f.b, transport.AuthorizeAccountSessionPeer, id, frametrack.TrackSource(source), 1, nil)
+				return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(source), 1, nil)
 			}
-			return track_server.Serve(ctx, le, f.b, transport.AuthorizeAccountSessionPeer, id, frametrack.TrackSource(testpattern.NewJPEGSource()), 1, nil)
+			return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(testpattern.NewJPEGSource()), 1, nil)
 		}
 
-		// Serve the device's negotiated compressed frames.
+		// Serve an HTTP(S) MJPEG stream when device is a URL, otherwise a local V4L2 device.
+		if strings.HasPrefix(device, "http://") || strings.HasPrefix(device, "https://") {
+			return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(newHTTPMJPEGSource(device)), 1, nil)
+		}
+
+		// Serve the device's negotiated compressed frames, using a single-frame
+		// window for JPEG so keyframes pace without cancelling in-flight writes,
+		// and leaving room for H.264 deltas.
 		source, err := v4l2.NewSource(device)
 		if err != nil {
 			return err
 		}
-		// Leave room for H.264 deltas behind a keyframe in flight.
-		return track_server.Serve(ctx, le, f.b, transport.AuthorizeAccountSessionPeer, id, frametrack.TrackSource(source), 4, nil)
+		window := 4
+		if codec, ok := source.(interface{ Codec() frametrack.Codec }); ok && codec.Codec() == frametrack.Codec_CODEC_JPEG {
+			window = 1
+		}
+		return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(source), window, nil)
 	}, nil, nil), nil
 }
 

@@ -73,6 +73,7 @@ func NewCliCommands(
 		newSpaceCommand(getBus),
 		newPackCommand(),
 		newDeviceCommand(getBus),
+		newSSHCommand(),
 		newStorageCommand(getBus),
 		newFsCommand(getBus),
 		newGitCommand(getBus),

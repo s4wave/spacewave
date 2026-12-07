@@ -67,8 +67,11 @@ type SessionTransport struct {
 	// authorizeSpace admits to one Space's streams peers that authorizePeer
 	// refuses. Nil adds none.
 	authorizeSpace SpaceAuthorizer
-	// watchSpaceMembers reports changes to the Space members authorizeLink
-	// and authorizeSpace admit. Nil reports none.
+	// authorizeSpaceWriter admits to one Space's write-privileged streams (such
+	// as remote shell) peers that authorizePeer refuses. Nil adds none.
+	authorizeSpaceWriter SpaceAuthorizer
+	// watchSpaceMembers reports changes to the Space members authorizeLink,
+	// authorizeSpace, and authorizeSpaceWriter admit. Nil reports none.
 	watchSpaceMembers PeerAuthorizationWatch
 	// authorizeDEXRequest checks incoming block reads against the creator's authority.
 	authorizeDEXRequest dex_solicit.RequestAuthorizer
@@ -84,6 +87,9 @@ type SessionTransport struct {
 	signalingURL string
 	// signingEnvPfx is the request-signing environment prefix.
 	signingEnvPfx string
+	// signalingGate blocks each signaling generation until the signaling
+	// server will admit this peer, or nil when it admits at once.
+	signalingGate SignalingGateFunc
 	// clock corrects signed requests to the signaling server's clock.
 	clock serverClock
 	// bridgeFilter optionally excludes directives from the parent bridge.
@@ -106,6 +112,9 @@ type SessionTransport struct {
 	stage string
 	// retryable keeps per-attempt failures private to the retrying caller.
 	retryable bool
+	// lanUpgradeLoopback enables automatic LAN UDP/QUIC upgrade over a local
+	// transport using loopback addresses for tests.
+	lanUpgradeLoopback bool
 }
 
 // transportPhase is one lifecycle state of a SessionTransport.
@@ -162,6 +171,28 @@ func WithBridgeDirectiveFilter(filter bus_bridge.FilterFn) SessionTransportOptio
 func WithStartupRetry() SessionTransportOption {
 	return func(t *SessionTransport) {
 		t.retryable = true
+	}
+}
+
+// WithLANUpgradeLoopback enables automatic LAN UDP/QUIC link upgrade using
+// loopback candidates, even without WebRTC signaling. Intended for tests.
+func WithLANUpgradeLoopback() SessionTransportOption {
+	return func(t *SessionTransport) {
+		t.lanUpgradeLoopback = true
+	}
+}
+
+// SignalingGateFunc blocks until the signaling server will admit the session
+// peer, or returns ctx's error once ctx ends.
+type SignalingGateFunc func(ctx context.Context) error
+
+// WithSignalingGate makes each signaling generation wait on gate before it
+// requests a ticket, so a peer the server admits only after some other
+// connection, such as the creator's own device connection, asks once it is
+// admitted rather than collecting refusals until then.
+func WithSignalingGate(gate SignalingGateFunc) SessionTransportOption {
+	return func(t *SessionTransport) {
+		t.signalingGate = gate
 	}
 }
 
@@ -589,9 +620,11 @@ func (t *SessionTransport) Execute(ctx context.Context) (err error) {
 	defer releaseGossip()
 
 	// Attach process-local packet routes before announcing transport readiness.
+	var localCtrl *transport_controller.Controller
 	if t.startLocalTransport != nil {
 		t.setStartupStage("local-transport")
-		localCtrl, releaseLocal, err := t.startLocalTransport(ctx, le, b, t.peerID)
+		var releaseLocal func()
+		localCtrl, releaseLocal, err = t.startLocalTransport(ctx, le, b, t.peerID)
 		if err != nil {
 			return err
 		}
@@ -612,6 +645,20 @@ func (t *SessionTransport) Execute(ctx context.Context) (err error) {
 	}
 	if rtcCtrl != nil {
 		t.addLinkController(rtcCtrl)
+	}
+
+	// Start automatic LAN UDP/QUIC link upgrade alongside WebRTC (or local
+	// transport in loopback tests). A bind failure degrades to the base link.
+	upgradeBaseCtrl := rtcCtrl
+	if upgradeBaseCtrl == nil && t.lanUpgradeLoopback {
+		upgradeBaseCtrl = localCtrl
+	}
+	if upgradeBaseCtrl != nil {
+		if releaseLAN, lanErr := t.startLANUpgrade(ctx, le, b, upgradeBaseCtrl); lanErr != nil {
+			le.WithError(lanErr).Warn("lan quic upgrade disabled")
+		} else if releaseLAN != nil {
+			defer releaseLAN()
+		}
 	}
 
 	// Publish the running session bus for transport lookups.

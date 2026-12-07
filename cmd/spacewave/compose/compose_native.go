@@ -38,6 +38,7 @@ import (
 	os_image_build "github.com/s4wave/spacewave/os/image/build"
 	os_image_sign "github.com/s4wave/spacewave/os/image/sign"
 	os_release_publish "github.com/s4wave/spacewave/os/release/publish"
+	os_system_controller "github.com/s4wave/spacewave/os/system/controller"
 )
 
 // composeNative adds the native host controllers and CLI commands.
@@ -77,11 +78,23 @@ func composeNative(composition *compose.Composition) {
 		func(b bus.Bus) controller.Factory { return space_world_replica_controller.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return core_tagdetector.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return core_poserecorder.NewFactory(b) },
+		func(_ bus.Bus) controller.Factory { return forge_skiffos.NewFactory() },
+		func(_ bus.Bus) controller.Factory { return forge_skiffos_audit.NewFactory() },
+		func(_ bus.Bus) controller.Factory { return forge_skiffos_update.NewFactory() },
+		func(_ bus.Bus) controller.Factory { return os_image_build.NewFactory() },
+		func(b bus.Bus) controller.Factory { return os_image_sign.NewFactory(b) },
+		func(_ bus.Bus) controller.Factory { return os_release_publish.NewFactory() },
 	)}
 	composition.Factories = append(composition.Factories, func(b bus.Bus) []controller.Factory {
+		// Register os/system on each Session bus while publishing Stager on the root bus.
+		sessionOpts := append(append([]transport.SessionTransportOption(nil), transportOptions...),
+			transport.WithChildFactories(
+				func(_ bus.Bus) controller.Factory { return os_system_controller.NewFactory(b) },
+			),
+		)
 		return []controller.Factory{
-			provider_local.NewFactory(b, transportOptions...),
-			provider_spacewave.NewFactory(b, transportOptions...),
+			provider_local.NewFactory(b, sessionOpts...),
+			provider_spacewave.NewFactory(b, sessionOpts...),
 			forge_skiffos.NewFactory(),
 			forge_skiffos_audit.NewFactory(),
 			forge_skiffos_update.NewFactory(),

@@ -39,6 +39,10 @@ const InputBusybox = "busybox"
 // the signed image tree.
 const InputBootSet = "boot_set"
 
+// InputAssets identifies the optional input whose assets.tar archive supplies
+// application files (such as /usr/bin/spacewave) bundled into the image tree.
+const InputAssets = "assets"
+
 // OutputSystem identifies the output holding the image's UnixFS tree in the
 // Space.
 const OutputSystem = "system"
@@ -141,8 +145,19 @@ func (c *Controller) writeImage(ctx context.Context, cs *bucket_lookup.Cursor) (
 	}
 	defer closeBusybox()
 
+	// Open the optional assets.tar archive when the assets input is wired.
+	var assets io.Reader
+	if _, hasAssets := c.inputVals[InputAssets]; hasAssets {
+		var closeAssets func()
+		assets, closeAssets, err = c.openInputFile(ctx, cs, InputAssets, "assets.tar")
+		if err != nil {
+			return nil, err
+		}
+		defer closeAssets()
+	}
+
 	// Write the tree under the World's transform.
-	image, err := boot.WriteImage(ctx, cs, executable, busybox, nil)
+	image, err := boot.WriteImage(ctx, cs, executable, busybox, assets)
 	if err != nil {
 		return nil, err
 	}

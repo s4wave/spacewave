@@ -14,8 +14,8 @@ import (
 const remoteShellEntry = "shell"
 
 // remoteShell serves the remote shell of its Device to the peers of the
-// Device's account. A Device whose Flowgraph does not place the node serves no
-// shell.
+// Device's account and to writers and owners of the Space holding the
+// Flowgraph. A Device whose Flowgraph does not place the node serves no shell.
 type remoteShell struct{}
 
 // GetDisplayName returns the name shown for the node type.
@@ -34,8 +34,14 @@ func (remoteShell) GetConfigIDs() []string {
 }
 
 // Compile runs the remote shell controller on the Device's Session.
-func (remoteShell) Compile(context.Context, *s4wave_flowgraph.PlacedFlowgraphNode) (map[string]config.Config, error) {
-	return map[string]config.Config{remoteShellEntry: &terminal_remoteshell.Config{}}, nil
+func (remoteShell) Compile(_ context.Context, node *s4wave_flowgraph.PlacedFlowgraphNode) (map[string]config.Config, error) {
+	var spaceID string
+	if node != nil {
+		spaceID = node.SpaceID
+	}
+	return map[string]config.Config{
+		remoteShellEntry: &terminal_remoteshell.Config{SpaceId: spaceID},
+	}, nil
 }
 
 // GetCapability returns the remote shell capability, which a Device keeps once.

@@ -75,6 +75,12 @@ func (a *ProviderAccount) authorizeSpaceReader(ctx context.Context, spaceID stri
 	return sobject.AuthorizeListedReader(ctx, a.soListCtr.GetValue(), a.MountSharedObject, spaceID, remotePeer)
 }
 
+// authorizeSpaceWriter admits to write-privileged streams of the listed Space
+// spaceID a peer its config lists as a writer or owner.
+func (a *ProviderAccount) authorizeSpaceWriter(ctx context.Context, spaceID string, remotePeer peer.ID) error {
+	return sobject.AuthorizeListedWriter(ctx, a.soListCtr.GetValue(), a.MountSharedObject, spaceID, remotePeer)
+}
+
 // watchSpaceMembers calls changed after each change of the listed Spaces or
 // of their configs, since a change may add or remove a member.
 func (a *ProviderAccount) watchSpaceMembers(ctx context.Context, changed func()) error {

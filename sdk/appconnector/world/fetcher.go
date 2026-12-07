@@ -242,7 +242,7 @@ func (r *connectorResource) fetch(
 	defer resp.Body.Close()
 
 	// Keep the response status within the snapshot's uint32 field.
-	if resp.StatusCode < 0 || resp.StatusCode > math.MaxUint32 {
+	if resp.StatusCode < 0 || uint64(resp.StatusCode) > math.MaxUint32 {
 		result.err = errors.Errorf("invalid response status %d", resp.StatusCode)
 		return result
 	}

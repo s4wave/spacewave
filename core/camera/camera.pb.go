@@ -61,6 +61,10 @@ type Config struct {
 	ProtocolId string `protobuf:"bytes,2,opt,name=protocol_id,json=protocolId,proto3" json:"protocolId,omitempty"`
 	// Pattern selects the test pattern served when Device is empty.
 	Pattern TestPattern `protobuf:"varint,3,opt,name=pattern,proto3" json:"pattern,omitempty"`
+	// SpaceId is the shared object ID of the Space holding the placed camera
+	// node. When set, readers of that Space are admitted in addition to active
+	// sessions of the local account.
+	SpaceId string `protobuf:"bytes,4,opt,name=space_id,json=spaceId,proto3" json:"spaceId,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -90,6 +94,13 @@ func (x *Config) GetPattern() TestPattern {
 	return TestPattern_TEST_PATTERN_BARS
 }
 
+func (x *Config) GetSpaceId() string {
+	if x != nil {
+		return x.SpaceId
+	}
+	return ""
+}
+
 func (m *Config) CloneVT() *Config {
 	if m == nil {
 		return (*Config)(nil)
@@ -98,6 +109,7 @@ func (m *Config) CloneVT() *Config {
 	r.Device = m.Device
 	r.ProtocolId = m.ProtocolId
 	r.Pattern = m.Pattern
+	r.SpaceId = m.SpaceId
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -121,6 +133,9 @@ func (this *Config) EqualVT(that *Config) bool {
 		return false
 	}
 	if this.Pattern != that.Pattern {
+		return false
+	}
+	if this.SpaceId != that.SpaceId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -197,6 +212,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("pattern")
 		x.Pattern.MarshalProtoJSON(s)
 	}
+	if x.SpaceId != "" || s.HasField("spaceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("spaceId")
+		s.WriteString(x.SpaceId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -223,6 +243,9 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "pattern":
 			s.AddField("pattern")
 			x.Pattern.UnmarshalProtoJSON(s)
+		case "space_id", "spaceId":
+			s.AddField("space_id")
+			x.SpaceId = s.ReadString()
 		}
 	})
 }
@@ -261,6 +284,11 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.SpaceId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SpaceId)
+		i--
+		dAtA[i] = 0x22
+	}
 	if m.Pattern != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Pattern))
 		i--
@@ -288,6 +316,7 @@ func (m *Config) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Device)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ProtocolId)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Pattern)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SpaceId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -313,6 +342,10 @@ func (x *Config) MarshalProtoText() string {
 	if x.Pattern != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "pattern")
 		protobuf_go_lite.TextWriteStringer(&sb, TestPattern(x.Pattern))
+	}
+	if x.SpaceId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "space_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SpaceId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -372,6 +405,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SpaceId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SpaceId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

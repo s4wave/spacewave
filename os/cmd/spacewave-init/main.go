@@ -149,6 +149,9 @@ func main() {
 		if os.Getenv("SPACEWAVE_OS_CONFIG") != "" {
 			paths = []string{"/config-store", "/store"}
 		}
+		if boot.BootSetMountDir() == boot.BootSetMountPath {
+			paths = append([]string{boot.BootSetMountPath}, paths...)
+		}
 		for _, path := range paths {
 			unmountErr := unix.Unmount(path, 0)
 			err = errors.Join(err, unmountErr)
@@ -169,7 +172,7 @@ func main() {
 		unix.Sync()
 		if stop == boot.Reboot {
 			println("SPACEWAVE_OS_REBOOT")
-			finish(unix.Reboot(unix.LINUX_REBOOT_CMD_RESTART))
+			finish(boot.RebootSystem())
 		} else {
 			println("SPACEWAVE_OS_POWEROFF")
 			finish(unix.Reboot(unix.LINUX_REBOOT_CMD_POWER_OFF))
@@ -217,7 +220,7 @@ var storeCommands = map[string]storeCommand{
 		return stageImage(args[0], args[1], args[2])
 	}},
 	"accept-trial":  {"IMAGE-DIRECTORY ROOT ACCEPTED TRIAL", 4, 4, boot.RunAcceptTrial},
-	"stage-release": {"IMAGE-DIRECTORY DATA-DIRECTORY", 2, 2, boot.RunStageRelease},
+	"stage-release": {"IMAGE-DIRECTORY DATA-DIRECTORY [BOOT-SET-DIR]", 2, 3, boot.RunStageRelease},
 	"seed-data": {"ABSENT-DIRECTORY", 1, 1, func(args []string) error {
 		return seedData(args[0])
 	}},
@@ -236,14 +239,17 @@ func prepareBootstrap(persistent, configuration bool) error {
 			return err
 		}
 	}
-	if err := unix.Mount("proc", "/proc", "proc", 0, ""); err != nil {
+	if err := unix.Mount("proc", "/proc", "proc", 0, ""); err != nil && !errors.Is(err, unix.EBUSY) {
 		return err
 	}
-	if err := unix.Mount("sysfs", "/sys", "sysfs", 0, ""); err != nil {
+	if err := unix.Mount("sysfs", "/sys", "sysfs", 0, ""); err != nil && !errors.Is(err, unix.EBUSY) {
 		return err
 	}
-	if err := unix.Mount("devtmpfs", "/dev", "devtmpfs", 0, ""); err != nil {
+	if err := unix.Mount("devtmpfs", "/dev", "devtmpfs", 0, ""); err != nil && !errors.Is(err, unix.EBUSY) {
 		return err
+	}
+	if host := os.Getenv("SPACEWAVE_OS_HOSTNAME"); host != "" {
+		_ = unix.Sethostname([]byte(host))
 	}
 
 	// Load only kernel content packaged for this matching kernel.

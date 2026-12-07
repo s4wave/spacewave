@@ -70,6 +70,8 @@ type sdkClient struct {
 	// release frees what carries a remote client: its peer transport, Session
 	// and local daemon client. Nil for local clients.
 	release func()
+	// rootSpace holds an explicit top-level --space flag from the CLI root.
+	rootSpace string
 }
 
 // nativeClientFactory connects command runners to the shared native daemon.
@@ -199,7 +201,12 @@ func connectDaemonWithResolvedFallback(ctx context.Context, c *cli.Context, reso
 	}
 
 	// Carry the connection to the remote daemon when one is selected.
-	return connectRemoteFromContext(ctx, c, local)
+	client, err := connectRemoteFromContext(ctx, c, local)
+	if err != nil {
+		return nil, err
+	}
+	client.rootSpace = rootSpaceFromContext(c)
+	return client, nil
 }
 
 // buildSDKClient adopts the shared initialized Resource connection.
@@ -321,9 +328,26 @@ func keepSession(sess *s4wave_session.Session) func() (*s4wave_session.Session, 
 	}
 }
 
-// resolveSpaceID resolves a space argument to a shared object ID.
+// resolveSpaceID resolves a space argument to a shared object ID. When spaceID
+// is empty, it checks top-level --space, SPACEWAVE_SPACE, .glados, and .s4wave
+// (later in .s4wave -> .glados -> env -> flag wins), selects the sole Space if
+// only one exists, or opens an interactive Space picker when attached to a TTY.
 func (c *sdkClient) resolveSpaceID(ctx context.Context, sess *s4wave_session.Session, spaceID string) (string, error) {
-	return s4wave_mount.ResolveSpaceID(ctx, sess, spaceID)
+	// Resolve any default Space from CLI flags, env, or workspace config files.
+	effective := resolveDefaultSpaceWithRoot(spaceID, c.rootSpace)
+	spaces, err := s4wave_mount.ListSpaces(ctx, sess)
+	if err != nil {
+		return "", err
+	}
+	if effective != "" || len(spaces) <= 1 {
+		return s4wave_mount.ResolveSpaceIDFromList(effective, spaces)
+	}
+
+	// Prompt interactively when multiple Spaces exist on a TTY.
+	if isInteractiveTerminal() {
+		return pickSpaceInteractively(spaces)
+	}
+	return "", errors.New("multiple spaces found; specify --space, set SPACEWAVE_SPACE, or add space: to .s4wave or .glados")
 }
 
 // getSpaceByName finds a space by name and returns its shared object ID.

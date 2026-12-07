@@ -22,4 +22,8 @@ message Config {
   string protocol_id = 2;
   // Pattern selects the test pattern served when Device is empty.
   TestPattern pattern = 3;
+  // SpaceId is the shared object ID of the Space holding the placed camera
+  // node. When set, readers of that Space are admitted in addition to active
+  // sessions of the local account.
+  string space_id = 4;
 }

@@ -101,21 +101,24 @@ export function FlashWizardView({
 
       <FlashStatusBanner state={state} />
 
-      <div className="rounded border p-3 text-xs">
-        <div>Bootstrap grant: {grantLabel}</div>
+      <div className="flex flex-col gap-0.5 rounded border p-3 text-xs">
+        <div>
+          Bootstrap grant: <span className="font-mono">{grantLabel}</span>
+        </div>
         <div className="opacity-70">
-          Each machine creates its own identity key on first boot.
+          Each machine creates its own identity key on first boot and expands
+          storage to fill the SD card automatically.
         </div>
       </div>
 
       <fieldset className="flex flex-col gap-2">
         <legend className="text-xs font-medium">Destination</legend>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             aria-pressed={mode === 'card'}
             onClick={() => setMode('card')}
-            className={`hover:bg-foreground/5 rounded border px-3 py-1.5 text-xs ${mode === 'card' ? 'border-foreground bg-foreground/10 font-medium' : ''}`}
+            className={`hover:bg-foreground/5 rounded border px-3 py-1.5 text-xs whitespace-nowrap ${mode === 'card' ? 'border-foreground bg-foreground/10 font-medium' : ''}`}
           >
             <span className="inline-flex items-center gap-1">
               <LuHardDrive />
@@ -127,7 +130,7 @@ export function FlashWizardView({
             aria-pressed={mode === 'webusb'}
             disabled={!webusbSupported}
             onClick={() => setMode('webusb')}
-            className={`hover:bg-foreground/5 rounded border px-3 py-1.5 text-xs disabled:opacity-40 ${mode === 'webusb' ? 'border-foreground bg-foreground/10 font-medium' : ''}`}
+            className={`hover:bg-foreground/5 rounded border px-3 py-1.5 text-xs whitespace-nowrap disabled:opacity-40 ${mode === 'webusb' ? 'border-foreground bg-foreground/10 font-medium' : ''}`}
           >
             <span className="inline-flex items-center gap-1">
               <LuUsb />
@@ -138,7 +141,7 @@ export function FlashWizardView({
             type="button"
             aria-pressed={mode === 'image-file'}
             onClick={() => setMode('image-file')}
-            className={`hover:bg-foreground/5 rounded border px-3 py-1.5 text-xs ${mode === 'image-file' ? 'border-foreground bg-foreground/10 font-medium' : ''}`}
+            className={`hover:bg-foreground/5 rounded border px-3 py-1.5 text-xs whitespace-nowrap ${mode === 'image-file' ? 'border-foreground bg-foreground/10 font-medium' : ''}`}
           >
             <span className="inline-flex items-center gap-1">
               <LuDownload />
@@ -163,6 +166,12 @@ export function FlashWizardView({
                 </option>
               ))}
             </select>
+            {devices.length === 0 && (
+              <span className="text-xs opacity-70">
+                No removable drives detected. Insert an SD card or choose Export
+                .img file.
+              </span>
+            )}
           </label>
         )}
       </fieldset>
@@ -206,12 +215,17 @@ export function FlashWizardView({
         )}
       </section>
 
-      <div className="flex justify-end">
+      <div className="flex items-center justify-end gap-3">
+        {needsSsid && (
+          <span className="text-xs opacity-70">
+            Enter a Wi-Fi network name to continue.
+          </span>
+        )}
         <button
           type="button"
           disabled={!canStart}
           onClick={handleSubmit}
-          className="bg-foreground text-background rounded px-3 py-1.5 text-xs disabled:opacity-40"
+          className="bg-foreground text-background rounded px-3 py-1.5 text-xs whitespace-nowrap disabled:opacity-40"
         >
           {FLASH_SUBMIT_LABELS[mode]}
         </button>

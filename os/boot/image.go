@@ -115,9 +115,56 @@ func buildImage(ctx context.Context, root *unixfs.FSHandle, executable, busybox,
 		}
 	}
 	if archive != nil {
-		return importImageArchive(ctx, root, archive)
+		if err := importImageArchive(ctx, root, archive); err != nil {
+			return err
+		}
+		return ensureDaemonMountpoints(ctx, root)
 	}
 	return nil
+}
+
+// ensureDaemonMountpoints creates missing /etc/resolv.conf, /var/lib/spacewave,
+// and /etc/spacewave/grant mountpoints so bindResolver and bindDaemon always
+// succeed on images built from minimal application archives.
+func ensureDaemonMountpoints(ctx context.Context, root *unixfs.FSHandle) error {
+	// Always ensure /etc/resolv.conf exists for bindResolver.
+	ts := time.Now()
+	if err := ensureEmptyImageFile(ctx, root, "etc/resolv.conf", 0o644, ts); err != nil {
+		return err
+	}
+
+	// Ensure /var/lib/spacewave and /etc/spacewave/grant exist when the daemon is bundled.
+	if h, _, err := root.LookupPath(ctx, "usr/bin/spacewave"); err == nil {
+		h.Release()
+		if err := root.MkdirAllPath(ctx, "var/lib/spacewave", 0o700, ts); err != nil {
+			return err
+		}
+		if err := ensureEmptyImageFile(ctx, root, "etc/spacewave/grant", 0o600, ts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ensureEmptyImageFile creates an empty regular file at relPath when absent.
+func ensureEmptyImageFile(ctx context.Context, root *unixfs.FSHandle, relPath string, perm os.FileMode, ts time.Time) error {
+	// Skip when the archive already supplied this file.
+	if h, _, err := root.LookupPath(ctx, relPath); err == nil {
+		h.Release()
+		return nil
+	}
+
+	// Create parent directories and write a zero-byte regular file.
+	dir := filepath.Dir(relPath)
+	if err := root.MkdirAllPath(ctx, dir, 0o755, ts); err != nil {
+		return err
+	}
+	parent, _, err := root.LookupPath(ctx, dir)
+	if err != nil {
+		return err
+	}
+	defer parent.Release()
+	return parent.MknodWithContent(ctx, filepath.Base(relPath), unixfs.NewFSCursorNodeType_File(), 0, bytes.NewReader(nil), perm, ts)
 }
 
 // ExportImage creates the image store in the absent directory dir holding

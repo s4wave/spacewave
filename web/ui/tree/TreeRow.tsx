@@ -13,6 +13,9 @@ export interface TreeRowProps<T = void> {
   isSelected: boolean
   isFocused: boolean
   isExpanded: boolean
+  // actionSlots is the icon count of the widest visible row. Every row
+  // reserves that action column, so details end on one edge down the tree.
+  actionSlots: number
   onRowDefaultAction?: (nodes: TreeNode<T>[]) => void
   onRowContextMenu?: (node: TreeNode<T>, event: React.MouseEvent) => void
   onRowDragStart?: (
@@ -34,7 +37,9 @@ function treeRowLabel<T>(
   if (!hasChildren) return label
 
   label += `, ${isExpanded ? 'expanded' : 'collapsed'}`
-  if (node.children) label += `, ${node.children.length} items`
+  // A status row, such as Loading or Show more, is not an item.
+  const count = node.children?.filter((child) => !child.muted).length ?? 0
+  if (count) label += `, ${count} ${count === 1 ? 'item' : 'items'}`
   return label
 }
 
@@ -69,7 +74,9 @@ function TreeRowToggle<T>({
   isExpanded: boolean
   onToggle: (e: React.MouseEvent) => void
 }) {
-  if (!hasChildren) return <span className="w-4 flex-shrink-0" />
+  // The spacer matches the toggle's width, so a leaf's icon and name line up
+  // with its expandable siblings'.
+  if (!hasChildren) return <span className="w-5 flex-shrink-0" />
 
   const Chevron = isExpanded ? LuChevronDown : LuChevronRight
 
@@ -90,32 +97,65 @@ function TreeRowToggle<T>({
 }
 
 // TreeRowContent renders the icon, name, detail, and action icons of a row.
-function TreeRowContent<T>({ node }: { node: TreeNode<T> }) {
+function TreeRowContent<T>({
+  node,
+  isSelected,
+  actionSlots,
+}: {
+  node: TreeNode<T>
+  isSelected: boolean
+  actionSlots: number
+}) {
   return (
     <>
       {node.icon && (
-        <span className="flex size-4 flex-shrink-0 items-center justify-center">
+        <span
+          className="flex size-4 flex-shrink-0 items-center justify-center"
+          aria-hidden="true"
+        >
           {node.icon}
         </span>
       )}
-      <span className="text-foreground min-w-0 flex-1 truncate">
+      <span
+        className={cn(
+          'min-w-0 flex-1 truncate',
+          node.muted ? 'text-foreground-alt' : 'text-foreground',
+        )}
+      >
         {node.name}
       </span>
       {node.detail && (
         <span
-          className="text-foreground-alt/50 micro-text ml-2 max-w-[42%] min-w-0 shrink truncate"
+          className="text-foreground-alt ml-2 max-w-[42%] min-w-0 shrink truncate tabular-nums"
           title={node.detail}
         >
           {node.detail}
         </span>
       )}
-      {node.icons && (
-        <div className="ml-2 flex shrink-0 items-center gap-1">
-          {node.icons.map((iconData, iconIndex) => (
+      {actionSlots > 0 && (
+        // A fine pointer sees an item's icons on hover, focus or selection, so
+        // a long list reads as names; a coarse pointer always sees them. A
+        // status row's icons are its command, so they always show. Empty slots
+        // lead, so a row's icons sit at the column's end.
+        <div
+          className={cn(
+            'ml-2 flex shrink-0 items-center gap-0.5 transition-opacity',
+            !node.muted &&
+              'pointer-fine:group-hover/row:opacity-100 pointer-fine:group-focus-visible/row:opacity-100 pointer-fine:opacity-0',
+            !node.muted && isSelected && 'pointer-fine:opacity-100',
+          )}
+        >
+          {Array.from(
+            { length: actionSlots - (node.icons?.length ?? 0) },
+            (_, i) => (
+              <span key={'empty' + i} className="size-6" />
+            ),
+          )}
+          {node.icons?.map((iconData, iconIndex) => (
             <button
               type="button"
               key={iconIndex}
-              className="text-foreground-alt hover:bg-foreground/5 hover:text-foreground relative rounded p-0.5 transition-colors [&>svg]:h-3 [&>svg]:w-3"
+              className="text-foreground-alt hover:bg-foreground/5 hover:text-foreground relative flex size-6 items-center justify-center rounded transition-colors [&>svg]:size-3.5"
               onClick={(e) => {
                 e.stopPropagation()
                 iconData.onClick?.(e)
@@ -146,6 +186,11 @@ function useTreeRowHandlers<T>({
 
   const handleTreeItemSelect = useCallback(
     (e: React.MouseEvent) => {
+      if (node.onActivate) {
+        dispatch?.({ type: 'SELECT_NODE', id: node.id, focus: true })
+        node.onActivate()
+        return
+      }
       dispatch?.({
         type: 'SELECT_NODE',
         id: node.id,
@@ -153,16 +198,15 @@ function useTreeRowHandlers<T>({
         toggle: e.ctrlKey || e.metaKey || isSelected,
       })
     },
-    [dispatch, node.id, isSelected],
+    [dispatch, node, isSelected],
   )
 
   const handleDoubleClick = useCallback(
     (e: React.MouseEvent) => {
       e.preventDefault()
       e.stopPropagation()
-      if (onRowDefaultAction) {
-        onRowDefaultAction([node])
-      }
+      // A command row ran on the first click.
+      if (!node.onActivate) onRowDefaultAction?.([node])
     },
     [node, onRowDefaultAction],
   )
@@ -251,7 +295,7 @@ function TreeRowImpl<T = void>(props: TreeRowProps<T>) {
   return (
     <div
       className={cn(
-        'tree-row-indent relative flex h-full cursor-pointer items-center gap-1 py-1 text-xs select-none',
+        'tree-row-indent group/row relative flex h-full cursor-pointer items-center gap-1 py-1 text-xs select-none',
         'border-foreground/6 border-b outline-none transition-colors',
         'focus-visible:ring-brand/30 focus-visible:ring-1 focus-visible:ring-inset',
         isSelected &&
@@ -293,7 +337,11 @@ function TreeRowImpl<T = void>(props: TreeRowProps<T>) {
         isExpanded={isExpanded}
         onToggle={handlers.handleToggle}
       />
-      <TreeRowContent node={node} />
+      <TreeRowContent
+        node={node}
+        isSelected={isSelected}
+        actionSlots={props.actionSlots}
+      />
     </div>
   )
 }

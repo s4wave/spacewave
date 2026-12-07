@@ -334,10 +334,12 @@ func (c *Controller) processExec(
 		return errors.Errorf("found %d unset inputs: %s", len(inputNames), inputNames)
 	}
 
-	// Compare resolved inputs with the execution snapshot.
+	// Compare resolved inputs with the execution snapshot, ignoring peer-local
+	// bucket IDs on WorldObjectSnapshots so multi-peer workers in the same
+	// Space agree on identical object roots and revisions.
 	inputValueSet := inputsMap.BuildValueSet()
-	var inputSet forge_value.ValueSlice = inputValueSet.GetInputs()
-	var exInputSet forge_value.ValueSlice = exState.GetValueSet().GetInputs()
+	inputSet := normalizeSnapshotBuckets(inputValueSet.GetInputs())
+	exInputSet := normalizeSnapshotBuckets(exState.GetValueSet().GetInputs())
 	addedInputs, removedInputs, changedInputs := exInputSet.Compare(inputSet)
 	inputsDirty := len(addedInputs)+len(removedInputs)+len(changedInputs) != 0
 	if inputsDirty {
@@ -416,4 +418,25 @@ func (c *Controller) executeTargetController(
 	// Report successful target completion with its execution duration.
 	durLe.Debug("exec controller completed")
 	return nil
+}
+
+// normalizeSnapshotBuckets returns a shallow copy of vals with peer-local
+// BucketId strings cleared on WorldObjectSnapshot RootRefs so two peers in the
+// same Space compare equal when their object keys, roots, transforms, and
+// revisions match.
+func normalizeSnapshotBuckets(vals []*forge_value.Value) forge_value.ValueSlice {
+	// Clone only values carrying a WorldObjectSnapshot with a non-empty BucketId.
+	out := make(forge_value.ValueSlice, len(vals))
+	for i, v := range vals {
+		snap := v.GetWorldObjectSnapshot()
+		ref := snap.GetRootRef()
+		if snap == nil || ref == nil || ref.GetBucketId() == "" {
+			out[i] = v
+			continue
+		}
+		vCopy := v.CloneVT()
+		vCopy.WorldObjectSnapshot.RootRef.BucketId = ""
+		out[i] = vCopy
+	}
+	return out
 }

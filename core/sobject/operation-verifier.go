@@ -95,6 +95,13 @@ func (v *SOOperationVerifier) OperationSet(state *SOState) (*SOOperationSet, err
 	return set, nil
 }
 
+// Validate checks state as SOState.Validate does, reusing the verified
+// operations and sequence positions remembered by this verifier so unchanged
+// entries cost no signature checks.
+func (v *SOOperationVerifier) Validate(state *SOState) error {
+	return state.validate(v.sharedObjectID, v)
+}
+
 // AdoptCheckpoint adopts next into state as SOState.AdoptCheckpoint does, and
 // rebuilds the operations above next from the ones this verifier verified for
 // the last set, checking only the signatures of held operations it has not

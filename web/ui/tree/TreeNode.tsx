@@ -9,6 +9,12 @@ export interface TreeNode<T = void> {
   children?: TreeNode<T>[]
   // hasChildren marks a node as expandable before its children are loaded.
   hasChildren?: boolean
+  // onActivate makes the row a command, such as Show more or Retry: a click,
+  // Enter or a double click runs it in place of the Tree's default action.
+  onActivate?: () => void
+  // muted draws the row as a status line, such as Loading, rather than an
+  // item.
+  muted?: boolean
   data?: T
   draggable?: boolean
   onDragStart?: TreeNodeOnDragStart<T>

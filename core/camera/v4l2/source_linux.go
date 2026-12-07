@@ -34,6 +34,10 @@ type Source struct {
 	format *frametrack.PictureFormat
 	// avc converts captured H.264 pictures and tracks their dependencies.
 	avc avcStream
+	// jpegScratch caches burst-copied JPEG bytes from uncached V4L2 DMA buffers
+	// so marker scanning runs in L1 cache and stops at EOI without touching
+	// trailing DMA padding.
+	jpegScratch []byte
 	// forceKeyframe reports whether the device accepted the control query.
 	forceKeyframe bool
 
@@ -87,6 +91,11 @@ func (s *Source) initialize() error {
 	}
 	s.forceKeyframe = s.format.Codec == frametrack.Codec_CODEC_H264_AVC && canForceKeyframe(s.fd)
 	return nil
+}
+
+// Codec returns the negotiated capture codec.
+func (s *Source) Codec() frametrack.Codec {
+	return s.format.GetCodec()
 }
 
 // CanRequestKeyframe reports whether the device offers hardware keyframe control.
@@ -267,6 +276,8 @@ func (s *Source) dequeue() (*frametrack.PictureFormat, *track.Frame, error) {
 // makeFrame copies a complete JPEG or converts one H.264 access unit.
 func (s *Source) makeFrame(buf captureBuffer, data []byte) (*frametrack.PictureFormat, *track.Frame) {
 	// JPEG pictures can recover independently following a damaged buffer.
+	// Burst-copy into cached memory in chunks and stop at EOI so trailing DMA
+	// padding is never read or sent.
 	damaged := len(data) == 0 || buf.flags&bufferError != 0
 	if s.format.Codec == frametrack.Codec_CODEC_JPEG {
 		if damaged {
@@ -275,7 +286,7 @@ func (s *Source) makeFrame(buf captureBuffer, data []byte) (*frametrack.PictureF
 		return s.format, &track.Frame{
 			CapturedAt: timestamp.New(time.Now()),
 			Keyframe:   true,
-			Data:       bytes.Clone(data),
+			Data:       copyTrimmedJPEG(&s.jpegScratch, data),
 		}
 	}
 
@@ -319,6 +330,119 @@ func (s *Source) wakeReader() {
 			return
 		}
 	}
+}
+
+// jpegCopyChunk is the burst-copy chunk size when copying from uncached V4L2
+// DMA buffers into L1-cached scratch memory.
+const jpegCopyChunk = 8192
+
+// copyTrimmedJPEG copies one JPEG picture from data into a newly allocated
+// slice, truncated right after the JPEG EOI marker (0xFF 0xD9).
+//
+// V4L2 CSI drivers such as sun6i-csi return bytesused equal to the full DMA
+// buffer size (e.g. 307 KiB for 640x480) in uncached DMA memory. Copying in
+// burst chunks into scratch lets the marker walker run in L1 cache and stop at
+// EOI (~28 KiB) without ever reading the trailing DMA padding.
+func copyTrimmedJPEG(scratch *[]byte, data []byte) []byte {
+	// Reject buffers too short to carry SOI and EOI markers.
+	if len(data) < 4 {
+		return bytes.Clone(data)
+	}
+
+	// Load the first chunk into reusable cached memory.
+	buf := *scratch
+	if cap(buf) < min(len(data), jpegCopyChunk) {
+		buf = make([]byte, 0, min(len(data), jpegCopyChunk*4))
+	}
+	loaded := 0
+	loadUntil := func(need int) bool {
+		// Return early when cached bytes already cover need, or need exceeds data.
+		if need <= loaded {
+			return true
+		}
+		if need > len(data) {
+			return false
+		}
+
+		// Grow the reusable scratch buffer if needed and burst-copy the next chunk.
+		target := min(len(data), max(need, loaded+jpegCopyChunk))
+		if cap(buf) < target {
+			grown := make([]byte, loaded, max(target, cap(buf)*2))
+			copy(grown, buf[:loaded])
+			buf = grown
+		}
+		buf = buf[:target]
+		copy(buf[loaded:target], data[loaded:target])
+		loaded = target
+		*scratch = buf
+		return true
+	}
+	if !loadUntil(4) || buf[0] != 0xff || buf[1] != 0xd8 {
+		return bytes.Clone(data)
+	}
+
+	// Walk JPEG markers in cached memory, skipping length-prefixed segments
+	// (including APP thumbnails) and scanning entropy-coded data after SOS.
+	for i := 2; loadUntil(i + 1); {
+		if buf[i] != 0xff {
+			i++
+			continue
+		}
+		for loadUntil(i+1) && buf[i] == 0xff {
+			i++
+		}
+		if !loadUntil(i + 1) {
+			break
+		}
+		marker := buf[i]
+		i++
+
+		// Stop immediately at EOI; standalone markers carry no length.
+		if marker == 0xd9 {
+			return bytes.Clone(buf[:i])
+		}
+		if marker == 0x00 || marker == 0x01 || (marker >= 0xd0 && marker <= 0xd8) {
+			continue
+		}
+
+		// Skip length-prefixed segments, then scan entropy data after SOS.
+		if !loadUntil(i + 2) {
+			break
+		}
+		segLen := int(buf[i])<<8 | int(buf[i+1])
+		if segLen < 2 || !loadUntil(i+segLen) {
+			break
+		}
+		i += segLen
+		if marker == 0xda {
+			// Scan cached entropy-coded bytes until a non-stuffed, non-restart marker.
+			for loadUntil(i + 2) {
+				idx := bytes.IndexByte(buf[i:loaded], 0xff)
+				if idx < 0 {
+					i = loaded
+					continue
+				}
+				i += idx
+				for loadUntil(i+1) && buf[i] == 0xff {
+					i++
+				}
+				if !loadUntil(i + 1) {
+					return bytes.Clone(data)
+				}
+				next := buf[i]
+				if next == 0x00 || (next >= 0xd0 && next <= 0xd7) {
+					i++
+					continue
+				}
+				if next == 0xd9 {
+					return bytes.Clone(buf[:i+1])
+				}
+				i--
+				break
+			}
+		}
+	}
+	return bytes.Clone(data)
 }
 
 // _ is a type assertion.

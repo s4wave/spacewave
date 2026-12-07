@@ -51,6 +51,12 @@ export interface Config {
    * Pattern selects the test pattern served when Device is empty.
    */
   pattern?: TestPattern
+  /**
+   * SpaceId is the shared object ID of the Space holding the placed camera
+   * node. When set, readers of that Space are admitted in addition to active
+   * sessions of the local account.
+   */
+  spaceId?: string
 }
 
 export const Config: MessageType<Config> =
@@ -58,4 +64,5 @@ export const Config: MessageType<Config> =
     [1, 'device', 9],
     [2, 'protocol_id', 9],
     [3, 'pattern', 14, 0, TestPattern_Enum],
+    [4, 'space_id', 9],
   ])

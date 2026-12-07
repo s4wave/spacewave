@@ -1,7 +1,3 @@
-import { LuCamera } from 'react-icons/lu'
-
-import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
-
 import { FrameObjectBody } from '../frame/FrameObjectBody.js'
 import type { FrameObjectState } from '../frame/frame-object-state.js'
 import type { FrameSource } from '../frame/play-frames.js'
@@ -12,23 +8,14 @@ export interface CameraViewProps {
   source?: FrameSource
 }
 
-/** CameraView shows the Camera's Device and its picture or current wait. */
+/**
+ * CameraView gives the whole pane to the Camera's picture or its current
+ * wait. The tab names the Camera, and the picture floats its Device and
+ * Fullscreen.
+ */
 export function CameraView({ view, source }: CameraViewProps) {
-  const name = view.body === 'status' ? undefined : view.name
-  const device = view.body === 'status' ? undefined : view.device
   return (
     <div className="bg-background-primary flex h-full w-full flex-col">
-      <ViewerBar
-        icon={<LuCamera />}
-        title={name || 'Camera'}
-        description={
-          device?.label ? (
-            <>
-              on <span>{device.label}</span>
-            </>
-          ) : undefined
-        }
-      />
       <FrameObjectBody view={view} source={source} label="Camera" />
     </div>
   )

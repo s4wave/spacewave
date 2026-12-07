@@ -157,7 +157,7 @@ func (a *Pi4BootSetAdapter) RollbackBootSet(_ context.Context) error {
 func withPi4OSPrefix(existing, prefix string) string {
 	// Keep non-os_prefix lines from existing config.txt intact.
 	var kept []string
-	for _, line := range strings.Split(existing, "\n") {
+	for line := range strings.SplitSeq(existing, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "os_prefix=") {
 			continue

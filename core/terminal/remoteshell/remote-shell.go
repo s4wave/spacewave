@@ -55,11 +55,13 @@ type remoteShellOpenResult struct {
 }
 
 // newController constructs the remote shell controller on the Session bus b.
-// Only an active session of the local Session's account may open a shell.
-func newController(le *logrus.Entry, b bus.Bus) *deviceRemoteShellController {
+// Active sessions of the local account are always admitted; when spaceID is
+// non-empty, writers and owners of that Space are admitted too.
+func newController(le *logrus.Entry, b bus.Bus, spaceID string) *deviceRemoteShellController {
 	return &deviceRemoteShellController{
 		le:      le,
 		b:       b,
+		spaceID: spaceID,
 		starter: startPtyRemoteShell,
 	}
 }
@@ -70,6 +72,8 @@ type deviceRemoteShellController struct {
 	le *logrus.Entry
 	// b is the bus carrying remote shell streams.
 	b bus.Bus
+	// spaceID optionally admits writers and owners of this Space.
+	spaceID string
 	// starter starts the shell process.
 	starter remoteShellStarter
 }
@@ -97,9 +101,14 @@ func (c *deviceRemoteShellController) HandleDirective(ctx context.Context, di di
 	}
 
 	// Publish the handler that starts a shell on each admitted stream.
+	admit := transport.AuthorizeAccountSessionPeer
+	if c.spaceID != "" {
+		admit = transport.SpaceWriters(c.spaceID)
+	}
 	return directive.Resolvers(directive.NewValueResolver([]link.MountedStreamHandler{&deviceRemoteShellHandler{
 		le:      c.le,
 		b:       c.b,
+		admit:   admit,
 		starter: c.starter,
 	}})), nil
 }
@@ -115,6 +124,8 @@ type deviceRemoteShellHandler struct {
 	le *logrus.Entry
 	// b is the bus holding the peer link.
 	b bus.Bus
+	// admit authorizes and tracks each incoming remote shell stream.
+	admit transport.StreamAdmission
 	// starter starts the shell process.
 	starter remoteShellStarter
 }
@@ -124,7 +135,11 @@ func (h *deviceRemoteShellHandler) HandleMountedStream(ctx context.Context, ms l
 	go func() {
 		// Admit the stream, frame it, and close it when the session ends. The
 		// stream is returned on refusal too, so the refusal can be sent on it.
-		strm, err := transport.AuthorizeAccountSessionPeer(ctx, h.b, ms)
+		admit := h.admit
+		if admit == nil {
+			admit = transport.AuthorizeAccountSessionPeer
+		}
+		strm, err := admit(ctx, h.b, ms)
 		session := stream_packet.NewSession(strm, deviceRemoteShellFrameMaxBytes)
 		defer session.Close()
 

@@ -17,8 +17,8 @@ func NewFactory(b bus.Bus) controller.Factory {
 		func() *Config {
 			return &Config{}
 		},
-		func(le *logrus.Entry, b bus.Bus, _ *Config) (controller.Controller, error) {
-			return newController(le, b), nil
+		func(le *logrus.Entry, b bus.Bus, conf *Config) (controller.Controller, error) {
+			return newController(le, b, conf.GetSpaceId()), nil
 		},
 	)
 }
