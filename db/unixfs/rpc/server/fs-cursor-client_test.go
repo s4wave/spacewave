@@ -68,19 +68,74 @@ func TestDisconnectDuringFirstLookup(t *testing.T) {
 
 	// Disconnect and wait for the server to drop the client.
 	c.Release()
-	for {
-		svc.mtx.Lock()
-		n := len(svc.clients)
-		svc.mtx.Unlock()
-		if n == 0 {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitFSCursorClientsGone(t, svc)
 
 	// Finish the lookup after the client's cleanup ran.
 	close(root.gate)
 	<-done
+	waitFSCursorHandles(t, svc, base)
+}
+
+// TestProxyReplyAfterCallerCancel checks that a proxy reply arriving after its
+// caller gave up does not pin the handle it carries, and that the client keeps
+// its root.
+func TestProxyReplyAfterCallerCancel(t *testing.T) {
+	// Serve a root whose proxy is in flight when the caller cancels.
+	root := newGatedProxyFSCursor(t)
+	svc, c := serveTestFSCursorClient(t, root)
+	defer c.Release()
+	base := len(liveFSCursorHandles(svc))
+
+	// Cancel the caller while the server resolves the proxy.
+	lctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		proxy, err := c.GetProxyCursor(lctx)
+		if proxy != nil {
+			proxy.Release()
+		}
+		done <- err
+	}()
+	<-root.entered
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("expected the canceled proxy call to fail")
+	}
+
+	// Let the server finish the proxy and reply to the departed caller.
+	close(root.gate)
+	waitFSCursorProxiesResolved(t, svc)
+	waitFSCursorHandles(t, svc, base)
+	if c.CheckReleased() {
+		t.Fatal("client root released after a canceled proxy call")
+	}
+}
+
+// TestDisconnectDuringProxyResolve checks that a reference added for a client
+// that disconnected while its proxy resolved does not pin the proxy handle.
+func TestDisconnectDuringProxyResolve(t *testing.T) {
+	// Serve a root whose proxy is resolving when the client disconnects.
+	root := newGatedProxyFSCursor(t)
+	svc, c := serveTestFSCursorClient(t, root)
+	base := len(liveFSCursorHandles(svc))
+	done := make(chan error, 1)
+	go func() {
+		proxy, err := c.GetProxyCursor(t.Context())
+		if proxy != nil {
+			proxy.Release()
+		}
+		done <- err
+	}()
+	<-root.entered
+
+	// Disconnect and wait for the server to drop the client.
+	c.Release()
+	waitFSCursorClientsGone(t, svc)
+
+	// Finish the proxy after the client's cleanup ran.
+	close(root.gate)
+	<-done
+	waitFSCursorProxiesResolved(t, svc)
 	waitFSCursorHandles(t, svc, base)
 }
 
@@ -161,6 +216,24 @@ func (o *gatedFSCursorOps) Lookup(ctx context.Context, name string) (unixfs.FSCu
 	return o.FSCursorOps.Lookup(context.WithoutCancel(ctx), name)
 }
 
+// gatedProxyFSCursor holds GetProxyCursor on the gate, then redirects to a
+// fresh cursor over the same filesystem.
+type gatedProxyFSCursor struct {
+	*gatedFSCursor
+}
+
+// newGatedProxyFSCursor wraps a small read-only filesystem.
+func newGatedProxyFSCursor(t *testing.T) gatedProxyFSCursor {
+	return gatedProxyFSCursor{gatedFSCursor: newGatedFSCursor(t)}
+}
+
+// GetProxyCursor signals entry, waits for the gate, and returns the redirect.
+func (g gatedProxyFSCursor) GetProxyCursor(context.Context) (unixfs.FSCursor, error) {
+	g.once.Do(func() { close(g.entered) })
+	<-g.gate
+	return unixfs_iofs.NewFSCursor(testMapFS())
+}
+
 // testMapFS is a small filesystem with one directory.
 func testMapFS() fstest.MapFS {
 	return fstest.MapFS{
@@ -231,5 +304,48 @@ func waitFSCursorHandles(t *testing.T, svc *FSCursorService, want int) {
 			t.Fatalf("expected %d live handles, have handle to reference count %v", want, live)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// waitFSCursorClientsGone waits up to two seconds for the server to run every
+// client's disconnect cleanup.
+func waitFSCursorClientsGone(t *testing.T, svc *FSCursorService) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		svc.mtx.Lock()
+		n := len(svc.clients)
+		svc.mtx.Unlock()
+		if n == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("expected no clients, have %d", n)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// waitFSCursorProxiesResolved waits up to two seconds until the server has no
+// proxy resolve in flight, so a reference its reply recorded is visible.
+func waitFSCursorProxiesResolved(t *testing.T, svc *FSCursorService) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		var resolving bool
+		svc.mtx.Lock()
+		for _, cursor := range svc.handleIDToCursor {
+			if cursor.proxyHandleID != nil && *cursor.proxyHandleID == 0 {
+				resolving = true
+			}
+		}
+		svc.mtx.Unlock()
+		if !resolving {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("expected no proxy resolve in flight")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
