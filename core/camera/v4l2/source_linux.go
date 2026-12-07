@@ -331,13 +331,27 @@ func (s *Source) wakeReader() {
 // V4L2 CSI drivers such as sun6i-csi return bytesused equal to the full DMA
 // buffer size, leaving hundreds of KiB of padding after EOI.
 func trimJPEG(data []byte) []byte {
-	// Require a JPEG SOI marker before walking segments.
+	// Require a JPEG SOI marker before inspecting the buffer.
 	if len(data) < 4 || data[0] != 0xff || data[1] != 0xd8 {
 		return data
 	}
 
-	// Walk JPEG markers, skipping length-prefixed segments (including APP
-	// thumbnails) and scanning entropy-coded data after SOS until EOI.
+	// Fast path: unpadded JPEG or zero-padded DMA tail ending at EOI.
+	// Scanning backwards 8 bytes at a time avoids reading the uncached DMA
+	// JPEG body twice on ARM boards.
+	end := len(data)
+	for end >= 8 && binary.LittleEndian.Uint64(data[end-8:end]) == 0 {
+		end -= 8
+	}
+	for end > 2 && data[end-1] == 0 {
+		end--
+	}
+	if end < len(data) && end >= 4 && data[end-2] == 0xff && data[end-1] == 0xd9 {
+		return data[:end]
+	}
+
+	// Fallback: walk JPEG markers, skipping length-prefixed segments
+	// (including APP thumbnails) and scanning entropy-coded data after SOS.
 	for i := 2; i < len(data); {
 		if data[i] != 0xff {
 			i++

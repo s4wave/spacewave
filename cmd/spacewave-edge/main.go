@@ -10,6 +10,8 @@ import (
 	"context"
 	cryptorand "crypto/rand"
 	"flag"
+	"net/http"
+	_ "net/http/pprof" //nolint:gosec // Opt-in profiling listener controlled by --pprof-addr.
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -71,6 +73,7 @@ type edgeConfig struct {
 	allowNodeTypes     []string
 	signalingURL       string
 	signalingEnvPrefix string
+	pprofAddr          string
 }
 
 // main parses flags and runs the edge Device daemon until interrupted.
@@ -86,6 +89,7 @@ func main() {
 	flag.StringVar(&allowTypes, "allow-node-type", "camera,remote-shell,os/system", "comma-separated Flowgraph node type IDs permitted on this Device")
 	flag.StringVar(&cfg.signalingURL, "signaling-url", "https://spacewave.app", "WebRTC signaling server URL")
 	flag.StringVar(&cfg.signalingEnvPrefix, "signaling-env-prefix", "spacewave", "WebRTC signaling environment prefix")
+	flag.StringVar(&cfg.pprofAddr, "pprof-addr", "", "optional net/http/pprof listen address (for example 127.0.0.1:6060)")
 	flag.Parse()
 
 	// Validate required options and resolve defaults.
@@ -104,6 +108,16 @@ func main() {
 		if trimmed := strings.TrimSpace(part); trimmed != "" {
 			cfg.allowNodeTypes = append(cfg.allowNodeTypes, trimmed)
 		}
+	}
+
+	// Start optional pprof listener when explicitly requested.
+	if cfg.pprofAddr != "" {
+		go func() {
+			srv := &http.Server{Addr: cfg.pprofAddr, ReadHeaderTimeout: 10 * time.Second}
+			if err := srv.ListenAndServe(); err != nil {
+				le.WithError(err).Warn("pprof listener stopped")
+			}
+		}()
 	}
 
 	// Run until SIGINT or SIGTERM arrives.
