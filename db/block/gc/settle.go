@@ -1110,6 +1110,16 @@ func (c *Collector) frontSlice(ctx context.Context, rec *Records, blocks block.S
 				if !c.opts.KeepUnreferenced {
 					c.unref.offer(key)
 				}
+			case frontHeld:
+				if rec.HeldFormat() && state.GetHeldUpgrade().GetDone() && !c.opts.KeepUnreferenced {
+					absent, err := rec.unbornAbsent(ctx, blocks, key)
+					if err != nil {
+						return err
+					}
+					if absent {
+						c.unref.offer(key)
+					}
+				}
 			}
 			return nil
 		}

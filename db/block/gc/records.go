@@ -1454,10 +1454,17 @@ func (r *Records) runIncomplete(ctx context.Context) (bool, error) {
 // addFront pushes the block at key onto the front, raising the add
 // revision, as kindAddRev describes. It is the one writer that adds a front
 // key, and it writes no value, which deletes the mark a reference scan set
-// on an entry already there.
+// on an entry already there. On format 13 it also clears kindForeign so a
+// walk push never coexists with a Foreign record.
 func (r *Records) addFront(ctx context.Context, key []byte) error {
+	// Raise the add revision and clear any stale Foreign record on format 13.
 	if err := r.raiseAddRev(ctx); err != nil {
 		return err
+	}
+	if r.heldFormat {
+		if err := r.tx.Delete(ctx, r.key(kindForeign, key)); err != nil {
+			return err
+		}
 	}
 	return r.tx.Set(ctx, r.key(kindFront, key), nil)
 }

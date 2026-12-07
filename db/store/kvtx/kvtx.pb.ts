@@ -164,6 +164,13 @@ export interface Config {
    * build. Remove the switch once the time cap has run in production.
    */
   collectorRecordSlices?: boolean
+  /**
+   * StampHeldFormat permits stamping a format 12 Volume to format 13 at a
+   * writable open when the store declares SerializesWriters and OwnsWriter,
+   * is not shared with another process, enforces root holds (HeldEnforce),
+   * and has no ObsoleteKinds pending. Default off.
+   */
+  stampHeldFormat?: boolean
 }
 
 export const Config: MessageType<Config> =
@@ -178,4 +185,5 @@ export const Config: MessageType<Config> =
     [14, 'collector_recount_on_rewrite', 8],
     [15, 'adopt_strict_listless', 8],
     [16, 'collector_record_slices', 8],
+    [17, 'stamp_held_format', 8],
   ])

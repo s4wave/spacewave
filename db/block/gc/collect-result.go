@@ -28,6 +28,10 @@ type CollectResult struct {
 	// reference scan found no root or holding list for. Popped includes
 	// them.
 	Unreferenced uint64
+	// ForeignConverted counts the absent front entries that the reference scan
+	// proved are named only by held-only edges (kindHeld) and converted to
+	// kindForeign on a format 13 store. Popped includes them.
+	ForeignConverted uint64
 	// RefScanned counts the roots and child lists the reference scan read.
 	RefScanned uint64
 	// Seeded counts the unverified seeds the seeding found and pushed onto the

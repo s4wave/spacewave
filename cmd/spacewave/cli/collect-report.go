@@ -85,6 +85,7 @@ func (r *collectReport) add(res block_gc.CollectResult) {
 	// Sum the front's counts and the sweep's.
 	sum.Popped += res.Popped
 	sum.Unreferenced += res.Unreferenced
+	sum.ForeignConverted += res.ForeignConverted
 	sum.RefScanned += res.RefScanned
 	sum.Seeded += res.Seeded
 	sum.FrontScanned += res.FrontScanned
@@ -169,6 +170,7 @@ func (r *collectReport) fields() [][2]string {
 		{"Front scanned", strconv.FormatUint(res.FrontScanned, 10)},
 		{"Front popped", strconv.FormatUint(res.Popped, 10)},
 		{"Front popped unreferenced", strconv.FormatUint(res.Unreferenced, 10)},
+		{"Front converted to Foreign", strconv.FormatUint(res.ForeignConverted, 10)},
 		{"Reference scan records", strconv.FormatUint(res.RefScanned, 10)},
 		{"Front left at the last full scan", front},
 		{"Flipped", strconv.FormatBool(res.Flipped)},

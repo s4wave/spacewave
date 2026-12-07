@@ -1,0 +1,50 @@
+[
+  {
+    "name": "verify skips pushing to front",
+    "replace": [["IF Skip = writer THEN t", "IF writer = \"verify\" THEN t"]],
+    "expect": "FrontComplete",
+    "config": "FrontUnreferenced.cfg"
+  },
+  {
+    "name": "push does not clear scan mark",
+    "replace": [["IF Skip = \"push-mark\" THEN @ ELSE \"none\"", "@"]],
+    "expect": "FrontComplete",
+    "config": "FrontUnreferenced.cfg"
+  },
+  {
+    "name": "push does not clear kindForeign",
+    "replace": [["IF Skip = \"push-foreign\" THEN @ ELSE FALSE", "@"]],
+    "expect": "ForeignOnlyWhenUnwalked",
+    "config": "FrontUnreferenced.cfg"
+  },
+  {
+    "name": "birth does not clear kindForeign",
+    "replace": [["IF Skip = \"birth-foreign\" THEN @ ELSE FALSE", "@"]],
+    "expect": "ForeignOnlyWhenUnwalked",
+    "config": "FrontUnreferenced.cfg"
+  },
+  {
+    "name": "LandHeld does not clear scan mark when on front",
+    "replace": [["IF s.front /\\ Skip # \"land-held-mark\" THEN \"none\" ELSE @", "@"]],
+    "expect": "NoUnsafePop",
+    "config": "FrontUnreferenced.cfg"
+  },
+  {
+    "name": "scan ignores walk namer",
+    "replace": [["(Skip # \"scan-ignore-walk\")", "FALSE"]],
+    "expect": "FrontComplete",
+    "config": "FrontUnreferenced.cfg"
+  },
+  {
+    "name": "pop ignores scan mark",
+    "replace": [["\\/ Skip = \"pop-mark\"", "\\/ TRUE"]],
+    "expect": "FrontComplete",
+    "config": "FrontUnreferenced.cfg"
+  },
+  {
+    "name": "pop ignores born block",
+    "replace": [["~s.born \\/ Skip = \"pop-born\"", "TRUE"]],
+    "expect": "ForeignOnlyWhenUnwalked",
+    "config": "FrontUnreferenced.cfg"
+  }
+]

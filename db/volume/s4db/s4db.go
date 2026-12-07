@@ -123,6 +123,9 @@ func NewVolume(ctx context.Context, le *logrus.Entry, conf *Config) (_ *Volume, 
 	// old layout, so it waits until this process holds the file alone. A
 	// read-only open makes none, and the Volume refuses a stale store.
 	stale, err := volume_kvtx.NeedsFormatUpgrade(ctx, db, keys)
+	if err == nil && !stale && !readOnly && conf.GetStoreConfig().GetStampHeldFormat() {
+		stale, err = volume_kvtx.NeedsHeldStamp(ctx, db, keys)
+	}
 	if err == nil && stale && !readOnly {
 		var shared bool
 		shared, err = db.Shared()

@@ -47,48 +47,73 @@ EXTENDS FiniteSets
 CONSTANTS Lists, Skip
 VARIABLE s
 
-\* The lists that hold the block for the old generation.
+\* The lists that hold the block for the old generation (walk namers only).
+WalkOld(t) == ((t.holds \cup t.kept) \ t.heldOnly) \ t.claim
+
+\* All old holders (walk or held-only).
 Old(t) == (t.holds \cup t.kept) \ t.claim
 
 TypeOK ==
   /\ s.holds \subseteq Lists
   /\ s.kept \subseteq Lists
   /\ s.parked \subseteq Lists
+  /\ s.heldOnly \subseteq Lists
   /\ s.holds \cap s.kept = {}
   /\ (s.holds \cup s.kept) \cap s.parked = {}
   /\ s.claim \subseteq s.holds \cup s.kept
   /\ s.born \in BOOLEAN
   /\ s.front \in BOOLEAN
+  /\ s.foreign \in BOOLEAN
   /\ s.mark \in {"none", "mine", "other"}
   /\ s.pc \in {"idle", "scan", "done"}
   /\ s.seen \subseteq Lists
-  /\ s.referenced \in BOOLEAN
+  /\ s.walkHit \in BOOLEAN
+  /\ s.heldHit \in BOOLEAN
   /\ s.unsafe \in BOOLEAN
 
 Init ==
-  s = [holds |-> {}, kept |-> {}, parked |-> {}, claim |-> {},
-       born |-> FALSE, front |-> FALSE, mark |-> "none", pc |-> "idle",
-       seen |-> {}, referenced |-> FALSE, unsafe |-> FALSE]
+  s = [holds |-> {}, kept |-> {}, parked |-> {}, heldOnly |-> {}, claim |-> {},
+       born |-> FALSE, front |-> FALSE, foreign |-> FALSE, mark |-> "none",
+       pc |-> "idle", seen |-> {}, walkHit |-> FALSE, heldHit |-> FALSE,
+       unsafe |-> FALSE]
 
 \* Records.addFront writes the front key with an empty value, which
-\* deletes any mark.
+\* deletes any mark, and on format 13 a walk edge clears kindForeign.
 Pushed(writer, t) ==
   IF Skip = writer THEN t
   ELSE [t EXCEPT !.front = TRUE,
+                 !.foreign = IF Skip = "push-foreign" THEN @ ELSE FALSE,
                  !.mark = IF Skip = "push-mark" THEN @ ELSE "none"]
 
-\* The walk verifies a list that references the block, or the seeding
-\* reads a root or a down page that does.
+\* The walk verifies a list that references the block as a walk child,
+\* or the seeding reads a root or a down page that does.
 Verify(l) ==
   /\ l \notin s.holds \cup s.kept \cup s.parked
-  /\ s' = Pushed("verify", [s EXCEPT !.holds = @ \cup {l}])
+  /\ s' = Pushed("verify", [s EXCEPT !.holds = @ \cup {l},
+                                     !.heldOnly = @ \ {l}])
 
-\* A Land stores a parent from content, or puts a released parent again
-\* and keeps its marked list. It pushes no absent child.
+\* Held completion or re-verification demotes a list's edge to held-only.
+DemoteHeld(l) ==
+  /\ l \in s.holds \ s.heldOnly
+  /\ s' = [s EXCEPT !.heldOnly = @ \cup {l}]
+
+\* A format 12 Land stores a parent from content without pushing an absent
+\* child (claim), or a format 13 held-only Land stores a held-only parent.
 Land(l) ==
   /\ l \notin s.holds \cup s.kept
   /\ s' = [s EXCEPT !.parked = @ \ {l}, !.holds = @ \cup {l},
-                    !.claim = @ \cup {l}]
+                    !.claim = @ \cup {l}, !.heldOnly = @ \ {l}]
+
+\* A format 13 held-only Land names the absent block via Held edge only:
+\* sets kindForeign unless the block is already on the front or born.
+\* When already on the front, it clears any scan mark so a concurrent
+\* unreferenced scan cannot pop the front without writing kindForeign.
+LandHeld(l) ==
+  /\ l \notin s.holds \cup s.kept
+  /\ s' = [s EXCEPT !.parked = @ \ {l}, !.holds = @ \cup {l},
+                    !.heldOnly = @ \cup {l},
+                    !.mark = IF s.front /\ Skip # "land-held-mark" THEN "none" ELSE @,
+                    !.foreign = IF ~s.born /\ ~s.front THEN TRUE ELSE @]
 
 \* The free parks a list at zero, and its park still holds its children.
 Park(l) ==
@@ -106,7 +131,7 @@ Release(l) ==
   /\ s' = [s EXCEPT !.kept = @ \ {l}, !.parked = @ \cup {l},
                     !.claim = @ \ {l}]
 
-\* A released park gains a holder: its list holds again.
+\* A released park gains a holder: its list holds again and pushes its children.
 Unpark(l) ==
   /\ l \in s.parked
   /\ s' = Pushed("unpark", [s EXCEPT !.parked = @ \ {l}, !.holds = @ \cup {l}])
@@ -119,12 +144,13 @@ Recount ==
 \* The sweep deletes a parked list.
 Sweep(l) ==
   /\ l \in s.parked
-  /\ s' = [s EXCEPT !.parked = @ \ {l}]
+  /\ s' = [s EXCEPT !.parked = @ \ {l}, !.heldOnly = @ \ {l}]
 
-\* A put stores the block. Whether it pushes the block is not relied on.
+\* A put stores the block and revokes any kindForeign record in the same tx.
 Birth ==
   /\ ~s.born
-  /\ s' = [s EXCEPT !.born = TRUE]
+  /\ s' = [s EXCEPT !.born = TRUE,
+                    !.foreign = IF Skip = "birth-foreign" THEN @ ELSE FALSE]
 
 \* The walk decodes the stored block, which takes its entry off the front
 \* and pushes its children.
@@ -132,26 +158,26 @@ Decode ==
   /\ s.born /\ s.front
   /\ s' = [s EXCEPT !.front = FALSE, !.mark = "none"]
 
-\* The collector marks the entry with its token and starts a scan. A scan
-\* a restart cut short leaves its mark, which the next scan writes again,
-\* with its own token, before it reads.
+\* The collector marks the entry with its token and starts a scan.
 Mark ==
   /\ s.pc = "idle" /\ s.front
   /\ s' = [s EXCEPT !.mark = "mine", !.pc = "scan", !.seen = {},
-                    !.referenced = FALSE]
+                    !.walkHit = FALSE, !.heldHit = FALSE]
 
 \* Another collector on the same store marks the entry with its token.
 OtherMark ==
   /\ s.front
   /\ s' = [s EXCEPT !.mark = "other"]
 
-\* One slice reads a root or list. A list holds unless its park released
-\* its children.
+\* One slice reads a root or list, splitting walk namers from held-only namers.
 Scan(l) ==
   /\ s.pc = "scan" /\ l \notin s.seen
-  /\ s' = [s EXCEPT !.seen = @ \cup {l},
-                    !.referenced = @ \/ l \in s.holds
-                                     \/ (Skip # "scan-kept" /\ l \in s.kept)]
+  /\ LET holding == l \in s.holds \/ (Skip # "scan-kept" /\ l \in s.kept)
+         isWalk  == holding /\ (l \notin s.heldOnly) /\ (Skip # "scan-ignore-walk")
+         isHeld  == holding /\ (l \in s.heldOnly \/ Skip = "scan-ignore-walk")
+     IN s' = [s EXCEPT !.seen = @ \cup {l},
+                       !.walkHit = @ \/ isWalk,
+                       !.heldHit = @ \/ isHeld]
 
 Finish ==
   /\ s.pc = "scan"
@@ -159,35 +185,45 @@ Finish ==
   /\ s' = [s EXCEPT !.pc = "done"]
 
 \* The pop rechecks, in its transaction, the entry, its own mark and that
-\* the block is still not stored.
+\* the block is still not stored. If no walk namer exists:
+\*  - with no held-only namer either, pop as unreferenced;
+\*  - with only held-only namers, pop and convert to kindForeign.
 Pop ==
   /\ s.pc = "done"
-  /\ IF /\ ~s.referenced /\ s.front
+  /\ IF /\ ~s.walkHit /\ s.front
         /\ \/ s.mark = "mine"
            \/ Skip = "pop-token" /\ s.mark = "other"
            \/ Skip = "pop-mark"
         /\ ~s.born \/ Skip = "pop-born"
-     THEN s' = [s EXCEPT !.pc = "idle", !.front = FALSE, !.mark = "none",
-                         !.unsafe = Old(s) # {} \/ s.born]
+     THEN IF ~s.heldHit
+          THEN s' = [s EXCEPT !.pc = "idle", !.front = FALSE, !.mark = "none",
+                              !.unsafe = Old(s) # {} \/ s.born]
+          ELSE s' = [s EXCEPT !.pc = "idle", !.front = FALSE, !.mark = "none",
+                              !.foreign = TRUE,
+                              !.unsafe = WalkOld(s) # {} \/ s.born]
      ELSE s' = [s EXCEPT !.pc = "idle"]
 
 \* A restart drops the scan the collector kept in memory.
 Restart == s' = [s EXCEPT !.pc = "idle"]
 
 Next ==
-  \/ \E l \in Lists : \/ Verify(l) \/ Land(l) \/ Park(l) \/ Unkeep(l)
-                      \/ Release(l) \/ Unpark(l) \/ Sweep(l) \/ Scan(l)
+  \/ \E l \in Lists : \/ Verify(l) \/ DemoteHeld(l) \/ Land(l) \/ LandHeld(l)
+                      \/ Park(l) \/ Unkeep(l) \/ Release(l) \/ Unpark(l)
+                      \/ Sweep(l) \/ Scan(l)
   \/ Recount \/ Birth \/ Decode \/ Mark \/ OtherMark \/ Finish \/ Pop
   \/ Restart
 
 Spec == Init /\ [][Next]_s
 
-\* An old holder references the block only while the block is on the
+\* An old walk holder references the block only while the block is on the
 \* front, until the block is stored.
-FrontComplete == (~s.born /\ Old(s) # {}) => s.front
+FrontComplete == (~s.born /\ WalkOld(s) # {}) => s.front
 
-\* No pop takes the entry while an old holder references the block, or
-\* once the block is stored and the walk owes it a decode.
+\* kindForeign never coexists with a born block or an old walk holder.
+ForeignOnlyWhenUnwalked == s.foreign => (~s.born /\ WalkOld(s) = {})
+
+\* No pop or Foreign conversion runs while an old walk holder references the
+\* block, or once the block is stored and the walk owes it a decode.
 NoUnsafePop == ~s.unsafe
 
 ====

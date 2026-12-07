@@ -5,9 +5,12 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/s4wave/spacewave/db/block"
+	block_store_kvtx "github.com/s4wave/spacewave/db/block/store/kvtx"
 	"github.com/s4wave/spacewave/db/kvtx"
+	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
 	store_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 )
 
@@ -40,7 +43,8 @@ func (s *heldTestStore) ViewBlocks(ctx context.Context, fn func(*Records, block.
 	defer tx.Discard()
 	rec := NewRecords(tx, s.prefix)
 	rec.SetHeldFormat(true)
-	return fn(rec, nil)
+	blocks := block_store_kvtx.NewKVTxBlock(store_kvkey.NewDefaultKVKey(), kvtx.NewTxStore(tx), 0)
+	return fn(rec, blocks)
 }
 
 func (s *heldTestStore) Update(ctx context.Context, fn func(*Records, block.StoreOps) error) error {
@@ -50,7 +54,8 @@ func (s *heldTestStore) Update(ctx context.Context, fn func(*Records, block.Stor
 	}
 	rec := NewRecords(tx, s.prefix)
 	rec.SetHeldFormat(true)
-	if err := fn(rec, nil); err != nil {
+	blocks := block_store_kvtx.NewKVTxBlock(store_kvkey.NewDefaultKVKey(), kvtx.NewTxStore(tx), 0)
+	if err := fn(rec, blocks); err != nil {
 		tx.Discard()
 		return err
 	}
@@ -339,6 +344,95 @@ func TestRevokeRipeUnowedCancelledByNewNamer(t *testing.T) {
 		hasCount, err := rec.tx.Exists(ctx, rec.key(kindCount, fkey))
 		if err != nil || hasCount {
 			t.Fatalf("expected revocation count deleted, has=%v err=%v", hasCount, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestUnrefScanConvertsHeldOnlyFrontToForeign verifies that on a format 13
+// store after HeldUpgrade.Done, an absent front entry whose only namer is a
+// held-only edge (kindHeld) is converted to kindForeign and popped off the
+// front so the generation flips and settles.
+func TestUnrefScanConvertsHeldOnlyFrontToForeign(t *testing.T) {
+	// Set up an adopted Open format 13 store with HeldUpgrade.Done=true.
+	ctx := t.Context()
+	st := newHeldTestStore()
+	parent, err := block.BuildBlockRef([]byte("unref-held-parent"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := block.BuildBlockRef([]byte("unref-held-foreign"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fkey := BlockKey(foreign)
+
+	// Store parent with a held-only edge to absent foreign, root parent, and
+	// place foreign on the front (as a pre-stamp or demoted entry).
+	err = st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		state := &LivenessState{
+			Adoption:                   Adoption_ADOPTION_ADOPTED,
+			AdoptAtUnixMilli:           time.Now().Add(-time.Hour).UnixMilli(),
+			Generation:                 Generation_GENERATION_OPEN,
+			GenerationVerifierRevision: ListVerifierRevision,
+			Frees:                      true,
+			OpenEpoch:                  1,
+			HeldUpgrade:                &HeldUpgrade{Done: true, Generation: Generation_GENERATION_OPEN},
+		}
+		if err := rec.SetState(ctx, state); err != nil {
+			return err
+		}
+		if err := rec.PutEdges(ctx, parent, nil, []*block.BlockRef{foreign}); err != nil {
+			return err
+		}
+		if err := rec.SetRoot(ctx, "b", "r", heldRootEntry(BlockKey(parent), "")); err != nil {
+			return err
+		}
+		if err := rec.SetHolders(ctx, foreign, 2, 0); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindUnmarked), nil); err != nil {
+			return err
+		}
+		return rec.addFront(ctx, fkey)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Run the collector: reference scan must convert foreign to kindForeign
+	// and let the generation flip and settle.
+	col := NewCollector(st, CollectorOptions{
+		Frees: true,
+		Grace: time.Millisecond,
+	})
+	var converted uint64
+	var settled bool
+	for range 8 {
+		res, err := col.Collect(ctx)
+		if err != nil {
+			t.Fatalf("Collect: %v", err)
+		}
+		converted += res.ForeignConverted
+		if res.Settled {
+			settled = true
+			break
+		}
+	}
+	if converted != 1 || !settled {
+		t.Fatalf("expected ForeignConverted=1 and Settled=true, got converted=%d settled=%v", converted, settled)
+	}
+	err = st.View(ctx, func(rec *Records) error {
+		hasForeign, err := rec.tx.Exists(ctx, rec.key(kindForeign, fkey))
+		if err != nil || !hasForeign {
+			t.Fatalf("expected kindForeign set after conversion, has=%v err=%v", hasForeign, err)
+		}
+		hasFront, err := rec.tx.Exists(ctx, rec.key(kindFront, fkey))
+		if err != nil || hasFront {
+			t.Fatalf("expected kindFront deleted after conversion, has=%v err=%v", hasFront, err)
 		}
 		return nil
 	})

@@ -351,8 +351,13 @@ func (n *netting) writeNode(ctx context.Context, nd *node, holders0, ripe0 uint6
 
 	// A front block a down leaves at one holder may be an unborn block that
 	// nothing references any more, which only the reference scan pops. On a
-	// format 13 store, an unlisted block with a Foreign, peer-held, or pending
-	// record also queues a revocation entry at the current up head.
+	// format 13 store, a down on a block cached in c.unref.held with holders > 1
+	// also wakes the reference scan in case its last walk namer just released,
+	// and an unlisted block with a Foreign, peer-held, or pending record queues
+	// a revocation entry at the current up head.
+	if holders > 1 && nd.delta < 0 && n.rec.HeldFormat() && n.c.unref.isHeld(nd.key) {
+		n.c.wakeUnreferenced(nd.key)
+	}
 	var revoking bool
 	var revokeRipe uint64
 	if holders == 1 && (nd.delta < 0 || (revoking0 && nd.raised)) {

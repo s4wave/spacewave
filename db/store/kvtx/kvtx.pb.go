@@ -157,6 +157,11 @@ type Config struct {
 	// stopped. This switch goes back to the record-bounded slices without a
 	// build. Remove the switch once the time cap has run in production.
 	CollectorRecordSlices bool `protobuf:"varint,16,opt,name=collector_record_slices,json=collectorRecordSlices,proto3" json:"collectorRecordSlices,omitempty"`
+	// StampHeldFormat permits stamping a format 12 Volume to format 13 at a
+	// writable open when the store declares SerializesWriters and OwnsWriter,
+	// is not shared with another process, enforces root holds (HeldEnforce),
+	// and has no ObsoleteKinds pending. Default off.
+	StampHeldFormat bool `protobuf:"varint,17,opt,name=stamp_held_format,json=stampHeldFormat,proto3" json:"stampHeldFormat,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -235,6 +240,13 @@ func (x *Config) GetCollectorRecordSlices() bool {
 	return false
 }
 
+func (x *Config) GetStampHeldFormat() bool {
+	if x != nil {
+		return x.StampHeldFormat
+	}
+	return false
+}
+
 func (m *Config) CloneVT() *Config {
 	if m == nil {
 		return (*Config)(nil)
@@ -250,6 +262,7 @@ func (m *Config) CloneVT() *Config {
 	r.CollectorRecountOnRewrite = m.CollectorRecountOnRewrite
 	r.AdoptStrictListless = m.AdoptStrictListless
 	r.CollectorRecordSlices = m.CollectorRecordSlices
+	r.StampHeldFormat = m.StampHeldFormat
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -294,6 +307,9 @@ func (this *Config) EqualVT(that *Config) bool {
 		return false
 	}
 	if this.CollectorRecordSlices != that.CollectorRecordSlices {
+		return false
+	}
+	if this.StampHeldFormat != that.StampHeldFormat {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -405,6 +421,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("collectorRecordSlices")
 		s.WriteBool(x.CollectorRecordSlices)
 	}
+	if x.StampHeldFormat || s.HasField("stampHeldFormat") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("stampHeldFormat")
+		s.WriteBool(x.StampHeldFormat)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -452,6 +473,9 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "collector_record_slices", "collectorRecordSlices":
 			s.AddField("collector_record_slices")
 			x.CollectorRecordSlices = s.ReadBool()
+		case "stamp_held_format", "stampHeldFormat":
+			s.AddField("stamp_held_format")
+			x.StampHeldFormat = s.ReadBool()
 		}
 	})
 }
@@ -489,6 +513,13 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.StampHeldFormat {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.StampHeldFormat)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x88
 	}
 	if m.CollectorRecordSlices {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.CollectorRecordSlices)
@@ -561,6 +592,7 @@ func (m *Config) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.CollectorRecountOnRewrite)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.AdoptStrictListless)
 	n += protobuf_go_lite.SizeBoolNonZero(2, m.CollectorRecordSlices)
+	n += protobuf_go_lite.SizeBoolNonZero(2, m.StampHeldFormat)
 	n += len(m.unknownFields)
 	return n
 }
@@ -614,6 +646,10 @@ func (x *Config) MarshalProtoText() string {
 	if x.CollectorRecordSlices != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "collector_record_slices")
 		protobuf_go_lite.TextWriteBool(&sb, x.CollectorRecordSlices)
+	}
+	if x.StampHeldFormat != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "stamp_held_format")
+		protobuf_go_lite.TextWriteBool(&sb, x.StampHeldFormat)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -744,6 +780,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.CollectorRecordSlices = bool(v)
+		case 17:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field StampHeldFormat", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.StampHeldFormat = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

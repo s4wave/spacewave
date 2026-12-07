@@ -9,9 +9,26 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 )
 
-// unrefCandidates bounds the front entries one reference scan settles, and
-// the entries the collector remembers a scan found referenced.
+// unrefCandidates bounds the front entries one reference scan settles.
 const unrefCandidates = 4096
+
+// unrefHeldCap bounds the walk-referenced absent entries remembered across
+// scans so a Volume with tens of thousands of absent entries still drains.
+const unrefHeldCap = 65536
+
+// unrefState records what the reference scan found for one candidate.
+type unrefState uint8
+
+const (
+	// unrefNone means no root or holding list has referenced the candidate yet.
+	unrefNone unrefState = iota
+	// unrefHeldOnly means at least one held-only edge (kindHeld) referenced
+	// the candidate, and no walk edge or root has referenced it.
+	unrefHeldOnly
+	// unrefWalk means a named root or walk edge referenced the candidate, so
+	// it stays on the front.
+	unrefWalk
+)
 
 // sliceLists is how many roots or child lists one read snapshot of the
 // reference scan reads.
@@ -80,9 +97,9 @@ const (
 type unrefScan struct {
 	// phase is the scan's step.
 	phase unrefPhase
-	// cands maps each candidate's block key to whether the scan found a
-	// holder that references it.
-	cands map[string]bool
+	// cands maps each candidate's block key to the strongest reference the
+	// scan found for it (none, held-only, or walk).
+	cands map[string]unrefState
 	// keys are the candidates in key order, and at the index the marking or
 	// the popping resumes at.
 	keys [][]byte
@@ -92,7 +109,7 @@ type unrefScan struct {
 	// from is the root or list key after which the read resumes, nil at the
 	// start.
 	from []byte
-	// left counts the candidates no holder was found for yet.
+	// left counts the candidates not yet confirmed walk-referenced.
 	left int
 	// adoptAt is the adoption mark the marking read. A scan ends unpopped
 	// once another adoption counted.
@@ -100,11 +117,9 @@ type unrefScan struct {
 	// missed reports that a front scan kept a candidate this scan could not
 	// take, so the front is scanned again once the scan ends.
 	missed bool
-	// held are the candidates a scan found referenced. A front scan does not
-	// offer them again until the netting takes one to a single holder or an
-	// adoption counts. Once it holds unrefCandidates entries, no candidate
-	// is offered: a Volume with that many unrecorded losses needs the audit,
-	// not one list scan per front scan.
+	// held are the candidates a scan found walk-referenced. A front scan does
+	// not offer them again until the netting takes one to a single holder or
+	// an adoption counts.
 	held map[string]struct{}
 	// stale and wait are what the last marking or popping slice found: the
 	// generation left Open or another adoption counted, or the Volume is
@@ -114,8 +129,8 @@ type unrefScan struct {
 
 // offer takes a candidate a front scan kept, or notes it missed.
 func (u *unrefScan) offer(key []byte) {
-	// Skip one a scan found referenced, and every one once that set is full.
-	if _, ok := u.held[string(key)]; ok || len(u.held) >= unrefCandidates {
+	// Skip one a scan found walk-referenced, and every one once held is full.
+	if _, ok := u.held[string(key)]; ok || len(u.held) >= unrefHeldCap {
 		return
 	}
 
@@ -128,14 +143,20 @@ func (u *unrefScan) offer(key []byte) {
 		return
 	}
 	if u.cands == nil {
-		u.cands = make(map[string]bool)
+		u.cands = make(map[string]unrefState)
 	}
-	u.cands[string(key)] = false
+	u.cands[string(key)] = unrefNone
 }
 
 // forget drops the candidates remembered as referenced.
 func (u *unrefScan) forget() {
 	clear(u.held)
+}
+
+// isHeld reports whether key is cached in the scan's walk-referenced set.
+func (u *unrefScan) isHeld(key []byte) bool {
+	_, ok := u.held[string(key)]
+	return ok
 }
 
 // wakeUnreferenced notes that the netting took the front block at key to
@@ -158,6 +179,19 @@ func (r *Records) unbornAtOne(ctx context.Context, blocks block.StoreOps, key []
 	holders, _, err := r.holders(ctx, key)
 	if err != nil || holders != 1 {
 		return false, err
+	}
+	return r.unborn(ctx, blocks, key)
+}
+
+// unbornAbsent reports whether the store holds neither a child list, a hole
+// record, a pending record (on format 13), nor bytes for the block at key.
+func (r *Records) unbornAbsent(ctx context.Context, blocks block.StoreOps, key []byte) (bool, error) {
+	// Refuse a pending block on format 13, which belongs to an active writer.
+	if r.heldFormat {
+		pending, err := r.tx.Exists(ctx, r.key(kindPending, key))
+		if err != nil || pending {
+			return false, err
+		}
 	}
 	return r.unborn(ctx, blocks, key)
 }
@@ -261,10 +295,10 @@ func (c *Collector) settleUnreferenced(ctx context.Context, state *LivenessState
 // found referenced, and reports whether the front needs another scan for a
 // candidate it missed.
 func (c *Collector) endUnreferenced() bool {
-	// Remember the referenced candidates while the set has room.
+	// Remember the walk-referenced candidates while the set has room.
 	u := &c.unref
-	for key, referenced := range u.cands {
-		if !referenced || u.stale || len(u.held) >= unrefCandidates {
+	for key, st := range u.cands {
+		if st != unrefWalk || u.stale || len(u.held) >= unrefHeldCap {
 			continue
 		}
 		if u.held == nil {
@@ -305,7 +339,9 @@ func (c *Collector) unrefMarkSlice(ctx context.Context, rec *Records, blocks blo
 		return from, false, nil
 	}
 
-	// Mark each entry still on the front whose block is unborn at one.
+	// Mark each entry still on the front whose block is a valid candidate.
+	// Format 13 considers any absent block so held-only namers convert to
+	// Foreign; format 12 considers only unborn blocks at one holder.
 	end := min(from+c.share(sliceRecords), len(u.keys))
 	for _, key := range u.keys[from:end] {
 		fronted, err := rec.tx.Exists(ctx, rec.key(kindFront, key))
@@ -313,7 +349,12 @@ func (c *Collector) unrefMarkSlice(ctx context.Context, rec *Records, blocks blo
 			return from, false, err
 		}
 		if fronted {
-			if fronted, err = rec.unbornAtOne(ctx, blocks, key); err != nil {
+			if rec.HeldFormat() {
+				fronted, err = rec.unbornAbsent(ctx, blocks, key)
+			} else {
+				fronted, err = rec.unbornAtOne(ctx, blocks, key)
+			}
+			if err != nil {
 				return from, false, err
 			}
 		}
@@ -402,13 +443,14 @@ func (u *unrefScan) readRoot(value []byte) error {
 
 // readList notes each candidate the child list value of the block at key
 // references, unless a park released the list's children, as kindReleased
-// describes. It reads the list's park only for a list that references a
-// candidate.
+// describes. On format 13, when value carries listMarkHeld, children recorded
+// in kindHeld are marked held-only rather than walk-referenced. It reads the
+// list's park and kindHeld only for a list that references a candidate.
 func (u *unrefScan) readList(ctx context.Context, rec *Records, key, value []byte) error {
-	// Find the candidates among the children.
+	// Find the candidates among the children not yet confirmed walk-referenced.
 	var found [][]byte
 	err := eachKey(listKeys(value), func(child []byte) error {
-		if referenced, ok := u.cands[string(child)]; ok && !referenced {
+		if st, ok := u.cands[string(child)]; ok && st != unrefWalk {
 			found = append(found, child)
 		}
 		return nil
@@ -422,17 +464,42 @@ func (u *unrefScan) readList(ctx context.Context, rec *Records, key, value []byt
 	if err != nil || released {
 		return err
 	}
+
+	// On format 13, split held-only children from walk children via kindHeld.
+	var heldKeys map[string]struct{}
+	if rec.HeldFormat() && listHasHeldMark(value) {
+		heldVal, hasHeld, err := rec.tx.Get(ctx, rec.key(kindHeld, key))
+		if err != nil {
+			return err
+		}
+		if hasHeld && len(heldVal) != 0 {
+			if heldKeys, err = decodePackedKeys(heldVal); err != nil {
+				return err
+			}
+		}
+	}
 	for _, child := range found {
-		u.hit(child)
+		if _, isHeld := heldKeys[string(child)]; isHeld {
+			u.hitHeld(child)
+		} else {
+			u.hit(child)
+		}
 	}
 	return nil
 }
 
-// hit notes that a holder references the candidate at key, if it is one.
+// hit notes that a walk holder or root references the candidate at key.
 func (u *unrefScan) hit(key []byte) {
-	if referenced, ok := u.cands[string(key)]; ok && !referenced {
-		u.cands[string(key)] = true
+	if st, ok := u.cands[string(key)]; ok && st != unrefWalk {
+		u.cands[string(key)] = unrefWalk
 		u.left--
+	}
+}
+
+// hitHeld notes that a held-only edge references the candidate at key.
+func (u *unrefScan) hitHeld(key []byte) {
+	if st, ok := u.cands[string(key)]; ok && st == unrefNone {
+		u.cands[string(key)] = unrefHeldOnly
 	}
 }
 
@@ -464,10 +531,13 @@ func (c *Collector) unrefPopSlice(ctx context.Context, rec *Records, blocks bloc
 		return from, false, nil
 	}
 
-	// Pop each unreferenced candidate whose mark no push deleted.
+	// Pop each unreferenced candidate and, on format 13 after HeldUpgrade.Done,
+	// convert each held-only candidate to kindForeign.
+	heldDone := rec.HeldFormat() && state.GetHeldUpgrade().GetDone()
 	end := min(from+c.share(sliceRecords), len(u.keys))
 	for _, key := range u.keys[from:end] {
-		if referenced, ok := u.cands[string(key)]; !ok || referenced {
+		st, ok := u.cands[string(key)]
+		if !ok || st == unrefWalk || (st == unrefHeldOnly && !heldDone) {
 			continue
 		}
 		mark, fronted, err := rec.tx.Get(ctx, rec.key(kindFront, key))
@@ -479,6 +549,24 @@ func (c *Collector) unrefPopSlice(ctx context.Context, rec *Records, blocks bloc
 		}
 		if !bytes.Equal(mark, u.token) {
 			u.missed = true
+			continue
+		}
+		if st == unrefHeldOnly {
+			absent, err := rec.unbornAbsent(ctx, blocks, key)
+			if err != nil {
+				return from, false, err
+			}
+			if !absent {
+				continue
+			}
+			if err := rec.tx.Set(ctx, rec.key(kindForeign, key), nil); err != nil {
+				return from, false, err
+			}
+			if err := rec.tx.Delete(ctx, rec.key(kindFront, key)); err != nil {
+				return from, false, err
+			}
+			res.Popped++
+			res.ForeignConverted++
 			continue
 		}
 		unborn, err := rec.unbornAtOne(ctx, blocks, key)

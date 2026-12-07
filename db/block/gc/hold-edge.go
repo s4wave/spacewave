@@ -571,20 +571,24 @@ func (r *Records) holdEdges(
 						r.pushedUnborn = true
 					}
 				case AbsentPeer:
-					if !info.hasFront {
-						if err := r.tx.Set(ctx, r.key(kindPeer, m.key), nil); err != nil {
+					if info.hasFront {
+						if err := r.tx.Set(ctx, r.key(kindFront, m.key), nil); err != nil {
 							return nil, nil, err
 						}
+					} else if err := r.tx.Set(ctx, r.key(kindPeer, m.key), nil); err != nil {
+						return nil, nil, err
 					}
 				}
 			}
 		case childAbsent:
 			switch {
 			case m.heldOnly:
-				if !info.hasFront {
-					if err := r.tx.Set(ctx, r.key(kindForeign, m.key), nil); err != nil {
+				if info.hasFront {
+					if err := r.tx.Set(ctx, r.key(kindFront, m.key), nil); err != nil {
 						return nil, nil, err
 					}
+				} else if err := r.tx.Set(ctx, r.key(kindForeign, m.key), nil); err != nil {
+					return nil, nil, err
 				}
 			case m.absent == AbsentPending:
 				epoch := binary.BigEndian.AppendUint64(nil, state.GetOpenEpoch())
@@ -601,10 +605,12 @@ func (r *Records) holdEdges(
 					r.pushedUnborn = true
 				}
 			case m.absent == AbsentPeer:
-				if !info.hasFront {
-					if err := r.tx.Set(ctx, r.key(kindPeer, m.key), nil); err != nil {
+				if info.hasFront {
+					if err := r.tx.Set(ctx, r.key(kindFront, m.key), nil); err != nil {
 						return nil, nil, err
 					}
+				} else if err := r.tx.Set(ctx, r.key(kindPeer, m.key), nil); err != nil {
+					return nil, nil, err
 				}
 			}
 		}

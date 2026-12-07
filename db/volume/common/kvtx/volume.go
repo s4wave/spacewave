@@ -387,6 +387,11 @@ func NewVolumeWithBackend(
 			return nil, err
 		}
 		if !v.readOnly {
+			if conf.GetStampHeldFormat() && !v.heldFormat() {
+				if _, err := v.stampHeldFormat(ctx, false); err != nil {
+					return nil, err
+				}
+			}
 			if err := v.advanceOpenEpoch(ctx); err != nil {
 				return nil, err
 			}
