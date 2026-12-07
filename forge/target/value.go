@@ -169,8 +169,8 @@ func copyGraphToCursor(ctx context.Context, dst *bucket_lookup.Cursor, ref *buck
 
 	// Copy under the destination cursor's stage, forgetting finished blocks so
 	// the copy holds only the path from the root to its frontier. The copy
-	// proves skipped subtrees against the raw bucket, which never reports a
-	// block the stage only keeps in memory as stored.
+	// proves skipped subtrees against the raw bucket, which reports a block
+	// only once it is stored, never while a stage or a PendingStore keeps it.
 	c := block.NewStageCopy(dst.GetRawBucket(), dst.GetBlockStore(), false)
 	err = c.Copy(ctx, src.GetBlockStore(), ref.GetRootRef(), block.GraphCopyOptions{Forget: true})
 	if err != nil {

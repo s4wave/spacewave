@@ -95,3 +95,75 @@ func TestCursorStagingCoversDirectAndTransactionStorePaths(t *testing.T) {
 		t.Fatalf("publication missing: %v %v", found, err)
 	}
 }
+
+// TestStageCopySkipsNoKeptBlock checks that a copy into a cursor built over a
+// PendingStore proves skipped blocks against the store beneath it. A block
+// another transaction's stage only keeps in memory reads as present through
+// the PendingStore, so a proof against it would skip the block, and the
+// copied root would vanish when that transaction is discarded and swept while
+// the copy's stage is still open.
+func TestStageCopySkipsNoKeptBlock(t *testing.T) {
+	// Build a cursor over a PendingStore whose inner store holds no roots,
+	// as a Space World's cursor over its pages is.
+	ctx := t.Context()
+	raw := block_mock.NewRefStore(nil)
+	pages := block.NewPendingStore(raw, 1<<20)
+	pages.SetKeepStaged(true)
+	cursor := NewCursor(
+		ctx, nil, logrus.NewEntry(logrus.New()), nil, pages, nil,
+		&bucket.ObjectRef{BucketId: "space"},
+		&bucket.BucketOpArgs{BucketId: "space"}, nil,
+	)
+	defer cursor.Release()
+	if cursor.GetBaseStore() != pages {
+		t.Fatal("base store is not the PendingStore the cursor was built over")
+	}
+
+	// Transaction A keeps block X under its stage, not yet stored.
+	data := []byte("kept by another transaction")
+	stageA, releaseA, err := pages.OpenStage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, _, err := stageA.PutBlock(ctx, data, &block.PutOpts{RefsKnown: true})
+	if err != nil {
+		releaseA()
+		t.Fatal(err)
+	}
+	if found, err := cursor.HasStoredBlock(ctx, x); err != nil || found {
+		releaseA()
+		t.Fatalf("kept block reported as stored: %v %v", found, err)
+	}
+
+	// Copy X from a source into the cursor under the copy's stage B.
+	src := block_mock.NewRefStore(nil)
+	if _, _, err := src.PutBlock(ctx, data, &block.PutOpts{RefsKnown: true}); err != nil {
+		releaseA()
+		t.Fatal(err)
+	}
+	stageB, releaseB, err := pages.OpenStage(ctx)
+	if err != nil {
+		releaseA()
+		t.Fatal(err)
+	}
+	defer releaseB()
+	cursor.SetTransactionStore(stageB)
+	c := block.NewStageCopy(cursor.GetRawBucket(), cursor.GetBlockStore(), false)
+	if err := c.Copy(ctx, src, x, block.GraphCopyOptions{Forget: true}); err != nil {
+		releaseA()
+		t.Fatal(err)
+	}
+	if err := c.Flush(ctx); err != nil {
+		releaseA()
+		t.Fatal(err)
+	}
+
+	// Discard transaction A and sweep the blocks no live root reaches.
+	releaseA()
+	pages.Sweep(nil, pages.SweepMark())
+
+	// Stage B is still open, so the copied root must still read.
+	if found, err := cursor.GetBlockStore().GetBlockExists(ctx, x); err != nil || !found {
+		t.Fatalf("copied root %s is gone while the copy's stage B is still open: %v", x.MarshalString(), err)
+	}
+}

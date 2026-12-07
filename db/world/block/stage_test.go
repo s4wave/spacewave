@@ -95,7 +95,8 @@ func TestStageWorldStateReclaimsUnadoptedBuild(t *testing.T) {
 }
 
 // TestStagedCursorCopiesKeptBlocks checks that a copy out of a staged cursor
-// reads the blocks the stage keeps in memory, which the raw bucket lacks.
+// reads the blocks the stage keeps in memory, which the raw bucket lacks, and
+// that the copy a commit references survives the stage's release.
 func TestStagedCursorCopiesKeptBlocks(t *testing.T) {
 	// Stage a small body, which the PendingStore keeps in memory.
 	f := newVolumeFixture(t)
@@ -104,7 +105,6 @@ func TestStagedCursorCopiesKeptBlocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stage.Release()
 	ref := stageBody(t, stage, "kept")
 	if found, err := f.store.GetBlockExists(ctx, ref.GetRootRef()); err != nil || found {
 		t.Fatalf("staged body in the raw bucket: found=%v err=%v", found, err)
@@ -134,6 +134,21 @@ func TestStagedCursorCopiesKeptBlocks(t *testing.T) {
 	}
 	if found, err := dest.GetBlockStore().GetBlockExists(ctx, out.GetRootRef()); err != nil || !found {
 		t.Fatalf("copied body in the destination: found=%v err=%v", found, err)
+	}
+
+	// Land a root in the destination bucket that references the copy, as a
+	// World there would commit it, then release the stage. A World holds only
+	// blocks of its own bucket, so the root lands in the destination's.
+	root := []block.NamedRoot{{Name: "copied", Ref: out.GetRootRef()}}
+	if err := dest.GetRawBucket().SetRoots(ctx, nil, root); err != nil {
+		t.Fatal(err)
+	}
+	stage.Release()
+
+	// The committed copy stays stored through a collection.
+	f.collect(t)
+	if found, err := dest.HasStoredBlock(ctx, out.GetRootRef()); err != nil || !found {
+		t.Fatalf("committed copy after its stage's release: found=%v err=%v", found, err)
 	}
 }
 

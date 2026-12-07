@@ -97,7 +97,7 @@ func NewLocalAuthority(
 ) *LocalAuthority {
 	// Wrap a root-holding bucket in a bounded PendingStore so small staged
 	// builds land atomically with SetRoots.
-	store := block.StoreOps(root.GetRawBucket())
+	store := block.StoreOps(root.GetBaseStore())
 	var pending *block.PendingStore
 	var ownsPending bool
 	if ps, ok := store.(*block.PendingStore); ok {

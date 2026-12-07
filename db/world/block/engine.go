@@ -315,7 +315,7 @@ func NewEngine(
 	// long-lived BufferedStore until Sync, under a stage and over a pinned
 	// base head that hold them until Close, since no root references them.
 	// A self-buffered store owns its own intake and Sync fence.
-	rawWriteStore := e.head.root.GetRawBucket()
+	rawWriteStore := e.head.root.GetBaseStore()
 	e.writeBlockStore = rawWriteStore
 	if provider, ok := authority.(interface{ PendingStore() *block.PendingStore }); ok {
 		if pending := provider.PendingStore(); pending != nil {
@@ -517,7 +517,7 @@ func (e *Engine) SetRootRef(ctx context.Context, ref *bucket.ObjectRef) error {
 	// base's pin.
 	unpin := func() {}
 	if e.deferredDurability() {
-		if unpin, err = block.PinRoot(ctx, e.baseRoot.GetRawBucket(), ref.GetRootRef()); err != nil {
+		if unpin, err = block.PinRoot(ctx, e.baseRoot.GetBaseStore(), ref.GetRootRef()); err != nil {
 			return err
 		}
 	}

@@ -144,7 +144,8 @@ func copyObjectToBucket(
 
 	// Put through the destination's block store, whose stage holds the copy
 	// until a root references it. Prove existence against the raw bucket, which
-	// never reports a block a stage only keeps in memory as stored.
+	// reports a block only once it is stored, never while a stage or a
+	// PendingStore keeps it.
 	writeStore := writeCursor.GetBlockStore()
 	proofStore := writeCursor.GetRawBucket()
 

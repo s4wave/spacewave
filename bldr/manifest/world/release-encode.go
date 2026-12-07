@@ -56,7 +56,7 @@ func ReleaseManifestAccess(le *logrus.Entry, storage world.WorldStorage) world.A
 
 		// Write through a cursor that applies the transformer, into the store
 		// that owns the base cursor's writes.
-		cursor := bucket_lookup.NewCursor(ctx, nil, le, base.GetStepFactorySet(), base.GetRawBucket(), xfrm, nil, base.GetOpArgs(), conf)
+		cursor := bucket_lookup.NewCursor(ctx, nil, le, base.GetStepFactorySet(), base.GetBaseStore(), xfrm, nil, base.GetOpArgs(), conf)
 		defer cursor.Release()
 		cursor.SetTransactionStore(base.GetBlockStore())
 		return cb(cursor)

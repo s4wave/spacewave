@@ -624,12 +624,24 @@ func (c *Cursor) SetRootRefBucket(b string) {
 	c.ref.BucketId = b
 }
 
-// GetRawBucket returns the bucket beneath any transaction store, without the
-// transform. It misses every block the transaction store keeps in memory, so
-// read and write blocks through GetBlockStore. Use the raw bucket only to build
-// a transaction store over it, to prove what the bucket itself stores, or to
-// write past the transaction store on purpose.
+// GetBaseStore returns the bucket the cursor was built over, beneath any
+// transaction store and without the transform. It may keep blocks in memory
+// itself, as a Space World's PendingStore over its pages does, so build a
+// transaction store or a rebound cursor over it, and prove what is stored with
+// GetRawBucket instead.
+func (c *Cursor) GetBaseStore() bucket.BucketOps {
+	return c.bkt
+}
+
+// GetRawBucket returns the bucket that stores the cursor's blocks, beneath any
+// transaction store and any PendingStore the cursor was built over, without the
+// transform. It reports only blocks it stores, never a block a store keeps in
+// memory until a commit lands it, so prove what is stored against it. Read and
+// write blocks through GetBlockStore, which sees the kept blocks.
 func (c *Cursor) GetRawBucket() bucket.BucketOps {
+	if pending, ok := c.bkt.(*block.PendingStore); ok {
+		return pending.StoreOps
+	}
 	return c.bkt
 }
 

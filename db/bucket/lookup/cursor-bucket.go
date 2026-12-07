@@ -12,9 +12,10 @@ func (c *Cursor) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*bloc
 	return c.bkt.GetStoredBlock(ctx, ref)
 }
 
-// HasStoredBlock checks the bucket without transaction-store overrides.
+// HasStoredBlock reports whether the raw bucket stores the block. It never
+// counts a block a transaction store or a PendingStore only keeps in memory.
 func (c *Cursor) HasStoredBlock(ctx context.Context, ref *block.BlockRef) (bool, error) {
-	return c.bkt.GetBlockExists(ctx, ref)
+	return c.GetRawBucket().GetBlockExists(ctx, ref)
 }
 
 // ReadRoot reads a named root of the cursor's underlying bucket.
