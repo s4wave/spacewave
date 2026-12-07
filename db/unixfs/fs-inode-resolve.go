@@ -273,8 +273,9 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 
 		// resolve the proxies as needed
 		for len(cursorStack) != 0 {
-			// check if the inode itself was released
+			// A released inode never takes this attempt's cursors.
 			if i.checkReleased() {
+				releaseCreated()
 				return
 			}
 

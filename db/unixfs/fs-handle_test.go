@@ -183,10 +183,11 @@ func (c *releasedCursor) GetProxyCursor(ctx context.Context) (FSCursor, error) {
 }
 
 // releasedLookupOps is a directory whose Lookup returns released cursors
-// until heal lookups have run, then a live one.
+// until heal lookups have run, then live, or the live cursor if set.
 type releasedLookupOps struct {
 	fakeOps
 	heal     int32
+	live     *fakeCursor
 	lookups  atomic.Int32
 	onLookup func(n int32)
 }
@@ -198,6 +199,9 @@ func (o *releasedLookupOps) Lookup(ctx context.Context, name string) (FSCursor, 
 		o.onLookup(n)
 	}
 	if n > o.heal {
+		if o.live != nil {
+			return o.live, nil
+		}
 		return &fakeCursor{ops: &fakeOps{}}, nil
 	}
 	return &releasedCursor{}, nil
@@ -241,6 +245,39 @@ func TestLookupBoundsReleasedCursorRetries(t *testing.T) {
 	}
 	if n := ops.lookups.Load(); n != 3 {
 		t.Fatalf("canceled caller ran %d lookups; want 3", n)
+	}
+}
+
+// TestReleasedMidResolveReleasesCreatedCursors tests that an inode released
+// while it resolves releases the cursors that resolution created, since the
+// released inode never takes them.
+func TestReleasedMidResolveReleasesCreatedCursors(t *testing.T) {
+	// Open a root whose Lookup returns a live cursor for a fresh child.
+	live := &fakeCursor{ops: &fakeOps{}}
+	ops := &releasedLookupOps{live: live}
+	h, err := NewFSHandle(&fakeCursor{ops: ops})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Release()
+	root := h.i()
+	child := newFsInode(root, "d", nil)
+	root.children = []*fsInode{child}
+
+	// Release the child while its parent looks it up.
+	ops.onLookup = func(int32) {
+		rel, err := child.rmtx.Lock(context.Background(), true)
+		if err != nil {
+			return
+		}
+		child.releaseLocked(nil)
+		rel()
+	}
+	if err := child.accessInode(context.Background(), nil); !errors.Is(err, unixfs_errors.ErrReleased) {
+		t.Fatalf("access of an inode released mid-resolve = %v; want ErrReleased", err)
+	}
+	if !live.released.Load() {
+		t.Fatal("cursor created by the abandoned resolution was not released")
 	}
 }
 
