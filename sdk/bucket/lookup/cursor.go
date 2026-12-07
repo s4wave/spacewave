@@ -128,6 +128,13 @@ func (s *cursorStore) BeginReadOperation(context.Context) (block.StoreOps, func(
 	return s, func() {}, nil
 }
 
+// GetStoredStore returns the stored view of the RPC store, which asks the
+// serving cursor whether a block is stored beneath any store there that keeps
+// blocks in memory, so this cursor's GetRawBucket proves only stored blocks.
+func (s *cursorStore) GetStoredStore() block.StoreOps {
+	return block.StoredStore(s.StoreOps)
+}
+
 // GetBlock returns stored bytes without applying the cursor transform, and
 // lets the reading transaction keep the decoded block.
 //
@@ -176,4 +183,7 @@ func (s *cursorStore) GetStoredBlockBatch(ctx context.Context, refs []*block.Blo
 }
 
 // _ verifies the mounted bucket contract.
-var _ bucket.BucketOps = (*cursorStore)(nil)
+var (
+	_ bucket.BucketOps  = (*cursorStore)(nil)
+	_ block.KeepsBlocks = (*cursorStore)(nil)
+)

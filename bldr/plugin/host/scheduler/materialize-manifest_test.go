@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"regexp"
 	"strings"
 	"sync"
@@ -66,7 +67,8 @@ func TestMaterializeManifestThroughPluginHost(t *testing.T) {
 // destination BlockStore RPC (plugin-scoped server filter), plugin-host/
 // prefix routing, and the destination ProxyVolume mapping the plugin mounts.
 // The host Volume frees, so it refuses a put nothing holds: the copy succeeds
-// only if every block the plugin writes lands under the host's stage.
+// only if every block the plugin writes lands under the host's stage. A block
+// the destination only buffers above the stage must not count as stored.
 // instanceKey selects the browser worker identity the store filter must
 // accept.
 func runBrowserCopyFixture(t *testing.T, instanceKey string) {
@@ -212,6 +214,28 @@ func runBrowserCopyFixture(t *testing.T, instanceKey string) {
 		}
 	}
 
+	// Buffer the directory node above the stage, as a World snapshot update
+	// does, so the destination keeps it without storing it. The copy must not
+	// count a block the destination only keeps as one it already stores.
+	dirData, found, err := srcCursor.GetRawBucket().GetBlock(ctx, dirRef)
+	if err != nil || !found {
+		t.Fatalf("test setup: source directory node found=%v err=%v", found, err)
+	}
+	var writes *block.BufferedStore
+	if err := destCursor.WrapTransactionStore(ctx, func(ctx context.Context, store block.StoreOps) (block.StoreOps, error) {
+		writes = block.NewBufferedStoreWithSettings(ctx, store, &block.BufferedStoreSettings{
+			MaxPendingEntries:       math.MaxInt,
+			MaxPendingBytes:         math.MaxInt,
+			MaxPendingMetadataBytes: math.MaxInt,
+		})
+		return writes, nil
+	}); err != nil {
+		t.Fatal(err.Error())
+	}
+	if _, err := writes.PutBlockBatch(ctx, []*block.PutBatchEntry{{Ref: dirRef, Data: dirData, RefsKnown: true}}); err != nil {
+		t.Fatal(err.Error())
+	}
+
 	// Host mux: fallback invoker into the host bus (as buildPluginMux does),
 	// plus the host volume ProxyVolume services under the host prefix.
 	hostMux := srpc.NewMux(bifrost_rpc.NewInvoker(
@@ -342,7 +366,7 @@ func runBrowserCopyFixture(t *testing.T, instanceKey string) {
 	// or fails instead of hanging.
 	copyCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	t.Cleanup(cancel)
-	copiedRef, _, err := ctrl.materializeManifest(
+	copiedRef, stats, err := ctrl.materializeManifest(
 		copyCtx,
 		"bldr-materializer",
 		destCursor,
@@ -366,6 +390,17 @@ func runBrowserCopyFixture(t *testing.T, instanceKey string) {
 	case <-released:
 	case <-time.After(2 * time.Second):
 		t.Fatal("completed copy retained its materializer plugin demand")
+	}
+
+	// The copy proves existence against stored blocks only: the buffered
+	// directory node was not yet stored, so the copy wrote both blocks.
+	if stats.BlocksExisting != 0 || stats.BlocksWritten != 2 {
+		t.Errorf("copy stats existing=%d written=%d, want 0 and 2", stats.BlocksExisting, stats.BlocksWritten)
+	}
+
+	// Store the buffered writes under the stage.
+	if _, err := writes.Sync(ctx); err != nil {
+		t.Fatal(err.Error())
 	}
 
 	// The copied root must match the source root hash and sit in the

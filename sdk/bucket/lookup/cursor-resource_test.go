@@ -43,8 +43,14 @@ func TestCursorResourceEncodedBlocks(t *testing.T) {
 	if err := ref.VerifyData(remote, true); err != nil {
 		t.Fatal(err)
 	}
+	if stored, err := cursor.HasStoredBlock(ctx, ref); err != nil || stored {
+		t.Errorf("kept block before fence: stored=%v err=%v, want false", stored, err)
+	}
 	if fenced, err := raw.Sync(ctx); err != nil || !fenced {
 		t.Fatalf("initial durability fence: fenced=%v err=%v", fenced, err)
+	}
+	if stored, err := cursor.HasStoredBlock(ctx, ref); err != nil || !stored {
+		t.Errorf("block after fence: stored=%v err=%v, want true", stored, err)
 	}
 	stored, found, err := tb.Volume.GetBlock(ctx, ref)
 	if err != nil || !found || !bytes.Equal(stored, remote) {

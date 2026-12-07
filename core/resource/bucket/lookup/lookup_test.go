@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/aperturerobotics/controllerbus/config"
@@ -11,6 +12,8 @@ import (
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/db/block"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
+	block_rpc "github.com/s4wave/spacewave/db/block/rpc"
+	block_rpc_client "github.com/s4wave/spacewave/db/block/rpc/client"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	transform_gzip "github.com/s4wave/spacewave/db/block/transform/gzip"
 	"github.com/s4wave/spacewave/db/blocktype"
@@ -727,5 +730,55 @@ func TestBuildTransactionReleasesTransactionWhenCursorAddFails(t *testing.T) {
 				t.Fatalf("registered resources after failure = %d, want 0", len(resourceClient.muxes))
 			}
 		})
+	}
+}
+
+// TestCursorBlockStoreStoredSkipsBufferedBlocks checks that the cursor
+// Resource's BlockStore answers a stored existence check from the raw bucket,
+// beneath a transaction store that buffers writes and does not unwrap.
+func TestCursorBlockStoreStoredSkipsBufferedBlocks(t *testing.T) {
+	// Buffer a block in the cursor's transaction store.
+	ctx := t.Context()
+	cursor := bucket_lookup.NewCursorWithRelease(
+		ctx,
+		nil,
+		nil,
+		nil,
+		block_mock.NewMockStore(0),
+		nil,
+		&bucket.ObjectRef{BucketId: "test"},
+		&bucket.BucketOpArgs{BucketId: "test"},
+		nil,
+		nil, "",
+	)
+	writes := block.NewBufferedStoreWithSettings(ctx, cursor.GetBlockStore(), &block.BufferedStoreSettings{
+		MaxPendingEntries:       math.MaxInt,
+		MaxPendingBytes:         math.MaxInt,
+		MaxPendingMetadataBytes: math.MaxInt,
+	})
+	cursor.SetTransactionStore(writes)
+	ref, _, err := writes.PutBlock(ctx, []byte("buffered, not stored"), &block.PutOpts{RefsKnown: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Reach the Resource's BlockStore as a plugin does.
+	resource := NewBucketLookupCursorResource(nil, nil, cursor)
+	client := srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(resource.GetMux())))
+	store := block_rpc_client.NewBlockStore(block_rpc.NewSRPCBlockStoreClient(client), 0, false)
+	if found, err := store.GetBlockExists(ctx, ref); err != nil || !found {
+		t.Fatalf("read view found buffered block = %v, %v; want true", found, err)
+	}
+	stored := block.StoredStore(store)
+	if found, err := stored.GetBlockExists(ctx, ref); err != nil || found {
+		t.Errorf("stored view found buffered block = %v, %v; want false", found, err)
+	}
+
+	// Once synced, the stored view reports it.
+	if _, err := writes.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := stored.GetBlockExists(ctx, ref); err != nil || !found {
+		t.Errorf("stored view missed synced block = %v, %v; want true", found, err)
 	}
 }
