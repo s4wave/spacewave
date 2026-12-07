@@ -74,7 +74,7 @@ func (o *remoteFSCursorOps) GetPermissions(ctx context.Context) (fs.FileMode, er
 		err = resp.GetUnixfsError().ToGoError()
 	}
 	if err != nil {
-		o.handleErr(err, true)
+		o.handleErr(err)
 		return 0, err
 	}
 
@@ -100,7 +100,7 @@ func (o *remoteFSCursorOps) SetPermissions(ctx context.Context, permissions fs.F
 		err = resp.GetUnixfsError().ToGoError()
 	}
 	if err != nil {
-		o.handleErr(err, true)
+		o.handleErr(err)
 		return err
 	}
 	return nil
@@ -122,7 +122,7 @@ func (o *remoteFSCursorOps) GetSize(ctx context.Context) (uint64, error) {
 		err = resp.GetUnixfsError().ToGoError()
 	}
 	if err != nil {
-		o.handleErr(err, true)
+		o.handleErr(err)
 		return 0, err
 	}
 
@@ -144,7 +144,7 @@ func (o *remoteFSCursorOps) GetModTimestamp(ctx context.Context) (time.Time, err
 		err = resp.GetUnixfsError().ToGoError()
 	}
 	if err != nil {
-		o.handleErr(err, true)
+		o.handleErr(err)
 		return time.Time{}, err
 	}
 
@@ -169,7 +169,7 @@ func (o *remoteFSCursorOps) SetModTimestamp(ctx context.Context, mtime time.Time
 		err = resp.GetUnixfsError().ToGoError()
 	}
 	if err != nil {
-		o.handleErr(err, true)
+		o.handleErr(err)
 		return err
 	}
 	return nil
@@ -230,7 +230,7 @@ func (o *remoteFSCursorOps) readAt(ctx context.Context, offset int64, data []byt
 		err = resp.GetUnixfsError().ToGoError()
 	}
 	if err != nil && err != io.EOF {
-		o.handleErr(err, true)
+		o.handleErr(err)
 		return 0, nil, err
 	}
 
@@ -268,7 +268,7 @@ func (o *remoteFSCursorOps) GetOptimalWriteSize(ctx context.Context) (int64, err
 		err = resp.GetUnixfsError().ToGoError()
 	}
 	if err != nil {
-		o.handleErr(err, true)
+		o.handleErr(err)
 		return 0, err
 	}
 
@@ -310,7 +310,7 @@ func (o *remoteFSCursorOps) WriteAt(ctx context.Context, offset int64, data []by
 		err = resp.GetUnixfsError().ToGoError()
 	}
 	if err != nil {
-		o.handleErr(err, true)
+		o.handleErr(err)
 		return err
 	}
 
@@ -336,7 +336,7 @@ func (o *remoteFSCursorOps) Truncate(ctx context.Context, nsize uint64, ts time.
 		err = resp.GetUnixfsError().ToGoError()
 	}
 	if err != nil {
-		o.handleErr(err, true)
+		o.handleErr(err)
 		return err
 	}
 
@@ -375,7 +375,7 @@ func (o *remoteFSCursorOps) Lookup(ctx context.Context, name string) (unixfs.FSC
 
 	// Expire released operations when the remote lookup fails.
 	if err != nil {
-		o.handleErr(err, false)
+		o.handleErr(err)
 		return nil, err
 	}
 
@@ -421,7 +421,7 @@ func (o *remoteFSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb func
 		// Handle remote directory completion and filesystem errors.
 		if err := resp.GetUnixfsError().ToGoError(); err != nil || resp.GetDone() {
 			if err != nil {
-				o.handleErr(err, true)
+				o.handleErr(err)
 			}
 			return err
 		}
@@ -466,7 +466,7 @@ func (o *remoteFSCursorOps) Mknod(
 		err = res.GetUnixfsError().ToGoError()
 	}
 	if err != nil {
-		o.handleErr(err, true)
+		o.handleErr(err)
 		return err
 	}
 
@@ -493,7 +493,7 @@ func (o *remoteFSCursorOps) Symlink(ctx context.Context, checkExist bool, name s
 		err = res.GetUnixfsError().ToGoError()
 	}
 	if err != nil {
-		o.handleErr(err, true)
+		o.handleErr(err)
 		return err
 	}
 
@@ -518,7 +518,7 @@ func (o *remoteFSCursorOps) Readlink(ctx context.Context, name string) ([]string
 		err = res.GetUnixfsError().ToGoError()
 	}
 	if err != nil {
-		o.handleErr(err, true)
+		o.handleErr(err)
 		return nil, false, err
 	}
 
@@ -564,8 +564,8 @@ func (o *remoteFSCursorOps) CopyTo(
 	if err != nil {
 		// Expire both the source and target ops since the client can't
 		// distinguish which cursor caused the error.
-		tgtOpsHandle.handleErr(err, true)
-		o.handleErr(err, true)
+		tgtOpsHandle.handleErr(err)
+		o.handleErr(err)
 		return false, err
 	}
 
@@ -609,8 +609,8 @@ func (o *remoteFSCursorOps) CopyFrom(
 	if err != nil {
 		// Expire both the source and target ops since the client can't
 		// distinguish which cursor caused the error.
-		srcOpsHandle.handleErr(err, true)
-		o.handleErr(err, true)
+		srcOpsHandle.handleErr(err)
+		o.handleErr(err)
 		return false, err
 	}
 
@@ -658,8 +658,8 @@ func (o *remoteFSCursorOps) MoveTo(
 	if err != nil {
 		// Expire both the source and target ops since the client can't
 		// distinguish which cursor caused the error.
-		tgtOpsHandle.handleErr(err, true)
-		o.handleErr(err, true)
+		tgtOpsHandle.handleErr(err)
+		o.handleErr(err)
 		return false, err
 	}
 
@@ -707,8 +707,8 @@ func (o *remoteFSCursorOps) MoveFrom(
 	if err != nil {
 		// Expire both the source and target ops since the client can't
 		// distinguish which cursor caused the error.
-		srcOpsHandle.handleErr(err, true)
-		o.handleErr(err, true)
+		srcOpsHandle.handleErr(err)
+		o.handleErr(err)
 		return false, err
 	}
 
@@ -735,7 +735,7 @@ func (o *remoteFSCursorOps) Remove(ctx context.Context, names []string, ts time.
 		err = res.GetUnixfsError().ToGoError()
 	}
 	if err != nil {
-		o.handleErr(err, true)
+		o.handleErr(err)
 		return err
 	}
 
@@ -746,7 +746,15 @@ func (o *remoteFSCursorOps) Remove(ctx context.Context, names []string, ts time.
 func (o *remoteFSCursorOps) SupportsConditionalFilePublication() {}
 
 // MknodWithContent streams a regular file to the remote directory for atomic publication.
-func (o *remoteFSCursorOps) MknodWithContent(ctx context.Context, name string, nodeType unixfs.FSCursorNodeType, dataLen int64, rdr io.Reader, permissions fs.FileMode, ts time.Time) error {
+func (o *remoteFSCursorOps) MknodWithContent(
+	ctx context.Context,
+	name string,
+	nodeType unixfs.FSCursorNodeType,
+	dataLen int64,
+	rdr io.Reader,
+	permissions fs.FileMode,
+	ts time.Time,
+) error {
 	// Validate the operation before opening an upload stream.
 	if o.CheckReleased() {
 		return unixfs_errors.ErrReleased
@@ -799,22 +807,15 @@ func (o *remoteFSCursorOps) MknodWithContent(ctx context.Context, name string, n
 		}
 		err = res.GetUnixfsError().ToGoError()
 	}
-	o.handleErr(err, true)
+	o.handleErr(err)
 	return err
 }
 
-// handleErr handles when an operations function returns an error.
-func (o *remoteFSCursorOps) handleErr(err error, lock bool) {
-	// mark the ops as released if the operations function returns
-	// ErrReleased.
+// handleErr marks the ops released when an operation returns ErrReleased.
+// The cursor's next GetCursorOps call then replaces them.
+func (o *remoteFSCursorOps) handleErr(err error) {
 	if err == unixfs_errors.ErrReleased {
-		if lock {
-			o.c.c.mtx.Lock()
-			defer o.c.c.mtx.Unlock()
-		}
-		if !o.released.Swap(true) && o.c.c.ops[o.handleID] == o {
-			delete(o.c.c.ops, o.handleID)
-		}
+		o.released.Store(true)
 	}
 }
 

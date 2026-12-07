@@ -10,51 +10,6 @@ import (
 	unixfs_rpc "github.com/s4wave/spacewave/db/unixfs/rpc"
 )
 
-func TestGetCursorOpsRebindsReleasedCursor(t *testing.T) {
-	// Prepare a remote client that returns a stable inode and operations handle.
-	const (
-		cursorHandleID = 7
-		opsHandleID    = 9
-	)
-	nodeType := unixfs_block.NodeType_NodeType_FILE
-	client := &FSCursorClient{
-		client: &testFSCursorServiceClient{
-			opsResponse: &unixfs_rpc.GetCursorOpsResponse{
-				OpsHandleId: opsHandleID,
-				Name:        "asset.mjs",
-				NodeType:    nodeType,
-			},
-		},
-		cursors:   make(map[uint64]*remoteFSCursor),
-		ops:       make(map[uint64]*remoteFSCursorOps),
-		cursorOps: map[uint64]uint64{cursorHandleID: opsHandleID},
-	}
-	client.remoteFSCursor = newRemoteFSCursor(client, 1)
-
-	// Retain cached operations bound to a cursor that has been released.
-	releasedCursor := newRemoteFSCursor(client, cursorHandleID)
-	releasedCursor.released.Store(true)
-	client.ops[opsHandleID] = newRemoteFSCursorOps(releasedCursor, opsHandleID, nodeType, "asset.mjs")
-
-	// Register a live replacement cursor under the same remote handle.
-	currentCursor := newRemoteFSCursor(client, cursorHandleID)
-	client.cursors[cursorHandleID] = currentCursor
-
-	// Request operations for the replacement cursor.
-	ops, err := currentCursor.GetCursorOps(t.Context())
-	if err != nil {
-		t.Fatal(err.Error())
-	}
-
-	// Verify the returned operations are live and bound to the replacement cursor.
-	if ops.CheckReleased() {
-		t.Fatal("current cursor reused operations bound to the released cursor")
-	}
-	if ops.(*remoteFSCursorOps).c != currentCursor {
-		t.Fatal("operations were not rebound to the current cursor")
-	}
-}
-
 func TestGetCursorOpsRejectsConcurrentRelease(t *testing.T) {
 	// Prepare a client whose cursor is released during the operations request.
 	nodeType := unixfs_block.NodeType_NodeType_FILE
@@ -66,14 +21,11 @@ func TestGetCursorOpsRejectsConcurrentRelease(t *testing.T) {
 		},
 	}
 	client := &FSCursorClient{
-		client:    serviceClient,
-		cursors:   make(map[uint64]*remoteFSCursor),
-		ops:       make(map[uint64]*remoteFSCursorOps),
-		cursorOps: make(map[uint64]uint64),
+		client:  serviceClient,
+		cursors: make(map[uint64][]*remoteFSCursor),
 	}
 	client.remoteFSCursor = newRemoteFSCursor(client, 1)
-	currentCursor := newRemoteFSCursor(client, 7)
-	client.cursors[7] = currentCursor
+	currentCursor := client.ingestCursorLocked(7)
 	serviceClient.onGetCursorOps = func() {
 		currentCursor.released.Store(true)
 	}

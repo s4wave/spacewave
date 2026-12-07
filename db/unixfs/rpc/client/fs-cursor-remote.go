@@ -22,6 +22,8 @@ type remoteFSCursor struct {
 	cbs unixfs.FSCursorChangeCbSlice
 	// changed closes on the next change received for this cursor.
 	changed chan struct{}
+	// ops is the operations handle last returned by GetCursorOps.
+	ops *remoteFSCursorOps
 }
 
 // newRemoteFSCursor constructs a new remote FSCursor.
@@ -109,12 +111,7 @@ func (c *remoteFSCursor) GetProxyCursor(ctx context.Context) (unixfs.FSCursor, e
 	}
 
 	// Register the remote proxy cursor for subsequent operations.
-	cursor := c.c.ingestCursorLocked(cursorHandleID)
-	if cursor == nil {
-		return nil, unixfs_errors.ErrReleased
-	}
-
-	return cursor, nil
+	return c.c.ingestCursorLocked(cursorHandleID), nil
 }
 
 // AddChangeCb adds a change callback to detect when the cursor has changed.
@@ -175,28 +172,15 @@ func (c *remoteFSCursor) GetCursorOps(ctx context.Context) (unixfs.FSCursorOps, 
 	nodeType := resp.GetNodeType()
 	name := resp.GetName()
 
-	// Reuse matching remote operations or register a replacement for the cursor.
-	retOps, retOpsOk := c.c.ops[opsHandleID]
-	if !retOpsOk || retOps == nil || retOps.CheckReleased() || retOps.name != name || retOps.nodeType != nodeType {
-		retOps = newRemoteFSCursorOps(c, opsHandleID, nodeType, resp.GetName())
-		existingOpsID, existingOpsIDOk := c.c.cursorOps[c.cursorHandleID]
-		if existingOpsIDOk {
-			existingOps, existingOpsOk := c.c.ops[existingOpsID]
-			if existingOpsOk {
-				existingOps.released.Store(true)
-				delete(c.c.ops, existingOpsID)
-			}
-		}
-		c.c.ops[opsHandleID] = retOps
-		c.c.cursorOps[c.cursorHandleID] = opsHandleID
+	// Reuse the cursor's matching operations or replace them.
+	if ops := c.ops; ops != nil && !ops.released.Load() && ops.handleID == opsHandleID && ops.name == name && ops.nodeType == nodeType {
+		return ops, nil
 	}
-
-	// Avoid accidentally returning an untyped nil.
-	if retOps == nil {
-		return nil, nil
+	if c.ops != nil {
+		c.ops.released.Store(true)
 	}
-
-	return retOps, nil
+	c.ops = newRemoteFSCursorOps(c, opsHandleID, nodeType, name)
+	return c.ops, nil
 }
 
 // Release releases the filesystem cursor.
@@ -207,9 +191,12 @@ func (c *remoteFSCursor) Release() {
 	}
 	c.c.mtx.Lock()
 	c.takeChangeChLocked()
+	c.c.forgetCursorLocked(c)
 	c.c.mtx.Unlock()
 
-	// The server may already have retired the cursor or the connection.
+	// Drop this cursor's reference; the server retires the handle once every
+	// cursor that received it has released. The server may already have
+	// retired the cursor or the connection.
 	_, _ = c.c.client.ReleaseFSCursor(c.c.ctx, &unixfs_rpc.ReleaseFSCursorRequest{
 		CursorHandleId: c.cursorHandleID,
 		ClientHandleId: c.c.clientHandleID,

@@ -3,6 +3,7 @@ package unixfs_rpc_client
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 
 	"github.com/s4wave/spacewave/db/unixfs"
@@ -27,13 +28,11 @@ type FSCursorClient struct {
 	clientHandleID uint64
 	// mtx guards the fields below.
 	mtx sync.Mutex
-	// cursors contains the mapping from remote cursor id to cursor.
-	cursors map[uint64]*remoteFSCursor
-	// ops contains the mapping from remote ops id to ops.
-	ops map[uint64]*remoteFSCursorOps
-	// cursorOps contains the mapping from remote cursor id to
-	// remote ops id.
-	cursorOps map[uint64]uint64
+	// cursors maps a remote cursor id to its live local cursors.
+	// The server returns one remote handle for repeated lookups of a path,
+	// and counts one reference per reply. Each reply gets its own local
+	// cursor, and each local cursor sends one release, so the counts match.
+	cursors map[uint64][]*remoteFSCursor
 }
 
 // BuildFSCursorClient constructs & initializes the FSCursorClient, starting the
@@ -92,12 +91,10 @@ func BuildFSCursorClient(rctx context.Context, client unixfs_rpc.SRPCFSCursorSer
 		cancel:         ctxCancel,
 		client:         client,
 		clientHandleID: clientHandleID,
-		cursors:        make(map[uint64]*remoteFSCursor, 1),
-		ops:            make(map[uint64]*remoteFSCursorOps),
-		cursorOps:      make(map[uint64]uint64),
+		cursors:        make(map[uint64][]*remoteFSCursor, 1),
 	}
 	fsc.remoteFSCursor = newRemoteFSCursor(fsc, rootCursorHandleID)
-	fsc.cursors[rootCursorHandleID] = fsc.remoteFSCursor
+	fsc.cursors[rootCursorHandleID] = []*remoteFSCursor{fsc.remoteFSCursor}
 	go fsc.execute(ctx, strm)
 
 	return fsc, nil
@@ -110,18 +107,15 @@ func (c *FSCursorClient) execute(ctx context.Context, strm unixfs_rpc.SRPCFSCurs
 		// Cancel the client lifetime before retiring its registered handles.
 		c.Release()
 
-		// Mark the registered operations and cursors released under the client lock.
+		// Mark the registered cursors and their operations released under the client lock.
 		c.mtx.Lock()
-		for _, ops := range c.ops {
-			ops.released.Store(true)
+		for _, cursors := range c.cursors {
+			for _, remoteCursor := range cursors {
+				remoteCursor.released.Store(true)
+				remoteCursor.takeChangeChLocked()
+			}
 		}
-		c.ops = make(map[uint64]*remoteFSCursorOps, 0)
-		for _, remoteCursor := range c.cursors {
-			remoteCursor.released.Store(true)
-			remoteCursor.takeChangeChLocked()
-		}
-		c.cursors = make(map[uint64]*remoteFSCursor, 0)
-		c.cursorOps = make(map[uint64]uint64, 0)
+		c.cursors = make(map[uint64][]*remoteFSCursor)
 		c.mtx.Unlock()
 
 		// Close the remote event stream after retiring the local handles.
@@ -159,49 +153,53 @@ func (c *FSCursorClient) handleCursorChange(ctx context.Context, ch *unixfs_rpc.
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
 
-	// Ignore events for cursors absent from the client registry.
-	cursor, ok := c.cursors[cursorHandleID]
-	if !ok {
-		return
-	}
-
-	// Retire the cursor and end the connection if its root went away.
+	// Retire every local cursor for a released remote handle; their
+	// operations follow them. End the connection if its root went away.
+	cursors := c.cursors[cursorHandleID]
 	if ch.Released {
-		cursor.released.Store(true)
 		delete(c.cursors, cursorHandleID)
-		if cursor == c.remoteFSCursor {
-			c.cancel()
-		}
-
-		// release associated ops object, if applicable.
-		opsID, opsOk := c.cursorOps[cursorHandleID]
-		if opsOk {
-			delete(c.cursorOps, cursorHandleID)
-			ops, opsOk := c.ops[opsID]
-			if opsOk {
-				ops.released.Store(true)
-				delete(c.ops, opsID)
+		for _, cursor := range cursors {
+			cursor.released.Store(true)
+			if cursor == c.remoteFSCursor {
+				c.cancel()
 			}
 		}
 	}
 
-	// Wake open listings and forward the change to cursor callbacks.
-	cursor.takeChangeChLocked()
-	if len(cursor.cbs) != 0 {
-		change := ch.ToFSCursorChange()
-		change.Cursor = cursor
-		cursor.cbs = cursor.cbs.CallCbs(change)
+	// Wake open listings and forward the change to each cursor's callbacks.
+	for _, cursor := range cursors {
+		cursor.takeChangeChLocked()
+		if len(cursor.cbs) != 0 {
+			change := ch.ToFSCursorChange()
+			change.Cursor = cursor
+			cursor.cbs = cursor.cbs.CallCbs(change)
+		}
 	}
 }
 
-// ingestCursorLocked ingests a FSCursor while mtx is locked.
+// ingestCursorLocked registers a local cursor for one remote reply carrying
+// cursorHandleID. Each call returns a new cursor, even for a handle already
+// held, because the server counts one reference per reply and each cursor
+// releases exactly one. Expects mtx is locked.
 func (c *FSCursorClient) ingestCursorLocked(cursorHandleID uint64) *remoteFSCursor {
-	retCursor, retCursorOk := c.c.cursors[cursorHandleID]
-	if !retCursorOk || retCursor.released.Load() {
-		retCursor = newRemoteFSCursor(c.c, cursorHandleID)
-		c.c.cursors[cursorHandleID] = retCursor
+	cursor := newRemoteFSCursor(c, cursorHandleID)
+	c.cursors[cursorHandleID] = append(c.cursors[cursorHandleID], cursor)
+	return cursor
+}
+
+// forgetCursorLocked removes a released local cursor from the registry.
+// Expects mtx is locked.
+func (c *FSCursorClient) forgetCursorLocked(cursor *remoteFSCursor) {
+	cursors := c.cursors[cursor.cursorHandleID]
+	idx := slices.Index(cursors, cursor)
+	if idx == -1 {
+		return
 	}
-	return retCursor
+	if len(cursors) == 1 {
+		delete(c.cursors, cursor.cursorHandleID)
+	} else {
+		c.cursors[cursor.cursorHandleID] = slices.Delete(cursors, idx, idx+1)
+	}
 }
 
 // Context ends when the cursor event stream closes or the client is released.

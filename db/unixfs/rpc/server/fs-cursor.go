@@ -69,8 +69,12 @@ type localFSCursor struct {
 	// name is the name of the entry traversed from parent via Lookup.
 	// set only if parent != 0.
 	name string
-	// clients contains the list of client IDs referencing this cursor
-	// location.
+	// clients holds one client ID per reference to this cursor: one per
+	// lookup or proxy reply that returned the handle. A client appears once
+	// for each such reply, and ReleaseFSCursor removes one entry.
+	// A handle is retired only after every lookup that returned it has been
+	// released, so a late release of one reply cannot retire the handle
+	// under another reply that the client still holds.
 	// these clients will receive notifications when the cursor changes.
 	clients []uint64
 	// cursor contains the FSCursor at this location.
@@ -123,12 +127,19 @@ type fsCursorClient struct {
 	txQueue []*unixfs_rpc.FSCursorChange
 	// pendingInvalidations records full invalidations already in txQueue.
 	pendingInvalidations map[uint64]struct{}
-	// cursors is the list of cursor IDs that the client is interested in.
+	// cursors holds one cursor ID per reference the client holds, matching
+	// the client's entries in each localFSCursor.clients.
 	cursors []uint64
 }
 
 // enqueueChange queues a change unless it is covered by an unsent invalidation.
 func (c *fsCursorClient) enqueueChange(ch *unixfs_rpc.FSCursorChange) bool {
+	// A client holding several references to a cursor is offered the same
+	// change once per reference, one after another under the service lock.
+	if n := len(c.txQueue); n != 0 && c.txQueue[n-1] == ch {
+		return false
+	}
+
 	// One full invalidation covers all directory changes before transmission.
 	if !ch.GetReleased() && ch.GetOffset() == 0 && ch.GetSize() == 0 {
 		id := ch.GetCursorHandleId()
@@ -444,12 +455,10 @@ func (f *FSCursorService) resolveFSCursorProxy(ctx context.Context, parentCursor
 					f.releaseFSCursorLocked(uint64(proxyHandleID), proxyCursor, nil) //nolint:gosec
 					parentCursor.proxyHandleID = nil
 				} else {
-					// the proxy cursor is good. add the
-					// client & return the cursor
-					if !slices.Contains(proxyCursor.clients, clientID) {
-						proxyCursor.clients = append(proxyCursor.clients, clientID)
-						clientObj.cursors = append(clientObj.cursors, uint64(proxyHandleID)) //nolint:gosec
-					}
+					// the proxy cursor is good. add a
+					// reference for this reply & return the cursor
+					proxyCursor.clients = append(proxyCursor.clients, clientID)
+					clientObj.cursors = append(clientObj.cursors, uint64(proxyHandleID)) //nolint:gosec
 					f.mtx.Unlock()
 					return proxyCursor.cursor, uint64(proxyHandleID), nil //nolint:gosec
 				}
@@ -489,9 +498,7 @@ func (f *FSCursorService) resolveFSCursorProxy(ctx context.Context, parentCursor
 			parentCursor.proxyHandleID = nil
 		} else {
 			*parentCursor.proxyHandleID = int64(retHandleID) //nolint:gosec
-			if !slices.Contains(clientObj.cursors, retHandleID) {
-				clientObj.cursors = append(clientObj.cursors, retHandleID)
-			}
+			clientObj.cursors = append(clientObj.cursors, retHandleID)
 		}
 
 		// signal to other watchers that the request is done
@@ -704,10 +711,9 @@ func (f *FSCursorService) resolveFSCursorLookup(
 				f.mtx.Unlock()
 				continue
 			} else {
-				if !slices.Contains(childCursor.clients, clientID) {
-					childCursor.clients = append(childCursor.clients, clientID)
-					clientObj.cursors = append(clientObj.cursors, childCursorID)
-				}
+				// add a reference for this reply
+				childCursor.clients = append(childCursor.clients, clientID)
+				clientObj.cursors = append(clientObj.cursors, childCursorID)
 				retCursor := childCursor.cursor
 				f.mtx.Unlock()
 				return retCursor, childCursorID, nil
@@ -744,11 +750,8 @@ func (f *FSCursorService) resolveFSCursorLookup(
 			return cursor, err
 		}, parentCursorHandleID, lookupName, clientID)
 
-		// clear the child if the request failed
-		// if err != nil {
-		// 	delete(parentCursor.children, lookupName)
-		// } else {
-		if err == nil && !slices.Contains(clientObj.cursors, retHandleID) {
+		// record the reply's reference on the client
+		if err == nil {
 			clientObj.cursors = append(clientObj.cursors, retHandleID)
 		}
 
@@ -761,7 +764,7 @@ func (f *FSCursorService) resolveFSCursorLookup(
 	}
 }
 
-// removeFSCursorRefLocked removes a client id from a cursor.
+// removeFSCursorRefLocked removes one reference held by a client on a cursor.
 // expects mtx is locked
 // expects that the client already knows this cursor was released (does not send a event).
 func (f *FSCursorService) removeFSCursorRefLocked(cursorHandleID, clientHandleID uint64, removeFromClient bool) error {
