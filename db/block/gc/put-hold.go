@@ -25,6 +25,9 @@ type PutHold struct {
 	// counts an absent child instead of refusing. A root onto a hidden
 	// block is still refused.
 	Partial bool
+	// DefaultAbsent sets the format 13 absent-walk-child policy for non-partial
+	// puts that do not declare a per-entry policy (default AbsentMissing).
+	DefaultAbsent AbsentPolicy
 }
 
 // requirePutsHeld refuses, counts or passes, as puts.Mode says, the born blocks

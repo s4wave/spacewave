@@ -62,7 +62,8 @@ func TestFormat13LiveWiringAndCopyReachable(t *testing.T) {
 			state.GetOpenEpoch(), state.GetHeldUpgrade().GetDone())
 	}
 
-	// Putting a block with an undeclared absent walk child must fail Missing.
+	// Putting a block with an absent walk child via direct.go records
+	// kindPending (parent-first put), while strict Land (AbsentMissing) refuses.
 	absentWalk, err := block.BuildBlockRef([]byte("f13-absent-walk"), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -72,15 +73,35 @@ func TestFormat13LiveWiringAndCopyReachable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = vol.PutBlockBatch(ctx, []*block.PutBatchEntry{{
+	if _, err := vol.PutBlockBatch(ctx, []*block.PutBatchEntry{{
 		Ref:       badRef,
 		Data:      badData,
 		Refs:      []*block.BlockRef{absentWalk},
 		RefsKnown: true,
-	}})
+	}}); err != nil {
+		t.Fatalf("parent-first PutBlockBatch with absent walk child: %v", err)
+	}
+	strictData := []byte("f13-parent-strict-missing")
+	strictRef, err := block.BuildBlockRef(strictData, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	strictAbsent, err := block.BuildBlockRef([]byte("f13-strict-absent"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = (collectorStore{v: vol}).Update(ctx, func(rec *block_gc.Records, blocks block.StoreOps) error {
+		_, landErr := block_gc.Land(ctx, rec, blocks, vol.now(), []*block.PutBatchEntry{{
+			Ref:       strictRef,
+			Data:      strictData,
+			Refs:      []*block.BlockRef{strictAbsent},
+			RefsKnown: true,
+		}}, block_gc.PutHold{Mode: block_gc.HeldOff, DefaultAbsent: block_gc.AbsentMissing})
+		return landErr
+	})
 	var missingErr *block_gc.MissingChildrenError
 	if !errors.As(err, &missingErr) {
-		t.Fatalf("expected MissingChildrenError for undeclared absent walk child, got %v", err)
+		t.Fatalf("expected MissingChildrenError under AbsentMissing, got %v", err)
 	}
 
 	// Putting a block with a held-only cross-bucket ref succeeds and keeps kindHeld.
@@ -142,7 +163,7 @@ func TestFormat13LiveWiringAndCopyReachable(t *testing.T) {
 		t.Fatalf("CopyStore destination format = %d (err=%v), want %d", rawVer, err, store_kvkey.FormatHeld)
 	}
 	dst := store_inmem.NewStore()
-	if err := CopyReachable(ctx, kv, dst, keys, CopyReachableOptions{}, nil); err != nil {
+	if err := CopyReachable(ctx, kv, dst, keys, CopyReachableOptions{AllowUnknown: true}, nil); err != nil {
 		t.Fatalf("CopyReachable from format 13: %v", err)
 	}
 	dstVer, err := readFormatVersion(ctx, dst, keys)

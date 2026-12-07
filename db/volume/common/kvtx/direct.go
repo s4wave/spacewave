@@ -318,7 +318,7 @@ func (v *Volume) heldByStage(ctx context.Context, rec *block_gc.Records, ref *bl
 // landMoves stores entries and moves the roots of each bucket in p in one
 // Land, as block_gc.Land describes, at the Volume's clock.
 func (v *Volume) landMoves(ctx context.Context, p *physicalTx, entries []*block.PutBatchEntry, moves ...block_gc.BucketRoots) ([]bool, error) {
-	puts := block_gc.PutHold{Mode: v.heldMode, Observed: v.observeNotHeld}
+	puts := block_gc.PutHold{Mode: v.heldMode, Observed: v.observeNotHeld, DefaultAbsent: block_gc.AbsentPending}
 	return block_gc.Land(ctx, p.rec, p.blocks, v.now(), entries, puts, moves...)
 }
 

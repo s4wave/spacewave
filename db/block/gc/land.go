@@ -234,16 +234,17 @@ func Land(
 		return nil, err
 	}
 	l := &lander{
-		rec:      rec,
-		blocks:   blocks,
-		state:    state,
-		logs:     state.GetAdoption() != Adoption_ADOPTION_UNADOPTED,
-		partial:  puts.Partial,
-		adopting: state.GetAdoption() == Adoption_ADOPTION_ADOPTING,
-		gen:      state.GetGeneration(),
-		now:      now.UnixMilli(),
-		born:     make(map[string]*bornBlock),
-		touched:  make(map[string]*block.PutBatchEntry),
+		rec:           rec,
+		blocks:        blocks,
+		state:         state,
+		logs:          state.GetAdoption() != Adoption_ADOPTION_UNADOPTED,
+		partial:       puts.Partial,
+		defaultAbsent: puts.DefaultAbsent,
+		adopting:      state.GetAdoption() == Adoption_ADOPTION_ADOPTING,
+		gen:           state.GetGeneration(),
+		now:           now.UnixMilli(),
+		born:          make(map[string]*bornBlock),
+		touched:       make(map[string]*block.PutBatchEntry),
 	}
 
 	// Check every root before writing anything.
@@ -382,7 +383,9 @@ type lander struct {
 	// the blocks it gives birth to and the roots it moves, as Adopt reads.
 	adopting bool
 	// gen is the Volume's generation, which decides the settle's barrier.
-	gen Generation
+	// defaultAbsent is PutHold.DefaultAbsent for format 13 walk children.
+	defaultAbsent AbsentPolicy
+	gen           Generation
 	// now is the Land's time in Unix milliseconds, against which a root's
 	// lease must be live.
 	now int64
@@ -1465,6 +1468,14 @@ func (l *lander) holdChildren(ctx context.Context) error {
 	return l.requireListed(ctx, outside, listed)
 }
 
+// absentPolicy returns the format 13 absent-walk-child policy for an entry.
+func (l *lander) absentPolicy(copied bool) AbsentPolicy {
+	if l.partial || copied {
+		return AbsentPeer
+	}
+	return l.defaultAbsent
+}
+
 // holdGainedHeld routes the walk and held-only children gained by parentKey
 // through Records.holdEdges on a format 13 store.
 func (l *lander) holdGainedHeld(ctx context.Context, parentKey, old, walkUnion, heldOnly []byte) error {
@@ -1492,10 +1503,7 @@ func (l *lander) holdGainedHeld(ctx context.Context, parentKey, old, walkUnion, 
 	for k := range l.born {
 		batchSet[k] = struct{}{}
 	}
-	absentPolicy := AbsentMissing
-	if l.partial {
-		absentPolicy = AbsentPeer
-	}
+	absentPolicy := l.absentPolicy(false)
 	edges := make([]EdgeIntent, 0, len(gainedWalk)+len(gainedHeld))
 	for _, ck := range gainedWalk {
 		if _, ok := l.born[string(ck)]; ok {
@@ -1541,10 +1549,7 @@ func (l *lander) holdRefilledHeld(ctx context.Context, parentKey []byte, childre
 	for k := range l.born {
 		batchSet[k] = struct{}{}
 	}
-	absentPolicy := AbsentMissing
-	if l.partial {
-		absentPolicy = AbsentPeer
-	}
+	absentPolicy := l.absentPolicy(false)
 
 	// Gather walk and deduplicated held-only edge intents.
 	var walkSet map[string]struct{}
@@ -1601,13 +1606,10 @@ func (l *lander) holdChildrenHeld(ctx context.Context) error {
 	for k := range l.born {
 		batchSet[k] = struct{}{}
 	}
-	absentPolicy := AbsentMissing
-	if l.partial {
-		absentPolicy = AbsentPeer
-	}
 
 	// Evaluate each born block's edges through holdEdges.
 	for _, b := range l.order {
+		absentPolicy := l.absentPolicy(b.copied)
 		includeHeld := !b.copied && len(b.held) != 0
 		if len(b.children) == 0 && !includeHeld {
 			continue
