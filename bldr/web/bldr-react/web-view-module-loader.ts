@@ -399,37 +399,47 @@ function isModuleFetchFailureMessage(message: string): boolean {
   )
 }
 
-// reloadForFailedModuleGraph reloads the document once when an import failed
-// although the root asset probe was live. The browser keeps a failed module
-// fetch in the document's module map, and the retry nonce changes only the
-// root URL, so a dependency that failed once fails every retry in this
-// document. Returns true when it started the reload.
+// reloadForFailedModuleGraph reloads the document once when a retried module
+// import failed to fetch. The browser keeps a failed module fetch in the
+// document's module map, so a module or dependency that failed once fails every
+// retry in this document, and only a fresh document fetches it again.
+//
+// A root script loaded through loadWebViewScriptModule reloads only when its
+// asset probe was live, since a missing or closed root fails after a reload
+// too; its guard clears when an import of it succeeds. Any other import, such
+// as a React.lazy chunk, has no probe, and React caches its rejection, so its
+// retry can never succeed in place: it reloads once per module URL per tab.
+// Returns true when it started the reload.
 export function reloadForFailedModuleGraph(
   error: unknown,
   reload: () => void = () => globalThis.location.reload(),
 ): boolean {
+  if (
+    !(error instanceof Error) ||
+    !isModuleFetchFailureMessage(error.message)
+  ) {
+    return false
+  }
+  let guard = error.message
   const record = globalThis.__bldrWebViewModuleImportError
-  if (!(error instanceof Error) || !record?.rootAsset) {
-    return false
-  }
-  if (record.message !== error.message) {
-    return false
-  }
-  if (!isModuleFetchFailureMessage(record.message)) {
-    return false
-  }
-  if (!record.rootAsset.ok || record.rootAsset.classification !== 'live') {
-    return false
+  if (record && error.message.includes(record.scriptPath)) {
+    if (record.message !== error.message) {
+      return false
+    }
+    if (!record.rootAsset?.ok || record.rootAsset.classification !== 'live') {
+      return false
+    }
+    guard = record.scriptPath
   }
   try {
     const storage = globalThis.sessionStorage
     if (!storage) {
       return false
     }
-    if (storage.getItem(moduleGraphReloadSessionKey) === record.scriptPath) {
+    if (storage.getItem(moduleGraphReloadSessionKey) === guard) {
       return false
     }
-    storage.setItem(moduleGraphReloadSessionKey, record.scriptPath)
+    storage.setItem(moduleGraphReloadSessionKey, guard)
   } catch {
     return false
   }

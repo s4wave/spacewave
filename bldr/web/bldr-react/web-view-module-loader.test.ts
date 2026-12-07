@@ -606,6 +606,31 @@ describe('reloadForFailedModuleGraph', () => {
     }
   })
 
+  it('reloads once for a lazy chunk the loader never saw', () => {
+    // React.lazy caches a rejected import, so the boundary's in-place retry
+    // rethrows it; only a fresh document fetches the chunk again.
+    const chunk = '/b/pa/spacewave-app/manifest/m/v/b/fe/DriveViewer-lazy.mjs'
+    sessionStorage.clear()
+    globalThis.__bldrWebViewModuleImportError = undefined
+    try {
+      const reload = vi.fn()
+      const failure = new TypeError(
+        `Failed to fetch dynamically imported module: ${chunk}`,
+      )
+      expect(reloadForFailedModuleGraph(failure, reload)).toBe(true)
+      expect(reloadForFailedModuleGraph(failure, reload)).toBe(false)
+      expect(reload).toHaveBeenCalledOnce()
+
+      // Errors other than a module fetch failure never reload.
+      expect(reloadForFailedModuleGraph(new Error('render'), reload)).toBe(
+        false,
+      )
+      expect(reload).toHaveBeenCalledOnce()
+    } finally {
+      sessionStorage.clear()
+    }
+  })
+
   it('does not reload when the root asset probe was not live', async () => {
     const scriptPath = '/b/pa/spacewave-app/v/app/App-graph-missing.mjs'
     sessionStorage.clear()
