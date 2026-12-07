@@ -184,9 +184,16 @@ func TestPendingStoreRunThrough(t *testing.T) {
 	kept(true, "C4", "R4")
 
 	// A removed held block leaves its references unknown, and counts as a
-	// forget.
+	// forget. The landed pin moved to the inner store, so pin a kept root
+	// that has not landed.
+	tr.add(t, "R5", "C4")
+	put(ps, "R5")
+	release5, err := ps.PinRoot(ctx, tr.ref("R5"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	forgets := ps.Forgets()
-	if err := ps.RmBlock(ctx, tr.ref("R4")); err != nil {
+	if err := ps.RmBlock(ctx, tr.ref("R5")); err != nil {
 		t.Fatal(err)
 	}
 	if err := ps.ListStoredFrontier(func(*block.BlockRef) error { return nil }); !errors.Is(err, block.ErrHeldUnknown) {
@@ -195,6 +202,7 @@ func TestPendingStoreRunThrough(t *testing.T) {
 	if ps.Forgets() == forgets {
 		t.Fatal("RmBlock did not count a forget")
 	}
+	release5()
 	release()
 	ps.Sweep(nil, ps.SweepMark())
 	frontier()
@@ -588,19 +596,19 @@ func TestPendingStoreRunThrough(t *testing.T) {
 		t.Fatalf("audit found live blocks at risk: queued=%d undercount=%d", audit.LiveQueued, audit.Undercount)
 	}
 
-	// A pin and its release on a kept tree allocate the same over 1x and
-	// 10x kept blocks: the pin holds the root alone and walks nothing under
-	// the lock every put and lookup waits on.
+	// A repeat pin and its release on a pinned kept tree allocate the same
+	// over 1x and 10x kept blocks: it shares the first pin's hold and walks
+	// nothing under the lock every put and lookup waits on.
 	pin1, pin10 := measureKeptPin(t, f.store, 1000), measureKeptPin(t, f.store, 10000)
-	t.Logf("kept pin: %v allocations over 1x blocks, %v over 10x", pin1, pin10)
+	t.Logf("repeat kept pin: %v allocations over 1x blocks, %v over 10x", pin1, pin10)
 	if pin10 > pin1+2 {
-		t.Fatalf("a pin of a kept tree of 10x blocks made %v allocations, of 1x %v", pin10, pin1)
+		t.Fatalf("a repeat pin of a kept tree of 10x blocks made %v allocations, of 1x %v", pin10, pin1)
 	}
 }
 
 // measureKeptPin keeps a tree of n blocks, four children per block, in a
-// PendingStore over store, and returns the allocations of a pin and release
-// of its root.
+// PendingStore over store, pins its root, and returns the allocations of a
+// second pin and release of the root.
 func measureKeptPin(t *testing.T, store block.StoreOps, n int) float64 {
 	// Keep the tree, built from its leaves up.
 	t.Helper()
@@ -623,8 +631,13 @@ func measureKeptPin(t *testing.T, store block.StoreOps, n int) float64 {
 		t.Fatal(err)
 	}
 
-	// Pin and release its root.
+	// Pin its root, then pin and release it again.
 	root := entries[0].Ref
+	first, err := ps.PinRoot(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first()
 	return testing.AllocsPerRun(20, func() {
 		release, err := ps.PinRoot(ctx, root)
 		if err != nil {
@@ -738,13 +751,178 @@ func TestPendingStorePinOutlivesLanding(t *testing.T) {
 	f.collect(t)
 	readable("pinned after its landing", true, "R2", "C2", "S")
 
-	// Once the pins end, a sweep and a collection free both Worlds.
+	// A pin on a kept World R3 that never lands holds the stored child S3
+	// after the only root on S3 moves off it.
+	tr.add(t, "S3")
+	put("S3")
+	move("pin-old3", tr.ref("S3"), nil)
+	tr.add(t, "R3", "S3")
+	put("R3")
+	third, err := ps.PinRoot(ctx, tr.ref("R3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	move("pin-old3", nil, tr.ref("S3"))
+	ps.Sweep(nil, ps.SweepMark())
+	f.collect(t)
+	readable("pinned and never landed", true, "R3", "S3")
+
+	// Once the pins end, a sweep and a collection free every World.
 	release()
 	second()
+	third()
 	ps.Sweep(nil, ps.SweepMark())
 	ps.Sweep(nil, ps.SweepMark())
 	f.collect(t)
-	readable("after the pins end", false, "R", "C", "R2", "C2", "S")
+	readable("after the pins end", false, "R", "C", "R2", "C2", "S", "R3", "S3")
+}
+
+// afterRoots runs after, when set, once each root move it passes on returns,
+// and fails each pin with pinErr, when set.
+type afterRoots struct {
+	leasedStore
+	// after runs once the next root moves return.
+	after func()
+	// pinErr, when set, fails each PinRoot.
+	pinErr error
+}
+
+// SetRoots moves the roots, then runs after.
+func (a *afterRoots) SetRoots(ctx context.Context, entries []*block.PutBatchEntry, roots []block.NamedRoot) error {
+	err := a.leasedStore.SetRoots(ctx, entries, roots)
+	if a.after != nil {
+		a.after()
+	}
+	return err
+}
+
+// PinRoot fails with pinErr when set, or pins the root.
+func (a *afterRoots) PinRoot(ctx context.Context, ref *block.BlockRef) (func(), error) {
+	if a.pinErr != nil {
+		return nil, a.pinErr
+	}
+	return a.leasedStore.PinRoot(ctx, ref)
+}
+
+// TestPendingStorePinRacesLanding tries to make a landing forget a kept block
+// that a pin taken while the landing drops its tree reaches: R, never landed,
+// references C, which lands at the end of a large tree under L. The pin on R
+// arrives once the landing's root move returned, while the landing forgets
+// the tree slice by slice, so whichever slice holds C, R's pin must keep C
+// readable after L moves off and the Volume collects.
+func TestPendingStorePinRacesLanding(t *testing.T) {
+	f := newVolumeFixture(t)
+	ctx := t.Context()
+	hooked := &afterRoots{leasedStore: f.store.(leasedStore)}
+	ps := block.NewPendingStore(hooked, 64<<20)
+	tr := pendingTree{}
+
+	// Build a chain of many blocks, then L over it and C, and R over C.
+	const n = 20000
+	entries := make([]*block.PutBatchEntry, 0, n+3)
+	var prev []string
+	for i := range n {
+		name := "B" + strconv.Itoa(i)
+		entries = append(entries, tr.add(t, name, prev...))
+		prev = []string{name}
+	}
+	entries = append(entries, tr.add(t, "C"), tr.add(t, "L", prev[0], "C"), tr.add(t, "R", "C"))
+	if _, err := ps.PutBlockBatch(ctx, entries); err != nil {
+		t.Fatal(err)
+	}
+
+	// Land L, pinning R once the move returns.
+	pinned := make(chan error, 1)
+	var release func()
+	hooked.after = func() {
+		hooked.after = nil
+		go func() {
+			var err error
+			release, err = ps.PinRoot(ctx, tr.ref("R"))
+			pinned <- err
+		}()
+	}
+	if err := ps.SetRoots(ctx, nil, []block.NamedRoot{{Name: "race", Ref: tr.ref("L")}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-pinned; err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+
+	// Move L off and collect. The pin still reads C.
+	if err := ps.SetRoots(ctx, nil, []block.NamedRoot{{Name: "race", Previous: tr.ref("L")}}); err != nil {
+		t.Fatal(err)
+	}
+	ps.Sweep(nil, ps.SweepMark())
+	f.collect(t)
+	for _, name := range []string{"R", "C"} {
+		if _, found, err := ps.GetBlock(ctx, tr.ref(name)); err != nil || !found {
+			t.Fatalf("pinned block %s found=%v err=%v", name, found, err)
+		}
+	}
+}
+
+// TestPendingStorePinFailsOnInnerError tries to make a pin on a kept World a
+// landing stored succeed without holding its stored child when the inner
+// store's pin fails for a reason other than a missing block: PinRoot must
+// return the failure, or else hold every block the World reaches through the
+// root moves and the collection that follow.
+func TestPendingStorePinFailsOnInnerError(t *testing.T) {
+	f := newVolumeFixture(t)
+	ctx := t.Context()
+	hooked := &afterRoots{leasedStore: f.store.(leasedStore)}
+	ps := block.NewPendingStore(hooked, 1<<20)
+	ps.SetKeepStagedMaxBytes(1 << 20)
+	tr := pendingTree{}
+	move := func(name string, ref, prev *block.BlockRef) {
+		t.Helper()
+		if err := ps.SetRoots(ctx, nil, []block.NamedRoot{{Name: name, Ref: ref, Previous: prev}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// S is stored under its own root. R over S is kept by a stage and lands,
+	// so it stays in memory marked stored.
+	tr.add(t, "S")
+	if _, err := ps.PutBlockBatch(ctx, []*block.PutBatchEntry{tr["S"]}); err != nil {
+		t.Fatal(err)
+	}
+	move("base", tr.ref("S"), nil)
+	stage, releaseStage, err := ps.OpenStage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseStage()
+	tr.add(t, "R", "S")
+	if _, err := stage.PutBlockBatch(ctx, []*block.PutBatchEntry{tr["R"]}); err != nil {
+		t.Fatal(err)
+	}
+	move("land", tr.ref("R"), nil)
+
+	// Pin R while the inner store's pins fail with an unavailable store.
+	hooked.pinErr = block.ErrUnavailable
+	release, err := ps.PinRoot(ctx, tr.ref("R"))
+	hooked.pinErr = nil
+	if err != nil {
+		if !errors.Is(err, block.ErrUnavailable) {
+			t.Fatalf("pin failed with %v, want the inner store's failure", err)
+		}
+		return
+	}
+	defer release()
+
+	// A pin that succeeded holds R's tree after every other holder lets go.
+	releaseStage()
+	move("land", nil, tr.ref("R"))
+	move("base", nil, tr.ref("S"))
+	ps.Sweep(nil, ps.SweepMark())
+	f.collect(t)
+	for _, name := range []string{"R", "S"} {
+		if _, found, err := ps.GetBlock(ctx, tr.ref(name)); err != nil || !found {
+			t.Fatalf("pinned block %s found=%v err=%v", name, found, err)
+		}
+	}
 }
 
 // TestPendingStoreSpillStages tries to make a root move through a second

@@ -225,15 +225,16 @@ func (s *PendingStore) reachSliced(roots []*BlockRef, stopFlushed bool) (out []*
 	return out, keys, stopped
 }
 
-// dropSliced forgets the kept blocks with keys, dropSlice at a time. It
-// walks the memory pins' trees once, before the first slice.
-func (s *PendingStore) dropSliced(keys []pendingKey) {
-	reached := s.pinnedReach()
+// dropSliced forgets the kept blocks with keys, dropSlice at a time, and
+// returns the memory pins on the roots among them that drop found.
+func (s *PendingStore) dropSliced(keys []pendingKey) []*pendingPin {
+	var landed []*pendingPin
 	for len(keys) != 0 {
 		n := min(len(keys), dropSlice)
-		s.drop(keys[:n], reached)
+		landed = append(landed, s.drop(keys[:n])...)
 		keys = keys[n:]
 	}
+	return landed
 }
 
 // unflushed returns the entries of tree, with keys, no open Flush stored.
