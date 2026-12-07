@@ -486,13 +486,14 @@ function SessionCard(props: {
       row={accountRowState(meta, editor.state)}
       sessionIndex={sessionIndex}
       title={accountTitle(meta, sessionIndex)}
-      subtitle={accountDescription(meta, sessionIndex)}
-      cloud={meta?.providerId === 'spacewave'}
-      linked={meta?.providerId === 'local' && !!meta?.cloudAccountId}
-      inactive={
+      subtitle={[
+        accountDescription(meta),
         props.accountStatus ===
-        ProviderAccountStatus.ProviderAccountStatus_DORMANT
-      }
+          ProviderAccountStatus.ProviderAccountStatus_DORMANT && 'inactive',
+      ]
+        .filter(Boolean)
+        .join(' · ')}
+      linked={meta?.providerId === 'local' && !!meta?.cloudAccountId}
       editor={editor}
       onSelect={handleSelect}
     />

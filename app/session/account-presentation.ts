@@ -21,41 +21,37 @@ export function accountName(
 }
 
 // accountTitle returns the account label shown by selection surfaces. An
-// unnamed local account is labeled by when it was created.
+// unnamed account is labeled by its kind, and accountDescription tells two
+// such accounts apart by when they were created.
 export function accountTitle(
   metadata: SessionMetadata | null | undefined,
   sessionIndex: number,
 ): string {
   const name = accountName(metadata)
   if (name) return name
-  if (metadata?.createdAt) {
-    return `Local account, created ${accountCreatedLabel(metadata.createdAt)}`
-  }
-  return `Session ${sessionIndex}`
+  if (!metadata) return `Session ${sessionIndex}`
+  return metadata.providerId === 'spacewave' ? 'Cloud account' : 'Local account'
 }
 
-// accountDescription returns the account identity detail shown by selection surfaces.
+// accountDescription returns the detail line shown under accountTitle: the
+// provider, then what tells the account apart, such as its cloud username or
+// when an unnamed account was created, and whether a local account was
+// created with a cloud identity.
 export function accountDescription(
   metadata: SessionMetadata | null | undefined,
-  sessionIndex: number,
 ): string {
   const isCloudProvider = metadata?.providerId === 'spacewave'
-  const providerLabel =
-    metadata?.providerDisplayName || (isCloudProvider ? 'Cloud' : 'Local')
-  const title = accountTitle(metadata, sessionIndex)
-
-  if (
-    isCloudProvider &&
-    metadata?.cloudEntityId &&
-    metadata.cloudEntityId !== title
-  ) {
-    return `${providerLabel} · ${metadata.cloudEntityId}`
+  const name = accountName(metadata)
+  const parts = [
+    metadata?.providerDisplayName || (isCloudProvider ? 'Cloud' : 'Local'),
+  ]
+  const entity = metadata?.cloudEntityId
+  if (isCloudProvider && entity && entity !== name) parts.push(entity)
+  if (!name && metadata?.createdAt) {
+    parts.push(`created ${accountCreatedLabel(metadata.createdAt)}`)
   }
-  if (!isCloudProvider && !accountName(metadata)) {
-    const accountId = metadata?.providerAccountId ?? ''
-    return [providerLabel, `Session ${sessionIndex}`, accountId.slice(-6)]
-      .filter(Boolean)
-      .join(' · ')
+  if (!isCloudProvider && metadata?.cloudAccountId) {
+    parts.push('linked to cloud')
   }
-  return providerLabel
+  return parts.join(' · ')
 }

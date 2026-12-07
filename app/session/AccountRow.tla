@@ -26,7 +26,7 @@ Nameable == kind = "local"
 
 \* Loading: the row shows the session number and can still be picked.
 \* Named: the name, with a pencil to rename a local account.
-\* Unnamed local: its creation time and account id suffix, with Name.
+\* Unnamed local: "Local account" and its creation time, with Name.
 \* Locked: an unnamed PIN account, with a lock that says it is named after
 \* unlocking. Editing, Saving and Save failed show the field in the row.
 Shown(p) ==

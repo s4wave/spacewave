@@ -13,12 +13,12 @@ interface AccountRowFixture {
   row: AccountRowState
   title: string
   subtitle: string
-  cloud?: boolean
+  linked?: boolean
   changed?: boolean
 }
 
-const unnamedTitle = 'Local account, created Nov 4, 2026, 3:12 PM'
-const unnamedSubtitle = 'Local · Session 2 · 9xQe4T'
+const unnamedTitle = 'Local account'
+const unnamedSubtitle = 'Local · created Nov 4, 2026, 3:12 PM'
 
 // fixtures lists every row state AccountRow.tla reaches.
 const fixtures: AccountRowFixture[] = [
@@ -33,7 +33,19 @@ const fixtures: AccountRowFixture[] = [
     row: { kind: 'named', renamable: false },
     title: 'alice',
     subtitle: 'Cloud',
-    cloud: true,
+  },
+  {
+    label: 'Inactive cloud account',
+    row: { kind: 'named', renamable: false },
+    title: 'bob',
+    subtitle: 'Cloud · inactive',
+  },
+  {
+    label: 'Linked local account',
+    row: { kind: 'named', renamable: true },
+    title: 'Travel laptop',
+    subtitle: 'Local · linked to cloud',
+    linked: true,
   },
   {
     label: 'Named',
@@ -50,8 +62,8 @@ const fixtures: AccountRowFixture[] = [
   {
     label: 'Locked: named after unlocking',
     row: { kind: 'locked' },
-    title: 'Local account, created Oct 30, 2026, 9:41 AM',
-    subtitle: 'Local · Session 4 · Lk2v7P',
+    title: 'Local account',
+    subtitle: 'Local · created Oct 30, 2026, 9:41 AM',
   },
   {
     label: 'Editing the name',
@@ -114,9 +126,7 @@ export function AccountRowsDebug() {
               sessionIndex={0}
               title={fixture.title}
               subtitle={fixture.subtitle}
-              cloud={!!fixture.cloud}
-              linked={false}
-              inactive={false}
+              linked={!!fixture.linked}
               editor={fixtureEditor(fixture.row, !!fixture.changed)}
               onSelect={() => {}}
             />

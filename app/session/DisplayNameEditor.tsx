@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useReducer } from 'react'
-import { LuSave, LuX } from 'react-icons/lu'
 
-import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
+import { Button } from '@s4wave/web/ui/button.js'
 import { Input } from '@s4wave/web/ui/input.js'
 
 // DisplayNameEditState is the lifecycle of one display name edit. Every state
@@ -131,8 +130,9 @@ export function DisplayNameForm(props: {
   const saving = state.kind === 'saving'
   return (
     <div className="min-w-0 flex-1">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Input
+          className="min-w-40 flex-1"
           id={props.inputId}
           value={state.draft}
           ref={focusField}
@@ -155,26 +155,28 @@ export function DisplayNameForm(props: {
           aria-label={props.label}
           variant="displayName"
         />
-        <DashboardButton
-          icon={<LuSave aria-hidden className="size-3" />}
-          onClick={(e) => {
-            e.stopPropagation()
-            editor.save()
-          }}
-          disabled={!editor.changed || saving}
-        >
-          {saving ? 'Saving…' : 'Save'}
-        </DashboardButton>
-        <DashboardButton
-          icon={<LuX aria-hidden className="size-3" />}
-          onClick={(e) => {
-            e.stopPropagation()
-            editor.cancel()
-          }}
-          disabled={saving}
-        >
-          Cancel
-        </DashboardButton>
+        <div className="ml-auto flex gap-2">
+          <Button
+            className="min-w-22"
+            onClick={(e) => {
+              e.stopPropagation()
+              editor.save()
+            }}
+            disabled={!editor.changed || saving}
+          >
+            {saving ? 'Saving…' : 'Save'}
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={(e) => {
+              e.stopPropagation()
+              editor.cancel()
+            }}
+            disabled={saving}
+          >
+            Cancel
+          </Button>
+        </div>
       </div>
       {state.kind === 'failed' && (
         <div className="text-destructive mt-1 text-xs" role="alert">

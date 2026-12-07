@@ -37,17 +37,16 @@ export function accountRowState(
   return local && pin ? { kind: 'locked' } : { kind: 'unnamed' }
 }
 
-// AccountRow renders one account in the session picker: a button that picks
-// the account and the naming action its state allows, or the name field while
-// a name is edited. editor drives the field and must match row.
+// AccountRow renders one account in the session picker: the whole card picks
+// the account, and the naming action its state allows sits before the
+// chevron; while a name is edited the card holds the name field instead.
+// editor drives the field and must match row.
 export function AccountRow(props: {
   row: AccountRowState
   sessionIndex: number
   title: string
   subtitle: string
-  cloud: boolean
   linked: boolean
-  inactive: boolean
   editor: DisplayNameEditor
   onSelect: () => void
 }) {
@@ -73,58 +72,44 @@ export function AccountRow(props: {
     )
   }
 
+  // The select button's ::after covers the card, so a click anywhere outside
+  // the naming action picks the account. The action sits above it.
   return (
     <div
       data-testid="session-card"
       data-session-index={props.sessionIndex || ''}
       className={cn(
-        'border-foreground/10 flex items-center rounded-lg border pr-2',
+        'border-foreground/10 hover:bg-foreground/5 has-[[data-row-select]:focus-visible]:ring-ring/50 relative flex items-center gap-3 rounded-lg border py-3 pr-3 pl-4 transition-colors has-[[data-row-select]:focus-visible]:ring-2',
         props.linked && 'opacity-50',
       )}
     >
-      <button
-        type="button"
-        onClick={props.onSelect}
-        className="hover:bg-foreground/5 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-4 py-3 text-left transition-colors"
-      >
-        <AccountIcon />
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="text-foreground truncate text-sm font-medium">
-              {props.title}
-            </span>
-            {props.cloud && (
-              <span className="bg-brand/15 text-brand micro-nine rounded-full px-1.5 py-0.5 font-semibold tracking-wider uppercase">
-                Cloud
-              </span>
-            )}
-            {props.linked && (
-              <span className="text-foreground-alt/80 micro-ten rounded-full px-1.5 py-0.5 font-medium">
-                (linked)
-              </span>
-            )}
-            {props.inactive && (
-              <span className="bg-foreground/6 text-foreground-alt/75 micro-ten rounded-full px-1.5 py-0.5 font-medium">
-                (Inactive)
-              </span>
-            )}
-          </div>
-          <div className="text-foreground-alt/60 truncate text-xs">
+      <AccountIcon />
+      <div className="min-w-0 flex-1">
+        <button
+          type="button"
+          data-row-select
+          onClick={props.onSelect}
+          className="block w-full min-w-0 text-left outline-none after:absolute after:inset-0 after:rounded-lg"
+        >
+          <span className="text-foreground block truncate text-sm font-medium">
+            {props.title}
+          </span>
+          <span className="text-foreground-alt/60 block truncate text-xs">
             {props.subtitle}
-          </div>
-        </div>
-        <LuChevronRight
-          aria-hidden
-          className="text-foreground-alt/40 size-4 shrink-0"
-        />
-      </button>
-      <div className="flex w-20 shrink-0 justify-end">
+          </span>
+        </button>
+      </div>
+      <div className="relative shrink-0 empty:hidden">
         <AccountRowAction
           row={row}
           title={props.title}
           onName={props.editor.start}
         />
       </div>
+      <LuChevronRight
+        aria-hidden
+        className="text-foreground-alt/40 size-4 shrink-0"
+      />
     </div>
   )
 }
