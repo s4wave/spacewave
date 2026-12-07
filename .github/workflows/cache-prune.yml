@@ -1,0 +1,32 @@
+name: Prune Actions caches
+
+# Hourly, delete cache entries no job will restore again (see
+# scripts/ci-prune-caches.ts), so per-run and per-revision keys do not fill the
+# 10 GB quota and make LRU eviction drop the nightly's build caches.
+on:
+  schedule:
+    - cron: '37 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: cache-prune
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Delete stale cache entries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/ci-prune-caches.ts
