@@ -103,9 +103,11 @@ func (c *CloudBlockStoreForwarder) Execute(ctx context.Context) error {
 		// Serve the request through a read-through store on the mounted cursor.
 		var handled bool
 		err := c.access(stream.Context(), nil, func(cursor *bucket_lookup.Cursor) error {
-			// Invoke the block store handler over the read-only store.
+			// Invoke the block store handler over the read-only store. A
+			// stored existence check asks the cursor's raw bucket, beneath
+			// any store that keeps blocks in memory.
 			readOnly := block_store.NewStoreReadThrough(func() block.StoreOps { return cursor.GetBlockStore() }, nil, nil)
-			handler := block_rpc.NewSRPCBlockStoreHandler(block_rpc_server.NewBlockStore(readOnly), serviceID)
+			handler := block_rpc.NewSRPCBlockStoreHandler(block_rpc_server.NewKeepingBlockStore(readOnly, cursor.GetRawBucket()), serviceID)
 			var err error
 			handled, err = handler.InvokeMethod(requestService, method, stream)
 			return err

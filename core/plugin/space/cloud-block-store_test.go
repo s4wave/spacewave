@@ -19,6 +19,8 @@ import (
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	plugin_host_configset "github.com/s4wave/spacewave/bldr/plugin/host/configset"
 	"github.com/s4wave/spacewave/db/block"
+	block_rpc "github.com/s4wave/spacewave/db/block/rpc"
+	block_rpc_client "github.com/s4wave/spacewave/db/block/rpc/client"
 	block_store_inmem "github.com/s4wave/spacewave/db/block/store/inmem"
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
@@ -118,7 +120,14 @@ func TestRunCloudBlockStoreForwardingExposesHostBucket(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifestObjRef := &bucket.ObjectRef{BucketId: bucketID, RootRef: manifestRootRef}
-	mountedCursor := bucket_lookup.NewCursor(ctx, pluginBus, le, nil, store, nil, nil,
+	// The mounted cursor reads through pages that keep blocks in memory, as a
+	// Space's do, so one block is readable but not yet stored.
+	pages := block.NewPendingStore(store, 1<<20)
+	keptRef, _, err := pages.PutBlock(ctx, []byte("kept, not stored"), &block.PutOpts{RefsKnown: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mountedCursor := bucket_lookup.NewCursor(ctx, pluginBus, le, nil, pages, nil, nil,
 		&bucket.BucketOpArgs{BucketId: bucketID}, nil)
 	defer mountedCursor.Release()
 
@@ -136,6 +145,19 @@ func TestRunCloudBlockStoreForwardingExposesHostBucket(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer forwarderRef()
+
+	// The forwarded service reads the kept block but does not prove it stored.
+	serviceClient := srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(bifrost_rpc.NewInvoker(pluginBus, bldr_plugin.HostServerID("default"), true))))
+	forwarded := block_rpc_client.NewBlockStore(block_rpc.NewSRPCBlockStoreClientWithServiceID(serviceClient, cloudBlockStoreServiceID("space/spacewave/acct/space")), 0, true)
+	if found, err := forwarded.GetBlockExists(ctx, keptRef); err != nil || !found {
+		t.Fatalf("forwarded read found kept block = %v, %v; want true", found, err)
+	}
+	for _, check := range []*block.BlockRef{keptRef, ref} {
+		want := check == ref
+		if found, err := block.StoredStore(forwarded).GetBlockExists(ctx, check); err != nil || found != want {
+			t.Errorf("forwarded stored check of %s = %v, %v; want %v", check.MarshalString(), found, err, want)
+		}
+	}
 
 	// Resolve the forwarded bucket on the host bus.
 	hostBucket, _, hostBucketRef, err := bucket.ExBuildBucketAPI(ctx, hostBus, false, bucketID, bucketID, nil)
