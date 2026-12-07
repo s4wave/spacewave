@@ -119,7 +119,7 @@ func TestGoScriptOfflineStartup(t *testing.T) {
 	if err := page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Next", Exact: new(true)}).Click(); err != nil {
 		t.Fatal(err)
 	}
-	if err := page.GetByPlaceholder("Enter repository name...").Fill("Offline repository"); err != nil {
+	if err := page.GetByLabel("Repository name").Fill("Offline repository"); err != nil {
 		t.Fatal(err)
 	}
 	if err := page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Create", Exact: new(true)}).Click(); err != nil {

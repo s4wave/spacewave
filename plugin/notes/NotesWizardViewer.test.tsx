@@ -44,21 +44,19 @@ vi.mock('@s4wave/app/wizard/useWizardState.js', () => ({
 vi.mock('@s4wave/app/wizard/WizardShell.js', () => ({
   WizardShell: ({
     title,
-    canFinalize,
-    onFinalize,
+    action,
     finish,
   }: {
     title: React.ReactNode
-    canFinalize?: boolean
-    onFinalize: () => void
+    action: WizardAction
     finish: WizardFinishState
   }) => (
     <>
       <button
         type="button"
         aria-label="create"
-        disabled={!canFinalize}
-        onClick={onFinalize}
+        disabled={action.kind !== 'finish' || !action.ready}
+        onClick={action.kind === 'finish' ? action.onFinish : undefined}
       >
         {title}
       </button>
@@ -81,6 +79,7 @@ vi.mock('@s4wave/web/ui/loading/LoadingCard.js', () => ({
 }))
 
 import type { WizardFinishState } from '@s4wave/app/wizard/wizard-finish.js'
+import type { WizardAction } from '@s4wave/app/wizard/WizardShell.js'
 import {
   wizardTestWorld,
   type WizardTestWorld,

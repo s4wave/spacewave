@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { V86Image } from '@s4wave/sdk/vm/v86.pb.js'
 import { V86WizardConfig } from '@s4wave/sdk/vm/v86-wizard.pb.js'
 
+import type { CdnV86Catalog } from '../vm/useCdnV86Catalog.js'
 import { V86SourceStep } from './V86SourceStep.js'
 
 afterEach(cleanup)
@@ -18,6 +19,17 @@ function retryOn(title: string): HTMLElement {
   }
   if (!el) throw new Error('no Retry near ' + title)
   return within(el).getByRole('button', { name: 'Retry' })
+}
+
+// readyCatalog is a catalog that has listed one published image.
+const readyCatalog: CdnV86Catalog = {
+  status: 'ready',
+  entries: [
+    {
+      objectKey: 'v86image-default',
+      image: V86Image.create({ name: 'Aperture Linux', version: 'r1' }),
+    },
+  ],
 }
 
 // partialImages is the first page of a listing still being read.
@@ -43,7 +55,8 @@ describe('V86SourceStep', () => {
           },
         ]}
         onSelectInSpace={() => {}}
-        onOpenCatalog={() => {}}
+        catalog={readyCatalog}
+        onSelectCatalog={() => {}}
       />,
     )
 
@@ -66,13 +79,13 @@ describe('V86SourceStep', () => {
         pending
         waiting="images"
         onSelectInSpace={() => {}}
-        onOpenCatalog={() => {}}
+        catalog={readyCatalog}
+        onSelectCatalog={() => {}}
       />,
     )
 
     expect(screen.getByText('Alpine')).toBeTruthy()
     expect(screen.getByText('Looking for VM images in this Space')).toBeTruthy()
-    expect(screen.queryByText('Add image from catalog')).toBeNull()
   })
 
   it('names the VM listing when only it is still read', () => {
@@ -84,7 +97,8 @@ describe('V86SourceStep', () => {
         pending
         waiting="vms"
         onSelectInSpace={() => {}}
-        onOpenCatalog={() => {}}
+        catalog={readyCatalog}
+        onSelectCatalog={() => {}}
       />,
     )
 
@@ -107,7 +121,8 @@ describe('V86SourceStep', () => {
           retry,
         }}
         onSelectInSpace={() => {}}
-        onOpenCatalog={() => {}}
+        catalog={readyCatalog}
+        onSelectCatalog={() => {}}
       />,
     )
 
@@ -115,7 +130,7 @@ describe('V86SourceStep', () => {
       screen.getByText('This list may be out of date: stream reset'),
     ).toBeTruthy()
     expect(screen.getByText('Alpine')).toBeTruthy()
-    expect(screen.getByText('Add image from catalog')).toBeTruthy()
+    expect(screen.getByText('Aperture Linux (r1)')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     expect(retry).toHaveBeenCalledOnce()
   })
@@ -143,7 +158,8 @@ describe('V86SourceStep', () => {
           },
         ]}
         onSelectInSpace={() => {}}
-        onOpenCatalog={() => {}}
+        catalog={readyCatalog}
+        onSelectCatalog={() => {}}
       />,
     )
 
@@ -162,5 +178,44 @@ describe('V86SourceStep', () => {
     expect(retryImages).not.toHaveBeenCalled()
     await user.click(retryOn('Could not read the VM images in this Space'))
     expect(retryImages).toHaveBeenCalledOnce()
+  })
+
+  it('lists the catalog inline and picks an image from it', async () => {
+    const user = userEvent.setup()
+    const onSelectCatalog = vi.fn()
+    render(
+      <V86SourceStep
+        cfg={V86WizardConfig.create()}
+        existingDefault={undefined}
+        inSpaceImages={[]}
+        pending={false}
+        catalog={readyCatalog}
+        onSelectInSpace={() => {}}
+        onSelectCatalog={onSelectCatalog}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: /Aperture Linux/ }))
+    expect(onSelectCatalog).toHaveBeenCalledWith('v86image-default')
+  })
+
+  it('shows a failed catalog with Retry', async () => {
+    const user = userEvent.setup()
+    const retry = vi.fn()
+    render(
+      <V86SourceStep
+        cfg={V86WizardConfig.create()}
+        existingDefault={undefined}
+        inSpaceImages={[]}
+        pending={false}
+        catalog={{ status: 'failed', error: new Error('offline'), retry }}
+        onSelectInSpace={() => {}}
+        onSelectCatalog={() => {}}
+      />,
+    )
+
+    expect(screen.getByText('Image catalog unavailable')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(retry).toHaveBeenCalledOnce()
   })
 })

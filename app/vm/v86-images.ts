@@ -1,16 +1,9 @@
-import type { Root } from '@s4wave/sdk/root/root.js'
-import type { Space } from '@s4wave/sdk/space/space.js'
 import { V86Image } from '@s4wave/sdk/vm/v86.pb.js'
 import { V86ImageTypeID } from '@s4wave/sdk/vm/v86_typeid.pb.js'
-import { listObjectsWithType } from '@s4wave/sdk/world/types/types.js'
 import type { EntityDecoder, KeyedSet } from '@s4wave/sdk/world/entity-set.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 
-import { mountCdnImageSpace } from './cdn-image-space.js'
-import {
-  compareV86ImageNewestFirst,
-  isDefaultV86Image,
-} from './v86-wizard-config.js'
+import { compareV86ImageNewestFirst } from './v86-wizard-config.js'
 
 // V86ImageEntry is a V86Image object and its decoded metadata. metadataError
 // is set when the metadata could not be decoded, so the image then carries a
@@ -85,46 +78,6 @@ export function v86ImageEntries(
       return meta ? [v86ImageEntry(key, meta)] : []
     })
     .sort(compareV86ImageNewestFirst)
-}
-
-// listV86Images reads every V86Image in world, newest first.
-export async function listV86Images(
-  world: IWorldState,
-  signal: AbortSignal,
-): Promise<V86ImageEntry[]> {
-  const keys = await listObjectsWithType(world, V86ImageTypeID, signal)
-  const entries = await Promise.all(
-    keys.map((key) => readV86Image(world, key, signal)),
-  )
-  return entries
-    .filter((entry): entry is V86ImageEntry => !!entry)
-    .sort(compareV86ImageNewestFirst)
-}
-
-// listCdnV86Images reads every V86Image published in a CDN catalog Space.
-export async function listCdnV86Images(
-  space: Space,
-  signal: AbortSignal,
-): Promise<V86ImageEntry[]> {
-  using world = await space.accessWorldState(false, signal)
-  return await listV86Images(world, signal)
-}
-
-// loadCdnV86Image reads the catalog image at objectKey from the CDN cdnId, or
-// the catalog's default image when objectKey is empty.
-export async function loadCdnV86Image(
-  root: Root,
-  cdnId: string,
-  objectKey: string,
-  signal: AbortSignal,
-): Promise<V86ImageEntry | undefined> {
-  using catalog = await mountCdnImageSpace(root, cdnId, signal)
-  if (!objectKey) {
-    const entries = await listCdnV86Images(catalog.space, signal)
-    return entries.find((entry) => isDefaultV86Image(entry.image))
-  }
-  using world = await catalog.space.accessWorldState(false, signal)
-  return await readV86Image(world, objectKey, signal)
 }
 
 // formatV86ImageLabel labels an image for display, with its version.

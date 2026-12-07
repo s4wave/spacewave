@@ -21,7 +21,8 @@ import {
   type WizardFinishState,
 } from './wizard-finish.js'
 import { WizardLoading } from './WizardLoading.js'
-import { WizardShell } from './WizardShell.js'
+import { WizardNameField } from './WizardNameField.js'
+import { WizardShell, type WizardAction } from './WizardShell.js'
 
 export const GitRepoWizardTypeID = 'wizard/git/repo'
 const githubBrowserCloneError =
@@ -180,13 +181,41 @@ function useGitCloneProgress(ws: WizardState) {
   }
 }
 
+// gitCreateSteps and gitCloneSteps name the steps of each mode.
+const gitCreateSteps = ['Source', 'Name'] as const
+const gitCloneSteps = ['Source', 'Name', 'Clone'] as const
+
+// GitRepoActionArgs is the wizard state gitRepoAction reads.
+interface GitRepoActionArgs {
+  step: number
+  failed: boolean
+  cloning: boolean
+  isClone: boolean
+  name: string
+  url: string
+  cloneUrlError: string
+  onFinish: () => void
+  onNext: () => void
+}
+
 /**
- * gitRepoFinalizeStep returns the step that shows Create or Clone: the name
- * step, or the progress step while it shows a failed clone, so Clone sits
- * beside the failure.
+ * gitRepoAction returns the step's forward action: Next from the source,
+ * Create or Clone from the name, and Clone again beside a failed clone.
+ * A running clone offers none.
  */
-function gitRepoFinalizeStep(failed: boolean, step: number): number {
-  return failed && step === 2 ? 2 : 1
+function gitRepoAction(args: GitRepoActionArgs): WizardAction {
+  const { step, failed, cloning, isClone } = args
+  if (step === 0) {
+    return { kind: 'next', onNext: args.onNext, ready: !args.cloneUrlError }
+  }
+  if (step !== 1 && !failed) return { kind: 'none' }
+  return {
+    kind: 'finish',
+    onFinish: args.onFinish,
+    ready: !!args.name.trim() && (!isClone || !!args.url.trim()) && !cloning,
+    label: isClone ? 'Clone' : 'Create',
+    busyLabel: isClone ? 'Cloning…' : 'Creating…',
+  }
 }
 
 /**
@@ -266,36 +295,42 @@ export function GitRepoWizardViewer(props: ObjectViewerComponentProps) {
       wizardKey={ws.objectKey}
       icon={<LuGitBranch />}
       title="New Git Repository"
+      steps={isClone ? gitCloneSteps : gitCreateSteps}
       step={currentStep}
-      totalSteps={isClone ? 3 : 2}
-      localName={ws.localName}
-      onUpdateName={ws.handleUpdateName}
       onBack={() => void ws.handleBack()}
       canBack={!cloning}
       onCancel={handleCancel}
       cancel={ws.cancel}
-      nameLabel="Repository Name"
-      namePlaceholder="Enter repository name..."
-      nameStep={1}
-      selectNameOnFocus
       finish={gitRepoFinishState(
         cloning || finalize.starting,
         progress,
         finalize.finish,
       )}
-      createLabel={isClone ? 'Clone' : 'Create'}
-      creatingLabel={isClone ? 'Cloning...' : 'Creating...'}
-      onFinalize={finalize.click}
-      canFinalize={(!isClone || !!cloneOpts?.url?.trim()) && !cloning}
-      onNext={() => void handleNext()}
-      canNext={!cloneUrlError}
-      finalizeStep={gitRepoFinalizeStep(failed, currentStep)}
+      action={gitRepoAction({
+        step: currentStep,
+        failed,
+        cloning,
+        isClone,
+        name: ws.localName,
+        url: cloneOpts?.url ?? '',
+        cloneUrlError,
+        onFinish: finalize.click,
+        onNext: () => void handleNext(),
+      })}
     >
       {currentStep === 0 && (
         <>
           {configEditor.element}
           {cloneUrlError && <GitCloneUrlError message={cloneUrlError} />}
         </>
+      )}
+      {currentStep === 1 && (
+        <WizardNameField
+          label="Repository name"
+          value={ws.localName}
+          onChange={ws.handleUpdateName}
+          selectOnFocus
+        />
       )}
       {currentStep === 2 && (
         <GitCloneProgressStep progress={progress} failed={failed} />
@@ -317,30 +352,13 @@ function GitCloneProgressStep({
   const error = getGitCloneProgressError(progress)
 
   return (
-    <section>
-      <div className="mb-2">
-        <h3 className="text-foreground text-xs font-medium tracking-wider uppercase select-none">
-          Clone Progress
-        </h3>
-      </div>
-      {failed ? (
-        <LoadingCard
-          view={{
-            state: 'error',
-            title: 'Clone failed',
-            error: error || message,
-          }}
-        />
-      ) : (
-        <LoadingCard
-          view={{
-            state: 'active',
-            title: 'Cloning repository',
-            detail: message,
-          }}
-        />
-      )}
-    </section>
+    <LoadingCard
+      view={
+        failed
+          ? { state: 'error', title: 'Clone failed', error: error || message }
+          : { state: 'active', title: 'Cloning repository', detail: message }
+      }
+    />
   )
 }
 

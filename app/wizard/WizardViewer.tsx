@@ -15,6 +15,7 @@ import { useObjectWizards } from '../space/useObjectWizards.js'
 import { useWizardState } from './useWizardState.js'
 import { useWizardFinish, WizardInputError } from './wizard-finish.js'
 import { WizardGone } from './WizardGone.js'
+import { WizardNameField } from './WizardNameField.js'
 import { WizardShell } from './WizardShell.js'
 import { WizardLoading } from './WizardLoading.js'
 
@@ -125,16 +126,21 @@ export function WizardViewer(props: ObjectViewerComponentProps) {
       wizardKey={ws.objectKey}
       title={`New ${displayName}`}
       step={state.step ?? 0}
-      localName={ws.localName}
-      onUpdateName={ws.handleUpdateName}
-      nameError={nameError}
       onBack={() => void ws.handleBack()}
       onCancel={handleCancel}
       cancel={ws.cancel}
       finish={finish.state}
-      onFinalize={handleFinalizeClick}
-      canFinalize={!nameError}
+      action={{
+        kind: 'finish',
+        onFinish: handleFinalizeClick,
+        ready: !!ws.localName.trim() && !nameError,
+      }}
     >
+      <WizardNameField
+        value={ws.localName}
+        onChange={ws.handleUpdateName}
+        error={nameError}
+      />
       {configEditor.element}
     </WizardShell>
   )

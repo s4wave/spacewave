@@ -20,6 +20,7 @@ import {
 import { WizardField } from '@s4wave/app/wizard/WizardField.js'
 import { WizardFieldFrame } from '@s4wave/app/wizard/WizardFieldFrame.js'
 import { wizardInputClassName } from '@s4wave/app/wizard/wizard-field-styles.js'
+import { WizardNameField } from '@s4wave/app/wizard/WizardNameField.js'
 import { WizardShell } from '@s4wave/app/wizard/WizardShell.js'
 
 import {
@@ -142,16 +143,21 @@ export default function WasiVmWizard(props: ObjectViewerComponentProps) {
       icon={<LuTerminal />}
       title="New WebAssembly VM"
       step={state.step ?? 0}
-      localName={ws.localName}
-      onUpdateName={ws.handleUpdateName}
       onBack={() => void ws.handleBack()}
       onCancel={() => void ws.handleCancel()}
       cancel={ws.cancel}
-      nameLabel="VM name"
       finish={finish.state}
-      onFinalize={() => void handleFinalize()}
-      canFinalize={!!name && (!!image || !!rootfsKey)}
+      action={{
+        kind: 'finish',
+        onFinish: () => void handleFinalize(),
+        ready: !!name && (!!image || !!rootfsKey),
+      }}
     >
+      <WizardNameField
+        label="VM name"
+        value={ws.localName}
+        onChange={ws.handleUpdateName}
+      />
       <WizardFieldFrame
         label="Root filesystem"
         help={
@@ -192,7 +198,7 @@ export default function WasiVmWizard(props: ObjectViewerComponentProps) {
       <WizardField
         label="Init program"
         help="The WebAssembly program the VM starts first, as a path in its filesystem."
-        variant="compactMono"
+        mono
         placeholder={DEFAULT_WASIVM_INIT_PATH}
         value={initPath}
         onChange={(e) => setInitPath(e.target.value)}

@@ -211,7 +211,7 @@ func waitForDeviceQuickstartSurface(t testing.TB, page playwright.Page) deviceQu
 				text.includes('Add Device') &&
 				text.includes('SpaceLink') &&
 				text.includes('SSH Host') &&
-				text.includes('Device Name')
+				text.includes('Device name')
 			)
 		}
 
@@ -494,7 +494,7 @@ func waitForAddDeviceWizard(t testing.TB, page playwright.Page) {
 			text.includes('Add Device') &&
 			text.includes('Managed Device') &&
 			text.includes('SSH Host') &&
-			text.includes('Device Name')
+			text.includes('Device name')
 		)
 	}`, nil, playwright.PageWaitForFunctionOptions{
 		Timeout: playwright.Float(deviceQuickstartWaitMS),

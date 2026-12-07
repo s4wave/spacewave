@@ -13,7 +13,6 @@ import {
   useResource,
   useResourceValue,
 } from '@aptre/bldr-sdk/hooks/useResource.js'
-import type { Root } from '@s4wave/sdk/root/root.js'
 import type { V86Image } from '@s4wave/sdk/vm/v86.pb.js'
 import { V86ImageTypeID } from '@s4wave/sdk/vm/v86_typeid.pb.js'
 import {
@@ -39,18 +38,18 @@ import {
   type VmCreationStage,
   type VmCreationState,
 } from '../vm/v86-creation.js'
+import { useCdnV86Catalog, type CdnV86Catalog } from '../vm/useCdnV86Catalog.js'
 import {
-  loadCdnV86Image,
   v86ImageDecoder,
   v86ImageEntries,
   type V86ImageEntry,
 } from '../vm/v86-images.js'
 import {
   DEFAULT_V86_MEMORY_MB,
+  isDefaultV86Image,
   seedV86WizardConfig,
   V86_USER_IMAGE_OBJECT_KEY,
 } from '../vm/v86-wizard-config.js'
-import { V86CatalogDialog } from './V86CatalogDialog.js'
 import { V86ConfigStep } from './V86ConfigStep.js'
 import { V86SourceStep } from './V86SourceStep.js'
 import { v86ListingsStatus } from './v86-listings.js'
@@ -60,6 +59,21 @@ import { useWizardState } from './useWizardState.js'
 import { wizardFinishView } from './wizard-finish.js'
 import { WizardGone } from './WizardGone.js'
 import { WizardLoading } from './WizardLoading.js'
+
+// v86Steps names the VM wizard's steps.
+const v86Steps = ['Image', 'Settings'] as const
+
+// sourceChosen reports whether the config names the image the VM boots.
+function sourceChosen(cfg: V86WizardConfig): boolean {
+  switch (cfg.source) {
+    case V86WizardConfig_Source.EXISTING_IN_SPACE:
+      return !!cfg.imageObjectKey
+    case V86WizardConfig_Source.LINK_FROM_CDN:
+      return !!cfg.cdnSourceObjectKey
+    default:
+      return false
+  }
+}
 
 // decodeConfig reads the wizard config, or an empty config when the data is
 // missing or does not decode.
@@ -254,86 +268,54 @@ function useV86Seed({
 }
 
 /**
- * useDefaultCdnImage resolves the CDN image for a LINK_FROM_CDN config: the
- * chosen catalog entry, or the discovered default entry, which is then written
+ * useCatalogImage resolves the catalog image a LINK_FROM_CDN config boots:
+ * the chosen entry, or the catalog's default entry, which is then written
  * back to the config. It records the catalog startup boundary once.
  */
-function useDefaultCdnImage(
-  rootResource: ReturnType<typeof useRootResource>,
+function useCatalogImage(
+  catalog: CdnV86Catalog,
   cfg: V86WizardConfig,
   persistConfig: (next: V86WizardConfig) => Promise<void>,
-) {
-  const defaultCdnImageResource = useResource(
-    rootResource,
-    (root: Root, signal: AbortSignal) => {
-      if (cfg.source !== V86WizardConfig_Source.LINK_FROM_CDN) {
-        return Promise.resolve(undefined)
-      }
-      return loadCdnV86Image(
-        root,
-        cfg.cdnId ?? '',
-        cfg.cdnSourceObjectKey ?? '',
-        signal,
-      )
-    },
-    [cfg.source, cfg.cdnId, cfg.cdnSourceObjectKey],
-  )
+): V86Image | undefined {
+  const fromCatalog = cfg.source === V86WizardConfig_Source.LINK_FROM_CDN
+  const chosenKey = cfg.cdnSourceObjectKey ?? ''
+  const entry =
+    catalog.status !== 'ready'
+      ? undefined
+      : catalog.entries.find((e) =>
+          chosenKey ? e.objectKey === chosenKey : isDefaultV86Image(e.image),
+        )
 
-  const catalogMarkedRef = useRef(false)
+  const markedRef = useRef(false)
   useEffect(() => {
-    if (
-      catalogMarkedRef.current ||
-      cfg.source !== V86WizardConfig_Source.LINK_FROM_CDN
-    ) {
-      return
-    }
-    if (defaultCdnImageResource.error) {
-      catalogMarkedRef.current = true
+    if (markedRef.current || !fromCatalog) return
+    if (catalog.status === 'failed') {
+      markedRef.current = true
       markQuickstartStartupBoundary('v86.wizard.catalog-error', {
-        error: defaultCdnImageResource.error.message,
+        error: catalog.error.message,
       })
       return
     }
-    if (!defaultCdnImageResource.loading && defaultCdnImageResource.value) {
-      catalogMarkedRef.current = true
+    if (entry) {
+      markedRef.current = true
       markQuickstartStartupBoundary('v86.wizard.catalog-loaded', {
-        objectKey: defaultCdnImageResource.value.objectKey,
+        objectKey: entry.objectKey,
       })
     }
-  }, [
-    cfg.source,
-    defaultCdnImageResource.error,
-    defaultCdnImageResource.loading,
-    defaultCdnImageResource.value,
-  ])
+  }, [catalog, entry, fromCatalog])
 
+  // A catalog config with no chosen image takes the catalog's default.
   useEffect(() => {
-    if (cfg.source !== V86WizardConfig_Source.LINK_FROM_CDN) return
-    if (cfg.cdnSourceObjectKey) return
-    const entry = defaultCdnImageResource.value
-    if (!entry) return
+    if (!fromCatalog || chosenKey || !entry) return
     void persistConfig({
       ...cfg,
       imageObjectKey: cfg.imageObjectKey || V86_USER_IMAGE_OBJECT_KEY,
       cdnSourceObjectKey: entry.objectKey,
       cdnId: cfg.cdnId ?? '',
     })
-  }, [cfg, defaultCdnImageResource.value, persistConfig])
+  }, [cfg, chosenKey, entry, fromCatalog, persistConfig])
 
-  return defaultCdnImageResource.value
-}
-
-/** selectedCdnImage returns the resolved CDN image when it is the chosen one. */
-function selectedCdnImage(
-  cfg: V86WizardConfig,
-  entry: V86ImageEntry | null | undefined,
-): V86Image | undefined {
-  if (cfg.source !== V86WizardConfig_Source.LINK_FROM_CDN) return undefined
-  if (!entry) return undefined
-  if (cfg.cdnSourceObjectKey && entry.objectKey !== cfg.cdnSourceObjectKey) {
-    return undefined
-  }
-  return entry.image
+  return fromCatalog ? entry?.image : undefined
 }
 
 interface UseV86SourceSelectionArgs {
@@ -345,7 +327,8 @@ interface UseV86SourceSelectionArgs {
 
 /**
  * useV86SourceSelection handles the image source step: picking an in-space
- * image or a CDN catalog entry persists the config and advances to step 1.
+ * image or a CDN catalog entry persists the config and advances to step 1,
+ * and Next advances on the image already chosen.
  */
 function useV86SourceSelection({
   cfg,
@@ -353,7 +336,9 @@ function useV86SourceSelection({
   persistConfig,
   setOperationError,
 }: UseV86SourceSelectionArgs) {
-  const [catalogOpen, setCatalogOpen] = useState(false)
+  const advance = useCallback(() => {
+    void wizardResource.value?.updateState({ step: 1 })
+  }, [wizardResource])
 
   const persistAndAdvance = useCallback(
     (next: V86WizardConfig) => {
@@ -382,7 +367,6 @@ function useV86SourceSelection({
   const pickCdnEntry = useCallback(
     (cdnSrcKey: string) => {
       setOperationError('')
-      setCatalogOpen(false)
       persistAndAdvance({
         ...cfg,
         source: V86WizardConfig_Source.LINK_FROM_CDN,
@@ -394,7 +378,7 @@ function useV86SourceSelection({
     [cfg, persistAndAdvance, setOperationError],
   )
 
-  return { catalogOpen, setCatalogOpen, selectInSpaceImage, pickCdnEntry }
+  return { advance, selectInSpaceImage, pickCdnEntry }
 }
 
 interface UseV86FinalizeArgs {
@@ -544,7 +528,6 @@ export function VmV86WizardViewer({
   worldState,
 }: ObjectViewerComponentProps) {
   const { spaceWorldResource } = SpaceContainerContext.useContext()
-  const rootResource = useRootResource()
 
   const {
     cancel,
@@ -586,8 +569,8 @@ export function VmV86WizardViewer({
     listingsPending: pending,
     persistConfig,
   })
-  const cdnImageEntry = useDefaultCdnImage(rootResource, cfg, persistConfig)
-  const cdnImage = selectedCdnImage(cfg, cdnImageEntry)
+  const catalog = useCdnV86Catalog(cfg.cdnId ?? '')
+  const cdnImage = useCatalogImage(catalog, cfg, persistConfig)
   const source = useV86SourceSelection({
     cfg,
     wizardResource,
@@ -642,63 +625,64 @@ export function VmV86WizardViewer({
 
   const step = state.step ?? 0
   return (
-    <>
-      <WizardShell
-        wizardKey={objectKey}
-        icon={<LuMonitor />}
-        title="New virtual machine"
-        step={step}
-        totalSteps={2}
-        stepName={step === 0 ? 'Choose image' : 'Configure VM'}
-        localName={localName}
-        onUpdateName={handleUpdateName}
-        onBack={() => void handleBack()}
-        onCancel={handleCancelClick}
-        cancel={cancel}
-        nameLabel="VM name"
-        namePlaceholder="e.g. debian-lab"
-        nameStep={1}
-        finish={wizardFinishView(
-          creating ? { status: 'finishing' } : { status: 'idle' },
-          wizardGone,
-        )}
-        creatingLabel="Starting VM creation…"
-        onFinalize={finalizeClick}
-        canFinalize={!finalizeBlocker(cfg, cdnImage, sessionPeerId)}
-        finalizeStep={1}
-      >
-        {step === 0 && (
-          <V86SourceStep
-            cfg={cfg}
-            existingDefault={existingDefault}
-            inSpaceImages={inSpaceImages}
-            pending={pending}
-            failures={failures}
-            waiting={waiting}
-            stopped={stopped}
-            onSelectInSpace={source.selectInSpaceImage}
-            onOpenCatalog={() => source.setCatalogOpen(true)}
-          />
-        )}
-        {step === 1 && (
-          <V86ConfigStep
-            cfg={cfg}
-            memoryMb={cfg.memoryMb || DEFAULT_V86_MEMORY_MB}
-            onMemoryChange={handleMemoryChange}
-            inSpaceImages={inSpaceImages}
-            cdnImage={cdnImage}
-            existingDefault={existingDefault}
-          />
-        )}
-        {operationError && <OperationErrorAlert message={operationError} />}
-      </WizardShell>
-      <V86CatalogDialog
-        open={source.catalogOpen}
-        onOpenChange={source.setCatalogOpen}
-        cdnId={cfg.cdnId ?? ''}
-        selectedKey={cfg.cdnSourceObjectKey ?? ''}
-        onSelect={source.pickCdnEntry}
-      />
-    </>
+    <WizardShell
+      wizardKey={objectKey}
+      icon={<LuMonitor />}
+      title="New virtual machine"
+      steps={v86Steps}
+      step={step}
+      onBack={() => void handleBack()}
+      onCancel={handleCancelClick}
+      cancel={cancel}
+      finish={wizardFinishView(
+        creating ? { status: 'finishing' } : { status: 'idle' },
+        wizardGone,
+      )}
+      action={
+        step === 0
+          ? {
+              kind: 'next',
+              onNext: source.advance,
+              ready: sourceChosen(cfg),
+            }
+          : {
+              kind: 'finish',
+              onFinish: finalizeClick,
+              ready:
+                !!localName.trim() &&
+                !finalizeBlocker(cfg, cdnImage, sessionPeerId),
+              busyLabel: 'Starting VM creation…',
+            }
+      }
+    >
+      {step === 0 && (
+        <V86SourceStep
+          cfg={cfg}
+          existingDefault={existingDefault}
+          inSpaceImages={inSpaceImages}
+          pending={pending}
+          failures={failures}
+          waiting={waiting}
+          stopped={stopped}
+          catalog={catalog}
+          onSelectInSpace={source.selectInSpaceImage}
+          onSelectCatalog={source.pickCdnEntry}
+        />
+      )}
+      {step === 1 && (
+        <V86ConfigStep
+          cfg={cfg}
+          name={localName}
+          onNameChange={handleUpdateName}
+          memoryMb={cfg.memoryMb || DEFAULT_V86_MEMORY_MB}
+          onMemoryChange={handleMemoryChange}
+          inSpaceImages={inSpaceImages}
+          cdnImage={cdnImage}
+          existingDefault={existingDefault}
+          onChangeImage={() => void handleBack()}
+        />
+      )}
+      {operationError && <OperationErrorAlert message={operationError} />}
+    </WizardShell>
   )
 }

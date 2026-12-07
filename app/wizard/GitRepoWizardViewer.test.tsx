@@ -200,7 +200,7 @@ describe('GitRepoWizardViewer', () => {
       />,
     )
 
-    const nameInput = screen.getByLabelText<HTMLInputElement>('Repository Name')
+    const nameInput = screen.getByLabelText<HTMLInputElement>('Repository name')
     expect(document.activeElement).toBe(nameInput)
     expect(nameInput.selectionStart).toBe(0)
     expect(nameInput.selectionEnd).toBe(nameInput.value.length)

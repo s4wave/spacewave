@@ -61,7 +61,8 @@ import type {
   UseWizardStateResult,
   WizardCancelContext,
 } from '../wizard/useWizardState.js'
-import { WizardShell } from '../wizard/WizardShell.js'
+import { WizardNameField } from '../wizard/WizardNameField.js'
+import { WizardShell, type WizardAction } from '../wizard/WizardShell.js'
 import { WizardField } from '../wizard/WizardField.js'
 import { WizardTextareaField } from '../wizard/WizardTextareaField.js'
 import { buildCreateSshHostTerminalOpData } from './terminal-action.js'
@@ -695,7 +696,7 @@ function AddDeviceWizardSteps({
   return (
     <>
       {currentStep === 0 && (
-        <section className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <section className="@pane-md:grid-cols-2 grid grid-cols-1 gap-2">
           <ModeButton
             active={mode === 'spacelink'}
             icon={<LuHardDrive className="size-3.5" />}
@@ -841,8 +842,7 @@ function deviceJoinCopy(
 }
 
 interface WizardCopy {
-  totalSteps: number
-  stepName: string
+  steps: readonly string[]
   nameLabel: string
   createLabel: string
   creatingLabel: string
@@ -874,10 +874,13 @@ function SshRouteBanner({ route }: { route: SshRoute }) {
   return null
 }
 
-/** wizardCopy returns the step count and labels for the connection mode and step. */
+// sshSteps and deviceSteps name the steps of each connection mode.
+const sshSteps = ['Connection', 'SSH host'] as const
+const deviceSteps = ['Connection', 'Set up Device', 'Finish'] as const
+
+/** wizardCopy returns the step names and labels for the connection mode and step. */
 function wizardCopy(
   mode: AddDeviceWizardMode,
-  currentStep: number,
   isSshInstallMode: boolean,
   deviceJoin: DeviceJoinState,
   sshRoute?: SshRoute,
@@ -885,9 +888,8 @@ function wizardCopy(
   if (mode === 'ssh') {
     const canOpenTerminal = sshRoute ? sshRoute.kind !== 'none' : true
     return {
-      totalSteps: currentStep === 0 ? 3 : 2,
-      stepName: currentStep === 0 ? 'Choose connection' : 'Configure SSH',
-      nameLabel: 'Host Name',
+      steps: sshSteps,
+      nameLabel: 'Host name',
       createLabel: isSshInstallMode
         ? 'Install Agent unavailable'
         : canOpenTerminal
@@ -901,11 +903,9 @@ function wizardCopy(
       nextBusyLabel: 'Opening SSH setup…',
     }
   }
-  const stepNames = ['Choose connection', 'Set up Device', 'Finish']
   return {
-    totalSteps: 3,
-    stepName: stepNames[Math.min(currentStep, 2)] ?? 'Finish',
-    nameLabel: 'Device Name',
+    steps: deviceSteps,
+    nameLabel: 'Device name',
     createLabel: deviceJoin === 'joined' ? 'Open Device' : 'Open Computers',
     creatingLabel:
       deviceJoin === 'joined' ? 'Opening Device…' : 'Opening Computers…',
@@ -941,6 +941,51 @@ function ComputersReadStatus({
   return null
 }
 
+// addDeviceAction returns the step's forward action: Next from the name and
+// connection, Finish on the mode's last step, and none while the Device
+// setup step waits for the Device.
+function addDeviceAction(
+  controller: AddDeviceWizardController,
+  copy: WizardCopy,
+): WizardAction {
+  const {
+    completion,
+    computersKnown,
+    currentStep,
+    handleFinalize,
+    handleNameNext,
+    isOpeningStep,
+    isSshInstallMode,
+    mode,
+    sshConfig,
+    sshCredentialDraft,
+    sshHostMade,
+    ws,
+  } = controller
+  if (currentStep === 0) {
+    return {
+      kind: 'next',
+      onNext: () => void handleNameNext(),
+      ready: !!(ws.localName || 'Device').trim(),
+      busy: isOpeningStep,
+      busyLabel: copy.nextBusyLabel,
+    }
+  }
+  if (currentStep !== (mode === 'ssh' ? 1 : 2)) return { kind: 'none' }
+  return {
+    kind: 'finish',
+    onFinish: handleFinalize,
+    ready:
+      computersKnown &&
+      (mode === 'ssh'
+        ? !isSshInstallMode &&
+          (!!sshHostMade || !getSshCreateError(sshConfig, sshCredentialDraft))
+        : !!completion),
+    label: copy.createLabel,
+    busyLabel: copy.creatingLabel,
+  }
+}
+
 // AddDeviceWizardContent selects the loading state and configures the shared
 // wizard shell.
 function AddDeviceWizardContent({
@@ -949,22 +994,14 @@ function AddDeviceWizardContent({
   controller: AddDeviceWizardController
 }) {
   const {
-    completion,
-    computersKnown,
     currentStep,
     deviceJoin,
     finish,
     handleCancel,
-    handleFinalize,
-    handleNameNext,
-    isOpeningStep,
     isSshInstallMode,
     mode,
     setOpeningStep,
     setOperationError,
-    sshConfig,
-    sshCredentialDraft,
-    sshHostMade,
     sshRoute,
     state,
     ws,
@@ -981,23 +1018,14 @@ function AddDeviceWizardContent({
     )
   }
 
-  const copy = wizardCopy(
-    mode,
-    currentStep,
-    isSshInstallMode,
-    deviceJoin,
-    sshRoute,
-  )
+  const copy = wizardCopy(mode, isSshInstallMode, deviceJoin, sshRoute)
   return (
     <WizardShell
       wizardKey={ws.objectKey}
       icon={<LuHardDrive />}
       title="Add Device"
+      steps={copy.steps}
       step={currentStep}
-      totalSteps={copy.totalSteps}
-      stepName={copy.stepName}
-      localName={ws.localName || 'Device'}
-      onUpdateName={ws.handleUpdateName}
       onBack={() => {
         setOpeningStep(false)
         setOperationError('')
@@ -1005,27 +1033,18 @@ function AddDeviceWizardContent({
       }}
       onCancel={handleCancel}
       cancel={ws.cancel}
-      nameLabel={copy.nameLabel}
-      namePlaceholder="Build server"
-      nameStep={0}
       finish={finish}
-      createLabel={copy.createLabel}
-      creatingLabel={copy.creatingLabel}
-      onFinalize={handleFinalize}
-      canFinalize={
-        computersKnown &&
-        (mode === 'ssh'
-          ? !isSshInstallMode &&
-            (!!sshHostMade || !getSshCreateError(sshConfig, sshCredentialDraft))
-          : !!completion)
-      }
-      onNext={currentStep === 0 ? () => void handleNameNext() : undefined}
-      nextBusyLabel={copy.nextBusyLabel}
-      nextBusy={isOpeningStep}
-      canNext={!!ws.localName.trim() && !isOpeningStep}
-      finalizeStep={mode === 'ssh' ? 1 : 2}
+      action={addDeviceAction(controller, copy)}
       width={mode === 'ssh' ? 'wide' : 'default'}
     >
+      {currentStep === 0 && (
+        <WizardNameField
+          label={copy.nameLabel}
+          value={ws.localName || 'Device'}
+          onChange={ws.handleUpdateName}
+          placeholder="Build server"
+        />
+      )}
       <AddDeviceWizardSteps controller={controller} />
     </WizardShell>
   )
@@ -1081,12 +1100,6 @@ const sshCardClassName =
 function hostKeyTrustMode(config: SshHostWizardConfig): string {
   const fingerprint = config.hostKeyFingerprint?.trim()
   return fingerprint ? `Pinned to ${fingerprint}` : 'Ask on first connection'
-}
-
-/** fieldError renders an inline validation message, or nothing when valid. */
-function fieldError(message: string): ReactNode {
-  if (!message) return undefined
-  return <span className="text-destructive text-xs">{message}</span>
 }
 
 // SshHostSetupForm edits the SSH Host to add. When the label and endpoint
@@ -1172,7 +1185,7 @@ function SshEndpointCard({
           value={config.host ?? ''}
           onChange={(e) => onConfigChange({ host: e.target.value })}
           placeholder="host.example.com"
-          help={fieldError(hostError)}
+          error={hostError}
         />
         <WizardField
           label="Port"
@@ -1184,14 +1197,14 @@ function SshEndpointCard({
             onConfigChange({ port: parsePortInput(e.target.value) })
           }
           aria-label="SSH port"
-          help={fieldError(portError)}
+          error={portError}
         />
         <WizardField
           label="User"
           value={config.username ?? ''}
           onChange={(e) => onConfigChange({ username: e.target.value })}
           placeholder="user"
-          help={fieldError(userError)}
+          error={userError}
         />
       </div>
     </div>
@@ -1250,7 +1263,7 @@ function SshCredentialCard({
             onChange={(e) => onCredentialChange({ privateKey: e.target.value })}
             placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
             className="min-h-28"
-            help={fieldError(credentialError)}
+            error={credentialError}
           />
           <WizardField
             label="Passphrase"
@@ -1291,7 +1304,7 @@ function SshHostKeyTrustCard({
           value={config.hostKeyAlgorithm ?? 'ssh-ed25519'}
           onChange={(e) => onConfigChange({ hostKeyAlgorithm: e.target.value })}
           placeholder="ssh-ed25519"
-          variant="compactMono"
+          mono
         />
         <WizardField
           label="Fingerprint"
@@ -1300,7 +1313,7 @@ function SshHostKeyTrustCard({
             onConfigChange({ hostKeyFingerprint: e.target.value })
           }
           placeholder="SHA256:..."
-          variant="compactMono"
+          mono
         />
       </div>
       <WizardTextareaField

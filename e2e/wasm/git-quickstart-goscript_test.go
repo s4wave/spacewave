@@ -86,7 +86,7 @@ func createGitQuickstartScenario(
 	// Create the empty repository and wait for its viewer.
 	clickGitWizardText(t, page, "New empty repository")
 	clickGitWizardText(t, page, "Next")
-	repoNameInput := page.Locator("input[placeholder='Enter repository name...']").First()
+	repoNameInput := page.GetByLabel("Repository name").First()
 	if err := repoNameInput.Fill(repoName); err != nil {
 		t.Fatalf("fill Git repo name: %v\ndebug: %v", err, collectGitQuickstartDebug(page))
 	}

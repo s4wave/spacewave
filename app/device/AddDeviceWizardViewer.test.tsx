@@ -538,7 +538,7 @@ printf '%s\\n' '#!/bin/sh' 'printf "%s\\n" "$@" > "$SPACEWAVE_TEST_ARGS"' > "\${
     h.currentStep = 0
     renderViewer()
 
-    const name = screen.getByLabelText('Device Name')
+    const name = screen.getByLabelText('Device name')
     expect(name.className).toContain('sw-input')
     expect(name.className).not.toMatch(/(^|\s)text-base($|\s)/)
     expect(name.className).not.toMatch(/(^|\s)text-sm($|\s)/)

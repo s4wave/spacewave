@@ -1,17 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { V86ImageTypeID } from '@s4wave/sdk/vm/v86_typeid.pb.js'
 
-import type { Space } from '@s4wave/sdk/space/space.js'
 import { V86Image } from '@s4wave/sdk/vm/v86.pb.js'
+import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 
-import { getV86CatalogErrorCopy, listCdnV86Images } from './v86-images.js'
+import { getV86CatalogErrorCopy, readV86Image } from './v86-images.js'
 
-vi.mock('@s4wave/sdk/world/types/types.js', () => ({
-  listObjectsWithType: vi.fn().mockResolvedValue(['v86image-default']),
-}))
-
-describe('listCdnV86Images', () => {
-  it('unmarshals typed V86Image metadata before decoding catalog entries', async () => {
+describe('readV86Image', () => {
+  it('unmarshals typed V86Image metadata before decoding the entry', async () => {
     const typedData = V86Image.toBinary({
       name: 'Aperture Linux',
       platform: 'v86',
@@ -34,23 +30,18 @@ describe('listCdnV86Images', () => {
     }
     const world = {
       getObject: vi.fn().mockResolvedValue(objectState),
-      [Symbol.dispose]: vi.fn(),
-    }
-    const space = {
-      accessWorldState: vi.fn().mockResolvedValue(world),
-    } as unknown as Space
+    } as unknown as IWorldState
     const signal = new AbortController().signal
 
-    const entries = await listCdnV86Images(space, signal)
+    const entry = await readV86Image(world, 'v86image-default', signal)
 
     expect(unmarshal).toHaveBeenCalledWith(
       { blockType: V86ImageTypeID },
       signal,
     )
-    expect(world[Symbol.dispose]).toHaveBeenCalledOnce()
-    expect(entries).toHaveLength(1)
-    expect(entries[0]?.objectKey).toBe('v86image-default')
-    expect(entries[0]?.image.name).toBe('Aperture Linux')
+    expect(objectState[Symbol.dispose]).toHaveBeenCalledOnce()
+    expect(entry?.objectKey).toBe('v86image-default')
+    expect(entry?.image.name).toBe('Aperture Linux')
   })
 })
 

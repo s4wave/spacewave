@@ -1,16 +1,37 @@
-import { useCallback, type FocusEvent, type ReactNode } from 'react'
-import { LuArrowLeft, LuCheck, LuTrash2 } from 'react-icons/lu'
+import { type ReactNode } from 'react'
+import { LuArrowLeft, LuCircleAlert, LuTrash2 } from 'react-icons/lu'
 
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { Button } from '@s4wave/web/ui/button.js'
-import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
-import { WizardField } from './WizardField.js'
 import { WizardGone } from './WizardGone.js'
+import { WizardProgress } from './WizardProgress.js'
 import type { WizardFinishState } from './wizard-finish.js'
 import type { WizardCancelState } from './useWizardState.js'
+
+// WizardAction is the one forward action the current step offers. ready says
+// whether the step's input is complete, so the button is enabled only when a
+// press can succeed. Finish derives its busy and Retry states from the finish
+// state; Next carries its own busy flag for steps that open something first.
+export type WizardAction =
+  | {
+      kind: 'next'
+      onNext: () => void
+      ready: boolean
+      busy?: boolean
+      label?: string
+      busyLabel?: string
+    }
+  | {
+      kind: 'finish'
+      onFinish: () => void
+      ready: boolean
+      label?: string
+      busyLabel?: string
+    }
+  | { kind: 'none' }
 
 export interface WizardShellProps {
   // wizardKey is the wizard object's key, whose ending the gone state reads.
@@ -18,107 +39,36 @@ export interface WizardShellProps {
   // icon marks the kind of object the wizard creates.
   icon?: ReactNode
   title: string
+  // steps names each step in order. A single-step wizard omits it.
+  steps?: readonly string[]
   step: number
-  totalSteps?: number
-  stepName?: string
-  localName: string
-  onUpdateName: (name: string) => void
   onBack: () => void
   canBack?: boolean
   // onCancel handles Delete wizard in the bar. cancel is the deletion state,
   // busy while the delete runs and with the reason beneath the bar on failure.
   onCancel: () => void
   cancel: WizardCancelState
-  // children contains the content rendered between the header and buttons.
-  children?: ReactNode
-  // nameLabel configures the name input along with the following fields.
-  nameLabel?: string
-  namePlaceholder?: string
-  nameHelp?: string
-  nameError?: string
-  // nameStep selects the step that shows the name input. Defaults to 0.
-  nameStep?: number
-  // selectNameOnFocus selects the existing default name on name input focus.
-  selectNameOnFocus?: boolean
-  // finish and the fields below configure the primary action button from the
-  // Finish control's state: Finish while idle, busy while finishing or done,
-  // Retry once failed, and absent once unsupported.
   finish: WizardFinishState
-  createLabel?: string
-  creatingLabel?: string
-  onFinalize: () => void
-  canFinalize?: boolean
-  // onNext and the fields below configure the optional next button for
-  // multi-step wizards where step 0 is config.
-  onNext?: () => void
-  canNext?: boolean
-  nextLabel?: string
-  nextBusyLabel?: string
-  nextBusy?: boolean
-  // finalizeStep selects the step that shows the finalize button.
-  // Defaults to 0 (single-step).
-  finalizeStep?: number
-  // width lets long-form steps opt into the established wide wizard width.
+  action: WizardAction
+  // width lets long-form steps opt into the wide column.
   width?: 'default' | 'wide'
+  children?: ReactNode
 }
 
-type WizardNameFieldProps = Pick<
-  WizardShellProps,
-  | 'localName'
-  | 'onUpdateName'
-  | 'nameLabel'
-  | 'namePlaceholder'
-  | 'nameHelp'
-  | 'nameError'
-  | 'selectNameOnFocus'
->
+// finishBusy reports whether a Finish is running or has removed the wizard.
+// Back, Delete and the action all wait on it.
+function finishBusy(finish: WizardFinishState): boolean {
+  return finish.status === 'finishing' || finish.status === 'done'
+}
 
-/** WizardNameField renders the name input with its optional error message. */
-function WizardNameField({
-  localName,
-  onUpdateName,
-  nameLabel = 'Name',
-  namePlaceholder = 'Enter a name...',
-  nameHelp,
-  nameError,
-  selectNameOnFocus = false,
-}: WizardNameFieldProps) {
-  const handleNameInputRef = useCallback(
-    (node: HTMLInputElement | null) => {
-      node?.focus()
-      if (selectNameOnFocus) node?.select()
-    },
-    [selectNameOnFocus],
-  )
-  const handleNameFocus = useCallback(
-    (event: FocusEvent<HTMLInputElement>) => {
-      if (selectNameOnFocus) event.currentTarget.select()
-    },
-    [selectNameOnFocus],
-  )
-
+// FinishAlert is a failure notice in the step column. Its icon takes the bar's
+// icon column, so the text starts under the bar's title.
+function FinishAlert({ children }: { children: ReactNode }) {
   return (
-    <section>
-      <div className="border-foreground/6 bg-background-card/30 rounded-lg border p-3.5">
-        <WizardField
-          inputRef={handleNameInputRef}
-          label={nameLabel}
-          value={localName}
-          onChange={(e) => onUpdateName(e.target.value)}
-          placeholder={namePlaceholder}
-          help={nameHelp}
-          aria-invalid={nameError ? true : undefined}
-          aria-describedby={nameError ? 'wizard-name-error' : undefined}
-          variant={nameError ? 'error' : 'default'}
-          onFocus={handleNameFocus}
-        />
-        {nameError && (
-          <p id="wizard-name-error" className="text-destructive mt-1.5 text-xs">
-            {nameError}
-          </p>
-        )}
-      </div>
-    </section>
+    <p role="alert" className="text-destructive flex gap-2 text-xs">
+      <LuCircleAlert aria-hidden className="mt-px size-3.5 shrink-0" />
+      <span className="min-w-0">{children}</span>
+    </p>
   )
 }
 
@@ -129,169 +79,98 @@ function WizardNameField({
  * for this device says where the wizard can finish instead.
  */
 function WizardFinishNotice({ finish }: { finish: WizardFinishState }) {
-  if (finish.status === 'unsupported') {
-    return (
-      <ViewerStatus
-        state="failed"
-        message="This wizard's plugin has no build for this device, so it cannot finish here. Open the Space on a device the plugin supports, or delete this wizard."
-      />
-    )
-  }
-  if (finish.status === 'idle' && finish.message) {
-    return (
-      <p role="alert" className="text-destructive text-xs">
-        {finish.message}
-      </p>
-    )
-  }
-  if (finish.status !== 'failed') return null
-  return (
-    <ViewerStatus
-      state="failed"
-      message={`Could not finish: ${finish.error}`}
-    />
-  )
-}
-
-// finalizeButton derives the Finish button from the finish state. busy holds
-// Back and Finish while a Finish runs. Retry runs the whole Finish again on
-// the kept input, so Retry needs the same valid draft as Finish. finalizeLabel
-// is null when no press on this device can finish.
-function finalizeButton(
-  finish: WizardFinishState,
-  createLabel: string,
-  creatingLabel: string,
-): { busy: boolean; finalizeLabel: string | null } {
   switch (finish.status) {
-    case 'finishing':
-    case 'done':
-      return { busy: true, finalizeLabel: creatingLabel }
-    case 'failed':
-      return { busy: false, finalizeLabel: 'Retry' }
     case 'unsupported':
-      return { busy: false, finalizeLabel: null }
+      return (
+        <FinishAlert>
+          This wizard's plugin has no build for this device, so it cannot finish
+          here. Open the Space on a device the plugin supports, or delete this
+          wizard.
+        </FinishAlert>
+      )
+    case 'failed':
+      return <FinishAlert>Could not finish: {finish.error}</FinishAlert>
+    case 'idle':
+      if (!finish.message) return null
+      return (
+        <p role="alert" className="text-destructive text-xs">
+          {finish.message}
+        </p>
+      )
     default:
-      return { busy: false, finalizeLabel: createLabel }
+      return null
   }
 }
 
-type WizardFooterProps = Pick<
-  WizardShellProps,
-  | 'step'
-  | 'onBack'
-  | 'canBack'
-  | 'finish'
-  | 'createLabel'
-  | 'creatingLabel'
-  | 'onFinalize'
-  | 'canFinalize'
-  | 'onNext'
-  | 'canNext'
-  | 'nextLabel'
-  | 'nextBusyLabel'
-  | 'nextBusy'
-  | 'finalizeStep'
-> & { canSubmit: boolean }
+// actionButton derives the primary button from the step's action and the
+// finish state, or null when no press on this device can move forward.
+function actionButton(
+  action: WizardAction,
+  finish: WizardFinishState,
+): { label: string; disabled: boolean; onClick: () => void } | null {
+  switch (action.kind) {
+    case 'none':
+      return null
+    case 'next':
+      return {
+        label: action.busy
+          ? (action.busyLabel ?? 'Opening…')
+          : (action.label ?? 'Next'),
+        disabled: !action.ready || !!action.busy,
+        onClick: action.onNext,
+      }
+    case 'finish':
+      if (finish.status === 'unsupported') return null
+      if (finishBusy(finish)) {
+        return {
+          label: action.busyLabel ?? 'Creating…',
+          disabled: true,
+          onClick: action.onFinish,
+        }
+      }
+      return {
+        label:
+          finish.status === 'failed' ? 'Retry' : (action.label ?? 'Create'),
+        disabled: !action.ready,
+        onClick: action.onFinish,
+      }
+  }
+}
 
-/** WizardFooter renders the back, next, and finalize buttons for the current step. */
-function WizardFooter({
+/**
+ * WizardShell lays out a wizard in its pane: the bar with Delete, the step
+ * progress, the step's content in a scrolling column, and a footer pinned
+ * below it with Back and the step's one forward action. The column keeps one
+ * reading width at every pane size, and the footer lines up with it.
+ */
+export function WizardShell({
+  wizardKey,
+  icon,
+  title,
+  steps,
   step,
   onBack,
   canBack = true,
-  finish,
-  createLabel = 'Create',
-  creatingLabel = 'Creating...',
-  onFinalize,
-  canFinalize = true,
-  onNext,
-  canNext = true,
-  nextLabel = 'Next',
-  nextBusyLabel = 'Opening…',
-  nextBusy = false,
-  finalizeStep,
-  canSubmit,
-}: WizardFooterProps) {
-  const { busy, finalizeLabel } = finalizeButton(
-    finish,
-    createLabel,
-    creatingLabel,
-  )
-  // Finish shows on its step, or on every step when none is specified, if
-  // a press on this device can finish.
-  const showFinalize =
-    (finalizeStep === undefined || step === finalizeStep) &&
-    finalizeLabel !== null
-
-  return (
-    <div className="border-foreground/8 flex items-center justify-between gap-2 border-t px-4 py-3">
-      <div>
-        {step > 0 && (
-          <DashboardButton
-            icon={<LuArrowLeft className="size-3.5" aria-hidden />}
-            onClick={onBack}
-            disabled={!canBack || busy}
-          >
-            Back
-          </DashboardButton>
-        )}
-      </div>
-      <div className="flex gap-2">
-        {onNext && step < (finalizeStep ?? 0) && (
-          <Button
-            onClick={onNext}
-            disabled={nextBusy || !canNext}
-            variant="brandOutline"
-            size="toolbarWide"
-          >
-            {nextBusy ? nextBusyLabel : nextLabel}
-          </Button>
-        )}
-        {showFinalize && (
-          <Button
-            onClick={onFinalize}
-            disabled={busy || !canSubmit || !canFinalize}
-            variant="brandOutline"
-            size="toolbarWide"
-          >
-            <LuCheck className="size-3.5" aria-hidden />
-            {finalizeLabel}
-          </Button>
-        )}
-      </div>
-    </div>
-  )
-}
-
-// WizardShell renders the shared wizard layout: header, step indicator,
-// content slot, name input, and button grid. The content scrolls between the
-// header and the buttons, so a short window keeps the buttons in reach.
-export function WizardShell({
-  icon,
-  title,
-  step,
-  totalSteps,
-  stepName,
   onCancel,
   cancel,
-  children,
-  nameStep = 0,
+  finish,
+  action,
   width = 'default',
-  ...rest
+  children,
 }: WizardShellProps) {
   // A wizard removed elsewhere can only be closed.
-  if (rest.finish.status === 'gone') {
-    return <WizardGone wizardKey={rest.wizardKey} />
+  if (finish.status === 'gone') {
+    return <WizardGone wizardKey={wizardKey} />
   }
 
   // Delete is offered only while this view's own Finish is not removing the
   // wizard. A Finish in another tab makes the delete refuse as gone.
-  const deleteOffered =
-    rest.finish.status !== 'finishing' && rest.finish.status !== 'done'
-
-  const stepLabel =
-    totalSteps !== undefined
-      ? `Step ${step + 1} of ${totalSteps}`
-      : `Step ${step + 1}`
+  const busy = finishBusy(finish)
+  const button = actionButton(action, finish)
+  const column = cn(
+    'viewer-inset-x mx-auto w-full',
+    width === 'wide' ? 'max-w-2xl' : 'max-w-lg',
+  )
 
   return (
     <div className="flex h-full w-full flex-col">
@@ -299,8 +178,9 @@ export function WizardShell({
         icon={icon}
         title={title}
         actions={
-          deleteOffered
-            ? [
+          busy
+            ? []
+            : [
                 {
                   id: 'delete',
                   label:
@@ -314,7 +194,6 @@ export function WizardShell({
                   onClick: onCancel,
                 },
               ]
-            : []
         }
       />
       {cancel.status === 'failed' && (
@@ -323,37 +202,44 @@ export function WizardShell({
           message={`Could not delete the wizard: ${cancel.error}`}
         />
       )}
-      <div className="very-short:py-2 flex min-h-0 w-full flex-1 items-start justify-center px-4 py-10">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         <div
           className={cn(
-            'border-foreground/6 bg-background-card/30 flex max-h-full w-full flex-col overflow-hidden rounded-xl border',
-            width === 'wide' ? 'max-w-2xl' : 'max-w-lg',
+            column,
+            'flex flex-col gap-4 py-3 @pane-roomy:gap-6 @pane-roomy:py-6',
           )}
         >
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-            <div className="space-y-3">
-              <div className="text-foreground-alt flex items-center gap-2 text-xs select-none">
-                <span className="font-medium">{stepLabel}</span>
-                {stepName && (
-                  <span className="text-foreground text-xs font-medium">
-                    {stepName}
-                  </span>
-                )}
-              </div>
-
-              {step === nameStep && <WizardNameField {...rest} />}
-
-              {children}
-
-              <WizardFinishNotice finish={rest.finish} />
-            </div>
-          </div>
-
-          <WizardFooter
-            step={step}
-            canSubmit={!!rest.localName.trim()}
-            {...rest}
-          />
+          {steps && steps.length > 1 && (
+            <WizardProgress steps={steps} step={step} />
+          )}
+          {children}
+          <WizardFinishNotice finish={finish} />
+        </div>
+      </div>
+      <div className="border-foreground/8 border-t">
+        <div className={cn(column, 'flex items-center gap-2 py-2')}>
+          {step > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onBack}
+              disabled={!canBack || busy}
+            >
+              <LuArrowLeft className="size-3.5" aria-hidden />
+              Back
+            </Button>
+          )}
+          {button && (
+            <Button
+              variant="brandOutline"
+              size="sm"
+              className="ml-auto"
+              onClick={button.onClick}
+              disabled={button.disabled}
+            >
+              {button.label}
+            </Button>
+          )}
         </div>
       </div>
     </div>

@@ -8,8 +8,12 @@ import { buildForgeObjectKey } from '../space/create-op-builders.js'
 
 import { useWizardState } from './useWizardState.js'
 import { useWizardFinish, WizardInputError } from './wizard-finish.js'
+import { WizardNameField } from './WizardNameField.js'
 import { WizardShell } from './WizardShell.js'
 import { WizardLoading } from './WizardLoading.js'
+
+// forgeJobSteps names the job wizard's steps.
+const forgeJobSteps = ['Cluster and tasks', 'Name'] as const
 
 export const ForgeJobWizardTypeID = 'wizard/forge/job'
 
@@ -88,35 +92,44 @@ export function ForgeJobWizardViewer(props: ObjectViewerComponentProps) {
     )
   }
 
+  // Next needs a cluster and a named task; Finish also needs a name.
+  const step = state.step ?? 0
+  const configReady =
+    !!selectedCluster && taskDefs.some((task) => !!task.name?.trim())
   return (
     <WizardShell
       wizardKey={ws.objectKey}
       icon={<LuBriefcase />}
       title="New Forge Job"
-      step={state.step ?? 0}
-      totalSteps={2}
-      stepName={(state.step ?? 0) === 0 ? 'Cluster and tasks' : 'Job identity'}
-      localName={ws.localName}
-      onUpdateName={ws.handleUpdateName}
+      steps={forgeJobSteps}
+      step={step}
       onBack={() => void ws.handleBack()}
       onCancel={handleCancel}
       cancel={ws.cancel}
-      nameLabel="Job Name"
-      namePlaceholder="Enter job name..."
-      nameHelp="This display name is separate from the stable Job object key."
-      nameStep={1}
       finish={finish.state}
-      onFinalize={handleFinalizeClick}
-      onNext={() => void handleNext()}
-      canNext={
-        !!selectedCluster && taskDefs.some((task) => !!task.name?.trim())
+      action={
+        step === 0
+          ? {
+              kind: 'next',
+              onNext: () => void handleNext(),
+              ready: configReady,
+            }
+          : {
+              kind: 'finish',
+              onFinish: handleFinalizeClick,
+              ready: configReady && !!ws.localName.trim(),
+            }
       }
-      canFinalize={
-        !!selectedCluster && taskDefs.some((task) => !!task.name?.trim())
-      }
-      finalizeStep={1}
     >
-      {(state.step ?? 0) === 0 && configEditor.element}
+      {step === 0 ? (
+        configEditor.element
+      ) : (
+        <WizardNameField
+          label="Job name"
+          value={ws.localName}
+          onChange={ws.handleUpdateName}
+        />
+      )}
     </WizardShell>
   )
 }

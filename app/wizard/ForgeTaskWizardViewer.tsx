@@ -8,8 +8,13 @@ import { buildForgeObjectKey } from '../space/create-op-builders.js'
 
 import { useWizardState } from './useWizardState.js'
 import { useWizardFinish, WizardInputError } from './wizard-finish.js'
+import { WizardNameField } from './WizardNameField.js'
 import { WizardShell } from './WizardShell.js'
 import { WizardLoading } from './WizardLoading.js'
+
+// forgeTaskSteps names the task wizard's steps. Choosing a job opens the
+// second.
+const forgeTaskSteps = ['Job', 'Name'] as const
 
 export const ForgeTaskWizardTypeID = 'wizard/forge/task'
 
@@ -91,27 +96,39 @@ export function ForgeTaskWizardViewer(props: ObjectViewerComponentProps) {
     )
   }
 
+  // Picking a job advances, so only the name step has a forward action.
+  const step = state.step ?? 0
   return (
     <WizardShell
       wizardKey={ws.objectKey}
       icon={<LuListTodo />}
       title="New Forge Task"
-      step={state.step ?? 0}
-      totalSteps={2}
-      localName={ws.localName}
-      onUpdateName={ws.handleUpdateName}
+      steps={forgeTaskSteps}
+      step={step}
       onBack={() => void ws.handleBack()}
       onCancel={handleCancel}
       cancel={ws.cancel}
-      nameLabel="Task Name"
-      namePlaceholder="Enter task name (DNS label)..."
-      nameHelp="Must be a valid DNS label (lowercase alphanumeric and hyphens)."
-      nameStep={1}
       finish={finish.state}
-      onFinalize={handleFinalizeClick}
-      finalizeStep={1}
+      action={
+        step === 0
+          ? { kind: 'none' }
+          : {
+              kind: 'finish',
+              onFinish: handleFinalizeClick,
+              ready: !!selectedJob && !!ws.localName.trim(),
+            }
+      }
     >
-      {(state.step ?? 0) === 0 && configEditor.element}
+      {step === 0 ? (
+        configEditor.element
+      ) : (
+        <WizardNameField
+          label="Task name"
+          value={ws.localName}
+          onChange={ws.handleUpdateName}
+          help="Lowercase letters, numbers and hyphens."
+        />
+      )}
     </WizardShell>
   )
 }

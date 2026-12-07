@@ -86,7 +86,7 @@ func TestQuickstartV86BootSmoke(t *testing.T) {
 	)
 
 	// Wait for the default image selection to render.
-	if err := page.Locator("text=/From catalog: Aperture Linux \\(2026-10-11-r1\\)/").First().WaitFor(
+	if err := page.Locator("text=/Aperture Linux \\(2026-10-11-r1\\)/").First().WaitFor(
 		playwright.LocatorWaitForOptions{Timeout: playwright.Float(v86SmokeStageTimeoutMS)},
 	); err != nil {
 		t.Fatalf("v86 stage selected default image absent: %v\n%s", err, readV86WizardDebug(page))
@@ -98,7 +98,7 @@ func TestQuickstartV86BootSmoke(t *testing.T) {
 		"name input render",
 		"v86.wizard.name-rendered",
 	)
-	if err := page.Locator("input[placeholder='e.g. debian-lab']").First().WaitFor(
+	if err := page.GetByLabel("VM name").First().WaitFor(
 		playwright.LocatorWaitForOptions{Timeout: playwright.Float(v86SmokeStageTimeoutMS)},
 	); err != nil {
 		t.Fatalf("v86 stage name input render failed: %v\n%s", err, readV86WizardDebug(page))
@@ -106,7 +106,7 @@ func TestQuickstartV86BootSmoke(t *testing.T) {
 
 	// Wait for the name input to render.
 	recordV86SmokeStage(t, page, "name input visible")
-	if err := page.Locator("input[placeholder='e.g. debian-lab']").First().Fill("v86 smoke"); err != nil {
+	if err := page.GetByLabel("VM name").First().Fill("v86 smoke"); err != nil {
 		t.Fatalf("fill v86 VM name: %v", err)
 	}
 

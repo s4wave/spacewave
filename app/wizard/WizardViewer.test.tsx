@@ -203,7 +203,7 @@ describe('WizardViewer', () => {
     const user = userEvent.setup()
     renderViewer()
 
-    const input = screen.getByPlaceholderText('Enter a name...')
+    const input = screen.getByLabelText('Name')
     await waitFor(() => {
       expect((input as HTMLInputElement).value).toBe('Demo Canvas')
     })
@@ -474,10 +474,9 @@ describe('WizardViewer', () => {
     ).toBeTruthy()
     expect(mocks.t.state.creates).toEqual([])
     expect(mocks.t.state.objects.has('wizard/test-canvas')).toBe(true)
-    expect(
-      (screen.getByPlaceholderText('Enter a name...') as HTMLInputElement)
-        .value,
-    ).toBe('Demo Canvas')
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(
+      'Demo Canvas',
+    )
 
     // Retry runs the whole Finish again and creates one canvas.
     mocks.t.failOn = undefined

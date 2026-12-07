@@ -3,6 +3,7 @@ import { useCallback } from 'react'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 import { buildObjectKey } from '@s4wave/app/space/create-op-builders.js'
+import { WizardNameField } from '@s4wave/app/wizard/WizardNameField.js'
 import { WizardShell } from '@s4wave/app/wizard/WizardShell.js'
 import { useWizardState } from '@s4wave/app/wizard/useWizardState.js'
 import {
@@ -135,15 +136,18 @@ export function NotesWizardViewer(props: ObjectViewerComponentProps) {
       wizardKey={ws.objectKey}
       title={`New ${displayName}`}
       step={state.step ?? 0}
-      localName={ws.localName}
-      onUpdateName={ws.handleUpdateName}
       onBack={() => void ws.handleBack()}
       onCancel={handleCancel}
       cancel={ws.cancel}
       finish={finish.state}
-      onFinalize={handleFinalizeClick}
-      canFinalize={isNotesTargetTypeId(targetTypeId)}
-    />
+      action={{
+        kind: 'finish',
+        onFinish: handleFinalizeClick,
+        ready: isNotesTargetTypeId(targetTypeId) && !!ws.localName.trim(),
+      }}
+    >
+      <WizardNameField value={ws.localName} onChange={ws.handleUpdateName} />
+    </WizardShell>
   )
 }
 
