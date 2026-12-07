@@ -700,7 +700,7 @@ func (s *PendingStore) SetRoots(ctx context.Context, entries []*PutBatchEntry, r
 	if err != nil {
 		return err
 	}
-	s.pinStored(ctx, s.dropSliced(keys))
+	s.pinStored(ctx, s.drop(keys))
 	return nil
 }
 
@@ -756,46 +756,58 @@ func (s *PendingStore) reachLocked(roots []*BlockRef, seen map[pendingKey]struct
 	return out
 }
 
-// drop marks the kept blocks with keys stored and forgets those no stage or
-// pin holds and no kept block references, visiting keys last to first, so a
-// landed tree's keys, children before parents, leave parents first. A kept
-// one stays until a sweep finds it unreached. While a pin walks, it defers
-// every unheld block, referenced or not, so forgetDeferred replays the same
-// checks in the same order once the walks end. It returns the ready memory
-// pins on the roots among keys, which pinStored moves to the inner store
-// before the moved root lets go of the tree.
+// drop lands the kept blocks with keys, a landed tree's keys children before
+// parents, as reachSliced returns them. It marks each stored, then reverses
+// keys in place and forgets them parents first through forgetSliced, so each
+// forgotten parent clears its children's referrers before their checks: a
+// tree no held block reaches leaves memory whole. A kept one stays until a
+// sweep finds it unreached. It returns the ready memory pins on the roots
+// among keys, which pinStored moves to the inner store before the moved root
+// lets go of the tree.
 func (s *PendingStore) drop(keys []pendingKey) []*pendingPin {
-	// Mark each stored, note its memory pin, and forget it unless held.
-	s.mtx.Lock()
-	defer s.mtx.Unlock()
+	landed := s.markStored(keys)
+	slices.Reverse(keys)
+	s.forgetSliced(keys)
+	return landed
+}
+
+// markStored marks the kept blocks with keys stored, dropSlice blocks per
+// hold of the lock, and returns the ready memory pins on the roots among
+// them.
+func (s *PendingStore) markStored(keys []pendingKey) []*pendingPin {
 	var landed []*pendingPin
-	for _, key := range slices.Backward(keys) {
-		if s.kept[key] == nil {
-			continue
+	for i := 0; i < len(keys); i += dropSlice {
+		s.mtx.Lock()
+		for _, key := range keys[i:min(i+dropSlice, len(keys))] {
+			if s.kept[key] == nil {
+				continue
+			}
+			if p := s.pins[key]; p != nil && p.hold != nil && p.isReady() {
+				landed = append(landed, p)
+			}
+			s.stored[key] = struct{}{}
 		}
-		if p := s.pins[key]; p != nil && p.hold != nil && p.isReady() {
-			landed = append(landed, p)
-		}
-		s.stored[key] = struct{}{}
-		switch {
-		case s.held[key] != 0:
-		case s.walking != 0:
-			s.unforgotten = append(s.unforgotten, key)
-		case s.referrers[key] == 0:
-			s.forgetLocked(key)
-		}
+		s.mtx.Unlock()
 	}
 	return landed
 }
 
 // forgetDeferred forgets the blocks drops deferred while pins walked that
 // are still stored, unheld and unreferenced, in the order drop deferred
-// them, one forgetSliceLocked per hold of the lock, counting the forget
-// first: the root the deferring landing moved may have moved on since.
+// them, counting the forget first: the root the deferring landing moved may
+// have moved on since.
 func (s *PendingStore) forgetDeferred(keys []pendingKey) {
 	if len(keys) != 0 {
 		s.forgets.Add(1)
 	}
+	s.forgetSliced(keys)
+}
+
+// forgetSliced runs forgetSliceLocked over keys, parents first, one slice
+// per hold of the lock, until it forgot or deferred them all. Every sliced
+// forget goes through it, so one that sees a walk hands the walk its whole
+// remainder in order.
+func (s *PendingStore) forgetSliced(keys []pendingKey) {
 	for len(keys) != 0 {
 		s.mtx.Lock()
 		keys = s.forgetSliceLocked(keys)
@@ -804,12 +816,13 @@ func (s *PendingStore) forgetDeferred(keys []pendingKey) {
 }
 
 // forgetSliceLocked forgets the first dropSlice of keys that are stored,
-// unheld and unreferenced, and returns the keys after them. Keys come in the
-// order drop deferred them, a landed tree's parents first, so forgetting a
-// parent clears its child's referrer before the child's check. While a pin
-// walks, it hands every key left to unforgotten in that order and returns
-// none: checking a later slice once the walk ended could find a child whose
-// parent the walk's end has yet to forget. The caller holds mtx.
+// unheld and unreferenced, and returns the keys after them. Keys come
+// parents first, so forgetting a parent clears its child's referrer before
+// the child's check. While a pin walks, it forgets nothing: it hands every
+// key left to unforgotten in that order and returns none, since a walking
+// pin may reach one it has not held yet, and a later slice checked once the
+// walk ended could find a child whose parent the walk's end has yet to
+// forget. The caller holds mtx.
 func (s *PendingStore) forgetSliceLocked(keys []pendingKey) []pendingKey {
 	if s.walking != 0 {
 		s.unforgotten = append(s.unforgotten, keys...)
