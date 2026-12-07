@@ -180,6 +180,23 @@ func (c *Controller) GetLinkedPeerIDsSnapshotWithWait(peerIDs []peer.ID) (map[pe
 	return linked, waitCh
 }
 
+// GetAllLinkedPeerIDsSnapshotWithWait returns all currently linked remote peer
+// IDs and a wait channel that closes when the transport link set changes.
+func (c *Controller) GetAllLinkedPeerIDsSnapshotWithWait() (map[peer.ID]struct{}, <-chan struct{}) {
+	var linked map[peer.ID]struct{}
+	var waitCh <-chan struct{}
+	c.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+		waitCh = getWaitCh()
+		linked = make(map[peer.ID]struct{}, len(c.linksByPeerID))
+		for peerID, lnks := range c.linksByPeerID {
+			if len(lnks) != 0 {
+				linked[peerID] = struct{}{}
+			}
+		}
+	})
+	return linked, waitCh
+}
+
 // Execute executes the transport controller and the transport.
 func (c *Controller) Execute(ctx context.Context) error {
 	// Acquire a handle to the node.

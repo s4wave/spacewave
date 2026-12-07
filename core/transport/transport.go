@@ -112,6 +112,9 @@ type SessionTransport struct {
 	stage string
 	// retryable keeps per-attempt failures private to the retrying caller.
 	retryable bool
+	// lanUpgradeLoopback enables automatic LAN UDP/QUIC upgrade over a local
+	// transport using loopback addresses for tests.
+	lanUpgradeLoopback bool
 }
 
 // transportPhase is one lifecycle state of a SessionTransport.
@@ -168,6 +171,14 @@ func WithBridgeDirectiveFilter(filter bus_bridge.FilterFn) SessionTransportOptio
 func WithStartupRetry() SessionTransportOption {
 	return func(t *SessionTransport) {
 		t.retryable = true
+	}
+}
+
+// WithLANUpgradeLoopback enables automatic LAN UDP/QUIC link upgrade using
+// loopback candidates, even without WebRTC signaling. Intended for tests.
+func WithLANUpgradeLoopback() SessionTransportOption {
+	return func(t *SessionTransport) {
+		t.lanUpgradeLoopback = true
 	}
 }
 
@@ -609,9 +620,11 @@ func (t *SessionTransport) Execute(ctx context.Context) (err error) {
 	defer releaseGossip()
 
 	// Attach process-local packet routes before announcing transport readiness.
+	var localCtrl *transport_controller.Controller
 	if t.startLocalTransport != nil {
 		t.setStartupStage("local-transport")
-		localCtrl, releaseLocal, err := t.startLocalTransport(ctx, le, b, t.peerID)
+		var releaseLocal func()
+		localCtrl, releaseLocal, err = t.startLocalTransport(ctx, le, b, t.peerID)
 		if err != nil {
 			return err
 		}
@@ -632,6 +645,20 @@ func (t *SessionTransport) Execute(ctx context.Context) (err error) {
 	}
 	if rtcCtrl != nil {
 		t.addLinkController(rtcCtrl)
+	}
+
+	// Start automatic LAN UDP/QUIC link upgrade alongside WebRTC (or local
+	// transport in loopback tests). A bind failure degrades to the base link.
+	upgradeBaseCtrl := rtcCtrl
+	if upgradeBaseCtrl == nil && t.lanUpgradeLoopback {
+		upgradeBaseCtrl = localCtrl
+	}
+	if upgradeBaseCtrl != nil {
+		if releaseLAN, lanErr := t.startLANUpgrade(ctx, le, b, upgradeBaseCtrl); lanErr != nil {
+			le.WithError(lanErr).Warn("lan quic upgrade disabled")
+		} else if releaseLAN != nil {
+			defer releaseLAN()
+		}
 	}
 
 	// Publish the running session bus for transport lookups.
