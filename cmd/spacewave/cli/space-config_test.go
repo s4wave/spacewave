@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/aperturerobotics/cli"
 )
 
 func TestDefaultSpacePrecedence(t *testing.T) {
@@ -53,5 +55,47 @@ func TestDefaultSpacePrecedence(t *testing.T) {
 	}
 	if got := resolveDefaultSpace("from-flag"); got != "from-flag" {
 		t.Fatalf("with flag: got %q, want %q", got, "from-flag")
+	}
+}
+
+func TestRootSpaceFlagExtraction(t *testing.T) {
+	// Run a real cli.App with NewRootFlags() and a nested subcommand carrying --space.
+	var gotRoot, gotSub string
+	app := &cli.App{
+		Name:  "spacewave",
+		Flags: NewRootFlags(),
+		Commands: []*cli.Command{
+			{
+				Name: "device",
+				Subcommands: []*cli.Command{
+					{
+						Name: "ls",
+						Flags: []cli.Flag{
+							&cli.StringFlag{
+								Name:    "space",
+								EnvVars: []string{"SPACEWAVE_SPACE"},
+							},
+						},
+						Action: func(c *cli.Context) error {
+							gotRoot = rootSpaceFromContext(c)
+							gotSub = c.String("space")
+							return nil
+						},
+					},
+				},
+			},
+		},
+	}
+
+	// Verify top-level --space overrides SPACEWAVE_SPACE on the subcommand.
+	t.Setenv("SPACEWAVE_SPACE", "from-env")
+	if err := app.Run([]string{"spacewave", "--space", "experimentation", "device", "ls"}); err != nil {
+		t.Fatal(err)
+	}
+	if gotRoot != "experimentation" {
+		t.Fatalf("rootSpaceFromContext = %q, want %q", gotRoot, "experimentation")
+	}
+	if got := resolveDefaultSpaceWithRoot(gotSub, gotRoot); got != "experimentation" {
+		t.Fatalf("resolveDefaultSpaceWithRoot(%q, %q) = %q, want %q", gotSub, gotRoot, got, "experimentation")
 	}
 }

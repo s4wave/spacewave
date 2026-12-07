@@ -36,21 +36,23 @@ var isInteractiveTerminal = func() bool {
 }
 
 // rootSpaceFromContext returns the explicit top-level --space flag value from
-// the outermost CLI context in c's lineage, or "" when unset.
+// an ancestor CLI context in c's lineage, or "" when unset.
 func rootSpaceFromContext(c *cli.Context) string {
-	// Walk to the outermost context (the root app) where rootSpaceFlag lives.
+	// Walk ancestor contexts (skipping lineage[0], the leaf subcommand itself)
+	// so the root app's --space flag is found without picking up subcommand EnvVars.
 	if c == nil {
 		return ""
 	}
 	lineage := c.Lineage()
-	if len(lineage) == 0 {
-		return ""
+	for i := len(lineage) - 1; i >= 1; i-- {
+		if lineage[i] == nil {
+			continue
+		}
+		if v := strings.TrimSpace(lineage[i].String("space")); v != "" {
+			return v
+		}
 	}
-	root := lineage[len(lineage)-1]
-	if !hasLocalFlag(root, "space") {
-		return ""
-	}
-	return strings.TrimSpace(root.String("space"))
+	return ""
 }
 
 // resolveDefaultSpace resolves the effective Space argument using the
