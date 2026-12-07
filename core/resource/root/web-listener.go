@@ -29,6 +29,7 @@ import (
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	web_entrypoint_index "github.com/s4wave/spacewave/bldr/web/entrypoint/index"
+	web_fetch "github.com/s4wave/spacewave/bldr/web/fetch"
 	web_pkg_external "github.com/s4wave/spacewave/bldr/web/pkg/external"
 	web_pkg_http "github.com/s4wave/spacewave/bldr/web/pkg/http"
 	web_runtime_http "github.com/s4wave/spacewave/bldr/web/runtime/http"
@@ -45,6 +46,9 @@ const defaultWebListenMultiaddr = "/ip4/127.0.0.1/tcp/0"
 const webCapabilityCookie = "spacewave_local_cap"
 
 const webListenerReadHeaderTimeout = 5 * time.Second
+
+// nativeCorePluginID is the plugin ID served in-process on the listener's bus.
+const nativeCorePluginID = "spacewave-core"
 
 // webResourcePath is the websocket path for a native listener's Resource
 // service.
@@ -928,6 +932,59 @@ func (l *webListener) serveNativeRuntimeHTTP(rw http.ResponseWriter, req *http.R
 		return
 	}
 
+	// /p/{plugin-id}/... strips the plugin prefix before dispatching to the
+	// in-process core bus or the loaded plugin's fetch service.
+	if strings.HasPrefix(req.URL.Path, bldr_plugin.PluginHttpPrefix) {
+		l.servePluginHTTP(rw, req)
+		return
+	}
+
+	// Resolve the native HTTP handler and retain it through the response.
+	l.serveLocalBusHTTP(rw, req)
+}
+
+func (l *webListener) servePluginHTTP(rw http.ResponseWriter, req *http.Request) {
+	// Parse and strip /p/{plugin-id} from the request path.
+	pluginID, suffix, err := bldr_plugin.ParseHTTPPathPluginID(req.URL.Path[len(bldr_plugin.PluginHttpPrefix):])
+	if err != nil {
+		http.Error(rw, "spacewave: invalid plugin id: "+err.Error(), http.StatusNotFound)
+		return
+	}
+	if suffix == "" {
+		suffix = "/"
+	}
+	pluginReq := req.Clone(req.Context())
+	pluginReq.URL.Path = suffix
+	pluginReq.URL.RawPath = ""
+
+	// spacewave-core runs in-process on this bus, so look up its handler directly.
+	if pluginID == nativeCorePluginID {
+		l.serveLocalBusHTTP(rw, pluginReq)
+		return
+	}
+
+	// Forward other plugins through their loaded FetchService RPC.
+	ctx := pluginReq.Context()
+	rpcClient, rpcClientRef, err := bldr_plugin.ExPluginLoadWaitClient(ctx, l.b, pluginID, nil)
+	if err != nil {
+		http.Error(rw, "spacewave: load plugin failed: "+pluginID+": "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if rpcClient == nil {
+		http.Error(rw, "spacewave: plugin not found: "+pluginID, http.StatusNotFound)
+		return
+	}
+	defer rpcClientRef.Release()
+
+	// Stream the rewritten HTTP request through the plugin's FetchService RPC.
+	fetchClient := web_fetch.NewSRPCFetchServiceClient(rpcClient)
+	err = web_fetch.Fetch(ctx, fetchClient.Fetch, pluginReq, rw)
+	if err != nil && !errors.Is(err, context.Canceled) {
+		http.Error(rw, "spacewave: plugin request failed: "+pluginID+": "+err.Error(), http.StatusInternalServerError)
+	}
+}
+
+func (l *webListener) serveLocalBusHTTP(rw http.ResponseWriter, req *http.Request) {
 	// Resolve the native HTTP handler and retain it through the response.
 	handler, _, handlerRef, err := bifrost_http.ExLookupFirstHTTPHandler(
 		req.Context(),

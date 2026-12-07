@@ -26,6 +26,7 @@ import (
 	bldr_project "github.com/s4wave/spacewave/bldr/project"
 	bldr_resource "github.com/s4wave/spacewave/bldr/resource"
 	web_entrypoint_index "github.com/s4wave/spacewave/bldr/web/entrypoint/index"
+	web_fetch "github.com/s4wave/spacewave/bldr/web/fetch"
 	web_pkg_external "github.com/s4wave/spacewave/bldr/web/pkg/external"
 	web_pkg_http "github.com/s4wave/spacewave/bldr/web/pkg/http"
 	web_plugin_compiler "github.com/s4wave/spacewave/bldr/web/plugin/compiler"
@@ -34,7 +35,6 @@ import (
 	unixfs_errors "github.com/s4wave/spacewave/db/unixfs/errors"
 	unixfs_iofs "github.com/s4wave/spacewave/db/unixfs/iofs"
 	volume_controller "github.com/s4wave/spacewave/db/volume/controller"
-	bifrost_http "github.com/s4wave/spacewave/net/http"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
 	"github.com/sirupsen/logrus"
 )
@@ -551,22 +551,40 @@ func (s *nativeWebServer) isLocalArtifactPath(rpath string) bool {
 	return local
 }
 
-// serveLocalPluginHTTP resolves a /p/ handler on the local bus.
+// serveLocalPluginHTTP resolves a /p/{plugin-id}/... handler on the local bus.
 func (s *nativeWebServer) serveLocalPluginHTTP(rw http.ResponseWriter, req *http.Request) {
-	// Look up the matching HTTP handler registered on the local devtool bus.
-	handler, _, handlerRef, err := bifrost_http.ExLookupFirstHTTPHandler(
-		req.Context(), s.b, req.Method, req.URL, "", true, nil,
-	)
+	// Parse and strip /p/{plugin-id} before dispatching to the loaded plugin.
+	pluginID, suffix, err := bldr_plugin.ParseHTTPPathPluginID(req.URL.Path[len(bldr_plugin.PluginHttpPrefix):])
 	if err != nil {
-		http.Error(rw, err.Error(), http.StatusInternalServerError)
+		http.Error(rw, "bldr: invalid plugin id: "+err.Error(), http.StatusNotFound)
 		return
 	}
-	if handlerRef == nil {
-		http.NotFound(rw, req)
+	if suffix == "" {
+		suffix = "/"
+	}
+	pluginReq := req.Clone(req.Context())
+	pluginReq.URL.Path = suffix
+	pluginReq.URL.RawPath = ""
+
+	// Load the target plugin's RPC client on the devtool bus.
+	ctx := pluginReq.Context()
+	rpcClient, rpcClientRef, err := bldr_plugin.ExPluginLoadWaitClient(ctx, s.b, pluginID, nil)
+	if err != nil {
+		http.Error(rw, "bldr: load plugin failed: "+pluginID+": "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	defer handlerRef.Release()
-	handler.ServeHTTP(rw, req)
+	if rpcClient == nil {
+		http.Error(rw, "bldr: plugin not found: "+pluginID, http.StatusNotFound)
+		return
+	}
+	defer rpcClientRef.Release()
+
+	// Forward the rewritten HTTP request through the plugin's FetchService RPC.
+	fetchClient := web_fetch.NewSRPCFetchServiceClient(rpcClient)
+	err = web_fetch.Fetch(ctx, fetchClient.Fetch, pluginReq, rw)
+	if err != nil && !errors.Is(err, context.Canceled) {
+		http.Error(rw, "bldr: plugin request failed: "+pluginID+": "+err.Error(), http.StatusInternalServerError)
+	}
 }
 
 // serveIndex resolves the current checkout frontend roots and renders the HTML

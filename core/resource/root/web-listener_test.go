@@ -3,6 +3,7 @@
 package resource_root
 
 import (
+	"context"
 	"io"
 	"net"
 	"net/http"
@@ -11,6 +12,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aperturerobotics/controllerbus/bus/inmem"
+	"github.com/aperturerobotics/controllerbus/directive"
+	directive_controller "github.com/aperturerobotics/controllerbus/directive/controller"
+	web_runtime_http "github.com/s4wave/spacewave/bldr/web/runtime/http"
+	bifrost_http "github.com/s4wave/spacewave/net/http"
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
 	"github.com/sirupsen/logrus"
 )
@@ -509,5 +515,42 @@ func TestRootServerListsAndStopsBackgroundWebListeners(t *testing.T) {
 	listeners = server.webListeners.list()
 	if len(listeners) != 0 {
 		t.Fatalf("listeners after stop = %d, want 0", len(listeners))
+	}
+}
+
+type testFsHTTPHandler struct{}
+
+func (h *testFsHTTPHandler) HandleDirective(_ context.Context, di directive.Instance) ([]directive.Resolver, error) {
+	if d, ok := di.GetDirective().(bifrost_http.LookupHTTPHandler); ok {
+		if u := d.LookupHTTPHandlerURL(); u != nil && strings.HasPrefix(u.Path, "/fs/") {
+			return directive.R(bifrost_http.NewLookupHTTPHandlerResolver(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				_, _ = rw.Write([]byte(req.URL.Path + "?" + req.URL.RawQuery))
+			})), nil)
+		}
+	}
+	return nil, nil
+}
+
+func TestWebListenerStripsCorePluginPrefix(t *testing.T) {
+	// Register an /fs/ handler on an in-memory bus, matching space/http/download.
+	le := logrus.NewEntry(logrus.New())
+	b := inmem.NewBus(directive_controller.NewController(t.Context(), le))
+	b.AddHandler(&testFsHTTPHandler{})
+
+	listener := &webListener{
+		le:       le,
+		b:        b,
+		bldrHTTP: web_runtime_http.NewHandler(le, b),
+	}
+	req := httptest.NewRequest(http.MethodGet, "/p/spacewave-core/fs/u/1/so/test/-/logo.png?inline=1", nil)
+	rec := httptest.NewRecorder()
+	listener.serveNativeRuntimeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %q, want 200", rec.Code, rec.Body.String())
+	}
+	want := "/fs/u/1/so/test/-/logo.png?inline=1"
+	if got := rec.Body.String(); got != want {
+		t.Fatalf("handler saw %q, want %q", got, want)
 	}
 }
