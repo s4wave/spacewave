@@ -9,6 +9,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
 	"github.com/s4wave/spacewave/db/bucket"
+	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/world"
 )
 
@@ -90,6 +91,49 @@ func TestStageWorldStateReclaimsUnadoptedBuild(t *testing.T) {
 	if err == nil {
 		c.Release()
 		t.Fatal("released stage built a cursor")
+	}
+}
+
+// TestStagedCursorCopiesKeptBlocks checks that a copy out of a staged cursor
+// reads the blocks the stage keeps in memory, which the raw bucket lacks.
+func TestStagedCursorCopiesKeptBlocks(t *testing.T) {
+	// Stage a small body, which the PendingStore keeps in memory.
+	f := newVolumeFixture(t)
+	ctx := t.Context()
+	stage, err := f.engine.StageWorldState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stage.Release()
+	ref := stageBody(t, stage, "kept")
+	if found, err := f.store.GetBlockExists(ctx, ref.GetRootRef()); err != nil || found {
+		t.Fatalf("staged body in the raw bucket: found=%v err=%v", found, err)
+	}
+
+	// Open the staged body and a destination in another bucket.
+	const destBucketID = "staged-copy-dest"
+	if _, _, _, err := f.tb.Volume.ApplyBucketConfig(ctx, &bucket.Config{Id: destBucketID, Rev: 1}); err != nil {
+		t.Fatal(err)
+	}
+	src, err := stage.BuildStorageCursor(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Release()
+	src.SetRootRef(ref.GetRootRef())
+	dest, err := src.FollowRef(ctx, &bucket.ObjectRef{BucketId: destBucketID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dest.Release()
+
+	// The copy reads the kept body and stores it in the destination.
+	out, err := bucket_lookup.CopyObjectToBucket(ctx, dest, src, block_mock.NewExampleBlock, 1, false, nil)
+	if err != nil {
+		t.Fatalf("copy a kept block out of a staged cursor: %v", err)
+	}
+	if found, err := dest.GetBlockStore().GetBlockExists(ctx, out.GetRootRef()); err != nil || !found {
+		t.Fatalf("copied body in the destination: found=%v err=%v", found, err)
 	}
 }
 

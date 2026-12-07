@@ -254,7 +254,7 @@ func TestFlowgraphBindsObject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	headRoot, err := cursor.GetBucket().GetRoot(ctx, world_block.WorldRootName(tb.EngineID))
+	headRoot, err := cursor.GetRawBucket().GetRoot(ctx, world_block.WorldRootName(tb.EngineID))
 	cursor.Release()
 	if err != nil {
 		t.Fatal(err)

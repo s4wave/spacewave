@@ -127,7 +127,7 @@ func (e *readCheckpointEngine) readOnlyCursor(ctx context.Context, cursor *bucke
 	opArgs.VolumeId = ""
 
 	// Wrap the bucket in a read-only store at the cursor's position.
-	return cursor.Rebind(ctx, block.NewReadOnlyStore(cursor.GetBucket()), cursor.GetRef(), opArgs, release)
+	return cursor.Rebind(ctx, block.NewReadOnlyStore(cursor.GetRawBucket()), cursor.GetRef(), opArgs, release)
 }
 
 // _ asserts that readCheckpointEngine implements world.Engine.

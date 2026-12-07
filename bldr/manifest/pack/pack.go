@@ -69,7 +69,7 @@ func PackManifestBundle(
 					if _, ok := blocks[key]; ok {
 						return true, nil
 					}
-					children, source, err := entry.BlockRefs(ctx, bls.GetBucket())
+					children, source, err := entry.BlockRefs(ctx, bls.GetBlockStore())
 					if err != nil {
 						return false, err
 					}
@@ -80,7 +80,7 @@ func PackManifestBundle(
 					}
 					return true, nil
 				},
-				bls.GetBucket(),
+				bls.GetBlockStore(),
 				readXfrm,
 				1,
 				true,

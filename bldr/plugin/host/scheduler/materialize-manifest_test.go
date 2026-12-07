@@ -203,7 +203,7 @@ func runBrowserCopyFixture(t *testing.T, instanceKey string) {
 	// Source blocks must be absent from the destination before the call.
 	rootRef := srcRef.GetRootRef()
 	for _, ref := range []*block.BlockRef{rootRef, dirRef} {
-		_, exists, err := destCursor.GetBucket().GetBlock(ctx, ref)
+		_, exists, err := destCursor.GetRawBucket().GetBlock(ctx, ref)
 		if err != nil {
 			t.Fatal(err.Error())
 		}
@@ -384,14 +384,14 @@ func runBrowserCopyFixture(t *testing.T, instanceKey string) {
 		name string
 		ref  *block.BlockRef
 	}{{"manifest root", rootRef}, {"directory node", dirRef}} {
-		wantData, wantExists, err := srcCursor.GetBucket().GetBlock(ctx, ref.ref)
+		wantData, wantExists, err := srcCursor.GetRawBucket().GetBlock(ctx, ref.ref)
 		if err != nil {
 			t.Fatal(err.Error())
 		}
 		if !wantExists {
 			t.Fatalf("test setup: source bucket missing %s", ref.name)
 		}
-		gotData, gotExists, err := destCursor.GetBucket().GetBlock(ctx, ref.ref)
+		gotData, gotExists, err := destCursor.GetRawBucket().GetBlock(ctx, ref.ref)
 		if err != nil {
 			t.Fatal(err.Error())
 		}

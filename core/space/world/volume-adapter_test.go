@@ -64,7 +64,7 @@ func newVolumeAdapterOn(t *testing.T, maxPending int, volConf config.Config, wra
 			}
 		}
 	}
-	var bkt block.StoreOps = cursor.GetBucket()
+	var bkt block.StoreOps = cursor.GetRawBucket()
 	if wrap != nil {
 		bkt = wrap(bkt)
 	}

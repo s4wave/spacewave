@@ -269,7 +269,7 @@ func startupAccessPathRefs(ctx context.Context, bls *bucket_lookup.Cursor, rootR
 			refs = append(refs, ent.Ref.CloneVT())
 			return true, nil
 		},
-		bls.GetBucket(),
+		bls.GetBlockStore(),
 		xfrm,
 		1,
 		true,

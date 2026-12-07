@@ -77,7 +77,7 @@ func newVolumeFixture(t testing.TB, opts ...EngineOption) *volumeFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(f.base.Release)
-	f.store = f.base.GetBucket()
+	f.store = f.base.GetRawBucket()
 	f.coordinator = &losingCoordinator{Coordinator: tb.Volume}
 	f.engine = f.openEngine(t, f.authority(), opts...)
 	return f

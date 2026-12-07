@@ -624,15 +624,19 @@ func (c *Cursor) SetRootRefBucket(b string) {
 	c.ref.BucketId = b
 }
 
-// GetBucket returns the bucket. Note: transform config is not applied.
-func (c *Cursor) GetBucket() bucket.BucketOps {
+// GetRawBucket returns the bucket beneath any transaction store, without the
+// transform. It misses every block the transaction store keeps in memory, so
+// read and write blocks through GetBlockStore. Use the raw bucket only to build
+// a transaction store over it, to prove what the bucket itself stores, or to
+// write past the transaction store on purpose.
+func (c *Cursor) GetRawBucket() bucket.BucketOps {
 	return c.bkt
 }
 
-// GetBlockStore returns the effective encoded store for this cursor. Resource
-// adapters must use GetBlockStore rather than GetBucket so implicit transaction
-// staging survives local and RPC object-construction paths. GetBucket still
-// identifies the underlying bucket and is intentionally unaffected.
+// GetBlockStore returns the encoded store every read and write at this cursor
+// goes through: the transaction store when one is set, else the bucket. It sees
+// blocks a transaction store keeps in memory, such as a stage's small writes a
+// PendingStore holds until a commit lands them.
 func (c *Cursor) GetBlockStore() block.StoreOps {
 	if c.transactionStore != nil {
 		return c.transactionStore

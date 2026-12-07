@@ -660,7 +660,7 @@ func TestDeployManifestsFromExport(t *testing.T) {
 		t.Fatalf("deployed manifests = %v", got)
 	}
 	err = ws2.AccessWorldState(ctx, got[0].ManifestRef, func(bls *bucket_lookup.Cursor) error {
-		deployed, _ := readManifestGraph(t, ctx, le, bls.GetBucket(), root)
+		deployed, _ := readManifestGraph(t, ctx, le, bls.GetRawBucket(), root)
 		if !maps.EqualFunc(deployed, exported, bytes.Equal) {
 			return fmt.Errorf("Space holds %d blocks of the manifest, export names %d", len(deployed), len(exported))
 		}

@@ -618,7 +618,7 @@ func logicalSizeForRef(ctx context.Context, ws world.WorldState, root *bucket.Ob
 			}
 			total += dataLen
 			return true, nil
-		}, cursor.GetBucket(), cursor.GetTransformer(), 0, false)
+		}, cursor.GetBlockStore(), cursor.GetTransformer(), 0, false)
 	})
 	return total, err == nil
 }

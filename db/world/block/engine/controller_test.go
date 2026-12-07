@@ -261,7 +261,7 @@ func TestControllerAdoptsLegacyHead(t *testing.T) {
 	}
 	t.Cleanup(cursor.Release)
 	oldName := retainedRootName(engineID, []byte(defaultHeadStateKey))
-	if err := cursor.GetBucket().SetRoots(ctx, nil, []block.NamedRoot{{Name: oldName, Ref: retained}}); err != nil {
+	if err := cursor.GetRawBucket().SetRoots(ctx, nil, []block.NamedRoot{{Name: oldName, Ref: retained}}); err != nil {
 		t.Fatal(err.Error())
 	}
 
@@ -286,7 +286,7 @@ func TestControllerAdoptsLegacyHead(t *testing.T) {
 	if root := controllerTestWorldRoot(t, ctx, tb, engineID); !root.EqualsRef(recorded) {
 		t.Fatalf("World root %v, want the recorded head", root)
 	}
-	if old, err := cursor.GetBucket().GetRoot(ctx, oldName); err != nil || old != nil {
+	if old, err := cursor.GetRawBucket().GetRoot(ctx, oldName); err != nil || old != nil {
 		t.Fatalf("retained root %v %v survived the adoption", old, err)
 	}
 	storeVal, _, storeRef, err := volume.ExBuildObjectStoreAPI(ctx, tb.Bus, false, engineID, tb.Volume.GetID(), nil)
@@ -643,7 +643,7 @@ func controllerTestWorldRoot(t *testing.T, ctx context.Context, tb *testbed.Test
 		t.Fatal(err.Error())
 	}
 	defer cursor.Release()
-	ref, err := cursor.GetBucket().GetRoot(ctx, world_block.WorldRootName(engineID))
+	ref, err := cursor.GetRawBucket().GetRoot(ctx, world_block.WorldRootName(engineID))
 	if err != nil {
 		t.Fatal(err.Error())
 	}

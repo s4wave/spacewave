@@ -64,7 +64,7 @@ func (c *Controller) materializeManifest(
 	destID := randstring.RandomIdentifier(16)
 	mux := srpc.NewMux()
 	if err := mux.Register(block_rpc.NewSRPCBlockStoreHandler(
-		block_rpc_server.NewBlockStoreWithPolicy(src.GetBucket(), block_rpc_server.ReadPolicy{
+		block_rpc_server.NewBlockStoreWithPolicy(src.GetBlockStore(), block_rpc_server.ReadPolicy{
 			ReadAheadBytes: materializerReadAhead,
 			Background:     true,
 		}),

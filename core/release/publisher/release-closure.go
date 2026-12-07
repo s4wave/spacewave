@@ -283,7 +283,7 @@ func (c *releaseClosure) collect(ctx context.Context, eng world.Engine, metadata
 						}
 						refs := stored.GetRefs()
 						if !stored.GetRefsSource().Recorded() {
-							refs, _, err = entry.BlockRefs(ctx, walk.GetBucket())
+							refs, _, err = entry.BlockRefs(ctx, walk.GetBlockStore())
 							if err != nil {
 								return false, err
 							}
@@ -306,7 +306,7 @@ func (c *releaseClosure) collect(ctx context.Context, eng world.Engine, metadata
 					}
 					walked[visit] = struct{}{}
 					return true, nil
-				}, walk.GetBucket(), transformer, 1, true)
+				}, walk.GetBlockStore(), transformer, 1, true)
 			walk.Release()
 			if err != nil {
 				return err

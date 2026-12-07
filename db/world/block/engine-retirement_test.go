@@ -589,7 +589,7 @@ func newFormatTestEngine(
 	var authority world.Authority
 	if coordinator != nil {
 		const name = "world:retirement"
-		if err := base.GetBucket().SetRoots(ctx, nil, []block.NamedRoot{{Name: name, Ref: rootRef}}); err != nil {
+		if err := base.GetRawBucket().SetRoots(ctx, nil, []block.NamedRoot{{Name: name, Ref: rootRef}}); err != nil {
 			t.Fatal(err)
 		}
 		authority = NewLocalAuthority(le, base, name, coordinator, coord.Scope{VolumeID: "retirement-volume", ObjectStoreID: name})

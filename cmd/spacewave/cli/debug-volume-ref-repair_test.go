@@ -128,7 +128,7 @@ func TestDebugRefRepair(t *testing.T) {
 	defer base.Release()
 
 	// Start the World engine on a cursor over the copying bucket.
-	cursor := base.Rebind(ctx, &untrackedCopyBucket{BucketOps: base.GetBucket(), vol: vol}, base.GetRef(), base.GetOpArgs(), nil)
+	cursor := base.Rebind(ctx, &untrackedCopyBucket{BucketOps: base.GetRawBucket(), vol: vol}, base.GetRef(), base.GetOpArgs(), nil)
 	defer cursor.Release()
 	eng, err := world_block.NewEngine(ctx, le, cursor, world.NewSchema(unixfs_world.UnixfsTypes).LookupOp, nil, false)
 	if err != nil {

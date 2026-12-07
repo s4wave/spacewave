@@ -134,13 +134,19 @@ func copyObjectToBucket(
 	}
 	defer writeCursor.Release()
 
-	// Read encoded source blocks and decode only for child traversal.
-	readBkt := srcCursor.GetBucket()
+	// Read encoded source blocks through the store that sees kept blocks, and
+	// decode only for child traversal.
+	readStore := srcCursor.GetBlockStore()
 	readXfrm := srcCursor.GetTransformer()
 	if readXfrm == nil {
 		readXfrm = block_transform.NewTransformerWithSteps(nil)
 	}
-	writeBkt := writeCursor.GetBucket()
+
+	// Put through the destination's block store, whose stage holds the copy
+	// until a root references it. Prove existence against the raw bucket, which
+	// never reports a block a stage only keeps in memory as stored.
+	writeStore := writeCursor.GetBlockStore()
+	proofStore := writeCursor.GetRawBucket()
 
 	// Prove listed refs from the bytes while copy verification is on.
 	verify := refscan.CopyVerify()
@@ -186,9 +192,9 @@ func copyObjectToBucket(
 
 	// Resolve accounting with each write batch when traversal does not need an
 	// immediate existence answer. Every block still acquires destination ownership.
-	var target block.StoreOps = writeBkt
+	target := writeStore
 	if batchExistence {
-		target = &objectCopyStore{inner: writeBkt, account: func(existing []bool) error {
+		target = &objectCopyStore{inner: writeStore, account: func(existing []bool) error {
 			for _, exists := range existing {
 				copiedBlocks.Add(1)
 				if exists {
@@ -260,10 +266,10 @@ func copyObjectToBucket(
 			if ent.Ctor != nil || ent.Blk != nil {
 				refs, err = block.ExtractBlockRefs(ent.Blk)
 			} else {
-				refs, source, err = ent.BlockRefs(ctx, readBkt)
+				refs, source, err = ent.BlockRefs(ctx, readStore)
 			}
 			if err == nil && verify && !source.Asserted() {
-				refs, source, err = verifyListed(ctx, readXfrm, ent.Data, refs, source, writeBkt)
+				refs, source, err = verifyListed(ctx, readXfrm, ent.Data, refs, source, proofStore)
 			}
 			if err != nil {
 				return false, err
@@ -312,7 +318,7 @@ func copyObjectToBucket(
 			}
 			return err == nil, err
 		},
-		readBkt, readXfrm,
+		readStore, readXfrm,
 		maxConcurrency,
 		false,
 	)

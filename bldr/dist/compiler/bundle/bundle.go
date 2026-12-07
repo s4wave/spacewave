@@ -72,7 +72,7 @@ func BundleManifestsKvfile(
 				seen[string(rm)] = struct{}{}
 				return true, kvfileWriter.WriteValue(keys.GetBlockKey(rm), bytes.NewReader(ent.Data))
 			},
-			bls.GetBucket(),
+			bls.GetBlockStore(),
 			bls.GetTransformer(),
 			1, // Serial callbacks preserve traversal order and writer ownership.
 			false,

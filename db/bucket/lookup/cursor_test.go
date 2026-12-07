@@ -271,7 +271,7 @@ func TestCursorStoreWrappersFollowIntoAnotherBucket(t *testing.T) {
 
 	// The wrapper applies again to the second bucket's store, so the followed
 	// cursor still rejects writes.
-	if len(wrapped) != 2 || wrapped[1] != external.GetBucket() {
+	if len(wrapped) != 2 || wrapped[1] != external.GetRawBucket() {
 		t.Fatalf("wrapped stores %v, want the source and then the external bucket", wrapped)
 	}
 	if _, _, err := external.GetBlockStore().PutBlock(ctx, []byte("write"), nil); !errors.Is(err, tx.ErrNotWrite) {

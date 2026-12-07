@@ -54,7 +54,7 @@ func TestPluginWorldRetention(t *testing.T) {
 	// Provide a block writer for the plugin dependency fixtures.
 	put := func(value block.Block) *block.BlockRef {
 		t.Helper()
-		ref, _, err := block.PutBlock(ctx, cursor.GetBucket(), value)
+		ref, _, err := block.PutBlock(ctx, cursor.GetRawBucket(), value)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -110,7 +110,7 @@ func TestPluginWorldRetention(t *testing.T) {
 		store_kvtx_inmem.NewStore(),
 		hash.RecommendedHashType,
 	)
-	err = block.CopyGraph(ctx, cursor.GetBucket(), dst, ws.GetRootRef(), &block.GraphCopyOptions{
+	err = block.CopyGraph(ctx, cursor.GetRawBucket(), dst, ws.GetRootRef(), &block.GraphCopyOptions{
 		Visited: func(ref *block.BlockRef, _ []byte) {
 			visited[ref.MarshalString()] = true
 		},

@@ -198,7 +198,7 @@ func assertProfileAccessResolvedRefs(
 		if _, ok := keys[key]; ok {
 			t.Fatalf("%s %q resolved ref %d duplicates %s", entry.GetFilesystem(), entry.GetPath(), idx, key)
 		}
-		found, err := bls.GetBucket().GetBlockExists(ctx, ref)
+		found, err := bls.GetRawBucket().GetBlockExists(ctx, ref)
 		if err != nil {
 			t.Fatalf("%s %q resolved ref %d lookup: %v", entry.GetFilesystem(), entry.GetPath(), idx, err)
 		}

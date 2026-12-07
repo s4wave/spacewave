@@ -448,7 +448,7 @@ func writeRawRoot(ctx context.Context, t *testing.T, tb *testbed.Testbed, rootNa
 	}
 
 	// Swap the root from what it holds.
-	store := cursor.GetBucket()
+	store := cursor.GetRawBucket()
 	held, err := store.GetRoot(ctx, rootName)
 	if err != nil {
 		t.Fatal(err.Error())

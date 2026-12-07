@@ -143,7 +143,7 @@ func TestUpdateSnapshotPreservesHistoryAndCopiesFinalBlocks(t *testing.T) {
 			}
 
 			// Verify the superseded body was not durably copied.
-			found, err := cursor.GetBucket().GetBlockExists(ctx, superseded.RootRef)
+			found, err := cursor.GetRawBucket().GetBlockExists(ctx, superseded.RootRef)
 			if found {
 				t.Fatal("superseded body was durably copied")
 			}

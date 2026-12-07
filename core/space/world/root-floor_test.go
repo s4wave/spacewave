@@ -78,7 +78,7 @@ func newFloorWorld(t *testing.T) *floorWorld {
 	t.Cleanup(cursor.Release)
 
 	// Serve it as the Space's block store.
-	bkt := cursor.GetBucket()
+	bkt := cursor.GetRawBucket()
 	roots, ok := bkt.(block.LeasedRoots)
 	proofs, pok := bkt.(block.RootProofs)
 	if !ok || !pok {

@@ -59,7 +59,7 @@ func TestBundleManifestsKvfileWorldRootLifetime(t *testing.T) {
 		tb.Bus,
 		le,
 		tb.StepFactorySet,
-		baseCursor.GetBucket(),
+		baseCursor.GetRawBucket(),
 		passthroughTransform{},
 		baseCursor.GetRef(),
 		baseCursor.GetOpArgs(),

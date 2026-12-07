@@ -43,7 +43,7 @@ func TestAptPackageRootHoldsDeb(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(cursor.Release)
-	store := cursor.GetBucket()
+	store := cursor.GetRawBucket()
 
 	// Stage the deb as the import does.
 	deb := testBusyboxDeb(t)

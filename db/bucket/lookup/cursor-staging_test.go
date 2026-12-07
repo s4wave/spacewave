@@ -32,7 +32,7 @@ func TestCursorStagingCoversDirectAndTransactionStorePaths(t *testing.T) {
 	defer clone.Release()
 
 	// Verify the clone retains separate bucket identity and staged storage.
-	if clone.GetBucket() != raw || clone.GetBlockStore() != stage {
+	if clone.GetRawBucket() != raw || clone.GetBlockStore() != stage {
 		t.Fatal("identity and effective store were conflated")
 	}
 

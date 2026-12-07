@@ -61,7 +61,7 @@ func TestBatchFSWriter_CommitWritesBlobsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer base.Release()
-	counter := &batchCountBucket{BucketOps: base.GetBucket()}
+	counter := &batchCountBucket{BucketOps: base.GetRawBucket()}
 	cursor := base.Rebind(ctx, counter, base.GetRef(), base.GetOpArgs(), nil)
 	defer cursor.Release()
 

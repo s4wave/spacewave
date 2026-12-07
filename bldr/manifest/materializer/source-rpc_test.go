@@ -74,7 +74,7 @@ func runTestMaterializeManifestSourceRpcService(t *testing.T, rawSource bool) {
 	// service on the source bus pipe.
 	hostMux := srpc.NewMux()
 	if err := hostMux.Register(block_rpc.NewSRPCBlockStoreHandler(
-		block_rpc_server.NewBlockStore(srcCursor.GetBucket()),
+		block_rpc_server.NewBlockStore(srcCursor.GetRawBucket()),
 		"fixture-source",
 	)); err != nil {
 		t.Fatal(err.Error())
@@ -112,7 +112,7 @@ func runTestMaterializeManifestSourceRpcService(t *testing.T, rawSource bool) {
 	}
 	defer rawDest.Release()
 	rootRef := srcRef.GetRootRef()
-	if _, exists, err := rawDest.GetBucket().GetBlock(ctx, rootRef); err != nil {
+	if _, exists, err := rawDest.GetRawBucket().GetBlock(ctx, rootRef); err != nil {
 		t.Fatal(err.Error())
 	} else if exists {
 		t.Fatal("test setup: destination volume already holds the source root block")
@@ -196,14 +196,14 @@ func runTestMaterializeManifestSourceRpcService(t *testing.T, rawSource bool) {
 		name string
 		ref  *block.BlockRef
 	}{{"manifest root", rootRef}, {"directory node", dirRef}} {
-		wantData, wantExists, err := srcCursor.GetBucket().GetBlock(ctx, ref.ref)
+		wantData, wantExists, err := srcCursor.GetRawBucket().GetBlock(ctx, ref.ref)
 		if err != nil {
 			t.Fatal(err.Error())
 		}
 		if !wantExists {
 			t.Fatalf("test setup: source bucket missing %s", ref.name)
 		}
-		gotData, gotExists, err := rawDest.GetBucket().GetBlock(ctx, ref.ref)
+		gotData, gotExists, err := rawDest.GetRawBucket().GetBlock(ctx, ref.ref)
 		if err != nil {
 			t.Fatal(err.Error())
 		}

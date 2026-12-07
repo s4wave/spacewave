@@ -367,7 +367,7 @@ func TestGetRefReturnsCursorOpArgs(t *testing.T) {
 
 	// Rebuild the mounted cursor with its alias fixed at construction.
 	cursor = bucket_lookup.NewCursorWithRelease(ctx, tb.Bus, le, tb.StepFactorySet,
-		cursor.GetBucket(), cursor.GetTransformer(), cursor.GetRef(), cursor.GetOpArgs(),
+		cursor.GetRawBucket(), cursor.GetTransformer(), cursor.GetRef(), cursor.GetOpArgs(),
 		transformConf, cursor.Release, "device-mirror")
 
 	// Verify the Resource reference preserves bucket operation arguments.

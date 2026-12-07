@@ -234,7 +234,7 @@ func copyDirectWithEngine(
 	}
 
 	// Read the stored directory node bytes from the destination bucket.
-	gotNodeData, exists, err := directDest.GetBucket().GetBlock(ctx, dirRef)
+	gotNodeData, exists, err := directDest.GetRawBucket().GetBlock(ctx, dirRef)
 	if err != nil {
 		t.Fatal(err.Error())
 	}
@@ -356,7 +356,7 @@ func TestMaterializeManifestRPCCopy(t *testing.T) {
 	defer rpcDest.Release()
 
 	// The stored node bytes must match the direct copy result.
-	gotNodeData, exists, err := rpcDest.GetBucket().GetBlock(ctx, dirRef)
+	gotNodeData, exists, err := rpcDest.GetRawBucket().GetBlock(ctx, dirRef)
 	if err != nil {
 		t.Fatal(err.Error())
 	}

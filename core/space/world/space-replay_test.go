@@ -51,8 +51,8 @@ func newWorldReplay(t *testing.T) (*spaceReplay, *InnerState) {
 		le:         logrus.NewEntry(log),
 		opts:       AdapterOptions{Bus: tb.Bus, StepFactorySet: tb.StepFactorySet},
 		bucketID:   tb.BucketId,
-		so:         &bucketObject{store: &bucketStore{StoreOps: cursor.GetBucket()}},
-		pages:      block.NewPendingStore(cursor.GetBucket(), 1<<20),
+		so:         &bucketObject{store: &bucketStore{StoreOps: cursor.GetRawBucket()}},
+		pages:      block.NewPendingStore(cursor.GetRawBucket(), 1<<20),
 		cursors:    cursorcodec.New(logrus.NewEntry(log), tb.Bus, tb.StepFactorySet, nil, true),
 	}
 	r := &spaceReplay{a: a, stage: newReplayStage(a.pages)}

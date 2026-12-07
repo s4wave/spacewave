@@ -35,7 +35,7 @@ func TestCursorResourceEncodedBlocks(t *testing.T) {
 	// already return the exact content-addressed ciphertext. Durability is a
 	// separate fence: construction must not require a physical write.
 	// Read the raw ciphertext through the cursor's effective store.
-	raw := cursor.GetBucket()
+	raw := cursor.GetRawBucket()
 	remote, found, err := raw.GetBlock(ctx, ref)
 	if err != nil || !found || bytes.Equal(remote, data) || len(remote) >= len(data) {
 		t.Fatalf("encoded read: found=%v bytes=%d err=%v", found, len(remote), err)
