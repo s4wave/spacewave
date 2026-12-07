@@ -3,6 +3,7 @@ package sobject
 import (
 	"bytes"
 	"context"
+	"slices"
 
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/aperturerobotics/util/refcount"
@@ -412,10 +413,10 @@ func (s *SOHost) mergePeerSnapshot(
 // the caller authenticated, then merges its grants, operations, sequence and
 // control messages. The state keeps its own operations and invitations.
 func (s *SOState) mergeSnapshot(sharedObjectID string, v *SOOperationVerifier, candidate *SOState) error {
-	// Adopt the verified config and the candidate's checkpoint.
+	// Adopt the verified config and any newer candidate checkpoint.
 	s.Config = candidate.GetConfig().CloneVT()
 	s.pruneControlMessages()
-	if checkpoint := candidate.GetCheckpoint(); checkpoint != nil {
+	if checkpoint := candidate.GetCheckpoint(); checkpoint != nil && !s.GetCheckpoint().EqualVT(checkpoint) {
 		var err error
 		if v != nil {
 			err = v.AdoptCheckpoint(s, checkpoint)
@@ -427,21 +428,65 @@ func (s *SOState) mergeSnapshot(sharedObjectID string, v *SOOperationVerifier, c
 		}
 	}
 
-	// Merge the grants, operations, sequence and control messages.
+	// Merge key epochs, operations, sequence positions, and control messages.
 	if err := s.MergeKeyEpochs(sharedObjectID, candidate.GetKeyEpochs()); err != nil {
 		return errors.Wrap(err, "peer snapshot key epochs")
 	}
-	for _, op := range candidate.GetOps() {
+	if err := s.mergeSnapshotOps(sharedObjectID, candidate.GetOps()); err != nil {
+		return err
+	}
+	if err := s.mergeSnapshotSequence(sharedObjectID, candidate.GetSequence()); err != nil {
+		return err
+	}
+	s.MergeControlMessages(sharedObjectID, candidate.GetControlMessages())
+	return nil
+}
+
+// mergeSnapshotOps adds only operations from candidateOps not already held by s,
+// avoiding O(N log N) SHA-256 re-hashing on unchanged or delta peer snapshots.
+func (s *SOState) mergeSnapshotOps(sharedObjectID string, candidateOps []*SOOperation) error {
+	// Fast path: identical sorted slices need no hashing or merging.
+	if len(candidateOps) == 0 || slices.EqualFunc(s.Ops, candidateOps, (*SOOperation).EqualVT) {
+		return nil
+	}
+
+	// Index held operations by their signed body bytes, which uniquely determine Hash().
+	held := make(map[string]struct{}, len(s.Ops))
+	for _, op := range s.Ops {
+		held[string(op.GetInner())] = struct{}{}
+	}
+	for _, op := range candidateOps {
+		if _, ok := held[string(op.GetInner())]; ok {
+			continue
+		}
 		if _, err := s.AddOperation(sharedObjectID, op); err != nil {
 			return errors.Wrap(err, "peer snapshot operation")
 		}
 	}
-	for _, record := range candidate.GetSequence() {
+	return nil
+}
+
+// mergeSnapshotSequence adds only sequence records from candidateSeq not
+// already held by s, avoiding redundant SHA-256 hashing on peer snapshots.
+func (s *SOState) mergeSnapshotSequence(sharedObjectID string, candidateSeq []*SOSequence) error {
+	// Fast path: identical sorted slices need no hashing or merging.
+	if len(candidateSeq) == 0 || slices.EqualFunc(s.Sequence, candidateSeq, (*SOSequence).EqualVT) {
+		return nil
+	}
+
+	// Index held sequence records by their signed body bytes.
+	held := make(map[string]struct{}, len(s.Sequence))
+	for _, rec := range s.Sequence {
+		held[string(rec.GetInner())] = struct{}{}
+	}
+	for _, record := range candidateSeq {
+		if _, ok := held[string(record.GetInner())]; ok {
+			continue
+		}
 		if _, err := s.AddSequence(sharedObjectID, record); err != nil {
 			return errors.Wrap(err, "peer snapshot sequence")
 		}
 	}
-	s.MergeControlMessages(sharedObjectID, candidate.GetControlMessages())
 	return nil
 }
 
