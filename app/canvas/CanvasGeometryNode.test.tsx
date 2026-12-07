@@ -41,4 +41,19 @@ describe('CanvasGeometryNode', () => {
     expect(svg).toBeTruthy()
     expect(svg?.querySelector(element)?.getAttribute('stroke')).toBe('#16a34a')
   })
+
+  it('keeps viewBox anchored to intrinsic geometry bounds when the node is scaled up', () => {
+    const scaledNode: CanvasNodeData = {
+      ...makeNode('pen'),
+      width: 360,
+      height: 240,
+    }
+    render(<CanvasGeometryNode node={scaledNode} />)
+
+    const svg = document.querySelector('[data-canvas-geometry="pen"]')
+    expect(svg?.getAttribute('viewBox')).toBe('0 0 120 80')
+    expect(svg?.querySelector('path')?.getAttribute('vector-effect')).toBe(
+      'non-scaling-stroke',
+    )
+  })
 })

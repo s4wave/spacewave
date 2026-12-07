@@ -16,6 +16,18 @@ export function CanvasGeometryNode({ node }: CanvasGeometryNodeProps) {
   if (!geometry) return null
 
   const [start, end] = geometry.points
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const point of geometry.points) {
+    minX = Math.min(minX, point.x)
+    minY = Math.min(minY, point.y)
+    maxX = Math.max(maxX, point.x)
+    maxY = Math.max(maxY, point.y)
+  }
+  const viewWidth = Math.max(maxX + Math.max(minX, 0), 1)
+  const viewHeight = Math.max(maxY + Math.max(minY, 0), 1)
   const markerId = `canvas-arrow-${node.id.replace(/[^A-Za-z0-9_-]/g, '-')}`
   const shared = {
     fill: 'none',
@@ -23,6 +35,7 @@ export function CanvasGeometryNode({ node }: CanvasGeometryNodeProps) {
     strokeWidth: 2,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
+    vectorEffect: 'non-scaling-stroke' as const,
   }
 
   let content: ReactNode
@@ -97,7 +110,7 @@ export function CanvasGeometryNode({ node }: CanvasGeometryNodeProps) {
   return (
     <svg
       className="h-full w-full overflow-visible"
-      viewBox={`0 0 ${node.width} ${node.height}`}
+      viewBox={`0 0 ${viewWidth} ${viewHeight}`}
       preserveAspectRatio="none"
       data-canvas-geometry={geometry.kind}
       data-canvas-color={geometry.color}

@@ -158,7 +158,13 @@ export interface CanvasCallbacks {
   onNodesRemove?: (nodeIds: string[]) => void
   onEdgesChange?: (edges: CanvasEdgeData[]) => void
   onNodeSelect?: (nodeIds: Set<string>) => void
-  onPinObject?: (objectKey: string, x: number, y: number) => void
+  onPinObject?: (
+    objectKey: string,
+    x: number,
+    y: number,
+    width?: number,
+    height?: number,
+  ) => void
   onFocusObject?: (objectKey: string, nodeId: string) => void
   onHideGraphLink?: (link: EphemeralEdge) => void
   onDeleteGraphLink?: (link: EphemeralEdge) => void

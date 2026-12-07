@@ -437,7 +437,13 @@ export function CanvasViewer({
   )
 
   const handlePinObject = useCallback(
-    (linkedObjectKey: string, x: number, y: number) => {
+    (
+      linkedObjectKey: string,
+      x: number,
+      y: number,
+      width?: number,
+      height?: number,
+    ) => {
       setGraphLinkActionError(null)
       const nodeId = `node-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
       enqueueNodesChange(
@@ -448,8 +454,8 @@ export function CanvasViewer({
               id: nodeId,
               x,
               y,
-              width: 400,
-              height: 300,
+              width: width ?? 400,
+              height: height ?? 300,
               zIndex: 0,
               type: 'world_object' as const,
               objectKey: linkedObjectKey,

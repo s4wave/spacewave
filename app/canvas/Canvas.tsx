@@ -73,7 +73,12 @@ interface Point {
   y: number
 }
 
-interface PendingObjectInsert extends Point {
+interface ObjectInsertTarget extends Point {
+  width?: number
+  height?: number
+}
+
+interface PendingObjectInsert extends ObjectInsertTarget {
   createdAt: number
 }
 
@@ -366,22 +371,34 @@ function useCanvasInsertion({
     [startPendingText, getViewportCenter],
   )
 
-  const resolvePendingObjectInsertPoint = useCallback((): Point => {
-    const pending = pendingObjectInsertRef.current
-    pendingObjectInsertRef.current = null
-    if (!pending) return getViewportCenter()
-    if (Date.now() - pending.createdAt > PENDING_OBJECT_INSERT_TTL_MS) {
-      return getViewportCenter()
-    }
-    return { x: pending.x, y: pending.y }
-  }, [getViewportCenter])
+  const resolvePendingObjectInsertTarget =
+    useCallback((): ObjectInsertTarget => {
+      const pending = pendingObjectInsertRef.current
+      pendingObjectInsertRef.current = null
+      if (!pending) return getViewportCenter()
+      if (Date.now() - pending.createdAt > PENDING_OBJECT_INSERT_TTL_MS) {
+        return getViewportCenter()
+      }
+      return {
+        x: pending.x,
+        y: pending.y,
+        width: pending.width,
+        height: pending.height,
+      }
+    }, [getViewportCenter])
 
   const addObjectAt = useCallback(
     (objectKey: string) => {
-      const point = resolvePendingObjectInsertPoint()
-      callbacks.onPinObject?.(objectKey, point.x, point.y)
+      const target = resolvePendingObjectInsertTarget()
+      callbacks.onPinObject?.(
+        objectKey,
+        target.x,
+        target.y,
+        target.width,
+        target.height,
+      )
     },
-    [callbacks, resolvePendingObjectInsertPoint],
+    [callbacks, resolvePendingObjectInsertTarget],
   )
 
   const addImageAt = useCallback(
@@ -413,13 +430,13 @@ function useCanvasInsertion({
     [callbacks, getViewportCenter, imageObjectKey, selection],
   )
 
-  // requestObjectPicker opens the object picker. A point pins the chosen
-  // object there. Without a point, the object lands at the current viewport
-  // center.
+  // requestObjectPicker opens the object picker. A target pins the chosen
+  // object at that position (and optional dragged size). Without a target, the
+  // object lands at the current viewport center.
   const requestObjectPicker = useCallback(
-    (point: Point | null) => {
-      pendingObjectInsertRef.current = point
-        ? { ...point, createdAt: Date.now() }
+    (target: ObjectInsertTarget | null) => {
+      pendingObjectInsertRef.current = target
+        ? { ...target, createdAt: Date.now() }
         : null
       openCommand('canvas.add-object')
     },
@@ -575,17 +592,17 @@ function useBackgroundInput({
 
 interface UseObjectDragParams {
   tool: CanvasTool
-  callbacks: CanvasCallbacks
-  selection: UseCanvasSelectionResult
+  canAddObject: boolean
+  requestObjectPicker: (target: ObjectInsertTarget | null) => void
   clientToCanvas: (clientX: number, clientY: number) => Point | null
   selectTool: () => void
 }
 
-/** useObjectDrag creates a world object node from a drag on the background. */
+/** useObjectDrag opens the object picker for the dragged rectangle. */
 function useObjectDrag({
   tool,
-  callbacks,
-  selection,
+  canAddObject,
+  requestObjectPicker,
   clientToCanvas,
   selectTool,
 }: UseObjectDragParams) {
@@ -628,20 +645,11 @@ function useObjectDrag({
     dragStartRef.current = null
     setDragRect(null)
     if (!r || r.w < MIN_OBJECT_DRAG_SIZE || r.h < MIN_OBJECT_DRAG_SIZE) return
-    const id = generateNodeId()
-    const node: CanvasNodeData = {
-      id,
-      x: r.x,
-      y: r.y,
-      width: r.w,
-      height: r.h,
-      zIndex: 0,
-      type: 'world_object',
+    if (canAddObject) {
+      requestObjectPicker({ x: r.x, y: r.y, width: r.w, height: r.h })
     }
-    callbacks.onNodesChange?.(new Map([[id, node]]))
-    selection.toggleSelect(id, false)
     selectTool()
-  }, [dragRect, callbacks, selection, selectTool])
+  }, [dragRect, canAddObject, requestObjectPicker, selectTool])
 
   return { dragRect, handlePointerDown, handlePointerMove, handlePointerUp }
 }
@@ -960,8 +968,8 @@ export function Canvas({
   )
   const objectDrag = useObjectDrag({
     tool,
-    callbacks,
-    selection,
+    canAddObject,
+    requestObjectPicker,
     clientToCanvas,
     selectTool,
   })

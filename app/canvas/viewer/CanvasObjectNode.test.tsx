@@ -77,4 +77,25 @@ describe('CanvasObjectNode', () => {
     props?.onNavigate?.({ path: '../readme.md' })
     expect(h.onViewPathChange).toHaveBeenCalledWith('/readme.md')
   })
+
+  it('renders a UnixFS image path as a bare image without ObjectViewer chrome', () => {
+    const { container } = render(
+      <CanvasObjectNode
+        objectKey="drive"
+        canvasObjectKey="canvas/main"
+        nodeId="node-img"
+        worldState={{ value: {} } as never}
+        viewPath="/photos/sample.png"
+        onViewPathChange={h.onViewPathChange}
+      />,
+    )
+
+    expect(h.objectViewer).not.toHaveBeenCalled()
+    const img = container.querySelector('img')
+    expect(img).toBeTruthy()
+    expect(img?.getAttribute('alt')).toBe('sample.png')
+    expect(img?.getAttribute('src')).toBe(
+      '/p/spacewave-core/fs/u/7/so/space%2Fcanvas/-/drive/-/photos/sample.png?inline=1',
+    )
+  })
 })
