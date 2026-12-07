@@ -122,7 +122,7 @@ func (s *Sorter) Add(key, value []byte) error {
 	if s.merged {
 		return errors.New("extsort: add after merge")
 	}
-	if len(key) > maxLen || len(value) > maxLen {
+	if uint64(len(key)) > maxLen || uint64(len(value)) > maxLen {
 		return errors.New("extsort: record too long")
 	}
 

@@ -57,7 +57,12 @@ func (camera) Compile(_ context.Context, node *s4wave_flowgraph.PlacedFlowgraphN
 		pattern = camera_service.TestPattern_TEST_PATTERN_TAGS
 	}
 	return map[string]config.Config{
-		"camera": &camera_service.Config{Device: params[cameraDeviceParameter], ProtocolId: string(id), Pattern: pattern},
+		"camera": &camera_service.Config{
+			Device:     params[cameraDeviceParameter],
+			ProtocolId: string(id),
+			Pattern:    pattern,
+			SpaceId:    node.SpaceID,
+		},
 	}, nil
 }
 

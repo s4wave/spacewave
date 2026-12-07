@@ -33,7 +33,7 @@ func publishAnonymousStage(ctx context.Context, dir *os.Root, file *os.File, nam
 	// Address the inode through the file's fd without requiring
 	// CAP_DAC_READ_SEARCH.
 	source := "/proc/self/fd/" + strconv.FormatUint(uint64(file.Fd()), 10)
-	when := unix.Timespec{Sec: ts.Unix(), Nsec: int64(ts.Nanosecond())}
+	when := unix.NsecToTimespec(ts.UnixNano())
 	if err := unix.UtimesNanoAt(unix.AT_FDCWD, source, []unix.Timespec{when, when}, 0); err != nil {
 		if anonymousStageUnsupported(err) {
 			return errors.ErrUnsupported

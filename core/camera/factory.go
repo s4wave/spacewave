@@ -51,6 +51,10 @@ func (f *Factory) Construct(_ context.Context, conf config.Config, opts controll
 	// Bind the configured camera source and protocol to this Session bus.
 	cfg := conf.(*Config)
 	device, pattern, id := cfg.GetDevice(), cfg.GetPattern(), protocol.ID(cfg.GetProtocolId())
+	admit := transport.AuthorizeAccountSessionPeer
+	if spaceID := cfg.GetSpaceId(); spaceID != "" {
+		admit = transport.SpaceReaders(spaceID)
+	}
 	info := controller.NewInfo(ControllerID, version, "device camera controller")
 	le := opts.GetLogger().WithField("controller", ControllerID)
 
@@ -63,9 +67,9 @@ func (f *Factory) Construct(_ context.Context, conf config.Config, opts controll
 				if err != nil {
 					return err
 				}
-				return track_server.Serve(ctx, le, f.b, transport.AuthorizeAccountSessionPeer, id, frametrack.TrackSource(source), 1, nil)
+				return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(source), 1, nil)
 			}
-			return track_server.Serve(ctx, le, f.b, transport.AuthorizeAccountSessionPeer, id, frametrack.TrackSource(testpattern.NewJPEGSource()), 1, nil)
+			return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(testpattern.NewJPEGSource()), 1, nil)
 		}
 
 		// Serve the device's negotiated compressed frames.
@@ -74,7 +78,7 @@ func (f *Factory) Construct(_ context.Context, conf config.Config, opts controll
 			return err
 		}
 		// Leave room for H.264 deltas behind a keyframe in flight.
-		return track_server.Serve(ctx, le, f.b, transport.AuthorizeAccountSessionPeer, id, frametrack.TrackSource(source), 4, nil)
+		return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(source), 4, nil)
 	}, nil, nil), nil
 }
 

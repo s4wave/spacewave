@@ -26,6 +26,8 @@ const (
 	bufferError = 0x0040
 	// pixelMJPEG is the V4L2 fourcc for motion JPEG.
 	pixelMJPEG = 'M' | 'J'<<8 | 'P'<<16 | 'G'<<24
+	// pixelJPEG is the V4L2 fourcc for JFIF JPEG (for example sun6i-csi OV5640).
+	pixelJPEG = 'J' | 'P'<<8 | 'E'<<16 | 'G'<<24
 	// pixelH264 is the V4L2 fourcc for an H.264 access unit with start codes.
 	pixelH264 = 'H' | '2'<<8 | '6'<<16 | '4'<<24
 	// forceKeyFrameControl is V4L2_CID_MPEG_VIDEO_FORCE_KEY_FRAME.
@@ -212,10 +214,11 @@ func selectFormat(fd int) (*frametrack.PictureFormat, error) {
 	}, nil
 }
 
-// selectCodec prefers H.264 among the capture queue's advertised formats.
+// selectCodec prefers H.264, then MJPEG, then JFIF JPEG among advertised formats.
 func selectCodec(fd int) (uint32, frametrack.Codec, error) {
 	// V4L2 uses EINVAL to mark the end of the format list.
 	hasMJPEG := false
+	hasJPEG := false
 	for index := uint32(0); ; index++ {
 		desc := formatDescription{index: index, typ: captureType}
 		err := ioctl(fd, ioctlReadWrite, vidiocEnumFmt, &desc)
@@ -226,12 +229,14 @@ func selectCodec(fd int) (uint32, frametrack.Codec, error) {
 			return 0, 0, errors.Wrap(err, "enumerate camera formats")
 		}
 
-		// Remember MJPEG if the camera advertises it before H.264.
+		// Remember MJPEG or JFIF JPEG if advertised before H.264.
 		switch desc.format {
 		case pixelH264:
 			return pixelH264, frametrack.Codec_CODEC_H264_AVC, nil
 		case pixelMJPEG:
 			hasMJPEG = true
+		case pixelJPEG:
+			hasJPEG = true
 		}
 	}
 
@@ -239,7 +244,10 @@ func selectCodec(fd int) (uint32, frametrack.Codec, error) {
 	if hasMJPEG {
 		return pixelMJPEG, frametrack.Codec_CODEC_JPEG, nil
 	}
-	return 0, 0, errors.New("camera offers neither H.264 nor MJPEG")
+	if hasJPEG {
+		return pixelJPEG, frametrack.Codec_CODEC_JPEG, nil
+	}
+	return 0, 0, errors.New("camera offers neither H.264, MJPEG, nor JPEG")
 }
 
 // canForceKeyframe reports whether the camera enables the keyframe button.
