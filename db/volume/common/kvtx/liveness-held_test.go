@@ -78,8 +78,7 @@ func TestFormat13LiveWiringAndCopyReachable(t *testing.T) {
 		Refs:      []*block.BlockRef{absentWalk},
 		RefsKnown: true,
 	}})
-	var missingErr *block_gc.MissingChildrenError
-	if !errors.As(err, &missingErr) {
+	if _, ok := errors.AsType[*block_gc.MissingChildrenError](err); !ok {
 		t.Fatalf("expected MissingChildrenError for undeclared absent walk child, got %v", err)
 	}
 
