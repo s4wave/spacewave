@@ -40,12 +40,20 @@ func (t *SessionTransport) startWebRTCControllers(
 		return nil, nil, err
 	}
 
-	// Refresh the short-lived ticket before each signaling connection attempt.
-	// Signaling connects in the background: an unreachable endpoint retries
-	// without delaying readiness, and a rejected session identity fails the
-	// transport.
+	// Refresh the short-lived ticket before each signaling connection attempt,
+	// once the gate says the server admits this peer. Signaling connects in
+	// the background: an unreachable endpoint retries without delaying
+	// readiness, and a rejected session identity fails the transport.
 	le.Debug("connecting to signaling")
 	sigCtrl := newWSSignalingCtrl(le, b, func(ctx context.Context) (string, error) {
+		// Wait until the server admits this peer before asking for a ticket.
+		if t.signalingGate != nil {
+			if err := t.signalingGate(ctx); err != nil {
+				return "", err
+			}
+		}
+
+		// Acquire the ticket and build the WebSocket URL that carries it.
 		ticket, err := acquireSignalTicket(ctx, t.signalingURL, t.sessionKey, t.peerID, t.signingEnvPfx, &t.clock)
 		if errors.Is(err, errSignalTicketUnauthorized) {
 			t.fail(err)

@@ -70,6 +70,9 @@ type SessionTransport struct {
 	signalingURL string
 	// signingEnvPfx is the request-signing environment prefix.
 	signingEnvPfx string
+	// signalingGate blocks each signaling generation until the signaling
+	// server will admit this peer, or nil when it admits at once.
+	signalingGate SignalingGateFunc
 	// clock corrects signed requests to the signaling server's clock.
 	clock serverClock
 	// bridgeFilter optionally excludes directives from the parent bridge.
@@ -145,6 +148,20 @@ func WithBridgeDirectiveFilter(filter bus_bridge.FilterFn) SessionTransportOptio
 func WithStartupRetry() SessionTransportOption {
 	return func(t *SessionTransport) {
 		t.retryable = true
+	}
+}
+
+// SignalingGateFunc blocks until the signaling server will admit the session
+// peer, or returns ctx's error once ctx ends.
+type SignalingGateFunc func(ctx context.Context) error
+
+// WithSignalingGate makes each signaling generation wait on gate before it
+// requests a ticket, so a peer the server admits only after some other
+// connection, such as the creator's own device connection, asks once it is
+// admitted rather than collecting refusals until then.
+func WithSignalingGate(gate SignalingGateFunc) SessionTransportOption {
+	return func(t *SessionTransport) {
+		t.signalingGate = gate
 	}
 }
 
