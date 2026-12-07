@@ -887,8 +887,18 @@ function setBootstrapFailure(message) {
   const root = document.getElementById('bldr-root') || document.getElementById('root') || document.body;
   if (root) root.textContent = message;
 }
-const params = new URLSearchParams(location.hash.slice(1));
-const otp = params.get('otp') || params.get('spacewave_bootstrap') || '';
+const searchParams = new URLSearchParams(location.search);
+const hashRaw = location.hash.slice(1);
+let hashPath = '';
+let hashQuery = hashRaw;
+if (hashRaw.startsWith('/')) {
+  const qIdx = hashRaw.indexOf('?');
+  hashPath = qIdx >= 0 ? hashRaw.slice(0, qIdx) : hashRaw;
+  hashQuery = qIdx >= 0 ? hashRaw.slice(qIdx + 1) : '';
+}
+const hashParams = new URLSearchParams(hashQuery);
+const otp = searchParams.get('otp') || searchParams.get('spacewave_bootstrap') ||
+  hashParams.get('otp') || hashParams.get('spacewave_bootstrap') || '';
 if (otp) {
   const boot = await fetch('/_spacewave/bootstrap', {
     method: 'POST',
@@ -899,7 +909,14 @@ if (otp) {
     throw new Error('Spacewave bootstrap failed');
   }
   try { localStorage.setItem('spacewave-has-session', '1'); } catch (_) {}
-  history.replaceState(null, '', location.pathname + location.search);
+  searchParams.delete('otp');
+  searchParams.delete('spacewave_bootstrap');
+  hashParams.delete('otp');
+  hashParams.delete('spacewave_bootstrap');
+  const nextSearch = searchParams.toString() ? '?' + searchParams.toString() : '';
+  const nextHashQuery = hashParams.toString() ? '?' + hashParams.toString() : '';
+  const nextHash = hashPath ? '#' + hashPath + nextHashQuery : (hashParams.toString() ? '#' + hashParams.toString() : '');
+  history.replaceState(null, '', location.pathname + nextSearch + nextHash);
 }
 const stylesheetLinks = ` + stylesheetLinks + `;
 if (stylesheetLinks) document.head.insertAdjacentHTML('beforeend', stylesheetLinks);
