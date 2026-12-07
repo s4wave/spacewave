@@ -222,6 +222,15 @@
   }
 
   .sw-input[data-variant='displayName'] {
+    --input-bg: var(--color-background-get-started);
+    --input-border: color-mix(
+      in oklab,
+      var(--color-foreground) 12%,
+      transparent
+    );
+    --input-shadow: none;
+    height: 2rem;
+    border-radius: var(--radius-landing-control);
     font-size: 0.875rem;
     line-height: 1.25rem;
   }

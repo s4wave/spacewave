@@ -25,7 +25,7 @@ is, back it up, and copy it. In this mode, ordinary disk backups work as you
 expect.
 
 The desktop app can also add an existing `.spacewave` state directory with
-**Add state root**. Opening a single `.s4wave` file is not available in the app
+**Open a local state root**. Opening a single `.s4wave` file is not available in the app
 yet.
 
 ## The background service

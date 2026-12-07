@@ -155,9 +155,11 @@ export function DisplayNameForm(props: {
           aria-label={props.label}
           variant="displayName"
         />
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex gap-1">
           <Button
-            className="min-w-22"
+            variant="brandGhost"
+            size="sm"
+            className="min-w-16"
             onClick={(e) => {
               e.stopPropagation()
               editor.save()
@@ -168,6 +170,7 @@ export function DisplayNameForm(props: {
           </Button>
           <Button
             variant="ghost"
+            size="sm"
             onClick={(e) => {
               e.stopPropagation()
               editor.cancel()

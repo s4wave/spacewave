@@ -136,7 +136,7 @@ describe('SessionSelector', () => {
     expect(screen.getByText('.spacewave')).toBeTruthy()
     expect(mockUseSpaceRootRuntime).toHaveBeenLastCalledWith('spacewave')
     expect(screen.getByText('Local account')).toBeTruthy()
-    expect(screen.getByText('aperture')).toBeTruthy()
+    expect(screen.getByText('1 space: aperture')).toBeTruthy()
 
     // Closing the default root keeps it closed.
     fireEvent.click(screen.getByRole('button', { expanded: true }))

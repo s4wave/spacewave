@@ -6,6 +6,14 @@ import type {
   DisplayNameEditor,
   DisplayNameEditState,
 } from '@s4wave/app/session/DisplayNameEditor.js'
+import { SpaceRootCard } from '@s4wave/app/session/SessionSelector.js'
+import {
+  SpaceRootRuntimeStatus,
+  SpaceRootStatus,
+  type SpaceRootAliasRecord,
+  type WatchSpaceRootRuntimeResponse,
+} from '@s4wave/sdk/root/root.pb.js'
+import { LauncherGroup, LauncherPanel } from '@s4wave/web/ui/launcher.js'
 
 // AccountRowFixture is one state of the session picker's account row.
 interface AccountRowFixture {
@@ -13,7 +21,6 @@ interface AccountRowFixture {
   row: AccountRowState
   title: string
   subtitle: string
-  linked?: boolean
   changed?: boolean
 }
 
@@ -45,7 +52,6 @@ const fixtures: AccountRowFixture[] = [
     row: { kind: 'named', renamable: true },
     title: 'Travel laptop',
     subtitle: 'Local · linked to cloud',
-    linked: true,
   },
   {
     label: 'Named',
@@ -92,6 +98,77 @@ const fixtures: AccountRowFixture[] = [
   },
 ]
 
+// rootFixtures lists the state root rows the picker draws: open with its
+// accounts, starting, and unavailable.
+const rootFixtures: {
+  label: string
+  record: SpaceRootAliasRecord
+  open: boolean
+  runtime?: WatchSpaceRootRuntimeResponse
+}[] = [
+  {
+    label: 'State root, open',
+    record: {
+      aliasId: 'fixture-open',
+      displayName: 'Archive drive',
+      status: SpaceRootStatus.SpaceRootStatus_READY,
+      native: { path: '/Volumes/Archive/.spacewave' },
+    },
+    open: true,
+    runtime: {
+      status: SpaceRootRuntimeStatus.SpaceRootRuntimeStatus_READY,
+      runtimeSessions: [
+        {
+          session: { sessionIndex: 1 },
+          metadata: { providerId: 'local', displayName: 'Old desktop' },
+          spaces: [
+            { spaceMeta: { name: 'Notes' } },
+            { spaceMeta: { name: 'Photos' } },
+          ],
+        },
+        {
+          session: { sessionIndex: 2 },
+          metadata: { providerId: 'local' },
+          spaces: [],
+        },
+      ],
+    },
+  },
+  {
+    label: 'State root, starting',
+    record: {
+      aliasId: 'fixture-starting',
+      displayName: 'Backup',
+      status: SpaceRootStatus.SpaceRootStatus_READY,
+      native: { path: '/Users/me/backup/.spacewave' },
+    },
+    open: true,
+    runtime: {
+      status: SpaceRootRuntimeStatus.SpaceRootRuntimeStatus_STARTING,
+    },
+  },
+  {
+    label: 'State root, closed',
+    record: {
+      aliasId: 'fixture-closed',
+      displayName: 'Laptop copy',
+      status: SpaceRootStatus.SpaceRootStatus_READY,
+      native: { path: '/Users/me/laptop/.spacewave' },
+    },
+    open: false,
+  },
+  {
+    label: 'State root, missing',
+    record: {
+      aliasId: 'fixture-missing',
+      displayName: 'USB stick',
+      status: SpaceRootStatus.SpaceRootStatus_MISSING,
+      statusMessage: 'The directory is not mounted',
+    },
+    open: false,
+  },
+]
+
 // fixtureEditor is a display name editor frozen in one state.
 function fixtureEditor(row: AccountRowState, changed: boolean) {
   const state: DisplayNameEditState =
@@ -110,29 +187,35 @@ function fixtureEditor(row: AccountRowState, changed: boolean) {
   return editor
 }
 
-// AccountRowsDebug renders the session picker's account row in each state.
+// AccountRowsDebug renders the session picker's account row in each state,
+// inside the launcher panel the picker draws.
 export function AccountRowsDebug() {
   return (
     <main className="bg-background-landing flex h-full w-full justify-center overflow-auto px-4 py-12">
-      <div className="w-full max-w-md space-y-4">
-        <h1 className="text-foreground text-lg font-semibold">Account rows</h1>
+      <LauncherPanel className="h-fit w-full max-w-xl" prompt="Account rows">
         {fixtures.map((fixture) => (
-          <section key={fixture.label} className="space-y-2">
-            <h2 className="text-foreground-alt/70 text-xs font-medium">
-              {fixture.label}
-            </h2>
+          <LauncherGroup key={fixture.label} heading={fixture.label}>
             <AccountRow
               row={fixture.row}
               sessionIndex={0}
               title={fixture.title}
               subtitle={fixture.subtitle}
-              linked={!!fixture.linked}
               editor={fixtureEditor(fixture.row, !!fixture.changed)}
               onSelect={() => {}}
             />
-          </section>
+          </LauncherGroup>
         ))}
-      </div>
+        {rootFixtures.map((fixture) => (
+          <LauncherGroup key={fixture.label} heading={fixture.label}>
+            <SpaceRootCard
+              record={fixture.record}
+              open={fixture.open}
+              runtime={fixture.runtime}
+              onOpenChange={() => {}}
+            />
+          </LauncherGroup>
+        ))}
+      </LauncherPanel>
     </main>
   )
 }

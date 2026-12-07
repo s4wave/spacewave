@@ -1,11 +1,15 @@
-import { LuChevronRight, LuLock, LuPencil, LuUser } from 'react-icons/lu'
+import { LuLock, LuPencil, LuUser } from 'react-icons/lu'
 
 import {
   SessionLockMode,
   type SessionMetadata,
 } from '@s4wave/core/session/session.pb.js'
 import { Button } from '@s4wave/web/ui/button.js'
-import { cn } from '@s4wave/web/style/utils.js'
+import {
+  LauncherRow,
+  LauncherRowButton,
+  LauncherRowText,
+} from '@s4wave/web/ui/launcher.js'
 
 import { accountName } from './account-presentation.js'
 import {
@@ -37,20 +41,23 @@ export function accountRowState(
   return local && pin ? { kind: 'locked' } : { kind: 'unnamed' }
 }
 
-// AccountRow renders one account in the session picker: the whole card picks
-// the account, and the naming action its state allows sits before the
-// chevron; while a name is edited the card holds the name field instead.
+// AccountRow renders one account in the session picker as a launcher row:
+// the whole row picks the account, and the naming action its state allows
+// trails it; while a name is edited the row holds the name field instead.
 // editor drives the field and must match row.
 export function AccountRow(props: {
   row: AccountRowState
   sessionIndex: number
   title: string
   subtitle: string
-  linked: boolean
   editor: DisplayNameEditor
   onSelect: () => void
 }) {
   const { row } = props
+  const testProps = {
+    'data-testid': 'session-card',
+    'data-session-index': props.sessionIndex || '',
+  }
 
   if (
     row.kind === 'editing' ||
@@ -58,68 +65,31 @@ export function AccountRow(props: {
     row.kind === 'failed'
   ) {
     return (
-      <div
-        data-testid="session-card"
-        data-session-index={props.sessionIndex || ''}
-        className="border-foreground/10 flex items-center gap-3 rounded-lg border px-4 py-3"
-      >
-        <AccountIcon />
+      <LauncherRow icon={LuUser} active {...testProps}>
         <DisplayNameForm
           editor={props.editor}
           label={`Name for ${props.title}`}
         />
-      </div>
+      </LauncherRow>
     )
   }
 
-  // The select button's ::after covers the card, so a click anywhere outside
-  // the naming action picks the account. The action sits above it.
   return (
-    <div
-      data-testid="session-card"
-      data-session-index={props.sessionIndex || ''}
-      className={cn(
-        'border-foreground/10 hover:bg-foreground/5 has-[[data-row-select]:focus-visible]:ring-ring/50 relative flex items-center gap-3 rounded-lg border py-3 pr-3 pl-4 transition-colors has-[[data-row-select]:focus-visible]:ring-2',
-        props.linked && 'opacity-50',
-      )}
-    >
-      <AccountIcon />
-      <div className="min-w-0 flex-1">
-        <button
-          type="button"
-          data-row-select
-          onClick={props.onSelect}
-          className="block w-full min-w-0 text-left outline-none after:absolute after:inset-0 after:rounded-lg"
-        >
-          <span className="text-foreground block truncate text-sm font-medium">
-            {props.title}
-          </span>
-          <span className="text-foreground-alt/60 block truncate text-xs">
-            {props.subtitle}
-          </span>
-        </button>
-      </div>
-      <div className="relative shrink-0 empty:hidden">
+    <LauncherRow
+      icon={LuUser}
+      trailing={
         <AccountRowAction
           row={row}
           title={props.title}
           onName={props.editor.start}
         />
-      </div>
-      <LuChevronRight
-        aria-hidden
-        className="text-foreground-alt/40 size-4 shrink-0"
-      />
-    </div>
-  )
-}
-
-// AccountIcon is the leading icon of an account row.
-function AccountIcon() {
-  return (
-    <div className="bg-foreground/5 flex size-9 shrink-0 items-center justify-center rounded-lg">
-      <LuUser aria-hidden className="size-4" />
-    </div>
+      }
+      {...testProps}
+    >
+      <LauncherRowButton onClick={props.onSelect}>
+        <LauncherRowText title={props.title} detail={props.subtitle} />
+      </LauncherRowButton>
+    </LauncherRow>
   )
 }
 
@@ -135,7 +105,7 @@ function AccountRowAction(props: {
   if (row.kind === 'unnamed') {
     return (
       <Button
-        variant="outline"
+        variant="brandGhost"
         size="sm"
         onClick={props.onName}
         aria-label={`Name ${props.title}`}
@@ -152,7 +122,7 @@ function AccountRowAction(props: {
         onClick={props.onName}
         aria-label={`Rename ${props.title}`}
       >
-        <LuPencil aria-hidden className="size-4" />
+        <LuPencil aria-hidden className="icon-stroke-thin size-4" />
       </Button>
     )
   }
@@ -165,7 +135,7 @@ function AccountRowAction(props: {
         title={label}
         className="text-foreground-alt/60 flex size-8 items-center justify-center"
       >
-        <LuLock aria-hidden className="size-4" />
+        <LuLock aria-hidden className="icon-stroke-thin size-4" />
       </span>
     )
   }

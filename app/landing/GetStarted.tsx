@@ -22,6 +22,7 @@ import {
   CommandItem,
   CommandList,
 } from '@s4wave/web/ui/command.js'
+import { LauncherTile } from '@s4wave/web/ui/launcher.js'
 import { useIsStaticMode } from '../prerender/StaticContext.js'
 
 declare global {
@@ -52,9 +53,7 @@ const GetStartedItem = ({ item }: { item: QuickstartOption }) => {
 
   return (
     <CommandItem key={item.id} variant="landing" onSelect={handleClick}>
-      <div className="bg-foreground/10 text-foreground rounded-landing-control shadow-landing-tile flex size-9 shrink-0 items-center justify-center transition-colors">
-        <item.icon className="icon-stroke-thin size-5" />
-      </div>
+      <LauncherTile icon={item.icon} />
       <div>
         <div className="text-sm font-medium">{item.name}</div>
         <div className="text-xs opacity-60">{item.description}</div>
@@ -76,9 +75,7 @@ function AddStateRootItem() {
       disabled={!canAddRootAlias}
       onSelect={handleClick}
     >
-      <div className="bg-foreground/10 text-foreground rounded-landing-control shadow-landing-tile flex size-9 shrink-0 items-center justify-center transition-colors">
-        <LuFolderOpen className="icon-stroke-thin size-5" />
-      </div>
+      <LauncherTile icon={LuFolderOpen} />
       <div>
         <div className="text-sm font-medium">Open a local state root</div>
         <div className="text-xs opacity-60">
@@ -118,9 +115,7 @@ function SessionItem({ session }: { session: SessionListEntry }) {
       variant="landing"
       onSelect={handleClick}
     >
-      <div className="bg-foreground/10 text-foreground rounded-landing-control shadow-landing-tile flex size-9 shrink-0 items-center justify-center transition-colors">
-        <LuUser className="icon-stroke-thin size-5" />
-      </div>
+      <LauncherTile icon={LuUser} />
       <div>
         <div className="text-sm font-medium">Account: {accountName}</div>
         <div className="text-xs opacity-60">{subtitle}</div>
@@ -185,9 +180,7 @@ function StaticGetStarted({ className }: { className?: string }) {
                 href={getStaticQuickstartHref(item, useHandoffLinks)}
                 className="text-foreground-alt hover:bg-foreground/5 mx-2 flex items-center gap-3 rounded-lg px-3 py-1.5 no-underline transition-colors duration-200"
               >
-                <div className="bg-foreground/10 text-foreground rounded-landing-control shadow-landing-tile flex size-9 shrink-0 items-center justify-center">
-                  <item.icon className="icon-stroke-thin size-5" />
-                </div>
+                <LauncherTile icon={item.icon} />
                 <div>
                   <div className="text-sm font-medium">{item.name}</div>
                   <div className="text-xs opacity-60">{item.description}</div>
