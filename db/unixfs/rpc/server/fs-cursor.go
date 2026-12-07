@@ -75,6 +75,10 @@ type localFSCursor struct {
 	// A handle is retired only after every lookup that returned it has been
 	// released, so a late release of one reply cannot retire the handle
 	// under another reply that the client still holds.
+	// A reference is counted only while its client is connected: one added
+	// for a client that left during resolution is dropped at once
+	// (recordReplyRefLocked). The client releases the handle of every reply
+	// it receives, including one whose caller gave up waiting.
 	// these clients will receive notifications when the cursor changes.
 	clients []uint64
 	// cursor contains the FSCursor at this location.
@@ -127,9 +131,33 @@ type fsCursorClient struct {
 	txQueue []*unixfs_rpc.FSCursorChange
 	// pendingInvalidations records full invalidations already in txQueue.
 	pendingInvalidations map[uint64]struct{}
-	// cursors holds one cursor ID per reference the client holds, matching
-	// the client's entries in each localFSCursor.clients.
-	cursors []uint64
+	// cursors counts the references the client holds on each live cursor,
+	// matching the client's entries in each localFSCursor.clients. A cursor
+	// that retires drops out of every client's count.
+	cursors map[uint64]int
+}
+
+// addRef records one reference the client holds on a cursor.
+func (c *fsCursorClient) addRef(cursorHandleID uint64) {
+	if c.cursors == nil {
+		c.cursors = make(map[uint64]int)
+	}
+	c.cursors[cursorHandleID]++
+}
+
+// dropRef removes one reference the client holds on a cursor.
+// Returns false if the client holds none.
+func (c *fsCursorClient) dropRef(cursorHandleID uint64) bool {
+	n := c.cursors[cursorHandleID]
+	if n == 0 {
+		return false
+	}
+	if n == 1 {
+		delete(c.cursors, cursorHandleID)
+	} else {
+		c.cursors[cursorHandleID] = n - 1
+	}
+	return true
 }
 
 // enqueueChange queues a change unless it is covered by an unsent invalidation.
@@ -248,8 +276,15 @@ func (f *FSCursorService) releaseFSCursorLocked(
 	// drop the cursor
 	delete(f.handleIDToCursor, cursorHandleID)
 
-	// transmit the released event if there are any clients
+	// transmit the released event if there are any clients, whose
+	// references end with the handle.
 	if len(cursor.clients) != 0 {
+		for _, clientID := range cursor.clients {
+			if client := f.clients[clientID]; client != nil {
+				delete(client.cursors, cursorHandleID)
+			}
+		}
+
 		// build the change if the caller didn't pre-allocate the change
 		if ch == nil {
 			ch = &unixfs_rpc.FSCursorChange{
@@ -458,7 +493,7 @@ func (f *FSCursorService) resolveFSCursorProxy(ctx context.Context, parentCursor
 					// the proxy cursor is good. add a
 					// reference for this reply & return the cursor
 					proxyCursor.clients = append(proxyCursor.clients, clientID)
-					clientObj.cursors = append(clientObj.cursors, uint64(proxyHandleID)) //nolint:gosec
+					clientObj.addRef(uint64(proxyHandleID)) //nolint:gosec
 					f.mtx.Unlock()
 					return proxyCursor.cursor, uint64(proxyHandleID), nil //nolint:gosec
 				}
@@ -498,7 +533,10 @@ func (f *FSCursorService) resolveFSCursorProxy(ctx context.Context, parentCursor
 			parentCursor.proxyHandleID = nil
 		} else {
 			*parentCursor.proxyHandleID = int64(retHandleID) //nolint:gosec
-			clientObj.cursors = append(clientObj.cursors, retHandleID)
+			err = f.recordReplyRefLocked(retHandleID, clientID)
+			if err != nil {
+				proxyFsCursor, retHandleID = nil, 0
+			}
 		}
 
 		// signal to other watchers that the request is done
@@ -713,7 +751,7 @@ func (f *FSCursorService) resolveFSCursorLookup(
 			} else {
 				// add a reference for this reply
 				childCursor.clients = append(childCursor.clients, clientID)
-				clientObj.cursors = append(clientObj.cursors, childCursorID)
+				clientObj.addRef(childCursorID)
 				retCursor := childCursor.cursor
 				f.mtx.Unlock()
 				return retCursor, childCursorID, nil
@@ -752,7 +790,10 @@ func (f *FSCursorService) resolveFSCursorLookup(
 
 		// record the reply's reference on the client
 		if err == nil {
-			clientObj.cursors = append(clientObj.cursors, retHandleID)
+			err = f.recordReplyRefLocked(retHandleID, clientID)
+			if err != nil {
+				lookupFsCursor = nil
+			}
 		}
 
 		// signal to other watchers that the request is done
@@ -762,6 +803,29 @@ func (f *FSCursorService) resolveFSCursorLookup(
 		// return the result
 		return lookupFsCursor, retHandleID, err
 	}
+}
+
+// recordReplyRefLocked records on the client the reference that
+// ingestFSCursorLocked added to a new cursor for its reply.
+// The service was unlocked while the cursor resolved. If the client
+// disconnected meanwhile, its cleanup has already run, so the reference is
+// dropped here. If the cursor retired meanwhile, the client was sent its
+// release before this reply. Either way the reply fails with ErrReleased.
+// expects mtx is locked
+func (f *FSCursorService) recordReplyRefLocked(cursorHandleID, clientID uint64) error {
+	// Drop the reference of a client whose cleanup already ran.
+	clientObj := f.clients[clientID]
+	if clientObj == nil {
+		_ = f.removeFSCursorRefLocked(cursorHandleID, clientID, false)
+		return unixfs_errors.ErrReleased
+	}
+
+	// Count the reference on the client while its cursor is still live.
+	if f.handleIDToCursor[cursorHandleID] == nil {
+		return unixfs_errors.ErrReleased
+	}
+	clientObj.addRef(cursorHandleID)
+	return nil
 }
 
 // removeFSCursorRefLocked removes one reference held by a client on a cursor.
@@ -779,15 +843,9 @@ func (f *FSCursorService) removeFSCursorRefLocked(cursorHandleID, clientHandleID
 	// Remove the cursor handle from the client tracking record when requested.
 	if removeFromClient {
 		clientObj := f.clients[clientHandleID]
-		if clientObj == nil {
+		if clientObj == nil || !clientObj.dropRef(cursorHandleID) {
 			return nil
 		}
-
-		clientIdx := slices.Index(clientObj.cursors, cursorHandleID)
-		if clientIdx == -1 {
-			return nil
-		}
-		clientObj.cursors = slices.Delete(clientObj.cursors, clientIdx, clientIdx+1)
 	}
 
 	// Find the registered cursor whose client reference is being removed.
@@ -982,7 +1040,7 @@ func (f *FSCursorService) FSCursorClient(
 			return unixfs_errors.ErrReleased
 		}
 		root.clients = append(root.clients, clientHandleID)
-		clientObj.cursors = append(clientObj.cursors, 1)
+		clientObj.addRef(1)
 	}
 	f.clients[clientHandleID] = clientObj
 	eventWait := f.getWaitChLocked()
@@ -992,8 +1050,10 @@ func (f *FSCursorService) FSCursorClient(
 	defer func() {
 		// Drop the client cursor references and registration when the RPC stream exits.
 		f.mtx.Lock()
-		for _, cursorID := range clientObj.cursors {
-			_ = f.removeFSCursorRefLocked(cursorID, clientHandleID, false)
+		for cursorID, n := range clientObj.cursors {
+			for range n {
+				_ = f.removeFSCursorRefLocked(cursorID, clientHandleID, false)
+			}
 		}
 		clientObj.cursors, clientObj.released = nil, true
 		delete(f.clients, clientHandleID)

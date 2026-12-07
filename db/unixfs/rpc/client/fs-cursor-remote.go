@@ -81,13 +81,16 @@ func (c *remoteFSCursor) takeChangeChLocked() <-chan struct{} {
 // Return nil, ErrReleased if this FSCursor was released.
 func (c *remoteFSCursor) GetProxyCursor(ctx context.Context) (unixfs.FSCursor, error) {
 	// Resolve the remote proxy cursor and handle a released source cursor.
-	resp, err := c.c.client.GetProxyCursor(ctx, &unixfs_rpc.GetProxyCursorRequest{
-		CursorHandleId: c.cursorHandleID,
-		ClientHandleId: c.c.clientHandleID,
+	cursorHandleID, err := c.c.callForHandle(ctx, func(ctx context.Context) (uint64, error) {
+		resp, err := c.c.client.GetProxyCursor(ctx, &unixfs_rpc.GetProxyCursorRequest{
+			CursorHandleId: c.cursorHandleID,
+			ClientHandleId: c.c.clientHandleID,
+		})
+		if err == nil {
+			err = resp.GetUnixfsError().ToGoError()
+		}
+		return resp.GetCursorHandleId(), err
 	})
-	if err == nil {
-		err = resp.GetUnixfsError().ToGoError()
-	}
 	if err != nil {
 		if err == unixfs_errors.ErrReleased {
 			c.Release()
@@ -96,7 +99,6 @@ func (c *remoteFSCursor) GetProxyCursor(ctx context.Context) (unixfs.FSCursor, e
 	}
 
 	// Return without redirection when the server supplies no proxy cursor.
-	cursorHandleID := resp.GetCursorHandleId()
 	if cursorHandleID == 0 {
 		return nil, nil
 	}
@@ -195,12 +197,8 @@ func (c *remoteFSCursor) Release() {
 	c.c.mtx.Unlock()
 
 	// Drop this cursor's reference; the server retires the handle once every
-	// cursor that received it has released. The server may already have
-	// retired the cursor or the connection.
-	_, _ = c.c.client.ReleaseFSCursor(c.c.ctx, &unixfs_rpc.ReleaseFSCursorRequest{
-		CursorHandleId: c.cursorHandleID,
-		ClientHandleId: c.c.clientHandleID,
-	})
+	// cursor that received it has released.
+	c.c.releaseHandle(c.cursorHandleID)
 }
 
 // _ is a type assertion

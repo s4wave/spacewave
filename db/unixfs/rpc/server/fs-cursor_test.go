@@ -2,7 +2,7 @@ package unixfs_rpc_server
 
 import (
 	"context"
-	"slices"
+	"maps"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -53,7 +53,7 @@ func TestResolveFSCursorProxyTracksEveryClient(t *testing.T) {
 		t.Fatalf("proxy clients were registered on the parent: %v", clients)
 	}
 	for _, clientID := range []uint64{1, 2} {
-		if cursors := service.clients[clientID].cursors; !slices.Equal(cursors, []uint64{proxyHandleID}) {
+		if cursors := service.clients[clientID].cursors; !maps.Equal(cursors, map[uint64]int{proxyHandleID: 1}) {
 			service.mtx.Unlock()
 			t.Fatalf("unexpected client %d cursors: %v", clientID, cursors)
 		}
@@ -61,7 +61,7 @@ func TestResolveFSCursorProxyTracksEveryClient(t *testing.T) {
 
 	// Define client teardown through the cursor service reference-removal API.
 	releaseClient := func(clientID uint64) {
-		for _, cursorHandleID := range service.clients[clientID].cursors {
+		for cursorHandleID := range service.clients[clientID].cursors {
 			if err := service.removeFSCursorRefLocked(cursorHandleID, clientID, false); err != nil {
 				service.mtx.Unlock()
 				t.Fatal(err.Error())
@@ -125,7 +125,7 @@ func TestRemoveFSCursorRefRemovesClientCursor(t *testing.T) {
 	if cursors := service.clients[1].cursors; len(cursors) != 0 {
 		t.Fatalf("released client retained cursors: %v", cursors)
 	}
-	if cursors := service.clients[2].cursors; !slices.Equal(cursors, []uint64{proxyHandleID}) {
+	if cursors := service.clients[2].cursors; !maps.Equal(cursors, map[uint64]int{proxyHandleID: 1}) {
 		t.Fatalf("unexpected second client cursors: %v", cursors)
 	}
 }

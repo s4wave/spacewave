@@ -354,15 +354,18 @@ func (o *remoteFSCursorOps) Lookup(ctx context.Context, name string) (unixfs.FSC
 	}
 
 	// Look up the remote child cursor and decode the filesystem error.
-	resp, err := o.c.c.client.OpsLookup(ctx, &unixfs_rpc.OpsLookupRequest{
-		OpsHandleId:    o.handleID,
-		ClientHandleId: o.c.c.clientHandleID,
-		CursorHandleId: o.c.cursorHandleID,
-		Name:           name,
+	handleID, err := o.c.c.callForHandle(ctx, func(ctx context.Context) (uint64, error) {
+		resp, err := o.c.c.client.OpsLookup(ctx, &unixfs_rpc.OpsLookupRequest{
+			OpsHandleId:    o.handleID,
+			ClientHandleId: o.c.c.clientHandleID,
+			CursorHandleId: o.c.cursorHandleID,
+			Name:           name,
+		})
+		if err == nil {
+			err = resp.GetUnixfsError().ToGoError()
+		}
+		return resp.GetCursorHandleId(), err
 	})
-	if err == nil {
-		err = resp.GetUnixfsError().ToGoError()
-	}
 
 	// Lock the client cursor registry while adopting the lookup result.
 	o.c.c.mtx.Lock()
@@ -380,7 +383,6 @@ func (o *remoteFSCursorOps) Lookup(ctx context.Context, name string) (unixfs.FSC
 	}
 
 	// Require a remote child cursor handle before adopting it.
-	handleID := resp.GetCursorHandleId()
 	if handleID == 0 {
 		return nil, unixfs_rpc.ErrHandleIDEmpty
 	}

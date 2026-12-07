@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_rpc "github.com/s4wave/spacewave/db/unixfs/rpc"
@@ -32,6 +33,7 @@ type FSCursorClient struct {
 	// The server returns one remote handle for repeated lookups of a path,
 	// and counts one reference per reply. Each reply gets its own local
 	// cursor, and each local cursor sends one release, so the counts match.
+	// A reply whose caller gave up is released on arrival (callForHandle).
 	cursors map[uint64][]*remoteFSCursor
 }
 
@@ -200,6 +202,54 @@ func (c *FSCursorClient) forgetCursorLocked(cursor *remoteFSCursor) {
 	} else {
 		c.cursors[cursor.cursorHandleID] = slices.Delete(cursors, idx, idx+1)
 	}
+}
+
+// callForHandle runs a request whose reply carries one cursor handle
+// reference. The server counts the reference when it replies, so the request
+// runs on the client lifetime and its reply always arrives. If ctx ends first,
+// callForHandle returns the context's error, and the reply's handle, if any,
+// is released when it arrives. call returns the handle with a nil error, or an
+// error and no reference.
+func (c *FSCursorClient) callForHandle(ctx context.Context, call func(ctx context.Context) (uint64, error)) (uint64, error) {
+	// A caller that cannot cancel waits for the reply directly.
+	if ctx.Done() == nil {
+		return call(c.ctx)
+	}
+
+	// Whichever of the reply and the caller's cancellation claims the call
+	// first decides who owns the handle.
+	const pending, replied, abandoned = 0, 1, 2
+	var state atomic.Int32
+	var handleID uint64
+	var err error
+	done := make(chan struct{})
+	go func() {
+		handleID, err = call(c.ctx)
+		if !state.CompareAndSwap(pending, replied) && err == nil && handleID != 0 {
+			c.releaseHandle(handleID)
+		}
+		close(done)
+	}()
+
+	// Return the reply, or give it up if the caller's context ends first.
+	select {
+	case <-done:
+	case <-ctx.Done():
+		if state.CompareAndSwap(pending, abandoned) {
+			return 0, context.Cause(ctx)
+		}
+		<-done
+	}
+	return handleID, err
+}
+
+// releaseHandle drops one reference this client holds on a remote cursor
+// handle. The server may already have retired the cursor or the connection.
+func (c *FSCursorClient) releaseHandle(cursorHandleID uint64) {
+	_, _ = c.client.ReleaseFSCursor(c.ctx, &unixfs_rpc.ReleaseFSCursorRequest{
+		CursorHandleId: cursorHandleID,
+		ClientHandleId: c.clientHandleID,
+	})
 }
 
 // Context ends when the cursor event stream closes or the client is released.
