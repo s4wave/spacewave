@@ -9,13 +9,15 @@
 \* own when the Device returns. A track that opens waits for its first
 \* keyframe before it draws. A live track that stops delivering frames holds
 \* its last picture and says it is paused until frames resume. Only a refusal
-\* or a broken track is a failure, with a Retry that reopens the track.
+\* or a broken track is a failure, with a Retry that reopens the track. A
+\* view-only track offers Fullscreen over its picture in every track state; a
+\* controlled display floats nothing over the picture it takes input on.
 
 CONSTANT Input \* the viewer sends pointer and keyboard input (the display)
 
 People == {"person"}
 
-Buttons == {"retryHandle", "retryTrack", "control"}
+Buttons == {"retryHandle", "retryTrack", "control", "fullscreen"}
 
 VARIABLES
   handle, \* the object handle: waiting, open or failed
@@ -27,11 +29,13 @@ Shown(p) ==
   (IF handle = "failed" THEN {"retryHandle"} ELSE {})
     \cup (IF track = "failed" THEN {"retryTrack"} ELSE {})
     \cup (IF Input /\ track = "live" THEN {"control"} ELSE {})
+    \cup (IF ~Input /\ track # "none" THEN {"fullscreen"} ELSE {})
 
 Allowed(p, b) ==
   \/ b = "retryHandle" /\ handle = "failed"
   \/ b = "retryTrack" /\ device = "online" /\ track = "failed"
   \/ b = "control" /\ Input /\ track = "live"
+  \/ b = "fullscreen" /\ ~Input /\ track # "none"
 
 \* What a state with nothing to press tells the person.
 Hint(p) ==
@@ -40,7 +44,7 @@ Hint(p) ==
     [] track = "connecting" -> "Connecting to the Device"
     [] track = "starting" -> "Waiting for the first picture"
     [] track = "live" -> "The live picture"
-    [] track = "stalled" -> "Paused: last picture held until frames resume"
+    [] track = "stalled" -> "Showing the last picture until frames resume"
     [] OTHER -> ""
 
 Init ==
@@ -93,6 +97,10 @@ RetryTrack(p) ==
 Control(p) ==
   /\ "control" \in Shown(p)
   /\ UNCHANGED vars
+\* Fullscreen resizes the pane and keeps the track as it is.
+Fullscreen(p) ==
+  /\ "fullscreen" \in Shown(p)
+  /\ UNCHANGED vars
 
 Next ==
   \/ HandleOpen
@@ -100,7 +108,7 @@ Next ==
   \/ DeviceLeave
   \/ DeviceReturn
   \/ TrackStep
-  \/ \E p \in People : RetryHandle(p) \/ RetryTrack(p) \/ Control(p)
+  \/ \E p \in People : RetryHandle(p) \/ RetryTrack(p) \/ Control(p) \/ Fullscreen(p)
 
 S == INSTANCE Surface WITH Actions <- Buttons, Next <- Hint
 EveryShownActionWorks == S!EveryShownActionWorks
@@ -110,6 +118,8 @@ NobodyIsStuck == S!NobodyIsStuck
 SourcesNeedHandle == handle # "open" => device = "none" /\ track = "none"
 \* No track runs to a Device that is not online.
 NoTrackWhileOffline == device # "online" => track = "none"
+\* Nothing floats over a display the person drives.
+NoFloatOverControl == \A p \in People : "fullscreen" \in Shown(p) => ~Input
 \* Input goes only to a live picture, and never to a camera.
 InputOnlyLive == \A p \in People :
   "control" \in Shown(p) => Input /\ track = "live"

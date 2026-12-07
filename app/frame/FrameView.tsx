@@ -3,14 +3,20 @@ import {
   useReducer,
   useRef,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
 } from 'react'
 
+import {
+  type ViewerMedia,
+  ViewerStage,
+} from '@s4wave/web/object/ViewerFloat.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 import type { LoadingView } from '@s4wave/web/ui/loading/types.js'
 
 import { FrameInput } from './frame-input.js'
+import { FramePictureFloat, FrameStalledNote } from './FramePictureFloat.js'
 import {
   type FramePlayEvent,
   type FrameSource,
@@ -85,18 +91,33 @@ function trackView(track: FrameTrack, retry: () => void): LoadingView | null {
   }
 }
 
+// trackMedia is what the stage's floats follow. A view-only live picture
+// moves, so its floats leave while nobody points at it. A controlled display
+// counts as still, so the stage never hides the pointer the person drives
+// the Device with.
+function trackMedia(track: FrameTrack, control: boolean): ViewerMedia {
+  if (track.kind === 'failed') return 'failed'
+  return track.kind === 'live' && !control ? 'moving' : 'still'
+}
+
 export interface FrameViewProps {
   // source opens the frame track. Without one the track stays connecting.
   source?: FrameSource
   // label identifies the picture for assistive technology.
   label: string
+  // device names the Device the picture comes from, in a view-only track's
+  // float.
+  device?: string
 }
 
 // FrameView draws a frame track's pictures on a canvas fitted to the pane,
 // as FrameViewer.tla's track models it: connecting, waiting for the first
 // picture, live, paused on the last picture when frames stop, or failed with
-// Retry, which opens the track again on a fresh canvas.
-export function FrameView({ source, label }: FrameViewProps) {
+// Retry, which opens the track again on a fresh canvas. A view-only track
+// floats its Device and Fullscreen over the picture, and the floats leave
+// while the picture is live and the pointer is still or gone. A controlled
+// display floats nothing, so every point of the picture takes input.
+export function FrameView({ source, label, device }: FrameViewProps) {
   // Hold the elements and the track's state.
   const paneRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -135,7 +156,8 @@ export function FrameView({ source, label }: FrameViewProps) {
   }, [source, attempt])
 
   // Input is exposed only while this Display has live pictures.
-  const interactive = source?.kind === 'control' && track.kind === 'live'
+  const control = source?.kind === 'control'
+  const interactive = control && track.kind === 'live'
   const sendPointer = (event: PointerEvent<HTMLCanvasElement>) => {
     // Use the picture's rectangle, which excludes the letterbox around it.
     const canvas = event.currentTarget
@@ -182,45 +204,46 @@ export function FrameView({ source, label }: FrameViewProps) {
     })
   }
 
-  // A track with a picture keeps it on the canvas, paused or live.
+  // A live display takes focus, the pointer and keys.
+  const inputProps = {
+    tabIndex: 0,
+    onPointerMove: sendPointer,
+    onPointerDown: sendPointer,
+    onPointerUp: sendPointer,
+    onPointerCancel: sendPointer,
+    onKeyDown: sendKey,
+    onKeyUp: sendKey,
+    onContextMenu: (event: MouseEvent<HTMLCanvasElement>) =>
+      event.preventDefault(),
+  }
+
+  // A track with a picture keeps it on the canvas, paused or live. The pane
+  // holds everything drawn over the picture, so fullscreen keeps it.
   const view = trackView(track, () => dispatch({ kind: 'retry' }))
   return (
-    <div
-      ref={paneRef}
-      className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black"
-    >
-      <canvas
-        key={attempt}
-        ref={canvasRef}
-        role={interactive ? 'application' : 'img'}
-        aria-label={label}
-        tabIndex={interactive ? 0 : undefined}
-        onPointerMove={interactive ? sendPointer : undefined}
-        onPointerDown={interactive ? sendPointer : undefined}
-        onPointerUp={interactive ? sendPointer : undefined}
-        onPointerCancel={interactive ? sendPointer : undefined}
-        onKeyDown={interactive ? sendKey : undefined}
-        onKeyUp={interactive ? sendKey : undefined}
-        onContextMenu={
-          interactive ? (event) => event.preventDefault() : undefined
-        }
-        className={cn(
-          view && 'invisible',
-          interactive &&
-            'focus-visible:outline-primary touch-none focus-visible:outline-2 focus-visible:-outline-offset-2',
-        )}
-      />
-      {view ? (
-        <LoadingCard className="absolute w-full max-w-sm" view={view} />
-      ) : null}
-      {track.kind === 'stalled' ? (
-        <p
-          role="status"
-          className="bg-background/80 text-foreground-alt absolute top-2 left-2 rounded-sm px-2 py-1 text-xs"
-        >
-          Paused: last picture held until frames resume
-        </p>
-      ) : null}
-    </div>
+    <ViewerStage media={trackMedia(track, control)} className="bg-black">
+      <div
+        ref={paneRef}
+        className="absolute inset-0 flex items-center justify-center bg-black"
+      >
+        <canvas
+          key={attempt}
+          ref={canvasRef}
+          role={interactive ? 'application' : 'img'}
+          aria-label={label}
+          {...(interactive ? inputProps : null)}
+          className={cn(
+            view && 'invisible',
+            interactive &&
+              'focus-visible:outline-primary touch-none focus-visible:outline-2 focus-visible:-outline-offset-2',
+          )}
+        />
+        {view ? (
+          <LoadingCard className="absolute w-full max-w-sm" view={view} />
+        ) : null}
+        {track.kind === 'stalled' ? <FrameStalledNote /> : null}
+        {control ? null : <FramePictureFloat pane={paneRef} device={device} />}
+      </div>
+    </ViewerStage>
   )
 }
