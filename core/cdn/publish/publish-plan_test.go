@@ -86,36 +86,31 @@ func TestBuildPublishPlanSkipsPackRepairWhenRootAlreadyMatches(t *testing.T) {
 }
 
 // TestPromoteNoOpWhenDestinationMatches verifies Promote pushes nothing when
-// the destination already holds the source packs and head.
+// the coordinator's destination already holds the source head, whatever the
+// CDN serves.
 func TestPromoteNoOpWhenDestinationMatches(t *testing.T) {
-	// Give both spaces the same pack and head.
+	// Give both spaces the same pack and head, and serve an older CDN root.
 	const srcSpaceID = "01SRCSPACE000000000000000000"
 	const dstSpaceID = "01DSTSPACE000000000000000000"
 	headRef := testPublishObjectRef(1)
 	client := &promoteTestClient{
-		state: testPublishStateBytes(t, srcSpaceID, headRef),
+		states: map[string][]byte{
+			srcSpaceID: testPublishStateBytes(t, srcSpaceID, headRef),
+			dstSpaceID: testPublishStateBytes(t, dstSpaceID, headRef),
+		},
 		pulls: map[string]*packfile.PullResponse{
 			srcSpaceID: {Entries: []*packfile.PackfileEntry{{Id: "01PACKA"}}},
 			dstSpaceID: {Entries: []*packfile.PackfileEntry{{Id: "01PACKA"}}},
 		},
 	}
-
-	// Serve the destination root pointer from the CDN.
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/"+dstSpaceID+"/root.packedmsg" {
-			http.NotFound(w, r)
-			return
-		}
-		_, _ = w.Write([]byte(testPublishRootPointer(t, dstSpaceID, headRef)))
-	}))
-	defer srv.Close()
+	cdn := testPublishCdn(t, dstSpaceID, testPublishObjectRef(2))
 
 	// Promote reports no changes.
 	var out strings.Builder
 	err := Promote(context.Background(), Options{
 		Client:     client,
 		Output:     &out,
-		CdnBaseURL: srv.URL,
+		CdnBaseURL: cdn.URL,
 		SrcSpaceID: srcSpaceID,
 		DstSpaceID: dstSpaceID,
 	})
@@ -133,6 +128,57 @@ func TestPromoteNoOpWhenDestinationMatches(t *testing.T) {
 	if client.checkpoints != 0 {
 		t.Fatalf("checkpoints = %d", client.checkpoints)
 	}
+}
+
+// TestPromotePrivateDestinationIgnoresCdnRoot verifies that Promote plans
+// against the coordinator's destination, not a public root still serving the
+// same head: a private destination recreated empty must receive the World.
+func TestPromotePrivateDestinationIgnoresCdnRoot(t *testing.T) {
+	// The coordinator's destination is empty; the CDN serves the source head.
+	const srcSpaceID = "01SRCSPACE000000000000000000"
+	const dstSpaceID = "01DSTSPACE000000000000000000"
+	headRef := testPublishObjectRef(1)
+	client := &promoteTestClient{
+		states: map[string][]byte{
+			srcSpaceID: testPublishStateBytes(t, srcSpaceID, headRef),
+			dstSpaceID: testPublishStateBytes(t, dstSpaceID, nil),
+		},
+		pulls: map[string]*packfile.PullResponse{
+			srcSpaceID: {},
+			dstSpaceID: {},
+		},
+	}
+	cdn := testPublishCdn(t, dstSpaceID, headRef)
+
+	// Promote goes on to sign the destination checkpoint. No owner key is
+	// configured, so it stops there, after deciding to publish.
+	var out strings.Builder
+	err := Promote(context.Background(), Options{
+		Client:     client,
+		Output:     &out,
+		CdnBaseURL: cdn.URL,
+		SrcSpaceID: srcSpaceID,
+		DstSpaceID: dstSpaceID,
+	})
+	if err == nil || !strings.Contains(err.Error(), "owner keypair") {
+		t.Fatalf("Promote() error = %v, want the owner key read after planning a publish", err)
+	}
+	if strings.Contains(out.String(), "no changes") {
+		t.Fatalf("output = %q, want a publish", out.String())
+	}
+}
+
+// testPublishCdn serves headRef as spaceID's public root and fails the test if
+// anything reads it, since Promote must not plan from the CDN.
+func testPublishCdn(t *testing.T, spaceID string, headRef *bucket.ObjectRef) *httptest.Server {
+	t.Helper()
+	root := testPublishRootPointer(t, spaceID, headRef)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("Promote read the CDN: %s", r.URL.Path)
+		_, _ = w.Write([]byte(root))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
 }
 
 // TestFetchDestinationHeadRefRejectsMalformedCheckpoint checks that a root
@@ -277,7 +323,9 @@ func testPublishDigest(seed byte) []byte {
 }
 
 type promoteTestClient struct {
+	// state answers GetSOState for a Space missing from states.
 	state       []byte
+	states      map[string][]byte
 	pulls       map[string]*packfile.PullResponse
 	pushes      int
 	checkpoints int
@@ -291,7 +339,10 @@ func (c *promoteTestClient) OpenPackReader(string, string, int64) (*packfile_sto
 	return nil, nil
 }
 
-func (c *promoteTestClient) GetSOState(context.Context, string, uint64, spacewave_provider.SeedReason) ([]byte, error) {
+func (c *promoteTestClient) GetSOState(_ context.Context, spaceID string, _ uint64, _ spacewave_provider.SeedReason) ([]byte, error) {
+	if state, ok := c.states[spaceID]; ok {
+		return state, nil
+	}
 	return c.state, nil
 }
 

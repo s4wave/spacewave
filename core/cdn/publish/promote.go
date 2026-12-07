@@ -15,6 +15,9 @@ import (
 
 // Promote copies missing packs from the source Space to the destination Space
 // and posts the destination checkpoint after all required packs are present.
+// It reads both Spaces through the coordinator, never the CDN, so the
+// destination may be private: its checkpoint then advances while its public
+// root, if any, stays as it was until the Space is made public.
 func Promote(ctx context.Context, opts Options) error {
 	// Read the source head and both pack manifests.
 	srcHeadRef, err := FetchSourceHeadRef(ctx, opts.Client, opts.SrcSpaceID)
@@ -33,8 +36,10 @@ func Promote(ctx context.Context, opts Options) error {
 		return errors.Wrap(err, "fetch destination pack manifest")
 	}
 
-	// Plan against the destination head. A matching destination needs nothing.
-	dstHeadRef, err := FetchDestinationHeadRef(ctx, opts.CdnBaseURL, opts.DstSpaceID)
+	// Plan against the destination's authenticated head, which a CDN root may
+	// lag or, for a private Space, not reflect at all. A matching destination
+	// needs nothing.
+	dstHeadRef, err := FetchSourceHeadRef(ctx, opts.Client, opts.DstSpaceID)
 	if err != nil {
 		return errors.Wrap(err, "fetch destination head ref")
 	}
@@ -90,7 +95,9 @@ func Promote(ctx context.Context, opts Options) error {
 	return err
 }
 
-// FetchSourceHeadRef reads the source SO snapshot and decodes its World head ref.
+// FetchSourceHeadRef reads a Space's SO snapshot through the coordinator and
+// decodes its World head ref. Promote reads both its source and destination
+// with it. Returns nil, nil for a Space with no published World.
 func FetchSourceHeadRef(ctx context.Context, client SessionClient, spaceID string) (*bucket.ObjectRef, error) {
 	// Read the source Space state through its session client.
 	stateData, err := client.GetSOState(ctx, spaceID, 0, spacewave_provider.SeedReasonColdSeed)
