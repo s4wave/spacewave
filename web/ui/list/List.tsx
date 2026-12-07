@@ -405,9 +405,11 @@ export function List<T>({
             onKeyDown={handleKeyDown}
           >
             {sortedItems.length === 0 ? (
-              <div className="text-foreground-alt flex flex-1 items-center justify-center p-4">
-                {placeholder ?? 'No items'}
-              </div>
+              placeholder === null ? null : (
+                <div className="text-foreground-alt flex flex-1 items-center justify-center p-4">
+                  {placeholder ?? 'No items'}
+                </div>
+              )
             ) : (
               <VirtualList
                 listRef={listRef}

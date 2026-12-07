@@ -122,6 +122,11 @@ describe('List', () => {
       )
       expect(screen.getByText('Nothing to display')).toBeTruthy()
     })
+
+    it('hides the placeholder when null is passed explicitly', () => {
+      render(<TestList items={[]} rowComponent={TestRow} placeholder={null} />)
+      expect(screen.queryByText('No items')).toBeNull()
+    })
   })
 
   describe('structure', () => {
