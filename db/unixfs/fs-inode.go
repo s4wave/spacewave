@@ -22,8 +22,10 @@ const fsInodeTries = 100
 //   - the underlying FSCursor is released.
 //   - there are 0 references to the node and 0 child nodes.
 type fsInode struct {
-	// isReleased indicates the node is released.
-	isReleased atomic.Bool
+	// released is set once, when the node is released. It carries the
+	// release error with the release, so a reader that sees the node
+	// released also sees why.
+	released atomic.Pointer[fsInodeRelease]
 	// parent is the inode which created this inode.
 	// root node: parent is nil
 	// immutable.
@@ -44,8 +46,6 @@ type fsInode struct {
 	// always lock parent -> child in breath-first order sorted by name.
 	rmtx csync.RWMutex
 
-	// relErr is the error set when releasing.
-	relErr error
 	// refs is the list of inode ref handles.
 	refs []*FSHandle
 	// children contains any child inodes.
@@ -76,21 +76,36 @@ func newFsInode(parent *fsInode, name string, cursors []FSCursor) *fsInode {
 // accessInodeCb is a callback for accessInode.
 type accessInodeCb func(cursor FSCursor, ops FSCursorOps) error
 
+// fsInodeRelease records an inode's release.
+type fsInodeRelease struct {
+	// err is the error the inode was released with, or nil.
+	err error
+}
+
 // checkReleased checks if released without locking anything.
-// if released (true), also returns any error set when releasing.
 func (i *fsInode) checkReleased() bool {
-	return i.isReleased.Load()
+	return i.released.Load() != nil
+}
+
+// releaseErr returns the error the inode was released with, or nil if it is
+// live or was released without one. It locks nothing.
+func (i *fsInode) releaseErr() error {
+	if rel := i.released.Load(); rel != nil {
+		return rel.err
+	}
+	return nil
 }
 
 // checkReleasedWithErr checks if the node was released.
 // if released (true), also returns any error set when releasing.
 // returns ErrReleased if no rel err was set.
 func (i *fsInode) checkReleasedWithErr() (bool, error) {
-	if !i.checkReleased() {
+	rel := i.released.Load()
+	if rel == nil {
 		return false, nil
 	}
-	if err := i.relErr; err != nil {
-		return true, err
+	if rel.err != nil {
+		return true, rel.err
 	}
 	return true, unixfs_errors.ErrReleased
 }
@@ -426,11 +441,8 @@ func (i *fsInode) releaseParentsIfNecessary() {
 // if err is set, sets the fs inode error to err.
 func (i *fsInode) releaseLocked(err error) {
 	// Mark the inode released and discard its resolved state.
-	if i.isReleased.Swap(true) {
+	if !i.released.CompareAndSwap(nil, &fsInodeRelease{err: err}) {
 		return
-	}
-	if err != nil {
-		i.relErr = err
 	}
 	i.refs = nil
 	i.children = nil

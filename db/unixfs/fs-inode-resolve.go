@@ -24,10 +24,12 @@ func (i *fsInode) accessInode(ctx context.Context, cb accessInodeCb) error {
 		// Prefer cancellation or a terminal inode error over another resolution attempt.
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			err = context.Canceled
-		} else if i.checkReleased() && i.relErr != nil {
-			err = i.relErr
-		} else if i.parent != nil && i.parent.checkReleased() && i.parent.relErr != nil {
-			err = i.parent.relErr
+		} else if relErr := i.releaseErr(); relErr != nil {
+			err = relErr
+		} else if i.parent != nil {
+			if relErr := i.parent.releaseErr(); relErr != nil {
+				err = relErr
+			}
 		}
 
 		// if err isn't ErrReleased, return err immediately.

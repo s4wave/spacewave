@@ -3,6 +3,7 @@ package unixfs
 import (
 	"context"
 	"errors"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -240,6 +241,40 @@ func TestLookupBoundsReleasedCursorRetries(t *testing.T) {
 	}
 	if n := ops.lookups.Load(); n != 3 {
 		t.Fatalf("canceled caller ran %d lookups; want 3", n)
+	}
+}
+
+// TestReleasedInodeReportsItsError tests that a reader that sees an inode
+// released also sees the error it was released with, while the release runs
+// concurrently. Run it with -race.
+func TestReleasedInodeReportsItsError(t *testing.T) {
+	h, err := NewFSHandle(&fakeCursor{ops: &fakeOps{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Release()
+	inode := h.i()
+
+	// Release the inode with an error while the reader polls it.
+	want := errors.New("inode gone")
+	go func() {
+		rel, err := inode.rmtx.Lock(context.Background(), true)
+		if err != nil {
+			return
+		}
+		inode.releaseLocked(want)
+		rel()
+	}()
+	for {
+		released, err := inode.checkReleasedWithErr()
+		if !released {
+			runtime.Gosched()
+			continue
+		}
+		if err != want {
+			t.Fatalf("released inode reported %v; want %v", err, want)
+		}
+		return
 	}
 }
 
