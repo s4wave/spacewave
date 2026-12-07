@@ -1429,3 +1429,117 @@ func TestPendingStoreKeepsHeldRefs(t *testing.T) {
 	}
 	durable("after stage Sync", "SL", "SC", "SP")
 }
+
+// TestPendingStoreConcurrentSpill tries to make a capped keeping stage lose
+// itself, a block or its overflow. Each round opens a stage whose 600-byte cap
+// a build outgrows, puts 32 leaves over a stored base as 16 concurrent
+// batches, then 4 concurrent mids and a top, and releases the stage without
+// landing a root, then sweeps and collects. Kept puts that race the first
+// spill store their kept trees at once, concurrently, so the trees they send
+// the Volume stage must be disjoint: two batches that both release one root
+// the stage holds lose the stage, and every later put fails. An overflow
+// stage, which has no cap, keeps a put again once a sweep frees the memory
+// its overflow had filled.
+func TestPendingStoreConcurrentSpill(t *testing.T) {
+	f := newVolumeFixture(t)
+	ctx := t.Context()
+	tr := pendingTree{}
+
+	// Root a base block every leaf references.
+	base := block.NewPendingStore(f.store, 1<<20)
+	if _, err := base.PutBlockBatch(ctx, []*block.PutBatchEntry{tr.add(t, "S")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := base.SetRoots(ctx, nil, []block.NamedRoot{{Name: "concurrent-spill-base", Ref: tr.ref("S")}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// putAll puts each batch through stage concurrently.
+	putAll := func(stage block.StoreOps, batches [][]*block.PutBatchEntry) error {
+		errs := make(chan error, len(batches))
+		var wg sync.WaitGroup
+		for _, batch := range batches {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, err := stage.PutBlockBatch(ctx, batch)
+				errs <- err
+			}()
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	ps := block.NewPendingStore(f.store, 1<<20)
+	ps.SetKeepStagedMaxBytes(600)
+	for round := range 100 {
+		// Build the round's tree: 32 leaves, 4 mids of 8, and a top.
+		name := func(kind string, i int) string {
+			return "r" + strconv.Itoa(round) + "-" + kind + strconv.Itoa(i)
+		}
+		leaves := make([][]*block.PutBatchEntry, 16)
+		for i := range 32 {
+			leaves[i/2] = append(leaves[i/2], tr.add(t, name("L", i), "S"))
+		}
+		mids := make([][]*block.PutBatchEntry, 4)
+		var midNames []string
+		for m := range 4 {
+			var children []string
+			for i := m * 8; i < (m+1)*8; i++ {
+				children = append(children, name("L", i))
+			}
+			mids[m] = []*block.PutBatchEntry{tr.add(t, name("M", m), children...)}
+			midNames = append(midNames, name("M", m))
+		}
+		top := tr.add(t, name("T", 0), midNames...)
+
+		// Put them in three waves through one stage, then drop the stage.
+		stage, release, err := ps.OpenStage(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for wave, batches := range [][][]*block.PutBatchEntry{leaves, mids, {{top}}} {
+			if err := putAll(stage, batches); err != nil {
+				release()
+				t.Fatalf("round %d wave %d: %v", round, wave, err)
+			}
+		}
+		release()
+		ps.Sweep(nil, ps.SweepMark())
+		f.collect(t)
+		if !f.stored(t, tr.ref("S")) {
+			t.Fatalf("round %d: collection freed the rooted base", round)
+		}
+	}
+
+	// An overflow stage stores a put past the store's bound, then keeps a
+	// small put once a sweep frees the memory.
+	small := block.NewPendingStore(f.store, 256)
+	overflow := small.OpenOverflowStage()
+	defer overflow.Release()
+	bigData := make([]byte, 300)
+	bigRef, err := block.BuildBlockRef(bigData, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	big := &block.PutBatchEntry{Ref: bigRef, Data: bigData, RefsKnown: true}
+	if _, err := overflow.PutBlockBatch(ctx, []*block.PutBatchEntry{big}); err != nil {
+		t.Fatal(err)
+	}
+	if !overflow.Stored() {
+		t.Fatal("a put past the bound stayed in memory")
+	}
+	small.Sweep(nil, small.SweepMark())
+	if _, err := overflow.PutBlockBatch(ctx, []*block.PutBatchEntry{tr.add(t, "after-sweep")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := small.Unflushed(tr.ref("after-sweep")); !ok {
+		t.Fatal("an overflow stage spilled a small put after its sweep")
+	}
+}

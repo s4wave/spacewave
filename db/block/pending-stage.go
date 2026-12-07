@@ -28,21 +28,27 @@ type pendingStage struct {
 	maxStageBytes int
 	// stageBytes counts the data bytes kept through this stage so far.
 	stageBytes atomic.Int64
-	// spilling records that a keeping put found no room under maxStageBytes
-	// or sent entries to stage. The build is a large one from then on, so
-	// every later put spills, its top included: a kept top over spilled
-	// children would land the rest of the build in the adopting writer's
-	// turn and leave the stage holding each child it references until
-	// release.
+	// spilling records that a capped or holding stage's keeping put found no
+	// room under maxStageBytes or sent entries to stage. The build is a large
+	// one from then on, so every later put spills, its top included: a kept
+	// top over spilled children would land the rest of the build in the
+	// adopting writer's turn and leave the stage holding each child it
+	// references until release. An overflow stage with no cap never sets it,
+	// so a put after a sweep freed memory is kept again.
 	spilling atomic.Bool
 	// released rejects puts after the stage's release function ran.
 	released atomic.Bool
 	// stored records that a put went to stage, including one that failed
 	// there.
 	stored atomic.Bool
+	// syncMtx serializes storeUnsynced, so each call reads synced after the
+	// one before it recorded its tree and concurrent callers send the inner
+	// stage disjoint trees. Overlapping batches would both release a root
+	// the stage holds, and the loser's release would lose the stage.
+	syncMtx sync.Mutex
 	// synced holds the keys of the kept blocks a Sync stored under stage, so
 	// a later Sync stores neither them nor the kept trees below them again.
-	// Guarded by the PendingStore's mtx.
+	// Written under syncMtx and the PendingStore's mtx.
 	synced map[pendingKey]struct{}
 }
 
@@ -113,7 +119,7 @@ func (p *pendingStage) putVerified(ctx context.Context, entries []*PutBatchEntry
 	existed, stored, err := p.put(ctx, p.stage, p.hold, keep, entries)
 	if stored {
 		p.stored.Store(true)
-		if keep {
+		if keep && (p.hold != nil || p.maxStageBytes > 0) {
 			p.spilling.Store(true)
 		}
 	}
@@ -153,8 +159,11 @@ func (p *pendingStage) Sync(ctx context.Context) (bool, error) {
 // storeUnsynced stores the kept trees this stage holds that no earlier call
 // stored under the inner stage, which then holds them until its release. A
 // released stage stores nothing: its writer no longer holds what it wrote.
+// Calls run one at a time, as syncMtx describes.
 func (p *pendingStage) storeUnsynced(ctx context.Context) error {
 	// Store the kept trees no earlier call stored.
+	p.syncMtx.Lock()
+	defer p.syncMtx.Unlock()
 	tree := p.unsynced()
 	if len(tree) == 0 {
 		return nil
