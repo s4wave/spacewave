@@ -6,7 +6,7 @@ import { cn } from '@s4wave/web/style/utils.js'
 // centered, so the space on both sides is the same whether or not the
 // separator is clickable.
 const separatorClassName =
-  'text-bar-item-text flex h-full w-6 shrink-0 items-center justify-center [@media(pointer:coarse)]:w-11'
+  'text-bar-item-text flex h-full w-4 shrink-0 items-center justify-center [@media(pointer:coarse)]:w-11'
 
 // BottomBarBreadcrumbSeparator draws the chevron between two bottom bar
 // levels. With onClick it is a button that returns to the level before it.
@@ -15,11 +15,10 @@ export function BottomBarBreadcrumbSeparator({
 }: {
   onClick?: () => void
 }) {
-  const chevron = <RxChevronRight className="size-3 opacity-50" aria-hidden />
   if (!onClick) {
     return (
       <span data-breadcrumb-separator className={separatorClassName}>
-        {chevron}
+        <RxChevronRight className="size-3 opacity-50" aria-hidden />
       </span>
     )
   }
@@ -32,10 +31,13 @@ export function BottomBarBreadcrumbSeparator({
       onClick={onClick}
       className={cn(
         separatorClassName,
-        'hover:text-bar-item-text-hover focus-visible:ring-ring cursor-pointer outline-none focus-visible:ring-1',
+        'group glow-on-hover hover:bg-foreground/10 hover:text-bar-item-text-hover focus-visible:ring-ring relative cursor-pointer overflow-hidden rounded-sm transition-colors duration-150 outline-none focus-visible:ring-1',
       )}
     >
-      {chevron}
+      <RxChevronRight
+        className="size-3 opacity-50 transition-opacity duration-150 group-hover:opacity-100"
+        aria-hidden
+      />
     </button>
   )
 }
