@@ -790,31 +790,38 @@ func (s *PendingStore) drop(keys []pendingKey) []*pendingPin {
 
 // forgetDeferred forgets the blocks drops deferred while pins walked that
 // are still stored, unheld and unreferenced, in the order drop deferred
-// them, dropSlice blocks per hold of the lock, counting the forget first: the
-// root the deferring landing moved may have moved on since. The order puts a
-// landed tree's parents first, so forgetting a parent clears the referrer of
-// its child before the child's check. While a pin that began walking walks,
-// it defers each unheld block again, referenced or not, in the same order.
+// them, one forgetSliceLocked per hold of the lock, counting the forget
+// first: the root the deferring landing moved may have moved on since.
 func (s *PendingStore) forgetDeferred(keys []pendingKey) {
 	if len(keys) != 0 {
 		s.forgets.Add(1)
 	}
 	for len(keys) != 0 {
-		n := min(len(keys), dropSlice)
 		s.mtx.Lock()
-		for _, key := range keys[:n] {
-			_, stored := s.stored[key]
-			switch {
-			case !stored || s.held[key] != 0:
-			case s.walking != 0:
-				s.unforgotten = append(s.unforgotten, key)
-			case s.referrers[key] == 0:
-				s.forgetLocked(key)
-			}
-		}
+		keys = s.forgetSliceLocked(keys)
 		s.mtx.Unlock()
-		keys = keys[n:]
 	}
+}
+
+// forgetSliceLocked forgets the first dropSlice of keys that are stored,
+// unheld and unreferenced, and returns the keys after them. Keys come in the
+// order drop deferred them, a landed tree's parents first, so forgetting a
+// parent clears its child's referrer before the child's check. While a pin
+// walks, it hands every key left to unforgotten in that order and returns
+// none: checking a later slice once the walk ended could find a child whose
+// parent the walk's end has yet to forget. The caller holds mtx.
+func (s *PendingStore) forgetSliceLocked(keys []pendingKey) []pendingKey {
+	if s.walking != 0 {
+		s.unforgotten = append(s.unforgotten, keys...)
+		return nil
+	}
+	n := min(len(keys), dropSlice)
+	for _, key := range keys[:n] {
+		if _, stored := s.stored[key]; stored && s.held[key] == 0 && s.referrers[key] == 0 {
+			s.forgetLocked(key)
+		}
+	}
+	return keys[n:]
 }
 
 // pinStored moves each memory pin in landed to a pin in the inner store.
@@ -1130,16 +1137,25 @@ func (s *PendingStore) pinKept(ctx context.Context, ref *BlockRef, unstore bool)
 // caller counted the walk.
 func (s *PendingStore) walkTree(p *pendingPin) (refs, held []*BlockRef) {
 	defer func() {
-		// Uncount the walk, taking the deferred drops if it was the last.
+		// Uncount the walk, then forget what drops deferred.
 		s.mtx.Lock()
-		var deferred []pendingKey
-		if s.walking--; s.walking == 0 {
-			deferred, s.unforgotten = s.unforgotten, nil
-		}
+		deferred := s.endWalkLocked()
 		s.mtx.Unlock()
 		s.forgetDeferred(deferred)
 	}()
 	return s.holdTree(p)
+}
+
+// endWalkLocked uncounts a walk and returns the drops deferred while pins
+// walked once it was the last, for the caller to pass to forgetDeferred
+// after it releases mtx. The caller holds mtx.
+func (s *PendingStore) endWalkLocked() []pendingKey {
+	if s.walking--; s.walking != 0 {
+		return nil
+	}
+	deferred := s.unforgotten
+	s.unforgotten = nil
+	return deferred
 }
 
 // holdTree holds every kept block p's root reaches under p's hold, and
