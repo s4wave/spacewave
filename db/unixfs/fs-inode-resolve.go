@@ -350,6 +350,13 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 	}
 	defer rel()
 
+	// A release during the walk freed only the cursors the inode held then;
+	// the released inode never takes this attempt's cursors.
+	if i.checkReleased() {
+		releaseCreated()
+		return
+	}
+
 	// Publish the resolved cursors and operations under the inode lock.
 	i.fsCursors, i.fsOps, i.fsWait = cursorStack, fsOps, nil
 	if err != nil {

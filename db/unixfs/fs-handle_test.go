@@ -187,7 +187,7 @@ func (c *releasedCursor) GetProxyCursor(ctx context.Context) (FSCursor, error) {
 type releasedLookupOps struct {
 	fakeOps
 	heal     int32
-	live     *fakeCursor
+	live     FSCursor
 	lookups  atomic.Int32
 	onLookup func(n int32)
 }
@@ -278,6 +278,60 @@ func TestReleasedMidResolveReleasesCreatedCursors(t *testing.T) {
 	}
 	if !live.released.Load() {
 		t.Fatal("cursor created by the abandoned resolution was not released")
+	}
+}
+
+// gatedOpsCursor holds GetCursorOps until its gate opens.
+type gatedOpsCursor struct {
+	fakeCursor
+	entered chan struct{}
+	gate    chan struct{}
+}
+
+// GetCursorOps signals entry and waits for the gate.
+func (c *gatedOpsCursor) GetCursorOps(ctx context.Context) (FSCursorOps, error) {
+	close(c.entered)
+	<-c.gate
+	return c.fakeCursor.GetCursorOps(ctx)
+}
+
+// TestReleaseDuringGetCursorOpsReleasesCreatedCursors tests that an inode
+// released while its resolution waits in GetCursorOps, after the walk's last
+// release check, releases the cursors that resolution created instead of
+// publishing them into the released inode.
+func TestReleaseDuringGetCursorOpsReleasesCreatedCursors(t *testing.T) {
+	// Open a root whose Lookup returns a cursor that holds GetCursorOps.
+	live := &gatedOpsCursor{
+		fakeCursor: fakeCursor{ops: &fakeOps{}},
+		entered:    make(chan struct{}),
+		gate:       make(chan struct{}),
+	}
+	h, err := NewFSHandle(&fakeCursor{ops: &releasedLookupOps{live: live}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Release()
+	root := h.i()
+	child := newFsInode(root, "d", nil)
+	root.children = []*fsInode{child}
+
+	// Resolve the child, and release it while GetCursorOps waits.
+	done := make(chan error, 1)
+	go func() { done <- child.accessInode(context.Background(), nil) }()
+	<-live.entered
+	rel, err := child.rmtx.Lock(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child.releaseLocked(nil)
+	rel()
+	close(live.gate)
+
+	if err := <-done; !errors.Is(err, unixfs_errors.ErrReleased) {
+		t.Fatalf("access of an inode released during GetCursorOps = %v; want ErrReleased", err)
+	}
+	if !live.released.Load() {
+		t.Fatal("cursor created by the resolution was published into the released inode")
 	}
 }
 
