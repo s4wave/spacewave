@@ -66,7 +66,7 @@ func (f *Factory) Construct(_ context.Context, conf config.Config, opts controll
 	}
 	window := int(cfg.GetWindow())
 	if window <= 0 {
-		window = 1
+		window = 4
 	}
 	info := controller.NewInfo(ControllerID, version, "track relay controller")
 	le := opts.GetLogger().WithField("controller", ControllerID)

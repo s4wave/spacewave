@@ -33,8 +33,8 @@ func (f *PictureFormat) Validate() error {
 }
 
 // Pictures turns a relay's frames, in delivery order, into a viewer's picture
-// packets. It drops a group whose format fails its checks and any delta in a
-// JPEG group, whose pictures are each a keyframe.
+// packets. It drops a group whose format fails its checks and any continuation
+// frame before a valid group opens.
 type Pictures struct {
 	// codec is the current group's codec, unknown while no valid group is open.
 	codec Codec
@@ -43,9 +43,9 @@ type Pictures struct {
 // Packet returns the picture packet for the relay's next frame, or nil to drop
 // the frame.
 func (p *Pictures) Packet(packet *track.Packet) *FramePacket {
-	// A delta belongs to the last keyframe's group, if that group is valid.
+	// A continuation frame belongs to the last keyframe's group, if valid.
 	if !packet.Frame.GetKeyframe() {
-		if p.codec != Codec_CODEC_H264_AVC {
+		if p.codec == Codec_CODEC_UNKNOWN {
 			return nil
 		}
 		return &FramePacket{Frame: packet.Frame}

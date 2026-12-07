@@ -78,16 +78,16 @@ func (f *Factory) Construct(_ context.Context, conf config.Config, opts controll
 			return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(newHTTPMJPEGSource(device)), 1, nil)
 		}
 
-		// Serve the device's negotiated compressed frames, using a single-frame
-		// window for JPEG so keyframes pace without cancelling in-flight writes,
-		// and leaving room for H.264 deltas.
+		// Serve the device's negotiated compressed frames, using a 2-frame
+		// window for grouped JPEG streams so frames flow continuously over one
+		// QUIC stream while bounding latency, and 4 for H.264 deltas.
 		source, err := v4l2.NewSource(device)
 		if err != nil {
 			return err
 		}
 		window := 4
 		if codec, ok := source.(interface{ Codec() frametrack.Codec }); ok && codec.Codec() == frametrack.Codec_CODEC_JPEG {
-			window = 1
+			window = 2
 		}
 		return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(source), window, nil)
 	}, nil, nil), nil

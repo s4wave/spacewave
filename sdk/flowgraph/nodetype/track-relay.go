@@ -57,7 +57,7 @@ func (trackRelay) Compile(_ context.Context, node *s4wave_flowgraph.PlacedFlowgr
 		LocalPeerId: node.DevicePeerID,
 		ProtocolId:  string(id),
 		SpaceId:     node.SpaceID,
-		Window:      1,
+		Window:      4,
 	}
 
 	// Wire the single upstream track connected to the in port, when present.
