@@ -37,6 +37,10 @@ type Sender struct {
 	sequence uint64
 	// keyRequested records whether the source has been asked for a keyframe.
 	keyRequested bool
+	// pendingHeader and pendingFrame hold the newest superseded keyframe for
+	// window == 1 (keyframe-only tracks such as MJPEG) while one frame writes.
+	pendingHeader *GroupHeader
+	pendingFrame  *Frame
 }
 
 // sendGroup holds a group's unwritten frames under the sender's broadcast lock.
@@ -105,11 +109,21 @@ func (s *Sender) Send(header *GroupHeader, frame *Frame) bool {
 				return
 			}
 
+			// For single-frame keyframe-only tracks (window == 1, such as MJPEG),
+			// keep the newest waiting frame while the active frame finishes writing
+			// so fast sources do not cancel every in-flight frame mid-write.
+			if s.window == 1 && s.group != nil {
+				s.pendingHeader = header
+				s.pendingFrame = frame
+				queued = true
+				return
+			}
+
 			// Publish a new group with the keyframe at the head of its queue.
 			previous = s.group
 			var cancel context.CancelFunc
 			groupCtx, cancel = context.WithCancel(s.ctx)
-			group = &sendGroup{cancel: cancel, frames: make([]*Frame, s.window), count: 1}
+			group = &sendGroup{cancel: cancel, frames: make([]*Frame, s.window), count: 1, sealed: s.window == 1}
 			group.frames[0] = frame
 			s.sequence++
 			groupHeader = GroupHeader{
@@ -157,16 +171,41 @@ func (s *Sender) Close() error {
 
 // runGroup writes one group and requests recovery if its writer fails.
 func (s *Sender) runGroup(ctx context.Context, group *sendGroup, header *GroupHeader) {
-	// Clear the current group on exit and request recovery after a wire failure.
+	// Clear the current group on exit and start any newest pending keyframe
+	// for single-frame tracks, or request recovery after a wire failure.
 	defer group.cancel()
 	defer func() {
+		// Release s.group and promote any queued single-frame keyframe under the lock.
 		var request bool
+		var nextGroup *sendGroup
+		var nextCtx context.Context
+		var nextHeader GroupHeader
 		s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 			if s.group == group {
 				request = ctx.Err() == nil && !group.sealed && s.sealGroup()
 				s.group = nil
+				if s.window == 1 && s.ctx.Err() == nil && s.pendingFrame != nil {
+					hdr, fr := s.pendingHeader, s.pendingFrame
+					s.pendingHeader, s.pendingFrame = nil, nil
+					subscriptionID := cmp.Or(s.subscriptionID, hdr.GetSubscriptionId())
+					if subscriptionID != "" {
+						var cancel context.CancelFunc
+						nextCtx, cancel = context.WithCancel(s.ctx)
+						nextGroup = &sendGroup{cancel: cancel, frames: []*Frame{fr}, count: 1, sealed: true}
+						s.sequence++
+						nextHeader = GroupHeader{
+							SubscriptionId: subscriptionID,
+							GroupSequence:  s.sequence,
+							Format:         hdr.GetFormat(),
+						}
+						s.group = nextGroup
+					}
+				}
 			}
 		})
+		if nextGroup != nil {
+			go s.runGroup(nextCtx, nextGroup, &nextHeader)
+		}
 		if request {
 			s.requestKeyframe()
 		}

@@ -103,6 +103,51 @@ func TestSenderRecoversFromFullQueue(t *testing.T) {
 	})
 }
 
+// TestSenderWindowOnePacesKeyframesWithoutStarvation proves that a window=1
+// keyframe-only track (such as 30 fps MJPEG) lets the active frame finish
+// writing instead of cancelling it mid-write, then sends only the newest
+// waiting keyframe.
+func TestSenderWindowOnePacesKeyframesWithoutStarvation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Open groups on pipes whose writes wait for this test to read.
+		streams := make(chan net.Conn, 4)
+		sender, err := NewSender(t.Context(), "viewer", 1, WriteStreamGroups(openTestGroup(streams)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sender.Close()
+
+		// Queue frame 1 and hold it mid-write while frames 2 and 3 arrive.
+		header := &GroupHeader{Format: []byte{9}}
+		f1 := &Frame{CapturedAt: &timestamp.Timestamp{Seconds: 1}, Keyframe: true, Data: []byte{1}}
+		f2 := &Frame{CapturedAt: &timestamp.Timestamp{Seconds: 2}, Keyframe: true, Data: []byte{2}}
+		f3 := &Frame{CapturedAt: &timestamp.Timestamp{Seconds: 3}, Keyframe: true, Data: []byte{3}}
+		if !sender.Send(header, f1) {
+			t.Fatal("sender rejected frame 1")
+		}
+		first := readTestGroup(t, streams)
+		synctest.Wait()
+		if !sender.Send(header, f2) || !sender.Send(header, f3) {
+			t.Fatal("sender rejected waiting keyframes")
+		}
+		synctest.Wait()
+
+		// Frame 1 must complete cleanly instead of being cancelled mid-write,
+		// and its single-frame stream must close with EOF right after.
+		readTestFrame(t, first, f1)
+		if _, err := first.ReadFrame(); err != io.EOF {
+			t.Fatalf("first stream after frame 1 returned %v, want EOF", err)
+		}
+
+		// The next stream must deliver frame 3 (skipping superseded frame 2).
+		second := readTestGroup(t, streams)
+		if got := second.Header().GetGroupSequence(); got != 2 {
+			t.Fatalf("second group sequence = %d, want 2", got)
+		}
+		readTestFrame(t, second, f3)
+	})
+}
+
 // TestSenderRecoversFromFailedOpen treats a failed group open as a drop.
 func TestSenderRecoversFromFailedOpen(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
