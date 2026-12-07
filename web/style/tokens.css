@@ -51,7 +51,7 @@
   /* Base Colors & Brand */
   --color-brand: oklch(0.82 0.1355 16.5);
   --color-brand-highlight: oklch(0.8189 0.1026 15.2);
-  --color-primary: oklch(0.6 0.2 16.5);
+  --color-primary: oklch(0.56 0.2 16.5);
   --color-primary-foreground: oklch(1 0 0);
   --color-violet: oklch(0.679 0.1294 287.58);
   --color-link-hover: var(--color-violet);

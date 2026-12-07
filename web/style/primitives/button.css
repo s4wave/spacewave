@@ -66,10 +66,10 @@
   /* Variants */
   .sw-button[data-variant='default'],
   .sw-button--default {
-    --btn-bg: var(--sw-color-primary, #de3955);
+    --btn-bg: var(--sw-color-primary, #cf2849);
     --btn-bg-hover: color-mix(
       in oklab,
-      var(--sw-color-primary, #de3955) 90%,
+      var(--sw-color-primary, #cf2849) 90%,
       transparent
     );
     --btn-color: var(--sw-color-primary-foreground, #ffffff);
@@ -119,7 +119,7 @@
 
   .sw-button[data-variant='link'],
   .sw-button--link {
-    --btn-color: var(--sw-color-primary, #de3955);
+    --btn-color: var(--sw-color-primary, #cf2849);
     text-underline-offset: 4px;
     &:hover {
       text-decoration: underline;

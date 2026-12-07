@@ -61,12 +61,12 @@ describe('@s4wave/ui standalone host collision check', () => {
       '[data-testid="themed-btn"]',
     )!
 
-    // Must NOT pick up the shadcn host's rgb(0, 128, 255); uses --sw-color-primary fallback (#de3955 = rgb(222, 57, 85)).
+    // Must NOT pick up the shadcn host's rgb(0, 128, 255); uses --sw-color-primary fallback (#cf2849 = rgb(207, 40, 73)).
     expect(getComputedStyle(standaloneBtn).backgroundColor).toBe(
-      'rgb(222, 57, 85)',
+      'rgb(207, 40, 73)',
     )
     expect(getComputedStyle(standaloneBadge).backgroundColor).toBe(
-      'rgb(222, 57, 85)',
+      'rgb(207, 40, 73)',
     )
 
     // When --sw-color-primary is bound, Button inherits it live.
