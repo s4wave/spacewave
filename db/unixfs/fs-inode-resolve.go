@@ -160,16 +160,6 @@ func (i *fsInode) resolveOps(ctx context.Context) (FSCursor, FSCursorOps, error)
 	return nil, nil, nil
 }
 
-// popReleasedCursor drops a released cursor from the top of a resolution
-// stack. The caller clears the ErrReleased that reported it: an emptied stack
-// resolves the inode again through its parent's Lookup instead of failing it.
-// The stack is the walk's own clone, so clearing the slot does not touch the
-// inode's cursors.
-func popReleasedCursor(stack []FSCursor) []FSCursor {
-	stack[len(stack)-1] = nil
-	return stack[:len(stack)-1]
-}
-
 // resolveOpsRoutineLocked is a separate goroutine to resolve the fsOps.
 // rmtx must be held by caller.
 // returns with rmtx UNLOCKED.
@@ -203,22 +193,41 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 	i.fsCursors = cursorStack
 	cursorStack = slices.Clone(cursorStack)
 
-	// Track the cursors this attempt creates. The inode keeps the ones it
-	// started with, and a root inode cannot rebuild them.
-	var created []FSCursor
+	// The cursors below owned are the inode's; this attempt pushes the ones
+	// above it and releases them unless it publishes the stack. A root inode
+	// cannot rebuild its own cursors, so the attempt never releases those.
+	owned := len(cursorStack)
 	releaseCreated := func() {
-		for _, v := range slices.Backward(created) {
+		for _, v := range slices.Backward(cursorStack[owned:]) {
 			v.Release()
 		}
+	}
+
+	// popReleased drops a cursor that reported ErrReleased from the top of
+	// the stack. The caller clears the error: an emptied stack resolves the
+	// inode again through its parent's Lookup instead of failing it. The
+	// stack is the walk's own clone, so clearing the slot does not touch the
+	// inode's cursors.
+	popReleased := func() {
+		cursorStack[len(cursorStack)-1] = nil
+		cursorStack = cursorStack[:len(cursorStack)-1]
+		owned = min(owned, len(cursorStack))
 	}
 
 	// unlock rmtx
 	rel()
 
-	// Resolving the fsOps may take several tries.
+	// Resolving the fsOps may take several tries, each a pass that may look
+	// the inode up again. Bound the passes and stop on cancellation: a
+	// parent that keeps returning released cursors must not spin forever.
 	var fsOps FSCursorOps
 	var err error
-	for {
+	for range fsInodeTries {
+		if ctx.Err() != nil {
+			err = context.Canceled
+			break
+		}
+
 		// if there are 0 cursors remaining use lookup to get the first one
 		if len(cursorStack) == 0 {
 			// wait for the parent to be resolved
@@ -233,9 +242,8 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 						return err
 					}
 
-					// append the cursor
+					// push the cursor
 					cursorStack = append(cursorStack, iCursor)
-					created = append(created, iCursor)
 					return nil
 				})
 			} else {
@@ -275,12 +283,12 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 				if err != unixfs_errors.ErrReleased {
 					break
 				}
-				cursorStack, err = popReleasedCursor(cursorStack), nil
+				popReleased()
+				err = nil
 				continue
 			}
 			if pcursor != nil {
 				cursorStack = append(cursorStack, pcursor)
-				created = append(created, pcursor)
 				continue
 			}
 
@@ -293,7 +301,8 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 				if err != unixfs_errors.ErrReleased {
 					break
 				}
-				cursorStack, err = popReleasedCursor(cursorStack), nil
+				popReleased()
+				err = nil
 				continue
 			}
 
@@ -313,6 +322,11 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 
 		// otherwise try again
 		fsOps = nil
+	}
+
+	// Every pass found only released cursors or ops: fail the inode.
+	if err == nil && fsOps == nil {
+		err = unixfs_errors.ErrReleased
 	}
 
 	// A caller canceled mid-resolution learns nothing about the inode: release

@@ -170,6 +170,79 @@ func TestAccessInodeSurvivesCanceledResolution(t *testing.T) {
 	}
 }
 
+// releasedCursor is a cursor that was released before its caller used it.
+type releasedCursor struct{ fakeCursor }
+
+// CheckReleased reports the cursor as released.
+func (c *releasedCursor) CheckReleased() bool { return true }
+
+// GetProxyCursor reports the release.
+func (c *releasedCursor) GetProxyCursor(ctx context.Context) (FSCursor, error) {
+	return nil, unixfs_errors.ErrReleased
+}
+
+// releasedLookupOps is a directory whose Lookup returns released cursors
+// until heal lookups have run, then a live one.
+type releasedLookupOps struct {
+	fakeOps
+	heal     int32
+	lookups  atomic.Int32
+	onLookup func(n int32)
+}
+
+// Lookup counts the lookup and returns a released or a live cursor.
+func (o *releasedLookupOps) Lookup(ctx context.Context, name string) (FSCursor, error) {
+	n := o.lookups.Add(1)
+	if o.onLookup != nil {
+		o.onLookup(n)
+	}
+	if n > o.heal {
+		return &fakeCursor{ops: &fakeOps{}}, nil
+	}
+	return &releasedCursor{}, nil
+}
+
+// TestLookupBoundsReleasedCursorRetries tests that resolving a child whose
+// parent keeps returning released cursors stops at the retry bound, and stops
+// at once when its caller is canceled, instead of looking it up again forever.
+// The trap heals after ten times the bound, so an unbounded walk ends with a
+// success instead of hanging the test.
+func TestLookupBoundsReleasedCursorRetries(t *testing.T) {
+	const heal = 10 * fsInodeTries
+	openRoot := func(ops *releasedLookupOps) *FSHandle {
+		h, err := NewFSHandle(&fakeCursor{ops: ops})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(h.Release)
+		return h
+	}
+
+	// A trap that outlasts the bound fails the inode after fsInodeTries lookups.
+	ops := &releasedLookupOps{heal: heal}
+	if _, err := openRoot(ops).Lookup(context.Background(), "d"); !errors.Is(err, unixfs_errors.ErrReleased) {
+		t.Fatalf("lookup through a released-cursor trap = %v; want ErrReleased", err)
+	}
+	if n := ops.lookups.Load(); n > fsInodeTries {
+		t.Fatalf("released-cursor trap ran %d lookups; want at most %d", n, fsInodeTries)
+	}
+
+	// A caller canceled inside the trap stops looking up.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ops = &releasedLookupOps{heal: heal, onLookup: func(n int32) {
+		if n == 3 {
+			cancel()
+		}
+	}}
+	if _, err := openRoot(ops).Lookup(ctx, "d"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled lookup through a released-cursor trap = %v; want context.Canceled", err)
+	}
+	if n := ops.lookups.Load(); n != 3 {
+		t.Fatalf("canceled caller ran %d lookups; want 3", n)
+	}
+}
+
 // TestRenameResolvesReleasedDestOps tests that Rename re-resolves the
 // destination operations when they report released, instead of proceeding
 // with the released object.
