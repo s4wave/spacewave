@@ -160,6 +160,16 @@ func (i *fsInode) resolveOps(ctx context.Context) (FSCursor, FSCursorOps, error)
 	return nil, nil, nil
 }
 
+// popReleasedCursor drops a released cursor from the top of a resolution
+// stack. The caller clears the ErrReleased that reported it: an emptied stack
+// resolves the inode again through its parent's Lookup instead of failing it.
+// The stack is the walk's own clone, so clearing the slot does not touch the
+// inode's cursors.
+func popReleasedCursor(stack []FSCursor) []FSCursor {
+	stack[len(stack)-1] = nil
+	return stack[:len(stack)-1]
+}
+
 // resolveOpsRoutineLocked is a separate goroutine to resolve the fsOps.
 // rmtx must be held by caller.
 // returns with rmtx UNLOCKED.
@@ -265,8 +275,7 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 				if err != unixfs_errors.ErrReleased {
 					break
 				}
-				cursorStack[len(cursorStack)-1] = nil
-				cursorStack = cursorStack[:len(cursorStack)-1]
+				cursorStack, err = popReleasedCursor(cursorStack), nil
 				continue
 			}
 			if pcursor != nil {
@@ -284,11 +293,7 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 				if err != unixfs_errors.ErrReleased {
 					break
 				}
-
-				// note: don't set the elem to nil here since this walk does not lock
-				// rmtx.
-				cursorStack[len(cursorStack)-1] = nil
-				cursorStack = cursorStack[:len(cursorStack)-1]
+				cursorStack, err = popReleasedCursor(cursorStack), nil
 				continue
 			}
 

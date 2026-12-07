@@ -1,8 +1,4 @@
-//go:build flaky
-
 package unixfs_rpc_test
-
-// TODO: flaky test
 
 import (
 	"bytes"
