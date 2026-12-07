@@ -16,6 +16,12 @@ import (
 // authority is checked when the checkpoint or grant is adopted, so a signer's
 // later departure leaves the checkpoint and grants valid.
 func (s *SOState) Validate(sharedObjectID string) error {
+	return s.validate(sharedObjectID, nil)
+}
+
+// validate checks every part of the state, reusing v's verified operation and
+// sequence cache when v is non-nil.
+func (s *SOState) validate(sharedObjectID string, v *SOOperationVerifier) error {
 	// The configuration must be structurally valid.
 	if err := s.GetConfig().Validate(); err != nil {
 		return errors.Wrap(err, "invalid config")
@@ -63,46 +69,104 @@ func (s *SOState) Validate(sharedObjectID string) error {
 	if len(s.GetOps()) > MaxOperations {
 		return errors.Wrap(ErrMaxCountExceeded, "operations")
 	}
+	if len(s.GetSequence()) > MaxOperations {
+		return errors.Wrap(ErrMaxCountExceeded, "sequence")
+	}
+	if err := s.validateOpsAndSequence(sharedObjectID, checkpoint, v); err != nil {
+		return err
+	}
+
+	// Control messages are signed for this object and sorted by hash.
+	return s.validateControlMessages(sharedObjectID)
+}
+
+// validateOpsAndSequence verifies operations and sequence positions against
+// checkpoint, reusing v's cached verifications when v is non-nil.
+func (s *SOState) validateOpsAndSequence(sharedObjectID string, checkpoint *SOCheckpointInner, v *SOOperationVerifier) error {
+	// Lock the verifier across both slices so cached entries stay consistent.
+	var verified map[string]verifiedOperation
+	var hashes map[*SOOperation]string
+	var sequences map[string]verifiedSequence
+	if v != nil {
+		v.mtx.Lock()
+		defer v.mtx.Unlock()
+		verified = make(map[string]verifiedOperation, len(s.GetOps()))
+		hashes = make(map[*SOOperation]string, len(s.GetOps()))
+		sequences = make(map[string]verifiedSequence, len(s.GetSequence()))
+	}
+
+	// Check each operation's signature, checkpoint coverage, and strict hash order.
 	set := NewSOOperationSet(sharedObjectID, checkpoint)
 	var prev []byte
 	for i, op := range s.GetOps() {
-		added, err := set.Add(op)
-		if err != nil {
-			return errors.Wrapf(err, "ops[%d]", i)
+		var h []byte
+		var added bool
+		if v != nil {
+			key, inner, err := v.verifyLocked(op)
+			if err != nil {
+				return errors.Wrapf(err, "ops[%d]", i)
+			}
+			added = set.insert(key, inner)
+			if added {
+				verified[key] = verifiedOperation{op: op, inner: inner}
+				hashes[op] = key
+			}
+			h = []byte(key)
+		} else {
+			var err error
+			added, err = set.Add(op)
+			if err != nil {
+				return errors.Wrapf(err, "ops[%d]", i)
+			}
+			h = op.Hash()
 		}
 		if !added {
 			return errors.Errorf("ops[%d]: duplicate or covered by the checkpoint", i)
 		}
-		h := op.Hash()
 		if i > 0 && bytes.Compare(prev, h) >= 0 {
 			return errors.New("ops must be strictly sorted by hash")
 		}
 		prev = h
 	}
 
-	// Positions are signed for this object, above the checkpoint, and sorted
-	// by height, then by hash.
-	if len(s.GetSequence()) > MaxOperations {
-		return errors.Wrap(ErrMaxCountExceeded, "sequence")
-	}
+	// Check each sequence position's signature, checkpoint height, and strict order.
 	var prevHeight uint64
+	prev = nil
 	for i, record := range s.GetSequence() {
-		inner, _, err := record.Verify(sharedObjectID)
-		if err != nil {
-			return errors.Wrapf(err, "sequence[%d]", i)
+		var inner *SOSequenceInner
+		var h []byte
+		if v != nil {
+			key, dec, signer, err := v.verifySequenceLocked(record)
+			if err != nil {
+				return errors.Wrapf(err, "sequence[%d]", i)
+			}
+			inner = dec
+			sequences[key] = verifiedSequence{record: record, inner: dec, signer: signer}
+			h = []byte(key)
+		} else {
+			var err error
+			inner, _, err = record.Verify(sharedObjectID)
+			if err != nil {
+				return errors.Wrapf(err, "sequence[%d]", i)
+			}
+			h = record.Hash()
 		}
 		if inner.GetHeight() <= checkpoint.GetSequence().GetHeight() {
 			return errors.Errorf("sequence[%d]: covered by the checkpoint", i)
 		}
-		h := record.Hash()
 		if i > 0 && (inner.GetHeight() < prevHeight || inner.GetHeight() == prevHeight && bytes.Compare(prev, h) >= 0) {
 			return errors.New("sequence must be strictly sorted by height, then by hash")
 		}
 		prevHeight, prev = inner.GetHeight(), h
 	}
 
-	// Control messages are signed for this object and sorted by hash.
-	return s.validateControlMessages(sharedObjectID)
+	// Commit verified entries to the cache only after the whole state passes.
+	if v != nil {
+		v.verified = verified
+		v.hashes = hashes
+		v.sequences = sequences
+	}
+	return nil
 }
 
 // GetCheckpointInner returns the held checkpoint's body, or nil before the

@@ -5,8 +5,19 @@ package webrtc
 import (
 	"strings"
 
+	"github.com/pion/dtls/v3"
 	"github.com/pion/webrtc/v4"
+	"golang.org/x/sys/cpu"
 )
+
+// hasHardwareAES reports whether this CPU has hardware AES-GCM acceleration.
+// CPUs without AES-NI or ARMv8 crypto extensions (such as 32-bit ARMv7 and
+// Raspberry Pi 3/4 Cortex-A53/A72) run ChaCha20-Poly1305 much faster than
+// software AES-GCM.
+func hasHardwareAES() bool {
+	return (cpu.X86.HasAES && cpu.X86.HasPCLMULQDQ) ||
+		(cpu.ARM64.HasAES && cpu.ARM64.HasPMULL)
+}
 
 // skipInterfacePrefixes lists the container and bridge interfaces native
 // gathering skips by default.
@@ -32,6 +43,14 @@ func applyICEOptions(se *webrtc.SettingEngine, o *options, conf *Config) {
 	// Skip interfaces that cannot reach another machine unless told otherwise.
 	if !conf.GetGatherAllInterfaces() {
 		se.SetInterfaceFilter(keepInterface)
+	}
+
+	// Prefer ChaCha20-Poly1305 on CPUs without hardware AES-GCM acceleration.
+	if !hasHardwareAES() {
+		se.SetDTLSCipherSuites(
+			dtls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+			dtls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+		)
 	}
 
 	// Apply the test seams.

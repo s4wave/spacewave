@@ -382,12 +382,12 @@ func (s *SOHost) mergePeerSnapshot(
 	// Merge the candidate into the held state. Invitations stay locally
 	// administered.
 	next := previous.Clone()
-	if err := next.mergeSnapshot(s.sharedObjectID, candidate); err != nil {
+	if err := next.mergeSnapshot(s.sharedObjectID, s.verifier, candidate); err != nil {
 		return err
 	}
 
-	// Check the merged state.
-	if err := next.Validate(s.sharedObjectID); err != nil {
+	// Check the merged state, reusing previously verified operations and sequences.
+	if err := s.verifier.Validate(next); err != nil {
 		return errors.Wrap(err, "peer snapshot state")
 	}
 	if validateAccess != nil {
@@ -411,12 +411,18 @@ func (s *SOHost) mergePeerSnapshot(
 // mergeSnapshot adopts the config and checkpoint of a candidate whose config
 // the caller authenticated, then merges its grants, operations, sequence and
 // control messages. The state keeps its own operations and invitations.
-func (s *SOState) mergeSnapshot(sharedObjectID string, candidate *SOState) error {
+func (s *SOState) mergeSnapshot(sharedObjectID string, v *SOOperationVerifier, candidate *SOState) error {
 	// Adopt the verified config and the candidate's checkpoint.
 	s.Config = candidate.GetConfig().CloneVT()
 	s.pruneControlMessages()
 	if checkpoint := candidate.GetCheckpoint(); checkpoint != nil {
-		if err := s.AdoptCheckpoint(sharedObjectID, checkpoint); err != nil {
+		var err error
+		if v != nil {
+			err = v.AdoptCheckpoint(s, checkpoint)
+		} else {
+			err = s.AdoptCheckpoint(sharedObjectID, checkpoint)
+		}
+		if err != nil {
 			return errors.Wrap(err, "peer snapshot checkpoint")
 		}
 	}
@@ -518,7 +524,7 @@ func (s *SOHost) mergeInvitation(held, candidate *SOState, lineage []*SOConfigCh
 
 	// Merge the invitation into a copy of the held state.
 	next := held.Clone()
-	if err := next.mergeSnapshot(s.sharedObjectID, candidate); err != nil {
+	if err := next.mergeSnapshot(s.sharedObjectID, s.verifier, candidate); err != nil {
 		return nil, err
 	}
 

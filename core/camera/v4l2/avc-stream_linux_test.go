@@ -63,14 +63,15 @@ func TestTrimJPEGStripsTrailingPadding(t *testing.T) {
 	padded := append(append([]byte(nil), jpeg...), make([]byte, 1024)...)
 	padded[len(padded)-2], padded[len(padded)-1] = 0xff, 0xd9 // stale prior EOI in DMA tail
 
-	// Verify zero-padded DMA tail hits the fast path and stops at EOI.
-	zeroPadded := append(append([]byte(nil), jpeg...), make([]byte, 1024)...)
-	if got := trimJPEG(zeroPadded); !bytes.Equal(got, jpeg) {
-		t.Fatalf("trimJPEG(zeroPadded) returned %d bytes, want %d bytes", len(got), len(jpeg))
+	// Verify zero-padded DMA tail stops at EOI.
+	var scratch []byte
+	zeroPadded := append(append([]byte(nil), jpeg...), make([]byte, 32768)...)
+	if got := copyTrimmedJPEG(&scratch, zeroPadded); !bytes.Equal(got, jpeg) {
+		t.Fatalf("copyTrimmedJPEG(zeroPadded) returned %d bytes, want %d bytes", len(got), len(jpeg))
 	}
 
-	// Verify trimJPEG stops at the real EOI and drops a non-zero stale DMA tail.
-	if got := trimJPEG(padded); !bytes.Equal(got, jpeg) {
-		t.Fatalf("trimJPEG returned %d bytes (%x), want %d bytes (%x)", len(got), got, len(jpeg), jpeg)
+	// Verify copyTrimmedJPEG stops at the real EOI and drops a non-zero stale DMA tail.
+	if got := copyTrimmedJPEG(&scratch, padded); !bytes.Equal(got, jpeg) {
+		t.Fatalf("copyTrimmedJPEG returned %d bytes (%x), want %d bytes (%x)", len(got), got, len(jpeg), jpeg)
 	}
 }
