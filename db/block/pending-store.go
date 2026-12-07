@@ -45,7 +45,8 @@ import (
 //     references its root in a short write: the tree reaches the inner store
 //     while it is built, outside that turn, and the move that references it
 //     walks no kept block. With SetKeepStagedMaxBytes, small builds stay in
-//     memory to land in SetRoots while larger builds spill past the cap. A
+//     memory to land in SetRoots, while a larger build spills every put from
+//     its first spill on, its top included. A
 //     keeping stage's Sync stores its kept trees under the stage before it
 //     fences, so a durability fence never covers a block held only in memory.
 //   - Once the store's owner ends and calls SpillStages, every block written
@@ -211,8 +212,9 @@ func (s *PendingStore) SetKeepStaged(keep bool) {
 
 // SetKeepStagedMaxBytes sets a per-stage byte cap for stages OpenStage opens
 // afterwards. While positive, each stage keeps its puts in memory up to
-// maxBytes (and the store's maxBytes) using a lazy inner stage, then spills
-// larger builds to the inner Volume stage outside the adopting writer's turn.
+// maxBytes (and the store's maxBytes) using a lazy inner stage. From its first
+// put that does not fit on, the stage spills every put to the inner Volume
+// stage outside the adopting writer's turn.
 func (s *PendingStore) SetKeepStagedMaxBytes(maxBytes int) {
 	if maxBytes < 0 {
 		maxBytes = 0

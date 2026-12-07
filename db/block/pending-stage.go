@@ -28,6 +28,13 @@ type pendingStage struct {
 	maxStageBytes int
 	// stageBytes counts the data bytes kept through this stage so far.
 	stageBytes atomic.Int64
+	// spilling records that a keeping put found no room under maxStageBytes
+	// or sent entries to stage. The build is a large one from then on, so
+	// every later put spills, its top included: a kept top over spilled
+	// children would land the rest of the build in the adopting writer's
+	// turn and leave the stage holding each child it references until
+	// release.
+	spilling atomic.Bool
 	// released rejects puts after the stage's release function ran.
 	released atomic.Bool
 	// stored records that a put went to stage, including one that failed
@@ -81,9 +88,9 @@ func (p *pendingStage) putVerified(ctx context.Context, entries []*PutBatchEntry
 		return nil, ErrStageReleased
 	}
 
-	// Spill to the inner stage once this stage exceeds its per-stage byte
-	// cap, or, for a stage OpenStage opened, once SpillStages ran.
-	keep := p.keep && (p.hold == nil || !p.spilled.Load())
+	// Spill to the inner stage from the first put that spills on, or, for a
+	// stage OpenStage opened, once SpillStages ran.
+	keep := p.keep && (p.hold == nil || !p.spilled.Load()) && !p.spilling.Load()
 	if keep && p.maxStageBytes > 0 {
 		var batchBytes int64
 		for _, e := range entries {
@@ -92,6 +99,7 @@ func (p *pendingStage) putVerified(ctx context.Context, entries []*PutBatchEntry
 		for {
 			cur := p.stageBytes.Load()
 			if cur+batchBytes > int64(p.maxStageBytes) {
+				p.spilling.Store(true)
 				keep = false
 				break
 			}
@@ -105,14 +113,18 @@ func (p *pendingStage) putVerified(ctx context.Context, entries []*PutBatchEntry
 	existed, stored, err := p.put(ctx, p.stage, p.hold, keep, entries)
 	if stored {
 		p.stored.Store(true)
+		if keep {
+			p.spilling.Store(true)
+		}
 	}
 	if err != nil {
 		return nil, err
 	}
 
 	// Store what this put kept when SpillStages ran meanwhile, since its walk
-	// may have missed it.
-	if keep && p.hold != nil && p.spilled.Load() {
+	// may have missed it, or when a concurrent put spilled, since a build
+	// that spills lands whole under the inner stage.
+	if keep && p.hold != nil && (p.spilled.Load() || p.spilling.Load()) {
 		if err := p.storeUnsynced(ctx); err != nil {
 			return nil, err
 		}

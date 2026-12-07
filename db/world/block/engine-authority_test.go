@@ -1537,9 +1537,22 @@ func TestStagedCommitSinglePhysicalCommitAndOverflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer largeStage.Release()
-	largeRef := fixturePayload(t, largeStage, string(bytes.Repeat([]byte("c"), defaultKeepStagedMaxBytes+4096)))
+	largeCur, err := largeStage.BuildStorageCursor(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer largeCur.Release()
+	largeStore := world.NewWorldStorageFromCursor(largeCur)
+	largeRef := fixturePayload(t, largeStore, string(bytes.Repeat([]byte("c"), defaultKeepStagedMaxBytes+4096)))
 	if got := db.Seq() - seqLarge; got == 0 {
 		t.Fatal("large staged write did not spill to the inner Volume stage")
+	}
+	// A put after the spill spills too, so the build's top never stays in
+	// memory over spilled children the stage would hold until release.
+	seqSpilled := db.Seq()
+	_ = fixturePayload(t, largeStore, "small after spill")
+	if got := db.Seq() - seqSpilled; got == 0 {
+		t.Fatal("small put after the spill stayed in memory")
 	}
 	w3 := fixtureWriter(t, e)
 	obj3, err := w3.CreateObject(ctx, "staged/large", largeRef)
