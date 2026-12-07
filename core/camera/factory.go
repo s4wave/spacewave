@@ -4,6 +4,7 @@ package camera
 
 import (
 	"context"
+	"strings"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/config"
@@ -72,12 +73,16 @@ func (f *Factory) Construct(_ context.Context, conf config.Config, opts controll
 			return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(testpattern.NewJPEGSource()), 1, nil)
 		}
 
-		// Serve the device's negotiated compressed frames.
+		// Serve an HTTP(S) MJPEG stream when device is a URL, otherwise a local V4L2 device.
+		if strings.HasPrefix(device, "http://") || strings.HasPrefix(device, "https://") {
+			return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(newHTTPMJPEGSource(device)), 1, nil)
+		}
+
+		// Serve the device's negotiated compressed frames, leaving room for H.264 deltas.
 		source, err := v4l2.NewSource(device)
 		if err != nil {
 			return err
 		}
-		// Leave room for H.264 deltas behind a keyframe in flight.
 		return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(source), 4, nil)
 	}, nil, nil), nil
 }
