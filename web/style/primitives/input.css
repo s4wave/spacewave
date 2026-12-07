@@ -56,7 +56,7 @@
     }
 
     &::selection {
-      background-color: var(--sw-color-primary, #de3955);
+      background-color: var(--sw-color-primary, #cf2849);
       color: var(--sw-color-primary-foreground, #ffffff);
     }
 

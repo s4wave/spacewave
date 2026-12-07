@@ -24,7 +24,7 @@ var DarkPalette = Palette{
 	Foreground:     "#ffffff",
 	Muted:          "#bcb5b5",
 	Brand:          "#ff9ea5",
-	Primary:        "#de3955",
+	Primary:        "#cf2849",
 	Border:         "#464343",
 	Success:        "#06ff8c",
 	Warning:        "#fdba8c",

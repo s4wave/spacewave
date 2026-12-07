@@ -62,10 +62,10 @@
 
   .sw-badge[data-variant='default'],
   .sw-badge--default {
-    --badge-bg: var(--sw-color-primary, #de3955);
+    --badge-bg: var(--sw-color-primary, #cf2849);
     --badge-bg-hover: color-mix(
       in oklab,
-      var(--sw-color-primary, #de3955) 90%,
+      var(--sw-color-primary, #cf2849) 90%,
       transparent
     );
     --badge-color: var(--sw-color-primary-foreground, #ffffff);

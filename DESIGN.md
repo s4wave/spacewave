@@ -6,7 +6,7 @@ description: 'Spacewave is a dark, local-first application environment with a po
 colors:
   brand: '#ff9ea5'
   brand-highlight: '#ffa8ae'
-  primary: '#de3955'
+  primary: '#cf2849'
   primary-foreground: '#ffffff'
   violet: '#948ae3'
   link-hover: '{colors.violet}'
