@@ -56,11 +56,21 @@ import (
 //     reach as its child refs do: every walk follows both, so a root lands,
 //     and a sweep keeps, a kept block only a held ref reaches.
 //   - A kept block leaves memory only once the inner store holds it under a
-//     root moved in the same transaction and no stage or pin holds it, when a
+//     root moved in the same transaction and no stage or pin holds it, when
+//     the landing's drop finds no kept block referencing it, or when a
 //     sweep finds that no root it is given, no block an open stage or pin
 //     holds, and no block kept after the sweep's mark reaches it, or when
 //     RmBlock removes it. The sweep checks the holds and marks again under the
 //     lock it drops with, and walks from those its first walk missed.
+//   - A landing forgets no block a kept block references. A held block may
+//     reference a kept block its holder did not put, and the holder's landing
+//     stores only the kept blocks it reaches: a block forgotten here would be
+//     held in the inner store only by a root that may move off before the
+//     holder lands, and the holder's root would then reference a freed block.
+//     Kept, the block is stored again by the holder's landing, or forgotten
+//     by the sweep that finds nothing holding it. The drop visits a landed
+//     tree parents first, so a tree no held block reaches still leaves memory
+//     whole in its own landing.
 //   - A block a live pin reaches is never freed, from memory or from the
 //     inner store. A pin on a kept root no landing stored holds every kept
 //     block the root reaches, so neither a sweep nor a landing's drop forgets
@@ -131,6 +141,10 @@ type PendingStore struct {
 	walking int
 	// unforgotten are the stored blocks drops left kept while a pin walked.
 	unforgotten []pendingKey
+	// referrers counts, by key, the refs and held refs the kept blocks hold to
+	// each block, kept or stored. A landing's drop forgets only a block with
+	// none.
+	referrers map[pendingKey]int
 	// keptAt is the put sequence at which each kept block was kept. A sweep
 	// drops only blocks kept before its mark.
 	keptAt map[pendingKey]uint64
@@ -164,15 +178,16 @@ type PendingStore struct {
 // maxBytes of blocks in memory.
 func NewPendingStore(inner StoreOps, maxBytes int) *PendingStore {
 	return &PendingStore{
-		StoreOps: inner,
-		kept:     make(map[pendingKey]*PutBatchEntry),
-		held:     make(map[pendingKey]int),
-		flushed:  make(map[pendingKey]int),
-		keptAt:   make(map[pendingKey]uint64),
-		stored:   make(map[pendingKey]struct{}),
-		pins:     make(map[pendingKey]*pendingPin),
-		stages:   make(map[*pendingStage]struct{}),
-		maxBytes: maxBytes,
+		StoreOps:  inner,
+		kept:      make(map[pendingKey]*PutBatchEntry),
+		held:      make(map[pendingKey]int),
+		flushed:   make(map[pendingKey]int),
+		keptAt:    make(map[pendingKey]uint64),
+		referrers: make(map[pendingKey]int),
+		stored:    make(map[pendingKey]struct{}),
+		pins:      make(map[pendingKey]*pendingPin),
+		stages:    make(map[*pendingStage]struct{}),
+		maxBytes:  maxBytes,
 	}
 }
 
@@ -314,6 +329,7 @@ func (s *PendingStore) put(ctx context.Context, dst StoreOps, hold *pendingHold,
 			s.seq++
 			s.kept[key], s.keptAt[key] = e, s.seq
 			s.keptBytes += len(e.Data)
+			s.referLocked(e, 1)
 			s.holdLocked(hold, key)
 		default:
 			rest, restIdx = append(rest, e), append(restIdx, i)
@@ -741,8 +757,9 @@ func (s *PendingStore) reachLocked(roots []*BlockRef, seen map[pendingKey]struct
 }
 
 // drop marks the kept blocks with keys stored and forgets those no stage or
-// pin holds. A held one stays until its hold ends and a sweep finds it
-// unreached. It returns the ready memory pins on the roots among keys, which
+// pin holds and no kept block references, visiting keys last to first, so a
+// landed tree's keys, children before parents, leave parents first. A kept
+// one stays until a sweep finds it unreached. It returns the ready memory pins on the roots among keys, which
 // pinStored moves to the inner store before the moved root lets go of the
 // tree.
 func (s *PendingStore) drop(keys []pendingKey) []*pendingPin {
@@ -750,7 +767,7 @@ func (s *PendingStore) drop(keys []pendingKey) []*pendingPin {
 	s.mtx.Lock()
 	defer s.mtx.Unlock()
 	var landed []*pendingPin
-	for _, key := range keys {
+	for _, key := range slices.Backward(keys) {
 		if s.kept[key] == nil {
 			continue
 		}
@@ -759,7 +776,7 @@ func (s *PendingStore) drop(keys []pendingKey) []*pendingPin {
 		}
 		s.stored[key] = struct{}{}
 		switch {
-		case s.held[key] != 0:
+		case s.held[key] != 0 || s.referrers[key] != 0:
 		case s.walking != 0:
 			s.unforgotten = append(s.unforgotten, key)
 		default:
@@ -770,7 +787,8 @@ func (s *PendingStore) drop(keys []pendingKey) []*pendingPin {
 }
 
 // forgetDeferred forgets the blocks drops deferred while pins walked that
-// are still stored and unheld, dropSlice blocks per hold of the lock,
+// are still stored, unheld and unreferenced, in the order drop deferred
+// them, dropSlice blocks per hold of the lock,
 // counting the forget first: the root the deferring landing moved may have
 // moved on since. A block deferred again by a pin that began walking stays.
 func (s *PendingStore) forgetDeferred(keys []pendingKey) {
@@ -783,7 +801,7 @@ func (s *PendingStore) forgetDeferred(keys []pendingKey) {
 		for _, key := range keys[:n] {
 			_, stored := s.stored[key]
 			switch {
-			case !stored || s.held[key] != 0:
+			case !stored || s.held[key] != 0 || s.referrers[key] != 0:
 			case s.walking != 0:
 				s.unforgotten = append(s.unforgotten, key)
 			default:
@@ -853,10 +871,25 @@ func (s *PendingStore) movePin(ctx context.Context, p *pendingPin) error {
 // mtx.
 func (s *PendingStore) forgetLocked(key pendingKey) {
 	if e := s.kept[key]; e != nil {
+		s.referLocked(e, -1)
 		s.keptBytes -= len(e.Data)
 		delete(s.kept, key)
 		delete(s.keptAt, key)
 		delete(s.stored, key)
+	}
+}
+
+// referLocked adds delta to the referrer count of each block the kept entry
+// e references. The caller holds mtx.
+func (s *PendingStore) referLocked(e *PutBatchEntry, delta int) {
+	for i := range liveRefCount(e) {
+		key := pendingKeyOf(liveRef(e, i))
+		if key == (pendingKey{}) {
+			continue
+		}
+		if s.referrers[key] += delta; s.referrers[key] <= 0 {
+			delete(s.referrers, key)
+		}
 	}
 }
 

@@ -54,7 +54,9 @@ func (tr pendingTree) ref(name string) *block.BlockRef {
 // tree in the move, a pin holds the tree it pins, a sweep forgets what no live
 // root reaches, the kept trees list the stored blocks they reference, a
 // pinned tree stays kept after its root moves on, a stage stores its tree at
-// once and the move referencing it stores nothing again, a tree that outgrows
+// once and the move referencing it stores nothing again, a kept block another
+// writer's held block references stays kept through its own landing so the
+// holder's landing stores it again, a tree that outgrows
 // the bound is held under its writer's stage until its root lands, and a
 // flush holds the tree it stores until the move that references it, after
 // which a move stores a tree whose flush ended again. Collection between every step frees no block a root, stage
@@ -295,6 +297,36 @@ func TestPendingStoreRunThrough(t *testing.T) {
 	ps.Sweep(nil, ps.SweepMark())
 	if n := ps.KeptBytes(); n != 0 {
 		t.Fatalf("sweep after the stage ended kept %d bytes, want 0", n)
+	}
+
+	// A stage that puts H8 over a kept X8 it did not put keeps X8 in memory
+	// through a landing that stores X8 under a root that then moves off, and
+	// a collection, so the move onto H8 stores X8 again.
+	tr.add(t, "X8")
+	tr.add(t, "H8", "X8")
+	put(ps, "X8")
+	holding, releaseHolding, err := ps.OpenStage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(holding, "H8")
+	move := func(name string, ref, prev *block.BlockRef) {
+		t.Helper()
+		if err := ps.SetRoots(ctx, nil, []block.NamedRoot{{Name: name, Ref: ref, Previous: prev}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	move("pending-land", tr.ref("X8"), nil)
+	move("pending-land", nil, tr.ref("X8"))
+	ps.Sweep(nil, ps.SweepMark())
+	f.collect(t)
+	move("pending-main", tr.ref("H8"), nil)
+	releaseHolding()
+	f.collect(t)
+	stored(true, "H8", "X8")
+	ps.Sweep(nil, ps.SweepMark())
+	if n := ps.KeptBytes(); n != 0 {
+		t.Fatalf("sweep after the holding stage ended kept %d bytes, want 0", n)
 	}
 	ps.SetKeepStaged(false)
 

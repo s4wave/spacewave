@@ -225,14 +225,16 @@ func (s *PendingStore) reachSliced(roots []*BlockRef, stopFlushed bool) (out []*
 	return out, keys, stopped
 }
 
-// dropSliced forgets the kept blocks with keys, dropSlice at a time, and
-// returns the memory pins on the roots among them that drop found.
+// dropSliced drops the kept blocks with keys, children before parents,
+// dropSlice at a time from the last, so parents leave first and release
+// their children, and returns the memory pins on the roots among them that
+// drop found.
 func (s *PendingStore) dropSliced(keys []pendingKey) []*pendingPin {
 	var landed []*pendingPin
 	for len(keys) != 0 {
-		n := min(len(keys), dropSlice)
-		landed = append(landed, s.drop(keys[:n])...)
-		keys = keys[n:]
+		n := max(len(keys)-dropSlice, 0)
+		landed = append(landed, s.drop(keys[n:])...)
+		keys = keys[:n]
 	}
 	return landed
 }
