@@ -179,6 +179,9 @@ type Engine struct {
 	feedClosed bool
 	// closed rejects new operations while Close drains resources.
 	closed bool
+	// opened reports that NewEngine returned the engine, so writers may hold
+	// stages on its Authority's PendingStore. Guarded by bcast.
+	opened bool
 	// retired reports that Retire closed the engine for a successor, so the
 	// engine and the transactions it ended report errEngineRetired.
 	retired atomic.Bool
@@ -371,6 +374,11 @@ func NewEngine(
 		e.headWatchRelease = release
 		locked.Unlock()
 	}
+
+	// Mark the engine opened, which it is once returned.
+	locked := e.bcast.Lock()
+	e.opened = true
+	locked.Unlock()
 	return e, nil
 }
 
@@ -1573,8 +1581,10 @@ func (e *Engine) Close() error {
 	e.snapMu.Unlock()
 
 	// Store the kept trees of the stages writers opened on the Authority's
-	// PendingStore, which a successor Engine does not see.
-	if spiller, ok := e.authority.(stageSpiller); ok {
+	// PendingStore, which a successor Engine does not see. An engine that
+	// never opened gave out no stage, and a spill would stop the store
+	// keeping stages for the engine its owner opens next on it.
+	if spiller, ok := e.authority.(stageSpiller); ok && e.opened {
 		if err := spiller.SpillStages(context.Background()); err != nil {
 			e.le.WithError(err).Warn("storing the kept trees of open stages failed")
 		}

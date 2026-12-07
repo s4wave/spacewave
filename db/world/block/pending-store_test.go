@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 	volume_kvtx "github.com/s4wave/spacewave/db/volume/common/kvtx"
+	world_mock "github.com/s4wave/spacewave/db/world/mock"
 )
 
 // pendingTree builds blocks bottom up for a PendingStore test, each referencing
@@ -647,6 +649,74 @@ func measureKeptPin(t *testing.T, store block.StoreOps, n int) float64 {
 	})
 }
 
+// BenchmarkPendingStoreFirstPin times a first pin and its release on a kept
+// tree at the keep bounds, 4 KB blocks with four children each, and reports
+// the longest put a concurrent writer made meanwhile: the pin walks and holds
+// the whole tree, under the lock every put waits on.
+func BenchmarkPendingStoreFirstPin(b *testing.B) {
+	for _, bound := range []int{16 << 20, 64 << 20} {
+		b.Run(strconv.Itoa(bound>>20)+"MiB", func(b *testing.B) {
+			// Keep the tree, built from its leaves up.
+			ctx := b.Context()
+			ps := block.NewPendingStore(newVolumeFixture(b).store, bound+(1<<20))
+			n := bound / 4096
+			entries := make([]*block.PutBatchEntry, n)
+			for i := n - 1; i >= 0; i-- {
+				var refs []*block.BlockRef
+				for c := 4*i + 1; c <= 4*i+4 && c < n; c++ {
+					refs = append(refs, entries[c].Ref)
+				}
+				data := make([]byte, 4096)
+				copy(data, "kept pin "+strconv.Itoa(i))
+				ref, err := block.BuildBlockRef(data, nil)
+				if err != nil {
+					b.Fatal(err)
+				}
+				entries[i] = &block.PutBatchEntry{Ref: ref, Data: data, Refs: refs, RefsKnown: true}
+			}
+			if _, err := ps.PutBlockBatch(ctx, entries); err != nil {
+				b.Fatal(err)
+			}
+
+			// Put a small block in a loop meanwhile, noting the longest put:
+			// how long a writer waits behind the pin.
+			data := []byte("first pin writer")
+			ref, err := block.BuildBlockRef(data, nil)
+			if err != nil {
+				b.Fatal(err)
+			}
+			writes := []*block.PutBatchEntry{{Ref: ref, Data: data, RefsKnown: true}}
+			stop, done := make(chan struct{}), make(chan time.Duration)
+			go func() {
+				var longest time.Duration
+				for {
+					select {
+					case <-stop:
+						done <- longest
+						return
+					default:
+					}
+					start := time.Now()
+					_, _ = ps.PutBlockBatch(ctx, writes)
+					longest = max(longest, time.Since(start))
+				}
+			}()
+
+			// Pin and release the root, a first pin each time.
+			root := entries[0].Ref
+			for b.Loop() {
+				release, err := ps.PinRoot(ctx, root)
+				if err != nil {
+					b.Fatal(err)
+				}
+				release()
+			}
+			close(stop)
+			b.ReportMetric(float64((<-done).Microseconds()), "max-put-us")
+		})
+	}
+}
+
 // leasedStore is a store that holds leased roots, such as a Volume bucket.
 type leasedStore interface {
 	block.StoreOps
@@ -767,24 +837,81 @@ func TestPendingStorePinOutlivesLanding(t *testing.T) {
 	f.collect(t)
 	readable("pinned and never landed", true, "R3", "S3")
 
+	// C4 lands under its own root while a pin keeps it in memory, so it stays
+	// kept and marked stored. A pin on the kept R4 over C4 holds C4 in the
+	// Volume once that pin ends and the root moves off.
+	tr.add(t, "C4")
+	put("C4")
+	pinC4, err := ps.PinRoot(ctx, tr.ref("C4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	move("pin-c4", tr.ref("C4"), nil)
+	tr.add(t, "R4", "C4")
+	put("R4")
+	fourth, err := ps.PinRoot(ctx, tr.ref("R4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinC4()
+	move("pin-c4", nil, tr.ref("C4"))
+	f.collect(t)
+	if !f.stored(t, tr.ref("C4")) {
+		t.Fatal("a landed kept child of a pinned World was freed from the Volume")
+	}
+
 	// Once the pins end, a sweep and a collection free every World.
 	release()
 	second()
 	third()
+	fourth()
 	ps.Sweep(nil, ps.SweepMark())
 	ps.Sweep(nil, ps.SweepMark())
 	f.collect(t)
-	readable("after the pins end", false, "R", "C", "R2", "C2", "S", "R3", "S3")
+	readable("after the pins end", false, "R", "C", "R2", "C2", "S", "R3", "S3", "R4", "C4")
 }
 
 // afterRoots runs after, when set, once each root move it passes on returns,
-// and fails each pin with pinErr, when set.
+// fails each pin with pinErr, when set, and holds each stage open on gate,
+// when set.
 type afterRoots struct {
 	leasedStore
 	// after runs once the next root moves return.
 	after func()
 	// pinErr, when set, fails each PinRoot.
 	pinErr error
+	// opening, when gate is set, receives once each OpenStage begins.
+	opening chan struct{}
+	// gate, when set, holds each OpenStage until it closes or the opener's
+	// context ends.
+	gate chan struct{}
+}
+
+// OpenStage waits for gate, when set, then opens the stage.
+func (a *afterRoots) OpenStage(ctx context.Context) (block.StoreOps, func(), error) {
+	if a.gate != nil {
+		a.opening <- struct{}{}
+		select {
+		case <-a.gate:
+		case <-ctx.Done():
+			return nil, nil, context.Cause(ctx)
+		}
+	}
+	return a.leasedStore.OpenStage(ctx)
+}
+
+// doneWatch closes waiting the first time a caller asks for its Done
+// channel, as a pin sharing another does once it waits for it.
+type doneWatch struct {
+	context.Context
+	once    sync.Once
+	waiting chan struct{}
+}
+
+// Done notes the wait and returns the context's Done channel.
+func (d *doneWatch) Done() <-chan struct{} {
+	d.once.Do(func() { close(d.waiting) })
+	return d.Context.Done()
 }
 
 // SetRoots moves the roots, then runs after.
@@ -861,6 +988,50 @@ func TestPendingStorePinRacesLanding(t *testing.T) {
 			t.Fatalf("pinned block %s found=%v err=%v", name, found, err)
 		}
 	}
+
+	// A pin on R2 over C2 over the stored S2 holds its stage open while R2
+	// lands under the root "land". Once the pin returns and every root moves
+	// off, the Volume itself still holds R2 and C2, as another store over
+	// the bucket reads them, and S2.
+	move := func(name string, ref, prev *block.BlockRef) {
+		t.Helper()
+		if err := ps.SetRoots(ctx, nil, []block.NamedRoot{{Name: name, Ref: ref, Previous: prev}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries = []*block.PutBatchEntry{tr.add(t, "S2")}
+	if _, err := ps.PutBlockBatch(ctx, entries); err != nil {
+		t.Fatal(err)
+	}
+	move("base", tr.ref("S2"), nil)
+	entries = []*block.PutBatchEntry{tr.add(t, "C2", "S2"), tr.add(t, "R2", "C2")}
+	if _, err := ps.PutBlockBatch(ctx, entries); err != nil {
+		t.Fatal(err)
+	}
+	hooked.opening, hooked.gate = make(chan struct{}, 1), make(chan struct{})
+	var release2 func()
+	go func() {
+		var err error
+		release2, err = ps.PinRoot(ctx, tr.ref("R2"))
+		pinned <- err
+	}()
+	<-hooked.opening
+	move("land", tr.ref("R2"), nil)
+	close(hooked.gate)
+	if err := <-pinned; err != nil {
+		t.Fatal(err)
+	}
+	defer release2()
+	hooked.opening, hooked.gate = nil, nil
+	move("land", nil, tr.ref("R2"))
+	move("base", nil, tr.ref("S2"))
+	ps.Sweep(nil, ps.SweepMark())
+	f.collect(t)
+	for _, name := range []string{"R2", "C2", "S2"} {
+		if !f.stored(t, tr.ref(name)) {
+			t.Fatalf("pinned block %s was freed from the Volume while the pin lives", name)
+		}
+	}
 }
 
 // TestPendingStorePinFailsOnInnerError tries to make a pin on a kept World a
@@ -899,6 +1070,44 @@ func TestPendingStorePinFailsOnInnerError(t *testing.T) {
 		t.Fatal(err)
 	}
 	move("land", tr.ref("R"), nil)
+
+	// A pin on the kept R2 over S shares a first pin whose context ends
+	// while its stage opens. The sharer's context is live, so its pin
+	// succeeds.
+	tr.add(t, "R2", "S")
+	if _, err := ps.PutBlockBatch(ctx, []*block.PutBatchEntry{tr["R2"]}); err != nil {
+		t.Fatal(err)
+	}
+	hooked.opening, hooked.gate = make(chan struct{}, 2), make(chan struct{})
+	firstCtx, cancelFirst := context.WithCancel(ctx)
+	firstErr := make(chan error, 1)
+	go func() {
+		release, err := ps.PinRoot(firstCtx, tr.ref("R2"))
+		if release != nil {
+			release()
+		}
+		firstErr <- err
+	}()
+	<-hooked.opening
+	sharer := &doneWatch{Context: ctx, waiting: make(chan struct{})}
+	sharerErr := make(chan error, 1)
+	var releaseSharer func()
+	go func() {
+		var err error
+		releaseSharer, err = ps.PinRoot(sharer, tr.ref("R2"))
+		sharerErr <- err
+	}()
+	<-sharer.waiting
+	cancelFirst()
+	if err := <-firstErr; !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled first pin returned %v", err)
+	}
+	close(hooked.gate)
+	if err := <-sharerErr; err != nil {
+		t.Fatalf("a pin sharing a cancelled one failed with %v", err)
+	}
+	releaseSharer()
+	hooked.opening, hooked.gate = nil, nil
 
 	// Pin R while the inner store's pins fail with an unavailable store.
 	hooked.pinErr = block.ErrUnavailable
@@ -972,6 +1181,29 @@ func TestPendingStoreSpillStages(t *testing.T) {
 		if !f.stored(t, tr.ref(name)) {
 			t.Fatalf("block %s under the moved root was not stored", name)
 		}
+	}
+
+	// An Engine that fails to open, as on a head with missing blocks, spills
+	// nothing, so the authority its owner retries the open on still keeps
+	// staged writes.
+	authority := f.authority()
+	tr.add(t, "M")
+	missing := f.base.Clone()
+	defer missing.Release()
+	missing.SetRootRef(tr.ref("M"))
+	if _, err := NewEngine(ctx, f.le, missing, world_mock.LookupMockOp, authority, false); !errors.Is(err, block.ErrNotFound) {
+		t.Fatalf("engine open on a missing head returned %v, want not found", err)
+	}
+	kept, releaseKept, err := authority.PendingStore().OpenStage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseKept()
+	if _, err := kept.PutBlockBatch(ctx, []*block.PutBatchEntry{tr.add(t, "K")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := authority.PendingStore().Unflushed(tr.ref("K")); !ok {
+		t.Fatal("the authority stopped keeping staged writes after an Engine failed to open")
 	}
 }
 
