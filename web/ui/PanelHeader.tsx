@@ -37,7 +37,7 @@ export function PanelHeader({
       {...props}
       data-drag-handle=""
       className={cn(
-        'panel-header-height text-ui border-ui-outline flex shrink-0 items-center gap-2 border-b px-2',
+        'panel-header-height text-ui flex shrink-0 items-center gap-2 px-2',
         variantStyles[variant],
         className,
       )}
