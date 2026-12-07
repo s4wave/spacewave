@@ -759,9 +759,11 @@ func (s *PendingStore) reachLocked(roots []*BlockRef, seen map[pendingKey]struct
 // drop marks the kept blocks with keys stored and forgets those no stage or
 // pin holds and no kept block references, visiting keys last to first, so a
 // landed tree's keys, children before parents, leave parents first. A kept
-// one stays until a sweep finds it unreached. It returns the ready memory pins on the roots among keys, which
-// pinStored moves to the inner store before the moved root lets go of the
-// tree.
+// one stays until a sweep finds it unreached. While a pin walks, it defers
+// every unheld block, referenced or not, so forgetDeferred replays the same
+// checks in the same order once the walks end. It returns the ready memory
+// pins on the roots among keys, which pinStored moves to the inner store
+// before the moved root lets go of the tree.
 func (s *PendingStore) drop(keys []pendingKey) []*pendingPin {
 	// Mark each stored, note its memory pin, and forget it unless held.
 	s.mtx.Lock()
@@ -776,10 +778,10 @@ func (s *PendingStore) drop(keys []pendingKey) []*pendingPin {
 		}
 		s.stored[key] = struct{}{}
 		switch {
-		case s.held[key] != 0 || s.referrers[key] != 0:
+		case s.held[key] != 0:
 		case s.walking != 0:
 			s.unforgotten = append(s.unforgotten, key)
-		default:
+		case s.referrers[key] == 0:
 			s.forgetLocked(key)
 		}
 	}
@@ -788,9 +790,11 @@ func (s *PendingStore) drop(keys []pendingKey) []*pendingPin {
 
 // forgetDeferred forgets the blocks drops deferred while pins walked that
 // are still stored, unheld and unreferenced, in the order drop deferred
-// them, dropSlice blocks per hold of the lock,
-// counting the forget first: the root the deferring landing moved may have
-// moved on since. A block deferred again by a pin that began walking stays.
+// them, dropSlice blocks per hold of the lock, counting the forget first: the
+// root the deferring landing moved may have moved on since. The order puts a
+// landed tree's parents first, so forgetting a parent clears the referrer of
+// its child before the child's check. While a pin that began walking walks,
+// it defers each unheld block again, referenced or not, in the same order.
 func (s *PendingStore) forgetDeferred(keys []pendingKey) {
 	if len(keys) != 0 {
 		s.forgets.Add(1)
@@ -801,10 +805,10 @@ func (s *PendingStore) forgetDeferred(keys []pendingKey) {
 		for _, key := range keys[:n] {
 			_, stored := s.stored[key]
 			switch {
-			case !stored || s.held[key] != 0 || s.referrers[key] != 0:
+			case !stored || s.held[key] != 0:
 			case s.walking != 0:
 				s.unforgotten = append(s.unforgotten, key)
-			default:
+			case s.referrers[key] == 0:
 				s.forgetLocked(key)
 			}
 		}

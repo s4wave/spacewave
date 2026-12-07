@@ -328,6 +328,64 @@ func TestPendingStoreRunThrough(t *testing.T) {
 	if n := ps.KeptBytes(); n != 0 {
 		t.Fatalf("sweep after the holding stage ended kept %d bytes, want 0", n)
 	}
+
+	// Trees that land while first pins walk a long kept chain leave memory
+	// whole once the walks end: a landing defers its tree, parents first,
+	// and the deferred forget of each parent frees its child. Pins start and
+	// end in a loop, so some begin while the last walk forgets.
+	overlap := block.NewPendingStore(f.store, 64<<20)
+	overlapChain := make([]string, 0, 60000)
+	chainBytes := 0
+	for i := range cap(overlapChain) {
+		name := "O" + strconv.Itoa(i)
+		if i == 0 {
+			tr.add(t, name)
+		} else {
+			tr.add(t, name, overlapChain[i-1])
+		}
+		overlapChain = append(overlapChain, name)
+		chainBytes += len(tr[name].Data)
+	}
+	put(overlap, overlapChain...)
+	head := tr.ref(overlapChain[len(overlapChain)-1])
+	var walks atomic.Uint64
+	stopPins := make(chan struct{})
+	pinsDone := make(chan error, 1)
+	go func() {
+		for {
+			select {
+			case <-stopPins:
+				pinsDone <- nil
+				return
+			default:
+			}
+			releasePin, err := overlap.PinRoot(ctx, head)
+			if err != nil {
+				pinsDone <- err
+				return
+			}
+			releasePin()
+			walks.Add(1)
+		}
+	}()
+	var prevRoot *block.BlockRef
+	for i := 0; walks.Load() < 3; i++ {
+		x, p := "OX"+strconv.Itoa(i), "OP"+strconv.Itoa(i)
+		tr.add(t, x)
+		tr.add(t, p, x)
+		put(overlap, x, p)
+		if err := overlap.SetRoots(ctx, nil, []block.NamedRoot{{Name: "pending-overlap", Ref: tr.ref(p), Previous: prevRoot}}); err != nil {
+			t.Fatal(err)
+		}
+		prevRoot = tr.ref(p)
+	}
+	close(stopPins)
+	if err := <-pinsDone; err != nil {
+		t.Fatal(err)
+	}
+	if n := overlap.KeptBytes(); n != chainBytes {
+		t.Fatalf("landings during pin walks kept %d bytes beyond the pinned chain", n-chainBytes)
+	}
 	ps.SetKeepStaged(false)
 
 	// A stage stores each put at once, with the kept blocks below it, and
