@@ -136,14 +136,14 @@ describe('SessionSelector', () => {
     expect(screen.getByText('.spacewave')).toBeTruthy()
     expect(mockUseSpaceRootRuntime).toHaveBeenLastCalledWith('spacewave')
     expect(screen.getByText('Local account')).toBeTruthy()
-    expect(screen.getByText('aperture')).toBeTruthy()
+    expect(screen.getByText('1 space: aperture')).toBeTruthy()
 
     // Closing the default root keeps it closed.
     fireEvent.click(screen.getByRole('button', { expanded: true }))
     expect(mockUseSpaceRootRuntime).toHaveBeenLastCalledWith(null)
   })
 
-  it('renders an inactive pill for dormant cloud sessions', () => {
+  it('marks dormant cloud sessions inactive', () => {
     mockUseSessionList.mockReturnValue({
       loading: false,
       error: null,
@@ -164,11 +164,10 @@ describe('SessionSelector', () => {
     render(<SessionSelector />)
 
     expect(screen.getByText('Dormant Cloud')).toBeTruthy()
-    expect(screen.getAllByText('Cloud')).toHaveLength(2)
-    expect(screen.getByText('(Inactive)')).toBeTruthy()
+    expect(screen.getByText('Cloud · inactive')).toBeTruthy()
   })
 
-  it('omits the inactive pill for ready cloud sessions', () => {
+  it('omits inactive for ready cloud sessions', () => {
     mockUseSessionList.mockReturnValue({
       loading: false,
       error: null,
@@ -189,7 +188,7 @@ describe('SessionSelector', () => {
     render(<SessionSelector />)
 
     expect(screen.getByText('Active Cloud')).toBeTruthy()
-    expect(screen.queryByText('(Inactive)')).toBeNull()
+    expect(screen.getByText('Cloud')).toBeTruthy()
   })
 
   it('de-emphasizes linked local sessions with a linked label', () => {
@@ -212,7 +211,7 @@ describe('SessionSelector', () => {
     render(<SessionSelector />)
 
     expect(screen.getByText('Linked Local')).toBeTruthy()
-    expect(screen.getByText('(linked)')).toBeTruthy()
+    expect(screen.getByText('Local · linked to cloud')).toBeTruthy()
   })
 
   it('selects an account through the shared session route', () => {
@@ -261,8 +260,8 @@ describe('SessionSelector', () => {
     })
 
     render(<SessionSelector />)
-    expect(screen.getByText(/^Local account, created /)).toBeTruthy()
-    expect(screen.getByText('Local · Session 3 · 123456')).toBeTruthy()
+    expect(screen.getByText('Local account')).toBeTruthy()
+    expect(screen.getByText(/^Local · created /)).toBeTruthy()
 
     // Name opens the field in the row. Save mounts the session for the write.
     fireEvent.click(screen.getByText('Name'))

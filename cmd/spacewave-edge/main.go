@@ -104,7 +104,7 @@ func main() {
 		}
 		cfg.label = host
 	}
-	for _, part := range strings.Split(allowTypes, ",") {
+	for part := range strings.SplitSeq(allowTypes, ",") {
 		if trimmed := strings.TrimSpace(part); trimmed != "" {
 			cfg.allowNodeTypes = append(cfg.allowNodeTypes, trimmed)
 		}

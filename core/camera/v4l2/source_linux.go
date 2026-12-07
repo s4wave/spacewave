@@ -38,6 +38,13 @@ type Source struct {
 	// so marker scanning runs in L1 cache and stops at EOI without touching
 	// trailing DMA padding.
 	jpegScratch []byte
+	// jpegGroupFrames counts frames emitted in the current JPEG track group so
+	// consecutive JPEG frames share one QUIC stream instead of opening a new
+	// stream per frame.
+	jpegGroupFrames uint32
+	// jpegForceKeyframe marks the next JPEG frame as a keyframe (new group)
+	// when a viewer joins or recovers from congestion.
+	jpegForceKeyframe bool
 	// forceKeyframe reports whether the device accepted the control query.
 	forceKeyframe bool
 
@@ -98,9 +105,10 @@ func (s *Source) Codec() frametrack.Codec {
 	return s.format.GetCodec()
 }
 
-// CanRequestKeyframe reports whether the device offers hardware keyframe control.
+// CanRequestKeyframe reports whether the device offers hardware keyframe control
+// or JPEG on-demand group starts.
 func (s *Source) CanRequestKeyframe() bool {
-	return s.forceKeyframe
+	return s.forceKeyframe || s.format.GetCodec() == frametrack.Codec_CODEC_JPEG
 }
 
 // ReadFrame waits for a decodable picture and returns bytes independent of the driver.
@@ -129,9 +137,13 @@ func (s *Source) ReadFrame(ctx context.Context) (*frametrack.PictureFormat, *tra
 			return nil, nil, err
 		}
 		if requested {
-			// A driver that refuses the request still supplies its natural IDRs.
-			ctrl := setControl{id: forceKeyFrameControl}
-			_ = ioctl(s.fd, ioctlReadWrite, vidiocSCtrl, &ctrl)
+			if s.format.GetCodec() == frametrack.Codec_CODEC_JPEG {
+				s.jpegForceKeyframe = true
+			} else {
+				// A driver that refuses the request still supplies its natural IDRs.
+				ctrl := setControl{id: forceKeyFrameControl}
+				_ = ioctl(s.fd, ioctlReadWrite, vidiocSCtrl, &ctrl)
+			}
 		}
 
 		// Block on the device and the wake descriptor.
@@ -165,10 +177,11 @@ func (s *Source) ReadFrame(ctx context.Context) (*frametrack.PictureFormat, *tra
 	}
 }
 
-// RequestKeyframe wakes the capture loop to request an IDR when supported.
+// RequestKeyframe wakes the capture loop to request an IDR when supported, or
+// starts a fresh JPEG group on the next captured frame.
 func (s *Source) RequestKeyframe() {
-	// JPEG and cameras without the control use their own keyframe cadence.
-	if !s.forceKeyframe {
+	// Cameras without hardware keyframe control or JPEG use their own cadence.
+	if !s.CanRequestKeyframe() {
 		return
 	}
 
@@ -259,6 +272,22 @@ func (s *Source) dequeue() (*frametrack.PictureFormat, *track.Frame, error) {
 		return nil, nil, errors.Wrap(err, "dequeue camera buffer")
 	}
 
+	// For independent JPEG frames, drain any newer already-ready buffers so
+	// stale frames queued in the V4L2 ring never add latency.
+	if s.format.GetCodec() == frametrack.Codec_CODEC_JPEG {
+		for {
+			next := captureBuffer{typ: captureType, memory: mmapMemory}
+			if dqErr := ioctl(s.fd, ioctlReadWrite, vidiocDqbuf, &next); dqErr != nil {
+				break
+			}
+			old := captureBuffer{index: buf.index, typ: captureType, memory: mmapMemory}
+			if qErr := ioctl(s.fd, ioctlReadWrite, vidiocQbuf, &old); qErr != nil {
+				return nil, nil, errors.Wrap(qErr, "return skipped camera buffer")
+			}
+			buf = next
+		}
+	}
+
 	// Bound the payload by the mapped buffer before decoding its metadata.
 	if int64(buf.index) >= int64(len(s.buffers)) || int64(buf.used) > int64(len(s.buffers[buf.index])) {
 		return nil, nil, errors.New("camera returned an invalid capture buffer")
@@ -273,6 +302,10 @@ func (s *Source) dequeue() (*frametrack.PictureFormat, *track.Frame, error) {
 	return format, frame, nil
 }
 
+// jpegKeyframeInterval bounds how many consecutive JPEG frames share one track
+// group stream before opening a fresh group (~2s at 30 fps).
+const jpegKeyframeInterval = 60
+
 // makeFrame copies a complete JPEG or converts one H.264 access unit.
 func (s *Source) makeFrame(buf captureBuffer, data []byte) (*frametrack.PictureFormat, *track.Frame) {
 	// JPEG pictures can recover independently following a damaged buffer.
@@ -283,9 +316,20 @@ func (s *Source) makeFrame(buf captureBuffer, data []byte) (*frametrack.PictureF
 		if damaged {
 			return nil, nil
 		}
-		return s.format, &track.Frame{
+		keyframe := s.jpegGroupFrames == 0 || s.jpegGroupFrames >= jpegKeyframeInterval || s.jpegForceKeyframe
+		if keyframe {
+			s.jpegGroupFrames = 1
+			s.jpegForceKeyframe = false
+		} else {
+			s.jpegGroupFrames++
+		}
+		var format *frametrack.PictureFormat
+		if keyframe {
+			format = s.format
+		}
+		return format, &track.Frame{
 			CapturedAt: timestamp.New(time.Now()),
-			Keyframe:   true,
+			Keyframe:   keyframe,
 			Data:       copyTrimmedJPEG(&s.jpegScratch, data),
 		}
 	}

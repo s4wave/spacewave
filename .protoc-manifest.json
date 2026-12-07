@@ -2049,13 +2049,23 @@
           ]
         },
         "github.com/s4wave/spacewave/core/track": {
-          "hash": "851b0364121c36b5da79da9dcd857ee3e7ffad62b20b9e4e1025af514ab1941b",
+          "hash": "7b610130afee2242b9d94b22696b92dff84edabd5d096b98c47b6fb240fa0fdd",
           "generatedFiles": [
             "core/track/track.pb.go",
             "core/track/track.pb.ts"
           ],
           "protoFiles": [
             "core/track/track.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/core/track/relay": {
+          "hash": "1773aedc04aa3534d675958773fe35b265470024d483426bc643bb4edb6056b3",
+          "generatedFiles": [
+            "core/track/relay/relay.pb.go",
+            "core/track/relay/relay.pb.ts"
+          ],
+          "protoFiles": [
+            "core/track/relay/relay.proto"
           ]
         },
         "github.com/s4wave/spacewave/db/background": {

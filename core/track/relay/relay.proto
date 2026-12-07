@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package track_relay;
+
+option go_package = "github.com/s4wave/spacewave/core/track/relay;track_relay";
+
+// Config configures one demand-driven O(1) track relay controller.
+message Config {
+  // LocalPeerId is the Session peer ID running this relay.
+  string local_peer_id = 1;
+  // UpstreamPeerId is the Device peer ID serving the upstream track.
+  string upstream_peer_id = 2;
+  // UpstreamProtocolId is the upstream track's control protocol.
+  string upstream_protocol_id = 3;
+  // ProtocolId is the downstream track's control protocol served by this relay.
+  string protocol_id = 4;
+  // SpaceId is the Space holding the relay node. When set, Space readers are
+  // admitted in addition to the account's own sessions.
+  string space_id = 5;
+  // Window bounds pending frames per viewer (defaults to 1 when <= 0).
+  int32 window = 6;
+}

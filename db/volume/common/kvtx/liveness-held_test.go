@@ -99,8 +99,7 @@ func TestFormat13LiveWiringAndCopyReachable(t *testing.T) {
 		}}, block_gc.PutHold{Mode: block_gc.HeldOff, DefaultAbsent: block_gc.AbsentMissing})
 		return landErr
 	})
-	var missingErr *block_gc.MissingChildrenError
-	if !errors.As(err, &missingErr) {
+	if _, ok := errors.AsType[*block_gc.MissingChildrenError](err); !ok {
 		t.Fatalf("expected MissingChildrenError under AbsentMissing, got %v", err)
 	}
 

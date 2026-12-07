@@ -1,12 +1,15 @@
-import { useCallback, useState, type ComponentProps } from 'react'
+import {
+  useCallback,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react'
 import {
   LuChevronDown,
   LuFolderOpen,
-  LuFolderPlus,
   LuHardDrive,
   LuTrash2,
   LuTriangleAlert,
-  LuUser,
   LuUserPlus,
 } from 'react-icons/lu'
 import { isDesktop } from '@aptre/bldr'
@@ -23,6 +26,13 @@ import { NavigatePath } from '@s4wave/web/router/NavigatePath.js'
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
 import { BackButton } from '@s4wave/web/ui/BackButton.js'
 import { Button } from '@s4wave/web/ui/button.js'
+import {
+  LauncherGroup,
+  LauncherPanel,
+  LauncherRow,
+  LauncherRowButton,
+  LauncherRowText,
+} from '@s4wave/web/ui/launcher.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { cn } from '@s4wave/web/style/utils.js'
@@ -111,46 +121,45 @@ export function SessionSelector() {
         Home
       </BackButton>
 
-      <div className="relative z-10 flex min-h-full flex-1 flex-col items-center justify-center px-4 py-12">
-        <AnimatedLogo followMouse={true} containerClassName="mb-6" />
+      <div className="relative z-10 flex min-h-full flex-1 flex-col items-center justify-center gap-6 px-4 py-12">
+        <AnimatedLogo followMouse={true} />
 
-        <h1 className="text-2xl font-semibold tracking-wide">Welcome back</h1>
-        <p className="text-foreground-alt/60 mb-6 text-sm">
-          {sessions.length > 0
-            ? 'Choose a session to continue'
-            : 'Accounts found in your state roots'}
-        </p>
+        <LauncherPanel
+          className="w-full max-w-xl"
+          prompt={
+            sessions.length > 0
+              ? 'Choose an account to continue'
+              : 'Choose an account in a state root'
+          }
+        >
+          {sessions.length > 0 && (
+            <LauncherGroup heading="Accounts">
+              {sessions.map((session) => (
+                <SessionCard
+                  key={session.sessionIndex}
+                  session={session}
+                  accountStatus={accountStatuses.get(session.sessionIndex ?? 0)}
+                />
+              ))}
+            </LauncherGroup>
+          )}
 
-        {sessions.length > 0 && (
-          <div className="w-full max-w-md space-y-2">
-            {sessions.map((session) => (
-              <SessionCard
-                key={session.sessionIndex}
-                session={session}
-                accountStatus={accountStatuses.get(session.sessionIndex ?? 0)}
-              />
-            ))}
-          </div>
-        )}
+          <StateRootList
+            records={rootRecords}
+            selectedAliasId={selectedRootAliasId}
+            selectedRuntime={selectedRootRuntime.value}
+            onOpenChange={setChosenRootAliasId}
+          />
 
-        <StateRootList
-          records={rootRecords}
-          showHeading={sessions.length > 0}
-          selectedAliasId={selectedRootAliasId}
-          selectedRuntime={selectedRootRuntime.value}
-          onOpenChange={setChosenRootAliasId}
-        />
+          <SelectorActions
+            addRootAlias={addRootAlias}
+            onAddAccount={handleAddAccount}
+            onRootAdded={setChosenRootAliasId}
+          />
+        </LauncherPanel>
 
-        <SelectorActions
-          addRootAlias={addRootAlias}
-          onAddAccount={handleAddAccount}
-          onRootAdded={setChosenRootAliasId}
-        />
-      </div>
-
-      <div className="relative z-10 pb-3 text-center">
-        <p className="text-foreground-alt/60 text-xs">
-          local-first · encrypted
+        <p className="text-foreground-alt text-xs">
+          local-first, end-to-end encrypted
         </p>
       </div>
     </div>
@@ -173,7 +182,6 @@ function SessionSelectorStatus(props: {
 // StateRootList renders the configured state roots, opening the selected one.
 function StateRootList(props: {
   records: SpaceRootAliasRecord[]
-  showHeading: boolean
   selectedAliasId: string | null
   selectedRuntime?: WatchSpaceRootRuntimeResponse | null
   onOpenChange: (aliasId: string | null) => void
@@ -182,30 +190,23 @@ function StateRootList(props: {
   if (records.length === 0) return null
 
   return (
-    <div className="w-full max-w-md">
-      {props.showHeading && (
-        <h2 className="text-foreground-alt/60 mt-6 mb-2 px-1 text-xs font-medium">
-          State roots
-        </h2>
-      )}
-      <div className="space-y-2">
-        {records.map((record) => (
-          <SpaceRootCard
-            key={record.aliasId}
-            record={record}
-            open={record.aliasId === selectedAliasId}
-            runtime={
-              record.aliasId === selectedAliasId ? props.selectedRuntime : null
-            }
-            onOpenChange={props.onOpenChange}
-          />
-        ))}
-      </div>
-    </div>
+    <LauncherGroup heading="State roots">
+      {records.map((record) => (
+        <SpaceRootCard
+          key={record.aliasId}
+          record={record}
+          open={record.aliasId === selectedAliasId}
+          runtime={
+            record.aliasId === selectedAliasId ? props.selectedRuntime : null
+          }
+          onOpenChange={props.onOpenChange}
+        />
+      ))}
+    </LauncherGroup>
   )
 }
 
-// SelectorActions renders the add-account and add-state-root controls.
+// SelectorActions renders the rows that add an account or a state root.
 // onRootAdded receives the alias of a newly added state root.
 function SelectorActions(props: {
   addRootAlias: ReturnType<typeof useAddSpaceRootAlias>
@@ -215,14 +216,17 @@ function SelectorActions(props: {
   const { addRootAlias, onRootAdded } = props
 
   return (
-    <>
-      <div className="mt-6 flex items-center justify-center gap-3">
-        <Button variant="outline" onClick={props.onAddAccount}>
-          <LuUserPlus className="size-4" />
-          Add account
-        </Button>
-        <Button
-          variant="outline"
+    <LauncherGroup heading="Add">
+      <LauncherRow icon={LuUserPlus}>
+        <LauncherRowButton onClick={props.onAddAccount}>
+          <LauncherRowText
+            title="Add account"
+            detail="Sign in or create another account"
+          />
+        </LauncherRowButton>
+      </LauncherRow>
+      <LauncherRow icon={LuFolderOpen}>
+        <LauncherRowButton
           onClick={() => {
             void addRootAlias.add().then((aliasId) => {
               if (aliasId) onRootAdded(aliasId)
@@ -230,21 +234,24 @@ function SelectorActions(props: {
           }}
           disabled={!addRootAlias.canAdd}
         >
-          <LuFolderPlus className="size-4" />
-          {addRootAlias.adding ? 'Adding state root' : 'Add state root'}
-        </Button>
-      </div>
-      {!isDesktop && (
-        <p className="text-foreground-alt/50 mt-2 text-xs">
-          State roots can be added in the desktop app.
-        </p>
-      )}
-    </>
+          <LauncherRowText
+            title="Open a local state root"
+            detail={
+              !isDesktop
+                ? 'Available in the desktop app'
+                : addRootAlias.adding
+                  ? 'Choose a .spacewave directory'
+                  : 'Add an existing .spacewave directory'
+            }
+          />
+        </LauncherRowButton>
+      </LauncherRow>
+    </LauncherGroup>
   )
 }
 
 // SpaceRootCard renders a configured state root and, when open, its accounts.
-function SpaceRootCard(props: {
+export function SpaceRootCard(props: {
   record: SpaceRootAliasRecord
   open: boolean
   runtime?: WatchSpaceRootRuntimeResponse | null
@@ -275,60 +282,52 @@ function SpaceRootCard(props: {
     onOpenChange(open ? null : aliasId)
   }, [aliasId, onOpenChange, open, ready])
 
+  const text = (
+    <LauncherRowText
+      title={record.displayName || aliasId}
+      detail={record.statusMessage || record.native?.path}
+      warning={!ready}
+    />
+  )
+
   return (
-    <div
-      className="border-foreground/10 rounded-lg border"
-      data-testid="space-root-card"
-    >
-      <div className="flex items-center gap-1 pr-2">
-        <button
-          type="button"
-          onClick={handleToggle}
-          disabled={!ready}
-          aria-expanded={open}
-          className="hover:bg-foreground/5 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-4 py-3 text-left transition-colors disabled:cursor-default disabled:hover:bg-transparent"
-        >
-          <div className="bg-foreground/5 flex size-9 shrink-0 items-center justify-center rounded-lg">
-            {ready ? (
-              <LuHardDrive className="size-4" />
-            ) : (
-              <LuTriangleAlert className="text-warning size-4" />
+    <div data-testid="space-root-card">
+      <LauncherRow
+        icon={ready ? LuHardDrive : LuTriangleAlert}
+        warning={!ready}
+        trailing={
+          <>
+            {ready && (
+              <LuChevronDown
+                aria-hidden
+                className={cn(
+                  'text-foreground-alt/60 size-4 transition-transform',
+                  !open && '-rotate-90',
+                )}
+              />
             )}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-foreground truncate text-sm font-medium">
-              {record.displayName || aliasId}
-            </div>
-            <div
-              className={cn(
-                'truncate text-xs',
-                ready ? 'text-foreground-alt/60' : 'text-warning',
-              )}
+            <Button
+              onClick={() => {
+                void handleRemove()
+              }}
+              disabled={!root || removing}
+              aria-label="Remove state root"
+              variant="muted"
+              size="iconSm"
             >
-              {record.statusMessage || record.native?.path}
-            </div>
-          </div>
-          {ready && (
-            <LuChevronDown
-              className={cn(
-                'text-foreground-alt/40 size-4 shrink-0 transition-transform',
-                !open && '-rotate-90',
-              )}
-            />
-          )}
-        </button>
-        <Button
-          onClick={() => {
-            void handleRemove()
-          }}
-          disabled={!root || removing}
-          aria-label="Remove state root"
-          variant="muted"
-          size="iconSm"
-        >
-          <LuTrash2 className="size-4" />
-        </Button>
-      </div>
+              <LuTrash2 aria-hidden className="icon-stroke-thin size-4" />
+            </Button>
+          </>
+        }
+      >
+        {ready ? (
+          <LauncherRowButton onClick={handleToggle} aria-expanded={open}>
+            {text}
+          </LauncherRowButton>
+        ) : (
+          text
+        )}
+      </LauncherRow>
       {open && <SpaceRootAccounts runtime={runtime} />}
     </div>
   )
@@ -342,7 +341,8 @@ function isRootAliasReady(record: SpaceRootAliasRecord): boolean {
   )
 }
 
-// SpaceRootAccounts renders the accounts served by an open state root.
+// SpaceRootAccounts renders the accounts served by an open state root,
+// indented under the root's row so they line up with its title.
 function SpaceRootAccounts(props: {
   runtime?: WatchSpaceRootRuntimeResponse | null
 }) {
@@ -351,20 +351,20 @@ function SpaceRootAccounts(props: {
 
   if (status === SpaceRootRuntimeStatus.SpaceRootRuntimeStatus_ERROR) {
     return (
-      <div className="border-foreground/10 text-warning flex items-start gap-2 border-t px-4 py-3 text-xs">
-        <LuTriangleAlert className="mt-px size-3.5 shrink-0" />
-        <span>{runtime?.error || 'State root unavailable'}</span>
-      </div>
+      <SpaceRootNote className="text-warning">
+        <LuTriangleAlert aria-hidden className="size-3.5 shrink-0" />
+        {runtime?.error || 'State root unavailable'}
+      </SpaceRootNote>
     )
   }
   if (status !== SpaceRootRuntimeStatus.SpaceRootRuntimeStatus_READY) {
     return (
-      <div className="border-foreground/10 text-foreground-alt/60 flex items-center gap-2 border-t px-4 py-3 text-xs">
+      <SpaceRootNote>
         <Spinner size="sm" />
         {status === SpaceRootRuntimeStatus.SpaceRootRuntimeStatus_STARTING
           ? 'Starting the state root daemon'
           : 'Connecting to the state root'}
-      </div>
+      </SpaceRootNote>
     )
   }
 
@@ -374,83 +374,58 @@ function SpaceRootAccounts(props: {
         session,
       }))
   if (runtimeSessions.length === 0) {
-    return (
-      <div className="border-foreground/10 text-foreground-alt/60 border-t px-4 py-3 text-xs">
-        No accounts in this state root.
-      </div>
-    )
+    return <SpaceRootNote>No accounts in this state root.</SpaceRootNote>
   }
 
   return (
-    <div className="border-foreground/10 divide-foreground/10 divide-y border-t">
+    <ul className="border-foreground/8 mr-5 mb-1.5 ml-9.5 border-l pl-7.25">
       {runtimeSessions.map((runtimeSession) => (
         <SpaceRootAccount
           key={runtimeSession.session?.sessionIndex}
           runtimeSession={runtimeSession}
         />
       ))}
+    </ul>
+  )
+}
+
+// SpaceRootNote is a status line under an open state root.
+function SpaceRootNote(props: { className?: string; children: ReactNode }) {
+  return (
+    <div
+      className={cn(
+        'text-foreground-alt mr-5 mb-1.5 ml-17 flex items-center gap-2 py-1 text-xs',
+        props.className,
+      )}
+    >
+      {props.children}
     </div>
   )
 }
 
-// SpaceRootAccount renders one account and its spaces in a state root.
+// SpaceRootAccount renders one account in a state root and names its spaces.
 function SpaceRootAccount(props: { runtimeSession: SpaceRootRuntimeSession }) {
   const { runtimeSession } = props
   const meta = runtimeSession.metadata
-  const provider =
-    meta?.providerDisplayName ||
-    (meta?.providerId === 'spacewave' ? 'Cloud' : 'Local')
-  const title =
-    meta?.displayName || meta?.cloudEntityId || `${provider} account`
-  const accountId = meta?.providerAccountId
   const spaces = runtimeSession.spaces ?? []
+  const spaceNames = spaces
+    .map((space) => space.spaceMeta?.name || 'Untitled space')
+    .join(', ')
 
   return (
-    <div className="px-4 py-3">
-      <div className="flex items-center gap-3">
-        <div className="bg-foreground/5 flex size-9 shrink-0 items-center justify-center rounded-lg">
-          <LuUser className="size-4" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="text-foreground truncate text-sm font-medium">
-            {title}
-          </div>
-          <div className="text-foreground-alt/60 flex min-w-0 gap-1.5 text-xs">
-            <span className="shrink-0">
-              {spaces.length === 1 ? '1 space' : `${spaces.length} spaces`}
-            </span>
-            {accountId && (
-              <span className="truncate font-mono" title={accountId}>
-                · {accountId}
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-      {spaces.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1.5 pl-12">
-          {spaces.map((space) => (
-            <span
-              key={
-                space.entry?.ref?.providerResourceRef?.id ??
-                [space.entry?.source, space.spaceMeta?.name].join(':')
-              }
-              className="bg-foreground/5 text-foreground-alt/80 inline-flex max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs"
-            >
-              <LuFolderOpen className="size-3.5 shrink-0" />
-              <span className="truncate">
-                {space.spaceMeta?.name || 'Untitled space'}
-              </span>
-            </span>
-          ))}
-        </div>
-      )}
+    <li className="text-foreground-alt py-1">
+      <LauncherRowText
+        title={accountTitle(meta, runtimeSession.session?.sessionIndex ?? 0)}
+        detail={
+          spaces.length === 0
+            ? 'No spaces'
+            : `${spaces.length === 1 ? '1 space' : `${spaces.length} spaces`}: ${spaceNames}`
+        }
+      />
       {runtimeSession.error && (
-        <div className="text-warning mt-2 pl-12 text-xs">
-          {runtimeSession.error}
-        </div>
+        <div className="text-warning text-xs">{runtimeSession.error}</div>
       )}
-    </div>
+    </li>
   )
 }
 
@@ -486,13 +461,13 @@ function SessionCard(props: {
       row={accountRowState(meta, editor.state)}
       sessionIndex={sessionIndex}
       title={accountTitle(meta, sessionIndex)}
-      subtitle={accountDescription(meta, sessionIndex)}
-      cloud={meta?.providerId === 'spacewave'}
-      linked={meta?.providerId === 'local' && !!meta?.cloudAccountId}
-      inactive={
+      subtitle={[
+        accountDescription(meta),
         props.accountStatus ===
-        ProviderAccountStatus.ProviderAccountStatus_DORMANT
-      }
+          ProviderAccountStatus.ProviderAccountStatus_DORMANT && 'inactive',
+      ]
+        .filter(Boolean)
+        .join(' · ')}
       editor={editor}
       onSelect={handleSelect}
     />

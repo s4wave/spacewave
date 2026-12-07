@@ -31,6 +31,7 @@ import (
 	core_tagdetector "github.com/s4wave/spacewave/core/tagdetector"
 	terminal_remoteshell "github.com/s4wave/spacewave/core/terminal/remoteshell"
 	terminal_sshdelegate "github.com/s4wave/spacewave/core/terminal/sshdelegate"
+	track_relay "github.com/s4wave/spacewave/core/track/relay"
 	"github.com/s4wave/spacewave/core/transport"
 	forge_skiffos "github.com/s4wave/spacewave/forge/lib/skiffos"
 	forge_skiffos_audit "github.com/s4wave/spacewave/forge/lib/skiffos/audit"
@@ -69,6 +70,7 @@ func composeNative(composition *compose.Composition) {
 	var checkoutPublications sync.Mutex
 	transportOptions := []transport.SessionTransportOption{transport.WithChildFactories(
 		func(b bus.Bus) controller.Factory { return camera.NewFactory(b) },
+		func(b bus.Bus) controller.Factory { return track_relay.NewFactory(b) },
 		func(b bus.Bus) controller.Factory {
 			return checkoutroot.NewFactory(b, bldr_plugin.PluginVolumeID, &checkoutPublications)
 		},

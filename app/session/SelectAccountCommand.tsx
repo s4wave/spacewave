@@ -42,7 +42,7 @@ export function SelectAccountCommand() {
             ? (await root.getSessionMetadata(sessionIndex, signal)).metadata
             : null
           const label = accountTitle(metadata, sessionIndex)
-          const description = accountDescription(metadata, sessionIndex)
+          const description = accountDescription(metadata)
           if (
             normalizedQuery &&
             !label.toLowerCase().includes(normalizedQuery) &&

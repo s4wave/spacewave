@@ -20,3 +20,10 @@ type Source interface {
 	// Close stops the source and releases its encoder or device.
 	Close() error
 }
+
+// DemandAwareSource is an optional interface a Source may implement to start
+// or stop upstream work as the track's viewer count crosses zero.
+type DemandAwareSource interface {
+	// SetActive reports whether at least one viewer is subscribed to the track.
+	SetActive(active bool)
+}
