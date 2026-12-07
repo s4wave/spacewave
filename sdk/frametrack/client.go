@@ -16,6 +16,7 @@ import (
 	"github.com/s4wave/spacewave/net/protocol"
 	"github.com/s4wave/spacewave/net/stream"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
+	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 )
 
 // Client resolves a frame track from its Device object and capability.
@@ -74,14 +75,84 @@ func (c *Client) Play(
 	}
 
 	// Only the subscription's loop writes pictures to the RPC.
-	var pictures frametrack.Pictures
-	return track_client.Subscribe(ctx, c.b, c.sessionPeer, devicePeer, protocolID, 4, opened, func(packet *track.Packet) error {
-		picture := pictures.Packet(packet)
-		if picture == nil {
-			return nil
+	subscribe := func(targetPeer peer.ID, targetProto protocol.ID, onOpened func(stream.Stream) error) error {
+		var pictures frametrack.Pictures
+		return track_client.Subscribe(ctx, c.b, c.sessionPeer, targetPeer, targetProto, 4, onOpened, func(packet *track.Packet) error {
+			picture := pictures.Packet(packet)
+			if picture == nil {
+				return nil
+			}
+			return send(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Frame{Frame: picture}})
+		})
+	}
+
+	// Prefer a live track-relay connected to this node, falling back to the
+	// source Device if the relay is unreachable before opening.
+	if relayPeer, relayProto, ok := c.resolveRelay(ctx, devicePeer); ok {
+		wasOpened := false
+		err := subscribe(relayPeer, relayProto, func(control stream.Stream) error {
+			wasOpened = true
+			return opened(control)
+		})
+		if err == nil || wasOpened || ctx.Err() != nil {
+			return err
 		}
-		return send(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Frame{Frame: picture}})
-	})
+	}
+	return subscribe(devicePeer, protocolID, opened)
+}
+
+// resolveRelay finds a running track-relay node connected to this capability's
+// Flowgraph node on another Device.
+func (c *Client) resolveRelay(ctx context.Context, directPeer peer.ID) (peer.ID, protocol.ID, bool) {
+	// Only Flowgraph-placed capabilities can have downstream relay nodes.
+	flowgraphKey, nodeID, ok := s4wave_flowgraph.ParseNodeCapabilityID(c.capabilityID)
+	if !ok {
+		return "", "", false
+	}
+	fg, err := world.LookupObjectBody[s4wave_flowgraph.Flowgraph](ctx, c.ws, flowgraphKey)
+	if err != nil {
+		return "", "", false
+	}
+	placements, err := s4wave_flowgraph.ReadPlacements(ctx, c.ws, flowgraphKey)
+	if err != nil {
+		return "", "", false
+	}
+
+	// Inspect connections leaving nodeID for an enabled track-relay on another Device.
+	for _, conn := range fg.GetConnections() {
+		if conn.GetOutputNode() != nodeID {
+			continue
+		}
+		targetID := conn.GetInputNode()
+		target := fg.GetNodes()[targetID]
+		if target == nil || target.GetTypeId() != s4wave_flowgraph.TrackRelayNodeTypeID {
+			continue
+		}
+		for _, pl := range placements[targetID].GetCopies() {
+			if pl.GetKind() != s4wave_flowgraph.FlowgraphPlacementKind_FLOWGRAPH_PLACEMENT_KIND_DEVICE || pl.GetObjectKey() == "" {
+				continue
+			}
+			relayDevice, err := world.LookupObjectBody[s4wave_device.Device](ctx, c.ws, pl.GetObjectKey())
+			if err != nil {
+				continue
+			}
+			relayPeer, err := peer.IDB58Decode(relayDevice.GetPeerId())
+			if err != nil || relayPeer == c.sessionPeer || relayPeer == directPeer {
+				continue
+			}
+			relayCapID := s4wave_flowgraph.NodeCapabilityID(flowgraphKey, targetID)
+			for _, cap := range relayDevice.GetCapabilities() {
+				if cap.GetId() != relayCapID || !s4wave_device.DeviceCapabilityIsSelectable(cap) {
+					continue
+				}
+				relayProto := protocol.ID(cap.GetLink().GetProtocolId())
+				if relayProto.Validate() == nil {
+					return relayPeer, relayProto, true
+				}
+			}
+		}
+	}
+	return "", "", false
 }
 
 // resolveLink reads the peer and control protocol of the selected capability.

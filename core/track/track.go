@@ -58,15 +58,29 @@ func (t *Track) Subscribe(
 		_ = sender.Close()
 		return nil, io.EOF
 	}
+	wasEmpty := len(t.senders) == 0
 	t.senders = append(slices.Clone(t.senders), sender)
 	t.mtx.Unlock()
+	if wasEmpty {
+		if demand, ok := t.source.(DemandAwareSource); ok {
+			demand.SetActive(true)
+		}
+	}
 
 	// Remove the sender on either explicit release or subscription shutdown.
 	context.AfterFunc(sender.ctx, func() {
+		// Detach the sender and notify demand-aware sources when viewers drop to zero.
 		t.mtx.Lock()
-		defer t.mtx.Unlock()
+		nowEmpty := false
 		if i := slices.Index(t.senders, sender); i >= 0 {
 			t.senders = slices.Delete(slices.Clone(t.senders), i, i+1)
+			nowEmpty = len(t.senders) == 0 && !t.stopped
+		}
+		t.mtx.Unlock()
+		if nowEmpty {
+			if demand, ok := t.source.(DemandAwareSource); ok {
+				demand.SetActive(false)
+			}
 		}
 	})
 	return sender.cancel, nil

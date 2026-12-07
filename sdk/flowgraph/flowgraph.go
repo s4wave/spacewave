@@ -18,6 +18,8 @@ const (
 	CheckoutRootNodeTypeID = "checkout-root"
 	// CameraNodeTypeID selects a camera track a Device serves.
 	CameraNodeTypeID = "camera"
+	// TrackRelayNodeTypeID selects an O(1) track fan-out relay on a Device.
+	TrackRelayNodeTypeID = "track-relay"
 	// DisplayNodeTypeID selects a display track and input on a Device.
 	DisplayNodeTypeID = "display"
 	// RemoteShellNodeTypeID selects the remote shell a Device serves.
