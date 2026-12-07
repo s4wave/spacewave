@@ -21,7 +21,7 @@
         "react-icons": "^5.7.0",
         "rolldown": "1.2.16",
         "sonner": "^2.0.7",
-        "starpc": "0.52.3",
+        "starpc": "0.52.4",
         "ulid": "^3.0.2",
         "vite": "8.3.5",
         "workbox-window": "^7.4.1",
@@ -288,7 +288,7 @@
 
     "source-map-js": ["source-map-js@1.2.1", "", {}, "sha512-UXWMKhLOwVKb728IUtQPXxfYU+usdybtUrK/8uGE8CQMvrhOpwvzDBwj0QhSL7MQc7vIsISBG8VQ8+IDQxpfQA=="],
 
-    "starpc": ["starpc@0.52.3", "", { "dependencies": { "@aptre/it-ws": "^1.1.2", "@aptre/protobuf-es-lite": "1.2.1", "@aptre/yamux": "^1.0.3", "event-iterator": "^2.0.0", "isomorphic-ws": "^5.0.0", "it-first": "^3.0.11", "it-pipe": "^3.0.1", "it-pushable": "^3.2.3", "it-stream-types": "^2.0.4", "uint8arraylist": "^3.0.0", "ws": "^8.20.0" }, "bin": { "protoc-gen-es-starpc": "cmd/protoc-gen-es-starpc/protoc-gen-es-starpc" } }, "sha512-/LzLOwfRYaq83lRqB0CReoQPLdKKlteLFZuDpCergRRg2KaLRPxBauc+TtsWu+oBHH8pSmsoLGcU8lLHWI4maQ=="],
+    "starpc": ["starpc@0.52.4", "", { "dependencies": { "@aptre/it-ws": "^1.1.2", "@aptre/protobuf-es-lite": "1.2.4", "@aptre/yamux": "^1.0.3", "event-iterator": "^2.0.0", "isomorphic-ws": "^5.0.0", "it-first": "^3.0.11", "it-pipe": "^3.0.1", "it-pushable": "^3.2.3", "it-stream-types": "^2.0.4", "uint8arraylist": "^3.0.0", "ws": "^8.20.0" }, "bin": { "protoc-gen-es-starpc": "cmd/protoc-gen-es-starpc/protoc-gen-es-starpc" } }, "sha512-yft7RVdDrVyMa9BgRQchYY+IW5MKWI/yfC10k8PyjaI4Xs5rw7U81k4ob4YFzzCXg0RRNYRojiRTqgdl61S7VQ=="],
 
     "supports-color": ["supports-color@10.2.2", "", {}, "sha512-SS+jx45GF1QjgEXQx4NJZV9ImqmO2NPz5FNsIHrsDjh2YsHnawpan7SNQ1o8NuhrbHZy9AZhIoCUiCeaW/C80g=="],
 

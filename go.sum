@@ -84,8 +84,8 @@ github.com/aperturerobotics/protobuf-go-lite v0.19.1-0.20261204193230-3c51edbb35
 github.com/aperturerobotics/protobuf-go-lite v0.19.1-0.20261204193230-3c51edbb3592/go.mod h1:OoWp0DqYDPOCFHswO/z3H9jgEmDOwPJxxR9Meosb5zQ=
 github.com/aperturerobotics/saucer v0.0.0-20260317232052-4db05a4e0b4c h1:32+9phqiA+X/w4YAT3sP8DyhfP81mo3k6v/RI/t1qGk=
 github.com/aperturerobotics/saucer v0.0.0-20260317232052-4db05a4e0b4c/go.mod h1:L9/rUdjzzI9mMWKJcbh7T8LSQ43JKwrxYv4I2i2YsY4=
-github.com/aperturerobotics/starpc v0.52.4-0.20261204222731-12ef933ae5dc h1:FMERzZh4IpHAVSArYE4wEQp6PVG0UKUGgk9DwEAGWBs=
-github.com/aperturerobotics/starpc v0.52.4-0.20261204222731-12ef933ae5dc/go.mod h1:/GCnO8xZhs7y3zP9b5Ug+Ndey/VZ6NTN98pZThFE/Tc=
+github.com/aperturerobotics/starpc v0.52.4 h1:5PzR960h5bdAY2HiQ5zUC0D8smIzXZUtg0FMLEYoMII=
+github.com/aperturerobotics/starpc v0.52.4/go.mod h1:/GCnO8xZhs7y3zP9b5Ug+Ndey/VZ6NTN98pZThFE/Tc=
 github.com/aperturerobotics/util v1.34.10-0.20261203174651-e7eac5e7068e h1:DNF62DNG/cDU3ec2JVcrzOKIfJRtC2QA+BtQJKtMt2o=
 github.com/aperturerobotics/util v1.34.10-0.20261203174651-e7eac5e7068e/go.mod h1:SjqV+ZLhFQ3AlYiXk1n4HKR5gwLNou1tpq03CGmLATQ=
 github.com/aperturerobotics/vitess v0.0.0-20261108201950-8dc30550ec17 h1:vxDUO7AnOjee5clJZ4d+x1+GZJzKtlyMERQ7zpNKjm0=
