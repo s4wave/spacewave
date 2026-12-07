@@ -68,9 +68,7 @@ func TestTrackRelayFanOutAndDemand(t *testing.T) {
 	errs := make(chan error, 3)
 	gotFrame := make(chan struct{}, 3)
 	for range 3 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			delivered := false
 			err := track_client.Subscribe(
 				viewerCtx, viewerBus, viewerST.GetPeerID(), relayST.GetPeerID(), relayProto, 1,
@@ -86,7 +84,7 @@ func TestTrackRelayFanOutAndDemand(t *testing.T) {
 			if err != nil && viewerCtx.Err() == nil {
 				errs <- err
 			}
-		}()
+		})
 	}
 
 	// Wait for all 3 viewers to receive the identical compressed frame bytes.

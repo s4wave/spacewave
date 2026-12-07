@@ -1459,12 +1459,10 @@ func TestPendingStoreConcurrentSpill(t *testing.T) {
 		errs := make(chan error, len(batches))
 		var wg sync.WaitGroup
 		for _, batch := range batches {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				_, err := stage.PutBlockBatch(ctx, batch)
 				errs <- err
-			}()
+			})
 		}
 		wg.Wait()
 		close(errs)
