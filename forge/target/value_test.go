@@ -16,6 +16,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/file"
+	block_mock "github.com/s4wave/spacewave/db/block/mock"
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	hydra_all "github.com/s4wave/spacewave/db/core/all"
@@ -264,5 +265,47 @@ func TestCopyValueToBucketTree(t *testing.T) {
 	}
 	if !val.GetBlockRef().EqualsRef(root) {
 		t.Fatalf("second copy root %s, want %s", val.GetBlockRef().MarshalString(), root.MarshalString())
+	}
+}
+
+// TestCopyGraphToCursorSkipsNoKeptBlock checks that a copy into a cursor built
+// over a PendingStore, as a Space World's is, proves skipped blocks against the
+// store beneath it. Another transaction's stage keeps root X only in memory; a
+// proof that counted it would skip X, and discarding that transaction and
+// sweeping would drop the copied root while the copy's stage is still open.
+func TestCopyGraphToCursorSkipsNoKeptBlock(t *testing.T) {
+	// Build a cursor over pages whose inner store holds no roots.
+	ctx := t.Context()
+	pages := block.NewPendingStore(block_mock.NewRefStore(nil), 1<<20)
+	pages.SetKeepStaged(true)
+	ref := &bucket.ObjectRef{BucketId: "space"}
+	dst := bucket_lookup.NewCursor(ctx, nil, logrus.NewEntry(logrus.New()), nil, pages, nil, ref, &bucket.BucketOpArgs{BucketId: "space"}, nil)
+	defer dst.Release()
+
+	// Transaction A keeps X; the copy runs under stage B.
+	stageA, releaseA, err := pages.OpenStage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseA()
+	x, _, err := stageA.PutBlock(ctx, []byte("kept by another transaction"), &block.PutOpts{RefsKnown: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stageB, releaseB, err := pages.OpenStage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseB()
+	dst.SetTransactionStore(stageB)
+	if err := copyGraphToCursor(ctx, dst, &bucket.ObjectRef{BucketId: "space", RootRef: x}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Discard A and sweep: stage B still holds the copied root.
+	releaseA()
+	pages.Sweep(nil, pages.SweepMark())
+	if found, err := dst.GetBlockStore().GetBlockExists(ctx, x); err != nil || !found {
+		t.Fatalf("copied root %s is gone while the copy's stage B is still open: %v", x.MarshalString(), err)
 	}
 }

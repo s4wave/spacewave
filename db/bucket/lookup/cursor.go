@@ -634,15 +634,14 @@ func (c *Cursor) GetBaseStore() bucket.BucketOps {
 }
 
 // GetRawBucket returns the bucket that stores the cursor's blocks, beneath any
-// transaction store and any PendingStore the cursor was built over, without the
-// transform. It reports only blocks it stores, never a block a store keeps in
-// memory until a commit lands it, so prove what is stored against it. Read and
-// write blocks through GetBlockStore, which sees the kept blocks.
+// transaction store, and beneath any store the cursor was built over that keeps
+// blocks in memory (block.KeepsBlocks), such as a Space's PendingStore or a
+// wrapper of it, without the transform. It reports only blocks it stores, never
+// a block a store keeps in memory until a commit lands it, so prove what is
+// stored against it. Read and write blocks through GetBlockStore, which sees
+// the kept blocks.
 func (c *Cursor) GetRawBucket() bucket.BucketOps {
-	if pending, ok := c.bkt.(*block.PendingStore); ok {
-		return pending.StoreOps
-	}
-	return c.bkt
+	return block.StoredStore(c.bkt)
 }
 
 // GetBlockStore returns the encoded store every read and write at this cursor

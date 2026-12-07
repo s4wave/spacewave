@@ -55,7 +55,10 @@ func ReleaseManifestAccess(le *logrus.Entry, storage world.WorldStorage) world.A
 		}
 
 		// Write through a cursor that applies the transformer, into the store
-		// that owns the base cursor's writes.
+		// that owns the base cursor's writes. The cursor is built over the base
+		// store, which on a Space World keeps blocks in memory; its
+		// GetRawBucket and HasStoredBlock see beneath that, so its proofs count
+		// only stored blocks.
 		cursor := bucket_lookup.NewCursor(ctx, nil, le, base.GetStepFactorySet(), base.GetBaseStore(), xfrm, nil, base.GetOpArgs(), conf)
 		defer cursor.Release()
 		cursor.SetTransactionStore(base.GetBlockStore())

@@ -96,28 +96,52 @@ func TestCursorStagingCoversDirectAndTransactionStorePaths(t *testing.T) {
 	}
 }
 
+// embeddedPages wraps a PendingStore by embedding it, as a Space replay's stage
+// does.
+type embeddedPages struct {
+	*block.PendingStore
+}
+
 // TestStageCopySkipsNoKeptBlock checks that a copy into a cursor built over a
-// PendingStore proves skipped blocks against the store beneath it. A block
-// another transaction's stage only keeps in memory reads as present through
-// the PendingStore, so a proof against it would skip the block, and the
-// copied root would vanish when that transaction is discarded and swept while
-// the copy's stage is still open.
+// PendingStore, or over a wrapper of one, proves skipped blocks against the
+// store beneath it. A block another transaction's stage only keeps in memory
+// reads as present through the PendingStore, so a proof against it would skip
+// the block, and the copied root would vanish when that transaction is
+// discarded and swept while the copy's stage is still open.
 func TestStageCopySkipsNoKeptBlock(t *testing.T) {
+	bases := []struct {
+		name string
+		wrap func(*block.PendingStore) bucket.BucketOps
+	}{
+		{"pending store", func(p *block.PendingStore) bucket.BucketOps { return p }},
+		{"embedded pending store", func(p *block.PendingStore) bucket.BucketOps { return embeddedPages{p} }},
+		{"read-only view", func(p *block.PendingStore) bucket.BucketOps { return block.NewReadOnlyStore(p) }},
+	}
+	for _, base := range bases {
+		t.Run(base.name, func(t *testing.T) {
+			testStageCopySkipsNoKeptBlock(t, base.wrap)
+		})
+	}
+}
+
+// testStageCopySkipsNoKeptBlock runs TestStageCopySkipsNoKeptBlock over the
+// base store wrap builds around the pages.
+func testStageCopySkipsNoKeptBlock(t *testing.T, wrap func(*block.PendingStore) bucket.BucketOps) {
 	// Build a cursor over a PendingStore whose inner store holds no roots,
 	// as a Space World's cursor over its pages is.
 	ctx := t.Context()
+	le := logrus.NewEntry(logrus.New())
 	raw := block_mock.NewRefStore(nil)
 	pages := block.NewPendingStore(raw, 1<<20)
 	pages.SetKeepStaged(true)
-	cursor := NewCursor(
-		ctx, nil, logrus.NewEntry(logrus.New()), nil, pages, nil,
-		&bucket.ObjectRef{BucketId: "space"},
-		&bucket.BucketOpArgs{BucketId: "space"}, nil,
-	)
+	opArgs := &bucket.BucketOpArgs{BucketId: "space"}
+	cursor := NewCursor(ctx, nil, le, nil, wrap(pages), nil, &bucket.ObjectRef{BucketId: "space"}, opArgs, nil)
 	defer cursor.Release()
-	if cursor.GetBaseStore() != pages {
-		t.Fatal("base store is not the PendingStore the cursor was built over")
-	}
+
+	// A cursor rebuilt over the base store, as the release encoder builds
+	// one, proves against the same stored view.
+	rebuilt := NewCursor(ctx, nil, le, nil, cursor.GetBaseStore(), nil, &bucket.ObjectRef{BucketId: "space"}, opArgs, nil)
+	defer rebuilt.Release()
 
 	// Transaction A keeps block X under its stage, not yet stored.
 	data := []byte("kept by another transaction")
@@ -130,9 +154,11 @@ func TestStageCopySkipsNoKeptBlock(t *testing.T) {
 		releaseA()
 		t.Fatal(err)
 	}
-	if found, err := cursor.HasStoredBlock(ctx, x); err != nil || found {
-		releaseA()
-		t.Fatalf("kept block reported as stored: %v %v", found, err)
+	for _, c := range []*Cursor{cursor, rebuilt} {
+		if found, err := c.HasStoredBlock(ctx, x); err != nil || found {
+			releaseA()
+			t.Fatalf("kept block reported as stored: %v %v", found, err)
+		}
 	}
 
 	// Copy X from a source into the cursor under the copy's stage B.

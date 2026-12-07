@@ -981,6 +981,33 @@ func (s *PendingStore) Sweep(live []*BlockRef, mark uint64) {
 	}
 }
 
+// KeepsBlocks is a store that reports blocks it keeps in memory, not yet
+// stored, as present: a PendingStore, and each wrapper that forwards to one.
+// GetStoredStore returns the view beneath it that reports a block only once it
+// is stored, which a proof that a block is stored must ask. A wrapper that
+// embeds a *PendingStore inherits the method. A wrapper that holds one behind
+// a StoreOps field must implement it, or a proof through the wrapper counts
+// kept blocks as stored.
+type KeepsBlocks interface {
+	// GetStoredStore returns the view that reports only stored blocks.
+	GetStoredStore() StoreOps
+}
+
+// StoredStore returns the view of store that reports a block only once it is
+// stored: the GetStoredStore of a store that keeps blocks, else store.
+func StoredStore(store StoreOps) StoreOps {
+	if keeper, ok := store.(KeepsBlocks); ok {
+		return keeper.GetStoredStore()
+	}
+	return store
+}
+
+// GetStoredStore returns the stored view of the inner store, which never
+// reports a block this store only keeps.
+func (s *PendingStore) GetStoredStore() StoreOps {
+	return StoredStore(s.StoreOps)
+}
+
 // HoldsRoots reports whether the inner store holds pins and stages.
 func (s *PendingStore) HoldsRoots() bool {
 	return HoldsRoots(s.StoreOps)
@@ -1551,5 +1578,6 @@ var (
 	_ LeasedRoots = (*PendingStore)(nil)
 	_ RootProofs  = (*PendingStore)(nil)
 	_ CopySource  = (*PendingStore)(nil)
+	_ KeepsBlocks = (*PendingStore)(nil)
 	_ StoreOps    = pendingReads{}
 )

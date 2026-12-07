@@ -49,6 +49,16 @@ func (s *ReadOnlyStore) Sync(context.Context) (bool, error) {
 	return false, nil
 }
 
+// GetStoredStore returns the read-only stored view of the inner store, so a
+// read-only view over a PendingStore does not report its kept blocks as
+// stored. Over a store that keeps none it returns s.
+func (s *ReadOnlyStore) GetStoredStore() StoreOps {
+	if _, ok := s.StoreOps.(KeepsBlocks); !ok {
+		return s
+	}
+	return NewReadOnlyStore(StoredStore(s.StoreOps))
+}
+
 // HoldsRoots reports whether the inner store holds roots.
 func (s *ReadOnlyStore) HoldsRoots() bool {
 	return HoldsRoots(s.StoreOps)
@@ -104,4 +114,5 @@ var (
 	_ StoreOps    = (*ReadOnlyStore)(nil)
 	_ LeasedRoots = (*ReadOnlyStore)(nil)
 	_ RootProofs  = (*ReadOnlyStore)(nil)
+	_ KeepsBlocks = (*ReadOnlyStore)(nil)
 )

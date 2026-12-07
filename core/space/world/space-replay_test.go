@@ -3,6 +3,8 @@ package space_world
 import (
 	"bytes"
 	"context"
+	"maps"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -173,6 +175,59 @@ func TestReplayMovesEngineToAnotherWorld(t *testing.T) {
 	}
 	if r.engine != engine {
 		t.Fatal("reading another World rebuilt the replay engine")
+	}
+}
+
+// TestSpaceCursorsProveOnlyStoredBlocks checks that every cursor kind the
+// adapter builds over its pages, and a cursor rebuilt over one's base store as
+// the release encoder builds it, reads a block the pages keep in memory but
+// never reports it as stored. A proof that counted it would skip a subtree
+// that a Sweep can forget.
+func TestSpaceCursorsProveOnlyStoredBlocks(t *testing.T) {
+	// Keep a block in the pages that the Volume does not store.
+	ctx := t.Context()
+	r, start := newWorldReplay(t)
+	kept, _, err := r.a.pages.PutBlock(ctx, []byte("kept in the pages"), &block.PutOpts{RefsKnown: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Build the serving, replay and read-checkpoint cursors.
+	head := start.GetHeadRef()
+	serving, err := r.a.newCursor(ctx, r.a.pages, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer serving.Release()
+	replay, err := r.a.newCursor(ctx, r.store(), head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer replay.Release()
+	checkpoint := (&readCheckpointEngine{}).readOnlyCursor(ctx, serving, nil)
+	defer checkpoint.Release()
+
+	// Add a cursor rebuilt over each one's base store.
+	built := map[string]*bucket_lookup.Cursor{"serving": serving, "replay": replay, "read checkpoint": checkpoint}
+	cursors := maps.Clone(built)
+	for name, c := range built {
+		rebuilt := bucket_lookup.NewCursor(ctx, nil, r.a.le, nil, c.GetBaseStore(), nil, c.GetRef(), c.GetOpArgs(), nil)
+		defer rebuilt.Release()
+		cursors[name+" rebuilt"] = rebuilt
+	}
+
+	// Each reads the kept block and proves it absent from storage.
+	for _, name := range slices.Sorted(maps.Keys(cursors)) {
+		c := cursors[name]
+		if found, err := c.GetBlockStore().GetBlockExists(ctx, kept); err != nil || !found {
+			t.Fatalf("%s cursor does not read the kept block: found=%v err=%v", name, found, err)
+		}
+		if found, err := c.HasStoredBlock(ctx, kept); err != nil || found {
+			t.Errorf("%s cursor reports the kept block as stored: err=%v", name, err)
+		}
+		if found, err := c.GetRawBucket().GetBlockExistsBatch(ctx, []*block.BlockRef{kept}); err != nil || found[0] {
+			t.Errorf("%s cursor's raw bucket reports the kept block as stored: err=%v", name, err)
+		}
 	}
 }
 
