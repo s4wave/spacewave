@@ -40,6 +40,13 @@ func newSSHCommand() *cli.Command {
 	}
 }
 
+// newDeviceSSHCommand builds the spacewave device ssh (alias: shell) subcommand.
+func newDeviceSSHCommand() *cli.Command {
+	cmd := newSSHCommand()
+	cmd.Aliases = []string{"shell"}
+	return cmd
+}
+
 // BuildFlags returns flags for spacewave ssh.
 func (a *sshArgs) BuildFlags() []cli.Flag {
 	return append(

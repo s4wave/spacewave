@@ -18,7 +18,18 @@ var remoteEnvVars = []string{"SPACEWAVE_REMOTE_DAEMON"}
 
 // NewRootFlags returns the flags accepted before any command.
 func NewRootFlags() []cli.Flag {
-	return []cli.Flag{remoteFlag()}
+	return []cli.Flag{remoteFlag(), rootSpaceFlag()}
+}
+
+// rootSpaceFlag returns the top-level --space flag accepted before any
+// subcommand (for example: spacewave --space experimentation device ls).
+// It intentionally omits EnvVars so an explicit root --space flag can be
+// distinguished from SPACEWAVE_SPACE and override it.
+func rootSpaceFlag() cli.Flag {
+	return &cli.StringFlag{
+		Name:  "space",
+		Usage: "Space ID or name (overrides .s4wave, .glados, and SPACEWAVE_SPACE)",
+	}
 }
 
 // remoteFlag returns the flag that sends commands to another session's daemon.
