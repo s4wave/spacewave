@@ -47,3 +47,24 @@ func TestAVCStreamResumesAtIDR(t *testing.T) {
 		t.Fatalf("recovery IDR yielded payload %x and avcC %x", payload, desc)
 	}
 }
+
+// TestTrimJPEGStripsTrailingPadding checks that V4L2 DMA buffer padding after
+// EOI is stripped without cutting inside an APP1 thumbnail or stuffed 0xFF 0x00.
+func TestTrimJPEGStripsTrailingPadding(t *testing.T) {
+	// Build a minimal JPEG containing an APP1 segment with an embedded EOI,
+	// a SOS scan with stuffed 0xFF 0x00 and RST0, and trailing DMA padding.
+	jpeg := []byte{
+		0xff, 0xd8, // SOI
+		0xff, 0xe1, 0x00, 0x06, 0xff, 0xd8, 0xff, 0xd9, // APP1 with embedded EOI
+		0xff, 0xda, 0x00, 0x04, 0x01, 0x02, // SOS
+		0x12, 0xff, 0x00, 0xff, 0xd0, 0x34, // entropy data + stuffed 0x00 + RST0
+		0xff, 0xd9, // real EOI
+	}
+	padded := append(append([]byte(nil), jpeg...), make([]byte, 1024)...)
+	padded[len(padded)-2], padded[len(padded)-1] = 0xff, 0xd9 // stale prior EOI in DMA tail
+
+	// Verify trimJPEG stops at the real EOI and drops the stale DMA tail.
+	if got := trimJPEG(padded); !bytes.Equal(got, jpeg) {
+		t.Fatalf("trimJPEG returned %d bytes (%x), want %d bytes (%x)", len(got), got, len(jpeg), jpeg)
+	}
+}

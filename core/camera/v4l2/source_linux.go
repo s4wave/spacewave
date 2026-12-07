@@ -272,6 +272,7 @@ func (s *Source) dequeue() (*frametrack.PictureFormat, *track.Frame, error) {
 // makeFrame copies a complete JPEG or converts one H.264 access unit.
 func (s *Source) makeFrame(buf captureBuffer, data []byte) (*frametrack.PictureFormat, *track.Frame) {
 	// JPEG pictures can recover independently following a damaged buffer.
+	// Trim trailing DMA buffer padding after the JPEG EOI marker.
 	damaged := len(data) == 0 || buf.flags&bufferError != 0
 	if s.format.Codec == frametrack.Codec_CODEC_JPEG {
 		if damaged {
@@ -280,7 +281,7 @@ func (s *Source) makeFrame(buf captureBuffer, data []byte) (*frametrack.PictureF
 		return s.format, &track.Frame{
 			CapturedAt: timestamp.New(time.Now()),
 			Keyframe:   true,
-			Data:       bytes.Clone(data),
+			Data:       bytes.Clone(trimJPEG(data)),
 		}
 	}
 
@@ -324,6 +325,78 @@ func (s *Source) wakeReader() {
 			return
 		}
 	}
+}
+
+// trimJPEG returns data truncated right after the JPEG EOI marker (0xFF 0xD9).
+// V4L2 CSI drivers such as sun6i-csi return bytesused equal to the full DMA
+// buffer size, leaving hundreds of KiB of padding after EOI.
+func trimJPEG(data []byte) []byte {
+	// Require a JPEG SOI marker before walking segments.
+	if len(data) < 4 || data[0] != 0xff || data[1] != 0xd8 {
+		return data
+	}
+
+	// Walk JPEG markers, skipping length-prefixed segments (including APP
+	// thumbnails) and scanning entropy-coded data after SOS until EOI.
+	for i := 2; i < len(data); {
+		if data[i] != 0xff {
+			i++
+			continue
+		}
+		for i < len(data) && data[i] == 0xff {
+			i++
+		}
+		if i >= len(data) {
+			break
+		}
+		marker := data[i]
+		i++
+
+		// Stop immediately at EOI; standalone markers carry no length.
+		if marker == 0xd9 {
+			return data[:i]
+		}
+		if marker == 0x00 || marker == 0x01 || (marker >= 0xd0 && marker <= 0xd8) {
+			continue
+		}
+
+		// Skip length-prefixed segments, then scan entropy data after SOS.
+		if i+2 > len(data) {
+			break
+		}
+		segLen := int(data[i])<<8 | int(data[i+1])
+		if segLen < 2 || i+segLen > len(data) {
+			break
+		}
+		i += segLen
+		if marker == 0xda {
+			// Scan entropy-coded bytes until a non-stuffed, non-restart marker.
+			for i < len(data)-1 {
+				idx := bytes.IndexByte(data[i:], 0xff)
+				if idx < 0 {
+					return data
+				}
+				i += idx
+				for i < len(data) && data[i] == 0xff {
+					i++
+				}
+				if i >= len(data) {
+					return data
+				}
+				next := data[i]
+				if next == 0x00 || (next >= 0xd0 && next <= 0xd7) {
+					i++
+					continue
+				}
+				if next == 0xd9 {
+					return data[:i+1]
+				}
+				i--
+				break
+			}
+		}
+	}
+	return data
 }
 
 // _ is a type assertion.
