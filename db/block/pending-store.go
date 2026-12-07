@@ -1051,16 +1051,7 @@ func (s *PendingStore) pinKept(ctx context.Context, ref *BlockRef, unstore bool)
 	s.mtx.Unlock()
 
 	// Hold the kept tree and gather the stored blocks it references.
-	refs, held := s.holdTree(p)
-
-	// End the walk, forgetting what drops deferred once no pin walks.
-	s.mtx.Lock()
-	var deferred []pendingKey
-	if s.walking--; s.walking == 0 {
-		deferred, s.unforgotten = s.unforgotten, nil
-	}
-	s.mtx.Unlock()
-	s.forgetDeferred(deferred)
+	refs, held := s.walkTree(p)
 
 	// Hold those under a stage while the caller's hold on the root stands. A
 	// failed pin leaves pins at once, so a later pin tries again.
@@ -1084,9 +1075,12 @@ func (s *PendingStore) pinKept(ctx context.Context, ref *BlockRef, unstore bool)
 	}
 
 	// Move a pin whose root landed while its stage opened, while the
-	// caller's hold on the root stands.
+	// caller's hold on the root stands. A root a collection already freed
+	// stays a memory pin, as PinRoot's not-found fallback does: the pin holds
+	// the kept tree and its whole stored frontier, and the failed move
+	// cleared the tree's stored marks.
 	if landed {
-		if err := s.movePin(ctx, p); err != nil {
+		if err := s.movePin(ctx, p); err != nil && !errors.Is(err, ErrNotFound) {
 			release()
 			return nil, true, err
 		}
@@ -1094,11 +1088,30 @@ func (s *PendingStore) pinKept(ctx context.Context, ref *BlockRef, unstore bool)
 	return release, true, nil
 }
 
+// walkTree runs holdTree for p as a counted walk, and ends the walk even if
+// holdTree panics, forgetting what drops deferred once no pin walks. The
+// caller counted the walk.
+func (s *PendingStore) walkTree(p *pendingPin) (refs, held []*BlockRef) {
+	defer func() {
+		// Uncount the walk, taking the deferred drops if it was the last.
+		s.mtx.Lock()
+		var deferred []pendingKey
+		if s.walking--; s.walking == 0 {
+			deferred, s.unforgotten = s.unforgotten, nil
+		}
+		s.mtx.Unlock()
+		s.forgetDeferred(deferred)
+	}()
+	return s.holdTree(p)
+}
+
 // holdTree holds every kept block p's root reaches under p's hold, and
-// returns the stored frontier: the children of the tree's unstored blocks
-// that a landing stored or that are not kept, split into refs and held refs.
-// A kept block a landing stored is held in memory, but in the inner store
-// only by the moved root, so the frontier lists it too.
+// returns the stored frontier: the children of the tree's kept blocks that a
+// landing stored or that are not kept, split into refs and held refs. A kept
+// block a landing stored is held in memory, but in the inner store only by
+// the root that landed it, which may move off before the pin moves, so the
+// frontier lists it and its stored children too: the pin then holds the
+// whole tree whatever happens to the roots that stored parts of it.
 //
 // It walks depth first under the lock, holding each block as it enters it,
 // and yields the lock every dropSlice blocks. The caller registered p, holds
@@ -1109,18 +1122,16 @@ func (s *PendingStore) pinKept(ctx context.Context, ref *BlockRef, unstore bool)
 func (s *PendingStore) holdTree(p *pendingPin) (refs, held []*BlockRef) {
 	// Start at the held root.
 	type frame struct {
-		e      *PutBatchEntry
-		child  int
-		stored bool
+		e     *PutBatchEntry
+		child int
 	}
 	s.mtx.Lock()
+	defer s.mtx.Unlock()
 	root := s.kept[p.key]
 	if root == nil {
-		s.mtx.Unlock()
 		return nil, nil
 	}
-	_, rootStored := s.stored[p.key]
-	stack := []frame{{e: root, stored: rootStored}}
+	stack := []frame{{e: root}}
 	seen := make(map[pendingKey]struct{})
 	entered := 0
 
@@ -1138,11 +1149,10 @@ func (s *PendingStore) holdTree(p *pendingPin) (refs, held []*BlockRef) {
 			continue
 		}
 
-		// List a stored child of an unstored block in the frontier, once. A
-		// child of a stored block is held by that block's references.
+		// List a stored child in the frontier, once.
 		ckey := pendingKeyOf(child)
 		state, ce := s.pinChildLocked(p.hold, ckey)
-		list := !top.stored && (state == pinChildStored || state == pinChildKeptStored)
+		list := state == pinChildStored || state == pinChildKeptStored
 		if state == pinChildStored {
 			_, dup := seen[ckey]
 			list = list && !dup
@@ -1161,14 +1171,13 @@ func (s *PendingStore) holdTree(p *pendingPin) (refs, held []*BlockRef) {
 			continue
 		}
 		s.holdLocked(p.hold, ckey)
-		stack = append(stack, frame{e: ce, stored: state == pinChildKeptStored})
+		stack = append(stack, frame{e: ce})
 
 		// Yield the lock every dropSlice blocks.
 		if entered++; entered%dropSlice == 0 {
 			s.yieldLocked()
 		}
 	}
-	s.mtx.Unlock()
 	return refs, held
 }
 

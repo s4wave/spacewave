@@ -1032,6 +1032,47 @@ func TestPendingStorePinRacesLanding(t *testing.T) {
 			t.Fatalf("pinned block %s was freed from the Volume while the pin lives", name)
 		}
 	}
+
+	// A pin on R3 over C3 over the stored S3 holds its stage open while R3
+	// lands under "land", "land" moves off and a collection frees R3 and C3
+	// from the Volume. The pin's late move finds no R3 to pin, so it stays in
+	// memory and still reads the whole tree once every root moves off.
+	entries = []*block.PutBatchEntry{tr.add(t, "S3")}
+	if _, err := ps.PutBlockBatch(ctx, entries); err != nil {
+		t.Fatal(err)
+	}
+	move("base", tr.ref("S3"), nil)
+	entries = []*block.PutBatchEntry{tr.add(t, "C3", "S3"), tr.add(t, "R3", "C3")}
+	if _, err := ps.PutBlockBatch(ctx, entries); err != nil {
+		t.Fatal(err)
+	}
+	hooked.opening, hooked.gate = make(chan struct{}, 1), make(chan struct{})
+	var release3 func()
+	go func() {
+		var err error
+		release3, err = ps.PinRoot(ctx, tr.ref("R3"))
+		pinned <- err
+	}()
+	<-hooked.opening
+	move("land", tr.ref("R3"), nil)
+	move("land", nil, tr.ref("R3"))
+	f.collect(t)
+
+	// Let the stage open and check the pin, then move S3's root off.
+	close(hooked.gate)
+	if err := <-pinned; err != nil {
+		t.Fatalf("a pin whose landed root a collection freed failed: %v", err)
+	}
+	defer release3()
+	hooked.opening, hooked.gate = nil, nil
+	move("base", nil, tr.ref("S3"))
+	ps.Sweep(nil, ps.SweepMark())
+	f.collect(t)
+	for _, name := range []string{"R3", "C3", "S3"} {
+		if _, found, err := ps.GetBlock(ctx, tr.ref(name)); err != nil || !found {
+			t.Fatalf("pinned block %s found=%v err=%v", name, found, err)
+		}
+	}
 }
 
 // TestPendingStorePinFailsOnInnerError tries to make a pin on a kept World a
