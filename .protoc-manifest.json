@@ -2182,7 +2182,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/rpc": {
-          "hash": "144e766792f3d0cf457ad1e14f73622ee2f8a49156c621ce63723deda59c25b8",
+          "hash": "83279ec82dd93ab04c27368c6ff7e19ac3c5e523e669fdfac0c896e07e078b4f",
           "generatedFiles": [
             "db/block/rpc/block.pb.go",
             "db/block/rpc/block.pb.ts",

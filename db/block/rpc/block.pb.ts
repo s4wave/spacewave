@@ -379,12 +379,21 @@ export interface GetBlockExistsBatchRequest {
    * Refs are the references to check.
    */
   refs?: BlockRef[]
+  /**
+   * Stored asks whether each block is stored, beneath any store that keeps
+   * blocks in memory until a commit lands them, rather than whether a read
+   * would find it. A proof that a block is stored sets it.
+   */
+  stored?: boolean
 }
 
 export const GetBlockExistsBatchRequest: MessageType<GetBlockExistsBatchRequest> =
   /* @__PURE__ */ createMessageType<GetBlockExistsBatchRequest>(
     'block.rpc.GetBlockExistsBatchRequest',
-    () => [[1, 'refs', 11, 1, BlockRef.codec]],
+    () => [
+      [1, 'refs', 11, 1, BlockRef.codec],
+      [2, 'stored', 8],
+    ],
   )
 
 /**

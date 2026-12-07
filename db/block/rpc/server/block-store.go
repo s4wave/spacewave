@@ -12,6 +12,9 @@ import (
 type BlockStore struct {
 	// store owns block storage and its lifetime.
 	store block.StoreOps
+	// stored is the view of store that reports a block only once it is
+	// stored, which answers a batch existence check that sets stored.
+	stored block.StoreOps
 	// policy applies to every read this service serves.
 	policy ReadPolicy
 }
@@ -22,9 +25,18 @@ func NewBlockStore(store block.StoreOps) *BlockStore {
 }
 
 // NewBlockStoreWithPolicy constructs a service that applies policy to every
-// read. Each incoming RPC retains its own cancellation and deadline.
+// read. Each incoming RPC retains its own cancellation and deadline. A stored
+// existence check asks block.StoredStore(store).
 func NewBlockStoreWithPolicy(store block.StoreOps, policy ReadPolicy) *BlockStore {
-	return &BlockStore{store: store, policy: policy}
+	return &BlockStore{store: store, stored: block.StoredStore(store), policy: policy}
+}
+
+// NewKeepingBlockStore constructs a service over store, which may keep blocks
+// in memory until a commit lands them, such as a cursor's transaction store.
+// A stored existence check asks stored, the store beneath it, such as the
+// cursor's GetRawBucket, so a client proves only what is stored.
+func NewKeepingBlockStore(store, stored block.StoreOps) *BlockStore {
+	return &BlockStore{store: store, stored: stored}
 }
 
 // GetHashType returns the preferred hash type for the store.
@@ -156,8 +168,15 @@ func (s *BlockStore) GetBlockExistsBatch(
 	ctx context.Context,
 	req *block_rpc.GetBlockExistsBatchRequest,
 ) (*block_rpc.GetBlockExistsBatchResponse, error) {
+	// A stored check asks the view beneath any store that keeps blocks.
+	store := s.store
+	if req.GetStored() {
+		store = s.stored
+	}
+
+	// Report each answer, or the store's error.
 	resp := &block_rpc.GetBlockExistsBatchResponse{}
-	exists, err := s.store.GetBlockExistsBatch(ctx, req.GetRefs())
+	exists, err := store.GetBlockExistsBatch(ctx, req.GetRefs())
 	if err != nil {
 		resp.Error, resp.ErrorCodes = err.Error(), srpc.ErrorCodesOf(err)
 	} else {

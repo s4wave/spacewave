@@ -465,6 +465,10 @@ type GetBlockExistsBatchRequest struct {
 	unknownFields []byte
 	// Refs are the references to check.
 	Refs []*block.BlockRef `protobuf:"bytes,1,rep,name=refs,proto3" json:"refs,omitempty"`
+	// Stored asks whether each block is stored, beneath any store that keeps
+	// blocks in memory until a commit lands them, rather than whether a read
+	// would find it. A proof that a block is stored sets it.
+	Stored bool `protobuf:"varint,2,opt,name=stored,proto3" json:"stored,omitempty"`
 }
 
 func (x *GetBlockExistsBatchRequest) Reset() {
@@ -478,6 +482,13 @@ func (x *GetBlockExistsBatchRequest) GetRefs() []*block.BlockRef {
 		return x.Refs
 	}
 	return nil
+}
+
+func (x *GetBlockExistsBatchRequest) GetStored() bool {
+	if x != nil {
+		return x.Stored
+	}
+	return false
 }
 
 // GetBlockExistsBatchResponse is the response to checking if blocks are in the store.
@@ -933,6 +944,7 @@ func (m *GetBlockExistsBatchRequest) CloneVT() *GetBlockExistsBatchRequest {
 		return (*GetBlockExistsBatchRequest)(nil)
 	}
 	r := new(GetBlockExistsBatchRequest)
+	r.Stored = m.Stored
 	r.Refs = protobuf_go_lite.CloneVTSlice(m.Refs)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -1388,6 +1400,9 @@ func (this *GetBlockExistsBatchRequest) EqualVT(that *GetBlockExistsBatchRequest
 		return false
 	}
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.Refs, that.Refs, func() *block.BlockRef { return &block.BlockRef{} }) {
+		return false
+	}
+	if this.Stored != that.Stored {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -2438,6 +2453,11 @@ func (x *GetBlockExistsBatchRequest) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
+	if x.Stored || s.HasField("stored") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("stored")
+		s.WriteBool(x.Stored)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -2473,6 +2493,9 @@ func (x *GetBlockExistsBatchRequest) UnmarshalProtoJSON(s *json.UnmarshalState) 
 				}
 				x.Refs = append(x.Refs, v)
 			})
+		case "stored":
+			s.AddField("stored")
+			x.Stored = s.ReadBool()
 		}
 	})
 }
@@ -3569,6 +3592,11 @@ func (m *GetBlockExistsBatchRequest) MarshalToSizedBufferVT(dAtA []byte) (int, e
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Stored {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Stored)
+		i--
+		dAtA[i] = 0x10
+	}
 	if len(m.Refs) > 0 {
 		for iNdEx := len(m.Refs) - 1; iNdEx >= 0; iNdEx-- {
 			size, err := m.Refs[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
@@ -4100,6 +4128,7 @@ func (m *GetBlockExistsBatchRequest) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Stored)
 	n += len(m.unknownFields)
 	return n
 }
@@ -4564,6 +4593,10 @@ func (x *GetBlockExistsBatchRequest) MarshalProtoText() string {
 			}
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.Stored != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "stored")
+		protobuf_go_lite.TextWriteBool(&sb, x.Stored)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -5804,6 +5837,16 @@ func (m *GetBlockExistsBatchRequest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Stored", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Stored = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

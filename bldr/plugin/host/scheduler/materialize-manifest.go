@@ -59,7 +59,9 @@ func (c *Controller) materializeManifest(
 	// Serve the source encoded blocks, and the destination store, over
 	// request-scoped BlockStore RPC services, reachable only by this plugin
 	// for the duration of the copy. Every source read it serves is background
-	// work, so the copy yields to foreground reads on the source store.
+	// work, so the copy yields to foreground reads on the source store. The
+	// destination answers a stored existence check from its raw bucket, so the
+	// plugin's proofs never count a block the transaction store only keeps.
 	sourceID := randstring.RandomIdentifier(16)
 	destID := randstring.RandomIdentifier(16)
 	mux := srpc.NewMux()
@@ -72,7 +74,7 @@ func (c *Controller) materializeManifest(
 	)); err != nil {
 		return nil, stats, errors.Wrap(err, "register source block store rpc handler")
 	}
-	if err := mux.Register(block_rpc.NewSRPCBlockStoreHandler(block_rpc_server.NewBlockStore(dest.GetBlockStore()), destID)); err != nil {
+	if err := mux.Register(block_rpc.NewSRPCBlockStoreHandler(block_rpc_server.NewKeepingBlockStore(dest.GetBlockStore(), dest.GetRawBucket()), destID)); err != nil {
 		return nil, stats, errors.Wrap(err, "register destination block store rpc handler")
 	}
 

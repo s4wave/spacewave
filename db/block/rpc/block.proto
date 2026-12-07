@@ -175,6 +175,10 @@ message GetBlockExistsResponse {
 message GetBlockExistsBatchRequest {
   // Refs are the references to check.
   repeated .block.BlockRef refs = 1;
+  // Stored asks whether each block is stored, beneath any store that keeps
+  // blocks in memory until a commit lands them, rather than whether a read
+  // would find it. A proof that a block is stored sets it.
+  bool stored = 2;
 }
 
 // GetBlockExistsBatchResponse is the response to checking if blocks are in the store.

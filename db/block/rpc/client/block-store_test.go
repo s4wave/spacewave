@@ -8,6 +8,7 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/s4wave/spacewave/db/block"
+	block_mock "github.com/s4wave/spacewave/db/block/mock"
 	block_rpc "github.com/s4wave/spacewave/db/block/rpc"
 	block_rpc_server "github.com/s4wave/spacewave/db/block/rpc/server"
 	"github.com/s4wave/spacewave/db/tx"
@@ -423,6 +424,49 @@ func TestBlockStoreWritesSendBackground(t *testing.T) {
 		}
 		if !client.putRequest.GetPutOpts().GetSync() || opts.GetBackground() {
 			t.Fatal("PutBlock lost the caller's options or changed them in place")
+		}
+	}
+}
+
+// TestBlockStoreStoredViewSkipsKeptBlocks checks that the stored view of the
+// client reports a block the remote only keeps in memory as absent, while
+// reads still find it, both when the served store keeps blocks itself and
+// when the service names the store beneath one that hides it, as a cursor's
+// transaction store does.
+func TestBlockStoreStoredViewSkipsKeptBlocks(t *testing.T) {
+	ctx := t.Context()
+	for _, keeping := range []bool{false, true} {
+		inner := block_mock.NewMockStore(0)
+		pending := block.NewPendingStore(inner, 1<<20)
+		server := block_rpc_server.NewBlockStore(pending)
+		if keeping {
+			hidden := struct{ block.StoreOps }{pending}
+			server = block_rpc_server.NewKeepingBlockStore(hidden, inner)
+		}
+		store := NewBlockStore(&serverBlockStoreClient{server: server}, 0, false)
+
+		// Keep a block in memory only.
+		ref, _, err := pending.PutBlock(ctx, []byte("kept, not stored"), &block.PutOpts{RefsKnown: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if found, err := store.GetBlockExists(ctx, ref); err != nil || !found {
+			t.Fatalf("keeping %v: read view found kept block = %v, %v; want true", keeping, found, err)
+		}
+		stored := block.StoredStore(store)
+		if found, err := stored.GetBlockExists(ctx, ref); err != nil || found {
+			t.Errorf("keeping %v: stored view found kept block = %v, %v; want false", keeping, found, err)
+		}
+		if found, err := stored.GetBlockExistsBatch(ctx, []*block.BlockRef{ref}); err != nil || found[0] {
+			t.Errorf("keeping %v: stored batch found kept block = %v, %v; want false", keeping, found, err)
+		}
+
+		// Once stored, the stored view reports it.
+		if _, _, err := inner.PutBlock(ctx, []byte("kept, not stored"), nil); err != nil {
+			t.Fatal(err)
+		}
+		if found, err := stored.GetBlockExists(ctx, ref); err != nil || !found {
+			t.Errorf("keeping %v: stored view missed stored block = %v, %v; want true", keeping, found, err)
 		}
 	}
 }

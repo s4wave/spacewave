@@ -275,8 +275,21 @@ func (v *BlockStore) GetBlockExists(ctx context.Context, ref *block.BlockRef) (b
 
 // GetBlockExistsBatch requests a remote batch existence check.
 func (v *BlockStore) GetBlockExistsBatch(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
+	return v.existsBatch(ctx, refs, false)
+}
+
+// GetStoredStore returns the view of the remote store that reports a block
+// only once the remote stores it, beneath any store there that keeps blocks
+// in memory until a commit lands them.
+func (v *BlockStore) GetStoredStore() block.StoreOps {
+	return storedStore{v}
+}
+
+// existsBatch asks the remote store whether each block exists, or with stored
+// set, whether it is stored.
+func (v *BlockStore) existsBatch(ctx context.Context, refs []*block.BlockRef, stored bool) ([]bool, error) {
 	// Query the remote store for every requested block reference.
-	resp, err := v.client.GetBlockExistsBatch(ctx, &block_rpc.GetBlockExistsBatchRequest{Refs: refs})
+	resp, err := v.client.GetBlockExistsBatch(ctx, &block_rpc.GetBlockExistsBatchRequest{Refs: refs, Stored: stored})
 	if err != nil {
 		return nil, err
 	}
@@ -363,4 +376,43 @@ func responseError(errStr string, codes []srpc.ErrorCode) error {
 }
 
 // _ verifies the remote store contract.
-var _ block.StoreOps = (*BlockStore)(nil)
+// storedStore is the stored view of a BlockStore: its existence checks ask
+// the remote whether a block is stored. Other calls go to the BlockStore.
+type storedStore struct {
+	*BlockStore
+}
+
+// BeginReadOperation returns the stored view as the scoped read handle.
+func (s storedStore) BeginReadOperation(context.Context) (block.StoreOps, func(), error) {
+	return s, func() {}, nil
+}
+
+// GetBlockExists checks whether the remote stores the block.
+func (s storedStore) GetBlockExists(ctx context.Context, ref *block.BlockRef) (bool, error) {
+	found, err := s.existsBatch(ctx, []*block.BlockRef{ref.Clone()}, true)
+	if err != nil {
+		return false, err
+	}
+	return found[0], nil
+}
+
+// StatBlock reports a block the remote stores, with Size=-1 (unknown).
+// Returns nil, nil if the remote does not store it.
+func (s storedStore) StatBlock(ctx context.Context, ref *block.BlockRef) (*block.BlockStat, error) {
+	found, err := s.GetBlockExists(ctx, ref)
+	if err != nil || !found {
+		return nil, err
+	}
+	return &block.BlockStat{Ref: ref, Size: -1}, nil
+}
+
+// GetBlockExistsBatch checks whether the remote stores each block.
+func (s storedStore) GetBlockExistsBatch(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
+	return s.existsBatch(ctx, refs, true)
+}
+
+var (
+	_ block.StoreOps    = (*BlockStore)(nil)
+	_ block.KeepsBlocks = (*BlockStore)(nil)
+	_ block.StoreOps    = storedStore{}
+)
