@@ -47,6 +47,10 @@ import (
 //     memory to land in SetRoots while larger builds spill past the cap. A
 //     keeping stage's Sync stores its kept trees under the stage before it
 //     fences, so a durability fence never covers a block held only in memory.
+//   - Once the store's owner ends and calls SpillStages, every block written
+//     through an open keeping stage is stored under that stage, and the
+//     stage keeps nothing more, so a writer that references the stage's tree
+//     through another store over the same bucket references stored blocks.
 //   - A kept block's held refs, such as a cross-bucket root, keep what they
 //     reach as its child refs do: every walk follows both, so a root lands,
 //     and a sweep keeps, a kept block only a held ref reaches.
@@ -123,6 +127,13 @@ type PendingStore struct {
 	// forgets counts the sweeps that forgot a block and the RmBlock calls,
 	// each added before the blocks leave.
 	forgets atomic.Uint64
+	// stages are the open keeping stages, which SpillStages stores. Guarded
+	// by mtx.
+	stages map[*pendingStage]struct{}
+	// spilled stops every stage keeping its puts, once SpillStages ran. It is
+	// set under mtx, so a stage OpenStage registers under mtx is either in
+	// the set SpillStages reads or opened after it and keeps nothing.
+	spilled atomic.Bool
 }
 
 // NewPendingStore returns a PendingStore over inner that keeps at most
@@ -136,6 +147,7 @@ func NewPendingStore(inner StoreOps, maxBytes int) *PendingStore {
 		keptAt:   make(map[pendingKey]uint64),
 		stored:   make(map[pendingKey]struct{}),
 		pins:     make(map[*pendingPin]struct{}),
+		stages:   make(map[*pendingStage]struct{}),
 		maxBytes: maxBytes,
 	}
 }
@@ -931,12 +943,11 @@ func (s *PendingStore) unpin(p *pendingPin) {
 // with the kept blocks below them, so the move that later references the staged
 // tree stores nothing of it. With SetKeepStaged or SetKeepStagedMaxBytes on,
 // the writes are kept here while the bound allows using a lazy inner stage,
-// and spill to the inner stage past it.
+// and spill to the inner stage past it, or once SpillStages runs.
 func (s *PendingStore) OpenStage(ctx context.Context) (StoreOps, func(), error) {
 	// Use a lazy inner stage when keeping is enabled, so small builds open none.
 	maxStage := int(s.keepStagedMaxBytes.Load())
-	keep := s.keepStaged.Load() || maxStage > 0
-	if keep {
+	if s.keepStaged.Load() || maxStage > 0 {
 		lazy := &lazyStage{StoreOps: s.StoreOps}
 		ps := &pendingStage{
 			PendingStore:  s,
@@ -945,11 +956,17 @@ func (s *PendingStore) OpenStage(ctx context.Context) (StoreOps, func(), error) 
 			keep:          true,
 			maxStageBytes: maxStage,
 		}
-		return ps, func() {
-			ps.released.Store(true)
-			s.release(ps.hold)
-			lazy.end()
-		}, nil
+		if s.registerStage(ps) {
+			return ps, func() {
+				// Refuse later puts, leave the spill set, then end the holds.
+				ps.released.Store(true)
+				s.mtx.Lock()
+				delete(s.stages, ps)
+				s.mtx.Unlock()
+				s.release(ps.hold)
+				lazy.end()
+			}, nil
+		}
 	}
 
 	// Open an eager inner stage when staged writes store immediately.
@@ -963,6 +980,54 @@ func (s *PendingStore) OpenStage(ctx context.Context) (StoreOps, func(), error) 
 		s.release(ps.hold)
 		release()
 	}, nil
+}
+
+// registerStage adds the keeping stage p to the stages SpillStages stores, and
+// reports false, adding nothing, once SpillStages ran.
+func (s *PendingStore) registerStage(p *pendingStage) bool {
+	// Register unless a spill already ran, under the lock that orders both.
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	if s.spilled.Load() {
+		return false
+	}
+	s.stages[p] = struct{}{}
+	return true
+}
+
+// SpillStages stores the kept trees of every open keeping stage under the
+// stage's inner stage, and makes every stage OpenStage opens store its later
+// puts at once, as a stage without keeping does. The owner of the store calls it when it ends,
+// such as a Space run or the Engine of a LocalAuthority: a writer may still
+// hold a stage it opened here and reference the staged tree through another
+// store over the same bucket, such as the successor's, whose root move stores
+// only the blocks it keeps itself. After SpillStages the inner store holds
+// every block written through such a stage, under the stage until its
+// release, so that move references only stored blocks.
+//
+// A put in flight when it runs stores the blocks it kept itself: put keeps
+// under mtx and then reads spilled, which SpillStages sets under mtx before it
+// walks the stages' kept trees, so the walk or the put stores each block.
+// Cost: one inner put per open keeping stage of its unsynced kept trees, each
+// at most the stage's keep bound.
+func (s *PendingStore) SpillStages(ctx context.Context) error {
+	// Stop keeping, and take the open keeping stages.
+	s.mtx.Lock()
+	s.spilled.Store(true)
+	stages := make([]*pendingStage, 0, len(s.stages))
+	for p := range s.stages {
+		stages = append(stages, p)
+	}
+	s.mtx.Unlock()
+
+	// Store their kept trees, each under its own stage.
+	var first error
+	for _, p := range stages {
+		if err := p.storeUnsynced(ctx); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
 }
 
 // OpenDirectStage opens a non-keeping stage over the inner store so early

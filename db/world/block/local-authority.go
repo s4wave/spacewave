@@ -128,6 +128,18 @@ func (a *LocalAuthority) PendingStore() *block.PendingStore {
 	return a.pending
 }
 
+// SpillStages stores the kept trees of the stages open on the PendingStore this
+// authority created, as its Engine closes: a writer holding such a stage may
+// reference its tree through the Engine that succeeds this one, whose root
+// move stores only the blocks its own PendingStore keeps. A PendingStore
+// shared with another authority belongs to its creator, which spills it.
+func (a *LocalAuthority) SpillStages(ctx context.Context) error {
+	if !a.ownsPending {
+		return nil
+	}
+	return a.pending.SpillStages(ctx)
+}
+
 // Head reads the current head: one indexed root read, plus one block read
 // of the World root when the root moved since this authority last saw it.
 func (a *LocalAuthority) Head(ctx context.Context) (world.Head, error) {

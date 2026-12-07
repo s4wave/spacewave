@@ -2,6 +2,7 @@ package block
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"sync"
 	"sync/atomic"
@@ -80,8 +81,9 @@ func (p *pendingStage) putVerified(ctx context.Context, entries []*PutBatchEntry
 		return nil, ErrStageReleased
 	}
 
-	// Spill to the inner stage once this stage exceeds its per-stage byte cap.
-	keep := p.keep
+	// Spill to the inner stage once this stage exceeds its per-stage byte
+	// cap, or, for a stage OpenStage opened, once SpillStages ran.
+	keep := p.keep && (p.hold == nil || !p.spilled.Load())
 	if keep && p.maxStageBytes > 0 {
 		var batchBytes int64
 		for _, e := range entries {
@@ -104,7 +106,18 @@ func (p *pendingStage) putVerified(ctx context.Context, entries []*PutBatchEntry
 	if stored {
 		p.stored.Store(true)
 	}
-	return existed, err
+	if err != nil {
+		return nil, err
+	}
+
+	// Store what this put kept when SpillStages ran meanwhile, since its walk
+	// may have missed it.
+	if keep && p.hold != nil && p.spilled.Load() {
+		if err := p.storeUnsynced(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return existed, nil
 }
 
 // Sync stores the kept trees this stage holds under the inner stage, then
@@ -119,25 +132,39 @@ func (p *pendingStage) putVerified(ctx context.Context, entries []*PutBatchEntry
 // Cost: one inner put of the kept trees not stored by an earlier Sync, at most
 // the stage's keep bound.
 func (p *pendingStage) Sync(ctx context.Context) (bool, error) {
-	// Store the kept trees no earlier Sync stored.
+	if err := p.storeUnsynced(ctx); err != nil {
+		return false, err
+	}
+	return p.stage.Sync(ctx)
+}
+
+// storeUnsynced stores the kept trees this stage holds that no earlier call
+// stored under the inner stage, which then holds them until its release. A
+// released stage stores nothing: its writer no longer holds what it wrote.
+func (p *pendingStage) storeUnsynced(ctx context.Context) error {
+	// Store the kept trees no earlier call stored.
 	tree := p.unsynced()
-	if len(tree) != 0 {
-		p.stored.Store(true)
-		if _, err := p.stage.PutBlockBatch(ctx, tree); err != nil {
-			return false, err
+	if len(tree) == 0 {
+		return nil
+	}
+	p.stored.Store(true)
+	if _, err := p.stage.PutBlockBatch(ctx, tree); err != nil {
+		if p.released.Load() && errors.Is(err, ErrStageReleased) {
+			return nil
 		}
-		p.mtx.Lock()
-		if p.synced == nil {
-			p.synced = make(map[pendingKey]struct{}, len(tree))
-		}
-		for _, e := range tree {
-			p.synced[pendingKeyOf(e.Ref)] = struct{}{}
-		}
-		p.mtx.Unlock()
+		return err
 	}
 
-	// Fence the inner stage.
-	return p.stage.Sync(ctx)
+	// Record them, so a later call stores neither them nor their kept trees.
+	p.mtx.Lock()
+	if p.synced == nil {
+		p.synced = make(map[pendingKey]struct{}, len(tree))
+	}
+	for _, e := range tree {
+		p.synced[pendingKeyOf(e.Ref)] = struct{}{}
+	}
+	p.mtx.Unlock()
+	return nil
 }
 
 // unsynced returns the kept trees this stage holds that no Sync stored,

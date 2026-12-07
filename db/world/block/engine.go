@@ -1463,6 +1463,14 @@ func (e *Engine) Retire() error {
 	return e.Close()
 }
 
+// stageSpiller is an Authority whose PendingStore ends with its Engine, such
+// as a LocalAuthority's own.
+type stageSpiller interface {
+	// SpillStages stores the kept trees of the stages open on the
+	// PendingStore.
+	SpillStages(ctx context.Context) error
+}
+
 // Close releases root cursors and active transaction state owned by the engine.
 func (e *Engine) Close() error {
 	// A nil Engine owns nothing to release.
@@ -1563,6 +1571,14 @@ func (e *Engine) Close() error {
 		e.snapIdle.Wait()
 	}
 	e.snapMu.Unlock()
+
+	// Store the kept trees of the stages writers opened on the Authority's
+	// PendingStore, which a successor Engine does not see.
+	if spiller, ok := e.authority.(stageSpiller); ok {
+		if err := spiller.SpillStages(context.Background()); err != nil {
+			e.le.WithError(err).Warn("storing the kept trees of open stages failed")
+		}
+	}
 
 	// Release the deferred holds and the block-store authority only after
 	// every dependent user exits.

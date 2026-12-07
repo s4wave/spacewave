@@ -747,6 +747,56 @@ func TestPendingStorePinOutlivesLanding(t *testing.T) {
 	readable("after the pins end", false, "R", "C", "R2", "C2", "S")
 }
 
+// TestPendingStoreSpillStages tries to make a root move through a second
+// PendingStore over the same bucket reference a block that only the first
+// one's keeping stage holds in memory, as a writer does that holds a stage of
+// one Space run's engine and commits through the next run's: once the first
+// store's owner spills its stages, the move must land, a put through the
+// stage after the spill must be stored with it, and a collection after the
+// stage's release must free none of the tree the root holds.
+func TestPendingStoreSpillStages(t *testing.T) {
+	f := newVolumeFixture(t)
+	ctx := t.Context()
+	tr := pendingTree{}
+	first := block.NewPendingStore(f.store, 1<<20)
+	first.SetKeepStagedMaxBytes(1 << 20)
+
+	// A writer builds C and R through a keeping stage of the first store.
+	stage, release, err := first.OpenStage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	tr.add(t, "C")
+	tr.add(t, "R", "C")
+	if _, err := stage.PutBlockBatch(ctx, []*block.PutBatchEntry{tr["C"], tr["R"]}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Its owner ends, then the writer adds D through the same stage.
+	if err := first.SpillStages(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tr.add(t, "D", "R")
+	if _, err := stage.PutBlockBatch(ctx, []*block.PutBatchEntry{tr["D"]}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The writer moves a root onto D through a second store, then releases
+	// its stage. The collection keeps the whole tree.
+	second := block.NewPendingStore(f.store, 1<<20)
+	if err := second.SetRoots(ctx, nil, []block.NamedRoot{{Name: "spill", Ref: tr.ref("D")}}); err != nil {
+		t.Fatalf("move through the second store: %v", err)
+	}
+	release()
+	f.collect(t)
+	for _, name := range []string{"C", "R", "D"} {
+		if !f.stored(t, tr.ref(name)) {
+			t.Fatalf("block %s under the moved root was not stored", name)
+		}
+	}
+}
+
 // TestPendingStoreKeepsHeldRefs tries to make a PendingStore lose a kept block
 // that a parent reaches only through its held refs, as an ObjectRef into
 // another bucket holds its root: a root move onto the parent must store the

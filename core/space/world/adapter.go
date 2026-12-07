@@ -192,6 +192,13 @@ func (a *Adapter) Execute(ctx context.Context) error {
 		// Join every driver and voter call while retaining the body's claim.
 		stopBody()
 
+		// Store the kept trees of the stages writers still hold on the pages:
+		// a writer may reference one through the next run's engine, whose
+		// pages never kept it.
+		if err := a.pages.SpillStages(context.WithoutCancel(ctx)); err != nil {
+			a.le.WithError(err).Warn("storing the kept trees of open stages failed")
+		}
+
 		// Refuse new stores, cancel the running stores and drain their holds.
 		a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 			a.stopped = true
