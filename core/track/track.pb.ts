@@ -54,6 +54,17 @@ export interface GroupHeader {
    * codec that composes the track defines and checks it.
    */
   format?: Uint8Array
+  /**
+   * KeyEpoch identifies the Space key epoch that encrypted this group's frame
+   * payloads with ChaCha20-Poly1305 AEAD. Zero means unencrypted (transport-only).
+   */
+  keyEpoch?: bigint
+  /**
+   * SenderSalt is a random per-source 32-bit salt combined with each frame's
+   * frame_index to form the 96-bit AEAD nonce, preventing nonce reuse across
+   * source restarts within the same key epoch.
+   */
+  senderSalt?: number
 }
 
 export const GroupHeader: MessageType<GroupHeader> =
@@ -63,6 +74,8 @@ export const GroupHeader: MessageType<GroupHeader> =
       [1, 'subscription_id', 9],
       [2, 'group_sequence', 4],
       [3, 'format', 12],
+      [4, 'key_epoch', 4],
+      [5, 'sender_salt', 13],
     ],
   )
 
@@ -82,9 +95,15 @@ export interface Frame {
    */
   keyframe?: boolean
   /**
-   * Data is the coded unit in the group's format.
+   * Data is the coded unit in the group's format (or AEAD ciphertext when the
+   * group's key_epoch is non-zero).
    */
   data?: Uint8Array
+  /**
+   * FrameIndex is a monotonically increasing source-assigned counter per epoch
+   * used in the AEAD nonce and associated data when key_epoch is non-zero.
+   */
+  frameIndex?: bigint
 }
 
 export const Frame: MessageType<Frame> =
@@ -92,4 +111,5 @@ export const Frame: MessageType<Frame> =
     [1, 'captured_at', 11, 0, Timestamp.codec],
     [2, 'keyframe', 8],
     [3, 'data', 12],
+    [4, 'frame_index', 4],
   ])

@@ -130,6 +130,8 @@ func (s *Sender) Send(header *GroupHeader, frame *Frame) bool {
 				SubscriptionId: subscriptionID,
 				GroupSequence:  s.sequence,
 				Format:         header.GetFormat(),
+				KeyEpoch:       header.GetKeyEpoch(),
+				SenderSalt:     header.GetSenderSalt(),
 			}
 			s.group = group
 			s.keyRequested = false
@@ -197,6 +199,8 @@ func (s *Sender) runGroup(ctx context.Context, group *sendGroup, header *GroupHe
 							SubscriptionId: subscriptionID,
 							GroupSequence:  s.sequence,
 							Format:         hdr.GetFormat(),
+							KeyEpoch:       hdr.GetKeyEpoch(),
+							SenderSalt:     hdr.GetSenderSalt(),
 						}
 						s.group = nextGroup
 					}

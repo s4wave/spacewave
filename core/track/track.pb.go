@@ -56,6 +56,13 @@ type GroupHeader struct {
 	// picture's encoding and size. The track carries it without reading it; the
 	// codec that composes the track defines and checks it.
 	Format []byte `protobuf:"bytes,3,opt,name=format,proto3" json:"format,omitempty"`
+	// KeyEpoch identifies the Space key epoch that encrypted this group's frame
+	// payloads with ChaCha20-Poly1305 AEAD. Zero means unencrypted (transport-only).
+	KeyEpoch uint64 `protobuf:"varint,4,opt,name=key_epoch,json=keyEpoch,proto3" json:"keyEpoch,omitempty"`
+	// SenderSalt is a random per-source 32-bit salt combined with each frame's
+	// frame_index to form the 96-bit AEAD nonce, preventing nonce reuse across
+	// source restarts within the same key epoch.
+	SenderSalt uint32 `protobuf:"varint,5,opt,name=sender_salt,json=senderSalt,proto3" json:"senderSalt,omitempty"`
 }
 
 func (x *GroupHeader) Reset() {
@@ -85,6 +92,20 @@ func (x *GroupHeader) GetFormat() []byte {
 	return nil
 }
 
+func (x *GroupHeader) GetKeyEpoch() uint64 {
+	if x != nil {
+		return x.KeyEpoch
+	}
+	return 0
+}
+
+func (x *GroupHeader) GetSenderSalt() uint32 {
+	if x != nil {
+		return x.SenderSalt
+	}
+	return 0
+}
+
 // Frame carries one coded unit in the group's order.
 type Frame struct {
 	unknownFields []byte
@@ -93,8 +114,12 @@ type Frame struct {
 	// Keyframe marks a unit that needs only the group's format to decode. A
 	// group opens with a keyframe and continues with units that are not.
 	Keyframe bool `protobuf:"varint,2,opt,name=keyframe,proto3" json:"keyframe,omitempty"`
-	// Data is the coded unit in the group's format.
+	// Data is the coded unit in the group's format (or AEAD ciphertext when the
+	// group's key_epoch is non-zero).
 	Data []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	// FrameIndex is a monotonically increasing source-assigned counter per epoch
+	// used in the AEAD nonce and associated data when key_epoch is non-zero.
+	FrameIndex uint64 `protobuf:"varint,4,opt,name=frame_index,json=frameIndex,proto3" json:"frameIndex,omitempty"`
 }
 
 func (x *Frame) Reset() {
@@ -122,6 +147,13 @@ func (x *Frame) GetData() []byte {
 		return x.Data
 	}
 	return nil
+}
+
+func (x *Frame) GetFrameIndex() uint64 {
+	if x != nil {
+		return x.FrameIndex
+	}
+	return 0
 }
 
 func (m *Subscription) CloneVT() *Subscription {
@@ -162,6 +194,8 @@ func (m *GroupHeader) CloneVT() *GroupHeader {
 	r := new(GroupHeader)
 	r.SubscriptionId = m.SubscriptionId
 	r.GroupSequence = m.GroupSequence
+	r.KeyEpoch = m.KeyEpoch
+	r.SenderSalt = m.SenderSalt
 	r.Format = protobuf_go_lite.CloneBytes(m.Format)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -179,6 +213,7 @@ func (m *Frame) CloneVT() *Frame {
 	}
 	r := new(Frame)
 	r.Keyframe = m.Keyframe
+	r.FrameIndex = m.FrameIndex
 	r.CapturedAt = protobuf_go_lite.CloneVTValue(m.CapturedAt)
 	r.Data = protobuf_go_lite.CloneBytes(m.Data)
 	if len(m.unknownFields) > 0 {
@@ -243,6 +278,12 @@ func (this *GroupHeader) EqualVT(that *GroupHeader) bool {
 	if !protobuf_go_lite.EqualBytes(this.Format, that.Format) {
 		return false
 	}
+	if this.KeyEpoch != that.KeyEpoch {
+		return false
+	}
+	if this.SenderSalt != that.SenderSalt {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -267,6 +308,9 @@ func (this *Frame) EqualVT(that *Frame) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualBytes(this.Data, that.Data) {
+		return false
+	}
+	if this.FrameIndex != that.FrameIndex {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -375,6 +419,16 @@ func (x *GroupHeader) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("format")
 		s.WriteBytes(x.Format)
 	}
+	if x.KeyEpoch != 0 || s.HasField("keyEpoch") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("keyEpoch")
+		s.WriteUint64(x.KeyEpoch)
+	}
+	if x.SenderSalt != 0 || s.HasField("senderSalt") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("senderSalt")
+		s.WriteUint32(x.SenderSalt)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -401,6 +455,12 @@ func (x *GroupHeader) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "format":
 			s.AddField("format")
 			x.Format = s.ReadBytes()
+		case "key_epoch", "keyEpoch":
+			s.AddField("key_epoch")
+			x.KeyEpoch = s.ReadUint64()
+		case "sender_salt", "senderSalt":
+			s.AddField("sender_salt")
+			x.SenderSalt = s.ReadUint32()
 		}
 	})
 }
@@ -433,6 +493,11 @@ func (x *Frame) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("data")
 		s.WriteBytes(x.Data)
 	}
+	if x.FrameIndex != 0 || s.HasField("frameIndex") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("frameIndex")
+		s.WriteUint64(x.FrameIndex)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -463,6 +528,9 @@ func (x *Frame) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "data":
 			s.AddField("data")
 			x.Data = s.ReadBytes()
+		case "frame_index", "frameIndex":
+			s.AddField("frame_index")
+			x.FrameIndex = s.ReadUint64()
 		}
 	})
 }
@@ -570,6 +638,16 @@ func (m *GroupHeader) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.SenderSalt != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.SenderSalt))
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.KeyEpoch != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.KeyEpoch))
+		i--
+		dAtA[i] = 0x20
+	}
 	if len(m.Format) > 0 {
 		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Format)
 		i--
@@ -616,6 +694,11 @@ func (m *Frame) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.FrameIndex != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.FrameIndex))
+		i--
+		dAtA[i] = 0x20
 	}
 	if len(m.Data) > 0 {
 		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Data)
@@ -670,6 +753,8 @@ func (m *GroupHeader) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SubscriptionId)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.GroupSequence)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Format)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.KeyEpoch)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.SenderSalt)
 	n += len(m.unknownFields)
 	return n
 }
@@ -686,6 +771,7 @@ func (m *Frame) SizeVT() (n int) {
 	}
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Keyframe)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Data)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.FrameIndex)
 	n += len(m.unknownFields)
 	return n
 }
@@ -738,6 +824,14 @@ func (x *GroupHeader) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "format")
 		protobuf_go_lite.TextWriteBytes(&sb, x.Format)
 	}
+	if x.KeyEpoch != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key_epoch")
+		protobuf_go_lite.TextWriteUint(&sb, x.KeyEpoch)
+	}
+	if x.SenderSalt != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "sender_salt")
+		protobuf_go_lite.TextWriteUint(&sb, x.SenderSalt)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -762,6 +856,10 @@ func (x *Frame) MarshalProtoText() string {
 	if len(x.Data) != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "data")
 		protobuf_go_lite.TextWriteBytes(&sb, x.Data)
+	}
+	if x.FrameIndex != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "frame_index")
+		protobuf_go_lite.TextWriteUint(&sb, x.FrameIndex)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -913,6 +1011,24 @@ func (m *GroupHeader) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field KeyEpoch", wireType)
+			}
+			m.KeyEpoch = 0
+			m.KeyEpoch, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SenderSalt", wireType)
+			}
+			m.SenderSalt = 0
+			m.SenderSalt, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -986,6 +1102,15 @@ func (m *Frame) UnmarshalVT(dAtA []byte) error {
 				return fmt.Errorf("proto: wrong wireType = %d for field Data", wireType)
 			}
 			m.Data, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Data, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FrameIndex", wireType)
+			}
+			m.FrameIndex = 0
+			m.FrameIndex, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}

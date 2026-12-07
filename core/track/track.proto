@@ -25,6 +25,13 @@ message GroupHeader {
   // picture's encoding and size. The track carries it without reading it; the
   // codec that composes the track defines and checks it.
   bytes format = 3;
+  // KeyEpoch identifies the Space key epoch that encrypted this group's frame
+  // payloads with ChaCha20-Poly1305 AEAD. Zero means unencrypted (transport-only).
+  uint64 key_epoch = 4;
+  // SenderSalt is a random per-source 32-bit salt combined with each frame's
+  // frame_index to form the 96-bit AEAD nonce, preventing nonce reuse across
+  // source restarts within the same key epoch.
+  uint32 sender_salt = 5;
 }
 
 // Frame carries one coded unit in the group's order.
@@ -34,6 +41,10 @@ message Frame {
   // Keyframe marks a unit that needs only the group's format to decode. A
   // group opens with a keyframe and continues with units that are not.
   bool keyframe = 2;
-  // Data is the coded unit in the group's format.
+  // Data is the coded unit in the group's format (or AEAD ciphertext when the
+  // group's key_epoch is non-zero).
   bytes data = 3;
+  // FrameIndex is a monotonically increasing source-assigned counter per epoch
+  // used in the AEAD nonce and associated data when key_epoch is non-zero.
+  uint64 frame_index = 4;
 }

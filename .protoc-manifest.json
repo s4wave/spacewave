@@ -2049,7 +2049,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/track": {
-          "hash": "851b0364121c36b5da79da9dcd857ee3e7ffad62b20b9e4e1025af514ab1941b",
+          "hash": "7b610130afee2242b9d94b22696b92dff84edabd5d096b98c47b6fb240fa0fdd",
           "generatedFiles": [
             "core/track/track.pb.go",
             "core/track/track.pb.ts"
