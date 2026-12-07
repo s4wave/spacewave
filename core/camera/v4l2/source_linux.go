@@ -89,6 +89,11 @@ func (s *Source) initialize() error {
 	return nil
 }
 
+// Codec returns the negotiated capture codec.
+func (s *Source) Codec() frametrack.Codec {
+	return s.format.GetCodec()
+}
+
 // CanRequestKeyframe reports whether the device offers hardware keyframe control.
 func (s *Source) CanRequestKeyframe() bool {
 	return s.forceKeyframe
