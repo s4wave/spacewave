@@ -64,7 +64,18 @@ export async function appRequestHandler(
   for (const matchPrefix of BLDR_URI_PREFIXES) {
     if (reqPath.startsWith(matchPrefix)) {
       console.log(`appRequestHandler: forwarding Bldr request: ${reqPath}`)
-      const response = await swFetch(req, extractWebDocumentClientId(req))
+      let response: GlobalResponse
+      try {
+        response = await swFetch(req, extractWebDocumentClientId(req))
+      } catch (err) {
+        console.warn(`appRequestHandler: Bldr request failed: ${reqPath}`, err)
+        throw err
+      }
+      if (!response.ok) {
+        console.warn(
+          `appRequestHandler: Bldr request answered ${response.status}: ${reqPath}`,
+        )
+      }
       return withElectronAppResponseHeaders(response, runtimeFetchSource)
     }
   }

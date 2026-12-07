@@ -56,6 +56,9 @@ type Harness struct {
 
 	pw      *playwright.Playwright
 	browser playwright.Browser
+
+	// watched holds the renderer pages whose failures reach the log.
+	watched map[playwright.Page]struct{}
 }
 
 // Boot starts Bldr's current desktop runtime and waits until Electron exposes
@@ -283,6 +286,7 @@ func (h *Harness) WaitForPage(ctx context.Context) (playwright.Page, error) {
 					continue
 				}
 				if strings.HasPrefix(page.URL(), "app://") && pageContextReady(page) {
+					h.watchPage(page)
 					return page, nil
 				}
 			}
@@ -295,6 +299,74 @@ func (h *Harness) WaitForPage(ctx context.Context) (playwright.Page, error) {
 		case <-ticker.C:
 		}
 	}
+}
+
+// watchPage logs the renderer page's failed requests, failed responses with
+// their body, console errors and warnings, web-view module recovery lines and
+// uncaught errors, once per page. The desktop serves app:// through the
+// main-process protocol handler, so these are the only record of what the
+// renderer received.
+func (h *Harness) watchPage(page playwright.Page) {
+	// Watch each page once.
+	if _, ok := h.watched[page]; ok {
+		return
+	}
+	if h.watched == nil {
+		h.watched = make(map[playwright.Page]struct{})
+	}
+	h.watched[page] = struct{}{}
+	le := h.le.WithField("desktop", true)
+
+	// Log the renderer's failures and the web-view boundary's recovery steps.
+	page.OnConsole(func(msg playwright.ConsoleMessage) {
+		text := msg.Text()
+		switch {
+		case msg.Type() == "error":
+			le.WithField("type", "error").Warn(text)
+		case msg.Type() == "warning", strings.HasPrefix(text, "web-view"):
+			le.WithField("type", msg.Type()).Info(text)
+		}
+	})
+	page.OnPageError(func(err error) {
+		le.WithError(err).Warn("renderer page error")
+	})
+	page.OnRequestFailed(func(req playwright.Request) {
+		fields := logrus.Fields{"url": req.URL(), "resource": req.ResourceType()}
+		if err := req.Failure(); err != nil {
+			fields["failure"] = err.Error()
+		}
+		le.WithFields(fields).Warn("renderer request failed")
+	})
+	page.OnResponse(func(resp playwright.Response) {
+		if resp.Status() < 400 {
+			return
+		}
+		fields := logrus.Fields{"url": resp.URL(), "status": resp.Status()}
+		for key, value := range resp.Headers() {
+			if strings.HasPrefix(key, "x-bldr-") {
+				fields[key] = value
+			}
+		}
+		// Reading the body waits on the driver, which delivers this event, so
+		// it runs apart from the event.
+		go func() {
+			body, err := resp.Text()
+			if err != nil {
+				fields["body-error"] = err.Error()
+			} else {
+				fields["body"] = truncateLog(body, 512)
+			}
+			le.WithFields(fields).Warn("renderer response failed")
+		}()
+	})
+}
+
+// truncateLog shortens s to at most n bytes for a log field.
+func truncateLog(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "..."
 }
 
 // AppPages returns the renderer pages visible through the CDP driver.
