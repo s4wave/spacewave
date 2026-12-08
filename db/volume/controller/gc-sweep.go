@@ -26,6 +26,11 @@ type storageMaintainer interface {
 	Maintenance(ctx context.Context) error
 }
 
+// frontProveBurst bounds how long runGCSweep bursts ProveFront calls while
+// forward progress continues before yielding back to Collect for live netting
+// and frees.
+const frontProveBurst = 5 * time.Second
+
 // runGCSweep runs the periodic collection goroutine. It waits for the volume
 // to become ready, then collects on each interval, at once while a pass stops
 // with work left, and at once when the volume enters its disk reserve.
@@ -112,17 +117,26 @@ func (c *Controller) runGCSweep(ctx context.Context) error {
 		}
 
 		// Prove the front online while it holds the flip and the switch is on.
+		// Burst up to frontProveBurst while blocks are being proved so large
+		// fronts drain without stalling behind Collect scans on every batch,
+		// while still returning to Collect for live netting and frees.
 		proving := false
 		if prover, ok := vol.(volume.FrontProver); ok && hold.hold == block_gc.FlipHoldFront && refscan.FrontProve() {
-			proof, err := prover.ProveFront(ctx)
-			switch {
-			case err != nil && ctx.Err() != nil:
-				return ctx.Err()
-			case err != nil:
-				c.le.WithError(err).Warn("gc front proof failed")
-			default:
+			burstEnd := time.Now().Add(frontProveBurst)
+			for {
+				proof, err := prover.ProveFront(ctx)
+				if err != nil {
+					if ctx.Err() != nil {
+						return ctx.Err()
+					}
+					c.le.WithError(err).Warn("gc front proof failed")
+					break
+				}
 				report.addProof(&proof)
 				proving = proof.Proved != 0 || proof.Next != nil
+				if proof.Proved == 0 || proof.Next == nil || time.Now().After(burstEnd) {
+					break
+				}
 			}
 		}
 		if res.Underflows != 0 {

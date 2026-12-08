@@ -1,10 +1,24 @@
 package block_gc
 
 import (
+	"bytes"
 	"context"
+	"runtime"
+	"sync/atomic"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/s4wave/spacewave/db/block"
 )
+
+// frontProofChunk bounds how many front blocks one worker reads in a single
+// batch snapshot before decoding and proving them in parallel.
+const frontProofChunk = 32
+
+// frontProofMaxWorkers caps how many background workers ProveFront runs so
+// online proving gets NVMe queue depth and multi-core decryption without
+// crowding foreground work.
+const frontProofMaxWorkers = 8
 
 // ProveFunc proves the child list of one block from its stored bytes data,
 // given the refs its stored list names, listed, and whether it has a list,
@@ -40,6 +54,59 @@ type FrontProof struct {
 	Next []byte
 }
 
+// frontProofOutcome holds one block's read and proof result from a worker.
+type frontProofOutcome struct {
+	absent   bool
+	proved   bool
+	unproved bool
+	listed   []*block.BlockRef
+	named    []*block.BlockRef
+}
+
+// readFrontBatch reads up to limit front block refs starting at from in slices
+// of sliceRecords keys, returning the refs and the key to resume at (nil when
+// the front's end was reached).
+func (r *ListRebuild) readFrontBatch(ctx context.Context, from []byte, limit uint64) ([]*block.BlockRef, []byte, error) {
+	// Return early when no blocks are requested.
+	if limit == 0 {
+		return nil, from, nil
+	}
+
+	// Scan front keys in slices until limit is reached or the front ends.
+	var refs []*block.BlockRef
+	for uint64(len(refs)) < limit {
+		need := min(limit-uint64(len(refs)), uint64(sliceRecords))
+		var next []byte
+		var keys [][]byte
+		err := r.store.View(ctx, func(rec *Records) error {
+			next, keys = nil, keys[:0]
+			return rec.scan(ctx, rec.key(kindFront), from, func(key []byte, _ func() ([]byte, error)) (bool, error) {
+				if uint64(len(keys)) == need {
+					next = bytes.Clone(key)
+					return false, nil
+				}
+				keys = append(keys, bytes.Clone(key))
+				return true, nil
+			})
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, key := range keys {
+			ref, _, err := ParseBlockKey(key)
+			if err != nil {
+				return nil, nil, err
+			}
+			refs = append(refs, ref)
+		}
+		if next == nil || uint64(len(refs)) == limit {
+			return refs, next, nil
+		}
+		from = next
+	}
+	return refs, nil, nil
+}
+
 // ProveFront proves, with prove, the lists of up to limit blocks on the front
 // from the front key from on, reading each from blocks, and writes each
 // proven list as Verify does, then flushes. It is the settle's online backstop
@@ -53,10 +120,11 @@ type FrontProof struct {
 // the stored list lacks is read through the full read chain before the flip. A block prove cannot prove, and one the Volume
 // does not store, stays on the front and holds the flip.
 //
-// The reads run outside any transaction and the writes in the rebuild's
-// batches, which take background admission, so a writer waits behind at most
-// one batch. Resume at FrontProof.Next so blocks prove keeps refusing do not
-// starve the rest of the front.
+// The reads and proofs run in bounded parallel chunks outside any write
+// transaction, and the writes run in the rebuild's batches, which take
+// background admission, so a writer waits behind at most one batch. Resume at
+// FrontProof.Next so blocks prove keeps refusing do not starve the rest of
+// the front.
 func (r *ListRebuild) ProveFront(
 	ctx context.Context,
 	blocks StoredBlockReader,
@@ -64,41 +132,104 @@ func (r *ListRebuild) ProveFront(
 	from []byte,
 	limit uint64,
 ) (FrontProof, error) {
-	// Read and prove each front block from from on.
-	var res FrontProof
-	next, err := r.eachFront(ctx, from, func(ref *block.BlockRef) (bool, error) {
-		// Stop at the limit, declining this block.
-		if res.Read+res.Absent == limit {
-			return false, nil
-		}
+	// Read up to limit front keys and the resume key.
+	refs, next, err := r.readFrontBatch(ctx, from, limit)
+	if err != nil || len(refs) == 0 {
+		return FrontProof{Next: next}, err
+	}
 
-		// Read the stored bytes and list.
-		stored, err := blocks.GetStoredBlock(ctx, ref)
-		if err != nil {
-			return false, err
-		}
-		if stored == nil {
+	// Read stored blocks in batched chunks and prove them in parallel.
+	outcomes := make([]frontProofOutcome, len(refs))
+	batcher, hasBatcher := blocks.(block.StoredBlockBatcher)
+	workers := min(max(runtime.GOMAXPROCS(0), 1), frontProofMaxWorkers)
+	if chunks := (len(refs) + frontProofChunk - 1) / frontProofChunk; chunks < workers {
+		workers = chunks
+	}
+	var cursor atomic.Int64
+	eg, egCtx := errgroup.WithContext(ctx)
+	for range workers {
+		eg.Go(func() error {
+			fetched := make([]*block.StoredBlock, frontProofChunk)
+			for {
+				if egCtx.Err() != nil {
+					return egCtx.Err()
+				}
+				lo := int(cursor.Add(frontProofChunk) - frontProofChunk)
+				if lo >= len(refs) {
+					return nil
+				}
+				hi := min(lo+frontProofChunk, len(refs))
+				chunk := refs[lo:hi]
+				buf := fetched[:len(chunk)]
+				clear(buf)
+
+				// Fetch the chunk in one batch snapshot when supported.
+				if hasBatcher {
+					if err := batcher.GetStoredBlockBatch(egCtx, chunk, func(i int, stored *block.StoredBlock, err error) error {
+						if err != nil {
+							return err
+						}
+						buf[i] = stored
+						return nil
+					}); err != nil {
+						return err
+					}
+				} else {
+					for i, ref := range chunk {
+						stored, err := blocks.GetStoredBlock(egCtx, ref)
+						if err != nil {
+							return err
+						}
+						buf[i] = stored
+					}
+				}
+
+				// Prove each stored block outside the read snapshot.
+				for i, stored := range buf {
+					if stored == nil {
+						outcomes[lo+i].absent = true
+						continue
+					}
+					named, ok, err := prove(egCtx, chunk[i], stored.Data, stored.Refs, stored.RefsSource.Recorded())
+					if err != nil {
+						return err
+					}
+					if !ok {
+						outcomes[lo+i].unproved = true
+						continue
+					}
+					outcomes[lo+i] = frontProofOutcome{
+						proved: true,
+						listed: stored.Refs,
+						named:  named,
+					}
+				}
+			}
+		})
+	}
+	if err := eg.Wait(); err != nil {
+		return FrontProof{}, err
+	}
+
+	// Tally the outcomes and queue the proved lists in key order.
+	res := FrontProof{Next: next}
+	for i, o := range outcomes {
+		if o.absent {
 			res.Absent++
-			return true, nil
+			continue
 		}
 		res.Read++
-
-		// Prove the list from the bytes.
-		named, ok, err := prove(ctx, ref, stored.Data, stored.Refs, stored.RefsSource.Recorded())
-		if err != nil {
-			return false, err
-		}
-		if !ok {
+		if o.unproved {
 			res.Unproved++
-			return true, nil
+			continue
 		}
-		res.Proved++
-		return true, r.VerifyNamedAs(ctx, ref, stored.Refs, named, "front proof")
-	})
-	if err != nil {
-		return res, err
+		if o.proved {
+			res.Proved++
+			if err := r.VerifyNamedAs(ctx, refs[i], o.listed, o.named, "front proof"); err != nil {
+				return res, err
+			}
+		}
 	}
-	res.Next = next
 	res.Rebuild, err = r.Flush(ctx)
 	return res, err
 }

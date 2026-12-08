@@ -10,7 +10,7 @@ import (
 )
 
 // unrefCandidates bounds the front entries one reference scan settles.
-const unrefCandidates = 4096
+const unrefCandidates = 65536
 
 // unrefHeldCap bounds the walk-referenced absent entries remembered across
 // scans so a Volume with tens of thousands of absent entries still drains.

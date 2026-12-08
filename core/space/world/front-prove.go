@@ -3,6 +3,7 @@ package space_world
 import (
 	"context"
 	"slices"
+	"sync/atomic"
 
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/s4wave/spacewave/core/sobject"
@@ -95,14 +96,28 @@ func NewFrontProver(
 		return nil, nil
 	}
 
-	// Prove with the first transform that decodes the block. A transformer
-	// may decode in place, so each reads a copy.
+	// Prove with the first transform that decodes the block, trying the last
+	// matching transform first to avoid repeated failed decryptions on
+	// multi-Space Volumes. A transformer may decode in place, so each reads a
+	// copy.
+	var lastHit atomic.Int32
 	return func(_ context.Context, _ *block.BlockRef, data []byte, listed []*block.BlockRef, hasList bool) ([]*block.BlockRef, bool, error) {
-		for _, xfrm := range xfrms {
+		hint := int(lastHit.Load())
+		if hint >= 0 && hint < len(xfrms) {
+			if hits, opaque, err := refscan.Read(xfrms[hint], slices.Clone(data)); err == nil {
+				outside, cause := refscan.Prove(xfrms[hint], hits, opaque, listed, hasList)
+				return refscan.HitRefs(outside), cause == "", nil
+			}
+		}
+		for i, xfrm := range xfrms {
+			if i == hint {
+				continue
+			}
 			hits, opaque, err := refscan.Read(xfrm, slices.Clone(data))
 			if err != nil {
 				continue
 			}
+			lastHit.Store(int32(i))
 			outside, cause := refscan.Prove(xfrm, hits, opaque, listed, hasList)
 			return refscan.HitRefs(outside), cause == "", nil
 		}

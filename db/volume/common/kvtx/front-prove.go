@@ -9,10 +9,10 @@ import (
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
 )
 
-// frontProofLimit bounds the front blocks one ProveFront call reads, so a
-// collection loop that alternates passes and proofs reaches its next pass
-// within about a second.
-const frontProofLimit = 1024
+// frontProofLimit bounds the front blocks one ProveFront call reads, matching
+// listRebuildBatch so each call flushes one full rebuild batch while still
+// letting a collection loop return to live netting and frees between bursts.
+const frontProofLimit = 4096
 
 // frontProvers holds the provers of the Volume's settle front and where the
 // next proof resumes. Each registered opener builds a block_gc.ProveFunc for
