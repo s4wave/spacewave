@@ -481,10 +481,13 @@ func (c *Collector) settle(ctx context.Context, past func() bool, res *CollectRe
 
 	// Take the free-proven entries off the front, resuming where the last
 	// pass stopped, while an event since the last whole scan could let a pop
-	// succeed, as frontIdle describes. Then try the flip, which reads the
-	// whole front itself.
-	if more, err := c.scanFront(ctx, state, past, res); err != nil || more {
-		return more, err
+	// succeed, as frontIdle describes. Skip starting a new front scan while
+	// a reference scan is already in progress so continuous wakes or damaged
+	// entries do not starve settleUnreferenced between passes.
+	if c.unref.phase == unrefIdle {
+		if more, err := c.scanFront(ctx, state, past, res); err != nil || more {
+			return more, err
+		}
 	}
 
 	// Settle the unborn entries the scan kept at one holder, which no count

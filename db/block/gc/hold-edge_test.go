@@ -531,5 +531,80 @@ func TestUnrefScanMissedStillReportsFlipHold(t *testing.T) {
 	}
 }
 
+// TestUnrefScanNotPreemptedByFrontWake verifies that once a reference scan is
+// in progress (unref.phase != unrefIdle), a front wake (such as an unborn push)
+// does not restart scanFront and starve settleUnreferenced from finishing.
+func TestUnrefScanNotPreemptedByFrontWake(t *testing.T) {
+	// Set up an adopted Open format 13 store with an absent front entry.
+	ctx := t.Context()
+	st := newHeldTestStore()
+	parent, err := block.BuildBlockRef([]byte("unref-preempt-parent"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := block.BuildBlockRef([]byte("unref-preempt-foreign"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fkey := BlockKey(foreign)
+
+	err = st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		state := &LivenessState{
+			Adoption:                   Adoption_ADOPTION_ADOPTED,
+			AdoptAtUnixMilli:           time.Now().Add(-time.Hour).UnixMilli(),
+			Generation:                 Generation_GENERATION_OPEN,
+			GenerationVerifierRevision: ListVerifierRevision,
+			Frees:                      true,
+			OpenEpoch:                  1,
+			HeldUpgrade:                &HeldUpgrade{Done: true, Generation: Generation_GENERATION_OPEN},
+		}
+		if err := rec.SetState(ctx, state); err != nil {
+			return err
+		}
+		if err := rec.PutEdges(ctx, parent, nil, []*block.BlockRef{foreign}); err != nil {
+			return err
+		}
+		if err := rec.SetRoot(ctx, "b", "r", heldRootEntry(BlockKey(parent), "")); err != nil {
+			return err
+		}
+		if err := rec.SetHolders(ctx, foreign, 2, 0); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindUnmarked), nil); err != nil {
+			return err
+		}
+		return rec.addFront(ctx, fkey)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a reference scan already in progress while a front wake is set.
+	col := NewCollector(st, CollectorOptions{
+		Frees: true,
+		Grace: time.Millisecond,
+	})
+	col.seeded = true
+	col.frontIdle = true
+	col.frontWoke = true
+	col.unref.offer(fkey)
+	col.unref.keys = [][]byte{fkey}
+	col.unref.phase = unrefMarking
+	col.unref.token = []byte("test-token")
+
+	// Collect must finish the in-progress reference scan without scanning the
+	// front first.
+	res, err := col.Collect(ctx)
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if res.FrontScanned != 0 {
+		t.Fatalf("expected FrontScanned=0 while unrefScan is in progress, got %d", res.FrontScanned)
+	}
+	if res.ForeignConverted != 1 {
+		t.Fatalf("expected ForeignConverted=1, got %d", res.ForeignConverted)
+	}
+}
+
 var _ Store = (*heldTestStore)(nil)
 var _ kvtx.Store = (*store_inmem.Store)(nil)
