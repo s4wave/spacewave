@@ -18,6 +18,7 @@ import (
 	storage_volume "github.com/s4wave/spacewave/bldr/storage/volume"
 	"github.com/s4wave/spacewave/core/bstore"
 	provider "github.com/s4wave/spacewave/core/provider"
+	"github.com/s4wave/spacewave/core/provider/accountsettings"
 	provider_gccleanup "github.com/s4wave/spacewave/core/provider/gccleanup"
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
@@ -49,6 +50,8 @@ type ProviderAccount struct {
 	vol volume.Volume
 	// lifecycleCtx ends when the provider account loses its final reference.
 	lifecycleCtx context.Context
+	// accountSettingsStore shares one AccountSettings mount across callers.
+	accountSettingsStore *accountsettings.Store
 
 	// bstores contains the set of mounted block stores.
 	bstores *keyed.KeyedRefCount[string, *bstoreTracker]
@@ -237,6 +240,7 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 		le:           le,
 		lifecycleCtx: ctx,
 	}
+	providerAcc.accountSettingsStore = accountsettings.NewStore(providerAcc)
 
 	// Build the block store, shared object and session trackers.
 	providerAcc.bstores = keyed.NewKeyedRefCountWithLogger(

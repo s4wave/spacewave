@@ -5,9 +5,15 @@ import (
 
 	"github.com/pkg/errors"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
+	"github.com/s4wave/spacewave/core/provider/accountsettings"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/sobject"
 )
+
+// GetAccountSettingsStore returns the account's shared AccountSettings Store.
+func (a *ProviderAccount) GetAccountSettingsStore() *accountsettings.Store {
+	return a.accountSettingsStore
+}
 
 // ensureAccountSettingsSharedObject ensures the account settings shared object
 // exists in the cloud for this account.

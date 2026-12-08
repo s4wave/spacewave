@@ -6,12 +6,18 @@ import (
 	"github.com/aperturerobotics/util/ulid"
 	"github.com/pkg/errors"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
+	"github.com/s4wave/spacewave/core/provider/accountsettings"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/kvtx"
 )
 
 // accountSettingsBindingPurpose identifies the local account-settings binding.
 const accountSettingsBindingPurpose = "account-settings"
+
+// GetAccountSettingsStore returns the account's shared AccountSettings Store.
+func (a *ProviderAccount) GetAccountSettingsStore() *accountsettings.Store {
+	return a.accountSettingsStore
+}
 
 // GetAccountSettingsRef returns the bound account settings SharedObjectRef.
 func (a *ProviderAccount) GetAccountSettingsRef(ctx context.Context) (*sobject.SharedObjectRef, error) {

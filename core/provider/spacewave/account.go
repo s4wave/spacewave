@@ -16,6 +16,7 @@ import (
 	storage_volume "github.com/s4wave/spacewave/bldr/storage/volume"
 	"github.com/s4wave/spacewave/core/bstore"
 	provider "github.com/s4wave/spacewave/core/provider"
+	"github.com/s4wave/spacewave/core/provider/accountsettings"
 	provider_gccleanup "github.com/s4wave/spacewave/core/provider/gccleanup"
 	"github.com/s4wave/spacewave/core/provider/spacewave/accountstatus"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
@@ -60,6 +61,8 @@ type ProviderAccount struct {
 	accountID string
 	// vol is the parent volume for storage for the account.
 	vol volume.Volume
+	// accountSettingsStore shares one AccountSettings mount across callers.
+	accountSettingsStore *accountsettings.Store
 	// entityCli is the entity client for registration flows.
 	entityCli *EntityClient
 	// sessionClient is the session client for authenticated API.
@@ -388,6 +391,7 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 		soListCtr:      t.p.getSOListCtr(t.accountID),
 		entityKeyStore: entityKeyStore,
 	}
+	acc.accountSettingsStore = accountsettings.NewStore(acc)
 
 	// Wire the session client, Self-Enrollment state and SharedObject list.
 	acc.selfEnrollmentRun = newSelfEnrollmentRunState(acc)
