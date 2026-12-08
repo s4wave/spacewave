@@ -30,9 +30,6 @@ import (
 	worker_controller "github.com/s4wave/spacewave/forge/worker/controller"
 	"github.com/s4wave/spacewave/net/peer"
 	peer_controller "github.com/s4wave/spacewave/net/peer/controller"
-	os_image_build "github.com/s4wave/spacewave/os/image/build"
-	os_image_sign "github.com/s4wave/spacewave/os/image/sign"
-	os_release_publish "github.com/s4wave/spacewave/os/release/publish"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_process "github.com/s4wave/spacewave/sdk/process"
 	"github.com/s4wave/spacewave/sdk/world/objecttype"
@@ -251,14 +248,15 @@ func (r *forgeWorkerResource) Execute(
 	}
 	defer peerRelease()
 
-	// Register forge controller factories so the WorkerController can start
-	// them via LoadControllerWithConfig directives.
-	//
-	// Space-aware exec handler bridge factories are included so the execution
+	// Build the Space-aware exec handler bridge factories, so the execution
 	// controller dispatches to SpaceExecRegistry handlers. The plugin bridge
 	// receives the bus so it can load plugin-owned exec services.
 	execRegistry := space_exec.NewDefaultRegistryWithBus(r.b)
 	bridgeFactories := space_exec.BridgeFactories(execRegistry)
+
+	// Collect the forge controller factories the WorkerController starts via
+	// LoadControllerWithConfig directives. Native builds add the OS image
+	// factories.
 	forgeFactories := []controller.Factory{
 		cluster_controller.NewFactory(r.b),
 		task_controller.NewFactory(r.b),
@@ -268,11 +266,11 @@ func (r *forgeWorkerResource) Execute(
 		forge_lib_skiffos.NewFactory(),
 		forge_lib_skiffos_audit.NewFactory(),
 		forge_lib_skiffos_update.NewFactory(),
-		os_image_build.NewFactory(),
-		os_image_sign.NewFactory(r.b),
-		os_release_publish.NewFactory(),
 		forge_lib_util_presence.NewFactory(r.b),
 	}
+	forgeFactories = append(forgeFactories, osImageFactories(r.b)...)
+
+	// Register the forge and bridge factories on the bus.
 	sr := static.NewResolver(append(forgeFactories, bridgeFactories...)...)
 	resolverCtrl := resolver_ctrl.NewController(le, r.b, sr)
 	resolverRelease, err := r.b.AddController(ctx, resolverCtrl, nil)
