@@ -33,10 +33,12 @@ func equalSessionPresentationReconcileState(
 // buildSessionPresentationReconcileStateLocked builds the desired reconcile
 // target. Must be called within an accountBcast HoldLock scope.
 func (a *ProviderAccount) buildSessionPresentationReconcileStateLocked() *sessionPresentationReconcileState {
+	// Wait for the authoritative session list.
 	if !a.state.sessionsValid {
 		return nil
 	}
 
+	// Reconcile only an account that may write cloud objects.
 	info := a.state.info
 	if info == nil {
 		return nil
@@ -45,6 +47,7 @@ func (a *ProviderAccount) buildSessionPresentationReconcileStateLocked() *sessio
 		return nil
 	}
 
+	// Find the account settings binding, and wait until it is ready.
 	var soID string
 	for _, binding := range info.GetAccountSobjectBindings() {
 		if binding.GetPurpose() != account_settings.BindingPurpose {
@@ -61,6 +64,7 @@ func (a *ProviderAccount) buildSessionPresentationReconcileStateLocked() *sessio
 		return nil
 	}
 
+	// Collect the live session peer IDs, sorted.
 	peerIDs := make([]string, 0, len(a.state.sessions))
 	for _, row := range a.state.sessions {
 		peerID := row.GetPeerId()
@@ -91,6 +95,7 @@ func (a *ProviderAccount) runSessionPresentationReconcile(
 	ctx context.Context,
 	state *sessionPresentationReconcileState,
 ) error {
+	// Skip an empty target and an account that may not write cloud objects.
 	if state == nil || state.accountSettingsSOID == "" {
 		return nil
 	}
@@ -98,11 +103,8 @@ func (a *ProviderAccount) runSessionPresentationReconcile(
 		return nil
 	}
 
-	so, relSO, err := a.MountSharedObject(
-		ctx,
-		a.buildSharedObjectRef(state.accountSettingsSOID),
-		nil,
-	)
+	// Mount the account settings; a terminal mount error ends this target.
+	so, relSO, err := a.mountAccountSettingsWhenUnlocked(ctx, state.accountSettingsSOID)
 	if err != nil {
 		if isTerminalSharedObjectMountError(err) {
 			a.le.WithError(err).
@@ -114,10 +116,39 @@ func (a *ProviderAccount) runSessionPresentationReconcile(
 	}
 	defer relSO()
 
+	// Remove the presentations of Sessions that are no longer live.
 	if err := a.reconcileSessionPresentationState(ctx, so, state); err != nil {
 		return errors.Wrap(err, "reconcile session presentation state")
 	}
 	return nil
+}
+
+// mountAccountSettingsWhenUnlocked mounts the account settings shared object.
+// A session on a new device cannot open it until the account's entity key is
+// unlocked, which is a state to wait in rather than a failure to retry: it
+// waits for the entity key store to change, then mounts once more. The watch
+// is taken before each mount, so an unlock that lands between a refused mount
+// and the wait still wakes it.
+func (a *ProviderAccount) mountAccountSettingsWhenUnlocked(
+	ctx context.Context,
+	soID string,
+) (sobject.SharedObject, func(), error) {
+	ref := a.buildSharedObjectRef(soID)
+	for {
+		var keysChanged <-chan struct{}
+		if store := a.GetEntityKeyStore(); store != nil {
+			_, keysChanged = store.WatchUnlockedCount()
+		}
+		so, rel, err := a.MountSharedObject(ctx, ref, nil)
+		if keysChanged == nil || !errors.Is(err, sobject.ErrSharedObjectRecoveryCredentialRequired) {
+			return so, rel, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, nil, context.Canceled
+		case <-keysChanged:
+		}
+	}
 }
 
 // reconcileSessionPresentationState removes mirrored session rows missing from
@@ -127,11 +158,13 @@ func (a *ProviderAccount) reconcileSessionPresentationState(
 	so sobject.SharedObject,
 	state *sessionPresentationReconcileState,
 ) error {
+	// Read the mirrored presentations.
 	presentationPeerIDs, err := getSessionPresentationPeerIDs(ctx, so)
 	if err != nil {
 		return err
 	}
 
+	// Remove each presentation whose Session is no longer live.
 	orphanedPeerIDs := buildOrphanedSessionPresentationPeerIDs(
 		presentationPeerIDs,
 		state.liveSessionPeerIDs,
@@ -183,10 +216,12 @@ func buildOrphanedSessionPresentationPeerIDs(
 	presentationPeerIDs []string,
 	liveSessionPeerIDs []string,
 ) []string {
+	// An empty presentation list has no orphans.
 	if len(presentationPeerIDs) == 0 {
 		return nil
 	}
 
+	// Index the live Session peer IDs.
 	live := make(map[string]struct{}, len(liveSessionPeerIDs))
 	for _, peerID := range liveSessionPeerIDs {
 		if peerID == "" {
@@ -195,6 +230,7 @@ func buildOrphanedSessionPresentationPeerIDs(
 		live[peerID] = struct{}{}
 	}
 
+	// Keep each presentation peer ID missing from the live set, sorted.
 	orphaned := make([]string, 0, len(presentationPeerIDs))
 	for _, peerID := range presentationPeerIDs {
 		if peerID == "" {
