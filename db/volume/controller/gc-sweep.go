@@ -116,12 +116,15 @@ func (c *Controller) runGCSweep(ctx context.Context) error {
 			hold.log(c.le, now)
 		}
 
-		// Prove the front online while it holds the flip and the switch is on.
-		// Burst up to frontProveBurst while blocks are being proved so large
-		// fronts drain without stalling behind Collect scans on every batch,
-		// while still returning to Collect for live netting and frees.
+		// Prove the front online while it holds the flip (or as soon as
+		// scanFront observes front entries before the first flip check) and
+		// the switch is on. Burst up to frontProveBurst while blocks are being
+		// proved so large fronts drain without stalling behind Collect scans
+		// on every batch, while still returning to Collect for live netting
+		// and frees.
 		proving := false
-		if prover, ok := vol.(volume.FrontProver); ok && hold.hold == block_gc.FlipHoldFront && refscan.FrontProve() {
+		frontActive := hold.hold == block_gc.FlipHoldFront || (hold.hold == block_gc.FlipHoldNone && res.FrontScanned != 0)
+		if prover, ok := vol.(volume.FrontProver); ok && frontActive && refscan.FrontProve() {
 			burstEnd := time.Now().Add(frontProveBurst)
 			for {
 				proof, err := prover.ProveFront(ctx)

@@ -30,9 +30,10 @@ const (
 	unrefWalk
 )
 
-// sliceLists is how many roots or child lists one read snapshot of the
-// reference scan reads.
-const sliceLists = 4096
+// sliceLists is how many roots or child lists one read-only snapshot of the
+// reference scan reads before renewing its view. Because unrefRead holds no
+// writer lock, it is not scaled down by write-slice pacing.
+const sliceLists = 16384
 
 // unrefPhase is the step a reference scan is at.
 type unrefPhase uint8
@@ -381,10 +382,12 @@ func (c *Collector) unrefRead(ctx context.Context, past func() bool, res *Collec
 		kind = kindRoot
 	}
 	for {
-		// Read one snapshot's records after the position.
+		// Read one snapshot's records after the position without write-slice
+		// pacing, since View holds no writer lock and shrinking the slice to
+		// 64 records forces hundreds of thousands of LSM iterator seeks.
 		var last []byte
 		var read int
-		budget := c.share(sliceLists)
+		const budget = sliceLists
 		err := c.store.View(ctx, func(rec *Records) error {
 			last, read = last[:0], 0
 			seek := u.from

@@ -56,6 +56,7 @@ func (r *passReport) add(res *block_gc.CollectResult, now time.Time) {
 	s.Unmarked += res.Unmarked
 	s.Seeded += res.Seeded
 	s.FrontScanned += res.FrontScanned
+	s.RefScanned += res.RefScanned
 	s.Popped += res.Popped
 	s.ForeignConverted += res.ForeignConverted
 	s.Parked += res.Parked
@@ -84,7 +85,7 @@ func (r *passReport) due(now time.Time) bool {
 // settling reports whether a summed pass moved the settle.
 func (r *passReport) settling() bool {
 	s := &r.sum
-	return s.FrontScanned != 0 || s.Unmarked != 0 || s.Seeded != 0 || s.Popped != 0 ||
+	return s.FrontScanned != 0 || s.RefScanned != 0 || s.Unmarked != 0 || s.Seeded != 0 || s.Popped != 0 ||
 		s.ForeignConverted != 0 || s.Parked != 0 || s.Swept != 0 || s.Flipped || s.Settled ||
 		r.proof.Read != 0 || r.proof.Absent != 0
 }
@@ -128,6 +129,9 @@ func (r *passReport) log(le *logrus.Entry) {
 		WithField("swept", s.Swept).
 		WithField("flipped", s.Flipped).
 		WithField("settled", s.Settled)
+	if s.RefScanned != 0 {
+		le = le.WithField("ref-scanned", s.RefScanned)
+	}
 	if s.ForeignConverted != 0 {
 		le = le.WithField("foreign-converted", s.ForeignConverted)
 	}
