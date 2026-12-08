@@ -9,6 +9,7 @@ import { useNavigate } from '@s4wave/web/router/router.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { cn } from '@s4wave/web/style/utils.js'
+import { Button } from '@s4wave/web/ui/button.js'
 import type { HandoffRequest } from '@s4wave/core/session/handoff/handoff.pb.js'
 import { AuthScreenLayout } from '@s4wave/app/auth/AuthScreenLayout.js'
 import { HandoffComplete } from '@s4wave/app/auth/HandoffComplete.js'
@@ -146,7 +147,11 @@ export function PasskeyPage() {
 
         const handoff = await completeStoredHandoff(root, sessionIndex)
         if (handoff) {
-          setState({ step: 'handoff_complete', request: handoff, sessionIndex })
+          setState({
+            step: 'handoff_complete',
+            request: handoff,
+            sessionIndex,
+          })
           return
         }
         setState({ step: 'complete' })
@@ -246,7 +251,11 @@ export function PasskeyPage() {
 
         const handoff = await completeStoredHandoff(root, sessionIndex)
         if (handoff) {
-          setState({ step: 'handoff_complete', request: handoff, sessionIndex })
+          setState({
+            step: 'handoff_complete',
+            request: handoff,
+            sessionIndex,
+          })
           return
         }
         setState({ step: 'complete' })
@@ -352,17 +361,14 @@ export function PasskeyPage() {
               <p className="text-foreground-alt text-xs">{choiceMessage}</p>
             </div>
           )}
-          <button
-            type="button"
+          <Button
+            variant="brandOutline"
             onClick={() => void handleExistingPasskey()}
-            className={cn(
-              'flex w-full items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors',
-              'bg-brand text-brand-foreground hover:bg-brand/90',
-            )}
+            className="w-full"
           >
             <LuFingerprint className="size-4" />
             Sign in with Passkey
-          </button>
+          </Button>
           <TermsAgreement
             agreed={agreed}
             onChange={setAgreed}
@@ -452,19 +458,15 @@ export function PasskeyPage() {
             )}
           </div>
 
-          <button
-            type="button"
+          <Button
+            variant="brandOutline"
             onClick={() => void handleContinue()}
             disabled={!username || !!usernameError}
-            className={cn(
-              'flex w-full items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors',
-              'bg-brand text-brand-foreground hover:bg-brand/90',
-              'disabled:cursor-not-allowed disabled:opacity-50',
-            )}
+            className="w-full"
           >
             <LuFingerprint className="size-4" />
             Continue
-          </button>
+          </Button>
 
           <button
             type="button"

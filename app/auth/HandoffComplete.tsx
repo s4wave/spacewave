@@ -3,6 +3,7 @@ import { LuArrowRight, LuCheck, LuLaptop, LuUser } from 'react-icons/lu'
 
 import type { HandoffRequest } from '@s4wave/core/session/handoff/handoff.pb.js'
 import { useNavigate } from '@s4wave/web/router/router.js'
+import { Button } from '@s4wave/web/ui/button.js'
 import { clientTypeLabel } from './handoff-state.js'
 
 // detailChipClassName styles one handoff detail chip.
@@ -63,17 +64,12 @@ export function HandoffComplete({
         </h1>
         <HandoffDetails deviceName={request.deviceName ?? ''} />
         <p className="text-foreground-alt text-sm">
-          Spacewave {label} is signed in. Return to it, or keep going here in
-          the browser.
+          You can return to Spacewave {label}.
         </p>
-        <button
-          type="button"
-          onClick={handleOpen}
-          className="bg-brand text-brand-foreground hover:bg-brand/90 mt-2 flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors"
-        >
+        <Button variant="brandOutline" onClick={handleOpen} className="mt-2">
           Open Spacewave
           <LuArrowRight className="size-4" />
-        </button>
+        </Button>
       </div>
     </div>
   )
