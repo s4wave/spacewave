@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -438,6 +439,95 @@ func TestUnrefScanConvertsHeldOnlyFrontToForeign(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestUnrefScanMissedStillReportsFlipHold verifies that when settleUnreferenced
+// finishes a cycle with missed candidates (u.missed == true, returning
+// more == true while back in unrefIdle), settle still runs readFlipProof and
+// flip so res.FlipHold reports FlipHoldFront instead of starving online front
+// proving across repeated missed cycles.
+func TestUnrefScanMissedStillReportsFlipHold(t *testing.T) {
+	// Set up an adopted Open format 13 store with unrefCandidates+2 absent
+	// front entries held by a walk edge so the first scan fills u.cands and
+	// sets u.missed.
+	ctx := t.Context()
+	st := newHeldTestStore()
+	parent, err := block.BuildBlockRef([]byte("unref-missed-parent"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := unrefCandidates + 2
+	children := make([]*block.BlockRef, total)
+	for i := range total {
+		ref, err := block.BuildBlockRef([]byte(fmt.Sprintf("unref-missed-child-%d", i)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		children[i] = ref
+	}
+
+	// Store parent with walk edges to every child and put every child on the
+	// front so the first reference scan hits the candidate cap and sets missed.
+	err = st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		state := &LivenessState{
+			Adoption:                   Adoption_ADOPTION_ADOPTED,
+			AdoptAtUnixMilli:           time.Now().Add(-time.Hour).UnixMilli(),
+			Generation:                 Generation_GENERATION_OPEN,
+			GenerationVerifierRevision: ListVerifierRevision,
+			Frees:                      true,
+			OpenEpoch:                  1,
+			HeldUpgrade:                &HeldUpgrade{Done: true, Generation: Generation_GENERATION_OPEN},
+		}
+		if err := rec.SetState(ctx, state); err != nil {
+			return err
+		}
+		if err := rec.PutEdges(ctx, parent, children, nil); err != nil {
+			return err
+		}
+		if err := rec.SetRoot(ctx, "b", "r", heldRootEntry(BlockKey(parent), "")); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindUnmarked), nil); err != nil {
+			return err
+		}
+		for _, ch := range children {
+			if err := rec.SetHolders(ctx, ch, 1, 0); err != nil {
+				return err
+			}
+			if err := rec.addFront(ctx, BlockKey(ch)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Run passes until the first reference scan completes with missed
+	// candidates; that pass must report both FlipHoldFront and More=true.
+	col := NewCollector(st, CollectorOptions{
+		Frees:  true,
+		Grace:  time.Millisecond,
+		Budget: 5 * time.Second,
+	})
+	var sawFrontHold bool
+	for range 20 {
+		res, err := col.Collect(ctx)
+		if err != nil {
+			t.Fatalf("Collect: %v", err)
+		}
+		if res.FlipHold == FlipHoldFront {
+			if !res.More {
+				t.Fatalf("expected More=true alongside FlipHoldFront on missed cycle")
+			}
+			sawFrontHold = true
+			break
+		}
+	}
+	if !sawFrontHold {
+		t.Fatalf("expected FlipHoldFront when unrefScan finishes with missed candidates")
 	}
 }
 

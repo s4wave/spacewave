@@ -488,9 +488,14 @@ func (c *Collector) settle(ctx context.Context, past func() bool, res *CollectRe
 	}
 
 	// Settle the unborn entries the scan kept at one holder, which no count
-	// proves unreferenced, as unrefScan describes.
-	if more, err := c.settleUnreferenced(ctx, state, past, res); err != nil || more {
-		return more, err
+	// proves unreferenced, as unrefScan describes. When a scan just ended
+	// with missed or stale candidates, it returns idle with more set so the
+	// next pass rescans the front; still try the flip on this pass so
+	// FlipHold (such as FlipHoldFront for online proving) is reported
+	// instead of starved across missed cycles.
+	unrefMore, err := c.settleUnreferenced(ctx, state, past, res)
+	if err != nil || (unrefMore && c.unref.phase != unrefIdle) {
+		return unrefMore, err
 	}
 	proof, err := c.readFlipProof(ctx)
 	if err != nil {
@@ -500,8 +505,10 @@ func (c *Collector) settle(ctx context.Context, past func() bool, res *CollectRe
 		return c.flip(ctx, rec, res, proof)
 	})
 
-	// A flip leaves the requeue and the sweep for the next pass.
-	return err == nil && res.Flipped, err
+	// A flip leaves the requeue and the sweep for the next pass, and a
+	// completed unreferenced scan with missed or stale candidates leaves
+	// another front scan for the next pass.
+	return err == nil && (res.Flipped || unrefMore), err
 }
 
 // flipProof is what a read snapshot found of the flip's conditions, which
