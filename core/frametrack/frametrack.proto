@@ -31,12 +31,18 @@ message PictureFormat {
 
 // Input is one event sent on an admitted display's subscription stream.
 message Input {
-  // Event is the pointer or key event in delivery order.
+  // Event is the pointer, key, pacing ACK, or display resize event in delivery order.
   oneof event {
     // Pointer reports the current pointer position and buttons.
     PointerInput pointer = 1;
     // Key reports a pressed or released key.
     KeyInput key = 2;
+    // Ack reports that the viewer drew or dropped a received frame, enabling
+    // closed-loop bitrate and frame-rate pacing.
+    FrameAck ack = 3;
+    // Resize requests the virtual display output to match the viewer pane's
+    // physical pixel dimensions and HiDPI scale.
+    DisplayResize resize = 4;
   }
 }
 
@@ -62,14 +68,61 @@ message KeyInput {
   bool repeat = 4;
 }
 
-// FrameEvent relays an open subscription and its pictures to a viewer.
+// FrameAck reports that the viewer drew or superseded one frame, carrying how
+// long the frame waited in the viewer so the producer can bound in-flight
+// latency and adapt bitrate/FPS.
+message FrameAck {
+  // GroupSequence identifies the frame's picture group.
+  uint64 group_sequence = 1;
+  // FrameSequence identifies the frame within its stream.
+  uint64 frame_sequence = 2;
+  // ViewerWaitUs is the time in microseconds between frame arrival and draw/drop.
+  uint32 viewer_wait_us = 3;
+  // Dropped is true when the viewer superseded this frame with a newer one.
+  bool dropped = 4;
+}
+
+// DisplayResize asks a virtual display source to resize its virtual output to
+// match the viewer pane's physical resolution and HiDPI scale factor.
+message DisplayResize {
+  // Width is the desired output width in physical pixels (even, H.264-aligned).
+  uint32 width = 1;
+  // Height is the desired output height in physical pixels (even, H.264-aligned).
+  uint32 height = 2;
+  // ScaleMilli is the display scale factor in thousandths (for example, 2000 for 2x HiDPI).
+  uint32 scale_milli = 3;
+}
+
+// CursorImage carries a separate cursor-plane bitmap and hotspot whenever the
+// guest cursor shape changes, so viewers render the cursor locally at 0 ms lag
+// without baking it into the video stream.
+message CursorImage {
+  // Width is the cursor bitmap width in pixels (at most 256).
+  uint32 width = 1;
+  // Height is the cursor bitmap height in pixels (at most 256).
+  uint32 height = 2;
+  // HotspotX is the horizontal active pixel offset inside the cursor bitmap.
+  uint32 hotspot_x = 3;
+  // HotspotY is the vertical active pixel offset inside the cursor bitmap.
+  uint32 hotspot_y = 4;
+  // Rgba holds straight-alpha RGBA8888 pixels (width * height * 4 bytes).
+  bytes rgba = 5;
+  // Hidden hides the cursor over the canvas when true.
+  bool hidden = 6;
+  // SystemDefault restores the viewer's native OS pointer when true.
+  bool system_default = 7;
+}
+
+// FrameEvent relays an open subscription, coded pictures, and cursor-plane updates.
 message FrameEvent {
-  // State reports the accepted subscription or the next coded picture.
+  // State reports the accepted subscription, next coded picture, or cursor change.
   oneof state {
     // Opened reports that the Device accepted the subscription.
     .s4wave.track.Opened opened = 1;
     // Frame carries one access unit in decode order.
     FramePacket frame = 2;
+    // Cursor updates the viewer's local cursor plane without re-encoding video.
+    CursorImage cursor = 3;
   }
 }
 
@@ -82,4 +135,6 @@ message FramePacket {
   // GroupSequence identifies the group on its opening keyframe. Deltas leave
   // it zero and belong to the last keyframe's group.
   uint64 group_sequence = 3;
+  // FrameSequence monotonically identifies this frame for closed-loop FrameAck pacing.
+  uint64 frame_sequence = 4;
 }

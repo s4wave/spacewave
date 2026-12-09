@@ -108,11 +108,13 @@ func (x *PictureFormat) GetDecoderDescription() []byte {
 // Input is one event sent on an admitted display's subscription stream.
 type Input struct {
 	unknownFields []byte
-	// Event is the pointer or key event in delivery order.
+	// Event is the pointer, key, pacing ACK, or display resize event in delivery order.
 	//
 	// Types that are assignable to Event:
 	//	*Input_Pointer
 	//	*Input_Key
+	//	*Input_Ack
+	//	*Input_Resize
 	Event isInput_Event `protobuf_oneof:"event"`
 }
 
@@ -143,6 +145,20 @@ func (x *Input) GetKey() *KeyInput {
 	return nil
 }
 
+func (x *Input) GetAck() *FrameAck {
+	if x, ok := x.GetEvent().(*Input_Ack); ok {
+		return x.Ack
+	}
+	return nil
+}
+
+func (x *Input) GetResize() *DisplayResize {
+	if x, ok := x.GetEvent().(*Input_Resize); ok {
+		return x.Resize
+	}
+	return nil
+}
+
 type isInput_Event interface {
 	isInput_Event()
 }
@@ -157,9 +173,25 @@ type Input_Key struct {
 	Key *KeyInput `protobuf:"bytes,2,opt,name=key,proto3,oneof"`
 }
 
+type Input_Ack struct {
+	// Ack reports that the viewer drew or dropped a received frame, enabling
+	// closed-loop bitrate and frame-rate pacing.
+	Ack *FrameAck `protobuf:"bytes,3,opt,name=ack,proto3,oneof"`
+}
+
+type Input_Resize struct {
+	// Resize requests the virtual display output to match the viewer pane's
+	// physical pixel dimensions and HiDPI scale.
+	Resize *DisplayResize `protobuf:"bytes,4,opt,name=resize,proto3,oneof"`
+}
+
 func (*Input_Pointer) isInput_Event() {}
 
 func (*Input_Key) isInput_Event() {}
+
+func (*Input_Ack) isInput_Event() {}
+
+func (*Input_Resize) isInput_Event() {}
 
 // PointerInput describes a position and button state in the displayed picture.
 type PointerInput struct {
@@ -246,14 +278,179 @@ func (x *KeyInput) GetRepeat() bool {
 	return false
 }
 
-// FrameEvent relays an open subscription and its pictures to a viewer.
+// FrameAck reports that the viewer drew or superseded one frame, carrying how
+// long the frame waited in the viewer so the producer can bound in-flight
+// latency and adapt bitrate/FPS.
+type FrameAck struct {
+	unknownFields []byte
+	// GroupSequence identifies the frame's picture group.
+	GroupSequence uint64 `protobuf:"varint,1,opt,name=group_sequence,json=groupSequence,proto3" json:"groupSequence,omitempty"`
+	// FrameSequence identifies the frame within its stream.
+	FrameSequence uint64 `protobuf:"varint,2,opt,name=frame_sequence,json=frameSequence,proto3" json:"frameSequence,omitempty"`
+	// ViewerWaitUs is the time in microseconds between frame arrival and draw/drop.
+	ViewerWaitUs uint32 `protobuf:"varint,3,opt,name=viewer_wait_us,json=viewerWaitUs,proto3" json:"viewerWaitUs,omitempty"`
+	// Dropped is true when the viewer superseded this frame with a newer one.
+	Dropped bool `protobuf:"varint,4,opt,name=dropped,proto3" json:"dropped,omitempty"`
+}
+
+func (x *FrameAck) Reset() {
+	*x = FrameAck{}
+}
+
+func (*FrameAck) ProtoMessage() {}
+
+func (x *FrameAck) GetGroupSequence() uint64 {
+	if x != nil {
+		return x.GroupSequence
+	}
+	return 0
+}
+
+func (x *FrameAck) GetFrameSequence() uint64 {
+	if x != nil {
+		return x.FrameSequence
+	}
+	return 0
+}
+
+func (x *FrameAck) GetViewerWaitUs() uint32 {
+	if x != nil {
+		return x.ViewerWaitUs
+	}
+	return 0
+}
+
+func (x *FrameAck) GetDropped() bool {
+	if x != nil {
+		return x.Dropped
+	}
+	return false
+}
+
+// DisplayResize asks a virtual display source to resize its virtual output to
+// match the viewer pane's physical resolution and HiDPI scale factor.
+type DisplayResize struct {
+	unknownFields []byte
+	// Width is the desired output width in physical pixels (even, H.264-aligned).
+	Width uint32 `protobuf:"varint,1,opt,name=width,proto3" json:"width,omitempty"`
+	// Height is the desired output height in physical pixels (even, H.264-aligned).
+	Height uint32 `protobuf:"varint,2,opt,name=height,proto3" json:"height,omitempty"`
+	// ScaleMilli is the display scale factor in thousandths (for example, 2000 for 2x HiDPI).
+	ScaleMilli uint32 `protobuf:"varint,3,opt,name=scale_milli,json=scaleMilli,proto3" json:"scaleMilli,omitempty"`
+}
+
+func (x *DisplayResize) Reset() {
+	*x = DisplayResize{}
+}
+
+func (*DisplayResize) ProtoMessage() {}
+
+func (x *DisplayResize) GetWidth() uint32 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *DisplayResize) GetHeight() uint32 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+func (x *DisplayResize) GetScaleMilli() uint32 {
+	if x != nil {
+		return x.ScaleMilli
+	}
+	return 0
+}
+
+// CursorImage carries a separate cursor-plane bitmap and hotspot whenever the
+// guest cursor shape changes, so viewers render the cursor locally at 0 ms lag
+// without baking it into the video stream.
+type CursorImage struct {
+	unknownFields []byte
+	// Width is the cursor bitmap width in pixels (at most 256).
+	Width uint32 `protobuf:"varint,1,opt,name=width,proto3" json:"width,omitempty"`
+	// Height is the cursor bitmap height in pixels (at most 256).
+	Height uint32 `protobuf:"varint,2,opt,name=height,proto3" json:"height,omitempty"`
+	// HotspotX is the horizontal active pixel offset inside the cursor bitmap.
+	HotspotX uint32 `protobuf:"varint,3,opt,name=hotspot_x,json=hotspotX,proto3" json:"hotspotX,omitempty"`
+	// HotspotY is the vertical active pixel offset inside the cursor bitmap.
+	HotspotY uint32 `protobuf:"varint,4,opt,name=hotspot_y,json=hotspotY,proto3" json:"hotspotY,omitempty"`
+	// Rgba holds straight-alpha RGBA8888 pixels (width * height * 4 bytes).
+	Rgba []byte `protobuf:"bytes,5,opt,name=rgba,proto3" json:"rgba,omitempty"`
+	// Hidden hides the cursor over the canvas when true.
+	Hidden bool `protobuf:"varint,6,opt,name=hidden,proto3" json:"hidden,omitempty"`
+	// SystemDefault restores the viewer's native OS pointer when true.
+	SystemDefault bool `protobuf:"varint,7,opt,name=system_default,json=systemDefault,proto3" json:"systemDefault,omitempty"`
+}
+
+func (x *CursorImage) Reset() {
+	*x = CursorImage{}
+}
+
+func (*CursorImage) ProtoMessage() {}
+
+func (x *CursorImage) GetWidth() uint32 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *CursorImage) GetHeight() uint32 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+func (x *CursorImage) GetHotspotX() uint32 {
+	if x != nil {
+		return x.HotspotX
+	}
+	return 0
+}
+
+func (x *CursorImage) GetHotspotY() uint32 {
+	if x != nil {
+		return x.HotspotY
+	}
+	return 0
+}
+
+func (x *CursorImage) GetRgba() []byte {
+	if x != nil {
+		return x.Rgba
+	}
+	return nil
+}
+
+func (x *CursorImage) GetHidden() bool {
+	if x != nil {
+		return x.Hidden
+	}
+	return false
+}
+
+func (x *CursorImage) GetSystemDefault() bool {
+	if x != nil {
+		return x.SystemDefault
+	}
+	return false
+}
+
+// FrameEvent relays an open subscription, coded pictures, and cursor-plane updates.
 type FrameEvent struct {
 	unknownFields []byte
-	// State reports the accepted subscription or the next coded picture.
+	// State reports the accepted subscription, next coded picture, or cursor change.
 	//
 	// Types that are assignable to State:
 	//	*FrameEvent_Opened
 	//	*FrameEvent_Frame
+	//	*FrameEvent_Cursor
 	State isFrameEvent_State `protobuf_oneof:"state"`
 }
 
@@ -284,6 +481,13 @@ func (x *FrameEvent) GetFrame() *FramePacket {
 	return nil
 }
 
+func (x *FrameEvent) GetCursor() *CursorImage {
+	if x, ok := x.GetState().(*FrameEvent_Cursor); ok {
+		return x.Cursor
+	}
+	return nil
+}
+
 type isFrameEvent_State interface {
 	isFrameEvent_State()
 }
@@ -298,9 +502,16 @@ type FrameEvent_Frame struct {
 	Frame *FramePacket `protobuf:"bytes,2,opt,name=frame,proto3,oneof"`
 }
 
+type FrameEvent_Cursor struct {
+	// Cursor updates the viewer's local cursor plane without re-encoding video.
+	Cursor *CursorImage `protobuf:"bytes,3,opt,name=cursor,proto3,oneof"`
+}
+
 func (*FrameEvent_Opened) isFrameEvent_State() {}
 
 func (*FrameEvent_Frame) isFrameEvent_State() {}
+
+func (*FrameEvent_Cursor) isFrameEvent_State() {}
 
 // FramePacket carries one coded picture from the current group.
 type FramePacket struct {
@@ -312,6 +523,8 @@ type FramePacket struct {
 	// GroupSequence identifies the group on its opening keyframe. Deltas leave
 	// it zero and belong to the last keyframe's group.
 	GroupSequence uint64 `protobuf:"varint,3,opt,name=group_sequence,json=groupSequence,proto3" json:"groupSequence,omitempty"`
+	// FrameSequence monotonically identifies this frame for closed-loop FrameAck pacing.
+	FrameSequence uint64 `protobuf:"varint,4,opt,name=frame_sequence,json=frameSequence,proto3" json:"frameSequence,omitempty"`
 }
 
 func (x *FramePacket) Reset() {
@@ -337,6 +550,13 @@ func (x *FramePacket) GetFrame() *track.Frame {
 func (x *FramePacket) GetGroupSequence() uint64 {
 	if x != nil {
 		return x.GroupSequence
+	}
+	return 0
+}
+
+func (x *FramePacket) GetFrameSequence() uint64 {
+	if x != nil {
+		return x.FrameSequence
 	}
 	return 0
 }
@@ -404,6 +624,32 @@ func (m *Input_Key) CloneOneofVT() isInput_Event {
 	return m.CloneVT()
 }
 
+func (m *Input_Ack) CloneVT() *Input_Ack {
+	if m == nil {
+		return (*Input_Ack)(nil)
+	}
+	r := new(Input_Ack)
+	r.Ack = protobuf_go_lite.CloneVTValue(m.Ack)
+	return r
+}
+
+func (m *Input_Ack) CloneOneofVT() isInput_Event {
+	return m.CloneVT()
+}
+
+func (m *Input_Resize) CloneVT() *Input_Resize {
+	if m == nil {
+		return (*Input_Resize)(nil)
+	}
+	r := new(Input_Resize)
+	r.Resize = protobuf_go_lite.CloneVTValue(m.Resize)
+	return r
+}
+
+func (m *Input_Resize) CloneOneofVT() isInput_Event {
+	return m.CloneVT()
+}
+
 func (m *PointerInput) CloneVT() *PointerInput {
 	if m == nil {
 		return (*PointerInput)(nil)
@@ -438,6 +684,65 @@ func (m *KeyInput) CloneVT() *KeyInput {
 }
 
 func (m *KeyInput) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *FrameAck) CloneVT() *FrameAck {
+	if m == nil {
+		return (*FrameAck)(nil)
+	}
+	r := new(FrameAck)
+	r.GroupSequence = m.GroupSequence
+	r.FrameSequence = m.FrameSequence
+	r.ViewerWaitUs = m.ViewerWaitUs
+	r.Dropped = m.Dropped
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *FrameAck) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *DisplayResize) CloneVT() *DisplayResize {
+	if m == nil {
+		return (*DisplayResize)(nil)
+	}
+	r := new(DisplayResize)
+	r.Width = m.Width
+	r.Height = m.Height
+	r.ScaleMilli = m.ScaleMilli
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *DisplayResize) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *CursorImage) CloneVT() *CursorImage {
+	if m == nil {
+		return (*CursorImage)(nil)
+	}
+	r := new(CursorImage)
+	r.Width = m.Width
+	r.Height = m.Height
+	r.HotspotX = m.HotspotX
+	r.HotspotY = m.HotspotY
+	r.Hidden = m.Hidden
+	r.SystemDefault = m.SystemDefault
+	r.Rgba = protobuf_go_lite.CloneBytes(m.Rgba)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *CursorImage) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -485,12 +790,26 @@ func (m *FrameEvent_Frame) CloneOneofVT() isFrameEvent_State {
 	return m.CloneVT()
 }
 
+func (m *FrameEvent_Cursor) CloneVT() *FrameEvent_Cursor {
+	if m == nil {
+		return (*FrameEvent_Cursor)(nil)
+	}
+	r := new(FrameEvent_Cursor)
+	r.Cursor = protobuf_go_lite.CloneVTValue(m.Cursor)
+	return r
+}
+
+func (m *FrameEvent_Cursor) CloneOneofVT() isFrameEvent_State {
+	return m.CloneVT()
+}
+
 func (m *FramePacket) CloneVT() *FramePacket {
 	if m == nil {
 		return (*FramePacket)(nil)
 	}
 	r := new(FramePacket)
 	r.GroupSequence = m.GroupSequence
+	r.FrameSequence = m.FrameSequence
 	r.Format = protobuf_go_lite.CloneVTValue(m.Format)
 	r.Frame = protobuf_go_lite.CloneVTValue(m.Frame)
 	if len(m.unknownFields) > 0 {
@@ -593,6 +912,40 @@ func (this *Input_Key) EqualVT(thatIface isInput_Event) bool {
 	return true
 }
 
+func (this *Input_Ack) EqualVT(thatIface isInput_Event) bool {
+	that, ok := thatIface.(*Input_Ack)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Ack, that.Ack, func() *FrameAck { return &FrameAck{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *Input_Resize) EqualVT(thatIface isInput_Event) bool {
+	that, ok := thatIface.(*Input_Resize)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Resize, that.Resize, func() *DisplayResize { return &DisplayResize{} }) {
+		return false
+	}
+	return true
+}
+
 func (this *PointerInput) EqualVT(that *PointerInput) bool {
 	if this == that {
 		return true
@@ -642,6 +995,99 @@ func (this *KeyInput) EqualVT(that *KeyInput) bool {
 
 func (this *KeyInput) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*KeyInput)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *FrameAck) EqualVT(that *FrameAck) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.GroupSequence != that.GroupSequence {
+		return false
+	}
+	if this.FrameSequence != that.FrameSequence {
+		return false
+	}
+	if this.ViewerWaitUs != that.ViewerWaitUs {
+		return false
+	}
+	if this.Dropped != that.Dropped {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *FrameAck) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*FrameAck)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *DisplayResize) EqualVT(that *DisplayResize) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Width != that.Width {
+		return false
+	}
+	if this.Height != that.Height {
+		return false
+	}
+	if this.ScaleMilli != that.ScaleMilli {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *DisplayResize) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*DisplayResize)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *CursorImage) EqualVT(that *CursorImage) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Width != that.Width {
+		return false
+	}
+	if this.Height != that.Height {
+		return false
+	}
+	if this.HotspotX != that.HotspotX {
+		return false
+	}
+	if this.HotspotY != that.HotspotY {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Rgba, that.Rgba) {
+		return false
+	}
+	if this.Hidden != that.Hidden {
+		return false
+	}
+	if this.SystemDefault != that.SystemDefault {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *CursorImage) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*CursorImage)
 	if !ok {
 		return false
 	}
@@ -709,6 +1155,23 @@ func (this *FrameEvent_Frame) EqualVT(thatIface isFrameEvent_State) bool {
 	return true
 }
 
+func (this *FrameEvent_Cursor) EqualVT(thatIface isFrameEvent_State) bool {
+	that, ok := thatIface.(*FrameEvent_Cursor)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Cursor, that.Cursor, func() *CursorImage { return &CursorImage{} }) {
+		return false
+	}
+	return true
+}
+
 func (this *FramePacket) EqualVT(that *FramePacket) bool {
 	if this == that {
 		return true
@@ -722,6 +1185,9 @@ func (this *FramePacket) EqualVT(that *FramePacket) bool {
 		return false
 	}
 	if this.GroupSequence != that.GroupSequence {
+		return false
+	}
+	if this.FrameSequence != that.FrameSequence {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -859,6 +1325,14 @@ func (x *Input) MarshalProtoJSON(s *json.MarshalState) {
 			s.WriteMoreIf(&wroteField)
 			s.WriteObjectField("key")
 			ov.Key.MarshalProtoJSON(s.WithField("key"))
+		case *Input_Ack:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("ack")
+			ov.Ack.MarshalProtoJSON(s.WithField("ack"))
+		case *Input_Resize:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("resize")
+			ov.Resize.MarshalProtoJSON(s.WithField("resize"))
 		}
 	}
 	s.WriteObjectEnd()
@@ -896,6 +1370,24 @@ func (x *Input) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			ov.Key = &KeyInput{}
 			ov.Key.UnmarshalProtoJSON(s.WithField("key", true))
+		case "ack":
+			ov := &Input_Ack{}
+			x.Event = ov
+			if s.ReadNil() {
+				ov.Ack = nil
+				return
+			}
+			ov.Ack = &FrameAck{}
+			ov.Ack.UnmarshalProtoJSON(s.WithField("ack", true))
+		case "resize":
+			ov := &Input_Resize{}
+			x.Event = ov
+			if s.ReadNil() {
+				ov.Resize = nil
+				return
+			}
+			ov.Resize = &DisplayResize{}
+			ov.Resize.UnmarshalProtoJSON(s.WithField("resize", true))
 		}
 	})
 }
@@ -1029,6 +1521,220 @@ func (x *KeyInput) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the FrameAck message to JSON.
+func (x *FrameAck) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.GroupSequence != 0 || s.HasField("groupSequence") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("groupSequence")
+		s.WriteUint64(x.GroupSequence)
+	}
+	if x.FrameSequence != 0 || s.HasField("frameSequence") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("frameSequence")
+		s.WriteUint64(x.FrameSequence)
+	}
+	if x.ViewerWaitUs != 0 || s.HasField("viewerWaitUs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("viewerWaitUs")
+		s.WriteUint32(x.ViewerWaitUs)
+	}
+	if x.Dropped || s.HasField("dropped") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("dropped")
+		s.WriteBool(x.Dropped)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the FrameAck to JSON.
+func (x *FrameAck) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FrameAck message from JSON.
+func (x *FrameAck) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "group_sequence", "groupSequence":
+			s.AddField("group_sequence")
+			x.GroupSequence = s.ReadUint64()
+		case "frame_sequence", "frameSequence":
+			s.AddField("frame_sequence")
+			x.FrameSequence = s.ReadUint64()
+		case "viewer_wait_us", "viewerWaitUs":
+			s.AddField("viewer_wait_us")
+			x.ViewerWaitUs = s.ReadUint32()
+		case "dropped":
+			s.AddField("dropped")
+			x.Dropped = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the FrameAck from JSON.
+func (x *FrameAck) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the DisplayResize message to JSON.
+func (x *DisplayResize) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Width != 0 || s.HasField("width") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("width")
+		s.WriteUint32(x.Width)
+	}
+	if x.Height != 0 || s.HasField("height") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("height")
+		s.WriteUint32(x.Height)
+	}
+	if x.ScaleMilli != 0 || s.HasField("scaleMilli") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("scaleMilli")
+		s.WriteUint32(x.ScaleMilli)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the DisplayResize to JSON.
+func (x *DisplayResize) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the DisplayResize message from JSON.
+func (x *DisplayResize) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "width":
+			s.AddField("width")
+			x.Width = s.ReadUint32()
+		case "height":
+			s.AddField("height")
+			x.Height = s.ReadUint32()
+		case "scale_milli", "scaleMilli":
+			s.AddField("scale_milli")
+			x.ScaleMilli = s.ReadUint32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the DisplayResize from JSON.
+func (x *DisplayResize) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the CursorImage message to JSON.
+func (x *CursorImage) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Width != 0 || s.HasField("width") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("width")
+		s.WriteUint32(x.Width)
+	}
+	if x.Height != 0 || s.HasField("height") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("height")
+		s.WriteUint32(x.Height)
+	}
+	if x.HotspotX != 0 || s.HasField("hotspotX") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hotspotX")
+		s.WriteUint32(x.HotspotX)
+	}
+	if x.HotspotY != 0 || s.HasField("hotspotY") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hotspotY")
+		s.WriteUint32(x.HotspotY)
+	}
+	if len(x.Rgba) > 0 || s.HasField("rgba") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("rgba")
+		s.WriteBytes(x.Rgba)
+	}
+	if x.Hidden || s.HasField("hidden") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hidden")
+		s.WriteBool(x.Hidden)
+	}
+	if x.SystemDefault || s.HasField("systemDefault") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("systemDefault")
+		s.WriteBool(x.SystemDefault)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the CursorImage to JSON.
+func (x *CursorImage) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the CursorImage message from JSON.
+func (x *CursorImage) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "width":
+			s.AddField("width")
+			x.Width = s.ReadUint32()
+		case "height":
+			s.AddField("height")
+			x.Height = s.ReadUint32()
+		case "hotspot_x", "hotspotX":
+			s.AddField("hotspot_x")
+			x.HotspotX = s.ReadUint32()
+		case "hotspot_y", "hotspotY":
+			s.AddField("hotspot_y")
+			x.HotspotY = s.ReadUint32()
+		case "rgba":
+			s.AddField("rgba")
+			x.Rgba = s.ReadBytes()
+		case "hidden":
+			s.AddField("hidden")
+			x.Hidden = s.ReadBool()
+		case "system_default", "systemDefault":
+			s.AddField("system_default")
+			x.SystemDefault = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the CursorImage from JSON.
+func (x *CursorImage) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the FrameEvent message to JSON.
 func (x *FrameEvent) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -1047,6 +1753,10 @@ func (x *FrameEvent) MarshalProtoJSON(s *json.MarshalState) {
 			s.WriteMoreIf(&wroteField)
 			s.WriteObjectField("frame")
 			ov.Frame.MarshalProtoJSON(s.WithField("frame"))
+		case *FrameEvent_Cursor:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("cursor")
+			ov.Cursor.MarshalProtoJSON(s.WithField("cursor"))
 		}
 	}
 	s.WriteObjectEnd()
@@ -1084,6 +1794,15 @@ func (x *FrameEvent) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			ov.Frame = &FramePacket{}
 			ov.Frame.UnmarshalProtoJSON(s.WithField("frame", true))
+		case "cursor":
+			ov := &FrameEvent_Cursor{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.Cursor = nil
+				return
+			}
+			ov.Cursor = &CursorImage{}
+			ov.Cursor.UnmarshalProtoJSON(s.WithField("cursor", true))
 		}
 	})
 }
@@ -1115,6 +1834,11 @@ func (x *FramePacket) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("groupSequence")
 		s.WriteUint64(x.GroupSequence)
+	}
+	if x.FrameSequence != 0 || s.HasField("frameSequence") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("frameSequence")
+		s.WriteUint64(x.FrameSequence)
 	}
 	s.WriteObjectEnd()
 }
@@ -1150,6 +1874,9 @@ func (x *FramePacket) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "group_sequence", "groupSequence":
 			s.AddField("group_sequence")
 			x.GroupSequence = s.ReadUint64()
+		case "frame_sequence", "frameSequence":
+			s.AddField("frame_sequence")
+			x.FrameSequence = s.ReadUint64()
 		}
 	})
 }
@@ -1300,6 +2027,54 @@ func (m *Input_Key) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *Input_Ack) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *Input_Ack) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Ack != nil {
+		size, err := m.Ack.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x1a
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *Input_Resize) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *Input_Resize) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Resize != nil {
+		size, err := m.Resize.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x22
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *PointerInput) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -1399,6 +2174,172 @@ func (m *KeyInput) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *FrameAck) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *FrameAck) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FrameAck) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Dropped {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Dropped)
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.ViewerWaitUs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ViewerWaitUs))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.FrameSequence != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.FrameSequence))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.GroupSequence != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.GroupSequence))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *DisplayResize) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *DisplayResize) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *DisplayResize) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.ScaleMilli != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ScaleMilli))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Height != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Height))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Width != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Width))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *CursorImage) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *CursorImage) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *CursorImage) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.SystemDefault {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.SystemDefault)
+		i--
+		dAtA[i] = 0x38
+	}
+	if m.Hidden {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Hidden)
+		i--
+		dAtA[i] = 0x30
+	}
+	if len(m.Rgba) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Rgba)
+		i--
+		dAtA[i] = 0x2a
+	}
+	if m.HotspotY != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.HotspotY))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.HotspotX != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.HotspotX))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Height != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Height))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Width != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Width))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *FrameEvent) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -1488,6 +2429,30 @@ func (m *FrameEvent_Frame) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *FrameEvent_Cursor) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FrameEvent_Cursor) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Cursor != nil {
+		size, err := m.Cursor.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x1a
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *FramePacket) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -1516,6 +2481,11 @@ func (m *FramePacket) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.FrameSequence != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.FrameSequence))
+		i--
+		dAtA[i] = 0x20
 	}
 	if m.GroupSequence != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.GroupSequence))
@@ -1602,6 +2572,36 @@ func (m *Input_Key) SizeVT() (n int) {
 	return n
 }
 
+func (m *Input_Ack) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Ack != nil {
+		l = m.Ack.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *Input_Resize) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Resize != nil {
+		l = m.Resize.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
 func (m *PointerInput) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -1625,6 +2625,50 @@ func (m *KeyInput) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Key)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Pressed)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Repeat)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *FrameAck) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.GroupSequence)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.FrameSequence)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ViewerWaitUs)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Dropped)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *DisplayResize) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Width)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Height)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ScaleMilli)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *CursorImage) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Width)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Height)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.HotspotX)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.HotspotY)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Rgba)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Hidden)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.SystemDefault)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1672,6 +2716,21 @@ func (m *FrameEvent_Frame) SizeVT() (n int) {
 	return n
 }
 
+func (m *FrameEvent_Cursor) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Cursor != nil {
+		l = m.Cursor.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
 func (m *FramePacket) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -1687,6 +2746,7 @@ func (m *FramePacket) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.GroupSequence)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.FrameSequence)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1744,6 +2804,20 @@ func (x *Input) MarshalProtoText() string {
 			protobuf_go_lite.TextWriteTextMarshaler(&sb, &KeyInput{})
 		} else {
 			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Key)
+		}
+	case *Input_Ack:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "ack")
+		if body.Ack == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &FrameAck{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Ack)
+		}
+	case *Input_Resize:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "resize")
+		if body.Resize == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &DisplayResize{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Resize)
 		}
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
@@ -1807,6 +2881,101 @@ func (x *KeyInput) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *FrameAck) MarshalProtoText() string {
+	if x == nil {
+		return "FrameAck {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "FrameAck")
+	if x.GroupSequence != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "group_sequence")
+		protobuf_go_lite.TextWriteUint(&sb, x.GroupSequence)
+	}
+	if x.FrameSequence != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "frame_sequence")
+		protobuf_go_lite.TextWriteUint(&sb, x.FrameSequence)
+	}
+	if x.ViewerWaitUs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "viewer_wait_us")
+		protobuf_go_lite.TextWriteUint(&sb, x.ViewerWaitUs)
+	}
+	if x.Dropped != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "dropped")
+		protobuf_go_lite.TextWriteBool(&sb, x.Dropped)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *FrameAck) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *DisplayResize) MarshalProtoText() string {
+	if x == nil {
+		return "DisplayResize {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "DisplayResize")
+	if x.Width != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "width")
+		protobuf_go_lite.TextWriteUint(&sb, x.Width)
+	}
+	if x.Height != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "height")
+		protobuf_go_lite.TextWriteUint(&sb, x.Height)
+	}
+	if x.ScaleMilli != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "scale_milli")
+		protobuf_go_lite.TextWriteUint(&sb, x.ScaleMilli)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *DisplayResize) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *CursorImage) MarshalProtoText() string {
+	if x == nil {
+		return "CursorImage {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "CursorImage")
+	if x.Width != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "width")
+		protobuf_go_lite.TextWriteUint(&sb, x.Width)
+	}
+	if x.Height != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "height")
+		protobuf_go_lite.TextWriteUint(&sb, x.Height)
+	}
+	if x.HotspotX != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "hotspot_x")
+		protobuf_go_lite.TextWriteUint(&sb, x.HotspotX)
+	}
+	if x.HotspotY != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "hotspot_y")
+		protobuf_go_lite.TextWriteUint(&sb, x.HotspotY)
+	}
+	if len(x.Rgba) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "rgba")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Rgba)
+	}
+	if x.Hidden != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "hidden")
+		protobuf_go_lite.TextWriteBool(&sb, x.Hidden)
+	}
+	if x.SystemDefault != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "system_default")
+		protobuf_go_lite.TextWriteBool(&sb, x.SystemDefault)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *CursorImage) String() string {
+	return x.MarshalProtoText()
+}
+
 func (x *FrameEvent) MarshalProtoText() string {
 	if x == nil {
 		return "FrameEvent {}"
@@ -1827,6 +2996,13 @@ func (x *FrameEvent) MarshalProtoText() string {
 			protobuf_go_lite.TextWriteTextMarshaler(&sb, &FramePacket{})
 		} else {
 			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Frame)
+		}
+	case *FrameEvent_Cursor:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "cursor")
+		if body.Cursor == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &CursorImage{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Cursor)
 		}
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
@@ -1853,6 +3029,10 @@ func (x *FramePacket) MarshalProtoText() string {
 	if x.GroupSequence != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "group_sequence")
 		protobuf_go_lite.TextWriteUint(&sb, x.GroupSequence)
+	}
+	if x.FrameSequence != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "frame_sequence")
+		protobuf_go_lite.TextWriteUint(&sb, x.FrameSequence)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1999,6 +3179,46 @@ func (m *Input) UnmarshalVT(dAtA []byte) error {
 					return err
 				}
 				m.Event = &Input_Key{Key: v}
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Ack", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.Event.(*Input_Ack); ok {
+				if err := oneof.Ack.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &FrameAck{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.Event = &Input_Ack{Ack: v}
+			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Resize", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.Event.(*Input_Resize); ok {
+				if err := oneof.Resize.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &DisplayResize{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.Event = &Input_Resize{Resize: v}
 			}
 			iNdEx = postIndex
 		default:
@@ -2183,6 +3403,263 @@ func (m *KeyInput) UnmarshalVT(dAtA []byte) error {
 	return nil
 }
 
+func (m *FrameAck) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: FrameAck: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: FrameAck: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field GroupSequence", wireType)
+			}
+			m.GroupSequence = 0
+			m.GroupSequence, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FrameSequence", wireType)
+			}
+			m.FrameSequence = 0
+			m.FrameSequence, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ViewerWaitUs", wireType)
+			}
+			m.ViewerWaitUs = 0
+			m.ViewerWaitUs, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Dropped", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Dropped = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *DisplayResize) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: DisplayResize: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: DisplayResize: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Width", wireType)
+			}
+			m.Width = 0
+			m.Width, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Height", wireType)
+			}
+			m.Height = 0
+			m.Height, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ScaleMilli", wireType)
+			}
+			m.ScaleMilli = 0
+			m.ScaleMilli, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *CursorImage) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: CursorImage: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: CursorImage: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Width", wireType)
+			}
+			m.Width = 0
+			m.Width, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Height", wireType)
+			}
+			m.Height = 0
+			m.Height, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HotspotX", wireType)
+			}
+			m.HotspotX = 0
+			m.HotspotX, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HotspotY", wireType)
+			}
+			m.HotspotY = 0
+			m.HotspotY, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Rgba", wireType)
+			}
+			m.Rgba, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Rgba, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Hidden", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Hidden = bool(v)
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SystemDefault", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SystemDefault = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
 func (m *FrameEvent) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -2241,6 +3718,26 @@ func (m *FrameEvent) UnmarshalVT(dAtA []byte) error {
 					return err
 				}
 				m.State = &FrameEvent_Frame{Frame: v}
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Cursor", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*FrameEvent_Cursor); ok {
+				if err := oneof.Cursor.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &CursorImage{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &FrameEvent_Cursor{Cursor: v}
 			}
 			iNdEx = postIndex
 		default:
@@ -2322,6 +3819,15 @@ func (m *FramePacket) UnmarshalVT(dAtA []byte) error {
 			}
 			m.GroupSequence = 0
 			m.GroupSequence, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FrameSequence", wireType)
+			}
+			m.FrameSequence = 0
+			m.FrameSequence, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}

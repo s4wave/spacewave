@@ -1,0 +1,151 @@
+package virtual
+
+import (
+	"sync"
+
+	"github.com/s4wave/spacewave/core/frametrack"
+)
+
+const (
+	// defaultTargetBitrateKbps is the baseline H.264 bitrate for crisp desktop text.
+	defaultTargetBitrateKbps uint32 = 8000
+	// minTargetBitrateKbps is the floor bitrate under severe viewer backpressure.
+	minTargetBitrateKbps uint32 = 1200
+	// maxTargetBitrateKbps caps adaptive H.264 bitrate on high-DPI displays.
+	maxTargetBitrateKbps uint32 = 20000
+	// highViewerWaitUs is the viewer queue delay threshold (35 ms) that triggers
+	// bitrate/FPS backoff to eliminate frame lag.
+	highViewerWaitUs uint32 = 35_000
+	// lowViewerWaitUs is the healthy viewer queue delay threshold (12 ms) under
+	// which the pacer ramps bitrate back toward baseTargetBitrateKbps.
+	lowViewerWaitUs uint32 = 12_000
+	// maxInFlightFrames caps unacknowledged frames before pacing slows capture.
+	maxInFlightFrames uint64 = 6
+)
+
+// FramePacer implements closed-loop frame-ACK pacing inspired by low-latency
+// desktop relays: it tracks in-flight frames and viewer decode/queue delay to
+// adapt H.264 bitrate and FPS without bufferbloat.
+type FramePacer struct {
+	// baseBitrateKbps is the steady-state target H.264 bitrate in kbps.
+	baseBitrateKbps uint32
+	// baseFPS is the steady-state target frame rate.
+	baseFPS uint32
+
+	// mtx guards all mutable pacing counters.
+	mtx sync.Mutex
+	// lastSentSeq is the highest frame sequence sent to the viewer.
+	lastSentSeq uint64
+	// lastAckedSeq is the highest frame sequence acknowledged by the viewer.
+	lastAckedSeq uint64
+	// targetBitrateKbps is the current adaptive bitrate target.
+	targetBitrateKbps uint32
+	// targetFPS is the current adaptive frame rate target.
+	targetFPS uint32
+	// lastViewerWaitUs records the most recent viewer wait delay.
+	lastViewerWaitUs uint32
+	// totalAcks counts all received ACKs.
+	totalAcks uint64
+	// droppedAcks counts ACKs marked dropped by the viewer.
+	droppedAcks uint64
+}
+
+// NewFramePacer constructs a closed-loop FramePacer starting at baseBitrateKbps
+// and baseFPS (defaulting to 8000 kbps and DefaultRefreshHz when zero).
+func NewFramePacer(baseBitrateKbps, baseFPS uint32) *FramePacer {
+	if baseBitrateKbps == 0 {
+		baseBitrateKbps = defaultTargetBitrateKbps
+	}
+	if baseFPS == 0 {
+		baseFPS = DefaultRefreshHz
+	}
+	return &FramePacer{
+		baseBitrateKbps:   baseBitrateKbps,
+		baseFPS:           baseFPS,
+		targetBitrateKbps: baseBitrateKbps,
+		targetFPS:         baseFPS,
+	}
+}
+
+// NextFrameSequence advances and returns the monotonic frame sequence sent to
+// the viewer, updating the in-flight window.
+func (p *FramePacer) NextFrameSequence() uint64 {
+	p.mtx.Lock()
+	defer p.mtx.Unlock()
+	p.lastSentSeq++
+	return p.lastSentSeq
+}
+
+// ShouldPaceBack reports whether unacknowledged frames have reached the
+// in-flight window limit.
+func (p *FramePacer) ShouldPaceBack() bool {
+	p.mtx.Lock()
+	defer p.mtx.Unlock()
+	return p.lastSentSeq > p.lastAckedSeq && (p.lastSentSeq-p.lastAckedSeq) >= maxInFlightFrames
+}
+
+// RecordAck incorporates one viewer FrameAck and adjusts target bitrate and FPS
+// based on viewer queue delay and frame drops.
+func (p *FramePacer) RecordAck(ack *frametrack.FrameAck) PacerState {
+	// Ignore nil ACKs and advance the acknowledged sequence monotonically.
+	if ack == nil {
+		return p.Snapshot()
+	}
+	p.mtx.Lock()
+	defer p.mtx.Unlock()
+	if seq := ack.GetFrameSequence(); seq > p.lastAckedSeq {
+		p.lastAckedSeq = seq
+	}
+	p.totalAcks++
+	p.lastViewerWaitUs = ack.GetViewerWaitUs()
+	if ack.GetDropped() {
+		p.droppedAcks++
+	}
+
+	// Back off bitrate and FPS on dropped frames or high viewer wait; ramp back smoothly when healthy.
+	if ack.GetDropped() || ack.GetViewerWaitUs() >= highViewerWaitUs {
+		nextBitrate := (p.targetBitrateKbps * 3) / 4
+		if nextBitrate < minTargetBitrateKbps {
+			nextBitrate = minTargetBitrateKbps
+		}
+		p.targetBitrateKbps = nextBitrate
+		if p.targetFPS > 15 {
+			p.targetFPS = max(15, (p.targetFPS*3)/4)
+		}
+	} else if ack.GetViewerWaitUs() <= lowViewerWaitUs {
+		nextBitrate := p.targetBitrateKbps + max(250, p.baseBitrateKbps/16)
+		if nextBitrate > p.baseBitrateKbps {
+			nextBitrate = p.baseBitrateKbps
+		}
+		if nextBitrate > maxTargetBitrateKbps {
+			nextBitrate = maxTargetBitrateKbps
+		}
+		p.targetBitrateKbps = nextBitrate
+		if p.targetFPS < p.baseFPS {
+			p.targetFPS = min(p.baseFPS, p.targetFPS+5)
+		}
+	}
+	return p.snapshotLocked()
+}
+
+// Snapshot returns a thread-safe copy of the current pacing state.
+func (p *FramePacer) Snapshot() PacerState {
+	p.mtx.Lock()
+	defer p.mtx.Unlock()
+	return p.snapshotLocked()
+}
+
+func (p *FramePacer) snapshotLocked() PacerState {
+	var inFlight uint64
+	if p.lastSentSeq > p.lastAckedSeq {
+		inFlight = p.lastSentSeq - p.lastAckedSeq
+	}
+	return PacerState{
+		TargetBitrateKbps: p.targetBitrateKbps,
+		TargetFPS:         p.targetFPS,
+		InFlightFrames:    inFlight,
+		LastViewerWaitUs:  p.lastViewerWaitUs,
+		TotalAcks:         p.totalAcks,
+		DroppedAcks:       p.droppedAcks,
+	}
+}

@@ -282,3 +282,90 @@ func TestVirtualInputSinkRefcountedReleaseOnDisconnectAndLeaseRevoke(t *testing.
 		}
 	}
 }
+
+// TestVirtualDisplayPacerAndHiDPIResize verifies closed-loop FrameAck bitrate/FPS
+// backoff and recovery, even-pixel HiDPI DisplayResize clamping, and aligned
+// pointer mapping after a resize event.
+func TestVirtualDisplayPacerAndHiDPIResize(t *testing.T) {
+	// Construct an H.264 VirtualDisplaySource and bind it to an InputSession.
+	ctx := t.Context()
+	sel := virtual.SelectEncoder(false, frametrack.Codec_CODEC_H264_AVC, false)
+	var resizedW, resizedH, resizedScale uint32
+	var idrRequests int
+	src := virtual.NewVirtualDisplaySource(sel, func() { idrRequests++ })
+	src.SetResizeCallback(func(w, h, scaleMilli uint32) {
+		resizedW, resizedH, resizedScale = w, h, scaleMilli
+	})
+	disp := &recordingDispatcher{}
+	sess := virtual.NewInputSession(ctx, virtual.DefaultWidth, virtual.DefaultHeight, disp)
+	sess.SetFeedbackHooks(
+		func(ack *frametrack.FrameAck) { src.RecordFrameAck(ack) },
+		src.ApplyResize,
+	)
+	sink := sess.NewInput()
+	defer func() { _ = sink.Close() }()
+
+	// Send a high-wait dropped FrameAck and confirm bitrate and FPS back off.
+	base := src.Pacer().Snapshot()
+	seq := src.Pacer().NextFrameSequence()
+	if err := sink.Send(ctx, &frametrack.Input{
+		Event: &frametrack.Input_Ack{Ack: &frametrack.FrameAck{
+			GroupSequence: 1,
+			FrameSequence: seq,
+			ViewerWaitUs:  60_000,
+			Dropped:       true,
+		}},
+	}); err != nil {
+		t.Fatalf("Send(FrameAck drop): %v", err)
+	}
+	afterDrop := src.Pacer().Snapshot()
+	if afterDrop.TargetBitrateKbps >= base.TargetBitrateKbps {
+		t.Fatalf("expected bitrate backoff after drop: base=%d after=%d", base.TargetBitrateKbps, afterDrop.TargetBitrateKbps)
+	}
+	if afterDrop.DroppedAcks != 1 || afterDrop.TotalAcks != 1 {
+		t.Fatalf("unexpected ACK counts: %+v", afterDrop)
+	}
+
+	// Send healthy low-wait ACKs and confirm bitrate ramps back up.
+	seq2 := src.Pacer().NextFrameSequence()
+	if err := sink.Send(ctx, &frametrack.Input{
+		Event: &frametrack.Input_Ack{Ack: &frametrack.FrameAck{
+			GroupSequence: 1,
+			FrameSequence: seq2,
+			ViewerWaitUs:  4_000,
+			Dropped:       false,
+		}},
+	}); err != nil {
+		t.Fatalf("Send(FrameAck healthy): %v", err)
+	}
+	afterHealthy := src.Pacer().Snapshot()
+	if afterHealthy.TargetBitrateKbps <= afterDrop.TargetBitrateKbps {
+		t.Fatalf("expected bitrate recovery after healthy ACK: drop=%d healthy=%d", afterDrop.TargetBitrateKbps, afterHealthy.TargetBitrateKbps)
+	}
+
+	// Send an odd Retina DisplayResize and confirm even H.264 clamping + aligned pointer coords.
+	if err := sink.Send(ctx, &frametrack.Input{
+		Event: &frametrack.Input_Resize{Resize: &frametrack.DisplayResize{
+			Width:      2561,
+			Height:     1601,
+			ScaleMilli: 2000,
+		}},
+	}); err != nil {
+		t.Fatalf("Send(DisplayResize): %v", err)
+	}
+	if resizedW != 2560 || resizedH != 1600 || resizedScale != 2000 {
+		t.Fatalf("resize callback = %dx%d@%d, want 2560x1600@2000", resizedW, resizedH, resizedScale)
+	}
+	if idrRequests != 1 {
+		t.Fatalf("expected 1 IDR keyframe request on resize, got %d", idrRequests)
+	}
+	if err := sink.Send(ctx, &frametrack.Input{
+		Event: &frametrack.Input_Pointer{Pointer: &frametrack.PointerInput{X: 0.5, Y: 0.5}},
+	}); err != nil {
+		t.Fatalf("Send(Pointer after resize): %v", err)
+	}
+	events := disp.snapshot()
+	if len(events) == 0 || events[len(events)-1].x != 1280 || events[len(events)-1].y != 800 {
+		t.Fatalf("expected pointer at (1280, 800) after 2560x1600 resize, got %+v", events)
+	}
+}
