@@ -508,33 +508,25 @@ func runSessionRevoke(c *cli.Context, statePath string, sessionIdx uint32, authP
 	provID := info.GetSessionRef().GetProviderResourceRef().GetProviderId()
 	acctID := info.GetSessionRef().GetProviderResourceRef().GetProviderAccountId()
 
-	// A local account revokes through the Session that holds its key.
-	if provID == provider_local.ProviderID {
-		if err := sess.UnlinkDevice(ctx, sessionPeerID); err != nil {
-			return errors.Wrap(err, "revoke session")
-		}
-		printSessionRevoked(sessionPeerID)
-		return nil
-	}
-
-	// Access the account service.
+	// Access the account service for either local or cloud sessions.
 	acctSvc, acctCleanup, err := client.accessAccount(ctx, provID, acctID)
 	if err != nil {
 		return err
 	}
 	defer acctCleanup()
 
-	// Collect the credential that authorizes the revoke.
-	cred, err := resolveCredential(ctx, sess, acctSvc, authPemFile)
-	if err != nil {
-		return err
+	// Collect the credential that authorizes a cloud multi-sig revoke.
+	req := &s4wave_account.RevokeSessionRequest{SessionPeerId: sessionPeerID}
+	if provID != provider_local.ProviderID {
+		cred, err := resolveCredential(ctx, sess, acctSvc, authPemFile)
+		if err != nil {
+			return err
+		}
+		req.Credential = cred
 	}
 
-	// Revoke the target session.
-	_, err = acctSvc.RevokeSession(ctx, &s4wave_account.RevokeSessionRequest{
-		SessionPeerId: sessionPeerID,
-		Credential:    cred,
-	})
+	// Revoke the target session through the unified AccountResourceService.
+	_, err = acctSvc.RevokeSession(ctx, req)
 	if err != nil {
 		return errors.Wrap(err, "revoke session")
 	}

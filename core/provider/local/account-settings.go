@@ -7,6 +7,7 @@ import (
 	"github.com/pkg/errors"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	"github.com/s4wave/spacewave/core/provider/accountsettings"
+	"github.com/s4wave/spacewave/core/provider/spacewave/entitykeystore"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/kvtx"
 )
@@ -17,6 +18,11 @@ const accountSettingsBindingPurpose = "account-settings"
 // GetAccountSettingsStore returns the account's shared AccountSettings Store.
 func (a *ProviderAccount) GetAccountSettingsStore() *accountsettings.Store {
 	return a.accountSettingsStore
+}
+
+// GetEntityKeyStore returns the account's retained unlocked entity key store.
+func (a *ProviderAccount) GetEntityKeyStore() *entitykeystore.EntityKeyStore {
+	return a.entityKeyStore
 }
 
 // GetAccountSettingsRef returns the bound account settings SharedObjectRef.

@@ -15,6 +15,7 @@ import (
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	"github.com/s4wave/spacewave/core/provider"
+	"github.com/s4wave/spacewave/core/provider/accountsettings"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
@@ -60,7 +61,12 @@ func NewAccountResource(acc provider.ProviderAccount) *AccountResource {
 		}
 	case *provider_local.ProviderAccount:
 		r.localAccount = a
-		r.localEntityKeyStore = entitykeystore.NewEntityKeyStore()
+		if store := a.GetEntityKeyStore(); store != nil {
+			r.localEntityKeyStore = store
+			r.keysRef = store.Retain()
+		} else {
+			r.localEntityKeyStore = entitykeystore.NewEntityKeyStore()
+		}
 	default:
 		return nil
 	}
@@ -140,30 +146,53 @@ func (r *AccountResource) watchCloudAccountInfo(
 	)
 }
 
+// accountSettingsStore returns the account's shared AccountSettings Store.
+func (r *AccountResource) accountSettingsStore() (*accountsettings.Store, error) {
+	if r.localAccount != nil {
+		if store := r.localAccount.GetAccountSettingsStore(); store != nil {
+			return store, nil
+		}
+	}
+	if r.account != nil {
+		if store := r.account.GetAccountSettingsStore(); store != nil {
+			return store, nil
+		}
+	}
+	return nil, errors.New("account settings store unavailable")
+}
+
 // WatchKeybindingOverrides streams account-scope keybinding overrides.
 func (r *AccountResource) WatchKeybindingOverrides(
 	req *s4wave_account.WatchKeybindingOverridesRequest,
 	strm s4wave_account.SRPCAccountResourceService_WatchKeybindingOverridesStream,
 ) error {
-	if r.localAccount == nil {
-		return strm.Send(&s4wave_account.WatchKeybindingOverridesResponse{
-			OverrideSet: &s4wave_command.KeybindingOverrideSet{},
-			ReadOnly:    true,
-		})
+	// Resolve the shared AccountSettings store for either local or cloud.
+	store, err := r.accountSettingsStore()
+	if err != nil {
+		return err
 	}
 
-	return watchLocalSettingsStream(
+	// Stream keybinding override snapshots as AccountSettings changes.
+	var prev *s4wave_account.WatchKeybindingOverridesResponse
+	return store.Watch(
 		strm.Context(),
-		r,
-		strm.Send,
-		func(_ context.Context, settings *account_settings.AccountSettings) (*s4wave_account.WatchKeybindingOverridesResponse, error) {
+		func(settings *account_settings.AccountSettings, _ uint64) error {
+			// Clone the current override set and send only material changes.
 			overrideSet := settings.GetKeybindingOverrides()
 			if overrideSet == nil {
 				overrideSet = &s4wave_command.KeybindingOverrideSet{}
 			}
-			return &s4wave_account.WatchKeybindingOverridesResponse{
+			resp := &s4wave_account.WatchKeybindingOverridesResponse{
 				OverrideSet: overrideSet.CloneVT(),
-			}, nil
+			}
+			if prev != nil && resp.EqualVT(prev) {
+				return nil
+			}
+			if err := strm.Send(resp); err != nil {
+				return err
+			}
+			prev = resp
+			return nil
 		},
 	)
 }
@@ -174,9 +203,10 @@ func (r *AccountResource) ReplaceKeybindingOverrideSet(
 	ctx context.Context,
 	req *s4wave_account.ReplaceKeybindingOverrideSetRequest,
 ) (*s4wave_account.ReplaceKeybindingOverrideSetResponse, error) {
-	// Require local settings before validating and queuing the account-layer replacement.
-	if r.localAccount == nil {
-		return nil, errors.New("account keybinding overrides require a local account")
+	// Validate the expected and replacement override sets before committing.
+	store, err := r.accountSettingsStore()
+	if err != nil {
+		return nil, err
 	}
 	if req.GetExpectedOverrideSet() == nil {
 		return nil, errors.New("expected account keybinding override set is required")
@@ -184,6 +214,8 @@ func (r *AccountResource) ReplaceKeybindingOverrideSet(
 	if err := account_settings.ValidateKeybindingOverrideSet(req.GetOverrideSet()); err != nil {
 		return nil, err
 	}
+
+	// Commit the atomic override-set replacement to AccountSettings.
 	op := &account_settings.AccountSettingsOp{
 		Op: &account_settings.AccountSettingsOp_ReplaceKeybindingOverrideSet{
 			ReplaceKeybindingOverrideSet: &account_settings.ReplaceKeybindingOverrideSetOp{
@@ -192,7 +224,7 @@ func (r *AccountResource) ReplaceKeybindingOverrideSet(
 			},
 		},
 	}
-	if err := r.queueLocalAccountSettingsOp(ctx, op); err != nil {
+	if _, err := store.Commit(ctx, op); err != nil {
 		return nil, err
 	}
 	return &s4wave_account.ReplaceKeybindingOverrideSetResponse{}, nil
@@ -991,7 +1023,19 @@ func (r *AccountResource) RevokeSession(
 	ctx context.Context,
 	req *s4wave_account.RevokeSessionRequest,
 ) (*s4wave_account.RevokeSessionResponse, error) {
-	// Resolve the account and try the credential-free current-session revoke.
+	// Revoke a linked session on a local account through UnlinkDevice.
+	if r.localAccount != nil {
+		remotePeerID, err := peer.IDB58Decode(req.GetSessionPeerId())
+		if err != nil {
+			return nil, errors.Wrap(err, "decode session peer ID")
+		}
+		if err := r.localAccount.UnlinkDevice(ctx, remotePeerID); err != nil {
+			return nil, errors.Wrap(err, "revoke local session")
+		}
+		return &s4wave_account.RevokeSessionResponse{}, nil
+	}
+
+	// Resolve the cloud account and try the credential-free current-session revoke.
 	acc, err := r.requireCloudAccount()
 	if err != nil {
 		return nil, errors.Wrap(err, "session revoke")

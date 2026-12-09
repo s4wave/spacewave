@@ -631,7 +631,7 @@ func TestWatchSessionsLocal(t *testing.T) {
 	}
 }
 
-func TestRevokeSessionLocalReturnsUnsupported(t *testing.T) {
+func TestRevokeSessionLocalRoutesToUnlinkDevice(t *testing.T) {
 	// Use a test-scoped context for local session revocation.
 	ctx := t.Context()
 
@@ -644,15 +644,16 @@ func TestRevokeSessionLocalReturnsUnsupported(t *testing.T) {
 	if ar == nil {
 		t.Fatal("expected local account resource")
 	}
+	defer ar.Release()
 
-	// Request revocation of a remote session through the local account.
+	// Verify local revocation decodes the peer ID instead of rejecting local accounts.
 	_, err := ar.RevokeSession(ctx, &s4wave_account.RevokeSessionRequest{
 		SessionPeerId: "12D3KooWRemotePeer1",
 	})
 	if err == nil {
-		t.Fatal("expected unsupported revoke error")
+		t.Fatal("expected peer ID decode error for invalid peer ID")
 	}
-	if !strings.Contains(err.Error(), "cloud account") {
+	if !strings.Contains(err.Error(), "decode session peer ID") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }

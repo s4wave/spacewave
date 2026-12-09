@@ -20,6 +20,7 @@ import (
 	provider "github.com/s4wave/spacewave/core/provider"
 	"github.com/s4wave/spacewave/core/provider/accountsettings"
 	provider_gccleanup "github.com/s4wave/spacewave/core/provider/gccleanup"
+	"github.com/s4wave/spacewave/core/provider/spacewave/entitykeystore"
 	provider_storage "github.com/s4wave/spacewave/core/provider/storage"
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
@@ -55,6 +56,8 @@ type ProviderAccount struct {
 	accountSettingsStore *accountsettings.Store
 	// storageManager handles storage backend CRUD, credentials, and placement.
 	storageManager *provider_storage.Manager
+	// entityKeyStore retains unlocked entity keys across AccountResource mounts.
+	entityKeyStore *entitykeystore.EntityKeyStore
 
 	// bstores contains the set of mounted block stores.
 	bstores *keyed.KeyedRefCount[string, *bstoreTracker]
@@ -244,6 +247,7 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 		lifecycleCtx: ctx,
 	}
 	providerAcc.accountSettingsStore = accountsettings.NewStore(providerAcc)
+	providerAcc.entityKeyStore = entitykeystore.NewEntityKeyStore()
 	providerAcc.storageManager = provider_storage.NewManager(
 		t.p.b,
 		le,
