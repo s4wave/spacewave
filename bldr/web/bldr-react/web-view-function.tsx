@@ -1,4 +1,3 @@
-import React from 'react'
 import { castToError } from 'starpc'
 import { constantBackoff, retryWithAbort } from '@aptre/bldr'
 import { BldrComponent } from './bldr-component.js'

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "app/App.tsx",
+    "app/prerender/startup.tsx",
+    "app/prerender/entry-server.tsx",
+    "web/entry.ts",
+    "plugin/code/entry.ts",
+    "plugin/notes/{backend.ts,NotebookViewer.tsx,BlogViewer.tsx,DocsViewer.tsx,NotesWizardViewer.tsx}",
+    "plugin/colors/{backend.ts,ColorViewer.tsx}",
+    "plugin/v86/{backend.ts,VmV86Viewer.tsx}",
+    "plugin/scene/{backend.ts,SceneViewer.tsx}",
+    "sdk/index.ts",
+    "scripts/*.{ts,js}",
+    "cmd/*.ts",
+    ".githooks/*.ts",
+    "lint/oxlint/*.mjs",
+    "oxlint.config.ts"
+  ],
+  "project": [
+    "app/**/*.{ts,tsx}",
+    "web/**/*.{ts,tsx}",
+    "core/**/*.{ts,tsx}",
+    "sdk/**/*.{ts,tsx}",
+    "plugin/**/*.{ts,tsx}",
+    "scripts/**/*.{ts,tsx}"
+  ],
+  "ignore": [
+    "**/*.pb.ts",
+    "**/*.pb.js",
+    "**/*_pb.ts",
+    "**/*.esm.js",
+    "**/*.d.ts",
+    "**/testdata/**",
+    "vendor/**",
+    "bldr/**",
+    "dist/**",
+    ".bldr/**",
+    ".bldr-dist/**",
+    "prototypes/**",
+    "e2e/**"
+  ],
+  "ignoreDependencies": [".*"],
+  "ignoreBinaries": [".*"]
+}

@@ -383,13 +383,6 @@ class RemoteResourceClient {
     })
   }
 
-  private rootResourceID(): number {
-    for (const [id, resource] of this.resources) {
-      if (resource.parentResourceID === undefined) return id
-    }
-    return 0
-  }
-
   private releaseResourceTree(resourceID: number): void {
     for (const childID of this.children.get(resourceID) ?? []) {
       this.releaseResourceTree(childID)

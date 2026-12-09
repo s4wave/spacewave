@@ -1,5 +1,3 @@
-import React from 'react'
-
 import { BldrComponent, DebugInfo, renderProto } from '@aptre/bldr-react'
 import { retryWithAbort } from '@aptre/bldr'
 import { EchoerClient } from '@go/github.com/aperturerobotics/starpc/echo/index.js'

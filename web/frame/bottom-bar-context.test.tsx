@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { describe, it, expect, beforeEach } from 'vitest'
 import { render, cleanup, fireEvent, screen } from '@testing-library/react'
 import { useBottomBarItems, BottomBarItem } from './bottom-bar-context.js'
@@ -712,9 +712,9 @@ describe('BottomBarContext', () => {
         const items = useBottomBarItems()
         const button = items[0]?.button
 
-        const _node1 = button?.(false, () => {}, '')
-        const _node2 = button?.(true, () => {}, '')
-        const _node3 = button?.(false, () => {}, '')
+        void button?.(false, () => {}, '')
+        void button?.(true, () => {}, '')
+        void button?.(false, () => {}, '')
 
         return null
       }

@@ -1,6 +1,5 @@
 import { Window } from 'happy-dom'
 import { CommandSurface } from '@s4wave/sdk/command/command.pb.js'
-import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import {

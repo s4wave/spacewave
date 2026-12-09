@@ -127,7 +127,7 @@ export function createV86fsSrpcAdapter(
   const responses = client.RelayV86fs(outgoing)
 
   // Read responses in the background and dispatch by tag.
-  const _readerDone = (async () => {
+  void (async () => {
     for await (const msg of responses) {
       const tag = msg.tag ?? 0
       if (tag === 0) {

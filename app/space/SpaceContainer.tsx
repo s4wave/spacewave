@@ -147,7 +147,7 @@ function useSpaceContainerController() {
   const spaceContentsResource = useSpaceContentsMount(spaceResource)
   // Subscribe this component to contents resource updates. Consumers read
   // the resource through SpaceContentsContext.
-  const _spaceContents = useResourceValue(spaceContentsResource)
+  useResourceValue(spaceContentsResource)
   const resourcesList = useWatchStateRpc(
     useCallback(
       (req: WatchResourcesListRequest, signal: AbortSignal) =>

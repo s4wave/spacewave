@@ -1,0 +1,51 @@
+name: Weekly Go Deadcode Report
+
+on:
+  schedule:
+    - cron: '23 10 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deadcode:
+    name: Go deadcode report
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run golang.org/x/tools/cmd/deadcode
+        run: |
+          go install golang.org/x/tools/cmd/deadcode@v0.53.0
+          deadcode -tags=purego \
+            ./cmd/spacewave \
+            ./cmd/spacewave-debug \
+            ./cmd/spacewave-edge \
+            ./cmd/spacewave-storage-node \
+            | sort > deadcode-report.txt
+          count=$(wc -l < deadcode-report.txt | tr -d ' ')
+          {
+            echo "## Weekly Go Deadcode Report"
+            echo ""
+            echo "Unreachable functions across main binaries: **${count}**"
+            echo ""
+            echo "### Top packages"
+            echo '```'
+            awk -F: '{sub(/\/[^\/]+$/, "", $1); print $1}' deadcode-report.txt | sort | uniq -c | sort -rn | head -n 25
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload deadcode report
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-deadcode-report
+          path: deadcode-report.txt
+          retention-days: 30

@@ -271,6 +271,10 @@ jobs:
         if: ${{ matrix.check_script == 'lint:js:alpha' }}
         run: bun run lint:js:oxlint:type-aware
 
+      - name: Dead-code ratchet
+        if: ${{ matrix.check_script == 'lint:js:alpha' }}
+        run: bun run lint:js:deadcode
+
       - name: Fetch JavaScript comparison base
         if: ${{ matrix.name == 'test-js' && needs.affected.outputs.base != '' }}
         env:

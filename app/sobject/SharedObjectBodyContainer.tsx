@@ -1,5 +1,3 @@
-import React from 'react'
-
 import { CDN_BODY_TYPE, SPACE_BODY_TYPE } from '@s4wave/app/space/const.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { SharedObjectContext } from '@s4wave/web/contexts/contexts.js'

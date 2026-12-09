@@ -1,4 +1,4 @@
-import React, { type DependencyList } from 'react'
+import { type DependencyList } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   cleanup,

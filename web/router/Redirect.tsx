@@ -1,4 +1,3 @@
-import React from 'react'
 import { To } from './router.js'
 import { NavigatePath } from './NavigatePath.js'
 

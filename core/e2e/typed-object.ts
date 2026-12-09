@@ -94,7 +94,7 @@ export async function testTypedObject(
     // Verify the caller can use getResourceRef to create a LayoutHostClient
     const resourceRef = readTx.getResourceRef()
     const ref = resourceRef.createRef(typedAccess.resourceId)
-    const _layoutHostClient = new LayoutHostClient(ref.client)
+    void new LayoutHostClient(ref.client)
     ref.release()
 
     console.log('Tx accessTypedObject test passed')
@@ -129,7 +129,7 @@ export async function testTypedObject(
     // Verify the caller can use getResourceRef to create a LayoutHostClient
     const resourceRef = engineWorldState.getResourceRef()
     const ref = resourceRef.createRef(typedAccess.resourceId)
-    const _layoutHostClient = new LayoutHostClient(ref.client)
+    void new LayoutHostClient(ref.client)
     ref.release()
 
     console.log('EngineWorldState accessTypedObject test passed')
