@@ -727,13 +727,16 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 	stateAtomMgr := resource_state.NewStateAtomManager(t.a.t.p.b, objectStoreID, volID)
 	defer stateAtomMgr.Release()
 
-	// Read the persisted direct-P2P policy from session metadata, defaulting to enabled.
+	// Read the persisted direct-P2P policy from session metadata when a session
+	// controller is mounted, defaulting to enabled.
 	directP2PEnabled := true
-	if sessionCtrl, sessionCtrlRef, err := session.ExLookupSessionController(ctx, t.a.t.p.b, "", false, nil); err == nil {
+	if sessionCtrl, sessionCtrlRef, err := session.ExLookupSessionController(ctx, t.a.t.p.b, "", true, nil); err == nil && sessionCtrl != nil {
 		if meta, err := session.LookupSessionMetadata(ctx, sessionCtrl, sessionRef); err == nil && meta != nil {
 			directP2PEnabled = !meta.GetDirectP2PDisabled()
 		}
-		sessionCtrlRef.Release()
+		if sessionCtrlRef != nil {
+			sessionCtrlRef.Release()
+		}
 	}
 
 	// Build the session and its account-transition watcher.
