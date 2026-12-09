@@ -8,6 +8,7 @@ import (
 
 	boilerplate_controller "github.com/aperturerobotics/controllerbus/example/boilerplate/controller"
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
@@ -274,6 +275,21 @@ func TestTaskStartDoesNotCreateSuccessorOverLivePass(t *testing.T) {
 		f.ctx,
 		forge_task.NewTaskToPassQuad(taskKey, passKey, 1),
 	); err != nil {
+		t.Fatal(err)
+	}
+
+	// Record the predecessor as the Task's current Pass, as TxStart does in the
+	// transaction that creates it.
+	if _, _, err := world.AccessWorldObject(f.ctx, f.tb.WorldState, taskKey, true,
+		func(bcs *block.Cursor) error {
+			task, err := forge_task.UnmarshalTask(f.ctx, bcs)
+			if err != nil {
+				return err
+			}
+			task.PassNonce = 1
+			bcs.SetBlock(task, true)
+			return nil
+		}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := f.tb.WorldState.ApplyWorldOp(
