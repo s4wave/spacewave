@@ -415,8 +415,16 @@ func (r *refRepair) visitScanned(ctx context.Context, rd refwalk.Visit) error {
 		s.unseenRefs += unseen
 	}
 
-	// Verify the list once the scan has enough evidence.
+	// Verify the list once the scan has enough evidence, demoting absent
+	// children of untyped blocks (such as content-hash metadata or external
+	// refs) to held-only edges on format 13.
 	if r.scanVerify && proof.Cause == "" {
+		walk, held, err := refwalk.PartitionAbsentRefs(ctx, proof.Refs, r.vol.GetBlockExistsBatch, r.vol.HasChildLists)
+		if err != nil {
+			return err
+		}
+		proof.Refs = walk
+		proof.Held = append(proof.Held, held...)
 		return r.verify(ctx, ref, proof, rd.Node.Untyped)
 	}
 	return nil

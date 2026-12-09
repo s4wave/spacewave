@@ -169,6 +169,14 @@ func (s *frontWalkState) visitBlocks(ctx context.Context, batch []refwalk.Visit)
 		if proof.Cause != "" {
 			continue
 		}
+		if rd.Node.Untyped != "" && len(proof.Refs) != 0 {
+			walk, held, err := refwalk.PartitionAbsentRefs(ctx, proof.Refs, s.blocks.GetBlockExistsBatch, nil)
+			if err != nil {
+				return err
+			}
+			proof.Refs = walk
+			proof.Held = append(proof.Held, held...)
+		}
 
 		// Record the verified edges into the active slice's ListRebuild.
 		typ := ""

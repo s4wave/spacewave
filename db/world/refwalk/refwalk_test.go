@@ -908,3 +908,41 @@ func TestTryWorldNode(t *testing.T) {
 		}
 	}
 }
+
+// TestPartitionAbsentRefs verifies that PartitionAbsentRefs keeps stored or
+// listed refs as walk edges and demotes absent refs to held-only edges.
+func TestPartitionAbsentRefs(t *testing.T) {
+	ctx := t.Context()
+	store := block_mock.NewMockStore(0)
+
+	storedRef, _, err := store.PutBlock(ctx, []byte("stored-child"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listedOnlyRef, err := block.BuildBlockRef([]byte("listed-only-child"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	absentRef, err := block.BuildBlockRef([]byte("content-hash-metadata"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hasLists := func(_ context.Context, refs []*block.BlockRef) ([]bool, error) {
+		out := make([]bool, len(refs))
+		for i, r := range refs {
+			out[i] = r.EqualsRef(listedOnlyRef)
+		}
+		return out, nil
+	}
+	walk, held, err := PartitionAbsentRefs(ctx, []*block.BlockRef{storedRef, listedOnlyRef, absentRef}, store.GetBlockExistsBatch, hasLists)
+	if err != nil {
+		t.Fatalf("PartitionAbsentRefs: %v", err)
+	}
+	if len(walk) != 2 || !walk[0].EqualsRef(storedRef) || !walk[1].EqualsRef(listedOnlyRef) {
+		t.Fatalf("walk = %v, want [storedRef listedOnlyRef]", walk)
+	}
+	if len(held) != 1 || !held[0].EqualsRef(absentRef) {
+		t.Fatalf("held = %v, want [absentRef]", held)
+	}
+}

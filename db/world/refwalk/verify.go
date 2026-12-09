@@ -91,3 +91,43 @@ func VerifyBlockRefs(ctx context.Context, rd Visit, list []*block.BlockRef, hasL
 	}
 	return BlockProof{Refs: refs, Named: refscan.HitRefs(outside)}, nil
 }
+
+// PartitionAbsentRefs splits refs into walk edges (blocks that exist in the
+// store or carry a child list) and held-only edges (absent hashes such as
+// content-hash metadata or cross-bucket refs embedded in untyped plugin
+// objects). On format 13 stores, demoting absent children of untyped blocks
+// to kindHeld keeps them in the union child list while letting unrefScan
+// convert them to kindForeign instead of wedging the settle front. On format
+// 12 stores, walk and held are unioned identically.
+func PartitionAbsentRefs(
+	ctx context.Context,
+	refs []*block.BlockRef,
+	storedExists func(context.Context, []*block.BlockRef) ([]bool, error),
+	hasLists func(context.Context, []*block.BlockRef) ([]bool, error),
+) (walk, held []*block.BlockRef, err error) {
+	// Skip store lookups when there are no refs to partition.
+	if len(refs) == 0 {
+		return nil, nil, nil
+	}
+	stored, err := storedExists(ctx, refs)
+	if err != nil {
+		return nil, nil, err
+	}
+	var listed []bool
+	if hasLists != nil {
+		listed, err = hasLists(ctx, refs)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+
+	// Keep stored or listed children as walk edges and demote absent ones to held.
+	for i, ref := range refs {
+		if stored[i] || (listed != nil && listed[i]) {
+			walk = append(walk, ref)
+		} else {
+			held = append(held, ref)
+		}
+	}
+	return walk, held, nil
+}
