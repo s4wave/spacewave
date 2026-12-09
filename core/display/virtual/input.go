@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 	"sync/atomic"
+
+	"github.com/s4wave/spacewave/core/frametrack"
 )
 
 // inputCode identifies one evdev key or pointer button tracked by InputSession.
@@ -42,10 +44,14 @@ type InputSession struct {
 	// ending prevents new events once lease revocation or shutdown begins.
 	ending atomic.Bool
 
-	// mtx serializes pointer motion, button/key refcounts, and lease revocation.
+	// mtx serializes pointer motion, button/key refcounts, resize, and lease revocation.
 	mtx sync.Mutex
 	// pressed tracks the number of connected viewers holding each input code.
 	pressed map[inputCode]int
+	// onAck optionally forwards viewer FrameAck events to the virtual display pacer.
+	onAck func(*frametrack.FrameAck)
+	// onResize optionally forwards viewer DisplayResize requests to the virtual display source.
+	onResize func(width, height, scaleMilli uint32) (uint32, uint32, uint32)
 }
 
 // NewInputSession constructs a refcounted input session for a virtual display
@@ -70,6 +76,19 @@ func NewInputSession(parent context.Context, width, height uint32, dispatcher In
 		dispatcher: dispatcher,
 		pressed:    make(map[inputCode]int),
 	}
+}
+
+// SetFeedbackHooks binds optional FrameAck and DisplayResize handlers to this
+// session so viewer pacing and HiDPI resize updates stay synchronized with
+// pointer coordinate mapping.
+func (s *InputSession) SetFeedbackHooks(
+	onAck func(*frametrack.FrameAck),
+	onResize func(width, height, scaleMilli uint32) (uint32, uint32, uint32),
+) {
+	s.mtx.Lock()
+	s.onAck = onAck
+	s.onResize = onResize
+	s.mtx.Unlock()
 }
 
 // Context returns the session lifetime context canceled on lease revocation.

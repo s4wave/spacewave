@@ -24,19 +24,43 @@ type queuedFrame struct {
 	frame *track.Frame
 }
 
+const (
+	// minDisplayWidth and maxDisplayWidth bound dynamic HiDPI DisplayResize requests.
+	minDisplayWidth  uint32 = 320
+	maxDisplayWidth  uint32 = 3840
+	minDisplayHeight uint32 = 240
+	maxDisplayHeight uint32 = 2400
+)
+
+// NormalizeDisplayResize clamps a DisplayResize request to safe even H.264
+// pixel dimensions and a valid HiDPI scale factor (1000..4000 milli-scale).
+func NormalizeDisplayResize(width, height, scaleMilli uint32) (uint32, uint32, uint32) {
+	// Clamp width and height and round down to even H.264 macroblock boundaries.
+	w := min(max(width, minDisplayWidth), maxDisplayWidth) &^ 1
+	h := min(max(height, minDisplayHeight), maxDisplayHeight) &^ 1
+	if scaleMilli == 0 {
+		scaleMilli = 1000
+	}
+	scaleMilli = min(max(scaleMilli, 1000), 4000)
+	return w, h, scaleMilli
+}
+
 // VirtualDisplaySource feeds encoded or raw headless Wayland frames from a
 // sandbox directly into Spacewave's core/frametrack pipeline with drop-oldest
-// backpressure and zero World commits.
+// backpressure, closed-loop FrameAck pacing, dynamic HiDPI DisplayResize, and
+// zero World commits.
 type VirtualDisplaySource struct {
 	// encoder records the active hardware (VAAPI) or software (x264/JPEG) selection.
 	encoder EncoderSelection
 	// onKeyframeRequest optionally notifies an external encoder to emit an IDR.
 	onKeyframeRequest func()
+	// pacer adapts H.264 target bitrate and FPS from viewer FrameAck messages.
+	pacer *FramePacer
 	// ready signals the single ReadFrame consumer whenever a frame is queued or
 	// the source closes.
 	ready chan struct{}
 
-	// mtx guards latest, waitingIDR, closed, and dropped.
+	// mtx guards latest, waitingIDR, closed, dropped, onResize, width, height, scaleMilli.
 	mtx sync.Mutex
 	// latest holds the most recent frame (drop-oldest single-slot backpressure).
 	latest *queuedFrame
@@ -46,6 +70,12 @@ type VirtualDisplaySource struct {
 	closed bool
 	// dropped counts frames superseded before the reader consumed them.
 	dropped uint64
+	// onResize optionally notifies the headless Wayland compositor to resize its output.
+	onResize func(width, height, scaleMilli uint32)
+	// width, height, and scaleMilli track the most recently negotiated virtual output geometry.
+	width      uint32
+	height     uint32
+	scaleMilli uint32
 }
 
 // NewVirtualDisplaySource constructs a VirtualDisplaySource using the selected
@@ -54,8 +84,60 @@ func NewVirtualDisplaySource(encoder EncoderSelection, onKeyframeRequest func())
 	return &VirtualDisplaySource{
 		encoder:           encoder,
 		onKeyframeRequest: onKeyframeRequest,
+		pacer:             NewFramePacer(defaultTargetBitrateKbps, DefaultRefreshHz),
 		ready:             make(chan struct{}, 1),
+		width:             DefaultWidth,
+		height:            DefaultHeight,
+		scaleMilli:        1000,
 	}
+}
+
+// Pacer returns the closed-loop FramePacer for this virtual display source.
+func (s *VirtualDisplaySource) Pacer() *FramePacer {
+	return s.pacer
+}
+
+// RecordFrameAck feeds one viewer FrameAck into the closed-loop pacer.
+func (s *VirtualDisplaySource) RecordFrameAck(ack *frametrack.FrameAck) PacerState {
+	return s.pacer.RecordAck(ack)
+}
+
+// SetResizeCallback registers a hook invoked when a viewer sends DisplayResize.
+func (s *VirtualDisplaySource) SetResizeCallback(cb func(width, height, scaleMilli uint32)) {
+	s.mtx.Lock()
+	s.onResize = cb
+	s.mtx.Unlock()
+}
+
+// ApplyResize clamps the requested virtual output size to even H.264 dimensions,
+// updates the source geometry, invokes the optional compositor resize hook, and
+// requests an IDR keyframe for the new resolution.
+func (s *VirtualDisplaySource) ApplyResize(width, height, scaleMilli uint32) (uint32, uint32, uint32) {
+	// Normalize dimensions and record the updated geometry under the lock.
+	w, h, scale := NormalizeDisplayResize(width, height, scaleMilli)
+	s.mtx.Lock()
+	changed := w != s.width || h != s.height || scale != s.scaleMilli
+	s.width = w
+	s.height = h
+	s.scaleMilli = scale
+	cb := s.onResize
+	s.mtx.Unlock()
+
+	// Notify the compositor hook and request a fresh IDR frame when geometry changed.
+	if changed {
+		if cb != nil {
+			cb(w, h, scale)
+		}
+		s.RequestKeyframe()
+	}
+	return w, h, scale
+}
+
+// Geometry returns the current negotiated virtual output width, height, and scale_milli.
+func (s *VirtualDisplaySource) Geometry() (width, height, scaleMilli uint32) {
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	return s.width, s.height, s.scaleMilli
 }
 
 // Encoder returns the active hardware or software encoder selection.

@@ -15,6 +15,7 @@ import { cn } from '@s4wave/web/style/utils.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 import type { LoadingView } from '@s4wave/web/ui/loading/types.js'
 
+import { cursorImageToCss, observeDisplayResize } from './cursor-plane.js'
 import { FrameInput } from './frame-input.js'
 import { FramePictureFloat, FrameStalledNote } from './FramePictureFloat.js'
 import {
@@ -133,13 +134,30 @@ export function FrameView({ source, label, device }: FrameViewProps) {
     const canvas = canvasRef.current
     const pane = paneRef.current
     if (!source || !canvas || !pane) return
+    canvas.style.cursor = 'auto'
     if (source.kind === 'view') {
-      return playFrames(source.open, canvas, pane, dispatch)
+      const stop = playFrames(source.open, canvas, pane, dispatch, {
+        onCursor: (cursor) => {
+          canvas.style.cursor = cursorImageToCss(cursor)
+        },
+      })
+      return () => {
+        canvas.style.cursor = 'auto'
+        stop()
+      }
     }
 
     // Bind the event queue to this connection and release it before retrying.
     const input = new FrameInput()
     inputRef.current = input
+
+    // Push debounced HiDPI DisplayResize updates when the viewer pane resizes.
+    const stopResize = observeDisplayResize(pane, (resize) => {
+      input.pushControl({
+        event: { case: 'resize', value: resize },
+      })
+    })
+
     const stop = playFrames(
       (signal) => {
         signal.addEventListener('abort', () => input.close(), { once: true })
@@ -148,8 +166,27 @@ export function FrameView({ source, label, device }: FrameViewProps) {
       canvas,
       pane,
       dispatch,
+      {
+        onCursor: (cursor) => {
+          canvas.style.cursor = cursorImageToCss(cursor)
+        },
+        onAck: (ack) =>
+          input.pushControl({
+            event: {
+              case: 'ack',
+              value: {
+                groupSequence: ack.groupSequence,
+                frameSequence: ack.frameSequence,
+                viewerWaitUs: ack.viewerWaitUs,
+                dropped: ack.dropped,
+              },
+            },
+          }),
+      },
     )
     return () => {
+      stopResize()
+      canvas.style.cursor = 'auto'
       inputRef.current = null
       stop()
     }
@@ -187,8 +224,8 @@ export function FrameView({ source, label, device }: FrameViewProps) {
   }
 
   const sendKey = (event: KeyboardEvent<HTMLCanvasElement>) => {
-    // Keep Tab available for leaving the display in the local interface.
-    if (event.key === 'Tab') return
+    // Keep Tab and Escape available for leaving or releasing the display locally.
+    if (event.key === 'Tab' || event.key === 'Escape') return
     event.preventDefault()
     event.stopPropagation()
     inputRef.current?.push({

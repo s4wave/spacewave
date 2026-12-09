@@ -43,6 +43,29 @@ export class FrameInput implements AsyncIterable<Input> {
     this.wake?.()
   }
 
+  /** pushControl coalesces non-interactive feedback (ack or resize) without filling the key/button queue. */
+  public pushControl(input: Input): void {
+    if (this.ended) return
+    const eventCase = input.event?.case
+    if (eventCase === 'ack' || eventCase === 'resize') {
+      const idx = this.pending.findIndex(
+        (p) => p.input.event?.case === eventCase,
+      )
+      if (idx !== -1) {
+        this.pending[idx] = { input }
+        this.wake?.()
+        return
+      }
+      if (this.pending.length >= maxPendingInputs) {
+        return
+      }
+      this.pending.push({ input })
+      this.wake?.()
+      return
+    }
+    this.push(input)
+  }
+
   /** close releases pending reads and drops input for the old connection. */
   public close(detail?: Error): void {
     this.ended ??= { detail }

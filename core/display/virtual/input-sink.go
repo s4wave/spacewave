@@ -53,6 +53,26 @@ func (v *VirtualInputSink) Send(ctx context.Context, event *frametrack.Input) er
 		if code := evdevKeycodes[key.GetCode()]; code != 0 {
 			return v.setPressedLocked(ctx, inputCode{code: code}, key.GetPressed())
 		}
+		return nil
+	}
+
+	// Forward closed-loop viewer FrameAck pacing telemetry.
+	if ack := event.GetAck(); ack != nil {
+		if s.onAck != nil {
+			s.onAck(ack)
+		}
+		return nil
+	}
+
+	// Apply dynamic HiDPI DisplayResize and keep pointer coordinate mapping aligned.
+	if resize := event.GetResize(); resize != nil {
+		w, h, _ := NormalizeDisplayResize(resize.GetWidth(), resize.GetHeight(), resize.GetScaleMilli())
+		if s.onResize != nil {
+			w, h, _ = s.onResize(resize.GetWidth(), resize.GetHeight(), resize.GetScaleMilli())
+		}
+		s.width = w
+		s.height = h
+		return nil
 	}
 	return nil
 }

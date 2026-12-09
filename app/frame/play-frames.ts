@@ -1,5 +1,6 @@
 import {
   Codec,
+  type CursorImage,
   type FrameEvent,
   type Input,
 } from '@s4wave/core/frametrack/frametrack.pb.js'
@@ -27,6 +28,20 @@ export type FramePlayEvent =
   | { kind: 'drawn' }
   | { kind: 'stall' }
   | { kind: 'failed'; detail: string }
+
+// FrameAckReport carries viewer draw/drop timing for closed-loop FrameAck pacing.
+export interface FrameAckReport {
+  groupSequence: bigint
+  frameSequence: bigint
+  viewerWaitUs: number
+  dropped: boolean
+}
+
+// PlayFramesCallbacks wires optional cursor-plane and closed-loop ACK handlers.
+export interface PlayFramesCallbacks {
+  onCursor?: (cursor: CursorImage) => void
+  onAck?: (ack: FrameAckReport) => void
+}
 
 // stallMs is how long a track goes without a picture before it reports a
 // stall.
@@ -60,6 +75,7 @@ export function playFrames(
   canvas: HTMLCanvasElement,
   pane: HTMLElement,
   emit: (event: FramePlayEvent) => void,
+  callbacks?: PlayFramesCallbacks,
 ): () => void {
   // The abort signal ends the stream and suppresses decoder callbacks.
   const abort = new AbortController()
@@ -71,12 +87,38 @@ export function playFrames(
   // JPEG keeps at most one waiting picture while createImageBitmap runs.
   let shown: ImageBitmap | VideoFrame | null = null
   let picturePending = false
+  let pendingAck:
+    | { groupSequence: bigint; frameSequence: bigint; arrivedAtMs: number }
+    | undefined
+  let latestFrameMeta:
+    | { groupSequence: bigint; frameSequence: bigint; arrivedAtMs: number }
+    | undefined
   let pendingJPEG: Uint8Array | undefined
+  let pendingJPEGMeta:
+    | { groupSequence: bigint; frameSequence: bigint; arrivedAtMs: number }
+    | undefined
   let decodingJPEG = false
   let codec = Codec.UNKNOWN
   let ratio = window.devicePixelRatio || 1
   let frame = 0
   let stall = 0
+
+  const emitAck = (
+    meta: { groupSequence: bigint; frameSequence: bigint; arrivedAtMs: number },
+    dropped: boolean,
+  ) => {
+    if (abort.signal.aborted || !callbacks?.onAck) return
+    const waitUs = Math.min(
+      0xffffffff,
+      Math.max(0, Math.round((performance.now() - meta.arrivedAtMs) * 1000)),
+    )
+    callbacks.onAck({
+      groupSequence: meta.groupSequence,
+      frameSequence: meta.frameSequence,
+      viewerWaitUs: waitUs,
+      dropped,
+    })
+  }
 
   // draw fits the canvas to the pane and draws the shown picture on the
   // next animation frame, once however many changes arrive before it.
@@ -110,6 +152,10 @@ export function playFrames(
       // Only a new picture enables live input and renews the stall deadline.
       if (picturePending) {
         picturePending = false
+        if (pendingAck) {
+          emitAck(pendingAck, false)
+          pendingAck = undefined
+        }
         report({ kind: 'drawn' })
         clearTimeout(stall)
         stall = window.setTimeout(() => report({ kind: 'stall' }), stallMs)
@@ -118,10 +164,21 @@ export function playFrames(
   }
 
   // Retain the new picture for the next canvas paint.
-  const show = (picture: ImageBitmap | VideoFrame) => {
+  const show = (
+    picture: ImageBitmap | VideoFrame,
+    meta?: {
+      groupSequence: bigint
+      frameSequence: bigint
+      arrivedAtMs: number
+    },
+  ) => {
+    if (picturePending && pendingAck) {
+      emitAck(pendingAck, true)
+    }
     shown?.close()
     shown = picture
     picturePending = true
+    pendingAck = meta ?? latestFrameMeta
     draw()
   }
 
@@ -132,13 +189,15 @@ export function playFrames(
     while (pendingJPEG && !abort.signal.aborted) {
       // The generated frame codec returns an ordinary Uint8Array.
       const blob = new Blob([pendingJPEG as BlobPart], { type: 'image/jpeg' })
+      const meta = pendingJPEGMeta
       pendingJPEG = undefined
+      pendingJPEGMeta = undefined
       const bitmap = await createImageBitmap(blob).catch(() => null)
       if (!bitmap) continue
 
       // A picture that outlives its track or codec has no canvas to update.
       if (abort.signal.aborted || codec !== Codec.JPEG) bitmap.close()
-      else show(bitmap)
+      else show(bitmap, meta)
     }
     decodingJPEG = false
   }
@@ -168,8 +227,13 @@ export function playFrames(
           opened = true
           report({ kind: 'opened' })
         }
+        if (event.state?.case === 'cursor') {
+          callbacks?.onCursor?.(event.state.value)
+          continue
+        }
         if (event.state?.case !== 'frame') continue
-        const { format, frame, groupSequence } = event.state.value
+        const { format, frame, groupSequence, frameSequence } =
+          event.state.value
         if (!frame) {
           throw new Error('The Device sent an incomplete picture.')
         }
@@ -179,16 +243,28 @@ export function playFrames(
         }
         if (!group) continue
 
+        const meta = {
+          groupSequence: group.sequence,
+          frameSequence: frameSequence ?? 0n,
+          arrivedAtMs: performance.now(),
+        }
+        latestFrameMeta = meta
+
         // Forward the picture to the decoder selected by the keyframe.
         codec = group.format.codec ?? Codec.UNKNOWN
         switch (codec) {
           case Codec.JPEG:
             avc.close()
+            if (pendingJPEG && pendingJPEGMeta) {
+              emitAck(pendingJPEGMeta, true)
+            }
             pendingJPEG = frame.data
+            pendingJPEGMeta = meta
             void decodeJPEG()
             break
           case Codec.H264_AVC:
             pendingJPEG = undefined
+            pendingJPEGMeta = undefined
             avc.push(group, frame)
             break
           default:
