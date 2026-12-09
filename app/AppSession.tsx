@@ -1,5 +1,5 @@
 import { useAppEnvironment } from '@s4wave/web/sdk/app/environment.js'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import {
   resolvePath,
@@ -36,42 +36,47 @@ function useSessionAttachmentVersion(
   attachmentKey: string | null,
   deferRefresh: boolean,
 ): number {
-  const [version, setVersion] = useState(0)
-  const attachment = useRef<{
+  const [state, setState] = useState<{
     sessionIdx: number | null
     key: string | null
-  }>({ sessionIdx, key: null })
-  const refreshPending = useRef(false)
+    refreshPending: boolean
+    version: number
+  }>({
+    sessionIdx,
+    key: attachmentKey,
+    refreshPending: false,
+    version: 0,
+  })
 
-  useEffect(() => {
-    if (attachment.current.sessionIdx !== sessionIdx) {
-      attachment.current = { sessionIdx, key: attachmentKey }
-      refreshPending.current = false
-      return
-    }
-    if (attachmentKey === null) return
-    if (attachment.current.key === null) {
-      attachment.current.key = attachmentKey
-      return
-    }
-    if (attachment.current.key === attachmentKey) return
-
-    attachment.current.key = attachmentKey
+  if (state.sessionIdx !== sessionIdx) {
+    setState({
+      sessionIdx,
+      key: attachmentKey,
+      refreshPending: false,
+      version: state.version,
+    })
+  } else if (attachmentKey !== null && state.key === null) {
+    setState({ ...state, key: attachmentKey })
+  } else if (attachmentKey !== null && state.key !== attachmentKey) {
     if (deferRefresh) {
-      refreshPending.current = true
-      return
+      setState({ ...state, key: attachmentKey, refreshPending: true })
+    } else {
+      setState({
+        ...state,
+        key: attachmentKey,
+        refreshPending: false,
+        version: state.version + 1,
+      })
     }
-    refreshPending.current = false
-    setVersion((value) => value + 1)
-  }, [attachmentKey, deferRefresh, sessionIdx])
+  } else if (!deferRefresh && state.refreshPending) {
+    setState({
+      ...state,
+      refreshPending: false,
+      version: state.version + 1,
+    })
+  }
 
-  useEffect(() => {
-    if (deferRefresh || !refreshPending.current) return
-    refreshPending.current = false
-    setVersion((value) => value + 1)
-  }, [deferRefresh])
-
-  return version
+  return state.version
 }
 
 // useAttachedSession mounts the Session at sessionIdx and leaves an index

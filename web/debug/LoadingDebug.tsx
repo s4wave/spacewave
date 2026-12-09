@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback } from 'react'
 import {
   LuArrowLeft,
   LuCircleAlert,
@@ -7,6 +7,7 @@ import {
   LuLoader,
 } from 'react-icons/lu'
 
+import { useClock } from '@s4wave/web/hooks/useClock.js'
 import { useNavigate } from '@s4wave/web/router/router.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
@@ -236,13 +237,8 @@ function ProgressBar({
 
 function ProgressBarSection() {
   // Animate a demo determinate bar so motion is visible.
-  const [value, setValue] = useState(12)
-  useEffect(() => {
-    const id = setInterval(() => {
-      setValue((v) => (v >= 100 ? 0 : v + 3))
-    }, 300)
-    return () => clearInterval(id)
-  }, [])
+  const now = useClock(300)
+  const value = (12 + Math.floor(now / 300) * 3) % 102
 
   return (
     <Section
@@ -591,13 +587,8 @@ function LoadingInlineSection() {
 // -----------------------------------------------------------------------
 
 function LoadingScreenSection() {
-  const [progress, setProgress] = useState(0)
-  useEffect(() => {
-    const id = setInterval(() => {
-      setProgress((p) => (p >= 100 ? 0 : p + 2))
-    }, 200)
-    return () => clearInterval(id)
-  }, [])
+  const now = useClock(200)
+  const progress = (Math.floor(now / 200) * 2) % 102
 
   return (
     <Section

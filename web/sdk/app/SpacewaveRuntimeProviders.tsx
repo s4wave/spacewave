@@ -7,7 +7,13 @@ import {
 } from '@aptre/bldr-sdk/resource/resource_srpc.pb.js'
 import { Client as ResourceClient } from '@aptre/bldr-sdk/resource/index.js'
 import { Client as SRPCClient } from 'starpc'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react'
 
 import type { Root } from '@s4wave/sdk/root'
 import type { StaticConfigTypeRegistration } from '@s4wave/web/configtype/configtype.js'
@@ -168,9 +174,21 @@ function useSpacewaveResourceClient(
   const bldrContext = useBldrContext()
   const webViewUuid = bldrContext?.webView?.getUuid() || null
   const webDocument = bldrContext?.webDocument
-  const [resourceClient, setResourceClient] = useState<ResourceClient | null>(
-    null,
-  )
+  const [store] = useState(() => {
+    let current: ResourceClient | null = null
+    const listeners = new Set<() => void>()
+    return {
+      subscribe(listener: () => void) {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+      getSnapshot: () => current,
+      set(next: ResourceClient | null) {
+        current = next
+        for (const listener of listeners) listener()
+      },
+    }
+  })
 
   useEffect(() => {
     if (!webViewUuid || !webDocument) return
@@ -183,16 +201,16 @@ function useSpacewaveResourceClient(
       service: resourceServiceName,
     })
     const client = new ResourceClient(service, abortController.signal)
-    setResourceClient(client)
+    store.set(client)
 
     return () => {
       client.dispose()
-      setResourceClient(null)
+      store.set(null)
       abortController.abort()
     }
-  }, [webViewUuid, webDocument, resourceServiceName])
+  }, [webViewUuid, webDocument, resourceServiceName, store])
 
-  return resourceClient
+  return useSyncExternalStore(store.subscribe, store.getSnapshot)
 }
 
 function SpacewaveRuntimeRoot({

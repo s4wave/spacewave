@@ -119,12 +119,14 @@ const openingDelayMs = 2000
 // useOpeningShown returns whether the notice shows the opening: once replay
 // has been opening for openingDelayMs, until it leaves the opening.
 function useOpeningShown(opening: boolean): boolean {
+  const [prevOpening, setPrevOpening] = useState(opening)
   const [shown, setShown] = useState(false)
+  if (prevOpening !== opening) {
+    setPrevOpening(opening)
+    if (!opening) setShown(false)
+  }
   useEffect(() => {
-    if (!opening) {
-      setShown(false)
-      return
-    }
+    if (!opening) return
     const timer = setTimeout(() => setShown(true), openingDelayMs)
     return () => clearTimeout(timer)
   }, [opening])

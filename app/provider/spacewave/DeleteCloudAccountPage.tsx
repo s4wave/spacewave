@@ -21,6 +21,7 @@ import {
   useSessionIndex,
 } from '@s4wave/web/contexts/contexts.js'
 import { SpacewaveOnboardingContext } from '@s4wave/web/contexts/SpacewaveOnboardingContext.js'
+import { useClock } from '@s4wave/web/hooks/useClock.js'
 import { useMountAccount } from '@s4wave/web/hooks/useMountAccount.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
@@ -118,7 +119,6 @@ export function DeleteCloudAccountPage() {
   const [email, setEmail] = useState('')
   const [retryAfter, setRetryAfter] = useState(0)
   const [code, setCode] = useState('')
-  const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
     if (retryAfter <= 0) return
@@ -130,11 +130,7 @@ export function DeleteCloudAccountPage() {
     lifecycleState ===
     AccountLifecycleState.AccountLifecycleState_PENDING_DELETE_READONLY
 
-  useEffect(() => {
-    if (!isPendingDelete || !deleteAt) return
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
-  }, [isPendingDelete, deleteAt])
+  const now = useClock(1000, isPendingDelete && Boolean(deleteAt))
 
   const countdown = useMemo(() => {
     if (!isPendingDelete || !deleteAt) return null

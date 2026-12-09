@@ -97,6 +97,10 @@ if printf "%s\n" "$files" | grep -Eq '\.(go|ts|tsx|js|mjs)$'; then
 	check excuse-comments env GIT_INDEX_FILE="$index_file" PRE_COMMIT_BASE="$base" .githooks/check-excuse-comments
 fi
 
+# Product repositories stay self-contained and must not link to company logbook
+# paths. The check reads added lines from the staged diff in one awk pass.
+check self-contained env GIT_INDEX_FILE="$index_file" PRE_COMMIT_BASE="$base" .githooks/check-self-contained
+
 # A linked worktree has no node_modules of its own. The JS tools run from
 # there, and oxlint.config.ts imports its packages relative to the worktree,
 # so a worktree without one links the main checkout's. It is gitignored.

@@ -6,7 +6,7 @@ import { RouterProvider, Routes } from '@s4wave/web/router/router.js'
 
 import { DebugRoutes } from './DebugRoutes.js'
 
-vi.mock('@s4wave/web/debug/CanvasGraphLinksDebug.js', () => ({
+vi.mock('@s4wave/app/debug/CanvasGraphLinksDebug.js', () => ({
   CanvasGraphLinksDebug: () => <div data-testid="canvas-graph-links-debug" />,
 }))
 

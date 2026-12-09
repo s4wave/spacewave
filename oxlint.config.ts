@@ -129,7 +129,7 @@ export default defineConfig({
     // time ref access.
     'react/preserve-manual-memoization': 'off',
     'react/refs': 'off',
-    'react/set-state-in-effect': 'off',
+    'react/set-state-in-effect': 'error',
 
     'typescript/ban-ts-comment': 'error',
     'typescript/no-explicit-any': 'error',
@@ -144,22 +144,70 @@ export default defineConfig({
       jsPlugins: [
         '@shadcn/lint',
         { name: 'react-doctor', specifier: 'oxlint-plugin-react-doctor' },
+        {
+          name: 'no-polling-timer',
+          specifier: './lint/oxlint/no-polling-timer.mjs',
+        },
       ],
       rules: {
         ...reactDoctorRules,
         ...serverRenderRules,
         ...declinedReactDoctorRules,
         ...shadcnRules,
+        'no-polling-timer/no-set-interval': 'error',
+        'no-polling-timer/no-timeout-loop': 'error',
+      },
+    },
+    {
+      // web/ and sdk/ are reusable lower layers consumed by downstream apps;
+      // they must never import upward into app/.
+      files: ['web/**/*.{js,mjs,ts,tsx}', 'sdk/**/*.{js,mjs,ts,tsx}'],
+      rules: {
+        'no-restricted-imports': [
+          'error',
+          {
+            paths: [
+              {
+                name: 'react-icons/pi',
+                message:
+                  'The development server loads all of react-icons/pi (16 MB) on every page load. Add the icon to web/ui/phosphor-icons.tsx and import it from there.',
+              },
+            ],
+            patterns: [
+              {
+                group: [
+                  '@s4wave/app',
+                  '@s4wave/app/*',
+                  '../app/*',
+                  '../../app/*',
+                  '../../../app/*',
+                  '../../../../app/*',
+                ],
+                message:
+                  'web/ and sdk/ are lower layers and must not import from app/. Move shared primitives down into web/ or sdk/.',
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      // useClock is the single canonical interval primitive for time-only UI clocks.
+      files: ['web/hooks/useClock.ts'],
+      rules: {
+        'no-polling-timer/no-set-interval': 'off',
       },
     },
     {
       // Test probes capture hook results during render, and layout mocks
       // invoke render callbacks the way the real layout does.
-      files: ['**/*.test.{ts,tsx}'],
+      files: ['**/*.test.{ts,tsx}', '**/*.e2e.test.{ts,tsx}'],
       rules: {
         'react/globals': 'off',
         'react/immutability': 'off',
         'react-doctor/no-prop-callback-in-render': 'off',
+        'no-polling-timer/no-set-interval': 'off',
+        'no-polling-timer/no-timeout-loop': 'off',
       },
     },
     {

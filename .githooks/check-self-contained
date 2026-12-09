@@ -1,0 +1,44 @@
+#!/bin/sh
+# check-self-contained refuses a commit that adds a reference to company
+# logbook paths (plans/YYYY, issues/YYYY, review/YYYY, discuss/YYYY, or
+# ~/company) in a product repository. Product sources, tests, configs, and
+# docs stay self-contained.
+#
+# It reads only the added lines of the staged diff in one awk pass, so it
+# costs milliseconds.
+#
+# PRE_COMMIT_BASE names the revision to diff the index against, as in
+# pre-commit; HEAD when unset.
+set -eu
+
+base=${PRE_COMMIT_BASE:-}
+git diff --cached -U0 --no-color --no-ext-diff --diff-filter=ACMR ${base:+"$base"} -- \
+	':(exclude)vendor/**' ':(exclude)*.pb.go' ':(exclude)*.pb.ts' \
+	':(exclude)*_pb.ts' ':(exclude)*.d.ts' ':(exclude)go.sum' \
+	':(exclude)bun.lock' ':(exclude).githooks/check-self-contained' \
+	':(exclude).githooks/pre-commit.test.sh' |
+	awk '
+/^\+\+\+ / { file = substr($0, 7); next }
+/^@@/ {
+	split($0, field, " ")
+	start = field[3]
+	sub(/^\+/, "", start)
+	sub(/,.*/, "", start)
+	line = start + 0
+	next
+}
+/^\+/ {
+	text = substr($0, 2)
+	if (text ~ /(plans|issues|review|discuss)\/20[0-9][0-9]/ || text ~ /~\/company(\/|$|[^A-Za-z0-9_.-])/ || text ~ /\/company\/(plans|issues|review|discuss|notes|talk|shipyard)\//) {
+		print file ":" line ": logbook-path: " text > "/dev/stderr"
+		bad = 1
+	}
+	line++
+}
+END {
+	if (bad) {
+		print "self-contained: product repositories must stay self-contained and must not link to company logbook paths (plans/YYYY, issues/YYYY, review/YYYY, discuss/YYYY, ~/company)" > "/dev/stderr"
+		exit 1
+	}
+}
+'

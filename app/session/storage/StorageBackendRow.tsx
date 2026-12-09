@@ -66,8 +66,24 @@ export function StorageBackendRow({ info, isDefault }: StorageBackendRowProps) {
   // Check the bucket once the session is ready, so the row opens with its
   // health and stored size.
   useEffect(() => {
-    void handleCheck()
-  }, [handleCheck])
+    if (!session) return
+    let cancelled = false
+    void session
+      .checkStorageBackend({ storageBackendId: id })
+      .then((resp) => {
+        if (!cancelled) {
+          setCheck(describeStorageCheck(resp.result, !isDesktop))
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          toast.error(err instanceof Error ? err.message : String(err))
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [id, session])
 
   const handleDefault = useCallback(() => {
     if (!session) return

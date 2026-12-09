@@ -1,4 +1,9 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import {
   BufferAttribute,
   BufferGeometry,
@@ -290,19 +295,34 @@ export function useGraph(
   // The layer starts its worker, so it is made in an effect, which runs
   // once per mount, rather than during render.
   const shown = graph !== null
-  const [layer, setLayer] = useState<GraphLayer | null>(null)
+  const [store] = useState(() => {
+    let current: GraphLayer | null = null
+    const listeners = new Set<() => void>()
+    return {
+      subscribe(listener: () => void) {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+      getSnapshot: () => current,
+      set(next: GraphLayer | null) {
+        current = next
+        for (const listener of listeners) listener()
+      },
+    }
+  })
+  const layer = useSyncExternalStore(store.subscribe, store.getSnapshot)
   useEffect(() => {
     if (!shown) return
     const made = new GraphLayer(invalidate)
     scene.add(made.group)
-    setLayer(made)
+    store.set(made)
     return () => {
       scene.remove(made.group)
       made.dispose()
-      setLayer(null)
+      store.set(null)
       invalidate()
     }
-  }, [shown, scene, invalidate])
+  }, [shown, scene, invalidate, store])
   const set = graph?.set ?? null
   const fixed = graph?.fixed
   useEffect(() => {

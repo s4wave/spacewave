@@ -21,7 +21,7 @@ import "embed"
 //go:embed configtype/ConfigTypeRegistryContext.tsx configtype/configtype.ts configtype/useConfigEditor.tsx
 //go:embed contexts/SessionContext.tsx contexts/SessionIndexContext.tsx contexts/SpaceContainerContext.tsx
 //go:embed contexts/SpacewaveOnboardingContext.tsx contexts/SpacewaveOrgListContext.tsx
-//go:embed contexts/TabActiveContext.tsx contexts/contexts.tsx contexts/index.ts debug/CanvasGraphLinksDebug.tsx
+//go:embed contexts/TabActiveContext.tsx contexts/contexts.tsx contexts/index.ts
 //go:embed debug/DebugBridgeProvider.tsx debug/DebugDbBench.tsx debug/ForgeViewerDebug.tsx debug/HDRDebug.tsx
 //go:embed debug/LayoutColorsDebug.tsx debug/LayoutDebug.tsx debug/LoadingDebug.tsx
 //go:embed debug/SessionSettingsDebug.tsx debug/UnixFSBrowserDebug.tsx devtools/CacheSeedTab.tsx
@@ -54,15 +54,15 @@ import "embed"
 //go:embed router/hash.tsx router/router.tsx router/static-routes.ts sdk/app/SpacewaveRuntimeProviders.tsx
 //go:embed sdk/app/base-viewers.ts sdk/app/index.ts sdk/app/lifecycle.tsx sdk/app/viewer-catalog.ts
 //go:embed sdk/app/environment.tsx
-//go:embed space/index.ts space/usePluginFrontend.ts space/object-tree.tsx space/space-object-navigation-actions.ts
+//go:embed space/index.ts space/space-settings.ts space/usePluginFrontend.ts space/object-tree.tsx space/space-object-navigation-actions.ts
 //go:embed state/StateAtomRegistry.tsx
 //go:embed state/global.ts state/index.tsx state/interaction.ts state/persist.tsx state/useBackendStateAtom.tsx
 //go:embed state/useStateAtomResource.tsx style/PluginStyleScope.tsx style/app.css style/base.css style/flexlayout/base.css
 //go:embed style/flexlayout/flexlayout.css style/primitives/badge.css style/primitives/button.css style/primitives/input.css
 //go:embed style/shadcn.css style/skins/shell-and-xterm.css
 //go:embed style/skins/startup-and-diff.css style/text-sizes.generated.ts style/theme/ThemeSelector.tsx
-//go:embed style/theme/bridge.ts style/theme/theme.ts style/tokens.css
-//go:embed style/utilities.css style/utils.ts style/variants.css title/DocumentTitleContext.tsx
+//go:embed style/theme/bridge.ts style/theme/terminalTheme.ts style/theme/theme.ts style/tokens.css
+//go:embed style/utilities.css style/utils.ts style/variants.css title/DocumentTitleContext.tsx urls.ts
 //go:embed title/DocumentTitleFocusContext.ts transform/TransformConfigDisplay.tsx ui/BackButton.tsx
 //go:embed ui/CollapsibleSection.tsx ui/CopyButton.tsx ui/DashboardButton.tsx ui/FactList.tsx
 //go:embed ui/MiddleEllipsis.tsx

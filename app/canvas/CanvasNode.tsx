@@ -112,38 +112,24 @@ function useCanvasNodeController({
   onResize,
   readOnly = false,
 }: CanvasNodeProps) {
+  const [prevVisible, setPrevVisible] = useState(visible)
   const [mountedAfterHide, setMountedAfterHide] = useState(false)
-  const wasVisible = useRef(visible)
-  const unmountTimer = useRef<number | null>(null)
+  if (prevVisible !== visible) {
+    setPrevVisible(visible)
+    setMountedAfterHide(!visible)
+  }
 
   // Debounced unmount keeps a node alive briefly after it leaves the viewport so
   // fast pan/zoom updates do not churn embedded object viewers.
   useEffect(() => {
-    if (visible) {
-      if (unmountTimer.current) {
-        clearTimeout(unmountTimer.current)
-        unmountTimer.current = null
-      }
+    if (visible || !mountedAfterHide) return
+    const timer = window.setTimeout(() => {
       setMountedAfterHide(false)
-      wasVisible.current = true
-      return
-    }
-
-    if (wasVisible.current) {
-      setMountedAfterHide(true)
-    }
-    wasVisible.current = false
-    unmountTimer.current = window.setTimeout(() => {
-      setMountedAfterHide(false)
-      unmountTimer.current = null
     }, UNMOUNT_DEBOUNCE_MS)
     return () => {
-      if (unmountTimer.current) {
-        clearTimeout(unmountTimer.current)
-        unmountTimer.current = null
-      }
+      clearTimeout(timer)
     }
-  }, [visible])
+  }, [visible, mountedAfterHide])
 
   const hasInteractiveContent =
     node.type === 'world_object' || node.type === 'text'
@@ -350,7 +336,6 @@ function useCanvasNodeController({
     showsBorderDragHandles,
     resizeOverride,
     visible,
-    wasVisible,
     wrappedBind,
   }
 }
@@ -552,11 +537,10 @@ export const CanvasNode = memo(function CanvasNode(props: CanvasNodeProps) {
     showsBorderDragHandles,
     resizeOverride,
     visible,
-    wasVisible,
     wrappedBind,
   } = useCanvasNodeController(props)
 
-  if (!visible && !mountedAfterHide && !wasVisible.current) return null
+  if (!visible && !mountedAfterHide) return null
 
   const content = (
     <CanvasNodeContent

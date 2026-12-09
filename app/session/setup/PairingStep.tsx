@@ -4,6 +4,7 @@ import QRCode from 'qrcode'
 
 import { cn } from '@s4wave/web/style/utils.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
+import { useClock } from '@s4wave/web/hooks/useClock.js'
 import { usePromise } from '@s4wave/web/hooks/usePromise.js'
 import { SPACEWAVE_PUBLIC_BASE_URL } from '@s4wave/app/urls.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
@@ -49,15 +50,15 @@ function PairingQRCode({ code }: { code: string }) {
 // code arrives, and calls onExpired once when the remaining lifetime reaches
 // zero.
 function useCodeCountdown(code: string | null, onExpired: () => void) {
-  const [elapsed, setElapsed] = useState(0)
-
-  useEffect(() => {
-    if (!code) return
-    const interval = setInterval(() => {
-      setElapsed((e) => e + 1)
-    }, 1000)
-    return () => clearInterval(interval)
-  }, [code])
+  const now = useClock(1000, Boolean(code))
+  const [started, setStarted] = useState<{
+    code: string | null
+    at: number
+  }>(() => ({ code, at: now }))
+  if (started.code !== code) {
+    setStarted({ code, at: now })
+  }
+  const elapsed = code ? Math.max(0, Math.floor((now - started.at) / 1000)) : 0
 
   const secondsLeft = code
     ? Math.max(0, CODE_TTL_SECONDS - elapsed)

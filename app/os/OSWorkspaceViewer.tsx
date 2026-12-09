@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
@@ -38,25 +38,35 @@ export function OSWorkspaceViewer({
     decodeWorkspaceQuery as never,
   )
 
-  const [workspace, setWorkspace] = useState<SkiffOSWorkspaceMsg>({
-    name: objectKey.split('/').pop() || 'Spacewave OS',
-    board: 'virt/qemu',
-    layers: [{ name: 'spacewave/os', sourceObjectKey: 'os/skiffos' }],
-    packageTrees: [],
-    rehearse: false,
-    requireApproval: false,
-    sealedAppliance: false,
-  })
+  const [draft, setDraft] = useState<{
+    source: SkiffOSWorkspaceMsg | null
+    value: SkiffOSWorkspaceMsg
+  } | null>(null)
+  const workspace = useMemo<SkiffOSWorkspaceMsg>(
+    () =>
+      draft && draft.source === (liveWorkspace.value ?? null)
+        ? draft.value
+        : (liveWorkspace.value ?? {
+            name: objectKey.split('/').pop() || 'Spacewave OS',
+            board: 'virt/qemu',
+            layers: [{ name: 'spacewave/os', sourceObjectKey: 'os/skiffos' }],
+            packageTrees: [],
+            rehearse: false,
+            requireApproval: false,
+            sealedAppliance: false,
+          }),
+    [draft, liveWorkspace.value, objectKey],
+  )
+  const setWorkspace = useCallback(
+    (next: SkiffOSWorkspaceMsg) => {
+      setDraft({ source: liveWorkspace.value ?? null, value: next })
+    },
+    [liveWorkspace.value],
+  )
   const [buildState, setBuildState] = useState<OSEditorBuildState>({
     kind: 'idle',
   })
   const activeJobKeyRef = useRef('')
-
-  useEffect(() => {
-    if (liveWorkspace.value) {
-      setWorkspace(liveWorkspace.value)
-    }
-  }, [liveWorkspace.value])
 
   const handleBuild = useCallback(() => {
     const submission = buildWorkspaceForgeOp(workspace, objectKey)

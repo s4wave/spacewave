@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 
+import { useClock } from '@s4wave/web/hooks/useClock.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import {
   Tree,
@@ -22,16 +23,11 @@ export function ResourceTreeTab() {
   const namespace = useStateNamespace(['devtools', 'resources', 'tree'])
 
   // Force refresh when there are loading resources (to update duration display)
-  const [tick, setTick] = useState(0)
   const hasLoadingResources = useMemo(
     () => Array.from(resources.values()).some((r) => r.state === 'loading'),
     [resources],
   )
-  useEffect(() => {
-    if (!hasLoadingResources) return
-    const interval = setInterval(() => setTick((t) => t + 1), 1000)
-    return () => clearInterval(interval)
-  }, [hasLoadingResources])
+  const tick = useClock(1000, hasLoadingResources)
 
   const nodes = useMemo(() => {
     // Include tick to force rebuild when timer fires

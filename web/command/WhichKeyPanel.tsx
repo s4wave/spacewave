@@ -7,27 +7,23 @@ import { useKeyDispatcherState } from './KeyDispatcher.js'
 // WhichKeyPanel renders the active key sequence continuations owned by KeyDispatcher.
 export function WhichKeyPanel() {
   const state = useKeyDispatcherState()
-  const [visible, setVisible] = useState(state.mode === 'prefix')
+  const isPrefix = state.mode === 'prefix'
+  const delayKey = isPrefix ? `${state.mode}:${state.whichKeyDelayMs}` : null
+  const [shownDelayKey, setShownDelayKey] = useState<string | null>(null)
 
   useEffect(() => {
-    if (state.mode !== 'prefix') {
-      setVisible(false)
-      return
-    }
-    if (state.whichKeyDelayMs <= 0) {
-      setVisible(true)
-      return
-    }
-    setVisible(false)
+    if (delayKey === null || state.whichKeyDelayMs <= 0) return
     const timeout = window.setTimeout(() => {
-      setVisible(true)
+      setShownDelayKey(delayKey)
     }, state.whichKeyDelayMs)
     return () => {
       window.clearTimeout(timeout)
     }
-  }, [state.mode, state.whichKeyDelayMs])
+  }, [delayKey, state.whichKeyDelayMs])
 
-  if (state.mode !== 'prefix' || !visible) return null
+  const visible =
+    isPrefix && (state.whichKeyDelayMs <= 0 || shownDelayKey === delayKey)
+  if (!visible) return null
   const path = state.activePath.map(formatResolvedKey).join(' ')
   const query = state.query ?? ''
   const selectedIndex = state.selectedIndex ?? 0

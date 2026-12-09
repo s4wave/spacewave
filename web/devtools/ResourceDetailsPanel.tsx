@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { LuCopy, LuRefreshCw, LuX } from 'react-icons/lu'
 
+import { useClock } from '@s4wave/web/hooks/useClock.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import {
   useResourceDevToolsContext,
@@ -50,12 +51,7 @@ export function ResourceDetailsPanel({ resource }: ResourceDetailsPanelProps) {
   }, [resource.createdAt])
 
   // Live-updating duration for loading resources
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    if (resource.state !== 'loading') return
-    const interval = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(interval)
-  }, [resource.state])
+  const now = useClock(1000, resource.state === 'loading')
 
   const durationStr = useMemo(() => {
     const elapsed = now - resource.createdAt

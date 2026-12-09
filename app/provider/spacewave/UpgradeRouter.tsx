@@ -2,6 +2,7 @@ import type { BillingConsent } from '@s4wave/sdk/provider/spacewave/spacewave.pb
 /* eslint-disable react-doctor/async-await-in-loop */
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react'
 
+import { ResourceClientError } from '@aptre/bldr-sdk/resource/client.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
@@ -86,7 +87,6 @@ export function UpgradeRouter() {
   }, [checkoutStatus, navigate, path, state.polling])
 
   // Create or resume a Stripe checkout session.
-  // Retries on "released" errors (session resource still mounting after creation).
   const handleStartCloud = useCallback(
     async (consent?: BillingConsent) => {
       if (!session || !checkoutResultBaseUrl) return
@@ -96,56 +96,53 @@ export function UpgradeRouter() {
       dispatch({ type: 'start_checkout' })
       if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
 
-      const maxRetries = 10
-      for (let attempt = 0; attempt <= maxRetries; attempt++) {
-        try {
-          const sw = session.spacewave
+      try {
+        const sw = session.spacewave
 
-          const successUrl = checkoutResultBaseUrl + '/checkout/success'
-          const cancelUrl = checkoutResultBaseUrl + '/checkout/cancel'
+        const successUrl = checkoutResultBaseUrl + '/checkout/success'
+        const cancelUrl = checkoutResultBaseUrl + '/checkout/cancel'
 
-          const resp = await sw.createCheckoutSession({
-            successUrl,
-            cancelUrl,
-            consent,
+        const resp = await sw.createCheckoutSession({
+          successUrl,
+          cancelUrl,
+          consent,
+        })
+
+        if (resp.status === CheckoutStatus.CheckoutStatus_COMPLETED) {
+          navigate({
+            path: path.replace(/\/plan(\/.*)?$/, '/setup'),
           })
-
-          if (resp.status === CheckoutStatus.CheckoutStatus_COMPLETED) {
-            navigate({
-              path: path.replace(/\/plan(\/.*)?$/, '/setup'),
-            })
-            return
-          }
-
-          const url = resp.checkoutUrl ?? ''
-          if (url) {
-            const win = window.open(url, '_blank')
-            if (!win) {
-              dispatch({ type: 'checkout_pending', checkoutUrl: url })
-              dispatch({ type: 'popup_blocked' })
-              return
-            }
-          }
-          dispatch({ type: 'checkout_pending', checkoutUrl: url })
-          retryTimerRef.current = setTimeout(
-            () => dispatch({ type: 'show_retry' }),
-            4000,
-          )
-          return
-        } catch (err) {
-          const msg =
-            err instanceof Error ? err.message : 'Failed to create checkout'
-          if (/released/.test(msg) && attempt < maxRetries) {
-            await new Promise((r) => setTimeout(r, 100))
-            continue
-          }
-          if (/no active spacewave session/.test(msg)) {
-            navigate({ path: '/login' })
-            return
-          }
-          dispatch({ type: 'checkout_error', error: msg })
           return
         }
+
+        const url = resp.checkoutUrl ?? ''
+        if (url) {
+          const win = window.open(url, '_blank')
+          if (!win) {
+            dispatch({ type: 'checkout_pending', checkoutUrl: url })
+            dispatch({ type: 'popup_blocked' })
+            return
+          }
+        }
+        dispatch({ type: 'checkout_pending', checkoutUrl: url })
+        retryTimerRef.current = setTimeout(
+          () => dispatch({ type: 'show_retry' }),
+          4000,
+        )
+      } catch (err) {
+        if (
+          err instanceof ResourceClientError &&
+          err.code === 'INVALID_RESOURCE'
+        ) {
+          return
+        }
+        const msg =
+          err instanceof Error ? err.message : 'Failed to create checkout'
+        if (/no active spacewave session/.test(msg)) {
+          navigate({ path: '/login' })
+          return
+        }
+        dispatch({ type: 'checkout_error', error: msg })
       }
     },
     [checkoutResultBaseUrl, session, navigate, path],

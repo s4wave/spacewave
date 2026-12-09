@@ -20,7 +20,6 @@ import '@s4wave/web/contexts/SpaceContainerContext.js'
 import '@s4wave/web/contexts/TabActiveContext.js'
 
 // debug/
-import '@s4wave/web/debug/CanvasGraphLinksDebug.js'
 import '@s4wave/web/debug/DebugBridgeProvider.js'
 import '@s4wave/web/debug/HDRDebug.js'
 import '@s4wave/web/debug/LayoutColorsDebug.js'

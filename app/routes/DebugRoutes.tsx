@@ -73,7 +73,7 @@ const TextFileStatesDebug = debugPage(
   'TextFileStatesDebug',
 )
 const CanvasGraphLinksDebug = debugPage(
-  () => import('@s4wave/web/debug/CanvasGraphLinksDebug.js'),
+  () => import('@s4wave/app/debug/CanvasGraphLinksDebug.js'),
   'CanvasGraphLinksDebug',
 )
 const DebugDbBench = debugPage(

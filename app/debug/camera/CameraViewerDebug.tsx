@@ -51,6 +51,25 @@ async function testPicture(step: number): Promise<FrameEvent> {
   }
 }
 
+// nextFrame waits for one animation frame or signal abort.
+function nextFrame(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve()
+      return
+    }
+    const id = requestAnimationFrame(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    })
+    const onAbort = () => {
+      cancelAnimationFrame(id)
+      resolve()
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 // tracks are the fixture frame tracks, kept stable so the track runs once.
 const tracks: Record<string, OpenFrameTrack> = {
   // starting opens and sends no picture.
@@ -58,12 +77,12 @@ const tracks: Record<string, OpenFrameTrack> = {
     yield { state: { case: 'opened', value: {} } }
     await aborted(signal)
   },
-  // live sends a moving picture ten times a second.
+  // live sends a moving picture synchronized to browser animation frames.
   async *live(signal) {
     yield { state: { case: 'opened', value: {} } }
     for (let step = 0; !signal.aborted; step++) {
       yield await testPicture(step)
-      await new Promise((resolve) => setTimeout(resolve, 100))
+      await nextFrame(signal)
     }
   },
   // stalled sends one picture and then none, so the track pauses.

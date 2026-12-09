@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
@@ -45,28 +45,36 @@ export function MachineOSViewer({
     queryRawBytes as never,
   )
 
-  const [config, setConfig] = useState<OSSystemConfigMsg>({
-    objectKey,
-    rebootPolicy: RebootPolicy.AUTO_LATEST,
-  })
-  const [revision, setRevision] = useState<Revision>({})
-
-  useEffect(() => {
-    if (configResource.value) {
-      setConfig(decodeOSSystemConfig(configResource.value, objectKey))
-    }
-  }, [configResource.value, objectKey])
-
-  useEffect(() => {
-    if (revisionResource.value) {
-      setRevision(decodeStagerRevision(revisionResource.value))
-    }
-  }, [revisionResource.value])
+  const decodedConfig = useMemo(
+    () =>
+      configResource.value
+        ? decodeOSSystemConfig(configResource.value, objectKey)
+        : {
+            objectKey,
+            rebootPolicy: RebootPolicy.AUTO_LATEST,
+          },
+    [configResource.value, objectKey],
+  )
+  const [draftConfig, setDraftConfig] = useState<{
+    source: Uint8Array | null | undefined
+    value: OSSystemConfigMsg
+  } | null>(null)
+  const config =
+    draftConfig && draftConfig.source === configResource.value
+      ? draftConfig.value
+      : decodedConfig
+  const revision = useMemo<Revision>(
+    () =>
+      revisionResource.value
+        ? decodeStagerRevision(revisionResource.value)
+        : {},
+    [revisionResource.value],
+  )
 
   const handlePolicyChange = useCallback(
     (policy: RebootPolicy) => {
       const next: OSSystemConfigMsg = { ...config, rebootPolicy: policy }
-      setConfig(next)
+      setDraftConfig({ source: configResource.value, value: next })
       const engine = worldState?.value?.getEngine?.() as
         | {
             applyOps?: (
@@ -84,7 +92,7 @@ export function MachineOSViewer({
       }
       toast.info('Updated Machine reboot policy')
     },
-    [config, worldState],
+    [config, configResource.value, worldState],
   )
 
   const handleRequestReboot = useCallback(() => {

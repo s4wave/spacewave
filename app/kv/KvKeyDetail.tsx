@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { LuSave, LuTrash2, LuUndo2 } from 'react-icons/lu'
 
 import {
@@ -102,15 +102,16 @@ function KvKeyEditorPane({
     () => renderValue(loadedValue, mode),
     [loadedValue, mode],
   )
+  const [prevSavedDraft, setPrevSavedDraft] = useState(savedDraft)
   const [draft, setDraft] = useState(savedDraft)
   const [busy, setBusy] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
 
-  // Re-render the saved value when the display mode changes, preserving any
-  // unsaved edit only while the draft already diverged from the saved form.
-  useEffect(() => {
+  // Re-render the saved value when the display mode or saved value changes.
+  if (prevSavedDraft !== savedDraft) {
+    setPrevSavedDraft(savedDraft)
     setDraft(savedDraft)
-  }, [savedDraft])
+  }
 
   const dirty = draft !== savedDraft
 

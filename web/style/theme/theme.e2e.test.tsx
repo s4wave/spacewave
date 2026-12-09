@@ -6,7 +6,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { render, cleanup } from 'vitest-browser-react'
 
-import { resolveTerminalTheme } from '@s4wave/app/terminal/terminalTheme.js'
+import { resolveTerminalTheme } from './terminalTheme.js'
 
 import {
   THEME_STORAGE_KEY,

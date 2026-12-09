@@ -3,6 +3,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react'
 import { isDesktop } from '@aptre/bldr'
@@ -204,9 +205,21 @@ function InAppTerminalLauncher({ onOpen }: { onOpen: () => void }) {
 function useDesktopRuntimeRootResource(): Resource<Root> {
   const bldrContext = useBldrContext()
   const webDocument = bldrContext?.webDocument
-  const [resourceClient, setResourceClient] = useState<ResourceClient | null>(
-    null,
-  )
+  const [store] = useState(() => {
+    let current: ResourceClient | null = null
+    const listeners = new Set<() => void>()
+    return {
+      subscribe(listener: () => void) {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+      getSnapshot: () => current,
+      set(next: ResourceClient | null) {
+        current = next
+        for (const listener of listeners) listener()
+      },
+    }
+  })
 
   useEffect(() => {
     if (!isDesktop || !webDocument) return
@@ -217,15 +230,19 @@ function useDesktopRuntimeRootResource(): Resource<Root> {
     )
     const service = new ResourceServiceClient(rpcClient)
     const client = new ResourceClient(service, abortController.signal)
-    setResourceClient(client)
+    store.set(client)
 
     return () => {
       client.dispose()
-      setResourceClient(null)
+      store.set(null)
       abortController.abort()
     }
-  }, [webDocument])
+  }, [webDocument, store])
 
+  const resourceClient = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+  )
   return useRootResourceWithClient(resourceClient)
 }
 
@@ -257,19 +274,21 @@ const DESKTOP_CLI_CHECK_TIMEOUT_MS = 15000
 // useCheckTimedOut reports whether the install state check has stayed pending
 // for DESKTOP_CLI_CHECK_TIMEOUT_MS. The deadline restarts with each check.
 function useCheckTimedOut(checking: boolean): boolean {
+  const [prevChecking, setPrevChecking] = useState(checking)
   const [checkTimedOut, setCheckTimedOut] = useState(false)
+  if (prevChecking !== checking) {
+    setPrevChecking(checking)
+    if (!checking) setCheckTimedOut(false)
+  }
   useEffect(() => {
-    if (!checking) {
-      setCheckTimedOut(false)
-      return
-    }
+    if (!checking) return
     const timer = setTimeout(
       () => setCheckTimedOut(true),
       DESKTOP_CLI_CHECK_TIMEOUT_MS,
     )
     return () => clearTimeout(timer)
   }, [checking])
-  return checkTimedOut
+  return checking && checkTimedOut
 }
 
 // describeTarget returns the detail line for an install target.

@@ -53,6 +53,30 @@ interface RunningApp {
   objectPrefix: string | undefined
 }
 
+interface RunDeps {
+  appId: string
+  generation: number
+  parentRoot: Root | null | undefined
+  parentClient: ResourceClient | null
+  setup: SpacewaveAppProps['setup']
+  storageId: string | undefined
+  world: Extract<AppStorage, { world: unknown }>['world'] | undefined
+  objectPrefix: string | undefined
+}
+
+function sameRunDeps(a: RunDeps, b: RunDeps): boolean {
+  return (
+    a.appId === b.appId &&
+    a.generation === b.generation &&
+    a.parentRoot === b.parentRoot &&
+    a.parentClient === b.parentClient &&
+    a.setup === b.setup &&
+    a.storageId === b.storageId &&
+    a.world === b.world &&
+    a.objectPrefix === b.objectPrefix
+  )
+}
+
 // SpacewaveApp mounts the ordinary app on supplied storage. Its attachment
 // owns startup, seeded resources, and teardown. The caller owns persistent
 // data.
@@ -93,10 +117,25 @@ export function SpacewaveApp({
   const objectPrefix =
     'objectPrefix' in suppliedStorage ? suppliedStorage.objectPrefix : undefined
 
-  useEffect(() => {
-    if (!parentRoot || !parentClient) return
+  const runDeps: RunDeps = {
+    appId,
+    generation,
+    parentRoot,
+    parentClient,
+    setup,
+    storageId,
+    world,
+    objectPrefix,
+  }
+  const [prevRunDeps, setPrevRunDeps] = useState<RunDeps>(runDeps)
+  if (!sameRunDeps(prevRunDeps, runDeps)) {
+    setPrevRunDeps(runDeps)
     setRunning(null)
     setError(null)
+  }
+
+  useEffect(() => {
+    if (!parentRoot || !parentClient) return
     const controller = new AbortController()
     const environment = createAppEnvironment(appId)
     const resources: Array<{ [Symbol.dispose](): void }> = []

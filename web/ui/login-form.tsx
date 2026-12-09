@@ -14,7 +14,7 @@ import { PiUserCircleDuotone } from '@s4wave/web/ui/phosphor-icons.js'
 import { isDesktop } from '@aptre/bldr'
 import { useLatestRef } from '@aptre/bldr-react'
 import type { CloudProviderConfig } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
-import { SPACEWAVE_PUBLIC_BASE_URL } from '@s4wave/app/urls.js'
+import { SPACEWAVE_PUBLIC_BASE_URL } from '@s4wave/web/urls.js'
 
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { AuthProgressCard } from '@s4wave/web/ui/credential/AuthProgressCard.js'

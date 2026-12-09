@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import {
   LuBot,
   LuCircleAlert,
@@ -10,6 +10,7 @@ import {
 
 import { useResource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
+import { useClock } from '@s4wave/web/hooks/useClock.js'
 import { useMountAccount } from '@s4wave/web/hooks/useMountAccount.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
@@ -387,24 +388,7 @@ function PanelButton({
 
 // useSecondsUntil counts down to a deadline once per second.
 function useSecondsUntil(deadline: number): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!deadline) return
-    let cancelled = false
-    queueMicrotask(() => {
-      if (!cancelled) setNow(Date.now())
-    })
-    const interval = window.setInterval(() => {
-      const current = Date.now()
-      setNow(current)
-      if (current >= deadline) {
-        window.clearInterval(interval)
-      }
-    }, 1000)
-    return () => {
-      cancelled = true
-      window.clearInterval(interval)
-    }
-  }, [deadline])
+  const now = useClock(1000, deadline > 0)
+  if (!deadline) return 0
   return Math.max(0, Math.ceil((deadline - now) / 1000))
 }

@@ -50,14 +50,21 @@ export function PairingChannelProgress({
       ? phases[phases.length - 1]
       : phases[progress.active]
   const progressValue = Math.round((progress.completed / phases.length) * 100)
-  const [stalled, setStalled] = useState(false)
+  const [stalledKey, setStalledKey] = useState<string | null>(null)
+  const activeKey =
+    progress.active === null
+      ? null
+      : `${status}:${progress.active}:${stallTimeoutMs}`
+  const stalled = activeKey !== null && stalledKey === activeKey
 
   useEffect(() => {
-    setStalled(false)
-    if (progress.active === null) return
-    const timeout = window.setTimeout(() => setStalled(true), stallTimeoutMs)
+    if (activeKey === null) return
+    const timeout = window.setTimeout(
+      () => setStalledKey(activeKey),
+      stallTimeoutMs,
+    )
     return () => window.clearTimeout(timeout)
-  }, [progress.active, stallTimeoutMs, status])
+  }, [activeKey, stallTimeoutMs])
 
   return (
     <div className="border-foreground/10 bg-foreground/[0.02] space-y-4 rounded-lg border p-4">

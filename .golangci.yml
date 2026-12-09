@@ -66,9 +66,7 @@ linters:
                 Only net/discovery/... may import the LAN and rendezvous
                 discovery transports until H1 (unbounded browse session
                 state), M1 (uncapped dial cooldown table) and M2 (replayed
-                beacons steer dials) of the discovery security review
-                (plans/20261201-wifi-aware-and-local-discovery.d/20261201-discovery-security-review.org
-                in the company logbook) are fixed; remove this rule then.
+                beacons steer dials) are fixed; remove this rule then.
             - pkg: github.com/s4wave/spacewave/net/discovery/rendezvous
               desc: *discovery-confinement
         runtimeenv-layering:
