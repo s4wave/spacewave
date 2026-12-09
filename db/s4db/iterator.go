@@ -300,6 +300,7 @@ func (it *Iterator) stepPast(key []byte) {
 // key any layer stands on, decided by the first layer holding it, skipping
 // deletions unless showDeleted is set and stopping at the prefix's end.
 func (it *Iterator) settle() bool {
+	var skipped uint32
 	for {
 		// Find the frontier key and the layer that decides it.
 		it.ok = false
@@ -329,9 +330,12 @@ func (it *Iterator) settle() bool {
 			return false
 		}
 
-		// Skip a deleted key, else stand on a copy of it: a layer's key lasts
-		// only until the layer loads its next block.
+		// Skip a deleted key, checking context cancellation periodically so
+		// scans over dense tombstone ranges stop promptly on shutdown.
 		if ent.del && !it.showDeleted {
+			if skipped++; skipped&0xff == 0 && it.ended() {
+				return false
+			}
 			it.skip = append(it.skip[:0], best...)
 			it.stepPast(it.skip)
 			continue

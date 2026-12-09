@@ -12,8 +12,8 @@ type mergePick struct {
 	inputs []runMeta
 	// level is the output level.
 	level uint8
-	// bottom reports that no run below level holds keys, so tombstones may
-	// go.
+	// bottom reports that no run below level overlaps the merge's key range,
+	// so tombstones may go.
 	bottom bool
 }
 
@@ -63,7 +63,8 @@ func pickMerge(m *manifest) (mergePick, bool) {
 	top, hasTop := m.topRun()
 	if hasTop && top.level != 0 {
 		over := m.overlapping(top.level+1, top.smallest, top.largest)
-		return mergePick{inputs: append([]runMeta{top}, over...), level: top.level + 1, bottom: len(sizes) <= int(top.level)+2}, true
+		inputs := append([]runMeta{top}, over...)
+		return mergePick{inputs: inputs, level: top.level + 1, bottom: m.bottomForRange(top.level+1, inputs, len(sizes))}, true
 	}
 
 	// Find the level furthest over its target. A level 0 run at the top
@@ -81,7 +82,7 @@ func pickMerge(m *manifest) (mergePick, bool) {
 	}
 	switch {
 	case hasTop || bestLevel == 0:
-		return m.pickLevel0(len(sizes) <= 2), true
+		return m.pickLevel0(len(sizes)), true
 	case bestLevel < 0:
 		return mergePick{}, false
 	}
@@ -100,12 +101,37 @@ func pickMerge(m *manifest) (mergePick, bool) {
 			best, bestOverlap, bestBelow = r, overlap, below
 		}
 	}
-	return mergePick{inputs: append([]runMeta{best}, bestBelow...), level: best.level + 1, bottom: len(sizes) <= bestLevel+2}, true
+	inputs := append([]runMeta{best}, bestBelow...)
+	return mergePick{inputs: inputs, level: best.level + 1, bottom: m.bottomForRange(best.level+1, inputs, len(sizes))}, true
+}
+
+// bottomForRange reports whether no run strictly below level overlaps the key
+// range of inputs, so tombstones produced by a merge into level may be dropped.
+func (m *manifest) bottomForRange(level uint8, inputs []runMeta, levels int) bool {
+	// Compute the full key span covered by the merge's input runs.
+	if len(inputs) == 0 {
+		return true
+	}
+	lo, hi := inputs[0].smallest, inputs[0].largest
+	for _, r := range inputs[1:] {
+		if bytes.Compare(r.smallest, lo) < 0 {
+			lo = r.smallest
+		}
+		if bytes.Compare(r.largest, hi) > 0 {
+			hi = r.largest
+		}
+	}
+	for lvl := int(level) + 1; lvl < levels; lvl++ {
+		if len(m.overlapping(uint8(lvl), lo, hi)) != 0 { // #nosec G115 -- a level.
+			return false
+		}
+	}
+	return true
 }
 
 // pickLevel0 returns the merge of all of level 0 and the level 1 runs it
-// overlaps into level 1. bottom reports that no level below 1 holds keys.
-func (m *manifest) pickLevel0(bottom bool) mergePick {
+// overlaps into level 1.
+func (m *manifest) pickLevel0(levels int) mergePick {
 	// Take level 0, which leads the runs, and the key range it covers.
 	var inputs []runMeta
 	var lo, hi []byte
@@ -124,7 +150,7 @@ func (m *manifest) pickLevel0(bottom bool) mergePick {
 
 	// Add the level 1 runs in that range.
 	inputs = append(inputs, m.overlapping(1, lo, hi)...)
-	return mergePick{inputs: inputs, level: 1, bottom: bottom}
+	return mergePick{inputs: inputs, level: 1, bottom: m.bottomForRange(1, inputs, levels)}
 }
 
 // topRun returns the run holding the file's last chunk when free chunks sit

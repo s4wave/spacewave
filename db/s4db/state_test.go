@@ -119,4 +119,22 @@ func TestPick(t *testing.T) {
 	if !ok || len(pick.inputs) != 15 || pick.level != 1 {
 		t.Fatalf("pick %+v ok %v, want level 0 and level 1 into level 1", pick, ok)
 	}
+
+	// Range-aware bottom: a merge into level 1 whose key range does not overlap
+	// any run in deeper levels drops tombstones (bottom=true), whereas overlap
+	// in level 2 or 3 keeps tombstones (bottom=false).
+	m = newManifest()
+	for i := range 5 {
+		m.runs = append(m.runs, runMeta{id: uint64(16 * (i + 1)), level: 0, smallest: []byte("a"), largest: []byte("c")}) // #nosec G115 -- a small count.
+	}
+	m.runs = append(m.runs, runMeta{id: 500, level: 2, smallest: []byte("m"), largest: []byte("z")})
+	pick, ok = pickMerge(m)
+	if !ok || pick.level != 1 || !pick.bottom {
+		t.Fatalf("non-overlapping deeper run: pick %+v ok %v, want bottom=true", pick, ok)
+	}
+	m.runs = append(m.runs, runMeta{id: 600, level: 3, smallest: []byte("b"), largest: []byte("d")})
+	pick, ok = pickMerge(m)
+	if !ok || pick.level != 1 || pick.bottom {
+		t.Fatalf("overlapping level 3 run: pick %+v ok %v, want bottom=false", pick, ok)
+	}
 }
