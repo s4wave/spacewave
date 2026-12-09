@@ -207,6 +207,53 @@ func TestDeviceLauncherProjectionTargetRequiresReadyDeviceRecord(t *testing.T) {
 	}
 }
 
+// TestProjectUpdateOntoDevicePreservesFillReadiness checks that update ticks
+// preserve daemon-authored FillReadiness and treat proto3 nil vs empty as equal.
+func TestProjectUpdateOntoDevicePreservesFillReadiness(t *testing.T) {
+	// Verify an update tick retains an existing non-empty FillReadiness.
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	readiness := s4wave_device.FillReadinessFromPolicy(true, 3, 1, false)
+	existing := &s4wave_device.Device{
+		PeerId:      "12D3KooWFill",
+		Label:       "worker",
+		UpdateState: s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_IDLE,
+		LastStatus: &s4wave_device.DeviceStatus{
+			Liveness:      s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+			Message:       "idle",
+			FillReadiness: readiness,
+		},
+	}
+	next, changed, err := projectUpdateOntoDevice(existing, launcherUpdate(launcherInfo(spacewave_launcher.UpdatePhase_UPDATE_PHASE_DOWNLOADING, "1.2.3", "")), now)
+	if err != nil || !changed {
+		t.Fatalf("projectUpdateOntoDevice() = changed:%v err:%v, want changed", changed, err)
+	}
+	if !s4wave_device.SameFillReadiness(next.GetLastStatus().GetFillReadiness(), readiness) {
+		t.Fatalf("fill readiness lost during update projection: %+v", next.GetLastStatus().GetFillReadiness())
+	}
+
+	// Verify proto3 nil vs non-nil empty FillReadiness produces no spurious change.
+	emptyExisting := &s4wave_device.Device{
+		PeerId:      "12D3KooWEmpty",
+		Label:       "worker",
+		UpdateState: s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_IDLE,
+		LastStatus: &s4wave_device.DeviceStatus{
+			Liveness:      s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+			Message:       "daemon up to date",
+			FillReadiness: &s4wave_device.DeviceFillReadiness{},
+		},
+	}
+	sameStatus := func(_ *s4wave_device.Device, ts time.Time) (s4wave_device.DeviceUpdateState, *s4wave_device.DeviceStatus) {
+		return s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_IDLE, &s4wave_device.DeviceStatus{
+			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_ONLINE,
+			Message:    "daemon up to date",
+			ObservedAt: timestamppb.New(ts),
+		}
+	}
+	if _, changed, err := projectUpdateOntoDevice(emptyExisting, sameStatus, now); err != nil || changed {
+		t.Fatalf("nil vs empty FillReadiness caused spurious change: changed=%v err=%v", changed, err)
+	}
+}
+
 func launcherInfo(phase spacewave_launcher.UpdatePhase, version, errMessage string) *spacewave_launcher.LauncherInfo {
 	return &spacewave_launcher.LauncherInfo{
 		UpdateState: &spacewave_launcher.UpdateState{

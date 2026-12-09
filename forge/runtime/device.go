@@ -193,3 +193,22 @@ func DeviceWorkerPlacement(ctx context.Context, ws world.WorldState, dev *s4wave
 	}
 	return placement, nil
 }
+
+// ActiveWorkerQueueDepth returns the O(1) count of live non-placement runtime
+// reservations currently debited on workerObjectKey in ws.
+func ActiveWorkerQueueDepth(ctx context.Context, ws world.WorldState, workerObjectKey string) (uint32, error) {
+	// Skip lookup when no Forge Worker is declared.
+	if strings.TrimSpace(workerObjectKey) == "" {
+		return 0, nil
+	}
+
+	// Read the single WorkerCapacity record for this Worker.
+	capacity, err := LookupWorkerCapacity(ctx, ws, workerObjectKey)
+	if errors.Is(err, ErrWorkerNotObserved) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return capacity.GetActiveRuntimeReservations(), nil
+}

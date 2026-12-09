@@ -323,9 +323,15 @@ func projectUpdateOntoDevice(
 		next.UpdateState = updateState
 		changed = true
 	}
-	if status != nil && !sameDeviceStatus(status, next.GetLastStatus()) {
-		next.LastStatus = status
-		changed = true
+	if status != nil {
+		if status.GetFillReadiness().IsEmpty() && !next.GetLastStatus().GetFillReadiness().IsEmpty() {
+			status = status.CloneVT()
+			status.FillReadiness = next.GetLastStatus().GetFillReadiness().CloneVT()
+		}
+		if !sameDeviceStatus(status, next.GetLastStatus()) {
+			next.LastStatus = status
+			changed = true
+		}
 	}
 	if !changed {
 		return next, false, nil
@@ -444,11 +450,14 @@ func deviceUpdateStatusMessage(prefix string, state *spacewave_launcher.UpdateSt
 	return prefix + ": " + state.GetVersion()
 }
 
+// sameDeviceStatus reports whether two DeviceStatus values carry identical
+// operator-visible fields and fill readiness under proto3 nil-vs-empty rules.
 func sameDeviceStatus(a, b *s4wave_device.DeviceStatus) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}
 	return a.GetLiveness() == b.GetLiveness() &&
 		a.GetMessage() == b.GetMessage() &&
-		a.GetError() == b.GetError()
+		a.GetError() == b.GetError() &&
+		s4wave_device.SameFillReadiness(a.GetFillReadiness(), b.GetFillReadiness())
 }

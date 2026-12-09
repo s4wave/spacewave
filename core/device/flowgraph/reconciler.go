@@ -15,6 +15,7 @@ import (
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
+	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
@@ -58,6 +59,9 @@ type Reconciler struct {
 
 	// now supplies the lease clock.
 	now func() time.Time
+	// interactiveLock reports whether an interactive desktop session currently
+	// pauses background fill on this Device.
+	interactiveLock func() (bool, string)
 	// atFunc schedules a lease deadline and returns its cancellation.
 	atFunc func(time.Time, func()) func()
 	// nextExpiry is the earliest lease deadline read by the current pass.
@@ -94,7 +98,8 @@ func NewReconciler(
 ) *Reconciler {
 	// Initialize the Reconciler with default wall clock, node type lookups, and trial guard.
 	r := &Reconciler{
-		now: time.Now,
+		now:             time.Now,
+		interactiveLock: device_policy.DesktopHostLocked,
 		atFunc: func(deadline time.Time, f func()) func() {
 			timer := time.AfterFunc(max(0, time.Until(deadline)), f)
 			return func() { timer.Stop() }
@@ -137,10 +142,11 @@ func (r *Reconciler) Run(ctx context.Context) error {
 		return err
 	}
 
-	// Watch the policy, and reconcile after each change.
+	// Watch the policy and any configured desktop lock file, reconciling on change.
 	r.notify()
 	eg, egCtx := errgroup.WithContext(ctx)
 	eg.Go(func() error { return r.watchPolicy(egCtx) })
+	eg.Go(func() error { return r.watchDesktopLockFile(egCtx) })
 	eg.Go(func() error { return r.reconcileLoop(egCtx) })
 	if err := eg.Wait(); ctx.Err() == nil {
 		return err
@@ -397,40 +403,57 @@ func (r *Reconciler) setHeld(held bool) {
 	}
 }
 
-// project writes the state of each reported node into the Device object,
-// replacing the Flowgraph node capabilities it carried and keeping every other
-// capability. It opens a write transaction only when the Device differs. It
-// records its read of the Device in reads, so a later change to the Device
-// wakes a pass that restores the node capabilities.
+// project writes the state of each reported node and daemon-authored fill
+// readiness into the Device object, replacing Flowgraph node capabilities while
+// preserving every other capability and status field. It opens a write
+// transaction only when the Device differs.
 func (r *Reconciler) project(ctx context.Context, reads *world.ReadSet, reports []*nodeReport) error {
 	// Compare against the current Device first, since most wakes change nothing.
-	current, err := r.readDeviceState(ctx, reads)
+	policy := r.policy.Snapshot()
+	current, activeDepth, err := r.readDeviceProjectionInputs(ctx, reads, policy, reports)
 	if err != nil {
 		return err
 	}
-	if slices.EqualFunc(r.nextCapabilities(current, reports), current.GetCapabilities(), (*s4wave_device.DeviceCapability).EqualVT) {
+	wantCaps := r.nextCapabilities(current, reports)
+	wantReadiness := r.nextFillReadiness(policy, current, activeDepth)
+	if slices.EqualFunc(wantCaps, current.GetCapabilities(), (*s4wave_device.DeviceCapability).EqualVT) &&
+		s4wave_device.SameFillReadiness(current.GetLastStatus().GetFillReadiness(), wantReadiness) {
 		return nil
 	}
 
-	// Open the write transaction.
+	// Open the write transaction and reload live Device state.
 	tx, err := r.engine.NewTransaction(ctx, true)
 	if err != nil {
 		return errors.Wrap(err, "new transaction")
 	}
 	defer tx.Discard()
-
-	// Load the Device again, since it can change between the transactions.
 	obj, device, err := r.loadDevice(ctx, tx)
 	defer world.ReleaseObjectState(obj)
 	if err != nil {
 		return err
 	}
+
+	// Recompute capabilities and apply the read-pass fill readiness without
+	// scanning inside the write transaction.
 	next := device.CloneVT()
 	next.Capabilities = r.nextCapabilities(device, reports)
-	if slices.EqualFunc(next.Capabilities, device.Capabilities, (*s4wave_device.DeviceCapability).EqualVT) {
+	capsSame := slices.EqualFunc(next.Capabilities, device.Capabilities, (*s4wave_device.DeviceCapability).EqualVT)
+	readinessSame := s4wave_device.SameFillReadiness(device.GetLastStatus().GetFillReadiness(), wantReadiness)
+	if capsSame && readinessSame {
 		return nil
 	}
-	next.UpdatedAt = timestamppb.New(time.Now())
+
+	// Apply changed fill readiness and validate the resulting Device record.
+	if !readinessSame {
+		if next.LastStatus == nil {
+			next.LastStatus = &s4wave_device.DeviceStatus{
+				Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_UNKNOWN,
+				ObservedAt: timestamppb.New(r.now()),
+			}
+		}
+		next.LastStatus.FillReadiness = wantReadiness
+	}
+	next.UpdatedAt = timestamppb.New(r.now())
 	if err := next.Validate(); err != nil {
 		return err
 	}
@@ -446,6 +469,75 @@ func (r *Reconciler) project(ctx context.Context, reads *world.ReadSet, reports 
 	return errors.Wrap(tx.Commit(ctx), "commit")
 }
 
+// nextFillReadiness computes the daemon-authored fill readiness to project onto
+// device, returning nil whenever daemon-local policy disables fill.
+func (r *Reconciler) nextFillReadiness(
+	policy *device_policy.DevicePolicy,
+	_ *s4wave_device.Device,
+	activeDepth uint32,
+) *s4wave_device.DeviceFillReadiness {
+	// Clear fill readiness whenever daemon-local policy keeps fill disabled.
+	if !policy.FillEnabled() {
+		return nil
+	}
+	interactiveActive := false
+	if r.interactiveLock != nil {
+		interactiveActive, _ = r.interactiveLock()
+	}
+	return s4wave_device.FillReadinessFromPolicy(
+		true,
+		policy.EffectiveMaxFillQueueDepth(),
+		activeDepth,
+		interactiveActive,
+	)
+}
+
+// readDeviceProjectionInputs reads this daemon's Device and, when fill is
+// enabled, its O(1) WorkerCapacity active reservation count inside one read tx.
+func (r *Reconciler) readDeviceProjectionInputs(
+	ctx context.Context,
+	reads *world.ReadSet,
+	policy *device_policy.DevicePolicy,
+	reports []*nodeReport,
+) (*s4wave_device.Device, uint32, error) {
+	// Open a discarded read transaction tracked by reads.
+	tx, err := r.engine.NewTransaction(ctx, false)
+	if err != nil {
+		return nil, 0, errors.Wrap(err, "new transaction")
+	}
+	defer tx.Discard()
+
+	// Load the Device and O(1) active runtime reservation count from the tracked snapshot.
+	ws := reads.Track(tx)
+	obj, device, err := r.loadDevice(ctx, ws)
+	world.ReleaseObjectState(obj)
+	if err != nil {
+		return nil, 0, err
+	}
+	depth, err := r.readActiveWorkerDepth(ctx, ws, policy, device, reports)
+	return device, depth, err
+}
+
+// readActiveWorkerDepth returns the O(1) live runtime reservation count when
+// daemon-local fill is enabled on this Device.
+func (r *Reconciler) readActiveWorkerDepth(
+	ctx context.Context,
+	ws world.WorldState,
+	policy *device_policy.DevicePolicy,
+	device *s4wave_device.Device,
+	reports []*nodeReport,
+) (uint32, error) {
+	// Skip WorkerCapacity lookup whenever daemon-local policy disables fill.
+	if !policy.FillEnabled() {
+		return 0, nil
+	}
+	workerKey := acceptedForgeWorker(reports).GetWorkerObjectKey()
+	if workerKey == "" {
+		workerKey = forge_runtime.ForgeWorkerObjectKey(device.FindCapabilityByKind(s4wave_device.DeviceCapabilityKindForgeWorker))
+	}
+	return forge_runtime.ActiveWorkerQueueDepth(ctx, ws, workerKey)
+}
+
 // nextCapabilities returns the capabilities of device with its Flowgraph node
 // capabilities replaced by the reports.
 func (r *Reconciler) nextCapabilities(device *s4wave_device.Device, reports []*nodeReport) []*s4wave_device.DeviceCapability {
@@ -456,22 +548,6 @@ func (r *Reconciler) nextCapabilities(device *s4wave_device.Device, reports []*n
 		capabilities = append(capabilities, report.capability(r.applier, &r.statusWaits))
 	}
 	return capabilities
-}
-
-// readDeviceState reads this daemon's Device on a read transaction, recording
-// the read in reads.
-func (r *Reconciler) readDeviceState(ctx context.Context, reads *world.ReadSet) (*s4wave_device.Device, error) {
-	// Read the Device inside a transaction that is discarded on return.
-	tx, err := r.engine.NewTransaction(ctx, false)
-	if err != nil {
-		return nil, errors.Wrap(err, "new transaction")
-	}
-	defer tx.Discard()
-
-	// Release the object state, since the caller needs only the Device.
-	obj, device, err := r.loadDevice(ctx, reads.Track(tx))
-	world.ReleaseObjectState(obj)
-	return device, err
 }
 
 // loadDevice loads this daemon's Device object from tx and requires it to be

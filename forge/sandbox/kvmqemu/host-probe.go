@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+
+	device_policy "github.com/s4wave/spacewave/core/device/policy"
 )
 
 const (
@@ -16,10 +18,6 @@ const (
 	defaultKVMDevicePath = "/dev/kvm"
 	// defaultQemuBinary is the default x86_64 QEMU system emulator binary.
 	defaultQemuBinary = "qemu-system-x86_64"
-	// desktopHostLockEnv optionally marks an active interactive desktop host
-	// lock (e.g. "1", "true", or a path to an existing lock file) that blocks
-	// automated KVM sandbox admission on desktop hosts such as thumper.
-	desktopHostLockEnv = "SPACEWAVE_DESKTOP_HOST_LOCK"
 )
 
 // HostCapabilities summarizes the Linux KVM, QEMU, nested virtualization, and
@@ -84,22 +82,9 @@ func DetectHostCapabilitiesWithLock(lockCheck DesktopLockFunc) HostCapabilities 
 }
 
 // DefaultDesktopHostLock checks SPACEWAVE_DESKTOP_HOST_LOCK for an active
-// interactive desktop host lock. A value of "1" or "true" enables the lock
-// directly; any other non-empty value is treated as a lock file path that
-// activates the lock while present on disk.
+// interactive desktop host lock.
 func DefaultDesktopHostLock() (bool, string) {
-	// Read the environment variable and return unlocked when unset or false.
-	val := strings.TrimSpace(os.Getenv(desktopHostLockEnv))
-	if val == "" || val == "0" || strings.EqualFold(val, "false") {
-		return false, ""
-	}
-	if val == "1" || strings.EqualFold(val, "true") {
-		return true, "active desktop host lock (" + desktopHostLockEnv + ")"
-	}
-	if _, err := os.Stat(val); err == nil { //nolint:gosec // operator-configured lock file path from SPACEWAVE_DESKTOP_HOST_LOCK
-		return true, "active desktop host lock file present: " + val
-	}
-	return false, ""
+	return device_policy.DesktopHostLocked()
 }
 
 // detectNestedKVM checks Intel and AMD KVM sysfs parameters for nested support.
