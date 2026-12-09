@@ -6,8 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pkg/errors"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	forge_cluster "github.com/s4wave/spacewave/forge/cluster"
+	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	"github.com/s4wave/spacewave/identity"
 	"github.com/s4wave/spacewave/net/peer"
@@ -180,5 +182,41 @@ func TestForgeWorkerCardSelection(t *testing.T) {
 	}
 	if none, err := parseForgeWorkerCards(" "); err != nil || none != nil {
 		t.Fatalf("unset: %v, %v", none, err)
+	}
+}
+
+// TestForgeWorkerKvmQemuHostGate verifies that forge-worker refuses to
+// advertise kvm-qemu when /dev/kvm is absent or when an active desktop host
+// lock blocks automated KVM admission.
+func TestForgeWorkerKvmQemuHostGate(t *testing.T) {
+	orig := detectKVMHost
+	t.Cleanup(func() { detectKVMHost = orig })
+
+	node := forgeWorkerNode("", map[string]string{
+		"worker":       "worker/forge",
+		"milli_cpu":    "4000",
+		"memory_bytes": "8589934592",
+		"backends":     "bwrap,kvm-qemu",
+	})
+
+	// Refuse when /dev/kvm is unavailable on the host.
+	detectKVMHost = func() kvmHostProbe {
+		return kvmHostProbe{goos: "linux", kvmAvailable: false}
+	}
+	if _, err := (forgeWorker{}).GetCapability(t.Context(), nil, node); !errors.Is(err, forge_sandbox.ErrBackendUnavailable) {
+		t.Fatalf("expected ErrBackendUnavailable without /dev/kvm, got %v", err)
+	}
+
+	// Refuse when an active desktop host lock is held.
+	detectKVMHost = func() kvmHostProbe {
+		return kvmHostProbe{
+			goos:              "linux",
+			kvmAvailable:      true,
+			desktopLocked:     true,
+			desktopLockReason: "active desktop session",
+		}
+	}
+	if _, err := (forgeWorker{}).GetCapability(t.Context(), nil, node); !errors.Is(err, forge_sandbox.ErrPolicyDenied) {
+		t.Fatalf("expected ErrPolicyDenied under desktop host lock, got %v", err)
 	}
 }

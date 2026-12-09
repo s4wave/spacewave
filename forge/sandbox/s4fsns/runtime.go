@@ -19,6 +19,8 @@ import (
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	"github.com/s4wave/spacewave/os/boot"
 	os_container "github.com/s4wave/spacewave/os/container"
+	"github.com/s4wave/spacewave/os/guestbridge"
+	guestbridge_host "github.com/s4wave/spacewave/os/guestbridge/host"
 )
 
 // abiVersion identifies the checkpoint ABI version of the s4fs-ns adapter.
@@ -39,6 +41,8 @@ type instance struct {
 	cancel context.CancelFunc
 	// mountDir is the per-runtime s4fs mountpoint directory removed after stop.
 	mountDir string
+	// bridgeSocket is the private Unix domain socket for GuestBridge Attach.
+	bridgeSocket string
 	// reservationKey is the Forge Reservation object key backing this run.
 	reservationKey string
 	// executionKey is the Execution holder key backing this run.
@@ -47,12 +51,14 @@ type instance struct {
 	generation uint64
 	// done closes once runNamespace and its unmount-before-close defer finish.
 	done chan struct{}
-	// mtx guards result and runErr.
+	// mtx guards result, runErr, and bridgeClient.
 	mtx sync.Mutex
 	// result holds the completed ExecResult once done closes.
 	result *os_container.ExecResult
 	// runErr holds the error returned by runNamespace.
 	runErr error
+	// bridgeClient caches the single persistent muxed GuestBridge client.
+	bridgeClient *guestbridge_host.Client
 }
 
 // Runtime implements forge_sandbox.SandboxRuntime using Linux s4fs namespaces.
@@ -141,9 +147,14 @@ func (r *Runtime) Start(ctx context.Context, req *forge_sandbox.StartRequest) (*
 	// Launch the namespace runner under a cancelable lifecycle context and track
 	// the instance for fenced Stop and Reconcile.
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	bridgeSocket := strings.TrimSpace(req.Spec.GetS4FsNs().GetGuestBridgeSocket())
+	if bridgeSocket == "" {
+		bridgeSocket = filepath.Join(mountDir, "guestbridge.sock")
+	}
 	inst := &instance{
 		cancel:         cancel,
 		mountDir:       mountDir,
+		bridgeSocket:   bridgeSocket,
 		reservationKey: req.ReservationObjectKey,
 		executionKey:   req.ExecutionObjectKey,
 		generation:     req.Generation,
@@ -212,7 +223,15 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 		}, nil
 	}
 
-	// Cancel the namespace execution and wait for unmount-before-close cleanup.
+	// Cancel the namespace execution, close any persistent GuestBridge client,
+	// and wait for unmount-before-close cleanup.
+	inst.mtx.Lock()
+	bc := inst.bridgeClient
+	inst.bridgeClient = nil
+	inst.mtx.Unlock()
+	if bc != nil {
+		_ = bc.Close()
+	}
 	inst.cancel()
 	select {
 	case <-inst.done:
@@ -258,9 +277,62 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 	}, nil
 }
 
-// Attach is not implemented yet on the Phase 1 s4fs-ns adapter.
-func (r *Runtime) Attach(_ context.Context, _ string, _ *forge_sandbox.Attachment) (*forge_sandbox.AttachSession, error) {
-	return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "s4fs-ns attach requires GuestBridge")
+// Attach opens a live interactive terminal over the container's private Unix
+// domain socket GuestBridge connection.
+func (r *Runtime) Attach(
+	ctx context.Context,
+	runtimeID string,
+	attachment *forge_sandbox.Attachment,
+) (*forge_sandbox.AttachSession, error) {
+	// Validate the attachment kind and look up the running container instance.
+	if attachment == nil || attachment.GetKind() == forge_sandbox.AttachmentKind_ATTACHMENT_KIND_UNKNOWN {
+		return nil, errors.New("s4fs-ns: attachment kind is required")
+	}
+	if attachment.GetKind() == forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY {
+		return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "s4fs-ns display attachment is not configured")
+	}
+	r.mtx.Lock()
+	inst, ok := r.instances[runtimeID]
+	r.mtx.Unlock()
+	if !ok {
+		return nil, errors.Wrapf(forge_sandbox.ErrRuntimeNotFound, "s4fs-ns runtime %q not found", runtimeID)
+	}
+	if strings.TrimSpace(inst.bridgeSocket) == "" {
+		return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "s4fs-ns instance has no GuestBridge socket")
+	}
+
+	// Reuse or dial the instance's persistent muxed GuestBridge client.
+	inst.mtx.Lock()
+	client := inst.bridgeClient
+	inst.mtx.Unlock()
+	if client == nil {
+		dialed, err := guestbridge_host.DialUnix(ctx, inst.bridgeSocket)
+		if err != nil {
+			return nil, err
+		}
+		inst.mtx.Lock()
+		if inst.bridgeClient == nil {
+			inst.bridgeClient = dialed
+			client = dialed
+		} else {
+			_ = dialed.Close()
+			client = inst.bridgeClient
+		}
+		inst.mtx.Unlock()
+	}
+
+	// Open the streaming PTY session on GuestBridge.
+	termStream, err := client.AttachTerminal(ctx, &guestbridge.TerminalOpen{
+		Cols: 80,
+		Rows: 24,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &forge_sandbox.AttachSession{
+		Kind:   forge_sandbox.AttachmentKind_ATTACHMENT_KIND_TERMINAL,
+		Stream: termStream,
+	}, nil
 }
 
 // Snapshot is not yet implemented on the s4fs-ns adapter.

@@ -39,15 +39,25 @@ case "$native" in
     *) echo "run-console: NATIVE_BENCH must be 0 or 1" >&2; exit 2 ;;
 esac
 
-echo "Console: Ctrl-C goes to the guest. Ctrl-a x exits QEMU, even if startup fails."
+echo "Console: Ctrl-C stops the guest through forge/sandbox/kvmqemu."
 echo "Graceful shutdown: finish jobs, then run poweroff (or sync; exit)."
-# signal=off sends Ctrl-C as serial input instead of killing the host emulator.
-# The standard mux keeps Ctrl-a x and Ctrl-a c available throughout startup.
-exec "${QEMU:-qemu-system-x86_64}" \
-    -no-user-config -nodefaults -machine "accel=$accel" -cpu "$cpu" -smp 1 -m 768M \
-    -display none -nic none -no-reboot \
-    -chardev stdio,id=console,mux=on,signal=off \
-    -serial chardev:console -object monitor-hmp,id=monitor,chardev=console,readline=on \
-    -kernel "$kernel" -initrd "$initramfs" \
-    -append "console=ttyS0,115200 rdinit=/init panic=-1 quiet GOMAXPROCS=1 SPACEWAVE_OS_MODE=console SPACEWAVE_OS_STORE=/store/image SPACEWAVE_OS_DATA=/store/data SPACEWAVE_OS_TTY=/dev/ttyS0 SPACEWAVE_OS_NATIVE_BENCH=$native" \
-    -drive "file=$disk,format=raw,if=virtio,cache=none"
+# Route standalone QEMU launches through the unified forge/sandbox/kvmqemu
+# adapter (os/cmd/spacewave-qemu) so Spacewave has one QEMU lifecycle owner.
+repo_root=$(cd "$(dirname "$0")/../.." && pwd)
+extra_args="GOMAXPROCS=1 SPACEWAVE_OS_NATIVE_BENCH=$native"
+if command -v spacewave-qemu >/dev/null 2>&1; then
+    exec spacewave-qemu \
+        --qemu "${QEMU:-}" \
+        --accel "$accel" \
+        --kernel "$kernel" \
+        --initramfs "$initramfs" \
+        --disk "$disk" \
+        --extra-kernel-args "$extra_args"
+fi
+exec go -C "$repo_root" run ./os/cmd/spacewave-qemu \
+    --qemu "${QEMU:-}" \
+    --accel "$accel" \
+    --kernel "$kernel" \
+    --initramfs "$initramfs" \
+    --disk "$disk" \
+    --extra-kernel-args "$extra_args"

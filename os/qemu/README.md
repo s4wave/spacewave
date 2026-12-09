@@ -3,8 +3,11 @@
 `os/qemu` provides the QEMU launcher and automated acceptance trials for
 Spacewave OS:
 
-- `run-console.sh` / `run_app.py` — launches a kernel, initramfs, and seeded
-  disk in QEMU (KVM or TCG) over stdio serial (`Ctrl-a x` exits QEMU).
+- `runner.go` / `os/cmd/spacewave-qemu` / `run-console.sh` — routes Spacewave OS
+  QEMU launches through the unified `forge/sandbox/kvmqemu` `SandboxRuntime`
+  adapter (QMP lifecycle, pidfile, crash-log capture, and zero-SSH GuestBridge).
+- `run_app.py` — container-internal serial marker harness consumed by
+  `rehearse.sh` and Flowgraph rehearsal steps.
 - `rehearse.sh` — builds a 4 GiB test disk from a built image, boots it on
   QEMU user networking, verifies growth/pinning/authorization/data creation,
   and runs the three trials below before writing a root-matched receipt.
