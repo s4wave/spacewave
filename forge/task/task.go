@@ -15,10 +15,12 @@
 //     explicitly canceled Task stays stopped until retried.
 //   - RETRY: waits for an input change before trying a new Pass.
 //
-// RetireTask ends worker demand for a one-shot Task and its attempts while
+// RetireTask ends worker demand for a one-shot Task and its current Pass while
 // keeping their bodies, results and history, marking each with
-// PredObjectRetired so the intent survives a restart. The controller
-// subpackage runs the state machine. tx holds its World operations.
+// PredObjectRetired so the intent survives a restart. A complete Pass that the
+// Task has superseded, and its Executions, need no worker and are released
+// whether or not the Task is retired. The controller subpackage runs the state
+// machine. tx holds its World operations.
 package forge_task
 
 import (
