@@ -2,14 +2,19 @@ package forge_sandbox_checkpoint
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"time"
 
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
+	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 )
 
 const (
@@ -24,6 +29,80 @@ const (
 // BuildObjectKey builds a World object key for a SandboxCheckpoint ID.
 func BuildObjectKey(id string) string {
 	return ObjectKeyPrefix + id
+}
+
+// Store bundles the Hydra and World handles used by SandboxRuntime backends to
+// freeze copy-on-write overlays, stream chunked VM RAM blocks, and persist
+// immutable SandboxCheckpoint World objects.
+type Store struct {
+	// WorldEngine persists and loads immutable SandboxCheckpoint World objects.
+	WorldEngine world.Engine
+	// BlockStore stores chunked VM RAM blocks and VmStateManifest records.
+	// When nil, BucketTemplate.GetBlockStore() is used when BucketTemplate is set.
+	BlockStore block.StoreOps
+	// BucketTemplate supplies the Hydra bucket cursor template for O(1)
+	// copy-on-write OverlayCheckpoint allocation and restore.
+	BucketTemplate *bucket_lookup.Cursor
+	// RAMChunkSize overrides DefaultRAMChunkSize when positive.
+	RAMChunkSize int
+}
+
+// Configured reports whether s has at least one Hydra or World handle wired.
+func (s *Store) Configured() bool {
+	return s != nil && (s.WorldEngine != nil || s.BlockStore != nil || s.BucketTemplate != nil)
+}
+
+// ResolvedBlockStore returns BlockStore when set, falling back to
+// BucketTemplate.GetBlockStore() when BucketTemplate is configured.
+func (s *Store) ResolvedBlockStore() block.StoreOps {
+	if s == nil {
+		return nil
+	}
+	if s.BlockStore != nil {
+		return s.BlockStore
+	}
+	if s.BucketTemplate != nil {
+		return s.BucketTemplate.GetBlockStore()
+	}
+	return nil
+}
+
+// NewCheckpointKey allocates a unique SandboxCheckpoint World object key
+// derived from runtimeID and random entropy.
+func NewCheckpointKey(runtimeID string) string {
+	// Sanitize runtimeID into a single path-safe prefix.
+	var prefix strings.Builder
+	for _, r := range strings.TrimSpace(runtimeID) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			prefix.WriteRune(r)
+		default:
+			prefix.WriteByte('-')
+		}
+	}
+	if prefix.Len() == 0 {
+		prefix.WriteString("cp")
+	}
+
+	// Append 8 random bytes so repeated snapshots never collide across restarts.
+	var suffix [8]byte
+	_, _ = rand.Read(suffix[:])
+	return BuildObjectKey(prefix.String() + "-" + hex.EncodeToString(suffix[:]))
+}
+
+// SpecDigest returns a deterministic sha256 content digest for spec, or an
+// empty string when spec is nil.
+func SpecDigest(spec *forge_sandbox.SandboxSpec) string {
+	// Marshal spec deterministically and hash its bytes with SHA-256.
+	if spec == nil {
+		return ""
+	}
+	raw, err := spec.MarshalVT()
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 // ParseObjectKey extracts the checkpoint ID from a SandboxCheckpoint object

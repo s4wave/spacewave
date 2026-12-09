@@ -10,4 +10,7 @@ type SnapshotResult struct {
 	OverlayRootRef string
 	// VmStateRef is the optional chunked VM memory state reference.
 	VmStateRef string
+	// CheckpointKey is the World object key of the committed SandboxCheckpoint
+	// when a WorldEngine is configured.
+	CheckpointKey string
 }
