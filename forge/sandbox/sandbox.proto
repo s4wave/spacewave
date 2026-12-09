@@ -189,6 +189,9 @@ message S4fsNsBackendConfig {
   string space_socket_path = 4;
   // SpaceSocketTarget is the container mountpoint for SpaceSocketPath.
   string space_socket_target = 5;
+  // GuestBridgeSocket is an optional host Unix domain socket path used by
+  // SandboxRuntime.Attach to reach the container's GuestBridge daemon.
+  string guest_bridge_socket = 6;
 }
 
 // DockerBackendConfig configures the Docker container backend.
@@ -203,8 +206,33 @@ message DockerBackendConfig {
 message KvmQemuBackendConfig {
   // QemuPath overrides the QEMU executable path.
   string qemu_path = 1;
-  // KernelPath selects an explicit kernel image when not booting Spacewave OS.
+  // KernelPath selects an explicit kernel image when not booting Spacewave OS
+  // or when supplying a pre-staged bzImage path.
   string kernel_path = 2;
+  // InitramfsPath selects the Spacewave OS or guest initramfs archive path.
+  string initramfs_path = 3;
+  // DiskPath selects the writable raw virtio disk image path.
+  string disk_path = 4;
+  // ConfigDiskPath selects an optional secondary virtio configuration disk.
+  string config_disk_path = 5;
+  // Accel selects the QEMU accelerator ("kvm" or "tcg"); empty defaults to
+  // "kvm" when ISOLATION_FLOOR_NATIVE_KVM is requested.
+  string accel = 6;
+  // UsePlan9Fs forces virtio-9p (db/unixfs/plan9fs) root/mount serving for
+  // stock Linux kernels without s4fs-kmod.
+  bool use_plan9_fs = 7;
+  // VsockCid sets an explicit virtio-vsock guest CID; 0 allocates one
+  // deterministically per runtime.
+  uint32 vsock_cid = 8;
+  // GuestBridgeSocket overrides the host Unix domain socket path bridged into
+  // the guest for GuestBridge when vsock is unavailable.
+  string guest_bridge_socket = 9;
+  // ExtraKernelArgs appends additional space-separated kernel command-line
+  // arguments.
+  string extra_kernel_args = 10;
+  // AllowedSpaceId names the single Space reachable over GuestBridge when
+  // NETWORK_MODE_SPACE_ONLY is active.
+  string allowed_space_id = 11;
 }
 
 // WasmVmBackendConfig configures the WebAssembly VM backend.

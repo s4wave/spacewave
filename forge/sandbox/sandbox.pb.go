@@ -635,6 +635,9 @@ type S4FsNsBackendConfig struct {
 	SpaceSocketPath string `protobuf:"bytes,4,opt,name=space_socket_path,json=spaceSocketPath,proto3" json:"spaceSocketPath,omitempty"`
 	// SpaceSocketTarget is the container mountpoint for SpaceSocketPath.
 	SpaceSocketTarget string `protobuf:"bytes,5,opt,name=space_socket_target,json=spaceSocketTarget,proto3" json:"spaceSocketTarget,omitempty"`
+	// GuestBridgeSocket is an optional host Unix domain socket path used by
+	// SandboxRuntime.Attach to reach the container's GuestBridge daemon.
+	GuestBridgeSocket string `protobuf:"bytes,6,opt,name=guest_bridge_socket,json=guestBridgeSocket,proto3" json:"guestBridgeSocket,omitempty"`
 }
 
 func (x *S4FsNsBackendConfig) Reset() {
@@ -678,6 +681,13 @@ func (x *S4FsNsBackendConfig) GetSpaceSocketTarget() string {
 	return ""
 }
 
+func (x *S4FsNsBackendConfig) GetGuestBridgeSocket() string {
+	if x != nil {
+		return x.GuestBridgeSocket
+	}
+	return ""
+}
+
 // DockerBackendConfig configures the Docker container backend.
 type DockerBackendConfig struct {
 	unknownFields []byte
@@ -712,8 +722,33 @@ type KvmQemuBackendConfig struct {
 	unknownFields []byte
 	// QemuPath overrides the QEMU executable path.
 	QemuPath string `protobuf:"bytes,1,opt,name=qemu_path,json=qemuPath,proto3" json:"qemuPath,omitempty"`
-	// KernelPath selects an explicit kernel image when not booting Spacewave OS.
+	// KernelPath selects an explicit kernel image when not booting Spacewave OS
+	// or when supplying a pre-staged bzImage path.
 	KernelPath string `protobuf:"bytes,2,opt,name=kernel_path,json=kernelPath,proto3" json:"kernelPath,omitempty"`
+	// InitramfsPath selects the Spacewave OS or guest initramfs archive path.
+	InitramfsPath string `protobuf:"bytes,3,opt,name=initramfs_path,json=initramfsPath,proto3" json:"initramfsPath,omitempty"`
+	// DiskPath selects the writable raw virtio disk image path.
+	DiskPath string `protobuf:"bytes,4,opt,name=disk_path,json=diskPath,proto3" json:"diskPath,omitempty"`
+	// ConfigDiskPath selects an optional secondary virtio configuration disk.
+	ConfigDiskPath string `protobuf:"bytes,5,opt,name=config_disk_path,json=configDiskPath,proto3" json:"configDiskPath,omitempty"`
+	// Accel selects the QEMU accelerator ("kvm" or "tcg"); empty defaults to
+	// "kvm" when ISOLATION_FLOOR_NATIVE_KVM is requested.
+	Accel string `protobuf:"bytes,6,opt,name=accel,proto3" json:"accel,omitempty"`
+	// UsePlan9Fs forces virtio-9p (db/unixfs/plan9fs) root/mount serving for
+	// stock Linux kernels without s4fs-kmod.
+	UsePlan9Fs bool `protobuf:"varint,7,opt,name=use_plan9_fs,json=usePlan9Fs,proto3" json:"usePlan9Fs,omitempty"`
+	// VsockCid sets an explicit virtio-vsock guest CID; 0 allocates one
+	// deterministically per runtime.
+	VsockCid uint32 `protobuf:"varint,8,opt,name=vsock_cid,json=vsockCid,proto3" json:"vsockCid,omitempty"`
+	// GuestBridgeSocket overrides the host Unix domain socket path bridged into
+	// the guest for GuestBridge when vsock is unavailable.
+	GuestBridgeSocket string `protobuf:"bytes,9,opt,name=guest_bridge_socket,json=guestBridgeSocket,proto3" json:"guestBridgeSocket,omitempty"`
+	// ExtraKernelArgs appends additional space-separated kernel command-line
+	// arguments.
+	ExtraKernelArgs string `protobuf:"bytes,10,opt,name=extra_kernel_args,json=extraKernelArgs,proto3" json:"extraKernelArgs,omitempty"`
+	// AllowedSpaceId names the single Space reachable over GuestBridge when
+	// NETWORK_MODE_SPACE_ONLY is active.
+	AllowedSpaceId string `protobuf:"bytes,11,opt,name=allowed_space_id,json=allowedSpaceId,proto3" json:"allowedSpaceId,omitempty"`
 }
 
 func (x *KvmQemuBackendConfig) Reset() {
@@ -732,6 +767,69 @@ func (x *KvmQemuBackendConfig) GetQemuPath() string {
 func (x *KvmQemuBackendConfig) GetKernelPath() string {
 	if x != nil {
 		return x.KernelPath
+	}
+	return ""
+}
+
+func (x *KvmQemuBackendConfig) GetInitramfsPath() string {
+	if x != nil {
+		return x.InitramfsPath
+	}
+	return ""
+}
+
+func (x *KvmQemuBackendConfig) GetDiskPath() string {
+	if x != nil {
+		return x.DiskPath
+	}
+	return ""
+}
+
+func (x *KvmQemuBackendConfig) GetConfigDiskPath() string {
+	if x != nil {
+		return x.ConfigDiskPath
+	}
+	return ""
+}
+
+func (x *KvmQemuBackendConfig) GetAccel() string {
+	if x != nil {
+		return x.Accel
+	}
+	return ""
+}
+
+func (x *KvmQemuBackendConfig) GetUsePlan9Fs() bool {
+	if x != nil {
+		return x.UsePlan9Fs
+	}
+	return false
+}
+
+func (x *KvmQemuBackendConfig) GetVsockCid() uint32 {
+	if x != nil {
+		return x.VsockCid
+	}
+	return 0
+}
+
+func (x *KvmQemuBackendConfig) GetGuestBridgeSocket() string {
+	if x != nil {
+		return x.GuestBridgeSocket
+	}
+	return ""
+}
+
+func (x *KvmQemuBackendConfig) GetExtraKernelArgs() string {
+	if x != nil {
+		return x.ExtraKernelArgs
+	}
+	return ""
+}
+
+func (x *KvmQemuBackendConfig) GetAllowedSpaceId() string {
+	if x != nil {
+		return x.AllowedSpaceId
 	}
 	return ""
 }
@@ -1431,6 +1529,7 @@ func (m *S4FsNsBackendConfig) CloneVT() *S4FsNsBackendConfig {
 	r.CgroupPath = m.CgroupPath
 	r.SpaceSocketPath = m.SpaceSocketPath
 	r.SpaceSocketTarget = m.SpaceSocketTarget
+	r.GuestBridgeSocket = m.GuestBridgeSocket
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1465,6 +1564,15 @@ func (m *KvmQemuBackendConfig) CloneVT() *KvmQemuBackendConfig {
 	r := new(KvmQemuBackendConfig)
 	r.QemuPath = m.QemuPath
 	r.KernelPath = m.KernelPath
+	r.InitramfsPath = m.InitramfsPath
+	r.DiskPath = m.DiskPath
+	r.ConfigDiskPath = m.ConfigDiskPath
+	r.Accel = m.Accel
+	r.UsePlan9Fs = m.UsePlan9Fs
+	r.VsockCid = m.VsockCid
+	r.GuestBridgeSocket = m.GuestBridgeSocket
+	r.ExtraKernelArgs = m.ExtraKernelArgs
+	r.AllowedSpaceId = m.AllowedSpaceId
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1945,6 +2053,9 @@ func (this *S4FsNsBackendConfig) EqualVT(that *S4FsNsBackendConfig) bool {
 	if this.SpaceSocketTarget != that.SpaceSocketTarget {
 		return false
 	}
+	if this.GuestBridgeSocket != that.GuestBridgeSocket {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -1989,6 +2100,33 @@ func (this *KvmQemuBackendConfig) EqualVT(that *KvmQemuBackendConfig) bool {
 		return false
 	}
 	if this.KernelPath != that.KernelPath {
+		return false
+	}
+	if this.InitramfsPath != that.InitramfsPath {
+		return false
+	}
+	if this.DiskPath != that.DiskPath {
+		return false
+	}
+	if this.ConfigDiskPath != that.ConfigDiskPath {
+		return false
+	}
+	if this.Accel != that.Accel {
+		return false
+	}
+	if this.UsePlan9Fs != that.UsePlan9Fs {
+		return false
+	}
+	if this.VsockCid != that.VsockCid {
+		return false
+	}
+	if this.GuestBridgeSocket != that.GuestBridgeSocket {
+		return false
+	}
+	if this.ExtraKernelArgs != that.ExtraKernelArgs {
+		return false
+	}
+	if this.AllowedSpaceId != that.AllowedSpaceId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -3011,6 +3149,11 @@ func (x *S4FsNsBackendConfig) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("spaceSocketTarget")
 		s.WriteString(x.SpaceSocketTarget)
 	}
+	if x.GuestBridgeSocket != "" || s.HasField("guestBridgeSocket") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("guestBridgeSocket")
+		s.WriteString(x.GuestBridgeSocket)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -3043,6 +3186,9 @@ func (x *S4FsNsBackendConfig) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "space_socket_target", "spaceSocketTarget":
 			s.AddField("space_socket_target")
 			x.SpaceSocketTarget = s.ReadString()
+		case "guest_bridge_socket", "guestBridgeSocket":
+			s.AddField("guest_bridge_socket")
+			x.GuestBridgeSocket = s.ReadString()
 		}
 	})
 }
@@ -3185,6 +3331,51 @@ func (x *KvmQemuBackendConfig) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("kernelPath")
 		s.WriteString(x.KernelPath)
 	}
+	if x.InitramfsPath != "" || s.HasField("initramfsPath") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("initramfsPath")
+		s.WriteString(x.InitramfsPath)
+	}
+	if x.DiskPath != "" || s.HasField("diskPath") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("diskPath")
+		s.WriteString(x.DiskPath)
+	}
+	if x.ConfigDiskPath != "" || s.HasField("configDiskPath") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("configDiskPath")
+		s.WriteString(x.ConfigDiskPath)
+	}
+	if x.Accel != "" || s.HasField("accel") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("accel")
+		s.WriteString(x.Accel)
+	}
+	if x.UsePlan9Fs || s.HasField("usePlan9Fs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("usePlan9Fs")
+		s.WriteBool(x.UsePlan9Fs)
+	}
+	if x.VsockCid != 0 || s.HasField("vsockCid") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("vsockCid")
+		s.WriteUint32(x.VsockCid)
+	}
+	if x.GuestBridgeSocket != "" || s.HasField("guestBridgeSocket") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("guestBridgeSocket")
+		s.WriteString(x.GuestBridgeSocket)
+	}
+	if x.ExtraKernelArgs != "" || s.HasField("extraKernelArgs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("extraKernelArgs")
+		s.WriteString(x.ExtraKernelArgs)
+	}
+	if x.AllowedSpaceId != "" || s.HasField("allowedSpaceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("allowedSpaceId")
+		s.WriteString(x.AllowedSpaceId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -3208,6 +3399,33 @@ func (x *KvmQemuBackendConfig) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "kernel_path", "kernelPath":
 			s.AddField("kernel_path")
 			x.KernelPath = s.ReadString()
+		case "initramfs_path", "initramfsPath":
+			s.AddField("initramfs_path")
+			x.InitramfsPath = s.ReadString()
+		case "disk_path", "diskPath":
+			s.AddField("disk_path")
+			x.DiskPath = s.ReadString()
+		case "config_disk_path", "configDiskPath":
+			s.AddField("config_disk_path")
+			x.ConfigDiskPath = s.ReadString()
+		case "accel":
+			s.AddField("accel")
+			x.Accel = s.ReadString()
+		case "use_plan9_fs", "usePlan9Fs":
+			s.AddField("use_plan9_fs")
+			x.UsePlan9Fs = s.ReadBool()
+		case "vsock_cid", "vsockCid":
+			s.AddField("vsock_cid")
+			x.VsockCid = s.ReadUint32()
+		case "guest_bridge_socket", "guestBridgeSocket":
+			s.AddField("guest_bridge_socket")
+			x.GuestBridgeSocket = s.ReadString()
+		case "extra_kernel_args", "extraKernelArgs":
+			s.AddField("extra_kernel_args")
+			x.ExtraKernelArgs = s.ReadString()
+		case "allowed_space_id", "allowedSpaceId":
+			s.AddField("allowed_space_id")
+			x.AllowedSpaceId = s.ReadString()
 		}
 	})
 }
@@ -4349,6 +4567,11 @@ func (m *S4FsNsBackendConfig) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.GuestBridgeSocket) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.GuestBridgeSocket)
+		i--
+		dAtA[i] = 0x32
+	}
 	if len(m.SpaceSocketTarget) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.SpaceSocketTarget)
 		i--
@@ -4457,6 +4680,51 @@ func (m *KvmQemuBackendConfig) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.AllowedSpaceId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.AllowedSpaceId)
+		i--
+		dAtA[i] = 0x5a
+	}
+	if len(m.ExtraKernelArgs) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ExtraKernelArgs)
+		i--
+		dAtA[i] = 0x52
+	}
+	if len(m.GuestBridgeSocket) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.GuestBridgeSocket)
+		i--
+		dAtA[i] = 0x4a
+	}
+	if m.VsockCid != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.VsockCid))
+		i--
+		dAtA[i] = 0x40
+	}
+	if m.UsePlan9Fs {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.UsePlan9Fs)
+		i--
+		dAtA[i] = 0x38
+	}
+	if len(m.Accel) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Accel)
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.ConfigDiskPath) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ConfigDiskPath)
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.DiskPath) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.DiskPath)
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.InitramfsPath) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.InitramfsPath)
+		i--
+		dAtA[i] = 0x1a
 	}
 	if len(m.KernelPath) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.KernelPath)
@@ -5149,6 +5417,7 @@ func (m *S4FsNsBackendConfig) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CgroupPath)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SpaceSocketPath)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SpaceSocketTarget)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.GuestBridgeSocket)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5178,6 +5447,15 @@ func (m *KvmQemuBackendConfig) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.QemuPath)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.KernelPath)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.InitramfsPath)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DiskPath)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ConfigDiskPath)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Accel)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.UsePlan9Fs)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.VsockCid)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.GuestBridgeSocket)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ExtraKernelArgs)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.AllowedSpaceId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5629,6 +5907,10 @@ func (x *S4FsNsBackendConfig) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "space_socket_target")
 		protobuf_go_lite.TextWriteString(&sb, x.SpaceSocketTarget)
 	}
+	if x.GuestBridgeSocket != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "guest_bridge_socket")
+		protobuf_go_lite.TextWriteString(&sb, x.GuestBridgeSocket)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -5698,6 +5980,42 @@ func (x *KvmQemuBackendConfig) MarshalProtoText() string {
 	if x.KernelPath != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "kernel_path")
 		protobuf_go_lite.TextWriteString(&sb, x.KernelPath)
+	}
+	if x.InitramfsPath != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "initramfs_path")
+		protobuf_go_lite.TextWriteString(&sb, x.InitramfsPath)
+	}
+	if x.DiskPath != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "disk_path")
+		protobuf_go_lite.TextWriteString(&sb, x.DiskPath)
+	}
+	if x.ConfigDiskPath != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "config_disk_path")
+		protobuf_go_lite.TextWriteString(&sb, x.ConfigDiskPath)
+	}
+	if x.Accel != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "accel")
+		protobuf_go_lite.TextWriteString(&sb, x.Accel)
+	}
+	if x.UsePlan9Fs != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "use_plan9_fs")
+		protobuf_go_lite.TextWriteBool(&sb, x.UsePlan9Fs)
+	}
+	if x.VsockCid != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "vsock_cid")
+		protobuf_go_lite.TextWriteUint(&sb, x.VsockCid)
+	}
+	if x.GuestBridgeSocket != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "guest_bridge_socket")
+		protobuf_go_lite.TextWriteString(&sb, x.GuestBridgeSocket)
+	}
+	if x.ExtraKernelArgs != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "extra_kernel_args")
+		protobuf_go_lite.TextWriteString(&sb, x.ExtraKernelArgs)
+	}
+	if x.AllowedSpaceId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "allowed_space_id")
+		protobuf_go_lite.TextWriteString(&sb, x.AllowedSpaceId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -6713,6 +7031,16 @@ func (m *S4FsNsBackendConfig) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.SpaceSocketTarget = v
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field GuestBridgeSocket", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.GuestBridgeSocket = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -6871,6 +7199,95 @@ func (m *KvmQemuBackendConfig) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.KernelPath = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field InitramfsPath", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.InitramfsPath = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DiskPath", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.DiskPath = v
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ConfigDiskPath", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ConfigDiskPath = v
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Accel", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Accel = v
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field UsePlan9Fs", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.UsePlan9Fs = bool(v)
+		case 8:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field VsockCid", wireType)
+			}
+			m.VsockCid = 0
+			m.VsockCid, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 9:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field GuestBridgeSocket", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.GuestBridgeSocket = v
+		case 10:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ExtraKernelArgs", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ExtraKernelArgs = v
+		case 11:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AllowedSpaceId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.AllowedSpaceId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

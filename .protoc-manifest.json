@@ -3383,7 +3383,7 @@
           ]
         },
         "github.com/s4wave/spacewave/forge/sandbox": {
-          "hash": "9d375ad41e9e50f158db025112b9bb3c86118109d878c7f50bcda65a49fc631a",
+          "hash": "ac747b974d9ad2aa83e3bd4f45ff7e686e203c9d826b0e6a851f95e3dde62193",
           "generatedFiles": [
             "forge/sandbox/sandbox.pb.go",
             "forge/sandbox/sandbox.pb.ts"
@@ -4054,6 +4054,18 @@
           ],
           "protoFiles": [
             "net/transport/websocket/http/http.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/os/guestbridge": {
+          "hash": "ab3f961d8fa901fb4f34568c6f61d28525b9720e16f666a0dc4849cd3b708d1b",
+          "generatedFiles": [
+            "os/guestbridge/guestbridge.pb.go",
+            "os/guestbridge/guestbridge.pb.ts",
+            "os/guestbridge/guestbridge_srpc.pb.go",
+            "os/guestbridge/guestbridge_srpc.pb.ts"
+          ],
+          "protoFiles": [
+            "os/guestbridge/guestbridge.proto"
           ]
         },
         "github.com/s4wave/spacewave/os/image/build": {

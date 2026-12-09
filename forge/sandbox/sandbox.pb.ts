@@ -506,6 +506,11 @@ export interface S4fsNsBackendConfig {
    * SpaceSocketTarget is the container mountpoint for SpaceSocketPath.
    */
   spaceSocketTarget?: string
+  /**
+   * GuestBridgeSocket is an optional host Unix domain socket path used by
+   * SandboxRuntime.Attach to reach the container's GuestBridge daemon.
+   */
+  guestBridgeSocket?: string
 }
 
 export const S4fsNsBackendConfig: MessageType<S4fsNsBackendConfig> =
@@ -517,6 +522,7 @@ export const S4fsNsBackendConfig: MessageType<S4fsNsBackendConfig> =
       [3, 'cgroup_path', 9],
       [4, 'space_socket_path', 9],
       [5, 'space_socket_target', 9],
+      [6, 'guest_bridge_socket', 9],
     ],
   )
 
@@ -556,9 +562,52 @@ export interface KvmQemuBackendConfig {
    */
   qemuPath?: string
   /**
-   * KernelPath selects an explicit kernel image when not booting Spacewave OS.
+   * KernelPath selects an explicit kernel image when not booting Spacewave OS
+   * or when supplying a pre-staged bzImage path.
    */
   kernelPath?: string
+  /**
+   * InitramfsPath selects the Spacewave OS or guest initramfs archive path.
+   */
+  initramfsPath?: string
+  /**
+   * DiskPath selects the writable raw virtio disk image path.
+   */
+  diskPath?: string
+  /**
+   * ConfigDiskPath selects an optional secondary virtio configuration disk.
+   */
+  configDiskPath?: string
+  /**
+   * Accel selects the QEMU accelerator ("kvm" or "tcg"); empty defaults to
+   * "kvm" when ISOLATION_FLOOR_NATIVE_KVM is requested.
+   */
+  accel?: string
+  /**
+   * UsePlan9Fs forces virtio-9p (db/unixfs/plan9fs) root/mount serving for
+   * stock Linux kernels without s4fs-kmod.
+   */
+  usePlan9Fs?: boolean
+  /**
+   * VsockCid sets an explicit virtio-vsock guest CID; 0 allocates one
+   * deterministically per runtime.
+   */
+  vsockCid?: number
+  /**
+   * GuestBridgeSocket overrides the host Unix domain socket path bridged into
+   * the guest for GuestBridge when vsock is unavailable.
+   */
+  guestBridgeSocket?: string
+  /**
+   * ExtraKernelArgs appends additional space-separated kernel command-line
+   * arguments.
+   */
+  extraKernelArgs?: string
+  /**
+   * AllowedSpaceId names the single Space reachable over GuestBridge when
+   * NETWORK_MODE_SPACE_ONLY is active.
+   */
+  allowedSpaceId?: string
 }
 
 export const KvmQemuBackendConfig: MessageType<KvmQemuBackendConfig> =
@@ -567,6 +616,15 @@ export const KvmQemuBackendConfig: MessageType<KvmQemuBackendConfig> =
     () => [
       [1, 'qemu_path', 9],
       [2, 'kernel_path', 9],
+      [3, 'initramfs_path', 9],
+      [4, 'disk_path', 9],
+      [5, 'config_disk_path', 9],
+      [6, 'accel', 9],
+      [7, 'use_plan9_fs', 8],
+      [8, 'vsock_cid', 13],
+      [9, 'guest_bridge_socket', 9],
+      [10, 'extra_kernel_args', 9],
+      [11, 'allowed_space_id', 9],
     ],
   )
 

@@ -3,6 +3,7 @@ package flowgraph_nodetype
 import (
 	"context"
 	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/world"
 	forge_cluster "github.com/s4wave/spacewave/forge/cluster"
+	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
@@ -40,6 +42,53 @@ const (
 
 // sysfsRoot is the host's sysfs, where graphics cards are detected.
 const sysfsRoot = "/sys"
+
+// kvmHostProbe summarizes local Linux /dev/kvm accessibility and desktop host
+// lock state without importing native-only OS runtime packages.
+type kvmHostProbe struct {
+	// goos is the host operating system name.
+	goos string
+	// kvmAvailable reports whether /dev/kvm is openable read/write.
+	kvmAvailable bool
+	// desktopLocked reports whether an active desktop host lock blocks KVM.
+	desktopLocked bool
+	// desktopLockReason describes why desktopLocked is true.
+	desktopLockReason string
+}
+
+// detectKVMHost probes local Linux /dev/kvm access and desktop host locks when
+// a forge-worker node advertises the kvm-qemu backend.
+var detectKVMHost = probeLocalKVMHost
+
+// probeLocalKVMHost checks /dev/kvm read/write access and
+// SPACEWAVE_DESKTOP_HOST_LOCK using standard library calls so this package
+// stays GoScript-compatible.
+func probeLocalKVMHost() kvmHostProbe {
+	// Check Linux /dev/kvm read/write accessibility.
+	probe := kvmHostProbe{goos: runtime.GOOS}
+	if runtime.GOOS == "linux" {
+		if f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0); err == nil {
+			_ = f.Close()
+			probe.kvmAvailable = true
+		}
+	}
+
+	// Check SPACEWAVE_DESKTOP_HOST_LOCK for an active interactive desktop lock.
+	val := strings.TrimSpace(os.Getenv("SPACEWAVE_DESKTOP_HOST_LOCK"))
+	if val == "" || val == "0" || strings.EqualFold(val, "false") {
+		return probe
+	}
+	if val == "1" || strings.EqualFold(val, "true") {
+		probe.desktopLocked = true
+		probe.desktopLockReason = "active desktop host lock (SPACEWAVE_DESKTOP_HOST_LOCK)"
+		return probe
+	}
+	if _, err := os.Stat(val); err == nil { //nolint:gosec // operator-configured lock file path from SPACEWAVE_DESKTOP_HOST_LOCK
+		probe.desktopLocked = true
+		probe.desktopLockReason = "active desktop host lock file present: " + val
+	}
+	return probe
+}
 
 // forgeWorker declares the Forge Worker its Device hosts and the capacity the
 // Worker offers. It compiles to no entries: the Worker runs in the plugin
@@ -84,6 +133,27 @@ func (forgeWorker) GetCapability(
 	declaration, err := forgeWorkerDeclaration(node.Node)
 	if err != nil {
 		return nil, err
+	}
+
+	// Verify Linux /dev/kvm availability and respect active desktop host locks
+	// before advertising the kvm-qemu backend.
+	if slices.Contains(declaration.GetBackends(), forge_sandbox.BackendKvmQemu) {
+		hostCaps := detectKVMHost()
+		if hostCaps.desktopLocked {
+			return nil, errors.Wrapf(
+				forge_sandbox.ErrPolicyDenied,
+				"cannot advertise %s while desktop host lock is active: %s",
+				forge_sandbox.BackendKvmQemu,
+				hostCaps.desktopLockReason,
+			)
+		}
+		if hostCaps.goos != "linux" || !hostCaps.kvmAvailable {
+			return nil, errors.Wrapf(
+				forge_sandbox.ErrBackendUnavailable,
+				"cannot advertise %s without accessible Linux /dev/kvm",
+				forge_sandbox.BackendKvmQemu,
+			)
+		}
 	}
 
 	// Offer the host's cards the node selects. The Device's own reconciler

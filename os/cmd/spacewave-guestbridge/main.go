@@ -1,0 +1,75 @@
+// Command spacewave-guestbridge runs the in-guest GuestBridge starpc daemon
+// inside a Spacewave OS KVM guest or Linux namespace sandbox over virtio-vsock
+// or a private Unix domain socket with zero SSH and zero host account keys.
+package main
+
+import (
+	"context"
+	"flag"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+
+	"github.com/s4wave/spacewave/os/guestbridge"
+	"github.com/s4wave/spacewave/os/guestbridge/guest"
+)
+
+func main() {
+	// Parse transport listener flags for virtio-vsock or Unix domain socket.
+	var (
+		listenURI  string
+		vsockPort  uint
+		unixSocket string
+		shellPath  string
+	)
+	flag.StringVar(&listenURI, "listen", "", "GuestBridge listen URI (vsock://0:4242 or unix:///run/spacewave-guestbridge.sock)")
+	flag.UintVar(&vsockPort, "vsock-port", uint(guestbridge.DefaultVsockPort), "virtio-vsock listen port when --listen and --unix-socket are unset")
+	flag.StringVar(&unixSocket, "unix-socket", "", "private Unix domain socket path")
+	flag.StringVar(&shellPath, "shell", "/bin/sh", "default interactive shell path")
+	flag.Parse()
+
+	// Resolve the listener address from flags.
+	var (
+		addr *guestbridge.Address
+		err  error
+	)
+	switch {
+	case strings.TrimSpace(listenURI) != "":
+		addr, err = guestbridge.ParseAddress(listenURI)
+	case strings.TrimSpace(unixSocket) != "":
+		addr = &guestbridge.Address{
+			Kind:       guestbridge.TransportUnix,
+			SocketPath: unixSocket,
+		}
+	default:
+		addr = &guestbridge.Address{
+			Kind: guestbridge.TransportVsock,
+			CID:  0,
+			Port: uint32(vsockPort),
+		}
+	}
+	if err != nil {
+		_, _ = os.Stderr.WriteString("spacewave-guestbridge: " + err.Error() + "\n")
+		os.Exit(2)
+	}
+
+	// Open the listener and serve persistent muxed connections until signaled.
+	ln, err := addr.Listen()
+	if err != nil {
+		_, _ = os.Stderr.WriteString("spacewave-guestbridge: listen " + addr.String() + ": " + err.Error() + "\n")
+		os.Exit(1)
+	}
+	defer ln.Close()
+	_, _ = os.Stdout.WriteString("SPACEWAVE_GUESTBRIDGE_READY addr=" + addr.String() + " pid=" + strconv.Itoa(os.Getpid()) + "\n")
+
+	// Serve persistent muxed connections until SIGTERM or SIGINT arrives.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	srv := guest.NewServer([]string{shellPath}, nil)
+	if err := srv.ServeListener(ctx, ln); err != nil && ctx.Err() == nil {
+		_, _ = os.Stderr.WriteString("spacewave-guestbridge: serve error: " + err.Error() + "\n")
+		os.Exit(1)
+	}
+}
