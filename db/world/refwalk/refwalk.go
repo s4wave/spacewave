@@ -210,6 +210,46 @@ func (w *Walker) WorldNode(world *bucket.ObjectRef, ref *block.BlockRef) (Node, 
 	return Node{Ref: ref, Ctor: world_block.NewWorldBlock, Xfrm: xfrm, World: at}, nil
 }
 
+// TryWorldNode tests whether the stored block at ref decodes under world's
+// transform as a non-empty exact world_block.World, returning its WorldNode
+// and true when it does. A published graph root (such as account-world) may
+// hold a World no replay cursor root still references; walking it as a World
+// before payloads types its objects instead of skipping it as a non-blob.
+func (w *Walker) TryWorldNode(ctx context.Context, world *bucket.ObjectRef, ref *block.BlockRef) (Node, bool, error) {
+	// Skip blocks already walked under a type.
+	typed, _, err := w.visited.Reached(ctx, ref)
+	if err != nil || typed {
+		return Node{}, false, err
+	}
+	n, err := w.WorldNode(world, ref)
+	if err != nil {
+		return Node{}, false, err
+	}
+
+	// Read, decode through world's transform, and exact-decode as World.
+	data, found, err := w.store.GetBlock(ctx, ref)
+	if err != nil || !found {
+		return Node{}, false, err
+	}
+	if n.Xfrm != nil {
+		data, err = n.Xfrm.DecodeBlock(data)
+		if err != nil {
+			return Node{}, false, nil
+		}
+	}
+	if len(data) == 0 {
+		return Node{}, false, nil
+	}
+	wblk := &world_block.World{}
+	if err := DecodeExact(wblk, data); err != nil {
+		return Node{}, false, nil
+	}
+	if !certainWorld(wblk) {
+		return Node{}, false, nil
+	}
+	return n, true, nil
+}
+
 // BlobNode returns the node of a blob encoded with world's transform.
 func (w *Walker) BlobNode(world *bucket.ObjectRef, ref *block.BlockRef) (Node, error) {
 	xfrm, err := w.Transformer(world.GetTransformConf())
@@ -660,6 +700,23 @@ func certain(blk any, data []byte) bool {
 		return false
 	}
 	return b.DefinedFieldsOnly()
+}
+
+// certainWorld reports whether w carries at least one populated World store,
+// changelog, or format field with valid refs, distinguishing a World from an
+// arbitrary payload whose wire tags happen to decode.
+func certainWorld(w *world_block.World) bool {
+	// Reject malformed PrevChanges refs before checking populated fields.
+	if prev := w.GetPrevChanges(); !prev.GetEmpty() {
+		return prev.Validate(false) == nil
+	}
+
+	// Require at least one World-defining field to be populated.
+	return w.GetObjectKeyValue().GetImplType() != 0 ||
+		w.GetGraphKeyValue().GetImplType() != 0 ||
+		w.GetLastChange().GetSeqno() != 0 ||
+		w.GetLastChangeDisable() ||
+		w.GetFormat() != 0
 }
 
 // holdsRefs reports whether a block of blk's type can reference other blocks.

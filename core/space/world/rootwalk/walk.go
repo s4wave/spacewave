@@ -50,13 +50,14 @@ const (
 // advance it in bounded time slices without losing its place. Discard the
 // session after Step returns a non-nil error.
 type Session struct {
-	sw       spaceWalk
-	phase    sessionPhase
-	worlds   []refwalk.Node
-	worldIdx int
-	payloads []*block.BlockRef
-	payIdx   int
-	cur      *refwalk.WalkSession
+	sw            spaceWalk
+	phase         sessionPhase
+	publishedDone bool
+	worlds        []refwalk.Node
+	worldIdx      int
+	payloads      []*block.BlockRef
+	payIdx        int
+	cur           *refwalk.WalkSession
 }
 
 // NewSession starts a resumable walk of sp on w. Call Step repeatedly until it
@@ -121,7 +122,11 @@ func (s *Session) Step(ctx context.Context, budget time.Duration) (bool, error) 
 			// Step each World in order until budget expires or all finish.
 			if s.cur == nil {
 				if s.worldIdx >= len(s.worlds) {
-					s.phase = sessionPayloadsInit
+					if !s.publishedDone {
+						s.phase = sessionPayloadsInit
+					} else {
+						s.phase = sessionPayloads
+					}
 					continue
 				}
 				s.cur = s.sw.w.NewSession(s.worlds[s.worldIdx])
@@ -140,12 +145,19 @@ func (s *Session) Step(ctx context.Context, budget time.Duration) (bool, error) 
 			}
 
 		case sessionPayloadsInit:
-			// Collect published roots before walking payloads.
-			published, err := s.sw.publishedRoots(ctx)
+			// Collect published roots, walking any published World before
+			// falling back to payload roots so its objects type their roots.
+			pubWorlds, pubPayloads, err := s.sw.publishedRoots(ctx)
 			if err != nil {
 				return false, err
 			}
-			s.payloads = append(s.payloads, published...)
+			s.publishedDone = true
+			s.payloads = append(s.payloads, pubPayloads...)
+			if len(pubWorlds) > 0 {
+				s.worlds = append(s.worlds, pubWorlds...)
+				s.phase = sessionWorlds
+				continue
+			}
 			s.phase = sessionPayloads
 
 		case sessionPayloads:
@@ -259,52 +271,65 @@ func (s *spaceWalk) bucketRoots(ctx context.Context) ([]refwalk.Node, []*block.B
 // publishedRoots reads the root holding the published graph, which is the
 // root space_world.PublishedGraph gives: the World of the published
 // checkpoint, one operation's payload root, or a block referencing that World
-// and every payload root. It visits that block and returns the roots the walk
-// has not reached under a type, to walk as payloads.
-//
-// Call it after walking the Space's Worlds, since nothing here says which
-// root is the World: a World that no other root holds is then read as a
-// payload, which is not certainly a blob, so the Walker reads no refs for it.
-func (s *spaceWalk) publishedRoots(ctx context.Context) ([]*block.BlockRef, error) {
+// and every payload root. It visits that block and returns any untyped roots
+// that decode as a World separately from payload roots, so published Worlds
+// are walked before payloads even when no replay cursor root still holds them.
+func (s *spaceWalk) publishedRoots(ctx context.Context) ([]refwalk.Node, []*block.BlockRef, error) {
 	// Skip a root the walk reached under a type, a World it has walked.
 	if s.sp.PublishedRoot == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	ref, err := s.sp.GetRoot(ctx, s.sp.PublishedRoot)
 	if err != nil || ref.GetEmpty() {
-		return nil, err
+		return nil, nil, err
 	}
 	if typed, _, err := s.w.Reached(ctx, ref); err != nil || typed {
-		return nil, err
+		return nil, nil, err
 	}
 
-	// Take any other root that is not exactly the block referencing several
-	// roots as the graph's one root.
+	// Read the root block and check whether it is a multi-root HeldRoots block.
 	data, found, err := s.readRoot(ctx, ref, &space_world.HeldRoots{})
 	if err != nil || !found {
-		return nil, err
+		return nil, nil, err
 	}
 	roots, ok := space_world.PublishedRoots(data)
 	if !ok {
-		return []*block.BlockRef{ref}, nil
+		// Single published root: walk as a World when it decodes cleanly as one.
+		node, isWorld, err := s.w.TryWorldNode(ctx, s.sp.World, ref)
+		if err != nil {
+			return nil, nil, err
+		}
+		if isWorld {
+			return []refwalk.Node{node}, nil, nil
+		}
+		return nil, []*block.BlockRef{ref}, nil
 	}
 	if err := s.visitRoot(ctx, ref, &space_world.HeldRoots{}, roots, nil); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	// Keep the roots the Worlds did not reach, in a slice of their own: the
-	// visitor may hold roots.
+	// Partition untyped roots into published Worlds and payload roots.
+	var worlds []refwalk.Node
 	var rest []*block.BlockRef
 	for _, root := range roots {
 		typed, _, err := s.w.Reached(ctx, root)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		if !typed {
-			rest = append(rest, root)
+		if typed {
+			continue
 		}
+		node, isWorld, err := s.w.TryWorldNode(ctx, s.sp.World, root)
+		if err != nil {
+			return nil, nil, err
+		}
+		if isWorld {
+			worlds = append(worlds, node)
+			continue
+		}
+		rest = append(rest, root)
 	}
-	return rest, nil
+	return worlds, rest, nil
 }
 
 // heldRoots reads the HeldRoots chain at ref, visiting each block, and returns

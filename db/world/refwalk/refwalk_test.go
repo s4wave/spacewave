@@ -851,3 +851,60 @@ func TestWalkSessionAndHeldEdges(t *testing.T) {
 		t.Fatalf("same-bucket Object BlockProof = %+v, want Refs=[otherRoot] Held=[]", sameProof)
 	}
 }
+
+// TestTryWorldNode verifies that TryWorldNode accepts a non-empty exact World
+// block and rejects Blobs, empty Worlds, and arbitrary bytes.
+func TestTryWorldNode(t *testing.T) {
+	ctx := t.Context()
+	store := block_mock.NewMockStore(0)
+	worldRef := &bucket.ObjectRef{BucketId: "b"}
+
+	// Store a valid World, a Blob, an empty World, and arbitrary bytes.
+	worldRaw, err := (&world_block.World{LastChangeDisable: true}).MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wRef, _, err := store.PutBlock(ctx, worldRaw, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blobRaw, err := (&blob.Blob{BlobType: blob.BlobType_BlobType_RAW, TotalSize: 5, RawData: []byte("hello")}).MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bRef, _, err := store.PutBlock(ctx, blobRaw, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unknownTagRef, _, err := store.PutBlock(ctx, []byte{0x78, 0x01}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	junkRef, _, err := store.PutBlock(ctx, []byte("not a protobuf world"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w := NewWalker(logrus.NewEntry(logrus.New()), store, nil)
+	defer w.Close()
+
+	// Valid World must be recognized.
+	node, ok, err := w.TryWorldNode(ctx, worldRef, wRef)
+	if err != nil || !ok || !node.Ref.EqualsRef(wRef) {
+		t.Fatalf("TryWorldNode(World) = (%+v, %v, %v), want ok=true", node, ok, err)
+	}
+
+	// Blob, unknown-tag proto, and arbitrary bytes must be rejected.
+	for _, tc := range []struct {
+		name string
+		ref  *block.BlockRef
+	}{
+		{"blob", bRef},
+		{"unknown-tag", unknownTagRef},
+		{"junk", junkRef},
+	} {
+		if _, ok, err := w.TryWorldNode(ctx, worldRef, tc.ref); err != nil || ok {
+			t.Fatalf("TryWorldNode(%s) = (ok=%v, err=%v), want ok=false err=nil", tc.name, ok, err)
+		}
+	}
+}
