@@ -443,6 +443,15 @@ func rootHeldMode(check store_kvtx.RootHeldCheck, frees bool) block_gc.HeldMode 
 	return block_gc.HeldEnforce
 }
 
+// WritersWaiting reports whether a foreground write transaction waits for the
+// volume's backing store writer.
+func (v *Volume) WritersWaiting() bool {
+	if w, ok := v.kvtxStore.(kvtx.WriterQueueStore); ok {
+		return w.WritersWaiting()
+	}
+	return false
+}
+
 // newCollector returns the collector of the Volume over store, which frees
 // when frees is set and runs no reference scan when keepUnreferenced is,
 // with grace as its grace period, zero for the default grace period.
