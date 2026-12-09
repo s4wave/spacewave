@@ -100,6 +100,7 @@ func OpenFrontWalkerSpaces(
 	state := &frontWalkState{
 		walker: walker,
 		vis:    vis,
+		blocks: blocks,
 		stored: stored,
 		spaces: spaces,
 	}
@@ -110,6 +111,7 @@ func OpenFrontWalkerSpaces(
 type frontWalkState struct {
 	walker     *refwalk.Walker
 	vis        *frontVisited
+	blocks     block.StoreOps
 	stored     block_gc.StoredBlockReader
 	spaces     []Space
 	spaceIdx   int
@@ -169,7 +171,7 @@ func (s *frontWalkState) visitBlocks(ctx context.Context, batch []refwalk.Visit)
 		if proof.Cause != "" {
 			continue
 		}
-		if rd.Node.Untyped != "" && len(proof.Refs) != 0 {
+		if rd.Node.Untyped != "" && len(proof.Refs) != 0 && s.blocks != nil {
 			walk, held, err := refwalk.PartitionAbsentRefs(ctx, proof.Refs, s.blocks.GetBlockExistsBatch, nil)
 			if err != nil {
 				return err
