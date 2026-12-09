@@ -595,23 +595,27 @@ func TestWorldStateResourceOperationObserverLookupGraphQuadsBatch(t *testing.T) 
 		t.Fatalf("unexpected error record: %+v", record)
 	}
 
-	// Record records.
+	// Zero limit_per_filter is treated as unlimited, matching in-process WorldState.
 	records = nil
-	if _, err := resource.LookupGraphQuadsBatch(ctx, &s4wave_world.LookupGraphQuadsBatchRequest{
+	unlimitedResp, err := resource.LookupGraphQuadsBatch(ctx, &s4wave_world.LookupGraphQuadsBatchRequest{
 		Filters:        []*quad.Quad{{Subject: subjFilter.GetSubject(), Predicate: subjFilter.GetPredicate()}},
 		LimitPerFilter: 0,
-	}); err == nil {
-		t.Fatal("expected zero limit to fail")
+	})
+	if err != nil {
+		t.Fatalf("expected zero limit to succeed as unlimited, got %v", err)
+	}
+	if len(unlimitedResp.GetResults()) != 1 || len(unlimitedResp.GetResults()[0].GetQuads()) != 1 {
+		t.Fatalf("unexpected unlimited results: %+v", unlimitedResp.GetResults())
 	}
 	if len(records) != 1 {
-		t.Fatalf("expected one error operation record, got %d", len(records))
+		t.Fatalf("expected one unlimited operation record, got %d", len(records))
 	}
 	record = records[0]
-	if record.Name != "LookupGraphQuadsBatch" || record.Error == "" {
-		t.Fatalf("unexpected error record: %+v", record)
+	if record.Name != "LookupGraphQuadsBatch" || record.Error != "" {
+		t.Fatalf("unexpected unlimited record: %+v", record)
 	}
-	if record.FilterCount != 1 || record.Limit != 0 || record.ResultQuadCount != 0 {
-		t.Fatalf("unexpected error counts: %+v", record)
+	if record.FilterCount != 1 || record.Limit != 0 || record.ResultQuadCount != 1 {
+		t.Fatalf("unexpected unlimited counts: %+v", record)
 	}
 }
 

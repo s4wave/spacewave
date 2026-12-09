@@ -564,13 +564,8 @@ func (r *WorldStateResource) LookupGraphQuadsBatch(
 		r.observeOperation(record, started, retErr)
 	}()
 
-	// Reject unbounded remote graph filters.
-	if req.GetLimitPerFilter() == 0 {
-		retErr = errors.New("limit_per_filter must be non-zero")
-		return nil, retErr
-	}
-
-	// Validate each filter and execute the bounded graph batch.
+	// Validate each filter and execute the graph batch (0 means unlimited,
+	// matching in-process WorldState.LookupGraphQuadsBatch).
 	filters := make([]world.GraphQuad, len(req.GetFilters()))
 	for i, f := range req.GetFilters() {
 		if err := validateBatchGraphFilter(f); err != nil {
