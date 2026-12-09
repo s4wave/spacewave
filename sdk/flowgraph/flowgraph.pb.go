@@ -13,6 +13,7 @@ import (
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
+	timestamppb "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	track "github.com/s4wave/spacewave/core/track"
 	block "github.com/s4wave/spacewave/db/block"
 	target "github.com/s4wave/spacewave/forge/target"
@@ -529,6 +530,14 @@ type FlowgraphStep struct {
 	// input ports of the same name in the child graph, and the child run's
 	// terminal output routes out the matching output port on this Step.
 	CompositeFlowgraphKey string `protobuf:"bytes,7,opt,name=composite_flowgraph_key,json=compositeFlowgraphKey,proto3" json:"compositeFlowgraphKey,omitempty"`
+	// GateObjectKey optionally references a FlowgraphGate World object that
+	// governs Step admission. When the gate is absent or closed (open == false),
+	// ready branches park in PausedBranches without failing and resume
+	// automatically once the gate opens.
+	GateObjectKey string `protobuf:"bytes,8,opt,name=gate_object_key,json=gateObjectKey,proto3" json:"gateObjectKey,omitempty"`
+	// RequireFillEligibleDevice restricts this Step's placement to a Spacewave
+	// Device whose Device.FillEligible() check passes, pausing when none is eligible.
+	RequireFillEligibleDevice bool `protobuf:"varint,9,opt,name=require_fill_eligible_device,json=requireFillEligibleDevice,proto3" json:"requireFillEligibleDevice,omitempty"`
 }
 
 func (x *FlowgraphStep) Reset() {
@@ -584,6 +593,20 @@ func (x *FlowgraphStep) GetCompositeFlowgraphKey() string {
 		return x.CompositeFlowgraphKey
 	}
 	return ""
+}
+
+func (x *FlowgraphStep) GetGateObjectKey() string {
+	if x != nil {
+		return x.GateObjectKey
+	}
+	return ""
+}
+
+func (x *FlowgraphStep) GetRequireFillEligibleDevice() bool {
+	if x != nil {
+		return x.RequireFillEligibleDevice
+	}
+	return false
 }
 
 // FlowgraphBound limits the visits and the reported spend of a Step in a run.
@@ -1499,6 +1522,9 @@ type FlowgraphPausedBranch struct {
 	Key string `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
 	// Reason explains why this branch paused.
 	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// GateObjectKey is set when this branch paused on a closed FlowgraphGate;
+	// advance clears the pause automatically once the watched gate opens.
+	GateObjectKey string `protobuf:"bytes,4,opt,name=gate_object_key,json=gateObjectKey,proto3" json:"gateObjectKey,omitempty"`
 }
 
 func (x *FlowgraphPausedBranch) Reset() {
@@ -1526,6 +1552,53 @@ func (x *FlowgraphPausedBranch) GetReason() string {
 		return x.Reason
 	}
 	return ""
+}
+
+func (x *FlowgraphPausedBranch) GetGateObjectKey() string {
+	if x != nil {
+		return x.GateObjectKey
+	}
+	return ""
+}
+
+// FlowgraphGate is a generic World object gating FlowgraphStep admission.
+// Writers update open only on discrete transitions; Flowgraph run controllers
+// watch referenced gates and admit parked branches once open becomes true.
+type FlowgraphGate struct {
+	unknownFields []byte
+	// Open reports whether Steps referencing this gate may admit new activations.
+	Open bool `protobuf:"varint,1,opt,name=open,proto3" json:"open,omitempty"`
+	// Reason explains why the gate is closed or summarizes the latest transition.
+	Reason string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	// UpdatedAt records when the gate last changed state.
+	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=updated_at,json=updatedAt,proto3" json:"updatedAt,omitempty"`
+}
+
+func (x *FlowgraphGate) Reset() {
+	*x = FlowgraphGate{}
+}
+
+func (*FlowgraphGate) ProtoMessage() {}
+
+func (x *FlowgraphGate) GetOpen() bool {
+	if x != nil {
+		return x.Open
+	}
+	return false
+}
+
+func (x *FlowgraphGate) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *FlowgraphGate) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
 }
 
 // FlowgraphFailure is the World object delivered on a Step's failure_port
@@ -2381,6 +2454,8 @@ func (m *FlowgraphStep) CloneVT() *FlowgraphStep {
 	r.Keyed = m.Keyed
 	r.FailurePort = m.FailurePort
 	r.CompositeFlowgraphKey = m.CompositeFlowgraphKey
+	r.GateObjectKey = m.GateObjectKey
+	r.RequireFillEligibleDevice = m.RequireFillEligibleDevice
 	r.Skills = protobuf_go_lite.CloneVTSlice(m.Skills)
 	r.Target = protobuf_go_lite.CloneVTValue(m.Target)
 	r.Bound = protobuf_go_lite.CloneVTValue(m.Bound)
@@ -2863,6 +2938,7 @@ func (m *FlowgraphPausedBranch) CloneVT() *FlowgraphPausedBranch {
 	r.NodeId = m.NodeId
 	r.Key = m.Key
 	r.Reason = m.Reason
+	r.GateObjectKey = m.GateObjectKey
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -2870,6 +2946,24 @@ func (m *FlowgraphPausedBranch) CloneVT() *FlowgraphPausedBranch {
 }
 
 func (m *FlowgraphPausedBranch) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *FlowgraphGate) CloneVT() *FlowgraphGate {
+	if m == nil {
+		return (*FlowgraphGate)(nil)
+	}
+	r := new(FlowgraphGate)
+	r.Open = m.Open
+	r.Reason = m.Reason
+	r.UpdatedAt = protobuf_go_lite.CloneVTValue(m.UpdatedAt)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *FlowgraphGate) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -3238,6 +3332,12 @@ func (this *FlowgraphStep) EqualVT(that *FlowgraphStep) bool {
 		return false
 	}
 	if this.CompositeFlowgraphKey != that.CompositeFlowgraphKey {
+		return false
+	}
+	if this.GateObjectKey != that.GateObjectKey {
+		return false
+	}
+	if this.RequireFillEligibleDevice != that.RequireFillEligibleDevice {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -3920,11 +4020,40 @@ func (this *FlowgraphPausedBranch) EqualVT(that *FlowgraphPausedBranch) bool {
 	if this.Reason != that.Reason {
 		return false
 	}
+	if this.GateObjectKey != that.GateObjectKey {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *FlowgraphPausedBranch) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*FlowgraphPausedBranch)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *FlowgraphGate) EqualVT(that *FlowgraphGate) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Open != that.Open {
+		return false
+	}
+	if this.Reason != that.Reason {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.UpdatedAt, that.UpdatedAt) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *FlowgraphGate) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*FlowgraphGate)
 	if !ok {
 		return false
 	}
@@ -5088,6 +5217,16 @@ func (x *FlowgraphStep) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("compositeFlowgraphKey")
 		s.WriteString(x.CompositeFlowgraphKey)
 	}
+	if x.GateObjectKey != "" || s.HasField("gateObjectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("gateObjectKey")
+		s.WriteString(x.GateObjectKey)
+	}
+	if x.RequireFillEligibleDevice || s.HasField("requireFillEligibleDevice") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("requireFillEligibleDevice")
+		s.WriteBool(x.RequireFillEligibleDevice)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -5149,6 +5288,12 @@ func (x *FlowgraphStep) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "composite_flowgraph_key", "compositeFlowgraphKey":
 			s.AddField("composite_flowgraph_key")
 			x.CompositeFlowgraphKey = s.ReadString()
+		case "gate_object_key", "gateObjectKey":
+			s.AddField("gate_object_key")
+			x.GateObjectKey = s.ReadString()
+		case "require_fill_eligible_device", "requireFillEligibleDevice":
+			s.AddField("require_fill_eligible_device")
+			x.RequireFillEligibleDevice = s.ReadBool()
 		}
 	})
 }
@@ -7301,6 +7446,11 @@ func (x *FlowgraphPausedBranch) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("reason")
 		s.WriteString(x.Reason)
 	}
+	if x.GateObjectKey != "" || s.HasField("gateObjectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("gateObjectKey")
+		s.WriteString(x.GateObjectKey)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -7327,12 +7477,77 @@ func (x *FlowgraphPausedBranch) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "reason":
 			s.AddField("reason")
 			x.Reason = s.ReadString()
+		case "gate_object_key", "gateObjectKey":
+			s.AddField("gate_object_key")
+			x.GateObjectKey = s.ReadString()
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the FlowgraphPausedBranch from JSON.
 func (x *FlowgraphPausedBranch) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphGate message to JSON.
+func (x *FlowgraphGate) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Open || s.HasField("open") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("open")
+		s.WriteBool(x.Open)
+	}
+	if x.Reason != "" || s.HasField("reason") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("reason")
+		s.WriteString(x.Reason)
+	}
+	if x.UpdatedAt != nil || s.HasField("updatedAt") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("updatedAt")
+		x.UpdatedAt.MarshalProtoJSON(s.WithField("updatedAt"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the FlowgraphGate to JSON.
+func (x *FlowgraphGate) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphGate message from JSON.
+func (x *FlowgraphGate) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "open":
+			s.AddField("open")
+			x.Open = s.ReadBool()
+		case "reason":
+			s.AddField("reason")
+			x.Reason = s.ReadString()
+		case "updated_at", "updatedAt":
+			if s.ReadNil() {
+				x.UpdatedAt = nil
+				return
+			}
+			x.UpdatedAt = &timestamppb.Timestamp{}
+			x.UpdatedAt.UnmarshalProtoJSON(s.WithField("updated_at", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the FlowgraphGate from JSON.
+func (x *FlowgraphGate) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -8306,6 +8521,16 @@ func (m *FlowgraphStep) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.RequireFillEligibleDevice {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.RequireFillEligibleDevice)
+		i--
+		dAtA[i] = 0x48
+	}
+	if len(m.GateObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.GateObjectKey)
+		i--
+		dAtA[i] = 0x42
 	}
 	if len(m.CompositeFlowgraphKey) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.CompositeFlowgraphKey)
@@ -9750,6 +9975,11 @@ func (m *FlowgraphPausedBranch) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.GateObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.GateObjectKey)
+		i--
+		dAtA[i] = 0x22
+	}
 	if len(m.Reason) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Reason)
 		i--
@@ -9764,6 +9994,58 @@ func (m *FlowgraphPausedBranch) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.NodeId)
 		i--
 		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *FlowgraphGate) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *FlowgraphGate) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FlowgraphGate) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.UpdatedAt != nil {
+		size, err := m.UpdatedAt.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.Reason) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Reason)
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Open {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Open)
+		i--
+		dAtA[i] = 0x8
 	}
 	return len(dAtA) - i, nil
 }
@@ -10385,6 +10667,8 @@ func (m *FlowgraphStep) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Keyed)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.FailurePort)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CompositeFlowgraphKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.GateObjectKey)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.RequireFillEligibleDevice)
 	n += len(m.unknownFields)
 	return n
 }
@@ -10867,6 +11151,23 @@ func (m *FlowgraphPausedBranch) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.NodeId)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Key)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Reason)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.GateObjectKey)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *FlowgraphGate) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Open)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Reason)
+	if m.UpdatedAt != nil {
+		l = m.UpdatedAt.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -11372,6 +11673,14 @@ func (x *FlowgraphStep) MarshalProtoText() string {
 	if x.CompositeFlowgraphKey != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "composite_flowgraph_key")
 		protobuf_go_lite.TextWriteString(&sb, x.CompositeFlowgraphKey)
+	}
+	if x.GateObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "gate_object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.GateObjectKey)
+	}
+	if x.RequireFillEligibleDevice != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "require_fill_eligible_device")
+		protobuf_go_lite.TextWriteBool(&sb, x.RequireFillEligibleDevice)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -12311,10 +12620,39 @@ func (x *FlowgraphPausedBranch) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "reason")
 		protobuf_go_lite.TextWriteString(&sb, x.Reason)
 	}
+	if x.GateObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "gate_object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.GateObjectKey)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *FlowgraphPausedBranch) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *FlowgraphGate) MarshalProtoText() string {
+	if x == nil {
+		return "FlowgraphGate {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "FlowgraphGate")
+	if x.Open != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "open")
+		protobuf_go_lite.TextWriteBool(&sb, x.Open)
+	}
+	if x.Reason != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "reason")
+		protobuf_go_lite.TextWriteString(&sb, x.Reason)
+	}
+	if x.UpdatedAt != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "updated_at")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.UpdatedAt)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *FlowgraphGate) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -13295,6 +13633,26 @@ func (m *FlowgraphStep) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.CompositeFlowgraphKey = v
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field GateObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.GateObjectKey = v
+		case 9:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RequireFillEligibleDevice", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RequireFillEligibleDevice = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -15423,6 +15781,94 @@ func (m *FlowgraphPausedBranch) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Reason = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field GateObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.GateObjectKey = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *FlowgraphGate) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: FlowgraphGate: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: FlowgraphGate: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Open", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Open = bool(v)
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Reason = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field UpdatedAt", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.UpdatedAt == nil {
+				m.UpdatedAt = &timestamppb.Timestamp{}
+			}
+			if err := m.UpdatedAt.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -137,6 +137,12 @@ export interface ObjectInput {
    * Rev is the object's revision.
    */
   rev?: bigint
+  /**
+   * JsonBody carries a bounded JSON projection of the object body when the
+   * watch recognizes its type (such as flowgraph-run, flowgraph/gate, device,
+   * or a JSON blob), or empty otherwise.
+   */
+  jsonBody?: string
 }
 
 export const ObjectInput: MessageType<ObjectInput> =
@@ -147,6 +153,7 @@ export const ObjectInput: MessageType<ObjectInput> =
       [2, 'exists', 8],
       [3, 'type_id', 9],
       [4, 'rev', 4],
+      [5, 'json_body', 9],
     ],
   )
 

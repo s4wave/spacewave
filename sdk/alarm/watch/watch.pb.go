@@ -181,6 +181,10 @@ type ObjectInput struct {
 	TypeId string `protobuf:"bytes,3,opt,name=type_id,json=typeId,proto3" json:"typeId,omitempty"`
 	// Rev is the object's revision.
 	Rev uint64 `protobuf:"varint,4,opt,name=rev,proto3" json:"rev,omitempty"`
+	// JsonBody carries a bounded JSON projection of the object body when the
+	// watch recognizes its type (such as flowgraph-run, flowgraph/gate, device,
+	// or a JSON blob), or empty otherwise.
+	JsonBody string `protobuf:"bytes,5,opt,name=json_body,json=jsonBody,proto3" json:"jsonBody,omitempty"`
 }
 
 func (x *ObjectInput) Reset() {
@@ -215,6 +219,13 @@ func (x *ObjectInput) GetRev() uint64 {
 		return x.Rev
 	}
 	return 0
+}
+
+func (x *ObjectInput) GetJsonBody() string {
+	if x != nil {
+		return x.JsonBody
+	}
+	return ""
 }
 
 // WatchResult is the function's verdict.
@@ -374,6 +385,7 @@ func (m *ObjectInput) CloneVT() *ObjectInput {
 	r.Exists = m.Exists
 	r.TypeId = m.TypeId
 	r.Rev = m.Rev
+	r.JsonBody = m.JsonBody
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -508,6 +520,9 @@ func (this *ObjectInput) EqualVT(that *ObjectInput) bool {
 		return false
 	}
 	if this.Rev != that.Rev {
+		return false
+	}
+	if this.JsonBody != that.JsonBody {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -948,6 +963,11 @@ func (x *ObjectInput) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("rev")
 		s.WriteUint64(x.Rev)
 	}
+	if x.JsonBody != "" || s.HasField("jsonBody") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("jsonBody")
+		s.WriteString(x.JsonBody)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -977,6 +997,9 @@ func (x *ObjectInput) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "rev":
 			s.AddField("rev")
 			x.Rev = s.ReadUint64()
+		case "json_body", "jsonBody":
+			s.AddField("json_body")
+			x.JsonBody = s.ReadString()
 		}
 	})
 }
@@ -1294,6 +1317,11 @@ func (m *ObjectInput) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.JsonBody) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.JsonBody)
+		i--
+		dAtA[i] = 0x2a
+	}
 	if m.Rev != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Rev))
 		i--
@@ -1445,6 +1473,7 @@ func (m *ObjectInput) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Exists)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.TypeId)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Rev)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.JsonBody)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1653,6 +1682,10 @@ func (x *ObjectInput) MarshalProtoText() string {
 	if x.Rev != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "rev")
 		protobuf_go_lite.TextWriteUint(&sb, x.Rev)
+	}
+	if x.JsonBody != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "json_body")
+		protobuf_go_lite.TextWriteString(&sb, x.JsonBody)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2087,6 +2120,16 @@ func (m *ObjectInput) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field JsonBody", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.JsonBody = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

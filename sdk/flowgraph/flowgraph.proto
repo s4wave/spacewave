@@ -7,6 +7,7 @@ import "github.com/aperturerobotics/common/typeid/typeid.proto";
 import "github.com/aperturerobotics/starpc/rpcstream/rpcstream.proto";
 import "github.com/s4wave/spacewave/core/track/track.proto";
 import "github.com/s4wave/spacewave/sdk/device/device.proto";
+import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/s4wave/spacewave/sdk/flowgraph;s4wave_flowgraph";
 
@@ -136,6 +137,14 @@ message FlowgraphStep {
   // input ports of the same name in the child graph, and the child run's
   // terminal output routes out the matching output port on this Step.
   string composite_flowgraph_key = 7;
+  // GateObjectKey optionally references a FlowgraphGate World object that
+  // governs Step admission. When the gate is absent or closed (open == false),
+  // ready branches park in PausedBranches without failing and resume
+  // automatically once the gate opens.
+  string gate_object_key = 8;
+  // RequireFillEligibleDevice restricts this Step's placement to a Spacewave
+  // Device whose Device.FillEligible() check passes, pausing when none is eligible.
+  bool require_fill_eligible_device = 9;
 }
 
 // FlowgraphBound limits the visits and the reported spend of a Step in a run.
@@ -468,6 +477,23 @@ message FlowgraphPausedBranch {
   string key = 2;
   // Reason explains why this branch paused.
   string reason = 3;
+  // GateObjectKey is set when this branch paused on a closed FlowgraphGate;
+  // advance clears the pause automatically once the watched gate opens.
+  string gate_object_key = 4;
+}
+
+// FlowgraphGate is a generic World object gating FlowgraphStep admission.
+// Writers update open only on discrete transitions; Flowgraph run controllers
+// watch referenced gates and admit parked branches once open becomes true.
+message FlowgraphGate {
+  option (typeid.id) = "flowgraph/gate";
+
+  // Open reports whether Steps referencing this gate may admit new activations.
+  bool open = 1;
+  // Reason explains why the gate is closed or summarizes the latest transition.
+  string reason = 2;
+  // UpdatedAt records when the gate last changed state.
+  google.protobuf.Timestamp updated_at = 3;
 }
 
 // FlowgraphFailure is the World object delivered on a Step's failure_port

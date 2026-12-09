@@ -39,6 +39,14 @@ func (*FlowgraphRun) TypeID() string {
 	return FlowgraphRunTypeID
 }
 
+// FlowgraphGateTypeID is the type ID of FlowgraphGate.
+const FlowgraphGateTypeID = "flowgraph/gate"
+
+// TypeID returns the type ID of FlowgraphGate.
+func (*FlowgraphGate) TypeID() string {
+	return FlowgraphGateTypeID
+}
+
 // FlowgraphFailureTypeID is the type ID of FlowgraphFailure.
 const FlowgraphFailureTypeID = "flowgraph/failure"
 
@@ -53,5 +61,6 @@ var FlowgraphTypes = []typeid.Type{
 	{ID: CreateFlowgraphOpTypeID, New: func() any { return new(CreateFlowgraphOp) }},
 	{ID: SyncFlowgraphControlsOpTypeID, New: func() any { return new(SyncFlowgraphControlsOp) }},
 	{ID: FlowgraphRunTypeID, New: func() any { return new(FlowgraphRun) }},
+	{ID: FlowgraphGateTypeID, New: func() any { return new(FlowgraphGate) }},
 	{ID: FlowgraphFailureTypeID, New: func() any { return new(FlowgraphFailure) }},
 }

@@ -6,6 +6,7 @@ import {
   CreateFlowgraphOp,
   SyncFlowgraphControlsOp,
   FlowgraphRun,
+  FlowgraphGate,
   FlowgraphFailure,
 } from './flowgraph.pb.js'
 
@@ -21,6 +22,9 @@ export const SyncFlowgraphControlsOpTypeID = 'flowgraph/sync-controls'
 // FlowgraphRunTypeID is the type ID of FlowgraphRun.
 export const FlowgraphRunTypeID = 'flowgraph-run'
 
+// FlowgraphGateTypeID is the type ID of FlowgraphGate.
+export const FlowgraphGateTypeID = 'flowgraph/gate'
+
 // FlowgraphFailureTypeID is the type ID of FlowgraphFailure.
 export const FlowgraphFailureTypeID = 'flowgraph/failure'
 
@@ -30,5 +34,6 @@ export const FlowgraphTypes = [
   { id: CreateFlowgraphOpTypeID, message: CreateFlowgraphOp },
   { id: SyncFlowgraphControlsOpTypeID, message: SyncFlowgraphControlsOp },
   { id: FlowgraphRunTypeID, message: FlowgraphRun },
+  { id: FlowgraphGateTypeID, message: FlowgraphGate },
   { id: FlowgraphFailureTypeID, message: FlowgraphFailure },
 ] as const
