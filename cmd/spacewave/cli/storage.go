@@ -60,7 +60,13 @@ func newStorageAddCommand(statePath *string, sessionIdx *uint) *cli.Command {
 	var args s3AddArgs
 	return &cli.Command{
 		Name:  "add",
-		Usage: "add a storage backend",
+		Usage: "add a storage backend (runs an interactive wizard when called with no arguments)",
+		Action: func(c *cli.Context) error {
+			if c.Args().Present() {
+				return errors.Errorf("unknown storage backend type %q (supported: s3)", c.Args().First())
+			}
+			return runStorageAddWizard(c, *statePath, *sessionIdx)
+		},
 		Subcommands: []*cli.Command{{
 			Name:      "s3",
 			Usage:     "add an S3-compatible bucket",
@@ -133,36 +139,55 @@ func newStorageAddCommand(statePath *string, sessionIdx *uint) *cli.Command {
 				if err != nil {
 					return err
 				}
-				return withSession(c, *statePath, *sessionIdx, func(ctx context.Context, sess *s4wave_session.Session) error {
-					// Validate the S3 credentials from the environment or prompt.
-					resp, err := sess.AddStorageBackend(ctx, &s4wave_session.AddStorageBackendRequest{
-						DisplayName: name,
-						S3:          location,
-						Credentials: creds,
-						SetDefault:  args.setDefault,
-					})
-					if err != nil {
-						return errors.Wrap(err, "add storage backend")
-					}
-					if format := c.String("output"); format == "json" || format == "yaml" {
-						data, err := resp.MarshalJSON()
-						if err != nil {
-							return err
-						}
-						if err := formatOutput(data, format); err != nil {
-							return err
-						}
-						return checkResultError(resp.GetCheck())
-					}
-					if resp.GetStorageBackendId() == "" {
-						return checkResultError(resp.GetCheck())
-					}
-					os.Stdout.WriteString("added " + name + ": " + location.GetBucket() + " on " + location.GetEndpoint() + "\n")
-					return nil
-				})
+				return submitAddS3StorageBackend(c, *statePath, *sessionIdx, name, location, creds, args.setDefault)
 			},
 		}},
 	}
+}
+
+// submitAddS3StorageBackend probes and saves an S3 storage backend on the
+// selected session, formatting the result according to the --output flag.
+func submitAddS3StorageBackend(
+	c *cli.Context,
+	statePath string,
+	sessionIdx uint,
+	name string,
+	location *account_settings.S3Location,
+	creds *block_store_s3.Credentials,
+	setDefault bool,
+) error {
+	// Add the storage backend through the mounted session.
+	return withSession(c, statePath, sessionIdx, func(ctx context.Context, sess *s4wave_session.Session) error {
+		// Submit the AddStorageBackend RPC to probe and save the bucket.
+		resp, err := sess.AddStorageBackend(ctx, &s4wave_session.AddStorageBackendRequest{
+			DisplayName: name,
+			S3:          location,
+			Credentials: creds,
+			SetDefault:  setDefault,
+		})
+		if err != nil {
+			return errors.Wrap(err, "add storage backend")
+		}
+
+		// Render structured output when --output json/yaml is requested.
+		if format := c.String("output"); format == "json" || format == "yaml" {
+			data, err := resp.MarshalJSON()
+			if err != nil {
+				return err
+			}
+			if err := formatOutput(data, format); err != nil {
+				return err
+			}
+			return checkResultError(resp.GetCheck())
+		}
+
+		// Report probe failure or confirm the saved backend.
+		if resp.GetStorageBackendId() == "" {
+			return checkResultError(resp.GetCheck())
+		}
+		os.Stdout.WriteString("added " + name + ": " + location.GetBucket() + " on " + location.GetEndpoint() + "\n")
+		return nil
+	})
 }
 
 // location builds the S3 location from the preset and flags.
