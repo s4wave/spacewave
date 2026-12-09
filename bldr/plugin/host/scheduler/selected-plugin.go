@@ -2,6 +2,8 @@ package plugin_host_scheduler
 
 import (
 	"context"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -280,10 +282,47 @@ func (t *pluginInstance) execSelectedCandidate(ctx context.Context, args *execut
 	return t.runAdmitted(ctx, worker, args, recovery)
 }
 
+// startupTimeoutEnv overrides startupTimeout when set to a Go duration string
+// or "off" (which disables the startup cancellation deadline).
+const startupTimeoutEnv = "SPACEWAVE_PLUGIN_STARTUP_TIMEOUT"
+
+// startupTimeout is how long waitStartup waits for a candidate worker to finish
+// initial capability registration before canceling the hung startup so a
+// fallback candidate can run. Tests shorten startupTimeout.
+var startupTimeout = time.Minute
+
+// effectiveStartupTimeout returns the startup cancellation deadline for
+// waitStartup, honoring SPACEWAVE_PLUGIN_STARTUP_TIMEOUT when set.
+func effectiveStartupTimeout() time.Duration {
+	if raw := strings.TrimSpace(os.Getenv(startupTimeoutEnv)); raw != "" {
+		if strings.EqualFold(raw, "off") || raw == "0" {
+			return 0
+		}
+		if d, err := time.ParseDuration(raw); err == nil && d > 0 {
+			return d
+		}
+	}
+	return startupTimeout
+}
+
 // waitStartup waits for an admitted or prepared worker to finish startup and
 // returns its load state, or the error that ended its startup.
+//
+// A bounded startup deadline cancels a worker that hangs before completing
+// initial capability registration so the scheduler can clear it and fall back
+// to a retained predecessor pin.
 func waitStartup(ctx context.Context, worker *pluginInstance) (plugin.PluginLoadState, error) {
-	return worker.pluginLoadStateCtr.WaitValueWithValidator(ctx, func(state plugin.PluginLoadState) (bool, error) {
+	// Bound the startup wait when a positive deadline is configured.
+	waitCtx := ctx
+	timeout := effectiveStartupTimeout()
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		waitCtx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+
+	// Wait until the worker publishes a running plugin or a startup failure.
+	state, err := worker.pluginLoadStateCtr.WaitValueWithValidator(waitCtx, func(state plugin.PluginLoadState) (bool, error) {
 		if state.GetInitialCapabilityRegistrationState() == plugin.InitialCapabilityRegistrationFailed {
 			if err := state.GetStartupError(); err != nil {
 				return false, err
@@ -292,6 +331,10 @@ func waitStartup(ctx context.Context, worker *pluginInstance) (plugin.PluginLoad
 		}
 		return state.GetRunningPlugin() != nil, nil
 	}, nil)
+	if err != nil && timeout > 0 && ctx.Err() == nil && errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
+		return state, errors.Wrapf(context.DeadlineExceeded, "plugin startup timed out after %s", timeout)
+	}
+	return state, err
 }
 
 // runAdmitted publishes an admitted worker that finished startup, marks it

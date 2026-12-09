@@ -41,6 +41,7 @@ func newPluginCommand(getBus func() cli_entrypoint.CliBus) *cli.Command {
 			buildPluginSetCommand(true),
 			buildPluginSetCommand(false),
 			newPluginRestartCommand(),
+			newPluginRollbackCommand(),
 			buildPluginBackgroundCommand(),
 			buildPluginImportManifestCommand(getBus),
 			newPluginApprovalsCommand(),
@@ -552,21 +553,34 @@ func buildPluginSetCommand(add bool) *cli.Command {
 	if add {
 		name, usage, verb = "add", "add a plugin to space or account settings", "added"
 	}
+	flags := append(clientFlags(&statePath, &sessionIdx),
+		&cli.StringFlag{
+			Name:    "space",
+			Usage:   "space ID (auto-detected if only one space)",
+			EnvVars: []string{"SPACEWAVE_SPACE"},
+		},
+		&cli.BoolFlag{
+			Name:  "account",
+			Usage: "change the account plugin list instead of one Space",
+		},
+	)
+	if add {
+		flags = append(flags,
+			&cli.StringFlag{
+				Name:  "manifest-key",
+				Usage: "pin a specific immutable manifest key in SpaceSettings.PluginInstallations",
+			},
+			&cli.BoolFlag{
+				Name:  "pin",
+				Usage: "pin the Space's latest deployed immutable manifest per platform so future deploys retain a rollback pin",
+			},
+		)
+	}
 	return &cli.Command{
 		Name:      name,
 		Usage:     usage,
 		ArgsUsage: "<manifest-id>",
-		Flags: append(clientFlags(&statePath, &sessionIdx),
-			&cli.StringFlag{
-				Name:    "space",
-				Usage:   "space ID (auto-detected if only one space)",
-				EnvVars: []string{"SPACEWAVE_SPACE"},
-			},
-			&cli.BoolFlag{
-				Name:  "account",
-				Usage: "change the account plugin list instead of one Space",
-			},
-		),
+		Flags:     flags,
 		Action: func(c *cli.Context) error {
 			// Require a manifest ID.
 			manifestID := c.Args().First()
@@ -579,6 +593,9 @@ func buildPluginSetCommand(add bool) *cli.Command {
 			return withDaemonSession(ctx, c, statePath, sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
 				// Change the account plugin list.
 				if c.Bool("account") {
+					if add && (c.String("manifest-key") != "" || c.Bool("pin")) {
+						return errors.New("--manifest-key and --pin apply to a Space, not --account")
+					}
 					if err := sess.SetAccountPlugin(ctx, manifestID, add); err != nil {
 						return errors.Wrap(err, "set account plugin")
 					}
@@ -599,7 +616,41 @@ func buildPluginSetCommand(add bool) *cli.Command {
 
 				// Change the Space settings.
 				if add {
-					_, err = spaceSvc.AddSpacePlugin(ctx, &s4wave_space.AddSpacePluginRequest{PluginId: manifestID})
+					manifestKey := c.String("manifest-key")
+					if manifestKey != "" && c.Bool("pin") {
+						return errors.New("--manifest-key and --pin are exclusive")
+					}
+					if c.Bool("pin") {
+						engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
+						if err != nil {
+							return err
+						}
+						tx, err := engine.NewTransaction(ctx, false)
+						if err != nil {
+							engineCleanup()
+							return errors.Wrap(err, "new read transaction")
+						}
+						keys, err := selectLatestPlatformManifestKeys(ctx, tx, manifestID)
+						tx.Discard()
+						engineCleanup()
+						if err != nil {
+							return err
+						}
+						for _, key := range keys {
+							if _, err := spaceSvc.AddSpacePlugin(ctx, &s4wave_space.AddSpacePluginRequest{
+								PluginId:    manifestID,
+								ManifestKey: key,
+							}); err != nil {
+								return errors.Wrap(err, "pin space plugin")
+							}
+							os.Stdout.WriteString("pinned: " + manifestID + " (" + key + ")\n")
+						}
+						return nil
+					}
+					_, err = spaceSvc.AddSpacePlugin(ctx, &s4wave_space.AddSpacePluginRequest{
+						PluginId:    manifestID,
+						ManifestKey: manifestKey,
+					})
 				} else {
 					_, err = spaceSvc.RemoveSpacePlugin(ctx, &s4wave_space.RemoveSpacePluginRequest{PluginId: manifestID})
 				}

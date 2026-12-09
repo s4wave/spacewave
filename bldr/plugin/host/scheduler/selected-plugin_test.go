@@ -1222,3 +1222,99 @@ func TestReleaseHostAsksApprovalsOwner(t *testing.T) {
 		}
 	})
 }
+
+// TestSelectedPluginStartupTimeoutFallsBackToPredecessor checks that a
+// candidate whose startup hangs past startupTimeout is canceled and cleared so
+// execSelectedPlugin falls back to the retained predecessor pin.
+func TestSelectedPluginStartupTimeoutFallsBackToPredecessor(t *testing.T) {
+	// Shorten startupTimeout for the test and restore it on cleanup.
+	prevTimeout := startupTimeout
+	startupTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { startupTimeout = prevTimeout })
+
+	// Bind a bounded context, controller, and plugin instance.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	le := logrus.NewEntry(logrus.New())
+	c := &Controller{le: le, conf: &Config{}}
+	_, instance := c.newPluginInstance(pluginReference{pluginID: "glados-core"})
+	c.setPluginStatus("glados-core", "", plugin.PluginState_PluginState_REQUESTED)
+
+	// Build rev 2 (hangs before finishing startup) with rev 1 as its fallback.
+	rev1 := &executePluginArgs{
+		pluginHost: &testPluginHost{id: "native"},
+		rev:        1,
+		manifestSnapshot: &manifest.ManifestSnapshot{
+			ManifestRef: newTestManifestRef("glados-core", "darwin/arm64", 1, "rev1").GetManifestRef(),
+		},
+	}
+	rev2 := &executePluginArgs{
+		pluginHost: &testPluginHost{id: "native"},
+		rev:        2,
+		fallbacks:  []*executePluginArgs{rev1},
+		manifestSnapshot: &manifest.ManifestSnapshot{
+			ManifestRef: newTestManifestRef("glados-core", "darwin/arm64", 2, "rev2").GetManifestRef(),
+		},
+	}
+
+	// Simulate rev 2 hanging forever in startup and rev 1 starting cleanly.
+	rev2Started := make(chan struct{})
+	rev2Closed := make(chan struct{})
+	instance.executions = keyed.NewKeyedRefCount(func(key executionReference) (keyed.Routine, *pluginInstance) {
+		_, worker := instance.newExecution(key)
+		return func(runCtx context.Context) error {
+			defer worker.finishExecution(nil)
+			if key.args.rev == 2 {
+				close(rev2Started)
+				defer close(rev2Closed)
+				<-runCtx.Done()
+				return runCtx.Err()
+			}
+			mux := srpc.NewMux()
+			worker.updateRpcClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(mux))))
+			worker.finishInitialCapabilityRegistration(true)
+			<-runCtx.Done()
+			return runCtx.Err()
+		}, worker
+	})
+	instance.executions.SetContext(ctx, true)
+	defer instance.executions.ClearContext()
+	defer instance.clearExecution(nil)
+
+	// Run execSelectedPlugin in the background; rev 2 should time out and rev 1
+	// should take over as the running worker.
+	attemptCtx, stopAttempt := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- instance.execSelectedPlugin(attemptCtx, rev2) }()
+
+	// Verify rev 2 starts, times out, and its worker is stopped.
+	select {
+	case <-rev2Started:
+	case <-ctx.Done():
+		t.Fatal("rev 2 never started")
+	}
+	select {
+	case <-rev2Closed:
+	case <-ctx.Done():
+		t.Fatal("hanging rev 2 was not canceled at startupTimeout")
+	}
+
+	// Verify the fallback rev 1 becomes ready and running.
+	if _, err := c.pluginStatus.WaitValueWithValidator(ctx, func(snap *plugin.PluginStatusSnapshot) (bool, error) {
+		for _, st := range snap.GetExecutions() {
+			if st.GetPluginId() == "glados-core" && st.GetRunningManifestRev() == 1 && st.GetSwap().GetSettled() != nil {
+				return true, nil
+			}
+		}
+		return false, nil
+	}, nil); err != nil {
+		t.Fatalf("fallback rev 1 did not become running after rev 2 startup timeout: %v", err)
+	}
+	if instance.runningPluginCtr.GetValue() == nil {
+		t.Fatal("runningPluginCtr is nil after fallback to rev 1")
+	}
+
+	// Stop the selection loop and ensure it exits cleanly.
+	stopAttempt()
+	<-done
+}
