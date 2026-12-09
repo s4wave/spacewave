@@ -4,6 +4,7 @@ package spacewave_cli
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"math"
 	"os"
@@ -20,6 +21,7 @@ import (
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 	s4wave_unixfs "github.com/s4wave/spacewave/sdk/unixfs"
 	sdk_engine "github.com/s4wave/spacewave/sdk/world/engine"
+	"golang.org/x/term"
 )
 
 // streamFile writes length bytes of the file behind svc from offset to w
@@ -53,7 +55,7 @@ func streamFile(
 }
 
 // writeChunkSize is the size of chunks when writing file data.
-const writeChunkSize = 32 * 1024
+const writeChunkSize = 2 * 1024 * 1024
 
 // newFsCommand builds the fs command group for filesystem operations.
 func newFsCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
@@ -689,56 +691,113 @@ func buildFsWriteCommand() *cli.Command {
 			}
 			defer pathCleanup()
 
-			// determine the input source
+			// Determine the input source and total byte size when reading a file.
 			var reader io.Reader
+			var totalBytes int64 = -1
 			if fromPath != "" {
 				f, err := os.Open(fromPath)
 				if err != nil {
 					return errors.Wrap(err, "open local file")
 				}
 				defer f.Close()
+				if info, statErr := f.Stat(); statErr == nil {
+					totalBytes = info.Size()
+				}
 				reader = f
 			} else {
 				reader = os.Stdin
 			}
 
-			// truncate the file first to ensure a clean write
+			// Truncate the file first to ensure a clean write.
 			ctx := c.Context
 			_, err = svc.Truncate(ctx, &s4wave_unixfs.HandleTruncateRequest{Size: 0})
 			if err != nil {
 				return errors.Wrap(err, "truncate before write")
 			}
 
-			// copy the input in chunks
-			buf := make([]byte, writeChunkSize)
-			var pos int64
-			for {
-				n, readErr := reader.Read(buf)
-				if n > 0 {
-					_, err = svc.WriteAt(ctx, &s4wave_unixfs.HandleWriteAtRequest{
-						Offset: pos,
-						Data:   buf[:n],
-					})
-					if err != nil {
-						return errors.Wrap(err, "write at offset "+strconv.FormatInt(pos, 10))
-					}
-					pos += int64(n)
-				}
-				if readErr == io.EOF {
-					break
-				}
-				if readErr != nil {
-					return errors.Wrap(readErr, "read input")
-				}
+			// Stream input in 2 MiB chunks with live stderr progress on a terminal.
+			if err := writeFileChunks(ctx, svc, reader, uri.path, totalBytes); err != nil {
+				return err
 			}
 
-			// commit the buffered tail of the file
+			// Commit the buffered tail of the file.
 			if _, err := svc.Sync(ctx, &s4wave_unixfs.HandleSyncRequest{}); err != nil {
 				return errors.Wrap(err, "sync")
 			}
 			return nil
 		},
 	}
+}
+
+// writeFileChunks streams reader to svc via WriteAt in writeChunkSize chunks
+// and prints inline progress to stderr when stderr is a terminal.
+func writeFileChunks(
+	ctx context.Context,
+	svc s4wave_unixfs.SRPCFSHandleResourceServiceClient,
+	reader io.Reader,
+	displayPath string,
+	totalBytes int64,
+) error {
+	// Prepare the chunk buffer and terminal progress state.
+	buf := make([]byte, writeChunkSize)
+	showProgress := term.IsTerminal(int(os.Stderr.Fd())) && (totalBytes < 0 || totalBytes > writeChunkSize)
+	start := time.Now()
+	lastReport := time.Time{}
+	var pos int64
+
+	// Read full chunks until EOF and write each chunk at the current offset.
+	for {
+		n, readErr := io.ReadFull(reader, buf)
+		if n > 0 {
+			if _, err := svc.WriteAt(ctx, &s4wave_unixfs.HandleWriteAtRequest{
+				Offset: pos,
+				Data:   buf[:n],
+			}); err != nil {
+				if showProgress {
+					os.Stderr.WriteString("\n")
+				}
+				return errors.Wrap(err, "write at offset "+strconv.FormatInt(pos, 10))
+			}
+			pos += int64(n)
+			if showProgress && (lastReport.IsZero() || time.Since(lastReport) >= 250*time.Millisecond) {
+				printWriteProgress(displayPath, pos, totalBytes, time.Since(start))
+				lastReport = time.Now()
+			}
+		}
+		if readErr == io.EOF || readErr == io.ErrUnexpectedEOF {
+			break
+		}
+		if readErr != nil {
+			if showProgress {
+				os.Stderr.WriteString("\n")
+			}
+			return errors.Wrap(readErr, "read input")
+		}
+	}
+
+	// Print final progress line when progress output was active.
+	if showProgress {
+		printWriteProgress(displayPath, pos, totalBytes, time.Since(start))
+		os.Stderr.WriteString("\n")
+	}
+	return nil
+}
+
+// printWriteProgress writes a single carriage-return progress line to stderr.
+func printWriteProgress(name string, written, total int64, elapsed time.Duration) {
+	// Compute throughput in MiB/s and format with or without percentage.
+	mib := float64(written) / (1024 * 1024)
+	rate := 0.0
+	if secs := elapsed.Seconds(); secs > 0 {
+		rate = mib / secs
+	}
+	if total > 0 {
+		totalMiB := float64(total) / (1024 * 1024)
+		pct := min(100.0, 100.0*float64(written)/float64(total))
+		_, _ = fmt.Fprintf(os.Stderr, "\r\x1b[2KWriting %s: %.1f / %.1f MiB (%.0f%%, %.1f MiB/s)", name, mib, totalMiB, pct, rate)
+		return
+	}
+	_, _ = fmt.Fprintf(os.Stderr, "\r\x1b[2KWriting %s: %.1f MiB (%.1f MiB/s)", name, mib, rate)
 }
 
 // buildFsMvCommand builds the fs mv subcommand.
