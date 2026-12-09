@@ -305,7 +305,7 @@ const startupTimeoutEnv = "SPACEWAVE_PLUGIN_STARTUP_TIMEOUT"
 // startupTimeout is how long waitStartup waits for a candidate worker to finish
 // initial capability registration before canceling the hung startup so a
 // fallback candidate can run. Tests shorten startupTimeout.
-var startupTimeout = time.Minute
+var startupTimeout = 3 * time.Minute
 
 // effectiveStartupTimeout returns the startup cancellation deadline for
 // waitStartup, honoring SPACEWAVE_PLUGIN_STARTUP_TIMEOUT when set.

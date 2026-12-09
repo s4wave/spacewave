@@ -112,7 +112,7 @@ func (c *Config) Validate() error {
 
 // DefaultStartupWaitBudget is the startup wait budget used when the config
 // leaves StartupWaitBudgetDur unset or zero.
-const DefaultStartupWaitBudget = time.Minute
+const DefaultStartupWaitBudget = 3 * time.Minute
 
 // BuildStartupWaitBudget gets the StartupWaitBudgetDur and fills the default
 // budget if unset. Rejects negative and unparseable durations.
