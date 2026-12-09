@@ -99,7 +99,7 @@ func pickMerge(m *manifest) (mergePick, bool) {
 	case bestLevel == 0:
 		return m.pickLevel0(len(sizes)), true
 	case bestLevel < 0:
-		return mergePick{}, false
+		return m.pickBloatMerge(sizes)
 	}
 
 	// Select the chosen level's run with the least overlapping bytes below.
@@ -118,6 +118,78 @@ func pickMerge(m *manifest) (mergePick, bool) {
 	}
 	inputs := append([]runMeta{best}, bestBelow...)
 	return mergePick{inputs: inputs, level: best.level + 1, bottom: m.bottomForRange(best.level+1, inputs, len(sizes))}, true
+}
+
+// entryBloatTrigger and entryBloatFloor bound when pickBloatMerge compacts
+// multi-level LSM trees whose entry count (including tombstones and shadowed
+// versions) vastly exceeds live keys (m.count), such as after a large GC sweep.
+const (
+	entryBloatTrigger = 2
+	entryBloatFloor   = 100_000
+)
+
+// pickBloatMerge compacts shadowed versions and tombstones downward when total
+// run entries exceed entryBloatTrigger * live keys (above entryBloatFloor).
+// Each merge moves a run strictly downward (skipping non-overlapping
+// intermediate levels), guaranteeing finite convergence without level growth.
+func (m *manifest) pickBloatMerge(sizes []int64) (mergePick, bool) {
+	// Skip when entry bloat is within bounds or the tree has at most one level.
+	if len(sizes) <= 1 {
+		return mergePick{}, false
+	}
+	var totalEntries uint64
+	for _, r := range m.runs {
+		totalEntries += r.count
+	}
+	live := uint64(max(m.count, 0))
+	if totalEntries <= entryBloatFloor || totalEntries <= live*entryBloatTrigger {
+		return mergePick{}, false
+	}
+
+	// Pick the shallowest non-empty level >= 1 strictly above the deepest level.
+	maxLevel := len(sizes) - 1
+	src := -1
+	for lvl := 1; lvl < maxLevel; lvl++ {
+		if sizes[lvl] > 0 {
+			src = lvl
+			break
+		}
+	}
+	if src < 0 {
+		if m.level0() > 0 {
+			return m.pickLevel0(len(sizes)), true
+		}
+		return mergePick{}, false
+	}
+
+	// For each run at src, skip non-overlapping intermediate levels down to the
+	// first overlapping level (or maxLevel when nothing below overlaps), and
+	// pick the run with the least overlapping bytes.
+	var best runMeta
+	var bestDst int
+	var bestBelow []runMeta
+	bestOverlap := int64(-1)
+	for _, r := range m.level(uint8(src)) { // #nosec G115 -- a level.
+		dst := maxLevel
+		var below []runMeta
+		for lvl := src + 1; lvl <= maxLevel; lvl++ {
+			if over := m.overlapping(uint8(lvl), r.smallest, r.largest); len(over) != 0 { // #nosec G115 -- a level.
+				dst = lvl
+				below = over
+				break
+			}
+		}
+		var overlap int64
+		for _, b := range below {
+			overlap += int64(len(b.chunks)) * chunkSize
+		}
+		if bestOverlap < 0 || overlap < bestOverlap {
+			best, bestDst, bestBelow, bestOverlap = r, dst, below, overlap
+		}
+	}
+	inputs := append([]runMeta{best}, bestBelow...)
+	dstLevel := uint8(bestDst) // #nosec G115 -- bounded by maxLevel < len(sizes).
+	return mergePick{inputs: inputs, level: dstLevel, bottom: m.bottomForRange(dstLevel, inputs, len(sizes))}, true
 }
 
 // bottomForRange reports whether no run strictly below level overlaps the key

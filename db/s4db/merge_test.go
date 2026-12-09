@@ -183,6 +183,66 @@ func TestBackgroundReadBypassesDataCache(t *testing.T) {
 	}
 }
 
+// TestPickBloatMerge verifies that pickMerge compacts shadowed versions and
+// tombstones downward when total run entries exceed entryBloatTrigger*m.count,
+// skips non-overlapping intermediate levels, and terminates once all runs reach
+// the deepest level.
+func TestPickBloatMerge(t *testing.T) {
+	// Below floor or within 2x live keys: no bloat merge.
+	m := newManifest()
+	m.count = 100_000
+	m.runs = []runMeta{
+		{id: 1, level: 1, chunks: []uint64{2}, count: 100_000, smallest: []byte("a"), largest: []byte("m")},
+		{id: 2, level: 5, chunks: []uint64{3}, count: 100_000, smallest: []byte("a"), largest: []byte("m")},
+	}
+	m.indexLevels()
+	if _, ok := pickMerge(m); ok {
+		t.Fatal("pickMerge should not trigger bloat compaction at 2.0x live keys")
+	}
+
+	// Above 2x live keys with an empty L2 and a non-overlapping L1 run:
+	// the non-overlapping L1 run jumps straight to maxLevel (L5) with bottom=true.
+	m.count = 50_000
+	m.runs = []runMeta{
+		{id: 1, level: 1, chunks: []uint64{2}, count: 80_000, smallest: []byte("a"), largest: []byte("f")},
+		{id: 2, level: 1, chunks: []uint64{3}, count: 80_000, smallest: []byte("n"), largest: []byte("z")},
+		{id: 3, level: 3, chunks: []uint64{4, 5}, count: 80_000, smallest: []byte("a"), largest: []byte("f")},
+		{id: 4, level: 5, chunks: []uint64{6, 7}, count: 80_000, smallest: []byte("a"), largest: []byte("f")},
+	}
+	m.indexLevels()
+	pick, ok := pickMerge(m)
+	if !ok {
+		t.Fatal("expected bloat merge pick")
+	}
+	if pick.level != 5 || !pick.bottom || len(pick.inputs) != 1 || pick.inputs[0].id != 2 {
+		t.Fatalf("expected non-overlapping L1 run id=2 to jump to L5 bottom=true, got %+v", pick)
+	}
+
+	// With only the overlapping L1 run left, it skips empty L2 and merges into L3.
+	m.runs = []runMeta{
+		{id: 1, level: 1, chunks: []uint64{2}, count: 80_000, smallest: []byte("a"), largest: []byte("f")},
+		{id: 3, level: 3, chunks: []uint64{4, 5}, count: 80_000, smallest: []byte("a"), largest: []byte("f")},
+		{id: 4, level: 5, chunks: []uint64{6, 7}, count: 80_000, smallest: []byte("a"), largest: []byte("f")},
+	}
+	m.indexLevels()
+	pick, ok = pickMerge(m)
+	if !ok {
+		t.Fatal("expected bloat merge pick into L3")
+	}
+	if pick.level != 3 || pick.bottom || len(pick.inputs) != 2 || pick.inputs[0].id != 1 || pick.inputs[1].id != 3 {
+		t.Fatalf("expected L1 id=1 + L3 id=3 -> L3 bottom=false, got %+v", pick)
+	}
+
+	// Once all runs sit at maxLevel (with L0 empty), bloat merge stops (terminates).
+	m.runs = []runMeta{
+		{id: 4, level: 5, chunks: []uint64{6, 7}, count: 200_000, smallest: []byte("a"), largest: []byte("f")},
+	}
+	m.indexLevels()
+	if _, ok := pickMerge(m); ok {
+		t.Fatal("pickMerge must terminate when all runs are already at maxLevel")
+	}
+}
+
 // waitSettled waits until no merge is due and no chunk is reserved, and
 // returns the stats then, or fails after a while.
 func waitSettled(t *testing.T, db *DB) Stats {
