@@ -26,9 +26,13 @@ func TestStorageWizardR2URLAutoFillAndBackNavigation(t *testing.T) {
 		return done
 	}
 
-	// Preset 0 is Cloudflare R2 -> Enter, then paste full R2 URL with bucket.
+	// Preset 0 is Cloudflare R2 -> Enter, then paste full R2 URL with trailing newline.
 	feed("\r")
-	feed("https://e6ca4eebf65a291a58490fa9b34d3ae6.r2.cloudflarestorage.com/cjs-spacewave\r")
+	feed("https://e6ca4eebf65a291a58490fa9b34d3ae6.r2.cloudflarestorage.com/cjs-spacewave\n")
+	if st.step != stepEndpoint {
+		t.Fatalf("expected multi-byte paste with newline to stay on stepEndpoint, got %v", st.step)
+	}
+	feed("\r")
 	if st.bucket != "cjs-spacewave" {
 		t.Fatalf("expected auto-filled bucket cjs-spacewave, got %q", st.bucket)
 	}
@@ -42,13 +46,19 @@ func TestStorageWizardR2URLAutoFillAndBackNavigation(t *testing.T) {
 	if st.step != stepBucket {
 		t.Fatalf("expected stepBucket after Esc, got %v", st.step)
 	}
-	feed("\r")                        // back to stepName
-	feed("\x15my-r2\r")               // Ctrl+U clears suggested name, set my-r2
-	feed("prod/\r")                   // prefix
-	feed("https://cdn.example.com\r") // public URL
-	feed("y\r")                       // default=yes
-	feed("AKIAEXAMPLE\r")             // access key
-	feed("secret-value\r")            // secret key
+	feed("\r")    // back to stepName
+	feed("\x15")  // Ctrl+U clears suggested name
+	feed("my-r2") // backend name
+	feed("\r")
+	feed("prod/") // prefix
+	feed("\r")
+	feed("https://cdn.example.com") // public URL
+	feed("\r")
+	feed("y\r")         // default=yes
+	feed("AKIAEXAMPLE") // access key
+	feed("\r")
+	feed("secret-value") // secret key
+	feed("\r")
 	if st.step != stepConfirm {
 		t.Fatalf("expected stepConfirm, got %v", st.step)
 	}

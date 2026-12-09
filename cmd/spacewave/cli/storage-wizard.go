@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/exec"
+	"runtime"
 	"strings"
 	"unicode/utf8"
 
@@ -316,39 +318,39 @@ func runStorageAddWizard(c *cli.Context, statePath string, sessionIdx uint) erro
 	}
 }
 
-// runStorageWizardTUI enters raw mode, renders the TUI, and returns the result.
+// runStorageWizardTUI enters raw mode on the alternate screen, renders the TUI,
+// and returns the result.
 func runStorageWizardTUI(
 	stdinFD int,
 	in io.Reader,
 	out io.Writer,
 	state *storageWizardState,
 ) (*storageWizardResult, error) {
-	// Enter raw terminal mode and always restore on exit.
+	// Enter raw mode, switch to alternate screen, disable bracketed paste, and
+	// hide the hardware cursor; always restore on exit.
 	oldState, err := term.MakeRaw(stdinFD)
 	if err != nil {
 		return nil, errors.Wrap(err, "enable raw terminal mode")
 	}
+	_, _ = io.WriteString(out, "\x1b[?1049h\x1b[?2004l\x1b[?25l")
 	defer func() {
+		_, _ = io.WriteString(out, "\x1b[?25h\x1b[?1049l")
 		_ = term.Restore(stdinFD, oldState)
 	}()
 
 	// Render the form and handle keystrokes until confirmed or cancelled.
-	var renderedLines int
-	buf := make([]byte, 256)
+	buf := make([]byte, 4096)
 	for {
-		renderedLines = renderWizardFrame(out, state, renderedLines)
+		renderWizardFrame(out, state)
 		n, err := in.Read(buf)
 		if err != nil {
-			clearWizardFrame(out, renderedLines)
 			return nil, err
 		}
 		done, err := handleWizardInput(state, buf[:n])
 		if err != nil {
-			clearWizardFrame(out, renderedLines)
 			return nil, err
 		}
 		if done {
-			clearWizardFrame(out, renderedLines)
 			return state.buildResult()
 		}
 	}
@@ -360,6 +362,7 @@ func handleWizardInput(s *storageWizardState, chunk []byte) (bool, error) {
 	// Strip bracketed paste markers when terminals wrap pasted URLs or keys.
 	chunk = bytes.ReplaceAll(chunk, []byte("\x1b[200~"), nil)
 	chunk = bytes.ReplaceAll(chunk, []byte("\x1b[201~"), nil)
+	isMultiBytePaste := len(chunk) > 1 && chunk[0] != 0x1b && s.isTextStep()
 
 	// Process escape sequences and control bytes in order.
 	for i := 0; i < len(chunk); {
@@ -368,6 +371,10 @@ func handleWizardInput(s *storageWizardState, chunk []byte) (bool, error) {
 		case 0x03, 0x04: // Ctrl+C / Ctrl+D
 			return false, errWizardCancelled
 		case '\r', '\n':
+			if isMultiBytePaste {
+				i++
+				continue
+			}
 			if s.goNext() {
 				return true, nil
 			}
@@ -382,6 +389,13 @@ func handleWizardInput(s *storageWizardState, chunk []byte) (bool, error) {
 			i++
 		case 0x15: // Ctrl+U clears the active text field
 			s.setActiveText("")
+			i++
+		case 0x16: // Ctrl+V pastes from the system clipboard on text steps
+			if s.isTextStep() {
+				if pasted := readSystemClipboard(); pasted != "" {
+					s.setActiveText(s.activeText() + pasted)
+				}
+			}
 			i++
 		case 0x7f, 0x08: // Backspace
 			if s.isTextStep() {
@@ -404,7 +418,21 @@ func handleWizardInput(s *storageWizardState, chunk []byte) (bool, error) {
 	return false, nil
 }
 
-// handleEscapeSequence interprets ESC, arrow keys, and Shift+Tab.
+// readSystemClipboard reads single-line trimmed text from the OS clipboard.
+func readSystemClipboard() string {
+	// Read clipboard via pbpaste on macOS.
+	if runtime.GOOS != "darwin" {
+		return ""
+	}
+	out, err := exec.Command("pbpaste").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(string(out), "\r", ""), "\n", ""))
+}
+
+// handleEscapeSequence interprets ESC, arrow keys, and Shift+Tab, consuming
+// any full CSI escape sequence so stray bytes never leak into text inputs.
 func handleEscapeSequence(s *storageWizardState, seq []byte) int {
 	// Bare Escape goes back one step.
 	if len(seq) == 1 {
@@ -412,37 +440,44 @@ func handleEscapeSequence(s *storageWizardState, seq []byte) int {
 		return 1
 	}
 
-	// Parse CSI sequences (ESC [ <code...>).
+	// Parse CSI sequences (ESC [ <params> <final byte 0x40..0x7E>).
 	if len(seq) >= 3 && seq[1] == '[' {
-		switch seq[2] {
-		case 'A': // Up arrow
-			if s.step == stepPreset {
-				s.presetIdx = (s.presetIdx + len(wizardPresets) - 1) % len(wizardPresets)
-			} else {
+		end := 2
+		for end < len(seq) && (seq[end] < 0x40 || seq[end] > 0x7e) {
+			end++
+		}
+		if end >= len(seq) {
+			return len(seq)
+		}
+		finalByte := seq[end]
+		if end == 2 {
+			switch finalByte {
+			case 'A': // Up arrow
+				if s.step == stepPreset {
+					s.presetIdx = (s.presetIdx + len(wizardPresets) - 1) % len(wizardPresets)
+				} else {
+					s.goBack()
+				}
+			case 'B': // Down arrow
+				if s.step == stepPreset {
+					s.presetIdx = (s.presetIdx + 1) % len(wizardPresets)
+				}
+			case 'C', 'D': // Right / Left arrow
+				switch s.step {
+				case stepPreset:
+					if finalByte == 'C' {
+						s.presetIdx = (s.presetIdx + 1) % len(wizardPresets)
+					} else {
+						s.presetIdx = (s.presetIdx + len(wizardPresets) - 1) % len(wizardPresets)
+					}
+				case stepDefault:
+					s.setDefault = !s.setDefault
+				}
+			case 'Z': // Shift+Tab goes back
 				s.goBack()
 			}
-			return 3
-		case 'B': // Down arrow
-			if s.step == stepPreset {
-				s.presetIdx = (s.presetIdx + 1) % len(wizardPresets)
-			}
-			return 3
-		case 'C', 'D': // Right / Left arrow
-			switch s.step {
-			case stepPreset:
-				if seq[2] == 'C' {
-					s.presetIdx = (s.presetIdx + 1) % len(wizardPresets)
-				} else {
-					s.presetIdx = (s.presetIdx + len(wizardPresets) - 1) % len(wizardPresets)
-				}
-			case stepDefault:
-				s.setDefault = !s.setDefault
-			}
-			return 3
-		case 'Z': // Shift+Tab goes back
-			s.goBack()
-			return 3
 		}
+		return end + 1
 	}
 	return 1
 }
@@ -534,32 +569,19 @@ func (s *storageWizardState) deleteLastRune() {
 	s.setActiveText(val[:len(val)-size])
 }
 
-// renderWizardFrame redraws the inline TUI frame and returns its line count.
-func renderWizardFrame(out io.Writer, s *storageWizardState, prevLines int) int {
-	// Erase the previous frame before drawing the updated state.
-	clearWizardFrame(out, prevLines)
+// renderWizardFrame redraws the TUI frame from the top-left of the alternate screen.
+func renderWizardFrame(out io.Writer, s *storageWizardState) {
+	// Home cursor, clear screen, and write every line with explicit CRLF.
 	lines := buildWizardLines(s)
 	var sb strings.Builder
+	sb.WriteString("\x1b[H\x1b[2J")
 	for i, line := range lines {
-		sb.WriteString("\r\x1b[2K")
 		sb.WriteString(line)
 		if i+1 < len(lines) {
 			sb.WriteString("\r\n")
 		}
 	}
 	_, _ = io.WriteString(out, sb.String())
-	return len(lines)
-}
-
-// clearWizardFrame moves up to the top of the previous frame and clears it.
-func clearWizardFrame(out io.Writer, prevLines int) {
-	if prevLines <= 0 {
-		return
-	}
-	if prevLines > 1 {
-		_, _ = fmt.Fprintf(out, "\x1b[%dA", prevLines-1)
-	}
-	_, _ = io.WriteString(out, "\r\x1b[J")
 }
 
 // buildWizardLines formats the header, step content, validation banner, and
