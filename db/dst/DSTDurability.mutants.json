@@ -1,0 +1,46 @@
+[
+  {
+    "name": "gc reclaims pinned block",
+    "config": "DSTDurability.cfg",
+    "replace": [
+      [
+        "/\\ \\E F \\in (SUBSET (live \\ pinned)) \\ {{}} :",
+        "/\\ \\E F \\in (SUBSET live) \\ {{}} :"
+      ]
+    ],
+    "expect": "PinnedNeverReclaimed"
+  },
+  {
+    "name": "durable sequence overtakes committed sequence",
+    "config": "DSTDurability.cfg",
+    "replace": [
+      [
+        "/\\ durable' = seq + 1",
+        "/\\ durable' = seq + 2"
+      ]
+    ],
+    "expect": "DurableMonotonic"
+  },
+  {
+    "name": "ordered unpin leaves stale mustKeepPinned bound",
+    "config": "DSTDurability.cfg",
+    "replace": [
+      [
+        "/\\ mustKeepPinned' = mustKeepPinned \\ U",
+        "/\\ mustKeepPinned' = mustKeepPinned"
+      ]
+    ],
+    "expect": "PinnedBounds"
+  },
+  {
+    "name": "recovery rolls back seq below surviving block id",
+    "config": "DSTDurability.cfg",
+    "replace": [
+      [
+        "/\\ \\A b \\in L : b <= s",
+        "/\\ TRUE"
+      ]
+    ],
+    "expect": "BlocksBoundedBySeq"
+  }
+]

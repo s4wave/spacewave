@@ -1,0 +1,105 @@
+name: dst-nightly
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: Number of deterministic DST seeds to execute
+        required: false
+        default: '32'
+      steps:
+        description: Number of simulation steps per seed
+        required: false
+        default: '120'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dst-nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dst-s4db-gc:
+    name: DST s4db + block_gc + TLA+ trace validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DST_SEEDS: ${{ github.event.inputs.seeds || '32' }}
+      DST_STEPS: ${{ github.event.inputs.steps || '120' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.4'
+          cache: true
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Prepare tla-ts trace-check CLI
+        run: |
+          if bunx tla-ts trace-check --help >/dev/null 2>&1; then
+            CLI="$(node -e 'console.log(require.resolve("tla-ts/dist/cli.js"))')"
+          else
+            git clone --depth 1 https://github.com/aperturerobotics/tla-ts.git "${RUNNER_TEMP}/tla-ts"
+            (cd "${RUNNER_TEMP}/tla-ts" && git fetch --depth 1 origin 8be9a3b7d && git checkout --detach 8be9a3b7d && bun install --frozen-lockfile && bun --cwd packages/tla-ts run build)
+            CLI="${RUNNER_TEMP}/tla-ts/packages/tla-ts/dist/cli.js"
+          fi
+          echo "TLA_TS_CLI=${CLI}" >> "$GITHUB_ENV"
+
+      - name: Check DSTDurability TLA+ model and mutants
+        run: |
+          bun run check:tla:configs db/dst/DSTDurability.cfg
+          bun run check:tla:mutants db/dst/DSTDurability.tla
+
+      - name: Run DST with compiled runtime assertions (-tags=dst_assert) and trace-check
+        env:
+          DST_TRACE_DIR: ${{ runner.temp }}/dst-traces
+        run: |
+          mkdir -p "$DST_TRACE_DIR"
+          go test -tags=dst_assert -v -timeout=15m -run '^(TestDSTSingleSeedDeterminism|TestDSTMultiSeedCrashAndGC|TestDSTCatchesInjectedBugFromSeed)$' ./db/dst
+
+      - name: Verify exported traces and negative-control bug traces with streaming tla-ts trace-check
+        env:
+          DST_TRACE_DIR: ${{ runner.temp }}/dst-traces
+        run: |
+          shopt -s nullglob
+          traces=("$DST_TRACE_DIR"/dst-seed-*.jsonl)
+          if [ "${#traces[@]}" -eq 0 ]; then
+            echo "no DST traces exported" >&2
+            exit 1
+          fi
+          for trace in "${traces[@]}"; do
+            echo "Validating $trace ..."
+            node "$TLA_TS_CLI" trace-check db/dst/DSTDurability.tla db/dst/DSTDurability.tracecfg "$trace"
+          done
+          bugs=("$DST_TRACE_DIR"/bug-*.jsonl)
+          if [ "${#bugs[@]}" -eq 0 ]; then
+            echo "no negative-control bug traces exported" >&2
+            exit 1
+          fi
+          for bug in "${bugs[@]}"; do
+            echo "Checking negative-control $bug ..."
+            if node "$TLA_TS_CLI" trace-check db/dst/DSTDurability.tla db/dst/DSTDurability.tracecfg "$bug"; then
+              echo "ERROR: trace-check unexpectedly accepted buggy trace $bug" >&2
+              exit 1
+            fi
+          done
+
+      - name: Upload failing DST traces and seed artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dst-failure-traces
+          path: ${{ runner.temp }}/dst-traces
+          if-no-files-found: ignore
+          retention-days: 14

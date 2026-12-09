@@ -1,0 +1,14 @@
+\* Streaming trace-check configuration for arbitrary-length DST runs.
+\* Uses .tracecfg (not .cfg) so exhaustive model-check suites skip it while
+\* tla-ts trace-check evaluates NextTrace in O(|live|) time per step.
+INIT Init
+NEXT NextTrace
+CONSTANTS
+    MaxSeq = 1000000
+INVARIANT DurableMonotonic
+INVARIANT DurableBlocksSubsetLive
+INVARIANT PinnedBounds
+INVARIANT PinnedNeverReclaimed
+INVARIANT PinnedAlwaysLive
+INVARIANT ReclaimedDisjointLive
+INVARIANT BlocksBoundedBySeq
