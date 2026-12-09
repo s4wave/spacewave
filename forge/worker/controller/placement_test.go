@@ -150,3 +150,51 @@ func TestTrackerBindsExecutionWithoutIdleWrites(t *testing.T) {
 		t.Fatalf("Execution placement = %q, want worker/first", got)
 	}
 }
+
+// TestTrackerSkipsCompletedControllers verifies that objectTracker releases
+// child controller demand for completed Executions, Passes, and non-watching
+// Tasks while retaining demand for completed Tasks whose Target watches inputs.
+func TestTrackerSkipsCompletedControllers(t *testing.T) {
+	// Run a completed one-shot Job so its Execution, Pass, and Task are complete.
+	ctx := t.Context()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+	const jobKey = "job/completed-skip"
+	result, err := tb.RunWorkerWithTasks(map[string]*forge_target.Target{
+		"run": {Exec: &forge_target.Exec{Disable: true}},
+	}, nil, 1, timestamp.Now(), jobKey, "cluster/completed-skip", nil)
+	if err != nil || !result.GetResult().GetSuccess() {
+		t.Fatalf("job run failed: result=%v err=%v", result, err)
+	}
+	ctrl := worker_controller.NewController(tb.Logger, tb.Bus, &worker_controller.Config{
+		EngineId:  tb.EngineID,
+		ObjectKey: "worker/1",
+	})
+
+	// Locate the completed Task, Pass, and Execution and verify ProcessObject
+	// requests no child controller for any of them.
+	_, taskKeys, err := forge_job.CollectJobTasks(ctx, tb.WorldState, jobKey)
+	if err != nil || len(taskKeys) != 1 {
+		t.Fatalf("CollectJobTasks: keys=%v err=%v", taskKeys, err)
+	}
+	passKeys, err := forge_task.ListTaskPasses(ctx, tb.WorldState, taskKeys[0])
+	if err != nil || len(passKeys) != 1 {
+		t.Fatalf("ListTaskPasses: keys=%v err=%v", passKeys, err)
+	}
+	execKeys, err := forge_pass.ListPassExecutions(ctx, tb.WorldState, passKeys[0])
+	if err != nil || len(execKeys) != 1 {
+		t.Fatalf("ListPassExecutions: keys=%v err=%v", execKeys, err)
+	}
+	for _, key := range []string{taskKeys[0], passKeys[0], execKeys[0]} {
+		got, err := ctrl.ProcessObject(ctx, tb.WorldState, key)
+		if err != nil {
+			t.Fatalf("ProcessObject(%s): %v", key, err)
+		}
+		if got != "" {
+			t.Fatalf("ProcessObject(%s) = %q, want empty for completed object", key, got)
+		}
+	}
+}

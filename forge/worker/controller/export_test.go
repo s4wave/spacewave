@@ -13,5 +13,5 @@ func (c *Controller) ProcessObject(ctx context.Context, ws world.WorldState, obj
 	if _, err := tr.processState(ctx, c.le, ws, nil, nil, 0); err != nil {
 		return "", err
 	}
-	return tr.objTypeCtr.GetValue(), nil
+	return tr.desiredObjType, nil
 }
