@@ -28,8 +28,6 @@ import (
 	pass_controller "github.com/s4wave/spacewave/forge/pass/controller"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
-	sandbox_bwrap "github.com/s4wave/spacewave/forge/sandbox/bwrap"
-	sandbox_s4fsns "github.com/s4wave/spacewave/forge/sandbox/s4fsns"
 	task_controller "github.com/s4wave/spacewave/forge/task/controller"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	worker_controller "github.com/s4wave/spacewave/forge/worker/controller"
@@ -78,11 +76,7 @@ func forgeWorkerFactory(
 	// combine its stopper with Docker's stopper.
 	engineID := objecttype.EngineIDFromContext(ctx)
 	consent := &workerConsentGate{}
-	sandboxRegistry, err := forge_sandbox.NewRegistry(
-		ctx,
-		sandbox_bwrap.NewRuntime("", consent),
-		sandbox_s4fsns.NewRuntime("", consent),
-	)
+	sandboxRegistry, err := newHostSandboxRegistry(ctx, consent)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "build sandbox runtime registry")
 	}
