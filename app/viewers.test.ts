@@ -211,6 +211,18 @@ describe('getObjectViewersForType', () => {
       ),
     ).toEqual(['V86', 'Debug Viewer'])
   })
+  it('registers the unified Sandbox viewer for spacewave/sandbox ahead of Debug Viewer', () => {
+    expect(
+      getObjectViewersForType('spacewave/sandbox').map((viewer) => [
+        viewer.componentID,
+        viewer.name,
+        viewer.category,
+      ]),
+    ).toEqual([
+      ['spacewave.sandbox.viewer', 'Sandbox', 'Devices'],
+      ['spacewave.debug.viewer', 'Debug Viewer', 'Developer'],
+    ])
+  })
   it('registers the redacted Secret viewer ahead of the debug fallback', () => {
     expect(
       getObjectViewersForType('spacewave/secret').map((viewer) => [

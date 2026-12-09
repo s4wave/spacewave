@@ -24,6 +24,7 @@ import (
 	s4wave_canvas "github.com/s4wave/spacewave/sdk/canvas"
 	s4wave_kv_world "github.com/s4wave/spacewave/sdk/kv/world"
 	s4wave_layout_world "github.com/s4wave/spacewave/sdk/layout/world"
+	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"
 	s4wave_secret "github.com/s4wave/spacewave/sdk/secret"
 	s4wave_sshhost "github.com/s4wave/spacewave/sdk/sshhost"
 	s4wave_vm "github.com/s4wave/spacewave/sdk/vm"
@@ -42,6 +43,7 @@ var schema = world.NewSchema(
 	s4wave_kv_world.WorldTypes,
 	s4wave_alarm.AlarmTypes,
 	s4wave_appconnector.AppconnectorTypes,
+	s4wave_sandbox.SandboxTypes,
 	s4wave_sshhost.SshhostTypes,
 	s4wave_wizard.WizardTypes,
 	space_world.WorldTypes,

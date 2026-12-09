@@ -5,9 +5,6 @@ import {
   ResourceServiceClient,
   type ClientResourceRef,
 } from '@aptre/bldr-sdk/resource/index.js'
-import { resolveViewerPath } from '@s4wave/sdk/plugin/viewer-plugin.js'
-import { ViewerRegistryResourceServiceClient } from '@s4wave/sdk/viewer/registry/registry_srpc.pb.js'
-import { ViewerSurface } from '@s4wave/sdk/viewer/registry/registry.pb.js'
 import {
   V86RuntimeStatus,
   type ReportV86RuntimeStatusResponse,
@@ -258,7 +255,11 @@ function waitForRuntimeReady(
     settled = true
     signal.removeEventListener('abort', onAbort)
     if (err) {
-      gate.reject(err instanceof Error ? err : new Error(String(err)))
+      gate.reject(
+        err instanceof Error
+          ? err
+          : new Error(typeof err === 'string' ? err : 'v86 runtime error'),
+      )
     } else {
       gate.resolve()
     }
@@ -275,97 +276,71 @@ function waitForRuntimeReady(
   return gate.promise
 }
 
-// V86Viewer is the registration of the VM viewer and the clients that keep
-// its Resource refs alive.
-interface V86Viewer {
+// V86CoreConnection holds the core resource clients that keep the v86 runtime
+// plugin connected until signal aborts.
+interface V86CoreConnection {
   coreClient: SRPCClient
   resourcesClient: ResourcesClient
   rootRef: ClientResourceRef
-  viewerRef: ClientResourceRef
 }
 
-// registerV86Viewer registers the VM viewer with the core viewer registry.
-async function registerV86Viewer(
+// connectV86Core opens the core Resource tree for the v86 runtime backend.
+// Lifecycle viewing is handled by the unified spacewave/sandbox ObjectViewer.
+async function connectV86Core(
   api: BackendAPI,
   signal: AbortSignal,
-): Promise<V86Viewer> {
+): Promise<V86CoreConnection> {
   if (!api.startInfo.pluginId) {
     throw new Error('missing plugin id in backend start info')
   }
 
-  // Resolve the core Resource tree and the viewer script together.
   const coreClient = new SRPCClient(api.buildPluginOpenStream('spacewave-core'))
   const resourcesService = new ResourceServiceClient(coreClient)
   const resourcesClient = new ResourcesClient(resourcesService, signal)
-  const [rootRef, v86ViewerScript] = await Promise.all([
-    resourcesClient.accessRootResource(),
-    resolveViewerPath(api, './plugin/v86/VmV86Viewer.tsx', signal),
-  ])
-
-  // Register the viewer and hold its registration Resource.
-  const vrSvc = new ViewerRegistryResourceServiceClient(rootRef.client)
-  const viewer = await vrSvc.RegisterViewer(
-    {
-      registration: {
-        typeId: 'vm/v86',
-        viewerName: 'Virtual Machine',
-        componentId: 'spacewave.v86.viewer',
-        scriptPath: v86ViewerScript,
-        surface: ViewerSurface.WEB,
-      },
-    },
-    signal,
-  )
-  if (!viewer.resourceId) {
-    throw new Error('v86 viewer registration did not return a resource id')
-  }
+  const rootRef = await resourcesClient.accessRootResource()
   return {
     coreClient,
     resourcesClient,
     rootRef,
-    viewerRef: rootRef.createRef(viewer.resourceId),
   }
 }
 
-// main is the V86 backend entry point. Startup ends once the viewer is
-// registered, so the host counts the plugin loaded only when it can open VMs.
-// A VM runtime instance then boots its VM and runs it until signal aborts.
-// Every other instance holds the viewer registration until then. A failed
-// startup reports through startup alone.
+// main is the V86 backend entry point. A VM runtime instance boots its VM and
+// runs it until signal aborts. Every other instance holds its core connection
+// until then. A failed startup reports through startup alone.
 export default function main(
   api: BackendAPI,
   signal: AbortSignal,
 ): { startup: Promise<void>; done: Promise<void> } {
-  const viewer = registerV86Viewer(api, signal)
+  const connection = connectV86Core(api, signal)
   const instanceKey = api.startInfo.instanceKey ?? ''
   const objectKey = instanceKey.startsWith(V86_RUNTIME_INSTANCE_PREFIX)
     ? instanceKey.slice(V86_RUNTIME_INSTANCE_PREFIX.length)
     : ''
-  const done = viewer.then(
-    (registered) => {
+  const done = connection.then(
+    (connected) => {
       if (objectKey) {
-        return runV86Runtime(registered, objectKey, signal)
+        return runV86Runtime(connected, objectKey, signal)
       }
       retainUntilAbort(
         signal,
-        [registered.rootRef, registered.viewerRef],
-        [registered.coreClient, registered.resourcesClient],
+        [connected.rootRef],
+        [connected.coreClient, connected.resourcesClient],
       )
     },
     () => undefined,
   )
-  return { startup: viewer.then(() => undefined), done }
+  return { startup: connection.then(() => undefined), done }
 }
 
 // runV86Runtime boots the VM at objectKey and runs it until signal aborts,
 // reporting each runtime status to the VM's controller.
 async function runV86Runtime(
-  { coreClient, rootRef, viewerRef }: V86Viewer,
+  { coreClient, rootRef }: V86CoreConnection,
   objectKey: string,
   signal: AbortSignal,
 ): Promise<void> {
   using _rootRef = rootRef
-  using _viewerRef = viewerRef
 
   const statusClient = new V86RuntimeStatusServiceClient(coreClient, {
     service: v86RuntimeStatusServiceID(objectKey),

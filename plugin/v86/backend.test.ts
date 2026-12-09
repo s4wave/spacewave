@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ViewerSurface } from '@s4wave/sdk/viewer/registry/registry.pb.js'
 import { V86RuntimeStatus } from '@s4wave/sdk/vm/v86.pb.js'
 
 const h = vi.hoisted(() => ({
@@ -267,7 +266,7 @@ describe('v86 backend registration', () => {
     expect(h.v86fsBridges[0]?.rpc).toEqual(
       expect.objectContaining({ stream: 'spacewave-core' }),
     )
-    expect(h.retainedRefs.map((entry) => entry.resourceId)).toEqual([1])
+    expect(h.retainedRefs).toHaveLength(0)
     expect(h.mountNames).toEqual(['wasm', 'seabios', 'vgabios', 'kernel'])
     expect(h.readOffsets).toEqual([0, 2, 0, 2, 0, 2, 0, 2])
     expect(h.v86Constructors).toHaveLength(1)
@@ -321,7 +320,6 @@ describe('v86 backend registration', () => {
     expect(h.v86Instances[0]?.stop).toHaveBeenCalledTimes(1)
     expect(h.v86Instances[0]?.destroy).toHaveBeenCalledTimes(1)
     expect(h.v86fsBridges[0]?.close).toHaveBeenCalledTimes(1)
-    expect(h.retainedRefs[0]?.ref[Symbol.dispose]).toHaveBeenCalledTimes(1)
     expect(h.rootRef[Symbol.dispose]).toHaveBeenCalledTimes(1)
   })
   it('stops startup when the runtime is aborted before guest readiness', async () => {
@@ -376,7 +374,7 @@ describe('v86 backend registration', () => {
     )
   })
 
-  it('registers only the viewer for a Space plugin instance', async () => {
+  it('keeps the core connection for a Space plugin instance without registering a retired v86 viewer', async () => {
     const abort = new AbortController()
 
     await main(
@@ -384,56 +382,14 @@ describe('v86 backend registration', () => {
       abort.signal,
     ).startup
 
-    expect(h.viewerRegistrations).toHaveLength(1)
+    expect(h.viewerRegistrations).toHaveLength(0)
     expect(h.v86fsBridges).toHaveLength(0)
     expect(h.v86Constructors).toHaveLength(0)
-    abort.abort()
-  })
-
-  it('registers the clean v86 viewer with the startInfo plugin id and retained lifetime', async () => {
-    const abort = new AbortController()
-
-    await main(buildApi('spacewave-v86') as never, abort.signal).startup
-
-    expect(h.viewerRegistrations).toEqual([
-      {
-        typeId: 'vm/v86',
-        viewerName: 'Virtual Machine',
-        componentId: 'spacewave.v86.viewer',
-        scriptPath: '/entry/./plugin/v86/VmV86Viewer.tsx',
-        surface: ViewerSurface.WEB,
-      },
-    ])
-    expect(h.rootRef.createRef).toHaveBeenCalledTimes(1)
-    expect(h.retainedRefs.map((entry) => entry.resourceId)).toEqual([1])
-    expect(h.retainedRefs[0]?.ref[Symbol.dispose]).not.toHaveBeenCalled()
     expect(h.rootRef[Symbol.dispose]).not.toHaveBeenCalled()
 
     abort.abort()
 
-    expect(h.retainedRefs[0]?.ref[Symbol.dispose]).toHaveBeenCalledTimes(1)
     expect(h.rootRef[Symbol.dispose]).toHaveBeenCalledTimes(1)
-  })
-
-  it('ends startup only after the viewer is registered', async () => {
-    const abort = new AbortController()
-    const gate = Promise.withResolvers<void>()
-    h.registerGate = gate.promise
-    let started = false
-
-    const { startup } = main(buildApi('spacewave-v86') as never, abort.signal)
-    void startup.then(() => {
-      started = true
-    })
-    await vi.waitFor(() => {
-      expect(h.viewerRegistrations).toHaveLength(1)
-    })
-    expect(started).toBe(false)
-
-    gate.resolve()
-    await startup
-    expect(started).toBe(true)
-    abort.abort()
   })
 
   it('requires a backend startInfo plugin id', async () => {

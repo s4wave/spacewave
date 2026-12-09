@@ -9,6 +9,7 @@ import (
 	space_world "github.com/s4wave/spacewave/core/space/world"
 	forge_sandbox_checkpoint "github.com/s4wave/spacewave/forge/sandbox/checkpoint"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
+	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"
 )
 
 // TestLookupObjectType covers the Device, SpaceSettings, and SandboxCheckpoint
@@ -19,6 +20,7 @@ func TestLookupObjectType(t *testing.T) {
 		{s4wave_device.DeviceTypeID, s4wave_device.DeviceTypeID},
 		{space_world.SpaceSettingsTypeID, space_world.SpaceSettingsTypeID},
 		{forge_sandbox_checkpoint.SandboxCheckpointTypeID, forge_sandbox_checkpoint.SandboxCheckpointTypeID},
+		{s4wave_sandbox.SandboxTypeID, s4wave_sandbox.SandboxTypeID},
 	} {
 		got, err := LookupObjectType(context.Background(), row.typeID)
 		if err != nil {

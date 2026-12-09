@@ -9,6 +9,7 @@ import (
 	os_system "github.com/s4wave/spacewave/os/system"
 	alarm_watch "github.com/s4wave/spacewave/sdk/alarm/watch"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
+	s4wave_sandbox_flowgraph "github.com/s4wave/spacewave/sdk/sandbox/flowgraph"
 	s4wave_poserecorder "github.com/s4wave/spacewave/sdk/scene/poserecorder"
 	s4wave_tagdetector "github.com/s4wave/spacewave/sdk/scene/tagdetector"
 	unixfs_linkedfolder "github.com/s4wave/spacewave/sdk/unixfs/linkedfolder"
@@ -47,6 +48,7 @@ func NewController() *Controller {
 			os_system.NodeTypeID:                    os_system.NodeType{},
 			s4wave_tagdetector.NodeTypeID:           s4wave_tagdetector.NodeType{},
 			s4wave_poserecorder.NodeTypeID:          s4wave_poserecorder.NodeType{},
+			s4wave_sandbox_flowgraph.NodeTypeID:     s4wave_sandbox_flowgraph.NodeType{},
 		},
 	}
 }

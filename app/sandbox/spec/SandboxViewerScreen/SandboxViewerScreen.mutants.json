@@ -1,0 +1,32 @@
+[
+  {
+    "name": "Crash leaves human input latched",
+    "replace": [
+      [
+        "GuestCrash ==\n  /\\ phase \\in {\"booting\", \"running_watch\", \"running_control\"}\n  /\\ phase' = \"failed\"\n  /\\ humanInput' = FALSE",
+        "GuestCrash ==\n  /\\ phase \\in {\"booting\", \"running_watch\", \"running_control\"}\n  /\\ phase' = \"failed\"\n  /\\ UNCHANGED humanInput"
+      ]
+    ],
+    "expect": "ControlOnlyWhenRunning"
+  },
+  {
+    "name": "Boot button shown while running",
+    "replace": [
+      [
+        "    [] phase = \"running_watch\" -> {\"take_control\", \"snapshot\", \"stop\"}\n    [] phase = \"running_control\" -> {\"release_control\", \"snapshot\", \"stop\"}\n    [] phase = \"snapshotting\" -> {\"stop\"}\n    [] phase = \"abi_mismatch\" -> {\"cold_boot_disk\", \"cancel\"}\n    [] phase = \"failed\" ->\n         IF hasCheckpoint THEN {\"boot\", \"restore\"} ELSE {\"boot\"}\n\nAllowedActions ==",
+        "    [] phase = \"running_watch\" -> {\"boot\", \"take_control\", \"snapshot\", \"stop\"}\n    [] phase = \"running_control\" -> {\"release_control\", \"snapshot\", \"stop\"}\n    [] phase = \"snapshotting\" -> {\"stop\"}\n    [] phase = \"abi_mismatch\" -> {\"cold_boot_disk\", \"cancel\"}\n    [] phase = \"failed\" ->\n         IF hasCheckpoint THEN {\"boot\", \"restore\"} ELSE {\"boot\"}\n\nAllowedActions =="
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
+  },
+  {
+    "name": "Crash drops logs and last frame",
+    "replace": [
+      [
+        "  /\\ hasCrashArtifacts' = TRUE",
+        "  /\\ hasCrashArtifacts' = FALSE"
+      ]
+    ],
+    "expect": "CrashViewKeepsArtifacts"
+  }
+]
