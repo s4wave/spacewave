@@ -155,9 +155,13 @@ export function shownActions(
     case 'booting':
       return new Set(['stop'])
     case 'running_watch':
-      return new Set(['take_control', 'snapshot', 'stop'])
+      return state.hasCheckpoint
+        ? new Set(['take_control', 'snapshot', 'restore', 'stop'])
+        : new Set(['take_control', 'snapshot', 'stop'])
     case 'running_control':
-      return new Set(['release_control', 'snapshot', 'stop'])
+      return state.hasCheckpoint
+        ? new Set(['release_control', 'snapshot', 'restore', 'stop'])
+        : new Set(['release_control', 'snapshot', 'stop'])
     case 'snapshotting':
       return new Set(['stop'])
     case 'abi_mismatch':

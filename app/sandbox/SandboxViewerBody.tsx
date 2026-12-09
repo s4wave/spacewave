@@ -179,6 +179,7 @@ export function SandboxViewerBody({
           frameSource={frameSource}
           stageSlot={stageSlot}
           terminalSlot={terminalSlot}
+          onAction={onAction}
           onSelectTab={onSelectTab}
         />
       </div>
@@ -330,6 +331,7 @@ function SandboxPhaseContent({
   frameSource,
   stageSlot,
   terminalSlot,
+  onAction,
   onSelectTab,
 }: {
   state: SandboxViewerState
@@ -341,6 +343,7 @@ function SandboxPhaseContent({
   frameSource?: FrameSource
   stageSlot?: ReactNode
   terminalSlot?: ReactNode
+  onAction: (action: SandboxViewerActionId) => void
   onSelectTab: (tab: SandboxWorkspaceTab) => void
 }) {
   switch (state.phase) {
@@ -391,6 +394,7 @@ function SandboxPhaseContent({
           frameSource={frameSource}
           stageSlot={stageSlot}
           terminalSlot={terminalSlot}
+          onAction={onAction}
           onSelectTab={onSelectTab}
         />
       )
@@ -584,6 +588,7 @@ function SandboxRunningWorkspace({
   frameSource,
   stageSlot,
   terminalSlot,
+  onAction,
   onSelectTab,
 }: {
   state: SandboxViewerState
@@ -595,6 +600,7 @@ function SandboxRunningWorkspace({
   frameSource?: FrameSource
   stageSlot?: ReactNode
   terminalSlot?: ReactNode
+  onAction: (action: SandboxViewerActionId) => void
   onSelectTab: (tab: SandboxWorkspaceTab) => void
 }) {
   return (
@@ -670,6 +676,7 @@ function SandboxRunningWorkspace({
           frameSource={frameSource}
           stageSlot={stageSlot}
           terminalSlot={terminalSlot}
+          onAction={onAction}
         />
       </div>
     </div>
@@ -686,6 +693,7 @@ function SandboxWorkspaceTabPanel({
   frameSource,
   stageSlot,
   terminalSlot,
+  onAction,
 }: {
   state: SandboxViewerState
   metadata: SandboxFixtureMetadata
@@ -696,6 +704,7 @@ function SandboxWorkspaceTabPanel({
   frameSource?: FrameSource
   stageSlot?: ReactNode
   terminalSlot?: ReactNode
+  onAction: (action: SandboxViewerActionId) => void
 }) {
   switch (state.activeTab) {
     case 'screen':
@@ -724,6 +733,8 @@ function SandboxWorkspaceTabPanel({
         <CheckpointsTabPanel
           checkpointList={checkpointList}
           activeCheckpoint={activeCheckpoint}
+          canRestore={shownActions(state).has('restore')}
+          onRestore={() => onAction('restore')}
         />
       )
   }
@@ -841,9 +852,13 @@ function FilesTabPanel({
 function CheckpointsTabPanel({
   checkpointList,
   activeCheckpoint,
+  canRestore,
+  onRestore,
 }: {
   checkpointList: string[]
   activeCheckpoint: string
+  canRestore: boolean
+  onRestore: () => void
 }) {
   return (
     <div
@@ -866,11 +881,19 @@ function CheckpointsTabPanel({
                 <LuHistory className="text-primary size-3.5 shrink-0" />
                 <span className="truncate font-mono">{cp}</span>
               </div>
-              {cp === activeCheckpoint && (
-                <span className="text-primary text-metadata font-medium">
-                  Active
-                </span>
-              )}
+              <div className="flex items-center gap-2">
+                {cp === activeCheckpoint && (
+                  <span className="text-primary text-metadata font-medium">
+                    Active
+                  </span>
+                )}
+                {canRestore && (
+                  <Button size="xs" variant="outline" onClick={onRestore}>
+                    <LuRotateCcw className="size-3 shrink-0" />
+                    Restore
+                  </Button>
+                )}
+              </div>
             </li>
           ))}
         </ul>
