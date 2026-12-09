@@ -1,3 +1,5 @@
+//go:build !tinygo && !js && !wasip1
+
 // Package sandbox_s4fsns implements the Linux s4fs namespace SandboxRuntime
 // adapter over os/container and db/unixfs/overlay with zero host temp-dir
 // copies of the root filesystem.
@@ -12,13 +14,16 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
+	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
 	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/db/unixfs"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	checkpoint "github.com/s4wave/spacewave/forge/sandbox/checkpoint"
 	"github.com/s4wave/spacewave/os/boot"
 	os_container "github.com/s4wave/spacewave/os/container"
 	"github.com/s4wave/spacewave/os/guestbridge"
@@ -53,9 +58,13 @@ type instance struct {
 	executionKey string
 	// generation is the fenced Reservation generation.
 	generation uint64
+	// overlay tracks the optional Hydra CoW overlay for O(1) Snapshot/Restore.
+	overlay *checkpoint.OverlayCheckpoint
+	// specDigest records the SandboxSpec digest for committed checkpoints.
+	specDigest string
 	// done closes once runNamespace and its unmount-before-close defer finish.
 	done chan struct{}
-	// mtx guards result, runErr, and bridgeClient.
+	// mtx guards result, runErr, bridgeClient, and parentCheckpointKey.
 	mtx sync.Mutex
 	// result holds the completed ExecResult once done closes.
 	result *os_container.ExecResult
@@ -63,6 +72,19 @@ type instance struct {
 	runErr error
 	// bridgeClient caches the single persistent muxed GuestBridge client.
 	bridgeClient *guestbridge_host.Client
+	// parentCheckpointKey tracks the most recent checkpoint key for lineage.
+	parentCheckpointKey string
+}
+
+// Config configures an s4fs-ns SandboxRuntime, including optional Hydra/World
+// checkpoint storage for O(1) CoW overlay Snapshot/Restore.
+type Config struct {
+	// MountBaseDir is the parent directory for ephemeral s4fs mountpoints.
+	MountBaseDir string
+	// Consent checks local DevicePolicy before starting a sandbox.
+	Consent forge_sandbox.PolicyConsent
+	// CheckpointStore enables O(1) CoW overlay Snapshot/Restore.
+	CheckpointStore *checkpoint.Store
 }
 
 // Runtime implements forge_sandbox.SandboxRuntime using Linux s4fs namespaces.
@@ -74,8 +96,10 @@ type Runtime struct {
 	// execFn executes the container; defaults to runNamespace.
 	execFn execFunc
 
-	// mtx guards instances.
+	// mtx guards checkpointStore and instances.
 	mtx sync.Mutex
+	// checkpointStore holds optional Hydra/World handles for Snapshot/Restore.
+	checkpointStore *checkpoint.Store
 	// instances maps runtime IDs to running s4fs-ns instances.
 	instances map[string]*instance
 }
@@ -83,24 +107,52 @@ type Runtime struct {
 // NewRuntime constructs an s4fs-ns SandboxRuntime adapter storing per-instance
 // mountpoints under mountBaseDir.
 func NewRuntime(mountBaseDir string, consent forge_sandbox.PolicyConsent) *Runtime {
+	return NewRuntimeWithConfig(Config{
+		MountBaseDir: mountBaseDir,
+		Consent:      consent,
+	})
+}
+
+// NewRuntimeWithConfig constructs an s4fs-ns SandboxRuntime adapter from cfg.
+func NewRuntimeWithConfig(cfg Config) *Runtime {
+	mountBaseDir := cfg.MountBaseDir
 	if strings.TrimSpace(mountBaseDir) == "" {
 		mountBaseDir = filepath.Join(os.TempDir(), "spacewave-s4fs-ns")
 	}
 	return &Runtime{
-		mountBaseDir: mountBaseDir,
-		consent:      consent,
-		execFn:       runNamespace,
-		instances:    make(map[string]*instance),
+		mountBaseDir:    mountBaseDir,
+		consent:         cfg.Consent,
+		execFn:          runNamespace,
+		checkpointStore: cfg.CheckpointStore,
+		instances:       make(map[string]*instance),
 	}
+}
+
+// SetCheckpointStore attaches or replaces the Hydra/World checkpoint store
+// used by Snapshot and Restore.
+func (r *Runtime) SetCheckpointStore(store *checkpoint.Store) {
+	r.mtx.Lock()
+	r.checkpointStore = store
+	r.mtx.Unlock()
+}
+
+// getCheckpointStore returns the currently configured checkpoint store.
+func (r *Runtime) getCheckpointStore() *checkpoint.Store {
+	r.mtx.Lock()
+	store := r.checkpointStore
+	r.mtx.Unlock()
+	return store
 }
 
 // Capabilities advertises the isolation floor and network modes enforced by
 // the s4fs-ns adapter.
 func (r *Runtime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabilities, error) {
+	store := r.getCheckpointStore()
 	return &forge_sandbox.BackendCapabilities{
-		BackendId:          forge_sandbox.BackendS4fsNs,
-		IsolationFloor:     forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
-		SupportsGuiWayland: true,
+		BackendId:               forge_sandbox.BackendS4fsNs,
+		IsolationFloor:          forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
+		SupportsGuiWayland:      true,
+		SupportsSnapshotRestore: store != nil && store.BucketTemplate != nil,
 		SupportedNetworkModes: []forge_sandbox.NetworkMode{
 			forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
 			forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY,
@@ -113,6 +165,17 @@ func (r *Runtime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabil
 // lazily over s4fs with a writable CoW OverlayFSCursor (unless read-only is
 // configured), and runs the workload in isolated Linux namespaces.
 func (r *Runtime) Start(ctx context.Context, req *forge_sandbox.StartRequest) (*forge_sandbox.StartResult, error) {
+	return r.startInstance(ctx, req, nil, "")
+}
+
+// startInstance launches one s4fs-ns container instance, optionally attaching
+// a restored CoW overlay branch and parent checkpoint lineage key.
+func (r *Runtime) startInstance(
+	ctx context.Context,
+	req *forge_sandbox.StartRequest,
+	restoredOverlay *checkpoint.OverlayCheckpoint,
+	parentCheckpointKey string,
+) (*forge_sandbox.StartResult, error) {
 	// Validate the start request, capabilities, and local DevicePolicy consent.
 	if req == nil || req.Spec == nil {
 		return nil, forge_sandbox.ErrSpecRequired
@@ -149,22 +212,42 @@ func (r *Runtime) Start(ctx context.Context, req *forge_sandbox.StartRequest) (*
 		return nil, errors.Wrap(err, "create s4fs-ns mountpoint")
 	}
 
+	// Attach a Hydra CoW OverlayCheckpoint when configured and writable.
+	store := r.getCheckpointStore()
+	overlay := restoredOverlay
+	rootCursor := req.RootCursor
+	upperCursor := req.UpperCursor
+	if overlay != nil {
+		rootCursor = overlay.Cursor()
+		upperCursor = nil
+	} else if store != nil && store.BucketTemplate != nil && req.UpperCursor == nil && !containerSpec.ReadOnlyRoot {
+		overlay, err = checkpoint.NewOverlayCheckpoint(context.WithoutCancel(ctx), req.RootCursor, store.BucketTemplate)
+		if err != nil {
+			return nil, err
+		}
+		rootCursor = overlay.Cursor()
+		upperCursor = nil
+	}
+
 	// Launch the namespace runner under a cancelable lifecycle context and track
-	// the instance for fenced Stop and Reconcile.
+	// the instance for fenced Stop, Snapshot, and Reconcile.
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	bridgeSocket := strings.TrimSpace(req.Spec.GetS4FsNs().GetGuestBridgeSocket())
 	if bridgeSocket == "" {
 		bridgeSocket = filepath.Join(mountDir, "guestbridge.sock")
 	}
 	inst := &instance{
-		cancel:          cancel,
-		mountDir:        mountDir,
-		bridgeSocket:    bridgeSocket,
-		gpuCardReserved: req.Spec.GetCapabilities().GetGpuCards().GetCount() > 0,
-		reservationKey:  req.ReservationObjectKey,
-		executionKey:    req.ExecutionObjectKey,
-		generation:      req.Generation,
-		done:            make(chan struct{}),
+		cancel:              cancel,
+		mountDir:            mountDir,
+		bridgeSocket:        bridgeSocket,
+		gpuCardReserved:     req.Spec.GetCapabilities().GetGpuCards().GetCount() > 0,
+		reservationKey:      req.ReservationObjectKey,
+		executionKey:        req.ExecutionObjectKey,
+		generation:          req.Generation,
+		overlay:             overlay,
+		specDigest:          checkpoint.SpecDigest(req.Spec),
+		done:                make(chan struct{}),
+		parentCheckpointKey: parentCheckpointKey,
 	}
 	r.mtx.Lock()
 	r.instances[req.RuntimeID] = inst
@@ -178,7 +261,7 @@ func (r *Runtime) Start(ctx context.Context, req *forge_sandbox.StartRequest) (*
 	}
 	go func() {
 		// Execute the container and capture its result before waking waiters.
-		res, runErr := execRunner(runCtx, containerSpec, req.RootCursor, req.UpperCursor, mountDir)
+		res, runErr := execRunner(runCtx, containerSpec, rootCursor, upperCursor, mountDir)
 		inst.mtx.Lock()
 		inst.result = res
 		inst.runErr = runErr
@@ -268,7 +351,11 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 		}, errors.Errorf("s4fs-ns cleanup failed: %s", res.Cleanup.Error)
 	}
 
-	// Remove the empty mountpoint directory, clear tracking, and confirm stop.
+	// Release the CoW overlay, remove the mountpoint directory, clear tracking,
+	// and confirm stop.
+	if inst.overlay != nil {
+		inst.overlay.Release()
+	}
 	_ = os.Remove(inst.mountDir)
 	r.mtx.Lock()
 	delete(r.instances, runtimeID)
@@ -364,18 +451,119 @@ func (r *Runtime) Attach(
 	}, nil
 }
 
-// Snapshot is not yet implemented on the s4fs-ns adapter.
-func (r *Runtime) Snapshot(_ context.Context, _ string) (*forge_sandbox.SnapshotResult, error) {
-	return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "s4fs-ns does not support snapshots yet")
+// Snapshot freezes the running container's writable CoW overlay in O(1),
+// commits an immutable spacewave/sandbox-checkpoint World object when
+// WorldEngine is configured, and returns the snapshot references.
+func (r *Runtime) Snapshot(ctx context.Context, runtimeID string) (*forge_sandbox.SnapshotResult, error) {
+	// Look up the running container instance and configured checkpoint store.
+	r.mtx.Lock()
+	inst, ok := r.instances[runtimeID]
+	store := r.checkpointStore
+	r.mtx.Unlock()
+	if !ok {
+		return nil, errors.Wrapf(forge_sandbox.ErrRuntimeNotFound, "s4fs-ns runtime %q not found", runtimeID)
+	}
+	if (store == nil || !store.Configured()) && inst.overlay == nil {
+		return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "s4fs-ns snapshots are not configured")
+	}
+	if inst.overlay == nil {
+		return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "s4fs-ns instance has no writable CoW overlay")
+	}
+
+	// Freeze the writable CoW upper overlay in O(1) without walking base layers.
+	overlayRef, err := inst.overlay.FreezeUpperOverlay(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "s4fs-ns: freeze upper overlay")
+	}
+
+	// Persist the immutable spacewave/sandbox-checkpoint World object when wired.
+	var cpKey string
+	if store != nil && store.WorldEngine != nil {
+		cpKey = checkpoint.NewCheckpointKey(runtimeID)
+		inst.mtx.Lock()
+		parentKey := inst.parentCheckpointKey
+		inst.mtx.Unlock()
+		cp := &checkpoint.SandboxCheckpoint{
+			SpecDigest:          inst.specDigest,
+			BackendId:           forge_sandbox.BackendS4fsNs,
+			BackendAbiVersion:   abiVersion,
+			OverlayRootRef:      overlayRef,
+			ParentCheckpointKey: parentKey,
+			CreatedAt:           timestamp.New(time.Now().UTC()),
+		}
+		if err := checkpoint.SaveCheckpoint(ctx, store.WorldEngine, cpKey, cp); err != nil {
+			return nil, errors.Wrap(err, "s4fs-ns: save sandbox checkpoint")
+		}
+		inst.mtx.Lock()
+		inst.parentCheckpointKey = cpKey
+		inst.mtx.Unlock()
+	}
+
+	return &forge_sandbox.SnapshotResult{
+		BackendID:      forge_sandbox.BackendS4fsNs,
+		AbiVersion:     abiVersion,
+		OverlayRootRef: overlayRef.MarshalString(),
+		CheckpointKey:  cpKey,
+	}, nil
 }
 
-// Restore rejects mismatched ABI versions with ErrAbiMismatch and otherwise
-// reports ErrUnsupportedOperation.
-func (r *Runtime) Restore(_ context.Context, req *forge_sandbox.RestoreRequest) (*forge_sandbox.StartResult, error) {
-	if req != nil && req.ExpectedAbiVersion != "" && req.ExpectedAbiVersion != abiVersion {
+// Restore enforces strict backend ABI checking (failing closed with
+// ErrAbiMismatch unless DiskOnlyColdBoot is set), loads the SandboxCheckpoint
+// from World, mounts a fresh CoW overlay branch without mutating the base
+// checkpoint, and starts the restored s4fs-ns container.
+func (r *Runtime) Restore(ctx context.Context, req *forge_sandbox.RestoreRequest) (*forge_sandbox.StartResult, error) {
+	// Enforce the caller-supplied ABI fence before inspecting store state.
+	if req != nil && !req.DiskOnlyColdBoot && req.ExpectedAbiVersion != "" && req.ExpectedAbiVersion != abiVersion {
 		return nil, errors.Wrapf(forge_sandbox.ErrAbiMismatch, "checkpoint ABI %q != %q", req.ExpectedAbiVersion, abiVersion)
 	}
-	return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "s4fs-ns does not support checkpoint restore yet")
+
+	// Require a configured checkpoint store with WorldEngine and BucketTemplate.
+	store := r.getCheckpointStore()
+	if store == nil || store.WorldEngine == nil || store.BucketTemplate == nil {
+		return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "s4fs-ns checkpoint restore is not configured")
+	}
+	if req == nil || req.Start == nil || req.Start.Spec == nil {
+		return nil, forge_sandbox.ErrSpecRequired
+	}
+	if strings.TrimSpace(req.CheckpointKey) == "" {
+		return nil, errors.New("s4fs-ns: checkpoint key is required for restore")
+	}
+
+	// Load the SandboxCheckpoint from World and validate ABI compatibility.
+	cp, err := checkpoint.LoadCheckpoint(ctx, store.WorldEngine, req.CheckpointKey)
+	if err != nil {
+		return nil, err
+	}
+	mode := checkpoint.RestoreMode_RESTORE_MODE_FULL
+	if req.DiskOnlyColdBoot {
+		mode = checkpoint.RestoreMode_RESTORE_MODE_DISK_ONLY_COLD_BOOT
+	}
+	restorePlan, err := checkpoint.ValidateRestoreABI(cp, forge_sandbox.BackendS4fsNs, abiVersion, mode)
+	if err != nil {
+		return nil, err
+	}
+
+	// Mount a fresh CoW overlay branch over the immutable checkpoint root.
+	overlay, err := checkpoint.RestoreOverlay(
+		context.WithoutCancel(ctx),
+		req.Start.RootCursor,
+		store.BucketTemplate,
+		restorePlan.OverlayRootRef,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	// Start the restored s4fs-ns container without mutating req.Start.
+	startReq := *req.Start
+	startReq.RootCursor = overlay.Cursor()
+	startReq.UpperCursor = nil
+	res, err := r.startInstance(ctx, &startReq, overlay, req.CheckpointKey)
+	if err != nil {
+		overlay.Release()
+		return nil, err
+	}
+	return res, nil
 }
 
 // Reconcile reports whether the persisted s4fs-ns container is still active.

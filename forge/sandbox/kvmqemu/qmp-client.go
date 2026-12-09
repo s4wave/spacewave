@@ -77,12 +77,27 @@ func (c *QMPClient) Execute(ctx context.Context, cmd string) (*fastjson.Value, e
 	return c.executeLocked(ctx, cmd)
 }
 
+// ExecuteWithURI sends a QMP command with a single "uri" string argument and
+// waits for its matching return or error response.
+func (c *QMPClient) ExecuteWithURI(ctx context.Context, cmd, uri string) (*fastjson.Value, error) {
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	payload := `{"execute":` + strconv.Quote(cmd) + `,"arguments":{"uri":` + strconv.Quote(uri) + "}}\n"
+	return c.executePayloadLocked(ctx, cmd, payload)
+}
+
 // executeLocked sends cmd and reads until a return or error envelope arrives.
 func (c *QMPClient) executeLocked(ctx context.Context, cmd string) (*fastjson.Value, error) {
+	payload := `{"execute":` + strconv.Quote(cmd) + "}\n"
+	return c.executePayloadLocked(ctx, cmd, payload)
+}
+
+// executePayloadLocked writes payload and reads until a return or error
+// envelope arrives, skipping asynchronous QMP events.
+func (c *QMPClient) executePayloadLocked(ctx context.Context, cmd, payload string) (*fastjson.Value, error) {
 	// Write the newline-terminated QMP execute command under deadline.
 	c.applyDeadline(ctx)
 	defer c.clearDeadline()
-	payload := `{"execute":` + strconv.Quote(cmd) + "}\n"
 	if _, err := c.conn.Write([]byte(payload)); err != nil {
 		return nil, errors.Wrapf(err, "qmp: write %s", cmd)
 	}
@@ -107,6 +122,30 @@ func (c *QMPClient) executeLocked(ctx context.Context, cmd string) (*fastjson.Va
 		}
 		return val.Get("return"), nil
 	}
+}
+
+// Stop pauses guest vCPU execution via QMP stop.
+func (c *QMPClient) Stop(ctx context.Context) error {
+	_, err := c.Execute(ctx, "stop")
+	return err
+}
+
+// Cont resumes guest vCPU execution via QMP cont.
+func (c *QMPClient) Cont(ctx context.Context) error {
+	_, err := c.Execute(ctx, "cont")
+	return err
+}
+
+// Migrate triggers an outgoing QEMU live migration stream to uri.
+func (c *QMPClient) Migrate(ctx context.Context, uri string) error {
+	_, err := c.ExecuteWithURI(ctx, "migrate", uri)
+	return err
+}
+
+// MigrateIncoming triggers an incoming QEMU live migration restore from uri.
+func (c *QMPClient) MigrateIncoming(ctx context.Context, uri string) error {
+	_, err := c.ExecuteWithURI(ctx, "migrate-incoming", uri)
+	return err
 }
 
 // SystemPowerdown requests a graceful ACPI powerdown inside the guest.

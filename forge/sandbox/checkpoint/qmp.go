@@ -58,15 +58,14 @@ func (q *QMPSnapshotStream) Capture(
 		_ = os.Remove(sockPath)
 	}()
 
-	// Close the listener if ctx is cancelled so Accept unblocks immediately.
-	stopWatch := context.AfterFunc(ctx, func() {
+	// Run QEMU's migrate trigger alongside accepting and streaming the payload,
+	// closing the listener if either ctx or the sibling goroutine cancels egCtx.
+	var stats *RAMWriteStats
+	eg, egCtx := errgroup.WithContext(ctx)
+	stopWatch := context.AfterFunc(egCtx, func() {
 		_ = ln.Close()
 	})
 	defer stopWatch()
-
-	// Run QEMU's migrate trigger alongside accepting and streaming the payload.
-	var stats *RAMWriteStats
-	eg, egCtx := errgroup.WithContext(ctx)
 	eg.Go(func() error {
 		// Accept the outgoing QEMU migration socket and stream into Hydra.
 		conn, acceptErr := ln.Accept()
@@ -124,15 +123,14 @@ func (q *QMPSnapshotStream) Restore(
 		_ = os.Remove(sockPath)
 	}()
 
-	// Close the listener if ctx is cancelled so Accept unblocks immediately.
-	stopWatch := context.AfterFunc(ctx, func() {
+	// Trigger QEMU incoming migration alongside streaming chunks to it, closing
+	// the listener if either ctx or the sibling goroutine cancels egCtx.
+	var written uint64
+	eg, egCtx := errgroup.WithContext(ctx)
+	stopWatch := context.AfterFunc(egCtx, func() {
 		_ = ln.Close()
 	})
 	defer stopWatch()
-
-	// Trigger QEMU incoming migration alongside streaming chunks to it.
-	var written uint64
-	eg, egCtx := errgroup.WithContext(ctx)
 	eg.Go(func() error {
 		// Accept the incoming QEMU restore socket and stream chunks out of Hydra.
 		conn, acceptErr := ln.Accept()

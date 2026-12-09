@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !tinygo && !js && !wasip1
 
 package sandbox_s4fsns
 
