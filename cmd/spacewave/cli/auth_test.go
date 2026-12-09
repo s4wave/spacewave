@@ -14,6 +14,7 @@ import (
 	auth_password "github.com/s4wave/spacewave/auth/method/password"
 	s4wave_provider "github.com/s4wave/spacewave/core/provider"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
+	spacewave_api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	session_pb "github.com/s4wave/spacewave/core/session"
 	s4wave_account "github.com/s4wave/spacewave/sdk/account"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
@@ -51,7 +52,9 @@ func TestNewAuthMethodAddSubcommandShape(t *testing.T) {
 	}
 }
 
-func TestRunAuthMethodListUsesLocalAccountKeypairs(t *testing.T) {
+// TestRunAuthMethodListUsesUnifiedAuthMethods verifies auth method list reads
+// methods from WatchAuthMethods and formats password and backup PEM rows.
+func TestRunAuthMethodListUsesUnifiedAuthMethods(t *testing.T) {
 	// Stub the auth hooks.
 	restore := stubAuthTestHooks(t)
 	defer restore()
@@ -73,15 +76,21 @@ func TestRunAuthMethodListUsesLocalAccountKeypairs(t *testing.T) {
 		}
 		return &fakeAuthMethodAccountService{
 			t: t,
-			keypairResp: &s4wave_account.WatchEntityKeypairsResponse{
-				Keypairs: []*s4wave_account.EntityKeypairState{
+			authMethodsResp: &s4wave_account.WatchAuthMethodsResponse{
+				AuthMethods: []*spacewave_api.AccountAuthMethod{
 					{
+						PeerId: "12D3KooWPasswordKeypair",
+						Kind:   spacewave_api.AccountAuthMethodKind_ACCOUNT_AUTH_METHOD_KIND_PASSWORD,
+						Label:  "Password",
 						Keypair: &session_pb.EntityKeypair{
 							PeerId:     "12D3KooWPasswordKeypair",
 							AuthMethod: auth_password.MethodID,
 						},
 					},
 					{
+						PeerId: "12D3KooWBackupPemKeypair",
+						Kind:   spacewave_api.AccountAuthMethodKind_ACCOUNT_AUTH_METHOD_KIND_BACKUP_KEY,
+						Label:  "Backup PEM",
 						Keypair: &session_pb.EntityKeypair{
 							PeerId:     "12D3KooWBackupPemKeypair",
 							AuthMethod: "pem",
@@ -286,63 +295,63 @@ func (s *fakeAuthSessionHandle) GetSessionInfo(context.Context) (*s4wave_session
 }
 
 type fakeAuthMethodAccountService struct {
-	t              *testing.T
-	keypairResp    *s4wave_account.WatchEntityKeypairsResponse
-	keypairErr     error
-	keypairRecvErr error
+	t                  *testing.T
+	authMethodsResp    *s4wave_account.WatchAuthMethodsResponse
+	authMethodsErr     error
+	authMethodsRecvErr error
 }
 
 func (s *fakeAuthMethodAccountService) WatchAuthMethods(
 	ctx context.Context,
 	req *s4wave_account.WatchAuthMethodsRequest,
 ) (s4wave_account.SRPCAccountResourceService_WatchAuthMethodsClient, error) {
-	s.t.Fatal("unexpected auth methods watch")
-	return nil, nil
+	if s.authMethodsErr != nil {
+		return nil, s.authMethodsErr
+	}
+	return &fakeAccountAuthMethodsStream{
+		ctx:     ctx,
+		resp:    s.authMethodsResp,
+		recvErr: s.authMethodsRecvErr,
+	}, nil
 }
 
 func (s *fakeAuthMethodAccountService) WatchEntityKeypairs(
 	ctx context.Context,
 	req *s4wave_account.WatchEntityKeypairsRequest,
 ) (s4wave_account.SRPCAccountResourceService_WatchEntityKeypairsClient, error) {
-	if s.keypairErr != nil {
-		return nil, s.keypairErr
-	}
-	return &fakeAccountEntityKeypairsStream{
-		ctx:     ctx,
-		resp:    s.keypairResp,
-		recvErr: s.keypairRecvErr,
-	}, nil
+	s.t.Fatal("unexpected entity keypairs watch")
+	return nil, nil
 }
 
-type fakeAccountEntityKeypairsStream struct {
+type fakeAccountAuthMethodsStream struct {
 	ctx     context.Context
-	resp    *s4wave_account.WatchEntityKeypairsResponse
+	resp    *s4wave_account.WatchAuthMethodsResponse
 	recvErr error
 }
 
-func (s *fakeAccountEntityKeypairsStream) Context() context.Context {
+func (s *fakeAccountAuthMethodsStream) Context() context.Context {
 	if s.ctx != nil {
 		return s.ctx
 	}
 	return context.Background()
 }
 
-func (s *fakeAccountEntityKeypairsStream) MsgSend(srpc.Message) error { return nil }
+func (s *fakeAccountAuthMethodsStream) MsgSend(srpc.Message) error { return nil }
 
-func (s *fakeAccountEntityKeypairsStream) MsgRecv(srpc.Message) error { return nil }
+func (s *fakeAccountAuthMethodsStream) MsgRecv(srpc.Message) error { return nil }
 
-func (s *fakeAccountEntityKeypairsStream) CloseSend() error { return nil }
+func (s *fakeAccountAuthMethodsStream) CloseSend() error { return nil }
 
-func (s *fakeAccountEntityKeypairsStream) Close() error { return nil }
+func (s *fakeAccountAuthMethodsStream) Close() error { return nil }
 
-func (s *fakeAccountEntityKeypairsStream) Recv() (*s4wave_account.WatchEntityKeypairsResponse, error) {
+func (s *fakeAccountAuthMethodsStream) Recv() (*s4wave_account.WatchAuthMethodsResponse, error) {
 	if s.recvErr != nil {
 		return nil, s.recvErr
 	}
 	return s.resp, nil
 }
 
-func (s *fakeAccountEntityKeypairsStream) RecvTo(m *s4wave_account.WatchEntityKeypairsResponse) error {
+func (s *fakeAccountAuthMethodsStream) RecvTo(m *s4wave_account.WatchAuthMethodsResponse) error {
 	if s.recvErr != nil {
 		return s.recvErr
 	}

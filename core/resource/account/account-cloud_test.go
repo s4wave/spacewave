@@ -1,15 +1,11 @@
 package resource_account
 
 import (
-	"context"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
-	"github.com/aperturerobotics/starpc/srpc"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
-	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	s4wave_account "github.com/s4wave/spacewave/sdk/account"
 )
@@ -132,61 +128,4 @@ func TestMarshalMultiSigRequestUsesProtoBinary(t *testing.T) {
 	if !decoded.EqualVT(req) {
 		t.Fatal("decoded multi-sig request does not match original")
 	}
-}
-
-// TestCloudOnlyWatchesRejectLocalAccountResource verifies cloud-only dashboard
-// streams get a typed error instead of a nil-pointer panic if mounted against a
-// local account resource.
-func TestCloudOnlyWatchesRejectLocalAccountResource(t *testing.T) {
-	// Prepare a local account Resource for the cloud-only watch check.
-	r := &AccountResource{localAccount: &provider_local.ProviderAccount{}}
-	ctx := context.Background()
-
-	// Verify that the cloud-only authentication watch rejects the local account.
-	err := r.WatchAuthMethods(
-		&s4wave_account.WatchAuthMethodsRequest{},
-		&testWatchAuthMethodsStream{ctx: ctx},
-	)
-	if err == nil {
-		t.Fatal("expected local account resource auth-method watch to fail")
-	}
-	if !strings.Contains(err.Error(), "cloud account") {
-		t.Fatalf("expected cloud account error, got %v", err)
-	}
-}
-
-type testStream struct {
-	ctx context.Context
-}
-
-func (s *testStream) Context() context.Context {
-	return s.ctx
-}
-
-func (s *testStream) MsgSend(srpc.Message) error {
-	return nil
-}
-
-func (s *testStream) MsgRecv(srpc.Message) error {
-	return nil
-}
-
-func (s *testStream) CloseSend() error {
-	return nil
-}
-
-func (s *testStream) Close() error {
-	return nil
-}
-
-type testWatchAuthMethodsStream struct {
-	testStream
-}
-
-func (s *testWatchAuthMethodsStream) Send(*s4wave_account.WatchAuthMethodsResponse) error {
-	return nil
-}
-
-func (s *testWatchAuthMethodsStream) SendAndClose(*s4wave_account.WatchAuthMethodsResponse) error {
-	return nil
 }

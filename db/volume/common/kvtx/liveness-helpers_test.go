@@ -759,20 +759,21 @@ func loseBlock(t *testing.T, v *Volume, ref *block.BlockRef) {
 // each fit in one slice: the claim, the pop mark's raise, the take-out of
 // parked and then released blocks from the run with the clear of their
 // records, the clears of counts, the queue, the up and down logs, born marks,
-// moved-root marks, release pages, recount records and unmarked counts, then
-// the mark, the root count, the child list count and the settle.
+// moved-root marks, release pages, recount records, unmarked counts and
+// orphan-sweep clear marks, then the mark, the root count, the child list
+// count and the settle.
 const (
 	// adoptClearCounts clears the count records an earlier run left.
 	adoptClearCounts = 5
 	// adoptMark marks the Volume adopting.
-	adoptMark = 14
+	adoptMark = 15
 	// adoptCountRoots counts the roots.
-	adoptCountRoots = 15
+	adoptCountRoots = 16
 	// adoptCountChildren counts the child lists' holders.
-	adoptCountChildren = 16
+	adoptCountChildren = 17
 	// adoptSettle settles the stored blocks' counts and marks the Volume
 	// adopted.
-	adoptSettle = 17
+	adoptSettle = 18
 )
 
 // The transactions of a block_gc.Adopt that takes over a run whose cursor is

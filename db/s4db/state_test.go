@@ -81,24 +81,26 @@ func TestFlushKeepsReplayChunks(t *testing.T) {
 // levels by how far each is over its target, so a steady stream of flushes
 // does not starve them.
 func TestPick(t *testing.T) {
-	// Two level 0 runs with a free chunk between them, the newer on top.
+	// Two level 0 runs with enough free space below the tail to evacuate, the
+	// newer on top.
 	m := newManifest()
 	m.runs = []runMeta{
-		{id: 16, level: 0, chunks: []uint64{5}, smallest: []byte("a"), largest: []byte("z")},
-		{id: 32, level: 0, chunks: []uint64{7}, smallest: []byte("a"), largest: []byte("z")},
+		{id: 16, level: 0, chunks: []uint64{9}, smallest: []byte("a"), largest: []byte("z")},
+		{id: 32, level: 0, chunks: []uint64{11}, smallest: []byte("a"), largest: []byte("z")},
 	}
-	m.table.set(5, chunkEntry{kind: chunkRun, owner: 16})
-	m.table.set(7, chunkEntry{kind: chunkRun, owner: 32})
+	m.table.set(9, chunkEntry{kind: chunkRun, owner: 16})
+	m.table.set(11, chunkEntry{kind: chunkRun, owner: 32})
 	pick, ok := pickMerge(m)
 	if !ok || len(pick.inputs) != 2 || pick.level != 1 {
 		t.Fatalf("pick %+v ok %v, want both level 0 runs into level 1", pick, ok)
 	}
 
-	// The top run at level 1 goes down alone with what it overlaps.
+	// The top run at the bottom level (level 1 with no deeper runs) rewrites in
+	// place at level 1 instead of growing a new level.
 	m.runs[1].level = 1
 	pick, ok = pickMerge(m)
-	if !ok || len(pick.inputs) != 1 || pick.inputs[0].id != 32 || pick.level != 2 {
-		t.Fatalf("pick %+v ok %v, want run 32 into level 2", pick, ok)
+	if !ok || len(pick.inputs) != 1 || pick.inputs[0].id != 32 || pick.level != 1 {
+		t.Fatalf("pick %+v ok %v, want run 32 rewritten in place at level 1", pick, ok)
 	}
 
 	// Level 0 over its trigger yields to a level 1 further over its target,
