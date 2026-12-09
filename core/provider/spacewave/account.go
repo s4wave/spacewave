@@ -30,6 +30,7 @@ import (
 	"github.com/s4wave/spacewave/core/provider/spacewave/seedflight"
 	"github.com/s4wave/spacewave/core/provider/spacewave/selfenrollmentrun"
 	"github.com/s4wave/spacewave/core/provider/spacewave/synctelemetry"
+	provider_storage "github.com/s4wave/spacewave/core/provider/storage"
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
@@ -63,6 +64,8 @@ type ProviderAccount struct {
 	vol volume.Volume
 	// accountSettingsStore shares one AccountSettings mount across callers.
 	accountSettingsStore *accountsettings.Store
+	// storageManager handles storage backend CRUD, credentials, and placement.
+	storageManager *provider_storage.Manager
 	// entityCli is the entity client for registration flows.
 	entityCli *EntityClient
 	// sessionClient is the session client for authenticated API.
@@ -392,6 +395,13 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 		entityKeyStore: entityKeyStore,
 	}
 	acc.accountSettingsStore = accountsettings.NewStore(acc)
+	acc.storageManager = provider_storage.NewManager(
+		t.p.b,
+		le,
+		acc,
+		nil,
+		acc.releaseStorageBackendStore,
+	)
 
 	// Wire the session client, Self-Enrollment state and SharedObject list.
 	acc.selfEnrollmentRun = newSelfEnrollmentRunState(acc)

@@ -8,11 +8,15 @@ import {
 } from '@s4wave/app/session/storage/storage-backend.js'
 import { useStorageBackends } from '@s4wave/app/session/storage/useStorageBackends.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SessionContext } from '@s4wave/web/contexts/SessionContext.js'
+import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 
 // SpaceStorageCard shows where the Space stores its data and moves the data to
 // another storage backend. It shows only for accounts with storage backends.
 export function SpaceStorageCard() {
   const { spaceId } = SpaceContainerContext.useContext()
+  const { session } = SessionContext.useContext()
+  const { isCloud } = useSessionInfo(session)
   const resource = useStorageBackends()
   const backends = resource.value?.storageBackends ?? []
   if (resource.error || backends.length === 0) {
@@ -39,6 +43,15 @@ export function SpaceStorageCard() {
             <p className="text-foreground-alt/60 truncate">
               {formatStorageLocation(placed.s3)}
             </p>
+            {isCloud && (
+              <p
+                className="text-foreground-alt/70 text-metadata"
+                data-testid="space-storage-cloud-byo-note"
+              >
+                Invited accounts fetch blocks over direct P2P while one of your
+                sessions is online.
+              </p>
+            )}
             <SpaceUploadStatus
               sharedObjectId={spaceId}
               preset={guessStoragePreset(placed.s3)}

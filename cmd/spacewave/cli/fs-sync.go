@@ -10,7 +10,6 @@ import (
 
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
-	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	"github.com/s4wave/spacewave/core/sobject"
 	unixfs_errors "github.com/s4wave/spacewave/db/unixfs/errors"
 	unixfs_sync "github.com/s4wave/spacewave/db/unixfs/sync"
@@ -172,29 +171,24 @@ func newFsSyncCommand() *cli.Command {
 // waitSpaceStorageSynced waits for the provider that owns the Space's uploads.
 // Call after Engine.Sync has persisted the World and marked its blocks for upload.
 func waitSpaceStorageSynced(ctx context.Context, sess *s4wave_session.Session, spaceID string) error {
-	// Skip the provider watch when the session is not served locally.
-	info, err := sess.GetSessionInfo(ctx)
-	if err != nil {
-		return err
-	}
-	if info.GetSessionRef().GetProviderResourceRef().GetProviderId() != provider_local.ProviderID {
-		return waitSessionSynced(ctx, sess)
-	}
-
 	// Open the upload status watch with its own cancellation scope.
-	ctx, cancel := context.WithCancel(ctx)
+	watchCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stream, err := sess.WatchSpaceStorage(ctx, spaceID)
+	stream, err := sess.WatchSpaceStorage(watchCtx, spaceID)
 	if err != nil {
 		return errors.Wrap(err, "watch Space uploads")
 	}
 	defer stream.Close()
 
-	// Fail on an upload error and return once no blocks remain pending.
+	// Wait on the BYO backend queue when placed, or on provider sync otherwise.
 	for {
 		status, err := stream.Recv()
 		if err != nil {
 			return errors.Wrap(err, "receive Space upload status")
+		}
+		if status.GetStorageBackendId() == "" {
+			cancel()
+			return waitSessionSynced(ctx, sess)
 		}
 		if status.GetUploadError() != "" {
 			return errors.Errorf("Space upload failed: %s", status.GetUploadError())

@@ -20,6 +20,7 @@ import (
 	provider "github.com/s4wave/spacewave/core/provider"
 	"github.com/s4wave/spacewave/core/provider/accountsettings"
 	provider_gccleanup "github.com/s4wave/spacewave/core/provider/gccleanup"
+	provider_storage "github.com/s4wave/spacewave/core/provider/storage"
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	block_store_writeback "github.com/s4wave/spacewave/db/block/store/writeback"
@@ -52,6 +53,8 @@ type ProviderAccount struct {
 	lifecycleCtx context.Context
 	// accountSettingsStore shares one AccountSettings mount across callers.
 	accountSettingsStore *accountsettings.Store
+	// storageManager handles storage backend CRUD, credentials, and placement.
+	storageManager *provider_storage.Manager
 
 	// bstores contains the set of mounted block stores.
 	bstores *keyed.KeyedRefCount[string, *bstoreTracker]
@@ -241,6 +244,13 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 		lifecycleCtx: ctx,
 	}
 	providerAcc.accountSettingsStore = accountsettings.NewStore(providerAcc)
+	providerAcc.storageManager = provider_storage.NewManager(
+		t.p.b,
+		le,
+		providerAcc,
+		checkStorageLocation,
+		providerAcc.releaseStorageBackendStore,
+	)
 
 	// Build the block store, shared object and session trackers.
 	providerAcc.bstores = keyed.NewKeyedRefCountWithLogger(

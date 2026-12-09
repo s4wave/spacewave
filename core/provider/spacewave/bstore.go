@@ -11,6 +11,7 @@ import (
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/aperturerobotics/util/keyed"
 	"github.com/pkg/errors"
+	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	"github.com/s4wave/spacewave/core/bstore"
 	cdn_bstore "github.com/s4wave/spacewave/core/cdn/bstore"
 	"github.com/s4wave/spacewave/core/provider"
@@ -22,6 +23,7 @@ import (
 	block_store "github.com/s4wave/spacewave/db/block/store"
 	block_store_controller "github.com/s4wave/spacewave/db/block/store/controller"
 	block_store_filesegment "github.com/s4wave/spacewave/db/block/store/filesegment"
+	block_store_writeback "github.com/s4wave/spacewave/db/block/store/writeback"
 	"github.com/s4wave/spacewave/db/bucket"
 	lookup_concurrent "github.com/s4wave/spacewave/db/bucket/lookup/concurrent"
 	kvtx_prefixer "github.com/s4wave/spacewave/db/kvtx/prefixer"
@@ -68,6 +70,10 @@ type BlockStore struct {
 	files *block_store_filesegment.Store
 	// holds records the stages and pins every handle of the Space opened.
 	holds *leasedHolds
+	// wb is the writeback store when placed on a user StorageBackend.
+	wb *block_store_writeback.Store
+	// byoBackend is the active user StorageBackend, or nil on cloud default.
+	byoBackend *account_settings.StorageBackend
 }
 
 // GetStoreParts returns the overlay of the local cache and the cloud.
@@ -310,6 +316,11 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 	}
 	upper := bucketHandle.GetBucket()
 
+	// Mount on a user StorageBackend when AccountSettings places this store.
+	if _, byoBackend := t.resolvePlacement(ctx); byoBackend != nil {
+		return t.executePlacedBlockStore(ctx, le, objStore, upper, decodedBlocks, byoBackend)
+	}
+
 	// Enable co-block writeback on the packfile store: when a block is
 	// fetched from a remote packfile, neighboring blocks within the same
 	// physical window are also fetched and written to upper. The bare
@@ -438,10 +449,16 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 	le.Debug("mounted cloud bstore")
 	t.bstoreCtr.SetValue(bstoreHandle)
 
-	// Withdraw the handle when the run ends.
-	<-ctx.Done()
-	t.bstoreCtr.SetValue(nil)
-	return context.Canceled
+	// Withdraw the handle when the run ends or a BYO placement is added.
+	placementChanged := t.watchPlacementChange(ctx, "")
+	select {
+	case <-ctx.Done():
+		t.bstoreCtr.SetValue(nil)
+		return context.Canceled
+	case <-placementChanged:
+		t.bstoreCtr.SetValue(nil)
+		return errPlacementChanged
+	}
 }
 
 // registerPublicReadCdnRootRefresh retains refresh jobs until the returned release.
