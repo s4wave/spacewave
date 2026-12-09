@@ -9,14 +9,18 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
+	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
 	"github.com/s4wave/spacewave/core/frametrack"
+	"github.com/s4wave/spacewave/db/block"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	checkpoint "github.com/s4wave/spacewave/forge/sandbox/checkpoint"
 	"github.com/s4wave/spacewave/os/guestbridge"
 	guestbridge_host "github.com/s4wave/spacewave/os/guestbridge/host"
 )
@@ -55,6 +59,10 @@ type instance struct {
 	serialLog *SerialLog
 	// plan9 closes the optional db/unixfs/plan9fs Unix socket server.
 	plan9 *Plan9Bridge
+	// overlay tracks the optional Hydra CoW overlay for O(1) Snapshot/Restore.
+	overlay *checkpoint.OverlayCheckpoint
+	// specDigest records the SandboxSpec digest for committed checkpoints.
+	specDigest string
 	// bridgeAddr is the persistent GuestBridge endpoint (vsock or Unix socket).
 	bridgeAddr *guestbridge.Address
 	// stopTimeout bounds graceful QMP/SIGTERM shutdown before SIGKILL.
@@ -68,7 +76,7 @@ type instance struct {
 	// done closes once cmd.Wait returns (nil for adopted instances).
 	done chan struct{}
 
-	// mtx guards exitCode, waitErr, and bridgeClient.
+	// mtx guards exitCode, waitErr, bridgeClient, and parentCheckpointKey.
 	mtx sync.Mutex
 	// exitCode records the QEMU process exit code after exit.
 	exitCode int
@@ -76,6 +84,21 @@ type instance struct {
 	waitErr error
 	// bridgeClient caches the single persistent muxed GuestBridge client.
 	bridgeClient *guestbridge_host.Client
+	// parentCheckpointKey tracks the most recent checkpoint key for lineage.
+	parentCheckpointKey string
+}
+
+// Config configures a kvm-qemu SandboxRuntime, including optional Hydra/World
+// checkpoint storage for live QMP RAM and O(1) overlay Snapshot/Restore.
+type Config struct {
+	// BaseDir holds per-instance runtime directories (qmp.sock, qemu.pid, serial.log).
+	BaseDir string
+	// Consent checks local DevicePolicy before starting a VM.
+	Consent forge_sandbox.PolicyConsent
+	// ProbeHost probes KVM, QEMU, nested KVM, and desktop host lock state.
+	ProbeHost HostProbeFunc
+	// CheckpointStore enables live QMP RAM and O(1) overlay Snapshot/Restore.
+	CheckpointStore *checkpoint.Store
 }
 
 // Runtime implements forge_sandbox.SandboxRuntime for Linux QEMU + KVM virtual
@@ -87,9 +110,13 @@ type Runtime struct {
 	consent forge_sandbox.PolicyConsent
 	// probeHost probes KVM, QEMU, nested KVM, and desktop host lock state.
 	probeHost HostProbeFunc
+	// migSeq allocates short, collision-free Unix migration socket names.
+	migSeq atomic.Uint64
 
-	// mtx guards instances and crashLogs.
+	// mtx guards checkpointStore, instances, and crashLogs.
 	mtx sync.Mutex
+	// checkpointStore holds optional Hydra/World handles for Snapshot/Restore.
+	checkpointStore *checkpoint.Store
 	// instances maps runtime IDs to running or adopted VM instances.
 	instances map[string]*instance
 	// crashLogs retains serial log paths after Stop so crash logs remain
@@ -100,30 +127,60 @@ type Runtime struct {
 // NewRuntime constructs a kvm-qemu SandboxRuntime storing per-instance QMP,
 // pidfile, and serial log state under baseDir.
 func NewRuntime(baseDir string, consent forge_sandbox.PolicyConsent, probe HostProbeFunc) *Runtime {
+	return NewRuntimeWithConfig(Config{
+		BaseDir:   baseDir,
+		Consent:   consent,
+		ProbeHost: probe,
+	})
+}
+
+// NewRuntimeWithConfig constructs a kvm-qemu SandboxRuntime from cfg.
+func NewRuntimeWithConfig(cfg Config) *Runtime {
+	// Apply default base directory and host probe settings when omitted.
+	baseDir := cfg.BaseDir
 	if strings.TrimSpace(baseDir) == "" {
 		baseDir = filepath.Join(os.TempDir(), "spacewave-kvm-qemu")
 	}
+	probe := cfg.ProbeHost
 	if probe == nil {
 		probe = DetectHostCapabilities
 	}
 	return &Runtime{
-		baseDir:   baseDir,
-		consent:   consent,
-		probeHost: probe,
-		instances: make(map[string]*instance),
-		crashLogs: make(map[string]string),
+		baseDir:         baseDir,
+		consent:         cfg.Consent,
+		probeHost:       probe,
+		checkpointStore: cfg.CheckpointStore,
+		instances:       make(map[string]*instance),
+		crashLogs:       make(map[string]string),
 	}
+}
+
+// SetCheckpointStore attaches or replaces the Hydra/World checkpoint store
+// used by Snapshot and Restore.
+func (r *Runtime) SetCheckpointStore(store *checkpoint.Store) {
+	r.mtx.Lock()
+	r.checkpointStore = store
+	r.mtx.Unlock()
+}
+
+// getCheckpointStore returns the currently configured checkpoint store.
+func (r *Runtime) getCheckpointStore() *checkpoint.Store {
+	r.mtx.Lock()
+	store := r.checkpointStore
+	r.mtx.Unlock()
+	return store
 }
 
 // Capabilities advertises the kvm-qemu backend, ISOLATION_FLOOR_NATIVE_KVM,
 // supported network modes, and snapshot/restore capability.
 func (r *Runtime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabilities, error) {
 	hostCaps := r.probeHost()
+	store := r.getCheckpointStore()
 	return &forge_sandbox.BackendCapabilities{
 		BackendId:               forge_sandbox.BackendKvmQemu,
 		IsolationFloor:          forge_sandbox.IsolationFloor_ISOLATION_FLOOR_NATIVE_KVM,
 		SupportsGuiWayland:      true,
-		SupportsSnapshotRestore: true,
+		SupportsSnapshotRestore: store != nil && store.Configured(),
 		SupportsKvmNested:       hostCaps.NestedKVM,
 		SupportedNetworkModes: []forge_sandbox.NetworkMode{
 			forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
@@ -139,23 +196,36 @@ func (r *Runtime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabil
 // pidfile, and serial crash log capture, and returns its persisted
 // BackendRuntimeIdentity.
 func (r *Runtime) Start(ctx context.Context, req *forge_sandbox.StartRequest) (*forge_sandbox.StartResult, error) {
+	res, _, err := r.startInstance(ctx, req, nil, "", false)
+	return res, err
+}
+
+// startInstance launches one kvm-qemu VM instance, optionally attaching a
+// restored CoW overlay branch and -incoming defer for live RAM migration.
+func (r *Runtime) startInstance(
+	ctx context.Context,
+	req *forge_sandbox.StartRequest,
+	restoredOverlay *checkpoint.OverlayCheckpoint,
+	parentCheckpointKey string,
+	incomingDefer bool,
+) (*forge_sandbox.StartResult, *instance, error) {
 	// Validate capabilities, local DevicePolicy consent, and host KVM readiness.
 	if req == nil || req.Spec == nil {
-		return nil, forge_sandbox.ErrSpecRequired
+		return nil, nil, forge_sandbox.ErrSpecRequired
 	}
 	if strings.TrimSpace(req.RuntimeID) == "" {
-		return nil, errors.New("kvm-qemu: runtime id is required")
+		return nil, nil, errors.New("kvm-qemu: runtime id is required")
 	}
 	caps, err := r.Capabilities(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := forge_sandbox.ValidateBackendCapabilities(req.Spec, caps); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if r.consent != nil {
 		if err := r.consent.CheckConsent(ctx, req.SpaceID, forge_sandbox.BackendKvmQemu, req.Spec); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
@@ -163,20 +233,47 @@ func (r *Runtime) Start(ctx context.Context, req *forge_sandbox.StartRequest) (*
 	hostCaps := r.probeHost()
 	runtimeDir, err := ensureRuntimeDir(r.baseDir, req.RuntimeID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	plan, err := BuildLaunchPlan(req, runtimeDir, hostCaps)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	if incomingDefer {
+		plan.Args = append(plan.Args, "-incoming", "defer")
+	}
+
+	// Attach a Hydra CoW OverlayCheckpoint when a bucket template is configured
+	// and the caller did not supply a restored overlay or explicit upper cursor.
+	store := r.getCheckpointStore()
+	overlay := restoredOverlay
+	ownedOverlay := false
+	if overlay == nil && store != nil && store.BucketTemplate != nil && req.UpperCursor == nil {
+		overlay, err = checkpoint.NewOverlayCheckpoint(context.WithoutCancel(ctx), req.RootCursor, store.BucketTemplate)
+		if err != nil {
+			return nil, nil, err
+		}
+		ownedOverlay = true
 	}
 
 	// Start the db/unixfs/plan9fs Unix socket server when booting a stock kernel
-	// with a UnixFS/OCI RootCursor.
+	// with a UnixFS/OCI RootCursor or CoW overlay.
 	var p9 *Plan9Bridge
-	if plan.MountTransport == MountTransportPlan9FS && req.RootCursor != nil {
-		p9, err = StartPlan9Bridge(ctx, plan.Plan9SocketPath, req.RootCursor, req.UpperCursor)
-		if err != nil {
-			return nil, err
+	if plan.MountTransport == MountTransportPlan9FS {
+		rootCursor := req.RootCursor
+		upperCursor := req.UpperCursor
+		if overlay != nil {
+			rootCursor = overlay.Cursor()
+			upperCursor = nil
+		}
+		if rootCursor != nil {
+			p9, err = StartPlan9Bridge(ctx, plan.Plan9SocketPath, rootCursor, upperCursor)
+			if err != nil {
+				if ownedOverlay {
+					overlay.Release()
+				}
+				return nil, nil, err
+			}
 		}
 	}
 
@@ -200,31 +297,37 @@ func (r *Runtime) Start(ctx context.Context, req *forge_sandbox.StartRequest) (*
 	// Spawn QEMU in its own process group and close plan9fs on launch failure.
 	if err := cmd.Start(); err != nil {
 		_ = p9.Close()
-		return nil, errors.Wrap(err, "kvm-qemu: start qemu process")
+		if ownedOverlay {
+			overlay.Release()
+		}
+		return nil, nil, errors.Wrap(err, "kvm-qemu: start qemu process")
 	}
 
 	// Persist the child PID immediately and register the live instance for
-	// Stop, Attach, and Reconcile.
+	// Stop, Attach, Snapshot, and Reconcile.
 	_ = os.WriteFile(plan.PIDFilePath, []byte(strconv.Itoa(cmd.Process.Pid)+"\n"), 0o600)
 	stopTimeout := defaultStopTimeout
 	if secs := req.Spec.GetStopTimeoutSeconds(); secs > 0 {
 		stopTimeout = time.Duration(secs) * time.Second
 	}
 	inst := &instance{
-		runtimeID:       req.RuntimeID,
-		reservationKey:  req.ReservationObjectKey,
-		executionKey:    req.ExecutionObjectKey,
-		generation:      req.Generation,
-		runtimeDir:      plan.RuntimeDir,
-		qmpSocket:       plan.QMPSocketPath,
-		pidFile:         plan.PIDFilePath,
-		serialLog:       serialLog,
-		plan9:           p9,
-		bridgeAddr:      plan.GuestBridgeAddr,
-		stopTimeout:     stopTimeout,
-		gpuCardReserved: req.Spec.GetCapabilities().GetGpuCards().GetCount() > 0,
-		cmd:             cmd,
-		done:            make(chan struct{}),
+		runtimeID:           req.RuntimeID,
+		reservationKey:      req.ReservationObjectKey,
+		executionKey:        req.ExecutionObjectKey,
+		generation:          req.Generation,
+		runtimeDir:          plan.RuntimeDir,
+		qmpSocket:           plan.QMPSocketPath,
+		pidFile:             plan.PIDFilePath,
+		serialLog:           serialLog,
+		plan9:               p9,
+		overlay:             overlay,
+		specDigest:          checkpoint.SpecDigest(req.Spec),
+		bridgeAddr:          plan.GuestBridgeAddr,
+		stopTimeout:         stopTimeout,
+		gpuCardReserved:     req.Spec.GetCapabilities().GetGpuCards().GetCount() > 0,
+		cmd:                 cmd,
+		done:                make(chan struct{}),
+		parentCheckpointKey: parentCheckpointKey,
 	}
 	r.mtx.Lock()
 	r.instances[req.RuntimeID] = inst
@@ -281,7 +384,7 @@ func (r *Runtime) Start(ctx context.Context, req *forge_sandbox.StartRequest) (*
 				return -1, string(inst.serialLog.Snapshot()), waitCtx.Err()
 			}
 		},
-	}, nil
+	}, inst, nil
 }
 
 // Stop attempts graceful QMP system_powerdown and quit, escalates to SIGTERM
@@ -331,6 +434,9 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 	}
 	if inst.plan9 != nil {
 		_ = inst.plan9.Close()
+	}
+	if inst.overlay != nil {
+		inst.overlay.Release()
 	}
 	cleanupRuntimeSockets(inst.runtimeDir, inst.qmpSocket, inst.pidFile)
 
@@ -470,20 +576,256 @@ func (r *Runtime) Attach(
 	}, nil
 }
 
-// Snapshot reports that live QMP memory and overlay snapshots are not yet
-// configured on this runtime.
-func (r *Runtime) Snapshot(_ context.Context, _ string) (*forge_sandbox.SnapshotResult, error) {
-	return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "kvm-qemu snapshots are not configured")
+// Snapshot pauses guest execution via QMP when RAM streaming is configured,
+// freezes the writable CoW overlay in O(1), streams VM RAM into bounded Hydra
+// blocks, resumes guest execution via QMP cont even on error, and commits an
+// immutable SandboxCheckpoint World object when WorldEngine is configured.
+func (r *Runtime) Snapshot(ctx context.Context, runtimeID string) (*forge_sandbox.SnapshotResult, error) {
+	// Look up the running VM instance and configured checkpoint store.
+	r.mtx.Lock()
+	inst, ok := r.instances[runtimeID]
+	store := r.checkpointStore
+	r.mtx.Unlock()
+	if !ok {
+		return nil, errors.Wrapf(forge_sandbox.ErrRuntimeNotFound, "kvm-qemu runtime %q not found", runtimeID)
+	}
+	if (store == nil || !store.Configured()) && inst.overlay == nil {
+		return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "kvm-qemu snapshots are not configured")
+	}
+
+	// Pause guest vCPUs via QMP stop when RAM capture is configured, and
+	// guarantee QMP cont resumes the VM even if capture fails.
+	blockStore := store.ResolvedBlockStore()
+	var qmpClient *QMPClient
+	needCont := false
+	if blockStore != nil && inst.qmpSocket != "" {
+		var err error
+		qmpClient, err = DialQMP(ctx, inst.qmpSocket)
+		if err != nil {
+			return nil, errors.Wrap(err, "kvm-qemu: dial QMP for snapshot")
+		}
+		defer qmpClient.Close()
+		if err := qmpClient.Stop(ctx); err != nil {
+			return nil, errors.Wrap(err, "kvm-qemu: pause VM via QMP stop")
+		}
+		needCont = true
+		defer func() {
+			if needCont {
+				_ = qmpClient.Cont(context.WithoutCancel(ctx))
+			}
+		}()
+	}
+
+	// Freeze the writable CoW overlay in O(1) while guest writes are paused.
+	var overlayRef *block.BlockRef
+	if inst.overlay != nil {
+		var err error
+		overlayRef, err = inst.overlay.FreezeUpperOverlay(ctx)
+		if err != nil {
+			return nil, errors.Wrap(err, "kvm-qemu: freeze upper overlay")
+		}
+	}
+
+	// Stream VM RAM directly from QMP migration into bounded Hydra block batches.
+	var vmStateRef *block.BlockRef
+	var vmStateManifest *checkpoint.VmStateManifest
+	if qmpClient != nil && blockStore != nil {
+		migSock := filepath.Join(inst.runtimeDir, "mig-"+strconv.FormatUint(r.migSeq.Add(1), 10)+".sock")
+		qmpStream := checkpoint.NewQMPSnapshotStream(blockStore, store.RAMChunkSize)
+		ramStats, err := qmpStream.Capture(ctx, migSock, func(egCtx context.Context, uri string) error {
+			return qmpClient.Migrate(egCtx, uri)
+		})
+		if err != nil {
+			return nil, errors.Wrap(err, "kvm-qemu: capture QMP RAM stream")
+		}
+		vmStateRef = ramStats.ManifestRef
+		vmStateManifest = ramStats.Manifest
+	}
+
+	// Resume guest execution via QMP cont before committing the World object.
+	if needCont {
+		needCont = false
+		if err := qmpClient.Cont(ctx); err != nil {
+			return nil, errors.Wrap(err, "kvm-qemu: resume VM via QMP cont")
+		}
+	}
+
+	// Persist the immutable spacewave/sandbox-checkpoint World object when wired.
+	var cpKey string
+	if store != nil && store.WorldEngine != nil {
+		cpKey = checkpoint.NewCheckpointKey(runtimeID)
+		inst.mtx.Lock()
+		parentKey := inst.parentCheckpointKey
+		inst.mtx.Unlock()
+		cp := &checkpoint.SandboxCheckpoint{
+			SpecDigest:          inst.specDigest,
+			BackendId:           forge_sandbox.BackendKvmQemu,
+			BackendAbiVersion:   abiVersion,
+			OverlayRootRef:      overlayRef,
+			VmStateManifestRef:  vmStateRef,
+			VmStateManifest:     vmStateManifest,
+			ParentCheckpointKey: parentKey,
+			CreatedAt:           timestamp.New(time.Now().UTC()),
+		}
+		if err := checkpoint.SaveCheckpoint(ctx, store.WorldEngine, cpKey, cp); err != nil {
+			return nil, errors.Wrap(err, "kvm-qemu: save sandbox checkpoint")
+		}
+		inst.mtx.Lock()
+		inst.parentCheckpointKey = cpKey
+		inst.mtx.Unlock()
+	}
+
+	return &forge_sandbox.SnapshotResult{
+		BackendID:      forge_sandbox.BackendKvmQemu,
+		AbiVersion:     abiVersion,
+		OverlayRootRef: overlayRef.MarshalString(),
+		VmStateRef:     vmStateRef.MarshalString(),
+		CheckpointKey:  cpKey,
+	}, nil
 }
 
 // Restore enforces strict backend ABI checking (failing closed with
-// ErrAbiMismatch) and otherwise reports that checkpoint restore is not yet
-// configured.
-func (r *Runtime) Restore(_ context.Context, req *forge_sandbox.RestoreRequest) (*forge_sandbox.StartResult, error) {
-	if req != nil && req.ExpectedAbiVersion != "" && req.ExpectedAbiVersion != abiVersion {
+// ErrAbiMismatch unless DiskOnlyColdBoot is set), loads the SandboxCheckpoint
+// from World, mounts a fresh CoW overlay branch without mutating the base
+// checkpoint, and boots QEMU with optional QMP incoming RAM streaming.
+func (r *Runtime) Restore(ctx context.Context, req *forge_sandbox.RestoreRequest) (*forge_sandbox.StartResult, error) {
+	// Enforce the caller-supplied ABI fence before inspecting store state.
+	if req != nil && !req.DiskOnlyColdBoot && req.ExpectedAbiVersion != "" && req.ExpectedAbiVersion != abiVersion {
 		return nil, errors.Wrapf(forge_sandbox.ErrAbiMismatch, "checkpoint ABI %q != %q", req.ExpectedAbiVersion, abiVersion)
 	}
-	return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "kvm-qemu checkpoint restore is not configured")
+
+	// Require a configured checkpoint store with WorldEngine and BucketTemplate.
+	store := r.getCheckpointStore()
+	if store == nil || store.WorldEngine == nil || store.BucketTemplate == nil {
+		return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "kvm-qemu checkpoint restore is not configured")
+	}
+	if req == nil || req.Start == nil || req.Start.Spec == nil {
+		return nil, forge_sandbox.ErrSpecRequired
+	}
+	if strings.TrimSpace(req.CheckpointKey) == "" {
+		return nil, errors.New("kvm-qemu: checkpoint key is required for restore")
+	}
+
+	// Load the SandboxCheckpoint from World and validate ABI compatibility.
+	cp, err := checkpoint.LoadCheckpoint(ctx, store.WorldEngine, req.CheckpointKey)
+	if err != nil {
+		return nil, err
+	}
+	mode := checkpoint.RestoreMode_RESTORE_MODE_FULL
+	if req.DiskOnlyColdBoot {
+		mode = checkpoint.RestoreMode_RESTORE_MODE_DISK_ONLY_COLD_BOOT
+	}
+	restorePlan, err := checkpoint.ValidateRestoreABI(cp, forge_sandbox.BackendKvmQemu, abiVersion, mode)
+	if err != nil {
+		return nil, err
+	}
+
+	// Resolve the VM RAM manifest before launching QEMU when full RAM restore applies.
+	var blockStore block.StoreOps
+	var ramManifest *checkpoint.VmStateManifest
+	if restorePlan.RestoreRAM {
+		blockStore = store.ResolvedBlockStore()
+		if blockStore == nil {
+			return nil, errors.New("kvm-qemu: block store is required to restore VM RAM state")
+		}
+		ramManifest = restorePlan.VmStateManifest
+		if ramManifest == nil || len(ramManifest.GetChunks()) == 0 {
+			ramManifest, err = checkpoint.LoadRAMManifest(ctx, blockStore, restorePlan.VmStateManifestRef)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	// Mount a fresh CoW overlay branch over the immutable checkpoint root.
+	overlay, err := checkpoint.RestoreOverlay(
+		context.WithoutCancel(ctx),
+		req.Start.RootCursor,
+		store.BucketTemplate,
+		restorePlan.OverlayRootRef,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	// Launch QEMU using the restored overlay branch without mutating req.Start.
+	startReq := *req.Start
+	startReq.RootCursor = overlay.Cursor()
+	startReq.UpperCursor = nil
+	startRes, inst, err := r.startInstance(ctx, &startReq, overlay, req.CheckpointKey, restorePlan.RestoreRAM)
+	if err != nil {
+		overlay.Release()
+		return nil, err
+	}
+
+	// Stream decompressed RAM chunks into QEMU via QMP migrate-incoming when
+	// restoring full VM state, cleaning up the paused VM on failure.
+	if restorePlan.RestoreRAM {
+		if err := r.restoreQMPRAM(ctx, inst, blockStore, store.RAMChunkSize, ramManifest); err != nil {
+			_, _ = r.Stop(context.WithoutCancel(ctx), startReq.RuntimeID)
+			return nil, err
+		}
+	}
+	return startRes, nil
+}
+
+// restoreQMPRAM dials the launched QEMU instance's QMP socket, streams the
+// chunked RAM manifest through QMPSnapshotStream.Restore, and resumes the VM
+// via QMP cont.
+func (r *Runtime) restoreQMPRAM(
+	ctx context.Context,
+	inst *instance,
+	blockStore block.StoreOps,
+	chunkSize int,
+	manifest *checkpoint.VmStateManifest,
+) error {
+	// Wait for QEMU to open qmp.sock and complete the QMP handshake.
+	qmpClient, err := dialQMPUntilReady(ctx, inst.qmpSocket, inst.done)
+	if err != nil {
+		return errors.Wrap(err, "kvm-qemu: dial QMP for RAM restore")
+	}
+	defer qmpClient.Close()
+
+	// Stream decompressed RAM chunks from Hydra into QEMU via migrate-incoming.
+	migSock := filepath.Join(inst.runtimeDir, "mig-"+strconv.FormatUint(r.migSeq.Add(1), 10)+".sock")
+	qmpStream := checkpoint.NewQMPSnapshotStream(blockStore, chunkSize)
+	if _, err := qmpStream.Restore(ctx, manifest, migSock, func(egCtx context.Context, uri string) error {
+		return qmpClient.MigrateIncoming(egCtx, uri)
+	}); err != nil {
+		return errors.Wrap(err, "kvm-qemu: stream QMP incoming RAM")
+	}
+
+	// Resume the restored VM now that incoming migration has completed.
+	if err := qmpClient.Cont(ctx); err != nil {
+		return errors.Wrap(err, "kvm-qemu: resume VM after RAM restore")
+	}
+	return nil
+}
+
+// dialQMPUntilReady dials qmpSocket, retrying briefly until QEMU creates the
+// socket, the VM exits, or ctx is canceled.
+func dialQMPUntilReady(ctx context.Context, qmpSocket string, done <-chan struct{}) (*QMPClient, error) {
+	// Bound total QMP readiness wait while polling briefly for qmp.sock.
+	dialCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	// Retry dialing QMP until QEMU creates qmp.sock, exits, or the deadline passes.
+	//gostyle:timer deadline
+	ticker := time.NewTicker(15 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		client, err := DialQMP(dialCtx, qmpSocket)
+		if err == nil {
+			return client, nil
+		}
+		select {
+		case <-done:
+			return nil, errors.Wrap(err, "qemu exited before QMP became ready")
+		case <-dialCtx.Done():
+			return nil, errors.Wrap(err, "timed out waiting for QMP socket")
+		case <-ticker.C:
+		}
+	}
 }
 
 // Reconcile discovers surviving QEMU processes from persisted
