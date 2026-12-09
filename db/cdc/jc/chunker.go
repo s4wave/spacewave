@@ -1,0 +1,116 @@
+/*
+ * Copyright (c) 2024 Gilles Chehade <gilles@poolp.org>
+ *
+ * Permission to use, copy, modify, and distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+package jc
+
+import (
+	"io"
+
+	"github.com/aperturerobotics/util/scrub"
+)
+
+// Chunker wraps JC to provide streaming chunking functionality.
+type Chunker struct {
+	// jc is the chunking algorithm.
+	jc *JC
+	// reader is the source stream.
+	reader io.Reader
+	// buf is the sliding window buffer.
+	buf []byte
+	// bufLen is the current valid data length in buf.
+	bufLen int
+	// bufPos is the current read position in buf.
+	bufPos int
+	// pos is the absolute position in the stream.
+	pos uint64
+	// eof is set once reader has returned io.EOF.
+	eof bool
+}
+
+// NewChunker creates a new streaming chunker with the default parameters.
+func NewChunker(reader io.Reader) (*Chunker, error) {
+	return NewChunkerWithOptions(reader, DefaultMinSize, DefaultMaxSize, DefaultTargetSize, nil)
+}
+
+// NewChunkerWithOptions creates a new streaming chunker with the given options.
+func NewChunkerWithOptions(reader io.Reader, minSize, maxSize, targetSize uint64, key []byte) (*Chunker, error) {
+	jc, err := NewWithOptions(minSize, maxSize, targetSize, key)
+	if err != nil {
+		return nil, err
+	}
+	return &Chunker{jc: jc, reader: reader, buf: make([]byte, jc.maxSize+jc.minSize)}, nil
+}
+
+// Reset clears the internal buffers and resets the chunker state to release memory.
+// The chunker can be reused after calling Reset with the same reader and options.
+func (c *Chunker) Reset() {
+	scrub.Scrub(c.buf)
+	*c = Chunker{jc: c.jc, reader: c.reader, buf: c.buf}
+}
+
+// boundaryReady reports whether the buffered window already holds a complete chunk.
+func (c *Chunker) boundaryReady() bool {
+	available := c.bufLen - c.bufPos
+	if available < c.jc.minSize {
+		return false
+	}
+	return available >= c.jc.maxSize || c.jc.Algorithm(c.buf[c.bufPos:c.bufLen], available) < available
+}
+
+// Next returns the position and length of the next chunk of data. If an error
+// occurs while reading, the error is returned. Afterwards, the state of the
+// current chunk is undefined. When the last chunk has been returned, all
+// subsequent calls yield an io.EOF error.
+func (c *Chunker) Next(data []byte) (Chunk, error) {
+	// Fill the window until it holds a boundary, the buffer is full, or the reader ends.
+	for !c.eof && !c.boundaryReady() {
+		// Compact once a quarter of the buffer is consumed or everything has been emitted.
+		if c.bufPos > len(c.buf)/4 || c.bufPos == c.bufLen {
+			c.bufLen = copy(c.buf, c.buf[c.bufPos:c.bufLen])
+			c.bufPos = 0
+		}
+		if c.bufLen == len(c.buf) {
+			break
+		}
+
+		// Append the next read, remembering EOF and surfacing other errors.
+		n, err := c.reader.Read(c.buf[c.bufLen:])
+		c.bufLen += n
+		if err == io.EOF {
+			c.eof = true
+		} else if err != nil {
+			return Chunk{}, err
+		}
+	}
+
+	// Find the boundary, copying into data when it is large enough and
+	// otherwise exposing the internal buffer, which the caller must not modify.
+	available := c.bufLen - c.bufPos
+	if available == 0 {
+		return Chunk{}, io.EOF
+	}
+	chunkSize := c.jc.Algorithm(c.buf[c.bufPos:c.bufLen], available)
+	chunkData := c.buf[c.bufPos : c.bufPos+chunkSize]
+	if len(data) >= chunkSize {
+		chunkData = data[:copy(data, chunkData)]
+	}
+
+	// Emit the chunk and advance past it.
+	chunk := Chunk{Start: c.pos, Length: chunkSize, Data: chunkData}
+	c.bufPos += chunkSize
+	c.pos += uint64(chunkSize) //nolint:gosec
+	return chunk, nil
+}
