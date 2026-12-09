@@ -78,38 +78,20 @@ func (t *TxStart) ExecuteTx(
 		return err
 	}
 
-	// cancel any existing Pass
-	passes, _, passKeys, err := forge_task.CollectTaskPasses(ctx, worldState, objKey)
+	// Cancel an unfinished current Pass and wait for it to complete. Every
+	// earlier Pass is complete, because this is the only writer of PassNonce and
+	// it admits a new Pass only after the current one completes.
+	previousPass, previousPassKey, err := forge_task.LookupCurrentTaskPass(ctx, worldState, objKey, root)
 	if err != nil {
 		return err
 	}
-	highestNonce := root.GetPassNonce()
-	previousPassKey := ""
-	var previousPassNonce uint64
-	var canceling bool
-	for i, pass := range passes {
-		passKey := passKeys[i]
-		if previousPassKey == "" || pass.GetPassNonce() > previousPassNonce {
-			previousPassNonce = pass.GetPassNonce()
-			previousPassKey = passKey
-		}
-		if pass.GetPassNonce() > highestNonce {
-			highestNonce = pass.GetPassNonce()
-		}
-		if pass.GetPassState() != forge_pass.State_PassState_COMPLETE {
-			passCancelTx := pass_tx.NewTxCancel(
-				passKey,
-				forge_value.NewResultWithCanceled(errors.New("starting new pass")),
-			)
-			_, _, err = worldState.ApplyWorldOp(ctx, passCancelTx, sender)
-			if err != nil {
-				return err
-			}
-			canceling = true
-		}
-	}
-	if canceling {
-		return nil
+	if previousPass != nil && !previousPass.IsComplete() {
+		passCancelTx := pass_tx.NewTxCancel(
+			previousPassKey,
+			forge_value.NewResultWithCanceled(errors.New("starting new pass")),
+		)
+		_, _, err = worldState.ApplyWorldOp(ctx, passCancelTx, sender)
+		return err
 	}
 
 	// Promote the Task to RUNNING.
@@ -119,7 +101,7 @@ func (t *TxStart) ExecuteTx(
 	taskValueSet := root.GetValueSet().Clone()
 
 	// create the new Pass
-	nextNonce := highestNonce + 1
+	nextNonce := root.GetPassNonce() + 1
 	root.PassNonce = nextNonce
 
 	// Assign the new Pass to the calling peer when requested.

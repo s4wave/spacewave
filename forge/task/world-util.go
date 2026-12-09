@@ -104,6 +104,27 @@ func LookupTaskPass(
 	return pass, tgt, passKey, nil
 }
 
+// LookupCurrentTaskPass looks up the Pass at the Task's PassNonce, the only
+// Pass of the Task that can be unfinished: TxStart admits a new Pass only after
+// every earlier Pass is complete, and a Pass completes only after its
+// Executions drain. So cancellation and liveness checks read this one Pass
+// instead of the Task's whole history. A Task that has never started returns
+// nil, "", nil.
+func LookupCurrentTaskPass(
+	ctx context.Context,
+	ws world.WorldState,
+	taskKey string,
+	task *Task,
+) (*forge_pass.Pass, string, error) {
+	// Nonce 0 would match any Pass, so a never-started Task has none.
+	nonce := task.GetPassNonce()
+	if nonce == 0 {
+		return nil, "", nil
+	}
+	pass, _, passKey, err := LookupTaskPass(ctx, ws, taskKey, nonce)
+	return pass, passKey, err
+}
+
 // listTaskTargets lists all Target object keys that are linked to by the Tasks.
 // Only 1 target is expected to be linked to each Task at any given time.
 func listTaskTargets(ctx context.Context, w world.WorldState, taskKeys ...string) ([]string, error) {
@@ -164,17 +185,6 @@ func LookupTaskTarget(
 		)
 	}
 	return tgts[0], tgtKeys[0], nil
-}
-
-// FindPassWithNonce searches for the Pass with the given nonce in a set.
-// Returns nil, -1 if not found.
-func FindPassWithNonce(passNonce uint64, passes []*forge_pass.Pass) (*forge_pass.Pass, int) {
-	for i, pass := range passes {
-		if pass.GetPassNonce() == passNonce {
-			return pass, i
-		}
-	}
-	return nil, -1
 }
 
 // LinkTaskCached creates a graph link from a Task to a previous Task whose

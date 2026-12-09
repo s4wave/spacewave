@@ -165,12 +165,14 @@ func (c *Controller) ProcessState(
 	// start the pass watcher if running
 	if currState == forge_task.State_TaskState_RUNNING {
 		// lookup the current pass
-		passes, _, passKeys, err := forge_task.CollectTaskPasses(ctx, ws, objKey)
+		activePass, activePassKey, err := forge_task.LookupCurrentTaskPass(ctx, ws, objKey, taskState)
+		if err == nil && activePass != nil {
+			err = activePass.Validate(false)
+		}
 		if err != nil {
 			c.syncWatchPassStates(nil)
-			return true, errors.Wrap(err, "collect task passes")
+			return true, errors.Wrap(err, "lookup current pass")
 		}
-		activePass, activePassIdx := forge_task.FindPassWithNonce(taskState.GetPassNonce(), passes)
 		if activePass == nil {
 			c.syncWatchPassStates(nil)
 
@@ -180,7 +182,7 @@ func (c *Controller) ProcessState(
 			return true, errors.Wrap(err, "update with pass state")
 		}
 		// watch the pass for completion
-		passState := newPassState(passKeys[activePassIdx], activePass)
+		passState := newPassState(activePassKey, activePass)
 		c.syncWatchPassStates(passState)
 		return true, nil
 	}

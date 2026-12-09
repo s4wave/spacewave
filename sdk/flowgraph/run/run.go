@@ -276,9 +276,9 @@ func CancelRun(ctx context.Context, ws world.WorldState, runKey string) error {
 	return err
 }
 
-// cancelTask asks each unfinished Pass of a Task to cancel, so its Executions
-// drain, and completes an unfinished Task as canceled. A complete Task keeps
-// its result.
+// cancelTask asks the unfinished current Pass of a Task to cancel, so its
+// Executions drain, and completes an unfinished Task as canceled. A complete
+// Task keeps its result.
 func cancelTask(ctx context.Context, ws world.WorldState, taskKey string) error {
 	// Leave a complete Task as it is.
 	task, err := forge_task.LookupTaskBody(ctx, ws, taskKey)
@@ -286,17 +286,15 @@ func cancelTask(ctx context.Context, ws world.WorldState, taskKey string) error 
 		return err
 	}
 
-	// Cancel the Task's unfinished Passes, then complete the Task.
+	// Cancel the Task's current Pass, the only one that can be unfinished,
+	// then complete the Task.
 	reason := errors.New("flowgraph run cancelled")
-	passes, _, passKeys, err := forge_task.CollectTaskPasses(ctx, ws, taskKey)
+	pass, passKey, err := forge_task.LookupCurrentTaskPass(ctx, ws, taskKey, task)
 	if err != nil {
 		return err
 	}
-	for i, pass := range passes {
-		if pass.IsComplete() {
-			continue
-		}
-		op := pass_tx.NewTxCancel(passKeys[i], forge_value.NewResultWithCanceled(reason))
+	if pass != nil && !pass.IsComplete() {
+		op := pass_tx.NewTxCancel(passKey, forge_value.NewResultWithCanceled(reason))
 		if _, _, err := ws.ApplyWorldOp(ctx, op, ""); err != nil {
 			return err
 		}

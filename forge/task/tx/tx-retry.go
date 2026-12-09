@@ -86,27 +86,15 @@ func (t *TxRetry) ExecuteTx(
 		return world.NewOpRefusedError(errors.Errorf("task state %s cannot be retried", root.GetTaskState().String()))
 	}
 
-	// Collect the task's passes for the expected nonce.
+	// Find the failed predecessor at the expected nonce. The Task's current
+	// Pass has the highest nonce, so a Task still at that nonce has no successor.
 	expectedNonce := t.GetExpectedPassNonce()
-	passes, _, passKeys, err := forge_task.CollectTaskPasses(ctx, worldState, objKey)
-	if err != nil {
-		return err
-	}
-
-	// Find the predecessor pass at the expected nonce.
-	var predecessor *forge_pass.Pass
-	var predecessorKey string
-	for i, pass := range passes {
-		if pass.GetPassNonce() > expectedNonce {
-			return world.NewOpRefusedError(errors.Errorf("pass %d already has successor", expectedNonce))
-		}
-		if pass.GetPassNonce() == expectedNonce {
-			predecessor = pass
-			predecessorKey = passKeys[i]
-		}
-	}
 	if root.GetPassNonce() != expectedNonce {
 		return world.NewOpRefusedError(errors.Errorf("task points at pass %d, expected %d", root.GetPassNonce(), expectedNonce))
+	}
+	predecessor, predecessorKey, err := forge_task.LookupCurrentTaskPass(ctx, worldState, objKey, root)
+	if err != nil {
+		return err
 	}
 	if predecessor == nil || predecessorKey == "" {
 		return world.NewOpRefusedError(errors.Errorf("failed pass %d is not linked to task", expectedNonce))
