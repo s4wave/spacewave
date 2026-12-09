@@ -98,6 +98,22 @@ type frontProvers struct {
 	exhaustedProverRev uint64
 	// exhaustedAt is the Volume clock time when the pass exhausted.
 	exhaustedAt time.Time
+	// stage2Active is true while a Stage 2 online front walk pass is mid-flight,
+	// deferring NoteHeldDemoted until the pass ends so each slice's demotion
+	// does not trigger an O(N*M) full unrefScan across all child lists.
+	stage2Active atomic.Bool
+	// pendingHeldDemoted records a held-edge demotion observed while
+	// stage2Active was true, flushed to Collector.NoteHeldDemoted on pass end.
+	pendingHeldDemoted atomic.Bool
+}
+
+// finishStage2 clears stage2Active and flushes any deferred held-edge demotion
+// wake to the collector once the Stage 2 walk pass ends.
+func (f *frontProvers) finishStage2(collector *block_gc.Collector) {
+	f.stage2Active.Store(false)
+	if f.pendingHeldDemoted.Swap(false) && collector != nil {
+		collector.NoteHeldDemoted()
+	}
 }
 
 // noteFrontPush advances the front epoch so an idle prover wakes on the next
@@ -230,6 +246,7 @@ func (v *Volume) ProveFront(ctx context.Context) (block_gc.FrontProof, error) {
 	openers, walkOpeners := f.snapshotOpeners()
 	if !v.atomic || (len(openers) == 0 && len(walkOpeners) == 0) {
 		f.pass, f.next, f.walkPass, f.exhausted = nil, nil, nil, false
+		f.finishStage2(v.collector)
 		return block_gc.FrontProof{}, nil
 	}
 
@@ -256,6 +273,7 @@ func (v *Volume) ProveFront(ctx context.Context) (block_gc.FrontProof, error) {
 	rebuild, err := v.OpenListRebuild(ctx)
 	if errors.Is(err, block_gc.ErrListRebuildAdopting) || errors.Is(err, block_gc.ErrListsVerified) {
 		f.pass, f.next, f.walkPass, f.exhausted = nil, nil, nil, false
+		f.finishStage2(v.collector)
 		return block_gc.FrontProof{}, nil
 	}
 	if err != nil {
@@ -314,9 +332,11 @@ func (v *Volume) runStage2Slice(ctx context.Context, rebuild *block_gc.ListRebui
 	// Step the current walker and drop the pass on error so it cannot resume
 	// with inconsistent active frames.
 	f := &v.fronts
+	f.stage2Active.Store(true)
 	res, err := f.walkPass[0](block.WithBackground(ctx), rebuild, frontWalkSliceBudget)
 	if err != nil {
 		f.walkPass = nil
+		f.finishStage2(v.collector)
 		return res, err
 	}
 
@@ -326,12 +346,15 @@ func (v *Volume) runStage2Slice(ctx context.Context, rebuild *block_gc.ListRebui
 		f.walkPass = f.walkPass[1:]
 		if len(f.walkPass) != 0 {
 			res.Next = frontWalkContinue
-		} else if f.walkProved == 0 {
-			now := v.now()
-			f.stage2Done = true
-			f.stage2ProverRev = f.passProverRev
-			f.stage2At = now
-			f.markExhausted(now)
+		} else {
+			f.finishStage2(v.collector)
+			if f.walkProved == 0 {
+				now := v.now()
+				f.stage2Done = true
+				f.stage2ProverRev = f.passProverRev
+				f.stage2At = now
+				f.markExhausted(now)
+			}
 		}
 	}
 	return res, nil
