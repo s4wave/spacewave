@@ -3,8 +3,10 @@ package block_gc
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -1219,6 +1221,350 @@ func TestUnrefListlessBirthBeforeFlipSurvivesSweep(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestPushOwedBatchAndUnrunParked verifies batched unrunParked and
+// pushOwedBatch across a mixed page: deleted-since-snapshot parked key, marked
+// and unmarked kindReleased blocks sharing duplicate children, > pushOwedChunk
+// unique children, marked/unmarked/unlisted/written-off-hole/Foreign targets,
+// and pushedUnborn detection.
+func TestPushOwedBatchAndUnrunParked(t *testing.T) {
+	ctx := t.Context()
+	st := newHeldTestStore()
+
+	mkRef := func(label string) (*block.BlockRef, []byte) {
+		r, err := block.BuildBlockRef([]byte(label), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, BlockKey(r)
+	}
+
+	// Build parents and diverse child states plus > pushOwedChunk extra marked
+	// children to exercise chunking.
+	_, pMarkedKey := mkRef("parent-marked")
+	_, pUnmarkedKey := mkRef("parent-unmarked")
+	_, pGoneKey := mkRef("parent-gone")
+
+	_, cMarkedKey := mkRef("child-marked")
+	_, cUnmarkedKey := mkRef("child-unmarked")
+	_, cUnlistedOneKey := mkRef("child-unlisted-one")
+	cUnlistedTwoRef, cUnlistedTwoKey := mkRef("child-unlisted-two")
+	_, cWrittenOffKey := mkRef("child-written-off")
+	_, cForeignKey := mkRef("child-foreign")
+
+	extraRefs := make([]*block.BlockRef, pushOwedChunk+12)
+	extraKeys := make([][]byte, len(extraRefs))
+	for i := range extraRefs {
+		extraRefs[i], extraKeys[i] = mkRef(fmt.Sprintf("extra-marked-%03d", i))
+	}
+
+	allChildrenA := append([][]byte{cMarkedKey, cUnmarkedKey, cUnlistedOneKey, cWrittenOffKey, cForeignKey}, extraKeys...)
+	allChildrenB := [][]byte{cMarkedKey, cUnmarkedKey, cUnlistedTwoKey, cWrittenOffKey}
+
+	encodeRawList := func(marked bool, keys [][]byte) []byte {
+		sorted := slices.Clone(keys)
+		slices.SortFunc(sorted, bytes.Compare)
+		sorted = slices.CompactFunc(sorted, bytes.Equal)
+		var out []byte
+		if marked {
+			out = append(out, listMark...)
+		}
+		for _, k := range sorted {
+			out = append(out, k...)
+		}
+		return out
+	}
+
+	// Seed records and snapshot a page containing pMarked, pUnmarked, and pGone.
+	var page keyPage
+	err := st.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		state := &LivenessState{
+			Adoption:    Adoption_ADOPTION_UNADOPTED,
+			Generation:  Generation_GENERATION_OPEN,
+			HeldUpgrade: &HeldUpgrade{Done: true, Generation: Generation_GENERATION_OPEN},
+		}
+		if err := rec.SetState(ctx, state); err != nil {
+			return err
+		}
+		// Mark parents as released and in kindUnmarked.
+		for idx, pk := range [][]byte{pMarkedKey, pUnmarkedKey, pGoneKey} {
+			rk := binary.BigEndian.AppendUint64(nil, uint64(idx+1))
+			rk = append(rk, pk...)
+			if err := rec.tx.Set(ctx, rec.key(kindReleased, rk), nil); err != nil {
+				return err
+			}
+			if err := rec.tx.Set(ctx, rec.key(kindUnmarked, pk), nil); err != nil {
+				return err
+			}
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindChildren, pMarkedKey), encodeRawList(true, allChildrenA)); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindChildren, pUnmarkedKey), encodeRawList(false, allChildrenB)); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindChildren, cMarkedKey), listMark); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindChildren, cUnmarkedKey), nil); err != nil {
+			return err
+		}
+		for _, ek := range extraKeys {
+			if err := rec.tx.Set(ctx, rec.key(kindChildren, ek), listMark); err != nil {
+				return err
+			}
+		}
+		// cUnlistedOneKey has no count record (implied 1 -> pushedUnborn=true);
+		// cUnlistedTwoKey has holders=2; cWrittenOffKey is written off;
+		// cForeignKey has a Foreign record cleared by addFront.
+		if err := rec.SetHolders(ctx, cUnlistedTwoRef, 2, 0); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindHole, cWrittenOffKey), holeWrittenOff); err != nil {
+			return err
+		}
+		return rec.tx.Set(ctx, rec.key(kindForeign, cForeignKey), nil)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = st.View(ctx, func(rec *Records) error {
+		return rec.readKeys(ctx, &page, kindReleased, nil, sliceRecords, nil)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Delete pGone's released entry before running unrunParked to exercise the
+	// deleted-since-snapshot filter.
+	err = st.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		rk := binary.BigEndian.AppendUint64(nil, 3)
+		rk = append(rk, pGoneKey...)
+		return rec.tx.Delete(ctx, rec.key(kindReleased, rk))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Run unrunParked and verify pushedUnborn and exact record transitions.
+	var pushedUnborn bool
+	err = st.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		if err := rec.unrunParked(ctx, kindReleased, &page); err != nil {
+			return err
+		}
+		pushedUnborn = rec.PushedUnborn()
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("unrunParked: %v", err)
+	}
+	if !pushedUnborn {
+		t.Fatalf("PushedUnborn = false, want true for unlisted implied-1 child")
+	}
+
+	err = st.View(ctx, func(rec *Records) error {
+		// Marked parent left kindUnmarked; unmarked parent and deleted-since-snapshot stayed.
+		if has, _ := rec.tx.Exists(ctx, rec.key(kindUnmarked, pMarkedKey)); has {
+			t.Fatalf("expected marked parent removed from kindUnmarked")
+		}
+		if has, _ := rec.tx.Exists(ctx, rec.key(kindUnmarked, pUnmarkedKey)); !has {
+			t.Fatalf("expected unmarked parent to remain in kindUnmarked")
+		}
+		if has, _ := rec.tx.Exists(ctx, rec.key(kindUnmarked, pGoneKey)); !has {
+			t.Fatalf("expected gone parked key skipped without touching kindUnmarked")
+		}
+		// Front membership: cUnmarked, cUnlistedOne, cUnlistedTwo, cForeign on front;
+		// cMarked, cWrittenOff, and all extra marked children NOT on front.
+		for _, wantOn := range [][]byte{cUnmarkedKey, cUnlistedOneKey, cUnlistedTwoKey, cForeignKey} {
+			if has, _ := rec.tx.Exists(ctx, rec.key(kindFront, wantOn)); !has {
+				t.Fatalf("expected child %x on kindFront", wantOn)
+			}
+		}
+		if has, _ := rec.tx.Exists(ctx, rec.key(kindForeign, cForeignKey)); has {
+			t.Fatalf("expected kindForeign cleared when pushed onto kindFront")
+		}
+		for _, wantOff := range append([][]byte{cMarkedKey, cWrittenOffKey}, extraKeys...) {
+			if has, _ := rec.tx.Exists(ctx, rec.key(kindFront, wantOff)); has {
+				t.Fatalf("unexpected child %x on kindFront", wantOff)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// testAdoptWatcherStore wraps heldTestStore with AdoptWatcher + UpkeepSlices so
+// tests can observe Clearing progress and run timed slices.
+type testAdoptWatcherStore struct {
+	*heldTestStore
+	budget   time.Duration
+	progress []AdoptProgress
+}
+
+func (s *testAdoptWatcherStore) UpkeepSliceBudget() time.Duration { return s.budget }
+func (s *testAdoptWatcherStore) AdoptProgress(p AdoptProgress) {
+	s.progress = append(s.progress, p)
+}
+
+// TestCountChildrenTimedResumesPastMidListBorn verifies that a block born
+// between cur.After and a mid-list cur.List does not wipe cur.List/cur.Child
+// and cause double counting, and verifies batched small-list counting and
+// Clearing AdoptProgress emission.
+func TestCountChildrenTimedResumesPastMidListBorn(t *testing.T) {
+	ctx := t.Context()
+	st := &testAdoptWatcherStore{heldTestStore: newHeldTestStore(), budget: time.Hour}
+
+	mkRef := func(label string) (*block.BlockRef, []byte) {
+		r, err := block.BuildBlockRef([]byte(label), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, BlockKey(r)
+	}
+
+	// Create 3 sorted parent keys A < B < C and > holdChunk children for C plus
+	// > holdBatch small parents to exercise both mid-list resume and cross-list
+	// holdBatch flushing.
+	type keyedRef struct {
+		ref *block.BlockRef
+		key []byte
+	}
+	var parents []keyedRef
+	for i := range holdBatch + 20 {
+		r, k := mkRef(fmt.Sprintf("p-%04d", i))
+		parents = append(parents, keyedRef{ref: r, key: k})
+	}
+	slices.SortFunc(parents, func(a, b keyedRef) int { return bytes.Compare(a.key, b.key) })
+	parentA, parentB, parentC := parents[0], parents[1], parents[2]
+
+	cKids := make([]*block.BlockRef, holdChunk+10)
+	for i := range cKids {
+		cKids[i], _ = mkRef(fmt.Sprintf("ckid-%03d", i))
+	}
+	slices.SortFunc(cKids, func(a, b *block.BlockRef) int { return bytes.Compare(BlockKey(a), BlockKey(b)) })
+	midChild := BlockKey(cKids[holdChunk-1])
+
+	smallKids := make([]*block.BlockRef, len(parents)-3)
+	for i := range smallKids {
+		smallKids[i], _ = mkRef(fmt.Sprintf("small-kid-%04d", i))
+	}
+
+	// Seed an adopting Volume positioned mid-list on parentC after midChild,
+	// with parentB born between parentA and parentC (marked in kindAdoptBorn),
+	// plus holdBatch+17 small lists after parentC with distinct children so
+	// len(h) crosses holdBatch.
+	const runID = "run-midlist-born"
+	err := st.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		state := &LivenessState{
+			Adoption:    Adoption_ADOPTION_ADOPTING,
+			AdoptionRun: runID,
+			AdoptCursor: &AdoptCursor{
+				Run:   runID,
+				Phase: AdoptPhase_ADOPT_PHASE_CHILDREN,
+				After: parentA.key,
+				List:  parentC.key,
+				Child: midChild,
+			},
+			Generation:                 Generation_GENERATION_OPEN,
+			GenerationVerifierRevision: ListVerifierRevision,
+		}
+		if err := rec.SetState(ctx, state); err != nil {
+			return err
+		}
+		// Born parentB sits strictly between cur.After (parentA) and cur.List (parentC).
+		if err := rec.tx.Set(ctx, rec.key(kindChildren, parentB.key), EncodeChildren(cKids)); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindAdoptBorn, parentB.key), nil); err != nil {
+			return err
+		}
+		// parentC holds all cKids; pre-seed counts for the already-counted prefix [0..holdChunk-1].
+		if err := rec.tx.Set(ctx, rec.key(kindChildren, parentC.key), EncodeChildren(cKids)); err != nil {
+			return err
+		}
+		for i := range holdChunk {
+			if err := rec.tx.Set(ctx, rec.key(kindCount, BlockKey(cKids[i])), binary.AppendUvarint(nil, 1)); err != nil {
+				return err
+			}
+		}
+		// Remaining small parents each hold a distinct child so len(h) crosses holdBatch.
+		for idx, p := range parents[3:] {
+			list := EncodeChildren([]*block.BlockRef{smallKids[idx]})
+			if err := rec.tx.Set(ctx, rec.key(kindChildren, p.key), list); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Run countChildrenTimed; every cKid must have count == 1 (none double-counted!)
+	// and smallKid must have count == len(parents)-3.
+	a := &adoption{store: st, run: runID, res: &AdoptResult{}, budget: time.Hour}
+	err = st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		state, err := rec.GetState(ctx)
+		if err != nil {
+			return err
+		}
+		cur := state.GetAdoptCursor()
+		_, _, err = a.countChildrenTimed(ctx, rec, blocks, state, cur, startClock(time.Hour))
+		return err
+	})
+	if err != nil {
+		t.Fatalf("countChildrenTimed: %v", err)
+	}
+	err = st.View(ctx, func(rec *Records) error {
+		for i, kid := range cKids {
+			val, found, err := rec.tx.Get(ctx, rec.key(kindCount, BlockKey(kid)))
+			if err != nil || !found {
+				t.Fatalf("cKids[%d] missing count: found=%v err=%v", i, found, err)
+			}
+			n, err := parseCount(val)
+			if err != nil || n != 1 {
+				t.Fatalf("cKids[%d] count = %d (err=%v), want 1 (must not double-count across born B)", i, n, err)
+			}
+		}
+		for i, kid := range smallKids {
+			val, found, err := rec.tx.Get(ctx, rec.key(kindCount, BlockKey(kid)))
+			if err != nil || !found {
+				t.Fatalf("smallKids[%d] missing count: found=%v err=%v", i, found, err)
+			}
+			n, err := parseCount(val)
+			if err != nil || n != 1 {
+				t.Fatalf("smallKids[%d] count = %d (err=%v), want 1", i, n, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Also verify clearRun emits Clearing AdoptProgress only for non-empty pages.
+	err = st.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		return rec.SetState(ctx, &LivenessState{
+			Adoption:                   Adoption_ADOPTION_UNADOPTED,
+			AdoptionRun:                "clear-run",
+			Generation:                 Generation_GENERATION_OPEN,
+			GenerationVerifierRevision: ListVerifierRevision,
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := clearRun(ctx, st, "clear-run"); err != nil {
+		t.Fatalf("clearRun: %v", err)
+	}
+	// Only kindCount and kindAdoptBorn were non-empty, so exactly 2 clearing
+	// slices should emit progress (the other 9 empty kinds stay silent).
+	if len(st.progress) != 2 || !st.progress[0].Clearing || !st.progress[1].Clearing || st.progress[1].Slices != 2 {
+		t.Fatalf("clearRun progress = %+v, want exactly 2 Clearing slices", st.progress)
 	}
 }
 

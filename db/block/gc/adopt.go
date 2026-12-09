@@ -176,7 +176,7 @@ func clearMarks(ctx context.Context, store Store, run string) error {
 	adopted := func(state *LivenessState) bool {
 		return state.GetAdoption() == Adoption_ADOPTION_ADOPTED && state.GetAdoptionRun() == run
 	}
-	return clearKinds(ctx, store, adopted, kindAdoptBorn, kindAdoptRoot)
+	return clearKinds(ctx, store, adopted, nil, kindAdoptBorn, kindAdoptRoot)
 }
 
 // markAdopting clears what an earlier run and the logs left while run's
@@ -613,7 +613,9 @@ func (a *adoption) countChildren(ctx context.Context, rec *Records, _ block.Stor
 				return err
 			}
 		}
-		cur.List, cur.Child = nil, nil
+		if len(sl.recs) == 0 || bytes.Compare(sl.recs[len(sl.recs)-1].key, cur.GetList()) >= 0 {
+			cur.List, cur.Child = nil, nil
+		}
 		return a.hold(ctx, rec, h)
 	})
 }
@@ -621,12 +623,14 @@ func (a *adoption) countChildren(ctx context.Context, rec *Records, _ block.Stor
 // countChildrenTimed is countChildren for a timed slice: it reads the next
 // child lists and their birth marks in lockstep until clk is spent, as
 // scanKinds describes, then counts the holders of their children in key
-// order, holdChunk children per hold, until clk is spent, so the writer
-// waits behind at most one chunk's counts past the budget however long a
-// list is. Stopped between lists, it returns the last list it counted.
-// Stopped inside a list, it returns the list before it, or the cursor's key
-// for the slice's first list, and records the list and its last counted
-// child in cur's List and Child, from which the next slice resumes.
+// order, accumulating up to holdBatch unique children across lists (checking
+// clk every holdChunk children inside a large list and after every list)
+// before flushing a hold, so the writer waits behind at most one batch's
+// counts past the budget however long a list is. Stopped between lists, it
+// returns the last list it counted. Stopped inside a list, it returns the
+// list before it, or the cursor's key for the slice's first list, and records
+// the list and its last counted child in cur's List and Child, from which the
+// next slice resumes.
 func (a *adoption) countChildrenTimed(ctx context.Context, rec *Records, _ block.StoreOps, _ *LivenessState, cur *AdoptCursor, clk sliceClock) ([]byte, bool, error) {
 	// Read the slice's lists and their birth marks.
 	after := cur.GetAfter()
@@ -636,49 +640,76 @@ func (a *adoption) countChildrenTimed(ctx context.Context, rec *Records, _ block
 	}
 	lists, born := scans[0], scans[1]
 
-	// Count each list's children a chunk per hold.
+	// Count each list's children, accumulating holds across consecutive lists
+	// up to holdBatch and checking clk every holdChunk children inside a large
+	// list and after every list.
 	gen, err := rec.generation(ctx)
 	if err != nil {
 		return nil, false, err
 	}
+	h := make(holds)
 	for i, r := range lists {
 		w, err := walkList(r, &born, gen, resumeChild(cur, r.key))
 		if err != nil {
 			return nil, false, err
 		}
+		beforePending := len(cur.GetList()) != 0 && bytes.Compare(r.key, cur.GetList()) < 0
 		for {
-			h := make(holds)
 			last, done, err := w.add(h, holdChunk)
 			if err != nil {
-				return nil, false, err
-			}
-			if err := a.hold(ctx, rec, h); err != nil {
 				return nil, false, err
 			}
 			if done {
 				break
 			}
+			if len(h) >= holdBatch || (!beforePending && clk.spent()) {
+				if err := a.hold(ctx, rec, h); err != nil {
+					return nil, false, err
+				}
+				clear(h)
 
-			// Stop inside the list once the clock is spent.
-			if clk.spent() {
-				cur.List, cur.Child = r.key, last
-				return after, true, nil
+				// Stop inside the list once the clock is spent, unless an
+				// earlier slice already recorded mid-list progress on a later
+				// list (a concurrent hole refill landed between cur.After and
+				// cur.List).
+				if !beforePending && clk.spent() {
+					cur.List, cur.Child = r.key, last
+					return after, true, nil
+				}
 			}
 		}
-		cur.List, cur.Child = nil, nil
-		after = r.key
-		if i+1 < len(lists) && clk.spent() {
-			return r.key, true, nil
+		if !beforePending {
+			cur.List, cur.Child = nil, nil
 		}
+		after = r.key
+		if len(h) >= holdBatch || (i+1 < len(lists) && clk.spent()) {
+			if err := a.hold(ctx, rec, h); err != nil {
+				return nil, false, err
+			}
+			clear(h)
+			if i+1 < len(lists) && clk.spent() {
+				return r.key, true, nil
+			}
+		}
+	}
+	if err := a.hold(ctx, rec, h); err != nil {
+		return nil, false, err
+	}
+	if bound == nil || (len(cur.GetList()) != 0 && bytes.Compare(bound, cur.GetList()) >= 0) {
+		cur.List, cur.Child = nil, nil
 	}
 	return bound, bound != nil, nil
 }
 
-// holdChunk is how many children of one list a timed slice counts in one
-// hold before it checks its clock: a hold reads and writes one count record
-// per child, so a chunk bounds the writer's wait past the budget to a few
-// milliseconds however many children the list holds.
-const holdChunk = 16
+// holdChunk is how many children of one large list a timed slice adds before
+// re-checking its clock, and holdBatch is the number of unique children
+// accumulated across lists or roots before flushing one batched hold. Together
+// they keep mid-list clock checks cheap while letting s4db resolve keys in
+// parallel.
+const (
+	holdChunk = 16
+	holdBatch = 128
+)
 
 // resumeChild returns the last child of the list at key that the count has
 // counted, from cur's List and Child, or nil to count the list from its first.
@@ -1075,9 +1106,9 @@ func (a *adoption) countRoots(ctx context.Context, rec *Records, _ block.StoreOp
 // countRootsTimed is countRoots for a timed slice: it reads the root table
 // and the moved roots' marks in lockstep until clk is spent, as scanKinds
 // describes, so the deleted roots that root churn leaves are steps the clock
-// counts, then counts each name in key order, one hold per name, until clk
-// is spent. It returns the last name it counted when the clock ends it before
-// the scan's bound.
+// counts, then counts each name in key order, batching up to holdBatch holds
+// before flushing and checking clk after each name. It returns the last name
+// it counted when the clock ends it before the scan's bound.
 func (a *adoption) countRootsTimed(ctx context.Context, rec *Records, _ block.StoreOps, _ *LivenessState, cur *AdoptCursor, clk sliceClock) ([]byte, bool, error) {
 	// Read the slice's roots and marks.
 	scans, bound, err := rec.scanKinds(ctx, cur.GetAfter(), sliceRecords, clk, kindRoot, kindAdoptRoot)
@@ -1086,8 +1117,9 @@ func (a *adoption) countRootsTimed(ctx context.Context, rec *Records, _ block.St
 	}
 	table, marks := scans[0], scans[1]
 
-	// Count each name at its starting block: the mark's, or else the
-	// table's.
+	// Count each name at its starting block: the mark's, or else the table's,
+	// batching consecutive roots up to holdBatch before flushing one hold.
+	h := make(holds)
 	for len(table) != 0 || len(marks) != 0 {
 		var name, start []byte
 		if len(marks) != 0 && (len(table) == 0 || bytes.Compare(marks[0].key, table[0].key) <= 0) {
@@ -1104,16 +1136,22 @@ func (a *adoption) countRootsTimed(ctx context.Context, rec *Records, _ block.St
 		if len(marks) != 0 && bytes.Equal(marks[0].key, name) {
 			marks = marks[1:]
 		}
-		h := make(holds)
 		if err := h.addRoot(cur, start); err != nil {
 			return nil, false, err
 		}
-		if err := a.hold(ctx, rec, h); err != nil {
-			return nil, false, err
+		more := len(table) != 0 || len(marks) != 0
+		if len(h) >= holdBatch || (more && clk.spent()) {
+			if err := a.hold(ctx, rec, h); err != nil {
+				return nil, false, err
+			}
+			clear(h)
+			if more && clk.spent() {
+				return name, true, nil
+			}
 		}
-		if (len(table) != 0 || len(marks) != 0) && clk.spent() {
-			return name, true, nil
-		}
+	}
+	if err := a.hold(ctx, rec, h); err != nil {
+		return nil, false, err
 	}
 	return bound, bound != nil, nil
 }
@@ -1301,11 +1339,22 @@ func clearRun(ctx context.Context, store Store, run string) error {
 		return err
 	}
 
+	// Report clearing progress through AdoptWatcher so large clearRun passes
+	// log periodically rather than going silent while draining parked records.
+	watch, _ := store.(AdoptWatcher)
+	var clearSlices uint64
+	onSlice := func() {
+		clearSlices++
+		if watch != nil {
+			watch.AdoptProgress(AdoptProgress{Clearing: true, Slices: clearSlices})
+		}
+	}
+
 	// Take each page of parked blocks out of the run while Open, and delete
 	// the page with it, ending at the first page the claim no longer owns.
 	var refused bool
 	for _, kind := range parkKinds {
-		err := eachPage(ctx, store, kind, func(rec *Records, page *keyPage) (bool, error) {
+		err := eachPage(ctx, store, kind, sliceRecords, onSlice, func(rec *Records, page *keyPage) (bool, error) {
 			state, err := rec.GetState(ctx)
 			if err != nil || !claimed(state) {
 				refused = err == nil
@@ -1332,7 +1381,7 @@ func clearRun(ctx context.Context, store Store, run string) error {
 	}
 
 	// Clear the adoption's other records.
-	return clearKinds(ctx, store, claimed, adoptionKinds...)
+	return clearKinds(ctx, store, claimed, onSlice, adoptionKinds...)
 }
 
 // clearRevivePages empties the queue of revive pages a paged revive left,
@@ -1374,17 +1423,24 @@ func clearRevivePages(ctx context.Context, store Store, keep func(*LivenessState
 	}
 }
 
-// clearKinds deletes every record of the kinds, a page of sliceRecords
+// clearSliceRecords bounds the pure-delete pages clearKinds commits in one
+// transaction: deleting 1024 small keys reads only the state record and writes
+// ~50 KiB of tombstones (well inside a single 1 MiB s4db chunk even for long
+// root names), cutting clear commits 4x on large Volumes while keeping each
+// commit under a couple of milliseconds.
+const clearSliceRecords = 1024
+
+// clearKinds deletes every record of the kinds, a page of clearSliceRecords
 // keys per transaction, as eachPage reads them, with the kind's empty key,
 // a completion or mark record, after the last page. With keep set it stops,
 // deleting nothing more, at the first transaction whose state keep
 // refuses. Nothing writes the kinds while the adoption clears them, as
 // clearRun and Adopt describe.
-func clearKinds(ctx context.Context, store Store, keep func(*LivenessState) bool, kinds ...byte) error {
+func clearKinds(ctx context.Context, store Store, keep func(*LivenessState) bool, onSlice func(), kinds ...byte) error {
 	// Clear each kind in pages while the adoption still owns the records.
 	var refused bool
 	for _, kind := range kinds {
-		err := eachPage(ctx, store, kind, func(rec *Records, page *keyPage) (bool, error) {
+		err := eachPage(ctx, store, kind, clearSliceRecords, onSlice, func(rec *Records, page *keyPage) (bool, error) {
 			// End the clear at the first page the adoption no longer owns.
 			if keep != nil {
 				state, err := rec.GetState(ctx)
@@ -1417,23 +1473,24 @@ func (r *Records) clearPage(ctx context.Context, kind byte, page *keyPage) error
 	return r.tx.Delete(ctx, r.key(kind))
 }
 
-// eachPage calls slice with each page of up to sliceRecords keys of kind,
+// eachPage calls slice with each page of up to limit keys of kind,
 // in key order, one write transaction per page, until slice reports stop
 // or a page reaches the kind's end. updateUpkeep runs each page's
 // transaction, so slice's reads and the commit's lookups of the keys it
-// deletes run before the store's writer, which only the commit holds. A read snapshot fills each page from
-// the last key the one before read, stepping over the deleted keys before
-// it without holding the writer; slice decides each key from point reads.
-// It yields to waiting writers between transactions.
+// deletes run before the store's writer, which only the commit holds. A read
+// snapshot fills each page from the last key the one before read, stepping
+// over the deleted keys before it without holding the writer; slice decides
+// each key from point reads. When onSlice is non-nil it runs after each
+// committed page. It yields to waiting writers between transactions.
 //
-// Cost: per page, one snapshot read of up to sliceRecords keys, and what
-// slice reads and writes for them.
-func eachPage(ctx context.Context, store Store, kind byte, slice func(rec *Records, page *keyPage) (bool, error)) error {
+// Cost: per page, one snapshot read of up to limit keys, and what slice reads
+// and writes for them.
+func eachPage(ctx context.Context, store Store, kind byte, limit int, onSlice func(), slice func(rec *Records, page *keyPage) (bool, error)) error {
 	var page keyPage
 	var after []byte
 	for {
 		err := store.View(ctx, func(rec *Records) error {
-			return rec.readKeys(ctx, &page, kind, after, sliceRecords, nil)
+			return rec.readKeys(ctx, &page, kind, after, limit, nil)
 		})
 		if err != nil {
 			return err
@@ -1444,8 +1501,17 @@ func eachPage(ctx context.Context, store Store, kind byte, slice func(rec *Recor
 			stop, err = slice(rec, &page)
 			return err
 		})
-		if err != nil || stop || !page.full {
+		if err != nil {
 			return err
+		}
+		if stop {
+			return nil
+		}
+		if onSlice != nil && len(page.ends) != 0 {
+			onSlice()
+		}
+		if !page.full {
+			return nil
 		}
 		after = page.resume(after)
 	}

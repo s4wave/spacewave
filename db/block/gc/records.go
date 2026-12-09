@@ -1233,34 +1233,80 @@ func (r *Records) dequeueZeros(ctx context.Context, keys [][]byte, refuseParked 
 // stored list, a released one too. A released list holds its children again
 // once counted, and the walk may have popped a child while the park left it at
 // zero, so each child the walk owes a decode returns to the front, absent ones
-// too: the count returns only stored children of marked lists. It reads one
-// list record per parked block, and one per child of a released one.
+// too: the count returns only stored children of marked lists. It reads the
+// parked presence, stored child lists, and deduplicated released children in
+// batches per page.
 func (r *Records) unrunParked(ctx context.Context, kind byte, page *keyPage) error {
-	// Take each marked one out of the run; an unverified one stays. Return
-	// a released one's owed children to the front.
-	return page.each(func(parked []byte) error {
-		// Skip a key taken out since the snapshot.
+	// Validate the page keys and check which parked records still exist in one
+	// batch.
+	parkedKeys := make([][]byte, 0, len(page.ends))
+	blockKeys := make([][]byte, 0, len(page.ends))
+	err := page.each(func(parked []byte) error {
 		if len(parked) < 8 {
 			return errBadBlockKey
 		}
-		if found, err := r.tx.Exists(ctx, r.key(kind, parked)); err != nil || !found {
-			return err
+		parkedKeys = append(parkedKeys, r.key(kind, parked))
+		blockKeys = append(blockKeys, parked[8:])
+		return nil
+	})
+	if err != nil || len(parkedKeys) == 0 {
+		return err
+	}
+	exists, err := kvtx.ExistsBatch(ctx, r.tx, parkedKeys)
+	if err != nil {
+		return err
+	}
+
+	// Read the child lists of still-present parked blocks in one batch.
+	presentKeys := blockKeys[:0]
+	listKeysBatch := make([][]byte, 0, len(blockKeys))
+	for i, ok := range exists {
+		if !ok {
+			continue
 		}
-		key := parked[8:]
-		list, listed, err := r.tx.Get(ctx, r.key(kindChildren, key))
-		if err != nil {
-			return err
+		presentKeys = append(presentKeys, blockKeys[i])
+		listKeysBatch = append(listKeysBatch, r.key(kindChildren, blockKeys[i]))
+	}
+	if len(listKeysBatch) == 0 {
+		return nil
+	}
+	lists, listed, err := kvtx.GetBatch(ctx, r.tx, listKeysBatch)
+	if err != nil {
+		return err
+	}
+
+	// Take each marked one out of the run; an unverified one stays. Gather
+	// unique children of released lists so pushOwedBatch resolves them once.
+	var children [][]byte
+	var seen map[string]struct{}
+	if kind == kindReleased {
+		seen = make(map[string]struct{})
+	}
+	for i, key := range presentKeys {
+		if !listed[i] {
+			continue
 		}
-		if listed && listMarked(list) {
+		if listMarked(lists[i]) {
 			if err := r.tx.Delete(ctx, r.key(kindUnmarked, key)); err != nil {
 				return err
 			}
 		}
-		if listed && kind == kindReleased {
-			return r.pushChildren(ctx, listKeys(list), nil)
+		if kind == kindReleased {
+			for packed := listKeys(lists[i]); len(packed) != 0; {
+				child, ok := nextBlockKey(packed)
+				if !ok {
+					return errBadBlockKey
+				}
+				packed = packed[len(child):]
+				if _, dup := seen[string(child)]; dup {
+					continue
+				}
+				seen[string(child)] = struct{}{}
+				children = append(children, child)
+			}
 		}
-		return nil
-	})
+	}
+	return r.pushOwedBatch(ctx, children)
 }
 
 // repark takes the parked block at key back from the free, while Open, so

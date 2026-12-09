@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/kvtx"
 )
 
 // The settle of an old generation.
@@ -211,6 +212,7 @@ func (r *Records) pushOwed(ctx context.Context, key []byte) (bool, error) {
 // them, that the walk owes a decode onto the front, skipping a child skip
 // reports.
 func (r *Records) pushChildren(ctx context.Context, packed []byte, skip func(key []byte) bool) error {
+	var keys [][]byte
 	for len(packed) != 0 {
 		key, ok := nextBlockKey(packed)
 		if !ok {
@@ -220,7 +222,130 @@ func (r *Records) pushChildren(ctx context.Context, packed []byte, skip func(key
 		if skip != nil && skip(key) {
 			continue
 		}
-		if _, err := r.pushOwed(ctx, key); err != nil {
+		keys = append(keys, key)
+	}
+	return r.pushOwedBatch(ctx, keys)
+}
+
+// pushOwedChunk bounds the keys one pushOwedBatch call hands to kvtx.GetBatch,
+// saturating s4db's parallel lookup pipeline while bounding peak memory and
+// letting held-writer transactions check WithBoundReads between chunks.
+const pushOwedChunk = 256
+
+// pushOwedBatch pushes each block in keys that the walk owes a decode onto the
+// front, as pushOwed does, reading the children, holes and counts in bounded
+// batches so s4db resolves sorted runs in parallel instead of one random point
+// read per child.
+func (r *Records) pushOwedBatch(ctx context.Context, keys [][]byte) error {
+	// Process keys in bounded chunks so large released pages stay bounded in
+	// memory and honor WithBoundReads between chunks.
+	for start := 0; start < len(keys); start += pushOwedChunk {
+		if err := r.pushOwedBatchChunk(ctx, keys[start:min(start+pushOwedChunk, len(keys))]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pushOwedBatchChunk resolves one bounded chunk of keys for pushOwedBatch.
+func (r *Records) pushOwedBatchChunk(ctx context.Context, keys [][]byte) error {
+	// Read child lists in one batch; marked blocks are already proved and need
+	// nothing, unverified listed blocks join the front directly, and unlisted
+	// blocks move to the hole and count checks.
+	if len(keys) == 0 {
+		return nil
+	}
+	listKeys := make([][]byte, len(keys))
+	for i, key := range keys {
+		listKeys[i] = r.key(kindChildren, key)
+	}
+	lists, listed, err := kvtx.GetBatch(ctx, r.tx, listKeys)
+	if err != nil {
+		return err
+	}
+	var unlisted [][]byte
+	for i, key := range keys {
+		if listed[i] {
+			if !listMarked(lists[i]) {
+				if err := r.addFront(ctx, key); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		unlisted = append(unlisted, key)
+	}
+	if len(unlisted) == 0 {
+		return nil
+	}
+
+	// Skip written-off holes in one batch when holes may exist.
+	open, err := r.holesOpen(ctx)
+	if err != nil {
+		return err
+	}
+	if open {
+		holeKeys := make([][]byte, len(unlisted))
+		for i, key := range unlisted {
+			holeKeys[i] = r.key(kindHole, key)
+		}
+		holes, hasHole, err := kvtx.GetBatch(ctx, r.tx, holeKeys)
+		if err != nil {
+			return err
+		}
+		kept := unlisted[:0]
+		for i, key := range unlisted {
+			if hasHole[i] && bytes.Equal(holes[i], holeWrittenOff) {
+				continue
+			}
+			kept = append(kept, key)
+		}
+		unlisted = kept
+		if len(unlisted) == 0 {
+			return nil
+		}
+	}
+
+	// Read counts of the remaining unlisted blocks to update pushedUnborn and
+	// reject corrupt count records, batched outside Sweeping where every count
+	// lives under kindCount.
+	gen, err := r.generation(ctx)
+	if err != nil {
+		return err
+	}
+	if gen != Generation_GENERATION_SWEEPING {
+		countKeys := make([][]byte, len(unlisted))
+		for i, key := range unlisted {
+			countKeys[i] = r.key(kindCount, key)
+		}
+		counts, hasCount, err := kvtx.GetBatch(ctx, r.tx, countKeys)
+		if err != nil {
+			return err
+		}
+		for i := range unlisted {
+			if !hasCount[i] {
+				r.pushedUnborn = true
+				continue
+			}
+			holders, _, err := decodeHolders(counts[i])
+			if err != nil {
+				return err
+			}
+			r.pushedUnborn = r.pushedUnborn || holders == 1
+		}
+	} else {
+		for _, key := range unlisted {
+			holders, _, err := r.holders(ctx, key)
+			if err != nil {
+				return err
+			}
+			r.pushedUnborn = r.pushedUnborn || holders == 1
+		}
+	}
+
+	// Push every owed unlisted block onto the settle front.
+	for _, key := range unlisted {
+		if err := r.addFront(ctx, key); err != nil {
 			return err
 		}
 	}

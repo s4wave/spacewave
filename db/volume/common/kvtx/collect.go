@@ -86,13 +86,18 @@ func (s collectorStore) UpkeepSliceBudget() time.Duration {
 // that adopts for hours shows its pass and how far it has come. One adoption
 // runs at a time, under adoptMu, which guards adoptLogged.
 func (s collectorStore) AdoptProgress(p block_gc.AdoptProgress) {
+	// Rate-limit progress logs to once per adoptLogInterval.
 	v, now := s.v, time.Now()
 	if v.le == nil || now.Sub(v.adoptLogged) < adoptLogInterval {
 		return
 	}
 	v.adoptLogged = now
+	phase := p.Phase.String()
+	if p.Clearing {
+		phase = "CLEAR"
+	}
 	v.le.
-		WithField("phase", p.Phase.String()).
+		WithField("phase", phase).
 		WithField("slices", p.Slices).
 		WithField("blocks", p.Blocks).
 		WithField("queued", p.Queued).
