@@ -66,6 +66,12 @@ func (a *ProviderAccount) SharedObjectBlockStoreID(sobjectID string) string {
 	return SobjectBlockStoreID(sobjectID)
 }
 
+// TransferCheckpointObjectStoreID returns the object store ID for transfer
+// checkpoints on this local account.
+func (a *ProviderAccount) TransferCheckpointObjectStoreID() string {
+	return SobjectObjectStoreID(a.GetProviderID(), a.GetAccountID())
+}
+
 // SobjectObjectStorePrefix returns the object store prefix under which every
 // key of the shared object with the given id lives. Ids are DNS labels, so the
 // prefix holds no other object's keys.

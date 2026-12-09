@@ -64,3 +64,15 @@ func SessionObjectStoreID(accountID string) string {
 func AccountStateCacheID(accountID string) string {
 	return ProviderIDPrefix + accountID + "/account-state"
 }
+
+// TransferCheckpointObjectStoreID returns the object store ID for transfer
+// checkpoints on a cloud account.
+func TransferCheckpointObjectStoreID(accountID string) string {
+	return ProviderIDPrefix + accountID + "/transfer-checkpoint"
+}
+
+// TransferCheckpointObjectStoreID returns the object store ID for transfer
+// checkpoints on this cloud account.
+func (a *ProviderAccount) TransferCheckpointObjectStoreID() string {
+	return TransferCheckpointObjectStoreID(a.accountID)
+}

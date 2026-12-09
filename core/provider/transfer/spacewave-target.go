@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 
+	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/bstore"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
@@ -22,23 +23,40 @@ type SpacewaveTransferTarget struct {
 	providerID string
 	// accountID identifies the account in transferred references.
 	accountID string
+	// b mounts the target session object store during identity migration.
+	b bus.Bus
 }
 
 // NewSpacewaveTransferTarget creates a new SpacewaveTransferTarget.
 func NewSpacewaveTransferTarget(
 	account *provider_spacewave.ProviderAccount,
 	providerID, accountID string,
+	b bus.Bus,
 ) *SpacewaveTransferTarget {
 	return &SpacewaveTransferTarget{
 		account:    account,
 		providerID: providerID,
 		accountID:  accountID,
+		b:          b,
 	}
 }
 
 // GetVolume returns the Volume whose identity this endpoint transfers.
 func (t *SpacewaveTransferTarget) GetVolume() volume.Volume {
 	return t.account.GetVolume()
+}
+
+// TransferKeypair re-encrypts auto-unlock session keys on the cloud account
+// volume to match source's peer key, then copies source's peer keypair onto
+// the cloud account volume.
+func (t *SpacewaveTransferTarget) TransferKeypair(ctx context.Context, source volume.Volume) error {
+	return RekeyAutoUnlockSessions(
+		ctx,
+		t.b,
+		provider_spacewave.SessionObjectStoreID(t.accountID),
+		source,
+		t.account.GetVolume(),
+	)
 }
 
 // GetBlockStore returns the block store ops for writing blocks to the target.

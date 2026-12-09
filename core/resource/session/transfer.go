@@ -178,12 +178,6 @@ func (r *SessionResource) StartTransfer(
 		return nil, errors.Wrap(err, "build transfer target")
 	}
 
-	// Refuse Migrate to a cloud account: copying the source key over the
-	// account volume's peer key would lock its stored session key.
-	if _, cloud := target.(*provider_transfer.SpacewaveTransferTarget); cloud && mode == provider_transfer.TransferMode_TransferMode_MIGRATE {
-		return nil, errors.New("migrate to a cloud account is not supported")
-	}
-
 	// Build the checkpoint store on the source account.
 	checkpoint, err := buildCheckpointStore(ctx, r.b, srcEntry)
 	if err != nil {
@@ -210,8 +204,16 @@ func (r *SessionResource) StartTransfer(
 		if srcVol == nil || tgtVol == nil {
 			return nil, errors.New("migrate needs source and target volumes")
 		}
-		copyIdentity = func(ctx context.Context) error {
-			return provider_transfer.TransferKeypair(ctx, srcVol, tgtVol)
+		if rekeyer, ok := target.(interface {
+			TransferKeypair(context.Context, volume.Volume) error
+		}); ok {
+			copyIdentity = func(ctx context.Context) error {
+				return rekeyer.TransferKeypair(ctx, srcVol)
+			}
+		} else {
+			copyIdentity = func(ctx context.Context) error {
+				return provider_transfer.TransferKeypair(ctx, srcVol, tgtVol)
+			}
 		}
 	}
 
@@ -413,18 +415,15 @@ func (r *SessionResource) GetTransferStatus(
 		}
 	}
 
-	// Check for a checkpoint from an interrupted transfer on the current
-	// session.
-	// Only local providers support checkpoints.
-	localAcc, ok := r.session.GetProviderAccount().(*provider_local.ProviderAccount)
-	if !ok {
+	// Check for a checkpoint from an interrupted transfer on the current session.
+	cpAcc, ok := r.session.GetProviderAccount().(transferCheckpointAccount)
+	if !ok || cpAcc.GetVolume() == nil {
 		return &s4wave_session.GetTransferStatusResponse{}, nil
 	}
 
-	// Open the checkpoint store for this local account.
-	provRef := r.session.GetSessionRef().GetProviderResourceRef()
-	objStoreID := provider_local.SobjectObjectStoreID(provRef.GetProviderId(), provRef.GetProviderAccountId())
-	volID := localAcc.GetVolume().GetID()
+	// Open the checkpoint store for this account.
+	objStoreID := cpAcc.TransferCheckpointObjectStoreID()
+	volID := cpAcc.GetVolume().GetID()
 	cpStore := provider_transfer.NewObjectStoreCheckpointLazy(r.b, objStoreID, volID)
 
 	// Return no checkpoint when none is stored.
@@ -464,7 +463,7 @@ func buildTransferSource(
 		return src, src, nil
 	case *provider_spacewave.ProviderAccount:
 		src := provider_transfer.NewSpacewaveTransferSource(acc, provID, accountID, b)
-		return src, nil, nil
+		return src, src, nil
 	default:
 		return nil, nil, errors.New("unsupported provider type for transfer source")
 	}
@@ -501,10 +500,17 @@ func buildTransferTarget(
 		if !s4wave_provider_spacewave.BillingStatusFromString(subStatus).IsWriteAllowed() {
 			return nil, errors.Errorf("target cloud account subscription is %q: an active subscription is required to transfer data", subStatus)
 		}
-		return provider_transfer.NewSpacewaveTransferTarget(acc, provID, accountID), nil
+		return provider_transfer.NewSpacewaveTransferTarget(acc, provID, accountID, b), nil
 	default:
 		return nil, errors.New("unsupported provider type for transfer target")
 	}
+}
+
+// transferCheckpointAccount exposes the account volume and object store ID
+// for durable transfer checkpoints across local and cloud accounts.
+type transferCheckpointAccount interface {
+	GetVolume() volume.Volume
+	TransferCheckpointObjectStoreID() string
 }
 
 // buildCheckpointStore creates a CheckpointStore from a session entry.
@@ -525,17 +531,12 @@ func buildCheckpointStore(
 	}
 	defer provAccRef.Release()
 
-	// Build a checkpoint store for the account type.
-	switch acc := provAcc.(type) {
-	case *provider_local.ProviderAccount:
-		objStoreID := provider_local.SobjectObjectStoreID(provID, accountID)
-		volID := acc.GetVolume().GetID()
-		return provider_transfer.NewObjectStoreCheckpointLazy(b, objStoreID, volID), nil
-	case *provider_spacewave.ProviderAccount:
+	// Build a checkpoint store for any account that exposes a local volume.
+	cpAcc, ok := provAcc.(transferCheckpointAccount)
+	if !ok || cpAcc.GetVolume() == nil {
 		return nil, nil
-	default:
-		return nil, errors.New("unsupported provider type for checkpoint")
 	}
+	return provider_transfer.NewObjectStoreCheckpointLazy(b, cpAcc.TransferCheckpointObjectStoreID(), cpAcc.GetVolume().GetID()), nil
 }
 
 // transferOwnerKey returns the key of the peer that owns the transferred

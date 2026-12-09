@@ -109,7 +109,7 @@ func TestCloudTransferSourceEmptyList(t *testing.T) {
 func buildTestTransferTarget(t *testing.T, srvURL string) *provider_transfer.SpacewaveTransferTarget {
 	t.Helper()
 	acc := provider_spacewave.NewTestProviderAccount(t, srvURL)
-	return provider_transfer.NewSpacewaveTransferTarget(acc, "spacewave", "test-account")
+	return provider_transfer.NewSpacewaveTransferTarget(acc, "spacewave", "test-account", nil)
 }
 
 // TestCloudTransferTarget verifies that the spacewave transfer target creates

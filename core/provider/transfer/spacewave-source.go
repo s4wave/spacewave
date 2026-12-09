@@ -91,5 +91,18 @@ func (s *SpacewaveTransferSource) GetBlockStore(ctx context.Context, ref *sobjec
 	return bs, rel, nil
 }
 
+// DeleteSharedObject deletes a shared object from the source cloud account.
+func (s *SpacewaveTransferSource) DeleteSharedObject(ctx context.Context, soID string) error {
+	return s.account.DeleteSharedObject(ctx, soID)
+}
+
+// DeleteVolume deletes the source cloud account's local storage volume.
+func (s *SpacewaveTransferSource) DeleteVolume(ctx context.Context) error {
+	return s.account.GetVolume().Delete()
+}
+
 // _ verifies the endpoint contracts.
-var _ TransferSource = (*SpacewaveTransferSource)(nil)
+var (
+	_ TransferSource = (*SpacewaveTransferSource)(nil)
+	_ CleanupSource  = (*SpacewaveTransferSource)(nil)
+)
