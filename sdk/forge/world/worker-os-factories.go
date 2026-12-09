@@ -9,6 +9,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	sandbox_bwrap "github.com/s4wave/spacewave/forge/sandbox/bwrap"
+	sandbox_kvmqemu "github.com/s4wave/spacewave/forge/sandbox/kvmqemu"
 	sandbox_s4fsns "github.com/s4wave/spacewave/forge/sandbox/s4fsns"
 	os_image_build "github.com/s4wave/spacewave/os/image/build"
 	os_image_sign "github.com/s4wave/spacewave/os/image/sign"
@@ -37,5 +38,6 @@ func newHostSandboxRegistry(
 		ctx,
 		sandbox_bwrap.NewRuntime("", consent),
 		sandbox_s4fsns.NewRuntime("", consent),
+		sandbox_kvmqemu.NewRuntime("", consent, nil),
 	)
 }

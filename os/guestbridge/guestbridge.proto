@@ -1,0 +1,155 @@
+syntax = "proto3";
+package os.guestbridge;
+
+option go_package = "github.com/s4wave/spacewave/os/guestbridge;guestbridge";
+
+// TerminalFrameKind identifies the payload carried by one AttachTerminal
+// stream frame over GuestBridge.
+enum TerminalFrameKind {
+  // TERMINAL_FRAME_KIND_UNKNOWN is unset and rejected by the bridge.
+  TERMINAL_FRAME_KIND_UNKNOWN = 0;
+  // TERMINAL_FRAME_KIND_OPEN starts a guest PTY or console session with the
+  // requested command, environment, working directory, and initial size.
+  TERMINAL_FRAME_KIND_OPEN = 1;
+  // TERMINAL_FRAME_KIND_READY confirms that the guest PTY is attached.
+  TERMINAL_FRAME_KIND_READY = 2;
+  // TERMINAL_FRAME_KIND_INPUT carries raw input bytes from host to guest PTY.
+  TERMINAL_FRAME_KIND_INPUT = 3;
+  // TERMINAL_FRAME_KIND_OUTPUT carries raw output bytes from guest PTY to host.
+  TERMINAL_FRAME_KIND_OUTPUT = 4;
+  // TERMINAL_FRAME_KIND_RESIZE updates the guest PTY window dimensions.
+  TERMINAL_FRAME_KIND_RESIZE = 5;
+  // TERMINAL_FRAME_KIND_CLOSE requests a clean terminal shutdown.
+  TERMINAL_FRAME_KIND_CLOSE = 6;
+  // TERMINAL_FRAME_KIND_EXIT reports the terminal process exit code.
+  TERMINAL_FRAME_KIND_EXIT = 7;
+  // TERMINAL_FRAME_KIND_ERROR reports a terminal stream failure message.
+  TERMINAL_FRAME_KIND_ERROR = 8;
+}
+
+// PingRequest probes liveness and supported services on one GuestBridge peer.
+message PingRequest {
+  // Nonce is an optional caller-chosen correlation token echoed back verbatim.
+  string nonce = 1;
+}
+
+// PingResponse reports the GuestBridge server identity and active capabilities.
+message PingResponse {
+  // Nonce echoes the request correlation token.
+  string nonce = 1;
+  // ProtocolVersion identifies the GuestBridge protocol revision.
+  string protocol_version = 2;
+  // Capabilities lists enabled bridge services, such as "exec", "terminal",
+  // "space-rpc", and future Phase 3 "ui-inspect".
+  repeated string capabilities = 3;
+  // GuestPid is the process ID of the running GuestBridge daemon inside the
+  // sandbox.
+  int32 guest_pid = 4;
+}
+
+// ExecRequest launches one command inside the sandbox guest without SSH.
+message ExecRequest {
+  // Argv is the executable and its arguments. Argv[0] is required.
+  repeated string argv = 1;
+  // Env supplies explicit KEY=VALUE environment entries for the command.
+  map<string, string> env = 2;
+  // Workdir sets the working directory inside the guest; defaults to "/".
+  string workdir = 3;
+  // Stdin optionally supplies initial standard input bytes before closing EOF.
+  bytes stdin = 4;
+}
+
+// ExecEvent streams command output chunks and the terminal exit status.
+message ExecEvent {
+  // Payload selects whether this event carries stdout, stderr, or exit state.
+  oneof payload {
+    // Stdout carries a chunk of standard output bytes.
+    bytes stdout = 1;
+    // Stderr carries a chunk of standard error bytes.
+    bytes stderr = 2;
+    // Exit carries the final process exit status.
+    ExecExit exit = 3;
+  }
+}
+
+// ExecExit reports the terminal exit status of an Exec command.
+message ExecExit {
+  // ExitCode is the numeric process exit status (0 indicates success).
+  int32 exit_code = 1;
+  // ErrorMessage records any launch or signal failure detail.
+  string error_message = 2;
+}
+
+// TerminalOpen configures a new interactive guest PTY session.
+message TerminalOpen {
+  // Command is the executable and arguments to run; empty starts the default
+  // guest shell.
+  repeated string command = 1;
+  // Env supplies explicit KEY=VALUE entries for the terminal process.
+  map<string, string> env = 2;
+  // Workdir sets the initial working directory for the terminal process.
+  string workdir = 3;
+  // Cols is the initial terminal column count.
+  uint32 cols = 4;
+  // Rows is the initial terminal row count.
+  uint32 rows = 5;
+}
+
+// TerminalFrame carries one bidirectional control or I/O message on an
+// interactive AttachTerminal stream.
+message TerminalFrame {
+  // Kind identifies which fields of this frame apply.
+  TerminalFrameKind kind = 1;
+  // Open carries session launch parameters when Kind is
+  // TERMINAL_FRAME_KIND_OPEN.
+  TerminalOpen open = 2;
+  // Data carries raw PTY input or output bytes for INPUT and OUTPUT frames.
+  bytes data = 3;
+  // Cols carries the updated column count for RESIZE frames.
+  uint32 cols = 4;
+  // Rows carries the updated row count for RESIZE frames.
+  uint32 rows = 5;
+  // ExitCode carries the process exit code for EXIT frames.
+  int32 exit_code = 6;
+  // ErrorMessage carries the failure description for ERROR frames.
+  string error_message = 7;
+}
+
+// SpaceRPCRequest forwards one capability-scoped spacewave CLI RPC to a single
+// designated Space without exposing host account keys to the guest.
+message SpaceRPCRequest {
+  // SpaceId identifies the target Space; must match the sandbox's single
+  // allowed Space scope.
+  string space_id = 1;
+  // ServiceId identifies the target starpc service name.
+  string service_id = 2;
+  // MethodId identifies the target starpc method name.
+  string method_id = 3;
+  // Payload carries the binary protobuf request body.
+  bytes payload = 4;
+}
+
+// SpaceRPCResponse returns the binary response from the scoped Space RPC.
+message SpaceRPCResponse {
+  // Payload carries the binary protobuf response body.
+  bytes payload = 1;
+  // ErrorMessage carries a refusal or RPC error when the call failed.
+  string error_message = 2;
+}
+
+// GuestBridgeService multiplexes console/exec and scoped Space RPC forwarding
+// over one persistent muxed virtio-vsock or private Unix socket connection
+// with zero SSH and zero host account keys in the guest.
+service GuestBridgeService {
+  // Ping checks bridge liveness and returns advertised capabilities.
+  rpc Ping(PingRequest) returns (PingResponse);
+  // Exec runs one command inside the guest and streams stdout, stderr, and exit
+  // status.
+  rpc Exec(ExecRequest) returns (stream ExecEvent);
+  // AttachTerminal opens a bidirectional interactive PTY stream bridging into
+  // spacewave/terminal and SandboxRuntime.Attach.
+  rpc AttachTerminal(stream TerminalFrame) returns (stream TerminalFrame);
+  // ForwardSpaceRPC forwards one capability-scoped Space RPC to the sandbox's
+  // single designated Space, rejecting out-of-scope Space IDs.
+  rpc ForwardSpaceRPC(SpaceRPCRequest) returns (SpaceRPCResponse);
+}
