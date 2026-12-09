@@ -64,4 +64,25 @@ describe('CanvasContextMenu real interactions', () => {
     await user.click(screen.getByText('Add Text Node Here'))
     expect(onAddText).toHaveBeenCalledTimes(1)
   })
+
+  it('disables add object when object insertion is unavailable', () => {
+    render(
+      <CanvasContextMenu
+        state={{ position: { x: 10, y: 20 } }}
+        canAddObject={false}
+        onClose={vi.fn()}
+        onPaste={vi.fn()}
+        onAddText={vi.fn()}
+        onAddObject={vi.fn()}
+        onFitView={vi.fn()}
+        onZoomReset={vi.fn()}
+        onSelectAll={vi.fn()}
+      />,
+    )
+
+    const item = screen.getByRole('menuitem', {
+      name: /add object to canvas/i,
+    })
+    expect(item.getAttribute('aria-disabled')).toBe('true')
+  })
 })
