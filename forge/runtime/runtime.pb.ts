@@ -346,6 +346,11 @@ export interface WorkerCapacity {
    * whose card left the host until its reservation credits it.
    */
   reservedCardIds?: string[]
+  /**
+   * ActiveRuntimeReservations counts live non-placement runtime reservations
+   * currently debited on this Worker, maintained in O(1) on debit and credit.
+   */
+  activeRuntimeReservations?: number
 }
 
 export const WorkerCapacity: MessageType<WorkerCapacity> =
@@ -367,6 +372,7 @@ export const WorkerCapacity: MessageType<WorkerCapacity> =
       [13, 'owner_state', 14, 0, CapacityOwnerState_Enum],
       [14, 'cards', 11, 1, GraphicsCard.codec],
       [15, 'reserved_card_ids', 9, 1],
+      [16, 'active_runtime_reservations', 13],
     ],
   )
 

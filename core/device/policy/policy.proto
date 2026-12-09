@@ -21,6 +21,20 @@ message DevicePolicy {
   // this Device runs. A Space a session merely lists places nothing here until
   // the operator adds it.
   repeated ServedSpace served_space = 4;
+  // FillPolicy controls whether this Device accepts low-priority background
+  // fill work and caps its Forge Worker queue depth before fill pauses.
+  DeviceFillPolicy fill_policy = 5;
+}
+
+// DeviceFillPolicy is the daemon-local policy controlling whether this Device
+// accepts background fill work and its queue backpressure cap.
+message DeviceFillPolicy {
+  // FillEnabled reports whether this Device accepts background fill work.
+  // Defaults to false so interactive workstations stay undisturbed until opted in.
+  bool fill_enabled = 1;
+  // MaxFillQueueDepth caps active and queued Forge Worker jobs before background
+  // fill pauses on this Device. Zero uses DefaultMaxFillQueueDepth (2).
+  uint32 max_fill_queue_depth = 2;
 }
 
 // ServedSpace is the operator's choice to run one Space's Flowgraph nodes on

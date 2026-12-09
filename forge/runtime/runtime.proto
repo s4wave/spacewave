@@ -149,6 +149,9 @@ message WorkerCapacity {
   // record reserves only cards it offers. A DRAINING record may hold an id
   // whose card left the host until its reservation credits it.
   repeated string reserved_card_ids = 15;
+  // ActiveRuntimeReservations counts live non-placement runtime reservations
+  // currently debited on this Worker, maintained in O(1) on debit and credit.
+  uint32 active_runtime_reservations = 16;
 }
 
 // Reservation records a generation-fenced capacity grant. Runtime custody
