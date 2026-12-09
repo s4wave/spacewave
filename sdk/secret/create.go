@@ -139,7 +139,7 @@ func CreateSecretObject(
 	}
 	nestedID := opts.NestedSharedObjectId
 	if nestedID == "" {
-		nestedID = "secret-" + sobject.NewSOOperationLocalID()
+		nestedID = sobject.NewSOOperationLocalID()
 	}
 
 	// Create the nested SharedObject and store the first payload version.
