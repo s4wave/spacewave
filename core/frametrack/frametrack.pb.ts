@@ -82,7 +82,7 @@ export const PictureFormat: MessageType<PictureFormat> =
  */
 export interface Input {
   /**
-   * Event is the pointer or key event in delivery order.
+   * Event is the pointer, key, pacing ACK, or display resize event in delivery order.
    *
    * @generated from oneof s4wave.frametrack.Input.event
    */
@@ -90,12 +90,16 @@ export interface Input {
     | { value?: undefined; case: undefined }
     | { value: PointerInput; case: 'pointer' }
     | { value: KeyInput; case: 'key' }
+    | { value: FrameAck; case: 'ack' }
+    | { value: DisplayResize; case: 'resize' }
 }
 
 export const Input: MessageType<Input> =
   /* @__PURE__ */ createMessageType<Input>('s4wave.frametrack.Input', () => [
     [1, 'pointer', 11, 0, PointerInput.codec, 'event'],
     [2, 'key', 11, 0, KeyInput.codec, 'event'],
+    [3, 'ack', 11, 0, FrameAck.codec, 'event'],
+    [4, 'resize', 11, 0, DisplayResize.codec, 'event'],
   ])
 
 /**
@@ -164,13 +168,133 @@ export const KeyInput: MessageType<KeyInput> =
   )
 
 /**
- * FrameEvent relays an open subscription and its pictures to a viewer.
+ * FrameAck reports that the viewer drew or superseded one frame, carrying how
+ * long the frame waited in the viewer so the producer can bound in-flight
+ * latency and adapt bitrate/FPS.
+ *
+ * @generated from message s4wave.frametrack.FrameAck
+ */
+export interface FrameAck {
+  /**
+   * GroupSequence identifies the frame's picture group.
+   */
+  groupSequence?: bigint
+  /**
+   * FrameSequence identifies the frame within its stream.
+   */
+  frameSequence?: bigint
+  /**
+   * ViewerWaitUs is the time in microseconds between frame arrival and draw/drop.
+   */
+  viewerWaitUs?: number
+  /**
+   * Dropped is true when the viewer superseded this frame with a newer one.
+   */
+  dropped?: boolean
+}
+
+export const FrameAck: MessageType<FrameAck> =
+  /* @__PURE__ */ createMessageType<FrameAck>(
+    's4wave.frametrack.FrameAck',
+    () => [
+      [1, 'group_sequence', 4],
+      [2, 'frame_sequence', 4],
+      [3, 'viewer_wait_us', 13],
+      [4, 'dropped', 8],
+    ],
+  )
+
+/**
+ * DisplayResize asks a virtual display source to resize its virtual output to
+ * match the viewer pane's physical resolution and HiDPI scale factor.
+ *
+ * @generated from message s4wave.frametrack.DisplayResize
+ */
+export interface DisplayResize {
+  /**
+   * Width is the desired output width in physical pixels (even, H.264-aligned).
+   */
+  width?: number
+  /**
+   * Height is the desired output height in physical pixels (even, H.264-aligned).
+   */
+  height?: number
+  /**
+   * ScaleMilli is the display scale factor in thousandths (for example, 2000 for 2x HiDPI).
+   */
+  scaleMilli?: number
+}
+
+export const DisplayResize: MessageType<DisplayResize> =
+  /* @__PURE__ */ createMessageType<DisplayResize>(
+    's4wave.frametrack.DisplayResize',
+    () => [
+      [1, 'width', 13],
+      [2, 'height', 13],
+      [3, 'scale_milli', 13],
+    ],
+  )
+
+/**
+ * CursorImage carries a separate cursor-plane bitmap and hotspot whenever the
+ * guest cursor shape changes, so viewers render the cursor locally at 0 ms lag
+ * without baking it into the video stream.
+ *
+ * @generated from message s4wave.frametrack.CursorImage
+ */
+export interface CursorImage {
+  /**
+   * Width is the cursor bitmap width in pixels (at most 256).
+   */
+  width?: number
+  /**
+   * Height is the cursor bitmap height in pixels (at most 256).
+   */
+  height?: number
+  /**
+   * HotspotX is the horizontal active pixel offset inside the cursor bitmap.
+   */
+  hotspotX?: number
+  /**
+   * HotspotY is the vertical active pixel offset inside the cursor bitmap.
+   */
+  hotspotY?: number
+  /**
+   * Rgba holds straight-alpha RGBA8888 pixels (width * height * 4 bytes).
+   */
+  rgba?: Uint8Array
+  /**
+   * Hidden hides the cursor over the canvas when true.
+   */
+  hidden?: boolean
+  /**
+   * SystemDefault restores the viewer's native OS pointer when true.
+   */
+  systemDefault?: boolean
+}
+
+export const CursorImage: MessageType<CursorImage> =
+  /* @__PURE__ */ createMessageType<CursorImage>(
+    's4wave.frametrack.CursorImage',
+    () => [
+      [1, 'width', 13],
+      [2, 'height', 13],
+      [3, 'hotspot_x', 13],
+      [4, 'hotspot_y', 13],
+      [5, 'rgba', 12],
+      [6, 'hidden', 8],
+      [7, 'system_default', 8],
+    ],
+  )
+
+/**
+ * FrameEvent relays an open subscription, coded pictures, and cursor-plane updates.
  *
  * @generated from message s4wave.frametrack.FrameEvent
  */
 export interface FrameEvent {
   /**
-   * State reports the accepted subscription or the next coded picture.
+   * State reports the accepted subscription, next coded picture, or cursor change.
    *
    * @generated from oneof s4wave.frametrack.FrameEvent.state
    */
@@ -178,6 +302,7 @@ export interface FrameEvent {
     | { value?: undefined; case: undefined }
     | { value: Opened; case: 'opened' }
     | { value: FramePacket; case: 'frame' }
+    | { value: CursorImage; case: 'cursor' }
 }
 
 export const FrameEvent: MessageType<FrameEvent> =
@@ -186,6 +311,7 @@ export const FrameEvent: MessageType<FrameEvent> =
     () => [
       [1, 'opened', 11, 0, Opened.codec, 'state'],
       [2, 'frame', 11, 0, FramePacket.codec, 'state'],
+      [3, 'cursor', 11, 0, CursorImage.codec, 'state'],
     ],
   )
 
@@ -208,6 +334,10 @@ export interface FramePacket {
    * it zero and belong to the last keyframe's group.
    */
   groupSequence?: bigint
+  /**
+   * FrameSequence monotonically identifies this frame for closed-loop FrameAck pacing.
+   */
+  frameSequence?: bigint
 }
 
 export const FramePacket: MessageType<FramePacket> =
@@ -217,5 +347,6 @@ export const FramePacket: MessageType<FramePacket> =
       [1, 'format', 11, 0, PictureFormat.codec],
       [2, 'frame', 11, 0, Frame.codec],
       [3, 'group_sequence', 4],
+      [4, 'frame_sequence', 4],
     ],
   )

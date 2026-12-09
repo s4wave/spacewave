@@ -1559,7 +1559,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/frametrack": {
-          "hash": "b41bc36bf4c539cd7307b5d02f658c872119a73640cdba4f63997831389eac30",
+          "hash": "b1d7874035741ae9dae088eef5758019a5704e675788d0fd970317d984126477",
           "generatedFiles": [
             "core/frametrack/frametrack.pb.go",
             "core/frametrack/frametrack.pb.ts"
@@ -2787,7 +2787,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/store/kvtx": {
-          "hash": "08fb471c877aa8c00c354d649a452c3ee76d36169440eae3faad4e68a218f07e",
+          "hash": "21be3ded7790aa10be37609a645f9d6ca5afcf4c9ba5ab7db66a72f1233541f0",
           "generatedFiles": [
             "db/store/kvtx/kvtx.pb.go",
             "db/store/kvtx/kvtx.pb.ts"
