@@ -38,8 +38,10 @@ ShownActions ==
          IF hasCheckpoint THEN {"boot", "restore"} ELSE {"boot"}
     [] phase = "waiting_device" -> {"cancel"}
     [] phase = "booting" -> {"stop"}
-    [] phase = "running_watch" -> {"take_control", "snapshot", "stop"}
-    [] phase = "running_control" -> {"release_control", "snapshot", "stop"}
+    [] phase = "running_watch" ->
+         IF hasCheckpoint THEN {"take_control", "snapshot", "restore", "stop"} ELSE {"take_control", "snapshot", "stop"}
+    [] phase = "running_control" ->
+         IF hasCheckpoint THEN {"release_control", "snapshot", "restore", "stop"} ELSE {"release_control", "snapshot", "stop"}
     [] phase = "snapshotting" -> {"stop"}
     [] phase = "abi_mismatch" -> {"cold_boot_disk", "cancel"}
     [] phase = "failed" ->
@@ -50,8 +52,10 @@ AllowedActions ==
          IF hasCheckpoint THEN {"boot", "restore"} ELSE {"boot"}
     [] phase = "waiting_device" -> {"cancel"}
     [] phase = "booting" -> {"stop"}
-    [] phase = "running_watch" -> {"take_control", "snapshot", "stop"}
-    [] phase = "running_control" -> {"release_control", "snapshot", "stop"}
+    [] phase = "running_watch" ->
+         IF hasCheckpoint THEN {"take_control", "snapshot", "restore", "stop"} ELSE {"take_control", "snapshot", "stop"}
+    [] phase = "running_control" ->
+         IF hasCheckpoint THEN {"release_control", "snapshot", "restore", "stop"} ELSE {"release_control", "snapshot", "stop"}
     [] phase = "snapshotting" -> {"stop"}
     [] phase = "abi_mismatch" -> {"cold_boot_disk", "cancel"}
     [] phase = "failed" ->
