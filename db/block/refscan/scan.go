@@ -287,13 +287,13 @@ func scanHash(b []byte) (hash.HashType, []byte, bool) {
 	typ := hash.HashType(b[1])
 	digest := b[4:]
 
-	// Accept only a digest of the type's length.
+	// Accept only block-store hash types of the type's digest length. SHA-1
+	// is used only for Git object IDs (HashType_SHA1), never for Spacewave
+	// block refs.
 	var want int
 	switch typ {
 	case hash.HashType_HashType_SHA256, hash.HashType_HashType_BLAKE3:
 		want = 32
-	case hash.HashType_HashType_SHA1:
-		want = 20
 	default:
 		return 0, nil, false
 	}

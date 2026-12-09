@@ -8,6 +8,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/net/hash"
 )
 
@@ -104,8 +105,11 @@ type ListRebuild struct {
 
 // pendingList is one block Verify or Undecodable queued.
 type pendingList struct {
-	// entry holds the block's ref and decoded refs.
+	// entry holds the block's ref and decoded walk refs.
 	entry *block.PutBatchEntry
+	// held holds the decoded held-only refs (such as cross-bucket ObjectRef
+	// roots) recorded in kindHeld on format 13 stores.
+	held []*block.BlockRef
 	// named holds the hashes the block's bytes name, which vouch for a
 	// stored child the decoded refs lack, as dropsChild describes.
 	named []*block.BlockRef
@@ -162,7 +166,17 @@ func (r *ListRebuild) VerifyAs(ctx context.Context, ref *block.BlockRef, refs []
 // from being refused for a stored child the bytes name and the decoded refs
 // lack, as dropsChild states.
 func (r *ListRebuild) VerifyNamedAs(ctx context.Context, ref *block.BlockRef, refs, named []*block.BlockRef, typ string) error {
-	return r.queue(ctx, pendingList{entry: &block.PutBatchEntry{Ref: ref, Refs: refs}, named: named, typ: typ})
+	return r.VerifyEdgesAs(ctx, ref, refs, nil, named, typ)
+}
+
+// VerifyEdgesAs is VerifyNamedAs with held, the block's decoded held-only
+// references (such as cross-bucket ObjectRef roots). On format 13 stores,
+// edges in held \ (refs ∪ named) are recorded in kindHeld with listMarkHeld
+// and kept in the kindChildren union, demoting pre-format-13 walk edges to
+// held-only (DemoteHeld) so unrefScan can convert absent held-only children
+// to kindForeign. On format 12 stores, held joins the union list like refs.
+func (r *ListRebuild) VerifyEdgesAs(ctx context.Context, ref *block.BlockRef, refs, held, named []*block.BlockRef, typ string) error {
+	return r.queue(ctx, pendingList{entry: &block.PutBatchEntry{Ref: ref, Refs: refs}, held: held, named: named, typ: typ})
 }
 
 // Undecodable records that the walker reached ref, as the type typ records, and
@@ -222,7 +236,7 @@ func (r *ListRebuild) flush(ctx context.Context) error {
 		err := r.store.View(ctx, func(rec *Records) error {
 			var err error
 			res = r.res.samples()
-			_, _, n, err = r.apply(ctx, rec, &res, false, sliceClock{})
+			_, _, n, err = r.apply(ctx, rec, nil, &res, false, sliceClock{})
 			return err
 		})
 		return r.added(ctx, res, n, err)
@@ -232,7 +246,7 @@ func (r *ListRebuild) flush(ctx context.Context) error {
 	for len(r.pending) != 0 {
 		var res ListRebuildResult
 		var n int
-		err := updateUpkeep(block.WithBackground(ctx), r.store, func(rec *Records, _ block.StoreOps) error {
+		err := updateUpkeep(block.WithBackground(ctx), r.store, func(rec *Records, blocks block.StoreOps) error {
 			// Refuse a Volume an adoption is counting or the settle flipped.
 			clk := startClock(r.budget)
 			res, n = r.res.samples(), 0
@@ -246,7 +260,7 @@ func (r *ListRebuild) flush(ctx context.Context) error {
 
 			// Verify the slice's blocks, then log the gained children's
 			// ups, or record a recount the counts owe.
-			rewrote, ups, handled, err := r.apply(ctx, rec, &res, true, clk)
+			rewrote, ups, handled, err := r.apply(ctx, rec, blocks, &res, true, clk)
 			if err != nil {
 				return err
 			}
@@ -307,7 +321,7 @@ func logRebuilt(ctx context.Context, rec *Records, state *LivenessState, ups [][
 // decoding walk wrote from the block's content, keeps its mark and children,
 // and an unmarked list stays where it is, on the front and run while held,
 // with every child it records.
-func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildResult, write bool, clk sliceClock) (bool, [][]byte, int, error) {
+func (r *ListRebuild) apply(ctx context.Context, rec *Records, blocks block.StoreOps, res *ListRebuildResult, write bool, clk sliceClock) (bool, [][]byte, int, error) {
 	var rewrote bool
 	var ups [][]byte
 	for i, p := range r.pending {
@@ -316,12 +330,23 @@ func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildR
 			return rewrote, ups, i, nil
 		}
 
-		// Hold each named block, which EncodeChildren dedups against refs.
+		// Preserve walk refs (plus named hashes) separate from held-only refs
+		// for format 13 kindHeld, while comparing the full union against any
+		// existing marked list.
+		walkRefs := p.entry.Refs
 		if len(p.named) != 0 {
-			p.entry = &block.PutBatchEntry{Ref: p.entry.Ref, Refs: append(slices.Clip(p.entry.Refs), p.named...)}
+			walkRefs = append(slices.Clip(walkRefs), p.named...)
+		}
+		allRefs := walkRefs
+		if len(p.held) != 0 {
+			allRefs = append(slices.Clip(allRefs), p.held...)
+		}
+		allPending := p
+		if len(p.named) != 0 || len(p.held) != 0 {
+			allPending.entry = &block.PutBatchEntry{Ref: p.entry.Ref, Refs: allRefs}
 		}
 
-		// Read the list, and compare a marked one with the refs.
+		// Read the list, and compare a marked one with the full decoded refs.
 		key := BlockKey(p.entry.Ref)
 		value, listed, err := rec.tx.Get(ctx, rec.key(kindChildren, key))
 		if err != nil {
@@ -330,7 +355,7 @@ func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildR
 		marked := listed && listMarked(value)
 		var lacking bool
 		if marked {
-			if lacking, err = res.compareMarked(p, value); err != nil {
+			if lacking, err = res.compareMarked(allPending, value); err != nil {
 				return false, nil, 0, err
 			}
 		}
@@ -340,17 +365,28 @@ func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildR
 			continue
 		}
 
-		// A current marked list already references every decoded child.
+		// A current marked list already references every decoded child, unless
+		// format 13 needs to update kindHeld (demoting held-only edges or
+		// promoting walk edges out of kindHeld).
 		if marked && !lacking {
-			continue
+			if !rec.HeldFormat() || (len(p.held) == 0 && !listHasHeldMark(value)) {
+				continue
+			}
+			needsHeld, err := needsHeldUpdate(ctx, rec, key, value, walkRefs, p.held)
+			if err != nil {
+				return false, nil, 0, err
+			}
+			if !needsHeld {
+				continue
+			}
 		}
 
 		// Write the list, or on a dry run judge it.
 		var verdict listVerdict
 		if write {
-			verdict, ups, err = verifyOne(ctx, rec, p, value, listed, ups)
+			verdict, ups, err = verifyOne(ctx, rec, blocks, p, walkRefs, value, listed, ups)
 		} else {
-			verdict, err = judgeList(value, listed, p)
+			verdict, err = judgeList(value, listed, allPending)
 		}
 		if err != nil {
 			return false, nil, 0, err
@@ -368,6 +404,38 @@ func (r *ListRebuild) apply(ctx context.Context, rec *Records, res *ListRebuildR
 		}
 	}
 	return rewrote, ups, len(r.pending), nil
+}
+
+// needsHeldUpdate reports whether a current marked list at key needs its format
+// 13 kindHeld sidecar updated: either adding held-only edges from held \
+// walkRefs or promoting edges now in walkRefs out of kindHeld.
+func needsHeldUpdate(ctx context.Context, rec *Records, key, value []byte, walkRefs, held []*block.BlockRef) (bool, error) {
+	// Compute heldOnly = held \ walkRefs.
+	walkPacked := EncodeChildren(walkRefs)
+	heldOnly, err := subtractChildren(EncodeChildren(held), walkPacked)
+	if err != nil {
+		return false, err
+	}
+	if !listHasHeldMark(value) {
+		return len(heldOnly) != 0, nil
+	}
+
+	// Read the current kindHeld sidecar and check for demotions or promotions.
+	oldHeld, found, err := rec.tx.Get(ctx, rec.key(kindHeld, key))
+	if err != nil {
+		return false, err
+	}
+	if len(heldOnly) != 0 && (!found || !containsChildren(oldHeld, heldOnly)) {
+		return true, nil
+	}
+	if !found || len(oldHeld) == 0 || len(walkPacked) == 0 {
+		return false, nil
+	}
+	remaining, err := subtractChildren(oldHeld, walkPacked)
+	if err != nil {
+		return false, err
+	}
+	return !bytes.Equal(remaining, oldHeld), nil
 }
 
 // judgeList returns what verifyOne would do with a list value, listed or
@@ -400,63 +468,157 @@ func judgeList(value []byte, listed bool, p pendingList) (listVerdict, error) {
 // is listed: a missing list from the refs, a listed one, unverified or a
 // marked one that lacks a child, as the union, as mergeList describes. An
 // unverified list that dropsChild refuses is not written. A marked list is
-// past the front, so it takes the union whatever else it references. A missing list is written whether or not the
-// Volume stores the bytes, and ends the block's hole record, since the list now
-// holds its children. The audit walk counts such a block as ListedAbsent, the
-// refill's input. A refused list is left as it was, unverified and on the
-// front. It appends to ups the children the written list gained, every
-// child of a missing one, unless the block is a released park, whose list
-// holds nothing until its unpark revives it.
-func verifyOne(ctx context.Context, rec *Records, p pendingList, value []byte, listed bool, ups [][]byte) (listVerdict, [][]byte, error) {
-	// Write a missing list from the refs, or merge a listed one.
-	key, encoded := BlockKey(p.entry.Ref), EncodeChildren(p.entry.Refs)
+// past the front, so it takes the union whatever else it references. A missing
+// list is written whether or not the Volume stores the bytes, and ends the
+// block's hole record, since the list now holds its children. The audit walk
+// counts such a block as ListedAbsent, the refill's input. A refused list is
+// left as it was, unverified and on the front. On format 13 stores, verifyOne
+// also maintains kindHeld with listMarkHeld for held-only edges (DemoteHeld),
+// writes kindHoleNamer for any hole/pending child in the marked list
+// (HoleNamersComplete), and pushes only stored held-only children via
+// pushHeldOwed so absent held-only children stay eligible for kindForeign. It
+// appends to ups the children the written list gained, every child of a
+// missing one, unless the block is a released park, whose list holds nothing
+// until its unpark revives it.
+func verifyOne(
+	ctx context.Context,
+	rec *Records,
+	blocks block.StoreOps,
+	p pendingList,
+	walkRefs []*block.BlockRef,
+	value []byte,
+	listed bool,
+	ups [][]byte,
+) (listVerdict, [][]byte, error) {
+	// Encode walk, held, and combined decoded refs.
+	key := BlockKey(p.entry.Ref)
+	walkEncoded := EncodeChildren(walkRefs)
+	heldEncoded := EncodeChildren(p.held)
+	decodedAll, err := unionChildren(walkEncoded, heldEncoded)
+	if err != nil {
+		return listVerified, ups, err
+	}
+
+	// Compute the full union and verify an unverified stored list does not
+	// drop any child outside decodedAll and named.
 	var packed []byte
 	verdict := listRewritten
 	if !listed {
-		packed = encoded
-		if err := rec.tx.Set(ctx, rec.key(kindChildren, key), markList(packed)); err != nil {
-			return listVerified, ups, err
-		}
+		packed = decodedAll
 		if err := rec.tx.Delete(ctx, rec.key(kindHole, key)); err != nil {
 			return listVerified, ups, err
 		}
-		if err := rec.deleteHoleNamers(ctx, key); err != nil {
+		if err := rec.revokeUnowedAtBirth(ctx, key); err != nil {
 			return listVerified, ups, err
 		}
 	} else {
+		old := listKeys(value)
 		if !listMarked(value) {
-			drops, err := dropsChild(listKeys(value), encoded, p.named)
+			drops, err := dropsChild(old, decodedAll, p.named)
 			if err != nil || drops {
 				return listDropped, ups, err
 			}
 		}
-		var gained bool
-		var err error
-		packed, gained, err = rec.mergeList(ctx, key, value, encoded)
+		packed, err = unionChildren(old, decodedAll)
 		if err != nil {
 			return listVerified, ups, err
 		}
-		if !gained {
+		if bytes.Equal(packed, old) {
 			verdict = listVerified
 		}
 	}
 
-	// Gather the gained children a holding list gives a holder.
-	if verdict == listRewritten {
-		released, err := rec.releasedPark(ctx, key)
+	// On format 13, compute the held-only sidecar (oldHeld ∪ heldEncoded) \
+	// walkEncoded and write listMarkHeld + kindHeld when non-empty.
+	var oldHeld, newHeld []byte
+	if rec.HeldFormat() {
+		if listed && listHasHeldMark(value) {
+			val, found, err := rec.tx.Get(ctx, rec.key(kindHeld, key))
+			if err != nil {
+				return listVerified, ups, err
+			}
+			if found && len(val) != 0 {
+				oldHeld = val
+			}
+		}
+		combinedHeld, err := unionChildren(oldHeld, heldEncoded)
 		if err != nil {
 			return listVerified, ups, err
 		}
-		if !released {
-			ups, err = appendGained(ups, listKeys(value), packed)
+		if len(combinedHeld) != 0 {
+			newHeld, err = subtractChildren(combinedHeld, walkEncoded)
 			if err != nil {
 				return listVerified, ups, err
 			}
 		}
 	}
 
-	// Keep the front invariant.
-	return verdict, ups, rec.markedYoung(ctx, key, packed, nil)
+	// Write the marked child list and format 13 kindHeld sidecar.
+	if rec.HeldFormat() && len(newHeld) != 0 {
+		if err := rec.tx.Set(ctx, rec.key(kindHeld, key), newHeld); err != nil {
+			return listVerified, ups, err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindChildren, key), append(bytes.Clone(listMarkHeld), packed...)); err != nil {
+			return listVerified, ups, err
+		}
+		if !containsChildren(oldHeld, newHeld) {
+			rec.demotedHeld = true
+		}
+	} else {
+		if rec.HeldFormat() {
+			if err := rec.tx.Delete(ctx, rec.key(kindHeld, key)); err != nil {
+				return listVerified, ups, err
+			}
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindChildren, key), markList(packed)); err != nil {
+			return listVerified, ups, err
+		}
+	}
+
+	// Record format 13 hole namers for any child that is already a hole or
+	// pending so single-transaction write-off sees this marked list.
+	if rec.HeldFormat() && len(packed) != 0 {
+		if err := rec.putHoleNamersForOld(ctx, key, packed); err != nil {
+			return listVerified, ups, err
+		}
+	}
+
+	// Check whether key is a released park (whose list holds nothing until
+	// unpark revives it), then gather gained children for holding lists.
+	var released bool
+	if verdict == listRewritten || (rec.HeldFormat() && len(newHeld) != 0) {
+		var err error
+		released, err = rec.releasedPark(ctx, key)
+		if err != nil {
+			return listVerified, ups, err
+		}
+	}
+	if verdict == listRewritten && !released {
+		ups, err = appendGained(ups, listKeys(value), packed)
+		if err != nil {
+			return listVerified, ups, err
+		}
+	}
+
+	// Keep the front and Foreign invariants: walk children go through
+	// markedYoung, and format 13 held-only children of holding lists go
+	// through pushHeldOwed.
+	walkPacked := packed
+	if rec.HeldFormat() && len(newHeld) != 0 {
+		walkPacked, err = subtractChildren(packed, newHeld)
+		if err != nil {
+			return listVerified, ups, err
+		}
+	}
+	if err := rec.markedYoung(ctx, key, walkPacked, nil); err != nil {
+		return verdict, ups, err
+	}
+	if rec.HeldFormat() && len(newHeld) != 0 && !released {
+		if err := rec.pushHeldOwed(ctx, blocks, newHeld); err != nil {
+			return verdict, ups, err
+		}
+	}
+	return verdict, ups, nil
 }
 
 // Finish writes the pending lists and reports the blocks the front still
@@ -482,6 +644,49 @@ func (r *ListRebuild) Finish(ctx context.Context) (ListRebuildResult, error) {
 		return nil
 	})
 	return r.res, err
+}
+
+// MarkedBatch reports which blocks in refs already carry the current verifier
+// mark on their stored kindChildren record, read in one batched snapshot.
+func (r *ListRebuild) MarkedBatch(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
+	// Return early on an empty request.
+	out := make([]bool, len(refs))
+	if len(refs) == 0 {
+		return out, nil
+	}
+
+	// Read all kindChildren records in one batched snapshot.
+	err := r.store.View(ctx, func(rec *Records) error {
+		// Build the liveness child list keys and fetch them in one batch.
+		keys := make([][]byte, len(refs))
+		for i, ref := range refs {
+			keys[i] = rec.key(kindChildren, BlockKey(ref))
+		}
+		vals, found, err := kvtx.GetBatch(ctx, rec.tx, keys)
+		if err != nil {
+			return err
+		}
+
+		// Record which entries carry the current verifier mark.
+		for i := range refs {
+			if found[i] && listMarked(vals[i]) {
+				out[i] = true
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// HasFront reports whether the settle front currently holds at least one entry.
+func (r *ListRebuild) HasFront(ctx context.Context) (bool, error) {
+	var has bool
+	err := r.store.View(ctx, func(rec *Records) error {
+		var err error
+		has, err = rec.anyKey(ctx, rec.key(kindFront))
+		return err
+	})
+	return has, err
 }
 
 // EachFront calls visit with each block on the front, in key order. It reads

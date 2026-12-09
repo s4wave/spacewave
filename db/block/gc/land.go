@@ -1240,7 +1240,7 @@ func (l *lander) markStoredHeld(ctx context.Context, key, value []byte, entry *b
 	}
 
 	// Record hole namers for old children that are already holes or pending,
-	// log ups for gained children, and keep the front invariant.
+	// log ups for gained children, and keep the front and Foreign invariants.
 	if err := l.rec.putHoleNamersForOld(ctx, key, old); err != nil {
 		return err
 	}
@@ -1249,7 +1249,10 @@ func (l *lander) markStoredHeld(ctx context.Context, key, value []byte, entry *b
 			return err
 		}
 	}
-	return l.rec.markedYoung(ctx, key, allUnion, nil)
+	if err := l.rec.markedYoung(ctx, key, walkUnion, nil); err != nil {
+		return err
+	}
+	return l.rec.pushHeldOwed(ctx, l.blocks, heldOnly)
 }
 
 // putHoleNamersForOld writes kindHoleNamer for any child in the packed key list

@@ -98,3 +98,28 @@ func TestVerify(t *testing.T) {
 		})
 	}
 }
+
+// TestHitsIgnoresSHA1 verifies that Hits ignores Git-only HashType_SHA1 hashes
+// while still reporting SHA-256 and BLAKE3 block refs.
+func TestHitsIgnoresSHA1(t *testing.T) {
+	// Build a protobuf message holding one SHA-1 hash and one SHA-256 BlockRef.
+	sha1Ref := block.NewBlockRef(hash.NewHash(hash.HashType_HashType_SHA1, bytes.Repeat([]byte{0x11}, 20)))
+	sha256Ref := block.NewBlockRef(hash.NewHash(hash.HashType_HashType_SHA256, bytes.Repeat([]byte{0x22}, 32)))
+	b1, err := sha1Ref.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b2, err := sha256Ref.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var msg []byte
+	msg = append(append(msg, 1<<3|2, byte(len(b1))), b1...)
+	msg = append(append(msg, 2<<3|2, byte(len(b2))), b2...)
+
+	// Hits must report only the SHA-256 ref.
+	hits, ok := Hits(msg)
+	if !ok || len(hits) != 1 || !hits[0].Ref.EqualsRef(sha256Ref) {
+		t.Fatalf("Hits = (%v, %v), want only SHA-256 ref", hits, ok)
+	}
+}

@@ -227,6 +227,95 @@ func (r *Records) pushChildren(ctx context.Context, packed []byte, skip func(key
 	return nil
 }
 
+// pushHeldOwed preserves the format 13 settle front and Foreign invariants for
+// held-only children when their parent list is marked while Open: a stored
+// unverified or stored unlisted child joins the front, whereas an absent
+// held-only child never joins the front — if it is already on the front its
+// unreferenced-scan mark is cleared (LandHeld), otherwise it keeps or gains
+// kindForeign unless a hole, pending, or peer record already classifies it.
+func (r *Records) pushHeldOwed(ctx context.Context, blocks block.StoreOps, packed []byte) error {
+	// Skip when not on format 13 or no held-only children exist.
+	if !r.heldFormat || len(packed) == 0 {
+		return nil
+	}
+
+	// Check each held-only child's list and presence state.
+	for len(packed) != 0 {
+		key, ok := nextBlockKey(packed)
+		if !ok {
+			return errBadBlockKey
+		}
+		packed = packed[len(key):]
+
+		listed, marked, err := r.listState(ctx, key)
+		if err != nil || marked {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		if listed {
+			if err := r.addFront(ctx, key); err != nil {
+				return err
+			}
+			continue
+		}
+
+		// For an unlisted held-only child, check whether bytes exist locally.
+		var stored bool
+		if blocks != nil {
+			ref, _, err := ParseBlockKey(key)
+			if err != nil {
+				return err
+			}
+			stored, err = blocks.GetBlockExists(ctx, ref)
+			if err != nil {
+				return err
+			}
+		}
+		if stored {
+			if err := r.tx.Set(ctx, r.key(kindUnmarked, key), nil); err != nil {
+				return err
+			}
+			if err := r.addFront(ctx, key); err != nil {
+				return err
+			}
+			continue
+		}
+
+		// An absent held-only child clears any unrefScan mark when already on
+		// the front, or records kindForeign when unclassified.
+		fronted, err := r.tx.Exists(ctx, r.key(kindFront, key))
+		if err != nil {
+			return err
+		}
+		if fronted {
+			if err := r.tx.Set(ctx, r.key(kindFront, key), nil); err != nil {
+				return err
+			}
+			r.demotedHeld = true
+			continue
+		}
+		classified := false
+		for _, kind := range []byte{kindHole, kindPending, kindPeer, kindForeign} {
+			has, err := r.tx.Exists(ctx, r.key(kind, key))
+			if err != nil {
+				return err
+			}
+			if has {
+				classified = true
+				break
+			}
+		}
+		if !classified {
+			if err := r.tx.Set(ctx, r.key(kindForeign, key), nil); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // markedYoung finishes a write that marked the list of the block at key,
 // packed its children, while the generation is Open: the block leaves the
 // front, and the run unless the free parked it, as Records.park describes,
@@ -680,19 +769,22 @@ func (c *Collector) clearHoles(ctx context.Context) error {
 func (c *Collector) scanFront(ctx context.Context, state *LivenessState, past func() bool, res *CollectResult) (bool, error) {
 	// Skip an idle front no event woke.
 	cursor, adoptAt := state.GetUpCursor(), state.GetAdoptAtUnixMilli()
-	woke := c.frontWoke || c.unbornPush.Load() || (c.frontWake != 0 && cursor >= c.frontWake)
+	demoted := c.heldDemoted.Load()
+	woke := c.frontWoke || c.unbornPush.Load() || demoted || (c.frontWake != 0 && cursor >= c.frontWake)
 	if c.frontIdle && !woke && adoptAt == c.frontAdoptAt {
 		return false, nil
 	}
 
 	// Start a scan at the head, from which each event counts again. A new
-	// adoption counted every holder, so the reference scan's findings lapse.
+	// adoption counted every holder and a held-edge demotion may turn a cached
+	// walk-referenced entry into Foreign, so both lapse unrefScan's cache.
 	if c.frontIdle || c.front.key == nil {
-		if adoptAt != c.frontAdoptAt {
+		if adoptAt != c.frontAdoptAt || demoted {
 			c.unref.forget()
 		}
 		c.frontIdle, c.frontWake, c.frontWoke, c.frontAdoptAt = false, 0, false, adoptAt
 		c.unbornPush.Store(false)
+		c.heldDemoted.Store(false)
 		c.front = frontPos{}
 	}
 	more, err := viewSlices(ctx, c, c.update, &c.front, past, &c.page, func(rec *Records, page *keyPage, from frontPos) error {

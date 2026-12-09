@@ -420,6 +420,12 @@ type Records struct {
 	// pushedUnborn reports that a write in the transaction pushed onto the
 	// front a block without a list at one holder.
 	pushedUnborn bool
+	// pushedFront reports that a write in the transaction pushed onto the
+	// front via addFront.
+	pushedFront bool
+	// demotedHeld reports that a write in the transaction demoted an edge into
+	// format 13 kindHeld or cleared a front scan token on a held-only child.
+	demotedHeld bool
 	// genKnown reports that gen holds the Volume's generation as the
 	// transaction sees it, read from the state, written with it, or told by
 	// AssumeSettled.
@@ -535,6 +541,21 @@ func (r *Records) Unadopted() bool {
 // netting event follows such a push.
 func (r *Records) PushedUnborn() bool {
 	return r.pushedUnborn
+}
+
+// PushedFront reports whether a write in the transaction added or refreshed a
+// settle front entry via addFront, so the Volume's online front prover knows
+// to wake from idle.
+func (r *Records) PushedFront() bool {
+	return r.pushedFront
+}
+
+// DemotedHeld reports whether a write in the transaction demoted a held-only
+// edge into format 13 kindHeld or cleared a front scan token on an absent
+// held-only child, so the collector knows to invalidate cached walk findings
+// and re-scan the front.
+func (r *Records) DemotedHeld() bool {
+	return r.demotedHeld
 }
 
 // key returns prefix, kind and the parts concatenated.
@@ -661,13 +682,20 @@ func (r *Records) ScanChildren(ctx context.Context, fn func(ref *block.BlockRef,
 // gets the key after prefix and a reader of the value, so a scan that needs
 // only keys reads no value. Both are valid only during the call.
 func (r *Records) scan(ctx context.Context, prefix, from []byte, fn func(key []byte, value func() ([]byte, error)) (bool, error)) error {
-	// Seek from, then walk the records under prefix.
+	// Seek from, then walk the records under prefix, checking cancellation
+	// periodically so long scans stop promptly on shutdown.
 	it := r.tx.Iterate(ctx, prefix, true, false)
 	defer it.Close()
 	if err := it.Seek(append(bytes.Clone(prefix), from...)); err != nil {
 		return err
 	}
+	var steps uint32
 	for ; it.Valid(); it.Next() {
+		if steps++; steps&0xff == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
 		more, err := fn(it.Key()[len(prefix):], it.Value)
 		if err != nil || !more {
 			return err
@@ -1151,14 +1179,20 @@ func (r *Records) dequeueZeros(ctx context.Context, keys [][]byte, refuseParked 
 		return false, err
 	}
 
-	// Find the keys at zero, refusing a parked one when asked.
+	// Find the keys at zero or carrying a queued format 13 revocation, refusing
+	// a parked one when asked.
 	type zero struct {
-		key  []byte
-		ripe uint64
+		key        []byte
+		ripe       uint64
+		clearCount bool
 	}
 	var zeros []zero
 	for i, key := range keys {
 		if !found[i] {
+			continue
+		}
+		if revRipe, ok := decodeRevokeRecord(values[i]); ok {
+			zeros = append(zeros, zero{key: key, ripe: revRipe, clearCount: true})
 			continue
 		}
 		holders, ripe, err := decodeHolders(values[i])
@@ -1177,10 +1211,16 @@ func (r *Records) dequeueZeros(ctx context.Context, keys [][]byte, refuseParked 
 		zeros = append(zeros, zero{key: key, ripe: ripe})
 	}
 
-	// Take each off the queue.
+	// Take each off the queue and cancel any format 13 revocation count record
+	// so the block stays at its implied 1 holder until the logged up nets.
 	for _, z := range zeros {
 		if err := r.tx.Delete(ctx, r.queueKey(z.ripe, z.key)); err != nil {
 			return false, err
+		}
+		if z.clearCount {
+			if err := r.tx.Delete(ctx, r.key(kindCount, z.key)); err != nil {
+				return false, err
+			}
 		}
 	}
 	return true, nil
@@ -1457,7 +1497,8 @@ func (r *Records) runIncomplete(ctx context.Context) (bool, error) {
 // on an entry already there. On format 13 it also clears kindForeign so a
 // walk push never coexists with a Foreign record.
 func (r *Records) addFront(ctx context.Context, key []byte) error {
-	// Raise the add revision and clear any stale Foreign record on format 13.
+	// Raise the add revision, clear any stale Foreign record on format 13,
+	// and mark the transaction as having touched the settle front.
 	if err := r.raiseAddRev(ctx); err != nil {
 		return err
 	}
@@ -1466,6 +1507,7 @@ func (r *Records) addFront(ctx context.Context, key []byte) error {
 			return err
 		}
 	}
+	r.pushedFront = true
 	return r.tx.Set(ctx, r.key(kindFront, key), nil)
 }
 

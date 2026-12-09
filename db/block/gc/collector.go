@@ -233,6 +233,10 @@ type Collector struct {
 	// last front scan started pushed a block without a list at one holder,
 	// as NoteUnbornPush describes. It ends the idle. Any goroutine sets it.
 	unbornPush atomic.Bool
+	// heldDemoted reports that a transaction committed since the current or
+	// last front scan started demoted an edge into format 13 kindHeld,
+	// invalidating cached walk-referenced candidates and waking an idle front.
+	heldDemoted atomic.Bool
 	// unref is the reference scan over the unborn front entries at one
 	// holder that the front scan kept.
 	unref unrefScan
@@ -828,6 +832,16 @@ func eachSlice[P any](
 func (c *Collector) NoteUnbornPush() {
 	if !c.opts.KeepUnreferenced {
 		c.unbornPush.Store(true)
+	}
+}
+
+// NoteHeldDemoted tells the collector that a committed transaction demoted an
+// edge into format 13 kindHeld, as Records.DemotedHeld reports, so the next
+// front scan drops cached walk-referenced candidates and rescans the front for
+// Foreign conversion. Any goroutine may call it.
+func (c *Collector) NoteHeldDemoted() {
+	if !c.opts.KeepUnreferenced {
+		c.heldDemoted.Store(true)
 	}
 }
 

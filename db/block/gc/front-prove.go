@@ -5,6 +5,7 @@ import (
 	"context"
 	"runtime"
 	"sync/atomic"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -27,6 +28,13 @@ const frontProofMaxWorkers = 8
 // describes. The proven list is listed plus every named hash, as
 // ListRebuild.VerifyNamedAs describes.
 type ProveFunc func(ctx context.Context, ref *block.BlockRef, data []byte, listed []*block.BlockRef, hasList bool) (named []*block.BlockRef, ok bool, err error)
+
+// FrontWalkFunc advances one bounded slice (up to budget) of a typed graph
+// walk into rebuild, proving lists that blind AEAD byte-proving cannot decode
+// (such as unencrypted gzip manifests/blobs, plain-proto root blocks, or
+// per-object transforms) and demoting held-only edges on format 13.
+// FrontProof.Next is non-nil while more walk work remains in this pass.
+type FrontWalkFunc func(ctx context.Context, rebuild *ListRebuild, budget time.Duration) (FrontProof, error)
 
 // StoredBlockReader reads a block the Volume stores, with its list.
 type StoredBlockReader interface {

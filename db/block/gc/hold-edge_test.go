@@ -606,5 +606,292 @@ func TestUnrefScanNotPreemptedByFrontWake(t *testing.T) {
 	}
 }
 
+// TestMarkStoredHeldKeepsAbsentHeldForeign verifies that marking a copied
+// parent with an absent HeldRefs child on format 13 keeps kindForeign and does
+// not push the absent held-only child back onto kindFront.
+func TestMarkStoredHeldKeepsAbsentHeldForeign(t *testing.T) {
+	// Put parent as a copied entry with walk child w, then mark it from content
+	// with absent held-only child h.
+	ctx := t.Context()
+	st := newHeldTestStore()
+	parent, err := block.BuildBlockRef([]byte("mark-stored-held-parent"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	walk, err := block.BuildBlockRef([]byte("mark-stored-held-walk"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := block.BuildBlockRef([]byte("mark-stored-held-foreign"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		state := &LivenessState{
+			Adoption:                   Adoption_ADOPTION_ADOPTED,
+			AdoptAtUnixMilli:           time.Now().Add(-time.Hour).UnixMilli(),
+			Generation:                 Generation_GENERATION_OPEN,
+			GenerationVerifierRevision: ListVerifierRevision,
+			Frees:                      true,
+			OpenEpoch:                  1,
+			HeldUpgrade:                &HeldUpgrade{Done: true, Generation: Generation_GENERATION_OPEN},
+		}
+		if err := rec.SetState(ctx, state); err != nil {
+			return err
+		}
+		if _, _, err := blocks.PutBlock(ctx, []byte("mark-stored-held-walk"), nil); err != nil {
+			return err
+		}
+		if err := rec.PutChildren(ctx, walk, nil); err != nil {
+			return err
+		}
+		if _, _, err := blocks.PutBlock(ctx, []byte("mark-stored-held-parent"), nil); err != nil {
+			return err
+		}
+		return rec.putCopied(ctx, parent, []*block.BlockRef{walk})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Land parent from content with HeldRefs=[held] on format 13.
+	err = st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		_, err := Land(ctx, rec, blocks, time.Now(), []*block.PutBatchEntry{{
+			Ref:       parent,
+			Data:      []byte("mark-stored-held-parent"),
+			Refs:      []*block.BlockRef{walk},
+			HeldRefs:  []*block.BlockRef{held},
+			RefsKnown: true,
+		}}, PutHold{}, BucketRoots{BucketID: "b"})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("Land: %v", err)
+	}
+
+	// Absent held child must have kindForeign and stay off kindFront.
+	err = st.View(ctx, func(rec *Records) error {
+		hkey := BlockKey(held)
+		hasForeign, err := rec.tx.Exists(ctx, rec.key(kindForeign, hkey))
+		if err != nil || !hasForeign {
+			t.Fatalf("expected kindForeign on absent held child, has=%v err=%v", hasForeign, err)
+		}
+		hasFront, err := rec.tx.Exists(ctx, rec.key(kindFront, hkey))
+		if err != nil || hasFront {
+			t.Fatalf("expected absent held child off kindFront, has=%v err=%v", hasFront, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestVerifyEdgesAsDemotesHeldAndWritesHoleNamer verifies that VerifyEdgesAs
+// on format 13 records kindHeld with listMarkHeld (demoting an already-marked
+// list), writes kindHoleNamer for recorded hole children, and lets unrefScan
+// convert the demoted absent held-only child to kindForeign.
+func TestVerifyEdgesAsDemotesHeldAndWritesHoleNamer(t *testing.T) {
+	// Set up an Open format 13 store with a pre-format-13 marked parent naming
+	// a recorded hole and an absent cross-bucket child on the front.
+	ctx := t.Context()
+	st := newHeldTestStore()
+	parent, err := block.BuildBlockRef([]byte("demote-parent"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hole, err := block.BuildBlockRef([]byte("demote-hole"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := block.BuildBlockRef([]byte("demote-foreign"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fkey, hkey, pkey := BlockKey(foreign), BlockKey(hole), BlockKey(parent)
+	err = st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		state := &LivenessState{
+			Adoption:                   Adoption_ADOPTION_ADOPTED,
+			AdoptAtUnixMilli:           time.Now().Add(-time.Hour).UnixMilli(),
+			Generation:                 Generation_GENERATION_OPEN,
+			GenerationVerifierRevision: ListVerifierRevision,
+			Frees:                      true,
+			OpenEpoch:                  1,
+			HeldUpgrade:                &HeldUpgrade{Done: true, Generation: Generation_GENERATION_OPEN},
+		}
+		if err := rec.SetState(ctx, state); err != nil {
+			return err
+		}
+		if err := rec.PutChildren(ctx, parent, []*block.BlockRef{hole, foreign}); err != nil {
+			return err
+		}
+		if err := rec.SetRoot(ctx, "b", "r", heldRootEntry(pkey, "")); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindUnmarked, runComplete), listMark); err != nil {
+			return err
+		}
+		if err := rec.addHole(ctx, hkey); err != nil {
+			return err
+		}
+		if err := rec.SetHolders(ctx, foreign, 2, 0); err != nil {
+			return err
+		}
+		return rec.addFront(ctx, fkey)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Run Collector before VerifyEdgesAs so unrefScan caches foreign in held
+	// and frontIdle becomes true, then demote and notify the same Collector.
+	col := NewCollector(st, CollectorOptions{Frees: true, Grace: time.Millisecond})
+	for range 10 {
+		res, err := col.Collect(ctx)
+		if err != nil {
+			t.Fatalf("pre-demote Collect: %v", err)
+		}
+		if res.ForeignConverted != 0 {
+			t.Fatalf("pre-demote ForeignConverted = %d, want 0", res.ForeignConverted)
+		}
+		if !res.More {
+			break
+		}
+	}
+
+	// VerifyEdgesAs demotes foreign to kindHeld and records kindHoleNamer for hole.
+	rb, err := OpenListRebuild(ctx, st)
+	if err != nil {
+		t.Fatalf("OpenListRebuild: %v", err)
+	}
+	if err := rb.VerifyEdgesAs(ctx, parent, []*block.BlockRef{hole}, []*block.BlockRef{foreign}, nil, "test"); err != nil {
+		t.Fatalf("VerifyEdgesAs: %v", err)
+	}
+	if _, err := rb.Flush(ctx); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
+	col.NoteHeldDemoted()
+	err = st.View(ctx, func(rec *Records) error {
+		edges, found, err := rec.GetEdges(ctx, parent)
+		if err != nil || !found {
+			t.Fatalf("GetEdges: found=%v err=%v", found, err)
+		}
+		if len(edges.Walk) != 1 || !edges.Walk[0].EqualsRef(hole) || len(edges.Held) != 1 || !edges.Held[0].EqualsRef(foreign) {
+			t.Fatalf("GetEdges = %+v, want Walk=[hole] Held=[foreign]", edges)
+		}
+		hasNamer, err := rec.tx.Exists(ctx, rec.key(kindHoleNamer, hkey, pkey))
+		if err != nil || !hasNamer {
+			t.Fatalf("expected kindHoleNamer for hole, has=%v err=%v", hasNamer, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Re-run the same Collector: NoteHeldDemoted must invalidate unref.held
+	// and wake frontIdle so foreign converts to kindForeign and pops.
+	var converted uint64
+	for range 10 {
+		res, err := col.Collect(ctx)
+		if err != nil {
+			t.Fatalf("Collect: %v", err)
+		}
+		converted += res.ForeignConverted
+		if !res.More {
+			break
+		}
+	}
+	if converted != 1 {
+		t.Fatalf("ForeignConverted = %d, want 1", converted)
+	}
+
+	// Promote foreign back out of kindHeld into Walk via VerifyEdgesAs and
+	// verify kindHeld and kindForeign are both cleared.
+	if err := rb.VerifyEdgesAs(ctx, parent, []*block.BlockRef{hole, foreign}, nil, nil, "test"); err != nil {
+		t.Fatalf("promote VerifyEdgesAs: %v", err)
+	}
+	if _, err := rb.Flush(ctx); err != nil {
+		t.Fatalf("promote Flush: %v", err)
+	}
+	err = st.View(ctx, func(rec *Records) error {
+		edges, found, err := rec.GetEdges(ctx, parent)
+		if err != nil || !found {
+			t.Fatalf("GetEdges after promote: found=%v err=%v", found, err)
+		}
+		if len(edges.Walk) != 2 || len(edges.Held) != 0 {
+			t.Fatalf("GetEdges after promote = %+v, want Walk=2 Held=0", edges)
+		}
+		hasForeign, err := rec.tx.Exists(ctx, rec.key(kindForeign, fkey))
+		if err != nil || hasForeign {
+			t.Fatalf("expected kindForeign cleared after promotion, has=%v err=%v", hasForeign, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify !listed VerifyEdgesAs revokes stale kindForeign/revocation on the
+	// newly listed block, and gaining a child cancels its queued revocation.
+	unlisted, err := block.BuildBlockRef([]byte("demote-unlisted"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gained, err := block.BuildBlockRef([]byte("demote-gained"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ukey, gkey := BlockKey(unlisted), BlockKey(gained)
+	err = st.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		if err := rec.tx.Set(ctx, rec.key(kindForeign, ukey), nil); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindCount, ukey), revokeRecord(3)); err != nil {
+			return err
+		}
+		if err := rec.enqueue(ctx, 3, ukey); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindForeign, gkey), nil); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindCount, gkey), revokeRecord(4)); err != nil {
+			return err
+		}
+		return rec.enqueue(ctx, 4, gkey)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rb.VerifyEdgesAs(ctx, unlisted, []*block.BlockRef{gained}, nil, nil, "test"); err != nil {
+		t.Fatalf("unlisted VerifyEdgesAs: %v", err)
+	}
+	if _, err := rb.Flush(ctx); err != nil {
+		t.Fatalf("unlisted Flush: %v", err)
+	}
+	err = st.View(ctx, func(rec *Records) error {
+		for _, check := range []struct {
+			name string
+			key  []byte
+		}{
+			{"unlisted kindForeign", rec.key(kindForeign, ukey)},
+			{"unlisted revoke queue", rec.queueKey(3, ukey)},
+			{"unlisted revoke count", rec.key(kindCount, ukey)},
+			{"gained revoke queue", rec.queueKey(4, gkey)},
+			{"gained revoke count", rec.key(kindCount, gkey)},
+		} {
+			has, err := rec.tx.Exists(ctx, check.key)
+			if err != nil || has {
+				t.Fatalf("%s still present: has=%v err=%v", check.name, has, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 var _ Store = (*heldTestStore)(nil)
 var _ kvtx.Store = (*store_inmem.Store)(nil)
