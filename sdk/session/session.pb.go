@@ -17,6 +17,7 @@ import (
 	timestamppb "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	settings "github.com/s4wave/spacewave/core/account/settings"
 	pairing "github.com/s4wave/spacewave/core/pairing"
+	provider "github.com/s4wave/spacewave/core/provider"
 	transfer "github.com/s4wave/spacewave/core/provider/transfer"
 	session "github.com/s4wave/spacewave/core/session"
 	sobject "github.com/s4wave/spacewave/core/sobject"
@@ -582,6 +583,9 @@ type GetSessionInfoResponse struct {
 	// messages. It equals peer_id except for a local account, whose volume peer
 	// signs for every Session of the account.
 	SigningPeerId string `protobuf:"bytes,5,opt,name=signing_peer_id,json=signingPeerId,proto3" json:"signingPeerId,omitempty"`
+	// Capabilities describes hosted and provider-scoped features supported by
+	// this session's provider.
+	Capabilities *provider.ProviderCapabilities `protobuf:"bytes,6,opt,name=capabilities,proto3" json:"capabilities,omitempty"`
 }
 
 func (x *GetSessionInfoResponse) Reset() {
@@ -623,6 +627,13 @@ func (x *GetSessionInfoResponse) GetSigningPeerId() string {
 		return x.SigningPeerId
 	}
 	return ""
+}
+
+func (x *GetSessionInfoResponse) GetCapabilities() *provider.ProviderCapabilities {
+	if x != nil {
+		return x.Capabilities
+	}
+	return nil
 }
 
 // SessionCryptoInfo contains session crypto identity and storage summary.
@@ -4717,6 +4728,7 @@ func (m *GetSessionInfoResponse) CloneVT() *GetSessionInfoResponse {
 	r.SigningPeerId = m.SigningPeerId
 	r.SessionRef = protobuf_go_lite.CloneVTValue(m.SessionRef)
 	r.CryptoInfo = protobuf_go_lite.CloneVTValue(m.CryptoInfo)
+	r.Capabilities = protobuf_go_lite.CloneVTValue(m.Capabilities)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -6965,6 +6977,9 @@ func (this *GetSessionInfoResponse) EqualVT(that *GetSessionInfoResponse) bool {
 		return false
 	}
 	if this.SigningPeerId != that.SigningPeerId {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Capabilities, that.Capabilities) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -10463,6 +10478,11 @@ func (x *GetSessionInfoResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("signingPeerId")
 		s.WriteString(x.SigningPeerId)
 	}
+	if x.Capabilities != nil || s.HasField("capabilities") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("capabilities")
+		x.Capabilities.MarshalProtoJSON(s.WithField("capabilities"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -10503,6 +10523,13 @@ func (x *GetSessionInfoResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "signing_peer_id", "signingPeerId":
 			s.AddField("signing_peer_id")
 			x.SigningPeerId = s.ReadString()
+		case "capabilities":
+			if s.ReadNil() {
+				x.Capabilities = nil
+				return
+			}
+			x.Capabilities = &provider.ProviderCapabilities{}
+			x.Capabilities.UnmarshalProtoJSON(s.WithField("capabilities", true))
 		}
 	})
 }
@@ -17550,6 +17577,16 @@ func (m *GetSessionInfoResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Capabilities != nil {
+		size, err := m.Capabilities.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x32
+	}
 	if len(m.SigningPeerId) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.SigningPeerId)
 		i--
@@ -23447,6 +23484,10 @@ func (m *GetSessionInfoResponse) SizeVT() (n int) {
 	}
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Username)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SigningPeerId)
+	if m.Capabilities != nil {
+		l = m.Capabilities.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -25233,6 +25274,10 @@ func (x *GetSessionInfoResponse) MarshalProtoText() string {
 	if x.SigningPeerId != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "signing_peer_id")
 		protobuf_go_lite.TextWriteString(&sb, x.SigningPeerId)
+	}
+	if x.Capabilities != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "capabilities")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Capabilities)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -28324,6 +28369,21 @@ func (m *GetSessionInfoResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.SigningPeerId = v
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Capabilities", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Capabilities == nil {
+				m.Capabilities = &provider.ProviderCapabilities{}
+			}
+			if err := m.Capabilities.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

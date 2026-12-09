@@ -13,6 +13,7 @@ import (
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
 	timestamppb "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
+	provider "github.com/s4wave/spacewave/core/provider"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	session "github.com/s4wave/spacewave/core/session"
 	command "github.com/s4wave/spacewave/sdk/command"
@@ -147,6 +148,9 @@ type WatchAccountInfoResponse struct {
 	AuthThreshold uint32 `protobuf:"varint,4,opt,name=auth_threshold,json=authThreshold,proto3" json:"authThreshold,omitempty"`
 	// KeypairCount is the number of registered entity keypairs.
 	KeypairCount uint32 `protobuf:"varint,5,opt,name=keypair_count,json=keypairCount,proto3" json:"keypairCount,omitempty"`
+	// Capabilities describes hosted and provider-scoped features supported by
+	// this account's provider.
+	Capabilities *provider.ProviderCapabilities `protobuf:"bytes,6,opt,name=capabilities,proto3" json:"capabilities,omitempty"`
 }
 
 func (x *WatchAccountInfoResponse) Reset() {
@@ -188,6 +192,13 @@ func (x *WatchAccountInfoResponse) GetKeypairCount() uint32 {
 		return x.KeypairCount
 	}
 	return 0
+}
+
+func (x *WatchAccountInfoResponse) GetCapabilities() *provider.ProviderCapabilities {
+	if x != nil {
+		return x.Capabilities
+	}
+	return nil
 }
 
 // WatchKeybindingOverridesRequest is the request type for WatchKeybindingOverrides.
@@ -1577,6 +1588,7 @@ func (m *WatchAccountInfoResponse) CloneVT() *WatchAccountInfoResponse {
 	r.ProviderId = m.ProviderId
 	r.AuthThreshold = m.AuthThreshold
 	r.KeypairCount = m.KeypairCount
+	r.Capabilities = protobuf_go_lite.CloneVTValue(m.Capabilities)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -2434,6 +2446,9 @@ func (this *WatchAccountInfoResponse) EqualVT(that *WatchAccountInfoResponse) bo
 		return false
 	}
 	if this.KeypairCount != that.KeypairCount {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Capabilities, that.Capabilities) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -3679,6 +3694,11 @@ func (x *WatchAccountInfoResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("keypairCount")
 		s.WriteUint32(x.KeypairCount)
 	}
+	if x.Capabilities != nil || s.HasField("capabilities") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("capabilities")
+		x.Capabilities.MarshalProtoJSON(s.WithField("capabilities"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -3711,6 +3731,13 @@ func (x *WatchAccountInfoResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "keypair_count", "keypairCount":
 			s.AddField("keypair_count")
 			x.KeypairCount = s.ReadUint32()
+		case "capabilities":
+			if s.ReadNil() {
+				x.Capabilities = nil
+				return
+			}
+			x.Capabilities = &provider.ProviderCapabilities{}
+			x.Capabilities.UnmarshalProtoJSON(s.WithField("capabilities", true))
 		}
 	})
 }
@@ -6221,6 +6248,16 @@ func (m *WatchAccountInfoResponse) MarshalToSizedBufferVT(dAtA []byte) (int, err
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Capabilities != nil {
+		size, err := m.Capabilities.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x32
+	}
 	if m.KeypairCount != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.KeypairCount))
 		i--
@@ -8374,6 +8411,10 @@ func (m *WatchAccountInfoResponse) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ProviderId)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.AuthThreshold)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.KeypairCount)
+	if m.Capabilities != nil {
+		l = m.Capabilities.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -9058,6 +9099,10 @@ func (x *WatchAccountInfoResponse) MarshalProtoText() string {
 	if x.KeypairCount != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "keypair_count")
 		protobuf_go_lite.TextWriteUint(&sb, x.KeypairCount)
+	}
+	if x.Capabilities != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "capabilities")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Capabilities)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -10197,6 +10242,21 @@ func (m *WatchAccountInfoResponse) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Capabilities", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Capabilities == nil {
+				m.Capabilities = &provider.ProviderCapabilities{}
+			}
+			if err := m.Capabilities.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

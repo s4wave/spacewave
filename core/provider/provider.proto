@@ -9,6 +9,26 @@ message ProviderInfo {
   repeated ProviderFeature provider_features = 2;
 }
 
+// ProviderCapabilities describes the hosted and provider-scoped features
+// supported by an account's provider. Clients read these flags instead of
+// branching on provider_id strings.
+message ProviderCapabilities {
+  // HasHostedBilling is true when the provider manages hosted subscriptions
+  // and billing accounts.
+  bool has_hosted_billing = 1;
+  // HasOrganizations is true when the provider supports multi-user
+  // organizations.
+  bool has_organizations = 2;
+  // HasEmailAuth is true when the provider manages account emails and
+  // email-backed auth flows.
+  bool has_email_auth = 3;
+  // HasHostedRelay is true when the provider offers hosted relay transport.
+  bool has_hosted_relay = 4;
+  // HasPublicReadHosting is true when the provider can serve public-read
+  // Spaces over HTTP.
+  bool has_public_read_hosting = 5;
+}
+
 // ProviderFeature is a list of available provider features.
 enum ProviderFeature {
   // ProviderFeature_NONE is the zero value.

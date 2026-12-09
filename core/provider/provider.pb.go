@@ -151,6 +151,68 @@ func (x *ProviderInfo) GetProviderFeatures() []ProviderFeature {
 	return nil
 }
 
+// ProviderCapabilities describes the hosted and provider-scoped features
+// supported by an account's provider. Clients read these flags instead of
+// branching on provider_id strings.
+type ProviderCapabilities struct {
+	unknownFields []byte
+	// HasHostedBilling is true when the provider manages hosted subscriptions
+	// and billing accounts.
+	HasHostedBilling bool `protobuf:"varint,1,opt,name=has_hosted_billing,json=hasHostedBilling,proto3" json:"hasHostedBilling,omitempty"`
+	// HasOrganizations is true when the provider supports multi-user
+	// organizations.
+	HasOrganizations bool `protobuf:"varint,2,opt,name=has_organizations,json=hasOrganizations,proto3" json:"hasOrganizations,omitempty"`
+	// HasEmailAuth is true when the provider manages account emails and
+	// email-backed auth flows.
+	HasEmailAuth bool `protobuf:"varint,3,opt,name=has_email_auth,json=hasEmailAuth,proto3" json:"hasEmailAuth,omitempty"`
+	// HasHostedRelay is true when the provider offers hosted relay transport.
+	HasHostedRelay bool `protobuf:"varint,4,opt,name=has_hosted_relay,json=hasHostedRelay,proto3" json:"hasHostedRelay,omitempty"`
+	// HasPublicReadHosting is true when the provider can serve public-read
+	// Spaces over HTTP.
+	HasPublicReadHosting bool `protobuf:"varint,5,opt,name=has_public_read_hosting,json=hasPublicReadHosting,proto3" json:"hasPublicReadHosting,omitempty"`
+}
+
+func (x *ProviderCapabilities) Reset() {
+	*x = ProviderCapabilities{}
+}
+
+func (*ProviderCapabilities) ProtoMessage() {}
+
+func (x *ProviderCapabilities) GetHasHostedBilling() bool {
+	if x != nil {
+		return x.HasHostedBilling
+	}
+	return false
+}
+
+func (x *ProviderCapabilities) GetHasOrganizations() bool {
+	if x != nil {
+		return x.HasOrganizations
+	}
+	return false
+}
+
+func (x *ProviderCapabilities) GetHasEmailAuth() bool {
+	if x != nil {
+		return x.HasEmailAuth
+	}
+	return false
+}
+
+func (x *ProviderCapabilities) GetHasHostedRelay() bool {
+	if x != nil {
+		return x.HasHostedRelay
+	}
+	return false
+}
+
+func (x *ProviderCapabilities) GetHasPublicReadHosting() bool {
+	if x != nil {
+		return x.HasPublicReadHosting
+	}
+	return false
+}
+
 // ProviderFeatureMap is a mapping between ProviderFeature and provider ID.
 // This is used to specify which functionality is mapped to which provider.
 type ProviderFeatureMap struct {
@@ -441,6 +503,26 @@ func (m *ProviderInfo) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *ProviderCapabilities) CloneVT() *ProviderCapabilities {
+	if m == nil {
+		return (*ProviderCapabilities)(nil)
+	}
+	r := new(ProviderCapabilities)
+	r.HasHostedBilling = m.HasHostedBilling
+	r.HasOrganizations = m.HasOrganizations
+	r.HasEmailAuth = m.HasEmailAuth
+	r.HasHostedRelay = m.HasHostedRelay
+	r.HasPublicReadHosting = m.HasPublicReadHosting
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ProviderCapabilities) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *ProviderFeatureMap) CloneVT() *ProviderFeatureMap {
 	if m == nil {
 		return (*ProviderFeatureMap)(nil)
@@ -570,6 +652,38 @@ func (this *ProviderInfo) EqualVT(that *ProviderInfo) bool {
 
 func (this *ProviderInfo) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*ProviderInfo)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ProviderCapabilities) EqualVT(that *ProviderCapabilities) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.HasHostedBilling != that.HasHostedBilling {
+		return false
+	}
+	if this.HasOrganizations != that.HasOrganizations {
+		return false
+	}
+	if this.HasEmailAuth != that.HasEmailAuth {
+		return false
+	}
+	if this.HasHostedRelay != that.HasHostedRelay {
+		return false
+	}
+	if this.HasPublicReadHosting != that.HasPublicReadHosting {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ProviderCapabilities) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ProviderCapabilities)
 	if !ok {
 		return false
 	}
@@ -885,6 +999,80 @@ func (x *ProviderInfo) UnmarshalProtoJSON(s *json.UnmarshalState) {
 
 // UnmarshalJSON unmarshals the ProviderInfo from JSON.
 func (x *ProviderInfo) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ProviderCapabilities message to JSON.
+func (x *ProviderCapabilities) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.HasHostedBilling || s.HasField("hasHostedBilling") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hasHostedBilling")
+		s.WriteBool(x.HasHostedBilling)
+	}
+	if x.HasOrganizations || s.HasField("hasOrganizations") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hasOrganizations")
+		s.WriteBool(x.HasOrganizations)
+	}
+	if x.HasEmailAuth || s.HasField("hasEmailAuth") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hasEmailAuth")
+		s.WriteBool(x.HasEmailAuth)
+	}
+	if x.HasHostedRelay || s.HasField("hasHostedRelay") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hasHostedRelay")
+		s.WriteBool(x.HasHostedRelay)
+	}
+	if x.HasPublicReadHosting || s.HasField("hasPublicReadHosting") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hasPublicReadHosting")
+		s.WriteBool(x.HasPublicReadHosting)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ProviderCapabilities to JSON.
+func (x *ProviderCapabilities) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ProviderCapabilities message from JSON.
+func (x *ProviderCapabilities) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "has_hosted_billing", "hasHostedBilling":
+			s.AddField("has_hosted_billing")
+			x.HasHostedBilling = s.ReadBool()
+		case "has_organizations", "hasOrganizations":
+			s.AddField("has_organizations")
+			x.HasOrganizations = s.ReadBool()
+		case "has_email_auth", "hasEmailAuth":
+			s.AddField("has_email_auth")
+			x.HasEmailAuth = s.ReadBool()
+		case "has_hosted_relay", "hasHostedRelay":
+			s.AddField("has_hosted_relay")
+			x.HasHostedRelay = s.ReadBool()
+		case "has_public_read_hosting", "hasPublicReadHosting":
+			s.AddField("has_public_read_hosting")
+			x.HasPublicReadHosting = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ProviderCapabilities from JSON.
+func (x *ProviderCapabilities) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -1379,6 +1567,63 @@ func (m *ProviderInfo) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *ProviderCapabilities) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ProviderCapabilities) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ProviderCapabilities) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.HasPublicReadHosting {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.HasPublicReadHosting)
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.HasHostedRelay {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.HasHostedRelay)
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.HasEmailAuth {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.HasEmailAuth)
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.HasOrganizations {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.HasOrganizations)
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.HasHostedBilling {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.HasHostedBilling)
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *ProviderFeatureMap) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -1719,6 +1964,21 @@ func (m *ProviderInfo) SizeVT() (n int) {
 	return n
 }
 
+func (m *ProviderCapabilities) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.HasHostedBilling)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.HasOrganizations)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.HasEmailAuth)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.HasHostedRelay)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.HasPublicReadHosting)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *ProviderFeatureMap) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -1843,6 +2103,39 @@ func (x *ProviderInfo) MarshalProtoText() string {
 }
 
 func (x *ProviderInfo) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ProviderCapabilities) MarshalProtoText() string {
+	if x == nil {
+		return "ProviderCapabilities {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ProviderCapabilities")
+	if x.HasHostedBilling != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "has_hosted_billing")
+		protobuf_go_lite.TextWriteBool(&sb, x.HasHostedBilling)
+	}
+	if x.HasOrganizations != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "has_organizations")
+		protobuf_go_lite.TextWriteBool(&sb, x.HasOrganizations)
+	}
+	if x.HasEmailAuth != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "has_email_auth")
+		protobuf_go_lite.TextWriteBool(&sb, x.HasEmailAuth)
+	}
+	if x.HasHostedRelay != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "has_hosted_relay")
+		protobuf_go_lite.TextWriteBool(&sb, x.HasHostedRelay)
+	}
+	if x.HasPublicReadHosting != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "has_public_read_hosting")
+		protobuf_go_lite.TextWriteBool(&sb, x.HasPublicReadHosting)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ProviderCapabilities) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -2100,6 +2393,99 @@ func (m *ProviderInfo) UnmarshalVT(dAtA []byte) error {
 			} else {
 				return fmt.Errorf("proto: wrong wireType = %d for field ProviderFeatures", wireType)
 			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ProviderCapabilities) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ProviderCapabilities: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ProviderCapabilities: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HasHostedBilling", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.HasHostedBilling = bool(v)
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HasOrganizations", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.HasOrganizations = bool(v)
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HasEmailAuth", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.HasEmailAuth = bool(v)
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HasHostedRelay", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.HasHostedRelay = bool(v)
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HasPublicReadHosting", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.HasPublicReadHosting = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

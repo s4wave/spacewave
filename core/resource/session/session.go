@@ -1,7 +1,6 @@
 package resource_session
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -40,7 +39,6 @@ import (
 	bifrost_crypto "github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/util/confparse"
-	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 	s4wave_status "github.com/s4wave/spacewave/sdk/status"
@@ -276,6 +274,7 @@ func (r *SessionResource) AccessStateAtom(
 // Space operations with its volume peer, so its sessions report that peer
 // as the signing peer.
 func (r *SessionResource) GetSessionInfo(ctx context.Context, req *s4wave_session.GetSessionInfoRequest) (*s4wave_session.GetSessionInfoResponse, error) {
+	// Build the base session identity response.
 	resp := &s4wave_session.GetSessionInfoResponse{
 		SessionRef:    r.session.GetSessionRef(),
 		PeerId:        r.session.GetPeerId().String(),
@@ -283,21 +282,22 @@ func (r *SessionResource) GetSessionInfo(ctx context.Context, req *s4wave_sessio
 		CryptoInfo:    r.buildCryptoInfo(),
 	}
 
-	// Report the verified username of a Cloud account, or the volume peer
-	// that signs for a local account.
-	switch acc := r.session.GetProviderAccount().(type) {
-	case *provider_spacewave.ProviderAccount:
-		state, err := acc.GetAccountState(ctx)
+	// Populate provider capabilities and identity metadata through typed interfaces.
+	provAcc := r.session.GetProviderAccount()
+	if caps, ok := provAcc.(provider.CapabilitiesProvider); ok {
+		resp.Capabilities = caps.GetProviderCapabilities()
+	}
+	if infoProv, ok := provAcc.(provider.SessionInfoProvider); ok {
+		username, signingPeerID, err := infoProv.PopulateSessionInfo(ctx)
 		if err != nil {
-			return nil, errors.Wrap(err, "get account state")
+			return nil, err
 		}
-		resp.Username = state.GetEntityId()
-	case *provider_local.ProviderAccount:
-		storagePeer, err := acc.GetVolume().GetPeer(ctx, true)
-		if err != nil {
-			return nil, errors.Wrap(err, "get storage peer")
+		if username != "" {
+			resp.Username = username
 		}
-		resp.SigningPeerId = storagePeer.GetPeerID().String()
+		if signingPeerID != "" {
+			resp.SigningPeerId = signingPeerID
+		}
 	}
 	return resp, nil
 }
@@ -1006,16 +1006,11 @@ func (r *SessionResource) LeaveSpace(ctx context.Context, req *s4wave_session.Le
 	}
 
 	// The provider owns both the remote acknowledgment and retained local access state.
-	var err error
-	switch account := r.session.GetProviderAccount().(type) {
-	case *provider_local.ProviderAccount:
-		err = account.LeaveSharedObject(ctx, key, req.GetSharedObjectId(), req.GetSuccessorPeerId())
-	case *provider_spacewave.ProviderAccount:
-		err = account.LeaveSharedObject(ctx, req.GetSharedObjectId(), req.GetSuccessorPeerId())
-	default:
-		err = errors.New("provider does not support voluntary departure")
+	leaver, ok := r.session.GetProviderAccount().(provider.SpaceLeaveProvider)
+	if !ok {
+		return nil, errors.New("provider does not support voluntary departure")
 	}
-	if err != nil {
+	if err := leaver.LeaveSpace(ctx, key, req.GetSharedObjectId(), req.GetSuccessorPeerId()); err != nil {
 		return nil, err
 	}
 	return &s4wave_session.LeaveSpaceResponse{}, nil
@@ -1035,19 +1030,18 @@ func (r *SessionResource) RenameSpace(ctx context.Context, req *s4wave_session.R
 	if err != nil {
 		return nil, err
 	}
+	encodedMeta, err := soMeta.MarshalVT()
+	if err != nil {
+		return nil, errors.Wrap(err, "marshal shared object metadata")
+	}
 
 	// Update the Space metadata through the provider that owns it.
-	switch providerAcc := r.session.GetProviderAccount().(type) {
-	case *provider_local.ProviderAccount:
-		if err := providerAcc.UpdateSharedObjectMeta(ctx, soID, soMeta); err != nil {
-			return nil, err
-		}
-	case *provider_spacewave.ProviderAccount:
-		if _, err := providerAcc.UpdateSharedObjectMetadata(ctx, soID, &api.SpaceMetadataResponse{DisplayName: displayName}); err != nil {
-			return nil, err
-		}
-	default:
+	renamer, ok := r.session.GetProviderAccount().(provider.SpaceRenameProvider)
+	if !ok {
 		return nil, errors.New("rename space is not supported for this provider")
+	}
+	if err := renamer.RenameSharedObject(ctx, soID, displayName, encodedMeta); err != nil {
+		return nil, err
 	}
 
 	return &s4wave_session.RenameSpaceResponse{}, nil
@@ -1074,14 +1068,12 @@ func (r *SessionResource) SetLockMode(ctx context.Context, req *s4wave_session.S
 	return &s4wave_session.SetLockModeResponse{}, nil
 }
 
-// SetDirectP2PEnabled updates the durable Cloud Session transport policy.
+// SetDirectP2PEnabled updates the durable Session transport policy.
 func (r *SessionResource) SetDirectP2PEnabled(
 	ctx context.Context,
 	req *s4wave_session.SetDirectP2PEnabledRequest,
 ) (*s4wave_session.SetDirectP2PEnabledResponse, error) {
-	configurable, ok := r.session.(interface {
-		SetDirectP2PEnabled(context.Context, bool) error
-	})
+	configurable, ok := r.session.(provider.DirectP2PPolicyProvider)
 	if !ok {
 		return nil, errors.New("direct P2P policy is not supported for this provider")
 	}
@@ -1120,19 +1112,13 @@ func (r *SessionResource) DeleteAccount(ctx context.Context, req *s4wave_session
 	// Look up the provider account to get the volume.
 	providerAcc := r.session.GetProviderAccount()
 
-	// Determine the volume and object store ID based on provider type.
-	var vol volume.Volume
-	var objectStoreID string
-	switch acc := providerAcc.(type) {
-	case *provider_local.ProviderAccount:
-		vol = acc.GetVolume()
-		objectStoreID = provider_local.SessionObjectStoreID(providerID, providerAccountID)
-	case *provider_spacewave.ProviderAccount:
-		vol = acc.GetVolume()
-		objectStoreID = provider_spacewave.SessionObjectStoreID(providerAccountID)
-	default:
+	// Determine the volume and session object store ID through the provider interface.
+	storeProv, ok := providerAcc.(provider.AccountSessionStoreProvider)
+	if !ok {
 		return nil, errors.New("unsupported provider account type for delete")
 	}
+	vol := storeProv.GetVolume()
+	objectStoreID := storeProv.AccountSessionObjectStoreID()
 
 	// Look up all sessions for this provider account.
 	sessionCtrl, sessionCtrlRef, err := session.ExLookupSessionController(ctx, r.b, "", false, nil)
@@ -1622,16 +1608,11 @@ func (r *SessionResource) ResolveSpaceJoinRequest(
 	}
 
 	// Resolve the request through the provider that holds it.
-	var err error
-	switch acc := r.session.GetProviderAccount().(type) {
-	case *provider_local.ProviderAccount:
-		err = acc.ResolveJoinRequest(ctx, spaceID, peerID, req.GetGrant())
-	case *provider_spacewave.ProviderAccount:
-		err = resolveCloudJoinRequest(ctx, acc, spaceID, peerID, req.GetGrant())
-	default:
-		err = errors.New("unsupported provider type for join requests")
+	resolver, ok := r.session.GetProviderAccount().(provider.JoinRequestResolver)
+	if !ok {
+		return nil, errors.New("unsupported provider type for join requests")
 	}
-	if err != nil {
+	if err := resolver.ResolveJoinRequest(ctx, spaceID, peerID, req.GetGrant()); err != nil {
 		return nil, err
 	}
 	return &s4wave_session.ResolveSpaceJoinRequestResponse{}, nil
@@ -1675,35 +1656,6 @@ func (r *SessionResource) WithdrawSpaceJoinRequest(
 		return nil, errors.New("unsupported provider type for join request withdrawal")
 	}
 	return &s4wave_session.WithdrawSpaceJoinRequestResponse{}, nil
-}
-
-// resolveCloudJoinRequest grants or refuses the request of peerID, which waits
-// as the peer's pending entries in the Space's mailbox. A grant accepts the
-// newest entry and rejects the earlier ones. A refusal rejects them all.
-func resolveCloudJoinRequest(ctx context.Context, acc *provider_spacewave.ProviderAccount, spaceID, peerID string, grant bool) error {
-	// Collect the peer's pending entries.
-	entries, err := acc.GetPendingMailboxEntriesCached(ctx, spaceID)
-	if err != nil {
-		return err
-	}
-	entries = slices.DeleteFunc(slices.Clone(entries), func(entry *s4wave_provider_spacewave.MailboxEntryInfo) bool {
-		return entry.GetPeerId() != peerID
-	})
-	if len(entries) == 0 {
-		return errors.New("no pending join request from peer")
-	}
-
-	// Decide each entry, accepting only the newest on a grant.
-	newest := slices.MaxFunc(entries, func(a, b *s4wave_provider_spacewave.MailboxEntryInfo) int {
-		return cmp.Compare(a.GetId(), b.GetId())
-	})
-	for _, entry := range entries {
-		accept := grant && entry == newest
-		if err := acc.ProcessMailboxEntry(ctx, spaceID, entry.GetId(), accept); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // createInvite adds an invite with terms to the Space ih hosts and returns

@@ -5,6 +5,7 @@
 import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
+import { ProviderCapabilities } from '../../core/provider/provider.pb.js'
 import { KeybindingOverrideSet } from '../command/command.pb.js'
 import type { AccountAuthMethodKind } from '../../core/provider/spacewave/api/api.pb.js'
 import {
@@ -169,6 +170,11 @@ export interface WatchAccountInfoResponse {
    * KeypairCount is the number of registered entity keypairs.
    */
   keypairCount?: number
+  /**
+   * Capabilities describes hosted and provider-scoped features supported by
+   * this account's provider.
+   */
+  capabilities?: ProviderCapabilities
 }
 
 export const WatchAccountInfoResponse: MessageType<WatchAccountInfoResponse> =
@@ -180,6 +186,7 @@ export const WatchAccountInfoResponse: MessageType<WatchAccountInfoResponse> =
       [3, 'provider_id', 9],
       [4, 'auth_threshold', 13],
       [5, 'keypair_count', 13],
+      [6, 'capabilities', 11, 0, ProviderCapabilities.codec],
     ],
   )
 

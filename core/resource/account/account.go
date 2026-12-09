@@ -110,6 +110,7 @@ func (r *AccountResource) watchLocalAccountInfo(
 				EntityId:     settings.GetDisplayName(),
 				ProviderId:   r.localAccount.GetProviderID(),
 				KeypairCount: uint32(len(settings.GetEntityKeypairs())), //nolint:gosec // this count is bounded by the loaded account settings.
+				Capabilities: r.localAccount.GetProviderCapabilities(),
 			}, nil
 		},
 	)
@@ -133,6 +134,7 @@ func (r *AccountResource) watchCloudAccountInfo(
 				ProviderId:    r.account.GetProviderID(),
 				AuthThreshold: info.AuthThreshold,
 				KeypairCount:  info.KeypairCount,
+				Capabilities:  r.account.GetProviderCapabilities(),
 			}
 		},
 		func(resp *s4wave_account.WatchAccountInfoResponse) bool {

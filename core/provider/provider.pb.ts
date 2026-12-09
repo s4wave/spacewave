@@ -134,6 +134,52 @@ export const ProviderInfo: MessageType<ProviderInfo> =
   )
 
 /**
+ * ProviderCapabilities describes the hosted and provider-scoped features
+ * supported by an account's provider. Clients read these flags instead of
+ * branching on provider_id strings.
+ *
+ * @generated from message provider.ProviderCapabilities
+ */
+export interface ProviderCapabilities {
+  /**
+   * HasHostedBilling is true when the provider manages hosted subscriptions
+   * and billing accounts.
+   */
+  hasHostedBilling?: boolean
+  /**
+   * HasOrganizations is true when the provider supports multi-user
+   * organizations.
+   */
+  hasOrganizations?: boolean
+  /**
+   * HasEmailAuth is true when the provider manages account emails and
+   * email-backed auth flows.
+   */
+  hasEmailAuth?: boolean
+  /**
+   * HasHostedRelay is true when the provider offers hosted relay transport.
+   */
+  hasHostedRelay?: boolean
+  /**
+   * HasPublicReadHosting is true when the provider can serve public-read
+   * Spaces over HTTP.
+   */
+  hasPublicReadHosting?: boolean
+}
+
+export const ProviderCapabilities: MessageType<ProviderCapabilities> =
+  /* @__PURE__ */ createMessageType<ProviderCapabilities>(
+    'provider.ProviderCapabilities',
+    () => [
+      [1, 'has_hosted_billing', 8],
+      [2, 'has_organizations', 8],
+      [3, 'has_email_auth', 8],
+      [4, 'has_hosted_relay', 8],
+      [5, 'has_public_read_hosting', 8],
+    ],
+  )
+
+/**
  * ProviderFeatureMap is a mapping between ProviderFeature and provider ID.
  * This is used to specify which functionality is mapped to which provider.
  *

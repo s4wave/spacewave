@@ -15,6 +15,7 @@ import {
   SessionRef,
   SessionType_Enum,
 } from '../../core/session/session.pb.js'
+import { ProviderCapabilities } from '../../core/provider/provider.pb.js'
 import { SpaceSoListEntry } from '../../core/space/space.pb.js'
 import type { SOParticipantRole } from '../../core/sobject/sobject.pb.js'
 import {
@@ -600,6 +601,11 @@ export interface GetSessionInfoResponse {
    * signs for every Session of the account.
    */
   signingPeerId?: string
+  /**
+   * Capabilities describes hosted and provider-scoped features supported by
+   * this session's provider.
+   */
+  capabilities?: ProviderCapabilities
 }
 
 export const GetSessionInfoResponse: MessageType<GetSessionInfoResponse> =
@@ -611,6 +617,7 @@ export const GetSessionInfoResponse: MessageType<GetSessionInfoResponse> =
       [3, 'crypto_info', 11, 0, SessionCryptoInfo.codec],
       [4, 'username', 9],
       [5, 'signing_peer_id', 9],
+      [6, 'capabilities', 11, 0, ProviderCapabilities.codec],
     ],
   )
 
