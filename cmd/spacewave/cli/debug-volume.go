@@ -485,3 +485,15 @@ func openStoppedVolumeStore(
 ) (*volume_s4db.Volume, error) {
 	return refrepair.OpenStoppedVolume(ctx, le, path, readOnly, storeConf, cacheBytes)
 }
+
+// openStoppedVolumeMaintenance opens a stopped volume for offline maintenance,
+// preserving any stored frees=true switch so repair, write-off, stamp, and
+// refill commands do not trigger a full recount on the next start.
+func openStoppedVolumeMaintenance(
+	ctx context.Context, le *logrus.Entry, path string, readOnly bool, storeConf *store_kvtx.Config, cacheBytes int64,
+) (*volume_s4db.Volume, error) {
+	if !readOnly {
+		storeConf = refrepair.PreserveFreesConfig(storeConf)
+	}
+	return refrepair.OpenStoppedVolume(ctx, le, path, readOnly, storeConf, cacheBytes)
+}

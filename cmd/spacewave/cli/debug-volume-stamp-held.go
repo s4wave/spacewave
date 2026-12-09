@@ -41,8 +41,8 @@ func (a *debugVolumeStampHeldArgs) Run(c *cli.Context) error {
 // runStampHeld opens the stopped volume at path, verifies no other process
 // holds it open, stamps it to format 13, and runs the owe pass to completion.
 func (a *debugVolumeStampHeldArgs) runStampHeld(ctx context.Context, le *logrus.Entry, path string) (res block_gc.OwePassResult, err error) {
-	// Open the volume writable and refuse if another process holds it open.
-	vol, err := openStoppedVolumeStore(ctx, le, path, volumeWritable, a.upgrade.StoreConfig(nil), 0)
+	// Open the volume writable, preserving frees=true, and refuse if shared.
+	vol, err := openStoppedVolumeMaintenance(ctx, le, path, volumeWritable, a.upgrade.StoreConfig(nil), 0)
 	if err != nil {
 		return res, err
 	}

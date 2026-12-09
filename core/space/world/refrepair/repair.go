@@ -225,8 +225,8 @@ func RepairVolumeRefs(
 		peer = listed
 	}
 
-	// Open the stopped volume.
-	vol, err := OpenStoppedVolume(ctx, le, path, dryRun, storeConf, 0)
+	// Open the stopped volume, preserving any existing frees=true switch.
+	vol, err := OpenStoppedVolume(ctx, le, path, dryRun, PreserveFreesConfig(storeConf), 0)
 	if err != nil {
 		return Result{}, err
 	}
@@ -429,6 +429,18 @@ func parseReplayCursorKey(key []byte) (string, bool) {
 		return "", false
 	}
 	return id, true
+}
+
+// PreserveFreesConfig returns a shallow copy of storeConf (or a new Config
+// when nil) with PreserveCollectorFrees enabled so offline maintenance opens
+// keep an existing frees=true switch intact.
+func PreserveFreesConfig(storeConf *store_kvtx.Config) *store_kvtx.Config {
+	out := &store_kvtx.Config{}
+	if storeConf != nil {
+		*out = *storeConf
+	}
+	out.PreserveCollectorFrees = true
+	return out
 }
 
 // OpenStoppedVolume opens a stopped s4db volume with the store configuration

@@ -109,8 +109,8 @@ func (a *debugVolumeWriteOffArgs) writeOff(ctx context.Context, le *logrus.Entry
 	}
 	defer func() { err = stderrors.Join(err, errors.Wrap(closeHoles(), "holes output")) }()
 
-	// Open the stopped volume with the writer claim.
-	vol, err := openStoppedVolumeStore(ctx, le, path, volumeWritable, a.recount.storeConfig(a.upgrade.StoreConfig(nil)), 0)
+	// Open the stopped volume with the writer claim, preserving frees=true.
+	vol, err := openStoppedVolumeMaintenance(ctx, le, path, volumeWritable, a.recount.storeConfig(a.upgrade.StoreConfig(nil)), 0)
 	if err != nil {
 		return res, err
 	}

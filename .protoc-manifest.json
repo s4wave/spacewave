@@ -273,6 +273,22 @@
         }
       }
     },
+    "5b40701dc7503b1a839b83e17daf6120517508ff3f9b9a843c60bdeac3d6bbd7": {
+      "protocFlagsHash": "288cd7ea466ca646a28b138e8bb617dc10d77541e4c489e3ff858dbbd8ccbfa0",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/db/store/kvtx": {
+          "hash": "21be3ded7790aa10be37609a645f9d6ca5afcf4c9ba5ab7db66a72f1233541f0",
+          "generatedFiles": [
+            "db/store/kvtx/kvtx.pb.go",
+            "db/store/kvtx/kvtx.pb.ts"
+          ],
+          "protoFiles": [
+            "db/store/kvtx/kvtx.proto"
+          ]
+        }
+      }
+    },
     "6bd23979cea2e40897e2a211924519ddfd8105c316d5e1183fc66409cfff45da": {
       "protocFlagsHash": "641054ce8cacc6009c9e5e7b7a0f04a99a13b3f78d4959e5ee499fe353b65951",
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6,uv.lock=eb7e86b53920db4322466841553323987384c870afbe32b19f6361ef1b94b827",

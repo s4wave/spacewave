@@ -40,7 +40,7 @@ func (a *debugVolumeHeldDowngradeArgs) Run(c *cli.Context) error {
 // runHeldDowngrade opens the stopped volume at path and downgrades it from
 // format 13 to format 12.
 func (a *debugVolumeHeldDowngradeArgs) runHeldDowngrade(ctx context.Context, le *logrus.Entry, path string) (res block_gc.HeldDowngradeResult, err error) {
-	vol, err := openStoppedVolumeStore(ctx, le, path, volumeWritable, a.upgrade.StoreConfig(nil), 0)
+	vol, err := openStoppedVolumeMaintenance(ctx, le, path, volumeWritable, a.upgrade.StoreConfig(nil), 0)
 	if err != nil {
 		return res, err
 	}

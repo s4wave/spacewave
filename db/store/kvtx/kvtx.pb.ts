@@ -171,6 +171,14 @@ export interface Config {
    * and has no ObsoleteKinds pending. Default off.
    */
   stampHeldFormat?: boolean
+  /**
+   * PreserveCollectorFrees keeps an existing stored frees=true switch intact
+   * across an offline maintenance open (ref-repair, volume-write-off,
+   * volume-stamp-held, volume-refill, volume-held-downgrade) without clearing
+   * it to false or launching background adoption. Root holds are enforced as
+   * when CollectorFrees is on.
+   */
+  preserveCollectorFrees?: boolean
 }
 
 export const Config: MessageType<Config> =
@@ -186,4 +194,5 @@ export const Config: MessageType<Config> =
     [15, 'adopt_strict_listless', 8],
     [16, 'collector_record_slices', 8],
     [17, 'stamp_held_format', 8],
+    [18, 'preserve_collector_frees', 8],
   ])

@@ -107,6 +107,12 @@ message Config {
   // is not shared with another process, enforces root holds (HeldEnforce),
   // and has no ObsoleteKinds pending. Default off.
   bool stamp_held_format = 17;
+  // PreserveCollectorFrees keeps an existing stored frees=true switch intact
+  // across an offline maintenance open (ref-repair, volume-write-off,
+  // volume-stamp-held, volume-refill, volume-held-downgrade) without clearing
+  // it to false or launching background adoption. Root holds are enforced as
+  // when CollectorFrees is on.
+  bool preserve_collector_frees = 18;
 
   // reserved: 1 mqueue_config
   // reserved: 4 gc_mark_walk, 5 disable_hold_counts, 6 upgrade_shared_counts,

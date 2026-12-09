@@ -162,6 +162,12 @@ type Config struct {
 	// is not shared with another process, enforces root holds (HeldEnforce),
 	// and has no ObsoleteKinds pending. Default off.
 	StampHeldFormat bool `protobuf:"varint,17,opt,name=stamp_held_format,json=stampHeldFormat,proto3" json:"stampHeldFormat,omitempty"`
+	// PreserveCollectorFrees keeps an existing stored frees=true switch intact
+	// across an offline maintenance open (ref-repair, volume-write-off,
+	// volume-stamp-held, volume-refill, volume-held-downgrade) without clearing
+	// it to false or launching background adoption. Root holds are enforced as
+	// when CollectorFrees is on.
+	PreserveCollectorFrees bool `protobuf:"varint,18,opt,name=preserve_collector_frees,json=preserveCollectorFrees,proto3" json:"preserveCollectorFrees,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -247,6 +253,13 @@ func (x *Config) GetStampHeldFormat() bool {
 	return false
 }
 
+func (x *Config) GetPreserveCollectorFrees() bool {
+	if x != nil {
+		return x.PreserveCollectorFrees
+	}
+	return false
+}
+
 func (m *Config) CloneVT() *Config {
 	if m == nil {
 		return (*Config)(nil)
@@ -263,6 +276,7 @@ func (m *Config) CloneVT() *Config {
 	r.AdoptStrictListless = m.AdoptStrictListless
 	r.CollectorRecordSlices = m.CollectorRecordSlices
 	r.StampHeldFormat = m.StampHeldFormat
+	r.PreserveCollectorFrees = m.PreserveCollectorFrees
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -310,6 +324,9 @@ func (this *Config) EqualVT(that *Config) bool {
 		return false
 	}
 	if this.StampHeldFormat != that.StampHeldFormat {
+		return false
+	}
+	if this.PreserveCollectorFrees != that.PreserveCollectorFrees {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -426,6 +443,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("stampHeldFormat")
 		s.WriteBool(x.StampHeldFormat)
 	}
+	if x.PreserveCollectorFrees || s.HasField("preserveCollectorFrees") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("preserveCollectorFrees")
+		s.WriteBool(x.PreserveCollectorFrees)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -476,6 +498,9 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "stamp_held_format", "stampHeldFormat":
 			s.AddField("stamp_held_format")
 			x.StampHeldFormat = s.ReadBool()
+		case "preserve_collector_frees", "preserveCollectorFrees":
+			s.AddField("preserve_collector_frees")
+			x.PreserveCollectorFrees = s.ReadBool()
 		}
 	})
 }
@@ -513,6 +538,13 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.PreserveCollectorFrees {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.PreserveCollectorFrees)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x90
 	}
 	if m.StampHeldFormat {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.StampHeldFormat)
@@ -593,6 +625,7 @@ func (m *Config) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.AdoptStrictListless)
 	n += protobuf_go_lite.SizeBoolNonZero(2, m.CollectorRecordSlices)
 	n += protobuf_go_lite.SizeBoolNonZero(2, m.StampHeldFormat)
+	n += protobuf_go_lite.SizeBoolNonZero(2, m.PreserveCollectorFrees)
 	n += len(m.unknownFields)
 	return n
 }
@@ -650,6 +683,10 @@ func (x *Config) MarshalProtoText() string {
 	if x.StampHeldFormat != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "stamp_held_format")
 		protobuf_go_lite.TextWriteBool(&sb, x.StampHeldFormat)
+	}
+	if x.PreserveCollectorFrees != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "preserve_collector_frees")
+		protobuf_go_lite.TextWriteBool(&sb, x.PreserveCollectorFrees)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -790,6 +827,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.StampHeldFormat = bool(v)
+		case 18:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PreserveCollectorFrees", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PreserveCollectorFrees = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

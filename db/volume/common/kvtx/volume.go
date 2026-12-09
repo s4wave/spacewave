@@ -370,8 +370,15 @@ func NewVolumeWithBackend(
 		if b, ok := store.(kvtx.BoundReadsStore); ok {
 			v.boundReads = b.SupportsBoundReads()
 		}
-		// Gate frees on cross-process write serialization and HeldEnforce.
-		frees := conf.GetCollectorFrees()
+		// Read liveness state first so offline maintenance opens with
+		// PreserveCollectorFrees keep an existing frees=true switch intact and
+		// enforce root holds without forcing a recount on the next start.
+		state, parked, err := v.ReadLiveness(ctx)
+		if err != nil {
+			return nil, err
+		}
+		preserveFrees := conf.GetPreserveCollectorFrees()
+		frees := conf.GetCollectorFrees() || (preserveFrees && state.GetFrees())
 		v.heldMode = rootHeldMode(conf.GetRootHeldCheck(), frees)
 		if frees && (!kvtx.SerializesWriters(store) || v.heldMode != block_gc.HeldEnforce) {
 			frees = false
@@ -382,10 +389,6 @@ func NewVolumeWithBackend(
 
 		// Record the frees switch as configured, which turns frees on by
 		// returning the Volume to unadopted for a recount (block_gc.SetFrees).
-		state, parked, err := v.ReadLiveness(ctx)
-		if err != nil {
-			return nil, err
-		}
 		if !v.readOnly {
 			if conf.GetStampHeldFormat() && !v.heldFormat() {
 				if _, err := v.stampHeldFormat(ctx, false); err != nil {
@@ -411,7 +414,7 @@ func NewVolumeWithBackend(
 		}
 		v.collector = v.newCollector(collectorStore{v: v}, frees, conf.GetCollectorKeepUnreferenced(), grace)
 		v.fillHold = grace
-		if err := v.startLiveness(ctx, state, parked); err != nil {
+		if err := v.startLiveness(ctx, state, parked, preserveFrees); err != nil {
 			return nil, err
 		}
 
@@ -507,7 +510,7 @@ func (v *Volume) ReadLiveness(ctx context.Context) (*block_gc.LivenessState, boo
 // in progress and, when a format upgrade left records of obsolete kinds,
 // starts their background sweep. parked reports whether an Open
 // Volume parked any block. A read-only Volume only reads the liveness state.
-func (v *Volume) startLiveness(ctx context.Context, state *block_gc.LivenessState, parked bool) error {
+func (v *Volume) startLiveness(ctx context.Context, state *block_gc.LivenessState, parked, preserveFrees bool) error {
 	// Record whether the Volume settled and hides no block.
 	if state.GetGeneration() == block_gc.Generation_GENERATION_SETTLED {
 		v.settled.set(v.settled.load())
@@ -521,33 +524,37 @@ func (v *Volume) startLiveness(ctx context.Context, state *block_gc.LivenessStat
 		return nil
 	}
 
-	// Reset an adoption left in progress when the collector does not free:
-	// no background adoption runs to take it over, and the switch that turns
-	// frees on returns the Volume to unadopted anyway, while each Land would
-	// keep logging and marking for it. With frees on, the background adoption
-	// below takes the run over at its cursor.
-	if state.GetAdoption() == block_gc.Adoption_ADOPTION_ADOPTING && !v.collector.Frees() {
-		if err := block_gc.ResetAdoption(ctx, collectorStore{v: v}); err != nil {
-			return err
+	// Offline maintenance opens with PreserveCollectorFrees leave any adoption
+	// state untouched and do not launch a background adoption goroutine.
+	if !preserveFrees {
+		// Reset an adoption left in progress when the collector does not free:
+		// no background adoption runs to take it over, and the switch that turns
+		// frees on returns the Volume to unadopted anyway, while each Land would
+		// keep logging and marking for it. With frees on, the background adoption
+		// below takes the run over at its cursor.
+		if state.GetAdoption() == block_gc.Adoption_ADOPTION_ADOPTING && !v.collector.Frees() {
+			if err := block_gc.ResetAdoption(ctx, collectorStore{v: v}); err != nil {
+				return err
+			}
 		}
-	}
 
-	// Adopt an unadopted Volume in the background when its collector frees,
-	// as CollectorFrees describes: frees need exact counts, and without them
-	// nothing reads the counts. An adoption a closed or crashed process left
-	// in progress continues at its cursor. Child lists an older format left
-	// unverified adopt as they are, and the old generation's settle verifies
-	// them before any free. The adoption also runs again whenever a list
-	// rebuild returns the Volume to unadopted. An adopted Volume never
-	// adopts again here.
-	if v.collector.Frees() {
-		adoptCtx, cancelAdopt := context.WithCancel(context.WithoutCancel(ctx))
-		v.adoptCancel, v.adoptDone = cancelAdopt, make(chan struct{})
-		v.adoptWake = make(chan struct{}, 1)
-		if state.GetAdoption() != block_gc.Adoption_ADOPTION_ADOPTED {
-			v.wakeAdopt()
+		// Adopt an unadopted Volume in the background when its collector frees,
+		// as CollectorFrees describes: frees need exact counts, and without them
+		// nothing reads the counts. An adoption a closed or crashed process left
+		// in progress continues at its cursor. Child lists an older format left
+		// unverified adopt as they are, and the old generation's settle verifies
+		// them before any free. The adoption also runs again whenever a list
+		// rebuild returns the Volume to unadopted. An adopted Volume never
+		// adopts again here.
+		if v.collector.Frees() {
+			adoptCtx, cancelAdopt := context.WithCancel(context.WithoutCancel(ctx))
+			v.adoptCancel, v.adoptDone = cancelAdopt, make(chan struct{})
+			v.adoptWake = make(chan struct{}, 1)
+			if state.GetAdoption() != block_gc.Adoption_ADOPTION_ADOPTED {
+				v.wakeAdopt()
+			}
+			go v.runBackgroundAdopt(adoptCtx)
 		}
-		go v.runBackgroundAdopt(adoptCtx)
 	}
 
 	// Sweep the records of the kinds an upgrade left obsolete.

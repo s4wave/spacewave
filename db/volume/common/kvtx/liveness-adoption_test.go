@@ -18,6 +18,7 @@ import (
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
 	"github.com/s4wave/spacewave/db/s4db"
 	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
+	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
 )
 
 // testLivenessAdoptionFill checks cache fills while adoption counts holders.
@@ -1777,5 +1778,82 @@ func TestSettledOrphanSweepVolume(t *testing.T) {
 	tx.Discard()
 	if err != nil || !cleared {
 		t.Fatalf("kindOrphansClear = %v (err=%v), want true after full sweep", cleared, err)
+	}
+}
+
+// TestPreserveCollectorFreesOfflineOpen verifies that opening an adopted
+// frees=true Volume with PreserveCollectorFrees keeps frees=true and
+// ADOPTION_ADOPTED intact (enforcing root holds without spawning background
+// adoption) so a subsequent CollectorFrees=true open does not trigger a full
+// recount, while an explicit CollectorFrees=false open still clears frees.
+func TestPreserveCollectorFreesOfflineOpen(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "preserve.s4db")
+	db, err := s4db.Open(path, s4db.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	// 1. Open with frees on and adopt.
+	openVol := func(conf *store_kvtx.Config) *Volume {
+		v, err := NewVolume(ctx, "test/preserve", store_kvkey.NewDefaultKVKey(), db, conf, false, false, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	v1 := openVol(&store_kvtx.Config{CollectorFrees: true})
+	if _, err := v1.Adopt(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := v1.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Offline maintenance open with PreserveCollectorFrees must keep frees=true,
+	// ADOPTION_ADOPTED, HeldEnforce, and skip launching background adoption.
+	v2 := openVol(&store_kvtx.Config{PreserveCollectorFrees: true})
+	st2, _, err := v2.ReadLiveness(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st2.GetFrees() || st2.GetAdoption() != block_gc.Adoption_ADOPTION_ADOPTED {
+		t.Fatalf("after PreserveCollectorFrees open: frees=%v adoption=%v, want true/ADOPTED", st2.GetFrees(), st2.GetAdoption())
+	}
+	if v2.heldMode != block_gc.HeldEnforce {
+		t.Fatalf("heldMode = %v, want HeldEnforce", v2.heldMode)
+	}
+	if v2.adoptDone != nil {
+		t.Fatalf("expected PreserveCollectorFrees open not to launch background adoption")
+	}
+	if err := v2.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. Reopening with CollectorFrees=true must stay ADOPTION_ADOPTED (no recount).
+	v3 := openVol(&store_kvtx.Config{CollectorFrees: true})
+	st3, _, err := v3.ReadLiveness(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st3.GetFrees() || st3.GetAdoption() != block_gc.Adoption_ADOPTION_ADOPTED {
+		t.Fatalf("after CollectorFrees reopen: frees=%v adoption=%v, want true/ADOPTED", st3.GetFrees(), st3.GetAdoption())
+	}
+	if err := v3.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// 4. Explicit CollectorFrees=false (PreserveCollectorFrees=false) still turns frees off.
+	v4 := openVol(&store_kvtx.Config{CollectorFrees: false})
+	st4, _, err := v4.ReadLiveness(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st4.GetFrees() {
+		t.Fatalf("expected explicit CollectorFrees=false open to clear frees")
+	}
+	if err := v4.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
