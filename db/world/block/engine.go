@@ -103,6 +103,9 @@ type Engine struct {
 	// under bcast and loaded without it, so a read open never waits on a
 	// writer holding bcast. Nil after Close.
 	pub atomic.Pointer[publishedHead]
+	// followHeadDecodedHook, when set by a test, runs after followHead decodes
+	// a report and before it takes the Engine lock.
+	followHeadDecodedHook atomic.Pointer[func(world.Head)]
 	// snapMu guards read snapshot registration. It is never held across I/O,
 	// and bcast may be taken before it but never while holding it.
 	snapMu sync.Mutex
@@ -541,11 +544,6 @@ func (e *Engine) SetRootRef(ctx context.Context, ref *bucket.ObjectRef) error {
 	return err
 }
 
-// followHeadDecodedHook, when set, runs after followHead decodes a report and
-// before it takes the Engine lock, so a test can publish a head in between. A
-// production engine never sets it.
-var followHeadDecodedHook atomic.Pointer[func(world.Head)]
-
 // followHead installs a head the Authority's watch reports. The watch reports
 // heads in the order the Authority decides them, so a report is installed as
 // it comes, unless the engine published a head itself since the watch's last
@@ -608,7 +606,7 @@ func (e *Engine) followHead(head world.Head) {
 	}
 
 	// Let a test publish a head while the report waits for the lock.
-	if hook := followHeadDecodedHook.Load(); hook != nil {
+	if hook := e.followHeadDecodedHook.Load(); hook != nil {
 		(*hook)(head)
 	}
 

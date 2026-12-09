@@ -9,10 +9,10 @@ import (
 
 func TestResolveHashType(t *testing.T) {
 	if got := ResolveHashType(0); got != block.DefaultHashType {
-		t.Fatalf("expected zero hash type to resolve SHA256, got %s", got)
+		t.Fatalf("expected zero hash type to resolve default %s, got %s", block.DefaultHashType, got)
 	}
-	info := &VolumeInfo{HashType: hash.HashType_HashType_SHA256}
-	if got := info.ResolveHashType(); got != hash.HashType_HashType_SHA256 {
-		t.Fatalf("expected explicit SHA256 volume info to win, got %s", got)
+	info := &VolumeInfo{HashType: hash.HashType_HashType_BLAKE3}
+	if got := info.ResolveHashType(); got != hash.HashType_HashType_BLAKE3 {
+		t.Fatalf("expected explicit BLAKE3 volume info to win, got %s", got)
 	}
 }

@@ -11,15 +11,9 @@ import (
 )
 
 func TestPrefixer(t *testing.T) {
-	// Verify the transaction contract on the unprefixed in-memory store.
+	// Verify the transaction contract through the prefixer over an in-memory store.
 	ctx := context.Background()
-	store := sinmem.NewStore()
-	if err := kvtx_kvtest.TestAll(ctx, store); err != nil {
-		t.Fatal(err.Error())
-	}
-
-	// Verify the same transaction contract through the prefixer.
-	prefixed := NewPrefixer(store, []byte("testing-prefix/"))
+	prefixed := NewPrefixer(sinmem.NewStore(), []byte("testing-prefix/"))
 	if err := kvtx_kvtest.TestAll(ctx, prefixed); err != nil {
 		t.Fatal(err.Error())
 	}

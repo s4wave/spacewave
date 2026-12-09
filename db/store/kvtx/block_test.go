@@ -105,7 +105,7 @@ func TestConfigResolveHashType(t *testing.T) {
 	}
 
 	// Require an explicit configuration to retain its chosen block hash.
-	if got := (&Config{HashType: hash.HashType_HashType_SHA256}).ResolveHashType(); got != hash.HashType_HashType_SHA256 {
-		t.Fatalf("expected explicit SHA256 config to win, got %s", got)
+	if got := (&Config{HashType: hash.HashType_HashType_BLAKE3}).ResolveHashType(); got != hash.HashType_HashType_BLAKE3 {
+		t.Fatalf("expected explicit BLAKE3 config to win, got %s", got)
 	}
 }

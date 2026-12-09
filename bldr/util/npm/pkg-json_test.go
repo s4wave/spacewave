@@ -1,24 +1,28 @@
 package npm
 
 import (
+	"os"
 	"path/filepath"
-	"strings"
 	"testing"
-
-	"github.com/s4wave/spacewave/testbed/reporoot"
 )
 
-// TestLoadPackageVersion tests loading a package version from package.json.
+// TestLoadPackageVersion checks reading dependency versions from package.json.
 func TestLoadPackageVersion(t *testing.T) {
-	// Load the React dependency version from the repository's package.json.
-	ver, err := LoadPackageVersion(filepath.Join(reporoot.Must(t), "package.json"), "react")
-	if err != nil {
-		t.Fatal(err.Error())
+	// Write a self-contained package.json fixture in a temp directory.
+	pkgPath := filepath.Join(t.TempDir(), "package.json")
+	if err := os.WriteFile(pkgPath, []byte(`{"dependencies":{"react":"^19.1.0"},"devDependencies":{"vitest":"4.0.0"}}`), 0o600); err != nil {
+		t.Fatal(err)
 	}
 
-	// Verify the React dependency retains its caret version constraint.
-	if !strings.HasPrefix(ver, "^") {
-		t.Fatalf("expected a version with a ^ prefix: %v", ver)
+	// Verify LoadPackageVersion returns the exact declared version strings.
+	ver, err := LoadPackageVersion(pkgPath, "react")
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Logf("parsed react package version: %v", ver)
+	if ver != "^19.1.0" {
+		t.Fatalf("react version = %q, want ^19.1.0", ver)
+	}
+	if got, err := LoadPackageVersion(pkgPath, "missing"); err != nil || got != "" {
+		t.Fatalf("missing dependency = (%q, %v), want (\"\", nil)", got, err)
+	}
 }

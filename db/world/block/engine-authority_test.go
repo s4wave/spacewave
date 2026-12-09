@@ -705,8 +705,8 @@ func TestEngineAuthorityRunThrough(t *testing.T) {
 				<-resume
 			}
 		}
-		followHeadDecodedHook.Store(&hook)
-		defer followHeadDecodedHook.Store(nil)
+		engine.followHeadDecodedHook.Store(&hook)
+		defer engine.followHeadDecodedHook.Store(nil)
 		reported := make(chan struct{})
 		go func() {
 			defer close(reported)
@@ -786,8 +786,8 @@ func TestEngineAuthorityRunThrough(t *testing.T) {
 				<-resume
 			}
 		}
-		followHeadDecodedHook.Store(&hook)
-		defer followHeadDecodedHook.Store(nil)
+		engine.followHeadDecodedHook.Store(&hook)
+		defer engine.followHeadDecodedHook.Store(nil)
 		reported := make(chan struct{})
 		go func() {
 			defer close(reported)
