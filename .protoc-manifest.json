@@ -1475,7 +1475,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/display": {
-          "hash": "86746d621df138ca03205621a99044a462130c13524b1981cef4bfcf2fdf9d1f",
+          "hash": "5e31d5766076c719edaabb68e9d8bf28f8279e1647cb2158f54e11f7d1c47b01",
           "generatedFiles": [
             "core/display/display.pb.go",
             "core/display/display.pb.ts"
@@ -4069,7 +4069,7 @@
           ]
         },
         "github.com/s4wave/spacewave/os/guestbridge": {
-          "hash": "ab3f961d8fa901fb4f34568c6f61d28525b9720e16f666a0dc4849cd3b708d1b",
+          "hash": "91cbc0e6bd713c4e664e5b7481e45e05ab688abadd53c16a5083a4eac0509aca",
           "generatedFiles": [
             "os/guestbridge/guestbridge.pb.go",
             "os/guestbridge/guestbridge.pb.ts",

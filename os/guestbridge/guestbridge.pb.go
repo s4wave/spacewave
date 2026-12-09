@@ -8,6 +8,7 @@ import (
 	fmt "fmt"
 	io "io"
 	maps "maps"
+	math "math"
 	slices "slices"
 	strconv "strconv"
 
@@ -81,6 +82,102 @@ func (x TerminalFrameKind) String() string {
 	return strconv.Itoa(int(x))
 }
 
+// CDPFrameKind identifies the control or payload role of one TunnelCDP frame.
+type CDPFrameKind int32
+
+const (
+	// CDP_FRAME_KIND_UNKNOWN is unset and rejected by the tunnel.
+	CDPFrameKind_CDP_FRAME_KIND_UNKNOWN CDPFrameKind = 0
+	// CDP_FRAME_KIND_OPEN dials a guest-local Chromium DevTools Protocol target.
+	CDPFrameKind_CDP_FRAME_KIND_OPEN CDPFrameKind = 1
+	// CDP_FRAME_KIND_READY confirms the guest-local CDP target is connected.
+	CDPFrameKind_CDP_FRAME_KIND_READY CDPFrameKind = 2
+	// CDP_FRAME_KIND_DATA carries one raw JSON or binary CDP message payload.
+	CDPFrameKind_CDP_FRAME_KIND_DATA CDPFrameKind = 3
+	// CDP_FRAME_KIND_CLOSE closes the CDP tunnel cleanly.
+	CDPFrameKind_CDP_FRAME_KIND_CLOSE CDPFrameKind = 4
+	// CDP_FRAME_KIND_ERROR reports a CDP dial or proxy failure.
+	CDPFrameKind_CDP_FRAME_KIND_ERROR CDPFrameKind = 5
+)
+
+// Enum value maps for CDPFrameKind.
+var (
+	CDPFrameKind_name = map[int32]string{
+		0: "CDP_FRAME_KIND_UNKNOWN",
+		1: "CDP_FRAME_KIND_OPEN",
+		2: "CDP_FRAME_KIND_READY",
+		3: "CDP_FRAME_KIND_DATA",
+		4: "CDP_FRAME_KIND_CLOSE",
+		5: "CDP_FRAME_KIND_ERROR",
+	}
+	CDPFrameKind_value = map[string]int32{
+		"CDP_FRAME_KIND_UNKNOWN": 0,
+		"CDP_FRAME_KIND_OPEN":    1,
+		"CDP_FRAME_KIND_READY":   2,
+		"CDP_FRAME_KIND_DATA":    3,
+		"CDP_FRAME_KIND_CLOSE":   4,
+		"CDP_FRAME_KIND_ERROR":   5,
+	}
+)
+
+func (x CDPFrameKind) Enum() *CDPFrameKind {
+	p := new(CDPFrameKind)
+	*p = x
+	return p
+}
+
+func (x CDPFrameKind) String() string {
+	name, valid := CDPFrameKind_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
+// UIInputKind selects the pointer or keyboard action performed by InjectInput.
+type UIInputKind int32
+
+const (
+	// UI_INPUT_KIND_UNKNOWN is unset and rejected.
+	UIInputKind_UI_INPUT_KIND_UNKNOWN UIInputKind = 0
+	// UI_INPUT_KIND_POINTER_MOVE moves the virtual pointer to normalized (x, y).
+	UIInputKind_UI_INPUT_KIND_POINTER_MOVE UIInputKind = 1
+	// UI_INPUT_KIND_POINTER_BUTTON presses or releases an evdev pointer button.
+	UIInputKind_UI_INPUT_KIND_POINTER_BUTTON UIInputKind = 2
+	// UI_INPUT_KIND_KEY presses or releases a physical key by DOM key_code.
+	UIInputKind_UI_INPUT_KIND_KEY UIInputKind = 3
+)
+
+// Enum value maps for UIInputKind.
+var (
+	UIInputKind_name = map[int32]string{
+		0: "UI_INPUT_KIND_UNKNOWN",
+		1: "UI_INPUT_KIND_POINTER_MOVE",
+		2: "UI_INPUT_KIND_POINTER_BUTTON",
+		3: "UI_INPUT_KIND_KEY",
+	}
+	UIInputKind_value = map[string]int32{
+		"UI_INPUT_KIND_UNKNOWN":        0,
+		"UI_INPUT_KIND_POINTER_MOVE":   1,
+		"UI_INPUT_KIND_POINTER_BUTTON": 2,
+		"UI_INPUT_KIND_KEY":            3,
+	}
+)
+
+func (x UIInputKind) Enum() *UIInputKind {
+	p := new(UIInputKind)
+	*p = x
+	return p
+}
+
+func (x UIInputKind) String() string {
+	name, valid := UIInputKind_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
 // PingRequest probes liveness and supported services on one GuestBridge peer.
 type PingRequest struct {
 	unknownFields []byte
@@ -109,7 +206,7 @@ type PingResponse struct {
 	// ProtocolVersion identifies the GuestBridge protocol revision.
 	ProtocolVersion string `protobuf:"bytes,2,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocolVersion,omitempty"`
 	// Capabilities lists enabled bridge services, such as "exec", "terminal",
-	// "space-rpc", and future Phase 3 "ui-inspect".
+	// "space-rpc", and "ui-inspect".
 	Capabilities []string `protobuf:"bytes,3,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
 	// GuestPid is the process ID of the running GuestBridge daemon inside the
 	// sandbox.
@@ -508,6 +605,547 @@ func (x *SpaceRPCResponse) GetErrorMessage() string {
 	return ""
 }
 
+// Rect identifies a pixel rectangle inside a virtual display frame.
+type Rect struct {
+	unknownFields []byte
+	// X is the horizontal origin in pixels from the left edge.
+	X uint32 `protobuf:"varint,1,opt,name=x,proto3" json:"x,omitempty"`
+	// Y is the vertical origin in pixels from the top edge.
+	Y uint32 `protobuf:"varint,2,opt,name=y,proto3" json:"y,omitempty"`
+	// Width is the rectangle width in pixels; 0 selects the full frame width.
+	Width uint32 `protobuf:"varint,3,opt,name=width,proto3" json:"width,omitempty"`
+	// Height is the rectangle height in pixels; 0 selects the full frame height.
+	Height uint32 `protobuf:"varint,4,opt,name=height,proto3" json:"height,omitempty"`
+}
+
+func (x *Rect) Reset() {
+	*x = Rect{}
+}
+
+func (*Rect) ProtoMessage() {}
+
+func (x *Rect) GetX() uint32 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *Rect) GetY() uint32 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+func (x *Rect) GetWidth() uint32 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *Rect) GetHeight() uint32 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+// CaptureRegionRequest captures a lossless PNG of the full display or a cropped
+// rectangle over the persistent GuestBridge mux.
+type CaptureRegionRequest struct {
+	unknownFields []byte
+	// Region optionally crops the captured frame; omitted or zero size captures
+	// the full frame.
+	Region *Rect `protobuf:"bytes,1,opt,name=region,proto3" json:"region,omitempty"`
+	// DisplayId optionally selects a specific virtual display output.
+	DisplayId string `protobuf:"bytes,2,opt,name=display_id,json=displayId,proto3" json:"displayId,omitempty"`
+}
+
+func (x *CaptureRegionRequest) Reset() {
+	*x = CaptureRegionRequest{}
+}
+
+func (*CaptureRegionRequest) ProtoMessage() {}
+
+func (x *CaptureRegionRequest) GetRegion() *Rect {
+	if x != nil {
+		return x.Region
+	}
+	return nil
+}
+
+func (x *CaptureRegionRequest) GetDisplayId() string {
+	if x != nil {
+		return x.DisplayId
+	}
+	return ""
+}
+
+// CaptureRegionResponse carries raw lossless PNG bytes and frame dimensions.
+type CaptureRegionResponse struct {
+	unknownFields []byte
+	// PngData holds raw lossless PNG bytes without base64 encoding.
+	PngData []byte `protobuf:"bytes,1,opt,name=png_data,json=pngData,proto3" json:"pngData,omitempty"`
+	// Width is the width of PngData in pixels.
+	Width uint32 `protobuf:"varint,2,opt,name=width,proto3" json:"width,omitempty"`
+	// Height is the height of PngData in pixels.
+	Height uint32 `protobuf:"varint,3,opt,name=height,proto3" json:"height,omitempty"`
+	// FullWidth is the full virtual display width in pixels.
+	FullWidth uint32 `protobuf:"varint,4,opt,name=full_width,json=fullWidth,proto3" json:"fullWidth,omitempty"`
+	// FullHeight is the full virtual display height in pixels.
+	FullHeight uint32 `protobuf:"varint,5,opt,name=full_height,json=fullHeight,proto3" json:"fullHeight,omitempty"`
+	// CapturedAtUnixMs records the guest capture timestamp in Unix milliseconds.
+	CapturedAtUnixMs int64 `protobuf:"varint,6,opt,name=captured_at_unix_ms,json=capturedAtUnixMs,proto3" json:"capturedAtUnixMs,omitempty"`
+}
+
+func (x *CaptureRegionResponse) Reset() {
+	*x = CaptureRegionResponse{}
+}
+
+func (*CaptureRegionResponse) ProtoMessage() {}
+
+func (x *CaptureRegionResponse) GetPngData() []byte {
+	if x != nil {
+		return x.PngData
+	}
+	return nil
+}
+
+func (x *CaptureRegionResponse) GetWidth() uint32 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *CaptureRegionResponse) GetHeight() uint32 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+func (x *CaptureRegionResponse) GetFullWidth() uint32 {
+	if x != nil {
+		return x.FullWidth
+	}
+	return 0
+}
+
+func (x *CaptureRegionResponse) GetFullHeight() uint32 {
+	if x != nil {
+		return x.FullHeight
+	}
+	return 0
+}
+
+func (x *CaptureRegionResponse) GetCapturedAtUnixMs() int64 {
+	if x != nil {
+		return x.CapturedAtUnixMs
+	}
+	return 0
+}
+
+// ReadAccessibilityTreeRequest reads a pruned AT-SPI2 or desktop accessibility
+// tree snapshot bounded by max_nodes and max_depth.
+type ReadAccessibilityTreeRequest struct {
+	unknownFields []byte
+	// MaxNodes caps the total nodes returned; 0 uses the server default cap.
+	MaxNodes uint32 `protobuf:"varint,1,opt,name=max_nodes,json=maxNodes,proto3" json:"maxNodes,omitempty"`
+	// MaxDepth caps traversal depth from the root; 0 leaves depth unbounded.
+	MaxDepth uint32 `protobuf:"varint,2,opt,name=max_depth,json=maxDepth,proto3" json:"maxDepth,omitempty"`
+	// IncludeInvisible includes hidden or off-screen nodes when true.
+	IncludeInvisible bool `protobuf:"varint,3,opt,name=include_invisible,json=includeInvisible,proto3" json:"includeInvisible,omitempty"`
+}
+
+func (x *ReadAccessibilityTreeRequest) Reset() {
+	*x = ReadAccessibilityTreeRequest{}
+}
+
+func (*ReadAccessibilityTreeRequest) ProtoMessage() {}
+
+func (x *ReadAccessibilityTreeRequest) GetMaxNodes() uint32 {
+	if x != nil {
+		return x.MaxNodes
+	}
+	return 0
+}
+
+func (x *ReadAccessibilityTreeRequest) GetMaxDepth() uint32 {
+	if x != nil {
+		return x.MaxDepth
+	}
+	return 0
+}
+
+func (x *ReadAccessibilityTreeRequest) GetIncludeInvisible() bool {
+	if x != nil {
+		return x.IncludeInvisible
+	}
+	return false
+}
+
+// AccessibilityNode represents one node in a pruned guest accessibility tree.
+type AccessibilityNode struct {
+	unknownFields []byte
+	// Id uniquely identifies this node within the snapshot.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Role names the accessibility role, such as "window", "button", or "textbox".
+	Role string `protobuf:"bytes,2,opt,name=role,proto3" json:"role,omitempty"`
+	// Name is the accessible label of the element.
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	// Description is optional extended accessible description text.
+	Description string `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
+	// Value is the current control value when applicable.
+	Value string `protobuf:"bytes,5,opt,name=value,proto3" json:"value,omitempty"`
+	// Bounds is the element bounding box in virtual display pixel coordinates.
+	Bounds *Rect `protobuf:"bytes,6,opt,name=bounds,proto3" json:"bounds,omitempty"`
+	// States lists active accessibility states such as "focused" or "enabled".
+	States []string `protobuf:"bytes,7,rep,name=states,proto3" json:"states,omitempty"`
+	// Children holds child nodes retained within the snapshot node budget.
+	Children []*AccessibilityNode `protobuf:"bytes,8,rep,name=children,proto3" json:"children,omitempty"`
+}
+
+func (x *AccessibilityNode) Reset() {
+	*x = AccessibilityNode{}
+}
+
+func (*AccessibilityNode) ProtoMessage() {}
+
+func (x *AccessibilityNode) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *AccessibilityNode) GetRole() string {
+	if x != nil {
+		return x.Role
+	}
+	return ""
+}
+
+func (x *AccessibilityNode) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *AccessibilityNode) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *AccessibilityNode) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *AccessibilityNode) GetBounds() *Rect {
+	if x != nil {
+		return x.Bounds
+	}
+	return nil
+}
+
+func (x *AccessibilityNode) GetStates() []string {
+	if x != nil {
+		return x.States
+	}
+	return nil
+}
+
+func (x *AccessibilityNode) GetChildren() []*AccessibilityNode {
+	if x != nil {
+		return x.Children
+	}
+	return nil
+}
+
+// ReadAccessibilityTreeResponse returns a pruned guest accessibility snapshot.
+type ReadAccessibilityTreeResponse struct {
+	unknownFields []byte
+	// Root is the root accessibility node of the active desktop or application.
+	Root *AccessibilityNode `protobuf:"bytes,1,opt,name=root,proto3" json:"root,omitempty"`
+	// NodeCount is the total number of nodes included in Root.
+	NodeCount uint32 `protobuf:"varint,2,opt,name=node_count,json=nodeCount,proto3" json:"nodeCount,omitempty"`
+	// Truncated is true when nodes were pruned to honor max_nodes or max_depth.
+	Truncated bool `protobuf:"varint,3,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	// Source identifies the tree provider, such as "at-spi2" or "cdp".
+	Source string `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
+}
+
+func (x *ReadAccessibilityTreeResponse) Reset() {
+	*x = ReadAccessibilityTreeResponse{}
+}
+
+func (*ReadAccessibilityTreeResponse) ProtoMessage() {}
+
+func (x *ReadAccessibilityTreeResponse) GetRoot() *AccessibilityNode {
+	if x != nil {
+		return x.Root
+	}
+	return nil
+}
+
+func (x *ReadAccessibilityTreeResponse) GetNodeCount() uint32 {
+	if x != nil {
+		return x.NodeCount
+	}
+	return 0
+}
+
+func (x *ReadAccessibilityTreeResponse) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+func (x *ReadAccessibilityTreeResponse) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+// CDPFrame carries one bidirectional frame on a TunnelCDP stream without
+// exposing any guest TCP port on the host.
+type CDPFrame struct {
+	unknownFields []byte
+	// Kind identifies which fields of this frame apply.
+	Kind CDPFrameKind `protobuf:"varint,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// TargetUrl names the guest-local CDP WebSocket or HTTP endpoint on OPEN.
+	TargetUrl string `protobuf:"bytes,2,opt,name=target_url,json=targetUrl,proto3" json:"targetUrl,omitempty"`
+	// Payload carries raw JSON or binary CDP bytes on DATA frames.
+	Payload []byte `protobuf:"bytes,3,opt,name=payload,proto3" json:"payload,omitempty"`
+	// IsBinary marks Payload as a binary WebSocket message when true.
+	IsBinary bool `protobuf:"varint,4,opt,name=is_binary,json=isBinary,proto3" json:"isBinary,omitempty"`
+	// ErrorMessage describes a failure on ERROR frames.
+	ErrorMessage string `protobuf:"bytes,5,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
+}
+
+func (x *CDPFrame) Reset() {
+	*x = CDPFrame{}
+}
+
+func (*CDPFrame) ProtoMessage() {}
+
+func (x *CDPFrame) GetKind() CDPFrameKind {
+	if x != nil {
+		return x.Kind
+	}
+	return CDPFrameKind_CDP_FRAME_KIND_UNKNOWN
+}
+
+func (x *CDPFrame) GetTargetUrl() string {
+	if x != nil {
+		return x.TargetUrl
+	}
+	return ""
+}
+
+func (x *CDPFrame) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *CDPFrame) GetIsBinary() bool {
+	if x != nil {
+		return x.IsBinary
+	}
+	return false
+}
+
+func (x *CDPFrame) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
+}
+
+// InjectInputRequest dispatches one verified pointer or keyboard input event
+// with per-session refcounted held-key and held-button tracking.
+type InjectInputRequest struct {
+	unknownFields []byte
+	// SessionId identifies the caller session owning held key/button refcounts.
+	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"sessionId,omitempty"`
+	// Kind selects pointer motion, pointer button, or keyboard key action.
+	Kind UIInputKind `protobuf:"varint,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	// X is the normalized horizontal pointer coordinate in [0, 1].
+	X float32 `protobuf:"fixed32,3,opt,name=x,proto3" json:"x,omitempty"`
+	// Y is the normalized vertical pointer coordinate in [0, 1].
+	Y float32 `protobuf:"fixed32,4,opt,name=y,proto3" json:"y,omitempty"`
+	// Button is the Linux evdev button code (for example 0x110 for BTN_LEFT).
+	Button uint32 `protobuf:"varint,5,opt,name=button,proto3" json:"button,omitempty"`
+	// KeyCode is the DOM KeyboardEvent.code (for example "KeyA" or "ShiftLeft").
+	KeyCode string `protobuf:"bytes,6,opt,name=key_code,json=keyCode,proto3" json:"keyCode,omitempty"`
+	// Key is the optional logical DOM KeyboardEvent.key string.
+	Key string `protobuf:"bytes,7,opt,name=key,proto3" json:"key,omitempty"`
+	// Pressed is true for key/button down and false for key/button up.
+	Pressed bool `protobuf:"varint,8,opt,name=pressed,proto3" json:"pressed,omitempty"`
+}
+
+func (x *InjectInputRequest) Reset() {
+	*x = InjectInputRequest{}
+}
+
+func (*InjectInputRequest) ProtoMessage() {}
+
+func (x *InjectInputRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *InjectInputRequest) GetKind() UIInputKind {
+	if x != nil {
+		return x.Kind
+	}
+	return UIInputKind_UI_INPUT_KIND_UNKNOWN
+}
+
+func (x *InjectInputRequest) GetX() float32 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *InjectInputRequest) GetY() float32 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+func (x *InjectInputRequest) GetButton() uint32 {
+	if x != nil {
+		return x.Button
+	}
+	return 0
+}
+
+func (x *InjectInputRequest) GetKeyCode() string {
+	if x != nil {
+		return x.KeyCode
+	}
+	return ""
+}
+
+func (x *InjectInputRequest) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *InjectInputRequest) GetPressed() bool {
+	if x != nil {
+		return x.Pressed
+	}
+	return false
+}
+
+// InjectInputResponse confirms verified input dispatch and current held counts.
+type InjectInputResponse struct {
+	unknownFields []byte
+	// Accepted reports whether the input event was applied to the virtual sink.
+	Accepted bool `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	// HeldKeys is the number of currently held keys across active sessions.
+	HeldKeys uint32 `protobuf:"varint,2,opt,name=held_keys,json=heldKeys,proto3" json:"heldKeys,omitempty"`
+	// HeldButtons is the number of currently held pointer buttons.
+	HeldButtons uint32 `protobuf:"varint,3,opt,name=held_buttons,json=heldButtons,proto3" json:"heldButtons,omitempty"`
+}
+
+func (x *InjectInputResponse) Reset() {
+	*x = InjectInputResponse{}
+}
+
+func (*InjectInputResponse) ProtoMessage() {}
+
+func (x *InjectInputResponse) GetAccepted() bool {
+	if x != nil {
+		return x.Accepted
+	}
+	return false
+}
+
+func (x *InjectInputResponse) GetHeldKeys() uint32 {
+	if x != nil {
+		return x.HeldKeys
+	}
+	return 0
+}
+
+func (x *InjectInputResponse) GetHeldButtons() uint32 {
+	if x != nil {
+		return x.HeldButtons
+	}
+	return 0
+}
+
+// ReleaseAllInputRequest releases every held key and pointer button for one
+// session (or all sessions when session_id is empty).
+type ReleaseAllInputRequest struct {
+	unknownFields []byte
+	// SessionId scopes release to one session; empty releases all sessions.
+	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"sessionId,omitempty"`
+}
+
+func (x *ReleaseAllInputRequest) Reset() {
+	*x = ReleaseAllInputRequest{}
+}
+
+func (*ReleaseAllInputRequest) ProtoMessage() {}
+
+func (x *ReleaseAllInputRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+// ReleaseAllInputResponse reports how many held keys and buttons were released.
+type ReleaseAllInputResponse struct {
+	unknownFields []byte
+	// ReleasedKeys is the count of keys explicitly released.
+	ReleasedKeys uint32 `protobuf:"varint,1,opt,name=released_keys,json=releasedKeys,proto3" json:"releasedKeys,omitempty"`
+	// ReleasedButtons is the count of pointer buttons explicitly released.
+	ReleasedButtons uint32 `protobuf:"varint,2,opt,name=released_buttons,json=releasedButtons,proto3" json:"releasedButtons,omitempty"`
+}
+
+func (x *ReleaseAllInputResponse) Reset() {
+	*x = ReleaseAllInputResponse{}
+}
+
+func (*ReleaseAllInputResponse) ProtoMessage() {}
+
+func (x *ReleaseAllInputResponse) GetReleasedKeys() uint32 {
+	if x != nil {
+		return x.ReleasedKeys
+	}
+	return 0
+}
+
+func (x *ReleaseAllInputResponse) GetReleasedButtons() uint32 {
+	if x != nil {
+		return x.ReleasedButtons
+	}
+	return 0
+}
+
 type ExecRequest_EnvEntry struct {
 	unknownFields []byte
 	Key           string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
@@ -763,6 +1401,217 @@ func (m *SpaceRPCResponse) CloneVT() *SpaceRPCResponse {
 }
 
 func (m *SpaceRPCResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *Rect) CloneVT() *Rect {
+	if m == nil {
+		return (*Rect)(nil)
+	}
+	r := new(Rect)
+	r.X = m.X
+	r.Y = m.Y
+	r.Width = m.Width
+	r.Height = m.Height
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *Rect) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *CaptureRegionRequest) CloneVT() *CaptureRegionRequest {
+	if m == nil {
+		return (*CaptureRegionRequest)(nil)
+	}
+	r := new(CaptureRegionRequest)
+	r.DisplayId = m.DisplayId
+	r.Region = protobuf_go_lite.CloneVTValue(m.Region)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *CaptureRegionRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *CaptureRegionResponse) CloneVT() *CaptureRegionResponse {
+	if m == nil {
+		return (*CaptureRegionResponse)(nil)
+	}
+	r := new(CaptureRegionResponse)
+	r.Width = m.Width
+	r.Height = m.Height
+	r.FullWidth = m.FullWidth
+	r.FullHeight = m.FullHeight
+	r.CapturedAtUnixMs = m.CapturedAtUnixMs
+	r.PngData = protobuf_go_lite.CloneBytes(m.PngData)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *CaptureRegionResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ReadAccessibilityTreeRequest) CloneVT() *ReadAccessibilityTreeRequest {
+	if m == nil {
+		return (*ReadAccessibilityTreeRequest)(nil)
+	}
+	r := new(ReadAccessibilityTreeRequest)
+	r.MaxNodes = m.MaxNodes
+	r.MaxDepth = m.MaxDepth
+	r.IncludeInvisible = m.IncludeInvisible
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ReadAccessibilityTreeRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *AccessibilityNode) CloneVT() *AccessibilityNode {
+	if m == nil {
+		return (*AccessibilityNode)(nil)
+	}
+	r := new(AccessibilityNode)
+	r.Id = m.Id
+	r.Role = m.Role
+	r.Name = m.Name
+	r.Description = m.Description
+	r.Value = m.Value
+	r.Bounds = protobuf_go_lite.CloneVTValue(m.Bounds)
+	r.States = protobuf_go_lite.CloneSlice(m.States)
+	r.Children = protobuf_go_lite.CloneVTSlice(m.Children)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *AccessibilityNode) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ReadAccessibilityTreeResponse) CloneVT() *ReadAccessibilityTreeResponse {
+	if m == nil {
+		return (*ReadAccessibilityTreeResponse)(nil)
+	}
+	r := new(ReadAccessibilityTreeResponse)
+	r.NodeCount = m.NodeCount
+	r.Truncated = m.Truncated
+	r.Source = m.Source
+	r.Root = protobuf_go_lite.CloneVTValue(m.Root)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ReadAccessibilityTreeResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *CDPFrame) CloneVT() *CDPFrame {
+	if m == nil {
+		return (*CDPFrame)(nil)
+	}
+	r := new(CDPFrame)
+	r.Kind = m.Kind
+	r.TargetUrl = m.TargetUrl
+	r.IsBinary = m.IsBinary
+	r.ErrorMessage = m.ErrorMessage
+	r.Payload = protobuf_go_lite.CloneBytes(m.Payload)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *CDPFrame) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *InjectInputRequest) CloneVT() *InjectInputRequest {
+	if m == nil {
+		return (*InjectInputRequest)(nil)
+	}
+	r := new(InjectInputRequest)
+	r.SessionId = m.SessionId
+	r.Kind = m.Kind
+	r.X = m.X
+	r.Y = m.Y
+	r.Button = m.Button
+	r.KeyCode = m.KeyCode
+	r.Key = m.Key
+	r.Pressed = m.Pressed
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *InjectInputRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *InjectInputResponse) CloneVT() *InjectInputResponse {
+	if m == nil {
+		return (*InjectInputResponse)(nil)
+	}
+	r := new(InjectInputResponse)
+	r.Accepted = m.Accepted
+	r.HeldKeys = m.HeldKeys
+	r.HeldButtons = m.HeldButtons
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *InjectInputResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ReleaseAllInputRequest) CloneVT() *ReleaseAllInputRequest {
+	if m == nil {
+		return (*ReleaseAllInputRequest)(nil)
+	}
+	r := new(ReleaseAllInputRequest)
+	r.SessionId = m.SessionId
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ReleaseAllInputRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ReleaseAllInputResponse) CloneVT() *ReleaseAllInputResponse {
+	if m == nil {
+		return (*ReleaseAllInputResponse)(nil)
+	}
+	r := new(ReleaseAllInputResponse)
+	r.ReleasedKeys = m.ReleasedKeys
+	r.ReleasedButtons = m.ReleasedButtons
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ReleaseAllInputResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -1069,6 +1918,331 @@ func (this *SpaceRPCResponse) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *Rect) EqualVT(that *Rect) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.X != that.X {
+		return false
+	}
+	if this.Y != that.Y {
+		return false
+	}
+	if this.Width != that.Width {
+		return false
+	}
+	if this.Height != that.Height {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *Rect) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*Rect)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *CaptureRegionRequest) EqualVT(that *CaptureRegionRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Region, that.Region) {
+		return false
+	}
+	if this.DisplayId != that.DisplayId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *CaptureRegionRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*CaptureRegionRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *CaptureRegionResponse) EqualVT(that *CaptureRegionResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.PngData, that.PngData) {
+		return false
+	}
+	if this.Width != that.Width {
+		return false
+	}
+	if this.Height != that.Height {
+		return false
+	}
+	if this.FullWidth != that.FullWidth {
+		return false
+	}
+	if this.FullHeight != that.FullHeight {
+		return false
+	}
+	if this.CapturedAtUnixMs != that.CapturedAtUnixMs {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *CaptureRegionResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*CaptureRegionResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ReadAccessibilityTreeRequest) EqualVT(that *ReadAccessibilityTreeRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.MaxNodes != that.MaxNodes {
+		return false
+	}
+	if this.MaxDepth != that.MaxDepth {
+		return false
+	}
+	if this.IncludeInvisible != that.IncludeInvisible {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ReadAccessibilityTreeRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ReadAccessibilityTreeRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *AccessibilityNode) EqualVT(that *AccessibilityNode) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Id != that.Id {
+		return false
+	}
+	if this.Role != that.Role {
+		return false
+	}
+	if this.Name != that.Name {
+		return false
+	}
+	if this.Description != that.Description {
+		return false
+	}
+	if this.Value != that.Value {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Bounds, that.Bounds) {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.States, that.States) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Children, that.Children, func() *AccessibilityNode { return &AccessibilityNode{} }) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *AccessibilityNode) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*AccessibilityNode)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ReadAccessibilityTreeResponse) EqualVT(that *ReadAccessibilityTreeResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Root, that.Root) {
+		return false
+	}
+	if this.NodeCount != that.NodeCount {
+		return false
+	}
+	if this.Truncated != that.Truncated {
+		return false
+	}
+	if this.Source != that.Source {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ReadAccessibilityTreeResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ReadAccessibilityTreeResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *CDPFrame) EqualVT(that *CDPFrame) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Kind != that.Kind {
+		return false
+	}
+	if this.TargetUrl != that.TargetUrl {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Payload, that.Payload) {
+		return false
+	}
+	if this.IsBinary != that.IsBinary {
+		return false
+	}
+	if this.ErrorMessage != that.ErrorMessage {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *CDPFrame) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*CDPFrame)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *InjectInputRequest) EqualVT(that *InjectInputRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.SessionId != that.SessionId {
+		return false
+	}
+	if this.Kind != that.Kind {
+		return false
+	}
+	if this.X != that.X {
+		return false
+	}
+	if this.Y != that.Y {
+		return false
+	}
+	if this.Button != that.Button {
+		return false
+	}
+	if this.KeyCode != that.KeyCode {
+		return false
+	}
+	if this.Key != that.Key {
+		return false
+	}
+	if this.Pressed != that.Pressed {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *InjectInputRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*InjectInputRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *InjectInputResponse) EqualVT(that *InjectInputResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Accepted != that.Accepted {
+		return false
+	}
+	if this.HeldKeys != that.HeldKeys {
+		return false
+	}
+	if this.HeldButtons != that.HeldButtons {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *InjectInputResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*InjectInputResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ReleaseAllInputRequest) EqualVT(that *ReleaseAllInputRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.SessionId != that.SessionId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ReleaseAllInputRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ReleaseAllInputRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ReleaseAllInputResponse) EqualVT(that *ReleaseAllInputResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ReleasedKeys != that.ReleasedKeys {
+		return false
+	}
+	if this.ReleasedButtons != that.ReleasedButtons {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ReleaseAllInputResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ReleaseAllInputResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 // MarshalProtoJSON marshals the TerminalFrameKind to JSON.
 func (x TerminalFrameKind) MarshalProtoJSON(s *json.MarshalState) {
 	s.WriteEnum(int32(x), TerminalFrameKind_name)
@@ -1106,6 +2280,86 @@ func (x *TerminalFrameKind) UnmarshalText(b []byte) error {
 
 // UnmarshalJSON unmarshals the TerminalFrameKind from JSON.
 func (x *TerminalFrameKind) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the CDPFrameKind to JSON.
+func (x CDPFrameKind) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), CDPFrameKind_name)
+}
+
+// MarshalText marshals the CDPFrameKind to text.
+func (x CDPFrameKind) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), CDPFrameKind_name)), nil
+}
+
+// MarshalJSON marshals the CDPFrameKind to JSON.
+func (x CDPFrameKind) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the CDPFrameKind from JSON.
+func (x *CDPFrameKind) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(CDPFrameKind_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read CDPFrameKind enum: %v", err)
+		return
+	}
+	*x = CDPFrameKind(v)
+}
+
+// UnmarshalText unmarshals the CDPFrameKind from text.
+func (x *CDPFrameKind) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), CDPFrameKind_value)
+	if err != nil {
+		return err
+	}
+	*x = CDPFrameKind(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the CDPFrameKind from JSON.
+func (x *CDPFrameKind) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the UIInputKind to JSON.
+func (x UIInputKind) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), UIInputKind_name)
+}
+
+// MarshalText marshals the UIInputKind to text.
+func (x UIInputKind) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), UIInputKind_name)), nil
+}
+
+// MarshalJSON marshals the UIInputKind to JSON.
+func (x UIInputKind) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the UIInputKind from JSON.
+func (x *UIInputKind) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(UIInputKind_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read UIInputKind enum: %v", err)
+		return
+	}
+	*x = UIInputKind(v)
+}
+
+// UnmarshalText unmarshals the UIInputKind from text.
+func (x *UIInputKind) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), UIInputKind_value)
+	if err != nil {
+		return err
+	}
+	*x = UIInputKind(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the UIInputKind from JSON.
+func (x *UIInputKind) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -1828,6 +3082,785 @@ func (x *SpaceRPCResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the Rect message to JSON.
+func (x *Rect) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.X != 0 || s.HasField("x") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("x")
+		s.WriteUint32(x.X)
+	}
+	if x.Y != 0 || s.HasField("y") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("y")
+		s.WriteUint32(x.Y)
+	}
+	if x.Width != 0 || s.HasField("width") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("width")
+		s.WriteUint32(x.Width)
+	}
+	if x.Height != 0 || s.HasField("height") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("height")
+		s.WriteUint32(x.Height)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the Rect to JSON.
+func (x *Rect) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the Rect message from JSON.
+func (x *Rect) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "x":
+			s.AddField("x")
+			x.X = s.ReadUint32()
+		case "y":
+			s.AddField("y")
+			x.Y = s.ReadUint32()
+		case "width":
+			s.AddField("width")
+			x.Width = s.ReadUint32()
+		case "height":
+			s.AddField("height")
+			x.Height = s.ReadUint32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the Rect from JSON.
+func (x *Rect) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the CaptureRegionRequest message to JSON.
+func (x *CaptureRegionRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Region != nil || s.HasField("region") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("region")
+		x.Region.MarshalProtoJSON(s.WithField("region"))
+	}
+	if x.DisplayId != "" || s.HasField("displayId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("displayId")
+		s.WriteString(x.DisplayId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the CaptureRegionRequest to JSON.
+func (x *CaptureRegionRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the CaptureRegionRequest message from JSON.
+func (x *CaptureRegionRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "region":
+			if s.ReadNil() {
+				x.Region = nil
+				return
+			}
+			x.Region = &Rect{}
+			x.Region.UnmarshalProtoJSON(s.WithField("region", true))
+		case "display_id", "displayId":
+			s.AddField("display_id")
+			x.DisplayId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the CaptureRegionRequest from JSON.
+func (x *CaptureRegionRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the CaptureRegionResponse message to JSON.
+func (x *CaptureRegionResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.PngData) > 0 || s.HasField("pngData") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pngData")
+		s.WriteBytes(x.PngData)
+	}
+	if x.Width != 0 || s.HasField("width") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("width")
+		s.WriteUint32(x.Width)
+	}
+	if x.Height != 0 || s.HasField("height") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("height")
+		s.WriteUint32(x.Height)
+	}
+	if x.FullWidth != 0 || s.HasField("fullWidth") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("fullWidth")
+		s.WriteUint32(x.FullWidth)
+	}
+	if x.FullHeight != 0 || s.HasField("fullHeight") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("fullHeight")
+		s.WriteUint32(x.FullHeight)
+	}
+	if x.CapturedAtUnixMs != 0 || s.HasField("capturedAtUnixMs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("capturedAtUnixMs")
+		s.WriteInt64(x.CapturedAtUnixMs)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the CaptureRegionResponse to JSON.
+func (x *CaptureRegionResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the CaptureRegionResponse message from JSON.
+func (x *CaptureRegionResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "png_data", "pngData":
+			s.AddField("png_data")
+			x.PngData = s.ReadBytes()
+		case "width":
+			s.AddField("width")
+			x.Width = s.ReadUint32()
+		case "height":
+			s.AddField("height")
+			x.Height = s.ReadUint32()
+		case "full_width", "fullWidth":
+			s.AddField("full_width")
+			x.FullWidth = s.ReadUint32()
+		case "full_height", "fullHeight":
+			s.AddField("full_height")
+			x.FullHeight = s.ReadUint32()
+		case "captured_at_unix_ms", "capturedAtUnixMs":
+			s.AddField("captured_at_unix_ms")
+			x.CapturedAtUnixMs = s.ReadInt64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the CaptureRegionResponse from JSON.
+func (x *CaptureRegionResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ReadAccessibilityTreeRequest message to JSON.
+func (x *ReadAccessibilityTreeRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.MaxNodes != 0 || s.HasField("maxNodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("maxNodes")
+		s.WriteUint32(x.MaxNodes)
+	}
+	if x.MaxDepth != 0 || s.HasField("maxDepth") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("maxDepth")
+		s.WriteUint32(x.MaxDepth)
+	}
+	if x.IncludeInvisible || s.HasField("includeInvisible") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("includeInvisible")
+		s.WriteBool(x.IncludeInvisible)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ReadAccessibilityTreeRequest to JSON.
+func (x *ReadAccessibilityTreeRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ReadAccessibilityTreeRequest message from JSON.
+func (x *ReadAccessibilityTreeRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "max_nodes", "maxNodes":
+			s.AddField("max_nodes")
+			x.MaxNodes = s.ReadUint32()
+		case "max_depth", "maxDepth":
+			s.AddField("max_depth")
+			x.MaxDepth = s.ReadUint32()
+		case "include_invisible", "includeInvisible":
+			s.AddField("include_invisible")
+			x.IncludeInvisible = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ReadAccessibilityTreeRequest from JSON.
+func (x *ReadAccessibilityTreeRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the AccessibilityNode message to JSON.
+func (x *AccessibilityNode) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Id != "" || s.HasField("id") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("id")
+		s.WriteString(x.Id)
+	}
+	if x.Role != "" || s.HasField("role") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("role")
+		s.WriteString(x.Role)
+	}
+	if x.Name != "" || s.HasField("name") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("name")
+		s.WriteString(x.Name)
+	}
+	if x.Description != "" || s.HasField("description") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("description")
+		s.WriteString(x.Description)
+	}
+	if x.Value != "" || s.HasField("value") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("value")
+		s.WriteString(x.Value)
+	}
+	if x.Bounds != nil || s.HasField("bounds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("bounds")
+		x.Bounds.MarshalProtoJSON(s.WithField("bounds"))
+	}
+	if len(x.States) > 0 || s.HasField("states") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("states")
+		s.WriteStringArray(x.States)
+	}
+	if len(x.Children) > 0 || s.HasField("children") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("children")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Children {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("children"))
+		}
+		s.WriteArrayEnd()
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the AccessibilityNode to JSON.
+func (x *AccessibilityNode) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the AccessibilityNode message from JSON.
+func (x *AccessibilityNode) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "id":
+			s.AddField("id")
+			x.Id = s.ReadString()
+		case "role":
+			s.AddField("role")
+			x.Role = s.ReadString()
+		case "name":
+			s.AddField("name")
+			x.Name = s.ReadString()
+		case "description":
+			s.AddField("description")
+			x.Description = s.ReadString()
+		case "value":
+			s.AddField("value")
+			x.Value = s.ReadString()
+		case "bounds":
+			if s.ReadNil() {
+				x.Bounds = nil
+				return
+			}
+			x.Bounds = &Rect{}
+			x.Bounds.UnmarshalProtoJSON(s.WithField("bounds", true))
+		case "states":
+			s.AddField("states")
+			if s.ReadNil() {
+				x.States = nil
+				return
+			}
+			x.States = s.ReadStringArray()
+		case "children":
+			s.AddField("children")
+			if s.ReadNil() {
+				x.Children = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Children = append(x.Children, nil)
+					return
+				}
+				v := &AccessibilityNode{}
+				v.UnmarshalProtoJSON(s.WithField("children", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Children = append(x.Children, v)
+			})
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the AccessibilityNode from JSON.
+func (x *AccessibilityNode) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ReadAccessibilityTreeResponse message to JSON.
+func (x *ReadAccessibilityTreeResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Root != nil || s.HasField("root") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("root")
+		x.Root.MarshalProtoJSON(s.WithField("root"))
+	}
+	if x.NodeCount != 0 || s.HasField("nodeCount") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("nodeCount")
+		s.WriteUint32(x.NodeCount)
+	}
+	if x.Truncated || s.HasField("truncated") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("truncated")
+		s.WriteBool(x.Truncated)
+	}
+	if x.Source != "" || s.HasField("source") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("source")
+		s.WriteString(x.Source)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ReadAccessibilityTreeResponse to JSON.
+func (x *ReadAccessibilityTreeResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ReadAccessibilityTreeResponse message from JSON.
+func (x *ReadAccessibilityTreeResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "root":
+			if s.ReadNil() {
+				x.Root = nil
+				return
+			}
+			x.Root = &AccessibilityNode{}
+			x.Root.UnmarshalProtoJSON(s.WithField("root", true))
+		case "node_count", "nodeCount":
+			s.AddField("node_count")
+			x.NodeCount = s.ReadUint32()
+		case "truncated":
+			s.AddField("truncated")
+			x.Truncated = s.ReadBool()
+		case "source":
+			s.AddField("source")
+			x.Source = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ReadAccessibilityTreeResponse from JSON.
+func (x *ReadAccessibilityTreeResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the CDPFrame message to JSON.
+func (x *CDPFrame) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Kind != 0 || s.HasField("kind") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("kind")
+		x.Kind.MarshalProtoJSON(s)
+	}
+	if x.TargetUrl != "" || s.HasField("targetUrl") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("targetUrl")
+		s.WriteString(x.TargetUrl)
+	}
+	if len(x.Payload) > 0 || s.HasField("payload") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("payload")
+		s.WriteBytes(x.Payload)
+	}
+	if x.IsBinary || s.HasField("isBinary") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("isBinary")
+		s.WriteBool(x.IsBinary)
+	}
+	if x.ErrorMessage != "" || s.HasField("errorMessage") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorMessage")
+		s.WriteString(x.ErrorMessage)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the CDPFrame to JSON.
+func (x *CDPFrame) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the CDPFrame message from JSON.
+func (x *CDPFrame) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "kind":
+			s.AddField("kind")
+			x.Kind.UnmarshalProtoJSON(s)
+		case "target_url", "targetUrl":
+			s.AddField("target_url")
+			x.TargetUrl = s.ReadString()
+		case "payload":
+			s.AddField("payload")
+			x.Payload = s.ReadBytes()
+		case "is_binary", "isBinary":
+			s.AddField("is_binary")
+			x.IsBinary = s.ReadBool()
+		case "error_message", "errorMessage":
+			s.AddField("error_message")
+			x.ErrorMessage = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the CDPFrame from JSON.
+func (x *CDPFrame) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the InjectInputRequest message to JSON.
+func (x *InjectInputRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.SessionId != "" || s.HasField("sessionId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sessionId")
+		s.WriteString(x.SessionId)
+	}
+	if x.Kind != 0 || s.HasField("kind") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("kind")
+		x.Kind.MarshalProtoJSON(s)
+	}
+	if x.X != 0 || s.HasField("x") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("x")
+		s.WriteFloat32(x.X)
+	}
+	if x.Y != 0 || s.HasField("y") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("y")
+		s.WriteFloat32(x.Y)
+	}
+	if x.Button != 0 || s.HasField("button") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("button")
+		s.WriteUint32(x.Button)
+	}
+	if x.KeyCode != "" || s.HasField("keyCode") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("keyCode")
+		s.WriteString(x.KeyCode)
+	}
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Pressed || s.HasField("pressed") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pressed")
+		s.WriteBool(x.Pressed)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the InjectInputRequest to JSON.
+func (x *InjectInputRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the InjectInputRequest message from JSON.
+func (x *InjectInputRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "session_id", "sessionId":
+			s.AddField("session_id")
+			x.SessionId = s.ReadString()
+		case "kind":
+			s.AddField("kind")
+			x.Kind.UnmarshalProtoJSON(s)
+		case "x":
+			s.AddField("x")
+			x.X = s.ReadFloat32()
+		case "y":
+			s.AddField("y")
+			x.Y = s.ReadFloat32()
+		case "button":
+			s.AddField("button")
+			x.Button = s.ReadUint32()
+		case "key_code", "keyCode":
+			s.AddField("key_code")
+			x.KeyCode = s.ReadString()
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "pressed":
+			s.AddField("pressed")
+			x.Pressed = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the InjectInputRequest from JSON.
+func (x *InjectInputRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the InjectInputResponse message to JSON.
+func (x *InjectInputResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Accepted || s.HasField("accepted") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("accepted")
+		s.WriteBool(x.Accepted)
+	}
+	if x.HeldKeys != 0 || s.HasField("heldKeys") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("heldKeys")
+		s.WriteUint32(x.HeldKeys)
+	}
+	if x.HeldButtons != 0 || s.HasField("heldButtons") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("heldButtons")
+		s.WriteUint32(x.HeldButtons)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the InjectInputResponse to JSON.
+func (x *InjectInputResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the InjectInputResponse message from JSON.
+func (x *InjectInputResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "accepted":
+			s.AddField("accepted")
+			x.Accepted = s.ReadBool()
+		case "held_keys", "heldKeys":
+			s.AddField("held_keys")
+			x.HeldKeys = s.ReadUint32()
+		case "held_buttons", "heldButtons":
+			s.AddField("held_buttons")
+			x.HeldButtons = s.ReadUint32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the InjectInputResponse from JSON.
+func (x *InjectInputResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ReleaseAllInputRequest message to JSON.
+func (x *ReleaseAllInputRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.SessionId != "" || s.HasField("sessionId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sessionId")
+		s.WriteString(x.SessionId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ReleaseAllInputRequest to JSON.
+func (x *ReleaseAllInputRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ReleaseAllInputRequest message from JSON.
+func (x *ReleaseAllInputRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "session_id", "sessionId":
+			s.AddField("session_id")
+			x.SessionId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ReleaseAllInputRequest from JSON.
+func (x *ReleaseAllInputRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ReleaseAllInputResponse message to JSON.
+func (x *ReleaseAllInputResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ReleasedKeys != 0 || s.HasField("releasedKeys") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("releasedKeys")
+		s.WriteUint32(x.ReleasedKeys)
+	}
+	if x.ReleasedButtons != 0 || s.HasField("releasedButtons") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("releasedButtons")
+		s.WriteUint32(x.ReleasedButtons)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ReleaseAllInputResponse to JSON.
+func (x *ReleaseAllInputResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ReleaseAllInputResponse message from JSON.
+func (x *ReleaseAllInputResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "released_keys", "releasedKeys":
+			s.AddField("released_keys")
+			x.ReleasedKeys = s.ReadUint32()
+		case "released_buttons", "releasedButtons":
+			s.AddField("released_buttons")
+			x.ReleasedButtons = s.ReadUint32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ReleaseAllInputResponse from JSON.
+func (x *ReleaseAllInputResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *PingRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -2351,6 +4384,612 @@ func (m *SpaceRPCResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *Rect) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *Rect) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *Rect) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Height != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Height))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.Width != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Width))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Y != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Y))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.X != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.X))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *CaptureRegionRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *CaptureRegionRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *CaptureRegionRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.DisplayId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.DisplayId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Region != nil {
+		size, err := m.Region.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *CaptureRegionResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *CaptureRegionResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *CaptureRegionResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.CapturedAtUnixMs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.CapturedAtUnixMs))
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.FullHeight != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.FullHeight))
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.FullWidth != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.FullWidth))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.Height != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Height))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Width != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Width))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.PngData) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.PngData)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ReadAccessibilityTreeRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ReadAccessibilityTreeRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ReadAccessibilityTreeRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.IncludeInvisible {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.IncludeInvisible)
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.MaxDepth != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.MaxDepth))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.MaxNodes != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.MaxNodes))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *AccessibilityNode) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *AccessibilityNode) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *AccessibilityNode) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Children) > 0 {
+		for iNdEx := len(m.Children) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Children[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x42
+		}
+	}
+	if len(m.States) > 0 {
+		for iNdEx := len(m.States) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.States[iNdEx])
+			i--
+			dAtA[i] = 0x3a
+		}
+	}
+	if m.Bounds != nil {
+		size, err := m.Bounds.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.Value) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Value)
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.Description) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Description)
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Name) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Name)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.Role) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Role)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Id) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Id)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ReadAccessibilityTreeResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ReadAccessibilityTreeResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ReadAccessibilityTreeResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Source) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Source)
+		i--
+		dAtA[i] = 0x22
+	}
+	if m.Truncated {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Truncated)
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.NodeCount != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.NodeCount))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Root != nil {
+		size, err := m.Root.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *CDPFrame) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *CDPFrame) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *CDPFrame) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ErrorMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
+		i--
+		dAtA[i] = 0x2a
+	}
+	if m.IsBinary {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.IsBinary)
+		i--
+		dAtA[i] = 0x20
+	}
+	if len(m.Payload) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Payload)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.TargetUrl) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.TargetUrl)
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Kind != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Kind))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *InjectInputRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *InjectInputRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InjectInputRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Pressed {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Pressed)
+		i--
+		dAtA[i] = 0x40
+	}
+	if len(m.Key) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Key)
+		i--
+		dAtA[i] = 0x3a
+	}
+	if len(m.KeyCode) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.KeyCode)
+		i--
+		dAtA[i] = 0x32
+	}
+	if m.Button != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Button))
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.Y != 0 {
+		i = protobuf_go_lite.EncodeFixed32(dAtA, i, uint32(math.Float32bits(float32(m.Y))))
+		i--
+		dAtA[i] = 0x25
+	}
+	if m.X != 0 {
+		i = protobuf_go_lite.EncodeFixed32(dAtA, i, uint32(math.Float32bits(float32(m.X))))
+		i--
+		dAtA[i] = 0x1d
+	}
+	if m.Kind != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Kind))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.SessionId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SessionId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *InjectInputResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *InjectInputResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InjectInputResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.HeldButtons != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.HeldButtons))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.HeldKeys != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.HeldKeys))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Accepted {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Accepted)
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ReleaseAllInputRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ReleaseAllInputRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ReleaseAllInputRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.SessionId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SessionId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ReleaseAllInputResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ReleaseAllInputResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ReleaseAllInputResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.ReleasedButtons != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ReleasedButtons))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.ReleasedKeys != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ReleasedKeys))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *PingRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -2521,7 +5160,183 @@ func (m *SpaceRPCResponse) SizeVT() (n int) {
 	return n
 }
 
+func (m *Rect) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.X)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Y)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Width)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Height)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *CaptureRegionRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Region != nil {
+		l = m.Region.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DisplayId)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *CaptureRegionResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.PngData)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Width)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Height)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.FullWidth)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.FullHeight)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.CapturedAtUnixMs)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ReadAccessibilityTreeRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.MaxNodes)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.MaxDepth)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.IncludeInvisible)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *AccessibilityNode) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Id)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Role)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Name)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Description)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Value)
+	if m.Bounds != nil {
+		l = m.Bounds.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeStringSlice(1, m.States)
+	for _, e := range m.Children {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ReadAccessibilityTreeResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Root != nil {
+		l = m.Root.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.NodeCount)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Truncated)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Source)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *CDPFrame) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Kind)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.TargetUrl)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Payload)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.IsBinary)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *InjectInputRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SessionId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Kind)
+	n += protobuf_go_lite.SizeFixed32NonZero(1, m.X)
+	n += protobuf_go_lite.SizeFixed32NonZero(1, m.Y)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Button)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.KeyCode)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Key)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Pressed)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *InjectInputResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Accepted)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.HeldKeys)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.HeldButtons)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ReleaseAllInputRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SessionId)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ReleaseAllInputResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ReleasedKeys)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ReleasedButtons)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (x TerminalFrameKind) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x CDPFrameKind) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x UIInputKind) MarshalProtoText() string {
 	return x.String()
 }
 
@@ -2838,6 +5653,345 @@ func (x *SpaceRPCResponse) MarshalProtoText() string {
 }
 
 func (x *SpaceRPCResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *Rect) MarshalProtoText() string {
+	if x == nil {
+		return "Rect {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "Rect")
+	if x.X != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "x")
+		protobuf_go_lite.TextWriteUint(&sb, x.X)
+	}
+	if x.Y != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "y")
+		protobuf_go_lite.TextWriteUint(&sb, x.Y)
+	}
+	if x.Width != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "width")
+		protobuf_go_lite.TextWriteUint(&sb, x.Width)
+	}
+	if x.Height != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "height")
+		protobuf_go_lite.TextWriteUint(&sb, x.Height)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *Rect) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *CaptureRegionRequest) MarshalProtoText() string {
+	if x == nil {
+		return "CaptureRegionRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "CaptureRegionRequest")
+	if x.Region != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "region")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Region)
+	}
+	if x.DisplayId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "display_id")
+		protobuf_go_lite.TextWriteString(&sb, x.DisplayId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *CaptureRegionRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *CaptureRegionResponse) MarshalProtoText() string {
+	if x == nil {
+		return "CaptureRegionResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "CaptureRegionResponse")
+	if len(x.PngData) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "png_data")
+		protobuf_go_lite.TextWriteBytes(&sb, x.PngData)
+	}
+	if x.Width != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "width")
+		protobuf_go_lite.TextWriteUint(&sb, x.Width)
+	}
+	if x.Height != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "height")
+		protobuf_go_lite.TextWriteUint(&sb, x.Height)
+	}
+	if x.FullWidth != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "full_width")
+		protobuf_go_lite.TextWriteUint(&sb, x.FullWidth)
+	}
+	if x.FullHeight != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "full_height")
+		protobuf_go_lite.TextWriteUint(&sb, x.FullHeight)
+	}
+	if x.CapturedAtUnixMs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "captured_at_unix_ms")
+		protobuf_go_lite.TextWriteInt(&sb, x.CapturedAtUnixMs)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *CaptureRegionResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ReadAccessibilityTreeRequest) MarshalProtoText() string {
+	if x == nil {
+		return "ReadAccessibilityTreeRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ReadAccessibilityTreeRequest")
+	if x.MaxNodes != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "max_nodes")
+		protobuf_go_lite.TextWriteUint(&sb, x.MaxNodes)
+	}
+	if x.MaxDepth != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "max_depth")
+		protobuf_go_lite.TextWriteUint(&sb, x.MaxDepth)
+	}
+	if x.IncludeInvisible != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "include_invisible")
+		protobuf_go_lite.TextWriteBool(&sb, x.IncludeInvisible)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ReadAccessibilityTreeRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *AccessibilityNode) MarshalProtoText() string {
+	if x == nil {
+		return "AccessibilityNode {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "AccessibilityNode")
+	if x.Id != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "id")
+		protobuf_go_lite.TextWriteString(&sb, x.Id)
+	}
+	if x.Role != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "role")
+		protobuf_go_lite.TextWriteString(&sb, x.Role)
+	}
+	if x.Name != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "name")
+		protobuf_go_lite.TextWriteString(&sb, x.Name)
+	}
+	if x.Description != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "description")
+		protobuf_go_lite.TextWriteString(&sb, x.Description)
+	}
+	if x.Value != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value")
+		protobuf_go_lite.TextWriteString(&sb, x.Value)
+	}
+	if x.Bounds != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "bounds")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Bounds)
+	}
+	if len(x.States) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "states")
+		for i, v := range x.States {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.Children) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "children")
+		for i, v := range x.Children {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &AccessibilityNode{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *AccessibilityNode) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ReadAccessibilityTreeResponse) MarshalProtoText() string {
+	if x == nil {
+		return "ReadAccessibilityTreeResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ReadAccessibilityTreeResponse")
+	if x.Root != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "root")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Root)
+	}
+	if x.NodeCount != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "node_count")
+		protobuf_go_lite.TextWriteUint(&sb, x.NodeCount)
+	}
+	if x.Truncated != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "truncated")
+		protobuf_go_lite.TextWriteBool(&sb, x.Truncated)
+	}
+	if x.Source != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "source")
+		protobuf_go_lite.TextWriteString(&sb, x.Source)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ReadAccessibilityTreeResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *CDPFrame) MarshalProtoText() string {
+	if x == nil {
+		return "CDPFrame {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "CDPFrame")
+	if x.Kind != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "kind")
+		protobuf_go_lite.TextWriteStringer(&sb, CDPFrameKind(x.Kind))
+	}
+	if x.TargetUrl != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "target_url")
+		protobuf_go_lite.TextWriteString(&sb, x.TargetUrl)
+	}
+	if len(x.Payload) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "payload")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Payload)
+	}
+	if x.IsBinary != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "is_binary")
+		protobuf_go_lite.TextWriteBool(&sb, x.IsBinary)
+	}
+	if x.ErrorMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
+		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *CDPFrame) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *InjectInputRequest) MarshalProtoText() string {
+	if x == nil {
+		return "InjectInputRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "InjectInputRequest")
+	if x.SessionId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "session_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SessionId)
+	}
+	if x.Kind != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "kind")
+		protobuf_go_lite.TextWriteStringer(&sb, UIInputKind(x.Kind))
+	}
+	if x.X != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "x")
+		protobuf_go_lite.TextWriteFloat32(&sb, x.X)
+	}
+	if x.Y != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "y")
+		protobuf_go_lite.TextWriteFloat32(&sb, x.Y)
+	}
+	if x.Button != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "button")
+		protobuf_go_lite.TextWriteUint(&sb, x.Button)
+	}
+	if x.KeyCode != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key_code")
+		protobuf_go_lite.TextWriteString(&sb, x.KeyCode)
+	}
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Pressed != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "pressed")
+		protobuf_go_lite.TextWriteBool(&sb, x.Pressed)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *InjectInputRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *InjectInputResponse) MarshalProtoText() string {
+	if x == nil {
+		return "InjectInputResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "InjectInputResponse")
+	if x.Accepted != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "accepted")
+		protobuf_go_lite.TextWriteBool(&sb, x.Accepted)
+	}
+	if x.HeldKeys != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "held_keys")
+		protobuf_go_lite.TextWriteUint(&sb, x.HeldKeys)
+	}
+	if x.HeldButtons != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "held_buttons")
+		protobuf_go_lite.TextWriteUint(&sb, x.HeldButtons)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *InjectInputResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ReleaseAllInputRequest) MarshalProtoText() string {
+	if x == nil {
+		return "ReleaseAllInputRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ReleaseAllInputRequest")
+	if x.SessionId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "session_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SessionId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ReleaseAllInputRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ReleaseAllInputResponse) MarshalProtoText() string {
+	if x == nil {
+		return "ReleaseAllInputResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ReleaseAllInputResponse")
+	if x.ReleasedKeys != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "released_keys")
+		protobuf_go_lite.TextWriteUint(&sb, x.ReleasedKeys)
+	}
+	if x.ReleasedButtons != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "released_buttons")
+		protobuf_go_lite.TextWriteUint(&sb, x.ReleasedButtons)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ReleaseAllInputResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -3590,6 +6744,942 @@ func (m *SpaceRPCResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ErrorMessage = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *Rect) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: Rect: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: Rect: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field X", wireType)
+			}
+			m.X = 0
+			m.X, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Y", wireType)
+			}
+			m.Y = 0
+			m.Y, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Width", wireType)
+			}
+			m.Width = 0
+			m.Width, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Height", wireType)
+			}
+			m.Height = 0
+			m.Height, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *CaptureRegionRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: CaptureRegionRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: CaptureRegionRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Region", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Region == nil {
+				m.Region = &Rect{}
+			}
+			if err := m.Region.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DisplayId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.DisplayId = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *CaptureRegionResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: CaptureRegionResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: CaptureRegionResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PngData", wireType)
+			}
+			m.PngData, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.PngData, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Width", wireType)
+			}
+			m.Width = 0
+			m.Width, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Height", wireType)
+			}
+			m.Height = 0
+			m.Height, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FullWidth", wireType)
+			}
+			m.FullWidth = 0
+			m.FullWidth, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FullHeight", wireType)
+			}
+			m.FullHeight = 0
+			m.FullHeight, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CapturedAtUnixMs", wireType)
+			}
+			m.CapturedAtUnixMs = 0
+			m.CapturedAtUnixMs, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ReadAccessibilityTreeRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ReadAccessibilityTreeRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ReadAccessibilityTreeRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MaxNodes", wireType)
+			}
+			m.MaxNodes = 0
+			m.MaxNodes, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MaxDepth", wireType)
+			}
+			m.MaxDepth = 0
+			m.MaxDepth, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field IncludeInvisible", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.IncludeInvisible = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *AccessibilityNode) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: AccessibilityNode: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: AccessibilityNode: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Id", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Id = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Role", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Role = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Name", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Name = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Description", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Description = v
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Value", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Value = v
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Bounds", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Bounds == nil {
+				m.Bounds = &Rect{}
+			}
+			if err := m.Bounds.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field States", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.States = append(m.States, v)
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Children", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Children = append(m.Children, &AccessibilityNode{})
+			if err := m.Children[len(m.Children)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ReadAccessibilityTreeResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ReadAccessibilityTreeResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ReadAccessibilityTreeResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Root", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Root == nil {
+				m.Root = &AccessibilityNode{}
+			}
+			if err := m.Root.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NodeCount", wireType)
+			}
+			m.NodeCount = 0
+			m.NodeCount, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Truncated", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Truncated = bool(v)
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Source", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Source = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *CDPFrame) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: CDPFrame: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: CDPFrame: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Kind", wireType)
+			}
+			m.Kind = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Kind = CDPFrameKind(_v)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TargetUrl", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.TargetUrl = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Payload", wireType)
+			}
+			m.Payload, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Payload, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field IsBinary", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.IsBinary = bool(v)
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ErrorMessage = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *InjectInputRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: InjectInputRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: InjectInputRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SessionId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SessionId = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Kind", wireType)
+			}
+			m.Kind = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Kind = UIInputKind(_v)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 5 {
+				return fmt.Errorf("proto: wrong wireType = %d for field X", wireType)
+			}
+			var v uint32
+			var _v32 uint32
+			_v32, iNdEx, err = protobuf_go_lite.DecodeFixed32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint32(_v32)
+			m.X = float32(math.Float32frombits(v))
+		case 4:
+			if wireType != 5 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Y", wireType)
+			}
+			var v uint32
+			var _v32 uint32
+			_v32, iNdEx, err = protobuf_go_lite.DecodeFixed32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint32(_v32)
+			m.Y = float32(math.Float32frombits(v))
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Button", wireType)
+			}
+			m.Button = 0
+			m.Button, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field KeyCode", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.KeyCode = v
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Key", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Key = v
+		case 8:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Pressed", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Pressed = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *InjectInputResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: InjectInputResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: InjectInputResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Accepted", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Accepted = bool(v)
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HeldKeys", wireType)
+			}
+			m.HeldKeys = 0
+			m.HeldKeys, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HeldButtons", wireType)
+			}
+			m.HeldButtons = 0
+			m.HeldButtons, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ReleaseAllInputRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ReleaseAllInputRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ReleaseAllInputRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SessionId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SessionId = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ReleaseAllInputResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ReleaseAllInputResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ReleaseAllInputResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReleasedKeys", wireType)
+			}
+			m.ReleasedKeys = 0
+			m.ReleasedKeys, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReleasedButtons", wireType)
+			}
+			m.ReleasedButtons = 0
+			m.ReleasedButtons, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

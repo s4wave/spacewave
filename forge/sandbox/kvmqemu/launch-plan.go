@@ -263,6 +263,7 @@ func buildKernelCmdline(
 	cfg *forge_sandbox.KvmQemuBackendConfig,
 	mountTransport MountTransport,
 ) string {
+	// Assemble base console, root mount transport, graphical profile, and extra args.
 	parts := []string{
 		"console=ttyS0,115200",
 		"panic=-1",
@@ -287,6 +288,9 @@ func buildKernelCmdline(
 			"rootflags=trans=virtio,version=9p2000.L",
 			"SPACEWAVE_GUESTBRIDGE=1",
 		)
+	}
+	if req.Spec.GetCapabilities().GetGuiWayland() {
+		parts = append(parts, "SPACEWAVE_GRAPHICAL_PROFILE=headless-wayland")
 	}
 	if extra := strings.TrimSpace(cfg.GetExtraKernelArgs()); extra != "" {
 		parts = append(parts, extra)

@@ -1,0 +1,221 @@
+package host
+
+import (
+	"bytes"
+	"context"
+	"image/png"
+	"sync"
+	"time"
+
+	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
+	"github.com/s4wave/spacewave/core/frametrack"
+	"github.com/s4wave/spacewave/os/guestbridge"
+)
+
+// DisplayAttachment binds one sandbox's persistent GuestBridge Client to a
+// VirtualDisplaySource and refcounted InputSession without opening a second
+// socket or committing to World.
+type DisplayAttachment struct {
+	// session holds the VirtualDisplaySource and refcounted InputSession.
+	session *display_virtual.Session
+	// cancel stops the background frame capture loop.
+	cancel context.CancelFunc
+	// done closes once the background capture loop exits.
+	done chan struct{}
+	// closeOnce ensures Close is idempotent.
+	closeOnce sync.Once
+}
+
+// OpenDisplayAttachment opens a virtual display session over this persistent
+// GuestBridge client, forwarding refcounted pointer/keyboard events via
+// InjectInput / ReleaseAllInput and streaming frames into VirtualDisplaySource.
+func (c *Client) OpenDisplayAttachment(
+	ctx context.Context,
+	sessionID string,
+	compositor display_virtual.CompositorConfig,
+	gpuCardReserved bool,
+	preferredCodec frametrack.Codec,
+) (*DisplayAttachment, error) {
+	// Normalize compositor dimensions and select the hardware or software encoder.
+	n := compositor.Normalize()
+	if preferredCodec == frametrack.Codec_CODEC_UNKNOWN {
+		preferredCodec = frametrack.Codec_CODEC_JPEG
+	}
+	encoder := display_virtual.SelectEncoder(gpuCardReserved, preferredCodec, gpuCardReserved)
+	dispatcher := &bridgeInputDispatcher{
+		client:    c,
+		sessionID: sessionID,
+		width:     n.Width,
+		height:    n.Height,
+	}
+	attachCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	sess := display_virtual.NewSession(attachCtx, n, encoder, dispatcher, nil)
+
+	// Capture an initial lossless frame synchronously when available so viewers
+	// receive an immediate opening keyframe without waiting for the first tick.
+	_ = c.captureIntoSource(ctx, sess.Source())
+
+	// Pump subsequent display frames at the configured cadence until Close.
+	done := make(chan struct{})
+	interval := time.Second / time.Duration(max(uint32(1), n.RefreshHz))
+	go func() {
+		defer close(done)
+		//gostyle:timer external
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-attachCtx.Done():
+				return
+			case <-ticker.C:
+				_ = c.captureIntoSource(attachCtx, sess.Source())
+			}
+		}
+	}()
+
+	return &DisplayAttachment{
+		session: sess,
+		cancel:  cancel,
+		done:    done,
+	}, nil
+}
+
+// Source returns the frametrack.Source feeding frames from this attachment.
+func (a *DisplayAttachment) Source() frametrack.Source {
+	return a.session.Source()
+}
+
+// NewInput creates a refcounted per-viewer frametrack.InputSink for this display.
+func (a *DisplayAttachment) NewInput() frametrack.InputSink {
+	return a.session.NewInput()
+}
+
+// ReleaseInput revokes active input leases and releases every held key and
+// pointer button on this display attachment.
+func (a *DisplayAttachment) ReleaseInput() error {
+	return a.session.RevokeLease(context.Canceled)
+}
+
+// Close releases all held keys and buttons and stops the frame pump without
+// closing the shared persistent GuestBridge mux.
+func (a *DisplayAttachment) Close() error {
+	var err error
+	a.closeOnce.Do(func() {
+		a.cancel()
+		<-a.done
+		err = a.session.Close()
+	})
+	return err
+}
+
+// captureIntoSource pulls one lossless PNG frame over GuestBridge and pushes it
+// into source as a frametrack picture.
+func (c *Client) captureIntoSource(ctx context.Context, source *display_virtual.VirtualDisplaySource) error {
+	// Fetch a lossless PNG frame from the guest over the persistent mux.
+	resp, err := c.CaptureRegion(ctx, &guestbridge.CaptureRegionRequest{})
+	if err != nil || len(resp.GetPngData()) == 0 {
+		return err
+	}
+
+	// Decode the PNG and push it into VirtualDisplaySource with capture time.
+	img, err := png.Decode(bytes.NewReader(resp.GetPngData()))
+	if err != nil {
+		return err
+	}
+	capturedAt := time.UnixMilli(resp.GetCapturedAtUnixMs())
+	if resp.GetCapturedAtUnixMs() == 0 {
+		capturedAt = time.Now()
+	}
+	return source.PushRawImage(img, capturedAt)
+}
+
+// bridgeInputDispatcher forwards deduplicated VirtualInputSink transitions over
+// the persistent GuestBridge mux.
+type bridgeInputDispatcher struct {
+	// client is the shared persistent GuestBridge host client.
+	client *Client
+	// sessionID scopes refcounted input on the guest server.
+	sessionID string
+	// width is the logical display width in pixels.
+	width uint32
+	// height is the logical display height in pixels.
+	height uint32
+	// mtx guards lastX and lastY.
+	mtx sync.Mutex
+	// lastX is the last normalized X pointer coordinate.
+	lastX float32
+	// lastY is the last normalized Y pointer coordinate.
+	lastY float32
+}
+
+// MovePointer sends a normalized pointer move over GuestBridge.
+func (d *bridgeInputDispatcher) MovePointer(ctx context.Context, x, y float64) error {
+	// Normalize coordinates and cache the latest position for button events.
+	nx := clampNormalized(x, d.width)
+	ny := clampNormalized(y, d.height)
+	d.mtx.Lock()
+	d.lastX, d.lastY = nx, ny
+	d.mtx.Unlock()
+
+	// Forward the pointer motion event over GuestBridge.
+	_, err := d.client.InjectInput(ctx, &guestbridge.InjectInputRequest{
+		SessionId: d.sessionID,
+		Kind:      guestbridge.UIInputKind_UI_INPUT_KIND_POINTER_MOVE,
+		X:         nx,
+		Y:         ny,
+	})
+	return err
+}
+
+// SetPointerButton sends a refcounted pointer button transition over GuestBridge.
+func (d *bridgeInputDispatcher) SetPointerButton(ctx context.Context, buttonCode int32, pressed bool) error {
+	// Snapshot the latest pointer position under the lock.
+	d.mtx.Lock()
+	nx, ny := d.lastX, d.lastY
+	d.mtx.Unlock()
+
+	// Dispatch the button press or release over GuestBridge.
+	_, err := d.client.InjectInput(ctx, &guestbridge.InjectInputRequest{
+		SessionId: d.sessionID,
+		Kind:      guestbridge.UIInputKind_UI_INPUT_KIND_POINTER_BUTTON,
+		X:         nx,
+		Y:         ny,
+		Button:    uint32(max(0, buttonCode)),
+		Pressed:   pressed,
+	})
+	return err
+}
+
+// SetKey sends a refcounted keyboard key transition over GuestBridge.
+func (d *bridgeInputDispatcher) SetKey(ctx context.Context, keyCode int32, pressed bool) error {
+	domCode := display_virtual.LookupDOMKeycode(keyCode)
+	if domCode == "" {
+		return nil
+	}
+	_, err := d.client.InjectInput(ctx, &guestbridge.InjectInputRequest{
+		SessionId: d.sessionID,
+		Kind:      guestbridge.UIInputKind_UI_INPUT_KIND_KEY,
+		KeyCode:   domCode,
+		Pressed:   pressed,
+	})
+	return err
+}
+
+// clampNormalized converts pixel coordinate v in [0, dim) into [0, 1].
+func clampNormalized(v float64, dim uint32) float32 {
+	// Guard against zero dimensions and clamp into the unit interval.
+	if dim == 0 {
+		return 0
+	}
+	n := v / float64(dim)
+	if n < 0 {
+		return 0
+	}
+	if n > 1 {
+		return 1
+	}
+	return float32(n)
+}
+
+// _ is a type assertion.
+var _ display_virtual.InputDispatcher = (*bridgeInputDispatcher)(nil)

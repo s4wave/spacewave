@@ -21,6 +21,8 @@ type Client struct {
 	mc srpc.MuxedConn
 	// rpc is the generated GuestBridgeService starpc client.
 	rpc guestbridge.SRPCGuestBridgeServiceClient
+	// uiRPC is the generated GuestUIInspectionService starpc client sharing mc.
+	uiRPC guestbridge.SRPCGuestUIInspectionServiceClient
 	// closeOnce ensures Close is idempotent.
 	closeOnce sync.Once
 }
@@ -72,11 +74,12 @@ func NewClient(ctx context.Context, rwc io.ReadWriteCloser) (*Client, error) {
 	if err != nil {
 		return nil, errors.Wrap(err, "guestbridge: open muxed client connection")
 	}
-	rpc := guestbridge.NewSRPCGuestBridgeServiceClient(srpc.NewClientWithMuxedConn(mc))
+	srpcClient := srpc.NewClientWithMuxedConn(mc)
 	return &Client{
-		rwc: rwc,
-		mc:  mc,
-		rpc: rpc,
+		rwc:   rwc,
+		mc:    mc,
+		rpc:   guestbridge.NewSRPCGuestBridgeServiceClient(srpcClient),
+		uiRPC: guestbridge.NewSRPCGuestUIInspectionServiceClient(srpcClient),
 	}, nil
 }
 
@@ -167,6 +170,72 @@ func (c *Client) AttachTerminal(ctx context.Context, open *guestbridge.TerminalO
 // GuestBridge connection.
 func (c *Client) ForwardSpaceRPC(ctx context.Context, req *guestbridge.SpaceRPCRequest) (*guestbridge.SpaceRPCResponse, error) {
 	return c.rpc.ForwardSpaceRPC(ctx, req)
+}
+
+// CaptureRegion captures a lossless PNG of the full virtual display or a
+// cropped rectangle over the persistent GuestBridge mux.
+func (c *Client) CaptureRegion(ctx context.Context, req *guestbridge.CaptureRegionRequest) (*guestbridge.CaptureRegionResponse, error) {
+	if req == nil {
+		req = &guestbridge.CaptureRegionRequest{}
+	}
+	return c.uiRPC.CaptureRegion(ctx, req)
+}
+
+// ReadAccessibilityTree reads a pruned guest accessibility tree snapshot over
+// the persistent GuestBridge mux.
+func (c *Client) ReadAccessibilityTree(ctx context.Context, req *guestbridge.ReadAccessibilityTreeRequest) (*guestbridge.ReadAccessibilityTreeResponse, error) {
+	if req == nil {
+		req = &guestbridge.ReadAccessibilityTreeRequest{}
+	}
+	return c.uiRPC.ReadAccessibilityTree(ctx, req)
+}
+
+// TunnelCDP opens a bidirectional Chromium DevTools Protocol tunnel over the
+// persistent GuestBridge mux without exposing host ports.
+func (c *Client) TunnelCDP(ctx context.Context, targetURL string) (*CDPTunnel, error) {
+	// Open the bidirectional TunnelCDP stream and send the OPEN handshake.
+	stream, err := c.uiRPC.TunnelCDP(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "guestbridge: open cdp tunnel stream")
+	}
+	if err := stream.Send(&guestbridge.CDPFrame{
+		Kind:      guestbridge.CDPFrameKind_CDP_FRAME_KIND_OPEN,
+		TargetUrl: targetURL,
+	}); err != nil {
+		_ = stream.CloseSend()
+		return nil, errors.Wrap(err, "guestbridge: send cdp open frame")
+	}
+
+	// Wait for the READY confirmation frame before returning the tunnel.
+	first, err := stream.Recv()
+	if err != nil {
+		_ = stream.CloseSend()
+		return nil, errors.Wrap(err, "guestbridge: wait for cdp tunnel ready")
+	}
+	if first.GetKind() == guestbridge.CDPFrameKind_CDP_FRAME_KIND_ERROR {
+		_ = stream.CloseSend()
+		return nil, errors.New(first.GetErrorMessage())
+	}
+	if first.GetKind() != guestbridge.CDPFrameKind_CDP_FRAME_KIND_READY {
+		_ = stream.CloseSend()
+		return nil, errors.Errorf("guestbridge: unexpected initial cdp frame %s", first.GetKind().String())
+	}
+	return newCDPTunnel(stream), nil
+}
+
+// InjectInput dispatches one verified pointer or keyboard input event over the
+// persistent GuestBridge mux with refcounted held-key tracking.
+func (c *Client) InjectInput(ctx context.Context, req *guestbridge.InjectInputRequest) (*guestbridge.InjectInputResponse, error) {
+	if req == nil {
+		return nil, errors.New("guestbridge: inject input request is required")
+	}
+	return c.uiRPC.InjectInput(ctx, req)
+}
+
+// ReleaseAllInput releases every held key and pointer button for sessionID (or
+// all sessions when empty) over the persistent GuestBridge mux.
+func (c *Client) ReleaseAllInput(ctx context.Context, sessionID string) (*guestbridge.ReleaseAllInputResponse, error) {
+	return c.uiRPC.ReleaseAllInput(ctx, &guestbridge.ReleaseAllInputRequest{SessionId: sessionID})
 }
 
 // Close shuts down the persistent muxed connection and underlying transport.

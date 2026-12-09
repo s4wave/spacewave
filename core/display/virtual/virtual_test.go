@@ -1,0 +1,284 @@
+package virtual_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"slices"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/s4wave/spacewave/core/display/virtual"
+	"github.com/s4wave/spacewave/core/frametrack"
+	db_testbed "github.com/s4wave/spacewave/db/testbed"
+	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
+	"github.com/sirupsen/logrus"
+)
+
+// recordedInput captures one pointer or key event dispatched by InputSession.
+type recordedInput struct {
+	kind    string
+	code    int32
+	pressed bool
+	x       float64
+	y       float64
+}
+
+// recordingDispatcher records every pointer/key transition in arrival order.
+type recordingDispatcher struct {
+	mtx    sync.Mutex
+	events []recordedInput
+}
+
+// MovePointer records a pointer motion event.
+func (d *recordingDispatcher) MovePointer(_ context.Context, x, y float64) error {
+	d.mtx.Lock()
+	d.events = append(d.events, recordedInput{kind: "move", x: x, y: y})
+	d.mtx.Unlock()
+	return nil
+}
+
+// SetPointerButton records a pointer button transition.
+func (d *recordingDispatcher) SetPointerButton(_ context.Context, buttonCode int32, pressed bool) error {
+	d.mtx.Lock()
+	d.events = append(d.events, recordedInput{kind: "button", code: buttonCode, pressed: pressed})
+	d.mtx.Unlock()
+	return nil
+}
+
+// SetKey records a keyboard key transition.
+func (d *recordingDispatcher) SetKey(_ context.Context, keyCode int32, pressed bool) error {
+	d.mtx.Lock()
+	d.events = append(d.events, recordedInput{kind: "key", code: keyCode, pressed: pressed})
+	d.mtx.Unlock()
+	return nil
+}
+
+// snapshot returns a copy of all recorded events.
+func (d *recordingDispatcher) snapshot() []recordedInput {
+	d.mtx.Lock()
+	defer d.mtx.Unlock()
+	return slices.Clone(d.events)
+}
+
+// TestSelectEncoderAndCompositorLaunch verifies VAAPI vs software x264/JPEG
+// encoder selection and nested KWin vs wlroots headless Wayland configs.
+func TestSelectEncoderAndCompositorLaunch(t *testing.T) {
+	// GPU card reserved + VAAPI available selects hardware VAAPI H.264.
+	vaapiSel := virtual.SelectEncoder(true, frametrack.Codec_CODEC_H264_AVC, true)
+	if vaapiSel.Backend != virtual.EncoderVAAPI || !vaapiSel.HardwareAccelerated || vaapiSel.Codec != frametrack.Codec_CODEC_H264_AVC {
+		t.Fatalf("unexpected VAAPI selection: %+v", vaapiSel)
+	}
+	if pipe := virtual.BuildGStreamerPipeline(vaapiSel, 1280, 720, 30); !bytes.Contains([]byte(pipe), []byte("vaapih264enc")) {
+		t.Fatalf("expected vaapih264enc in pipeline: %q", pipe)
+	}
+
+	// Without a reserved GPU card, H.264 falls back to software x264.
+	x264Sel := virtual.SelectEncoder(false, frametrack.Codec_CODEC_H264_AVC, true)
+	if x264Sel.Backend != virtual.EncoderSoftwareX264 || x264Sel.HardwareAccelerated || x264Sel.Codec != frametrack.Codec_CODEC_H264_AVC {
+		t.Fatalf("unexpected x264 fallback selection: %+v", x264Sel)
+	}
+	if pipe := virtual.BuildGStreamerPipeline(x264Sel, 1280, 720, 30); !bytes.Contains([]byte(pipe), []byte("x264enc")) {
+		t.Fatalf("expected x264enc in pipeline: %q", pipe)
+	}
+
+	// Explicit JPEG preference selects software JPEG fallback.
+	jpegSel := virtual.SelectEncoder(false, frametrack.Codec_CODEC_JPEG, false)
+	if jpegSel.Backend != virtual.EncoderSoftwareJPEG || jpegSel.HardwareAccelerated || jpegSel.Codec != frametrack.Codec_CODEC_JPEG {
+		t.Fatalf("unexpected JPEG selection: %+v", jpegSel)
+	}
+
+	// Verify headless KWin and wlroots compositor launch configs.
+	kwin, err := virtual.BuildCompositorLaunch(virtual.CompositorConfig{
+		Kind:            virtual.CompositorKWinHeadless,
+		Width:           1920,
+		Height:          1080,
+		GPUCardReserved: true,
+		RenderNode:      "/dev/dri/renderD128",
+	})
+	if err != nil {
+		t.Fatalf("BuildCompositorLaunch(kwin): %v", err)
+	}
+	if kwin.Binary != "kwin_wayland" || !slices.Contains(kwin.Args, "--virtual") {
+		t.Fatalf("unexpected KWin launch: %+v", kwin)
+	}
+
+	wlr, err := virtual.BuildCompositorLaunch(virtual.CompositorConfig{
+		Kind: virtual.CompositorWlrootsHeadless,
+	})
+	if err != nil {
+		t.Fatalf("BuildCompositorLaunch(wlroots): %v", err)
+	}
+	if !slices.Contains(wlr.Env, "WLR_BACKENDS=headless") || !slices.Contains(wlr.Env, "WLR_LIBINPUT_NO_DEVICES=1") {
+		t.Fatalf("unexpected wlroots env: %v", wlr.Env)
+	}
+}
+
+// TestVirtualDisplaySourceFrametrackAndZeroWorldCommits proves frames flow from
+// VirtualDisplaySource through core/frametrack.TrackSource with zero World
+// commits and measures local virtual display frame + input round-trip latency.
+func TestVirtualDisplaySourceFrametrackAndZeroWorldCommits(t *testing.T) {
+	// Open a real in-memory World engine to assert zero World commits during streaming.
+	ctx := t.Context()
+	le := logrus.NewEntry(logrus.New())
+	dtb, err := db_testbed.NewTestbed(ctx, le)
+	if err != nil {
+		t.Fatalf("db_testbed.NewTestbed: %v", err)
+	}
+	defer dtb.Release()
+	tb, err := world_testbed.NewTestbed(dtb)
+	if err != nil {
+		t.Fatalf("world_testbed.NewTestbed: %v", err)
+	}
+	defer tb.Release()
+	headBefore, err := tb.Engine.SyncThrough(ctx, 0)
+	if err != nil {
+		t.Fatalf("SyncThrough(before): %v", err)
+	}
+
+	// Create a VirtualDisplaySource + InputSession and wrap with frametrack.TrackSource.
+	disp := &recordingDispatcher{}
+	sel := virtual.SelectEncoder(false, frametrack.Codec_CODEC_JPEG, false)
+	sess := virtual.NewSession(ctx, virtual.CompositorConfig{Width: 320, Height: 180}, sel, disp, nil)
+	defer sess.Close()
+	trackSrc := frametrack.TrackSource(sess.Source())
+	sink := sess.NewInput()
+	defer sink.Close()
+
+	// Stream 20 frames + input events and measure round-trip latency.
+	img := image.NewNRGBA(image.Rect(0, 0, 320, 180))
+	for y := range 180 {
+		for x := range 320 {
+			img.SetNRGBA(x, y, color.NRGBA{R: uint8(x % 256), G: uint8(y % 256), B: 200, A: 255})
+		}
+	}
+	const iterations = 20
+	var totalRTT time.Duration
+	for i := range iterations {
+		start := time.Now()
+		if err := sink.Send(ctx, &frametrack.Input{
+			Event: &frametrack.Input_Pointer{
+				Pointer: &frametrack.PointerInput{X: 0.5, Y: 0.25},
+			},
+		}); err != nil {
+			t.Fatalf("sink.Send(%d): %v", i, err)
+		}
+		if err := sess.Source().PushRawImage(img, time.Now()); err != nil {
+			t.Fatalf("PushRawImage(%d): %v", i, err)
+		}
+		hdr, frame, err := trackSrc.ReadFrame(ctx)
+		if err != nil {
+			t.Fatalf("ReadFrame(%d): %v", i, err)
+		}
+		totalRTT += time.Since(start)
+		if hdr == nil || len(hdr.GetFormat()) == 0 || !frame.GetKeyframe() {
+			t.Fatalf("unexpected frame %d: hdr=%v keyframe=%v", i, hdr, frame.GetKeyframe())
+		}
+		if i == 0 {
+			decoded, err := jpeg.Decode(bytes.NewReader(frame.GetData()))
+			if err != nil {
+				t.Fatalf("jpeg.Decode: %v", err)
+			}
+			if decoded.Bounds().Dx() != 320 || decoded.Bounds().Dy() != 180 {
+				t.Fatalf("decoded bounds = %v, want 320x180", decoded.Bounds())
+			}
+		}
+	}
+	avgRTT := totalRTT / iterations
+	t.Logf("measured local virtual display frame+input round-trip: avg=%s over %d frames (baseline=18ms, target<=100ms)", avgRTT, iterations)
+	if avgRTT > 100*time.Millisecond {
+		t.Fatalf("virtual display frame+input RTT %s exceeded 100ms target", avgRTT)
+	}
+
+	// Verify ZERO World commits occurred during display streaming and input.
+	headAfter, err := tb.Engine.SyncThrough(ctx, 0)
+	if err != nil {
+		t.Fatalf("SyncThrough(after): %v", err)
+	}
+	if headAfter != headBefore {
+		t.Fatalf("World seqno advanced during virtual display streaming: before=%d after=%d", headBefore, headAfter)
+	}
+}
+
+// TestVirtualInputSinkRefcountedReleaseOnDisconnectAndLeaseRevoke presses
+// overlapping and distinct keys and mouse buttons across two viewers,
+// disconnects viewer 1 mid-key-hold, then revokes the control lease, verifying
+// every held key and button emits an explicit release event (zero stuck keys).
+func TestVirtualInputSinkRefcountedReleaseOnDisconnectAndLeaseRevoke(t *testing.T) {
+	ctx := t.Context()
+	disp := &recordingDispatcher{}
+	inputSess := virtual.NewInputSession(ctx, 1280, 720, disp)
+	v1 := inputSess.NewInput()
+	v2 := inputSess.NewInput()
+
+	// Viewer 1 presses ControlLeft, KeyA, and left mouse button (bit 0 -> 0x110).
+	for _, ev := range []*frametrack.Input{
+		{Event: &frametrack.Input_Key{Key: &frametrack.KeyInput{Code: "ControlLeft", Pressed: true}}},
+		{Event: &frametrack.Input_Key{Key: &frametrack.KeyInput{Code: "KeyA", Pressed: true}}},
+		{Event: &frametrack.Input_Pointer{Pointer: &frametrack.PointerInput{X: 0.25, Y: 0.5, Buttons: 1 << 0}}},
+	} {
+		if err := v1.Send(ctx, ev); err != nil {
+			t.Fatalf("v1.Send: %v", err)
+		}
+	}
+
+	// Viewer 2 presses ControlLeft (shared), ShiftLeft, and right button (bit 1 -> 0x111).
+	for _, ev := range []*frametrack.Input{
+		{Event: &frametrack.Input_Key{Key: &frametrack.KeyInput{Code: "ControlLeft", Pressed: true}}},
+		{Event: &frametrack.Input_Key{Key: &frametrack.KeyInput{Code: "ShiftLeft", Pressed: true}}},
+		{Event: &frametrack.Input_Pointer{Pointer: &frametrack.PointerInput{X: 0.75, Y: 0.5, Buttons: 1 << 1}}},
+	} {
+		if err := v2.Send(ctx, ev); err != nil {
+			t.Fatalf("v2.Send: %v", err)
+		}
+	}
+	if keys, buttons := inputSess.HeldCounts(); keys != 3 || buttons != 2 {
+		t.Fatalf("HeldCounts before disconnect = (%d, %d), want (3, 2)", keys, buttons)
+	}
+
+	// Disconnect Viewer 1 mid-key-hold: KeyA and 0x110 MUST release, while
+	// shared ControlLeft stays pressed because Viewer 2 still holds it.
+	if err := v1.Close(); err != nil {
+		t.Fatalf("v1.Close: %v", err)
+	}
+	if keys, buttons := inputSess.HeldCounts(); keys != 2 || buttons != 1 {
+		t.Fatalf("HeldCounts after v1 disconnect = (%d, %d), want (2, 1)", keys, buttons)
+	}
+
+	// Revoke the control lease: ControlLeft, ShiftLeft, and 0x111 MUST all release.
+	if err := inputSess.RevokeLease(errors.New("control lease revoked")); err != nil {
+		t.Fatalf("RevokeLease: %v", err)
+	}
+	if keys, buttons := inputSess.HeldCounts(); keys != 0 || buttons != 0 {
+		t.Fatalf("HeldCounts after RevokeLease = (%d, %d), want (0, 0)", keys, buttons)
+	}
+	if err := v2.Send(ctx, &frametrack.Input{
+		Event: &frametrack.Input_Key{Key: &frametrack.KeyInput{Code: "KeyB", Pressed: true}},
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled after RevokeLease, got %v", err)
+	}
+
+	// Verify net pressed count for EVERY key and button code is exactly 0.
+	netPressed := make(map[string]int)
+	for _, ev := range disp.snapshot() {
+		if ev.kind != "key" && ev.kind != "button" {
+			continue
+		}
+		k := ev.kind + ":" + strconv.Itoa(int(ev.code))
+		if ev.pressed {
+			netPressed[k]++
+		} else {
+			netPressed[k]--
+		}
+	}
+	for k, n := range netPressed {
+		if n != 0 {
+			t.Fatalf("stuck input code %q has net pressed count %d (want 0)", k, n)
+		}
+	}
+}

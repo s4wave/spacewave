@@ -26,6 +26,9 @@ const (
 	CapabilityTerminal = "terminal"
 	// CapabilitySpaceRPC advertises single-Space scoped RPC forwarding support.
 	CapabilitySpaceRPC = "space-rpc"
+	// CapabilityUIInspect advertises headless UI inspection, CDP tunnel, and
+	// input injection support.
+	CapabilityUIInspect = "ui-inspect"
 )
 
 // TransportKind selects the underlying byte stream transport for GuestBridge.

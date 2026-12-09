@@ -76,6 +76,92 @@ export const TerminalFrameKind_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
+ * CDPFrameKind identifies the control or payload role of one TunnelCDP frame.
+ *
+ * @generated from enum os.guestbridge.CDPFrameKind
+ */
+export enum CDPFrameKind {
+  /**
+   * CDP_FRAME_KIND_UNKNOWN is unset and rejected by the tunnel.
+   */
+  CDP_FRAME_KIND_UNKNOWN = 0,
+
+  /**
+   * CDP_FRAME_KIND_OPEN dials a guest-local Chromium DevTools Protocol target.
+   */
+  CDP_FRAME_KIND_OPEN = 1,
+
+  /**
+   * CDP_FRAME_KIND_READY confirms the guest-local CDP target is connected.
+   */
+  CDP_FRAME_KIND_READY = 2,
+
+  /**
+   * CDP_FRAME_KIND_DATA carries one raw JSON or binary CDP message payload.
+   */
+  CDP_FRAME_KIND_DATA = 3,
+
+  /**
+   * CDP_FRAME_KIND_CLOSE closes the CDP tunnel cleanly.
+   */
+  CDP_FRAME_KIND_CLOSE = 4,
+
+  /**
+   * CDP_FRAME_KIND_ERROR reports a CDP dial or proxy failure.
+   */
+  CDP_FRAME_KIND_ERROR = 5,
+}
+
+export const CDPFrameKind_Enum = /* @__PURE__ */ createEnumType(
+  'os.guestbridge.CDPFrameKind',
+  [
+    [0, 'CDP_FRAME_KIND_UNKNOWN'],
+    [1, 'CDP_FRAME_KIND_OPEN'],
+    [2, 'CDP_FRAME_KIND_READY'],
+    [3, 'CDP_FRAME_KIND_DATA'],
+    [4, 'CDP_FRAME_KIND_CLOSE'],
+    [5, 'CDP_FRAME_KIND_ERROR'],
+  ],
+)
+
+/**
+ * UIInputKind selects the pointer or keyboard action performed by InjectInput.
+ *
+ * @generated from enum os.guestbridge.UIInputKind
+ */
+export enum UIInputKind {
+  /**
+   * UI_INPUT_KIND_UNKNOWN is unset and rejected.
+   */
+  UI_INPUT_KIND_UNKNOWN = 0,
+
+  /**
+   * UI_INPUT_KIND_POINTER_MOVE moves the virtual pointer to normalized (x, y).
+   */
+  UI_INPUT_KIND_POINTER_MOVE = 1,
+
+  /**
+   * UI_INPUT_KIND_POINTER_BUTTON presses or releases an evdev pointer button.
+   */
+  UI_INPUT_KIND_POINTER_BUTTON = 2,
+
+  /**
+   * UI_INPUT_KIND_KEY presses or releases a physical key by DOM key_code.
+   */
+  UI_INPUT_KIND_KEY = 3,
+}
+
+export const UIInputKind_Enum = /* @__PURE__ */ createEnumType(
+  'os.guestbridge.UIInputKind',
+  [
+    [0, 'UI_INPUT_KIND_UNKNOWN'],
+    [1, 'UI_INPUT_KIND_POINTER_MOVE'],
+    [2, 'UI_INPUT_KIND_POINTER_BUTTON'],
+    [3, 'UI_INPUT_KIND_KEY'],
+  ],
+)
+
+/**
  * PingRequest probes liveness and supported services on one GuestBridge peer.
  *
  * @generated from message os.guestbridge.PingRequest
@@ -109,7 +195,7 @@ export interface PingResponse {
   protocolVersion?: string
   /**
    * Capabilities lists enabled bridge services, such as "exec", "terminal",
-   * "space-rpc", and future Phase 3 "ui-inspect".
+   * "space-rpc", and "ui-inspect".
    */
   capabilities?: string[]
   /**
@@ -367,5 +453,400 @@ export const SpaceRPCResponse: MessageType<SpaceRPCResponse> =
     () => [
       [1, 'payload', 12],
       [2, 'error_message', 9],
+    ],
+  )
+
+/**
+ * Rect identifies a pixel rectangle inside a virtual display frame.
+ *
+ * @generated from message os.guestbridge.Rect
+ */
+export interface Rect {
+  /**
+   * X is the horizontal origin in pixels from the left edge.
+   */
+  x?: number
+  /**
+   * Y is the vertical origin in pixels from the top edge.
+   */
+  y?: number
+  /**
+   * Width is the rectangle width in pixels; 0 selects the full frame width.
+   */
+  width?: number
+  /**
+   * Height is the rectangle height in pixels; 0 selects the full frame height.
+   */
+  height?: number
+}
+
+export const Rect: MessageType<Rect> = /* @__PURE__ */ createMessageType<Rect>(
+  'os.guestbridge.Rect',
+  () => [
+    [1, 'x', 13],
+    [2, 'y', 13],
+    [3, 'width', 13],
+    [4, 'height', 13],
+  ],
+)
+
+/**
+ * CaptureRegionRequest captures a lossless PNG of the full display or a cropped
+ * rectangle over the persistent GuestBridge mux.
+ *
+ * @generated from message os.guestbridge.CaptureRegionRequest
+ */
+export interface CaptureRegionRequest {
+  /**
+   * Region optionally crops the captured frame; omitted or zero size captures
+   * the full frame.
+   */
+  region?: Rect
+  /**
+   * DisplayId optionally selects a specific virtual display output.
+   */
+  displayId?: string
+}
+
+export const CaptureRegionRequest: MessageType<CaptureRegionRequest> =
+  /* @__PURE__ */ createMessageType<CaptureRegionRequest>(
+    'os.guestbridge.CaptureRegionRequest',
+    () => [
+      [1, 'region', 11, 0, Rect.codec],
+      [2, 'display_id', 9],
+    ],
+  )
+
+/**
+ * CaptureRegionResponse carries raw lossless PNG bytes and frame dimensions.
+ *
+ * @generated from message os.guestbridge.CaptureRegionResponse
+ */
+export interface CaptureRegionResponse {
+  /**
+   * PngData holds raw lossless PNG bytes without base64 encoding.
+   */
+  pngData?: Uint8Array
+  /**
+   * Width is the width of PngData in pixels.
+   */
+  width?: number
+  /**
+   * Height is the height of PngData in pixels.
+   */
+  height?: number
+  /**
+   * FullWidth is the full virtual display width in pixels.
+   */
+  fullWidth?: number
+  /**
+   * FullHeight is the full virtual display height in pixels.
+   */
+  fullHeight?: number
+  /**
+   * CapturedAtUnixMs records the guest capture timestamp in Unix milliseconds.
+   */
+  capturedAtUnixMs?: bigint
+}
+
+export const CaptureRegionResponse: MessageType<CaptureRegionResponse> =
+  /* @__PURE__ */ createMessageType<CaptureRegionResponse>(
+    'os.guestbridge.CaptureRegionResponse',
+    () => [
+      [1, 'png_data', 12],
+      [2, 'width', 13],
+      [3, 'height', 13],
+      [4, 'full_width', 13],
+      [5, 'full_height', 13],
+      [6, 'captured_at_unix_ms', 3],
+    ],
+  )
+
+/**
+ * ReadAccessibilityTreeRequest reads a pruned AT-SPI2 or desktop accessibility
+ * tree snapshot bounded by max_nodes and max_depth.
+ *
+ * @generated from message os.guestbridge.ReadAccessibilityTreeRequest
+ */
+export interface ReadAccessibilityTreeRequest {
+  /**
+   * MaxNodes caps the total nodes returned; 0 uses the server default cap.
+   */
+  maxNodes?: number
+  /**
+   * MaxDepth caps traversal depth from the root; 0 leaves depth unbounded.
+   */
+  maxDepth?: number
+  /**
+   * IncludeInvisible includes hidden or off-screen nodes when true.
+   */
+  includeInvisible?: boolean
+}
+
+export const ReadAccessibilityTreeRequest: MessageType<ReadAccessibilityTreeRequest> =
+  /* @__PURE__ */ createMessageType<ReadAccessibilityTreeRequest>(
+    'os.guestbridge.ReadAccessibilityTreeRequest',
+    () => [
+      [1, 'max_nodes', 13],
+      [2, 'max_depth', 13],
+      [3, 'include_invisible', 8],
+    ],
+  )
+
+/**
+ * AccessibilityNode represents one node in a pruned guest accessibility tree.
+ *
+ * @generated from message os.guestbridge.AccessibilityNode
+ */
+export interface AccessibilityNode {
+  /**
+   * Id uniquely identifies this node within the snapshot.
+   */
+  id?: string
+  /**
+   * Role names the accessibility role, such as "window", "button", or "textbox".
+   */
+  role?: string
+  /**
+   * Name is the accessible label of the element.
+   */
+  name?: string
+  /**
+   * Description is optional extended accessible description text.
+   */
+  description?: string
+  /**
+   * Value is the current control value when applicable.
+   */
+  value?: string
+  /**
+   * Bounds is the element bounding box in virtual display pixel coordinates.
+   */
+  bounds?: Rect
+  /**
+   * States lists active accessibility states such as "focused" or "enabled".
+   */
+  states?: string[]
+  /**
+   * Children holds child nodes retained within the snapshot node budget.
+   */
+  children?: AccessibilityNode[]
+}
+
+export const AccessibilityNode: MessageType<AccessibilityNode> =
+  /* @__PURE__ */ createMessageType<AccessibilityNode>(
+    'os.guestbridge.AccessibilityNode',
+    () => [
+      [1, 'id', 9],
+      [2, 'role', 9],
+      [3, 'name', 9],
+      [4, 'description', 9],
+      [5, 'value', 9],
+      [6, 'bounds', 11, 0, Rect.codec],
+      [7, 'states', 9, 1],
+      [8, 'children', 11, 1, AccessibilityNode.codec],
+    ],
+  )
+
+/**
+ * ReadAccessibilityTreeResponse returns a pruned guest accessibility snapshot.
+ *
+ * @generated from message os.guestbridge.ReadAccessibilityTreeResponse
+ */
+export interface ReadAccessibilityTreeResponse {
+  /**
+   * Root is the root accessibility node of the active desktop or application.
+   */
+  root?: AccessibilityNode
+  /**
+   * NodeCount is the total number of nodes included in Root.
+   */
+  nodeCount?: number
+  /**
+   * Truncated is true when nodes were pruned to honor max_nodes or max_depth.
+   */
+  truncated?: boolean
+  /**
+   * Source identifies the tree provider, such as "at-spi2" or "cdp".
+   */
+  source?: string
+}
+
+export const ReadAccessibilityTreeResponse: MessageType<ReadAccessibilityTreeResponse> =
+  /* @__PURE__ */ createMessageType<ReadAccessibilityTreeResponse>(
+    'os.guestbridge.ReadAccessibilityTreeResponse',
+    () => [
+      [1, 'root', 11, 0, AccessibilityNode.codec],
+      [2, 'node_count', 13],
+      [3, 'truncated', 8],
+      [4, 'source', 9],
+    ],
+  )
+
+/**
+ * CDPFrame carries one bidirectional frame on a TunnelCDP stream without
+ * exposing any guest TCP port on the host.
+ *
+ * @generated from message os.guestbridge.CDPFrame
+ */
+export interface CDPFrame {
+  /**
+   * Kind identifies which fields of this frame apply.
+   */
+  kind?: CDPFrameKind
+  /**
+   * TargetUrl names the guest-local CDP WebSocket or HTTP endpoint on OPEN.
+   */
+  targetUrl?: string
+  /**
+   * Payload carries raw JSON or binary CDP bytes on DATA frames.
+   */
+  payload?: Uint8Array
+  /**
+   * IsBinary marks Payload as a binary WebSocket message when true.
+   */
+  isBinary?: boolean
+  /**
+   * ErrorMessage describes a failure on ERROR frames.
+   */
+  errorMessage?: string
+}
+
+export const CDPFrame: MessageType<CDPFrame> =
+  /* @__PURE__ */ createMessageType<CDPFrame>('os.guestbridge.CDPFrame', () => [
+    [1, 'kind', 14, 0, CDPFrameKind_Enum],
+    [2, 'target_url', 9],
+    [3, 'payload', 12],
+    [4, 'is_binary', 8],
+    [5, 'error_message', 9],
+  ])
+
+/**
+ * InjectInputRequest dispatches one verified pointer or keyboard input event
+ * with per-session refcounted held-key and held-button tracking.
+ *
+ * @generated from message os.guestbridge.InjectInputRequest
+ */
+export interface InjectInputRequest {
+  /**
+   * SessionId identifies the caller session owning held key/button refcounts.
+   */
+  sessionId?: string
+  /**
+   * Kind selects pointer motion, pointer button, or keyboard key action.
+   */
+  kind?: UIInputKind
+  /**
+   * X is the normalized horizontal pointer coordinate in [0, 1].
+   */
+  x?: number
+  /**
+   * Y is the normalized vertical pointer coordinate in [0, 1].
+   */
+  y?: number
+  /**
+   * Button is the Linux evdev button code (for example 0x110 for BTN_LEFT).
+   */
+  button?: number
+  /**
+   * KeyCode is the DOM KeyboardEvent.code (for example "KeyA" or "ShiftLeft").
+   */
+  keyCode?: string
+  /**
+   * Key is the optional logical DOM KeyboardEvent.key string.
+   */
+  key?: string
+  /**
+   * Pressed is true for key/button down and false for key/button up.
+   */
+  pressed?: boolean
+}
+
+export const InjectInputRequest: MessageType<InjectInputRequest> =
+  /* @__PURE__ */ createMessageType<InjectInputRequest>(
+    'os.guestbridge.InjectInputRequest',
+    () => [
+      [1, 'session_id', 9],
+      [2, 'kind', 14, 0, UIInputKind_Enum],
+      [3, 'x', 2],
+      [4, 'y', 2],
+      [5, 'button', 13],
+      [6, 'key_code', 9],
+      [7, 'key', 9],
+      [8, 'pressed', 8],
+    ],
+  )
+
+/**
+ * InjectInputResponse confirms verified input dispatch and current held counts.
+ *
+ * @generated from message os.guestbridge.InjectInputResponse
+ */
+export interface InjectInputResponse {
+  /**
+   * Accepted reports whether the input event was applied to the virtual sink.
+   */
+  accepted?: boolean
+  /**
+   * HeldKeys is the number of currently held keys across active sessions.
+   */
+  heldKeys?: number
+  /**
+   * HeldButtons is the number of currently held pointer buttons.
+   */
+  heldButtons?: number
+}
+
+export const InjectInputResponse: MessageType<InjectInputResponse> =
+  /* @__PURE__ */ createMessageType<InjectInputResponse>(
+    'os.guestbridge.InjectInputResponse',
+    () => [
+      [1, 'accepted', 8],
+      [2, 'held_keys', 13],
+      [3, 'held_buttons', 13],
+    ],
+  )
+
+/**
+ * ReleaseAllInputRequest releases every held key and pointer button for one
+ * session (or all sessions when session_id is empty).
+ *
+ * @generated from message os.guestbridge.ReleaseAllInputRequest
+ */
+export interface ReleaseAllInputRequest {
+  /**
+   * SessionId scopes release to one session; empty releases all sessions.
+   */
+  sessionId?: string
+}
+
+export const ReleaseAllInputRequest: MessageType<ReleaseAllInputRequest> =
+  /* @__PURE__ */ createMessageType<ReleaseAllInputRequest>(
+    'os.guestbridge.ReleaseAllInputRequest',
+    () => [[1, 'session_id', 9]],
+  )
+
+/**
+ * ReleaseAllInputResponse reports how many held keys and buttons were released.
+ *
+ * @generated from message os.guestbridge.ReleaseAllInputResponse
+ */
+export interface ReleaseAllInputResponse {
+  /**
+   * ReleasedKeys is the count of keys explicitly released.
+   */
+  releasedKeys?: number
+  /**
+   * ReleasedButtons is the count of pointer buttons explicitly released.
+   */
+  releasedButtons?: number
+}
+
+export const ReleaseAllInputResponse: MessageType<ReleaseAllInputResponse> =
+  /* @__PURE__ */ createMessageType<ReleaseAllInputResponse>(
+    'os.guestbridge.ReleaseAllInputResponse',
+    () => [
+      [1, 'released_keys', 13],
+      [2, 'released_buttons', 13],
     ],
   )
