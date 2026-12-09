@@ -87,6 +87,7 @@ func newFsCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 			buildFsWriteCommand(),
 			buildFsMvCommand(),
 			buildFsStatCommand(),
+			buildFsNcduCommand(),
 		},
 	}
 }
