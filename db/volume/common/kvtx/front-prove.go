@@ -78,10 +78,18 @@ type frontProvers struct {
 	passProverRev uint64
 	// passProved accumulates Stage 1 proved blocks across the pass in progress.
 	passProved uint64
+	// passUnproved accumulates Stage 1 unproved stored blocks across the pass.
+	passUnproved uint64
 	// passFrontSeen accumulates Stage 1 front entries observed across the pass.
 	passFrontSeen uint64
 	// walkProved accumulates Stage 2 proved blocks across the walk in progress.
 	walkProved uint64
+	// stage2Done, stage2ProverRev, and stage2At record when Stage 2 finished a
+	// pass with zero proved blocks so busy live writes do not re-trigger Stage
+	// 2 until registrations change or frontProveIdleRecheck elapses.
+	stage2Done      bool
+	stage2ProverRev uint64
+	stage2At        time.Time
 	// exhausted records that the last complete pass proved zero blocks while
 	// neither epoch nor proverRev changed.
 	exhausted bool
@@ -237,6 +245,7 @@ func (v *Volume) ProveFront(ctx context.Context) (block_gc.FrontProof, error) {
 		f.passEpoch = epoch
 		f.passProverRev = proverRev
 		f.passProved = 0
+		f.passUnproved = 0
 		f.passFrontSeen = 0
 		f.walkProved = 0
 		f.exhausted = false
@@ -311,14 +320,18 @@ func (v *Volume) runStage2Slice(ctx context.Context, rebuild *block_gc.ListRebui
 		return res, err
 	}
 
-	// Advance to the next walker or finish Stage 2 and exhaust when zero proved.
+	// Advance to the next walker or finish Stage 2 and record completion.
 	f.walkProved += res.Proved
 	if res.Next == nil {
 		f.walkPass = f.walkPass[1:]
 		if len(f.walkPass) != 0 {
 			res.Next = frontWalkContinue
 		} else if f.walkProved == 0 {
-			f.markExhausted(v.now())
+			now := v.now()
+			f.stage2Done = true
+			f.stage2ProverRev = f.passProverRev
+			f.stage2At = now
+			f.markExhausted(now)
 		}
 	}
 	return res, nil
@@ -348,19 +361,22 @@ func (v *Volume) runStage1Slice(ctx context.Context, rebuild *block_gc.ListRebui
 	// Accumulate pass totals and either resume Stage 1, transition to Stage 2,
 	// or enter idle exhaustion.
 	f.passProved += res.Proved
+	f.passUnproved += res.Unproved
 	f.passFrontSeen += res.Read + res.Absent
 	f.next = res.Next
 	if f.next != nil {
 		return res, nil
 	}
 	f.pass = nil
-	if f.passProved != 0 {
-		return res, nil
-	}
 
-	// Fall back to Stage 2 walkers if front entries remain; otherwise go idle.
+	// Fall back to Stage 2 when Stage 1 left unproved entries behind (including
+	// when live writes trickled a few encrypted blocks during the scan), at
+	// most once per proverRev / recheck window after a zero-progress walk.
+	now := v.now()
 	_, walkOpeners := f.snapshotOpeners()
-	if len(walkOpeners) != 0 && f.passFrontSeen != 0 {
+	stage2Due := !f.stage2Done || f.stage2ProverRev != f.passProverRev || now.Sub(f.stage2At) >= frontProveIdleRecheck
+	wantStage2 := len(walkOpeners) != 0 && f.passFrontSeen != 0 && (f.passProved == 0 || f.passUnproved > f.passProved)
+	if wantStage2 && stage2Due {
 		if err := f.openWalkPass(ctx, walkOpeners); err != nil {
 			return res, err
 		}
@@ -369,6 +385,8 @@ func (v *Volume) runStage1Slice(ctx context.Context, rebuild *block_gc.ListRebui
 			return res, nil
 		}
 	}
-	f.markExhausted(v.now())
+	if f.passProved == 0 {
+		f.markExhausted(now)
+	}
 	return res, nil
 }

@@ -2,7 +2,6 @@ package space_world
 
 import (
 	"context"
-	"slices"
 	"sync/atomic"
 
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -98,22 +97,28 @@ func NewFrontProver(
 
 	// Prove with the first transform that decodes the block, trying the last
 	// matching transform first to avoid repeated failed decryptions on
-	// multi-Space Volumes. A transformer may decode in place, so each reads a
-	// copy.
+	// multi-Space Volumes. Reuse one scratch copy across transforms since a
+	// transformer may decode in place.
 	var lastHit atomic.Int32
 	return func(_ context.Context, _ *block.BlockRef, data []byte, listed []*block.BlockRef, hasList bool) ([]*block.BlockRef, bool, error) {
+		// Allocate one scratch buffer and try the last matching transform first.
+		buf := make([]byte, len(data))
 		hint := int(lastHit.Load())
 		if hint >= 0 && hint < len(xfrms) {
-			if hits, opaque, err := refscan.Read(xfrms[hint], slices.Clone(data)); err == nil {
+			copy(buf, data)
+			if hits, opaque, err := refscan.Read(xfrms[hint], buf); err == nil {
 				outside, cause := refscan.Prove(xfrms[hint], hits, opaque, listed, hasList)
 				return refscan.HitRefs(outside), cause == "", nil
 			}
 		}
+
+		// Try the remaining authenticating transforms, reusing buf across attempts.
 		for i, xfrm := range xfrms {
 			if i == hint {
 				continue
 			}
-			hits, opaque, err := refscan.Read(xfrm, slices.Clone(data))
+			copy(buf, data)
+			hits, opaque, err := refscan.Read(xfrm, buf)
 			if err != nil {
 				continue
 			}

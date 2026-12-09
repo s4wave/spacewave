@@ -211,6 +211,15 @@ func (a *adoption) refuseUnknown(ctx context.Context, rec *Records, blocks block
 		return errors.Wrapf(ErrAdoptUnknown, "%d holders, strict, sample %v", unknown, a.res.UnknownSample)
 	}
 
+	// A Volume with zero named roots, zero root moves, zero born blocks, and
+	// zero unnetted ups holds nothing, so every listless holder is unheld in O(1).
+	if unheld, err := allUnheldWithNoRoots(ctx, rec); err != nil {
+		return err
+	} else if unheld {
+		a.res.Ignored = unknown
+		return nil
+	}
+
 	// Find the ancestry outside the writer first.
 	if a.ancestry == nil {
 		return errNeedAncestry
@@ -230,6 +239,37 @@ func (a *adoption) refuseUnknown(ctx context.Context, rec *Records, blocks block
 		return errors.Wrapf(ErrAdoptUnknown, "%d holders, %d proven unheld: %s, sample %v", unknown, ignored, why, a.res.UnknownSample)
 	}
 	return nil
+}
+
+// allUnheldWithNoRoots reports whether the Volume holds zero named roots, zero
+// lease roots, zero adoption root moves, zero adoption births, zero unnetted
+// ups, zero revive pages, and is not Sweeping, in which case every stored
+// block is unheld garbage and needs no ancestry walk.
+func allUnheldWithNoRoots(ctx context.Context, rec *Records) (bool, error) {
+	// Reject a Sweeping generation or pending ups/revive pages.
+	state, err := rec.GetState(ctx)
+	if err != nil {
+		return false, err
+	}
+	if state.GetGeneration() == Generation_GENERATION_SWEEPING || state.GetReviveNext() != state.GetReviveEnd() {
+		return false, nil
+	}
+	heads, err := rec.LogHeads(ctx, state)
+	if err != nil {
+		return false, err
+	}
+	if heads.GetUpSeq() != state.GetUpCursor() {
+		return false, nil
+	}
+
+	// Confirm every root, lease-root, adoption-root, and adoption-birth prefix is empty.
+	for _, kind := range []byte{kindRoot, kindLeaseRoot, kindAdoptRoot, kindAdoptBorn} {
+		has, err := rec.anyKey(ctx, rec.key(kind))
+		if err != nil || has {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // Invariant: adopt ignores a hold only from a block proven unheld by roots,

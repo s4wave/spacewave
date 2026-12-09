@@ -903,6 +903,69 @@ func testLivenessSettleBuild(t *testing.T,
 		requireAudit(t, v, 0)
 	})
 
+	t.Run("front proof transitions to Stage 2 when unproved outnumbers proved", func(t *testing.T) {
+		// On a busy live daemon, Stage 1 may prove a trickle of newly written
+		// encrypted blocks while scanning tens of thousands of unprovable
+		// blocks; Stage 2 must still run once passUnproved > passProved.
+		v, clk, store, tr := oldU(t, false)
+		// Put two extra unmarked blocks so Stage 1 proves 1 (U) and leaves 2 unproved.
+		u2Data, u3Data := []byte("unprovable-gzip-1"), []byte("unprovable-gzip-2")
+		u2Ref, _, err := v.PutBlock(t.Context(), u2Data, &block.PutOpts{RefsKnown: false})
+		if err != nil {
+			t.Fatal(err)
+		}
+		u3Ref, _, err := v.PutBlock(t.Context(), u3Data, &block.PutOpts{RefsKnown: false})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr["g1"] = &block.PutBatchEntry{Ref: u2Ref}
+		tr["g2"] = &block.PutBatchEntry{Ref: u3Ref}
+		if err := v.SetBucketRoots(t.Context(), "b", nil, []block.NamedRoot{
+			{Name: "main", Ref: tr["U"].Ref},
+			{Name: "g1", Ref: u2Ref},
+			{Name: "g2", Ref: u3Ref},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		prover(v, tr, func(name string, refs []*block.BlockRef) ([]*block.BlockRef, bool) {
+			if name == "U" {
+				return refs, true
+			}
+			return nil, false
+		})
+		var walked int
+		release := v.AddFrontWalker(func(context.Context) (block_gc.FrontWalkFunc, error) {
+			return func(ctx context.Context, rebuild *block_gc.ListRebuild, _ time.Duration) (block_gc.FrontProof, error) {
+				walked++
+				if err := rebuild.VerifyEdgesAs(ctx, u2Ref, nil, nil, nil, "test"); err != nil {
+					return block_gc.FrontProof{}, err
+				}
+				if err := rebuild.VerifyEdgesAs(ctx, u3Ref, nil, nil, nil, "test"); err != nil {
+					return block_gc.FrontProof{}, err
+				}
+				flushed, err := rebuild.Flush(ctx)
+				return block_gc.FrontProof{Read: 2, Proved: flushed.Verified, Rebuild: flushed}, err
+			}, nil
+		})
+		t.Cleanup(release)
+
+		clk.Add(block_gc.DefaultGrace + time.Second)
+		collectAll(t, v)
+		// Pass 1 proves U (1) and leaves u2+u3 (2) unproved -> transitions into Stage 2.
+		p1 := proveFront(t, v)
+		if p1.Proved != 1 || p1.Unproved < 2 || p1.Next == nil {
+			t.Fatalf("Stage 1 pass = %+v, want Proved=1 Unproved>=2 Next!=nil (Stage 2)", p1)
+		}
+		// Next ProveFront executes Stage 2 and proves u2 and u3.
+		p2 := proveFront(t, v)
+		if walked != 1 || p2.Proved != 2 {
+			t.Fatalf("Stage 2 pass = %+v (walked=%d), want walked=1 Proved=2", p2, walked)
+		}
+		if has(t, store, front, u2Ref) || has(t, store, front, u3Ref) {
+			t.Fatal("u2/u3 still on front after Stage 2")
+		}
+	})
+
 	t.Run("front proof keeps a listed child its scan misses", func(t *testing.T) {
 		// A prover that answers U with no named hashes, as a scan that misses
 		// a ref would, proves U's list as stored: the rebuild writes the
