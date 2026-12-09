@@ -1,0 +1,155 @@
+syntax = "proto3";
+package s4wave.sandbox;
+
+import "github.com/aperturerobotics/common/typeid/typeid.proto";
+import "github.com/s4wave/spacewave/db/block/block.proto";
+import "github.com/s4wave/spacewave/forge/sandbox/sandbox.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/s4wave/spacewave/sdk/sandbox;s4wave_sandbox";
+
+// SandboxLifecycleState tracks the desired or observed lifecycle state of a
+// kept spacewave/sandbox World object.
+enum SandboxLifecycleState {
+  // SANDBOX_LIFECYCLE_STATE_UNKNOWN is unset.
+  SANDBOX_LIFECYCLE_STATE_UNKNOWN = 0;
+  // SANDBOX_LIFECYCLE_STATE_DORMANT means the sandbox is stopped and ready to
+  // boot or restore from a checkpoint.
+  SANDBOX_LIFECYCLE_STATE_DORMANT = 1;
+  // SANDBOX_LIFECYCLE_STATE_WAITING_CAPACITY means the sandbox is waiting for
+  // an eligible Device and Forge Worker capacity.
+  SANDBOX_LIFECYCLE_STATE_WAITING_CAPACITY = 2;
+  // SANDBOX_LIFECYCLE_STATE_BOOTING means the backend is starting the guest or
+  // container.
+  SANDBOX_LIFECYCLE_STATE_BOOTING = 3;
+  // SANDBOX_LIFECYCLE_STATE_RUNNING means the sandbox is active and ready for
+  // display, terminal, file, and checkpoint interactions.
+  SANDBOX_LIFECYCLE_STATE_RUNNING = 4;
+  // SANDBOX_LIFECYCLE_STATE_SNAPSHOTTING means the sandbox is capturing a
+  // content-addressed checkpoint.
+  SANDBOX_LIFECYCLE_STATE_SNAPSHOTTING = 5;
+  // SANDBOX_LIFECYCLE_STATE_RESTORING means the sandbox is restoring state from
+  // a checkpoint.
+  SANDBOX_LIFECYCLE_STATE_RESTORING = 6;
+  // SANDBOX_LIFECYCLE_STATE_ABI_MISMATCH means restoring a checkpoint failed
+  // closed because the checkpoint backend ABI differs from the host backend.
+  SANDBOX_LIFECYCLE_STATE_ABI_MISMATCH = 7;
+  // SANDBOX_LIFECYCLE_STATE_FAILED means the sandbox exited abnormally while
+  // retaining its last crash log and display thumbnail references.
+  SANDBOX_LIFECYCLE_STATE_FAILED = 8;
+}
+
+// Sandbox is the unified World object for a kept process sandbox, Linux
+// namespace container, Docker container, KVM virtual machine, or browser
+// WebAssembly VM.
+message Sandbox {
+  option (typeid.id) = "spacewave/sandbox";
+
+  // Name is the human-readable display name of this sandbox.
+  string name = 1;
+  // Spec declares the execution contract, isolation floor, mounts, hardware
+  // requirements, and typed backend configuration oneof.
+  .forge.sandbox.SandboxSpec spec = 2;
+  // DesiredState is the lifecycle state requested by a person or controller.
+  SandboxLifecycleState desired_state = 3;
+  // ObservedState is the lifecycle state most recently reported by the runtime.
+  SandboxLifecycleState observed_state = 4;
+  // ActiveCheckpointKey is the World object key of the currently active or
+  // most recently restored spacewave/sandbox-checkpoint.
+  string active_checkpoint_key = 5;
+  // CheckpointKeys lists known spacewave/sandbox-checkpoint World object keys
+  // associated with this sandbox in chronological order.
+  repeated string checkpoint_keys = 6;
+  // LastCrashLogRef references the Hydra block storing serial or process crash
+  // logs retained after abnormal exit.
+  .block.BlockRef last_crash_log_ref = 7;
+  // LastDisplayThumbnailRef references the Hydra block storing the last
+  // captured display frame thumbnail retained for dormant or crash inspection.
+  .block.BlockRef last_display_thumbnail_ref = 8;
+  // ErrorMessage records the diagnostic text when ObservedState is FAILED or
+  // ABI_MISMATCH.
+  string error_message = 9;
+  // BackendId records the resolved Forge backend identifier running this
+  // sandbox (for example, kvm-qemu, s4fs-ns, or wasm-vm).
+  string backend_id = 10;
+  // DeviceName records the human-readable name of the Device hosting the
+  // sandbox when placed.
+  string device_name = 11;
+  // DisplayObjectKey optionally points to the spacewave/display object
+  // streaming this sandbox's live desktop frames.
+  string display_object_key = 12;
+  // TerminalObjectKey optionally points to the spacewave/terminal object
+  // attached to this sandbox's shell or serial console.
+  string terminal_object_key = 13;
+  // RunGeneration fences runtime observations from prior starts or stops.
+  uint64 run_generation = 14;
+  // CreatedAt is the creation timestamp.
+  .google.protobuf.Timestamp created_at = 15;
+  // UpdatedAt is the timestamp of the last state mutation.
+  .google.protobuf.Timestamp updated_at = 16;
+}
+
+// CreateSandboxOp creates a new spacewave/sandbox World object.
+message CreateSandboxOp {
+  option (typeid.id) = "spacewave/sandbox/create";
+
+  // ObjectKey is the World object key to create (for example, sandbox/<id>).
+  string object_key = 1;
+  // Name is the human-readable display name.
+  string name = 2;
+  // Spec is the initial SandboxSpec including its backend configuration oneof.
+  .forge.sandbox.SandboxSpec spec = 3;
+  // ActiveCheckpointKey optionally seeds an existing checkpoint key.
+  string active_checkpoint_key = 4;
+  // Timestamp is the creation timestamp.
+  .google.protobuf.Timestamp timestamp = 5;
+}
+
+// SetSandboxStateOp updates the desired lifecycle state of an existing
+// spacewave/sandbox World object.
+message SetSandboxStateOp {
+  option (typeid.id) = "spacewave/sandbox/set-state";
+
+  // ObjectKey is the target spacewave/sandbox World object key.
+  string object_key = 1;
+  // DesiredState is the requested lifecycle state.
+  SandboxLifecycleState desired_state = 2;
+  // CheckpointKey optionally selects a checkpoint to restore.
+  string checkpoint_key = 3;
+  // DiskOnlyColdBoot opts into cold-booting from the checkpoint's disk overlay
+  // after an ABI mismatch.
+  bool disk_only_cold_boot = 4;
+  // Timestamp is the mutation timestamp.
+  .google.protobuf.Timestamp timestamp = 5;
+}
+
+// RecordSandboxObservationOp commits the runtime-observed lifecycle state,
+// placement info, checkpoint lineage, and crash artifacts for a sandbox.
+message RecordSandboxObservationOp {
+  option (typeid.id) = "spacewave/sandbox/observe";
+
+  // ObjectKey is the target spacewave/sandbox World object key.
+  string object_key = 1;
+  // RunGeneration fences stale observations from an older run.
+  uint64 run_generation = 2;
+  // ObservedState is the lifecycle state reported by the runtime.
+  SandboxLifecycleState observed_state = 3;
+  // BackendId is the active backend identifier.
+  string backend_id = 4;
+  // DeviceName is the hosting Device name.
+  string device_name = 5;
+  // ActiveCheckpointKey updates the active checkpoint key when non-empty.
+  string active_checkpoint_key = 6;
+  // LastCrashLogRef updates the retained crash log ref when set.
+  .block.BlockRef last_crash_log_ref = 7;
+  // LastDisplayThumbnailRef updates the retained display thumbnail ref when set.
+  .block.BlockRef last_display_thumbnail_ref = 8;
+  // ErrorMessage records failure or ABI mismatch details.
+  string error_message = 9;
+  // DisplayObjectKey updates the linked display object key when non-empty.
+  string display_object_key = 10;
+  // TerminalObjectKey updates the linked terminal object key when non-empty.
+  string terminal_object_key = 11;
+  // Timestamp is the observation timestamp.
+  .google.protobuf.Timestamp timestamp = 12;
+}

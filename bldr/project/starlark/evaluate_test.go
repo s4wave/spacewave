@@ -454,7 +454,6 @@ func TestEvaluateRootDesktopReleaseBuildsJsEmbeds(t *testing.T) {
 	v86Cfg := string(v86.GetBuilder().GetConfig())
 	for _, want := range []string{
 		`"path":"./plugin/v86/backend.ts"`,
-		`"path":"./plugin/v86/VmV86Viewer.tsx"`,
 	} {
 		if !strings.Contains(v86Cfg, want) {
 			t.Fatalf("v86 config missing %s: %s", want, v86Cfg)

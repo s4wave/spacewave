@@ -28,6 +28,8 @@ import (
 	s4wave_git_world "github.com/s4wave/spacewave/sdk/git/world"
 	s4wave_kv_world "github.com/s4wave/spacewave/sdk/kv/world"
 	s4wave_layout_world "github.com/s4wave/spacewave/sdk/layout/world"
+	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"
+	s4wave_sandbox_world "github.com/s4wave/spacewave/sdk/sandbox/world"
 	s4wave_sshhost "github.com/s4wave/spacewave/sdk/sshhost"
 	s4wave_sshhost_world "github.com/s4wave/spacewave/sdk/sshhost/world"
 	s4wave_terminal "github.com/s4wave/spacewave/sdk/terminal"
@@ -70,4 +72,5 @@ var commonObjectTypes = map[string]objecttype.ObjectType{
 	s4wave_appconnector.AppSnapshotTypeID:     s4wave_appconnector_world.AppSnapshotType,
 	s4wave_vm.VmV86TypeID:                     s4wave_vm_world.VmV86Type,
 	s4wave_vm.V86ImageTypeID:                  s4wave_vm_world.V86ImageType,
+	s4wave_sandbox.SandboxTypeID:              s4wave_sandbox_world.SandboxType,
 }

@@ -39,11 +39,6 @@ var Version = controller.MustParseVersion("0.0.1")
 // wizardTypeID is the ObjectType of the wizard that creates a WasiVM.
 const wizardTypeID = "wizard/vm/wasivm"
 
-// ViewerEntrypoint is the bundled viewer of a WasiVM.
-//
-//bldr:esbuild WasiVmViewer.tsx
-var ViewerEntrypoint bldr_web_bundler.WebBundlerOutput
-
 // WizardEntrypoint is the bundled wizard that creates a WasiVM.
 //
 //bldr:esbuild WasiVmWizard.tsx
@@ -172,16 +167,11 @@ func register(
 		}
 	}
 
-	// Register the viewer and the wizard viewer at the scripts of this build.
+	// Register the wizard viewer at the script of this build. Lifecycle viewing
+	// is handled by the unified spacewave/sandbox ObjectViewer.
 	info := bldr_plugin.GetPluginContextInfo(ctx)
 	viewerSvc := s4wave_viewer_registry.NewSRPCViewerRegistryResourceServiceClient(scope)
 	for _, viewer := range []*s4wave_viewer_registry.ViewerRegistration{{
-		TypeId:      s4wave_vm.WasiVmTypeID,
-		ViewerName:  "WebAssembly VM",
-		ScriptPath:  info.PinAssetsHref(ViewerEntrypoint.GetEntrypointHref()),
-		ComponentId: "spacewave.vm.wasivm",
-		Surface:     s4wave_viewer_registry.ViewerSurface_VIEWER_SURFACE_WEB,
-	}, {
 		TypeId:      wizardTypeID,
 		ViewerName:  "Create WebAssembly VM",
 		ScriptPath:  info.PinAssetsHref(WizardEntrypoint.GetEntrypointHref()),

@@ -27,6 +27,8 @@ import (
 	s4wave_layout_world "github.com/s4wave/spacewave/sdk/layout/world"
 	s4wave_org "github.com/s4wave/spacewave/sdk/org"
 	s4wave_org_world "github.com/s4wave/spacewave/sdk/org/world"
+	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"
+	s4wave_sandbox_world "github.com/s4wave/spacewave/sdk/sandbox/world"
 	s4wave_secret_world "github.com/s4wave/spacewave/sdk/secret/world"
 	s4wave_sshhost "github.com/s4wave/spacewave/sdk/sshhost"
 	s4wave_sshhost_world "github.com/s4wave/spacewave/sdk/sshhost/world"
@@ -66,5 +68,6 @@ var commonObjectTypes = map[string]objecttype.ObjectType{
 	s4wave_sshhost.SshHostTypeID:              s4wave_sshhost_world.SshHostType,
 	s4wave_appconnector.AppConnectorTypeID:    s4wave_appconnector_world.AppConnectorType,
 	s4wave_appconnector.AppSnapshotTypeID:     s4wave_appconnector_world.AppSnapshotType,
+	s4wave_sandbox.SandboxTypeID:              s4wave_sandbox_world.SandboxType,
 	bldr_manifest_world.ManifestTypeID:        objecttype.NewObjectType(bldr_manifest_world.ManifestTypeID, s4wave_forge_world.ForgeReadOnlyFactory),
 }

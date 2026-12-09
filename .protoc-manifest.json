@@ -4816,6 +4816,18 @@
             "sdk/root/root.proto"
           ]
         },
+        "github.com/s4wave/spacewave/sdk/sandbox": {
+          "hash": "724ea3a6e1713a34688e796093066f4814458f870101666a841a9020c015a323",
+          "generatedFiles": [
+            "sdk/sandbox/sandbox.pb.go",
+            "sdk/sandbox/sandbox.pb.ts",
+            "sdk/sandbox/sandbox_typeid.pb.go",
+            "sdk/sandbox/sandbox_typeid.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/sandbox/sandbox.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/sdk/scene": {
           "hash": "a07d2be42990cee7da06e92b62cef51de27abd3d087d283d573c9adce867b653",
           "generatedFiles": [

@@ -407,6 +407,18 @@ const productObjectViewers: ObjectViewerComponent[] = [
     ),
   },
   {
+    componentID: 'spacewave.sandbox.viewer',
+    typeID: 'spacewave/sandbox',
+    name: 'Sandbox',
+    category: 'Devices',
+    disablePadding: true,
+    component: lazy(() =>
+      import('@s4wave/app/sandbox/SandboxViewer.js').then((module) => ({
+        default: module.SandboxViewer,
+      })),
+    ),
+  },
+  {
     componentID: 'spacewave.wizard.add-device',
     typeID: 'wizard/device/add',
     name: 'Add Device',
