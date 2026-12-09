@@ -76,6 +76,8 @@ message FlowgraphRequirements {
   map<string, string> match_labels = 4;
   // Replicas is the desired number of Devices. Zero means one.
   uint32 replicas = 5;
+  // Cards asks for whole graphics cards. Unset or a zero count asks for none.
+  .s4wave.device.GraphicsCardRequest cards = 6;
 }
 
 // FlowgraphPortDirection selects the end of a directed connection.

@@ -315,3 +315,139 @@ func requireCapacity(t *testing.T, ctx context.Context, engine world.Engine, sel
 		t.Fatal(err)
 	}
 }
+
+// TestRequirementCardReservation verifies that FlowgraphRequirements.cards
+// reserves and releases whole graphics cards through forge/runtime's shared
+// Reservation ledger.
+func TestRequirementCardReservation(t *testing.T) {
+	// Seed a Device hosting a Forge Worker that offers one 16 GiB graphics card.
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	tb := world_testbed.MustDefault(t, ctx)
+	engine := tb.Engine
+	selfPrivate, selfPeer := newSessionPeer(t)
+	createWorkers(t, ctx, engine, "cluster/cards", map[string]crypto.PubKey{"worker/gpu": selfPrivate.GetPublic()})
+	commit(t, ctx, engine, func(tx world.Tx) error {
+		obj, _, err := world.CreateWorldObject(ctx, tx, testSelfKey, func(cursor *block.Cursor) error {
+			cursor.SetBlock(&s4wave_device.Device{PeerId: selfPeer, Label: testSelfKey}, true)
+			return nil
+		})
+		world.ReleaseObjectState(obj)
+		if err != nil {
+			return err
+		}
+		if err := world_types.SetObjectType(ctx, tx, testSelfKey, s4wave_device.DeviceTypeID); err != nil {
+			return err
+		}
+		if _, _, err := tx.ApplyWorldOp(ctx, &s4wave_flowgraph.CreateFlowgraphOp{ObjectKey: testFlowgraphKey, Name: "cards"}, ""); err != nil {
+			return err
+		}
+		_, err = s4wave_flowgraph.UpdateFlowgraph(ctx, tx, testFlowgraphKey, &s4wave_flowgraph.UpdateFlowgraphRequest{
+			SetNodes:      map[string]*s4wave_flowgraph.FlowgraphNode{"fw-gpu": forgeWorkerNode("worker/gpu")},
+			SetPlacements: map[string]*s4wave_flowgraph.FlowgraphPlacements{"fw-gpu": {Copies: []*s4wave_flowgraph.FlowgraphPlacement{devicePlacement(testSelfKey)}}},
+		})
+		return err
+	})
+
+	// Claim and observe Worker capacity with one 16 GiB card and the bwrap backend.
+	admission := forge_runtime.NewWorldRuntimeAdmission(engine, nil, time.Minute, time.Hour)
+	ref := forge_runtime.WorkerClaimRef{DeviceObjectKey: testSelfKey, ClaimID: "worker/gpu"}
+	capacity, err := admission.ClaimWorkerCapacity(ctx, "worker/gpu", ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards := []*s4wave_device.GraphicsCard{
+		{
+			Id:          "0000:03:00.0",
+			Vendor:      s4wave_device.GraphicsCardVendor_GRAPHICS_CARD_VENDOR_AMD,
+			MemoryBytes: 16 << 30,
+			DevicePaths: []string{"/dev/dri/renderD128", "/dev/kfd"},
+		},
+	}
+	if _, err := admission.ObserveWorker(ctx, "worker/gpu", ref, capacity.OwnerEpoch, 4000, 8<<30, []string{"bwrap", "s4fs-ns"}, cards); err != nil {
+		t.Fatal(err)
+	}
+
+	// Start the Device reconciler with fixture and forge-worker node types allowed.
+	le := logrus.NewEntry(logrus.New())
+	b := inmem.NewBus(directive_controller.NewController(ctx, le))
+	releaseTypes, err := b.AddController(ctx, flowgraph_nodetype.NewController(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseTypes()
+	stateRoot := t.TempDir()
+	if err := device_policy.WriteFile(stateRoot, &device_policy.DevicePolicy{NodeTypeId: []string{s4wave_flowgraph.ForgeWorkerNodeTypeID, "fixture"}}); err != nil {
+		t.Fatal(err)
+	}
+	policy, err := device_policy.NewPolicyStore(stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewReconciler(le, b, engine, tb.EngineID, testSpaceID, policy, NewForgeWorkerWatch(), testSelfKey, selfPeer, func() func() { return func() {} })
+	runCtx, stop := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- r.Run(runCtx) }()
+	defer func() { stop(); <-done }()
+
+	// Publish one node requesting 1 card (fits) and one requesting 2 cards (never fits).
+	updateRequirements(t, ctx, engine, &s4wave_flowgraph.UpdateFlowgraphRequest{SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{
+		"one-card": {
+			TypeId: "fixture",
+			Requirements: &s4wave_flowgraph.FlowgraphRequirements{
+				MilliCpu:       500,
+				MemoryBytes:    1024,
+				RuntimeBackend: "bwrap",
+				Cards:          &s4wave_device.GraphicsCardRequest{Count: 1, MinMemoryBytes: 8 << 30},
+			},
+		},
+		"two-cards": {
+			TypeId: "fixture",
+			Requirements: &s4wave_flowgraph.FlowgraphRequirements{
+				MilliCpu:       500,
+				MemoryBytes:    1024,
+				RuntimeBackend: "bwrap",
+				Cards:          &s4wave_device.GraphicsCardRequest{Count: 2},
+			},
+		},
+	}})
+
+	// Wait for the eligible card node to be placed and verify the card is debited.
+	snapshot := waitRequirementPlacement(t, ctx, engine, func(snapshot *s4wave_flowgraph.FlowgraphSnapshot) bool {
+		return snapshot.GetPlacements()["one-card"] != nil
+	})
+	if snapshot.GetPlacements()["two-cards"] != nil {
+		t.Fatal("two-card node was placed on a one-card Worker")
+	}
+	err = world.ExecTransaction(ctx, engine, false, func(ctx context.Context, ws world.WorldState) error {
+		capState, err := forge_runtime.LookupWorkerCapacity(ctx, ws, "worker/gpu")
+		if err != nil {
+			return err
+		}
+		if len(capState.ReservedCardIds) != 1 || capState.ReservedCardIds[0] != "0000:03:00.0" {
+			t.Fatalf("reserved cards = %v, want [0000:03:00.0]", capState.ReservedCardIds)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Removing the node releases the card reservation atomically in the same write.
+	commit(t, ctx, engine, func(tx world.Tx) error {
+		if _, err := s4wave_flowgraph.UpdateFlowgraph(ctx, tx, testFlowgraphKey, &s4wave_flowgraph.UpdateFlowgraphRequest{
+			RemovePlacementNodeIds: []string{"one-card"},
+			RemoveNodeIds:          []string{"one-card", "two-cards"},
+		}); err != nil {
+			return err
+		}
+		capState, err := forge_runtime.LookupWorkerCapacity(ctx, tx, "worker/gpu")
+		if err != nil {
+			return err
+		}
+		if len(capState.ReservedCardIds) != 0 || capState.MilliCpuReserved != 0 {
+			t.Fatalf("removed node retained capacity: %+v", capState)
+		}
+		return nil
+	})
+}

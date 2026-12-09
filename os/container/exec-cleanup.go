@@ -1,0 +1,15 @@
+package os_container
+
+// ExecCleanup records the ordered teardown facts of one Linux namespace
+// container execution. Unmounting completes before closing /dev/s4fs.
+type ExecCleanup struct {
+	// RuntimeStopped records that the container process exited or never started.
+	RuntimeStopped bool
+	// MountsUnmounted counts the bind mounts unmounted in reverse order.
+	MountsUnmounted int
+	// UnmountedRoot records that the root s4fs mountpoint was unmounted before
+	// closing the /dev/s4fs device file descriptor.
+	UnmountedRoot bool
+	// Error records the first teardown error encountered, if any.
+	Error string
+}

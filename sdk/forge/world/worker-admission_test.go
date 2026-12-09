@@ -17,6 +17,7 @@ import (
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
 	forge_lib_docker "github.com/s4wave/spacewave/forge/lib/docker"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
+	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
@@ -832,5 +833,65 @@ func TestWorkerAdmissionCardWaits(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("second reservation did not wake after the release")
+	}
+}
+
+// TestWorkerAdmissionSandboxConsentAndRemovedBackendDrain verifies that
+// WorkerAdmission.CheckConsent rejects unapproved sandbox backends with
+// ErrPolicyDenied and that removing bwrap from the declaration drains active
+// bwrap custody before reopening admission.
+func TestWorkerAdmissionSandboxConsentAndRemovedBackendDrain(t *testing.T) {
+	// Observe a Worker declaring only bwrap and verify declaration consent.
+	admission, stopper, _ := newWorkerAdmissionTestbed(t)
+	ctx := t.Context()
+	if err := admission.ApplyDeclaration(ctx, "devices/self", &s4wave_device.ForgeWorkerDeclaration{
+		WorkerObjectKey: "worker/a", MilliCpu: 2000, MemoryBytes: 2 << 30, Backends: []string{forge_sandbox.BackendBwrap},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	spec := &forge_sandbox.SandboxSpec{
+		IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_PROCESS_BWRAP,
+		Entrypoint:     []string{"/bin/true"},
+		MilliCpu:       500,
+		MemoryBytes:    1 << 20,
+	}
+	if err := admission.CheckConsent(ctx, "", forge_sandbox.BackendBwrap, spec); err != nil {
+		t.Fatalf("expected consent for declared bwrap backend, got %v", err)
+	}
+	if err := admission.CheckConsent(ctx, "", forge_sandbox.BackendS4fsNs, spec); !errors.Is(err, forge_sandbox.ErrPolicyDenied) {
+		t.Fatalf("expected ErrPolicyDenied for undeclared s4fs-ns backend, got %v", err)
+	}
+
+	// Reserve and launch a bwrap runtime through SandboxAdmission.
+	grant, err := admission.SandboxAdmission().Reserve(ctx, "exec/bwrap-drain", forge_sandbox.BackendBwrap, spec, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = grant.Launch(ctx, func(runtimeID string) (*forge_runtime.BackendRuntimeIdentity, error) {
+		return &forge_runtime.BackendRuntimeIdentity{Backend: forge_sandbox.BackendBwrap, Id: runtimeID}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Remove bwrap from the declaration (leaving docker) and confirm the
+	// bwrap reservation is drained and stopped before reopening admission.
+	if err := admission.ApplyDeclaration(ctx, "devices/self", &s4wave_device.ForgeWorkerDeclaration{
+		WorkerObjectKey: "worker/a", MilliCpu: 2000, MemoryBytes: 2 << 30, Backends: []string{forge_sandbox.BackendDocker},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	capacity, err := admission.admission.LookupWorkerCapacityAdmission(ctx, "worker/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if capacity.MilliCpuReserved != 0 || capacity.MemoryBytesReserved != 0 {
+		t.Fatalf("removing bwrap retained debit: %+v", capacity)
+	}
+	if len(stopper.stopped) != 1 || stopper.stopped[0].GetBackend() != forge_sandbox.BackendBwrap {
+		t.Fatalf("expected 1 stopped bwrap runtime, got %+v", stopper.stopped)
+	}
+	if err := admission.CheckConsent(ctx, "", forge_sandbox.BackendBwrap, spec); !errors.Is(err, forge_sandbox.ErrPolicyDenied) {
+		t.Fatalf("expected ErrPolicyDenied after bwrap removal, got %v", err)
 	}
 }

@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Reserve silently downgrades isolation floor",
+    "replace": [
+      [
+        "ReserveAndColdBoot ==\n  /\\ phase \\in {\"submitted\", \"waiting_capacity\"}\n  /\\ phase' = \"booting\"\n  /\\ policyAllowed' = TRUE\n  /\\ isolationMet' = TRUE",
+        "ReserveAndColdBoot ==\n  /\\ phase \\in {\"submitted\", \"waiting_capacity\"}\n  /\\ phase' = \"booting\"\n  /\\ policyAllowed' = TRUE\n  /\\ isolationMet' = FALSE"
+      ]
+    ],
+    "expect": "NoSilentIsolationDowngrade"
+  },
+  {
+    "name": "Stop releases capacity before cleanup confirms",
+    "replace": [
+      [
+        "RequestStop ==\n  /\\ phase = \"running\"\n  /\\ phase' = \"stopping\"\n  /\\ UNCHANGED <<policyAllowed, isolationMet, capacityReserved, runtimeActive, checkpointSaved, checkpointAbiMatch, cleanupConfirmed>>",
+        "RequestStop ==\n  /\\ phase = \"running\"\n  /\\ phase' = \"stopping\"\n  /\\ capacityReserved' = FALSE\n  /\\ UNCHANGED <<policyAllowed, isolationMet, runtimeActive, checkpointSaved, checkpointAbiMatch, cleanupConfirmed>>"
+      ]
+    ],
+    "expect": "CapacityFencedUntilStopped"
+  },
+  {
+    "name": "Restore ignores host policy consent",
+    "replace": [
+      [
+        "RestoreMatchingCheckpoint ==\n  /\\ phase = \"stopped\"\n  /\\ checkpointSaved\n  /\\ phase' = \"booting\"\n  /\\ policyAllowed' = TRUE",
+        "RestoreMatchingCheckpoint ==\n  /\\ phase = \"stopped\"\n  /\\ checkpointSaved\n  /\\ phase' = \"booting\"\n  /\\ policyAllowed' = FALSE"
+      ]
+    ],
+    "expect": "PolicyAllowsBackend"
+  },
+  {
+    "name": "Restore enters running despite ABI mismatch",
+    "replace": [
+      [
+        "RestoreAbiMismatch ==\n  /\\ phase = \"stopped\"\n  /\\ checkpointSaved\n  /\\ phase' = \"abi_mismatch\"\n  /\\ checkpointAbiMatch' = FALSE",
+        "RestoreAbiMismatch ==\n  /\\ phase = \"stopped\"\n  /\\ checkpointSaved\n  /\\ phase' = \"running\"\n  /\\ checkpointAbiMatch' = FALSE"
+      ]
+    ],
+    "expect": "CheckpointMatchesAbi"
+  }
+]

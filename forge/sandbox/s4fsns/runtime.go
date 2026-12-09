@@ -1,0 +1,414 @@
+// Package sandbox_s4fsns implements the Linux s4fs namespace SandboxRuntime
+// adapter over os/container and db/unixfs/overlay with zero host temp-dir
+// copies of the root filesystem.
+package sandbox_s4fsns
+
+import (
+	"context"
+	"maps"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/unixfs"
+	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
+	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	"github.com/s4wave/spacewave/os/boot"
+	os_container "github.com/s4wave/spacewave/os/container"
+)
+
+// abiVersion identifies the checkpoint ABI version of the s4fs-ns adapter.
+const abiVersion = "s4fs-ns-v1"
+
+// execFunc is the injectable Linux namespace runner seam used for tests.
+type execFunc func(
+	ctx context.Context,
+	spec *os_container.ContainerSpec,
+	rootCursor unixfs.FSCursor,
+	upperCursor unixfs.FSCursor,
+	mountDir string,
+) (*os_container.ExecResult, error)
+
+// instance tracks one running s4fs-ns container execution and its teardown.
+type instance struct {
+	// cancel terminates the container execution context.
+	cancel context.CancelFunc
+	// mountDir is the per-runtime s4fs mountpoint directory removed after stop.
+	mountDir string
+	// reservationKey is the Forge Reservation object key backing this run.
+	reservationKey string
+	// executionKey is the Execution holder key backing this run.
+	executionKey string
+	// generation is the fenced Reservation generation.
+	generation uint64
+	// done closes once runNamespace and its unmount-before-close defer finish.
+	done chan struct{}
+	// mtx guards result and runErr.
+	mtx sync.Mutex
+	// result holds the completed ExecResult once done closes.
+	result *os_container.ExecResult
+	// runErr holds the error returned by runNamespace.
+	runErr error
+}
+
+// Runtime implements forge_sandbox.SandboxRuntime using Linux s4fs namespaces.
+type Runtime struct {
+	// mountBaseDir is the parent directory for ephemeral s4fs mountpoints.
+	mountBaseDir string
+	// consent checks local DevicePolicy before starting a sandbox.
+	consent forge_sandbox.PolicyConsent
+	// execFn executes the container; defaults to runNamespace.
+	execFn execFunc
+
+	// mtx guards instances.
+	mtx sync.Mutex
+	// instances maps runtime IDs to running s4fs-ns instances.
+	instances map[string]*instance
+}
+
+// NewRuntime constructs an s4fs-ns SandboxRuntime adapter storing per-instance
+// mountpoints under mountBaseDir.
+func NewRuntime(mountBaseDir string, consent forge_sandbox.PolicyConsent) *Runtime {
+	if strings.TrimSpace(mountBaseDir) == "" {
+		mountBaseDir = filepath.Join(os.TempDir(), "spacewave-s4fs-ns")
+	}
+	return &Runtime{
+		mountBaseDir: mountBaseDir,
+		consent:      consent,
+		execFn:       runNamespace,
+		instances:    make(map[string]*instance),
+	}
+}
+
+// Capabilities advertises the isolation floor and network modes enforced by
+// the s4fs-ns adapter.
+func (r *Runtime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabilities, error) {
+	return &forge_sandbox.BackendCapabilities{
+		BackendId:      forge_sandbox.BackendS4fsNs,
+		IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
+		SupportedNetworkModes: []forge_sandbox.NetworkMode{
+			forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
+			forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY,
+		},
+		AbiVersion: abiVersion,
+	}, nil
+}
+
+// Start validates the spec, checks DevicePolicy consent, mounts req.RootCursor
+// lazily over s4fs with a writable CoW OverlayFSCursor (unless read-only is
+// configured), and runs the workload in isolated Linux namespaces.
+func (r *Runtime) Start(ctx context.Context, req *forge_sandbox.StartRequest) (*forge_sandbox.StartResult, error) {
+	// Validate the start request, capabilities, and local DevicePolicy consent.
+	if req == nil || req.Spec == nil {
+		return nil, forge_sandbox.ErrSpecRequired
+	}
+	if strings.TrimSpace(req.RuntimeID) == "" {
+		return nil, errors.New("s4fs-ns: runtime id is required")
+	}
+	if req.RootCursor == nil {
+		return nil, errors.New("s4fs-ns: root cursor is required")
+	}
+	caps, err := r.Capabilities(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := forge_sandbox.ValidateBackendCapabilities(req.Spec, caps); err != nil {
+		return nil, err
+	}
+	if r.consent != nil {
+		if err := r.consent.CheckConsent(ctx, req.SpaceID, forge_sandbox.BackendS4fsNs, req.Spec); err != nil {
+			return nil, err
+		}
+	}
+	if r.execFn == nil && runtime.GOOS != "linux" {
+		return nil, errors.Wrap(forge_sandbox.ErrBackendUnavailable, "s4fs-ns requires Linux")
+	}
+
+	// Build the os/container spec and create the per-instance mountpoint.
+	containerSpec, err := BuildContainerSpec(req)
+	if err != nil {
+		return nil, err
+	}
+	mountDir := filepath.Join(r.mountBaseDir, sanitizeName(req.RuntimeID))
+	if err := os.MkdirAll(mountDir, 0o755); err != nil {
+		return nil, errors.Wrap(err, "create s4fs-ns mountpoint")
+	}
+
+	// Launch the namespace runner under a cancelable lifecycle context and track
+	// the instance for fenced Stop and Reconcile.
+	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	inst := &instance{
+		cancel:         cancel,
+		mountDir:       mountDir,
+		reservationKey: req.ReservationObjectKey,
+		executionKey:   req.ExecutionObjectKey,
+		generation:     req.Generation,
+		done:           make(chan struct{}),
+	}
+	r.mtx.Lock()
+	r.instances[req.RuntimeID] = inst
+	r.mtx.Unlock()
+
+	// Run the Linux namespace container in the background and record its exit
+	// and unmount-before-close cleanup facts.
+	execRunner := r.execFn
+	if execRunner == nil {
+		execRunner = runNamespace
+	}
+	go func() {
+		// Execute the container and capture its result before waking waiters.
+		res, runErr := execRunner(runCtx, containerSpec, req.RootCursor, req.UpperCursor, mountDir)
+		inst.mtx.Lock()
+		inst.result = res
+		inst.runErr = runErr
+		inst.mtx.Unlock()
+		close(inst.done)
+	}()
+
+	// Return the persisted runtime identity and completion waiter.
+	identity := &forge_runtime.BackendRuntimeIdentity{
+		Backend:            forge_sandbox.BackendS4fsNs,
+		Id:                 req.RuntimeID,
+		StopTimeoutSeconds: req.Spec.GetStopTimeoutSeconds(),
+	}
+	return &forge_sandbox.StartResult{
+		Identity: identity,
+		Wait: func(waitCtx context.Context) (int, string, error) {
+			select {
+			case <-inst.done:
+				inst.mtx.Lock()
+				defer inst.mtx.Unlock()
+				if inst.result == nil {
+					return -1, "", inst.runErr
+				}
+				return inst.result.ExitCode, inst.result.Output, inst.runErr
+			case <-waitCtx.Done():
+				return -1, "", waitCtx.Err()
+			}
+		},
+	}, nil
+}
+
+// Stop cancels the running s4fs-ns container, waits for os/container's
+// unmount-before-close teardown to complete, removes the mountpoint directory,
+// and returns a CleanupReceipt confirming RuntimeStopped. The instance stays
+// tracked in r.instances until teardown succeeds cleanly so retries never
+// falsely report stopped.
+func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.CleanupReceipt, error) {
+	// Look up the instance without deleting it yet; stopping an already-cleaned
+	// runtime is idempotent.
+	r.mtx.Lock()
+	inst, ok := r.instances[runtimeID]
+	r.mtx.Unlock()
+	if !ok {
+		return &forge_runtime.CleanupReceipt{
+			RuntimeIdentity: runtimeID,
+			RuntimeStopped:  true,
+			Reason:          forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
+		}, nil
+	}
+
+	// Cancel the namespace execution and wait for unmount-before-close cleanup.
+	inst.cancel()
+	select {
+	case <-inst.done:
+	case <-ctx.Done():
+		return &forge_runtime.CleanupReceipt{
+			ReservationObjectKey: inst.reservationKey,
+			ExecutionObjectKey:   inst.executionKey,
+			RuntimeIdentity:      runtimeID,
+			Generation:           inst.generation,
+			RuntimeStopped:       false,
+			Reason:               forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
+		}, ctx.Err()
+	}
+
+	// Verify cleanup completed with no unmount error before removing the
+	// instance from r.instances.
+	inst.mtx.Lock()
+	res := inst.result
+	inst.mtx.Unlock()
+	if res != nil && res.Cleanup.Error != "" {
+		return &forge_runtime.CleanupReceipt{
+			ReservationObjectKey: inst.reservationKey,
+			ExecutionObjectKey:   inst.executionKey,
+			RuntimeIdentity:      runtimeID,
+			Generation:           inst.generation,
+			RuntimeStopped:       false,
+			Reason:               forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
+		}, errors.Errorf("s4fs-ns cleanup failed: %s", res.Cleanup.Error)
+	}
+
+	// Remove the empty mountpoint directory, clear tracking, and confirm stop.
+	_ = os.Remove(inst.mountDir)
+	r.mtx.Lock()
+	delete(r.instances, runtimeID)
+	r.mtx.Unlock()
+	return &forge_runtime.CleanupReceipt{
+		ReservationObjectKey: inst.reservationKey,
+		ExecutionObjectKey:   inst.executionKey,
+		RuntimeIdentity:      runtimeID,
+		Generation:           inst.generation,
+		RuntimeStopped:       true,
+		Reason:               forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
+	}, nil
+}
+
+// Attach is not implemented yet on the Phase 1 s4fs-ns adapter.
+func (r *Runtime) Attach(_ context.Context, _ string, _ *forge_sandbox.Attachment) (*forge_sandbox.AttachSession, error) {
+	return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "s4fs-ns attach requires GuestBridge")
+}
+
+// Snapshot is not yet implemented on the s4fs-ns adapter.
+func (r *Runtime) Snapshot(_ context.Context, _ string) (*forge_sandbox.SnapshotResult, error) {
+	return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "s4fs-ns does not support snapshots yet")
+}
+
+// Restore rejects mismatched ABI versions with ErrAbiMismatch and otherwise
+// reports ErrUnsupportedOperation.
+func (r *Runtime) Restore(_ context.Context, req *forge_sandbox.RestoreRequest) (*forge_sandbox.StartResult, error) {
+	if req != nil && req.ExpectedAbiVersion != "" && req.ExpectedAbiVersion != abiVersion {
+		return nil, errors.Wrapf(forge_sandbox.ErrAbiMismatch, "checkpoint ABI %q != %q", req.ExpectedAbiVersion, abiVersion)
+	}
+	return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "s4fs-ns does not support checkpoint restore yet")
+}
+
+// Reconcile reports whether the persisted s4fs-ns container is still active.
+func (r *Runtime) Reconcile(_ context.Context, identity *forge_runtime.BackendRuntimeIdentity) (*forge_sandbox.ReconcileResult, error) {
+	// Require an s4fs-ns runtime identity.
+	if identity == nil || identity.GetBackend() != forge_sandbox.BackendS4fsNs {
+		return nil, errors.New("s4fs-ns: invalid runtime identity")
+	}
+
+	// Report whether the tracked goroutine is still active.
+	r.mtx.Lock()
+	inst, ok := r.instances[identity.GetId()]
+	r.mtx.Unlock()
+	if ok {
+		select {
+		case <-inst.done:
+		default:
+			return &forge_sandbox.ReconcileResult{Running: true}, nil
+		}
+	}
+	return &forge_sandbox.ReconcileResult{
+		Running: false,
+		Cleanup: &forge_runtime.CleanupReceipt{
+			RuntimeIdentity: identity.GetId(),
+			RuntimeStopped:  true,
+			Reason:          forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
+		},
+	}, nil
+}
+
+// BuildContainerSpec translates a StartRequest into an os/container
+// ContainerSpec honoring Env, WorkDir, Mounts, network isolation, user
+// namespaces, cgroup path, and read/write overlay mode.
+func BuildContainerSpec(req *forge_sandbox.StartRequest) (*os_container.ContainerSpec, error) {
+	// Validate the request and extract optional s4fs-ns backend settings.
+	if req == nil || req.Spec == nil {
+		return nil, forge_sandbox.ErrSpecRequired
+	}
+	spec := req.Spec
+	if err := spec.Validate(); err != nil {
+		return nil, err
+	}
+	cfg := spec.GetS4FsNs()
+
+	// Resolve the image label from SandboxRoot for diagnostics and validation.
+	image := "unixfs://root"
+	if root := spec.GetRoot(); root != nil {
+		switch src := root.GetSource().(type) {
+		case *forge_sandbox.SandboxRoot_Oci:
+			if strings.TrimSpace(src.Oci.GetImageRef()) != "" {
+				image = "oci://" + src.Oci.GetImageRef()
+			}
+		case *forge_sandbox.SandboxRoot_Unixfs:
+			if strings.TrimSpace(src.Unixfs.GetObjectKey()) != "" {
+				image = "unixfs://" + src.Unixfs.GetObjectKey()
+			}
+		case *forge_sandbox.SandboxRoot_OsRelease:
+			if strings.TrimSpace(src.OsRelease.GetReleaseObjectKey()) != "" {
+				image = "os://" + src.OsRelease.GetReleaseObjectKey()
+			}
+		case *forge_sandbox.SandboxRoot_Host:
+			if strings.TrimSpace(src.Host.GetHostPath()) != "" {
+				image = "host://" + src.Host.GetHostPath()
+			}
+		}
+	}
+
+	// Build deterministic KEY=VALUE environment entries.
+	envKeys := slices.Sorted(maps.Keys(spec.GetEnv()))
+	env := make([]string, 0, len(envKeys))
+	for _, k := range envKeys {
+		env = append(env, k+"="+spec.GetEnv()[k])
+	}
+
+	// Translate mounts and enforce network isolation mode.
+	mounts := make([]os_container.MountSpec, 0, len(spec.GetMounts())+1)
+	for _, m := range spec.GetMounts() {
+		if m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_TMPFS {
+			continue
+		}
+		mounts = append(mounts, os_container.MountSpec{
+			Source:   m.GetSource(),
+			Target:   m.GetTarget(),
+			Mode:     boot.DataMountDirect,
+			ReadOnly: m.GetReadOnly(),
+		})
+	}
+	switch spec.EffectiveNetworkMode() {
+	case forge_sandbox.NetworkMode_NETWORK_MODE_NONE:
+	case forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY:
+		if cfg == nil || strings.TrimSpace(cfg.GetSpaceSocketPath()) == "" {
+			return nil, errors.New("s4fs-ns: space_socket_path is required for NETWORK_MODE_SPACE_ONLY")
+		}
+		target := cfg.GetSpaceSocketTarget()
+		if target == "" {
+			target = "/run/spacewave/space.sock"
+		}
+		mounts = append(mounts, os_container.MountSpec{
+			Source:   cfg.GetSpaceSocketPath(),
+			Target:   target,
+			Mode:     boot.DataMountDirect,
+			ReadOnly: false,
+		})
+	default:
+		return nil, errors.Wrapf(forge_sandbox.ErrNetworkModeUnsupported, "s4fs-ns does not support %s", spec.EffectiveNetworkMode().String())
+	}
+
+	// Populate ContainerSpec with default CLONE_NEWNET (ShareHostNetwork=false)
+	// and writable CoW overlay unless ReadOnlyRoot is explicitly set.
+	return &os_container.ContainerSpec{
+		Name:             req.RuntimeID,
+		Image:            image,
+		Entrypoint:       slices.Clone(spec.GetEntrypoint()),
+		Args:             slices.Clone(spec.GetArgs()),
+		Env:              env,
+		WorkDir:          spec.GetWorkdir(),
+		Mounts:           mounts,
+		ReadOnlyRoot:     cfg.GetReadOnlyRoot(),
+		ShareHostNetwork: false,
+		UnshareUser:      cfg.GetUnshareUser(),
+		CgroupPath:       cfg.GetCgroupPath(),
+	}, nil
+}
+
+// sanitizeName replaces path separators so runtimeID maps to a single directory
+// entry under mountBaseDir.
+func sanitizeName(runtimeID string) string {
+	r := strings.NewReplacer("/", "_", "\\", "_", ":", "_", " ", "_")
+	cleaned := r.Replace(strings.TrimSpace(runtimeID))
+	if cleaned == "" {
+		return "sandbox"
+	}
+	return cleaned
+}
+
+// _ is a type assertion
+var _ forge_sandbox.SandboxRuntime = (*Runtime)(nil)

@@ -226,7 +226,12 @@ func placementRequest(requirements *s4wave_flowgraph.FlowgraphRequirements, capa
 	if backend == "" && len(capacity.Backends) != 0 {
 		backend = capacity.Backends[0]
 	}
-	return &forge_runtime.ResourceRequest{MilliCpu: requirements.GetMilliCpu(), MemoryBytes: requirements.GetMemoryBytes(), Backend: backend}
+	return &forge_runtime.ResourceRequest{
+		MilliCpu:    requirements.GetMilliCpu(),
+		MemoryBytes: requirements.GetMemoryBytes(),
+		Backend:     backend,
+		Cards:       requirements.GetCards(),
+	}
 }
 
 // hostsWorker reports whether placed holds the forge-worker node for workerKey.
@@ -315,7 +320,11 @@ func (r *Reconciler) releasePlacement(ctx context.Context, key string) error {
 		}
 
 		// Commit the credit and terminal receipt in the same cleanup transaction.
-		if _, err := forge_runtime.NewTxAdmission(r.now).ReleaseInTx(ctx, ws, key, reservation.ExecutionObjectKey, "", reservation.Generation, true, forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED); err != nil {
+		_, err = forge_runtime.NewTxAdmission(r.now).ReleaseInTx(
+			ctx, ws, key, reservation.ExecutionObjectKey, "",
+			reservation.Generation, true, forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
+		)
+		if err != nil {
 			return err
 		}
 
@@ -329,7 +338,12 @@ func (r *Reconciler) releasePlacement(ctx context.Context, key string) error {
 }
 
 // placementLive checks the edge, node and hosting Worker in one snapshot.
-func (r *Reconciler) placementLive(ctx context.Context, ws world.WorldState, reservation *forge_runtime.Reservation, placed []*s4wave_flowgraph.PlacedFlowgraphNode) (bool, error) {
+func (r *Reconciler) placementLive(
+	ctx context.Context,
+	ws world.WorldState,
+	reservation *forge_runtime.Reservation,
+	placed []*s4wave_flowgraph.PlacedFlowgraphNode,
+) (bool, error) {
 	// A removed graph or placement leaves only the grant to credit.
 	edges, err := ws.LookupGraphQuads(ctx, reservation.Placement, 1)
 	if err != nil || len(edges) == 0 {
@@ -401,7 +415,12 @@ type requirementCopy struct {
 
 // readRequirementCopies reads each copy's ledger entry and watches its lease.
 // Work is proportional to this node's copies, with indexed reads per copy.
-func (r *Reconciler) readRequirementCopies(ctx context.Context, ws world.WorldState, graphKey, nodeID string, group *s4wave_flowgraph.FlowgraphPlacements) ([]requirementCopy, error) {
+func (r *Reconciler) readRequirementCopies(
+	ctx context.Context,
+	ws world.WorldState,
+	graphKey, nodeID string,
+	group *s4wave_flowgraph.FlowgraphPlacements,
+) ([]requirementCopy, error) {
 	// Resolve the existing reservation behind each Device edge.
 	copies := make([]requirementCopy, 0, len(group.GetCopies()))
 	for _, placement := range group.GetCopies() {

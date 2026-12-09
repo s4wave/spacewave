@@ -13,7 +13,9 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
 	forge_lib_docker "github.com/s4wave/spacewave/forge/lib/docker"
+	forge_lib_sandbox "github.com/s4wave/spacewave/forge/lib/sandbox"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
+	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
@@ -89,8 +91,13 @@ func (w *WorkerAdmission) ApplyDeclaration(ctx context.Context, deviceKey string
 		return errors.New("enrolled Device identity is required for Worker capacity")
 	}
 
-	// Retain the Worker claim reference and requested declaration.
+	// Retain the Worker claim reference, previous backends, and requested
+	// declaration.
 	firstClaim := w.epoch == 0
+	var prevBackends []string
+	if w.declaration != nil {
+		prevBackends = slices.Clone(w.declaration.GetBackends())
+	}
 	w.ref = forge_runtime.WorkerClaimRef{DeviceObjectKey: deviceKey, ClaimID: w.claimID}
 	w.declaration = nil
 	if declared != nil {
@@ -135,9 +142,11 @@ func (w *WorkerAdmission) ApplyDeclaration(ctx context.Context, deviceKey string
 		}
 	}
 
-	// A removed Docker backend must stop existing Docker custody before the
-	// remaining declaration can reopen admission.
-	if declared != nil && declared.GetWorkerObjectKey() == w.workerKey && !slices.Contains(declared.GetBackends(), "docker") {
+	// Any backend removed from the prior declaration or observed capacity must
+	// stop existing custody before the remaining declaration can reopen
+	// admission.
+	if declared != nil && declared.GetWorkerObjectKey() == w.workerKey &&
+		(hasRemovedBackend(prevBackends, declared.GetBackends()) || hasRemovedBackend(capacity.GetBackends(), declared.GetBackends())) {
 		if _, err := w.admission.BeginDrainCapacity(ctx, w.workerKey, w.ref, w.epoch); err != nil {
 			return err
 		}
@@ -429,6 +438,7 @@ func (w *WorkerAdmission) reserve(
 	}
 	devices, err := cardDevices(w.declaration.GetCards(), res.GetCardIds())
 	if err != nil {
+		_, _ = w.admission.StopAndRelease(context.WithoutCancel(ctx), w.ref, w.epoch, res.ObjectKey(), res.Generation)
 		return nil, err
 	}
 	name := "spacewave-" + path.Base(res.ObjectKey()) + "-" + strconv.FormatUint(res.Generation, 10)
@@ -525,5 +535,229 @@ func (r *workerDockerReservation) Release(ctx context.Context) error {
 	return err
 }
 
+// CheckConsent enforces local DevicePolicy / daemon-owned Worker declaration
+// consent for sandbox backends. It fails closed whenever the Worker is inactive
+// or backendID is absent from the active declaration's approved backends.
+func (w *WorkerAdmission) CheckConsent(_ context.Context, _ string, backendID string, _ *forge_sandbox.SandboxSpec) error {
+	w.mtx.Lock()
+	defer w.mtx.Unlock()
+	if !w.active || w.declaration == nil || !slices.Contains(w.declaration.GetBackends(), backendID) {
+		return errors.Wrapf(forge_sandbox.ErrPolicyDenied, "backend %q is not approved by local Worker declaration", backendID)
+	}
+	return nil
+}
+
+// hasRemovedBackend reports whether any backend previously offered is absent
+// from next.
+func hasRemovedBackend(prev, next []string) bool {
+	present := make(map[string]struct{}, len(next))
+	for _, b := range next {
+		present[b] = struct{}{}
+	}
+	for _, b := range prev {
+		if _, ok := present[b]; !ok {
+			return true
+		}
+	}
+	return false
+}
+
+// SandboxAdmission returns the forge_lib_sandbox.Admission view backed by w's
+// single forge/runtime capacity ledger.
+func (w *WorkerAdmission) SandboxAdmission() forge_lib_sandbox.Admission {
+	return &workerSandboxAdmission{worker: w}
+}
+
+// workerSandboxAdmission adapts WorkerAdmission to forge_lib_sandbox.Admission
+// so bwrap, s4fs-ns, and future sandbox backends share the exact same
+// forge/runtime WorkerCapacity and Reservation ledger as Docker.
+type workerSandboxAdmission struct {
+	// worker is the owning WorkerAdmission instance.
+	worker *WorkerAdmission
+}
+
+// Reserve debits the sandbox spec's CPU, memory, and GPU card request under
+// the Worker's active capacity claim, waiting while capacity is temporarily
+// exhausted and failing closed on permanent refusals.
+func (a *workerSandboxAdmission) Reserve(
+	ctx context.Context,
+	executionKey string,
+	backendID string,
+	spec *forge_sandbox.SandboxSpec,
+	waiting forge_lib_sandbox.Waiting,
+) (forge_lib_sandbox.Reservation, error) {
+	// Read Execution placement from a scoped World transaction when present.
+	w := a.worker
+	tx, err := w.engine.NewTransaction(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	execution, executionState, err := forge_execution.LookupExecution(ctx, tx, executionKey)
+	world.ReleaseObjectState(executionState)
+	tx.Discard()
+	if err != nil && !errors.Is(err, world.ErrObjectNotFound) {
+		return nil, err
+	}
+	if placement := execution.GetPlacement(); placement != nil &&
+		(placement.GetWorkerObjectKey() != w.workerKey || placement.GetPeerId() != w.peerID.String()) {
+		return nil, errors.Errorf("execution %s is placed on Worker %s peer %s", executionKey, placement.GetWorkerObjectKey(), placement.GetPeerId())
+	}
+
+	// Retry while capacity is exhausted, reporting the wait once.
+	request := spec.ResourceRequest(backendID)
+	ws := world.NewEngineWorldState(w.engine, false)
+	capacityKey := forge_runtime.BuildWorkerCapacityObjectKey(w.workerKey)
+	var waited bool
+	for {
+		seen, err := world.GetObjectRoot(ctx, ws, capacityKey)
+		if err != nil {
+			return nil, err
+		}
+		grant, err := a.reserveOnce(ctx, executionKey, request)
+		if !errors.Is(err, forge_runtime.ErrCapacityExhausted) {
+			if err != nil || !waited {
+				return grant, err
+			}
+			if waiting != nil {
+				if clearErr := waiting(ctx, nil); clearErr != nil {
+					_, _ = grant.Release(context.WithoutCancel(ctx))
+					return nil, errors.Wrap(clearErr, "clear sandbox capacity wait")
+				}
+			}
+			return grant, nil
+		}
+		if !waited && waiting != nil {
+			if waitErr := waiting(ctx, forge_target.NewCapacityWaiting(w.workerKey, request)); waitErr != nil {
+				return nil, errors.Wrap(waitErr, "report sandbox capacity wait")
+			}
+			waited = true
+		}
+		if err := world.WaitObjectChange(ctx, ws, seen); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// reserveOnce waits for the Worker claim to become active and debits one
+// generation-fenced Reservation.
+func (a *workerSandboxAdmission) reserveOnce(
+	ctx context.Context,
+	executionKey string,
+	request *forge_runtime.ResourceRequest,
+) (*workerSandboxReservation, error) {
+	// Wait for the Worker to admit work.
+	w := a.worker
+	w.mtx.Lock()
+	for !w.active {
+		changed := w.changed
+		w.mtx.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-changed:
+		}
+		w.mtx.Lock()
+	}
+	defer w.mtx.Unlock()
+
+	// Reserve under the active Worker claim and derive the deterministic
+	// runtime identifier.
+	res, err := w.admission.ReserveForClaim(ctx, w.workerKey, executionKey, request, w.ref, w.epoch)
+	if err != nil {
+		return nil, err
+	}
+	devices, err := cardDevices(w.declaration.GetCards(), res.GetCardIds())
+	if err != nil {
+		_, _ = w.admission.StopAndRelease(context.WithoutCancel(ctx), w.ref, w.epoch, res.ObjectKey(), res.Generation)
+		return nil, err
+	}
+	runtimeID := "spacewave-sbx-" + path.Base(res.ObjectKey()) + "-" + strconv.FormatUint(res.Generation, 10)
+	return &workerSandboxReservation{
+		worker:     w,
+		key:        res.ObjectKey(),
+		generation: res.Generation,
+		runtimeID:  runtimeID,
+		backendID:  request.GetBackend(),
+		devices:    devices,
+	}, nil
+}
+
+// workerSandboxReservation couples a durable forge/runtime Reservation to one
+// SandboxRuntime instance.
+type workerSandboxReservation struct {
+	// worker is the owning WorkerAdmission.
+	worker *WorkerAdmission
+	// key is the durable Reservation object key.
+	key string
+	// generation is the fenced Reservation generation.
+	generation uint64
+	// runtimeID is the deterministic runtime identifier for this generation.
+	runtimeID string
+	// backendID is the selected sandbox backend identifier.
+	backendID string
+	// devices lists host device paths for reserved graphics cards.
+	devices []string
+}
+
+// ReservationObjectKey returns the durable Forge Reservation object key.
+func (r *workerSandboxReservation) ReservationObjectKey() string {
+	return r.key
+}
+
+// Generation returns the fenced Reservation generation.
+func (r *workerSandboxReservation) Generation() uint64 {
+	return r.generation
+}
+
+// Devices returns the host device nodes of the reserved graphics cards.
+func (r *workerSandboxReservation) Devices() []string {
+	return r.devices
+}
+
+// Launch records BackendRuntimeIdentity custody under the Worker's launch fence
+// and runs start to boot the sandbox backend.
+func (r *workerSandboxReservation) Launch(
+	ctx context.Context,
+	start func(runtimeID string) (*forge_runtime.BackendRuntimeIdentity, error),
+) error {
+	// Hold the Worker launch fence and require active capacity.
+	w := r.worker
+	w.launchMtx.Lock()
+	defer w.launchMtx.Unlock()
+	w.mtx.Lock()
+	if !w.active {
+		w.mtx.Unlock()
+		return forge_runtime.ErrCapacityDraining
+	}
+
+	// Persist runtime custody in the Reservation before starting the backend.
+	identity := &forge_runtime.BackendRuntimeIdentity{
+		Backend: r.backendID,
+		Id:      r.runtimeID,
+	}
+	if _, err := w.admission.ActivateForClaim(ctx, r.key, identity, w.ref, w.epoch); err != nil {
+		w.mtx.Unlock()
+		return err
+	}
+	w.mtx.Unlock()
+
+	// Start the sandbox backend outside the Worker state lock.
+	_, err := start(r.runtimeID)
+	return err
+}
+
+// Release stops the runtime through Forge's RuntimeStopper, confirming
+// CleanupReceipt.RuntimeStopped before crediting capacity back once.
+func (r *workerSandboxReservation) Release(ctx context.Context) (*forge_runtime.CleanupReceipt, error) {
+	w := r.worker
+	w.mtx.Lock()
+	defer w.mtx.Unlock()
+	return w.admission.StopAndRelease(ctx, w.ref, w.epoch, r.key, r.generation)
+}
+
 // _ is a type assertion.
-var _ forge_lib_docker.Admission = (*WorkerAdmission)(nil)
+var (
+	_ forge_lib_docker.Admission  = (*WorkerAdmission)(nil)
+	_ forge_sandbox.PolicyConsent = (*WorkerAdmission)(nil)
+	_ forge_lib_sandbox.Admission = (*workerSandboxAdmission)(nil)
+)

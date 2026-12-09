@@ -1,0 +1,310 @@
+syntax = "proto3";
+package forge.sandbox;
+
+import "github.com/s4wave/spacewave/forge/runtime/runtime.proto";
+import "github.com/s4wave/spacewave/sdk/device/device.proto";
+import "google/protobuf/timestamp.proto";
+
+// IsolationFloor orders the minimum isolation boundary a sandbox workload
+// requires. Higher numeric values represent stronger isolation. Admission
+// matches backends whose offered floor is greater than or equal to the
+// requested floor and never silently downgrades to a weaker boundary.
+enum IsolationFloor {
+  // ISOLATION_FLOOR_UNKNOWN is unset and rejected during spec validation.
+  ISOLATION_FLOOR_UNKNOWN = 0;
+  // ISOLATION_FLOOR_PROCESS_BWRAP confines a host process with Bubblewrap
+  // namespaces and mount filters.
+  ISOLATION_FLOOR_PROCESS_BWRAP = 1;
+  // ISOLATION_FLOOR_LINUX_NAMESPACE runs a root filesystem inside isolated
+  // Linux mount, PID, UTS, network, user, and cgroup namespaces.
+  ISOLATION_FLOOR_LINUX_NAMESPACE = 2;
+  // ISOLATION_FLOOR_NATIVE_KVM boots a hardware-virtualized Linux KVM guest.
+  ISOLATION_FLOOR_NATIVE_KVM = 3;
+  // ISOLATION_FLOOR_WASM_VM runs a workload inside a WebAssembly virtual
+  // machine.
+  ISOLATION_FLOOR_WASM_VM = 4;
+}
+
+// NetworkMode selects the network isolation policy for a sandbox.
+enum NetworkMode {
+  // NETWORK_MODE_UNKNOWN defaults to NETWORK_MODE_NONE during validation.
+  NETWORK_MODE_UNKNOWN = 0;
+  // NETWORK_MODE_NONE disables all network interfaces inside the sandbox.
+  NETWORK_MODE_NONE = 1;
+  // NETWORK_MODE_SPACE_ONLY restricts communication to a scoped Space socket
+  // with no host internet access.
+  NETWORK_MODE_SPACE_ONLY = 2;
+  // NETWORK_MODE_ALLOWLIST permits outbound traffic only to explicitly listed
+  // destinations through a host policy proxy.
+  NETWORK_MODE_ALLOWLIST = 3;
+}
+
+// SandboxPhase tracks the lifecycle phase of one sandbox execution.
+enum SandboxPhase {
+  // SANDBOX_PHASE_UNKNOWN is unset.
+  SANDBOX_PHASE_UNKNOWN = 0;
+  // SANDBOX_PHASE_SUBMITTED records a newly accepted spec before admission.
+  SANDBOX_PHASE_SUBMITTED = 1;
+  // SANDBOX_PHASE_WAITING_CAPACITY records a sandbox waiting on Worker capacity.
+  SANDBOX_PHASE_WAITING_CAPACITY = 2;
+  // SANDBOX_PHASE_BOOTING records a reserved sandbox starting its backend.
+  SANDBOX_PHASE_BOOTING = 3;
+  // SANDBOX_PHASE_RUNNING records an active sandbox whose backend is ready.
+  SANDBOX_PHASE_RUNNING = 4;
+  // SANDBOX_PHASE_SNAPSHOTTING records a running sandbox capturing a checkpoint.
+  SANDBOX_PHASE_SNAPSHOTTING = 5;
+  // SANDBOX_PHASE_STOPPING records a sandbox tearing down mounts and processes.
+  SANDBOX_PHASE_STOPPING = 6;
+  // SANDBOX_PHASE_FAILED records a sandbox that exited abnormally after cleanup.
+  SANDBOX_PHASE_FAILED = 7;
+  // SANDBOX_PHASE_STOPPED records a sandbox confirmed stopped and cleaned up.
+  SANDBOX_PHASE_STOPPED = 8;
+  // SANDBOX_PHASE_ABI_MISMATCH records a checkpoint restore rejected due to ABI
+  // incompatibility.
+  SANDBOX_PHASE_ABI_MISMATCH = 9;
+}
+
+// AttachmentKind identifies an interactive or inspection channel attached to a
+// running sandbox.
+enum AttachmentKind {
+  // ATTACHMENT_KIND_UNKNOWN is unset and rejected during validation.
+  ATTACHMENT_KIND_UNKNOWN = 0;
+  // ATTACHMENT_KIND_TERMINAL attaches a PTY or console stream.
+  ATTACHMENT_KIND_TERMINAL = 1;
+  // ATTACHMENT_KIND_DISPLAY attaches a virtual graphical display stream.
+  ATTACHMENT_KIND_DISPLAY = 2;
+}
+
+// MountKind selects how a sandbox mount source is resolved.
+enum MountKind {
+  // MOUNT_KIND_UNKNOWN defaults to MOUNT_KIND_HOST_BIND when source is set.
+  MOUNT_KIND_UNKNOWN = 0;
+  // MOUNT_KIND_HOST_BIND bind-mounts a host directory or file path.
+  MOUNT_KIND_HOST_BIND = 1;
+  // MOUNT_KIND_UNIXFS mounts a Space UnixFS object key lazily.
+  MOUNT_KIND_UNIXFS = 2;
+  // MOUNT_KIND_TMPFS mounts an ephemeral in-memory tmpfs directory.
+  MOUNT_KIND_TMPFS = 3;
+}
+
+// SandboxRoot declares the root filesystem source for a sandbox.
+message SandboxRoot {
+  // Source selects the root filesystem origin.
+  oneof source {
+    // OsRelease references a signed Spacewave OS release object key.
+    OsReleaseRoot os_release = 1;
+    // Unixfs references a Space UnixFS tree object key.
+    UnixfsRoot unixfs = 2;
+    // Oci references an OCI image mounted via HTTP Range layers.
+    OciRoot oci = 3;
+    // Host references an existing host filesystem path mounted read-only.
+    HostRoot host = 4;
+  }
+}
+
+// OsReleaseRoot selects a signed Spacewave OS release image.
+message OsReleaseRoot {
+  // ReleaseObjectKey is the World object key of the signed OS release.
+  string release_object_key = 1;
+}
+
+// UnixfsRoot selects a Space UnixFS directory tree as the root filesystem.
+message UnixfsRoot {
+  // ObjectKey is the World object key of the UnixFS root tree.
+  string object_key = 1;
+}
+
+// OciRoot selects an OCI image reference streamed via HTTP Range requests.
+message OciRoot {
+  // ImageRef is the OCI image reference, such as registry/repo:tag or digest.
+  string image_ref = 1;
+}
+
+// HostRoot selects a host filesystem directory as the base root.
+message HostRoot {
+  // HostPath is the absolute path on the host filesystem.
+  string host_path = 1;
+}
+
+// Mount configures one filesystem mount inside a sandbox.
+message Mount {
+  // Kind selects how Source is interpreted.
+  MountKind kind = 1;
+  // Source is the host path or Space UnixFS object key, unused for tmpfs.
+  string source = 2;
+  // Target is the absolute mountpoint path inside the sandbox.
+  string target = 3;
+  // ReadOnly mounts the target read-only when true.
+  bool read_only = 4;
+}
+
+// Attachment requests a live terminal or display channel on a sandbox.
+message Attachment {
+  // Kind selects whether this attachment is a terminal or display channel.
+  AttachmentKind kind = 1;
+  // Name identifies the attachment within the sandbox.
+  string name = 2;
+  // Required fails startup when the backend cannot provide this attachment.
+  bool required = 3;
+}
+
+// HardwareCapabilities declares optional host hardware features a sandbox
+// requires.
+message HardwareCapabilities {
+  // GuiWayland requires a headless Wayland graphical display pipeline.
+  bool gui_wayland = 1;
+  // GpuCards asks for whole graphics cards reserved through Forge admission.
+  .s4wave.device.GraphicsCardRequest gpu_cards = 2;
+  // SnapshotRestore requires checkpoint snapshot and restore support.
+  bool snapshot_restore = 3;
+  // KvmNested requires nested KVM virtualization support inside the guest.
+  bool kvm_nested = 4;
+}
+
+// BwrapBackendConfig configures the Linux Bubblewrap process-confinement
+// backend.
+message BwrapBackendConfig {
+  // BwrapPath overrides the bwrap binary path; defaults to "bwrap".
+  string bwrap_path = 1;
+  // SpaceSocketPath is the host Unix socket mounted when NETWORK_MODE_SPACE_ONLY
+  // is active.
+  string space_socket_path = 2;
+  // SpaceSocketTarget is the sandbox mountpoint for SpaceSocketPath.
+  string space_socket_target = 3;
+  // DieWithParent terminates the sandbox if the parent process exits.
+  bool die_with_parent = 4;
+}
+
+// S4fsNsBackendConfig configures the Linux s4fs namespace container backend.
+message S4fsNsBackendConfig {
+  // ReadOnlyRoot mounts the root filesystem read-only instead of attaching a
+  // writable copy-on-write OverlayFSCursor.
+  bool read_only_root = 1;
+  // UnshareUser enables a private Linux user namespace when true.
+  bool unshare_user = 2;
+  // CgroupPath optionally places the container process inside a cgroup v2 path.
+  string cgroup_path = 3;
+  // SpaceSocketPath is the host Unix socket bound when NETWORK_MODE_SPACE_ONLY
+  // is active.
+  string space_socket_path = 4;
+  // SpaceSocketTarget is the container mountpoint for SpaceSocketPath.
+  string space_socket_target = 5;
+}
+
+// DockerBackendConfig configures the Docker container backend.
+message DockerBackendConfig {
+  // DockerPath overrides the docker CLI executable path.
+  string docker_path = 1;
+  // DockerEnv supplies the explicit environment for the docker CLI.
+  map<string, string> docker_env = 2;
+}
+
+// KvmQemuBackendConfig configures the QEMU KVM virtual machine backend.
+message KvmQemuBackendConfig {
+  // QemuPath overrides the QEMU executable path.
+  string qemu_path = 1;
+  // KernelPath selects an explicit kernel image when not booting Spacewave OS.
+  string kernel_path = 2;
+}
+
+// WasmVmBackendConfig configures the WebAssembly VM backend.
+message WasmVmBackendConfig {
+  // Engine selects the WASM runtime engine identifier.
+  string engine = 1;
+}
+
+// SandboxSpec declares the unified execution contract for a process sandbox,
+// Linux namespace container, KVM virtual machine, or WebAssembly VM.
+message SandboxSpec {
+  // Root selects the sandbox root filesystem.
+  SandboxRoot root = 1;
+  // IsolationFloor states the minimum isolation boundary required. Admission
+  // never silently downgrades below this floor.
+  IsolationFloor isolation_floor = 2;
+  // Capabilities declares optional hardware and display requirements.
+  HardwareCapabilities capabilities = 3;
+  // Mounts lists ordered bind, UnixFS, or tmpfs mounts attached to the sandbox.
+  repeated Mount mounts = 4;
+  // NetworkMode selects network isolation; defaults to NETWORK_MODE_NONE.
+  NetworkMode network_mode = 5;
+  // NetworkAllowlist lists allowed egress targets when NetworkMode is
+  // NETWORK_MODE_ALLOWLIST.
+  repeated string network_allowlist = 6;
+  // Entrypoint is the executable and initial arguments to run.
+  repeated string entrypoint = 7;
+  // Args are appended after Entrypoint.
+  repeated string args = 8;
+  // Env is the explicit KEY=VALUE environment passed to the workload.
+  map<string, string> env = 9;
+  // Workdir is the initial working directory inside the sandbox.
+  string workdir = 10;
+  // MilliCpu is the reserved CPU in thousandths of a core.
+  uint64 milli_cpu = 11;
+  // MemoryBytes is the reserved memory in bytes.
+  uint64 memory_bytes = 12;
+  // Attachments lists optional terminal or display attachments.
+  repeated Attachment attachments = 13;
+  // CheckpointBase optionally references a SandboxCheckpoint object key to
+  // restore instead of cold-booting.
+  string checkpoint_base = 14;
+  // StopTimeoutSeconds bounds graceful shutdown before forceful termination.
+  uint32 stop_timeout_seconds = 15;
+  // Backend optionally pins backend-specific configuration.
+  oneof backend {
+    // Bwrap configures the bwrap process-confinement backend.
+    BwrapBackendConfig bwrap = 16;
+    // S4fsNs configures the s4fs-ns Linux namespace backend.
+    S4fsNsBackendConfig s4fs_ns = 17;
+    // Docker configures the docker container backend.
+    DockerBackendConfig docker = 18;
+    // KvmQemu configures the kvm-qemu virtual machine backend.
+    KvmQemuBackendConfig kvm_qemu = 19;
+    // WasmVm configures the wasm-vm WebAssembly backend.
+    WasmVmBackendConfig wasm_vm = 20;
+  }
+}
+
+// BackendCapabilities advertises what one SandboxRuntime adapter supports on
+// the current host.
+message BackendCapabilities {
+  // BackendId is the canonical Forge backend identifier, such as "bwrap" or
+  // "s4fs-ns".
+  string backend_id = 1;
+  // IsolationFloor is the strongest isolation boundary this backend provides.
+  IsolationFloor isolation_floor = 2;
+  // SupportsGuiWayland reports whether this backend can attach a headless
+  // Wayland virtual display.
+  bool supports_gui_wayland = 3;
+  // SupportsSnapshotRestore reports whether this backend supports
+  // SandboxCheckpoint snapshot and restore.
+  bool supports_snapshot_restore = 4;
+  // SupportsKvmNested reports whether this backend supports nested KVM.
+  bool supports_kvm_nested = 5;
+  // SupportedNetworkModes lists the network modes this backend enforces.
+  repeated NetworkMode supported_network_modes = 6;
+  // AbiVersion identifies the checkpoint ABI compatibility version.
+  string abi_version = 7;
+}
+
+// SandboxStatus records the observed execution state, runtime custody, and
+// terminal cleanup receipt for one sandbox attempt.
+message SandboxStatus {
+  // Phase is the current lifecycle phase of the sandbox.
+  SandboxPhase phase = 1;
+  // BackendId identifies the selected backend adapter.
+  string backend_id = 2;
+  // ExitCode is the guest or process exit code once stopped or failed.
+  int32 exit_code = 3;
+  // ErrorMessage records the failure detail when Phase is SANDBOX_PHASE_FAILED
+  // or SANDBOX_PHASE_ABI_MISMATCH.
+  string error_message = 4;
+  // RuntimeIdentity is the persisted runtime custody record stored in the
+  // Forge Reservation before boot.
+  .forge.runtime.BackendRuntimeIdentity runtime_identity = 5;
+  // CleanupReceipt records confirmed teardown facts before capacity release.
+  .forge.runtime.CleanupReceipt cleanup_receipt = 6;
+  // StartedAt is when the sandbox backend began execution.
+  google.protobuf.Timestamp started_at = 7;
+  // StoppedAt is when cleanup completed.
+  google.protobuf.Timestamp stopped_at = 8;
+}

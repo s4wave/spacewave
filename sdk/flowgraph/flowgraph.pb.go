@@ -395,6 +395,8 @@ type FlowgraphRequirements struct {
 	MatchLabels map[string]string `protobuf:"bytes,4,rep,name=match_labels,json=matchLabels,proto3" json:"matchLabels,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
 	// Replicas is the desired number of Devices. Zero means one.
 	Replicas uint32 `protobuf:"varint,5,opt,name=replicas,proto3" json:"replicas,omitempty"`
+	// Cards asks for whole graphics cards. Unset or a zero count asks for none.
+	Cards *device.GraphicsCardRequest `protobuf:"bytes,6,opt,name=cards,proto3" json:"cards,omitempty"`
 }
 
 func (x *FlowgraphRequirements) Reset() {
@@ -436,6 +438,13 @@ func (x *FlowgraphRequirements) GetReplicas() uint32 {
 		return x.Replicas
 	}
 	return 0
+}
+
+func (x *FlowgraphRequirements) GetCards() *device.GraphicsCardRequest {
+	if x != nil {
+		return x.Cards
+	}
+	return nil
 }
 
 // FlowgraphPort declares a node-local connection endpoint.
@@ -2333,6 +2342,7 @@ func (m *FlowgraphRequirements) CloneVT() *FlowgraphRequirements {
 	r.RuntimeBackend = m.RuntimeBackend
 	r.Replicas = m.Replicas
 	r.MatchLabels = protobuf_go_lite.CloneMap(m.MatchLabels)
+	r.Cards = protobuf_go_lite.CloneVTValue(m.Cards)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -3158,6 +3168,9 @@ func (this *FlowgraphRequirements) EqualVT(that *FlowgraphRequirements) bool {
 		return false
 	}
 	if this.Replicas != that.Replicas {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Cards, that.Cards) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -4900,6 +4913,11 @@ func (x *FlowgraphRequirements) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("replicas")
 		s.WriteUint32(x.Replicas)
 	}
+	if x.Cards != nil || s.HasField("cards") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("cards")
+		x.Cards.MarshalProtoJSON(s.WithField("cards"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -4939,6 +4957,13 @@ func (x *FlowgraphRequirements) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "replicas":
 			s.AddField("replicas")
 			x.Replicas = s.ReadUint32()
+		case "cards":
+			if s.ReadNil() {
+				x.Cards = nil
+				return
+			}
+			x.Cards = &device.GraphicsCardRequest{}
+			x.Cards.UnmarshalProtoJSON(s.WithField("cards", true))
 		}
 	})
 }
@@ -8153,6 +8178,16 @@ func (m *FlowgraphRequirements) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Cards != nil {
+		size, err := m.Cards.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x32
+	}
 	if m.Replicas != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Replicas))
 		i--
@@ -10306,6 +10341,10 @@ func (m *FlowgraphRequirements) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
 	}
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Replicas)
+	if m.Cards != nil {
+		l = m.Cards.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -11251,6 +11290,10 @@ func (x *FlowgraphRequirements) MarshalProtoText() string {
 	if x.Replicas != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "replicas")
 		protobuf_go_lite.TextWriteUint(&sb, x.Replicas)
+	}
+	if x.Cards != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "cards")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Cards)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -13027,6 +13070,21 @@ func (m *FlowgraphRequirements) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Cards", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Cards == nil {
+				m.Cards = &device.GraphicsCardRequest{}
+			}
+			if err := m.Cards.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
