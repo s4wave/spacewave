@@ -8,6 +8,7 @@ import (
 	context "context"
 
 	srpc "github.com/aperturerobotics/starpc/srpc"
+	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 )
 
 type SRPCSessionResourceServiceClient interface {
@@ -145,6 +146,12 @@ type SRPCSessionResourceServiceClient interface {
 	SetDisplayName(ctx context.Context, in *SetDisplayNameRequest) (*SetDisplayNameResponse, error)
 	// WatchDisplayName streams the account's friendly display name from AccountSettings.
 	WatchDisplayName(ctx context.Context, in *WatchDisplayNameRequest) (SRPCSessionResourceService_WatchDisplayNameClient, error)
+	// PreviewSpaceLink verifies a signed SpaceLink ticket for trusted UI display
+	// without consuming its nonce, on either local or cloud sessions.
+	PreviewSpaceLink(ctx context.Context, in *s4wave_provider_spacewave.PreviewSpaceLinkRequest) (*s4wave_provider_spacewave.PreviewSpaceLinkResponse, error)
+	// ApproveSpaceLink verifies a signed SpaceLink Device ticket for a target
+	// Space and returns the completion payload for either local or cloud sessions.
+	ApproveSpaceLink(ctx context.Context, in *ApproveSpaceLinkRequest) (*ApproveSpaceLinkResponse, error)
 }
 
 type srpcSessionResourceServiceClient struct {
@@ -1032,6 +1039,24 @@ func (x *srpcSessionResourceService_WatchDisplayNameClient) RecvTo(m *WatchDispl
 	return x.MsgRecv(m)
 }
 
+func (c *srpcSessionResourceServiceClient) PreviewSpaceLink(ctx context.Context, in *s4wave_provider_spacewave.PreviewSpaceLinkRequest) (*s4wave_provider_spacewave.PreviewSpaceLinkResponse, error) {
+	out := new(s4wave_provider_spacewave.PreviewSpaceLinkResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "PreviewSpaceLink", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *srpcSessionResourceServiceClient) ApproveSpaceLink(ctx context.Context, in *ApproveSpaceLinkRequest) (*ApproveSpaceLinkResponse, error) {
+	out := new(ApproveSpaceLinkResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "ApproveSpaceLink", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 type SRPCSessionResourceServiceServer interface {
 	GetSessionInfo(context.Context, *GetSessionInfoRequest) (*GetSessionInfoResponse, error)
 
@@ -1164,6 +1189,12 @@ type SRPCSessionResourceServiceServer interface {
 	SetDisplayName(context.Context, *SetDisplayNameRequest) (*SetDisplayNameResponse, error)
 	// WatchDisplayName streams the account's friendly display name from AccountSettings.
 	WatchDisplayName(*WatchDisplayNameRequest, SRPCSessionResourceService_WatchDisplayNameStream) error
+	// PreviewSpaceLink verifies a signed SpaceLink ticket for trusted UI display
+	// without consuming its nonce, on either local or cloud sessions.
+	PreviewSpaceLink(context.Context, *s4wave_provider_spacewave.PreviewSpaceLinkRequest) (*s4wave_provider_spacewave.PreviewSpaceLinkResponse, error)
+	// ApproveSpaceLink verifies a signed SpaceLink Device ticket for a target
+	// Space and returns the completion payload for either local or cloud sessions.
+	ApproveSpaceLink(context.Context, *ApproveSpaceLinkRequest) (*ApproveSpaceLinkResponse, error)
 }
 
 const SRPCSessionResourceServiceServiceID = "s4wave.session.SessionResourceService"
@@ -1251,6 +1282,8 @@ func (SRPCSessionResourceServiceHandler) GetMethodIDs() []string {
 		"MoveSpaceStorage",
 		"SetDisplayName",
 		"WatchDisplayName",
+		"PreviewSpaceLink",
+		"ApproveSpaceLink",
 	}
 }
 
@@ -1381,6 +1414,10 @@ func (d *SRPCSessionResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_SetDisplayName(d.impl, strm)
 	case "WatchDisplayName":
 		return true, d.InvokeMethod_WatchDisplayName(d.impl, strm)
+	case "PreviewSpaceLink":
+		return true, d.InvokeMethod_PreviewSpaceLink(d.impl, strm)
+	case "ApproveSpaceLink":
+		return true, d.InvokeMethod_ApproveSpaceLink(d.impl, strm)
 	default:
 		return false, nil
 	}
@@ -2050,6 +2087,30 @@ func (SRPCSessionResourceServiceHandler) InvokeMethod_WatchDisplayName(impl SRPC
 	}
 	serverStrm := &srpcSessionResourceService_WatchDisplayNameStream{strm}
 	return impl.WatchDisplayName(req, serverStrm)
+}
+
+func (SRPCSessionResourceServiceHandler) InvokeMethod_PreviewSpaceLink(impl SRPCSessionResourceServiceServer, strm srpc.Stream) error {
+	req := new(s4wave_provider_spacewave.PreviewSpaceLinkRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.PreviewSpaceLink(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCSessionResourceServiceHandler) InvokeMethod_ApproveSpaceLink(impl SRPCSessionResourceServiceServer, strm srpc.Stream) error {
+	req := new(ApproveSpaceLinkRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.ApproveSpaceLink(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
 }
 
 type SRPCSessionResourceService_GetSessionInfoStream interface {
@@ -2732,4 +2793,20 @@ func (x *srpcSessionResourceService_WatchDisplayNameStream) SendAndClose(m *Watc
 		}
 	}
 	return x.CloseSend()
+}
+
+type SRPCSessionResourceService_PreviewSpaceLinkStream interface {
+	srpc.Stream
+}
+
+type srpcSessionResourceService_PreviewSpaceLinkStream struct {
+	srpc.Stream
+}
+
+type SRPCSessionResourceService_ApproveSpaceLinkStream interface {
+	srpc.Stream
+}
+
+type srpcSessionResourceService_ApproveSpaceLinkStream struct {
+	srpc.Stream
 }

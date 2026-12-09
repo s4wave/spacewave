@@ -24,6 +24,7 @@ import (
 	s3 "github.com/s4wave/spacewave/db/block/store/s3"
 	hash "github.com/s4wave/spacewave/net/hash"
 	approval "github.com/s4wave/spacewave/sdk/plugin/approval"
+	spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 )
 
 // SyncStatusState describes one source's transfer progress.
@@ -4564,6 +4565,153 @@ func (x *WatchDisplayNameResponse) GetDisplayName() string {
 	return ""
 }
 
+// LocalSpaceLinkCompletion is the approval result for a local Space. It
+// carries the provider and one-use targeted invite the Device needs to create
+// its own local session and join, without cloud session registration, account
+// credentials, or private key material.
+type LocalSpaceLinkCompletion struct {
+	unknownFields []byte
+	// ProviderId is the provider identifier of the local Space.
+	ProviderId string `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"providerId,omitempty"`
+	// ResourceId is the target Space shared object ID.
+	ResourceId string `protobuf:"bytes,2,opt,name=resource_id,json=resourceId,proto3" json:"resourceId,omitempty"`
+	// SessionPeerId is the approved Device session peer ID.
+	SessionPeerId []byte `protobuf:"bytes,3,opt,name=session_peer_id,json=sessionPeerId,proto3" json:"sessionPeerId,omitempty"`
+	// SessionType is the approved session type from the ticket.
+	SessionType session.SessionType `protobuf:"varint,4,opt,name=session_type,json=sessionType,proto3" json:"sessionType,omitempty"`
+	// Invite is the one-use targeted SOInviteMessage signed by the OWNER.
+	Invite *sobject.SOInviteMessage `protobuf:"bytes,5,opt,name=invite,proto3" json:"invite,omitempty"`
+	// Nonce is the consumed ticket nonce, echoed for the Device to verify the
+	// completion against its stored ticket payload.
+	Nonce []byte `protobuf:"bytes,6,opt,name=nonce,proto3" json:"nonce,omitempty"`
+}
+
+func (x *LocalSpaceLinkCompletion) Reset() {
+	*x = LocalSpaceLinkCompletion{}
+}
+
+func (*LocalSpaceLinkCompletion) ProtoMessage() {}
+
+func (x *LocalSpaceLinkCompletion) GetProviderId() string {
+	if x != nil {
+		return x.ProviderId
+	}
+	return ""
+}
+
+func (x *LocalSpaceLinkCompletion) GetResourceId() string {
+	if x != nil {
+		return x.ResourceId
+	}
+	return ""
+}
+
+func (x *LocalSpaceLinkCompletion) GetSessionPeerId() []byte {
+	if x != nil {
+		return x.SessionPeerId
+	}
+	return nil
+}
+
+func (x *LocalSpaceLinkCompletion) GetSessionType() session.SessionType {
+	if x != nil {
+		return x.SessionType
+	}
+	return session.SessionType(0)
+}
+
+func (x *LocalSpaceLinkCompletion) GetInvite() *sobject.SOInviteMessage {
+	if x != nil {
+		return x.Invite
+	}
+	return nil
+}
+
+func (x *LocalSpaceLinkCompletion) GetNonce() []byte {
+	if x != nil {
+		return x.Nonce
+	}
+	return nil
+}
+
+// ApproveSpaceLinkRequest approves a signed SpaceLink Device ticket for a
+// target Space on either a local or cloud session.
+type ApproveSpaceLinkRequest struct {
+	unknownFields []byte
+	// Ticket is the signed SpaceLinkAuthTicket from the Device.
+	Ticket []byte `protobuf:"bytes,1,opt,name=ticket,proto3" json:"ticket,omitempty"`
+	// ResourceId is the target Space shared object ID.
+	ResourceId string `protobuf:"bytes,2,opt,name=resource_id,json=resourceId,proto3" json:"resourceId,omitempty"`
+}
+
+func (x *ApproveSpaceLinkRequest) Reset() {
+	*x = ApproveSpaceLinkRequest{}
+}
+
+func (*ApproveSpaceLinkRequest) ProtoMessage() {}
+
+func (x *ApproveSpaceLinkRequest) GetTicket() []byte {
+	if x != nil {
+		return x.Ticket
+	}
+	return nil
+}
+
+func (x *ApproveSpaceLinkRequest) GetResourceId() string {
+	if x != nil {
+		return x.ResourceId
+	}
+	return ""
+}
+
+// ApproveSpaceLinkResponse carries the approval completion for either a cloud
+// or local session.
+type ApproveSpaceLinkResponse struct {
+	unknownFields []byte
+	// CloudCompletion is populated when approving on a cloud session.
+	CloudCompletion *spacewave.SpaceLinkCallback `protobuf:"bytes,1,opt,name=cloud_completion,json=cloudCompletion,proto3" json:"cloudCompletion,omitempty"`
+	// LocalCompletion is populated when approving on a local session.
+	LocalCompletion *LocalSpaceLinkCompletion `protobuf:"bytes,2,opt,name=local_completion,json=localCompletion,proto3" json:"localCompletion,omitempty"`
+	// DeviceObjectKey is the deterministic World key the enrolled Device takes.
+	DeviceObjectKey string `protobuf:"bytes,3,opt,name=device_object_key,json=deviceObjectKey,proto3" json:"deviceObjectKey,omitempty"`
+	// CompletionMode is the SpaceLink completion mode from the ticket.
+	CompletionMode spacewave.SpaceLinkCompletionMode `protobuf:"varint,4,opt,name=completion_mode,json=completionMode,proto3" json:"completionMode,omitempty"`
+}
+
+func (x *ApproveSpaceLinkResponse) Reset() {
+	*x = ApproveSpaceLinkResponse{}
+}
+
+func (*ApproveSpaceLinkResponse) ProtoMessage() {}
+
+func (x *ApproveSpaceLinkResponse) GetCloudCompletion() *spacewave.SpaceLinkCallback {
+	if x != nil {
+		return x.CloudCompletion
+	}
+	return nil
+}
+
+func (x *ApproveSpaceLinkResponse) GetLocalCompletion() *LocalSpaceLinkCompletion {
+	if x != nil {
+		return x.LocalCompletion
+	}
+	return nil
+}
+
+func (x *ApproveSpaceLinkResponse) GetDeviceObjectKey() string {
+	if x != nil {
+		return x.DeviceObjectKey
+	}
+	return ""
+}
+
+func (x *ApproveSpaceLinkResponse) GetCompletionMode() spacewave.SpaceLinkCompletionMode {
+	if x != nil {
+		return x.CompletionMode
+	}
+	return spacewave.SpaceLinkCompletionMode(0)
+}
+
 type AccessPeerTransportRequest_UdpPeerAddrsEntry struct {
 	unknownFields []byte
 	Key           string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
@@ -6856,6 +7004,63 @@ func (m *WatchDisplayNameResponse) CloneVT() *WatchDisplayNameResponse {
 }
 
 func (m *WatchDisplayNameResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *LocalSpaceLinkCompletion) CloneVT() *LocalSpaceLinkCompletion {
+	if m == nil {
+		return (*LocalSpaceLinkCompletion)(nil)
+	}
+	r := new(LocalSpaceLinkCompletion)
+	r.ProviderId = m.ProviderId
+	r.ResourceId = m.ResourceId
+	r.SessionType = m.SessionType
+	r.SessionPeerId = protobuf_go_lite.CloneBytes(m.SessionPeerId)
+	r.Invite = protobuf_go_lite.CloneVTValue(m.Invite)
+	r.Nonce = protobuf_go_lite.CloneBytes(m.Nonce)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *LocalSpaceLinkCompletion) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ApproveSpaceLinkRequest) CloneVT() *ApproveSpaceLinkRequest {
+	if m == nil {
+		return (*ApproveSpaceLinkRequest)(nil)
+	}
+	r := new(ApproveSpaceLinkRequest)
+	r.ResourceId = m.ResourceId
+	r.Ticket = protobuf_go_lite.CloneBytes(m.Ticket)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ApproveSpaceLinkRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ApproveSpaceLinkResponse) CloneVT() *ApproveSpaceLinkResponse {
+	if m == nil {
+		return (*ApproveSpaceLinkResponse)(nil)
+	}
+	r := new(ApproveSpaceLinkResponse)
+	r.DeviceObjectKey = m.DeviceObjectKey
+	r.CompletionMode = m.CompletionMode
+	r.CloudCompletion = protobuf_go_lite.CloneVTValue(m.CloudCompletion)
+	r.LocalCompletion = protobuf_go_lite.CloneVTValue(m.LocalCompletion)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ApproveSpaceLinkResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -9914,6 +10119,93 @@ func (this *WatchDisplayNameResponse) EqualVT(that *WatchDisplayNameResponse) bo
 
 func (this *WatchDisplayNameResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*WatchDisplayNameResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *LocalSpaceLinkCompletion) EqualVT(that *LocalSpaceLinkCompletion) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ProviderId != that.ProviderId {
+		return false
+	}
+	if this.ResourceId != that.ResourceId {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.SessionPeerId, that.SessionPeerId) {
+		return false
+	}
+	if this.SessionType != that.SessionType {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Invite, that.Invite) {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Nonce, that.Nonce) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *LocalSpaceLinkCompletion) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*LocalSpaceLinkCompletion)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ApproveSpaceLinkRequest) EqualVT(that *ApproveSpaceLinkRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Ticket, that.Ticket) {
+		return false
+	}
+	if this.ResourceId != that.ResourceId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ApproveSpaceLinkRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ApproveSpaceLinkRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ApproveSpaceLinkResponse) EqualVT(that *ApproveSpaceLinkResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.CloudCompletion, that.CloudCompletion) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.LocalCompletion, that.LocalCompletion) {
+		return false
+	}
+	if this.DeviceObjectKey != that.DeviceObjectKey {
+		return false
+	}
+	if this.CompletionMode != that.CompletionMode {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ApproveSpaceLinkResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ApproveSpaceLinkResponse)
 	if !ok {
 		return false
 	}
@@ -17376,6 +17668,216 @@ func (x *WatchDisplayNameResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the LocalSpaceLinkCompletion message to JSON.
+func (x *LocalSpaceLinkCompletion) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ProviderId != "" || s.HasField("providerId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("providerId")
+		s.WriteString(x.ProviderId)
+	}
+	if x.ResourceId != "" || s.HasField("resourceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("resourceId")
+		s.WriteString(x.ResourceId)
+	}
+	if len(x.SessionPeerId) > 0 || s.HasField("sessionPeerId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sessionPeerId")
+		s.WriteBytes(x.SessionPeerId)
+	}
+	if x.SessionType != 0 || s.HasField("sessionType") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sessionType")
+		x.SessionType.MarshalProtoJSON(s)
+	}
+	if x.Invite != nil || s.HasField("invite") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("invite")
+		x.Invite.MarshalProtoJSON(s.WithField("invite"))
+	}
+	if len(x.Nonce) > 0 || s.HasField("nonce") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("nonce")
+		s.WriteBytes(x.Nonce)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the LocalSpaceLinkCompletion to JSON.
+func (x *LocalSpaceLinkCompletion) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the LocalSpaceLinkCompletion message from JSON.
+func (x *LocalSpaceLinkCompletion) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "provider_id", "providerId":
+			s.AddField("provider_id")
+			x.ProviderId = s.ReadString()
+		case "resource_id", "resourceId":
+			s.AddField("resource_id")
+			x.ResourceId = s.ReadString()
+		case "session_peer_id", "sessionPeerId":
+			s.AddField("session_peer_id")
+			x.SessionPeerId = s.ReadBytes()
+		case "session_type", "sessionType":
+			s.AddField("session_type")
+			x.SessionType.UnmarshalProtoJSON(s)
+		case "invite":
+			if s.ReadNil() {
+				x.Invite = nil
+				return
+			}
+			x.Invite = &sobject.SOInviteMessage{}
+			x.Invite.UnmarshalProtoJSON(s.WithField("invite", true))
+		case "nonce":
+			s.AddField("nonce")
+			x.Nonce = s.ReadBytes()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the LocalSpaceLinkCompletion from JSON.
+func (x *LocalSpaceLinkCompletion) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ApproveSpaceLinkRequest message to JSON.
+func (x *ApproveSpaceLinkRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Ticket) > 0 || s.HasField("ticket") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("ticket")
+		s.WriteBytes(x.Ticket)
+	}
+	if x.ResourceId != "" || s.HasField("resourceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("resourceId")
+		s.WriteString(x.ResourceId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ApproveSpaceLinkRequest to JSON.
+func (x *ApproveSpaceLinkRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ApproveSpaceLinkRequest message from JSON.
+func (x *ApproveSpaceLinkRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "ticket":
+			s.AddField("ticket")
+			x.Ticket = s.ReadBytes()
+		case "resource_id", "resourceId":
+			s.AddField("resource_id")
+			x.ResourceId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ApproveSpaceLinkRequest from JSON.
+func (x *ApproveSpaceLinkRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ApproveSpaceLinkResponse message to JSON.
+func (x *ApproveSpaceLinkResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.CloudCompletion != nil || s.HasField("cloudCompletion") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("cloudCompletion")
+		x.CloudCompletion.MarshalProtoJSON(s.WithField("cloudCompletion"))
+	}
+	if x.LocalCompletion != nil || s.HasField("localCompletion") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("localCompletion")
+		x.LocalCompletion.MarshalProtoJSON(s.WithField("localCompletion"))
+	}
+	if x.DeviceObjectKey != "" || s.HasField("deviceObjectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("deviceObjectKey")
+		s.WriteString(x.DeviceObjectKey)
+	}
+	if x.CompletionMode != 0 || s.HasField("completionMode") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("completionMode")
+		x.CompletionMode.MarshalProtoJSON(s)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ApproveSpaceLinkResponse to JSON.
+func (x *ApproveSpaceLinkResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ApproveSpaceLinkResponse message from JSON.
+func (x *ApproveSpaceLinkResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "cloud_completion", "cloudCompletion":
+			if s.ReadNil() {
+				x.CloudCompletion = nil
+				return
+			}
+			x.CloudCompletion = &spacewave.SpaceLinkCallback{}
+			x.CloudCompletion.UnmarshalProtoJSON(s.WithField("cloud_completion", true))
+		case "local_completion", "localCompletion":
+			if s.ReadNil() {
+				x.LocalCompletion = nil
+				return
+			}
+			x.LocalCompletion = &LocalSpaceLinkCompletion{}
+			x.LocalCompletion.UnmarshalProtoJSON(s.WithField("local_completion", true))
+		case "device_object_key", "deviceObjectKey":
+			s.AddField("device_object_key")
+			x.DeviceObjectKey = s.ReadString()
+		case "completion_mode", "completionMode":
+			s.AddField("completion_mode")
+			x.CompletionMode.UnmarshalProtoJSON(s)
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ApproveSpaceLinkResponse from JSON.
+func (x *ApproveSpaceLinkResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *GetSessionInfoRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -23288,6 +23790,177 @@ func (m *WatchDisplayNameResponse) MarshalToSizedBufferVT(dAtA []byte) (int, err
 	return len(dAtA) - i, nil
 }
 
+func (m *LocalSpaceLinkCompletion) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *LocalSpaceLinkCompletion) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *LocalSpaceLinkCompletion) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Nonce) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Nonce)
+		i--
+		dAtA[i] = 0x32
+	}
+	if m.Invite != nil {
+		size, err := m.Invite.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if m.SessionType != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.SessionType))
+		i--
+		dAtA[i] = 0x20
+	}
+	if len(m.SessionPeerId) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.SessionPeerId)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.ResourceId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ResourceId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.ProviderId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ProviderId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ApproveSpaceLinkRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ApproveSpaceLinkRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ApproveSpaceLinkRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ResourceId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ResourceId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Ticket) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Ticket)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ApproveSpaceLinkResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ApproveSpaceLinkResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ApproveSpaceLinkResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.CompletionMode != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.CompletionMode))
+		i--
+		dAtA[i] = 0x20
+	}
+	if len(m.DeviceObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.DeviceObjectKey)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.LocalCompletion != nil {
+		size, err := m.LocalCompletion.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.CloudCompletion != nil {
+		size, err := m.CloudCompletion.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *GetSessionInfoRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -25014,6 +25687,57 @@ func (m *WatchDisplayNameResponse) SizeVT() (n int) {
 	var l int
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DisplayName)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *LocalSpaceLinkCompletion) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ProviderId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ResourceId)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.SessionPeerId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.SessionType)
+	if m.Invite != nil {
+		l = m.Invite.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Nonce)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ApproveSpaceLinkRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Ticket)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ResourceId)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ApproveSpaceLinkResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.CloudCompletion != nil {
+		l = m.CloudCompletion.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	if m.LocalCompletion != nil {
+		l = m.LocalCompletion.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DeviceObjectKey)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.CompletionMode)
 	n += len(m.unknownFields)
 	return n
 }
@@ -28050,6 +28774,93 @@ func (x *WatchDisplayNameResponse) MarshalProtoText() string {
 }
 
 func (x *WatchDisplayNameResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *LocalSpaceLinkCompletion) MarshalProtoText() string {
+	if x == nil {
+		return "LocalSpaceLinkCompletion {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "LocalSpaceLinkCompletion")
+	if x.ProviderId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "provider_id")
+		protobuf_go_lite.TextWriteString(&sb, x.ProviderId)
+	}
+	if x.ResourceId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "resource_id")
+		protobuf_go_lite.TextWriteString(&sb, x.ResourceId)
+	}
+	if len(x.SessionPeerId) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "session_peer_id")
+		protobuf_go_lite.TextWriteBytes(&sb, x.SessionPeerId)
+	}
+	if x.SessionType != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "session_type")
+		protobuf_go_lite.TextWriteStringer(&sb, session.SessionType(x.SessionType))
+	}
+	if x.Invite != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "invite")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Invite)
+	}
+	if len(x.Nonce) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "nonce")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Nonce)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *LocalSpaceLinkCompletion) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ApproveSpaceLinkRequest) MarshalProtoText() string {
+	if x == nil {
+		return "ApproveSpaceLinkRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ApproveSpaceLinkRequest")
+	if len(x.Ticket) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "ticket")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Ticket)
+	}
+	if x.ResourceId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "resource_id")
+		protobuf_go_lite.TextWriteString(&sb, x.ResourceId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ApproveSpaceLinkRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ApproveSpaceLinkResponse) MarshalProtoText() string {
+	if x == nil {
+		return "ApproveSpaceLinkResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ApproveSpaceLinkResponse")
+	if x.CloudCompletion != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "cloud_completion")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.CloudCompletion)
+	}
+	if x.LocalCompletion != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "local_completion")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.LocalCompletion)
+	}
+	if x.DeviceObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "device_object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.DeviceObjectKey)
+	}
+	if x.CompletionMode != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "completion_mode")
+		protobuf_go_lite.TextWriteStringer(&sb, spacewave.SpaceLinkCompletionMode(x.CompletionMode))
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ApproveSpaceLinkResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -36634,6 +37445,266 @@ func (m *WatchDisplayNameResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.DisplayName = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *LocalSpaceLinkCompletion) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: LocalSpaceLinkCompletion: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: LocalSpaceLinkCompletion: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ProviderId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ProviderId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ResourceId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ResourceId = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SessionPeerId", wireType)
+			}
+			m.SessionPeerId, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.SessionPeerId, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SessionType", wireType)
+			}
+			m.SessionType = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.SessionType = session.SessionType(_v)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Invite", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Invite == nil {
+				m.Invite = &sobject.SOInviteMessage{}
+			}
+			if err := m.Invite.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Nonce", wireType)
+			}
+			m.Nonce, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Nonce, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ApproveSpaceLinkRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ApproveSpaceLinkRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ApproveSpaceLinkRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Ticket", wireType)
+			}
+			m.Ticket, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Ticket, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ResourceId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ResourceId = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ApproveSpaceLinkResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ApproveSpaceLinkResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ApproveSpaceLinkResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CloudCompletion", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.CloudCompletion == nil {
+				m.CloudCompletion = &spacewave.SpaceLinkCallback{}
+			}
+			if err := m.CloudCompletion.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LocalCompletion", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.LocalCompletion == nil {
+				m.LocalCompletion = &LocalSpaceLinkCompletion{}
+			}
+			if err := m.LocalCompletion.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DeviceObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.DeviceObjectKey = v
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CompletionMode", wireType)
+			}
+			m.CompletionMode = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.CompletionMode = spacewave.SpaceLinkCompletionMode(_v)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

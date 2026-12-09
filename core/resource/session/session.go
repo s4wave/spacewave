@@ -100,6 +100,10 @@ type SessionResource struct {
 	// going through the per-session SO list (the CDN Space is filtered
 	// out of that list intentionally).
 	cdnLookup func(sharedObjectID string) (sobject.SharedObject, *sobject.SharedObjectMeta)
+	// swRes is the cloud session sub-resource when backed by Spacewave Cloud.
+	swRes *SpacewaveSessionResource
+	// localRes is the local session sub-resource when backed by local provider.
+	localRes *LocalSessionResource
 }
 
 // acceptedCloudInviteAccount refreshes discovery after accepting cloud admission.
@@ -176,11 +180,13 @@ func NewSessionResourceWithHostPluginIDAndRecoveryStatus(
 	switch acc := sess.GetProviderAccount().(type) {
 	case *provider_spacewave.ProviderAccount:
 		sw := NewSpacewaveSessionResource(sessResource, le, b, sess, acc)
+		sessResource.swRes = sw
 		registrations = append(registrations, func(mux srpc.Mux) error {
 			return s4wave_session.SRPCRegisterSpacewaveSessionResourceService(mux, sw)
 		})
 	case *provider_local.ProviderAccount:
 		localRes := NewLocalSessionResource(b, sess)
+		sessResource.localRes = localRes
 		registrations = append(registrations, func(mux srpc.Mux) error {
 			return s4wave_session.SRPCRegisterLocalSessionResourceService(mux, localRes)
 		})

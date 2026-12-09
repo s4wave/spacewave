@@ -16,7 +16,7 @@ import {
   SpaceLinkCallback,
   SpaceLinkCompletionMode,
 } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
-import { LocalSpaceLinkCompletion } from '@s4wave/sdk/session/local-session.pb.js'
+import { LocalSpaceLinkCompletion } from '@s4wave/sdk/session/session.pb.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import {
@@ -1636,7 +1636,7 @@ async function approveTicket({
   ticket,
   config,
   session,
-  providerId,
+  providerId: _providerId,
   setBusy,
   setError,
   persist,
@@ -1665,55 +1665,41 @@ async function approveTicket({
   try {
     await ws.persistDraftState()
     const ticketBytes = base64ToBytes(ticket)
-    const isLocal = providerId === 'local'
-    const preview = isLocal
-      ? await session.localProvider.previewSpaceLink({ ticket: ticketBytes })
-      : await session.spacewave.previewSpaceLink({ ticket: ticketBytes })
+    const preview = await session.previewSpaceLink({ ticket: ticketBytes })
     if (
       preview.completionMode !==
       SpaceLinkCompletionMode.SpaceLinkCompletionMode_CLI
     ) {
       throw new Error('Device setup requires CLI SpaceLink completion')
     }
+    const approval = await session.approveSpaceLink({
+      ticket: ticketBytes,
+      resourceId: sharedObjectId,
+    })
+    if (!approval.deviceObjectKey) {
+      throw new Error(DEVICE_KEY_MISSING)
+    }
+    if (
+      approval.completionMode !==
+      SpaceLinkCompletionMode.SpaceLinkCompletionMode_CLI
+    ) {
+      throw new Error('Device setup requires CLI SpaceLink completion')
+    }
     let completionText = ''
-    let deviceKey = ''
-    if (isLocal) {
-      const approval = await session.localProvider.approveSpaceLink({
-        ticket: ticketBytes,
-        resourceId: sharedObjectId,
-      })
-      if (!approval.completion) {
-        throw new Error('SpaceLink approval did not return completion data')
-      }
-      if (!approval.deviceObjectKey) {
-        throw new Error(DEVICE_KEY_MISSING)
-      }
+    if (approval.localCompletion) {
       completionText =
         DEVICE_LOCAL_COMPLETION_PREFIX +
-        bytesToBase64(LocalSpaceLinkCompletion.toBinary(approval.completion))
-      deviceKey = approval.deviceObjectKey
-    } else {
-      const approval = await session.spacewave.approveSpaceLink({
-        ticket: ticketBytes,
-        resourceId: new TextEncoder().encode(sharedObjectId),
-      })
-      if (!approval.completion) {
-        throw new Error('SpaceLink approval did not return completion data')
-      }
-      if (!approval.deviceObjectKey) {
-        throw new Error(DEVICE_KEY_MISSING)
-      }
-      if (
-        approval.completionMode !==
-        SpaceLinkCompletionMode.SpaceLinkCompletionMode_CLI
-      ) {
-        throw new Error('Device setup requires CLI SpaceLink completion')
-      }
+        bytesToBase64(
+          LocalSpaceLinkCompletion.toBinary(approval.localCompletion),
+        )
+    } else if (approval.cloudCompletion) {
       completionText = bytesToBase64(
-        SpaceLinkCallback.toBinary(approval.completion),
+        SpaceLinkCallback.toBinary(approval.cloudCompletion),
       )
-      deviceKey = approval.deviceObjectKey
+    } else {
+      throw new Error('SpaceLink approval did not return completion data')
     }
+    const deviceKey = approval.deviceObjectKey
     await persist(
       {
         ...config,

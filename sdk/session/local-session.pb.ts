@@ -4,12 +4,8 @@
 
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
-import type { SessionType } from '../../core/session/session.pb.js'
-import {
-  EntityCredential,
-  SessionType_Enum,
-} from '../../core/session/session.pb.js'
-import { SOInviteMessage } from '../../core/sobject/sobject.pb.js'
+import { LocalSpaceLinkCompletion } from './session.pb.js'
+import { EntityCredential } from '../../core/session/session.pb.js'
 
 /**
  * ApproveLocalSpaceLinkRequest is the request for ApproveSpaceLink on a local
@@ -34,55 +30,6 @@ export const ApproveLocalSpaceLinkRequest: MessageType<ApproveLocalSpaceLinkRequ
     () => [
       [1, 'ticket', 12],
       [2, 'resource_id', 9],
-    ],
-  )
-
-/**
- * LocalSpaceLinkCompletion is the approval result for a local Space. It
- * carries the provider and one-use targeted invite the Device needs to create
- * its own local session and join, without cloud session registration, account
- * credentials, or private key material.
- *
- * @generated from message s4wave.session.LocalSpaceLinkCompletion
- */
-export interface LocalSpaceLinkCompletion {
-  /**
-   * ProviderId is the provider identifier of the local Space.
-   */
-  providerId?: string
-  /**
-   * ResourceId is the target Space shared object ID.
-   */
-  resourceId?: string
-  /**
-   * SessionPeerId is the approved Device session peer ID.
-   */
-  sessionPeerId?: Uint8Array
-  /**
-   * SessionType is the approved session type from the ticket.
-   */
-  sessionType?: SessionType
-  /**
-   * Invite is the one-use targeted SOInviteMessage signed by the OWNER.
-   */
-  invite?: SOInviteMessage
-  /**
-   * Nonce is the consumed ticket nonce, echoed for the Device to verify the
-   * completion against its stored ticket payload.
-   */
-  nonce?: Uint8Array
-}
-
-export const LocalSpaceLinkCompletion: MessageType<LocalSpaceLinkCompletion> =
-  /* @__PURE__ */ createMessageType<LocalSpaceLinkCompletion>(
-    's4wave.session.LocalSpaceLinkCompletion',
-    () => [
-      [1, 'provider_id', 9],
-      [2, 'resource_id', 9],
-      [3, 'session_peer_id', 12],
-      [4, 'session_type', 14, 0, SessionType_Enum],
-      [5, 'invite', 11, 0, SOInviteMessage.codec],
-      [6, 'nonce', 12],
     ],
   )
 

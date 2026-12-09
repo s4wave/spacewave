@@ -19,6 +19,7 @@ import (
 	"github.com/s4wave/spacewave/core/pairing"
 	session "github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
+	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 	s4wave_status "github.com/s4wave/spacewave/sdk/status"
 )
 
@@ -376,4 +377,20 @@ func (s *Session) SetDisplayName(ctx context.Context, req *SetDisplayNameRequest
 // WatchDisplayName streams the account's friendly display name from AccountSettings.
 func (s *Session) WatchDisplayName(ctx context.Context) (SRPCSessionResourceService_WatchDisplayNameClient, error) {
 	return s.service.WatchDisplayName(ctx, &WatchDisplayNameRequest{})
+}
+
+// PreviewSpaceLink verifies a signed SpaceLink ticket without consuming its nonce.
+func (s *Session) PreviewSpaceLink(
+	ctx context.Context,
+	req *s4wave_provider_spacewave.PreviewSpaceLinkRequest,
+) (*s4wave_provider_spacewave.PreviewSpaceLinkResponse, error) {
+	return s.service.PreviewSpaceLink(ctx, req)
+}
+
+// ApproveSpaceLink approves a signed SpaceLink Device ticket for a target Space.
+func (s *Session) ApproveSpaceLink(
+	ctx context.Context,
+	req *ApproveSpaceLinkRequest,
+) (*ApproveSpaceLinkResponse, error) {
+	return s.service.ApproveSpaceLink(ctx, req)
 }

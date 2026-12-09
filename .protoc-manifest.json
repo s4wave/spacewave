@@ -4841,7 +4841,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/session": {
-          "hash": "23a65081b7762d6adf0c12424bf58cff07e1757e43a2a020b02737f8cfef89c6",
+          "hash": "1e70bb684cd0c98582b83842e655dcc3692aa0418fb9ca1939daf1aea106257f",
           "generatedFiles": [
             "sdk/session/local-session.pb.go",
             "sdk/session/local-session.pb.ts",

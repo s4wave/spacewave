@@ -18,10 +18,7 @@ import {
   AccountSessionKind,
   type AccountSession,
 } from '@s4wave/sdk/account/account.pb.js'
-import {
-  SessionContext,
-  useSessionNavigate,
-} from '@s4wave/web/contexts/contexts.js'
+import { useSessionNavigate } from '@s4wave/web/contexts/contexts.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { CollapsibleSection } from '@s4wave/web/ui/CollapsibleSection.js'
 
@@ -44,8 +41,6 @@ export interface SessionsSectionProps {
 // cloud session opens a revoke step-up for the row, which handleConfirmRevoke
 // completes.
 function useSessionActions(account: Resource<Account>) {
-  const sessionResource = SessionContext.useContext()
-  const session = useResourceValue(sessionResource)
   const mountedAccount = useResourceValue(account)
   const [pendingPeerId, setPendingPeerId] = useState<string | null>(null)
   const [revokeRow, setRevokeRow] = useState<AccountSession | null>(null)
@@ -64,8 +59,8 @@ function useSessionActions(account: Resource<Account>) {
 
     setPendingPeerId(peerId)
     try {
-      if (!session) return
-      await session.unlinkDevice(peerId)
+      if (!mountedAccount) return
+      await mountedAccount.revokeSession({ sessionPeerId: peerId })
     } catch {
       // Watched snapshot convergence is authoritative. Errors can be surfaced
       // later.
@@ -153,15 +148,13 @@ export function SessionsSection({
             <p className="text-foreground-alt text-xs">
               {isLocal ? 'No linked sessions yet.' : 'No other sessions found.'}
             </p>
-            {isLocal && (
-              <button
-                type="button"
-                onClick={handleLinkDeviceClick}
-                className="text-brand hover:text-brand/80 text-xs font-medium transition-colors"
-              >
-                Link My Device
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleLinkDeviceClick}
+              className="text-brand hover:text-brand/80 text-xs font-medium transition-colors"
+            >
+              Link My Device
+            </button>
           </div>
         )}
         {!sessionsResource.loading && rows.length > 0 && (
@@ -174,7 +167,7 @@ export function SessionsSection({
                 onAction={actions.handleRowAction}
               />
             ))}
-            {isLocal && <LinkDeviceCard onClick={handleLinkDeviceClick} />}
+            <LinkDeviceCard onClick={handleLinkDeviceClick} />
           </div>
         )}
       </div>

@@ -5,11 +5,15 @@
 import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
-import type { SessionLockMode } from '../../core/session/session.pb.js'
+import type {
+  SessionLockMode,
+  SessionType,
+} from '../../core/session/session.pb.js'
 import {
   SessionListEntry,
   SessionLockMode_Enum,
   SessionRef,
+  SessionType_Enum,
 } from '../../core/session/session.pb.js'
 import { SpaceSoListEntry } from '../../core/space/space.pb.js'
 import type { SOParticipantRole } from '../../core/sobject/sobject.pb.js'
@@ -51,6 +55,11 @@ import {
   Credentials,
   Pricing,
 } from '../../db/block/store/s3/s3.pb.js'
+import type { SpaceLinkCompletionMode } from '../provider/spacewave/spacewave.pb.js'
+import {
+  SpaceLinkCallback,
+  SpaceLinkCompletionMode_Enum,
+} from '../provider/spacewave/spacewave.pb.js'
 
 /**
  * SyncStatusState describes one source's transfer progress.
@@ -3794,4 +3803,115 @@ export const WatchDisplayNameResponse: MessageType<WatchDisplayNameResponse> =
   /* @__PURE__ */ createMessageType<WatchDisplayNameResponse>(
     's4wave.session.WatchDisplayNameResponse',
     () => [[1, 'display_name', 9]],
+  )
+
+/**
+ * LocalSpaceLinkCompletion is the approval result for a local Space. It
+ * carries the provider and one-use targeted invite the Device needs to create
+ * its own local session and join, without cloud session registration, account
+ * credentials, or private key material.
+ *
+ * @generated from message s4wave.session.LocalSpaceLinkCompletion
+ */
+export interface LocalSpaceLinkCompletion {
+  /**
+   * ProviderId is the provider identifier of the local Space.
+   */
+  providerId?: string
+  /**
+   * ResourceId is the target Space shared object ID.
+   */
+  resourceId?: string
+  /**
+   * SessionPeerId is the approved Device session peer ID.
+   */
+  sessionPeerId?: Uint8Array
+  /**
+   * SessionType is the approved session type from the ticket.
+   */
+  sessionType?: SessionType
+  /**
+   * Invite is the one-use targeted SOInviteMessage signed by the OWNER.
+   */
+  invite?: SOInviteMessage
+  /**
+   * Nonce is the consumed ticket nonce, echoed for the Device to verify the
+   * completion against its stored ticket payload.
+   */
+  nonce?: Uint8Array
+}
+
+export const LocalSpaceLinkCompletion: MessageType<LocalSpaceLinkCompletion> =
+  /* @__PURE__ */ createMessageType<LocalSpaceLinkCompletion>(
+    's4wave.session.LocalSpaceLinkCompletion',
+    () => [
+      [1, 'provider_id', 9],
+      [2, 'resource_id', 9],
+      [3, 'session_peer_id', 12],
+      [4, 'session_type', 14, 0, SessionType_Enum],
+      [5, 'invite', 11, 0, SOInviteMessage.codec],
+      [6, 'nonce', 12],
+    ],
+  )
+
+/**
+ * ApproveSpaceLinkRequest approves a signed SpaceLink Device ticket for a
+ * target Space on either a local or cloud session.
+ *
+ * @generated from message s4wave.session.ApproveSpaceLinkRequest
+ */
+export interface ApproveSpaceLinkRequest {
+  /**
+   * Ticket is the signed SpaceLinkAuthTicket from the Device.
+   */
+  ticket?: Uint8Array
+  /**
+   * ResourceId is the target Space shared object ID.
+   */
+  resourceId?: string
+}
+
+export const ApproveSpaceLinkRequest: MessageType<ApproveSpaceLinkRequest> =
+  /* @__PURE__ */ createMessageType<ApproveSpaceLinkRequest>(
+    's4wave.session.ApproveSpaceLinkRequest',
+    () => [
+      [1, 'ticket', 12],
+      [2, 'resource_id', 9],
+    ],
+  )
+
+/**
+ * ApproveSpaceLinkResponse carries the approval completion for either a cloud
+ * or local session.
+ *
+ * @generated from message s4wave.session.ApproveSpaceLinkResponse
+ */
+export interface ApproveSpaceLinkResponse {
+  /**
+   * CloudCompletion is populated when approving on a cloud session.
+   */
+  cloudCompletion?: SpaceLinkCallback
+  /**
+   * LocalCompletion is populated when approving on a local session.
+   */
+  localCompletion?: LocalSpaceLinkCompletion
+  /**
+   * DeviceObjectKey is the deterministic World key the enrolled Device takes.
+   */
+  deviceObjectKey?: string
+  /**
+   * CompletionMode is the SpaceLink completion mode from the ticket.
+   */
+  completionMode?: SpaceLinkCompletionMode
+}
+
+export const ApproveSpaceLinkResponse: MessageType<ApproveSpaceLinkResponse> =
+  /* @__PURE__ */ createMessageType<ApproveSpaceLinkResponse>(
+    's4wave.session.ApproveSpaceLinkResponse',
+    () => [
+      [1, 'cloud_completion', 11, 0, SpaceLinkCallback.codec],
+      [2, 'local_completion', 11, 0, LocalSpaceLinkCompletion.codec],
+      [3, 'device_object_key', 9],
+      [4, 'completion_mode', 14, 0, SpaceLinkCompletionMode_Enum],
+    ],
   )

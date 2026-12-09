@@ -11,6 +11,8 @@ import {
   AccessSessionStateAtomRequest,
   AddStorageBackendRequest,
   AddStorageBackendResponse,
+  ApproveSpaceLinkRequest,
+  ApproveSpaceLinkResponse,
   CheckStorageBackendRequest,
   CheckStorageBackendResponse,
   CompletePairingRequest,
@@ -62,6 +64,10 @@ import type { SOInviteMessage } from '../../core/sobject/sobject.pb.js'
 import type { Pricing } from '../../db/block/store/s3/s3.pb.js'
 import { SharedObject, SharedObjectHealthError } from '../sobject/sobject.js'
 import { SystemStatus } from '../status/status.js'
+import type {
+  PreviewSpaceLinkRequest,
+  PreviewSpaceLinkResponse,
+} from '../provider/spacewave/spacewave.pb.js'
 import { LocalSession } from './local-session.js'
 import { SpacewaveSession } from './spacewave-session.js'
 import { StateAtom } from '@aptre/bldr-sdk/state/state.js'
@@ -632,5 +638,21 @@ export class Session extends Resource {
     abortSignal?: AbortSignal,
   ): AsyncIterable<WatchDisplayNameResponse> {
     return this.service.WatchDisplayName(request, abortSignal)
+  }
+
+  // previewSpaceLink verifies a signed SpaceLink ticket without consuming its nonce.
+  public async previewSpaceLink(
+    request: PreviewSpaceLinkRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<PreviewSpaceLinkResponse> {
+    return await this.service.PreviewSpaceLink(request, abortSignal)
+  }
+
+  // approveSpaceLink approves a signed SpaceLink Device ticket for a target Space.
+  public async approveSpaceLink(
+    request: ApproveSpaceLinkRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ApproveSpaceLinkResponse> {
+    return await this.service.ApproveSpaceLink(request, abortSignal)
   }
 }

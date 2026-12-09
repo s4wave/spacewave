@@ -13,6 +13,8 @@ import {
   AccessSessionStateAtomResponse,
   AddStorageBackendRequest,
   AddStorageBackendResponse,
+  ApproveSpaceLinkRequest,
+  ApproveSpaceLinkResponse,
   CancelTransferRequest,
   CancelTransferResponse,
   CheckStorageBackendRequest,
@@ -123,6 +125,10 @@ import {
   WithdrawSpaceJoinRequestResponse,
 } from './session.pb.js'
 import { MethodKind } from '@aptre/protobuf-es-lite'
+import {
+  PreviewSpaceLinkRequest,
+  PreviewSpaceLinkResponse,
+} from '../provider/spacewave/spacewave.pb.js'
 import {
   buildDecodeMessageTransform,
   MessageStream,
@@ -717,6 +723,30 @@ export const SessionResourceServiceDefinition = {
       O: WatchDisplayNameResponse,
       kind: MethodKind.ServerStreaming,
     },
+    /**
+     * PreviewSpaceLink verifies a signed SpaceLink ticket for trusted UI display
+     * without consuming its nonce, on either local or cloud sessions.
+     *
+     * @generated from rpc s4wave.session.SessionResourceService.PreviewSpaceLink
+     */
+    PreviewSpaceLink: {
+      name: 'PreviewSpaceLink',
+      I: PreviewSpaceLinkRequest,
+      O: PreviewSpaceLinkResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * ApproveSpaceLink verifies a signed SpaceLink Device ticket for a target
+     * Space and returns the completion payload for either local or cloud sessions.
+     *
+     * @generated from rpc s4wave.session.SessionResourceService.ApproveSpaceLink
+     */
+    ApproveSpaceLink: {
+      name: 'ApproveSpaceLink',
+      I: ApproveSpaceLinkRequest,
+      O: ApproveSpaceLinkResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -1245,6 +1275,28 @@ export interface SessionResourceService {
     request: WatchDisplayNameRequest,
     abortSignal?: AbortSignal,
   ): MessageStream<WatchDisplayNameResponse>
+
+  /**
+   * PreviewSpaceLink verifies a signed SpaceLink ticket for trusted UI display
+   * without consuming its nonce, on either local or cloud sessions.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.PreviewSpaceLink
+   */
+  PreviewSpaceLink(
+    request: PreviewSpaceLinkRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<PreviewSpaceLinkResponse>
+
+  /**
+   * ApproveSpaceLink verifies a signed SpaceLink Device ticket for a target
+   * Space and returns the completion payload for either local or cloud sessions.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.ApproveSpaceLink
+   */
+  ApproveSpaceLink(
+    request: ApproveSpaceLinkRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ApproveSpaceLinkResponse>
 }
 
 /**
@@ -1831,6 +1883,30 @@ export interface SessionResourceServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): MessageStream<WatchDisplayNameResponse>
+
+  /**
+   * PreviewSpaceLink verifies a signed SpaceLink ticket for trusted UI display
+   * without consuming its nonce, on either local or cloud sessions.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.PreviewSpaceLink
+   */
+  PreviewSpaceLink(
+    request: PreviewSpaceLinkRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<PreviewSpaceLinkResponse>
+
+  /**
+   * ApproveSpaceLink verifies a signed SpaceLink Device ticket for a target
+   * Space and returns the completion payload for either local or cloud sessions.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.ApproveSpaceLink
+   */
+  ApproveSpaceLink(
+    request: ApproveSpaceLinkRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<ApproveSpaceLinkResponse>
 }
 
 export const SessionResourceServiceServiceName =
@@ -1901,6 +1977,8 @@ export class SessionResourceServiceClient implements SessionResourceService {
     this.MoveSpaceStorage = this.MoveSpaceStorage.bind(this)
     this.SetDisplayName = this.SetDisplayName.bind(this)
     this.WatchDisplayName = this.WatchDisplayName.bind(this)
+    this.PreviewSpaceLink = this.PreviewSpaceLink.bind(this)
+    this.ApproveSpaceLink = this.ApproveSpaceLink.bind(this)
   }
   /**
    * @generated from rpc s4wave.session.SessionResourceService.GetSessionInfo
@@ -2953,5 +3031,45 @@ export class SessionResourceServiceClient implements SessionResourceService {
       abortSignal || undefined,
     )
     return buildDecodeMessageTransform(WatchDisplayNameResponse)(result)
+  }
+
+  /**
+   * PreviewSpaceLink verifies a signed SpaceLink ticket for trusted UI display
+   * without consuming its nonce, on either local or cloud sessions.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.PreviewSpaceLink
+   */
+  async PreviewSpaceLink(
+    request: PreviewSpaceLinkRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<PreviewSpaceLinkResponse> {
+    const requestMsg = PreviewSpaceLinkRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SessionResourceServiceDefinition.methods.PreviewSpaceLink.name,
+      PreviewSpaceLinkRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return PreviewSpaceLinkResponse.fromBinary(result)
+  }
+
+  /**
+   * ApproveSpaceLink verifies a signed SpaceLink Device ticket for a target
+   * Space and returns the completion payload for either local or cloud sessions.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.ApproveSpaceLink
+   */
+  async ApproveSpaceLink(
+    request: ApproveSpaceLinkRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ApproveSpaceLinkResponse> {
+    const requestMsg = ApproveSpaceLinkRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SessionResourceServiceDefinition.methods.ApproveSpaceLink.name,
+      ApproveSpaceLinkRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return ApproveSpaceLinkResponse.fromBinary(result)
   }
 }
