@@ -210,8 +210,10 @@ func TestLocalSpaceLinkDeviceEnrollmentEndToEnd(t *testing.T) {
 	ticketBytes, nonce := buildDeviceTicket(t, devicePriv, devicePeerID)
 
 	// Non-owner approval is rejected before any mutation.
-	nonOwnerRes := resource_session.NewLocalSessionResource(ownerEnv.tb.Bus, otherSess)
-	_, err = nonOwnerRes.ApproveSpaceLink(ctx, &s4wave_session.ApproveLocalSpaceLinkRequest{
+	le := logrus.NewEntry(logrus.New())
+	nonOwnerRes := resource_session.NewSessionResource(le, ownerEnv.tb.Bus, otherSess)
+	defer nonOwnerRes.Close()
+	_, err = nonOwnerRes.ApproveSpaceLink(ctx, &s4wave_session.ApproveSpaceLinkRequest{
 		Ticket:     ticketBytes,
 		ResourceId: spaceID,
 	})
@@ -220,7 +222,8 @@ func TestLocalSpaceLinkDeviceEnrollmentEndToEnd(t *testing.T) {
 	}
 
 	// Preview the ticket before approval and verify its fields without consuming the nonce.
-	ownerRes := resource_session.NewLocalSessionResource(ownerEnv.tb.Bus, ownerSess)
+	ownerRes := resource_session.NewSessionResource(le, ownerEnv.tb.Bus, ownerSess)
+	defer ownerRes.Close()
 	preview, err := ownerRes.PreviewSpaceLink(ctx, &s4wave_provider_spacewave.PreviewSpaceLinkRequest{
 		Ticket: ticketBytes,
 	})
@@ -236,7 +239,7 @@ func TestLocalSpaceLinkDeviceEnrollmentEndToEnd(t *testing.T) {
 
 	// The OWNER approves the ticket.
 	approvalCtx, cancelApproval := context.WithCancel(ctx)
-	resp, err := ownerRes.ApproveSpaceLink(approvalCtx, &s4wave_session.ApproveLocalSpaceLinkRequest{
+	resp, err := ownerRes.ApproveSpaceLink(approvalCtx, &s4wave_session.ApproveSpaceLinkRequest{
 		Ticket:     ticketBytes,
 		ResourceId: spaceID,
 	})
@@ -258,7 +261,7 @@ func TestLocalSpaceLinkDeviceEnrollmentEndToEnd(t *testing.T) {
 
 	// Assert the completion references the local provider, Space, and
 	// Device.
-	completion := resp.GetCompletion()
+	completion := resp.GetLocalCompletion()
 	if completion == nil {
 		t.Fatal("approval returned no completion")
 	}
@@ -291,7 +294,7 @@ func TestLocalSpaceLinkDeviceEnrollmentEndToEnd(t *testing.T) {
 	}
 
 	// Replaying the same ticket is rejected.
-	_, err = ownerRes.ApproveSpaceLink(ctx, &s4wave_session.ApproveLocalSpaceLinkRequest{
+	_, err = ownerRes.ApproveSpaceLink(ctx, &s4wave_session.ApproveSpaceLinkRequest{
 		Ticket:     ticketBytes,
 		ResourceId: spaceID,
 	})
@@ -301,7 +304,6 @@ func TestLocalSpaceLinkDeviceEnrollmentEndToEnd(t *testing.T) {
 
 	// The enrollment RPC rejects a key that does not match the expected
 	// session peer id before creating any local state.
-	le := logrus.NewEntry(logrus.New())
 	deviceProvRes := resource_provider.NewLocalProviderResource(
 		resource_provider.NewProviderResource(le, deviceEnv.tb.Bus, deviceEnv.prov),
 		le,
@@ -465,14 +467,14 @@ func TestLocalSpaceLinkDeviceEnrollmentEndToEnd(t *testing.T) {
 	// A fresh approval for the enrolled Device is redeemed again, so the
 	// Device's copy records the new invite and takes the owner's configuration.
 	freshTicket, _ := buildDeviceTicket(t, devicePriv, devicePeerID)
-	freshResp, err := ownerRes.ApproveSpaceLink(ctx, &s4wave_session.ApproveLocalSpaceLinkRequest{
+	freshResp, err := ownerRes.ApproveSpaceLink(ctx, &s4wave_session.ApproveSpaceLinkRequest{
 		Ticket:     freshTicket,
 		ResourceId: spaceID,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	freshInvite := freshResp.GetCompletion().GetInvite()
+	freshInvite := freshResp.GetLocalCompletion().GetInvite()
 	if freshInvite.GetInviteId() == invite.GetInviteId() {
 		t.Fatal("fresh approval reused the redeemed invite")
 	}
@@ -598,8 +600,9 @@ func TestLocalSpaceLinkDeviceEnrollmentEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	childTicket, _ := buildDeviceTicket(t, childPriv, childPeerID)
-	deviceRes := resource_session.NewLocalSessionResource(deviceEnv.tb.Bus, deviceSess)
-	_, err = deviceRes.ApproveSpaceLink(ctx, &s4wave_session.ApproveLocalSpaceLinkRequest{
+	deviceRes := resource_session.NewSessionResource(le, deviceEnv.tb.Bus, deviceSess)
+	defer deviceRes.Close()
+	_, err = deviceRes.ApproveSpaceLink(ctx, &s4wave_session.ApproveSpaceLinkRequest{
 		Ticket:     childTicket,
 		ResourceId: spaceID,
 	})

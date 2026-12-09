@@ -51,9 +51,7 @@ service SessionResourceService {
   rpc WatchTransferProgress(WatchTransferProgressRequest) returns (stream WatchTransferProgressResponse);
   rpc CancelTransfer(CancelTransferRequest) returns (CancelTransferResponse);
   rpc GetTransferStatus(GetTransferStatusRequest) returns (GetTransferStatusResponse);
-  rpc WatchPairedDevices(WatchPairedDevicesRequest) returns (stream WatchPairedDevicesResponse);
   rpc WatchPairingStatus(WatchPairingStatusRequest) returns (stream WatchPairingStatusResponse);
-  rpc UnlinkDevice(UnlinkDeviceRequest) returns (UnlinkDeviceResponse);
   rpc CreateSpaceInvite(CreateSpaceInviteRequest) returns (CreateSpaceInviteResponse);
   rpc ListSpaceInvites(ListSpaceInvitesRequest) returns (ListSpaceInvitesResponse);
   rpc ListSpaceParticipants(ListSpaceParticipantsRequest) returns (ListSpaceParticipantsResponse);
@@ -828,27 +826,6 @@ message CancelTransferRequest {}
 
 // CancelTransferResponse is the response for CancelTransfer.
 message CancelTransferResponse {}
-
-// WatchPairedDevicesRequest is the request for WatchPairedDevices.
-message WatchPairedDevicesRequest {}
-
-// WatchPairedDevicesResponse is the response for WatchPairedDevices.
-message WatchPairedDevicesResponse {
-  // PairedDevices is the current list of paired devices.
-  repeated .account.settings.PairedDevice paired_devices = 1;
-  // OnlinePeerIds contains the base58 peer IDs of paired devices that
-  // currently have an active bifrost link via the session transport.
-  repeated string online_peer_ids = 2;
-}
-
-// UnlinkDeviceRequest is the request for UnlinkDevice.
-message UnlinkDeviceRequest {
-  // PeerId is the base58 peer ID of the device to unlink.
-  string peer_id = 1;
-}
-
-// UnlinkDeviceResponse is the response for UnlinkDevice.
-message UnlinkDeviceResponse {}
 
 // PairingStatus describes the current phase of a device pairing flow.
 enum PairingStatus {

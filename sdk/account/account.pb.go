@@ -402,6 +402,9 @@ type AddAuthMethodRequest struct {
 	// Credential is the entity signing credential. If unset, the call falls
 	// back to any entity keys currently unlocked in the keypair tracker.
 	Credential *session.EntityCredential `protobuf:"bytes,2,opt,name=credential,proto3" json:"credential,omitempty"`
+	// NewCredential optionally supplies the password or PEM key to derive
+	// Keypair server-side when Keypair is unset.
+	NewCredential *session.EntityCredential `protobuf:"bytes,3,opt,name=new_credential,json=newCredential,proto3" json:"newCredential,omitempty"`
 }
 
 func (x *AddAuthMethodRequest) Reset() {
@@ -420,6 +423,13 @@ func (x *AddAuthMethodRequest) GetKeypair() *session.EntityKeypair {
 func (x *AddAuthMethodRequest) GetCredential() *session.EntityCredential {
 	if x != nil {
 		return x.Credential
+	}
+	return nil
+}
+
+func (x *AddAuthMethodRequest) GetNewCredential() *session.EntityCredential {
+	if x != nil {
+		return x.NewCredential
 	}
 	return nil
 }
@@ -1703,6 +1713,7 @@ func (m *AddAuthMethodRequest) CloneVT() *AddAuthMethodRequest {
 	r := new(AddAuthMethodRequest)
 	r.Keypair = protobuf_go_lite.CloneVTValue(m.Keypair)
 	r.Credential = protobuf_go_lite.CloneVTValue(m.Credential)
+	r.NewCredential = protobuf_go_lite.CloneVTValue(m.NewCredential)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -2607,6 +2618,9 @@ func (this *AddAuthMethodRequest) EqualVT(that *AddAuthMethodRequest) bool {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.Credential, that.Credential) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.NewCredential, that.NewCredential) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -4116,6 +4130,11 @@ func (x *AddAuthMethodRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("credential")
 		x.Credential.MarshalProtoJSON(s.WithField("credential"))
 	}
+	if x.NewCredential != nil || s.HasField("newCredential") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("newCredential")
+		x.NewCredential.MarshalProtoJSON(s.WithField("newCredential"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -4147,6 +4166,13 @@ func (x *AddAuthMethodRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.Credential = &session.EntityCredential{}
 			x.Credential.UnmarshalProtoJSON(s.WithField("credential", true))
+		case "new_credential", "newCredential":
+			if s.ReadNil() {
+				x.NewCredential = nil
+				return
+			}
+			x.NewCredential = &session.EntityCredential{}
+			x.NewCredential.UnmarshalProtoJSON(s.WithField("new_credential", true))
 		}
 	})
 }
@@ -6575,6 +6601,16 @@ func (m *AddAuthMethodRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.NewCredential != nil {
+		size, err := m.NewCredential.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	}
 	if m.Credential != nil {
 		size, err := m.Credential.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -8455,6 +8491,10 @@ func (m *AddAuthMethodRequest) SizeVT() (n int) {
 		l = m.Credential.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if m.NewCredential != nil {
+		l = m.NewCredential.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -9202,6 +9242,10 @@ func (x *AddAuthMethodRequest) MarshalProtoText() string {
 	if x.Credential != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "credential")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Credential)
+	}
+	if x.NewCredential != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "new_credential")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.NewCredential)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -10686,6 +10730,21 @@ func (m *AddAuthMethodRequest) UnmarshalVT(dAtA []byte) error {
 				m.Credential = &session.EntityCredential{}
 			}
 			if err := m.Credential.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NewCredential", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.NewCredential == nil {
+				m.NewCredential = &session.EntityCredential{}
+			}
+			if err := m.NewCredential.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex

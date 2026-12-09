@@ -49,7 +49,6 @@ var pluginCallerDenied = map[string]struct{}{
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "CreateLocalPairingOffer"):                    {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "AcceptLocalPairingOffer"):                    {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "AcceptLocalPairingAnswer"):                   {},
-	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "UnlinkDevice"):                               {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "StartTransfer"):                              {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "CancelTransfer"):                             {},
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "CreateLinkedLocalSession"):          {},
@@ -74,8 +73,7 @@ var pluginCallerDenied = map[string]struct{}{
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "LeaveSpace"):                                              {},
 	webMethod(s4wave_session.SRPCSharedObjectSelfEnrollmentResourceServiceServiceID, "Start"):                                {},
 	webMethod(s4wave_session.SRPCSharedObjectSelfEnrollmentResourceServiceServiceID, "Skip"):                                 {},
-	webMethod(s4wave_session.SRPCLocalSessionResourceServiceServiceID, "ApproveSpaceLink"):                                   {},
-	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "ApproveSpaceLink"):                               {},
+	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "ApproveSpaceLink"):                                        {},
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "ApproveGuestSpaceLink"):                          {},
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "EnrollSpaceMember"):                              {},
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "RemoveSpaceMember"):                              {},
@@ -104,8 +102,6 @@ var pluginCallerDenied = map[string]struct{}{
 
 	// Keys: entity keypairs, Space secrets, and the credentials and addresses
 	// that recover an account or a Space.
-	webMethod(s4wave_session.SRPCLocalSessionResourceServiceServiceID, "AddEntityKeypair"):                     {},
-	webMethod(s4wave_session.SRPCLocalSessionResourceServiceServiceID, "RemoveEntityKeypair"):                  {},
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "CreateSecret"):                                  {},
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "ReadSecretPayload"):                             {},
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "WriteSecretPayload"):                            {},

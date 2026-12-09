@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/pkg/errors"
+	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
@@ -14,11 +15,11 @@ func (r *SessionResource) PreviewSpaceLink(
 	ctx context.Context,
 	req *s4wave_provider_spacewave.PreviewSpaceLinkRequest,
 ) (*s4wave_provider_spacewave.PreviewSpaceLinkResponse, error) {
-	if r.localRes != nil {
-		return r.localRes.PreviewSpaceLink(ctx, req)
+	if localAcc, ok := r.session.GetProviderAccount().(*provider_local.ProviderAccount); ok && localAcc != nil {
+		return r.previewLocalSpaceLink(ctx, localAcc, req)
 	}
 	if r.swRes != nil {
-		return r.swRes.PreviewSpaceLink(ctx, req)
+		return r.swRes.previewSpaceLink(ctx, req)
 	}
 	return nil, errors.New("session provider does not support SpaceLink preview")
 }
@@ -30,24 +31,13 @@ func (r *SessionResource) ApproveSpaceLink(
 	req *s4wave_session.ApproveSpaceLinkRequest,
 ) (*s4wave_session.ApproveSpaceLinkResponse, error) {
 	// Approve through the local provider when backed by a local account.
-	if r.localRes != nil {
-		resp, err := r.localRes.ApproveSpaceLink(ctx, &s4wave_session.ApproveLocalSpaceLinkRequest{
-			Ticket:     req.GetTicket(),
-			ResourceId: req.GetResourceId(),
-		})
-		if err != nil {
-			return nil, err
-		}
-		return &s4wave_session.ApproveSpaceLinkResponse{
-			LocalCompletion: resp.GetCompletion(),
-			DeviceObjectKey: resp.GetDeviceObjectKey(),
-			CompletionMode:  s4wave_provider_spacewave.SpaceLinkCompletionMode_SpaceLinkCompletionMode_CLI,
-		}, nil
+	if localAcc, ok := r.session.GetProviderAccount().(*provider_local.ProviderAccount); ok && localAcc != nil {
+		return r.approveLocalSpaceLink(ctx, localAcc, req)
 	}
 
 	// Approve through the Spacewave Cloud provider when backed by a cloud account.
 	if r.swRes != nil {
-		resp, err := r.swRes.ApproveSpaceLink(ctx, &s4wave_provider_spacewave.ApproveSpaceLinkRequest{
+		resp, err := r.swRes.approveSpaceLink(ctx, &s4wave_provider_spacewave.ApproveSpaceLinkRequest{
 			Ticket:     req.GetTicket(),
 			ResourceId: []byte(req.GetResourceId()),
 		})

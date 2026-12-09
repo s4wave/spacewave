@@ -9,12 +9,12 @@ import (
 
 	"github.com/aperturerobotics/util/ccontainer"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
-	resource_session "github.com/s4wave/spacewave/core/resource/session"
+	resource_account "github.com/s4wave/spacewave/core/resource/account"
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/keypem"
-	s4wave_session "github.com/s4wave/spacewave/sdk/session"
+	s4wave_account "github.com/s4wave/spacewave/sdk/account"
 )
 
 // TestLocalSessionAddEntityKeypair verifies the local session resource writes
@@ -39,26 +39,23 @@ func TestLocalSessionAddEntityKeypair(t *testing.T) {
 	}
 	defer sessRelease.Release()
 
-	// Add the password-backed keypair through the local session API.
-	lsr := resource_session.NewLocalSessionResource(tb.Bus, sess)
-	resp, err := lsr.AddEntityKeypair(ctx, &s4wave_session.AddLocalEntityKeypairRequest{
-		Credential: &session.EntityCredential{
+	// Add the password-backed keypair through the unified account resource API.
+	acctRes := resource_account.NewAccountResource(sess.GetProviderAccount())
+	defer acctRes.Release()
+	if _, err := acctRes.AddAuthMethod(ctx, &s4wave_account.AddAuthMethodRequest{
+		NewCredential: &session.EntityCredential{
 			Credential: &session.EntityCredential_Password{Password: "test-password"},
 		},
-	})
-	if err != nil {
+	}); err != nil {
 		t.Fatal(err)
-	}
-	if resp.GetPeerId() == "" {
-		t.Fatal("expected added entity keypair peer id")
 	}
 
 	// Read the persisted account settings keypair from the SharedObject.
 	so, soRelease := mountAccountSettingsSO(ctx, t, tb.Bus, accountID)
 	defer soRelease()
 	kp := waitForSingleEntityKeypair(ctx, t, so)
-	if kp.GetPeerId() != resp.GetPeerId() {
-		t.Fatalf("expected peer id %q, got %q", resp.GetPeerId(), kp.GetPeerId())
+	if kp.GetPeerId() == "" {
+		t.Fatal("expected persisted entity keypair peer id")
 	}
 	if kp.GetAuthMethod() != "password" {
 		t.Fatalf("expected auth method %q, got %q", "password", kp.GetAuthMethod())
@@ -90,18 +87,15 @@ func TestLocalSessionAddPEMEntityKeypair(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Add the PEM-backed keypair through the local session API.
-	lsr := resource_session.NewLocalSessionResource(tb.Bus, sess)
-	resp, err := lsr.AddEntityKeypair(ctx, &s4wave_session.AddLocalEntityKeypairRequest{
-		Credential: &session.EntityCredential{
+	// Add the PEM-backed keypair through the unified account resource API.
+	acctRes := resource_account.NewAccountResource(sess.GetProviderAccount())
+	defer acctRes.Release()
+	if _, err := acctRes.AddAuthMethod(ctx, &s4wave_account.AddAuthMethodRequest{
+		NewCredential: &session.EntityCredential{
 			Credential: &session.EntityCredential_PemPrivateKey{PemPrivateKey: pemData},
 		},
-	})
-	if err != nil {
+	}); err != nil {
 		t.Fatal(err)
-	}
-	if resp.GetPeerId() == "" {
-		t.Fatal("expected added entity keypair peer id")
 	}
 
 	// Mount the SharedObject that stores the account settings.
@@ -110,8 +104,8 @@ func TestLocalSessionAddPEMEntityKeypair(t *testing.T) {
 
 	// Wait for the account settings SharedObject to publish the added keypair.
 	kp := waitForSingleEntityKeypair(ctx, t, so)
-	if kp.GetPeerId() != resp.GetPeerId() {
-		t.Fatalf("expected peer id %q, got %q", resp.GetPeerId(), kp.GetPeerId())
+	if kp.GetPeerId() == "" {
+		t.Fatal("expected persisted entity keypair peer id")
 	}
 	if kp.GetAuthMethod() != "pem" {
 		t.Fatalf("expected auth method %q, got %q", "pem", kp.GetAuthMethod())

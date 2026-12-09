@@ -84,20 +84,5 @@ func (s *testSyncStatusSession) LockSession(context.Context) error {
 	return errors.New("not implemented")
 }
 
-func testWaitChannels(count int, sourceIdx int) ([]<-chan struct{}, func()) {
-	// Build wait channels and a closer for one of them.
-	chans := make([]chan struct{}, count)
-	waitChs := make([]<-chan struct{}, 0, count+2)
-	waitChs = append(waitChs, nil)
-	for i := range chans {
-		chans[i] = make(chan struct{})
-		waitChs = append(waitChs, chans[i])
-	}
-	waitChs = append(waitChs, nil)
-	return waitChs, func() {
-		close(chans[sourceIdx])
-	}
-}
-
 // _ is a type assertion
 var _ session.Session = (*testSyncStatusSession)(nil)

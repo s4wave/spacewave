@@ -79,11 +79,7 @@ type SRPCSessionResourceServiceClient interface {
 
 	GetTransferStatus(ctx context.Context, in *GetTransferStatusRequest) (*GetTransferStatusResponse, error)
 
-	WatchPairedDevices(ctx context.Context, in *WatchPairedDevicesRequest) (SRPCSessionResourceService_WatchPairedDevicesClient, error)
-
 	WatchPairingStatus(ctx context.Context, in *WatchPairingStatusRequest) (SRPCSessionResourceService_WatchPairingStatusClient, error)
-
-	UnlinkDevice(ctx context.Context, in *UnlinkDeviceRequest) (*UnlinkDeviceResponse, error)
 
 	CreateSpaceInvite(ctx context.Context, in *CreateSpaceInviteRequest) (*CreateSpaceInviteResponse, error)
 
@@ -619,39 +615,6 @@ func (c *srpcSessionResourceServiceClient) GetTransferStatus(ctx context.Context
 	return out, nil
 }
 
-func (c *srpcSessionResourceServiceClient) WatchPairedDevices(ctx context.Context, in *WatchPairedDevicesRequest) (SRPCSessionResourceService_WatchPairedDevicesClient, error) {
-	stream, err := c.cc.NewStream(ctx, c.serviceID, "WatchPairedDevices", in)
-	if err != nil {
-		return nil, err
-	}
-	strm := &srpcSessionResourceService_WatchPairedDevicesClient{stream}
-	// A failed half-close means the call ended; MsgRecv reports its outcome.
-	_ = strm.CloseSend()
-	return strm, nil
-}
-
-type SRPCSessionResourceService_WatchPairedDevicesClient interface {
-	srpc.Stream
-	Recv() (*WatchPairedDevicesResponse, error)
-	RecvTo(*WatchPairedDevicesResponse) error
-}
-
-type srpcSessionResourceService_WatchPairedDevicesClient struct {
-	srpc.Stream
-}
-
-func (x *srpcSessionResourceService_WatchPairedDevicesClient) Recv() (*WatchPairedDevicesResponse, error) {
-	m := new(WatchPairedDevicesResponse)
-	if err := x.MsgRecv(m); err != nil {
-		return nil, err
-	}
-	return m, nil
-}
-
-func (x *srpcSessionResourceService_WatchPairedDevicesClient) RecvTo(m *WatchPairedDevicesResponse) error {
-	return x.MsgRecv(m)
-}
-
 func (c *srpcSessionResourceServiceClient) WatchPairingStatus(ctx context.Context, in *WatchPairingStatusRequest) (SRPCSessionResourceService_WatchPairingStatusClient, error) {
 	stream, err := c.cc.NewStream(ctx, c.serviceID, "WatchPairingStatus", in)
 	if err != nil {
@@ -683,15 +646,6 @@ func (x *srpcSessionResourceService_WatchPairingStatusClient) Recv() (*WatchPair
 
 func (x *srpcSessionResourceService_WatchPairingStatusClient) RecvTo(m *WatchPairingStatusResponse) error {
 	return x.MsgRecv(m)
-}
-
-func (c *srpcSessionResourceServiceClient) UnlinkDevice(ctx context.Context, in *UnlinkDeviceRequest) (*UnlinkDeviceResponse, error) {
-	out := new(UnlinkDeviceResponse)
-	err := c.cc.ExecCall(ctx, c.serviceID, "UnlinkDevice", in, out)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 func (c *srpcSessionResourceServiceClient) CreateSpaceInvite(ctx context.Context, in *CreateSpaceInviteRequest) (*CreateSpaceInviteResponse, error) {
@@ -1122,11 +1076,7 @@ type SRPCSessionResourceServiceServer interface {
 
 	GetTransferStatus(context.Context, *GetTransferStatusRequest) (*GetTransferStatusResponse, error)
 
-	WatchPairedDevices(*WatchPairedDevicesRequest, SRPCSessionResourceService_WatchPairedDevicesStream) error
-
 	WatchPairingStatus(*WatchPairingStatusRequest, SRPCSessionResourceService_WatchPairingStatusStream) error
-
-	UnlinkDevice(context.Context, *UnlinkDeviceRequest) (*UnlinkDeviceResponse, error)
 
 	CreateSpaceInvite(context.Context, *CreateSpaceInviteRequest) (*CreateSpaceInviteResponse, error)
 
@@ -1254,9 +1204,7 @@ func (SRPCSessionResourceServiceHandler) GetMethodIDs() []string {
 		"WatchTransferProgress",
 		"CancelTransfer",
 		"GetTransferStatus",
-		"WatchPairedDevices",
 		"WatchPairingStatus",
-		"UnlinkDevice",
 		"CreateSpaceInvite",
 		"ListSpaceInvites",
 		"ListSpaceParticipants",
@@ -1358,12 +1306,8 @@ func (d *SRPCSessionResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_CancelTransfer(d.impl, strm)
 	case "GetTransferStatus":
 		return true, d.InvokeMethod_GetTransferStatus(d.impl, strm)
-	case "WatchPairedDevices":
-		return true, d.InvokeMethod_WatchPairedDevices(d.impl, strm)
 	case "WatchPairingStatus":
 		return true, d.InvokeMethod_WatchPairingStatus(d.impl, strm)
-	case "UnlinkDevice":
-		return true, d.InvokeMethod_UnlinkDevice(d.impl, strm)
 	case "CreateSpaceInvite":
 		return true, d.InvokeMethod_CreateSpaceInvite(d.impl, strm)
 	case "ListSpaceInvites":
@@ -1774,15 +1718,6 @@ func (SRPCSessionResourceServiceHandler) InvokeMethod_GetTransferStatus(impl SRP
 	return strm.MsgSend(out)
 }
 
-func (SRPCSessionResourceServiceHandler) InvokeMethod_WatchPairedDevices(impl SRPCSessionResourceServiceServer, strm srpc.Stream) error {
-	req := new(WatchPairedDevicesRequest)
-	if err := strm.MsgRecv(req); err != nil {
-		return err
-	}
-	serverStrm := &srpcSessionResourceService_WatchPairedDevicesStream{strm}
-	return impl.WatchPairedDevices(req, serverStrm)
-}
-
 func (SRPCSessionResourceServiceHandler) InvokeMethod_WatchPairingStatus(impl SRPCSessionResourceServiceServer, strm srpc.Stream) error {
 	req := new(WatchPairingStatusRequest)
 	if err := strm.MsgRecv(req); err != nil {
@@ -1790,18 +1725,6 @@ func (SRPCSessionResourceServiceHandler) InvokeMethod_WatchPairingStatus(impl SR
 	}
 	serverStrm := &srpcSessionResourceService_WatchPairingStatusStream{strm}
 	return impl.WatchPairingStatus(req, serverStrm)
-}
-
-func (SRPCSessionResourceServiceHandler) InvokeMethod_UnlinkDevice(impl SRPCSessionResourceServiceServer, strm srpc.Stream) error {
-	req := new(UnlinkDeviceRequest)
-	if err := strm.MsgRecv(req); err != nil {
-		return err
-	}
-	out, err := impl.UnlinkDevice(strm.Context(), req)
-	if err != nil {
-		return err
-	}
-	return strm.MsgSend(out)
 }
 
 func (SRPCSessionResourceServiceHandler) InvokeMethod_CreateSpaceInvite(impl SRPCSessionResourceServiceServer, strm srpc.Stream) error {
@@ -2466,29 +2389,6 @@ type srpcSessionResourceService_GetTransferStatusStream struct {
 	srpc.Stream
 }
 
-type SRPCSessionResourceService_WatchPairedDevicesStream interface {
-	srpc.Stream
-	Send(*WatchPairedDevicesResponse) error
-	SendAndClose(*WatchPairedDevicesResponse) error
-}
-
-type srpcSessionResourceService_WatchPairedDevicesStream struct {
-	srpc.Stream
-}
-
-func (x *srpcSessionResourceService_WatchPairedDevicesStream) Send(m *WatchPairedDevicesResponse) error {
-	return x.MsgSend(m)
-}
-
-func (x *srpcSessionResourceService_WatchPairedDevicesStream) SendAndClose(m *WatchPairedDevicesResponse) error {
-	if m != nil {
-		if err := x.MsgSend(m); err != nil {
-			return err
-		}
-	}
-	return x.CloseSend()
-}
-
 type SRPCSessionResourceService_WatchPairingStatusStream interface {
 	srpc.Stream
 	Send(*WatchPairingStatusResponse) error
@@ -2510,14 +2410,6 @@ func (x *srpcSessionResourceService_WatchPairingStatusStream) SendAndClose(m *Wa
 		}
 	}
 	return x.CloseSend()
-}
-
-type SRPCSessionResourceService_UnlinkDeviceStream interface {
-	srpc.Stream
-}
-
-type srpcSessionResourceService_UnlinkDeviceStream struct {
-	srpc.Stream
 }
 
 type SRPCSessionResourceService_CreateSpaceInviteStream interface {

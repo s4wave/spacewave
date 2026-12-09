@@ -91,16 +91,12 @@ import {
   SetStorageBackendPricingResponse,
   StartTransferRequest,
   StartTransferResponse,
-  UnlinkDeviceRequest,
-  UnlinkDeviceResponse,
   UnlockSessionRequest,
   UnlockSessionResponse,
   WatchDisplayNameRequest,
   WatchDisplayNameResponse,
   WatchLockStateRequest,
   WatchLockStateResponse,
-  WatchPairedDevicesRequest,
-  WatchPairedDevicesResponse,
   WatchPairingStatusRequest,
   WatchPairingStatusResponse,
   WatchPluginApprovalsRequest,
@@ -432,15 +428,6 @@ export const SessionResourceServiceDefinition = {
       kind: MethodKind.Unary,
     },
     /**
-     * @generated from rpc s4wave.session.SessionResourceService.WatchPairedDevices
-     */
-    WatchPairedDevices: {
-      name: 'WatchPairedDevices',
-      I: WatchPairedDevicesRequest,
-      O: WatchPairedDevicesResponse,
-      kind: MethodKind.ServerStreaming,
-    },
-    /**
      * @generated from rpc s4wave.session.SessionResourceService.WatchPairingStatus
      */
     WatchPairingStatus: {
@@ -448,15 +435,6 @@ export const SessionResourceServiceDefinition = {
       I: WatchPairingStatusRequest,
       O: WatchPairingStatusResponse,
       kind: MethodKind.ServerStreaming,
-    },
-    /**
-     * @generated from rpc s4wave.session.SessionResourceService.UnlinkDevice
-     */
-    UnlinkDevice: {
-      name: 'UnlinkDevice',
-      I: UnlinkDeviceRequest,
-      O: UnlinkDeviceResponse,
-      kind: MethodKind.Unary,
     },
     /**
      * @generated from rpc s4wave.session.SessionResourceService.CreateSpaceInvite
@@ -1013,28 +991,12 @@ export interface SessionResourceService {
   ): Promise<GetTransferStatusResponse>
 
   /**
-   * @generated from rpc s4wave.session.SessionResourceService.WatchPairedDevices
-   */
-  WatchPairedDevices(
-    request: WatchPairedDevicesRequest,
-    abortSignal?: AbortSignal,
-  ): MessageStream<WatchPairedDevicesResponse>
-
-  /**
    * @generated from rpc s4wave.session.SessionResourceService.WatchPairingStatus
    */
   WatchPairingStatus(
     request: WatchPairingStatusRequest,
     abortSignal?: AbortSignal,
   ): MessageStream<WatchPairingStatusResponse>
-
-  /**
-   * @generated from rpc s4wave.session.SessionResourceService.UnlinkDevice
-   */
-  UnlinkDevice(
-    request: UnlinkDeviceRequest,
-    abortSignal?: AbortSignal,
-  ): Promise<UnlinkDeviceResponse>
 
   /**
    * @generated from rpc s4wave.session.SessionResourceService.CreateSpaceInvite
@@ -1593,15 +1555,6 @@ export interface SessionResourceServiceHandler {
   ): Promise<GetTransferStatusResponse>
 
   /**
-   * @generated from rpc s4wave.session.SessionResourceService.WatchPairedDevices
-   */
-  WatchPairedDevices(
-    request: WatchPairedDevicesRequest,
-    abortSignal: AbortSignal,
-    context: ServerContext,
-  ): MessageStream<WatchPairedDevicesResponse>
-
-  /**
    * @generated from rpc s4wave.session.SessionResourceService.WatchPairingStatus
    */
   WatchPairingStatus(
@@ -1609,15 +1562,6 @@ export interface SessionResourceServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): MessageStream<WatchPairingStatusResponse>
-
-  /**
-   * @generated from rpc s4wave.session.SessionResourceService.UnlinkDevice
-   */
-  UnlinkDevice(
-    request: UnlinkDeviceRequest,
-    abortSignal: AbortSignal,
-    context: ServerContext,
-  ): Promise<UnlinkDeviceResponse>
 
   /**
    * @generated from rpc s4wave.session.SessionResourceService.CreateSpaceInvite
@@ -1949,9 +1893,7 @@ export class SessionResourceServiceClient implements SessionResourceService {
     this.WatchTransferProgress = this.WatchTransferProgress.bind(this)
     this.CancelTransfer = this.CancelTransfer.bind(this)
     this.GetTransferStatus = this.GetTransferStatus.bind(this)
-    this.WatchPairedDevices = this.WatchPairedDevices.bind(this)
     this.WatchPairingStatus = this.WatchPairingStatus.bind(this)
-    this.UnlinkDevice = this.UnlinkDevice.bind(this)
     this.CreateSpaceInvite = this.CreateSpaceInvite.bind(this)
     this.ListSpaceInvites = this.ListSpaceInvites.bind(this)
     this.ListSpaceParticipants = this.ListSpaceParticipants.bind(this)
@@ -2518,23 +2460,6 @@ export class SessionResourceServiceClient implements SessionResourceService {
   }
 
   /**
-   * @generated from rpc s4wave.session.SessionResourceService.WatchPairedDevices
-   */
-  WatchPairedDevices(
-    request: WatchPairedDevicesRequest,
-    abortSignal?: AbortSignal,
-  ): MessageStream<WatchPairedDevicesResponse> {
-    const requestMsg = WatchPairedDevicesRequest.create(request)
-    const result = this.rpc.serverStreamingRequest(
-      this.service,
-      SessionResourceServiceDefinition.methods.WatchPairedDevices.name,
-      WatchPairedDevicesRequest.toBinary(requestMsg),
-      abortSignal || undefined,
-    )
-    return buildDecodeMessageTransform(WatchPairedDevicesResponse)(result)
-  }
-
-  /**
    * @generated from rpc s4wave.session.SessionResourceService.WatchPairingStatus
    */
   WatchPairingStatus(
@@ -2549,23 +2474,6 @@ export class SessionResourceServiceClient implements SessionResourceService {
       abortSignal || undefined,
     )
     return buildDecodeMessageTransform(WatchPairingStatusResponse)(result)
-  }
-
-  /**
-   * @generated from rpc s4wave.session.SessionResourceService.UnlinkDevice
-   */
-  async UnlinkDevice(
-    request: UnlinkDeviceRequest,
-    abortSignal?: AbortSignal,
-  ): Promise<UnlinkDeviceResponse> {
-    const requestMsg = UnlinkDeviceRequest.create(request)
-    const result = await this.rpc.request(
-      this.service,
-      SessionResourceServiceDefinition.methods.UnlinkDevice.name,
-      UnlinkDeviceRequest.toBinary(requestMsg),
-      abortSignal || undefined,
-    )
-    return UnlinkDeviceResponse.fromBinary(result)
   }
 
   /**

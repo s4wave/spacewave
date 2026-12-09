@@ -255,7 +255,7 @@ describe('SessionSelector', () => {
     const setDisplayName = vi.fn(() => Promise.resolve({}))
     const release = vi.fn()
     mockMountSession.mockResolvedValue({
-      localProvider: { setDisplayName },
+      setDisplayName,
       [Symbol.dispose]: release,
     })
 
@@ -270,9 +270,7 @@ describe('SessionSelector', () => {
     })
     fireEvent.click(screen.getByText('Save'))
     await waitFor(() =>
-      expect(setDisplayName).toHaveBeenCalledWith({
-        displayName: 'Work laptop',
-      }),
+      expect(setDisplayName).toHaveBeenCalledWith('Work laptop'),
     )
     expect(release).toHaveBeenCalled()
     expect(mockNavigate).not.toHaveBeenCalled()

@@ -10,7 +10,6 @@ import {
   AddEmailRequest,
   AddEmailResponse,
   ApproveSpaceLinkRequest,
-  ApproveSpaceLinkResponse,
   AssignBillingAccountRequest,
   AssignBillingAccountResponse,
   CancelCheckoutSessionRequest,
@@ -65,8 +64,6 @@ import {
   ListTargetedInvitationsResponse,
   LookupInviteCodeRequest,
   LookupInviteCodeResponse,
-  PreviewSpaceLinkRequest,
-  PreviewSpaceLinkResponse,
   ProcessMailboxEntryRequest,
   ProcessMailboxEntryResponse,
   ProcessTargetedInvitationRequest,
@@ -921,28 +918,6 @@ export const SpacewaveSessionResourceServiceDefinition = {
       kind: MethodKind.Unary,
     },
     /**
-     * PreviewSpaceLink verifies a SpaceLink ticket for trusted UI display.
-     *
-     * @generated from rpc s4wave.session.SpacewaveSessionResourceService.PreviewSpaceLink
-     */
-    PreviewSpaceLink: {
-      name: 'PreviewSpaceLink',
-      I: PreviewSpaceLinkRequest,
-      O: PreviewSpaceLinkResponse,
-      kind: MethodKind.Unary,
-    },
-    /**
-     * ApproveSpaceLink approves a SpaceLink ticket for a target Space.
-     *
-     * @generated from rpc s4wave.session.SpacewaveSessionResourceService.ApproveSpaceLink
-     */
-    ApproveSpaceLink: {
-      name: 'ApproveSpaceLink',
-      I: ApproveSpaceLinkRequest,
-      O: ApproveSpaceLinkResponse,
-      kind: MethodKind.Unary,
-    },
-    /**
      * ApproveGuestSpaceLink verifies a signed ticket and issues an OWNER's one-use
      * targeted invite without registering the guest under the approving account.
      * The caller must authorize application membership before requesting approval.
@@ -1686,26 +1661,6 @@ export interface SpacewaveSessionResourceService {
     request: EnrollForHandoffRequest,
     abortSignal?: AbortSignal,
   ): Promise<EnrollForHandoffResponse>
-
-  /**
-   * PreviewSpaceLink verifies a SpaceLink ticket for trusted UI display.
-   *
-   * @generated from rpc s4wave.session.SpacewaveSessionResourceService.PreviewSpaceLink
-   */
-  PreviewSpaceLink(
-    request: PreviewSpaceLinkRequest,
-    abortSignal?: AbortSignal,
-  ): Promise<PreviewSpaceLinkResponse>
-
-  /**
-   * ApproveSpaceLink approves a SpaceLink ticket for a target Space.
-   *
-   * @generated from rpc s4wave.session.SpacewaveSessionResourceService.ApproveSpaceLink
-   */
-  ApproveSpaceLink(
-    request: ApproveSpaceLinkRequest,
-    abortSignal?: AbortSignal,
-  ): Promise<ApproveSpaceLinkResponse>
 
   /**
    * ApproveGuestSpaceLink verifies a signed ticket and issues an OWNER's one-use
@@ -2514,28 +2469,6 @@ export interface SpacewaveSessionResourceServiceHandler {
   ): Promise<EnrollForHandoffResponse>
 
   /**
-   * PreviewSpaceLink verifies a SpaceLink ticket for trusted UI display.
-   *
-   * @generated from rpc s4wave.session.SpacewaveSessionResourceService.PreviewSpaceLink
-   */
-  PreviewSpaceLink(
-    request: PreviewSpaceLinkRequest,
-    abortSignal: AbortSignal,
-    context: ServerContext,
-  ): Promise<PreviewSpaceLinkResponse>
-
-  /**
-   * ApproveSpaceLink approves a SpaceLink ticket for a target Space.
-   *
-   * @generated from rpc s4wave.session.SpacewaveSessionResourceService.ApproveSpaceLink
-   */
-  ApproveSpaceLink(
-    request: ApproveSpaceLinkRequest,
-    abortSignal: AbortSignal,
-    context: ServerContext,
-  ): Promise<ApproveSpaceLinkResponse>
-
-  /**
    * ApproveGuestSpaceLink verifies a signed ticket and issues an OWNER's one-use
    * targeted invite without registering the guest under the approving account.
    * The caller must authorize application membership before requesting approval.
@@ -2666,8 +2599,6 @@ export class SpacewaveSessionResourceServiceClient implements SpacewaveSessionRe
     this.StartDesktopSSOLink = this.StartDesktopSSOLink.bind(this)
     this.StartDesktopPasskeyReauth = this.StartDesktopPasskeyReauth.bind(this)
     this.EnrollForHandoff = this.EnrollForHandoff.bind(this)
-    this.PreviewSpaceLink = this.PreviewSpaceLink.bind(this)
-    this.ApproveSpaceLink = this.ApproveSpaceLink.bind(this)
     this.ApproveGuestSpaceLink = this.ApproveGuestSpaceLink.bind(this)
     this.ResetSession = this.ResetSession.bind(this)
     this.GetAdminJson = this.GetAdminJson.bind(this)
@@ -4011,44 +3942,6 @@ export class SpacewaveSessionResourceServiceClient implements SpacewaveSessionRe
       abortSignal || undefined,
     )
     return EnrollForHandoffResponse.fromBinary(result)
-  }
-
-  /**
-   * PreviewSpaceLink verifies a SpaceLink ticket for trusted UI display.
-   *
-   * @generated from rpc s4wave.session.SpacewaveSessionResourceService.PreviewSpaceLink
-   */
-  async PreviewSpaceLink(
-    request: PreviewSpaceLinkRequest,
-    abortSignal?: AbortSignal,
-  ): Promise<PreviewSpaceLinkResponse> {
-    const requestMsg = PreviewSpaceLinkRequest.create(request)
-    const result = await this.rpc.request(
-      this.service,
-      SpacewaveSessionResourceServiceDefinition.methods.PreviewSpaceLink.name,
-      PreviewSpaceLinkRequest.toBinary(requestMsg),
-      abortSignal || undefined,
-    )
-    return PreviewSpaceLinkResponse.fromBinary(result)
-  }
-
-  /**
-   * ApproveSpaceLink approves a SpaceLink ticket for a target Space.
-   *
-   * @generated from rpc s4wave.session.SpacewaveSessionResourceService.ApproveSpaceLink
-   */
-  async ApproveSpaceLink(
-    request: ApproveSpaceLinkRequest,
-    abortSignal?: AbortSignal,
-  ): Promise<ApproveSpaceLinkResponse> {
-    const requestMsg = ApproveSpaceLinkRequest.create(request)
-    const result = await this.rpc.request(
-      this.service,
-      SpacewaveSessionResourceServiceDefinition.methods.ApproveSpaceLink.name,
-      ApproveSpaceLinkRequest.toBinary(requestMsg),
-      abortSignal || undefined,
-    )
-    return ApproveSpaceLinkResponse.fromBinary(result)
   }
 
   /**

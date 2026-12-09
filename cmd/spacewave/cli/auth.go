@@ -473,29 +473,16 @@ func runAuthMethodList(c *cli.Context, statePath, outputFormat string, sessionId
 	}
 	defer acctCleanup()
 
-	// Collect the auth method outputs from the local or account service.
-	var methods []*authMethodOutput
-	if isLocalAuthSession(info) {
-		strm, err := acctSvc.WatchEntityKeypairs(ctx, &s4wave_account.WatchEntityKeypairsRequest{})
-		if err != nil {
-			return errors.Wrap(err, "watch entity keypairs")
-		}
-		resp, err := strm.Recv()
-		if err != nil {
-			return errors.Wrap(err, "recv entity keypairs")
-		}
-		methods = buildLocalAuthMethodOutput(resp.GetKeypairs())
-	} else {
-		strm, err := acctSvc.WatchAuthMethods(ctx, &s4wave_account.WatchAuthMethodsRequest{})
-		if err != nil {
-			return errors.Wrap(err, "watch auth methods")
-		}
-		resp, err := strm.Recv()
-		if err != nil {
-			return errors.Wrap(err, "recv auth methods")
-		}
-		methods = buildAccountAuthMethodOutput(resp.GetAuthMethods())
+	// Collect the auth method outputs from the unified account service.
+	strm, err := acctSvc.WatchAuthMethods(ctx, &s4wave_account.WatchAuthMethodsRequest{})
+	if err != nil {
+		return errors.Wrap(err, "watch auth methods")
 	}
+	resp, err := strm.Recv()
+	if err != nil {
+		return errors.Wrap(err, "recv auth methods")
+	}
+	methods := buildAccountAuthMethodOutput(resp.GetAuthMethods())
 	return writeAuthMethodOutput(methods, outputFormat)
 }
 
@@ -1335,40 +1322,7 @@ func isLocalAuthSession(info *s4wave_session.GetSessionInfoResponse) bool {
 	return info.GetSessionRef().GetProviderResourceRef().GetProviderId() == provider_local.ProviderID
 }
 
-// buildLocalAuthMethodOutput formats local keypairs in their received order.
-func buildLocalAuthMethodOutput(states []*s4wave_account.EntityKeypairState) []*authMethodOutput {
-	methods := make([]*authMethodOutput, 0, len(states))
-	for _, state := range states {
-		keypair := state.GetKeypair()
-		if keypair == nil {
-			continue
-		}
-		method := keypair.GetAuthMethod()
-		label := method
-		secondary := ""
-		switch method {
-		case auth_password.MethodID:
-			label = "Password"
-		case "pem":
-			label = "Backup PEM"
-		default:
-			if method == "" {
-				label = "Unknown"
-				break
-			}
-			secondary = method
-		}
-		methods = append(methods, &authMethodOutput{
-			PeerID:         keypair.GetPeerId(),
-			Label:          label,
-			SecondaryLabel: secondary,
-			Provider:       provider_local.ProviderID,
-		})
-	}
-	return methods
-}
-
-// buildAccountAuthMethodOutput formats cloud methods in their received order.
+// buildAccountAuthMethodOutput formats account auth methods in their received order.
 func buildAccountAuthMethodOutput(methods []*spacewave_api.AccountAuthMethod) []*authMethodOutput {
 	out := make([]*authMethodOutput, 0, len(methods))
 	for _, method := range methods {

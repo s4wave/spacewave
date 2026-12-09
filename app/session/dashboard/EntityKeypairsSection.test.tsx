@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EntityKeypairsSection } from './EntityKeypairsSection.js'
 
 const mocks = vi.hoisted(() => ({
-  addEntityKeypair: vi.fn(),
+  addAuthMethod: vi.fn(),
+  removeAuthMethod: vi.fn(),
   generateBackupKey: vi.fn(),
   downloadPemFile: vi.fn(),
 }))
@@ -13,12 +14,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@s4wave/web/contexts/contexts.js', () => ({
   SessionContext: {
     useContext: () => ({
-      value: {
-        localProvider: {
-          addEntityKeypair: mocks.addEntityKeypair,
-          removeEntityKeypair: vi.fn(),
-        },
-      },
+      value: {},
     }),
   },
 }))
@@ -42,7 +38,11 @@ vi.mock('@s4wave/web/hooks/useSessionInfo.js', () => ({
 
 vi.mock('@s4wave/web/hooks/useMountAccount.js', () => ({
   useMountAccount: () => ({
-    value: { generateBackupKey: mocks.generateBackupKey },
+    value: {
+      addAuthMethod: mocks.addAuthMethod,
+      removeAuthMethod: mocks.removeAuthMethod,
+      generateBackupKey: mocks.generateBackupKey,
+    },
     loading: false,
     error: null,
     retry: vi.fn(),
@@ -55,7 +55,8 @@ vi.mock('@s4wave/web/download.js', () => ({
 
 describe('EntityKeypairsSection', () => {
   beforeEach(() => {
-    mocks.addEntityKeypair.mockResolvedValue({ peerId: 'password-peer' })
+    mocks.addAuthMethod.mockResolvedValue({})
+    mocks.removeAuthMethod.mockResolvedValue({})
     mocks.generateBackupKey.mockResolvedValue({
       peerId: 'backup-peer',
       pemData: new Uint8Array([1, 2, 3]),
@@ -79,8 +80,8 @@ describe('EntityKeypairsSection', () => {
     await user.click(screen.getByRole('button', { name: 'Add password key' }))
 
     await waitFor(() => {
-      expect(mocks.addEntityKeypair).toHaveBeenCalledWith({
-        credential: {
+      expect(mocks.addAuthMethod).toHaveBeenCalledWith({
+        newCredential: {
           credential: { case: 'password', value: 'correct horse' },
         },
       })
@@ -107,6 +108,6 @@ describe('EntityKeypairsSection', () => {
       new Uint8Array([1, 2, 3]),
       'backup-key-backup-p.pem',
     )
-    expect(mocks.addEntityKeypair).not.toHaveBeenCalled()
+    expect(mocks.addAuthMethod).not.toHaveBeenCalled()
   })
 })

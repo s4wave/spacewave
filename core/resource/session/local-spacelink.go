@@ -19,10 +19,11 @@ import (
 // complete after the ticket itself has expired.
 const localSpaceLinkInviteTTL = time.Hour
 
-// PreviewSpaceLink verifies a signed SpaceLink ticket for trusted UI display
-// on a local mounted session without consuming its nonce.
-func (r *LocalSessionResource) PreviewSpaceLink(
+// previewLocalSpaceLink verifies a signed SpaceLink ticket for trusted UI
+// display on a local mounted session without consuming its nonce.
+func (r *SessionResource) previewLocalSpaceLink(
 	ctx context.Context,
+	localAcc *provider_local.ProviderAccount,
 	req *s4wave_provider_spacewave.PreviewSpaceLinkRequest,
 ) (*s4wave_provider_spacewave.PreviewSpaceLinkResponse, error) {
 	// Verify the signed ticket before exposing its fields.
@@ -32,10 +33,6 @@ func (r *LocalSessionResource) PreviewSpaceLink(
 	}
 
 	// Confirm the ticket's nonce has not already been consumed on this account.
-	localAcc, ok := r.session.GetProviderAccount().(*provider_local.ProviderAccount)
-	if !ok {
-		return nil, errors.New("session provider account is not local")
-	}
 	payload := verified.payload
 	if err := localAcc.CheckSpaceLinkNonceFresh(ctx, payload.GetNonce()); err != nil {
 		return nil, err
@@ -55,15 +52,16 @@ func (r *LocalSessionResource) PreviewSpaceLink(
 	}, nil
 }
 
-// ApproveSpaceLink verifies a signed SpaceLink Device ticket for a target
+// approveLocalSpaceLink verifies a signed SpaceLink Device ticket for a target
 // Space, confirms the approving peer is OWNER, consumes the ticket nonce, and
 // returns a one-use targeted invite for the Device to join. The local
 // provider performs no cloud session registration and returns no account
 // credential.
-func (r *LocalSessionResource) ApproveSpaceLink(
+func (r *SessionResource) approveLocalSpaceLink(
 	ctx context.Context,
-	req *s4wave_session.ApproveLocalSpaceLinkRequest,
-) (*s4wave_session.ApproveLocalSpaceLinkResponse, error) {
+	localAcc *provider_local.ProviderAccount,
+	req *s4wave_session.ApproveSpaceLinkRequest,
+) (*s4wave_session.ApproveSpaceLinkResponse, error) {
 	// Verify the signed ticket and require a target resource id.
 	verified, err := verifySpaceLinkTicketData(req.GetTicket(), time.Now())
 	if err != nil {
@@ -72,12 +70,6 @@ func (r *LocalSessionResource) ApproveSpaceLink(
 	resourceID := req.GetResourceId()
 	if resourceID == "" {
 		return nil, errors.New("resource_id is required")
-	}
-
-	// Load the session's local provider account.
-	localAcc, ok := r.session.GetProviderAccount().(*provider_local.ProviderAccount)
-	if !ok {
-		return nil, errors.New("session provider account is not local")
 	}
 
 	// The authority check happens before any mutation. Only the local account
@@ -156,8 +148,8 @@ func (r *LocalSessionResource) ApproveSpaceLink(
 	}
 
 	// Return the one-use invite completion and deterministic Device key.
-	return &s4wave_session.ApproveLocalSpaceLinkResponse{
-		Completion: &s4wave_session.LocalSpaceLinkCompletion{
+	return &s4wave_session.ApproveSpaceLinkResponse{
+		LocalCompletion: &s4wave_session.LocalSpaceLinkCompletion{
 			ProviderId:    ih.GetProviderID(),
 			ResourceId:    resourceID,
 			SessionPeerId: payload.GetAgentPeerId(),
@@ -166,6 +158,7 @@ func (r *LocalSessionResource) ApproveSpaceLink(
 			Nonce:         payload.GetNonce(),
 		},
 		DeviceObjectKey: s4wave_device_world.EnrolledDeviceObjectKey(verified.agentPeerID),
+		CompletionMode:  s4wave_provider_spacewave.SpaceLinkCompletionMode_SpaceLinkCompletionMode_CLI,
 	}, nil
 }
 
@@ -205,7 +198,7 @@ func (m *mountedLocalSpace) requireOriginOwner(ctx context.Context, approverPeer
 // mountLocalSpace mounts a local Space shared object by ID on the account.
 // The Space must already belong to the account's shared object list. The
 // approval never creates or adopts a Space the account does not hold.
-func (r *LocalSessionResource) mountLocalSpace(
+func (r *SessionResource) mountLocalSpace(
 	ctx context.Context,
 	localAcc *provider_local.ProviderAccount,
 	resourceID string,

@@ -4207,7 +4207,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/account": {
-          "hash": "2529705439c6fe2a63c17fa3fee7879fd60708979b7bb2de7a879efd77b26442",
+          "hash": "84e3fc54ce04f4af5a5d35faa63d975eeaba94e362ba0fc5f3273b4bc0263a58",
           "generatedFiles": [
             "sdk/account/account.pb.go",
             "sdk/account/account.pb.ts",
@@ -4841,12 +4841,8 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/session": {
-          "hash": "1e70bb684cd0c98582b83842e655dcc3692aa0418fb9ca1939daf1aea106257f",
+          "hash": "e3ab29e9dd726205a5edf4d117c4c121ebc0af96e0fb9cf3b0f48a67bfc68da3",
           "generatedFiles": [
-            "sdk/session/local-session.pb.go",
-            "sdk/session/local-session.pb.ts",
-            "sdk/session/local-session_srpc.pb.go",
-            "sdk/session/local-session_srpc.pb.ts",
             "sdk/session/session.pb.go",
             "sdk/session/session.pb.ts",
             "sdk/session/session_srpc.pb.go",
@@ -4861,7 +4857,6 @@
             "sdk/session/spacewave-session_srpc.pb.ts"
           ],
           "protoFiles": [
-            "sdk/session/local-session.proto",
             "sdk/session/session.proto",
             "sdk/session/shared-object-self-enrollment.proto",
             "sdk/session/spacewave-session.proto"

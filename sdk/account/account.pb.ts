@@ -364,6 +364,11 @@ export interface AddAuthMethodRequest {
    * back to any entity keys currently unlocked in the keypair tracker.
    */
   credential?: EntityCredential
+  /**
+   * NewCredential optionally supplies the password or PEM key to derive
+   * Keypair server-side when Keypair is unset.
+   */
+  newCredential?: EntityCredential
 }
 
 export const AddAuthMethodRequest: MessageType<AddAuthMethodRequest> =
@@ -372,6 +377,7 @@ export const AddAuthMethodRequest: MessageType<AddAuthMethodRequest> =
     () => [
       [1, 'keypair', 11, 0, EntityKeypair.codec],
       [2, 'credential', 11, 0, EntityCredential.codec],
+      [3, 'new_credential', 11, 0, EntityCredential.codec],
     ],
   )
 

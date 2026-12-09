@@ -166,10 +166,6 @@ service SpacewaveSessionResourceService {
 
   // EnrollForHandoff registers the receiving client's independent Session key.
   rpc EnrollForHandoff(.s4wave.provider.spacewave.EnrollForHandoffRequest) returns (.s4wave.provider.spacewave.EnrollForHandoffResponse);
-  // PreviewSpaceLink verifies a SpaceLink ticket for trusted UI display.
-  rpc PreviewSpaceLink(.s4wave.provider.spacewave.PreviewSpaceLinkRequest) returns (.s4wave.provider.spacewave.PreviewSpaceLinkResponse);
-  // ApproveSpaceLink approves a SpaceLink ticket for a target Space.
-  rpc ApproveSpaceLink(.s4wave.provider.spacewave.ApproveSpaceLinkRequest) returns (.s4wave.provider.spacewave.ApproveSpaceLinkResponse);
   // ApproveGuestSpaceLink verifies a signed ticket and issues an OWNER's one-use
   // targeted invite without registering the guest under the approving account.
   // The caller must authorize application membership before requesting approval.

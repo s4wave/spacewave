@@ -70,8 +70,6 @@ const h = vi.hoisted(() => ({
   setCreating: vi.fn(),
   previewSpaceLink: vi.fn(),
   approveSpaceLink: vi.fn(),
-  localPreviewSpaceLink: vi.fn(),
-  localApproveSpaceLink: vi.fn(),
   createSecret: vi.fn(),
   writeSecretPayload: vi.fn().mockResolvedValue({}),
   deleteSecret: vi.fn(),
@@ -265,14 +263,8 @@ vi.mock('@s4wave/web/contexts/contexts.js', () => ({
   SessionContext: {
     useContext: () => ({
       value: {
-        spacewave: {
-          previewSpaceLink: h.previewSpaceLink,
-          approveSpaceLink: h.approveSpaceLink,
-        },
-        localProvider: {
-          previewSpaceLink: h.localPreviewSpaceLink,
-          approveSpaceLink: h.localApproveSpaceLink,
-        },
+        previewSpaceLink: h.previewSpaceLink,
+        approveSpaceLink: h.approveSpaceLink,
       },
     }),
   },
@@ -554,7 +546,7 @@ printf '%s\\n' '#!/bin/sh' 'printf "%s\\n" "$@" > "$SPACEWAVE_TEST_ARGS"' > "\${
     })
     h.approveSpaceLink.mockResolvedValue({
       completionMode: SpaceLinkCompletionMode.SpaceLinkCompletionMode_CLI,
-      completion: {
+      cloudCompletion: {
         status: SpaceLinkCallbackStatus.SpaceLinkCallbackStatus_OK,
         nonce: new Uint8Array([9]),
       },
@@ -577,7 +569,7 @@ printf '%s\\n' '#!/bin/sh' 'printf "%s\\n" "$@" > "$SPACEWAVE_TEST_ARGS"' > "\${
     })
     expect(h.approveSpaceLink).toHaveBeenCalledWith({
       ticket: new Uint8Array([1, 2, 3]),
-      resourceId: new TextEncoder().encode('space-1'),
+      resourceId: 'space-1',
     })
     const update = h.updateState.mock.calls.at(-1)?.[0] as
       | { step?: number; configData?: Uint8Array }
@@ -613,7 +605,7 @@ printf '%s\\n' '#!/bin/sh' 'printf "%s\\n" "$@" > "$SPACEWAVE_TEST_ARGS"' > "\${
     // An older responder sends no device_object_key.
     h.approveSpaceLink.mockResolvedValue({
       completionMode: SpaceLinkCompletionMode.SpaceLinkCompletionMode_CLI,
-      completion: {
+      cloudCompletion: {
         status: SpaceLinkCallbackStatus.SpaceLinkCallbackStatus_OK,
         nonce: new Uint8Array([9]),
       },
@@ -634,14 +626,15 @@ printf '%s\\n' '#!/bin/sh' 'printf "%s\\n" "$@" > "$SPACEWAVE_TEST_ARGS"' > "\${
   it('approves a CLI SpaceLink ticket on a local session without requiring Cloud', async () => {
     h.providerId = 'local'
     const ticket = bytesToBase64(new Uint8Array([7, 8, 9]))
-    h.localPreviewSpaceLink.mockResolvedValue({
+    h.previewSpaceLink.mockResolvedValue({
       label: 'Local Lab Box',
       agentPeerId: new Uint8Array([4, 5]),
       targetHint: new TextEncoder().encode('space-1'),
       completionMode: SpaceLinkCompletionMode.SpaceLinkCompletionMode_CLI,
     })
-    h.localApproveSpaceLink.mockResolvedValue({
-      completion: {
+    h.approveSpaceLink.mockResolvedValue({
+      completionMode: SpaceLinkCompletionMode.SpaceLinkCompletionMode_CLI,
+      localCompletion: {
         providerId: 'local',
         resourceId: 'space-1',
         sessionPeerId: new Uint8Array([4, 5]),
@@ -656,14 +649,13 @@ printf '%s\\n' '#!/bin/sh' 'printf "%s\\n" "$@" > "$SPACEWAVE_TEST_ARGS"' > "\${
     fireEvent.click(screen.getByRole('button', { name: /approve/i }))
 
     await waitFor(() => expect(h.updateState).toHaveBeenCalled())
-    expect(h.localPreviewSpaceLink).toHaveBeenCalledWith({
+    expect(h.previewSpaceLink).toHaveBeenCalledWith({
       ticket: new Uint8Array([7, 8, 9]),
     })
-    expect(h.localApproveSpaceLink).toHaveBeenCalledWith({
+    expect(h.approveSpaceLink).toHaveBeenCalledWith({
       ticket: new Uint8Array([7, 8, 9]),
       resourceId: 'space-1',
     })
-    expect(h.approveSpaceLink).not.toHaveBeenCalled()
     const update = h.updateState.mock.calls.at(-1)?.[0] as
       | { step?: number; configData?: Uint8Array }
       | undefined

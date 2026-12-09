@@ -141,6 +141,9 @@ message AddAuthMethodRequest {
   // Credential is the entity signing credential. If unset, the call falls
   // back to any entity keys currently unlocked in the keypair tracker.
   .session.EntityCredential credential = 2;
+  // NewCredential optionally supplies the password or PEM key to derive
+  // Keypair server-side when Keypair is unset.
+  .session.EntityCredential new_credential = 3;
 }
 
 // AddAuthMethodResponse is the response type for AddAuthMethod.

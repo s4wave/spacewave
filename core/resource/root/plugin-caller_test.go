@@ -401,7 +401,6 @@ var rootTreeHandlers = []srpc.Handler{
 	s4wave_quickstart_registry.NewSRPCQuickstartRegistryResourceServiceHandler(nil, ""),
 	s4wave_root.NewSRPCRootResourceServiceHandler(nil, ""),
 	s4wave_secret.NewSRPCSecretResourceServiceHandler(nil, ""),
-	s4wave_session.NewSRPCLocalSessionResourceServiceHandler(nil, ""),
 	s4wave_session.NewSRPCSessionResourceServiceHandler(nil, ""),
 	s4wave_session.NewSRPCSharedObjectSelfEnrollmentResourceServiceHandler(nil, ""),
 	s4wave_session.NewSRPCSpacewaveSessionResourceServiceHandler(nil, ""),
@@ -556,19 +555,17 @@ var pluginCallerAllowed = map[string][]string{
 	s4wave_secret.SRPCSecretResourceServiceServiceID: {
 		"WatchState", "BeginReadPayload", "ReadPayload",
 	},
-	s4wave_session.SRPCLocalSessionResourceServiceServiceID: {
-		"SetDisplayName", "WatchDisplayName", "PreviewSpaceLink",
-	},
 	s4wave_session.SRPCSessionResourceServiceServiceID: {
 		"GetSessionInfo", "WatchResourcesList", "CreateSpace",
 		"MountSharedObject", "WatchSharedObjectHealth", "WatchSyncStatus",
 		"WatchStorageStats", "RenameSpace", "WatchLockState", "GetSASEmoji",
 		"AccessStateAtom", "AccessPeerTransport", "WatchStateAtoms",
 		"GetTransferInventory", "WatchTransferProgress", "GetTransferStatus",
-		"WatchPairedDevices", "WatchPairingStatus", "ListSpaceInvites",
+		"WatchPairingStatus", "ListSpaceInvites",
 		"ListSpaceParticipants", "WithdrawSpaceJoinRequest",
 		"EnsureDeveloperSpace", "WatchPluginApprovals", "WatchStorageBackends",
 		"CheckStorageBackend", "WatchSpaceStorage",
+		"SetDisplayName", "WatchDisplayName", "PreviewSpaceLink",
 	},
 	s4wave_session.SRPCSharedObjectSelfEnrollmentResourceServiceServiceID: {
 		"WatchState",
@@ -583,7 +580,7 @@ var pluginCallerAllowed = map[string][]string{
 		"RepairSharedObject", "RetrySharedObjectConfigChange",
 		"GetSpacePublicOrigin",
 		"MountSharedObjectSelfEnrollment", "WatchEmails", "LookupInviteCode",
-		"PreviewSpaceLink", "GetAdminJson",
+		"GetAdminJson",
 	},
 	s4wave_sobject.SRPCSharedObjectResourceServiceServiceID: {
 		"WatchSharedObjectHealth", "WatchSharedObjectParticipation",

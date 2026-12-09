@@ -13,7 +13,6 @@ import { truncatePeerId } from '@s4wave/web/ui/credential/auth-utils.js'
 import { useMountAccount } from '@s4wave/web/hooks/useMountAccount.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import type { Account } from '@s4wave/sdk/account/account.js'
-import type { Session } from '@s4wave/sdk/session/session.js'
 import type { EntityKeypair } from '@s4wave/core/session/session.pb.js'
 
 export interface EntityKeypairsSectionProps {
@@ -46,11 +45,12 @@ export function EntityKeypairsSection({
   const [error, setError] = useState<string | null>(null)
 
   const handleRemove = async (peerId: string) => {
-    if (!session || !peerId) return
+    const account = accountResource.value
+    if (!account || !peerId) return
     setRemoving(peerId)
     setError(null)
     try {
-      await session.localProvider.removeEntityKeypair({ peerId })
+      await account.removeAuthMethod({ peerId })
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Failed to remove keypair')
     }
@@ -102,7 +102,6 @@ export function EntityKeypairsSection({
 
       {showAdd && (
         <AddKeypairPanel
-          session={session}
           account={accountResource.value}
           error={error}
           onError={setError}
@@ -130,13 +129,11 @@ export function EntityKeypairsSection({
 // AddKeypairPanel adds a password key or a downloaded backup key. It owns the
 // credential draft, and reports failures through onError.
 function AddKeypairPanel({
-  session,
   account,
   error,
   onError,
   onClose,
 }: {
-  session: Session | null | undefined
   account: Account | null | undefined
   error: string | null
   onError: (error: string | null) => void
@@ -148,12 +145,12 @@ function AddKeypairPanel({
   const busy = adding || exporting
 
   const handleAddPassword = async () => {
-    if (!session || !cred.credential) return
+    if (!account || !cred.credential) return
     setAdding(true)
     onError(null)
     try {
-      await session.localProvider.addEntityKeypair({
-        credential: cred.credential,
+      await account.addAuthMethod({
+        newCredential: cred.credential,
       })
       cred.reset()
       onClose()

@@ -379,11 +379,16 @@ func (r *AccountResource) WatchAuthMethods(
 	req *s4wave_account.WatchAuthMethodsRequest,
 	strm s4wave_account.SRPCAccountResourceService_WatchAuthMethodsStream,
 ) error {
+	// Stream local keypairs from AccountSettings or cloud auth methods.
+	if r.localAccount != nil {
+		return r.watchLocalAuthMethods(strm)
+	}
 	acc, err := r.requireCloudAccount()
 	if err != nil {
 		return err
 	}
 
+	// Push changed cloud auth-method snapshots to the stream.
 	var prev *s4wave_account.WatchAuthMethodsResponse
 	return watchCloudBcast(
 		strm.Context(),
@@ -407,6 +412,47 @@ func (r *AccountResource) WatchAuthMethods(
 		},
 		strm.Send,
 	)
+}
+
+// watchLocalAuthMethods streams local entity keypairs as AccountAuthMethod rows.
+func (r *AccountResource) watchLocalAuthMethods(
+	strm s4wave_account.SRPCAccountResourceService_WatchAuthMethodsStream,
+) error {
+	return watchLocalSettingsStream(
+		strm.Context(),
+		r,
+		strm.Send,
+		func(_ context.Context, settings *account_settings.AccountSettings) (*s4wave_account.WatchAuthMethodsResponse, error) {
+			// Map each local entity keypair into an AccountAuthMethod row.
+			keypairs := settings.GetEntityKeypairs()
+			methods := make([]*api.AccountAuthMethod, 0, len(keypairs))
+			for _, kp := range keypairs {
+				kind, label := classifyLocalAuthMethod(kp.GetAuthMethod())
+				methods = append(methods, &api.AccountAuthMethod{
+					PeerId:  kp.GetPeerId(),
+					Kind:    kind,
+					Label:   label,
+					Keypair: kp,
+				})
+			}
+			return &s4wave_account.WatchAuthMethodsResponse{
+				AuthMethods: methods,
+			}, nil
+		},
+	)
+}
+
+// classifyLocalAuthMethod maps a local EntityKeypair auth_method string to its
+// AccountAuthMethodKind and display label.
+func classifyLocalAuthMethod(authMethod string) (api.AccountAuthMethodKind, string) {
+	switch authMethod {
+	case auth_password.MethodID:
+		return api.AccountAuthMethodKind_ACCOUNT_AUTH_METHOD_KIND_PASSWORD, "Password"
+	case "pem":
+		return api.AccountAuthMethodKind_ACCOUNT_AUTH_METHOD_KIND_BACKUP_KEY, "Backup Key"
+	default:
+		return api.AccountAuthMethodKind_ACCOUNT_AUTH_METHOD_KIND_UNKNOWN, authMethod
+	}
 }
 
 // WatchSessions streams the attached sessions snapshot for this account.
@@ -925,14 +971,24 @@ func (r *AccountResource) AddAuthMethod(
 	ctx context.Context,
 	req *s4wave_account.AddAuthMethodRequest,
 ) (*s4wave_account.AddAuthMethodResponse, error) {
-	// Encode the new keypair action before submitting it to the account.
-	acc, err := r.requireCloudAccount()
+	// Resolve the keypair directly or derive it from new_credential.
+	kp, err := r.resolveNewAuthMethodKeypair(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	kp := req.GetKeypair()
-	if kp == nil {
-		return nil, errors.New("keypair is required")
+
+	// Write local account keypairs directly to AccountSettings.
+	if r.localAccount != nil {
+		if err := r.addLocalEntityKeypair(ctx, kp); err != nil {
+			return nil, errors.Wrap(err, "add auth method")
+		}
+		return &s4wave_account.AddAuthMethodResponse{}, nil
+	}
+
+	// Encode the new keypair action before submitting it to the cloud account.
+	acc, err := r.requireCloudAccount()
+	if err != nil {
+		return nil, err
 	}
 	actionBody, err := (&api.AddKeypairAction{Keypair: kp}).MarshalVT()
 	if err != nil {
@@ -955,11 +1011,76 @@ func (r *AccountResource) AddAuthMethod(
 	return &s4wave_account.AddAuthMethodResponse{}, nil
 }
 
+// resolveNewAuthMethodKeypair returns the EntityKeypair from req.Keypair or
+// derives one from req.NewCredential.
+func (r *AccountResource) resolveNewAuthMethodKeypair(
+	ctx context.Context,
+	req *s4wave_account.AddAuthMethodRequest,
+) (*session.EntityKeypair, error) {
+	// Use the caller-supplied keypair directly when provided.
+	if kp := req.GetKeypair(); kp != nil {
+		return kp, nil
+	}
+
+	// Derive a password or PEM entity keypair from the supplied credential.
+	cred := req.GetNewCredential()
+	if cred == nil {
+		return nil, errors.New("keypair or new_credential is required")
+	}
+	if pw := cred.GetPassword(); pw != "" {
+		saltID := ""
+		if r.localAccount != nil {
+			saltID = r.localAccount.GetAccountID()
+		} else if r.account != nil {
+			info, err := r.account.GetAccountState(ctx)
+			if err != nil {
+				return nil, errors.Wrap(err, "fetch account info")
+			}
+			saltID = info.GetEntityId()
+		}
+		_, peerID, err := derivePasswordEntityKey(saltID, []byte(pw))
+		if err != nil {
+			return nil, errors.Wrap(err, "derive entity key")
+		}
+		return &session.EntityKeypair{
+			PeerId:     peerID.String(),
+			AuthMethod: auth_password.MethodID,
+		}, nil
+	}
+	if pemBytes := cred.GetPemPrivateKey(); len(pemBytes) > 0 {
+		privKey, err := keypem.ParsePrivKeyPem(pemBytes)
+		if err != nil {
+			return nil, errors.Wrap(err, "parse PEM private key")
+		}
+		peerID, err := peer.IDFromPrivateKey(privKey)
+		if err != nil {
+			return nil, errors.Wrap(err, "derive peer ID from PEM key")
+		}
+		return &session.EntityKeypair{
+			PeerId:     peerID.String(),
+			AuthMethod: "pem",
+		}, nil
+	}
+	return nil, errors.New("password or pem_private_key is required")
+}
+
 // RemoveAuthMethod removes an entity keypair from the account.
 func (r *AccountResource) RemoveAuthMethod(
 	ctx context.Context,
 	req *s4wave_account.RemoveAuthMethodRequest,
 ) (*s4wave_account.RemoveAuthMethodResponse, error) {
+	// Remove local account keypairs directly from AccountSettings.
+	if r.localAccount != nil {
+		peerID := req.GetPeerId()
+		if peerID == "" {
+			return nil, errors.New("peer_id is required")
+		}
+		if err := r.removeLocalEntityKeypair(ctx, peerID); err != nil {
+			return nil, errors.Wrap(err, "remove auth method")
+		}
+		return &s4wave_account.RemoveAuthMethodResponse{}, nil
+	}
+
 	// Encode and submit the account keypair removal.
 	acc, err := r.requireCloudAccount()
 	if err != nil {

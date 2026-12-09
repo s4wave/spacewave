@@ -8,8 +8,8 @@ import (
 	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 )
 
-// PreviewSpaceLink verifies a SpaceLink ticket for trusted UI display.
-func (r *SpacewaveSessionResource) PreviewSpaceLink(
+// previewSpaceLink verifies a SpaceLink ticket for trusted UI display.
+func (r *SpacewaveSessionResource) previewSpaceLink(
 	ctx context.Context,
 	req *s4wave_provider_spacewave.PreviewSpaceLinkRequest,
 ) (*s4wave_provider_spacewave.PreviewSpaceLinkResponse, error) {
@@ -40,8 +40,8 @@ func (r *SpacewaveSessionResource) PreviewSpaceLink(
 	}, nil
 }
 
-// ApproveSpaceLink approves a SpaceLink ticket for a target Space.
-func (r *SpacewaveSessionResource) ApproveSpaceLink(
+// approveSpaceLink approves a SpaceLink ticket for a target Space.
+func (r *SpacewaveSessionResource) approveSpaceLink(
 	ctx context.Context,
 	req *s4wave_provider_spacewave.ApproveSpaceLinkRequest,
 ) (*s4wave_provider_spacewave.ApproveSpaceLinkResponse, error) {

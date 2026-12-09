@@ -168,10 +168,6 @@ type SRPCSpacewaveSessionResourceServiceClient interface {
 	StartDesktopPasskeyReauth(ctx context.Context, in *s4wave_provider_spacewave.StartDesktopPasskeyReauthRequest) (SRPCSpacewaveSessionResourceService_StartDesktopPasskeyReauthClient, error)
 	// EnrollForHandoff registers the receiving client's independent Session key.
 	EnrollForHandoff(ctx context.Context, in *s4wave_provider_spacewave.EnrollForHandoffRequest) (*s4wave_provider_spacewave.EnrollForHandoffResponse, error)
-	// PreviewSpaceLink verifies a SpaceLink ticket for trusted UI display.
-	PreviewSpaceLink(ctx context.Context, in *s4wave_provider_spacewave.PreviewSpaceLinkRequest) (*s4wave_provider_spacewave.PreviewSpaceLinkResponse, error)
-	// ApproveSpaceLink approves a SpaceLink ticket for a target Space.
-	ApproveSpaceLink(ctx context.Context, in *s4wave_provider_spacewave.ApproveSpaceLinkRequest) (*s4wave_provider_spacewave.ApproveSpaceLinkResponse, error)
 	// ApproveGuestSpaceLink verifies a signed ticket and issues an OWNER's one-use
 	// targeted invite without registering the guest under the approving account.
 	// The caller must authorize application membership before requesting approval.
@@ -1023,24 +1019,6 @@ func (c *srpcSpacewaveSessionResourceServiceClient) EnrollForHandoff(ctx context
 	return out, nil
 }
 
-func (c *srpcSpacewaveSessionResourceServiceClient) PreviewSpaceLink(ctx context.Context, in *s4wave_provider_spacewave.PreviewSpaceLinkRequest) (*s4wave_provider_spacewave.PreviewSpaceLinkResponse, error) {
-	out := new(s4wave_provider_spacewave.PreviewSpaceLinkResponse)
-	err := c.cc.ExecCall(ctx, c.serviceID, "PreviewSpaceLink", in, out)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *srpcSpacewaveSessionResourceServiceClient) ApproveSpaceLink(ctx context.Context, in *s4wave_provider_spacewave.ApproveSpaceLinkRequest) (*s4wave_provider_spacewave.ApproveSpaceLinkResponse, error) {
-	out := new(s4wave_provider_spacewave.ApproveSpaceLinkResponse)
-	err := c.cc.ExecCall(ctx, c.serviceID, "ApproveSpaceLink", in, out)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func (c *srpcSpacewaveSessionResourceServiceClient) ApproveGuestSpaceLink(ctx context.Context, in *s4wave_provider_spacewave.ApproveSpaceLinkRequest) (*sobject.SOInviteMessage, error) {
 	out := new(sobject.SOInviteMessage)
 	err := c.cc.ExecCall(ctx, c.serviceID, "ApproveGuestSpaceLink", in, out)
@@ -1230,10 +1208,6 @@ type SRPCSpacewaveSessionResourceServiceServer interface {
 	StartDesktopPasskeyReauth(*s4wave_provider_spacewave.StartDesktopPasskeyReauthRequest, SRPCSpacewaveSessionResourceService_StartDesktopPasskeyReauthStream) error
 	// EnrollForHandoff registers the receiving client's independent Session key.
 	EnrollForHandoff(context.Context, *s4wave_provider_spacewave.EnrollForHandoffRequest) (*s4wave_provider_spacewave.EnrollForHandoffResponse, error)
-	// PreviewSpaceLink verifies a SpaceLink ticket for trusted UI display.
-	PreviewSpaceLink(context.Context, *s4wave_provider_spacewave.PreviewSpaceLinkRequest) (*s4wave_provider_spacewave.PreviewSpaceLinkResponse, error)
-	// ApproveSpaceLink approves a SpaceLink ticket for a target Space.
-	ApproveSpaceLink(context.Context, *s4wave_provider_spacewave.ApproveSpaceLinkRequest) (*s4wave_provider_spacewave.ApproveSpaceLinkResponse, error)
 	// ApproveGuestSpaceLink verifies a signed ticket and issues an OWNER's one-use
 	// targeted invite without registering the guest under the approving account.
 	// The caller must authorize application membership before requesting approval.
@@ -1341,8 +1315,6 @@ func (SRPCSpacewaveSessionResourceServiceHandler) GetMethodIDs() []string {
 		"StartDesktopSSOLink",
 		"StartDesktopPasskeyReauth",
 		"EnrollForHandoff",
-		"PreviewSpaceLink",
-		"ApproveSpaceLink",
 		"ApproveGuestSpaceLink",
 		"ResetSession",
 		"GetAdminJson",
@@ -1493,10 +1465,6 @@ func (d *SRPCSpacewaveSessionResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_StartDesktopPasskeyReauth(d.impl, strm)
 	case "EnrollForHandoff":
 		return true, d.InvokeMethod_EnrollForHandoff(d.impl, strm)
-	case "PreviewSpaceLink":
-		return true, d.InvokeMethod_PreviewSpaceLink(d.impl, strm)
-	case "ApproveSpaceLink":
-		return true, d.InvokeMethod_ApproveSpaceLink(d.impl, strm)
 	case "ApproveGuestSpaceLink":
 		return true, d.InvokeMethod_ApproveGuestSpaceLink(d.impl, strm)
 	case "ResetSession":
@@ -2287,30 +2255,6 @@ func (SRPCSpacewaveSessionResourceServiceHandler) InvokeMethod_EnrollForHandoff(
 	return strm.MsgSend(out)
 }
 
-func (SRPCSpacewaveSessionResourceServiceHandler) InvokeMethod_PreviewSpaceLink(impl SRPCSpacewaveSessionResourceServiceServer, strm srpc.Stream) error {
-	req := new(s4wave_provider_spacewave.PreviewSpaceLinkRequest)
-	if err := strm.MsgRecv(req); err != nil {
-		return err
-	}
-	out, err := impl.PreviewSpaceLink(strm.Context(), req)
-	if err != nil {
-		return err
-	}
-	return strm.MsgSend(out)
-}
-
-func (SRPCSpacewaveSessionResourceServiceHandler) InvokeMethod_ApproveSpaceLink(impl SRPCSpacewaveSessionResourceServiceServer, strm srpc.Stream) error {
-	req := new(s4wave_provider_spacewave.ApproveSpaceLinkRequest)
-	if err := strm.MsgRecv(req); err != nil {
-		return err
-	}
-	out, err := impl.ApproveSpaceLink(strm.Context(), req)
-	if err != nil {
-		return err
-	}
-	return strm.MsgSend(out)
-}
-
 func (SRPCSpacewaveSessionResourceServiceHandler) InvokeMethod_ApproveGuestSpaceLink(impl SRPCSpacewaveSessionResourceServiceServer, strm srpc.Stream) error {
 	req := new(s4wave_provider_spacewave.ApproveSpaceLinkRequest)
 	if err := strm.MsgRecv(req); err != nil {
@@ -3027,22 +2971,6 @@ type SRPCSpacewaveSessionResourceService_EnrollForHandoffStream interface {
 }
 
 type srpcSpacewaveSessionResourceService_EnrollForHandoffStream struct {
-	srpc.Stream
-}
-
-type SRPCSpacewaveSessionResourceService_PreviewSpaceLinkStream interface {
-	srpc.Stream
-}
-
-type srpcSpacewaveSessionResourceService_PreviewSpaceLinkStream struct {
-	srpc.Stream
-}
-
-type SRPCSpacewaveSessionResourceService_ApproveSpaceLinkStream interface {
-	srpc.Stream
-}
-
-type srpcSpacewaveSessionResourceService_ApproveSpaceLinkStream struct {
 	srpc.Stream
 }
 

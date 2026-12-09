@@ -40,16 +40,15 @@ import {
   TransferMode_Enum,
   TransferState,
 } from '../../core/provider/transfer/transfer.pb.js'
-import {
-  PairedDevice,
-  S3Location,
-  StorageBackend,
-} from '../../core/account/settings/settings.pb.js'
 import type { PluginApprovalState } from '../plugin/approval/approval.pb.js'
 import {
   PluginApproval,
   PluginApprovalState_Enum,
 } from '../plugin/approval/approval.pb.js'
+import {
+  S3Location,
+  StorageBackend,
+} from '../../core/account/settings/settings.pb.js'
 import {
   CheckResult,
   Credentials,
@@ -2340,76 +2339,6 @@ export interface CancelTransferResponse {}
 export const CancelTransferResponse: MessageType<CancelTransferResponse> =
   /* @__PURE__ */ createMessageType<CancelTransferResponse>(
     's4wave.session.CancelTransferResponse',
-    () => [],
-  )
-
-/**
- * WatchPairedDevicesRequest is the request for WatchPairedDevices.
- *
- * @generated from message s4wave.session.WatchPairedDevicesRequest
- */
-export interface WatchPairedDevicesRequest {}
-
-export const WatchPairedDevicesRequest: MessageType<WatchPairedDevicesRequest> =
-  /* @__PURE__ */ createMessageType<WatchPairedDevicesRequest>(
-    's4wave.session.WatchPairedDevicesRequest',
-    () => [],
-  )
-
-/**
- * WatchPairedDevicesResponse is the response for WatchPairedDevices.
- *
- * @generated from message s4wave.session.WatchPairedDevicesResponse
- */
-export interface WatchPairedDevicesResponse {
-  /**
-   * PairedDevices is the current list of paired devices.
-   */
-  pairedDevices?: PairedDevice[]
-  /**
-   * OnlinePeerIds contains the base58 peer IDs of paired devices that
-   * currently have an active bifrost link via the session transport.
-   */
-  onlinePeerIds?: string[]
-}
-
-export const WatchPairedDevicesResponse: MessageType<WatchPairedDevicesResponse> =
-  /* @__PURE__ */ createMessageType<WatchPairedDevicesResponse>(
-    's4wave.session.WatchPairedDevicesResponse',
-    () => [
-      [1, 'paired_devices', 11, 1, PairedDevice.codec],
-      [2, 'online_peer_ids', 9, 1],
-    ],
-  )
-
-/**
- * UnlinkDeviceRequest is the request for UnlinkDevice.
- *
- * @generated from message s4wave.session.UnlinkDeviceRequest
- */
-export interface UnlinkDeviceRequest {
-  /**
-   * PeerId is the base58 peer ID of the device to unlink.
-   */
-  peerId?: string
-}
-
-export const UnlinkDeviceRequest: MessageType<UnlinkDeviceRequest> =
-  /* @__PURE__ */ createMessageType<UnlinkDeviceRequest>(
-    's4wave.session.UnlinkDeviceRequest',
-    () => [[1, 'peer_id', 9]],
-  )
-
-/**
- * UnlinkDeviceResponse is the response for UnlinkDevice.
- *
- * @generated from message s4wave.session.UnlinkDeviceResponse
- */
-export interface UnlinkDeviceResponse {}
-
-export const UnlinkDeviceResponse: MessageType<UnlinkDeviceResponse> =
-  /* @__PURE__ */ createMessageType<UnlinkDeviceResponse>(
-    's4wave.session.UnlinkDeviceResponse',
     () => [],
   )
 

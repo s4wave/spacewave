@@ -42,7 +42,6 @@ import {
   WatchDisplayNameResponse,
   WatchLockStateRequest,
   WatchLockStateResponse,
-  WatchPairedDevicesResponse,
   WatchPairingStatusResponse,
   WatchResourcesListRequest,
   WatchResourcesListResponse,
@@ -68,7 +67,6 @@ import type {
   PreviewSpaceLinkRequest,
   PreviewSpaceLinkResponse,
 } from '../provider/spacewave/spacewave.pb.js'
-import { LocalSession } from './local-session.js'
 import { SpacewaveSession } from './spacewave-session.js'
 import { StateAtom } from '@aptre/bldr-sdk/state/state.js'
 
@@ -83,8 +81,6 @@ export class Session extends Resource {
   private service: SessionResourceService
   // _spacewave is the lazy-initialized SpacewaveSession wrapper.
   private _spacewave: SpacewaveSession | null = null
-  // _localProvider is the lazy-initialized LocalSession wrapper.
-  private _localProvider: LocalSession | null = null
   // _systemStatus is the lazy-initialized SystemStatus wrapper.
   private _systemStatus: SystemStatus | null = null
   // streams shares the snapshot watches opened through this Session.
@@ -379,14 +375,6 @@ export class Session extends Resource {
     )
   }
 
-  // unlinkDevice removes a paired device and revokes its SO access.
-  public async unlinkDevice(
-    peerId: string,
-    abortSignal?: AbortSignal,
-  ): Promise<void> {
-    await this.service.UnlinkDevice({ peerId }, abortSignal)
-  }
-
   // deleteSpace deletes a space and its associated storage.
   public async deleteSpace(
     sharedObjectId: string,
@@ -431,14 +419,6 @@ export class Session extends Resource {
     return this.service.WatchStateAtoms(request ?? {}, abortSignal)
   }
 
-  // localProvider returns a LocalSession wrapper for local-provider-specific RPCs.
-  public get localProvider(): LocalSession {
-    if (!this._localProvider) {
-      this._localProvider = new LocalSession(this.resourceRef)
-    }
-    return this._localProvider
-  }
-
   // getTransferInventory returns the list of spaces on a session for transfer planning.
   public async getTransferInventory(
     sessionIndex: number,
@@ -475,13 +455,6 @@ export class Session extends Resource {
     abortSignal?: AbortSignal,
   ): Promise<GetTransferStatusResponse> {
     return await this.service.GetTransferStatus({}, abortSignal)
-  }
-
-  // watchPairedDevices streams the list of paired devices from the account settings SO.
-  public watchPairedDevices(
-    abortSignal?: AbortSignal,
-  ): AsyncIterable<WatchPairedDevicesResponse> {
-    return this.service.WatchPairedDevices({}, abortSignal)
   }
 
   // watchPairingStatus streams pairing state changes during device linking.
