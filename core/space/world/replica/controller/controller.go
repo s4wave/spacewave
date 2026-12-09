@@ -15,6 +15,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/provider"
 	"github.com/s4wave/spacewave/core/sobject"
+	sobject_invite "github.com/s4wave/spacewave/core/sobject/invite"
 	space_world_replica "github.com/s4wave/spacewave/core/space/world/replica"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/net/crypto"
@@ -118,10 +119,15 @@ type replicaHostProvider interface {
 // replicaHostAccount is the typed provider-account contract required by the
 // replica controller to join, serve invites for, and hand over Spaces.
 type replicaHostAccount interface {
+	// GetSessionTransport returns the account's active Session transport.
 	GetSessionTransport() *transport.SessionTransport
+	// AccessSharedObjectList watches the account's listed SharedObjects.
 	AccessSharedObjectList(ctx context.Context, relCb func()) (ccontainer.Watchable[*sobject.SharedObjectList], func(), error)
-	JoinViaInvite(ctx context.Context, sessionKey crypto.PrivKey, invite *sobject.SOInviteMessage, displayName string) (*sobject.SharedObjectRef, error)
+	// JoinViaInvite joins a SharedObject using a direct invite message.
+	JoinViaInvite(ctx context.Context, sessionKey crypto.PrivKey, invite *sobject.SOInviteMessage, ownerUDPAddr string) (*sobject_invite.JoinResult, error)
+	// PrepareDirectInvite starts serving a direct invite on the Session transport.
 	PrepareDirectInvite(ctx context.Context, sessionKey, ownerKey crypto.PrivKey, invite *sobject.SOInviteMessage) error
+	// LeaveSharedObject departs a SharedObject and records its successor peer.
 	LeaveSharedObject(ctx context.Context, sessionKey crypto.PrivKey, soID, successorPeerID string) error
 }
 
