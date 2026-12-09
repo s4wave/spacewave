@@ -411,6 +411,11 @@ export interface DeviceStatus {
    * ObservedAt is when the daemon observed this status.
    */
   observedAt?: Date
+  /**
+   * FillReadiness summarizes daemon-authored background-fill eligibility and
+   * live host backpressure signals for Space schedulers.
+   */
+  fillReadiness?: DeviceFillReadiness
 }
 
 export const DeviceStatus: MessageType<DeviceStatus> =
@@ -421,6 +426,46 @@ export const DeviceStatus: MessageType<DeviceStatus> =
       [2, 'message', 9],
       [3, 'error', 9],
       [4, 'observed_at', 11, 0, Timestamp.codec],
+      [5, 'fill_readiness', 11, 0, DeviceFillReadiness.codec],
+    ],
+  )
+
+/**
+ * DeviceFillReadiness summarizes daemon-authored background-fill eligibility
+ * and live host backpressure signals for Space schedulers.
+ *
+ * @generated from message s4wave.device.DeviceFillReadiness
+ */
+export interface DeviceFillReadiness {
+  /**
+   * FillEnabled mirrors the daemon-local DeviceFillPolicy.fill_enabled flag.
+   */
+  fillEnabled?: boolean
+  /**
+   * MaxFillQueueDepth is the effective queue depth limit before fill pauses.
+   * Zero uses DefaultMaxFillQueueDepth (2).
+   */
+  maxFillQueueDepth?: number
+  /**
+   * ActiveWorkerQueueDepth is the current count of running and queued Forge
+   * Worker jobs on this Device.
+   */
+  activeWorkerQueueDepth?: number
+  /**
+   * InteractiveActive reports whether a local interactive or display session is
+   * active on this Device, pausing background fill.
+   */
+  interactiveActive?: boolean
+}
+
+export const DeviceFillReadiness: MessageType<DeviceFillReadiness> =
+  /* @__PURE__ */ createMessageType<DeviceFillReadiness>(
+    's4wave.device.DeviceFillReadiness',
+    () => [
+      [1, 'fill_enabled', 8],
+      [2, 'max_fill_queue_depth', 13],
+      [3, 'active_worker_queue_depth', 13],
+      [4, 'interactive_active', 8],
     ],
   )
 

@@ -35,6 +35,11 @@ export interface DevicePolicy {
    * the operator adds it.
    */
   servedSpace?: ServedSpace[]
+  /**
+   * FillPolicy controls whether this Device accepts low-priority background
+   * fill work and caps its Forge Worker queue depth before fill pauses.
+   */
+  fillPolicy?: DeviceFillPolicy
 }
 
 export const DevicePolicy: MessageType<DevicePolicy> =
@@ -45,6 +50,35 @@ export const DevicePolicy: MessageType<DevicePolicy> =
       [2, 'node_type_id', 9, 1],
       [3, 'launch_approval', 11, 1, LaunchApproval.codec],
       [4, 'served_space', 11, 1, ServedSpace.codec],
+      [5, 'fill_policy', 11, 0, DeviceFillPolicy.codec],
+    ],
+  )
+
+/**
+ * DeviceFillPolicy is the daemon-local policy controlling whether this Device
+ * accepts background fill work and its queue backpressure cap.
+ *
+ * @generated from message s4wave.device.policy.DeviceFillPolicy
+ */
+export interface DeviceFillPolicy {
+  /**
+   * FillEnabled reports whether this Device accepts background fill work.
+   * Defaults to false so interactive workstations stay undisturbed until opted in.
+   */
+  fillEnabled?: boolean
+  /**
+   * MaxFillQueueDepth caps active and queued Forge Worker jobs before background
+   * fill pauses on this Device. Zero uses DefaultMaxFillQueueDepth (2).
+   */
+  maxFillQueueDepth?: number
+}
+
+export const DeviceFillPolicy: MessageType<DeviceFillPolicy> =
+  /* @__PURE__ */ createMessageType<DeviceFillPolicy>(
+    's4wave.device.policy.DeviceFillPolicy',
+    () => [
+      [1, 'fill_enabled', 8],
+      [2, 'max_fill_queue_depth', 13],
     ],
   )
 

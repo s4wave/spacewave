@@ -32,6 +32,9 @@ type DevicePolicy struct {
 	// this Device runs. A Space a session merely lists places nothing here until
 	// the operator adds it.
 	ServedSpace []*ServedSpace `protobuf:"bytes,4,rep,name=served_space,json=servedSpace,proto3" json:"servedSpace,omitempty"`
+	// FillPolicy controls whether this Device accepts low-priority background
+	// fill work and caps its Forge Worker queue depth before fill pauses.
+	FillPolicy *DeviceFillPolicy `protobuf:"bytes,5,opt,name=fill_policy,json=fillPolicy,proto3" json:"fillPolicy,omitempty"`
 }
 
 func (x *DevicePolicy) Reset() {
@@ -66,6 +69,45 @@ func (x *DevicePolicy) GetServedSpace() []*ServedSpace {
 		return x.ServedSpace
 	}
 	return nil
+}
+
+func (x *DevicePolicy) GetFillPolicy() *DeviceFillPolicy {
+	if x != nil {
+		return x.FillPolicy
+	}
+	return nil
+}
+
+// DeviceFillPolicy is the daemon-local policy controlling whether this Device
+// accepts background fill work and its queue backpressure cap.
+type DeviceFillPolicy struct {
+	unknownFields []byte
+	// FillEnabled reports whether this Device accepts background fill work.
+	// Defaults to false so interactive workstations stay undisturbed until opted in.
+	FillEnabled bool `protobuf:"varint,1,opt,name=fill_enabled,json=fillEnabled,proto3" json:"fillEnabled,omitempty"`
+	// MaxFillQueueDepth caps active and queued Forge Worker jobs before background
+	// fill pauses on this Device. Zero uses DefaultMaxFillQueueDepth (2).
+	MaxFillQueueDepth uint32 `protobuf:"varint,2,opt,name=max_fill_queue_depth,json=maxFillQueueDepth,proto3" json:"maxFillQueueDepth,omitempty"`
+}
+
+func (x *DeviceFillPolicy) Reset() {
+	*x = DeviceFillPolicy{}
+}
+
+func (*DeviceFillPolicy) ProtoMessage() {}
+
+func (x *DeviceFillPolicy) GetFillEnabled() bool {
+	if x != nil {
+		return x.FillEnabled
+	}
+	return false
+}
+
+func (x *DeviceFillPolicy) GetMaxFillQueueDepth() uint32 {
+	if x != nil {
+		return x.MaxFillQueueDepth
+	}
+	return 0
 }
 
 // ServedSpace is the operator's choice to run one Space's Flowgraph nodes on
@@ -193,6 +235,7 @@ func (m *DevicePolicy) CloneVT() *DevicePolicy {
 	r.NodeTypeId = protobuf_go_lite.CloneSlice(m.NodeTypeId)
 	r.LaunchApproval = protobuf_go_lite.CloneVTSlice(m.LaunchApproval)
 	r.ServedSpace = protobuf_go_lite.CloneVTSlice(m.ServedSpace)
+	r.FillPolicy = protobuf_go_lite.CloneVTValue(m.FillPolicy)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -200,6 +243,23 @@ func (m *DevicePolicy) CloneVT() *DevicePolicy {
 }
 
 func (m *DevicePolicy) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *DeviceFillPolicy) CloneVT() *DeviceFillPolicy {
+	if m == nil {
+		return (*DeviceFillPolicy)(nil)
+	}
+	r := new(DeviceFillPolicy)
+	r.FillEnabled = m.FillEnabled
+	r.MaxFillQueueDepth = m.MaxFillQueueDepth
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *DeviceFillPolicy) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -302,11 +362,37 @@ func (this *DevicePolicy) EqualVT(that *DevicePolicy) bool {
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.ServedSpace, that.ServedSpace, func() *ServedSpace { return &ServedSpace{} }) {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.FillPolicy, that.FillPolicy) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *DevicePolicy) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*DevicePolicy)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *DeviceFillPolicy) EqualVT(that *DeviceFillPolicy) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.FillEnabled != that.FillEnabled {
+		return false
+	}
+	if this.MaxFillQueueDepth != that.MaxFillQueueDepth {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *DeviceFillPolicy) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*DeviceFillPolicy)
 	if !ok {
 		return false
 	}
@@ -456,6 +542,11 @@ func (x *DevicePolicy) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
+	if x.FillPolicy != nil || s.HasField("fillPolicy") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("fillPolicy")
+		x.FillPolicy.MarshalProtoJSON(s.WithField("fillPolicy"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -519,12 +610,69 @@ func (x *DevicePolicy) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				}
 				x.ServedSpace = append(x.ServedSpace, v)
 			})
+		case "fill_policy", "fillPolicy":
+			if s.ReadNil() {
+				x.FillPolicy = nil
+				return
+			}
+			x.FillPolicy = &DeviceFillPolicy{}
+			x.FillPolicy.UnmarshalProtoJSON(s.WithField("fill_policy", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the DevicePolicy from JSON.
 func (x *DevicePolicy) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the DeviceFillPolicy message to JSON.
+func (x *DeviceFillPolicy) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.FillEnabled || s.HasField("fillEnabled") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("fillEnabled")
+		s.WriteBool(x.FillEnabled)
+	}
+	if x.MaxFillQueueDepth != 0 || s.HasField("maxFillQueueDepth") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("maxFillQueueDepth")
+		s.WriteUint32(x.MaxFillQueueDepth)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the DeviceFillPolicy to JSON.
+func (x *DeviceFillPolicy) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the DeviceFillPolicy message from JSON.
+func (x *DeviceFillPolicy) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "fill_enabled", "fillEnabled":
+			s.AddField("fill_enabled")
+			x.FillEnabled = s.ReadBool()
+		case "max_fill_queue_depth", "maxFillQueueDepth":
+			s.AddField("max_fill_queue_depth")
+			x.MaxFillQueueDepth = s.ReadUint32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the DeviceFillPolicy from JSON.
+func (x *DeviceFillPolicy) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -771,6 +919,16 @@ func (m *DevicePolicy) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.FillPolicy != nil {
+		size, err := m.FillPolicy.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x2a
+	}
 	if len(m.ServedSpace) > 0 {
 		for iNdEx := len(m.ServedSpace) - 1; iNdEx >= 0; iNdEx-- {
 			size, err := m.ServedSpace[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
@@ -804,6 +962,48 @@ func (m *DevicePolicy) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	}
 	if m.Revision != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Revision))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *DeviceFillPolicy) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *DeviceFillPolicy) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *DeviceFillPolicy) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.MaxFillQueueDepth != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.MaxFillQueueDepth))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.FillEnabled {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.FillEnabled)
 		i--
 		dAtA[i] = 0x8
 	}
@@ -1020,6 +1220,22 @@ func (m *DevicePolicy) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if m.FillPolicy != nil {
+		l = m.FillPolicy.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *DeviceFillPolicy) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.FillEnabled)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.MaxFillQueueDepth)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1122,10 +1338,35 @@ func (x *DevicePolicy) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
+	if x.FillPolicy != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "fill_policy")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.FillPolicy)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *DevicePolicy) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *DeviceFillPolicy) MarshalProtoText() string {
+	if x == nil {
+		return "DeviceFillPolicy {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "DeviceFillPolicy")
+	if x.FillEnabled != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "fill_enabled")
+		protobuf_go_lite.TextWriteBool(&sb, x.FillEnabled)
+	}
+	if x.MaxFillQueueDepth != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "max_fill_queue_depth")
+		protobuf_go_lite.TextWriteUint(&sb, x.MaxFillQueueDepth)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *DeviceFillPolicy) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -1291,6 +1532,83 @@ func (m *DevicePolicy) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FillPolicy", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.FillPolicy == nil {
+				m.FillPolicy = &DeviceFillPolicy{}
+			}
+			if err := m.FillPolicy.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *DeviceFillPolicy) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: DeviceFillPolicy: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: DeviceFillPolicy: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FillEnabled", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.FillEnabled = bool(v)
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MaxFillQueueDepth", wireType)
+			}
+			m.MaxFillQueueDepth = 0
+			m.MaxFillQueueDepth, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

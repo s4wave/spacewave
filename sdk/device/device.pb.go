@@ -470,6 +470,9 @@ type DeviceStatus struct {
 	Error string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
 	// ObservedAt is when the daemon observed this status.
 	ObservedAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=observed_at,json=observedAt,proto3" json:"observedAt,omitempty"`
+	// FillReadiness summarizes daemon-authored background-fill eligibility and
+	// live host backpressure signals for Space schedulers.
+	FillReadiness *DeviceFillReadiness `protobuf:"bytes,5,opt,name=fill_readiness,json=fillReadiness,proto3" json:"fillReadiness,omitempty"`
 }
 
 func (x *DeviceStatus) Reset() {
@@ -504,6 +507,64 @@ func (x *DeviceStatus) GetObservedAt() *timestamppb.Timestamp {
 		return x.ObservedAt
 	}
 	return nil
+}
+
+func (x *DeviceStatus) GetFillReadiness() *DeviceFillReadiness {
+	if x != nil {
+		return x.FillReadiness
+	}
+	return nil
+}
+
+// DeviceFillReadiness summarizes daemon-authored background-fill eligibility
+// and live host backpressure signals for Space schedulers.
+type DeviceFillReadiness struct {
+	unknownFields []byte
+	// FillEnabled mirrors the daemon-local DeviceFillPolicy.fill_enabled flag.
+	FillEnabled bool `protobuf:"varint,1,opt,name=fill_enabled,json=fillEnabled,proto3" json:"fillEnabled,omitempty"`
+	// MaxFillQueueDepth is the effective queue depth limit before fill pauses.
+	// Zero uses DefaultMaxFillQueueDepth (2).
+	MaxFillQueueDepth uint32 `protobuf:"varint,2,opt,name=max_fill_queue_depth,json=maxFillQueueDepth,proto3" json:"maxFillQueueDepth,omitempty"`
+	// ActiveWorkerQueueDepth is the current count of running and queued Forge
+	// Worker jobs on this Device.
+	ActiveWorkerQueueDepth uint32 `protobuf:"varint,3,opt,name=active_worker_queue_depth,json=activeWorkerQueueDepth,proto3" json:"activeWorkerQueueDepth,omitempty"`
+	// InteractiveActive reports whether a local interactive or display session is
+	// active on this Device, pausing background fill.
+	InteractiveActive bool `protobuf:"varint,4,opt,name=interactive_active,json=interactiveActive,proto3" json:"interactiveActive,omitempty"`
+}
+
+func (x *DeviceFillReadiness) Reset() {
+	*x = DeviceFillReadiness{}
+}
+
+func (*DeviceFillReadiness) ProtoMessage() {}
+
+func (x *DeviceFillReadiness) GetFillEnabled() bool {
+	if x != nil {
+		return x.FillEnabled
+	}
+	return false
+}
+
+func (x *DeviceFillReadiness) GetMaxFillQueueDepth() uint32 {
+	if x != nil {
+		return x.MaxFillQueueDepth
+	}
+	return 0
+}
+
+func (x *DeviceFillReadiness) GetActiveWorkerQueueDepth() uint32 {
+	if x != nil {
+		return x.ActiveWorkerQueueDepth
+	}
+	return 0
+}
+
+func (x *DeviceFillReadiness) GetInteractiveActive() bool {
+	if x != nil {
+		return x.InteractiveActive
+	}
+	return false
 }
 
 // DeviceCapability is a declared capability summary, not the capability owner.
@@ -1426,6 +1487,7 @@ func (m *DeviceStatus) CloneVT() *DeviceStatus {
 	r.Message = m.Message
 	r.Error = m.Error
 	r.ObservedAt = protobuf_go_lite.CloneVTValue(m.ObservedAt)
+	r.FillReadiness = protobuf_go_lite.CloneVTValue(m.FillReadiness)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1433,6 +1495,25 @@ func (m *DeviceStatus) CloneVT() *DeviceStatus {
 }
 
 func (m *DeviceStatus) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *DeviceFillReadiness) CloneVT() *DeviceFillReadiness {
+	if m == nil {
+		return (*DeviceFillReadiness)(nil)
+	}
+	r := new(DeviceFillReadiness)
+	r.FillEnabled = m.FillEnabled
+	r.MaxFillQueueDepth = m.MaxFillQueueDepth
+	r.ActiveWorkerQueueDepth = m.ActiveWorkerQueueDepth
+	r.InteractiveActive = m.InteractiveActive
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *DeviceFillReadiness) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -1834,11 +1915,43 @@ func (this *DeviceStatus) EqualVT(that *DeviceStatus) bool {
 	if !protobuf_go_lite.IsEqualVT(this.ObservedAt, that.ObservedAt) {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.FillReadiness, that.FillReadiness) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *DeviceStatus) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*DeviceStatus)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *DeviceFillReadiness) EqualVT(that *DeviceFillReadiness) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.FillEnabled != that.FillEnabled {
+		return false
+	}
+	if this.MaxFillQueueDepth != that.MaxFillQueueDepth {
+		return false
+	}
+	if this.ActiveWorkerQueueDepth != that.ActiveWorkerQueueDepth {
+		return false
+	}
+	if this.InteractiveActive != that.InteractiveActive {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *DeviceFillReadiness) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*DeviceFillReadiness)
 	if !ok {
 		return false
 	}
@@ -2822,6 +2935,11 @@ func (x *DeviceStatus) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("observedAt")
 		x.ObservedAt.MarshalProtoJSON(s.WithField("observedAt"))
 	}
+	if x.FillReadiness != nil || s.HasField("fillReadiness") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("fillReadiness")
+		x.FillReadiness.MarshalProtoJSON(s.WithField("fillReadiness"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -2855,12 +2973,85 @@ func (x *DeviceStatus) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.ObservedAt = &timestamppb.Timestamp{}
 			x.ObservedAt.UnmarshalProtoJSON(s.WithField("observed_at", true))
+		case "fill_readiness", "fillReadiness":
+			if s.ReadNil() {
+				x.FillReadiness = nil
+				return
+			}
+			x.FillReadiness = &DeviceFillReadiness{}
+			x.FillReadiness.UnmarshalProtoJSON(s.WithField("fill_readiness", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the DeviceStatus from JSON.
 func (x *DeviceStatus) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the DeviceFillReadiness message to JSON.
+func (x *DeviceFillReadiness) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.FillEnabled || s.HasField("fillEnabled") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("fillEnabled")
+		s.WriteBool(x.FillEnabled)
+	}
+	if x.MaxFillQueueDepth != 0 || s.HasField("maxFillQueueDepth") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("maxFillQueueDepth")
+		s.WriteUint32(x.MaxFillQueueDepth)
+	}
+	if x.ActiveWorkerQueueDepth != 0 || s.HasField("activeWorkerQueueDepth") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("activeWorkerQueueDepth")
+		s.WriteUint32(x.ActiveWorkerQueueDepth)
+	}
+	if x.InteractiveActive || s.HasField("interactiveActive") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("interactiveActive")
+		s.WriteBool(x.InteractiveActive)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the DeviceFillReadiness to JSON.
+func (x *DeviceFillReadiness) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the DeviceFillReadiness message from JSON.
+func (x *DeviceFillReadiness) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "fill_enabled", "fillEnabled":
+			s.AddField("fill_enabled")
+			x.FillEnabled = s.ReadBool()
+		case "max_fill_queue_depth", "maxFillQueueDepth":
+			s.AddField("max_fill_queue_depth")
+			x.MaxFillQueueDepth = s.ReadUint32()
+		case "active_worker_queue_depth", "activeWorkerQueueDepth":
+			s.AddField("active_worker_queue_depth")
+			x.ActiveWorkerQueueDepth = s.ReadUint32()
+		case "interactive_active", "interactiveActive":
+			s.AddField("interactive_active")
+			x.InteractiveActive = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the DeviceFillReadiness from JSON.
+func (x *DeviceFillReadiness) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -4353,6 +4544,16 @@ func (m *DeviceStatus) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.FillReadiness != nil {
+		size, err := m.FillReadiness.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x2a
+	}
 	if m.ObservedAt != nil {
 		size, err := m.ObservedAt.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -4375,6 +4576,58 @@ func (m *DeviceStatus) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	}
 	if m.Liveness != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Liveness))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *DeviceFillReadiness) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *DeviceFillReadiness) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *DeviceFillReadiness) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.InteractiveActive {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.InteractiveActive)
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.ActiveWorkerQueueDepth != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ActiveWorkerQueueDepth))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.MaxFillQueueDepth != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.MaxFillQueueDepth))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.FillEnabled {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.FillEnabled)
 		i--
 		dAtA[i] = 0x8
 	}
@@ -5494,6 +5747,24 @@ func (m *DeviceStatus) SizeVT() (n int) {
 		l = m.ObservedAt.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if m.FillReadiness != nil {
+		l = m.FillReadiness.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *DeviceFillReadiness) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.FillEnabled)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.MaxFillQueueDepth)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ActiveWorkerQueueDepth)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.InteractiveActive)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5904,10 +6175,43 @@ func (x *DeviceStatus) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "observed_at")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ObservedAt)
 	}
+	if x.FillReadiness != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "fill_readiness")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.FillReadiness)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *DeviceStatus) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *DeviceFillReadiness) MarshalProtoText() string {
+	if x == nil {
+		return "DeviceFillReadiness {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "DeviceFillReadiness")
+	if x.FillEnabled != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "fill_enabled")
+		protobuf_go_lite.TextWriteBool(&sb, x.FillEnabled)
+	}
+	if x.MaxFillQueueDepth != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "max_fill_queue_depth")
+		protobuf_go_lite.TextWriteUint(&sb, x.MaxFillQueueDepth)
+	}
+	if x.ActiveWorkerQueueDepth != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "active_worker_queue_depth")
+		protobuf_go_lite.TextWriteUint(&sb, x.ActiveWorkerQueueDepth)
+	}
+	if x.InteractiveActive != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "interactive_active")
+		protobuf_go_lite.TextWriteBool(&sb, x.InteractiveActive)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *DeviceFillReadiness) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -6635,6 +6939,102 @@ func (m *DeviceStatus) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FillReadiness", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.FillReadiness == nil {
+				m.FillReadiness = &DeviceFillReadiness{}
+			}
+			if err := m.FillReadiness.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *DeviceFillReadiness) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: DeviceFillReadiness: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: DeviceFillReadiness: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FillEnabled", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.FillEnabled = bool(v)
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MaxFillQueueDepth", wireType)
+			}
+			m.MaxFillQueueDepth = 0
+			m.MaxFillQueueDepth, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ActiveWorkerQueueDepth", wireType)
+			}
+			m.ActiveWorkerQueueDepth = 0
+			m.ActiveWorkerQueueDepth, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field InteractiveActive", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.InteractiveActive = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

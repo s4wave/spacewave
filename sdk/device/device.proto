@@ -122,6 +122,25 @@ message DeviceStatus {
   string error = 3;
   // ObservedAt is when the daemon observed this status.
   .google.protobuf.Timestamp observed_at = 4;
+  // FillReadiness summarizes daemon-authored background-fill eligibility and
+  // live host backpressure signals for Space schedulers.
+  DeviceFillReadiness fill_readiness = 5;
+}
+
+// DeviceFillReadiness summarizes daemon-authored background-fill eligibility
+// and live host backpressure signals for Space schedulers.
+message DeviceFillReadiness {
+  // FillEnabled mirrors the daemon-local DeviceFillPolicy.fill_enabled flag.
+  bool fill_enabled = 1;
+  // MaxFillQueueDepth is the effective queue depth limit before fill pauses.
+  // Zero uses DefaultMaxFillQueueDepth (2).
+  uint32 max_fill_queue_depth = 2;
+  // ActiveWorkerQueueDepth is the current count of running and queued Forge
+  // Worker jobs on this Device.
+  uint32 active_worker_queue_depth = 3;
+  // InteractiveActive reports whether a local interactive or display session is
+  // active on this Device, pausing background fill.
+  bool interactive_active = 4;
 }
 
 // DeviceCapability is a declared capability summary, not the capability owner.

@@ -391,6 +391,9 @@ type WorkerCapacity struct {
 	// record reserves only cards it offers. A DRAINING record may hold an id
 	// whose card left the host until its reservation credits it.
 	ReservedCardIds []string `protobuf:"bytes,15,rep,name=reserved_card_ids,json=reservedCardIds,proto3" json:"reservedCardIds,omitempty"`
+	// ActiveRuntimeReservations counts live non-placement runtime reservations
+	// currently debited on this Worker, maintained in O(1) on debit and credit.
+	ActiveRuntimeReservations uint32 `protobuf:"varint,16,opt,name=active_runtime_reservations,json=activeRuntimeReservations,proto3" json:"activeRuntimeReservations,omitempty"`
 }
 
 func (x *WorkerCapacity) Reset() {
@@ -502,6 +505,13 @@ func (x *WorkerCapacity) GetReservedCardIds() []string {
 		return x.ReservedCardIds
 	}
 	return nil
+}
+
+func (x *WorkerCapacity) GetActiveRuntimeReservations() uint32 {
+	if x != nil {
+		return x.ActiveRuntimeReservations
+	}
+	return 0
 }
 
 // Reservation records a generation-fenced capacity grant. Runtime custody
@@ -689,6 +699,7 @@ func (m *WorkerCapacity) CloneVT() *WorkerCapacity {
 	r.ClaimId = m.ClaimId
 	r.OwnerEpoch = m.OwnerEpoch
 	r.OwnerState = m.OwnerState
+	r.ActiveRuntimeReservations = m.ActiveRuntimeReservations
 	r.Backends = protobuf_go_lite.CloneSlice(m.Backends)
 	r.ObservedAt = protobuf_go_lite.CloneVTValue(m.ObservedAt)
 	r.OwnerLeaseExpiresAt = protobuf_go_lite.CloneVTValue(m.OwnerLeaseExpiresAt)
@@ -877,6 +888,9 @@ func (this *WorkerCapacity) EqualVT(that *WorkerCapacity) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualSlice(this.ReservedCardIds, that.ReservedCardIds) {
+		return false
+	}
+	if this.ActiveRuntimeReservations != that.ActiveRuntimeReservations {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1384,6 +1398,11 @@ func (x *WorkerCapacity) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("reservedCardIds")
 		s.WriteStringArray(x.ReservedCardIds)
 	}
+	if x.ActiveRuntimeReservations != 0 || s.HasField("activeRuntimeReservations") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("activeRuntimeReservations")
+		s.WriteUint32(x.ActiveRuntimeReservations)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1477,6 +1496,9 @@ func (x *WorkerCapacity) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				return
 			}
 			x.ReservedCardIds = s.ReadStringArray()
+		case "active_runtime_reservations", "activeRuntimeReservations":
+			s.AddField("active_runtime_reservations")
+			x.ActiveRuntimeReservations = s.ReadUint32()
 		}
 	})
 }
@@ -1836,6 +1858,13 @@ func (m *WorkerCapacity) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.ActiveRuntimeReservations != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ActiveRuntimeReservations))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x80
+	}
 	if len(m.ReservedCardIds) > 0 {
 		for iNdEx := len(m.ReservedCardIds) - 1; iNdEx >= 0; iNdEx-- {
 			i = protobuf_go_lite.EncodeString(dAtA, i, m.ReservedCardIds[iNdEx])
@@ -2123,6 +2152,7 @@ func (m *WorkerCapacity) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += protobuf_go_lite.SizeStringSlice(1, m.ReservedCardIds)
+	n += protobuf_go_lite.SizeVarintNonZero(2, m.ActiveRuntimeReservations)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2362,6 +2392,10 @@ func (x *WorkerCapacity) MarshalProtoText() string {
 			protobuf_go_lite.TextWriteString(&sb, v)
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.ActiveRuntimeReservations != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "active_runtime_reservations")
+		protobuf_go_lite.TextWriteUint(&sb, x.ActiveRuntimeReservations)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2896,6 +2930,15 @@ func (m *WorkerCapacity) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ReservedCardIds = append(m.ReservedCardIds, v)
+		case 16:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ActiveRuntimeReservations", wireType)
+			}
+			m.ActiveRuntimeReservations = 0
+			m.ActiveRuntimeReservations, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
