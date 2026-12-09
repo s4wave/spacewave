@@ -35,10 +35,16 @@ const (
 	keyIDEnv = "PACK_COPY_KEY_ID"
 	// keyEnv is the name of the variable holding the bucket's key.
 	keyEnv = "PACK_COPY_KEY"
+	// sourceKeyIDEnv holds the optional source S3/B2 key id (defaults to keyIDEnv).
+	sourceKeyIDEnv = "PACK_COPY_SOURCE_KEY_ID"
+	// sourceKeyEnv holds the optional source S3/B2 key (defaults to keyEnv).
+	sourceKeyEnv = "PACK_COPY_SOURCE_KEY"
 	// graphDir holds the graph stream under the target prefix.
 	graphDir = "graph/"
 	// defaultIndexTable is the table of a pack index file.
 	defaultIndexTable = "pack_index"
+	// defaultSourceRate is the default fixed low B2/S3 source request rate (req/s).
+	defaultSourceRate = 4.0
 )
 
 // Scratch file prefixes. Each view owns every key under its prefix.
@@ -84,6 +90,23 @@ type Args struct {
 	SFTPRoot string
 	// SourcePrefix starts the source's keys.
 	SourcePrefix string
+	// SourceBucket enables reading the source pack store from S3/B2 instead of SFTP.
+	SourceBucket string
+	// SourceEndpoint is the source S3/B2 endpoint (defaults to Endpoint).
+	SourceEndpoint string
+	// SourceRegion is the source S3/B2 region (defaults to Region).
+	SourceRegion string
+	// SourceRate caps source S3/B2 requests per second (stops on first 503 SlowDown).
+	SourceRate float64
+	// MeasureCache is the path to Step 0's work/measure.db SQLite cache, read first.
+	MeasureCache string
+	// PruneHeld prunes catch-up walks at any ref already placed in the target store.
+	PruneHeld bool
+	// OutputAccountStore is the path to the rebuilt SQLite account store populated
+	// with preserved h/priv and so/ rows and collector child lists.
+	OutputAccountStore string
+	// OutputAccountTable is the KV table name of OutputAccountStore.
+	OutputAccountTable string
 
 	// Bucket is the target bucket.
 	Bucket string
@@ -127,12 +150,20 @@ func (a *Args) storeFlags() []cli.Flag {
 		&cli.StringFlag{Name: "index-table", Usage: "table of both pack index files", Value: defaultIndexTable, Destination: &a.IndexTable},
 		&cli.IntFlag{Name: "width", Usage: "target packs indexed at once", Value: 2, Destination: &a.Width},
 		&cli.Uint64Flag{Name: "budget-bytes", Usage: "bytes the source may serve across runs; zero has no limit", Destination: &a.BudgetBytes},
-		&cli.StringFlag{Name: "sftp-addr", Usage: "source server's host:port", Destination: &a.SFTPAddr, Required: true},
-		&cli.StringFlag{Name: "sftp-user", Usage: "source login; the password comes from " + sftpPasswordEnv, Destination: &a.SFTPUser, Required: true},
-		&cli.StringFlag{Name: "sftp-host-key", Usage: "source server's host key line or SHA256 fingerprint", Destination: &a.SFTPHostKey, Required: true},
+		&cli.StringFlag{Name: "sftp-addr", Usage: "source server's host:port (when reading via SFTP)", Destination: &a.SFTPAddr},
+		&cli.StringFlag{Name: "sftp-user", Usage: "source login; the password comes from " + sftpPasswordEnv, Destination: &a.SFTPUser},
+		&cli.StringFlag{Name: "sftp-host-key", Usage: "source server's host key line or SHA256 fingerprint", Destination: &a.SFTPHostKey},
 		&cli.IntFlag{Name: "sftp-conns", Usage: "most SSH connections to the source at once, each carrying many reads", Value: 2, Destination: &a.SFTPConns},
-		&cli.StringFlag{Name: "sftp-root", Usage: "source directory holding the source prefix", Destination: &a.SFTPRoot, Required: true},
+		&cli.StringFlag{Name: "sftp-root", Usage: "source directory holding the source prefix", Destination: &a.SFTPRoot},
 		&cli.StringFlag{Name: "source-prefix", Usage: "key prefix of the source's packs", Destination: &a.SourcePrefix},
+		&cli.StringFlag{Name: "source-bucket", Usage: "source S3/B2 bucket (alternative to SFTP); credentials from " + sourceKeyIDEnv + "/" + sourceKeyEnv + " or " + keyIDEnv + "/" + keyEnv, Destination: &a.SourceBucket},
+		&cli.StringFlag{Name: "source-endpoint", Usage: "source S3/B2 endpoint (defaults to --endpoint)", Destination: &a.SourceEndpoint},
+		&cli.StringFlag{Name: "source-region", Usage: "source S3/B2 region (defaults to --region)", Destination: &a.SourceRegion},
+		&cli.Float64Flag{Name: "source-rate", Usage: "fixed max requests/sec to the source S3/B2 bucket (stops on first 503 SlowDown)", Value: defaultSourceRate, Destination: &a.SourceRate},
+		&cli.StringFlag{Name: "measure-cache", Usage: "Step 0 work/measure.db SQLite cache, resolved before any local snapshot or B2 read", Destination: &a.MeasureCache},
+		&cli.BoolFlag{Name: "prune-held", Usage: "prune catch-up walks at any ref already placed in the target store", Destination: &a.PruneHeld},
+		&cli.StringFlag{Name: "output-account-store", Usage: "output SQLite account store to populate with preserved h/priv, so/ rows and collector child lists", Destination: &a.OutputAccountStore},
+		&cli.StringFlag{Name: "output-account-table", Usage: "KV table of --output-account-store", Value: "kv", Destination: &a.OutputAccountTable},
 		&cli.StringFlag{Name: "bucket", Usage: "target bucket; the key comes from " + keyIDEnv + " and " + keyEnv, Destination: &a.Bucket, Required: true},
 		&cli.StringFlag{Name: "endpoint", Usage: "target S3 endpoint", Value: "https://s3.us-east-005.backblazeb2.com", Destination: &a.Endpoint},
 		&cli.StringFlag{Name: "region", Usage: "target S3 region", Value: "us-east-005", Destination: &a.Region},
@@ -166,14 +197,20 @@ type run struct {
 	targetIndex store_kvtx_sqlite.Store
 	// meter counts the source's bytes.
 	meter *packcopy.Meter
-	// sftp reaches the source.
+	// sftp reaches the source when using SFTP.
 	sftp *block_store_sftp.Client
+	// sourceObjects reaches the source bucket when using S3/B2.
+	sourceObjects *block_store_s3.Client
+	// sourceLimiter rate-limits and latches on 503 SlowDown for S3/B2 sources.
+	sourceLimiter *packcopy.RateLimitedObjectStore
 	// objects reaches the target bucket.
 	objects *block_store_s3.Client
 	// source is the source's pack store.
 	source *block_store_s3.PackStore
 	// target is the target's pack store.
 	target *block_store_s3.PackStore
+	// outputAccount is the optional rebuilt SQLite account store.
+	outputAccount store_kvtx_sqlite.Store
 }
 
 // open opens the scratch file, both index files and both stores.
@@ -208,36 +245,7 @@ func (a *Args) open(ctx context.Context) (_ *run, rerr error) {
 	}
 	indexPrefix := block_store_s3.PackIndexPrefix(a.StoreID)
 
-	// Reach the source within its connection cap and byte budget.
-	r.sftp, err = block_store_sftp.NewClient(block_store_sftp.Config{
-		Addr:     a.SFTPAddr,
-		User:     a.SFTPUser,
-		Password: os.Getenv(sftpPasswordEnv),
-		HostKey:  a.SFTPHostKey,
-		Conns:    a.SFTPConns,
-	})
-	if err != nil {
-		return nil, err
-	}
-	used, err := readUsed(r.scratch)
-	if err != nil {
-		return nil, err
-	}
-	r.meter = packcopy.NewMeter(r.sftp, a.BudgetBytes, used)
-
-	// The source reads its blocks from the index alone: a listing of every
-	// pack over two connections would cost hours, and each pass takes a fresh
-	// copy of the index, which lists the packs written since the last pass.
-	r.source = block_store_s3.NewPackStore(r.le, r.meter, a.SFTPRoot, a.SourcePrefix, &block_store_s3.PackStoreOptions{
-		KeepPacks:  true,
-		Index:      kvtx_prefixer.NewPrefixer(r.sourceIndex, indexPrefix),
-		SoleWriter: true,
-		// A read over SFTP pays for bytes, not requests: fetch only the block.
-		ExactReads: true,
-	})
-
-	// Reach the target. Tail merges stay off: they delete a pack, and a proof
-	// must keep meaning its blocks are durable.
+	// Reach the target bucket first so S3/B2 source can share credentials/defaults.
 	keyID, key := os.Getenv(keyIDEnv), os.Getenv(keyEnv)
 	if keyID == "" || key == "" {
 		return nil, errors.Errorf("set %s and %s", keyIDEnv, keyEnv)
@@ -252,12 +260,78 @@ func (a *Args) open(ctx context.Context) (_ *run, rerr error) {
 	if err != nil {
 		return nil, err
 	}
+
+	// Reach the source: B2/S3 (rate-limited, stopping on first 503 SlowDown)
+	// or SFTP, within its byte budget.
+	used, err := readUsed(r.scratch)
+	if err != nil {
+		return nil, err
+	}
+	var sourceBucket string
+	var sourceStore block_store_s3.ObjectStore
+	switch {
+	case a.SourceBucket != "":
+		srcKeyID := cmp.Or(os.Getenv(sourceKeyIDEnv), keyID)
+		srcKey := cmp.Or(os.Getenv(sourceKeyEnv), key)
+		srcEndpointRaw := cmp.Or(a.SourceEndpoint, a.Endpoint)
+		srcEndpoint, srcInsecure := strings.CutPrefix(srcEndpointRaw, "http://")
+		r.sourceObjects, err = block_store_s3.BuildClient(&block_store_s3.ClientConfig{
+			Endpoint:    strings.TrimPrefix(srcEndpoint, "https://"),
+			Region:      cmp.Or(a.SourceRegion, a.Region),
+			DisableSsl:  srcInsecure,
+			Credentials: &block_store_s3.Credentials{AccessKeyId: srcKeyID, SecretAccessKey: srcKey},
+		})
+		if err != nil {
+			return nil, errors.Wrap(err, "build source s3 client")
+		}
+		r.sourceLimiter = packcopy.NewRateLimitedObjectStore(r.sourceObjects, a.SourceRate)
+		sourceStore = r.sourceLimiter
+		sourceBucket = a.SourceBucket
+	case a.SFTPAddr != "":
+		r.sftp, err = block_store_sftp.NewClient(block_store_sftp.Config{
+			Addr:     a.SFTPAddr,
+			User:     a.SFTPUser,
+			Password: os.Getenv(sftpPasswordEnv),
+			HostKey:  a.SFTPHostKey,
+			Conns:    a.SFTPConns,
+		})
+		if err != nil {
+			return nil, err
+		}
+		sourceStore = r.sftp
+		sourceBucket = a.SFTPRoot
+	default:
+		return nil, errors.New("specify either --source-bucket (S3/B2) or --sftp-addr (SFTP)")
+	}
+	r.meter = packcopy.NewMeter(sourceStore, a.BudgetBytes, used)
+
+	// The source reads its blocks from the index alone: a listing of every
+	// pack would cost hours, and each pass takes a fresh copy of the index.
+	r.source = block_store_s3.NewPackStore(r.le, r.meter, sourceBucket, a.SourcePrefix, &block_store_s3.PackStoreOptions{
+		KeepPacks:  true,
+		Index:      kvtx_prefixer.NewPrefixer(r.sourceIndex, indexPrefix),
+		SoleWriter: true,
+		// Fetch only the requested block bytes.
+		ExactReads: true,
+	})
+
+	// Reach the target. Tail merges stay off: they delete a pack, and a proof
+	// must keep meaning its blocks are durable.
 	r.target = block_store_s3.NewPackStore(r.le, r.objects, a.Bucket, a.TargetPrefix, &block_store_s3.PackStoreOptions{
 		KeepPacks:    true,
 		Index:        kvtx_prefixer.NewPrefixer(r.targetIndex, indexPrefix),
 		SoleWriter:   true,
 		MaxPackBytes: a.PackMiB << 20,
 	})
+
+	// Open the optional rebuilt SQLite account store.
+	if a.OutputAccountStore != "" {
+		acctTable := cmp.Or(a.OutputAccountTable, "kv")
+		acctPragmas := store_kvtx_sqlite.Pragmas{Sync: store_kvtx_sqlite.SyncFull, WithoutRowID: true}
+		if r.outputAccount, err = store_kvtx_sqlite.OpenWithPragmas(ctx, a.OutputAccountStore, acctTable, acctPragmas); err != nil {
+			return nil, errors.Wrap(err, "open --output-account-store")
+		}
+	}
 	return r, nil
 }
 
@@ -273,7 +347,7 @@ func (r *run) close() {
 	if r.sftp != nil {
 		r.sftp.Close()
 	}
-	for _, index := range []store_kvtx_sqlite.Store{r.targetIndex, r.sourceIndex} {
+	for _, index := range []store_kvtx_sqlite.Store{r.targetIndex, r.sourceIndex, r.outputAccount} {
 		if index != nil {
 			_ = index.Close()
 		}
@@ -324,12 +398,32 @@ func (a *Args) runCopy(*cli.Context) error {
 		}
 	}
 
-	// Build the sources: the packs, then what production answered.
+	// Write target packs in default-on graph order (writer.PackGraph).
+	block_store_s3.SetPackGraphOrder(true)
+
+	// Build the sources in cache-first order: measure.db cache, local Volume
+	// snapshots, remote packs (B2/S3 or SFTP), frames, then archive peers.
 	sources, closeSources, err := a.openSources(ctx, r)
 	if err != nil {
 		return err
 	}
 	defer closeSources()
+
+	// Preserve h/priv and so/ rows into the rebuilt SQLite account store.
+	if r.outputAccount != nil {
+		if files := a.Volume.files.Value(); len(files) > 0 {
+			srcAcct, closeSrcAcct, err := a.Volume.openFile(ctx, files[0])
+			if err != nil {
+				return errors.Wrap(err, "open account snapshot for h/priv and so/ preservation")
+			}
+			preserved, perr := packcopy.PreserveAccountRows(ctx, srcAcct, r.outputAccount)
+			_ = closeSrcAcct()
+			if perr != nil {
+				return perr
+			}
+			r.le.WithField("rows", preserved).Info("preserved h/priv and so/ rows into output account store")
+		}
+	}
 
 	// Write the holes list afresh: it records what this pass could not serve.
 	holes, err := os.Create(a.Holes)
@@ -344,16 +438,26 @@ func (a *Args) runCopy(*cli.Context) error {
 		return err
 	}
 
+	// Populate collector child lists in the output account store as packs commit.
+	var onCommitted func(context.Context, []*block.PutBatchEntry) error
+	if r.outputAccount != nil {
+		onCommitted = func(ctx context.Context, batch []*block.PutBatchEntry) error {
+			return packcopy.RecordChildLists(ctx, r.outputAccount, batch)
+		}
+	}
+
 	// Run the pass, saving the byte count with each pack.
 	result, err := packcopy.Copy(ctx, &packcopy.Options{
-		Roots:   roots,
-		Target:  r.target,
-		Sources: sources,
-		Proofs:  kvtx_prefixer.NewPrefixer(r.scratch, proofsPrefix),
-		Graph:   packcopy.NewGraphStream(r.objects, a.Bucket, a.TargetPrefix+graphDir),
-		Holes:   writeHole,
-		Reads:   a.Reads,
-		Uploads: a.Uploads,
+		Roots:       roots,
+		Target:      r.target,
+		Sources:     sources,
+		Proofs:      kvtx_prefixer.NewPrefixer(r.scratch, proofsPrefix),
+		Graph:       packcopy.NewGraphStream(r.objects, a.Bucket, a.TargetPrefix+graphDir),
+		Holes:       writeHole,
+		Reads:       a.Reads,
+		Uploads:     a.Uploads,
+		PruneHeld:   a.PruneHeld,
+		OnCommitted: onCommitted,
 		Progress: func(p packcopy.Result) {
 			if werr := writeUsed(r.scratch, r.meter.Used()); werr != nil {
 				r.le.WithError(werr).Warn("save source byte count")
@@ -370,26 +474,48 @@ func (a *Args) runCopy(*cli.Context) error {
 	return err
 }
 
-// openSources builds the source list and the function that closes it: the
-// Volume files, the packs, the pulled blocks, then the archive peers.
+// openSources builds the source list in cache-first order and the function
+// that closes it: Step 0's measure.db cache, the local Volume snapshots, the
+// remote packs (B2/S3 or SFTP), the pulled blocks, then the archive peers.
 func (a *Args) openSources(ctx context.Context, r *run) ([]packcopy.Source, func(), error) {
-	// Open the Volume files, which answer first.
-	sources, closeVolumes, err := a.Volume.open(ctx)
-	if err != nil {
-		return nil, nil, err
+	// Open Step 0's measure.db cache first so cached blocks never hit B2.
+	var sources []packcopy.Source
+	var measureCache *packcopy.MeasureCacheSource
+	if a.MeasureCache != "" {
+		var err error
+		measureCache, err = packcopy.OpenMeasureCache(ctx, a.MeasureCache)
+		if err != nil {
+			return nil, nil, err
+		}
+		sources = append(sources, measureCache)
+	}
+	closeCache := func() {
+		if measureCache != nil {
+			_ = measureCache.Close()
+		}
 	}
 
-	// Mark the listed blocks in the packs.
+	// Open the local Volume account-store snapshots next.
+	volSources, closeVolumes, err := a.Volume.open(ctx)
+	if err != nil {
+		closeCache()
+		return nil, nil, err
+	}
+	sources = append(sources, volSources...)
+
+	// Mark the listed blocks in the remote packs (B2/S3 or SFTP).
 	var packs packcopy.Source = r.source
 	if a.UnknownRefs != "" {
 		list, err := os.Open(a.UnknownRefs)
 		if err != nil {
 			closeVolumes()
+			closeCache()
 			return nil, nil, err
 		}
 		defer list.Close()
 		if packs, err = packcopy.NewUnknownRefs(r.source, list); err != nil {
 			closeVolumes()
+			closeCache()
 			return nil, nil, err
 		}
 	}
@@ -399,6 +525,7 @@ func (a *Args) openSources(ctx context.Context, r *run) ([]packcopy.Source, func
 	frames, err := packcopy.OpenFrameStore(a.Frames.Value())
 	if err != nil {
 		closeVolumes()
+		closeCache()
 		return nil, nil, err
 	}
 	sources = append(sources, frames)
@@ -408,6 +535,7 @@ func (a *Args) openSources(ctx context.Context, r *run) ([]packcopy.Source, func
 	if err != nil {
 		frames.Close()
 		closeVolumes()
+		closeCache()
 		return nil, nil, err
 	}
 	sources = append(sources, archives...)
@@ -415,6 +543,7 @@ func (a *Args) openSources(ctx context.Context, r *run) ([]packcopy.Source, func
 		closeArchives()
 		frames.Close()
 		closeVolumes()
+		closeCache()
 	}, nil
 }
 

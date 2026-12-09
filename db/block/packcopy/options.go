@@ -1,6 +1,8 @@
 package packcopy
 
 import (
+	"context"
+
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/kvtx"
 )
@@ -39,4 +41,12 @@ type Options struct {
 	// block comes from a source, which needs no request to the bucket, and a
 	// held block no source serves is a missing hole.
 	ReadTarget bool
+	// PruneHeld prunes the walk immediately at any ref already placed in the
+	// target store (Target.LocateBlocks returns true), for catch-up walks
+	// from newer HEAD snapshots whose shared subtrees are already durable.
+	PruneHeld bool
+	// OnCommitted is called after each pack is durable in Target and before
+	// its proofs commit, e.g. to record collector child lists in the output
+	// SQLite account store.
+	OnCommitted func(ctx context.Context, batch []*block.PutBatchEntry) error
 }

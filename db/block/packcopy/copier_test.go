@@ -5,11 +5,15 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,6 +23,8 @@ import (
 	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/db/packfile"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
+	store_kvtx_sqlite "github.com/s4wave/spacewave/db/store/kvtx/sqlite"
+	volume_kvtx "github.com/s4wave/spacewave/db/volume/common/kvtx"
 	"github.com/sirupsen/logrus"
 )
 
@@ -339,5 +345,303 @@ func TestCopyRunThrough(t *testing.T) {
 	}
 	if _, reason, stop := readFrom(ctx, metered, root.ref); stop == nil {
 		t.Fatalf("spent budget became a hole: %q", reason)
+	}
+}
+
+// buildTestMeasureDB creates a work/measure.db-shaped SQLite database with
+// cache(ref, data) and edges(child, parent) rows for blocks.
+func buildTestMeasureDB(t *testing.T, blocks ...*testBlock) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "measure.db")
+	st, err := store_kvtx_sqlite.OpenWithPragmas(t.Context(), path, "scratch", store_kvtx_sqlite.Pragmas{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	db := st.GetDB()
+	if _, err := db.Exec(`CREATE TABLE cache(ref TEXT PRIMARY KEY, data BLOB NOT NULL);
+CREATE TABLE edges(child TEXT NOT NULL, parent TEXT NOT NULL, PRIMARY KEY(child, parent));`); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range blocks {
+		raw, err := block.EncodeBlockObject(b.data, b.refs, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec("INSERT INTO cache(ref, data) VALUES(?, ?)", b.ref.MarshalString(), raw); err != nil {
+			t.Fatal(err)
+		}
+		for _, child := range b.refs {
+			if _, err := db.Exec("INSERT INTO edges(child, parent) VALUES(?, ?)", child.MarshalString(), b.ref.MarshalString()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return path
+}
+
+// TestCacheFirstMeasureDBAndZeroB2Reads verifies that blocks present in Step
+// 0's work/measure.db cache are served without touching the B2/S3 source, and
+// written in graph order under world/v3/hyperline-world/packs/.
+func TestCacheFirstMeasureDBAndZeroB2Reads(t *testing.T) {
+	ctx := t.Context()
+	le := logrus.NewEntry(logrus.New())
+	block_store_s3.SetPackGraphOrder(true)
+
+	leaf := newTestBlock(t, "leaf-block")
+	mid := newTestBlock(t, "mid-block", leaf)
+	root := newTestBlock(t, "root-block", mid)
+
+	// Populate measure.db with all 3 blocks.
+	measurePath := buildTestMeasureDB(t, root, mid, leaf)
+	cacheSrc, err := OpenMeasureCache(ctx, measurePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cacheSrc.Close()
+
+	// Wrap a remote B2/S3 source in RateLimitedObjectStore to prove zero GETs hit it.
+	_, client := s3test.New(t)
+	limiter := NewRateLimitedObjectStore(client, 10)
+	remoteSrc := block_store_s3.NewPackStore(le, limiter, s3test.BucketName, "src/", &block_store_s3.PackStoreOptions{
+		KeepPacks: true,
+		Index:     store_kvtx_inmem.NewStore(),
+	})
+	defer remoteSrc.Close()
+
+	targetPrefix := "world/v3/hyperline-world/packs/"
+	target := block_store_s3.NewPackStore(le, client, s3test.BucketName, targetPrefix, &block_store_s3.PackStoreOptions{
+		KeepPacks:  true,
+		Index:      store_kvtx_inmem.NewStore(),
+		SoleWriter: true,
+	})
+	defer target.Close()
+
+	result, err := Copy(ctx, &Options{
+		Roots:   []*block.BlockRef{root.ref},
+		Target:  target,
+		Sources: []Source{cacheSrc, remoteSrc},
+		Proofs:  store_kvtx_inmem.NewStore(),
+		Holes:   func(*block.BlockRef, string) error { return nil },
+	})
+	if err != nil || !result.Complete {
+		t.Fatalf("cache-first copy failed: res=%+v err=%v", result, err)
+	}
+	if cacheSrc.Hits() != 3 {
+		t.Fatalf("measure cache hits = %d, want 3", cacheSrc.Hits())
+	}
+	if limiter.Requests() != 0 {
+		t.Fatalf("B2/S3 source received %d requests, want 0", limiter.Requests())
+	}
+
+	// Verify all 3 blocks are readable from the target store under world/v3/.
+	for _, b := range []*testBlock{root, mid, leaf} {
+		sb, err := target.GetStoredBlock(ctx, b.ref)
+		if err != nil || sb == nil || !bytes.Equal(sb.Data, b.data) {
+			t.Fatalf("target missing block %q: sb=%v err=%v", b.data, sb, err)
+		}
+	}
+}
+
+// slowDownObjectStore returns HTTP 503 SlowDown on the failAt-th request.
+type slowDownObjectStore struct {
+	block_store_s3.ObjectStore
+	failAt int32
+	calls  atomic.Int32
+}
+
+func (s *slowDownObjectStore) GetObject(ctx context.Context, bucket, key string) (io.ReadCloser, error) {
+	if s.calls.Add(1) >= s.failAt {
+		return nil, &block_store_s3.StatusError{Method: "GET", Bucket: bucket, Key: key, StatusCode: http.StatusServiceUnavailable, Code: "SlowDown"}
+	}
+	return s.ObjectStore.GetObject(ctx, bucket, key)
+}
+
+func (s *slowDownObjectStore) GetObjectRange(ctx context.Context, bucket, key string, off int64, length int) ([]byte, error) {
+	if s.calls.Add(1) >= s.failAt {
+		return nil, &block_store_s3.StatusError{Method: "GET", Bucket: bucket, Key: key, StatusCode: http.StatusServiceUnavailable, Code: "SlowDown"}
+	}
+	return s.ObjectStore.GetObjectRange(ctx, bucket, key, off, length)
+}
+
+// TestRateLimitedSourceStopsOnFirstSlowDown verifies RateLimitedObjectStore
+// latches on the first HTTP 503 SlowDown and stops Copy immediately.
+func TestRateLimitedSourceStopsOnFirstSlowDown(t *testing.T) {
+	ctx := t.Context()
+	_, client := s3test.New(t)
+	inner := &slowDownObjectStore{ObjectStore: client, failAt: 1}
+	limiter := NewRateLimitedObjectStore(inner, 0)
+
+	// First request hits 503 SlowDown and latches.
+	_, err := limiter.GetObjectRange(ctx, s3test.BucketName, "packs/p1", 0, 10)
+	if !errors.Is(err, ErrSlowDown) {
+		t.Fatalf("first 503 err = %v, want ErrSlowDown", err)
+	}
+	if !limiter.SlowedDown() {
+		t.Fatal("limiter did not latch SlowedDown")
+	}
+
+	// Second request fails immediately without hitting the underlying store.
+	before := inner.calls.Load()
+	_, err = limiter.GetObjectRange(ctx, s3test.BucketName, "packs/p2", 0, 10)
+	if !errors.Is(err, ErrSlowDown) {
+		t.Fatalf("second call err = %v, want ErrSlowDown", err)
+	}
+	if inner.calls.Load() != before {
+		t.Fatalf("latched limiter still called underlying store: %d -> %d", before, inner.calls.Load())
+	}
+
+	// readFrom treats ErrSlowDown as a fatal walk stop, never as a hole.
+	le := logrus.NewEntry(logrus.New())
+	srcStore := block_store_s3.NewPackStore(le, limiter, s3test.BucketName, "src/", &block_store_s3.PackStoreOptions{KeepPacks: true})
+	defer srcStore.Close()
+	b := newTestBlock(t, "x")
+	if _, reason, stop := readFrom(ctx, srcStore, b.ref); !errors.Is(stop, ErrSlowDown) {
+		t.Fatalf("readFrom on SlowDown = reason=%q stop=%v, want ErrSlowDown", reason, stop)
+	}
+}
+
+// countingSource counts reads per block ref for catch-up pruning verification.
+type countingSource struct {
+	blocks map[string]*block.StoredBlock
+	mtx    sync.Mutex
+	reads  map[string]int
+}
+
+func (s *countingSource) GetStoredBlock(_ context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
+	k := ref.MarshalString()
+	s.mtx.Lock()
+	if s.reads == nil {
+		s.reads = make(map[string]int)
+	}
+	s.reads[k]++
+	s.mtx.Unlock()
+	return s.blocks[k], nil
+}
+
+// TestCatchUpPrunesHeldAndBuildsAccountStore verifies catch-up walks prune at
+// any ref already present in the target store, preserve h/priv and so/ rows,
+// and populate collector child lists in the output SQLite account store.
+func TestCatchUpPrunesHeldAndBuildsAccountStore(t *testing.T) {
+	ctx := t.Context()
+	le := logrus.NewEntry(logrus.New())
+
+	// Build two HEAD graphs sharing a subtree:
+	// H0: root0 -> shared -> leaf
+	// H1: root1 -> [shared, newLeaf]
+	leaf := newTestBlock(t, "leaf")
+	shared := newTestBlock(t, "shared", leaf)
+	root0 := newTestBlock(t, "root0", shared)
+	newLeaf := newTestBlock(t, "newLeaf")
+	root1 := newTestBlock(t, "root1", shared, newLeaf)
+
+	allBlocks := []*testBlock{leaf, shared, root0, newLeaf, root1}
+	srcMap := make(map[string]*block.StoredBlock, len(allBlocks))
+	for _, b := range allBlocks {
+		srcMap[b.ref.MarshalString()] = &block.StoredBlock{
+			Data:       b.data,
+			Refs:       b.refs,
+			RefsSource: block.RefsAsserted,
+		}
+	}
+
+	// Seed a source SQLite account store with h/priv, so/, and unrelated rows.
+	srcAcct, err := store_kvtx_sqlite.OpenWithPragmas(ctx, filepath.Join(t.TempDir(), "src-acct.db"), "kv", store_kvtx_sqlite.Pragmas{WithoutRowID: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srcAcct.Close()
+	err = kvtx.RunTransaction(ctx, true, func(ctx context.Context) (kvtx.Tx, error) {
+		return srcAcct.NewTransaction(ctx, true)
+	}, func(ctx context.Context, tx kvtx.Tx) error {
+		if err := tx.Set(ctx, []byte("h/priv/identity"), []byte("secret-key")); err != nil {
+			return err
+		}
+		if err := tx.Set(ctx, []byte("so/world/head"), []byte("head-val")); err != nil {
+			return err
+		}
+		return tx.Set(ctx, []byte("other/skip"), []byte("ignored"))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Open the rebuilt output SQLite account store and preserve h/priv + so/.
+	dstAcct, err := store_kvtx_sqlite.OpenWithPragmas(ctx, filepath.Join(t.TempDir(), "dst-acct.db"), "kv", store_kvtx_sqlite.Pragmas{WithoutRowID: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dstAcct.Close()
+	preserved, err := PreserveAccountRows(ctx, srcAcct, dstAcct)
+	if err != nil || preserved != 2 {
+		t.Fatalf("PreserveAccountRows = %d, %v; want 2", preserved, err)
+	}
+
+	_, client := s3test.New(t)
+	target := block_store_s3.NewPackStore(le, client, s3test.BucketName, "world/v3/hyperline-world/packs/", &block_store_s3.PackStoreOptions{
+		KeepPacks:  true,
+		Index:      store_kvtx_inmem.NewStore(),
+		SoleWriter: true,
+	})
+	defer target.Close()
+
+	// Pass 1 (H0): copy root0 -> shared -> leaf and record child lists.
+	src1 := &countingSource{blocks: srcMap}
+	res1, err := Copy(ctx, &Options{
+		Roots:     []*block.BlockRef{root0.ref},
+		Target:    target,
+		Sources:   []Source{src1},
+		Proofs:    store_kvtx_inmem.NewStore(),
+		Holes:     func(*block.BlockRef, string) error { return nil },
+		PruneHeld: true,
+		OnCommitted: func(ctx context.Context, batch []*block.PutBatchEntry) error {
+			return RecordChildLists(ctx, dstAcct, batch)
+		},
+	})
+	if err != nil || !res1.Complete || res1.Written != 3 {
+		t.Fatalf("H0 pass failed: res=%+v err=%v", res1, err)
+	}
+
+	// Pass 2 (catch-up from H1 with fresh proofs): must prune at shared!
+	src2 := &countingSource{blocks: srcMap}
+	res2, err := Copy(ctx, &Options{
+		Roots:     []*block.BlockRef{root1.ref},
+		Target:    target,
+		Sources:   []Source{src2},
+		Proofs:    store_kvtx_inmem.NewStore(),
+		Holes:     func(*block.BlockRef, string) error { return nil },
+		PruneHeld: true,
+		OnCommitted: func(ctx context.Context, batch []*block.PutBatchEntry) error {
+			return RecordChildLists(ctx, dstAcct, batch)
+		},
+	})
+	if err != nil || !res2.Complete || res2.Written != 2 {
+		t.Fatalf("H1 catch-up failed: res=%+v err=%v", res2, err)
+	}
+	if src2.reads[shared.ref.MarshalString()] != 0 || src2.reads[leaf.ref.MarshalString()] != 0 {
+		t.Fatalf("catch-up did not prune held subtree: reads=%v", src2.reads)
+	}
+
+	// Verify h/priv and so/ rows were preserved and collector child lists are populated.
+	rtx, err := dstAcct.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rtx.Discard()
+	if v, ok, err := rtx.Get(ctx, []byte("h/priv/identity")); err != nil || !ok || string(v) != "secret-key" {
+		t.Fatalf("h/priv/identity = %q, %v, %v", v, ok, err)
+	}
+	if v, ok, err := rtx.Get(ctx, []byte("so/world/head")); err != nil || !ok || string(v) != "head-val" {
+		t.Fatalf("so/world/head = %q, %v, %v", v, ok, err)
+	}
+	if _, ok, err := rtx.Get(ctx, []byte("other/skip")); err != nil || ok {
+		t.Fatalf("other/skip should not be copied: ok=%v err=%v", ok, err)
+	}
+	rec := volume_kvtx.OpenRecords(rtx)
+	for _, b := range allBlocks {
+		kids, src, err := rec.GetChildList(ctx, b.ref)
+		if err != nil || src != block.RefsAsserted || len(kids) != len(b.refs) {
+			t.Fatalf("child list for %q: len=%d src=%v err=%v; want %d RefsAsserted", b.data, len(kids), src, err, len(b.refs))
+		}
 	}
 }

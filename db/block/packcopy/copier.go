@@ -339,7 +339,7 @@ func readFrom(ctx context.Context, src Source, ref *block.BlockRef) (*block.Stor
 	if ctx.Err() != nil {
 		return nil, "", context.Cause(ctx)
 	}
-	if errors.Is(err, ErrBudget) {
+	if errors.Is(err, ErrBudget) || errors.Is(err, ErrSlowDown) {
 		return nil, "", err
 	}
 	if block.IsNotAvailable(err) {
@@ -523,7 +523,10 @@ func (c *copier) enqueue(ctx context.Context, nodes []*node) ([]*node, error) {
 	// Split the nodes.
 	var skipped []*node
 	for i, n := range nodes {
-		if proven[i] {
+		if proven[i] || (c.opts.PruneHeld && held[i]) {
+			if !proven[i] {
+				c.count(func(r *Result) { r.Held++ })
+			}
 			delete(c.nodes, n.ref.MarshalString())
 			skipped = append(skipped, n)
 			continue
@@ -657,6 +660,13 @@ func (c *copier) upload(ctx context.Context, f *flush) error {
 
 // commitProofs commits the proofs of a durable flush and reports it.
 func (c *copier) commitProofs(ctx context.Context, f *flush) error {
+	// Run the post-commit hook (e.g. collector child lists) before proofs commit.
+	if c.opts.OnCommitted != nil && len(f.batch) != 0 {
+		if err := c.opts.OnCommitted(ctx, f.batch); err != nil {
+			return errors.Wrap(err, "commit batch hook")
+		}
+	}
+
 	// Commit the proofs in one transaction.
 	if len(f.proofs) != 0 {
 		tx, err := c.opts.Proofs.NewTransaction(ctx, true)
