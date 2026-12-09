@@ -3733,3 +3733,65 @@ export const MoveSpaceStorageResponse: MessageType<MoveSpaceStorageResponse> =
       [6, 'upload_error', 9],
     ],
   )
+
+/**
+ * SetDisplayNameRequest updates the account's friendly display name.
+ *
+ * @generated from message s4wave.session.SetDisplayNameRequest
+ */
+export interface SetDisplayNameRequest {
+  /**
+   * DisplayName is the new display name stored in AccountSettings.
+   */
+  displayName?: string
+}
+
+export const SetDisplayNameRequest: MessageType<SetDisplayNameRequest> =
+  /* @__PURE__ */ createMessageType<SetDisplayNameRequest>(
+    's4wave.session.SetDisplayNameRequest',
+    () => [[1, 'display_name', 9]],
+  )
+
+/**
+ * SetDisplayNameResponse acknowledges SetDisplayName.
+ *
+ * @generated from message s4wave.session.SetDisplayNameResponse
+ */
+export interface SetDisplayNameResponse {}
+
+export const SetDisplayNameResponse: MessageType<SetDisplayNameResponse> =
+  /* @__PURE__ */ createMessageType<SetDisplayNameResponse>(
+    's4wave.session.SetDisplayNameResponse',
+    () => [],
+  )
+
+/**
+ * WatchDisplayNameRequest subscribes to the account's display name.
+ *
+ * @generated from message s4wave.session.WatchDisplayNameRequest
+ */
+export interface WatchDisplayNameRequest {}
+
+export const WatchDisplayNameRequest: MessageType<WatchDisplayNameRequest> =
+  /* @__PURE__ */ createMessageType<WatchDisplayNameRequest>(
+    's4wave.session.WatchDisplayNameRequest',
+    () => [],
+  )
+
+/**
+ * WatchDisplayNameResponse reports the account's current display name.
+ *
+ * @generated from message s4wave.session.WatchDisplayNameResponse
+ */
+export interface WatchDisplayNameResponse {
+  /**
+   * DisplayName is the current friendly display name in AccountSettings.
+   */
+  displayName?: string
+}
+
+export const WatchDisplayNameResponse: MessageType<WatchDisplayNameResponse> =
+  /* @__PURE__ */ createMessageType<WatchDisplayNameResponse>(
+    's4wave.session.WatchDisplayNameResponse',
+    () => [[1, 'display_name', 9]],
+  )

@@ -34,7 +34,10 @@ import {
   MountSharedObjectRequest,
   MoveSpaceStorageResponse,
   RevokeSpaceInviteResponse,
+  SetDisplayNameResponse,
   StartTransferRequest,
+  WatchDisplayNameRequest,
+  WatchDisplayNameResponse,
   WatchLockStateRequest,
   WatchLockStateResponse,
   WatchPairedDevicesResponse,
@@ -613,5 +616,21 @@ export class Session extends Resource {
       { answerPayload },
       abortSignal,
     )
+  }
+
+  // setDisplayName updates the account's friendly display name in AccountSettings.
+  public async setDisplayName(
+    displayName: string,
+    abortSignal?: AbortSignal,
+  ): Promise<SetDisplayNameResponse> {
+    return await this.service.SetDisplayName({ displayName }, abortSignal)
+  }
+
+  // watchDisplayName streams the account's friendly display name from AccountSettings.
+  public watchDisplayName(
+    request: WatchDisplayNameRequest = {},
+    abortSignal?: AbortSignal,
+  ): AsyncIterable<WatchDisplayNameResponse> {
+    return this.service.WatchDisplayName(request, abortSignal)
   }
 }

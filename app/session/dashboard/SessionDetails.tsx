@@ -31,9 +31,9 @@ import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 import {
-  WatchLocalDisplayNameRequest,
-  WatchLocalDisplayNameResponse,
-} from '@s4wave/sdk/session/local-session.pb.js'
+  WatchDisplayNameRequest,
+  WatchDisplayNameResponse,
+} from '@s4wave/sdk/session/session.pb.js'
 
 import { AccountDashboardStateProvider } from './AccountDashboardStateContext.js'
 import { AuthMethodsSection } from './AuthMethodsSection.js'
@@ -97,24 +97,21 @@ function describeSessionHeader(
   }
 }
 
-// useLocalDisplayName watches the local provider's display name. The display
-// name is undefined for cloud sessions or before the first value arrives.
-function useLocalDisplayName(
+// useAccountDisplayName watches the account's friendly display name across both
+// local and cloud providers.
+function useAccountDisplayName(
   session: Session | null | undefined,
-  isLocal: boolean,
 ): string | undefined {
-  const request = useMemo<WatchLocalDisplayNameRequest>(() => ({}), [])
+  const request = useMemo<WatchDisplayNameRequest>(() => ({}), [])
   const response = useWatchStateRpc(
     useCallback(
-      (req: WatchLocalDisplayNameRequest, signal: AbortSignal) =>
-        isLocal && session
-          ? session.localProvider.watchDisplayName(req, signal)
-          : null,
-      [isLocal, session],
+      (req: WatchDisplayNameRequest, signal: AbortSignal) =>
+        session ? session.watchDisplayName(req, signal) : null,
+      [session],
     ),
     request,
-    WatchLocalDisplayNameRequest.equals,
-    WatchLocalDisplayNameResponse.equals,
+    WatchDisplayNameRequest.equals,
+    WatchDisplayNameResponse.equals,
   )
   return response?.displayName
 }
@@ -227,7 +224,7 @@ export function SessionDetails({
     isLocal ? 'account' : 'auth-methods',
   )
   const currentDisplayName =
-    useLocalDisplayName(session, isLocal) ?? metadata?.displayName ?? ''
+    useAccountDisplayName(session) ?? metadata?.displayName ?? ''
   const header = describeSessionHeader(
     currentDisplayName,
     metadata?.providerDisplayName,
@@ -401,13 +398,11 @@ function SettingsSections({
         onNavigateToPath={onNavigateToPath}
       />
 
-      {isLocal && (
-        <DisplayNameCard
-          session={session}
-          currentDisplayName={currentDisplayName}
-          {...sectionProps('account')}
-        />
-      )}
+      <DisplayNameCard
+        session={session}
+        currentDisplayName={currentDisplayName}
+        {...sectionProps('account')}
+      />
 
       {!isLocal && account ? (
         <AccountDashboardStateProvider account={accountResource}>

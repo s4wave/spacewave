@@ -367,3 +367,13 @@ func (s *Session) WatchPluginApprovals(ctx context.Context) (SRPCSessionResource
 func (s *Session) SetPluginApproval(ctx context.Context, req *SetPluginApprovalRequest) (*SetPluginApprovalResponse, error) {
 	return s.service.SetPluginApproval(ctx, req)
 }
+
+// SetDisplayName updates the account's friendly display name in AccountSettings.
+func (s *Session) SetDisplayName(ctx context.Context, req *SetDisplayNameRequest) (*SetDisplayNameResponse, error) {
+	return s.service.SetDisplayName(ctx, req)
+}
+
+// WatchDisplayName streams the account's friendly display name from AccountSettings.
+func (s *Session) WatchDisplayName(ctx context.Context) (SRPCSessionResourceService_WatchDisplayNameClient, error) {
+	return s.service.WatchDisplayName(ctx, &WatchDisplayNameRequest{})
+}

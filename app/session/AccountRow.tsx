@@ -35,10 +35,9 @@ export function accountRowState(
 ): AccountRowState {
   if (!meta) return { kind: 'loading' }
   if (edit.kind !== 'viewing') return edit
-  const local = meta.providerId === 'local'
   const pin = meta.lockMode === SessionLockMode.PIN_ENCRYPTED
-  if (accountName(meta)) return { kind: 'named', renamable: local && !pin }
-  return local && pin ? { kind: 'locked' } : { kind: 'unnamed' }
+  if (accountName(meta)) return { kind: 'named', renamable: !pin }
+  return pin ? { kind: 'locked' } : { kind: 'unnamed' }
 }
 
 // AccountRow renders one account in the session picker as a launcher row:

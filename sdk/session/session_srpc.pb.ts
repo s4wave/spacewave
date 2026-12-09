@@ -79,6 +79,8 @@ import {
   SetDefaultStorageBackendResponse,
   SetDirectP2PEnabledRequest,
   SetDirectP2PEnabledResponse,
+  SetDisplayNameRequest,
+  SetDisplayNameResponse,
   SetLockModeRequest,
   SetLockModeResponse,
   SetPluginApprovalRequest,
@@ -91,6 +93,8 @@ import {
   UnlinkDeviceResponse,
   UnlockSessionRequest,
   UnlockSessionResponse,
+  WatchDisplayNameRequest,
+  WatchDisplayNameResponse,
   WatchLockStateRequest,
   WatchLockStateResponse,
   WatchPairedDevicesRequest,
@@ -691,6 +695,28 @@ export const SessionResourceServiceDefinition = {
       O: MoveSpaceStorageResponse,
       kind: MethodKind.ServerStreaming,
     },
+    /**
+     * SetDisplayName updates the account's friendly display name in AccountSettings.
+     *
+     * @generated from rpc s4wave.session.SessionResourceService.SetDisplayName
+     */
+    SetDisplayName: {
+      name: 'SetDisplayName',
+      I: SetDisplayNameRequest,
+      O: SetDisplayNameResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * WatchDisplayName streams the account's friendly display name from AccountSettings.
+     *
+     * @generated from rpc s4wave.session.SessionResourceService.WatchDisplayName
+     */
+    WatchDisplayName: {
+      name: 'WatchDisplayName',
+      I: WatchDisplayNameRequest,
+      O: WatchDisplayNameResponse,
+      kind: MethodKind.ServerStreaming,
+    },
   },
 } as const
 
@@ -1199,6 +1225,26 @@ export interface SessionResourceService {
     request: MoveSpaceStorageRequest,
     abortSignal?: AbortSignal,
   ): MessageStream<MoveSpaceStorageResponse>
+
+  /**
+   * SetDisplayName updates the account's friendly display name in AccountSettings.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.SetDisplayName
+   */
+  SetDisplayName(
+    request: SetDisplayNameRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<SetDisplayNameResponse>
+
+  /**
+   * WatchDisplayName streams the account's friendly display name from AccountSettings.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.WatchDisplayName
+   */
+  WatchDisplayName(
+    request: WatchDisplayNameRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<WatchDisplayNameResponse>
 }
 
 /**
@@ -1763,6 +1809,28 @@ export interface SessionResourceServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): MessageStream<MoveSpaceStorageResponse>
+
+  /**
+   * SetDisplayName updates the account's friendly display name in AccountSettings.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.SetDisplayName
+   */
+  SetDisplayName(
+    request: SetDisplayNameRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<SetDisplayNameResponse>
+
+  /**
+   * WatchDisplayName streams the account's friendly display name from AccountSettings.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.WatchDisplayName
+   */
+  WatchDisplayName(
+    request: WatchDisplayNameRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<WatchDisplayNameResponse>
 }
 
 export const SessionResourceServiceServiceName =
@@ -1831,6 +1899,8 @@ export class SessionResourceServiceClient implements SessionResourceService {
     this.SetStorageBackendPricing = this.SetStorageBackendPricing.bind(this)
     this.WatchSpaceStorage = this.WatchSpaceStorage.bind(this)
     this.MoveSpaceStorage = this.MoveSpaceStorage.bind(this)
+    this.SetDisplayName = this.SetDisplayName.bind(this)
+    this.WatchDisplayName = this.WatchDisplayName.bind(this)
   }
   /**
    * @generated from rpc s4wave.session.SessionResourceService.GetSessionInfo
@@ -2845,5 +2915,43 @@ export class SessionResourceServiceClient implements SessionResourceService {
       abortSignal || undefined,
     )
     return buildDecodeMessageTransform(MoveSpaceStorageResponse)(result)
+  }
+
+  /**
+   * SetDisplayName updates the account's friendly display name in AccountSettings.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.SetDisplayName
+   */
+  async SetDisplayName(
+    request: SetDisplayNameRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<SetDisplayNameResponse> {
+    const requestMsg = SetDisplayNameRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SessionResourceServiceDefinition.methods.SetDisplayName.name,
+      SetDisplayNameRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return SetDisplayNameResponse.fromBinary(result)
+  }
+
+  /**
+   * WatchDisplayName streams the account's friendly display name from AccountSettings.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.WatchDisplayName
+   */
+  WatchDisplayName(
+    request: WatchDisplayNameRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<WatchDisplayNameResponse> {
+    const requestMsg = WatchDisplayNameRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      SessionResourceServiceDefinition.methods.WatchDisplayName.name,
+      WatchDisplayNameRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(WatchDisplayNameResponse)(result)
   }
 }

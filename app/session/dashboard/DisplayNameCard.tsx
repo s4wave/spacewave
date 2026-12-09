@@ -27,7 +27,7 @@ export function DisplayNameCard({
   const setName = useCallback(
     async (displayName: string) => {
       if (!session) throw new Error('The account is not open')
-      await session.localProvider.setDisplayName({ displayName })
+      await session.setDisplayName(displayName)
     },
     [session],
   )

@@ -100,6 +100,10 @@ service SessionResourceService {
   // account's own storage, and streams the progress until the destination
   // holds every block. Uploading continues if the caller stops early.
   rpc MoveSpaceStorage(MoveSpaceStorageRequest) returns (stream MoveSpaceStorageResponse);
+  // SetDisplayName updates the account's friendly display name in AccountSettings.
+  rpc SetDisplayName(SetDisplayNameRequest) returns (SetDisplayNameResponse);
+  // WatchDisplayName streams the account's friendly display name from AccountSettings.
+  rpc WatchDisplayName(WatchDisplayNameRequest) returns (stream WatchDisplayNameResponse);
 }
 
 // GetSessionInfoRequest is the request type for GetSessionInfo.
@@ -1363,4 +1367,22 @@ message MoveSpaceStorageResponse {
   int64 pending_bytes = 5;
   // UploadError describes the last upload failure, empty while uploads succeed.
   string upload_error = 6;
+}
+
+// SetDisplayNameRequest updates the account's friendly display name.
+message SetDisplayNameRequest {
+  // DisplayName is the new display name stored in AccountSettings.
+  string display_name = 1;
+}
+
+// SetDisplayNameResponse acknowledges SetDisplayName.
+message SetDisplayNameResponse {}
+
+// WatchDisplayNameRequest subscribes to the account's display name.
+message WatchDisplayNameRequest {}
+
+// WatchDisplayNameResponse reports the account's current display name.
+message WatchDisplayNameResponse {
+  // DisplayName is the current friendly display name in AccountSettings.
+  string display_name = 1;
 }

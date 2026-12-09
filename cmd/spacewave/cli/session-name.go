@@ -9,7 +9,6 @@ import (
 
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
-	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
 
@@ -19,15 +18,15 @@ type sessionNameArgs struct {
 	sessionIdx uint
 }
 
-// newSessionNameCommand builds the command that names a local account.
+// newSessionNameCommand builds the command that names an account.
 func newSessionNameCommand() *cli.Command {
 	args := &sessionNameArgs{}
 	return &cli.Command{
 		Name:      "name",
-		Usage:     "name the local account of a session",
+		Usage:     "name the account of a session",
 		ArgsUsage: "<name>",
-		Description: "Sets the display name the account picker and session list show for a local account. " +
-			"Every session of the account shows the new name. A Spacewave Cloud account shows its username instead.",
+		Description: "Sets the friendly display name the account picker and session list show for an account. " +
+			"Every session of the account shows the new name.",
 		Flags:  args.BuildFlags(),
 		Action: args.Run,
 	}
@@ -60,21 +59,8 @@ func (a *sessionNameArgs) Run(c *cli.Context) error {
 		}
 		defer sess.Release()
 
-		// Only a local account keeps a display name of its own.
-		info, err := sess.GetSessionInfo(ctx)
-		if err != nil {
-			return errors.Wrap(err, "get session info")
-		}
-		if providerID := info.GetSessionRef().GetProviderResourceRef().GetProviderId(); providerID != provider_local.ProviderID {
-			return errors.Errorf("session %d is a %q account, whose name is its username; only a local account can be named", idx, providerID)
-		}
-
-		// Set the name through the local session service.
-		service, err := sess.AccessLocalService()
-		if err != nil {
-			return errors.Wrap(err, "session client")
-		}
-		if _, err := service.SetDisplayName(ctx, &s4wave_session.SetLocalDisplayNameRequest{DisplayName: name}); err != nil {
+		// Set the display name through the unified session service.
+		if _, err := sess.SetDisplayName(ctx, &s4wave_session.SetDisplayNameRequest{DisplayName: name}); err != nil {
 			return errors.Wrap(err, "set display name")
 		}
 		os.Stdout.WriteString("named session " + strconv.FormatUint(uint64(idx), 10) + " " + strconv.Quote(name) + "\n")

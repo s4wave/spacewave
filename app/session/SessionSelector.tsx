@@ -446,7 +446,7 @@ function SessionCard(props: {
     async (displayName: string) => {
       if (!root || !sessionRef) throw new Error('The account is not ready')
       using session = await root.mountSession({ sessionRef })
-      await session.localProvider.setDisplayName({ displayName })
+      await session.setDisplayName(displayName)
     },
     [root, sessionRef],
   )
