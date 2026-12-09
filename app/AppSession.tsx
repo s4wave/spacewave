@@ -15,6 +15,7 @@ import {
   SessionIndexContext,
   SessionRouteContext,
 } from '@s4wave/web/contexts/contexts.js'
+import { useSessionList } from '@s4wave/app/hooks/useSessionList.js'
 import { useSessionMetadata } from '@s4wave/app/hooks/useSessionMetadata.js'
 import { SessionContainer } from './session/SessionContainer.js'
 import { PinUnlockOverlay } from './session/PinUnlockOverlay.js'
@@ -25,6 +26,7 @@ import {
 } from '@s4wave/core/session/session.pb.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { Root } from '@s4wave/sdk/root/root.js'
+import type { WatchSessionsResponse } from '@s4wave/sdk/root/root.pb.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 import { useSessionMount } from './hooks/useSharedMounts.js'
 
@@ -79,8 +81,62 @@ function useSessionAttachmentVersion(
   return state.version
 }
 
+// isSessionMissingFromList reports when the watched session list has loaded
+// and no longer contains sessionIdx.
+function isSessionMissingFromList(
+  sessionIdx: number | null,
+  rootResource: Resource<Root>,
+  sessionList: Resource<WatchSessionsResponse>,
+): boolean {
+  if (
+    !sessionIdx ||
+    !rootResource.value ||
+    sessionList.loading ||
+    sessionList.error ||
+    !sessionList.value
+  ) {
+    return false
+  }
+  const sessions = sessionList.value.sessions ?? []
+  return !sessions.some((entry) => entry.sessionIndex === sessionIdx)
+}
+
+// useLeaveMissingSession navigates back to / when the session index does not
+// exist or disappears from the watched session list (e.g. deleted from another
+// tab or client).
+function useLeaveMissingSession(
+  rootResource: Resource<Root>,
+  sessionIdx: number | null,
+  sessionResource: Resource<Session>,
+): void {
+  const navigate = useNavigate()
+  const sessionList = useSessionList()
+  const sessionMissing =
+    !!sessionIdx &&
+    !!rootResource.value &&
+    !sessionResource.loading &&
+    !sessionResource.error &&
+    !sessionResource.value
+  const sessionDeleted = isSessionMissingFromList(
+    sessionIdx,
+    rootResource,
+    sessionList,
+  )
+  const shouldLeave = sessionMissing || sessionDeleted
+  useEffect(() => {
+    if (!shouldLeave) return
+    console.warn(
+      sessionDeleted
+        ? 'session idx removed from session list, redirecting to /'
+        : 'session idx returned not found, redirecting to /',
+      sessionIdx,
+    )
+    navigate({ path: '/', replace: true })
+  }, [navigate, sessionDeleted, sessionIdx, shouldLeave])
+}
+
 // useAttachedSession mounts the Session at sessionIdx and leaves an index
-// that does not exist.
+// that does not exist or is removed while mounted.
 //
 // Always try to mount. If the session is already unlocked (or auto-unlock),
 // mount succeeds immediately. If PIN-locked, mount blocks until unlock.
@@ -114,19 +170,7 @@ function useAttachedSession(
     },
   })
 
-  // Leave a Session index that does not exist.
-  const navigate = useNavigate()
-  const sessionMissing =
-    !!sessionIdx &&
-    !!rootResource.value &&
-    !sessionResource.loading &&
-    !sessionResource.error &&
-    !sessionResource.value
-  useEffect(() => {
-    if (!sessionMissing) return
-    console.warn('session idx returned not found, redirecting to /', sessionIdx)
-    navigate({ path: '/', replace: true })
-  }, [navigate, sessionIdx, sessionMissing])
+  useLeaveMissingSession(rootResource, sessionIdx, sessionResource)
 
   return sessionResource
 }

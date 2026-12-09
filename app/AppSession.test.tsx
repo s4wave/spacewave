@@ -11,6 +11,14 @@ const mockUseNavigate = vi.hoisted(() => vi.fn())
 const mockUseSessionMount = vi.hoisted(() => vi.fn())
 const mockUseRootResource = vi.hoisted(() => vi.fn())
 const mockUseSessionMetadata = vi.hoisted(() => vi.fn())
+const mockUseSessionList = vi.hoisted(() =>
+  vi.fn(() => ({
+    value: null as { sessions?: Array<{ sessionIndex?: number }> } | null,
+    loading: true,
+    error: null as Error | null,
+    retry: vi.fn(),
+  })),
+)
 
 vi.mock('@s4wave/web/router/router.js', () => ({
   resolvePath: vi.fn(),
@@ -44,6 +52,10 @@ vi.mock('@s4wave/app/hooks/useSessionMetadata.js', () => ({
   useSessionMetadata: mockUseSessionMetadata,
 }))
 
+vi.mock('@s4wave/app/hooks/useSessionList.js', () => ({
+  useSessionList: mockUseSessionList,
+}))
+
 vi.mock('./session/SessionContainer.js', () => ({
   SessionContainer: () => <div data-testid="session-container" />,
 }))
@@ -57,6 +69,12 @@ describe('AppSession', () => {
     cleanup()
     vi.clearAllMocks()
     mockUsePath.mockReturnValue('/u/1')
+    mockUseSessionList.mockReturnValue({
+      value: null,
+      loading: true,
+      error: null,
+      retry: vi.fn(),
+    })
   })
 
   it('describes a pending session attachment as connecting', () => {
@@ -151,6 +169,51 @@ describe('AppSession', () => {
 
     render(<AppSession />)
 
+    expect(mockUseNavigate).toHaveBeenCalledWith({ path: '/', replace: true })
+  })
+
+  it('leaves a mounted session when it disappears from the watched session list', () => {
+    mockUseParams.mockReturnValue({ sessionIndex: '1' })
+    mockUsePath.mockReturnValue('/u/1')
+    mockUseRootResource.mockReturnValue({ value: {} })
+    mockUseSessionMetadata.mockReturnValue({
+      providerId: 'local',
+      providerAccountId: 'local-1',
+    })
+    mockUseSessionMount.mockReturnValue({
+      value: {} as never,
+      loading: false,
+      error: null,
+      retry: vi.fn(),
+    })
+    mockUseSessionList.mockReturnValue({
+      value: null,
+      loading: true,
+      error: null,
+      retry: vi.fn(),
+    })
+
+    const { rerender } = render(<AppSession />)
+
+    expect(screen.getByTestId('session-container')).toBeTruthy()
+    expect(mockUseNavigate).not.toHaveBeenCalled()
+
+    mockUseSessionList.mockReturnValue({
+      value: { sessions: [{ sessionIndex: 1 }, { sessionIndex: 2 }] },
+      loading: false,
+      error: null,
+      retry: vi.fn(),
+    })
+    rerender(<AppSession />)
+    expect(mockUseNavigate).not.toHaveBeenCalled()
+
+    mockUseSessionList.mockReturnValue({
+      value: { sessions: [{ sessionIndex: 2 }] },
+      loading: false,
+      error: null,
+      retry: vi.fn(),
+    })
+    rerender(<AppSession />)
     expect(mockUseNavigate).toHaveBeenCalledWith({ path: '/', replace: true })
   })
 
