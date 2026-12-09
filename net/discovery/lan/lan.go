@@ -80,11 +80,6 @@ type LinkedPeers interface {
 
 // Controller advertises and discovers peers on the local network.
 type Controller struct {
-	// includeLoopback advertises on loopback interfaces too, for hosts with
-	// no other interface and for tests.
-	includeLoopback bool
-	// ifaces overrides the interfaces discovery uses, or nil for all.
-	ifaces []net.Interface
 	// le logs discovery activity.
 	le *logrus.Entry
 	// set supplies the rotating token table and sealed hints.
@@ -117,27 +112,6 @@ type dialRequest struct {
 	address string
 }
 
-// Option configures one LAN discovery controller.
-type Option any
-
-// WithIncludeLoopback advertises and browses on loopback interfaces, for
-// hosts with no other interface and for tests.
-func WithIncludeLoopback(include bool) Option {
-	return includeLoopbackOption{include}
-}
-
-// includeLoopbackOption sets the loopback interface inclusion.
-type includeLoopbackOption struct{ include bool }
-
-// WithInterfaces overrides the interfaces discovery advertises and browses
-// on, for tests.
-func WithInterfaces(ifaces ...net.Interface) Option {
-	return interfacesOption{ifaces}
-}
-
-// interfacesOption sets the interface override.
-type interfacesOption struct{ ifaces []net.Interface }
-
 // NewController constructs a LAN discovery controller. set supplies the
 // tokens to advertise and match; dialer and linked come from the session's
 // long-lived UDP transport; listenPort is the port advertised for dial-back.
@@ -148,10 +122,8 @@ func NewController(
 	listenPort uint16,
 	dialer PeerDialer,
 	linked LinkedPeers,
-	opts ...Option,
 ) *Controller {
-	// Apply the controller options.
-	c := &Controller{
+	return &Controller{
 		le:         le.WithField("discovery", "lan"),
 		set:        set,
 		localPeer:  localPeer,
@@ -162,15 +134,6 @@ func NewController(
 		advertised: make(map[string]struct{}),
 		dials:      make(chan dialRequest, dialQueueSize),
 	}
-	for _, opt := range opts {
-		switch o := opt.(type) {
-		case includeLoopbackOption:
-			c.includeLoopback = o.include
-		case interfacesOption:
-			c.ifaces = o.ifaces
-		}
-	}
-	return c
 }
 
 // Execute advertises the current tokens, browses for peers, and dials each
@@ -200,14 +163,11 @@ func (c *Controller) Execute(ctx context.Context) error {
 
 	// Build one mDNS server for answering and browsing, with a logger that
 	// surfaces its decisions when the session logs debug.
-	serverOpts := []mdns.ServerOption{
-		mdns.WithIncludeLoopback(c.includeLoopback),
+	conn, err := mdns.NewServer(
+		ipv4.NewPacketConn(l4),
+		ipv6.NewPacketConn(l6),
 		mdns.WithLoggerFactory(newMdnsLoggerFactory(c.le)),
-	}
-	if c.ifaces != nil {
-		serverOpts = append(serverOpts, mdns.WithInterfaces(c.ifaces...))
-	}
-	conn, err := mdns.NewServer(ipv4.NewPacketConn(l4), ipv6.NewPacketConn(l6), serverOpts...)
+	)
 	if err != nil {
 		return errors.Wrap(err, "start mdns server")
 	}

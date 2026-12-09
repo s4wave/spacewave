@@ -48,12 +48,6 @@ func TestBlockRef(t *testing.T) {
 	}
 }
 
-func TestHashDefaults(t *testing.T) {
-	if DefaultHashType != hash.HashType_HashType_SHA256 {
-		t.Fatalf("expected default SHA256, got %s", DefaultHashType)
-	}
-}
-
 func TestBuildBlockRefDefaultsToSHA256(t *testing.T) {
 	ref, err := BuildBlockRef([]byte("test"), nil)
 	if err != nil {

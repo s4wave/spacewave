@@ -470,36 +470,6 @@ func TestFibHeap_Delete_EmptyHeap(t *testing.T) {
 	assertNoError(t, err)
 }
 
-/*
-func TestMerge(t *testing.T) {
-	objs, tb := object_mock.BuildTestStore(t)
-	ctx := context.Background()
-	heap1, err := fibheap.NewFibbonaciHeap(objs)
-	assertNoError(t, err)
-
-	objs2, err := tb.Volume.OpenObjectStore(context.Background(), "test-2")
-	assertNoError(t, err)
-	heap2, err := fibheap.NewFibbonaciHeap(objs2)
-	assertNoError(t, err)
-
-	for i := 0; i < len(NumberSequence3); i++ {
-		heap1.Enqueue(strconv.Itoa(i)+"_1", NumberSequence3[i])
-	}
-	for i := 0; i < len(NumberSequence4); i++ {
-		heap2.Enqueue(strconv.Itoa(i)+"_2", NumberSequence4[i])
-	}
-
-	err = heap1.Merge(heap2)
-	assertNoError(t, err)
-
-	for i := 0; i < len(NumberSequenceMerged3And4Sorted); i++ {
-		_, pmin, err := heap1.DequeueMin()
-		assertNoError(t, err)
-		assertEqual(t, NumberSequenceMerged3And4Sorted[i], pmin)
-	}
-}
-*/
-
 // BenchmarkFibHeap_Enqueue runs in O(1) time.
 func BenchmarkFibHeap_Enqueue(b *testing.B) {
 	// Create a heap backed by the benchmark object store.
@@ -585,26 +555,3 @@ func BenchmarkFibHeap_DecreaseKey(b *testing.B) {
 		}
 	}
 }
-
-// Runs in O(1) time
-/*
-func BenchmarkFibHeap_Merge(b *testing.B) {
-	objs, tb := object_mock.BuildTestStore(nil)
-	ctx := context.Background()
-	heap1, err := fibheap.NewFibbonaciHeap(objs)
-	if err != nil {
-		panic(err)
-	}
-	objs2, _ := tb.Volume.OpenObjectStore(context.Background(), "test-2")
-	heap2, _ := fibheap.NewFibbonaciHeap(objs2)
-
-	for i := 0; i < b.N; i++ {
-		heap1.Enqueue(strconv.Itoa(i)+"_1", 2*1E10*(rand.Float64()-0.5))
-		heap2.Enqueue(strconv.Itoa(i)+"_2", 2*1E10*(rand.Float64()-0.5))
-		err := heap1.Merge(heap2)
-		if err != nil {
-			b.Fatal(err.Error())
-		}
-	}
-}
-*/
