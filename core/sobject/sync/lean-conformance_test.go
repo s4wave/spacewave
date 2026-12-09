@@ -7,15 +7,13 @@ import (
 	"errors"
 	"math/rand/v2"
 	"net"
-	"os"
-	"os/exec"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/aperturerobotics/fastjson"
 	"github.com/s4wave/spacewave/core/sobject"
+	leanconformance "github.com/s4wave/spacewave/lean/conformance"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/hash"
 	"github.com/s4wave/spacewave/net/peer"
@@ -33,40 +31,38 @@ type leanSyncCase struct {
 }
 
 // leanSyncOracle skips optional conformance when no built oracle was supplied.
-func leanSyncOracle(t *testing.T) string {
+func leanSyncOracle(t testing.TB) string {
 	t.Helper()
-	oracle := os.Getenv("SPACEWAVE_LEAN_ORACLE")
-	if oracle == "" {
-		t.Skip("SPACEWAVE_LEAN_ORACLE is not set; build it with bun run lean")
-	}
-	return oracle
+	return leanconformance.OraclePath(t)
 }
 
-// checkLeanSync compares actual Go observations with one batched oracle process.
+// checkLeanSync compares actual Go observations with one oracle process.
 func checkLeanSync(t *testing.T, oracle string, cases []leanSyncCase) {
-
-	// Mark the test helper.
 	t.Helper()
-	var input bytes.Buffer
-	for _, test := range cases {
-		input.Write(test.request)
-		input.WriteByte('\n')
-	}
-	cmd := exec.CommandContext(t.Context(), oracle)
-	cmd.Stdin = &input
-	output, err := cmd.Output()
-
-	// Abort if cmd output fails.
+	client, err := leanconformance.NewClient(oracle)
 	if err != nil {
-		t.Fatalf("run Lean sync oracle: %v", err)
+		t.Fatalf("start Lean sync oracle: %v", err)
 	}
-	lines := strings.Split(strings.TrimSuffix(string(output), "\n"), "\n")
-	if len(lines) != len(cases) {
-		t.Fatalf("oracle returned %d of %d results", len(lines), len(cases))
-	}
+	defer func() {
+		if err := client.Close(); err != nil {
+			t.Errorf("close Lean sync oracle: %v", err)
+		}
+	}()
+	checkLeanSyncWithClient(t, client, cases)
+	t.Logf("%d sync cases agree", len(cases))
+}
+
+// checkLeanSyncWithClient compares actual Go observations over one persistent
+// oracle subprocess without spawning a process per fuzz iteration.
+func checkLeanSyncWithClient(t *testing.T, client *leanconformance.Client, cases []leanSyncCase) {
+	t.Helper()
 	var actualParser, expectedParser fastjson.Parser
-	for index, test := range cases {
-		actual, err := actualParser.Parse(lines[index])
+	for _, test := range cases {
+		line, err := client.Call(test.request)
+		if err != nil {
+			t.Fatalf("%s: run Lean sync oracle: %v", test.name, err)
+		}
+		actual, err := actualParser.ParseBytes(line)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -75,13 +71,12 @@ func checkLeanSync(t *testing.T, oracle string, cases []leanSyncCase) {
 			t.Fatal(err)
 		}
 		if actual.Get("error") != nil {
-			t.Fatalf("%s oracle error: %.512s", test.name, lines[index])
+			t.Fatalf("%s oracle error: %.512s", test.name, line)
 		}
 		if difference := leanSyncDifference(actual, expected, "$"); difference != "" {
 			t.Fatalf("%s differs at %s", test.name, difference)
 		}
 	}
-	t.Logf("%d sync cases agree", len(cases))
 }
 
 // leanSyncDifference locates the first mismatched field without dumping a large history buffer.
@@ -130,9 +125,9 @@ func TestLeanSyncAuthenticationConformance(t *testing.T) {
 func FuzzLeanSyncAuthentication(f *testing.F) {
 	f.Add(uint64(0))
 	f.Add(uint64(17))
+	client := leanconformance.Open(f)
 	f.Fuzz(func(t *testing.T, seed uint64) {
-		oracle := leanSyncOracle(t)
-		checkLeanSync(t, oracle, leanSyncAuthenticationCases(t, seed))
+		checkLeanSyncWithClient(t, client, leanSyncAuthenticationCases(t, seed))
 	})
 }
 
@@ -268,9 +263,9 @@ func TestLeanSyncStreamStartConformance(t *testing.T) {
 func FuzzLeanSyncStreamStart(f *testing.F) {
 	f.Add(uint64(0))
 	f.Add(uint64(17))
+	client := leanconformance.Open(f)
 	f.Fuzz(func(t *testing.T, seed uint64) {
-		oracle := leanSyncOracle(t)
-		checkLeanSync(t, oracle, leanSyncStreamStartCases(t, seed))
+		checkLeanSyncWithClient(t, client, leanSyncStreamStartCases(t, seed))
 	})
 }
 

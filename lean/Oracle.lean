@@ -167,6 +167,7 @@ partial def serve (stdin : IO.FS.Stream) (stdout : IO.FS.Stream) : IO Unit := do
     | .ok json => json
     | .error msg => json% {error: $msg}
   stdout.putStrLn result.compress
+  stdout.flush
   serve stdin stdout
 
 def main : IO Unit := do

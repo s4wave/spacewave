@@ -4,21 +4,16 @@ import (
 	"bytes"
 	"encoding/hex"
 	"math/rand/v2"
-	"os"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/aperturerobotics/fastjson"
+	leanconformance "github.com/s4wave/spacewave/lean/conformance"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 )
-
-// leanOracleEnv holds the environment variable name for the path of the Lean
-// conformance oracle built from repos/spacewave/lean.
-const leanOracleEnv = "SPACEWAVE_LEAN_ORACLE"
 
 // leanScenarioSteps is the number of changes each generated scenario proposes.
 const leanScenarioSteps = 30
@@ -43,20 +38,16 @@ func TestLeanConfigChainConformance(t *testing.T) {
 // and the Lean configuration chain model.
 func FuzzLeanConfigChain(f *testing.F) {
 	f.Add(uint64(0))
+	client := leanconformance.Open(f)
 	f.Fuzz(func(t *testing.T, seed uint64) {
-		oracle := leanOracle(t)
-		checkLeanCases(t, oracle, runConfigChainScenario(t, createMockPeers(t, 6), seed))
+		checkLeanCasesWithClient(t, client, runConfigChainScenario(t, createMockPeers(t, 6), seed))
 	})
 }
 
 // leanOracle returns the oracle path, skipping the test when it is unset.
-func leanOracle(t *testing.T) string {
+func leanOracle(t testing.TB) string {
 	t.Helper()
-	oracle := os.Getenv(leanOracleEnv)
-	if oracle == "" {
-		t.Skipf("%s is not set; build it with bun run lean", leanOracleEnv)
-	}
-	return oracle
+	return leanconformance.OraclePath(t)
 }
 
 // leanCase is one oracle request and the decision Go made for it.
@@ -79,34 +70,37 @@ type leanCase struct {
 // answers with the Go decisions.
 func checkLeanCases(t *testing.T, oracle string, cases []leanCase) {
 	t.Helper()
-
-	// Send every request in one batch. The oracle answers line for line.
-	var input bytes.Buffer
-	for _, c := range cases {
-		input.Write(c.request)
-		input.WriteByte('\n')
-	}
-	cmd := exec.CommandContext(t.Context(), oracle)
-	cmd.Stdin = &input
-	out, err := cmd.Output()
+	client, err := leanconformance.NewClient(oracle)
 	if err != nil {
-		t.Fatalf("run lean oracle: %v", err)
+		t.Fatalf("start lean oracle: %v", err)
 	}
-	lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
-	if len(lines) != len(cases) {
-		t.Fatalf("lean oracle answered %d of %d requests", len(lines), len(cases))
-	}
+	defer func() {
+		if err := client.Close(); err != nil {
+			t.Errorf("close lean oracle: %v", err)
+		}
+	}()
+	checkLeanCasesWithClient(t, client, cases)
+}
+
+// checkLeanCasesWithClient compares Go decisions against one persistent oracle
+// process without spawning a child per iteration.
+func checkLeanCasesWithClient(t *testing.T, client *leanconformance.Client, cases []leanCase) {
+	t.Helper()
 
 	// Compare acceptance, and the resulting configuration where Go returns one.
 	var p fastjson.Parser
 	accepted := make(map[string]int)
-	for i, c := range cases {
+	for _, c := range cases {
 		if c.ok {
 			accepted[strings.Fields(c.name)[0]]++
 		}
-		v, err := p.Parse(lines[i])
+		line, err := client.Call(c.request)
 		if err != nil {
-			t.Fatalf("%s: parse oracle answer %q: %v", c.name, lines[i], err)
+			t.Fatalf("%s: run lean oracle: %v", c.name, err)
+		}
+		v, err := p.ParseBytes(line)
+		if err != nil {
+			t.Fatalf("%s: parse oracle answer %q: %v", c.name, line, err)
 		}
 		if msg := v.GetStringBytes("error"); msg != nil {
 			t.Fatalf("%s: oracle error %s\nrequest: %s", c.name, msg, c.request)

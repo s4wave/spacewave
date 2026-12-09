@@ -1,0 +1,86 @@
+name: Nightly Go Fuzzing
+
+on:
+  schedule:
+    # Run nightly at 07:00 UTC across all Go Fuzz* targets.
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+    inputs:
+      fuzztime:
+        description: 'Per-target fuzz duration (e.g. 45s)'
+        required: false
+        default: '45s'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-nightly
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    name: Fuzz ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: db-okra
+            lean: false
+            targets: |
+              ./db/kvtx/block/okra FuzzPageDecode
+          - name: sobject-lean
+            lean: true
+            targets: |
+              ./core/sobject FuzzLeanConfigChain
+              ./core/sobject FuzzLeanRecovery
+          - name: sobject-sync-lean
+            lean: true
+            targets: |
+              ./core/sobject/sync FuzzLeanSyncAuthentication
+              ./core/sobject/sync FuzzLeanSyncStreamStart
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.4'
+          cache: true
+
+      - name: Build Lean oracle
+        if: ${{ matrix.lean }}
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh |
+            sh -s -- -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          (cd lean && lake build)
+          echo "SPACEWAVE_LEAN_ORACLE=$PWD/lean/.lake/build/bin/oracle" >> "$GITHUB_ENV"
+
+      - name: Pre-compile and fuzz shard targets
+        env:
+          FUZZTIME: ${{ inputs.fuzztime || '45s' }}
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          set -euo pipefail
+          # Pre-compile each unique package test binary once before running targets.
+          pkgs=$(printf '%s\n' "$TARGETS" | awk 'NF { print $1 }' | sort -u)
+          for pkg in $pkgs; do
+            go test -c -o /dev/null "$pkg"
+          done
+          while read -r pkg target; do
+            [ -z "$pkg" ] && continue
+            echo "::group::Fuzz $pkg $target ($FUZZTIME)"
+            go test -run='^$' -fuzz="^${target}\$" -fuzztime="$FUZZTIME" -timeout=5m "$pkg"
+            echo "::endgroup::"
+          done <<< "$TARGETS"
+
+      - name: Upload failing fuzz corpus seeds
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-failures-${{ matrix.name }}
+          path: '**/testdata/fuzz/**'
+          if-no-files-found: ignore

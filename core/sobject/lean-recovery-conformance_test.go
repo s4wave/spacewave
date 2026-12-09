@@ -10,6 +10,7 @@ import (
 
 	"github.com/aperturerobotics/fastjson"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
+	leanconformance "github.com/s4wave/spacewave/lean/conformance"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/envelope"
 	"github.com/s4wave/spacewave/net/peer"
@@ -31,8 +32,9 @@ func TestLeanRecoveryConformance(t *testing.T) {
 func FuzzLeanRecovery(f *testing.F) {
 	f.Add(uint64(0))
 	f.Add(uint64(13))
+	client := leanconformance.Open(f)
 	f.Fuzz(func(t *testing.T, seed uint64) {
-		checkLeanCases(t, leanOracle(t), runLeanRecoveryScenario(t, createMockPeers(t, 4), seed))
+		checkLeanCasesWithClient(t, client, runLeanRecoveryScenario(t, createMockPeers(t, 4), seed))
 	})
 }
 

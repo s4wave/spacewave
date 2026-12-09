@@ -275,6 +275,7 @@
     "@vitest/ui": "^5.0.0",
     "class-variance-authority": "^0.7.1",
     "cross-env": "^10.1.0",
+    "fast-check": "4.11.0",
     "happy-dom": "^21.0.0",
     "knip": "6.50.0",
     "oxc-parser": "^0.156.0",
