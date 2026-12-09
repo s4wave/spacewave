@@ -81,6 +81,12 @@ func (r *AccountResource) Release() {
 	r.keysRef.Release()
 }
 
+// ReleaseAndScrub releases the resource's hold on the account's entity keys and
+// scrubs the store at once when no other holder remains.
+func (r *AccountResource) ReleaseAndScrub() {
+	r.keysRef.ReleaseAndScrub()
+}
+
 // GetMux returns the rpc mux.
 func (r *AccountResource) GetMux() srpc.Invoker {
 	return r.mux

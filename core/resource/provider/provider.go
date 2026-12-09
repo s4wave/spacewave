@@ -2,6 +2,7 @@ package resource_provider
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
@@ -18,6 +19,10 @@ import (
 
 // ProviderResource wraps a core provider for resource access.
 type ProviderResource struct {
+	// le logs provider Resource lifecycle issues.
+	le *logrus.Entry
+	// b is the controller bus used to watch the Session controller.
+	b bus.Bus
 	// mux serves common and provider-specific Resource methods.
 	mux srpc.Invoker
 	// provider performs account operations for this Resource.
@@ -30,6 +35,8 @@ type ProviderResource struct {
 func NewProviderResource(le *logrus.Entry, b bus.Bus, prov provider.Provider) *ProviderResource {
 	// Construct the common Resource before registering provider-specific methods.
 	provResource := &ProviderResource{
+		le:       le,
+		b:        b,
 		provider: prov,
 	}
 
@@ -88,20 +95,34 @@ func (r *ProviderResource) AccessProviderAccount(ctx context.Context, req *s4wav
 	}
 
 	// Retain the provider account until its child Resource is released.
-	account, relFn, err := r.provider.AccessProviderAccount(ctx, req.GetAccountId(), nil)
+	accountID := req.GetAccountId()
+	account, relFn, err := r.provider.AccessProviderAccount(ctx, accountID, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	// Release the account wrapper before releasing the underlying account mount.
+	// Wrap the mounted account in its Resource handler.
 	accResource := resource_account.NewAccountResource(account)
 	var mux srpc.Invoker
 	if accResource != nil {
 		mux = accResource.GetMux()
 	}
+
+	// Cancel the session watcher and scrub entity keys on sign-out release.
+	parentCtx := resourceCtx.Context()
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	watchCtx, cancelWatch := context.WithCancel(parentCtx)
+	var signedOut atomic.Bool
 	releaseFn := func() {
+		cancelWatch()
 		if accResource != nil {
-			accResource.Release()
+			if signedOut.Load() {
+				accResource.ReleaseAndScrub()
+			} else {
+				accResource.Release()
+			}
 		}
 		relFn()
 	}
@@ -109,6 +130,15 @@ func (r *ProviderResource) AccessProviderAccount(ctx context.Context, req *s4wav
 	if err != nil {
 		releaseFn()
 		return nil, err
+	}
+
+	// Close the account Resource when the session controller drops this account.
+	if r.b != nil {
+		providerID := r.provider.GetProviderInfo().GetProviderId()
+		go r.watchAccountSession(watchCtx, providerID, accountID, func() {
+			signedOut.Store(true)
+			resourceCtx.ReleaseResource(id)
+		})
 	}
 
 	// Return only a successfully registered child Resource.
