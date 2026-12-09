@@ -3,11 +3,13 @@
 package spacewave_cli
 
 import (
-	"bufio"
+	"bytes"
+	"fmt"
 	"io"
+	"net/url"
 	"os"
-	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
@@ -16,7 +18,41 @@ import (
 	"golang.org/x/term"
 )
 
-// storageWizardResult holds the answers collected by the interactive storage add wizard.
+// errWizardCancelled is returned when the user presses Ctrl+C or Ctrl+D.
+var errWizardCancelled = errors.New("cancelled")
+
+// wizardPreset describes one S3 provider preset in the TUI selector.
+type wizardPreset struct {
+	id    string
+	label string
+	hint  string
+}
+
+var wizardPresets = []wizardPreset{
+	{id: "r2", label: "Cloudflare R2", hint: "Account ID or S3 API URL"},
+	{id: "aws", label: "Amazon S3", hint: "AWS region (default us-east-1)"},
+	{id: "b2", label: "Backblaze B2", hint: "B2 region (e.g. us-west-004)"},
+	{id: "minio", label: "MinIO", hint: "Local or self-hosted S3 (HTTP)"},
+	{id: "custom", label: "Custom S3", hint: "Any S3-compatible endpoint"},
+}
+
+// wizardStep identifies the active screen in the interactive storage wizard.
+type wizardStep int
+
+const (
+	stepPreset wizardStep = iota
+	stepEndpoint
+	stepBucket
+	stepName
+	stepPrefix
+	stepPublicURL
+	stepDefault
+	stepAccessKey
+	stepSecretKey
+	stepConfirm
+)
+
+// storageWizardResult holds the validated answers from the interactive wizard.
 type storageWizardResult struct {
 	name       string
 	location   *account_settings.S3Location
@@ -24,255 +60,637 @@ type storageWizardResult struct {
 	setDefault bool
 }
 
-// runStorageAddWizard prompts interactively on a terminal for an S3-compatible
-// storage backend, probes it, and saves it through the mounted session.
-func runStorageAddWizard(c *cli.Context, statePath string, sessionIdx uint) error {
-	// Require a terminal when no subcommand or arguments were passed.
-	stdin := int(os.Stdin.Fd())
-	if !term.IsTerminal(stdin) {
-		return cli.ShowSubcommandHelp(c)
-	}
-
-	// Collect backend configuration and credentials interactively.
-	res, err := collectStorageAddWizard(os.Stdin, os.Stderr, func() (string, error) {
-		data, err := term.ReadPassword(stdin)
-		os.Stderr.WriteString("\n")
-		if err != nil {
-			return "", err
-		}
-		return string(data), nil
-	})
-	if err != nil {
-		return err
-	}
-
-	// Probe and save the storage backend on the selected session.
-	os.Stderr.WriteString("Checking bucket connectivity...\n")
-	return submitAddS3StorageBackend(c, statePath, sessionIdx, res.name, res.location, res.creds, res.setDefault)
+// storageWizardState holds the mutable form state across back/forward navigation.
+type storageWizardState struct {
+	step       wizardStep
+	presetIdx  int
+	endpointIn string
+	bucket     string
+	name       string
+	prefix     string
+	publicURL  string
+	setDefault bool
+	accessKey  string
+	secretKey  string
+	envCreds   *block_store_s3.Credentials
+	errMsg     string
 }
 
-// collectStorageAddWizard reads storage backend settings from in and writes
-// prompts to out. readSecret is called to collect the secret access key when
-// AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY are not set in the environment.
-func collectStorageAddWizard(
-	in io.Reader,
-	out io.Writer,
-	readSecret func() (string, error),
-) (*storageWizardResult, error) {
-	// Prompt for the backend display name and provider preset.
-	reader := bufio.NewReader(in)
-	name, err := promptRequiredLine(reader, out, "Backend name (e.g. my-r2): ")
-	if err != nil {
-		return nil, err
+// newStorageWizardState initializes a wizard state, detecting AWS env creds.
+func newStorageWizardState() *storageWizardState {
+	// Reuse standard AWS environment credentials when both are set.
+	st := &storageWizardState{step: stepPreset}
+	if ak, sk := os.Getenv("AWS_ACCESS_KEY_ID"), os.Getenv("AWS_SECRET_ACCESS_KEY"); ak != "" && sk != "" {
+		st.envCreds = &block_store_s3.Credentials{
+			AccessKeyId:     ak,
+			SecretAccessKey: sk,
+			Token:           os.Getenv("AWS_SESSION_TOKEN"),
+		}
 	}
-	preset, err := promptPreset(reader, out)
-	if err != nil {
-		return nil, err
+	return st
+}
+
+// preset returns the currently selected provider preset.
+func (s *storageWizardState) preset() wizardPreset {
+	return wizardPresets[s.presetIdx]
+}
+
+// activeSteps returns the ordered list of steps for the current configuration.
+func (s *storageWizardState) activeSteps() []wizardStep {
+	// Skip credential prompts when AWS env credentials are present.
+	steps := []wizardStep{
+		stepPreset,
+		stepEndpoint,
+		stepBucket,
+		stepName,
+		stepPrefix,
+		stepPublicURL,
+		stepDefault,
+	}
+	if s.envCreds == nil {
+		steps = append(steps, stepAccessKey, stepSecretKey)
+	}
+	return append(steps, stepConfirm)
+}
+
+// stepPosition returns the 1-based index and total count of s.step.
+func (s *storageWizardState) stepPosition() (int, int) {
+	steps := s.activeSteps()
+	for i, st := range steps {
+		if st == s.step {
+			return i + 1, len(steps)
+		}
+	}
+	return 1, len(steps)
+}
+
+// goBack moves to the previous step in activeSteps, clearing any error banner.
+func (s *storageWizardState) goBack() {
+	// Find the current step and step backward if not at the start.
+	s.errMsg = ""
+	steps := s.activeSteps()
+	for i, st := range steps {
+		if st == s.step && i > 0 {
+			s.step = steps[i-1]
+			return
+		}
+	}
+}
+
+// goNext validates the current step and advances to the next step.
+// Returns done=true when confirmed on stepConfirm.
+func (s *storageWizardState) goNext() bool {
+	// Clear any prior validation error before checking the current field.
+	s.errMsg = ""
+	if err := s.validateCurrentStep(); err != nil {
+		s.errMsg = err.Error()
+		return false
 	}
 
-	// Collect preset-specific endpoint and region fields.
-	args := s3AddArgs{preset: preset}
-	if err := promptPresetFields(reader, out, &args); err != nil {
-		return nil, err
+	// Apply smart defaults when advancing past endpoint or bucket.
+	s.applyStepAutoFill()
+	if s.step == stepConfirm {
+		return true
 	}
 
-	// Collect bucket name, optional prefix, optional public URL, and default flag.
-	if err := promptBucketOptions(reader, out, &args); err != nil {
-		return nil, err
+	// Move to the next active step.
+	steps := s.activeSteps()
+	for i, st := range steps {
+		if st == s.step && i+1 < len(steps) {
+			s.step = steps[i+1]
+			return false
+		}
+	}
+	return false
+}
+
+// validateCurrentStep checks that the active step has a valid value.
+func (s *storageWizardState) validateCurrentStep() error {
+	// Validate required fields for the active step.
+	switch s.step {
+	case stepEndpoint:
+		if (s.preset().id == "r2" || s.preset().id == "b2" || s.preset().id == "custom") && strings.TrimSpace(s.endpointIn) == "" {
+			return errors.New("this field is required")
+		}
+	case stepBucket:
+		if strings.TrimSpace(s.bucket) == "" {
+			return errors.New("bucket name is required")
+		}
+	case stepName:
+		if strings.TrimSpace(s.name) == "" {
+			return errors.New("backend name is required")
+		}
+	case stepAccessKey:
+		if strings.TrimSpace(s.accessKey) == "" {
+			return errors.New("access key ID is required")
+		}
+	case stepSecretKey:
+		if strings.TrimSpace(s.secretKey) == "" {
+			return errors.New("secret access key is required")
+		}
+	case stepConfirm:
+		_, err := s.buildResult()
+		return err
+	}
+	return nil
+}
+
+// applyStepAutoFill extracts bucket and name suggestions from pasted URLs.
+func (s *storageWizardState) applyStepAutoFill() {
+	// When a full S3 API URL with a bucket path is pasted, prefill bucket.
+	if s.step == stepEndpoint {
+		_, parsedBucket, _ := parseEndpointOrURL(s.endpointIn)
+		if parsedBucket != "" && strings.TrimSpace(s.bucket) == "" {
+			s.bucket = parsedBucket
+		}
 	}
 
-	// Build and validate the S3 location from the collected answers.
+	// Suggest the bucket name as the default backend display name.
+	if s.step == stepBucket && strings.TrimSpace(s.name) == "" && strings.TrimSpace(s.bucket) != "" {
+		s.name = strings.TrimSpace(s.bucket)
+	}
+}
+
+// buildResult constructs the validated S3Location and Credentials from state.
+func (s *storageWizardState) buildResult() (*storageWizardResult, error) {
+	// Resolve endpoint, region, TLS, and bucket from preset and input.
+	args := s3AddArgs{
+		preset:     s.preset().id,
+		bucket:     strings.TrimSpace(s.bucket),
+		prefix:     strings.TrimSpace(s.prefix),
+		publicURL:  strings.TrimSpace(s.publicURL),
+		setDefault: s.setDefault,
+	}
+	host, _, insecure := parseEndpointOrURL(s.endpointIn)
+	switch args.preset {
+	case "r2":
+		if strings.Contains(host, ".") {
+			args.endpoint = host
+		} else {
+			args.accountID = host
+		}
+	case "aws", "b2":
+		args.region = strings.TrimSpace(s.endpointIn)
+	case "minio":
+		args.endpoint = host
+	default:
+		args.endpoint = host
+		args.insecure = insecure
+	}
+
+	// Build the S3Location and attach credentials.
 	location, err := args.location()
 	if err != nil {
 		return nil, err
 	}
-
-	// Read credentials from the environment or prompt for them.
-	creds, err := promptS3Credentials(reader, out, readSecret)
-	if err != nil {
-		return nil, err
+	creds := s.envCreds
+	if creds == nil {
+		creds = &block_store_s3.Credentials{
+			AccessKeyId:     strings.TrimSpace(s.accessKey),
+			SecretAccessKey: strings.TrimSpace(s.secretKey),
+		}
 	}
-
 	return &storageWizardResult{
-		name:       name,
+		name:       strings.TrimSpace(s.name),
 		location:   location,
 		creds:      creds,
-		setDefault: args.setDefault,
+		setDefault: s.setDefault,
 	}, nil
 }
 
-// promptPreset asks for one of the supported S3 endpoint presets, defaulting to custom.
-func promptPreset(reader *bufio.Reader, out io.Writer) (string, error) {
-	// Loop until the user enters a valid preset or accepts the default.
-	label := "Provider preset [" + strings.Join(s3Presets, "/") + "] (custom): "
+// parseEndpointOrURL parses either a bare host/account-id or a full http(s)
+// S3 API URL like "https://<acct>.r2.cloudflarestorage.com/<bucket>".
+func parseEndpointOrURL(raw string) (host, bucket string, insecure bool) {
+	// Return trimmed input directly when it has no URL scheme.
+	trimmed := strings.TrimSpace(raw)
+	if !strings.Contains(trimmed, "://") {
+		if idx := strings.IndexByte(trimmed, '/'); idx > 0 {
+			return trimmed[:idx], strings.Trim(trimmed[idx+1:], "/"), false
+		}
+		return trimmed, "", false
+	}
+
+	// Parse the URL to extract host, optional first path segment, and TLS mode.
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Host == "" {
+		return trimmed, "", false
+	}
+	pathSeg := strings.Trim(u.Path, "/")
+	if idx := strings.IndexByte(pathSeg, '/'); idx > 0 {
+		pathSeg = pathSeg[:idx]
+	}
+	return u.Host, pathSeg, strings.EqualFold(u.Scheme, "http")
+}
+
+// runStorageAddWizard runs the interactive TUI wizard on a terminal, probes
+// the bucket, and lets the user edit & retry if the connectivity check fails.
+func runStorageAddWizard(c *cli.Context, statePath string, sessionIdx uint) error {
+	// Show subcommand help when stdin is not an interactive terminal.
+	stdinFD := int(os.Stdin.Fd())
+	if !term.IsTerminal(stdinFD) {
+		return cli.ShowSubcommandHelp(c)
+	}
+
+	// Run the TUI loop, returning to the review step if the probe fails.
+	state := newStorageWizardState()
 	for {
-		val, err := promptOptionalLine(reader, out, label)
+		res, err := runStorageWizardTUI(stdinFD, os.Stdin, os.Stderr, state)
 		if err != nil {
-			return "", err
+			if errors.Is(err, errWizardCancelled) {
+				os.Stderr.WriteString("Cancelled.\n")
+				return nil
+			}
+			return err
 		}
-		if val == "" {
-			return "custom", nil
+
+		// Probe and save the configured backend through the mounted session.
+		os.Stderr.WriteString("\nChecking bucket connectivity...\n")
+		err = submitAddS3StorageBackend(c, statePath, sessionIdx, res.name, res.location, res.creds, res.setDefault)
+		if err == nil {
+			return nil
 		}
-		val = strings.ToLower(val)
-		if slices.Contains(s3Presets, val) {
-			return val, nil
-		}
-		_, _ = io.WriteString(out, "Unknown preset "+val+". Choose one of: "+strings.Join(s3Presets, ", ")+"\n")
+
+		// Keep the user's answers and return to the review step on probe failure.
+		state.step = stepConfirm
+		state.errMsg = "Connectivity check failed: " + err.Error()
 	}
 }
 
-// promptPresetFields collects the endpoint, region, account ID, and TLS flags
-// appropriate for args.preset.
-func promptPresetFields(reader *bufio.Reader, out io.Writer, args *s3AddArgs) error {
-	// Ask only for the fields needed by the chosen preset.
-	var err error
-	switch args.preset {
-	case "aws":
-		args.region, err = promptOptionalLine(reader, out, "AWS region (us-east-1): ")
-		if err != nil {
-			return err
-		}
-		args.endpoint, err = promptOptionalLine(reader, out, "Endpoint override (optional): ")
-		return err
-	case "r2":
-		args.accountID, err = promptOptionalLine(reader, out, "Cloudflare account ID: ")
-		if err != nil {
-			return err
-		}
-		if args.accountID == "" {
-			args.endpoint, err = promptRequiredLine(reader, out, "R2 endpoint (host[:port]): ")
-			return err
-		}
-		return nil
-	case "b2":
-		args.region, err = promptRequiredLine(reader, out, "Backblaze B2 region (e.g. us-west-004): ")
-		return err
-	case "minio":
-		args.endpoint, err = promptOptionalLine(reader, out, "MinIO endpoint (127.0.0.1:9000): ")
-		return err
-	default:
-		args.endpoint, err = promptRequiredLine(reader, out, "S3 endpoint (host[:port]): ")
-		if err != nil {
-			return err
-		}
-		args.region, err = promptOptionalLine(reader, out, "Region (optional): ")
-		if err != nil {
-			return err
-		}
-		args.insecure, err = promptYesNo(reader, out, "Disable TLS (insecure HTTP)? [y/N]: ", false)
-		return err
-	}
-}
-
-// promptBucketOptions collects the bucket name, optional prefix, optional
-// public-read base URL, and whether to make the backend the default.
-func promptBucketOptions(reader *bufio.Reader, out io.Writer, args *s3AddArgs) error {
-	// Prompt for the required bucket name and optional prefix.
-	var err error
-	args.bucket, err = promptRequiredLine(reader, out, "Bucket name: ")
-	if err != nil {
-		return err
-	}
-	args.prefix, err = promptOptionalLine(reader, out, "Object key prefix (optional): ")
-	if err != nil {
-		return err
-	}
-
-	// Prompt for the optional public-read URL and default-backend choice.
-	args.publicURL, err = promptOptionalLine(reader, out, "Public-read base URL (optional, for public Spaces): ")
-	if err != nil {
-		return err
-	}
-	args.setDefault, err = promptYesNo(reader, out, "Set as default backend for new Spaces? [y/N]: ", false)
-	return err
-}
-
-// promptS3Credentials reads S3 credentials from environment variables when set,
-// or prompts interactively through reader and readSecret.
-func promptS3Credentials(
-	reader *bufio.Reader,
+// runStorageWizardTUI enters raw mode, renders the TUI, and returns the result.
+func runStorageWizardTUI(
+	stdinFD int,
+	in io.Reader,
 	out io.Writer,
-	readSecret func() (string, error),
-) (*block_store_s3.Credentials, error) {
-	// Reuse standard AWS environment variables when both are present.
-	accessKeyID, secret := os.Getenv("AWS_ACCESS_KEY_ID"), os.Getenv("AWS_SECRET_ACCESS_KEY")
-	if accessKeyID != "" && secret != "" {
-		_, _ = io.WriteString(out, "Using credentials from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY.\n")
-		return &block_store_s3.Credentials{
-			AccessKeyId:     accessKeyID,
-			SecretAccessKey: secret,
-			Token:           os.Getenv("AWS_SESSION_TOKEN"),
-		}, nil
-	}
-
-	// Prompt for the access key ID and hidden secret access key.
-	var err error
-	accessKeyID, err = promptRequiredLine(reader, out, "Access key ID: ")
+	state *storageWizardState,
+) (*storageWizardResult, error) {
+	// Enter raw terminal mode and always restore on exit.
+	oldState, err := term.MakeRaw(stdinFD)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "enable raw terminal mode")
 	}
-	_, _ = io.WriteString(out, "Secret access key: ")
-	secret, err = readSecret()
-	if err != nil {
-		return nil, errors.Wrap(err, "read secret access key")
-	}
+	defer func() {
+		_ = term.Restore(stdinFD, oldState)
+	}()
 
-	// Require a non-empty secret before returning the credentials.
-	secret = strings.TrimSpace(secret)
-	if secret == "" {
-		return nil, errors.New("secret access key is required")
-	}
-	return &block_store_s3.Credentials{
-		AccessKeyId:     accessKeyID,
-		SecretAccessKey: secret,
-	}, nil
-}
-
-// promptRequiredLine prompts until a non-empty trimmed line is entered.
-func promptRequiredLine(reader *bufio.Reader, out io.Writer, label string) (string, error) {
-	// Repeat the prompt if the user submits an empty line.
+	// Render the form and handle keystrokes until confirmed or cancelled.
+	var renderedLines int
+	buf := make([]byte, 256)
 	for {
-		val, err := promptOptionalLine(reader, out, label)
+		renderedLines = renderWizardFrame(out, state, renderedLines)
+		n, err := in.Read(buf)
 		if err != nil {
-			return "", err
+			clearWizardFrame(out, renderedLines)
+			return nil, err
 		}
-		if val != "" {
-			return val, nil
+		done, err := handleWizardInput(state, buf[:n])
+		if err != nil {
+			clearWizardFrame(out, renderedLines)
+			return nil, err
 		}
-		_, _ = io.WriteString(out, "A value is required.\n")
+		if done {
+			clearWizardFrame(out, renderedLines)
+			return state.buildResult()
+		}
 	}
 }
 
-// promptOptionalLine writes label and reads one trimmed line from reader.
-func promptOptionalLine(reader *bufio.Reader, out io.Writer, label string) (string, error) {
-	// Write the prompt label and read until newline or EOF.
-	_, _ = io.WriteString(out, label)
-	line, err := reader.ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return "", err
+// handleWizardInput applies one raw input chunk to state.
+// Returns done=true when confirmed, or errWizardCancelled on Ctrl+C / Ctrl+D.
+func handleWizardInput(s *storageWizardState, chunk []byte) (bool, error) {
+	// Strip bracketed paste markers when terminals wrap pasted URLs or keys.
+	chunk = bytes.ReplaceAll(chunk, []byte("\x1b[200~"), nil)
+	chunk = bytes.ReplaceAll(chunk, []byte("\x1b[201~"), nil)
+
+	// Process escape sequences and control bytes in order.
+	for i := 0; i < len(chunk); {
+		b := chunk[i]
+		switch b {
+		case 0x03, 0x04: // Ctrl+C / Ctrl+D
+			return false, errWizardCancelled
+		case '\r', '\n':
+			if s.goNext() {
+				return true, nil
+			}
+			i++
+		case 0x09: // Tab
+			switch s.step {
+			case stepPreset:
+				s.presetIdx = (s.presetIdx + 1) % len(wizardPresets)
+			case stepDefault:
+				s.setDefault = !s.setDefault
+			}
+			i++
+		case 0x15: // Ctrl+U clears the active text field
+			s.setActiveText("")
+			i++
+		case 0x7f, 0x08: // Backspace
+			if s.isTextStep() {
+				s.deleteLastRune()
+			} else {
+				s.goBack()
+			}
+			i++
+		case 0x1b: // Escape or ANSI arrow / Shift+Tab sequence
+			consumed := handleEscapeSequence(s, chunk[i:])
+			i += consumed
+		default:
+			r, size := utf8.DecodeRune(chunk[i:])
+			if r != utf8.RuneError && r >= 0x20 {
+				handlePrintableRune(s, r)
+			}
+			i += size
+		}
 	}
-	if errors.Is(err, io.EOF) && line == "" {
-		return "", io.EOF
-	}
-	return strings.TrimSpace(line), nil
+	return false, nil
 }
 
-// promptYesNo asks a yes/no question, returning defaultVal on an empty reply.
-func promptYesNo(reader *bufio.Reader, out io.Writer, label string, defaultVal bool) (bool, error) {
-	// Read the answer and accept y/yes or n/no.
-	val, err := promptOptionalLine(reader, out, label)
-	if err != nil {
-		return false, err
+// handleEscapeSequence interprets ESC, arrow keys, and Shift+Tab.
+func handleEscapeSequence(s *storageWizardState, seq []byte) int {
+	// Bare Escape goes back one step.
+	if len(seq) == 1 {
+		s.goBack()
+		return 1
 	}
-	if val == "" {
-		return defaultVal, nil
+
+	// Parse CSI sequences (ESC [ <code...>).
+	if len(seq) >= 3 && seq[1] == '[' {
+		switch seq[2] {
+		case 'A': // Up arrow
+			if s.step == stepPreset {
+				s.presetIdx = (s.presetIdx + len(wizardPresets) - 1) % len(wizardPresets)
+			} else {
+				s.goBack()
+			}
+			return 3
+		case 'B': // Down arrow
+			if s.step == stepPreset {
+				s.presetIdx = (s.presetIdx + 1) % len(wizardPresets)
+			}
+			return 3
+		case 'C', 'D': // Right / Left arrow
+			switch s.step {
+			case stepPreset:
+				if seq[2] == 'C' {
+					s.presetIdx = (s.presetIdx + 1) % len(wizardPresets)
+				} else {
+					s.presetIdx = (s.presetIdx + len(wizardPresets) - 1) % len(wizardPresets)
+				}
+			case stepDefault:
+				s.setDefault = !s.setDefault
+			}
+			return 3
+		case 'Z': // Shift+Tab goes back
+			s.goBack()
+			return 3
+		}
 	}
-	switch strings.ToLower(val) {
-	case "y", "yes":
-		return true, nil
-	case "n", "no":
-		return false, nil
+	return 1
+}
+
+// handlePrintableRune applies one printable character to the active step.
+func handlePrintableRune(s *storageWizardState, r rune) {
+	// Handle quick selection keys on non-text steps.
+	if s.step == stepPreset {
+		if r >= '1' && int(r-'1') < len(wizardPresets) {
+			s.presetIdx = int(r - '1')
+		}
+		return
+	}
+	if s.step == stepDefault {
+		switch r {
+		case 'y', 'Y':
+			s.setDefault = true
+		case 'n', 'N':
+			s.setDefault = false
+		case ' ':
+			s.setDefault = !s.setDefault
+		}
+		return
+	}
+	if s.isTextStep() {
+		s.setActiveText(s.activeText() + string(r))
+	}
+}
+
+// isTextStep reports whether the current step edits a text buffer.
+func (s *storageWizardState) isTextStep() bool {
+	switch s.step {
+	case stepEndpoint, stepBucket, stepName, stepPrefix, stepPublicURL, stepAccessKey, stepSecretKey:
+		return true
 	default:
-		return defaultVal, nil
+		return false
 	}
+}
+
+// activeText returns the text buffer for the current text step.
+func (s *storageWizardState) activeText() string {
+	switch s.step {
+	case stepEndpoint:
+		return s.endpointIn
+	case stepBucket:
+		return s.bucket
+	case stepName:
+		return s.name
+	case stepPrefix:
+		return s.prefix
+	case stepPublicURL:
+		return s.publicURL
+	case stepAccessKey:
+		return s.accessKey
+	case stepSecretKey:
+		return s.secretKey
+	default:
+		return ""
+	}
+}
+
+// setActiveText updates the text buffer for the current text step.
+func (s *storageWizardState) setActiveText(val string) {
+	switch s.step {
+	case stepEndpoint:
+		s.endpointIn = val
+	case stepBucket:
+		s.bucket = val
+	case stepName:
+		s.name = val
+	case stepPrefix:
+		s.prefix = val
+	case stepPublicURL:
+		s.publicURL = val
+	case stepAccessKey:
+		s.accessKey = val
+	case stepSecretKey:
+		s.secretKey = val
+	}
+}
+
+// deleteLastRune removes the last UTF-8 rune from the active text buffer.
+func (s *storageWizardState) deleteLastRune() {
+	val := s.activeText()
+	if val == "" {
+		return
+	}
+	_, size := utf8.DecodeLastRuneInString(val)
+	s.setActiveText(val[:len(val)-size])
+}
+
+// renderWizardFrame redraws the inline TUI frame and returns its line count.
+func renderWizardFrame(out io.Writer, s *storageWizardState, prevLines int) int {
+	// Erase the previous frame before drawing the updated state.
+	clearWizardFrame(out, prevLines)
+	lines := buildWizardLines(s)
+	var sb strings.Builder
+	for i, line := range lines {
+		sb.WriteString("\r\x1b[2K")
+		sb.WriteString(line)
+		if i+1 < len(lines) {
+			sb.WriteString("\r\n")
+		}
+	}
+	_, _ = io.WriteString(out, sb.String())
+	return len(lines)
+}
+
+// clearWizardFrame moves up to the top of the previous frame and clears it.
+func clearWizardFrame(out io.Writer, prevLines int) {
+	if prevLines <= 0 {
+		return
+	}
+	if prevLines > 1 {
+		_, _ = fmt.Fprintf(out, "\x1b[%dA", prevLines-1)
+	}
+	_, _ = io.WriteString(out, "\r\x1b[J")
+}
+
+// buildWizardLines formats the header, step content, validation banner, and
+// keybinding footer for the current wizard state.
+func buildWizardLines(s *storageWizardState) []string {
+	// Draw the title and step progress bar.
+	pos, total := s.stepPosition()
+	lines := []string{
+		fmt.Sprintf("\x1b[1;36mAdd Storage Backend\x1b[0m  \x1b[2mStep %d/%d\x1b[0m", pos, total),
+		"",
+	}
+
+	// Render the active step prompt or summary.
+	lines = append(lines, buildStepBodyLines(s)...)
+
+	// Append any validation or probe error banner and the key hint bar.
+	if s.errMsg != "" {
+		lines = append(lines, "", "\x1b[31m! "+s.errMsg+"\x1b[0m")
+	}
+	lines = append(lines, "", "\x1b[2mEnter: next  ·  Esc / Shift+Tab: back  ·  Ctrl+U: clear  ·  Ctrl+C: cancel\x1b[0m")
+	return lines
+}
+
+// buildStepBodyLines renders the interactive body of the active step.
+func buildStepBodyLines(s *storageWizardState) []string {
+	// Dispatch by active step.
+	switch s.step {
+	case stepPreset:
+		out := []string{"\x1b[1mSelect S3 provider preset:\x1b[0m"}
+		for i, p := range wizardPresets {
+			cursor := "  "
+			style := ""
+			if i == s.presetIdx {
+				cursor = "\x1b[36m❯ \x1b[0m"
+				style = "\x1b[1m"
+			}
+			out = append(out, fmt.Sprintf("%s%s%d. %-14s\x1b[0m \x1b[2m%s\x1b[0m", cursor, style, i+1, p.label, p.hint))
+		}
+		return out
+	case stepDefault:
+		noStyle, yesStyle := "\x1b[1;36m[No]\x1b[0m", "\x1b[2m Yes \x1b[0m"
+		if s.setDefault {
+			noStyle, yesStyle = "\x1b[2m No \x1b[0m", "\x1b[1;36m[Yes]\x1b[0m"
+		}
+		return []string{
+			"\x1b[1mSet as default backend for new Spaces?\x1b[0m",
+			"  " + yesStyle + "   " + noStyle + "   \x1b[2m(y/n or ←/→)\x1b[0m",
+		}
+	case stepConfirm:
+		return buildConfirmLines(s)
+	default:
+		label, hint := textStepPrompt(s)
+		display := s.activeText()
+		if s.step == stepSecretKey {
+			display = strings.Repeat("•", utf8.RuneCountInString(display))
+		}
+		out := []string{"\x1b[1m" + label + "\x1b[0m"}
+		if hint != "" {
+			out = append(out, "\x1b[2m"+hint+"\x1b[0m")
+		}
+		out = append(out, "\x1b[36m❯\x1b[0m "+display+"\x1b[7m \x1b[0m")
+		return out
+	}
+}
+
+// textStepPrompt returns the title and hint text for each text input step.
+func textStepPrompt(s *storageWizardState) (string, string) {
+	switch s.step {
+	case stepEndpoint:
+		switch s.preset().id {
+		case "r2":
+			return "Cloudflare Account ID or S3 API URL", "Paste your account ID or full https://<account>.r2.cloudflarestorage.com/<bucket> URL"
+		case "aws":
+			return "AWS region", "Leave blank for us-east-1"
+		case "b2":
+			return "Backblaze B2 region", "For example: us-west-004"
+		case "minio":
+			return "MinIO endpoint", "Leave blank for 127.0.0.1:9000"
+		default:
+			return "S3 endpoint", "Host[:port] or full http(s):// URL"
+		}
+	case stepBucket:
+		return "Bucket name", "Target bucket for Space blocks"
+	case stepName:
+		return "Backend name", "Short friendly name shown in spacewave storage list"
+	case stepPrefix:
+		return "Object key prefix (optional)", "Leave blank to store blocks at the bucket root"
+	case stepPublicURL:
+		return "Public-read base URL (optional)", "For public Spaces, e.g. https://pub-xxxx.r2.dev"
+	case stepAccessKey:
+		return "Access key ID", "S3 access key ID with read/write/delete on this bucket"
+	case stepSecretKey:
+		return "Secret access key", "Stored encrypted in your account settings Secret (never sent to Spacewave servers)"
+	default:
+		return "", ""
+	}
+}
+
+// buildConfirmLines builds the review summary shown before probing the bucket.
+func buildConfirmLines(s *storageWizardState) []string {
+	// Resolve the S3 settings and label the credential source and default flag.
+	res, err := s.buildResult()
+	if err != nil {
+		return []string{"\x1b[1mReview:\x1b[0m", "  " + err.Error()}
+	}
+	credLabel := res.creds.GetAccessKeyId() + " (secret hidden)"
+	if s.envCreds != nil {
+		credLabel = res.creds.GetAccessKeyId() + " (from AWS_* env)"
+	}
+	defLabel := "no"
+	if res.setDefault {
+		defLabel = "yes"
+	}
+
+	// Build the formatted review summary lines.
+	lines := []string{
+		"\x1b[1mReview storage backend (press Enter to test & save):\x1b[0m",
+		fmt.Sprintf("  Name:       %s", res.name),
+		fmt.Sprintf("  Provider:   %s", s.preset().label),
+		fmt.Sprintf("  Endpoint:   %s", res.location.GetEndpoint()),
+		fmt.Sprintf("  Bucket:     %s", res.location.GetBucket()),
+	}
+	if res.location.GetObjectPrefix() != "" {
+		lines = append(lines, fmt.Sprintf("  Prefix:     %s", res.location.GetObjectPrefix()))
+	}
+	if res.location.GetPublicUrl() != "" {
+		lines = append(lines, fmt.Sprintf("  Public URL: %s", res.location.GetPublicUrl()))
+	}
+	lines = append(lines,
+		fmt.Sprintf("  Default:    %s", defLabel),
+		fmt.Sprintf("  Access key: %s", credLabel),
+	)
+	return lines
 }
