@@ -19,7 +19,7 @@ type cacheBlock struct {
 	data []byte
 	// hits counts reads since insertion, capped at three. S3-FIFO promotes
 	// a small-queue item with any hits and keeps a main-queue item with
-	// some. Readers count without the lock, so it is atomic.
+	// some. Readers count without the write lock, so it is atomic.
 	hits atomic.Uint32
 }
 
@@ -34,23 +34,81 @@ type cacheItem struct {
 	small bool
 }
 
+// ringQueue is a FIFO queue backed by a circular slice so steady-state
+// evictions and reinsertions never shift or reallocate the backing array.
+type ringQueue[T any] struct {
+	// buf holds queued entries in circular order starting at head.
+	buf []T
+	// head indexes the oldest entry.
+	head int
+	// count is the number of live entries.
+	count int
+}
+
+// len returns the number of entries in the queue.
+func (q *ringQueue[T]) len() int {
+	return q.count
+}
+
+// push appends v to the tail of the queue, doubling capacity only when full.
+func (q *ringQueue[T]) push(v T) {
+	// Grow the backing slice in circular order only when full.
+	if q.count == len(q.buf) {
+		n := max(16, 2*len(q.buf))
+		next := make([]T, n)
+		first := copy(next, q.buf[q.head:])
+		copy(next[first:], q.buf[:q.head])
+		q.buf, q.head = next, 0
+	}
+	idx := q.head + q.count
+	if idx >= len(q.buf) {
+		idx -= len(q.buf)
+	}
+	q.buf[idx] = v
+	q.count++
+}
+
+// pop removes and returns the oldest entry, zeroing its slot so evicted items
+// do not pin backing memory.
+func (q *ringQueue[T]) pop() T {
+	// Clear the popped slot and advance head around the ring.
+	v := q.buf[q.head]
+	var zero T
+	q.buf[q.head] = zero
+	q.head++
+	if q.head == len(q.buf) {
+		q.head = 0
+	}
+	q.count--
+	return v
+}
+
+// cacheShards partitions the reader lookup map so parallel lookups avoid both
+// sync.Map interface boxing and single-lock contention. Must be a power of two.
+const cacheShards = 64
+
+// cacheShard guards one stripe of the typed reader lookup map. Lock ordering
+// is always blockCache.mtx before cacheShard.mtx; get takes only RLock.
+type cacheShard struct {
+	// mtx guards blocks.
+	mtx sync.RWMutex
+	// blocks maps cached keys in this shard to their *cacheBlock.
+	blocks map[cacheKey]*cacheBlock
+}
+
 // blockCache holds run blocks, index partitions and filter partitions under
-// a byte budget with S3-FIFO replacement: new blocks enter a small queue and
-// move to the main queue only when read again before they leave it, so one
+// a byte budget with S3-FIFO replacement: new data blocks enter a small queue
+// and move to the main queue only when read again before they leave it, so one
 // pass over the file by a merge, the cleaner or an iterator never displaces
-// the blocks lookups reuse. Evicted small-queue keys are remembered in a
-// ghost set so a block read again soon after enters the main queue directly.
-//
-// A read takes no lock. It finds the block in a map built for readers that
-// run beside each other, and writes only the block's hit count, and that only
-// until the count reaches its cap. So the parallel lookups of one batch read
-// cached blocks without waiting on each other or on an insert. Inserts,
-// evictions and drops take the lock.
+// the blocks lookups reuse. Filter and index metadata inserted with putMeta
+// enter main with maximum initial hits so data bursts do not evict hot run
+// metadata. Evicted small-queue keys are remembered in a ghost set so a block
+// read again soon after enters the main queue directly.
 type blockCache struct {
-	// blocks maps each cached cacheKey to its *cacheBlock, for get. It
-	// holds exactly the blocks of items, and changes with it under mtx.
-	blocks sync.Map
-	// mtx guards the fields below.
+	// shards holds the sharded typed reader lookup maps. Together they hold
+	// exactly the blocks of items, updated under mtx.
+	shards [cacheShards]cacheShard
+	// mtx guards the eviction state below.
 	mtx sync.Mutex
 	// budget is the byte limit, and bytes the bytes held.
 	budget, bytes int64
@@ -59,14 +117,14 @@ type blockCache struct {
 	items map[uint64]map[uint64]*cacheItem
 	// small and main are the two FIFO queues, oldest first. A dropped run's
 	// items stay queued without their block, and eviction passes over them.
-	small, main []*cacheItem
+	small, main ringQueue[*cacheItem]
 	// smallBytes is the bytes in small. It is kept at a tenth of the
 	// budget.
 	smallBytes int64
 	// ghost remembers keys evicted from small, bounded to ghostMax.
 	ghost map[cacheKey]struct{}
 	// ghostOrder holds ghost keys oldest first.
-	ghostOrder []cacheKey
+	ghostOrder ringQueue[cacheKey]
 }
 
 // ghostMax bounds the ghost set.
@@ -74,17 +132,33 @@ const ghostMax = 4096
 
 // newBlockCache returns a cache of budget bytes.
 func newBlockCache(budget int64) *blockCache {
-	return &blockCache{budget: budget, items: make(map[uint64]map[uint64]*cacheItem), ghost: make(map[cacheKey]struct{})}
+	c := &blockCache{
+		budget: budget,
+		items:  make(map[uint64]map[uint64]*cacheItem),
+		ghost:  make(map[cacheKey]struct{}),
+	}
+	for i := range c.shards {
+		c.shards[i].blocks = make(map[cacheKey]*cacheBlock)
+	}
+	return c
+}
+
+// shard returns the reader shard for k.
+func (c *blockCache) shard(k cacheKey) *cacheShard {
+	h := k.run*0x9e3779b97f4a7c15 ^ (k.off >> 12)
+	return &c.shards[h&(cacheShards-1)]
 }
 
 // get returns the cached block, or nil.
 func (c *blockCache) get(k cacheKey) []byte {
-	// Find the block beside other readers.
-	v, ok := c.blocks.Load(k)
-	if !ok {
+	// Find the block in its typed shard without interface boxing.
+	s := c.shard(k)
+	s.mtx.RLock()
+	b := s.blocks[k]
+	s.mtx.RUnlock()
+	if b == nil {
 		return nil
 	}
-	b := v.(*cacheBlock)
 
 	// Count the read up to the cap. A reader that loses the swap reads the
 	// count again, so the cap holds under any number of readers.
@@ -97,8 +171,21 @@ func (c *blockCache) get(k cacheKey) []byte {
 	return b.data
 }
 
-// put caches data under k, evicting as the budget requires.
+// put caches a data block under k, evicting as the budget requires.
 func (c *blockCache) put(k cacheKey, data []byte) {
+	c.insert(k, data, false)
+}
+
+// putMeta caches a filter or index partition under k directly in the main
+// queue with maximum retention hits so data-block scans do not evict run
+// metadata.
+func (c *blockCache) putMeta(k cacheKey, data []byte) {
+	c.insert(k, data, true)
+}
+
+// insert stores data under k in either the small queue (data blocks) or the
+// main queue with full hits (metadata or ghost hits), evicting to budget.
+func (c *blockCache) insert(k cacheKey, data []byte, meta bool) {
 	// Skip a block the cache already holds or cannot hold.
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
@@ -106,32 +193,43 @@ func (c *blockCache) put(k cacheKey, data []byte) {
 		return
 	}
 
-	// Insert into main when the ghost remembers it, else into small.
-	it := &cacheItem{key: k, block: &cacheBlock{data: data}}
+	// Register the block in items.
+	blk := &cacheBlock{data: data}
+	if meta {
+		blk.hits.Store(3)
+	}
+	it := &cacheItem{key: k, block: blk}
 	run := c.items[k.run]
 	if run == nil {
 		run = make(map[uint64]*cacheItem)
 		c.items[k.run] = run
 	}
 	run[k.off] = it
-	c.blocks.Store(k, it.block)
+
+	// Publish the block to its reader shard.
+	s := c.shard(k)
+	s.mtx.Lock()
+	s.blocks[k] = blk
+	s.mtx.Unlock()
+
+	// Place metadata or ghost hits into main and cold data blocks into small.
 	c.bytes += int64(len(data))
-	if _, ok := c.ghost[k]; ok {
+	if _, ok := c.ghost[k]; ok || meta {
 		delete(c.ghost, k)
-		c.main = append(c.main, it)
+		c.main.push(it)
 	} else {
 		it.small = true
-		c.small = append(c.small, it)
+		c.small.push(it)
 		c.smallBytes += int64(len(data))
 	}
 
 	// Evict until the cache is within budget.
 	for c.bytes > c.budget {
-		if c.smallBytes > c.budget/10 && len(c.small) != 0 {
+		if c.smallBytes > c.budget/10 && c.small.len() != 0 {
 			c.evictSmall()
 			continue
 		}
-		if len(c.main) == 0 {
+		if c.main.len() == 0 {
 			c.evictSmall()
 			continue
 		}
@@ -140,13 +238,10 @@ func (c *blockCache) put(k cacheKey, data []byte) {
 }
 
 // evictSmall takes the oldest small item: promoted to main when it was read,
-// else dropped and remembered in the ghost set. The queue's vacated slot is
-// cleared, so the backing array does not keep a dropped block's bytes.
+// else dropped and remembered in the ghost set.
 func (c *blockCache) evictSmall() {
 	// Take the oldest small item, passing over a dropped run's item.
-	it := c.small[0]
-	c.small[0] = nil
-	c.small = c.small[1:]
+	it := c.small.pop()
 	if it.block == nil {
 		return
 	}
@@ -156,7 +251,7 @@ func (c *blockCache) evictSmall() {
 	if it.block.hits.Load() > 0 {
 		it.block.hits.Store(0)
 		it.small = false
-		c.main = append(c.main, it)
+		c.main.push(it)
 		return
 	}
 	c.forget(it)
@@ -168,22 +263,20 @@ func (c *blockCache) evictSmall() {
 func (c *blockCache) evictMain() {
 	// Take the oldest main item, passing over a dropped run's item and
 	// reinserting one that was read.
-	it := c.main[0]
-	c.main[0] = nil
-	c.main = c.main[1:]
+	it := c.main.pop()
 	switch {
 	case it.block == nil:
 		return
 	case it.block.hits.Load() > 0:
 		// Readers only raise the count, so it is still above zero here.
 		it.block.hits.Add(^uint32(0))
-		c.main = append(c.main, it)
+		c.main.push(it)
 		return
 	}
 	c.forget(it)
 }
 
-// forget removes it from the items, the readers' map and the byte count.
+// forget removes it from the items, the reader shard and the byte count.
 func (c *blockCache) forget(it *cacheItem) {
 	// Leave the run's items, and drop a run left empty.
 	run := c.items[it.key.run]
@@ -192,18 +285,20 @@ func (c *blockCache) forget(it *cacheItem) {
 		delete(c.items, it.key.run)
 	}
 
-	// Leave the readers' map and the count.
-	c.blocks.Delete(it.key)
+	// Leave the reader shard and the count.
+	s := c.shard(it.key)
+	s.mtx.Lock()
+	delete(s.blocks, it.key)
+	s.mtx.Unlock()
 	c.bytes -= int64(len(it.block.data))
 }
 
 // remember adds k to the ghost set, forgetting the oldest past ghostMax.
 func (c *blockCache) remember(k cacheKey) {
 	c.ghost[k] = struct{}{}
-	c.ghostOrder = append(c.ghostOrder, k)
-	for len(c.ghostOrder) > ghostMax {
-		delete(c.ghost, c.ghostOrder[0])
-		c.ghostOrder = c.ghostOrder[1:]
+	c.ghostOrder.push(k)
+	for c.ghostOrder.len() > ghostMax {
+		delete(c.ghost, c.ghostOrder.pop())
 	}
 }
 
@@ -217,8 +312,23 @@ func (c *blockCache) drop(run uint64) {
 		if it.small {
 			c.smallBytes -= int64(len(it.block.data))
 		}
-		c.blocks.Delete(it.key)
+		s := c.shard(it.key)
+		s.mtx.Lock()
+		delete(s.blocks, it.key)
+		s.mtx.Unlock()
 		it.block = nil
 	}
 	delete(c.items, run)
+}
+
+// rangeBlocks visits every entry held by the reader shards (for tests).
+func (c *blockCache) rangeBlocks(fn func(cacheKey, *cacheBlock)) {
+	for i := range c.shards {
+		s := &c.shards[i]
+		s.mtx.RLock()
+		for k, b := range s.blocks {
+			fn(k, b)
+		}
+		s.mtx.RUnlock()
+	}
 }

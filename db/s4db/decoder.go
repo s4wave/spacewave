@@ -17,8 +17,15 @@ type decoder struct {
 	err error
 }
 
-// uvarint reads an unsigned varint.
+// uvarint reads an unsigned varint, taking a single-byte fast path for lengths
+// under 128 that dominate prefix-compressed block decoding.
 func (d *decoder) uvarint() uint64 {
+	// Fast path single-byte varints without calling binary.Uvarint.
+	if len(d.b) != 0 && d.b[0] < 0x80 {
+		v := uint64(d.b[0])
+		d.b = d.b[1:]
+		return v
+	}
 	v, n := binary.Uvarint(d.b)
 	if n <= 0 {
 		d.fail()

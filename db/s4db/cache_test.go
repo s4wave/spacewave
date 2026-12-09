@@ -61,15 +61,13 @@ func TestBlockCacheReaders(t *testing.T) {
 
 	// The readers' map holds the items' blocks and no other.
 	var blocks, bytes int64
-	c.blocks.Range(func(k, v any) bool {
-		key := k.(cacheKey)
+	c.rangeBlocks(func(key cacheKey, blk *cacheBlock) {
 		it := c.items[key.run][key.off]
-		if it == nil || it.block != v.(*cacheBlock) {
+		if it == nil || it.block != blk {
 			t.Errorf("readers see run %d offset %d, which the items do not hold", key.run, key.off)
 		}
 		blocks++
-		bytes += int64(len(v.(*cacheBlock).data))
-		return true
+		bytes += int64(len(blk.data))
 	})
 	var items int64
 	for _, run := range c.items {
@@ -77,5 +75,23 @@ func TestBlockCacheReaders(t *testing.T) {
 	}
 	if blocks != items || bytes != c.bytes || c.bytes > c.budget || blocks == 0 {
 		t.Fatalf("readers see %d blocks of %d bytes, the items hold %d of %d, budget %d", blocks, bytes, items, c.bytes, c.budget)
+	}
+}
+
+// TestBlockCacheMetaSurvivesDataScan checks that metadata blocks inserted via
+// putMeta survive a sequential scan of cold data blocks that exceeds the cache
+// budget.
+func TestBlockCacheMetaSurvivesDataScan(t *testing.T) {
+	// Pin 8 KiB of metadata inside a 64 KiB cache, then stream 256 KiB of data.
+	c := newBlockCache(64 << 10)
+	meta := make([]byte, 4<<10)
+	mk1, mk2 := cacheKey{run: 1, off: 1}, cacheKey{run: 1, off: 2}
+	c.putMeta(mk1, meta)
+	c.putMeta(mk2, meta)
+	for i := range uint64(64) {
+		c.put(cacheKey{run: 2, off: i}, make([]byte, 4<<10))
+	}
+	if c.get(mk1) == nil || c.get(mk2) == nil {
+		t.Fatal("cold data scan evicted metadata blocks")
 	}
 }

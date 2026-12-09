@@ -30,7 +30,7 @@ type runs struct {
 	// cache holds run blocks, index partitions and filters.
 	cache *blockCache
 	// mtx guards readers.
-	mtx sync.Mutex
+	mtx sync.RWMutex
 	// readers maps each run id to its reader.
 	readers map[uint64]*runReader
 }
@@ -43,10 +43,10 @@ func newRuns(s storage, cacheBytes int64) *runs {
 
 // reader returns the reader of run m, reading its footer the first time.
 func (rs *runs) reader(m runMeta) (*runReader, error) {
-	// Serve a known reader.
-	rs.mtx.Lock()
+	// Serve a known reader under a shared read lock.
+	rs.mtx.RLock()
 	r := rs.readers[m.id]
-	rs.mtx.Unlock()
+	rs.mtx.RUnlock()
 	if r != nil {
 		return r, nil
 	}
@@ -111,6 +111,18 @@ func (rs *runs) readChecked(r ref, buf []byte) ([]byte, error) {
 // alone, for a background pass; those bytes last until the caller's next read
 // into the same scratch.
 func (rr *runReader) block(r ref, scratch *[]byte) ([]byte, error) {
+	return rr.readBlock(r, scratch, false)
+}
+
+// metaBlock returns a filter or index partition through the cache, inserting
+// misses with metadata retention priority so data scans do not evict them.
+func (rr *runReader) metaBlock(r ref, scratch *[]byte) ([]byte, error) {
+	return rr.readBlock(r, scratch, true)
+}
+
+// readBlock serves r from blockCache or reads it from the file, caching misses
+// when scratch is nil.
+func (rr *runReader) readBlock(r ref, scratch *[]byte, meta bool) ([]byte, error) {
 	// Serve the cache.
 	k := cacheKey{run: rr.meta.id, off: r.off}
 	if b := rr.src.cache.get(k); b != nil {
@@ -127,7 +139,11 @@ func (rr *runReader) block(r ref, scratch *[]byte) ([]byte, error) {
 		return nil, err
 	}
 	if scratch == nil {
-		rr.src.cache.put(k, b)
+		if meta {
+			rr.src.cache.putMeta(k, b)
+		} else {
+			rr.src.cache.put(k, b)
+		}
 	} else {
 		*scratch = b
 	}
@@ -145,7 +161,7 @@ func (rr *runReader) partitionFor(key []byte) int {
 // index returns index partition i, read in place, through scratch as block
 // describes.
 func (rr *runReader) index(i int, scratch *[]byte) (fenceIndex, error) {
-	b, err := rr.block(rr.footer.parts[i].index, scratch)
+	b, err := rr.metaBlock(rr.footer.parts[i].index, scratch)
 	if err != nil {
 		return fenceIndex{}, err
 	}
@@ -209,7 +225,7 @@ func (rr *runReader) get(key []byte, sc *getScratch) (value, bool, error) {
 		return value{}, false, nil
 	}
 	fbuf, xbuf, bbuf := sc.bufs()
-	fb, err := rr.block(rr.footer.parts[i].filter, fbuf)
+	fb, err := rr.metaBlock(rr.footer.parts[i].filter, fbuf)
 	if err != nil {
 		return value{}, false, err
 	}
