@@ -26,10 +26,32 @@ type storageMaintainer interface {
 	Maintenance(ctx context.Context) error
 }
 
+// writerWaiter is implemented by a volume that reports when a foreground write
+// transaction is waiting on its backing store writer.
+type writerWaiter interface {
+	// WritersWaiting reports whether a foreground write transaction waits.
+	WritersWaiting() bool
+}
+
 // frontProveBurst bounds how long runGCSweep bursts ProveFront calls while
 // forward progress continues before yielding back to Collect for live netting
 // and frees.
 const frontProveBurst = 5 * time.Second
+
+// gcYieldPause is how long runGCSweep backs off between passes when a
+// foreground writer is waiting on the volume's backing store. Tests shorten it.
+var gcYieldPause = 100 * time.Millisecond
+
+// gcContinuePause is the minimum pause between back-to-back passes when more
+// work remains and no foreground writer is waiting, so foreground readers and
+// RPCs get CPU and I/O headroom between slices. Tests shorten it.
+var gcContinuePause = 10 * time.Millisecond
+
+// writersWaiting reports whether vol has a foreground write transaction waiting.
+func writersWaiting(vol volume.Volume) bool {
+	w, ok := vol.(writerWaiter)
+	return ok && w.WritersWaiting()
+}
 
 // runGCSweep runs the periodic collection goroutine. It waits for the volume
 // to become ready, then collects on each interval, at once while a pass stops
@@ -119,14 +141,12 @@ func (c *Controller) runGCSweep(ctx context.Context) error {
 		// Prove the front online while it holds the flip (or as soon as
 		// scanFront observes front entries before the first flip check) and
 		// the switch is on. Burst up to frontProveBurst while blocks are being
-		// proved so large fronts drain without stalling behind Collect scans
-		// on every batch, while still returning to Collect for live netting
-		// and frees.
+		// proved, yielding immediately if a foreground writer waits.
 		proving := false
 		frontActive := hold.hold == block_gc.FlipHoldFront || (hold.hold == block_gc.FlipHoldNone && res.FrontScanned != 0)
 		if prover, ok := vol.(volume.FrontProver); ok && frontActive && refscan.FrontProve() {
 			burstEnd := time.Now().Add(frontProveBurst)
-			for {
+			for !writersWaiting(vol) {
 				proof, err := prover.ProveFront(ctx)
 				if err != nil {
 					if ctx.Err() != nil {
@@ -154,11 +174,17 @@ func (c *Controller) runGCSweep(ctx context.Context) error {
 				}
 			}
 		}
-		// Run the next pass at once while work is left, as after a flip,
-		// so the sweep that writers of copied blocks wait on starts now, and
-		// while the front proof proved a list or has front left to read.
+		// Run the next pass promptly while work is left, backing off when
+		// foreground writers wait so background GC never starves commits.
 		if res.More || proving {
-			timer.Reset(0)
+			pause := gcContinuePause
+			if writersWaiting(vol) {
+				pause = gcYieldPause
+			}
+			if interval < pause {
+				pause = interval
+			}
+			timer.Reset(pause)
 		} else {
 			timer.Reset(interval)
 		}
