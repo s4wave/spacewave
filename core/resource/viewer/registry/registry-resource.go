@@ -262,10 +262,18 @@ func (r *ViewerRegistryResource) getRegistrationsLocked(
 		regs = append(regs, reg.CloneVT())
 	}
 
-	// Order the viewer snapshot by type and component for stable readback.
+	// Order the viewer snapshot deterministically by type, default priority, and component.
 	slices.SortFunc(regs, func(a, b *s4wave_viewer_registry.ViewerRegistration) int {
+		aDefault, bDefault := 1, 1
+		if a.GetDefaultForType() {
+			aDefault = 0
+		}
+		if b.GetDefaultForType() {
+			bDefault = 0
+		}
 		return cmp.Or(
 			cmp.Compare(a.GetTypeId(), b.GetTypeId()),
+			cmp.Compare(aDefault, bDefault),
 			cmp.Compare(a.GetComponentId(), b.GetComponentId()),
 		)
 	})

@@ -4,6 +4,7 @@ import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { ObjectInfo } from './object.pb.js'
 import type { SpaceContents } from '@s4wave/sdk/space/contents.js'
 import { FSNodeTypeID } from '@go/github.com/s4wave/spacewave/db/unixfs/block/fstree_typeid.pb.js'
+import type { ViewerProvenance } from './viewer-sandbox-policy.js'
 
 // ObjectViewerComponentProps are the props passed to object viewer components.
 export interface ObjectViewerComponentProps {
@@ -59,6 +60,10 @@ export interface ObjectViewerComponent {
   // world object handle before it can render. Components that open their typed
   // resource directly can render from a trusted object type hint.
   requiresObjectState?: boolean
+  // provenance records the trust tier and approval state for ViewerSandboxPolicy.
+  provenance?: ViewerProvenance
+  // scriptUrl is the bundle URL used when mounting inside SandboxedViewerFrame.
+  scriptUrl?: string
   // component is the React component to render.
   component: React.ComponentType<ObjectViewerComponentProps>
 }

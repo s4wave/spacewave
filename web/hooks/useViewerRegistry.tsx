@@ -3,6 +3,7 @@ import React, { createContext, use, useMemo } from 'react'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { Root } from '@s4wave/sdk/root'
 import type { ObjectViewerComponent } from '@s4wave/web/object/object.js'
+import { rankViewersByPrecedence } from '@s4wave/web/object/viewer-sandbox-policy.js'
 import { ViewerRegistryResourceServiceClient } from '@s4wave/sdk/viewer/registry/registry_srpc.pb.js'
 import {
   ViewerSurface,
@@ -108,7 +109,11 @@ export function getViewersForType(
       prefix.push(v)
     }
   }
-  return [...exact, ...prefix, ...wildcard]
+  return [
+    ...rankViewersByPrecedence(exact),
+    ...rankViewersByPrecedence(prefix),
+    ...rankViewersByPrecedence(wildcard),
+  ]
 }
 
 // viewerRegistrationToComponent converts a ViewerRegistration to an
@@ -128,6 +133,7 @@ export function viewerRegistrationToComponent(
     name: reg.viewerName || typeId,
     category: reg.category || undefined,
     defaultForType: reg.defaultForType || undefined,
+    scriptUrl: scriptPath,
     // eslint-disable-next-line react-doctor/no-dynamic-import-path -- Bldr plugin manifests provide viewer module URLs at runtime.
     component: React.lazy(() => import(/* @vite-ignore */ scriptPath)),
   }

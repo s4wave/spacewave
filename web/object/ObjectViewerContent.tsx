@@ -1,4 +1,4 @@
-import { Suspense, useCallback } from 'react'
+import { Suspense, useCallback, useState } from 'react'
 import { WebViewErrorBoundary } from '@aptre/bldr-react'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 
@@ -22,7 +22,9 @@ import type {
 import { getObjectKey } from './object.js'
 import type { ObjectInfo } from './object.pb.js'
 import { ObjectViewerLoadingState } from './ObjectViewerLoadingState.js'
+import { SandboxedViewerFrame } from './SandboxedViewerFrame.js'
 import { debugViewerComponentID } from './useObjectViewer.js'
+import { evaluateViewerSandboxPolicy } from './viewer-sandbox-policy.js'
 
 interface ObjectViewerContentProps {
   objectInfo: ObjectInfo
@@ -172,8 +174,16 @@ function MountedViewer({
   component: ObjectViewerComponent
   standalone?: boolean
 }) {
+  const [approved, setApproved] = useState(false)
   const Component = component.component
   const disablePadding = standalone || component.disablePadding === true
+  const provenance = component.provenance
+    ? {
+        ...component.provenance,
+        approved: component.provenance.approved || approved,
+      }
+    : undefined
+  const policy = evaluateViewerSandboxPolicy(provenance)
 
   return (
     <div
@@ -183,9 +193,18 @@ function MountedViewer({
       )}
     >
       <WebViewErrorBoundary>
-        <Suspense fallback={<ObjectViewerLoadingState />}>
-          <Component {...props} />
-        </Suspense>
+        {policy.mode !== 'trusted-inline' && provenance ? (
+          <SandboxedViewerFrame
+            title={component.name}
+            scriptUrl={component.scriptUrl ?? ''}
+            provenance={provenance}
+            onApprove={() => setApproved(true)}
+          />
+        ) : (
+          <Suspense fallback={<ObjectViewerLoadingState />}>
+            <Component {...props} />
+          </Suspense>
+        )}
       </WebViewErrorBoundary>
     </div>
   )
