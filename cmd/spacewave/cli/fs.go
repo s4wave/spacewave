@@ -18,6 +18,7 @@ import (
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 	s4wave_unixfs "github.com/s4wave/spacewave/sdk/unixfs"
+	sdk_engine "github.com/s4wave/spacewave/sdk/world/engine"
 )
 
 // streamFile writes length bytes of the file behind svc from offset to w
@@ -167,13 +168,34 @@ type fsContext struct {
 // mountFsContext connects to the daemon and mounts the full chain to get
 // an FSHandleResourceService client for the given URI.
 func mountFsContext(c *cli.Context, statePath string, uri fsURI) (*fsContext, func(), error) {
-	mount, err := mountObjectChain(c, statePath, uri, nil)
+	// Mount the existing UnixFS object without creating it.
+	return mountFsContextWithResolver(c, statePath, uri, nil)
+}
+
+// mountFsContextCreate mounts the UnixFS object at uri, creating an empty
+// UnixFS directory object at uri.objectKey first when none exists.
+func mountFsContextCreate(c *cli.Context, statePath string, uri fsURI) (*fsContext, func(), error) {
+	// Ensure the root UnixFS object exists before mounting its handle.
+	return mountFsContextWithResolver(c, statePath, uri, func(ctx context.Context, engine *sdk_engine.SDKEngine) (string, error) {
+		if _, err := ensureGitLfsObject(ctx, engine, uri.objectKey); err != nil {
+			return "", err
+		}
+		return uri.objectKey, nil
+	})
+}
+
+func mountFsContextWithResolver(
+	c *cli.Context,
+	statePath string,
+	uri fsURI,
+	resolveObjectKey func(ctx context.Context, engine *sdk_engine.SDKEngine) (string, error),
+) (*fsContext, func(), error) {
+	// Mount the object chain and wrap its UnixFS handle client.
+	mount, err := mountObjectChain(c, statePath, uri, resolveObjectKey)
 	if err != nil {
 		return nil, nil, err
 	}
-
 	fsSvc := s4wave_unixfs.NewSRPCFSHandleResourceServiceClient(mount.TypedClient)
-
 	return &fsContext{
 		fsSvc:     fsSvc,
 		resClient: mount.client.resClient,
@@ -281,8 +303,8 @@ func buildFsLsCommand() *cli.Command {
 				return err
 			}
 
-			// Mount the UnixFS object and release it when the command returns.
-			fc, cleanup, err := mountFsContext(c, statePath, uri)
+			// Mount or create the UnixFS object and release it when the command returns.
+			fc, cleanup, err := mountFsContextCreate(c, statePath, uri)
 			if err != nil {
 				return err
 			}
@@ -434,8 +456,8 @@ func buildFsCatCommand() *cli.Command {
 				return err
 			}
 
-			// Mount the UnixFS object and release it when the command returns.
-			fc, cleanup, err := mountFsContext(c, statePath, uri)
+			// Mount or create the UnixFS object and release it when the command returns.
+			fc, cleanup, err := mountFsContextCreate(c, statePath, uri)
 			if err != nil {
 				return err
 			}
@@ -483,8 +505,8 @@ func buildFsMkdirCommand() *cli.Command {
 				return errors.New("path required for mkdir")
 			}
 
-			// Mount the UnixFS object and release it when the command returns.
-			fc, cleanup, err := mountFsContext(c, statePath, uri)
+			// Mount or create the UnixFS object and release it when the command returns.
+			fc, cleanup, err := mountFsContextCreate(c, statePath, uri)
 			if err != nil {
 				return err
 			}
@@ -535,8 +557,8 @@ func buildFsRmCommand() *cli.Command {
 				return errors.New("path required for rm")
 			}
 
-			// Mount the UnixFS object and release it when the command returns.
-			fc, cleanup, err := mountFsContext(c, statePath, uri)
+			// Mount or create the UnixFS object and release it when the command returns.
+			fc, cleanup, err := mountFsContextCreate(c, statePath, uri)
 			if err != nil {
 				return err
 			}
@@ -569,6 +591,7 @@ func buildFsWriteCommand() *cli.Command {
 	var sessIdx int
 	return &cli.Command{
 		Name:      "write",
+		Aliases:   []string{"put"},
 		Usage:     "write data to a file from stdin or local file",
 		ArgsUsage: "<uri>",
 		Description: fsURIDescription(
@@ -601,8 +624,8 @@ func buildFsWriteCommand() *cli.Command {
 				return errors.New("path required for write")
 			}
 
-			// mount the filesystem
-			fc, cleanup, err := mountFsContext(c, statePath, uri)
+			// Mount or create the UnixFS object before writing the file.
+			fc, cleanup, err := mountFsContextCreate(c, statePath, uri)
 			if err != nil {
 				return err
 			}
@@ -829,8 +852,8 @@ func buildFsStatCommand() *cli.Command {
 				return err
 			}
 
-			// Mount the UnixFS object and release it when the command returns.
-			fc, cleanup, err := mountFsContext(c, statePath, uri)
+			// Mount or create the UnixFS object and release it when the command returns.
+			fc, cleanup, err := mountFsContextCreate(c, statePath, uri)
 			if err != nil {
 				return err
 			}
