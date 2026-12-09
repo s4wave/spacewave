@@ -14,6 +14,8 @@ import (
 	"sync"
 
 	"github.com/pkg/errors"
+	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
+	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/db/unixfs"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
@@ -43,6 +45,8 @@ type instance struct {
 	mountDir string
 	// bridgeSocket is the private Unix domain socket for GuestBridge Attach.
 	bridgeSocket string
+	// gpuCardReserved records whether a GPU card was reserved for VAAPI encode.
+	gpuCardReserved bool
 	// reservationKey is the Forge Reservation object key backing this run.
 	reservationKey string
 	// executionKey is the Execution holder key backing this run.
@@ -94,8 +98,9 @@ func NewRuntime(mountBaseDir string, consent forge_sandbox.PolicyConsent) *Runti
 // the s4fs-ns adapter.
 func (r *Runtime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabilities, error) {
 	return &forge_sandbox.BackendCapabilities{
-		BackendId:      forge_sandbox.BackendS4fsNs,
-		IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
+		BackendId:          forge_sandbox.BackendS4fsNs,
+		IsolationFloor:     forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
+		SupportsGuiWayland: true,
 		SupportedNetworkModes: []forge_sandbox.NetworkMode{
 			forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
 			forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY,
@@ -152,13 +157,14 @@ func (r *Runtime) Start(ctx context.Context, req *forge_sandbox.StartRequest) (*
 		bridgeSocket = filepath.Join(mountDir, "guestbridge.sock")
 	}
 	inst := &instance{
-		cancel:         cancel,
-		mountDir:       mountDir,
-		bridgeSocket:   bridgeSocket,
-		reservationKey: req.ReservationObjectKey,
-		executionKey:   req.ExecutionObjectKey,
-		generation:     req.Generation,
-		done:           make(chan struct{}),
+		cancel:          cancel,
+		mountDir:        mountDir,
+		bridgeSocket:    bridgeSocket,
+		gpuCardReserved: req.Spec.GetCapabilities().GetGpuCards().GetCount() > 0,
+		reservationKey:  req.ReservationObjectKey,
+		executionKey:    req.ExecutionObjectKey,
+		generation:      req.Generation,
+		done:            make(chan struct{}),
 	}
 	r.mtx.Lock()
 	r.instances[req.RuntimeID] = inst
@@ -277,8 +283,9 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 	}, nil
 }
 
-// Attach opens a live interactive terminal over the container's private Unix
-// domain socket GuestBridge connection.
+// Attach opens a live interactive terminal or headless Wayland virtual display
+// session over the container's single persistent private Unix domain socket
+// GuestBridge connection.
 func (r *Runtime) Attach(
 	ctx context.Context,
 	runtimeID string,
@@ -287,9 +294,6 @@ func (r *Runtime) Attach(
 	// Validate the attachment kind and look up the running container instance.
 	if attachment == nil || attachment.GetKind() == forge_sandbox.AttachmentKind_ATTACHMENT_KIND_UNKNOWN {
 		return nil, errors.New("s4fs-ns: attachment kind is required")
-	}
-	if attachment.GetKind() == forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY {
-		return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "s4fs-ns display attachment is not configured")
 	}
 	r.mtx.Lock()
 	inst, ok := r.instances[runtimeID]
@@ -321,7 +325,32 @@ func (r *Runtime) Attach(
 		inst.mtx.Unlock()
 	}
 
-	// Open the streaming PTY session on GuestBridge.
+	// Open the virtual display or streaming PTY session on the same GuestBridge mux.
+	if attachment.GetKind() == forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY {
+		displayAttach, err := client.OpenDisplayAttachment(
+			ctx,
+			strings.TrimSpace(attachment.GetName()),
+			display_virtual.CompositorConfig{
+				Kind:            display_virtual.CompositorWlrootsHeadless,
+				GPUCardReserved: inst.gpuCardReserved,
+			},
+			inst.gpuCardReserved,
+			frametrack.Codec_CODEC_JPEG,
+		)
+		if err != nil {
+			return nil, err
+		}
+		return &forge_sandbox.AttachSession{
+			Kind:                forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY,
+			DisplaySource:       displayAttach.Source(),
+			NewDisplayInput:     displayAttach.NewInput,
+			ReleaseDisplayInput: displayAttach.ReleaseInput,
+			CloseAttachment:     displayAttach.Close,
+		}, nil
+	}
+	if attachment.GetKind() != forge_sandbox.AttachmentKind_ATTACHMENT_KIND_TERMINAL {
+		return nil, errors.Wrapf(forge_sandbox.ErrUnsupportedOperation, "s4fs-ns unsupported attachment kind %s", attachment.GetKind().String())
+	}
 	termStream, err := client.AttachTerminal(ctx, &guestbridge.TerminalOpen{
 		Cols: 80,
 		Rows: 24,
@@ -456,7 +485,7 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest) (*os_container.Containe
 
 	// Populate ContainerSpec with default CLONE_NEWNET (ShareHostNetwork=false)
 	// and writable CoW overlay unless ReadOnlyRoot is explicitly set.
-	return &os_container.ContainerSpec{
+	out := &os_container.ContainerSpec{
 		Name:             req.RuntimeID,
 		Image:            image,
 		Entrypoint:       slices.Clone(spec.GetEntrypoint()),
@@ -468,7 +497,15 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest) (*os_container.Containe
 		ShareHostNetwork: false,
 		UnshareUser:      cfg.GetUnshareUser(),
 		CgroupPath:       cfg.GetCgroupPath(),
-	}, nil
+	}
+	if spec.GetCapabilities().GetGuiWayland() {
+		profile := os_container.DefaultGraphicalProfile()
+		profile.Compositor.GPUCardReserved = spec.GetCapabilities().GetGpuCards().GetCount() > 0
+		if err := os_container.ApplyGraphicalProfile(out, profile); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // sanitizeName replaces path separators so runtimeID maps to a single directory

@@ -57,6 +57,8 @@ func (display) Compile(_ context.Context, node *s4wave_flowgraph.PlacedFlowgraph
 		source = display_service.Source_SOURCE_GSTREAMER_TEST
 	case "plasma":
 		source = display_service.Source_SOURCE_PLASMA
+	case "sandbox-virtual":
+		source = display_service.Source_SOURCE_SANDBOX_VIRTUAL
 	default:
 		return nil, errors.New("unknown display source")
 	}

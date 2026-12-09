@@ -25,6 +25,8 @@ const (
 	Source_SOURCE_GSTREAMER_TEST Source = 1
 	// SOURCE_PLASMA captures the authorized local KDE Plasma session.
 	Source_SOURCE_PLASMA Source = 2
+	// SOURCE_SANDBOX_VIRTUAL captures a headless Wayland sandbox display.
+	Source_SOURCE_SANDBOX_VIRTUAL Source = 3
 )
 
 // Enum value maps for Source.
@@ -33,11 +35,13 @@ var (
 		0: "SOURCE_UNKNOWN",
 		1: "SOURCE_GSTREAMER_TEST",
 		2: "SOURCE_PLASMA",
+		3: "SOURCE_SANDBOX_VIRTUAL",
 	}
 	Source_value = map[string]int32{
-		"SOURCE_UNKNOWN":        0,
-		"SOURCE_GSTREAMER_TEST": 1,
-		"SOURCE_PLASMA":         2,
+		"SOURCE_UNKNOWN":         0,
+		"SOURCE_GSTREAMER_TEST":  1,
+		"SOURCE_PLASMA":          2,
+		"SOURCE_SANDBOX_VIRTUAL": 3,
 	}
 )
 

@@ -41,6 +41,11 @@ func (c *Config) Validate() error {
 			return nil
 		}
 		return errors.New("GStreamer display capture requires h264")
+	case Source_SOURCE_SANDBOX_VIRTUAL:
+		if codec == frametrack.Codec_CODEC_H264_AVC || codec == frametrack.Codec_CODEC_JPEG {
+			return nil
+		}
+		return errors.New("sandbox virtual display requires h264 or jpeg")
 	default:
 		return errors.New("unknown display source")
 	}

@@ -1,0 +1,1 @@
+Spacewave OS headless Wayland graphical layer: nested KWin / wlroots compositor, PipeWire capture, AT-SPI2, and GuestBridge UI inspection.

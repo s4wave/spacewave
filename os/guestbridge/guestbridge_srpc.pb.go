@@ -317,3 +317,309 @@ type SRPCGuestBridgeService_ForwardSpaceRPCStream interface {
 type srpcGuestBridgeService_ForwardSpaceRPCStream struct {
 	srpc.Stream
 }
+
+type SRPCGuestUIInspectionServiceClient interface {
+	// SRPCClient returns the underlying SRPC client.
+	SRPCClient() srpc.Client
+
+	// CaptureRegion returns a raw lossless PNG of the full screen or cropped Rect.
+	CaptureRegion(ctx context.Context, in *CaptureRegionRequest) (*CaptureRegionResponse, error)
+	// ReadAccessibilityTree returns a pruned guest accessibility tree snapshot.
+	ReadAccessibilityTree(ctx context.Context, in *ReadAccessibilityTreeRequest) (*ReadAccessibilityTreeResponse, error)
+	// TunnelCDP proxies a bidirectional Chromium DevTools Protocol stream inside
+	// the guest without exposing host ports.
+	TunnelCDP(ctx context.Context) (SRPCGuestUIInspectionService_TunnelCDPClient, error)
+	// InjectInput dispatches verified pointer or keyboard input with refcounted
+	// held-key tracking.
+	InjectInput(ctx context.Context, in *InjectInputRequest) (*InjectInputResponse, error)
+	// ReleaseAllInput releases every held key and button for a session or globally.
+	ReleaseAllInput(ctx context.Context, in *ReleaseAllInputRequest) (*ReleaseAllInputResponse, error)
+}
+
+type srpcGuestUIInspectionServiceClient struct {
+	cc        srpc.Client
+	serviceID string
+}
+
+func NewSRPCGuestUIInspectionServiceClient(cc srpc.Client) SRPCGuestUIInspectionServiceClient {
+	return &srpcGuestUIInspectionServiceClient{cc: cc, serviceID: SRPCGuestUIInspectionServiceServiceID}
+}
+
+func NewSRPCGuestUIInspectionServiceClientWithServiceID(cc srpc.Client, serviceID string) SRPCGuestUIInspectionServiceClient {
+	if serviceID == "" {
+		serviceID = SRPCGuestUIInspectionServiceServiceID
+	}
+	return &srpcGuestUIInspectionServiceClient{cc: cc, serviceID: serviceID}
+}
+
+func (c *srpcGuestUIInspectionServiceClient) SRPCClient() srpc.Client { return c.cc }
+
+func (c *srpcGuestUIInspectionServiceClient) CaptureRegion(ctx context.Context, in *CaptureRegionRequest) (*CaptureRegionResponse, error) {
+	out := new(CaptureRegionResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "CaptureRegion", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *srpcGuestUIInspectionServiceClient) ReadAccessibilityTree(ctx context.Context, in *ReadAccessibilityTreeRequest) (*ReadAccessibilityTreeResponse, error) {
+	out := new(ReadAccessibilityTreeResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "ReadAccessibilityTree", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *srpcGuestUIInspectionServiceClient) TunnelCDP(ctx context.Context) (SRPCGuestUIInspectionService_TunnelCDPClient, error) {
+	stream, err := c.cc.NewStream(ctx, c.serviceID, "TunnelCDP", nil)
+	if err != nil {
+		return nil, err
+	}
+	strm := &srpcGuestUIInspectionService_TunnelCDPClient{stream}
+	return strm, nil
+}
+
+type SRPCGuestUIInspectionService_TunnelCDPClient interface {
+	srpc.Stream
+	Send(*CDPFrame) error
+	Recv() (*CDPFrame, error)
+	RecvTo(*CDPFrame) error
+}
+
+type srpcGuestUIInspectionService_TunnelCDPClient struct {
+	srpc.Stream
+}
+
+func (x *srpcGuestUIInspectionService_TunnelCDPClient) Send(m *CDPFrame) error {
+	if m == nil {
+		return nil
+	}
+	return x.MsgSend(m)
+}
+
+func (x *srpcGuestUIInspectionService_TunnelCDPClient) Recv() (*CDPFrame, error) {
+	m := new(CDPFrame)
+	if err := x.MsgRecv(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (x *srpcGuestUIInspectionService_TunnelCDPClient) RecvTo(m *CDPFrame) error {
+	return x.MsgRecv(m)
+}
+
+func (c *srpcGuestUIInspectionServiceClient) InjectInput(ctx context.Context, in *InjectInputRequest) (*InjectInputResponse, error) {
+	out := new(InjectInputResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "InjectInput", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *srpcGuestUIInspectionServiceClient) ReleaseAllInput(ctx context.Context, in *ReleaseAllInputRequest) (*ReleaseAllInputResponse, error) {
+	out := new(ReleaseAllInputResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "ReleaseAllInput", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+type SRPCGuestUIInspectionServiceServer interface {
+	// CaptureRegion returns a raw lossless PNG of the full screen or cropped Rect.
+	CaptureRegion(context.Context, *CaptureRegionRequest) (*CaptureRegionResponse, error)
+	// ReadAccessibilityTree returns a pruned guest accessibility tree snapshot.
+	ReadAccessibilityTree(context.Context, *ReadAccessibilityTreeRequest) (*ReadAccessibilityTreeResponse, error)
+	// TunnelCDP proxies a bidirectional Chromium DevTools Protocol stream inside
+	// the guest without exposing host ports.
+	TunnelCDP(SRPCGuestUIInspectionService_TunnelCDPStream) error
+	// InjectInput dispatches verified pointer or keyboard input with refcounted
+	// held-key tracking.
+	InjectInput(context.Context, *InjectInputRequest) (*InjectInputResponse, error)
+	// ReleaseAllInput releases every held key and button for a session or globally.
+	ReleaseAllInput(context.Context, *ReleaseAllInputRequest) (*ReleaseAllInputResponse, error)
+}
+
+const SRPCGuestUIInspectionServiceServiceID = "os.guestbridge.GuestUIInspectionService"
+
+type SRPCGuestUIInspectionServiceHandler struct {
+	serviceID string
+	impl      SRPCGuestUIInspectionServiceServer
+}
+
+// NewSRPCGuestUIInspectionServiceHandler constructs a new RPC handler.
+// serviceID: if empty, uses default: os.guestbridge.GuestUIInspectionService
+func NewSRPCGuestUIInspectionServiceHandler(impl SRPCGuestUIInspectionServiceServer, serviceID string) srpc.Handler {
+	if serviceID == "" {
+		serviceID = SRPCGuestUIInspectionServiceServiceID
+	}
+	return &SRPCGuestUIInspectionServiceHandler{impl: impl, serviceID: serviceID}
+}
+
+// SRPCRegisterGuestUIInspectionService registers the implementation with the mux.
+// Uses the default serviceID: os.guestbridge.GuestUIInspectionService
+func SRPCRegisterGuestUIInspectionService(mux srpc.Mux, impl SRPCGuestUIInspectionServiceServer) error {
+	return mux.Register(NewSRPCGuestUIInspectionServiceHandler(impl, ""))
+}
+
+func (d *SRPCGuestUIInspectionServiceHandler) GetServiceID() string { return d.serviceID }
+
+func (SRPCGuestUIInspectionServiceHandler) GetMethodIDs() []string {
+	return []string{
+		"CaptureRegion",
+		"ReadAccessibilityTree",
+		"TunnelCDP",
+		"InjectInput",
+		"ReleaseAllInput",
+	}
+}
+
+func (d *SRPCGuestUIInspectionServiceHandler) InvokeMethod(
+	serviceID, methodID string,
+	strm srpc.Stream,
+) (bool, error) {
+	if serviceID != "" && serviceID != d.GetServiceID() {
+		return false, nil
+	}
+
+	switch methodID {
+	case "CaptureRegion":
+		return true, d.InvokeMethod_CaptureRegion(d.impl, strm)
+	case "ReadAccessibilityTree":
+		return true, d.InvokeMethod_ReadAccessibilityTree(d.impl, strm)
+	case "TunnelCDP":
+		return true, d.InvokeMethod_TunnelCDP(d.impl, strm)
+	case "InjectInput":
+		return true, d.InvokeMethod_InjectInput(d.impl, strm)
+	case "ReleaseAllInput":
+		return true, d.InvokeMethod_ReleaseAllInput(d.impl, strm)
+	default:
+		return false, nil
+	}
+}
+
+func (SRPCGuestUIInspectionServiceHandler) InvokeMethod_CaptureRegion(impl SRPCGuestUIInspectionServiceServer, strm srpc.Stream) error {
+	req := new(CaptureRegionRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.CaptureRegion(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCGuestUIInspectionServiceHandler) InvokeMethod_ReadAccessibilityTree(impl SRPCGuestUIInspectionServiceServer, strm srpc.Stream) error {
+	req := new(ReadAccessibilityTreeRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.ReadAccessibilityTree(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCGuestUIInspectionServiceHandler) InvokeMethod_TunnelCDP(impl SRPCGuestUIInspectionServiceServer, strm srpc.Stream) error {
+	clientStrm := &srpcGuestUIInspectionService_TunnelCDPStream{strm}
+	return impl.TunnelCDP(clientStrm)
+}
+
+func (SRPCGuestUIInspectionServiceHandler) InvokeMethod_InjectInput(impl SRPCGuestUIInspectionServiceServer, strm srpc.Stream) error {
+	req := new(InjectInputRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.InjectInput(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCGuestUIInspectionServiceHandler) InvokeMethod_ReleaseAllInput(impl SRPCGuestUIInspectionServiceServer, strm srpc.Stream) error {
+	req := new(ReleaseAllInputRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.ReleaseAllInput(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+type SRPCGuestUIInspectionService_CaptureRegionStream interface {
+	srpc.Stream
+}
+
+type srpcGuestUIInspectionService_CaptureRegionStream struct {
+	srpc.Stream
+}
+
+type SRPCGuestUIInspectionService_ReadAccessibilityTreeStream interface {
+	srpc.Stream
+}
+
+type srpcGuestUIInspectionService_ReadAccessibilityTreeStream struct {
+	srpc.Stream
+}
+
+type SRPCGuestUIInspectionService_TunnelCDPStream interface {
+	srpc.Stream
+	Send(*CDPFrame) error
+	SendAndClose(*CDPFrame) error
+	Recv() (*CDPFrame, error)
+	RecvTo(*CDPFrame) error
+}
+
+type srpcGuestUIInspectionService_TunnelCDPStream struct {
+	srpc.Stream
+}
+
+func (x *srpcGuestUIInspectionService_TunnelCDPStream) Send(m *CDPFrame) error {
+	return x.MsgSend(m)
+}
+
+func (x *srpcGuestUIInspectionService_TunnelCDPStream) SendAndClose(m *CDPFrame) error {
+	if m != nil {
+		if err := x.MsgSend(m); err != nil {
+			return err
+		}
+	}
+	return x.CloseSend()
+}
+
+func (x *srpcGuestUIInspectionService_TunnelCDPStream) Recv() (*CDPFrame, error) {
+	m := new(CDPFrame)
+	if err := x.MsgRecv(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (x *srpcGuestUIInspectionService_TunnelCDPStream) RecvTo(m *CDPFrame) error {
+	return x.MsgRecv(m)
+}
+
+type SRPCGuestUIInspectionService_InjectInputStream interface {
+	srpc.Stream
+}
+
+type srpcGuestUIInspectionService_InjectInputStream struct {
+	srpc.Stream
+}
+
+type SRPCGuestUIInspectionService_ReleaseAllInputStream interface {
+	srpc.Stream
+}
+
+type srpcGuestUIInspectionService_ReleaseAllInputStream struct {
+	srpc.Stream
+}

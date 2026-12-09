@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
+	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
+	"github.com/s4wave/spacewave/core/frametrack"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	"github.com/s4wave/spacewave/os/guestbridge"
@@ -57,6 +59,8 @@ type instance struct {
 	bridgeAddr *guestbridge.Address
 	// stopTimeout bounds graceful QMP/SIGTERM shutdown before SIGKILL.
 	stopTimeout time.Duration
+	// gpuCardReserved records whether a GPU card was reserved for VAAPI encode.
+	gpuCardReserved bool
 	// cmd is non-nil for QEMU processes spawned by this Runtime process.
 	cmd *exec.Cmd
 	// adoptedPID is set when Reconcile adopts a surviving QEMU after restart.
@@ -118,6 +122,7 @@ func (r *Runtime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabil
 	return &forge_sandbox.BackendCapabilities{
 		BackendId:               forge_sandbox.BackendKvmQemu,
 		IsolationFloor:          forge_sandbox.IsolationFloor_ISOLATION_FLOOR_NATIVE_KVM,
+		SupportsGuiWayland:      true,
 		SupportsSnapshotRestore: true,
 		SupportsKvmNested:       hostCaps.NestedKVM,
 		SupportedNetworkModes: []forge_sandbox.NetworkMode{
@@ -206,19 +211,20 @@ func (r *Runtime) Start(ctx context.Context, req *forge_sandbox.StartRequest) (*
 		stopTimeout = time.Duration(secs) * time.Second
 	}
 	inst := &instance{
-		runtimeID:      req.RuntimeID,
-		reservationKey: req.ReservationObjectKey,
-		executionKey:   req.ExecutionObjectKey,
-		generation:     req.Generation,
-		runtimeDir:     plan.RuntimeDir,
-		qmpSocket:      plan.QMPSocketPath,
-		pidFile:        plan.PIDFilePath,
-		serialLog:      serialLog,
-		plan9:          p9,
-		bridgeAddr:     plan.GuestBridgeAddr,
-		stopTimeout:    stopTimeout,
-		cmd:            cmd,
-		done:           make(chan struct{}),
+		runtimeID:       req.RuntimeID,
+		reservationKey:  req.ReservationObjectKey,
+		executionKey:    req.ExecutionObjectKey,
+		generation:      req.Generation,
+		runtimeDir:      plan.RuntimeDir,
+		qmpSocket:       plan.QMPSocketPath,
+		pidFile:         plan.PIDFilePath,
+		serialLog:       serialLog,
+		plan9:           p9,
+		bridgeAddr:      plan.GuestBridgeAddr,
+		stopTimeout:     stopTimeout,
+		gpuCardReserved: req.Spec.GetCapabilities().GetGpuCards().GetCount() > 0,
+		cmd:             cmd,
+		done:            make(chan struct{}),
 	}
 	r.mtx.Lock()
 	r.instances[req.RuntimeID] = inst
@@ -399,8 +405,9 @@ func (r *Runtime) stopInstanceProcess(ctx context.Context, inst *instance) error
 	return errors.Errorf("kvm-qemu: process %d did not exit after SIGKILL", pid)
 }
 
-// Attach opens a live terminal session over the instance's single persistent
-// muxed GuestBridge connection (virtio-vsock or private Unix socket).
+// Attach opens a live terminal or headless Wayland virtual display session over
+// the instance's single persistent muxed GuestBridge connection (virtio-vsock
+// or private Unix socket).
 func (r *Runtime) Attach(
 	ctx context.Context,
 	runtimeID string,
@@ -409,9 +416,6 @@ func (r *Runtime) Attach(
 	// Validate the attachment kind and look up the running instance.
 	if attachment == nil || attachment.GetKind() == forge_sandbox.AttachmentKind_ATTACHMENT_KIND_UNKNOWN {
 		return nil, errors.New("kvm-qemu: attachment kind is required")
-	}
-	if attachment.GetKind() == forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY {
-		return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "kvm-qemu display attachment is not configured")
 	}
 	r.mtx.Lock()
 	inst, ok := r.instances[runtimeID]
@@ -427,6 +431,31 @@ func (r *Runtime) Attach(
 	client, err := inst.getOrDialBridge(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if attachment.GetKind() == forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY {
+		displayAttach, err := client.OpenDisplayAttachment(
+			ctx,
+			strings.TrimSpace(attachment.GetName()),
+			display_virtual.CompositorConfig{
+				Kind:            display_virtual.CompositorWlrootsHeadless,
+				GPUCardReserved: inst.gpuCardReserved,
+			},
+			inst.gpuCardReserved,
+			frametrack.Codec_CODEC_JPEG,
+		)
+		if err != nil {
+			return nil, err
+		}
+		return &forge_sandbox.AttachSession{
+			Kind:                forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY,
+			DisplaySource:       displayAttach.Source(),
+			NewDisplayInput:     displayAttach.NewInput,
+			ReleaseDisplayInput: displayAttach.ReleaseInput,
+			CloseAttachment:     displayAttach.Close,
+		}, nil
+	}
+	if attachment.GetKind() != forge_sandbox.AttachmentKind_ATTACHMENT_KIND_TERMINAL {
+		return nil, errors.Wrapf(forge_sandbox.ErrUnsupportedOperation, "kvm-qemu unsupported attachment kind %s", attachment.GetKind().String())
 	}
 	termStream, err := client.AttachTerminal(ctx, &guestbridge.TerminalOpen{
 		Cols: 80,

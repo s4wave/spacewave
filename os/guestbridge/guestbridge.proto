@@ -40,7 +40,7 @@ message PingResponse {
   // ProtocolVersion identifies the GuestBridge protocol revision.
   string protocol_version = 2;
   // Capabilities lists enabled bridge services, such as "exec", "terminal",
-  // "space-rpc", and future Phase 3 "ui-inspect".
+  // "space-rpc", and "ui-inspect".
   repeated string capabilities = 3;
   // GuestPid is the process ID of the running GuestBridge daemon inside the
   // sandbox.
@@ -152,4 +152,192 @@ service GuestBridgeService {
   // ForwardSpaceRPC forwards one capability-scoped Space RPC to the sandbox's
   // single designated Space, rejecting out-of-scope Space IDs.
   rpc ForwardSpaceRPC(SpaceRPCRequest) returns (SpaceRPCResponse);
+}
+
+// Rect identifies a pixel rectangle inside a virtual display frame.
+message Rect {
+  // X is the horizontal origin in pixels from the left edge.
+  uint32 x = 1;
+  // Y is the vertical origin in pixels from the top edge.
+  uint32 y = 2;
+  // Width is the rectangle width in pixels; 0 selects the full frame width.
+  uint32 width = 3;
+  // Height is the rectangle height in pixels; 0 selects the full frame height.
+  uint32 height = 4;
+}
+
+// CaptureRegionRequest captures a lossless PNG of the full display or a cropped
+// rectangle over the persistent GuestBridge mux.
+message CaptureRegionRequest {
+  // Region optionally crops the captured frame; omitted or zero size captures
+  // the full frame.
+  Rect region = 1;
+  // DisplayId optionally selects a specific virtual display output.
+  string display_id = 2;
+}
+
+// CaptureRegionResponse carries raw lossless PNG bytes and frame dimensions.
+message CaptureRegionResponse {
+  // PngData holds raw lossless PNG bytes without base64 encoding.
+  bytes png_data = 1;
+  // Width is the width of PngData in pixels.
+  uint32 width = 2;
+  // Height is the height of PngData in pixels.
+  uint32 height = 3;
+  // FullWidth is the full virtual display width in pixels.
+  uint32 full_width = 4;
+  // FullHeight is the full virtual display height in pixels.
+  uint32 full_height = 5;
+  // CapturedAtUnixMs records the guest capture timestamp in Unix milliseconds.
+  int64 captured_at_unix_ms = 6;
+}
+
+// ReadAccessibilityTreeRequest reads a pruned AT-SPI2 or desktop accessibility
+// tree snapshot bounded by max_nodes and max_depth.
+message ReadAccessibilityTreeRequest {
+  // MaxNodes caps the total nodes returned; 0 uses the server default cap.
+  uint32 max_nodes = 1;
+  // MaxDepth caps traversal depth from the root; 0 leaves depth unbounded.
+  uint32 max_depth = 2;
+  // IncludeInvisible includes hidden or off-screen nodes when true.
+  bool include_invisible = 3;
+}
+
+// AccessibilityNode represents one node in a pruned guest accessibility tree.
+message AccessibilityNode {
+  // Id uniquely identifies this node within the snapshot.
+  string id = 1;
+  // Role names the accessibility role, such as "window", "button", or "textbox".
+  string role = 2;
+  // Name is the accessible label of the element.
+  string name = 3;
+  // Description is optional extended accessible description text.
+  string description = 4;
+  // Value is the current control value when applicable.
+  string value = 5;
+  // Bounds is the element bounding box in virtual display pixel coordinates.
+  Rect bounds = 6;
+  // States lists active accessibility states such as "focused" or "enabled".
+  repeated string states = 7;
+  // Children holds child nodes retained within the snapshot node budget.
+  repeated AccessibilityNode children = 8;
+}
+
+// ReadAccessibilityTreeResponse returns a pruned guest accessibility snapshot.
+message ReadAccessibilityTreeResponse {
+  // Root is the root accessibility node of the active desktop or application.
+  AccessibilityNode root = 1;
+  // NodeCount is the total number of nodes included in Root.
+  uint32 node_count = 2;
+  // Truncated is true when nodes were pruned to honor max_nodes or max_depth.
+  bool truncated = 3;
+  // Source identifies the tree provider, such as "at-spi2" or "cdp".
+  string source = 4;
+}
+
+// CDPFrameKind identifies the control or payload role of one TunnelCDP frame.
+enum CDPFrameKind {
+  // CDP_FRAME_KIND_UNKNOWN is unset and rejected by the tunnel.
+  CDP_FRAME_KIND_UNKNOWN = 0;
+  // CDP_FRAME_KIND_OPEN dials a guest-local Chromium DevTools Protocol target.
+  CDP_FRAME_KIND_OPEN = 1;
+  // CDP_FRAME_KIND_READY confirms the guest-local CDP target is connected.
+  CDP_FRAME_KIND_READY = 2;
+  // CDP_FRAME_KIND_DATA carries one raw JSON or binary CDP message payload.
+  CDP_FRAME_KIND_DATA = 3;
+  // CDP_FRAME_KIND_CLOSE closes the CDP tunnel cleanly.
+  CDP_FRAME_KIND_CLOSE = 4;
+  // CDP_FRAME_KIND_ERROR reports a CDP dial or proxy failure.
+  CDP_FRAME_KIND_ERROR = 5;
+}
+
+// CDPFrame carries one bidirectional frame on a TunnelCDP stream without
+// exposing any guest TCP port on the host.
+message CDPFrame {
+  // Kind identifies which fields of this frame apply.
+  CDPFrameKind kind = 1;
+  // TargetUrl names the guest-local CDP WebSocket or HTTP endpoint on OPEN.
+  string target_url = 2;
+  // Payload carries raw JSON or binary CDP bytes on DATA frames.
+  bytes payload = 3;
+  // IsBinary marks Payload as a binary WebSocket message when true.
+  bool is_binary = 4;
+  // ErrorMessage describes a failure on ERROR frames.
+  string error_message = 5;
+}
+
+// UIInputKind selects the pointer or keyboard action performed by InjectInput.
+enum UIInputKind {
+  // UI_INPUT_KIND_UNKNOWN is unset and rejected.
+  UI_INPUT_KIND_UNKNOWN = 0;
+  // UI_INPUT_KIND_POINTER_MOVE moves the virtual pointer to normalized (x, y).
+  UI_INPUT_KIND_POINTER_MOVE = 1;
+  // UI_INPUT_KIND_POINTER_BUTTON presses or releases an evdev pointer button.
+  UI_INPUT_KIND_POINTER_BUTTON = 2;
+  // UI_INPUT_KIND_KEY presses or releases a physical key by DOM key_code.
+  UI_INPUT_KIND_KEY = 3;
+}
+
+// InjectInputRequest dispatches one verified pointer or keyboard input event
+// with per-session refcounted held-key and held-button tracking.
+message InjectInputRequest {
+  // SessionId identifies the caller session owning held key/button refcounts.
+  string session_id = 1;
+  // Kind selects pointer motion, pointer button, or keyboard key action.
+  UIInputKind kind = 2;
+  // X is the normalized horizontal pointer coordinate in [0, 1].
+  float x = 3;
+  // Y is the normalized vertical pointer coordinate in [0, 1].
+  float y = 4;
+  // Button is the Linux evdev button code (for example 0x110 for BTN_LEFT).
+  uint32 button = 5;
+  // KeyCode is the DOM KeyboardEvent.code (for example "KeyA" or "ShiftLeft").
+  string key_code = 6;
+  // Key is the optional logical DOM KeyboardEvent.key string.
+  string key = 7;
+  // Pressed is true for key/button down and false for key/button up.
+  bool pressed = 8;
+}
+
+// InjectInputResponse confirms verified input dispatch and current held counts.
+message InjectInputResponse {
+  // Accepted reports whether the input event was applied to the virtual sink.
+  bool accepted = 1;
+  // HeldKeys is the number of currently held keys across active sessions.
+  uint32 held_keys = 2;
+  // HeldButtons is the number of currently held pointer buttons.
+  uint32 held_buttons = 3;
+}
+
+// ReleaseAllInputRequest releases every held key and pointer button for one
+// session (or all sessions when session_id is empty).
+message ReleaseAllInputRequest {
+  // SessionId scopes release to one session; empty releases all sessions.
+  string session_id = 1;
+}
+
+// ReleaseAllInputResponse reports how many held keys and buttons were released.
+message ReleaseAllInputResponse {
+  // ReleasedKeys is the count of keys explicitly released.
+  uint32 released_keys = 1;
+  // ReleasedButtons is the count of pointer buttons explicitly released.
+  uint32 released_buttons = 2;
+}
+
+// GuestUIInspectionService multiplexes lossless region capture, AT-SPI2
+// accessibility tree reads, bidirectional Chromium CDP tunneling, and
+// refcounted input injection over the same persistent GuestBridge MuxedConn.
+service GuestUIInspectionService {
+  // CaptureRegion returns a raw lossless PNG of the full screen or cropped Rect.
+  rpc CaptureRegion(CaptureRegionRequest) returns (CaptureRegionResponse);
+  // ReadAccessibilityTree returns a pruned guest accessibility tree snapshot.
+  rpc ReadAccessibilityTree(ReadAccessibilityTreeRequest) returns (ReadAccessibilityTreeResponse);
+  // TunnelCDP proxies a bidirectional Chromium DevTools Protocol stream inside
+  // the guest without exposing host ports.
+  rpc TunnelCDP(stream CDPFrame) returns (stream CDPFrame);
+  // InjectInput dispatches verified pointer or keyboard input with refcounted
+  // held-key tracking.
+  rpc InjectInput(InjectInputRequest) returns (InjectInputResponse);
+  // ReleaseAllInput releases every held key and button for a session or globally.
+  rpc ReleaseAllInput(ReleaseAllInputRequest) returns (ReleaseAllInputResponse);
 }

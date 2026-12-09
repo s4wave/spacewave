@@ -1,0 +1,71 @@
+package virtual
+
+import (
+	"context"
+
+	"github.com/s4wave/spacewave/core/frametrack"
+)
+
+// Session binds one sandbox's VirtualDisplaySource, refcounted InputSession,
+// encoder selection, and headless Wayland compositor config so core/display
+// can serve SOURCE_SANDBOX_VIRTUAL directly into DisplayResourceService.
+type Session struct {
+	// source feeds frames into core/frametrack.
+	source *VirtualDisplaySource
+	// input tracks refcounted held keys and buttons across connected viewers.
+	input *InputSession
+	// compositor holds the headless Wayland compositor configuration.
+	compositor CompositorConfig
+	// encoder holds the active hardware or software encoder selection.
+	encoder EncoderSelection
+}
+
+// NewSession constructs a live virtual display session pairing source and input.
+func NewSession(
+	ctx context.Context,
+	compositor CompositorConfig,
+	encoder EncoderSelection,
+	dispatcher InputDispatcher,
+	onKeyframeRequest func(),
+) *Session {
+	n := compositor.Normalize()
+	return &Session{
+		source:     NewVirtualDisplaySource(encoder, onKeyframeRequest),
+		input:      NewInputSession(ctx, n.Width, n.Height, dispatcher),
+		compositor: n,
+		encoder:    encoder,
+	}
+}
+
+// Source returns the frametrack.Source for this virtual display session.
+func (s *Session) Source() *VirtualDisplaySource {
+	return s.source
+}
+
+// NewInput creates a per-viewer frametrack.InputSink bound to this session.
+func (s *Session) NewInput() frametrack.InputSink {
+	return s.input.NewInput()
+}
+
+// RevokeLease revokes active input leases and releases every held key and
+// pointer button across all connected viewers.
+func (s *Session) RevokeLease(cause error) error {
+	return s.input.RevokeLease(cause)
+}
+
+// Compositor returns the normalized headless Wayland compositor configuration.
+func (s *Session) Compositor() CompositorConfig {
+	return s.compositor
+}
+
+// Encoder returns the active encoder selection.
+func (s *Session) Encoder() EncoderSelection {
+	return s.encoder
+}
+
+// Close revokes active input leases (releasing all held keys and buttons) and
+// closes the frame source.
+func (s *Session) Close() error {
+	_ = s.input.RevokeLease(context.Canceled)
+	return s.source.Close()
+}

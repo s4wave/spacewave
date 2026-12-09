@@ -13,6 +13,8 @@ enum Source {
   SOURCE_GSTREAMER_TEST = 1;
   // SOURCE_PLASMA captures the authorized local KDE Plasma session.
   SOURCE_PLASMA = 2;
+  // SOURCE_SANDBOX_VIRTUAL captures a headless Wayland sandbox display.
+  SOURCE_SANDBOX_VIRTUAL = 3;
 }
 
 // Config selects the source and codec of the Device's display.

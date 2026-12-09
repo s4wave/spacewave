@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"image"
+	"image/color"
 	"io"
 	"net"
 	"os"
@@ -19,6 +21,7 @@ import (
 
 	"github.com/aperturerobotics/fastjson"
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/db/unixfs/plan9fs"
 	unixfs_tar "github.com/s4wave/spacewave/db/unixfs/tar"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
@@ -260,9 +263,19 @@ func TestRuntimeQMPLifecycleReconcileAndCrashLog(t *testing.T) {
 	defer gbLn.Close()
 	gbCtx, cancelGB := context.WithCancel(ctx)
 	gbDone := make(chan struct{})
+	gbSrv := guest.NewServer([]string{"/bin/sh"}, nil)
+	gbSrv.SetUIBackend(&guest.UIBackend{
+		Width:  64,
+		Height: 48,
+		CaptureScreen: func(_ context.Context, _ string) (image.Image, error) {
+			img := image.NewNRGBA(image.Rect(0, 0, 64, 48))
+			img.SetNRGBA(1, 1, color.NRGBA{R: 255, G: 0, B: 0, A: 255})
+			return img, nil
+		},
+	})
 	go func() {
 		defer close(gbDone)
-		_ = guest.NewServer([]string{"/bin/sh"}, nil).ServeListener(gbCtx, gbLn)
+		_ = gbSrv.ServeListener(gbCtx, gbLn)
 	}()
 	defer func() {
 		cancelGB()
@@ -310,6 +323,31 @@ func TestRuntimeQMPLifecycleReconcileAndCrashLog(t *testing.T) {
 	_ = sess.Stream.Close()
 	if !strings.Contains(string(attachOut), "KVM_ATTACH_OK") {
 		t.Fatalf("Attach output = %q, want KVM_ATTACH_OK", string(attachOut))
+	}
+
+	// Attach virtual display over the same persistent GuestBridge connection.
+	dispSess, err := rt1.Attach(ctx, "vm-qmp-graceful", &forge_sandbox.Attachment{
+		Kind: forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY,
+		Name: "kvm-cap-display-1",
+	})
+	if err != nil {
+		t.Fatalf("Attach(display): %v", err)
+	}
+	fmtMsg, frameMsg, err := dispSess.DisplaySource.ReadFrame(ctx)
+	if err != nil || fmtMsg == nil || len(frameMsg.GetData()) == 0 {
+		t.Fatalf("kvm-qemu display ReadFrame failed: fmt=%v err=%v", fmtMsg, err)
+	}
+	inputSink := dispSess.NewDisplayInput()
+	if err := inputSink.Send(ctx, &frametrack.Input{
+		Event: &frametrack.Input_Key{Key: &frametrack.KeyInput{Code: "KeyA", Pressed: true}},
+	}); err != nil {
+		t.Fatalf("kvm-qemu display input Send: %v", err)
+	}
+	if err := inputSink.Close(); err != nil {
+		t.Fatalf("kvm-qemu display input Close: %v", err)
+	}
+	if err := dispSess.CloseAttachment(); err != nil {
+		t.Fatalf("kvm-qemu display CloseAttachment: %v", err)
 	}
 
 	// Stop via QMP system_powerdown and confirm CleanupReceipt.

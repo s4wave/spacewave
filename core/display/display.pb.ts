@@ -28,12 +28,18 @@ export enum Source {
    * SOURCE_PLASMA captures the authorized local KDE Plasma session.
    */
   PLASMA = 2,
+
+  /**
+   * SOURCE_SANDBOX_VIRTUAL captures a headless Wayland sandbox display.
+   */
+  SANDBOX_VIRTUAL = 3,
 }
 
 export const Source_Enum = /* @__PURE__ */ createEnumType('display.Source', [
   [0, 'SOURCE_UNKNOWN'],
   [1, 'SOURCE_GSTREAMER_TEST'],
   [2, 'SOURCE_PLASMA'],
+  [3, 'SOURCE_SANDBOX_VIRTUAL'],
 ])
 
 /**

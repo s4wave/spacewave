@@ -4,13 +4,17 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"image"
+	"image/color"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_tar "github.com/s4wave/spacewave/db/unixfs/tar"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
@@ -114,9 +118,19 @@ func TestAttachOverGuestBridgeUnixSocket(t *testing.T) {
 	defer ln.Close()
 	srvCtx, cancelSrv := context.WithCancel(ctx)
 	srvDone := make(chan struct{})
+	gbSrv := guest.NewServer([]string{"/bin/sh"}, nil)
+	gbSrv.SetUIBackend(&guest.UIBackend{
+		Width:  64,
+		Height: 48,
+		CaptureScreen: func(_ context.Context, _ string) (image.Image, error) {
+			img := image.NewNRGBA(image.Rect(0, 0, 64, 48))
+			img.SetNRGBA(2, 2, color.NRGBA{R: 0, G: 255, B: 0, A: 255})
+			return img, nil
+		},
+	})
 	go func() {
 		defer close(srvDone)
-		_ = guest.NewServer([]string{"/bin/sh"}, nil).ServeListener(srvCtx, ln)
+		_ = gbSrv.ServeListener(srvCtx, ln)
 	}()
 	defer func() {
 		cancelSrv()
@@ -186,6 +200,51 @@ func TestAttachOverGuestBridgeUnixSocket(t *testing.T) {
 	if !strings.Contains(string(out), "S4FS_ATTACH_OK") {
 		t.Fatalf("Attach output = %q, want S4FS_ATTACH_OK", string(out))
 	}
+
+	// Attach virtual display over the same persistent GuestBridge socket.
+	dispSess, err := rt.Attach(ctx, id, &forge_sandbox.Attachment{
+		Kind: forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY,
+		Name: "s4fs-cap-display-1",
+	})
+	if err != nil {
+		t.Fatalf("Attach(display): %v", err)
+	}
+	fmtMsg, frameMsg, err := dispSess.DisplaySource.ReadFrame(ctx)
+	if err != nil || fmtMsg == nil || len(frameMsg.GetData()) == 0 {
+		t.Fatalf("s4fs-ns display ReadFrame failed: fmt=%v err=%v", fmtMsg, err)
+	}
+	inputSink := dispSess.NewDisplayInput()
+	if err := inputSink.Send(ctx, &frametrack.Input{
+		Event: &frametrack.Input_Key{Key: &frametrack.KeyInput{Code: "KeyS", Pressed: true}},
+	}); err != nil {
+		t.Fatalf("s4fs-ns display input Send: %v", err)
+	}
+	if err := inputSink.Close(); err != nil {
+		t.Fatalf("s4fs-ns display input Close: %v", err)
+	}
+	if err := dispSess.CloseAttachment(); err != nil {
+		t.Fatalf("s4fs-ns display CloseAttachment: %v", err)
+	}
+
+	// Verify BuildContainerSpec injects headless Wayland graphical profile env.
+	guiSpec, err := BuildContainerSpec(&forge_sandbox.StartRequest{
+		RuntimeID: "s4fs-gui-profile",
+		Spec: &forge_sandbox.SandboxSpec{
+			IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
+			Capabilities:   &forge_sandbox.HardwareCapabilities{GuiWayland: true},
+			Entrypoint:     []string{"/bin/sh"},
+			MilliCpu:       500,
+			MemoryBytes:    128 << 20,
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildContainerSpec(GuiWayland): %v", err)
+	}
+	if !slices.Contains(guiSpec.Env, "SPACEWAVE_GRAPHICAL_PROFILE=headless-wayland") ||
+		!slices.Contains(guiSpec.Env, "WLR_BACKENDS=headless") {
+		t.Fatalf("missing headless Wayland graphical profile env: %v", guiSpec.Env)
+	}
+
 	receipt, err := rt.Stop(ctx, id)
 	if err != nil || !receipt.GetRuntimeStopped() {
 		t.Fatalf("Stop: receipt=%+v err=%v", receipt, err)

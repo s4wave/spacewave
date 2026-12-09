@@ -3,10 +3,19 @@
 /* eslint-disable */
 
 import {
+  CaptureRegionRequest,
+  CaptureRegionResponse,
+  CDPFrame,
   ExecEvent,
   ExecRequest,
+  InjectInputRequest,
+  InjectInputResponse,
   PingRequest,
   PingResponse,
+  ReadAccessibilityTreeRequest,
+  ReadAccessibilityTreeResponse,
+  ReleaseAllInputRequest,
+  ReleaseAllInputResponse,
   SpaceRPCRequest,
   SpaceRPCResponse,
   TerminalFrame,
@@ -275,5 +284,313 @@ export class GuestBridgeServiceClient implements GuestBridgeService {
       abortSignal || undefined,
     )
     return SpaceRPCResponse.fromBinary(result)
+  }
+}
+/**
+ * GuestUIInspectionService multiplexes lossless region capture, AT-SPI2
+ * accessibility tree reads, bidirectional Chromium CDP tunneling, and
+ * refcounted input injection over the same persistent GuestBridge MuxedConn.
+ *
+ * @generated from service os.guestbridge.GuestUIInspectionService
+ */
+export const GuestUIInspectionServiceDefinition = {
+  typeName: 'os.guestbridge.GuestUIInspectionService',
+  methods: {
+    /**
+     * CaptureRegion returns a raw lossless PNG of the full screen or cropped Rect.
+     *
+     * @generated from rpc os.guestbridge.GuestUIInspectionService.CaptureRegion
+     */
+    CaptureRegion: {
+      name: 'CaptureRegion',
+      I: CaptureRegionRequest,
+      O: CaptureRegionResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * ReadAccessibilityTree returns a pruned guest accessibility tree snapshot.
+     *
+     * @generated from rpc os.guestbridge.GuestUIInspectionService.ReadAccessibilityTree
+     */
+    ReadAccessibilityTree: {
+      name: 'ReadAccessibilityTree',
+      I: ReadAccessibilityTreeRequest,
+      O: ReadAccessibilityTreeResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * TunnelCDP proxies a bidirectional Chromium DevTools Protocol stream inside
+     * the guest without exposing host ports.
+     *
+     * @generated from rpc os.guestbridge.GuestUIInspectionService.TunnelCDP
+     */
+    TunnelCDP: {
+      name: 'TunnelCDP',
+      I: CDPFrame,
+      O: CDPFrame,
+      kind: MethodKind.BiDiStreaming,
+    },
+    /**
+     * InjectInput dispatches verified pointer or keyboard input with refcounted
+     * held-key tracking.
+     *
+     * @generated from rpc os.guestbridge.GuestUIInspectionService.InjectInput
+     */
+    InjectInput: {
+      name: 'InjectInput',
+      I: InjectInputRequest,
+      O: InjectInputResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * ReleaseAllInput releases every held key and button for a session or globally.
+     *
+     * @generated from rpc os.guestbridge.GuestUIInspectionService.ReleaseAllInput
+     */
+    ReleaseAllInput: {
+      name: 'ReleaseAllInput',
+      I: ReleaseAllInputRequest,
+      O: ReleaseAllInputResponse,
+      kind: MethodKind.Unary,
+    },
+  },
+} as const
+
+/**
+ * GuestUIInspectionService multiplexes lossless region capture, AT-SPI2
+ * accessibility tree reads, bidirectional Chromium CDP tunneling, and
+ * refcounted input injection over the same persistent GuestBridge MuxedConn.
+ *
+ * @generated from service os.guestbridge.GuestUIInspectionService
+ */
+export interface GuestUIInspectionService {
+  /**
+   * CaptureRegion returns a raw lossless PNG of the full screen or cropped Rect.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.CaptureRegion
+   */
+  CaptureRegion(
+    request: CaptureRegionRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CaptureRegionResponse>
+
+  /**
+   * ReadAccessibilityTree returns a pruned guest accessibility tree snapshot.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.ReadAccessibilityTree
+   */
+  ReadAccessibilityTree(
+    request: ReadAccessibilityTreeRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ReadAccessibilityTreeResponse>
+
+  /**
+   * TunnelCDP proxies a bidirectional Chromium DevTools Protocol stream inside
+   * the guest without exposing host ports.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.TunnelCDP
+   */
+  TunnelCDP(
+    request: MessageStream<CDPFrame>,
+    abortSignal?: AbortSignal,
+  ): MessageStream<CDPFrame>
+
+  /**
+   * InjectInput dispatches verified pointer or keyboard input with refcounted
+   * held-key tracking.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.InjectInput
+   */
+  InjectInput(
+    request: InjectInputRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<InjectInputResponse>
+
+  /**
+   * ReleaseAllInput releases every held key and button for a session or globally.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.ReleaseAllInput
+   */
+  ReleaseAllInput(
+    request: ReleaseAllInputRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ReleaseAllInputResponse>
+}
+
+/**
+ * GuestUIInspectionService multiplexes lossless region capture, AT-SPI2
+ * accessibility tree reads, bidirectional Chromium CDP tunneling, and
+ * refcounted input injection over the same persistent GuestBridge MuxedConn.
+ *
+ * @generated from service os.guestbridge.GuestUIInspectionService
+ */
+export interface GuestUIInspectionServiceHandler {
+  /**
+   * CaptureRegion returns a raw lossless PNG of the full screen or cropped Rect.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.CaptureRegion
+   */
+  CaptureRegion(
+    request: CaptureRegionRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<CaptureRegionResponse>
+
+  /**
+   * ReadAccessibilityTree returns a pruned guest accessibility tree snapshot.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.ReadAccessibilityTree
+   */
+  ReadAccessibilityTree(
+    request: ReadAccessibilityTreeRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<ReadAccessibilityTreeResponse>
+
+  /**
+   * TunnelCDP proxies a bidirectional Chromium DevTools Protocol stream inside
+   * the guest without exposing host ports.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.TunnelCDP
+   */
+  TunnelCDP(
+    request: MessageStream<CDPFrame>,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<CDPFrame>
+
+  /**
+   * InjectInput dispatches verified pointer or keyboard input with refcounted
+   * held-key tracking.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.InjectInput
+   */
+  InjectInput(
+    request: InjectInputRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<InjectInputResponse>
+
+  /**
+   * ReleaseAllInput releases every held key and button for a session or globally.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.ReleaseAllInput
+   */
+  ReleaseAllInput(
+    request: ReleaseAllInputRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<ReleaseAllInputResponse>
+}
+
+export const GuestUIInspectionServiceServiceName =
+  GuestUIInspectionServiceDefinition.typeName
+
+export class GuestUIInspectionServiceClient implements GuestUIInspectionService {
+  private readonly rpc: ProtoRpc
+  private readonly service: string
+  constructor(rpc: ProtoRpc, opts?: { service?: string }) {
+    this.service = opts?.service || GuestUIInspectionServiceServiceName
+    this.rpc = rpc
+    this.CaptureRegion = this.CaptureRegion.bind(this)
+    this.ReadAccessibilityTree = this.ReadAccessibilityTree.bind(this)
+    this.TunnelCDP = this.TunnelCDP.bind(this)
+    this.InjectInput = this.InjectInput.bind(this)
+    this.ReleaseAllInput = this.ReleaseAllInput.bind(this)
+  }
+  /**
+   * CaptureRegion returns a raw lossless PNG of the full screen or cropped Rect.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.CaptureRegion
+   */
+  async CaptureRegion(
+    request: CaptureRegionRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CaptureRegionResponse> {
+    const requestMsg = CaptureRegionRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      GuestUIInspectionServiceDefinition.methods.CaptureRegion.name,
+      CaptureRegionRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return CaptureRegionResponse.fromBinary(result)
+  }
+
+  /**
+   * ReadAccessibilityTree returns a pruned guest accessibility tree snapshot.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.ReadAccessibilityTree
+   */
+  async ReadAccessibilityTree(
+    request: ReadAccessibilityTreeRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ReadAccessibilityTreeResponse> {
+    const requestMsg = ReadAccessibilityTreeRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      GuestUIInspectionServiceDefinition.methods.ReadAccessibilityTree.name,
+      ReadAccessibilityTreeRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return ReadAccessibilityTreeResponse.fromBinary(result)
+  }
+
+  /**
+   * TunnelCDP proxies a bidirectional Chromium DevTools Protocol stream inside
+   * the guest without exposing host ports.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.TunnelCDP
+   */
+  TunnelCDP(
+    request: MessageStream<CDPFrame>,
+    abortSignal?: AbortSignal,
+  ): MessageStream<CDPFrame> {
+    const result = this.rpc.bidirectionalStreamingRequest(
+      this.service,
+      GuestUIInspectionServiceDefinition.methods.TunnelCDP.name,
+      buildEncodeMessageTransform(CDPFrame)(request),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(CDPFrame)(result)
+  }
+
+  /**
+   * InjectInput dispatches verified pointer or keyboard input with refcounted
+   * held-key tracking.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.InjectInput
+   */
+  async InjectInput(
+    request: InjectInputRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<InjectInputResponse> {
+    const requestMsg = InjectInputRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      GuestUIInspectionServiceDefinition.methods.InjectInput.name,
+      InjectInputRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return InjectInputResponse.fromBinary(result)
+  }
+
+  /**
+   * ReleaseAllInput releases every held key and button for a session or globally.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.ReleaseAllInput
+   */
+  async ReleaseAllInput(
+    request: ReleaseAllInputRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ReleaseAllInputResponse> {
+    const requestMsg = ReleaseAllInputRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      GuestUIInspectionServiceDefinition.methods.ReleaseAllInput.name,
+      ReleaseAllInputRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return ReleaseAllInputResponse.fromBinary(result)
   }
 }

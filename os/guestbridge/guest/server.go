@@ -28,6 +28,8 @@ type Server struct {
 	spaceScope *guestbridge.SpaceScope
 	// extraCapabilities lists additional capabilities advertised in Ping.
 	extraCapabilities []string
+	// ui serves GuestUIInspectionService on the same persistent mux when set.
+	ui *uiState
 }
 
 // NewServer constructs a guest-side GuestBridge server with optional single-Space
@@ -44,13 +46,23 @@ func NewServer(defaultShell []string, spaceScope *guestbridge.SpaceScope, extraC
 	}
 }
 
-// ServeRWC serves GuestBridgeService over one persistent muxed ReadWriteCloser
-// until ctx cancels or the peer closes the stream.
+// SetUIBackend attaches a headless Wayland UI inspection and input backend
+// served over the same persistent GuestBridge MuxedConn.
+func (s *Server) SetUIBackend(backend *UIBackend) {
+	s.ui = newUIState(backend)
+}
+
+// ServeRWC serves GuestBridgeService and GuestUIInspectionService over one
+// persistent muxed ReadWriteCloser until ctx cancels or the peer closes the
+// stream.
 func (s *Server) ServeRWC(ctx context.Context, rwc io.ReadWriteCloser) error {
-	// Register GuestBridgeService on a starpc mux.
+	// Register GuestBridgeService and GuestUIInspectionService on one starpc mux.
 	mux := srpc.NewMux()
 	if err := guestbridge.SRPCRegisterGuestBridgeService(mux, s); err != nil {
 		return errors.Wrap(err, "guestbridge: register server")
+	}
+	if err := guestbridge.SRPCRegisterGuestUIInspectionService(mux, s); err != nil {
+		return errors.Wrap(err, "guestbridge: register ui inspection server")
 	}
 
 	// Open one persistent muxed connection and accept substreams until close.
@@ -58,7 +70,12 @@ func (s *Server) ServeRWC(ctx context.Context, rwc io.ReadWriteCloser) error {
 	if err != nil {
 		return errors.Wrap(err, "guestbridge: open muxed server connection")
 	}
-	defer mc.Close()
+	defer func() {
+		if s.ui != nil {
+			_, _, _ = s.ui.releaseSession("")
+		}
+		mc.Close()
+	}()
 	return srpc.NewServer(mux).AcceptMuxedConn(ctx, mc)
 }
 
@@ -89,12 +106,16 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 
 // Ping reports liveness, protocol version, guest PID, and enabled capabilities.
 func (s *Server) Ping(_ context.Context, req *guestbridge.PingRequest) (*guestbridge.PingResponse, error) {
+	// Collect active GuestBridge capabilities from configured subsystems.
 	caps := []string{
 		guestbridge.CapabilityExec,
 		guestbridge.CapabilityTerminal,
 	}
 	if s.spaceScope != nil && s.spaceScope.AllowedSpaceID() != "" {
 		caps = append(caps, guestbridge.CapabilitySpaceRPC)
+	}
+	if s.ui != nil {
+		caps = append(caps, guestbridge.CapabilityUIInspect)
 	}
 	caps = append(caps, s.extraCapabilities...)
 	return &guestbridge.PingResponse{

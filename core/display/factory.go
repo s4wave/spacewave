@@ -10,7 +10,9 @@ import (
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/controller/callback"
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/display/gstencoder"
+	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
 	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/core/testpattern"
 	track_server "github.com/s4wave/spacewave/core/track/server"
@@ -24,11 +26,22 @@ var version = controller.MustParseVersion("0.0.1")
 type Factory struct {
 	// b is the Session bus serving display streams.
 	b bus.Bus
+	// virtualSessions indexes sandbox virtual display sessions by capability ID.
+	virtualSessions *display_virtual.SessionRegistry
 }
 
 // NewFactory builds the display factory for the Session bus.
 func NewFactory(b bus.Bus) *Factory {
-	return &Factory{b: b}
+	return &Factory{
+		b:               b,
+		virtualSessions: display_virtual.NewSessionRegistry(),
+	}
+}
+
+// VirtualSessions returns the registry used to bind SOURCE_SANDBOX_VIRTUAL
+// sessions on this display factory.
+func (f *Factory) VirtualSessions() *display_virtual.SessionRegistry {
+	return f.virtualSessions
 }
 
 // GetConfigID returns the configuration ID the factory accepts.
@@ -69,6 +82,20 @@ func (f *Factory) Construct(_ context.Context, config config.Config, opts contro
 		// Bind Plasma capture and its track to the same portal session.
 		if conf.GetSource() == Source_SOURCE_PLASMA {
 			return servePlasma(ctx, le, f.b, id)
+		}
+
+		// Bind a sandbox headless Wayland VirtualDisplaySource and refcounted input sink.
+		if conf.GetSource() == Source_SOURCE_SANDBOX_VIRTUAL {
+			sess, ok := f.virtualSessions.Lookup(conf.GetCapabilityId())
+			if !ok {
+				return errors.Errorf("sandbox virtual display session %q is not registered", conf.GetCapabilityId())
+			}
+			window := 4
+			if codec == frametrack.Codec_CODEC_JPEG {
+				window = 1
+			}
+			input := frametrack.ServeInput(le, sess.NewInput)
+			return track_server.Serve(ctx, le, f.b, transport.AuthorizeAccountSessionPeer, id, frametrack.TrackSource(sess.Source()), window, input)
 		}
 
 		// Pass the GPU encoder's pictures straight through to the frame track.
