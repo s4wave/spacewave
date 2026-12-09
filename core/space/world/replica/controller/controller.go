@@ -11,11 +11,13 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/util/broadcast"
+	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/provider"
-	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	"github.com/s4wave/spacewave/core/sobject"
 	space_world_replica "github.com/s4wave/spacewave/core/space/world/replica"
+	"github.com/s4wave/spacewave/core/transport"
+	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/sirupsen/logrus"
 )
@@ -107,25 +109,47 @@ func (c *Controller) Execute(ctx context.Context) error {
 	return r.run(ctx)
 }
 
-// resolveAccount returns the local provider account whose Session runs as this
+// replicaHostProvider waits for an account whose Session transport runs as a
+// given peer ID.
+type replicaHostProvider interface {
+	WaitSessionAccount(ctx context.Context, id peer.ID) (provider.ProviderAccount, func(), error)
+}
+
+// replicaHostAccount is the typed provider-account contract required by the
+// replica controller to join, serve invites for, and hand over Spaces.
+type replicaHostAccount interface {
+	GetSessionTransport() *transport.SessionTransport
+	AccessSharedObjectList(ctx context.Context, relCb func()) (ccontainer.Watchable[*sobject.SharedObjectList], func(), error)
+	JoinViaInvite(ctx context.Context, sessionKey crypto.PrivKey, invite *sobject.SOInviteMessage, displayName string) (*sobject.SharedObjectRef, error)
+	PrepareDirectInvite(ctx context.Context, sessionKey, ownerKey crypto.PrivKey, invite *sobject.SOInviteMessage) error
+	LeaveSharedObject(ctx context.Context, sessionKey crypto.PrivKey, soID, successorPeerID string) error
+}
+
+// resolveAccount returns the provider account whose Session runs as this
 // node's Device, waiting for its transport to start.
-func (c *Controller) resolveAccount(ctx context.Context) (*provider_local.ProviderAccount, func(), error) {
-	// Look up the provider, which must be local.
+func (c *Controller) resolveAccount(ctx context.Context) (replicaHostAccount, func(), error) {
+	// Look up the provider and require session-account lookup support.
 	prov, provRef, err := provider.ExLookupProvider(ctx, c.b, c.conf.GetProviderId(), false, nil)
 	if err != nil {
 		return nil, nil, err
 	}
-	local, ok := prov.(*provider_local.Provider)
+	hostProv, ok := prov.(replicaHostProvider)
 	if !ok {
 		provRef.Release()
-		return nil, nil, errors.Errorf("provider %q is not a local provider, so it cannot move ownership", c.conf.GetProviderId())
+		return nil, nil, errors.Errorf("provider %q does not support replica ownership handover", c.conf.GetProviderId())
 	}
 
 	// Wait for the account whose transport runs as the Device.
-	acc, release, err := local.WaitSessionAccount(ctx, c.local)
+	accIface, release, err := hostProv.WaitSessionAccount(ctx, c.local)
 	if err != nil {
 		provRef.Release()
 		return nil, nil, err
+	}
+	acc, ok := accIface.(replicaHostAccount)
+	if !ok {
+		release()
+		provRef.Release()
+		return nil, nil, errors.Errorf("provider %q account does not support replica ownership handover", c.conf.GetProviderId())
 	}
 	return acc, func() { release(); provRef.Release() }, nil
 }

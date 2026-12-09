@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from 'react'
 
+import type { ProviderCapabilities } from '@s4wave/core/provider/provider.pb.js'
 import type { GetSessionInfoResponse } from '@s4wave/sdk/session/session.pb.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 
@@ -23,6 +24,18 @@ export interface SessionInfo {
   isCloud: boolean
   // supportsDeviceApproval is true when this session can approve SpaceLink tickets.
   supportsDeviceApproval: boolean
+  // capabilities holds the provider's hosted feature flags when reported.
+  capabilities?: ProviderCapabilities
+  // hasHostedBilling is true when the provider manages hosted billing.
+  hasHostedBilling: boolean
+  // hasOrganizations is true when the provider supports multi-user organizations.
+  hasOrganizations: boolean
+  // hasEmailAuth is true when the provider manages account emails.
+  hasEmailAuth: boolean
+  // hasHostedRelay is true when the provider offers hosted relay transport.
+  hasHostedRelay: boolean
+  // hasPublicReadHosting is true when the provider serves public-read Spaces over HTTP.
+  hasPublicReadHosting: boolean
 }
 
 // useSessionInfo fetches session info and derives common provider fields.
@@ -49,6 +62,7 @@ export function useSessionInfo(
     const isCloud = providerId !== '' && providerId !== 'local'
     const supportsDeviceApproval =
       providerId === 'spacewave' || providerId === 'local'
+    const capabilities = sessionInfo?.capabilities
     return {
       sessionInfo,
       loading,
@@ -58,6 +72,12 @@ export function useSessionInfo(
       peerId,
       isCloud,
       supportsDeviceApproval,
+      capabilities,
+      hasHostedBilling: capabilities?.hasHostedBilling ?? isCloud,
+      hasOrganizations: capabilities?.hasOrganizations ?? isCloud,
+      hasEmailAuth: capabilities?.hasEmailAuth ?? isCloud,
+      hasHostedRelay: capabilities?.hasHostedRelay ?? isCloud,
+      hasPublicReadHosting: capabilities?.hasPublicReadHosting ?? isCloud,
     }
   }, [sessionInfo, loading, error])
 }

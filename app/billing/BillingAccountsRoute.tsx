@@ -18,10 +18,11 @@ import { BillingAccountsPage } from './BillingAccountsPage.js'
 // has none instead of the list.
 export function BillingAccountsRoute() {
   const session = useResourceValue(SessionContext.useContext())
-  const { providerId, isCloud } = useSessionInfo(session)
+  const { providerId, isCloud, hasHostedBilling } = useSessionInfo(session)
+  const supportsBilling = hasHostedBilling ?? isCloud
 
   let content = <BillingAccountsLoading />
-  if (isCloud) {
+  if (supportsBilling) {
     content = <BillingAccountsPage />
   } else if (providerId) {
     content = <LocalBillingAccounts />

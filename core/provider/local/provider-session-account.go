@@ -3,6 +3,7 @@ package provider_local
 import (
 	"context"
 
+	"github.com/s4wave/spacewave/core/provider"
 	"github.com/s4wave/spacewave/net/peer"
 )
 
@@ -34,7 +35,7 @@ func (p *Provider) AccessSessionAccount(id peer.ID) (*ProviderAccount, func()) {
 
 // WaitSessionAccount waits for a running account whose Session transport runs
 // as peer id, and returns it as AccessSessionAccount does.
-func (p *Provider) WaitSessionAccount(ctx context.Context, id peer.ID) (*ProviderAccount, func(), error) {
+func (p *Provider) WaitSessionAccount(ctx context.Context, id peer.ID) (provider.ProviderAccount, func(), error) {
 	for {
 		// Take the wait channel before looking, so a start between the look
 		// and the wait still wakes this waiter.

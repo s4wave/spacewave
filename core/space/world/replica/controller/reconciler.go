@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/util/ccontainer"
-	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	"github.com/s4wave/spacewave/core/sobject"
 	space_world "github.com/s4wave/spacewave/core/space/world"
 	space_world_replica "github.com/s4wave/spacewave/core/space/world/replica"
@@ -19,7 +18,7 @@ type reconciler struct {
 	// c is the controller.
 	c *Controller
 	// acc is the account hosting this Device's Session.
-	acc *provider_local.ProviderAccount
+	acc replicaHostAccount
 	// key is the key of the Session this Device runs as.
 	key crypto.PrivKey
 	// list watches the account's SharedObjects.
@@ -36,7 +35,7 @@ type reconciler struct {
 }
 
 // newReconciler constructs a reconciler for acc acting with the Session key.
-func newReconciler(c *Controller, acc *provider_local.ProviderAccount, key crypto.PrivKey) *reconciler {
+func newReconciler(c *Controller, acc replicaHostAccount, key crypto.PrivKey) *reconciler {
 	return &reconciler{c: c, acc: acc, key: key, step: -1}
 }
 

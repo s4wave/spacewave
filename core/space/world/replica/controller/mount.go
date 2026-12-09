@@ -6,17 +6,27 @@ import (
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/aperturerobotics/util/conc"
 	"github.com/pkg/errors"
-	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
 	space_world "github.com/s4wave/spacewave/core/space/world"
 	"github.com/s4wave/spacewave/db/world"
+	"github.com/s4wave/spacewave/net/crypto"
+	"github.com/s4wave/spacewave/net/peer"
 )
+
+// replicaSharedObject is the SharedObject contract required by the replica
+// controller to inspect storage ownership and issue handover invites.
+type replicaSharedObject interface {
+	sobject.SharedObject
+	GetPeerID() peer.ID
+	GetPrivKey() crypto.PrivKey
+	CreateSOInviteOp(ctx context.Context, ownerPrivKey crypto.PrivKey, providerID string, invite *sobject.SOInvite) (*sobject.SOInviteMessage, error)
+}
 
 // mount is the replicated Space mounted on this Device while it participates.
 type mount struct {
 	// so is the mounted SharedObject.
-	so *provider_local.SharedObject
+	so replicaSharedObject
 	// state watches the SharedObject state.
 	state ccontainer.Watchable[sobject.SharedObjectStateSnapshot]
 	// engine is the Space's World engine.
@@ -33,10 +43,10 @@ func openMount(ctx context.Context, r *reconciler, ref *sobject.SharedObjectRef)
 	if err != nil {
 		return nil, err
 	}
-	so, ok := body.GetSharedObject().(*provider_local.SharedObject)
+	so, ok := body.GetSharedObject().(replicaSharedObject)
 	if !ok {
 		bodyRef.Release()
-		return nil, errors.New("the replicated SharedObject is not held by the local provider")
+		return nil, errors.New("the replicated SharedObject does not support replica handover")
 	}
 
 	// Watch the SharedObject state.

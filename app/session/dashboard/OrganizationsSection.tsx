@@ -35,8 +35,8 @@ export function OrganizationsSection({
 
   const sessionResource = SessionContext.useContext()
   const session = useResourceValue(sessionResource)
-  const { providerId } = useSessionInfo(session)
-  const isLocal = providerId === 'local'
+  const { isCloud, hasOrganizations } = useSessionInfo(session)
+  const supportsOrganizations = hasOrganizations ?? isCloud
 
   const orgList = SpacewaveOrgListContext.useContextSafe()
   const orgs = orgList?.organizations ?? []
@@ -52,7 +52,7 @@ export function OrganizationsSection({
     navigateSession({ path: `org/${orgId}/` })
   }
 
-  if (isLocal && !orgList) return null
+  if (!supportsOrganizations && !orgList) return null
 
   const count = orgs.length
 
