@@ -19,7 +19,7 @@ import (
 const statusMountSessionTimeoutEnvVar = "SPACEWAVE_STATUS_MOUNT_TIMEOUT"
 
 // defaultStatusMountSessionTimeout bounds status mounting when no override is set.
-var defaultStatusMountSessionTimeout = 10 * time.Second
+const defaultStatusMountSessionTimeout = 10 * time.Second
 
 // newStatusCommand builds the status CLI command.
 func newStatusCommand(_ func() cli_entrypoint.CliBus) *cli.Command {

@@ -72,8 +72,6 @@ type SpaceContentsResource struct {
 	availablePlugins []*s4wave_space.AvailablePlugin
 	// buildDescriptions overrides description lookup in tests.
 	buildDescriptions func(context.Context, world.WorldState, []string) (map[string]string, error)
-	// buildAvailablePlugins overrides catalog enumeration in tests.
-	buildAvailablePlugins func(context.Context, world.WorldState) ([]*s4wave_space.AvailablePlugin, error)
 	// lookupManifest overrides manifest lookup in tests.
 	lookupManifest func(context.Context, world.WorldState, string) (*bldr_manifest.Manifest, *bucket.ObjectRef, error)
 	// afterAttachedRpcServiceReady blocks the bind continuation in focused lifecycle tests.
@@ -703,16 +701,11 @@ func (r *SpaceContentsResource) collectPluginDescriptions(
 }
 
 // getAvailablePlugins returns the cached installable plugin catalog for the
-// current manifest object content set, using the test override when set.
+// current manifest object content set.
 func (r *SpaceContentsResource) getAvailablePlugins(
 	ctx context.Context,
 	ws world.WorldState,
 ) ([]*s4wave_space.AvailablePlugin, error) {
-	// Use the test override when set.
-	if r.buildAvailablePlugins != nil {
-		return r.buildAvailablePlugins(ctx, ws)
-	}
-
 	// Return the cached catalog while the manifest refs are unchanged.
 	manifestRefs, err := collectAvailablePluginManifestRefs(ctx, ws)
 	if err != nil {

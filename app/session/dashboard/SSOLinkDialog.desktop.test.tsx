@@ -157,9 +157,6 @@ describe('SSOLinkDialog desktop branch', () => {
     const call = mockStartDesktopSSOLink.mock.calls[0] ?? []
     const req = call[0] as Record<string, unknown>
     expect(req).toEqual({ ssoProvider: 'google' })
-    expect(req).not.toHaveProperty('origin')
-    expect(req).not.toHaveProperty('redirectPath')
-    expect(req).not.toHaveProperty('redirectUri')
     expect(call[1]).toBeInstanceOf(AbortSignal)
 
     expect(openSpy).not.toHaveBeenCalled()

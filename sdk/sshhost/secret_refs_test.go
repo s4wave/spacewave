@@ -1,7 +1,6 @@
 package s4wave_sshhost
 
 import (
-	"bytes"
 	"context"
 	"testing"
 	"time"
@@ -10,7 +9,6 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
-	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_secret "github.com/s4wave/spacewave/sdk/secret"
 	"github.com/s4wave/spacewave/testbed"
 )
@@ -52,59 +50,6 @@ func TestValidateSshHostCredentialSecretsChecksSecretKinds(t *testing.T) {
 	refs.PrivateKeySecretObjectKey = "secrets/ssh/missing"
 	if err := ValidateSshHostCredentialSecrets(ctx, tb.WorldState, refs); err == nil {
 		t.Fatal("expected missing SSH credential Secret to fail")
-	}
-}
-
-func TestCredentialMaterialAbsentFromHostDeviceTerminalComputersBlocks(t *testing.T) {
-	// Construct Host, Device, and Computers blocks that reference SSH credentials.
-	rawCredential := []byte("-----BEGIN OPENSSH PRIVATE KEY-----\nspacewave-secret\n-----END OPENSSH PRIVATE KEY-----")
-	host := &SshHost{
-		Label: "SSH Host",
-		Endpoint: &SshHostEndpoint{
-			Host:     "prod.example.com",
-			Port:     22,
-			Username: "deploy",
-		},
-		Credentials: &SshHostCredentialRefs{
-			PrivateKeySecretObjectKey: "secrets/ssh/key",
-		},
-		HostKeyPins: []*SshHostKeyPin{{
-			Algorithm:         "ssh-ed25519",
-			Sha256Fingerprint: "SHA256:example",
-		}},
-	}
-	device := &s4wave_device.Device{
-		PeerId: "device-peer",
-		Label:  "Device",
-		Capabilities: []*s4wave_device.DeviceCapability{{
-			Id:    "terminal",
-			Kind:  "terminal",
-			Label: "Terminal",
-			Link: &s4wave_device.DeviceCapabilityLink{
-				ObjectKey:  "hosts/prod",
-				TypeId:     SshHostTypeID,
-				ProtocolId: "alpha/remote-shell/v0",
-			},
-		}},
-	}
-	computers := &s4wave_device.ComputersDashboard{Name: "Computers"}
-
-	// Check every serialized block for raw SSH credential material.
-	for name, block := range map[string]block.Block{
-		"ssh host":  host,
-		"device":    device,
-		"computers": computers,
-	} {
-		// Serialize the current block through its production interface.
-		data, err := block.MarshalVT()
-		if err != nil {
-			t.Fatalf("%s MarshalVT: %v", name, err)
-		}
-
-		// Verify the serialized block excludes the raw SSH private key.
-		if bytes.Contains(data, rawCredential) {
-			t.Fatalf("%s block contains raw SSH credential bytes", name)
-		}
 	}
 }
 

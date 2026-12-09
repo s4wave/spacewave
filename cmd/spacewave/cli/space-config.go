@@ -31,7 +31,7 @@ type workspaceSpaceConfig struct {
 }
 
 // isInteractiveTerminal reports whether stdin and stderr are attached to a TTY.
-var isInteractiveTerminal = func() bool {
+func isInteractiveTerminal() bool {
 	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
 }
 

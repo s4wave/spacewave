@@ -19,14 +19,12 @@ describe('browser boot watchdog', () => {
     vi.setSystemTime(0)
     resetBrowserStartupMarksForTest()
     delete globalThis.__swBootStatus
-    delete globalThis.__swBootWatchdogCeilingMs
   })
 
   afterEach(() => {
     vi.useRealTimers()
     resetBrowserStartupMarksForTest()
     delete globalThis.__swBootStatus
-    delete globalThis.__swBootWatchdogCeilingMs
   })
 
   it('writes an error status at the ceiling when stuck below the threshold', () => {
@@ -87,14 +85,11 @@ describe('browser boot watchdog', () => {
     cancel()
   })
 
-  it('resolves the ceiling from the option, test hook, then default', () => {
+  it('resolves the ceiling from the option or default', () => {
     expect(readBrowserBootWatchdogCeilingMs()).toBe(
       defaultBrowserBootWatchdogCeilingMs,
     )
-    globalThis.__swBootWatchdogCeilingMs = 1234
-    expect(readBrowserBootWatchdogCeilingMs()).toBe(1234)
     expect(readBrowserBootWatchdogCeilingMs(50)).toBe(50)
-    delete globalThis.__swBootWatchdogCeilingMs
     expect(readBrowserBootWatchdogCeilingMs(-1)).toBe(
       defaultBrowserBootWatchdogCeilingMs,
     )

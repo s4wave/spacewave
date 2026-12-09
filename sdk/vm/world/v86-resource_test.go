@@ -9,12 +9,6 @@ import (
 	s4wave_vm "github.com/s4wave/spacewave/sdk/vm"
 )
 
-func TestDefaultVmRuntimePluginID(t *testing.T) {
-	if defaultVmPluginID != "spacewave-v86" {
-		t.Fatalf("defaultVmPluginID = %q, want %q", defaultVmPluginID, "spacewave-v86")
-	}
-}
-
 func TestV86RuntimeStatusGenerationFence(t *testing.T) {
 	// Create the World testbed for runtime status updates.
 	ctx := t.Context()

@@ -21,24 +21,15 @@ export const browserBootFrameReadyProgress = 0.86
 // fails loudly instead of stalling silently.
 export const defaultBrowserBootWatchdogCeilingMs = 5 * 60 * 1000
 
-declare global {
-  // __swBootWatchdogCeilingMs overrides the watchdog ceiling from tests and
-  // end-to-end harnesses without changing code.
-  var __swBootWatchdogCeilingMs: number | undefined
-}
-
 export interface BrowserBootWatchdogOptions {
   ceilingMs?: number
   now?: () => number
 }
 
 // readBrowserBootWatchdogCeilingMs resolves the watchdog ceiling: the explicit
-// option, then the __swBootWatchdogCeilingMs test hook, then the default
-// ceiling.
+// option, or the default ceiling.
 export function readBrowserBootWatchdogCeilingMs(override?: number): number {
   if (override !== undefined && override > 0) return override
-  const injected = globalThis.__swBootWatchdogCeilingMs
-  if (typeof injected === 'number' && injected > 0) return injected
   return defaultBrowserBootWatchdogCeilingMs
 }
 

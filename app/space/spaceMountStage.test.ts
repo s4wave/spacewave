@@ -10,6 +10,5 @@ describe('spaceRouteCanRenderBody', () => {
 
   it('allows deep object routes once the world is mounted', () => {
     expect(spaceRouteCanRenderBody(true, true, true, false, 'files')).toBe(true)
-    expect(spaceRouteCanRenderBody(true, true, true, false, 'files')).toBe(true)
   })
 })

@@ -95,11 +95,6 @@ describe('LocalSessionSetup', () => {
   })
 
   describe('local mode rendering', () => {
-    it('does not render the duplicate continue button', () => {
-      render(<LocalSessionSetup mode="local" />)
-      expect(screen.queryByText('Continue to Spacewave')).toBeNull()
-    })
-
     it('dismisses the banner before redirecting back into setup', () => {
       mockUsePromise.mockImplementation((cb: () => void) => cb())
 

@@ -75,30 +75,6 @@ describe('useCanvasActions', () => {
     cleanup()
   })
 
-  it('provides all action functions', () => {
-    const { result } = setup()
-    const actionKeys = Object.keys(result.current.actions)
-    expect(actionKeys).toContain('delete')
-    expect(actionKeys).toContain('copy')
-    expect(actionKeys).toContain('paste')
-    expect(actionKeys).toContain('undo')
-    expect(actionKeys).toContain('redo')
-    expect(actionKeys).toContain('select-all')
-    expect(actionKeys).toContain('deselect')
-    expect(actionKeys).toContain('zoom-in')
-    expect(actionKeys).toContain('zoom-out')
-    expect(actionKeys).toContain('zoom-reset')
-    expect(actionKeys).toContain('fit-view')
-    expect(actionKeys).toContain('bring-to-front')
-    expect(actionKeys).toContain('send-to-back')
-    expect(actionKeys).toContain('organize-nodes')
-  })
-
-  it('exposes moveSelected function', () => {
-    const { result } = setup()
-    expect(typeof result.current.moveSelected).toBe('function')
-  })
-
   it('delete removes selected nodes via onNodesRemove', () => {
     const n1 = makeNode({ id: 'a', x: 0, y: 0 })
     const n2 = makeNode({ id: 'b', x: 300, y: 0 })

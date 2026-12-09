@@ -7,31 +7,31 @@ import (
 	"time"
 )
 
+// TestGetStatusMountSessionTimeoutDefault checks that an unset override uses
+// the default 10-second mount timeout.
 func TestGetStatusMountSessionTimeoutDefault(t *testing.T) {
-	// Restore the default mount timeout after the test.
+	// Clear the override and read the configured timeout.
 	t.Setenv(statusMountSessionTimeoutEnvVar, "")
-	oldDefault := defaultStatusMountSessionTimeout
-	defaultStatusMountSessionTimeout = 37 * time.Millisecond
-	defer func() { defaultStatusMountSessionTimeout = oldDefault }()
-
-	// Require the default mount timeout.
 	got, err := getStatusMountSessionTimeout()
 	if err != nil {
 		t.Fatalf("get timeout: %v", err)
 	}
-	if got != 37*time.Millisecond {
-		t.Fatalf("timeout = %s", got)
+	if got != 10*time.Second {
+		t.Fatalf("timeout = %s, want 10s", got)
 	}
 }
 
-func TestGetStatusMountSessionTimeoutOverrideDoesNotAffectDaemonStartup(t *testing.T) {
+// TestGetStatusMountSessionTimeoutOverride checks that a valid duration env
+// var overrides the default mount timeout.
+func TestGetStatusMountSessionTimeoutOverride(t *testing.T) {
+	// Set an explicit duration override and read the configured timeout.
 	t.Setenv(statusMountSessionTimeoutEnvVar, "2ms")
 	got, err := getStatusMountSessionTimeout()
 	if err != nil {
 		t.Fatalf("get timeout: %v", err)
 	}
 	if got != 2*time.Millisecond {
-		t.Fatalf("timeout = %s", got)
+		t.Fatalf("timeout = %s, want 2ms", got)
 	}
 }
 

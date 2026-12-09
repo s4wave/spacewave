@@ -634,5 +634,3 @@ function formatAttentionSeverity(
       return 'unknown'
   }
 }
-
-export const devtoolStatusServiceIDForTest = devtoolStatusServiceID
