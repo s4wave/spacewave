@@ -34,6 +34,26 @@ func newChanges() *btree.BTreeG[tentry] {
 	return btree.NewBTreeGOptions(lessTentry, btree.Options{NoLocks: true})
 }
 
+// maxKnownEntries bounds the per-transaction snapshot lookup cache so a write
+// transaction that reads millions of keys before writing a few stays bounded.
+const maxKnownEntries = 65536
+
+// knownValue caches a key's snapshot metadata (without inline payload bytes)
+// for a write transaction so Commit avoids re-reading it from runs.
+type knownValue struct {
+	// val is the snapshot value with inline stripped.
+	val value
+	// found reports whether the key existed in the snapshot.
+	found bool
+}
+
+// stripInline returns v without its inline slice so a cached value never pins
+// shared run or memtable buffers.
+func stripInline(v value) value {
+	v.inline = nil
+	return v
+}
+
 // Tx is a transaction on one snapshot. A write transaction buffers its
 // changes and holds the writer lock, or, opened optimistically, records what
 // it reads and takes the lock only at Commit.
@@ -46,6 +66,10 @@ type Tx struct {
 	stripe int
 	// changes buffers the writes of a write transaction. nil when read-only.
 	changes *btree.BTreeG[tentry]
+	// known caches snapshot metadata for keys read or pre-resolved during a
+	// write transaction so Commit reuses them instead of re-reading runs under
+	// the writer lock. Every entry reflects t.st.
+	known map[string]knownValue
 	// reads records the snapshot reads of an optimistic write transaction.
 	// nil otherwise.
 	reads *readSet
@@ -125,8 +149,12 @@ func (t *Tx) Get(ctx context.Context, key []byte) ([]byte, bool, error) {
 		defer returnScratch(sc)
 	}
 	v, found, err := t.db.lookupWith(t.st, key, sc)
-	if err != nil || !found {
+	if err != nil {
 		return nil, false, err
+	}
+	t.remember(key, v, found)
+	if !found {
+		return nil, false, nil
 	}
 
 	// Copy inline bytes out of shared memory or read referenced value bytes.
@@ -158,8 +186,15 @@ func (t *Tx) GetBatch(ctx context.Context, keys [][]byte) ([][]byte, []bool, err
 	// Look the rest up and read their values into the caller's slots. A
 	// reference is read into a new buffer, and an inline value is copied out
 	// of the shared memory.
+	var seen []knownValue
+	if t.changes != nil && len(t.known) < maxKnownEntries {
+		seen = make([]knownValue, len(keys))
+	}
 	err = t.db.lookupEach(t.st, keys, order, !t.background, func(i int, v value, ok bool) error {
-		// Read a found key's value. An absent key keeps its empty slot.
+		// Record snapshot metadata for write transactions before reading value bytes.
+		if seen != nil {
+			seen[i] = knownValue{val: stripInline(v), found: ok}
+		}
 		if !ok {
 			return nil
 		}
@@ -176,13 +211,18 @@ func (t *Tx) GetBatch(ctx context.Context, keys [][]byte) ([][]byte, []bool, err
 	if err != nil {
 		return nil, nil, err
 	}
+	if seen != nil {
+		for _, i := range order {
+			t.remember(keys[i], seen[i].val, seen[i].found)
+		}
+	}
 	return values, found, nil
 }
 
 // ExistsBatch reports the presence of keys in caller order, as GetBatch
 // finds them, without reading any value.
 func (t *Tx) ExistsBatch(ctx context.Context, keys [][]byte) ([]bool, error) {
-	// Answer the buffered changes, then look the rest up in key order.
+	// Answer the buffered changes and order the remaining keys.
 	found := make([]bool, len(keys))
 	order, err := t.batchSnapshot(ctx, keys, func(i int, c tentry) {
 		found[i] = !c.del
@@ -190,12 +230,26 @@ func (t *Tx) ExistsBatch(ctx context.Context, keys [][]byte) ([]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = t.db.lookupEach(t.st, keys, order, !t.background, func(i int, _ value, ok bool) error {
+
+	// Look the rest up in key order and remember metadata for write commits.
+	var seen []knownValue
+	if t.changes != nil && len(t.known) < maxKnownEntries {
+		seen = make([]knownValue, len(keys))
+	}
+	err = t.db.lookupEach(t.st, keys, order, !t.background, func(i int, v value, ok bool) error {
+		if seen != nil {
+			seen[i] = knownValue{val: stripInline(v), found: ok}
+		}
 		found[i] = ok
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	if seen != nil {
+		for _, i := range order {
+			t.remember(keys[i], seen[i].val, seen[i].found)
+		}
 	}
 	return found, nil
 }
@@ -263,9 +317,18 @@ func (t *Tx) Exists(ctx context.Context, key []byte) (bool, error) {
 		}
 	}
 
-	// Test presence in the pinned snapshot.
+	// Test presence in the pinned snapshot, using pooled scratch on background
+	// transactions and caching snapshot metadata for write commits.
 	t.read(key)
-	_, found, err := t.db.lookup(t.st, key)
+	var sc *getScratch
+	if t.background {
+		sc = borrowScratch()
+		defer returnScratch(sc)
+	}
+	v, found, err := t.db.lookupWith(t.st, key, sc)
+	if err == nil {
+		t.remember(key, v, found)
+	}
 	return found, err
 }
 
@@ -437,7 +500,7 @@ func (t *Tx) commit(ctx context.Context, ordered bool) error {
 			}
 			return db.flush.syncThrough(durableWait(ctx), seq)
 		}
-		t.warmChanges()
+		t.resolveChanges()
 		if err := t.lockValidated(ctx); err != nil {
 			t.done = true
 			db.endWrite()
@@ -469,7 +532,12 @@ func (t *Tx) commit(ctx context.Context, ordered bool) error {
 	}
 	err := db.failure()
 	if err == nil {
-		err = db.w.commit(ctx, db.cur.Load(), changes, false)
+		base := db.cur.Load()
+		var known map[string]knownValue
+		if base.seq == t.st.seq {
+			known = t.known
+		}
+		err = db.w.commit(ctx, base, changes, false, known)
 	}
 	db.release(t.st, t.stripe)
 	seq := db.cur.Load().seq
@@ -524,22 +592,78 @@ func (t *Tx) Discard() {
 	}
 }
 
-// warmChanges looks up each changed key's old value in the optimistic
-// transaction's snapshot, discarding the results, so the block cache holds
-// the run blocks the commit's lookups read once it holds the writer lock. A
-// cold lookup then waits on the drive before the lock, not inside it, where
-// every commit queued behind it would wait too. A flush between the snapshot
-// and the lock moves the memtable's entries into runs this did not read, and
-// a merge that replaced the runs in between leaves blocks this did not read,
-// which the commit reads cold. A failed lookup is left for the commit to
-// report.
-func (t *Tx) warmChanges() {
-	keys := make([][]byte, 0, t.changes.Len())
+// remember records key's snapshot metadata for a write transaction so Commit
+// does not re-read it from runs under the writer lock.
+func (t *Tx) remember(key []byte, v value, found bool) {
+	if t.changes == nil || len(t.known) >= maxKnownEntries {
+		return
+	}
+	if t.known == nil {
+		t.known = make(map[string]knownValue)
+	}
+	t.known[string(key)] = knownValue{val: stripInline(v), found: found}
+}
+
+// resolveChanges looks up each changed key's old value in the optimistic
+// transaction's snapshot, skipping keys already remembered by earlier reads in
+// this transaction, and stores the results in t.known. Once Commit takes the
+// writer lock, writer.commit reuses every entry still valid at base instead of
+// re-reading runs under the writer lock. For foreground transactions this also
+// warms the block cache before taking the lock. A failed lookup is left for
+// the commit to report.
+func (t *Tx) resolveChanges() {
+	// Collect only changed keys not already answered from t.st.
+	var missing [][]byte
 	t.changes.Scan(func(c tentry) bool {
-		keys = append(keys, c.key)
+		if _, ok := t.known[string(c.key)]; !ok {
+			missing = append(missing, c.key)
+		}
 		return true
 	})
-	_ = t.db.lookupEach(t.st, keys, nil, !t.background, func(int, value, bool) error { return nil })
+	if len(missing) == 0 {
+		return
+	}
+
+	// Look up the remaining keys outside the writer lock and cache their metadata.
+	resolved := make([]knownValue, len(missing))
+	err := t.db.lookupEach(t.st, missing, nil, !t.background, func(i int, v value, found bool) error {
+		resolved[i] = knownValue{val: stripInline(v), found: found}
+		return nil
+	})
+	if err != nil {
+		return
+	}
+	if t.known == nil {
+		t.known = make(map[string]knownValue, len(missing))
+	}
+	for i, key := range missing {
+		t.known[string(key)] = resolved[i]
+	}
+}
+
+// pruneKnown drops cached snapshot entries that a commit between snap and base
+// (including cleaner value moves) may have altered, so every remaining entry
+// in t.known matches base exactly.
+func (t *Tx) pruneKnown(snap, base *state) {
+	if len(t.known) == 0 || base.seq == snap.seq {
+		return
+	}
+	if base.keptFrom > snap.seq {
+		t.known = nil
+		return
+	}
+	for k := range t.known {
+		// Keys already validated by changedSince(snap, base, t.reads) are
+		// proven unchanged between snap and base.
+		if t.reads != nil {
+			if _, ok := t.reads.keys[k]; ok {
+				continue
+			}
+		}
+		if base.changedAt([]byte(k), snap.seq) {
+			delete(t.known, k)
+		}
+	}
 }
 
 // lockValidated takes the writer lock for an optimistic transaction and
@@ -557,6 +681,9 @@ func (t *Tx) lockValidated(ctx context.Context) error {
 	snap := t.st
 	base, stripe := db.acquire()
 	conflict := changedSince(snap, base, t.reads)
+	if !conflict {
+		t.pruneKnown(snap, base)
+	}
 	db.release(snap, t.stripe)
 	t.st, t.stripe = base, stripe
 

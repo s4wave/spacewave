@@ -166,9 +166,11 @@ type valueWrite struct {
 
 // commit appends a commit record for changes on base, writes its values,
 // and publishes the new state. moves reports that the changes are the
-// cleaner's moves, which the flows do not count. The caller holds the writer
-// lock, and base is the published state.
-func (w *writer) commit(ctx context.Context, base *state, changes []tentry, moves bool) error {
+// cleaner's moves, which the flows do not count. known, when non-nil, supplies
+// snapshot metadata already validated at base so commit skips re-reading those
+// keys under the writer lock. The caller holds the writer lock, and base is
+// the published state.
+func (w *writer) commit(ctx context.Context, base *state, changes []tentry, moves bool, known map[string]knownValue) error {
 	// Start the record on a copy of the state. Placement takes chunks from
 	// the copy's table, which the record's replay reproduces.
 	db := w.db
@@ -188,22 +190,34 @@ func (w *writer) commit(ctx context.Context, base *state, changes []tentry, move
 		flows = make([]Flow, len(db.flows))
 	}
 
-	// Look up each change's old value in the base state, with up to
-	// lookupInFlight reads in flight. A cleaner's moves read around the block
-	// cache, and keep only the old value's kind and reference.
-	keys := make([][]byte, len(changes))
-	for i := range changes {
-		keys[i] = changes[i].key
-	}
+	// Reuse pre-resolved old values validated at base, and look up only the
+	// remaining changes in base, with up to lookupInFlight reads in flight.
 	olds := make([]value, len(changes))
 	founds := make([]bool, len(changes))
-	err := db.lookupEach(base, keys, nil, !moves && !block.IsBackground(ctx), func(i int, v value, found bool) error {
-		v.inline = nil
-		olds[i], founds[i] = v, found
-		return nil
-	})
-	if err != nil {
-		return err
+	var missing []int
+	if known != nil {
+		missing = make([]int, 0, len(changes))
+		for i, c := range changes {
+			if kv, ok := known[string(c.key)]; ok {
+				olds[i], founds[i] = kv.val, kv.found
+			} else {
+				missing = append(missing, i)
+			}
+		}
+	}
+	if known == nil || len(missing) > 0 {
+		keys := make([][]byte, len(changes))
+		for i := range changes {
+			keys[i] = changes[i].key
+		}
+		err := db.lookupEach(base, keys, missing, !moves && !block.IsBackground(ctx), func(i int, v value, found bool) error {
+			v.inline = nil
+			olds[i], founds[i] = v, found
+			return nil
+		})
+		if err != nil {
+			return err
+		}
 	}
 
 	// Resolve each change against its old value: frees, count, value

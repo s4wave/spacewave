@@ -62,7 +62,7 @@ func (s *scheduler) cleanStep(ctx context.Context) (bool, error) {
 		batch, rest := s.cleaner.batch(live)
 		live = rest
 		if err := db.w.locked(ctx, func() error {
-			return db.w.commit(ctx, db.cur.Load(), batch, true)
+			return db.w.commit(ctx, db.cur.Load(), batch, true, nil)
 		}); err != nil {
 			return true, err
 		}

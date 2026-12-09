@@ -3,6 +3,7 @@
 package s4db
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/kvtx"
 )
 
@@ -342,6 +344,104 @@ func TestOptimisticFlushConflict(t *testing.T) {
 		}
 		if n := run(c.scan, c.between); n != c.want {
 			t.Fatalf("%s: %d attempts; want %d", c.name, n, c.want)
+		}
+	}
+}
+
+// TestOptimisticKnownMetadataAndPrune checks that write transactions reuse
+// remembered snapshot metadata on Commit without corrupting chunk live-byte
+// accounting or key counts, and prune cached metadata when a concurrent commit
+// or cleaner value move updates a blind-written key between snap and base.
+func TestOptimisticKnownMetadataAndPrune(t *testing.T) {
+	// Seed large values (stored as chunkValue references) and flush to runs.
+	ctx := context.Background()
+	db := openTest(t, filepath.Join(t.TempDir(), "known.s4wave"), Options{CacheBytes: 4 << 20, memtable: 32 << 10})
+	defer db.Close()
+	large := func(b byte) []byte { return bytes.Repeat([]byte{b}, inlineMax+512) }
+	open := func(ctx context.Context) (kvtx.Tx, error) { return db.NewTransaction(ctx, true) }
+	mustSet := func(key string, v []byte) {
+		t.Helper()
+		if err := kvtx.RunTransaction(ctx, true, open, func(ctx context.Context, tx kvtx.Tx) error {
+			return tx.Set(ctx, []byte(key), v)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustSet("k1", large('a'))
+	mustSet("k2", large('b'))
+	mustSet("blind", large('c'))
+	if err := db.sched.flushStep(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Background optimistic read-modify-write populates t.known from GetBatch
+	// and reuses it on Commit without re-reading runs under the writer lock.
+	bgCtx := block.WithBackground(ctx)
+	if err := kvtx.RunOptimisticTransaction(bgCtx, open, func(ctx context.Context, rawTx kvtx.Tx) error {
+		tx := rawTx.(*Tx)
+		vals, found, err := tx.GetBatch(ctx, [][]byte{[]byte("k1"), []byte("k2"), []byte("absent")})
+		if err != nil || !found[0] || !found[1] || found[2] || !bytes.Equal(vals[0], large('a')) {
+			t.Fatalf("GetBatch = found:%v err:%v", found, err)
+		}
+		if len(tx.known) != 3 {
+			t.Fatalf("tx.known = %d entries, want 3", len(tx.known))
+		}
+		if err := tx.Set(ctx, []byte("k1"), large('A')); err != nil {
+			return err
+		}
+		if err := tx.Set(ctx, []byte("absent"), large('N')); err != nil {
+			return err
+		}
+		return tx.Delete(ctx, []byte("k2"))
+	}, func(error) bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	checkTally(t, db.cur.Load().m.table)
+
+	// Blind-write optimistic tx: resolveChanges caches "blind" at snap, then
+	// a concurrent cleaner move relocates "blind" before lockValidated runs.
+	// pruneKnown must drop the stale ref so Commit frees the moved ref.
+	if err := kvtx.RunOptimisticTransaction(bgCtx, open, func(ctx context.Context, rawTx kvtx.Tx) error {
+		tx2 := rawTx.(*Tx)
+		if err := tx2.Set(ctx, []byte("blind"), large('Z')); err != nil {
+			return err
+		}
+		tx2.resolveChanges()
+		oldKnown, ok := tx2.known["blind"]
+		if !ok || !oldKnown.found || !oldKnown.val.isRef() {
+			t.Fatalf("resolveChanges did not cache ref for blind: %+v, ok=%v", oldKnown, ok)
+		}
+
+		// Simulate a cleaner move of "blind" to a new chunk reference.
+		return db.w.locked(ctx, func() error {
+			return db.w.commit(ctx, db.cur.Load(), []tentry{{
+				key:    []byte("blind"),
+				data:   large('c'),
+				expect: oldKnown.val.ref.off,
+			}}, true, nil)
+		})
+	}, func(error) bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	checkTally(t, db.cur.Load().m.table)
+
+	// Delete every remaining key and verify zero live value bytes remain.
+	for _, k := range []string{"k1", "absent", "blind"} {
+		if err := kvtx.RunTransaction(ctx, true, open, func(ctx context.Context, tx kvtx.Tx) error {
+			return tx.Delete(ctx, []byte(k))
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st := db.cur.Load()
+	checkTally(t, st.m.table)
+	if st.m.count != 0 {
+		t.Fatalf("final count = %d, want 0", st.m.count)
+	}
+	for c := uint64(0); c < st.m.table.end(); c++ {
+		e := st.m.table.get(c)
+		if e.kind == chunkValue && e.live != 0 {
+			t.Fatalf("value chunk %d still has %d live bytes after deleting all keys", c, e.live)
 		}
 	}
 }
