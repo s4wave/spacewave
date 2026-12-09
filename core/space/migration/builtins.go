@@ -9,6 +9,7 @@ import (
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
 	forge_job "github.com/s4wave/spacewave/forge/job"
 	forge_pass "github.com/s4wave/spacewave/forge/pass"
+	forge_sandbox_checkpoint "github.com/s4wave/spacewave/forge/sandbox/checkpoint"
 	forge_task "github.com/s4wave/spacewave/forge/task"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	s4wave_appconnector "github.com/s4wave/spacewave/sdk/appconnector"
@@ -28,6 +29,7 @@ import (
 	s4wave_layout_world "github.com/s4wave/spacewave/sdk/layout/world"
 	s4wave_org "github.com/s4wave/spacewave/sdk/org"
 	s4wave_org_world "github.com/s4wave/spacewave/sdk/org/world"
+	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"
 	s4wave_secret_world "github.com/s4wave/spacewave/sdk/secret/world"
 	s4wave_sshhost "github.com/s4wave/spacewave/sdk/sshhost"
 	s4wave_sshhost_world "github.com/s4wave/spacewave/sdk/sshhost/world"
@@ -81,6 +83,8 @@ func BuiltInRegistry() (*Registry, error) {
 		NewSchemaHandler(s4wave_appconnector.AppSnapshotTypeID, ClassificationRewrite, false, false, false, false, false, inspectAppSnapshot, rewriteAppSnapshot),
 		NewSchemaRefusalHandler(s4wave_vm.VmV86TypeID, ClassificationNonMigratable, "V86 runtime state is non-migratable"),
 		NewSchemaRefusalHandler(s4wave_vm.V86ImageTypeID, ClassificationExternalRef, "V86 image payload is external and not admitted for rewrite"),
+		NewSchemaRefusalHandler(s4wave_sandbox.SandboxTypeID, ClassificationNonMigratable, "sandbox runtime state is non-migratable"),
+		NewSchemaRefusalHandler(forge_sandbox_checkpoint.SandboxCheckpointTypeID, ClassificationNonMigratable, "sandbox checkpoint state is non-migratable"),
 		NewSchemaRefusalHandler(s4wave_org.OrgStateTypeID, ClassificationNonMigratable, "organization state is non-migratable"),
 		NewSchemaHandler(s4wave_secret_world.SecretTypeID, ClassificationRewrite, false, true, false, false, true, inspectSecret, rewriteSecret),
 		NewSchemaRefusalHandler(bldr_manifest_world.ManifestTypeID, ClassificationExternalRef, "manifest payload is external and not admitted for rewrite"),
