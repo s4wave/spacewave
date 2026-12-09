@@ -358,10 +358,7 @@ func (r *Runtime) stopInstanceProcess(ctx context.Context, inst *instance) error
 	if grace <= 0 {
 		grace = defaultStopTimeout
 	}
-	qmpGrace := min(grace/2, 2*time.Second)
-	if qmpGrace < 150*time.Millisecond {
-		qmpGrace = 150 * time.Millisecond
-	}
+	qmpGrace := max(min(grace/2, 2*time.Second), 150*time.Millisecond)
 	if inst.qmpSocket != "" {
 		qmpCtx, cancelQMP := context.WithTimeout(ctx, qmpGrace)
 		if client, err := DialQMP(qmpCtx, inst.qmpSocket); err == nil {
@@ -382,10 +379,7 @@ func (r *Runtime) stopInstanceProcess(ctx context.Context, inst *instance) error
 	pid := inst.pid()
 	if pid > 0 {
 		_ = signalProcessGroup(pid, syscall.SIGTERM)
-		termGrace := min(grace/2, 2*time.Second)
-		if termGrace < 150*time.Millisecond {
-			termGrace = 150 * time.Millisecond
-		}
+		termGrace := max(min(grace/2, 2*time.Second), 150*time.Millisecond)
 		if inst.waitExit(ctx, termGrace) {
 			return nil
 		}

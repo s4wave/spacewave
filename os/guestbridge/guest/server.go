@@ -80,12 +80,10 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 			}
 			return errors.Wrap(err, "guestbridge: accept connection")
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			defer conn.Close()
 			_ = s.ServeRWC(ctx, conn)
-		}()
+		})
 	}
 }
 

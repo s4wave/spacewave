@@ -86,15 +86,13 @@ func (b *Plan9Bridge) acceptLoop(ctx context.Context) {
 		if err != nil {
 			return
 		}
-		b.wg.Add(1)
-		go func() {
+		b.wg.Go(func() {
 			// Close conn immediately on context cancellation so ReadMessage never blocks.
-			defer b.wg.Done()
 			stopClose := context.AfterFunc(ctx, func() { _ = conn.Close() })
 			defer stopClose()
 			defer conn.Close()
 			_ = b.srv.Serve(ctx, &connPlan9Transport{conn: conn})
-		}()
+		})
 	}
 }
 
