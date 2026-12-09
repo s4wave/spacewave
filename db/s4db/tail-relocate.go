@@ -15,8 +15,9 @@ const tailLogHeadroom = 3
 
 // tailRelocatable reports whether a manifest or log chunk holds the file's
 // last chunk while enough free space sits strictly below it to relocate that
-// chunk and let shrinkEnd truncate the file.
-func (st *state) tailRelocatable() bool {
+// chunk and let shrinkEnd truncate the file. allowEarlyFlush permits retiring
+// a historical tail log chunk by flushing an under-budget memtable.
+func (st *state) tailRelocatable(allowEarlyFlush bool) bool {
 	// Skip initial chunks and files with no free space to move into.
 	t := st.m.table
 	end := t.end()
@@ -31,7 +32,7 @@ func (st *state) tailRelocatable() bool {
 		mneed := st.manifestNeed()
 		return t.hasFreeRunBelow(mneed, top) && t.countFreeBelow(mneed+tailLogHeadroom, top) >= mneed+tailLogHeadroom
 	case chunkLog:
-		return st.logTailRelocatable(top)
+		return st.logTailRelocatable(top, allowEarlyFlush)
 	default:
 		return false
 	}
@@ -43,51 +44,52 @@ func (st *state) inActiveLog(c uint64) bool {
 	return c >= chunkOf(st.pos) && chunkStart(c) < st.end
 }
 
-// logRetireRun returns the contiguous reservation size a flush or empty-log
-// retirement requires to release historical log chunks.
-func (st *state) logRetireRun() uint64 {
-	mneed := st.manifestNeed()
+// logRetireNeeds returns the scattered run chunks and contiguous manifest
+// chunks a flush or empty-log retirement requires to release historical log
+// chunks.
+func (st *state) logRetireNeeds() (runNeed, mneed uint64) {
+	mneed = st.manifestNeed()
 	if !st.hasUnflushed() {
-		return mneed
+		return 0, mneed
 	}
-	return chunksFor(uint64(st.mem.bytes)) + 1 + mneed // #nosec G115 -- bytes are not negative.
+	return chunksFor(uint64(st.mem.bytes)) + 1, mneed // #nosec G115 -- bytes are not negative.
 }
 
 // logTailRelocatable reports whether log chunk top can move off the file's
 // tail and be retired using free chunks strictly below top.
-func (st *state) logTailRelocatable(top uint64) bool {
-	// Size the contiguous flush reservation needed once top is historical.
+func (st *state) logTailRelocatable(top uint64, allowEarlyFlush bool) bool {
+	// Size the run and manifest reservations needed once top is historical.
 	t := st.m.table
-	retireRun := st.logRetireRun()
+	runNeed, mneed := st.logRetireNeeds()
 
 	// Check the extra chunks needed to roll active or standby pointers off top
 	// before retiring it, and reject untracked log chunks.
+	var rollChunks uint64
 	switch {
 	case top == st.spare:
-		const rollChunks = 2
-		return t.hasFreeRunBelow(rollChunks+retireRun, top) &&
-			t.countFreeBelow(rollChunks+retireRun+tailLogHeadroom, top) >= rollChunks+retireRun+tailLogHeadroom
+		rollChunks = 2
 	case st.inActiveLog(top):
-		rollChunks := uint64(2)
+		rollChunks = 2
 		if st.spare != 0 && st.spare < top {
 			rollChunks = 1
 		}
-		return t.hasFreeRunBelow(rollChunks+retireRun, top) &&
-			t.countFreeBelow(rollChunks+retireRun+tailLogHeadroom, top) >= rollChunks+retireRun+tailLogHeadroom
 	default:
 		if !slices.Contains(st.logChunks, top) {
 			return false
 		}
-		return t.hasFreeRunBelow(retireRun, top) &&
-			t.countFreeBelow(retireRun+tailLogHeadroom, top) >= retireRun+tailLogHeadroom
+		if st.hasUnflushed() && !allowEarlyFlush {
+			return false
+		}
 	}
+	total := rollChunks + runNeed + mneed + tailLogHeadroom
+	return t.hasFreeRunBelow(rollChunks+mneed, top) && t.countFreeBelow(total, top) >= total
 }
 
 // relocateTailStep moves a manifest or log chunk off the file's tail so
 // shrinkEnd (and topRun/topVictim beneath it) can reclaim free space below.
 // It reports whether it made forward progress. Only the scheduler's loop runs
 // it.
-func (s *scheduler) relocateTailStep(ctx context.Context) (bool, error) {
+func (s *scheduler) relocateTailStep(ctx context.Context, allowEarlyFlush bool) (bool, error) {
 	// Re-check that the file has free space below its tail chunk.
 	st := s.db.cur.Load()
 	end := st.tableEnd()
@@ -101,7 +103,7 @@ func (s *scheduler) relocateTailStep(ctx context.Context) (bool, error) {
 	case chunkManifest:
 		return s.relocateManifestStep(ctx, top)
 	case chunkLog:
-		return s.relocateLogStep(ctx, top)
+		return s.relocateLogStep(ctx, top, allowEarlyFlush)
 	default:
 		return false, nil
 	}
@@ -165,7 +167,7 @@ func (s *scheduler) appendManifestRelocate(ctx context.Context, top uint64, mchu
 
 // relocateLogStep moves a log chunk off top by rolling active/standby pointers
 // below top via kindLink, or flushing to retire historical log chunks.
-func (s *scheduler) relocateLogStep(ctx context.Context, top uint64) (bool, error) {
+func (s *scheduler) relocateLogStep(ctx context.Context, top uint64, allowEarlyFlush bool) (bool, error) {
 	// Roll active or standby log chunks off top first.
 	st := s.db.cur.Load()
 	if st.tableEnd() != top+1 || st.chunk(top).kind != chunkLog {
@@ -177,7 +179,7 @@ func (s *scheduler) relocateLogStep(ctx context.Context, top uint64) (bool, erro
 
 	// Historical log chunks before the active extent retire on a flush. When
 	// the memtable holds changes, flush strictly below top.
-	if !st.logTailRelocatable(top) {
+	if !st.logTailRelocatable(top, allowEarlyFlush) {
 		return false, nil
 	}
 	if st.hasUnflushed() {
@@ -194,7 +196,7 @@ func (s *scheduler) rollLogOffTail(ctx context.Context, top uint64) (bool, error
 	err := db.w.locked(ctx, func() error {
 		// Re-verify the tail chunk and free-space budget under writer lock.
 		base := db.cur.Load()
-		if base.tableEnd() != top+1 || base.chunk(top).kind != chunkLog || !base.logTailRelocatable(top) {
+		if base.tableEnd() != top+1 || base.chunk(top).kind != chunkLog || !base.logTailRelocatable(top, true) {
 			return nil
 		}
 		if !base.inActiveLog(top) && top != base.spare {

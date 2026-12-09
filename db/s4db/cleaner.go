@@ -15,6 +15,10 @@ const cleanUrgentDiv = 2
 // cleanBatch bounds the value bytes one cleaner commit moves.
 const cleanBatch = 256 << 10
 
+// cleanTailBatch bounds how many consecutive tail value chunks the cleaner
+// evacuates and seals before markStep flushes and truncates them together.
+const cleanTailBatch = 32
+
 // cleaner decides which value chunk the scheduler's clean step evacuates,
 // and holds the chunk buffer that step reads its victim into. It takes no
 // lock, and reads the file only in scan.
@@ -46,14 +50,22 @@ type victimKey struct {
 	hot, cold uint64
 	// end is the table's end.
 	end uint64
-	// values and free count the value and free chunks.
-	values, free int64
+	// values, free, and pending count the value, free, and pending chunks.
+	values, free, pending int64
 }
 
 // victimKeyOf returns the victim key of m.
 func victimKeyOf(m *manifest) victimKey {
 	t := m.table
-	return victimKey{version: m.version, hot: m.hot, cold: m.cold, end: t.end(), values: t.count(chunkValue), free: t.count(chunkFree)}
+	return victimKey{
+		version: m.version,
+		hot:     m.hot,
+		cold:    m.cold,
+		end:     t.end(),
+		values:  t.count(chunkValue),
+		free:    t.count(chunkFree),
+		pending: t.count(chunkPending),
+	}
 }
 
 // slack returns the live bytes and the slack: free chunks plus dead bytes in
@@ -84,22 +96,33 @@ func (c *cleaner) due(m *manifest) (urgent, ok bool) {
 	return false, top
 }
 
-// topVictim returns the value chunk holding the file's last chunk when free
-// chunks sit below it and a scan has not found it stuck. The chunk may be open:
-// a commit opened it while the chunks below were pending, and moving out of it
-// or sealing it closes it, else an idle file could never shrink below it.
+// topVictim returns the highest value chunk at the file's tail (walking past up
+// to cleanTailBatch trailing pending chunks already sealed for truncation) when
+// free chunks sit strictly below it and a scan has not found it stuck. The
+// chunk may be open: a commit opened it while the chunks below were pending,
+// and moving out of it or sealing it closes it, else an idle file could never
+// shrink below it.
 func (c *cleaner) topVictim(m *manifest) (uint64, bool) {
-	// The last chunk must be a value chunk, and since it is not free, every
-	// free chunk the tally counts sits below it.
 	t := m.table
 	end := t.end()
-	if end <= firstChunk || t.get(end-1).kind != chunkValue || t.count(chunkFree) == 0 {
+	if end <= firstChunk || t.count(chunkFree) == 0 {
 		return 0, false
 	}
-	if seq, stuck := c.stuck[end-1]; stuck && seq == t.get(end-1).seq {
+	ch := end - 1
+	for pending := 0; ch > firstChunk && t.get(ch).kind == chunkPending; ch-- {
+		pending++
+		if pending >= cleanTailBatch {
+			return 0, false
+		}
+	}
+	e := t.get(ch)
+	if e.kind != chunkValue || t.countFreeBelow(1, ch) == 0 {
 		return 0, false
 	}
-	return end - 1, true
+	if seq, stuck := c.stuck[ch]; stuck && seq == e.seq {
+		return 0, false
+	}
+	return ch, true
 }
 
 // victim chooses the chunk to clean: the top value chunk when free chunks sit

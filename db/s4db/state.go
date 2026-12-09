@@ -215,6 +215,27 @@ func (st *state) shrinkEnd(n uint64) (uint64, bool) {
 	return end, end != st.m.table.end()
 }
 
+// tailPendingValue walks the trailing chunkPending suffix above the truncation
+// floor and returns the highest seq among pending value chunks in that suffix
+// together with the suffix length. Only pending value chunks become releasable
+// when markStep advances the logged durable mark.
+func (st *state) tailPendingValue() (maxSeq uint64, count int) {
+	t := st.m.table
+	end := t.end()
+	floor := uint64(firstChunk + 3)
+	for c := end; c > floor; c-- {
+		e := t.get(c - 1)
+		if e.kind != chunkPending {
+			break
+		}
+		count++
+		if e.owner == chunkValue && e.seq > maxSeq {
+			maxSeq = e.seq
+		}
+	}
+	return maxSeq, count
+}
+
 // stalled reports whether st's level 0 holds more runs than its stall point.
 func (st *state) stalled() bool {
 	return st.m.level0() > level0Stall

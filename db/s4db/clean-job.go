@@ -41,7 +41,8 @@ func (s *scheduler) cleanStep(ctx context.Context) (bool, error) {
 	}
 
 	// Find the entries the snapshot still points at.
-	live, err := s.liveEntries(st, entries)
+	snapSeq := st.seq
+	live, known, err := s.liveEntries(st, entries)
 	db.release(st, stripe)
 	if err != nil {
 		return true, err
@@ -62,7 +63,8 @@ func (s *scheduler) cleanStep(ctx context.Context) (bool, error) {
 		batch, rest := s.cleaner.batch(live)
 		live = rest
 		if err := db.w.locked(ctx, func() error {
-			return db.w.commit(ctx, db.cur.Load(), batch, true, nil)
+			base := db.cur.Load()
+			return db.w.commit(ctx, base, batch, true, cleanKnownAt(base, snapSeq, batch, known))
 		}); err != nil {
 			return true, err
 		}
@@ -78,9 +80,34 @@ func (s *scheduler) cleanStep(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
+// cleanKnownAt returns the subset of snapshot-resolved values for batch that
+// remain provably unchanged between snapSeq and base, avoiding redundant disk
+// lookups inside the writer lock.
+func cleanKnownAt(base *state, snapSeq uint64, batch []tentry, known map[string]knownValue) map[string]knownValue {
+	if len(known) == 0 || base.keptFrom > snapSeq {
+		return nil
+	}
+	if base.seq == snapSeq {
+		return known
+	}
+	valid := make(map[string]knownValue, len(batch))
+	for _, c := range batch {
+		if !base.changedAt(c.key, snapSeq) {
+			if kv, ok := known[string(c.key)]; ok {
+				valid[string(c.key)] = kv
+			}
+		}
+	}
+	if len(valid) == 0 {
+		return nil
+	}
+	return valid
+}
+
 // liveEntries returns, as move changes, the entries of a victim whose keys
-// still point at them in st.
-func (s *scheduler) liveEntries(st *state, entries []valueEntry) ([]tentry, error) {
+// still point at them in st, together with their snapshot metadata for reuse
+// under the writer lock.
+func (s *scheduler) liveEntries(st *state, entries []valueEntry) ([]tentry, map[string]knownValue, error) {
 	// Check each entry's key against the snapshot around the block cache,
 	// with up to lookupInFlight reads in flight.
 	keys := make([][]byte, len(entries))
@@ -88,22 +115,31 @@ func (s *scheduler) liveEntries(st *state, entries []valueEntry) ([]tentry, erro
 		keys[i] = entries[i].key
 	}
 	live := make([]bool, len(entries))
+	vals := make([]value, len(entries))
 	err := s.db.lookupEach(st, keys, nil, false, func(i int, v value, found bool) error {
-		live[i] = found && v.isRef() && v.ref.off == entries[i].off
+		if found && v.isRef() && v.ref.off == entries[i].off {
+			live[i] = true
+			vals[i] = stripInline(v)
+		}
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Keep the live entries, in the victim's order.
 	var out []tentry
+	var known map[string]knownValue
 	for i, e := range entries {
 		if live[i] {
 			out = append(out, tentry{key: e.key, data: e.data, expect: e.off})
+			if known == nil {
+				known = make(map[string]knownValue)
+			}
+			known[string(e.key)] = knownValue{val: vals[i], found: true}
 		}
 	}
-	return out, nil
+	return out, known, nil
 }
 
 // seal appends the sealed record for an emptied chunk, then runs the release

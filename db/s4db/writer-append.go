@@ -61,35 +61,44 @@ func (w *writer) reserve(ctx context.Context, n uint64) ([]uint64, error) {
 	return chunks, err
 }
 
-// reserveBelow atomically verifies under the writer lock that chunk top still
-// holds wantKind at the end of the file with n consecutive free chunks and
-// headroom additional free chunks strictly below top, and reserves those n
-// chunks without extending the file. It returns ok=false when the tail or free
-// space no longer qualifies.
-func (w *writer) reserveBelow(ctx context.Context, n, top, headroom uint64, wantKind uint8) ([]uint64, bool, error) {
+// reserveRunAndManifest allocates runNeed (possibly scattered) free chunks for
+// run output followed by mneed contiguous free chunks for the manifest, and
+// appends one kindReserve record listing them.
+func (w *writer) reserveRunAndManifest(ctx context.Context, runNeed, mneed uint64) ([]uint64, error) {
+	var chunks []uint64
+	err := w.locked(ctx, func() error {
+		planned, ok := w.db.cur.Load().m.table.planRunAndManifest(runNeed, mneed, 0, 0)
+		if !ok {
+			return nil
+		}
+		chunks = planned
+		if _, err := w.appendRecord(ctx, &record{kind: kindReserve, chunks: chunks}); err != nil {
+			chunks = nil
+			return err
+		}
+		return nil
+	})
+	return chunks, err
+}
+
+// reserveRunAndManifestBelow atomically verifies under the writer lock that
+// chunk top still holds wantKind at the end of the file with mneed contiguous
+// free chunks and runNeed+mneed+headroom total free chunks strictly below top,
+// and reserves runNeed (possibly scattered) run chunks followed by mneed
+// contiguous manifest chunks without extending the file.
+func (w *writer) reserveRunAndManifestBelow(ctx context.Context, runNeed, mneed, top, headroom uint64, wantKind uint8) ([]uint64, bool, error) {
 	var chunks []uint64
 	var ok bool
 	err := w.locked(ctx, func() error {
-		// Verify the tail chunk and free space under writer exclusion so log
-		// and standby allocations stay strictly below top.
 		cur := w.db.cur.Load()
 		if cur.tableEnd() != top+1 || cur.chunk(top).kind != wantKind {
 			return nil
 		}
-		t := cur.m.table
-		if !t.hasFreeRunBelow(n, top) || t.countFreeBelow(n+headroom, top) < n+headroom {
+		planned, fits := cur.m.table.planRunAndManifest(runNeed, mneed, top, headroom)
+		if !fits {
 			return nil
 		}
-
-		// Allocate the verified run strictly below top and append its record.
-		first := cur.freeRun(n)
-		if first+n > top {
-			return nil
-		}
-		chunks = make([]uint64, n)
-		for i := range chunks {
-			chunks[i] = first + uint64(i) // #nosec G115 -- a chunk count.
-		}
+		chunks = planned
 		if _, err := w.appendRecord(ctx, &record{kind: kindReserve, chunks: chunks}); err != nil {
 			chunks = nil
 			return err
@@ -98,6 +107,15 @@ func (w *writer) reserveBelow(ctx context.Context, n, top, headroom uint64, want
 		return nil
 	})
 	return chunks, ok, err
+}
+
+// reserveBelow atomically verifies under the writer lock that chunk top still
+// holds wantKind at the end of the file with n consecutive free chunks and
+// headroom additional free chunks strictly below top, and reserves those n
+// chunks without extending the file. It returns ok=false when the tail or free
+// space no longer qualifies.
+func (w *writer) reserveBelow(ctx context.Context, n, top, headroom uint64, wantKind uint8) ([]uint64, bool, error) {
+	return w.reserveRunAndManifestBelow(ctx, 0, n, top, headroom, wantKind)
 }
 
 // freeBatch bounds each reclaim record to well below the standby chunk.
