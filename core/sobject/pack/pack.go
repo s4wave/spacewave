@@ -105,7 +105,7 @@ func ExportPack(
 	if err != nil {
 		return nil, errors.Wrap(err, "read Space state for pack export")
 	}
-	if state == nil || state.GetConfig() == nil {
+	if state.GetConfig().SizeVT() == 0 {
 		return nil, errors.New("Space state is empty")
 	}
 	sinceHash := parseSinceConfigHash(opts.SinceRef)

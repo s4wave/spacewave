@@ -40,7 +40,7 @@ type rewordingRouteStream struct {
 
 // Send replaces the refusal diagnostic before the acknowledgement leaves.
 func (s *rewordingRouteStream) Send(packet *resource.ResourceRpcPacket) error {
-	if failure := packet.GetAck().GetFailure(); failure != nil {
+	if failure := packet.GetAck().GetFailure(); failure.SizeVT() != 0 {
 		failure.Message = rewordedRouteFailure
 	}
 	return s.SRPCResourceService_ResourceRpcStream.Send(packet)

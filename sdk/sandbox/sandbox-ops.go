@@ -63,7 +63,7 @@ func (o *CreateSandboxOp) Validate() error {
 	if len(o.GetObjectKey()) == 0 {
 		return world.ErrEmptyObjectKey
 	}
-	if o.GetSpec() == nil {
+	if o.GetSpec().SizeVT() == 0 {
 		return forge_sandbox.ErrSpecRequired
 	}
 	if err := o.GetTimestamp().Validate(false); err != nil {
@@ -306,10 +306,10 @@ func (o *RecordSandboxObservationOp) ApplyWorldOp(
 				sb.CheckpointKeys = append(sb.CheckpointKeys, o.GetActiveCheckpointKey())
 			}
 		}
-		if o.GetLastCrashLogRef() != nil {
+		if o.GetLastCrashLogRef().SizeVT() != 0 {
 			sb.LastCrashLogRef = o.GetLastCrashLogRef().CloneVT()
 		}
-		if o.GetLastDisplayThumbnailRef() != nil {
+		if o.GetLastDisplayThumbnailRef().SizeVT() != 0 {
 			sb.LastDisplayThumbnailRef = o.GetLastDisplayThumbnailRef().CloneVT()
 		}
 		bcs.SetBlock(sb, true)

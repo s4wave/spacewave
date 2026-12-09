@@ -399,7 +399,7 @@ func (s *SharedObject) reconcileFriendDmParticipants(
 	if err != nil {
 		return err
 	}
-	if state.GetConfig() == nil {
+	if state.GetConfig().SizeVT() == 0 {
 		return errors.New("friend dm config is missing")
 	}
 	plan, err := buildFriendDmParticipantPlan(

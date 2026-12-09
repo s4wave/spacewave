@@ -521,7 +521,7 @@ func TestSQLObjectTypeBridgeInitializeEmptyQueryAndWorkbench(t *testing.T) {
 	workbench := workbenchResp.GetWorkbench()
 	if workbench.GetTargetDbObjectKey() != sqlQuickstartDBKey || workbench.GetDisplayName() != "Bridge Workbench" ||
 		len(workbench.GetPinnedQueryObjectKeys()) != 0 || len(workbench.GetOpenTabs()) != 0 ||
-		workbench.GetLayout() != nil || workbench.GetDescription() != "" {
+		workbench.GetLayout().SizeVT() != 0 || workbench.GetDescription() != "" {
 		t.Fatalf("bridged initialized workbench = %#v", workbench)
 	}
 }
@@ -637,7 +637,7 @@ func TestSQLObjectTypeBridgeRunQuickstartQueryServesResultGrid(t *testing.T) {
 	}
 
 	// Check the result grid source, database, rows, and columns.
-	if grid.GetError() != nil {
+	if grid.GetError().SizeVT() != 0 {
 		t.Fatalf("GetResultGrid(%s) returned SQL error: %s", resultKey, grid.GetError().GetMessage())
 	}
 	if grid.GetSourceQueryObjectKey() != sqlQuickstartQueryKey {

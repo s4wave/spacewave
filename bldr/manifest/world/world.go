@@ -461,7 +461,7 @@ func checkManifestRefStored(
 func replaceManifestBucketID(ref *bldr_manifest.ManifestRef, from, to string) *bldr_manifest.ManifestRef {
 	out := ref.CloneVT()
 	objRef := out.GetManifestRef()
-	if objRef.GetRootRef() != nil && objRef.GetBucketId() == from {
+	if !objRef.GetRootRef().GetEmpty() && objRef.GetBucketId() == from {
 		objRef.BucketId = to
 	}
 	return out

@@ -26,7 +26,7 @@ func UpdateSnapshot(
 	update func(context.Context, *WorldState) error,
 ) (*bucket.ObjectRef, error) {
 	// Require an existing World root before opening the update.
-	if base.GetRootRef() == nil {
+	if base.GetRootRef().GetEmpty() {
 		return nil, errors.New("snapshot update requires an existing World root")
 	}
 

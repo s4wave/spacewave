@@ -62,7 +62,7 @@ func TestSpacePluginBuildJob(t *testing.T) {
 	if !source.GetRootRef().EqualVT(root) {
 		t.Fatal("task did not retain the exact source")
 	}
-	if taskOutput(t, task, "build-result").GetBucketRef() == nil {
+	if taskOutput(t, task, "build-result").GetBucketRef().SizeVT() == 0 {
 		t.Fatal("task omitted its builder result")
 	}
 

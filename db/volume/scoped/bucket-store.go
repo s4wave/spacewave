@@ -25,7 +25,7 @@ type bucketStore struct {
 // a lookup controller, which would start a controller on the host.
 func (b *bucketStore) ApplyBucketConfig(ctx context.Context, conf *bucket.Config) (bool, *bucket.Config, *bucket.Config, error) {
 	// Refuse a lookup controller before touching the volume.
-	if conf.GetLookup().GetController() != nil {
+	if conf.GetLookup().GetController().SizeVT() != 0 {
 		return false, nil, nil, errors.Wrap(ErrRefused, "bucket lookup controller")
 	}
 

@@ -29,7 +29,7 @@ func ReleaseNodeCapacity(ctx context.Context, ws world.WorldState, graphKey, nod
 	if err != nil {
 		return err
 	}
-	if reservation.Placement == nil {
+	if reservation.GetPlacement().SizeVT() == 0 {
 		return nil
 	}
 

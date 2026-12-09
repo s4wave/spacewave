@@ -32,11 +32,12 @@ func (r *Root) ApplySubBlock(id uint32, next block.SubBlock) error {
 // GetSubBlocks returns all constructed sub-blocks by ID.
 // May return nil, and values may also be nil.
 func (r *Root) GetSubBlocks() map[uint32]block.SubBlock {
-	m := make(map[uint32]block.SubBlock)
-	if sblock := r.GetExampleSubBlock(); sblock != nil {
-		m[1] = sblock
+	if r == nil {
+		return nil
 	}
-	return m
+	return map[uint32]block.SubBlock{
+		1: r.GetExampleSubBlock(),
+	}
 }
 
 // GetSubBlockCtor returns a function which creates or returns the existing
@@ -45,11 +46,12 @@ func (r *Root) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	switch id {
 	case 1:
 		return func(write bool) block.SubBlock {
-			if ex := r.GetExampleSubBlock(); ex != nil || !write {
-				return ex
+			ex := r.ExampleSubBlock
+			if write && ex == nil {
+				ex = &SubBlock{}
+				r.ExampleSubBlock = ex
 			}
-			r.ExampleSubBlock = &SubBlock{}
-			return r.ExampleSubBlock
+			return ex
 		}
 	}
 	return nil

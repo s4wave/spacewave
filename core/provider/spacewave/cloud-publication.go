@@ -129,7 +129,7 @@ func (h *cloudSOHost) publishCheckpoint(ctx context.Context, sent *api.PendingSO
 	if config == nil {
 		return sobject.ErrConfigHistoryUnavailable
 	}
-	if sent.GetCheckpoint() != nil {
+	if sent.GetCheckpoint().SizeVT() != 0 {
 		if _, err := sent.GetCheckpoint().ValidateAuthority(h.soID, config); err != nil {
 			return err
 		}
@@ -167,7 +167,7 @@ func (h *cloudSOHost) publishCheckpoint(ctx context.Context, sent *api.PendingSO
 	}
 	pending.Operations = deleteSent(pending.Operations, sent.Operations)
 	pending.Control = deleteSent(pending.Control, sent.Control)
-	if pending.GetCheckpoint() == nil && len(pending.Operations) == 0 && len(pending.Control) == 0 {
+	if pending.GetCheckpoint().SizeVT() == 0 && len(pending.Operations) == 0 && len(pending.Control) == 0 {
 		pending = nil
 	} else {
 		pending.FirstPendingUnixMilli = max(pending.GetFirstPendingUnixMilli(), sentAt.UnixMilli())
@@ -384,7 +384,7 @@ func (h *cloudSOHost) acceptCloudSnapshot(ctx context.Context, cloud *sobject.SO
 	// covers.
 	pending := h.pendingPublication()
 	switch {
-	case pending.GetLanes() != nil:
+	case pending.GetLanes().SizeVT() != 0:
 		if err := supersedeCovered(h.soID, pending.Lanes, cloud.GetCheckpoint()); err != nil {
 			return err
 		}

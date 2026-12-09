@@ -266,7 +266,7 @@ func (c *Controller) processExecutionState(
 	// Claim pending executions and adopt active pre-claim executions without
 	// starting side effects until this controller observes its durable claim.
 	if currState == forge_execution.State_ExecutionState_PENDING ||
-		exState.GetClaim() == nil {
+		exState.GetClaim().SizeVT() == 0 {
 		// Preserve placement authority for the initial claim.
 		if err := exState.CheckPeerID(peerID); err != nil {
 			return nil, nil, true, err

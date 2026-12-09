@@ -152,7 +152,7 @@ func (a *liveSpacePackAdapter) StreamBlocks(
 // Space's content-addressed block store.
 func (a *liveSpacePackAdapter) StageBlock(ctx context.Context, ref *block.BlockRef, blk *block.StoredBlock) error {
 	// Verify the block bytes against ref before storing.
-	if ref == nil || ref.GetHash() == nil || blk == nil {
+	if ref.GetEmpty() || blk == nil {
 		return errors.New("block ref and data are required")
 	}
 	if err := block.VerifyRead(ref, blk.Data, ""); err != nil {

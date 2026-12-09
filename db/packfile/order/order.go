@@ -55,7 +55,7 @@ func BlockRefs(ctx context.Context, lists ChildLists, refs []*block.BlockRef) ([
 
 // refKey identifies a nonempty block by its content hash.
 func refKey(ref *block.BlockRef) string {
-	if ref == nil || ref.GetEmpty() || ref.GetHash() == nil {
+	if ref.GetEmpty() {
 		return ""
 	}
 	return ref.GetHash().MarshalString()

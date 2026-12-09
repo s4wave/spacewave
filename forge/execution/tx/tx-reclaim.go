@@ -80,7 +80,7 @@ func (t *TxReclaim) Validate() error {
 	}
 
 	// Require the requested placement to identify the reclaiming peer.
-	if placement := t.GetPlacement(); placement != nil {
+	if placement := t.GetPlacement(); placement.SizeVT() != 0 {
 		if err := placement.Validate(); err != nil {
 			return err
 		}
@@ -98,7 +98,7 @@ func (t *TxReclaim) applyWorldOp(ctx context.Context, ws world.WorldState, sende
 	if err := t.Validate(); err != nil {
 		return err
 	}
-	if placement := t.GetPlacement(); placement != nil {
+	if placement := t.GetPlacement(); placement.SizeVT() != 0 {
 		if err := placement.ValidateLinked(ctx, ws); err != nil {
 			return err
 		}
@@ -139,7 +139,7 @@ func (t *TxReclaim) applyWorldOp(ctx context.Context, ws world.WorldState, sende
 			return err
 		}
 	}
-	if placement := t.GetPlacement(); placement != nil {
+	if placement := t.GetPlacement(); placement.SizeVT() != 0 {
 		if err := ws.SetGraphQuad(ctx, forge_execution.NewExecutionToWorkerQuad(objKey, placement.GetWorkerObjectKey())); err != nil {
 			return err
 		}
@@ -198,7 +198,7 @@ func (t *TxReclaim) ExecuteTx(
 	}
 
 	// Preserve placed custody by requiring a linked replacement Worker.
-	if root.GetPlacement() != nil && t.GetPlacement() == nil {
+	if root.GetPlacement().SizeVT() != 0 && t.GetPlacement().SizeVT() == 0 {
 		return world.NewOpRefusedError(errors.New("reclaim of a placed execution requires placement"))
 	}
 

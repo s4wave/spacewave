@@ -462,13 +462,13 @@ func (a *flowgraphNodeSetArgs) buildNode() (*flowgraph.FlowgraphNode, error) {
 	}
 
 	// Keyed delivery applies only to Steps.
-	if a.keyed && node.GetStep() == nil {
+	if a.keyed && a.typeID != flowgraph.StepNodeTypeID {
 		return nil, errors.New("--keyed requires --type step")
 	}
 
 	// Decode the execution definition without rebuilding its controller config.
 	if a.targetFile != "" {
-		if node.GetStep() == nil {
+		if a.typeID != flowgraph.StepNodeTypeID {
 			return nil, errors.New("--target-file requires --type step")
 		}
 		data, err := os.ReadFile(a.targetFile)

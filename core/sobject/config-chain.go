@@ -127,7 +127,7 @@ func VerifyConfigChange(sharedObjectID string, current *SharedObjectConfig, entr
 // authorized the entry.
 func linkConfigChange(sharedObjectID string, current *SharedObjectConfig, entry *SOConfigChange) error {
 	// Require both configurations before checking the chain.
-	if current == nil || entry.GetConfig() == nil {
+	if current == nil || entry.GetConfig().SizeVT() == 0 {
 		return errors.New("config change requires current and next configurations")
 	}
 	if entry.GetSharedObjectId() != sharedObjectID {
@@ -466,7 +466,7 @@ func validateQuorumRecoveryChange(entry *SOConfigChange, cfg *SharedObjectConfig
 	}
 
 	// Preserve the sealed checkpoint so recovery never rolls back history.
-	if sealed := cfg.GetSealedCheckpoint(); sealed != nil {
+	if sealed := cfg.GetSealedCheckpoint(); sealed.SizeVT() != 0 {
 		if !sealed.EqualVT(entry.GetConfig().GetSealedCheckpoint()) {
 			return errors.New("quorum recovery must preserve the sealed checkpoint")
 		}
@@ -595,7 +595,7 @@ func validateSelfEnrollPeerChange(entry *SOConfigChange, cfg *SharedObjectConfig
 	}
 
 	// Only an admitting owner records an account claim.
-	if addedParticipant.GetAccountClaim() != nil {
+	if addedParticipant.GetAccountClaim().SizeVT() != 0 {
 		return errors.New("self-enroll may not claim an account")
 	}
 

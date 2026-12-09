@@ -44,7 +44,7 @@ func TestCreateSecretStoresPayloadOnlyInNestedSharedObject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateSecret: %v", err)
 	}
-	if secret.GetRef() == nil {
+	if secret.GetRef().SizeVT() == 0 {
 		t.Fatal("expected nested SharedObjectRef")
 	}
 	if secret.GetNestedSharedObjectId() == "" {

@@ -152,7 +152,7 @@ func runTestMaterializeManifestSourceRpcService(t *testing.T, rawSource bool) {
 			}
 			t.Fatal(err.Error())
 		}
-		if resp.GetCopiedRef() != nil {
+		if !resp.GetCopiedRef().GetEmpty() {
 			terminalCount++
 			terminal = resp
 		}
@@ -162,7 +162,7 @@ func runTestMaterializeManifestSourceRpcService(t *testing.T, rawSource bool) {
 	if terminalCount != 1 {
 		t.Fatalf("terminal copied_ref count = %d, want 1", terminalCount)
 	}
-	if terminal.GetStats() == nil {
+	if terminal.GetStats().SizeVT() == 0 {
 		t.Fatal("terminal response missing stats")
 	}
 

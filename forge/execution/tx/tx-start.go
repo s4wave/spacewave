@@ -85,7 +85,7 @@ func (t *TxStart) ExecuteTx(
 	if err := root.CheckPeerID(txPeerID); err != nil {
 		return err
 	}
-	if placement := root.GetPlacement(); placement != nil && placement.GetPeerId() != txPeerID.String() {
+	if placement := root.GetPlacement(); placement.SizeVT() != 0 && placement.GetPeerId() != txPeerID.String() {
 		return world.NewOpRefusedError(errors.Errorf("execution peer %s does not match placement peer %s", txPeerID, placement.GetPeerId()))
 	}
 	if t.GetClaimId() == "" {

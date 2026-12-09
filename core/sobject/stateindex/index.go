@@ -46,7 +46,7 @@ func Build(sharedObjectID string, state *sobject.SOState) (*Index, error) {
 		return nil, err
 	}
 	x.descriptor.ConfigRecord = config[:]
-	if state.GetCheckpoint() != nil {
+	if state.GetCheckpoint().SizeVT() != 0 {
 		checkpoint, err := x.addRecord(state.GetCheckpoint())
 		if err != nil {
 			return nil, err

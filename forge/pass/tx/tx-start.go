@@ -70,7 +70,7 @@ func (t *TxStart) ExecuteTx(
 			"%s", passState.String(),
 		)
 	}
-	if placement := root.GetPlacement(); placement != nil {
+	if placement := root.GetPlacement(); placement.SizeVT() != 0 {
 		specs := t.GetCreateExecSpecs().GetExecSpecs()
 		if len(specs) != 1 || specs[0].GetPeerId() != placement.GetPeerId() {
 			return world.NewOpRefusedError(errors.New("placed pass must start one Execution on its selected peer"))

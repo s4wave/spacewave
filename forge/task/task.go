@@ -218,7 +218,7 @@ func ValidateName(name string) error {
 // Validate checks the Task object cursorily.
 func (e *Task) Validate() error {
 	// Validate Task placement, state, timestamp, name, and replica requirements.
-	if p := e.GetPlacement(); p != nil {
+	if p := e.GetPlacement(); p.SizeVT() != 0 {
 		if err := p.Validate(); err != nil {
 			return errors.Wrap(err, "placement")
 		}
@@ -235,7 +235,7 @@ func (e *Task) Validate() error {
 	if e.GetReplicas() == 0 {
 		return errors.New("replicas cannot be zero")
 	}
-	if e.GetPlacement() != nil && e.GetReplicas() != 1 {
+	if e.GetPlacement().SizeVT() != 0 && e.GetReplicas() != 1 {
 		return errors.New("placed task must have one replica")
 	}
 

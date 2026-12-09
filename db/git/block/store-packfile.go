@@ -308,10 +308,9 @@ func unmarshalPackfileCursor(ctx context.Context, cs *block.Cursor) (*Packfile, 
 }
 
 func clearBlobChunkerArgs(bl *blob.Blob) {
-	if bl == nil || bl.ChunkIndex == nil {
-		return
+	if ci := bl.GetChunkIndex(); ci.SizeVT() != 0 {
+		ci.ChunkerArgs = nil
 	}
-	bl.ChunkIndex.ChunkerArgs = nil
 }
 
 // storePackfileWriter streams one incoming pack into the Store.

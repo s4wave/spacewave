@@ -48,7 +48,7 @@ func (o *StoreManifestOp) ChangesWorld(ctx context.Context, ws world.WorldState)
 	if err != nil {
 		return false, err
 	}
-	if ref.GetReleaseAuthorization() != nil {
+	if ref.GetReleaseAuthorization().SizeVT() != 0 {
 		stored, err := checkManifestRefStored(ctx, ws, o.GetObjectKey(), ref)
 		if err != nil || !stored {
 			return !stored, err
@@ -119,7 +119,7 @@ func (o *StoreManifestOp) ApplyWorldOp(
 		return false, err
 	}
 	var changed bool
-	if ref.GetReleaseAuthorization() != nil {
+	if ref.GetReleaseAuthorization().SizeVT() != 0 {
 		changed, err = SetManifestRef(ctx, ws, o.GetObjectKey(), ref)
 	} else {
 		_, changed, err = SetManifest(ctx, ws, sender, o.GetObjectKey(), ref.GetManifestRef())
@@ -199,8 +199,8 @@ func (o *StoreManifestOp) resolveManifestRef(ctx context.Context, ws world.World
 	}
 
 	// Preserve the stored authorization when an unauthorized local copy arrives.
-	if ref.GetReleaseAuthorization() == nil {
-		if curr.GetReleaseAuthorization() == nil {
+	if ref.GetReleaseAuthorization().SizeVT() == 0 {
+		if curr.GetReleaseAuthorization().SizeVT() == 0 {
 			return ref, nil
 		}
 		kept := ref.CloneVT()

@@ -12,7 +12,7 @@ const ConfigID = ControllerID
 
 // Validate validates the configuration.
 func (c *Config) Validate() error {
-	if c.GetSpace() == nil {
+	if c.GetSpace().SizeVT() == 0 {
 		return errors.New("space config must be specified")
 	}
 	return c.GetSpace().Validate()

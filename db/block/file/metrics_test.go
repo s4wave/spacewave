@@ -243,7 +243,7 @@ func countChunkFetches(snapshot metricStoreSnapshot, chunks []*blob.Chunk) int {
 func countRangeBlobRefs(ranges []*Range) int {
 	var count int
 	for _, rng := range ranges {
-		if rng.GetRef() != nil {
+		if !rng.GetRef().GetEmpty() {
 			count++
 		}
 	}

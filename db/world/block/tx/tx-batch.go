@@ -96,10 +96,10 @@ func (t *TxBatch) Clone() *TxBatch {
 // its World would not own the root's blocks.
 func (t *TxBatch) ClearBucketID(bucketID string) {
 	for _, tx := range t.GetTxs() {
-		if create := tx.GetTxCreateObject(); create != nil {
+		if create := tx.GetTxCreateObject(); create.SizeVT() != 0 {
 			create.RootRef = clearRefBucketID(create.GetRootRef(), bucketID)
 		}
-		if set := tx.GetTxObjectSet(); set != nil {
+		if set := tx.GetTxObjectSet(); set.SizeVT() != 0 {
 			set.RootRef = clearRefBucketID(set.GetRootRef(), bucketID)
 			set.ExpectedRootRef = clearRefBucketID(set.GetExpectedRootRef(), bucketID)
 		}

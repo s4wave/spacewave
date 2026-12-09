@@ -37,7 +37,7 @@ func (s *AccountSettings) commitAccountTransition(transition *provider.AccountTr
 	if err := transition.Validate(); err != nil {
 		return err
 	}
-	if s.GetTransition() != nil && !s.GetTransition().EqualVT(transition) {
+	if s.GetTransition().SizeVT() != 0 && !s.GetTransition().EqualVT(transition) {
 		return errors.New("this account already has a committed destination")
 	}
 	s.Transition = transition.CloneVT()

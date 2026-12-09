@@ -356,17 +356,15 @@ func BuildArgs(defaultBwrapPath string, spec *forge_sandbox.SandboxSpec, devices
 	// Select the root bind mount. bwrap confines a host root path and refuses
 	// guest OS or OCI roots that require s4fs-ns or kvm-qemu.
 	hostRoot := "/"
-	if root := spec.GetRoot(); root != nil {
-		switch src := root.GetSource().(type) {
-		case *forge_sandbox.SandboxRoot_Host:
-			if strings.TrimSpace(src.Host.GetHostPath()) == "" {
-				return "", nil, errors.New("bwrap: host root path is required")
-			}
-			hostRoot = src.Host.GetHostPath()
-		case nil:
-		default:
-			return "", nil, errors.Wrap(forge_sandbox.ErrCapabilitiesUnmet, "bwrap supports only host root filesystems")
+	switch src := spec.GetRoot().GetSource().(type) {
+	case *forge_sandbox.SandboxRoot_Host:
+		if strings.TrimSpace(src.Host.GetHostPath()) == "" {
+			return "", nil, errors.New("bwrap: host root path is required")
 		}
+		hostRoot = src.Host.GetHostPath()
+	case nil:
+	default:
+		return "", nil, errors.Wrap(forge_sandbox.ErrCapabilitiesUnmet, "bwrap supports only host root filesystems")
 	}
 
 	// Configure base namespaces, root bind, /dev, and /proc.

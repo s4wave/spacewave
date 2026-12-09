@@ -37,7 +37,7 @@ func (m *SOInviteMessage) Sign(ownerKey crypto.PrivKey) error {
 // that receives the invitation token. Older invitations dial the owner directly.
 func (m *SOInviteMessage) VerifyTransportPeer() (peer.ID, error) {
 	// Require a signature and encode the body it covers.
-	if m == nil || m.GetSignature() == nil {
+	if m.GetSignature().SizeVT() == 0 {
 		return "", errors.New("invitation signature is required")
 	}
 	unsigned := m.CloneVT()

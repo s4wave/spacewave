@@ -87,7 +87,7 @@ func TestMaterializeManifestMissingChildBlock(t *testing.T) {
 			streamErr = err
 			break
 		}
-		if resp.GetCopiedRef() != nil {
+		if !resp.GetCopiedRef().GetEmpty() {
 			copiedCount++
 		}
 	}

@@ -282,7 +282,7 @@ func verifyParticipantObjectBinding(id string, session peer.ID, proof *peer.Sign
 func verifyParticipantObjectOrigin(id string, object *pairing.SharedObject, writers map[string]bool) error {
 	// Verify the lineage leads from its first change to the held config.
 	lineage := object.GetConfigLineage()
-	if object.GetState().GetConfig() == nil {
+	if object.GetState().GetConfig().SizeVT() == 0 {
 		return errors.New("checkpoint has no config")
 	}
 	if _, err := sobject.VerifyConfigLineage(id, object.GetState().GetConfig(), lineage); err != nil {

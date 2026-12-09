@@ -187,7 +187,7 @@ func mapCompositeInputs(
 		}
 		for _, childNodeID := range slices.Sorted(maps.Keys(childGraph.GetNodes())) {
 			childNode := childGraph.GetNodes()[childNodeID]
-			if childNode.GetStep() == nil {
+			if childNode.GetTypeId() != s4wave_flowgraph.StepNodeTypeID {
 				continue
 			}
 			p := childNode.FindPort(port)

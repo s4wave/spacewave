@@ -109,7 +109,7 @@ func UpdateBoundFlowgraph(ctx context.Context, ws world.WorldState, b bus.Bus, e
 	}
 	if request.GetClearTrial() {
 		state.Trial = nil
-	} else if trial := request.GetSetTrial(); trial != nil {
+	} else if trial := request.GetSetTrial(); trial.SizeVT() != 0 {
 		state.Trial = trial.CloneVT()
 	}
 

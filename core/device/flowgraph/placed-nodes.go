@@ -49,7 +49,7 @@ func readPlacedNodes(
 			// A Device-placed Step runs as Forge Tasks on the Device's
 			// Worker, so the Device hosts only standing nodes.
 			node := snapshot.GetState().GetNodes()[nodeID]
-			if node.GetStep() != nil || !isPlacedOn(snapshot.GetPlacements()[nodeID], deviceKey) {
+			if node.GetTypeId() == s4wave_flowgraph.StepNodeTypeID || node.GetStep().SizeVT() != 0 || !isPlacedOn(snapshot.GetPlacements()[nodeID], deviceKey) {
 				continue
 			}
 			connections, err := placedConnections(snapshot, nodeID, peerID)

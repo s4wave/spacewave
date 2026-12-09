@@ -141,7 +141,7 @@ func (d *DexSession) ReceiveBlock(maxBlockSize uint64) (uint64, *block.BlockRef,
 	if err != nil {
 		return 0, nil, nil, errors.Wrap(err, "read init")
 	}
-	if init.GetRef() == nil {
+	if init.GetRef().GetEmpty() {
 		return init.GetRequestId(), nil, nil, errors.New("init message missing block ref")
 	}
 	if init.GetCancel() {

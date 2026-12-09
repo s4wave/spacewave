@@ -302,13 +302,13 @@ func (r *StatusResource) ReportRecoveryStatus(
 		return &s4wave_status.ReportRecoveryStatusResponse{}, nil
 	}
 	next := &s4wave_status.ReportRecoveryStatusRequest{}
-	if boot := req.GetBoot(); boot != nil {
+	if boot := req.GetBoot(); boot.SizeVT() != 0 {
 		next.Boot = boot.CloneVT()
 		if next.Boot.Status == "" {
 			next.Boot.Status = "reported"
 		}
 	}
-	if asset := req.GetRuntimeAsset(); asset != nil {
+	if asset := req.GetRuntimeAsset(); asset.SizeVT() != 0 {
 		next.RuntimeAsset = asset.CloneVT()
 		if next.RuntimeAsset.Status == "" {
 			next.RuntimeAsset.Status = "reported"
@@ -707,7 +707,7 @@ func launcherUpdatePhaseString(phase spacewave_launcher.UpdatePhase) string {
 func buildBrowserBootRecoveryStatus(
 	renderer *s4wave_status.ReportRecoveryStatusRequest,
 ) *s4wave_status.BrowserBootRecoveryStatus {
-	if renderer == nil || renderer.GetBoot() == nil {
+	if renderer.GetBoot().SizeVT() == 0 {
 		return &s4wave_status.BrowserBootRecoveryStatus{Status: "not-reported"}
 	}
 	status := renderer.GetBoot().CloneVT()
@@ -721,7 +721,7 @@ func buildBrowserBootRecoveryStatus(
 func buildRuntimeAssetRecoveryStatus(
 	renderer *s4wave_status.ReportRecoveryStatusRequest,
 ) *s4wave_status.RuntimeAssetRecoveryStatus {
-	if renderer == nil || renderer.GetRuntimeAsset() == nil {
+	if renderer.GetRuntimeAsset().SizeVT() == 0 {
 		return &s4wave_status.RuntimeAssetRecoveryStatus{Status: "not-reported"}
 	}
 	status := renderer.GetRuntimeAsset().CloneVT()

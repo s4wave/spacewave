@@ -114,7 +114,7 @@ func NewBuildPluginHandlerWithRepositoryCompiler(_ context.Context, b bus.Bus, l
 		return nil, err
 	}
 	source := inputSource.GetWorldObjectSnapshot()
-	if source.GetRootRef() == nil || source.GetObjectType() != unixfs_world.FSNodeTypeID {
+	if source.GetRootRef().GetEmpty() || source.GetObjectType() != unixfs_world.FSNodeTypeID {
 		return nil, errors.New("plugin source must be a pinned Space UnixFS directory")
 	}
 

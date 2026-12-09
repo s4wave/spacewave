@@ -109,7 +109,7 @@ func TestSandboxOpsLifecycle(t *testing.T) {
 	if sb.GetActiveCheckpointKey() != "sandbox-checkpoint/cp-1" || len(sb.GetCheckpointKeys()) != 1 {
 		t.Fatalf("unexpected checkpoint lineage: active=%q list=%v", sb.GetActiveCheckpointKey(), sb.GetCheckpointKeys())
 	}
-	if sb.GetLastCrashLogRef() == nil || sb.GetLastDisplayThumbnailRef() == nil {
+	if !sb.GetLastCrashLogRef().EqualVT(crashObs.LastCrashLogRef) || !sb.GetLastDisplayThumbnailRef().EqualVT(crashObs.LastDisplayThumbnailRef) {
 		t.Fatalf("expected crash log and display thumbnail refs to be retained")
 	}
 }

@@ -591,7 +591,7 @@ func scanWorld(ctx context.Context, ws world.WorldState) (map[string]*ObjectDesc
 }
 
 func logicalSizeForRef(ctx context.Context, ws world.WorldState, root *bucket.ObjectRef) (uint64, bool) {
-	if root == nil || root.GetRootRef() == nil || root.GetRootRef().GetEmpty() {
+	if root.GetRootRef().GetEmpty() {
 		return 0, false
 	}
 	var total uint64
@@ -786,7 +786,7 @@ func digestPreview(preview *MigrationPreview) string {
 	}
 
 	// Encode the migration progress counters.
-	if preview.Progress == nil {
+	if preview.GetProgress().SizeVT() == 0 {
 		write("progress:nil")
 	} else {
 		write("progress",
@@ -806,7 +806,7 @@ func digestPreview(preview *MigrationPreview) string {
 	}
 
 	// Encode the migration terminal state.
-	if preview.Result == nil {
+	if preview.GetResult().SizeVT() == 0 {
 		write("result:nil")
 	} else {
 		write("result", strconv.Itoa(int(preview.Result.State)), preview.Result.Code, preview.Result.Detail)

@@ -50,10 +50,10 @@ func checkStorageLocation(
 	backend *account_settings.StorageBackend,
 	creds *block_store_s3.Credentials,
 ) *block_store_s3.CheckResult {
-	if location := backend.GetSql(); location != nil {
+	if location := backend.GetSql(); location.SizeVT() != 0 {
 		return CheckSQLLocation(ctx, location, creds)
 	}
-	if location := backend.GetFtps(); location != nil {
+	if location := backend.GetFtps(); location.SizeVT() != 0 {
 		return CheckFTPSLocation(ctx, location)
 	}
 	return CheckS3Location(ctx, backend.GetS3(), creds)

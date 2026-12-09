@@ -557,7 +557,7 @@ func runPayloadHandlers(t *testing.T) {
 				t.Fatal(err)
 			}
 			outcomes := cursor.GetOutcomes()
-			if len(outcomes) != 0 && outcomes[len(outcomes)-1].GetPayloadHandlers() != nil {
+			if len(outcomes) != 0 && outcomes[len(outcomes)-1].GetPayloadHandlers().GetTxVersion() != 0 {
 				return
 			}
 			select {

@@ -183,7 +183,7 @@ func (p *attachPendingAcks) resolve(addAck *resource.ResourceAttachAddAck) (uint
 	// Complete a canceled attach without delivering the result.
 	if pending.canceled {
 		delete(p.pending, attachID)
-		if addAck.GetFailure() == nil {
+		if addAck.GetFailure().SizeVT() == 0 {
 			p.mtx.Unlock()
 			return addAck.GetResourceId(), true
 		}
@@ -194,8 +194,8 @@ func (p *attachPendingAcks) resolve(addAck *resource.ResourceAttachAddAck) (uint
 	// Record the resolution and deliver it to the waiting caller.
 	pending.resolved = true
 	pending.result = attachResult{resourceID: addAck.GetResourceId()}
-	if addAck.GetFailure() != nil {
-		pending.result = attachResult{err: addAck.GetFailure()}
+	if failure := addAck.GetFailure(); failure.SizeVT() != 0 {
+		pending.result = attachResult{err: failure}
 	}
 
 	// Send the result outside the lock.

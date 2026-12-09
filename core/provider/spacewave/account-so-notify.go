@@ -50,7 +50,7 @@ func (a *ProviderAccount) handleAccountSONotify(
 	}
 
 	// Patch cached metadata in place.
-	if payload.GetChangeType() == "metadata" && payload.GetMetadata() != nil {
+	if payload.GetChangeType() == "metadata" && payload.GetMetadata().SizeVT() != 0 {
 		a.SetSharedObjectMetadata(soID, payload.GetMetadata())
 		a.PatchSharedObjectListMetadata(soID, payload.GetMetadata())
 	}

@@ -250,7 +250,7 @@ func validateCarried(height uint64, carried []*SOCheckpointCarried) error {
 		}
 
 		// Check the span's start and refusals.
-		if from := entry.GetFrom(); from != nil {
+		if from := entry.GetFrom(); from.SizeVT() != 0 {
 			if err := validatePosition(from); err != nil || from.GetPeerId() != entry.GetPeerId() {
 				return errors.Errorf("outcomes carried[%d] from must name an operation of its author", j)
 			}

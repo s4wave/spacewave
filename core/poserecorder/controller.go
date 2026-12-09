@@ -82,7 +82,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 	// Commit and record together.
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return c.commit(ctx, store) })
-	if c.conf.GetInput() != nil {
+	if c.conf.GetInput().SizeVT() != 0 {
 		g.Go(func() error { return c.record(ctx, rec) })
 	}
 	return g.Wait()

@@ -150,7 +150,7 @@ func StartRun(
 	}
 	for _, id := range slices.Sorted(maps.Keys(graph.GetNodes())) {
 		node := graph.GetNodes()[id]
-		if node.GetStep() == nil || len(inputPorts(graph, id)) != 0 {
+		if node.GetTypeId() != s4wave_flowgraph.StepNodeTypeID || len(inputPorts(graph, id)) != 0 {
 			continue
 		}
 		if len(options.initialArrivals) > 0 && hasDeclaredInputPorts(node) {
@@ -305,7 +305,7 @@ func cancelTask(ctx context.Context, ws world.WorldState, taskKey string) error 
 
 // accepts reports whether an arrival reaches a Step input of the graph.
 func accepts(graph *s4wave_flowgraph.Flowgraph, arrival *s4wave_flowgraph.FlowgraphArrival) bool {
-	if graph.GetNodes()[arrival.GetNodeId()].GetStep() == nil {
+	if graph.GetNodes()[arrival.GetNodeId()].GetTypeId() != s4wave_flowgraph.StepNodeTypeID {
 		return false
 	}
 	ports := inputPorts(graph, arrival.GetNodeId())

@@ -60,14 +60,14 @@ func recordHashes[T syncRecord](records []T) ([][]byte, error) {
 func offerHeld(state *sobject.SOState, request *SOSyncHistoryRequest) error {
 	// Reference the singular records.
 	held := &SOSyncHeld{}
-	if config := state.GetConfig(); config != nil {
+	if config := state.GetConfig(); config.SizeVT() != 0 {
 		hash, err := recordHash(config)
 		if err != nil {
 			return err
 		}
 		held.Config = hash[:]
 	}
-	if checkpoint := state.GetCheckpoint(); checkpoint != nil {
+	if checkpoint := state.GetCheckpoint(); checkpoint.SizeVT() != 0 {
 		hash, err := recordHash(checkpoint)
 		if err != nil {
 			return err
@@ -174,7 +174,7 @@ func omitRequestHeld(state *sobject.SOState, request *SOSyncHistoryRequest, snap
 		return nil
 	}
 	restore := &SOSyncRestore{}
-	if config := state.GetConfig(); config != nil && len(held.GetConfig()) != 0 {
+	if config := state.GetConfig(); config.SizeVT() != 0 && len(held.GetConfig()) != 0 {
 		hash, err := recordHash(config)
 		if err != nil {
 			return err
@@ -183,7 +183,7 @@ func omitRequestHeld(state *sobject.SOState, request *SOSyncHistoryRequest, snap
 			state.Config = nil
 		}
 	}
-	if checkpoint := state.GetCheckpoint(); checkpoint != nil && len(held.GetCheckpoint()) != 0 {
+	if checkpoint := state.GetCheckpoint(); checkpoint.SizeVT() != 0 && len(held.GetCheckpoint()) != 0 {
 		hash, err := recordHash(checkpoint)
 		if err != nil {
 			return err
@@ -221,13 +221,13 @@ func restoreRequestHeld(state *sobject.SOState, held *sobject.SOState, snapshot 
 		return nil
 	}
 	if restore.GetConfig() {
-		if state.Config != nil || held.GetConfig() == nil {
+		if state.Config.SizeVT() != 0 || held.GetConfig().SizeVT() == 0 {
 			return errHeldRecord
 		}
 		state.Config = held.GetConfig().CloneVT()
 	}
 	if restore.GetCheckpoint() {
-		if state.Checkpoint != nil || held.GetCheckpoint() == nil {
+		if state.Checkpoint.SizeVT() != 0 || held.GetCheckpoint().SizeVT() == 0 {
 			return errHeldRecord
 		}
 		state.Checkpoint = held.GetCheckpoint().CloneVT()

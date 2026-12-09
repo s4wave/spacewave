@@ -376,7 +376,7 @@ func outgoing(graph *s4wave_flowgraph.Flowgraph, nodeID string) []*s4wave_flowgr
 	connections := graph.GetConnections()
 	for _, id := range slices.Sorted(maps.Keys(connections)) {
 		connection := connections[id]
-		if connection.GetOutputNode() == nodeID && graph.GetNodes()[connection.GetInputNode()].GetStep() != nil {
+		if connection.GetOutputNode() == nodeID && graph.GetNodes()[connection.GetInputNode()].GetTypeId() == s4wave_flowgraph.StepNodeTypeID {
 			out = append(out, connection)
 		}
 	}
@@ -520,7 +520,7 @@ func (r *runner) consume(taken []int) []*s4wave_flowgraph.FlowgraphArrival {
 func (r *runner) blocked(nodeID string, step *s4wave_flowgraph.FlowgraphStep) string {
 	// Require an executable Target unless this Step runs a composite Flowgraph.
 	if step.GetCompositeFlowgraphKey() == "" {
-		if step.GetTarget() == nil {
+		if step.GetTarget().SizeVT() == 0 {
 			return "step has no target"
 		}
 		if err := step.GetTarget().Validate(); err != nil {

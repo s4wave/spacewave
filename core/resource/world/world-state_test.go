@@ -664,7 +664,7 @@ func TestWorldStateResourceGetObjectRootRefsBatch(t *testing.T) {
 			t.Fatalf("unexpected root ref for %s: %+v", key, ref)
 		}
 		if !exists {
-			if ref.GetRootRef() != nil || ref.GetRev() != 0 {
+			if ref.GetRootRef().SizeVT() != 0 || ref.GetRev() != 0 {
 				t.Fatalf("expected missing root ref for %s to be empty: %+v", key, ref)
 			}
 			return

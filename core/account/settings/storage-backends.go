@@ -171,7 +171,7 @@ func (s *AccountSettings) checkReadFallback(placement *BlockStorePlacement) erro
 
 	// Require a bucket or FTPS backend to hold the store.
 	primary := s.FindStorageBackend(placement.GetStorageBackendId())
-	if primary.GetS3() == nil && primary.GetFtps() == nil {
+	if primary.GetS3().SizeVT() == 0 && primary.GetFtps().SizeVT() == 0 {
 		return errors.New("a read fallback needs a block store placed on an S3 or FTPS backend")
 	}
 
@@ -180,7 +180,7 @@ func (s *AccountSettings) checkReadFallback(placement *BlockStorePlacement) erro
 	if fallback == nil {
 		return errors.Wrap(ErrStorageBackendNotFound, fallbackID)
 	}
-	if fallback.GetSql() == nil {
+	if fallback.GetSql().SizeVT() == 0 {
 		return errors.New("the read fallback must be an SQL backend")
 	}
 	return nil
@@ -244,7 +244,7 @@ func (b *StorageBackend) Validate() error {
 	// Validate the one location, S3, SQL or FTPS, and the credential reference.
 	// An FTPS backend logs in from a netrc file and has no credential Secret.
 	locations := 0
-	for _, set := range []bool{b.GetS3() != nil, b.GetSql() != nil, b.GetFtps() != nil} {
+	for _, set := range []bool{b.GetS3().SizeVT() != 0, b.GetSql().SizeVT() != 0, b.GetFtps().SizeVT() != 0} {
 		if set {
 			locations++
 		}
@@ -253,9 +253,9 @@ func (b *StorageBackend) Validate() error {
 		return errors.New("storage backend sets more than one of s3, sql and ftps")
 	}
 	switch {
-	case b.GetFtps() != nil:
+	case b.GetFtps().SizeVT() != 0:
 		return errors.Wrap(b.GetFtps().Validate(), "ftps")
-	case b.GetSql() != nil:
+	case b.GetSql().SizeVT() != 0:
 		if err := b.GetSql().Validate(); err != nil {
 			return errors.Wrap(err, "sql")
 		}

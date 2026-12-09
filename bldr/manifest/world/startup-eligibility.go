@@ -177,7 +177,7 @@ func (c *StartupManifestCandidateEligibility) Summary() string {
 		if bucketID := ref.GetBucketId(); bucketID != "" {
 			parts = append(parts, "bucket="+bucketID)
 		}
-		if rootRef := ref.GetRootRef(); rootRef != nil && !rootRef.GetEmpty() {
+		if rootRef := ref.GetRootRef(); !rootRef.GetEmpty() {
 			parts = append(parts, "root="+rootRef.MarshalString())
 		}
 	}

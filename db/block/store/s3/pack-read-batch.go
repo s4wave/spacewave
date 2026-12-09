@@ -481,7 +481,7 @@ func (x *packIndex) locateExtents(ctx context.Context, refs []*block.BlockRef) (
 	// Keep the rows that hold an extent in a live pack.
 	extents := make([]batchExtent, 0, len(refs))
 	for i, ref := range refs {
-		if ref.GetHash() == nil {
+		if ref.GetEmpty() {
 			continue
 		}
 		value, found, err := tx.Get(ctx, hashRowKey(packfile.BlockKey(ref.GetHash())))

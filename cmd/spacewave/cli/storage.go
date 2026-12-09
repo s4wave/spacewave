@@ -478,7 +478,7 @@ func newStoragePricingCommand(statePath *string, sessionIdx *uint) *cli.Command 
 // effectivePricing returns the price list storage reclaim uses for backend:
 // its override, or the published prices of its endpoint's service.
 func effectivePricing(backend *account_settings.StorageBackend) *block_store_s3.Pricing {
-	if pricing := backend.GetS3().GetPricing(); pricing != nil {
+	if pricing := backend.GetS3().GetPricing(); pricing.SizeVT() != 0 {
 		return pricing
 	}
 	return block_store_s3.PricingForEndpoint(backend.GetS3().GetEndpoint())

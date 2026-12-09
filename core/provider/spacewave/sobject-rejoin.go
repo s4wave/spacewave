@@ -96,7 +96,7 @@ func (t *sobjectTracker) tryRecoverMissingSharedObjectPeer(
 			if err != nil {
 				return err
 			}
-			if material.GetGrantInner() == nil {
+			if material.GetGrantInner().SizeVT() == 0 {
 				return errors.New("shared object recovery material is missing grant inner")
 			}
 

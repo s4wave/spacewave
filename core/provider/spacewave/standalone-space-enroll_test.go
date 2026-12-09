@@ -130,9 +130,6 @@ func TestSessionClientEnrollSpaceMember(t *testing.T) {
 	if got := participantConfigForPeer(change.GetConfig(), targetPID.String()); got == nil {
 		t.Fatal("expected target peer in posted config")
 	}
-	if posted.GetKeyEpoch() == nil {
-		t.Fatal("expected posted key epoch")
-	}
 	if posted.GetKeyEpoch().FindGrant(targetPID.String()) == nil {
 		t.Fatal("expected target grant in posted key epoch")
 	}
@@ -229,9 +226,6 @@ func TestSessionClientEnrollSpacePeer(t *testing.T) {
 	}
 	if got.GetRole() != sobject.SOParticipantRole_SOParticipantRole_WRITER {
 		t.Fatalf("role = %v", got.GetRole())
-	}
-	if posted.GetKeyEpoch() == nil {
-		t.Fatal("expected posted key epoch")
 	}
 	if posted.GetKeyEpoch().FindGrant(targetPID.String()) == nil {
 		t.Fatal("expected target grant in posted key epoch")

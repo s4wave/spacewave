@@ -126,8 +126,8 @@ func (o *ObjectRef) checkEqual(ot *ObjectRef, ignoreRootRef bool) bool {
 	switch {
 	case o.GetEmpty() != ot.GetEmpty():
 	case !o.GetRootRef().EqualsRef(ot.GetRootRef()) && !ignoreRootRef:
-	case (o.GetTransformConf() == nil) != (ot.GetTransformConf() == nil):
-	case !o.GetTransformConf().EqualVT(ot.GetTransformConf()):
+	case o.GetTransformConf().GetEmpty() != ot.GetTransformConf().GetEmpty():
+	case !o.GetTransformConf().GetEmpty() && !o.GetTransformConf().EqualVT(ot.GetTransformConf()):
 	case o.GetTransformConfRef().GetEmpty() != ot.GetTransformConfRef().GetEmpty():
 	case !o.GetTransformConfRef().EqualsRef(ot.GetTransformConfRef()):
 	case o.GetBucketId() != ot.GetBucketId():
@@ -256,7 +256,7 @@ func (o *ObjectRef) MarshalProtoJSON(s *json.MarshalState) {
 	// Write the object reference fields selected for JSON output.
 	s.WriteObjectStart()
 	var wroteField bool
-	if o.RootRef != nil || s.HasField("rootRef") {
+	if !o.RootRef.GetEmpty() || s.HasField("rootRef") {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("rootRef")
 		o.RootRef.MarshalProtoJSON(s.WithField("rootRef"))
@@ -266,12 +266,12 @@ func (o *ObjectRef) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("bucketId")
 		s.WriteString(o.BucketId)
 	}
-	if o.TransformConfRef != nil || s.HasField("transformConfRef") {
+	if !o.TransformConfRef.GetEmpty() || s.HasField("transformConfRef") {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("transformConfRef")
 		o.TransformConfRef.MarshalProtoJSON(s.WithField("transformConfRef"))
 	}
-	if o.TransformConf != nil || s.HasField("transformConf") {
+	if !o.TransformConf.GetEmpty() || s.HasField("transformConf") {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("transformConf")
 		o.TransformConf.MarshalProtoJSON(s.WithField("transformConf"))

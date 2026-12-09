@@ -331,7 +331,7 @@ func worldChangeUndoDataStatus(change *world_block.WorldChange) string {
 		return "partial: object revision decrement is not exposed"
 	case world_block.WorldChangeType_WorldChange_GRAPH_SET,
 		world_block.WorldChangeType_WorldChange_GRAPH_DELETE:
-		if change.GetQuad() == nil {
+		if change.GetQuad().SizeVT() == 0 {
 			return "missing: quad"
 		}
 		return "complete"
@@ -355,7 +355,7 @@ func changeDetail(change *world_block.WorldChange) string {
 		return change.GetNewKey()
 	case world_block.WorldChangeType_WorldChange_GRAPH_SET,
 		world_block.WorldChangeType_WorldChange_GRAPH_DELETE:
-		if change.GetQuad() != nil {
+		if change.GetQuad().SizeVT() != 0 {
 			return change.GetQuad().String()
 		}
 	}

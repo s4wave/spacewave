@@ -1076,7 +1076,7 @@ func (c *Collector) net(ctx context.Context, rec *Records, res *CollectResult) (
 	if err := n.continueRevive(ctx); err != nil {
 		return false, err
 	}
-	full := state.GetRelease() != nil || state.Reviving()
+	full := state.GetRelease().SizeVT() != 0 || state.Reviving()
 	if !full {
 		if full, err = c.netLogs(ctx, n, c.share(slicePairs)); err != nil {
 			return false, err
@@ -1243,7 +1243,7 @@ func (c *Collector) freeSlice(ctx context.Context, rec *Records, blocks block.St
 			return took, done, f.gave, err
 		}
 		done++
-		if state.GetRelease() != nil || state.Reviving() {
+		if state.GetRelease().SizeVT() != 0 || state.Reviving() {
 			return took + 1, done, f.gave, nil
 		}
 	}
@@ -1490,6 +1490,6 @@ func (f *freeing) give(ctx context.Context, c *Collector, rec *Records, state *L
 
 	// Count the moves and report whether the pass must net and free again.
 	f.moved += n.moved
-	f.gave = f.gave || res.Queued != queued || state.GetRelease() != nil || state.Reviving() || upEnd != upSeq
+	f.gave = f.gave || res.Queued != queued || state.GetRelease().SizeVT() != 0 || state.Reviving() || upEnd != upSeq
 	return nil
 }

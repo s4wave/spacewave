@@ -542,8 +542,8 @@ func TestCatchupSendsOnlyMissingRecords(t *testing.T) {
 	if err := sent.UnmarshalVT(large.GetSoState()); err != nil {
 		t.Fatal(err)
 	}
-	if len(sent.GetOps()) != 1 || sent.GetConfig() != nil || sent.GetCheckpoint() != nil {
-		t.Fatalf("the snapshot carries %d ops, config %v, checkpoint %v; want the missing op alone", len(sent.GetOps()), sent.GetConfig() != nil, sent.GetCheckpoint() != nil)
+	if len(sent.GetOps()) != 1 || sent.GetConfig().SizeVT() != 0 || sent.GetCheckpoint().SizeVT() != 0 {
+		t.Fatalf("the snapshot carries %d ops, config %v, checkpoint %v; want the missing op alone", len(sent.GetOps()), sent.GetConfig().SizeVT() != 0, sent.GetCheckpoint().SizeVT() != 0)
 	}
 	if large.SizeVT() > small.SizeVT()+64 {
 		t.Fatalf("snapshot grew from %d to %d bytes with the held state", small.SizeVT(), large.SizeVT())

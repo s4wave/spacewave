@@ -128,7 +128,7 @@ func (c *Controller) validateStartupManifestAvailability(
 
 	// Require a manifest reference before opening its storage.
 	manifestRef := startupBuilderResult.GetManifestRef()
-	if manifestRef == nil || manifestRef.GetManifestRef() == nil {
+	if manifestRef.GetManifestRef().GetEmpty() {
 		return "startup builder result has no manifest ref", nil
 	}
 
@@ -372,7 +372,7 @@ func addSubManifestResultForStartupReuse(
 // validateStartupFiles validates cached file identities against the filesystem.
 func validateStartupFiles(sourcePath string, inputManifest *bldr_manifest_builder.InputManifest) error {
 	for _, inputFile := range inputManifest.GetFiles() {
-		if inputFile.GetIdentity() == nil {
+		if inputFile.GetIdentity().SizeVT() == 0 {
 			return errors.Errorf("startup file %q is missing cached identity", inputFile.GetPath())
 		}
 		filePath := resolveStartupInputPath(sourcePath, inputFile.GetPath())

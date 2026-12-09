@@ -28,7 +28,7 @@ func (r *SharedObjectResource) WatchSharedObjectParticipation(
 	var previous *sobject.SharedObjectConfig
 	return ccontainer.WatchChanges(ctx, nil, state, func(value *sobject.SOState) error {
 		// Ignore SharedObject snapshots without a new accepted configuration.
-		if value.GetConfig() == nil || value.GetConfig().EqualVT(previous) {
+		if value.GetConfig().SizeVT() == 0 || value.GetConfig().EqualVT(previous) {
 			return nil
 		}
 

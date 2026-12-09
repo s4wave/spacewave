@@ -76,7 +76,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 
 	// Build and submit each valid bucket configuration directive.
 	for i, conf := range bucketConfs {
-		if conf.GetConfig() == nil {
+		if conf.GetConfig().SizeVT() == 0 {
 			continue
 		}
 		le := c.le.

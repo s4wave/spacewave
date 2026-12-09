@@ -135,7 +135,7 @@ func newReleaseWorldProbeEngine(
 		t.Fatalf("refresh CDN root pointer: %v", err)
 	}
 	pointer := store.Pointer()
-	if pointer.GetCheckpoint() == nil {
+	if pointer.GetCheckpoint().SizeVT() == 0 {
 		t.Fatal("CDN root pointer has no checkpoint")
 	}
 
@@ -148,7 +148,7 @@ func newReleaseWorldProbeEngine(
 	if err := inner.UnmarshalVT(checkpoint.GetStateData()); err != nil {
 		t.Fatalf("decode CDN world head: %v", err)
 	}
-	if inner.GetHeadRef() == nil {
+	if inner.GetHeadRef().GetEmpty() {
 		t.Fatal("CDN shared object has no published world head")
 	}
 

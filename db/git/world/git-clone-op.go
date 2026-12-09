@@ -23,7 +23,7 @@ func (o *GitCloneOp) Validate() error {
 		return errors.Wrap(err, "clone_opts")
 	}
 	if !o.GetDisableCheckout() {
-		if wt := o.GetCreateWorktree(); wt != nil {
+		if wt := o.GetCreateWorktree(); wt.SizeVT() != 0 {
 			if err := wt.Validate(); err != nil {
 				return errors.Wrap(err, "create_worktree")
 			}

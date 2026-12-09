@@ -340,7 +340,7 @@ func recvWizardState(
 	if err != nil {
 		t.Fatalf("WatchWizardState.Recv: %v", err)
 	}
-	if msg.GetState() == nil {
+	if msg.GetState().SizeVT() == 0 {
 		t.Fatal("expected wizard state")
 	}
 

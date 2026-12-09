@@ -42,7 +42,7 @@ func (a *ProviderAccount) installPairingObject(ctx context.Context, offer *pairi
 	}
 
 	// Require a complete checkpoint before mounting.
-	if object.GetState() == nil || entry.GetMeta().GetBodyType() == "" {
+	if object.GetState().SizeVT() == 0 || entry.GetMeta().GetBodyType() == "" {
 		return errors.New("pairing object checkpoint is incomplete")
 	}
 

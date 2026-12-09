@@ -564,7 +564,7 @@ func TestExpiryWithFailingStopperKeepsPendingStopForReconcile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.State != ReservationState_RESERVATION_STATE_PENDING_STOP || loaded.Cleanup == nil ||
+	if loaded.State != ReservationState_RESERVATION_STATE_PENDING_STOP || loaded.GetCleanup().SizeVT() == 0 ||
 		loaded.Cleanup.RuntimeStopped || loaded.Cleanup.CapacityReleased {
 		t.Fatalf("partial receipt not durable: %+v", loaded)
 	}

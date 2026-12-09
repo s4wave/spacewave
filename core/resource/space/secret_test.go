@@ -56,7 +56,7 @@ func TestSpaceResourceCreateSecretCreatesGrantedSecret(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateSecret: %v", err)
 	}
-	if resp.GetSecret().GetRef() == nil {
+	if resp.GetSecret().GetRef().SizeVT() == 0 {
 		t.Fatal("expected nested SharedObjectRef")
 	}
 

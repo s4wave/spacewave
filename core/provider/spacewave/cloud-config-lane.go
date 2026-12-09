@@ -870,7 +870,7 @@ func (h *cloudSOHost) awaitConfigPrerequisite(ctx context.Context, held *api.Pen
 		switch {
 		case pending == nil:
 			return nil
-		case pending.GetLanes() == nil:
+		case pending.GetLanes().SizeVT() == 0:
 			h.setConfigStep(uploads)
 			return h.syncer.FlushNow(ctx)
 		case !laneWorkAtOrBelow(pending.GetLanes(), held.GetPrerequisiteLane()):
@@ -888,7 +888,7 @@ func (h *cloudSOHost) awaitConfigPrerequisite(ctx context.Context, held *api.Pen
 // laneWorkAtOrBelow reports whether lanes hold an obligation with an identity
 // at or below id.
 func laneWorkAtOrBelow(lanes *api.PublicationLanes, id uint64) bool {
-	if cp := lanes.GetCheckpoint(); cp != nil && cp.GetId() <= id {
+	if cp := lanes.GetCheckpoint(); cp.SizeVT() != 0 && cp.GetId() <= id {
 		return true
 	}
 	return slices.ContainsFunc(lanes.GetBatches(), func(b *api.PublicationBatch) bool {

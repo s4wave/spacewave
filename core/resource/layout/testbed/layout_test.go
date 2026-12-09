@@ -151,7 +151,7 @@ func TestLayoutResource(t *testing.T) {
 		}
 
 		// Verify the model structure matches the demo layout
-		if model.GetLayout() == nil {
+		if model.GetLayout().SizeVT() == 0 {
 			t.Fatal("expected layout to be non-nil")
 		}
 		if model.GetLayout().GetId() != "root" {

@@ -271,7 +271,7 @@ func appendRecoveryStatusFields(
 		*fields = append(*fields, [2]string{"Recovery", "unavailable"})
 		return
 	}
-	if launcher := recovery.GetLauncher(); launcher != nil {
+	if launcher := recovery.GetLauncher(); launcher.SizeVT() != 0 {
 		*fields = append(*fields,
 			[2]string{"Launcher Config", recoveryConfigSummary(launcher)},
 			[2]string{"Release Metadata", launcher.GetReleaseMetadataOutcome()},
@@ -281,10 +281,10 @@ func appendRecoveryStatusFields(
 		[2]string{"Plugin Manifests", strconv.Itoa(len(recovery.GetPlugins()))},
 		[2]string{"Native Packages", strconv.Itoa(len(recovery.GetNativePackages()))},
 	)
-	if boot := recovery.GetBoot(); boot != nil {
+	if boot := recovery.GetBoot(); boot.SizeVT() != 0 {
 		*fields = append(*fields, [2]string{"Boot Recovery", recoveryBootSummary(boot)})
 	}
-	if asset := recovery.GetRuntimeAsset(); asset != nil {
+	if asset := recovery.GetRuntimeAsset(); asset.SizeVT() != 0 {
 		*fields = append(*fields, [2]string{"Runtime Asset", recoveryAssetSummary(asset)})
 	}
 }

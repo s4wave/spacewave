@@ -168,7 +168,7 @@ func (c *Controller) setUpdateError(err error) {
 // its accepted executable is still waiting for the owner idle handoff.
 func (c *Controller) clearDaemonUpdateState() {
 	_, _, _ = c.modifyLauncherInfo(func(info *spacewave_launcher.LauncherInfo) (bool, error) {
-		if info.DaemonUpdateState == nil || info.DaemonUpdateState.GetPhase() == spacewave_launcher.UpdatePhase_UPDATE_PHASE_APPLYING {
+		if info.GetDaemonUpdateState().SizeVT() == 0 || info.GetDaemonUpdateState().GetPhase() == spacewave_launcher.UpdatePhase_UPDATE_PHASE_APPLYING {
 			return false, nil
 		}
 		info.DaemonUpdateState = nil
@@ -179,7 +179,7 @@ func (c *Controller) clearDaemonUpdateState() {
 
 func (c *Controller) clearUpdateState() {
 	_, _, _ = c.modifyLauncherInfo(func(info *spacewave_launcher.LauncherInfo) (bool, error) {
-		if info.UpdateState == nil {
+		if info.GetUpdateState().SizeVT() == 0 {
 			return false, nil
 		}
 		info.UpdateState = nil

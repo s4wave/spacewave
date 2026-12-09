@@ -58,10 +58,10 @@ func TestFlatPage(t *testing.T) {
 		if !bytes.Equal(flat.entryKey(i), e.Key) {
 			t.Fatalf("entry %d key differs", i)
 		}
-		if got := flat.childRef(i); !got.EqualVT(e.ChildRef) && (got != nil || e.ChildRef != nil) {
+		if got := flat.childRef(i); !got.EqualVT(e.ChildRef) && (!got.GetEmpty() || !e.ChildRef.GetEmpty()) {
 			t.Fatalf("entry %d child ref differs", i)
 		}
-		if got := flat.valueRef(i); !got.EqualVT(e.ValueRef) && (got != nil || e.ValueRef != nil) {
+		if got := flat.valueRef(i); !got.EqualVT(e.ValueRef) && (!got.GetEmpty() || !e.ValueRef.GetEmpty()) {
 			t.Fatalf("entry %d value ref differs", i)
 		}
 		if flat.valueIsBlob(i) != e.ValueIsBlob {

@@ -105,7 +105,7 @@ func (k *Keypair) Validate() error {
 	}
 
 	// Verify that the keypair public key (and optional PeerKeyBundle) match peerID.
-	if bundle := k.GetKeyBundle(); bundle != nil {
+	if bundle := k.GetKeyBundle(); bundle.SizeVT() != 0 {
 		bundleSigPub, _, err := bundle.Verify()
 		if err != nil {
 			return errors.Wrap(err, "key_bundle")

@@ -730,7 +730,7 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 			return err
 		}
 		var held *sobject.SOState
-		if request.Held != nil {
+		if request.Held.SizeVT() != 0 {
 			held = current
 		}
 		x.receiving = newSyncReceive(head, base, held)

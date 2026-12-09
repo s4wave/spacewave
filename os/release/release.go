@@ -29,7 +29,7 @@ func NewRelease(signed *peer.SignedMsg) (*Release, error) {
 // Image returns the image reference the authorization holds, unverified.
 func (r *Release) Image() (*bucket.ObjectRef, error) {
 	// Decode the signed body as an image reference.
-	if r.GetAuthorization() == nil {
+	if r.GetAuthorization().SizeVT() == 0 {
 		return nil, errors.New("release: no authorization")
 	}
 	image := &bucket.ObjectRef{}

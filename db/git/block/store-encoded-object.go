@@ -168,8 +168,8 @@ func (r *Store) SetEncodedObject(eoi plumbing.EncodedObject) (plumbing.Hash, err
 		if err != nil {
 			return h, err
 		}
-		if ci := encObjBlk.DataBlob.ChunkIndex; ci != nil {
-			encObjBlk.DataBlob.ChunkIndex.ChunkerArgs = nil
+		if ci := encObjBlk.DataBlob.GetChunkIndex(); ci.SizeVT() != 0 {
+			ci.ChunkerArgs = nil
 		}
 
 		ref, _, err := tx.Write(ctx, true)
@@ -221,8 +221,8 @@ func (r *Store) SetEncodedObject(eoi plumbing.EncodedObject) (plumbing.Hash, err
 	if err != nil {
 		return h, err
 	}
-	if ci := encObjBlk.DataBlob.ChunkIndex; ci != nil {
-		encObjBlk.DataBlob.ChunkIndex.ChunkerArgs = nil
+	if ci := encObjBlk.DataBlob.GetChunkIndex(); ci.SizeVT() != 0 {
+		ci.ChunkerArgs = nil
 	}
 
 	// Release the plaintext buffer after its blocks have been attached.

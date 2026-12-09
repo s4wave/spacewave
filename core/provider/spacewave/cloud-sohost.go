@@ -830,8 +830,8 @@ func (h *cloudSOHost) verifyStateAgainst(state, held *sobject.SOState) error {
 
 	// An uninitialized cloud object is legal only before a checkpoint has
 	// been accepted.
-	if state.GetCheckpoint() == nil {
-		if held.GetCheckpoint() != nil {
+	if state.GetCheckpoint().SizeVT() == 0 {
+		if held.GetCheckpoint().SizeVT() != 0 {
 			return errors.New("cloud checkpoint rollback")
 		}
 		return nil
@@ -1018,7 +1018,7 @@ func applyChangeLogEntry(
 		if err := req.UnmarshalVT(entry.GetChangeData()); err != nil {
 			return errors.Wrap(err, "unmarshal post checkpoint request")
 		}
-		if req.GetCheckpoint() == nil {
+		if req.GetCheckpoint().SizeVT() == 0 {
 			return errors.New("post checkpoint request missing checkpoint")
 		}
 		return errors.Wrap(state.AdoptCheckpoint(sharedObjectID, req.GetCheckpoint()), "adopt checkpoint")
@@ -1822,7 +1822,7 @@ func (h *cloudSOHost) hydrateVerifiedStateCache(cache *api.VerifiedSOStateCache)
 	h.lastConfigChainHash = bytes.Clone(cache.GetVerifiedConfigChainHash())
 	h.verifiedConfigChainSeqno = cache.GetVerifiedConfigChainSeqno()
 	h.keyEpochs = cloneVTSlice(cache.GetKeyEpochs())
-	if cache.GetCurrentConfig() != nil {
+	if cache.GetCurrentConfig().SizeVT() != 0 {
 		h.verifiedConfig = cache.GetCurrentConfig().CloneVT()
 	}
 

@@ -214,7 +214,7 @@ func TestFormatUpgradeCarriesLiveness(t *testing.T) {
 		writeFormat9Owed(t, store, keys, tr)
 		v, clk := openLivenessVolume(t, store, true)
 		state := waitAdopted(t, v)
-		if state.GetRelease() != nil {
+		if state.GetRelease().SizeVT() != 0 {
 			t.Fatalf("the adopted state keeps the release %v", state.GetRelease())
 		}
 		if v.obsoleteDone != nil {

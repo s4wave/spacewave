@@ -371,7 +371,7 @@ func TestSetManifestBucketRelocationDoesNotBumpLinkedRev(t *testing.T) {
 	if fetchedManifestRef.GetTransformConfRef().GetEmpty() {
 		t.Fatal("test setup: fetched manifest transform conf ref is empty")
 	}
-	if fetchedManifestRef.TransformConf != nil {
+	if !fetchedManifestRef.GetTransformConf().GetEmpty() {
 		t.Fatal("test setup: fetched manifest transform conf should not be inline")
 	}
 	if !localManifestRef.GetRootRef().EqualsRef(fetchedManifestRef.GetRootRef()) {
@@ -503,7 +503,7 @@ func TestSetManifestLocalCopyNotifiesLinkedStore(t *testing.T) {
 	if externalManifestRef.GetTransformConfRef().GetEmpty() {
 		t.Fatal("test setup: external manifest transform conf ref is empty")
 	}
-	if externalManifestRef.TransformConf != nil {
+	if !externalManifestRef.GetTransformConf().GetEmpty() {
 		t.Fatal("test setup: external manifest transform conf should not be inline")
 	}
 

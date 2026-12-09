@@ -63,7 +63,7 @@ func TestPageLocalClonesMatchDeepClones(t *testing.T) {
 		if cap(got.Key) != len(got.Key) || cap(got.Hash) != len(got.Hash) || cap(got.unknownFields) != len(got.unknownFields) {
 			t.Fatal("an arena field can reslice into its neighbor")
 		}
-		if src == got || (src.ValueBlob != nil && src.ValueBlob == got.ValueBlob) || (src.ChildRef != nil && src.ChildRef == got.ChildRef) || (src.ValueRef != nil && src.ValueRef == got.ValueRef) {
+		if src == got || (src.ValueBlob.SizeVT() != 0 && src.ValueBlob == got.ValueBlob) || (!src.ChildRef.GetEmpty() && src.ChildRef == got.ChildRef) || (!src.ValueRef.GetEmpty() && src.ValueRef == got.ValueRef) {
 			t.Fatal("clone shares mutable objects")
 		}
 	}

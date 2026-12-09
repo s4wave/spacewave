@@ -129,10 +129,8 @@ func inspectLayoutTabs(tabs []*s4wave_layout.TabDef, addReference func(Reference
 		if err := payload.UnmarshalVT(tab.GetData()); err != nil {
 			return errors.Wrap(err, "decode ObjectLayout tab payload")
 		}
-		if info := payload.GetObjectInfo(); info != nil {
-			if worldInfo := info.GetWorldObjectInfo(); worldInfo != nil && worldInfo.GetObjectKey() != "" {
-				addReference(ReferenceObjectKey, worldInfo.GetObjectKey())
-			}
+		if key := payload.GetObjectInfo().GetWorldObjectInfo().GetObjectKey(); key != "" {
+			addReference(ReferenceObjectKey, key)
 		}
 	}
 	return nil
@@ -388,7 +386,7 @@ func inspectCanvasState(ctx context.Context, object *ObjectDescriptor, state *s4
 func inspectObjectLayoutPayload(layoutObject *s4wave_layout_world.ObjectLayout) (*Inspection, error) {
 	// Start an ObjectLayout inspection when a layout model exists.
 	out := &Inspection{}
-	if layoutObject == nil || layoutObject.GetLayoutModel() == nil {
+	if layoutObject.GetLayoutModel().SizeVT() == 0 {
 		return out, nil
 	}
 
@@ -426,7 +424,7 @@ func inspectSecretPayload(secret *s4wave_secret.Secret) (*Inspection, error) {
 	}
 
 	// Require and record the Secret envelope block-store reference.
-	if ref := secret.GetRef(); ref != nil {
+	if ref := secret.GetRef(); ref.SizeVT() != 0 {
 		if ref.GetBlockStoreId() == "" {
 			return nil, errors.New("Secret envelope has an empty block-store identity")
 		}
@@ -454,13 +452,12 @@ func inspectDevicePayload(device *s4wave_device.Device) (*Inspection, error) {
 		if capability == nil {
 			continue
 		}
-		if link := capability.GetLink(); link != nil {
-			if link.GetObjectKey() != "" {
-				out.References = append(out.References, TypedReference{Kind: ReferenceObjectKey, Value: link.GetObjectKey()})
-			}
-			if link.GetProtocolId() != "" {
-				out.References = append(out.References, TypedReference{Kind: ReferenceExternal, Value: link.GetProtocolId()})
-			}
+		link := capability.GetLink()
+		if link.GetObjectKey() != "" {
+			out.References = append(out.References, TypedReference{Kind: ReferenceObjectKey, Value: link.GetObjectKey()})
+		}
+		if link.GetProtocolId() != "" {
+			out.References = append(out.References, TypedReference{Kind: ReferenceExternal, Value: link.GetProtocolId()})
 		}
 	}
 	return out, nil
@@ -556,16 +553,15 @@ func inspectSSHHostPayload(host *s4wave_sshhost.SshHost) (*Inspection, error) {
 	}
 
 	// Disclose the SSH Host endpoint as an external reference.
-	if endpoint := host.GetEndpoint(); endpoint != nil && endpoint.GetHost() != "" {
-		out.References = append(out.References, TypedReference{Kind: ReferenceExternal, Value: endpoint.GetHost()})
+	if hostName := host.GetEndpoint().GetHost(); hostName != "" {
+		out.References = append(out.References, TypedReference{Kind: ReferenceExternal, Value: hostName})
 	}
 
 	// Collect the SSH Host credential Secret object references.
-	if creds := host.GetCredentials(); creds != nil {
-		for _, key := range []string{creds.GetPrivateKeySecretObjectKey(), creds.GetPasswordSecretObjectKey(), creds.GetPassphraseSecretObjectKey()} {
-			if key != "" {
-				out.References = append(out.References, TypedReference{Kind: ReferenceObjectKey, Value: key})
-			}
+	creds := host.GetCredentials()
+	for _, key := range []string{creds.GetPrivateKeySecretObjectKey(), creds.GetPasswordSecretObjectKey(), creds.GetPassphraseSecretObjectKey()} {
+		if key != "" {
+			out.References = append(out.References, TypedReference{Kind: ReferenceObjectKey, Value: key})
 		}
 	}
 
@@ -881,14 +877,12 @@ func rewriteLayoutTabs(tabs []*s4wave_layout.TabDef, mapping *IdentityMap) error
 		if err := payload.UnmarshalVT(tab.GetData()); err != nil {
 			return errors.Wrap(err, "decode ObjectLayout tab payload")
 		}
-		if info := payload.GetObjectInfo(); info != nil {
-			if worldInfo := info.GetWorldObjectInfo(); worldInfo != nil && worldInfo.GetObjectKey() != "" {
-				mapped, err := remapObjectKey(mapping, worldInfo.GetObjectKey())
-				if err != nil {
-					return err
-				}
-				worldInfo.ObjectKey = mapped
+		if worldInfo := payload.GetObjectInfo().GetWorldObjectInfo(); worldInfo.GetObjectKey() != "" {
+			mapped, err := remapObjectKey(mapping, worldInfo.GetObjectKey())
+			if err != nil {
+				return err
 			}
+			worldInfo.ObjectKey = mapped
 		}
 		data, err := payload.MarshalVT()
 		if err != nil {
@@ -929,7 +923,7 @@ func rewriteSecret(ctx context.Context, object *ObjectDescriptor, mapping *Ident
 	}
 
 	// Remap the Secret envelope block-store identity.
-	if secret.Ref != nil {
+	if secret.GetRef().SizeVT() != 0 {
 		mapped := mapping.BlockStoreIDs[secret.Ref.GetBlockStoreId()]
 		if mapped == "" {
 			return nil, errors.Errorf("unmapped block-store identity %s", secret.Ref.GetBlockStoreId())
@@ -963,7 +957,7 @@ func rewriteDevice(ctx context.Context, object *ObjectDescriptor, mapping *Ident
 
 	// Remap object links in Device capabilities.
 	for _, capability := range device.GetCapabilities() {
-		if capability == nil || capability.GetLink() == nil || capability.GetLink().GetObjectKey() == "" {
+		if capability.GetLink().GetObjectKey() == "" {
 			continue
 		}
 		mapped, err := remapObjectKey(mapping, capability.GetLink().GetObjectKey())
@@ -1193,7 +1187,7 @@ func rewriteSSHHost(ctx context.Context, object *ObjectDescriptor, mapping *Iden
 	}
 
 	// Remap the Secret object keys used by SSH Host credentials.
-	if creds := host.GetCredentials(); creds != nil {
+	if creds := host.GetCredentials(); creds.SizeVT() != 0 {
 		for _, key := range []*string{&creds.PrivateKeySecretObjectKey, &creds.PasswordSecretObjectKey, &creds.PassphraseSecretObjectKey} {
 			if *key == "" {
 				continue
@@ -1340,13 +1334,13 @@ func inspectForgeValues(addReference func(ReferenceKind, string), values []*forg
 		if value == nil {
 			continue
 		}
-		if ref := value.GetBucketRef(); ref != nil {
+		if ref := value.GetBucketRef(); ref.SizeVT() != 0 {
 			addReference(ReferenceBlockStore, ref.GetBucketId())
 		}
-		if snapshot := value.GetWorldObjectSnapshot(); snapshot != nil {
+		if snapshot := value.GetWorldObjectSnapshot(); snapshot.SizeVT() != 0 {
 			addReference(ReferenceObjectKey, snapshot.GetKey())
 			addReference(ReferenceObjectKey, snapshot.GetObjectParent())
-			if root := snapshot.GetRootRef(); root != nil {
+			if root := snapshot.GetRootRef(); root.SizeVT() != 0 {
 				addReference(ReferenceBlockStore, root.GetBucketId())
 			}
 		}
@@ -1379,12 +1373,12 @@ func rewriteForgeValues(values []*forge_value.Value, mapping *IdentityMap) error
 		if value == nil {
 			continue
 		}
-		if ref := value.GetBucketRef(); ref != nil {
+		if ref := value.GetBucketRef(); ref.SizeVT() != 0 {
 			if err := remapForgeBlockStoreID(mapping, &ref.BucketId); err != nil {
 				return err
 			}
 		}
-		if snapshot := value.GetWorldObjectSnapshot(); snapshot != nil {
+		if snapshot := value.GetWorldObjectSnapshot(); snapshot.SizeVT() != 0 {
 			if snapshot.GetKey() != "" {
 				mapped, err := remapObjectKey(mapping, snapshot.GetKey())
 				if err != nil {
@@ -1399,7 +1393,7 @@ func rewriteForgeValues(values []*forge_value.Value, mapping *IdentityMap) error
 				}
 				snapshot.ObjectParent = mapped
 			}
-			if root := snapshot.GetRootRef(); root != nil {
+			if root := snapshot.GetRootRef(); root.SizeVT() != 0 {
 				if err := remapForgeBlockStoreID(mapping, &root.BucketId); err != nil {
 					return err
 				}

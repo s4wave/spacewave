@@ -339,7 +339,7 @@ func (m *offlineMember) waitPlaced(ctx context.Context) {
 		if err != nil {
 			return false, err
 		}
-		return ev.Config.GetSequencer() != nil && ev.Set.Unordered() == 0, nil
+		return ev.Config.GetSequencer().GetPeerId() != "" && ev.Set.Unordered() == 0, nil
 	}, nil); err != nil {
 		t.Fatalf("%s did not receive every position: %v", m.name, err)
 	}

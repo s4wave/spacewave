@@ -136,7 +136,7 @@ func TestWatchedJobRestartsAfterWorkerReconnect(t *testing.T) {
 		// making the Job's transition back to running directly observable.
 		jobLoop := world_control.NewWatchLoop(tb.Logger, "job", world_control.NewWaitForStateHandler(func(ctx context.Context, _ world.WorldState, _ world.ObjectState, cursor *block.Cursor, _ uint64) (bool, error) {
 			job, err := forge_job.UnmarshalJob(ctx, cursor)
-			if err == nil && job.GetJobState() == forge_job.State_JobState_RUNNING && job.GetResult() != nil {
+			if err == nil && job.GetJobState() == forge_job.State_JobState_RUNNING && job.GetResult().SizeVT() != 0 {
 				t.Error("restarted Job retained its previous terminal result")
 			}
 			return job.GetJobState() != forge_job.State_JobState_RUNNING, err

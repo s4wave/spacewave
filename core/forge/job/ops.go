@@ -17,7 +17,7 @@ import (
 // Validate cursorily validates the operation.
 func (o *ForgeJobCreateOp) Validate() error {
 	// Validate the requested placement before creating the job.
-	if placement := o.GetPlacement(); placement != nil {
+	if placement := o.GetPlacement(); placement.SizeVT() != 0 {
 		if err := placement.Validate(); err != nil {
 			return errors.Wrap(err, "placement")
 		}

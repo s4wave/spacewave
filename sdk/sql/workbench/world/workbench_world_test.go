@@ -194,7 +194,7 @@ func TestSqlWorkbenchInitializeCreatesFirstRootOnce(t *testing.T) {
 	if workbench.GetTargetDbObjectKey() != dbKey || workbench.GetDisplayName() != "Main Workbench" {
 		t.Fatalf("initialized workbench = %#v", workbench)
 	}
-	if len(workbench.GetPinnedQueryObjectKeys()) != 0 || len(workbench.GetOpenTabs()) != 0 || workbench.GetLayout() != nil || workbench.GetDescription() != "" {
+	if len(workbench.GetPinnedQueryObjectKeys()) != 0 || len(workbench.GetOpenTabs()) != 0 || workbench.GetLayout().SizeVT() != 0 || workbench.GetDescription() != "" {
 		t.Fatalf("initialized default state is not empty: %#v", workbench)
 	}
 	assertGraphQuad(t, ctx, ws, workbenchKey, s4wave_sql.PredSqlWorkbenchAgainstDb.String(), dbKey)
@@ -236,7 +236,7 @@ func TestSqlWorkbenchInitializeCreatesFirstRootOnce(t *testing.T) {
 	if workbench.GetTargetDbObjectKey() != dbKey || workbench.GetDisplayName() != "Main Workbench" {
 		t.Fatalf("workbench changed after duplicate Initialize: %#v", workbench)
 	}
-	if !slices.Equal(workbench.GetPinnedQueryObjectKeys(), []string{queryKey}) || len(workbench.GetOpenTabs()) != 0 || workbench.GetLayout() != nil || workbench.GetDescription() != "" {
+	if !slices.Equal(workbench.GetPinnedQueryObjectKeys(), []string{queryKey}) || len(workbench.GetOpenTabs()) != 0 || workbench.GetLayout().SizeVT() != 0 || workbench.GetDescription() != "" {
 		t.Fatalf("workbench state changed after duplicate Initialize: %#v", workbench)
 	}
 
@@ -280,7 +280,7 @@ func TestSqlWorkbenchInitializeCreatesFirstRootOnce(t *testing.T) {
 
 	// Verify the unattached workbench retains its empty defaults.
 	workbench = resp.GetWorkbench()
-	if workbench.GetTargetDbObjectKey() != "" || workbench.GetDisplayName() != "Unattached Workbench" || len(workbench.GetPinnedQueryObjectKeys()) != 0 || len(workbench.GetOpenTabs()) != 0 || workbench.GetLayout() != nil || workbench.GetDescription() != "" {
+	if workbench.GetTargetDbObjectKey() != "" || workbench.GetDisplayName() != "Unattached Workbench" || len(workbench.GetPinnedQueryObjectKeys()) != 0 || len(workbench.GetOpenTabs()) != 0 || workbench.GetLayout().SizeVT() != 0 || workbench.GetDescription() != "" {
 		t.Fatalf("empty-target workbench defaults = %#v", workbench)
 	}
 }

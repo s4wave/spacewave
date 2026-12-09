@@ -283,7 +283,7 @@ func comparePluginInstance(aPluginID, aInstanceKey, bPluginID, bInstanceKey stri
 
 // manifestSnapshotRefString renders a manifest snapshot's ref as a string.
 func manifestSnapshotRefString(snapshot *bldr_manifest.ManifestSnapshot) string {
-	if snapshot == nil || snapshot.GetManifestRef() == nil {
+	if snapshot.GetManifestRef().SizeVT() == 0 {
 		return ""
 	}
 	return snapshot.GetManifestRef().MarshalB58()

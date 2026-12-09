@@ -530,7 +530,7 @@ func (c *SessionClient) GetSORecoveryEnvelope(
 	if err := c.getMessage(ctx, path.Join("/api/sobject", soID, "recovery-envelope"), resp, SeedReasonRejoin); err != nil {
 		return nil, errors.Wrap(err, "get recovery envelope")
 	}
-	if resp.GetEnvelope() == nil {
+	if resp.GetEnvelope().SizeVT() == 0 {
 		return nil, errors.New("recovery envelope missing from response")
 	}
 	return resp.GetEnvelope(), nil

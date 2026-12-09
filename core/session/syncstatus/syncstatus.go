@@ -94,10 +94,7 @@ func buildSpacewaveSyncStatusSnapshot(
 
 	// Read sync telemetry and transport composition for this session.
 	telemetry, telemetryCh := acc.GetSyncTelemetrySnapshotWithWait()
-	sessionID := ""
-	if ref := sess.GetSessionRef(); ref != nil && ref.GetProviderResourceRef() != nil {
-		sessionID = ref.GetProviderResourceRef().GetId()
-	}
+	sessionID := sess.GetSessionRef().GetProviderResourceRef().GetId()
 	composition, compositionCh := acc.GetTransportCompositionSnapshotWithWait(sessionID)
 	return &s4wave_session.WatchSyncStatusResponse{
 			Cloud:  syncStatusFromSpacewaveTelemetry(telemetry, rate, now),

@@ -210,7 +210,7 @@ func (w *WorldReader) ReadDir(ctx context.Context, relPath string) ([]DirEntry, 
 			IsDir:     ent.GetIsDirectory(),
 			IsSymlink: ent.GetIsSymlink(),
 		}
-		if remote, ok := ent.(*unixfs_rpc.FSCursorDirent); ok && remote.GetInfo() != nil {
+		if remote, ok := ent.(*unixfs_rpc.FSCursorDirent); ok && remote.GetInfo().SizeVT() != 0 {
 			info := remote.GetInfo()
 			item.Size = info.GetSize()
 			item.Mode = info.GetMode()

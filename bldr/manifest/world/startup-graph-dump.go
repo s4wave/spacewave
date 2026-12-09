@@ -354,7 +354,7 @@ func startupManifestGraphObjectRefParts(prefix string, ref *bucket.ObjectRef, de
 
 func appendStartupManifestGraphRootRefPart(parts []string, prefix string, ref *bucket.ObjectRef) []string {
 	// Append the root ref part when the ref carries one.
-	if rootRef := ref.GetRootRef(); rootRef != nil && !rootRef.GetEmpty() {
+	if rootRef := ref.GetRootRef(); !rootRef.GetEmpty() {
 		parts = append(parts, prefix+"_root="+rootRef.MarshalString())
 	}
 	return parts

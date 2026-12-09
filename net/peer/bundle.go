@@ -101,7 +101,7 @@ func (b *PeerKeyBundle) CanonicalUnsignedBytes() ([]byte, error) {
 	if b.GetVersion() != PeerKeyBundleVersion {
 		return nil, errors.Errorf("unsupported peer key bundle version %d", b.GetVersion())
 	}
-	if b.GetSigningKey() == nil {
+	if b.GetSigningKey().SizeVT() == 0 {
 		return nil, errors.New("peer key bundle missing signing_key")
 	}
 
@@ -146,7 +146,7 @@ func (b *PeerKeyBundle) Verify() (crypto.PubKey, crypto.KemPubKey, error) {
 
 	// Decode the optional KEM encapsulation key once the signature is trusted.
 	var kemPub crypto.KemPubKey
-	if b.GetKemKey() != nil {
+	if b.GetKemKey().SizeVT() != 0 {
 		kemPub, err = crypto.EncapsulationKeyFromProto(b.GetKemKey())
 		if err != nil {
 			return nil, nil, errors.Wrap(err, "decode bundle kem key")

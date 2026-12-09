@@ -206,7 +206,7 @@ func BuildSelfEnrollPeerGrantWithResolver(
 	if sharedObjectID == "" {
 		return nil, errors.New("shared object id is required")
 	}
-	if material == nil || material.GetGrantInner() == nil {
+	if material.GetGrantInner().SizeVT() == 0 {
 		return nil, errors.New("recovery grant material is required")
 	}
 

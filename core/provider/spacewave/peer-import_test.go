@@ -81,7 +81,7 @@ func TestCloudPeerImportCommitsWithoutPublication(t *testing.T) {
 			},
 			nil,
 		)
-		if cache.GetPeerState() == nil {
+		if cache.GetPeerState().SizeVT() == 0 {
 			acceptTestState(host, initial)
 		}
 		host.soHost.SetContext(ctx)
@@ -249,7 +249,7 @@ func TestCloudPeerImportCommitsWithoutPublication(t *testing.T) {
 		t.Fatalf("acknowledged obligation overwritten: %v", err)
 	}
 	saved, err = account.loadVerifiedSOStateCache(ctx, testSharedObjectID)
-	if err != nil || saved.GetPendingPublication() != nil {
+	if err != nil || saved.GetPendingPublication().SizeVT() != 0 {
 		t.Fatalf("acknowledgment lost: %v", err)
 	}
 
@@ -363,7 +363,7 @@ func TestCloudAnchorOnlyPeerImport(t *testing.T) {
 	}
 	anchorOnly(host, 1)
 	anchored, err := account.loadVerifiedSOStateCache(ctx, testSharedObjectID)
-	if err != nil || anchored.GetVerifiedConfigChainSeqno() != 1 || anchored.GetPeerState() != nil {
+	if err != nil || anchored.GetVerifiedConfigChainSeqno() != 1 || anchored.GetPeerState().SizeVT() != 0 {
 		t.Fatalf("anchor advance not persisted alone: %v", err)
 	}
 
@@ -443,7 +443,7 @@ func TestCloudAnchorOnlyPeerImport(t *testing.T) {
 	if err := host.pullState(ctx, SeedReasonColdSeed); err != nil {
 		t.Fatal(err)
 	}
-	if got := host.stateCtr.GetValue(); got.GetCheckpoint() == nil || !got.GetCheckpoint().EqualVT(newer.GetCheckpoint()) {
+	if got := host.stateCtr.GetValue(); !got.GetCheckpoint().EqualVT(newer.GetCheckpoint()) {
 		t.Fatal("older cloud checkpoint rolled back the peer checkpoint")
 	}
 	stateBody.Store(nil)
@@ -476,7 +476,7 @@ func TestCloudAnchorOnlyPeerImport(t *testing.T) {
 	}
 	anchorOnly(revoked, 3)
 	saved, err = account.loadVerifiedSOStateCache(ctx, testSharedObjectID)
-	if err != nil || saved.GetVerifiedConfigChainSeqno() != 3 || saved.GetPeerState() != nil {
+	if err != nil || saved.GetVerifiedConfigChainSeqno() != 3 || saved.GetPeerState().SizeVT() != 0 {
 		t.Fatalf("revocation not persisted on the anchor alone: %v", err)
 	}
 	for _, participant := range saved.GetCurrentConfig().GetParticipants() {

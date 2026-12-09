@@ -37,7 +37,7 @@ func (c *Config) Validate() error {
 	}
 
 	// Require a pose track that names its Device, when one is connected.
-	if in := c.GetInput(); in != nil {
+	if in := c.GetInput(); in.SizeVT() != 0 {
 		if _, err := peer.IDB58Decode(in.GetRemotePeerId()); err != nil {
 			return errors.Wrap(err, "input peer")
 		}

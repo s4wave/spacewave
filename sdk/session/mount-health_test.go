@@ -35,7 +35,7 @@ func TestMountSharedObjectHealth(t *testing.T) {
 		}
 		session := &Session{service: NewSRPCSessionResourceServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(mux))))}
 		got, err := session.MountSharedObject(t.Context(), "object")
-		if response.GetHealth() != nil {
+		if response.GetHealth().SizeVT() != 0 {
 			actual, ok := sobject.GetSharedObjectHealthFromError(err)
 			if got != nil || !ok || !actual.EqualVT(health) {
 				t.Fatalf("lost mount health: response=%v error=%v", got, err)

@@ -192,7 +192,7 @@ func TestDetachedEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if read.GetMessage().GetContent() != nil || !read.GetMessage().GetEnvelope().EqualVT(envelope) {
+	if read.GetMessage().GetContent().SizeVT() != 0 || !read.GetMessage().GetEnvelope().EqualVT(envelope) {
 		t.Fatalf("detached message read back as %v", read.GetMessage())
 	}
 
@@ -212,7 +212,7 @@ func TestDetachedEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if read.GetMessage().GetContent() != nil || !read.GetMessage().GetEnvelope().EqualVT(batch) {
+	if read.GetMessage().GetContent().SizeVT() != 0 || !read.GetMessage().GetEnvelope().EqualVT(batch) {
 		t.Fatalf("detached batch read back as %v", read.GetMessage())
 	}
 }

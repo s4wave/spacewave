@@ -217,11 +217,10 @@ func (r *SqlQueryResource) Run(
 	}
 
 	// Return the result object key and any recorded SQL error.
-	resp := &s4wave_sql_query.RunQueryResponse{ResultObjectKey: resultKey}
-	if result.GetError() != nil {
-		resp.Error = result.GetError().GetMessage()
-	}
-	return resp, nil
+	return &s4wave_sql_query.RunQueryResponse{
+		ResultObjectKey: resultKey,
+		Error:           result.GetError().GetMessage(),
+	}, nil
 }
 
 func (r *SqlQueryResource) readQuery(ctx context.Context) (*s4wave_sql_query.Query, error) {
@@ -324,7 +323,7 @@ func (r *SqlQueryResource) executeQuery(
 	if len(batch.GetRows()) != 0 {
 		result.RowBatches = append(result.RowBatches, batch)
 	}
-	if result.GetError() != nil {
+	if result.GetError().SizeVT() != 0 {
 		return
 	}
 

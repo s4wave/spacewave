@@ -21,8 +21,8 @@ func (c *Config) Validate() error {
 	if err := c.GetRef().Validate(); err != nil {
 		return errors.Wrap(err, "ref")
 	}
-	if c.GetInitWorldOp() != nil {
-		if err := c.GetInitWorldOp().Validate(); err != nil {
+	if op := c.GetInitWorldOp(); op.SizeVT() != 0 {
+		if err := op.Validate(); err != nil {
 			return errors.Wrap(err, "init_world_op")
 		}
 	}

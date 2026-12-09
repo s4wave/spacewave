@@ -234,7 +234,7 @@ func TestCancel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err.Error())
 	}
-	if msg.GetRef() == nil {
+	if msg.GetRef().GetEmpty() {
 		t.Fatal("expected init message with ref")
 	}
 

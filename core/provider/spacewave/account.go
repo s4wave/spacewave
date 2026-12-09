@@ -635,7 +635,7 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 	// Load cached account state from ObjectStore for instant bootstrap.
 	if cached, err := acc.loadAccountStateCache(ctx); err != nil {
 		le.WithError(err).Warn("failed to load account state cache")
-	} else if cached != nil && cached.GetState() != nil {
+	} else if cached != nil && cached.GetState().SizeVT() != 0 {
 		state := cached.GetState()
 		var reconcileState *sessionPresentationReconcileState
 		acc.accountBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {

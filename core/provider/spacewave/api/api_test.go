@@ -721,11 +721,8 @@ func TestRecoverExecuteRequest_ProtoJSON(t *testing.T) {
 	}
 
 	// Verify nested message field values survived roundtrip.
-	if got.AddKeypair == nil {
-		t.Fatal("AddKeypair should not be nil after roundtrip")
-	}
-	if got.AddKeypair.PeerId != "peer-444" {
-		t.Fatalf("AddKeypair.PeerId: got %q, want %q", got.AddKeypair.PeerId, "peer-444")
+	if got.GetAddKeypair().GetPeerId() != "peer-444" {
+		t.Fatalf("AddKeypair.PeerId: got %q, want %q", got.GetAddKeypair().GetPeerId(), "peer-444")
 	}
 	if len(got.Signatures) != 2 {
 		t.Fatalf("Signatures length: got %d, want 2", len(got.Signatures))

@@ -616,7 +616,7 @@ func (a *ProviderAccount) loadVerifiedSOStateCacheFrom(
 			// A record holding a state was written whole, so its
 			// logs are empty or stale. The first write clears or
 			// replaces them.
-			if cache.GetPeerState() != nil || cache.GetCloudState() != nil {
+			if cache.GetPeerState().SizeVT() != 0 || cache.GetCloudState().SizeVT() != 0 {
 				return nil
 			}
 

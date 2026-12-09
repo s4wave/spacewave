@@ -38,7 +38,7 @@ func ReadSecretPayloadForPeer(
 	if _, err := peer.IDB58Decode(readerPeerID); err != nil {
 		return nil, err
 	}
-	if secret == nil || secret.GetRef() == nil {
+	if secret.GetRef().SizeVT() == 0 {
 		return nil, ErrMissingSecretRef
 	}
 	if expectedKind != "" && secret.GetKind() != expectedKind {
@@ -198,7 +198,7 @@ func (r *SecretResource) takePayloadReadChallenge(challengeID string) (*payloadR
 // a grant signed under the current config.
 func (r *SecretResource) checkReaderGrant(ctx context.Context, secret *Secret, readerPeerID string) error {
 	// Mount the secret's nested object.
-	if secret == nil || secret.GetRef() == nil {
+	if secret.GetRef().SizeVT() == 0 {
 		return ErrMissingSecretRef
 	}
 	so, soRef, err := sobject.ExMountSharedObject(ctx, r.b, secret.GetRef(), false, nil)

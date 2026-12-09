@@ -215,7 +215,7 @@ func (s *Server) CaptureRegion(ctx context.Context, req *guestbridge.CaptureRegi
 	fullW := clampUint32(fullBounds.Dx())
 	fullH := clampUint32(fullBounds.Dy())
 	targetImg := img
-	if r := req.GetRegion(); r != nil && (r.GetWidth() > 0 || r.GetHeight() > 0) {
+	if r := req.GetRegion(); r.GetWidth() > 0 || r.GetHeight() > 0 {
 		cropped, err := cropImage(img, r)
 		if err != nil {
 			return nil, err

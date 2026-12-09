@@ -49,8 +49,8 @@ func NewResourceRpcClient[T ResourceRpcStream](caller func(context.Context) (T, 
 				if ack == nil {
 					err = errors.New("expected ResourceRpc acknowledgement")
 				}
-				if ack != nil && ack.GetFailure() != nil {
-					err = ack.GetFailure()
+				if failure := ack.GetFailure(); failure.SizeVT() != 0 {
+					err = failure
 				}
 			}
 		}

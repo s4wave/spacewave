@@ -158,7 +158,7 @@ func destinationHead(ctx context.Context, pub cdn_publish.Options) (*bucket.Obje
 	}
 
 	// Decode the head the Space's checkpoint references.
-	if msg.GetSnapshot().GetCheckpoint() == nil {
+	if msg.GetSnapshot().GetCheckpoint().SizeVT() == 0 {
 		return nil, nil
 	}
 	return cdn_publish.DecodeHeadRef(msg.GetSnapshot())

@@ -281,10 +281,10 @@ func (t *bstoreTracker) openBYOBackendStore(
 	}
 
 	// Open an SQL or S3 backend store according to the backend location.
-	if sqlLoc := backend.GetSql(); sqlLoc != nil {
+	if sqlLoc := backend.GetSql(); sqlLoc.SizeVT() != 0 {
 		return provider_storage.BuildSQLBlockStore(ctx, le, sqlLoc, t.id, creds, 0)
 	}
-	if s3Loc := backend.GetS3(); s3Loc != nil {
+	if s3Loc := backend.GetS3(); s3Loc.SizeVT() != 0 {
 		idxStore := kvtx_prefixer.NewPrefixer(objStore, []byte("byo-s3-index/"))
 		packStore, _, err := provider_storage.BuildS3BlockStore(le, s3Loc, t.id, creds, idxStore, false)
 		return packStore, err

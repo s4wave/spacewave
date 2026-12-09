@@ -257,7 +257,7 @@ func testLivenessAdoption(t *testing.T) {
 		if err := block_gc.ResetAdoption(ctx, collectorStore{v: v}); err != nil {
 			t.Fatal(err)
 		}
-		if state := livenessState(t, v); state.GetAdoption() != block_gc.Adoption_ADOPTION_UNADOPTED || state.GetAdoptCursor() != nil {
+		if state := livenessState(t, v); state.GetAdoption() != block_gc.Adoption_ADOPTION_UNADOPTED || state.GetAdoptCursor().SizeVT() != 0 {
 			t.Fatalf("reset left %v at %v, want unadopted without a cursor", state.GetAdoption(), state.GetAdoptCursor())
 		}
 
@@ -1612,7 +1612,7 @@ func testAdoptionResumed(t *testing.T, name string, budget time.Duration, spread
 				break
 			}
 			state := livenessState(t, v)
-			if state.GetAdoption() != block_gc.Adoption_ADOPTION_ADOPTING || state.GetAdoptCursor() == nil {
+			if state.GetAdoption() != block_gc.Adoption_ADOPTION_ADOPTING || state.GetAdoptCursor().SizeVT() == 0 {
 				t.Fatalf("round %d: cancel left %v at %v, want adopting at a cursor", round, state.GetAdoption(), state.GetAdoptCursor())
 			}
 

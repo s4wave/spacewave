@@ -76,8 +76,7 @@ func executePluginArgsEqual(a, b *executePluginArgs) bool {
 func (t *pluginInstance) execPlugin(ctx context.Context, args *executePluginArgs) (rerr error) {
 	// Reject execution without a manifest snapshot and plugin host.
 	if args == nil ||
-		args.manifestSnapshot == nil ||
-		args.manifestSnapshot.GetManifestRef() == nil ||
+		args.manifestSnapshot.GetManifestRef().SizeVT() == 0 ||
 		args.pluginHost == nil && !args.serveAssets {
 		return nil
 	}

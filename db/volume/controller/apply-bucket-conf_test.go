@@ -42,7 +42,7 @@ func TestApplyBucketConfigPublishesStorageError(t *testing.T) {
 	if result.GetError() != failure.Error() || result.GetBucketId() != "space" || result.GetVolumeId() != "volume" {
 		t.Fatalf("failure result=%v", result)
 	}
-	if result.GetUpdated() || result.GetBucketConf() != nil {
+	if result.GetUpdated() || result.GetBucketConf().SizeVT() != 0 {
 		t.Fatalf("failure published a successful update: %v", result)
 	}
 }

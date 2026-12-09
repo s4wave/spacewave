@@ -110,7 +110,7 @@ func (o *SetV86ConfigOp) Validate() error {
 	if len(o.GetObjectKey()) == 0 {
 		return world.ErrEmptyObjectKey
 	}
-	if o.GetConfig() == nil {
+	if o.GetConfig().SizeVT() == 0 {
 		return errors.New("config is required")
 	}
 	return nil

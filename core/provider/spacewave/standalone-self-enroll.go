@@ -84,7 +84,7 @@ func (c *SessionClient) SelfEnrollSpacePeer(
 		if material.GetEntityId() != "" && material.GetEntityId() != entityID {
 			return false, sobject.ErrSharedObjectRecoveryEntityMismatch
 		}
-		if material.GetGrantInner() == nil {
+		if material.GetGrantInner().SizeVT() == 0 {
 			return false, errors.New("shared object recovery material is missing grant inner")
 		}
 

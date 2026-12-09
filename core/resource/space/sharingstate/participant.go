@@ -50,11 +50,6 @@ func BuildParticipantInfo(
 	selfPeerID string,
 	presentation *ParticipantPresentation,
 ) []*ParticipantInfo {
-	// Return no rows until the SharedObject configuration is available.
-	if soState == nil || soState.GetConfig() == nil {
-		return nil
-	}
-
 	// Read the configured audience before allocating participant rows.
 	participants := soState.GetConfig().GetParticipants()
 	if len(participants) == 0 {

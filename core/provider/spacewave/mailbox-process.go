@@ -264,7 +264,7 @@ func (a *ProviderAccount) acceptMailboxEntry(
 
 	// Resolve the owner account for targeted invitations.
 	ownerAccountID := ""
-	if entry.GetTargetedEnvelope() != nil {
+	if entry.GetTargetedEnvelope().SizeVT() != 0 {
 		account, err := cli.GetAccountInfo(ctx)
 		if err != nil {
 			return errors.Wrap(err, "get owner account info")

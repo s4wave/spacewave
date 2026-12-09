@@ -66,7 +66,7 @@ func (a *ProviderAccount) releaseBlockStore(ctx context.Context, release storage
 	// objects, unless the backend keeps every block: a database only adds
 	// rows, an FTPS directory only adds
 	// packfiles, and a bucket that keeps its packfiles never deletes one.
-	if backend.GetSql() == nil && backend.GetFtps() == nil && !backend.GetS3().GetKeepPacks() {
+	if backend.GetSql().SizeVT() == 0 && backend.GetFtps().SizeVT() == 0 && !backend.GetS3().GetKeepPacks() {
 		creds, err := a.ReadStorageCredentials(ctx, backend)
 		if err != nil {
 			return err

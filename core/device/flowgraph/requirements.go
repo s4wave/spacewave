@@ -204,7 +204,7 @@ func (r *Reconciler) claimNode(ctx context.Context, reads *world.ReadSet, graphK
 // waitsForPlacement reports whether node declares requirements and has no Step
 // yet, so Devices may claim copies of it.
 func waitsForPlacement(node *s4wave_flowgraph.FlowgraphNode) bool {
-	return node.GetRequirements() != nil && node.GetStep() == nil
+	return node.GetRequirements() != nil && node.GetStep().SizeVT() == 0 && node.GetTypeId() != s4wave_flowgraph.StepNodeTypeID
 }
 
 // claimable is the rule both the read scan and the claim transaction apply: the

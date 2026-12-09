@@ -98,7 +98,7 @@ func (r *reconciler) backfill(ctx context.Context) error {
 func (r *reconciler) serveProof(bf *space_world.BackfillState) error {
 	// Keep a served proof of the same World.
 	state := r.c.getState()
-	if served := state.GetProof(); served != nil {
+	if served := state.GetProof(); served.SizeVT() != 0 {
 		prev := &space_world_replica.SOReplicaProof{}
 		if err := prev.UnmarshalVT(served.GetProof()); err == nil && prev.GetSeqno() == bf.GetSeqno() && prev.GetRoot().EqualVT(bf.GetRoot()) {
 			return nil
@@ -124,7 +124,7 @@ func (r *reconciler) serveProof(bf *space_world.BackfillState) error {
 // unless one is already served.
 func (r *reconciler) invite(ctx context.Context) error {
 	// Keep a served invite.
-	if r.c.getState().GetInvite() != nil {
+	if r.c.getState().GetInvite().SizeVT() != 0 {
 		return nil
 	}
 

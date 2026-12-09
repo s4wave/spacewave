@@ -78,7 +78,7 @@ func (d *Device) Validate() error {
 		}
 
 		// Validate checkout-root metadata against the capability kind and access.
-		if checkoutRoot := cap.GetCheckoutRoot(); checkoutRoot != nil {
+		if checkoutRoot := cap.GetCheckoutRoot(); checkoutRoot.SizeVT() != 0 {
 			// Require a filesystem capability with a named checkout root.
 			if strings.TrimSpace(cap.GetKind()) != DeviceCapabilityKindFilesystem {
 				return errors.Errorf("device capability %q checkout_root requires filesystem kind", id)

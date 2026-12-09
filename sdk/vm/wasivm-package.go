@@ -64,7 +64,7 @@ func (o *CreateWasiVmPackageOp) Validate() error {
 	if err := o.GetTimestamp().Validate(false); err != nil {
 		return err
 	}
-	if o.GetPackage() == nil {
+	if o.GetPackage().SizeVT() == 0 {
 		return errors.New("package is required")
 	}
 	return o.GetPackage().Validate()

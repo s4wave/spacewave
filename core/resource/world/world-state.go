@@ -211,7 +211,7 @@ func (r *WorldStateResource) OpenNestedWorld(ctx context.Context, req *s4wave_wo
 	if err != nil {
 		return nil, err
 	}
-	if outer.GetWorldRef().GetRootRef() == nil {
+	if outer.GetWorldRef().GetRootRef().GetEmpty() {
 		return nil, errors.Errorf("object %s has no nested World root", key)
 	}
 
@@ -897,7 +897,7 @@ func (r *WorldStateResource) renderBodiesJSON(ctx context.Context, bodies []*s4w
 	for j, md := range metadata {
 		body := bodies[idx[j]]
 		body.TypeId = md.TypeID
-		if md.TypeID == "" || body.GetWithheldSize() != 0 || body.GetMissingRoot() != nil {
+		if md.TypeID == "" || body.GetWithheldSize() != 0 || !body.GetMissingRoot().GetEmpty() {
 			continue
 		}
 		if _, ok := byType[md.TypeID]; !ok {

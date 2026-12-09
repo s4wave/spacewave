@@ -78,7 +78,7 @@ func TestCreateSOInviteOp(t *testing.T) {
 	if msg.GetMaxUses() != 5 {
 		t.Fatal("max_uses mismatch")
 	}
-	if msg.GetSignature() == nil {
+	if msg.GetSignature().SizeVT() == 0 {
 		t.Fatal("signature should not be nil")
 	}
 

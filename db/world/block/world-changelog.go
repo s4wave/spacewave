@@ -85,7 +85,7 @@ func (t *WorldState) noteChange(w *WorldChange) {
 	}
 
 	// Record any touched graph quad spelled as the graph stores it.
-	if q := w.GetQuad(); q != nil {
+	if q := w.GetQuad(); q.SizeVT() != 0 {
 		cq, err := world.GraphQuadToCayleyQuad(world.QuadToGraphQuad(q), false)
 		if err != nil {
 			t.changeUnknown = true

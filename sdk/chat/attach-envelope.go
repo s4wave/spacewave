@@ -21,7 +21,7 @@ func (o *AttachChatEnvelopeOp) Validate() error {
 	if suffix, ok := strings.CutPrefix(o.GetMessageKey(), o.GetObjectKey()+"/message/"); !ok || suffix == "" {
 		return errors.New("chat envelope attachment names no message of the channel")
 	}
-	if o.GetEnvelope() == nil {
+	if o.GetEnvelope().SizeVT() == 0 {
 		return errors.New("chat envelope attachment requires an envelope")
 	}
 	return o.GetEnvelope().Validate()
@@ -39,7 +39,7 @@ func (o *AttachChatEnvelopeOp) ApplyWorldOp(ctx context.Context, _ *logrus.Entry
 	if err != nil {
 		return false, err
 	}
-	if message.GetEnvelope() != nil {
+	if message.GetEnvelope().SizeVT() != 0 {
 		return false, nil
 	}
 

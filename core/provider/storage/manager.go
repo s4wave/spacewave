@@ -73,7 +73,7 @@ func defaultCheckLocation(
 	backend *account_settings.StorageBackend,
 	creds *block_store_s3.Credentials,
 ) *block_store_s3.CheckResult {
-	if location := backend.GetSql(); location != nil {
+	if location := backend.GetSql(); location.SizeVT() != 0 {
 		return CheckSQLLocation(ctx, location, creds, 0)
 	}
 	return CheckS3Location(ctx, backend.GetS3(), creds)
@@ -195,7 +195,7 @@ func (m *Manager) CheckStorageBackend(ctx context.Context, backendID string) (*b
 
 	// Decrypt the credential Secret unless the backend uses netrc (FTPS).
 	var creds *block_store_s3.Credentials
-	if backend.GetFtps() == nil {
+	if backend.GetFtps().SizeVT() == 0 {
 		creds, err = m.ReadStorageCredentials(ctx, backend)
 		if err != nil {
 			return nil, err
@@ -299,7 +299,7 @@ func (m *Manager) SetStorageBackendPricing(
 	if backend == nil {
 		return account_settings.ErrStorageBackendNotFound
 	}
-	if backend.GetS3() == nil {
+	if backend.GetS3().SizeVT() == 0 {
 		return errors.New("only a bucket storage backend has a price list")
 	}
 

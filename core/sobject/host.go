@@ -398,7 +398,7 @@ func (s *SOHost) mergePeerSnapshot(
 	}
 
 	// Hydrate only from signed content.
-	if hydrate && next.GetCheckpoint() == nil {
+	if hydrate && next.GetCheckpoint().SizeVT() == 0 {
 		return errors.New("peer snapshot has no checkpoint to hydrate from")
 	}
 
@@ -416,7 +416,7 @@ func (s *SOState) mergeSnapshot(sharedObjectID string, v *SOOperationVerifier, c
 	// Adopt the verified config and any newer candidate checkpoint.
 	s.Config = candidate.GetConfig().CloneVT()
 	s.pruneControlMessages()
-	if checkpoint := candidate.GetCheckpoint(); checkpoint != nil && !s.GetCheckpoint().EqualVT(checkpoint) {
+	if checkpoint := candidate.GetCheckpoint(); checkpoint.SizeVT() != 0 && !s.GetCheckpoint().EqualVT(checkpoint) {
 		var err error
 		if v != nil {
 			err = v.AdoptCheckpoint(s, checkpoint)

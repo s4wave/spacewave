@@ -766,7 +766,7 @@ func SetPackExactReads(on bool) {
 // last reader leaves, in the most urgent class of its readers.
 func (s *PackStore) readExtent(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
 	// Find the extent.
-	if s.index == nil || !extentReadsOn.Load() || ref.GetHash() == nil {
+	if s.index == nil || !extentReadsOn.Load() || ref.GetEmpty() {
 		return nil, nil
 	}
 	key := packfile.BlockKey(ref.GetHash())
@@ -960,7 +960,7 @@ func (s *PackStore) publishPlaced(ctx context.Context, refs []*block.BlockRef) (
 	}
 	keys := make([][]byte, len(refs))
 	for i, ref := range refs {
-		if h := ref.GetHash(); h != nil {
+		if h := ref.GetHash(); h.SizeVT() != 0 {
 			keys[i] = packfile.BlockKey(h)
 		}
 	}

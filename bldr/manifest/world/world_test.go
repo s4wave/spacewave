@@ -1564,7 +1564,7 @@ func TestManifestObjectRefsSameExecutableMatchesInlineAndReferencedTransformConf
 	if referencedRef.GetTransformConfRef().GetEmpty() {
 		t.Fatal("test setup: referenced transform conf ref is empty")
 	}
-	if referencedRef.TransformConf != nil {
+	if !referencedRef.GetTransformConf().GetEmpty() {
 		t.Fatal("test setup: referenced transform conf should not be inline")
 	}
 	if !inlineRef.GetRootRef().EqualsRef(referencedRef.GetRootRef()) {

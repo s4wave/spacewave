@@ -176,7 +176,10 @@ func (n *FSNode) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	switch id {
 	case 4:
 		return func(create bool) block.SubBlock {
-			if n.File == nil && create {
+			if !create {
+				return n.File
+			}
+			if n.File == nil {
 				n.File = &file.File{}
 			}
 			return n.File
@@ -187,7 +190,10 @@ func (n *FSNode) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 		}
 	case 6:
 		return func(create bool) block.SubBlock {
-			if n.Symlink == nil && create {
+			if !create {
+				return n.Symlink
+			}
+			if n.Symlink == nil {
 				n.Symlink = &FSSymlink{}
 			}
 			return n.Symlink

@@ -40,7 +40,7 @@ func (c *bucketLookupHandle) GetBucketConfig() *bucket.Config {
 func (c *bucketLookupHandle) GetLookup(
 	ctx context.Context,
 ) (bucket_lookup.Lookup, error) {
-	if c.s.info.GetConfig() == nil {
+	if c.s.info.GetConfig().SizeVT() == 0 {
 		return nil, nil
 	}
 

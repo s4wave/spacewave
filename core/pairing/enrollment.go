@@ -218,7 +218,7 @@ func defaultMachineName() string {
 func (e *Engine) chooseAccount(ctx context.Context, active *attempt, stream *stream_packet.Session, choice *AccountChoice) error {
 	// Home and an already-shared account have only one useful sign-in direction.
 	choice.Outcome = AccountOutcome_AccountOutcome_SIGN_IN_OFFERED
-	if receiving := choice.GetReceivingAccount(); receiving != nil && !SameAccount(choice.GetOfferedAccount(), receiving) {
+	if receiving := choice.GetReceivingAccount(); receiving.SizeVT() != 0 && !SameAccount(choice.GetOfferedAccount(), receiving) {
 		choice.Outcome = AccountOutcome_AccountOutcome_UNSPECIFIED
 		e.update(active, func(a *attempt) {
 			a.snapshot.Choice = choice.CloneVT()

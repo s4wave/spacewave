@@ -91,7 +91,7 @@ func TestTransaction(t *testing.T) {
 		t.Fatal(err.Error())
 	}
 	nr := nri.(*Root)
-	if nr.GetExampleSubBlock() == nil {
+	if nr.GetExampleSubBlock().SizeVT() == 0 {
 		t.Fail()
 	}
 

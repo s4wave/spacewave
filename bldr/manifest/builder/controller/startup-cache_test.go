@@ -577,7 +577,7 @@ func TestEnrichBuilderResultForStartupReuse(t *testing.T) {
 	if len(inputManifest.GetFiles()) != 1 {
 		t.Fatalf("expected 1 file, got %d", len(inputManifest.GetFiles()))
 	}
-	if inputManifest.GetFiles()[0].GetIdentity() == nil {
+	if inputManifest.GetFiles()[0].GetIdentity().SizeVT() == 0 {
 		t.Fatal("expected captured file identity")
 	}
 	if len(inputManifest.GetStartupInputs()) != 2 {

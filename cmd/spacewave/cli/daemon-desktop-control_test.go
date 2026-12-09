@@ -176,7 +176,7 @@ func TestDesktopControlSocketKeepsResourceAndPluginPresence(t *testing.T) {
 	watch := desktopWatch(t, retainedResources)
 	status := desktopStatusWatch(t, retained)
 	initial := recvDesktopStatus(t, status, func(*desktop_control.WatchDesktopStatusResponse) bool { return true })
-	if initial.GetGeneration() != 0 || initial.GetPresence() != nil || initial.GetFailure() != "" {
+	if initial.GetGeneration() != 0 || initial.GetPresence().SizeVT() != 0 || initial.GetFailure() != "" {
 		t.Fatalf("headless desktop status = %v", initial)
 	}
 

@@ -111,29 +111,29 @@ func (w *World) GetSubBlocks() map[uint32]block.SubBlock {
 func (w *World) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	switch id {
 	case 1:
-		return func(create bool) block.SubBlock {
-			if w.ObjectKeyValue == nil && create {
-				w.ObjectKeyValue = w.GetFormat().newObjectTree()
-			}
-			if w.ObjectKeyValue == nil {
-				return nil
-			}
-			return w.ObjectKeyValue
-		}
+		return worldTreeSubBlockCtor(&w.ObjectKeyValue, w.GetFormat().newObjectTree)
 	case 2:
-		return func(create bool) block.SubBlock {
-			if w.GraphKeyValue == nil && create {
-				w.GraphKeyValue = block_kvtx.NewKeyValueStore(w.GetFormat().graphImpl())
-			}
-			if w.GraphKeyValue == nil {
-				return nil
-			}
-			return w.GraphKeyValue
-		}
+		return worldTreeSubBlockCtor(&w.GraphKeyValue, func() *block_kvtx.KeyValueStore {
+			return block_kvtx.NewKeyValueStore(w.GetFormat().graphImpl())
+		})
 	case 3:
 		return NewChangeLogLLSubBlockCtor(&w.LastChange)
 	default:
 		return nil
+	}
+}
+
+func worldTreeSubBlockCtor(r **block_kvtx.KeyValueStore, ctor func() *block_kvtx.KeyValueStore) block.SubBlockCtor {
+	return func(create bool) block.SubBlock {
+		v := *r
+		if v == nil {
+			if !create {
+				return nil
+			}
+			v = ctor()
+			*r = v
+		}
+		return v
 	}
 }
 

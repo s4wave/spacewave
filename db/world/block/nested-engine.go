@@ -164,7 +164,7 @@ func (e *NestedEngine) head(ctx context.Context) (uint64, *bucket.ObjectRef, err
 			return err
 		}
 		worldRef = nested.GetWorldRef()
-		if worldRef.GetRootRef() == nil {
+		if worldRef.GetRootRef().GetEmpty() {
 			return errors.Errorf("object %s has no nested World root", e.key)
 		}
 		return nil

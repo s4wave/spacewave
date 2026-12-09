@@ -472,7 +472,7 @@ func (a *WorldRuntimeAdmission) StopWorkerReservations(
 		if err != nil {
 			return err
 		}
-		if res.WorkerObjectKey != workerObjectKey || res.State.Terminal() || res.Placement != nil {
+		if res.WorkerObjectKey != workerObjectKey || res.State.Terminal() || res.GetPlacement().SizeVT() != 0 {
 			continue
 		}
 		if res.State == ReservationState_RESERVATION_STATE_PENDING_STOP {
@@ -493,7 +493,7 @@ func (a *WorldRuntimeAdmission) StopWorkerReservations(
 		if err != nil {
 			return err
 		}
-		if res.WorkerObjectKey == workerObjectKey && !res.State.Terminal() && res.Placement == nil {
+		if res.WorkerObjectKey == workerObjectKey && !res.State.Terminal() && res.GetPlacement().SizeVT() == 0 {
 			return errors.Errorf("worker %s still holds reservation %s", workerObjectKey, key)
 		}
 	}
@@ -908,7 +908,7 @@ func (a *WorldRuntimeAdmission) RenewWorkerReservations(ctx context.Context, wor
 		if err != nil {
 			return err
 		}
-		if res.WorkerObjectKey != workerObjectKey || !res.State.Live() || res.Placement != nil {
+		if res.WorkerObjectKey != workerObjectKey || !res.State.Live() || res.GetPlacement().SizeVT() != 0 {
 			continue
 		}
 		if _, err := a.RenewLease(ctx, ref, key); err != nil && !errors.Is(err, ErrReservationTerminal) {
@@ -1302,7 +1302,7 @@ func (a *WorldRuntimeAdmission) ReleaseInTx(
 	if res.State.Terminal() {
 		return res.Cleanup, nil
 	}
-	standing := res.Placement != nil && res.State == ReservationState_RESERVATION_STATE_RESERVED && res.Runtime.IsZero()
+	standing := res.GetPlacement().SizeVT() != 0 && res.State == ReservationState_RESERVATION_STATE_RESERVED && res.Runtime.IsZero()
 	if res.State != ReservationState_RESERVATION_STATE_PENDING_STOP && !standing {
 		return nil, errors.Errorf("cannot finalize from state %d", res.State)
 	}
@@ -1358,7 +1358,7 @@ func (a *WorldRuntimeAdmission) ReleaseInTx(
 	if err := persistReservation(ctx, ws, objKey, &finalized); err != nil {
 		return nil, err
 	}
-	if res.Placement != nil {
+	if res.GetPlacement().SizeVT() != 0 {
 		deviceKey, err := world.GraphValueToKey(res.Placement.GetObj())
 		if err != nil {
 			return nil, err
@@ -1406,10 +1406,7 @@ func (a *WorldRuntimeAdmission) reconcilePendingStop(ctx context.Context, ref Wo
 	}
 
 	// Preserve the original cleanup reason when completing the receipt.
-	priorReason := CleanupReason_CLEANUP_REASON_UNKNOWN
-	if res.Cleanup != nil {
-		priorReason = res.Cleanup.Reason
-	}
+	priorReason := res.GetCleanup().GetReason()
 	if priorReason == CleanupReason_CLEANUP_REASON_UNKNOWN {
 		priorReason = CleanupReason_CLEANUP_REASON_STOPPED
 	}

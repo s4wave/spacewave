@@ -59,7 +59,7 @@ func TestEnsureDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if createdKey != key || created.IsSelectable() || created.GetLastStatus() != nil || len(created.Capabilities) != 0 {
+	if createdKey != key || created.IsSelectable() || created.GetLastStatus().SizeVT() != 0 || len(created.Capabilities) != 0 {
 		t.Fatal("pairing asserted native readiness or changed Device identity", createdKey, created)
 	}
 	if err := preview.SetGraphQuad(ctx, edge); err != nil {

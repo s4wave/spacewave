@@ -73,7 +73,7 @@ func (c *SessionClient) CreateFriendDMWithState(
 	if err := checkpointRequest.UnmarshalVT(checkpointState); err != nil {
 		return nil, errors.Wrap(err, "unmarshal friend dm checkpoint state")
 	}
-	if checkpointRequest.GetCheckpoint() == nil {
+	if checkpointRequest.GetCheckpoint().SizeVT() == 0 {
 		return nil, errors.New("friend dm checkpoint state wrapper is incomplete")
 	}
 

@@ -110,7 +110,7 @@ func (a *deviceApproveArgs) Run(c *cli.Context) error {
 		}
 
 		// Encode and print either the cloud or local completion payload.
-		if completion := response.GetCloudCompletion(); completion != nil {
+		if completion := response.GetCloudCompletion(); completion.SizeVT() != 0 {
 			payload, err := completion.MarshalVT()
 			if err != nil {
 				return errors.Wrap(err, "encode SpaceLink completion")
@@ -118,7 +118,7 @@ func (a *deviceApproveArgs) Run(c *cli.Context) error {
 			_, err = fmt.Fprintln(os.Stdout, base64.StdEncoding.EncodeToString(payload))
 			return err
 		}
-		if completion := response.GetLocalCompletion(); completion != nil {
+		if completion := response.GetLocalCompletion(); completion.SizeVT() != 0 {
 			payload, err := completion.MarshalVT()
 			if err != nil {
 				return errors.Wrap(err, "encode SpaceLink completion")

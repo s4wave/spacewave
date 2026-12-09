@@ -352,7 +352,7 @@ func (w *WorkerAdmission) Reserve(
 	}
 
 	// Require the Execution placement to match this Worker and peer.
-	if placement := execution.GetPlacement(); placement != nil &&
+	if placement := execution.GetPlacement(); placement.SizeVT() != 0 &&
 		(placement.GetWorkerObjectKey() != w.workerKey || placement.GetPeerId() != w.peerID.String()) {
 		return nil, errors.Errorf("execution %s is placed on Worker %s peer %s", executionKey, placement.GetWorkerObjectKey(), placement.GetPeerId())
 	}
@@ -598,7 +598,7 @@ func (a *workerSandboxAdmission) Reserve(
 	if err != nil && !errors.Is(err, world.ErrObjectNotFound) {
 		return nil, err
 	}
-	if placement := execution.GetPlacement(); placement != nil &&
+	if placement := execution.GetPlacement(); placement.SizeVT() != 0 &&
 		(placement.GetWorkerObjectKey() != w.workerKey || placement.GetPeerId() != w.peerID.String()) {
 		return nil, errors.Errorf("execution %s is placed on Worker %s peer %s", executionKey, placement.GetWorkerObjectKey(), placement.GetPeerId())
 	}

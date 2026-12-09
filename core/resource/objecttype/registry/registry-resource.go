@@ -120,7 +120,7 @@ func (r *ObjectTypeRegistryResource) RegisterObjectType(
 		regID = r.nextID
 		r.nextID++
 		var metadata *s4wave_objecttype_registry.ObjectTypeMetadata
-		if req.GetMetadata() != nil {
+		if req.GetMetadata().SizeVT() != 0 {
 			metadata = req.GetMetadata().CloneVT()
 		}
 

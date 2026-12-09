@@ -284,7 +284,7 @@ func (c *Controller) BundleElectronHook(
 
 	// Apply dev-mode branding to the extracted Electron binary.
 	electronBinName := entrypoint_electron_bundle.GetElectronBinName(buildPlatform)
-	if nativeApp := c.GetConfig().GetNativeApp(); nativeApp != nil && nativeApp.GetAppName() != "" {
+	if nativeApp := c.GetConfig().GetNativeApp(); nativeApp.GetAppName() != "" {
 		iconPath := nativeApp.GetIconPath()
 		if iconPath != "" {
 			iconPath = filepath.Join(builderConf.GetSourcePath(), iconPath)
@@ -354,7 +354,7 @@ func (c *Controller) BundleElectronHook(
 	}
 
 	// Copy native app branding from compiler config to electron config.
-	if nativeApp := c.GetConfig().GetNativeApp(); nativeApp != nil {
+	if nativeApp := c.GetConfig().GetNativeApp(); nativeApp.SizeVT() != 0 {
 		electronConf.AppName = nativeApp.GetAppName()
 		electronConf.WindowTitle = nativeApp.GetWindowTitle()
 		electronConf.WindowWidth = nativeApp.GetWindowWidth()
@@ -507,7 +507,7 @@ func (c *Controller) BundleSaucerHook(
 	}
 
 	// Copy native app branding from compiler config to saucer config.
-	if nativeApp := c.GetConfig().GetNativeApp(); nativeApp != nil {
+	if nativeApp := c.GetConfig().GetNativeApp(); nativeApp.SizeVT() != 0 {
 		saucerConf.AppName = nativeApp.GetAppName()
 		saucerConf.WindowTitle = nativeApp.GetWindowTitle()
 		saucerConf.WindowWidth = nativeApp.GetWindowWidth()

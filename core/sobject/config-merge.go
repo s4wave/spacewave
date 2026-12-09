@@ -43,7 +43,7 @@ func BuildSOConfigMerge(
 func verifyConfigMerge(sharedObjectID string, current *SharedObjectConfig, entry *SOConfigChange) error {
 	// Only a MERGE record carries a branch.
 	if entry.GetChangeType() != SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_MERGE {
-		if entry.GetMerge() != nil {
+		if entry.GetMerge().SizeVT() != 0 {
 			return errors.New("only a merge record may carry a merge branch")
 		}
 		return nil

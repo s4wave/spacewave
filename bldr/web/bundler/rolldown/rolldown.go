@@ -115,8 +115,8 @@ func ValidateBuildRequest(req *BuildRequest) error {
 	}
 
 	// Validate the GoScript output root and the inject, override, and alias path maps.
-	if policy := req.GetGoscript(); policy != nil && policy.GetOutputRoot() != "" {
-		if err := validateAbsolutePath("goscript.output_root", policy.GetOutputRoot()); err != nil {
+	if outputRoot := req.GetGoscript().GetOutputRoot(); outputRoot != "" {
+		if err := validateAbsolutePath("goscript.output_root", outputRoot); err != nil {
 			return err
 		}
 	}

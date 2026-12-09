@@ -217,7 +217,7 @@ func stateFields(path string, state *block_gc.LivenessState, heads *block_gc.Log
 	}
 
 	// Describe a release in progress.
-	if rel := state.GetRelease(); rel != nil {
+	if rel := state.GetRelease(); rel.SizeVT() != 0 {
 		fields = append(fields,
 			[2]string{"Release block", hex.EncodeToString(rel.GetBlock())},
 			[2]string{"Release next", strconv.FormatUint(rel.GetNext(), 10)},

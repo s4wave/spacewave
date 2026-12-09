@@ -49,7 +49,7 @@ func (o *SqlSetRootOp) Validate() error {
 
 	// An empty base ref is the object's initial root: a first commit from the
 	// empty root carries no base. Validate the base only when it is populated.
-	if baseRef := o.GetBaseRef(); baseRef != nil && !baseRef.GetEmpty() {
+	if baseRef := o.GetBaseRef(); !baseRef.GetEmpty() {
 		if err := baseRef.Validate(); err != nil {
 			return err
 		}

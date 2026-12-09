@@ -116,7 +116,7 @@ func (r *reconciler) observe(ctx context.Context) (*space_world_replica.Observat
 		LocalPeerID:    r.c.local.String(),
 		Spec:           spec,
 		PeerSpec:       peerState.GetSpec(),
-		InviteReceived: peerState.GetInvite() != nil,
+		InviteReceived: peerState.GetInvite().SizeVT() != 0,
 	}
 
 	// A Device that does not participate sees nothing more.
@@ -138,7 +138,7 @@ func (r *reconciler) observe(ctx context.Context) (*space_world_replica.Observat
 	// Read the copy's outcome and check the other node's proof.
 	err = r.mount.accessBackfill(ctx, func(be space_world.BackfillEngine) error {
 		obs.Backfill = r.freshBackfill(be.GetBackfillState().GetValue())
-		if obs.Owns() && peerState.GetProof() != nil {
+		if obs.Owns() && peerState.GetProof().SizeVT() != 0 {
 			var perr error
 			obs.ProofAccepted, perr = r.proofAccepted(ctx, be, peerState.GetProof())
 			return perr

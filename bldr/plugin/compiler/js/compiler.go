@@ -521,7 +521,7 @@ func (c *Controller) BuildManifest(
 		frontendWebPkgPaths[id] = ""
 	}
 	for _, entrypoint := range frontendEntrypoints {
-		if render := entrypoint.GetSetRenderMode(); render != nil {
+		if render := entrypoint.GetSetRenderMode(); render.SizeVT() != 0 {
 			render.WebPkgPaths = frontendWebPkgPaths
 		}
 	}
@@ -892,7 +892,7 @@ func CreateEntrypointsFromViteOutputs(
 	// stable Vite filenames, configured URL parameters, and external URLs.
 	for idx, entrypoint := range frontendEntrypoints {
 		setRenderMode := entrypoint.GetSetRenderMode()
-		if setRenderMode == nil || setRenderMode.GetFrontendBinding() != nil {
+		if setRenderMode.SizeVT() == 0 || setRenderMode.GetFrontendBinding().GetEntrypoint() != "" {
 			continue
 		}
 		scriptPath, local, err := normalizeFrontendAssetPath(setRenderMode.GetScriptPath())
@@ -928,7 +928,7 @@ func ValidateFrontendEntrypointAssetClosure(
 	frontendEntrypoints []*FrontendEntrypoint,
 ) error {
 	for idx, entrypoint := range frontendEntrypoints {
-		if setRenderMode := entrypoint.GetSetRenderMode(); setRenderMode != nil && setRenderMode.GetFrontendBinding() == nil {
+		if setRenderMode := entrypoint.GetSetRenderMode(); setRenderMode.SizeVT() != 0 && setRenderMode.GetFrontendBinding().GetEntrypoint() == "" {
 			if err := validateFrontendAssetPath(
 				assetsDir,
 				setRenderMode.GetScriptPath(),
@@ -938,16 +938,14 @@ func ValidateFrontendEntrypointAssetClosure(
 				return err
 			}
 		}
-		if setHTMLLinks := entrypoint.GetSetHtmlLinks(); setHTMLLinks != nil {
-			for key, link := range setHTMLLinks.GetSetLinks() {
-				if err := validateFrontendAssetPath(
-					assetsDir,
-					link.GetHref(),
-					"frontend html link "+key,
-					idx,
-				); err != nil {
-					return err
-				}
+		for key, link := range entrypoint.GetSetHtmlLinks().GetSetLinks() {
+			if err := validateFrontendAssetPath(
+				assetsDir,
+				link.GetHref(),
+				"frontend html link "+key,
+				idx,
+			); err != nil {
+				return err
 			}
 		}
 	}

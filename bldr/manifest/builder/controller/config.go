@@ -58,7 +58,7 @@ func (c *Config) Validate() error {
 	}
 
 	// Validate the optional startup builder result.
-	if startupBuilderResult := c.GetStartupBuilderResult(); startupBuilderResult != nil {
+	if startupBuilderResult := c.GetStartupBuilderResult(); startupBuilderResult.SizeVT() != 0 {
 		if err := startupBuilderResult.Validate(); err != nil {
 			return err
 		}

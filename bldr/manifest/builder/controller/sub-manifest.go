@@ -82,10 +82,7 @@ func (t *subManifestBuilderTracker) executeBuilderRoutine(ctx context.Context, m
 	manifestBuilderConf.WorkingPath = workingPath
 
 	// Reuse the parent's cached startup result for this sub-manifest.
-	var startupBuilderResult *bldr_manifest_builder.BuilderResult
-	if parentStartupResult := ctrlConf.GetStartupBuilderResult(); parentStartupResult != nil {
-		startupBuilderResult = parentStartupResult.GetSubManifestResults()[subManifestID]
-	}
+	startupBuilderResult := ctrlConf.GetStartupBuilderResult().GetSubManifestResults()[subManifestID]
 
 	// Assemble the builder controller config.
 	builderConf := NewConfig(

@@ -89,7 +89,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 		return track_server.Serve(ctx, c.le, c.b, admit, protocol.ID(c.conf.GetProtocolId()), poses, poseWindow, nil)
 	})
 	g.Go(func() error { return c.watchLayout(ctx, ws) })
-	if c.conf.GetInput() != nil {
+	if c.conf.GetInput().SizeVT() != 0 {
 		g.Go(func() error { return c.detect(ctx, poses) })
 	}
 	return g.Wait()
@@ -280,7 +280,7 @@ func (p *pictureDetector) handle(ctx context.Context, packet *track.Packet) erro
 	if picture == nil {
 		return nil
 	}
-	if f := picture.GetFormat(); f != nil {
+	if f := picture.GetFormat(); f.SizeVT() != 0 {
 		p.codec = f.GetCodec()
 	}
 

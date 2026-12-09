@@ -309,7 +309,7 @@ func recvMountedSharedObjectHealth(
 	t.Helper()
 	select {
 	case msg := <-msgs:
-		if msg == nil || msg.GetHealth() == nil {
+		if msg == nil || msg.GetHealth().SizeVT() == 0 {
 			t.Fatal("expected health payload")
 		}
 		return msg.GetHealth()

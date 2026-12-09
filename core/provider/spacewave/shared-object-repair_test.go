@@ -425,7 +425,7 @@ func configStateIncludesKeyEpoch(t *testing.T, r *http.Request) bool {
 	if err := req.UnmarshalVT(body); err != nil {
 		t.Fatalf("unmarshal config-state request: %v", err)
 	}
-	return req.GetKeyEpoch() != nil
+	return req.GetKeyEpoch().SizeVT() != 0
 }
 
 // assertVerifiedCacheCleared fails unless the verified cache of sharedObjectID is empty.

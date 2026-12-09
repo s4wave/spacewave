@@ -546,7 +546,7 @@ func readBoltGraph(ctx context.Context, store block.StoreOps, ref *block.BlockRe
 	if err != nil {
 		return err
 	}
-	if root == nil || root.GetExampleSubBlock() == nil {
+	if root == nil || root.GetExampleSubBlock().SizeVT() == 0 {
 		return fmt.Errorf("graph root missing sub block")
 	}
 

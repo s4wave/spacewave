@@ -448,7 +448,7 @@ func (c *SessionClient) loadStandaloneConfigState(
 		return nil, nil, nil, errors.New("missing so state snapshot")
 	}
 	currentCfg := &sobject.SharedObjectConfig{}
-	if cfg := state.GetConfig(); cfg != nil {
+	if cfg := state.GetConfig(); cfg.SizeVT() != 0 {
 		currentCfg = cfg.CloneVT()
 	}
 

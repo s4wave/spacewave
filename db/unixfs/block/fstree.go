@@ -218,7 +218,7 @@ func (f *FSTree) FileMatchesBlob(blobRef *block.BlockRef) bool {
 		return false
 	}
 	fi := f.node.GetFile()
-	if fi == nil || fi.GetRootBlob() != nil || len(fi.GetRanges()) != 1 {
+	if fi.GetRootBlob().SizeVT() != 0 || len(fi.GetRanges()) != 1 {
 		return false
 	}
 	rng := fi.GetRanges()[0]

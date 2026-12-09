@@ -108,7 +108,7 @@ func (a *ProviderAccount) releaseStorageBackendStore(
 	if backend == nil {
 		return account_settings.ErrStorageBackendNotFound
 	}
-	if backend.GetS3() == nil {
+	if backend.GetS3().SizeVT() == 0 {
 		return nil
 	}
 	creds, err := a.ReadStorageCredentials(ctx, backend)

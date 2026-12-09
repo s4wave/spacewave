@@ -238,7 +238,7 @@ func projectLeanRecoveryMaterial(t *testing.T, a *fastjson.Arena, material *SOEn
 
 	// Project the grant bytes when the material carries one.
 	result.Set("grant", a.NewNull())
-	if material.GetGrantInner() != nil {
+	if material.GetGrantInner().SizeVT() != 0 {
 		result.Set("grant", a.NewString(hex.EncodeToString(mustMarshalVT(t, material.GetGrantInner()))))
 	}
 	return result
@@ -418,7 +418,7 @@ func runLeanRecoveryEnrollment(t *testing.T, projection *configChainScenario, pe
 		grant, grantErr := BuildSelfEnrollPeerGrant(grantSigner, grantPeer, objectID, material)
 		pub, pubErr := grantPeer.ExtractPublicKey()
 		primitiveGrant := grant
-		if primitiveGrant == nil && grantSigner != nil && pubErr == nil && material.GetGrantInner() != nil {
+		if primitiveGrant == nil && grantSigner != nil && pubErr == nil && material.GetGrantInner().SizeVT() != 0 {
 			primitiveGrant, _ = EncryptSOGrant(grantSigner, pub, objectID, material.GrantInner)
 		}
 		signerID := ""

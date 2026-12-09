@@ -17,7 +17,7 @@ var ErrExecutionMisplaced = errors.New("execution placement does not match pass"
 // refuseResult drops the outputs of an Execution whose result the Pass must not
 // accept, and records cause as the result once the Execution completes.
 func (s *ExecState) refuseResult(cause error) {
-	if s.ValueSet != nil {
+	if len(s.GetValueSet().GetOutputs()) > 0 {
 		s.ValueSet.Outputs = nil
 	}
 	if s.GetExecutionState() == forge_execution.State_ExecutionState_COMPLETE {

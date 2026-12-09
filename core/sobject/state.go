@@ -33,7 +33,7 @@ func (s *SOState) validate(sharedObjectID string, v *SOOperationVerifier) error 
 
 	// A held checkpoint is signed for this object.
 	var checkpoint *SOCheckpointInner
-	if s.GetCheckpoint() != nil {
+	if s.GetCheckpoint().SizeVT() != 0 {
 		var err error
 		checkpoint, _, err = s.GetCheckpoint().Verify(sharedObjectID)
 		if err != nil {
@@ -172,7 +172,7 @@ func (s *SOState) validateOpsAndSequence(sharedObjectID string, checkpoint *SOCh
 // GetCheckpointInner returns the held checkpoint's body, or nil before the
 // first checkpoint.
 func (s *SOState) GetCheckpointInner() (*SOCheckpointInner, error) {
-	if s.GetCheckpoint() == nil {
+	if s.GetCheckpoint().SizeVT() == 0 {
 		return nil, nil
 	}
 	return s.GetCheckpoint().UnmarshalInner()
@@ -468,7 +468,7 @@ func (s *SOState) adoptCheckpoint(v *SOOperationVerifier, next *SOCheckpoint) er
 	if err != nil {
 		return err
 	}
-	if held := s.GetCheckpoint(); held != nil {
+	if held := s.GetCheckpoint(); held.SizeVT() != 0 {
 		heldInner, err := held.UnmarshalInner()
 		if err != nil {
 			return err
@@ -595,7 +595,7 @@ func (s *SOState) MergeKeyEpochs(sharedObjectID string, epochs []*SOKeyEpoch) er
 // signatures are authentic.
 func (s *SOState) ValidateAuthority(sharedObjectID string) error {
 	cfg := s.GetConfig()
-	if checkpoint := s.GetCheckpoint(); checkpoint != nil {
+	if checkpoint := s.GetCheckpoint(); checkpoint.SizeVT() != 0 {
 		if _, err := checkpoint.ValidateAuthority(sharedObjectID, cfg); err != nil {
 			return err
 		}

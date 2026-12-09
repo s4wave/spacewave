@@ -18,7 +18,7 @@ func (r *SpacewaveSessionResource) LinkSpacePublicOrigin(
 	if req.GetSpaceId() == "" {
 		return nil, errors.New("space id is required")
 	}
-	if req.GetLink() == nil {
+	if req.GetLink().SizeVT() == 0 {
 		return nil, errors.New("public origin link is required")
 	}
 

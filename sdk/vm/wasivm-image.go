@@ -43,7 +43,7 @@ func (o *CreateWasiVmImageOp) Validate() error {
 	if err := o.GetTimestamp().Validate(false); err != nil {
 		return err
 	}
-	if o.GetImage() == nil {
+	if o.GetImage().SizeVT() == 0 {
 		return errors.New("image is required")
 	}
 	return o.GetImage().Validate()

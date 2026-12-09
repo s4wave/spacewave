@@ -24,13 +24,13 @@ func (n *FlowgraphNode) Validate() error {
 
 	// A read binds an object for a standing node to follow. A sink writes
 	// its object, so it never reads.
-	if n.GetReads() && (n.GetObjectKey() == "" || n.GetStep() != nil || n.GetTypeId() == ObjectSinkNodeTypeID) {
+	if n.GetReads() && (n.GetObjectKey() == "" || n.GetTypeId() == StepNodeTypeID || n.GetTypeId() == ObjectSinkNodeTypeID) {
 		return errors.New("a read binding needs a standing node with an object key")
 	}
 
 	// Requirements reserve standing capacity. Steps use Forge Execution
 	// admission.
-	if n.GetRequirements() != nil && n.GetStep() != nil {
+	if n.GetRequirements() != nil && n.GetTypeId() == StepNodeTypeID {
 		return errors.New("requirements are only supported on standing nodes")
 	}
 
@@ -43,7 +43,7 @@ func (n *FlowgraphNode) Validate() error {
 		if _, exists := seen[port.GetName()]; exists {
 			return errors.Errorf("duplicate port %q", port.GetName())
 		}
-		if n.GetStep() != nil && (port.GetName() == SpendOutputName || port.GetName() == KeyOutputName || port.GetName() == ActivationContextInputName) {
+		if n.GetTypeId() == StepNodeTypeID && (port.GetName() == SpendOutputName || port.GetName() == KeyOutputName || port.GetName() == ActivationContextInputName) {
 			return errors.Errorf("step port name %q is reserved", port.GetName())
 		}
 		seen[port.GetName()] = struct{}{}
@@ -56,7 +56,7 @@ func (n *FlowgraphNode) Validate() error {
 			if n.GetTypeId() == ObjectSinkNodeTypeID {
 				return errors.New("an object sink has only inputs")
 			}
-			if n.GetStep() == nil && port.GetCondition() != "" {
+			if n.GetTypeId() != StepNodeTypeID && port.GetCondition() != "" {
 				return errors.New("only Step outputs may have conditions")
 			}
 		default:

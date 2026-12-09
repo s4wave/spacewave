@@ -315,7 +315,7 @@ func (r *ChatResource) ListMessages(
 		if err != nil {
 			return nil, err
 		}
-		if messageResponse.GetMessage() == nil {
+		if messageResponse.GetMessage().SizeVT() == 0 {
 			return nil, world.ErrObjectNotFound
 		}
 		endIndex = min(messageResponse.GetMessage().GetIndex(), messageCount)
@@ -449,7 +449,7 @@ func (r *ChatResource) commitMessage(ctx context.Context, req *spacewave_chat_rp
 	defer wtx.Discard()
 
 	// An unchanged unkeyed state write keeps the existing message identity.
-	if req.GetTransactionId() == "" && req.GetEnvelope() == nil && req.GetContent().GetStateChange() != nil {
+	if req.GetTransactionId() == "" && req.GetEnvelope().SizeVT() == 0 && req.GetContent().GetStateChange() != nil {
 		content, err := normalizeSendMessageContent(req)
 		if err != nil {
 			return nil, err
@@ -465,7 +465,7 @@ func (r *ChatResource) commitMessage(ctx context.Context, req *spacewave_chat_rp
 
 	// Give every append a stable identity before submitting it for replay.
 	request := req.CloneVT()
-	if request.GetTransactionId() == "" && request.GetEnvelope() == nil {
+	if request.GetTransactionId() == "" && request.GetEnvelope().SizeVT() == 0 {
 		request.TransactionId = ulid.NewULID()
 	}
 	seqno, err := wtx.GetSeqno(ctx)
@@ -542,7 +542,7 @@ func (r *ChatResource) commitEnvelope(ctx context.Context, req *spacewave_chat_r
 	if err != nil {
 		return nil, err
 	}
-	if message.GetEnvelope() != nil {
+	if message.GetEnvelope().SizeVT() != 0 {
 		return &spacewave_chat_rpc.AttachEnvelopeResponse{Envelope: message.GetEnvelope().CloneVT()}, nil
 	}
 
@@ -579,7 +579,7 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 	if err := validateAuthor(req.GetAuthor()); err != nil {
 		return nil, err
 	}
-	if envelope := req.GetEnvelope(); envelope != nil {
+	if envelope := req.GetEnvelope(); envelope.SizeVT() != 0 {
 		if err := envelope.Validate(); err != nil {
 			return nil, err
 		}
@@ -600,7 +600,7 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 		}
 		// Any sender may deliver an envelope. The first accepted copy
 		// stands.
-		if prior != nil && req.GetEnvelope() != nil {
+		if prior != nil && req.GetEnvelope().SizeVT() != 0 {
 			if prior.GetEnvelope().GetId() != req.GetEnvelope().GetId() {
 				return nil, errors.New("chat envelope conflicts with its accepted message")
 			}
@@ -641,7 +641,7 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 	var redacted *ChatMessage
 	redactsPending := false
 	if redaction := content.GetRedaction(); redaction != nil {
-		redacted, redactsPending, err = r.resolveRedactionTarget(ctx, wtx, redaction, req.GetEnvelope() != nil)
+		redacted, redactsPending, err = r.resolveRedactionTarget(ctx, wtx, redaction, req.GetEnvelope().SizeVT() != 0)
 		if err != nil {
 			return nil, err
 		}
@@ -650,7 +650,7 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 	// New local bodies follow current encryption policy. A body that arrives in
 	// an envelope already passed its room's own rules, and accepted retries
 	// retain their original result.
-	if algorithm := channel.GetEncryptionAlgorithm(); algorithm != "" && req.GetEnvelope() == nil && content != nil && content.GetAnnotation() == nil && content.GetStateChange() == nil && content.GetRedaction() == nil && content.GetCiphertext().GetAlgorithm() != algorithm {
+	if algorithm := channel.GetEncryptionAlgorithm(); algorithm != "" && req.GetEnvelope().SizeVT() == 0 && content != nil && content.GetAnnotation() == nil && content.GetStateChange() == nil && content.GetRedaction() == nil && content.GetCiphertext().GetAlgorithm() != algorithm {
 		return nil, errors.New("chat message ciphertext algorithm does not match channel")
 	}
 
@@ -698,7 +698,7 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 
 	// Strip the body when a redaction identified its envelope before it
 	// arrived.
-	if req.GetEnvelope() != nil {
+	if req.GetEnvelope().SizeVT() != 0 {
 		if err := applyPendingRedaction(ctx, wtx, r.objectKey, msgKey, msg); err != nil {
 			return nil, err
 		}
@@ -847,7 +847,7 @@ func applyPendingRedaction(ctx context.Context, ws world.WorldState, channelKey,
 // history position, and records the redaction that removed it.
 func redactChatMessage(message *ChatMessage, redactionKey string) {
 	message.Content = redactChatMessageContent(message.GetContent())
-	if envelope := message.GetEnvelope(); envelope != nil {
+	if envelope := message.GetEnvelope(); envelope.SizeVT() != 0 {
 		envelope.Data, envelope.RedactedData = envelope.GetRedactedData(), nil
 	}
 	message.RedactedByKey = redactionKey

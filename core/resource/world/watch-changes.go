@@ -30,7 +30,7 @@ func (r *EngineResource) WatchChanges(stream s4wave_world.SRPCEngineResourceServ
 	}
 	switch first.GetInterest().GetVersion() {
 	case 0:
-		if first.GetInterest() != nil {
+		if first.GetInterest().SizeVT() != 0 {
 			return ErrInterestVersion
 		}
 		return r.watchAllChanges(stream, first.GetAfterSeqno())

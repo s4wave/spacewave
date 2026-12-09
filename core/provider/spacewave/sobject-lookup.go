@@ -68,7 +68,7 @@ func (c *SessionClient) LookupSObject(ctx context.Context, id string) (*sobject.
 	if err := out.UnmarshalVT(data); err != nil {
 		return nil, errors.Wrap(err, "decode shared object lookup")
 	}
-	if out.GetEntry() == nil {
+	if out.GetEntry().SizeVT() == 0 {
 		return nil, errors.New("lookup returned no descriptor")
 	}
 	return out.Entry, nil

@@ -146,7 +146,7 @@ func TestBuildTargetsOverrideSelection(t *testing.T) {
 			// Capture the matching override and reject overrides on unrelated manifests.
 			if manifestID == "spacewave-dist" {
 				gotOverride = mbc.GetBuilderConfigOverride()
-			} else if mbc.GetBuilderConfigOverride() != nil {
+			} else if mbc.GetBuilderConfigOverride().SizeVT() != 0 {
 				t.Fatalf("unexpected override for manifest %s", manifestID)
 			}
 			gotPolicy = mbc.GetBuildPolicy()

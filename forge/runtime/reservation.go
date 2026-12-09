@@ -41,11 +41,11 @@ func (r *Reservation) Validate() error {
 	case r.LeaseExpiresAt == nil:
 		return errors.New("lease_expires_at must be set")
 	}
-	if err := r.GetRequest().Validate(); err != nil && r.Placement == nil {
+	if err := r.GetRequest().Validate(); err != nil && r.GetPlacement().SizeVT() == 0 {
 		// Validate the reserved resources and custody lease.
 		return errors.Wrap(err, "request")
 	}
-	if r.Placement != nil && (r.GetRequest().GetBackend() == "" || !r.GetRuntime().IsZero()) {
+	if r.GetPlacement().SizeVT() != 0 && (r.GetRequest().GetBackend() == "" || !r.GetRuntime().IsZero()) {
 		return errors.New("placement grants require a backend and cannot hold runtime custody")
 	}
 	if err := r.LeaseExpiresAt.Validate(false); err != nil {
@@ -63,7 +63,7 @@ func (r *Reservation) Validate() error {
 		}
 		seen[id] = struct{}{}
 	}
-	if r.Cleanup != nil {
+	if r.GetCleanup().SizeVT() != 0 {
 		// Require the cleanup receipt to agree with the reservation state.
 		if err := r.Cleanup.Validate(); err != nil {
 			return errors.Wrap(err, "cleanup")
@@ -101,7 +101,7 @@ func (r *Reservation) Outcome(now time.Time) ReservationOutcome {
 // LeaseExpired reports whether runtime custody is past due. Standing grants
 // follow their placement edge rather than a runtime lease.
 func (r *Reservation) LeaseExpired(now time.Time) bool {
-	return r.Placement == nil && r.LeaseExpiresAt != nil && now.After(r.LeaseExpiresAt.AsTime())
+	return r.GetPlacement().SizeVT() == 0 && r.LeaseExpiresAt != nil && now.After(r.LeaseExpiresAt.AsTime())
 }
 
 // LookupReservation loads one persisted Reservation or ErrReservationNotFound.

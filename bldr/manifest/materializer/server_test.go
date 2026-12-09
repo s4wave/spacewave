@@ -303,7 +303,7 @@ func TestMaterializeManifestRPCCopy(t *testing.T) {
 			}
 			t.Fatal(err.Error())
 		}
-		if resp.GetCopiedRef() != nil {
+		if !resp.GetCopiedRef().GetEmpty() {
 			terminalCount++
 			terminal = resp
 		}
@@ -313,7 +313,7 @@ func TestMaterializeManifestRPCCopy(t *testing.T) {
 	if terminalCount != 1 {
 		t.Fatalf("terminal copied_ref count = %d, want 1", terminalCount)
 	}
-	if terminal.GetStats() == nil {
+	if terminal.GetStats().SizeVT() == 0 {
 		t.Fatal("terminal response missing stats")
 	}
 

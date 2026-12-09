@@ -31,7 +31,7 @@ func (r *TablePartitionRoot) ApplySubBlock(id uint32, next block.SubBlock) error
 // May return nil, and values may also be nil.
 func (r *TablePartitionRoot) GetSubBlocks() map[uint32]block.SubBlock {
 	m := make(map[uint32]block.SubBlock)
-	if rkv := r.GetRowKeyValue(); rkv != nil {
+	if rkv := r.GetRowKeyValue(); rkv.SizeVT() != 0 {
 		m[1] = rkv
 	}
 	return m

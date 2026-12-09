@@ -57,7 +57,7 @@ func (o *CreateV86ImageOp) Validate() error {
 	if err := o.GetTimestamp().Validate(false); err != nil {
 		return err
 	}
-	if o.GetImage() == nil {
+	if o.GetImage().SizeVT() == 0 {
 		return errors.New("image is required")
 	}
 	return o.GetImage().Validate()
@@ -112,7 +112,7 @@ func (o *SetV86ImageMetadataOp) Validate() error {
 	if len(o.GetObjectKey()) == 0 {
 		return world.ErrEmptyObjectKey
 	}
-	if o.GetImage() == nil {
+	if o.GetImage().SizeVT() == 0 {
 		return errors.New("image is required")
 	}
 	return o.GetImage().Validate()

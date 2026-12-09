@@ -127,7 +127,7 @@ func ValidateCheckpoint(cp *SandboxCheckpoint) error {
 	if cp.GetBackendId() == "" {
 		return errors.Wrap(ErrCheckpointInvalid, "backend_id is required")
 	}
-	if cp.GetOverlayRootRef() == nil || cp.GetOverlayRootRef().GetEmpty() {
+	if cp.GetOverlayRootRef().GetEmpty() {
 		return errors.Wrap(ErrCheckpointInvalid, "overlay_root_ref is required")
 	}
 	return nil

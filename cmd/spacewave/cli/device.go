@@ -1342,7 +1342,7 @@ func mergeDeviceObjectState(next *s4wave_device.Device, existing *s4wave_device.
 	if existing.GetCreatedAt() != nil {
 		next.CreatedAt = existing.GetCreatedAt().CloneVT()
 	}
-	if existing.GetLastStatus() != nil {
+	if existing.GetLastStatus().SizeVT() != 0 {
 		next.LastStatus = existing.GetLastStatus().CloneVT()
 	}
 	if existing.GetUpdateState() != s4wave_device.DeviceUpdateState_DEVICE_UPDATE_STATE_UNKNOWN {

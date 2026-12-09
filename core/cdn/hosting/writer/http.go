@@ -66,7 +66,7 @@ func (w *Writer) serveState(rw http.ResponseWriter, r *http.Request) {
 		},
 		Checkpoint: root.GetCheckpoint(),
 	}
-	if root.GetCheckpoint() != nil {
+	if root.GetCheckpoint().SizeVT() != 0 {
 		inner, err := root.GetCheckpoint().UnmarshalInner()
 		if err != nil {
 			writeResult(rw, nil, err)
@@ -137,7 +137,7 @@ func (w *Writer) serveCheckpoint(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if req.GetCheckpoint() == nil {
+	if req.GetCheckpoint().SizeVT() == 0 {
 		writeError(rw, http.StatusBadRequest, "bad_request", "a checkpoint is required")
 		return
 	}

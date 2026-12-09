@@ -232,12 +232,8 @@ func (o *forgeWorldObserver) watchExecution(executionKey string) {
 			}
 
 			// Log a state change and finish the watch.
-			claimID := ""
-			epoch := uint64(0)
-			if claim := execution.GetClaim(); claim != nil {
-				claimID = claim.GetClaimId()
-				epoch = claim.GetEpoch()
-			}
+			claimID := execution.GetClaim().GetClaimId()
+			epoch := execution.GetClaim().GetEpoch()
 			state := execution.GetExecutionState()
 			peerID := execution.GetPeerId()
 			if !seen || state != lastState || claimID != lastClaimID || epoch != lastEpoch || peerID != lastPeerID {

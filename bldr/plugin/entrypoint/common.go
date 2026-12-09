@@ -188,7 +188,7 @@ func ExecutePluginEntrypoint(
 	// Controller errors interrupt the entrypoint through errCh.
 
 	// Hosts without storage omit the volume capability.
-	if hostVolumeInfo := pluginInfo.GetHostVolumeInfo(); hostVolumeInfo != nil {
+	if hostVolumeInfo := pluginInfo.GetHostVolumeInfo(); hostVolumeInfo.SizeVT() != 0 {
 		hostVolumeController := volume_rpc_client.NewProxyVolumeControllerWithClient(
 			b,
 			le,

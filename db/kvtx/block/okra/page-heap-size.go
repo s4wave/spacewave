@@ -62,7 +62,7 @@ func blockRefDecodedHeapSize(ref *block.BlockRef) int {
 		return 0
 	}
 	n := blockRefHeapSize
-	if h := ref.GetHash(); h != nil {
+	if h := ref.GetHash(); h.SizeVT() != 0 {
 		n += hashHeapSize + heapBytes(h.GetHash())
 	}
 	return n

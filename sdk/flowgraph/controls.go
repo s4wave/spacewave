@@ -61,7 +61,7 @@ func LookupController(ctx context.Context, ws world.WorldState, objectKey string
 // ControlsObject reports whether node, placed at placements, controls its bound
 // object.
 func ControlsObject(node *FlowgraphNode, placements *FlowgraphPlacements) bool {
-	if node.GetObjectKey() == "" || node.GetStep() != nil || node.GetReads() {
+	if node.GetObjectKey() == "" || node.GetTypeId() == StepNodeTypeID || node.GetReads() {
 		return false
 	}
 	if node.GetRequirements() != nil {
@@ -187,7 +187,7 @@ func syncControls(ctx context.Context, ws world.WorldState, key string, previous
 // then taken by another node does not run beside that node.
 func CheckControl(ctx context.Context, ws world.WorldState, graphKey, nodeID string, node *FlowgraphNode) error {
 	// A placed standing node controls the object it binds, unless it reads it.
-	if node.GetObjectKey() == "" || node.GetStep() != nil || node.GetReads() {
+	if node.GetObjectKey() == "" || node.GetTypeId() == StepNodeTypeID || node.GetReads() {
 		return nil
 	}
 

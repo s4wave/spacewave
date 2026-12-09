@@ -130,7 +130,7 @@ func (t *pluginInstance) setManifestCopyStatus(
 
 	// Publish one immutable snapshot of identity and observed progress.
 	var ref string
-	if manifestSnapshot != nil && manifestSnapshot.GetManifestRef() != nil {
+	if manifestSnapshot.GetManifestRef().SizeVT() != 0 {
 		ref = manifestSnapshot.GetManifestRef().MarshalString()
 	}
 	status := &manifestCopyStatus{
@@ -260,8 +260,7 @@ func (t *pluginInstance) execDownloadManifest(
 
 	// Ignore absent requests and configured exclusions without touching storage.
 	if t.c.conf.GetDisableCopyManifest() ||
-		manifestSnapshot == nil ||
-		manifestSnapshot.GetManifestRef() == nil ||
+		manifestSnapshot.GetManifestRef().SizeVT() == 0 ||
 		t.classifyManifestCopy(manifestSnapshot) == manifestCopyClassSuppressed {
 		return nil
 	}

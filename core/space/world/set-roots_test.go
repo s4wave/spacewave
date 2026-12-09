@@ -96,7 +96,7 @@ func storedTxs(ctx context.Context, t *testing.T, so sobject.SharedObject) []*wo
 			continue
 		}
 		op := &space_world.WorldOp{}
-		if op.UnmarshalVT(data) != nil || op.GetApplyTxOp().GetTx() == nil {
+		if op.UnmarshalVT(data) != nil || op.GetApplyTxOp().GetTx().SizeVT() == 0 {
 			continue
 		}
 		txs = append(txs, op.GetApplyTxOp().GetTx())

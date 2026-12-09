@@ -642,7 +642,7 @@ func TestSyncStatusShowsHeldStore(t *testing.T) {
 
 	// The held state clears once the store holds nothing back.
 	telemetry.SetCorruptDirty("store", 0, time.Time{}, false)
-	if held := project().GetBlockStores()[0].GetHeld(); held != nil {
+	if held := project().GetBlockStores()[0].GetHeld(); held.SizeVT() != 0 {
 		t.Fatalf("held after the store cleared = %v; want unset", held)
 	}
 }

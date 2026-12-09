@@ -78,7 +78,7 @@ func (t *TxRetry) ExecuteTx(
 	// accepted solely to make replay of the same retry idempotent below.
 	switch root.GetTaskState() {
 	case forge_task.State_TaskState_COMPLETE:
-		if root.GetResult() == nil || root.GetResult().GetSuccess() {
+		if root.GetResult().IsEmpty() || root.GetResult().GetSuccess() {
 			return world.NewOpRefusedError(errors.New("task did not fail"))
 		}
 	case forge_task.State_TaskState_PENDING:
@@ -104,7 +104,7 @@ func (t *TxRetry) ExecuteTx(
 	if predecessor.GetPassState() != forge_pass.State_PassState_COMPLETE {
 		return world.NewOpRefusedError(errors.Errorf("pass %d is not terminal", expectedNonce))
 	}
-	if predecessor.GetResult() == nil || predecessor.GetResult().GetSuccess() {
+	if predecessor.GetResult().IsEmpty() || predecessor.GetResult().GetSuccess() {
 		return world.NewOpRefusedError(errors.Errorf("pass %d did not fail", expectedNonce))
 	}
 

@@ -105,7 +105,7 @@ func depsState(deps *api.PublicationDeps, mark uploadWatermark) obligationState 
 // when p holds no aggregate work.
 func publicationToLanes(p *api.PendingSOPublication, next func() uint64) *api.PendingSOPublication {
 	// Keep a publication with no aggregate work as it is.
-	if p == nil || (p.GetCheckpoint() == nil && len(p.GetOperations()) == 0 && len(p.GetControl()) == 0) {
+	if p == nil || (p.GetCheckpoint().SizeVT() == 0 && len(p.GetOperations()) == 0 && len(p.GetControl()) == 0) {
 		return p
 	}
 
@@ -121,7 +121,7 @@ func publicationToLanes(p *api.PendingSOPublication, next func() uint64) *api.Pe
 			Control:    cloneVTSlice(p.GetControl()),
 		})
 	}
-	if p.GetCheckpoint() != nil && lanes.GetCheckpoint() == nil {
+	if p.GetCheckpoint().SizeVT() != 0 && lanes.GetCheckpoint().SizeVT() == 0 {
 		lanes.Checkpoint = &api.PublicationCheckpoint{Id: next(), Checkpoint: p.GetCheckpoint().CloneVT()}
 	}
 	return &api.PendingSOPublication{FirstPendingUnixMilli: p.GetFirstPendingUnixMilli(), Lanes: lanes}
@@ -151,7 +151,7 @@ func publicationFromLanes(p *api.PendingSOPublication) *api.PendingSOPublication
 	if out.Checkpoint == nil {
 		out.Checkpoint = lanes.GetCheckpoint().GetCheckpoint().CloneVT()
 	}
-	if out.Checkpoint == nil && len(out.Operations) == 0 && len(out.Control) == 0 {
+	if out.Checkpoint.SizeVT() == 0 && len(out.Operations) == 0 && len(out.Control) == 0 {
 		return nil
 	}
 	return out
@@ -168,7 +168,7 @@ func maxLaneID(lanes *api.PublicationLanes) uint64 {
 
 // lanesEmpty reports whether lanes hold no obligation.
 func lanesEmpty(lanes *api.PublicationLanes) bool {
-	return lanes.GetCheckpoint() == nil && len(lanes.GetBatches()) == 0
+	return lanes.GetCheckpoint().SizeVT() == 0 && len(lanes.GetBatches()) == 0
 }
 
 // supersedeCovered removes from lanes the operations that checkpoint covers,
@@ -284,7 +284,7 @@ func (h *cloudSOHost) resolveDeps(ctx context.Context, lanes *api.PublicationLan
 			}
 		}
 	}
-	if ck := lanes.GetCheckpoint(); ck != nil {
+	if ck := lanes.GetCheckpoint(); ck.SizeVT() != 0 {
 		visit(ck.GetId(), ck.GetDeps())
 	}
 	for _, batch := range lanes.GetBatches() {
@@ -300,7 +300,7 @@ func (h *cloudSOHost) resolveDeps(ctx context.Context, lanes *api.PublicationLan
 
 	// Store the derived fence, then apply it to the captured lanes.
 	derive := func(lanes *api.PublicationLanes) error {
-		if ck := lanes.GetCheckpoint(); ck != nil {
+		if ck := lanes.GetCheckpoint(); ck.SizeVT() != 0 {
 			if _, ok := stale[ck.GetId()]; ok {
 				ck.Deps = derived.deps()
 			}
@@ -406,7 +406,7 @@ func (h *cloudSOHost) updateLanes(ctx context.Context, sentAt time.Time, fn func
 		return sobject.ErrConfigHistoryUnavailable
 	}
 	pending := cache.GetPendingPublication()
-	if pending.GetLanes() == nil {
+	if pending.GetLanes().SizeVT() == 0 {
 		return nil
 	}
 

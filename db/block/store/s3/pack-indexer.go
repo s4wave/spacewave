@@ -231,7 +231,7 @@ func (s *PackStore) ConfirmDurable(ctx context.Context, refs []*block.BlockRef) 
 	// Confirm each block from its row.
 	keys := make([][]byte, len(refs))
 	for i, ref := range refs {
-		if h := ref.GetHash(); h != nil {
+		if h := ref.GetHash(); h.SizeVT() != 0 {
 			keys[i] = packfile.BlockKey(h)
 		}
 	}

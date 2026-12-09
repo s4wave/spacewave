@@ -84,7 +84,7 @@ func (c *Collector) unfreeable(state *LivenessState) FlipHold {
 		return FlipHoldAdoption
 	case c.opts.Now().UnixMilli()-state.GetAdoptAtUnixMilli() < c.opts.Grace.Milliseconds():
 		return FlipHoldGrace
-	case state.GetRelease() != nil:
+	case state.GetRelease().SizeVT() != 0:
 		return FlipHoldRelease
 	case state.Reviving():
 		return FlipHoldRevive

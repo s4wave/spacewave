@@ -16,7 +16,7 @@ const ConfigID = ControllerID
 // declared outputs.
 func (c *Config) Validate() error {
 	// Validate the embedded SandboxSpec.
-	if c == nil || c.GetSpec() == nil {
+	if c == nil || c.GetSpec().SizeVT() == 0 {
 		return errors.New("sandbox config spec is required")
 	}
 	if err := c.GetSpec().Validate(); err != nil {

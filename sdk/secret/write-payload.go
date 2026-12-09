@@ -18,7 +18,7 @@ func WriteSecretPayloadForPeer(ctx context.Context, b bus.Bus, secret *Secret, e
 	if _, err := peer.IDB58Decode(writerPeerID); err != nil {
 		return err
 	}
-	if secret == nil || secret.GetRef() == nil {
+	if secret.GetRef().SizeVT() == 0 {
 		return ErrMissingSecretRef
 	}
 	if expectedKind != "" && secret.GetKind() != expectedKind {

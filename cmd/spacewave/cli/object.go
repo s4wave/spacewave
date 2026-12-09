@@ -259,10 +259,8 @@ func buildObjectInfoCommand(statePath *string, sessionIdx *uint, spaceID *string
 						if bucketID := rootRef.GetBucketId(); bucketID != "" {
 							fields = append(fields, [2]string{"Bucket", bucketID})
 						}
-						if blockRef := rootRef.GetRootRef(); blockRef != nil {
-							if h := blockRef.GetHash(); h != nil && len(h.GetHash()) > 0 {
-								fields = append(fields, [2]string{"Hash", h.GetHashType().String() + " (" + strconv.Itoa(len(h.GetHash())) + " bytes)"})
-							}
+						if h := rootRef.GetRootRef().GetHash(); len(h.GetHash()) > 0 {
+							fields = append(fields, [2]string{"Hash", h.GetHashType().String() + " (" + strconv.Itoa(len(h.GetHash())) + " bytes)"})
 						}
 					}
 				}

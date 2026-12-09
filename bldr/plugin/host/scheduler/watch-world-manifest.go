@@ -562,8 +562,8 @@ func manifestSelectionInputFingerprint(
 		} else {
 			writeField("<nil>")
 		}
-		if candidate.Manifest != nil && candidate.Manifest.GetMeta() != nil {
-			writeField(candidate.Manifest.GetMeta().MarshalB58())
+		if meta := candidate.Manifest.GetMeta(); meta.SizeVT() != 0 {
+			writeField(meta.MarshalB58())
 		} else {
 			writeField("<nil>")
 		}
@@ -644,7 +644,7 @@ func addManifestSelectionFields(
 	} else {
 		fields[prefix+"-manifest-ref"] = ref.MarshalB58()
 	}
-	if manifest.GetManifest() == nil || manifest.GetManifest().GetMeta() == nil {
+	if manifest.GetManifest().GetMeta().SizeVT() == 0 {
 		return
 	}
 	fields[prefix+"-manifest-rev"] = manifest.GetManifest().GetMeta().GetRev()

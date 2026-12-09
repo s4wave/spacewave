@@ -191,10 +191,7 @@ func (r *SqlWorkbenchResource) SetLayout(
 	// Replace the workbench tabs and copy the requested layout preferences.
 	next := workbench.CloneVT()
 	next.OpenTabs = tabs
-	next.Layout = nil
-	if req.GetLayout() != nil {
-		next.Layout = req.GetLayout().CloneVT()
-	}
+	next.Layout = req.GetLayout().CloneVT()
 
 	// Persist the workbench with the replacement layout.
 	if err := r.commitWorkbenchRoot(ctx, next); err != nil {

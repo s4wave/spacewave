@@ -22,7 +22,7 @@ func (s *CanvasStorage) DecodedBlockCacheTypeKey() string {
 
 // Validate checks the Canvas node index.
 func (s *CanvasStorage) Validate() error {
-	if s.GetNodes() == nil {
+	if s.GetNodes().SizeVT() == 0 {
 		return errors.New("Canvas storage node index is missing")
 	}
 	return s.GetNodes().Validate()
@@ -54,14 +54,20 @@ func (s *CanvasStorage) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	if id != 1 {
 		return nil
 	}
+	return canvasNodesSubBlockCtor(&s.Nodes)
+}
+
+func canvasNodesSubBlockCtor(r **block_kvtx.KeyValueStore) block.SubBlockCtor {
 	return func(create bool) block.SubBlock {
-		if s.Nodes == nil && create {
-			s.Nodes = block_kvtx.NewKeyValueStoreForWorkload(block_kvtx.WorkloadClassWriteChurn)
+		v := *r
+		if v == nil {
+			if !create {
+				return nil
+			}
+			v = block_kvtx.NewKeyValueStoreForWorkload(block_kvtx.WorkloadClassWriteChurn)
+			*r = v
 		}
-		if s.Nodes == nil {
-			return nil
-		}
-		return s.Nodes
+		return v
 	}
 }
 

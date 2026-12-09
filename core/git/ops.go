@@ -17,7 +17,7 @@ func (o *CreateGitRepoWizardOp) Validate() error {
 		return errors.Wrap(world.ErrEmptyObjectKey, "object_key")
 	}
 	if o.GetClone() {
-		if o.GetCloneOpts() == nil {
+		if o.GetCloneOpts().SizeVT() == 0 {
 			return errors.New("clone_opts required when clone is true")
 		}
 		if err := o.GetCloneOpts().Validate(); err != nil {

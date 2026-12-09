@@ -70,7 +70,7 @@ func (t *TxCreateExecSpecs) ExecuteTx(
 	if t.IsEmpty() {
 		return nil
 	}
-	if placement := root.GetPlacement(); placement != nil {
+	if placement := root.GetPlacement(); placement.SizeVT() != 0 {
 		specs := t.GetExecSpecs()
 		if len(specs) != 1 || specs[0].GetPeerId() != placement.GetPeerId() {
 			return world.NewOpRefusedError(errors.New("placed pass requires one Execution on its selected peer"))

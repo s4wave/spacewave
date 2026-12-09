@@ -63,7 +63,7 @@ func (o *PutSceneLayerOp) Validate() error {
 	if len(o.GetObjectKey()) == 0 {
 		return world.ErrEmptyObjectKey
 	}
-	if o.GetLayer() == nil {
+	if o.GetLayer().SizeVT() == 0 {
 		return errors.New("scene layer is empty")
 	}
 	return o.GetLayer().Validate()
@@ -134,7 +134,7 @@ func (o *PlaceSpatialFrameOp) Validate() error {
 	if err := o.GetTransform().Validate(); err != nil {
 		return err
 	}
-	if live := o.GetLivePose(); live != nil {
+	if live := o.GetLivePose(); live.SizeVT() != 0 {
 		if err := live.Validate(); err != nil {
 			return err
 		}
@@ -198,7 +198,7 @@ func (o *PlaceSpatialFrameOp) ApplyWorldOp(
 	}
 
 	// Index a live frame under its Flowgraph for the node that moves it.
-	if live := o.GetLivePose(); live != nil {
+	if live := o.GetLivePose(); live.SizeVT() != 0 {
 		if err := ws.SetGraphQuad(ctx, world.NewGraphQuadWithKeys(
 			o.GetFrameKey(), PredSpatialLive.String(), live.GetFlowgraphKey(), "",
 		)); err != nil {
@@ -247,7 +247,7 @@ func (o *AnchorSpatialFrameOp) Validate() error {
 	if len(o.GetFrameKey()) == 0 {
 		return errors.Wrap(world.ErrEmptyObjectKey, "spatial frame")
 	}
-	if o.GetAnchor() == nil {
+	if o.GetAnchor().SizeVT() == 0 {
 		return nil
 	}
 	return o.GetAnchor().Validate()
@@ -322,7 +322,7 @@ func (o *PinGraphNodeOp) Validate() error {
 	if len(o.GetNodeKey()) == 0 {
 		return errors.Wrap(world.ErrEmptyObjectKey, "graph node")
 	}
-	if o.GetPosition() == nil {
+	if o.GetPosition().SizeVT() == 0 {
 		return nil
 	}
 	return o.GetPosition().Validate()

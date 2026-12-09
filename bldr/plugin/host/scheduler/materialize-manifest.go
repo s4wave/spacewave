@@ -166,7 +166,7 @@ func (c *Controller) materializeManifest(
 		}
 
 		// Retain the latest coalesced statistics.
-		if wireStats := resp.GetStats(); wireStats != nil {
+		if wireStats := resp.GetStats(); wireStats.SizeVT() != 0 {
 			stats = bucket_lookup.ObjectCopyStats{
 				BlocksSeen:         wireStats.GetBlocksSeen(),
 				BlocksCopied:       wireStats.GetBlocksCopied(),
@@ -179,7 +179,7 @@ func (c *Controller) materializeManifest(
 		}
 
 		// Retain the terminal copied root.
-		if resp.GetCopiedRef() != nil {
+		if resp.GetCopiedRef().SizeVT() != 0 {
 			copiedRef = resp.GetCopiedRef()
 		}
 	}

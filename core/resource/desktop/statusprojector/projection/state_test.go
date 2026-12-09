@@ -117,7 +117,7 @@ func TestBuildDesktopRuntimeStateWithoutListener(t *testing.T) {
 	if state.GetHealth() != desktop_runtime.DesktopRuntimeHealth_DESKTOP_RUNTIME_HEALTH_HEALTHY {
 		t.Fatalf("health = %v, want healthy", state.GetHealth())
 	}
-	if state.GetListener() != nil {
+	if state.GetListener().SizeVT() != 0 {
 		t.Fatalf("listener = %v, want none", state.GetListener())
 	}
 

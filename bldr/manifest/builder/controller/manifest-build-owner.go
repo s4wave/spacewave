@@ -95,7 +95,7 @@ func (o *manifestBuildOwner) buildArgs() *bldr_manifest_builder.BuildManifestArg
 	// configuration stays unchanged for concurrent child builders and
 	// startup validation.
 	config := o.builderConfig.CloneVT()
-	if previous := o.prevResult.GetManifest().GetMeta(); previous != nil && previous.GetRev() >= config.GetManifestMeta().GetRev() {
+	if previous := o.prevResult.GetManifest().GetMeta(); previous.SizeVT() != 0 && previous.GetRev() >= config.GetManifestMeta().GetRev() {
 		config.ManifestMeta.Rev = previous.GetRev() + 1
 	}
 

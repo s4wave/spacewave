@@ -462,7 +462,7 @@ func departedWrites(id, departed string, state *sobject.SOState, base **departur
 	// Only a state that no longer lists departed counts.
 	if slices.ContainsFunc(state.GetConfig().GetParticipants(), func(p *sobject.SOParticipantConfig) bool {
 		return p.GetPeerId() == departed
-	}) || state.GetCheckpoint() == nil {
+	}) || state.GetCheckpoint().SizeVT() == 0 {
 		return nil
 	}
 	inner, signers, err := state.GetCheckpoint().Verify(id)

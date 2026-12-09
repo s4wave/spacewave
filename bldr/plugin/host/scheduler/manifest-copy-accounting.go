@@ -130,7 +130,7 @@ func newManifestCopyAccounting(
 
 	// Clone the manifest reference for executable comparison.
 	var manifestRef *bucket.ObjectRef
-	if manifestSnapshot != nil && manifestSnapshot.GetManifestRef() != nil {
+	if manifestSnapshot.GetManifestRef().SizeVT() != 0 {
 		manifestRef = manifestSnapshot.GetManifestRef().Clone()
 	}
 
@@ -241,7 +241,7 @@ func (t *pluginInstance) setManifestCopySelection(
 	manifestSnapshot *bldr_manifest.ManifestSnapshot,
 	sourceBucketID, destinationBucketID string,
 ) *manifestCopyAccounting {
-	if manifestSnapshot == nil || manifestSnapshot.GetManifestRef() == nil {
+	if manifestSnapshot.GetManifestRef().SizeVT() == 0 {
 		t.manifestCopyAccounting.Store(nil)
 		return nil
 	}
@@ -302,7 +302,7 @@ func (t *pluginInstance) manifestCopyAccountingForExecution(
 	if accounting := t.manifestCopyAccounting.Load(); accounting != nil && accounting.sameCandidate(manifestSnapshot) {
 		return accounting
 	}
-	if manifestSnapshot == nil || manifestSnapshot.GetManifestRef() == nil {
+	if manifestSnapshot.GetManifestRef().SizeVT() == 0 {
 		return nil
 	}
 	return t.setManifestCopySelection(

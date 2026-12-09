@@ -103,7 +103,7 @@ func TestBuildSOOperation(t *testing.T) {
 			if (err == nil) != test.ok {
 				t.Fatalf("BuildSOOperation error %v; want ok %v", err, test.ok)
 			}
-			if test.ok && (len(op.GetInner()) == 0 || op.GetSignature() == nil) {
+			if test.ok && (len(op.GetInner()) == 0 || op.GetSignature().SizeVT() == 0) {
 				t.Fatal("built an operation without a body or signature")
 			}
 		})

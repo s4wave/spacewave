@@ -797,13 +797,10 @@ func printSpaceState(
 
 	// List configured plugins once the Space settings are ready.
 	if state.GetReady() {
-		if settings := state.GetSettings(); settings != nil {
-			plugins := settings.GetPluginIds()
-			if len(plugins) > 0 {
-				w.WriteString("\nPlugins (" + strconv.Itoa(len(plugins)) + ")\n")
-				for _, pid := range plugins {
-					w.WriteString("  " + pid + "\n")
-				}
+		if plugins := state.GetSettings().GetPluginIds(); len(plugins) > 0 {
+			w.WriteString("\nPlugins (" + strconv.Itoa(len(plugins)) + ")\n")
+			for _, pid := range plugins {
+				w.WriteString("  " + pid + "\n")
 			}
 		}
 	}

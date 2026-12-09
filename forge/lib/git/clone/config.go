@@ -29,7 +29,7 @@ func (c *Config) Validate() error {
 
 	// Validate the worktree created from the repository snapshot, if any. A
 	// clone without one holds only the repository.
-	if wt := c.GetWorktreeOpts(); wt != nil {
+	if wt := c.GetWorktreeOpts(); wt.SizeVT() != 0 {
 		if err := wt.Validate(); err != nil {
 			return errors.Wrap(err, "worktree_opts")
 		}

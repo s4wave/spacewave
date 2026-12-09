@@ -269,7 +269,7 @@ func TestDaemonUpdateWaitAndRestartNow(t *testing.T) {
 	if !ctrl.setAcceptedDaemonUpdateError(selected, "handoff failed") {
 		t.Fatal("accepted failure was not recorded")
 	}
-	if ctrl.launcherInfoCtr.GetValue().GetDaemonUpdateWait() != nil {
+	if ctrl.launcherInfoCtr.GetValue().GetDaemonUpdateWait().SizeVT() != 0 {
 		t.Fatal("failed update kept its wait state")
 	}
 }

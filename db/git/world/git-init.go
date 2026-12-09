@@ -45,7 +45,7 @@ func (o *GitInitOp) Validate() error {
 			return errors.Wrap(err, "repo_ref")
 		}
 	}
-	if !o.GetDisableCheckout() && o.GetCreateWorktree() != nil {
+	if !o.GetDisableCheckout() && o.GetCreateWorktree().SizeVT() != 0 {
 		if err := o.GetCreateWorktree().Validate(); err != nil {
 			return errors.Wrap(err, "create_worktree")
 		}

@@ -211,7 +211,7 @@ func ReadSODepartingPeers(ctx context.Context, host *SOHost, head []byte) ([]str
 
 // isSODepartureTransfer reports whether entry is a transfer that carries a departure.
 func isSODepartureTransfer(entry *SOConfigChange) bool {
-	return entry.GetChangeType() == SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_TRANSFER_OWNERSHIP && entry.GetLeaveRequest() != nil
+	return entry.GetChangeType() == SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_TRANSFER_OWNERSHIP && entry.GetLeaveRequest().SizeVT() != 0
 }
 
 // selectSOSuccessor returns the remaining participant with the highest role,

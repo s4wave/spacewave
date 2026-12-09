@@ -102,7 +102,7 @@ func TestDaemonApplyingSelectionSurvivesReleaseRefresh(t *testing.T) {
 		t.Fatalf("later daemon selection did not stage after failure: %v", state)
 	}
 	ctrl.clearDaemonUpdateState()
-	if ctrl.launcherInfoCtr.GetValue().GetDaemonUpdateState() != nil {
+	if ctrl.launcherInfoCtr.GetValue().GetDaemonUpdateState().SizeVT() != 0 {
 		t.Fatal("clear retained a staged daemon selection after failure")
 	}
 }
@@ -452,7 +452,7 @@ func TestRefreshReleaseMetadataStatusStagesWithoutR2Media(t *testing.T) {
 	if err := ctrl.refreshReleaseMetadataStatus(ctx, ctrl.launcherInfoCtr.GetValue().GetDistConfig()); err != nil {
 		t.Fatal(err)
 	}
-	if ctrl.launcherInfoCtr.GetValue().GetDaemonUpdateState() != nil {
+	if ctrl.launcherInfoCtr.GetValue().GetDaemonUpdateState().SizeVT() != 0 {
 		t.Fatal("offered matching daemon bytes as an update")
 	}
 	if ctrl.launcherInfoCtr.GetValue().GetUpdateState().GetPhase() != spacewave_launcher.UpdatePhase_UPDATE_PHASE_STAGED {
@@ -481,7 +481,7 @@ func TestRefreshReleaseMetadataStatusStagesWithoutR2Media(t *testing.T) {
 	if err := ctrl.refreshReleaseMetadataStatus(ctx, ctrl.launcherInfoCtr.GetValue().GetDistConfig()); err != nil {
 		t.Fatal(err)
 	}
-	if ctrl.launcherInfoCtr.GetValue().GetDaemonUpdateState() != nil {
+	if ctrl.launcherInfoCtr.GetValue().GetDaemonUpdateState().SizeVT() != 0 {
 		t.Fatal("offered a daemon update without the host executable")
 	}
 	if ctrl.launcherInfoCtr.GetValue().GetUpdateState().GetPhase() != spacewave_launcher.UpdatePhase_UPDATE_PHASE_STAGED {
@@ -493,7 +493,7 @@ func TestRefreshReleaseMetadataStatusStagesWithoutR2Media(t *testing.T) {
 	if err := ctrl.refreshReleaseMetadataStatus(ctx, ctrl.launcherInfoCtr.GetValue().GetDistConfig()); err != nil {
 		t.Fatal(err)
 	}
-	if ctrl.launcherInfoCtr.GetValue().GetDaemonUpdateState() == nil {
+	if ctrl.launcherInfoCtr.GetValue().GetDaemonUpdateState().SizeVT() == 0 {
 		t.Fatal("host executable with different bytes offered no daemon update")
 	}
 
@@ -530,7 +530,7 @@ func TestRefreshReleaseMetadataStatusStagesWithoutR2Media(t *testing.T) {
 	if err := ctrl.refreshReleaseMetadataStatus(ctx, ctrl.launcherInfoCtr.GetValue().GetDistConfig()); err != nil {
 		t.Fatal(err)
 	}
-	if ctrl.launcherInfoCtr.GetValue().GetDaemonUpdateState() != nil {
+	if ctrl.launcherInfoCtr.GetValue().GetDaemonUpdateState().SizeVT() != 0 {
 		t.Fatal("offered matching app bundle daemon bytes as an update")
 	}
 }

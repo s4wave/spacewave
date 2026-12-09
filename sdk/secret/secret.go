@@ -124,7 +124,7 @@ func (r *SecretResource) WatchState(
 	if err != nil {
 		return err
 	}
-	if secret.GetRef() == nil {
+	if secret.GetRef().SizeVT() == 0 {
 		return ErrMissingSecretRef
 	}
 
@@ -181,7 +181,7 @@ func StoreSecretPayload(ctx context.Context, b bus.Bus, ref *sobject.SharedObjec
 // ReadSecretPayload reads the nested SharedObject payload for a granted caller.
 func ReadSecretPayload(ctx context.Context, b bus.Bus, secret *Secret) (*SecretPayload, error) {
 	// Mount the granted Secret payload and release its SharedObject reference.
-	if secret == nil || secret.GetRef() == nil {
+	if secret.GetRef().SizeVT() == 0 {
 		return nil, ErrMissingSecretRef
 	}
 	so, soRef, err := sobject.ExMountSharedObject(ctx, b, secret.GetRef(), false, nil)
@@ -456,7 +456,7 @@ func mountSecretInviteHost(
 	secret *Secret,
 ) (sobject.SharedObject, func(), error) {
 	// Require the Secret to reference its nested SharedObject.
-	if secret == nil || secret.GetRef() == nil {
+	if secret.GetRef().SizeVT() == 0 {
 		return nil, nil, ErrMissingSecretRef
 	}
 	so, soRef, err := sobject.ExMountSharedObject(ctx, b, secret.GetRef(), false, nil)

@@ -195,7 +195,7 @@ func replacePacks(packs []*packfile.PackfileEntry, c *Commit) ([]*packfile.Packf
 // every signer of root's.
 func CheckCheckpointFollows(root *cdn.CdnRootPointer, next *sobject.SOCheckpoint, signer string) error {
 	// A Space of packs alone has no recorded checkpoint to follow.
-	if root.GetCheckpoint() == nil {
+	if root.GetCheckpoint().SizeVT() == 0 {
 		return errors.Wrap(ErrCheckpointStale, "the Space holds no checkpoint")
 	}
 

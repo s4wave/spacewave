@@ -164,7 +164,7 @@ func TestCloudPublicationSurvivesRestart(t *testing.T) {
 		t.Fatal("flush did not acknowledge exactly one coalesced checkpoint")
 	}
 	cache, err = account.loadVerifiedSOStateCache(t.Context(), testSharedObjectID)
-	if err != nil || cache.GetPendingPublication() != nil {
+	if err != nil || cache.GetPendingPublication().SizeVT() != 0 {
 		t.Fatalf("acknowledgment was not durable: %v", err)
 	}
 }
@@ -535,14 +535,14 @@ func TestCloudPublicationLanesMigrateAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	lanes = host.pending.GetLanes()
-	if len(lanes.GetBatches()) != 1 || len(lanes.GetBatches()[0].GetOperations()) != 2 || lanes.GetCheckpoint() == nil {
+	if len(lanes.GetBatches()) != 1 || len(lanes.GetBatches()[0].GetOperations()) != 2 || lanes.GetCheckpoint().SizeVT() == 0 {
 		t.Fatalf("lagging cloud snapshot dropped pending work: %v", lanes)
 	}
 
 	// Switching back keeps both operations and the checkpoint, and a write
 	// on the whole-queue path stores the aggregate with a third operation.
 	mount(false)
-	if host.pending.GetLanes() != nil || len(host.pending.GetOperations()) != 2 || !host.pending.GetCheckpoint().EqualVT(checkpoint) {
+	if host.pending.GetLanes().SizeVT() != 0 || len(host.pending.GetOperations()) != 2 || !host.pending.GetCheckpoint().EqualVT(checkpoint) {
 		t.Fatalf("rollback = %v; want both operations and the checkpoint", host.pending)
 	}
 	if err := writeLocalOperation(t, host, key); err != nil {
@@ -585,7 +585,7 @@ func TestCloudPublicationLanesMigrateAndRestart(t *testing.T) {
 		t.Fatalf("checkpoints = %d, ops = %d, pending = %v; want the checkpoint and one operation post", checkpoints.Load(), ops.Load(), host.pending)
 	}
 	cache, err := account.loadVerifiedSOStateCache(t.Context(), testSharedObjectID)
-	if err != nil || cache.GetPendingPublication() != nil {
+	if err != nil || cache.GetPendingPublication().SizeVT() != 0 {
 		t.Fatalf("acknowledgment was not durable: %v", err)
 	}
 }
@@ -1545,7 +1545,7 @@ func TestConfigChainSyncKeepsPendingPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cache.GetPendingPublication().GetLanes().GetBatches()) != 1 || cache.GetCloudState() == nil || cache.GetCloudSequence() != 7 {
+	if len(cache.GetPendingPublication().GetLanes().GetBatches()) != 1 || cache.GetCloudState().SizeVT() == 0 || cache.GetCloudSequence() != 7 {
 		t.Fatalf("stored cache = %v; want the pending operation and the cloud base kept", cache)
 	}
 	if !bytes.Equal(cache.GetVerifiedConfigChainHash(), head) {

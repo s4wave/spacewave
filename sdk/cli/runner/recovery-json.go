@@ -26,7 +26,7 @@ func writeRecoveryStatusJSON(
 	}
 
 	// Write launcher configuration recovery when reported.
-	if launcher := recovery.GetLauncher(); launcher != nil {
+	if launcher := recovery.GetLauncher(); launcher.SizeVT() != 0 {
 		ms.WriteMoreIf(&f)
 		ms.WriteObjectField("launcher")
 		writeLauncherRecoveryJSON(ms, launcher)
@@ -57,7 +57,7 @@ func writeRecoveryStatusJSON(
 	ms.WriteArrayEnd()
 
 	// Write browser boot recovery when reported.
-	if boot := recovery.GetBoot(); boot != nil {
+	if boot := recovery.GetBoot(); boot.SizeVT() != 0 {
 		ms.WriteMoreIf(&f)
 		ms.WriteObjectField("boot")
 		ms.WriteObjectStart()
@@ -69,7 +69,7 @@ func writeRecoveryStatusJSON(
 	}
 
 	// Write runtime asset recovery when reported.
-	if asset := recovery.GetRuntimeAsset(); asset != nil {
+	if asset := recovery.GetRuntimeAsset(); asset.SizeVT() != 0 {
 		// Write the runtime asset path and HTTP response status.
 		ms.WriteMoreIf(&f)
 		ms.WriteObjectField("runtimeAsset")

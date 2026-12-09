@@ -238,7 +238,7 @@ func TestSyncToUnixfsBatch_MetricExistingFileRewrite(t *testing.T) {
 func rangeRefStrings(ranges []*file.Range) []string {
 	refs := make([]string, 0, len(ranges))
 	for _, rng := range ranges {
-		if rng.GetRef() != nil {
+		if !rng.GetRef().GetEmpty() {
 			refs = append(refs, rng.GetRef().MarshalString())
 		}
 	}

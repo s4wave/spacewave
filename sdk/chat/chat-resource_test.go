@@ -251,7 +251,7 @@ func TestChatResourceGetMessageValidatesChannelKey(t *testing.T) {
 
 	// Report a missing message as an unset result and reject a foreign-channel key.
 	missing, err := resource.GetMessage(ctx, &spacewave_chat_rpc.GetMessageRequest{MessageKey: GeneralChannelKey + "/message/missing"})
-	if err != nil || missing.GetMessage() != nil {
+	if err != nil || missing.GetMessage().SizeVT() != 0 {
 		t.Fatalf("GetMessage missing = %v, %v; want unset message", missing, err)
 	}
 	_, err = resource.GetMessage(ctx, &spacewave_chat_rpc.GetMessageRequest{MessageKey: "other/message/0"})

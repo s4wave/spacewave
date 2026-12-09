@@ -212,7 +212,7 @@ func (a *ProviderAccount) repairOrganizationRootSharedObject(
 	if err != nil {
 		return err
 	}
-	if state.GetCheckpoint() != nil {
+	if state.GetCheckpoint().SizeVT() != 0 {
 		return a.repairStandaloneSharedObject(ctx, cli, orgID)
 	}
 
@@ -240,7 +240,7 @@ func (a *ProviderAccount) repairStandaloneSharedObject(
 	if err != nil {
 		return err
 	}
-	if state.GetCheckpoint() == nil {
+	if state.GetCheckpoint().SizeVT() == 0 {
 		return a.reseedEmptySharedObject(ctx, cli, sharedObjectID)
 	}
 

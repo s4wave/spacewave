@@ -53,7 +53,10 @@ func (s *FSSymlink) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	switch id {
 	case 1:
 		return func(create bool) block.SubBlock {
-			if s.TargetPath == nil && create {
+			if !create {
+				return s.TargetPath
+			}
+			if s.TargetPath == nil {
 				s.TargetPath = &FSPath{}
 			}
 			return s.TargetPath

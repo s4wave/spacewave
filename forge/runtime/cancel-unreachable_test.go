@@ -62,8 +62,8 @@ func TestCancelWhileUncertainHoldsDebitUntilCleanupOrExpiry(t *testing.T) {
 	if loaded.State != ReservationState_RESERVATION_STATE_PENDING_STOP {
 		t.Fatalf("cancel while unreachable must leave a durable pending-stop: %+v", loaded)
 	}
-	if loaded.Cleanup != nil && (loaded.Cleanup.RuntimeStopped || loaded.Cleanup.CapacityReleased) {
-		t.Fatalf("unconfirmed cancel must not record release facts: %+v", loaded.Cleanup)
+	if loaded.GetCleanup().GetRuntimeStopped() || loaded.GetCleanup().GetCapacityReleased() {
+		t.Fatalf("unconfirmed cancel must not record release facts: %+v", loaded.GetCleanup())
 	}
 
 	// Read the Worker capacity and check its reserved totals or lifecycle state.

@@ -67,7 +67,7 @@ func (c *sessionSharedObjectMountController) HandleDirective(
 		return nil, nil
 	}
 	ref := dir.MountSharedObjectRef()
-	if ref == nil || ref.GetProviderResourceRef() == nil {
+	if ref.GetProviderResourceRef().SizeVT() == 0 {
 		return nil, nil
 	}
 	providerRef := ref.GetProviderResourceRef()

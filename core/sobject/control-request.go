@@ -103,7 +103,7 @@ func (s *SOState) sealControlRecord(agreed []byte) ([]byte, error) {
 	if err := entry.UnmarshalVT(agreed); err != nil {
 		return nil, err
 	}
-	if entry.GetConfig() == nil {
+	if entry.GetConfig().SizeVT() == 0 {
 		return nil, errors.New("control record has no config")
 	}
 

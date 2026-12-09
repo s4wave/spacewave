@@ -140,7 +140,7 @@ func ExecutionCustody(execution *Execution, placement *forge_worker.Placement) (
 	if resolved.GetPeerId() == "" {
 		resolved.PeerId = execution.GetPeerId()
 	}
-	if current := execution.GetPlacement(); current != nil {
+	if current := execution.GetPlacement(); current.SizeVT() != 0 {
 		return resolved, current.EqualVT(resolved), false
 	}
 	return resolved, false, !execution.IsComplete()
@@ -194,7 +194,7 @@ func UnmarshalExecution(ctx context.Context, bcs *block.Cursor) (*Execution, err
 // Validate performs cursory checks of the execution object.
 func (e *Execution) Validate() error {
 	// Require the Execution peer to match its placement.
-	if p := e.GetPlacement(); p != nil {
+	if p := e.GetPlacement(); p.SizeVT() != 0 {
 		if err := p.Validate(); err != nil {
 			return errors.Wrap(err, "placement")
 		}
@@ -213,7 +213,7 @@ func (e *Execution) Validate() error {
 	if err := e.GetTimestamp().Validate(false); err != nil {
 		return err
 	}
-	if claim := e.GetClaim(); claim != nil {
+	if claim := e.GetClaim(); claim.SizeVT() != 0 {
 		if err := claim.Validate(); err != nil {
 			return errors.Wrap(err, "claim")
 		}

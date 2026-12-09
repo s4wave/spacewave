@@ -32,7 +32,7 @@ func EnvelopeMessageKey(channelKey, envelopeID string) (string, error) {
 // sendMessageKey returns the key a send request reserves: its envelope's key, or its
 // sender-scoped transaction key. A request with neither has no identity yet.
 func sendMessageKey(channelKey, senderPeerID string, req *spacewave_chat_rpc.SendMessageRequest) (string, error) {
-	if envelope := req.GetEnvelope(); envelope != nil {
+	if envelope := req.GetEnvelope(); envelope.SizeVT() != 0 {
 		if req.GetTransactionId() != "" {
 			return "", errors.New("chat envelope send cannot also carry a transaction ID")
 		}

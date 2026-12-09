@@ -167,7 +167,7 @@ func (s *Session) MountSharedObject(ctx context.Context, sharedObjectID string) 
 	if err != nil {
 		return nil, err
 	}
-	if health := response.GetHealth(); health != nil {
+	if health := response.GetHealth(); health.SizeVT() != 0 {
 		return nil, sobject.NewSharedObjectHealthError(health, nil)
 	}
 	return response, nil

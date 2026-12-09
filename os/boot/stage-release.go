@@ -206,7 +206,7 @@ func stageBootSetFromStore(
 	// Open UnixFS handles for the accepted and trial image roots.
 	openHandle := func(ref *bucket.ObjectRef) (*unixfs.FSHandle, error) {
 		// Return nil for an absent image ref, else open a read-only handle.
-		if ref == nil || ref.GetRootRef() == nil {
+		if ref.GetRootRef().GetEmpty() {
 			return nil, nil
 		}
 		cs, err := imageCursor(ctx, le, vol, ref)

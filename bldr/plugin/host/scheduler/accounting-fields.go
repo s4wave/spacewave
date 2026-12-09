@@ -22,10 +22,7 @@ func logManifestSnapshotAccountingFields(ctx context.Context, prefix string, man
 		return
 	}
 	logObjectRefAccountingFields(ctx, prefix+"-manifest", manifest.GetManifestRef())
-	if m := manifest.GetManifest(); m != nil {
-		meta := m.GetMeta()
-		logManifestMetaAccountingFields(ctx, prefix, meta)
-	}
+	logManifestMetaAccountingFields(ctx, prefix, manifest.GetManifest().GetMeta())
 }
 
 // logManifestRefAccountingFields logs the accounting fields of a
@@ -47,7 +44,7 @@ func logObjectRefAccountingFields(ctx context.Context, prefix string, ref *bucke
 		return
 	}
 	trace.Log(ctx, prefix+"-ref", ref.MarshalString())
-	if rootRef := ref.GetRootRef(); rootRef != nil {
+	if rootRef := ref.GetRootRef(); !rootRef.GetEmpty() {
 		trace.Log(ctx, prefix+"-root-ref", rootRef.MarshalString())
 	}
 	trace.Log(ctx, prefix+"-bucket-id", ref.GetBucketId())

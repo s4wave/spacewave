@@ -68,7 +68,7 @@ func (e *Job) IsComplete() bool {
 // Validate performs cursory checks of the Job object.
 func (e *Job) Validate() error {
 	// Validate the Job placement when one is present.
-	if placement := e.GetPlacement(); placement != nil {
+	if placement := e.GetPlacement(); placement.SizeVT() != 0 {
 		if err := placement.Validate(); err != nil {
 			return errors.Wrap(err, "placement")
 		}

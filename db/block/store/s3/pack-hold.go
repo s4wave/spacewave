@@ -506,7 +506,7 @@ func (s *PackStore) movedSince(moves uint64) bool {
 // entry from the index, and reports whether any pack is held.
 func (s *PackStore) publishHeld(ctx context.Context, ref *block.BlockRef) (bool, error) {
 	// Find the held pack the key's row names.
-	if s.index == nil || s.index.heldCount.Load() == 0 || ref.GetHash() == nil {
+	if s.index == nil || s.index.heldCount.Load() == 0 || ref.GetEmpty() {
 		return false, nil
 	}
 	id, err := s.index.heldPack(ctx, packfile.BlockKey(ref.GetHash()))

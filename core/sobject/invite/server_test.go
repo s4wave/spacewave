@@ -34,7 +34,7 @@ func TestBuildJoinResponse(t *testing.T) {
 	if len(resp.GetResponderPubkey()) == 0 {
 		t.Fatal("responder_pubkey should not be empty")
 	}
-	if resp.GetSignature() == nil {
+	if resp.GetSignature().SizeVT() == 0 {
 		t.Fatal("signature should not be nil")
 	}
 

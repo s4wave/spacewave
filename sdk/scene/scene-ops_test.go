@@ -191,7 +191,7 @@ func TestPlaceSpatialFrame(t *testing.T) {
 	if _, _, err := ws.ApplyWorldOp(ctx, &AnchorSpatialFrameOp{FrameKey: root}, ""); err != nil {
 		t.Fatalf("clear anchor: %v", err)
 	}
-	if frame, err := ReadSpatialFrame(ctx, ws, root); err != nil || frame.GetAnchor() != nil {
+	if frame, err := ReadSpatialFrame(ctx, ws, root); err != nil || frame.GetAnchor().SizeVT() != 0 {
 		t.Fatalf("cleared root = %v, %v", frame, err)
 	}
 }

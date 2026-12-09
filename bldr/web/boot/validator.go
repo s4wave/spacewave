@@ -377,8 +377,8 @@ func validateBootReportContract(report *BootReport, total uint64) bool {
 		!validOptionalBootReportID(report.GetParentReportId()) || !bootVocabularyContains(bootEntrypoints, report.GetEntrypointId()) ||
 		!bootVocabularyContains(bootMarkLabels, report.GetUsableMark()) || report.GetStartedUnixMicros() <= 0 ||
 		report.GetMonotonicOriginUnixMicros() <= 0 || total > maxBootDurationMicros ||
-		report.GetBuild() == nil || report.GetEnvironment() == nil || report.GetAccounting() == nil ||
-		report.GetPrivacy() == nil || report.GetPrivacy().GetExportPolicyVersion() != 1 {
+		report.GetBuild().SizeVT() == 0 || report.GetEnvironment().SizeVT() == 0 ||
+		report.GetPrivacy().GetExportPolicyVersion() != 1 {
 		return false
 	}
 

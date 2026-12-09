@@ -388,8 +388,8 @@ func (c *Client) openAttachSession() (*attachSession, error) {
 	if ack == nil {
 		return nil, errors.New("expected ack packet")
 	}
-	if ack.GetFailure() != nil {
-		return nil, ack.GetFailure()
+	if failure := ack.GetFailure(); failure.SizeVT() != 0 {
+		return nil, failure
 	}
 
 	// Route each attached resource through its invocation-aware invoker.

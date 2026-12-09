@@ -191,7 +191,7 @@ func (s *configChainScenario) run() {
 		entry := s.propose(chain, heads, 0)
 		var ok bool
 		chain, heads, ok = s.extend("step "+strconv.Itoa(i), chain, heads, entry)
-		if ok && entry.GetMerge() != nil {
+		if ok && entry.GetMerge().SizeVT() != 0 {
 			s.absorbed = append(s.absorbed, s.branch)
 		}
 		s.checkSuffix(heads, chain)
@@ -600,7 +600,7 @@ func (s *configChainScenario) entryJSON(entry *SOConfigChange) *fastjson.Value {
 	v.Set("object", a.NewString(entry.GetSharedObjectId()))
 	v.Set("seqno", a.NewNumberString(strconv.FormatUint(entry.GetConfigSeqno(), 10)))
 	v.Set("config", a.NewNull())
-	if entry.GetConfig() != nil {
+	if entry.GetConfig().SizeVT() != 0 {
 		v.Set("config", projectLeanConfig(entry.GetConfig()).json(a))
 	}
 
@@ -624,7 +624,7 @@ func (s *configChainScenario) entryJSON(entry *SOConfigChange) *fastjson.Value {
 
 	// Project the merge and its branch.
 	v.Set("merge", a.NewNull())
-	if merge := entry.GetMerge(); merge != nil {
+	if merge := entry.GetMerge(); merge.SizeVT() != 0 {
 		m := a.NewObject()
 		m.Set("fork", s.entryJSON(merge.GetFork()))
 		m.Set("branch", s.entriesJSON(merge.GetBranch()))

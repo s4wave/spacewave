@@ -260,7 +260,7 @@ func EvaluateQuorumHealth(
 		QuorumUp:           true,
 		LocalWritesEnabled: true,
 	}
-	if rec := cfg.GetQuorumRecovery(); rec != nil && rec.GetRecoveryPeerId() != "" {
+	if rec := cfg.GetQuorumRecovery(); rec.GetRecoveryPeerId() != "" {
 		snap.HasRecoveryEnvelope = true
 		snap.RecoveryEnvelopeID = rec.GetEnvelopeId()
 		snap.SharesNeeded = rec.GetThreshold() + 1

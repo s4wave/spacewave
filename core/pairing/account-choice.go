@@ -10,7 +10,7 @@ func SameAccount(left, right *AccountOffer) bool {
 
 // ValidateAccounts requires complete, unmodified account descriptions before selection.
 func (c *AccountChoice) ValidateAccounts() error {
-	if c.GetOfferedAccount() == nil {
+	if c.GetOfferedAccount().SizeVT() == 0 {
 		return errors.New("pairing source did not offer an account")
 	}
 	for _, offer := range []*AccountOffer{c.GetOfferedAccount(), c.GetReceivingAccount()} {
@@ -36,11 +36,11 @@ func (c *AccountChoice) Validate() error {
 	case AccountOutcome_AccountOutcome_SIGN_IN_OFFERED:
 		return nil
 	case AccountOutcome_AccountOutcome_SIGN_IN_RECEIVING:
-		if c.GetReceivingAccount() != nil {
+		if c.GetReceivingAccount().SizeVT() != 0 {
 			return nil
 		}
 	case AccountOutcome_AccountOutcome_MERGE_INTO_OFFERED, AccountOutcome_AccountOutcome_MERGE_INTO_RECEIVING:
-		if c.GetReceivingAccount() != nil && !SameAccount(c.GetOfferedAccount(), c.GetReceivingAccount()) {
+		if c.GetReceivingAccount().SizeVT() != 0 && !SameAccount(c.GetOfferedAccount(), c.GetReceivingAccount()) {
 			return nil
 		}
 	}

@@ -142,7 +142,7 @@ func TestVerifiedSOCacheLogWritesDeltas(t *testing.T) {
 	}
 	assertVerifiedCache(t, acc, "so-1", cache)
 	record := readVerifiedRecord(t, store, "so-1")
-	if record.GetPeerState() != nil || record.GetCloudState() != nil {
+	if record.GetPeerState().SizeVT() != 0 || record.GetCloudState().SizeVT() != 0 {
 		t.Fatal("a log write kept a state in the record")
 	}
 

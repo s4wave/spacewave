@@ -221,7 +221,7 @@ func (a *ProviderAccount) loadSelfEnrollmentEntries(
 			return nil, err
 		}
 		entry := &selfEnrollmentEntry{}
-		if config := cache.GetCurrentConfig(); config != nil {
+		if config := cache.GetCurrentConfig(); config.SizeVT() != 0 {
 			entry.config = config
 			entry.keyEpochs = cache.GetKeyEpochs()
 		}
@@ -311,7 +311,7 @@ func (a *ProviderAccount) isSelfEnrollmentExcludedSharedObject(
 ) bool {
 	// Exclude entries without a usable provider resource ref.
 	ref := entry.GetRef()
-	if ref == nil || ref.GetProviderResourceRef() == nil {
+	if ref.GetProviderResourceRef().SizeVT() == 0 {
 		return true
 	}
 

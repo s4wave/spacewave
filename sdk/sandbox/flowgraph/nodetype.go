@@ -94,7 +94,7 @@ func RequirementsFromSpec(
 		RuntimeBackend: s4wave_sandbox.BackendIDFromSpec(spec),
 		Replicas:       replicas,
 	}
-	if cards := spec.GetCapabilities().GetGpuCards(); cards != nil && cards.GetCount() > 0 {
+	if cards := spec.GetCapabilities().GetGpuCards(); cards.GetCount() > 0 {
 		req.Cards = cards.CloneVT()
 	}
 	if len(matchLabels) > 0 {
@@ -132,8 +132,8 @@ func BuildNode(
 	if reqs.GetMemoryBytes() > 0 {
 		params[ParamMemoryBytes] = strconv.FormatUint(reqs.GetMemoryBytes(), 10)
 	}
-	if reqs.GetCards() != nil && reqs.GetCards().GetCount() > 0 {
-		params[ParamCards] = strconv.FormatUint(uint64(reqs.GetCards().GetCount()), 10)
+	if count := reqs.GetCards().GetCount(); count > 0 {
+		params[ParamCards] = strconv.FormatUint(uint64(count), 10)
 	}
 	return &s4wave_flowgraph.FlowgraphNode{
 		TypeId:       NodeTypeID,
@@ -161,10 +161,8 @@ func ValidateNode(node *s4wave_flowgraph.FlowgraphNode) error {
 			return errors.Errorf("unknown sandbox backend %q", backend)
 		}
 	}
-	if reqs := node.GetRequirements(); reqs != nil {
-		if backend := strings.TrimSpace(reqs.GetRuntimeBackend()); backend != "" && !isKnownBackend(backend) {
-			return errors.Errorf("unknown sandbox runtime_backend %q", backend)
-		}
+	if backend := strings.TrimSpace(node.GetRequirements().GetRuntimeBackend()); backend != "" && !isKnownBackend(backend) {
+		return errors.Errorf("unknown sandbox runtime_backend %q", backend)
 	}
 
 	// Validate numeric CPU, memory, and GPU card parameters when present.

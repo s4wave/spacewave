@@ -1020,7 +1020,7 @@ func (r *AccountResource) resolveNewAuthMethodKeypair(
 	req *s4wave_account.AddAuthMethodRequest,
 ) (*session.EntityKeypair, error) {
 	// Use the caller-supplied keypair directly when provided.
-	if kp := req.GetKeypair(); kp != nil {
+	if kp := req.GetKeypair(); kp.SizeVT() != 0 {
 		return kp, nil
 	}
 
@@ -1169,7 +1169,7 @@ func (r *AccountResource) RevokeSession(
 	}
 
 	// Self-revoke path: no credential provided, current session.
-	if req.GetCredential() == nil {
+	if req.GetCredential().SizeVT() == 0 {
 		currentPeerID := cli.GetPeerID().String()
 		if req.GetSessionPeerId() == currentPeerID {
 			if err := cli.SelfRevoke(ctx); err != nil {

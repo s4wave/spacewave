@@ -49,7 +49,7 @@ func (r *SpaceResource) CreateSecret(
 		return nil, errors.New("kind cannot be empty")
 	}
 	ref := r.space.GetSharedObjectRef()
-	if ref == nil || ref.GetProviderResourceRef() == nil {
+	if ref.GetProviderResourceRef().SizeVT() == 0 {
 		return nil, errors.New("space shared object ref is missing")
 	}
 

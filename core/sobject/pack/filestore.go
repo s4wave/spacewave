@@ -191,7 +191,7 @@ func (s *FilePackStore) ReadConfigChanges(_ context.Context, sinceConfigHash []b
 // StageBlock implements PackTarget and also stores locally authored blocks.
 func (s *FilePackStore) StageBlock(_ context.Context, ref *block.BlockRef, blk *block.StoredBlock) error {
 	// Verify the block bytes against ref before encoding to disk.
-	if ref == nil || ref.GetHash() == nil || blk == nil {
+	if ref.GetEmpty() || blk == nil {
 		return errors.New("block ref and data are required")
 	}
 	if err := block.VerifyRead(ref, blk.Data, ""); err != nil {

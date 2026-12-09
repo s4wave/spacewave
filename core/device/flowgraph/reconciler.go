@@ -379,7 +379,7 @@ func (r *Reconciler) compilePlaced(ctx context.Context, reads *world.ReadSet) (m
 // carries a declaration.
 func acceptedForgeWorker(reports []*nodeReport) *s4wave_device.ForgeWorkerDeclaration {
 	for _, report := range reports {
-		if declaration := report.shown.GetWorkerDeclaration(); declaration != nil {
+		if declaration := report.shown.GetWorkerDeclaration(); declaration.SizeVT() != 0 {
 			return declaration
 		}
 	}

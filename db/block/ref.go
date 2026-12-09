@@ -131,7 +131,7 @@ func (b *BlockRef) Validate(allowEmpty bool) error {
 // VerifyData checks the given data matches the block ref.
 // If errDetails is set, wraps the error with the unexpected and expected refs if mismatch.
 func (b *BlockRef) VerifyData(data []byte, errDetails bool) error {
-	if b == nil || b.Hash == nil {
+	if b.GetEmpty() {
 		return ErrEmptyBlockRef
 	}
 
@@ -223,7 +223,7 @@ func (b *BlockRef) MarshalLog() string {
 func (b *BlockRef) ApplyBlockRef(id uint32, ptr *BlockRef) error {
 	switch id {
 	case 1:
-		if h := ptr.GetHash(); h != nil {
+		if h := ptr.GetHash(); h.SizeVT() != 0 {
 			b.Hash = h.Clone()
 		} else {
 			b.Hash = nil

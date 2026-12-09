@@ -287,8 +287,8 @@ func TestWriteStoredRawBlobKeepsReference(t *testing.T) {
 	fh.Close()
 
 	// Verify the large stored blob remains in one file range.
-	if rootFile.GetRootBlob() != nil || len(rootFile.GetRanges()) != 1 {
-		t.Fatalf("root blob = %v, ranges = %d, want one range and no root blob", rootFile.GetRootBlob() != nil, len(rootFile.GetRanges()))
+	if rootFile.GetRootBlob().SizeVT() != 0 || len(rootFile.GetRanges()) != 1 {
+		t.Fatalf("root blob = %v, ranges = %d, want one range and no root blob", rootFile.GetRootBlob().SizeVT() != 0, len(rootFile.GetRanges()))
 	}
 
 	// Publish the file containing the stored blob reference.

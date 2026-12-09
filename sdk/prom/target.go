@@ -109,7 +109,7 @@ func (s *TargetStatus) Stale(meta *TargetMeta, now time.Time) bool {
 // meta. A target without a scrape config only stores samples written to it.
 func CreateTarget(ctx context.Context, ws world.WorldState, key string, meta *TargetMeta) error {
 	// Check and encode the meta.
-	if meta.GetScrape() != nil {
+	if meta.GetScrape().SizeVT() != 0 {
 		if err := meta.GetScrape().Validate(); err != nil {
 			return err
 		}

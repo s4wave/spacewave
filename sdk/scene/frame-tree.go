@@ -82,7 +82,7 @@ func ResolveFrame(ctx context.Context, ws world.WorldState, key string) (*Resolv
 			return nil, err
 		}
 		out.ToRoot = frame.GetTransform().Compose(out.ToRoot)
-		out.Live = out.Live || frame.GetLivePose() != nil
+		out.Live = out.Live || frame.GetLivePose().SizeVT() != 0
 
 		// Stop at the frame with no parent.
 		parent, found, err := world.LookupGraphObjectKey(ctx, ws, key, PredSpatialParent.String())

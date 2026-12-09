@@ -101,7 +101,7 @@ func TestAccountMergeInterruptedCopy(t *testing.T) {
 		t.Fatalf("copy did not report interruption: %v", err)
 	}
 	settings, err := source.readAccountSettings(ctx)
-	if err != nil || settings.GetTransition() != nil {
+	if err != nil || settings.GetTransition().SizeVT() != 0 {
 		t.Fatalf("incomplete copy redirected the source: %v, %v", settings.GetTransition(), err)
 	}
 	data, found, err := object.GetBlockStore().(*BlockStore).Store.GetBlock(ctx, leaf)
@@ -216,7 +216,7 @@ func TestAccountMergeExternalOwnerBlocker(t *testing.T) {
 		t.Fatalf("migration did not identify the externally owned Space: %v", err)
 	}
 	settings, err := source.readAccountSettings(ctx)
-	if err != nil || settings.GetTransition() != nil {
+	if err != nil || settings.GetTransition().SizeVT() != 0 {
 		t.Fatalf("blocked merge redirected the source: %v, %v", settings.GetTransition(), err)
 	}
 	for _, entry := range target.soListCtr.GetValue().GetSharedObjects() {
@@ -541,7 +541,7 @@ func TestAccountMergeUnresolvedOpWaitsForHandler(t *testing.T) {
 		t.Fatalf("failed merge lost the source's create payload: found=%v err=%v", found, err)
 	}
 	settings, err := source.readAccountSettings(ctx)
-	if err != nil || settings.GetTransition() != nil {
+	if err != nil || settings.GetTransition().SizeVT() != 0 {
 		t.Fatalf("failed migration redirected the source: %v, %v", settings.GetTransition(), err)
 	}
 
@@ -860,7 +860,7 @@ func TestAccountMergeUnloadedOpPlugin(t *testing.T) {
 		t.Fatalf("target listed the Space it could not copy: %v", listed)
 	}
 	settings, err := source.readAccountSettings(ctx)
-	if err != nil || settings.GetTransition() != nil {
+	if err != nil || settings.GetTransition().SizeVT() != 0 {
 		t.Fatalf("failed migration redirected the source: %v, %v", settings.GetTransition(), err)
 	}
 }

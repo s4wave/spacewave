@@ -163,7 +163,7 @@ func UnmarshalPass(ctx context.Context, bcs *block.Cursor) (*Pass, error) {
 // Validate performs cursory checks of the Pass object.
 func (e *Pass) Validate(allowEmptyRefs bool) error {
 	// Validate the placement, pass state, peer ID, and timestamp fields.
-	if p := e.GetPlacement(); p != nil {
+	if p := e.GetPlacement(); p.SizeVT() != 0 {
 		if err := p.Validate(); err != nil {
 			return errors.Wrap(err, "placement")
 		}
@@ -191,7 +191,7 @@ func (e *Pass) Validate(allowEmptyRefs bool) error {
 	if e.GetReplicas() == 0 {
 		return errors.New("replicas cannot be zero")
 	}
-	if e.GetPlacement() != nil && e.GetReplicas() != 1 {
+	if e.GetPlacement().SizeVT() != 0 && e.GetReplicas() != 1 {
 		return errors.New("placed pass must have one replica")
 	}
 
@@ -391,7 +391,7 @@ func (e *Pass) ApplyExecStates(
 	for i, obj := range execObjs {
 		objKey := execObjKeys[i]
 		states[i] = newExecState(objKey, obj)
-		if placement := e.GetPlacement(); placement != nil && !placement.EqualVT(obj.GetPlacement()) {
+		if placement := e.GetPlacement(); placement.SizeVT() != 0 && !placement.EqualVT(obj.GetPlacement()) {
 			states[i].refuseResult(ErrExecutionMisplaced)
 		}
 		if err := states[i].Validate(); err != nil {

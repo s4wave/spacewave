@@ -844,7 +844,7 @@ func TestGenerationVerifierRevision(t *testing.T) {
 				wantGen, wantAdoption := generation, adoption
 				if revision != ListVerifierRevision {
 					wantGen, wantAdoption = Generation_GENERATION_OPEN, Adoption_ADOPTION_UNADOPTED
-					if got.GetAdoptionRun() != "" || got.GetAdoptCursor() != nil {
+					if got.GetAdoptionRun() != "" || got.GetAdoptCursor().SizeVT() != 0 {
 						t.Fatal("stale verifier retained its adoption cursor")
 					}
 				}

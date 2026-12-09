@@ -53,14 +53,14 @@ func checkCheckoutRootAccess(t *testing.T, ctx context.Context, device peer.ID, 
 	}
 	init := opened.GetInit()
 	root, err := client.GetCursorOps(ctx, &unixfs_rpc.GetCursorOpsRequest{CursorHandleId: init.GetCursorHandleId()})
-	if err != nil || root.GetUnixfsError() != nil {
+	if err != nil || root.GetUnixfsError().ToGoError() != nil {
 		t.Fatalf("root operations = %v, error %v", root, err)
 	}
 	entry, err := client.OpsLookup(ctx, &unixfs_rpc.OpsLookupRequest{
 		CursorHandleId: init.GetCursorHandleId(), OpsHandleId: root.GetOpsHandleId(),
 		ClientHandleId: init.GetClientHandleId(), Name: "file.txt",
 	})
-	if err != nil || entry.GetUnixfsError() != nil {
+	if err != nil || entry.GetUnixfsError().ToGoError() != nil {
 		t.Fatalf("file lookup = %v, error %v", entry, err)
 	}
 	file, err := client.GetCursorOps(ctx, &unixfs_rpc.GetCursorOpsRequest{CursorHandleId: entry.GetCursorHandleId()})
@@ -72,7 +72,7 @@ func checkCheckoutRootAccess(t *testing.T, ctx context.Context, device peer.ID, 
 	read, err := client.OpsReadAt(ctx, &unixfs_rpc.OpsReadAtRequest{
 		OpsHandleId: file.GetOpsHandleId(), Offset: 1, Size: 2, WantVersion: true,
 	})
-	if err != nil || read.GetUnixfsError() != nil || string(read.GetData()) != "ri" {
+	if err != nil || read.GetUnixfsError().ToGoError() != nil || string(read.GetData()) != "ri" {
 		t.Fatalf("file range = %v, error %v, want ri", read, err)
 	}
 	if len(read.GetVersion()) == 0 {

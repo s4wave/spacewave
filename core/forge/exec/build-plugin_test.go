@@ -160,7 +160,7 @@ func TestBuildSpacePlugin(t *testing.T) {
 		t.Fatal("build did not retain the exact input source root")
 	}
 	output := findOutput(execution, "manifest").GetWorldObjectSnapshot().GetRootRef()
-	if output == nil || findOutput(execution, "build-result").GetBucketRef() == nil {
+	if output.GetEmpty() || findOutput(execution, "build-result").GetBucketRef().GetEmpty() {
 		t.Fatal("build omitted the manifest or builder result")
 	}
 	assertBuildProvenance(t, ctx, tb, output, root)

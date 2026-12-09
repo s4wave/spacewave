@@ -102,7 +102,7 @@ func (p *Page) Validate() error {
 
 		// Check the references permitted at the page level and accumulate entry size.
 		if p.GetLevel() == 0 {
-			if !ent.GetChildRef().GetEmpty() || ent.GetChildPage() != nil {
+			if !ent.GetChildRef().GetEmpty() || ent.GetChildPage().SizeVT() != 0 {
 				return errors.Wrapf(ErrUnexpectedEntryMetadata, "entry %d leaf child ref", idx)
 			}
 			if ent.GetAnchor() && (!ent.GetValueRef().GetEmpty() || ent.GetValueIsBlob() || ent.GetValueBlob() != nil) {
@@ -117,7 +117,7 @@ func (p *Page) Validate() error {
 					return errors.Wrap(err, "child_ref")
 				}
 			}
-			if child := ent.GetChildPage(); child != nil {
+			if child := ent.GetChildPage(); child.SizeVT() != 0 {
 				if err := p.validateChildPage(idx, child); err != nil {
 					return err
 				}
@@ -237,7 +237,7 @@ func (p *Page) yieldBlockPages(yield func(*Page) bool) bool {
 		return p == nil
 	}
 	for _, ent := range p.GetEntries() {
-		if child := ent.GetChildPage(); child != nil && !child.yieldBlockPages(yield) {
+		if child := ent.GetChildPage(); child.SizeVT() != 0 && !child.yieldBlockPages(yield) {
 			return false
 		}
 	}
@@ -274,7 +274,7 @@ func (p *Page) HasChild(index int) bool {
 		return false
 	}
 	ent := entries[index]
-	return !ent.GetChildRef().GetEmpty() || ent.GetChildPage() != nil
+	return !ent.GetChildRef().GetEmpty() || ent.GetChildPage().SizeVT() != 0
 }
 
 // GetBlockRefCtor returns the constructor for the block at the ref id.
@@ -292,7 +292,7 @@ func (p *Page) FollowChild(cursor *block.Cursor, index int) *block.Cursor {
 		return nil
 	}
 	ent := p.GetEntries()[index]
-	if ent.GetChildPage() != nil {
+	if ent.GetChildPage().SizeVT() != 0 {
 		return cursor.FollowSubBlock(entryChildPageID(index))
 	}
 	return cursor.FollowRef(entryChildRefID(index), ent.GetChildRef())
@@ -329,7 +329,7 @@ func (p *Page) RangeSubBlocks(fn func(id uint32, subBlock block.SubBlock)) {
 		if blob := entry.GetValueBlob(); blob != nil {
 			fn(entryValueRefID(index), blob)
 		}
-		if child := entry.GetChildPage(); child != nil {
+		if child := entry.GetChildPage(); child.SizeVT() != 0 {
 			fn(entryChildPageID(index), child)
 		}
 	}

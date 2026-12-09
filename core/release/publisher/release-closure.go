@@ -169,7 +169,7 @@ func (c *releaseClosure) collect(ctx context.Context, eng world.Engine, metadata
 		if err != nil {
 			return err
 		}
-		if ref != nil && ref.GetRootRef() != nil {
+		if !ref.GetRootRef().GetEmpty() {
 			key := ref.MarshalString()
 			roots[key] = ref
 			typeID, err := world_types.GetObjectType(ctx, tx, objects.Key())

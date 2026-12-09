@@ -48,7 +48,7 @@ func (t *Transform) Apply(v *Vec3) *Vec3 {
 
 // rotation returns the orientation, the identity when unset.
 func (t *Transform) rotation() *Quat {
-	if q := t.GetOrientation(); q != nil {
+	if q := t.GetOrientation(); q.SizeVT() != 0 {
 		return q
 	}
 	return &Quat{W: 1}

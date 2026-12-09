@@ -64,7 +64,7 @@ func (c *Target) SetTarget(ctx context.Context, b bus.Bus, pb *target.Target) er
 		Outputs: pb.GetOutputs(),
 		Exec:    pb.GetExec().CloneVT(),
 	}
-	if c.underlying.Exec != nil {
+	if c.underlying.Exec.SizeVT() != 0 {
 		c.underlying.Exec.Controller = nil
 	}
 	c.execControllerConfig = nil

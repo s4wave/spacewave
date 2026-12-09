@@ -323,7 +323,7 @@ func (s *CdnSharedObject) setHealth(err error) {
 	}
 
 	// Keep the CDN mount loading until its World head is published.
-	if inner == nil || inner.GetHeadRef() == nil {
+	if inner.GetHeadRef() == nil {
 		s.health.SetValue(sobject.NewSharedObjectLoadingHealth(
 			sobject.SharedObjectHealthLayer_SHARED_OBJECT_HEALTH_LAYER_SHARED_OBJECT,
 		))

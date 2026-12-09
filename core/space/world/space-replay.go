@@ -674,9 +674,9 @@ func operationPerson(participant *sobject.SOParticipantConfig) string {
 // of another transaction, or the kind of World operation.
 func opTypeOf(wop *WorldOp) string {
 	switch tx := wop.GetApplyTxOp().GetTx(); {
-	case tx.GetTxApplyWorldOp() != nil:
+	case tx.GetTxApplyWorldOp().SizeVT() != 0:
 		return tx.GetTxApplyWorldOp().GetOperationTypeId()
-	case tx.GetTxApplyObjectOp() != nil:
+	case tx.GetTxApplyObjectOp().SizeVT() != 0:
 		return tx.GetTxApplyObjectOp().GetOperationTypeId()
 	case tx != nil:
 		return tx.GetTxType().String()

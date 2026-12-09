@@ -25,7 +25,7 @@ func (o *CreateAptRepositoryOp) Validate() error {
 	if o.GetObjectKey() == "" {
 		return world.ErrEmptyObjectKey
 	}
-	if o.GetRepository() == nil {
+	if o.GetRepository().SizeVT() == 0 {
 		return errors.New("repository is required")
 	}
 	if err := o.GetRepository().Validate(); err != nil {
@@ -88,7 +88,7 @@ func (o *AddAptPackageOp) Validate() error {
 	if o.GetPackageKey() == "" {
 		return errors.New("package_key is required")
 	}
-	if o.GetAptPackage() == nil {
+	if o.GetAptPackage().SizeVT() == 0 {
 		return errors.New("apt_package is required")
 	}
 	if err := o.GetAptPackage().Validate(); err != nil {
@@ -250,7 +250,7 @@ func (o *AddAptBuildSpecOp) Validate() error {
 	if o.GetBuildSpecKey() == "" {
 		return errors.New("build_spec_key is required")
 	}
-	if o.GetBuildSpec() == nil {
+	if o.GetBuildSpec().SizeVT() == 0 {
 		return errors.New("build_spec is required")
 	}
 	return o.GetBuildSpec().Validate()

@@ -111,7 +111,7 @@ func (r *BuilderResult) GetBlockRefCtor(id uint32) block.Ctor {
 
 // Validate validates the InputManifest.
 func (m *InputManifest) Validate() error {
-	// Validate each file path, rejecting duplicates and empty identities.
+	// Validate each file path, rejecting duplicates.
 	seenPaths := make(map[string]struct{})
 	for i, file := range m.GetFiles() {
 		filePath := file.GetPath()
@@ -123,11 +123,6 @@ func (m *InputManifest) Validate() error {
 			return errors.Errorf("files[%d]: duplicate file path: %q", i, cleanedPath)
 		}
 		seenPaths[cleanedPath] = struct{}{}
-		if identity := file.GetIdentity(); identity != nil {
-			if identity.GetSizeBytes() == 0 && identity.GetModTimeUnixNano() == 0 && len(identity.GetSha256()) == 0 {
-				return errors.Errorf("files[%d]: identity cannot be empty", i)
-			}
-		}
 	}
 
 	// Validate each startup input, rejecting unknown kinds and duplicate keys.

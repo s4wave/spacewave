@@ -268,7 +268,7 @@ func TestWorkerAdmissionPendingStopRetainsClaim(t *testing.T) {
 	}
 
 	// Verify the unconfirmed reservation remains debited.
-	if res.State != forge_runtime.ReservationState_RESERVATION_STATE_PENDING_STOP || (res.Cleanup != nil && res.Cleanup.CapacityReleased) {
+	if res.State != forge_runtime.ReservationState_RESERVATION_STATE_PENDING_STOP || res.GetCleanup().GetCapacityReleased() {
 		t.Fatalf("unconfirmed stop was credited: %+v", res)
 	}
 

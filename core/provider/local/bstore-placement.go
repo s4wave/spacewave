@@ -355,7 +355,7 @@ func (t *bstoreTracker) openBackendStore(
 ) (*openBackend, error) {
 	// An FTPS server logs in from its netrc file and has no credential Secret.
 	le := t.a.le.WithField("bstore-id", t.id)
-	if location := backend.GetFtps(); location != nil {
+	if location := backend.GetFtps(); location.SizeVT() != 0 {
 		store, err := buildFTPSBlockStore(le, location, nil, t.packIndexStore(), t.nodeReads())
 		if err != nil {
 			return nil, err
@@ -370,7 +370,7 @@ func (t *bstoreTracker) openBackendStore(
 	}
 
 	// SQL needs no ranged-object reader.
-	if location := backend.GetSql(); location != nil {
+	if location := backend.GetSql(); location.SizeVT() != 0 {
 		store, err := buildSQLBlockStore(ctx, le, location, t.id, creds)
 		if err != nil {
 			return nil, err

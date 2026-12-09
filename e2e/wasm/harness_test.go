@@ -1014,7 +1014,7 @@ func TestSessionMount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSessionInfo: %v", err)
 	}
-	if info.GetSessionRef() == nil {
+	if info.GetSessionRef().SizeVT() == 0 {
 		t.Fatal("expected the mounted session to report its session ref")
 	}
 }

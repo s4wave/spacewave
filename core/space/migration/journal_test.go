@@ -57,7 +57,7 @@ func TestMigrationJournalRoundTripRetainsCompletePreview(t *testing.T) {
 	}
 
 	// Verify the journal retains the preview identity, contents, and block stores.
-	if decoded.GetPreviewDigest() != preview.GetDigest() || decoded.GetPreview() == nil {
+	if decoded.GetPreviewDigest() != preview.GetDigest() || decoded.GetPreview().SizeVT() == 0 {
 		t.Fatalf("journal preview identity lost: %#v", decoded)
 	}
 	if !decoded.GetPreview().EqualVT(preview) {

@@ -109,9 +109,6 @@ func TestSessionClientSelfEnrollSpacePeer(t *testing.T) {
 	}
 
 	// The posted key epoch grants the Session.
-	if posted.GetKeyEpoch() == nil {
-		t.Fatal("expected posted key epoch")
-	}
 	if posted.GetKeyEpoch().FindGrant(newSessionPID.String()) == nil {
 		t.Fatal("expected self-enrolled peer grant in posted key epoch")
 	}

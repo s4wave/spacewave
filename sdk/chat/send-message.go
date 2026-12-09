@@ -17,7 +17,7 @@ func (o *SendChatMessageOp) Validate() error {
 	if o.GetObjectKey() == "" {
 		return world.ErrEmptyObjectKey
 	}
-	if o.GetRequest().GetTransactionId() == "" && o.GetRequest().GetEnvelope() == nil {
+	if o.GetRequest().GetTransactionId() == "" && o.GetRequest().GetEnvelope().SizeVT() == 0 {
 		return errors.New("chat append operation requires a transaction ID or envelope")
 	}
 	return o.GetTimestamp().Validate(false)

@@ -138,7 +138,6 @@ func TestBuildFriendDmInitialStateIncludesBilateralRecovery(t *testing.T) {
 		t.Fatalf("unmarshal config wrapper: %v", err)
 	}
 	if len(configRequest.GetRecoveryEnvelopes()) != 2 ||
-		configRequest.GetKeyEpoch() == nil ||
 		len(configRequest.GetKeyEpoch().GetGrants()) != 3 {
 		t.Fatalf("incomplete config wrapper: %+v", configRequest)
 	}

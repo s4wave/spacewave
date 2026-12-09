@@ -46,7 +46,7 @@ func TestSandboxFlowgraphNodeRequirements(t *testing.T) {
 	if reqs.GetRuntimeBackend() != forge_sandbox.BackendKvmQemu {
 		t.Fatalf("runtime_backend = %q, want %q", reqs.GetRuntimeBackend(), forge_sandbox.BackendKvmQemu)
 	}
-	if reqs.GetCards() == nil || reqs.GetCards().GetCount() != 1 {
+	if reqs.GetCards().GetCount() != 1 {
 		t.Fatalf("cards = %#v, want count 1", reqs.GetCards())
 	}
 	if reqs.GetMatchLabels()["gpu"] != "amd" {

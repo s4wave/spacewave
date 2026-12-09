@@ -27,7 +27,7 @@ func AttachBootSet(
 	src *unixfs.FSHandle,
 ) (*bucket.ObjectRef, error) {
 	// Require a valid image ref and source boot-set handle.
-	if image == nil || image.GetRootRef() == nil {
+	if image.GetRootRef().GetEmpty() {
 		return nil, errors.New("boot-set: image root ref is required")
 	}
 	if src == nil {

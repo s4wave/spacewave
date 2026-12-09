@@ -370,7 +370,7 @@ func (s *stopMidRelease) Update(ctx context.Context, fn func(rec *block_gc.Recor
 	}
 	return s.v.readRecords(ctx, func(rec *block_gc.Records) error {
 		state, err := rec.GetState(ctx)
-		s.stopped = state.GetRelease() != nil
+		s.stopped = state.GetRelease().SizeVT() != 0
 		if cursor := state.GetUpCursor(); s.pages[1] != 0 {
 			s.stopped = cursor > s.pages[0] && cursor < s.pages[1]
 		}

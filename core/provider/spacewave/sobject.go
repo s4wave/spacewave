@@ -625,7 +625,7 @@ func (a *ProviderAccount) CreateSharedObject(
 		}
 		defer release()
 		host := object.(*SharedObject).host
-		if host.getCachedState().GetCheckpoint() == nil {
+		if host.getCachedState().GetCheckpoint().SizeVT() == 0 {
 			if err := host.pullState(ctx, SeedReasonMutation); err != nil {
 				return nil, errors.Wrap(err, "publish initialized shared object")
 			}
@@ -679,7 +679,7 @@ func (a *ProviderAccount) cacheSharedObjectListEntry(
 	entry *sobject.SharedObjectListEntry,
 ) {
 	// Ignore an entry without an ID.
-	if entry == nil || entry.GetRef() == nil || entry.GetRef().GetProviderResourceRef() == nil {
+	if entry.GetRef().GetProviderResourceRef().SizeVT() == 0 {
 		return
 	}
 	soID := entry.GetRef().GetProviderResourceRef().GetId()
@@ -707,7 +707,7 @@ func (a *ProviderAccount) cacheSharedObjectListEntry(
 		next := list.CloneVT()
 		for _, existing := range next.GetSharedObjects() {
 			if existing.GetRef().GetProviderResourceRef().GetId() == soID {
-				if entry.GetMeta() != nil {
+				if entry.GetMeta().SizeVT() != 0 {
 					existing.Meta = entry.GetMeta().CloneVT()
 				}
 				if entry.GetSource() != "" {
@@ -1229,7 +1229,7 @@ func configWithConfigChangeHash(
 	entry *sobject.SOConfigChange,
 ) (*sobject.SharedObjectConfig, error) {
 	// Hash the entry and stamp a copy of its config.
-	if entry == nil || entry.GetConfig() == nil {
+	if entry.GetConfig().SizeVT() == 0 {
 		return nil, errors.New("config change entry is required")
 	}
 	hash, err := sobject.HashSOConfigChange(entry)
@@ -1366,7 +1366,7 @@ func (s *SharedObject) loadLatestConfigState(ctx context.Context) (*sobject.SOSt
 
 	// Copy the state's config.
 	currentCfg := &sobject.SharedObjectConfig{}
-	if cfg := state.GetConfig(); cfg != nil {
+	if cfg := state.GetConfig(); cfg.SizeVT() != 0 {
 		currentCfg = cfg.CloneVT()
 	}
 

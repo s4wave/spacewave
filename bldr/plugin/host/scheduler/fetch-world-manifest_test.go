@@ -242,7 +242,7 @@ func TestProcessManifestWorldStateRunsDownloadAndExecuteForRemoteManifest(t *tes
 		copyStatus.destinationIdentity != manifestCopyIdentityLocal {
 		t.Fatalf("selected manifest accounting = %#v, want external source and local destination", copyStatus)
 	}
-	if execState.manifestSnapshot.GetManifest() == nil ||
+	if execState.manifestSnapshot.GetManifest().SizeVT() == 0 ||
 		!execState.manifestSnapshot.GetManifest().GetMeta().EqualVT(ref.GetMeta()) {
 		t.Fatal("execute manifest metadata changed")
 	}

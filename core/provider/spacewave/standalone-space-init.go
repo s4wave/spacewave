@@ -78,7 +78,7 @@ func (c *SessionClient) InitEmptyStandaloneSpace(
 
 	// Initialize a shared object without a checkpoint. An initialized one
 	// without the local grant is unreadable by this session.
-	if state.GetCheckpoint() != nil {
+	if state.GetCheckpoint().SizeVT() != 0 {
 		return false, errors.New("local grant missing on initialized space")
 	}
 	if err := initializeCloudSharedObjectState(

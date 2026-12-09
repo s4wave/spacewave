@@ -686,7 +686,7 @@ func TestApplyConfigMutationPersistsVerifiedStateCache(t *testing.T) {
 	if !bytes.Equal(persisted.GetVerifiedConfigChainHash(), hash) {
 		t.Fatalf("unexpected persisted verified hash: %x", persisted.GetVerifiedConfigChainHash())
 	}
-	if persisted.GetCurrentConfig() == nil {
+	if persisted.GetCurrentConfig().SizeVT() == 0 {
 		t.Fatal("expected current config in persisted verified cache")
 	}
 	if len(persistedChanges) != 1 || !persistedChanges[0].EqualVT(entry) {

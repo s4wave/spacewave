@@ -32,7 +32,7 @@ func TestTryRecoverMissingSharedObjectPeer(t *testing.T) {
 	// Check the posted enrollment.
 	posted := &api.PostConfigStateRequest{}
 	sc.decodePosted(t, "/config-state", posted)
-	if posted.GetKeyEpoch() == nil || len(posted.GetKeyEpoch().GetGrants()) != 2 {
+	if len(posted.GetKeyEpoch().GetGrants()) != 2 {
 		t.Fatalf("expected 2 grants in posted key epoch, got %#v", posted.GetKeyEpoch())
 	}
 	change := &sobject.SOConfigChange{}
@@ -63,7 +63,7 @@ func TestTryRecoverMissingSharedObjectPeerRepairsMissingGrant(t *testing.T) {
 	// Check the posted key epoch.
 	posted := &api.PostKeyEpochRequest{}
 	sc.decodePosted(t, "/key-epoch", posted)
-	if posted.GetKeyEpoch() == nil || len(posted.GetKeyEpoch().GetGrants()) != 2 {
+	if len(posted.GetKeyEpoch().GetGrants()) != 2 {
 		t.Fatalf("expected 2 grants in posted key epoch, got %#v", posted.GetKeyEpoch())
 	}
 	if len(posted.GetRecoveryEnvelopes()) != 1 ||

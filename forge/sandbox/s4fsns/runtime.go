@@ -610,24 +610,22 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest) (*os_container.Containe
 
 	// Resolve the image label from SandboxRoot for diagnostics and validation.
 	image := "unixfs://root"
-	if root := spec.GetRoot(); root != nil {
-		switch src := root.GetSource().(type) {
-		case *forge_sandbox.SandboxRoot_Oci:
-			if strings.TrimSpace(src.Oci.GetImageRef()) != "" {
-				image = "oci://" + src.Oci.GetImageRef()
-			}
-		case *forge_sandbox.SandboxRoot_Unixfs:
-			if strings.TrimSpace(src.Unixfs.GetObjectKey()) != "" {
-				image = "unixfs://" + src.Unixfs.GetObjectKey()
-			}
-		case *forge_sandbox.SandboxRoot_OsRelease:
-			if strings.TrimSpace(src.OsRelease.GetReleaseObjectKey()) != "" {
-				image = "os://" + src.OsRelease.GetReleaseObjectKey()
-			}
-		case *forge_sandbox.SandboxRoot_Host:
-			if strings.TrimSpace(src.Host.GetHostPath()) != "" {
-				image = "host://" + src.Host.GetHostPath()
-			}
+	switch src := spec.GetRoot().GetSource().(type) {
+	case *forge_sandbox.SandboxRoot_Oci:
+		if strings.TrimSpace(src.Oci.GetImageRef()) != "" {
+			image = "oci://" + src.Oci.GetImageRef()
+		}
+	case *forge_sandbox.SandboxRoot_Unixfs:
+		if strings.TrimSpace(src.Unixfs.GetObjectKey()) != "" {
+			image = "unixfs://" + src.Unixfs.GetObjectKey()
+		}
+	case *forge_sandbox.SandboxRoot_OsRelease:
+		if strings.TrimSpace(src.OsRelease.GetReleaseObjectKey()) != "" {
+			image = "os://" + src.OsRelease.GetReleaseObjectKey()
+		}
+	case *forge_sandbox.SandboxRoot_Host:
+		if strings.TrimSpace(src.Host.GetHostPath()) != "" {
+			image = "host://" + src.Host.GetHostPath()
 		}
 	}
 

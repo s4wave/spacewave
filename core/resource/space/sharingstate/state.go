@@ -267,8 +267,8 @@ func (s *State) RunWatchLoop(
 
 // withoutPeers returns state with the peers omitted from its participants.
 func withoutPeers(state *sobject.SOState, peers []string) *sobject.SOState {
-	// Without peers to omit, the state is its own view.
-	if len(peers) == 0 || state.GetConfig() == nil {
+	// Without peers to omit or configured participants, the state is its own view.
+	if len(peers) == 0 || len(state.GetConfig().GetParticipants()) == 0 {
 		return state
 	}
 

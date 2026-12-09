@@ -1011,7 +1011,7 @@ func dirEntryFromCursor(ent unixfs.FSCursorDirent) (*s4wave_unixfs.DirEntry, boo
 
 	// Use server-side listing metadata without opening a cursor for each file.
 	remote, ok := ent.(*unixfs_rpc.FSCursorDirent)
-	if !ok || remote.GetInfo() == nil {
+	if !ok || remote.GetInfo().SizeVT() == 0 {
 		return entry, false
 	}
 	info := remote.GetInfo()

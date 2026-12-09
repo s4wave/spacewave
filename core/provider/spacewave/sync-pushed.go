@@ -39,7 +39,7 @@ func (s *syncController) anchorBootstrap() bool {
 // to the nonce, which the routine skips once an applied page reaches it.
 // Without catalog_push this is TriggerRemotePull(nonce).
 func (s *syncController) ReceiveBlockStoreNonce(ev *api.BlockStoreNonceEventPayload) {
-	if page := ev.GetPage(); page != nil && s.catalogPush() && !s.skipPull && s.remotePullRoutine != nil {
+	if page := ev.GetPage(); page.SizeVT() != 0 && s.catalogPush() && !s.skipPull && s.remotePullRoutine != nil {
 		s.pullBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 			if len(s.pushed) == pushedPageLimit {
 				s.pushed = s.pushed[1:]

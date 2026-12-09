@@ -235,7 +235,7 @@ func settleStatusFields(st *block_gc.SettleStatus, frees, graced bool) [][2]stri
 
 	// List each other check, in the order the flip takes them.
 	fields = append(fields, [][2]string{
-		{"Release in progress", strconv.FormatBool(st.State.GetRelease() != nil)},
+		{"Release in progress", strconv.FormatBool(st.State.GetRelease().SizeVT() != 0)},
 		{"Revive pages", strconv.FormatUint(st.State.GetReviveEnd()-st.State.GetReviveNext(), 10)},
 		{"Rewrite owes a recount", strconv.FormatBool(st.Rewritten)},
 		{"Unmarked run complete", strconv.FormatBool(st.RunComplete)},
@@ -308,7 +308,7 @@ func flipHeldBy(st *block_gc.SettleStatus, frees, graced bool) string {
 		return "the Volume is " + state.GetAdoption().String() + "; an adoption must count it first"
 	case graced && st.GraceLeft > 0:
 		return "the grace period after the adoption, " + st.GraceLeft.Round(time.Second).String() + " left; pass a shorter --grace"
-	case state.GetRelease() != nil:
+	case state.GetRelease().SizeVT() != 0:
 		return "a paged release is in progress"
 	case state.Reviving():
 		return "a paged revive is in progress"

@@ -73,7 +73,7 @@ func (r *buildBucketLookupResolver) Resolve(
 			if currState.disposed {
 				break
 			}
-			if currState.info.GetConfig() == nil {
+			if currState.info.GetConfig().SizeVT() == 0 {
 				handler.MarkIdle(true)
 				continue
 			}

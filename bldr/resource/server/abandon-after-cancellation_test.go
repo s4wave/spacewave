@@ -80,7 +80,7 @@ func TestResourceRPCAbandonAfterNestedCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ack.GetAck() == nil || ack.GetAck().GetFailure() != nil {
+	if ack.GetAck() == nil || ack.GetAck().GetFailure().SizeVT() != 0 {
 		t.Fatalf("route acknowledgement = %v", ack)
 	}
 

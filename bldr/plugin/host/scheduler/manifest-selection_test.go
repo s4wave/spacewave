@@ -484,7 +484,7 @@ func TestDirectFetchHandlerPreservesCurrentStateAcrossEmptyGap(t *testing.T) {
 	if execState == nil || execState.pluginHost != host1 || execState.manifestSnapshot == nil {
 		t.Fatal("expected execute state to be set from first fetched manifest")
 	}
-	if execState.manifestSnapshot.GetManifestRef() == nil {
+	if execState.manifestSnapshot.GetManifestRef().SizeVT() == 0 {
 		t.Fatal("expected manifest snapshot ref to be set")
 	}
 	assertDirectSelectionRev(t, pi, 1)
@@ -523,7 +523,7 @@ func TestDirectFetchHandlerPreservesCurrentStateAcrossEmptyGap(t *testing.T) {
 	if execState == nil || execState.pluginHost != host2 {
 		t.Fatal("expected execute state to update to replacement plugin host")
 	}
-	if execState.manifestSnapshot.GetManifestRef() == nil {
+	if execState.manifestSnapshot.GetManifestRef().SizeVT() == 0 {
 		t.Fatal("expected replacement manifest snapshot ref to be set")
 	}
 	assertDirectSelectionRev(t, pi, 2)

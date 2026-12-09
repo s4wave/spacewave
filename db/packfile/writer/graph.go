@@ -55,7 +55,7 @@ func PackGraph(w io.Writer, iter BlockIterator) (*PackResult, error) {
 	referenced := make([]bool, len(nodes))
 	for i := range nodes {
 		for _, ref := range nodes[i].blk.Refs {
-			if ref.GetEmpty() || ref.GetHash() == nil {
+			if ref.GetEmpty() {
 				continue
 			}
 			if j, ok := at[string(packfile.BlockKey(ref.GetHash()))]; ok && j != i {

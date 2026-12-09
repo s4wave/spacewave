@@ -234,7 +234,7 @@ func (t *objectTracker) processExecutionState(
 	// For foreign Executions, retain controller demand only to recover active
 	// claims whose Pass allows this Worker.
 	if !assigned {
-		if execution.GetClaim() == nil {
+		if execution.GetClaim().SizeVT() == 0 {
 			t.applyObjectType("")
 			return true, nil
 		}

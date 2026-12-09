@@ -187,7 +187,7 @@ func receiveDaemonPackStream(
 				return nil, 0, errors.Wrap(werr, "write sneakernet pack output")
 			}
 		}
-		if msg.GetManifest() != nil {
+		if msg.GetManifest().SizeVT() != 0 {
 			manifest = msg.GetManifest()
 			bytesWritten = msg.GetBytesWritten()
 		}

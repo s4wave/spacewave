@@ -33,7 +33,7 @@ func TestGetEngineInfoReportsNonParticipantWithoutParticipant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.GetSessionPeerId() != sessionPeerID.String() || info.GetCallerParticipant() != nil {
+	if info.GetSessionPeerId() != sessionPeerID.String() || info.GetCallerParticipant().SizeVT() != 0 {
 		t.Fatalf("engine info = %+v, want the session peer without a participant", info)
 	}
 }

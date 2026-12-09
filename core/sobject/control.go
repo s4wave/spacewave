@@ -130,7 +130,7 @@ func (c *SharedObjectConfig) validateControl() error {
 				return errors.Errorf("participants[%d]: voting weight under owner control", i)
 			}
 		}
-		if sealed := c.GetSealedCheckpoint(); sealed != nil {
+		if sealed := c.GetSealedCheckpoint(); sealed.SizeVT() != 0 {
 			return sealed.Validate()
 		}
 		return nil
@@ -154,7 +154,7 @@ func (c *SharedObjectConfig) validateControl() error {
 	if total == 0 {
 		return errors.New("group control needs a voter")
 	}
-	if c.GetSealedCheckpoint() == nil {
+	if c.GetSealedCheckpoint().SizeVT() == 0 {
 		return errors.New("group control needs a sealed checkpoint")
 	}
 	return c.GetSealedCheckpoint().Validate()

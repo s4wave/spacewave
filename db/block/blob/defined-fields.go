@@ -43,6 +43,16 @@ func (c *ChunkerArgs) definedFieldsOnly() bool {
 		return true
 	}
 	return len(c.unknownFields) == 0 &&
-		(c.GetRabinArgs() == nil || len(c.GetRabinArgs().unknownFields) == 0) &&
-		(c.GetJcArgs() == nil || len(c.GetJcArgs().unknownFields) == 0)
+		c.GetRabinArgs().definedFieldsOnly() &&
+		c.GetJcArgs().definedFieldsOnly()
+}
+
+// definedFieldsOnly reports whether the rabin args hold only defined fields.
+func (r *RabinArgs) definedFieldsOnly() bool {
+	return r == nil || len(r.unknownFields) == 0
+}
+
+// definedFieldsOnly reports whether the jc args hold only defined fields.
+func (j *JcArgs) definedFieldsOnly() bool {
+	return j == nil || len(j.unknownFields) == 0
 }

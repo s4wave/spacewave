@@ -32,7 +32,7 @@ func (s *cancelingStream) Context() context.Context { return s.childCtx }
 
 // Send cancels the handler context before forwarding a progress response.
 func (s *cancelingStream) Send(resp *MaterializeManifestResponse) error {
-	if resp.GetCopiedRef() == nil {
+	if resp.GetCopiedRef().GetEmpty() {
 		s.cancel()
 	}
 	return s.SRPCMaterializer_MaterializeManifestStream.Send(resp)
@@ -181,11 +181,11 @@ func TestMaterializeManifestCancelActiveCopy(t *testing.T) {
 			streamErr = err
 			break
 		}
-		if resp.GetCopiedRef() != nil {
+		if !resp.GetCopiedRef().GetEmpty() {
 			copiedCount++
 			continue
 		}
-		if stats := resp.GetStats(); stats != nil {
+		if stats := resp.GetStats(); stats.SizeVT() != 0 {
 			progressCount++
 			if stats.GetBlocksSeen() > maxBlocksSeen {
 				maxBlocksSeen = stats.GetBlocksSeen()

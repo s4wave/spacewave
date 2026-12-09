@@ -120,7 +120,7 @@ func ValidatePlacement(ctx context.Context, ws world.WorldState, node *Flowgraph
 	case FlowgraphPlacementKind_FLOWGRAPH_PLACEMENT_KIND_DEVICE:
 		return world_types.CheckObjectType(ctx, ws, placement.GetObjectKey(), s4wave_device.DeviceTypeID)
 	case FlowgraphPlacementKind_FLOWGRAPH_PLACEMENT_KIND_ACTOR, FlowgraphPlacementKind_FLOWGRAPH_PLACEMENT_KIND_ACTOR_TEMPLATE:
-		if node.GetStep() == nil {
+		if node.GetTypeId() != StepNodeTypeID {
 			return errors.New("actor placement requires a Step")
 		}
 		return nil

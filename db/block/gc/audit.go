@@ -115,7 +115,7 @@ func Audit(ctx context.Context, store AdoptStore, now time.Time, record bool) (A
 		if err != nil {
 			return err
 		}
-		frees := state.GetAdoption() == Adoption_ADOPTION_ADOPTED && state.GetRelease() == nil && !state.Reviving()
+		frees := state.GetAdoption() == Adoption_ADOPTION_ADOPTED && state.GetRelease().SizeVT() == 0 && !state.Reviving()
 
 		// Compare each stored block's liveness with the queue, and its count
 		// once the Volume keeps counts.

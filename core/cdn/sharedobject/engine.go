@@ -60,7 +60,7 @@ func NewWorldEngine(
 	if err != nil {
 		return nil, errors.Wrap(err, "load cdn head inner state")
 	}
-	if inner == nil || inner.GetHeadRef() == nil {
+	if inner.GetHeadRef() == nil {
 		if refreshErr := so.RefreshSnapshot(ctx); refreshErr != nil {
 			return nil, errors.Wrap(refreshErr, "fetch cdn root pointer")
 		}
@@ -68,7 +68,7 @@ func NewWorldEngine(
 		if err != nil {
 			return nil, errors.Wrap(err, "load cdn head inner state")
 		}
-		if inner == nil || inner.GetHeadRef() == nil {
+		if inner.GetHeadRef() == nil {
 			return nil, sobject.NewSharedObjectHealthError(
 				sobject.NewSharedObjectLoadingHealth(
 					sobject.SharedObjectHealthLayer_SHARED_OBJECT_HEALTH_LAYER_SHARED_OBJECT,
