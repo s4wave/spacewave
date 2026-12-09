@@ -1,0 +1,97 @@
+syntax = "proto3";
+package forge.sandbox.checkpoint;
+
+import "github.com/aperturerobotics/common/typeid/typeid.proto";
+import "github.com/s4wave/spacewave/db/block/block.proto";
+import "google/protobuf/timestamp.proto";
+
+// RestoreMode selects whether restoring a SandboxCheckpoint loads guest RAM
+// state or cold-boots from the frozen filesystem overlay only.
+enum RestoreMode {
+  // RESTORE_MODE_UNKNOWN defaults to RESTORE_MODE_FULL during validation.
+  RESTORE_MODE_UNKNOWN = 0;
+  // RESTORE_MODE_FULL restores both the frozen overlay and guest RAM state and
+  // fails closed when backend_abi_version does not match the host backend.
+  RESTORE_MODE_FULL = 1;
+  // RESTORE_MODE_DISK_ONLY_COLD_BOOT opts into restoring only overlay_root_ref
+  // and discarding any stored VM RAM state, allowing cold boot across ABI
+  // versions.
+  RESTORE_MODE_DISK_ONLY_COLD_BOOT = 2;
+}
+
+// CompressionCodec identifies the chunk compression algorithm used for stored
+// VM RAM blocks.
+enum CompressionCodec {
+  // COMPRESSION_CODEC_UNKNOWN is unset and rejected during manifest validation.
+  COMPRESSION_CODEC_UNKNOWN = 0;
+  // COMPRESSION_CODEC_ZSTD compresses each fixed-size RAM chunk with Zstandard.
+  COMPRESSION_CODEC_ZSTD = 1;
+}
+
+// VmStateChunk records one content-addressed compressed chunk of a streamed VM
+// memory snapshot.
+message VmStateChunk {
+  // BlockRef references the compressed chunk bytes in Hydra.
+  .block.BlockRef block_ref = 1;
+  // UncompressedSize is the raw byte length of this chunk before compression.
+  uint32 uncompressed_size = 2;
+  // CompressedSize is the stored byte length of the compressed block in Hydra.
+  uint32 compressed_size = 3;
+  // Offset is the byte offset of this chunk in the uncompressed RAM stream.
+  uint64 offset = 4;
+}
+
+// VmStateManifest describes the ordered sequence of deduplicated compressed
+// Hydra blocks that reconstruct a VM RAM migration stream.
+message VmStateManifest {
+  // Codec is the compression algorithm applied to every chunk in this manifest.
+  CompressionCodec codec = 1;
+  // ChunkSize is the nominal uncompressed byte size of each full chunk.
+  uint32 chunk_size = 2;
+  // TotalUncompressedSize is the sum of uncompressed_size across all chunks.
+  uint64 total_uncompressed_size = 3;
+  // TotalCompressedSize is the sum of compressed_size across all chunks.
+  uint64 total_compressed_size = 4;
+  // Chunks lists the ordered compressed blocks that form the RAM stream.
+  repeated VmStateChunk chunks = 5;
+}
+
+// SandboxCheckpoint is an immutable World object capturing a sandbox's frozen
+// copy-on-write filesystem overlay root and optional chunked VM memory state.
+//
+// World graph links:
+//  - <spacewave/sandbox-checkpoint/parent>: parent SandboxCheckpoint object key
+message SandboxCheckpoint {
+  option (typeid.id) = "spacewave/sandbox-checkpoint";
+
+  // SpecDigest is the content digest of the SandboxSpec that produced this
+  // checkpoint.
+  string spec_digest = 1;
+  // BackendId identifies the SandboxRuntime backend that captured this
+  // checkpoint (for example, s4fs-ns or kvm-qemu).
+  string backend_id = 2;
+  // BackendAbiVersion identifies the exact backend snapshot ABI required for
+  // full memory restore.
+  string backend_abi_version = 3;
+  // OverlayRootRef is the immutable Hydra root BlockRef of the frozen writable
+  // upper UnixFS overlay layer.
+  .block.BlockRef overlay_root_ref = 4;
+  // VmStateManifestRef optionally references a Hydra block storing the
+  // VmStateManifest for a chunked VM RAM snapshot.
+  .block.BlockRef vm_state_manifest_ref = 5;
+  // VmStateManifest optionally embeds the chunked VM RAM manifest inline.
+  VmStateManifest vm_state_manifest = 6;
+  // ParentCheckpointKey optionally links this checkpoint to its ancestor
+  // SandboxCheckpoint World object key.
+  string parent_checkpoint_key = 7;
+  // CrashCheckpoint marks a checkpoint captured automatically on abnormal
+  // sandbox exit for post-mortem inspection.
+  bool crash_checkpoint = 8;
+  // ThumbnailRef optionally references a Hydra block holding a captured
+  // graphical frame thumbnail.
+  .block.BlockRef thumbnail_ref = 9;
+  // CreatedAt records when the checkpoint was captured.
+  google.protobuf.Timestamp created_at = 10;
+  // Label is an optional human-readable name for the checkpoint.
+  string label = 11;
+}
