@@ -5,6 +5,7 @@ package spacewave_cli
 import (
 	"context"
 	"os"
+	"strings"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
@@ -26,7 +27,7 @@ func (c *sdkClient) mountWithEntityUnlock(
 ) error {
 	// Mount, and stop unless the daemon needs the entity credential.
 	err := mount()
-	if !errors.Is(err, sobject.ErrSharedObjectRecoveryCredentialRequired) {
+	if !isRecoveryCredentialRequired(err) {
 		return err
 	}
 
@@ -59,11 +60,21 @@ func (c *sdkClient) unlockSessionEntityKey(ctx context.Context, sess *s4wave_ses
 	defer cleanup()
 
 	// Ask for the credential. None means the key unlocked meanwhile.
-	os.Stderr.WriteString("This device has not opened this Space before. Confirm your account to enroll it.\n")
+	os.Stderr.WriteString("This device needs to confirm your account to access encrypted account data.\n")
 	cred, err := resolveCredential(ctx, sess, acct, "")
 	if err != nil || cred == nil {
 		return err
 	}
 	_, err = acct.UnlockEntityKeypair(ctx, &s4wave_account.UnlockEntityKeypairRequest{Credential: cred})
 	return errors.Wrap(err, "unlock entity keypair")
+}
+
+// isRecoveryCredentialRequired reports whether err indicates the daemon needs
+// an unlocked entity keypair to self-enroll into an encrypted SharedObject.
+func isRecoveryCredentialRequired(err error) bool {
+	if err == nil {
+		return false
+	}
+	return errors.Is(err, sobject.ErrSharedObjectRecoveryCredentialRequired) ||
+		strings.Contains(err.Error(), sobject.ErrSharedObjectRecoveryCredentialRequired.Error())
 }

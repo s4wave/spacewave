@@ -618,17 +618,27 @@ func formatMoveProgress(resp *s4wave_session.MoveSpaceStorageResponse, dest stri
 	}
 }
 
-// withSession connects to the daemon and mounts the selected session.
+// withSession connects to the daemon and mounts the selected session, prompting
+// to unlock the account's entity key if the daemon needs it to self-enroll into
+// encrypted account settings or Spaces.
 func withSession(
 	c *cli.Context,
 	statePath string,
 	sessionIdx uint,
 	fn func(ctx context.Context, sess *s4wave_session.Session) error,
 ) error {
-	// Describe the backend name or account storage fallback.
+	// Run fn against the mounted session, unlocking the entity key once if needed.
 	ctx := c.Context
-	return withDaemonSession(ctx, c, statePath, sessionIdx, func(_ *sdkClient, sess *s4wave_session.Session) error {
-		return fn(ctx, sess)
+	return withDaemonSession(ctx, c, statePath, sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+		return client.mountWithEntityUnlock(
+			ctx,
+			func() (*s4wave_session.Session, func(), error) {
+				return sess, func() {}, nil
+			},
+			func() error {
+				return fn(ctx, sess)
+			},
+		)
 	})
 }
 
