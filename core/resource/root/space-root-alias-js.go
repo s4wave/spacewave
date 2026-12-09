@@ -9,6 +9,9 @@ import (
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
 )
 
+// spaceRootRuntimeHooks is empty in browser runtimes.
+type spaceRootRuntimeHooks struct{}
+
 // ListSpaceRootAliases is not available in browser runtimes.
 func (s *CoreRootServer) ListSpaceRootAliases(
 	context.Context,

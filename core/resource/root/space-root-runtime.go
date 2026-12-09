@@ -37,6 +37,12 @@ const spaceRootRuntimeStartupTimeoutEnvVar = "SPACEWAVE_DAEMON_STARTUP_TIMEOUT"
 
 var spaceRootRuntimeStartupTimeout = time.Minute
 
+// spaceRootRuntimeHooks holds native-only daemon runtime test overrides.
+type spaceRootRuntimeHooks struct {
+	// connectRuntime overrides daemon runtime connection in CoreRootServer tests.
+	connectRuntime func(context.Context, string) (*spaceRootRuntimeClient, error)
+}
+
 type spaceRootRuntimeClient struct {
 	conn      net.Conn
 	resClient *resource_client.Client
