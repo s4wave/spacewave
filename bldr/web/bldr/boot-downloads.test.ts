@@ -8,7 +8,6 @@ import {
   completeBootDownload,
   failBootDownload,
   readBootDownloads,
-  resetBootDownloadsForTest,
   streamResponseWithBootProgress,
   subscribeBootDownloads,
 } from './boot-downloads.js'
@@ -25,7 +24,7 @@ function streamOf(chunks: number[], headers?: Record<string, string>): Response 
 
 describe('boot download registry', () => {
   afterEach(() => {
-    resetBootDownloadsForTest()
+    globalThis.__swBootDownloads = undefined
     vi.restoreAllMocks()
   })
 

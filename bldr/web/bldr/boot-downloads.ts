@@ -182,8 +182,3 @@ export function subscribeBootDownloads(callback: () => void): () => void {
   globalThis.addEventListener(bootDownloadEvent, callback)
   return () => globalThis.removeEventListener(bootDownloadEvent, callback)
 }
-
-// resetBootDownloadsForTest clears the registry between tests.
-export function resetBootDownloadsForTest(): void {
-  globalThis.__swBootDownloads = undefined
-}

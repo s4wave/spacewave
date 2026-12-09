@@ -135,8 +135,7 @@ func TestSpaceRootFileAliasUsesItsContainingStateRoot(t *testing.T) {
 	}
 
 	// Supply a runtime fixture that verifies the containing root path.
-	previous := connectSpaceRootRuntimeFunc
-	connectSpaceRootRuntimeFunc = func(_ context.Context, gotPath string) (*spaceRootRuntimeClient, error) {
+	server.connectRuntime = func(_ context.Context, gotPath string) (*spaceRootRuntimeClient, error) {
 		if gotPath != statePath {
 			t.Fatalf("runtime path = %q, want %q", gotPath, statePath)
 		}
@@ -144,7 +143,6 @@ func TestSpaceRootFileAliasUsesItsContainingStateRoot(t *testing.T) {
 			sessions: []*session.SessionListEntry{{SessionIndex: 7}},
 		}}, nil
 	}
-	t.Cleanup(func() { connectSpaceRootRuntimeFunc = previous })
 	stream := &testSpaceRootRuntimeStream{
 		ctx: ctx,
 		onSend: func(resp *s4wave_root.WatchSpaceRootRuntimeResponse) {
@@ -241,8 +239,7 @@ func TestSpaceRootRuntimeStreamsSelectedRootSessions(t *testing.T) {
 	}
 
 	// Supply a daemon fixture with Session metadata.
-	prev := connectSpaceRootRuntimeFunc
-	connectSpaceRootRuntimeFunc = func(context.Context, string) (*spaceRootRuntimeClient, error) {
+	server.connectRuntime = func(context.Context, string) (*spaceRootRuntimeClient, error) {
 		return &spaceRootRuntimeClient{
 			root: &testSpaceRootRuntimeRoot{
 				sessions: []*session.SessionListEntry{{SessionIndex: 7}},
@@ -252,9 +249,6 @@ func TestSpaceRootRuntimeStreamsSelectedRootSessions(t *testing.T) {
 			},
 		}, nil
 	}
-	t.Cleanup(func() {
-		connectSpaceRootRuntimeFunc = prev
-	})
 
 	// Watch the selected root until the ready snapshot arrives.
 	strm := &testSpaceRootRuntimeStream{

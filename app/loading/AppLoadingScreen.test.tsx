@@ -5,7 +5,6 @@ import {
   beginBootDownload,
   completeBootDownload,
   failBootDownload,
-  resetBootDownloadsForTest,
 } from '@aptre/bldr'
 
 import { AppLoadingScreen } from './AppLoadingScreen.js'
@@ -69,7 +68,7 @@ vi.mock('@s4wave/app/loading/status/browser-startup.js', () => ({
 
 afterEach(() => {
   cleanup()
-  resetBootDownloadsForTest()
+  globalThis.__swBootDownloads = undefined
   mockProjection.current = structuredClone(mockProjection.initial)
   vi.useRealTimers()
   vi.restoreAllMocks()

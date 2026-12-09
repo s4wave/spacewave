@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { cleanup, render } from 'vitest-browser-react'
 
-import { resetBootDownloadsForTest } from '@aptre/bldr'
 import { Pricing } from '@s4wave/app/landing/Pricing.js'
 import { RouterProvider } from '@s4wave/web/router/router.js'
 import { StaticProvider } from './StaticContext.js'
@@ -14,14 +13,14 @@ import { resetBrowserStartupMarksForTest } from './boot-status.js'
 
 beforeEach(() => {
   globalThis.__swBootStatus = undefined
-  resetBootDownloadsForTest()
+  globalThis.__swBootDownloads = undefined
   resetBrowserStartupMarksForTest()
 })
 
 afterEach(async () => {
   await cleanup()
   globalThis.__swBootStatus = undefined
-  resetBootDownloadsForTest()
+  globalThis.__swBootDownloads = undefined
   resetBrowserStartupMarksForTest()
   vi.restoreAllMocks()
 })

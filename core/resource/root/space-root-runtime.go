@@ -52,7 +52,17 @@ type spaceRootRuntimeRoot interface {
 	GetSessionMetadata(context.Context, uint32) (*session.SessionMetadata, bool, error)
 }
 
-var connectSpaceRootRuntimeFunc = connectSpaceRootRuntime
+// connectSpaceRootRuntime dials the configured root daemon, using the
+// instance override when set.
+func (s *CoreRootServer) connectSpaceRootRuntime(
+	ctx context.Context,
+	statePath string,
+) (*spaceRootRuntimeClient, error) {
+	if s.connectRuntime != nil {
+		return s.connectRuntime(ctx, statePath)
+	}
+	return connectSpaceRootRuntime(ctx, statePath)
+}
 
 // WatchSpaceRootRuntime streams sessions from a selected configured root daemon.
 func (s *CoreRootServer) WatchSpaceRootRuntime(
@@ -82,7 +92,7 @@ func (s *CoreRootServer) WatchSpaceRootRuntime(
 	}
 
 	// Connect to the root daemon and start it when requested.
-	client, err := connectSpaceRootRuntimeFunc(ctx, statePath)
+	client, err := s.connectSpaceRootRuntime(ctx, statePath)
 	if err != nil && req.GetAutostart() {
 		if err := strm.Send(&s4wave_root.WatchSpaceRootRuntimeResponse{
 			Status:     s4wave_root.SpaceRootRuntimeStatus_SpaceRootRuntimeStatus_STARTING,
@@ -100,7 +110,7 @@ func (s *CoreRootServer) WatchSpaceRootRuntime(
 		if startErr := s.startSpaceRootRuntimeDaemon(ctx, statePath); startErr != nil {
 			return sendSpaceRootRuntimeError(strm, alias.GetAliasId(), statePath, socketPath, errors.Wrap(startErr, "start daemon"))
 		}
-		client, err = connectSpaceRootRuntimeFunc(ctx, statePath)
+		client, err = s.connectSpaceRootRuntime(ctx, statePath)
 	}
 	if err != nil {
 		return sendSpaceRootRuntimeError(strm, alias.GetAliasId(), statePath, socketPath, err)

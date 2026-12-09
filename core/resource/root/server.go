@@ -49,6 +49,8 @@ type CoreRootServer struct {
 	// stateAtomStoreIndexBuilder overrides the external acquisition in
 	// CoreRootServer tests.
 	stateAtomStoreIndexBuilder func(context.Context) (*session.StateAtomStoreIndex, func(), error)
+	// connectRuntime overrides daemon runtime connection in CoreRootServer tests.
+	connectRuntime func(context.Context, string) (*spaceRootRuntimeClient, error)
 	// cdnRegistry owns the process-scoped map of CdnInstances.
 	cdnRegistry *resource_cdn.Registry
 	// rootMux is the Root resource mux this server is registered on. Bound web

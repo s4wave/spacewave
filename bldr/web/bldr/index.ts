@@ -83,7 +83,6 @@ export {
   failBootDownload,
   streamResponseWithBootProgress,
   bootDownloadFraction,
-  resetBootDownloadsForTest,
 } from './boot-downloads.js'
 export type { BootDownload, BootDownloadState } from './boot-downloads.js'
 export {
