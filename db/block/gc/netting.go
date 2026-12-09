@@ -58,6 +58,9 @@ type netting struct {
 	// nodes are the blocks the slice reached, by block key, and order the
 	// same nodes in the order they were reached.
 	nodes map[string]*node
+	// holesChecked caches rec.holesOpen once per netting slice.
+	holesChecked bool
+	holesOpen    bool
 	order []*node
 	// moved counts the children the slice's releases moved, and moves is its
 	// budget.
@@ -494,15 +497,46 @@ func (n *netting) wakeFront(ctx context.Context, key []byte, ripe uint64) error 
 
 // wakeUnreferenced ends the front scan's idle when the block at key, which
 // the netting leaves at one holder, is on the front while Open, as
-// Collector.wakeUnreferenced describes. Cost: one point read per block a
-// down leaves at one holder while Open.
+// Collector.wakeUnreferenced describes. On format 13 after HeldUpgrade.Done
+// when holes may exist, it also checks kindHole for off-front unwritten-off
+// holes and wakes scanHoles via Collector.wakeUnreferencedHole. Cost: one
+// point read per block a down leaves at one holder while Open, plus one
+// kindHole read only while holesOpen holds.
 func (n *netting) wakeUnreferenced(ctx context.Context, key []byte) error {
+	// Skip when unreferenced popping is disabled or the generation left Open.
 	if n.c.opts.KeepUnreferenced || n.state.GetGeneration() != Generation_GENERATION_OPEN {
 		return nil
 	}
+
+	// Wake the front scan if key is already on the settle front.
 	fronted, err := n.rec.tx.Exists(ctx, n.rec.key(kindFront, key))
-	if err == nil && fronted {
+	if err != nil {
+		return err
+	}
+	if fronted {
 		n.c.wakeUnreferenced(key)
+		return nil
+	}
+
+	// On format 13 after HeldUpgrade.Done, wake scanHoles for off-front
+	// unwritten-off recorded holes without waking scanFront.
+	if !n.rec.HeldFormat() || !n.state.GetHeldUpgrade().GetDone() {
+		return nil
+	}
+	if !n.holesChecked {
+		open, err := n.rec.holesOpen(ctx)
+		if err != nil {
+			return err
+		}
+		n.holesOpen = open
+		n.holesChecked = true
+	}
+	if !n.holesOpen {
+		return nil
+	}
+	holeVal, hole, err := n.rec.tx.Get(ctx, n.rec.key(kindHole, key))
+	if err == nil && hole && !bytes.Equal(holeVal, holeWrittenOff) {
+		n.c.wakeUnreferencedHole(key)
 	}
 	return err
 }

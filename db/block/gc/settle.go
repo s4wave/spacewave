@@ -722,6 +722,9 @@ func (c *Collector) settle(ctx context.Context, past func() bool, res *CollectRe
 		if more, err := c.scanFront(ctx, state, past, res); err != nil || more {
 			return more, err
 		}
+		if more, err := c.scanHoles(ctx, state, past); err != nil || more {
+			return more, err
+		}
 	}
 
 	// Settle the unborn entries the scan kept at one holder, which no count
@@ -951,6 +954,196 @@ func (c *Collector) scanFront(ctx context.Context, state *LivenessState, past fu
 	c.frontIdle, c.frontWake = !c.front.damaged, minWake(c.frontWake, c.front.wake)
 	c.front = frontPos{}
 	return false, nil
+}
+
+// scanHoles finds off-front unwritten-off recorded holes on format 13 stores
+// (after HeldUpgrade.Done) whose holders have fallen to one with no live
+// non-released namers — such as holeRecovered entries left by RecoverPending
+// after their parents were parked and released — and pushes them onto kindFront
+// so settleUnreferenced verifies zero live holders and forgets them. Without
+// this, an off-front recovered hole with only released parents deadlocks the
+// flip: WriteOffHoles refuses while the released parent list exists, and the
+// sweep that deletes the released parent cannot run until the flip.
+//
+// Cost: zero writes when no eligible off-front hole exists; one point read
+// (holesOpen) when no holes exist, or one addRev point read while idle.
+func (c *Collector) scanHoles(ctx context.Context, state *LivenessState, past func() bool) (bool, error) {
+	// Skip when unreferenced popping is disabled or HeldUpgrade is incomplete.
+	heldDone := state.GetHeldUpgrade().GetDone()
+	if c.opts.KeepUnreferenced || !heldDone {
+		return false, nil
+	}
+	adoptAt := state.GetAdoptAtUnixMilli()
+
+	// Walk kindHole in bounded read snapshots, checking idle state and
+	// capturing the scan's start addRev atomically inside Page 1's View so no
+	// concurrent RecoverPending or addHole can slip into a gap.
+	var nextAfter []byte
+	for {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		var cands [][]byte
+		var done bool
+		var skip bool
+		var idleHit bool
+		var startRev uint64
+		starting := c.holesFrom == nil
+		limit := c.share(sliceRecords)
+		if err := c.store.View(ctx, func(rec *Records) error {
+			// Reset outputs for safe View retry and check format/idle on Page 1.
+			cands = cands[:0]
+			nextAfter = nextAfter[:0]
+			done, skip, idleHit, startRev = false, false, false, 0
+			if !rec.HeldFormat() {
+				skip = true
+				return nil
+			}
+			if starting {
+				open, err := rec.holesOpen(ctx)
+				if err != nil || !open {
+					skip = true
+					return err
+				}
+				rev, err := rec.addRev(ctx)
+				if err != nil {
+					return err
+				}
+				if c.holesIdle && !c.holesWoke && rev == c.holesAddRev && adoptAt == c.holesAdoptAt && heldDone == c.holesHeldDone {
+					idleHit = true
+					return nil
+				}
+				startRev = rev
+			}
+
+			// Scan one bounded page of kindHole in this read snapshot.
+			var count int
+			prefix := rec.key(kindHole)
+			err := rec.scan(ctx, prefix, c.holesFrom, func(key []byte, value func() ([]byte, error)) (bool, error) {
+				// Skip written-off, cached-held, and fronted entries.
+				count++
+				nextAfter = append(nextAfter[:0], key...)
+				v, err := value()
+				if err != nil {
+					return false, err
+				}
+				if bytes.Equal(v, holeWrittenOff) || c.unref.isHeld(key) {
+					return count < limit, nil
+				}
+				fronted, err := rec.tx.Exists(ctx, rec.key(kindFront, key))
+				if err != nil || fronted {
+					return count < limit, err
+				}
+
+				// Keep only unlisted unreferenced holes with no live non-released namer.
+				listed, err := rec.listed(ctx, key)
+				if err != nil || listed {
+					return count < limit, err
+				}
+				holders, _, err := rec.holders(ctx, key)
+				if err != nil || holders != 1 {
+					return count < limit, err
+				}
+				live, err := rec.hasLiveHoleNamer(ctx, key, true)
+				if err != nil || live {
+					return count < limit, err
+				}
+				cands = append(cands, bytes.Clone(key))
+				return count < limit, nil
+			})
+			if err != nil {
+				return err
+			}
+			done = count < limit
+			return nil
+		}); err != nil {
+			return false, err
+		}
+		if skip {
+			c.holesFrom, c.holesIdle, c.holesWoke, c.holesAdoptAt, c.holesHeldDone = nil, false, false, adoptAt, heldDone
+			return false, nil
+		}
+		if idleHit {
+			return false, nil
+		}
+		if starting {
+			c.holesIdle, c.holesWoke, c.holesStartRev, c.holesAdoptAt, c.holesHeldDone = false, false, startRev, adoptAt, heldDone
+		}
+
+		// Push eligible holes onto kindFront under the writer lock using only
+		// bounded point checks (never unbounded namer scans), then offer them
+		// to unrefScan after commit.
+		if len(cands) > 0 {
+			var added [][]byte
+			var aborted bool
+			var preRev uint64
+			if err := c.update(ctx, func(rec *Records, blocks block.StoreOps) error {
+				// Recheck generation and format-13 readiness under the writer lock.
+				added = added[:0]
+				aborted = false
+				st, err := rec.GetState(ctx)
+				if err != nil {
+					return err
+				}
+				if st.GetGeneration() != Generation_GENERATION_OPEN || !rec.HeldFormat() || !st.GetHeldUpgrade().GetDone() {
+					aborted = true
+					return nil
+				}
+				preRev, err = rec.addRev(ctx)
+				if err != nil {
+					return err
+				}
+
+				// Re-verify each candidate with bounded point checks and push to front.
+				for _, key := range cands {
+					if c.unref.isHeld(key) {
+						continue
+					}
+					fronted, err := rec.tx.Exists(ctx, rec.key(kindFront, key))
+					if err != nil || fronted {
+						if err != nil {
+							return err
+						}
+						continue
+					}
+					cand, holders, err := rec.classifyUnrefCandidate(ctx, blocks, key, true)
+					if err != nil {
+						return err
+					}
+					if cand != unrefHole || holders != 1 {
+						continue
+					}
+					if err := rec.addFront(ctx, key); err != nil {
+						return err
+					}
+					added = append(added, key)
+				}
+				return nil
+			}); err != nil {
+				return false, err
+			}
+			if aborted {
+				c.holesFrom, c.holesIdle = nil, false
+				return false, nil
+			}
+			if len(added) > 0 && preRev == c.holesStartRev {
+				c.holesStartRev++
+			}
+			for _, key := range added {
+				c.unref.offer(key)
+			}
+		}
+
+		// Complete or advance the cursor; report More if woken mid-scan.
+		if done {
+			c.holesIdle, c.holesFrom, c.holesAddRev = true, nil, c.holesStartRev
+			return c.holesWoke, nil
+		}
+		c.holesFrom = append(bytes.Clone(nextAfter), 0)
+		if past != nil && past() {
+			return true, nil
+		}
+	}
 }
 
 // wakeFront notes that the netting queued a front block at ripe, which a
@@ -1670,6 +1863,7 @@ func (c *Collector) restartSettle() {
 	c.runFrom, c.sweepFrom, c.sweptRun, c.dropFrom = nil, nil, false, nil
 	c.seedRoot, c.seedDown, c.seededRoots, c.seeded = nil, 0, false, false
 	c.front, c.frontIdle, c.frontWake, c.frontWoke, c.frontAdoptAt, c.frontHeldDone = frontPos{}, false, 0, false, 0, false
+	c.holesFrom, c.holesIdle, c.holesWoke, c.holesAddRev, c.holesStartRev, c.holesAdoptAt, c.holesHeldDone = nil, false, false, 0, 0, 0, false
 	c.unref, c.requeueFrom, c.requeued = unrefScan{}, nil, false
 	c.resetOrphanScan()
 }

@@ -1674,6 +1674,49 @@ func (r *Records) writeOffHole(ctx context.Context, key []byte) (bool, error) {
 	return true, r.tx.Set(ctx, r.key(kindHole, key), holeWrittenOff)
 }
 
+// hasLiveHoleNamer reports whether any marked child list under
+// kindHoleNamer/<key> still names key without allocating a stale-key slice.
+// When skipReleased is true, parked parents whose park already released their
+// children do not count as live.
+func (r *Records) hasLiveHoleNamer(ctx context.Context, key []byte, skipReleased bool) (bool, error) {
+	live := false
+	prefix := r.key(kindHoleNamer, key)
+	err := r.scan(ctx, prefix, nil, func(parentKey []byte, _ func() ([]byte, error)) (bool, error) {
+		// Check whether parentKey still holds a marked list naming key.
+		listVal, exists, err := r.tx.Get(ctx, r.key(kindChildren, parentKey))
+		if err != nil {
+			return false, err
+		}
+		if exists && listMarked(listVal) {
+			named := false
+			if err := eachKey(listKeys(listVal), func(child []byte) error {
+				if bytes.Equal(child, key) {
+					named = true
+				}
+				return nil
+			}); err != nil {
+				return false, err
+			}
+			if named {
+				if !skipReleased {
+					live = true
+					return false, nil
+				}
+				_, _, released, err := r.parkState(ctx, parentKey)
+				if err != nil {
+					return false, err
+				}
+				if !released {
+					live = true
+					return false, nil
+				}
+			}
+		}
+		return true, nil
+	})
+	return live, err
+}
+
 // liveHoleNamers scans kindHoleNamer/<key> and reports whether any marked child
 // list still names key, along with stale namer keys that no longer hold key.
 // When skipReleased is true (used only when forgetting an unreferenced hole,

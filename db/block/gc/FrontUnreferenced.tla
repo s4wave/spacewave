@@ -83,10 +83,11 @@ TypeOK ==
 
 Init ==
   \E kind \in {"absent", "hole", "listless"}:
-    s = [holds |-> {}, kept |-> {}, parked |-> {}, heldOnly |-> {}, claim |-> {},
-         kind |-> kind, front |-> (kind # "absent"), unmarked |-> FALSE,
-         foreign |-> FALSE, mark |-> "none", pc |-> "idle", seen |-> {},
-         walkHit |-> FALSE, heldHit |-> FALSE, unsafe |-> FALSE]
+    \E front \in (IF kind = "hole" THEN BOOLEAN ELSE {kind # "absent"}):
+      s = [holds |-> {}, kept |-> {}, parked |-> {}, heldOnly |-> {}, claim |-> {},
+           kind |-> kind, front |-> front, unmarked |-> FALSE,
+           foreign |-> FALSE, mark |-> "none", pc |-> "idle", seen |-> {},
+           walkHit |-> FALSE, heldHit |-> FALSE, unsafe |-> FALSE]
 
 \* Records.addFront writes the front key with an empty value, which
 \* deletes any mark, and on format 13 a walk edge clears kindForeign.
@@ -265,6 +266,13 @@ Pop ==
                ELSE s' = [s EXCEPT !.pc = "idle"]
      ELSE s' = [s EXCEPT !.pc = "idle"]
 
+\* Collector.scanHoles pushes an off-front recorded hole onto the front so
+\* the reference scan can verify zero live holders and forget it.
+RequeueHole ==
+  /\ s.kind = "hole"
+  /\ ~s.front
+  /\ s' = [s EXCEPT !.front = TRUE, !.mark = "none"]
+
 \* A restart drops the scan the collector kept in memory.
 Restart == s' = [s EXCEPT !.pc = "idle"]
 
@@ -272,7 +280,7 @@ Next ==
   \/ \E l \in Lists : \/ Verify(l) \/ DemoteHeld(l) \/ Land(l) \/ LandHeld(l)
                       \/ Park(l) \/ Unkeep(l) \/ Release(l) \/ Unpark(l)
                       \/ Sweep(l) \/ Scan(l)
-  \/ Recount \/ Birth \/ Decode \/ Mark \/ OtherMark \/ Finish \/ Pop
+  \/ Recount \/ Birth \/ Decode \/ RequeueHole \/ Mark \/ OtherMark \/ Finish \/ Pop
   \/ Restart
 
 Spec == Init /\ [][Next]_s

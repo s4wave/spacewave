@@ -174,6 +174,14 @@ func (c *Collector) wakeUnreferenced(key []byte) {
 	delete(c.unref.held, string(key))
 }
 
+// wakeUnreferencedHole notes that the netting took an off-front unwritten-off
+// recorded hole to one holder, waking scanHoles without triggering an
+// unnecessary full front scan.
+func (c *Collector) wakeUnreferencedHole(key []byte) {
+	c.holesWoke = true
+	delete(c.unref.held, string(key))
+}
+
 // unrefCandidate classifies an unlisted front block eligible for unrefScan.
 type unrefCandidate uint8
 
@@ -218,9 +226,14 @@ func (r *Records) classifyUnrefCandidate(ctx context.Context, blocks block.Store
 	if open, err := r.holesOpen(ctx); err != nil {
 		return unrefInvalid, 0, err
 	} else if open {
-		if hole, err = r.tx.Exists(ctx, r.key(kindHole, key)); err != nil {
+		holeVal, exists, err := r.tx.Get(ctx, r.key(kindHole, key))
+		if err != nil {
 			return unrefInvalid, 0, err
 		}
+		if exists && bytes.Equal(holeVal, holeWrittenOff) {
+			return unrefInvalid, holders, nil
+		}
+		hole = exists
 	}
 	ref, _, err := ParseBlockKey(key)
 	if err != nil {
@@ -670,7 +683,7 @@ func (c *Collector) unrefPopSlice(ctx context.Context, rec *Records, blocks bloc
 		case unrefHole:
 			// Recheck live (non-released) hole namers in this transaction
 			// before forgetting an unreferenced recorded hole.
-			live, _, err := rec.liveHoleNamers(ctx, key, true)
+			live, err := rec.hasLiveHoleNamer(ctx, key, true)
 			if err != nil {
 				return from, false, err
 			}

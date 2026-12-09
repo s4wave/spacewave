@@ -1981,5 +1981,150 @@ func TestSettledOrphanSweep(t *testing.T) {
 	}
 }
 
+// TestScanHolesForgetsOffFrontRecoveredHole verifies that an off-front
+// holeRecovered entry (created by RecoverPending, which deletes kindFront)
+// whose only namer is later parked and released does not deadlock the flip:
+// WriteOffHoles still refuses ErrHoleOwed while the released parent exists,
+// and Collector.scanHoles pushes the hole onto kindFront so unrefScan proves
+// zero live holders, forgets kindHole and kindHoleNamer, and lets the volume
+// flip and settle.
+func TestScanHolesForgetsOffFrontRecoveredHole(t *testing.T) {
+	ctx := t.Context()
+	st := newHeldTestStore()
+	now := time.Now()
+
+	// Seed an adopted Open format-13 store with HeldUpgrade.Done and Frees=true.
+	if err := st.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		return rec.SetState(ctx, &LivenessState{
+			Adoption:                   Adoption_ADOPTION_ADOPTED,
+			AdoptAtUnixMilli:           now.Add(-time.Hour).UnixMilli(),
+			Generation:                 Generation_GENERATION_OPEN,
+			GenerationVerifierRevision: ListVerifierRevision,
+			Frees:                      true,
+			OpenEpoch:                  1,
+			HeldUpgrade:                &HeldUpgrade{Done: true, Generation: Generation_GENERATION_OPEN},
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	parentData := []byte("scan-holes-parent")
+	parent, err := block.BuildBlockRef(parentData, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := testRef(t, "scan-holes-pending")
+
+	// Land parent with pending child (AbsentPending) and root it.
+	if err := st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		_, err := Land(ctx, rec, blocks, now.Add(-time.Hour),
+			[]*block.PutBatchEntry{{
+				Ref:       parent,
+				Data:      parentData,
+				Refs:      []*block.BlockRef{pending},
+				RefsKnown: true,
+			}},
+			PutHold{DefaultAbsent: AbsentPending},
+			BucketRoots{BucketID: "b", Roots: []block.NamedRoot{{Name: "r", Ref: parent}}},
+		)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate restart (OpenEpoch=2) and run RecoverPending: pending becomes
+	// off-front holeRecovered with parent in kindHoleNamer.
+	if err := st.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		s, err := rec.GetState(ctx)
+		if err != nil {
+			return err
+		}
+		s.OpenEpoch = 2
+		return rec.SetState(ctx, s)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	recRes, err := RecoverPending(ctx, st)
+	if err != nil || recRes.Recovered != 1 {
+		t.Fatalf("RecoverPending: res=%+v err=%v", recRes, err)
+	}
+
+	// Verify pending is off-front holeRecovered.
+	pkey := BlockKey(pending)
+	if err := st.View(ctx, func(rec *Records) error {
+		if fronted, _ := rec.tx.Exists(ctx, rec.key(kindFront, pkey)); fronted {
+			t.Fatalf("expected RecoverPending to clear kindFront")
+		}
+		val, ok, _ := rec.tx.Get(ctx, rec.key(kindHole, pkey))
+		if !ok || !bytes.Equal(val, holeRecovered) {
+			t.Fatalf("expected holeRecovered, got ok=%v val=%q", ok, val)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Run collector while root is still live: hole must stay and flip must not run.
+	col := NewCollector(st, CollectorOptions{
+		Frees: true,
+		Grace: time.Millisecond,
+		Now:   func() time.Time { return now },
+	})
+	for range 4 {
+		res, err := col.Collect(ctx)
+		if err != nil {
+			t.Fatalf("Collect while live: %v", err)
+		}
+		if res.Flipped {
+			t.Fatalf("unexpected flip while live parent names recovered hole")
+		}
+	}
+
+	// Delete the root so parent is parked & released, dropping pending to 1 holder.
+	if err := st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		_, err := Land(ctx, rec, blocks, now.Add(-time.Hour), nil, PutHold{},
+			BucketRoots{BucketID: "b", Roots: []block.NamedRoot{{Name: "r", Previous: parent}}})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Run collector passes until settled.
+	var settled bool
+	for range 12 {
+		now = now.Add(time.Second)
+		res, err := col.Collect(ctx)
+		if err != nil {
+			t.Fatalf("Collect after root delete: %v", err)
+		}
+		if res.Settled {
+			settled = true
+			break
+		}
+	}
+	if !settled {
+		t.Fatalf("expected collector to forget off-front holeRecovered and settle")
+	}
+
+	// Confirm kindHole, kindHoleNamer, and kindFront are gone and kindHolesClear is set.
+	if err := st.View(ctx, func(rec *Records) error {
+		if has, _ := rec.tx.Exists(ctx, rec.key(kindHole, pkey)); has {
+			t.Fatalf("expected kindHole deleted after forgetting unreferenced holeRecovered")
+		}
+		if has, _ := rec.tx.Exists(ctx, rec.key(kindFront, pkey)); has {
+			t.Fatalf("expected kindFront deleted")
+		}
+		if has, _ := rec.anyKey(ctx, rec.key(kindHoleNamer, pkey)); has {
+			t.Fatalf("expected kindHoleNamer entries deleted")
+		}
+		if has, _ := rec.tx.Exists(ctx, rec.key(kindHolesClear)); !has {
+			t.Fatalf("expected kindHolesClear set once no holes remain")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 var _ Store = (*heldTestStore)(nil)
 var _ kvtx.Store = (*store_inmem.Store)(nil)

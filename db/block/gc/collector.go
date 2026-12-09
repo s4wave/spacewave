@@ -233,6 +233,23 @@ type Collector struct {
 	// started that may leave an unborn front block unreferenced, as
 	// frontIdle lists. It ends the idle.
 	frontWoke bool
+	// holesFrom is the kindHole cursor for scanHoles, nil between scans.
+	holesFrom []byte
+	// holesIdle reports that scanHoles reached the end of kindHole since the
+	// last wake, add-revision change, adoption, or HeldUpgrade completion.
+	holesIdle bool
+	// holesWoke reports that netting dropped a recorded hole to one holder.
+	holesWoke bool
+	// holesAddRev is the add revision captured at the start of the last
+	// completed scanHoles pass (plus our own single-tx addFront increments)
+	// so any concurrent RecoverPending or addHole wakes it.
+	holesAddRev uint64
+	// holesStartRev tracks the add revision of the in-flight scanHoles pass.
+	holesStartRev uint64
+	// holesAdoptAt is the adoption mark under which scanHoles last ran.
+	holesAdoptAt int64
+	// holesHeldDone is whether HeldUpgrade.Done held when scanHoles last ran.
+	holesHeldDone bool
 	// unbornPush reports that a transaction committed since the current or
 	// last front scan started pushed a block without a list at one holder,
 	// as NoteUnbornPush describes. It ends the idle. Any goroutine sets it.
