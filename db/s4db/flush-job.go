@@ -43,12 +43,24 @@ func (s *scheduler) flushStep(ctx context.Context) error {
 	var meta runMeta
 	var buildErr error
 	if err := s.idle.do(ctx, func() {
+		var steps int
 		st.eachUnflushed(func(e *mentry) bool {
+			if steps&63 == 0 {
+				if err := ctx.Err(); err != nil {
+					buildErr = err
+					return false
+				}
+			}
+			steps++
 			buildErr = rb.add(e.key, e.val)
 			return buildErr == nil
 		})
 		if buildErr == nil {
-			meta, buildErr = rb.finish()
+			if err := ctx.Err(); err != nil {
+				buildErr = err
+			} else {
+				meta, buildErr = rb.finish()
+			}
 		}
 	}); err != nil {
 		buildErr = err

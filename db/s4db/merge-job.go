@@ -215,7 +215,7 @@ func (s *scheduler) mergeStep(ctx context.Context) error {
 	var unused []uint64
 	var mergeErr error
 	if err := s.idle.do(ctx, func() {
-		outputs, unused, mergeErr = s.mergeRuns(pick, runChunks, more)
+		outputs, unused, mergeErr = s.mergeRuns(ctx, pick, runChunks, more)
 	}); err != nil {
 		mergeErr = err
 	}
@@ -265,8 +265,9 @@ func (s *scheduler) mergeStep(ctx context.Context) error {
 
 // mergeRuns reads the inputs through a merge of their layers, newest first,
 // and writes output runs of runTarget into chunks, taking more when they run
-// out, returning the runs and the chunks left unused.
-func (s *scheduler) mergeRuns(pick mergePick, chunks []uint64, more func() (uint64, error)) ([]runMeta, []uint64, error) {
+// out, returning the runs and the chunks left unused. It checks ctx
+// periodically so Close does not wait behind a long idle-priority merge.
+func (s *scheduler) mergeRuns(ctx context.Context, pick mergePick, chunks []uint64, more func() (uint64, error)) ([]runMeta, []uint64, error) {
 	// Open a layer per input, newest first.
 	layers := make([]layer, 0, len(pick.inputs))
 	for _, r := range pick.inputs {
@@ -284,7 +285,16 @@ func (s *scheduler) mergeRuns(pick mergePick, chunks []uint64, more func() (uint
 	var outputs []runMeta
 	var rb *runBuilder
 	var key []byte
+	var steps int
 	for {
+		// Stop before the next key when Close cancelled the scheduler.
+		if steps&63 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, nil, err
+			}
+		}
+		steps++
+
 		// Find the smallest key and the newest layer holding it.
 		var best []byte
 		var ent ientry
@@ -332,7 +342,10 @@ func (s *scheduler) mergeRuns(pick mergePick, chunks []uint64, more func() (uint
 		}
 	}
 
-	// Finish the last run.
+	// Finish the last run unless Close cancelled the scheduler.
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	if rb != nil && rb.count != 0 {
 		meta, err := rb.finish()
 		if err != nil {
