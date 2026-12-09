@@ -7,15 +7,18 @@ import (
 	"testing"
 
 	space_world "github.com/s4wave/spacewave/core/space/world"
+	forge_sandbox_checkpoint "github.com/s4wave/spacewave/forge/sandbox/checkpoint"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 )
 
-// TestLookupObjectType covers the Device and SpaceSettings object types in the
-// native registry. The GoScript registry has its own browser-tagged coverage.
+// TestLookupObjectType covers the Device, SpaceSettings, and SandboxCheckpoint
+// object types in the native registry. The GoScript registry has its own
+// browser-tagged coverage.
 func TestLookupObjectType(t *testing.T) {
 	for _, row := range []struct{ typeID, want string }{
 		{s4wave_device.DeviceTypeID, s4wave_device.DeviceTypeID},
 		{space_world.SpaceSettingsTypeID, space_world.SpaceSettingsTypeID},
+		{forge_sandbox_checkpoint.SandboxCheckpointTypeID, forge_sandbox_checkpoint.SandboxCheckpointTypeID},
 	} {
 		got, err := LookupObjectType(context.Background(), row.typeID)
 		if err != nil {

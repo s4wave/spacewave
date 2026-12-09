@@ -3392,6 +3392,18 @@
             "forge/sandbox/sandbox.proto"
           ]
         },
+        "github.com/s4wave/spacewave/forge/sandbox/checkpoint": {
+          "hash": "f4f9e3283a56a74ceb52660bfe5a99081a6f638dc1e42e87376f40d9f2603256",
+          "generatedFiles": [
+            "forge/sandbox/checkpoint/checkpoint.pb.go",
+            "forge/sandbox/checkpoint/checkpoint.pb.ts",
+            "forge/sandbox/checkpoint/checkpoint_typeid.pb.go",
+            "forge/sandbox/checkpoint/checkpoint_typeid.pb.ts"
+          ],
+          "protoFiles": [
+            "forge/sandbox/checkpoint/checkpoint.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/forge/target": {
           "hash": "fe6f348e7bdde9dd20bd02a362c993588e8d8bfa0833b60409074fa314e6f712",
           "generatedFiles": [
