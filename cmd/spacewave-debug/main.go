@@ -33,6 +33,7 @@ func main() {
 		buildGridCheckCommand(),
 		buildPreviewTextCommand(),
 		buildWatchCommand(),
+		buildCheckCommand(),
 	)
 	if err := app.RunContext(ctx, os.Args); err != nil {
 		os.Stderr.WriteString(err.Error() + "\n")
