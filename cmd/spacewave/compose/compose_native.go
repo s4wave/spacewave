@@ -46,9 +46,9 @@ import (
 //
 // The process owns one yield broker and one listener status broker, shared by
 // the resource listener, the root resource controller, the status projector and
-// the CLI commands. The process also owns one collector frees switch and one
-// format upgrade decision. serve's flags set the switch and decision, and the
-// host storage reads both as each Volume opens. The process owns one Device
+// the CLI commands. The process also owns one collector frees switch, one
+// format upgrade decision and one block cache budget. serve's flags set all
+// three, and the host storage reads them as each Volume opens. The process owns one Device
 // policy store. serve loads the store before starting the bus, and the root
 // resource consults the store for the plugins granted Space Secrets. The app
 // upgrades formats on its own, since a person cannot pass the app a flag. The
@@ -59,11 +59,13 @@ func composeNative(composition *compose.Composition) {
 	status := resource_listener.NewStatusBroker()
 	frees := spacewave_cli.NewCollectorFrees()
 	upgrade := spacewave_cli.NewFormatUpgrade(func() bool { return composition.Distribution })
+	cache := spacewave_cli.NewVolumeCache()
 	devicePolicy := &device_policy.PolicyStore{}
 	composition.NativeAction = openDesktop
 	composition.ConfigureVolume = func(id string, conf config.Config) {
 		frees.ConfigureVolume(id, conf)
 		upgrade.ConfigureVolume(id, conf)
+		cache.ConfigureVolume(id, conf)
 	}
 
 	// Install the Device capability and replica factories on every Session bus.
@@ -145,7 +147,7 @@ func composeNative(composition *compose.Composition) {
 			}
 			return getBus()
 		}
-		return spacewave_cli.NewCliCommands(protectedGetBus, yield, frees, upgrade, devicePolicy)
+		return spacewave_cli.NewCliCommands(protectedGetBus, yield, frees, upgrade, cache, devicePolicy)
 	})
 	composition.Flags = append(composition.Flags, spacewave_cli.NewRootFlags()...)
 }

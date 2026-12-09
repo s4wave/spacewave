@@ -24,7 +24,9 @@ import (
 // collector frees switch serve's flags set, shared with the host storage. nil
 // keeps frees off. Upgrade is the format upgrade decision serve's and the
 // debug commands' flags set, shared with the host storage. nil refuses
-// upgrades unless a flag opts in. DevicePolicy is the Device policy store
+// upgrades unless a flag opts in. Cache is the Volume block cache budget
+// serve's flags set, shared with the host storage. nil keeps the default.
+// DevicePolicy is the Device policy store
 // serve loads before it starts the bus, shared with the root resource. nil
 // gives serve a store of its own.
 func NewCliCommands(
@@ -32,6 +34,7 @@ func NewCliCommands(
 	yieldBroker *yield_policy.Broker,
 	frees *CollectorFrees,
 	upgrade *FormatUpgrade,
+	cache *VolumeCache,
 	devicePolicy *device_policy.PolicyStore,
 ) []*cli.Command {
 	// Default to a private yield broker when none is provided.
@@ -46,6 +49,9 @@ func NewCliCommands(
 	if upgrade == nil {
 		upgrade = NewFormatUpgrade(nil)
 	}
+	if cache == nil {
+		cache = NewVolumeCache()
+	}
 	if devicePolicy == nil {
 		devicePolicy = &device_policy.PolicyStore{}
 	}
@@ -56,7 +62,7 @@ func NewCliCommands(
 		newLoginCommand(getBus),
 		newLogoutCommand(getBus),
 		newWhoamiCommand(getBus),
-		newServeCommand(getBus, yieldBroker, frees, upgrade, devicePolicy),
+		newServeCommand(getBus, yieldBroker, frees, upgrade, cache, devicePolicy),
 		newStopCommand(getBus),
 		newStatusCommand(getBus),
 		newWebCommand(getBus),

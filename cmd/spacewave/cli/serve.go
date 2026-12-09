@@ -70,13 +70,15 @@ func resolveServeStatePath(c *cli.Context) (string, error) {
 }
 
 // newServeCommand builds the serve command that starts the daemon
-// with a resource service socket listener. Its flags set frees and the format
-// upgrade decision, which the bus's storage reads as each Volume opens.
+// with a resource service socket listener. Its flags set frees, the format
+// upgrade decision and the block cache budget, which the bus's storage reads
+// as each Volume opens.
 func newServeCommand(
 	getBus func() cli_entrypoint.CliBus,
 	yieldBroker *yield_policy.Broker,
 	frees *CollectorFrees,
 	upgrade *FormatUpgrade,
+	cache *VolumeCache,
 	devicePolicy *device_policy.PolicyStore,
 ) *cli.Command {
 	// Keep serve flags scoped to this command's startup and idle policy.
@@ -154,7 +156,7 @@ func newServeCommand(
 					"so lists a copy wrote unverified stop holding the flip without a ref repair; off leaves the front to a walk",
 				Destination: &verifyOnline,
 			},
-		}, append(append(frees.BuildFlags(), upgrade.BuildFlags()...), serveColdPackFlags()...)...),
+		}, slices.Concat(frees.BuildFlags(), upgrade.BuildFlags(), cache.BuildFlags(), serveColdPackFlags())...),
 		Action: func(c *cli.Context) (retErr error) {
 			refscan.SetCopyVerify(syncVerifyRefs)
 			refscan.SetFrontProve(verifyOnline)
