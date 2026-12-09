@@ -9,8 +9,8 @@ import (
 	"github.com/pkg/errors"
 	resource "github.com/s4wave/spacewave/bldr/resource"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
-	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	"github.com/s4wave/spacewave/core/transport"
+	"github.com/s4wave/spacewave/net/crypto"
 	bifrost_api "github.com/s4wave/spacewave/net/daemon/api"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
@@ -77,14 +77,19 @@ func (r *SessionResource) AccessPeerTransport(
 	}, nil
 }
 
+// peerTransportEnsurer starts an account's configured session transport on demand.
+type peerTransportEnsurer interface {
+	EnsureConfiguredSessionTransport(ctx context.Context, sessionKey crypto.PrivKey) error
+}
+
 // resolvePeerTransport borrows the Session's running transport. A local
 // account starts it on demand. A cloud account runs it while direct peer
 // connections are enabled.
 func (r *SessionResource) resolvePeerTransport(ctx context.Context) (*transport.SessionTransport, func(), error) {
-	// Start the local account's transport when it is not running yet.
+	// Start the account's transport on demand when the provider supports it.
 	privKey := r.session.GetPrivKey()
-	if account, ok := r.session.GetProviderAccount().(*provider_local.ProviderAccount); ok {
-		if err := account.EnsureConfiguredSessionTransport(ctx, privKey); err != nil {
+	if ensurer, ok := r.session.GetProviderAccount().(peerTransportEnsurer); ok {
+		if err := ensurer.EnsureConfiguredSessionTransport(ctx, privKey); err != nil {
 			return nil, nil, err
 		}
 	}

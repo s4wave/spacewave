@@ -1299,12 +1299,12 @@ func (r *SessionResource) mountInviteHost(
 		return nil, nil, err
 	}
 
-	// Use the listed block store, or derive the cloud one for an unlisted Space.
+	// Use the listed block store, or derive the provider's block store ID for an unlisted Space.
 	var blockStoreID string
 	if soListEntry != nil {
 		blockStoreID = soListEntry.GetRef().GetBlockStoreId()
-	} else if _, ok := providerAcc.(*provider_spacewave.ProviderAccount); ok {
-		blockStoreID = provider_spacewave.SobjectBlockStoreID(spaceID)
+	} else if bstoreDeriver, ok := providerAcc.(interface{ SharedObjectBlockStoreID(string) string }); ok {
+		blockStoreID = bstoreDeriver.SharedObjectBlockStoreID(spaceID)
 	} else {
 		return nil, nil, errors.Wrap(
 			sobject.ErrSharedObjectNotFound,

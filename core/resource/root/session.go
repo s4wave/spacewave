@@ -578,12 +578,8 @@ func (s *CoreRootServer) ResetSession(
 	}
 	defer provAccRef.Release()
 
-	// Verify the credential through the Spacewave account resource.
-	if provRef.GetProviderId() == "spacewave" {
-		accResource := resource_account.NewAccountResource(provAcc)
-		if accResource == nil {
-			return nil, errors.New("spacewave account resource unavailable")
-		}
+	// Verify the credential through the account resource on both local and cloud accounts.
+	if accResource := resource_account.NewAccountResource(provAcc); accResource != nil {
 		defer accResource.Release()
 		if _, _, err := accResource.ResolveEntityKey(ctx, cred); err != nil {
 			return nil, errors.Wrap(err, "verify credential")

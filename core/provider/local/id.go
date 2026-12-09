@@ -61,6 +61,11 @@ func SobjectBlockStoreID(sobjectID string) string {
 	return sobjectID
 }
 
+// SharedObjectBlockStoreID returns the block store ID for a shared object.
+func (a *ProviderAccount) SharedObjectBlockStoreID(sobjectID string) string {
+	return SobjectBlockStoreID(sobjectID)
+}
+
 // SobjectObjectStorePrefix returns the object store prefix under which every
 // key of the shared object with the given id lives. Ids are DNS labels, so the
 // prefix holds no other object's keys.

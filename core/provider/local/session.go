@@ -57,7 +57,9 @@ type Session struct {
 
 	// lockMode is the current lock mode, set during init and SetLockMode.
 	lockMode session_lock.SessionLockMode
-	// bcast guards lock state changes.
+	// directP2PEnabled is the persisted Session-local transport policy.
+	directP2PEnabled bool
+	// bcast guards lock state and transport policy changes.
 	bcast broadcast.Broadcast
 }
 
@@ -148,6 +150,51 @@ func (s *Session) GetLockState(ctx context.Context) (session.SessionLockMode, bo
 	}
 	locked := s.GetPrivKey() == nil
 	return session.SessionLockMode(mode), locked, nil
+}
+
+// GetDirectP2PEnabled returns the persisted Session-local transport policy.
+func (s *Session) GetDirectP2PEnabled() bool {
+	var enabled bool
+	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		enabled = s.directP2PEnabled
+	})
+	return enabled
+}
+
+// SetDirectP2PEnabled persists and updates the Session-local transport policy.
+func (s *Session) SetDirectP2PEnabled(ctx context.Context, enabled bool) error {
+	// Acquire the session controller and read mounted metadata.
+	sessionCtrl, sessionCtrlRef, err := session.ExLookupSessionController(ctx, s.GetBus(), "", false, nil)
+	if err != nil {
+		return err
+	}
+	defer sessionCtrlRef.Release()
+
+	// Resolve the session metadata record and fill defaults on first update.
+	ref := s.GetSessionRef()
+	meta, err := session.LookupSessionMetadata(ctx, sessionCtrl, ref)
+	if err != nil {
+		return err
+	}
+	if meta == nil {
+		meta = &session.SessionMetadata{
+			ProviderDisplayName: "Local",
+			ProviderId:          ProviderID,
+		}
+	}
+
+	// Persist the direct-transport policy in session metadata.
+	meta.DirectP2PDisabled = !enabled
+	if err := sessionCtrl.UpdateSessionMetadata(ctx, ref, meta); err != nil {
+		return err
+	}
+
+	// Publish the updated transport policy to watchers.
+	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		s.directP2PEnabled = enabled
+		broadcast()
+	})
+	return nil
 }
 
 // UnlockSession unlocks a PIN-locked session. No-op if already unlocked.
@@ -680,6 +727,15 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 	stateAtomMgr := resource_state.NewStateAtomManager(t.a.t.p.b, objectStoreID, volID)
 	defer stateAtomMgr.Release()
 
+	// Read the persisted direct-P2P policy from session metadata, defaulting to enabled.
+	directP2PEnabled := true
+	if sessionCtrl, sessionCtrlRef, err := session.ExLookupSessionController(ctx, t.a.t.p.b, "", false, nil); err == nil {
+		if meta, err := session.LookupSessionMetadata(ctx, sessionCtrl, sessionRef); err == nil && meta != nil {
+			directP2PEnabled = !meta.GetDirectP2PDisabled()
+		}
+		sessionCtrlRef.Release()
+	}
+
 	// Build the session and its account-transition watcher.
 	so := &Session{
 		ctx:                 ctx,
@@ -693,6 +749,7 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 		sessionPid:          sessionPeerID,
 		storageKey:          storageKey,
 		lockMode:            lockMode,
+		directP2PEnabled:    directP2PEnabled,
 	}
 	so.transitionWatcher = routine.NewRoutineContainerWithLogger(le.WithField("routine", "account-transition"), routine.WithRetry(providerBackoff))
 	so.transitionWatcher.SetRoutine(so.waitAccountTransition)

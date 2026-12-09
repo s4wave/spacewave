@@ -986,6 +986,11 @@ func SobjectBlockStoreID(soID string) string {
 	return soID
 }
 
+// SharedObjectBlockStoreID returns the block store ID for a shared object.
+func (a *ProviderAccount) SharedObjectBlockStoreID(soID string) string {
+	return SobjectBlockStoreID(soID)
+}
+
 // AddParticipant adds a participant to the shared object, raising a lower role
 // and never lowering one. It returns the grant it made, nil when the peer
 // already held one, the outcome and the role the peer holds after the call.
