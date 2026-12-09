@@ -537,6 +537,9 @@ func (s *PackStore) HasPackfile(ctx context.Context, id string) (bool, error) {
 		if !s.index.Indexed(id) {
 			return false, nil
 		}
+		if state, ok := s.index.heldState(id); ok && state == PackRetiring {
+			return false, nil
+		}
 		if s.index.isHeld(id) {
 			if err := s.Lift(ctx, []string{id}); err != nil {
 				return false, errors.Wrap(err, "claim a held pack")

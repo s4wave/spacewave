@@ -227,9 +227,9 @@ func (x *packIndex) servedElsewhere(rowNum, own uint32) bool {
 		return false
 	}
 
-	// That pack serves the block while it is registered.
+	// That pack serves the block while it is registered and not retiring.
 	id := x.ids[rowNum]
-	return id != "" && x.held[id] == PackRegistered
+	return id != "" && x.held[id] == PackRegistered && !x.retiringLocked(id)
 }
 
 // readMoves reads the h rows of keys in one read snapshot, before a write

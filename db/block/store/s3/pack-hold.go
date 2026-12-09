@@ -54,6 +54,10 @@ const (
 	// PackTrashing is a quarantined pack the command is moving to the trash:
 	// the fallback still reads it, and records the read as a miss.
 	PackTrashing
+	// PackRetiring is a pack the continuous cleaner chose to clean: reads
+	// still hit it in the main manifest, while LocateBlocks and
+	// ConfirmDurable skip it during the retire dwell before recheck.
+	PackRetiring
 )
 
 // held reports whether the state holds the pack out of the reads.
@@ -70,6 +74,8 @@ func (s PackState) String() string {
 		return "quarantined"
 	case PackTrashing:
 		return "trashing"
+	case PackRetiring:
+		return "retiring"
 	default:
 		return "unknown"
 	}
@@ -104,7 +110,7 @@ func (h packHold) marshal() []byte {
 }
 
 func unmarshalPackHold(b []byte) (packHold, error) {
-	if len(b) < holdHeader || PackState(b[0]) > PackTrashing {
+	if len(b) < holdHeader || PackState(b[0]) > PackRetiring {
 		return packHold{}, errors.Errorf("pack hold row of %d bytes", len(b))
 	}
 	return packHold{
@@ -115,7 +121,7 @@ func unmarshalPackHold(b []byte) (packHold, error) {
 	}, nil
 }
 
-// readHolds reads the state of every held pack from the q/ rows.
+// readHolds reads the state of every non-registered pack from the q/ rows.
 func readHolds(ctx context.Context, tx kvtx.Tx) (map[string]PackState, error) {
 	held := make(map[string]PackState)
 	err := tx.ScanPrefix(ctx, []byte(indexHoldPrefix), func(key, value []byte) error {
@@ -123,7 +129,7 @@ func readHolds(ctx context.Context, tx kvtx.Tx) (map[string]PackState, error) {
 		if err != nil {
 			return err
 		}
-		if hold.state.held() {
+		if hold.state != PackRegistered {
 			held[string(key[len(indexHoldPrefix):])] = hold.state
 		}
 		return nil
@@ -181,19 +187,31 @@ func (x *packIndex) setHeldLocked(id string, state PackState) {
 		return
 	}
 
-	// Count the pack on its number when it becomes held, and off when it
-	// stops.
-	_, was := x.held[id]
+	// Count the pack on its number when it becomes held or retiring, and
+	// off when it stops.
+	_, wasHeld := x.held[id]
 	switch {
-	case state.held() && !was:
+	case state.held() && !wasHeld:
 		x.heldNums[row.num]++
-	case !state.held() && was:
+	case !state.held() && wasHeld:
 		if x.heldNums[row.num]--; x.heldNums[row.num] <= 0 {
 			delete(x.heldNums, row.num)
 		}
 	}
+	_, wasRetiring := x.retiring[id]
+	isRetiring := state == PackRetiring
+	switch {
+	case isRetiring && !wasRetiring:
+		x.retiring[id] = struct{}{}
+		x.retiringNums[row.num]++
+	case !isRetiring && wasRetiring:
+		delete(x.retiring, id)
+		if x.retiringNums[row.num]--; x.retiringNums[row.num] <= 0 {
+			delete(x.retiringNums, row.num)
+		}
+	}
 
-	// Record the state by id.
+	// Record the held state by id.
 	if state.held() {
 		x.held[id] = state
 	} else {
@@ -206,6 +224,21 @@ func (x *packIndex) setHeldLocked(id string, state PackState) {
 // held.
 func (x *packIndex) heldNumLocked(num uint32) bool {
 	return len(x.heldNums) != 0 && x.heldNums[num] > 0
+}
+
+// retiringNumLocked reports whether a retiring pack holds number num. Call with
+// mtx held.
+func (x *packIndex) retiringNumLocked(num uint32) bool {
+	return len(x.retiringNums) != 0 && x.retiringNums[num] > 0
+}
+
+// retiringLocked reports whether pack id is retiring. Call with mtx held.
+func (x *packIndex) retiringLocked(id string) bool {
+	if len(x.retiring) == 0 || id == "" {
+		return false
+	}
+	_, ok := x.retiring[id]
+	return ok
 }
 
 // setHeld records state for each of packs ids the table holds.
@@ -251,10 +284,14 @@ func (x *packIndex) isHeld(id string) bool {
 
 // heldState returns the state of pack id, and false when the table lacks it.
 func (x *packIndex) heldState(id string) (PackState, bool) {
+	// Return retiring first, then any held state, else registered.
 	x.mtx.RLock()
 	defer x.mtx.RUnlock()
 	if _, ok := x.rows[id]; !ok {
 		return PackRegistered, false
+	}
+	if _, ok := x.retiring[id]; ok {
+		return PackRetiring, true
 	}
 	return x.held[id], true
 }
@@ -326,7 +363,7 @@ func (s *PackStore) Quarantine(ctx context.Context, ids []string) error {
 	}
 	defer release()
 
-	// Choose the registered packs, refusing any pack past quarantine.
+	// Choose the registered or retiring packs, refusing any pack past quarantine.
 	var move []string
 	for _, id := range distinct(ids) {
 		state, ok := s.index.heldState(id)
@@ -335,7 +372,7 @@ func (s *PackStore) Quarantine(ctx context.Context, ids []string) error {
 			return errors.Errorf("quarantine pack %s: the index holds no such pack", id)
 		case state == PackTrashing:
 			return errors.Errorf("quarantine pack %s: it is trashing", id)
-		case state == PackRegistered:
+		case state == PackRegistered || state == PackRetiring:
 			move = append(move, id)
 		}
 	}
@@ -375,7 +412,7 @@ func (s *PackStore) Lift(ctx context.Context, ids []string) error {
 	}
 	defer release()
 
-	// Choose the quarantined packs.
+	// Choose the quarantined or retiring packs.
 	var move []string
 	for _, id := range distinct(ids) {
 		state, ok := s.index.heldState(id)
@@ -384,7 +421,7 @@ func (s *PackStore) Lift(ctx context.Context, ids []string) error {
 			return errors.Errorf("lift pack %s: the index holds no such pack", id)
 		case state == PackTrashing:
 			return errors.Errorf("lift pack %s: it is trashing", id)
-		case state == PackQuarantined:
+		case state == PackQuarantined || state == PackRetiring:
 			move = append(move, id)
 		}
 	}
@@ -454,6 +491,11 @@ func (s *PackStore) noteFallback(ctx context.Context, id string, ref *block.Bloc
 		return nil
 	}
 	s.setHolds([]string{id}, PackRegistered)
+	if GetReclaimMode() == ReclaimContinuous {
+		SetReclaimMode(ReclaimOff)
+		le.Error("lifted a quarantined pack on a read; switched continuous reclaim off")
+		return nil
+	}
 	le.Info("lifted a quarantined pack on a read")
 	return nil
 }

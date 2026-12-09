@@ -225,3 +225,66 @@ func TestRemoteReadsWaitForOpen(t *testing.T) {
 		}
 	})
 }
+
+// recordingCleanedBackend records every batch passed to ObserveRemoved.
+type recordingCleanedBackend struct {
+	cleanedBackend
+	observed chan []*block.BlockRef
+}
+
+// ObserveRemoved forwards refs to the test channel.
+func (b recordingCleanedBackend) ObserveRemoved(refs []*block.BlockRef) {
+	b.observed <- refs
+}
+
+// fakeRemovedWatcher implements removedWatcher for testing the provider's
+// WatchRemoved -> ObserveRemoved wiring.
+type fakeRemovedWatcher struct {
+	fn func([]*block.BlockRef)
+}
+
+func (w *fakeRemovedWatcher) WatchRemoved(fn func([]*block.BlockRef)) func() {
+	w.fn = fn
+	return func() { w.fn = nil }
+}
+
+// TestVolumeWatchRemovedFeedsObserveRemoved verifies the local provider's
+// WatchRemoved -> ObserveRemoved wiring delivers removed block refs and
+// unsubscribes when the cleaner stops.
+func TestVolumeWatchRemovedFeedsObserveRemoved(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	w := &fakeRemovedWatcher{}
+	obs := make(chan []*block.BlockRef, 1)
+	cleaned := recordingCleanedBackend{observed: obs}
+
+	// Register the watch and run the cleaner, mirroring bstoreTracker.runRemote.
+	done := make(chan error, 1)
+	ready := make(chan struct{})
+	go func() {
+		defer w.WatchRemoved(cleaned.ObserveRemoved)()
+		close(ready)
+		done <- cleaned.RunCleaner(ctx, nil)
+	}()
+	<-ready
+
+	// Emit a removed ref and verify ObserveRemoved receives it.
+	store := block_store_inmem.NewInmemBlock(store_kvkey.NewDefaultKVKey(), store_kvtx_inmem.NewStore(), 0)
+	ref, _, err := store.PutBlock(ctx, []byte("removed-block"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.fn([]*block.BlockRef{ref})
+	got := <-obs
+	if len(got) != 1 || got[0].MarshalString() != ref.MarshalString() {
+		t.Fatalf("observed refs = %v, want [%s]", got, ref.MarshalString())
+	}
+
+	// Cancelling the cleaner context must unsubscribe the watcher.
+	cancel()
+	<-done
+	if w.fn != nil {
+		t.Fatal("watcher was not unsubscribed after cleaner stopped")
+	}
+}

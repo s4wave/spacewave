@@ -160,6 +160,12 @@ type packIndex struct {
 	// is, so an h row of that number neither places nor confirms its key:
 	// the row may name the held pack whatever pack ids maps the number to.
 	heldNums map[uint32]int
+	// retiring holds the ids of retiring packs, which remain in the main
+	// read manifest while LocateBlocks and ConfirmDurable skip them.
+	retiring map[string]struct{}
+	// retiringNums counts the retiring packs of each pack number, kept with
+	// retiring.
+	retiringNums map[uint32]int
 	// heldCount is len(held), read without mtx by the reads, which skip
 	// every held check while it is zero.
 	heldCount atomic.Int64
@@ -173,16 +179,18 @@ type packIndex struct {
 func newPackIndex(store kvtx.Store, readOnly bool) *packIndex {
 	drainCtx, drainCancel := context.WithCancel(context.Background())
 	return &packIndex{
-		store:       store,
-		readOnly:    readOnly,
-		rows:        make(map[string]packRow),
-		pending:     make(map[string]*packfile.PackfileEntry),
-		work:        make(chan struct{}, 1),
-		drainCtx:    drainCtx,
-		drainCancel: drainCancel,
-		held:        make(map[string]PackState),
-		heldNums:    make(map[uint32]int),
-		shared:      make(map[uint32]bool),
+		store:        store,
+		readOnly:     readOnly,
+		rows:         make(map[string]packRow),
+		pending:      make(map[string]*packfile.PackfileEntry),
+		work:         make(chan struct{}, 1),
+		drainCtx:     drainCtx,
+		drainCancel:  drainCancel,
+		held:         make(map[string]PackState),
+		heldNums:     make(map[uint32]int),
+		retiring:     make(map[string]struct{}),
+		retiringNums: make(map[uint32]int),
+		shared:       make(map[uint32]bool),
 	}
 }
 
@@ -1132,6 +1140,12 @@ func (x *packIndex) locateExtent(ctx context.Context, key []byte) (id string, of
 // miss tests every pack, and names no pack, so no lookup publishes the held
 // pack and no locate reports its blocks held.
 func (x *packIndex) locate(ctx context.Context, keys [][]byte, placed []bool) ([]string, error) {
+	return x.locateRows(ctx, keys, placed, false)
+}
+
+// locateRows reads the rows of keys in one snapshot, optionally skipping
+// retiring pack numbers when skipRetiring is set (used by LocateBlocks).
+func (x *packIndex) locateRows(ctx context.Context, keys [][]byte, placed []bool, skipRetiring bool) ([]string, error) {
 	// Read every row in one snapshot.
 	tx, err := x.store.NewTransaction(ctx, false)
 	if err != nil {
@@ -1155,7 +1169,7 @@ func (x *packIndex) locate(ctx context.Context, keys [][]byte, placed []bool) ([
 		}
 		num := row.num
 		x.mtx.RLock()
-		if int(num) < len(x.ids) && !x.heldNumLocked(num) {
+		if int(num) < len(x.ids) && !x.heldNumLocked(num) && (!skipRetiring || !x.retiringNumLocked(num)) {
 			ids[i] = x.ids[num]
 		}
 		x.mtx.RUnlock()
@@ -1164,11 +1178,11 @@ func (x *packIndex) locate(ctx context.Context, keys [][]byte, placed []bool) ([
 	return ids, nil
 }
 
-// locateAll reports for each key whether its row identifies a pack the table
-// holds.
+// locateAll reports for each key whether its row identifies a registered,
+// non-retiring pack the table holds.
 func (x *packIndex) locateAll(ctx context.Context, keys [][]byte) ([]bool, error) {
-	// Locate every key, then report which found a pack.
-	ids, err := x.locate(ctx, keys, make([]bool, len(keys)))
+	// Locate every key, skipping held and retiring packs, then report which found a pack.
+	ids, err := x.locateRows(ctx, keys, make([]bool, len(keys)), true)
 	if err != nil {
 		return nil, err
 	}
@@ -1220,7 +1234,7 @@ func (x *packIndex) confirmAll(ctx context.Context, keys [][]byte) ([]bool, erro
 			continue
 		}
 		x.mtx.RLock()
-		out[i] = int(row.num) < len(x.ids) && x.ids[row.num] != "" && !x.heldNumLocked(row.num)
+		out[i] = int(row.num) < len(x.ids) && x.ids[row.num] != "" && !x.heldNumLocked(row.num) && !x.retiringNumLocked(row.num)
 		x.mtx.RUnlock()
 	}
 	return out, nil

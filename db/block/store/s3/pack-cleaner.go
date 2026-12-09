@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/go-kvfile"
+	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/kvtx"
@@ -32,10 +33,19 @@ const (
 	// the recount, and logs the pack the cleaner would choose with its
 	// recheck. It deletes nothing.
 	ReclaimDryRun
+	// ReclaimContinuous continuously retires, rechecks, copies live blocks
+	// into coalesced graph-ordered output packs, quarantines, and purges
+	// dead packs.
+	ReclaimContinuous
 )
 
 // reclaimModeNames are the names ParseReclaimMode accepts, by mode.
-var reclaimModeNames = [...]string{ReclaimOff: "off", ReclaimFenced: "fenced", ReclaimDryRun: "dry-run"}
+var reclaimModeNames = [...]string{
+	ReclaimOff:        "off",
+	ReclaimFenced:     "fenced",
+	ReclaimDryRun:     "dry-run",
+	ReclaimContinuous: "continuous",
+}
 
 // String returns the mode's name.
 func (m ReclaimMode) String() string {
@@ -58,16 +68,39 @@ func ParseReclaimMode(s string) (ReclaimMode, error) {
 // reclaimMode is the process's reclaim mode, ReclaimFenced until set.
 var reclaimMode atomic.Int32
 
+// reclaimModeBcast notifies running cleaners whenever reclaimMode changes.
+var reclaimModeBcast broadcast.Broadcast
+
 // SetReclaimMode sets the reclaim mode of every pack store in the process. A
 // pass or step already running finishes under the mode it started with.
 func SetReclaimMode(m ReclaimMode) {
-	reclaimMode.Store(int32(m))
+	if reclaimMode.Swap(int32(m)) != int32(m) {
+		reclaimModeBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+			broadcast()
+		})
+	}
 }
 
 // SwapReclaimMode sets the reclaim mode as SetReclaimMode does, and returns
 // the mode it replaced.
 func SwapReclaimMode(m ReclaimMode) ReclaimMode {
-	return ReclaimMode(reclaimMode.Swap(int32(m)))
+	prev := ReclaimMode(reclaimMode.Swap(int32(m)))
+	if prev != m {
+		reclaimModeBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+			broadcast()
+		})
+	}
+	return prev
+}
+
+// watchReclaimMode returns the current mode and a channel closed on its next
+// change.
+func watchReclaimMode() (ReclaimMode, <-chan struct{}) {
+	var ch <-chan struct{}
+	reclaimModeBcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+		ch = getWaitCh()
+	})
+	return GetReclaimMode(), ch
 }
 
 // GetReclaimMode returns the process's reclaim mode.
@@ -89,6 +122,26 @@ const (
 	// seedInterval is the time between two steps while the recount finds packs
 	// with no l/ row, which an existing store has until one round seeds them.
 	seedInterval = time.Second
+	// defaultRetireDwell is how long a victim stays in PackRetiring before
+	// recheck, longer than any upload batch so LocateBlocks hits become
+	// tracked local copies.
+	defaultRetireDwell = 5 * time.Minute
+	// defaultPurgeRetention is how long a victim stays in PackQuarantined
+	// with no fallback read before its bucket objects and index rows are
+	// purged.
+	defaultPurgeRetention = 24 * time.Hour
+	// defaultOutputTargetBytes is the target size of a coalesced cleaner
+	// output pack.
+	defaultOutputTargetBytes = 16 << 20
+	// defaultMinReqInterval caps the cleaner's bucket requests to one a
+	// second.
+	defaultMinReqInterval = time.Second
+	// defaultMaxReqBackoff caps exponential backoff after HTTP 429/503
+	// SlowDown responses.
+	defaultMaxReqBackoff = 60 * time.Second
+	// defaultDailyCopyBudget caps the bytes the cleaner reads from victims
+	// per UTC day.
+	defaultDailyCopyBudget = 20 << 30
 )
 
 // cleanerPolicy is how the cleaner chooses a pack, with LFS's cost-benefit
@@ -137,6 +190,18 @@ type packCleaner struct {
 	// reuses. A pack's tail never changes under its id.
 	recheckID   string
 	recheckTail []byte
+
+	// Continuous cleaner settings and pacing state.
+	retireDwell       time.Duration
+	purgeRetention    time.Duration
+	outputTargetBytes uint64
+	minReqInterval    time.Duration
+	dailyCopyBudget   uint64
+	lastReq           time.Time
+	reqBackoff        time.Duration
+	copyBudgetDay     int64
+	copyBytesToday    uint64
+	copiedTotal       uint64
 }
 
 // noteFault records that pack id's recount hit a packFault, and returns
@@ -213,10 +278,15 @@ const (
 // newPackCleaner builds the cleaner of a store with a writable index.
 func newPackCleaner() *packCleaner {
 	return &packCleaner{
-		wake:      make(chan struct{}, 1),
-		policy:    defaultCleanerPolicy,
-		every:     recountInterval,
-		seedEvery: seedInterval,
+		wake:              make(chan struct{}, 1),
+		policy:            defaultCleanerPolicy,
+		every:             recountInterval,
+		seedEvery:         seedInterval,
+		retireDwell:       defaultRetireDwell,
+		purgeRetention:    defaultPurgeRetention,
+		outputTargetBytes: defaultOutputTargetBytes,
+		minReqInterval:    defaultMinReqInterval,
+		dailyCopyBudget:   defaultDailyCopyBudget,
 	}
 }
 
@@ -258,12 +328,15 @@ const (
 	cleanerDone cleanerEvent = iota
 	cleanerWoken
 	cleanerTick
+	cleanerModeChanged
 )
 
-func (c *packCleaner) nextEvent(ctx context.Context, tick <-chan time.Time) cleanerEvent {
+func (c *packCleaner) nextEvent(ctx context.Context, tick <-chan time.Time, modeCh <-chan struct{}) cleanerEvent {
 	select {
 	case <-ctx.Done():
 		return cleanerDone
+	case <-modeCh:
+		return cleanerModeChanged
 	case <-c.wake:
 		return cleanerWoken
 	case <-tick:
@@ -299,11 +372,12 @@ func (c *packCleaner) keepTail(id string, tail []byte) {
 // cleaner to decrement the packs that held their live copies. A removal is a
 // free or an eviction, and the cleaner tells them apart with its live
 // function. It does not block: it is called on the committing goroutine. It
-// queues nothing unless the reclaim mode is ReclaimDryRun.
+// queues nothing unless the reclaim mode is ReclaimDryRun or ReclaimContinuous.
 func (s *PackStore) ObserveRemoved(refs []*block.BlockRef) {
-	// Queue only in dry-run mode.
+	// Queue only in dry-run or continuous mode.
 	c := s.cleaner
-	if c == nil || len(refs) == 0 || GetReclaimMode() != ReclaimDryRun {
+	mode := GetReclaimMode()
+	if c == nil || len(refs) == 0 || (mode != ReclaimDryRun && mode != ReclaimContinuous) {
 		return
 	}
 
@@ -315,8 +389,10 @@ func (s *PackStore) ObserveRemoved(refs []*block.BlockRef) {
 // the background request class. live reports whether each block is still
 // tracked, as Reclaim's live does. In ReclaimDryRun it decrements the packs
 // of the dead blocks ObserveRemoved queued, recounts one pack each step, and
-// logs the pack it would choose with its recheck. In other modes it waits. A
-// store without a writable index returns at once.
+// logs the pack it would choose with its recheck. In ReclaimContinuous it also
+// retires, rechecks, copies, quarantines and purges victims. Switching back
+// from ReclaimContinuous to ReclaimOff lifts every quarantined and retiring
+// pack. A store without a writable index returns at once.
 func (s *PackStore) RunCleaner(ctx context.Context, live liveFunc) error {
 	// Run in the background class.
 	c := s.cleaner
@@ -325,14 +401,24 @@ func (s *PackStore) RunCleaner(ctx context.Context, live liveFunc) error {
 	}
 	ctx = block.WithBackground(ctx)
 
-	// Drain removals as they arrive, and step on the timer.
+	// Drain removals as they arrive, react to mode changes, and step on the timer.
 	//gostyle:timer deadline
 	timer := time.NewTimer(c.every)
 	defer timer.Stop()
+	prevMode, modeCh := watchReclaimMode()
 	for {
-		switch c.nextEvent(ctx, timer.C) {
+		switch c.nextEvent(ctx, timer.C, modeCh) {
 		case cleanerDone:
 			return nil
+		case cleanerModeChanged:
+			mode, nextCh := watchReclaimMode()
+			modeCh = nextCh
+			if prevMode == ReclaimContinuous && mode == ReclaimOff {
+				if err := s.liftAllActive(ctx); err != nil && ctx.Err() == nil {
+					s.le.WithError(err).Warn("pack cleaner: unable to lift quarantined packs on mode off")
+				}
+			}
+			prevMode = mode
 		case cleanerWoken:
 			if err := sleep(ctx, removedBatchWait); err != nil {
 				return nil
@@ -342,10 +428,19 @@ func (s *PackStore) RunCleaner(ctx context.Context, live liveFunc) error {
 			}
 		case cleanerTick:
 			next := c.every
-			if GetReclaimMode() == ReclaimDryRun {
+			switch GetReclaimMode() {
+			case ReclaimDryRun:
 				seeding, err := s.cleanerStep(ctx, live)
 				if err != nil && ctx.Err() == nil {
 					s.le.WithError(err).Warn("pack cleaner: step failed")
+				}
+				if seeding {
+					next = c.seedEvery
+				}
+			case ReclaimContinuous:
+				seeding, err := s.continuousTick(ctx, live, time.Now())
+				if err != nil && ctx.Err() == nil {
+					s.le.WithError(err).Warn("pack cleaner: continuous step failed")
 				}
 				if seeding {
 					next = c.seedEvery

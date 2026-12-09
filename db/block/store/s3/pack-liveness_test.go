@@ -5,6 +5,7 @@ package block_store_s3
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -636,5 +637,412 @@ func BenchmarkAddWrittenSlice(b *testing.B) {
 				b.ReportMetric(float64(kv.held.Nanoseconds())/float64(b.N), "write-held-ns/op")
 			})
 		}
+	}
+}
+
+// continuousStore opens a PackStore configured for fast deterministic
+// continuous cleaning tests.
+func continuousStore(t *testing.T, client ObjectStore, kv kvtx.Store) *PackStore {
+	t.Helper()
+	s := openSweepStore(client, kv)
+	s.cleaner.policy.minAge = 0
+	s.cleaner.retireDwell = 0
+	s.cleaner.purgeRetention = 0
+	s.cleaner.minReqInterval = 0
+	return s
+}
+
+// assertAllLiveReadable verifies every tracked block in l is readable from s
+// and matches its expected bytes.
+func assertAllLiveReadable(t *testing.T, s *PackStore, l *liveSet) {
+	t.Helper()
+	ctx := t.Context()
+	for k, ref := range l.refs {
+		sb, err := s.GetStoredBlock(ctx, ref)
+		if err != nil {
+			t.Fatalf("read tracked block %s: %v", k, err)
+		}
+		if sb == nil || string(sb.Data) != l.data[k] {
+			t.Fatalf("tracked block %s data mismatch: got %v", k, sb)
+		}
+	}
+}
+
+// TestContinuousCleanerAdversarial exercises the full continuous victim
+// lifecycle: retiring hides packs from LocateBlocks and ConfirmDurable while
+// keeping reads working, re-puts during retire dwell, dropped decrements,
+// coalesced graph-ordered output packs, fully dead packs purged without
+// copying, and crash/restart recovery at retiring, quarantined, and trashing
+// states.
+func TestContinuousCleanerAdversarial(t *testing.T) {
+	ctx := t.Context()
+	prev := SwapReclaimMode(ReclaimContinuous)
+	t.Cleanup(func() { SetReclaimMode(prev) })
+
+	_, client := newFakeBucket(t, nil)
+	kv := newIndexKV(t, "sqlite")
+	s := continuousStore(t, client, kv)
+	defer s.Close()
+	s.cleaner.retireDwell = time.Hour
+	s.cleaner.purgeRetention = time.Hour
+
+	// Populate three packs: packA (40% live -> sparse range copy), packB
+	// (0% live -> delete without copy), packC (70% live -> whole-pack copy
+	// once 30% dies).
+	l := newLiveSet()
+	a := l.put(ctx, t, s, churnDatas("a", 10, 200)...)
+	b := l.put(ctx, t, s, churnDatas("b", 8, 200)...)
+	c := l.put(ctx, t, s, churnDatas("c", 10, 200)...)
+
+	packs, err := s.Packs(ctx)
+	if err != nil || len(packs) != 3 {
+		t.Fatalf("expected 3 packs, got %d, err=%v", len(packs), err)
+	}
+	packA, packB, packC := packs[0].GetId(), packs[1].GetId(), packs[2].GetId()
+
+	// Free 60% of packA, 100% of packB, and 30% of packC. Drop decrements for
+	// packC deliberately to verify recount + recheck never rely on l/ rows.
+	l.free(a[:6]...)
+	l.free(b...)
+	l.free(c[:3]...)
+	s.ObserveRemoved(a[:6])
+	s.ObserveRemoved(b)
+	if err := s.drainRemoved(ctx, l.live); err != nil {
+		t.Fatal(err)
+	}
+	recountRound(t, s, l)
+
+	// Step 1: retire eligible victims.
+	t0 := time.Now()
+	if err := s.continuousStep(ctx, l.live, t0); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify retiring packs are skipped by LocateBlocks and ConfirmDurable
+	// while normal GetStoredBlock still reads them without lifting.
+	if st := heldStateOf(t, s, packA); st != PackRetiring {
+		t.Fatalf("packA state = %v, want retiring", st)
+	}
+	loc, err := s.LocateBlocks(ctx, []*block.BlockRef{a[7]})
+	if err != nil || loc[0] {
+		t.Fatalf("LocateBlocks on retiring packA = %v, %v; want false", loc, err)
+	}
+	conf, err := s.ConfirmDurable(ctx, []*block.BlockRef{a[7]})
+	if err != nil || conf[0] {
+		t.Fatalf("ConfirmDurable on retiring packA = %v, %v; want false", conf, err)
+	}
+	assertAllLiveReadable(t, s, l)
+	if st := heldStateOf(t, s, packA); st != PackRetiring {
+		t.Fatalf("normal read lifted retiring packA: state = %v", st)
+	}
+
+	// Re-put a[7] during retire dwell into a new registered pack, and free a[8].
+	l.put(ctx, t, s, l.data[a[7].MarshalString()])
+	l.free(a[8])
+
+	// Simulate crash/restart while packs are in PackRetiring.
+	s.Close()
+	s = continuousStore(t, client, kv)
+	defer s.Close()
+	s.cleaner.retireDwell = time.Hour
+	s.cleaner.purgeRetention = time.Hour
+	if err := s.loadEntries(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if st := heldStateOf(t, s, packA); st != PackRetiring {
+		t.Fatalf("restarted packA state = %v, want retiring", st)
+	}
+
+	// Step 2: before dwell elapses, packs stay retiring.
+	if err := s.continuousStep(ctx, l.live, t0.Add(30*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if st := heldStateOf(t, s, packA); st != PackRetiring {
+		t.Fatalf("packA left retiring before dwell: %v", st)
+	}
+
+	// Step 3: after dwell elapses, recheck + coalesced PackGraph copy + quarantine.
+	t1 := t0.Add(2 * time.Hour)
+	if err := s.continuousStep(ctx, l.live, t1); err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range []string{packA, packB, packC} {
+		if st := heldStateOf(t, s, pid); st != PackQuarantined {
+			t.Fatalf("pack %s state = %v, want quarantined", pid, st)
+		}
+	}
+	assertAllLiveReadable(t, s, l)
+
+	// Verify none of the quarantined packs were lifted by reading all live blocks.
+	for _, pid := range []string{packA, packB, packC} {
+		if st := heldStateOf(t, s, pid); st != PackQuarantined {
+			t.Fatalf("pack %s lifted unexpectedly after copy: %v", pid, st)
+		}
+	}
+
+	// Simulate crash/restart while packs are in PackQuarantined, and also
+	// simulate a crash mid-purge by putting packB in PackTrashing.
+	s.Close()
+	s = continuousStore(t, client, kv)
+	defer s.Close()
+	s.cleaner.retireDwell = time.Hour
+	s.cleaner.purgeRetention = time.Hour
+	if err := s.loadEntries(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.BeginTrash(ctx, []string{packB}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Step 4: after retention elapses, purge all quarantined + interrupted trashing packs.
+	t2 := t1.Add(2 * time.Hour)
+	if err := s.continuousStep(ctx, l.live, t2); err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range []string{packA, packB, packC} {
+		if _, known := s.index.heldState(pid); known {
+			t.Fatalf("pack %s still in index after purge", pid)
+		}
+		if _, err := client.GetObjectRange(ctx, s.bucket, PackObjectKey(s.prefix, pid), 0, 1); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("pack %s object still in bucket after purge: err=%v", pid, err)
+		}
+	}
+	assertAllLiveReadable(t, s, l)
+}
+
+// TestContinuousCleanerZeroLiveNoCopy verifies a fully dead pack is
+// quarantined and purged with zero copy bytes read and no output pack written.
+func TestContinuousCleanerZeroLiveNoCopy(t *testing.T) {
+	ctx := t.Context()
+	prev := SwapReclaimMode(ReclaimContinuous)
+	t.Cleanup(func() { SetReclaimMode(prev) })
+
+	_, client := newFakeBucket(t, nil)
+	kv := newIndexKV(t, "sqlite")
+	s := continuousStore(t, client, kv)
+	defer s.Close()
+	l := newLiveSet()
+	dead := l.put(ctx, t, s, churnDatas("dead", 6, 200)...)
+	l.free(dead...)
+	s.ObserveRemoved(dead)
+	if err := s.drainRemoved(ctx, l.live); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now()
+	// Retire, then recheck/quarantine, then purge.
+	for range 3 {
+		if err := s.continuousStep(ctx, l.live, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if copied := s.cleaner.totalCopiedBytes(); copied != 0 {
+		t.Fatalf("fully dead pack copied %d bytes, want 0", copied)
+	}
+	packs, err := s.Packs(ctx)
+	if err != nil || len(packs) != 0 {
+		t.Fatalf("expected 0 packs after purging fully dead pack, got %d, err=%v", len(packs), err)
+	}
+}
+
+// TestContinuousCleanerFallbackSwitchesOff verifies that a fallback read on a
+// quarantined pack during ReclaimContinuous lifts the pack and turns
+// continuous reclaim off.
+func TestContinuousCleanerFallbackSwitchesOff(t *testing.T) {
+	ctx := t.Context()
+	prev := SwapReclaimMode(ReclaimContinuous)
+	t.Cleanup(func() { SetReclaimMode(prev) })
+
+	_, client := newFakeBucket(t, nil)
+	kv := newIndexKV(t, "sqlite")
+	s := continuousStore(t, client, kv)
+	defer s.Close()
+	l := newLiveSet()
+	refs := l.put(ctx, t, s, churnDatas("fb", 4, 128)...)
+	packs, err := s.Packs(ctx)
+	if err != nil || len(packs) != 1 {
+		t.Fatalf("expected 1 pack, got %d, err=%v", len(packs), err)
+	}
+	pid := packs[0].GetId()
+	if err := s.Quarantine(ctx, []string{pid}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reading the block triggers fallback lift and switches mode to ReclaimOff.
+	sb, err := s.GetStoredBlock(ctx, refs[0])
+	if err != nil || sb == nil {
+		t.Fatalf("fallback read failed: %v", err)
+	}
+	if st := heldStateOf(t, s, pid); st != PackRegistered {
+		t.Fatalf("pack state after fallback = %v, want registered", st)
+	}
+	if mode := GetReclaimMode(); mode != ReclaimOff {
+		t.Fatalf("reclaim mode after fallback = %v, want off", mode)
+	}
+}
+
+// TestContinuousCleanerModeOffLiftsQuarantined verifies that switching from
+// ReclaimContinuous back to ReclaimOff lifts every quarantined pack.
+func TestContinuousCleanerModeOffLiftsQuarantined(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	prev := SwapReclaimMode(ReclaimContinuous)
+	t.Cleanup(func() { SetReclaimMode(prev) })
+
+	_, client := newFakeBucket(t, nil)
+	kv := newIndexKV(t, "sqlite")
+	s := continuousStore(t, client, kv)
+	defer s.Close()
+	s.cleaner.every = time.Hour
+	l := newLiveSet()
+	l.put(ctx, t, s, churnDatas("m1", 4, 128)...)
+	l.put(ctx, t, s, churnDatas("m2", 4, 128)...)
+	packs, err := s.Packs(ctx)
+	if err != nil || len(packs) != 2 {
+		t.Fatalf("expected 2 packs, got %d, err=%v", len(packs), err)
+	}
+	p1, p2 := packs[0].GetId(), packs[1].GetId()
+	if err := s.Quarantine(ctx, []string{p1, p2}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Start RunCleaner, then switch mode to ReclaimOff.
+	done := make(chan error, 1)
+	go func() {
+		done <- s.RunCleaner(ctx, l.live)
+	}()
+	time.Sleep(15 * time.Millisecond)
+	SetReclaimMode(ReclaimOff)
+
+	// Wait briefly for RunCleaner to lift both quarantined packs.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if heldStateOf(t, s, p1) == PackRegistered && heldStateOf(t, s, p2) == PackRegistered {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if heldStateOf(t, s, p1) != PackRegistered || heldStateOf(t, s, p2) != PackRegistered {
+		t.Fatalf("mode off did not lift quarantined packs: p1=%v p2=%v", heldStateOf(t, s, p1), heldStateOf(t, s, p2))
+	}
+	cancel()
+	<-done
+}
+
+// TestContinuousCleanerBudgetAndBackoff verifies daily copy budget enforcement
+// and exponential SlowDown backoff.
+func TestContinuousCleanerBudgetAndBackoff(t *testing.T) {
+	c := newPackCleaner()
+	c.dailyCopyBudget = 1000
+	now := time.Now().UTC()
+
+	// Budget decrements and resets on the next UTC day.
+	if rem := c.budgetRemaining(now); rem != 1000 {
+		t.Fatalf("initial budget = %d, want 1000", rem)
+	}
+	c.chargeCopyBytes(now, 1000)
+	if rem := c.budgetRemaining(now); rem != 0 {
+		t.Fatalf("exhausted budget = %d, want 0", rem)
+	}
+	if rem := c.budgetRemaining(now.Add(24 * time.Hour)); rem != 1000 {
+		t.Fatalf("next-day budget = %d, want 1000", rem)
+	}
+
+	// SlowDown doubles backoff and clean request resets it.
+	c.noteRequestResult(&StatusError{StatusCode: 503, Code: "SlowDown"})
+	if c.reqBackoff < 2*time.Second {
+		t.Fatalf("backoff after 503 = %v, want >= 2s", c.reqBackoff)
+	}
+	first := c.reqBackoff
+	c.noteRequestResult(&StatusError{StatusCode: 503, Code: "SlowDown"})
+	if c.reqBackoff <= first {
+		t.Fatalf("second 503 did not increase backoff: %v <= %v", c.reqBackoff, first)
+	}
+	c.noteRequestResult(nil)
+	if c.reqBackoff != 0 {
+		t.Fatalf("clean request did not reset backoff: %v", c.reqBackoff)
+	}
+}
+
+// TestContinuousCleanerCostBenefitVsLeastAlive compares bytes copied by the
+// cost-benefit selector against least-alive on a skewed hot/cold workload.
+func TestContinuousCleanerCostBenefitVsLeastAlive(t *testing.T) {
+	run := func(leastAlive bool) uint64 {
+		ctx := t.Context()
+		prev := SwapReclaimMode(ReclaimContinuous)
+		defer SetReclaimMode(prev)
+
+		_, client := newFakeBucket(t, nil)
+		kv := newIndexKV(t, "sqlite")
+		s := continuousStore(t, client, kv)
+		defer s.Close()
+		s.cleaner.policy.leastAlive = leastAlive
+		s.cleaner.outputTargetBytes = 2048 // clean one victim at a time
+
+		l := newLiveSet()
+		now := time.Now()
+		// Create 1 cold stable pack (50% dead, died 10 days ago) and 3 hot
+		// churning packs (55% dead, died 1 second ago).
+		cold := l.put(ctx, t, s, churnDatas("cold", 10, 400)...)
+		hot1 := l.put(ctx, t, s, churnDatas("hot1", 10, 400)...)
+		hot2 := l.put(ctx, t, s, churnDatas("hot2", 10, 400)...)
+		l.free(cold[:5]...)
+		l.free(hot1[:6]...)
+		l.free(hot2[:6]...)
+		s.ObserveRemoved(cold[:5])
+		s.ObserveRemoved(hot1[:6])
+		s.ObserveRemoved(hot2[:6])
+		if err := s.drainRemoved(ctx, l.live); err != nil {
+			t.Fatal(err)
+		}
+
+		// Age the cold pack's died timestamp to 10 days ago.
+		packs, _ := s.Packs(ctx)
+		coldID := packs[0].GetId()
+		err := kvtx.RunTransaction(ctx, true, func(ctx context.Context) (kvtx.Tx, error) {
+			return s.index.store.NewTransaction(ctx, true)
+		}, func(ctx context.Context, tx kvtx.Tx) error {
+			row, ok, err := readLiveRow(ctx, tx, coldID)
+			if err != nil || !ok {
+				return err
+			}
+			row.died = now.Add(-10 * 24 * time.Hour).Unix()
+			row.born = row.died
+			return tx.Set(ctx, []byte(indexLivePrefix+coldID), row.marshal())
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Run one selection + copy cycle; then free the rest of hot1/hot2 (simulating churn).
+		if err := s.continuousStep(ctx, l.live, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.continuousStep(ctx, l.live, now); err != nil {
+			t.Fatal(err)
+		}
+		// Remaining hot blocks die shortly after.
+		l.free(hot1[6:]...)
+		l.free(hot2[6:]...)
+		s.ObserveRemoved(hot1[6:])
+		s.ObserveRemoved(hot2[6:])
+		if err := s.drainRemoved(ctx, l.live); err != nil {
+			t.Fatal(err)
+		}
+		// Finish cleaning the remaining packs.
+		for range 8 {
+			if err := s.continuousStep(ctx, l.live, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		assertAllLiveReadable(t, s, l)
+		return s.cleaner.totalCopiedBytes()
+	}
+
+	cbBytes := run(false)
+	laBytes := run(true)
+	t.Logf("skewed churn copied bytes: cost-benefit=%d, least-alive=%d", cbBytes, laBytes)
+	if cbBytes > laBytes {
+		t.Fatalf("cost-benefit copied more than least-alive on skewed churn: %d > %d", cbBytes, laBytes)
 	}
 }
