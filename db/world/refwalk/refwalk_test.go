@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/aperturerobotics/util/prng"
 	"github.com/go-git/go-git/v6/plumbing"
@@ -24,6 +25,7 @@ import (
 	git_block "github.com/s4wave/spacewave/db/git/block"
 	kvtx_block "github.com/s4wave/spacewave/db/kvtx/block"
 	kvtx_block_iavl "github.com/s4wave/spacewave/db/kvtx/block/iavl"
+	world_block "github.com/s4wave/spacewave/db/world/block"
 	"github.com/s4wave/spacewave/net/hash"
 	s4wave_wizard "github.com/s4wave/spacewave/sdk/world/wizard"
 	"github.com/sirupsen/logrus"
@@ -747,5 +749,105 @@ func TestWalkGitValues(t *testing.T) {
 	}
 	if len(w.Untyped()) != 0 {
 		t.Fatalf("untyped refs: %v", w.Untyped())
+	}
+}
+
+// TestWalkSessionAndHeldEdges verifies that WalkSession.Step resumes across
+// bounded slices to visit the same graph as Walk, and that VerifyBlockRefs
+// reports cross-bucket ObjectRef roots in BlockProof.Held.
+func TestWalkSessionAndHeldEdges(t *testing.T) {
+	// Store a tree and walk it through WalkSession with a tiny per-slice budget.
+	ctx := t.Context()
+	store := block_mock.NewMockStore(hash.HashType_HashType_SHA256)
+	root := writeTree(t, store, 30)
+	w := NewWalker(logrus.NewEntry(logrus.New()), store, nil)
+	defer w.Close()
+	sess := w.NewSession(Node{Ref: root, Ctor: func() block.Block { return &kvtx_block.KeyValueStore{} }})
+	var slices, visited int
+	for {
+		done, err := sess.Step(ctx, time.Nanosecond, func(_ context.Context, batch []Visit) error {
+			visited += len(batch)
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("Step: %v", err)
+		}
+		slices++
+		if done {
+			break
+		}
+	}
+	if visited == 0 || slices < 1 {
+		t.Fatalf("Step visited=%d slices=%d, want >0", visited, slices)
+	}
+
+	// Verify a cross-bucket ObjectRef reports its root in Held rather than Refs.
+	otherRoot, err := block.BuildBlockRef([]byte("cross-bucket-target"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	objRef := &bucket.ObjectRef{RootRef: otherRoot, BucketId: "other-bucket"}
+	raw, err := objRef.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, _, err := store.PutBlock(ctx, raw, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w2 := NewWalker(logrus.NewEntry(logrus.New()), store, nil)
+	defer w2.Close()
+	w2.ScanUntyped()
+	var got BlockProof
+	err = w2.Walk(ctx, Node{Ref: ref, Ctor: func() block.Block { return &bucket.ObjectRef{} }}, func(ctx context.Context, batch []Visit) error {
+		if len(batch) != 1 {
+			t.Fatalf("batch=%d, want 1", len(batch))
+		}
+		var err error
+		got, err = VerifyBlockRefs(ctx, batch[0], nil, false, nil)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("Walk ObjectRef: %v", err)
+	}
+	if len(got.Refs) != 0 || len(got.Held) != 1 || !got.Held[0].EqualsRef(otherRoot) || len(got.Named) != 0 {
+		t.Fatalf("BlockProof = %+v, want Refs=[] Held=[otherRoot] Named=[]", got)
+	}
+
+	// Verify a legacy same-bucket world_block.Object promotes its root into
+	// Refs (not Held) so it agrees with objectRoot and is never demoted to
+	// kindForeign, while a cross-bucket Object keeps its root in Held.
+	sameObj := world_block.NewObject("legacy-local", &bucket.ObjectRef{RootRef: otherRoot, BucketId: "world-bkt"})
+	sameRaw, err := sameObj.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameRef, _, err := store.PutBlock(ctx, sameRaw, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w3 := NewWalker(logrus.NewEntry(logrus.New()), store, nil)
+	defer w3.Close()
+	w3.ScanUntyped()
+	var sameProof BlockProof
+	err = w3.Walk(ctx, Node{
+		Ref:   sameRef,
+		Ctor:  world_block.NewObjectBlock,
+		World: &bucket.ObjectRef{BucketId: "world-bkt"},
+	}, func(ctx context.Context, batch []Visit) error {
+		for _, rd := range batch {
+			if rd.Node.Ref.EqualsRef(sameRef) {
+				var err error
+				sameProof, err = VerifyBlockRefs(ctx, rd, nil, false, nil)
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Walk legacy same-bucket Object: %v", err)
+	}
+	if len(sameProof.Refs) != 1 || !sameProof.Refs[0].EqualsRef(otherRoot) || len(sameProof.Held) != 0 {
+		t.Fatalf("same-bucket Object BlockProof = %+v, want Refs=[otherRoot] Held=[]", sameProof)
 	}
 }

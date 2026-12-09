@@ -22,10 +22,13 @@ const (
 
 // BlockProof is the child list one read proves for its block.
 type BlockProof struct {
-	// Refs are the refs the verified list holds: a typed block's decoded
-	// refs, none for a leaf, or for a block read by scanning its stored
+	// Refs are the walk refs the verified list holds: a typed block's decoded
+	// walk refs, none for a leaf, or for a block read by scanning its stored
 	// list plus each hash its bytes name outside it that known reports.
 	Refs []*block.BlockRef
+	// Held are the held-only refs a typed block declares (such as cross-bucket
+	// ObjectRef roots), recorded in kindHeld on format 13 stores.
+	Held []*block.BlockRef
 	// Named are the hashes the block's bytes name outside Refs, on a walk
 	// that scans. The rebuild lists each one as a child, held or not, and
 	// lets them vouch for a stored child Refs lack, as
@@ -66,7 +69,7 @@ func VerifyBlockRefs(ctx context.Context, rd Visit, list []*block.BlockRef, hasL
 	case rd.DecodeErr != nil:
 		return BlockProof{Cause: CauseUndecodable}, nil
 	case rd.Node.Untyped == "":
-		return BlockProof{Refs: rd.Refs, Named: refscan.HitRefs(rd.ScanExtra)}, nil
+		return BlockProof{Refs: rd.Refs, Held: rd.Held, Named: refscan.HitRefs(rd.ScanExtra)}, nil
 	}
 
 	// Judge the scanned bytes.

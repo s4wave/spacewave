@@ -369,9 +369,12 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 	providerAcc.deleteResume.SetContext(ctx, true)
 	defer providerAcc.deleteResume.ClearContext()
 
-	// Offer the Volume's collector a prover of its settle front.
+	// Offer the Volume's collector a prover and fallback walker of its settle front.
 	if fp, ok := vol.(volume.FrontProver); ok {
 		defer fp.AddFrontProver(providerAcc.openFrontProver)()
+	}
+	if fw, ok := vol.(volume.FrontWalker); ok {
+		defer fw.AddFrontWalker(providerAcc.openFrontWalker)()
 	}
 
 	// Run until the account stops.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"slices"
+	"time"
 
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world/refwalk"
@@ -30,8 +31,157 @@ import (
 // walks, so walking several Spaces with one Walker visits a shared block
 // once.
 func Walk(ctx context.Context, w *refwalk.Walker, sp Space, v Visitor) error {
-	s := &spaceWalk{w: w, sp: sp, v: v}
-	return s.walk(ctx)
+	_, err := NewSession(w, sp, v).Step(ctx, 0)
+	return err
+}
+
+// sessionPhase is the state of one resumable rootwalk.Session.
+type sessionPhase uint8
+
+const (
+	sessionInit sessionPhase = iota
+	sessionWorlds
+	sessionPayloadsInit
+	sessionPayloads
+	sessionDone
+)
+
+// Session holds the resumable state of one Space walk so an online caller can
+// advance it in bounded time slices without losing its place. Discard the
+// session after Step returns a non-nil error.
+type Session struct {
+	sw       spaceWalk
+	phase    sessionPhase
+	worlds   []refwalk.Node
+	worldIdx int
+	payloads []*block.BlockRef
+	payIdx   int
+	cur      *refwalk.WalkSession
+}
+
+// NewSession starts a resumable walk of sp on w. Call Step repeatedly until it
+// returns done == true.
+func NewSession(w *refwalk.Walker, sp Space, v Visitor) *Session {
+	return &Session{sw: spaceWalk{w: w, sp: sp, v: v}}
+}
+
+// Step advances the Space walk until completion (done == true) or budget
+// expires (budget > 0). A zero budget runs until completion. Discard the
+// session if Step returns a non-nil error.
+func (s *Session) Step(ctx context.Context, budget time.Duration) (bool, error) {
+	// Track the optional time deadline across phases.
+	var deadline time.Time
+	if budget > 0 {
+		deadline = time.Now().Add(budget)
+	}
+	remaining := func() time.Duration {
+		if deadline.IsZero() {
+			return 0
+		}
+		rem := time.Until(deadline)
+		if rem <= 0 {
+			return time.Nanosecond
+		}
+		return rem
+	}
+
+	// Advance through init -> worlds -> payloads -> done.
+	for s.phase != sessionDone {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		switch s.phase {
+		case sessionInit:
+			// Collect named roots and cursor Worlds.
+			worlds, payloads, err := s.sw.bucketRoots(ctx)
+			if err != nil {
+				return false, err
+			}
+			for _, state := range []*space_world.InnerState{s.sw.sp.Cursor.GetBase(), s.sw.sp.Cursor.GetHead()} {
+				head := state.GetHeadRef()
+				if head == nil {
+					continue
+				}
+				refs := []*block.BlockRef{head.GetRootRef()}
+				for _, retained := range state.GetRetainedRoots() {
+					refs = append(refs, retained.GetRootRef())
+				}
+				for _, ref := range refs {
+					node, err := s.sw.w.WorldNode(head, ref)
+					if err != nil {
+						return false, err
+					}
+					worlds = append(worlds, node)
+				}
+			}
+			s.worlds, s.payloads = worlds, payloads
+			s.phase = sessionWorlds
+
+		case sessionWorlds:
+			// Step each World in order until budget expires or all finish.
+			if s.cur == nil {
+				if s.worldIdx >= len(s.worlds) {
+					s.phase = sessionPayloadsInit
+					continue
+				}
+				s.cur = s.sw.w.NewSession(s.worlds[s.worldIdx])
+			}
+			done, err := s.cur.Step(ctx, remaining(), s.sw.v.Blocks)
+			if err != nil {
+				return false, err
+			}
+			if !done {
+				return false, nil
+			}
+			s.cur = nil
+			s.worldIdx++
+			if !deadline.IsZero() && time.Now().After(deadline) {
+				return false, nil
+			}
+
+		case sessionPayloadsInit:
+			// Collect published roots before walking payloads.
+			published, err := s.sw.publishedRoots(ctx)
+			if err != nil {
+				return false, err
+			}
+			s.payloads = append(s.payloads, published...)
+			s.phase = sessionPayloads
+
+		case sessionPayloads:
+			// Step each payload the Worlds did not already type.
+			if s.cur == nil {
+				for s.payIdx < len(s.payloads) {
+					ref := s.payloads[s.payIdx]
+					s.payIdx++
+					root, ok, err := s.sw.w.PayloadNode(ctx, s.sw.sp.World, ref)
+					if err != nil {
+						return false, err
+					}
+					if ok {
+						s.cur = s.sw.w.NewSession(root)
+						break
+					}
+				}
+				if s.cur == nil {
+					s.phase = sessionDone
+					continue
+				}
+			}
+			done, err := s.cur.Step(ctx, remaining(), s.sw.v.Blocks)
+			if err != nil {
+				return false, err
+			}
+			if !done {
+				return false, nil
+			}
+			s.cur = nil
+			if !deadline.IsZero() && time.Now().After(deadline) {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
 }
 
 // spaceWalk is the state of one Walk.
@@ -42,63 +192,6 @@ type spaceWalk struct {
 	sp Space
 	// v receives the blocks.
 	v Visitor
-}
-
-// walk collects the Space's Worlds and payload roots, walks each World, then
-// each payload the Worlds did not type.
-func (s *spaceWalk) walk(ctx context.Context) error {
-	// Collect the Worlds and payloads the named roots hold.
-	worlds, payloads, err := s.bucketRoots(ctx)
-	if err != nil {
-		return err
-	}
-
-	// Collect the cursor's Worlds with their retained roots.
-	for _, state := range []*space_world.InnerState{s.sp.Cursor.GetBase(), s.sp.Cursor.GetHead()} {
-		head := state.GetHeadRef()
-		if head == nil {
-			continue
-		}
-		refs := []*block.BlockRef{head.GetRootRef()}
-		for _, retained := range state.GetRetainedRoots() {
-			refs = append(refs, retained.GetRootRef())
-		}
-		for _, ref := range refs {
-			node, err := s.w.WorldNode(head, ref)
-			if err != nil {
-				return err
-			}
-			worlds = append(worlds, node)
-		}
-	}
-
-	// Walk each World.
-	for _, root := range worlds {
-		if err := s.w.Walk(ctx, root, s.v.Blocks); err != nil {
-			return err
-		}
-	}
-
-	// Walk each payload, with the roots of the published graph that the
-	// Worlds did not reach.
-	published, err := s.publishedRoots(ctx)
-	if err != nil {
-		return err
-	}
-	payloads = append(payloads, published...)
-	for _, ref := range payloads {
-		root, ok, err := s.w.PayloadNode(ctx, s.sp.World, ref)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			continue
-		}
-		if err := s.w.Walk(ctx, root, s.v.Blocks); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // bucketRoots reads every root the Space holds by name, visiting each root

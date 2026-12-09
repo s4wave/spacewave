@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/s4wave/spacewave/db/block"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
@@ -14,25 +16,115 @@ import (
 // letting a collection loop return to live netting and frees between bursts.
 const frontProofLimit = 4096
 
-// frontProvers holds the provers of the Volume's settle front and where the
-// next proof resumes. Each registered opener builds a block_gc.ProveFunc for
-// one pass over the front, such as one per key the Volume's Spaces use, so
-// its owner, not the Volume, keeps the keys and drops them on release.
+// frontWalkSliceBudget bounds how long one Stage 2 online front walk slice
+// runs before flushing and yielding back to Collect for live netting and frees.
+const frontWalkSliceBudget = 5 * time.Second
+
+// frontWalkContinue is the non-nil FrontProof.Next sentinel signaling that
+// Stage 2 online front walking has work pending.
+var frontWalkContinue = []byte{1}
+
+// frontProveIdleRecheck bounds how long an exhausted front proof stays idle
+// when neither kindFront nor the registered provers change, so a Space that
+// rotates its replay cursor key is picked up without spinning on unprovable
+// front entries.
+const frontProveIdleRecheck = block_gc.DefaultGrace
+
+// frontProvers holds the provers and fallback walkers of the Volume's settle
+// front, where the next proof resumes, and its idle/exhausted state. Each
+// registered opener builds a block_gc.ProveFunc for Stage 1 byte-proving, and
+// each registered walk opener builds a resumable block_gc.FrontWalkFunc for
+// Stage 2 typed graph walking when Stage 1 finishes a pass with zero progress
+// while front entries remain.
+//
+// State machine:
+//   - Stage 1 Scanning (len(walkPass) == 0, !exhausted): walks kindFront in
+//     frontProofLimit slices, accumulating passProved and passFrontSeen.
+//   - Stage 2 Walking (len(walkPass) > 0): runs registered FrontWalkFuncs in
+//     frontWalkSliceBudget slices to prove non-AEAD blocks (unencrypted gzip
+//     manifests/blobs, plain-proto root blocks, per-object transforms) and
+//     demote typed held-only edges on format 13.
+//   - Idle (exhausted == true): entered once Stage 1 (and Stage 2 when front
+//     entries remained) finishes with zero blocks proved and neither epoch nor
+//     proverRev advanced since pass start. While idle, ProveFront returns a
+//     zero result in O(1) until epoch advances, proverRev advances, or
+//     frontProveIdleRecheck elapses on the Volume's clock.
+//
+// Locking: regMtx guards only registration map mutations (held for nanoseconds)
+// so AddFrontProver, AddFrontWalker, and release never wait behind a running
+// ProveFront slice serialized by runMtx.
 type frontProvers struct {
-	// mtx guards the fields below. One proof runs at a time under it.
-	mtx sync.Mutex
-	// open are the registered openers, by registration.
+	// epoch increments on every committed write that touches kindFront or moves
+	// the generation, waking an idle front prover.
+	epoch atomic.Uint64
+	// proverRev increments on every AddFrontProver, AddFrontWalker, or release.
+	proverRev atomic.Uint64
+	// regMtx guards open and walkOpen for O(1) non-blocking registration.
+	regMtx sync.Mutex
+	// open are the registered Stage 1 byte-prover openers, by registration.
 	open map[*frontOpener]struct{}
-	// pass are the provers of the pass in progress, built at its start.
+	// walkOpen are the registered Stage 2 graph-walker openers, by registration.
+	walkOpen map[*frontWalkOpener]struct{}
+	// runMtx serializes ProveFront executions and guards all pass fields below.
+	runMtx sync.Mutex
+	// pass are the Stage 1 provers of the pass in progress, built at its start.
 	pass []block_gc.ProveFunc
-	// next is the front key the pass resumes at, nil at a pass's start.
+	// next is the front key the Stage 1 pass resumes at, nil at a pass's start.
 	next []byte
+	// walkPass are the active Stage 2 walkers remaining in the current pass.
+	walkPass []block_gc.FrontWalkFunc
+	// passEpoch and passProverRev snapshot epoch and proverRev at pass start.
+	passEpoch     uint64
+	passProverRev uint64
+	// passProved accumulates Stage 1 proved blocks across the pass in progress.
+	passProved uint64
+	// passFrontSeen accumulates Stage 1 front entries observed across the pass.
+	passFrontSeen uint64
+	// walkProved accumulates Stage 2 proved blocks across the walk in progress.
+	walkProved uint64
+	// exhausted records that the last complete pass proved zero blocks while
+	// neither epoch nor proverRev changed.
+	exhausted bool
+	// exhaustedEpoch and exhaustedProverRev record the state at exhaustion.
+	exhaustedEpoch     uint64
+	exhaustedProverRev uint64
+	// exhaustedAt is the Volume clock time when the pass exhausted.
+	exhaustedAt time.Time
+}
+
+// noteFrontPush advances the front epoch so an idle prover wakes on the next
+// collection pass.
+func (f *frontProvers) noteFrontPush() {
+	f.epoch.Add(1)
+}
+
+// snapshotOpeners returns a copy of the registered Stage 1 and Stage 2 openers
+// without blocking on any active ProveFront run.
+func (f *frontProvers) snapshotOpeners() ([]*frontOpener, []*frontWalkOpener) {
+	// Copy both opener maps under the short registration lock.
+	f.regMtx.Lock()
+	defer f.regMtx.Unlock()
+	openers := make([]*frontOpener, 0, len(f.open))
+	for reg := range f.open {
+		openers = append(openers, reg)
+	}
+	walkOpeners := make([]*frontWalkOpener, 0, len(f.walkOpen))
+	for reg := range f.walkOpen {
+		walkOpeners = append(walkOpeners, reg)
+	}
+	return openers, walkOpeners
 }
 
 // frontOpener is one registration of AddFrontProver.
 type frontOpener struct {
 	// open builds a prover for one pass over the front.
 	open func(ctx context.Context) (block_gc.ProveFunc, error)
+}
+
+// frontWalkOpener is one registration of AddFrontWalker.
+type frontWalkOpener struct {
+	// open builds a resumable walker for one fallback pass over retained graphs.
+	open func(ctx context.Context) (block_gc.FrontWalkFunc, error)
 }
 
 // AddFrontProver registers open, which builds a prover of the Volume's settle
@@ -42,69 +134,202 @@ type frontOpener struct {
 // proven whichever Space registered first. A pass in progress keeps the
 // provers it opened until it reaches the front's end.
 func (v *Volume) AddFrontProver(open func(ctx context.Context) (block_gc.ProveFunc, error)) (release func()) {
-	// Add the registration, and remove it on release.
+	// Add the registration under regMtx and bump proverRev to wake idle passes.
 	reg := &frontOpener{open: open}
 	f := &v.fronts
-	f.mtx.Lock()
+	f.regMtx.Lock()
 	if f.open == nil {
 		f.open = make(map[*frontOpener]struct{})
 	}
 	f.open[reg] = struct{}{}
-	f.mtx.Unlock()
+	f.regMtx.Unlock()
+	f.proverRev.Add(1)
+
+	// Return a release closure that unregisters reg without blocking on runs.
 	return func() {
-		f.mtx.Lock()
+		// Remove reg under regMtx and advance proverRev.
+		f.regMtx.Lock()
 		delete(f.open, reg)
-		f.mtx.Unlock()
+		f.regMtx.Unlock()
+		f.proverRev.Add(1)
+	}
+}
+
+// AddFrontWalker registers open, which builds a resumable online graph walker
+// for Stage 2 fallback when Stage 1 byte-proving finishes a pass with zero
+// progress while front entries remain, and returns the func that releases it.
+func (v *Volume) AddFrontWalker(open func(ctx context.Context) (block_gc.FrontWalkFunc, error)) (release func()) {
+	// Add the walker registration under regMtx and bump proverRev.
+	reg := &frontWalkOpener{open: open}
+	f := &v.fronts
+	f.regMtx.Lock()
+	if f.walkOpen == nil {
+		f.walkOpen = make(map[*frontWalkOpener]struct{})
+	}
+	f.walkOpen[reg] = struct{}{}
+	f.regMtx.Unlock()
+	f.proverRev.Add(1)
+
+	// Return a release closure that unregisters reg without blocking on runs.
+	return func() {
+		// Remove reg under regMtx and advance proverRev.
+		f.regMtx.Lock()
+		delete(f.walkOpen, reg)
+		f.regMtx.Unlock()
+		f.proverRev.Add(1)
+	}
+}
+
+// openWalkPass opens all registered Stage 2 walkers into f.walkPass.
+func (f *frontProvers) openWalkPass(ctx context.Context, walkOpeners []*frontWalkOpener) error {
+	f.walkPass = f.walkPass[:0]
+	f.walkProved = 0
+	for _, reg := range walkOpeners {
+		walk, err := reg.open(ctx)
+		if err != nil {
+			f.walkPass = nil
+			return err
+		}
+		if walk != nil {
+			f.walkPass = append(f.walkPass, walk)
+		}
+	}
+	return nil
+}
+
+// markExhausted transitions f into idle if neither the front epoch nor the
+// prover/walker registrations changed since pass start.
+func (f *frontProvers) markExhausted(now time.Time) {
+	if f.epoch.Load() == f.passEpoch && f.proverRev.Load() == f.passProverRev {
+		f.exhausted = true
+		f.exhaustedEpoch = f.passEpoch
+		f.exhaustedProverRev = f.passProverRev
+		f.exhaustedAt = now
 	}
 }
 
 // ProveFront proves up to frontProofLimit blocks of the settle front with the
-// registered provers, as block_gc.ListRebuild.ProveFront describes, resuming
-// where the last call stopped. It returns a zero result when no prover is
-// registered, when an adoption counts and when the old generation is not
-// Open, since a rebuild then writes nothing. FrontProof.Next is nil once the
-// call reached the front's end, and the next call starts a pass with freshly
-// opened provers.
+// registered Stage 1 provers, or advances one bounded Stage 2 walk slice once
+// Stage 1 completes a pass with zero progress while front entries remain. It
+// returns a zero result when neither provers nor walkers are registered, when
+// an adoption counts, when the old generation is not Open, or while idle after
+// a full pass proved zero blocks and nothing changed on the front.
 func (v *Volume) ProveFront(ctx context.Context) (block_gc.FrontProof, error) {
-	// Run one proof at a time, and none without a prover.
+	// Serialize ProveFront runs and return early when no openers are registered.
 	f := &v.fronts
-	f.mtx.Lock()
-	defer f.mtx.Unlock()
-	if !v.atomic || len(f.open) == 0 {
-		f.pass, f.next = nil, nil
+	f.runMtx.Lock()
+	defer f.runMtx.Unlock()
+	openers, walkOpeners := f.snapshotOpeners()
+	if !v.atomic || (len(openers) == 0 && len(walkOpeners) == 0) {
+		f.pass, f.next, f.walkPass, f.exhausted = nil, nil, nil, false
 		return block_gc.FrontProof{}, nil
+	}
+
+	// Stay idle after an exhausted pass until the front, the registered
+	// provers/walkers, or the recheck interval changes.
+	starting := f.next == nil && len(f.walkPass) == 0
+	if starting {
+		epoch := f.epoch.Load()
+		proverRev := f.proverRev.Load()
+		if f.exhausted && f.exhaustedEpoch == epoch && f.exhaustedProverRev == proverRev && v.now().Sub(f.exhaustedAt) < frontProveIdleRecheck {
+			return block_gc.FrontProof{}, nil
+		}
+		f.passEpoch = epoch
+		f.passProverRev = proverRev
+		f.passProved = 0
+		f.passFrontSeen = 0
+		f.walkProved = 0
+		f.exhausted = false
 	}
 
 	// Open the rebuild, which refuses a Volume an adoption counts or the
 	// settle flipped.
 	rebuild, err := v.OpenListRebuild(ctx)
 	if errors.Is(err, block_gc.ErrListRebuildAdopting) || errors.Is(err, block_gc.ErrListsVerified) {
-		f.pass, f.next = nil, nil
+		f.pass, f.next, f.walkPass, f.exhausted = nil, nil, nil, false
 		return block_gc.FrontProof{}, nil
 	}
 	if err != nil {
 		return block_gc.FrontProof{}, err
 	}
 
-	// Open the provers at a pass's start.
-	if f.next == nil {
-		f.pass = f.pass[:0]
-		for reg := range f.open {
-			prove, err := reg.open(ctx)
-			if err != nil {
-				return block_gc.FrontProof{}, err
-			}
-			if prove != nil {
-				f.pass = append(f.pass, prove)
-			}
+	// Open Stage 1 provers at a pass's start, or fall straight through to
+	// Stage 2 walkers if no Stage 1 prover builds and the front is non-empty.
+	if starting {
+		if err := f.startPass(ctx, rebuild, openers, walkOpeners); err != nil {
+			return block_gc.FrontProof{}, err
+		}
+		if len(f.pass) == 0 && len(f.walkPass) == 0 {
+			f.markExhausted(v.now())
+			return block_gc.FrontProof{}, nil
 		}
 	}
-	if len(f.pass) == 0 {
-		return block_gc.FrontProof{}, nil
+
+	// Stage 2: advance one bounded slice of the active online graph walk.
+	if len(f.walkPass) != 0 {
+		return v.runStage2Slice(ctx, rebuild)
 	}
 
-	// Prove a slice of the front with the first prover that proves each
-	// block, and resume after it next time.
+	// Stage 1: prove one bounded slice of the settle front.
+	return v.runStage1Slice(ctx, rebuild)
+}
+
+// startPass builds Stage 1 provers for a new pass, falling back to Stage 2
+// walkers when no Stage 1 prover builds and kindFront is non-empty.
+func (f *frontProvers) startPass(ctx context.Context, rebuild *block_gc.ListRebuild, openers []*frontOpener, walkOpeners []*frontWalkOpener) error {
+	// Open every registered Stage 1 byte-prover.
+	f.pass = f.pass[:0]
+	for _, reg := range openers {
+		prove, err := reg.open(ctx)
+		if err != nil {
+			return err
+		}
+		if prove != nil {
+			f.pass = append(f.pass, prove)
+		}
+	}
+	if len(f.pass) != 0 || len(walkOpeners) == 0 {
+		return nil
+	}
+
+	// Only open Stage 2 walkers when the settle front holds at least one entry.
+	hasFront, err := rebuild.HasFront(ctx)
+	if err != nil || !hasFront {
+		return err
+	}
+	return f.openWalkPass(ctx, walkOpeners)
+}
+
+// runStage2Slice advances one bounded slice of the active Stage 2 walker pass.
+func (v *Volume) runStage2Slice(ctx context.Context, rebuild *block_gc.ListRebuild) (block_gc.FrontProof, error) {
+	// Step the current walker and drop the pass on error so it cannot resume
+	// with inconsistent active frames.
+	f := &v.fronts
+	res, err := f.walkPass[0](block.WithBackground(ctx), rebuild, frontWalkSliceBudget)
+	if err != nil {
+		f.walkPass = nil
+		return res, err
+	}
+
+	// Advance to the next walker or finish Stage 2 and exhaust when zero proved.
+	f.walkProved += res.Proved
+	if res.Next == nil {
+		f.walkPass = f.walkPass[1:]
+		if len(f.walkPass) != 0 {
+			res.Next = frontWalkContinue
+		} else if f.walkProved == 0 {
+			f.markExhausted(v.now())
+		}
+	}
+	return res, nil
+}
+
+// runStage1Slice proves up to frontProofLimit blocks on kindFront and starts
+// Stage 2 fallback when a complete Stage 1 pass proves zero blocks on a
+// non-empty front.
+func (v *Volume) runStage1Slice(ctx context.Context, rebuild *block_gc.ListRebuild) (block_gc.FrontProof, error) {
+	// Try each opened Stage 1 prover in turn for each block in the slice.
+	f := &v.fronts
 	provers := f.pass
 	prove := func(ctx context.Context, ref *block.BlockRef, data []byte, listed []*block.BlockRef, hasList bool) ([]*block.BlockRef, bool, error) {
 		for _, p := range provers {
@@ -119,9 +344,31 @@ func (v *Volume) ProveFront(ctx context.Context) (block_gc.FrontProof, error) {
 	if err != nil {
 		return res, err
 	}
+
+	// Accumulate pass totals and either resume Stage 1, transition to Stage 2,
+	// or enter idle exhaustion.
+	f.passProved += res.Proved
+	f.passFrontSeen += res.Read + res.Absent
 	f.next = res.Next
-	if f.next == nil {
-		f.pass = nil
+	if f.next != nil {
+		return res, nil
 	}
+	f.pass = nil
+	if f.passProved != 0 {
+		return res, nil
+	}
+
+	// Fall back to Stage 2 walkers if front entries remain; otherwise go idle.
+	_, walkOpeners := f.snapshotOpeners()
+	if len(walkOpeners) != 0 && f.passFrontSeen != 0 {
+		if err := f.openWalkPass(ctx, walkOpeners); err != nil {
+			return res, err
+		}
+		if len(f.walkPass) != 0 {
+			res.Next = frontWalkContinue
+			return res, nil
+		}
+	}
+	f.markExhausted(v.now())
 	return res, nil
 }

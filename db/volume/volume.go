@@ -113,6 +113,15 @@ type FrontProver interface {
 	ProveFront(ctx context.Context) (block_gc.FrontProof, error)
 }
 
+// FrontWalker is implemented by a collecting volume that accepts a bounded
+// online graph walker as Stage 2 fallback when byte-proving completes a pass
+// over the front with zero progress while front entries remain.
+type FrontWalker interface {
+	// AddFrontWalker registers open, which builds a resumable FrontWalkFunc
+	// for one online walk pass, and returns the func that releases it.
+	AddFrontWalker(open func(ctx context.Context) (block_gc.FrontWalkFunc, error)) (release func())
+}
+
 // BucketReleaser is implemented by a volume that holds named roots by bucket.
 type BucketReleaser interface {
 	// ReleaseBucket releases every named root of the bucket, so the collector

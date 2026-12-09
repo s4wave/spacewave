@@ -804,6 +804,105 @@ func testLivenessSettleBuild(t *testing.T,
 		requireKept(t, v, clk, store, tr, "K", "U")
 	})
 
+	t.Run("front proof idles after zero progress and wakes on front push or new prover", func(t *testing.T) {
+		// After one complete pass proves zero blocks, immediate repeat calls
+		// stay idle without reopening provers or reading disk until a front
+		// push commits, a new prover registers, or the recheck interval passes.
+		v, clk, _, tr := oldU(t, false)
+		if err := rootOnto(t, v, tr, "U"); err != nil {
+			t.Fatal(err)
+		}
+		opened := prover(v, tr, func(string, []*block.BlockRef) ([]*block.BlockRef, bool) { return nil, false })
+		clk.Add(block_gc.DefaultGrace + time.Second)
+		collectAll(t, v)
+
+		// First pass reads U and exhausts; immediate repeat returns zero.
+		if proof := proveFront(t, v); proof.Read != 1 || proof.Unproved != 1 || *opened != 1 {
+			t.Fatalf("first pass = %+v (opened=%d), want Read=1 Unproved=1 opened=1", proof, *opened)
+		}
+		if proof := proveFront(t, v); proof.Read != 0 || proof.Unproved != 0 || *opened != 1 {
+			t.Fatalf("idle pass = %+v (opened=%d), want zero reads and opened=1", proof, *opened)
+		}
+
+		// Mid-pass registration: register a Stage 2 walker that takes 2 slices
+		// and proves 0, then register a proving Stage 1 prover between slices;
+		// pass completion must not idle and must open the new prover next.
+		walkRelease := v.AddFrontWalker(func(context.Context) (block_gc.FrontWalkFunc, error) {
+			step := 0
+			return func(context.Context, *block_gc.ListRebuild, time.Duration) (block_gc.FrontProof, error) {
+				step++
+				if step == 1 {
+					return block_gc.FrontProof{Read: 1, Next: []byte{1}}, nil
+				}
+				return block_gc.FrontProof{Read: 1}, nil
+			}, nil
+		})
+		t.Cleanup(walkRelease)
+		// Stage 1 completes and transitions into Stage 2 (Next != nil).
+		if proof := proveFront(t, v); proof.Next == nil {
+			t.Fatalf("transition to Stage 2 = %+v, want Next != nil", proof)
+		}
+		// Stage 2 slice 1 runs; register a new proving prover before slice 2.
+		if proof := proveFront(t, v); proof.Next == nil {
+			t.Fatalf("Stage 2 slice 1 = %+v, want Next != nil", proof)
+		}
+		opened2 := prover(v, tr, func(_ string, refs []*block.BlockRef) ([]*block.BlockRef, bool) { return refs, true })
+		// Stage 2 slice 2 finishes with zero proved, but must not exhaust.
+		if proof := proveFront(t, v); proof.Next != nil {
+			t.Fatalf("Stage 2 slice 2 = %+v, want Next == nil", proof)
+		}
+		// Next ProveFront opens the mid-pass registered prover immediately.
+		if proof := proveFront(t, v); proof.Proved == 0 || *opened2 != 1 {
+			t.Fatalf("woken pass = %+v (opened2=%d), want U proved without idling", proof, *opened2)
+		}
+	})
+
+	t.Run("front proof falls back to Stage 2 walker when byte prover proves zero", func(t *testing.T) {
+		// When Stage 1 byte-proving completes a pass with zero blocks proved
+		// while U remains on the front, Stage 2 invokes the registered
+		// FrontWalkFunc in bounded slices, verifies U, and idles once both
+		// stages finish with zero further progress.
+		v, clk, store, tr := oldU(t, false)
+		if err := rootOnto(t, v, tr, "U"); err != nil {
+			t.Fatal(err)
+		}
+		prover(v, tr, func(string, []*block.BlockRef) ([]*block.BlockRef, bool) { return nil, false })
+		var walkSlices int
+		release := v.AddFrontWalker(func(context.Context) (block_gc.FrontWalkFunc, error) {
+			step := 0
+			return func(ctx context.Context, rebuild *block_gc.ListRebuild, _ time.Duration) (block_gc.FrontProof, error) {
+				walkSlices++
+				step++
+				if step == 1 {
+					if err := rebuild.VerifyEdgesAs(ctx, tr["U"].Ref, tr["U"].Refs, nil, nil, "test"); err != nil {
+						return block_gc.FrontProof{}, err
+					}
+					flushed, err := rebuild.Flush(ctx)
+					return block_gc.FrontProof{Read: 1, Proved: flushed.Verified, Rebuild: flushed, Next: []byte{1}}, err
+				}
+				if err := rebuild.VerifyEdgesAs(ctx, tr["K"].Ref, tr["K"].Refs, nil, nil, "test"); err != nil {
+					return block_gc.FrontProof{}, err
+				}
+				flushed, err := rebuild.Flush(ctx)
+				return block_gc.FrontProof{Read: 1, Proved: flushed.Verified, Rebuild: flushed}, err
+			}, nil
+		})
+		t.Cleanup(release)
+
+		// Collect + prove until the Volume settles without any Stage 1 proofs.
+		collectUntil(t, v, clk, func(res block_gc.CollectResult) bool {
+			if !res.Settled {
+				proveFront(t, v)
+			}
+			return res.Settled
+		})
+		if walkSlices < 2 || countPrefix(t, store, front) != 0 {
+			t.Fatalf("walkSlices=%d front=%d, want >=2 slices and empty front", walkSlices, countPrefix(t, store, front))
+		}
+		requireStored(t, v, tr, true, "A", "U", "K")
+		requireAudit(t, v, 0)
+	})
+
 	t.Run("front proof keeps a listed child its scan misses", func(t *testing.T) {
 		// A prover that answers U with no named hashes, as a scan that misses
 		// a ref would, proves U's list as stored: the rebuild writes the

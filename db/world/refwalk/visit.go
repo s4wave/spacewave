@@ -22,9 +22,12 @@ type Visit struct {
 	// DecodeErr is why the block did not decode as its type, which must
 	// explain every byte as DecodeExact checks.
 	DecodeErr error
-	// Refs are the refs a write records for the decoded block, nil for a leaf.
-	// For an untyped block they are the refs a scan of its bytes found.
+	// Refs are the walk refs a write records for the decoded block, nil for a
+	// leaf. For an untyped block they are the refs a scan of its bytes found.
 	Refs []*block.BlockRef
+	// Held are the held-only refs (such as cross-bucket ObjectRef roots) a
+	// typed block declares via BlockWithHeldRefs.
+	Held []*block.BlockRef
 	// ScanMissed are the Refs of a block decoded by type that a scan of the
 	// same bytes did not find, on a walk that scans.
 	ScanMissed []*block.BlockRef

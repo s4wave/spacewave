@@ -12,8 +12,12 @@ import (
 
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
+	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	space_world "github.com/s4wave/spacewave/core/space/world"
+	space_world_optypes "github.com/s4wave/spacewave/core/space/world/optypes"
 	"github.com/s4wave/spacewave/core/space/world/refrepair"
+	"github.com/s4wave/spacewave/core/space/world/rootwalk"
+	"github.com/s4wave/spacewave/db/block"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	transform_all "github.com/s4wave/spacewave/db/block/transform/all"
@@ -155,11 +159,14 @@ func collectVolume(ctx context.Context, le *logrus.Entry, path string, conf *sto
 	}
 	defer vol.Close()
 
-	// Register the front's prover.
+	// Register the front's prover and Stage 2 graph walker.
 	if opts.online {
 		rep.online = true
 		defer vol.AddFrontProver(func(ctx context.Context) (block_gc.ProveFunc, error) {
 			return openVolumeFrontProver(ctx, le, vol)
+		})()
+		defer vol.AddFrontWalker(func(ctx context.Context) (block_gc.FrontWalkFunc, error) {
+			return openVolumeFrontWalker(ctx, le, vol)
 		})()
 	}
 
@@ -225,6 +232,37 @@ func openVolumeFrontProver(ctx context.Context, le *logrus.Entry, vol *volume_s4
 		confs[i] = c.Cursor.World().GetTransformConf()
 	}
 	return space_world.NewFrontProver(le, transform_all.BuildFactorySet(), confs)
+}
+
+// openVolumeFrontWalker builds the Stage 2 online graph walker over the Spaces
+// whose replay cursors are stored in vol.
+func openVolumeFrontWalker(ctx context.Context, le *logrus.Entry, vol *volume_s4db.Volume) (block_gc.FrontWalkFunc, error) {
+	// Resolve each saved cursor to its bucket in vol.
+	cursors, err := refrepair.ReadReplayCursors(ctx, volume_s4db.GetDB(vol), "")
+	if err != nil {
+		return nil, err
+	}
+	var spaces []rootwalk.Space
+	for _, sc := range cursors {
+		if sc.Cursor.World().GetEmpty() {
+			continue
+		}
+		bucketID, err := refrepair.FindSpaceBucket(ctx, vol, sc.SpaceID)
+		if err != nil {
+			continue
+		}
+		bkt := bucketID
+		spaces = append(spaces, rootwalk.Space{
+			World: sc.Cursor.World(),
+			GetRoot: func(ctx context.Context, name string) (*block.BlockRef, error) {
+				return vol.GetBucketRoot(ctx, bkt, name)
+			},
+			RootBlocks:    vol,
+			Cursor:        sc.Cursor,
+			PublishedRoot: provider_local.AccountWorldRoot,
+		})
+	}
+	return rootwalk.OpenFrontWalkerSpaces(le, vol, vol, space_world_optypes.LookupBlockType, spaces), nil
 }
 
 // pass runs one collection pass on vol and, when the report proves online and

@@ -35,7 +35,6 @@ import (
 	world_block "github.com/s4wave/spacewave/db/world/block"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	"github.com/sirupsen/logrus"
-	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -252,6 +251,74 @@ func (w *Walker) PayloadNode(ctx context.Context, world *bucket.ObjectRef, ref *
 	return n, err == nil, err
 }
 
+// prefetchedBlock holds the pre-read result for one node in a walk batch.
+type prefetchedBlock struct {
+	has   bool
+	found bool
+	data  []byte
+}
+
+// prefetchBatch reads raw leaf existence via GetBlockExistsBatch and non-leaf
+// block bytes via StoredBlockBatcher when supported, reducing a batch of up to
+// batchSize reads to at most two read snapshots.
+func (w *Walker) prefetchBatch(ctx context.Context, batch []Node) ([]prefetchedBlock, error) {
+	// Allocate per-slot prefetch outputs and check batch-read capability.
+	out := make([]prefetchedBlock, len(batch))
+	var existsIdx []int
+	var existsRefs []*block.BlockRef
+	var dataIdx []int
+	var dataRefs []*block.BlockRef
+	batcher, hasBatcher := w.store.(block.StoredBlockBatcher)
+
+	// Partition nodes into existence-only leaves and full-byte reads.
+	for i, n := range batch {
+		if n.Untyped == "" && !w.keepBytes {
+			blk := n.Ctor()
+			_, opaque := blk.(*byteslice.ByteSlice)
+			if !holdsRefs(blk) && (opaque || w.leafPresenceOnly) {
+				existsIdx = append(existsIdx, i)
+				existsRefs = append(existsRefs, n.Ref)
+				continue
+			}
+		}
+		if hasBatcher {
+			dataIdx = append(dataIdx, i)
+			dataRefs = append(dataRefs, n.Ref)
+		}
+	}
+
+	// Fetch leaf existence in one batch call.
+	if len(existsRefs) != 0 {
+		found, err := w.store.GetBlockExistsBatch(ctx, existsRefs)
+		if err != nil {
+			return nil, err
+		}
+		for j, i := range existsIdx {
+			out[i] = prefetchedBlock{has: true, found: found[j]}
+		}
+	}
+
+	// Fetch non-leaf block bytes in one batch call when supported.
+	if len(dataRefs) != 0 {
+		err := batcher.GetStoredBlockBatch(ctx, dataRefs, func(j int, stored *block.StoredBlock, err error) error {
+			if err != nil {
+				return err
+			}
+			i := dataIdx[j]
+			if stored == nil {
+				out[i] = prefetchedBlock{has: true, found: false}
+			} else {
+				out[i] = prefetchedBlock{has: true, found: true, data: stored.Data}
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // Walk visits the blocks below root that no walk finished, depth first, so
 // the objects of one World resolve their types in one snapshot. It reads a
 // batch from the top of the stack concurrently, then passes the batch to
@@ -268,52 +335,8 @@ func (w *Walker) PayloadNode(ctx context.Context, world *bucket.ObjectRef, ref *
 // reads again. Besides the Visited it holds the stack and the blocks in
 // progress, which grow with the depth and fanout of the graph, not its size.
 func (w *Walker) Walk(ctx context.Context, root Node, visit func(ctx context.Context, batch []Visit) error) error {
-	wk := &walk{w: w, stack: []entry{{node: root}}, active: make(map[activeKey]*frame)}
-	for len(wk.stack) != 0 {
-		// Take the next batch of blocks neither finished nor in progress.
-		batch, frames, err := wk.take(ctx)
-		if err != nil {
-			return err
-		}
-		if len(batch) == 0 {
-			continue
-		}
-
-		// Read the batch concurrently and hand it to visit.
-		reads := make([]Visit, len(batch))
-		eg, egCtx := errgroup.WithContext(ctx)
-		eg.SetLimit(readers)
-		for i, n := range batch {
-			eg.Go(func() (err error) {
-				reads[i], err = w.read(egCtx, n)
-				return err
-			})
-		}
-		if err := eg.Wait(); err != nil {
-			return err
-		}
-		if err := visit(ctx, reads); err != nil {
-			return err
-		}
-
-		// Queue each block's children below it, then drop its own visit from
-		// what it waits on.
-		for i := range reads {
-			children, err := w.queue(ctx, &reads[i])
-			if err != nil {
-				return err
-			}
-			f := frames[i]
-			for _, child := range children {
-				wk.stack = append(wk.stack, entry{node: child, parent: f})
-			}
-			f.pending += len(children)
-			if err := wk.done(ctx, f); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	_, err := w.NewSession(root).Step(ctx, 0, visit)
+	return err
 }
 
 // queue returns the blocks to walk below the block rd read: the children of a
@@ -492,13 +515,14 @@ func (w *Walker) Close() {
 	w.typesWorld, w.typesEngine, w.typesTx = nil, nil, nil
 }
 
-// read reads, decodes and extracts the refs of one block. Only raw byte leaves
-// and the explicit presence-only mode skip decoding. It touches no walk state,
-// so reads run concurrently.
-func (w *Walker) read(ctx context.Context, n Node) (Visit, error) {
+// readPrefetched reads, decodes and extracts the refs of one block, reusing
+// prefetched existence or bytes when pf.has is true. Only raw byte leaves and
+// the explicit presence-only mode skip decoding. It touches no walk state, so
+// reads run concurrently.
+func (w *Walker) readPrefetched(ctx context.Context, n Node, pf prefetchedBlock) (Visit, error) {
 	// Scan a block the walk has no type for.
 	if n.Untyped != "" {
-		return w.readUntyped(ctx, n)
+		return w.readUntyped(ctx, n, pf)
 	}
 
 	// A type with no refs still needs to account for its schema-encoded
@@ -509,13 +533,24 @@ func (w *Walker) read(ctx context.Context, n Node) (Visit, error) {
 	skipDecode := rd.Leaf && (opaque || w.leafPresenceOnly)
 	rd.Unsure = skipDecode && !opaque
 	if skipDecode && !w.keepBytes {
+		if pf.has {
+			rd.Found = pf.found
+			return rd, nil
+		}
 		var err error
 		rd.Found, err = w.store.GetBlockExists(ctx, n.Ref)
 		return rd, err
 	}
 
 	// Read the stored bytes, keeping a copy the decode cannot overwrite.
-	data, found, err := w.store.GetBlock(ctx, n.Ref)
+	var data []byte
+	var found bool
+	var err error
+	if pf.has {
+		data, found = pf.data, pf.found
+	} else {
+		data, found, err = w.store.GetBlock(ctx, n.Ref)
+	}
 	if err != nil || !found {
 		return rd, err
 	}
@@ -546,13 +581,25 @@ func (w *Walker) read(ctx context.Context, n Node) (Visit, error) {
 		return rd, nil
 	}
 
-	// Extract the refs a write records, and on a scanning walk the ones a
-	// scan of the same bytes does not find.
-	rd.Refs, err = block.ExtractBlockRefs(rd.blk)
-	if err != nil || !w.scan {
+	// Extract the walk and held-only refs a write records, promoting any
+	// legacy same-bucket Object root out of Held into Walk so it stays
+	// consistent with objectRoot and is never demoted to kindForeign.
+	edges, err := block.ExtractEdges(rd.blk)
+	if err != nil {
 		return rd, err
 	}
-	rd.ScanMissed, rd.ScanExtra = refscan.Compare(rd.Refs, data)
+	rd.Refs, rd.Held = promoteLocalObjectRoot(rd.blk, n.World, edges.Walk, edges.Held)
+
+	// On a scanning walk, compare scanned hashes against both walk and held
+	// edges so cross-bucket held refs are not duplicated into ScanExtra.
+	if !w.scan {
+		return rd, nil
+	}
+	typed := rd.Refs
+	if len(rd.Held) != 0 {
+		typed = append(slices.Clip(rd.Refs), rd.Held...)
+	}
+	rd.ScanMissed, rd.ScanExtra = refscan.Compare(typed, data)
 	if len(rd.ScanMissed) != 0 {
 		rd.ScanShape = refscan.Shape(data)
 	}
@@ -562,13 +609,22 @@ func (w *Walker) read(ctx context.Context, n Node) (Visit, error) {
 // readUntyped reads one block the walk has no type for and scans its bytes
 // for refs. Bytes that are not a message hold none. It keeps the stored bytes
 // when the walker keeps them.
-func (w *Walker) readUntyped(ctx context.Context, n Node) (Visit, error) {
-	// Read the stored bytes and decode them as the holder's were.
+func (w *Walker) readUntyped(ctx context.Context, n Node, pf prefetchedBlock) (Visit, error) {
+	// Read the stored bytes, reusing prefetched data when available.
 	rd := Visit{Node: n}
-	data, found, err := w.store.GetBlock(ctx, n.Ref)
+	var data []byte
+	var found bool
+	var err error
+	if pf.has {
+		data, found = pf.data, pf.found
+	} else {
+		data, found, err = w.store.GetBlock(ctx, n.Ref)
+	}
 	if err != nil || !found {
 		return rd, err
 	}
+
+	// Keep the stored bytes when requested and scan under the holder's transform.
 	rd.Found = true
 	if w.keepBytes {
 		rd.Data = data
@@ -609,7 +665,7 @@ func certain(blk any, data []byte) bool {
 // holdsRefs reports whether a block of blk's type can reference other blocks.
 func holdsRefs(blk any) bool {
 	switch blk.(type) {
-	case block.BlockWithRefs, block.BlockWithSubBlocks:
+	case block.BlockWithRefs, block.BlockWithHeldRefs, block.BlockWithSubBlocks:
 		return true
 	}
 	return false
@@ -679,13 +735,61 @@ func (w *Walker) children(ctx context.Context, blk any, n Node, values block.Cto
 	return out, nil
 }
 
-// objectRoot returns the root of a World object, typed by the object's type.
-func (w *Walker) objectRoot(ctx context.Context, o *world_block.Object, n Node) ([]Node, error) {
-	// A root in another bucket is not a ref of this block, and a root whose
-	// transform is itself a block is beyond this walk.
+// localObjectRoot returns the RootRef of o when it belongs to world's bucket
+// (either empty BucketId or a legacy pre-normalization ref carrying world's
+// own BucketId), or nil for an empty or cross-bucket root.
+func localObjectRoot(o *world_block.Object, world *bucket.ObjectRef) *block.BlockRef {
+	// Skip empty roots and roots belonging to a different bucket.
 	root := o.GetRootRef()
 	ref := root.GetRootRef()
-	if ref.GetEmpty() || root.GetBucketId() != "" {
+	if ref.GetEmpty() {
+		return nil
+	}
+	if root.GetBucketId() != "" && root.GetBucketId() != world.GetBucketId() {
+		return nil
+	}
+	return ref
+}
+
+// promoteLocalObjectRoot moves a legacy same-bucket Object root from held into
+// walk so Walk/Held classification agrees with objectRoot's descent.
+func promoteLocalObjectRoot(blk any, world *bucket.ObjectRef, walk, held []*block.BlockRef) ([]*block.BlockRef, []*block.BlockRef) {
+	// Only legacy Object blocks carrying world's own BucketId need promotion.
+	o, ok := blk.(*world_block.Object)
+	if !ok || o.GetRootRef().GetBucketId() == "" || len(held) == 0 {
+		return walk, held
+	}
+	local := localObjectRoot(o, world)
+	if local == nil {
+		return walk, held
+	}
+
+	// Remove local from held and append it to walk if not already listed.
+	keptHeld := make([]*block.BlockRef, 0, len(held))
+	moved := false
+	for _, ref := range held {
+		if ref.EqualsRef(local) {
+			moved = true
+			continue
+		}
+		keptHeld = append(keptHeld, ref)
+	}
+	if !moved {
+		return walk, held
+	}
+	if !slices.ContainsFunc(walk, local.EqualsRef) {
+		walk = append(slices.Clip(walk), local)
+	}
+	return walk, keptHeld
+}
+
+// objectRoot returns the root of a World object, typed by the object's type.
+func (w *Walker) objectRoot(ctx context.Context, o *world_block.Object, n Node) ([]Node, error) {
+	// Skip empty roots, cross-bucket roots, and roots whose transform config
+	// is stored as a separate block.
+	root := o.GetRootRef()
+	ref := localObjectRoot(o, n.World)
+	if ref == nil {
 		return nil, nil
 	}
 	if !root.GetTransformConfRef().GetEmpty() {

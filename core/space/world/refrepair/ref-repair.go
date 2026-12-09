@@ -581,7 +581,7 @@ func (r *refRepair) verify(ctx context.Context, ref *block.BlockRef, proof refwa
 	if r.scanVerify {
 		named = proof.Named
 	}
-	return r.rebuild.VerifyNamedAs(ctx, ref, proof.Refs, named, typ)
+	return r.rebuild.VerifyEdgesAs(ctx, ref, proof.Refs, proof.Held, named, typ)
 }
 
 // nodeType returns the type the walker decodes n as, empty when n has none.

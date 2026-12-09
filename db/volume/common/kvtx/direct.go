@@ -227,6 +227,12 @@ func (d *directTx) settle() {
 		if d.p.rec.PushedUnborn() {
 			d.v.collector.NoteUnbornPush()
 		}
+		if d.p.rec.DemotedHeld() {
+			d.v.collector.NoteHeldDemoted()
+		}
+		if d.p.rec.PushedFront() || d.p.rec.GenerationMoved() {
+			d.v.fronts.noteFrontPush()
+		}
 	}
 }
 

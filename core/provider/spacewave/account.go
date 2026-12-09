@@ -658,9 +658,12 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 	t.accCtr.SetValue(acc)
 	defer t.accCtr.SetValue(nil)
 
-	// Offer the Volume's collector a prover of its settle front.
+	// Offer the Volume's collector a prover and fallback walker of its settle front.
 	if fp, ok := vol.(volume.FrontProver); ok {
 		defer fp.AddFrontProver(acc.openFrontProver)()
+	}
+	if fw, ok := vol.(volume.FrontWalker); ok {
+		defer fw.AddFrontWalker(acc.openFrontWalker)()
 	}
 
 	// Hold the account until its lifetime ends.
