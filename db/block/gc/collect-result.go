@@ -53,7 +53,8 @@ type CollectResult struct {
 	// FlipHold names the check that held the flip, when the pass tried the
 	// flip of an Open generation and did not flip.
 	FlipHold FlipHold
-	// Swept counts the unmarked blocks the pass deleted.
+	// Swept counts the unmarked blocks and settled listless orphans the pass
+	// deleted.
 	Swept uint64
 	// Settled reports that the pass deleted the run and settled the
 	// generation.

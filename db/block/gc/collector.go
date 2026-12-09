@@ -282,6 +282,14 @@ type Collector struct {
 	// appears until the Volume is Open again, which resets both.
 	requeueFrom []byte
 	requeued    bool
+	// orphanFrom, orphanAdoptAt, orphanAdoptRun, orphanAddRev, and
+	// orphanSkipped track the Settled orphan sweep's incremental cursor over
+	// raw stored blocks (h/).
+	orphanFrom     []byte
+	orphanAdoptAt  int64
+	orphanAdoptRun string
+	orphanAddRev   uint64
+	orphanSkipped  bool
 	// lastGen is the generation the last settle read. The settle forgets
 	// its positions when it reads the generation leave Sweeping, as
 	// restartSettle describes.

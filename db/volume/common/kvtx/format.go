@@ -345,6 +345,9 @@ func initializeEmptyFormat(ctx context.Context, store kvtx.Store, keys *store_kv
 	if err := rec.CertifyGeneration(ctx); err != nil {
 		return 0, false, err
 	}
+	if err := rec.MarkOrphansClear(ctx); err != nil {
+		return 0, false, err
+	}
 	if err := tx.Set(ctx, keys.GetFormatVersionKey(), store_kvkey.MarshalFormatVersion(store_kvkey.FormatVersion)); err != nil {
 		return 0, false, err
 	}

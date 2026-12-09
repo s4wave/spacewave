@@ -52,6 +52,7 @@ var kindTable = [256]kindStatus{
 	kindPopMark:       kindStatusLive,
 	kindAddRev:        kindStatusLive,
 	kindHolesClear:    kindStatusLive,
+	kindOrphansClear:  kindStatusLive,
 
 	// Live kinds (format 13, written only on stamped stores).
 	kindHeld:      kindStatusLive,

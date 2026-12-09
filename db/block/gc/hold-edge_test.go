@@ -1568,5 +1568,418 @@ func TestCountChildrenTimedResumesPastMidListBorn(t *testing.T) {
 	}
 }
 
+// orphanTestStore adds BlockPageScanner to heldTestStore so tests can exercise
+// Collector.sweepOrphans and observe scan calls.
+type orphanTestStore struct {
+	*heldTestStore
+	scanCalls   int
+	unsupported bool
+	format12    bool
+}
+
+func (s *orphanTestStore) Update(ctx context.Context, fn func(*Records, block.StoreOps) error) error {
+	return s.heldTestStore.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		if s.format12 {
+			rec.SetHeldFormat(false)
+		}
+		return fn(rec, blocks)
+	})
+}
+
+func (s *orphanTestStore) View(ctx context.Context, fn func(*Records) error) error {
+	return s.heldTestStore.View(ctx, func(rec *Records) error {
+		if s.format12 {
+			rec.SetHeldFormat(false)
+		}
+		return fn(rec)
+	})
+}
+
+func (s *orphanTestStore) ScanUnlistedBlockPage(ctx context.Context, after []byte, stepLimit, candidateLimit int) (BlockPage, error) {
+	s.scanCalls++
+	if s.unsupported || stepLimit <= 0 || candidateLimit <= 0 {
+		return BlockPage{Last: after, Unsupported: true}, nil
+	}
+	tx, err := s.kv.NewTransaction(ctx, false)
+	if err != nil {
+		return BlockPage{Last: after}, err
+	}
+	defer tx.Discard()
+	prefix := store_kvkey.NewDefaultKVKey().GetBlockFullPrefix()
+	it := tx.Iterate(ctx, prefix, true, false)
+	defer it.Close()
+	kvtx.ShowDeleted(it)
+	if after == nil {
+		it.Next()
+	} else if err := it.Seek(append(bytes.Clone(after), 0)); err != nil {
+		return BlockPage{Last: after}, err
+	}
+	rec := NewRecords(tx, s.prefix)
+	page := BlockPage{Last: after}
+	for steps := 0; it.Valid(); {
+		if steps >= stepLimit {
+			page.Full = true
+			break
+		}
+		steps++
+		key := bytes.Clone(it.Key())
+		del := kvtx.Deleted(it)
+		it.Next()
+		page.Last = key
+		if del {
+			continue
+		}
+		ref := &block.BlockRef{}
+		if ref.UnmarshalVT(key[len(prefix):]) != nil || ref.GetHash().Validate() != nil {
+			page.Skipped = true
+			continue
+		}
+		listed, err := rec.listed(ctx, BlockKey(ref))
+		if err != nil {
+			return BlockPage{Last: after}, err
+		}
+		if !listed {
+			page.Refs = append(page.Refs, ref)
+			if len(page.Refs) >= candidateLimit {
+				page.Full = it.Valid()
+				break
+			}
+		}
+	}
+	return page, it.Err()
+}
+
+// TestSettledOrphanSweep verifies Collector.sweepOrphans against OrphanSweep.tla:
+// unreferenced listless blocks (and ripe zero/revoke records) under h/ are
+// deleted after Settled + Grace; listed, counted, classified (hole/pending/peer),
+// and unnetted-up blocks survive without livelocking unrelated orphan deletion;
+// kindOrphansClear is stamped only once no unlisted or unparseable block was
+// skipped and addRev matches; reopen and SetFrees clear kindOrphansClear; and
+// BlockDomain (Unsupported) never stamps kindOrphansClear.
+func TestSettledOrphanSweep(t *testing.T) {
+	ctx := t.Context()
+	st := &orphanTestStore{heldTestStore: newHeldTestStore()}
+
+	mkBlock := func(label string) (*block.BlockRef, []byte, []byte) {
+		data := []byte("orphan-sweep-" + label)
+		ref, err := block.BuildBlockRef(data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ref, BlockKey(ref), data
+	}
+
+	orphanRef, orphanKey, orphanData := mkBlock("unreferenced")
+	revokeRef, revokeKey, revokeData := mkBlock("ripe-revoke")
+	countedRef, countedKey, countedData := mkBlock("in-grace-counted")
+	liveRef, liveKey, liveData := mkBlock("listed-live")
+	peerRef, peerKey, peerData := mkBlock("classified-peer")
+	holeRef, holeKey, holeData := mkBlock("classified-hole")
+	pendingRef, pendingKey, pendingData := mkBlock("classified-pending")
+
+	// Seed an adopted, GENERATION_SETTLED, past-Grace Volume with all blocks
+	// stored under h/, a stale kindForeign on orphanRef, and a ripe revokeRecord
+	// on revokeRef.
+	err := st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		if _, err := blocks.PutBlockBatch(ctx, []*block.PutBatchEntry{
+			{Ref: orphanRef, Data: orphanData},
+			{Ref: revokeRef, Data: revokeData},
+			{Ref: countedRef, Data: countedData},
+			{Ref: liveRef, Data: liveData},
+			{Ref: peerRef, Data: peerData},
+			{Ref: holeRef, Data: holeData},
+			{Ref: pendingRef, Data: pendingData},
+		}); err != nil {
+			return err
+		}
+		state := &LivenessState{
+			Adoption:                   Adoption_ADOPTION_ADOPTED,
+			AdoptionRun:                "run-1",
+			AdoptAtUnixMilli:           time.Now().Add(-time.Hour).UnixMilli(),
+			UpSeq:                      10,
+			UpCursor:                   10,
+			Generation:                 Generation_GENERATION_SETTLED,
+			GenerationVerifierRevision: ListVerifierRevision,
+			HeldUpgrade:                &HeldUpgrade{Done: true, Generation: Generation_GENERATION_SETTLED},
+		}
+		if err := rec.CertifyGeneration(ctx); err != nil {
+			return err
+		}
+		if err := rec.SetState(ctx, state); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindChildren, liveKey), listMark); err != nil {
+			return err
+		}
+		if err := rec.SetHolders(ctx, countedRef, 2, 0); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindCount, revokeKey), revokeRecord(5)); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindPeer, peerKey), nil); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindHole, holeKey), nil); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindPending, pendingKey), []byte{0, 0, 0, 0, 0, 0, 0, 1}); err != nil {
+			return err
+		}
+		return rec.tx.Set(ctx, rec.key(kindForeign, orphanKey), nil)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Pass 1: deletes orphanRef (+ kindForeign) and revokeRef (+ ripe revoke
+	// count), preserves live/counted/peer/hole/pending, and does NOT stamp
+	// kindOrphansClear.
+	col := NewCollector(st, CollectorOptions{Frees: true, Grace: time.Millisecond})
+	res, err := col.Collect(ctx)
+	if err != nil {
+		t.Fatalf("pass 1 Collect: %v", err)
+	}
+	if res.Swept != 2 {
+		t.Fatalf("pass 1 Swept = %d, want 2", res.Swept)
+	}
+	err = st.ViewBlocks(ctx, func(rec *Records, blocks block.StoreOps) error {
+		for _, gone := range []*block.BlockRef{orphanRef, revokeRef} {
+			if exists, _ := blocks.GetBlockExists(ctx, gone); exists {
+				t.Fatalf("expected orphan %s deleted", gone.MarshalString())
+			}
+		}
+		if has, _ := rec.tx.Exists(ctx, rec.key(kindForeign, orphanKey)); has {
+			t.Fatalf("expected stale kindForeign deleted with orphan")
+		}
+		if has, _ := rec.tx.Exists(ctx, rec.key(kindCount, revokeKey)); has {
+			t.Fatalf("expected ripe revokeRecord deleted with orphan")
+		}
+		for _, keep := range []*block.BlockRef{liveRef, countedRef, peerRef, holeRef, pendingRef} {
+			if exists, _ := blocks.GetBlockExists(ctx, keep); !exists {
+				t.Fatalf("expected block %s preserved", keep.MarshalString())
+			}
+		}
+		if has, _ := rec.tx.Exists(ctx, rec.key(kindOrphansClear)); has {
+			t.Fatalf("kindOrphansClear must not be stamped while unlisted blocks were skipped")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Non-livelock test: write an unnetted up log entry naming upRef while
+	// another unrelated orphan (otherOrphan) is also present. orphanSweepSlice
+	// must inspect the unnetted up page inline, keep upRef, AND still delete
+	// otherOrphan in the same slice without livelocking!
+	upRef, upKey, upData := mkBlock("unnetted-up")
+	otherRef, _, otherData := mkBlock("unrelated-orphan-under-fg-writes")
+	err = st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		if _, err := blocks.PutBlockBatch(ctx, []*block.PutBatchEntry{
+			{Ref: upRef, Data: upData},
+			{Ref: otherRef, Data: otherData},
+		}); err != nil {
+			return err
+		}
+		state, err := rec.GetState(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := rec.logUps(ctx, state, [][]byte{upKey}, false); err != nil {
+			return err
+		}
+		return rec.SetState(ctx, state)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Seed col's adoption identity so orphanSweepSlice runs against the current adoption.
+	err = st.View(ctx, func(rec *Records) error {
+		state, err := rec.GetState(ctx)
+		if err != nil {
+			return err
+		}
+		col.orphanAdoptAt = state.GetAdoptAtUnixMilli()
+		col.orphanAdoptRun = state.GetAdoptionRun()
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sliceRes CollectResult
+	more, done, err := col.orphanSweepSlice(ctx, []*block.BlockRef{upRef, otherRef}, nil, false, &sliceRes)
+	if err != nil || more || !done || sliceRes.Swept != 1 {
+		t.Fatalf("orphanSweepSlice under unnetted up log = (more=%v done=%v swept=%d err=%v), want (false, true, 1, nil)", more, done, sliceRes.Swept, err)
+	}
+	err = st.ViewBlocks(ctx, func(_ *Records, blocks block.StoreOps) error {
+		if exists, _ := blocks.GetBlockExists(ctx, upRef); !exists {
+			t.Fatalf("orphan behind unnetted up log must survive")
+		}
+		if exists, _ := blocks.GetBlockExists(ctx, otherRef); exists {
+			t.Fatalf("unrelated orphan must still be deleted without livelocking under foreground writes")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Net the up log (giving upRef kindCount=2), then clear all remaining
+	// counts/classifications so the next Collect sweeps all 5 orphans and stamps
+	// kindOrphansClear.
+	if _, err := col.Collect(ctx); err != nil {
+		t.Fatalf("pass 2 Collect: %v", err)
+	}
+	err = st.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		for _, k := range [][]byte{
+			rec.key(kindCount, countedKey),
+			rec.key(kindCount, upKey),
+			rec.key(kindPeer, peerKey),
+			rec.key(kindHole, holeKey),
+			rec.key(kindPending, pendingKey),
+		} {
+			if err := rec.tx.Delete(ctx, k); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err = col.Collect(ctx)
+	if err != nil {
+		t.Fatalf("pass 3 Collect: %v", err)
+	}
+	if res.Swept != 5 {
+		t.Fatalf("pass 3 Swept = %d, want 5", res.Swept)
+	}
+	err = st.ViewBlocks(ctx, func(rec *Records, blocks block.StoreOps) error {
+		if exists, _ := blocks.GetBlockExists(ctx, liveRef); !exists {
+			t.Fatalf("live block must survive orphan sweep")
+		}
+		for _, gone := range []*block.BlockRef{countedRef, peerRef, holeRef, pendingRef, upRef} {
+			if exists, _ := blocks.GetBlockExists(ctx, gone); exists {
+				t.Fatalf("expected orphan %s swept", gone.MarshalString())
+			}
+		}
+		if has, _ := rec.tx.Exists(ctx, rec.key(kindOrphansClear)); !has {
+			t.Fatalf("expected kindOrphansClear stamped once no unlisted block was skipped")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Pass 4 with a fresh Collector (simulating daemon restart): kindOrphansClear
+	// short-circuits in one point read without calling ScanUnlistedBlockPage.
+	st.scanCalls = 0
+	colRestart := NewCollector(st, CollectorOptions{Frees: true, Grace: time.Millisecond})
+	if _, err := colRestart.Collect(ctx); err != nil {
+		t.Fatalf("restart Collect: %v", err)
+	}
+	if st.scanCalls != 0 {
+		t.Fatalf("restart Collect called ScanUnlistedBlockPage %d times, want 0 with kindOrphansClear", st.scanCalls)
+	}
+
+	// Verify reopen clears kindOrphansClear and raises addRev.
+	var revBefore uint64
+	err = st.View(ctx, func(rec *Records) error {
+		var err error
+		revBefore, err = rec.addRev(ctx)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = st.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		state, err := rec.GetState(ctx)
+		if err != nil {
+			return err
+		}
+		return rec.reopen(ctx, state)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = st.View(ctx, func(rec *Records) error {
+		if has, _ := rec.tx.Exists(ctx, rec.key(kindOrphansClear)); has {
+			t.Fatalf("reopen must delete kindOrphansClear")
+		}
+		revAfter, err := rec.addRev(ctx)
+		if err != nil || revAfter <= revBefore {
+			t.Fatalf("reopen addRev = %d (before %d, err=%v), want raised", revAfter, revBefore, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify SetFrees(true) deletes kindOrphansClear on a Settled Volume.
+	err = st.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		state, err := rec.GetState(ctx)
+		if err != nil {
+			return err
+		}
+		state.Generation = Generation_GENERATION_SETTLED
+		state.Frees = false
+		if err := rec.CertifyGeneration(ctx); err != nil {
+			return err
+		}
+		if err := rec.SetState(ctx, state); err != nil {
+			return err
+		}
+		return rec.MarkOrphansClear(ctx)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetFrees(ctx, st, true); err != nil {
+		t.Fatalf("SetFrees(true): %v", err)
+	}
+	err = st.View(ctx, func(rec *Records) error {
+		if has, _ := rec.tx.Exists(ctx, rec.key(kindOrphansClear)); has {
+			t.Fatalf("SetFrees(true) must delete kindOrphansClear")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify Unsupported (BlockDomain) never stamps kindOrphansClear.
+	bdStore := &orphanTestStore{heldTestStore: newHeldTestStore(), unsupported: true}
+	err = bdStore.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		if err := rec.CertifyGeneration(ctx); err != nil {
+			return err
+		}
+		return rec.SetState(ctx, &LivenessState{
+			Adoption:                   Adoption_ADOPTION_ADOPTED,
+			AdoptAtUnixMilli:           time.Now().Add(-time.Hour).UnixMilli(),
+			Generation:                 Generation_GENERATION_SETTLED,
+			GenerationVerifierRevision: ListVerifierRevision,
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bdCol := NewCollector(bdStore, CollectorOptions{Frees: true, Grace: time.Millisecond})
+	if _, err := bdCol.Collect(ctx); err != nil {
+		t.Fatalf("BlockDomain Collect: %v", err)
+	}
+	err = bdStore.View(ctx, func(rec *Records) error {
+		if has, _ := rec.tx.Exists(ctx, rec.key(kindOrphansClear)); has {
+			t.Fatalf("Unsupported (BlockDomain) store must never stamp kindOrphansClear")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 var _ Store = (*heldTestStore)(nil)
 var _ kvtx.Store = (*store_inmem.Store)(nil)

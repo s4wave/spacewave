@@ -222,6 +222,12 @@ const (
 	// on a format 13 store, by H followed by P. It holds no value. Keeping
 	// namers under their own kind avoids any prefix collision with kindHole.
 	kindHoleNamer byte = '3'
+	// kindOrphansClear is one record, with no key past the kind and no value,
+	// written once Collector.sweepOrphans completes a full scan of raw stored
+	// blocks on a Settled Volume with no remaining unreferenced listless
+	// blocks. Reopen and flip delete it so a reopened Volume rescans after it
+	// settles again.
+	kindOrphansClear byte = '4'
 )
 
 // ListVerifierRevision identifies the verifier whose list and walk certificates
@@ -1527,6 +1533,12 @@ func (r *Records) ScanRoots(ctx context.Context, fn func(bucketID, name string, 
 // and write its state in the same transaction. Reopen invalidates this proof.
 func (r *Records) CertifyGeneration(ctx context.Context) error {
 	return r.tx.Set(ctx, r.key(kindUnmarked, runComplete), flipMark)
+}
+
+// MarkOrphansClear writes kindOrphansClear for a freshly initialized empty
+// Volume that contains no raw stored blocks to scan.
+func (r *Records) MarkOrphansClear(ctx context.Context) error {
+	return r.tx.Set(ctx, r.key(kindOrphansClear), nil)
 }
 
 // runIncomplete reports whether this verifier has not completed the run.

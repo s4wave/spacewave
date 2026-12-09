@@ -1,6 +1,7 @@
 package kvtx
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"time"
@@ -150,6 +151,110 @@ func (s collectorStore) ScanBlocks(ctx context.Context, fn func(refs []*block.Bl
 		ref := &block.BlockRef{}
 		return ref, ref.UnmarshalVT(key[len(prefix):]) == nil && ref.GetHash().Validate() == nil
 	}, fn)
+}
+
+// ScanUnlistedBlockPage steps up to stepLimit live or deleted keys under the
+// block prefix strictly after after (nil for the start) in one read snapshot,
+// filtering out blocks that already carry kindChildren in the same snapshot
+// and stopping once candidateLimit unlisted blocks are found. A BlockDomain
+// store returns Unsupported=true so the caller never stamps kindOrphansClear.
+func (s collectorStore) ScanUnlistedBlockPage(ctx context.Context, after []byte, stepLimit, candidateLimit int) (block_gc.BlockPage, error) {
+	// A BlockDomain keeps its blocks outside the records.
+	if _, ok := s.v.kvtxStore.(BlockDomain); ok || stepLimit <= 0 || candidateLimit <= 0 {
+		return block_gc.BlockPage{Last: after, Unsupported: true}, nil
+	}
+
+	// Open one read snapshot shared between the raw block scan and the
+	// kindChildren batch filter, exposing tombstones so dense deleted runs stay
+	// bounded by stepLimit.
+	tx, err := s.v.kvtxStore.NewTransaction(ctx, false)
+	if err != nil {
+		return block_gc.BlockPage{Last: after}, err
+	}
+	defer tx.Discard()
+	prefix := s.v.kvKey.GetBlockFullPrefix()
+	it := tx.Iterate(ctx, prefix, true, false)
+	defer it.Close()
+	kvtx.ShowDeleted(it)
+	if err := seekPastKey(it, after); err != nil {
+		return block_gc.BlockPage{Last: after}, err
+	}
+
+	// Prepare the batch buffers and flush helper that filters live block refs
+	// against kindChildren inside this snapshot.
+	const filterBatch = 256
+	page := block_gc.BlockPage{Last: after}
+	lastRaw := after
+	batchRefs := make([]*block.BlockRef, 0, filterBatch)
+	batchKeys := make([][]byte, 0, filterBatch)
+	listKeys := make([][]byte, 0, filterBatch)
+	flush := func(moreAfter bool) (bool, error) {
+		// Check kindChildren for the accumulated refs in one batch.
+		if len(batchRefs) == 0 {
+			page.Last = lastRaw
+			return false, nil
+		}
+		listed, err := kvtx.ExistsBatch(ctx, tx, listKeys)
+		if err != nil {
+			return false, err
+		}
+
+		// Keep only unlisted refs and stop as soon as candidateLimit is met.
+		for i, ref := range batchRefs {
+			page.Last = batchKeys[i]
+			if !listed[i] {
+				page.Refs = append(page.Refs, ref)
+				if len(page.Refs) >= candidateLimit {
+					page.Full = moreAfter || i+1 < len(batchRefs)
+					return true, nil
+				}
+			}
+		}
+		page.Last = lastRaw
+		batchRefs, batchKeys, listKeys = batchRefs[:0], batchKeys[:0], listKeys[:0]
+		return false, nil
+	}
+
+	// Step through live and deleted keys up to stepLimit, flushing every
+	// filterBatch live refs so clean Volumes pay zero writes.
+	for steps := 0; it.Valid(); {
+		if steps >= stepLimit {
+			page.Full = true
+			break
+		}
+		steps++
+		key := bytes.Clone(it.Key())
+		del := kvtx.Deleted(it)
+		it.Next()
+		lastRaw = key
+		if del {
+			continue
+		}
+		ref := &block.BlockRef{}
+		if ref.UnmarshalVT(key[len(prefix):]) != nil || ref.GetHash().Validate() != nil {
+			page.Skipped = true
+			continue
+		}
+		batchRefs = append(batchRefs, ref)
+		batchKeys = append(batchKeys, key)
+		listKeys = append(listKeys, append(append(bytes.Clone(livenessPrefix), block_gc.ChildrenRecordKind), block_gc.BlockKey(ref)...))
+		if len(batchRefs) == filterBatch {
+			reached, err := flush(it.Valid())
+			if err != nil {
+				return block_gc.BlockPage{Last: after}, err
+			}
+			if reached {
+				return page, it.Err()
+			}
+		}
+	}
+	if err := it.Err(); err != nil {
+		return block_gc.BlockPage{Last: after}, err
+	}
+	if _, err := flush(page.Full); err != nil {
+		return block_gc.BlockPage{Last: after}, err
+	}
+	return page, nil
 }
 
 // Adopt counts the holders of every block of an unadopted Volume, such as one
@@ -324,6 +429,7 @@ func (v *Volume) InspectHolders(
 
 // _ is a type assertion
 var (
-	_ block_gc.AdoptStore = collectorStore{}
-	_ volume.Collector    = (*Volume)(nil)
+	_ block_gc.AdoptStore       = collectorStore{}
+	_ block_gc.BlockPageScanner = collectorStore{}
+	_ volume.Collector          = (*Volume)(nil)
 )

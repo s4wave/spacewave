@@ -1,0 +1,62 @@
+[
+  {
+    "name": "sweep skips Settled generation check",
+    "replace": [["gen = \"settled\" \\/ Skip = \"check-settled\"", "TRUE"]],
+    "expect": "NoBadDelete",
+    "config": "OrphanSweep.cfg"
+  },
+  {
+    "name": "sweep skips freeable Grace check",
+    "replace": [["freeable \\/ Skip = \"check-freeable\"", "TRUE"]],
+    "expect": "NoBadDelete",
+    "config": "OrphanSweep.cfg"
+  },
+  {
+    "name": "sweep skips unnetted up-log check",
+    "replace": [["upPending = 0 \\/ Skip = \"check-up-log\"", "TRUE"]],
+    "expect": "LiveOrListedSurvives",
+    "config": "OrphanSweep.cfg"
+  },
+  {
+    "name": "sweep skips kindCount absent check",
+    "replace": [["countVal = 0 \\/ Skip = \"check-count\"", "TRUE"]],
+    "expect": "GraceRespected",
+    "config": "OrphanSweep.cfg"
+  },
+  {
+    "name": "sweep skips kindChildren absent check",
+    "replace": [["~listed \\/ Skip = \"check-listed\"", "TRUE"]],
+    "expect": "LiveOrListedSurvives",
+    "config": "OrphanSweep.cfg"
+  },
+  {
+    "name": "sweep skips classified check",
+    "replace": [["~classified \\/ Skip = \"check-classified\"", "TRUE"]],
+    "expect": "ClassifiedSurvives",
+    "config": "OrphanSweep.cfg"
+  },
+  {
+    "name": "reopen does not clear kindOrphansClear",
+    "replace": [["IF Skip = \"reopen-clear\" THEN orphansClear ELSE FALSE", "orphansClear"]],
+    "expect": "NoClearWhileOpenOrUnfreeable",
+    "config": "OrphanSweep.cfg"
+  },
+  {
+    "name": "SetFrees does not clear kindOrphansClear",
+    "replace": [["IF Skip = \"setfrees-clear\" THEN orphansClear ELSE FALSE", "orphansClear"]],
+    "expect": "NoClearWhileOpenOrUnfreeable",
+    "config": "OrphanSweep.cfg"
+  },
+  {
+    "name": "sweep stamps kindOrphansClear despite skipped candidate",
+    "replace": [["scan = \"swept\" \\/ Skip = \"clear-on-skip\"", "TRUE"]],
+    "expect": "ClearSound",
+    "config": "OrphanSweep.cfg"
+  },
+  {
+    "name": "sweep stamps kindOrphansClear across reopen+resettle (skips addRev check)",
+    "replace": [["addRev = scanAddRev \\/ Skip = \"check-add-rev\"", "TRUE"]],
+    "expect": "ClearSound",
+    "config": "OrphanSweep.cfg"
+  }
+]

@@ -525,8 +525,15 @@ func (r *Records) putCopied(ctx context.Context, ref *block.BlockRef, children [
 //
 // Cost: one write beside the state, once per reopen.
 func (r *Records) reopen(ctx context.Context, state *LivenessState) error {
+	// Move back to Open, fence any in-flight orphan sweep, and mark the run.
 	state.Generation = Generation_GENERATION_OPEN
 	r.genKnown, r.gen, r.moved = true, Generation_GENERATION_OPEN, true
+	if err := r.raiseAddRev(ctx); err != nil {
+		return err
+	}
+	if err := r.tx.Delete(ctx, r.key(kindOrphansClear)); err != nil {
+		return err
+	}
 	return r.tx.Set(ctx, r.key(kindUnmarked, runComplete), listMark)
 }
 
@@ -626,11 +633,23 @@ func (r *Records) outsideRun(ctx context.Context, packed []byte) ([][]byte, erro
 // entries off the front, and flips when the flip's checks pass. While
 // Sweeping, it sweeps. It reports whether it stopped at past with work left.
 func (c *Collector) settle(ctx context.Context, past func() bool, res *CollectResult) (bool, error) {
-	// Read the generation.
+	// Read the generation, plus the orphan-clear marker and add revision when
+	// Settled so clean Settled Volumes skip the orphan scan in one point read.
 	var state *LivenessState
+	var orphansClear bool
+	var addRev uint64
 	err := c.store.View(ctx, func(rec *Records) error {
+		// Read state and, when Settled, check kindOrphansClear and kindAddRev.
 		var err error
 		state, err = rec.GetState(ctx)
+		if err != nil || state.GetGeneration() != Generation_GENERATION_SETTLED {
+			return err
+		}
+		orphansClear, err = rec.tx.Exists(ctx, rec.key(kindOrphansClear))
+		if err != nil || orphansClear {
+			return err
+		}
+		addRev, err = rec.addRev(ctx)
 		return err
 	})
 	if err != nil {
@@ -647,8 +666,9 @@ func (c *Collector) settle(ctx context.Context, past func() bool, res *CollectRe
 	}
 	c.lastGen = gen
 	if gen == Generation_GENERATION_SETTLED {
-		return false, nil
+		return c.sweepOrphans(ctx, state, orphansClear, addRev, past, res)
 	}
+	c.resetOrphanScan()
 
 	// Sweep a flipped Volume, resuming where the last pass stopped: a sweep
 	// that reaches the run's end has deleted every unmarked block, since
@@ -1530,6 +1550,9 @@ func (c *Collector) flip(ctx context.Context, rec *Records, res *CollectResult, 
 	if err := rec.tx.Delete(ctx, rec.key(kindPopMark)); err != nil {
 		return err
 	}
+	if err := rec.tx.Delete(ctx, rec.key(kindOrphansClear)); err != nil {
+		return err
+	}
 	return rec.SetState(ctx, state)
 }
 
@@ -1643,10 +1666,12 @@ func (c *Collector) dropRunSlice(ctx context.Context, rec *Records, res *Collect
 // describes, which also covers a drop whose commit was durable but
 // reported an error.
 func (c *Collector) restartSettle() {
+	// Clear every settle cursor so a reopened generation starts fresh.
 	c.runFrom, c.sweepFrom, c.sweptRun, c.dropFrom = nil, nil, false, nil
 	c.seedRoot, c.seedDown, c.seededRoots, c.seeded = nil, 0, false, false
 	c.front, c.frontIdle, c.frontWake, c.frontWoke, c.frontAdoptAt, c.frontHeldDone = frontPos{}, false, 0, false, 0, false
 	c.unref, c.requeueFrom, c.requeued = unrefScan{}, nil, false
+	c.resetOrphanScan()
 }
 
 // appendDowns appends down, block keys losing one holder each, to the down

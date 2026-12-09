@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"math/rand/v2"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/aperturerobotics/util/ulid"
 	"github.com/s4wave/spacewave/db/block"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
+	"github.com/s4wave/spacewave/db/s4db"
 	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
 )
 
@@ -1657,4 +1659,123 @@ func testAdoptionResumed(t *testing.T, name string, budget time.Duration, spread
 				len(resumed), len(clean), recordsDiff(resumed, clean))
 		}
 	})
+}
+
+// TestSettledOrphanSweepVolume exercises collectorStore.ScanUnlistedBlockPage
+// and Collector.sweepOrphans end-to-end on a real s4db-backed Volume:
+// multi-page pagination over 300 live blocks and 160 listless orphans,
+// preservation of a listless block during Grace until its garbage parent's
+// down nets, and cleanup on the next pass with kindOrphansClear stamped.
+func TestSettledOrphanSweepVolume(t *testing.T) {
+	ctx := t.Context()
+	db, err := s4db.Open(filepath.Join(t.TempDir(), "orphans.s4wave"), s4db.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	// Open a real s4db-backed Volume with frees on and collectorStore wired
+	// directly (bypassing paceProbe so collectorStore's BlockPageScanner runs).
+	v, clk := openLivenessVolume(t, db, false)
+	swapCollector(v, v.newCollector(collectorStore{v: v}, true, false, 0))
+	observePuts(v)
+
+	// Store 300 live blocks under a root, 160 unreferenced orphans, one
+	// garbage parent H holding listless block W, and one pre-existing listless
+	// block G that a root will reference after Adopt and then drop into Grace.
+	tr := testTree{}
+	var liveNames []string
+	var liveRoots []block.NamedRoot
+	for i := range 300 {
+		name := "L" + strconv.Itoa(i)
+		ref := tr.add(t, name)
+		liveNames = append(liveNames, name)
+		liveRoots = append(liveRoots, block.NamedRoot{Name: name, Ref: ref})
+	}
+	w := tr.add(t, "W")
+	g := tr.add(t, "G")
+	tr.add(t, "H", "W")
+	var orphanNames []string
+	for i := range 160 {
+		name := "O" + strconv.Itoa(i)
+		tr.add(t, name)
+		orphanNames = append(orphanNames, name)
+	}
+	if err := v.SetBucketRoots(ctx, "live", tr.entries(liveNames...), liveRoots); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.SetBucketRoots(ctx, "dead", tr.entries(append([]string{"W", "G", "H"}, orphanNames...)...), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Drop child lists for W, G, and all 160 orphans to simulate pre-format-7
+	// listless blocks, then readopt via SetFrees(false) -> SetFrees(true) + Adopt.
+	err = collectorStore{v: v}.Update(ctx, func(rec *block_gc.Records, _ block.StoreOps) error {
+		for _, ref := range []*block.BlockRef{w, g} {
+			if err := rec.DeleteChildren(ctx, ref); err != nil {
+				return err
+			}
+		}
+		for _, name := range orphanNames {
+			if err := rec.DeleteChildren(ctx, tr[name].Ref); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := block_gc.SetFrees(ctx, collectorStore{v: v}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := block_gc.SetFrees(ctx, collectorStore{v: v}, true); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := v.Adopt(ctx); err != nil || res.Unknown != 1 || res.Ignored != 1 {
+		t.Fatalf("Adopt = %+v err %v, want Unknown=1 Ignored=1", res, err)
+	}
+
+	// Pass 1 (after Adopt Grace): seed kindCount(G)=2 to simulate a pending
+	// in-Grace down from a swept parent. H frees (clearing W's count inline
+	// since H waited Grace), all 160 unreferenced orphans + W (161 total) are
+	// swept across multiple pages, all 300 live blocks survive, and G survives
+	// Pass 1 while its count remains present.
+	err = collectorStore{v: v}.Update(ctx, func(rec *block_gc.Records, _ block.StoreOps) error {
+		return rec.SetHolders(ctx, g, 2, 0)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk.Add(block_gc.DefaultGrace + time.Second)
+	res1 := collectAll(t, v)
+	if res1.Swept != 161 {
+		t.Fatalf("pass 1 Swept = %d, want 161 (160 orphans + W)", res1.Swept)
+	}
+	requireStored(t, v, tr, false, append([]string{"H", "W"}, orphanNames...)...)
+	requireStored(t, v, tr, true, append([]string{"G"}, liveNames...)...)
+
+	// Pass 2 (after G's count clears when its down nets past Grace):
+	// sweepOrphans deletes G and stamps kindOrphansClear.
+	err = collectorStore{v: v}.Update(ctx, func(rec *block_gc.Records, _ block.StoreOps) error {
+		return rec.SetHolders(ctx, g, 1, 0)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res2 := collectAll(t, v)
+	if res2.Swept != 1 {
+		t.Fatalf("pass 2 Swept = %d, want 1 (G after Grace)", res2.Swept)
+	}
+	requireStored(t, v, tr, false, "G")
+	requireStored(t, v, tr, true, liveNames...)
+	tx, err := db.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleared, err := tx.Exists(ctx, append(slices.Clone(livenessPrefix), '4'))
+	tx.Discard()
+	if err != nil || !cleared {
+		t.Fatalf("kindOrphansClear = %v (err=%v), want true after full sweep", cleared, err)
+	}
 }

@@ -264,13 +264,20 @@ func SetFrees(ctx context.Context, store Store, frees bool) (*LivenessState, err
 			return err
 		}
 
-		// Record the switch, and on switching on return to unadopted.
+		// Record the switch, and on switching on return to unadopted and clear
+		// any Settled orphan-sweep completion marker so readoption rescans.
 		state.Frees = frees
 		if frees {
 			state.Adoption = Adoption_ADOPTION_UNADOPTED
 			state.AdoptionRun = ""
 			state.AdoptCursor = nil
 			state.Release = nil
+			if err := rec.tx.Delete(ctx, rec.key(kindOrphansClear)); err != nil {
+				return err
+			}
+			if err := rec.raiseAddRev(ctx); err != nil {
+				return err
+			}
 		}
 		return rec.SetState(ctx, state)
 	})
@@ -1288,6 +1295,7 @@ var (
 	adoptionKinds = []byte{
 		kindCount, kindQueue, kindUpLog, kindDownLog,
 		kindAdoptBorn, kindAdoptRoot, kindReleasePage, kindRewritten, kindUnmarkedCount,
+		kindOrphansClear,
 	}
 )
 
