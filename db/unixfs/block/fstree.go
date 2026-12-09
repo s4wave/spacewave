@@ -210,6 +210,21 @@ func (f *FSTree) BuildFileHandle(ctx context.Context) (*file.Handle, error) {
 	return file.NewHandle(ctx, fileHandleCs, f.node.GetFile()), nil
 }
 
+// FileMatchesBlob reports whether this file node already stores its entire
+// contents as a single range referencing blobRef.
+func (f *FSTree) FileMatchesBlob(blobRef *block.BlockRef) bool {
+	// Require a file node with a single full-file range referencing blobRef.
+	if f.node.GetNodeType() != NodeType_NodeType_FILE || blobRef.GetEmpty() {
+		return false
+	}
+	fi := f.node.GetFile()
+	if fi == nil || fi.GetRootBlob() != nil || len(fi.GetRanges()) != 1 {
+		return false
+	}
+	rng := fi.GetRanges()[0]
+	return rng.GetStart() == 0 && rng.GetLength() == fi.GetTotalSize() && rng.GetRef().EqualsRef(blobRef)
+}
+
 // Mknod creates a node as a dirent of fstree.
 // f must be a directory. Returns a cursor to the new child node. initRef can
 // be nil. Returns ErrExist, possibly with the existing child,

@@ -787,32 +787,6 @@ func (b *BatchFSWriter) syncExistingFile(
 	path []string,
 	e *pendingEntry,
 ) error {
-	// Prepare an existing-file reader for comparing the incoming blob.
-	readExisting := func(offset int64, p []byte) (int, error) {
-		// Resolve the existing file node at the requested path.
-		node, _, err := unixfs_block.LookupFSTreePath(root, path)
-		if err != nil {
-			return 0, err
-		}
-
-		// Open an existing-file handle for this comparison read.
-		fh, err := node.BuildFileHandle(ctx)
-		if err != nil {
-			return 0, err
-		}
-		defer fh.Close()
-
-		// Read the existing file range and normalize a short read to EOF.
-		if _, err := fh.Seek(offset, io.SeekStart); err != nil {
-			return 0, err
-		}
-		n, err := io.ReadAtLeast(fh, p, len(p))
-		if err == io.ErrUnexpectedEOF {
-			err = io.EOF
-		}
-		return n, err
-	}
-
 	// Resolve the destination file before opening the incoming blob.
 	node, _, err := unixfs_block.LookupFSTreePath(root, path)
 	if err != nil {
@@ -843,8 +817,29 @@ func (b *BatchFSWriter) syncExistingFile(
 		return nil
 	}
 
+	// Re-resolve the file after truncation and short-circuit identical blobs.
+	node, _, err = unixfs_block.LookupFSTreePath(root, path)
+	if err != nil {
+		return err
+	}
+	if !e.blobRef.GetEmpty() && node.FileMatchesBlob(e.blobRef) {
+		return nil
+	}
+
+	// Open the existing file once and stream-compare in 256 KiB chunks.
+	fh, err := node.BuildFileHandle(ctx)
+	if err != nil {
+		return err
+	}
+	closed := false
+	defer func() {
+		if !closed {
+			_ = fh.Close()
+		}
+	}()
+
 	// Compare incoming chunks with the existing file and replace differing content.
-	readBuffer := make([]byte, 32*1024)
+	readBuffer := make([]byte, 256*1024)
 	compareBuffer := make([]byte, len(readBuffer))
 	var offset int64
 	for {
@@ -863,8 +858,11 @@ func (b *BatchFSWriter) syncExistingFile(
 		// Read the matching range from the existing file for comparison.
 		readChunk := readBuffer[:nreadSrc]
 		compareChunk := compareBuffer[:nreadSrc]
-		nreadDst, readErr := readExisting(offset, compareChunk)
-		if readErr != nil {
+		nreadDst, readErr := io.ReadAtLeast(fh, compareChunk, len(compareChunk))
+		if readErr == io.ErrUnexpectedEOF {
+			readErr = io.EOF
+		}
+		if readErr != nil && readErr != io.EOF {
 			return readErr
 		}
 		if nreadDst == 0 {
@@ -874,9 +872,8 @@ func (b *BatchFSWriter) syncExistingFile(
 
 		// Overlay the incoming blob when existing file content differs.
 		if !bytes.Equal(readChunk[:len(compareChunk)], compareChunk) {
-			// TruncateFile already matched the source size above, so writing the
-			// incoming blob as an overlay preserves the per-op range history
-			// without leaving stale tail ranges behind it.
+			_ = fh.Close()
+			closed = true
 			return writeEntryContents(ctx, root, path, e, false)
 		}
 

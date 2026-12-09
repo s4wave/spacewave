@@ -3,6 +3,7 @@
 package spacewave_cli
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -54,8 +55,20 @@ func streamFile(
 	}
 }
 
-// writeChunkSize is the size of chunks when writing file data.
-const writeChunkSize = 2 * 1024 * 1024
+const (
+	// uploadTreeFrameSize is the payload of one UploadTree data frame, matching
+	// the maximum frame size accepted by FSHandleResource.UploadTree.
+	uploadTreeFrameSize = 64 * 1024
+	// stdinUploadTreeProbeBytes is the size threshold below which stdin is
+	// buffered to determine its exact length and committed via UploadTree.
+	stdinUploadTreeProbeBytes = 1024 * 1024
+	// writeChunkSize is the chunk size for the streaming WriteAt fallback used
+	// only when stdin exceeds stdinUploadTreeProbeBytes.
+	writeChunkSize = 2 * 1024 * 1024
+	// progressMinBytes is the minimum file size that renders an inline stderr
+	// progress bar on a terminal.
+	progressMinBytes = 256 * 1024
+)
 
 // newFsCommand builds the fs command group for filesystem operations.
 func newFsCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
@@ -665,68 +678,186 @@ func buildFsWriteCommand() *cli.Command {
 			}
 			defer cleanup()
 
-			// navigate to the target file, creating it if it doesn't exist
-			svc, pathCleanup, err := fc.lookupPath(c, uri.path)
-			if err != nil {
-				// the file doesn't exist: create it via Mknod
-				// on the parent, then look up the file
-				parentSvc, baseName, parentCleanup, parentErr := fc.lookupParentAndName(c, uri.path)
-				if parentErr != nil {
-					return errors.Wrap(err, "lookup path "+uri.path)
-				}
-				_, mknodErr := parentSvc.Mknod(c.Context, &s4wave_unixfs.HandleMknodRequest{
-					Names: []string{baseName},
-					Mode:  0o644,
-				})
-				parentCleanup()
-				if mknodErr != nil {
-					return errors.Wrap(mknodErr, "create file "+baseName)
-				}
-
-				// now lookup the newly created file
-				svc, pathCleanup, err = fc.lookupPath(c, uri.path)
-				if err != nil {
-					return errors.Wrap(err, "lookup after create "+uri.path)
-				}
-			}
-			defer pathCleanup()
-
-			// Determine the input source and total byte size when reading a file.
-			var reader io.Reader
-			var totalBytes int64 = -1
+			// Stream regular local files directly through single-commit UploadTree.
+			ctx := c.Context
 			if fromPath != "" {
 				f, err := os.Open(fromPath)
 				if err != nil {
 					return errors.Wrap(err, "open local file")
 				}
 				defer f.Close()
-				if info, statErr := f.Stat(); statErr == nil {
-					totalBytes = info.Size()
+				if info, statErr := f.Stat(); statErr == nil && info.Mode().IsRegular() {
+					return uploadFileViaTree(ctx, fc.fsSvc, uri.path, f, info.Size())
 				}
-				reader = f
-			} else {
-				reader = os.Stdin
+				return writeViaWriteAt(ctx, c, fc, uri.path, f, -1)
 			}
 
-			// Truncate the file first to ensure a clean write.
-			ctx := c.Context
-			_, err = svc.Truncate(ctx, &s4wave_unixfs.HandleTruncateRequest{Size: 0})
-			if err != nil {
-				return errors.Wrap(err, "truncate before write")
+			// Probe stdin up to stdinUploadTreeProbeBytes so bounded inputs also use UploadTree.
+			probe := make([]byte, stdinUploadTreeProbeBytes)
+			n, readErr := io.ReadFull(os.Stdin, probe)
+			if readErr == io.EOF || readErr == io.ErrUnexpectedEOF {
+				return uploadFileViaTree(ctx, fc.fsSvc, uri.path, bytes.NewReader(probe[:n]), int64(n))
+			}
+			if readErr != nil {
+				return errors.Wrap(readErr, "read stdin")
 			}
 
-			// Stream input in 2 MiB chunks with live stderr progress on a terminal.
-			if err := writeFileChunks(ctx, svc, reader, uri.path, totalBytes); err != nil {
-				return err
-			}
-
-			// Commit the buffered tail of the file.
-			if _, err := svc.Sync(ctx, &s4wave_unixfs.HandleSyncRequest{}); err != nil {
-				return errors.Wrap(err, "sync")
-			}
-			return nil
+			// Fall back to chunked WriteAt for unbounded streaming stdin larger than the probe.
+			return writeViaWriteAt(ctx, c, fc, uri.path, io.MultiReader(bytes.NewReader(probe[:n]), os.Stdin), -1)
 		},
 	}
+}
+
+// uploadFileViaTree streams totalBytes from reader into fsPath through one
+// UploadTree call, staging blobs outside the object's write lock and landing
+// the file and any missing parent directories in a single durable commit.
+func uploadFileViaTree(
+	ctx context.Context,
+	rootSvc s4wave_unixfs.SRPCFSHandleResourceServiceClient,
+	fsPath string,
+	reader io.Reader,
+	totalBytes int64,
+) error {
+	// Open the UploadTree stream and send the overwriting FileStart header.
+	strm, err := rootSvc.UploadTree(ctx)
+	if err != nil {
+		return errors.Wrap(err, "open upload stream")
+	}
+	defer strm.Close()
+	if err := sendUploadTreeFrame(strm, &s4wave_unixfs.HandleUploadTreeRequest{
+		Body: &s4wave_unixfs.HandleUploadTreeRequest_FileStart{
+			FileStart: &s4wave_unixfs.HandleUploadTreeFileStart{
+				Path:      fsPath,
+				TotalSize: totalBytes,
+				Mode:      0o644,
+				Expect:    &s4wave_unixfs.HandleUploadTreeFileStart_Overwrite{Overwrite: true},
+			},
+		},
+	}); err != nil {
+		return errors.Wrap(err, "start upload")
+	}
+
+	// Stream the file payload in 64 KiB frames with live terminal progress.
+	showProgress := term.IsTerminal(int(os.Stderr.Fd())) && totalBytes > progressMinBytes
+	start := time.Now()
+	lastReport := time.Time{}
+	buf := make([]byte, uploadTreeFrameSize)
+	var written int64
+	for remaining := totalBytes; remaining > 0; {
+		n := int(min(remaining, uploadTreeFrameSize))
+		if _, err := io.ReadFull(reader, buf[:n]); err != nil {
+			if showProgress {
+				os.Stderr.WriteString("\n")
+			}
+			return errors.Wrap(err, "read input")
+		}
+		if err := sendUploadTreeFrame(strm, &s4wave_unixfs.HandleUploadTreeRequest{
+			Body: &s4wave_unixfs.HandleUploadTreeRequest_Data{Data: buf[:n]},
+		}); err != nil {
+			if showProgress {
+				os.Stderr.WriteString("\n")
+			}
+			return errors.Wrap(err, "upload data")
+		}
+		written += int64(n)
+		remaining -= int64(n)
+		if showProgress && (lastReport.IsZero() || time.Since(lastReport) >= 250*time.Millisecond) {
+			printWriteProgress(fsPath, written, totalBytes, time.Since(start), "")
+			lastReport = time.Now()
+		}
+	}
+
+	// Commit the uploaded file and report completion on the terminal.
+	if showProgress {
+		printWriteProgress(fsPath, written, totalBytes, time.Since(start), " — committing...")
+	}
+	resp, err := strm.CloseAndRecv()
+	if err != nil {
+		if showProgress {
+			os.Stderr.WriteString("\n")
+		}
+		return errors.Wrap(err, "commit upload")
+	}
+	res := resp.GetWritten()
+	if res.GetFilesWritten() != 1 || res.GetBytesWritten() != totalBytes {
+		if showProgress {
+			os.Stderr.WriteString("\n")
+		}
+		return errors.Errorf(
+			"upload wrote %d files and %d bytes, want 1 file and %d bytes",
+			res.GetFilesWritten(),
+			res.GetBytesWritten(),
+			totalBytes,
+		)
+	}
+	if showProgress {
+		printWriteProgress(fsPath, written, totalBytes, time.Since(start), " — done")
+		os.Stderr.WriteString("\n")
+	}
+	return nil
+}
+
+// sendUploadTreeFrame sends one frame on strm and retrieves the server's real
+// error from CloseAndRecv when the stream has already been closed by the daemon.
+func sendUploadTreeFrame(
+	strm s4wave_unixfs.SRPCFSHandleResourceService_UploadTreeClient,
+	msg *s4wave_unixfs.HandleUploadTreeRequest,
+) error {
+	// Return immediately when the frame sends cleanly.
+	err := strm.Send(msg)
+	if err == nil {
+		return nil
+	}
+
+	// Prefer the daemon's stream verdict over the transport's send refusal.
+	if _, verdict := strm.CloseAndRecv(); verdict != nil {
+		return verdict
+	}
+	return err
+}
+
+// writeViaWriteAt writes an unknown-length stream using chunked WriteAt calls.
+func writeViaWriteAt(
+	ctx context.Context,
+	c *cli.Context,
+	fc *fsContext,
+	fsPath string,
+	reader io.Reader,
+	totalBytes int64,
+) error {
+	// Look up or create the target file handle before truncating and writing.
+	svc, pathCleanup, err := fc.lookupPath(c, fsPath)
+	if err != nil {
+		parentSvc, baseName, parentCleanup, parentErr := fc.lookupParentAndName(c, fsPath)
+		if parentErr != nil {
+			return errors.Wrap(err, "lookup path "+fsPath)
+		}
+		_, mknodErr := parentSvc.Mknod(ctx, &s4wave_unixfs.HandleMknodRequest{
+			Names: []string{baseName},
+			Mode:  0o644,
+		})
+		parentCleanup()
+		if mknodErr != nil {
+			return errors.Wrap(mknodErr, "create file "+baseName)
+		}
+		svc, pathCleanup, err = fc.lookupPath(c, fsPath)
+		if err != nil {
+			return errors.Wrap(err, "lookup after create "+fsPath)
+		}
+	}
+	defer pathCleanup()
+
+	// Truncate the target file, stream chunks, and commit the buffered tail.
+	if _, err := svc.Truncate(ctx, &s4wave_unixfs.HandleTruncateRequest{Size: 0}); err != nil {
+		return errors.Wrap(err, "truncate before write")
+	}
+	if err := writeFileChunks(ctx, svc, reader, fsPath, totalBytes); err != nil {
+		return err
+	}
+	if _, err := svc.Sync(ctx, &s4wave_unixfs.HandleSyncRequest{}); err != nil {
+		return errors.Wrap(err, "sync")
+	}
+	return nil
 }
 
 // writeFileChunks streams reader to svc via WriteAt in writeChunkSize chunks
@@ -760,7 +891,7 @@ func writeFileChunks(
 			}
 			pos += int64(n)
 			if showProgress && (lastReport.IsZero() || time.Since(lastReport) >= 250*time.Millisecond) {
-				printWriteProgress(displayPath, pos, totalBytes, time.Since(start))
+				printWriteProgress(displayPath, pos, totalBytes, time.Since(start), "")
 				lastReport = time.Now()
 			}
 		}
@@ -777,14 +908,14 @@ func writeFileChunks(
 
 	// Print final progress line when progress output was active.
 	if showProgress {
-		printWriteProgress(displayPath, pos, totalBytes, time.Since(start))
+		printWriteProgress(displayPath, pos, totalBytes, time.Since(start), " — done")
 		os.Stderr.WriteString("\n")
 	}
 	return nil
 }
 
 // printWriteProgress writes a single carriage-return progress line to stderr.
-func printWriteProgress(name string, written, total int64, elapsed time.Duration) {
+func printWriteProgress(name string, written, total int64, elapsed time.Duration, suffix string) {
 	// Compute throughput in MiB/s and format with or without percentage.
 	mib := float64(written) / (1024 * 1024)
 	rate := 0.0
@@ -794,10 +925,10 @@ func printWriteProgress(name string, written, total int64, elapsed time.Duration
 	if total > 0 {
 		totalMiB := float64(total) / (1024 * 1024)
 		pct := min(100.0, 100.0*float64(written)/float64(total))
-		_, _ = fmt.Fprintf(os.Stderr, "\r\x1b[2KWriting %s: %.1f / %.1f MiB (%.0f%%, %.1f MiB/s)", name, mib, totalMiB, pct, rate)
+		_, _ = fmt.Fprintf(os.Stderr, "\r\x1b[2KWriting %s: %.1f / %.1f MiB (%.0f%%, %.1f MiB/s)%s", name, mib, totalMiB, pct, rate, suffix)
 		return
 	}
-	_, _ = fmt.Fprintf(os.Stderr, "\r\x1b[2KWriting %s: %.1f MiB (%.1f MiB/s)", name, mib, rate)
+	_, _ = fmt.Fprintf(os.Stderr, "\r\x1b[2KWriting %s: %.1f MiB (%.1f MiB/s)%s", name, mib, rate, suffix)
 }
 
 // buildFsMvCommand builds the fs mv subcommand.
