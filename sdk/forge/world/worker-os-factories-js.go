@@ -3,12 +3,24 @@
 package s4wave_forge_world
 
 import (
+	"context"
+
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
+	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 )
 
 // osImageFactories returns no factories: the Spacewave OS image controllers
 // need native s4db volumes, which this platform lacks.
 func osImageFactories(bus.Bus) []controller.Factory {
 	return nil
+}
+
+// newHostSandboxRegistry returns an empty sandbox registry on browser and WASI
+// targets where native Linux bwrap and s4fs-ns adapters are unavailable.
+func newHostSandboxRegistry(
+	ctx context.Context,
+	_ forge_sandbox.PolicyConsent,
+) (*forge_sandbox.Registry, error) {
+	return forge_sandbox.NewRegistry(ctx)
 }
