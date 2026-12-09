@@ -622,7 +622,7 @@ func resolveRootOps(ctx context.Context, cursor unixfs.FSCursor) (unixfs.FSCurso
 // extractMarkerValue returns the first line suffix following prefix in text.
 func extractMarkerValue(t *testing.T, text, prefix string) string {
 	t.Helper()
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if val, ok := strings.CutPrefix(strings.TrimSpace(line), prefix); ok {
 			return val
 		}

@@ -357,7 +357,7 @@ func renderNcduRows(sb *strings.Builder, snap ncdu.Snapshot, cols, bodyRows, scr
 	}
 
 	// Render each visible row with size, optional bar/percent, and colored name.
-	for r := 0; r < bodyRows; r++ {
+	for r := range bodyRows {
 		idx := scroll + r
 		if idx >= len(snap.Rows) {
 			sb.WriteString(strings.Repeat(" ", cols))
@@ -391,7 +391,7 @@ func renderNcduOverlay(sb *strings.Builder, heading string, lines []string, cols
 	for _, line := range lines {
 		all = append(all, " "+line)
 	}
-	for r := 0; r < bodyRows; r++ {
+	for r := range bodyRows {
 		if r < len(all) {
 			if r == 0 {
 				sb.WriteString("\x1b[1;33m")

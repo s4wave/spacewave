@@ -653,10 +653,7 @@ func FormatBar(fraction float64, width int) string {
 	} else if fraction > 1 {
 		fraction = 1
 	}
-	filled := int(fraction*float64(width) + 0.5)
-	if filled > width {
-		filled = width
-	}
+	filled := min(int(fraction*float64(width)+0.5), width)
 	return "[" + strings.Repeat("#", filled) + strings.Repeat(" ", width-filled) + "]"
 }
 
