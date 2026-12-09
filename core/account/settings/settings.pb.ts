@@ -374,6 +374,12 @@ export interface S3Location {
    * before it is written anyway. Zero uses the 30 s default.
    */
   lingerSeconds?: number
+  /**
+   * PublicUrl is the optional public-read base URL serving this bucket over
+   * HTTPS (such as "https://cdn.example.com"), used when a publicly readable
+   * Space is placed on this storage backend.
+   */
+  publicUrl?: string
 }
 
 export const S3Location: MessageType<S3Location> =
@@ -390,6 +396,7 @@ export const S3Location: MessageType<S3Location> =
       [8, 'index_only', 8],
       [9, 'max_pack_bytes', 4],
       [10, 'linger_seconds', 13],
+      [11, 'public_url', 9],
     ],
   )
 

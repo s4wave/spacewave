@@ -2,12 +2,14 @@ package provider_spacewave
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/pkg/errors"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	provider_storage "github.com/s4wave/spacewave/core/provider/storage"
 	block_store_s3 "github.com/s4wave/spacewave/db/block/store/s3"
+	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 )
 
 // AddStorageBackend probes an S3 bucket and saves the backend and its
@@ -146,13 +148,22 @@ func (a *ProviderAccount) MoveStorage(
 	if err != nil {
 		return err
 	}
-	if backendID != "" && settings.FindStorageBackend(backendID) == nil {
-		return errors.Wrap(account_settings.ErrStorageBackendNotFound, backendID)
+	var destBackend *account_settings.StorageBackend
+	if backendID != "" {
+		destBackend = settings.FindStorageBackend(backendID)
+		if destBackend == nil {
+			return errors.Wrap(account_settings.ErrStorageBackendNotFound, backendID)
+		}
 	}
 
 	// Retain the block-store tracker across the placement switch.
 	tkrRef, tkr, _ := a.bstores.AddKeyRef(blockStoreID)
 	defer tkrRef.Release()
+
+	// Link the cloud public origin when a public Space moves to a public backend.
+	if err := a.syncPublicOriginForPlacement(ctx, sharedObjectID, destBackend); err != nil {
+		return err
+	}
 
 	// Commit the new placement when changing backends.
 	since := time.Now().Round(0)
@@ -214,6 +225,53 @@ func waitMovedUpload(
 	if errors.Is(err, errMoved) {
 		return nil
 	}
+	return err
+}
+
+// syncPublicOriginForPlacement links the Space's cloud PublicOrigin when a
+// publicly readable Space is placed on an S3 StorageBackend with a PublicUrl.
+func (a *ProviderAccount) syncPublicOriginForPlacement(
+	ctx context.Context,
+	sharedObjectID string,
+	backend *account_settings.StorageBackend,
+) error {
+	// Skip unless the destination is an S3 backend with a public-read URL.
+	if backend == nil || backend.GetS3().GetPublicUrl() == "" {
+		return nil
+	}
+	metadata, err := a.GetSharedObjectMetadata(ctx, sharedObjectID)
+	if err != nil || !metadata.GetPublicRead() {
+		return nil
+	}
+
+	// Decrypt the backend credentials and open the cloud session client.
+	creds, err := a.ReadStorageCredentials(ctx, backend)
+	if err != nil {
+		return err
+	}
+	cli, err := a.GetSessionClient()
+	if err != nil {
+		return err
+	}
+
+	// Build the endpoint URL and link the public origin on Spacewave Cloud.
+	s3Loc := backend.GetS3()
+	endpoint := s3Loc.GetEndpoint()
+	if !strings.HasPrefix(endpoint, "http://") && !strings.HasPrefix(endpoint, "https://") {
+		if s3Loc.GetDisableSsl() {
+			endpoint = "http://" + endpoint
+		} else {
+			endpoint = "https://" + endpoint
+		}
+	}
+	_, err = cli.LinkPublicOrigin(ctx, sharedObjectID, &s4wave_provider_spacewave.PublicOriginLink{
+		Endpoint:        endpoint,
+		Region:          s3Loc.GetRegion(),
+		Bucket:          s3Loc.GetBucket(),
+		AccessKeyId:     creds.GetAccessKeyId(),
+		SecretAccessKey: creds.GetSecretAccessKey(),
+		PublicBaseUrl:   s3Loc.GetPublicUrl(),
+	})
 	return err
 }
 

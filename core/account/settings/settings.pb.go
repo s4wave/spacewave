@@ -499,6 +499,10 @@ type S3Location struct {
 	// LingerSeconds is how long a short upload batch waits for more blocks
 	// before it is written anyway. Zero uses the 30 s default.
 	LingerSeconds uint32 `protobuf:"varint,10,opt,name=linger_seconds,json=lingerSeconds,proto3" json:"lingerSeconds,omitempty"`
+	// PublicUrl is the optional public-read base URL serving this bucket over
+	// HTTPS (such as "https://cdn.example.com"), used when a publicly readable
+	// Space is placed on this storage backend.
+	PublicUrl string `protobuf:"bytes,11,opt,name=public_url,json=publicUrl,proto3" json:"publicUrl,omitempty"`
 }
 
 func (x *S3Location) Reset() {
@@ -575,6 +579,13 @@ func (x *S3Location) GetLingerSeconds() uint32 {
 		return x.LingerSeconds
 	}
 	return 0
+}
+
+func (x *S3Location) GetPublicUrl() string {
+	if x != nil {
+		return x.PublicUrl
+	}
+	return ""
 }
 
 // BlockStorePlacement places one block store on a storage backend.
@@ -1565,6 +1576,7 @@ func (m *S3Location) CloneVT() *S3Location {
 	r.IndexOnly = m.IndexOnly
 	r.MaxPackBytes = m.MaxPackBytes
 	r.LingerSeconds = m.LingerSeconds
+	r.PublicUrl = m.PublicUrl
 	r.Pricing = protobuf_go_lite.CloneVTValue(m.Pricing)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -2337,6 +2349,9 @@ func (this *S3Location) EqualVT(that *S3Location) bool {
 		return false
 	}
 	if this.LingerSeconds != that.LingerSeconds {
+		return false
+	}
+	if this.PublicUrl != that.PublicUrl {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -3814,6 +3829,11 @@ func (x *S3Location) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("lingerSeconds")
 		s.WriteUint32(x.LingerSeconds)
 	}
+	if x.PublicUrl != "" || s.HasField("publicUrl") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("publicUrl")
+		s.WriteString(x.PublicUrl)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -3865,6 +3885,9 @@ func (x *S3Location) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "linger_seconds", "lingerSeconds":
 			s.AddField("linger_seconds")
 			x.LingerSeconds = s.ReadUint32()
+		case "public_url", "publicUrl":
+			s.AddField("public_url")
+			x.PublicUrl = s.ReadString()
 		}
 	})
 }
@@ -5461,6 +5484,11 @@ func (m *S3Location) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.PublicUrl) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PublicUrl)
+		i--
+		dAtA[i] = 0x5a
+	}
 	if m.LingerSeconds != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.LingerSeconds))
 		i--
@@ -6900,6 +6928,7 @@ func (m *S3Location) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.IndexOnly)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.MaxPackBytes)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.LingerSeconds)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PublicUrl)
 	n += len(m.unknownFields)
 	return n
 }
@@ -7747,6 +7776,10 @@ func (x *S3Location) MarshalProtoText() string {
 	if x.LingerSeconds != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "linger_seconds")
 		protobuf_go_lite.TextWriteUint(&sb, x.LingerSeconds)
+	}
+	if x.PublicUrl != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "public_url")
+		protobuf_go_lite.TextWriteString(&sb, x.PublicUrl)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -9001,6 +9034,16 @@ func (m *S3Location) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 11:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PublicUrl", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PublicUrl = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

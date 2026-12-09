@@ -186,6 +186,10 @@ message S3Location {
   // LingerSeconds is how long a short upload batch waits for more blocks
   // before it is written anyway. Zero uses the 30 s default.
   uint32 linger_seconds = 10;
+  // PublicUrl is the optional public-read base URL serving this bucket over
+  // HTTPS (such as "https://cdn.example.com"), used when a publicly readable
+  // Space is placed on this storage backend.
+  string public_url = 11;
 }
 
 // BlockStorePlacement places one block store on a storage backend.

@@ -30,6 +30,7 @@ type s3AddArgs struct {
 	region     string
 	bucket     string
 	prefix     string
+	publicURL  string
 	accountID  string
 	insecure   bool
 	setDefault bool
@@ -101,6 +102,11 @@ func newStorageAddCommand(statePath *string, sessionIdx *uint) *cli.Command {
 					Usage:       "object key prefix inside the bucket",
 					Destination: &args.prefix,
 				},
+				&cli.StringFlag{
+					Name:        "public-url",
+					Usage:       "public-read base URL serving this bucket for public Spaces",
+					Destination: &args.publicURL,
+				},
 				&cli.BoolFlag{
 					Name:        "insecure",
 					Usage:       "connect without TLS (the minio preset sets this)",
@@ -167,6 +173,7 @@ func (a *s3AddArgs) location() (*account_settings.S3Location, error) {
 		Bucket:       a.bucket,
 		ObjectPrefix: a.prefix,
 		DisableSsl:   a.insecure,
+		PublicUrl:    a.publicURL,
 	}
 	switch a.preset {
 	case "aws":

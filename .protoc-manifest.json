@@ -1337,7 +1337,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/account/settings": {
-          "hash": "55e01dcf7b9325392b7e6865298b5e88b389d26dd22282534c2da085deb6647a",
+          "hash": "eabedca3392575e2d9b7d5993765c523e7c278605e2bf6e661db0db454aeed53",
           "generatedFiles": [
             "core/account/settings/settings.pb.go",
             "core/account/settings/settings.pb.ts"
@@ -5237,6 +5237,22 @@
           ],
           "protoFiles": [
             "web/style/theme/theme.proto"
+          ]
+        }
+      }
+    },
+    "d04586e5275d590cc44173b3a95401717f007a4d809cecaca2ca3ad82b42c1e3": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/core/account/settings": {
+          "hash": "eabedca3392575e2d9b7d5993765c523e7c278605e2bf6e661db0db454aeed53",
+          "generatedFiles": [
+            "core/account/settings/settings.pb.go",
+            "core/account/settings/settings.pb.ts"
+          ],
+          "protoFiles": [
+            "core/account/settings/settings.proto"
           ]
         }
       }
