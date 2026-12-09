@@ -4552,7 +4552,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/flowgraph": {
-          "hash": "4602f2c82aacb96dea83ff048326ae07e88e2c0602b42948cef7e1466e71886a",
+          "hash": "d73ee96b4960f8d52054c4ae7b662f09c0fa4538649b062364886642639bc93e",
           "generatedFiles": [
             "sdk/flowgraph/flowgraph.pb.go",
             "sdk/flowgraph/flowgraph.pb.ts",

@@ -41,12 +41,15 @@ type Controller struct {
 	loop *world_control.WatchLoop
 	// tasks watches the Task of each running activation.
 	tasks *keyed.Keyed[string, *taskWatcher]
+	// gates watches each FlowgraphGate referenced by the run's Steps.
+	gates *keyed.Keyed[string, *gateWatcher]
 	// sources reads the events of each event-source node of the standing run.
 	sources *keyed.Keyed[eventSourceKey, *eventSourceWatcher]
 }
 
 // NewController constructs a run controller.
 func NewController(le *logrus.Entry, b bus.Bus, conf *Config) *Controller {
+	// Construct the engine handle and the run, task, gate, and source watchers.
 	c := &Controller{
 		le:     le,
 		bus:    b,
@@ -62,6 +65,11 @@ func NewController(le *logrus.Entry, b bus.Bus, conf *Config) *Controller {
 		c.newTaskWatcher,
 		le,
 		keyed.WithRetry[string, *taskWatcher](&backoff.Backoff{}),
+	)
+	c.gates = keyed.NewKeyedWithLogger(
+		c.newGateWatcher,
+		le,
+		keyed.WithRetry[string, *gateWatcher](&backoff.Backoff{}),
 	)
 	c.sources = keyed.NewKeyedWithLogger(
 		c.newEventSourceWatcher,
@@ -106,8 +114,9 @@ func (c *Controller) GetControllerInfo() *controller.Info {
 // Execute watches the run until the context ends. The Task and event source
 // watchers share the context and stop with it.
 func (c *Controller) Execute(ctx context.Context) error {
-	// Bind the Task watchers and the World engine to the controller context.
+	// Bind the Task, gate, and event-source watchers and the World engine to ctx.
 	c.tasks.SetContext(ctx, true)
+	c.gates.SetContext(ctx, true)
 	c.sources.SetContext(ctx, true)
 	c.engine.SetContext(ctx)
 
@@ -132,23 +141,30 @@ func (c *Controller) processState(
 	if obj == nil {
 		le.Debug("run object does not exist, waiting")
 		c.tasks.SyncKeys(nil, true)
+		c.gates.SyncKeys(nil, true)
 		c.sources.SyncKeys(nil, true)
 		return true, nil
 	}
 
-	// Advance the run atomically. A concurrent writer replays the attempt.
-	var running []string
+	// Advance the run atomically and collect the post-advance watched gates.
+	var running, gateKeys []string
 	err := world.ExecTransaction(ctx, c.engine, true, func(ctx context.Context, tx world.WorldState) error {
+		// Advance the run first, then inspect the post-advance watched gate set.
 		var err error
 		running, err = advance(ctx, tx, c.conf.GetObjectKey())
+		if err != nil {
+			return err
+		}
+		gateKeys, err = watchedGateKeys(ctx, tx, c.conf.GetObjectKey())
 		return err
 	})
 	if err != nil {
 		return true, err
 	}
 
-	// Watch exactly the Tasks of the running activations.
+	// Watch exactly the Tasks of the running activations and referenced gates.
 	c.tasks.SyncKeys(running, true)
+	c.gates.SyncKeys(gateKeys, true)
 
 	// Read the events of each event-source node of a standing run.
 	sources, err := eventSourceKeys(ctx, ws, c.conf.GetObjectKey())

@@ -20,28 +20,33 @@ import (
 // acknowledge.
 var ErrActivationEnded = errors.New("activation is not running")
 
-// runningActivation returns the running activation of a Step for a key, or
-// nil when the Step has none.
-func (r *runner) runningActivation(nodeID, key string) *s4wave_flowgraph.FlowgraphActivation {
-	for _, activation := range r.run.GetActivations() {
-		if !activation.GetDone() && activation.GetNodeId() == nodeID && activation.GetKey() == key {
-			return activation
-		}
-	}
-	return nil
-}
-
 // deliverLive moves each arrival of a keyed Step whose key has a running
 // activation from the run's arrivals to that activation's inbox. The arrival
 // gets the activation's next sequence number, in arrival order. deliverLive
 // runs in the transaction that consumes the arrival, so an arrival is in
 // exactly one of the arrivals and an inbox.
 func (r *runner) deliverLive(nodeID string) {
+	// Index running activations for nodeID once so delivery is O(activations + arrivals).
+	var activeByKey map[string]*s4wave_flowgraph.FlowgraphActivation
+	for _, activation := range r.run.GetActivations() {
+		if !activation.GetDone() && activation.GetNodeId() == nodeID {
+			if activeByKey == nil {
+				activeByKey = make(map[string]*s4wave_flowgraph.FlowgraphActivation)
+			}
+			activeByKey[activation.GetKey()] = activation
+		}
+	}
+	if len(activeByKey) == 0 {
+		return
+	}
+
+	// Move matching arrivals into their running activation's inbox.
 	r.run.Arrivals = slices.DeleteFunc(r.run.Arrivals, func(arrival *s4wave_flowgraph.FlowgraphArrival) bool {
+		// Append matching arrivals to the running activation's inbox with the next seq.
 		if arrival.GetNodeId() != nodeID {
 			return false
 		}
-		activation := r.runningActivation(nodeID, arrival.GetKey())
+		activation := activeByKey[arrival.GetKey()]
 		if activation == nil {
 			return false
 		}
@@ -117,6 +122,7 @@ func WatchLiveInputs(
 // readInbox reads the inbox of the running activation with the given Task key
 // from a run object, or ErrActivationEnded when the run holds none.
 func readInbox(ctx context.Context, obj world.ObjectState, activationID string) ([]*s4wave_flowgraph.FlowgraphLiveInput, error) {
+	// Decode the run and clone the matching active activation's inbox.
 	var inbox []*s4wave_flowgraph.FlowgraphLiveInput
 	var found bool
 	_, _, err := world.AccessObjectState(ctx, obj, false, func(cursor *block.Cursor) error {

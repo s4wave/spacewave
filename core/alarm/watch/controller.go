@@ -172,7 +172,7 @@ func (c *Controller) readWorld(ctx context.Context) (*alarm_watch.WatchInput, *s
 	}
 	reads := &worldReads{seqno: seqno, set: set, seen: seen}
 
-	// Describe each object to the function.
+	// Describe each object to the function, including a bounded JSON body for recognized types.
 	in := &alarm_watch.WatchInput{}
 	for i, key := range c.conf.GetObjectKeys() {
 		ref := seen[1+i]
@@ -181,6 +181,11 @@ func (c *Controller) readWorld(ctx context.Context) (*alarm_watch.WatchInput, *s
 			if obj.TypeId, err = world_types.GetObjectType(ctx, rtx, key); err != nil {
 				return nil, nil, reads, err
 			}
+			body, bodyErr := readObjectJSON(ctx, rtx, key, obj.TypeId)
+			if bodyErr != nil {
+				return nil, nil, reads, bodyErr
+			}
+			obj.JsonBody = body
 		}
 		if in.Objects == nil {
 			in.Objects = make(map[string]*alarm_watch.ObjectInput)

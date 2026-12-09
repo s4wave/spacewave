@@ -109,6 +109,9 @@ func (r *runner) routeComposite(ctx context.Context, activation *s4wave_flowgrap
 	if childRun.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING {
 		return nil
 	}
+	if childRun.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED && isGateOnlyPause(childRun) {
+		return nil
+	}
 
 	// Determine the composite outcome: failure on pause/cancel, or terminal output on complete.
 	var (

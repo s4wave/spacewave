@@ -9,6 +9,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
+	s4wave_world "github.com/s4wave/spacewave/sdk/world"
 )
 
 // NewFlowgraphGateBlock constructs the stored gate body.
@@ -58,8 +59,11 @@ func UpsertFlowgraphGate(ctx context.Context, ws world.WorldState, key string, g
 		return true, nil
 	}
 
-	// Skip writing when neither open nor reason changed so discrete transitions stay quiet.
-	existing, err := LookupFlowgraphGateBody(ctx, ws, cleanKey)
+	// Verify the existing object type and skip writing when open and reason match.
+	if err := world_types.CheckObjectType(ctx, ws, cleanKey, FlowgraphGateTypeID); err != nil {
+		return false, err
+	}
+	existing, err := s4wave_world.ReadWorldBlock[FlowgraphGate](ctx, obj)
 	if err != nil {
 		return false, err
 	}
