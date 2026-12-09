@@ -124,6 +124,9 @@ func debitCapacity(ctx context.Context, ws world.WorldState, res *Reservation) e
 	capacity.MilliCpuReserved += res.GetRequest().GetMilliCpu()
 	capacity.MemoryBytesReserved += res.GetRequest().GetMemoryBytes()
 	capacity.ReservedCardIds = append(capacity.ReservedCardIds, res.GetCardIds()...)
+	if res.GetPlacement().SizeVT() == 0 {
+		capacity.ActiveRuntimeReservations++
+	}
 	capacity.Generation++
 	if err := capacity.Validate(); err != nil {
 		return errors.Wrapf(err, "debit worker %s", workerObjectKey)
@@ -145,7 +148,7 @@ func creditCapacity(ctx context.Context, ws world.WorldState, res *Reservation) 
 	switch {
 	case !capacity.HoldsDebit(res):
 		return errors.Errorf("credit underflow for worker %s", workerObjectKey)
-	case capacity.MilliCpuReserved == 0 && capacity.MemoryBytesReserved == 0 && len(capacity.ReservedCardIds) == 0:
+	case capacity.MilliCpuReserved == 0 && capacity.MemoryBytesReserved == 0 && len(capacity.ReservedCardIds) == 0 && capacity.ActiveRuntimeReservations == 0:
 		return nil
 	}
 
@@ -157,6 +160,9 @@ func creditCapacity(ctx context.Context, ws world.WorldState, res *Reservation) 
 		_, ok := released[id]
 		return ok
 	})
+	if res.GetPlacement().SizeVT() == 0 && capacity.ActiveRuntimeReservations > 0 {
+		capacity.ActiveRuntimeReservations--
+	}
 	if capacity.OwnerState == CapacityOwnerState_CAPACITY_OWNER_STATE_DRAINING && len(capacity.Backends) > 0 &&
 		capacity.fitsTotals() {
 		capacity.OwnerState = CapacityOwnerState_CAPACITY_OWNER_STATE_ACTIVE

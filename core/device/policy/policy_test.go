@@ -97,3 +97,70 @@ func TestReadFileIgnoresUnknownFields(t *testing.T) {
 		})
 	}
 }
+
+// TestDeviceFillPolicy verifies daemon-local fill defaults, persistence, and
+// generic queue-depth and interactive backpressure checks.
+func TestDeviceFillPolicy(t *testing.T) {
+	// Nil and empty policies keep background fill disabled and cap queue depth at 2.
+	var nilPolicy *DevicePolicy
+	if nilPolicy.FillEnabled() || nilPolicy.EffectiveMaxFillQueueDepth() != DefaultMaxFillQueueDepth {
+		t.Fatalf("nil defaults = enabled:%v maxDepth:%d", nilPolicy.FillEnabled(), nilPolicy.EffectiveMaxFillQueueDepth())
+	}
+	if blocked, _ := nilPolicy.FillBackpressured(0, false); !blocked {
+		t.Fatal("nil fill policy must report backpressure")
+	}
+	zeroCapEnabled := &DevicePolicy{FillPolicy: &DeviceFillPolicy{FillEnabled: true}}
+	if zeroCapEnabled.EffectiveMaxFillQueueDepth() != DefaultMaxFillQueueDepth {
+		t.Fatalf("zero-cap default = %d, want %d", zeroCapEnabled.EffectiveMaxFillQueueDepth(), DefaultMaxFillQueueDepth)
+	}
+	if blocked, _ := zeroCapEnabled.FillBackpressured(2, false); !blocked {
+		t.Fatal("zero-cap enabled policy must pause at default depth 2")
+	}
+
+	// Persisted opt-in policy enforces interactive lock and queue depth cap.
+	stateRoot := t.TempDir()
+	want := &DevicePolicy{
+		Revision:   2,
+		FillPolicy: &DeviceFillPolicy{FillEnabled: true, MaxFillQueueDepth: 3},
+	}
+	if err := WriteFile(stateRoot, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadFile(stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.EqualVT(want) || !got.FillEnabled() || got.EffectiveMaxFillQueueDepth() != 3 {
+		t.Fatalf("persisted fill policy = %+v, want %+v", got, want)
+	}
+	if blocked, reason := got.FillBackpressured(2, false); blocked {
+		t.Fatalf("expected depth 2 < 3 to be ready, got blocked: %s", reason)
+	}
+	if blocked, _ := got.FillBackpressured(3, false); !blocked {
+		t.Fatal("expected depth 3 == cap to pause fill")
+	}
+	if blocked, _ := got.FillBackpressured(0, true); !blocked {
+		t.Fatal("expected active interactive session to pause fill")
+	}
+
+	// DesktopHostLocked honors "1", "false", and lock file paths.
+	t.Setenv(DesktopHostLockEnv, "")
+	if locked, _ := DesktopHostLocked(); locked {
+		t.Fatal("unset lock env reported locked")
+	}
+	t.Setenv(DesktopHostLockEnv, "1")
+	if locked, _ := DesktopHostLocked(); !locked {
+		t.Fatal("lock env=1 reported unlocked")
+	}
+	lockFile := stateRoot + "/desktop.lock"
+	t.Setenv(DesktopHostLockEnv, lockFile)
+	if locked, _ := DesktopHostLocked(); locked {
+		t.Fatal("missing lock file reported locked")
+	}
+	if err := os.WriteFile(lockFile, []byte("locked"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if locked, _ := DesktopHostLocked(); !locked {
+		t.Fatal("present lock file reported unlocked")
+	}
+}

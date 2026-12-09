@@ -19,6 +19,7 @@ func newDevicePolicyCommand() *cli.Command {
 			newDevicePolicyNodeTypeCommand(),
 			newDevicePolicyLaunchCommand(),
 			newDevicePolicySpaceCommand(),
+			newDevicePolicyFillCommand(),
 		},
 	}
 }

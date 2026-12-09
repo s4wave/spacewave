@@ -14,6 +14,12 @@ const (
 	StateDir = "device"
 	// StateFile is the generated-JSON policy file name under StateDir.
 	StateFile = "policy.json"
+	// DefaultMaxFillQueueDepth caps active Forge Worker jobs before background
+	// fill pauses when DeviceFillPolicy leaves max_fill_queue_depth unset.
+	DefaultMaxFillQueueDepth uint32 = 2
+	// DesktopHostLockEnv names the environment variable marking an active
+	// interactive desktop session ("1", "true", or an existing lock file path).
+	DesktopHostLockEnv = "SPACEWAVE_DESKTOP_HOST_LOCK"
 )
 
 // PermitsNodeType reports whether the policy allows nodes of typeID on this
@@ -50,6 +56,64 @@ func (p *DevicePolicy) ServesSpace(spaceID string) bool {
 	return slices.ContainsFunc(p.GetServedSpace(), func(served *ServedSpace) bool {
 		return served.GetSpaceId() == spaceID
 	})
+}
+
+// FillEnabled reports whether daemon-local policy opts this Device into
+// background fill work.
+func (p *DevicePolicy) FillEnabled() bool {
+	return p.GetFillPolicy().GetFillEnabled()
+}
+
+// EffectiveMaxFillQueueDepth returns the configured queue depth cap before
+// background fill pauses, defaulting to DefaultMaxFillQueueDepth when unset.
+func (p *DevicePolicy) EffectiveMaxFillQueueDepth() uint32 {
+	if limit := p.GetFillPolicy().GetMaxFillQueueDepth(); limit > 0 {
+		return limit
+	}
+	return DefaultMaxFillQueueDepth
+}
+
+// FillBackpressured reports whether this Device must refuse background fill
+// under its local policy, active Forge Worker queue depth, and interactive lock.
+func (p *DevicePolicy) FillBackpressured(activeQueueDepth uint32, interactiveActive bool) (bool, string) {
+	// Refuse background fill unless daemon-local policy explicitly opts in.
+	if !p.FillEnabled() {
+		return true, "device fill disabled by local policy"
+	}
+	if interactiveActive {
+		return true, "device interactive session active"
+	}
+	if activeQueueDepth >= p.EffectiveMaxFillQueueDepth() {
+		return true, "device worker queue depth at cap"
+	}
+	return false, ""
+}
+
+// DesktopHostLockFilePath returns the configured lock file path when
+// DesktopHostLockEnv points to a file path rather than a boolean literal.
+func DesktopHostLockFilePath() string {
+	val := strings.TrimSpace(os.Getenv(DesktopHostLockEnv))
+	if val == "" || val == "0" || val == "1" || strings.EqualFold(val, "false") || strings.EqualFold(val, "true") {
+		return ""
+	}
+	return val
+}
+
+// DesktopHostLocked checks DesktopHostLockEnv for an active interactive desktop
+// session lock ("1", "true", or a lock file path present on disk).
+func DesktopHostLocked() (bool, string) {
+	// Treat unset, "0", and "false" as unlocked.
+	val := strings.TrimSpace(os.Getenv(DesktopHostLockEnv))
+	if val == "" || val == "0" || strings.EqualFold(val, "false") {
+		return false, ""
+	}
+	if val == "1" || strings.EqualFold(val, "true") {
+		return true, "active desktop host lock (" + DesktopHostLockEnv + ")"
+	}
+	if _, err := os.Stat(val); err == nil { //nolint:gosec // operator-configured lock file path from SPACEWAVE_DESKTOP_HOST_LOCK
+		return true, "active desktop host lock file present: " + val
+	}
+	return false, ""
 }
 
 // FilePath returns the Device policy file path under stateRoot.

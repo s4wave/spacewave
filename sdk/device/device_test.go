@@ -469,3 +469,61 @@ func TestDeviceForgeWorkerSelectionSkipsBlockedSameKind(t *testing.T) {
 		t.Fatalf("expected later selectable forge worker link, got %q", got)
 	}
 }
+
+// TestDeviceFillEligibleAndBackpressure verifies generic Device readiness
+// gating across fill opt-in, zero-cap fallback, queue cap, interactive lock,
+// nil safety, and proto3 nil-vs-empty equality.
+func TestDeviceFillEligibleAndBackpressure(t *testing.T) {
+	// Nil receiver, nil status, and non-selectable Devices fail closed.
+	var nilDev *Device
+	if ok, _ := nilDev.FillEligible(); ok {
+		t.Fatal("nil Device reported fill eligible")
+	}
+	if !SameFillReadiness(nil, &DeviceFillReadiness{}) {
+		t.Fatal("nil and empty DeviceFillReadiness must compare equal under proto3")
+	}
+	if !(&DeviceFillReadiness{}).IsEmpty() || (&DeviceFillReadiness{FillEnabled: true}).IsEmpty() {
+		t.Fatal("DeviceFillReadiness.IsEmpty() reported wrong result")
+	}
+
+	// Raw zero MaxFillQueueDepth falls back to DefaultMaxFillQueueDepth (2).
+	rawZeroCapOK := &Device{
+		PeerId:     "12D3KooWRawOK",
+		Label:      "worker-raw-ok",
+		SetupState: DeviceSetupState_DEVICE_SETUP_STATE_DEVICE_SESSION_READY,
+		LastStatus: &DeviceStatus{FillReadiness: &DeviceFillReadiness{FillEnabled: true, ActiveWorkerQueueDepth: 1}},
+	}
+	rawZeroCapFull := &Device{
+		PeerId:     "12D3KooWRawFull",
+		Label:      "worker-raw-full",
+		SetupState: DeviceSetupState_DEVICE_SETUP_STATE_DEVICE_SESSION_READY,
+		LastStatus: &DeviceStatus{FillReadiness: &DeviceFillReadiness{FillEnabled: true, ActiveWorkerQueueDepth: 2}},
+	}
+	interactive := &Device{
+		PeerId:     "12D3KooWInteractive",
+		Label:      "laptop-a",
+		SetupState: DeviceSetupState_DEVICE_SETUP_STATE_DEVICE_SESSION_READY,
+		LastStatus: &DeviceStatus{FillReadiness: FillReadinessFromPolicy(true, 2, 0, true)},
+	}
+	disabled := &Device{
+		PeerId:     "12D3KooWDisabled",
+		Label:      "desktop-a",
+		SetupState: DeviceSetupState_DEVICE_SETUP_STATE_DEVICE_SESSION_READY,
+		LastStatus: &DeviceStatus{FillReadiness: FillReadinessFromPolicy(false, 2, 0, false)},
+	}
+	notReady := &Device{
+		PeerId:     "12D3KooWRevoked",
+		Label:      "revoked-a",
+		SetupState: DeviceSetupState_DEVICE_SETUP_STATE_REVOKED,
+	}
+
+	// Only the opted-in, non-interactive Device below its queue cap is eligible; nil entries skip safely.
+	eligible, blocked := EvaluateFillBackpressure([]*Device{nil, rawZeroCapOK, rawZeroCapFull, interactive, disabled, notReady})
+	if len(eligible) != 1 || eligible[0].GetPeerId() != rawZeroCapOK.GetPeerId() {
+		t.Fatalf("eligible = %+v, want only %s", eligible, rawZeroCapOK.GetPeerId())
+	}
+	if len(blocked) != 4 || blocked[rawZeroCapFull.GetPeerId()] == "" || blocked[interactive.GetPeerId()] == "" ||
+		blocked[disabled.GetPeerId()] == "" || blocked[notReady.GetPeerId()] == "" {
+		t.Fatalf("blocked = %+v, want reasons for queued, interactive, disabled, and revoked", blocked)
+	}
+}
