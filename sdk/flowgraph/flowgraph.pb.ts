@@ -9,6 +9,7 @@ import { DeviceAvailability, GraphicsCardRequest } from '../device/device.pb.js'
 import { Target } from '../../forge/target/target.pb.js'
 import { Frame, Opened } from '../../core/track/track.pb.js'
 import { BlockRef } from '../../db/block/block.pb.js'
+import { Timestamp } from '@aptre/protobuf-es-lite/google/protobuf/timestamp'
 
 /**
  * FlowgraphPortDirection selects the end of a directed connection.
@@ -431,6 +432,18 @@ export interface FlowgraphStep {
    * terminal output routes out the matching output port on this Step.
    */
   compositeFlowgraphKey?: string
+  /**
+   * GateObjectKey optionally references a FlowgraphGate World object that
+   * governs Step admission. When the gate is absent or closed (open == false),
+   * ready branches park in PausedBranches without failing and resume
+   * automatically once the gate opens.
+   */
+  gateObjectKey?: string
+  /**
+   * RequireFillEligibleDevice restricts this Step's placement to a Spacewave
+   * Device whose Device.FillEligible() check passes, pausing when none is eligible.
+   */
+  requireFillEligibleDevice?: boolean
 }
 
 export const FlowgraphStep: MessageType<FlowgraphStep> =
@@ -444,6 +457,8 @@ export const FlowgraphStep: MessageType<FlowgraphStep> =
       [5, 'keyed', 8],
       [6, 'failure_port', 9],
       [7, 'composite_flowgraph_key', 9],
+      [8, 'gate_object_key', 9],
+      [9, 'require_fill_eligible_device', 8],
     ],
   )
 
@@ -1136,6 +1151,11 @@ export interface FlowgraphPausedBranch {
    * Reason explains why this branch paused.
    */
   reason?: string
+  /**
+   * GateObjectKey is set when this branch paused on a closed FlowgraphGate;
+   * advance clears the pause automatically once the watched gate opens.
+   */
+  gateObjectKey?: string
 }
 
 export const FlowgraphPausedBranch: MessageType<FlowgraphPausedBranch> =
@@ -1145,6 +1165,39 @@ export const FlowgraphPausedBranch: MessageType<FlowgraphPausedBranch> =
       [1, 'node_id', 9],
       [2, 'key', 9],
       [3, 'reason', 9],
+      [4, 'gate_object_key', 9],
+    ],
+  )
+
+/**
+ * FlowgraphGate is a generic World object gating FlowgraphStep admission.
+ * Writers update open only on discrete transitions; Flowgraph run controllers
+ * watch referenced gates and admit parked branches once open becomes true.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphGate
+ */
+export interface FlowgraphGate {
+  /**
+   * Open reports whether Steps referencing this gate may admit new activations.
+   */
+  open?: boolean
+  /**
+   * Reason explains why the gate is closed or summarizes the latest transition.
+   */
+  reason?: string
+  /**
+   * UpdatedAt records when the gate last changed state.
+   */
+  updatedAt?: Date
+}
+
+export const FlowgraphGate: MessageType<FlowgraphGate> =
+  /* @__PURE__ */ createMessageType<FlowgraphGate>(
+    's4wave.flowgraph.FlowgraphGate',
+    () => [
+      [1, 'open', 8],
+      [2, 'reason', 9],
+      [3, 'updated_at', 11, 0, Timestamp.codec],
     ],
   )
 

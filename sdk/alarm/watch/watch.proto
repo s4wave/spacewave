@@ -58,6 +58,10 @@ message ObjectInput {
   string type_id = 3;
   // Rev is the object's revision.
   uint64 rev = 4;
+  // JsonBody carries a bounded JSON projection of the object body when the
+  // watch recognizes its type (such as flowgraph-run, flowgraph/gate, device,
+  // or a JSON blob), or empty otherwise.
+  string json_body = 5;
 }
 
 // WatchResult is the function's verdict.
