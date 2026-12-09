@@ -268,3 +268,147 @@ func TestPickTopRunFragmentedNoLivelock(t *testing.T) {
 		t.Fatalf("MaxUint8 topRun pick = %+v (ok=%v), want single input id=16 at level 255", pick, ok)
 	}
 }
+
+// TestPickTopRunScatteredAndSingleLevel verifies that a level >= 1 tail run
+// relocates alone at its own level (without pulling in overlapping runs below
+// it) into scattered run chunks plus contiguous manifest chunks strictly below
+// topChunk.
+func TestPickTopRunScatteredAndSingleLevel(t *testing.T) {
+	// Build a manifest where a 4-chunk level-1 tail run overlaps a large
+	// level-2 run, and free chunks below it are fragmented into one 2-chunk
+	// hole (for mneed=2 contiguous) plus scattered 1-chunk holes (total 10 =
+	// runNeed(5) + mneed(2) + headroom(3), far smaller than any contiguous
+	// runNeed+mneed=7 run or the overlapping level-2 run).
+	m := newManifest()
+	for c := uint64(1); c < 50; c++ {
+		m.table.set(c, chunkEntry{kind: chunkValue})
+	}
+	m.table.set(1, chunkEntry{kind: chunkManifest, owner: 1})
+	m.mchunks = []uint64{1}
+	freeChunks := []uint64{4, 5, 8, 10, 12, 14, 16, 18, 20, 22}
+	for _, c := range freeChunks {
+		m.table.set(c, chunkEntry{kind: chunkFree})
+	}
+	l2Chunks := make([]uint64, 10)
+	for i := range l2Chunks {
+		l2Chunks[i] = uint64(25 + i)
+		m.table.set(l2Chunks[i], chunkEntry{kind: chunkRun, owner: 16})
+	}
+	l1Chunks := []uint64{46, 47, 48, 49}
+	for _, c := range l1Chunks {
+		m.table.set(c, chunkEntry{kind: chunkRun, owner: 32})
+	}
+	m.runs = []runMeta{
+		{id: 32, level: 1, chunks: l1Chunks, smallest: []byte("a"), largest: []byte("z")},
+		{id: 16, level: 2, chunks: l2Chunks, smallest: []byte("a"), largest: []byte("z")},
+	}
+	m.indexLevels()
+
+	// pickMerge must choose only the level-1 tail run at level 1 (not merging
+	// the overlapping level-2 run) and plan scattered run + contiguous manifest
+	// chunks strictly below chunk 49.
+	pick, ok := pickMerge(m)
+	if !ok {
+		t.Fatal("pickMerge failed on fragmented free space that fits scattered run + contiguous manifest")
+	}
+	if pick.topChunk != 49 || pick.level != 1 || pick.bottom || len(pick.inputs) != 1 || pick.inputs[0].id != 32 {
+		t.Fatalf("unexpected pick: %+v", pick)
+	}
+	runNeed := mergeRunNeed(pick.inputs)
+	mneed := m.manifestNeed()
+	planned, ok := m.table.planRunAndManifest(runNeed, mneed, pick.topChunk, tailLogHeadroom)
+	if !ok || uint64(len(planned)) != runNeed+mneed {
+		t.Fatalf("planRunAndManifest(%d, %d, 49, %d) = %v (ok=%v)", runNeed, mneed, tailLogHeadroom, planned, ok)
+	}
+	seen := make(map[uint64]bool, len(planned))
+	for _, c := range planned {
+		if c >= pick.topChunk || m.table.get(c).kind != chunkFree || seen[c] {
+			t.Fatalf("invalid planned chunk %d in %v", c, planned)
+		}
+		seen[c] = true
+	}
+}
+
+// TestTailValueBatchShrinkAndPendingSkip verifies that multi-chunk value tails
+// evacuate and truncate rapidly in batches (without waiting quietMark per
+// chunk) and that chunkTable.nextReleasable skips zero-pending directories and
+// pages across set, clone, useValue, and truncate.
+func TestTailValueBatchShrinkAndPendingSkip(t *testing.T) {
+	// Exercise nextReleasable across multiple pages and directories, including
+	// CoW clone isolation and truncate cleanup.
+	tbl := newChunkTable()
+	hi1 := uint64(chunkDirSpan + 5*chunkPageLen + 17)
+	hi2 := hi1 + 2*chunkPageLen + 3
+	tbl.set(hi1, chunkEntry{kind: chunkPending, owner: chunkValue, seq: 10})
+	tbl.set(hi2, chunkEntry{kind: chunkReserved, owner: 7})
+	cloned := tbl.clone()
+	if got, ok := tbl.nextReleasable(0); !ok || got != hi1 {
+		t.Fatalf("nextReleasable(0) = (%d, %v), want (%d, true)", got, ok, hi1)
+	}
+	if got, ok := tbl.nextReleasable(hi1 + 1); !ok || got != hi2 {
+		t.Fatalf("nextReleasable(%d) = (%d, %v), want (%d, true)", hi1+1, got, ok, hi2)
+	}
+	if _, ok := tbl.nextReleasable(hi2 + 1); ok {
+		t.Fatal("expected no releasable chunk past hi2")
+	}
+	cloned.set(hi1, chunkEntry{kind: chunkFree})
+	cloned.truncate(hi2)
+	if _, ok := cloned.nextReleasable(0); ok {
+		t.Fatal("cloned table should have no releasable chunks after clearing hi1 and truncating hi2")
+	}
+	if got, ok := tbl.nextReleasable(0); !ok || got != hi1 {
+		t.Fatalf("original table pending counts corrupted by clone: (%d, %v)", got, ok)
+	}
+
+	// Write ~10 MiB of values, delete the first half (creating free chunks
+	// underneath a multi-chunk tail of live values), and verify the file
+	// shrinks rapidly while preserving every live key across reopen.
+	path := filepath.Join(t.TempDir(), "tail-values.s4wave")
+	opts := Options{CacheBytes: 64 << 10, memtable: 128 << 10}
+	db := openTest(t, path, opts)
+	ctx := context.Background()
+	m := make(model)
+	val := bytes.Repeat([]byte("v"), 64<<10)
+	for i := range 160 {
+		k := fmt.Appendf(nil, "v-%04d", i)
+		tx, err := db.NewTransaction(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Set(ctx, k, val); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		m[string(k)] = bytes.Clone(val)
+	}
+	peakEnd := db.cur.Load().tableEnd()
+	for i := range 96 {
+		k := fmt.Appendf(nil, "v-%04d", i)
+		tx, err := db.NewTransaction(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Delete(ctx, k); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		delete(m, string(k))
+	}
+	start := time.Now()
+	waitTailShrink(t, db, peakEnd-4)
+	if dur := time.Since(start); dur > 5*time.Second {
+		t.Fatalf("batched tail value shrink took too long: %s", dur)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db = openTest(t, path, opts)
+	defer db.Close()
+	if got := contents(t, db); !maps.EqualFunc(got, m, bytes.Equal) {
+		t.Fatalf("reopened contents differ: %d keys, want %d", len(got), len(m))
+	}
+}

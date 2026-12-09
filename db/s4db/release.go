@@ -56,11 +56,28 @@ func (s *scheduler) releaseStep(ctx context.Context) error {
 			s.releaseRemaining = 0
 		}
 		var free []uint64
-		for scanned := 0; s.releaseRemaining > 0 && len(free) < freeBatch && scanned < releaseScan; scanned++ {
-			s.releaseRemaining--
+		table := st.m.table
+		for scanned := 0; s.releaseRemaining > 0 && len(free) < freeBatch && scanned < releaseScan; {
 			c := s.releaseCursor % n
-			s.releaseCursor = (c + 1) % n
-			e := st.chunk(uint64(c)) // #nosec G115 -- a table index.
+			next, ok := table.nextReleasable(uint64(c)) // #nosec G115 -- a table index.
+			if !ok {
+				// Nothing releasable remains from c to n; wrap to 0 if chunks
+				// remain before the starting cursor.
+				skip := n - c
+				s.releaseRemaining -= min(skip, s.releaseRemaining)
+				s.releaseCursor = 0
+				continue
+			}
+			skip := int(next) - c // #nosec G115 -- next < n.
+			if skip >= s.releaseRemaining {
+				s.releaseCursor = (c + s.releaseRemaining) % n
+				s.releaseRemaining = 0
+				break
+			}
+			s.releaseRemaining -= skip + 1
+			s.releaseCursor = (int(next) + 1) % n // #nosec G115 -- next < n.
+			scanned++
+			e := st.chunk(next)
 			switch e.kind {
 			case chunkPending:
 				durable := logged
@@ -68,13 +85,13 @@ func (s *scheduler) releaseStep(ctx context.Context) error {
 					durable = superSeq
 				}
 				if p.seq >= e.seq && durable >= e.seq {
-					free = append(free, uint64(c)) // #nosec G115 -- a table index.
+					free = append(free, next)
 				}
 			case chunkReserved:
 				// Only this writable handle can own a live reservation.
 				// Older owners cannot write while its lifetime lock is held.
 				if readable && e.owner != db.id {
-					free = append(free, uint64(c)) // #nosec G115 -- a table index.
+					free = append(free, next)
 				}
 			}
 		}

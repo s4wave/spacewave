@@ -112,6 +112,27 @@ func (s *scheduler) run() {
 			continue
 		}
 
+		// Shrink a file whose tail is already free before choosing the next
+		// tail chunk to evacuate, a release step at a time in a quiet spell.
+		if _, shrinks := st.shrinkEnd(1); shrinks && s.fg.wait() <= 0 {
+			if s.releaseStep(s.ctx) == nil {
+				quietAt = time.Now()
+				continue
+			}
+		}
+
+		// Once a full batch of tail value chunks is sealed and pending, flush
+		// and mark them in one shot so releaseStep can truncate them together.
+		if s.fg.wait() <= 0 {
+			if seq, n := st.tailPendingValue(); n >= cleanTailBatch && seq > s.marked {
+				if s.markStep(s.ctx) == nil {
+					s.marked = s.db.cur.Load().seq
+					quietAt = time.Now()
+					continue
+				}
+			}
+		}
+
 		// Merge when a level is over its target, in a quiet spell, or
 		// at once when level 0 passed its stall. The gate goes first,
 		// since the pick compares runs.
@@ -131,22 +152,29 @@ func (s *scheduler) run() {
 			}
 		}
 
-		// Shrink a file whose tail is free, a release step at a time in
-		// a quiet spell. Each job's release step also takes one.
-		if _, shrinks := st.shrinkEnd(1); shrinks && s.fg.wait() <= 0 {
-			if s.releaseStep(s.ctx) == nil {
+		// Move a manifest or log chunk off the file's tail in a quiet spell
+		// when free space sits below it, so shrinkEnd and topRun/topVictim can
+		// reclaim the space underneath. Retiring a historical tail log chunk
+		// by flushing an under-budget memtable waits for quietMark so active
+		// write streams do not spam tiny L0 runs.
+		allowEarlyFlush := time.Since(quietAt) >= quietMark
+		if s.fg.wait() <= 0 && st.tailRelocatable(allowEarlyFlush) {
+			if moved, err := s.relocateTailStep(s.ctx, allowEarlyFlush); moved && err == nil {
 				quietAt = time.Now()
 				continue
 			}
 		}
 
-		// Move a manifest or log chunk off the file's tail in a quiet spell
-		// when free space sits below it, so shrinkEnd and topRun/topVictim can
-		// reclaim the space underneath.
-		if s.fg.wait() <= 0 && st.tailRelocatable() {
-			if moved, err := s.relocateTailStep(s.ctx); moved && err == nil {
-				quietAt = time.Now()
-				continue
+		// Mark and release a partial batch of trailing pending value chunks
+		// immediately in a quiet spell without waiting quietMark, bounded by
+		// seq > s.marked so a pinned reader never causes a busy-spin.
+		if s.fg.wait() <= 0 {
+			if seq, n := st.tailPendingValue(); n > 0 && seq > s.marked {
+				if s.markStep(s.ctx) == nil {
+					s.marked = s.db.cur.Load().seq
+					quietAt = time.Now()
+					continue
+				}
 			}
 		}
 

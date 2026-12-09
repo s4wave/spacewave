@@ -28,19 +28,19 @@ func (s *scheduler) flushStepBelow(ctx context.Context, maxChunk uint64) (bool, 
 		return false, nil
 	}
 
-	// Reserve the run's chunks and the manifest's.
+	// Reserve the run's chunks (scattered) and the manifest's (contiguous).
 	need := chunksFor(uint64(st.mem.bytes)) + 1 // #nosec G115 -- bytes are not negative.
 	mneed := st.manifestNeed()
 	var reserved []uint64
 	var err error
 	if maxChunk != 0 {
 		var ok bool
-		reserved, ok, err = db.w.reserveBelow(ctx, need+mneed, maxChunk, tailLogHeadroom, chunkLog)
+		reserved, ok, err = db.w.reserveRunAndManifestBelow(ctx, need, mneed, maxChunk, tailLogHeadroom, chunkLog)
 		if err != nil || !ok {
 			return false, err
 		}
 	} else {
-		reserved, err = db.w.reserve(ctx, need+mneed)
+		reserved, err = db.w.reserveRunAndManifest(ctx, need, mneed)
 		if err != nil {
 			return false, err
 		}

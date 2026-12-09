@@ -99,6 +99,9 @@ type chunkTable struct {
 type chunkDir struct {
 	// gen is the gen of the table that owns the directory.
 	gen uint64
+	// pending counts chunkPending and chunkReserved entries in this directory
+	// so releaseStep skips zero-pending 16 GiB directories in O(1).
+	pending uint32
 	// pages holds the directory's pages, nil past the table's end.
 	pages [chunkDirLen]*chunkPage
 }
@@ -107,8 +110,16 @@ type chunkDir struct {
 type chunkPage struct {
 	// gen is the gen of the table that owns the page.
 	gen uint64
+	// pending counts chunkPending and chunkReserved entries in this page so
+	// releaseStep skips zero-pending 128 MiB pages in O(1).
+	pending uint16
 	// e holds the page's entries.
 	e [chunkPageLen]chunkEntry
+}
+
+// isReleasableKind reports whether kind is tracked by releaseStep.
+func isReleasableKind(kind uint8) bool {
+	return kind == chunkPending || kind == chunkReserved
 }
 
 // chunkTableGen numbers tables so each clone owns no page until it writes one.
@@ -186,7 +197,7 @@ func (t *chunkTable) at(c uint64) *chunkEntry {
 	// Copy a shared directory, then a shared or missing page.
 	d := t.dirs[c/chunkDirSpan]
 	if d.gen != t.gen {
-		d = &chunkDir{gen: t.gen, pages: d.pages}
+		d = &chunkDir{gen: t.gen, pending: d.pending, pages: d.pages}
 		t.dirs[c/chunkDirSpan] = d
 	}
 	i := c / chunkPageLen % chunkDirLen
@@ -194,18 +205,38 @@ func (t *chunkTable) at(c uint64) *chunkEntry {
 	case p == nil:
 		d.pages[i] = &chunkPage{gen: t.gen}
 	case p.gen != t.gen:
-		d.pages[i] = &chunkPage{gen: t.gen, e: p.e}
+		d.pages[i] = &chunkPage{gen: t.gen, pending: p.pending, e: p.e}
 	}
 	return &d.pages[i].e[c%chunkPageLen]
 }
 
+// adjustPending updates the directory and page releasable-chunk counts for c
+// after t.at(c) ensured both are owned by t.
+func (t *chunkTable) adjustPending(c uint64, oldKind, newKind uint8) {
+	was, is := isReleasableKind(oldKind), isReleasableKind(newKind)
+	if was == is {
+		return
+	}
+	d := t.dirs[c/chunkDirSpan]
+	p := d.pages[c/chunkPageLen%chunkDirLen]
+	if is {
+		d.pending++
+		p.pending++
+	} else {
+		d.pending--
+		p.pending--
+	}
+}
+
 // set sets the entry of chunk c.
 func (t *chunkTable) set(c uint64, e chunkEntry) {
-	// Replace the entry, keeping the tally and the free hint.
+	// Replace the entry, keeping the tally, pending index, and free hint.
 	p := t.at(c)
-	t.tally(*p, -1)
+	old := *p
+	t.tally(old, -1)
 	*p = e
 	t.tally(e, 1)
+	t.adjustPending(c, old.kind, e.kind)
 	if e.kind == chunkFree {
 		t.lowFree = min(t.lowFree, c)
 	}
@@ -226,7 +257,9 @@ func (t *chunkTable) truncate(n uint64) {
 		t.tally(t.get(c), -1)
 	}
 	for c := n; c < t.n && c%chunkPageLen != 0; c++ {
-		*t.at(c) = chunkEntry{}
+		p := t.at(c)
+		t.adjustPending(c, p.kind, chunkFree)
+		*p = chunkEntry{}
 	}
 
 	// Drop the pages past the last kept one, and the directories past its.
@@ -235,8 +268,13 @@ func (t *chunkTable) truncate(n uint64) {
 	if i := pages % chunkDirLen; i != 0 {
 		d := t.dirs[len(t.dirs)-1]
 		if d.gen != t.gen {
-			d = &chunkDir{gen: t.gen, pages: d.pages}
+			d = &chunkDir{gen: t.gen, pending: d.pending, pages: d.pages}
 			t.dirs[len(t.dirs)-1] = d
+		}
+		for _, dp := range d.pages[i:] {
+			if dp != nil {
+				d.pending -= uint32(dp.pending)
+			}
 		}
 		clear(d.pages[i:])
 	}
@@ -297,9 +335,16 @@ func (t *chunkTable) alloc(n uint64, kind uint8, owner uint64) uint64 {
 // hasFreeRunBelow reports whether n consecutive free chunks sit strictly below
 // limit.
 func (t *chunkTable) hasFreeRunBelow(n, limit uint64) bool {
+	_, ok := t.freeRunStartBelow(n, limit)
+	return ok
+}
+
+// freeRunStartBelow returns the first chunk of the lowest run of n consecutive
+// free chunks strictly below limit, or ok=false when none exists.
+func (t *chunkTable) freeRunStartBelow(n, limit uint64) (uint64, bool) {
 	// Reject impossible runs before scanning the chunk table.
 	if n == 0 || t.kinds[chunkFree] < int64(n) { // #nosec G115 -- a chunk count.
-		return false
+		return 0, false
 	}
 
 	// Scan from the free hint until n consecutive free chunks are found.
@@ -312,10 +357,97 @@ func (t *chunkTable) hasFreeRunBelow(n, limit uint64) bool {
 		}
 		free++
 		if free == n {
-			return true
+			return c + 1 - n, true
 		}
 	}
-	return false
+	return 0, false
+}
+
+// planRunAndManifest chooses runNeed (not necessarily contiguous) chunks for
+// run output followed by mneed contiguous chunks for the manifest, without
+// modifying t. When limit is non-zero, every chosen chunk sits strictly below
+// limit and leaves at least headroom additional free chunks strictly below
+// limit; otherwise the plan extends past t.end() if free space runs out.
+func (t *chunkTable) planRunAndManifest(runNeed, mneed, limit, headroom uint64) ([]uint64, bool) {
+	// Place the contiguous manifest first so scattered run chunks skip it.
+	var mStart uint64
+	if limit != 0 {
+		if mneed != 0 {
+			var ok bool
+			mStart, ok = t.freeRunStartBelow(mneed, limit)
+			if !ok {
+				return nil, false
+			}
+		}
+		total := runNeed + mneed + headroom
+		if t.countFreeBelow(total, limit) < total {
+			return nil, false
+		}
+	} else if mneed != 0 {
+		mStart = t.clone().alloc(mneed, chunkReserved, 0)
+	}
+	mEnd := mStart + mneed
+
+	// Gather the lowest runNeed free chunks outside [mStart, mEnd).
+	chunks := make([]uint64, 0, runNeed+mneed)
+	end := t.end()
+	if limit != 0 {
+		end = min(limit, end)
+	}
+	for c := max(firstChunk, t.lowFree); c < end && uint64(len(chunks)) < runNeed; c++ {
+		if mneed != 0 && c >= mStart && c < mEnd {
+			c = mEnd - 1
+			continue
+		}
+		if t.get(c).kind == chunkFree {
+			chunks = append(chunks, c)
+		}
+	}
+	if uint64(len(chunks)) < runNeed {
+		if limit != 0 {
+			return nil, false
+		}
+		next := max(t.end(), mEnd)
+		for uint64(len(chunks)) < runNeed {
+			chunks = append(chunks, next)
+			next++
+		}
+	}
+
+	// Append the contiguous manifest chunks at chunks[runNeed:].
+	for i := range mneed {
+		chunks = append(chunks, mStart+i)
+	}
+	return chunks, true
+}
+
+// nextReleasable returns the lowest chunk c >= from below t.n whose kind is
+// chunkPending or chunkReserved, skipping zero-pending directories and pages.
+func (t *chunkTable) nextReleasable(from uint64) (uint64, bool) {
+	if from >= t.n || t.kinds[chunkPending]+t.kinds[chunkReserved] == 0 {
+		return 0, false
+	}
+	for c := from; c < t.n; {
+		di := c / chunkDirSpan
+		d := t.dirs[di]
+		if d.pending == 0 {
+			c = (di + 1) * chunkDirSpan
+			continue
+		}
+		pi := c / chunkPageLen % chunkDirLen
+		p := d.pages[pi]
+		if p == nil || p.pending == 0 {
+			c = (c/chunkPageLen + 1) * chunkPageLen
+			continue
+		}
+		pageEnd := min((c/chunkPageLen+1)*chunkPageLen, t.n)
+		for ; c < pageEnd; c++ {
+			if isReleasableKind(p.e[c%chunkPageLen].kind) {
+				return c, true
+			}
+		}
+	}
+	return 0, false
 }
 
 // countFreeBelow counts up to need free chunks strictly below limit.
@@ -341,6 +473,7 @@ func (t *chunkTable) useValue(off uint64, n uint32, seq uint64) {
 	// A value may span chunks. Every chunk it touches is a value chunk.
 	for c, end := chunkOf(off), chunkOf(off+uint64(n)-1); c <= end; c++ {
 		e := t.at(c)
+		oldKind := e.kind
 		t.tally(*e, -1)
 		e.kind = chunkValue
 		e.seq = seq
@@ -348,6 +481,7 @@ func (t *chunkTable) useValue(off uint64, n uint32, seq uint64) {
 		e.live += uint32(part)                                                          // #nosec G115 -- part fits a chunk.
 		e.used = max(e.used, uint32(min(off+uint64(n), chunkStart(c+1))-chunkStart(c))) // #nosec G115 -- fits a chunk.
 		t.tally(*e, 1)
+		t.adjustPending(c, oldKind, chunkValue)
 	}
 }
 

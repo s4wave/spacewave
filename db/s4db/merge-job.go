@@ -169,34 +169,32 @@ func (m *manifest) pickLevel0(levels int) mergePick {
 }
 
 // pickTopRun builds a tail-evacuation merge for top at topChunk when enough
-// contiguous free space and log headroom exist strictly below topChunk. A run
-// already at the bottom level rewrites in place at that level so repeated tail
-// evacuations never grow levels or wrap uint8.
+// free space and log headroom exist strictly below topChunk. Runs at level >= 1
+// are key-disjoint, so relocating top alone at its own level preserves lookup
+// order, avoids pulling in overlapping runs below it, and still drops
+// tombstones when nothing below overlaps it. Level 0 runs overlap and merge
+// whole into level 1. Only the manifest requires contiguous free chunks; run
+// chunks may scatter across any free chunks strictly below topChunk.
 func (m *manifest) pickTopRun(top runMeta, topChunk uint64, sizes []int64) (mergePick, bool) {
 	// Build the merge inputs and target level.
 	var pick mergePick
 	if top.level == 0 {
 		pick = m.pickLevel0(len(sizes))
 	} else {
-		var over []runMeta
-		outLevel := top.level
-		if top.level < math.MaxUint8 {
-			over = m.overlapping(top.level+1, top.smallest, top.largest)
-			if len(over) != 0 || int(top.level) < len(sizes)-1 {
-				outLevel = top.level + 1
-			}
-		}
-		inputs := append([]runMeta{top}, over...)
+		inputs := []runMeta{top}
 		pick = mergePick{
 			inputs: inputs,
-			level:  outLevel,
-			bottom: m.bottomForRange(outLevel, inputs, len(sizes)),
+			level:  top.level,
+			bottom: m.bottomForRange(top.level, inputs, len(sizes)),
 		}
 	}
 
-	// Require the full reservation plus log headroom strictly below topChunk.
-	need := mergeRunNeed(pick.inputs) + m.manifestNeed()
-	if !m.table.hasFreeRunBelow(need, topChunk) || m.table.countFreeBelow(need+tailLogHeadroom, topChunk) < need+tailLogHeadroom {
+	// Require contiguous manifest space plus total scattered run, manifest,
+	// and log headroom strictly below topChunk.
+	runNeed := mergeRunNeed(pick.inputs)
+	mneed := m.manifestNeed()
+	total := runNeed + mneed + tailLogHeadroom
+	if !m.table.hasFreeRunBelow(mneed, topChunk) || m.table.countFreeBelow(total, topChunk) < total {
 		return mergePick{}, false
 	}
 	pick.topChunk = topChunk
@@ -238,21 +236,21 @@ func (s *scheduler) mergeStep(ctx context.Context) error {
 		return nil
 	}
 
-	// Reserve the output chunks and the manifest's. A tail-evacuation merge
-	// reserves strictly below topChunk so fragmented free space never extends
-	// the file.
+	// Reserve the output chunks (scattered) and the manifest's (contiguous).
+	// A tail-evacuation merge reserves strictly below topChunk so fragmented
+	// free space never extends the file.
 	need := mergeRunNeed(pick.inputs)
 	mneed := st.manifestNeed()
 	var reserved []uint64
 	var err error
 	if pick.topChunk != 0 {
 		var ok bool
-		reserved, ok, err = db.w.reserveBelow(ctx, need+mneed, pick.topChunk, tailLogHeadroom, chunkRun)
+		reserved, ok, err = db.w.reserveRunAndManifestBelow(ctx, need, mneed, pick.topChunk, tailLogHeadroom, chunkRun)
 		if err != nil || !ok {
 			return err
 		}
 	} else {
-		reserved, err = db.w.reserve(ctx, need+mneed)
+		reserved, err = db.w.reserveRunAndManifest(ctx, need, mneed)
 		if err != nil {
 			return err
 		}
