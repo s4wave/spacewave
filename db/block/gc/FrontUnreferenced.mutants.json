@@ -43,8 +43,38 @@
   },
   {
     "name": "pop ignores born block",
-    "replace": [["~s.born \\/ Skip = \"pop-born\"", "TRUE"]],
+    "replace": [["s.kind # \"born\" \\/ Skip = \"pop-born\"", "TRUE"]],
+    "expect": "NoUnsafePop",
+    "config": "FrontUnreferenced.cfg"
+  },
+  {
+    "name": "Land on hole does not clear scan mark",
+    "replace": [["!.claim = @ \\cup {l}, !.heldOnly = @ \\ {l},\n                      !.mark = IF s.front /\\ Skip # \"land-hole-mark\" THEN \"none\" ELSE @", "!.claim = @ \\cup {l}, !.heldOnly = @ \\ {l},\n                      !.mark = @"]],
+    "expect": "NoUnsafePop",
+    "config": "FrontUnreferenced.cfg"
+  },
+  {
+    "name": "Land on listless does not clear scan mark",
+    "replace": [["!.claim = @ \\cup {l}, !.heldOnly = @ \\ {l},\n                      !.front = TRUE, !.unmarked = TRUE, !.foreign = FALSE,\n                      !.mark = IF Skip = \"land-listless-mark\" THEN @ ELSE \"none\"", "!.claim = @ \\cup {l}, !.heldOnly = @ \\ {l},\n                      !.front = TRUE, !.unmarked = TRUE, !.foreign = FALSE,\n                      !.mark = @"]],
+    "expect": "FrontComplete",
+    "config": "FrontUnreferenced.cfg"
+  },
+  {
+    "name": "popping listless skips kindUnmarked",
+    "replace": [["IF Skip = \"pop-listless-unmarked\" THEN @ ELSE TRUE", "@"]],
+    "expect": "ListlessTracked",
+    "config": "FrontUnreferenced.cfg"
+  },
+  {
+    "name": "pop converts hole or listless to kindForeign",
+    "replace": [["s.kind = \"absent\" \\/ Skip = \"pop-foreign-kind\"", "TRUE"]],
     "expect": "ForeignOnlyWhenUnwalked",
+    "config": "FrontUnreferenced.cfg"
+  },
+  {
+    "name": "birth does not clear kindUnmarked",
+    "replace": [["IF Skip = \"birth-unmarked\" THEN @ ELSE FALSE", "@"]],
+    "expect": "BornNotUnmarked",
     "config": "FrontUnreferenced.cfg"
   }
 ]

@@ -198,7 +198,17 @@ func (r *Records) PromotePeerMissing(ctx context.Context, ref *block.BlockRef) e
 		return ErrNotHole
 	}
 
-	// Delete the peer-missing record and record the hole atomically.
+	// Clear any in-progress unrefScan mark on kindFront if present, delete
+	// the peer-missing record, and record the hole atomically.
+	fronted, err := r.tx.Exists(ctx, r.key(kindFront, key))
+	if err != nil {
+		return err
+	}
+	if fronted {
+		if err := r.tx.Set(ctx, r.key(kindFront, key), nil); err != nil {
+			return err
+		}
+	}
 	if err := r.tx.Delete(ctx, r.key(kindPeer, key)); err != nil {
 		return err
 	}
@@ -519,8 +529,16 @@ func (r *Records) holdEdges(
 
 		// Apply state-specific transitions.
 		switch info.state {
-		case childMarked, childWrittenOff, childPeerHeld, childPeerMissing:
+		case childMarked, childWrittenOff:
 			// Holder up alone suffices.
+		case childPeerHeld, childPeerMissing:
+			// Clear any in-progress unrefScan mark on kindFront if present so a
+			// concurrent PromotePeerMissing cannot race with an unreferenced pop.
+			if info.hasFront {
+				if err := r.tx.Set(ctx, r.key(kindFront, m.key), nil); err != nil {
+					return nil, nil, err
+				}
+			}
 		case childUnverified:
 			if gen == Generation_GENERATION_OPEN {
 				if err := r.addFront(ctx, m.key); err != nil {
@@ -537,6 +555,13 @@ func (r *Records) holdEdges(
 				}
 			}
 		case childHole, childRecovered:
+			// Clear any in-progress unrefScan mark on the hole's front key so a
+			// concurrent scan cannot forget a hole this Land just referenced.
+			if info.hasFront {
+				if err := r.tx.Set(ctx, r.key(kindFront, m.key), nil); err != nil {
+					return nil, nil, err
+				}
+			}
 			if err := r.putHoleNamer(ctx, m.key, parentKey); err != nil {
 				return nil, nil, err
 			}

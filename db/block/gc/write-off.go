@@ -123,18 +123,12 @@ func checkWriteOffHeld(ctx context.Context, rec *Records, refs []*block.BlockRef
 		if bytes.Equal(val, holeWrittenOff) {
 			continue
 		}
-		err = rec.scan(ctx, rec.key(kindHoleNamer, key), nil, func(parentKey []byte, _ func() ([]byte, error)) (bool, error) {
-			listVal, exists, err := rec.tx.Get(ctx, rec.key(kindChildren, parentKey))
-			if err != nil {
-				return false, err
-			}
-			if exists && listMarked(listVal) && containsChildren(listKeys(listVal), key) {
-				return false, errors.Wrap(ErrHoleOwed, ref.MarshalString())
-			}
-			return true, nil
-		})
+		live, _, err := rec.liveHoleNamers(ctx, key, false)
 		if err != nil {
 			return err
+		}
+		if live {
+			return errors.Wrap(ErrHoleOwed, ref.MarshalString())
 		}
 	}
 	return nil

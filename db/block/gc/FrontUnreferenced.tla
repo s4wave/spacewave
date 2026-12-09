@@ -20,7 +20,9 @@
 \* page, the unpark of a released parent, and a readoption, which gives
 \* every released list its holds back.
 \*
-\* The model follows one such block. Lists are the roots and the lists
+\* The model follows one such block, whose storage state is absent (unborn),
+\* hole (recorded kindHole, absent), listless (stored bytes without a child
+\* list), or born (stored with a child list). Lists are the roots and the lists
 \* that can reference it. A list in holds is stored and holds its children.
 \* One in kept is parked and its park still holds them, and one in parked is
 \* stored and its park released them. A list in neither is not stored, or
@@ -31,12 +33,16 @@
 \* without them.
 \*
 \* A list in claim holds by a writer's own claim: a Land stored it from
-\* content, or put again a released parent and kept its marked list. Such a
-\* Land pushes no absent child, with or without the scan, so the front
-\* never promised an entry for it. The invariants below therefore speak of
-\* the other holders, the old ones. A claimed parent the scan reads keeps
-\* the entry. One that lands behind the scan's position does not, and the
-\* state after that pop is the one a Land after the pop reaches.
+\* content, or put again a released parent and kept its marked list. For an
+\* unborn absent block, such a Land pushes no absent child, with or without
+\* the scan, so the front never promised an entry for it; the invariants below
+\* therefore speak of Old(s) for absent blocks. For a recorded hole, Land
+\* writes kindHoleNamer and clears any scan mark, so a hole is never forgotten
+\* while any holding list (claimed or old) names it. For a listless stored
+\* block, format 13 Land (holdEdges) pushes the block onto the front and adds
+\* it to kindUnmarked, so every holding list (claimed or old) keeps it on the
+\* front, and popping an unreferenced listless block records it in kindUnmarked
+\* so the sweep deletes its orphaned bytes after the flip.
 \*
 \* A second collector on the same store is modeled by its mark alone. Its
 \* own pop obeys the same rules, so from here it only takes the entry away.
@@ -53,6 +59,9 @@ WalkOld(t) == ((t.holds \cup t.kept) \ t.heldOnly) \ t.claim
 \* All old holders (walk or held-only).
 Old(t) == (t.holds \cup t.kept) \ t.claim
 
+\* All live holding lists (old or claimed).
+LiveHolders(t) == t.holds \cup t.kept
+
 TypeOK ==
   /\ s.holds \subseteq Lists
   /\ s.kept \subseteq Lists
@@ -61,8 +70,9 @@ TypeOK ==
   /\ s.holds \cap s.kept = {}
   /\ (s.holds \cup s.kept) \cap s.parked = {}
   /\ s.claim \subseteq s.holds \cup s.kept
-  /\ s.born \in BOOLEAN
+  /\ s.kind \in {"absent", "hole", "listless", "born"}
   /\ s.front \in BOOLEAN
+  /\ s.unmarked \in BOOLEAN
   /\ s.foreign \in BOOLEAN
   /\ s.mark \in {"none", "mine", "other"}
   /\ s.pc \in {"idle", "scan", "done"}
@@ -72,10 +82,11 @@ TypeOK ==
   /\ s.unsafe \in BOOLEAN
 
 Init ==
-  s = [holds |-> {}, kept |-> {}, parked |-> {}, heldOnly |-> {}, claim |-> {},
-       born |-> FALSE, front |-> FALSE, foreign |-> FALSE, mark |-> "none",
-       pc |-> "idle", seen |-> {}, walkHit |-> FALSE, heldHit |-> FALSE,
-       unsafe |-> FALSE]
+  \E kind \in {"absent", "hole", "listless"}:
+    s = [holds |-> {}, kept |-> {}, parked |-> {}, heldOnly |-> {}, claim |-> {},
+         kind |-> kind, front |-> (kind # "absent"), unmarked |-> FALSE,
+         foreign |-> FALSE, mark |-> "none", pc |-> "idle", seen |-> {},
+         walkHit |-> FALSE, heldHit |-> FALSE, unsafe |-> FALSE]
 
 \* Records.addFront writes the front key with an empty value, which
 \* deletes any mark, and on format 13 a walk edge clears kindForeign.
@@ -97,23 +108,51 @@ DemoteHeld(l) ==
   /\ l \in s.holds \ s.heldOnly
   /\ s' = [s EXCEPT !.heldOnly = @ \cup {l}]
 
-\* A format 12 Land stores a parent from content without pushing an absent
-\* child (claim), or a format 13 held-only Land stores a held-only parent.
+\* A format 12/13 Land stores a parent from content naming the block as a walk
+\* child:
+\*  - absent: claim without pushing to front;
+\*  - hole: records kindHoleNamer and clears any front scan mark;
+\*  - listless: pushes to front (clearing any scan mark) and enters kindUnmarked;
+\*  - born: ordinary holder.
 Land(l) ==
   /\ l \notin s.holds \cup s.kept
-  /\ s' = [s EXCEPT !.parked = @ \ {l}, !.holds = @ \cup {l},
-                    !.claim = @ \cup {l}, !.heldOnly = @ \ {l}]
+  /\ CASE s.kind = "listless" ->
+       s' = [s EXCEPT !.parked = @ \ {l}, !.holds = @ \cup {l},
+                      !.claim = @ \cup {l}, !.heldOnly = @ \ {l},
+                      !.front = TRUE, !.unmarked = TRUE, !.foreign = FALSE,
+                      !.mark = IF Skip = "land-listless-mark" THEN @ ELSE "none"]
+     [] s.kind = "hole" ->
+       s' = [s EXCEPT !.parked = @ \ {l}, !.holds = @ \cup {l},
+                      !.claim = @ \cup {l}, !.heldOnly = @ \ {l},
+                      !.mark = IF s.front /\ Skip # "land-hole-mark" THEN "none" ELSE @]
+     [] OTHER ->
+       s' = [s EXCEPT !.parked = @ \ {l}, !.holds = @ \cup {l},
+                      !.claim = @ \cup {l}, !.heldOnly = @ \ {l}]
 
-\* A format 13 held-only Land names the absent block via Held edge only:
-\* sets kindForeign unless the block is already on the front or born.
-\* When already on the front, it clears any scan mark so a concurrent
-\* unreferenced scan cannot pop the front without writing kindForeign.
+\* A format 13 held-only Land names the block via Held edge only:
+\*  - absent: sets kindForeign unless already on front, and clears any scan mark;
+\*  - hole: records kindHoleNamer and clears any scan mark (never kindForeign);
+\*  - listless: pushes to front (clearing any scan mark) and enters kindUnmarked;
+\*  - born: ordinary held-only edge.
 LandHeld(l) ==
   /\ l \notin s.holds \cup s.kept
-  /\ s' = [s EXCEPT !.parked = @ \ {l}, !.holds = @ \cup {l},
-                    !.heldOnly = @ \cup {l},
-                    !.mark = IF s.front /\ Skip # "land-held-mark" THEN "none" ELSE @,
-                    !.foreign = IF ~s.born /\ ~s.front THEN TRUE ELSE @]
+  /\ CASE s.kind = "listless" ->
+       s' = [s EXCEPT !.parked = @ \ {l}, !.holds = @ \cup {l},
+                      !.heldOnly = @ \cup {l},
+                      !.front = TRUE, !.unmarked = TRUE, !.foreign = FALSE,
+                      !.mark = IF Skip = "land-listless-mark" THEN @ ELSE "none"]
+     [] s.kind = "hole" ->
+       s' = [s EXCEPT !.parked = @ \ {l}, !.holds = @ \cup {l},
+                      !.heldOnly = @ \cup {l},
+                      !.mark = IF s.front /\ Skip # "land-hole-mark" THEN "none" ELSE @]
+     [] s.kind = "absent" ->
+       s' = [s EXCEPT !.parked = @ \ {l}, !.holds = @ \cup {l},
+                      !.heldOnly = @ \cup {l},
+                      !.mark = IF s.front /\ Skip # "land-held-mark" THEN "none" ELSE @,
+                      !.foreign = IF ~s.front THEN TRUE ELSE @]
+     [] OTHER ->
+       s' = [s EXCEPT !.parked = @ \ {l}, !.holds = @ \cup {l},
+                      !.heldOnly = @ \cup {l}]
 
 \* The free parks a list at zero, and its park still holds its children.
 Park(l) ==
@@ -146,17 +185,22 @@ Sweep(l) ==
   /\ l \in s.parked
   /\ s' = [s EXCEPT !.parked = @ \ {l}, !.heldOnly = @ \ {l}]
 
-\* A put stores the block and revokes any kindForeign record in the same tx.
+\* A put stores the block with a list (birth or hole refill) and revokes any
+\* kindForeign and kindUnmarked records in the same tx.
 Birth ==
-  /\ ~s.born
-  /\ s' = [s EXCEPT !.born = TRUE,
+  /\ s.kind # "born"
+  /\ s' = [s EXCEPT !.kind = "born",
+                    !.unmarked = IF Skip = "birth-unmarked" THEN @ ELSE FALSE,
+                    !.front = IF s.kind = "hole" THEN FALSE ELSE @,
+                    !.mark = IF s.kind = "hole" THEN "none" ELSE @,
                     !.foreign = IF Skip = "birth-foreign" THEN @ ELSE FALSE]
 
-\* The walk decodes the stored block, which takes its entry off the front
-\* and pushes its children.
+\* The walk decodes a stored block (born or listless), which takes its entry
+\* off the front, clears kindUnmarked, and writes its marked list.
 Decode ==
-  /\ s.born /\ s.front
-  /\ s' = [s EXCEPT !.front = FALSE, !.mark = "none"]
+  /\ s.kind \in {"born", "listless"} /\ s.front
+  /\ s' = [s EXCEPT !.kind = "born", !.front = FALSE, !.mark = "none",
+                    !.unmarked = FALSE]
 
 \* The collector marks the entry with its token and starts a scan.
 Mark ==
@@ -184,23 +228,41 @@ Finish ==
   /\ s.seen = Lists \/ Skip = "scan-short"
   /\ s' = [s EXCEPT !.pc = "done"]
 
-\* The pop rechecks, in its transaction, the entry, its own mark and that
-\* the block is still not stored. If no walk namer exists:
-\*  - with no held-only namer either, pop as unreferenced;
-\*  - with only held-only namers, pop and convert to kindForeign.
+\* The pop rechecks, in its transaction, the entry, its own mark, and the
+\* block's storage state:
+\*  - no walk or held-only namer:
+\*      absent   -> pop front;
+\*      hole     -> forget hole and pop front (only when no live namer exists);
+\*      listless -> record kindUnmarked and pop front so sweep deletes bytes;
+\*  - only held-only namers:
+\*      absent   -> pop front and convert to kindForeign;
+\*      hole/listless -> keep on front (never convert to kindForeign).
 Pop ==
   /\ s.pc = "done"
   /\ IF /\ ~s.walkHit /\ s.front
         /\ \/ s.mark = "mine"
            \/ Skip = "pop-token" /\ s.mark = "other"
            \/ Skip = "pop-mark"
-        /\ ~s.born \/ Skip = "pop-born"
+        /\ s.kind # "born" \/ Skip = "pop-born"
      THEN IF ~s.heldHit
-          THEN s' = [s EXCEPT !.pc = "idle", !.front = FALSE, !.mark = "none",
-                              !.unsafe = Old(s) # {} \/ s.born]
-          ELSE s' = [s EXCEPT !.pc = "idle", !.front = FALSE, !.mark = "none",
-                              !.foreign = TRUE,
-                              !.unsafe = WalkOld(s) # {} \/ s.born]
+          THEN CASE s.kind = "absent" ->
+                 s' = [s EXCEPT !.pc = "idle", !.front = FALSE, !.mark = "none",
+                                !.unsafe = Old(s) # {}]
+               [] s.kind = "hole" ->
+                 s' = [s EXCEPT !.pc = "idle", !.kind = "absent", !.front = FALSE,
+                                !.mark = "none", !.unsafe = LiveHolders(s) # {}]
+               [] s.kind = "listless" ->
+                 s' = [s EXCEPT !.pc = "idle", !.front = FALSE, !.mark = "none",
+                                !.unmarked = IF Skip = "pop-listless-unmarked" THEN @ ELSE TRUE,
+                                !.unsafe = LiveHolders(s) # {}]
+               [] OTHER ->
+                 s' = [s EXCEPT !.pc = "idle", !.front = FALSE, !.mark = "none",
+                                !.unsafe = TRUE]
+          ELSE IF s.kind = "absent" \/ Skip = "pop-foreign-kind"
+               THEN s' = [s EXCEPT !.pc = "idle", !.front = FALSE, !.mark = "none",
+                                   !.foreign = TRUE,
+                                   !.unsafe = WalkOld(s) # {} \/ s.kind # "absent"]
+               ELSE s' = [s EXCEPT !.pc = "idle"]
      ELSE s' = [s EXCEPT !.pc = "idle"]
 
 \* A restart drops the scan the collector kept in memory.
@@ -215,15 +277,22 @@ Next ==
 
 Spec == Init /\ [][Next]_s
 
-\* An old walk holder references the block only while the block is on the
-\* front, until the block is stored.
-FrontComplete == (~s.born /\ WalkOld(s) # {}) => s.front
+\* An old walk holder references an absent block only while on the front, and
+\* any live holder references a listless stored block only while on the front.
+FrontComplete ==
+  /\ (s.kind = "absent" /\ WalkOld(s) # {}) => s.front
+  /\ (s.kind = "listless" /\ LiveHolders(s) # {}) => s.front
 
-\* kindForeign never coexists with a born block or an old walk holder.
-ForeignOnlyWhenUnwalked == s.foreign => (~s.born /\ WalkOld(s) = {})
+\* kindForeign never coexists with a born/hole/listless block or old walk holder.
+ForeignOnlyWhenUnwalked == s.foreign => (s.kind = "absent" /\ WalkOld(s) = {})
 
-\* No pop or Foreign conversion runs while an old walk holder references the
-\* block, or once the block is stored and the walk owes it a decode.
+\* Every popped listless stored block is tracked in kindUnmarked for sweep.
+ListlessTracked == (s.kind = "listless" /\ ~s.front) => s.unmarked
+
+\* A born block is never left in kindUnmarked (else sweep deletes a live block).
+BornNotUnmarked == (s.kind = "born") => ~s.unmarked
+
+\* No pop or Foreign conversion runs while a required holder remains or on a born block.
 NoUnsafePop == ~s.unsafe
 
 ====

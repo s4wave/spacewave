@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/binary"
+	"errors"
 	"slices"
 
 	"github.com/s4wave/spacewave/db/block"
@@ -45,6 +47,8 @@ const (
 	unrefMarking
 	// unrefRoots reads the named roots.
 	unrefRoots
+	// unrefDowns reads the unnetted down pages within Grace.
+	unrefDowns
 	// unrefLists reads the stored child lists.
 	unrefLists
 	// unrefPopping pops the candidates no holder references.
@@ -170,31 +174,80 @@ func (c *Collector) wakeUnreferenced(key []byte) {
 	delete(c.unref.held, string(key))
 }
 
-// unbornAtOne reports whether the block at key reads as the reference scan
-// requires of a candidate: one holder, neither a child list nor a hole
-// record, and no stored bytes.
-//
-// Cost: one count read, and for a block at one a list read, one or two hole
-// reads and an existence read of the bytes.
-func (r *Records) unbornAtOne(ctx context.Context, blocks block.StoreOps, key []byte) (bool, error) {
-	holders, _, err := r.holders(ctx, key)
-	if err != nil || holders != 1 {
-		return false, err
-	}
-	return r.unborn(ctx, blocks, key)
-}
+// unrefCandidate classifies an unlisted front block eligible for unrefScan.
+type unrefCandidate uint8
 
-// unbornAbsent reports whether the store holds neither a child list, a hole
-// record, a pending record (on format 13), nor bytes for the block at key.
-func (r *Records) unbornAbsent(ctx context.Context, blocks block.StoreOps, key []byte) (bool, error) {
-	// Refuse a pending block on format 13, which belongs to an active writer.
+const (
+	// unrefInvalid means the block is listed, pending, or otherwise ineligible.
+	unrefInvalid unrefCandidate = iota
+	// unrefAbsent is an unlisted, absent, non-hole, non-pending block: at one
+	// holder with no namer it pops; on format 13 (heldDone) with only held-only
+	// namers it converts to kindForeign at any holder count.
+	unrefAbsent
+	// unrefHole is an unlisted, absent, non-pending recorded hole at one holder
+	// on format 13 (heldDone): with no namer and no live hole namer, it is
+	// forgotten (kindHole, kindHoleNamer, kindFront deleted).
+	unrefHole
+	// unrefListless is an unlisted, stored, non-hole, non-pending block at one
+	// holder: with no namer it enters kindUnmarked (so Sweep deletes its bytes)
+	// and pops kindFront.
+	unrefListless
+)
+
+// classifyUnrefCandidate classifies an unlisted front block for unrefScan.
+// Listed or pending blocks return unrefInvalid in one or two point reads.
+func (r *Records) classifyUnrefCandidate(ctx context.Context, blocks block.StoreOps, key []byte, heldDone bool) (unrefCandidate, uint64, error) {
+	// Reject listed blocks and format 13 pending blocks.
+	listed, err := r.listed(ctx, key)
+	if err != nil || listed {
+		return unrefInvalid, 0, err
+	}
 	if r.heldFormat {
 		pending, err := r.tx.Exists(ctx, r.key(kindPending, key))
 		if err != nil || pending {
-			return false, err
+			return unrefInvalid, 0, err
 		}
 	}
-	return r.unborn(ctx, blocks, key)
+
+	// Read holder count, hole record, and block existence.
+	holders, _, err := r.holders(ctx, key)
+	if err != nil {
+		return unrefInvalid, 0, err
+	}
+	var hole bool
+	if open, err := r.holesOpen(ctx); err != nil {
+		return unrefInvalid, 0, err
+	} else if open {
+		if hole, err = r.tx.Exists(ctx, r.key(kindHole, key)); err != nil {
+			return unrefInvalid, 0, err
+		}
+	}
+	ref, _, err := ParseBlockKey(key)
+	if err != nil {
+		return unrefInvalid, 0, err
+	}
+	stored, err := blocks.GetBlockExists(ctx, ref)
+	if err != nil {
+		return unrefInvalid, 0, err
+	}
+
+	// Classify by storage and hole state.
+	switch {
+	case stored:
+		if hole || holders != 1 {
+			return unrefInvalid, holders, nil
+		}
+		return unrefListless, holders, nil
+	case hole:
+		if !heldDone || holders != 1 {
+			return unrefInvalid, holders, nil
+		}
+		return unrefHole, holders, nil
+	case holders == 1 || heldDone:
+		return unrefAbsent, holders, nil
+	default:
+		return unrefInvalid, holders, nil
+	}
 }
 
 // unborn reports whether the store holds neither a child list, a hole
@@ -262,9 +315,9 @@ func (c *Collector) settleUnreferenced(ctx context.Context, state *LivenessState
 			}
 			u.phase, u.from = unrefRoots, nil
 
-		case unrefRoots, unrefLists:
-			// Read the roots, then the lists, until every candidate has a
-			// holder or the lists end.
+		case unrefRoots, unrefDowns, unrefLists:
+			// Read the roots, unnetted downs, then lists, until every candidate
+			// has a holder or the records end.
 			more, err := c.unrefRead(ctx, past, res)
 			if err != nil || more {
 				return more, err
@@ -273,6 +326,8 @@ func (c *Collector) settleUnreferenced(ctx context.Context, state *LivenessState
 			case u.left == 0:
 				return c.endUnreferenced(), nil
 			case u.phase == unrefRoots:
+				u.phase, u.from = unrefDowns, nil
+			case u.phase == unrefDowns:
 				u.phase, u.from = unrefLists, nil
 			default:
 				u.phase, u.at = unrefPopping, 0
@@ -341,8 +396,7 @@ func (c *Collector) unrefMarkSlice(ctx context.Context, rec *Records, blocks blo
 	}
 
 	// Mark each entry still on the front whose block is a valid candidate.
-	// Format 13 considers any absent block so held-only namers convert to
-	// Foreign; format 12 considers only unborn blocks at one holder.
+	heldDone := rec.HeldFormat() && state.GetHeldUpgrade().GetDone()
 	end := min(from+c.share(sliceRecords), len(u.keys))
 	for _, key := range u.keys[from:end] {
 		fronted, err := rec.tx.Exists(ctx, rec.key(kindFront, key))
@@ -350,14 +404,11 @@ func (c *Collector) unrefMarkSlice(ctx context.Context, rec *Records, blocks blo
 			return from, false, err
 		}
 		if fronted {
-			if rec.HeldFormat() {
-				fronted, err = rec.unbornAbsent(ctx, blocks, key)
-			} else {
-				fronted, err = rec.unbornAtOne(ctx, blocks, key)
-			}
+			cand, _, err := rec.classifyUnrefCandidate(ctx, blocks, key, heldDone)
 			if err != nil {
 				return from, false, err
 			}
+			fronted = cand != unrefInvalid
 		}
 		if !fronted {
 			delete(u.cands, string(key))
@@ -378,8 +429,11 @@ func (c *Collector) unrefMarkSlice(ctx context.Context, rec *Records, blocks blo
 func (c *Collector) unrefRead(ctx context.Context, past func() bool, res *CollectResult) (bool, error) {
 	u := &c.unref
 	kind := kindChildren
-	if u.phase == unrefRoots {
+	switch u.phase {
+	case unrefRoots:
 		kind = kindRoot
+	case unrefDowns:
+		kind = kindDownLog
 	}
 	for {
 		// Read one snapshot's records after the position without write-slice
@@ -393,6 +447,13 @@ func (c *Collector) unrefRead(ctx context.Context, past func() bool, res *Collec
 			seek := u.from
 			if seek != nil {
 				seek = append(bytes.Clone(seek), 0)
+			} else if kind == kindDownLog {
+				// Start at the down cursor to skip netted, deleted down pages.
+				state, err := rec.GetState(ctx)
+				if err != nil {
+					return err
+				}
+				seek = binary.BigEndian.AppendUint64(nil, state.GetDownCursor())
 			}
 			return rec.scan(ctx, rec.key(kind), seek, func(key []byte, value func() ([]byte, error)) (bool, error) {
 				// Stop at the slice's budget, or once every candidate has a
@@ -406,10 +467,14 @@ func (c *Collector) unrefRead(ctx context.Context, past func() bool, res *Collec
 				if err != nil {
 					return false, err
 				}
-				if kind == kindRoot {
+				switch kind {
+				case kindRoot:
 					return true, u.readRoot(v)
+				case kindDownLog:
+					return true, u.readDown(v)
+				default:
+					return true, u.readList(ctx, rec, key, v)
 				}
-				return true, u.readList(ctx, rec, key, v)
 			})
 		})
 		if err != nil {
@@ -429,6 +494,18 @@ func (c *Collector) unrefRead(ctx context.Context, past func() bool, res *Collec
 			return false, err
 		}
 	}
+}
+
+// readDown notes every candidate referenced by an unnetted down page, keeping
+// blocks released within Grace on the front until their down nets.
+func (u *unrefScan) readDown(value []byte) error {
+	if len(value) < 8 {
+		return errors.New("liveness down page is malformed")
+	}
+	return eachKey(value[8:], func(child []byte) error {
+		u.hit(child)
+		return nil
+	})
 }
 
 // readRoot notes the candidate the root entry value holds. An attested root
@@ -534,13 +611,14 @@ func (c *Collector) unrefPopSlice(ctx context.Context, rec *Records, blocks bloc
 		return from, false, nil
 	}
 
-	// Pop each unreferenced candidate and, on format 13 after HeldUpgrade.Done,
-	// convert each held-only candidate to kindForeign.
+	// Pop each unreferenced candidate (absent, format-13 unreferenced hole, or
+	// listless stored block into kindUnmarked) and, on format 13 after
+	// HeldUpgrade.Done, convert each absent held-only candidate to kindForeign.
 	heldDone := rec.HeldFormat() && state.GetHeldUpgrade().GetDone()
 	end := min(from+c.share(sliceRecords), len(u.keys))
 	for _, key := range u.keys[from:end] {
 		st, ok := u.cands[string(key)]
-		if !ok || st == unrefWalk || (st == unrefHeldOnly && !heldDone) {
+		if !ok || st == unrefWalk {
 			continue
 		}
 		mark, fronted, err := rec.tx.Get(ctx, rec.key(kindFront, key))
@@ -554,12 +632,19 @@ func (c *Collector) unrefPopSlice(ctx context.Context, rec *Records, blocks bloc
 			u.missed = true
 			continue
 		}
+		cand, holders, err := rec.classifyUnrefCandidate(ctx, blocks, key, heldDone)
+		if err != nil {
+			return from, false, err
+		}
 		if st == unrefHeldOnly {
-			absent, err := rec.unbornAbsent(ctx, blocks, key)
-			if err != nil {
-				return from, false, err
-			}
-			if !absent {
+			if !heldDone || cand != unrefAbsent {
+				// Once HeldUpgrade is done, remember kept held-only candidates
+				// (holes, listless stored blocks) so scanFront does not
+				// re-offer them in a tight loop until a down releases their
+				// remaining holders.
+				if heldDone && cand != unrefInvalid {
+					u.cands[string(key)] = unrefWalk
+				}
 				continue
 			}
 			if err := rec.tx.Set(ctx, rec.key(kindForeign, key), nil); err != nil {
@@ -572,18 +657,50 @@ func (c *Collector) unrefPopSlice(ctx context.Context, rec *Records, blocks bloc
 			res.ForeignConverted++
 			continue
 		}
-		unborn, err := rec.unbornAtOne(ctx, blocks, key)
-		if err != nil {
-			return from, false, err
-		}
-		if !unborn {
+		if holders != 1 {
 			continue
 		}
-		if err := rec.tx.Delete(ctx, rec.key(kindFront, key)); err != nil {
-			return from, false, err
+		switch cand {
+		case unrefAbsent:
+			if err := rec.tx.Delete(ctx, rec.key(kindFront, key)); err != nil {
+				return from, false, err
+			}
+			res.Popped++
+			res.Unreferenced++
+		case unrefHole:
+			// Recheck live (non-released) hole namers in this transaction
+			// before forgetting an unreferenced recorded hole.
+			live, _, err := rec.liveHoleNamers(ctx, key, true)
+			if err != nil {
+				return from, false, err
+			}
+			if live {
+				u.missed = true
+				continue
+			}
+			if err := rec.tx.Delete(ctx, rec.key(kindHole, key)); err != nil {
+				return from, false, err
+			}
+			if err := rec.deleteHoleNamers(ctx, key); err != nil {
+				return from, false, err
+			}
+			if err := rec.tx.Delete(ctx, rec.key(kindFront, key)); err != nil {
+				return from, false, err
+			}
+			res.Popped++
+			res.Unreferenced++
+		case unrefListless:
+			// Enter the unreferenced listless stored block in kindUnmarked so
+			// Sweep deletes its orphaned bytes after the flip, then pop front.
+			if err := rec.tx.Set(ctx, rec.key(kindUnmarked, key), nil); err != nil {
+				return from, false, err
+			}
+			if err := rec.tx.Delete(ctx, rec.key(kindFront, key)); err != nil {
+				return from, false, err
+			}
+			res.Popped++
+			res.Unreferenced++
 		}
-		res.Popped++
-		res.Unreferenced++
 	}
 	return end, end < len(u.keys), nil
 }

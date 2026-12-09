@@ -893,5 +893,334 @@ func TestVerifyEdgesAsDemotesHeldAndWritesHoleNamer(t *testing.T) {
 	}
 }
 
+// TestUnrefForgetsHoleAndSweepsListless verifies that while a live parent
+// (walk or held-only) holds a recorded hole or a listless stored block,
+// unrefScan keeps both on the front and never converts either to kindForeign;
+// once every parent is released, WriteOffHoles still refuses ErrHoleOwed
+// while unrefScan forgets unreferenced holes and records listless stored
+// blocks in kindUnmarked, and the flip + sweep deletes the orphaned bytes and
+// settles.
+func TestUnrefForgetsHoleAndSweepsListless(t *testing.T) {
+	ctx := t.Context()
+	st := newHeldTestStore()
+
+	// Build parent blocks, two holes, and two listless stored blocks.
+	parentBytes := []byte("unref-parent")
+	parent, err := block.BuildBlockRef(parentBytes, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	heldParentBytes := []byte("unref-held-parent")
+	heldParent, err := block.BuildBlockRef(heldParentBytes, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hole, err := block.BuildBlockRef([]byte("unref-hole"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	woHole, err := block.BuildBlockRef([]byte("unref-writeoff-hole"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listlessBytes := []byte("unref-listless-stored")
+	listless, err := block.BuildBlockRef(listlessBytes, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	heldListlessBytes := []byte("unref-held-listless-stored")
+	heldListless, err := block.BuildBlockRef(heldListlessBytes, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pkey, hpkey := BlockKey(parent), BlockKey(heldParent)
+	hkey, wokey := BlockKey(hole), BlockKey(woHole)
+	lkey, hlkey := BlockKey(listless), BlockKey(heldListless)
+
+	// Seed an adopted format 13 Open Volume with HeldUpgrade.Done and runComplete,
+	// storing bytes for parents and listless blocks (leaving listless blocks without kindChildren).
+	err = st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		if _, err := blocks.PutBlockBatch(ctx, []*block.PutBatchEntry{
+			{Ref: parent, Data: parentBytes},
+			{Ref: heldParent, Data: heldParentBytes},
+			{Ref: listless, Data: listlessBytes},
+			{Ref: heldListless, Data: heldListlessBytes},
+		}); err != nil {
+			return err
+		}
+		state := &LivenessState{
+			Adoption:                   Adoption_ADOPTION_ADOPTED,
+			AdoptAtUnixMilli:           time.Now().Add(-time.Hour).UnixMilli(),
+			Generation:                 Generation_GENERATION_OPEN,
+			GenerationVerifierRevision: ListVerifierRevision,
+			HeldUpgrade:                &HeldUpgrade{Done: true, Generation: Generation_GENERATION_OPEN},
+		}
+		if err := rec.SetState(ctx, state); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindUnmarked, runComplete), listMark); err != nil {
+			return err
+		}
+		if err := rec.PutChildren(ctx, parent, []*block.BlockRef{hole, woHole, listless}); err != nil {
+			return err
+		}
+		if err := rec.putHoleNamer(ctx, hkey, pkey); err != nil {
+			return err
+		}
+		if err := rec.putHoleNamer(ctx, wokey, pkey); err != nil {
+			return err
+		}
+		// heldParent names heldListless only via kindHeld.
+		if err := rec.tx.Set(ctx, rec.key(kindHeld, hpkey), EncodeChildren([]*block.BlockRef{heldListless})); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindChildren, hpkey), append(bytes.Clone(listMarkHeld), EncodeChildren([]*block.BlockRef{heldListless})...)); err != nil {
+			return err
+		}
+		if err := rec.SetRoot(ctx, "b", "r1", heldRootEntry(pkey, "")); err != nil {
+			return err
+		}
+		if err := rec.SetRoot(ctx, "b", "r2", heldRootEntry(hpkey, "")); err != nil {
+			return err
+		}
+		for _, k := range [][]byte{hkey, wokey} {
+			if err := rec.addHole(ctx, k); err != nil {
+				return err
+			}
+			if err := rec.addFront(ctx, k); err != nil {
+				return err
+			}
+		}
+		for _, k := range [][]byte{lkey, hlkey} {
+			if err := rec.addFront(ctx, k); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// While both parents are live, Collect keeps all holes and listless blocks
+	// on the front, writes no kindForeign, and WriteOffHoles refuses ErrHoleOwed.
+	col := NewCollector(st, CollectorOptions{Frees: true, Grace: time.Millisecond})
+	for range 10 {
+		res, err := col.Collect(ctx)
+		if err != nil {
+			t.Fatalf("live Collect: %v", err)
+		}
+		if res.Flipped || res.ForeignConverted != 0 {
+			t.Fatalf("live Collect unexpected flip=%v foreign=%d", res.Flipped, res.ForeignConverted)
+		}
+		if !res.More {
+			break
+		}
+	}
+	if _, err := WriteOffHoles(ctx, st, []*block.BlockRef{woHole}); !errors.Is(err, ErrHoleOwed) {
+		t.Fatalf("live WriteOffHoles = %v, want ErrHoleOwed", err)
+	}
+	err = st.View(ctx, func(rec *Records) error {
+		for _, k := range [][]byte{hkey, wokey, lkey, hlkey} {
+			if has, err := rec.tx.Exists(ctx, rec.key(kindFront, k)); err != nil || !has {
+				t.Fatalf("expected front kept while live: has=%v err=%v", has, err)
+			}
+			if has, err := rec.tx.Exists(ctx, rec.key(kindForeign, k)); err != nil || has {
+				t.Fatalf("unexpected kindForeign for hole/listless: has=%v err=%v", has, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate parent parked and released (kindReleased) without deleting its
+	// marked kindChildren yet: WriteOffHoles on woHole MUST STILL refuse
+	// ErrHoleOwed (since holeWrittenOff permanently suppresses pushOwed even
+	// if parent is revived), while unrefScan safely forgets both unreferenced
+	// holes by deleting kindHole.
+	err = st.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		if err := rec.DeleteRoot(ctx, "b", "r1"); err != nil {
+			return err
+		}
+		if err := rec.DeleteRoot(ctx, "b", "r2"); err != nil {
+			return err
+		}
+		for _, pk := range [][]byte{pkey, hpkey} {
+			pref, _, err := ParseBlockKey(pk)
+			if err != nil {
+				return err
+			}
+			if err := rec.SetHolders(ctx, pref, 0, 1); err != nil {
+				return err
+			}
+			if err := rec.tx.Set(ctx, rec.releasedKey(1, pk), nil); err != nil {
+				return err
+			}
+			if err := rec.tx.Set(ctx, rec.key(kindUnmarked, pk), nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WriteOffHoles(ctx, st, []*block.BlockRef{woHole}); !errors.Is(err, ErrHoleOwed) {
+		t.Fatalf("WriteOffHoles with released marked parent = %v, want ErrHoleOwed", err)
+	}
+
+	// Now run a fresh Collector: unrefScan must forget both unreferenced holes
+	// (deleting kindHole, kindHoleNamer, and kindFront), move listless and
+	// heldListless into kindUnmarked, flip, sweep all orphaned bytes, and reach
+	// GENERATION_SETTLED.
+	col2 := NewCollector(st, CollectorOptions{Frees: true, Grace: time.Millisecond})
+	var settled bool
+	for range 20 {
+		res, err := col2.Collect(ctx)
+		if err != nil {
+			t.Fatalf("settle Collect: %v", err)
+		}
+		if res.Settled {
+			settled = true
+		}
+		if !res.More {
+			break
+		}
+	}
+	if !settled {
+		t.Fatalf("expected generation to flip, sweep, and settle")
+	}
+
+	// Verify both holes were forgotten, listless bytes were deleted, and generation is Settled.
+	err = st.View(ctx, func(rec *Records) error {
+		state, err := rec.GetState(ctx)
+		if err != nil {
+			return err
+		}
+		if state.GetGeneration() != Generation_GENERATION_SETTLED {
+			t.Fatalf("generation = %v, want GENERATION_SETTLED", state.GetGeneration())
+		}
+		for _, hk := range [][]byte{hkey, wokey} {
+			if has, err := rec.tx.Exists(ctx, rec.key(kindHole, hk)); err != nil || has {
+				t.Fatalf("expected unreferenced hole deleted: has=%v err=%v", has, err)
+			}
+			if has, err := rec.tx.Exists(ctx, rec.key(kindHoleNamer, hk, pkey)); err != nil || has {
+				t.Fatalf("expected hole namer deleted: has=%v err=%v", has, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = st.ViewBlocks(ctx, func(_ *Records, blocks block.StoreOps) error {
+		for _, ref := range []*block.BlockRef{listless, heldListless, parent, heldParent} {
+			if exists, err := blocks.GetBlockExists(ctx, ref); err != nil || exists {
+				t.Fatalf("expected block %s swept: exists=%v err=%v", ref.MarshalString(), exists, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestUnrefListlessBirthBeforeFlipSurvivesSweep verifies that if an
+// unreferenced listless stored block is popped into kindUnmarked while Open and
+// then born from content via Land before the flip, Land clears kindUnmarked so
+// the subsequent flip + sweep does not delete the newly-live block.
+func TestUnrefListlessBirthBeforeFlipSurvivesSweep(t *testing.T) {
+	ctx := t.Context()
+	st := newHeldTestStore()
+
+	data := []byte("listless-reborn-before-flip")
+	ref, err := block.BuildBlockRef(data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := BlockKey(ref)
+
+	// Seed an adopted format 13 Open Volume with a listless stored block on the front.
+	err = st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		if _, err := blocks.PutBlockBatch(ctx, []*block.PutBatchEntry{{Ref: ref, Data: data}}); err != nil {
+			return err
+		}
+		state := &LivenessState{
+			Adoption:                   Adoption_ADOPTION_ADOPTED,
+			AdoptAtUnixMilli:           time.Now().Add(-time.Hour).UnixMilli(),
+			Generation:                 Generation_GENERATION_OPEN,
+			GenerationVerifierRevision: ListVerifierRevision,
+			HeldUpgrade:                &HeldUpgrade{Done: true, Generation: Generation_GENERATION_OPEN},
+		}
+		if err := rec.SetState(ctx, state); err != nil {
+			return err
+		}
+		if err := rec.tx.Set(ctx, rec.key(kindUnmarked, runComplete), listMark); err != nil {
+			return err
+		}
+		return rec.addFront(ctx, key)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate unrefPopSlice having moved ref into kindUnmarked while Open
+	// (before flip), then Land stores ref from content under a live root.
+	err = st.Update(ctx, func(rec *Records, blocks block.StoreOps) error {
+		if err := rec.tx.Set(ctx, rec.key(kindUnmarked, key), nil); err != nil {
+			return err
+		}
+		if err := rec.tx.Delete(ctx, rec.key(kindFront, key)); err != nil {
+			return err
+		}
+		_, err := Land(ctx, rec, blocks, time.Now(),
+			[]*block.PutBatchEntry{{Ref: ref, Data: data, RefsKnown: true}},
+			PutHold{Mode: HeldOff},
+			BucketRoots{BucketID: "b", Roots: []block.NamedRoot{{Name: "live", Ref: ref}}},
+		)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Flip, sweep, and settle: the newly-born live block MUST survive.
+	col := NewCollector(st, CollectorOptions{Frees: true, Grace: time.Millisecond})
+	var settled bool
+	for range 20 {
+		res, err := col.Collect(ctx)
+		if err != nil {
+			t.Fatalf("Collect: %v", err)
+		}
+		if res.Settled {
+			settled = true
+		}
+		if !res.More {
+			break
+		}
+	}
+	if !settled {
+		t.Fatalf("expected generation to flip, sweep, and settle")
+	}
+	err = st.ViewBlocks(ctx, func(rec *Records, blocks block.StoreOps) error {
+		exists, err := blocks.GetBlockExists(ctx, ref)
+		if err != nil || !exists {
+			t.Fatalf("live block deleted by sweep: exists=%v err=%v", exists, err)
+		}
+		listed, err := rec.listed(ctx, key)
+		if err != nil || !listed {
+			t.Fatalf("live block child list deleted by sweep: listed=%v err=%v", listed, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 var _ Store = (*heldTestStore)(nil)
 var _ kvtx.Store = (*store_inmem.Store)(nil)

@@ -225,6 +225,10 @@ type Collector struct {
 	// frontAdoptAt is the adoption mark under which the current or last
 	// front scan started; a new adoption ends the idle.
 	frontAdoptAt int64
+	// frontHeldDone is whether HeldUpgrade.Done held when the current or last
+	// front scan started; completing the owe pass wakes the front and drops
+	// cached walk-referenced candidates.
+	frontHeldDone bool
 	// frontWoke reports an event since the current or last front scan
 	// started that may leave an unborn front block unreferenced, as
 	// frontIdle lists. It ends the idle.

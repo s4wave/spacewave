@@ -769,20 +769,23 @@ func (c *Collector) clearHoles(ctx context.Context) error {
 func (c *Collector) scanFront(ctx context.Context, state *LivenessState, past func() bool, res *CollectResult) (bool, error) {
 	// Skip an idle front no event woke.
 	cursor, adoptAt := state.GetUpCursor(), state.GetAdoptAtUnixMilli()
+	heldDone := state.GetHeldUpgrade().GetDone()
 	demoted := c.heldDemoted.Load()
-	woke := c.frontWoke || c.unbornPush.Load() || demoted || (c.frontWake != 0 && cursor >= c.frontWake)
+	woke := c.frontWoke || c.unbornPush.Load() || demoted || heldDone != c.frontHeldDone || (c.frontWake != 0 && cursor >= c.frontWake)
 	if c.frontIdle && !woke && adoptAt == c.frontAdoptAt {
 		return false, nil
 	}
 
 	// Start a scan at the head, from which each event counts again. A new
-	// adoption counted every holder and a held-edge demotion may turn a cached
-	// walk-referenced entry into Foreign, so both lapse unrefScan's cache.
+	// adoption counted every holder, completing HeldUpgrade enables format-13
+	// Foreign conversion and hole forgetting, and a held-edge demotion may
+	// turn a cached walk-referenced entry into Foreign, so all three lapse
+	// unrefScan's cache.
 	if c.frontIdle || c.front.key == nil {
-		if adoptAt != c.frontAdoptAt || demoted {
+		if adoptAt != c.frontAdoptAt || heldDone != c.frontHeldDone || demoted {
 			c.unref.forget()
 		}
-		c.frontIdle, c.frontWake, c.frontWoke, c.frontAdoptAt = false, 0, false, adoptAt
+		c.frontIdle, c.frontWake, c.frontWoke, c.frontAdoptAt, c.frontHeldDone = false, 0, false, adoptAt, heldDone
 		c.unbornPush.Store(false)
 		c.heldDemoted.Store(false)
 		c.front = frontPos{}
@@ -1213,12 +1216,13 @@ func (c *Collector) frontSlice(ctx context.Context, rec *Records, blocks block.S
 					c.unref.offer(key)
 				}
 			case frontHeld:
-				if rec.HeldFormat() && state.GetHeldUpgrade().GetDone() && !c.opts.KeepUnreferenced {
-					absent, err := rec.unbornAbsent(ctx, blocks, key)
+				if !c.opts.KeepUnreferenced {
+					heldDone := rec.HeldFormat() && state.GetHeldUpgrade().GetDone()
+					cand, _, err := rec.classifyUnrefCandidate(ctx, blocks, key, heldDone)
 					if err != nil {
 						return err
 					}
-					if absent {
+					if cand != unrefInvalid {
 						c.unref.offer(key)
 					}
 				}
@@ -1516,7 +1520,7 @@ func (c *Collector) dropRunSlice(ctx context.Context, rec *Records, res *Collect
 func (c *Collector) restartSettle() {
 	c.runFrom, c.sweepFrom, c.sweptRun, c.dropFrom = nil, nil, false, nil
 	c.seedRoot, c.seedDown, c.seededRoots, c.seeded = nil, 0, false, false
-	c.front, c.frontIdle, c.frontWake, c.frontWoke, c.frontAdoptAt = frontPos{}, false, 0, false, 0
+	c.front, c.frontIdle, c.frontWake, c.frontWoke, c.frontAdoptAt, c.frontHeldDone = frontPos{}, false, 0, false, 0, false
 	c.unref, c.requeueFrom, c.requeued = unrefScan{}, nil, false
 }
 

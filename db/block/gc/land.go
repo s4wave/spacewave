@@ -693,13 +693,16 @@ func (l *lander) putEntries(ctx context.Context, entries []*block.PutBatchEntry)
 		if err != nil {
 			return nil, err
 		}
-		// A block born from content while Open leaves the front, where a
-		// walk that found it absent pushed it: the walk skips a marked
-		// list, and the pop never proves a block its holders hold, so the
-		// entry would hold the flip for good. holdOutside pushed its
-		// unverified children.
+		// A block born from content while Open leaves the front and the
+		// unmarked run, where a walk, held edge, or unrefListless pop pushed
+		// it: its marked list is now current, so leaving kindUnmarked would
+		// let sweepSlice delete a live block after the flip.
 		if !b.copied && !b.keep && l.gen == Generation_GENERATION_OPEN {
-			if err := l.rec.tx.Delete(ctx, l.rec.key(kindFront, BlockKey(b.ref))); err != nil {
+			bkey := BlockKey(b.ref)
+			if err := l.rec.tx.Delete(ctx, l.rec.key(kindFront, bkey)); err != nil {
+				return nil, err
+			}
+			if err := l.rec.tx.Delete(ctx, l.rec.key(kindUnmarked, bkey)); err != nil {
 				return nil, err
 			}
 		}

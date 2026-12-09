@@ -1616,6 +1616,51 @@ func (r *Records) writeOffHole(ctx context.Context, key []byte) (bool, error) {
 	return true, r.tx.Set(ctx, r.key(kindHole, key), holeWrittenOff)
 }
 
+// liveHoleNamers scans kindHoleNamer/<key> and reports whether any marked child
+// list still names key, along with stale namer keys that no longer hold key.
+// When skipReleased is true (used only when forgetting an unreferenced hole,
+// which deletes kindHole rather than writing holeWrittenOff), a parked parent
+// whose park already released its children does not count as live. Malformed
+// child lists fail closed with errBadBlockKey.
+func (r *Records) liveHoleNamers(ctx context.Context, key []byte, skipReleased bool) (live bool, stale [][]byte, err error) {
+	prefix := r.key(kindHoleNamer, key)
+	err = r.scan(ctx, prefix, nil, func(parentKey []byte, _ func() ([]byte, error)) (bool, error) {
+		// Check whether parentKey still holds a marked list naming key.
+		listVal, exists, err := r.tx.Get(ctx, r.key(kindChildren, parentKey))
+		if err != nil {
+			return false, err
+		}
+		if exists && listMarked(listVal) {
+			named := false
+			if err := eachKey(listKeys(listVal), func(child []byte) error {
+				if bytes.Equal(child, key) {
+					named = true
+				}
+				return nil
+			}); err != nil {
+				return false, err
+			}
+			if named {
+				if !skipReleased {
+					live = true
+					return false, nil
+				}
+				_, _, released, err := r.parkState(ctx, parentKey)
+				if err != nil {
+					return false, err
+				}
+				if !released {
+					live = true
+					return false, nil
+				}
+			}
+		}
+		stale = append(stale, bytes.Clone(append(bytes.Clone(prefix), parentKey...)))
+		return true, nil
+	})
+	return live, stale, err
+}
+
 // writeOffHoleHeld performs the format 13 single-transaction write-off: it
 // requires HeldUpgrade.Done, reads every namer entry under kindHoleNamer/<key>,
 // refuses with ErrHoleOwed if any marked list still names key, drops stale
@@ -1631,23 +1676,15 @@ func (r *Records) writeOffHoleHeld(ctx context.Context, key []byte) (bool, error
 		return true, ErrHeldUpgradeIncomplete
 	}
 
-	// Inspect every namer entry for key; collect stale entries to delete.
-	prefix := r.key(kindHoleNamer, key)
-	var stale [][]byte
-	err = r.scan(ctx, prefix, nil, func(parentKey []byte, _ func() ([]byte, error)) (bool, error) {
-		// Refuse when the namer still exists, is marked, and names key.
-		listVal, exists, err := r.tx.Get(ctx, r.key(kindChildren, parentKey))
-		if err != nil {
-			return false, err
-		}
-		if exists && listMarked(listVal) && containsChildren(listKeys(listVal), key) {
-			return false, ErrHoleOwed
-		}
-		stale = append(stale, bytes.Clone(append(bytes.Clone(prefix), parentKey...)))
-		return true, nil
-	})
+	// Refuse if any marked list still names key (including parked/released
+	// parents, which may be revived before the flip while holeWrittenOff
+	// would permanently suppress pushOwed).
+	live, stale, err := r.liveHoleNamers(ctx, key, false)
 	if err != nil {
 		return true, err
+	}
+	if live {
+		return true, ErrHoleOwed
 	}
 
 	// Drop stale namer entries and any residual front key, then write off.
