@@ -909,3 +909,43 @@ func TestGenerationProofWriter(t *testing.T) {
 		}
 	}
 }
+
+// TestMissingChildrenErrorRefsAndPaceBoundary covers two weak-assertion gaps
+// surfaced by leaf-knockout and branch-flip mutation checks: decoding
+// MissingChildrenError.Keys via Refs() (including malformed-key error handling)
+// and the exact sliceTarget / sliceTarget/4 boundaries in pace.observe.
+func TestMissingChildrenErrorRefsAndPaceBoundary(t *testing.T) {
+	// Verify MissingChildrenError.Error() and Refs() round-trip valid keys.
+	refA := testRef(t, "missing-child-a")
+	refB := testRef(t, "missing-child-b")
+	missingErr := &MissingChildrenError{Keys: [][]byte{BlockKey(refA), BlockKey(refB)}}
+	if missingErr.Error() == "" {
+		t.Fatal("MissingChildrenError.Error() returned empty string")
+	}
+	refs, err := missingErr.Refs()
+	if err != nil || len(refs) != 2 || !refs[0].EqualsRef(refA) || !refs[1].EqualsRef(refB) {
+		t.Fatalf("Refs() = (%v, %v), want [%v, %v]", refs, err, refA, refB)
+	}
+	if _, err := (&MissingChildrenError{Keys: [][]byte{{0x01}}}).Refs(); err == nil {
+		t.Fatal("expected malformed block key in MissingChildrenError.Refs() to fail")
+	}
+
+	// Verify exact strict inequalities in pace.observe around sliceTarget and sliceTarget/4.
+	var p pace
+	p.observe(sliceTarget)
+	if p.shift != 0 {
+		t.Fatalf("pace.observe(sliceTarget) shifted to %d, want 0", p.shift)
+	}
+	p.observe(sliceTarget + time.Nanosecond)
+	if p.shift != 1 {
+		t.Fatalf("pace.observe(sliceTarget+1ns) shifted to %d, want 1", p.shift)
+	}
+	p.observe(sliceTarget / 4)
+	if p.shift != 1 {
+		t.Fatalf("pace.observe(sliceTarget/4) shifted to %d, want 1", p.shift)
+	}
+	p.observe(sliceTarget/4 - time.Nanosecond)
+	if p.shift != 0 {
+		t.Fatalf("pace.observe(sliceTarget/4-1ns) shifted to %d, want 0", p.shift)
+	}
+}
