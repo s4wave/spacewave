@@ -16,7 +16,6 @@ import {
   getQuickstartInitialObjectHandoff,
   isQuickstartRouteAwaitingResourcesList,
   releaseQuickstartAppHandoffs,
-  releaseQuickstartSessionHandoffsForTests,
   retainQuickstartRoute,
 } from './session-handoff.js'
 
@@ -162,7 +161,9 @@ function stageSpaceRoute(shared: SharedResources, scope = ''): void {
 
 describe('quickstart session handoff', () => {
   afterEach(() => {
-    releaseQuickstartSessionHandoffsForTests()
+    releaseQuickstartAppHandoffs('')
+    releaseQuickstartAppHandoffs('left')
+    releaseQuickstartAppHandoffs('right')
     vi.useRealTimers()
     vi.clearAllMocks()
   })

@@ -241,17 +241,8 @@ export function createQuickstartHandoff(
 
 /** releaseQuickstartAppHandoffs drops the route facts of an app scope. */
 export function releaseQuickstartAppHandoffs(scope: string): void {
-  releaseMatchingRoutes(scope)
-}
-
-/** releaseQuickstartSessionHandoffsForTests drops every route fact. */
-export function releaseQuickstartSessionHandoffsForTests(): void {
-  releaseMatchingRoutes()
-}
-
-function releaseMatchingRoutes(scope?: string): void {
   for (const [key, record] of routeRecords) {
-    if (scope !== undefined && !key.startsWith(scope + '/')) continue
+    if (!key.startsWith(scope + '/')) continue
     if (record.releaseTimer) clearTimeout(record.releaseTimer)
     routeRecords.delete(key)
   }

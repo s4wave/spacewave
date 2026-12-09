@@ -1863,8 +1863,6 @@ describe('WebDocument SAB pair broker', () => {
         state: 'open',
       },
     ])
-    expect(Object.keys(brokerSnapshot[0])).not.toContain('txSab')
-    expect(Object.keys(brokerSnapshot[0])).not.toContain('rxSab')
   })
 
   it('does not allocate pair metadata for worker startup readiness', () => {

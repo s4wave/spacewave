@@ -8,17 +8,13 @@ describe('SabPairBroker', () => {
 
     const pair = broker.allocate('worker-b', 'worker-a')
 
-    expect(pair).toMatchObject({
+    expect(pair).toEqual({
       pairId: 'sab-pair-1',
+      key: JSON.stringify(['worker-a', 'worker-b', 'sab-pair-1']),
       workerAId: 'worker-a',
       workerBId: 'worker-b',
       state: 'allocating',
     })
-    expect(pair.key).toBe(
-      JSON.stringify(['worker-a', 'worker-b', 'sab-pair-1']),
-    )
-    expect(Object.keys(pair)).not.toContain('aSab')
-    expect(Object.keys(pair)).not.toContain('bSab')
     expect(broker.snapshot()).toEqual([pair])
   })
 
