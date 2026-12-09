@@ -12,29 +12,35 @@ function testScene(): Scene {
   // Describe the screen and the two layers of one root.
   const scene = new Scene()
   scene.apply({
-    screen: { width: 4, height: 4, scale: 1, background: 0x00ff00ff },
-    roots: { roots: [{ id: 1 }] },
-    layers: {
-      layers: [
-        {
-          id: 1,
-          root: 1,
-          width: 2,
-          height: 2,
-          textureWidth: 2,
-          textureHeight: 2,
-          opaque: true,
-        },
-        {
-          id: 2,
-          root: 1,
-          x: 3,
-          width: 1,
-          height: 4,
-          textureWidth: 1,
-          textureHeight: 4,
-        },
-      ],
+    screen_patch: {
+      case: 'screen',
+      value: { width: 4, height: 4, scale: 1, background: 0x00ff00ff },
+    },
+    roots_patch: { case: 'roots', value: { roots: [{ id: 1 }] } },
+    layers_patch: {
+      case: 'layers',
+      value: {
+        layers: [
+          {
+            id: 1,
+            root: 1,
+            width: 2,
+            height: 2,
+            textureWidth: 2,
+            textureHeight: 2,
+            opaque: true,
+          },
+          {
+            id: 2,
+            root: 1,
+            x: 3,
+            width: 1,
+            height: 4,
+            textureWidth: 1,
+            textureHeight: 4,
+          },
+        ],
+      },
     },
     patches: [
       {
@@ -132,36 +138,48 @@ describe('display renderers', () => {
     // 2 unit band, on a 40 by 40 green screen.
     const scene = new Scene(framePainter(el))
     scene.apply({
-      screen: { width: 40, height: 40, scale: 1, background: 0x00ff00ff },
-      roots: { roots: [{ id: 1, x: 5, y: 15 }] },
-      layers: {
-        layers: [
-          {
-            id: 1,
-            root: 1,
-            width: 20,
-            height: 10,
-            textureWidth: 20,
-            textureHeight: 10,
-            opaque: true,
-          },
-        ],
+      screen_patch: {
+        case: 'screen',
+        value: { width: 40, height: 40, scale: 1, background: 0x00ff00ff },
+      },
+      roots_patch: {
+        case: 'roots',
+        value: { roots: [{ id: 1, x: 5, y: 15 }] },
+      },
+      layers_patch: {
+        case: 'layers',
+        value: {
+          layers: [
+            {
+              id: 1,
+              root: 1,
+              width: 20,
+              height: 10,
+              textureWidth: 20,
+              textureHeight: 10,
+              opaque: true,
+            },
+          ],
+        },
       },
       patches: [
         { layer: 1, width: 20, height: 10, rgba: fill(200, [255, 0, 0, 255]) },
       ],
-      frames: {
-        frames: [
-          {
-            root: 1,
-            active: true,
-            y: -8,
-            width: 20,
-            height: 18,
-            titleHeight: 8,
-            border: 2,
-          },
-        ],
+      frames_patch: {
+        case: 'frames',
+        value: {
+          frames: [
+            {
+              root: 1,
+              active: true,
+              y: -8,
+              width: 20,
+              height: 18,
+              titleHeight: 8,
+              border: 2,
+            },
+          ],
+        },
       },
     })
 

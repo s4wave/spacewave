@@ -927,7 +927,7 @@ func TestWorldOpRegistryBridgeControllerPluginWriteGuard(t *testing.T) {
 			DeleteGraphObject: &s4wave_world.DeleteGraphObjectRequest{ObjectKey: storeKey},
 		}}},
 		{"set root of settings", &s4wave_world.WorldMutation{Mutation: &s4wave_world.WorldMutation_SetRootRef{
-			SetRootRef: &s4wave_world.SetRootRefMutation{ObjectKey: settingsKey, RootRef: &bucket.ObjectRef{}, ExpectedRootRef: &bucket.ObjectRef{}},
+			SetRootRef: &s4wave_world.SetRootRefMutation{ObjectKey: settingsKey, RootRef: &bucket.ObjectRef{}, ExpectedRootRefPresence: &s4wave_world.SetRootRefMutation_ExpectedRootRef{ExpectedRootRef: &bucket.ObjectRef{}}},
 		}}},
 		{"object op set-settings on settings", &s4wave_world.WorldMutation{Mutation: &s4wave_world.WorldMutation_ApplyObjectOp{
 			ApplyObjectOp: &s4wave_world.ApplyObjectOpMutation{ObjectKey: settingsKey, OpTypeId: settingsOp.TypeID(), OpData: settingsOpData},

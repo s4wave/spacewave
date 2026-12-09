@@ -150,9 +150,9 @@ func TestCarryOutcomes(t *testing.T) {
 		Height:  3,
 		Authors: []*SOOperationPosition{at("a", 5), at("b", 2)},
 		Outcomes: &SOCheckpointOutcomes{
-			Refused:     []*SOOperationPosition{at("a", 4)},
-			PrevAuthors: &SOCheckpointAuthors{Authors: []*SOOperationPosition{at("a", 3), at("b", 1)}},
-			Carried:     []*SOCheckpointCarried{{PeerId: "a", From: at("a", 1), Refused: []*SOOperationPosition{at("a", 2)}, Height: 2}},
+			Refused:             []*SOOperationPosition{at("a", 4)},
+			PrevAuthorsPresence: &SOCheckpointOutcomes_PrevAuthors{PrevAuthors: &SOCheckpointAuthors{Authors: []*SOOperationPosition{at("a", 3), at("b", 1)}}},
+			Carried:             []*SOCheckpointCarried{{PeerId: "a", From: at("a", 1), Refused: []*SOOperationPosition{at("a", 2)}, Height: 2}},
 		},
 	}
 	op := func(peer string, nonce uint64, parents ...*SOOperationPosition) *SOOperationInner {
@@ -191,11 +191,11 @@ func TestCarryOutcomes(t *testing.T) {
 	want("own chain only", carry(op("a", 6)), aEntry, bEntry)
 
 	// An author whose span is empty owes nothing.
-	prev.Outcomes.PrevAuthors.Authors[1] = at("b", 2)
+	prev.Outcomes.GetPrevAuthors().Authors[1] = at("b", 2)
 	want("nothing owed", carry(), aEntry)
 
 	// A previous checkpoint that records no span starts no entry.
-	prev.Outcomes.PrevAuthors = nil
+	prev.Outcomes.PrevAuthorsPresence = nil
 	want("no recorded span", carry())
 }
 
@@ -225,8 +225,8 @@ func TestCarriedEquivocation(t *testing.T) {
 		Height:  3,
 		Authors: heads(at(owner, 1, "owner"), at(writer, 5, "first")),
 		Outcomes: &SOCheckpointOutcomes{
-			Refused:     []*SOOperationPosition{first, second},
-			PrevAuthors: &SOCheckpointAuthors{Authors: heads(at(owner, 1, "owner"), at(writer, 4, "four"))},
+			Refused:             []*SOOperationPosition{first, second},
+			PrevAuthorsPresence: &SOCheckpointOutcomes_PrevAuthors{PrevAuthors: &SOCheckpointAuthors{Authors: heads(at(owner, 1, "owner"), at(writer, 4, "four"))}},
 		},
 	}
 
@@ -243,7 +243,7 @@ func TestCarriedEquivocation(t *testing.T) {
 		ConfigHash:         configHash[:],
 		ReplayVersion:      SOReplayVersion,
 		Authors:            prev.GetAuthors(),
-		Outcomes:           &SOCheckpointOutcomes{PrevAuthors: &SOCheckpointAuthors{Authors: prev.GetAuthors()}, Carried: carried},
+		Outcomes:           &SOCheckpointOutcomes{PrevAuthorsPresence: &SOCheckpointOutcomes_PrevAuthors{PrevAuthors: &SOCheckpointAuthors{Authors: prev.GetAuthors()}}, Carried: carried},
 	}
 	checkpoint, err := BuildSOCheckpoint(keys[0], next)
 	if err != nil {
@@ -266,7 +266,7 @@ func TestCarriedBudget(t *testing.T) {
 	// Thirty authors that never acknowledge, each owed two thousand
 	// refusals, about three times the budget.
 	const authors, refusals = 30, 2000
-	prev := &SOCheckpointInner{Height: 100, Outcomes: &SOCheckpointOutcomes{PrevAuthors: &SOCheckpointAuthors{}}}
+	prev := &SOCheckpointInner{Height: 100, Outcomes: &SOCheckpointOutcomes{PrevAuthorsPresence: &SOCheckpointOutcomes_PrevAuthors{PrevAuthors: &SOCheckpointAuthors{}}}}
 	for i := range authors {
 		peer := "p" + strconv.Itoa(10+i)
 		h := sha256.Sum256([]byte(peer))
@@ -278,7 +278,7 @@ func TestCarriedBudget(t *testing.T) {
 			entry.Refused = append(entry.Refused, pos(2+n))
 		}
 		prev.Authors = append(prev.Authors, pos(3000))
-		prev.Outcomes.PrevAuthors.Authors = append(prev.Outcomes.PrevAuthors.Authors, pos(2999))
+		prev.Outcomes.GetPrevAuthors().Authors = append(prev.Outcomes.GetPrevAuthors().Authors, pos(2999))
 		prev.Outcomes.Carried = append(prev.Outcomes.Carried, entry)
 	}
 
@@ -321,7 +321,7 @@ func TestCarriedRoom(t *testing.T) {
 		PrevCheckpointHash: prevHash[:],
 		ConfigHash:         configHash[:],
 		ReplayVersion:      SOReplayVersion,
-		Outcomes:           &SOCheckpointOutcomes{PrevAuthors: &SOCheckpointAuthors{}},
+		Outcomes:           &SOCheckpointOutcomes{PrevAuthorsPresence: &SOCheckpointOutcomes_PrevAuthors{PrevAuthors: &SOCheckpointAuthors{}}},
 	}
 	for i, p := range peers[1:] {
 		id := p.GetPeerID().String()
@@ -334,14 +334,14 @@ func TestCarriedRoom(t *testing.T) {
 			entry.Refused = append(entry.Refused, pos(2+n))
 		}
 		held.Authors = append(held.Authors, pos(300))
-		held.Outcomes.PrevAuthors.Authors = append(held.Outcomes.PrevAuthors.Authors, pos(299))
+		held.Outcomes.GetPrevAuthors().Authors = append(held.Outcomes.GetPrevAuthors().Authors, pos(299))
 		held.Outcomes.Carried = append(held.Outcomes.Carried, entry)
 	}
 
 	// Sort the authors as a checkpoint lists them.
 	byPeer := func(a, b *SOOperationPosition) int { return strings.Compare(a.GetPeerId(), b.GetPeerId()) }
 	slices.SortFunc(held.Authors, byPeer)
-	slices.SortFunc(held.Outcomes.PrevAuthors.Authors, byPeer)
+	slices.SortFunc(held.Outcomes.GetPrevAuthors().Authors, byPeer)
 	slices.SortFunc(held.Outcomes.Carried, func(a, b *SOCheckpointCarried) int { return strings.Compare(a.GetPeerId(), b.GetPeerId()) })
 	size := 0
 	for _, entry := range held.Outcomes.Carried {

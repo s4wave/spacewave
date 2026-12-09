@@ -40,7 +40,9 @@ func testCheckpoint(t *testing.T, stateData []byte) *sobject.SOCheckpoint {
 // testHeadCheckpoint returns a checkpoint whose World has an empty head ref.
 func testHeadCheckpoint(t *testing.T) *sobject.SOCheckpoint {
 	t.Helper()
-	data, err := (&space_world.InnerState{HeadRef: &bucket.ObjectRef{}}).MarshalVT()
+	data, err := (&space_world.InnerState{
+		HeadRefPresence: &space_world.InnerState_HeadRef{HeadRef: &bucket.ObjectRef{}},
+	}).MarshalVT()
 	if err != nil {
 		t.Fatal(err)
 	}

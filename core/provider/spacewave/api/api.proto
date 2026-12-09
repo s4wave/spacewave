@@ -1664,9 +1664,12 @@ message PublicationBatch {
   repeated .sobject.SOOperation operations = 2;
   // Control holds the control messages the write added.
   repeated .sobject.SOControlMessage control = 3;
-  // Deps describes the blocks the work references. Unset means unknown,
-  // which waits until the publication pass derives it.
-  PublicationDeps deps = 4;
+  // DepsPresence distinguishes a known zero upload fence from unknown dependencies.
+  oneof deps_presence {
+    // Deps describes the blocks the work references. Unset means unknown,
+    // which waits until the publication pass derives it.
+    PublicationDeps deps = 4;
+  }
 }
 
 // PublicationCheckpoint is the checkpoint-lane obligation.
@@ -1676,8 +1679,11 @@ message PublicationCheckpoint {
   uint64 id = 1;
   // Checkpoint is the signed local checkpoint.
   .sobject.SOCheckpoint checkpoint = 2;
-  // Deps describes the blocks the checkpoint references. Unset means unknown.
-  PublicationDeps deps = 3;
+  // DepsPresence distinguishes a known zero upload fence from unknown dependencies.
+  oneof deps_presence {
+    // Deps describes the blocks the checkpoint references. Unset means unknown.
+    PublicationDeps deps = 3;
+  }
 }
 
 // PublicationDeps is the dependency descriptor of one obligation.
@@ -2512,8 +2518,11 @@ message PostConfigStateRequest {
   // Invites is the full invite list after an invite change. Any other change
   // keeps the stored invites and may omit them.
   repeated .sobject.SOInvite invites = 2;
-  // KeyEpoch is the key epoch to store alongside the config change.
-  .sobject.SOKeyEpoch key_epoch = 3;
+  // KeyEpochPresence distinguishes an epoch-0 key epoch from an omitted one.
+  oneof key_epoch_presence {
+    // KeyEpoch is the key epoch to store alongside the config change.
+    .sobject.SOKeyEpoch key_epoch = 3;
+  }
   // RecoveryEnvelopes is the full stored envelope set after this mutation.
   repeated .sobject.SOEntityRecoveryEnvelope recovery_envelopes = 4;
 }

@@ -362,7 +362,7 @@ func (r *spaceReplay) applyInit(ctx context.Context, initOp *InitWorldOp, prev *
 	if err != nil {
 		return nil, "", err
 	}
-	next.HeadRef.RootRef = rootRef
+	next.GetHeadRef().RootRef = rootRef
 	next.LastWrites = prev.GetLastWrites()
 	return next, "", nil
 }
@@ -487,8 +487,13 @@ func (r *spaceReplay) commitOn(ctx context.Context, prev *InnerState, failed str
 // advance returns prev with its head at next, without a bucket ID.
 func (r *spaceReplay) advance(prev *InnerState, next *bucket.ObjectRef) *InnerState {
 	out := prev.CloneVT()
-	out.HeadRef = next.CloneVT()
-	out.HeadRef.BucketId = ""
+	headRef := next.CloneVT()
+	if headRef != nil {
+		headRef.BucketId = ""
+		out.HeadRefPresence = &InnerState_HeadRef{HeadRef: headRef}
+	} else {
+		out.HeadRefPresence = nil
+	}
 	return out
 }
 
@@ -611,7 +616,7 @@ func applySetTransformConf(setOp *SetTransformConfOp, prev *InnerState) (*InnerS
 
 	// Accept it.
 	next := prev.CloneVT()
-	next.HeadRef.TransformConf = setOp.GetTransformConf().CloneVT()
+	next.GetHeadRef().TransformConf = setOp.GetTransformConf().CloneVT()
 	return next, ""
 }
 

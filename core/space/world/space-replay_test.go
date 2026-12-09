@@ -120,7 +120,9 @@ func TestSeededWorldStartsInTheConfiguredFormat(t *testing.T) {
 	// it.
 	ctx := t.Context()
 	r, start := newWorldReplay(t)
-	seeded := &InnerState{HeadRef: &bucket.ObjectRef{TransformConf: start.GetHeadRef().GetTransformConf()}}
+	seeded := &InnerState{
+		HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{TransformConf: start.GetHeadRef().GetTransformConf()}},
+	}
 	next := createOn(ctx, t, r, seeded, "a")
 	if got := hasKeys(ctx, t, r, next, "a"); !got[0] {
 		t.Fatal("the seeded World lost its first change")
@@ -292,7 +294,9 @@ func TestCursorSavedForQuietSpace(t *testing.T) {
 	// leaves the Space without a cursor.
 	conf := &block_transform.Config{Steps: []*block_transform.StepConfig{{Id: "test"}}}
 	lost := f.entry("lost", 0).Ref
-	a.replay.base = &InnerState{HeadRef: &bucket.ObjectRef{RootRef: lost, TransformConf: conf}}
+	a.replay.base = &InnerState{
+		HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: lost, TransformConf: conf}},
+	}
 	if err := a.maybeSaveCursor(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +307,9 @@ func TestCursorSavedForQuietSpace(t *testing.T) {
 
 	// A save whose record write fails in the background leaves the Space
 	// without a cursor.
-	a.replay.base = &InnerState{HeadRef: &bucket.ObjectRef{RootRef: f.put("base", 0), TransformConf: conf}}
+	a.replay.base = &InnerState{
+		HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: f.put("base", 0), TransformConf: conf}},
+	}
 	so := a.so.(*localStateSpace)
 	so.refuse = errors.New("local state refused")
 	if err := a.maybeSaveCursor(ctx); err != nil {
@@ -350,7 +356,9 @@ func TestCursorSavedForQuietSpace(t *testing.T) {
 
 	// A load ignores a saved cursor whose World the cursor root holds but no
 	// store holds, so replay starts from the checkpoint.
-	lostState := &InnerState{HeadRef: &bucket.ObjectRef{RootRef: lost, TransformConf: conf}}
+	lostState := &InnerState{
+		HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: lost, TransformConf: conf}},
+	}
 	lostData, err := (&ReplayCursor{Base: lostState, Head: lostState}).MarshalVT()
 	if err != nil {
 		t.Fatal(err)

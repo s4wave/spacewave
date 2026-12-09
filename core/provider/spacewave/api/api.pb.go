@@ -5825,9 +5825,11 @@ type PublicationBatch struct {
 	Operations []*sobject.SOOperation `protobuf:"bytes,2,rep,name=operations,proto3" json:"operations,omitempty"`
 	// Control holds the control messages the write added.
 	Control []*sobject.SOControlMessage `protobuf:"bytes,3,rep,name=control,proto3" json:"control,omitempty"`
-	// Deps describes the blocks the work references. Unset means unknown,
-	// which waits until the publication pass derives it.
-	Deps *PublicationDeps `protobuf:"bytes,4,opt,name=deps,proto3" json:"deps,omitempty"`
+	// DepsPresence distinguishes a known zero upload fence from unknown dependencies.
+	//
+	// Types that are assignable to DepsPresence:
+	//	*PublicationBatch_Deps
+	DepsPresence isPublicationBatch_DepsPresence `protobuf_oneof:"deps_presence"`
 }
 
 func (x *PublicationBatch) Reset() {
@@ -5857,12 +5859,31 @@ func (x *PublicationBatch) GetControl() []*sobject.SOControlMessage {
 	return nil
 }
 
+func (m *PublicationBatch) GetDepsPresence() isPublicationBatch_DepsPresence {
+	if m != nil {
+		return m.DepsPresence
+	}
+	return nil
+}
+
 func (x *PublicationBatch) GetDeps() *PublicationDeps {
-	if x != nil {
+	if x, ok := x.GetDepsPresence().(*PublicationBatch_Deps); ok {
 		return x.Deps
 	}
 	return nil
 }
+
+type isPublicationBatch_DepsPresence interface {
+	isPublicationBatch_DepsPresence()
+}
+
+type PublicationBatch_Deps struct {
+	// Deps describes the blocks the work references. Unset means unknown,
+	// which waits until the publication pass derives it.
+	Deps *PublicationDeps `protobuf:"bytes,4,opt,name=deps,proto3,oneof"`
+}
+
+func (*PublicationBatch_Deps) isPublicationBatch_DepsPresence() {}
 
 // PublicationCheckpoint is the checkpoint-lane obligation.
 type PublicationCheckpoint struct {
@@ -5872,8 +5893,11 @@ type PublicationCheckpoint struct {
 	Id uint64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	// Checkpoint is the signed local checkpoint.
 	Checkpoint *sobject.SOCheckpoint `protobuf:"bytes,2,opt,name=checkpoint,proto3" json:"checkpoint,omitempty"`
-	// Deps describes the blocks the checkpoint references. Unset means unknown.
-	Deps *PublicationDeps `protobuf:"bytes,3,opt,name=deps,proto3" json:"deps,omitempty"`
+	// DepsPresence distinguishes a known zero upload fence from unknown dependencies.
+	//
+	// Types that are assignable to DepsPresence:
+	//	*PublicationCheckpoint_Deps
+	DepsPresence isPublicationCheckpoint_DepsPresence `protobuf_oneof:"deps_presence"`
 }
 
 func (x *PublicationCheckpoint) Reset() {
@@ -5896,12 +5920,30 @@ func (x *PublicationCheckpoint) GetCheckpoint() *sobject.SOCheckpoint {
 	return nil
 }
 
+func (m *PublicationCheckpoint) GetDepsPresence() isPublicationCheckpoint_DepsPresence {
+	if m != nil {
+		return m.DepsPresence
+	}
+	return nil
+}
+
 func (x *PublicationCheckpoint) GetDeps() *PublicationDeps {
-	if x != nil {
+	if x, ok := x.GetDepsPresence().(*PublicationCheckpoint_Deps); ok {
 		return x.Deps
 	}
 	return nil
 }
+
+type isPublicationCheckpoint_DepsPresence interface {
+	isPublicationCheckpoint_DepsPresence()
+}
+
+type PublicationCheckpoint_Deps struct {
+	// Deps describes the blocks the checkpoint references. Unset means unknown.
+	Deps *PublicationDeps `protobuf:"bytes,3,opt,name=deps,proto3,oneof"`
+}
+
+func (*PublicationCheckpoint_Deps) isPublicationCheckpoint_DepsPresence() {}
 
 // PublicationDeps is the dependency descriptor of one obligation.
 type PublicationDeps struct {
@@ -8812,8 +8854,11 @@ type PostConfigStateRequest struct {
 	// Invites is the full invite list after an invite change. Any other change
 	// keeps the stored invites and may omit them.
 	Invites []*sobject.SOInvite `protobuf:"bytes,2,rep,name=invites,proto3" json:"invites,omitempty"`
-	// KeyEpoch is the key epoch to store alongside the config change.
-	KeyEpoch *sobject.SOKeyEpoch `protobuf:"bytes,3,opt,name=key_epoch,json=keyEpoch,proto3" json:"keyEpoch,omitempty"`
+	// KeyEpochPresence distinguishes an epoch-0 key epoch from an omitted one.
+	//
+	// Types that are assignable to KeyEpochPresence:
+	//	*PostConfigStateRequest_KeyEpoch
+	KeyEpochPresence isPostConfigStateRequest_KeyEpochPresence `protobuf_oneof:"key_epoch_presence"`
 	// RecoveryEnvelopes is the full stored envelope set after this mutation.
 	RecoveryEnvelopes []*sobject.SOEntityRecoveryEnvelope `protobuf:"bytes,4,rep,name=recovery_envelopes,json=recoveryEnvelopes,proto3" json:"recoveryEnvelopes,omitempty"`
 }
@@ -8838,8 +8883,15 @@ func (x *PostConfigStateRequest) GetInvites() []*sobject.SOInvite {
 	return nil
 }
 
+func (m *PostConfigStateRequest) GetKeyEpochPresence() isPostConfigStateRequest_KeyEpochPresence {
+	if m != nil {
+		return m.KeyEpochPresence
+	}
+	return nil
+}
+
 func (x *PostConfigStateRequest) GetKeyEpoch() *sobject.SOKeyEpoch {
-	if x != nil {
+	if x, ok := x.GetKeyEpochPresence().(*PostConfigStateRequest_KeyEpoch); ok {
 		return x.KeyEpoch
 	}
 	return nil
@@ -8851,6 +8903,17 @@ func (x *PostConfigStateRequest) GetRecoveryEnvelopes() []*sobject.SOEntityRecov
 	}
 	return nil
 }
+
+type isPostConfigStateRequest_KeyEpochPresence interface {
+	isPostConfigStateRequest_KeyEpochPresence()
+}
+
+type PostConfigStateRequest_KeyEpoch struct {
+	// KeyEpoch is the key epoch to store alongside the config change.
+	KeyEpoch *sobject.SOKeyEpoch `protobuf:"bytes,3,opt,name=key_epoch,json=keyEpoch,proto3,oneof"`
+}
+
+func (*PostConfigStateRequest_KeyEpoch) isPostConfigStateRequest_KeyEpochPresence() {}
 
 // PostKeyEpochRequest is the request body for POST /sobject/:id/key-epoch.
 type PostKeyEpochRequest struct {
@@ -13067,7 +13130,11 @@ func (m *PublicationBatch) CloneVT() *PublicationBatch {
 	r.Id = m.Id
 	r.Operations = protobuf_go_lite.CloneVTSlice(m.Operations)
 	r.Control = protobuf_go_lite.CloneVTSlice(m.Control)
-	r.Deps = protobuf_go_lite.CloneVTValue(m.Deps)
+	if m.DepsPresence != nil {
+		r.DepsPresence = m.DepsPresence.(interface {
+			CloneOneofVT() isPublicationBatch_DepsPresence
+		}).CloneOneofVT()
+	}
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -13078,6 +13145,19 @@ func (m *PublicationBatch) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *PublicationBatch_Deps) CloneVT() *PublicationBatch_Deps {
+	if m == nil {
+		return (*PublicationBatch_Deps)(nil)
+	}
+	r := new(PublicationBatch_Deps)
+	r.Deps = protobuf_go_lite.CloneVTValue(m.Deps)
+	return r
+}
+
+func (m *PublicationBatch_Deps) CloneOneofVT() isPublicationBatch_DepsPresence {
+	return m.CloneVT()
+}
+
 func (m *PublicationCheckpoint) CloneVT() *PublicationCheckpoint {
 	if m == nil {
 		return (*PublicationCheckpoint)(nil)
@@ -13085,7 +13165,11 @@ func (m *PublicationCheckpoint) CloneVT() *PublicationCheckpoint {
 	r := new(PublicationCheckpoint)
 	r.Id = m.Id
 	r.Checkpoint = protobuf_go_lite.CloneVTValue(m.Checkpoint)
-	r.Deps = protobuf_go_lite.CloneVTValue(m.Deps)
+	if m.DepsPresence != nil {
+		r.DepsPresence = m.DepsPresence.(interface {
+			CloneOneofVT() isPublicationCheckpoint_DepsPresence
+		}).CloneOneofVT()
+	}
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -13093,6 +13177,19 @@ func (m *PublicationCheckpoint) CloneVT() *PublicationCheckpoint {
 }
 
 func (m *PublicationCheckpoint) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *PublicationCheckpoint_Deps) CloneVT() *PublicationCheckpoint_Deps {
+	if m == nil {
+		return (*PublicationCheckpoint_Deps)(nil)
+	}
+	r := new(PublicationCheckpoint_Deps)
+	r.Deps = protobuf_go_lite.CloneVTValue(m.Deps)
+	return r
+}
+
+func (m *PublicationCheckpoint_Deps) CloneOneofVT() isPublicationCheckpoint_DepsPresence {
 	return m.CloneVT()
 }
 
@@ -14630,7 +14727,11 @@ func (m *PostConfigStateRequest) CloneVT() *PostConfigStateRequest {
 	r := new(PostConfigStateRequest)
 	r.ConfigChange = protobuf_go_lite.CloneBytes(m.ConfigChange)
 	r.Invites = protobuf_go_lite.CloneVTSlice(m.Invites)
-	r.KeyEpoch = protobuf_go_lite.CloneVTValue(m.KeyEpoch)
+	if m.KeyEpochPresence != nil {
+		r.KeyEpochPresence = m.KeyEpochPresence.(interface {
+			CloneOneofVT() isPostConfigStateRequest_KeyEpochPresence
+		}).CloneOneofVT()
+	}
 	r.RecoveryEnvelopes = protobuf_go_lite.CloneVTSlice(m.RecoveryEnvelopes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -14639,6 +14740,19 @@ func (m *PostConfigStateRequest) CloneVT() *PostConfigStateRequest {
 }
 
 func (m *PostConfigStateRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *PostConfigStateRequest_KeyEpoch) CloneVT() *PostConfigStateRequest_KeyEpoch {
+	if m == nil {
+		return (*PostConfigStateRequest_KeyEpoch)(nil)
+	}
+	r := new(PostConfigStateRequest_KeyEpoch)
+	r.KeyEpoch = protobuf_go_lite.CloneVTValue(m.KeyEpoch)
+	return r
+}
+
+func (m *PostConfigStateRequest_KeyEpoch) CloneOneofVT() isPostConfigStateRequest_KeyEpochPresence {
 	return m.CloneVT()
 }
 
@@ -19415,6 +19529,18 @@ func (this *PublicationBatch) EqualVT(that *PublicationBatch) bool {
 	} else if this == nil || that == nil {
 		return false
 	}
+	if this.DepsPresence == nil && that.DepsPresence != nil {
+		return false
+	} else if this.DepsPresence != nil {
+		if that.DepsPresence == nil {
+			return false
+		}
+		if !this.DepsPresence.(interface {
+			EqualVT(isPublicationBatch_DepsPresence) bool
+		}).EqualVT(that.DepsPresence) {
+			return false
+		}
+	}
 	if this.Id != that.Id {
 		return false
 	}
@@ -19422,9 +19548,6 @@ func (this *PublicationBatch) EqualVT(that *PublicationBatch) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.Control, that.Control, func() *sobject.SOControlMessage { return &sobject.SOControlMessage{} }) {
-		return false
-	}
-	if !protobuf_go_lite.IsEqualVT(this.Deps, that.Deps) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -19438,19 +19561,45 @@ func (this *PublicationBatch) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *PublicationBatch_Deps) EqualVT(thatIface isPublicationBatch_DepsPresence) bool {
+	that, ok := thatIface.(*PublicationBatch_Deps)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Deps, that.Deps, func() *PublicationDeps { return &PublicationDeps{} }) {
+		return false
+	}
+	return true
+}
+
 func (this *PublicationCheckpoint) EqualVT(that *PublicationCheckpoint) bool {
 	if this == that {
 		return true
 	} else if this == nil || that == nil {
 		return false
 	}
+	if this.DepsPresence == nil && that.DepsPresence != nil {
+		return false
+	} else if this.DepsPresence != nil {
+		if that.DepsPresence == nil {
+			return false
+		}
+		if !this.DepsPresence.(interface {
+			EqualVT(isPublicationCheckpoint_DepsPresence) bool
+		}).EqualVT(that.DepsPresence) {
+			return false
+		}
+	}
 	if this.Id != that.Id {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.Checkpoint, that.Checkpoint) {
-		return false
-	}
-	if !protobuf_go_lite.IsEqualVT(this.Deps, that.Deps) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -19462,6 +19611,23 @@ func (this *PublicationCheckpoint) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+func (this *PublicationCheckpoint_Deps) EqualVT(thatIface isPublicationCheckpoint_DepsPresence) bool {
+	that, ok := thatIface.(*PublicationCheckpoint_Deps)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Deps, that.Deps, func() *PublicationDeps { return &PublicationDeps{} }) {
+		return false
+	}
+	return true
 }
 
 func (this *PublicationDeps) EqualVT(that *PublicationDeps) bool {
@@ -21596,13 +21762,22 @@ func (this *PostConfigStateRequest) EqualVT(that *PostConfigStateRequest) bool {
 	} else if this == nil || that == nil {
 		return false
 	}
+	if this.KeyEpochPresence == nil && that.KeyEpochPresence != nil {
+		return false
+	} else if this.KeyEpochPresence != nil {
+		if that.KeyEpochPresence == nil {
+			return false
+		}
+		if !this.KeyEpochPresence.(interface {
+			EqualVT(isPostConfigStateRequest_KeyEpochPresence) bool
+		}).EqualVT(that.KeyEpochPresence) {
+			return false
+		}
+	}
 	if !protobuf_go_lite.EqualBytes(this.ConfigChange, that.ConfigChange) {
 		return false
 	}
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.Invites, that.Invites, func() *sobject.SOInvite { return &sobject.SOInvite{} }) {
-		return false
-	}
-	if !protobuf_go_lite.IsEqualVT(this.KeyEpoch, that.KeyEpoch) {
 		return false
 	}
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.RecoveryEnvelopes, that.RecoveryEnvelopes, func() *sobject.SOEntityRecoveryEnvelope { return &sobject.SOEntityRecoveryEnvelope{} }) {
@@ -21617,6 +21792,23 @@ func (this *PostConfigStateRequest) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+func (this *PostConfigStateRequest_KeyEpoch) EqualVT(thatIface isPostConfigStateRequest_KeyEpochPresence) bool {
+	that, ok := thatIface.(*PostConfigStateRequest_KeyEpoch)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.KeyEpoch, that.KeyEpoch, func() *sobject.SOKeyEpoch { return &sobject.SOKeyEpoch{} }) {
+		return false
+	}
+	return true
 }
 
 func (this *PostKeyEpochRequest) EqualVT(that *PostKeyEpochRequest) bool {
@@ -31893,10 +32085,13 @@ func (x *PublicationBatch) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
-	if x.Deps != nil || s.HasField("deps") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("deps")
-		x.Deps.MarshalProtoJSON(s.WithField("deps"))
+	if x.DepsPresence != nil {
+		switch ov := x.DepsPresence.(type) {
+		case *PublicationBatch_Deps:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("deps")
+			ov.Deps.MarshalProtoJSON(s.WithField("deps"))
+		}
 	}
 	s.WriteObjectEnd()
 }
@@ -31955,12 +32150,14 @@ func (x *PublicationBatch) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				x.Control = append(x.Control, v)
 			})
 		case "deps":
+			ov := &PublicationBatch_Deps{}
+			x.DepsPresence = ov
 			if s.ReadNil() {
-				x.Deps = nil
+				ov.Deps = nil
 				return
 			}
-			x.Deps = &PublicationDeps{}
-			x.Deps.UnmarshalProtoJSON(s.WithField("deps", true))
+			ov.Deps = &PublicationDeps{}
+			ov.Deps.UnmarshalProtoJSON(s.WithField("deps", true))
 		}
 	})
 }
@@ -31988,10 +32185,13 @@ func (x *PublicationCheckpoint) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("checkpoint")
 		x.Checkpoint.MarshalProtoJSON(s.WithField("checkpoint"))
 	}
-	if x.Deps != nil || s.HasField("deps") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("deps")
-		x.Deps.MarshalProtoJSON(s.WithField("deps"))
+	if x.DepsPresence != nil {
+		switch ov := x.DepsPresence.(type) {
+		case *PublicationCheckpoint_Deps:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("deps")
+			ov.Deps.MarshalProtoJSON(s.WithField("deps"))
+		}
 	}
 	s.WriteObjectEnd()
 }
@@ -32021,12 +32221,14 @@ func (x *PublicationCheckpoint) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			x.Checkpoint = &sobject.SOCheckpoint{}
 			x.Checkpoint.UnmarshalProtoJSON(s.WithField("checkpoint", true))
 		case "deps":
+			ov := &PublicationCheckpoint_Deps{}
+			x.DepsPresence = ov
 			if s.ReadNil() {
-				x.Deps = nil
+				ov.Deps = nil
 				return
 			}
-			x.Deps = &PublicationDeps{}
-			x.Deps.UnmarshalProtoJSON(s.WithField("deps", true))
+			ov.Deps = &PublicationDeps{}
+			ov.Deps.UnmarshalProtoJSON(s.WithField("deps", true))
 		}
 	})
 }
@@ -36812,10 +37014,13 @@ func (x *PostConfigStateRequest) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
-	if x.KeyEpoch != nil || s.HasField("keyEpoch") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("keyEpoch")
-		x.KeyEpoch.MarshalProtoJSON(s.WithField("keyEpoch"))
+	if x.KeyEpochPresence != nil {
+		switch ov := x.KeyEpochPresence.(type) {
+		case *PostConfigStateRequest_KeyEpoch:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("keyEpoch")
+			ov.KeyEpoch.MarshalProtoJSON(s.WithField("keyEpoch"))
+		}
 	}
 	if len(x.RecoveryEnvelopes) > 0 || s.HasField("recoveryEnvelopes") {
 		s.WriteMoreIf(&wroteField)
@@ -36867,12 +37072,14 @@ func (x *PostConfigStateRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				x.Invites = append(x.Invites, v)
 			})
 		case "key_epoch", "keyEpoch":
+			ov := &PostConfigStateRequest_KeyEpoch{}
+			x.KeyEpochPresence = ov
 			if s.ReadNil() {
-				x.KeyEpoch = nil
+				ov.KeyEpoch = nil
 				return
 			}
-			x.KeyEpoch = &sobject.SOKeyEpoch{}
-			x.KeyEpoch.UnmarshalProtoJSON(s.WithField("key_epoch", true))
+			ov.KeyEpoch = &sobject.SOKeyEpoch{}
+			ov.KeyEpoch.UnmarshalProtoJSON(s.WithField("key_epoch", true))
 		case "recovery_envelopes", "recoveryEnvelopes":
 			s.AddField("recovery_envelopes")
 			if s.ReadNil() {
@@ -46533,15 +46740,14 @@ func (m *PublicationBatch) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.Deps != nil {
-		size, err := m.Deps.MarshalToSizedBufferVT(dAtA[:i])
+	if vtmsg, ok := m.DepsPresence.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
 			return 0, err
 		}
 		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
-		i--
-		dAtA[i] = 0x22
 	}
 	if len(m.Control) > 0 {
 		for iNdEx := len(m.Control) - 1; iNdEx >= 0; iNdEx-- {
@@ -46575,6 +46781,30 @@ func (m *PublicationBatch) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *PublicationBatch_Deps) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PublicationBatch_Deps) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Deps != nil {
+		size, err := m.Deps.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x22
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *PublicationCheckpoint) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -46604,15 +46834,14 @@ func (m *PublicationCheckpoint) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.Deps != nil {
-		size, err := m.Deps.MarshalToSizedBufferVT(dAtA[:i])
+	if vtmsg, ok := m.DepsPresence.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
 			return 0, err
 		}
 		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
-		i--
-		dAtA[i] = 0x1a
 	}
 	if m.Checkpoint != nil {
 		size, err := m.Checkpoint.MarshalToSizedBufferVT(dAtA[:i])
@@ -46628,6 +46857,30 @@ func (m *PublicationCheckpoint) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Id))
 		i--
 		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *PublicationCheckpoint_Deps) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PublicationCheckpoint_Deps) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Deps != nil {
+		size, err := m.Deps.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x1a
 	}
 	return len(dAtA) - i, nil
 }
@@ -50599,6 +50852,15 @@ func (m *PostConfigStateRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if vtmsg, ok := m.KeyEpochPresence.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
 	if len(m.RecoveryEnvelopes) > 0 {
 		for iNdEx := len(m.RecoveryEnvelopes) - 1; iNdEx >= 0; iNdEx-- {
 			size, err := m.RecoveryEnvelopes[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
@@ -50610,16 +50872,6 @@ func (m *PostConfigStateRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error
 			i--
 			dAtA[i] = 0x22
 		}
-	}
-	if m.KeyEpoch != nil {
-		size, err := m.KeyEpoch.MarshalToSizedBufferVT(dAtA[:i])
-		if err != nil {
-			return 0, err
-		}
-		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
-		i--
-		dAtA[i] = 0x1a
 	}
 	if len(m.Invites) > 0 {
 		for iNdEx := len(m.Invites) - 1; iNdEx >= 0; iNdEx-- {
@@ -50637,6 +50889,30 @@ func (m *PostConfigStateRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error
 		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.ConfigChange)
 		i--
 		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *PostConfigStateRequest_KeyEpoch) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PostConfigStateRequest_KeyEpoch) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.KeyEpoch != nil {
+		size, err := m.KeyEpoch.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x1a
 	}
 	return len(dAtA) - i, nil
 }
@@ -55247,11 +55523,25 @@ func (m *PublicationBatch) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if vtmsg, ok := m.DepsPresence.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PublicationBatch_Deps) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
 	if m.Deps != nil {
 		l = m.Deps.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
 	}
-	n += len(m.unknownFields)
 	return n
 }
 
@@ -55266,11 +55556,25 @@ func (m *PublicationCheckpoint) SizeVT() (n int) {
 		l = m.Checkpoint.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if vtmsg, ok := m.DepsPresence.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PublicationCheckpoint_Deps) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
 	if m.Deps != nil {
 		l = m.Deps.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
 	}
-	n += len(m.unknownFields)
 	return n
 }
 
@@ -56435,15 +56739,29 @@ func (m *PostConfigStateRequest) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
-	if m.KeyEpoch != nil {
-		l = m.KeyEpoch.SizeVT()
-		n += protobuf_go_lite.SizeMessage(1, l)
+	if vtmsg, ok := m.KeyEpochPresence.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
 	}
 	for _, e := range m.RecoveryEnvelopes {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PostConfigStateRequest_KeyEpoch) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.KeyEpoch != nil {
+		l = m.KeyEpoch.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
 	return n
 }
 
@@ -61024,9 +61342,14 @@ func (x *PublicationBatch) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
-	if x.Deps != nil {
+	switch body := x.DepsPresence.(type) {
+	case *PublicationBatch_Deps:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "deps")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Deps)
+		if body.Deps == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &PublicationDeps{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Deps)
+		}
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -61049,9 +61372,14 @@ func (x *PublicationCheckpoint) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "checkpoint")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Checkpoint)
 	}
-	if x.Deps != nil {
+	switch body := x.DepsPresence.(type) {
+	case *PublicationCheckpoint_Deps:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "deps")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Deps)
+		if body.Deps == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &PublicationDeps{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Deps)
+		}
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -63088,9 +63416,14 @@ func (x *PostConfigStateRequest) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
-	if x.KeyEpoch != nil {
+	switch body := x.KeyEpochPresence.(type) {
+	case *PostConfigStateRequest_KeyEpoch:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key_epoch")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.KeyEpoch)
+		if body.KeyEpoch == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &sobject.SOKeyEpoch{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.KeyEpoch)
+		}
 	}
 	if len(x.RecoveryEnvelopes) > 0 {
 		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "recovery_envelopes")
@@ -74420,11 +74753,16 @@ func (m *PublicationBatch) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.Deps == nil {
-				m.Deps = &PublicationDeps{}
-			}
-			if err := m.Deps.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.DepsPresence.(*PublicationBatch_Deps); ok {
+				if err := oneof.Deps.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &PublicationDeps{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.DepsPresence = &PublicationBatch_Deps{Deps: v}
 			}
 			iNdEx = postIndex
 		default:
@@ -74502,11 +74840,16 @@ func (m *PublicationCheckpoint) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.Deps == nil {
-				m.Deps = &PublicationDeps{}
-			}
-			if err := m.Deps.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.DepsPresence.(*PublicationCheckpoint_Deps); ok {
+				if err := oneof.Deps.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &PublicationDeps{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.DepsPresence = &PublicationCheckpoint_Deps{Deps: v}
 			}
 			iNdEx = postIndex
 		default:
@@ -80434,11 +80777,16 @@ func (m *PostConfigStateRequest) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.KeyEpoch == nil {
-				m.KeyEpoch = &sobject.SOKeyEpoch{}
-			}
-			if err := m.KeyEpoch.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.KeyEpochPresence.(*PostConfigStateRequest_KeyEpoch); ok {
+				if err := oneof.KeyEpoch.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &sobject.SOKeyEpoch{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.KeyEpochPresence = &PostConfigStateRequest_KeyEpoch{KeyEpoch: v}
 			}
 			iNdEx = postIndex
 		case 4:

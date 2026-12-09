@@ -135,12 +135,15 @@ func BuildNode(
 	if count := reqs.GetCards().GetCount(); count > 0 {
 		params[ParamCards] = strconv.FormatUint(uint64(count), 10)
 	}
-	return &s4wave_flowgraph.FlowgraphNode{
-		TypeId:       NodeTypeID,
-		ObjectKey:    objectKey,
-		Parameters:   params,
-		Requirements: reqs,
-	}, nil
+	node := &s4wave_flowgraph.FlowgraphNode{
+		TypeId:     NodeTypeID,
+		ObjectKey:  objectKey,
+		Parameters: params,
+	}
+	if reqs != nil {
+		node.RequirementsPresence = &s4wave_flowgraph.FlowgraphNode_Requirements{Requirements: reqs}
+	}
+	return node, nil
 }
 
 // ValidateNode validates a spacewave/sandbox FlowgraphNode's object binding,

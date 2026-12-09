@@ -677,8 +677,8 @@ func TestReplaceKeybindingOverrideSetAtomicValidation(t *testing.T) {
 	expected := &s4wave_command.KeybindingOverrideSet{}
 	for i := range 2 {
 		if _, err := ar.ReplaceKeybindingOverrideSet(ctx, &s4wave_account.ReplaceKeybindingOverrideSetRequest{
-			ExpectedOverrideSet: expected,
-			OverrideSet:         valid,
+			ExpectedOverrideSetPresence: &s4wave_account.ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet{ExpectedOverrideSet: expected},
+			OverrideSet:                 valid,
 		}); err != nil {
 			t.Fatalf("valid replacement %d: %v", i, err)
 		}
@@ -691,8 +691,8 @@ func TestReplaceKeybindingOverrideSetAtomicValidation(t *testing.T) {
 
 	// Apply the Web settings update against the shared expected state.
 	if _, err := ar.ReplaceKeybindingOverrideSet(ctx, &s4wave_account.ReplaceKeybindingOverrideSetRequest{
-		ExpectedOverrideSet: valid,
-		OverrideSet:         concurrent,
+		ExpectedOverrideSetPresence: &s4wave_account.ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet{ExpectedOverrideSet: valid},
+		OverrideSet:                 concurrent,
 	}); err != nil {
 		t.Fatalf("concurrent winner: %v", err)
 	}
@@ -703,8 +703,8 @@ func TestReplaceKeybindingOverrideSetAtomicValidation(t *testing.T) {
 
 	// Apply the TUI settings update against the shared expected state.
 	if _, err := ar.ReplaceKeybindingOverrideSet(ctx, &s4wave_account.ReplaceKeybindingOverrideSetRequest{
-		ExpectedOverrideSet: valid,
-		OverrideSet:         concurrentTUI,
+		ExpectedOverrideSetPresence: &s4wave_account.ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet{ExpectedOverrideSet: valid},
+		OverrideSet:                 concurrentTUI,
 	}); err != nil {
 		t.Fatalf("concurrent TUI replacement: %v", err)
 	}
@@ -724,7 +724,10 @@ func TestReplaceKeybindingOverrideSetAtomicValidation(t *testing.T) {
 
 	// Reject every invalid replacement without changing the stored snapshot.
 	for i, value := range invalid {
-		if _, err := ar.ReplaceKeybindingOverrideSet(ctx, &s4wave_account.ReplaceKeybindingOverrideSetRequest{ExpectedOverrideSet: merged, OverrideSet: value}); err == nil {
+		if _, err := ar.ReplaceKeybindingOverrideSet(ctx, &s4wave_account.ReplaceKeybindingOverrideSetRequest{
+			ExpectedOverrideSetPresence: &s4wave_account.ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet{ExpectedOverrideSet: merged},
+			OverrideSet:                 value,
+		}); err == nil {
 			t.Fatalf("invalid replacement %d accepted", i)
 		}
 	}

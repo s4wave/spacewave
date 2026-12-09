@@ -16,10 +16,11 @@ func cloneTestEntries(n int) []*Entry {
 	for i := range entries {
 		entries[i] = &Entry{
 			Key: []byte(fmt.Sprintf("key-%04d", i)), Hash: bytes.Repeat([]byte{byte(i)}, 16), Size: 1,
-			ChildRef:    &block.BlockRef{Hash: &hash.Hash{Hash: []byte("child")}},
-			ValueRef:    &block.BlockRef{Hash: &hash.Hash{Hash: []byte("value")}},
-			ValueIsBlob: true, ValueBlob: &blob.Blob{RawData: []byte("payload"), TotalSize: 7},
-			unknownFields: []byte{0x78, 0x01},
+			ChildRef:          &block.BlockRef{Hash: &hash.Hash{Hash: []byte("child")}},
+			ValueRef:          &block.BlockRef{Hash: &hash.Hash{Hash: []byte("value")}},
+			ValueIsBlob:       true,
+			ValueBlobPresence: &Entry_ValueBlob{ValueBlob: &blob.Blob{RawData: []byte("payload"), TotalSize: 7}},
+			unknownFields:     []byte{0x78, 0x01},
 		}
 	}
 	return entries
@@ -63,7 +64,7 @@ func TestPageLocalClonesMatchDeepClones(t *testing.T) {
 		if cap(got.Key) != len(got.Key) || cap(got.Hash) != len(got.Hash) || cap(got.unknownFields) != len(got.unknownFields) {
 			t.Fatal("an arena field can reslice into its neighbor")
 		}
-		if src == got || (src.ValueBlob.SizeVT() != 0 && src.ValueBlob == got.ValueBlob) || (!src.ChildRef.GetEmpty() && src.ChildRef == got.ChildRef) || (!src.ValueRef.GetEmpty() && src.ValueRef == got.ValueRef) {
+		if src == got || (src.GetValueBlob().SizeVT() != 0 && src.GetValueBlob() == got.GetValueBlob()) || (!src.ChildRef.GetEmpty() && src.ChildRef == got.ChildRef) || (!src.ValueRef.GetEmpty() && src.ValueRef == got.ValueRef) {
 			t.Fatal("clone shares mutable objects")
 		}
 	}
@@ -75,7 +76,7 @@ func TestPageLocalClonesMatchDeepClones(t *testing.T) {
 		clear(src.Key)
 		clear(src.Hash)
 		clear(src.unknownFields)
-		clear(src.ValueBlob.RawData)
+		clear(src.GetValueBlob().RawData)
 		clear(src.ChildRef.Hash.Hash)
 		clear(src.ValueRef.Hash.Hash)
 		if !before.EqualVT(cloned[i]) {

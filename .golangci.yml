@@ -19,12 +19,12 @@ linters:
     - misspell
     - nonavigate
     - polling
+    - protobufnil
     - quadscan
     - revive
     - unconvert
   disable:
     - errcheck
-    - protobufnil
   settings:
     depguard:
       rules:
@@ -164,7 +164,7 @@ linters:
         description: Rejects timers that poll for a state change in place of a watch.
       protobufnil:
         type: 'module'
-        description: Forbids nil comparisons on non-oneof protobuf-go-lite sub-message fields (gated on changed lines via diff ratchet).
+        description: Forbids nil comparisons on non-oneof protobuf-go-lite sub-message fields.
       quadscan:
         type: 'module'
         description: Flags graph quads that fix only the predicate, which scan every quad with it.

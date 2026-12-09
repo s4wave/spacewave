@@ -363,7 +363,13 @@ func (s *SOState) stableCheckpointInner(
 		for i, author := range prevInner.GetAuthors() {
 			prevAuthors[i] = author.CloneVT()
 		}
-		outcomes.PrevAuthors = &SOCheckpointAuthors{Authors: prevAuthors}
+		outcomes.PrevAuthorsPresence = &SOCheckpointOutcomes_PrevAuthors{
+			PrevAuthors: &SOCheckpointAuthors{Authors: prevAuthors},
+		}
+	}
+	var sequencePresence isSOCheckpointInner_SequencePresence
+	if seqHead := sequenceHeadOrNil(set.SequenceHead(prefix)); seqHead != nil {
+		sequencePresence = &SOCheckpointInner_Sequence{Sequence: seqHead}
 	}
 	inner := &SOCheckpointInner{
 		SharedObjectId:     sharedObjectID,
@@ -374,7 +380,7 @@ func (s *SOState) stableCheckpointInner(
 		ReplayVersion:      SOReplayVersion,
 		KeyEpoch:           s.CurrentKeyEpoch().GetEpoch(),
 		Authors:            set.cover(prefix),
-		Sequence:           sequenceHeadOrNil(set.SequenceHead(prefix)),
+		SequencePresence:   sequencePresence,
 		Outcomes:           outcomes,
 	}
 

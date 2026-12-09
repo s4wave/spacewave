@@ -264,25 +264,33 @@ export interface FlowgraphNode {
    */
   ports?: FlowgraphPort[]
   /**
-   * Step holds instructions for a node that runs once per activation.
-   */
-  step?: FlowgraphStep
-  /**
    * ObjectKey binds the node to a Space object, such as a chat room or a
    * repository. It is empty for an unbound node. The binding state is derived
    * from the World when the graph is read and is never stored.
    */
   objectKey?: string
   /**
-   * Requirements selects an eligible Device when this standing node is unplaced.
-   */
-  requirements?: FlowgraphRequirements
-  /**
    * Reads makes the binding a read: the node follows its object without
    * holding it, so any number of nodes, each on its own Device, may read one
    * object. A node that is not a read and runs on a Device holds its object.
    */
   reads?: boolean
+  /**
+   * StepPresence distinguishes an attached empty step payload from a non-step node.
+   *
+   * @generated from oneof s4wave.flowgraph.FlowgraphNode.step_presence
+   */
+  step_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: FlowgraphStep; case: 'step' }
+  /**
+   * RequirementsPresence distinguishes an auto-placed node with default constraints from a manual node.
+   *
+   * @generated from oneof s4wave.flowgraph.FlowgraphNode.requirements_presence
+   */
+  requirements_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: FlowgraphRequirements; case: 'requirements' }
 }
 
 export const FlowgraphNode: MessageType<FlowgraphNode> =
@@ -292,9 +300,16 @@ export const FlowgraphNode: MessageType<FlowgraphNode> =
       [1, 'type_id', 9],
       [2, 'parameters', 9, 584],
       [3, 'ports', 11, 1, FlowgraphPort.codec],
-      [4, 'step', 11, 0, FlowgraphStep.codec],
+      [4, 'step', 11, 0, FlowgraphStep.codec, 'step_presence'],
       [5, 'object_key', 9],
-      [6, 'requirements', 11, 0, FlowgraphRequirements.codec],
+      [
+        6,
+        'requirements',
+        11,
+        0,
+        FlowgraphRequirements.codec,
+        'requirements_presence',
+      ],
       [7, 'reads', 8],
     ],
   )

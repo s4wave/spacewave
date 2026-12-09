@@ -216,19 +216,25 @@ func retainLanes(
 
 	// Record each obligation with its identity and dependency fence.
 	if len(added.GetOperations()) != 0 || len(added.GetControl()) != 0 {
-		lanes.Batches = append(lanes.Batches, &api.PublicationBatch{
+		batch := &api.PublicationBatch{
 			Id:         next(),
 			Operations: cloneVTSlice(added.GetOperations()),
 			Control:    cloneVTSlice(added.GetControl()),
-			Deps:       deps.CloneVT(),
-		})
+		}
+		if deps != nil {
+			batch.DepsPresence = &api.PublicationBatch_Deps{Deps: deps.CloneVT()}
+		}
+		lanes.Batches = append(lanes.Batches, batch)
 	}
 	if checkpoint != nil {
-		lanes.Checkpoint = &api.PublicationCheckpoint{
+		ck := &api.PublicationCheckpoint{
 			Id:         next(),
 			Checkpoint: checkpoint.CloneVT(),
-			Deps:       deps.CloneVT(),
 		}
+		if deps != nil {
+			ck.DepsPresence = &api.PublicationCheckpoint_Deps{Deps: deps.CloneVT()}
+		}
+		lanes.Checkpoint = ck
 	}
 	if lanesEmpty(lanes) {
 		return nil
@@ -302,12 +308,12 @@ func (h *cloudSOHost) resolveDeps(ctx context.Context, lanes *api.PublicationLan
 	derive := func(lanes *api.PublicationLanes) error {
 		if ck := lanes.GetCheckpoint(); ck.SizeVT() != 0 {
 			if _, ok := stale[ck.GetId()]; ok {
-				ck.Deps = derived.deps()
+				ck.DepsPresence = &api.PublicationCheckpoint_Deps{Deps: derived.deps()}
 			}
 		}
 		for _, batch := range lanes.GetBatches() {
 			if _, ok := stale[batch.GetId()]; ok {
-				batch.Deps = derived.deps()
+				batch.DepsPresence = &api.PublicationBatch_Deps{Deps: derived.deps()}
 			}
 		}
 		return nil

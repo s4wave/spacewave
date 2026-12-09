@@ -54,9 +54,9 @@ func (o *AddSpacePluginsOp) ApplyWorldOp(
 
 	// Write the union through a SetSpaceSettings operation.
 	update := &SetSpaceSettingsOp{
-		Settings:  settings,
-		Overwrite: true,
-		Timestamp: o.GetTimestamp(),
+		SettingsPresence: &SetSpaceSettingsOp_Settings{Settings: settings},
+		Overwrite:        true,
+		Timestamp:        o.GetTimestamp(),
 	}
 	return update.ApplyWorldOp(ctx, le, ws, sender)
 }

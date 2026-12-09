@@ -245,7 +245,10 @@ func TestRequirementPlacement(t *testing.T) {
 
 // requirementNode builds a fixture standing node with a resource request.
 func requirementNode(cpu uint64, backend string, labels map[string]string) *s4wave_flowgraph.FlowgraphNode {
-	return &s4wave_flowgraph.FlowgraphNode{TypeId: "fixture", Requirements: &s4wave_flowgraph.FlowgraphRequirements{MilliCpu: cpu, MemoryBytes: 1024, RuntimeBackend: backend, MatchLabels: labels}}
+	return &s4wave_flowgraph.FlowgraphNode{
+		TypeId:               "fixture",
+		RequirementsPresence: &s4wave_flowgraph.FlowgraphNode_Requirements{Requirements: &s4wave_flowgraph.FlowgraphRequirements{MilliCpu: cpu, MemoryBytes: 1024, RuntimeBackend: backend, MatchLabels: labels}},
+	}
 }
 
 // updateRequirements commits authored nodes through the production edit path.
@@ -394,21 +397,21 @@ func TestRequirementCardReservation(t *testing.T) {
 	updateRequirements(t, ctx, engine, &s4wave_flowgraph.UpdateFlowgraphRequest{SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{
 		"one-card": {
 			TypeId: "fixture",
-			Requirements: &s4wave_flowgraph.FlowgraphRequirements{
+			RequirementsPresence: &s4wave_flowgraph.FlowgraphNode_Requirements{Requirements: &s4wave_flowgraph.FlowgraphRequirements{
 				MilliCpu:       500,
 				MemoryBytes:    1024,
 				RuntimeBackend: "bwrap",
 				Cards:          &s4wave_device.GraphicsCardRequest{Count: 1, MinMemoryBytes: 8 << 30},
-			},
+			}},
 		},
 		"two-cards": {
 			TypeId: "fixture",
-			Requirements: &s4wave_flowgraph.FlowgraphRequirements{
+			RequirementsPresence: &s4wave_flowgraph.FlowgraphNode_Requirements{Requirements: &s4wave_flowgraph.FlowgraphRequirements{
 				MilliCpu:       500,
 				MemoryBytes:    1024,
 				RuntimeBackend: "bwrap",
 				Cards:          &s4wave_device.GraphicsCardRequest{Count: 2},
-			},
+			}},
 		},
 	}})
 

@@ -67,7 +67,7 @@ func measureAdmitWait(t *testing.T, mib int) (wait, store time.Duration) {
 	world := put([]byte("checkpoint World"), nodes...)
 	payload := put([]byte("payload"))
 	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{}}
-	a.replay.positions = []spacePosition{{state: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: world}}}}
+	a.replay.positions = []spacePosition{{state: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: world}}}}}
 
 	// Start the checkpoint's store, then hold the payload during it.
 	stored := make(chan error, 1)

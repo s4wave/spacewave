@@ -91,7 +91,11 @@ func (n *Node) ApplySubBlock(id uint32, next block.SubBlock) error {
 		if !ok {
 			return block.ErrUnexpectedType
 		}
-		n.ValueBlob = v
+		if v == nil {
+			n.ValueBlobPresence = nil
+		} else {
+			n.ValueBlobPresence = &Node_ValueBlob{ValueBlob: v}
+		}
 	}
 	return nil
 }
@@ -112,7 +116,14 @@ func (n *Node) GetSubBlocks() map[uint32]block.SubBlock {
 func (n *Node) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	switch id {
 	case 8:
-		return blob.NewBlobSubBlockCtor(&n.ValueBlob)
+		return func(create bool) block.SubBlock {
+			v := n.GetValueBlob()
+			if create && v == nil {
+				v = &blob.Blob{}
+				n.ValueBlobPresence = &Node_ValueBlob{ValueBlob: v}
+			}
+			return v
+		}
 	}
 	return nil
 }

@@ -28,7 +28,7 @@ func TestApplicationReleaseWithoutCLI(t *testing.T) {
 	// Publish the desktop-only channel selection.
 	metadata := testReleaseMetadata("alpha", platform, manifest.GetManifestRef().GetRootRef())
 	metadata.ProjectId = "orbit"
-	metadata.BrowserShell = nil
+	metadata.BrowserShellPresence = nil
 	metadata.ManifestRefs = []*bldr_manifest.ManifestRef{manifest}
 	metadataRef := writeReleaseMetadataTestBlock(t, ctx, ws, releaseMetadataObjectKey("alpha"), metadata)
 	writeReleaseMetadataTestBlock(t, ctx, ws, releaseMetadataDirectoryObjectKey, &spacewave_release.ChannelDirectory{

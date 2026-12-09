@@ -22,14 +22,20 @@ message SetSpaceSettingsOp {
   // ObjectKey is the object key for the settings.
   // If empty, ObjectKey defaults to "settings".
   string object_key = 1;
-  // Settings contains the space settings to set.
-  .space.world.SpaceSettings settings = 2;
+  // SettingsPresence distinguishes valid cleared space settings from an omitted payload.
+  oneof settings_presence {
+    // Settings contains the space settings to set.
+    .space.world.SpaceSettings settings = 2;
+  }
   // Overwrite indicates to overwrite any existing object.
   bool overwrite = 3;
   // Timestamp is the modification time.
   .google.protobuf.Timestamp timestamp = 4;
-  // ExpectedKeybindingOverrides enables per-surface conflict detection for keybinding-only writes.
-  .s4wave.command.KeybindingOverrideSet expected_keybinding_overrides = 5;
+  // ExpectedKeybindingOverridesPresence distinguishes expecting empty overrides from skipping keybinding CAS.
+  oneof expected_keybinding_overrides_presence {
+    // ExpectedKeybindingOverrides enables per-surface conflict detection for keybinding-only writes.
+    .s4wave.command.KeybindingOverrideSet expected_keybinding_overrides = 5;
+  }
 }
 
 // SetSpaceIndexPathOp changes the default object while preserving other settings.

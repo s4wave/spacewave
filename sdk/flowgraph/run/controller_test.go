@@ -223,8 +223,8 @@ exec:
 
 	// Declare the input ports and both output ports.
 	node := &s4wave_flowgraph.FlowgraphNode{
-		TypeId: s4wave_flowgraph.StepNodeTypeID,
-		Step:   &s4wave_flowgraph.FlowgraphStep{Target: target, Bound: bound},
+		TypeId:       s4wave_flowgraph.StepNodeTypeID,
+		StepPresence: &s4wave_flowgraph.FlowgraphNode_Step{Step: &s4wave_flowgraph.FlowgraphStep{Target: target, Bound: bound}},
 	}
 	for _, name := range inputs {
 		node.Ports = append(node.Ports, port(name, s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT))
@@ -921,7 +921,7 @@ func TestFailurePortRoutesToDownstreamStep(t *testing.T) {
 		Direction: s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT,
 		TypeId:    "activation",
 	})
-	bad.Step.FailurePort = "failed"
+	bad.GetStep().FailurePort = "failed"
 	e.createGraph(map[string]*s4wave_flowgraph.FlowgraphNode{
 		"bad":     bad,
 		"recover": e.step([]string{"in"}, [2]string{"done", "spare"}, true, nil),
@@ -984,9 +984,9 @@ func TestCompositeFlowgraphRunsNestedChildAndRoutesOutput(t *testing.T) {
 			{Name: "req", Direction: s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT, TypeId: "activation"},
 			{Name: "result", Direction: s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT, TypeId: "activation"},
 		},
-		Step: &s4wave_flowgraph.FlowgraphStep{
+		StepPresence: &s4wave_flowgraph.FlowgraphNode_Step{Step: &s4wave_flowgraph.FlowgraphStep{
 			CompositeFlowgraphKey: childGraphKey,
-		},
+		}},
 	}
 	e.createGraph(map[string]*s4wave_flowgraph.FlowgraphNode{
 		"start":  e.step(nil, [2]string{"go", "no"}, true, nil),

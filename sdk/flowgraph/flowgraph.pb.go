@@ -313,14 +313,20 @@ type FlowgraphNode struct {
 	Parameters map[string]string `protobuf:"bytes,2,rep,name=parameters,proto3" json:"parameters,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
 	// Ports declares the node's inputs and outputs.
 	Ports []*FlowgraphPort `protobuf:"bytes,3,rep,name=ports,proto3" json:"ports,omitempty"`
-	// Step holds instructions for a node that runs once per activation.
-	Step *FlowgraphStep `protobuf:"bytes,4,opt,name=step,proto3" json:"step,omitempty"`
+	// StepPresence distinguishes an attached empty step payload from a non-step node.
+	//
+	// Types that are assignable to StepPresence:
+	//	*FlowgraphNode_Step
+	StepPresence isFlowgraphNode_StepPresence `protobuf_oneof:"step_presence"`
 	// ObjectKey binds the node to a Space object, such as a chat room or a
 	// repository. It is empty for an unbound node. The binding state is derived
 	// from the World when the graph is read and is never stored.
 	ObjectKey string `protobuf:"bytes,5,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
-	// Requirements selects an eligible Device when this standing node is unplaced.
-	Requirements *FlowgraphRequirements `protobuf:"bytes,6,opt,name=requirements,proto3" json:"requirements,omitempty"`
+	// RequirementsPresence distinguishes an auto-placed node with default constraints from a manual node.
+	//
+	// Types that are assignable to RequirementsPresence:
+	//	*FlowgraphNode_Requirements
+	RequirementsPresence isFlowgraphNode_RequirementsPresence `protobuf_oneof:"requirements_presence"`
 	// Reads makes the binding a read: the node follows its object without
 	// holding it, so any number of nodes, each on its own Device, may read one
 	// object. A node that is not a read and runs on a Device holds its object.
@@ -354,8 +360,15 @@ func (x *FlowgraphNode) GetPorts() []*FlowgraphPort {
 	return nil
 }
 
+func (m *FlowgraphNode) GetStepPresence() isFlowgraphNode_StepPresence {
+	if m != nil {
+		return m.StepPresence
+	}
+	return nil
+}
+
 func (x *FlowgraphNode) GetStep() *FlowgraphStep {
-	if x != nil {
+	if x, ok := x.GetStepPresence().(*FlowgraphNode_Step); ok {
 		return x.Step
 	}
 	return nil
@@ -368,8 +381,15 @@ func (x *FlowgraphNode) GetObjectKey() string {
 	return ""
 }
 
+func (m *FlowgraphNode) GetRequirementsPresence() isFlowgraphNode_RequirementsPresence {
+	if m != nil {
+		return m.RequirementsPresence
+	}
+	return nil
+}
+
 func (x *FlowgraphNode) GetRequirements() *FlowgraphRequirements {
-	if x != nil {
+	if x, ok := x.GetRequirementsPresence().(*FlowgraphNode_Requirements); ok {
 		return x.Requirements
 	}
 	return nil
@@ -381,6 +401,28 @@ func (x *FlowgraphNode) GetReads() bool {
 	}
 	return false
 }
+
+type isFlowgraphNode_StepPresence interface {
+	isFlowgraphNode_StepPresence()
+}
+
+type FlowgraphNode_Step struct {
+	// Step holds instructions for a node that runs once per activation.
+	Step *FlowgraphStep `protobuf:"bytes,4,opt,name=step,proto3,oneof"`
+}
+
+func (*FlowgraphNode_Step) isFlowgraphNode_StepPresence() {}
+
+type isFlowgraphNode_RequirementsPresence interface {
+	isFlowgraphNode_RequirementsPresence()
+}
+
+type FlowgraphNode_Requirements struct {
+	// Requirements selects an eligible Device when this standing node is unplaced.
+	Requirements *FlowgraphRequirements `protobuf:"bytes,6,opt,name=requirements,proto3,oneof"`
+}
+
+func (*FlowgraphNode_Requirements) isFlowgraphNode_RequirementsPresence() {}
 
 // FlowgraphRequirements constrains a standing node's Device and capacity grant.
 type FlowgraphRequirements struct {
@@ -2396,8 +2438,16 @@ func (m *FlowgraphNode) CloneVT() *FlowgraphNode {
 	r.Reads = m.Reads
 	r.Parameters = protobuf_go_lite.CloneMap(m.Parameters)
 	r.Ports = protobuf_go_lite.CloneVTSlice(m.Ports)
-	r.Step = protobuf_go_lite.CloneVTValue(m.Step)
-	r.Requirements = protobuf_go_lite.CloneVTValue(m.Requirements)
+	if m.StepPresence != nil {
+		r.StepPresence = m.StepPresence.(interface {
+			CloneOneofVT() isFlowgraphNode_StepPresence
+		}).CloneOneofVT()
+	}
+	if m.RequirementsPresence != nil {
+		r.RequirementsPresence = m.RequirementsPresence.(interface {
+			CloneOneofVT() isFlowgraphNode_RequirementsPresence
+		}).CloneOneofVT()
+	}
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -2405,6 +2455,32 @@ func (m *FlowgraphNode) CloneVT() *FlowgraphNode {
 }
 
 func (m *FlowgraphNode) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *FlowgraphNode_Step) CloneVT() *FlowgraphNode_Step {
+	if m == nil {
+		return (*FlowgraphNode_Step)(nil)
+	}
+	r := new(FlowgraphNode_Step)
+	r.Step = protobuf_go_lite.CloneVTValue(m.Step)
+	return r
+}
+
+func (m *FlowgraphNode_Step) CloneOneofVT() isFlowgraphNode_StepPresence {
+	return m.CloneVT()
+}
+
+func (m *FlowgraphNode_Requirements) CloneVT() *FlowgraphNode_Requirements {
+	if m == nil {
+		return (*FlowgraphNode_Requirements)(nil)
+	}
+	r := new(FlowgraphNode_Requirements)
+	r.Requirements = protobuf_go_lite.CloneVTValue(m.Requirements)
+	return r
+}
+
+func (m *FlowgraphNode_Requirements) CloneOneofVT() isFlowgraphNode_RequirementsPresence {
 	return m.CloneVT()
 }
 
@@ -3214,6 +3290,30 @@ func (this *FlowgraphNode) EqualVT(that *FlowgraphNode) bool {
 	} else if this == nil || that == nil {
 		return false
 	}
+	if this.StepPresence == nil && that.StepPresence != nil {
+		return false
+	} else if this.StepPresence != nil {
+		if that.StepPresence == nil {
+			return false
+		}
+		if !this.StepPresence.(interface {
+			EqualVT(isFlowgraphNode_StepPresence) bool
+		}).EqualVT(that.StepPresence) {
+			return false
+		}
+	}
+	if this.RequirementsPresence == nil && that.RequirementsPresence != nil {
+		return false
+	} else if this.RequirementsPresence != nil {
+		if that.RequirementsPresence == nil {
+			return false
+		}
+		if !this.RequirementsPresence.(interface {
+			EqualVT(isFlowgraphNode_RequirementsPresence) bool
+		}).EqualVT(that.RequirementsPresence) {
+			return false
+		}
+	}
 	if this.TypeId != that.TypeId {
 		return false
 	}
@@ -3223,13 +3323,7 @@ func (this *FlowgraphNode) EqualVT(that *FlowgraphNode) bool {
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.Ports, that.Ports, func() *FlowgraphPort { return &FlowgraphPort{} }) {
 		return false
 	}
-	if !protobuf_go_lite.IsEqualVT(this.Step, that.Step) {
-		return false
-	}
 	if this.ObjectKey != that.ObjectKey {
-		return false
-	}
-	if !protobuf_go_lite.IsEqualVT(this.Requirements, that.Requirements) {
 		return false
 	}
 	if this.Reads != that.Reads {
@@ -3244,6 +3338,40 @@ func (this *FlowgraphNode) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+func (this *FlowgraphNode_Step) EqualVT(thatIface isFlowgraphNode_StepPresence) bool {
+	that, ok := thatIface.(*FlowgraphNode_Step)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Step, that.Step, func() *FlowgraphStep { return &FlowgraphStep{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *FlowgraphNode_Requirements) EqualVT(thatIface isFlowgraphNode_RequirementsPresence) bool {
+	that, ok := thatIface.(*FlowgraphNode_Requirements)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Requirements, that.Requirements, func() *FlowgraphRequirements { return &FlowgraphRequirements{} }) {
+		return false
+	}
+	return true
 }
 
 func (this *FlowgraphRequirements) EqualVT(that *FlowgraphRequirements) bool {
@@ -4857,20 +4985,26 @@ func (x *FlowgraphNode) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
-	if x.Step != nil || s.HasField("step") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("step")
-		x.Step.MarshalProtoJSON(s.WithField("step"))
+	if x.StepPresence != nil {
+		switch ov := x.StepPresence.(type) {
+		case *FlowgraphNode_Step:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("step")
+			ov.Step.MarshalProtoJSON(s.WithField("step"))
+		}
 	}
 	if x.ObjectKey != "" || s.HasField("objectKey") {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("objectKey")
 		s.WriteString(x.ObjectKey)
 	}
-	if x.Requirements != nil || s.HasField("requirements") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("requirements")
-		x.Requirements.MarshalProtoJSON(s.WithField("requirements"))
+	if x.RequirementsPresence != nil {
+		switch ov := x.RequirementsPresence.(type) {
+		case *FlowgraphNode_Requirements:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("requirements")
+			ov.Requirements.MarshalProtoJSON(s.WithField("requirements"))
+		}
 	}
 	if x.Reads || s.HasField("reads") {
 		s.WriteMoreIf(&wroteField)
@@ -4926,22 +5060,26 @@ func (x *FlowgraphNode) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				x.Ports = append(x.Ports, v)
 			})
 		case "step":
+			ov := &FlowgraphNode_Step{}
+			x.StepPresence = ov
 			if s.ReadNil() {
-				x.Step = nil
+				ov.Step = nil
 				return
 			}
-			x.Step = &FlowgraphStep{}
-			x.Step.UnmarshalProtoJSON(s.WithField("step", true))
+			ov.Step = &FlowgraphStep{}
+			ov.Step.UnmarshalProtoJSON(s.WithField("step", true))
 		case "object_key", "objectKey":
 			s.AddField("object_key")
 			x.ObjectKey = s.ReadString()
 		case "requirements":
+			ov := &FlowgraphNode_Requirements{}
+			x.RequirementsPresence = ov
 			if s.ReadNil() {
-				x.Requirements = nil
+				ov.Requirements = nil
 				return
 			}
-			x.Requirements = &FlowgraphRequirements{}
-			x.Requirements.UnmarshalProtoJSON(s.WithField("requirements", true))
+			ov.Requirements = &FlowgraphRequirements{}
+			ov.Requirements.UnmarshalProtoJSON(s.WithField("requirements", true))
 		case "reads":
 			s.AddField("reads")
 			x.Reads = s.ReadBool()
@@ -8302,35 +8440,33 @@ func (m *FlowgraphNode) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if vtmsg, ok := m.RequirementsPresence.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
+	if vtmsg, ok := m.StepPresence.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
 	if m.Reads {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Reads)
 		i--
 		dAtA[i] = 0x38
 	}
-	if m.Requirements != nil {
-		size, err := m.Requirements.MarshalToSizedBufferVT(dAtA[:i])
-		if err != nil {
-			return 0, err
-		}
-		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
-		i--
-		dAtA[i] = 0x32
-	}
 	if len(m.ObjectKey) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.ObjectKey)
 		i--
 		dAtA[i] = 0x2a
-	}
-	if m.Step != nil {
-		size, err := m.Step.MarshalToSizedBufferVT(dAtA[:i])
-		if err != nil {
-			return 0, err
-		}
-		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
-		i--
-		dAtA[i] = 0x22
 	}
 	if len(m.Ports) > 0 {
 		for iNdEx := len(m.Ports) - 1; iNdEx >= 0; iNdEx-- {
@@ -8363,6 +8499,54 @@ func (m *FlowgraphNode) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.TypeId)
 		i--
 		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *FlowgraphNode_Step) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FlowgraphNode_Step) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Step != nil {
+		size, err := m.Step.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x22
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *FlowgraphNode_Requirements) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FlowgraphNode_Requirements) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Requirements != nil {
+		size, err := m.Requirements.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x32
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x32
 	}
 	return len(dAtA) - i, nil
 }
@@ -10596,17 +10780,45 @@ func (m *FlowgraphNode) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
-	if m.Step != nil {
-		l = m.Step.SizeVT()
-		n += protobuf_go_lite.SizeMessage(1, l)
+	if vtmsg, ok := m.StepPresence.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
 	}
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ObjectKey)
-	if m.Requirements != nil {
-		l = m.Requirements.SizeVT()
-		n += protobuf_go_lite.SizeMessage(1, l)
+	if vtmsg, ok := m.RequirementsPresence.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
 	}
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Reads)
 	n += len(m.unknownFields)
+	return n
+}
+
+func (m *FlowgraphNode_Step) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Step != nil {
+		l = m.Step.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *FlowgraphNode_Requirements) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Requirements != nil {
+		l = m.Requirements.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
 	return n
 }
 
@@ -11518,17 +11730,27 @@ func (x *FlowgraphNode) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
-	if x.Step != nil {
+	switch body := x.StepPresence.(type) {
+	case *FlowgraphNode_Step:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "step")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Step)
+		if body.Step == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &FlowgraphStep{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Step)
+		}
 	}
 	if x.ObjectKey != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "object_key")
 		protobuf_go_lite.TextWriteString(&sb, x.ObjectKey)
 	}
-	if x.Requirements != nil {
+	switch body := x.RequirementsPresence.(type) {
+	case *FlowgraphNode_Requirements:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "requirements")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Requirements)
+		if body.Requirements == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &FlowgraphRequirements{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Requirements)
+		}
 	}
 	if x.Reads != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "reads")
@@ -13247,11 +13469,16 @@ func (m *FlowgraphNode) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.Step == nil {
-				m.Step = &FlowgraphStep{}
-			}
-			if err := m.Step.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.StepPresence.(*FlowgraphNode_Step); ok {
+				if err := oneof.Step.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &FlowgraphStep{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.StepPresence = &FlowgraphNode_Step{Step: v}
 			}
 			iNdEx = postIndex
 		case 5:
@@ -13272,11 +13499,16 @@ func (m *FlowgraphNode) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.Requirements == nil {
-				m.Requirements = &FlowgraphRequirements{}
-			}
-			if err := m.Requirements.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.RequirementsPresence.(*FlowgraphNode_Requirements); ok {
+				if err := oneof.Requirements.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &FlowgraphRequirements{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.RequirementsPresence = &FlowgraphNode_Requirements{Requirements: v}
 			}
 			iNdEx = postIndex
 		case 7:

@@ -77,14 +77,18 @@ export interface ReleaseMetadata {
    */
   manifestRefs?: ManifestRef[]
   /**
-   * BrowserShell is the browser shell/cache metadata.
-   */
-  browserShell?: BrowserShellMetadata
-  /**
    * MinimumLauncherVersion is the minimum launcher version that can read this
    * release.
    */
   minimumLauncherVersion?: string
+  /**
+   * BrowserShellPresence distinguishes a supplied empty/invalid browser shell from an omitted one.
+   *
+   * @generated from oneof release.ReleaseMetadata.browser_shell_presence
+   */
+  browser_shell_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: BrowserShellMetadata; case: 'browserShell' }
 }
 
 export const ReleaseMetadata: MessageType<ReleaseMetadata> =
@@ -96,7 +100,14 @@ export const ReleaseMetadata: MessageType<ReleaseMetadata> =
       [3, 'version', 9],
       [4, 'channel_key', 9],
       [5, 'manifest_refs', 11, 1, ManifestRef.codec],
-      [6, 'browser_shell', 11, 0, BrowserShellMetadata.codec],
+      [
+        6,
+        'browser_shell',
+        11,
+        0,
+        BrowserShellMetadata.codec,
+        'browser_shell_presence',
+      ],
       [7, 'minimum_launcher_version', 9],
     ],
   )

@@ -144,17 +144,19 @@ export interface Entry {
    */
   valueIsBlob?: boolean
   /**
-   * ValueBlob embeds a small value in the page instead of a separate block.
-   * ValueBlob is present only in stores tagged KV_IMPL_TYPE_OKRA_INLINE.
-   * ValueRef is empty and ValueIsBlob is true when this field is present.
-   */
-  valueBlob?: Blob
-  /**
    * ChildPage embeds the child page in this page's block. Present only in
    * stores tagged KV_IMPL_TYPE_OKRA_MULTI_LEVEL, for a child whose level is
    * not a block root's level. ChildRef is empty when this field is present.
    */
   childPage?: Page
+  /**
+   * ValueBlobPresence distinguishes an inline empty value blob from an external ValueRef or anchor.
+   *
+   * @generated from oneof kvtx.block.okra.Entry.value_blob_presence
+   */
+  value_blob_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: Blob; case: 'valueBlob' }
 }
 
 export const Entry: MessageType<Entry> =
@@ -166,6 +168,6 @@ export const Entry: MessageType<Entry> =
     [5, 'child_ref', 11, 0, BlockRef.codec],
     [6, 'value_ref', 11, 0, BlockRef.codec],
     [7, 'value_is_blob', 8],
-    [8, 'value_blob', 11, 0, Blob.codec],
+    [8, 'value_blob', 11, 0, Blob.codec, 'value_blob_presence'],
     [9, 'child_page', 11, 0, Page.codec],
   ])

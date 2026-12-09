@@ -108,7 +108,12 @@ describe('SharedObjectSyncNotice', () => {
   it('shows a wrong checkpoint until it leaves the health', () => {
     const { rerender } = render(
       <SharedObjectSyncNotice
-        health={{ checkpointMismatch: { height: 3n } }}
+        health={{
+          checkpoint_mismatch_presence: {
+            case: 'checkpointMismatch',
+            value: { height: 3n },
+          },
+        }}
       />,
     )
     expect(toast.warning).toHaveBeenCalledWith(

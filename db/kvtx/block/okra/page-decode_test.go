@@ -31,7 +31,7 @@ func decodeTestPage(level uint32, n int, inline bool) *Page {
 		case i == 0:
 		case inline && i%2 == 0:
 			ent.ValueIsBlob = true
-			ent.ValueBlob = &blob.Blob{TotalSize: 8, RawData: sum[:8]}
+			ent.ValueBlobPresence = &Entry_ValueBlob{ValueBlob: &blob.Blob{TotalSize: 8, RawData: sum[:8]}}
 		default:
 			ent.ValueRef = ref
 		}

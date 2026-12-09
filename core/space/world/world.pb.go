@@ -386,9 +386,11 @@ func (x *Config) GetMaxPendingBytes() uint64 {
 // computes. A checkpoint's state data has a small size limit.
 type InnerState struct {
 	unknownFields []byte
-	// HeadRef is the World root, with its transform config. Its bucket ID is
-	// empty: each member reads it from its own copy of the Space.
-	HeadRef *bucket.ObjectRef `protobuf:"bytes,1,opt,name=head_ref,json=headRef,proto3" json:"headRef,omitempty"`
+	// HeadRefPresence distinguishes a published empty World head from an unpublished one.
+	//
+	// Types that are assignable to HeadRefPresence:
+	//	*InnerState_HeadRef
+	HeadRefPresence isInnerState_HeadRefPresence `protobuf_oneof:"head_ref_presence"`
 	// RetainedRoots are past World roots the Space keeps restorable, sorted by
 	// name.
 	RetainedRoots []*RetainedRoot `protobuf:"bytes,3,rep,name=retained_roots,json=retainedRoots,proto3" json:"retainedRoots,omitempty"`
@@ -403,8 +405,15 @@ func (x *InnerState) Reset() {
 
 func (*InnerState) ProtoMessage() {}
 
+func (m *InnerState) GetHeadRefPresence() isInnerState_HeadRefPresence {
+	if m != nil {
+		return m.HeadRefPresence
+	}
+	return nil
+}
+
 func (x *InnerState) GetHeadRef() *bucket.ObjectRef {
-	if x != nil {
+	if x, ok := x.GetHeadRefPresence().(*InnerState_HeadRef); ok {
 		return x.HeadRef
 	}
 	return nil
@@ -423,6 +432,18 @@ func (x *InnerState) GetLastWrites() []*LastWrite {
 	}
 	return nil
 }
+
+type isInnerState_HeadRefPresence interface {
+	isInnerState_HeadRefPresence()
+}
+
+type InnerState_HeadRef struct {
+	// HeadRef is the World root, with its transform config. Its bucket ID is
+	// empty: each member reads it from its own copy of the Space.
+	HeadRef *bucket.ObjectRef `protobuf:"bytes,1,opt,name=head_ref,json=headRef,proto3,oneof"`
+}
+
+func (*InnerState_HeadRef) isInnerState_HeadRefPresence() {}
 
 // LastWrite is an author's last applied operation that carried an
 // ExpectedWrite.
@@ -1038,9 +1059,11 @@ type ReplayCursorOutcome struct {
 	World *block.BlockRef `protobuf:"bytes,5,opt,name=world,proto3" json:"world,omitempty"`
 	// Payloads are the roots of the operation's payload.
 	Payloads []*block.BlockRef `protobuf:"bytes,6,rep,name=payloads,proto3" json:"payloads,omitempty"`
-	// RetainedRoots are the retained roots after the operation when they
-	// differ from those before it, and unset when the operation kept them.
-	RetainedRoots *RetainedRootSet `protobuf:"bytes,7,opt,name=retained_roots,json=retainedRoots,proto3" json:"retainedRoots,omitempty"`
+	// RetainedRootsPresence distinguishes clearing all retained roots from leaving them unchanged.
+	//
+	// Types that are assignable to RetainedRootsPresence:
+	//	*ReplayCursorOutcome_RetainedRoots
+	RetainedRootsPresence isReplayCursorOutcome_RetainedRootsPresence `protobuf_oneof:"retained_roots_presence"`
 	// Seqno is the World seqno after the operation.
 	Seqno uint64 `protobuf:"varint,8,opt,name=seqno,proto3" json:"seqno,omitempty"`
 	// PayloadHandlers identifies the handlers that reported Payloads. A remount
@@ -1086,8 +1109,15 @@ func (x *ReplayCursorOutcome) GetPayloads() []*block.BlockRef {
 	return nil
 }
 
+func (m *ReplayCursorOutcome) GetRetainedRootsPresence() isReplayCursorOutcome_RetainedRootsPresence {
+	if m != nil {
+		return m.RetainedRootsPresence
+	}
+	return nil
+}
+
 func (x *ReplayCursorOutcome) GetRetainedRoots() *RetainedRootSet {
-	if x != nil {
+	if x, ok := x.GetRetainedRootsPresence().(*ReplayCursorOutcome_RetainedRoots); ok {
 		return x.RetainedRoots
 	}
 	return nil
@@ -1113,6 +1143,18 @@ func (x *ReplayCursorOutcome) GetLastWrite() *LastWrite {
 	}
 	return nil
 }
+
+type isReplayCursorOutcome_RetainedRootsPresence interface {
+	isReplayCursorOutcome_RetainedRootsPresence()
+}
+
+type ReplayCursorOutcome_RetainedRoots struct {
+	// RetainedRoots are the retained roots after the operation when they
+	// differ from those before it, and unset when the operation kept them.
+	RetainedRoots *RetainedRootSet `protobuf:"bytes,7,opt,name=retained_roots,json=retainedRoots,proto3,oneof"`
+}
+
+func (*ReplayCursorOutcome_RetainedRoots) isReplayCursorOutcome_RetainedRootsPresence() {}
 
 // PayloadHandlers identifies the handlers that reported an operation's payload
 // roots.
@@ -1788,7 +1830,11 @@ func (m *InnerState) CloneVT() *InnerState {
 		return (*InnerState)(nil)
 	}
 	r := new(InnerState)
-	r.HeadRef = protobuf_go_lite.CloneVTValue(m.HeadRef)
+	if m.HeadRefPresence != nil {
+		r.HeadRefPresence = m.HeadRefPresence.(interface {
+			CloneOneofVT() isInnerState_HeadRefPresence
+		}).CloneOneofVT()
+	}
 	r.RetainedRoots = protobuf_go_lite.CloneVTSlice(m.RetainedRoots)
 	r.LastWrites = protobuf_go_lite.CloneVTSlice(m.LastWrites)
 	if len(m.unknownFields) > 0 {
@@ -1798,6 +1844,19 @@ func (m *InnerState) CloneVT() *InnerState {
 }
 
 func (m *InnerState) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *InnerState_HeadRef) CloneVT() *InnerState_HeadRef {
+	if m == nil {
+		return (*InnerState_HeadRef)(nil)
+	}
+	r := new(InnerState_HeadRef)
+	r.HeadRef = protobuf_go_lite.CloneVTValue(m.HeadRef)
+	return r
+}
+
+func (m *InnerState_HeadRef) CloneOneofVT() isInnerState_HeadRefPresence {
 	return m.CloneVT()
 }
 
@@ -2161,7 +2220,11 @@ func (m *ReplayCursorOutcome) CloneVT() *ReplayCursorOutcome {
 	r.Hash = protobuf_go_lite.CloneBytes(m.Hash)
 	r.World = protobuf_go_lite.CloneVTValue(m.World)
 	r.Payloads = protobuf_go_lite.CloneVTSlice(m.Payloads)
-	r.RetainedRoots = protobuf_go_lite.CloneVTValue(m.RetainedRoots)
+	if m.RetainedRootsPresence != nil {
+		r.RetainedRootsPresence = m.RetainedRootsPresence.(interface {
+			CloneOneofVT() isReplayCursorOutcome_RetainedRootsPresence
+		}).CloneOneofVT()
+	}
 	r.PayloadHandlers = protobuf_go_lite.CloneVTValue(m.PayloadHandlers)
 	r.LastWrite = protobuf_go_lite.CloneVTValue(m.LastWrite)
 	if len(m.unknownFields) > 0 {
@@ -2171,6 +2234,19 @@ func (m *ReplayCursorOutcome) CloneVT() *ReplayCursorOutcome {
 }
 
 func (m *ReplayCursorOutcome) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ReplayCursorOutcome_RetainedRoots) CloneVT() *ReplayCursorOutcome_RetainedRoots {
+	if m == nil {
+		return (*ReplayCursorOutcome_RetainedRoots)(nil)
+	}
+	r := new(ReplayCursorOutcome_RetainedRoots)
+	r.RetainedRoots = protobuf_go_lite.CloneVTValue(m.RetainedRoots)
+	return r
+}
+
+func (m *ReplayCursorOutcome_RetainedRoots) CloneOneofVT() isReplayCursorOutcome_RetainedRootsPresence {
 	return m.CloneVT()
 }
 
@@ -2645,8 +2721,17 @@ func (this *InnerState) EqualVT(that *InnerState) bool {
 	} else if this == nil || that == nil {
 		return false
 	}
-	if !protobuf_go_lite.IsEqualVT(this.HeadRef, that.HeadRef) {
+	if this.HeadRefPresence == nil && that.HeadRefPresence != nil {
 		return false
+	} else if this.HeadRefPresence != nil {
+		if that.HeadRefPresence == nil {
+			return false
+		}
+		if !this.HeadRefPresence.(interface {
+			EqualVT(isInnerState_HeadRefPresence) bool
+		}).EqualVT(that.HeadRefPresence) {
+			return false
+		}
 	}
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.RetainedRoots, that.RetainedRoots, func() *RetainedRoot { return &RetainedRoot{} }) {
 		return false
@@ -2663,6 +2748,23 @@ func (this *InnerState) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+func (this *InnerState_HeadRef) EqualVT(thatIface isInnerState_HeadRefPresence) bool {
+	that, ok := thatIface.(*InnerState_HeadRef)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.HeadRef, that.HeadRef, func() *bucket.ObjectRef { return &bucket.ObjectRef{} }) {
+		return false
+	}
+	return true
 }
 
 func (this *LastWrite) EqualVT(that *LastWrite) bool {
@@ -3148,6 +3250,18 @@ func (this *ReplayCursorOutcome) EqualVT(that *ReplayCursorOutcome) bool {
 	} else if this == nil || that == nil {
 		return false
 	}
+	if this.RetainedRootsPresence == nil && that.RetainedRootsPresence != nil {
+		return false
+	} else if this.RetainedRootsPresence != nil {
+		if that.RetainedRootsPresence == nil {
+			return false
+		}
+		if !this.RetainedRootsPresence.(interface {
+			EqualVT(isReplayCursorOutcome_RetainedRootsPresence) bool
+		}).EqualVT(that.RetainedRootsPresence) {
+			return false
+		}
+	}
 	if !protobuf_go_lite.EqualBytes(this.Hash, that.Hash) {
 		return false
 	}
@@ -3158,9 +3272,6 @@ func (this *ReplayCursorOutcome) EqualVT(that *ReplayCursorOutcome) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.Payloads, that.Payloads, func() *block.BlockRef { return &block.BlockRef{} }) {
-		return false
-	}
-	if !protobuf_go_lite.IsEqualVT(this.RetainedRoots, that.RetainedRoots) {
 		return false
 	}
 	if this.Seqno != that.Seqno {
@@ -3181,6 +3292,23 @@ func (this *ReplayCursorOutcome) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+func (this *ReplayCursorOutcome_RetainedRoots) EqualVT(thatIface isReplayCursorOutcome_RetainedRootsPresence) bool {
+	that, ok := thatIface.(*ReplayCursorOutcome_RetainedRoots)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.RetainedRoots, that.RetainedRoots, func() *RetainedRootSet { return &RetainedRootSet{} }) {
+		return false
+	}
+	return true
 }
 
 func (this *PayloadHandlers) EqualVT(that *PayloadHandlers) bool {
@@ -4185,10 +4313,13 @@ func (x *InnerState) MarshalProtoJSON(s *json.MarshalState) {
 	}
 	s.WriteObjectStart()
 	var wroteField bool
-	if x.HeadRef != nil || s.HasField("headRef") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("headRef")
-		x.HeadRef.MarshalProtoJSON(s.WithField("headRef"))
+	if x.HeadRefPresence != nil {
+		switch ov := x.HeadRefPresence.(type) {
+		case *InnerState_HeadRef:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("headRef")
+			ov.HeadRef.MarshalProtoJSON(s.WithField("headRef"))
+		}
 	}
 	if len(x.RetainedRoots) > 0 || s.HasField("retainedRoots") {
 		s.WriteMoreIf(&wroteField)
@@ -4230,12 +4361,14 @@ func (x *InnerState) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		default:
 			s.Skip() // ignore unknown field
 		case "head_ref", "headRef":
+			ov := &InnerState_HeadRef{}
+			x.HeadRefPresence = ov
 			if s.ReadNil() {
-				x.HeadRef = nil
+				ov.HeadRef = nil
 				return
 			}
-			x.HeadRef = &bucket.ObjectRef{}
-			x.HeadRef.UnmarshalProtoJSON(s.WithField("head_ref", true))
+			ov.HeadRef = &bucket.ObjectRef{}
+			ov.HeadRef.UnmarshalProtoJSON(s.WithField("head_ref", true))
 		case "retained_roots", "retainedRoots":
 			s.AddField("retained_roots")
 			if s.ReadNil() {
@@ -5342,10 +5475,13 @@ func (x *ReplayCursorOutcome) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
-	if x.RetainedRoots != nil || s.HasField("retainedRoots") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("retainedRoots")
-		x.RetainedRoots.MarshalProtoJSON(s.WithField("retainedRoots"))
+	if x.RetainedRootsPresence != nil {
+		switch ov := x.RetainedRootsPresence.(type) {
+		case *ReplayCursorOutcome_RetainedRoots:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("retainedRoots")
+			ov.RetainedRoots.MarshalProtoJSON(s.WithField("retainedRoots"))
+		}
 	}
 	if x.Seqno != 0 || s.HasField("seqno") {
 		s.WriteMoreIf(&wroteField)
@@ -5411,12 +5547,14 @@ func (x *ReplayCursorOutcome) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				x.Payloads = append(x.Payloads, v)
 			})
 		case "retained_roots", "retainedRoots":
+			ov := &ReplayCursorOutcome_RetainedRoots{}
+			x.RetainedRootsPresence = ov
 			if s.ReadNil() {
-				x.RetainedRoots = nil
+				ov.RetainedRoots = nil
 				return
 			}
-			x.RetainedRoots = &RetainedRootSet{}
-			x.RetainedRoots.UnmarshalProtoJSON(s.WithField("retained_roots", true))
+			ov.RetainedRoots = &RetainedRootSet{}
+			ov.RetainedRoots.UnmarshalProtoJSON(s.WithField("retained_roots", true))
 		case "seqno":
 			s.AddField("seqno")
 			x.Seqno = s.ReadUint64()
@@ -6617,6 +6755,15 @@ func (m *InnerState) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if vtmsg, ok := m.HeadRefPresence.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
 	if len(m.LastWrites) > 0 {
 		for iNdEx := len(m.LastWrites) - 1; iNdEx >= 0; iNdEx-- {
 			size, err := m.LastWrites[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
@@ -6641,6 +6788,16 @@ func (m *InnerState) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 			dAtA[i] = 0x1a
 		}
 	}
+	return len(dAtA) - i, nil
+}
+
+func (m *InnerState_HeadRef) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InnerState_HeadRef) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
 	if m.HeadRef != nil {
 		size, err := m.HeadRef.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -6648,6 +6805,10 @@ func (m *InnerState) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		}
 		i -= size
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
 		i--
 		dAtA[i] = 0xa
 	}
@@ -7597,6 +7758,15 @@ func (m *ReplayCursorOutcome) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if vtmsg, ok := m.RetainedRootsPresence.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
 	if m.LastWrite != nil {
 		size, err := m.LastWrite.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -7621,16 +7791,6 @@ func (m *ReplayCursorOutcome) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Seqno))
 		i--
 		dAtA[i] = 0x40
-	}
-	if m.RetainedRoots != nil {
-		size, err := m.RetainedRoots.MarshalToSizedBufferVT(dAtA[:i])
-		if err != nil {
-			return 0, err
-		}
-		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
-		i--
-		dAtA[i] = 0x3a
 	}
 	if len(m.Payloads) > 0 {
 		for iNdEx := len(m.Payloads) - 1; iNdEx >= 0; iNdEx-- {
@@ -7663,6 +7823,30 @@ func (m *ReplayCursorOutcome) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Hash)
 		i--
 		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ReplayCursorOutcome_RetainedRoots) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ReplayCursorOutcome_RetainedRoots) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.RetainedRoots != nil {
+		size, err := m.RetainedRoots.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x3a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x3a
 	}
 	return len(dAtA) - i, nil
 }
@@ -8519,9 +8703,8 @@ func (m *InnerState) SizeVT() (n int) {
 	}
 	var l int
 	_ = l
-	if m.HeadRef != nil {
-		l = m.HeadRef.SizeVT()
-		n += protobuf_go_lite.SizeMessage(1, l)
+	if vtmsg, ok := m.HeadRefPresence.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
 	}
 	for _, e := range m.RetainedRoots {
 		l = e.SizeVT()
@@ -8532,6 +8715,21 @@ func (m *InnerState) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += len(m.unknownFields)
+	return n
+}
+
+func (m *InnerState_HeadRef) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.HeadRef != nil {
+		l = m.HeadRef.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
 	return n
 }
 
@@ -8894,9 +9092,8 @@ func (m *ReplayCursorOutcome) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
-	if m.RetainedRoots != nil {
-		l = m.RetainedRoots.SizeVT()
-		n += protobuf_go_lite.SizeMessage(1, l)
+	if vtmsg, ok := m.RetainedRootsPresence.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
 	}
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Seqno)
 	if m.PayloadHandlers != nil {
@@ -8908,6 +9105,21 @@ func (m *ReplayCursorOutcome) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ReplayCursorOutcome_RetainedRoots) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.RetainedRoots != nil {
+		l = m.RetainedRoots.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
 	return n
 }
 
@@ -9400,9 +9612,14 @@ func (x *InnerState) MarshalProtoText() string {
 	}
 	var sb protobuf_go_lite.TextBuilder
 	initialLen := protobuf_go_lite.TextStartMessage(&sb, "InnerState")
-	if x.HeadRef != nil {
+	switch body := x.HeadRefPresence.(type) {
+	case *InnerState_HeadRef:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "head_ref")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.HeadRef)
+		if body.HeadRef == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &bucket.ObjectRef{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.HeadRef)
+		}
 	}
 	if len(x.RetainedRoots) > 0 {
 		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "retained_roots")
@@ -9883,9 +10100,14 @@ func (x *ReplayCursorOutcome) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
-	if x.RetainedRoots != nil {
+	switch body := x.RetainedRootsPresence.(type) {
+	case *ReplayCursorOutcome_RetainedRoots:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "retained_roots")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.RetainedRoots)
+		if body.RetainedRoots == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &RetainedRootSet{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.RetainedRoots)
+		}
 	}
 	if x.Seqno != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "seqno")
@@ -10792,11 +11014,16 @@ func (m *InnerState) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.HeadRef == nil {
-				m.HeadRef = &bucket.ObjectRef{}
-			}
-			if err := m.HeadRef.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.HeadRefPresence.(*InnerState_HeadRef); ok {
+				if err := oneof.HeadRef.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &bucket.ObjectRef{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.HeadRefPresence = &InnerState_HeadRef{HeadRef: v}
 			}
 			iNdEx = postIndex
 		case 3:
@@ -12088,11 +12315,16 @@ func (m *ReplayCursorOutcome) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.RetainedRoots == nil {
-				m.RetainedRoots = &RetainedRootSet{}
-			}
-			if err := m.RetainedRoots.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.RetainedRootsPresence.(*ReplayCursorOutcome_RetainedRoots); ok {
+				if err := oneof.RetainedRoots.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &RetainedRootSet{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.RetainedRootsPresence = &ReplayCursorOutcome_RetainedRoots{RetainedRoots: v}
 			}
 			iNdEx = postIndex
 		case 8:

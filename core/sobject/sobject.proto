@@ -201,10 +201,13 @@ message SharedObjectHealth {
   // is reported to its writer instead.
   repeated SORejectedEdit rejected_edits = 9;
 
-  // CheckpointMismatch is set while the latest checkpoint this device could
-  // judge holds a state different from the one this device replayed through
-  // the operations it covers.
-  SOCheckpointMismatch checkpoint_mismatch = 10;
+  // CheckpointMismatchPresence distinguishes a height-0 mismatch from no mismatch.
+  oneof checkpoint_mismatch_presence {
+    // CheckpointMismatch is set while the latest checkpoint this device could
+    // judge holds a state different from the one this device replayed through
+    // the operations it covers.
+    SOCheckpointMismatch checkpoint_mismatch = 10;
+  }
 
   // UnorderedCount is the number of operations this device holds that the
   // appointed sequencer has not placed yet. It is zero under Merge.
@@ -877,9 +880,12 @@ message SOCheckpointInner {
   // An operation at or below its author's entry is covered. Empty at genesis.
   repeated SOOperationPosition authors = 9;
 
-  // Sequence is the last position the checkpoint covers. Unset when it covers
-  // none.
-  SOSequenceHead sequence = 10;
+  // SequencePresence distinguishes an explicitly supplied zero sequence head from an unset one.
+  oneof sequence_presence {
+    // Sequence is the last position the checkpoint covers. Unset when it covers
+    // none.
+    SOSequenceHead sequence = 10;
+  }
 
   // Outcomes are the outcomes of the operations this checkpoint newly covers.
   // A signer that sets Outcomes declares that the signer records the outcomes.
@@ -894,12 +900,15 @@ message SOCheckpointOutcomes {
   // Refused are the covered operations replay refused, in order.
   repeated SOOperationPosition refused = 1;
 
-  // PrevAuthors are the Authors of the previous checkpoint, where the
-  // operations this checkpoint newly covers start, so a device that never
-  // installed the previous one can decide them. Unset on a checkpoint signed
-  // before the field existed, whose previous heads are unknown. Set with no
-  // authors when the previous checkpoint covered none, as genesis.
-  SOCheckpointAuthors prev_authors = 2;
+  // PrevAuthorsPresence distinguishes a recorded empty genesis span from an omitted field.
+  oneof prev_authors_presence {
+    // PrevAuthors are the Authors of the previous checkpoint, where the
+    // operations this checkpoint newly covers start, so a device that never
+    // installed the previous one can decide them. Unset on a checkpoint signed
+    // before the field existed, whose previous heads are unknown. Set with no
+    // authors when the previous checkpoint covered none, as genesis.
+    SOCheckpointAuthors prev_authors = 2;
+  }
 
   // Carried are the outcomes earlier checkpoints recorded for each author
   // that has not acknowledged them, sorted by peer_id, so a device that

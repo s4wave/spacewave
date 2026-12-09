@@ -741,7 +741,7 @@ func TestCloudPublicationLanesFenceReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = host.updateLanes(t.Context(), time.Time{}, func(lanes *api.PublicationLanes) error {
-		lanes.Batches[0].Deps = &api.PublicationDeps{UploadFence: mark.low - 1, UploadEpoch: mark.epoch + 1}
+		lanes.Batches[0].DepsPresence = &api.PublicationBatch_Deps{Deps: &api.PublicationDeps{UploadFence: mark.low - 1, UploadEpoch: mark.epoch + 1}}
 		return nil
 	})
 	if err != nil {

@@ -38,7 +38,7 @@ func Build(sharedObjectID string, state *sobject.SOState) (*Index, error) {
 	}
 
 	// Name the config and the checkpoint.
-	if state.GetConfig() == nil {
+	if state.GetConfig().SizeVT() == 0 {
 		return nil, errors.Wrap(ErrMalformed, "state has no config")
 	}
 	config, err := x.addRecord(state.GetConfig())

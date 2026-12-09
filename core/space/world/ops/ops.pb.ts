@@ -40,10 +40,6 @@ export interface SetSpaceSettingsOp {
    */
   objectKey?: string
   /**
-   * Settings contains the space settings to set.
-   */
-  settings?: SpaceSettings
-  /**
    * Overwrite indicates to overwrite any existing object.
    */
   overwrite?: boolean
@@ -52,9 +48,21 @@ export interface SetSpaceSettingsOp {
    */
   timestamp?: Date
   /**
-   * ExpectedKeybindingOverrides enables per-surface conflict detection for keybinding-only writes.
+   * SettingsPresence distinguishes valid cleared space settings from an omitted payload.
+   *
+   * @generated from oneof space.world.ops.SetSpaceSettingsOp.settings_presence
    */
-  expectedKeybindingOverrides?: KeybindingOverrideSet
+  settings_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: SpaceSettings; case: 'settings' }
+  /**
+   * ExpectedKeybindingOverridesPresence distinguishes expecting empty overrides from skipping keybinding CAS.
+   *
+   * @generated from oneof space.world.ops.SetSpaceSettingsOp.expected_keybinding_overrides_presence
+   */
+  expected_keybinding_overrides_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: KeybindingOverrideSet; case: 'expectedKeybindingOverrides' }
 }
 
 export const SetSpaceSettingsOp: MessageType<SetSpaceSettingsOp> =
@@ -62,10 +70,17 @@ export const SetSpaceSettingsOp: MessageType<SetSpaceSettingsOp> =
     'space.world.ops.SetSpaceSettingsOp',
     () => [
       [1, 'object_key', 9],
-      [2, 'settings', 11, 0, SpaceSettings.codec],
+      [2, 'settings', 11, 0, SpaceSettings.codec, 'settings_presence'],
       [3, 'overwrite', 8],
       [4, 'timestamp', 11, 0, Timestamp.codec],
-      [5, 'expected_keybinding_overrides', 11, 0, KeybindingOverrideSet.codec],
+      [
+        5,
+        'expected_keybinding_overrides',
+        11,
+        0,
+        KeybindingOverrideSet.codec,
+        'expected_keybinding_overrides_presence',
+      ],
     ],
   )
 

@@ -185,10 +185,10 @@ func TestReleaseMetadataValidation(t *testing.T) {
 		{
 			name: "missing bldr manifest refs",
 			err: (&ReleaseMetadata{
-				ProjectId:    "spacewave",
-				ChannelKey:   "stable",
-				Version:      "0.1.0",
-				BrowserShell: testBrowserShellMetadata(ref),
+				ProjectId:            "spacewave",
+				ChannelKey:           "stable",
+				Version:              "0.1.0",
+				BrowserShellPresence: &ReleaseMetadata_BrowserShell{BrowserShell: testBrowserShellMetadata(ref)},
 			}).Validate(),
 			wantErr: "no bldr manifest refs",
 		},
@@ -252,7 +252,7 @@ func testReleaseMetadata(ref *block.BlockRef) *ReleaseMetadata {
 		Version:                "0.1.0",
 		ChannelKey:             "stable",
 		ManifestRefs:           []*bldr_manifest.ManifestRef{testManifestRef(ref)},
-		BrowserShell:           testBrowserShellMetadata(ref),
+		BrowserShellPresence:   &ReleaseMetadata_BrowserShell{BrowserShell: testBrowserShellMetadata(ref)},
 		MinimumLauncherVersion: "0.1.0",
 	}
 }

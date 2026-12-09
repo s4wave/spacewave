@@ -431,12 +431,15 @@ func (c *SessionClient) PostConfigState(
 	keyEpoch *sobject.SOKeyEpoch,
 	recoveryEnvelopes []*sobject.SOEntityRecoveryEnvelope,
 ) error {
-	return c.PostConfigStateRequest(ctx, soID, &api.PostConfigStateRequest{
+	req := &api.PostConfigStateRequest{
 		ConfigChange:      configData,
 		Invites:           invites,
-		KeyEpoch:          keyEpoch,
 		RecoveryEnvelopes: recoveryEnvelopes,
-	})
+	}
+	if keyEpoch != nil {
+		req.KeyEpochPresence = &api.PostConfigStateRequest_KeyEpoch{KeyEpoch: keyEpoch}
+	}
+	return c.PostConfigStateRequest(ctx, soID, req)
 }
 
 // PostConfigStateRequest posts a built config-state request.

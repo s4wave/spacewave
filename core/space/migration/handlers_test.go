@@ -281,22 +281,24 @@ func TestFlowgraphHandlerRewritesTargetAndPlacementIdentities(t *testing.T) {
 			"room": {TypeId: "chat/channel", ObjectKey: "bound-object"},
 			"step": {
 				TypeId: s4wave_flowgraph.StepNodeTypeID,
-				Step: &s4wave_flowgraph.FlowgraphStep{
-					Prompt: "unchanged",
-					Target: &forge_target.Target{
-						Inputs: []*forge_target.Input{
-							{
-								Name:        "object",
-								InputType:   forge_target.InputType_InputType_WORLD_OBJECT,
-								WorldObject: &forge_target.InputWorldObject{ObjectKey: "input-object"},
-							},
-							{
-								Name:      "snapshot",
-								InputType: forge_target.InputType_InputType_VALUE,
-								Value: &forge_value.Value{
-									ValueType: forge_value.ValueType_ValueType_WORLD_OBJECT_SNAPSHOT,
-									WorldObjectSnapshot: &forge_value.WorldObjectSnapshot{
-										Key: "snapshot-object", RootRef: &bucket.ObjectRef{BucketId: "source-store"},
+				StepPresence: &s4wave_flowgraph.FlowgraphNode_Step{
+					Step: &s4wave_flowgraph.FlowgraphStep{
+						Prompt: "unchanged",
+						Target: &forge_target.Target{
+							Inputs: []*forge_target.Input{
+								{
+									Name:        "object",
+									InputType:   forge_target.InputType_InputType_WORLD_OBJECT,
+									WorldObject: &forge_target.InputWorldObject{ObjectKey: "input-object"},
+								},
+								{
+									Name:      "snapshot",
+									InputType: forge_target.InputType_InputType_VALUE,
+									Value: &forge_value.Value{
+										ValueType: forge_value.ValueType_ValueType_WORLD_OBJECT_SNAPSHOT,
+										WorldObjectSnapshot: &forge_value.WorldObjectSnapshot{
+											Key: "snapshot-object", RootRef: &bucket.ObjectRef{BucketId: "source-store"},
+										},
 									},
 								},
 							},

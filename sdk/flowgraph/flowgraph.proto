@@ -50,14 +50,20 @@ message FlowgraphNode {
   map<string, string> parameters = 2;
   // Ports declares the node's inputs and outputs.
   repeated FlowgraphPort ports = 3;
-  // Step holds instructions for a node that runs once per activation.
-  FlowgraphStep step = 4;
+  // StepPresence distinguishes an attached empty step payload from a non-step node.
+  oneof step_presence {
+    // Step holds instructions for a node that runs once per activation.
+    FlowgraphStep step = 4;
+  }
   // ObjectKey binds the node to a Space object, such as a chat room or a
   // repository. It is empty for an unbound node. The binding state is derived
   // from the World when the graph is read and is never stored.
   string object_key = 5;
-  // Requirements selects an eligible Device when this standing node is unplaced.
-  FlowgraphRequirements requirements = 6;
+  // RequirementsPresence distinguishes an auto-placed node with default constraints from a manual node.
+  oneof requirements_presence {
+    // Requirements selects an eligible Device when this standing node is unplaced.
+    FlowgraphRequirements requirements = 6;
+  }
   // Reads makes the binding a read: the node follows its object without
   // holding it, so any number of nodes, each on its own Device, may read one
   // object. A node that is not a read and runs on a Device holds its object.

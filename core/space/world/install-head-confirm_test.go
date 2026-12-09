@@ -31,8 +31,8 @@ func TestInstallHeadConfirmsChangesBeforeReporting(t *testing.T) {
 		pages:      block.NewPendingStore(store, 1<<20),
 	}
 	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{
-		HeadRef:       &bucket.ObjectRef{RootRef: head},
-		RetainedRoots: []*RetainedRoot{{Name: "export", RootRef: retained}},
+		HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: head}},
+		RetainedRoots:   []*RetainedRoot{{Name: "export", RootRef: retained}},
 	}}
 
 	// The admitted callback observes the reportable head under the same lock.

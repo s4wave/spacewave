@@ -22,7 +22,7 @@ import { FlowgraphTypeID } from '@s4wave/sdk/flowgraph/flowgraph_typeid.pb.js'
 import { FlowgraphHandle } from '@s4wave/sdk/flowgraph/flowgraph.js'
 
 import { FlowgraphCanvas } from './FlowgraphCanvas.js'
-import { buildGraph } from './flowgraphGraph.js'
+import { buildGraph, nodeStep } from './flowgraphGraph.js'
 import { useFlowgraphEditor } from './useFlowgraphEditor.js'
 
 /**
@@ -193,7 +193,7 @@ function countNodes(nodes: Record<string, FlowgraphNode>) {
   let standingCount = 0
   let stepCount = 0
   for (const node of Object.values(nodes)) {
-    if (node.step) stepCount++
+    if (nodeStep(node)) stepCount++
     else standingCount++
   }
   return { standingCount, stepCount }

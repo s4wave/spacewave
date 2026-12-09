@@ -127,7 +127,11 @@ func (h *SharedObjectHealth) WithReplay(r *BodyReport) *SharedObjectHealth {
 	// Copy the snapshot with the report.
 	next := h.edit()
 	next.RejectedEdits = r.RejectedEdits
-	next.CheckpointMismatch = r.CheckpointMismatch
+	if r.CheckpointMismatch != nil {
+		next.CheckpointMismatchPresence = &SharedObjectHealth_CheckpointMismatch{CheckpointMismatch: r.CheckpointMismatch}
+	} else {
+		next.CheckpointMismatchPresence = nil
+	}
 	next.UnorderedCount = r.Unordered
 	next.Replay = r.Replay
 	next.RootWaits = r.RootWaits

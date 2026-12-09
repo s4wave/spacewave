@@ -334,7 +334,10 @@ func (h *cloudSOHost) commitConfigState(
 	if err != nil {
 		return errors.Wrap(err, "marshal config change")
 	}
-	req := &api.PostConfigStateRequest{ConfigChange: entryData, Invites: invites, KeyEpoch: epoch, RecoveryEnvelopes: envelopes}
+	req := &api.PostConfigStateRequest{ConfigChange: entryData, Invites: invites, RecoveryEnvelopes: envelopes}
+	if epoch != nil {
+		req.KeyEpochPresence = &api.PostConfigStateRequest_KeyEpoch{KeyEpoch: epoch}
+	}
 
 	// Queue it on the lane, or post and accept it directly.
 	if h.configLane() {
@@ -378,9 +381,13 @@ func (h *cloudSOHost) submitConfig(ctx context.Context, _ string, base, next *so
 		if err != nil {
 			return errors.Wrap(err, "marshal config change")
 		}
-		return h.publishConfig(ctx, entry, &api.PostConfigStateRequest{
-			ConfigChange: entryData, Invites: invites, KeyEpoch: epoch, RecoveryEnvelopes: envelopes,
-		})
+		req := &api.PostConfigStateRequest{
+			ConfigChange: entryData, Invites: invites, RecoveryEnvelopes: envelopes,
+		}
+		if epoch != nil {
+			req.KeyEpochPresence = &api.PostConfigStateRequest_KeyEpoch{KeyEpoch: epoch}
+		}
+		return h.publishConfig(ctx, entry, req)
 	}, nil
 }
 

@@ -41,7 +41,7 @@ func TestDisplayUpdateRelayedUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	screen, err := (&s4wave_vm.WasiVmScene{Screen: &s4wave_vm.WasiVmSceneScreen{Width: 640, Height: 480}}).MarshalVT()
+	screen, err := (&s4wave_vm.WasiVmScene{ScreenPatch: &s4wave_vm.WasiVmScene_Screen{Screen: &s4wave_vm.WasiVmSceneScreen{Width: 640, Height: 480}}}).MarshalVT()
 	if err != nil {
 		t.Fatal(err)
 	}

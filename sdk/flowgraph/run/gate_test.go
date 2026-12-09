@@ -93,8 +93,8 @@ func TestFlowgraphGateParkAutoResumeAndFillEligiblePlacement(t *testing.T) {
 		return nil
 	})
 	reviewStep := e.step([]string{"in"}, [2]string{"done", "none"}, true, nil)
-	reviewStep.Step.GateObjectKey = gateKey
-	reviewStep.Step.RequireFillEligibleDevice = true
+	reviewStep.GetStep().GateObjectKey = gateKey
+	reviewStep.GetStep().RequireFillEligibleDevice = true
 	e.createGraph(map[string]*s4wave_flowgraph.FlowgraphNode{
 		"execute": e.step(nil, [2]string{"out", "none"}, true, nil),
 		"review":  reviewStep,
@@ -196,7 +196,7 @@ func TestCompositeChildPausedOnFlowgraphGateWaitsAndCompletes(t *testing.T) {
 			return err
 		}
 		childStep := e.step([]string{"in"}, [2]string{"out", "none"}, true, nil)
-		childStep.Step.GateObjectKey = gateKey
+		childStep.GetStep().GateObjectKey = gateKey
 		_, err := s4wave_flowgraph.UpdateFlowgraph(ctx, tx, childGraphKey, &s4wave_flowgraph.UpdateFlowgraphRequest{
 			SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{"inner": childStep},
 		})
@@ -212,7 +212,7 @@ func TestCompositeChildPausedOnFlowgraphGateWaitsAndCompletes(t *testing.T) {
 				port("in", s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT),
 				port("out", s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT),
 			},
-			Step: &s4wave_flowgraph.FlowgraphStep{CompositeFlowgraphKey: childGraphKey},
+			StepPresence: &s4wave_flowgraph.FlowgraphNode_Step{Step: &s4wave_flowgraph.FlowgraphStep{CompositeFlowgraphKey: childGraphKey}},
 		},
 	}, map[string]*s4wave_flowgraph.FlowgraphConnection{
 		"start-wrap": connect("start", "go", "wrap", "in"),

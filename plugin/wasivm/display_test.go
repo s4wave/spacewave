@@ -48,7 +48,7 @@ func (s *testScreen) Input(in *s4wave_vm.WasiVmDisplayInput) { s.input <- in }
 // Run sends n updates of increasing width.
 func (s *testScreen) Run(_ context.Context, send func(*s4wave_vm.WasiVmScene) error) error {
 	for i := range s.n {
-		if err := send(&s4wave_vm.WasiVmScene{Screen: &s4wave_vm.WasiVmSceneScreen{Width: uint32(i + 1)}}); err != nil { //nolint:gosec // small.
+		if err := send(&s4wave_vm.WasiVmScene{ScreenPatch: &s4wave_vm.WasiVmScene_Screen{Screen: &s4wave_vm.WasiVmSceneScreen{Width: uint32(i + 1)}}}); err != nil { //nolint:gosec // small.
 			return err
 		}
 	}

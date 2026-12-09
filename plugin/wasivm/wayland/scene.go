@@ -306,7 +306,7 @@ func (c *Compositor) readScene(sp *space, v *view) *s4wave_vm.WasiVmScene {
 		Background: binary.BigEndian.Uint32(background[:]),
 	}
 	if !screen.EqualVT(v.screen) {
-		u.Screen, v.screen = screen, screen
+		u.ScreenPatch, v.screen = &s4wave_vm.WasiVmScene_Screen{Screen: screen}, screen
 	}
 
 	// Describe each root, its frame and the layers of its tree, reading the
@@ -366,18 +366,18 @@ func (c *Compositor) readScene(sp *space, v *view) *s4wave_vm.WasiVmScene {
 	// Send the arrangement, the positions, the grab and the frames when they
 	// changed.
 	if !layers.EqualVT(v.layers) {
-		u.Layers, v.layers = layers, layers
+		u.LayersPatch, v.layers = &s4wave_vm.WasiVmScene_Layers{Layers: layers}, layers
 	}
 	if !roots.EqualVT(v.roots) {
-		u.Roots, v.roots = roots, roots
+		u.RootsPatch, v.roots = &s4wave_vm.WasiVmScene_Roots{Roots: roots}, roots
 	}
 	if grab := c.sceneGrab(sp); !grab.EqualVT(v.grab) {
-		u.Grab, v.grab = grab, grab
+		u.GrabPatch, v.grab = &s4wave_vm.WasiVmScene_Grab{Grab: grab}, grab
 	}
 	if !frames.EqualVT(v.frames) {
-		u.Frames, v.frames = frames, frames
+		u.FramesPatch, v.frames = &s4wave_vm.WasiVmScene_Frames{Frames: frames}, frames
 	}
-	if u.Screen == nil && u.Layers == nil && u.Roots == nil && len(u.Patches) == 0 && u.Grab == nil && u.Frames == nil {
+	if u.ScreenPatch == nil && u.LayersPatch == nil && u.RootsPatch == nil && len(u.Patches) == 0 && u.GrabPatch == nil && u.FramesPatch == nil {
 		return nil
 	}
 	return u

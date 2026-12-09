@@ -588,43 +588,61 @@ export const WasiVmWindowSize: MessageType<WasiVmWindowSize> =
  */
 export interface WasiVmScene {
   /**
-   * Screen is the screen's size and scale, when they change.
-   */
-  screen?: WasiVmSceneScreen
-  /**
-   * Layers is every visible surface, bottom to top, when the arrangement
-   * changes. A layer missing from the list is dropped with its texture.
-   */
-  layers?: WasiVmSceneLayers
-  /**
-   * Roots is the position of every root, when any moves.
-   */
-  roots?: WasiVmSceneRoots
-  /**
    * Patches draws pixels into the layers' textures, in order.
    */
   patches?: WasiVmScenePatch[]
   /**
-   * Grab is the window move in progress, when one starts or ends.
+   * ScreenPatch carries screen size and scale when they change.
+   *
+   * @generated from oneof s4wave.vm.WasiVmScene.screen_patch
    */
-  grab?: WasiVmSceneGrab
+  screen_patch?:
+    | { value?: undefined; case: undefined }
+    | { value: WasiVmSceneScreen; case: 'screen' }
   /**
-   * Frames is the frame the desktop draws for each window that has one, when
-   * any changes.
+   * LayersPatch carries visible surfaces when the arrangement changes, including empty to clear.
+   *
+   * @generated from oneof s4wave.vm.WasiVmScene.layers_patch
    */
-  frames?: WasiVmSceneFrames
+  layers_patch?:
+    | { value?: undefined; case: undefined }
+    | { value: WasiVmSceneLayers; case: 'layers' }
+  /**
+   * RootsPatch carries root positions when any moves, including empty to clear.
+   *
+   * @generated from oneof s4wave.vm.WasiVmScene.roots_patch
+   */
+  roots_patch?:
+    | { value?: undefined; case: undefined }
+    | { value: WasiVmSceneRoots; case: 'roots' }
+  /**
+   * GrabPatch carries the window move when one starts or ends, including empty to clear.
+   *
+   * @generated from oneof s4wave.vm.WasiVmScene.grab_patch
+   */
+  grab_patch?:
+    | { value?: undefined; case: undefined }
+    | { value: WasiVmSceneGrab; case: 'grab' }
+  /**
+   * FramesPatch carries desktop window frames when any changes, including empty to clear.
+   *
+   * @generated from oneof s4wave.vm.WasiVmScene.frames_patch
+   */
+  frames_patch?:
+    | { value?: undefined; case: undefined }
+    | { value: WasiVmSceneFrames; case: 'frames' }
 }
 
 export const WasiVmScene: MessageType<WasiVmScene> =
   /* @__PURE__ */ createMessageType<WasiVmScene>(
     's4wave.vm.WasiVmScene',
     () => [
-      [1, 'screen', 11, 0, WasiVmSceneScreen.codec],
-      [2, 'layers', 11, 0, WasiVmSceneLayers.codec],
-      [3, 'roots', 11, 0, WasiVmSceneRoots.codec],
+      [1, 'screen', 11, 0, WasiVmSceneScreen.codec, 'screen_patch'],
+      [2, 'layers', 11, 0, WasiVmSceneLayers.codec, 'layers_patch'],
+      [3, 'roots', 11, 0, WasiVmSceneRoots.codec, 'roots_patch'],
       [4, 'patches', 11, 1, WasiVmScenePatch.codec],
-      [5, 'grab', 11, 0, WasiVmSceneGrab.codec],
-      [6, 'frames', 11, 0, WasiVmSceneFrames.codec],
+      [5, 'grab', 11, 0, WasiVmSceneGrab.codec, 'grab_patch'],
+      [6, 'frames', 11, 0, WasiVmSceneFrames.codec, 'frames_patch'],
     ],
   )
 

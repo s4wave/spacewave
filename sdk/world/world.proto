@@ -1193,10 +1193,13 @@ message SetRootRefMutation {
   string object_key = 1;
   // RootRef is the object's new root.
   .bucket.ObjectRef root_ref = 2;
-  // ExpectedRootRef is the exact root used to prepare RootRef, not a fresh
-  // server read. It is required while the expected-root guard is enabled;
-  // an explicitly empty ref expects an empty object body.
-  .bucket.ObjectRef expected_root_ref = 3;
+  // ExpectedRootRefPresence distinguishes expecting an empty object body from an omitted CAS expectation.
+  oneof expected_root_ref_presence {
+    // ExpectedRootRef is the exact root used to prepare RootRef, not a fresh
+    // server read. It is required while the expected-root guard is enabled;
+    // an explicitly empty ref expects an empty object body.
+    .bucket.ObjectRef expected_root_ref = 3;
+  }
 }
 
 // ApplyObjectOpMutation applies an object operation in a World batch.
@@ -1417,10 +1420,13 @@ message SetRootRefRequest {
   // RPC error, so a client built before that code existed fails the call
   // instead of reading the reply as success.
   WorldErrorCode known_error_code = 2;
-  // ExpectedRootRef is the exact root used to prepare RootRef, not a fresh
-  // server read. It is required while the expected-root guard is enabled;
-  // an explicitly empty ref expects an empty object body.
-  .bucket.ObjectRef expected_root_ref = 3;
+  // ExpectedRootRefPresence distinguishes expecting an empty object body from an omitted CAS expectation.
+  oneof expected_root_ref_presence {
+    // ExpectedRootRef is the exact root used to prepare RootRef, not a fresh
+    // server read. It is required while the expected-root guard is enabled;
+    // an explicitly empty ref expects an empty object body.
+    .bucket.ObjectRef expected_root_ref = 3;
+  }
 }
 
 // SetRootRefResponse is the response type for SetRootRef.

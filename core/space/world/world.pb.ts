@@ -318,11 +318,6 @@ export const Config: MessageType<Config> =
  */
 export interface InnerState {
   /**
-   * HeadRef is the World root, with its transform config. Its bucket ID is
-   * empty: each member reads it from its own copy of the Space.
-   */
-  headRef?: ObjectRef
-  /**
    * RetainedRoots are past World roots the Space keeps restorable, sorted by
    * name.
    */
@@ -332,13 +327,21 @@ export interface InnerState {
    * ExpectedWrite, one per author, sorted by peer ID.
    */
   lastWrites?: LastWrite[]
+  /**
+   * HeadRefPresence distinguishes a published empty World head from an unpublished one.
+   *
+   * @generated from oneof space.world.InnerState.head_ref_presence
+   */
+  head_ref_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: ObjectRef; case: 'headRef' }
 }
 
 export const InnerState: MessageType<InnerState> =
   /* @__PURE__ */ createMessageType<InnerState>(
     'space.world.InnerState',
     () => [
-      [1, 'head_ref', 11, 0, ObjectRef.codec],
+      [1, 'head_ref', 11, 0, ObjectRef.codec, 'head_ref_presence'],
       [3, 'retained_roots', 11, 1, RetainedRoot.codec],
       [4, 'last_writes', 11, 1, LastWrite.codec],
     ],
@@ -780,11 +783,6 @@ export interface ReplayCursorOutcome {
    */
   payloads?: BlockRef[]
   /**
-   * RetainedRoots are the retained roots after the operation when they
-   * differ from those before it, and unset when the operation kept them.
-   */
-  retainedRoots?: RetainedRootSet
-  /**
    * Seqno is the World seqno after the operation.
    */
   seqno?: bigint
@@ -799,6 +797,14 @@ export interface ReplayCursorOutcome {
    * it recorded none.
    */
   lastWrite?: LastWrite
+  /**
+   * RetainedRootsPresence distinguishes clearing all retained roots from leaving them unchanged.
+   *
+   * @generated from oneof space.world.ReplayCursorOutcome.retained_roots_presence
+   */
+  retained_roots_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: RetainedRootSet; case: 'retainedRoots' }
 }
 
 export const ReplayCursorOutcome: MessageType<ReplayCursorOutcome> =
@@ -809,7 +815,14 @@ export const ReplayCursorOutcome: MessageType<ReplayCursorOutcome> =
       [2, 'reason', 9],
       [5, 'world', 11, 0, BlockRef.codec],
       [6, 'payloads', 11, 1, BlockRef.codec],
-      [7, 'retained_roots', 11, 0, RetainedRootSet.codec],
+      [
+        7,
+        'retained_roots',
+        11,
+        0,
+        RetainedRootSet.codec,
+        'retained_roots_presence',
+      ],
       [8, 'seqno', 4],
       [9, 'payload_handlers', 11, 0, PayloadHandlers.codec],
       [10, 'last_write', 11, 0, LastWrite.codec],

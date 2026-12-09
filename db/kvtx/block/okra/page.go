@@ -356,7 +356,15 @@ func (p *Page) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	if !ok || index >= len(p.Entries) || p.Entries[index] == nil {
 		return nil
 	}
-	return blob.NewBlobSubBlockCtor(&p.Entries[index].ValueBlob)
+	ent := p.Entries[index]
+	return func(create bool) block.SubBlock {
+		v := ent.GetValueBlob()
+		if create && v == nil {
+			v = &blob.Blob{}
+			ent.ValueBlobPresence = &Entry_ValueBlob{ValueBlob: v}
+		}
+		return v
+	}
 }
 
 // ApplySubBlock applies an inline value or embedded child page update to its
@@ -372,7 +380,16 @@ func (p *Page) ApplySubBlock(id uint32, next block.SubBlock) error {
 	if !ok || index >= len(p.Entries) || p.Entries[index] == nil {
 		return ErrUnexpectedEntryMetadata
 	}
-	return block.ApplySubBlock(&p.Entries[index].ValueBlob, next)
+	v, ok := next.(*blob.Blob)
+	if !ok {
+		return block.ErrUnexpectedType
+	}
+	if v == nil {
+		p.Entries[index].ValueBlobPresence = nil
+	} else {
+		p.Entries[index].ValueBlobPresence = &Entry_ValueBlob{ValueBlob: v}
+	}
+	return nil
 }
 
 // IsNil reports whether the page is nil, as an embedded child page's

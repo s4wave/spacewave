@@ -2696,11 +2696,13 @@ export interface SetRootRefMutation {
    */
   rootRef?: ObjectRef
   /**
-   * ExpectedRootRef is the exact root used to prepare RootRef, not a fresh
-   * server read. It is required while the expected-root guard is enabled;
-   * an explicitly empty ref expects an empty object body.
+   * ExpectedRootRefPresence distinguishes expecting an empty object body from an omitted CAS expectation.
+   *
+   * @generated from oneof s4wave.world.SetRootRefMutation.expected_root_ref_presence
    */
-  expectedRootRef?: ObjectRef
+  expected_root_ref_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: ObjectRef; case: 'expectedRootRef' }
 }
 
 export const SetRootRefMutation: MessageType<SetRootRefMutation> =
@@ -2709,7 +2711,14 @@ export const SetRootRefMutation: MessageType<SetRootRefMutation> =
     () => [
       [1, 'object_key', 9],
       [2, 'root_ref', 11, 0, ObjectRef.codec],
-      [3, 'expected_root_ref', 11, 0, ObjectRef.codec],
+      [
+        3,
+        'expected_root_ref',
+        11,
+        0,
+        ObjectRef.codec,
+        'expected_root_ref_presence',
+      ],
     ],
   )
 
@@ -3266,11 +3275,13 @@ export interface SetRootRefRequest {
    */
   knownErrorCode?: WorldErrorCode
   /**
-   * ExpectedRootRef is the exact root used to prepare RootRef, not a fresh
-   * server read. It is required while the expected-root guard is enabled;
-   * an explicitly empty ref expects an empty object body.
+   * ExpectedRootRefPresence distinguishes expecting an empty object body from an omitted CAS expectation.
+   *
+   * @generated from oneof s4wave.world.SetRootRefRequest.expected_root_ref_presence
    */
-  expectedRootRef?: ObjectRef
+  expected_root_ref_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: ObjectRef; case: 'expectedRootRef' }
 }
 
 export const SetRootRefRequest: MessageType<SetRootRefRequest> =
@@ -3279,7 +3290,14 @@ export const SetRootRefRequest: MessageType<SetRootRefRequest> =
     () => [
       [1, 'root_ref', 11, 0, ObjectRef.codec],
       [2, 'known_error_code', 14, 0, WorldErrorCode_Enum],
-      [3, 'expected_root_ref', 11, 0, ObjectRef.codec],
+      [
+        3,
+        'expected_root_ref',
+        11,
+        0,
+        ObjectRef.codec,
+        'expected_root_ref_presence',
+      ],
     ],
   )
 

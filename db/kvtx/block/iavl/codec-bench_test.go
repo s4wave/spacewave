@@ -80,9 +80,11 @@ func benchCodecLeafValueBlobNode() *Node {
 	return &Node{
 		Size: 1,
 		Key:  []byte("account:0000000000000042"),
-		ValueBlob: &blob.Blob{
-			TotalSize: uint64(len(data)),
-			RawData:   data,
+		ValueBlobPresence: &Node_ValueBlob{
+			ValueBlob: &blob.Blob{
+				TotalSize: uint64(len(data)),
+				RawData:   data,
+			},
 		},
 	}
 }

@@ -71,12 +71,15 @@ const sampleSnapshot: FlowgraphSnapshot = {
             condition: '',
           },
         ],
-        step: {
-          prompt: '',
-          skills: [],
-          keyed: true,
-          failurePort: '',
-          compositeFlowgraphKey: 'flowgraph/design-composite',
+        step_presence: {
+          case: 'step',
+          value: {
+            prompt: '',
+            skills: [],
+            keyed: true,
+            failurePort: '',
+            compositeFlowgraphKey: 'flowgraph/design-composite',
+          },
         },
       },
     },

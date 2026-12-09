@@ -60,10 +60,13 @@ message Entry {
   .block.BlockRef value_ref = 6;
   // ValueIsBlob indicates that ValueRef points to a blob.Blob block.
   bool value_is_blob = 7;
-  // ValueBlob embeds a small value in the page instead of a separate block.
-  // ValueBlob is present only in stores tagged KV_IMPL_TYPE_OKRA_INLINE.
-  // ValueRef is empty and ValueIsBlob is true when this field is present.
-  .blob.Blob value_blob = 8;
+  // ValueBlobPresence distinguishes an inline empty value blob from an external ValueRef or anchor.
+  oneof value_blob_presence {
+    // ValueBlob embeds a small value in the page instead of a separate block.
+    // ValueBlob is present only in stores tagged KV_IMPL_TYPE_OKRA_INLINE.
+    // ValueRef is empty and ValueIsBlob is true when this field is present.
+    .blob.Blob value_blob = 8;
+  }
   // ChildPage embeds the child page in this page's block. Present only in
   // stores tagged KV_IMPL_TYPE_OKRA_MULTI_LEVEL, for a child whose level is
   // not a block root's level. ChildRef is empty when this field is present.

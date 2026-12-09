@@ -100,7 +100,7 @@ func makeFixtureWithConflict(t *testing.T, conflict bool) *fixture {
 		if child != nil {
 			value = &blob.Blob{BlobType: blob.BlobType_BlobType_CHUNKED, TotalSize: 3, ChunkIndex: &blob.ChunkIndex{Chunks: []*blob.Chunk{{DataRef: child, Size: 3}}}}
 		}
-		return &bucket.ObjectRef{RootRef: put(&kvtx_block.KeyValueStore{ImplType: kvtx_block.KVImplType_KV_IMPL_TYPE_IAVL, IavlRoot: &iavl.Node{Key: []byte("item"), Size: 1, ValueBlob: value}})}
+		return &bucket.ObjectRef{RootRef: put(&kvtx_block.KeyValueStore{ImplType: kvtx_block.KVImplType_KV_IMPL_TYPE_IAVL, IavlRoot: &iavl.Node{Key: []byte("item"), Size: 1, ValueBlobPresence: &iavl.Node_ValueBlob{ValueBlob: value}}})}
 	}
 
 	// Use the actual legacy IAVL World reader/writer, with real type graph edges.
@@ -185,9 +185,9 @@ func makeFixtureWithConflict(t *testing.T, conflict bool) *fixture {
 		t.Fatal(err)
 	}
 	opHash := sobject.HashSOOperationInner(opData)
-	acceptedCursor := &space_world.ReplayCursor{Base: &space_world.InnerState{HeadRef: before}, Head: &space_world.InnerState{HeadRef: accepted}, Outcomes: []*space_world.ReplayCursorOutcome{{Hash: opHash, World: accepted.GetRootRef()}}}
-	refusedCursor := &space_world.ReplayCursor{Base: &space_world.InnerState{HeadRef: before}, Head: &space_world.InnerState{HeadRef: before}, Outcomes: []*space_world.ReplayCursorOutcome{{Hash: opHash, World: before.GetRootRef(), Reason: "synthetic handler refusal"}}}
-	stateData, err := (&space_world.InnerState{HeadRef: before}).MarshalVT()
+	acceptedCursor := &space_world.ReplayCursor{Base: &space_world.InnerState{HeadRefPresence: &space_world.InnerState_HeadRef{HeadRef: before}}, Head: &space_world.InnerState{HeadRefPresence: &space_world.InnerState_HeadRef{HeadRef: accepted}}, Outcomes: []*space_world.ReplayCursorOutcome{{Hash: opHash, World: accepted.GetRootRef()}}}
+	refusedCursor := &space_world.ReplayCursor{Base: &space_world.InnerState{HeadRefPresence: &space_world.InnerState_HeadRef{HeadRef: before}}, Head: &space_world.InnerState{HeadRefPresence: &space_world.InnerState_HeadRef{HeadRef: before}}, Outcomes: []*space_world.ReplayCursorOutcome{{Hash: opHash, World: before.GetRootRef(), Reason: "synthetic handler refusal"}}}
+	stateData, err := (&space_world.InnerState{HeadRefPresence: &space_world.InnerState_HeadRef{HeadRef: before}}).MarshalVT()
 	if err != nil {
 		t.Fatal(err)
 	}

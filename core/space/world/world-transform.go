@@ -77,7 +77,9 @@ func BuildInitialInnerState(initOp *InitWorldOp) (*InnerState, error) {
 	}
 
 	// Start the World with no root.
-	return &InnerState{HeadRef: &bucket.ObjectRef{TransformConf: transformConf}}, nil
+	return &InnerState{
+		HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{TransformConf: transformConf}},
+	}, nil
 }
 
 // validateTransformSuccessor checks that next is a valid World write transform

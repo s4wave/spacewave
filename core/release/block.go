@@ -38,7 +38,7 @@ func (m *ReleaseMetadata) ApplyBlockRef(id uint32, ref *block.BlockRef) error {
 	if idx < 0 || idx >= len(m.GetBrowserShell().GetAssets()) {
 		return errors.Errorf("unknown release metadata ref id %d", id)
 	}
-	m.BrowserShell.Assets[idx].ContentRef = ref
+	m.GetBrowserShell().Assets[idx].ContentRef = ref
 	return nil
 }
 

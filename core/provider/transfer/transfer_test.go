@@ -297,7 +297,7 @@ func (s *storeTestSource) GetBlockStore(context.Context, *sobject.SharedObjectRe
 }
 
 func (s *storeTestSource) ReplaySharedObject(context.Context, *logrus.Entry, *sobject.SharedObjectRef) (*space_world.InnerState, func(), error) {
-	return &space_world.InnerState{HeadRef: &bucket.ObjectRef{RootRef: s.ref}}, func() {}, nil
+	return &space_world.InnerState{HeadRefPresence: &space_world.InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: s.ref}}}, func() {}, nil
 }
 
 // storeTestTarget writes blocks to store.
@@ -460,7 +460,7 @@ func TestLocalMergeBlockCopy(t *testing.T) {
 		roots = append(roots, block.NamedRoot{Name: fmt.Sprintf("test/%d", i), Ref: ref})
 		blockRefs = append(blockRefs, ref.MarshalString())
 		if i == 0 {
-			world.HeadRef = &bucket.ObjectRef{RootRef: ref}
+			world.HeadRefPresence = &space_world.InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: ref}}
 		} else {
 			world.RetainedRoots = append(world.RetainedRoots, &space_world.RetainedRoot{Name: fmt.Sprintf("test/%d", i), RootRef: ref})
 		}
@@ -970,7 +970,7 @@ func TestLocalTransferHoldsWorldPastGrace(t *testing.T) {
 	le := logrus.NewEntry(logrus.StandardLogger())
 	src := &worldTestSource{
 		LocalTransferSource: provider_transfer.NewLocalTransferSource(srcAcc, tb.Bus),
-		world:               &space_world.InnerState{HeadRef: &bucket.ObjectRef{RootRef: root}},
+		world:               &space_world.InnerState{HeadRefPresence: &space_world.InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: root}}},
 		released:            func() { collectVolume(ctx, t, tgtAcc) },
 	}
 	tgt := provider_transfer.NewLocalTransferTarget(tgtAcc, providerID, tgtAccountID, tb.Bus)
@@ -1150,8 +1150,8 @@ func TestLocalMergeCopiesWorldContent(t *testing.T) {
 	src := &worldTestSource{
 		LocalTransferSource: provider_transfer.NewLocalTransferSource(srcAcc, tb.Bus),
 		world: &space_world.InnerState{
-			HeadRef:       &bucket.ObjectRef{RootRef: head},
-			RetainedRoots: []*space_world.RetainedRoot{{Name: "test/retained", RootRef: retained}},
+			HeadRefPresence: &space_world.InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: head}},
+			RetainedRoots:   []*space_world.RetainedRoot{{Name: "test/retained", RootRef: retained}},
 		},
 	}
 	tgt := provider_transfer.NewLocalTransferTarget(tgtAcc, providerID, tgtAccountID, tb.Bus)

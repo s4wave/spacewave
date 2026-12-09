@@ -18,7 +18,8 @@ export function SharedObjectSyncNotice({
   const id = useId()
   const recovery = (health?.syncRecoveryPeerIds?.length ?? 0) > 0
   const denied = (health?.syncDeniedPeerIds?.length ?? 0) > 0
-  const mismatch = !!health?.checkpointMismatch
+  const mismatch =
+    health?.checkpoint_mismatch_presence?.case === 'checkpointMismatch'
   const opening = health?.replay?.state?.case === 'opening'
   const openingShown = useOpeningShown(opening)
   const { title: waitTitle, description: waitDescription } =

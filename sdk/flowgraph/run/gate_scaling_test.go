@@ -115,11 +115,11 @@ exec:
 								{Name: "in", Direction: s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT, TypeId: "activation"},
 								{Name: "done", Direction: s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT, TypeId: "activation"},
 							},
-							Step: &s4wave_flowgraph.FlowgraphStep{
+							StepPresence: &s4wave_flowgraph.FlowgraphNode_Step{Step: &s4wave_flowgraph.FlowgraphStep{
 								Target:        target,
 								Keyed:         true,
 								GateObjectKey: gateKey,
-							},
+							}},
 						},
 					},
 				})

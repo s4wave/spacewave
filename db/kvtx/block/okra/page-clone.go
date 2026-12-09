@@ -42,7 +42,11 @@ func clonePageEntries(entries []*Entry) {
 		dst.unknownFields = copyBytes(src.unknownFields)
 		dst.ChildRef = src.ChildRef.CloneVT()
 		dst.ValueRef = src.ValueRef.CloneVT()
-		dst.ValueBlob = src.ValueBlob.CloneVT()
+		if m, ok := src.ValueBlobPresence.(*Entry_ValueBlob); ok && m != nil {
+			dst.ValueBlobPresence = m.CloneVT()
+		} else {
+			dst.ValueBlobPresence = nil
+		}
 		// An embedded child page belongs to its child cursor, which places
 		// it on the new page with SetAsSubBlock.
 		dst.ChildPage = nil

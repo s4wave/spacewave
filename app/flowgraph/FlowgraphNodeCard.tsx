@@ -14,11 +14,12 @@ import {
 import { cn } from '@s4wave/web/style/utils.js'
 import { FlowgraphPlacementKind } from '@s4wave/sdk/flowgraph/flowgraph.pb.js'
 
-import type {
-  GraphNode,
-  GraphPort,
-  GraphRow,
-  PortRef,
+import {
+  nodeStep,
+  type GraphNode,
+  type GraphPort,
+  type GraphRow,
+  type PortRef,
 } from './flowgraphGraph.js'
 import {
   HEADER_HEIGHT,
@@ -92,7 +93,7 @@ export function FlowgraphNodeCard({
   const drag = useRef<{ x: number; y: number; origin: Point; moved: boolean }>(
     null,
   )
-  const composite = node.node.step?.compositeFlowgraphKey
+  const composite = nodeStep(node.node)?.compositeFlowgraphKey
 
   // Select on press and start tracking a move, unless the press is a socket.
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -221,7 +222,7 @@ function NodeHeader({
       <span className="text-foreground-alt/80 ms-auto shrink-0 truncate text-xs">
         {node.kindLabel}
       </span>
-      {node.node.step?.keyed ? (
+      {nodeStep(node.node)?.keyed ? (
         <span
           className="text-foreground-alt/80 shrink-0 text-xs"
           title="One activation runs per key"

@@ -284,7 +284,13 @@ func testPublishCheckpoint(t *testing.T, spaceID string, stateData []byte) *sobj
 // is headRef.
 func testPublishHeadCheckpoint(t *testing.T, spaceID string, headRef *bucket.ObjectRef) *sobject.SOCheckpoint {
 	t.Helper()
-	stateData, err := (&space_world.InnerState{HeadRef: headRef}).MarshalVT()
+	var headRefPresence space_world.InnerState_HeadRef
+	var stateInner space_world.InnerState
+	if headRef != nil {
+		headRefPresence.HeadRef = headRef
+		stateInner.HeadRefPresence = &headRefPresence
+	}
+	stateData, err := stateInner.MarshalVT()
 	if err != nil {
 		t.Fatalf("MarshalVT() error = %v", err)
 	}

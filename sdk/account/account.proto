@@ -473,8 +473,11 @@ message PasskeyRegisterVerifyResponse {
 
 // ReplaceKeybindingOverrideSetRequest atomically applies an account layer replacement.
 message ReplaceKeybindingOverrideSetRequest {
-  // ExpectedOverrideSet is the watched snapshot used to derive the replacement.
-  .s4wave.command.KeybindingOverrideSet expected_override_set = 2;
+  // ExpectedOverrideSetPresence distinguishes expecting empty overrides from an omitted CAS expectation.
+  oneof expected_override_set_presence {
+    // ExpectedOverrideSet is the watched snapshot used to derive the replacement.
+    .s4wave.command.KeybindingOverrideSet expected_override_set = 2;
+  }
   // OverrideSet is the complete replacement value.
   .s4wave.command.KeybindingOverrideSet override_set = 1;
 }

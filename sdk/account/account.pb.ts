@@ -1300,13 +1300,17 @@ export const PasskeyRegisterVerifyResponse: MessageType<PasskeyRegisterVerifyRes
  */
 export interface ReplaceKeybindingOverrideSetRequest {
   /**
-   * ExpectedOverrideSet is the watched snapshot used to derive the replacement.
-   */
-  expectedOverrideSet?: KeybindingOverrideSet
-  /**
    * OverrideSet is the complete replacement value.
    */
   overrideSet?: KeybindingOverrideSet
+  /**
+   * ExpectedOverrideSetPresence distinguishes expecting empty overrides from an omitted CAS expectation.
+   *
+   * @generated from oneof s4wave.account.ReplaceKeybindingOverrideSetRequest.expected_override_set_presence
+   */
+  expected_override_set_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: KeybindingOverrideSet; case: 'expectedOverrideSet' }
 }
 
 export const ReplaceKeybindingOverrideSetRequest: MessageType<ReplaceKeybindingOverrideSetRequest> =
@@ -1314,7 +1318,14 @@ export const ReplaceKeybindingOverrideSetRequest: MessageType<ReplaceKeybindingO
     's4wave.account.ReplaceKeybindingOverrideSetRequest',
     () => [
       [1, 'override_set', 11, 0, KeybindingOverrideSet.codec],
-      [2, 'expected_override_set', 11, 0, KeybindingOverrideSet.codec],
+      [
+        2,
+        'expected_override_set',
+        11,
+        0,
+        KeybindingOverrideSet.codec,
+        'expected_override_set_presence',
+      ],
     ],
   )
 

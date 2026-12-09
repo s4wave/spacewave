@@ -27,7 +27,9 @@ func newFlatSamplePage() *Page {
 			entry.ValueRef = &block.BlockRef{Hash: &hash.Hash{HashType: 1, Hash: bytes.Repeat([]byte{byte(i)}, 32)}}
 		default:
 			entry.ValueIsBlob = true
-			entry.ValueBlob = &blob.Blob{TotalSize: 24, RawData: bytes.Repeat([]byte{byte(i)}, 24)}
+			entry.ValueBlobPresence = &Entry_ValueBlob{
+				ValueBlob: &blob.Blob{TotalSize: 24, RawData: bytes.Repeat([]byte{byte(i)}, 24)},
+			}
 		}
 		page.Entries = append(page.Entries, entry)
 	}

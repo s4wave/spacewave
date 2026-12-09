@@ -151,20 +151,20 @@ func rootAt(sc *s4wave_vm.WasiVmScene, id uint32) (image.Point, bool) {
 func (tc *testView) apply(u *s4wave_vm.WasiVmScene) {
 	// Take the screen, the layers and the roots, dropping the textures of
 	// layers gone and giving a resized layer a new texture.
-	if u.GetScreen() != nil {
-		tc.scene.Screen = u.GetScreen()
+	if u.GetScreenPatch() != nil {
+		tc.scene.ScreenPatch = u.GetScreenPatch()
 	}
-	if u.GetRoots() != nil {
-		tc.scene.Roots = u.GetRoots()
+	if u.GetRootsPatch() != nil {
+		tc.scene.RootsPatch = u.GetRootsPatch()
 	}
-	if u.GetGrab() != nil {
-		tc.scene.Grab = u.GetGrab()
+	if u.GetGrabPatch() != nil {
+		tc.scene.GrabPatch = u.GetGrabPatch()
 	}
-	if u.GetFrames() != nil {
-		tc.scene.Frames = u.GetFrames()
+	if u.GetFramesPatch() != nil {
+		tc.scene.FramesPatch = u.GetFramesPatch()
 	}
-	if u.GetLayers() != nil {
-		tc.scene.Layers = u.GetLayers()
+	if u.GetLayersPatch() != nil {
+		tc.scene.LayersPatch = u.GetLayersPatch()
 		textures := make(map[uint32]*image.RGBA)
 		for _, l := range u.GetLayers().GetLayers() {
 			size := image.Pt(int(l.GetTextureWidth()), int(l.GetTextureHeight()))
@@ -734,7 +734,7 @@ func TestMoveRule(t *testing.T) {
 	// Release. The grab ends.
 	tc.pointer(90, 4, 0)
 	tc.awaitScene("the grab ended", func(sc *s4wave_vm.WasiVmScene) bool {
-		return sc.GetGrab() != nil && sc.GetGrab().GetMove() == nil
+		return sc.GetGrabPatch() != nil && sc.GetGrab().GetMove().GetRoot() == 0
 	})
 }
 

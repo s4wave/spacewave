@@ -53,10 +53,18 @@ function comboBinding(id: string, combo: string): CommandBinding {
   }
 }
 
-function lastSettingsOp(applyWorldOp: { mock: { calls: unknown[][] } }) {
+function lastSettings(applyWorldOp: { mock: { calls: unknown[][] } }) {
   const opData = applyWorldOp.mock.calls.at(-1)?.[1]
   if (!(opData instanceof Uint8Array)) throw new Error('missing op data')
-  return SetSpaceSettingsOp.fromBinary(opData)
+  const op = SetSpaceSettingsOp.fromBinary(opData)
+  expect(op.settings_presence?.case).toBe('settings')
+  expect(op.expected_keybinding_overrides_presence?.case).toBe(
+    'expectedKeybindingOverrides',
+  )
+  if (op.settings_presence?.case !== 'settings') {
+    throw new Error('missing settings')
+  }
+  return op.settings_presence.value
 }
 
 function SpaceOverridesProbe() {
@@ -177,13 +185,10 @@ describe('useSpaceKeybindingOverrides', () => {
       expect.any(Uint8Array),
       '',
     )
-    let op = lastSettingsOp(applyWorldOp)
-    expect(op.settings?.indexPath).toBe('/files')
-    expect(op.settings?.pluginIds).toEqual([
-      'spacewave-app',
-      'spacewave-terminal',
-    ])
-    expect(op.settings?.keybindingOverrides?.webOverrides).toEqual([
+    let settings = lastSettings(applyWorldOp)
+    expect(settings.indexPath).toBe('/files')
+    expect(settings.pluginIds).toEqual(['spacewave-app', 'spacewave-terminal'])
+    expect(settings.keybindingOverrides?.webOverrides).toEqual([
       expect.objectContaining({
         commandId: 'spacewave.palette',
         replaceBindings: true,
@@ -198,13 +203,10 @@ describe('useSpaceKeybindingOverrides', () => {
     fireEvent.click(view.getByText('clear default'))
 
     await waitFor(() => expect(applyWorldOp).toHaveBeenCalledTimes(2))
-    op = lastSettingsOp(applyWorldOp)
-    expect(op.settings?.indexPath).toBe('/files')
-    expect(op.settings?.pluginIds).toEqual([
-      'spacewave-app',
-      'spacewave-terminal',
-    ])
-    expect(op.settings?.keybindingOverrides?.webOverrides).toEqual([
+    settings = lastSettings(applyWorldOp)
+    expect(settings.indexPath).toBe('/files')
+    expect(settings.pluginIds).toEqual(['spacewave-app', 'spacewave-terminal'])
+    expect(settings.keybindingOverrides?.webOverrides).toEqual([
       expect.objectContaining({
         commandId: 'spacewave.palette',
         clearedBindingIds: ['palette-default'],
@@ -215,26 +217,23 @@ describe('useSpaceKeybindingOverrides', () => {
     fireEvent.click(view.getByText('reset palette'))
 
     await waitFor(() => expect(applyWorldOp).toHaveBeenCalledTimes(3))
-    op = lastSettingsOp(applyWorldOp)
-    expect(op.settings?.keybindingOverrides?.webOverrides).toEqual([
+    settings = lastSettings(applyWorldOp)
+    expect(settings.keybindingOverrides?.webOverrides).toEqual([
       expect.objectContaining({ commandId: 'spacewave.viewer' }),
     ])
 
     fireEvent.click(view.getByText('reset layer'))
 
     await waitFor(() => expect(applyWorldOp).toHaveBeenCalledTimes(4))
-    op = lastSettingsOp(applyWorldOp)
-    expect(op.settings?.indexPath).toBe('/files')
-    expect(op.settings?.pluginIds).toEqual([
-      'spacewave-app',
-      'spacewave-terminal',
-    ])
-    expect(op.settings?.keybindingOverrides).toEqual(
+    settings = lastSettings(applyWorldOp)
+    expect(settings.indexPath).toBe('/files')
+    expect(settings.pluginIds).toEqual(['spacewave-app', 'spacewave-terminal'])
+    expect(settings.keybindingOverrides).toEqual(
       expect.objectContaining({
         webSettings: {},
       }),
     )
-    expect(op.settings?.keybindingOverrides?.webOverrides ?? []).toEqual([])
+    expect(settings.keybindingOverrides?.webOverrides ?? []).toEqual([])
   })
 
   it('keeps a Space layer read-only when sharing state does not allow management', () => {

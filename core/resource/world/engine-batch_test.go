@@ -418,7 +418,7 @@ func TestExecuteWorldBatchOps(t *testing.T) {
 		}}
 	}
 	setRoot := &s4wave_world.WorldMutation{Mutation: &s4wave_world.WorldMutation_SetRootRef{
-		SetRootRef: &s4wave_world.SetRootRefMutation{ObjectKey: "revs", RootRef: &bucket.ObjectRef{}, ExpectedRootRef: &bucket.ObjectRef{}},
+		SetRootRef: &s4wave_world.SetRootRefMutation{ObjectKey: "revs", RootRef: &bucket.ObjectRef{}, ExpectedRootRefPresence: &s4wave_world.SetRootRefMutation_ExpectedRootRef{ExpectedRootRef: &bucket.ObjectRef{}}},
 	}}
 	incRev := func(key string) *s4wave_world.WorldMutation {
 		return &s4wave_world.WorldMutation{Mutation: &s4wave_world.WorldMutation_IncrementRev{
@@ -596,11 +596,11 @@ func TestReplayWaitRefusal(t *testing.T) {
 	}
 	defer world.ReleaseObjectState(wobj)
 	objResource := resource_world.NewObjectStateResource(logrus.NewEntry(logrus.New()), tb.Bus, wobj, lookupOp)
-	setResp, err := objResource.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{RootRef: &bucket.ObjectRef{}, ExpectedRootRef: &bucket.ObjectRef{}, KnownErrorCode: known})
+	setResp, err := objResource.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{RootRef: &bucket.ObjectRef{}, ExpectedRootRefPresence: &s4wave_world.SetRootRefRequest_ExpectedRootRef{ExpectedRootRef: &bucket.ObjectRef{}}, KnownErrorCode: known})
 	if err != nil || setResp.GetErrorCode() != waits || setResp.GetRev() != 0 {
 		t.Fatalf("root set while replay waits: %v %v, want REPLAY_WAITS", setResp, err)
 	}
-	if setResp, err := objResource.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{RootRef: &bucket.ObjectRef{}, ExpectedRootRef: &bucket.ObjectRef{}}); !errors.Is(err, sobject.ErrReplayWaits) || setResp != nil {
+	if setResp, err := objResource.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{RootRef: &bucket.ObjectRef{}, ExpectedRootRefPresence: &s4wave_world.SetRootRefRequest_ExpectedRootRef{ExpectedRootRef: &bucket.ObjectRef{}}}); !errors.Is(err, sobject.ErrReplayWaits) || setResp != nil {
 		t.Fatalf("old client's root set while replay waits: %v %v, want a failed call", setResp, err)
 	}
 
@@ -833,9 +833,11 @@ func TestPreparedRootRPCExpectedRoot(t *testing.T) {
 		}}
 	}
 	set := func(key string, next, base *bucket.ObjectRef) *s4wave_world.WorldMutation {
-		return &s4wave_world.WorldMutation{Mutation: &s4wave_world.WorldMutation_SetRootRef{
-			SetRootRef: &s4wave_world.SetRootRefMutation{ObjectKey: key, RootRef: next, ExpectedRootRef: base},
-		}}
+		m := &s4wave_world.SetRootRefMutation{ObjectKey: key, RootRef: next}
+		if base != nil {
+			m.ExpectedRootRefPresence = &s4wave_world.SetRootRefMutation_ExpectedRootRef{ExpectedRootRef: base}
+		}
+		return &s4wave_world.WorldMutation{Mutation: &s4wave_world.WorldMutation_SetRootRef{SetRootRef: m}}
 	}
 	assertAbsent := func(key string) {
 		t.Helper()
@@ -873,7 +875,7 @@ func TestPreparedRootRPCExpectedRoot(t *testing.T) {
 
 	// Even setting the already-current root must check the client's base.
 	setResp, err := unary.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{
-		RootRef: winner, ExpectedRootRef: initial, KnownErrorCode: s4wave_world.KnownErrorCode,
+		RootRef: winner, ExpectedRootRefPresence: &s4wave_world.SetRootRefRequest_ExpectedRootRef{ExpectedRootRef: initial}, KnownErrorCode: s4wave_world.KnownErrorCode,
 	})
 	if err != nil || setResp.GetErrorCode() != s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_SUPERSEDED {
 		t.Fatalf("stale unary no-op = %v, %v", setResp, err)

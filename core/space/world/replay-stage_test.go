@@ -46,7 +46,7 @@ type replayFixture struct {
 func newReplayFixture(t *testing.T, maxPending int) *replayFixture {
 	a, collect := newVolumeAdapter(t, maxPending, time.Nanosecond)
 	a.so = &localStateSpace{store: kvtx_inmem.NewStore()}
-	a.replay = &spaceReplay{a: a, base: &InnerState{HeadRef: &bucket.ObjectRef{}}}
+	a.replay = &spaceReplay{a: a, base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{}}}}
 	stage := newReplayStage(a.pages)
 	a.replay.stage = stage
 	t.Cleanup(stage.end)
@@ -85,7 +85,7 @@ func (f *replayFixture) put(name string, size int, children ...*block.BlockRef) 
 func (f *replayFixture) apply(name string, world *block.BlockRef) {
 	f.a.replay.positions = append(f.a.replay.positions, spacePosition{
 		op:    &sobject.OrderedOperation{Hash: []byte(name)},
-		state: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: world}},
+		state: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: world}}},
 	})
 }
 

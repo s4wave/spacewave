@@ -40,9 +40,9 @@ func (o *SetSpaceIndexPathOp) ApplyWorldOp(
 	}
 	settings.IndexPath = o.GetIndexPath()
 	update := &SetSpaceSettingsOp{
-		Settings:  settings,
-		Overwrite: true,
-		Timestamp: o.GetTimestamp(),
+		SettingsPresence: &SetSpaceSettingsOp_Settings{Settings: settings},
+		Overwrite:        true,
+		Timestamp:        o.GetTimestamp(),
 	}
 	return update.ApplyWorldOp(ctx, le, ws, sender)
 }

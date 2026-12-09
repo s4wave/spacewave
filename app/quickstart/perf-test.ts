@@ -127,7 +127,10 @@ export async function runPostLoadSOPerfTest(
     for (let i = 0; i < opCount; i++) {
       const op: SetSpaceSettingsOp = {
         objectKey: 'settings',
-        settings: { indexPath: target.indexPath },
+        settings_presence: {
+          case: 'settings',
+          value: { indexPath: target.indexPath },
+        },
         overwrite: true,
         timestamp: new Date(),
       }
@@ -241,7 +244,10 @@ export async function runSOPerfTest(
     for (let i = 0; i < opCount; i++) {
       const op: SetSpaceSettingsOp = {
         objectKey: 'settings',
-        settings: { indexPath: `perf-test-${i}` },
+        settings_presence: {
+          case: 'settings',
+          value: { indexPath: `perf-test-${i}` },
+        },
         overwrite: true,
         timestamp: new Date(),
       }

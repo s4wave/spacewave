@@ -243,7 +243,7 @@ func (f *flowgraphFixture) placeTrain(s *splatTrain) {
 	conf.DockerPath = s.dockerPath
 	conf.DockerEnv = map[string]string{"PATH": os.Getenv("PATH")}
 	train := f.stepNode(forge_lib_docker.ControllerID, conf, s4wave_scene_capture.OutputSplat, false)
-	train.Step.Target.Inputs = []*forge_target.Input{worldObjectInput(s4wave_scene_capture.InputPoses, splatPosesKey)}
+	train.GetStep().Target.Inputs = []*forge_target.Input{worldObjectInput(s4wave_scene_capture.InputPoses, splatPosesKey)}
 	f.storeGraph(splatGraphKey, "Capture", map[string]*s4wave_flowgraph.FlowgraphNode{"train": train}, nil)
 	f.transact(func(ctx context.Context, ws world.WorldState) error {
 		_, err := s4wave_flowgraph.UpdateFlowgraph(ctx, ws, splatGraphKey, &s4wave_flowgraph.UpdateFlowgraphRequest{

@@ -27,7 +27,9 @@ func EncodeHeadState(headRef *bucket.ObjectRef) ([]byte, error) {
 	if err := innerHead.Validate(); err != nil {
 		return nil, errors.Wrap(err, "validate head ref")
 	}
-	return (&space_world.InnerState{HeadRef: innerHead}).MarshalVT()
+	return (&space_world.InnerState{
+		HeadRefPresence: &space_world.InnerState_HeadRef{HeadRef: innerHead},
+	}).MarshalVT()
 }
 
 // LoadOwnerKey reads the PEM-encoded private key of a CDN Space owner.

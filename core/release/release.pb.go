@@ -77,8 +77,11 @@ type ReleaseMetadata struct {
 	ChannelKey string `protobuf:"bytes,4,opt,name=channel_key,json=channelKey,proto3" json:"channelKey,omitempty"`
 	// ManifestRefs are existing bldr app/plugin manifests resolved by clients.
 	ManifestRefs []*manifest.ManifestRef `protobuf:"bytes,5,rep,name=manifest_refs,json=manifestRefs,proto3" json:"manifestRefs,omitempty"`
-	// BrowserShell is the browser shell/cache metadata.
-	BrowserShell *BrowserShellMetadata `protobuf:"bytes,6,opt,name=browser_shell,json=browserShell,proto3" json:"browserShell,omitempty"`
+	// BrowserShellPresence distinguishes a supplied empty/invalid browser shell from an omitted one.
+	//
+	// Types that are assignable to BrowserShellPresence:
+	//	*ReleaseMetadata_BrowserShell
+	BrowserShellPresence isReleaseMetadata_BrowserShellPresence `protobuf_oneof:"browser_shell_presence"`
 	// MinimumLauncherVersion is the minimum launcher version that can read this
 	// release.
 	MinimumLauncherVersion string `protobuf:"bytes,7,opt,name=minimum_launcher_version,json=minimumLauncherVersion,proto3" json:"minimumLauncherVersion,omitempty"`
@@ -125,8 +128,15 @@ func (x *ReleaseMetadata) GetManifestRefs() []*manifest.ManifestRef {
 	return nil
 }
 
+func (m *ReleaseMetadata) GetBrowserShellPresence() isReleaseMetadata_BrowserShellPresence {
+	if m != nil {
+		return m.BrowserShellPresence
+	}
+	return nil
+}
+
 func (x *ReleaseMetadata) GetBrowserShell() *BrowserShellMetadata {
-	if x != nil {
+	if x, ok := x.GetBrowserShellPresence().(*ReleaseMetadata_BrowserShell); ok {
 		return x.BrowserShell
 	}
 	return nil
@@ -138,6 +148,17 @@ func (x *ReleaseMetadata) GetMinimumLauncherVersion() string {
 	}
 	return ""
 }
+
+type isReleaseMetadata_BrowserShellPresence interface {
+	isReleaseMetadata_BrowserShellPresence()
+}
+
+type ReleaseMetadata_BrowserShell struct {
+	// BrowserShell is the browser shell/cache metadata.
+	BrowserShell *BrowserShellMetadata `protobuf:"bytes,6,opt,name=browser_shell,json=browserShell,proto3,oneof"`
+}
+
+func (*ReleaseMetadata_BrowserShell) isReleaseMetadata_BrowserShellPresence() {}
 
 // BrowserShellMetadata describes the browser entrypoint shell for a release.
 type BrowserShellMetadata struct {
@@ -361,7 +382,11 @@ func (m *ReleaseMetadata) CloneVT() *ReleaseMetadata {
 	r.ChannelKey = m.ChannelKey
 	r.MinimumLauncherVersion = m.MinimumLauncherVersion
 	r.ManifestRefs = protobuf_go_lite.CloneVTSlice(m.ManifestRefs)
-	r.BrowserShell = protobuf_go_lite.CloneVTValue(m.BrowserShell)
+	if m.BrowserShellPresence != nil {
+		r.BrowserShellPresence = m.BrowserShellPresence.(interface {
+			CloneOneofVT() isReleaseMetadata_BrowserShellPresence
+		}).CloneOneofVT()
+	}
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -369,6 +394,19 @@ func (m *ReleaseMetadata) CloneVT() *ReleaseMetadata {
 }
 
 func (m *ReleaseMetadata) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ReleaseMetadata_BrowserShell) CloneVT() *ReleaseMetadata_BrowserShell {
+	if m == nil {
+		return (*ReleaseMetadata_BrowserShell)(nil)
+	}
+	r := new(ReleaseMetadata_BrowserShell)
+	r.BrowserShell = protobuf_go_lite.CloneVTValue(m.BrowserShell)
+	return r
+}
+
+func (m *ReleaseMetadata_BrowserShell) CloneOneofVT() isReleaseMetadata_BrowserShellPresence {
 	return m.CloneVT()
 }
 
@@ -482,6 +520,18 @@ func (this *ReleaseMetadata) EqualVT(that *ReleaseMetadata) bool {
 	} else if this == nil || that == nil {
 		return false
 	}
+	if this.BrowserShellPresence == nil && that.BrowserShellPresence != nil {
+		return false
+	} else if this.BrowserShellPresence != nil {
+		if that.BrowserShellPresence == nil {
+			return false
+		}
+		if !this.BrowserShellPresence.(interface {
+			EqualVT(isReleaseMetadata_BrowserShellPresence) bool
+		}).EqualVT(that.BrowserShellPresence) {
+			return false
+		}
+	}
 	if this.ProjectId != that.ProjectId {
 		return false
 	}
@@ -497,9 +547,6 @@ func (this *ReleaseMetadata) EqualVT(that *ReleaseMetadata) bool {
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.ManifestRefs, that.ManifestRefs, func() *manifest.ManifestRef { return &manifest.ManifestRef{} }) {
 		return false
 	}
-	if !protobuf_go_lite.IsEqualVT(this.BrowserShell, that.BrowserShell) {
-		return false
-	}
 	if this.MinimumLauncherVersion != that.MinimumLauncherVersion {
 		return false
 	}
@@ -512,6 +559,23 @@ func (this *ReleaseMetadata) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+func (this *ReleaseMetadata_BrowserShell) EqualVT(thatIface isReleaseMetadata_BrowserShellPresence) bool {
+	that, ok := thatIface.(*ReleaseMetadata_BrowserShell)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.BrowserShell, that.BrowserShell, func() *BrowserShellMetadata { return &BrowserShellMetadata{} }) {
+		return false
+	}
+	return true
 }
 
 func (this *BrowserShellMetadata) EqualVT(that *BrowserShellMetadata) bool {
@@ -769,10 +833,13 @@ func (x *ReleaseMetadata) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
-	if x.BrowserShell != nil || s.HasField("browserShell") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("browserShell")
-		x.BrowserShell.MarshalProtoJSON(s.WithField("browserShell"))
+	if x.BrowserShellPresence != nil {
+		switch ov := x.BrowserShellPresence.(type) {
+		case *ReleaseMetadata_BrowserShell:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("browserShell")
+			ov.BrowserShell.MarshalProtoJSON(s.WithField("browserShell"))
+		}
 	}
 	if x.MinimumLauncherVersion != "" || s.HasField("minimumLauncherVersion") {
 		s.WriteMoreIf(&wroteField)
@@ -827,12 +894,14 @@ func (x *ReleaseMetadata) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				x.ManifestRefs = append(x.ManifestRefs, v)
 			})
 		case "browser_shell", "browserShell":
+			ov := &ReleaseMetadata_BrowserShell{}
+			x.BrowserShellPresence = ov
 			if s.ReadNil() {
-				x.BrowserShell = nil
+				ov.BrowserShell = nil
 				return
 			}
-			x.BrowserShell = &BrowserShellMetadata{}
-			x.BrowserShell.UnmarshalProtoJSON(s.WithField("browser_shell", true))
+			ov.BrowserShell = &BrowserShellMetadata{}
+			ov.BrowserShell.UnmarshalProtoJSON(s.WithField("browser_shell", true))
 		case "minimum_launcher_version", "minimumLauncherVersion":
 			s.AddField("minimum_launcher_version")
 			x.MinimumLauncherVersion = s.ReadString()
@@ -1220,20 +1289,19 @@ func (m *ReleaseMetadata) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if len(m.MinimumLauncherVersion) > 0 {
-		i = protobuf_go_lite.EncodeString(dAtA, i, m.MinimumLauncherVersion)
-		i--
-		dAtA[i] = 0x3a
-	}
-	if m.BrowserShell != nil {
-		size, err := m.BrowserShell.MarshalToSizedBufferVT(dAtA[:i])
+	if vtmsg, ok := m.BrowserShellPresence.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
 			return 0, err
 		}
 		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+	}
+	if len(m.MinimumLauncherVersion) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.MinimumLauncherVersion)
 		i--
-		dAtA[i] = 0x32
+		dAtA[i] = 0x3a
 	}
 	if len(m.ManifestRefs) > 0 {
 		for iNdEx := len(m.ManifestRefs) - 1; iNdEx >= 0; iNdEx-- {
@@ -1266,6 +1334,30 @@ func (m *ReleaseMetadata) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.ProjectId)
 		i--
 		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ReleaseMetadata_BrowserShell) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ReleaseMetadata_BrowserShell) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.BrowserShell != nil {
+		size, err := m.BrowserShell.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x32
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x32
 	}
 	return len(dAtA) - i, nil
 }
@@ -1501,12 +1593,26 @@ func (m *ReleaseMetadata) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
-	if m.BrowserShell != nil {
-		l = m.BrowserShell.SizeVT()
-		n += protobuf_go_lite.SizeMessage(1, l)
+	if vtmsg, ok := m.BrowserShellPresence.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
 	}
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.MinimumLauncherVersion)
 	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ReleaseMetadata_BrowserShell) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.BrowserShell != nil {
+		l = m.BrowserShell.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
 	return n
 }
 
@@ -1642,9 +1748,14 @@ func (x *ReleaseMetadata) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
-	if x.BrowserShell != nil {
+	switch body := x.BrowserShellPresence.(type) {
+	case *ReleaseMetadata_BrowserShell:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "browser_shell")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.BrowserShell)
+		if body.BrowserShell == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &BrowserShellMetadata{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.BrowserShell)
+		}
 	}
 	if x.MinimumLauncherVersion != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "minimum_launcher_version")
@@ -1972,11 +2083,16 @@ func (m *ReleaseMetadata) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.BrowserShell == nil {
-				m.BrowserShell = &BrowserShellMetadata{}
-			}
-			if err := m.BrowserShell.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.BrowserShellPresence.(*ReleaseMetadata_BrowserShell); ok {
+				if err := oneof.BrowserShell.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &BrowserShellMetadata{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.BrowserShellPresence = &ReleaseMetadata_BrowserShell{BrowserShell: v}
 			}
 			iNdEx = postIndex
 		case 7:

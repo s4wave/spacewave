@@ -269,20 +269,35 @@ message WasiVmWindowSize {
 // viewer applies the screen, the layers and the roots, then the patches, and
 // draws the result.
 message WasiVmScene {
-  // Screen is the screen's size and scale, when they change.
-  WasiVmSceneScreen screen = 1;
-  // Layers is every visible surface, bottom to top, when the arrangement
-  // changes. A layer missing from the list is dropped with its texture.
-  WasiVmSceneLayers layers = 2;
-  // Roots is the position of every root, when any moves.
-  WasiVmSceneRoots roots = 3;
+  // ScreenPatch carries screen size and scale when they change.
+  oneof screen_patch {
+    // Screen is the screen's size and scale, when they change.
+    WasiVmSceneScreen screen = 1;
+  }
+  // LayersPatch carries visible surfaces when the arrangement changes, including empty to clear.
+  oneof layers_patch {
+    // Layers is every visible surface, bottom to top, when the arrangement
+    // changes. A layer missing from the list is dropped with its texture.
+    WasiVmSceneLayers layers = 2;
+  }
+  // RootsPatch carries root positions when any moves, including empty to clear.
+  oneof roots_patch {
+    // Roots is the position of every root, when any moves.
+    WasiVmSceneRoots roots = 3;
+  }
   // Patches draws pixels into the layers' textures, in order.
   repeated WasiVmScenePatch patches = 4;
-  // Grab is the window move in progress, when one starts or ends.
-  WasiVmSceneGrab grab = 5;
-  // Frames is the frame the desktop draws for each window that has one, when
-  // any changes.
-  WasiVmSceneFrames frames = 6;
+  // GrabPatch carries the window move when one starts or ends, including empty to clear.
+  oneof grab_patch {
+    // Grab is the window move in progress, when one starts or ends.
+    WasiVmSceneGrab grab = 5;
+  }
+  // FramesPatch carries desktop window frames when any changes, including empty to clear.
+  oneof frames_patch {
+    // Frames is the frame the desktop draws for each window that has one, when
+    // any changes.
+    WasiVmSceneFrames frames = 6;
+  }
 }
 
 // WasiVmSceneFrames is the desktop's window frames.

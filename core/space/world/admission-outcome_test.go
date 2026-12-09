@@ -278,10 +278,13 @@ func TestInstallDecidesCoveredAdmissions(t *testing.T) {
 	firstInstall := func(prevAuthors *sobject.SOCheckpointAuthors) (applied, refused *spaceAdmission) {
 		a := &Adapter{}
 		applied, refused = admit(a, 2), admit(a, 3)
-		install(a, checkpoint(2, pos(3), &sobject.SOCheckpointOutcomes{
-			Refused:     []*sobject.SOOperationPosition{pos(3)},
-			PrevAuthors: prevAuthors,
-		}))
+		outcomes := &sobject.SOCheckpointOutcomes{
+			Refused: []*sobject.SOOperationPosition{pos(3)},
+		}
+		if prevAuthors != nil {
+			outcomes.PrevAuthorsPresence = &sobject.SOCheckpointOutcomes_PrevAuthors{PrevAuthors: prevAuthors}
+		}
+		install(a, checkpoint(2, pos(3), outcomes))
 		return applied, refused
 	}
 	first, firstRefused := firstInstall(nil)
@@ -300,7 +303,7 @@ func TestInstallDecidesCoveredAdmissions(t *testing.T) {
 	// differs from unknown previous heads.
 	a = &Adapter{}
 	genesisFirst, genesisHead := admit(a, 1), admit(a, 2)
-	install(a, checkpoint(1, pos(2), &sobject.SOCheckpointOutcomes{PrevAuthors: &sobject.SOCheckpointAuthors{}}))
+	install(a, checkpoint(1, pos(2), &sobject.SOCheckpointOutcomes{PrevAuthorsPresence: &sobject.SOCheckpointOutcomes_PrevAuthors{PrevAuthors: &sobject.SOCheckpointAuthors{}}}))
 	expect(t, "after genesis", genesisFirst, admissionCovered, 0, nil)
 	expect(t, "after genesis head", genesisHead, admissionCovered, 0, nil)
 
@@ -309,7 +312,7 @@ func TestInstallDecidesCoveredAdmissions(t *testing.T) {
 	a = &Adapter{}
 	otherFirst, otherHead := admit(a, 1), admit(a, 2)
 	otherOnly := &sobject.SOOperationPosition{PeerId: "other-peer", Nonce: 4, OpHash: []byte("other-4")}
-	install(a, checkpoint(1, pos(2), &sobject.SOCheckpointOutcomes{PrevAuthors: &sobject.SOCheckpointAuthors{Authors: []*sobject.SOOperationPosition{otherOnly}}}))
+	install(a, checkpoint(1, pos(2), &sobject.SOCheckpointOutcomes{PrevAuthorsPresence: &sobject.SOCheckpointOutcomes_PrevAuthors{PrevAuthors: &sobject.SOCheckpointAuthors{Authors: []*sobject.SOOperationPosition{otherOnly}}}}))
 	expect(t, "previous heads without this device", otherFirst, admissionCovered, 0, nil)
 	expect(t, "previous heads without this device, head", otherHead, admissionCovered, 0, nil)
 
@@ -318,11 +321,11 @@ func TestInstallDecidesCoveredAdmissions(t *testing.T) {
 	// disagree, which name a forked checkpoint chain.
 	a = newAdapter()
 	agreed := admit(a, 2)
-	install(a, checkpoint(2, pos(2), &sobject.SOCheckpointOutcomes{PrevAuthors: prevOne}))
+	install(a, checkpoint(2, pos(2), &sobject.SOCheckpointOutcomes{PrevAuthorsPresence: &sobject.SOCheckpointOutcomes_PrevAuthors{PrevAuthors: prevOne}}))
 	expect(t, "previous heads agree", agreed, admissionCovered, 0, nil)
 	a = newAdapter()
 	disagreed, disagreedHead := admit(a, 2), admit(a, 3)
-	install(a, checkpoint(2, pos(3), &sobject.SOCheckpointOutcomes{PrevAuthors: &sobject.SOCheckpointAuthors{Authors: []*sobject.SOOperationPosition{pos(2)}}}))
+	install(a, checkpoint(2, pos(3), &sobject.SOCheckpointOutcomes{PrevAuthorsPresence: &sobject.SOCheckpointOutcomes_PrevAuthors{PrevAuthors: &sobject.SOCheckpointAuthors{Authors: []*sobject.SOOperationPosition{pos(2)}}}}))
 	expect(t, "previous heads disagree", disagreed, admissionDecided, world.Undecided, world.ErrDurabilityUnknown)
 	expect(t, "previous heads disagree, head", disagreedHead, admissionDecided, world.Undecided, world.ErrDurabilityUnknown)
 
@@ -334,8 +337,8 @@ func TestInstallDecidesCoveredAdmissions(t *testing.T) {
 	a = &Adapter{}
 	behindApplied, behindRefused, newApplied, newRefused := admit(a, 2), admit(a, 3), admit(a, 4), admit(a, 5)
 	install(a, checkpoint(3, pos(5), &sobject.SOCheckpointOutcomes{
-		Refused:     []*sobject.SOOperationPosition{pos(5)},
-		PrevAuthors: &sobject.SOCheckpointAuthors{Authors: []*sobject.SOOperationPosition{pos(3)}},
+		Refused:             []*sobject.SOOperationPosition{pos(5)},
+		PrevAuthorsPresence: &sobject.SOCheckpointOutcomes_PrevAuthors{PrevAuthors: &sobject.SOCheckpointAuthors{Authors: []*sobject.SOOperationPosition{pos(3)}}},
 	}))
 	expect(t, "applied before the first install's checkpoint", behindApplied, admissionDecided, world.Undecided, world.ErrDurabilityUnknown)
 	expect(t, "refused before the first install's checkpoint", behindRefused, admissionDecided, world.Undecided, world.ErrDurabilityUnknown)
@@ -349,7 +352,7 @@ func TestInstallDecidesCoveredAdmissions(t *testing.T) {
 	// applied. A write at nonce 5 whose hash is not on the covered chain
 	// has no proof and stays unknown.
 	carriedC4 := checkpoint(4, pos(7), &sobject.SOCheckpointOutcomes{
-		PrevAuthors: &sobject.SOCheckpointAuthors{Authors: []*sobject.SOOperationPosition{pos(5)}},
+		PrevAuthorsPresence: &sobject.SOCheckpointOutcomes_PrevAuthors{PrevAuthors: &sobject.SOCheckpointAuthors{Authors: []*sobject.SOOperationPosition{pos(5)}}},
 		Carried: []*sobject.SOCheckpointCarried{{
 			PeerId:  peer,
 			From:    pos(1),

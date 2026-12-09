@@ -186,10 +186,11 @@ type Entry struct {
 	ValueRef *block.BlockRef `protobuf:"bytes,6,opt,name=value_ref,json=valueRef,proto3" json:"valueRef,omitempty"`
 	// ValueIsBlob indicates that ValueRef points to a blob.Blob block.
 	ValueIsBlob bool `protobuf:"varint,7,opt,name=value_is_blob,json=valueIsBlob,proto3" json:"valueIsBlob,omitempty"`
-	// ValueBlob embeds a small value in the page instead of a separate block.
-	// ValueBlob is present only in stores tagged KV_IMPL_TYPE_OKRA_INLINE.
-	// ValueRef is empty and ValueIsBlob is true when this field is present.
-	ValueBlob *blob.Blob `protobuf:"bytes,8,opt,name=value_blob,json=valueBlob,proto3" json:"valueBlob,omitempty"`
+	// ValueBlobPresence distinguishes an inline empty value blob from an external ValueRef or anchor.
+	//
+	// Types that are assignable to ValueBlobPresence:
+	//	*Entry_ValueBlob
+	ValueBlobPresence isEntry_ValueBlobPresence `protobuf_oneof:"value_blob_presence"`
 	// ChildPage embeds the child page in this page's block. Present only in
 	// stores tagged KV_IMPL_TYPE_OKRA_MULTI_LEVEL, for a child whose level is
 	// not a block root's level. ChildRef is empty when this field is present.
@@ -251,8 +252,15 @@ func (x *Entry) GetValueIsBlob() bool {
 	return false
 }
 
+func (m *Entry) GetValueBlobPresence() isEntry_ValueBlobPresence {
+	if m != nil {
+		return m.ValueBlobPresence
+	}
+	return nil
+}
+
 func (x *Entry) GetValueBlob() *blob.Blob {
-	if x != nil {
+	if x, ok := x.GetValueBlobPresence().(*Entry_ValueBlob); ok {
 		return x.ValueBlob
 	}
 	return nil
@@ -264,6 +272,19 @@ func (x *Entry) GetChildPage() *Page {
 	}
 	return nil
 }
+
+type isEntry_ValueBlobPresence interface {
+	isEntry_ValueBlobPresence()
+}
+
+type Entry_ValueBlob struct {
+	// ValueBlob embeds a small value in the page instead of a separate block.
+	// ValueBlob is present only in stores tagged KV_IMPL_TYPE_OKRA_INLINE.
+	// ValueRef is empty and ValueIsBlob is true when this field is present.
+	ValueBlob *blob.Blob `protobuf:"bytes,8,opt,name=value_blob,json=valueBlob,proto3,oneof"`
+}
+
+func (*Entry_ValueBlob) isEntry_ValueBlobPresence() {}
 
 func (m *Root) CloneVT() *Root {
 	if m == nil {
@@ -321,7 +342,11 @@ func (m *Entry) CloneVT() *Entry {
 	r.Hash = protobuf_go_lite.CloneBytes(m.Hash)
 	r.ChildRef = protobuf_go_lite.CloneVTValue(m.ChildRef)
 	r.ValueRef = protobuf_go_lite.CloneVTValue(m.ValueRef)
-	r.ValueBlob = protobuf_go_lite.CloneVTValue(m.ValueBlob)
+	if m.ValueBlobPresence != nil {
+		r.ValueBlobPresence = m.ValueBlobPresence.(interface {
+			CloneOneofVT() isEntry_ValueBlobPresence
+		}).CloneOneofVT()
+	}
 	r.ChildPage = protobuf_go_lite.CloneVTValue(m.ChildPage)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -330,6 +355,19 @@ func (m *Entry) CloneVT() *Entry {
 }
 
 func (m *Entry) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *Entry_ValueBlob) CloneVT() *Entry_ValueBlob {
+	if m == nil {
+		return (*Entry_ValueBlob)(nil)
+	}
+	r := new(Entry_ValueBlob)
+	r.ValueBlob = protobuf_go_lite.CloneVTValue(m.ValueBlob)
+	return r
+}
+
+func (m *Entry_ValueBlob) CloneOneofVT() isEntry_ValueBlobPresence {
 	return m.CloneVT()
 }
 
@@ -415,6 +453,18 @@ func (this *Entry) EqualVT(that *Entry) bool {
 	} else if this == nil || that == nil {
 		return false
 	}
+	if this.ValueBlobPresence == nil && that.ValueBlobPresence != nil {
+		return false
+	} else if this.ValueBlobPresence != nil {
+		if that.ValueBlobPresence == nil {
+			return false
+		}
+		if !this.ValueBlobPresence.(interface {
+			EqualVT(isEntry_ValueBlobPresence) bool
+		}).EqualVT(that.ValueBlobPresence) {
+			return false
+		}
+	}
 	if this.Anchor != that.Anchor {
 		return false
 	}
@@ -436,9 +486,6 @@ func (this *Entry) EqualVT(that *Entry) bool {
 	if this.ValueIsBlob != that.ValueIsBlob {
 		return false
 	}
-	if !protobuf_go_lite.IsEqualVT(this.ValueBlob, that.ValueBlob) {
-		return false
-	}
 	if !protobuf_go_lite.IsEqualVT(this.ChildPage, that.ChildPage) {
 		return false
 	}
@@ -451,6 +498,23 @@ func (this *Entry) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+func (this *Entry_ValueBlob) EqualVT(thatIface isEntry_ValueBlobPresence) bool {
+	that, ok := thatIface.(*Entry_ValueBlob)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.ValueBlob, that.ValueBlob, func() *blob.Blob { return &blob.Blob{} }) {
+		return false
+	}
+	return true
 }
 
 // MarshalProtoJSON marshals the Root message to JSON.
@@ -701,10 +765,13 @@ func (x *Entry) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("valueIsBlob")
 		s.WriteBool(x.ValueIsBlob)
 	}
-	if x.ValueBlob != nil || s.HasField("valueBlob") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("valueBlob")
-		x.ValueBlob.MarshalProtoJSON(s.WithField("valueBlob"))
+	if x.ValueBlobPresence != nil {
+		switch ov := x.ValueBlobPresence.(type) {
+		case *Entry_ValueBlob:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("valueBlob")
+			ov.ValueBlob.MarshalProtoJSON(s.WithField("valueBlob"))
+		}
 	}
 	if x.ChildPage != nil || s.HasField("childPage") {
 		s.WriteMoreIf(&wroteField)
@@ -758,12 +825,14 @@ func (x *Entry) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			s.AddField("value_is_blob")
 			x.ValueIsBlob = s.ReadBool()
 		case "value_blob", "valueBlob":
+			ov := &Entry_ValueBlob{}
+			x.ValueBlobPresence = ov
 			if s.ReadNil() {
-				x.ValueBlob = nil
+				ov.ValueBlob = nil
 				return
 			}
-			x.ValueBlob = &blob.Blob{}
-			x.ValueBlob.UnmarshalProtoJSON(s.WithField("value_blob", true))
+			ov.ValueBlob = &blob.Blob{}
+			ov.ValueBlob.UnmarshalProtoJSON(s.WithField("value_blob", true))
 		case "child_page", "childPage":
 			if s.ReadNil() {
 				x.ChildPage = nil
@@ -955,6 +1024,15 @@ func (m *Entry) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if vtmsg, ok := m.ValueBlobPresence.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
 	if m.ChildPage != nil {
 		size, err := m.ChildPage.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -964,16 +1042,6 @@ func (m *Entry) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
 		i--
 		dAtA[i] = 0x4a
-	}
-	if m.ValueBlob != nil {
-		size, err := m.ValueBlob.MarshalToSizedBufferVT(dAtA[:i])
-		if err != nil {
-			return 0, err
-		}
-		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
-		i--
-		dAtA[i] = 0x42
 	}
 	if m.ValueIsBlob {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.ValueIsBlob)
@@ -1019,6 +1087,30 @@ func (m *Entry) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Anchor)
 		i--
 		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *Entry_ValueBlob) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *Entry_ValueBlob) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.ValueBlob != nil {
+		size, err := m.ValueBlob.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x42
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x42
 	}
 	return len(dAtA) - i, nil
 }
@@ -1082,15 +1174,29 @@ func (m *Entry) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.ValueIsBlob)
-	if m.ValueBlob != nil {
-		l = m.ValueBlob.SizeVT()
-		n += protobuf_go_lite.SizeMessage(1, l)
+	if vtmsg, ok := m.ValueBlobPresence.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
 	}
 	if m.ChildPage != nil {
 		l = m.ChildPage.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += len(m.unknownFields)
+	return n
+}
+
+func (m *Entry_ValueBlob) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.ValueBlob != nil {
+		l = m.ValueBlob.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
 	return n
 }
 
@@ -1218,9 +1324,14 @@ func (x *Entry) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value_is_blob")
 		protobuf_go_lite.TextWriteBool(&sb, x.ValueIsBlob)
 	}
-	if x.ValueBlob != nil {
+	switch body := x.ValueBlobPresence.(type) {
+	case *Entry_ValueBlob:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value_blob")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ValueBlob)
+		if body.ValueBlob == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &blob.Blob{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.ValueBlob)
+		}
 	}
 	if x.ChildPage != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "child_page")
@@ -1457,19 +1568,12 @@ type arenaPage struct {
 	// buf is the copy of the input that bytes fields share.
 	buf []byte
 	// n and np count the messages and repeated field elements of each type.
-	n, np [10]int
+	n, np [4]int
 	t0    []Page
 	t1    []Entry
 	p1    []*Entry
 	t2    []block.BlockRef
-	t3    []blob.Blob
-	t4    []hash.Hash
-	t5    []blob.ChunkIndex
-	t6    []blob.Chunk
-	p6    []*blob.Chunk
-	t7    []blob.ChunkerArgs
-	t8    []blob.RabinArgs
-	t9    []blob.JcArgs
+	t3    []hash.Hash
 }
 
 // UnmarshalVTArena unmarshals dAtA as UnmarshalVT does, in a few allocations:
@@ -1499,28 +1603,7 @@ func (m *Page) UnmarshalVTArena(dAtA []byte) error {
 		a.t2 = make([]block.BlockRef, a.n[2])
 	}
 	if a.n[3] != 0 {
-		a.t3 = make([]blob.Blob, a.n[3])
-	}
-	if a.n[4] != 0 {
-		a.t4 = make([]hash.Hash, a.n[4])
-	}
-	if a.n[5] != 0 {
-		a.t5 = make([]blob.ChunkIndex, a.n[5])
-	}
-	if a.n[6] != 0 {
-		a.t6 = make([]blob.Chunk, a.n[6])
-	}
-	if a.np[6] != 0 {
-		a.p6 = make([]*blob.Chunk, a.np[6])
-	}
-	if a.n[7] != 0 {
-		a.t7 = make([]blob.ChunkerArgs, a.n[7])
-	}
-	if a.n[8] != 0 {
-		a.t8 = make([]blob.RabinArgs, a.n[8])
-	}
-	if a.n[9] != 0 {
-		a.t9 = make([]blob.JcArgs, a.n[9])
+		a.t3 = make([]hash.Hash, a.n[3])
 	}
 	var next Page
 	if err := a.decode0(&next, a.buf); err != nil {
@@ -1707,7 +1790,7 @@ func (a *arenaPage) count1(dAtA []byte) bool {
 			}
 			a.n[2]++
 			iNdEx = end
-		case 8:
+		case 9:
 			if wire&7 != 2 {
 				return false
 			}
@@ -1716,26 +1799,12 @@ func (a *arenaPage) count1(dAtA []byte) bool {
 			}
 			seen[0] |= 0x4
 			start, end, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, next)
-			if err != nil || !a.count3(dAtA[start:end]) {
-				return false
-			}
-			a.n[3]++
-			iNdEx = end
-		case 9:
-			if wire&7 != 2 {
-				return false
-			}
-			if seen[0]&0x8 != 0 {
-				return false
-			}
-			seen[0] |= 0x8
-			start, end, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, next)
 			if err != nil || !a.count0(dAtA[start:end]) {
 				return false
 			}
 			a.n[0]++
 			iNdEx = end
-		case 1, 2, 3, 4, 7:
+		case 1, 2, 3, 4, 7, 8:
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
 			if err != nil {
 				return false
@@ -1851,15 +1920,17 @@ func (a *arenaPage) decode1(m *Entry, dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if len(a.t3) == 0 {
-				return protobuf_go_lite.ErrInvalidLength
+			if oneof, ok := m.ValueBlobPresence.(*Entry_ValueBlob); ok {
+				if err := oneof.ValueBlob.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &blob.Blob{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.ValueBlobPresence = &Entry_ValueBlob{ValueBlob: v}
 			}
-			v := &a.t3[0]
-			a.t3 = a.t3[1:]
-			if err := a.decode3(v, dAtA[msgStart:postIndex]); err != nil {
-				return err
-			}
-			m.ValueBlob = v
 			iNdEx = postIndex
 		case 9:
 			if wireType != 2 {
@@ -1908,10 +1979,10 @@ func (a *arenaPage) count2(dAtA []byte) bool {
 			}
 			seen[0] |= 0x1
 			start, end, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, next)
-			if err != nil || !a.count4(dAtA[start:end]) {
+			if err != nil || !a.count3(dAtA[start:end]) {
 				return false
 			}
-			a.n[4]++
+			a.n[3]++
 			iNdEx = end
 		default:
 			return false
@@ -1942,12 +2013,12 @@ func (a *arenaPage) decode2(m *block.BlockRef, dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if len(a.t4) == 0 {
+			if len(a.t3) == 0 {
 				return protobuf_go_lite.ErrInvalidLength
 			}
-			v := &a.t4[0]
-			a.t4 = a.t4[1:]
-			if err := a.decode4(v, dAtA[msgStart:postIndex]); err != nil {
+			v := &a.t3[0]
+			a.t3 = a.t3[1:]
+			if err := a.decode3(v, dAtA[msgStart:postIndex]); err != nil {
 				return err
 			}
 			m.Hash = v
@@ -1962,116 +2033,9 @@ func (a *arenaPage) decode2(m *block.BlockRef, dAtA []byte) error {
 	return nil
 }
 
-// count3 counts the messages the Blob in dAtA holds. It returns
+// count3 counts the messages the Hash in dAtA holds. It returns
 // false for input UnmarshalVTArena leaves to UnmarshalVT.
 func (a *arenaPage) count3(dAtA []byte) bool {
-	var seen [1]uint64
-	for iNdEx := 0; iNdEx < len(dAtA); {
-		wire, next, err := protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-		if err != nil {
-			return false
-		}
-		switch wire >> 3 {
-		case 4:
-			if wire&7 != 2 {
-				return false
-			}
-			if seen[0]&0x1 != 0 {
-				return false
-			}
-			seen[0] |= 0x1
-			start, end, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, next)
-			if err != nil || !a.count5(dAtA[start:end]) {
-				return false
-			}
-			a.n[5]++
-			iNdEx = end
-		case 1, 2, 3:
-			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
-			if err != nil {
-				return false
-			}
-			iNdEx += skippy
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-// decode3 decodes the Blob in dAtA, a part of a.buf, into m.
-func (a *arenaPage) decode3(m *blob.Blob, dAtA []byte) error {
-	l := len(dAtA)
-	iNdEx := 0
-	var err error
-	for iNdEx < l {
-		var wire uint64
-		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-		if err != nil {
-			return err
-		}
-		fieldNum := int32(wire >> 3)
-		wireType := int(wire & 0x7)
-		switch fieldNum {
-		case 1:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field BlobType", wireType)
-			}
-			m.BlobType = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.BlobType = blob.BlobType(_v)
-			if err != nil {
-				return err
-			}
-		case 2:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field TotalSize", wireType)
-			}
-			m.TotalSize = 0
-			m.TotalSize, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-		case 3:
-			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field RawData", wireType)
-			}
-			m.RawData, iNdEx, err = protobuf_go_lite.DecodeBytesCapped(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-		case 4:
-			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ChunkIndex", wireType)
-			}
-			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-			if len(a.t5) == 0 {
-				return protobuf_go_lite.ErrInvalidLength
-			}
-			v := &a.t5[0]
-			a.t5 = a.t5[1:]
-			if err := a.decode5(v, dAtA[msgStart:postIndex]); err != nil {
-				return err
-			}
-			m.ChunkIndex = v
-			iNdEx = postIndex
-		default:
-			return fmt.Errorf("proto: Blob: unknown field %d in arena decode", fieldNum)
-		}
-	}
-	if iNdEx > l {
-		return io.ErrUnexpectedEOF
-	}
-	return nil
-}
-
-// count4 counts the messages the Hash in dAtA holds. It returns
-// false for input UnmarshalVTArena leaves to UnmarshalVT.
-func (a *arenaPage) count4(dAtA []byte) bool {
 	for iNdEx := 0; iNdEx < len(dAtA); {
 		wire, _, err := protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
 		if err != nil {
@@ -2091,8 +2055,8 @@ func (a *arenaPage) count4(dAtA []byte) bool {
 	return true
 }
 
-// decode4 decodes the Hash in dAtA, a part of a.buf, into m.
-func (a *arenaPage) decode4(m *hash.Hash, dAtA []byte) error {
+// decode3 decodes the Hash in dAtA, a part of a.buf, into m.
+func (a *arenaPage) decode3(m *hash.Hash, dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
 	var err error
@@ -2126,518 +2090,6 @@ func (a *arenaPage) decode4(m *hash.Hash, dAtA []byte) error {
 			}
 		default:
 			return fmt.Errorf("proto: Hash: unknown field %d in arena decode", fieldNum)
-		}
-	}
-	if iNdEx > l {
-		return io.ErrUnexpectedEOF
-	}
-	return nil
-}
-
-// count5 counts the messages the ChunkIndex in dAtA holds. It returns
-// false for input UnmarshalVTArena leaves to UnmarshalVT.
-func (a *arenaPage) count5(dAtA []byte) bool {
-	var seen [1]uint64
-	for iNdEx := 0; iNdEx < len(dAtA); {
-		wire, next, err := protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-		if err != nil {
-			return false
-		}
-		switch wire >> 3 {
-		case 1:
-			if wire&7 != 2 {
-				return false
-			}
-			start, end, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, next)
-			if err != nil || !a.count6(dAtA[start:end]) {
-				return false
-			}
-			a.n[6]++
-			a.np[6]++
-			iNdEx = end
-		case 2:
-			if wire&7 != 2 {
-				return false
-			}
-			if seen[0]&0x1 != 0 {
-				return false
-			}
-			seen[0] |= 0x1
-			start, end, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, next)
-			if err != nil || !a.count7(dAtA[start:end]) {
-				return false
-			}
-			a.n[7]++
-			iNdEx = end
-		case 3:
-			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
-			if err != nil {
-				return false
-			}
-			iNdEx += skippy
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-// decode5 decodes the ChunkIndex in dAtA, a part of a.buf, into m.
-func (a *arenaPage) decode5(m *blob.ChunkIndex, dAtA []byte) error {
-	l := len(dAtA)
-	iNdEx := 0
-	var err error
-	for iNdEx < l {
-		var wire uint64
-		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-		if err != nil {
-			return err
-		}
-		fieldNum := int32(wire >> 3)
-		wireType := int(wire & 0x7)
-		switch fieldNum {
-		case 1:
-			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Chunks", wireType)
-			}
-			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-			if len(a.t6) == 0 {
-				return protobuf_go_lite.ErrInvalidLength
-			}
-			v := &a.t6[0]
-			a.t6 = a.t6[1:]
-			if err := a.decode6(v, dAtA[msgStart:postIndex]); err != nil {
-				return err
-			}
-			if m.Chunks == nil {
-				n, err := protobuf_go_lite.CountTag(dAtA[postIndex:], 10)
-				if err != nil {
-					return err
-				}
-				n++
-				if len(a.p6) < n {
-					return protobuf_go_lite.ErrInvalidLength
-				}
-				m.Chunks = a.p6[:0:n]
-				a.p6 = a.p6[n:]
-			}
-			m.Chunks = append(m.Chunks, v)
-			iNdEx = postIndex
-		case 2:
-			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ChunkerArgs", wireType)
-			}
-			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-			if len(a.t7) == 0 {
-				return protobuf_go_lite.ErrInvalidLength
-			}
-			v := &a.t7[0]
-			a.t7 = a.t7[1:]
-			if err := a.decode7(v, dAtA[msgStart:postIndex]); err != nil {
-				return err
-			}
-			m.ChunkerArgs = v
-			iNdEx = postIndex
-		case 3:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field TailStart", wireType)
-			}
-			m.TailStart = 0
-			m.TailStart, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-		default:
-			return fmt.Errorf("proto: ChunkIndex: unknown field %d in arena decode", fieldNum)
-		}
-	}
-	if iNdEx > l {
-		return io.ErrUnexpectedEOF
-	}
-	return nil
-}
-
-// count6 counts the messages the Chunk in dAtA holds. It returns
-// false for input UnmarshalVTArena leaves to UnmarshalVT.
-func (a *arenaPage) count6(dAtA []byte) bool {
-	var seen [1]uint64
-	for iNdEx := 0; iNdEx < len(dAtA); {
-		wire, next, err := protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-		if err != nil {
-			return false
-		}
-		switch wire >> 3 {
-		case 1:
-			if wire&7 != 2 {
-				return false
-			}
-			if seen[0]&0x1 != 0 {
-				return false
-			}
-			seen[0] |= 0x1
-			start, end, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, next)
-			if err != nil || !a.count2(dAtA[start:end]) {
-				return false
-			}
-			a.n[2]++
-			iNdEx = end
-		case 2, 3:
-			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
-			if err != nil {
-				return false
-			}
-			iNdEx += skippy
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-// decode6 decodes the Chunk in dAtA, a part of a.buf, into m.
-func (a *arenaPage) decode6(m *blob.Chunk, dAtA []byte) error {
-	l := len(dAtA)
-	iNdEx := 0
-	var err error
-	for iNdEx < l {
-		var wire uint64
-		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-		if err != nil {
-			return err
-		}
-		fieldNum := int32(wire >> 3)
-		wireType := int(wire & 0x7)
-		switch fieldNum {
-		case 1:
-			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field DataRef", wireType)
-			}
-			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-			if len(a.t2) == 0 {
-				return protobuf_go_lite.ErrInvalidLength
-			}
-			v := &a.t2[0]
-			a.t2 = a.t2[1:]
-			if err := a.decode2(v, dAtA[msgStart:postIndex]); err != nil {
-				return err
-			}
-			m.DataRef = v
-			iNdEx = postIndex
-		case 2:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Size", wireType)
-			}
-			m.Size = 0
-			m.Size, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-		case 3:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Start", wireType)
-			}
-			m.Start = 0
-			m.Start, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-		default:
-			return fmt.Errorf("proto: Chunk: unknown field %d in arena decode", fieldNum)
-		}
-	}
-	if iNdEx > l {
-		return io.ErrUnexpectedEOF
-	}
-	return nil
-}
-
-// count7 counts the messages the ChunkerArgs in dAtA holds. It returns
-// false for input UnmarshalVTArena leaves to UnmarshalVT.
-func (a *arenaPage) count7(dAtA []byte) bool {
-	var seen [1]uint64
-	for iNdEx := 0; iNdEx < len(dAtA); {
-		wire, next, err := protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-		if err != nil {
-			return false
-		}
-		switch wire >> 3 {
-		case 2:
-			if wire&7 != 2 {
-				return false
-			}
-			if seen[0]&0x1 != 0 {
-				return false
-			}
-			seen[0] |= 0x1
-			start, end, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, next)
-			if err != nil || !a.count8(dAtA[start:end]) {
-				return false
-			}
-			a.n[8]++
-			iNdEx = end
-		case 3:
-			if wire&7 != 2 {
-				return false
-			}
-			if seen[0]&0x2 != 0 {
-				return false
-			}
-			seen[0] |= 0x2
-			start, end, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, next)
-			if err != nil || !a.count9(dAtA[start:end]) {
-				return false
-			}
-			a.n[9]++
-			iNdEx = end
-		case 1:
-			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
-			if err != nil {
-				return false
-			}
-			iNdEx += skippy
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-// decode7 decodes the ChunkerArgs in dAtA, a part of a.buf, into m.
-func (a *arenaPage) decode7(m *blob.ChunkerArgs, dAtA []byte) error {
-	l := len(dAtA)
-	iNdEx := 0
-	var err error
-	for iNdEx < l {
-		var wire uint64
-		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-		if err != nil {
-			return err
-		}
-		fieldNum := int32(wire >> 3)
-		wireType := int(wire & 0x7)
-		switch fieldNum {
-		case 1:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ChunkerType", wireType)
-			}
-			m.ChunkerType = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.ChunkerType = blob.ChunkerType(_v)
-			if err != nil {
-				return err
-			}
-		case 2:
-			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field RabinArgs", wireType)
-			}
-			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-			if len(a.t8) == 0 {
-				return protobuf_go_lite.ErrInvalidLength
-			}
-			v := &a.t8[0]
-			a.t8 = a.t8[1:]
-			if err := a.decode8(v, dAtA[msgStart:postIndex]); err != nil {
-				return err
-			}
-			m.RabinArgs = v
-			iNdEx = postIndex
-		case 3:
-			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field JcArgs", wireType)
-			}
-			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-			if len(a.t9) == 0 {
-				return protobuf_go_lite.ErrInvalidLength
-			}
-			v := &a.t9[0]
-			a.t9 = a.t9[1:]
-			if err := a.decode9(v, dAtA[msgStart:postIndex]); err != nil {
-				return err
-			}
-			m.JcArgs = v
-			iNdEx = postIndex
-		default:
-			return fmt.Errorf("proto: ChunkerArgs: unknown field %d in arena decode", fieldNum)
-		}
-	}
-	if iNdEx > l {
-		return io.ErrUnexpectedEOF
-	}
-	return nil
-}
-
-// count8 counts the messages the RabinArgs in dAtA holds. It returns
-// false for input UnmarshalVTArena leaves to UnmarshalVT.
-func (a *arenaPage) count8(dAtA []byte) bool {
-	for iNdEx := 0; iNdEx < len(dAtA); {
-		wire, _, err := protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-		if err != nil {
-			return false
-		}
-		switch wire >> 3 {
-		case 1, 2, 3, 4:
-			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
-			if err != nil {
-				return false
-			}
-			iNdEx += skippy
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-// decode8 decodes the RabinArgs in dAtA, a part of a.buf, into m.
-func (a *arenaPage) decode8(m *blob.RabinArgs, dAtA []byte) error {
-	l := len(dAtA)
-	iNdEx := 0
-	var err error
-	for iNdEx < l {
-		var wire uint64
-		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-		if err != nil {
-			return err
-		}
-		fieldNum := int32(wire >> 3)
-		wireType := int(wire & 0x7)
-		switch fieldNum {
-		case 1:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Pol", wireType)
-			}
-			m.Pol = 0
-			m.Pol, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-		case 2:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ChunkingMinSize", wireType)
-			}
-			m.ChunkingMinSize = 0
-			m.ChunkingMinSize, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-		case 3:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ChunkingMaxSize", wireType)
-			}
-			m.ChunkingMaxSize = 0
-			m.ChunkingMaxSize, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-		case 4:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field RandomPol", wireType)
-			}
-			var v bool
-			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-			m.RandomPol = bool(v)
-		default:
-			return fmt.Errorf("proto: RabinArgs: unknown field %d in arena decode", fieldNum)
-		}
-	}
-	if iNdEx > l {
-		return io.ErrUnexpectedEOF
-	}
-	return nil
-}
-
-// count9 counts the messages the JcArgs in dAtA holds. It returns
-// false for input UnmarshalVTArena leaves to UnmarshalVT.
-func (a *arenaPage) count9(dAtA []byte) bool {
-	for iNdEx := 0; iNdEx < len(dAtA); {
-		wire, _, err := protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-		if err != nil {
-			return false
-		}
-		switch wire >> 3 {
-		case 1, 2, 3, 4:
-			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
-			if err != nil {
-				return false
-			}
-			iNdEx += skippy
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-// decode9 decodes the JcArgs in dAtA, a part of a.buf, into m.
-func (a *arenaPage) decode9(m *blob.JcArgs, dAtA []byte) error {
-	l := len(dAtA)
-	iNdEx := 0
-	var err error
-	for iNdEx < l {
-		var wire uint64
-		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-		if err != nil {
-			return err
-		}
-		fieldNum := int32(wire >> 3)
-		wireType := int(wire & 0x7)
-		switch fieldNum {
-		case 1:
-			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Key", wireType)
-			}
-			m.Key, iNdEx, err = protobuf_go_lite.DecodeBytesCapped(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-		case 2:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ChunkingMinSize", wireType)
-			}
-			m.ChunkingMinSize = 0
-			m.ChunkingMinSize, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-		case 3:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ChunkingTargetSize", wireType)
-			}
-			m.ChunkingTargetSize = 0
-			m.ChunkingTargetSize, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-		case 4:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ChunkingMaxSize", wireType)
-			}
-			m.ChunkingMaxSize = 0
-			m.ChunkingMaxSize, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-		default:
-			return fmt.Errorf("proto: JcArgs: unknown field %d in arena decode", fieldNum)
 		}
 	}
 	if iNdEx > l {
@@ -2749,11 +2201,16 @@ func (m *Entry) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.ValueBlob == nil {
-				m.ValueBlob = &blob.Blob{}
-			}
-			if err := m.ValueBlob.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.ValueBlobPresence.(*Entry_ValueBlob); ok {
+				if err := oneof.ValueBlob.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &blob.Blob{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.ValueBlobPresence = &Entry_ValueBlob{ValueBlob: v}
 			}
 			iNdEx = postIndex
 		case 9:

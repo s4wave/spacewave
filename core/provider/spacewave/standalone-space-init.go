@@ -400,7 +400,7 @@ func marshalFriendDmInitialState(
 	}
 	configData, err := (&api.PostConfigStateRequest{
 		ConfigChange:      state.configData,
-		KeyEpoch:          state.keyEpoch,
+		KeyEpochPresence:  &api.PostConfigStateRequest_KeyEpoch{KeyEpoch: state.keyEpoch},
 		RecoveryEnvelopes: state.recoveryEnvelopes,
 	}).MarshalVT()
 	if err != nil {

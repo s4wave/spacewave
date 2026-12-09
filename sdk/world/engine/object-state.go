@@ -90,11 +90,14 @@ func (os *SDKObjectState) SetRootRef(ctx context.Context, rootRef, expectedRootR
 	}
 
 	// Change the remote object root and return its revision.
-	resp, err := os.service.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{
-		RootRef:         rootRef,
-		ExpectedRootRef: expectedRootRef,
-		KnownErrorCode:  s4wave_world.KnownErrorCode,
-	})
+	req := &s4wave_world.SetRootRefRequest{
+		RootRef:        rootRef,
+		KnownErrorCode: s4wave_world.KnownErrorCode,
+	}
+	if expectedRootRef != nil {
+		req.ExpectedRootRefPresence = &s4wave_world.SetRootRefRequest_ExpectedRootRef{ExpectedRootRef: expectedRootRef}
+	}
+	resp, err := os.service.SetRootRef(ctx, req)
 	if err != nil {
 		return 0, err
 	}

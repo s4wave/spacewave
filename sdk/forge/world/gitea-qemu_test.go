@@ -476,7 +476,7 @@ func (f *qemuGitea) createGraph(startup string) {
 	build.Command = []string{"sh", "-ec", "git clone " + f.base + "/operator/proof.git /work; cd /work; git rev-parse HEAD; make; ./proof; cp proof /outputs/artifact"}
 	vmNode := f.step(vm, "stopped", false)
 	vmNode.Parameters = map[string]string{"sqlObject": "sql/gitea", "filesDisk": filepath.Join(f.dir, "system.img"), "configurationDisk": filepath.Join(f.dir, "configuration.img")}
-	vmNode.Step.Target.Inputs = append(vmNode.Step.Target.Inputs, &forge_target.Input{Name: "sql", InputType: forge_target.InputType_InputType_WORLD_OBJECT, WorldObject: &forge_target.InputWorldObject{ObjectKey: "sql/gitea"}})
+	vmNode.GetStep().Target.Inputs = append(vmNode.GetStep().Target.Inputs, &forge_target.Input{Name: "sql", InputType: forge_target.InputType_InputType_WORLD_OBJECT, WorldObject: &forge_target.InputWorldObject{ObjectKey: "sql/gitea"}})
 
 	// Store one authored graph whose second run uses the identical Target bindings.
 	f.transact(func(ctx context.Context, ws world.WorldState) error {
@@ -507,7 +507,7 @@ func (f *qemuGitea) step(conf *forge_lib_docker.Config, output string, input boo
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	node := &s4wave_flowgraph.FlowgraphNode{TypeId: s4wave_flowgraph.StepNodeTypeID, Step: &s4wave_flowgraph.FlowgraphStep{Target: target}, Ports: []*s4wave_flowgraph.FlowgraphPort{{Name: output, Direction: s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT, TypeId: "activation"}}}
+	node := &s4wave_flowgraph.FlowgraphNode{TypeId: s4wave_flowgraph.StepNodeTypeID, StepPresence: &s4wave_flowgraph.FlowgraphNode_Step{Step: &s4wave_flowgraph.FlowgraphStep{Target: target}}, Ports: []*s4wave_flowgraph.FlowgraphPort{{Name: output, Direction: s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT, TypeId: "activation"}}}
 	if input {
 		node.Ports = append(node.Ports, &s4wave_flowgraph.FlowgraphPort{Name: "commit", Direction: s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT, TypeId: "activation"})
 	}

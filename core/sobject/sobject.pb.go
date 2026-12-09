@@ -844,10 +844,11 @@ type SharedObjectHealth struct {
 	// replay rejected, in replay order. An operation rejected when it is written
 	// is reported to its writer instead.
 	RejectedEdits []*SORejectedEdit `protobuf:"bytes,9,rep,name=rejected_edits,json=rejectedEdits,proto3" json:"rejectedEdits,omitempty"`
-	// CheckpointMismatch is set while the latest checkpoint this device could
-	// judge holds a state different from the one this device replayed through
-	// the operations it covers.
-	CheckpointMismatch *SOCheckpointMismatch `protobuf:"bytes,10,opt,name=checkpoint_mismatch,json=checkpointMismatch,proto3" json:"checkpointMismatch,omitempty"`
+	// CheckpointMismatchPresence distinguishes a height-0 mismatch from no mismatch.
+	//
+	// Types that are assignable to CheckpointMismatchPresence:
+	//	*SharedObjectHealth_CheckpointMismatch
+	CheckpointMismatchPresence isSharedObjectHealth_CheckpointMismatchPresence `protobuf_oneof:"checkpoint_mismatch_presence"`
 	// UnorderedCount is the number of operations this device holds that the
 	// appointed sequencer has not placed yet. It is zero under Merge.
 	UnorderedCount uint32 `protobuf:"varint,11,opt,name=unordered_count,json=unorderedCount,proto3" json:"unorderedCount,omitempty"`
@@ -939,8 +940,15 @@ func (x *SharedObjectHealth) GetRejectedEdits() []*SORejectedEdit {
 	return nil
 }
 
+func (m *SharedObjectHealth) GetCheckpointMismatchPresence() isSharedObjectHealth_CheckpointMismatchPresence {
+	if m != nil {
+		return m.CheckpointMismatchPresence
+	}
+	return nil
+}
+
 func (x *SharedObjectHealth) GetCheckpointMismatch() *SOCheckpointMismatch {
-	if x != nil {
+	if x, ok := x.GetCheckpointMismatchPresence().(*SharedObjectHealth_CheckpointMismatch); ok {
 		return x.CheckpointMismatch
 	}
 	return nil
@@ -980,6 +988,19 @@ func (x *SharedObjectHealth) GetConfigChange() *SOConfigChangeState {
 	}
 	return nil
 }
+
+type isSharedObjectHealth_CheckpointMismatchPresence interface {
+	isSharedObjectHealth_CheckpointMismatchPresence()
+}
+
+type SharedObjectHealth_CheckpointMismatch struct {
+	// CheckpointMismatch is set while the latest checkpoint this device could
+	// judge holds a state different from the one this device replayed through
+	// the operations it covers.
+	CheckpointMismatch *SOCheckpointMismatch `protobuf:"bytes,10,opt,name=checkpoint_mismatch,json=checkpointMismatch,proto3,oneof"`
+}
+
+func (*SharedObjectHealth_CheckpointMismatch) isSharedObjectHealth_CheckpointMismatchPresence() {}
 
 // SOConfigChangeState is where this device's undecided configuration change
 // stands, as the component that publishes it steps it.
@@ -2474,9 +2495,11 @@ type SOCheckpointInner struct {
 	// Authors are the last covered operation of each author, sorted by peer_id.
 	// An operation at or below its author's entry is covered. Empty at genesis.
 	Authors []*SOOperationPosition `protobuf:"bytes,9,rep,name=authors,proto3" json:"authors,omitempty"`
-	// Sequence is the last position the checkpoint covers. Unset when it covers
-	// none.
-	Sequence *SOSequenceHead `protobuf:"bytes,10,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	// SequencePresence distinguishes an explicitly supplied zero sequence head from an unset one.
+	//
+	// Types that are assignable to SequencePresence:
+	//	*SOCheckpointInner_Sequence
+	SequencePresence isSOCheckpointInner_SequencePresence `protobuf_oneof:"sequence_presence"`
 	// Outcomes are the outcomes of the operations this checkpoint newly covers.
 	// A signer that sets Outcomes declares that the signer records the outcomes.
 	// With Outcomes unset, an admission covered by the checkpoint learns no
@@ -2546,8 +2569,15 @@ func (x *SOCheckpointInner) GetAuthors() []*SOOperationPosition {
 	return nil
 }
 
+func (m *SOCheckpointInner) GetSequencePresence() isSOCheckpointInner_SequencePresence {
+	if m != nil {
+		return m.SequencePresence
+	}
+	return nil
+}
+
 func (x *SOCheckpointInner) GetSequence() *SOSequenceHead {
-	if x != nil {
+	if x, ok := x.GetSequencePresence().(*SOCheckpointInner_Sequence); ok {
 		return x.Sequence
 	}
 	return nil
@@ -2560,18 +2590,29 @@ func (x *SOCheckpointInner) GetOutcomes() *SOCheckpointOutcomes {
 	return nil
 }
 
+type isSOCheckpointInner_SequencePresence interface {
+	isSOCheckpointInner_SequencePresence()
+}
+
+type SOCheckpointInner_Sequence struct {
+	// Sequence is the last position the checkpoint covers. Unset when it covers
+	// none.
+	Sequence *SOSequenceHead `protobuf:"bytes,10,opt,name=sequence,proto3,oneof"`
+}
+
+func (*SOCheckpointInner_Sequence) isSOCheckpointInner_SequencePresence() {}
+
 // SOCheckpointOutcomes are the outcomes of the operations a checkpoint covers
 // beyond the previous checkpoint. A covered operation not listed applied.
 type SOCheckpointOutcomes struct {
 	unknownFields []byte
 	// Refused are the covered operations replay refused, in order.
 	Refused []*SOOperationPosition `protobuf:"bytes,1,rep,name=refused,proto3" json:"refused,omitempty"`
-	// PrevAuthors are the Authors of the previous checkpoint, where the
-	// operations this checkpoint newly covers start, so a device that never
-	// installed the previous one can decide them. Unset on a checkpoint signed
-	// before the field existed, whose previous heads are unknown. Set with no
-	// authors when the previous checkpoint covered none, as genesis.
-	PrevAuthors *SOCheckpointAuthors `protobuf:"bytes,2,opt,name=prev_authors,json=prevAuthors,proto3" json:"prevAuthors,omitempty"`
+	// PrevAuthorsPresence distinguishes a recorded empty genesis span from an omitted field.
+	//
+	// Types that are assignable to PrevAuthorsPresence:
+	//	*SOCheckpointOutcomes_PrevAuthors
+	PrevAuthorsPresence isSOCheckpointOutcomes_PrevAuthorsPresence `protobuf_oneof:"prev_authors_presence"`
 	// Carried are the outcomes earlier checkpoints recorded for each author
 	// that has not acknowledged them, sorted by peer_id, so a device that
 	// missed those checkpoints can decide its operations they covered. An
@@ -2594,8 +2635,15 @@ func (x *SOCheckpointOutcomes) GetRefused() []*SOOperationPosition {
 	return nil
 }
 
+func (m *SOCheckpointOutcomes) GetPrevAuthorsPresence() isSOCheckpointOutcomes_PrevAuthorsPresence {
+	if m != nil {
+		return m.PrevAuthorsPresence
+	}
+	return nil
+}
+
 func (x *SOCheckpointOutcomes) GetPrevAuthors() *SOCheckpointAuthors {
-	if x != nil {
+	if x, ok := x.GetPrevAuthorsPresence().(*SOCheckpointOutcomes_PrevAuthors); ok {
 		return x.PrevAuthors
 	}
 	return nil
@@ -2607,6 +2655,21 @@ func (x *SOCheckpointOutcomes) GetCarried() []*SOCheckpointCarried {
 	}
 	return nil
 }
+
+type isSOCheckpointOutcomes_PrevAuthorsPresence interface {
+	isSOCheckpointOutcomes_PrevAuthorsPresence()
+}
+
+type SOCheckpointOutcomes_PrevAuthors struct {
+	// PrevAuthors are the Authors of the previous checkpoint, where the
+	// operations this checkpoint newly covers start, so a device that never
+	// installed the previous one can decide them. Unset on a checkpoint signed
+	// before the field existed, whose previous heads are unknown. Set with no
+	// authors when the previous checkpoint covered none, as genesis.
+	PrevAuthors *SOCheckpointAuthors `protobuf:"bytes,2,opt,name=prev_authors,json=prevAuthors,proto3,oneof"`
+}
+
+func (*SOCheckpointOutcomes_PrevAuthors) isSOCheckpointOutcomes_PrevAuthorsPresence() {}
 
 // SOCheckpointCarried are the outcomes one author is owed from checkpoints
 // before the previous one.
@@ -3985,7 +4048,11 @@ func (m *SharedObjectHealth) CloneVT() *SharedObjectHealth {
 	r.SyncDeniedPeerIds = protobuf_go_lite.CloneSlice(m.SyncDeniedPeerIds)
 	r.SyncRecoveryPeerIds = protobuf_go_lite.CloneSlice(m.SyncRecoveryPeerIds)
 	r.RejectedEdits = protobuf_go_lite.CloneVTSlice(m.RejectedEdits)
-	r.CheckpointMismatch = protobuf_go_lite.CloneVTValue(m.CheckpointMismatch)
+	if m.CheckpointMismatchPresence != nil {
+		r.CheckpointMismatchPresence = m.CheckpointMismatchPresence.(interface {
+			CloneOneofVT() isSharedObjectHealth_CheckpointMismatchPresence
+		}).CloneOneofVT()
+	}
 	r.SyncPeers = protobuf_go_lite.CloneVTSlice(m.SyncPeers)
 	r.Replay = protobuf_go_lite.CloneVTValue(m.Replay)
 	r.RootWaits = protobuf_go_lite.CloneVTSlice(m.RootWaits)
@@ -3997,6 +4064,19 @@ func (m *SharedObjectHealth) CloneVT() *SharedObjectHealth {
 }
 
 func (m *SharedObjectHealth) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SharedObjectHealth_CheckpointMismatch) CloneVT() *SharedObjectHealth_CheckpointMismatch {
+	if m == nil {
+		return (*SharedObjectHealth_CheckpointMismatch)(nil)
+	}
+	r := new(SharedObjectHealth_CheckpointMismatch)
+	r.CheckpointMismatch = protobuf_go_lite.CloneVTValue(m.CheckpointMismatch)
+	return r
+}
+
+func (m *SharedObjectHealth_CheckpointMismatch) CloneOneofVT() isSharedObjectHealth_CheckpointMismatchPresence {
 	return m.CloneVT()
 }
 
@@ -4765,7 +4845,11 @@ func (m *SOCheckpointInner) CloneVT() *SOCheckpointInner {
 	r.ConfigHash = protobuf_go_lite.CloneBytes(m.ConfigHash)
 	r.StateData = protobuf_go_lite.CloneBytes(m.StateData)
 	r.Authors = protobuf_go_lite.CloneVTSlice(m.Authors)
-	r.Sequence = protobuf_go_lite.CloneVTValue(m.Sequence)
+	if m.SequencePresence != nil {
+		r.SequencePresence = m.SequencePresence.(interface {
+			CloneOneofVT() isSOCheckpointInner_SequencePresence
+		}).CloneOneofVT()
+	}
 	r.Outcomes = protobuf_go_lite.CloneVTValue(m.Outcomes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -4777,13 +4861,30 @@ func (m *SOCheckpointInner) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *SOCheckpointInner_Sequence) CloneVT() *SOCheckpointInner_Sequence {
+	if m == nil {
+		return (*SOCheckpointInner_Sequence)(nil)
+	}
+	r := new(SOCheckpointInner_Sequence)
+	r.Sequence = protobuf_go_lite.CloneVTValue(m.Sequence)
+	return r
+}
+
+func (m *SOCheckpointInner_Sequence) CloneOneofVT() isSOCheckpointInner_SequencePresence {
+	return m.CloneVT()
+}
+
 func (m *SOCheckpointOutcomes) CloneVT() *SOCheckpointOutcomes {
 	if m == nil {
 		return (*SOCheckpointOutcomes)(nil)
 	}
 	r := new(SOCheckpointOutcomes)
 	r.Refused = protobuf_go_lite.CloneVTSlice(m.Refused)
-	r.PrevAuthors = protobuf_go_lite.CloneVTValue(m.PrevAuthors)
+	if m.PrevAuthorsPresence != nil {
+		r.PrevAuthorsPresence = m.PrevAuthorsPresence.(interface {
+			CloneOneofVT() isSOCheckpointOutcomes_PrevAuthorsPresence
+		}).CloneOneofVT()
+	}
 	r.Carried = protobuf_go_lite.CloneVTSlice(m.Carried)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -4792,6 +4893,19 @@ func (m *SOCheckpointOutcomes) CloneVT() *SOCheckpointOutcomes {
 }
 
 func (m *SOCheckpointOutcomes) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SOCheckpointOutcomes_PrevAuthors) CloneVT() *SOCheckpointOutcomes_PrevAuthors {
+	if m == nil {
+		return (*SOCheckpointOutcomes_PrevAuthors)(nil)
+	}
+	r := new(SOCheckpointOutcomes_PrevAuthors)
+	r.PrevAuthors = protobuf_go_lite.CloneVTValue(m.PrevAuthors)
+	return r
+}
+
+func (m *SOCheckpointOutcomes_PrevAuthors) CloneOneofVT() isSOCheckpointOutcomes_PrevAuthorsPresence {
 	return m.CloneVT()
 }
 
@@ -5399,6 +5513,18 @@ func (this *SharedObjectHealth) EqualVT(that *SharedObjectHealth) bool {
 	} else if this == nil || that == nil {
 		return false
 	}
+	if this.CheckpointMismatchPresence == nil && that.CheckpointMismatchPresence != nil {
+		return false
+	} else if this.CheckpointMismatchPresence != nil {
+		if that.CheckpointMismatchPresence == nil {
+			return false
+		}
+		if !this.CheckpointMismatchPresence.(interface {
+			EqualVT(isSharedObjectHealth_CheckpointMismatchPresence) bool
+		}).EqualVT(that.CheckpointMismatchPresence) {
+			return false
+		}
+	}
 	if this.Status != that.Status {
 		return false
 	}
@@ -5426,9 +5552,6 @@ func (this *SharedObjectHealth) EqualVT(that *SharedObjectHealth) bool {
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.RejectedEdits, that.RejectedEdits, func() *SORejectedEdit { return &SORejectedEdit{} }) {
 		return false
 	}
-	if !protobuf_go_lite.IsEqualVT(this.CheckpointMismatch, that.CheckpointMismatch) {
-		return false
-	}
 	if this.UnorderedCount != that.UnorderedCount {
 		return false
 	}
@@ -5453,6 +5576,23 @@ func (this *SharedObjectHealth) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+func (this *SharedObjectHealth_CheckpointMismatch) EqualVT(thatIface isSharedObjectHealth_CheckpointMismatchPresence) bool {
+	that, ok := thatIface.(*SharedObjectHealth_CheckpointMismatch)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.CheckpointMismatch, that.CheckpointMismatch, func() *SOCheckpointMismatch { return &SOCheckpointMismatch{} }) {
+		return false
+	}
+	return true
 }
 
 func (this *SOConfigChangeState) EqualVT(that *SOConfigChangeState) bool {
@@ -6526,6 +6666,18 @@ func (this *SOCheckpointInner) EqualVT(that *SOCheckpointInner) bool {
 	} else if this == nil || that == nil {
 		return false
 	}
+	if this.SequencePresence == nil && that.SequencePresence != nil {
+		return false
+	} else if this.SequencePresence != nil {
+		if that.SequencePresence == nil {
+			return false
+		}
+		if !this.SequencePresence.(interface {
+			EqualVT(isSOCheckpointInner_SequencePresence) bool
+		}).EqualVT(that.SequencePresence) {
+			return false
+		}
+	}
 	if this.SharedObjectId != that.SharedObjectId {
 		return false
 	}
@@ -6550,9 +6702,6 @@ func (this *SOCheckpointInner) EqualVT(that *SOCheckpointInner) bool {
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.Authors, that.Authors, func() *SOOperationPosition { return &SOOperationPosition{} }) {
 		return false
 	}
-	if !protobuf_go_lite.IsEqualVT(this.Sequence, that.Sequence) {
-		return false
-	}
 	if !protobuf_go_lite.IsEqualVT(this.Outcomes, that.Outcomes) {
 		return false
 	}
@@ -6567,16 +6716,42 @@ func (this *SOCheckpointInner) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *SOCheckpointInner_Sequence) EqualVT(thatIface isSOCheckpointInner_SequencePresence) bool {
+	that, ok := thatIface.(*SOCheckpointInner_Sequence)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Sequence, that.Sequence, func() *SOSequenceHead { return &SOSequenceHead{} }) {
+		return false
+	}
+	return true
+}
+
 func (this *SOCheckpointOutcomes) EqualVT(that *SOCheckpointOutcomes) bool {
 	if this == that {
 		return true
 	} else if this == nil || that == nil {
 		return false
 	}
-	if !protobuf_go_lite.EqualVTSliceImplicit(this.Refused, that.Refused, func() *SOOperationPosition { return &SOOperationPosition{} }) {
+	if this.PrevAuthorsPresence == nil && that.PrevAuthorsPresence != nil {
 		return false
+	} else if this.PrevAuthorsPresence != nil {
+		if that.PrevAuthorsPresence == nil {
+			return false
+		}
+		if !this.PrevAuthorsPresence.(interface {
+			EqualVT(isSOCheckpointOutcomes_PrevAuthorsPresence) bool
+		}).EqualVT(that.PrevAuthorsPresence) {
+			return false
+		}
 	}
-	if !protobuf_go_lite.IsEqualVT(this.PrevAuthors, that.PrevAuthors) {
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Refused, that.Refused, func() *SOOperationPosition { return &SOOperationPosition{} }) {
 		return false
 	}
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.Carried, that.Carried, func() *SOCheckpointCarried { return &SOCheckpointCarried{} }) {
@@ -6591,6 +6766,23 @@ func (this *SOCheckpointOutcomes) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+func (this *SOCheckpointOutcomes_PrevAuthors) EqualVT(thatIface isSOCheckpointOutcomes_PrevAuthorsPresence) bool {
+	that, ok := thatIface.(*SOCheckpointOutcomes_PrevAuthors)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.PrevAuthors, that.PrevAuthors, func() *SOCheckpointAuthors { return &SOCheckpointAuthors{} }) {
+		return false
+	}
+	return true
 }
 
 func (this *SOCheckpointCarried) EqualVT(that *SOCheckpointCarried) bool {
@@ -8224,10 +8416,13 @@ func (x *SharedObjectHealth) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
-	if x.CheckpointMismatch != nil || s.HasField("checkpointMismatch") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("checkpointMismatch")
-		x.CheckpointMismatch.MarshalProtoJSON(s.WithField("checkpointMismatch"))
+	if x.CheckpointMismatchPresence != nil {
+		switch ov := x.CheckpointMismatchPresence.(type) {
+		case *SharedObjectHealth_CheckpointMismatch:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("checkpointMismatch")
+			ov.CheckpointMismatch.MarshalProtoJSON(s.WithField("checkpointMismatch"))
+		}
 	}
 	if x.UnorderedCount != 0 || s.HasField("unorderedCount") {
 		s.WriteMoreIf(&wroteField)
@@ -8334,12 +8529,14 @@ func (x *SharedObjectHealth) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				x.RejectedEdits = append(x.RejectedEdits, v)
 			})
 		case "checkpoint_mismatch", "checkpointMismatch":
+			ov := &SharedObjectHealth_CheckpointMismatch{}
+			x.CheckpointMismatchPresence = ov
 			if s.ReadNil() {
-				x.CheckpointMismatch = nil
+				ov.CheckpointMismatch = nil
 				return
 			}
-			x.CheckpointMismatch = &SOCheckpointMismatch{}
-			x.CheckpointMismatch.UnmarshalProtoJSON(s.WithField("checkpoint_mismatch", true))
+			ov.CheckpointMismatch = &SOCheckpointMismatch{}
+			ov.CheckpointMismatch.UnmarshalProtoJSON(s.WithField("checkpoint_mismatch", true))
 		case "unordered_count", "unorderedCount":
 			s.AddField("unordered_count")
 			x.UnorderedCount = s.ReadUint32()
@@ -10754,10 +10951,13 @@ func (x *SOCheckpointInner) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
-	if x.Sequence != nil || s.HasField("sequence") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("sequence")
-		x.Sequence.MarshalProtoJSON(s.WithField("sequence"))
+	if x.SequencePresence != nil {
+		switch ov := x.SequencePresence.(type) {
+		case *SOCheckpointInner_Sequence:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("sequence")
+			ov.Sequence.MarshalProtoJSON(s.WithField("sequence"))
+		}
 	}
 	if x.Outcomes != nil || s.HasField("outcomes") {
 		s.WriteMoreIf(&wroteField)
@@ -10821,12 +11021,14 @@ func (x *SOCheckpointInner) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				x.Authors = append(x.Authors, v)
 			})
 		case "sequence":
+			ov := &SOCheckpointInner_Sequence{}
+			x.SequencePresence = ov
 			if s.ReadNil() {
-				x.Sequence = nil
+				ov.Sequence = nil
 				return
 			}
-			x.Sequence = &SOSequenceHead{}
-			x.Sequence.UnmarshalProtoJSON(s.WithField("sequence", true))
+			ov.Sequence = &SOSequenceHead{}
+			ov.Sequence.UnmarshalProtoJSON(s.WithField("sequence", true))
 		case "outcomes":
 			if s.ReadNil() {
 				x.Outcomes = nil
@@ -10862,10 +11064,13 @@ func (x *SOCheckpointOutcomes) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
-	if x.PrevAuthors != nil || s.HasField("prevAuthors") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("prevAuthors")
-		x.PrevAuthors.MarshalProtoJSON(s.WithField("prevAuthors"))
+	if x.PrevAuthorsPresence != nil {
+		switch ov := x.PrevAuthorsPresence.(type) {
+		case *SOCheckpointOutcomes_PrevAuthors:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("prevAuthors")
+			ov.PrevAuthors.MarshalProtoJSON(s.WithField("prevAuthors"))
+		}
 	}
 	if len(x.Carried) > 0 || s.HasField("carried") {
 		s.WriteMoreIf(&wroteField)
@@ -10914,12 +11119,14 @@ func (x *SOCheckpointOutcomes) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				x.Refused = append(x.Refused, v)
 			})
 		case "prev_authors", "prevAuthors":
+			ov := &SOCheckpointOutcomes_PrevAuthors{}
+			x.PrevAuthorsPresence = ov
 			if s.ReadNil() {
-				x.PrevAuthors = nil
+				ov.PrevAuthors = nil
 				return
 			}
-			x.PrevAuthors = &SOCheckpointAuthors{}
-			x.PrevAuthors.UnmarshalProtoJSON(s.WithField("prev_authors", true))
+			ov.PrevAuthors = &SOCheckpointAuthors{}
+			ov.PrevAuthors.UnmarshalProtoJSON(s.WithField("prev_authors", true))
 		case "carried":
 			s.AddField("carried")
 			if s.ReadNil() {
@@ -13163,6 +13370,15 @@ func (m *SharedObjectHealth) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if vtmsg, ok := m.CheckpointMismatchPresence.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
 	if m.ConfigChange != nil {
 		size, err := m.ConfigChange.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -13211,16 +13427,6 @@ func (m *SharedObjectHealth) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.UnorderedCount))
 		i--
 		dAtA[i] = 0x58
-	}
-	if m.CheckpointMismatch != nil {
-		size, err := m.CheckpointMismatch.MarshalToSizedBufferVT(dAtA[:i])
-		if err != nil {
-			return 0, err
-		}
-		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
-		i--
-		dAtA[i] = 0x52
 	}
 	if len(m.RejectedEdits) > 0 {
 		for iNdEx := len(m.RejectedEdits) - 1; iNdEx >= 0; iNdEx-- {
@@ -13277,6 +13483,30 @@ func (m *SharedObjectHealth) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Status))
 		i--
 		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SharedObjectHealth_CheckpointMismatch) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SharedObjectHealth_CheckpointMismatch) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.CheckpointMismatch != nil {
+		size, err := m.CheckpointMismatch.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x52
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x52
 	}
 	return len(dAtA) - i, nil
 }
@@ -15303,6 +15533,15 @@ func (m *SOCheckpointInner) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if vtmsg, ok := m.SequencePresence.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
 	if m.Outcomes != nil {
 		size, err := m.Outcomes.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -15312,16 +15551,6 @@ func (m *SOCheckpointInner) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
 		i--
 		dAtA[i] = 0x5a
-	}
-	if m.Sequence != nil {
-		size, err := m.Sequence.MarshalToSizedBufferVT(dAtA[:i])
-		if err != nil {
-			return 0, err
-		}
-		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
-		i--
-		dAtA[i] = 0x52
 	}
 	if len(m.Authors) > 0 {
 		for iNdEx := len(m.Authors) - 1; iNdEx >= 0; iNdEx-- {
@@ -15373,6 +15602,30 @@ func (m *SOCheckpointInner) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *SOCheckpointInner_Sequence) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOCheckpointInner_Sequence) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Sequence != nil {
+		size, err := m.Sequence.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x52
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x52
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *SOCheckpointOutcomes) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -15402,6 +15655,15 @@ func (m *SOCheckpointOutcomes) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if vtmsg, ok := m.PrevAuthorsPresence.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
 	if len(m.Carried) > 0 {
 		for iNdEx := len(m.Carried) - 1; iNdEx >= 0; iNdEx-- {
 			size, err := m.Carried[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
@@ -15414,16 +15676,6 @@ func (m *SOCheckpointOutcomes) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 			dAtA[i] = 0x1a
 		}
 	}
-	if m.PrevAuthors != nil {
-		size, err := m.PrevAuthors.MarshalToSizedBufferVT(dAtA[:i])
-		if err != nil {
-			return 0, err
-		}
-		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
-		i--
-		dAtA[i] = 0x12
-	}
 	if len(m.Refused) > 0 {
 		for iNdEx := len(m.Refused) - 1; iNdEx >= 0; iNdEx-- {
 			size, err := m.Refused[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
@@ -15435,6 +15687,30 @@ func (m *SOCheckpointOutcomes) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 			i--
 			dAtA[i] = 0xa
 		}
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SOCheckpointOutcomes_PrevAuthors) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SOCheckpointOutcomes_PrevAuthors) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.PrevAuthors != nil {
+		size, err := m.PrevAuthors.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x12
 	}
 	return len(dAtA) - i, nil
 }
@@ -17007,9 +17283,8 @@ func (m *SharedObjectHealth) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
-	if m.CheckpointMismatch != nil {
-		l = m.CheckpointMismatch.SizeVT()
-		n += protobuf_go_lite.SizeMessage(1, l)
+	if vtmsg, ok := m.CheckpointMismatchPresence.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
 	}
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.UnorderedCount)
 	for _, e := range m.SyncPeers {
@@ -17029,6 +17304,21 @@ func (m *SharedObjectHealth) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SharedObjectHealth_CheckpointMismatch) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.CheckpointMismatch != nil {
+		l = m.CheckpointMismatch.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
 	return n
 }
 
@@ -17735,15 +18025,29 @@ func (m *SOCheckpointInner) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
-	if m.Sequence != nil {
-		l = m.Sequence.SizeVT()
-		n += protobuf_go_lite.SizeMessage(1, l)
+	if vtmsg, ok := m.SequencePresence.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
 	}
 	if m.Outcomes != nil {
 		l = m.Outcomes.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SOCheckpointInner_Sequence) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Sequence != nil {
+		l = m.Sequence.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
 	return n
 }
 
@@ -17757,15 +18061,29 @@ func (m *SOCheckpointOutcomes) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
-	if m.PrevAuthors != nil {
-		l = m.PrevAuthors.SizeVT()
-		n += protobuf_go_lite.SizeMessage(1, l)
+	if vtmsg, ok := m.PrevAuthorsPresence.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
 	}
 	for _, e := range m.Carried {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SOCheckpointOutcomes_PrevAuthors) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.PrevAuthors != nil {
+		l = m.PrevAuthors.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
 	return n
 }
 
@@ -18467,9 +18785,14 @@ func (x *SharedObjectHealth) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
-	if x.CheckpointMismatch != nil {
+	switch body := x.CheckpointMismatchPresence.(type) {
+	case *SharedObjectHealth_CheckpointMismatch:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "checkpoint_mismatch")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.CheckpointMismatch)
+		if body.CheckpointMismatch == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SOCheckpointMismatch{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.CheckpointMismatch)
+		}
 	}
 	if x.UnorderedCount != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "unordered_count")
@@ -19537,9 +19860,14 @@ func (x *SOCheckpointInner) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
-	if x.Sequence != nil {
+	switch body := x.SequencePresence.(type) {
+	case *SOCheckpointInner_Sequence:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "sequence")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Sequence)
+		if body.Sequence == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SOSequenceHead{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Sequence)
+		}
 	}
 	if x.Outcomes != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "outcomes")
@@ -19570,9 +19898,14 @@ func (x *SOCheckpointOutcomes) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
-	if x.PrevAuthors != nil {
+	switch body := x.PrevAuthorsPresence.(type) {
+	case *SOCheckpointOutcomes_PrevAuthors:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "prev_authors")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.PrevAuthors)
+		if body.PrevAuthors == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SOCheckpointAuthors{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.PrevAuthors)
+		}
 	}
 	if len(x.Carried) > 0 {
 		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "carried")
@@ -20890,11 +21223,16 @@ func (m *SharedObjectHealth) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.CheckpointMismatch == nil {
-				m.CheckpointMismatch = &SOCheckpointMismatch{}
-			}
-			if err := m.CheckpointMismatch.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.CheckpointMismatchPresence.(*SharedObjectHealth_CheckpointMismatch); ok {
+				if err := oneof.CheckpointMismatch.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &SOCheckpointMismatch{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.CheckpointMismatchPresence = &SharedObjectHealth_CheckpointMismatch{CheckpointMismatch: v}
 			}
 			iNdEx = postIndex
 		case 11:
@@ -23732,11 +24070,16 @@ func (m *SOCheckpointInner) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.Sequence == nil {
-				m.Sequence = &SOSequenceHead{}
-			}
-			if err := m.Sequence.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.SequencePresence.(*SOCheckpointInner_Sequence); ok {
+				if err := oneof.Sequence.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &SOSequenceHead{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.SequencePresence = &SOCheckpointInner_Sequence{Sequence: v}
 			}
 			iNdEx = postIndex
 		case 11:
@@ -23818,11 +24161,16 @@ func (m *SOCheckpointOutcomes) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.PrevAuthors == nil {
-				m.PrevAuthors = &SOCheckpointAuthors{}
-			}
-			if err := m.PrevAuthors.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.PrevAuthorsPresence.(*SOCheckpointOutcomes_PrevAuthors); ok {
+				if err := oneof.PrevAuthors.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &SOCheckpointAuthors{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.PrevAuthorsPresence = &SOCheckpointOutcomes_PrevAuthors{PrevAuthors: v}
 			}
 			iNdEx = postIndex
 		case 3:

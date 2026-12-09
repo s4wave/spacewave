@@ -42,7 +42,7 @@ func (s *InnerState) withLastWrite(w *LastWrite) *InnerState {
 	} else {
 		writes = slices.Insert(writes, i, w)
 	}
-	return &InnerState{HeadRef: s.GetHeadRef(), RetainedRoots: s.GetRetainedRoots(), LastWrites: writes}
+	return &InnerState{HeadRefPresence: s.GetHeadRefPresence(), RetainedRoots: s.GetRetainedRoots(), LastWrites: writes}
 }
 
 // recordedWrite returns the LastWrite next records beyond prev, or nil. An

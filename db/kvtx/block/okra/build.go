@@ -84,13 +84,17 @@ func buildTree(entries iter.Seq[BuildEntry], writePage func(*Page) (*block.Block
 		if err != nil {
 			return nil, err
 		}
+		var valueBlobPresence isEntry_ValueBlobPresence
+		if ent.ValueBlob != nil {
+			valueBlobPresence = &Entry_ValueBlob{ValueBlob: ent.ValueBlob.CloneVT()}
+		}
 		leaf := &Entry{
-			Key:         slices.Clone(ent.Key),
-			Hash:        leafHash,
-			Size:        1,
-			ValueRef:    ent.ValueRef.Clone(),
-			ValueIsBlob: ent.ValueIsBlob,
-			ValueBlob:   ent.ValueBlob.CloneVT(),
+			Key:               slices.Clone(ent.Key),
+			Hash:              leafHash,
+			Size:              1,
+			ValueRef:          ent.ValueRef.Clone(),
+			ValueIsBlob:       ent.ValueIsBlob,
+			ValueBlobPresence: valueBlobPresence,
 		}
 
 		// Add the leaf entry and remember its key for ordering checks.

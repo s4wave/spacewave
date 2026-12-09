@@ -126,7 +126,14 @@ export class ObjectState extends Resource implements IObjectState {
     abortSignal?: AbortSignal,
   ) {
     const response = await this.service.SetRootRef(
-      { rootRef, expectedRootRef, knownErrorCode: KNOWN_ERROR_CODE },
+      {
+        rootRef,
+        expected_root_ref_presence: {
+          case: 'expectedRootRef',
+          value: expectedRootRef,
+        },
+        knownErrorCode: KNOWN_ERROR_CODE,
+      },
       abortSignal,
     )
     throwOperationError(response)

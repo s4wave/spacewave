@@ -9,13 +9,13 @@ func TestNativeReleaseWithoutBrowserShell(t *testing.T) {
 	metadata := testReleaseMetadata(testBlockRef())
 	metadata.ManifestRefs[0].Meta.ManifestId = "desktop"
 	metadata.ManifestRefs[0].Meta.PlatformId = "desktop/windows/amd64"
-	metadata.BrowserShell = nil
+	metadata.BrowserShellPresence = nil
 	if err := metadata.Validate(); err != nil {
 		t.Fatal(err)
 	}
 
 	// Optional metadata remains a complete contract whenever it is supplied.
-	metadata.BrowserShell = &BrowserShellMetadata{}
+	metadata.BrowserShellPresence = &ReleaseMetadata_BrowserShell{BrowserShell: &BrowserShellMetadata{}}
 	if err := metadata.Validate(); err == nil {
 		t.Fatal("incomplete browser shell accepted")
 	}

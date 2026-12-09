@@ -30,8 +30,11 @@ message ReleaseMetadata {
   string channel_key = 4;
   // ManifestRefs are existing bldr app/plugin manifests resolved by clients.
   repeated .bldr.manifest.ManifestRef manifest_refs = 5;
-  // BrowserShell is the browser shell/cache metadata.
-  BrowserShellMetadata browser_shell = 6;
+  // BrowserShellPresence distinguishes a supplied empty/invalid browser shell from an omitted one.
+  oneof browser_shell_presence {
+    // BrowserShell is the browser shell/cache metadata.
+    BrowserShellMetadata browser_shell = 6;
+  }
   // MinimumLauncherVersion is the minimum launcher version that can read this
   // release.
   string minimum_launcher_version = 7;

@@ -40,14 +40,18 @@ func newLevelValueNode(next BuildEntry) (okraLevelNode, error) {
 	if err != nil {
 		return okraLevelNode{}, err
 	}
+	var valueBlobPresence isEntry_ValueBlobPresence
+	if next.ValueBlob != nil {
+		valueBlobPresence = &Entry_ValueBlob{ValueBlob: next.ValueBlob.CloneVT()}
+	}
 	return okraLevelNode{
 		entry: &Entry{
-			Key:         slices.Clone(next.Key),
-			Hash:        leafHash,
-			Size:        1,
-			ValueRef:    next.ValueRef.Clone(),
-			ValueIsBlob: next.ValueIsBlob,
-			ValueBlob:   next.ValueBlob.CloneVT(),
+			Key:               slices.Clone(next.Key),
+			Hash:              leafHash,
+			Size:              1,
+			ValueRef:          next.ValueRef.Clone(),
+			ValueIsBlob:       next.ValueIsBlob,
+			ValueBlobPresence: valueBlobPresence,
 		},
 	}, nil
 }

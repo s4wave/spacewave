@@ -449,16 +449,17 @@ func (a *flowgraphNodeSetArgs) buildNode() (*flowgraph.FlowgraphNode, error) {
 
 	// Attach the Step instructions to a Step node.
 	if a.typeID == flowgraph.StepNodeTypeID {
-		node.Step = &flowgraph.FlowgraphStep{Prompt: a.prompt, Keyed: a.keyed}
+		step := &flowgraph.FlowgraphStep{Prompt: a.prompt, Keyed: a.keyed}
 		if a.maxVisits > uint(^uint32(0)) {
 			return nil, errors.New("--max-visits exceeds uint32")
 		}
 		if a.maxVisits != 0 || a.maxSpend != 0 {
-			node.Step.Bound = &flowgraph.FlowgraphBound{MaxVisits: uint32(a.maxVisits), MaxSpend: a.maxSpend}
+			step.Bound = &flowgraph.FlowgraphBound{MaxVisits: uint32(a.maxVisits), MaxSpend: a.maxSpend}
 		}
 		for _, skill := range a.skills.Value() {
-			node.Step.Skills = append(node.Step.Skills, &flowgraph.FlowgraphSkill{Name: skill})
+			step.Skills = append(step.Skills, &flowgraph.FlowgraphSkill{Name: skill})
 		}
+		node.StepPresence = &flowgraph.FlowgraphNode_Step{Step: step}
 	}
 
 	// Keyed delivery applies only to Steps.
@@ -479,7 +480,7 @@ func (a *flowgraphNodeSetArgs) buildNode() (*flowgraph.FlowgraphNode, error) {
 		if err := target.UnmarshalJSON(data); err != nil {
 			return nil, errors.Wrap(err, "decode Step Target")
 		}
-		node.Step.Target = target
+		node.GetStep().Target = target
 	}
 	return node, nil
 }

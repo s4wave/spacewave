@@ -55,11 +55,15 @@ func NewSetSpaceSettingsOp(
 	if objKey == "" {
 		objKey = DefaultSpaceSettingsObjectKey
 	}
+	var settingsPresence isSetSpaceSettingsOp_SettingsPresence
+	if settings != nil {
+		settingsPresence = &SetSpaceSettingsOp_Settings{Settings: settings}
+	}
 	return &SetSpaceSettingsOp{
-		ObjectKey: objKey,
-		Settings:  settings,
-		Overwrite: overwrite,
-		Timestamp: timestamp.New(ts),
+		ObjectKey:        objKey,
+		SettingsPresence: settingsPresence,
+		Overwrite:        overwrite,
+		Timestamp:        timestamp.New(ts),
 	}
 }
 

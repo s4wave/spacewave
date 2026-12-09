@@ -209,8 +209,8 @@ func TestInstallHeadRetriesRetainedHold(t *testing.T) {
 		pages:      block.NewPendingStore(store, 1<<20),
 	}
 	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{
-		HeadRef:       &bucket.ObjectRef{RootRef: head},
-		RetainedRoots: []*RetainedRoot{{Name: "export", RootRef: retained}},
+		HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: head}},
+		RetainedRoots:   []*RetainedRoot{{Name: "export", RootRef: retained}},
 	}}
 	adm := &spaceAdmission{state: admissionCovered, done: make(chan struct{})}
 	a.pending = []*spaceAdmission{adm}
@@ -696,8 +696,8 @@ func TestInstallKeepsLaterCheckpointWorlds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: earlier}}}
-	a.replay.positions = []spacePosition{{state: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: later}}}}
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: earlier}}}}
+	a.replay.positions = []spacePosition{{state: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: later}}}}}
 	release, err := a.rootMtx.Lock(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -790,8 +790,8 @@ func runTrimHoldsPagesLiveWorldsName(t *testing.T, name string) {
 
 	// A checkpoint installs at the base, with the head the only kept
 	// position.
-	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: base}}}
-	a.replay.positions = []spacePosition{{state: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: head}}}}
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: base}}}}
+	a.replay.positions = []spacePosition{{state: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: head}}}}}
 	trimNow(t, a)
 
 	// The base moved, the saved World is released, the live Worlds are
@@ -847,8 +847,8 @@ func TestTrimKeepsRestoredWorlds(t *testing.T) {
 		t.Fatal(err)
 	}
 	release()
-	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: base}}}
-	a.replay.restored = []spacePosition{{state: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: saved}}}}
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: base}}}}
+	a.replay.restored = []spacePosition{{state: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: saved}}}}}
 
 	// The install at mount keeps it.
 	trimNow(t, a)
@@ -890,8 +890,8 @@ func TestTrimMovesRootsTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 	release()
-	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: base}}}
-	a.replay.positions = []spacePosition{{state: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: head}}}}
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: base}}}}
+	a.replay.positions = []spacePosition{{state: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: head}}}}}
 	a.head, a.writer = world.Head{Root: head}, world.Head{Root: candidate}
 	a.pending = []*spaceAdmission{{candidate: world.Candidate{Root: candidate}}}
 
@@ -961,7 +961,7 @@ func TestTrimKeepsItsBaseAndSkipsOlderPlans(t *testing.T) {
 
 	// The first install gathers a trim onto the first World, which waits for
 	// the trim turn.
-	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: first}}}
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: first}}}}
 	turn, err := a.trimMtx.Lock(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -972,7 +972,7 @@ func TestTrimKeepsItsBaseAndSkipsOlderPlans(t *testing.T) {
 
 	// The second install moves the base on and sweeps. The first trim's
 	// base keeps its page.
-	a.replay.base = &InnerState{HeadRef: &bucket.ObjectRef{RootRef: second}}
+	a.replay.base = &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: second}}}
 	a.sweep()
 	if _, found, err := a.pages.GetBlock(ctx, firstPage); err != nil || !found {
 		t.Fatalf("a sweep dropped the page of a waiting trim's base: %v, %v", found, err)
@@ -1223,7 +1223,7 @@ func TestTrimKeepsWorldHeldOutside(t *testing.T) {
 	// stale, so its first move fails, and the trim reads again and
 	// completes.
 	base := put(a.pages, "base World")
-	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: base}}}
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: base}}}}
 	trimCtx, cancelTrim := context.WithCancel(ctx)
 	defer cancelTrim()
 	trimmed := make(chan error, 1)
@@ -1322,7 +1322,7 @@ func TestTrimKeepsImportGatheredBefore(t *testing.T) {
 	// The install of the placeholder checkpoint gathers its trim, the
 	// writer's stage ends, and the trim lands: the World stays held.
 	placeholder := put(a.pages, "placeholder World")
-	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: placeholder}}}
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: placeholder}}}}
 	plan, err := a.gatherTrim(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -1338,7 +1338,7 @@ func TestTrimKeepsImportGatheredBefore(t *testing.T) {
 
 	// The install of the migrated checkpoint moves the base onto the World
 	// and releases it from the import root in the same move.
-	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: migrated}}}
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: migrated}}}}
 	plan, err = a.gatherTrim(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -1391,7 +1391,7 @@ func TestTrimKeepsAdmissionHeldDuringGather(t *testing.T) {
 	// A checkpoint installs and gathers its trim. Between the trim's two
 	// reads, the admission enters pending and holds its World, as Admit does.
 	base := put(a.pages, "base World")
-	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: base}}}
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: base}}}}
 	hook := func() {
 		a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) { a.admitLocked(adm) })
 		if err := a.holdAdmitted(ctx, adm, true); err != nil {
@@ -1461,7 +1461,7 @@ func TestTrimKeepsReaddedDeterministicWorld(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := put(a.pages, "base World")
-	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: base}}}
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: base}}}}
 
 	// Gather the trim plan while root is in pendingWorlds and not in live.
 	plan, err := a.gatherTrim(ctx)
@@ -1520,7 +1520,7 @@ func TestTrimReleasesBaseAddedAfterGather(t *testing.T) {
 	}
 	page := put("page")
 	base := put("World", page)
-	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: base}}}
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: base}}}}
 
 	// The install gathers its trim, then the checkpoint store adds the World
 	// while replay-base does not yet hold it.
@@ -1589,7 +1589,7 @@ func TestStaleAdapterTrimFails(t *testing.T) {
 	}
 	trim := func(a *Adapter, base *block.BlockRef) error {
 		t.Helper()
-		a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: base}}}
+		a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: base}}}}
 		plan, err := a.gatherTrim(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -1693,7 +1693,7 @@ func TestStaleAdapterHistoryRewriteFails(t *testing.T) {
 	}
 
 	// A's trim onto Wc fails and moves nothing.
-	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: wc}}}
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: wc}}}}
 	plan, err := a.gatherTrim(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -1769,7 +1769,7 @@ func TestResetPayloadsKeepsUnresolved(t *testing.T) {
 	}
 	endStage()
 	w := putPayloads(ctx, t, a.pages, "World ", 1)[0]
-	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: w}}}
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: w}}}}
 	requireRead := func(step string, ref *block.BlockRef, want bool) {
 		t.Helper()
 		if _, found, err := store.GetBlock(ctx, ref); err != nil || found != want {
@@ -1860,7 +1860,7 @@ func newAdmittedPayloads(t *testing.T) *admittedPayloads {
 	}
 	endStage()
 	w := putPayloads(ctx, t, a.pages, "World ", 1)[0]
-	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: w}}}
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: w}}}}
 	return &admittedPayloads{a: a, collect: collect, world: w, named: refs[0], admitted: refs[1], unnamed: refs[2]}
 }
 
@@ -1937,7 +1937,7 @@ func timeResetPayloads(t *testing.T, n, drop int) {
 	}
 	endStage()
 	w := putPayloads(ctx, t, a.pages, "World ", 1)[0]
-	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: w}}}
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: w}}}}
 	holdOrder(a, w, named, false)
 
 	// Wait for rootMtx in a loop while the save runs, as a writer would.
@@ -2011,7 +2011,7 @@ func TestTrimReleasesImportedPayloadOnceHeld(t *testing.T) {
 	}
 	endStage()
 	placeholder := putPayloads(ctx, t, a.pages, "placeholder World ", 1)[0]
-	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: placeholder}}}
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: placeholder}}}}
 	trim := func() {
 		t.Helper()
 		plan, err := a.gatherTrim(ctx)

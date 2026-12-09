@@ -18,14 +18,14 @@ func TestNodeRequirements(t *testing.T) {
 	ctx := t.Context()
 	node := &s4wave_flowgraph.FlowgraphNode{
 		TypeId: "fixture",
-		Requirements: &s4wave_flowgraph.FlowgraphRequirements{
+		RequirementsPresence: &s4wave_flowgraph.FlowgraphNode_Requirements{Requirements: &s4wave_flowgraph.FlowgraphRequirements{
 			Replicas:       2,
 			MilliCpu:       500,
 			MemoryBytes:    1024,
 			RuntimeBackend: "docker",
 			MatchLabels:    map[string]string{"gpu": "true"},
 			Cards:          &s4wave_device.GraphicsCardRequest{Count: 1, MinMemoryBytes: 8 << 30},
-		},
+		}},
 	}
 	data, err := node.MarshalVT()
 	if err != nil {
@@ -99,7 +99,7 @@ func TestNodeHoldsBoundObject(t *testing.T) {
 	// A second admission placement is refused: in another graph, as a second
 	// node of the same graph, and as a second copy or replica.
 	requirements := standing.CloneVT()
-	requirements.Requirements = &s4wave_flowgraph.FlowgraphRequirements{}
+	requirements.RequirementsPresence = &s4wave_flowgraph.FlowgraphNode_Requirements{Requirements: &s4wave_flowgraph.FlowgraphRequirements{}}
 	if err := update("flowgraph/second", &s4wave_flowgraph.UpdateFlowgraphRequest{SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{"runtime": requirements}}); err == nil {
 		t.Fatal("another graph took a held object")
 	}
@@ -109,7 +109,7 @@ func TestNodeHoldsBoundObject(t *testing.T) {
 	twoCopies := onDevice("device/thumper")
 	twoCopies.Copies = append(twoCopies.Copies, onDevice("device/laptop").GetCopies()...)
 	replicated := requirements.CloneVT()
-	replicated.Requirements.Replicas = 2
+	replicated.GetRequirements().Replicas = 2
 	if err := update("flowgraph/first", &s4wave_flowgraph.UpdateFlowgraphRequest{SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{"runtime": replicated}}); err == nil {
 		t.Fatal("a holding node took two replicas")
 	}
@@ -137,10 +137,10 @@ func TestNodeHoldsBoundObject(t *testing.T) {
 
 	// A read holds nothing: beside the holder, it runs on two Devices at once.
 	reader := &s4wave_flowgraph.FlowgraphNode{
-		TypeId:       "fixture",
-		ObjectKey:    held,
-		Reads:        true,
-		Requirements: &s4wave_flowgraph.FlowgraphRequirements{Replicas: 2},
+		TypeId:               "fixture",
+		ObjectKey:            held,
+		Reads:                true,
+		RequirementsPresence: &s4wave_flowgraph.FlowgraphNode_Requirements{Requirements: &s4wave_flowgraph.FlowgraphRequirements{Replicas: 2}},
 	}
 	if err := update("flowgraph/first", &s4wave_flowgraph.UpdateFlowgraphRequest{
 		SetNodes:      map[string]*s4wave_flowgraph.FlowgraphNode{"reader": reader},

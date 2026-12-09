@@ -161,9 +161,9 @@ func TestDebugRefRepair(t *testing.T) {
 	}
 
 	// Store a replay cursor pointing to the World.
-	state := &space_world.InnerState{HeadRef: base.RefWithInlineTransform(&bucket.ObjectRef{
+	state := &space_world.InnerState{HeadRefPresence: &space_world.InnerState_HeadRef{HeadRef: base.RefWithInlineTransform(&bucket.ObjectRef{
 		RootRef: eng.GetRootRef().GetRootRef(),
-	})}
+	})}}
 	// Its outcome names a World the cursor was never saved at, which no store
 	// holds: the walk must not report it absent.
 	worldRoot := state.GetHeadRef().GetRootRef()
@@ -1014,7 +1014,7 @@ func TestDebugRefRepair(t *testing.T) {
 		if err := vol.SetBucketRoots(ctx, "other", nil, []block.NamedRoot{{Name: rootwalk.LegacyReplaySpanRoot, Ref: live.Ref}}); err != nil {
 			t.Fatal(err)
 		}
-		state := &space_world.InnerState{HeadRef: &bucket.ObjectRef{BucketId: restoreTestBucket, RootRef: live.Ref}}
+		state := &space_world.InnerState{HeadRefPresence: &space_world.InnerState_HeadRef{HeadRef: &bucket.ObjectRef{BucketId: restoreTestBucket, RootRef: live.Ref}}}
 		cursor, err := (&space_world.ReplayCursor{Base: state, Head: state}).MarshalVT()
 		if err != nil {
 			t.Fatal(err)

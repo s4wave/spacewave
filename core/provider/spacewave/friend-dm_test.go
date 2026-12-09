@@ -88,8 +88,8 @@ func TestCreateFriendDMWithState(t *testing.T) {
 	// Encode a config state and a checkpoint state.
 	priv, peerID := generateTestKeypair(t)
 	configState, err := (&api.PostConfigStateRequest{
-		ConfigChange: []byte("config"),
-		KeyEpoch:     &sobject.SOKeyEpoch{Epoch: 0},
+		ConfigChange:     []byte("config"),
+		KeyEpochPresence: &api.PostConfigStateRequest_KeyEpoch{KeyEpoch: &sobject.SOKeyEpoch{Epoch: 0}},
 	}).MarshalVT()
 	if err != nil {
 		t.Fatalf("marshal config state: %v", err)

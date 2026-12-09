@@ -559,7 +559,14 @@ class EngineWorldStateObject implements IObjectState {
       this.engineState,
       {
         case: 'setRootRef',
-        value: { objectKey: this.objectKey, rootRef, expectedRootRef },
+        value: {
+          objectKey: this.objectKey,
+          rootRef,
+          expected_root_ref_presence: {
+            case: 'expectedRootRef',
+            value: expectedRootRef,
+          },
+        },
       },
       abortSignal,
     )

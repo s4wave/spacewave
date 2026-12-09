@@ -282,7 +282,10 @@ describe('useAccountKeybindingOverrides', () => {
     ] of account.replaceKeybindingOverrideSet.mock.calls.slice(
       callsBeforeEdits,
     )) {
-      expect(request.expectedOverrideSet).toMatchObject({})
+      expect(request.expected_override_set_presence).toMatchObject({
+        case: 'expectedOverrideSet',
+        value: {},
+      })
       if (!request.overrideSet)
         throw new Error('replacement omitted override set')
       expect(request.overrideSet.tuiOverrides).toEqual([])

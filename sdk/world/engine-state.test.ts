@@ -38,7 +38,12 @@ describe('prepared root wire replies', () => {
     const unaryRequest = vi.fn(
       async (_service: string, method: string, data: Uint8Array) => {
         expect(method).toBe('SetRootRef')
-        expect(SetRootRefRequest.fromBinary(data).expectedRootRef).toEqual(base)
+        expect(
+          SetRootRefRequest.fromBinary(data).expected_root_ref_presence,
+        ).toEqual({
+          case: 'expectedRootRef',
+          value: base,
+        })
         return SetRootRefResponse.toBinary({
           errorCode: WorldErrorCode.SUPERSEDED,
         })
@@ -61,7 +66,12 @@ describe('prepared root wire replies', () => {
           return ExecuteWorldBatchResponse.toBinary({ seqno: 1n })
         expect(mutation).toMatchObject({
           case: 'setRootRef',
-          value: { expectedRootRef: base },
+          value: {
+            expected_root_ref_presence: {
+              case: 'expectedRootRef',
+              value: base,
+            },
+          },
         })
         return ExecuteWorldBatchResponse.toBinary({
           errorCode: WorldErrorCode.SUPERSEDED,
@@ -136,7 +146,10 @@ describe('EngineWorldState writes', () => {
     expect(executeWorldBatch.mock.calls[3][0][0].mutation?.value).toEqual({
       objectKey: 'a',
       rootRef: {},
-      expectedRootRef: { bucketId: 'writer-read-base' },
+      expected_root_ref_presence: {
+        case: 'expectedRootRef',
+        value: { bucketId: 'writer-read-base' },
+      },
     })
     expect(newTransaction).not.toHaveBeenCalled()
   })

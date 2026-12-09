@@ -159,7 +159,7 @@ func TestTxResourceCommitRefusalRestoredByType(t *testing.T) {
 				KnownErrorCode: known,
 				Mutations: []*s4wave_world.WorldMutation{
 					{Mutation: &s4wave_world.WorldMutation_CreateObject{CreateObject: &s4wave_world.CreateObjectRequest{ObjectKey: "commit-marker"}}},
-					{Mutation: &s4wave_world.WorldMutation_SetRootRef{SetRootRef: &s4wave_world.SetRootRefMutation{ObjectKey: "commit-marker", ExpectedRootRef: &bucket.ObjectRef{}}}},
+					{Mutation: &s4wave_world.WorldMutation_SetRootRef{SetRootRef: &s4wave_world.SetRootRefMutation{ObjectKey: "commit-marker", ExpectedRootRefPresence: &s4wave_world.SetRootRefMutation_ExpectedRootRef{ExpectedRootRef: &bucket.ObjectRef{}}}}},
 				},
 			})
 			want := s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_SUPERSEDED

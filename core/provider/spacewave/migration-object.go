@@ -91,12 +91,15 @@ func (a *ProviderAccount) ImportMigrationObject(ctx context.Context, source prov
 	if err != nil {
 		return err
 	}
-	config, err := (&api.PostConfigStateRequest{
+	configReq := &api.PostConfigStateRequest{
 		ConfigChange:      last,
-		KeyEpoch:          state.CurrentKeyEpoch(),
 		Invites:           state.GetInvites(),
 		RecoveryEnvelopes: envelopes,
-	}).MarshalVT()
+	}
+	if epoch := state.CurrentKeyEpoch(); epoch != nil {
+		configReq.KeyEpochPresence = &api.PostConfigStateRequest_KeyEpoch{KeyEpoch: epoch}
+	}
+	config, err := configReq.MarshalVT()
 	if err != nil {
 		return err
 	}

@@ -74,7 +74,7 @@ func TestSkiffOSFlowgraph(t *testing.T) {
 	f := newSkiffOSProof(t)
 	f.storeRepo(skiffOSRepo, "HEAD")
 	build := f.stepNode(forge_lib_skiffos.ControllerID, f.buildConfig("intel/x64", "virt/qemu"), forge_lib_skiffos.OutputImages, true)
-	build.Step.Target.Inputs = []*forge_target.Input{worldObjectInput(forge_lib_skiffos.InputSkiffOS, skiffOSRepo)}
+	build.GetStep().Target.Inputs = []*forge_target.Input{worldObjectInput(forge_lib_skiffos.InputSkiffOS, skiffOSRepo)}
 	f.storeGraph(skiffosGraph, "SkiffOS QEMU build", map[string]*s4wave_flowgraph.FlowgraphNode{"build": build}, nil)
 
 	// The first run builds and stores the boot set.
@@ -207,7 +207,7 @@ func (f *flowgraphFixture) updateGraph(up, br, approval string) (map[string]*s4w
 		}, "repo", false)
 	}
 	audit := f.stepNode(forge_lib_skiffos_audit.ControllerID, &forge_lib_skiffos_audit.Config{UpstreamRef: "refs/remotes/origin/master"}, forge_lib_skiffos_audit.OutputReport, false)
-	audit.Step.Target.Inputs = []*forge_target.Input{worldObjectInput(forge_lib_skiffos_audit.InputBuild, skiffOSRepo)}
+	audit.GetStep().Target.Inputs = []*forge_target.Input{worldObjectInput(forge_lib_skiffos_audit.InputBuild, skiffOSRepo)}
 	audit.Ports = append(audit.Ports, inputPort(forge_lib_skiffos_audit.InputUpstream), inputPort(forge_lib_skiffos_audit.InputBuildroot))
 	update := f.stepNode(forge_lib_skiffos_update.ControllerID, &forge_lib_skiffos_update.Config{ObjectKey: skiffOSRepo}, forge_lib_skiffos_update.OutputRepo, false)
 	update.Ports = append(update.Ports,
@@ -240,7 +240,7 @@ func (f *flowgraphFixture) gateNode(path string) *s4wave_flowgraph.FlowgraphNode
 	node := f.stepNode(forge_lib_util_presence.ControllerID, &forge_lib_util_presence.Config{
 		Path: path, PresentOutput: "approve", AbsentOutput: "decline",
 	}, "approve", false)
-	node.Step.Target.Outputs = append(node.Step.Target.Outputs, &forge_target.Output{
+	node.GetStep().Target.Outputs = append(node.GetStep().Target.Outputs, &forge_target.Output{
 		Name: "decline", OutputType: forge_target.OutputType_OutputType_EXEC, ExecOutput: "decline",
 	})
 	node.Ports = append(node.Ports, &s4wave_flowgraph.FlowgraphPort{
@@ -420,7 +420,7 @@ func TestSpacewaveOSRehearsal(t *testing.T) {
 	conf.ExtraConfigInputs = []string{"configs"}
 	conf.InputEnv = map[string]string{"boot": "SPACEWAVE_OS_BOOT"}
 	build := f.stepNode(forge_lib_skiffos.ControllerID, conf, forge_lib_skiffos.OutputImages, true)
-	build.Step.Target.Inputs = []*forge_target.Input{worldObjectInput("boot", "os/boot"), worldObjectInput("configs", "os/skiff")}
+	build.GetStep().Target.Inputs = []*forge_target.Input{worldObjectInput("boot", "os/boot"), worldObjectInput("configs", "os/skiff")}
 	// The image Step writes the image into the Space from os/boot's init and
 	// the busybox the tool image's Step copies out.
 	busybox := f.busyboxNode(image, dockerPath)
@@ -465,7 +465,7 @@ func TestSpacewaveOSRehearsal(t *testing.T) {
 			OutputNode: "update", OutputPort: forge_lib_skiffos_update.OutputRepo, InputNode: "build", InputPort: forge_lib_skiffos.InputSkiffOS,
 		}
 	} else {
-		build.Step.Target.Inputs = append(build.Step.Target.Inputs, worldObjectInput(forge_lib_skiffos.InputSkiffOS, skiffOSRepo))
+		build.GetStep().Target.Inputs = append(build.GetStep().Target.Inputs, worldObjectInput(forge_lib_skiffos.InputSkiffOS, skiffOSRepo))
 	}
 	f.storeGraph("flowgraph/spacewave-os", "Spacewave OS build, rehearsal and sign", nodes, conns)
 
@@ -605,9 +605,9 @@ func TestSpacewaveOSRehearsal(t *testing.T) {
 		"rootfs.cpio.lz4": {Data: []byte("not an initramfs\n"), Mode: 0o644},
 	})
 	broken := f.rehearsalNode(image, dockerPath)
-	broken.Step.Target.Inputs = append(broken.Step.Target.Inputs, worldObjectInput(forge_lib_skiffos.OutputImages, "os/broken-images"), worldObjectInput(osImage, "os/image"))
+	broken.GetStep().Target.Inputs = append(broken.GetStep().Target.Inputs, worldObjectInput(forge_lib_skiffos.OutputImages, "os/broken-images"), worldObjectInput(osImage, "os/image"))
 	brokenSign := f.signNode()
-	brokenSign.Step.Target.Inputs = []*forge_target.Input{worldObjectInput(os_image_sign.InputImage, "os/image")}
+	brokenSign.GetStep().Target.Inputs = []*forge_target.Input{worldObjectInput(os_image_sign.InputImage, "os/image")}
 	f.storeGraph("flowgraph/spacewave-os-broken", "Spacewave OS broken rehearsal", map[string]*s4wave_flowgraph.FlowgraphNode{
 		"rehearse": broken, "sign": brokenSign,
 	}, map[string]*s4wave_flowgraph.FlowgraphConnection{
@@ -667,8 +667,8 @@ func (f *flowgraphFixture) busyboxNode(image, dockerPath string) *s4wave_flowgra
 // os/boot's init and its busybox input, and outputs the tree and its store.
 func (f *flowgraphFixture) imageNode() *s4wave_flowgraph.FlowgraphNode {
 	node := f.stepNode(os_image_build.ControllerID, &os_image_build.Config{}, osImage, false)
-	node.Step.Target.Inputs = []*forge_target.Input{worldObjectInput(os_image_build.InputBoot, "os/boot")}
-	node.Step.Target.Outputs = append(node.Step.Target.Outputs, &forge_target.Output{
+	node.GetStep().Target.Inputs = []*forge_target.Input{worldObjectInput(os_image_build.InputBoot, "os/boot")}
+	node.GetStep().Target.Outputs = append(node.GetStep().Target.Outputs, &forge_target.Output{
 		Name: os_image_build.OutputSystem, OutputType: forge_target.OutputType_OutputType_EXEC, ExecOutput: os_image_build.OutputSystem,
 	})
 	node.Ports = append(node.Ports, inputPort(os_image_build.InputBusybox))
@@ -684,7 +684,7 @@ func (f *flowgraphFixture) rehearsalNode(image, dockerPath string) *s4wave_flowg
 		"sh", "/tools/rehearse.sh", "/images", "/image", "/boot-input/init", "/outputs/rehearsed")
 	conf.Devices = []string{"/dev/kvm:/dev/kvm:rw"}
 	node := f.stepNode(forge_lib_docker.ControllerID, conf, "rehearsed", false)
-	node.Step.Target.Inputs = []*forge_target.Input{worldObjectInput("boot", "os/boot"), worldObjectInput("tools", "os/qemu-tools")}
+	node.GetStep().Target.Inputs = []*forge_target.Input{worldObjectInput("boot", "os/boot"), worldObjectInput("tools", "os/qemu-tools")}
 	return node
 }
 
@@ -697,7 +697,7 @@ func (f *flowgraphFixture) install(name, image, dockerPath, authorization string
 		"tools": "/tools", "card": "/card", "authorization": "/authorization",
 	}, "sh", "/tools/install.sh", "/images", "/image", "/boot-input/init", "/card", "/authorization", "/outputs/installed")
 	node := f.stepNode(forge_lib_docker.ControllerID, conf, "installed", false)
-	node.Step.Target.Inputs = []*forge_target.Input{
+	node.GetStep().Target.Inputs = []*forge_target.Input{
 		worldObjectInput(forge_lib_skiffos.OutputImages, "os/images"), worldObjectInput(osImage, "os/image"),
 		worldObjectInput("boot", "os/boot"), worldObjectInput("tools", "os/qemu-tools"),
 		worldObjectInput("card", "os/card"), worldObjectInput("authorization", authorization),
@@ -976,8 +976,8 @@ func (f *flowgraphFixture) stepNode(controllerID string, conf interface{ Marshal
 
 	// Carry the Target in a Step node whose output port activates its readers.
 	return &s4wave_flowgraph.FlowgraphNode{
-		TypeId: s4wave_flowgraph.StepNodeTypeID,
-		Step:   &s4wave_flowgraph.FlowgraphStep{Target: target},
+		TypeId:       s4wave_flowgraph.StepNodeTypeID,
+		StepPresence: &s4wave_flowgraph.FlowgraphNode_Step{Step: &s4wave_flowgraph.FlowgraphStep{Target: target}},
 		Ports: []*s4wave_flowgraph.FlowgraphPort{{
 			Name: output, Direction: s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT, TypeId: "activation",
 		}},

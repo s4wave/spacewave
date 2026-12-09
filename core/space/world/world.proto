@@ -95,9 +95,12 @@ message Config {
 // InnerState is the World state a Space checkpoint carries and replay
 // computes. A checkpoint's state data has a small size limit.
 message InnerState {
-  // HeadRef is the World root, with its transform config. Its bucket ID is
-  // empty: each member reads it from its own copy of the Space.
-  .bucket.ObjectRef head_ref = 1;
+  // HeadRefPresence distinguishes a published empty World head from an unpublished one.
+  oneof head_ref_presence {
+    // HeadRef is the World root, with its transform config. Its bucket ID is
+    // empty: each member reads it from its own copy of the Space.
+    .bucket.ObjectRef head_ref = 1;
+  }
   // RetainedRoots are past World roots the Space keeps restorable, sorted by
   // name.
   repeated RetainedRoot retained_roots = 3;
@@ -323,9 +326,12 @@ message ReplayCursorOutcome {
   .block.BlockRef world = 5;
   // Payloads are the roots of the operation's payload.
   repeated .block.BlockRef payloads = 6;
-  // RetainedRoots are the retained roots after the operation when they
-  // differ from those before it, and unset when the operation kept them.
-  RetainedRootSet retained_roots = 7;
+  // RetainedRootsPresence distinguishes clearing all retained roots from leaving them unchanged.
+  oneof retained_roots_presence {
+    // RetainedRoots are the retained roots after the operation when they
+    // differ from those before it, and unset when the operation kept them.
+    RetainedRootSet retained_roots = 7;
+  }
   // Seqno is the World seqno after the operation.
   uint64 seqno = 8;
   // PayloadHandlers identifies the handlers that reported Payloads. A remount

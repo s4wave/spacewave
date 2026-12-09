@@ -82,7 +82,7 @@ func TestWalkRoundTrip(t *testing.T) {
 	// Fetch a multi-level state into an unrelated one and assemble it.
 	state := testState(t, 3000)
 	src := mustBuild(t, state)
-	held := mustBuild(t, &sobject.SOState{Config: &sobject.SharedObjectConfig{}})
+	held := mustBuild(t, &sobject.SOState{Config: &sobject.SharedObjectConfig{ConfigChainSeqno: 2}})
 	w, err := NewWalk(src.Root(), held, NewStaging(64<<20))
 	if err != nil {
 		t.Fatal(err)
@@ -230,7 +230,7 @@ func TestWalkRefusesMalformedTrees(t *testing.T) {
 	}}
 
 	// Fetch what the walk accepts; the walk or the assembly must refuse.
-	held := mustBuild(t, &sobject.SOState{Config: &sobject.SharedObjectConfig{}})
+	held := mustBuild(t, &sobject.SOState{Config: &sobject.SharedObjectConfig{ConfigChainSeqno: 2}})
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			x := mustBuild(t, &sobject.SOState{Config: &sobject.SharedObjectConfig{ConfigChainSeqno: 1}})
@@ -316,7 +316,7 @@ func TestWalkFetchesOnlyDifference(t *testing.T) {
 func TestStagingLimit(t *testing.T) {
 	// Stage until the limit refuses a piece.
 	src := mustBuild(t, testState(t, 3000))
-	held := mustBuild(t, &sobject.SOState{Config: &sobject.SharedObjectConfig{}})
+	held := mustBuild(t, &sobject.SOState{Config: &sobject.SharedObjectConfig{ConfigChainSeqno: 2}})
 	staging := NewStaging(4096)
 	w, err := NewWalk(src.Root(), held, staging)
 	if err != nil {
@@ -405,7 +405,7 @@ func TestRangeRefusesBrokenRanges(t *testing.T) {
 	// An altered range completes the Range, but the walk refuses the bytes
 	// as the piece its hash names.
 	src := mustBuild(t, testState(t, 4))
-	held := mustBuild(t, &sobject.SOState{Config: &sobject.SharedObjectConfig{}})
+	held := mustBuild(t, &sobject.SOState{Config: &sobject.SharedObjectConfig{ConfigChainSeqno: 2}})
 	w, err := NewWalk(src.Root(), held, NewStaging(1<<20))
 	if err != nil {
 		t.Fatal(err)

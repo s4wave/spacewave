@@ -117,7 +117,8 @@ func (a *Adapter) saveCursor(ctx context.Context) error {
 	// Write the record in the background.
 	started = true
 	go func() {
-		// Write it, then let the next save start.
+		// Write it, then let the next save start before signaling waitBackground.
+		defer done()
 		defer a.cursorSaving.Store(false)
 		ctx, cancel := a.backgroundContext(ctx)
 		defer cancel()
@@ -131,7 +132,6 @@ func (a *Adapter) saveCursor(ctx context.Context) error {
 		} else {
 			r.stage.keep(epochs)
 		}
-		done()
 		if err != nil && ctx.Err() == nil {
 			a.le.WithError(err).Warn("replay cursor not saved")
 		}
@@ -161,7 +161,9 @@ func (a *Adapter) encodeCursor() (*block.BlockRef, []byte, error) {
 			LastWrite:       recordedWrite(prev, pos.state),
 		}
 		if !sameRetained(prev, pos.state) {
-			outcome.RetainedRoots = &RetainedRootSet{Roots: pos.state.GetRetainedRoots()}
+			outcome.RetainedRootsPresence = &ReplayCursorOutcome_RetainedRoots{
+				RetainedRoots: &RetainedRootSet{Roots: pos.state.GetRetainedRoots()},
+			}
 		}
 		cursor.Outcomes = append(cursor.Outcomes, outcome)
 		prev = pos.state
@@ -354,7 +356,11 @@ func restoredState(prev, head *InnerState, outcome *ReplayCursorOutcome) *InnerS
 	} else if ref == prev.GetHeadRef() && write == nil {
 		return prev
 	}
-	state := &InnerState{HeadRef: ref, RetainedRoots: roots, LastWrites: prev.GetLastWrites()}
+	var headRefPresence isInnerState_HeadRefPresence
+	if ref != nil {
+		headRefPresence = &InnerState_HeadRef{HeadRef: ref}
+	}
+	state := &InnerState{HeadRefPresence: headRefPresence, RetainedRoots: roots, LastWrites: prev.GetLastWrites()}
 	if write != nil {
 		state = state.withLastWrite(write)
 	}

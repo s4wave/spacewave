@@ -10,12 +10,13 @@ import (
 // TestPageDecodedHeapSize checks them against measured heap, so update them
 // when the messages change.
 const (
-	pageHeapSize     = 144
-	entryHeapSize    = 128
-	blockRefHeapSize = 32
-	hashHeapSize     = 64
-	blobHeapSize     = 80
-	pointerHeapSize  = 8
+	pageHeapSize           = 144
+	entryHeapSize          = 144
+	blockRefHeapSize       = 32
+	hashHeapSize           = 64
+	blobHeapSize           = 80
+	valueBlobOneofHeapSize = 16
+	pointerHeapSize        = 8
 )
 
 // heapAllocAlign approximates the Go allocator rounding small objects up to
@@ -46,14 +47,18 @@ func entryDecodedHeapSize(e *Entry) int {
 	if e == nil {
 		return 0
 	}
-	return entryHeapSize +
+	n := entryHeapSize +
 		heapBytes(e.Key) +
 		heapBytes(e.Hash) +
 		heapBytes(e.unknownFields) +
 		blockRefDecodedHeapSize(e.ChildRef) +
 		blockRefDecodedHeapSize(e.ValueRef) +
-		blobDecodedHeapSize(e.ValueBlob) +
+		blobDecodedHeapSize(e.GetValueBlob()) +
 		e.ChildPage.DecodedHeapSize()
+	if e.ValueBlobPresence != nil {
+		n += valueBlobOneofHeapSize
+	}
+	return n
 }
 
 // blockRefDecodedHeapSize estimates the heap bytes a block ref retains.

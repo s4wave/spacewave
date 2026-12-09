@@ -120,7 +120,7 @@ func graphNodes() *flowgraph.UpdateFlowgraphRequest {
 			"local": {TypeId: flowgraph.LocalPortNodeTypeID, Parameters: map[string]string{"address": "127.0.0.1:8080"}, Ports: []*flowgraph.FlowgraphPort{
 				{Name: "stream", Direction: flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT, TypeId: "stream"},
 			}},
-			"step": {TypeId: flowgraph.StepNodeTypeID, Step: &flowgraph.FlowgraphStep{Prompt: "Check the result."}, Ports: []*flowgraph.FlowgraphPort{
+			"step": {TypeId: flowgraph.StepNodeTypeID, StepPresence: &flowgraph.FlowgraphNode_Step{Step: &flowgraph.FlowgraphStep{Prompt: "Check the result."}}, Ports: []*flowgraph.FlowgraphPort{
 				{Name: "in", Direction: flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT, TypeId: "activation"},
 				{Name: "pass", Direction: flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT, TypeId: "activation", Condition: "The check passed."},
 				{Name: "fail", Direction: flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT, TypeId: "activation", Condition: "The check failed."},

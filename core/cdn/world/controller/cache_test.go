@@ -131,7 +131,9 @@ func encodeRootPointer(t *testing.T, ptr *cdn.CdnRootPointer) []byte {
 func testHeadCheckpoint(t *testing.T, spaceID string) *sobject.SOCheckpoint {
 	// Sign a checkpoint whose World has an empty head.
 	t.Helper()
-	state, err := (&space_world.InnerState{HeadRef: &bucket.ObjectRef{}}).MarshalVT()
+	state, err := (&space_world.InnerState{
+		HeadRefPresence: &space_world.InnerState_HeadRef{HeadRef: &bucket.ObjectRef{}},
+	}).MarshalVT()
 	if err != nil {
 		t.Fatal(err)
 	}

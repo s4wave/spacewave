@@ -18,10 +18,13 @@ message Node {
   // Set only if height == 0.
   // Empty if ValueBlob is set.
   .block.BlockRef value_ref = 7;
-  // ValueBlob contains the value in-line as a Blob.
-  // ValueRefBlob indicates that the ValueRef is a Blob.
-  // If false, Get() will return the raw data of the block.
-  .blob.Blob value_blob = 8;
+  // ValueBlobPresence distinguishes an inline empty value blob from an external ValueRef.
+  oneof value_blob_presence {
+    // ValueBlob contains the value in-line as a Blob.
+    // ValueRefBlob indicates that the ValueRef is a Blob.
+    // If false, Get() will return the raw data of the block.
+    .blob.Blob value_blob = 8;
+  }
 
   // LeftChildRef contains the left child ref.
   // Set only if height != 0.

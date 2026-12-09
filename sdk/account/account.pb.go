@@ -1527,8 +1527,11 @@ func (x *PasskeyRegisterVerifyResponse) GetCredentialId() string {
 // ReplaceKeybindingOverrideSetRequest atomically applies an account layer replacement.
 type ReplaceKeybindingOverrideSetRequest struct {
 	unknownFields []byte
-	// ExpectedOverrideSet is the watched snapshot used to derive the replacement.
-	ExpectedOverrideSet *command.KeybindingOverrideSet `protobuf:"bytes,2,opt,name=expected_override_set,json=expectedOverrideSet,proto3" json:"expectedOverrideSet,omitempty"`
+	// ExpectedOverrideSetPresence distinguishes expecting empty overrides from an omitted CAS expectation.
+	//
+	// Types that are assignable to ExpectedOverrideSetPresence:
+	//	*ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet
+	ExpectedOverrideSetPresence isReplaceKeybindingOverrideSetRequest_ExpectedOverrideSetPresence `protobuf_oneof:"expected_override_set_presence"`
 	// OverrideSet is the complete replacement value.
 	OverrideSet *command.KeybindingOverrideSet `protobuf:"bytes,1,opt,name=override_set,json=overrideSet,proto3" json:"overrideSet,omitempty"`
 }
@@ -1539,8 +1542,15 @@ func (x *ReplaceKeybindingOverrideSetRequest) Reset() {
 
 func (*ReplaceKeybindingOverrideSetRequest) ProtoMessage() {}
 
+func (m *ReplaceKeybindingOverrideSetRequest) GetExpectedOverrideSetPresence() isReplaceKeybindingOverrideSetRequest_ExpectedOverrideSetPresence {
+	if m != nil {
+		return m.ExpectedOverrideSetPresence
+	}
+	return nil
+}
+
 func (x *ReplaceKeybindingOverrideSetRequest) GetExpectedOverrideSet() *command.KeybindingOverrideSet {
-	if x != nil {
+	if x, ok := x.GetExpectedOverrideSetPresence().(*ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet); ok {
 		return x.ExpectedOverrideSet
 	}
 	return nil
@@ -1551,6 +1561,18 @@ func (x *ReplaceKeybindingOverrideSetRequest) GetOverrideSet() *command.Keybindi
 		return x.OverrideSet
 	}
 	return nil
+}
+
+type isReplaceKeybindingOverrideSetRequest_ExpectedOverrideSetPresence interface {
+	isReplaceKeybindingOverrideSetRequest_ExpectedOverrideSetPresence()
+}
+
+type ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet struct {
+	// ExpectedOverrideSet is the watched snapshot used to derive the replacement.
+	ExpectedOverrideSet *command.KeybindingOverrideSet `protobuf:"bytes,2,opt,name=expected_override_set,json=expectedOverrideSet,proto3,oneof"`
+}
+
+func (*ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet) isReplaceKeybindingOverrideSetRequest_ExpectedOverrideSetPresence() {
 }
 
 type ReplaceKeybindingOverrideSetResponse struct {
@@ -2383,7 +2405,11 @@ func (m *ReplaceKeybindingOverrideSetRequest) CloneVT() *ReplaceKeybindingOverri
 		return (*ReplaceKeybindingOverrideSetRequest)(nil)
 	}
 	r := new(ReplaceKeybindingOverrideSetRequest)
-	r.ExpectedOverrideSet = protobuf_go_lite.CloneVTValue(m.ExpectedOverrideSet)
+	if m.ExpectedOverrideSetPresence != nil {
+		r.ExpectedOverrideSetPresence = m.ExpectedOverrideSetPresence.(interface {
+			CloneOneofVT() isReplaceKeybindingOverrideSetRequest_ExpectedOverrideSetPresence
+		}).CloneOneofVT()
+	}
 	r.OverrideSet = protobuf_go_lite.CloneVTValue(m.OverrideSet)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -2392,6 +2418,19 @@ func (m *ReplaceKeybindingOverrideSetRequest) CloneVT() *ReplaceKeybindingOverri
 }
 
 func (m *ReplaceKeybindingOverrideSetRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet) CloneVT() *ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet {
+	if m == nil {
+		return (*ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet)(nil)
+	}
+	r := new(ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet)
+	r.ExpectedOverrideSet = protobuf_go_lite.CloneVTValue(m.ExpectedOverrideSet)
+	return r
+}
+
+func (m *ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet) CloneOneofVT() isReplaceKeybindingOverrideSetRequest_ExpectedOverrideSetPresence {
 	return m.CloneVT()
 }
 
@@ -3517,10 +3556,19 @@ func (this *ReplaceKeybindingOverrideSetRequest) EqualVT(that *ReplaceKeybinding
 	} else if this == nil || that == nil {
 		return false
 	}
-	if !protobuf_go_lite.IsEqualVT(this.OverrideSet, that.OverrideSet) {
+	if this.ExpectedOverrideSetPresence == nil && that.ExpectedOverrideSetPresence != nil {
 		return false
+	} else if this.ExpectedOverrideSetPresence != nil {
+		if that.ExpectedOverrideSetPresence == nil {
+			return false
+		}
+		if !this.ExpectedOverrideSetPresence.(interface {
+			EqualVT(isReplaceKeybindingOverrideSetRequest_ExpectedOverrideSetPresence) bool
+		}).EqualVT(that.ExpectedOverrideSetPresence) {
+			return false
+		}
 	}
-	if !protobuf_go_lite.IsEqualVT(this.ExpectedOverrideSet, that.ExpectedOverrideSet) {
+	if !protobuf_go_lite.IsEqualVT(this.OverrideSet, that.OverrideSet) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -3532,6 +3580,23 @@ func (this *ReplaceKeybindingOverrideSetRequest) EqualMessageVT(thatMsg any) boo
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+func (this *ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet) EqualVT(thatIface isReplaceKeybindingOverrideSetRequest_ExpectedOverrideSetPresence) bool {
+	that, ok := thatIface.(*ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.ExpectedOverrideSet, that.ExpectedOverrideSet, func() *command.KeybindingOverrideSet { return &command.KeybindingOverrideSet{} }) {
+		return false
+	}
+	return true
 }
 
 func (this *ReplaceKeybindingOverrideSetResponse) EqualVT(that *ReplaceKeybindingOverrideSetResponse) bool {
@@ -6112,10 +6177,13 @@ func (x *ReplaceKeybindingOverrideSetRequest) MarshalProtoJSON(s *json.MarshalSt
 		s.WriteObjectField("overrideSet")
 		x.OverrideSet.MarshalProtoJSON(s.WithField("overrideSet"))
 	}
-	if x.ExpectedOverrideSet != nil || s.HasField("expectedOverrideSet") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("expectedOverrideSet")
-		x.ExpectedOverrideSet.MarshalProtoJSON(s.WithField("expectedOverrideSet"))
+	if x.ExpectedOverrideSetPresence != nil {
+		switch ov := x.ExpectedOverrideSetPresence.(type) {
+		case *ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("expectedOverrideSet")
+			ov.ExpectedOverrideSet.MarshalProtoJSON(s.WithField("expectedOverrideSet"))
+		}
 	}
 	s.WriteObjectEnd()
 }
@@ -6142,12 +6210,14 @@ func (x *ReplaceKeybindingOverrideSetRequest) UnmarshalProtoJSON(s *json.Unmarsh
 			x.OverrideSet = &command.KeybindingOverrideSet{}
 			x.OverrideSet.UnmarshalProtoJSON(s.WithField("override_set", true))
 		case "expected_override_set", "expectedOverrideSet":
+			ov := &ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet{}
+			x.ExpectedOverrideSetPresence = ov
 			if s.ReadNil() {
-				x.ExpectedOverrideSet = nil
+				ov.ExpectedOverrideSet = nil
 				return
 			}
-			x.ExpectedOverrideSet = &command.KeybindingOverrideSet{}
-			x.ExpectedOverrideSet.UnmarshalProtoJSON(s.WithField("expected_override_set", true))
+			ov.ExpectedOverrideSet = &command.KeybindingOverrideSet{}
+			ov.ExpectedOverrideSet.UnmarshalProtoJSON(s.WithField("expected_override_set", true))
 		}
 	})
 }
@@ -8335,15 +8405,14 @@ func (m *ReplaceKeybindingOverrideSetRequest) MarshalToSizedBufferVT(dAtA []byte
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.ExpectedOverrideSet != nil {
-		size, err := m.ExpectedOverrideSet.MarshalToSizedBufferVT(dAtA[:i])
+	if vtmsg, ok := m.ExpectedOverrideSetPresence.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
 			return 0, err
 		}
 		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
-		i--
-		dAtA[i] = 0x12
 	}
 	if m.OverrideSet != nil {
 		size, err := m.OverrideSet.MarshalToSizedBufferVT(dAtA[:i])
@@ -8354,6 +8423,30 @@ func (m *ReplaceKeybindingOverrideSetRequest) MarshalToSizedBufferVT(dAtA []byte
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
 		i--
 		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.ExpectedOverrideSet != nil {
+		size, err := m.ExpectedOverrideSet.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x12
 	}
 	return len(dAtA) - i, nil
 }
@@ -9035,11 +9128,25 @@ func (m *ReplaceKeybindingOverrideSetRequest) SizeVT() (n int) {
 		l = m.OverrideSet.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if vtmsg, ok := m.ExpectedOverrideSetPresence.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
 	if m.ExpectedOverrideSet != nil {
 		l = m.ExpectedOverrideSet.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
 	}
-	n += len(m.unknownFields)
 	return n
 }
 
@@ -10107,9 +10214,14 @@ func (x *ReplaceKeybindingOverrideSetRequest) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "override_set")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.OverrideSet)
 	}
-	if x.ExpectedOverrideSet != nil {
+	switch body := x.ExpectedOverrideSetPresence.(type) {
+	case *ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "expected_override_set")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ExpectedOverrideSet)
+		if body.ExpectedOverrideSet == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &command.KeybindingOverrideSet{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.ExpectedOverrideSet)
+		}
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -13267,11 +13379,16 @@ func (m *ReplaceKeybindingOverrideSetRequest) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.ExpectedOverrideSet == nil {
-				m.ExpectedOverrideSet = &command.KeybindingOverrideSet{}
-			}
-			if err := m.ExpectedOverrideSet.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.ExpectedOverrideSetPresence.(*ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet); ok {
+				if err := oneof.ExpectedOverrideSet.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &command.KeybindingOverrideSet{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.ExpectedOverrideSetPresence = &ReplaceKeybindingOverrideSetRequest_ExpectedOverrideSet{ExpectedOverrideSet: v}
 			}
 			iNdEx = postIndex
 		default:

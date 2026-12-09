@@ -154,8 +154,8 @@ func testRetainedRootWaits(t *testing.T) {
 	// install installs a head retaining roots.
 	install := func(b *Adapter, roots ...*RetainedRoot) error {
 		b.replay = &spaceReplay{a: b, stage: newReplayStage(b.pages), base: &InnerState{
-			HeadRef:       &bucket.ObjectRef{RootRef: absent("head")},
-			RetainedRoots: roots,
+			HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: absent("head")}},
+			RetainedRoots:   roots,
 		}}
 		return b.installHead(ctx)
 	}
@@ -410,7 +410,7 @@ func TestResetPayloadsHoldsLostPayload(t *testing.T) {
 	}
 	all := []*block.BlockRef{live, lost, served, gone}
 	w := putPayloads(ctx, t, a.pages, "World ", 1)[0]
-	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRef: &bucket.ObjectRef{RootRef: w}}, positions: []spacePosition{
+	a.replay = &spaceReplay{a: a, stage: newReplayStage(a.pages), base: &InnerState{HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: w}}}, positions: []spacePosition{
 		{payloads: []*block.BlockRef{live, lost}},
 		{payloads: []*block.BlockRef{served, gone}},
 	}}

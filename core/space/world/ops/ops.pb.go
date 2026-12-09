@@ -45,14 +45,20 @@ type SetSpaceSettingsOp struct {
 	// ObjectKey is the object key for the settings.
 	// If empty, ObjectKey defaults to "settings".
 	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
-	// Settings contains the space settings to set.
-	Settings *world.SpaceSettings `protobuf:"bytes,2,opt,name=settings,proto3" json:"settings,omitempty"`
+	// SettingsPresence distinguishes valid cleared space settings from an omitted payload.
+	//
+	// Types that are assignable to SettingsPresence:
+	//	*SetSpaceSettingsOp_Settings
+	SettingsPresence isSetSpaceSettingsOp_SettingsPresence `protobuf_oneof:"settings_presence"`
 	// Overwrite indicates to overwrite any existing object.
 	Overwrite bool `protobuf:"varint,3,opt,name=overwrite,proto3" json:"overwrite,omitempty"`
 	// Timestamp is the modification time.
 	Timestamp *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
-	// ExpectedKeybindingOverrides enables per-surface conflict detection for keybinding-only writes.
-	ExpectedKeybindingOverrides *command.KeybindingOverrideSet `protobuf:"bytes,5,opt,name=expected_keybinding_overrides,json=expectedKeybindingOverrides,proto3" json:"expectedKeybindingOverrides,omitempty"`
+	// ExpectedKeybindingOverridesPresence distinguishes expecting empty overrides from skipping keybinding CAS.
+	//
+	// Types that are assignable to ExpectedKeybindingOverridesPresence:
+	//	*SetSpaceSettingsOp_ExpectedKeybindingOverrides
+	ExpectedKeybindingOverridesPresence isSetSpaceSettingsOp_ExpectedKeybindingOverridesPresence `protobuf_oneof:"expected_keybinding_overrides_presence"`
 }
 
 func (x *SetSpaceSettingsOp) Reset() {
@@ -68,8 +74,15 @@ func (x *SetSpaceSettingsOp) GetObjectKey() string {
 	return ""
 }
 
+func (m *SetSpaceSettingsOp) GetSettingsPresence() isSetSpaceSettingsOp_SettingsPresence {
+	if m != nil {
+		return m.SettingsPresence
+	}
+	return nil
+}
+
 func (x *SetSpaceSettingsOp) GetSettings() *world.SpaceSettings {
-	if x != nil {
+	if x, ok := x.GetSettingsPresence().(*SetSpaceSettingsOp_Settings); ok {
 		return x.Settings
 	}
 	return nil
@@ -89,11 +102,41 @@ func (x *SetSpaceSettingsOp) GetTimestamp() *timestamppb.Timestamp {
 	return nil
 }
 
+func (m *SetSpaceSettingsOp) GetExpectedKeybindingOverridesPresence() isSetSpaceSettingsOp_ExpectedKeybindingOverridesPresence {
+	if m != nil {
+		return m.ExpectedKeybindingOverridesPresence
+	}
+	return nil
+}
+
 func (x *SetSpaceSettingsOp) GetExpectedKeybindingOverrides() *command.KeybindingOverrideSet {
-	if x != nil {
+	if x, ok := x.GetExpectedKeybindingOverridesPresence().(*SetSpaceSettingsOp_ExpectedKeybindingOverrides); ok {
 		return x.ExpectedKeybindingOverrides
 	}
 	return nil
+}
+
+type isSetSpaceSettingsOp_SettingsPresence interface {
+	isSetSpaceSettingsOp_SettingsPresence()
+}
+
+type SetSpaceSettingsOp_Settings struct {
+	// Settings contains the space settings to set.
+	Settings *world.SpaceSettings `protobuf:"bytes,2,opt,name=settings,proto3,oneof"`
+}
+
+func (*SetSpaceSettingsOp_Settings) isSetSpaceSettingsOp_SettingsPresence() {}
+
+type isSetSpaceSettingsOp_ExpectedKeybindingOverridesPresence interface {
+	isSetSpaceSettingsOp_ExpectedKeybindingOverridesPresence()
+}
+
+type SetSpaceSettingsOp_ExpectedKeybindingOverrides struct {
+	// ExpectedKeybindingOverrides enables per-surface conflict detection for keybinding-only writes.
+	ExpectedKeybindingOverrides *command.KeybindingOverrideSet `protobuf:"bytes,5,opt,name=expected_keybinding_overrides,json=expectedKeybindingOverrides,proto3,oneof"`
+}
+
+func (*SetSpaceSettingsOp_ExpectedKeybindingOverrides) isSetSpaceSettingsOp_ExpectedKeybindingOverridesPresence() {
 }
 
 // SetSpaceIndexPathOp changes the default object while preserving other settings.
@@ -458,9 +501,17 @@ func (m *SetSpaceSettingsOp) CloneVT() *SetSpaceSettingsOp {
 	r := new(SetSpaceSettingsOp)
 	r.ObjectKey = m.ObjectKey
 	r.Overwrite = m.Overwrite
-	r.Settings = protobuf_go_lite.CloneVTValue(m.Settings)
+	if m.SettingsPresence != nil {
+		r.SettingsPresence = m.SettingsPresence.(interface {
+			CloneOneofVT() isSetSpaceSettingsOp_SettingsPresence
+		}).CloneOneofVT()
+	}
 	r.Timestamp = protobuf_go_lite.CloneVTValue(m.Timestamp)
-	r.ExpectedKeybindingOverrides = protobuf_go_lite.CloneVTValue(m.ExpectedKeybindingOverrides)
+	if m.ExpectedKeybindingOverridesPresence != nil {
+		r.ExpectedKeybindingOverridesPresence = m.ExpectedKeybindingOverridesPresence.(interface {
+			CloneOneofVT() isSetSpaceSettingsOp_ExpectedKeybindingOverridesPresence
+		}).CloneOneofVT()
+	}
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -468,6 +519,32 @@ func (m *SetSpaceSettingsOp) CloneVT() *SetSpaceSettingsOp {
 }
 
 func (m *SetSpaceSettingsOp) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SetSpaceSettingsOp_Settings) CloneVT() *SetSpaceSettingsOp_Settings {
+	if m == nil {
+		return (*SetSpaceSettingsOp_Settings)(nil)
+	}
+	r := new(SetSpaceSettingsOp_Settings)
+	r.Settings = protobuf_go_lite.CloneVTValue(m.Settings)
+	return r
+}
+
+func (m *SetSpaceSettingsOp_Settings) CloneOneofVT() isSetSpaceSettingsOp_SettingsPresence {
+	return m.CloneVT()
+}
+
+func (m *SetSpaceSettingsOp_ExpectedKeybindingOverrides) CloneVT() *SetSpaceSettingsOp_ExpectedKeybindingOverrides {
+	if m == nil {
+		return (*SetSpaceSettingsOp_ExpectedKeybindingOverrides)(nil)
+	}
+	r := new(SetSpaceSettingsOp_ExpectedKeybindingOverrides)
+	r.ExpectedKeybindingOverrides = protobuf_go_lite.CloneVTValue(m.ExpectedKeybindingOverrides)
+	return r
+}
+
+func (m *SetSpaceSettingsOp_ExpectedKeybindingOverrides) CloneOneofVT() isSetSpaceSettingsOp_ExpectedKeybindingOverridesPresence {
 	return m.CloneVT()
 }
 
@@ -685,19 +762,37 @@ func (this *SetSpaceSettingsOp) EqualVT(that *SetSpaceSettingsOp) bool {
 	} else if this == nil || that == nil {
 		return false
 	}
-	if this.ObjectKey != that.ObjectKey {
+	if this.SettingsPresence == nil && that.SettingsPresence != nil {
 		return false
+	} else if this.SettingsPresence != nil {
+		if that.SettingsPresence == nil {
+			return false
+		}
+		if !this.SettingsPresence.(interface {
+			EqualVT(isSetSpaceSettingsOp_SettingsPresence) bool
+		}).EqualVT(that.SettingsPresence) {
+			return false
+		}
 	}
-	if !protobuf_go_lite.IsEqualVT(this.Settings, that.Settings) {
+	if this.ExpectedKeybindingOverridesPresence == nil && that.ExpectedKeybindingOverridesPresence != nil {
+		return false
+	} else if this.ExpectedKeybindingOverridesPresence != nil {
+		if that.ExpectedKeybindingOverridesPresence == nil {
+			return false
+		}
+		if !this.ExpectedKeybindingOverridesPresence.(interface {
+			EqualVT(isSetSpaceSettingsOp_ExpectedKeybindingOverridesPresence) bool
+		}).EqualVT(that.ExpectedKeybindingOverridesPresence) {
+			return false
+		}
+	}
+	if this.ObjectKey != that.ObjectKey {
 		return false
 	}
 	if this.Overwrite != that.Overwrite {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.Timestamp, that.Timestamp) {
-		return false
-	}
-	if !protobuf_go_lite.IsEqualVT(this.ExpectedKeybindingOverrides, that.ExpectedKeybindingOverrides) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -709,6 +804,40 @@ func (this *SetSpaceSettingsOp) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+func (this *SetSpaceSettingsOp_Settings) EqualVT(thatIface isSetSpaceSettingsOp_SettingsPresence) bool {
+	that, ok := thatIface.(*SetSpaceSettingsOp_Settings)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Settings, that.Settings, func() *world.SpaceSettings { return &world.SpaceSettings{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *SetSpaceSettingsOp_ExpectedKeybindingOverrides) EqualVT(thatIface isSetSpaceSettingsOp_ExpectedKeybindingOverridesPresence) bool {
+	that, ok := thatIface.(*SetSpaceSettingsOp_ExpectedKeybindingOverrides)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.ExpectedKeybindingOverrides, that.ExpectedKeybindingOverrides, func() *command.KeybindingOverrideSet { return &command.KeybindingOverrideSet{} }) {
+		return false
+	}
+	return true
 }
 
 func (this *SetSpaceIndexPathOp) EqualVT(that *SetSpaceIndexPathOp) bool {
@@ -1022,10 +1151,13 @@ func (x *SetSpaceSettingsOp) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("objectKey")
 		s.WriteString(x.ObjectKey)
 	}
-	if x.Settings != nil || s.HasField("settings") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("settings")
-		x.Settings.MarshalProtoJSON(s.WithField("settings"))
+	if x.SettingsPresence != nil {
+		switch ov := x.SettingsPresence.(type) {
+		case *SetSpaceSettingsOp_Settings:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("settings")
+			ov.Settings.MarshalProtoJSON(s.WithField("settings"))
+		}
 	}
 	if x.Overwrite || s.HasField("overwrite") {
 		s.WriteMoreIf(&wroteField)
@@ -1037,10 +1169,13 @@ func (x *SetSpaceSettingsOp) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("timestamp")
 		x.Timestamp.MarshalProtoJSON(s.WithField("timestamp"))
 	}
-	if x.ExpectedKeybindingOverrides != nil || s.HasField("expectedKeybindingOverrides") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("expectedKeybindingOverrides")
-		x.ExpectedKeybindingOverrides.MarshalProtoJSON(s.WithField("expectedKeybindingOverrides"))
+	if x.ExpectedKeybindingOverridesPresence != nil {
+		switch ov := x.ExpectedKeybindingOverridesPresence.(type) {
+		case *SetSpaceSettingsOp_ExpectedKeybindingOverrides:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("expectedKeybindingOverrides")
+			ov.ExpectedKeybindingOverrides.MarshalProtoJSON(s.WithField("expectedKeybindingOverrides"))
+		}
 	}
 	s.WriteObjectEnd()
 }
@@ -1063,12 +1198,14 @@ func (x *SetSpaceSettingsOp) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			s.AddField("object_key")
 			x.ObjectKey = s.ReadString()
 		case "settings":
+			ov := &SetSpaceSettingsOp_Settings{}
+			x.SettingsPresence = ov
 			if s.ReadNil() {
-				x.Settings = nil
+				ov.Settings = nil
 				return
 			}
-			x.Settings = &world.SpaceSettings{}
-			x.Settings.UnmarshalProtoJSON(s.WithField("settings", true))
+			ov.Settings = &world.SpaceSettings{}
+			ov.Settings.UnmarshalProtoJSON(s.WithField("settings", true))
 		case "overwrite":
 			s.AddField("overwrite")
 			x.Overwrite = s.ReadBool()
@@ -1080,12 +1217,14 @@ func (x *SetSpaceSettingsOp) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			x.Timestamp = &timestamppb.Timestamp{}
 			x.Timestamp.UnmarshalProtoJSON(s.WithField("timestamp", true))
 		case "expected_keybinding_overrides", "expectedKeybindingOverrides":
+			ov := &SetSpaceSettingsOp_ExpectedKeybindingOverrides{}
+			x.ExpectedKeybindingOverridesPresence = ov
 			if s.ReadNil() {
-				x.ExpectedKeybindingOverrides = nil
+				ov.ExpectedKeybindingOverrides = nil
 				return
 			}
-			x.ExpectedKeybindingOverrides = &command.KeybindingOverrideSet{}
-			x.ExpectedKeybindingOverrides.UnmarshalProtoJSON(s.WithField("expected_keybinding_overrides", true))
+			ov.ExpectedKeybindingOverrides = &command.KeybindingOverrideSet{}
+			ov.ExpectedKeybindingOverrides.UnmarshalProtoJSON(s.WithField("expected_keybinding_overrides", true))
 		}
 	})
 }
@@ -1772,15 +1911,23 @@ func (m *SetSpaceSettingsOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.ExpectedKeybindingOverrides != nil {
-		size, err := m.ExpectedKeybindingOverrides.MarshalToSizedBufferVT(dAtA[:i])
+	if vtmsg, ok := m.ExpectedKeybindingOverridesPresence.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
 			return 0, err
 		}
 		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
-		i--
-		dAtA[i] = 0x2a
+	}
+	if vtmsg, ok := m.SettingsPresence.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
 	}
 	if m.Timestamp != nil {
 		size, err := m.Timestamp.MarshalToSizedBufferVT(dAtA[:i])
@@ -1797,6 +1944,21 @@ func (m *SetSpaceSettingsOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i--
 		dAtA[i] = 0x18
 	}
+	if len(m.ObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ObjectKey)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SetSpaceSettingsOp_Settings) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SetSpaceSettingsOp_Settings) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
 	if m.Settings != nil {
 		size, err := m.Settings.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -1806,11 +1968,34 @@ func (m *SetSpaceSettingsOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
 		i--
 		dAtA[i] = 0x12
-	}
-	if len(m.ObjectKey) > 0 {
-		i = protobuf_go_lite.EncodeString(dAtA, i, m.ObjectKey)
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
 		i--
-		dAtA[i] = 0xa
+		dAtA[i] = 0x12
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SetSpaceSettingsOp_ExpectedKeybindingOverrides) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SetSpaceSettingsOp_ExpectedKeybindingOverrides) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.ExpectedKeybindingOverrides != nil {
+		size, err := m.ExpectedKeybindingOverrides.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x2a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x2a
 	}
 	return len(dAtA) - i, nil
 }
@@ -2351,20 +2536,48 @@ func (m *SetSpaceSettingsOp) SizeVT() (n int) {
 	var l int
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ObjectKey)
-	if m.Settings != nil {
-		l = m.Settings.SizeVT()
-		n += protobuf_go_lite.SizeMessage(1, l)
+	if vtmsg, ok := m.SettingsPresence.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
 	}
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Overwrite)
 	if m.Timestamp != nil {
 		l = m.Timestamp.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if vtmsg, ok := m.ExpectedKeybindingOverridesPresence.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SetSpaceSettingsOp_Settings) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Settings != nil {
+		l = m.Settings.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *SetSpaceSettingsOp_ExpectedKeybindingOverrides) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
 	if m.ExpectedKeybindingOverrides != nil {
 		l = m.ExpectedKeybindingOverrides.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
 	}
-	n += len(m.unknownFields)
 	return n
 }
 
@@ -2555,9 +2768,14 @@ func (x *SetSpaceSettingsOp) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "object_key")
 		protobuf_go_lite.TextWriteString(&sb, x.ObjectKey)
 	}
-	if x.Settings != nil {
+	switch body := x.SettingsPresence.(type) {
+	case *SetSpaceSettingsOp_Settings:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "settings")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Settings)
+		if body.Settings == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &world.SpaceSettings{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Settings)
+		}
 	}
 	if x.Overwrite != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "overwrite")
@@ -2567,9 +2785,14 @@ func (x *SetSpaceSettingsOp) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "timestamp")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Timestamp)
 	}
-	if x.ExpectedKeybindingOverrides != nil {
+	switch body := x.ExpectedKeybindingOverridesPresence.(type) {
+	case *SetSpaceSettingsOp_ExpectedKeybindingOverrides:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "expected_keybinding_overrides")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ExpectedKeybindingOverrides)
+		if body.ExpectedKeybindingOverrides == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &command.KeybindingOverrideSet{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.ExpectedKeybindingOverrides)
+		}
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2916,11 +3139,16 @@ func (m *SetSpaceSettingsOp) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.Settings == nil {
-				m.Settings = &world.SpaceSettings{}
-			}
-			if err := m.Settings.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.SettingsPresence.(*SetSpaceSettingsOp_Settings); ok {
+				if err := oneof.Settings.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &world.SpaceSettings{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.SettingsPresence = &SetSpaceSettingsOp_Settings{Settings: v}
 			}
 			iNdEx = postIndex
 		case 3:
@@ -2956,11 +3184,16 @@ func (m *SetSpaceSettingsOp) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.ExpectedKeybindingOverrides == nil {
-				m.ExpectedKeybindingOverrides = &command.KeybindingOverrideSet{}
-			}
-			if err := m.ExpectedKeybindingOverrides.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.ExpectedKeybindingOverridesPresence.(*SetSpaceSettingsOp_ExpectedKeybindingOverrides); ok {
+				if err := oneof.ExpectedKeybindingOverrides.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &command.KeybindingOverrideSet{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.ExpectedKeybindingOverridesPresence = &SetSpaceSettingsOp_ExpectedKeybindingOverrides{ExpectedKeybindingOverrides: v}
 			}
 			iNdEx = postIndex
 		default:

@@ -767,12 +767,6 @@ export interface SharedObjectHealth {
    */
   rejectedEdits?: SORejectedEdit[]
   /**
-   * CheckpointMismatch is set while the latest checkpoint this device could
-   * judge holds a state different from the one this device replayed through
-   * the operations it covers.
-   */
-  checkpointMismatch?: SOCheckpointMismatch
-  /**
    * UnorderedCount is the number of operations this device holds that the
    * appointed sequencer has not placed yet. It is zero under Merge.
    */
@@ -802,6 +796,14 @@ export interface SharedObjectHealth {
    * as an invite, a member change or a rejoin, waits until it is decided.
    */
   configChange?: SOConfigChangeState
+  /**
+   * CheckpointMismatchPresence distinguishes a height-0 mismatch from no mismatch.
+   *
+   * @generated from oneof sobject.SharedObjectHealth.checkpoint_mismatch_presence
+   */
+  checkpoint_mismatch_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: SOCheckpointMismatch; case: 'checkpointMismatch' }
 }
 
 export const SharedObjectHealth: MessageType<SharedObjectHealth> =
@@ -817,7 +819,14 @@ export const SharedObjectHealth: MessageType<SharedObjectHealth> =
       [7, 'sync_denied_peer_ids', 9, 1],
       [8, 'sync_recovery_peer_ids', 9, 1],
       [9, 'rejected_edits', 11, 1, SORejectedEdit.codec],
-      [10, 'checkpoint_mismatch', 11, 0, SOCheckpointMismatch.codec],
+      [
+        10,
+        'checkpoint_mismatch',
+        11,
+        0,
+        SOCheckpointMismatch.codec,
+        'checkpoint_mismatch_presence',
+      ],
       [11, 'unordered_count', 13],
       [12, 'sync_peers', 11, 1, SOSyncPeer.codec],
       [13, 'replay', 11, 0, SOReplayState.codec],
@@ -1915,17 +1924,20 @@ export interface SOCheckpointInner {
    */
   authors?: SOOperationPosition[]
   /**
-   * Sequence is the last position the checkpoint covers. Unset when it covers
-   * none.
-   */
-  sequence?: SOSequenceHead
-  /**
    * Outcomes are the outcomes of the operations this checkpoint newly covers.
    * A signer that sets Outcomes declares that the signer records the outcomes.
    * With Outcomes unset, an admission covered by the checkpoint learns no
    * outcome from the checkpoint.
    */
   outcomes?: SOCheckpointOutcomes
+  /**
+   * SequencePresence distinguishes an explicitly supplied zero sequence head from an unset one.
+   *
+   * @generated from oneof sobject.SOCheckpointInner.sequence_presence
+   */
+  sequence_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: SOSequenceHead; case: 'sequence' }
 }
 
 export const SOCheckpointInner: MessageType<SOCheckpointInner> =
@@ -1940,7 +1952,7 @@ export const SOCheckpointInner: MessageType<SOCheckpointInner> =
       [7, 'replay_version', 13],
       [8, 'key_epoch', 4],
       [9, 'authors', 11, 1, SOOperationPosition.codec],
-      [10, 'sequence', 11, 0, SOSequenceHead.codec],
+      [10, 'sequence', 11, 0, SOSequenceHead.codec, 'sequence_presence'],
       [11, 'outcomes', 11, 0, SOCheckpointOutcomes.codec],
     ],
   )
@@ -1957,14 +1969,6 @@ export interface SOCheckpointOutcomes {
    */
   refused?: SOOperationPosition[]
   /**
-   * PrevAuthors are the Authors of the previous checkpoint, where the
-   * operations this checkpoint newly covers start, so a device that never
-   * installed the previous one can decide them. Unset on a checkpoint signed
-   * before the field existed, whose previous heads are unknown. Set with no
-   * authors when the previous checkpoint covered none, as genesis.
-   */
-  prevAuthors?: SOCheckpointAuthors
-  /**
    * Carried are the outcomes earlier checkpoints recorded for each author
    * that has not acknowledged them, sorted by peer_id, so a device that
    * missed those checkpoints can decide its operations they covered. An
@@ -1973,6 +1977,14 @@ export interface SOCheckpointOutcomes {
    * nothing below prev_authors, or its signer recorded no carried outcomes.
    */
   carried?: SOCheckpointCarried[]
+  /**
+   * PrevAuthorsPresence distinguishes a recorded empty genesis span from an omitted field.
+   *
+   * @generated from oneof sobject.SOCheckpointOutcomes.prev_authors_presence
+   */
+  prev_authors_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: SOCheckpointAuthors; case: 'prevAuthors' }
 }
 
 export const SOCheckpointOutcomes: MessageType<SOCheckpointOutcomes> =
@@ -1980,7 +1992,14 @@ export const SOCheckpointOutcomes: MessageType<SOCheckpointOutcomes> =
     'sobject.SOCheckpointOutcomes',
     () => [
       [1, 'refused', 11, 1, SOOperationPosition.codec],
-      [2, 'prev_authors', 11, 0, SOCheckpointAuthors.codec],
+      [
+        2,
+        'prev_authors',
+        11,
+        0,
+        SOCheckpointAuthors.codec,
+        'prev_authors_presence',
+      ],
       [3, 'carried', 11, 1, SOCheckpointCarried.codec],
     ],
   )

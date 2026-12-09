@@ -88,7 +88,7 @@ func TestReleaseMetadataRoutineWakesMountOnEmptySpace(t *testing.T) {
 func encodeTestRootPointer(t *testing.T, spaceID string) []byte {
 	// Encode an empty World checkpoint and its CDN root pointer.
 	t.Helper()
-	state, err := (&space_world.InnerState{HeadRef: &bucket.ObjectRef{}}).MarshalVT()
+	state, err := (&space_world.InnerState{HeadRefPresence: &space_world.InnerState_HeadRef{HeadRef: &bucket.ObjectRef{}}}).MarshalVT()
 	if err != nil {
 		t.Fatal(err)
 	}

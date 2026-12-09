@@ -324,7 +324,7 @@ func TestRecoveryEvidence(t *testing.T) {
 					if err := cursor.UnmarshalVT(data); err != nil {
 						t.Fatal(err)
 					}
-					cursor.Base.HeadRef = source.GetWorlds()[1].GetRef()
+					cursor.Base.HeadRefPresence = &space_world.InnerState_HeadRef{HeadRef: source.GetWorlds()[1].GetRef()}
 					data, err = cursor.MarshalVT()
 					if err != nil {
 						t.Fatal(err)
@@ -341,8 +341,8 @@ func TestRecoveryEvidence(t *testing.T) {
 					if err := cursor.UnmarshalVT(data); err != nil {
 						t.Fatal(err)
 					}
-					cursor.Base.HeadRef = source.GetWorlds()[3].GetRef()
-					cursor.Head.HeadRef = source.GetWorlds()[3].GetRef()
+					cursor.Base.HeadRefPresence = &space_world.InnerState_HeadRef{HeadRef: source.GetWorlds()[3].GetRef()}
+					cursor.Head.HeadRefPresence = &space_world.InnerState_HeadRef{HeadRef: source.GetWorlds()[3].GetRef()}
 					cursor.Outcomes[0].World = source.GetWorlds()[3].GetRef().GetRootRef()
 					data, err = cursor.MarshalVT()
 					if err != nil {

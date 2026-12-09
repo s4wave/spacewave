@@ -12,6 +12,8 @@ import { cn } from '@s4wave/web/style/utils.js'
 import type { FlowgraphEditor } from './useFlowgraphEditor.js'
 import type { Selection } from './flowgraphCanvasState.js'
 import {
+  nodeRequirements,
+  nodeStep,
   requirementsText,
   type FlowgraphGraph,
   type GraphCable,
@@ -160,11 +162,11 @@ function NodeDetails({
   onNavigate: (keys: string[]) => void
   onSelect: (selection: Selection) => void
 }) {
-  const step = node.node.step
+  const step = nodeStep(node.node)
   const composite = step?.compositeFlowgraphKey
   const objectKey = node.node.objectKey
   const status = bindingStatus(node.binding?.state ?? null)
-  const req = node.node.requirements
+  const req = nodeRequirements(node.node)
   const cables = graph.cables.filter(
     (c) => c.from.nodeId === node.id || c.to.nodeId === node.id,
   )

@@ -728,7 +728,7 @@ func seedProviderReplicaPayload(ctx context.Context, t *testing.T, fixture *Prov
 	if err := ws.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	state, err := (&space_world.InnerState{HeadRef: &bucket.ObjectRef{RootRef: ws.GetRootRef(), TransformConf: conf}}).MarshalVT()
+	state, err := (&space_world.InnerState{HeadRefPresence: &space_world.InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: ws.GetRootRef(), TransformConf: conf}}}).MarshalVT()
 	if err != nil {
 		t.Fatal(err)
 	}

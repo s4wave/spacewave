@@ -4477,10 +4477,13 @@ export interface PublicationBatch {
    */
   control?: SOControlMessage[]
   /**
-   * Deps describes the blocks the work references. Unset means unknown,
-   * which waits until the publication pass derives it.
+   * DepsPresence distinguishes a known zero upload fence from unknown dependencies.
+   *
+   * @generated from oneof provider.spacewave.api.PublicationBatch.deps_presence
    */
-  deps?: PublicationDeps
+  deps_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: PublicationDeps; case: 'deps' }
 }
 
 export const PublicationBatch: MessageType<PublicationBatch> =
@@ -4490,7 +4493,7 @@ export const PublicationBatch: MessageType<PublicationBatch> =
       [1, 'id', 4],
       [2, 'operations', 11, 1, SOOperation.codec],
       [3, 'control', 11, 1, SOControlMessage.codec],
-      [4, 'deps', 11, 0, PublicationDeps.codec],
+      [4, 'deps', 11, 0, PublicationDeps.codec, 'deps_presence'],
     ],
   )
 
@@ -4510,9 +4513,13 @@ export interface PublicationCheckpoint {
    */
   checkpoint?: SOCheckpoint
   /**
-   * Deps describes the blocks the checkpoint references. Unset means unknown.
+   * DepsPresence distinguishes a known zero upload fence from unknown dependencies.
+   *
+   * @generated from oneof provider.spacewave.api.PublicationCheckpoint.deps_presence
    */
-  deps?: PublicationDeps
+  deps_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: PublicationDeps; case: 'deps' }
 }
 
 export const PublicationCheckpoint: MessageType<PublicationCheckpoint> =
@@ -4521,7 +4528,7 @@ export const PublicationCheckpoint: MessageType<PublicationCheckpoint> =
     () => [
       [1, 'id', 4],
       [2, 'checkpoint', 11, 0, SOCheckpoint.codec],
-      [3, 'deps', 11, 0, PublicationDeps.codec],
+      [3, 'deps', 11, 0, PublicationDeps.codec, 'deps_presence'],
     ],
   )
 
@@ -6854,13 +6861,17 @@ export interface PostConfigStateRequest {
    */
   invites?: SOInvite[]
   /**
-   * KeyEpoch is the key epoch to store alongside the config change.
-   */
-  keyEpoch?: SOKeyEpoch
-  /**
    * RecoveryEnvelopes is the full stored envelope set after this mutation.
    */
   recoveryEnvelopes?: SOEntityRecoveryEnvelope[]
+  /**
+   * KeyEpochPresence distinguishes an epoch-0 key epoch from an omitted one.
+   *
+   * @generated from oneof provider.spacewave.api.PostConfigStateRequest.key_epoch_presence
+   */
+  key_epoch_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: SOKeyEpoch; case: 'keyEpoch' }
 }
 
 export const PostConfigStateRequest: MessageType<PostConfigStateRequest> =
@@ -6869,7 +6880,7 @@ export const PostConfigStateRequest: MessageType<PostConfigStateRequest> =
     () => [
       [1, 'config_change', 12],
       [2, 'invites', 11, 1, SOInvite.codec],
-      [3, 'key_epoch', 11, 0, SOKeyEpoch.codec],
+      [3, 'key_epoch', 11, 0, SOKeyEpoch.codec, 'key_epoch_presence'],
       [4, 'recovery_envelopes', 11, 1, SOEntityRecoveryEnvelope.codec],
     ],
   )

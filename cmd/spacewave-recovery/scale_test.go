@@ -316,7 +316,7 @@ func makeScaleCapture(t *testing.T, dir string, size, bodyBytes int) (*recovery.
 				value.ChunkIndex.Chunks = append(value.ChunkIndex.Chunks, blob.NewChunk(ref, uint64(len(data)), uint64(start))) //nolint:gosec // positive.
 			}
 		}
-		return &bucket.ObjectRef{RootRef: put(&kvtx_block.KeyValueStore{ImplType: kvtx_block.KVImplType_KV_IMPL_TYPE_IAVL, IavlRoot: &iavl.Node{Key: []byte("item"), Size: 1, ValueBlob: value}})}
+		return &bucket.ObjectRef{RootRef: put(&kvtx_block.KeyValueStore{ImplType: kvtx_block.KVImplType_KV_IMPL_TYPE_IAVL, IavlRoot: &iavl.Node{Key: []byte("item"), Size: 1, ValueBlobPresence: &iavl.Node_ValueBlob{ValueBlob: value}}})}
 	}
 
 	// Write the first version of every object, then replace each once.

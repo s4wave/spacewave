@@ -1688,7 +1688,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/provider/spacewave/api": {
-          "hash": "83b10d31713499240c33e84a61c186eff61af1b0ad295a0f94d0027c8f24ae29",
+          "hash": "814ce026ca940138cfedf9d8aa9e2a225cfa9b17954dc8cae92f6fcda12e3848",
           "generatedFiles": [
             "core/provider/spacewave/api/api.pb.go",
             "core/provider/spacewave/api/api.pb.ts",
@@ -1787,7 +1787,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/release": {
-          "hash": "1bf1f1a7f34d2c67f59fecd8173774e00c35e2ef01443b059b61c37926b1b90b",
+          "hash": "0a23ffee4cbe4efed2bea41cbb5fe396fb56032aeed63924ba1c3c8240b382fc",
           "generatedFiles": [
             "core/release/release.pb.go",
             "core/release/release.pb.ts"
@@ -1867,7 +1867,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/sobject": {
-          "hash": "adff512ddcab476818e719f60061218bfdc4e668e3924c7ae06ec737c213435e",
+          "hash": "c2b9e75d22265c6520dda2367a2d70cee8c797156b7310f95466b7eab1bbfec4",
           "generatedFiles": [
             "core/sobject/sobject.pb.go",
             "core/sobject/sobject.pb.ts"
@@ -1969,7 +1969,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/space/world": {
-          "hash": "95c824c91de1c6f88c70adc4dcf670d93a937481c104314bb02f1cf35c22baea",
+          "hash": "eed65b2e514ea56151e814eba0900024ca3660687721d724b3e3944e2c43b1a0",
           "generatedFiles": [
             "core/space/world/world.pb.go",
             "core/space/world/world.pb.ts",
@@ -1991,7 +1991,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/space/world/ops": {
-          "hash": "441b20501f4d81f07c8dd85b3a25878d8d9c1b3de29ea28aec939230dd4d4a20",
+          "hash": "94e0dbd8022c3b91a7c2b3e0feb37b5cb4256bfe1e8f3b4e0b9da296e97f78d9",
           "generatedFiles": [
             "core/space/world/ops/ops.pb.go",
             "core/space/world/ops/ops.pb.ts",
@@ -2629,7 +2629,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/kvtx/block/iavl": {
-          "hash": "4c7445086d9675f29c57d05306cd4ba12b53d17f01a4efe813f54df176d9ec9a",
+          "hash": "303168925454a297505dde6de228d526efdc8841fd230e958da5a5a58bbd5fc0",
           "generatedFiles": [
             "db/kvtx/block/iavl/iavl.pb.go",
             "db/kvtx/block/iavl/iavl.pb.ts"
@@ -2639,7 +2639,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/kvtx/block/okra": {
-          "hash": "04a2fb034eeac75a3db2ee7b3398f1cc74c7fb4c2f4c6ec01cf0c03bfd7b97d0",
+          "hash": "a76706b10bb956727803f1ff290ba310d552d7766a117912efa52bf4066dfff6",
           "generatedFiles": [
             "db/kvtx/block/okra/okra.pb.go",
             "db/kvtx/block/okra/okra.pb.ts"
@@ -4267,7 +4267,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/account": {
-          "hash": "85ac1fe04628531659be23ac89b793dc462ad5132b9d54bb4d64a2050987550c",
+          "hash": "269a1bc23f2359c24217d4e395ad0a10f0680602f3d52f7dbdb1aa79613e6c1e",
           "generatedFiles": [
             "sdk/account/account.pb.go",
             "sdk/account/account.pb.ts",
@@ -4568,7 +4568,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/flowgraph": {
-          "hash": "d73ee96b4960f8d52054c4ae7b662f09c0fa4538649b062364886642639bc93e",
+          "hash": "f4d9536b28c83b502ec27937a37d3aab9fc4e9eb957e1665027fa1b6610fe8ae",
           "generatedFiles": [
             "sdk/flowgraph/flowgraph.pb.go",
             "sdk/flowgraph/flowgraph.pb.ts",
@@ -5223,7 +5223,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/vm": {
-          "hash": "89ffa8d9553d71663118452b8aab17929c7ed87cd5f379a736f3e184a4d576b8",
+          "hash": "ac3cdcc37643dec8cd2c4ddaad6f89844180591c489bb522ebf6b4f9a830cd87",
           "generatedFiles": [
             "sdk/vm/v86-wizard.pb.go",
             "sdk/vm/v86-wizard.pb.ts",
@@ -5249,7 +5249,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/world": {
-          "hash": "fca43e3924fe1b96a30e2cab95fd1e5cf0e5d44515e64401b18fd84759a3a802",
+          "hash": "5860ec40fa4367f50bd575965e47813745865be9fb4445aea8a9f3305f9fbfe7",
           "generatedFiles": [
             "sdk/world/world.pb.go",
             "sdk/world/world.pb.ts",
@@ -5409,7 +5409,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/sobject": {
-          "hash": "adff512ddcab476818e719f60061218bfdc4e668e3924c7ae06ec737c213435e",
+          "hash": "c2b9e75d22265c6520dda2367a2d70cee8c797156b7310f95466b7eab1bbfec4",
           "generatedFiles": [
             "core/sobject/sobject_pb2.py",
             "core/sobject/sobject_pb2.pyi"

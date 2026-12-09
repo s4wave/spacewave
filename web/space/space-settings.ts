@@ -61,10 +61,13 @@ export async function applySpaceKeybindingOverrides(
   }
   const op: SetSpaceSettingsOp = {
     objectKey: SPACE_SETTINGS_OBJECT_KEY,
-    settings,
+    settings_presence: { case: 'settings', value: settings },
     overwrite: true,
     timestamp: new Date(),
-    expectedKeybindingOverrides: expectedOverrideSet,
+    expected_keybinding_overrides_presence: {
+      case: 'expectedKeybindingOverrides',
+      value: expectedOverrideSet,
+    },
   }
   const opData = SetSpaceSettingsOp.toBinary(op)
   if (abortSignal) {

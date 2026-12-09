@@ -29,9 +29,18 @@ describe('Scene', () => {
     const scene = new Scene()
     const full = new Uint8Array(16).fill(9)
     scene.apply({
-      screen: { width: 10, height: 10, scale: 2, background: 0x112233ff },
-      layers: { layers: [layer(5, 2, 2)] },
-      roots: { roots: [{ id: 1, x: 3, y: 4 }] },
+      screen_patch: {
+        case: 'screen',
+        value: { width: 10, height: 10, scale: 2, background: 0x112233ff },
+      },
+      layers_patch: {
+        case: 'layers',
+        value: { layers: [layer(5, 2, 2)] },
+      },
+      roots_patch: {
+        case: 'roots',
+        value: { roots: [{ id: 1, x: 3, y: 4 }] },
+      },
       patches: [{ layer: 5, x: 0, y: 0, width: 2, height: 2, rgba: full }],
     })
     const [first] = scene.drawList()
@@ -40,7 +49,12 @@ describe('Scene', () => {
     expect(takeDirty(first!.texture)).toBeNull()
 
     // Move the root: the texture and its pixels stay, nothing is dirty.
-    scene.apply({ roots: { roots: [{ id: 1, x: 7, y: 1 }] } })
+    scene.apply({
+      roots_patch: {
+        case: 'roots',
+        value: { roots: [{ id: 1, x: 7, y: 1 }] },
+      },
+    })
     const [moved] = scene.drawList()
     expect(moved).toMatchObject({ x: 7, y: 1 })
     expect(moved!.texture).toBe(first!.texture)
@@ -72,19 +86,30 @@ describe('Scene', () => {
     const one = { ...layer(1, 2, 2), root: 1 }
     const two = { ...layer(2, 2, 2), root: 2 }
     scene.apply({
-      screen: { width: 40, height: 30, scale: 2 },
-      layers: { layers: [one, two] },
-      roots: {
-        roots: [
-          { id: 1, x: 4, y: 6 },
-          { id: 2, x: 20, y: 20 },
-        ],
+      screen_patch: {
+        case: 'screen',
+        value: { width: 40, height: 30, scale: 2 },
+      },
+      layers_patch: { case: 'layers', value: { layers: [one, two] } },
+      roots_patch: {
+        case: 'roots',
+        value: {
+          roots: [
+            { id: 1, x: 4, y: 6 },
+            { id: 2, x: 20, y: 20 },
+          ],
+        },
       },
     })
     const at = (id: number) => scene.drawList().find((l) => l.id === id)
     expect(scene.point(0, 0)).toBe(false)
     scene.apply({
-      grab: { move: { root: 1, pressX: 10, pressY: 10, x: 4, y: 6, minY: 5 } },
+      grab_patch: {
+        case: 'grab',
+        value: {
+          move: { root: 1, pressX: 10, pressY: 10, x: 4, y: 6, minY: 5 },
+        },
+      },
     })
 
     // Moving the pointer, in screen pixels, moves root 1 by its travel in
@@ -99,11 +124,22 @@ describe('Scene', () => {
     expect(at(1)).toMatchObject({ x: -6, y: 5 })
 
     // Roots that trail the pointer do not pull it back.
-    scene.apply({ roots: { roots: [{ id: 1, x: 7, y: 7 }] } })
+    scene.apply({
+      roots_patch: {
+        case: 'roots',
+        value: { roots: [{ id: 1, x: 7, y: 7 }] },
+      },
+    })
     expect(at(1)).toMatchObject({ x: -6, y: 5 })
 
     // When the grab ends, the roots place root 1 again.
-    scene.apply({ grab: {}, roots: { roots: [{ id: 1, x: -6, y: 5 }] } })
+    scene.apply({
+      grab_patch: { case: 'grab', value: {} },
+      roots_patch: {
+        case: 'roots',
+        value: { roots: [{ id: 1, x: -6, y: 5 }] },
+      },
+    })
     expect(scene.point(100, 100)).toBe(false)
     expect(at(1)).toMatchObject({ x: -6, y: 5 })
   })
@@ -112,12 +148,17 @@ describe('Scene', () => {
     // Show two layers, then list only the second, resized.
     const scene = new Scene()
     scene.apply({
-      layers: { layers: [layer(1, 2, 2), layer(2, 2, 2)] },
-      roots: { roots: [{ id: 1 }] },
+      layers_patch: {
+        case: 'layers',
+        value: { layers: [layer(1, 2, 2), layer(2, 2, 2)] },
+      },
+      roots_patch: { case: 'roots', value: { roots: [{ id: 1 }] } },
     })
     const before = scene.drawList()[1]!.texture
     takeDirty(before)
-    scene.apply({ layers: { layers: [layer(2, 3, 1)] } })
+    scene.apply({
+      layers_patch: { case: 'layers', value: { layers: [layer(2, 3, 1)] } },
+    })
 
     // The second layer remains with a new, wholly dirty texture.
     const after = scene.drawList()
@@ -133,8 +174,8 @@ describe('Scene', () => {
   it('ignores a patch outside its texture', () => {
     const scene = new Scene()
     scene.apply({
-      layers: { layers: [layer(1, 2, 2)] },
-      roots: { roots: [{ id: 1 }] },
+      layers_patch: { case: 'layers', value: { layers: [layer(1, 2, 2)] } },
+      roots_patch: { case: 'roots', value: { roots: [{ id: 1 }] } },
       patches: [
         {
           layer: 1,
@@ -168,33 +209,45 @@ describe('Scene', () => {
     }
     const scene = new Scene(paint)
     scene.apply({
-      screen: { width: 100, height: 100, scale: 1 },
-      layers: { layers: [layer(1, 20, 10)] },
-      roots: { roots: [{ id: 1, x: 5, y: 30 }] },
-      frames: {
-        frames: [
-          {
-            root: 1,
-            title: 'foot',
-            active: true,
-            x: 0,
-            y: -4,
-            width: 20,
-            height: 14,
-            titleHeight: 4,
-            border: 2,
-            minY: 6,
-            buttons: [
-              {
-                kind: WasiVmSceneFrameButtonKind.CLOSE,
-                x: 16,
-                y: -4,
-                width: 4,
-                height: 4,
-              },
-            ],
-          },
-        ],
+      screen_patch: {
+        case: 'screen',
+        value: { width: 100, height: 100, scale: 1 },
+      },
+      layers_patch: {
+        case: 'layers',
+        value: { layers: [layer(1, 20, 10)] },
+      },
+      roots_patch: {
+        case: 'roots',
+        value: { roots: [{ id: 1, x: 5, y: 30 }] },
+      },
+      frames_patch: {
+        case: 'frames',
+        value: {
+          frames: [
+            {
+              root: 1,
+              title: 'foot',
+              active: true,
+              x: 0,
+              y: -4,
+              width: 20,
+              height: 14,
+              titleHeight: 4,
+              border: 2,
+              minY: 6,
+              buttons: [
+                {
+                  kind: WasiVmSceneFrameButtonKind.CLOSE,
+                  x: 16,
+                  y: -4,
+                  width: 4,
+                  height: 4,
+                },
+              ],
+            },
+          ],
+        },
       },
     })
 
@@ -243,9 +296,16 @@ describe('Scene', () => {
     // After the release the move holds until the roots show where the
     // window went, and the title bar is not painted again.
     scene.release()
-    scene.apply({ layers: { layers: [layer(1, 20, 10)] } })
+    scene.apply({
+      layers_patch: { case: 'layers', value: { layers: [layer(1, 20, 10)] } },
+    })
     expect(scene.drawList()[2]).toMatchObject({ x: 15, y: 6 })
-    scene.apply({ roots: { roots: [{ id: 1, x: 15, y: 6 }] } })
+    scene.apply({
+      roots_patch: {
+        case: 'roots',
+        value: { roots: [{ id: 1, x: 15, y: 6 }] },
+      },
+    })
     expect(scene.point(50, 50)).toBe(false)
     expect(scene.drawList()[2]).toMatchObject({ x: 15, y: 6 })
     expect(paints).toBe(1)

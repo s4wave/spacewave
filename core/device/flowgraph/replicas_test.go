@@ -73,7 +73,7 @@ func TestRequirementReplicas(t *testing.T) {
 		}
 		node := requirementNode(250, "docker", map[string]string{"pool": "replicas"})
 		node.TypeId = s4wave_flowgraph.RemoteShellNodeTypeID
-		node.Requirements.Replicas = 2
+		node.GetRequirements().Replicas = 2
 		nodes["race"] = node
 		_, err := s4wave_flowgraph.UpdateFlowgraph(ctx, tx, testFlowgraphKey, &s4wave_flowgraph.UpdateFlowgraphRequest{SetNodes: nodes, SetPlacements: placements})
 		return err
@@ -160,7 +160,7 @@ func TestRequirementReplicas(t *testing.T) {
 
 	// Reducing only the count preserves the oldest copy and releases the newer grant.
 	node := initial.GetState().GetNodes()["race"].CloneVT()
-	node.Requirements.Replicas = 1
+	node.GetRequirements().Replicas = 1
 	updateRequirements(t, ctx, engine, &s4wave_flowgraph.UpdateFlowgraphRequest{SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{"race": node}})
 	reduced := waitRequirementPlacement(t, ctx, engine, func(snapshot *s4wave_flowgraph.FlowgraphSnapshot) bool {
 		return len(snapshot.GetPlacements()["race"].GetCopies()) == 1
@@ -176,7 +176,7 @@ func TestRequirementReplicas(t *testing.T) {
 	}
 
 	// Restore the second copy before expiring one holder while the third Device waits.
-	node.Requirements.Replicas = 2
+	node.GetRequirements().Replicas = 2
 	updateRequirements(t, ctx, engine, &s4wave_flowgraph.UpdateFlowgraphRequest{SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{"race": node}})
 	restored := waitRequirementPlacement(t, ctx, engine, func(snapshot *s4wave_flowgraph.FlowgraphSnapshot) bool {
 		return len(snapshot.GetPlacements()["race"].GetCopies()) == 2

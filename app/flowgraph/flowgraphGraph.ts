@@ -5,8 +5,26 @@ import {
   type FlowgraphNode,
   type FlowgraphPlacement,
   type FlowgraphPort,
+  type FlowgraphRequirements,
   type FlowgraphSnapshot,
+  type FlowgraphStep,
 } from '@s4wave/sdk/flowgraph/flowgraph.pb.js'
+
+// nodeStep returns a node's Step payload when present.
+export function nodeStep(node: FlowgraphNode): FlowgraphStep | undefined {
+  return node.step_presence?.case === 'step'
+    ? node.step_presence.value
+    : undefined
+}
+
+// nodeRequirements returns a node's placement requirements when present.
+export function nodeRequirements(
+  node: FlowgraphNode,
+): FlowgraphRequirements | undefined {
+  return node.requirements_presence?.case === 'requirements'
+    ? node.requirements_presence.value
+    : undefined
+}
 
 // GraphNodeKind is the role a node plays on the patch bay. It picks the
 // node's header color and label.
@@ -213,8 +231,9 @@ function ensurePort(ports: GraphPort[], name: string): GraphPort {
 
 // nodeKind classifies a node by its Step and node type.
 function nodeKind(node: FlowgraphNode): GraphNodeKind {
-  if (node.step?.compositeFlowgraphKey) return 'composite'
-  if (node.step) return 'step'
+  const step = nodeStep(node)
+  if (step?.compositeFlowgraphKey) return 'composite'
+  if (step) return 'step'
   if (node.typeId === 'event-source') return 'source'
   if (node.typeId === 'object-sink') return 'sink'
   return 'standing'
@@ -243,7 +262,7 @@ function nodeRows(
   copies: FlowgraphPlacement[],
 ): GraphRow[] {
   const rows: GraphRow[] = []
-  const composite = node.step?.compositeFlowgraphKey
+  const composite = nodeStep(node)?.compositeFlowgraphKey
   if (composite) rows.push({ kind: 'subgraph', key: composite })
   if (node.objectKey) {
     rows.push({
@@ -254,7 +273,7 @@ function nodeRows(
     })
   }
   if (copies.length > 0) rows.push({ kind: 'placement', copies })
-  const req = node.requirements
+  const req = nodeRequirements(node)
   if (req && copies.length === 0) {
     rows.push({ kind: 'requires', text: requirementsText(req) })
   }
@@ -262,9 +281,7 @@ function nodeRows(
 }
 
 // requirementsText summarizes a requirement-placed node's needs.
-export function requirementsText(
-  req: NonNullable<FlowgraphNode['requirements']>,
-): string {
+export function requirementsText(req: FlowgraphRequirements): string {
   const parts = [`${req.replicas || 1}×`]
   if (req.runtimeBackend) parts.push(req.runtimeBackend)
   for (const [k, v] of Object.entries(req.matchLabels ?? {})) {

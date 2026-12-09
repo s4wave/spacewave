@@ -924,7 +924,7 @@ func TestAccountFrontProverProvesWorld(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	account, so, head, _, _ := mountSeededReplicaSource(ctx, t)
-	cursor := &space_world.ReplayCursor{Base: &space_world.InnerState{HeadRef: head}}
+	cursor := &space_world.ReplayCursor{Base: &space_world.InnerState{HeadRefPresence: &space_world.InnerState_HeadRef{HeadRef: head}}}
 	writeSoCursor(ctx, t, so, cursor)
 
 	// Open the prover and read the World root.

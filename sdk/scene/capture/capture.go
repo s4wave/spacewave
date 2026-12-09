@@ -106,7 +106,7 @@ func (c *Capture) Graph() (*s4wave_flowgraph.UpdateFlowgraphRequest, error) {
 			return nil, err
 		}
 		if i == 0 {
-			node.Step.Target.Inputs = []*forge_target.Input{{
+			node.GetStep().Target.Inputs = []*forge_target.Input{{
 				Name:        s.input,
 				InputType:   forge_target.InputType_InputType_WORLD_OBJECT,
 				WorldObject: &forge_target.InputWorldObject{ObjectKey: c.SourceKey},
@@ -142,12 +142,12 @@ func (c *Capture) step(conf *forge_lib_docker.Config, output, input string, link
 	}
 	node := &s4wave_flowgraph.FlowgraphNode{
 		TypeId: s4wave_flowgraph.StepNodeTypeID,
-		Step: &s4wave_flowgraph.FlowgraphStep{Target: &forge_target.Target{
+		StepPresence: &s4wave_flowgraph.FlowgraphNode_Step{Step: &s4wave_flowgraph.FlowgraphStep{Target: &forge_target.Target{
 			Outputs: []*forge_target.Output{{Name: output, OutputType: forge_target.OutputType_OutputType_EXEC, ExecOutput: output}},
 			Exec: &forge_target.Exec{
 				Controller: &configset_proto.ControllerConfig{Id: forge_lib_docker.ControllerID, Rev: 1, Config: data},
 			},
-		}},
+		}}},
 		Ports: []*s4wave_flowgraph.FlowgraphPort{port(output, s4wave_flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT)},
 	}
 	if linked {

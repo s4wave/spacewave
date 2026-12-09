@@ -222,15 +222,6 @@ jobs:
           GO_LINT_PACKAGES: ${{ matrix.lint_packages }}
         run: bun run ${{ matrix.lint_go_script }}
 
-      - name: Lint Go protobufnil diff ratchet
-        if: ${{ needs.affected.outputs.mode == 'delta' && needs.affected.outputs.base != '' && startsWith(matrix.lint_go_script, 'lint:go:') }}
-        env:
-          BASE: ${{ needs.affected.outputs.base }}
-          GO_LINT_PACKAGES: ${{ matrix.lint_packages }}
-        run: |
-          # shellcheck disable=SC2086
-          bash scripts/lint-go-protobufnil-diff.sh "$BASE" ${GO_LINT_PACKAGES:-}
-
   # Alpha's Go tests, JavaScript tests, and Go lint each saturate a runner for
   # three to six minutes. Running them serially made CI (alpha) the last job
   # to finish while the other runners sat idle, so the stages run as parallel
@@ -298,15 +289,6 @@ jobs:
           CI_BASE: ${{ needs.affected.outputs.mode == 'delta' && matrix.name == 'test-js' && needs.affected.outputs.base || '' }}
         run: bun run ${{ matrix.script }}
 
-      - name: Lint alpha Go protobufnil diff ratchet
-        if: ${{ needs.affected.outputs.mode == 'delta' && needs.affected.outputs.base != '' && matrix.script == 'lint:go:alpha' }}
-        env:
-          BASE: ${{ needs.affected.outputs.base }}
-          GO_LINT_PACKAGES: ${{ matrix.go_packages }}
-        run: |
-          # shellcheck disable=SC2086
-          bash scripts/lint-go-protobufnil-diff.sh "$BASE" ${GO_LINT_PACKAGES:-}
-
   # The db member's compile check (startup-trace builds ./bldr/... ./db/... with
   # sqlite3, about 153s) and its Go test suite (about 266s, run with -p=1) each
   # saturate a runner; serially they made CI (db) the second-to-last job to finish
@@ -355,15 +337,6 @@ jobs:
         env:
           GO_LINT_PACKAGES: ${{ matrix.lint_packages }}
         run: bun run lint:go:db
-
-      - name: Lint db Go protobufnil diff ratchet
-        if: ${{ needs.affected.outputs.mode == 'delta' && needs.affected.outputs.base != '' && matrix.lint_go }}
-        env:
-          BASE: ${{ needs.affected.outputs.base }}
-          GO_LINT_PACKAGES: ${{ matrix.lint_packages }}
-        run: |
-          # shellcheck disable=SC2086
-          bash scripts/lint-go-protobufnil-diff.sh "$BASE" ${GO_LINT_PACKAGES:-}
 
       # About 266s with -p=1 for the whole tree.
       - name: Test db

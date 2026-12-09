@@ -1495,7 +1495,7 @@ func testReleaseMetadata(channelKey string, platformID string, ref *block.BlockR
 			},
 			ManifestRef: &bucket.ObjectRef{RootRef: ref},
 		}},
-		BrowserShell: &spacewave_release.BrowserShellMetadata{
+		BrowserShellPresence: &spacewave_release.ReleaseMetadata_BrowserShell{BrowserShell: &spacewave_release.BrowserShellMetadata{
 			Version:           "0.1.0",
 			GenerationId:      "gen-1",
 			EntrypointPath:    "/b/entrypoint/boot.mjs",
@@ -1508,7 +1508,7 @@ func testReleaseMetadata(channelKey string, platformID string, ref *block.BlockR
 				Sha256:      testSHA256(),
 				ContentType: "text/javascript",
 			}},
-		},
+		}},
 		MinimumLauncherVersion: "0.1.0",
 	}
 }

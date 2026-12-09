@@ -332,8 +332,12 @@ func (a *Adapter) Apply(ctx context.Context, index int, op *sobject.OrderedOpera
 	// Adopt a candidate whose base and expected write still match.
 	if c := adm.getCandidate(); c != nil && op.Refused == "" && refEqual(c.Base, prev.GetHeadRef().GetRootRef()) && prev.expects(op.Inner.GetPeerId(), expected) {
 		state := prev.CloneVT()
-		state.HeadRef.RootRef = c.Root.Clone()
-		state.HeadRef.BucketId = ""
+		if headRef := state.GetHeadRef(); headRef != nil {
+			headRef.RootRef = c.Root.Clone()
+			headRef.BucketId = ""
+		} else {
+			state.HeadRefPresence = &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{RootRef: c.Root.Clone()}}
+		}
 		if expected != nil {
 			state = state.withLastWrite(&LastWrite{PeerId: op.Inner.GetPeerId(), OpHash: op.Hash})
 		}

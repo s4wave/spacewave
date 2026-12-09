@@ -33,12 +33,6 @@ export interface Node {
    */
   valueRef?: BlockRef
   /**
-   * ValueBlob contains the value in-line as a Blob.
-   * ValueRefBlob indicates that the ValueRef is a Blob.
-   * If false, Get() will return the raw data of the block.
-   */
-  valueBlob?: Blob
-  /**
    * LeftChildRef contains the left child ref.
    * Set only if height != 0.
    */
@@ -48,6 +42,14 @@ export interface Node {
    * Set only if height != 0.
    */
   rightChildRef?: BlockRef
+  /**
+   * ValueBlobPresence distinguishes an inline empty value blob from an external ValueRef.
+   *
+   * @generated from oneof kvtx.block.iavl.Node.value_blob_presence
+   */
+  value_blob_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: Blob; case: 'valueBlob' }
 }
 
 export const Node: MessageType<Node> = /* @__PURE__ */ createMessageType<Node>(
@@ -59,6 +61,6 @@ export const Node: MessageType<Node> = /* @__PURE__ */ createMessageType<Node>(
     [5, 'left_child_ref', 11, 0, BlockRef.codec],
     [6, 'right_child_ref', 11, 0, BlockRef.codec],
     [7, 'value_ref', 11, 0, BlockRef.codec],
-    [8, 'value_blob', 11, 0, Blob.codec],
+    [8, 'value_blob', 11, 0, Blob.codec, 'value_blob_presence'],
   ],
 )

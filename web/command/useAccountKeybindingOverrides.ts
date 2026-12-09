@@ -106,7 +106,10 @@ export function useAccountKeybindingOverrides(
       if (!expectedOverrideSet) return
       void account
         .replaceKeybindingOverrideSet({
-          expectedOverrideSet,
+          expected_override_set_presence: {
+            case: 'expectedOverrideSet',
+            value: expectedOverrideSet,
+          },
           overrideSet: combined,
         })
         .then(() => setWriteFailure(null))

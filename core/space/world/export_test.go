@@ -49,7 +49,9 @@ func SeededWorldHeads(t *testing.T, lookupOp world.LookupOp, change func(context
 	ctx := t.Context()
 	r, start := newWorldReplay(t)
 	r.a.lookupOp = lookupOp
-	seeded := &InnerState{HeadRef: &bucket.ObjectRef{TransformConf: start.GetHeadRef().GetTransformConf()}}
+	seeded := &InnerState{
+		HeadRefPresence: &InnerState_HeadRef{HeadRef: &bucket.ObjectRef{TransformConf: start.GetHeadRef().GetTransformConf()}},
+	}
 
 	// Replay the change.
 	next, reason, err := r.commitOn(ctx, seeded, "change failed", func(btx *world_block.EngineTx) (bool, error) {

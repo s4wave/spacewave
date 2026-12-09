@@ -29,10 +29,11 @@ type Node struct {
 	// Set only if height == 0.
 	// Empty if ValueBlob is set.
 	ValueRef *block.BlockRef `protobuf:"bytes,7,opt,name=value_ref,json=valueRef,proto3" json:"valueRef,omitempty"`
-	// ValueBlob contains the value in-line as a Blob.
-	// ValueRefBlob indicates that the ValueRef is a Blob.
-	// If false, Get() will return the raw data of the block.
-	ValueBlob *blob.Blob `protobuf:"bytes,8,opt,name=value_blob,json=valueBlob,proto3" json:"valueBlob,omitempty"`
+	// ValueBlobPresence distinguishes an inline empty value blob from an external ValueRef.
+	//
+	// Types that are assignable to ValueBlobPresence:
+	//	*Node_ValueBlob
+	ValueBlobPresence isNode_ValueBlobPresence `protobuf_oneof:"value_blob_presence"`
 	// LeftChildRef contains the left child ref.
 	// Set only if height != 0.
 	LeftChildRef *block.BlockRef `protobuf:"bytes,5,opt,name=left_child_ref,json=leftChildRef,proto3" json:"leftChildRef,omitempty"`
@@ -75,8 +76,15 @@ func (x *Node) GetValueRef() *block.BlockRef {
 	return nil
 }
 
+func (m *Node) GetValueBlobPresence() isNode_ValueBlobPresence {
+	if m != nil {
+		return m.ValueBlobPresence
+	}
+	return nil
+}
+
 func (x *Node) GetValueBlob() *blob.Blob {
-	if x != nil {
+	if x, ok := x.GetValueBlobPresence().(*Node_ValueBlob); ok {
 		return x.ValueBlob
 	}
 	return nil
@@ -96,6 +104,19 @@ func (x *Node) GetRightChildRef() *block.BlockRef {
 	return nil
 }
 
+type isNode_ValueBlobPresence interface {
+	isNode_ValueBlobPresence()
+}
+
+type Node_ValueBlob struct {
+	// ValueBlob contains the value in-line as a Blob.
+	// ValueRefBlob indicates that the ValueRef is a Blob.
+	// If false, Get() will return the raw data of the block.
+	ValueBlob *blob.Blob `protobuf:"bytes,8,opt,name=value_blob,json=valueBlob,proto3,oneof"`
+}
+
+func (*Node_ValueBlob) isNode_ValueBlobPresence() {}
+
 func (m *Node) CloneVT() *Node {
 	if m == nil {
 		return (*Node)(nil)
@@ -105,7 +126,11 @@ func (m *Node) CloneVT() *Node {
 	r.Size = m.Size
 	r.Key = protobuf_go_lite.CloneBytes(m.Key)
 	r.ValueRef = protobuf_go_lite.CloneVTValue(m.ValueRef)
-	r.ValueBlob = protobuf_go_lite.CloneVTValue(m.ValueBlob)
+	if m.ValueBlobPresence != nil {
+		r.ValueBlobPresence = m.ValueBlobPresence.(interface {
+			CloneOneofVT() isNode_ValueBlobPresence
+		}).CloneOneofVT()
+	}
 	r.LeftChildRef = protobuf_go_lite.CloneVTValue(m.LeftChildRef)
 	r.RightChildRef = protobuf_go_lite.CloneVTValue(m.RightChildRef)
 	if len(m.unknownFields) > 0 {
@@ -118,11 +143,36 @@ func (m *Node) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *Node_ValueBlob) CloneVT() *Node_ValueBlob {
+	if m == nil {
+		return (*Node_ValueBlob)(nil)
+	}
+	r := new(Node_ValueBlob)
+	r.ValueBlob = protobuf_go_lite.CloneVTValue(m.ValueBlob)
+	return r
+}
+
+func (m *Node_ValueBlob) CloneOneofVT() isNode_ValueBlobPresence {
+	return m.CloneVT()
+}
+
 func (this *Node) EqualVT(that *Node) bool {
 	if this == that {
 		return true
 	} else if this == nil || that == nil {
 		return false
+	}
+	if this.ValueBlobPresence == nil && that.ValueBlobPresence != nil {
+		return false
+	} else if this.ValueBlobPresence != nil {
+		if that.ValueBlobPresence == nil {
+			return false
+		}
+		if !this.ValueBlobPresence.(interface {
+			EqualVT(isNode_ValueBlobPresence) bool
+		}).EqualVT(that.ValueBlobPresence) {
+			return false
+		}
 	}
 	if this.Height != that.Height {
 		return false
@@ -142,9 +192,6 @@ func (this *Node) EqualVT(that *Node) bool {
 	if !protobuf_go_lite.IsEqualVT(this.ValueRef, that.ValueRef) {
 		return false
 	}
-	if !protobuf_go_lite.IsEqualVT(this.ValueBlob, that.ValueBlob) {
-		return false
-	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -154,6 +201,23 @@ func (this *Node) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+func (this *Node_ValueBlob) EqualVT(thatIface isNode_ValueBlobPresence) bool {
+	that, ok := thatIface.(*Node_ValueBlob)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.ValueBlob, that.ValueBlob, func() *blob.Blob { return &blob.Blob{} }) {
+		return false
+	}
+	return true
 }
 
 // MarshalProtoJSON marshals the Node message to JSON.
@@ -194,10 +258,13 @@ func (x *Node) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("valueRef")
 		x.ValueRef.MarshalProtoJSON(s.WithField("valueRef"))
 	}
-	if x.ValueBlob != nil || s.HasField("valueBlob") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("valueBlob")
-		x.ValueBlob.MarshalProtoJSON(s.WithField("valueBlob"))
+	if x.ValueBlobPresence != nil {
+		switch ov := x.ValueBlobPresence.(type) {
+		case *Node_ValueBlob:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("valueBlob")
+			ov.ValueBlob.MarshalProtoJSON(s.WithField("valueBlob"))
+		}
 	}
 	s.WriteObjectEnd()
 }
@@ -247,12 +314,14 @@ func (x *Node) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			x.ValueRef = &block.BlockRef{}
 			x.ValueRef.UnmarshalProtoJSON(s.WithField("value_ref", true))
 		case "value_blob", "valueBlob":
+			ov := &Node_ValueBlob{}
+			x.ValueBlobPresence = ov
 			if s.ReadNil() {
-				x.ValueBlob = nil
+				ov.ValueBlob = nil
 				return
 			}
-			x.ValueBlob = &blob.Blob{}
-			x.ValueBlob.UnmarshalProtoJSON(s.WithField("value_blob", true))
+			ov.ValueBlob = &blob.Blob{}
+			ov.ValueBlob.UnmarshalProtoJSON(s.WithField("value_blob", true))
 		}
 	})
 }
@@ -291,15 +360,14 @@ func (m *Node) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.ValueBlob != nil {
-		size, err := m.ValueBlob.MarshalToSizedBufferVT(dAtA[:i])
+	if vtmsg, ok := m.ValueBlobPresence.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
 			return 0, err
 		}
 		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
-		i--
-		dAtA[i] = 0x42
 	}
 	if m.ValueRef != nil {
 		size, err := m.ValueRef.MarshalToSizedBufferVT(dAtA[:i])
@@ -349,6 +417,30 @@ func (m *Node) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *Node_ValueBlob) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *Node_ValueBlob) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.ValueBlob != nil {
+		size, err := m.ValueBlob.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x42
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x42
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *Node) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -370,11 +462,25 @@ func (m *Node) SizeVT() (n int) {
 		l = m.ValueRef.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if vtmsg, ok := m.ValueBlobPresence.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *Node_ValueBlob) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
 	if m.ValueBlob != nil {
 		l = m.ValueBlob.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
 	}
-	n += len(m.unknownFields)
 	return n
 }
 
@@ -408,9 +514,14 @@ func (x *Node) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value_ref")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ValueRef)
 	}
-	if x.ValueBlob != nil {
+	switch body := x.ValueBlobPresence.(type) {
+	case *Node_ValueBlob:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value_blob")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ValueBlob)
+		if body.ValueBlob == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &blob.Blob{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.ValueBlob)
+		}
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -518,11 +629,16 @@ func (m *Node) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.ValueBlob == nil {
-				m.ValueBlob = &blob.Blob{}
-			}
-			if err := m.ValueBlob.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.ValueBlobPresence.(*Node_ValueBlob); ok {
+				if err := oneof.ValueBlob.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &blob.Blob{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.ValueBlobPresence = &Node_ValueBlob{ValueBlob: v}
 			}
 			iNdEx = postIndex
 		default:

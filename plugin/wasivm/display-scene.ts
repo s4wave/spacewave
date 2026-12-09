@@ -130,37 +130,45 @@ export class Scene {
   // move.
   apply(u: WasiVmScene) {
     // Take the screen and the roots.
-    if (u.screen) {
+    const screen =
+      u.screen_patch?.case === 'screen' ? u.screen_patch.value : undefined
+    const roots =
+      u.roots_patch?.case === 'roots' ? u.roots_patch.value : undefined
+    const grab = u.grab_patch?.case === 'grab' ? u.grab_patch.value : undefined
+    const frames =
+      u.frames_patch?.case === 'frames' ? u.frames_patch.value : undefined
+    const layers =
+      u.layers_patch?.case === 'layers' ? u.layers_patch.value : undefined
+
+    if (screen) {
       this.screen = {
-        width: u.screen.width ?? 0,
-        height: u.screen.height ?? 0,
-        scale: u.screen.scale || 1,
-        background: u.screen.background ?? 0,
+        width: screen.width ?? 0,
+        height: screen.height ?? 0,
+        scale: screen.scale || 1,
+        background: screen.background ?? 0,
       }
     }
-    if (u.roots) {
+    if (roots) {
       this.roots = new Map(
-        (u.roots.roots ?? []).map((r) => [
+        (roots.roots ?? []).map((r) => [
           r.id ?? 0,
           { x: r.x ?? 0, y: r.y ?? 0 },
         ]),
       )
     }
-    if (u.grab) {
-      this.move = u.grab.move ?? null
+    if (grab) {
+      this.move = grab.move ?? null
     }
-    if (u.grab || (u.roots && this.predicted?.released)) {
+    if (grab || (roots && this.predicted?.released)) {
       this.predicted = null
     }
-    if (u.frames) {
-      this.frames = new Map(
-        (u.frames.frames ?? []).map((f) => [f.root ?? 0, f]),
-      )
+    if (frames) {
+      this.frames = new Map((frames.frames ?? []).map((f) => [f.root ?? 0, f]))
     }
 
     // Take the layers, keeping each texture whose size holds.
-    if (u.layers) {
-      this.layers = u.layers.layers ?? []
+    if (layers) {
+      this.layers = layers.layers ?? []
       const textures = new Map<number, SceneTexture>()
       for (const l of this.layers) {
         const width = l.textureWidth ?? 0

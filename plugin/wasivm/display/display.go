@@ -194,11 +194,11 @@ func (c *Client) Run(ctx context.Context, send func(*s4wave_vm.WasiVmScene) erro
 	// Send the scene with the whole screen.
 	w, h := uint32(c.width), uint32(c.height)
 	scene := &s4wave_vm.WasiVmScene{
-		Screen: &s4wave_vm.WasiVmSceneScreen{Width: w, Height: h, Scale: 1, Background: 0x000000ff},
-		Layers: &s4wave_vm.WasiVmSceneLayers{Layers: []*s4wave_vm.WasiVmSceneLayer{{
+		ScreenPatch: &s4wave_vm.WasiVmScene_Screen{Screen: &s4wave_vm.WasiVmSceneScreen{Width: w, Height: h, Scale: 1, Background: 0x000000ff}},
+		LayersPatch: &s4wave_vm.WasiVmScene_Layers{Layers: &s4wave_vm.WasiVmSceneLayers{Layers: []*s4wave_vm.WasiVmSceneLayer{{
 			Id: screenLayer, Root: screenLayer, Width: w, Height: h, TextureWidth: w, TextureHeight: h, Opaque: true,
-		}}},
-		Roots: &s4wave_vm.WasiVmSceneRoots{Roots: []*s4wave_vm.WasiVmSceneRoot{{Id: screenLayer}}},
+		}}}},
+		RootsPatch: &s4wave_vm.WasiVmScene_Roots{Roots: &s4wave_vm.WasiVmSceneRoots{Roots: []*s4wave_vm.WasiVmSceneRoot{{Id: screenLayer}}}},
 	}
 	patch, err := c.readRegion(xproto.Rectangle{Width: c.width, Height: c.height})
 	if err != nil {

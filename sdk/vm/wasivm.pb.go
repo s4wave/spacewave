@@ -776,20 +776,33 @@ func (x *WasiVmWindowSize) GetHeight() uint32 {
 // draws the result.
 type WasiVmScene struct {
 	unknownFields []byte
-	// Screen is the screen's size and scale, when they change.
-	Screen *WasiVmSceneScreen `protobuf:"bytes,1,opt,name=screen,proto3" json:"screen,omitempty"`
-	// Layers is every visible surface, bottom to top, when the arrangement
-	// changes. A layer missing from the list is dropped with its texture.
-	Layers *WasiVmSceneLayers `protobuf:"bytes,2,opt,name=layers,proto3" json:"layers,omitempty"`
-	// Roots is the position of every root, when any moves.
-	Roots *WasiVmSceneRoots `protobuf:"bytes,3,opt,name=roots,proto3" json:"roots,omitempty"`
+	// ScreenPatch carries screen size and scale when they change.
+	//
+	// Types that are assignable to ScreenPatch:
+	//	*WasiVmScene_Screen
+	ScreenPatch isWasiVmScene_ScreenPatch `protobuf_oneof:"screen_patch"`
+	// LayersPatch carries visible surfaces when the arrangement changes, including empty to clear.
+	//
+	// Types that are assignable to LayersPatch:
+	//	*WasiVmScene_Layers
+	LayersPatch isWasiVmScene_LayersPatch `protobuf_oneof:"layers_patch"`
+	// RootsPatch carries root positions when any moves, including empty to clear.
+	//
+	// Types that are assignable to RootsPatch:
+	//	*WasiVmScene_Roots
+	RootsPatch isWasiVmScene_RootsPatch `protobuf_oneof:"roots_patch"`
 	// Patches draws pixels into the layers' textures, in order.
 	Patches []*WasiVmScenePatch `protobuf:"bytes,4,rep,name=patches,proto3" json:"patches,omitempty"`
-	// Grab is the window move in progress, when one starts or ends.
-	Grab *WasiVmSceneGrab `protobuf:"bytes,5,opt,name=grab,proto3" json:"grab,omitempty"`
-	// Frames is the frame the desktop draws for each window that has one, when
-	// any changes.
-	Frames *WasiVmSceneFrames `protobuf:"bytes,6,opt,name=frames,proto3" json:"frames,omitempty"`
+	// GrabPatch carries the window move when one starts or ends, including empty to clear.
+	//
+	// Types that are assignable to GrabPatch:
+	//	*WasiVmScene_Grab
+	GrabPatch isWasiVmScene_GrabPatch `protobuf_oneof:"grab_patch"`
+	// FramesPatch carries desktop window frames when any changes, including empty to clear.
+	//
+	// Types that are assignable to FramesPatch:
+	//	*WasiVmScene_Frames
+	FramesPatch isWasiVmScene_FramesPatch `protobuf_oneof:"frames_patch"`
 }
 
 func (x *WasiVmScene) Reset() {
@@ -798,22 +811,43 @@ func (x *WasiVmScene) Reset() {
 
 func (*WasiVmScene) ProtoMessage() {}
 
+func (m *WasiVmScene) GetScreenPatch() isWasiVmScene_ScreenPatch {
+	if m != nil {
+		return m.ScreenPatch
+	}
+	return nil
+}
+
 func (x *WasiVmScene) GetScreen() *WasiVmSceneScreen {
-	if x != nil {
+	if x, ok := x.GetScreenPatch().(*WasiVmScene_Screen); ok {
 		return x.Screen
 	}
 	return nil
 }
 
+func (m *WasiVmScene) GetLayersPatch() isWasiVmScene_LayersPatch {
+	if m != nil {
+		return m.LayersPatch
+	}
+	return nil
+}
+
 func (x *WasiVmScene) GetLayers() *WasiVmSceneLayers {
-	if x != nil {
+	if x, ok := x.GetLayersPatch().(*WasiVmScene_Layers); ok {
 		return x.Layers
 	}
 	return nil
 }
 
+func (m *WasiVmScene) GetRootsPatch() isWasiVmScene_RootsPatch {
+	if m != nil {
+		return m.RootsPatch
+	}
+	return nil
+}
+
 func (x *WasiVmScene) GetRoots() *WasiVmSceneRoots {
-	if x != nil {
+	if x, ok := x.GetRootsPatch().(*WasiVmScene_Roots); ok {
 		return x.Roots
 	}
 	return nil
@@ -826,19 +860,90 @@ func (x *WasiVmScene) GetPatches() []*WasiVmScenePatch {
 	return nil
 }
 
+func (m *WasiVmScene) GetGrabPatch() isWasiVmScene_GrabPatch {
+	if m != nil {
+		return m.GrabPatch
+	}
+	return nil
+}
+
 func (x *WasiVmScene) GetGrab() *WasiVmSceneGrab {
-	if x != nil {
+	if x, ok := x.GetGrabPatch().(*WasiVmScene_Grab); ok {
 		return x.Grab
 	}
 	return nil
 }
 
+func (m *WasiVmScene) GetFramesPatch() isWasiVmScene_FramesPatch {
+	if m != nil {
+		return m.FramesPatch
+	}
+	return nil
+}
+
 func (x *WasiVmScene) GetFrames() *WasiVmSceneFrames {
-	if x != nil {
+	if x, ok := x.GetFramesPatch().(*WasiVmScene_Frames); ok {
 		return x.Frames
 	}
 	return nil
 }
+
+type isWasiVmScene_ScreenPatch interface {
+	isWasiVmScene_ScreenPatch()
+}
+
+type WasiVmScene_Screen struct {
+	// Screen is the screen's size and scale, when they change.
+	Screen *WasiVmSceneScreen `protobuf:"bytes,1,opt,name=screen,proto3,oneof"`
+}
+
+func (*WasiVmScene_Screen) isWasiVmScene_ScreenPatch() {}
+
+type isWasiVmScene_LayersPatch interface {
+	isWasiVmScene_LayersPatch()
+}
+
+type WasiVmScene_Layers struct {
+	// Layers is every visible surface, bottom to top, when the arrangement
+	// changes. A layer missing from the list is dropped with its texture.
+	Layers *WasiVmSceneLayers `protobuf:"bytes,2,opt,name=layers,proto3,oneof"`
+}
+
+func (*WasiVmScene_Layers) isWasiVmScene_LayersPatch() {}
+
+type isWasiVmScene_RootsPatch interface {
+	isWasiVmScene_RootsPatch()
+}
+
+type WasiVmScene_Roots struct {
+	// Roots is the position of every root, when any moves.
+	Roots *WasiVmSceneRoots `protobuf:"bytes,3,opt,name=roots,proto3,oneof"`
+}
+
+func (*WasiVmScene_Roots) isWasiVmScene_RootsPatch() {}
+
+type isWasiVmScene_GrabPatch interface {
+	isWasiVmScene_GrabPatch()
+}
+
+type WasiVmScene_Grab struct {
+	// Grab is the window move in progress, when one starts or ends.
+	Grab *WasiVmSceneGrab `protobuf:"bytes,5,opt,name=grab,proto3,oneof"`
+}
+
+func (*WasiVmScene_Grab) isWasiVmScene_GrabPatch() {}
+
+type isWasiVmScene_FramesPatch interface {
+	isWasiVmScene_FramesPatch()
+}
+
+type WasiVmScene_Frames struct {
+	// Frames is the frame the desktop draws for each window that has one, when
+	// any changes.
+	Frames *WasiVmSceneFrames `protobuf:"bytes,6,opt,name=frames,proto3,oneof"`
+}
+
+func (*WasiVmScene_Frames) isWasiVmScene_FramesPatch() {}
 
 // WasiVmSceneFrames is the desktop's window frames.
 type WasiVmSceneFrames struct {
@@ -1971,12 +2076,32 @@ func (m *WasiVmScene) CloneVT() *WasiVmScene {
 		return (*WasiVmScene)(nil)
 	}
 	r := new(WasiVmScene)
-	r.Screen = protobuf_go_lite.CloneVTValue(m.Screen)
-	r.Layers = protobuf_go_lite.CloneVTValue(m.Layers)
-	r.Roots = protobuf_go_lite.CloneVTValue(m.Roots)
+	if m.ScreenPatch != nil {
+		r.ScreenPatch = m.ScreenPatch.(interface {
+			CloneOneofVT() isWasiVmScene_ScreenPatch
+		}).CloneOneofVT()
+	}
+	if m.LayersPatch != nil {
+		r.LayersPatch = m.LayersPatch.(interface {
+			CloneOneofVT() isWasiVmScene_LayersPatch
+		}).CloneOneofVT()
+	}
+	if m.RootsPatch != nil {
+		r.RootsPatch = m.RootsPatch.(interface {
+			CloneOneofVT() isWasiVmScene_RootsPatch
+		}).CloneOneofVT()
+	}
 	r.Patches = protobuf_go_lite.CloneVTSlice(m.Patches)
-	r.Grab = protobuf_go_lite.CloneVTValue(m.Grab)
-	r.Frames = protobuf_go_lite.CloneVTValue(m.Frames)
+	if m.GrabPatch != nil {
+		r.GrabPatch = m.GrabPatch.(interface {
+			CloneOneofVT() isWasiVmScene_GrabPatch
+		}).CloneOneofVT()
+	}
+	if m.FramesPatch != nil {
+		r.FramesPatch = m.FramesPatch.(interface {
+			CloneOneofVT() isWasiVmScene_FramesPatch
+		}).CloneOneofVT()
+	}
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1984,6 +2109,71 @@ func (m *WasiVmScene) CloneVT() *WasiVmScene {
 }
 
 func (m *WasiVmScene) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *WasiVmScene_Screen) CloneVT() *WasiVmScene_Screen {
+	if m == nil {
+		return (*WasiVmScene_Screen)(nil)
+	}
+	r := new(WasiVmScene_Screen)
+	r.Screen = protobuf_go_lite.CloneVTValue(m.Screen)
+	return r
+}
+
+func (m *WasiVmScene_Screen) CloneOneofVT() isWasiVmScene_ScreenPatch {
+	return m.CloneVT()
+}
+
+func (m *WasiVmScene_Layers) CloneVT() *WasiVmScene_Layers {
+	if m == nil {
+		return (*WasiVmScene_Layers)(nil)
+	}
+	r := new(WasiVmScene_Layers)
+	r.Layers = protobuf_go_lite.CloneVTValue(m.Layers)
+	return r
+}
+
+func (m *WasiVmScene_Layers) CloneOneofVT() isWasiVmScene_LayersPatch {
+	return m.CloneVT()
+}
+
+func (m *WasiVmScene_Roots) CloneVT() *WasiVmScene_Roots {
+	if m == nil {
+		return (*WasiVmScene_Roots)(nil)
+	}
+	r := new(WasiVmScene_Roots)
+	r.Roots = protobuf_go_lite.CloneVTValue(m.Roots)
+	return r
+}
+
+func (m *WasiVmScene_Roots) CloneOneofVT() isWasiVmScene_RootsPatch {
+	return m.CloneVT()
+}
+
+func (m *WasiVmScene_Grab) CloneVT() *WasiVmScene_Grab {
+	if m == nil {
+		return (*WasiVmScene_Grab)(nil)
+	}
+	r := new(WasiVmScene_Grab)
+	r.Grab = protobuf_go_lite.CloneVTValue(m.Grab)
+	return r
+}
+
+func (m *WasiVmScene_Grab) CloneOneofVT() isWasiVmScene_GrabPatch {
+	return m.CloneVT()
+}
+
+func (m *WasiVmScene_Frames) CloneVT() *WasiVmScene_Frames {
+	if m == nil {
+		return (*WasiVmScene_Frames)(nil)
+	}
+	r := new(WasiVmScene_Frames)
+	r.Frames = protobuf_go_lite.CloneVTValue(m.Frames)
+	return r
+}
+
+func (m *WasiVmScene_Frames) CloneOneofVT() isWasiVmScene_FramesPatch {
 	return m.CloneVT()
 }
 
@@ -2821,22 +3011,67 @@ func (this *WasiVmScene) EqualVT(that *WasiVmScene) bool {
 	} else if this == nil || that == nil {
 		return false
 	}
-	if !protobuf_go_lite.IsEqualVT(this.Screen, that.Screen) {
+	if this.ScreenPatch == nil && that.ScreenPatch != nil {
 		return false
+	} else if this.ScreenPatch != nil {
+		if that.ScreenPatch == nil {
+			return false
+		}
+		if !this.ScreenPatch.(interface {
+			EqualVT(isWasiVmScene_ScreenPatch) bool
+		}).EqualVT(that.ScreenPatch) {
+			return false
+		}
 	}
-	if !protobuf_go_lite.IsEqualVT(this.Layers, that.Layers) {
+	if this.LayersPatch == nil && that.LayersPatch != nil {
 		return false
+	} else if this.LayersPatch != nil {
+		if that.LayersPatch == nil {
+			return false
+		}
+		if !this.LayersPatch.(interface {
+			EqualVT(isWasiVmScene_LayersPatch) bool
+		}).EqualVT(that.LayersPatch) {
+			return false
+		}
 	}
-	if !protobuf_go_lite.IsEqualVT(this.Roots, that.Roots) {
+	if this.RootsPatch == nil && that.RootsPatch != nil {
 		return false
+	} else if this.RootsPatch != nil {
+		if that.RootsPatch == nil {
+			return false
+		}
+		if !this.RootsPatch.(interface {
+			EqualVT(isWasiVmScene_RootsPatch) bool
+		}).EqualVT(that.RootsPatch) {
+			return false
+		}
+	}
+	if this.GrabPatch == nil && that.GrabPatch != nil {
+		return false
+	} else if this.GrabPatch != nil {
+		if that.GrabPatch == nil {
+			return false
+		}
+		if !this.GrabPatch.(interface {
+			EqualVT(isWasiVmScene_GrabPatch) bool
+		}).EqualVT(that.GrabPatch) {
+			return false
+		}
+	}
+	if this.FramesPatch == nil && that.FramesPatch != nil {
+		return false
+	} else if this.FramesPatch != nil {
+		if that.FramesPatch == nil {
+			return false
+		}
+		if !this.FramesPatch.(interface {
+			EqualVT(isWasiVmScene_FramesPatch) bool
+		}).EqualVT(that.FramesPatch) {
+			return false
+		}
 	}
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.Patches, that.Patches, func() *WasiVmScenePatch { return &WasiVmScenePatch{} }) {
-		return false
-	}
-	if !protobuf_go_lite.IsEqualVT(this.Grab, that.Grab) {
-		return false
-	}
-	if !protobuf_go_lite.IsEqualVT(this.Frames, that.Frames) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -2848,6 +3083,91 @@ func (this *WasiVmScene) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+func (this *WasiVmScene_Screen) EqualVT(thatIface isWasiVmScene_ScreenPatch) bool {
+	that, ok := thatIface.(*WasiVmScene_Screen)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Screen, that.Screen, func() *WasiVmSceneScreen { return &WasiVmSceneScreen{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *WasiVmScene_Layers) EqualVT(thatIface isWasiVmScene_LayersPatch) bool {
+	that, ok := thatIface.(*WasiVmScene_Layers)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Layers, that.Layers, func() *WasiVmSceneLayers { return &WasiVmSceneLayers{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *WasiVmScene_Roots) EqualVT(thatIface isWasiVmScene_RootsPatch) bool {
+	that, ok := thatIface.(*WasiVmScene_Roots)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Roots, that.Roots, func() *WasiVmSceneRoots { return &WasiVmSceneRoots{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *WasiVmScene_Grab) EqualVT(thatIface isWasiVmScene_GrabPatch) bool {
+	that, ok := thatIface.(*WasiVmScene_Grab)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Grab, that.Grab, func() *WasiVmSceneGrab { return &WasiVmSceneGrab{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *WasiVmScene_Frames) EqualVT(thatIface isWasiVmScene_FramesPatch) bool {
+	that, ok := thatIface.(*WasiVmScene_Frames)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Frames, that.Frames, func() *WasiVmSceneFrames { return &WasiVmSceneFrames{} }) {
+		return false
+	}
+	return true
 }
 
 func (this *WasiVmSceneFrames) EqualVT(that *WasiVmSceneFrames) bool {
@@ -4552,20 +4872,29 @@ func (x *WasiVmScene) MarshalProtoJSON(s *json.MarshalState) {
 	}
 	s.WriteObjectStart()
 	var wroteField bool
-	if x.Screen != nil || s.HasField("screen") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("screen")
-		x.Screen.MarshalProtoJSON(s.WithField("screen"))
+	if x.ScreenPatch != nil {
+		switch ov := x.ScreenPatch.(type) {
+		case *WasiVmScene_Screen:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("screen")
+			ov.Screen.MarshalProtoJSON(s.WithField("screen"))
+		}
 	}
-	if x.Layers != nil || s.HasField("layers") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("layers")
-		x.Layers.MarshalProtoJSON(s.WithField("layers"))
+	if x.LayersPatch != nil {
+		switch ov := x.LayersPatch.(type) {
+		case *WasiVmScene_Layers:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("layers")
+			ov.Layers.MarshalProtoJSON(s.WithField("layers"))
+		}
 	}
-	if x.Roots != nil || s.HasField("roots") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("roots")
-		x.Roots.MarshalProtoJSON(s.WithField("roots"))
+	if x.RootsPatch != nil {
+		switch ov := x.RootsPatch.(type) {
+		case *WasiVmScene_Roots:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("roots")
+			ov.Roots.MarshalProtoJSON(s.WithField("roots"))
+		}
 	}
 	if len(x.Patches) > 0 || s.HasField("patches") {
 		s.WriteMoreIf(&wroteField)
@@ -4578,15 +4907,21 @@ func (x *WasiVmScene) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
-	if x.Grab != nil || s.HasField("grab") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("grab")
-		x.Grab.MarshalProtoJSON(s.WithField("grab"))
+	if x.GrabPatch != nil {
+		switch ov := x.GrabPatch.(type) {
+		case *WasiVmScene_Grab:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("grab")
+			ov.Grab.MarshalProtoJSON(s.WithField("grab"))
+		}
 	}
-	if x.Frames != nil || s.HasField("frames") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("frames")
-		x.Frames.MarshalProtoJSON(s.WithField("frames"))
+	if x.FramesPatch != nil {
+		switch ov := x.FramesPatch.(type) {
+		case *WasiVmScene_Frames:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("frames")
+			ov.Frames.MarshalProtoJSON(s.WithField("frames"))
+		}
 	}
 	s.WriteObjectEnd()
 }
@@ -4606,26 +4941,32 @@ func (x *WasiVmScene) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		default:
 			s.Skip() // ignore unknown field
 		case "screen":
+			ov := &WasiVmScene_Screen{}
+			x.ScreenPatch = ov
 			if s.ReadNil() {
-				x.Screen = nil
+				ov.Screen = nil
 				return
 			}
-			x.Screen = &WasiVmSceneScreen{}
-			x.Screen.UnmarshalProtoJSON(s.WithField("screen", true))
+			ov.Screen = &WasiVmSceneScreen{}
+			ov.Screen.UnmarshalProtoJSON(s.WithField("screen", true))
 		case "layers":
+			ov := &WasiVmScene_Layers{}
+			x.LayersPatch = ov
 			if s.ReadNil() {
-				x.Layers = nil
+				ov.Layers = nil
 				return
 			}
-			x.Layers = &WasiVmSceneLayers{}
-			x.Layers.UnmarshalProtoJSON(s.WithField("layers", true))
+			ov.Layers = &WasiVmSceneLayers{}
+			ov.Layers.UnmarshalProtoJSON(s.WithField("layers", true))
 		case "roots":
+			ov := &WasiVmScene_Roots{}
+			x.RootsPatch = ov
 			if s.ReadNil() {
-				x.Roots = nil
+				ov.Roots = nil
 				return
 			}
-			x.Roots = &WasiVmSceneRoots{}
-			x.Roots.UnmarshalProtoJSON(s.WithField("roots", true))
+			ov.Roots = &WasiVmSceneRoots{}
+			ov.Roots.UnmarshalProtoJSON(s.WithField("roots", true))
 		case "patches":
 			s.AddField("patches")
 			if s.ReadNil() {
@@ -4645,19 +4986,23 @@ func (x *WasiVmScene) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				x.Patches = append(x.Patches, v)
 			})
 		case "grab":
+			ov := &WasiVmScene_Grab{}
+			x.GrabPatch = ov
 			if s.ReadNil() {
-				x.Grab = nil
+				ov.Grab = nil
 				return
 			}
-			x.Grab = &WasiVmSceneGrab{}
-			x.Grab.UnmarshalProtoJSON(s.WithField("grab", true))
+			ov.Grab = &WasiVmSceneGrab{}
+			ov.Grab.UnmarshalProtoJSON(s.WithField("grab", true))
 		case "frames":
+			ov := &WasiVmScene_Frames{}
+			x.FramesPatch = ov
 			if s.ReadNil() {
-				x.Frames = nil
+				ov.Frames = nil
 				return
 			}
-			x.Frames = &WasiVmSceneFrames{}
-			x.Frames.UnmarshalProtoJSON(s.WithField("frames", true))
+			ov.Frames = &WasiVmSceneFrames{}
+			ov.Frames.UnmarshalProtoJSON(s.WithField("frames", true))
 		}
 	})
 }
@@ -6729,25 +7074,50 @@ func (m *WasiVmScene) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.Frames != nil {
-		size, err := m.Frames.MarshalToSizedBufferVT(dAtA[:i])
+	if vtmsg, ok := m.FramesPatch.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
 			return 0, err
 		}
 		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
-		i--
-		dAtA[i] = 0x32
 	}
-	if m.Grab != nil {
-		size, err := m.Grab.MarshalToSizedBufferVT(dAtA[:i])
+	if vtmsg, ok := m.GrabPatch.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
 			return 0, err
 		}
 		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
-		i--
-		dAtA[i] = 0x2a
+	}
+	if vtmsg, ok := m.RootsPatch.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
+	if vtmsg, ok := m.LayersPatch.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
+	if vtmsg, ok := m.ScreenPatch.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
 	}
 	if len(m.Patches) > 0 {
 		for iNdEx := len(m.Patches) - 1; iNdEx >= 0; iNdEx-- {
@@ -6761,26 +7131,16 @@ func (m *WasiVmScene) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 			dAtA[i] = 0x22
 		}
 	}
-	if m.Roots != nil {
-		size, err := m.Roots.MarshalToSizedBufferVT(dAtA[:i])
-		if err != nil {
-			return 0, err
-		}
-		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
-		i--
-		dAtA[i] = 0x1a
-	}
-	if m.Layers != nil {
-		size, err := m.Layers.MarshalToSizedBufferVT(dAtA[:i])
-		if err != nil {
-			return 0, err
-		}
-		i -= size
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
-		i--
-		dAtA[i] = 0x12
-	}
+	return len(dAtA) - i, nil
+}
+
+func (m *WasiVmScene_Screen) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WasiVmScene_Screen) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
 	if m.Screen != nil {
 		size, err := m.Screen.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -6790,6 +7150,106 @@ func (m *WasiVmScene) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
 		i--
 		dAtA[i] = 0xa
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *WasiVmScene_Layers) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WasiVmScene_Layers) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Layers != nil {
+		size, err := m.Layers.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x12
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *WasiVmScene_Roots) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WasiVmScene_Roots) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Roots != nil {
+		size, err := m.Roots.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x1a
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *WasiVmScene_Grab) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WasiVmScene_Grab) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Grab != nil {
+		size, err := m.Grab.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x2a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x2a
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *WasiVmScene_Frames) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WasiVmScene_Frames) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Frames != nil {
+		size, err := m.Frames.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x32
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x32
 	}
 	return len(dAtA) - i, nil
 }
@@ -8024,31 +8484,101 @@ func (m *WasiVmScene) SizeVT() (n int) {
 	}
 	var l int
 	_ = l
-	if m.Screen != nil {
-		l = m.Screen.SizeVT()
-		n += protobuf_go_lite.SizeMessage(1, l)
+	if vtmsg, ok := m.ScreenPatch.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
 	}
-	if m.Layers != nil {
-		l = m.Layers.SizeVT()
-		n += protobuf_go_lite.SizeMessage(1, l)
+	if vtmsg, ok := m.LayersPatch.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
 	}
-	if m.Roots != nil {
-		l = m.Roots.SizeVT()
-		n += protobuf_go_lite.SizeMessage(1, l)
+	if vtmsg, ok := m.RootsPatch.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
 	}
 	for _, e := range m.Patches {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if vtmsg, ok := m.GrabPatch.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
+	if vtmsg, ok := m.FramesPatch.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *WasiVmScene_Screen) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Screen != nil {
+		l = m.Screen.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *WasiVmScene_Layers) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Layers != nil {
+		l = m.Layers.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *WasiVmScene_Roots) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Roots != nil {
+		l = m.Roots.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *WasiVmScene_Grab) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
 	if m.Grab != nil {
 		l = m.Grab.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
 	}
+	return n
+}
+
+func (m *WasiVmScene_Frames) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
 	if m.Frames != nil {
 		l = m.Frames.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
 	}
-	n += len(m.unknownFields)
 	return n
 }
 
@@ -8822,17 +9352,32 @@ func (x *WasiVmScene) MarshalProtoText() string {
 	}
 	var sb protobuf_go_lite.TextBuilder
 	initialLen := protobuf_go_lite.TextStartMessage(&sb, "WasiVmScene")
-	if x.Screen != nil {
+	switch body := x.ScreenPatch.(type) {
+	case *WasiVmScene_Screen:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "screen")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Screen)
+		if body.Screen == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &WasiVmSceneScreen{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Screen)
+		}
 	}
-	if x.Layers != nil {
+	switch body := x.LayersPatch.(type) {
+	case *WasiVmScene_Layers:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "layers")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Layers)
+		if body.Layers == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &WasiVmSceneLayers{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Layers)
+		}
 	}
-	if x.Roots != nil {
+	switch body := x.RootsPatch.(type) {
+	case *WasiVmScene_Roots:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "roots")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Roots)
+		if body.Roots == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &WasiVmSceneRoots{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Roots)
+		}
 	}
 	if len(x.Patches) > 0 {
 		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "patches")
@@ -8846,13 +9391,23 @@ func (x *WasiVmScene) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
-	if x.Grab != nil {
+	switch body := x.GrabPatch.(type) {
+	case *WasiVmScene_Grab:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "grab")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Grab)
+		if body.Grab == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &WasiVmSceneGrab{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Grab)
+		}
 	}
-	if x.Frames != nil {
+	switch body := x.FramesPatch.(type) {
+	case *WasiVmScene_Frames:
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "frames")
-		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Frames)
+		if body.Frames == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &WasiVmSceneFrames{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Frames)
+		}
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -10689,11 +11244,16 @@ func (m *WasiVmScene) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.Screen == nil {
-				m.Screen = &WasiVmSceneScreen{}
-			}
-			if err := m.Screen.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.ScreenPatch.(*WasiVmScene_Screen); ok {
+				if err := oneof.Screen.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &WasiVmSceneScreen{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.ScreenPatch = &WasiVmScene_Screen{Screen: v}
 			}
 			iNdEx = postIndex
 		case 2:
@@ -10704,11 +11264,16 @@ func (m *WasiVmScene) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.Layers == nil {
-				m.Layers = &WasiVmSceneLayers{}
-			}
-			if err := m.Layers.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.LayersPatch.(*WasiVmScene_Layers); ok {
+				if err := oneof.Layers.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &WasiVmSceneLayers{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.LayersPatch = &WasiVmScene_Layers{Layers: v}
 			}
 			iNdEx = postIndex
 		case 3:
@@ -10719,11 +11284,16 @@ func (m *WasiVmScene) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.Roots == nil {
-				m.Roots = &WasiVmSceneRoots{}
-			}
-			if err := m.Roots.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.RootsPatch.(*WasiVmScene_Roots); ok {
+				if err := oneof.Roots.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &WasiVmSceneRoots{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.RootsPatch = &WasiVmScene_Roots{Roots: v}
 			}
 			iNdEx = postIndex
 		case 4:
@@ -10747,11 +11317,16 @@ func (m *WasiVmScene) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.Grab == nil {
-				m.Grab = &WasiVmSceneGrab{}
-			}
-			if err := m.Grab.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.GrabPatch.(*WasiVmScene_Grab); ok {
+				if err := oneof.Grab.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &WasiVmSceneGrab{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.GrabPatch = &WasiVmScene_Grab{Grab: v}
 			}
 			iNdEx = postIndex
 		case 6:
@@ -10762,11 +11337,16 @@ func (m *WasiVmScene) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-			if m.Frames == nil {
-				m.Frames = &WasiVmSceneFrames{}
-			}
-			if err := m.Frames.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
-				return err
+			if oneof, ok := m.FramesPatch.(*WasiVmScene_Frames); ok {
+				if err := oneof.Frames.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &WasiVmSceneFrames{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.FramesPatch = &WasiVmScene_Frames{Frames: v}
 			}
 			iNdEx = postIndex
 		default:

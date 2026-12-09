@@ -683,7 +683,7 @@ func (t *Tx) setFromNode(
 			nod.Height = 0
 			nod.LeftChildRef = nil
 			nod.RightChildRef = nil
-			nod.ValueBlob = nil
+			nod.ValueBlobPresence = nil
 			nod.ValueRef = nil
 
 			// Replace the leaf block and discard its previous cursor references.

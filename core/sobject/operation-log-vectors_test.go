@@ -319,11 +319,11 @@ func buildCheckpointVectors(t *testing.T) []checkpointVector {
 
 	// Derive the sequence head variants.
 	sequenced := nextInner.CloneVT()
-	sequenced.Sequence = &SOSequenceHead{Height: 2, Hash: bytes.Repeat([]byte{0x5e}, 32)}
+	sequenced.SequencePresence = &SOCheckpointInner_Sequence{Sequence: &SOSequenceHead{Height: 2, Hash: bytes.Repeat([]byte{0x5e}, 32)}}
 	sequenceNoHash := nextInner.CloneVT()
-	sequenceNoHash.Sequence = &SOSequenceHead{Height: 2}
+	sequenceNoHash.SequencePresence = &SOCheckpointInner_Sequence{Sequence: &SOSequenceHead{Height: 2}}
 	genesisWithSequence := genesisInner.CloneVT()
-	genesisWithSequence.Sequence = &SOSequenceHead{}
+	genesisWithSequence.SequencePresence = &SOCheckpointInner_Sequence{Sequence: &SOSequenceHead{}}
 
 	// Record each case with its Go result.
 	cases := []struct {

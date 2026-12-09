@@ -159,7 +159,9 @@ func TestSetSpaceSettingsKeybindingOverridesMergesConcurrentSurfaces(t *testing.
 	webOp := space_world_ops.NewSetSpaceSettingsOp("", &space_world.SpaceSettings{
 		KeybindingOverrides: webOverrides,
 	}, true, time.Unix(20, 0))
-	webOp.ExpectedKeybindingOverrides = initialOverrides
+	webOp.ExpectedKeybindingOverridesPresence = &space_world_ops.SetSpaceSettingsOp_ExpectedKeybindingOverrides{
+		ExpectedKeybindingOverrides: initialOverrides,
+	}
 	if _, _, err := tb.WorldState.ApplyWorldOp(ctx, webOp, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +172,9 @@ func TestSetSpaceSettingsKeybindingOverridesMergesConcurrentSurfaces(t *testing.
 	tuiOp := space_world_ops.NewSetSpaceSettingsOp("", &space_world.SpaceSettings{
 		KeybindingOverrides: tuiOverrides,
 	}, true, time.Unix(30, 0))
-	tuiOp.ExpectedKeybindingOverrides = initialOverrides
+	tuiOp.ExpectedKeybindingOverridesPresence = &space_world_ops.SetSpaceSettingsOp_ExpectedKeybindingOverrides{
+		ExpectedKeybindingOverrides: initialOverrides,
+	}
 	if _, _, err := tb.WorldState.ApplyWorldOp(ctx, tuiOp, ""); err != nil {
 		t.Fatal(err)
 	}
