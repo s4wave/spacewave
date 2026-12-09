@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -585,6 +586,35 @@ func buildFsRmCommand() *cli.Command {
 	}
 }
 
+// resolveFsWriteTarget interprets positional local-file shorthands for
+// spacewave fs write / put:
+//   - "put <local-file> <uri>" sets --from=<local-file> and writes to <uri>
+//   - "put <local-file>" (when <local-file> is an existing regular file with no
+//     "/-/" delimiter) sets --from=<local-file> and writes to "files/-/<name>"
+func resolveFsWriteTarget(args []string, fromPath string) (string, string) {
+	// Keep explicit --from or empty args unchanged.
+	if fromPath != "" || len(args) == 0 {
+		if len(args) == 0 {
+			return "", fromPath
+		}
+		return args[0], fromPath
+	}
+
+	// Two positional args treat the first as a local file and the second as URI.
+	if len(args) >= 2 {
+		return args[1], args[0]
+	}
+
+	// One arg without "/-/" that points to an existing local file uploads into files/-/<basename>.
+	arg := args[0]
+	if !strings.Contains(arg, "/-/") {
+		if info, err := os.Stat(arg); err == nil && !info.IsDir() {
+			return "files/-/" + filepath.Base(arg), arg
+		}
+	}
+	return arg, ""
+}
+
 // buildFsWriteCommand builds the fs write subcommand.
 func buildFsWriteCommand() *cli.Command {
 	var statePath, spaceID, fromPath string
@@ -615,8 +645,10 @@ func buildFsWriteCommand() *cli.Command {
 			},
 		),
 		Action: func(c *cli.Context) error {
-			// parse the target path
-			uri, err := parseFsURI(c.Args().First(), spaceID, sessIdx)
+			// Resolve positional local-file shorthand and parse the target URI.
+			uriArg, resolvedFrom := resolveFsWriteTarget(c.Args().Slice(), fromPath)
+			fromPath = resolvedFrom
+			uri, err := parseFsURI(uriArg, spaceID, sessIdx)
 			if err != nil {
 				return err
 			}
