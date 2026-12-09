@@ -84,9 +84,7 @@ import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource
 import { AccountSessionKind } from '@s4wave/sdk/account/account.pb.js'
 
 const mockNavigate = vi.fn()
-const mockSession = {
-  unlinkDevice: vi.fn().mockResolvedValue(undefined),
-}
+const mockSession = {}
 const mockAccountValue = {
   revokeSession: vi.fn().mockResolvedValue(undefined),
 }
@@ -119,7 +117,6 @@ function sessionsResult(value: unknown, loading = false) {
 describe('SessionsSection', () => {
   beforeEach(() => {
     mockNavigate.mockClear()
-    mockSession.unlinkDevice.mockClear()
     mockAccountValue.revokeSession.mockClear()
     mockAuthConfirmDialog.mockClear()
     Object.defineProperty(window, 'confirm', {
@@ -274,7 +271,9 @@ describe('SessionsSection', () => {
 
     fireEvent.click(screen.getByTitle('Unlink session'))
     await waitFor(() => {
-      expect(mockSession.unlinkDevice).toHaveBeenCalledWith('peer-1')
+      expect(mockAccountValue.revokeSession).toHaveBeenCalledWith({
+        sessionPeerId: 'peer-1',
+      })
     })
   })
 

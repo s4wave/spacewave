@@ -156,7 +156,7 @@ function writeObject(
   path: string,
   seen: unknown[],
 ): string {
-  const proto = Object.getPrototypeOf(value)
+  const proto: unknown = Object.getPrototypeOf(value)
   if (proto !== Object.prototype && proto !== null) {
     throw new TypeError(`invalid JSON at ${path}: not a plain object`)
   }

@@ -83,7 +83,9 @@ export function CopyButton({
   return (
     <button
       type="button"
-      onClick={handleCopy}
+      onClick={(event) => {
+        void handleCopy(event)
+      }}
       onMouseDown={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()

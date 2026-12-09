@@ -203,7 +203,9 @@ function buildQuickstartWorld(
       },
     ),
   )
-  const getObject = vi.fn().mockResolvedValue(null)
+  const getObject = vi
+    .fn<(objectKey: string) => Promise<unknown>>()
+    .mockResolvedValue(null)
   const createRef = vi.fn((resourceId: number) => ({ resourceId, client: {} }))
   const executeWorldBatch = batchThrough(applyWorldOp)
   return {
@@ -250,7 +252,9 @@ function buildQuickstartWorld(
 // storeObjects makes the world hold objectKeys, and the Space settings when
 // settings is given, as a Space a seed already wrote.
 function storeObjects(
-  world: { getObject: ReturnType<typeof vi.fn> },
+  world: {
+    getObject: ReturnType<typeof vi.fn<(objectKey: string) => Promise<unknown>>>
+  },
   objectKeys: string[],
   settings?: SpaceSettings,
 ) {
@@ -1790,7 +1794,9 @@ to try first.
       sysErr: false,
     })
     const createObject = vi.fn().mockResolvedValue({})
-    const getObject = vi.fn().mockResolvedValue(null)
+    const getObject = vi
+      .fn<(objectKey: string) => Promise<unknown>>()
+      .mockResolvedValue(null)
     const lookupGraphQuads = vi.fn().mockResolvedValue({ quads: [] })
     const setGraphQuad = vi.fn().mockResolvedValue(undefined)
     const deleteGraphQuad = vi.fn().mockResolvedValue(undefined)

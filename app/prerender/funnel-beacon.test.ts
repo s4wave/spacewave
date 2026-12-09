@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 
 import { FUNNEL_BEACON_SOURCE } from './funnel-beacon.js'
@@ -6,22 +7,16 @@ import { FUNNEL_BEACON_SOURCE } from './funnel-beacon.js'
 function beacons(url: string, session = false): string[] {
   const u = new URL(url)
   const sent: string[] = []
-  const run = new Function(
-    'location',
-    'localStorage',
-    'navigator',
-    FUNNEL_BEACON_SOURCE,
-  )
-  run(
-    u,
-    { getItem: () => (session ? '1' : null) },
-    {
+  runInNewContext(FUNNEL_BEACON_SOURCE, {
+    location: u,
+    localStorage: { getItem: () => (session ? '1' : null) },
+    navigator: {
       sendBeacon: (path: string, body: string) => {
         sent.push(`${path} ${body}`)
         return true
       },
     },
-  )
+  })
   return sent
 }
 

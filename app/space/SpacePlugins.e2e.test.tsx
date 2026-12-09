@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 let contentsState: SpaceContentsState | null = null
-let backgroundPlugins: {
+const backgroundPlugins: {
   entries: BackgroundPlugin[]
   set: typeof mocks.setBackgroundPlugin
 } = { entries: [], set: vi.fn() }

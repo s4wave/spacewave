@@ -53,7 +53,7 @@ async function describeFailure(reason: unknown): Promise<string> {
 async function serveWorker(openRuntime: OpenRuntime): Promise<void> {
   if (!parentPort) throw new Error('Sync engine requires a Worker parent')
   const parent = parentPort
-  const init = RuntimeInit.fromBinary(workerData)
+  const init = RuntimeInit.fromBinary(workerData as Uint8Array)
   const lock = acquireDirectoryLock(init.directory ?? '')
   let opened: Awaited<ReturnType<typeof openEngine>> | undefined
   try {

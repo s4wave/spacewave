@@ -167,7 +167,16 @@ export class KvStore extends Resource implements IKvStore {
         if (next.done) break
         yield next.value
       }
-      if (failure && !signal.aborted) throw failure
+      if (failure && !signal.aborted) {
+        throw failure instanceof Error
+          ? failure
+          : new Error(
+              typeof failure === 'string' ? failure : 'kv watch failed',
+              {
+                cause: failure,
+              },
+            )
+      }
     } finally {
       controller.abort()
       signal.removeEventListener('abort', stop)

@@ -75,7 +75,7 @@ function UpdateNotifierInner() {
   // An empty version means the installed app is unknown.
   const [installedVersion, setInstalledVersion] = useState<string | null>(null)
   useEffect(() => {
-    installedElectronAppVersion()
+    void installedElectronAppVersion()
       .catch(() => '')
       .then(setInstalledVersion)
   }, [])

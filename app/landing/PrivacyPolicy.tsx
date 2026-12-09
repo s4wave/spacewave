@@ -1,7 +1,7 @@
 import { LuShield } from 'react-icons/lu'
 
 import policies from './customer-policies.json'
-import { LegalPageLayout } from './LegalPageLayout.js'
+import { formatPolicyLastUpdated, LegalPageLayout } from './LegalPageLayout.js'
 import { LegalPolicyContent } from './LegalPolicyContent.js'
 
 export const metadata = {
@@ -18,11 +18,10 @@ export function PrivacyPolicy() {
       icon={<LuShield className="size-10" />}
       title="Privacy Policy"
       subtitle="What stays on your devices and what our cloud service handles."
-      lastUpdated={
-        policies.privacy.effectiveDate
-          ? `Effective date: ${policies.privacy.effectiveDate}`
-          : `Policy version: ${policies.privacy.version}`
-      }
+      lastUpdated={formatPolicyLastUpdated(
+        policies.privacy.effectiveDate,
+        policies.privacy.version,
+      )}
       draftBanner={policies.privacy.draft}
     >
       <LegalPolicyContent sections={policies.privacy.sections} />

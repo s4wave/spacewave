@@ -260,9 +260,11 @@ function traceValue(
   read(path, false)
   return new Proxy(value, {
     get(target, key, receiver) {
-      if (typeof key !== 'string') return Reflect.get(target, key, receiver)
+      if (typeof key !== 'string') {
+        return Reflect.get(target, key, receiver) as unknown
+      }
       const child = [...path, key]
-      const result = Reflect.get(target, key, receiver)
+      const result: unknown = Reflect.get(target, key, receiver)
       if (typeof result === 'function') return result
       return traceValue(result, child, read)
     },

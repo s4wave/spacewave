@@ -62,9 +62,18 @@ it('reports the installation of a successful build and releases observation', as
           ) =>
             new Promise<void>((resolve, reject) => {
               complete = resolve
-              signal.addEventListener('abort', () => reject(signal.reason), {
-                once: true,
-              })
+              signal.addEventListener(
+                'abort',
+                () =>
+                  reject(
+                    signal.reason instanceof Error
+                      ? signal.reason
+                      : new Error('aborted'),
+                  ),
+                {
+                  once: true,
+                },
+              )
             }),
         }),
       },

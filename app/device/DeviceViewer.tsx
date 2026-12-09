@@ -1,5 +1,7 @@
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
+import { useMountAccount } from '@s4wave/web/hooks/useMountAccount.js'
+import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
@@ -35,6 +37,7 @@ import {
   RetireDeviceOp,
 } from '@s4wave/sdk/device/device.pb.js'
 import { DeviceHandle } from '@s4wave/sdk/device/device.js'
+import type { Account } from '@s4wave/sdk/account/account.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 
 import { DeviceCapabilityTable } from './DeviceCapabilityTable.js'
@@ -62,6 +65,10 @@ export function DeviceViewer({
   const session = useResourceValue(SessionContext.useContext()) as
     | Session
     | undefined
+  const { providerId, accountId, isCloud } = useSessionInfo(session)
+  const localAccount = useResourceValue(
+    useMountAccount(providerId, accountId, !isCloud),
+  )
   const handle = useAccessTypedHandle(
     worldState,
     deviceObjectKey,
@@ -96,7 +103,7 @@ export function DeviceViewer({
     handlePurge,
   } = useDeviceLifecycle({
     spaceWorld,
-    session,
+    localAccount,
     deviceObjectKey,
     peerId: state?.peerId,
     isRevoked,
@@ -316,7 +323,7 @@ function buildDeviceViewerActions({
 
 function useDeviceLifecycle({
   spaceWorld,
-  session,
+  localAccount,
   deviceObjectKey,
   peerId,
   isRevoked,
@@ -329,7 +336,7 @@ function useDeviceLifecycle({
     ) => Promise<unknown>
     deleteObject: (key: string) => Promise<unknown>
   }
-  session: Session | undefined
+  localAccount: Account | null | undefined
   deviceObjectKey: string
   peerId: string | undefined
   isRevoked: boolean
@@ -343,8 +350,10 @@ function useDeviceLifecycle({
     if (retiring || isRevoked) return
     setRetiring(true)
     try {
-      if (peerId && typeof session?.unlinkDevice === 'function') {
-        await session.unlinkDevice(peerId).catch(() => {})
+      if (peerId && localAccount) {
+        await localAccount
+          .revokeSession({ sessionPeerId: peerId })
+          .catch(() => {})
       }
       await spaceWorld.applyWorldOp(
         RetireDeviceOpTypeID,
@@ -361,7 +370,7 @@ function useDeviceLifecycle({
     } finally {
       setRetiring(false)
     }
-  }, [deviceObjectKey, isRevoked, peerId, retiring, session, spaceWorld])
+  }, [deviceObjectKey, isRevoked, localAccount, peerId, retiring, spaceWorld])
 
   const handlePurge = useCallback(async () => {
     if (purging || !isRevoked) return

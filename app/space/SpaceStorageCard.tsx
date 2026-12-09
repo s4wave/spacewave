@@ -1,3 +1,4 @@
+import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { LuDatabase } from 'react-icons/lu'
 
 import { SpaceStorageMove } from '@s4wave/app/session/storage/SpaceStorageMove.js'
@@ -15,7 +16,7 @@ import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 // another storage backend. It shows only for accounts with storage backends.
 export function SpaceStorageCard() {
   const { spaceId } = SpaceContainerContext.useContext()
-  const { session } = SessionContext.useContext()
+  const session = useResourceValue(SessionContext.useContext())
   const { isCloud } = useSessionInfo(session)
   const resource = useStorageBackends()
   const backends = resource.value?.storageBackends ?? []

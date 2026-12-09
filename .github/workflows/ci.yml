@@ -267,6 +267,10 @@ jobs:
         if: ${{ matrix.check_script != '' }}
         run: bun run ${{ matrix.check_script }}
 
+      - name: Type-aware JavaScript lint
+        if: ${{ matrix.check_script == 'lint:js:alpha' }}
+        run: bun run lint:js:oxlint:type-aware
+
       - name: Fetch JavaScript comparison base
         if: ${{ matrix.name == 'test-js' && needs.affected.outputs.base != '' }}
         env:

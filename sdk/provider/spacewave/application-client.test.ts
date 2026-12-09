@@ -48,7 +48,12 @@ function makeClient(
       }
       const body = init!.body as Uint8Array
       captured.push({
-        url: String(input),
+        url:
+          typeof input === 'string'
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url,
         init: init!,
         body,
       })

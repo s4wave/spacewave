@@ -35,7 +35,7 @@ const h = vi.hoisted(() => ({
   accessCheckoutRoot: vi.fn(),
   applyWorldOp: vi.fn().mockResolvedValue({ seqno: 1n, sysErr: false }),
   deleteObject: vi.fn().mockResolvedValue({ deleted: true }),
-  unlinkDevice: vi.fn().mockResolvedValue(undefined),
+  revokeSession: vi.fn().mockResolvedValue(undefined),
   navigateToObjects: vi.fn(),
   objects: [{ objectKey: 'terminal/build-host-terminal-1' }],
 }))
@@ -111,14 +111,31 @@ vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
 vi.mock('@s4wave/web/contexts/contexts.js', () => ({
   SessionContext: {
     useContext: () => ({
-      value: {
-        unlinkDevice: h.unlinkDevice,
-      },
+      value: {},
       loading: false,
       error: null,
       retry: vi.fn(),
     }),
   },
+}))
+
+vi.mock('@s4wave/web/hooks/useSessionInfo.js', () => ({
+  useSessionInfo: () => ({
+    providerId: 'local',
+    accountId: 'local-account',
+    isCloud: false,
+  }),
+}))
+
+vi.mock('@s4wave/web/hooks/useMountAccount.js', () => ({
+  useMountAccount: () => ({
+    value: {
+      revokeSession: h.revokeSession,
+    },
+    loading: false,
+    error: null,
+    retry: vi.fn(),
+  }),
 }))
 
 vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
@@ -484,7 +501,7 @@ describe('DeviceViewer', () => {
     expect(screen.queryByRole('button', { name: /open terminal/i })).toBeNull()
   })
 
-  it('retires a Device via unlinkDevice and RetireDeviceOp', async () => {
+  it('retires a Device via revokeSession and RetireDeviceOp', async () => {
     currentState = {
       peerId: '12D3KooWDevice',
       label: 'Build Host',
@@ -497,7 +514,9 @@ describe('DeviceViewer', () => {
     fireEvent.click(screen.getByRole('button', { name: /confirm retire/i }))
 
     await waitFor(() =>
-      expect(h.unlinkDevice).toHaveBeenCalledWith('12D3KooWDevice'),
+      expect(h.revokeSession).toHaveBeenCalledWith({
+        sessionPeerId: '12D3KooWDevice',
+      }),
     )
     await waitFor(() =>
       expect(h.applyWorldOp).toHaveBeenCalledWith(

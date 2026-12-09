@@ -23,9 +23,18 @@ function fakeWorld() {
           // eslint-disable-next-line react-doctor/async-await-in-loop -- The fake waits for each commit in turn.
           await new Promise<void>((resolve, reject) => {
             wake = resolve
-            signal?.addEventListener('abort', () => reject(signal.reason), {
-              once: true,
-            })
+            signal?.addEventListener(
+              'abort',
+              () =>
+                reject(
+                  signal.reason instanceof Error
+                    ? signal.reason
+                    : new Error('aborted'),
+                ),
+              {
+                once: true,
+              },
+            )
           })
         }
         const pinned = next

@@ -139,7 +139,7 @@ function columnDecoder(col: ColumnSchema): Decoder {
     case 'JSON':
       return (v) => {
         const s = textOf(scalar(v))
-        return s === null ? null : JSON.parse(s)
+        return s === null ? null : (JSON.parse(s) as unknown)
       }
     case 'BINARY':
     case 'VARBINARY':
@@ -169,7 +169,15 @@ function scalar(v: SqlValue | undefined): unknown {
 function textOf(s: unknown): string | null {
   if (s === null) return null
   if (s instanceof Uint8Array) return new TextDecoder().decode(s)
-  return String(s)
+  if (
+    typeof s === 'string' ||
+    typeof s === 'number' ||
+    typeof s === 'boolean' ||
+    typeof s === 'bigint'
+  ) {
+    return String(s)
+  }
+  return JSON.stringify(s)
 }
 
 // dateText turns the engine's RFC 3339 time into MySQL's wall clock text: the

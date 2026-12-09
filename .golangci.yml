@@ -13,6 +13,7 @@ linters:
   enable:
     - depguard
     - gosec
+    - govet
     - importas
     - lostresource
     - misspell
@@ -23,7 +24,6 @@ linters:
     - unconvert
   disable:
     - errcheck
-    - govet
   settings:
     depguard:
       rules:

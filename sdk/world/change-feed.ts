@@ -210,7 +210,16 @@ export class ChangeFeedSubscription implements AsyncIterable<ChangeFeedEvent> {
           yield event
           continue
         }
-        if (this.error !== undefined) throw this.error
+        if (this.error !== undefined) {
+          throw this.error instanceof Error
+            ? this.error
+            : new Error(
+                typeof this.error === 'string'
+                  ? this.error
+                  : 'change feed failed',
+                { cause: this.error },
+              )
+        }
         if (this.done) return
         await new Promise<void>((resolve) => {
           this.wake = resolve

@@ -213,7 +213,8 @@ export function freeName(
   from = 2,
 ): [string, number] {
   const dot = name.lastIndexOf('.')
-  let [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
+  let stem = dot > 0 ? name.slice(0, dot) : name
+  const ext = dot > 0 ? name.slice(dot) : ''
   const numbered = /^(.+) \((\d+)\)$/.exec(stem)
   if (numbered) {
     stem = numbered[1]
@@ -574,7 +575,10 @@ export function useUploadManager(): UploadManager {
       if (!group) return
       const key = folderKey(group, parent)
       let names = claims.get(key)
-      if (!names) claims.set(key, (names = new Map()))
+      if (!names) {
+        names = new Map<string, number>()
+        claims.set(key, names)
+      }
       names.set(name, (names.get(name) ?? 0) + 1)
       group.claimed.push([key, name])
     }
@@ -966,7 +970,10 @@ export function useUploadManager(): UploadManager {
         const [parent, name] = splitPath(item.path)
         const key = folderKey(group, parent)
         let names = claims.get(key)
-        if (!names) claims.set(key, (names = new Map()))
+        if (!names) {
+          names = new Map<string, number>()
+          claims.set(key, names)
+        }
         names.set(name, (names.get(name) ?? 0) + 1)
         group.claimed.push([key, name])
       }

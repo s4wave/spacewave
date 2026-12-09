@@ -673,7 +673,12 @@ async function waitFor<T>(
     return await Promise.race([
       pending,
       new Promise<never>((_, reject) => {
-        stop = () => reject(signal.reason)
+        stop = () =>
+          reject(
+            signal.reason instanceof Error
+              ? signal.reason
+              : new Error(String(signal.reason ?? 'aborted')),
+          )
         signal.addEventListener('abort', stop, { once: true })
         if (signal.aborted) stop()
       }),

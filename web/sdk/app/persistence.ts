@@ -80,7 +80,16 @@ export async function persistAppEnvironment(
       // that order.
       // eslint-disable-next-line react-doctor/async-await-in-loop
       while (writing) await writing
-      if (failure) throw failure
+      if (failure) {
+        throw failure instanceof Error
+          ? failure
+          : new Error(
+              typeof failure === 'string'
+                ? failure
+                : 'persistence write failed',
+              { cause: failure },
+            )
+      }
     } finally {
       resource.release()
     }

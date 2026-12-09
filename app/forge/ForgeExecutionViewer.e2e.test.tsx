@@ -86,7 +86,7 @@ describe('ForgeExecutionViewer states', () => {
       timestamp: new Date('2026-11-26T12:00:00Z'),
       ...execution,
     })
-    render(
+    await render(
       <div className="h-120">
         <ForgeExecutionViewer
           objectInfo={{

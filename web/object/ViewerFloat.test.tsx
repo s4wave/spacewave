@@ -48,13 +48,17 @@ describe('ViewerStage', () => {
     expect(floatState()).toBe('shown')
 
     // Nobody touches the moving content, so the floats leave.
-    act(() => vi.advanceTimersByTime(1000))
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
     expect(floatState()).toBe('hidden')
 
     // A key brings them back until the idle window ends.
     fireEvent.keyDown(screen.getByRole('toolbar'))
     expect(floatState()).toBe('shown')
-    act(() => vi.advanceTimersByTime(1000))
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
     expect(floatState()).toBe('hidden')
   })
 
@@ -64,7 +68,9 @@ describe('ViewerStage', () => {
 
     // Moving content nobody touches loses its floats.
     const { rerender } = renderStage('moving')
-    act(() => vi.advanceTimersByTime(1000))
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
     expect(floatState()).toBe('hidden')
 
     // A pause shows the floats, and a play begun off the stage keeps them for
@@ -77,10 +83,14 @@ describe('ViewerStage', () => {
       </ViewerStage>
     )
     rerender(stage('still'))
-    act(() => vi.advanceTimersByTime(5000))
+    act(() => {
+      vi.advanceTimersByTime(5000)
+    })
     rerender(stage('moving'))
     expect(floatState()).toBe('shown')
-    act(() => vi.advanceTimersByTime(1000))
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
     expect(floatState()).toBe('hidden')
   })
 
@@ -92,14 +102,18 @@ describe('ViewerStage', () => {
     // window.
     renderStage('moving')
     expect(floatState()).toBe('shown')
-    act(() => vi.advanceTimersByTime(1000))
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
     expect(floatState()).toBe('hidden')
 
     // A hidden float stays in the tab order, and focus in it holds it shown.
     const press = screen.getByRole('button', { name: 'Next page' })
     act(() => press.focus())
     expect(floatState()).toBe('shown')
-    act(() => vi.advanceTimersByTime(5000))
+    act(() => {
+      vi.advanceTimersByTime(5000)
+    })
     expect(floatState()).toBe('shown')
 
     // Focus leaving lets them go again.

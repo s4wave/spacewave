@@ -19,8 +19,9 @@ export function iriToKey(iri: string): string {
   if (!iri) {
     return ''
   }
+  const raw: string = iri
   if (!isIRI(iri)) {
-    throw new Error(`not an IRI: ${iri}`)
+    throw new Error(`not an IRI: ${raw}`)
   }
   return iri.slice(1, -1)
 }

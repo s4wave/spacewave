@@ -27,10 +27,12 @@ const app = defineApp(
     async cancel({ collection, signal }, key) {
       await collection('counts').put(key, 999)
       await new Promise<never>((_, reject) => {
-        signal.addEventListener('abort', () => reject(signal.reason), {
+        const abortErr = () =>
+          signal.reason instanceof Error ? signal.reason : new Error('aborted')
+        signal.addEventListener('abort', () => reject(abortErr()), {
           once: true,
         })
-        if (signal.aborted) reject(signal.reason)
+        if (signal.aborted) reject(abortErr())
       })
       return 999
     },

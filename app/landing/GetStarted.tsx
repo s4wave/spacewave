@@ -73,7 +73,9 @@ function AddStateRootItem() {
     <CommandItem
       variant="landing"
       disabled={!canAddRootAlias}
-      onSelect={handleClick}
+      onSelect={() => {
+        void handleClick()
+      }}
     >
       <LauncherTile icon={LuFolderOpen} />
       <div>
@@ -113,7 +115,9 @@ function SessionItem({ session }: { session: SessionListEntry }) {
     <CommandItem
       key={session.sessionIndex}
       variant="landing"
-      onSelect={handleClick}
+      onSelect={() => {
+        void handleClick()
+      }}
     >
       <LauncherTile icon={LuUser} />
       <div>
