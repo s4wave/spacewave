@@ -30,7 +30,11 @@ stateDiagram-v2
   s6 --> s3: press Esc / Release
   s6 --> s4: guest fails
   s6 --> s5: click Snapshot
-  s0 --> s7: click Restore (ABI differs)
-  s4 --> s7: click Restore (ABI differs)
-  s7 --> s0: click Cancel
+  s3 --> s7: click Restore (ABI differs)
+  s3 --> s1: click Restore (matching ABI)
   s7 --> s1: opt in: cold-boot disk only
+  s7 --> s0: click Cancel
+  s0 --> s7: click Restore (ABI differs)
+  s6 --> s7: click Restore (ABI differs)
+  s6 --> s1: click Restore (matching ABI)
+  s4 --> s7: click Restore (ABI differs)

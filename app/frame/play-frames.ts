@@ -140,14 +140,21 @@ export function playFrames(
       const height = pictureHeight * fit
       if (!width || !height) return
 
-      // Size the backing store in device pixels and draw.
+      // Size the backing store in device pixels and draw without per-frame reallocation.
       canvas.style.width = `${width}px`
       canvas.style.height = `${height}px`
-      canvas.width = Math.round(width * ratio)
-      canvas.height = Math.round(height * ratio)
-      canvas
-        .getContext('2d')
-        ?.drawImage(shown, 0, 0, canvas.width, canvas.height)
+      const targetWidth = Math.round(width * ratio)
+      const targetHeight = Math.round(height * ratio)
+      if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
+        canvas.width = targetWidth
+        canvas.height = targetHeight
+      }
+      const ctx = canvas.getContext('2d')
+      if (ctx) {
+        ctx.imageSmoothingEnabled =
+          targetWidth !== pictureWidth || targetHeight !== pictureHeight
+        ctx.drawImage(shown, 0, 0, targetWidth, targetHeight)
+      }
 
       // Only a new picture enables live input and renews the stall deadline.
       if (picturePending) {
