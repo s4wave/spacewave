@@ -8,3 +8,5 @@ plugins:
     version: v0.0.0-20260914223937-aa204b01cc83
   - module: 'github.com/aperturerobotics/common/lint/polling'
     version: v0.0.0-20261117105518-46e69de40c9f
+  - module: 'github.com/aperturerobotics/common/lint/protobufnil'
+    version: v0.0.0-20261209040648-508d2e994ef7
