@@ -1,8 +1,6 @@
 package provider_local
 
 import (
-	"sync"
-
 	"github.com/s4wave/spacewave/db/block"
 	block_store "github.com/s4wave/spacewave/db/block/store"
 	block_store_fillcache "github.com/s4wave/spacewave/db/block/store/fillcache"
@@ -26,7 +24,7 @@ type FillCache interface {
 
 // fillCaches maps the storage volume ID of an account to the fill cache its
 // placed block stores read through, as SetFillCache registered it.
-var fillCaches sync.Map
+var fillCaches rwMap[string, FillCache]
 
 // SetFillCache gives the placed block stores of the account
 // providerID/accountID a fill cache: a block read from the backend's packs is
@@ -47,7 +45,7 @@ func SetFillCache(providerID, accountID string, cache FillCache) {
 // packFronts maps the storage volume ID of an account to the read-only store
 // its placed block stores read before the backend's packs, as SetPackFront
 // registered it.
-var packFronts sync.Map
+var packFronts rwMap[string, block.StoreOps]
 
 // SetPackFront gives the placed block stores of the account
 // providerID/accountID a read-only store to read a block from after the
@@ -70,7 +68,7 @@ func SetPackFront(providerID, accountID string, front block.StoreOps) {
 func (t *bstoreTracker) packFront() block.StoreOps {
 	id := StorageVolumeID(t.a.GetProviderID(), t.a.GetAccountID())
 	if front, ok := packFronts.Load(id); ok {
-		return front.(block.StoreOps)
+		return front
 	}
 	return nil
 }
@@ -80,7 +78,7 @@ func (t *bstoreTracker) packFront() block.StoreOps {
 func (t *bstoreTracker) fillCache() FillCache {
 	id := StorageVolumeID(t.a.GetProviderID(), t.a.GetAccountID())
 	if cache, ok := fillCaches.Load(id); ok {
-		return cache.(FillCache)
+		return cache
 	}
 	return nil
 }

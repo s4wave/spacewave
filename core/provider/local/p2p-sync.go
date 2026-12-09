@@ -1073,7 +1073,7 @@ func (a *ProviderAccount) getServeStore(bucketID string) block.StoreOps {
 	if !ok {
 		return nil
 	}
-	return v.(*serveStore).reads
+	return v.reads
 }
 
 // getP2PStore returns the active lifecycle's store for bucketID, including its

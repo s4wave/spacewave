@@ -72,7 +72,7 @@ func (t *pluginInstance) execSelectedPlugin(ctx context.Context, args *executePl
 		}
 		err = t.execSelectedCandidate(ctx, candidate, i != 0)
 		if errors.As(err, &protocolErr) {
-			t.incompatibleManifests.Store(manifestRootKey(candidate.manifestSnapshot.GetManifestRef()), struct{}{})
+			t.markIncompatibleManifest(candidate.manifestSnapshot.GetManifestRef())
 		}
 	}
 	if !errors.As(err, &protocolErr) {
@@ -98,9 +98,25 @@ func manifestRootKey(ref *bucket.ObjectRef) string {
 	return ref.GetRootRef().GetHash().MarshalString()
 }
 
+// markIncompatibleManifest records a manifest root that failed startup on this host.
+func (t *pluginInstance) markIncompatibleManifest(ref *bucket.ObjectRef) {
+	// Store the rejected manifest root under the write lock.
+	key := manifestRootKey(ref)
+	t.incompatibleManifestsMtx.Lock()
+	if t.incompatibleManifests == nil {
+		t.incompatibleManifests = make(map[string]struct{})
+	}
+	t.incompatibleManifests[key] = struct{}{}
+	t.incompatibleManifestsMtx.Unlock()
+}
+
 // incompatibleManifest reports whether the manifest failed startup on this host.
 func (t *pluginInstance) incompatibleManifest(ref *bucket.ObjectRef) bool {
-	_, ok := t.incompatibleManifests.Load(manifestRootKey(ref))
+	// Look up the manifest root under the shared read lock.
+	key := manifestRootKey(ref)
+	t.incompatibleManifestsMtx.RLock()
+	_, ok := t.incompatibleManifests[key]
+	t.incompatibleManifestsMtx.RUnlock()
 	return ok
 }
 

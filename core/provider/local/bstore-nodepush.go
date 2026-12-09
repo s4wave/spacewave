@@ -3,7 +3,6 @@ package provider_local
 import (
 	"context"
 	"net"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -59,7 +58,7 @@ type NodePushConfig struct {
 
 // nodePushes maps the storage volume ID of an account to the NodePushConfig
 // SetNodePush registered for it.
-var nodePushes sync.Map
+var nodePushes rwMap[string, *NodePushConfig]
 
 // SetNodePush registers conf for the account providerID/accountID. It must be
 // called before the account starts. A nil conf removes it.
@@ -151,11 +150,10 @@ func (t *bstoreTracker) nodePushConfig() *NodePushConfig {
 	}
 
 	// The config applies only to the stores it selects.
-	conf := value.(*NodePushConfig)
-	if conf.StoreID != t.id {
+	if value.StoreID != t.id {
 		return nil
 	}
-	return conf
+	return value
 }
 
 // nodeReads returns this store's read cache on its storage node, or nil. A nil

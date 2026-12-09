@@ -86,9 +86,11 @@ type pluginInstance struct {
 	// fetchSettled is set once a selection saw every announced manifest. Later
 	// selections no longer wait for FetchManifest.
 	fetchSettled atomic.Bool
+	// incompatibleManifestsMtx guards incompatibleManifests.
+	incompatibleManifestsMtx sync.RWMutex
 	// incompatibleManifests holds manifest roots whose startup proved a protocol
 	// mismatch with this host. Selection skips them for the binding's lifetime.
-	incompatibleManifests sync.Map
+	incompatibleManifests map[string]struct{}
 
 	// startupWaitBudgetTimer holds the armed startup wait budget deadline.
 	startupWaitBudgetTimer atomic.Pointer[time.Timer]

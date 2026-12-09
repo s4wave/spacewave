@@ -28,14 +28,17 @@ type verifiedBundleEntry struct {
 
 // MemoryKeyResolver caches verified PeerKeyBundles by their SHA-256 peer.ID
 // and falls back to inline IDENTITY multihashes for legacy Ed25519 peer IDs.
-// Safe for concurrent use without lock contention on hot reads.
+// Safe for concurrent use with shared read locks on hot lookups.
 type MemoryKeyResolver struct {
-	bundles sync.Map // map[ID]*verifiedBundleEntry
+	// mtx guards bundles.
+	mtx sync.RWMutex
+	// bundles maps verified SHA-256 peer IDs to their decoded keys.
+	bundles map[ID]*verifiedBundleEntry
 }
 
 // NewMemoryKeyResolver constructs an empty MemoryKeyResolver.
 func NewMemoryKeyResolver() *MemoryKeyResolver {
-	return &MemoryKeyResolver{}
+	return &MemoryKeyResolver{bundles: make(map[ID]*verifiedBundleEntry)}
 }
 
 // RegisterBundle verifies bundle once, caches it under its SHA-256 peer.ID,
@@ -52,18 +55,32 @@ func (r *MemoryKeyResolver) RegisterBundle(bundle *PeerKeyBundle) (ID, error) {
 	}
 
 	// Cache a defensive clone alongside the decoded signing and KEM keys.
-	r.bundles.Store(id, &verifiedBundleEntry{
+	entry := &verifiedBundleEntry{
 		bundle: bundle.CloneVT(),
 		sigPub: sigPub,
 		kemPub: kemPub,
-	})
+	}
+	r.mtx.Lock()
+	if r.bundles == nil {
+		r.bundles = make(map[ID]*verifiedBundleEntry)
+	}
+	r.bundles[id] = entry
+	r.mtx.Unlock()
 	return id, nil
+}
+
+// lookupBundle returns the cached entry for id, or nil.
+func (r *MemoryKeyResolver) lookupBundle(id ID) *verifiedBundleEntry {
+	r.mtx.RLock()
+	entry := r.bundles[id]
+	r.mtx.RUnlock()
+	return entry
 }
 
 // ResolveBundle returns a clone of the cached verified bundle for id.
 func (r *MemoryKeyResolver) ResolveBundle(id ID) (*PeerKeyBundle, error) {
-	if v, ok := r.bundles.Load(id); ok {
-		return v.(*verifiedBundleEntry).bundle.CloneVT(), nil
+	if entry := r.lookupBundle(id); entry != nil {
+		return entry.bundle.CloneVT(), nil
 	}
 	return nil, ErrNoPublicKey
 }
@@ -71,16 +88,15 @@ func (r *MemoryKeyResolver) ResolveBundle(id ID) (*PeerKeyBundle, error) {
 // ResolveSigningKey returns the verified signing key for id, falling back to
 // inline IDENTITY multihash extraction for legacy Ed25519 peer IDs.
 func (r *MemoryKeyResolver) ResolveSigningKey(id ID) (crypto.PubKey, error) {
-	if v, ok := r.bundles.Load(id); ok {
-		return v.(*verifiedBundleEntry).sigPub, nil
+	if entry := r.lookupBundle(id); entry != nil {
+		return entry.sigPub, nil
 	}
 	return id.ExtractPublicKey()
 }
 
 // ResolveKEMKey returns the verified KEM encapsulation key for id.
 func (r *MemoryKeyResolver) ResolveKEMKey(id ID) (crypto.KemPubKey, error) {
-	if v, ok := r.bundles.Load(id); ok {
-		entry := v.(*verifiedBundleEntry)
+	if entry := r.lookupBundle(id); entry != nil {
 		if entry.kemPub == nil {
 			return nil, ErrNoKemKey
 		}

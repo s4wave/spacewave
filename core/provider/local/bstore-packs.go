@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/pkg/errors"
@@ -45,7 +44,7 @@ type PackaheadConfig struct {
 
 // packaheads maps the storage volume ID of an account to the
 // PackaheadConfig SetPackahead registered for it.
-var packaheads sync.Map
+var packaheads rwMap[string, *PackaheadConfig]
 
 // SetPackahead keeps the new values of the block stores of the account
 // providerID/accountID in packahead logs under conf. It must be called before
@@ -81,7 +80,7 @@ func (t *bstoreTracker) openPacks(ctx context.Context, le *logrus.Entry, local b
 	// without either.
 	conf := t.a.t.p.packs.Load()
 	if value, ok := packaheads.Load(StorageVolumeID(t.a.GetProviderID(), t.a.GetAccountID())); ok {
-		conf = value.(*PackaheadConfig)
+		conf = value
 	}
 	if conf == nil {
 		return nil, nil

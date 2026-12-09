@@ -287,8 +287,7 @@ func TestWorldManifestSelectionSkipsIncompatible(t *testing.T) {
 
 	// reject marks a manifest's root as incompatible for future selection.
 	reject := func(args *executePluginArgs) {
-		ref := args.manifestSnapshot.GetManifestRef()
-		instance.incompatibleManifests.Store(manifestRootKey(ref), struct{}{})
+		instance.markIncompatibleManifest(args.manifestSnapshot.GetManifestRef())
 	}
 
 	// The newest release is selected first and then rejected.

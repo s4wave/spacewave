@@ -2,7 +2,6 @@ package provider_local
 
 import (
 	"context"
-	"sync"
 	"sync/atomic"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -88,7 +87,7 @@ type ProviderAccount struct {
 	// serveStores holds each mounted block store's reads for a peer's request,
 	// keyed by bucket ID: the store without peers, filling nothing. Each value
 	// is a *serveStore its block store sets on mount and deletes on exit.
-	serveStores sync.Map
+	serveStores rwMap[string, *serveStore]
 	// p2pPeerIDs are enrollment peers retained across P2P sync state restarts.
 	p2pPeerIDs map[string]peer.ID
 	// p2pHeldPeers are the peers each holder, such as one Space's hosting,

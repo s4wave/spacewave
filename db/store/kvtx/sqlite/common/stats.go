@@ -144,16 +144,62 @@ type statsSource interface {
 	Stats() StoreStats
 }
 
+// openStoreRegistry tracks open SQLite stores for EachStoreStats.
+type openStoreRegistry struct {
+	// mtx guards stores.
+	mtx sync.RWMutex
+	// stores is the set of currently open stores.
+	stores map[statsSource]struct{}
+}
+
+// add registers s as an open store.
+func (r *openStoreRegistry) add(s statsSource) {
+	r.mtx.Lock()
+	if r.stores == nil {
+		r.stores = make(map[statsSource]struct{})
+	}
+	r.stores[s] = struct{}{}
+	r.mtx.Unlock()
+}
+
+// remove unregisters s from the open store set.
+func (r *openStoreRegistry) remove(s statsSource) {
+	r.mtx.Lock()
+	delete(r.stores, s)
+	r.mtx.Unlock()
+}
+
+// snapshot returns a copy of the currently registered stores.
+func (r *openStoreRegistry) snapshot() []statsSource {
+	// Copy the set under RLock so callers iterate without holding the lock.
+	r.mtx.RLock()
+	out := make([]statsSource, 0, len(r.stores))
+	for s := range r.stores {
+		out = append(out, s)
+	}
+	r.mtx.RUnlock()
+	return out
+}
+
 // openStores holds every open store, for EachStoreStats.
-var openStores sync.Map
+var openStores openStoreRegistry
+
+// registerOpenStore adds s to openStores.
+func registerOpenStore(s statsSource) {
+	openStores.add(s)
+}
+
+// unregisterOpenStore removes s from openStores.
+func unregisterOpenStore(s statsSource) {
+	openStores.remove(s)
+}
 
 // EachStoreStats calls fn with the counters of each open store in
 // this process, in no order.
 func EachStoreStats(fn func(StoreStats)) {
-	openStores.Range(func(k, _ any) bool {
-		fn(k.(statsSource).Stats())
-		return true
-	})
+	for _, s := range openStores.snapshot() {
+		fn(s.Stats())
+	}
 }
 
 // Stats returns the store's writer turn and checkpoint counters since it

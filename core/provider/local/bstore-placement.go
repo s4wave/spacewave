@@ -3,7 +3,6 @@ package provider_local
 import (
 	"context"
 	"math"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -442,7 +441,7 @@ func SetSQLMaxConns(n int) {
 
 // packIndexStores maps the storage volume ID of an account to the store its
 // pack indexes live in, as SetPackIndexStore registered it.
-var packIndexStores sync.Map
+var packIndexStores rwMap[string, kvtx.Store]
 
 // SetPackIndexStore keeps the pack indexes of the FTPS and S3 placed block
 // stores of the account providerID/accountID in store instead of the account
@@ -468,7 +467,7 @@ func (t *bstoreTracker) packIndexStore() kvtx.Store {
 	prefix := block_store_s3.PackIndexPrefix(t.id)
 	id := StorageVolumeID(t.a.GetProviderID(), t.a.GetAccountID())
 	if store, ok := packIndexStores.Load(id); ok {
-		return kvtx_prefixer.NewPrefixer(store.(kvtx.Store), prefix)
+		return kvtx_prefixer.NewPrefixer(store, prefix)
 	}
 	kvVol, ok := t.a.vol.(kvtx_volume.KvtxVolume)
 	if !ok {

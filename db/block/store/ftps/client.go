@@ -83,9 +83,11 @@ type Client struct {
 	// quits tracks the logouts released sessions run in the background,
 	// each until the server ends its session, so Close can wait for them.
 	quits sync.WaitGroup
+	// sizesMtx guards sizes.
+	sizesMtx sync.RWMutex
 	// sizes holds the sizes of the objects seen by ListObjects and PutObject,
 	// which tell a range read whether it reaches the end of the object.
-	sizes sync.Map
+	sizes map[string]int64
 }
 
 // slot is a pool entry. conn and spare each hold a token of the slot's login.
@@ -203,7 +205,7 @@ func (c *Client) PutObject(ctx context.Context, bucket, key string, data []byte,
 		return nil
 	})
 	if err == nil {
-		c.sizes.Store(name, int64(len(data)))
+		c.setSize(name, int64(len(data)))
 	}
 	return err
 }
@@ -248,7 +250,7 @@ func (c *Client) GetObjectRange(ctx context.Context, bucket, key string, off int
 	err := c.do(ctx, func(conn *ftp.ServerConn, s *slot) error {
 		// Dial the replacement while the transfer runs, unless the range
 		// reaches the end of the object and ends the transfer by itself.
-		if size, ok := c.sizes.Load(name); !ok || off+int64(length) < size.(int64) {
+		if size, ok := c.getSize(name); !ok || off+int64(length) < size {
 			c.startSpare(ctx, s)
 		}
 
@@ -289,7 +291,7 @@ func (c *Client) ListObjects(ctx context.Context, bucket, prefix string, fn func
 	// Remember the sizes for the range reads.
 	inner := fn
 	fn = func(key string, size int64) error {
-		c.sizes.Store(path.Join(bucket, key), size)
+		c.setSize(path.Join(bucket, key), size)
 		return inner(key, size)
 	}
 	dir, _ := path.Split(prefix)
@@ -340,7 +342,7 @@ func walk(conn *ftp.ServerConn, bucket, dir, prefix string, fn func(key string, 
 // DeleteObject removes the object. A missing object counts as deleted.
 func (c *Client) DeleteObject(ctx context.Context, bucket, key string) error {
 	name := path.Join(bucket, key)
-	c.sizes.Delete(name)
+	c.deleteSize(name)
 	return c.do(ctx, func(conn *ftp.ServerConn, _ *slot) error {
 		if err := conn.Delete(name); err != nil && !isReply(err) {
 			return err
@@ -379,12 +381,50 @@ func (c *Client) MoveObject(ctx context.Context, bucket, from, to string) error 
 	})
 
 	// Carry the known size to the new key.
-	if size, ok := c.sizes.LoadAndDelete(src); ok && err == nil {
-		c.sizes.Store(dst, size)
-	} else {
-		c.sizes.Delete(dst)
-	}
+	c.moveSize(src, dst, err == nil)
 	return err
+}
+
+// getSize returns the cached object size for name.
+func (c *Client) getSize(name string) (int64, bool) {
+	c.sizesMtx.RLock()
+	size, ok := c.sizes[name]
+	c.sizesMtx.RUnlock()
+	return size, ok
+}
+
+// setSize records the cached object size for name.
+func (c *Client) setSize(name string, size int64) {
+	c.sizesMtx.Lock()
+	if c.sizes == nil {
+		c.sizes = make(map[string]int64)
+	}
+	c.sizes[name] = size
+	c.sizesMtx.Unlock()
+}
+
+// deleteSize drops any cached size for name.
+func (c *Client) deleteSize(name string) {
+	c.sizesMtx.Lock()
+	delete(c.sizes, name)
+	c.sizesMtx.Unlock()
+}
+
+// moveSize transfers a cached size from src to dst on success, or clears both.
+func (c *Client) moveSize(src, dst string, moved bool) {
+	// Update both keys atomically under the write lock.
+	c.sizesMtx.Lock()
+	size, ok := c.sizes[src]
+	delete(c.sizes, src)
+	if ok && moved {
+		if c.sizes == nil {
+			c.sizes = make(map[string]int64)
+		}
+		c.sizes[dst] = size
+	} else {
+		delete(c.sizes, dst)
+	}
+	c.sizesMtx.Unlock()
 }
 
 // errSpent is returned by a do callback that finished its work but left the

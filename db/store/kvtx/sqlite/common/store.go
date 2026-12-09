@@ -260,7 +260,7 @@ func newStore[T SQLiteDriverConfig](db *sql.DB, table string, config T, walBound
 	s.flusher = kvtx.NewOrderedFlusher(s.flushWAL, SyncDeadline, hold.failStop())
 	s.flow = newWALFlow(s.walSize, s.wakeCheckpoint, walBound, &s.stats)
 	go s.runCheckpoints(ctx)
-	openStores.Store(s, struct{}{})
+	registerOpenStore(s)
 	return s, nil
 }
 
@@ -795,7 +795,7 @@ func (s *Store[T]) Execute(ctx context.Context) error {
 // body describes.
 func (s *Store[T]) Close() error {
 	// Leave the stats registry, then wait for the checkpointer's running step.
-	openStores.Delete(s)
+	unregisterOpenStore(s)
 	s.stopCheckpoints()
 	<-s.checkpointsDone
 

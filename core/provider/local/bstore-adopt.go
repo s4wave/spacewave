@@ -2,7 +2,6 @@ package provider_local
 
 import (
 	"context"
-	"sync"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/packfile"
@@ -28,7 +27,7 @@ type adoptKey struct {
 }
 
 // bucketAdopters maps each mounted block store to its storeAdopter.
-var bucketAdopters sync.Map
+var bucketAdopters rwMap[adoptKey, *storeAdopter]
 
 // storeAdopter adopts packs into one mounted store's open backend.
 type storeAdopter struct {
@@ -67,7 +66,7 @@ func lookupAdopter(providerID, accountID, storeID string) (*storeAdopter, error)
 	if !ok {
 		return nil, errors.Errorf("block store %q is not mounted", storeID)
 	}
-	return value.(*storeAdopter), nil
+	return value, nil
 }
 
 // AdoptBucketPack registers a pack another writer uploaded to the bucket of
