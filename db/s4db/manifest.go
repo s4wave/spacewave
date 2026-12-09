@@ -17,6 +17,10 @@ type manifest struct {
 	// lower level in key order. Clones share it, so a change replaces the
 	// slice rather than writing into it.
 	runs []runMeta
+	// levels caches runs split into one contiguous slice per non-empty level
+	// so lookupRuns and runLayers avoid repeating sort.Search on every lookup.
+	// Rebuilt whenever runs changes; clones share it alongside runs.
+	levels [][]runMeta
 	// table is the chunk table.
 	table *chunkTable
 	// mchunks are the chunks holding this version's encoding, which the
@@ -68,6 +72,7 @@ func decodeManifest(b []byte) (*manifest, error) {
 	d := decoder{b: b[:len(b)-4]}
 	m := &manifest{version: d.uvarint(), count: d.varint(), hot: d.uvarint(), cold: d.uvarint()}
 	m.runs = d.runList()
+	m.indexLevels()
 	m.table = decodeChunkTable(&d)
 
 	// Refuse a truncated record.
@@ -82,4 +87,41 @@ func decodeManifest(b []byte) (*manifest, error) {
 		}
 	}
 	return m, nil
+}
+
+// indexLevels splits m.runs into one contiguous slice per non-empty level.
+func (m *manifest) indexLevels() {
+	m.levels = splitRunLevels(m.runs)
+}
+
+// levelSlices returns m.runs split by contiguous level, using the cached
+// partition unless a caller modified m.runs directly.
+func (m *manifest) levelSlices() [][]runMeta {
+	if len(m.runs) == 0 {
+		return nil
+	}
+	if len(m.levels) != 0 {
+		return m.levels
+	}
+	return splitRunLevels(m.runs)
+}
+
+// splitRunLevels groups runs (already ordered by level) into one slice per
+// contiguous level.
+func splitRunLevels(runs []runMeta) [][]runMeta {
+	// Walk runs once and cut at each level change.
+	if len(runs) == 0 {
+		return nil
+	}
+	out := make([][]runMeta, 0, 8)
+	for start := 0; start < len(runs); {
+		lvl := runs[start].level
+		end := start + 1
+		for end < len(runs) && runs[end].level == lvl {
+			end++
+		}
+		out = append(out, runs[start:end])
+		start = end
+	}
+	return out
 }

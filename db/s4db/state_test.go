@@ -137,4 +137,13 @@ func TestPick(t *testing.T) {
 	if !ok || pick.level != 1 || pick.bottom {
 		t.Fatalf("overlapping level 3 run: pick %+v ok %v, want bottom=false", pick, ok)
 	}
+
+	// Deep levels (12..17) must not overflow target and spuriously trigger merges.
+	m = newManifest()
+	for lvl := uint8(12); lvl <= 17; lvl++ {
+		m.runs = append(m.runs, runMeta{id: 700 + uint64(lvl), level: lvl, chunks: []uint64{1}, smallest: []byte("a"), largest: []byte("z")})
+	}
+	if pick, ok = pickMerge(m); ok {
+		t.Fatalf("deep level target overflow picked merge %+v, want none", pick)
+	}
 }

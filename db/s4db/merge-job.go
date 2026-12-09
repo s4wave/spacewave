@@ -88,10 +88,10 @@ func pickMerge(m *manifest) (mergePick, bool) {
 	if n := m.level0(); n > level0Trigger {
 		bestLevel, bestRatio = 0, float64(n)/level0Trigger
 	}
-	target := int64(runTarget)
+	target := float64(runTarget)
 	for level := 1; level < len(sizes) && level < math.MaxUint8; level++ {
 		target *= levelRatio
-		if ratio := float64(sizes[level]) / float64(target); ratio > bestRatio {
+		if ratio := float64(sizes[level]) / target; ratio > bestRatio {
 			bestLevel, bestRatio = level, ratio
 		}
 	}

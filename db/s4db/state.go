@@ -422,6 +422,7 @@ func (m *manifest) addRuns(runs []runMeta, mchunks []uint64, seq uint64) {
 	}
 	m.runs = slices.Concat(m.runs, runs)
 	slices.SortFunc(m.runs, lookupOrder)
+	m.indexLevels()
 
 	// Replace the manifest's chunks.
 	for _, c := range m.mchunks {
@@ -519,5 +520,6 @@ func (m *manifest) removeRuns(ids []uint64) []runMeta {
 		kept = append(kept, r)
 	}
 	m.runs = kept
+	m.indexLevels()
 	return removed
 }

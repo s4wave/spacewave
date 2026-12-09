@@ -267,17 +267,10 @@ func (rr *runReader) get(key []byte, sc *getScratch) (value, bool, error) {
 // most, and tests each one's range before it touches the run's reader. A
 // lookup through sc leaves the block cache alone.
 func (db *DB) lookupRuns(st *state, key []byte, sc *getScratch) (value, bool, error) {
-	runs := st.m.runs
-	for len(runs) != 0 {
-		// Split off the next level, which lookupOrder keeps contiguous.
-		level := runs[0].level
-		n := sort.Search(len(runs), func(i int) bool { return runs[i].level != level })
-		lv := runs[:n]
-		runs = runs[n:]
-
+	for _, lv := range st.m.levelSlices() {
 		// A lower level holds key in at most its first run ending at or
 		// after it.
-		if level != 0 {
+		if lv[0].level != 0 {
 			i := sort.Search(len(lv), func(i int) bool { return bytes.Compare(lv[i].largest, key) >= 0 })
 			lv = lv[i:min(i+1, len(lv))]
 		}
@@ -331,16 +324,9 @@ func (db *DB) runLayers(st *state, prefix []byte, cache bool) []layer {
 	// Walk the levels in lookup order.
 	var layers []layer
 	end := prefixEnd(prefix)
-	runs := st.m.runs
-	for len(runs) != 0 {
-		// Split off the next level, which lookupOrder keeps contiguous.
-		level := runs[0].level
-		n := sort.Search(len(runs), func(i int) bool { return runs[i].level != level })
-		lv := runs[:n]
-		runs = runs[n:]
-
+	for _, lv := range st.m.levelSlices() {
 		// Level 0 gives a layer per run whose range meets the prefix.
-		if level == 0 {
+		if lv[0].level == 0 {
 			for _, m := range lv {
 				if bytes.Compare(m.largest, prefix) >= 0 && (end == nil || bytes.Compare(m.smallest, end) < 0) {
 					layers = append(layers, &runIter{src: db.runs, meta: m, cache: cache})
