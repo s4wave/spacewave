@@ -11,21 +11,39 @@ import (
 // lock, the flush record under it, the manifest and superblock off it, then
 // release. Only the scheduler's loop runs it.
 func (s *scheduler) flushStep(ctx context.Context) error {
+	_, err := s.flushStepBelow(ctx, 0)
+	return err
+}
+
+// flushStepBelow runs flushStep; when maxChunk is non-zero (tail log
+// relocation), it reserves strictly below maxChunk with log headroom and
+// returns ok=false without extending the file if space no longer fits.
+func (s *scheduler) flushStepBelow(ctx context.Context, maxChunk uint64) (bool, error) {
 	// Take the snapshot: the memtable through its seq is the input, and its
 	// log point is where the superblock replays the memtable from.
 	db := s.db
 	st, stripe := db.acquire()
 	defer db.release(st, stripe)
 	if !st.hasUnflushed() {
-		return nil
+		return false, nil
 	}
 
 	// Reserve the run's chunks and the manifest's.
 	need := chunksFor(uint64(st.mem.bytes)) + 1 // #nosec G115 -- bytes are not negative.
 	mneed := st.manifestNeed()
-	reserved, err := db.w.reserve(ctx, need+mneed)
-	if err != nil {
-		return err
+	var reserved []uint64
+	var err error
+	if maxChunk != 0 {
+		var ok bool
+		reserved, ok, err = db.w.reserveBelow(ctx, need+mneed, maxChunk, tailLogHeadroom, chunkLog)
+		if err != nil || !ok {
+			return false, err
+		}
+	} else {
+		reserved, err = db.w.reserve(ctx, need+mneed)
+		if err != nil {
+			return false, err
+		}
 	}
 	runChunks, mchunks := reserved[:need], reserved[need:]
 
@@ -70,11 +88,11 @@ func (s *scheduler) flushStep(ctx context.Context) error {
 	// so no reservation outlives a clean close.
 	ctx = context.WithoutCancel(ctx)
 	if buildErr != nil {
-		return s.abandon(ctx, reserved, buildErr)
+		return true, s.abandon(ctx, reserved, buildErr)
 	}
 	db.written.Add(rb.written)
 	if err := db.flush.syncThrough(ctx, db.cur.Load().seq); err != nil {
-		return s.abandon(ctx, reserved, err)
+		return true, s.abandon(ctx, reserved, err)
 	}
 
 	// Append the flush record under the lock and keep the derived state.
@@ -89,18 +107,18 @@ func (s *scheduler) flushStep(ctx context.Context) error {
 		return err
 	})
 	if err != nil {
-		return s.abandon(ctx, reserved, err)
+		return true, s.abandon(ctx, reserved, err)
 	}
 
 	// Write the manifest and the superblock off the lock, then release what
 	// the flush made pending.
 	if err := db.publishManifest(next, mchunks); err != nil {
-		return err
+		return true, err
 	}
 	if err := db.w.free(ctx, rb.unused()); err != nil {
-		return err
+		return true, err
 	}
-	return s.releaseStep(ctx)
+	return true, s.releaseStep(ctx)
 }
 
 // abandon frees a failed job's reservation and returns its error.

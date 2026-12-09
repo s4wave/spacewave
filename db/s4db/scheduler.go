@@ -140,6 +140,16 @@ func (s *scheduler) run() {
 			}
 		}
 
+		// Move a manifest or log chunk off the file's tail in a quiet spell
+		// when free space sits below it, so shrinkEnd and topRun/topVictim can
+		// reclaim the space underneath.
+		if s.fg.wait() <= 0 && st.tailRelocatable() {
+			if moved, err := s.relocateTailStep(s.ctx); moved && err == nil {
+				quietAt = time.Now()
+				continue
+			}
+		}
+
 		// Mark a quiet file whose pending chunks wait. A mark helps only the
 		// chunks recorded since the last one, so with no record since, the
 		// release step alone frees those whose pins have ended, without a

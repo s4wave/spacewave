@@ -3,6 +3,7 @@ package s4db
 import (
 	"bytes"
 	"context"
+	"math"
 	"sort"
 )
 
@@ -15,6 +16,18 @@ type mergePick struct {
 	// bottom reports that no run below level overlaps the merge's key range,
 	// so tombstones may go.
 	bottom bool
+	// topChunk is non-zero when the merge was chosen to evacuate the run at
+	// the file's tail chunk, so mergeStep reserves strictly below it.
+	topChunk uint64
+}
+
+// mergeRunNeed returns the output run chunks mergeStep reserves for inputs.
+func mergeRunNeed(inputs []runMeta) uint64 {
+	var inBytes uint64
+	for _, r := range inputs {
+		inBytes += uint64(len(r.chunks)) * chunkSize
+	}
+	return chunksFor(inBytes) + 1
 }
 
 // levelBytes returns the bytes of each level's runs.
@@ -58,30 +71,32 @@ func (m *manifest) overlapping(level uint8, lo, hi []byte) []runMeta {
 // Level 0 runs overlap and are read newest first, so one of them never moves
 // down alone: a level 0 run at the top takes the whole level with it.
 func pickMerge(m *manifest) (mergePick, bool) {
-	// Prefer the run at the top of a file with free chunks below.
+	// Prefer the run at the top of a file when free space below it can hold
+	// the merged outputs, manifest, and log headroom without extending the
+	// file.
 	sizes := m.levelBytes()
-	top, hasTop := m.topRun()
-	if hasTop && top.level != 0 {
-		over := m.overlapping(top.level+1, top.smallest, top.largest)
-		inputs := append([]runMeta{top}, over...)
-		return mergePick{inputs: inputs, level: top.level + 1, bottom: m.bottomForRange(top.level+1, inputs, len(sizes))}, true
+	if top, ok := m.topRun(); ok {
+		topChunk := m.table.end() - 1
+		if pick, fits := m.pickTopRun(top, topChunk, sizes); fits {
+			return pick, true
+		}
 	}
 
-	// Find the level furthest over its target. A level 0 run at the top
-	// takes level 0.
+	// Find the level furthest over its target, clamping below MaxUint8 so
+	// output levels never wrap.
 	bestLevel, bestRatio := -1, 1.0
 	if n := m.level0(); n > level0Trigger {
 		bestLevel, bestRatio = 0, float64(n)/level0Trigger
 	}
 	target := int64(runTarget)
-	for level := 1; level < len(sizes) && !hasTop; level++ {
+	for level := 1; level < len(sizes) && level < math.MaxUint8; level++ {
 		target *= levelRatio
 		if ratio := float64(sizes[level]) / float64(target); ratio > bestRatio {
 			bestLevel, bestRatio = level, ratio
 		}
 	}
 	switch {
-	case hasTop || bestLevel == 0:
+	case bestLevel == 0:
 		return m.pickLevel0(len(sizes)), true
 	case bestLevel < 0:
 		return mergePick{}, false
@@ -153,6 +168,41 @@ func (m *manifest) pickLevel0(levels int) mergePick {
 	return mergePick{inputs: inputs, level: 1, bottom: m.bottomForRange(1, inputs, levels)}
 }
 
+// pickTopRun builds a tail-evacuation merge for top at topChunk when enough
+// contiguous free space and log headroom exist strictly below topChunk. A run
+// already at the bottom level rewrites in place at that level so repeated tail
+// evacuations never grow levels or wrap uint8.
+func (m *manifest) pickTopRun(top runMeta, topChunk uint64, sizes []int64) (mergePick, bool) {
+	// Build the merge inputs and target level.
+	var pick mergePick
+	if top.level == 0 {
+		pick = m.pickLevel0(len(sizes))
+	} else {
+		var over []runMeta
+		outLevel := top.level
+		if top.level < math.MaxUint8 {
+			over = m.overlapping(top.level+1, top.smallest, top.largest)
+			if len(over) != 0 || int(top.level) < len(sizes)-1 {
+				outLevel = top.level + 1
+			}
+		}
+		inputs := append([]runMeta{top}, over...)
+		pick = mergePick{
+			inputs: inputs,
+			level:  outLevel,
+			bottom: m.bottomForRange(outLevel, inputs, len(sizes)),
+		}
+	}
+
+	// Require the full reservation plus log headroom strictly below topChunk.
+	need := mergeRunNeed(pick.inputs) + m.manifestNeed()
+	if !m.table.hasFreeRunBelow(need, topChunk) || m.table.countFreeBelow(need+tailLogHeadroom, topChunk) < need+tailLogHeadroom {
+		return mergePick{}, false
+	}
+	pick.topChunk = topChunk
+	return pick, true
+}
+
 // topRun returns the run holding the file's last chunk when free chunks sit
 // below it.
 func (m *manifest) topRun() (runMeta, bool) {
@@ -188,16 +238,24 @@ func (s *scheduler) mergeStep(ctx context.Context) error {
 		return nil
 	}
 
-	// Reserve the output chunks and the manifest's.
-	var inBytes uint64
-	for _, r := range pick.inputs {
-		inBytes += uint64(len(r.chunks)) * chunkSize
-	}
-	need := chunksFor(inBytes) + 1
+	// Reserve the output chunks and the manifest's. A tail-evacuation merge
+	// reserves strictly below topChunk so fragmented free space never extends
+	// the file.
+	need := mergeRunNeed(pick.inputs)
 	mneed := st.manifestNeed()
-	reserved, err := db.w.reserve(ctx, need+mneed)
-	if err != nil {
-		return err
+	var reserved []uint64
+	var err error
+	if pick.topChunk != 0 {
+		var ok bool
+		reserved, ok, err = db.w.reserveBelow(ctx, need+mneed, pick.topChunk, tailLogHeadroom, chunkRun)
+		if err != nil || !ok {
+			return err
+		}
+	} else {
+		reserved, err = db.w.reserve(ctx, need+mneed)
+		if err != nil {
+			return err
+		}
 	}
 	runChunks, mchunks := reserved[:need], reserved[need:]
 

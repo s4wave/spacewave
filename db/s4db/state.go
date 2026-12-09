@@ -234,9 +234,15 @@ func (st *state) runLevels() []int {
 }
 
 // manifestNeed returns the chunks a job reserves for the manifest it
+// publishes over m, with room for the table to grow by a quarter.
+func (m *manifest) manifestNeed() uint64 {
+	return chunksFor(m.table.end()*chunkEntrySize*5/4) + 1
+}
+
+// manifestNeed returns the chunks a job reserves for the manifest it
 // publishes over st, with room for the table to grow by a quarter.
 func (st *state) manifestNeed() uint64 {
-	return chunksFor(st.m.table.end()*chunkEntrySize*5/4) + 1
+	return st.m.manifestNeed()
 }
 
 // encodeManifest returns st's manifest as one checksummed record.

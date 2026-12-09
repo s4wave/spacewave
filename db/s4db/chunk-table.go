@@ -294,6 +294,48 @@ func (t *chunkTable) alloc(n uint64, kind uint8, owner uint64) uint64 {
 	return start
 }
 
+// hasFreeRunBelow reports whether n consecutive free chunks sit strictly below
+// limit.
+func (t *chunkTable) hasFreeRunBelow(n, limit uint64) bool {
+	// Reject impossible runs before scanning the chunk table.
+	if n == 0 || t.kinds[chunkFree] < int64(n) { // #nosec G115 -- a chunk count.
+		return false
+	}
+
+	// Scan from the free hint until n consecutive free chunks are found.
+	end := min(limit, t.end())
+	var free uint64
+	for c := max(firstChunk, t.lowFree); c < end; c++ {
+		if t.get(c).kind != chunkFree {
+			free = 0
+			continue
+		}
+		free++
+		if free == n {
+			return true
+		}
+	}
+	return false
+}
+
+// countFreeBelow counts up to need free chunks strictly below limit.
+func (t *chunkTable) countFreeBelow(need, limit uint64) uint64 {
+	// Skip scanning when nothing is needed or no free chunk exists.
+	if need == 0 || t.kinds[chunkFree] == 0 {
+		return 0
+	}
+
+	// Count free chunks from the free hint up to need or limit.
+	end := min(limit, t.end())
+	var found uint64
+	for c := max(firstChunk, t.lowFree); c < end && found < need; c++ {
+		if t.get(c).kind == chunkFree {
+			found++
+		}
+	}
+	return found
+}
+
 // useValue records n value bytes written at off by commit seq.
 func (t *chunkTable) useValue(off uint64, n uint32, seq uint64) {
 	// A value may span chunks. Every chunk it touches is a value chunk.
