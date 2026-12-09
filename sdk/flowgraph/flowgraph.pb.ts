@@ -5,8 +5,8 @@
 import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
+import { DeviceAvailability, GraphicsCardRequest } from '../device/device.pb.js'
 import { Target } from '../../forge/target/target.pb.js'
-import { DeviceAvailability } from '../device/device.pb.js'
 import { Frame, Opened } from '../../core/track/track.pb.js'
 import { BlockRef } from '../../db/block/block.pb.js'
 
@@ -325,6 +325,10 @@ export interface FlowgraphRequirements {
    * Replicas is the desired number of Devices. Zero means one.
    */
   replicas?: number
+  /**
+   * Cards asks for whole graphics cards. Unset or a zero count asks for none.
+   */
+  cards?: GraphicsCardRequest
 }
 
 export const FlowgraphRequirements: MessageType<FlowgraphRequirements> =
@@ -336,6 +340,7 @@ export const FlowgraphRequirements: MessageType<FlowgraphRequirements> =
       [3, 'runtime_backend', 9],
       [4, 'match_labels', 9, 584],
       [5, 'replicas', 13],
+      [6, 'cards', 11, 0, GraphicsCardRequest.codec],
     ],
   )
 

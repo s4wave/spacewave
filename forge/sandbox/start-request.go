@@ -1,0 +1,37 @@
+package forge_sandbox
+
+import (
+	"io"
+
+	"github.com/s4wave/spacewave/db/unixfs"
+)
+
+// StartRequest carries the inputs needed to launch one sandbox instance.
+type StartRequest struct {
+	// RuntimeID is the deterministic, generation-fenced identifier allocated by
+	// Forge admission for this attempt.
+	RuntimeID string
+	// ReservationObjectKey is the Forge Reservation object key backing this run.
+	ReservationObjectKey string
+	// ExecutionObjectKey is the Execution or standing node holder key.
+	ExecutionObjectKey string
+	// Generation is the fenced Reservation generation.
+	Generation uint64
+	// SpaceID identifies the requesting Space for policy enforcement.
+	SpaceID string
+	// Spec is the validated SandboxSpec to execute.
+	Spec *SandboxSpec
+	// RootCursor optionally supplies a pre-resolved UnixFS or OCI root cursor
+	// for backends that stream roots lazily (such as s4fs-ns).
+	RootCursor unixfs.FSCursor
+	// UpperCursor optionally supplies a writable copy-on-write upper cursor for
+	// backends that support OverlayFSCursor.
+	UpperCursor unixfs.FSCursor
+	// Devices lists host device paths reserved for this attempt (such as GPU
+	// render nodes).
+	Devices []string
+	// Stdout optionally receives streaming standard output.
+	Stdout io.Writer
+	// Stderr optionally receives streaming standard error.
+	Stderr io.Writer
+}

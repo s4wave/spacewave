@@ -27,9 +27,22 @@ type ContainerSpec struct {
 	Mounts []MountSpec
 	// Privileged enables full device/capability access when required.
 	Privileged bool
+	// ReadOnlyRoot mounts the root filesystem read-only instead of attaching a
+	// writable copy-on-write OverlayFSCursor.
+	ReadOnlyRoot bool
+	// ShareHostNetwork disables CLONE_NEWNET when true. The default (false)
+	// isolates the container in an empty network namespace (NET_NONE).
+	ShareHostNetwork bool
+	// UnshareUser enables a private Linux user namespace mapping root to the
+	// caller's UID and GID.
+	UnshareUser bool
+	// CgroupPath optionally places the container inside a Linux cgroup v2
+	// directory with CLONE_NEWCGROUP.
+	CgroupPath string
 }
 
-// Validate checks that ContainerSpec carries a valid name, image, and mounts.
+// Validate checks that ContainerSpec carries a valid name, image, workdir, and
+// mounts.
 func (s *ContainerSpec) Validate() error {
 	// Require non-empty container name and image reference.
 	if s == nil {
@@ -40,6 +53,11 @@ func (s *ContainerSpec) Validate() error {
 	}
 	if strings.TrimSpace(s.Image) == "" {
 		return errors.New("container: image is required")
+	}
+
+	// Require an absolute working directory when specified.
+	if s.WorkDir != "" && !strings.HasPrefix(s.WorkDir, "/") {
+		return errors.New("container: workdir must be absolute: " + s.WorkDir)
 	}
 
 	// Validate each mount target is an absolute path inside the container.

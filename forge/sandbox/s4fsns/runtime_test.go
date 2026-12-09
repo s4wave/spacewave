@@ -1,0 +1,123 @@
+package sandbox_s4fsns_test
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"runtime"
+	"slices"
+	"testing"
+	"time"
+
+	unixfs_tar "github.com/s4wave/spacewave/db/unixfs/tar"
+	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	sandbox_s4fsns "github.com/s4wave/spacewave/forge/sandbox/s4fsns"
+)
+
+// TestS4fsNsBuildContainerSpec verifies Env, WorkDir, Mounts, NET_NONE,
+// NET_SPACE_ONLY, and CoW overlay defaults on s4fs-ns.
+func TestS4fsNsBuildContainerSpec(t *testing.T) {
+	// Verify default NET_NONE and writable CoW overlay translation.
+	spec := &forge_sandbox.SandboxSpec{
+		Root: &forge_sandbox.SandboxRoot{
+			Source: &forge_sandbox.SandboxRoot_Oci{
+				Oci: &forge_sandbox.OciRoot{ImageRef: "ghcr.io/example/app:latest"},
+			},
+		},
+		IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
+		NetworkMode:    forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY,
+		Entrypoint:     []string{"/bin/sh"},
+		Args:           []string{"-c", "id"},
+		Workdir:        "/workspace",
+		Env:            map[string]string{"Z": "9", "A": "1"},
+		MilliCpu:       1000,
+		MemoryBytes:    256 << 20,
+		Mounts: []*forge_sandbox.Mount{
+			{Kind: forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND, Source: "/data/in", Target: "/input", ReadOnly: true},
+		},
+		Backend: &forge_sandbox.SandboxSpec_S4FsNs{
+			S4FsNs: &forge_sandbox.S4FsNsBackendConfig{
+				UnshareUser:       true,
+				SpaceSocketPath:   "/run/host/space.sock",
+				SpaceSocketTarget: "/run/spacewave/space.sock",
+			},
+		},
+	}
+	cspec, err := sandbox_s4fsns.BuildContainerSpec(&forge_sandbox.StartRequest{
+		RuntimeID: "s4fs-1",
+		Spec:      spec,
+	})
+	if err != nil {
+		t.Fatalf("BuildContainerSpec failed: %v", err)
+	}
+	if cspec.ShareHostNetwork || cspec.ReadOnlyRoot || !cspec.UnshareUser {
+		t.Fatalf("unexpected isolation flags: %+v", cspec)
+	}
+	if cspec.WorkDir != "/workspace" || !slices.Equal(cspec.Env, []string{"A=1", "Z=9"}) {
+		t.Fatalf("unexpected workdir/env: workdir=%q env=%v", cspec.WorkDir, cspec.Env)
+	}
+	if len(cspec.Mounts) != 2 || cspec.Mounts[1].Target != "/run/spacewave/space.sock" {
+		t.Fatalf("unexpected mounts: %+v", cspec.Mounts)
+	}
+
+	// Verify NATIVE_KVM is refused by s4fs-ns capabilities without downgrade.
+	rt := sandbox_s4fsns.NewRuntime(t.TempDir(), nil)
+	caps, err := rt.Capabilities(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	kvmSpec := spec.CloneVT()
+	kvmSpec.IsolationFloor = forge_sandbox.IsolationFloor_ISOLATION_FLOOR_NATIVE_KVM
+	if err := forge_sandbox.ValidateBackendCapabilities(kvmSpec, caps); !errors.Is(err, forge_sandbox.ErrIsolationFloorUnmet) {
+		t.Fatalf("expected ErrIsolationFloorUnmet for NATIVE_KVM on s4fs-ns, got %v", err)
+	}
+}
+
+// TestS4fsNsRealDeviceIfPresent exercises /dev/s4fs mount execution when the
+// s4fs kernel module is loaded on the Linux host.
+func TestS4fsNsRealDeviceIfPresent(t *testing.T) {
+	// Check whether /dev/s4fs is available on this host.
+	if runtime.GOOS != "linux" {
+		t.Skip("s4fs-ns kernel execution requires Linux")
+	}
+	if _, err := os.Stat("/dev/s4fs"); err != nil {
+		t.Skipf("/dev/s4fs not present on host (%v); CoW overlay protocol covered by os/container tests", err)
+	}
+
+	// Build a minimal tar root cursor and attempt a start/stop cycle.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	if err := tw.WriteHeader(&tar.Header{Name: "etc/", Typeflag: tar.TypeDir, Mode: 0o755, ModTime: time.Unix(1700000000, 0)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw := buf.Bytes()
+	cur, err := unixfs_tar.NewTarFSCursor(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := sandbox_s4fsns.NewRuntime(t.TempDir(), nil)
+	_, err = rt.Start(ctx, &forge_sandbox.StartRequest{
+		RuntimeID:  "s4fs-real-1",
+		RootCursor: cur,
+		Spec: &forge_sandbox.SandboxSpec{
+			IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
+			Entrypoint:     []string{"/bin/true"},
+			MilliCpu:       250,
+			MemoryBytes:    64 << 20,
+		},
+	})
+	if err != nil {
+		t.Fatalf("s4fs-ns Start failed: %v", err)
+	}
+	receipt, err := rt.Stop(ctx, "s4fs-real-1")
+	if err != nil || !receipt.GetRuntimeStopped() {
+		t.Fatalf("s4fs-ns Stop receipt = %+v, err = %v", receipt, err)
+	}
+}

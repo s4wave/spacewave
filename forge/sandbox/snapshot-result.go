@@ -1,0 +1,13 @@
+package forge_sandbox
+
+// SnapshotResult holds the references produced by SandboxRuntime.Snapshot.
+type SnapshotResult struct {
+	// BackendID identifies the backend that created the snapshot.
+	BackendID string
+	// AbiVersion identifies the checkpoint ABI compatibility version.
+	AbiVersion string
+	// OverlayRootRef is the frozen upper overlay root reference.
+	OverlayRootRef string
+	// VmStateRef is the optional chunked VM memory state reference.
+	VmStateRef string
+}

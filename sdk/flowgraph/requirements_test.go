@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/s4wave/spacewave/db/world"
+	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 )
 
@@ -15,7 +16,17 @@ func TestNodeRequirements(t *testing.T) {
 	// Reuse the RPC World with real typed Device destinations.
 	_, engine, _ := setupFlowgraphClient(t)
 	ctx := t.Context()
-	node := &s4wave_flowgraph.FlowgraphNode{TypeId: "fixture", Requirements: &s4wave_flowgraph.FlowgraphRequirements{Replicas: 2, MilliCpu: 500, MemoryBytes: 1024, RuntimeBackend: "docker", MatchLabels: map[string]string{"gpu": "true"}}}
+	node := &s4wave_flowgraph.FlowgraphNode{
+		TypeId: "fixture",
+		Requirements: &s4wave_flowgraph.FlowgraphRequirements{
+			Replicas:       2,
+			MilliCpu:       500,
+			MemoryBytes:    1024,
+			RuntimeBackend: "docker",
+			MatchLabels:    map[string]string{"gpu": "true"},
+			Cards:          &s4wave_device.GraphicsCardRequest{Count: 1, MinMemoryBytes: 8 << 30},
+		},
+	}
 	data, err := node.MarshalVT()
 	if err != nil {
 		t.Fatal(err)

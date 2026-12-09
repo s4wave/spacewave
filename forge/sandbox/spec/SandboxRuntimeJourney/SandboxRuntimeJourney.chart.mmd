@@ -1,0 +1,29 @@
+---
+title: "Unified sandbox runtime: admission, boot, checkpoints, crashes, and fenced cleanup"
+---
+stateDiagram-v2
+  s0: Sandbox requested
+  s1: Waiting for capable machine
+  s2: Capacity reserved and booting
+  s3: Stopped (capacity released)
+  s4: Failed (logs and last frame kept)
+  s5: Running (live screen and shell)
+  s6: Saving checkpoint
+  s7: Stopping and cleaning mounts
+  s8: Restore blocked (ABI mismatch)
+  [*] --> s0
+  s0 --> s1: no capable machine or busy
+  s0 --> s2: reserve capacity and boot
+  s1 --> s2: machine free, reserve and boot
+  s1 --> s3: cancel request
+  s2 --> s4: boot timeout or panic
+  s2 --> s5: guest ready, attach live view
+  s5 --> s4: guest crash
+  s5 --> s6: capture checkpoint
+  s5 --> s7: stop or cancel
+  s6 --> s5: checkpoint saved
+  s7 --> s3: cleanup confirmed, release capacity
+  s3 --> s8: ABI differs, fail closed
+  s3 --> s2: restore matching checkpoint
+  s8 --> s3: abort restore
+  s8 --> s2: opt in: cold-boot disk only

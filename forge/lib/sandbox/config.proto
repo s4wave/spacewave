@@ -1,0 +1,25 @@
+syntax = "proto3";
+package forge.lib.sandbox;
+
+import "github.com/s4wave/spacewave/forge/sandbox/sandbox.proto";
+
+// Config configures the unified sandbox Forge execution controller.
+message Config {
+  // Spec is the unified sandbox execution specification.
+  .forge.sandbox.SandboxSpec spec = 1;
+  // SpaceId identifies the Space requesting execution for DevicePolicy consent
+  // evaluation.
+  string space_id = 2;
+  // OutputDir is the sandbox directory where the workload writes declared
+  // outputs. Required when Outputs is non-empty.
+  string output_dir = 3;
+  // Outputs lists the output names the workload may write under OutputDir.
+  repeated string outputs = 4;
+  // InputMounts maps an execution input name to the sandbox path where it is
+  // mounted read-only.
+  map<string, string> input_mounts = 5;
+  // RootInput optionally names the execution input holding a UnixFS root tree
+  // passed directly to the backend as StartRequest.RootCursor without copying
+  // to a host temporary directory.
+  string root_input = 6;
+}

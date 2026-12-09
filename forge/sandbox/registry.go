@@ -1,0 +1,142 @@
+package forge_sandbox
+
+import (
+	"context"
+	"maps"
+	"slices"
+
+	"github.com/pkg/errors"
+)
+
+// Registry holds the SandboxRuntime backend adapters available on a host and
+// selects one that satisfies a SandboxSpec without ever downgrading its
+// isolation floor.
+type Registry struct {
+	// backends maps canonical backend IDs to their SandboxRuntime adapters.
+	backends map[string]SandboxRuntime
+}
+
+// NewRegistry constructs a Registry containing the given SandboxRuntime
+// adapters keyed by their advertised BackendId.
+func NewRegistry(ctx context.Context, runtimes ...SandboxRuntime) (*Registry, error) {
+	// Probe each adapter's capabilities and index it by canonical BackendId.
+	r := &Registry{
+		backends: make(map[string]SandboxRuntime, len(runtimes)),
+	}
+	for _, rt := range runtimes {
+		if rt == nil {
+			continue
+		}
+		caps, err := rt.Capabilities(ctx)
+		if err != nil {
+			return nil, errors.Wrap(err, "probe sandbox backend capabilities")
+		}
+		id := caps.GetBackendId()
+		if id == "" {
+			return nil, errors.New("sandbox: backend advertised empty backend_id")
+		}
+		if _, exists := r.backends[id]; exists {
+			return nil, errors.Errorf("sandbox: duplicate backend registration %q", id)
+		}
+		r.backends[id] = rt
+	}
+	return r, nil
+}
+
+// Get returns the registered SandboxRuntime for backendID.
+func (r *Registry) Get(backendID string) (SandboxRuntime, bool) {
+	if r == nil {
+		return nil, false
+	}
+	rt, ok := r.backends[backendID]
+	return rt, ok
+}
+
+// BackendIDs returns the sorted list of registered backend identifiers.
+func (r *Registry) BackendIDs() []string {
+	if r == nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(r.backends))
+}
+
+// Select chooses a registered SandboxRuntime that meets spec's isolation floor,
+// network mode, capabilities, and local DevicePolicy consent. Selection fails
+// closed with a typed error (such as ErrIsolationFloorUnmet or ErrPolicyDenied)
+// and never silently downgrades isolation.
+func (r *Registry) Select(
+	ctx context.Context,
+	spec *SandboxSpec,
+	consent PolicyConsent,
+	spaceID string,
+) (SandboxRuntime, *BackendCapabilities, error) {
+	// Validate the spec before probing backends.
+	if err := spec.Validate(); err != nil {
+		return nil, nil, err
+	}
+	if r == nil || len(r.backends) == 0 {
+		return nil, nil, errors.Wrapf(ErrIsolationFloorUnmet, "no sandbox backends registered for %s", spec.GetIsolationFloor().String())
+	}
+
+	// Evaluate a pinned backend directly without falling back to any other.
+	if pinned := spec.PinnedBackendID(); pinned != "" {
+		rt, ok := r.backends[pinned]
+		if !ok {
+			return nil, nil, errors.Wrapf(ErrBackendNotFound, "pinned backend %q is not registered", pinned)
+		}
+		caps, err := rt.Capabilities(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := ValidateBackendCapabilities(spec, caps); err != nil {
+			return nil, nil, err
+		}
+		if consent != nil {
+			if err := consent.CheckConsent(ctx, spaceID, pinned, spec); err != nil {
+				return nil, nil, err
+			}
+		}
+		return rt, caps, nil
+	}
+
+	// Scan registered backends in deterministic order, picking the lowest
+	// isolation floor that still meets or exceeds spec.IsolationFloor.
+	var (
+		chosenRT   SandboxRuntime
+		chosenCaps *BackendCapabilities
+		firstErr   error
+	)
+	for _, id := range r.BackendIDs() {
+		rt := r.backends[id]
+		caps, err := rt.Capabilities(ctx)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if err := ValidateBackendCapabilities(spec, caps); err != nil {
+			if firstErr == nil || errors.Is(err, ErrIsolationFloorUnmet) {
+				firstErr = err
+			}
+			continue
+		}
+		if consent != nil {
+			if err := consent.CheckConsent(ctx, spaceID, id, spec); err != nil {
+				firstErr = err
+				continue
+			}
+		}
+		if chosenCaps == nil || caps.GetIsolationFloor() < chosenCaps.GetIsolationFloor() {
+			chosenRT = rt
+			chosenCaps = caps
+		}
+	}
+	if chosenRT != nil {
+		return chosenRT, chosenCaps, nil
+	}
+	if firstErr != nil {
+		return nil, nil, firstErr
+	}
+	return nil, nil, errors.Wrapf(ErrIsolationFloorUnmet, "no backend satisfies %s", spec.GetIsolationFloor().String())
+}

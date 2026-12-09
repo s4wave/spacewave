@@ -5,6 +5,7 @@ package s4wave_forge_world
 import (
 	"context"
 	"crypto/rand"
+	"sync/atomic"
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -19,12 +20,16 @@ import (
 	cluster_controller "github.com/s4wave/spacewave/forge/cluster/controller"
 	exec_controller "github.com/s4wave/spacewave/forge/execution/controller"
 	forge_lib_docker "github.com/s4wave/spacewave/forge/lib/docker"
+	forge_lib_sandbox "github.com/s4wave/spacewave/forge/lib/sandbox"
 	forge_lib_skiffos "github.com/s4wave/spacewave/forge/lib/skiffos"
 	forge_lib_skiffos_audit "github.com/s4wave/spacewave/forge/lib/skiffos/audit"
 	forge_lib_skiffos_update "github.com/s4wave/spacewave/forge/lib/skiffos/update"
 	forge_lib_util_presence "github.com/s4wave/spacewave/forge/lib/util/presence"
 	pass_controller "github.com/s4wave/spacewave/forge/pass/controller"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
+	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	sandbox_bwrap "github.com/s4wave/spacewave/forge/sandbox/bwrap"
+	sandbox_s4fsns "github.com/s4wave/spacewave/forge/sandbox/s4fsns"
 	task_controller "github.com/s4wave/spacewave/forge/task/controller"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	worker_controller "github.com/s4wave/spacewave/forge/worker/controller"
@@ -69,16 +74,37 @@ func forgeWorkerFactory(
 		return nil, func() {}, nil
 	}
 
-	// Construct the linked Worker resource and its execution service.
+	// Build the host sandbox registry with declaration-backed local consent and
+	// combine its stopper with Docker's stopper.
 	engineID := objecttype.EngineIDFromContext(ctx)
+	consent := &workerConsentGate{}
+	sandboxRegistry, err := forge_sandbox.NewRegistry(
+		ctx,
+		sandbox_bwrap.NewRuntime("", consent),
+		sandbox_s4fsns.NewRuntime("", consent),
+	)
+	if err != nil {
+		return nil, nil, errors.Wrap(err, "build sandbox runtime registry")
+	}
+	stopper := forge_lib_sandbox.NewStopper(
+		sandboxRegistry,
+		forge_lib_docker.NewStopper(forge_lib_docker.NewExecDockerRunner()),
+	)
+
+	// Construct the linked Worker admission and execution service, binding
+	// local consent immediately.
+	admission := NewWorkerAdmission(engine, objectKey, sessionPeerID, rand.Text(), stopper)
+	consent.bind(admission)
 	resource := &forgeWorkerResource{
-		objectKey: objectKey,
-		ws:        ws,
-		b:         b,
-		le:        le,
-		peerID:    sessionPeerID,
-		engineID:  engineID,
-		admission: NewWorkerAdmission(engine, objectKey, sessionPeerID, rand.Text(), forge_lib_docker.NewStopper(forge_lib_docker.NewExecDockerRunner())),
+		objectKey:       objectKey,
+		ws:              ws,
+		b:               b,
+		le:              le,
+		peerID:          sessionPeerID,
+		engineID:        engineID,
+		admission:       admission,
+		sandboxRegistry: sandboxRegistry,
+		sandboxConsent:  consent,
 		openDeclarationWatch: func(ctx context.Context, b bus.Bus) (workerDeclarationStream, error) {
 			return openWorkerDeclarationWatch(ctx, b, engineID)
 		},
@@ -107,6 +133,32 @@ func workerHasPeerID(ctx context.Context, ws world.WorldState, objectKey string,
 	return false, nil
 }
 
+// workerConsentGate forwards sandbox PolicyConsent checks to the owning
+// WorkerAdmission once constructed, failing closed while unbound.
+type workerConsentGate struct {
+	// admission is bound immediately after WorkerAdmission construction.
+	admission atomic.Pointer[WorkerAdmission]
+}
+
+// bind connects the gate to admission.
+func (g *workerConsentGate) bind(admission *WorkerAdmission) {
+	g.admission.Store(admission)
+}
+
+// CheckConsent delegates to the bound WorkerAdmission, failing closed if unbound.
+func (g *workerConsentGate) CheckConsent(
+	ctx context.Context,
+	spaceID string,
+	backendID string,
+	spec *forge_sandbox.SandboxSpec,
+) error {
+	adm := g.admission.Load()
+	if adm == nil {
+		return errors.Wrapf(forge_sandbox.ErrPolicyDenied, "worker admission unbound for backend %q", backendID)
+	}
+	return adm.CheckConsent(ctx, spaceID, backendID, spec)
+}
+
 // forgeWorkerResource implements PersistentExecutionService for a Forge Worker.
 type forgeWorkerResource struct {
 	// objectKey identifies the persistent worker object.
@@ -123,6 +175,10 @@ type forgeWorkerResource struct {
 	engineID string
 	// admission owns this Worker's sole capacity claim and Docker lifecycle.
 	admission workerRuntime
+	// sandboxRegistry holds the host's SandboxRuntime adapters.
+	sandboxRegistry *forge_sandbox.Registry
+	// sandboxConsent enforces daemon-owned Worker declaration consent.
+	sandboxConsent forge_sandbox.PolicyConsent
 	// openDeclarationWatch connects the Worker to the daemon-owned declaration.
 	openDeclarationWatch func(context.Context, bus.Bus) (workerDeclarationStream, error)
 	// renewTick supplies a controlled renewal clock in tests.
@@ -267,6 +323,13 @@ func (r *forgeWorkerResource) Execute(
 		forge_lib_skiffos_audit.NewFactory(),
 		forge_lib_skiffos_update.NewFactory(),
 		forge_lib_util_presence.NewFactory(r.b),
+	}
+	if r.sandboxRegistry != nil {
+		if sa, ok := r.admission.(interface {
+			SandboxAdmission() forge_lib_sandbox.Admission
+		}); ok {
+			forgeFactories = append(forgeFactories, forge_lib_sandbox.NewWorkerFactory(r.b, sa.SandboxAdmission(), r.sandboxRegistry, r.sandboxConsent))
+		}
 	}
 	forgeFactories = append(forgeFactories, osImageFactories(r.b)...)
 
