@@ -434,9 +434,10 @@ export interface FlowgraphStep {
   compositeFlowgraphKey?: string
   /**
    * GateObjectKey optionally references a FlowgraphGate World object that
-   * governs Step admission. When the gate is absent or closed (open == false),
-   * ready branches park in PausedBranches without failing and resume
-   * automatically once the gate opens.
+   * governs Step admission (read directly by advance as a live gate; exempt
+   * from World-ref graph indexing because gate membership is step-local).
+   * When the gate is absent or closed (open == false), ready branches park in
+   * PausedBranches without failing and resume automatically once the gate opens.
    */
   gateObjectKey?: string
   /**
@@ -1152,8 +1153,10 @@ export interface FlowgraphPausedBranch {
    */
   reason?: string
   /**
-   * GateObjectKey is set when this branch paused on a closed FlowgraphGate;
-   * advance clears the pause automatically once the watched gate opens.
+   * GateObjectKey is set when this branch paused on a closed FlowgraphGate
+   * (copied from FlowgraphStep.gate_object_key; exempt from World-ref indexing
+   * because run pause entries are ephemeral); advance clears the pause
+   * automatically once the watched gate opens.
    */
   gateObjectKey?: string
 }

@@ -23,6 +23,22 @@ import (
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 )
 
+// pausedBranchKey indexes one (nodeID, key) pair inside runner.pausedSet.
+type pausedBranchKey struct {
+	// nodeID is the Step node ID.
+	nodeID string
+	// key is the arrival key, or empty for unkeyed Steps.
+	key string
+}
+
+// gateSnapshot caches one FlowgraphGate evaluation for the duration of one advance call.
+type gateSnapshot struct {
+	// open reports whether the gate admits new Step activations.
+	open bool
+	// reason describes why the gate is closed when open is false.
+	reason string
+}
+
 // runner advances one run within a World transaction.
 type runner struct {
 	// runKey identifies the owning run.
@@ -33,6 +49,16 @@ type runner struct {
 	graph *s4wave_flowgraph.Flowgraph
 	// run is the run state being advanced.
 	run *s4wave_flowgraph.FlowgraphRun
+	// gates memoizes FlowgraphGate reads per advance call so K waiting keys pay 1 lookup.
+	gates map[string]gateSnapshot
+	// pausedSet mirrors r.run.PausedBranches for O(1) branch-pause checks.
+	pausedSet map[pausedBranchKey]bool
+	// fillDeviceChecked memoizes generic fill-eligible Device placement per advance call.
+	fillDeviceChecked bool
+	// fillDevicePlacement is the memoized placement selected when fillDeviceChecked is true.
+	fillDevicePlacement *forge_worker.Placement
+	// fillDeviceReason holds the memoized pause reason when no fill-eligible Device exists.
+	fillDeviceReason string
 }
 
 // advance routes the completed activations of a run, starts its ready Steps,
@@ -390,6 +416,10 @@ func outgoing(graph *s4wave_flowgraph.Flowgraph, nodeID string) []*s4wave_flowgr
 // key, and an arrival for a key with a running activation goes to that
 // activation's inbox, in any run state.
 func (r *runner) start(ctx context.Context) error {
+	// Clear gate-paused branches whose FlowgraphGate has opened before admitting Steps.
+	if err := r.releaseOpenGates(ctx); err != nil {
+		return err
+	}
 	nodes := r.graph.GetNodes()
 	for _, id := range slices.Sorted(maps.Keys(nodes)) {
 		// Skip nodes that are not Steps.
@@ -400,13 +430,27 @@ func (r *runner) start(ctx context.Context) error {
 
 		// Activate the Step once per complete set of inputs.
 		ports := inputPorts(r.graph, id)
-		for {
-			if step.GetKeyed() {
-				r.deliverLive(id)
+		gateKey := strings.TrimSpace(step.GetGateObjectKey())
+		if step.GetKeyed() {
+			r.deliverLive(id)
+		}
+		if r.run.GetState() != s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING {
+			continue
+		}
+		if gateKey != "" && r.blocked(id, step) == "" {
+			if !r.hasArrivalsForNode(id) {
+				continue
 			}
-			if r.run.GetState() != s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING {
-				break
+			snap, err := r.checkGate(ctx, gateKey)
+			if err != nil {
+				return err
 			}
+			if !snap.open {
+				r.parkReadyBranchesForGate(id, ports, step.GetKeyed(), gateKey, snap.reason)
+				continue
+			}
+		}
+		for r.run.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING {
 			taken, key := r.ready(id, ports, step.GetKeyed())
 			if taken == nil {
 				break
@@ -415,7 +459,17 @@ func (r *runner) start(ctx context.Context) error {
 				r.pauseBranch(id, key, reason)
 				continue
 			}
-			placement, reason, err := r.stepPlacement(ctx, id)
+			if gateKey != "" {
+				snap, err := r.checkGate(ctx, gateKey)
+				if err != nil {
+					return err
+				}
+				if !snap.open {
+					r.pauseBranchForGate(id, key, gateKey, snap.reason)
+					continue
+				}
+			}
+			placement, reason, err := r.stepPlacement(ctx, id, step)
 			if err != nil {
 				return err
 			}
@@ -425,6 +479,9 @@ func (r *runner) start(ctx context.Context) error {
 			}
 			if err := r.activate(ctx, id, step, key, placement, r.consume(taken)); err != nil {
 				return err
+			}
+			if step.GetKeyed() {
+				r.deliverLive(id)
 			}
 		}
 	}
@@ -763,24 +820,199 @@ func (r *runner) notTaken(nodeID, port string) bool {
 // pauseBranch records a paused Step and key without stopping independent
 // branches of the same run. The first reason for a (nodeID, key) is kept.
 func (r *runner) pauseBranch(nodeID, key, reason string) {
+	r.pauseBranchForGate(nodeID, key, "", reason)
+}
+
+// pauseBranchForGate records a paused Step and key, tagging gateKey when a
+// closed FlowgraphGate caused the pause so releaseOpenGates can auto-clear it.
+func (r *runner) pauseBranchForGate(nodeID, key, gateKey, reason string) {
 	if r.isBranchPaused(nodeID, key) {
 		return
 	}
 	r.run.PausedBranches = append(r.run.PausedBranches, &s4wave_flowgraph.FlowgraphPausedBranch{
-		NodeId: nodeID,
-		Key:    key,
-		Reason: reason,
+		NodeId:        nodeID,
+		Key:           key,
+		Reason:        reason,
+		GateObjectKey: gateKey,
 	})
+	if r.pausedSet != nil {
+		r.pausedSet[pausedBranchKey{nodeID: nodeID, key: key}] = true
+	}
 }
 
-// isBranchPaused reports whether (nodeID, key) is paused in this run.
-func (r *runner) isBranchPaused(nodeID, key string) bool {
-	for _, branch := range r.run.GetPausedBranches() {
-		if branch.GetNodeId() == nodeID && branch.GetKey() == key {
+// parkReadyBranchesForGate parks every ready unpaused key for nodeID behind a
+// closed gate in one O(arrivals) pass instead of repeatedly scanning arrivals.
+func (r *runner) parkReadyBranchesForGate(nodeID string, ports []string, keyed bool, gateKey, reason string) {
+	// Resolve effective input ports the same way ready() does.
+	if len(ports) == 0 {
+		hasStart := false
+		for _, arrival := range r.run.GetArrivals() {
+			if arrival.GetNodeId() == nodeID && arrival.GetPort() == "" {
+				hasStart = true
+				break
+			}
+		}
+		if !hasStart {
+			if declared := declaredInputPorts(r.graph.GetNodes()[nodeID]); len(declared) > 0 {
+				ports = declared
+			}
+		}
+		if len(ports) == 0 {
+			ports = []string{""}
+		}
+	}
+
+	// Collect all keys with arrivals at every required port in arrival order.
+	var tries []string
+	seenPorts := make(map[string]map[string]bool)
+	for _, arrival := range r.run.GetArrivals() {
+		if arrival.GetNodeId() != nodeID {
+			continue
+		}
+		var key string
+		if keyed {
+			key = arrival.GetKey()
+		}
+		byPort := seenPorts[key]
+		if byPort == nil {
+			byPort = make(map[string]bool)
+			seenPorts[key] = byPort
+			tries = append(tries, key)
+		}
+		byPort[arrival.GetPort()] = true
+	}
+	for _, key := range tries {
+		if r.isBranchPaused(nodeID, key) {
+			continue
+		}
+		complete := true
+		for _, port := range ports {
+			if !seenPorts[key][port] {
+				complete = false
+				break
+			}
+		}
+		if complete {
+			r.pauseBranchForGate(nodeID, key, gateKey, reason)
+		}
+	}
+}
+
+// hasArrivalsForNode reports whether r.run.Arrivals holds at least one entry for nodeID.
+func (r *runner) hasArrivalsForNode(nodeID string) bool {
+	for _, arrival := range r.run.GetArrivals() {
+		if arrival.GetNodeId() == nodeID {
 			return true
 		}
 	}
 	return false
+}
+
+// isGateOnlyPause reports whether run is paused solely on closed FlowgraphGates
+// so a parent composite Step keeps waiting instead of failing immediately.
+func isGateOnlyPause(run *s4wave_flowgraph.FlowgraphRun) bool {
+	branches := run.GetPausedBranches()
+	if len(branches) == 0 {
+		return false
+	}
+	for _, branch := range branches {
+		if strings.TrimSpace(branch.GetGateObjectKey()) == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// checkGate reads and memoizes gateKey once per advance call, failing closed
+// when the gate object is absent or open is false.
+func (r *runner) checkGate(ctx context.Context, gateKey string) (gateSnapshot, error) {
+	// Return the memoized gate evaluation when already read during this advance.
+	if r.gates == nil {
+		r.gates = make(map[string]gateSnapshot)
+	}
+	if snap, cached := r.gates[gateKey]; cached {
+		return snap, nil
+	}
+
+	// Read the FlowgraphGate World object once and cache its open/closed decision.
+	gate, err := s4wave_flowgraph.LookupFlowgraphGateBody(ctx, r.ws, gateKey)
+	var snap gateSnapshot
+	switch {
+	case errors.Is(err, world.ErrObjectNotFound):
+		snap = gateSnapshot{open: false, reason: "flowgraph gate " + gateKey + " is closed"}
+	case err != nil:
+		return gateSnapshot{}, err
+	case !gate.GetOpen():
+		reason := strings.TrimSpace(gate.GetReason())
+		if reason == "" {
+			reason = "flowgraph gate " + gateKey + " is closed"
+		}
+		snap = gateSnapshot{open: false, reason: reason}
+	default:
+		snap = gateSnapshot{open: true}
+	}
+	r.gates[gateKey] = snap
+	return snap, nil
+}
+
+// releaseOpenGates removes gate-paused branches whose FlowgraphGate is now open
+// and wakes a PAUSED run so newly unblocked branches can admit immediately.
+func (r *runner) releaseOpenGates(ctx context.Context) error {
+	// Skip when no branches are paused.
+	if len(r.run.GetPausedBranches()) == 0 {
+		return nil
+	}
+
+	// Evaluate each gate-paused branch via the memoized gate cache, and on
+	// standing runs also retry transient fill-device eligibility pauses.
+	cleared := false
+	kept := make([]*s4wave_flowgraph.FlowgraphPausedBranch, 0, len(r.run.GetPausedBranches()))
+	for _, branch := range r.run.GetPausedBranches() {
+		gateKey := strings.TrimSpace(branch.GetGateObjectKey())
+		if gateKey == "" {
+			step := r.graph.GetNodes()[branch.GetNodeId()].GetStep()
+			if r.run.GetStanding() && step.GetRequireFillEligibleDevice() && strings.Contains(branch.GetReason(), "fill-eligible") {
+				cleared = true
+				continue
+			}
+			kept = append(kept, branch)
+			continue
+		}
+		snap, err := r.checkGate(ctx, gateKey)
+		if err != nil {
+			return err
+		}
+		if snap.open {
+			cleared = true
+			continue
+		}
+		kept = append(kept, branch)
+	}
+	if !cleared {
+		return nil
+	}
+
+	// Update PausedBranches, invalidate pausedSet, and resume a PAUSED run.
+	r.run.PausedBranches = kept
+	r.pausedSet = nil
+	if r.run.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED {
+		r.run.State = s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING
+		r.run.PausedNode = ""
+		r.run.PauseReason = ""
+	}
+	return nil
+}
+
+// isBranchPaused reports whether (nodeID, key) is paused in this run in O(1).
+func (r *runner) isBranchPaused(nodeID, key string) bool {
+	if r.pausedSet == nil {
+		branches := r.run.GetPausedBranches()
+		r.pausedSet = make(map[pausedBranchKey]bool, len(branches))
+		for _, branch := range branches {
+			r.pausedSet[pausedBranchKey{nodeID: branch.GetNodeId(), key: branch.GetKey()}] = true
+		}
+	}
+	return r.pausedSet[pausedBranchKey{nodeID: nodeID, key: key}]
 }
 
 // routeFailure delivers a FlowgraphFailure World object along the Step's

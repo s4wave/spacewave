@@ -2,6 +2,7 @@ package core_alarm_watch_test
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -15,11 +16,13 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	core_alarm_watch "github.com/s4wave/spacewave/core/alarm/watch"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/blob"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	s4wave_alarm "github.com/s4wave/spacewave/sdk/alarm"
 	alarm_watch "github.com/s4wave/spacewave/sdk/alarm/watch"
+	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 	s4wave_function "github.com/s4wave/spacewave/sdk/function"
 	s4wave_prom "github.com/s4wave/spacewave/sdk/prom"
 	"github.com/s4wave/spacewave/sdk/world/objecttype"
@@ -150,6 +153,205 @@ func TestWatchFunctionError(t *testing.T) {
 	e.waitAlarm("fixed", func(a *s4wave_alarm.Alarm) bool {
 		return a.GetError() == "" && a.GetSummary() == "every instance is up"
 	})
+}
+
+// TestWatchFlowgraphRunPausedBranches verifies that core/alarm/watch projects
+// FlowgraphRun.PausedBranches into WatchInput.Objects[key].jsonBody so a
+// PureFunction holds, fires, and auto-clears an Alarm with zero polling.
+func TestWatchFlowgraphRunPausedBranches(t *testing.T) {
+	// Start the World with a FlowgraphRun holding one gate-paused branch.
+	e := newEnv(t)
+	const runKey = "flowgraph-run/maint-1"
+	writeRun := func(paused []*s4wave_flowgraph.FlowgraphPausedBranch) {
+		e.exec(func(ctx context.Context, tx world.WorldState) error {
+			exists, err := tx.HasObject(ctx, runKey)
+			if err != nil {
+				return err
+			}
+			run := &s4wave_flowgraph.FlowgraphRun{
+				State:          s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING,
+				Standing:       true,
+				PausedBranches: paused,
+			}
+			if !exists {
+				obj, _, createErr := world.CreateWorldObject(ctx, tx, runKey, func(bcs *block.Cursor) error {
+					bcs.SetBlock(run, true)
+					return nil
+				})
+				world.ReleaseObjectState(obj)
+				if createErr != nil {
+					return createErr
+				}
+				return world_types.SetObjectType(ctx, tx, runKey, s4wave_flowgraph.FlowgraphRunTypeID)
+			}
+			obj, err := world.MustGetObject(ctx, tx, runKey)
+			if err != nil {
+				return err
+			}
+			defer world.ReleaseObjectState(obj)
+			_, _, err = world.AccessObjectState(ctx, obj, true, func(bcs *block.Cursor) error {
+				bcs.SetBlock(run, true)
+				return nil
+			})
+			return err
+		})
+	}
+	writeRun([]*s4wave_flowgraph.FlowgraphPausedBranch{{
+		NodeId:        "review",
+		Key:           "cand-1",
+		Reason:        "review gate closed",
+		GateObjectKey: "gates/review-pool",
+	}})
+
+	// Install a PureFunction that reads ObjectInput.jsonBody for pausedBranches.
+	e.createFunction(`
+interface ObjectInput { exists?: boolean; jsonBody?: string }
+interface Input { objects?: Record<string, ObjectInput> }
+
+export default function parkedBranches(input: Input) {
+  const raw = input.objects?.['flowgraph-run/maint-1']?.jsonBody
+  if (!raw) return { summary: 'no run data' }
+  const run = JSON.parse(raw)
+  const parked = (run.pausedBranches ?? []).filter((b: { gateObjectKey?: string }) => !!b.gateObjectKey)
+  if (parked.length === 0) return { summary: 'no parked branches' }
+  return {
+    firing: true,
+    summary: parked.length + ' branch parked behind gate',
+    options: [{ label: 'Grant one-stage override', recommended: true }],
+  }
+}
+`)
+	conf := &alarm_watch.Config{
+		EngineId:    e.tb.EngineID,
+		AlarmKey:    alarmKey,
+		FunctionKey: functionKey,
+		HoldMs:      hold.Milliseconds(),
+		Title:       "Parked maintenance stage",
+		ObjectKeys:  []string{runKey},
+	}
+	_, _, ref, err := loader.WaitExecControllerRunning(e.ctx, e.tb.Bus, resolver.NewLoadControllerWithConfig(conf), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(ref.Release)
+
+	// Confirm the Alarm fires after HoldMs, then auto-clears once PausedBranches empties.
+	a := e.waitAlarm("firing", func(a *s4wave_alarm.Alarm) bool {
+		return a.GetState() == s4wave_alarm.AlarmState_ALARM_STATE_FIRING
+	})
+	if a.GetSummary() != "1 branch parked behind gate" {
+		t.Fatalf("firing summary = %q", a.GetSummary())
+	}
+	writeRun(nil)
+	a = e.waitAlarm("cleared", func(a *s4wave_alarm.Alarm) bool {
+		return a.GetState() == s4wave_alarm.AlarmState_ALARM_STATE_CLEAR
+	})
+	if a.GetSummary() != "no parked branches" {
+		t.Fatalf("cleared summary = %q", a.GetSummary())
+	}
+}
+
+// TestWatchJSONBlobValidationAndOversizePreservesFiring verifies that valid
+// JSON Blobs project into ObjectInput.jsonBody, non-Blob protobufs do not leak
+// fields as JSON, and oversized Blobs surface Alarm.Error while keeping a
+// firing Alarm active instead of falsely clearing it.
+func TestWatchJSONBlobValidationAndOversizePreservesFiring(t *testing.T) {
+	// Seed a valid JSON Blob and an unrecognized typed protobuf whose field 3 starts with '{'.
+	e := newEnv(t)
+	const blobKey = "status/cache-health"
+	const nonBlobKey = "custom/non-blob"
+	writeBlob := func(data []byte) {
+		e.exec(func(ctx context.Context, tx world.WorldState) error {
+			b := &blob.Blob{
+				BlobType:  blob.BlobType_BlobType_RAW,
+				TotalSize: uint64(len(data)),
+				RawData:   data,
+			}
+			exists, err := tx.HasObject(ctx, blobKey)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				obj, _, createErr := world.CreateWorldObject(ctx, tx, blobKey, func(bcs *block.Cursor) error {
+					bcs.SetBlock(b, true)
+					return nil
+				})
+				world.ReleaseObjectState(obj)
+				return createErr
+			}
+			obj, err := world.MustGetObject(ctx, tx, blobKey)
+			if err != nil {
+				return err
+			}
+			defer world.ReleaseObjectState(obj)
+			_, _, err = world.AccessObjectState(ctx, obj, true, func(bcs *block.Cursor) error {
+				bcs.SetBlock(b, true)
+				return nil
+			})
+			return err
+		})
+	}
+	writeBlob([]byte(`{"broken":true}`))
+	e.exec(func(ctx context.Context, tx world.WorldState) error {
+		obj, _, err := world.CreateWorldObject(ctx, tx, nonBlobKey, func(bcs *block.Cursor) error {
+			// FlowgraphFailure has field 3 = Reason; typing it ensures non-Blob rejection.
+			bcs.SetBlock(&s4wave_flowgraph.FlowgraphFailure{NodeId: "a", Reason: `{"leaked":true}`}, true)
+			return nil
+		})
+		world.ReleaseObjectState(obj)
+		if err != nil {
+			return err
+		}
+		return world_types.SetObjectType(ctx, tx, nonBlobKey, s4wave_flowgraph.FlowgraphFailureTypeID)
+	})
+
+	// Install a PureFunction that fails if nonBlobKey leaks JSON, and fires on blobKey.broken.
+	e.createFunction(`
+interface ObjectInput { exists?: boolean; jsonBody?: string }
+interface Input { objects?: Record<string, ObjectInput> }
+
+export default function checkBlob(input: Input) {
+  if (input.objects?.['custom/non-blob']?.jsonBody) {
+    throw new Error('non-blob protobuf leaked jsonBody')
+  }
+  const raw = input.objects?.['status/cache-health']?.jsonBody
+  if (!raw) return { summary: 'healthy' }
+  const data = JSON.parse(raw)
+  if (data.broken) return { firing: true, summary: 'cache broken' }
+  return { summary: 'healthy' }
+}
+`)
+	conf := &alarm_watch.Config{
+		EngineId:    e.tb.EngineID,
+		AlarmKey:    alarmKey,
+		FunctionKey: functionKey,
+		HoldMs:      hold.Milliseconds(),
+		Title:       "Cache health",
+		ObjectKeys:  []string{blobKey, nonBlobKey},
+	}
+	_, _, ref, err := loader.WaitExecControllerRunning(e.ctx, e.tb.Bus, resolver.NewLoadControllerWithConfig(conf), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(ref.Release)
+
+	// Confirm the Alarm fires with no error (proving non-Blob did not leak).
+	a := e.waitAlarm("firing", func(a *s4wave_alarm.Alarm) bool {
+		return a.GetState() == s4wave_alarm.AlarmState_ALARM_STATE_FIRING
+	})
+	if a.GetError() != "" {
+		t.Fatalf("unexpected alarm error while firing: %q", a.GetError())
+	}
+
+	// Replace the Blob with a >256 KiB payload: Alarm must record Error and STAY FIRING.
+	oversized := []byte(`{"pad":"` + strings.Repeat("x", 300<<10) + `"}`)
+	writeBlob(oversized)
+	a = e.waitAlarm("oversize error", func(a *s4wave_alarm.Alarm) bool {
+		return a.GetError() != ""
+	})
+	if a.GetState() != s4wave_alarm.AlarmState_ALARM_STATE_FIRING {
+		t.Fatalf("oversized JSON Blob falsely changed firing state to %v (err=%q)", a.GetState(), a.GetError())
+	}
 }
 
 // env is a World with a prom source and a watch controller.

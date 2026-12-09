@@ -531,9 +531,10 @@ type FlowgraphStep struct {
 	// terminal output routes out the matching output port on this Step.
 	CompositeFlowgraphKey string `protobuf:"bytes,7,opt,name=composite_flowgraph_key,json=compositeFlowgraphKey,proto3" json:"compositeFlowgraphKey,omitempty"`
 	// GateObjectKey optionally references a FlowgraphGate World object that
-	// governs Step admission. When the gate is absent or closed (open == false),
-	// ready branches park in PausedBranches without failing and resume
-	// automatically once the gate opens.
+	// governs Step admission (read directly by advance as a live gate; exempt
+	// from World-ref graph indexing because gate membership is step-local).
+	// When the gate is absent or closed (open == false), ready branches park in
+	// PausedBranches without failing and resume automatically once the gate opens.
 	GateObjectKey string `protobuf:"bytes,8,opt,name=gate_object_key,json=gateObjectKey,proto3" json:"gateObjectKey,omitempty"`
 	// RequireFillEligibleDevice restricts this Step's placement to a Spacewave
 	// Device whose Device.FillEligible() check passes, pausing when none is eligible.
@@ -1522,8 +1523,10 @@ type FlowgraphPausedBranch struct {
 	Key string `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
 	// Reason explains why this branch paused.
 	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
-	// GateObjectKey is set when this branch paused on a closed FlowgraphGate;
-	// advance clears the pause automatically once the watched gate opens.
+	// GateObjectKey is set when this branch paused on a closed FlowgraphGate
+	// (copied from FlowgraphStep.gate_object_key; exempt from World-ref indexing
+	// because run pause entries are ephemeral); advance clears the pause
+	// automatically once the watched gate opens.
 	GateObjectKey string `protobuf:"bytes,4,opt,name=gate_object_key,json=gateObjectKey,proto3" json:"gateObjectKey,omitempty"`
 }
 
