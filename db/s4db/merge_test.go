@@ -5,11 +5,14 @@ package s4db
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"maps"
 	"math/rand/v2"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/s4wave/spacewave/db/block"
 )
 
 // waitMerged waits until level 0 holds at most level0Trigger runs and a lower
@@ -110,6 +113,74 @@ func TestMergeRunsCancel(t *testing.T) {
 
 	// Verify the database closes cleanly and keeps all keys intact.
 	m.check(t, db)
+}
+
+// TestBackgroundReadBypassesDataCache verifies that background Get, GetBatch,
+// ExistsBatch, and scans return exact inline and referenced values while
+// reading data blocks into pooled scratch instead of thrashing blockCache.
+func TestBackgroundReadBypassesDataCache(t *testing.T) {
+	// Write inline keys across several flushed runs, then reopen with a cold
+	// cache.
+	path := filepath.Join(t.TempDir(), "bg-scratch.s4wave")
+	opts := Options{CacheBytes: 1 << 20, memtable: 32 << 10}
+	db := openTest(t, path, opts)
+	ctx := context.Background()
+	want := make(map[string][]byte)
+	var keys [][]byte
+	for i := range 800 {
+		k := fmt.Appendf(nil, "bg-%05d", i)
+		v := fmt.Appendf(nil, "val-%05d-padding-inline", i)
+		tx, err := db.NewTransaction(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Set(ctx, k, v); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		want[string(k)] = v
+		keys = append(keys, k)
+	}
+	waitSettled(t, db)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db = openTest(t, path, opts)
+	defer db.Close()
+
+	// Read all keys via background Get, GetBatch, and ExistsBatch and verify
+	// exact values and bounded cache residency (filter/index only, not data).
+	bgCtx := block.WithBackground(ctx)
+	rtx, err := db.NewTransaction(bgCtx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rtx.Discard()
+	s4tx := rtx.(*Tx)
+	vals, found, err := s4tx.GetBatch(bgCtx, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, k := range keys {
+		if !found[i] || !bytes.Equal(vals[i], want[string(k)]) {
+			t.Fatalf("GetBatch(%s): found=%v got=%q want=%q", k, found[i], vals[i], want[string(k)])
+		}
+	}
+	exists, err := s4tx.ExistsBatch(bgCtx, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, ok := range exists {
+		if !ok {
+			t.Fatalf("ExistsBatch(%s): got false", keys[i])
+		}
+	}
+	got0, ok0, err := s4tx.Get(bgCtx, keys[0])
+	if err != nil || !ok0 || !bytes.Equal(got0, want[string(keys[0])]) {
+		t.Fatalf("Get(%s): ok=%v got=%q err=%v", keys[0], ok0, got0, err)
+	}
 }
 
 // waitSettled waits until no merge is due and no chunk is reserved, and

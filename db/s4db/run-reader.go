@@ -152,21 +152,49 @@ func (rr *runReader) index(i int, scratch *[]byte) (fenceIndex, error) {
 	return decodeFenceIndex(b)
 }
 
-// getScratch holds the reads of a lookup that leaves the block cache alone,
-// as a background pass does. An inline value found through it lasts until the
-// next lookup through the same scratch.
-type getScratch struct {
-	// filter, index and block hold the partitions and block read.
-	filter, index, block []byte
+// maxPooledScratch caps pooled data-block scratch buffers so rare oversized
+// blocks do not stay pinned in scratchPool.
+const maxPooledScratch = 256 << 10
+
+// scratchPool reuses getScratch buffers across background lookups so one-shot
+// adoption, collection, and cleaning reads avoid 16 KiB heap allocations and
+// memclr traffic on every data-block cache miss.
+var scratchPool = sync.Pool{New: func() any { return new(getScratch) }}
+
+// borrowScratch returns a pooled getScratch buffer.
+func borrowScratch() *getScratch {
+	return scratchPool.Get().(*getScratch)
 }
 
-// bufs returns the buffers the filter, index and block reads land in, all
-// nil to read through the cache when sc is nil.
+// returnScratch returns sc to scratchPool, dropping oversized buffers.
+func returnScratch(sc *getScratch) {
+	if sc == nil {
+		return
+	}
+	if cap(sc.block) > maxPooledScratch {
+		sc.block = nil
+	}
+	scratchPool.Put(sc)
+}
+
+// getScratch holds the data-block read buffer of a lookup that leaves the
+// block cache's data entries alone, as a background pass does. Filter and
+// index partitions remain cached because they are small and reused across
+// every lookup in a run. An inline value found through sc lasts until the next
+// lookup through the same scratch.
+type getScratch struct {
+	// block holds the most recently read data block.
+	block []byte
+}
+
+// bufs returns the buffers the filter, index and block reads land in: nil for
+// filter and index so small partition metadata stays cached, and &sc.block for
+// data blocks when sc is non-nil.
 func (sc *getScratch) bufs() (filter, index, block *[]byte) {
 	if sc == nil {
 		return nil, nil, nil
 	}
-	return &sc.filter, &sc.index, &sc.block
+	return nil, nil, &sc.block
 }
 
 // get returns the value of key in the run, reading through the cache, or
@@ -283,7 +311,7 @@ func lookupOrder(a, b runMeta) int {
 // first ending at or after the prefix, found by bisection, to the last
 // starting before its end. A scan's layers grow with level 0 and the levels,
 // not with the runs it crosses.
-func (db *DB) runLayers(st *state, prefix []byte) []layer {
+func (db *DB) runLayers(st *state, prefix []byte, cache bool) []layer {
 	// Walk the levels in lookup order.
 	var layers []layer
 	end := prefixEnd(prefix)
@@ -299,7 +327,7 @@ func (db *DB) runLayers(st *state, prefix []byte) []layer {
 		if level == 0 {
 			for _, m := range lv {
 				if bytes.Compare(m.largest, prefix) >= 0 && (end == nil || bytes.Compare(m.smallest, end) < 0) {
-					layers = append(layers, &runIter{src: db.runs, meta: m, cache: true})
+					layers = append(layers, &runIter{src: db.runs, meta: m, cache: cache})
 				}
 			}
 			continue
@@ -312,7 +340,7 @@ func (db *DB) runLayers(st *state, prefix []byte) []layer {
 			hi = sort.Search(len(lv), func(i int) bool { return bytes.Compare(lv[i].smallest, end) >= 0 })
 		}
 		if lo < hi {
-			layers = append(layers, newLevelIter(db.runs, lv[lo:hi]))
+			layers = append(layers, newLevelIter(db.runs, lv[lo:hi], cache))
 		}
 	}
 	return layers

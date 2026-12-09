@@ -56,7 +56,8 @@ func (db *DB) lookupEach(st *state, keys [][]byte, order []int, cache bool, fn f
 	work = func(inline bool) error {
 		var sc *getScratch
 		if !cache {
-			sc = new(getScratch)
+			sc = borrowScratch()
+			defer returnScratch(sc)
 		}
 		for {
 			// Take the next key and look it up.

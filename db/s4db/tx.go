@@ -58,6 +58,9 @@ type Tx struct {
 	// under kvtx.WithBoundReads: once it ends, every read fails with its
 	// error, whatever context the read carries.
 	bound context.Context
+	// background reports that this transaction was opened with a background
+	// context, so data-block reads bypass the block cache via pooled scratch.
+	background bool
 	// done is set after Commit or Discard.
 	done bool
 }
@@ -113,13 +116,20 @@ func (t *Tx) Get(ctx context.Context, key []byte) ([]byte, bool, error) {
 		}
 	}
 
-	// Otherwise read the snapshot. A reference is read into a new buffer,
-	// and an inline value is copied out of the shared memory.
+	// Otherwise read the snapshot, bypassing data-block caching via pooled
+	// scratch for background transactions.
 	t.read(key)
-	v, found, err := t.db.lookup(t.st, key)
+	var sc *getScratch
+	if t.background {
+		sc = borrowScratch()
+		defer returnScratch(sc)
+	}
+	v, found, err := t.db.lookupWith(t.st, key, sc)
 	if err != nil || !found {
 		return nil, false, err
 	}
+
+	// Copy inline bytes out of shared memory or read referenced value bytes.
 	data, err := t.db.readValue(v)
 	if err != nil {
 		return nil, false, err
@@ -148,7 +158,7 @@ func (t *Tx) GetBatch(ctx context.Context, keys [][]byte) ([][]byte, []bool, err
 	// Look the rest up and read their values into the caller's slots. A
 	// reference is read into a new buffer, and an inline value is copied out
 	// of the shared memory.
-	err = t.db.lookupEach(t.st, keys, order, true, func(i int, v value, ok bool) error {
+	err = t.db.lookupEach(t.st, keys, order, !t.background, func(i int, v value, ok bool) error {
 		// Read a found key's value. An absent key keeps its empty slot.
 		if !ok {
 			return nil
@@ -180,7 +190,7 @@ func (t *Tx) ExistsBatch(ctx context.Context, keys [][]byte) ([]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = t.db.lookupEach(t.st, keys, order, true, func(i int, _ value, ok bool) error {
+	err = t.db.lookupEach(t.st, keys, order, !t.background, func(i int, _ value, ok bool) error {
 		found[i] = ok
 		return nil
 	})
@@ -369,7 +379,7 @@ func (t *Tx) Iterate(ctx context.Context, prefix []byte, sort, reverse bool) kvt
 // the transaction is done, and once the transaction's bound ends.
 func (t *Tx) iterate(prefix []byte, reverse bool) *Iterator {
 	// Open the iterator under the transaction's bound.
-	it := newIterator(t.db, t.st, t.changes, prefix, reverse)
+	it := newIterator(t.db, t.st, t.changes, prefix, reverse, !t.background)
 	it.bound = t.bound
 
 	// Record the range it reads, and fail it on a done transaction.
@@ -529,7 +539,7 @@ func (t *Tx) warmChanges() {
 		keys = append(keys, c.key)
 		return true
 	})
-	_ = t.db.lookupEach(t.st, keys, nil, true, func(int, value, bool) error { return nil })
+	_ = t.db.lookupEach(t.st, keys, nil, !t.background, func(int, value, bool) error { return nil })
 }
 
 // lockValidated takes the writer lock for an optimistic transaction and

@@ -78,8 +78,10 @@ type Iterator struct {
 	span *keySpan
 }
 
-// newIterator returns an unpositioned iterator over st and changes.
-func newIterator(db *DB, st *state, changes *btree.BTreeG[tentry], prefix []byte, reverse bool) *Iterator {
+// newIterator returns an unpositioned iterator over st and changes. When cache
+// is false (background scans), run layers read data blocks into scratch buffers
+// instead of populating the shared block cache.
+func newIterator(db *DB, st *state, changes *btree.BTreeG[tentry], prefix []byte, reverse, cache bool) *Iterator {
 	// Buffered changes come first.
 	it := &Iterator{db: db, st: st, prefix: prefix, reverse: reverse}
 	if changes != nil {
@@ -93,7 +95,7 @@ func newIterator(db *DB, st *state, changes *btree.BTreeG[tentry], prefix []byte
 
 	// The memtable shadows the runs.
 	it.layers = append(it.layers, st.unflushedLayer())
-	it.layers = append(it.layers, db.runLayers(st, prefix)...)
+	it.layers = append(it.layers, db.runLayers(st, prefix, cache)...)
 	return it
 }
 

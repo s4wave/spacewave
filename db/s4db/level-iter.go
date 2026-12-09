@@ -14,6 +14,8 @@ type levelIter struct {
 	src *runs
 	// runs are the level's runs that may hold keys in range, in key order.
 	runs []runMeta
+	// cache reports whether runIter reads through the shared block cache.
+	cache bool
 	// i indexes the run cur reads.
 	i int
 	// cur reads runs[i]; nil before the first seek.
@@ -23,8 +25,8 @@ type levelIter struct {
 }
 
 // newLevelIter returns a layer over runs, a level's runs in key order.
-func newLevelIter(src *runs, runs []runMeta) *levelIter {
-	return &levelIter{src: src, runs: runs}
+func newLevelIter(src *runs, runs []runMeta, cache bool) *levelIter {
+	return &levelIter{src: src, runs: runs, cache: cache}
 }
 
 // valid reports whether the layer is on an entry.
@@ -110,7 +112,7 @@ func (l *levelIter) open() {
 		l.cur = nil
 		return
 	}
-	l.cur = &runIter{src: l.src, meta: l.runs[l.i], cache: true}
+	l.cur = &runIter{src: l.src, meta: l.runs[l.i], cache: l.cache}
 }
 
 // _ is a type assertion

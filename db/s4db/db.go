@@ -573,11 +573,18 @@ func (db *DB) writePin(p pin) error {
 
 // lookup returns the value of key in st: the memtable decides when it holds
 // the key, else the newest run that holds it.
+// lookup returns the value of key in st, reading through the block cache.
 func (db *DB) lookup(st *state, key []byte) (value, bool, error) {
+	return db.lookupWith(st, key, nil)
+}
+
+// lookupWith returns the value of key in st, reading data blocks around the
+// block cache into sc when sc is non-nil.
+func (db *DB) lookupWith(st *state, key []byte, sc *getScratch) (value, bool, error) {
 	if e, ok := st.unflushed(key); ok {
 		return e.val, e.val.kind != valueDeleted, nil
 	}
-	return db.lookupRuns(st, key, nil)
+	return db.lookupRuns(st, key, sc)
 }
 
 // readValue returns the bytes of v: an inline value's own bytes, or the
@@ -611,9 +618,10 @@ func (db *DB) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, error) {
 	if err := db.failure(); err != nil {
 		return nil, err
 	}
+	bg := block.IsBackground(ctx)
 	if !write {
 		st, stripe := db.acquire()
-		return &Tx{db: db, st: st, stripe: stripe}, nil
+		return &Tx{db: db, st: st, stripe: stripe, background: bg}, nil
 	}
 	if db.opts.ReadOnly {
 		return nil, ErrReadOnly
@@ -623,7 +631,7 @@ func (db *DB) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, error) {
 	// Close waits for it. An optimistic transaction reads the published
 	// state and takes the writer lock at Commit. Any other takes the lock
 	// now and reads the state it caught up to.
-	if err := db.waitMemtable(ctx, block.IsBackground(ctx)); err != nil {
+	if err := db.waitMemtable(ctx, bg); err != nil {
 		return nil, err
 	}
 	if err := db.beginWrite(); err != nil {
@@ -632,14 +640,14 @@ func (db *DB) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, error) {
 	bound := kvtx.BoundReads(ctx)
 	if kvtx.IsOptimisticContext(ctx) {
 		st, stripe := db.acquire()
-		return &Tx{db: db, st: st, stripe: stripe, changes: newChanges(), reads: newReadSet(), bound: bound}, nil
+		return &Tx{db: db, st: st, stripe: stripe, changes: newChanges(), reads: newReadSet(), bound: bound, background: bg}, nil
 	}
 	if err := db.w.lock(ctx); err != nil {
 		db.endWrite()
 		return nil, err
 	}
 	st, stripe := db.acquire()
-	return &Tx{db: db, st: st, stripe: stripe, changes: newChanges(), bound: bound}, nil
+	return &Tx{db: db, st: st, stripe: stripe, changes: newChanges(), bound: bound, background: bg}, nil
 }
 
 // beginWrite counts a write transaction, refusing it once Close began.
