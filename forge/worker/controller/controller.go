@@ -2,6 +2,7 @@ package worker_controller
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -9,7 +10,9 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller/resolver"
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/util/keyed"
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/world"
 	world_control "github.com/s4wave/spacewave/db/world/control"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/sirupsen/logrus"
@@ -38,6 +41,8 @@ type Controller struct {
 
 	// objLoop watches the object for changes.
 	objLoop *world_control.WatchLoop
+	// engine is the active BusEngine while Execute is running.
+	engine atomic.Pointer[world.BusEngine]
 	// objectTrackers manages the list of object tracker routines.
 	objectTrackers *keyed.Keyed[string, *objectTracker]
 }
@@ -111,13 +116,15 @@ func (c *Controller) Execute(rctx context.Context) error {
 
 	// Start the object trackers before running the World watch loop.
 	c.objectTrackers.SetContext(ctx, true)
-	return world_control.ExecuteBusWatchLoop(
-		ctx,
-		c.bus,
-		c.conf.GetEngineId(),
-		true,
-		c.objLoop,
-	)
+	busEngine := world.NewBusEngine(ctx, c.bus, c.conf.GetEngineId())
+	c.engine.Store(busEngine)
+	defer c.engine.Store(nil)
+	ws := world.NewEngineWorldState(busEngine, true)
+	err := c.objLoop.Execute(ctx, ws)
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
+	return err
 }
 
 // HandleDirective asks if the handler can resolve the directive.

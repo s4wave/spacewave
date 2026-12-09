@@ -8,10 +8,24 @@ import (
 	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
 	world_control "github.com/s4wave/spacewave/db/world/control"
+	forge_task "github.com/s4wave/spacewave/forge/task"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	forge_world "github.com/s4wave/spacewave/forge/world"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/sirupsen/logrus"
+)
+
+const (
+	// retireBatchMinAssigned is the untracked assignment backlog size above
+	// which the worker controller drains retired objects in batches before
+	// spawning individual objectTrackers.
+	retireBatchMinAssigned = 16
+	// retireBatchLimit caps how many retired objects one write transaction
+	// detaches so each commit stays well inside the World writer lease.
+	retireBatchLimit = 64
+	// retireScanLimit caps how many untracked objects one read snapshot inspects
+	// before yielding the snapshot.
+	retireScanLimit = 512
 )
 
 // ProcessState implements the state reconciliation loop.
@@ -104,9 +118,118 @@ func (c *Controller) ProcessState(
 		return true, err
 	}
 
+	// Drain untracked retired/superseded backlogs in bounded batches before
+	// spawning individual trackers so thousands of finished attempts do not
+	// contend one-by-one on the World writer or wake ListKeypairObjects O(N^2)
+	// times. Already-tracked objects reconcile themselves on completion.
+	if engine := c.engine.Load(); engine != nil && len(assignedObjs) > retireBatchMinAssigned {
+		untracked := make([]string, 0, len(assignedObjs))
+		for _, key := range assignedObjs {
+			if _, ok := c.objectTrackers.GetKey(key); !ok {
+				untracked = append(untracked, key)
+			}
+		}
+		if len(untracked) > retireBatchMinAssigned {
+			assignedObjs, err = c.reconcileRetiredBatch(ctx, le, engine, assignedObjs, untracked)
+			if err != nil {
+				return true, err
+			}
+		}
+	}
+
 	// Run a tracker for each assigned object.
 	c.syncTrackers(le, assignedObjs)
 	return true, nil
+}
+
+// reconcileRetiredBatch scans untracked objects in bounded read snapshots
+// (keeping the worker WatchLoop's ReadSet scoped to keypair edges) and detaches
+// completed retired/superseded objects in batches of retireBatchLimit per write
+// transaction before objectTrackers are spawned.
+func (c *Controller) reconcileRetiredBatch(
+	ctx context.Context,
+	le *logrus.Entry,
+	engine world.Engine,
+	assignedObjs []string,
+	untracked []string,
+) ([]string, error) {
+	// Walk untracked once in bounded slices so each read snapshot and write
+	// transaction stays short and yields the World writer between batches.
+	retired := make(map[string]struct{})
+	for offset := 0; offset < len(untracked); {
+		var batch []string
+		nextOffset := offset
+		err := world.ExecTransaction(ctx, engine, false, func(ctx context.Context, snap world.WorldState) error {
+			// Reset slice cursors so transaction retries scan the same window.
+			batch = batch[:0]
+			nextOffset = offset
+			scanned := 0
+			for nextOffset < len(untracked) && len(batch) < retireBatchLimit && scanned < retireScanLimit {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				key := untracked[nextOffset]
+				nextOffset++
+				scanned++
+				ready, err := forge_task.ObjectReadyToRetire(ctx, snap, key)
+				if err != nil {
+					continue
+				}
+				if ready {
+					batch = append(batch, key)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return assignedObjs, err
+		}
+		offset = nextOffset
+		if len(batch) == 0 {
+			continue
+		}
+
+		// Detach the ready batch in a single write transaction.
+		var detached []string
+		err = world.ExecTransaction(ctx, engine, true, func(ctx context.Context, tx world.WorldState) error {
+			// Reconcile every ready key in one commit, resetting on retry.
+			detached = detached[:0]
+			for _, key := range batch {
+				done, err := forge_task.ReconcileRetiredObject(ctx, tx, key)
+				if err != nil {
+					return err
+				}
+				if done {
+					detached = append(detached, key)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return assignedObjs, err
+		}
+		for _, key := range detached {
+			retired[key] = struct{}{}
+		}
+		if len(detached) > 0 {
+			le.WithField("retired", len(detached)).
+				WithField("total_retired", len(retired)).
+				WithField("remaining_scan", len(untracked)-offset).
+				Info("worker batch-retired completed assignments")
+		}
+	}
+	if len(retired) == 0 {
+		return assignedObjs, nil
+	}
+
+	// Filter detached keys out before syncing live trackers.
+	remaining := make([]string, 0, len(assignedObjs)-len(retired))
+	for _, key := range assignedObjs {
+		if _, ok := retired[key]; !ok {
+			remaining = append(remaining, key)
+		}
+	}
+	return remaining, nil
 }
 
 // syncTrackers runs one object tracker per assigned object key, stopping the

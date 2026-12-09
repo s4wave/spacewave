@@ -100,6 +100,27 @@ func retirePasses(ctx context.Context, ws world.WorldState, taskKey string, task
 	return []string{passKey}, nil
 }
 
+// ObjectReadyToRetire reports whether objectKey is a complete Task, Pass, or
+// Execution eligible to lose its worker keypair assignment edges. It only
+// reads ws and never mutates state.
+func ObjectReadyToRetire(ctx context.Context, ws world.WorldState, objectKey string) (bool, error) {
+	// Read the complete state from ws to decide whether worker demand can end.
+	objectType, err := world_types.GetObjectType(ctx, ws, objectKey)
+	if err != nil {
+		return false, err
+	}
+	switch objectType {
+	case TaskTypeID:
+		return taskReleased(ctx, ws, objectKey)
+	case forge_pass.PassTypeID:
+		return passReleased(ctx, ws, objectKey)
+	case forge_execution.ExecutionTypeID:
+		return executionReleased(ctx, ws, objectKey)
+	default:
+		return false, nil
+	}
+}
+
 // ReconcileRetiredObject removes keypair demand for a complete Task, Pass or
 // Execution that needs no worker: one marked retired, or a Pass, or an
 // Execution of a Pass, that its Task has superseded with a later Pass. It
@@ -110,19 +131,7 @@ func retirePasses(ctx context.Context, ws world.WorldState, taskKey string, task
 // admits the next Pass.
 func ReconcileRetiredObject(ctx context.Context, ws world.WorldState, objectKey string) (bool, error) {
 	// Read the complete state from the current transaction before removing demand.
-	objectType, err := world_types.GetObjectType(ctx, ws, objectKey)
-	if err != nil {
-		return false, err
-	}
-	var release bool
-	switch objectType {
-	case TaskTypeID:
-		release, err = taskReleased(ctx, ws, objectKey)
-	case forge_pass.PassTypeID:
-		release, err = passReleased(ctx, ws, objectKey)
-	case forge_execution.ExecutionTypeID:
-		release, err = executionReleased(ctx, ws, objectKey)
-	}
+	release, err := ObjectReadyToRetire(ctx, ws, objectKey)
 	if err != nil || !release {
 		return false, err
 	}

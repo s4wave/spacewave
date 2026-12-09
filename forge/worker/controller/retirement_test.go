@@ -2,16 +2,22 @@ package worker_controller_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
+	world_parent "github.com/s4wave/spacewave/db/world/parent"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
 	forge_pass "github.com/s4wave/spacewave/forge/pass"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_task "github.com/s4wave/spacewave/forge/task"
 	"github.com/s4wave/spacewave/forge/testbed"
+	forge_value "github.com/s4wave/spacewave/forge/value"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	worker_controller "github.com/s4wave/spacewave/forge/worker/controller"
 	forge_world "github.com/s4wave/spacewave/forge/world"
@@ -19,6 +25,7 @@ import (
 	identity_world "github.com/s4wave/spacewave/identity/world"
 	"github.com/s4wave/spacewave/net/peer"
 	peer_controller "github.com/s4wave/spacewave/net/peer/controller"
+	"github.com/sirupsen/logrus"
 )
 
 // TestWorkerRetiresExecutionAfterFinalResult exercises retirement requested
@@ -120,4 +127,162 @@ func TestWorkerRetiresExecutionAfterFinalResult(t *testing.T) {
 	if !body.IsComplete() || !body.GetResult().GetSuccess() || body.GetPeerId() != sender.String() {
 		t.Fatalf("detached Execution lost its final result or peer: %v", body)
 	}
+}
+
+// TestWorkerBatchRetiresCompletedAssignments verifies that a Worker controller
+// drains an untracked backlog of superseded Passes in batched write commits
+// before spawning object trackers, while leaving the live Task and current Pass
+// assigned.
+func TestWorkerBatchRetiresCompletedAssignments(t *testing.T) {
+	// Seed a complete Task with 24 superseded Passes and 1 current Pass.
+	const totalPasses = 25
+	ctx := t.Context()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+	workerPeer, err := peer.NewPeer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := workerPeer.GetPeerID()
+	target := &forge_target.Target{Exec: &forge_target.Exec{Disable: true}}
+
+	// Create the Task and mark its latest pass nonce as totalPasses.
+	const taskKey = "task/batch"
+	obj, _, err := forge_task.CreateTaskWithTarget(ctx, tb.WorldState, sender, taskKey, "batch", target, sender, 1, nil, timestamp.Now())
+	world.ReleaseObjectState(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := world.AccessWorldObject(ctx, tb.WorldState, taskKey, true, func(cursor *block.Cursor) error {
+		body, err := forge_task.UnmarshalTask(ctx, cursor)
+		if err != nil {
+			return err
+		}
+		body.TaskState = forge_task.State_TaskState_COMPLETE
+		body.PassNonce = totalPasses
+		body.Result = forge_value.NewResultWithSuccess()
+		cursor.SetBlock(body, true)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create all 25 completed Passes linked to the Task and worker keypair.
+	for i := 1; i <= totalPasses; i++ {
+		passKey := fmt.Sprintf("pass/batch/%02d", i)
+		pobj, _, err := forge_pass.CreatePassWithTarget(ctx, tb.WorldState, sender, passKey, nil, target, uint64(i), 1, sender.String(), nil, timestamp.Now())
+		world.ReleaseObjectState(pobj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := world_parent.SetObjectParent(ctx, tb.WorldState, passKey, taskKey, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := tb.WorldState.SetGraphQuad(ctx, forge_task.NewTaskToPassQuad(taskKey, passKey, uint64(i))); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := world.AccessWorldObject(ctx, tb.WorldState, passKey, true, func(cursor *block.Cursor) error {
+			body, err := forge_pass.UnmarshalPass(ctx, cursor)
+			if err != nil {
+				return err
+			}
+			body.PassState = forge_pass.State_PassState_COMPLETE
+			body.Result = forge_value.NewResultWithSuccess()
+			cursor.SetBlock(body, true)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Create the Worker and attach a log hook to verify batching and tracker skips.
+	keypair, err := identity.NewKeypair(workerPeer.GetPubKey(), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := forge_worker.CreateWorker(ctx, tb.WorldState, "worker/batch", "batch", []*identity.Keypair{keypair}, sender); err != nil {
+		t.Fatal(err)
+	}
+	hook := &batchRetireLogHook{synced: make(chan struct{})}
+	tb.Logger.Logger.AddHook(hook)
+
+	// Start the Worker controller and wait for the 24 superseded Passes to detach.
+	_, reference, err := worker_controller.StartControllerWithConfig(ctx, tb.Bus, worker_controller.NewConfig(tb.EngineID, "worker/batch", sender, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(reference.Release)
+	keypairKey := identity_world.NewKeypairKey(sender.String())
+	want := []string{fmt.Sprintf("pass/batch/%02d", totalPasses), taskKey, "worker/batch"}
+	for {
+		var seqno uint64
+		var assigned []string
+		if err := world.ExecTransaction(ctx, tb.Engine, false, func(ctx context.Context, ws world.WorldState) error {
+			var err error
+			seqno, err = ws.GetSeqno(ctx)
+			if err != nil {
+				return err
+			}
+			assigned, err = forge_world.ListKeypairObjects(ctx, ws, keypairKey)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if slices.Equal(assigned, want) {
+			break
+		}
+		if _, err := tb.Engine.WaitSeqno(ctx, seqno+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	select {
+	case <-hook.synced:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+
+	// All 24 superseded Passes retired in one batch with zero trackers spawned.
+	hook.mtx.Lock()
+	batches, retired, started := hook.batches, hook.retired, slices.Clone(hook.startedTrackers)
+	hook.mtx.Unlock()
+	if batches != 1 || retired != totalPasses-1 {
+		t.Fatalf("batch retirement logs = %d batches / %d retired, want 1 / %d", batches, retired, totalPasses-1)
+	}
+	for _, key := range started {
+		if key != fmt.Sprintf("pass/batch/%02d", totalPasses) && strings.HasPrefix(key, "pass/batch/") {
+			t.Fatalf("superseded Pass %q spawned an objectTracker instead of batch retiring", key)
+		}
+	}
+}
+
+type batchRetireLogHook struct {
+	mtx             sync.Mutex
+	batches         int
+	retired         int
+	startedTrackers []string
+	syncedOnce      sync.Once
+	synced          chan struct{}
+}
+
+func (*batchRetireLogHook) Levels() []logrus.Level { return logrus.AllLevels }
+
+func (h *batchRetireLogHook) Fire(e *logrus.Entry) error {
+	h.mtx.Lock()
+	defer h.mtx.Unlock()
+	if e.Message == "worker batch-retired completed assignments" {
+		h.batches++
+		if n, ok := e.Data["retired"].(int); ok {
+			h.retired += n
+		}
+	}
+	if key, ok := strings.CutPrefix(e.Message, "starting object tracker: "); ok {
+		h.startedTrackers = append(h.startedTrackers, key)
+	}
+	if strings.HasPrefix(e.Message, "worker assignments changed:") {
+		h.syncedOnce.Do(func() { close(h.synced) })
+	}
+	return nil
 }
