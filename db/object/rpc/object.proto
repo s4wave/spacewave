@@ -2,6 +2,7 @@ syntax = "proto3";
 package object.rpc;
 
 import "github.com/aperturerobotics/starpc/rpcstream/rpcstream.proto";
+import "github.com/aperturerobotics/starpc/srpc/rpcproto.proto";
 
 // ObjectStore implements ObjectStore wrapping a object_store.Store.
 service ObjectStore {
@@ -27,4 +28,8 @@ message DeleteObjectStoreResponse {
   // Error is any error removing the object store.
   // Will be empty if the store did not exist.
   string error = 1;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 2;
 }

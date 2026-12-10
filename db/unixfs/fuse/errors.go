@@ -1,9 +1,10 @@
-//go:build linux
+//go:build unix
 
 package fuse
 
 import (
 	"context"
+	"errors"
 	"syscall"
 
 	"github.com/s4wave/spacewave/db/tx"
@@ -13,30 +14,30 @@ import (
 // UnixfsErrorToSyscall converts a unixfs error to a syscall error.
 // Returns EIO if the error is not recognized.
 func UnixfsErrorToSyscall(err error) error {
-	switch err {
-	case context.Canceled:
+	switch {
+	case errors.Is(err, context.Canceled):
 		return syscall.EINTR
-	case tx.ErrNotWrite:
+	case errors.Is(err, tx.ErrNotWrite):
 		return syscall.EROFS
-	case unixfs_errors.ErrReadOnly:
+	case errors.Is(err, unixfs_errors.ErrReadOnly):
 		return syscall.EROFS
-	case unixfs_errors.ErrExist:
+	case errors.Is(err, unixfs_errors.ErrExist):
 		return syscall.EEXIST
-	case unixfs_errors.ErrNotExist:
+	case errors.Is(err, unixfs_errors.ErrNotExist):
 		return syscall.ENOENT
-	case unixfs_errors.ErrReleased:
+	case errors.Is(err, unixfs_errors.ErrReleased):
 		return syscall.EBADF
-	case unixfs_errors.ErrClosed:
+	case errors.Is(err, unixfs_errors.ErrClosed):
 		return syscall.EBADF
-	case unixfs_errors.ErrNotFile:
+	case errors.Is(err, unixfs_errors.ErrNotFile):
 		return syscall.EINVAL
-	case unixfs_errors.ErrNotDirectory:
+	case errors.Is(err, unixfs_errors.ErrNotDirectory):
 		return syscall.EINVAL
-	case unixfs_errors.ErrOutOfBounds:
+	case errors.Is(err, unixfs_errors.ErrOutOfBounds):
 		return syscall.ERANGE
-	case unixfs_errors.ErrEmptyPath:
+	case errors.Is(err, unixfs_errors.ErrEmptyPath):
 		return syscall.EINVAL
-	case unixfs_errors.ErrInodeUnresolvable:
+	case errors.Is(err, unixfs_errors.ErrInodeUnresolvable):
 		fallthrough
 	default:
 		return syscall.EIO

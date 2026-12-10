@@ -325,7 +325,7 @@
     },
     "c9b81e69067b0bac0e03a23b65cd1874b9ed5dce242520e76901735a93638066": {
       "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
-      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "toolVersions": "protoc=embedded,generator=exe:de1a9b53f7c452e492733f389e377a9b86f39859610492a933a39adbd5f3b89c,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
       "packages": {
         "github.com/s4wave/spacewave/auth/derive": {
           "hash": "b151ca9704cbadf4e0cf0a5f55e57d006ba858f63ba47a9bf2f9a92eb52a78c2",
@@ -2701,7 +2701,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/object/rpc": {
-          "hash": "8d5454ff6475ba6a1f4fd12c40fd9a5821ec842b8ad775c5d5e1eea70970bf33",
+          "hash": "73201dcbd94580b8e6aa33f43cad2f884b391db090f34abcd054fe0f3bbadc93",
           "generatedFiles": [
             "db/object/rpc/object.pb.go",
             "db/object/rpc/object.pb.ts",
@@ -5560,6 +5560,24 @@
           ],
           "protoFiles": [
             "bldr/web/plugin/plugin.proto"
+          ]
+        }
+      }
+    },
+    "e8aa66673f154c9627c8b9185f425808fbe648022e575a9816e14b86ae72fa40": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=exe:de1a9b53f7c452e492733f389e377a9b86f39859610492a933a39adbd5f3b89c,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/db/object/rpc": {
+          "hash": "73201dcbd94580b8e6aa33f43cad2f884b391db090f34abcd054fe0f3bbadc93",
+          "generatedFiles": [
+            "db/object/rpc/object.pb.go",
+            "db/object/rpc/object.pb.ts",
+            "db/object/rpc/object_srpc.pb.go",
+            "db/object/rpc/object_srpc.pb.ts"
+          ],
+          "protoFiles": [
+            "db/object/rpc/object.proto"
           ]
         }
       }

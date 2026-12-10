@@ -44,15 +44,12 @@ func (s *ObjectStore) DeleteObjectStore(
 	ctx context.Context,
 	req *object_rpc.DeleteObjectStoreRequest,
 ) (*object_rpc.DeleteObjectStoreResponse, error) {
-	// Delete the requested object store.
-	err := s.store.DeleteObjectStore(ctx, req.GetObjectStoreId())
-	var errStr string
-	if err != nil {
-		errStr = err.Error()
+	// Delete the requested object store and record any error identities.
+	resp := &object_rpc.DeleteObjectStoreResponse{}
+	if err := s.store.DeleteObjectStore(ctx, req.GetObjectStoreId()); err != nil {
+		resp.Error, resp.ErrorCodes = err.Error(), srpc.ErrorCodesOf(err)
 	}
-
-	// Return the deletion error as an RPC response field.
-	return &object_rpc.DeleteObjectStoreResponse{Error: errStr}, nil
+	return resp, nil
 }
 
 // GetObjectStoreMux returns the srpc.Mux for an object store.
